@@ -33,7 +33,7 @@ undefined form or an integer overflow is encountered.
 | Algebraic identities | `u+0 -> u`, `u*1 -> u`, `u*0 -> 0`, `u^0 -> 1`, `u^1 -> u`, `1^u -> 1` |
 | Flatten nested sums / products | `x + (y + z) -> x + y + z` |
 | Canonical ordering of operands | `y + x -> x + y` (sorted, so `x+y` and `y+x` agree) |
-| Combine like terms | `n*x + m*x -> (n+m)*x` |
+| Combine like terms | `n*x + m*x -> (n+m)*x` (the coefficient is found at any position of the product — products are ordered by printed form, so in `2*(x+1)^(1/2)` the power sorts first) |
 | Combine like bases | `x^a * x^b -> x^(a+b)` |
 | Fold constant powers | `2^3 -> 8`, `(v^w)^n -> v^(w*n)` for integer `n` |
 
