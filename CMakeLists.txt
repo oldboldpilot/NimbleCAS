@@ -810,8 +810,11 @@ add_library(nimblecas_celestial STATIC)
 target_sources(nimblecas_celestial PUBLIC
   FILE_SET CXX_MODULES FILES src/celestial/celestial.cppm)
 target_link_libraries(nimblecas_celestial
-  PUBLIC nimblecas_vectorcalc nimblecas_powerseries nimblecas_expand nimblecas_diff
-         nimblecas_simplify nimblecas_symbolic nimblecas_ratpoly nimblecas_core std_module)
+  PUBLIC nimblecas_dynamics nimblecas_algnum nimblecas_factor nimblecas_roots
+         nimblecas_bigratpoly nimblecas_bigrational nimblecas_bigint nimblecas_matexp
+         nimblecas_matrix nimblecas_tensor nimblecas_series nimblecas_vectorcalc
+         nimblecas_powerseries nimblecas_expand nimblecas_diff nimblecas_simplify
+         nimblecas_symbolic nimblecas_ratpoly nimblecas_core std_module)
 
 # ---- nimblecas.calcvar : calculus of variations (Euler-Lagrange, Beltrami, constraints) ----
 add_library(nimblecas_calcvar STATIC)

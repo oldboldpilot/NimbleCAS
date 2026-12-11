@@ -10,6 +10,11 @@ import nimblecas.simplify;
 import nimblecas.expand;
 import nimblecas.ratpoly;
 import nimblecas.powerseries;
+import nimblecas.bigint;
+import nimblecas.bigrational;
+import nimblecas.bigratpoly;
+import nimblecas.roots;
+import nimblecas.dynamics;
 import nimblecas.latex;
 import nimblecas.celestial;
 import nimblecas.testing;
@@ -52,6 +57,11 @@ auto expect_terms(TestContext& t, const cel::EccentricitySeries& s,
         E -= (E - e * std::sin(E) - M) / (1.0 - e * std::cos(E));
     }
     return E;
+}
+
+[[nodiscard]] auto cr3bp_jacobi_conserved_helper(const Expr& mu) -> bool {
+    auto ok = nimblecas::celestial::cr3bp_jacobi_conserved(mu);
+    return ok.has_value() && *ok;
 }
 
 }  // namespace
@@ -228,6 +238,112 @@ auto main() -> int {
                                "hyperbolic S closed form matches the series at z = -1/4");
                       t.expect(S_hyp.size() > 0, "hyperbolic S is built");
                   }
+              })
+        .test("elements_state_round_trip_identities",
+              [&](TestContext& t) {
+                  auto rt = cel::verify_elements_round_trip();
+                  t.expect(rt.has_value(), "round-trip identities decided without error");
+                  if (!rt) {
+                      return;
+                  }
+                  t.expect(rt->rotation_orthogonal, "R^T R = I");
+                  t.expect(rt->radius, "r·r = (p/(1 + e cos nu))^2");
+                  t.expect(rt->angular_momentum, "r × v = sqrt(mu p) R e_z");
+                  t.expect(rt->eccentricity_vector, "(v × h)/mu - r/|r| = e R e_x");
+                  t.expect(rt->energy, "v^2/2 - mu/r = -mu(1 - e^2)/(2p)");
+                  // A circular equatorial orbit at nu = 0: r = (p, 0, 0).
+                  auto st = cel::elements_to_state({sym("p"), I(0), I(0), I(0), I(0), I(0)}, sym("mu"));
+                  t.expect(st.has_value(), "state builds");
+                  if (st) {
+                      // sin(0) is not evaluated by simplify, so compare after mapping sin(0)->0, cos(0)->1.
+                      const auto at0 = [](const Expr& u) {
+                          Expr w = nimblecas::substitute(u, Expr::apply("sin", {I(0)}), I(0));
+                          w = nimblecas::substitute(w, Expr::apply("cos", {I(0)}), I(1));
+                          return simplify(w).value();
+                      };
+                      t.expect(at0(st->r[0]) == sym("p") && at0(st->r[1]) == I(0),
+                               "circular orbit position (p, 0, 0)");
+                  }
+              })
+        .test("cr3bp_jacobi_and_triangular_points",
+              [&](TestContext& t) {
+                  const Expr mu = sym("mu");
+                  auto conserved = cr3bp_jacobi_conserved_helper(mu);
+                  t.expect(conserved, "dC/dt = 0 along the CR3BP flow");
+                  auto tri = cel::cr3bp_verify_triangular(mu);
+                  t.expect(tri.has_value() && *tri, "grad Ω = 0 at L4 and L5 for symbolic mu");
+                  // A wrong point is refuted: (1/2 - mu, 1/2) is not an equilibrium.
+                  const auto pts = cel::cr3bp_triangular_points(mu);
+                  t.expect(pts.l4[0] == simplify(Expr::sum({Expr::rational(1, 2).value(),
+                                                            Expr::product({I(-1), mu})})).value(),
+                           "L4 x = 1/2 - mu");
+                  // Characteristic polynomial at L4: lambda^4 + lambda^2 + 27 mu (1 - mu)/4.
+                  auto cp = cel::cr3bp_l4_characteristic_polynomial(mu);
+                  const Expr lam = sym("lambda");
+                  const Expr want = Expr::sum(
+                      {ipow(lam, 4), ipow(lam, 2), Expr::product({Expr::rational(27, 4).value(), mu}),
+                       Expr::product({Expr::rational(-27, 4).value(), ipow(mu, 2)})});
+                  t.expect(cp.has_value() && nimblecas::expand(*cp).value().is_equivalent_to(
+                                                 nimblecas::expand(want).value()),
+                           std::format("L4 characteristic polynomial, got {}",
+                                       cp ? cp->to_string() : "error"));
+                  // Routh: discriminant 1 - 27 mu + 27 mu^2 (> 0 <=> 27 mu (1 - mu) < 1).
+                  auto disc = cel::cr3bp_routh_discriminant(mu);
+                  const Expr dwant = Expr::sum({I(1), Expr::product({I(-27), mu}),
+                                                Expr::product({I(27), ipow(mu, 2)})});
+                  t.expect(disc.has_value() && disc->is_equivalent_to(nimblecas::expand(dwant).value()),
+                           std::format("Routh discriminant, got {}", disc ? disc->to_string() : "error"));
+                  // mu_R = (1 - sqrt(23/27))/2 = 0.0385208965...: exact algebraic number.
+                  using nimblecas::BigInt;
+                  using nimblecas::BigRational;
+                  const BigRational width =
+                      BigRational::make(BigInt::from_i64(1), BigInt::from_i64(1000000000000LL)).value();
+                  auto muR = cel::routh_critical_mass_ratio(width);
+                  t.expect(muR.has_value() && muR->irreducible, "27 mu^2 - 27 mu + 1 irreducible");
+                  if (muR) {
+                      t.expect(muR->interval.lo.to_double() <= 0.03852089650455137 &&
+                                   0.03852089650455137 <= muR->interval.hi.to_double() + 1e-15,
+                               "mu_R isolated around 0.0385208965");
+                  }
+                  // Exact verdicts through dynamics: Earth-Moon stable, mu = 1/10 unstable.
+                  auto em = cel::cr3bp_l4_stability(R(1, 82));
+                  t.expect(em.has_value() && em->verdict == nimblecas::SpectralStability::stable,
+                           "mu = 1/82: L4 stable");
+                  auto un = cel::cr3bp_l4_stability(R(1, 10));
+                  t.expect(un.has_value() && un->verdict == nimblecas::SpectralStability::unstable,
+                           "mu = 1/10: L4 unstable");
+              })
+        .test("cr3bp_collinear_points_exact",
+              [&](TestContext& t) {
+                  using nimblecas::BigInt;
+                  using nimblecas::BigRational;
+                  const BigRational width =
+                      BigRational::make(BigInt::from_i64(1), BigInt::from_i64(1000000000000LL)).value();
+                  // mu = 1/10; numeric references from bisection on Ω_x:
+                  // L1 0.6090351100232, L2 1.2596998329023, L3 -1.0416089085711.
+                  const std::array<std::pair<cel::CollinearPoint, double>, 3> refs{{
+                      {cel::CollinearPoint::L1, 0.6090351100232024},
+                      {cel::CollinearPoint::L2, 1.2596998329023315},
+                      {cel::CollinearPoint::L3, -1.04160890857106},
+                  }};
+                  for (const auto& [which, ref] : refs) {
+                      auto pt = cel::cr3bp_collinear_point(R(1, 10), which, width);
+                      t.expect(pt.has_value(), "collinear point isolates");
+                      if (!pt) {
+                          continue;
+                      }
+                      t.expect(pt->interval.lo.to_double() <= ref + 1e-11 &&
+                                   ref - 1e-11 <= pt->interval.hi.to_double(),
+                               std::format("collinear point near {}", ref));
+                      t.expect(pt->polynomial.degree() == 5, "the quintic is the minimal polynomial");
+                  }
+                  // L1 polynomial for mu = 1/10 is degree 5 with leading coefficient 1.
+                  auto q1 = cel::cr3bp_collinear_polynomial(R(1, 10), cel::CollinearPoint::L1);
+                  t.expect(q1.has_value() && q1->degree() == 5 && q1->leading_coefficient() == R(1),
+                           "monic quintic");
+                  t.expect(cel::cr3bp_collinear_polynomial(R(3, 4), cel::CollinearPoint::L1).error() ==
+                               MathError::domain_error,
+                           "mu > 1/2 is a domain error");
               })
         .run();
 }

@@ -50,7 +50,8 @@ struct SquareRelation {
 
 // expand(u), then rewrite every literal power s^n with n >= 2 of a relation symbol as
 // s^(n mod 2) * square^(n div 2) and expand again, so the result has degree <= 1 in each
-// relation symbol. Exact: each rewrite uses only s^2 = square. A NEGATIVE power of a
+// relation symbol. Integer powers of products are distributed first ((a b)^n = a^n b^n), so
+// a relation symbol inside a product under a power is reached. Exact: each rewrite uses only s^2 = square. A NEGATIVE power of a
 // relation symbol is left intact (it is exact, just not reduced).
 [[nodiscard]] auto expand_modulo(const Expr& u, std::span<const SquareRelation> relations)
     -> Result<Expr>;
@@ -480,19 +481,66 @@ auto collect_denominators(const Expr& u, std::vector<std::pair<Expr, std::int64_
         u.node().value);
 }
 
+// (a b ...)^n = a^n b^n ... for an INTEGER n (exact for every integer n), everywhere in u, so
+// that relation symbols buried in a product under a power surface to the reducer.
+[[nodiscard]] auto distribute_powers(const Expr& u) -> Expr {
+    return std::visit(
+        [&]<typename T>(const T& n) -> Expr {
+            if constexpr (std::is_same_v<T, SymbolNode> || std::is_same_v<T, ConstantNode>) {
+                return u;
+            } else if constexpr (std::is_same_v<T, AddNode>) {
+                std::vector<Expr> terms;
+                terms.reserve(n.terms.size());
+                for (const Expr& t : n.terms) {
+                    terms.push_back(distribute_powers(t));
+                }
+                return Expr::sum(std::move(terms));
+            } else if constexpr (std::is_same_v<T, MulNode>) {
+                std::vector<Expr> factors;
+                factors.reserve(n.factors.size());
+                for (const Expr& f : n.factors) {
+                    factors.push_back(distribute_powers(f));
+                }
+                return Expr::product(std::move(factors));
+            } else if constexpr (std::is_same_v<T, PowerNode>) {
+                const Expr base = distribute_powers(n.base);
+                const auto ex = as_rational_exponent(n.exponent);
+                if (auto m = as<MulNode>(base.node().value); m && ex && ex->second == 1) {
+                    std::vector<Expr> factors;
+                    factors.reserve((*m)->factors.size());
+                    for (const Expr& f : (*m)->factors) {
+                        factors.push_back(Expr::power(f, n.exponent));
+                    }
+                    return Expr::product(std::move(factors));
+                }
+                return Expr::power(base, distribute_powers(n.exponent));
+            } else if constexpr (std::is_same_v<T, FunctionNode>) {
+                std::vector<Expr> args;
+                args.reserve(n.args.size());
+                for (const Expr& a : n.args) {
+                    args.push_back(distribute_powers(a));
+                }
+                return Expr::apply(n.name, std::move(args));
+            } else {
+                static_assert(always_false<T>, "distribute_powers: unhandled ExprNode kind");
+            }
+        },
+        u.node().value);
+}
+
 }  // namespace
 
 auto expand_modulo(const Expr& u, std::span<const SquareRelation> relations) -> Result<Expr> {
     if (!validate_relations(relations)) {
         return make_error<Expr>(MathError::domain_error);
     }
-    auto expanded = expand(u);
+    auto expanded = expand(distribute_powers(u));
     if (!expanded) {
         return expanded;
     }
     // Every square is free of the relation symbols, so one rewrite pass leaves each relation
     // symbol at degree <= 1; the re-expansion only multiplies out the substituted squares.
-    return expand(reduce_powers(*expanded, relations));
+    return expand(reduce_powers(distribute_powers(*expanded), relations));
 }
 
 auto substitute_radical(const Expr& u, const Expr& radicand, const std::string& symbol) -> Expr {
@@ -553,7 +601,7 @@ auto is_zero_modulo(const Expr& u, std::span<const SquareRelation> relations) ->
     if (!validate_relations(relations)) {
         return make_error<bool>(MathError::domain_error);
     }
-    auto expanded = expand(u);
+    auto expanded = expand(distribute_powers(u));
     if (!expanded) {
         return make_error<bool>(expanded.error());
     }
