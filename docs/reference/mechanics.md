@@ -159,6 +159,59 @@ exists; since `action_integral` leaves `closed_form` absent for the non-elementa
 (irrational) integrand, the angle variable is honestly `MathError::not_implemented`
 here (a `domain_error` still propagates first for a non-1-DOF system).
 
+## Brackets modulo radicals and the Kepler problem
+
+Central-force Hamiltonians carry `|q| = (q·q)^(1/2)`; after differentiation the identity
+`|q|^2 = q·q` that makes a bracket vanish is invisible to single-pass Cohen
+simplification (`is_constant_of_motion(A_x, H)` honestly reports `false`). These
+functions decide such identities exactly through
+[`expand::is_zero_modulo`](expand.md#expansion-modulo-quadratic-relations): every
+`radicand^(k/2)` is rewritten as `symbol^k` and the difference is reduced modulo
+`symbol^2 = radicand`.
+
+```cpp
+[[nodiscard]] auto poisson_bracket_equals(const Expr& f, const Expr& g, const Expr& expected,
+    const Coordinates& coords, std::span<const SquareRelation> radicals) -> Result<bool>;
+[[nodiscard]] auto is_constant_of_motion_modulo(const Expr& f, const Expr& H,
+    const Coordinates& coords, std::span<const SquareRelation> radicals) -> Result<bool>;
+
+struct KeplerSystem { Coordinates coords; Expr mu, radicand, H; std::vector<Expr> L, A; };
+[[nodiscard]] auto kepler_system(const Coordinates& coords, const Expr& mu) -> Result<KeplerSystem>;
+
+struct KeplerAlgebra { bool angular_momentum_conserved, lrl_conserved,
+                       l_l_closes, l_a_closes, a_a_closes, l_perp_a; };
+[[nodiscard]] auto kepler_algebra(const KeplerSystem& k) -> Result<KeplerAlgebra>;
+
+enum class KeplerSymmetry : std::uint8_t { so4, so3_1, e3 };
+[[nodiscard]] auto kepler_symmetry(int energy_sign) -> KeplerSymmetry;
+```
+
+`kepler_system` (exactly 3 degrees of freedom, else `domain_error`) builds, for unit mass,
+`H = |p|^2/2 − μ/|q|`, `L = q × p` and the Laplace–Runge–Lenz vector
+`A = p × L − μ q/|q|`. `kepler_algebra` proves, each relation by
+`poisson_bracket_equals` modulo `|q|^2 = q·q`:
+
+| Relation | Meaning |
+| :--- | :--- |
+| `{L_i, H} = 0`, `{A_i, H} = 0` | L and A are conserved |
+| `{L_i, L_j} = ε_ijk L_k` | so(3) |
+| `{L_i, A_j} = ε_ijk A_k` | A is a vector under rotations |
+| `{A_i, A_j} = −2H ε_ijk L_k` | the closing relation |
+| `L·A = 0` | A lies in the orbit plane |
+
+On an energy shell `H = E` the scaled `D = A/sqrt(−2E)` (E < 0) gives
+`{D_i, D_j} = ε_ijk L_k`, so `{L, D}` close into **so(4)**; `D = A/sqrt(2E)` (E > 0)
+gives `{D_i, D_j} = −ε_ijk L_k`, **so(3,1)**; at E = 0 `{A_i, A_j} = 0`, the Euclidean
+**e(3)**. `kepler_symmetry` reports that classification; it is the algebraic consequence
+of the proven `{A_i, A_j}` relation, not a separate computation.
+
+**Honesty boundary.** Every `true` above is a symbolic proof (exact ring identity modulo
+the radical relation, valid on both branches of the root). A `false` is an exact
+statement that the bracket differs from the claimed value as a ring element (the test
+suite checks that `{A_x, A_y} = +2H L_z` is refuted). An expression the normal form
+cannot decide is `not_implemented`. The bracket sign convention is
+`{f,g} = Σ ∂f/∂q ∂g/∂p − ∂f/∂p ∂g/∂q`.
+
 ## Error model
 
 | Condition | Error |

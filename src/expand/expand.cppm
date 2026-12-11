@@ -35,6 +35,46 @@ export namespace nimblecas {
 // an error (see the file header for the honesty boundary).
 [[nodiscard]] auto expand(const Expr& u) -> Result<Expr>;
 
+// ---------------------------------------------------------------------------
+// Expansion modulo quadratic relations (algebraic normal form).
+//
+// A SquareRelation names a symbol s together with the value of its square: s^2 = square.
+// It models a square root adjoined to the polynomial ring -- r = sqrt(x^2 + y^2 + z^2) is
+// {"r", x^2 + y^2 + z^2}, and sin(i) beside cos(i) is {"s", 1 - c^2}. `square` must be free
+// of EVERY relation symbol (domain_error otherwise), and a symbol may be named only once.
+// ---------------------------------------------------------------------------
+struct SquareRelation {
+    std::string symbol;  // the adjoined root s
+    Expr square;         // s^2, free of every relation symbol
+};
+
+// expand(u), then rewrite every literal power s^n with n >= 2 of a relation symbol as
+// s^(n mod 2) * square^(n div 2) and expand again, so the result has degree <= 1 in each
+// relation symbol. Exact: each rewrite uses only s^2 = square. A NEGATIVE power of a
+// relation symbol is left intact (it is exact, just not reduced).
+[[nodiscard]] auto expand_modulo(const Expr& u, std::span<const SquareRelation> relations)
+    -> Result<Expr>;
+
+// Replace every power radicand^(k/2) (k an integer; the radicand matched structurally,
+// before or after simplify) by symbol^k. Pair it with SquareRelation{symbol, radicand}
+// to treat sqrt(radicand) as an adjoined root. Exact and total.
+[[nodiscard]] auto substitute_radical(const Expr& u, const Expr& radicand,
+                                      const std::string& symbol) -> Expr;
+
+// Decide whether u is ZERO in the ring Q[symbols][relation symbols] / (s_i^2 - square_i):
+// u is expanded, its monomial denominators (negative integer powers of plain symbols) are
+// cleared by multiplying by the matching monomial -- every symbol that appears in a
+// denominator is assumed nonzero, as it must be for u to be defined -- and the result is
+// reduced by expand_modulo. With every square free of the relation symbols, the reduced
+// form (degree <= 1 in each relation symbol) is a unique normal form, so:
+//   true  -- u vanishes identically on every branch of the adjoined roots (a proof);
+//   false -- u is a nonzero element of that ring (exact as a ring statement).
+// If the cleared form still holds something outside that polynomial ring -- a function
+// application, a non-integer power, or a negative power of a sum -- the normal form is not
+// unique and the answer is MathError::not_implemented rather than a guess.
+[[nodiscard]] auto is_zero_modulo(const Expr& u, std::span<const SquareRelation> relations)
+    -> Result<bool>;
+
 }  // namespace nimblecas
 
 // ===========================================================================
@@ -281,6 +321,252 @@ auto expand(const Expr& u) -> Result<Expr> {
         return expanded;
     }
     return simplify(*expanded);  // collect like terms in the distributed form
+}
+
+}  // namespace nimblecas
+
+namespace nimblecas {
+
+// ===========================================================================
+// Expansion modulo quadratic relations.
+// ===========================================================================
+namespace {
+
+// An exact rational exponent num/den (den > 0) of a ConstantNode, or nullopt.
+[[nodiscard]] auto as_rational_exponent(const Expr& e)
+    -> std::optional<std::pair<std::int64_t, std::int64_t>> {
+    auto c = as<ConstantNode>(e.node().value);
+    if (!c) {
+        return std::nullopt;
+    }
+    return std::visit(
+        []<typename V>(const V& v) -> std::optional<std::pair<std::int64_t, std::int64_t>> {
+            if constexpr (std::is_same_v<V, std::int64_t>) {
+                return std::pair<std::int64_t, std::int64_t>{v, 1};
+            } else if constexpr (std::is_same_v<V, std::pair<std::int64_t, std::int64_t>>) {
+                return v;
+            } else {  // double: never an exact exponent
+                return std::nullopt;
+            }
+        },
+        (*c)->value);
+}
+
+[[nodiscard]] auto symbol_name(const Expr& e) -> std::optional<std::string> {
+    if (auto s = as<SymbolNode>(e.node().value)) {
+        return (*s)->name;
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] auto validate_relations(std::span<const SquareRelation> relations) -> bool {
+    for (std::size_t i = 0; i < relations.size(); ++i) {
+        if (relations[i].symbol.empty()) {
+            return false;
+        }
+        for (std::size_t j = 0; j < relations.size(); ++j) {
+            if (i != j && relations[i].symbol == relations[j].symbol) {
+                return false;  // a symbol named twice
+            }
+            if (!free_of(relations[i].square, Expr::symbol(relations[j].symbol))) {
+                return false;  // a square mentioning a relation symbol: no unique normal form
+            }
+        }
+    }
+    return true;
+}
+
+// Rewrite s^n (n >= 2) as s^(n mod 2) * square^(n div 2) everywhere in u.
+[[nodiscard]] auto reduce_powers(const Expr& u, std::span<const SquareRelation> relations)
+    -> Expr {
+    return std::visit(
+        [&]<typename T>(const T& n) -> Expr {
+            if constexpr (std::is_same_v<T, SymbolNode> || std::is_same_v<T, ConstantNode>) {
+                return u;
+            } else if constexpr (std::is_same_v<T, AddNode>) {
+                std::vector<Expr> terms;
+                terms.reserve(n.terms.size());
+                for (const Expr& t : n.terms) {
+                    terms.push_back(reduce_powers(t, relations));
+                }
+                return Expr::sum(std::move(terms));
+            } else if constexpr (std::is_same_v<T, MulNode>) {
+                std::vector<Expr> factors;
+                factors.reserve(n.factors.size());
+                for (const Expr& f : n.factors) {
+                    factors.push_back(reduce_powers(f, relations));
+                }
+                return Expr::product(std::move(factors));
+            } else if constexpr (std::is_same_v<T, PowerNode>) {
+                if (auto name = symbol_name(n.base)) {
+                    const auto rel = std::ranges::find_if(
+                        relations, [&](const SquareRelation& r) { return r.symbol == *name; });
+                    const auto ex = as_rational_exponent(n.exponent);
+                    if (rel != relations.end() && ex && ex->second == 1 && ex->first >= 2) {
+                        const std::int64_t k = ex->first / 2;
+                        const Expr sq = make_pow(rel->square, k);
+                        if (ex->first % 2 == 0) {
+                            return sq;
+                        }
+                        return Expr::product({n.base, sq});
+                    }
+                }
+                return Expr::power(reduce_powers(n.base, relations),
+                                   reduce_powers(n.exponent, relations));
+            } else if constexpr (std::is_same_v<T, FunctionNode>) {
+                std::vector<Expr> args;
+                args.reserve(n.args.size());
+                for (const Expr& a : n.args) {
+                    args.push_back(reduce_powers(a, relations));
+                }
+                return Expr::apply(n.name, std::move(args));
+            } else {
+                static_assert(always_false<T>, "reduce_powers: unhandled ExprNode kind");
+            }
+        },
+        u.node().value);
+}
+
+// The most negative integer exponent with which each plain symbol divides a top-level term
+// of the (expanded) u; symbols that never appear in a denominator are absent.
+auto collect_denominators(const Expr& u, std::map<std::string, std::int64_t>& need) -> void {
+    auto visit_factor = [&](const Expr& f) {
+        if (auto p = as<PowerNode>(f.node().value)) {
+            const auto name = symbol_name((*p)->base);
+            const auto ex = as_rational_exponent((*p)->exponent);
+            if (name && ex && ex->second == 1 && ex->first < 0) {
+                auto& slot = need[*name];
+                slot = std::max(slot, -ex->first);
+            }
+        }
+    };
+    for (const Expr& term : as_terms(u)) {
+        if (auto m = as<MulNode>(term.node().value)) {
+            for (const Expr& f : (*m)->factors) {
+                visit_factor(f);
+            }
+        } else {
+            visit_factor(term);
+        }
+    }
+}
+
+// Whether u (already reduced) lies in the polynomial ring over plain symbols: only sums,
+// products, constants, symbols, and non-negative integer powers of symbols.
+[[nodiscard]] auto is_symbol_polynomial(const Expr& u) -> bool {
+    return std::visit(
+        [&]<typename T>(const T& n) -> bool {
+            if constexpr (std::is_same_v<T, SymbolNode> || std::is_same_v<T, ConstantNode>) {
+                return true;
+            } else if constexpr (std::is_same_v<T, AddNode>) {
+                return std::ranges::all_of(n.terms, is_symbol_polynomial);
+            } else if constexpr (std::is_same_v<T, MulNode>) {
+                return std::ranges::all_of(n.factors, is_symbol_polynomial);
+            } else if constexpr (std::is_same_v<T, PowerNode>) {
+                const auto ex = as_rational_exponent(n.exponent);
+                return symbol_name(n.base).has_value() && ex && ex->second == 1 &&
+                       ex->first >= 0;
+            } else {
+                return false;  // a function application is an opaque, possibly dependent atom
+            }
+        },
+        u.node().value);
+}
+
+}  // namespace
+
+auto expand_modulo(const Expr& u, std::span<const SquareRelation> relations) -> Result<Expr> {
+    if (!validate_relations(relations)) {
+        return make_error<Expr>(MathError::domain_error);
+    }
+    auto expanded = expand(u);
+    if (!expanded) {
+        return expanded;
+    }
+    // Every square is free of the relation symbols, so one rewrite pass leaves each relation
+    // symbol at degree <= 1; the re-expansion only multiplies out the substituted squares.
+    return expand(reduce_powers(*expanded, relations));
+}
+
+auto substitute_radical(const Expr& u, const Expr& radicand, const std::string& symbol) -> Expr {
+    const auto canonical = simplify(radicand);
+    const auto matches = [&](const Expr& b) {
+        return b.is_equivalent_to(radicand) || (canonical && b.is_equivalent_to(*canonical));
+    };
+    return std::visit(
+        [&]<typename T>(const T& n) -> Expr {
+            if constexpr (std::is_same_v<T, SymbolNode> || std::is_same_v<T, ConstantNode>) {
+                return u;
+            } else if constexpr (std::is_same_v<T, AddNode>) {
+                std::vector<Expr> terms;
+                terms.reserve(n.terms.size());
+                for (const Expr& t : n.terms) {
+                    terms.push_back(substitute_radical(t, radicand, symbol));
+                }
+                return Expr::sum(std::move(terms));
+            } else if constexpr (std::is_same_v<T, MulNode>) {
+                std::vector<Expr> factors;
+                factors.reserve(n.factors.size());
+                for (const Expr& f : n.factors) {
+                    factors.push_back(substitute_radical(f, radicand, symbol));
+                }
+                return Expr::product(std::move(factors));
+            } else if constexpr (std::is_same_v<T, PowerNode>) {
+                if (matches(n.base)) {
+                    const auto ex = as_rational_exponent(n.exponent);
+                    if (ex && (ex->second == 1 || ex->second == 2)) {
+                        // radicand^(k/2) = symbol^k; radicand^k = symbol^(2k).
+                        std::int64_t k = 0;
+                        if (ex->second == 1 && __builtin_mul_overflow(ex->first, 2, &k)) {
+                            return u;  // unrepresentable exponent: leave intact (exact)
+                        }
+                        if (ex->second == 2) {
+                            k = ex->first;
+                        }
+                        return Expr::power(Expr::symbol(symbol), Expr::integer(k));
+                    }
+                }
+                return Expr::power(substitute_radical(n.base, radicand, symbol),
+                                   substitute_radical(n.exponent, radicand, symbol));
+            } else if constexpr (std::is_same_v<T, FunctionNode>) {
+                std::vector<Expr> args;
+                args.reserve(n.args.size());
+                for (const Expr& a : n.args) {
+                    args.push_back(substitute_radical(a, radicand, symbol));
+                }
+                return Expr::apply(n.name, std::move(args));
+            } else {
+                static_assert(always_false<T>, "substitute_radical: unhandled ExprNode kind");
+            }
+        },
+        u.node().value);
+}
+
+auto is_zero_modulo(const Expr& u, std::span<const SquareRelation> relations) -> Result<bool> {
+    if (!validate_relations(relations)) {
+        return make_error<bool>(MathError::domain_error);
+    }
+    auto expanded = expand(u);
+    if (!expanded) {
+        return make_error<bool>(expanded.error());
+    }
+    std::map<std::string, std::int64_t> need;
+    collect_denominators(*expanded, need);
+    std::vector<Expr> factors{*expanded};
+    for (const auto& [name, k] : need) {
+        factors.push_back(Expr::power(Expr::symbol(name), Expr::integer(k)));
+    }
+    auto reduced = expand_modulo(Expr::product(std::move(factors)), relations);
+    if (!reduced) {
+        return make_error<bool>(reduced.error());
+    }
+    if (reduced->is_equivalent_to(Expr::integer(0))) {
+        return true;
+    }
+    if (!is_symbol_polynomial(*reduced)) {
+        return make_error<bool>(MathError::not_implemented);  // normal form not unique here
+    }
+    return false;
 }
 
 }  // namespace nimblecas

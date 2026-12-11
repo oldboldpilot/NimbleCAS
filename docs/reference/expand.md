@@ -88,6 +88,47 @@ Coefficients for a *multinomial* base may still be large; if the final
 `simplify` cannot represent one within `int64` it returns
 `MathError::overflow` (the same honest railway error `simplify` uses elsewhere).
 
+## Expansion modulo quadratic relations
+
+```cpp
+struct SquareRelation { std::string symbol; Expr square; };   // symbol^2 = square
+
+[[nodiscard]] auto expand_modulo(const Expr& u, std::span<const SquareRelation> relations)
+    -> Result<Expr>;
+[[nodiscard]] auto substitute_radical(const Expr& u, const Expr& radicand,
+                                      const std::string& symbol) -> Expr;
+[[nodiscard]] auto is_zero_modulo(const Expr& u, std::span<const SquareRelation> relations)
+    -> Result<bool>;
+```
+
+A `SquareRelation` adjoins a square root to the polynomial ring: `{"r", x^2+y^2+z^2}`
+models `r = |q|`, `{"s", 1 - c^2}` models `sin i` beside `c = cos i`. Every `square`
+must be free of every relation symbol and a symbol may be named only once
+(`domain_error` otherwise).
+
+| Function | Result |
+| :--- | :--- |
+| `expand_modulo` | `expand(u)`, then every `s^n` (`n >= 2`) becomes `s^(n mod 2) * square^(n div 2)` and is re-expanded: degree `<= 1` in each relation symbol. Negative powers of `s` are left intact (exact, not reduced). |
+| `substitute_radical` | every `radicand^(k/2)` (and `radicand^k`) becomes `symbol^k` (`symbol^(2k)`); the radicand is matched structurally, before or after `simplify`. |
+| `is_zero_modulo` | expands, clears monomial denominators (symbols in a denominator are assumed nonzero, as they must be for `u` to be defined), reduces, and compares with `0`. |
+
+**Honesty boundary of `is_zero_modulo`.** With every square free of the relation
+symbols, the reduced form is a unique normal form of the ring
+`Q[symbols][s_i] / (s_i^2 - square_i)`, so `true` is a proof that `u` vanishes on
+every branch of the adjoined roots and `false` is an exact statement that `u` is a
+nonzero ring element. When the cleared form still contains something outside that
+polynomial ring — a function application (an opaque, possibly dependent atom such
+as `sin x` beside `cos x`), a non-integer power, or a negative power of a sum — the
+normal form is not unique and the answer is `MathError::not_implemented`, never a
+guess. Replace dependent atoms by relation symbols first (e.g. `sin i -> s`,
+`cos i -> c` with `s^2 = 1 - c^2`).
+
+```cpp
+// x (x^2+y^2)/r^3 + x z^2/r^3 - x/r == 0 when r^2 = x^2+y^2+z^2
+const std::vector<SquareRelation> rad{{"r", x*x + y*y + z*z}};
+is_zero_modulo(u, rad);   // -> true
+```
+
 ## Example
 
 ```cpp

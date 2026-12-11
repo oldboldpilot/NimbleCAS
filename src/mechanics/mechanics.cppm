@@ -32,6 +32,7 @@ import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.diff;
 import nimblecas.simplify;
+import nimblecas.expand;
 
 export namespace nimblecas {
 
@@ -116,6 +117,73 @@ struct ActionIntegral {
 // the module does not fabricate a closed form for a non-elementary action).
 [[nodiscard]] auto angle_variable(const Expr& H, const Coordinates& coords,
                                   const Expr& energy) -> Result<Expr>;
+
+// ---------------------------------------------------------------------------
+// Brackets and conservation modulo adjoined square roots.
+//
+// Central-force Hamiltonians carry |q| = sqrt(q·q), and after differentiation the identities
+// that make a bracket vanish (e.g. x^2 + y^2 + z^2 = r^2) are invisible to single-pass Cohen
+// simplification. Each SquareRelation{symbol, radicand} below names such a root: every
+// power radicand^(k/2) in the bracket is rewritten as symbol^k and the result is decided by
+// is_zero_modulo (nimblecas.expand) in the ring with symbol^2 = radicand. A `true` is a
+// proof that the identity holds on every branch of the root; `false` says the bracket
+// differs from `expected` as a ring element; an expression the normal form cannot decide
+// (a leftover transcendental function, a negative power of a sum) is not_implemented.
+// ---------------------------------------------------------------------------
+
+// Whether {f, g} == expected, decided exactly modulo the given radical relations.
+[[nodiscard]] auto poisson_bracket_equals(const Expr& f, const Expr& g, const Expr& expected,
+                                          const Coordinates& coords,
+                                          std::span<const SquareRelation> radicals)
+    -> Result<bool>;
+
+// Whether f is a constant of motion of H ({f,H} + ∂f/∂t == 0) modulo the radical relations.
+[[nodiscard]] auto is_constant_of_motion_modulo(const Expr& f, const Expr& H,
+                                                const Coordinates& coords,
+                                                std::span<const SquareRelation> radicals)
+    -> Result<bool>;
+
+// ---------------------------------------------------------------------------
+// The Kepler problem in Cartesian canonical coordinates (unit mass, 3 degrees of freedom):
+//   H = |p|^2/2 − μ/|q|,   L = q × p,   A = p × L − μ q/|q|  (Laplace–Runge–Lenz).
+// |q| is the radical (q·q)^(1/2). Everything is exact and symbolic; μ is any Expr.
+// ---------------------------------------------------------------------------
+struct KeplerSystem {
+    Coordinates coords;     // the 3-DOF canonical system the quantities are written in
+    Expr mu;                // gravitational parameter μ
+    Expr radicand;          // q·q = q_1^2 + q_2^2 + q_3^2, with |q| = radicand^(1/2)
+    Expr H;                 // the Hamiltonian
+    std::vector<Expr> L;    // angular momentum components (size 3)
+    std::vector<Expr> A;    // Laplace–Runge–Lenz components (size 3)
+};
+
+// Build the Kepler Hamiltonian and its L and A vectors. Requires exactly 3 degrees of
+// freedom (domain_error otherwise).
+[[nodiscard]] auto kepler_system(const Coordinates& coords, const Expr& mu)
+    -> Result<KeplerSystem>;
+
+// The Lie algebra spanned by L and the scaled A/sqrt(∓2E) on an energy shell H = E:
+// so(4) for E < 0 (bound orbits), so(3,1) for E > 0 (scattering), and the Euclidean e(3)
+// for E = 0, where {A_i, A_j} = 0.
+enum class KeplerSymmetry : std::uint8_t { so4, so3_1, e3 };
+
+// The exact bracket relations of the Kepler problem, each decided by poisson_bracket_equals
+// modulo |q|^2 = q·q (a `true` is a symbolic proof):
+//   {L_i, H} = 0, {A_i, H} = 0, {L_i, L_j} = ε_ijk L_k, {L_i, A_j} = ε_ijk A_k,
+//   {A_i, A_j} = −2H ε_ijk L_k, and L·A = 0.
+struct KeplerAlgebra {
+    bool angular_momentum_conserved{};  // {L_i, H} = 0 for i = 1..3
+    bool lrl_conserved{};               // {A_i, H} = 0 for i = 1..3
+    bool l_l_closes{};                  // {L_i, L_j} = ε_ijk L_k
+    bool l_a_closes{};                  // {L_i, A_j} = ε_ijk A_k
+    bool a_a_closes{};                  // {A_i, A_j} = −2H ε_ijk L_k
+    bool l_perp_a{};                    // L·A = 0
+};
+[[nodiscard]] auto kepler_algebra(const KeplerSystem& k) -> Result<KeplerAlgebra>;
+
+// The symmetry algebra on the shell H = E, from the sign of E (−1, 0, +1): so(4), e(3), so(3,1).
+[[nodiscard]] auto kepler_symmetry(int energy_sign) -> KeplerSymmetry;
+[[nodiscard]] auto to_string(KeplerSymmetry s) -> std::string_view;
 
 }  // namespace nimblecas
 
@@ -490,6 +558,188 @@ auto angle_variable(const Expr& H, const Coordinates& coords, const Expr& energy
     // A closed-form action W(q,E) and J(E) would give θ = ∂W/∂J; reached only when the
     // integral above is elementary.
     return make_error<Expr>(MathError::not_implemented);
+}
+
+}  // namespace nimblecas
+
+// ===========================================================================
+// Brackets modulo radicals; the Kepler problem.
+// ===========================================================================
+namespace nimblecas {
+namespace {
+
+// Rewrite every radicand^(k/2) as symbol^k for each relation, then decide zero-ness.
+[[nodiscard]] auto vanishes_modulo(const Expr& u, std::span<const SquareRelation> radicals)
+    -> Result<bool> {
+    Expr w = u;
+    for (const SquareRelation& r : radicals) {
+        w = substitute_radical(w, r.square, r.symbol);
+    }
+    return is_zero_modulo(w, radicals);
+}
+
+[[nodiscard]] auto cross(const std::vector<Expr>& a, const std::vector<Expr>& b)
+    -> std::vector<Expr> {
+    return {sub(Expr::product({a[1], b[2]}), Expr::product({a[2], b[1]})),
+            sub(Expr::product({a[2], b[0]}), Expr::product({a[0], b[2]})),
+            sub(Expr::product({a[0], b[1]}), Expr::product({a[1], b[0]}))};
+}
+
+// The Levi-Civita closure {X_i, Y_j} = ε_ijk Z_k (scaled by `scale`) for all i, j.
+[[nodiscard]] auto closes(const std::vector<Expr>& X, const std::vector<Expr>& Y,
+                          const std::vector<Expr>& Z, const Expr& scale,
+                          const Coordinates& coords, std::span<const SquareRelation> radicals)
+    -> Result<bool> {
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t j = 0; j < 3; ++j) {
+            Expr expected = Expr::integer(0);
+            if (i != j) {
+                const std::size_t k = 3 - i - j;
+                // ε_ijk = +1 for the cyclic order (0,1,2), (1,2,0), (2,0,1).
+                const bool cyclic = (j == (i + 1) % 3);
+                const Expr zk = Expr::product({scale, Z[k]});
+                expected = cyclic ? zk : neg(zk);
+            }
+            auto ok = poisson_bracket_equals(X[i], Y[j], expected, coords, radicals);
+            if (!ok || !*ok) {
+                return ok;
+            }
+        }
+    }
+    return true;
+}
+
+}  // namespace
+
+auto poisson_bracket_equals(const Expr& f, const Expr& g, const Expr& expected,
+                            const Coordinates& coords, std::span<const SquareRelation> radicals)
+    -> Result<bool> {
+    auto bracket = poisson_bracket(f, g, coords);
+    if (!bracket) {
+        return make_error<bool>(bracket.error());
+    }
+    return vanishes_modulo(sub(*bracket, expected), radicals);
+}
+
+auto is_constant_of_motion_modulo(const Expr& f, const Expr& H, const Coordinates& coords,
+                                  std::span<const SquareRelation> radicals) -> Result<bool> {
+    auto ddt = total_time_derivative(f, H, coords);
+    if (!ddt) {
+        return make_error<bool>(ddt.error());
+    }
+    return vanishes_modulo(*ddt, radicals);
+}
+
+auto kepler_system(const Coordinates& coords, const Expr& mu) -> Result<KeplerSystem> {
+    if (!valid(coords) || coords.q.size() != 3) {
+        return make_error<KeplerSystem>(MathError::domain_error);
+    }
+    std::vector<Expr> q;
+    std::vector<Expr> p;
+    for (std::size_t i = 0; i < 3; ++i) {
+        q.push_back(Expr::symbol(coords.q[i]));
+        p.push_back(Expr::symbol(coords.p[i]));
+    }
+    auto radicand = simplify(Expr::sum({square(q[0]), square(q[1]), square(q[2])}));
+    if (!radicand) {
+        return make_error<KeplerSystem>(radicand.error());
+    }
+    const Expr inv_r = Expr::power(*radicand, Expr::rational(-1, 2).value());
+    auto H = simplify(Expr::sum({Expr::product({Expr::rational(1, 2).value(),
+                                                Expr::sum({square(p[0]), square(p[1]),
+                                                           square(p[2])})}),
+                                 neg(Expr::product({mu, inv_r}))}));
+    if (!H) {
+        return make_error<KeplerSystem>(H.error());
+    }
+    std::vector<Expr> L;
+    for (Expr& c : cross(q, p)) {
+        auto sc = simplify(c);
+        if (!sc) {
+            return make_error<KeplerSystem>(sc.error());
+        }
+        L.push_back(std::move(*sc));
+    }
+    std::vector<Expr> A;
+    const std::vector<Expr> pxl = cross(p, L);
+    for (std::size_t i = 0; i < 3; ++i) {
+        auto ai = simplify(sub(pxl[i], Expr::product({mu, q[i], inv_r})));
+        if (!ai) {
+            return make_error<KeplerSystem>(ai.error());
+        }
+        A.push_back(std::move(*ai));
+    }
+    return KeplerSystem{.coords = coords,
+                        .mu = mu,
+                        .radicand = std::move(*radicand),
+                        .H = std::move(*H),
+                        .L = std::move(L),
+                        .A = std::move(A)};
+}
+
+auto kepler_algebra(const KeplerSystem& k) -> Result<KeplerAlgebra> {
+    if (k.L.size() != 3 || k.A.size() != 3) {
+        return make_error<KeplerAlgebra>(MathError::domain_error);
+    }
+    // |q| is adjoined as a fresh symbol whose name cannot collide with a coordinate.
+    std::string root = "r";
+    while (std::ranges::find(k.coords.q, root) != k.coords.q.end() ||
+           std::ranges::find(k.coords.p, root) != k.coords.p.end() ||
+           !free_of(k.mu, Expr::symbol(root))) {
+        root += "_";
+    }
+    const std::vector<SquareRelation> rad{{root, k.radicand}};
+    KeplerAlgebra out{};
+    const auto conserved = [&](const std::vector<Expr>& v) -> Result<bool> {
+        for (const Expr& c : v) {
+            auto ok = is_constant_of_motion_modulo(c, k.H, k.coords, rad);
+            if (!ok || !*ok) {
+                return ok;
+            }
+        }
+        return true;
+    };
+    auto l_cons = conserved(k.L);
+    if (!l_cons) return make_error<KeplerAlgebra>(l_cons.error());
+    auto a_cons = conserved(k.A);
+    if (!a_cons) return make_error<KeplerAlgebra>(a_cons.error());
+    auto ll = closes(k.L, k.L, k.L, Expr::integer(1), k.coords, rad);
+    if (!ll) return make_error<KeplerAlgebra>(ll.error());
+    auto la = closes(k.L, k.A, k.A, Expr::integer(1), k.coords, rad);
+    if (!la) return make_error<KeplerAlgebra>(la.error());
+    auto aa = closes(k.A, k.A, k.L, Expr::product({Expr::integer(-2), k.H}), k.coords, rad);
+    if (!aa) return make_error<KeplerAlgebra>(aa.error());
+    auto dot = vanishes_modulo(Expr::sum({Expr::product({k.L[0], k.A[0]}),
+                                          Expr::product({k.L[1], k.A[1]}),
+                                          Expr::product({k.L[2], k.A[2]})}),
+                               rad);
+    if (!dot) return make_error<KeplerAlgebra>(dot.error());
+    out.angular_momentum_conserved = *l_cons;
+    out.lrl_conserved = *a_cons;
+    out.l_l_closes = *ll;
+    out.l_a_closes = *la;
+    out.a_a_closes = *aa;
+    out.l_perp_a = *dot;
+    return out;
+}
+
+auto kepler_symmetry(int energy_sign) -> KeplerSymmetry {
+    if (energy_sign < 0) {
+        return KeplerSymmetry::so4;
+    }
+    if (energy_sign > 0) {
+        return KeplerSymmetry::so3_1;
+    }
+    return KeplerSymmetry::e3;
+}
+
+auto to_string(KeplerSymmetry s) -> std::string_view {
+    switch (s) {
+        case KeplerSymmetry::so4:   return "so(4)";
+        case KeplerSymmetry::so3_1: return "so(3,1)";
+        case KeplerSymmetry::e3:    return "e(3)";
+    }
+    return "e(3)";
 }
 
 }  // namespace nimblecas

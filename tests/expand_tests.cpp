@@ -10,6 +10,11 @@ import nimblecas.testing;
 
 using nimblecas::Expr;
 using nimblecas::expand;
+using nimblecas::expand_modulo;
+using nimblecas::is_zero_modulo;
+using nimblecas::MathError;
+using nimblecas::SquareRelation;
+using nimblecas::substitute_radical;
 using nimblecas::simplify;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
@@ -184,6 +189,78 @@ auto main() -> int {
                                std::format("nested-sum difference expands to 0, got {}",
                                            got->to_string()));
                   }
+              })
+        .test("expand_modulo_reduces_a_square_root",
+              [&](TestContext& t) {
+                  // r^2 = x^2: (r + 1)^2 -> x^2 + 2r + 1, degree <= 1 in r.
+                  const Expr r = Expr::symbol("r");
+                  const std::vector<SquareRelation> rel{{"r", ipow(x, 2)}};
+                  auto got = expand_modulo(ipow(r.add(one), 2), rel);
+                  const Expr want =
+                      simplify(Expr::sum({ipow(x, 2), scaled(2, {r}), one})).value();
+                  t.expect(got.has_value() && got->is_equivalent_to(want),
+                           std::format("(r+1)^2 mod r^2=x^2, got {}",
+                                       got ? got->to_string() : "error"));
+                  // r^5 = r * (x^2)^2 = r x^4.
+                  auto r5 = expand_modulo(ipow(r, 5), rel);
+                  t.expect(r5.has_value() &&
+                               r5->is_equivalent_to(simplify(Expr::product({r, ipow(x, 4)})).value()),
+                           "r^5 mod r^2 = x^2 is r x^4");
+              })
+        .test("is_zero_modulo_pythagorean_and_radical",
+              [&](TestContext& t) {
+                  const Expr s = Expr::symbol("s");
+                  const Expr co = Expr::symbol("c");
+                  const std::vector<SquareRelation> trig{
+                      {"s", Expr::sum({one, scaled(-1, {ipow(co, 2)})})}};
+                  // s^2 + c^2 - 1 == 0 when s^2 = 1 - c^2.
+                  t.expect(is_zero_modulo(Expr::sum({ipow(s, 2), ipow(co, 2), Expr::integer(-1)}),
+                                          trig) == nimblecas::Result<bool>{true},
+                           "sin^2 + cos^2 - 1 vanishes");
+                  // s - c is a nonzero ring element.
+                  t.expect(is_zero_modulo(Expr::sum({s, scaled(-1, {co})}), trig) ==
+                               nimblecas::Result<bool>{false},
+                           "s - c does not vanish");
+                  // Kepler-type identity with r^2 = x^2 + y^2 + z^2 and r in denominators:
+                  // x (x^2 + y^2) / r^3 + x z^2 / r^3 - x / r == 0.
+                  const Expr y = Expr::symbol("y");
+                  const Expr z = Expr::symbol("z");
+                  const Expr r = Expr::symbol("r");
+                  const Expr S2 = Expr::sum({ipow(x, 2), ipow(y, 2), ipow(z, 2)});
+                  const std::vector<SquareRelation> rad{{"r", S2}};
+                  const Expr u = Expr::sum(
+                      {Expr::product({x, Expr::sum({ipow(x, 2), ipow(y, 2)}), ipow(r, -3)}),
+                       Expr::product({x, ipow(z, 2), ipow(r, -3)}),
+                       scaled(-1, {x, ipow(r, -1)})});
+                  t.expect(is_zero_modulo(u, rad) == nimblecas::Result<bool>{true},
+                           "radical identity with r in the denominator vanishes");
+              })
+        .test("substitute_radical_half_integer_powers",
+              [&](TestContext& t) {
+                  const Expr y = Expr::symbol("y");
+                  const Expr S2 = Expr::sum({ipow(x, 2), ipow(y, 2)});
+                  const Expr u = Expr::product(
+                      {x, Expr::power(S2, Expr::rational(-3, 2).value())});
+                  const Expr got = substitute_radical(u, S2, "r");
+                  const Expr want = Expr::product({x, ipow(Expr::symbol("r"), -3)});
+                  t.expect(simplify(got).value().is_equivalent_to(simplify(want).value()),
+                           std::format("(x^2+y^2)^(-3/2) -> r^-3, got {}", got.to_string()));
+              })
+        .test("is_zero_modulo_honest_boundaries",
+              [&](TestContext& t) {
+                  const Expr s = Expr::symbol("s");
+                  // A function application left in the residual: undecided, not a guess.
+                  const std::vector<SquareRelation> rel{{"s", one.add(x)}};
+                  t.expect(is_zero_modulo(Expr::apply("sin", {x}), rel).error() ==
+                               MathError::not_implemented,
+                           "opaque function atom is not_implemented");
+                  // A square that mentions a relation symbol has no unique normal form.
+                  const std::vector<SquareRelation> bad{{"s", s.add(one)}};
+                  t.expect(is_zero_modulo(s, bad).error() == MathError::domain_error,
+                           "self-referential relation is domain_error");
+                  const std::vector<SquareRelation> dup{{"s", x}, {"s", one}};
+                  t.expect(expand_modulo(s, dup).error() == MathError::domain_error,
+                           "a symbol named twice is domain_error");
               })
         .run();
 }

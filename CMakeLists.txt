@@ -801,7 +801,7 @@ add_library(nimblecas_mechanics STATIC)
 target_sources(nimblecas_mechanics PUBLIC
   FILE_SET CXX_MODULES FILES src/mechanics/mechanics.cppm)
 target_link_libraries(nimblecas_mechanics
-  PUBLIC nimblecas_diff nimblecas_simplify nimblecas_symbolic nimblecas_core std_module)
+  PUBLIC nimblecas_expand nimblecas_diff nimblecas_simplify nimblecas_symbolic nimblecas_core std_module)
 
 # ---- nimblecas.calcvar : calculus of variations (Euler-Lagrange, Beltrami, constraints) ----
 add_library(nimblecas_calcvar STATIC)
@@ -2178,8 +2178,9 @@ add_test(NAME execdoc_multimethod_tests COMMAND execdoc_multimethod_tests)
 
 add_executable(mechanics_tests tests/mechanics_tests.cpp)
 target_link_libraries(mechanics_tests
-  PRIVATE nimblecas_mechanics nimblecas_diff nimblecas_simplify nimblecas_symbolic
-          nimblecas_cache nimblecas_parallel nimblecas_core nimblecas_testing std_module)
+  PRIVATE nimblecas_mechanics nimblecas_expand nimblecas_diff nimblecas_simplify
+          nimblecas_symbolic nimblecas_cache nimblecas_parallel nimblecas_core
+          nimblecas_testing std_module)
 add_test(NAME mechanics_tests COMMAND mechanics_tests)
 
 add_executable(calcvar_tests tests/calcvar_tests.cpp)

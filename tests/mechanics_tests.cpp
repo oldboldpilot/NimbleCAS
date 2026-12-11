@@ -6,6 +6,7 @@ import std;
 import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.simplify;
+import nimblecas.expand;
 import nimblecas.mechanics;
 import nimblecas.testing;
 
@@ -22,6 +23,12 @@ using nimblecas::phase_portrait_field;
 using nimblecas::poisson_bracket;
 using nimblecas::simplify;
 using nimblecas::angle_variable;
+using nimblecas::kepler_algebra;
+using nimblecas::kepler_symmetry;
+using nimblecas::kepler_system;
+using nimblecas::KeplerSymmetry;
+using nimblecas::poisson_bracket_equals;
+using nimblecas::SquareRelation;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
 
@@ -169,6 +176,55 @@ auto main() -> int {
                                         .p = {"px", "py"}};
                   t.expect(action_integral(sym("px"), two, E).error() == MathError::domain_error,
                            "action integral requires 1-DOF");
+              })
+        .test("kepler_lrl_conservation_and_so4",
+              [&](TestContext& t) {
+                  const Coordinates cart{.q = {"x", "y", "z"},
+                                         .qdot = {"xd", "yd", "zd"},
+                                         .p = {"px", "py", "pz"},
+                                         .time = "t"};
+                  const Expr mu = sym("mu");
+                  auto k = kepler_system(cart, mu);
+                  t.expect(k.has_value(), "Kepler system builds");
+                  if (!k) {
+                      return;
+                  }
+                  // H = (px^2 + py^2 + pz^2)/2 − μ (x^2 + y^2 + z^2)^(-1/2).
+                  const Expr r2 = Expr::sum({sqr(sym("x")), sqr(sym("y")), sqr(sym("z"))});
+                  const Expr H_expected = Expr::sum(
+                      {Expr::product({half(), Expr::sum({sqr(sym("px")), sqr(sym("py")),
+                                                         sqr(sym("pz"))})}),
+                       neg(Expr::product({mu, Expr::power(r2, Expr::rational(-1, 2).value())}))});
+                  t.expect(k->H == S(H_expected), "Kepler H = |p|^2/2 − μ/|q|");
+                  // L_z = x py − y px.
+                  t.expect(k->L[2] == S(Expr::sum({Expr::product({sym("x"), sym("py")}),
+                                                   neg(Expr::product({sym("y"), sym("px")}))})),
+                           "L_z = x p_y − y p_x");
+                  // The plain simplifier alone cannot see {A_x, H} = 0 (it needs |q|^2 = q·q):
+                  const auto plain = is_constant_of_motion(k->A[0], k->H, cart);
+                  t.expect(plain.has_value() && !*plain,
+                           "single-pass simplify does not close {A_x, H} on its own");
+                  const auto alg = kepler_algebra(*k);
+                  t.expect(alg.has_value(), "Kepler algebra decided without error");
+                  if (!alg) {
+                      return;
+                  }
+                  t.expect(alg->angular_momentum_conserved, "{L_i, H} = 0");
+                  t.expect(alg->lrl_conserved, "{A_i, H} = 0 (Laplace–Runge–Lenz conserved)");
+                  t.expect(alg->l_l_closes, "{L_i, L_j} = ε_ijk L_k");
+                  t.expect(alg->l_a_closes, "{L_i, A_j} = ε_ijk A_k");
+                  t.expect(alg->a_a_closes, "{A_i, A_j} = −2H ε_ijk L_k");
+                  t.expect(alg->l_perp_a, "L·A = 0");
+                  // A wrong closure is refuted, not waved through: {A_x, A_y} != +2H L_z.
+                  const std::vector<SquareRelation> rad{{"r", k->radicand}};
+                  const auto wrong = poisson_bracket_equals(
+                      k->A[0], k->A[1], Expr::product({I(2), k->H, k->L[2]}), cart, rad);
+                  t.expect(wrong.has_value() && !*wrong, "{A_x, A_y} = +2H L_z is refuted");
+                  t.expect(kepler_symmetry(-1) == KeplerSymmetry::so4, "E < 0: so(4)");
+                  t.expect(kepler_symmetry(1) == KeplerSymmetry::so3_1, "E > 0: so(3,1)");
+                  t.expect(kepler_symmetry(0) == KeplerSymmetry::e3, "E = 0: e(3)");
+                  t.expect(kepler_system(one, mu).error() == MathError::domain_error,
+                           "Kepler needs 3 degrees of freedom");
               })
         .run();
 }
