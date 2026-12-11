@@ -198,7 +198,8 @@ Variational & analytical mechanics (exact symbolic):
 | Module | Reference | Summary |
 | :--- | :--- | :--- |
 | `nimblecas.calcvar` | [calcvar.md](reference/calcvar.md) | Calculus of variations: Euler–Lagrange, Beltrami, holonomic/non-holonomic constraints, Lagrange multipliers. |
-| `nimblecas.mechanics` | [mechanics.md](reference/mechanics.md) | Hamiltonian mechanics: Legendre transform, canonical equations, Poisson brackets, phase space, action-angle. |
+| `nimblecas.mechanics` | [mechanics.md](reference/mechanics.md) | Hamiltonian mechanics: Legendre transform, canonical equations, Poisson brackets (also modulo adjoined radicals), phase space, action-angle; the Kepler problem with L, the Laplace–Runge–Lenz vector and its so(4)/so(3,1) closure. |
+| `nimblecas.celestial` | [celestial.md](reference/celestial.md) | Celestial mechanics / astrodynamics, composed from the engine: Kepler e-series (Bessel), equation of the centre, f and g, Stumpff, elements↔state, CR3BP (Jacobi, exact L4/L5, algebraic L1–L3, Routh), J2 averaging + Lagrange/Delaunay, Clohessy–Wiltshire STM, Δv crossovers as algebraic numbers, rigid-body spin stability, C++/LaTeX export. |
 
 Numerical methods & solvers:
 

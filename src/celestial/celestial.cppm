@@ -43,6 +43,7 @@ import nimblecas.factor;
 import nimblecas.algnum;
 import nimblecas.dynamics;
 import nimblecas.mechanics;
+import nimblecas.latex;
 
 export namespace nimblecas::celestial {
 
@@ -370,6 +371,27 @@ struct Crossover {
 [[nodiscard]] auto spin_stability(std::size_t axis, const Rational& I1, const Rational& I2,
                                   const Rational& I3, const Rational& omega)
     -> Result<EvenSpectrum>;
+
+// ===========================================================================
+// 9. Export: the closed forms as C++ and LaTeX (through nimblecas.latex).
+// ===========================================================================
+
+// A named closed form with its parameter list (the symbols it is a function of).
+struct NamedFormula {
+    std::string name;
+    std::vector<std::string> params;
+    Expr value;
+    std::string note;  // its honesty class: "exact", or "truncated through e^4", ...
+};
+
+// The module's reference closed forms: the Delta-v formulas, Stumpff C and S, the CR3BP
+// Jacobi integral, the averaged J2 rates, and the E - M and nu - M series through e^4.
+[[nodiscard]] auto reference_formulas() -> Result<std::vector<NamedFormula>>;
+// "inline auto name(double p1, ...) -> double { return <to_cpp>; }" per formula, each preceded
+// by a comment carrying its note. The code evaluates in double (see latex::to_cpp).
+[[nodiscard]] auto export_cpp(std::span<const NamedFormula> formulas) -> Result<std::string>;
+// "name(p1, ...) = <to_latex>" lines.
+[[nodiscard]] auto export_latex(std::span<const NamedFormula> formulas) -> std::string;
 
 }  // namespace nimblecas::celestial
 
@@ -2072,6 +2094,79 @@ auto spin_stability(std::size_t axis, const Rational& I1, const Rational& I2, co
         return make_error<EvenSpectrum>(m.error());
     }
     return classify_hamiltonian_linearisation(*m);
+}
+
+}  // namespace nimblecas::celestial
+
+// ===========================================================================
+// Export.
+// ===========================================================================
+namespace nimblecas::celestial {
+
+auto reference_formulas() -> Result<std::vector<NamedFormula>> {
+    const Expr R = Expr::symbol("R");
+    std::vector<NamedFormula> out{
+        {"hohmann_delta_v", {"R"}, hohmann_delta_v(R), "exact; normalised by sqrt(mu/r1), R = r2/r1"},
+        {"bielliptic_delta_v", {"R", "Rb"}, bielliptic_delta_v(R, Expr::symbol("Rb")), "exact"},
+        {"biparabolic_delta_v", {"R"}, biparabolic_delta_v(R), "exact"},
+        {"plane_change_delta_v", {"v", "di"}, plane_change_delta_v(Expr::symbol("v"), Expr::symbol("di")), "exact"},
+        {"tsiolkovsky_delta_v", {"ve", "m0", "mf"},
+         tsiolkovsky_delta_v(Expr::symbol("ve"), Expr::symbol("m0"), Expr::symbol("mf")), "exact"},
+        {"stumpff_c", {"z"}, stumpff_c(Expr::symbol("z"), StumpffBranch::elliptic), "exact; z > 0"},
+        {"stumpff_s", {"z"}, stumpff_s(Expr::symbol("z"), StumpffBranch::elliptic), "exact; z > 0"},
+        {"cr3bp_jacobi", {"mu", "x", "y", "z", "xd", "yd", "zd"}, cr3bp_jacobi(Expr::symbol("mu")), "exact"},
+    };
+    auto avg = j2_averaged_disturbing_function();
+    if (!avg) {
+        return make_error<std::vector<NamedFormula>>(avg.error());
+    }
+    auto rates = lagrange_planetary_equations(*avg);
+    if (!rates) {
+        return make_error<std::vector<NamedFormula>>(rates.error());
+    }
+    const std::vector<std::string> j2p{"mu", "J2", "Re", "a", "e", "i"};
+    out.push_back({"j2_raan_rate", j2p, rates->raan, "exact secular rate, first order in J2"});
+    out.push_back({"j2_argp_rate", j2p, rates->argp, "exact secular rate, first order in J2"});
+    out.push_back({"j2_mean_anomaly_rate", j2p, rates->M, "exact secular rate, first order in J2"});
+    auto em = eccentric_anomaly_series(4);
+    auto nu = equation_of_centre_series(4);
+    if (!em || !nu) {
+        return make_error<std::vector<NamedFormula>>(!em ? em.error() : nu.error());
+    }
+    out.push_back({"eccentric_minus_mean_anomaly", {"e", "M"}, em->to_expr(),
+                   "exact coefficients, truncated through e^4"});
+    out.push_back({"equation_of_centre", {"e", "M"}, nu->to_expr(),
+                   "exact coefficients, truncated through e^4"});
+    return out;
+}
+
+auto export_cpp(std::span<const NamedFormula> formulas) -> Result<std::string> {
+    std::string out;
+    for (const NamedFormula& f : formulas) {
+        auto body = to_cpp(f.value);
+        if (!body) {
+            return body;
+        }
+        std::string params;
+        for (std::size_t k = 0; k < f.params.size(); ++k) {
+            params += (k == 0 ? "double " : ", double ") + f.params[k];
+        }
+        out += std::format("// {}: {}\ninline auto {}({}) -> double {{ return {}; }}\n", f.name, f.note,
+                           f.name, params, *body);
+    }
+    return out;
+}
+
+auto export_latex(std::span<const NamedFormula> formulas) -> std::string {
+    std::string out;
+    for (const NamedFormula& f : formulas) {
+        std::string params;
+        for (std::size_t k = 0; k < f.params.size(); ++k) {
+            params += (k == 0 ? "" : ", ") + f.params[k];
+        }
+        out += std::format("{}({}) = {}\n", f.name, params, to_latex(f.value));
+    }
+    return out;
 }
 
 }  // namespace nimblecas::celestial

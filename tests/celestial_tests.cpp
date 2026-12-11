@@ -523,5 +523,29 @@ auto main() -> int {
                   t.expect(verdict(2) == SpectralStability::stable, "spin about the major axis is stable");
                   t.expect(cel::spin_linearisation(3).error() == MathError::domain_error, "axis out of range");
               })
+        .test("export_reference_formulas",
+              [&](TestContext& t) {
+                  auto fs = cel::reference_formulas();
+                  t.expect(fs.has_value() && fs->size() == 13, "13 reference closed forms");
+                  if (!fs) {
+                      return;
+                  }
+                  auto cpp = cel::export_cpp(*fs);
+                  t.expect(cpp.has_value(), "every closed form transcribes to C++");
+                  if (cpp) {
+                      t.expect(cpp->find("inline auto hohmann_delta_v(double R) -> double { return ") !=
+                                   std::string::npos,
+                               "Hohmann function signature");
+                      t.expect(cpp->find("inline auto j2_raan_rate(double mu, double J2, double Re, double a, "
+                                         "double e, double i) -> double") != std::string::npos,
+                               "J2 nodal-rate function signature");
+                      t.expect(cpp->find("truncated through e^4") != std::string::npos,
+                               "truncated series are labelled as such");
+                  }
+                  const std::string tex = cel::export_latex(*fs);
+                  t.expect(tex.find("equation_of_centre(e, M) = ") != std::string::npos &&
+                               tex.find("\\sin") != std::string::npos,
+                           "LaTeX export");
+              })
         .run();
 }
