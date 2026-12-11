@@ -464,8 +464,11 @@ auto collect_denominators(const Expr& u, std::vector<std::pair<Expr, std::int64_
 [[nodiscard]] auto is_symbol_polynomial(const Expr& u) -> bool {
     return std::visit(
         [&]<typename T>(const T& n) -> bool {
-            if constexpr (std::is_same_v<T, SymbolNode> || std::is_same_v<T, ConstantNode>) {
+            if constexpr (std::is_same_v<T, SymbolNode>) {
                 return true;
+            } else if constexpr (std::is_same_v<T, ConstantNode>) {
+                // An IEEE double residue may be rounding noise, never a proof of non-vanishing.
+                return !std::holds_alternative<double>(n.value);
             } else if constexpr (std::is_same_v<T, AddNode>) {
                 return std::ranges::all_of(n.terms, is_symbol_polynomial);
             } else if constexpr (std::is_same_v<T, MulNode>) {

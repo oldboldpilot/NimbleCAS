@@ -539,8 +539,9 @@ auto EccentricitySeries::to_expr(std::string_view e, std::string_view M) const -
     if (sum.empty()) {
         return Expr::integer(0);
     }
-    auto s = simplify(Expr::sum(std::move(sum)));
-    return s ? *s : Expr::integer(0);  // simplify of exact rational monomials cannot fail
+    const Expr raw = Expr::sum(std::move(sum));
+    auto s = simplify(raw);
+    return s ? *s : raw;  // on a (theoretical) simplify failure keep the exact, unsimplified sum
 }
 
 auto EccentricitySeries::evaluate(double e, double M) const -> double {
@@ -1192,7 +1193,7 @@ auto cr3bp_verify_triangular(const Expr& mu) -> Result<bool> {
 }
 
 auto cr3bp_collinear_polynomial(const Rational& mu, CollinearPoint which) -> Result<RationalPoly> {
-    if (mu.numerator() <= 0 || !(mu.denominator() >= 2 * mu.numerator())) {
+    if (mu.numerator() <= 0 || mu.numerator() > mu.denominator() / 2) {
         return make_error<RationalPoly>(MathError::domain_error);  // need 0 < mu <= 1/2
     }
     auto one_minus = Rational::from_int(1).subtract(mu);
