@@ -37,6 +37,9 @@ import nimblecas.core;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.eigen;
+import nimblecas.bigrational;
+import nimblecas.bigratpoly;
+import nimblecas.roots;
 
 export namespace nimblecas {
 
@@ -171,6 +174,42 @@ struct StabilityClassification {
 [[nodiscard]] auto to_string(PhaseType t) -> std::string_view;
 [[nodiscard]] auto to_string(Stability s) -> std::string_view;
 [[nodiscard]] auto to_string(LinearStability s) -> std::string_view;
+
+// ---------------------------------------------------------------------------
+// Spectral stability of conservative (Hamiltonian / gyroscopic) linearisations.
+//
+// A linear Hamiltonian system can never be asymptotically stable -- its spectrum is
+// symmetric under λ -> -λ -- so Routh-Hurwitz always reports `borderline` for it. The
+// question that matters is SPECTRAL (linear) stability: is every eigenvalue on the
+// imaginary axis? For an EVEN characteristic polynomial p(λ) = q(λ²) that holds, with
+// every eigenvalue simple, exactly when q has deg q distinct real roots, all strictly
+// negative (each such root s gives the pair λ = ±i sqrt(-s)). This is Routh's classical
+// criterion for the Lagrange points and the intermediate-axis theorem for a rigid body.
+// It is decided EXACTLY by Sturm counting (roots::count_real_roots) -- no root finding.
+// ---------------------------------------------------------------------------
+enum class SpectralStability : std::uint8_t {
+    stable,      // every eigenvalue purely imaginary and simple (a linear centre)
+    unstable,    // some eigenvalue has positive real part
+    degenerate,  // every eigenvalue on the imaginary axis but one is repeated or zero: the
+                 // linear test is inconclusive (it depends on the Jordan structure)
+};
+
+struct EvenSpectrum {
+    SpectralStability verdict{};
+    RationalPoly reduced;           // q(s) with p(λ) = q(λ²)
+    std::size_t negative_roots{};   // distinct real roots of q in (-∞, 0)
+    bool square_free{};             // q has no repeated root
+};
+
+// Classify the spectrum of an EVEN characteristic polynomial (odd coefficients zero, degree
+// >= 2); otherwise domain_error.
+[[nodiscard]] auto classify_even_spectrum(const RationalPoly& charpoly) -> Result<EvenSpectrum>;
+
+// The same verdict for a square matrix whose characteristic polynomial is even (a linear
+// Hamiltonian or gyroscopic system); a non-even characteristic polynomial is domain_error.
+[[nodiscard]] auto classify_hamiltonian_linearisation(const Matrix& a) -> Result<EvenSpectrum>;
+
+[[nodiscard]] auto to_string(SpectralStability s) -> std::string_view;
 
 }  // namespace nimblecas
 
@@ -715,6 +754,103 @@ auto classify_linear_stability(const Matrix& a) -> Result<StabilityClassificatio
     }
     out.asymptotically_stable = (out.verdict == LinearStability::sink);
     return out;
+}
+
+}  // namespace nimblecas
+
+// ===========================================================================
+// Spectral stability of even characteristic polynomials.
+// ===========================================================================
+namespace nimblecas {
+namespace {
+
+[[nodiscard]] auto to_big(const Rational& r) -> BigRational {
+    return BigRational::from_int(r.numerator())
+        .divide(BigRational::from_int(r.denominator()))
+        .value();  // denominator of a canonical Rational is never zero
+}
+
+}  // namespace
+
+auto classify_even_spectrum(const RationalPoly& charpoly) -> Result<EvenSpectrum> {
+    const std::int64_t deg = charpoly.degree();
+    if (deg < 2 || deg % 2 != 0) {
+        return make_error<EvenSpectrum>(MathError::domain_error);
+    }
+    std::vector<Rational> qc;
+    for (std::int64_t k = 0; k <= deg; ++k) {
+        const Rational c = charpoly.coefficient(static_cast<std::size_t>(k));
+        if (k % 2 == 1) {
+            if (!c.is_zero()) {
+                return make_error<EvenSpectrum>(MathError::domain_error);  // not even
+            }
+            continue;
+        }
+        qc.push_back(c);
+    }
+    EvenSpectrum out{};
+    out.reduced = RationalPoly::from_coeffs(std::move(qc));
+    const BigRationalPoly q = BigRationalPoly::from_ratpoly(out.reduced);
+    const std::int64_t m = q.degree();
+
+    // Cauchy bound: every root of q lies in (-B, B).
+    BigRational bound = BigRational::from_int(0);
+    for (std::int64_t i = 0; i < m; ++i) {
+        auto r = q.coefficient(static_cast<std::size_t>(i)).divide(q.leading_coefficient());
+        if (!r) {
+            return make_error<EvenSpectrum>(r.error());
+        }
+        const BigRational a = r->sign() < 0 ? r->negate() : *r;
+        if (a > bound) {
+            bound = a;
+        }
+    }
+    bound = bound.add(BigRational::from_int(1));
+
+    auto sqf = q.gcd(q.derivative());
+    if (!sqf) {
+        return make_error<EvenSpectrum>(sqf.error());
+    }
+    out.square_free = sqf->degree() == 0;
+    const std::int64_t distinct = m - sqf->degree();  // degree of the square-free part
+
+    // Distinct roots in (-B, 0]; a root AT zero (q(0) == 0) is a zero eigenvalue.
+    auto upto_zero = count_real_roots(q, bound.negate(), BigRational::from_int(0));
+    if (!upto_zero) {
+        return make_error<EvenSpectrum>(upto_zero.error());
+    }
+    const bool zero_root = out.reduced.coefficient(0).is_zero();
+    out.negative_roots = *upto_zero - (zero_root ? 1U : 0U);
+
+    const auto on_axis = static_cast<std::int64_t>(*upto_zero);  // roots s <= 0: λ on iR
+    if (on_axis < distinct) {
+        out.verdict = SpectralStability::unstable;  // some s > 0 or complex: Re λ > 0
+    } else if (out.square_free && !zero_root) {
+        out.verdict = SpectralStability::stable;
+    } else {
+        out.verdict = SpectralStability::degenerate;
+    }
+    return out;
+}
+
+auto classify_hamiltonian_linearisation(const Matrix& a) -> Result<EvenSpectrum> {
+    if (!a.is_square() || a.rows() < 2) {
+        return make_error<EvenSpectrum>(MathError::domain_error);
+    }
+    auto p = characteristic_polynomial(a);
+    if (!p) {
+        return make_error<EvenSpectrum>(p.error());
+    }
+    return classify_even_spectrum(*p);
+}
+
+auto to_string(SpectralStability s) -> std::string_view {
+    switch (s) {
+        case SpectralStability::stable:     return "spectrally stable (linear centre)";
+        case SpectralStability::unstable:   return "unstable";
+        case SpectralStability::degenerate: return "degenerate (linear test inconclusive)";
+    }
+    return "degenerate (linear test inconclusive)";
 }
 
 }  // namespace nimblecas

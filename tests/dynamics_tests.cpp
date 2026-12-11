@@ -12,6 +12,9 @@ import nimblecas.dynamics;
 import nimblecas.testing;
 
 using nimblecas::classify_equilibrium;
+using nimblecas::classify_even_spectrum;
+using nimblecas::classify_hamiltonian_linearisation;
+using nimblecas::SpectralStability;
 using nimblecas::classify_linear_stability;
 using nimblecas::classify_phase_portrait;
 using nimblecas::fixed_point_affine;
@@ -22,6 +25,7 @@ using nimblecas::MathError;
 using nimblecas::Matrix;
 using nimblecas::PhaseType;
 using nimblecas::Rational;
+using nimblecas::RationalPoly;
 using nimblecas::Stability;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
@@ -463,6 +467,73 @@ auto main() -> int {
                   auto e = classify_linear_stability(mat({{1, 2, 3}, {4, 5, 6}}));
                   t.expect(!e.has_value() && e.error() == MathError::domain_error,
                            "non-square => domain_error");
+              })
+        .test("even_spectrum_routh_lagrange_points",
+              [&](TestContext& t) {
+                  // L4/L5 of the restricted three-body problem: p(λ) = λ^4 + λ^2 + 27μ(1-μ)/4.
+                  // Routh: stable iff 27μ(1-μ) < 1.
+                  const auto l4 = [](std::int64_t num, std::int64_t den) {
+                      const Rational mu = Rational::make(num, den).value();
+                      const Rational one_minus = Rational::from_int(1).subtract(mu).value();
+                      const Rational k = Rational::make(27, 4).value()
+                                             .multiply(mu).value()
+                                             .multiply(one_minus).value();
+                      return RationalPoly::from_coeffs({k, Rational::from_int(0),
+                                                        Rational::from_int(1),
+                                                        Rational::from_int(0),
+                                                        Rational::from_int(1)});
+                  };
+                  // Earth-Moon (μ ≈ 0.01215 ~ 1/82): 27μ(1-μ) ≈ 0.324 < 1 -> stable.
+                  auto em = classify_even_spectrum(l4(1, 82));
+                  t.expect(em.has_value() && em->verdict == SpectralStability::stable,
+                           "μ = 1/82: L4 spectrally stable");
+                  if (em) {
+                      t.expect(em->negative_roots == 2 && em->square_free,
+                               "two distinct negative roots of q(s)");
+                  }
+                  // μ = 1/10: 27·(1/10)·(9/10) = 2.43 > 1 -> unstable.
+                  auto big = classify_even_spectrum(l4(1, 10));
+                  t.expect(big.has_value() && big->verdict == SpectralStability::unstable,
+                           "μ = 1/10: L4 unstable");
+                  // 1/27 lies just below Routh's μ_R = (1 - sqrt(23/27))/2 = 0.03852...
+                  auto below = classify_even_spectrum(l4(1, 27));
+                  t.expect(below.has_value() && below->verdict == SpectralStability::stable,
+                           "μ = 1/27 < μ_R: stable");
+                  // 1/25 = 0.04 > μ_R: unstable.
+                  auto above = classify_even_spectrum(l4(1, 25));
+                  t.expect(above.has_value() && above->verdict == SpectralStability::unstable,
+                           "μ = 1/25 > μ_R: unstable");
+                  // Repeated imaginary pair (q = (s+1)^2): degenerate, not claimed stable.
+                  auto rep = classify_even_spectrum(RationalPoly::from_coeffs(
+                      {Rational::from_int(1), Rational::from_int(0), Rational::from_int(2),
+                       Rational::from_int(0), Rational::from_int(1)}));
+                  t.expect(rep.has_value() && rep->verdict == SpectralStability::degenerate,
+                           "a repeated imaginary pair is degenerate");
+                  // An odd coefficient is a domain error.
+                  t.expect(classify_even_spectrum(RationalPoly::from_coeffs(
+                                                      {Rational::from_int(1),
+                                                       Rational::from_int(1),
+                                                       Rational::from_int(1)}))
+                                   .error() == MathError::domain_error,
+                           "non-even characteristic polynomial is a domain error");
+              })
+        .test("hamiltonian_linearisation_harmonic_and_saddle",
+              [&](TestContext& t) {
+                  // x'' = -x: [[0,1],[-1,0]] -> centre. x'' = x: [[0,1],[1,0]] -> unstable.
+                  const auto m = [](std::int64_t c) {
+                      return Matrix::from_rows({{Rational::from_int(0), Rational::from_int(1)},
+                                                {Rational::from_int(c), Rational::from_int(0)}})
+                          .value();
+                  };
+                  auto centre = classify_hamiltonian_linearisation(m(-1));
+                  t.expect(centre.has_value() && centre->verdict == SpectralStability::stable,
+                           "harmonic oscillator is a linear centre");
+                  auto saddle = classify_hamiltonian_linearisation(m(1));
+                  t.expect(saddle.has_value() && saddle->verdict == SpectralStability::unstable,
+                           "inverted oscillator is unstable");
+                  auto zero = classify_hamiltonian_linearisation(m(0));
+                  t.expect(zero.has_value() && zero->verdict == SpectralStability::degenerate,
+                           "a zero eigenvalue is degenerate");
               })
         .run();
 }

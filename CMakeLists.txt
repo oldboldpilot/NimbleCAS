@@ -291,7 +291,8 @@ add_library(nimblecas_dynamics STATIC)
 target_sources(nimblecas_dynamics PUBLIC
   FILE_SET CXX_MODULES FILES src/dynamics/dynamics.cppm)
 target_link_libraries(nimblecas_dynamics
-  PUBLIC nimblecas_eigen nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module)
+  PUBLIC nimblecas_eigen nimblecas_roots nimblecas_bigratpoly nimblecas_bigrational
+         nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module)
 
 # ---- nimblecas.analysis : conditioning, convergence & Lyapunov stability (§7.10) ----
 add_library(nimblecas_analysis STATIC)
@@ -1758,8 +1759,9 @@ add_test(NAME montecarlo_tests COMMAND montecarlo_tests)
 
 add_executable(dynamics_tests tests/dynamics_tests.cpp)
 target_link_libraries(dynamics_tests
-  PRIVATE nimblecas_dynamics nimblecas_eigen nimblecas_matrix nimblecas_ratpoly
-          nimblecas_core nimblecas_testing std_module)
+  PRIVATE nimblecas_dynamics nimblecas_eigen nimblecas_roots nimblecas_bigratpoly
+          nimblecas_bigrational nimblecas_matrix nimblecas_ratpoly nimblecas_core
+          nimblecas_testing std_module)
 add_test(NAME dynamics_tests COMMAND dynamics_tests)
 
 add_executable(pade_tests tests/pade_tests.cpp)

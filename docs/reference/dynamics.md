@@ -194,6 +194,35 @@ deciding which of those it is needs the actual — possibly irrational or comple
 eigenvalues, which is out of scope over `Q`. This is the deliberate coarseness of
 the nD classifier; use `classify_phase_portrait` for the exact `2×2` taxonomy.
 
+## Spectral stability of conservative linearisations
+
+```cpp
+enum class SpectralStability : std::uint8_t { stable, unstable, degenerate };
+struct EvenSpectrum { SpectralStability verdict; RationalPoly reduced;
+                      std::size_t negative_roots; bool square_free; };
+
+[[nodiscard]] auto classify_even_spectrum(const RationalPoly& charpoly) -> Result<EvenSpectrum>;
+[[nodiscard]] auto classify_hamiltonian_linearisation(const Matrix& a) -> Result<EvenSpectrum>;
+```
+
+A linear Hamiltonian (or gyroscopic) system has a spectrum symmetric under `λ -> -λ`, so
+it is never asymptotically stable and Routh–Hurwitz always reports `borderline`. The
+relevant question is **spectral stability**: every eigenvalue on the imaginary axis.
+For an **even** characteristic polynomial `p(λ) = q(λ²)` (odd coefficients zero, else
+`domain_error`) the verdict is exact:
+
+| `q(s)` | verdict |
+| :--- | :--- |
+| `deg q` distinct real roots, all `< 0` | `stable` — every `λ = ±i sqrt(-s)` simple (a linear centre) |
+| some root `s > 0` or non-real | `unstable` — an eigenvalue with `Re λ > 0` |
+| all roots `<= 0` but one repeated, or `s = 0` | `degenerate` — the linear test is inconclusive (Jordan structure decides) |
+
+It is decided by Sturm counting ([`roots::count_real_roots`](roots.md#real-root-isolation-sturm))
+over the unbounded rationals — no root finding, no floating point. This is Routh's
+criterion for the triangular Lagrange points (`p = λ⁴ + λ² + 27μ(1-μ)/4`: stable iff
+`27μ(1-μ) < 1`; see [`celestial`](celestial.md)) and the intermediate-axis theorem for a
+torque-free rigid body. `degenerate` is never upgraded to `stable`.
+
 ## Error model
 
 | Condition | Error |
