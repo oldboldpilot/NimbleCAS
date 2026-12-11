@@ -78,6 +78,40 @@ The algorithm:
    duplicate candidates (e.g. `2/2` and `1/1`) evaluate nonzero the second time,
    so no root is double-counted.
 
+## Real-root isolation (Sturm)
+
+```cpp
+struct RootInterval { BigRational lo; BigRational hi; };   // exactly one distinct root in (lo, hi]
+
+[[nodiscard]] auto sturm_sequence(const BigRationalPoly& p) -> Result<std::vector<BigRationalPoly>>;
+[[nodiscard]] auto count_real_roots(const BigRationalPoly& p, const BigRational& a,
+                                    const BigRational& b) -> Result<std::size_t>;
+[[nodiscard]] auto isolate_real_roots(const BigRationalPoly& p) -> Result<std::vector<RootInterval>>;
+[[nodiscard]] auto refine_root(const BigRationalPoly& p, const RootInterval& iv,
+                               const BigRational& width) -> Result<RootInterval>;
+```
+
+An irrational real root is identified **exactly** by its polynomial plus an isolating
+interval with rational endpoints that contains exactly one distinct real root — the
+standard exact representation of a real algebraic number. Pair it with
+[`algnum`](algnum.md)'s `NumberField` (which proves the minimal polynomial irreducible)
+for arithmetic in `Q(alpha)`.
+
+- `sturm_sequence` works on the square-free part `p / gcd(p, p')`, so counts are of
+  **distinct** roots; a constant or zero polynomial is `domain_error`.
+- `count_real_roots(p, a, b)` is the Sturm count of distinct roots in `(a, b]`
+  (`a < b`, else `domain_error`).
+- `isolate_real_roots` bisects the Cauchy interval `(-B, B]`,
+  `B = 1 + max |a_i / a_n|`, until every piece holds one root; intervals come back
+  in increasing order.
+- `refine_root` bisects an isolating interval to width `<= width`; if a bisection
+  point is itself a root the interval collapses to that exact rational point.
+
+**Honesty boundary.** Everything is exact over the unbounded rationals
+(`BigRational` cannot overflow) and no floating point decides anything; a root is
+never returned as a decimal. The cost is that refinement is bisection (one bit per
+step) — fine for the tens of digits a reference value needs.
+
 ## Error model
 
 | Condition | Error |

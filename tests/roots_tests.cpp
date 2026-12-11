@@ -5,6 +5,9 @@ import std;
 import nimblecas.core;
 import nimblecas.polynomial;
 import nimblecas.ratpoly;
+import nimblecas.bigint;
+import nimblecas.bigrational;
+import nimblecas.bigratpoly;
 import nimblecas.roots;
 import nimblecas.testing;
 
@@ -93,6 +96,51 @@ auto main() -> int {
                   // nonzero constant: no roots
                   const auto roots = rational_roots(ipoly({5})).value();
                   t.expect(roots.empty(), "nonzero constant has no roots");
+              })
+        .test("sturm_isolates_sqrt2_and_refines",
+              [&](TestContext& t) {
+                  using nimblecas::BigRational;
+                  using nimblecas::BigRationalPoly;
+                  const auto bq = [](std::int64_t v) { return BigRational::from_int(v); };
+                  // x^2 - 2: two irrational roots, isolated and ordered.
+                  const auto p = BigRationalPoly::from_ratpoly(ipoly({-2, 0, 1}));
+                  auto iv = nimblecas::isolate_real_roots(p);
+                  t.expect(iv.has_value() && iv->size() == 2, "x^2 - 2 has two real roots");
+                  if (!iv || iv->size() != 2) {
+                      return;
+                  }
+                  t.expect((*iv)[0].hi <= (*iv)[1].lo, "intervals are increasing and disjoint");
+                  auto fine = nimblecas::refine_root(
+                      p, (*iv)[1], BigRational::make(nimblecas::BigInt::from_i64(1),
+                                                     nimblecas::BigInt::from_i64(1000000)).value());
+                  t.expect(fine.has_value(), "refinement succeeds");
+                  if (fine) {
+                      // 1.414213 < sqrt 2 <= 1.414214 must be consistent with the interval.
+                      t.expect(fine->lo.to_double() < 1.4142136 && fine->hi.to_double() > 1.4142135,
+                               "refined interval brackets sqrt 2");
+                      // Exactness: lo^2 < 2 <= hi^2.
+                      t.expect(fine->lo.multiply(fine->lo) < bq(2) &&
+                                   !(fine->hi.multiply(fine->hi) < bq(2)),
+                               "lo^2 < 2 <= hi^2 exactly");
+                  }
+                  // Multiplicity is ignored (distinct roots): (x-1)^2 (x+3) has 2 roots.
+                  const auto sq = BigRationalPoly::from_ratpoly(ipoly({3, -5, 1, 1}));
+                  auto c = nimblecas::count_real_roots(sq, bq(-10), bq(10));
+                  t.expect(c.has_value() && *c == 2, "distinct real roots counted once");
+                  // A rational root on a bisection point collapses to an exact point.
+                  auto r1 = nimblecas::isolate_real_roots(sq);
+                  t.expect(r1.has_value() && r1->size() == 2, "(x-1)^2(x+3) isolates 2 roots");
+                  // x^2 + 1: none.
+                  auto none = nimblecas::isolate_real_roots(
+                      BigRationalPoly::from_ratpoly(ipoly({1, 0, 1})));
+                  t.expect(none.has_value() && none->empty(), "x^2 + 1 has no real roots");
+                  // Degenerate inputs are domain errors.
+                  t.expect(nimblecas::sturm_sequence(BigRationalPoly::from_ratpoly(ipoly({5})))
+                                   .error() == MathError::domain_error,
+                           "a constant has no Sturm sequence");
+                  t.expect(nimblecas::count_real_roots(p, bq(1), bq(1)).error() ==
+                               MathError::domain_error,
+                           "an empty interval is a domain error");
               })
         .run();
 }

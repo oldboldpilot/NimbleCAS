@@ -177,7 +177,8 @@ add_library(nimblecas_roots STATIC)
 target_sources(nimblecas_roots PUBLIC
   FILE_SET CXX_MODULES FILES src/roots/roots.cppm)
 target_link_libraries(nimblecas_roots
-  PUBLIC nimblecas_ratpoly nimblecas_core std_module)
+  PUBLIC nimblecas_bigratpoly nimblecas_bigrational nimblecas_bigint nimblecas_ratpoly
+         nimblecas_core std_module)
 
 # ---- nimblecas.complex : exact Gaussian-rational complex numbers (§7.1) ----
 add_library(nimblecas_complex STATIC)
@@ -1665,8 +1666,8 @@ add_test(NAME semigroup_tests COMMAND semigroup_tests)
 
 add_executable(roots_tests tests/roots_tests.cpp)
 target_link_libraries(roots_tests
-  PRIVATE nimblecas_roots nimblecas_ratpoly nimblecas_polynomial nimblecas_core
-          nimblecas_testing std_module)
+  PRIVATE nimblecas_roots nimblecas_bigratpoly nimblecas_bigrational nimblecas_bigint
+          nimblecas_ratpoly nimblecas_polynomial nimblecas_core nimblecas_testing std_module)
 add_test(NAME roots_tests COMMAND roots_tests)
 
 add_executable(complex_tests tests/complex_tests.cpp)

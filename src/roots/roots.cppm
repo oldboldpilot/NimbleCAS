@@ -28,6 +28,9 @@ export module nimblecas.roots;
 import std;
 import nimblecas.core;
 import nimblecas.ratpoly;
+import nimblecas.bigint;
+import nimblecas.bigrational;
+import nimblecas.bigratpoly;
 
 export namespace nimblecas {
 
@@ -41,6 +44,41 @@ export namespace nimblecas {
 // particular order. Only rational roots are found (see the module header on scope).
 [[nodiscard]] auto rational_roots(const RationalPoly& p)
     -> Result<std::vector<std::pair<Rational, std::int64_t>>>;
+
+// ---------------------------------------------------------------------------
+// Real-root isolation (Sturm), over the UNBOUNDED rationals.
+//
+// Irrational real roots are identified EXACTLY by a polynomial and an isolating interval
+// with rational endpoints that contains exactly one of its distinct real roots: that pair
+// is the exact real algebraic number (pair it with algnum's NumberField for arithmetic in
+// Q(alpha)). Counting uses the Sturm sequence of the square-free part, so it is exact; no
+// floating point is involved anywhere, and refinement can shrink the interval to any
+// rational width. BigRational arithmetic cannot overflow.
+// ---------------------------------------------------------------------------
+
+// (lo, hi] holding exactly one distinct real root; lo == hi means the root IS lo (rational).
+struct RootInterval {
+    BigRational lo;
+    BigRational hi;
+};
+
+// The Sturm sequence p_0 = sqf(p), p_1 = p_0', p_{k+1} = -rem(p_{k-1}, p_k) of the
+// square-free part of p. The zero polynomial or a constant is domain_error.
+[[nodiscard]] auto sturm_sequence(const BigRationalPoly& p)
+    -> Result<std::vector<BigRationalPoly>>;
+
+// Number of distinct real roots of p in (a, b] (requires a < b, p non-constant).
+[[nodiscard]] auto count_real_roots(const BigRationalPoly& p, const BigRational& a,
+                                    const BigRational& b) -> Result<std::size_t>;
+
+// Isolating intervals for every distinct real root of p, in increasing order.
+[[nodiscard]] auto isolate_real_roots(const BigRationalPoly& p)
+    -> Result<std::vector<RootInterval>>;
+
+// Bisect an isolating interval of p until hi - lo <= width (width > 0), keeping exactly
+// one root inside; an exact rational root collapses the interval to a point.
+[[nodiscard]] auto refine_root(const BigRationalPoly& p, const RootInterval& iv,
+                               const BigRational& width) -> Result<RootInterval>;
 
 }  // namespace nimblecas
 
@@ -213,6 +251,194 @@ auto rational_roots(const RationalPoly& p)
         roots.emplace_back(r, mult);
     }
     return roots;
+}
+
+}  // namespace nimblecas
+
+// ===========================================================================
+// Sturm real-root isolation.
+// ===========================================================================
+namespace nimblecas {
+namespace {
+
+[[nodiscard]] auto big(std::int64_t v) -> BigRational { return BigRational::from_int(v); }
+
+// Sign variations of the sequence at x, zeros ignored.
+[[nodiscard]] auto variations(const std::vector<BigRationalPoly>& seq, const BigRational& x)
+    -> Result<std::size_t> {
+    std::size_t changes = 0;
+    int last = 0;
+    for (const BigRationalPoly& q : seq) {
+        auto v = q.evaluate(x);
+        if (!v) {
+            return make_error<std::size_t>(v.error());
+        }
+        const int s = v->sign();
+        if (s == 0) {
+            continue;
+        }
+        if (last != 0 && s != last) {
+            ++changes;
+        }
+        last = s;
+    }
+    return changes;
+}
+
+[[nodiscard]] auto count_with(const std::vector<BigRationalPoly>& seq, const BigRational& a,
+                              const BigRational& b) -> Result<std::size_t> {
+    auto va = variations(seq, a);
+    if (!va) {
+        return va;
+    }
+    auto vb = variations(seq, b);
+    if (!vb) {
+        return vb;
+    }
+    return *va - *vb;  // Sturm: distinct roots in (a, b]
+}
+
+// Cauchy bound: every root lies in (-B, B) with B = 1 + max |a_i / a_n|.
+[[nodiscard]] auto cauchy_bound(const BigRationalPoly& p) -> Result<BigRational> {
+    const BigRational lead = p.leading_coefficient();
+    BigRational m = big(0);
+    for (std::int64_t i = 0; i < p.degree(); ++i) {
+        auto r = p.coefficient(static_cast<std::size_t>(i)).divide(lead);
+        if (!r) {
+            return r;
+        }
+        const BigRational a = r->sign() < 0 ? r->negate() : *r;
+        if (a > m) {
+            m = a;
+        }
+    }
+    return m.add(big(1));
+}
+
+[[nodiscard]] auto midpoint(const BigRational& a, const BigRational& b) -> Result<BigRational> {
+    return a.add(b).divide(big(2));
+}
+
+}  // namespace
+
+auto sturm_sequence(const BigRationalPoly& p) -> Result<std::vector<BigRationalPoly>> {
+    if (p.degree() < 1) {
+        return make_error<std::vector<BigRationalPoly>>(MathError::domain_error);
+    }
+    // Square-free part p / gcd(p, p'): same distinct roots, and a genuine Sturm chain.
+    auto g = p.gcd(p.derivative());
+    if (!g) {
+        return make_error<std::vector<BigRationalPoly>>(g.error());
+    }
+    auto dm = p.divide(*g);
+    if (!dm) {
+        return make_error<std::vector<BigRationalPoly>>(dm.error());
+    }
+    std::vector<BigRationalPoly> seq{dm->quotient, dm->quotient.derivative()};
+    while (!seq.back().is_zero() && seq.back().degree() > 0) {
+        auto qr = seq[seq.size() - 2].divide(seq.back());
+        if (!qr) {
+            return make_error<std::vector<BigRationalPoly>>(qr.error());
+        }
+        if (qr->remainder.is_zero()) {
+            break;
+        }
+        seq.push_back(qr->remainder.negate());
+    }
+    if (seq.back().is_zero()) {
+        seq.pop_back();
+    }
+    return seq;
+}
+
+auto count_real_roots(const BigRationalPoly& p, const BigRational& a, const BigRational& b)
+    -> Result<std::size_t> {
+    if (!(a < b)) {
+        return make_error<std::size_t>(MathError::domain_error);
+    }
+    auto seq = sturm_sequence(p);
+    if (!seq) {
+        return make_error<std::size_t>(seq.error());
+    }
+    return count_with(*seq, a, b);
+}
+
+auto isolate_real_roots(const BigRationalPoly& p) -> Result<std::vector<RootInterval>> {
+    using Out = std::vector<RootInterval>;
+    auto seq = sturm_sequence(p);
+    if (!seq) {
+        return make_error<Out>(seq.error());
+    }
+    auto bound = cauchy_bound(p);
+    if (!bound) {
+        return make_error<Out>(bound.error());
+    }
+    Out out;
+    // Explicit work stack of half-open intervals, processed left to right.
+    std::vector<RootInterval> stack{{bound->negate(), *bound}};
+    while (!stack.empty()) {
+        const RootInterval iv = stack.back();
+        stack.pop_back();
+        auto n = count_with(*seq, iv.lo, iv.hi);
+        if (!n) {
+            return make_error<Out>(n.error());
+        }
+        if (*n == 0) {
+            continue;
+        }
+        if (*n == 1) {
+            out.push_back(iv);
+            continue;
+        }
+        auto mid = midpoint(iv.lo, iv.hi);
+        if (!mid) {
+            return make_error<Out>(mid.error());
+        }
+        stack.push_back({*mid, iv.hi});  // right half processed after the left half
+        stack.push_back({iv.lo, *mid});
+    }
+    return out;
+}
+
+auto refine_root(const BigRationalPoly& p, const RootInterval& iv, const BigRational& width)
+    -> Result<RootInterval> {
+    if (width.sign() <= 0 || iv.hi < iv.lo) {
+        return make_error<RootInterval>(MathError::domain_error);
+    }
+    auto seq = sturm_sequence(p);
+    if (!seq) {
+        return make_error<RootInterval>(seq.error());
+    }
+    RootInterval cur = iv;
+    if (cur.lo == cur.hi) {
+        return cur;  // already exact
+    }
+    auto n = count_with(*seq, cur.lo, cur.hi);
+    if (!n) {
+        return make_error<RootInterval>(n.error());
+    }
+    if (*n != 1) {
+        return make_error<RootInterval>(MathError::domain_error);  // not an isolating interval
+    }
+    while (cur.hi.subtract(cur.lo) > width) {
+        auto mid = midpoint(cur.lo, cur.hi);
+        if (!mid) {
+            return make_error<RootInterval>(mid.error());
+        }
+        auto at_mid = seq->front().evaluate(*mid);
+        if (!at_mid) {
+            return make_error<RootInterval>(at_mid.error());
+        }
+        if (at_mid->is_zero()) {
+            return RootInterval{*mid, *mid};  // the root is exactly rational
+        }
+        auto left = count_with(*seq, cur.lo, *mid);
+        if (!left) {
+            return make_error<RootInterval>(left.error());
+        }
+        cur = (*left == 1) ? RootInterval{cur.lo, *mid} : RootInterval{*mid, cur.hi};
+    }
+    return cur;
 }
 
 }  // namespace nimblecas
