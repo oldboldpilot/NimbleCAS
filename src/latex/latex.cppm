@@ -19,6 +19,15 @@ export namespace nimblecas {
 // Render an expression as a LaTeX math string (without $...$ delimiters).
 [[nodiscard]] auto to_latex(const Expr& u) -> std::string;
 
+// Render an expression as a C++ (double) expression, for generating reference code from a
+// closed form: sums and products are fully parenthesised, integers and rationals become
+// exact-looking double literals ((p.0 / q.0)), x^(1/2) is std::sqrt, other powers std::pow,
+// and the elementary functions map to their <cmath> counterparts (ln -> std::log). Symbol
+// names must be C++ identifiers (else domain_error); a function with no <cmath> counterpart
+// is not_implemented. HONESTY: the emitted code evaluates in IEEE double -- it is a faithful
+// transcription of the exact expression, not an exact evaluator.
+[[nodiscard]] auto to_cpp(const Expr& u) -> Result<std::string>;
+
 }  // namespace nimblecas
 
 // ===========================================================================
@@ -358,5 +367,144 @@ auto render(const Expr& u) -> Frag {
 }  // namespace
 
 auto to_latex(const Expr& u) -> std::string { return render(u).text; }
+
+}  // namespace nimblecas
+
+// ===========================================================================
+// C++ expression emitter.
+// ===========================================================================
+namespace nimblecas {
+namespace {
+
+[[nodiscard]] auto is_identifier(std::string_view s) -> bool {
+    if (s.empty() || !(std::isalpha(static_cast<unsigned char>(s.front())) || s.front() == '_')) {
+        return false;
+    }
+    return std::ranges::all_of(s, [](char c) {
+        return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+    });
+}
+
+[[nodiscard]] auto cmath_name(std::string_view f) -> std::optional<std::string_view> {
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 18> table{{
+        {"sin", "std::sin"},     {"cos", "std::cos"},     {"tan", "std::tan"},
+        {"exp", "std::exp"},     {"ln", "std::log"},      {"log", "std::log"},
+        {"sqrt", "std::sqrt"},   {"atan", "std::atan"},   {"arctan", "std::atan"},
+        {"asin", "std::asin"},   {"arcsin", "std::asin"}, {"acos", "std::acos"},
+        {"arccos", "std::acos"}, {"sinh", "std::sinh"},   {"cosh", "std::cosh"},
+        {"tanh", "std::tanh"},   {"atan2", "std::atan2"}, {"abs", "std::abs"},
+    }};
+    const auto it = std::ranges::find_if(table, [&](const auto& e) { return e.first == f; });
+    if (it == table.end()) {
+        return std::nullopt;
+    }
+    return it->second;
+}
+
+[[nodiscard]] auto cpp_constant(const ConstantNode& c) -> Result<std::string> {
+    return std::visit(
+        []<typename V>(const V& v) -> Result<std::string> {
+            if constexpr (std::is_same_v<V, std::int64_t>) {
+                return v < 0 ? std::format("({}.0)", v) : std::format("{}.0", v);
+            } else if constexpr (std::is_same_v<V, std::pair<std::int64_t, std::int64_t>>) {
+                return std::format("({}.0 / {}.0)", v.first, v.second);
+            } else {
+                if (!std::isfinite(v)) {
+                    return make_error<std::string>(MathError::domain_error);
+                }
+                std::string out = std::format("{}", v);  // shortest round-trip form
+                if (out.find_first_of(".eE") == std::string::npos) {
+                    out += ".0";
+                }
+                return v < 0 ? "(" + out + ")" : out;
+            }
+        },
+        c.value);
+}
+
+[[nodiscard]] auto render_cpp(const Expr& u) -> Result<std::string> {
+    return std::visit(
+        [&]<typename T>(const T& n) -> Result<std::string> {
+            if constexpr (std::is_same_v<T, SymbolNode>) {
+                if (!is_identifier(n.name)) {
+                    return make_error<std::string>(MathError::domain_error);
+                }
+                return n.name;
+            } else if constexpr (std::is_same_v<T, ConstantNode>) {
+                return cpp_constant(n);
+            } else if constexpr (std::is_same_v<T, AddNode> || std::is_same_v<T, MulNode>) {
+                const auto& items = [&]() -> const std::vector<Expr>& {
+                    if constexpr (std::is_same_v<T, AddNode>) {
+                        return n.terms;
+                    } else {
+                        return n.factors;
+                    }
+                }();
+                const std::string_view op = std::is_same_v<T, AddNode> ? " + " : " * ";
+                std::string out = "(";
+                for (std::size_t i = 0; i < items.size(); ++i) {
+                    auto part = render_cpp(items[i]);
+                    if (!part) {
+                        return part;
+                    }
+                    if (i > 0) {
+                        out += op;
+                    }
+                    out += *part;
+                }
+                return out + ")";
+            } else if constexpr (std::is_same_v<T, PowerNode>) {
+                auto base = render_cpp(n.base);
+                if (!base) {
+                    return base;
+                }
+                if (auto c = as<ConstantNode>(n.exponent.node().value)) {
+                    if (const auto* r = std::get_if<std::pair<std::int64_t, std::int64_t>>(
+                            &(*c)->value)) {
+                        if (r->first == 1 && r->second == 2) {
+                            return "std::sqrt(" + *base + ")";
+                        }
+                        if (r->first == -1 && r->second == 2) {
+                            return "(1.0 / std::sqrt(" + *base + "))";
+                        }
+                    }
+                    if (const auto* k = std::get_if<std::int64_t>(&(*c)->value)) {
+                        if (*k == -1) {
+                            return "(1.0 / " + *base + ")";
+                        }
+                    }
+                }
+                auto ex = render_cpp(n.exponent);
+                if (!ex) {
+                    return ex;
+                }
+                return "std::pow(" + *base + ", " + *ex + ")";
+            } else if constexpr (std::is_same_v<T, FunctionNode>) {
+                const auto name = cmath_name(n.name);
+                if (!name) {
+                    return make_error<std::string>(MathError::not_implemented);
+                }
+                std::string out = std::string(*name) + "(";
+                for (std::size_t i = 0; i < n.args.size(); ++i) {
+                    auto a = render_cpp(n.args[i]);
+                    if (!a) {
+                        return a;
+                    }
+                    if (i > 0) {
+                        out += ", ";
+                    }
+                    out += *a;
+                }
+                return out + ")";
+            } else {
+                static_assert(always_false<T>, "render_cpp: unhandled ExprNode kind");
+            }
+        },
+        u.node().value);
+}
+
+}  // namespace
+
+auto to_cpp(const Expr& u) -> Result<std::string> { return render_cpp(u); }
 
 }  // namespace nimblecas

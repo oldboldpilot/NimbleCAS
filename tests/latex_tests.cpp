@@ -14,6 +14,8 @@ import nimblecas.testing;
 
 using nimblecas::Expr;
 using nimblecas::to_latex;
+using nimblecas::to_cpp;
+using nimblecas::MathError;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
 
@@ -136,6 +138,27 @@ auto main() -> int {
                   t.expect_eq(to_latex(Expr::sum({term1, term2})),
                               std::string("\\sin\\left(x^{2}\\right) + 2 x"),
                               "nested function, power and product compose correctly");
+              })
+        .test("to_cpp_emits_double_expressions",
+              [&](TestContext& t) {
+                  const Expr x = Expr::symbol("x");
+                  const Expr mu = Expr::symbol("mu");
+                  // sqrt(mu / x^3) * sin(x) - 1/2
+                  const Expr u = Expr::sum(
+                      {Expr::product({Expr::power(Expr::product({mu, Expr::power(x, Expr::integer(-3))}),
+                                                  Expr::rational(1, 2).value()),
+                                      Expr::apply("sin", {x})}),
+                       Expr::rational(-1, 2).value()});
+                  auto got = to_cpp(u);
+                  t.expect(got.has_value() &&
+                               *got == "((std::sqrt((mu * std::pow(x, (-3.0)))) * std::sin(x)) + (-1.0 / 2.0))",
+                           std::format("C++ emission, got {}", got ? *got : "error"));
+                  auto lg = to_cpp(Expr::apply("ln", {Expr::power(x, Expr::integer(-1))}));
+                  t.expect(lg.has_value() && *lg == "std::log((1.0 / x))", "ln -> std::log, x^-1");
+                  t.expect(to_cpp(Expr::symbol("f(x)")).error() == MathError::domain_error,
+                           "a non-identifier symbol is a domain error");
+                  t.expect(to_cpp(Expr::apply("BesselJ", {x})).error() == MathError::not_implemented,
+                           "a function without a <cmath> counterpart is not_implemented");
               })
         .run();
 }

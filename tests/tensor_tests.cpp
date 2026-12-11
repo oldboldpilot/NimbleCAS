@@ -17,6 +17,7 @@ using nimblecas::christoffel;
 using nimblecas::covariant_derivative_vector;
 using nimblecas::differentiate;
 using nimblecas::einstein_tensor;
+using nimblecas::expr_determinant;
 using nimblecas::Expr;
 using nimblecas::ExprMatrix;
 using nimblecas::inverse_metric;
@@ -226,6 +227,23 @@ auto main() -> int {
                   t.expect(covariant_derivative_vector(flat2, {I(1)}).error() ==
                                MathError::domain_error,
                            "covariant derivative rejects wrong-length field");
+              })
+        .test("expr_determinant_general_square",
+              [&](TestContext& t) {
+                  const Expr a = Expr::symbol("a");
+                  const Expr b = Expr::symbol("b");
+                  const Expr c = Expr::symbol("c");
+                  const Expr d = Expr::symbol("d");
+                  auto det = expr_determinant(ExprMatrix{{a, b}, {c, d}});
+                  const Expr want = simplify(Expr::sum(
+                      {Expr::product({a, d}),
+                       Expr::product({Expr::integer(-1), b, c})})).value();
+                  t.expect(det.has_value() && det->is_equivalent_to(want), "det [[a,b],[c,d]] = ad - bc");
+                  t.expect(expr_determinant(ExprMatrix{{a, b}}).error() == MathError::domain_error,
+                           "non-square is a domain error");
+                  ExprMatrix big(6, std::vector<Expr>(6, a));
+                  t.expect(expr_determinant(big).error() == MathError::not_implemented,
+                           "beyond the cofactor cap is not_implemented");
               })
         .run();
 }

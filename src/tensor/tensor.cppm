@@ -69,6 +69,10 @@ struct Metric {
 // det(g_{ij}) via exact symbolic cofactor expansion (n <= 5, else not_implemented).
 [[nodiscard]] auto metric_determinant(const Metric& m) -> Result<Expr>;
 
+// Exact symbolic determinant of ANY square ExprMatrix (not only a metric) by the same
+// cofactor expansion; non-square is domain_error, n > max_cofactor_dim not_implemented.
+[[nodiscard]] auto expr_determinant(const ExprMatrix& m) -> Result<Expr>;
+
 // The inverse metric g^{ij} (n <= 5, else not_implemented; singular metric -> domain_error).
 [[nodiscard]] auto inverse_metric(const Metric& m) -> Result<ExprMatrix>;
 
@@ -390,6 +394,17 @@ auto metric_determinant(const Metric& m) -> Result<Expr> {
         return make_error<Expr>(MathError::not_implemented);
     }
     return symbolic_determinant(m.g);
+}
+
+auto expr_determinant(const ExprMatrix& m) -> Result<Expr> {
+    const std::size_t n = m.size();
+    if (!std::ranges::all_of(m, [n](const std::vector<Expr>& row) { return row.size() == n; })) {
+        return make_error<Expr>(MathError::domain_error);
+    }
+    if (n > max_cofactor_dim) {
+        return make_error<Expr>(MathError::not_implemented);
+    }
+    return symbolic_determinant(m);
 }
 
 auto inverse_metric(const Metric& m) -> Result<ExprMatrix> {

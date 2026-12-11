@@ -137,6 +137,36 @@ so it composes with the whole symbolic chain: the LaTeX of a
 [differentiated](diff.md) or [simplified](simplify.md) expression is just
 `to_latex` applied to the result.
 
+## C++ export — `to_cpp`
+
+```cpp
+[[nodiscard]] auto to_cpp(const Expr& u) -> Result<std::string>;
+```
+
+Transcribes an expression into a C++ `double` expression so a closed form derived here can
+be pasted into, or generated for, numeric code (the reference values of the
+[`celestial`](celestial.md) closed forms are produced this way). Sums and products are
+fully parenthesised; an integer `n` becomes `n.0`, a rational `p/q` becomes
+`(p.0 / q.0)`; `x^(1/2)` is `std::sqrt(x)`, `x^(-1/2)` is `(1.0 / std::sqrt(x))`,
+`x^-1` is `(1.0 / x)`, any other power `std::pow(x, e)`; `sin cos tan exp ln/log sqrt
+atan/arctan asin/arcsin acos/arccos sinh cosh tanh atan2 abs` map to their `<cmath>`
+names.
+
+| Condition | Error |
+| :--- | :--- |
+| a symbol name that is not a C++ identifier | `domain_error` |
+| a non-finite double constant | `domain_error` |
+| a function with no `<cmath>` counterpart | `not_implemented` |
+
+**Honesty boundary.** The emitted code is a faithful transcription of the exact
+expression, but it evaluates in IEEE `double`: rounding happens at run time in the
+generated code, never here.
+
+```cpp
+to_cpp(sqrt(mu * x^-3) * sin(x) - 1/2)
+// "((std::sqrt((mu * std::pow(x, (-3.0)))) * std::sin(x)) + (-1.0 / 2.0))"
+```
+
 ## See also
 
 - [`nimblecas.symbolic`](symbolic.md) — the `Expr` model it walks.

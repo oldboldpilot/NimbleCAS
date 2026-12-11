@@ -110,7 +110,7 @@ must be free of every relation symbol and a symbol may be named only once
 | :--- | :--- |
 | `expand_modulo` | `expand(u)`, then every `s^n` (`n >= 2`) becomes `s^(n mod 2) * square^(n div 2)` and is re-expanded: degree `<= 1` in each relation symbol. Negative powers of `s` are left intact (exact, not reduced). |
 | `substitute_radical` | every `radicand^(k/2)` (and `radicand^k`) becomes `symbol^k` (`symbol^(2k)`); the radicand is matched structurally, before or after `simplify`. |
-| `is_zero_modulo` | expands, clears monomial denominators (symbols in a denominator are assumed nonzero, as they must be for `u` to be defined), reduces, and compares with `0`. |
+| `is_zero_modulo` | expands, clears denominators — negative integer powers of a symbol or of a polynomial base, each assumed nonzero as it must be for `u` to be defined; each term is multiplied by the clearing factors and simplified first so `b^(-k) b^k` cancels before distribution — reduces, and compares with `0`. |
 
 **Honesty boundary of `is_zero_modulo`.** With every square free of the relation
 symbols, the reduced form is a unique normal form of the ring

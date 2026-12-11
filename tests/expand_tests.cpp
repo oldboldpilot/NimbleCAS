@@ -262,5 +262,14 @@ auto main() -> int {
                   t.expect(expand_modulo(s, dup).error() == MathError::domain_error,
                            "a symbol named twice is domain_error");
               })
+        .test("is_zero_modulo_clears_polynomial_denominators",
+              [&](TestContext& t) {
+                  // x/(1+x) + 1/(1+x) - 1 == 0 (the denominator 1+x is assumed nonzero).
+                  const Expr den = Expr::power(one.add(x), Expr::integer(-1));
+                  const Expr u = Expr::sum({Expr::product({x, den}), den, Expr::integer(-1)});
+                  const std::vector<SquareRelation> none{};
+                  t.expect(is_zero_modulo(u, none) == nimblecas::Result<bool>{true},
+                           "polynomial denominator cleared");
+              })
         .run();
 }

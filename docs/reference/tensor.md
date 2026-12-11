@@ -70,6 +70,17 @@ turned into `a⁻¹+b⁻¹`.
 - **Polar flat plane** `diag(1, r²)` — Laplace–Beltrami of `r²cosθ` reproduces the
   polar Laplacian `f_rr + (1/r)f_r + (1/r²)f_θθ`.
 
+## General symbolic determinant — `expr_determinant`
+
+```cpp
+[[nodiscard]] auto expr_determinant(const ExprMatrix& m) -> Result<Expr>;
+```
+
+The module's exact cofactor-expansion determinant, exported for ANY square `ExprMatrix`
+(not only a metric) — e.g. a characteristic polynomial `det(λI − A)` of a symbolic
+linearisation. Non-square is `domain_error`; a dimension above the cofactor cap
+(`max_cofactor_dim = 5`) is `not_implemented` rather than an exponential blow-up.
+
 ## See also
 
 - [`forms.md`](forms.md) — differential forms / exterior calculus over the same `Expr` substrate.

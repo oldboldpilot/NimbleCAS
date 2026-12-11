@@ -62,16 +62,16 @@ struct SquareRelation {
                                       const std::string& symbol) -> Expr;
 
 // Decide whether u is ZERO in the ring Q[symbols][relation symbols] / (s_i^2 - square_i):
-// u is expanded, its monomial denominators (negative integer powers of plain symbols) are
-// cleared by multiplying by the matching monomial -- every symbol that appears in a
-// denominator is assumed nonzero, as it must be for u to be defined -- and the result is
-// reduced by expand_modulo. With every square free of the relation symbols, the reduced
+// u is expanded, its denominators (negative integer powers of a symbol or of a polynomial
+// base) are cleared by multiplying by the matching powers -- every denominator is assumed
+// nonzero, as it must be for u to be defined -- and the result is reduced by expand_modulo. With every square free of the relation symbols, the reduced
 // form (degree <= 1 in each relation symbol) is a unique normal form, so:
 //   true  -- u vanishes identically on every branch of the adjoined roots (a proof);
 //   false -- u is a nonzero element of that ring (exact as a ring statement).
 // If the cleared form still holds something outside that polynomial ring -- a function
 // application, a non-integer power, or a negative power of a sum -- the normal form is not
-// unique and the answer is MathError::not_implemented rather than a guess.
+// unique and the answer is MathError::not_implemented rather than a guess. A denominator
+// that survives clearing (one hidden inside a nested expression) lands in that case too.
 [[nodiscard]] auto is_zero_modulo(const Expr& u, std::span<const SquareRelation> relations)
     -> Result<bool>;
 
@@ -427,16 +427,23 @@ namespace {
         u.node().value);
 }
 
-// The most negative integer exponent with which each plain symbol divides a top-level term
-// of the (expanded) u; symbols that never appear in a denominator are absent.
-auto collect_denominators(const Expr& u, std::map<std::string, std::int64_t>& need) -> void {
+// The denominators of the (expanded) u: every base that divides a top-level term with a
+// negative integer exponent -- a symbol, or a sum/product (a polynomial denominator) --
+// paired with the largest such exponent magnitude. Bases are matched structurally.
+auto collect_denominators(const Expr& u, std::vector<std::pair<Expr, std::int64_t>>& need)
+    -> void {
     auto visit_factor = [&](const Expr& f) {
         if (auto p = as<PowerNode>(f.node().value)) {
-            const auto name = symbol_name((*p)->base);
             const auto ex = as_rational_exponent((*p)->exponent);
-            if (name && ex && ex->second == 1 && ex->first < 0) {
-                auto& slot = need[*name];
-                slot = std::max(slot, -ex->first);
+            if (ex && ex->second == 1 && ex->first < 0) {
+                const Expr& base = (*p)->base;
+                const auto it = std::ranges::find_if(
+                    need, [&](const auto& e) { return e.first.is_equivalent_to(base); });
+                if (it == need.end()) {
+                    need.emplace_back(base, -ex->first);
+                } else {
+                    it->second = std::max(it->second, -ex->first);
+                }
             }
         }
     };
@@ -550,13 +557,23 @@ auto is_zero_modulo(const Expr& u, std::span<const SquareRelation> relations) ->
     if (!expanded) {
         return make_error<bool>(expanded.error());
     }
-    std::map<std::string, std::int64_t> need;
+    std::vector<std::pair<Expr, std::int64_t>> need;
     collect_denominators(*expanded, need);
-    std::vector<Expr> factors{*expanded};
-    for (const auto& [name, k] : need) {
-        factors.push_back(Expr::power(Expr::symbol(name), Expr::integer(k)));
+    // Multiply each term by the clearing factors and simplify THAT product first, so a
+    // power base^(-k) meets base^k and cancels before expansion distributes the base.
+    std::vector<Expr> cleared;
+    for (const Expr& term : as_terms(*expanded)) {
+        std::vector<Expr> factors{term};
+        for (const auto& [base, k] : need) {
+            factors.push_back(Expr::power(base, Expr::integer(k)));
+        }
+        auto st = simplify(Expr::product(std::move(factors)));
+        if (!st) {
+            return make_error<bool>(st.error());
+        }
+        cleared.push_back(std::move(*st));
     }
-    auto reduced = expand_modulo(Expr::product(std::move(factors)), relations);
+    auto reduced = expand_modulo(Expr::sum(std::move(cleared)), relations);
     if (!reduced) {
         return make_error<bool>(reduced.error());
     }
