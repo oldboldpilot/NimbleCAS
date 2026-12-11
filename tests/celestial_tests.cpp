@@ -15,6 +15,9 @@ import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.roots;
 import nimblecas.dynamics;
+import nimblecas.mechanics;
+import nimblecas.diff;
+import nimblecas.matrix;
 import nimblecas.latex;
 import nimblecas.celestial;
 import nimblecas.testing;
@@ -24,6 +27,7 @@ using nimblecas::MathError;
 using nimblecas::PowerSeries;
 using nimblecas::Rational;
 using nimblecas::simplify;
+using nimblecas::SquareRelation;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
 namespace cel = nimblecas::celestial;
@@ -344,6 +348,180 @@ auto main() -> int {
                   t.expect(cel::cr3bp_collinear_polynomial(R(3, 4), cel::CollinearPoint::L1).error() ==
                                MathError::domain_error,
                            "mu > 1/2 is a domain error");
+              })
+        .test("j2_secular_rates_lagrange_and_delaunay",
+              [&](TestContext& t) {
+                  // <R> = mu J2 Re^2 (1/2 - 3/4 sin^2 i) / (a^3 (1 - e^2)^(3/2)).
+                  auto R = cel::j2_averaged_disturbing_function();
+                  t.expect(R.has_value(), std::format("averaged J2 disturbing function: {}",
+                                                      R ? "ok" : nimblecas::to_string_view(R.error())));
+                  if (!R) {
+                      return;
+                  }
+                  const Expr mu = sym("mu"), J2 = sym("J2"), Re = sym("Re"), a = sym("a"),
+                             e = sym("e"), i = sym("i");
+                  const Expr one_m_e2 = Expr::sum({I(1), Expr::product({I(-1), ipow(e, 2)})});
+                  const Expr sin_i = Expr::apply("sin", {i});
+                  const Expr cos_i = Expr::apply("cos", {i});
+                  const Expr Rwant = Expr::product(
+                      {mu, J2, ipow(Re, 2), ipow(a, -3), Expr::power(one_m_e2, Expr::rational(-3, 2).value()),
+                       Expr::sum({Expr::rational(1, 2).value(),
+                                  Expr::product({Expr::rational(-3, 4).value(), ipow(sin_i, 2)})})});
+                  t.expect(nimblecas::expand(Expr::sum({*R, Expr::product({I(-1), Rwant})}))
+                               .value()
+                               .is_equivalent_to(I(0)),
+                           std::format("<R> closed form, got {}", R->to_string()));
+                  // Secular rates from Lagrange's planetary equations vs the textbook forms
+                  // (n = sqrt(mu/a^3), p = a(1 - e^2)), each a proof modulo the adjoined roots.
+                  auto rates = cel::lagrange_planetary_equations(*R);
+                  t.expect(rates.has_value(), "Lagrange planetary equations");
+                  if (!rates) {
+                      return;
+                  }
+                  const Expr n = Expr::product({Expr::power(mu, Expr::rational(1, 2).value()),
+                                                Expr::power(a, Expr::rational(-3, 2).value())});
+                  const Expr p_m2 = Expr::product({ipow(a, -2), Expr::power(one_m_e2, I(-2))});
+                  const Expr base = Expr::product({n, J2, ipow(Re, 2), p_m2});
+                  const Expr raan_want = Expr::product({Expr::rational(-3, 2).value(), base, cos_i});
+                  const Expr argp_want = Expr::product(
+                      {Expr::rational(3, 4).value(), base,
+                       Expr::sum({Expr::product({I(5), ipow(cos_i, 2)}), I(-1)})});
+                  const Expr M_want = Expr::sum(
+                      {n, Expr::product({Expr::rational(3, 4).value(), base,
+                                         Expr::power(one_m_e2, Expr::rational(1, 2).value()),
+                                         Expr::sum({Expr::product({I(3), ipow(cos_i, 2)}), I(-1)})})});
+                  const std::vector<SquareRelation> rel{{"si", Expr::sum({I(1), Expr::product({I(-1), ipow(sym("ci"), 2)})})},
+                                                         {"m", mu}, {"al", a}, {"w", one_m_e2}};
+                  const auto proves = [&](const Expr& got, const Expr& want) {
+                      Expr d = Expr::sum({got, Expr::product({I(-1), want})});
+                      d = nimblecas::substitute(d, sin_i, sym("si"));
+                      d = nimblecas::substitute(d, cos_i, sym("ci"));
+                      d = nimblecas::substitute_radical(d, mu, "m");
+                      d = nimblecas::substitute_radical(d, a, "al");
+                      d = nimblecas::substitute_radical(d, one_m_e2, "w");
+                      auto z = nimblecas::is_zero_modulo(d, rel);
+                      return z.has_value() && *z;
+                  };
+                  t.expect(proves(rates->raan, raan_want), "dΩ/dt = -3/2 n J2 (Re/p)^2 cos i");
+                  t.expect(proves(rates->argp, argp_want), "dω/dt = 3/4 n J2 (Re/p)^2 (5 cos^2 i - 1)");
+                  t.expect(proves(rates->M, M_want), "dM/dt = n + 3/4 n J2 (Re/p)^2 sqrt(1-e^2)(3 cos^2 i - 1)");
+                  t.expect(rates->a == I(0) && rates->e == I(0) && rates->i == I(0),
+                           "a, e, i have no secular J2 rate");
+                  t.expect(!proves(rates->raan, Expr::product({I(-1), raan_want})),
+                           "a sign-flipped nodal rate is refuted");
+                  // Delaunay: Hamilton's equations of the averaged J2 Hamiltonian give the same
+                  // nodal rate: dh/dt = ∂K/∂H = -3/2 mu^4 J2 Re^2 H / (L^3 G^5).
+                  auto sys = nimblecas::hamilton_equations(cel::delaunay_j2_hamiltonian(),
+                                                           cel::delaunay_coordinates());
+                  t.expect(sys.has_value(), "Delaunay canonical equations");
+                  if (sys) {
+                      const Expr hdot_want = Expr::product(
+                          {Expr::rational(-3, 2).value(), ipow(mu, 4), J2, ipow(Re, 2), sym("H"),
+                           ipow(sym("L"), -3), ipow(sym("G"), -5)});
+                      t.expect(nimblecas::is_zero_modulo(Expr::sum({sys->qdot[2], Expr::product({I(-1), hdot_want})}),
+                                                         std::vector<SquareRelation>{})
+                                   .value_or(false),
+                               "dh/dt from the Delaunay Hamiltonian");
+                      // Map back to elements: L = sqrt(mu a), G = L sqrt(1-e^2), H = G cos i;
+                      // dh/dt must equal the Lagrange dΩ/dt.
+                      const auto del = cel::delaunay_actions();
+                      Expr hd = nimblecas::substitute(sys->qdot[2], sym("H"), del.H);
+                      hd = nimblecas::substitute(hd, sym("G"), del.G);
+                      hd = nimblecas::substitute(hd, sym("L"), del.L);
+                      t.expect(proves(hd, raan_want), "Delaunay dh/dt == Lagrange dΩ/dt");
+                      // Kepler part: dl/dt = ∂K/∂L at J2 = 0 is the mean motion mu^2/L^3.
+                      const Expr ld = nimblecas::substitute(sys->qdot[0], J2, I(0));
+                      t.expect(simplify(ld).value().is_equivalent_to(
+                                   simplify(Expr::product({ipow(mu, 2), ipow(sym("L"), -3)})).value()),
+                               "dl/dt = mu^2 / L^3 = n");
+                  }
+                  // Averaging is honest about what it cannot do.
+                  t.expect(cel::mean_over_angle(sym("nu"), sym("nu")).error() == MathError::not_implemented,
+                           "a bare angle is not a trigonometric polynomial");
+              })
+        .test("clohessy_wiltshire_stm",
+              [&](TestContext& t) {
+                  auto v = cel::verify_clohessy_wiltshire(R(1), R(1, 2), 8);
+                  t.expect(v.has_value(), std::format("CW verification runs: {}",
+                                                     v ? "ok" : nimblecas::to_string_view(v.error())));
+                  if (v) {
+                      t.expect(v->satisfies_ode, "Φ' = A Φ");
+                      t.expect(v->identity_at_zero, "Φ(0) = I");
+                      t.expect(v->matches_matexp, "Taylor(Φ, tau) == matrix_exp_taylor(A tau, 8)");
+                  }
+                  auto v2 = cel::verify_clohessy_wiltshire(R(2, 3), R(1, 3), 6);
+                  t.expect(v2.has_value() && v2->matches_matexp, "matexp agreement at n = 2/3");
+                  auto drift = cel::cw_along_track_drift(sym("n"));
+                  const Expr want = Expr::sum({Expr::product({I(-6), sym("n"), sym("x0")}),
+                                               Expr::product({I(-3), sym("yd0")})});
+                  t.expect(drift.has_value() && drift->is_equivalent_to(nimblecas::expand(want).value()),
+                           std::format("drift rate -6 n x0 - 3 yd0, got {}",
+                                       drift ? drift->to_string() : "error"));
+              })
+        .test("manoeuvres_and_crossover_ratios",
+              [&](TestContext& t) {
+                  using nimblecas::BigInt;
+                  using nimblecas::BigRational;
+                  const BigRational width =
+                      BigRational::make(BigInt::from_i64(1), BigInt::from_i64(1000000000000LL)).value();
+                  auto bp = cel::hohmann_biparabolic_crossover(width);
+                  t.expect(bp.has_value(), "Hohmann / bi-parabolic crossover derived");
+                  if (bp) {
+                      t.expect(bp->divides_norm, "the sextic divides the radical-free condition");
+                      t.expect(bp->value.irreducible, "the sextic is irreducible (minimal polynomial)");
+                      t.expect(bp->value.interval.lo.to_double() <= 11.938765472645905 + 1e-11 &&
+                                   11.938765472645905 - 1e-11 <= bp->value.interval.hi.to_double(),
+                               "crossover 11.9387654726...");
+                  }
+                  auto be = cel::hohmann_bielliptic_crossover(width);
+                  t.expect(be.has_value(), "Hohmann maximum / bi-elliptic crossover derived");
+                  if (be) {
+                      t.expect(be->divides_norm, "R^3 - 15R^2 - 9R - 1 divides the derivative's norm");
+                      t.expect(be->value.irreducible, "the cubic is irreducible");
+                      t.expect(be->value.interval.lo.to_double() <= 15.581718738763179 + 1e-11 &&
+                                   15.581718738763179 - 1e-11 <= be->value.interval.hi.to_double(),
+                               std::format("crossover 15.5817187845..., got ({}, {}]",
+                                           be->value.interval.lo.to_double(),
+                                           be->value.interval.hi.to_double()));
+                  }
+                  // Bi-elliptic with rb = r2 degenerates to Hohmann (numeric, R = 20).
+                  const auto num = [](const Expr& u) {
+                      auto c = nimblecas::to_cpp(u);
+                      return c.has_value();
+                  };
+                  t.expect(num(cel::hohmann_delta_v(sym("R"))) && num(cel::bielliptic_delta_v(sym("R"), sym("Rb"))),
+                           "Delta-v closed forms export to C++");
+                  const auto lat = nimblecas::to_latex(cel::tsiolkovsky_delta_v(sym("ve"), sym("m0"), sym("mf")));
+                  t.expect(lat.find("\\ln") != std::string::npos, "Tsiolkovsky exports to LaTeX");
+              })
+        .test("rigid_body_intermediate_axis",
+              [&](TestContext& t) {
+                  auto cons = cel::rigid_body_integrals_conserved();
+                  t.expect(cons.has_value() && *cons, "T and |L|^2 conserved along Euler's equations");
+                  // lambda^2 + (I1 - I2)(I1 - I3) Omega^2 / (I2 I3) about axis 1.
+                  auto cp = cel::spin_characteristic_polynomial(0);
+                  const Expr I1 = sym("I1"), I2 = sym("I2"), I3 = sym("I3"), W = sym("Omega");
+                  const Expr want = Expr::sum(
+                      {ipow(sym("lambda"), 2),
+                       Expr::product({Expr::sum({I1, Expr::product({I(-1), I2})}),
+                                      Expr::sum({I1, Expr::product({I(-1), I3})}), ipow(W, 2),
+                                      ipow(I2, -1), ipow(I3, -1)})});
+                  t.expect(cp.has_value() &&
+                               nimblecas::is_zero_modulo(Expr::sum({*cp, Expr::product({I(-1), want})}),
+                                                         std::vector<SquareRelation>{})
+                                   .value_or(false),
+                           std::format("spin characteristic polynomial, got {}",
+                                       cp ? cp->to_string() : "error"));
+                  // Moments 1 < 2 < 3: minor (axis 0) and major (axis 2) stable, intermediate not.
+                  using nimblecas::SpectralStability;
+                  const auto verdict = [&](std::size_t axis) {
+                      auto v = cel::spin_stability(axis, R(1), R(2), R(3), R(1));
+                      return v.has_value() ? v->verdict : SpectralStability::degenerate;
+                  };
+                  t.expect(verdict(0) == SpectralStability::stable, "spin about the minor axis is stable");
+                  t.expect(verdict(1) == SpectralStability::unstable, "intermediate axis is unstable");
+                  t.expect(verdict(2) == SpectralStability::stable, "spin about the major axis is stable");
+                  t.expect(cel::spin_linearisation(3).error() == MathError::domain_error, "axis out of range");
               })
         .run();
 }

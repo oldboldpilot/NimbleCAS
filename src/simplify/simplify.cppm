@@ -229,17 +229,28 @@ struct ConstVal {
 // memo lookup/lock costs more than recomputing the small node).
 inline constexpr std::size_t memo_threshold = 32;
 
-// Split a sum term into (constant coefficient, remaining factor product). A leading
-// constant factor of a product is the coefficient; otherwise the coefficient is 1.
+// Split a sum term into (constant coefficient, remaining factor product). The constant
+// factor of a product is the coefficient; otherwise the coefficient is 1. simplify_product
+// folds every constant into ONE factor but orders factors by their printed form, so the
+// constant is not always first (a factor printed with a leading '(' -- a power of a sum,
+// say -- sorts before "-3/2"); it is looked for at any position, or like terms such as
+// 2*(x+1)^(1/2) and 3*(x+1)^(1/2) would never combine.
 [[nodiscard]] auto split_coefficient(const Expr& term) -> std::pair<Expr, Expr> {
     if (auto m = as<MulNode>(term.node().value)) {
         const MulNode& mul = **m;
-        if (!mul.factors.empty() && is_constant(mul.factors.front())) {
-            const Expr coeff = mul.factors.front();
-            if (mul.factors.size() == 2) {
-                return {coeff, mul.factors[1]};
+        const auto it = std::ranges::find_if(mul.factors, is_constant);
+        if (it != mul.factors.end()) {
+            const Expr coeff = *it;
+            std::vector<Expr> rest;
+            rest.reserve(mul.factors.size() - 1);
+            for (auto f = mul.factors.begin(); f != mul.factors.end(); ++f) {
+                if (f != it) {
+                    rest.push_back(*f);
+                }
             }
-            std::vector<Expr> rest(mul.factors.begin() + 1, mul.factors.end());
+            if (rest.size() == 1) {
+                return {coeff, rest.front()};
+            }
             return {coeff, Expr::product(std::move(rest))};
         }
     }

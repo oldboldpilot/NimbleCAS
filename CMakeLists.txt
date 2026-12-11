@@ -810,9 +810,9 @@ add_library(nimblecas_celestial STATIC)
 target_sources(nimblecas_celestial PUBLIC
   FILE_SET CXX_MODULES FILES src/celestial/celestial.cppm)
 target_link_libraries(nimblecas_celestial
-  PUBLIC nimblecas_dynamics nimblecas_algnum nimblecas_factor nimblecas_roots
+  PUBLIC nimblecas_mechanics nimblecas_dynamics nimblecas_algnum nimblecas_factor nimblecas_roots
          nimblecas_bigratpoly nimblecas_bigrational nimblecas_bigint nimblecas_matexp
-         nimblecas_matrix nimblecas_tensor nimblecas_series nimblecas_vectorcalc
+         nimblecas_matrix nimblecas_tensor nimblecas_series nimblecas_vectorcalc nimblecas_latex
          nimblecas_powerseries nimblecas_expand nimblecas_diff nimblecas_simplify
          nimblecas_symbolic nimblecas_ratpoly nimblecas_core std_module)
 
@@ -2199,7 +2199,7 @@ add_test(NAME mechanics_tests COMMAND mechanics_tests)
 
 add_executable(celestial_tests tests/celestial_tests.cpp)
 target_link_libraries(celestial_tests
-  PRIVATE nimblecas_celestial nimblecas_latex nimblecas_testing std_module)
+  PRIVATE nimblecas_celestial nimblecas_latex nimblecas_mechanics nimblecas_testing std_module)
 add_test(NAME celestial_tests COMMAND celestial_tests)
 
 add_executable(calcvar_tests tests/calcvar_tests.cpp)

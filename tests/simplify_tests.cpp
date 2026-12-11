@@ -144,5 +144,21 @@ auto main() -> int {
                   t.expect(s.has_value() && s->is_equivalent_to(Expr::integer(1)),
                            "(-1)^1e9 -> 1 (fast)");
               })
+        .test("like_terms_combine_when_the_constant_is_not_the_first_factor",
+              [&](TestContext& t) {
+                  // Products are ordered by printed form, so in 2*(x+1)^(1/2) the power
+                  // "((x + 1))^(1/2)" sorts before "2". The coefficient must still be found.
+                  const Expr root = Expr::power(x.add(one), Expr::rational(1, 2).value());
+                  const Expr u = Expr::sum({Expr::product({Expr::integer(2), root}),
+                                            Expr::product({Expr::integer(3), root})});
+                  auto s = simplify(u);
+                  auto want = simplify(Expr::product({Expr::integer(5), root}));
+                  t.expect(s.has_value() && want.has_value() && s->is_equivalent_to(*want),
+                           std::format("2r + 3r -> 5r, got {}", s ? s->to_string() : "error"));
+                  // and they cancel to zero
+                  auto z = simplify(Expr::sum({Expr::product({Expr::integer(2), root}),
+                                               Expr::product({Expr::integer(-2), root})}));
+                  t.expect(z.has_value() && z->is_equivalent_to(zero), "2r - 2r -> 0");
+              })
         .run();
 }
