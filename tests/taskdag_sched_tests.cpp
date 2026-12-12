@@ -437,5 +437,54 @@ auto main() -> int {
                   t.expect(aff_table.find("cpu.sort/v1")->second == Affinity::cpu_only, "AffinityTable lookup cpu");
                   t.expect(aff_table.find("hybrid.eval/v1")->second == Affinity::hybrid, "AffinityTable lookup hybrid");
               })
+        .test("dynamic_heterogeneous_cpu_gpu_remote_scheduling",
+              [](TestContext& t) {
+                  using nimblecas::HeteroCostTable;
+                  using nimblecas::HeteroDevice;
+                  using nimblecas::HeteroDeviceCost;
+                  using nimblecas::schedule_heterogeneous;
+                  using nimblecas::select_hetero_device;
+
+                  // Direct verification of SMT-synthesized selector across tie-breaking & minima
+                  t.expect(select_hetero_device(10, 10, 10) == HeteroDevice::cpu, "ties -> cpu");
+                  t.expect(select_hetero_device(50, 20, 30) == HeteroDevice::gpu, "min gpu -> gpu");
+                  t.expect(select_hetero_device(50, 40, 15) == HeteroDevice::remote, "min remote -> remote");
+
+                  nimblecas::TaskRegistry reg;
+                  auto r1 = reg.register_op("cpu.prep/v1", const_task(1));
+                  auto r2 = reg.register_op("gpu.kernel/v1", const_task(2));
+                  auto r3 = reg.register_op("hybrid.heavy/v1", const_task(3));
+                  t.expect(r1 && r2 && r3, "ops registered");
+                  if (!r1 || !r2 || !r3) return;
+
+                  TaskGraph g;
+                  auto t_cpu = g.add_named_task(reg, "cpu.prep/v1");
+                  auto t_gpu = g.add_named_task(reg, "gpu.kernel/v1");
+                  t.expect(t_cpu.has_value() && t_gpu.has_value(), "root tasks added");
+                  if (!t_cpu || !t_gpu) return;
+                  const std::array<TaskId, 2> deps{*t_cpu, *t_gpu};
+                  auto t_hyb = g.add_named_task(reg, "hybrid.heavy/v1", deps);
+                  t.expect(t_hyb.has_value(), "hybrid task added");
+                  if (!t_hyb) return;
+
+                  AffinityTable aff;
+                  aff["cpu.prep/v1"] = Affinity::cpu_only;
+                  aff["gpu.kernel/v1"] = Affinity::gpu_only;
+                  aff["hybrid.heavy/v1"] = Affinity::hybrid;
+
+                  HeteroCostTable costs;
+                  costs["cpu.prep/v1"] = HeteroDeviceCost{.cpu_us = 100, .gpu_us = 10, .remote_us = 10};
+                  costs["gpu.kernel/v1"] = HeteroDeviceCost{.cpu_us = 500, .gpu_us = 40, .remote_us = 50};
+                  costs["hybrid.heavy/v1"] = HeteroDeviceCost{.cpu_us = 2000, .gpu_us = 2000, .remote_us = 50};
+
+                  auto plan = schedule_heterogeneous(g, &aff, &costs, /*remote_rtt_us=*/100);
+                  t.expect(plan.has_value() && plan->entries.size() == 3, "plan has 3 entries");
+                  if (!plan) return;
+                  t.expect(plan->entries[0].device == HeteroDevice::cpu, "cpu_only pinned to cpu");
+                  t.expect(plan->entries[1].device == HeteroDevice::gpu, "gpu_only pinned to gpu");
+                  // hybrid.heavy starts at max(100, 40)=100; remote finishes at 100+50+100=250 < 2100
+                  t.expect(plan->entries[2].device == HeteroDevice::remote, "hybrid chooses fastest remote");
+                  t.expect(plan->makespan_us == 250, "makespan == 250 us");
+              })
         .run();
 }

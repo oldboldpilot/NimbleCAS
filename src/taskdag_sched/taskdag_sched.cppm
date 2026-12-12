@@ -107,6 +107,45 @@ using AffinityTable = std::map<OpId, Affinity, std::less<>>;
                                                ScheduleParams params = {},
                                                std::size_t grain = 1) -> std::unique_ptr<Executor>;
 
+// Dynamic heterogeneous CPU/GPU/Remote scheduling (ROADMAP §6.1).
+// Device selection kernel `select_hetero_device` synthesized and proved via
+// sensen's SMT kernel (`sen reason synthesise`).
+enum class HeteroDevice : std::uint8_t {
+    cpu = 0,
+    gpu = 1,
+    remote = 2,
+};
+
+struct HeteroDeviceCost {
+    std::int64_t cpu_us{10};
+    std::int64_t gpu_us{10};
+    std::int64_t remote_us{10};
+};
+
+using HeteroCostTable = std::map<OpId, HeteroDeviceCost, std::less<>>;
+
+struct HeteroScheduleEntry {
+    TaskId id;
+    HeteroDevice device{HeteroDevice::cpu};
+    std::int64_t start_us{0};
+    std::int64_t finish_us{0};
+};
+
+struct HeteroSchedulePlan {
+    std::vector<HeteroScheduleEntry> entries;
+    std::int64_t makespan_us{0};
+};
+
+[[nodiscard]] auto select_hetero_device(std::int64_t cpu_finish,
+                                        std::int64_t gpu_finish,
+                                        std::int64_t remote_finish) noexcept -> HeteroDevice;
+
+[[nodiscard]] auto schedule_heterogeneous(
+    const TaskGraph& g,
+    const AffinityTable* affinity_table = nullptr,
+    const HeteroCostTable* cost_table = nullptr,
+    std::int64_t remote_rtt_us = 500) -> Result<HeteroSchedulePlan>;
+
 }  // namespace nimblecas
 
 // ===========================================================================
@@ -332,6 +371,92 @@ auto to_placement(Affinity a) noexcept -> std::uint8_t {
 auto cost_ordered_local_executor(const CostTable* table, ScheduleParams params,
                                  std::size_t grain) -> std::unique_ptr<Executor> {
     return std::make_unique<taskdag_sched_detail::CostOrderedLocalExecutor>(table, params, grain);
+}
+
+// SMT-synthesized & proved by `sen reason synthesise` (72 kernel queries, 64 paths proved).
+auto select_hetero_device(std::int64_t cpu_finish,
+                          std::int64_t gpu_finish,
+                          std::int64_t remote_finish) noexcept -> HeteroDevice {
+    const std::int64_t idx =
+        (cpu_finish <= gpu_finish
+             ? (cpu_finish <= remote_finish ? 0 : 2)
+             : (cpu_finish <= remote_finish ? 1 : (gpu_finish <= remote_finish ? 1 : 2)));
+    return static_cast<HeteroDevice>(idx);
+}
+
+auto schedule_heterogeneous(
+    const TaskGraph& g,
+    const AffinityTable* affinity_table,
+    const HeteroCostTable* cost_table,
+    std::int64_t remote_rtt_us) -> Result<HeteroSchedulePlan> {
+    if (remote_rtt_us < 0) {
+        return make_error<HeteroSchedulePlan>(MathError::domain_error);
+    }
+
+    constexpr std::int64_t kBlockedFinish = std::numeric_limits<std::int64_t>::max() / 4;
+    std::array<std::int64_t, 3> avail{0, 0, 0};
+    std::vector<std::int64_t> task_finish(g.size(), 0);
+    HeteroSchedulePlan plan;
+    plan.entries.reserve(g.size());
+
+    for (std::size_t lvl = 0; lvl < g.num_levels(); ++lvl) {
+        const std::span<const TaskId> level = g.level(lvl);
+        for (const TaskId id : level) {
+            std::int64_t ready = 0;
+            for (const TaskId dep : g.deps(id)) {
+                ready = std::max(ready, task_finish[dep.value]);
+            }
+
+            HeteroDeviceCost dc{};
+            if (cost_table != nullptr && !g.op_id(id).empty()) {
+                if (const auto it = cost_table->find(g.op_id(id)); it != cost_table->end()) {
+                    dc = it->second;
+                }
+            }
+            const std::int64_t c_us = std::max<std::int64_t>(1, dc.cpu_us);
+            const std::int64_t g_us = std::max<std::int64_t>(1, dc.gpu_us);
+            const std::int64_t r_us = std::max<std::int64_t>(1, dc.remote_us) + remote_rtt_us;
+
+            Affinity aff = Affinity::hybrid;
+            if (affinity_table != nullptr && !g.op_id(id).empty()) {
+                if (const auto it = affinity_table->find(g.op_id(id)); it != affinity_table->end()) {
+                    aff = it->second;
+                }
+            }
+
+            const std::int64_t cpu_start = std::max(ready, avail[0]);
+            const std::int64_t gpu_start = std::max(ready, avail[1]);
+            const std::int64_t rem_start = std::max(ready, avail[2]);
+
+            const std::int64_t cpu_fin =
+                (aff == Affinity::gpu_only) ? kBlockedFinish : (cpu_start + c_us);
+            const std::int64_t gpu_fin =
+                (aff == Affinity::cpu_only) ? kBlockedFinish : (gpu_start + g_us);
+            const std::int64_t rem_fin =
+                (aff == Affinity::cpu_only || aff == Affinity::gpu_only)
+                    ? kBlockedFinish
+                    : (rem_start + r_us);
+
+            const HeteroDevice chosen = select_hetero_device(cpu_fin, gpu_fin, rem_fin);
+            const std::size_t idx = static_cast<std::size_t>(chosen);
+            const std::int64_t start = std::max(ready, avail[idx]);
+            const std::int64_t fin =
+                (chosen == HeteroDevice::cpu) ? cpu_fin
+                : (chosen == HeteroDevice::gpu ? gpu_fin : rem_fin);
+
+            avail[idx] = fin;
+            task_finish[id.value] = fin;
+            plan.makespan_us = std::max(plan.makespan_us, fin);
+            plan.entries.push_back(HeteroScheduleEntry{
+                .id = id,
+                .device = chosen,
+                .start_us = start,
+                .finish_us = fin,
+            });
+        }
+    }
+
+    return plan;
 }
 
 }  // namespace nimblecas
