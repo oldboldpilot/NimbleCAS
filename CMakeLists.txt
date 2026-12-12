@@ -71,6 +71,8 @@ nimblecas_add_port(nimblecas_port_kalman
   SOURCES src/ports/port_kalman.cppm)
 nimblecas_add_port(nimblecas_port_mvpoly
   SOURCES src/ports/port_mvpoly.cppm)
+nimblecas_add_port(nimblecas_port_sched
+  SOURCES src/ports/port_sched.cppm)
 
 # ---- fastjson : vendored fastestjsoninthewest C++23 JSON parser (Code Policy Rule 37) ----
 # Submodule at external/fastestjsoninthewest. Only the core `import fastjson` module is
@@ -2312,13 +2314,18 @@ nimblecas_add_plugin(nimblecas_mvpoly_plugin
   SOURCES src/plugins/mvpoly_plugin.cpp
   LIBS nimblecas_port_mvpoly nimblecas_mvpoly nimblecas_bigrational nimblecas_bigint)
 
+nimblecas_add_plugin(nimblecas_sched_plugin
+  SOURCES src/plugins/sched_plugin.cpp
+  LIBS nimblecas_port_sched nimblecas_taskdag_sched nimblecas_taskdag nimblecas_parallel)
+
 add_executable(plugin_tests tests/plugin_tests.cpp)
 add_dependencies(plugin_tests
   plugin_sample_shared nimblecas_special_plugin nimblecas_sde_plugin
-  nimblecas_dsp_plugin nimblecas_kalman_plugin nimblecas_mvpoly_plugin)
+  nimblecas_dsp_plugin nimblecas_kalman_plugin nimblecas_mvpoly_plugin
+  nimblecas_sched_plugin)
 target_link_libraries(plugin_tests
   PRIVATE nimblecas_plugin nimblecas_port_special nimblecas_port_sde nimblecas_port_distributed
-          nimblecas_port_dsp nimblecas_port_kalman nimblecas_port_mvpoly
+          nimblecas_port_dsp nimblecas_port_kalman nimblecas_port_mvpoly nimblecas_port_sched
           nimblecas_core nimblecas_testing std_module)
 target_compile_definitions(plugin_tests PRIVATE
   NIMBLECAS_SAMPLE_PLUGIN_PATH="$<TARGET_FILE:plugin_sample_shared>"
@@ -2326,7 +2333,8 @@ target_compile_definitions(plugin_tests PRIVATE
   NIMBLECAS_SDE_PLUGIN_PATH="$<TARGET_FILE:nimblecas_sde_plugin>"
   NIMBLECAS_DSP_PLUGIN_PATH="$<TARGET_FILE:nimblecas_dsp_plugin>"
   NIMBLECAS_KALMAN_PLUGIN_PATH="$<TARGET_FILE:nimblecas_kalman_plugin>"
-  NIMBLECAS_MVPOLY_PLUGIN_PATH="$<TARGET_FILE:nimblecas_mvpoly_plugin>")
+  NIMBLECAS_MVPOLY_PLUGIN_PATH="$<TARGET_FILE:nimblecas_mvpoly_plugin>"
+  NIMBLECAS_SCHED_PLUGIN_PATH="$<TARGET_FILE:nimblecas_sched_plugin>")
 add_test(NAME plugin_tests COMMAND plugin_tests)
 
 add_executable(celestial_tests tests/celestial_tests.cpp)

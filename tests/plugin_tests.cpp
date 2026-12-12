@@ -10,6 +10,7 @@ import nimblecas.port.sde;
 import nimblecas.port.dsp;
 import nimblecas.port.kalman;
 import nimblecas.port.mvpoly;
+import nimblecas.port.sched;
 import nimblecas.testing;
 
 using nimblecas::DynamicPlugin;
@@ -236,6 +237,17 @@ auto main() -> int {
                   if (mv) {
                       auto sq = (*mv)->eval_binomial_square(3, 4);
                       t.expect(sq.has_value() && *sq == 49, "(3+4)^2 == 49 via DI port");
+                  }
+
+                  t.expect(reg.load_plugin(NIMBLECAS_SCHED_PLUGIN_PATH).has_value(),
+                           "load_plugin succeeds on nimblecas_sched_plugin");
+                  auto sch = reg.resolve_as<nimblecas::ports::ISchedulerPlugin>(
+                      nimblecas::ports::kSchedPluginKey);
+                  t.expect(sch.has_value(), "resolve ISchedulerPlugin succeeds");
+                  if (sch) {
+                      auto dev = (*sch)->select_device(50, 20, 30);
+                      t.expect(dev.has_value() && *dev == 1,
+                               "SMT hetero selector picks GPU (1) via DI port");
                   }
               })
         .run();

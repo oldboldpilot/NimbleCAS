@@ -48,6 +48,7 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | `nimblecas.port.dsp` | [plugin.md](reference/plugin.md) | Thin DI port interface (`IDspPlugin`) decoupling consumers from `nimblecas.dsp`. |
 | `nimblecas.port.kalman` | [plugin.md](reference/plugin.md) | Thin DI port interface (`IKalmanPlugin`) decoupling consumers from `nimblecas.kalman`. |
 | `nimblecas.port.mvpoly` | [plugin.md](reference/plugin.md) | Thin DI port interface (`IMvPolyPlugin`) decoupling consumers from `nimblecas.mvpoly`. |
+| `nimblecas.port.sched` | [plugin.md](reference/plugin.md) | Thin DI port interface (`ISchedulerPlugin`) decoupling consumers from `nimblecas.taskdag_sched`. |
 | `nimblecas.jit` | [jit.md](reference/jit.md) | Flat Polish Notation bytecode compiler & evaluator (`FlatPolishProgram`, ROADMAP §5). |
 | `nimblecas.symbolic` | [symbolic.md](reference/symbolic.md) | Immutable `Expr` trees, node kinds, structural equality/hashing, `free_of`, `substitute`. |
 | `nimblecas.simplify` | [simplify.md](reference/simplify.md) | Cohen automatic simplification (ASAE): folding, identities, canonical order, like-term combination. |

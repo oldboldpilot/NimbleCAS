@@ -39,6 +39,7 @@ Following the `sensen` port-interface / shared-plugin decoupling pattern (`cmake
 | `nimblecas.port.dsp` | `src/ports/port_dsp.cppm` | `IDspPlugin` | `src/plugins/dsp_plugin.cpp` (`nimblecas_dsp_plugin`) |
 | `nimblecas.port.kalman` | `src/ports/port_kalman.cppm` | `IKalmanPlugin` | `src/plugins/kalman_plugin.cpp` (`nimblecas_kalman_plugin`) |
 | `nimblecas.port.mvpoly` | `src/ports/port_mvpoly.cppm` | `IMvPolyPlugin` | `src/plugins/mvpoly_plugin.cpp` (`nimblecas_mvpoly_plugin`) |
+| `nimblecas.port.sched` | `src/ports/port_sched.cppm` | `ISchedulerPlugin` | `src/plugins/sched_plugin.cpp` (`nimblecas_sched_plugin`) |
 
 ## Error model
 
