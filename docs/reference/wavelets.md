@@ -35,7 +35,7 @@ Depends on [`core`](core.md) (for `Result<T>` / `MathError`) and
 | `daubechies` / `symlet` / `coiflet`, `dwt` / `idwt`, `swt`, `wavelet_packet` | `double` | Numerical. PR to round-off. |
 | `cdf53_forward` / `cdf53_inverse` (biorthogonal) | `double` | Numerical, but PR **by construction**; dyadic weights make the round-trip bit-exact. |
 | `morlet` / `ricker` / `meyer` / `shannon` / `complex_gaussian`, `cwt` | `double` / `complex<double>` | Numerical. Continuous wavelets and a quadrature CWT. |
-| `curvelet_transform_2d` / `shearlet_transform_2d` | — | **`not_implemented`** (honest stub). |
+| `curvelet_transform_2d` / `shearlet_transform_2d` | `double` | Numerical. 2D frequency-plane wedge/cone directional subband transforms (exact partition reconstruction). |
 
 ## Haar — exact over `Q`
 

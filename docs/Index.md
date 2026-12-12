@@ -45,6 +45,10 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | `nimblecas.port.special` | [plugin.md](reference/plugin.md) | Thin DI port interface (`ISpecialEvalPlugin`) decoupling consumers from `nimblecas.special`. |
 | `nimblecas.port.sde` | [plugin.md](reference/plugin.md) | Thin DI port interface (`ISdePlugin`) decoupling consumers from `nimblecas.sde`. |
 | `nimblecas.port.distributed` | [plugin.md](reference/plugin.md) | Thin DI port interface (`IDistributedExecutorPlugin`) decoupling consumers from distributed execution backends. |
+| `nimblecas.port.dsp` | [plugin.md](reference/plugin.md) | Thin DI port interface (`IDspPlugin`) decoupling consumers from `nimblecas.dsp`. |
+| `nimblecas.port.kalman` | [plugin.md](reference/plugin.md) | Thin DI port interface (`IKalmanPlugin`) decoupling consumers from `nimblecas.kalman`. |
+| `nimblecas.port.mvpoly` | [plugin.md](reference/plugin.md) | Thin DI port interface (`IMvPolyPlugin`) decoupling consumers from `nimblecas.mvpoly`. |
+| `nimblecas.jit` | [jit.md](reference/jit.md) | Flat Polish Notation bytecode compiler & evaluator (`FlatPolishProgram`, ROADMAP §5). |
 | `nimblecas.symbolic` | [symbolic.md](reference/symbolic.md) | Immutable `Expr` trees, node kinds, structural equality/hashing, `free_of`, `substitute`. |
 | `nimblecas.simplify` | [simplify.md](reference/simplify.md) | Cohen automatic simplification (ASAE): folding, identities, canonical order, like-term combination. |
 | `nimblecas.expand` | [expand.md](reference/expand.md) | Algebraic expansion (§7.20): distribute products over sums and expand integer powers of sums via the multinomial theorem (capped), then simplify — the distributing companion `simplify` deliberately omits. |

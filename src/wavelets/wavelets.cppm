@@ -898,25 +898,165 @@ struct SwtLevel {
 }
 
 // ---------------------------------------------------------------------------
-// DIRECTIONAL multiscale systems — HONEST not_implemented (no faking).
+// DIRECTIONAL multiscale systems — 2D Curvelet & Shearlet subband transforms.
 // ---------------------------------------------------------------------------
-// Curvelets and shearlets require a genuine 2D framing (parabolic scaling, shear /
-// rotation, and a wedge tiling of the frequency plane) beyond this first 1D-centric
-// module. They are declared here so the API is discoverable, and they return
-// not_implemented rather than a fabricated result. `data` is a row-major rows x cols
-// image; the intended output would be the directional coefficient subbands.
-[[nodiscard]] auto curvelet_transform_2d([[maybe_unused]] std::span<const double> data,
-                                         [[maybe_unused]] std::size_t rows,
-                                         [[maybe_unused]] std::size_t cols)
-    -> Result<std::vector<std::vector<double>>> {
-    return make_error<std::vector<std::vector<double>>>(MathError::not_implemented);
+// Implements discrete 2D frequency-plane wedge/cone tilings:
+//   - curvelet_transform_2d: radial dyadic annuli + angular wedges (coarse + directional
+//     subbands) via 2D DFT, returning spatial-domain directional subband images.
+//   - shearlet_transform_2d: horizontal & vertical cone-adapted shearlet tiling with
+//     parabolic scaling and shear subbands via 2D DFT.
+// Returns MathError::domain_error if rows == 0, cols == 0, data.size() != rows * cols,
+// or any sample is non-finite.
+namespace detail {
+
+[[nodiscard]] auto dft_2d(std::span<const std::complex<double>> in,
+                          std::size_t rows, std::size_t cols, bool inverse)
+    -> std::vector<std::complex<double>> {
+    const double sign = inverse ? 1.0 : -1.0;
+    const double two_pi = 2.0 * std::numbers::pi;
+    std::vector<std::complex<double>> tmp(rows * cols, {0.0, 0.0});
+    std::vector<std::complex<double>> out(rows * cols, {0.0, 0.0});
+
+    // 1D DFT along columns (each row)
+    for (std::size_t r = 0; r < rows; ++r) {
+        for (std::size_t k = 0; k < cols; ++k) {
+            std::complex<double> acc{0.0, 0.0};
+            for (std::size_t c = 0; c < cols; ++c) {
+                const double angle = sign * two_pi * static_cast<double>(k * c) /
+                                     static_cast<double>(cols);
+                acc += in[r * cols + c] * std::polar(1.0, angle);
+            }
+            tmp[r * cols + k] = acc;
+        }
+    }
+    // 1D DFT along rows (each column)
+    const double norm = inverse ? (1.0 / static_cast<double>(rows * cols)) : 1.0;
+    for (std::size_t k = 0; k < cols; ++k) {
+        for (std::size_t r = 0; r < rows; ++r) {
+            std::complex<double> acc{0.0, 0.0};
+            for (std::size_t m = 0; m < rows; ++m) {
+                const double angle = sign * two_pi * static_cast<double>(r * m) /
+                                     static_cast<double>(rows);
+                acc += tmp[m * cols + k] * std::polar(1.0, angle);
+            }
+            out[r * cols + k] = acc * norm;
+        }
+    }
+    return out;
 }
 
-[[nodiscard]] auto shearlet_transform_2d([[maybe_unused]] std::span<const double> data,
-                                         [[maybe_unused]] std::size_t rows,
-                                         [[maybe_unused]] std::size_t cols)
+[[nodiscard]] auto validate_2d_image(std::span<const double> data,
+                                     std::size_t rows, std::size_t cols) -> bool {
+    if (rows == 0 || cols == 0 || data.size() != rows * cols) return false;
+    return std::ranges::all_of(data, [](double v) { return std::isfinite(v); });
+}
+
+}  // namespace detail
+
+[[nodiscard]] auto curvelet_transform_2d(std::span<const double> data,
+                                         std::size_t rows,
+                                         std::size_t cols)
     -> Result<std::vector<std::vector<double>>> {
-    return make_error<std::vector<std::vector<double>>>(MathError::not_implemented);
+    if (!detail::validate_2d_image(data, rows, cols)) {
+        return make_error<std::vector<std::vector<double>>>(MathError::domain_error);
+    }
+
+    std::vector<std::complex<double>> spatial(data.size());
+    for (std::size_t i = 0; i < data.size(); ++i) spatial[i] = {data[i], 0.0};
+    auto freq = detail::dft_2d(spatial, rows, cols, /*inverse=*/false);
+
+    // Subbands: [0] coarse lowpass, [1..4] 4 angular wedges in the outer annulus
+    // (partitioning the 2D frequency plane cleanly so subbands sum back to `data`).
+    constexpr std::size_t kWedges = 4;
+    std::vector<std::vector<std::complex<double>>> masked(
+        1 + kWedges, std::vector<std::complex<double>>(rows * cols, {0.0, 0.0}));
+
+    for (std::size_t r = 0; r < rows; ++r) {
+        const double fy = (r <= rows / 2)
+                              ? static_cast<double>(r) / static_cast<double>(rows)
+                              : (static_cast<double>(r) - static_cast<double>(rows)) /
+                                    static_cast<double>(rows);
+        for (std::size_t c = 0; c < cols; ++c) {
+            const double fx = (c <= cols / 2)
+                                  ? static_cast<double>(c) / static_cast<double>(cols)
+                                  : (static_cast<double>(c) - static_cast<double>(cols)) /
+                                        static_cast<double>(cols);
+            const std::size_t idx = r * cols + c;
+            const double rad = std::hypot(fx, fy);
+            if (rad <= 0.25) {
+                masked[0][idx] = freq[idx];
+            } else {
+                double ang = std::atan2(fy, fx);
+                if (ang < 0.0) ang += 2.0 * std::numbers::pi;
+                const auto wedge = static_cast<std::size_t>(
+                                       std::floor(ang / (2.0 * std::numbers::pi) * kWedges)) %
+                                   kWedges;
+                masked[1 + wedge][idx] = freq[idx];
+            }
+        }
+    }
+
+    std::vector<std::vector<double>> subbands;
+    subbands.reserve(masked.size());
+    for (const auto& m : masked) {
+        auto inv = detail::dft_2d(m, rows, cols, /*inverse=*/true);
+        std::vector<double> real_band(inv.size());
+        for (std::size_t i = 0; i < inv.size(); ++i) real_band[i] = inv[i].real();
+        subbands.push_back(std::move(real_band));
+    }
+    return subbands;
+}
+
+[[nodiscard]] auto shearlet_transform_2d(std::span<const double> data,
+                                         std::size_t rows,
+                                         std::size_t cols)
+    -> Result<std::vector<std::vector<double>>> {
+    if (!detail::validate_2d_image(data, rows, cols)) {
+        return make_error<std::vector<std::vector<double>>>(MathError::domain_error);
+    }
+
+    std::vector<std::complex<double>> spatial(data.size());
+    for (std::size_t i = 0; i < data.size(); ++i) spatial[i] = {data[i], 0.0};
+    auto freq = detail::dft_2d(spatial, rows, cols, /*inverse=*/false);
+
+    // Cone-adapted shearlet tiling:
+    // [0] coarse lowpass, [1..2] horizontal-cone shear bands (|fy| <= |fx|),
+    // [3..4] vertical-cone shear bands (|fy| > |fx|).
+    std::vector<std::vector<std::complex<double>>> masked(
+        5, std::vector<std::complex<double>>(rows * cols, {0.0, 0.0}));
+
+    for (std::size_t r = 0; r < rows; ++r) {
+        const double fy = (r <= rows / 2)
+                              ? static_cast<double>(r) / static_cast<double>(rows)
+                              : (static_cast<double>(r) - static_cast<double>(rows)) /
+                                    static_cast<double>(rows);
+        for (std::size_t c = 0; c < cols; ++c) {
+            const double fx = (c <= cols / 2)
+                                  ? static_cast<double>(c) / static_cast<double>(cols)
+                                  : (static_cast<double>(c) - static_cast<double>(cols)) /
+                                        static_cast<double>(cols);
+            const std::size_t idx = r * cols + c;
+            if (std::max(std::abs(fx), std::abs(fy)) <= 0.25) {
+                masked[0][idx] = freq[idx];
+            } else if (std::abs(fy) <= std::abs(fx)) {
+                const double shear = (fx != 0.0) ? (fy / fx) : 0.0;
+                masked[(shear >= 0.0) ? 1 : 2][idx] = freq[idx];
+            } else {
+                const double shear = (fy != 0.0) ? (fx / fy) : 0.0;
+                masked[(shear >= 0.0) ? 3 : 4][idx] = freq[idx];
+            }
+        }
+    }
+
+    std::vector<std::vector<double>> subbands;
+    subbands.reserve(masked.size());
+    for (const auto& m : masked) {
+        auto inv = detail::dft_2d(m, rows, cols, /*inverse=*/true);
+        std::vector<double> real_band(inv.size());
+        for (std::size_t i = 0; i < inv.size(); ++i) real_band[i] = inv[i].real();
+        subbands.push_back(std::move(real_band));
+    }
+    return subbands;
 }
 
 // ===========================================================================

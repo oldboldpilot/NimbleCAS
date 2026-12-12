@@ -1585,6 +1585,16 @@ auto barnes_g(double z) -> Result<double> {
     if (z == 1.0 || z == 2.0) {
         return 1.0;
     }
+    if (z == std::floor(z) && z >= 3.0 && z <= 20.0) {
+        const auto n = static_cast<int>(z);
+        double prod = 1.0;
+        double fact = 1.0;
+        for (int k = 1; k <= n - 2; ++k) {
+            fact *= static_cast<double>(k);
+            prod *= fact;
+        }
+        return prod;
+    }
     // Shift z up to z >= 20 using G(z) = G(z+1) / Gamma(z)
     double log_gamma_acc = 0.0;
     double w = z;

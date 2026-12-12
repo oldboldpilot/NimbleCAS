@@ -65,6 +65,12 @@ nimblecas_add_port(nimblecas_port_sde
   SOURCES src/ports/port_sde.cppm)
 nimblecas_add_port(nimblecas_port_distributed
   SOURCES src/ports/port_distributed.cppm)
+nimblecas_add_port(nimblecas_port_dsp
+  SOURCES src/ports/port_dsp.cppm)
+nimblecas_add_port(nimblecas_port_kalman
+  SOURCES src/ports/port_kalman.cppm)
+nimblecas_add_port(nimblecas_port_mvpoly
+  SOURCES src/ports/port_mvpoly.cppm)
 
 # ---- fastjson : vendored fastestjsoninthewest C++23 JSON parser (Code Policy Rule 37) ----
 # Submodule at external/fastestjsoninthewest. Only the core `import fastjson` module is
@@ -930,6 +936,13 @@ target_sources(nimblecas_dsp PUBLIC
   FILE_SET CXX_MODULES FILES src/dsp/dsp.cppm)
 target_link_libraries(nimblecas_dsp
   PUBLIC nimblecas_core std_module)
+
+# ---- nimblecas.jit : Flat Polish Notation bytecode compiler & evaluator (ROADMAP §5) ----
+add_library(nimblecas_jit ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_jit PUBLIC
+  FILE_SET CXX_MODULES FILES src/jit/jit.cppm)
+target_link_libraries(nimblecas_jit
+  PUBLIC nimblecas_symbolic nimblecas_core std_module)
 
 # ---- nimblecas.testing : internal test framework (Rule 39 — no GTest/Catch2) ----
 add_library(nimblecas_testing STATIC)
@@ -2189,6 +2202,11 @@ target_link_libraries(dsp_tests
   PRIVATE nimblecas_dsp nimblecas_core nimblecas_testing std_module)
 add_test(NAME dsp_tests COMMAND dsp_tests)
 
+add_executable(jit_tests tests/jit_tests.cpp)
+target_link_libraries(jit_tests
+  PRIVATE nimblecas_jit nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+add_test(NAME jit_tests COMMAND jit_tests)
+
 add_executable(symbolic_tests tests/symbolic_tests.cpp)
 target_link_libraries(symbolic_tests
   PRIVATE nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
@@ -2282,15 +2300,33 @@ nimblecas_add_plugin(nimblecas_sde_plugin
   SOURCES src/plugins/sde_plugin.cpp
   LIBS nimblecas_port_sde nimblecas_sde)
 
+nimblecas_add_plugin(nimblecas_dsp_plugin
+  SOURCES src/plugins/dsp_plugin.cpp
+  LIBS nimblecas_port_dsp nimblecas_dsp)
+
+nimblecas_add_plugin(nimblecas_kalman_plugin
+  SOURCES src/plugins/kalman_plugin.cpp
+  LIBS nimblecas_port_kalman nimblecas_kalman)
+
+nimblecas_add_plugin(nimblecas_mvpoly_plugin
+  SOURCES src/plugins/mvpoly_plugin.cpp
+  LIBS nimblecas_port_mvpoly nimblecas_mvpoly nimblecas_bigrational nimblecas_bigint)
+
 add_executable(plugin_tests tests/plugin_tests.cpp)
 add_dependencies(plugin_tests
-  plugin_sample_shared nimblecas_special_plugin nimblecas_sde_plugin)
+  plugin_sample_shared nimblecas_special_plugin nimblecas_sde_plugin
+  nimblecas_dsp_plugin nimblecas_kalman_plugin nimblecas_mvpoly_plugin)
 target_link_libraries(plugin_tests
-  PRIVATE nimblecas_plugin nimblecas_port_special nimblecas_port_sde nimblecas_port_distributed nimblecas_core nimblecas_testing std_module)
+  PRIVATE nimblecas_plugin nimblecas_port_special nimblecas_port_sde nimblecas_port_distributed
+          nimblecas_port_dsp nimblecas_port_kalman nimblecas_port_mvpoly
+          nimblecas_core nimblecas_testing std_module)
 target_compile_definitions(plugin_tests PRIVATE
   NIMBLECAS_SAMPLE_PLUGIN_PATH="$<TARGET_FILE:plugin_sample_shared>"
   NIMBLECAS_SPECIAL_PLUGIN_PATH="$<TARGET_FILE:nimblecas_special_plugin>"
-  NIMBLECAS_SDE_PLUGIN_PATH="$<TARGET_FILE:nimblecas_sde_plugin>")
+  NIMBLECAS_SDE_PLUGIN_PATH="$<TARGET_FILE:nimblecas_sde_plugin>"
+  NIMBLECAS_DSP_PLUGIN_PATH="$<TARGET_FILE:nimblecas_dsp_plugin>"
+  NIMBLECAS_KALMAN_PLUGIN_PATH="$<TARGET_FILE:nimblecas_kalman_plugin>"
+  NIMBLECAS_MVPOLY_PLUGIN_PATH="$<TARGET_FILE:nimblecas_mvpoly_plugin>")
 add_test(NAME plugin_tests COMMAND plugin_tests)
 
 add_executable(celestial_tests tests/celestial_tests.cpp)

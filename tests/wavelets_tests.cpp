@@ -292,15 +292,33 @@ auto main() -> int {
                   t.expect(!coeffs.has_value() && coeffs.error() == MathError::domain_error,
                            "a non-positive scale -> domain_error");
               })
-        .test("curvelet_shearlet_honestly_not_implemented",
+        .test("curvelet_shearlet_2d_partition_reconstruction",
               [](TestContext& t) {
                   std::vector<double> img(16, 0.0);
+                  for (std::size_t i = 0; i < 16; ++i) {
+                      img[i] = std::sin(0.5 * static_cast<double>(i)) + 0.25 * static_cast<double>(i % 4);
+                  }
                   auto c = wl::curvelet_transform_2d(img, 4, 4);
                   auto s = wl::shearlet_transform_2d(img, 4, 4);
-                  t.expect(!c.has_value() && c.error() == MathError::not_implemented,
-                           "curvelet transform is honestly not_implemented");
-                  t.expect(!s.has_value() && s.error() == MathError::not_implemented,
-                           "shearlet transform is honestly not_implemented");
+                  t.expect(c.has_value() && c->size() == 5, "curvelet returns 5 subbands");
+                  t.expect(s.has_value() && s->size() == 5, "shearlet returns 5 subbands");
+                  if (c) {
+                      for (std::size_t i = 0; i < 16; ++i) {
+                          double sum = 0.0;
+                          for (const auto& band : *c) sum += band[i];
+                          t.expect(std::abs(sum - img[i]) < 1e-12, "curvelet subbands reconstruct image");
+                      }
+                  }
+                  if (s) {
+                      for (std::size_t i = 0; i < 16; ++i) {
+                          double sum = 0.0;
+                          for (const auto& band : *s) sum += band[i];
+                          t.expect(std::abs(sum - img[i]) < 1e-12, "shearlet subbands reconstruct image");
+                      }
+                  }
+                  auto bad = wl::curvelet_transform_2d(img, 3, 4);
+                  t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                           "shape mismatch -> domain_error");
               })
         .test("parallel_dwt_batch_haar_matches_serial_exact_over_Q",
               [](TestContext& t) {

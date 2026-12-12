@@ -7,6 +7,9 @@ import nimblecas.core;
 import nimblecas.plugin;
 import nimblecas.port.special;
 import nimblecas.port.sde;
+import nimblecas.port.dsp;
+import nimblecas.port.kalman;
+import nimblecas.port.mvpoly;
 import nimblecas.testing;
 
 using nimblecas::DynamicPlugin;
@@ -196,6 +199,44 @@ auto main() -> int {
                   }
                   t.expect(!reg.contains("sample.math"),
                            "~DynamicPlugin unregisters its entries before unloading library");
+              })
+        .test("dsp_kalman_mvpoly_plugins_via_thin_ports",
+              [](TestContext& t) {
+                  PluginRegistry reg;
+                  t.expect(reg.load_plugin(NIMBLECAS_DSP_PLUGIN_PATH).has_value(),
+                           "load_plugin succeeds on nimblecas_dsp_plugin");
+                  t.expect(reg.load_plugin(NIMBLECAS_KALMAN_PLUGIN_PATH).has_value(),
+                           "load_plugin succeeds on nimblecas_kalman_plugin");
+                  t.expect(reg.load_plugin(NIMBLECAS_MVPOLY_PLUGIN_PATH).has_value(),
+                           "load_plugin succeeds on nimblecas_mvpoly_plugin");
+
+                  auto dsp = reg.resolve_as<nimblecas::ports::IDspPlugin>(
+                      nimblecas::ports::kDspPluginKey);
+                  t.expect(dsp.has_value(), "resolve IDspPlugin succeeds");
+                  if (dsp) {
+                      auto bw = (*dsp)->butterworth_dc_nyquist_mag(4, 0.5);
+                      t.expect(bw.has_value() && std::abs(bw->first - 1.0) < 1e-12 &&
+                                   bw->second < 1e-4,
+                               "Butterworth DC=1 & Nyquist attenuated via DI port");
+                  }
+
+                  auto kf = reg.resolve_as<nimblecas::ports::IKalmanPlugin>(
+                      nimblecas::ports::kKalmanPluginKey);
+                  t.expect(kf.has_value(), "resolve IKalmanPlugin succeeds");
+                  if (kf) {
+                      auto res = (*kf)->scalar_predict_update(0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 2.0);
+                      t.expect(res.has_value() && std::abs(res->first - 1.0) < 1e-12 &&
+                                   std::abs(res->second - 0.5) < 1e-12,
+                               "scalar Kalman predict/update exact via DI port");
+                  }
+
+                  auto mv = reg.resolve_as<nimblecas::ports::IMvPolyPlugin>(
+                      nimblecas::ports::kMvPolyPluginKey);
+                  t.expect(mv.has_value(), "resolve IMvPolyPlugin succeeds");
+                  if (mv) {
+                      auto sq = (*mv)->eval_binomial_square(3, 4);
+                      t.expect(sq.has_value() && *sq == 49, "(3+4)^2 == 49 via DI port");
+                  }
               })
         .run();
 }
