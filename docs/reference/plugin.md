@@ -1,0 +1,50 @@
+# `nimblecas.plugin` — Reference
+
+**Author:** Olumuyiwa Oluwasanmi
+
+Source: `src/plugin/plugin.cppm`
+
+Thread-safe Dependency Injection (DI) container and dynamic shared-library plugin loader
+for NimbleCAS. Decouples modules behind typed C++23 interfaces (`IPlugin`) and dynamically
+linked shared libraries (`-DNIMBLECAS_SHARED_PLUGINS=ON`, default `ON` on Linux/macOS) so
+downstream consumers and tests do not suffer cascading static-library rebuilds.
+
+```cpp
+import nimblecas.plugin;
+```
+
+Depends on [`core`](core.md).
+
+## API
+
+| Symbol | Role |
+| :--- | :--- |
+| `IPlugin` | Base interface for DI-managed plugin services (`info() -> PluginInfo`). |
+| `PluginRegistry` | Thread-safe DI container (`register_instance`, `register_factory`, `resolve`, `resolve_as<T>`, `load_plugin`, `contains`, `list_keys`, `clear`). |
+| `DynamicPlugin` | RAII handle for `.so`/`.dylib`/`.dll` plugins exporting `nimblecas_register_plugin(PluginRegistry*)`. |
+| `global_plugin_registry()` | Process-wide `PluginRegistry` singleton. |
+
+## Thin DI Ports & Decoupled Plugins
+
+Following the `sensen` port-interface / shared-plugin decoupling pattern (`cmake/NimblecasPlugin.cmake`):
+
+- **`nimblecas_add_port(<target> SOURCES ... [ALLOWED_IMPORTS ...])`**: defines a thin C++23 port interface module (`src/ports/*.cppm`) and enforces configure-time import hygiene (`nimblecas_check_port_imports`) so ports may only import `std`, `nimblecas.core`, `nimblecas.plugin`, and explicitly allowlisted leaf value-type modules. Heavy/unstable hubs are rejected at configure time, preventing cascading rebuilds.
+- **`nimblecas_add_plugin(<target> SOURCES ... LIBS ...)`**: builds a `SHARED` plugin library (`.so`/`.dylib`/`.dll` under `build/plugins/`) that links the heavy implementation, implements the thin port interface, and exports `nimblecas_register_plugin(PluginRegistry*)`.
+
+| Port Module | Source | Key Interface | Plugin Implementation |
+| :--- | :--- | :--- | :--- |
+| `nimblecas.port.special` | `src/ports/port_special.cppm` | `ISpecialEvalPlugin` | `src/plugins/special_plugin.cpp` (`nimblecas_special_plugin`) |
+| `nimblecas.port.sde` | `src/ports/port_sde.cppm` | `ISdePlugin` | `src/plugins/sde_plugin.cpp` (`nimblecas_sde_plugin`) |
+| `nimblecas.port.distributed` | `src/ports/port_distributed.cppm` | `IDistributedExecutorPlugin` | — (interface for distributed backends) |
+
+## Error model
+
+| Condition | Error |
+| :--- | :--- |
+| Empty key, null instance/factory, or type mismatch on `resolve_as<T>` | `MathError::domain_error` |
+| Unregistered key, missing library, or missing `nimblecas_register_plugin` symbol | `MathError::not_implemented` |
+| Plugin entrypoint returns non-zero | `MathError::domain_error` |
+
+## See also
+
+- [Documentation hub](../Index.md)

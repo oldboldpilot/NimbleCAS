@@ -390,6 +390,32 @@ int nimblecas_gpu_batched_lm_curvefit(
     double tol, double lambda0, int use_fd, double fd_step,
     int* out_iters, int* out_converged, double* out_resid);
 
+/* --- FAMILY J: DLMF special functions batch (CUDA / ROCm HIP / Metal) --- */
+
+/* Batch principal Lambert W_0(x[i]) for x[i] >= -1/e. Writes out_status[i] = 0 on ok,
+ * 1 on domain_error (x < -1/e or non-finite). Returns 0 on launch/transfer success. */
+int nimblecas_gpu_lambert_w0_batch(const double* x, int n, double* out, int* out_status);
+
+/* Batch Dawson's integral D(x[i]) for finite x[i]. */
+int nimblecas_gpu_dawson_batch(const double* x, int n, double* out, int* out_status);
+
+/* Batch imaginary error function erfi(x[i]) for finite x[i]. */
+int nimblecas_gpu_erfi_batch(const double* x, int n, double* out, int* out_status);
+
+/* Batch dilogarithm Li_2(x[i]) for x[i] <= 1. */
+int nimblecas_gpu_dilog_batch(const double* x, int n, double* out, int* out_status);
+
+/* --- FAMILY K: SDE ensemble terminal simulation (CUDA / ROCm HIP / Metal) --- */
+
+/* Batch SDE terminal simulator for Geometric Brownian Motion (model=0: a=mu*x, b=sigma*x)
+ * and Ornstein-Uhlenbeck (model=1: a=mu*(theta - x), b=sigma).
+ * scheme: 0 = Euler-Maruyama, 1 = Milstein, 2 = Weak Platen RK2.
+ * Uses stateless counter_u64(splitmix64(seed ^ path_idx), step) so every path is
+ * independent and reproducible across GPU backends. */
+int nimblecas_gpu_sde_terminal_batch(int model, int scheme, double x0, double p1, double p2,
+                                     double p3, double T, uint64_t steps, uint64_t paths,
+                                     uint64_t seed, double* out_terminals);
+
 #ifdef __cplusplus
 }  // extern "C"
 #endif

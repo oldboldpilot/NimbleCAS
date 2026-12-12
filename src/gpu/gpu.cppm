@@ -22,6 +22,8 @@ import nimblecas.wavelets;  // Wavelet FilterBank + CPU dwt/swt fallback
 import nimblecas.qmc;       // Family H CPU fallback & point generators
 import nimblecas.krylov;    // CPU fallbacks (csr_matvec + cg / bicgstab / gmres)
 import nimblecas.nlsolve;   // FAMILY I CPU fallback + the authoritative LM oracle
+import nimblecas.special;   // FAMILY J CPU fallback (DLMF special functions)
+import nimblecas.sde;       // FAMILY K CPU fallback (SDE ensemble terminal integrators)
 
 export namespace nimblecas::gpu {
 
@@ -2209,6 +2211,153 @@ inline auto lm_model_eval(FitModel model, double t, std::span<const double> thet
                                              const LmFitOptions& opts = {})
     -> Result<std::vector<LmFitResult>> {
     return batched_curve_fit_lm(problems, opts);
+}
+
+// ---------------------------------------------------------------------------
+// FAMILY J: DLMF special functions batch (CUDA / ROCm HIP / Metal, with CPU fallback)
+// ---------------------------------------------------------------------------
+
+namespace detail {
+
+template <typename CpuFn, typename GpuFn>
+[[nodiscard]] auto dispatch_special_batch(std::span<const double> x, CpuFn&& cpu_fn,
+                                          GpuFn&& gpu_fn) -> Result<std::vector<double>> {
+    constexpr auto int_max = static_cast<std::size_t>(std::numeric_limits<int>::max());
+    if (x.size() > int_max) {
+        return make_error<std::vector<double>>(MathError::overflow);
+    }
+    std::vector<double> out(x.size());
+    if (x.empty()) {
+        return out;
+    }
+    if (available()) {
+        std::vector<int> status(x.size(), 0);
+        const int rc = gpu_fn(x.data(), static_cast<int>(x.size()), out.data(), status.data());
+        if (rc != 0) {
+            return make_error<std::vector<double>>(MathError::gpu_error);
+        }
+        for (const int st : status) {
+            if (st == 1) return make_error<std::vector<double>>(MathError::domain_error);
+            if (st == 2) return make_error<std::vector<double>>(MathError::overflow);
+        }
+        return out;
+    }
+    for (std::size_t i = 0; i < x.size(); ++i) {
+        auto r = cpu_fn(x[i]);
+        if (!r) return make_error<std::vector<double>>(r.error());
+        out[i] = *r;
+    }
+    return out;
+}
+
+}  // namespace detail
+
+[[nodiscard]] inline auto lambert_w0_batch(std::span<const double> x)
+    -> Result<std::vector<double>> {
+    return detail::dispatch_special_batch(
+        x, [](double v) { return nimblecas::lambert_w0(v); }, nimblecas_gpu_lambert_w0_batch);
+}
+
+[[nodiscard]] inline auto dawson_batch(std::span<const double> x) -> Result<std::vector<double>> {
+    return detail::dispatch_special_batch(
+        x, [](double v) { return nimblecas::dawson(v); }, nimblecas_gpu_dawson_batch);
+}
+
+[[nodiscard]] inline auto erfi_batch(std::span<const double> x) -> Result<std::vector<double>> {
+    return detail::dispatch_special_batch(
+        x, [](double v) { return nimblecas::erfi(v); }, nimblecas_gpu_erfi_batch);
+}
+
+[[nodiscard]] inline auto dilog_batch(std::span<const double> x) -> Result<std::vector<double>> {
+    return detail::dispatch_special_batch(
+        x, [](double v) { return nimblecas::dilog(v); }, nimblecas_gpu_dilog_batch);
+}
+
+// ---------------------------------------------------------------------------
+// FAMILY K: SDE ensemble terminal simulation (CUDA / ROCm HIP / Metal, with CPU fallback)
+// ---------------------------------------------------------------------------
+
+enum class SdeGpuScheme : int {
+    euler_maruyama = 0,
+    milstein = 1,
+    weak_platen_rk2 = 2,
+};
+
+[[nodiscard]] inline auto sde_gbm_terminal_batch(double x0, double mu, double sigma, double T,
+                                                 std::uint64_t steps, std::uint64_t paths,
+                                                 std::uint64_t seed,
+                                                 SdeGpuScheme scheme = SdeGpuScheme::euler_maruyama)
+    -> Result<std::vector<double>> {
+    if (steps == 0 || paths == 0 || !std::isfinite(T) || T <= 0.0 || !std::isfinite(x0) ||
+        !std::isfinite(mu) || !std::isfinite(sigma)) {
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
+    if (available()) {
+        std::vector<double> out(static_cast<std::size_t>(paths));
+        const int rc = nimblecas_gpu_sde_terminal_batch(
+            /*model=*/0, static_cast<int>(scheme), x0, mu, sigma, 0.0, T, steps, paths, seed,
+            out.data());
+        if (rc != 0) {
+            return make_error<std::vector<double>>(MathError::gpu_error);
+        }
+        return out;
+    }
+    const auto a = [mu](double x) { return mu * x; };
+    const auto b = [sigma](double x) { return sigma * x; };
+    const auto bp = [sigma](double) { return sigma; };
+    if (scheme == SdeGpuScheme::euler_maruyama) {
+        return nimblecas::simulate_terminal(a, b, {}, x0, T, steps, paths, seed, false);
+    }
+    if (scheme == SdeGpuScheme::milstein) {
+        return nimblecas::simulate_terminal(a, b, bp, x0, T, steps, paths, seed, true);
+    }
+    std::vector<double> out;
+    out.reserve(static_cast<std::size_t>(paths));
+    for (std::uint64_t p = 0; p < paths; ++p) {
+        // Note: CPU fallback uses weak_platen_rk2
+        auto r = nimblecas::weak_platen_rk2(a, b, x0, T, steps, seed ^ p);
+        if (!r) return make_error<std::vector<double>>(r.error());
+        out.push_back(r->values.back());
+    }
+    return out;
+}
+
+[[nodiscard]] inline auto sde_ou_terminal_batch(double x0, double kappa, double theta, double sigma,
+                                                double T, std::uint64_t steps, std::uint64_t paths,
+                                                std::uint64_t seed,
+                                                SdeGpuScheme scheme = SdeGpuScheme::euler_maruyama)
+    -> Result<std::vector<double>> {
+    if (steps == 0 || paths == 0 || !std::isfinite(T) || T <= 0.0 || !std::isfinite(x0) ||
+        !std::isfinite(kappa) || !std::isfinite(theta) || !std::isfinite(sigma)) {
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
+    if (available()) {
+        std::vector<double> out(static_cast<std::size_t>(paths));
+        const int rc = nimblecas_gpu_sde_terminal_batch(
+            /*model=*/1, static_cast<int>(scheme), x0, kappa, theta, sigma, T, steps, paths, seed,
+            out.data());
+        if (rc != 0) {
+            return make_error<std::vector<double>>(MathError::gpu_error);
+        }
+        return out;
+    }
+    const auto a = [kappa, theta](double x) { return kappa * (theta - x); };
+    const auto b = [sigma](double) { return sigma; };
+    const auto bp = [](double) { return 0.0; };
+    if (scheme == SdeGpuScheme::euler_maruyama) {
+        return nimblecas::simulate_terminal(a, b, {}, x0, T, steps, paths, seed, false);
+    }
+    if (scheme == SdeGpuScheme::milstein) {
+        return nimblecas::simulate_terminal(a, b, bp, x0, T, steps, paths, seed, true);
+    }
+    std::vector<double> out;
+    out.reserve(static_cast<std::size_t>(paths));
+    for (std::uint64_t p = 0; p < paths; ++p) {
+        auto r = nimblecas::weak_platen_rk2(a, b, x0, T, steps, seed ^ p);
+        if (!r) return make_error<std::vector<double>>(r.error());
+        out.push_back(r->values.back());
+    }
+    return out;
 }
 
 }  // namespace nimblecas::gpu

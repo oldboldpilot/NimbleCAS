@@ -50,11 +50,12 @@ factor `f'(arg)`, combined with `arg'` by the chain rule):
 
 | Group | Functions and derivatives |
 | :--- | :--- |
-| exp / log / roots | `exp' = exp`, `ln' = 1/u`, `sqrt' = (1/2)·u^(-1/2)` |
+| exp / log / roots | `exp' = exp`, `ln' = log' = 1/u`, `log10' = 1/(u·ln 10)`, `log2' = 1/(u·ln 2)`, `sqrt' = (1/2)·u^(-1/2)` |
 | trigonometric | `sin' = cos`, `cos' = -sin`, `tan' = 1 + tan²`, `cot' = -(1 + cot²)`, `sec' = sec·tan`, `csc' = -csc·cot` |
-| inverse trig | `asin' = (1 - u²)^(-1/2)`, `acos' = -(1 - u²)^(-1/2)`, `atan' = 1/(1 + u²)` |
-| hyperbolic | `sinh' = cosh`, `cosh' = sinh`, `tanh' = 1 - tanh²`, `asinh' = (1 + u²)^(-1/2)`, `acosh' = (u² - 1)^(-1/2)`, `atanh' = 1/(1 - u²)` |
-| special | `erf' = (2/√π)·exp(-u²)`, `erfc' = -(2/√π)·exp(-u²)`, `gamma' = gamma·digamma`, `lambertW'(u) = W(u) / (u·(1 + W(u)))` |
+| inverse trig | `asin' = (1 - u²)^(-1/2)`, `acos' = -(1 - u²)^(-1/2)`, `atan' = 1/(1 + u²)`, `acot' = -1/(1 + u²)`, `asec' = 1/(\|u\|·√(u² - 1))`, `acsc' = -1/(\|u\|·√(u² - 1))` |
+| hyperbolic | `sinh' = cosh`, `cosh' = sinh`, `tanh' = 1 - tanh²`, `coth' = 1 - coth²`, `sech' = -sech·tanh`, `csch' = -csch·coth`, `asinh' = (1 + u²)^(-1/2)`, `acosh' = (u² - 1)^(-1/2)`, `atanh' = acoth' = 1/(1 - u²)`, `asech' = -1/(u·√(1 - u²))`, `acsch' = -1/(\|u\|·√(1 + u²))` |
+| special (1-arg) | `erf' = (2/√π)·exp(-u²)`, `erfc' = -(2/√π)·exp(-u²)`, `erfi' = (2/√π)·exp(u²)`, `dawson' = 1 - 2u·dawson(u)`, `fresnelC' = cos(πu²/2)`, `fresnelS' = sin(πu²/2)`, `gamma' = gamma·digamma`, `lgamma' = digamma`, `digamma' = polygamma(1, u)`, `Ei' = exp(u)/u`, `E1' = -exp(-u)/u`, `li' = 1/ln(u)`, `Si' = sin(u)/u`, `Ci' = cos(u)/u`, `Shi' = sinh(u)/u`, `Chi' = cosh(u)/u`, `lambertW'(u) = W(u)/(u·(1 + W(u)))`, `wrightOmega'(u) = ω(u)/(1 + ω(u))` |
+| special (2-arg, parameter free of `var`) | `lambertW(k, u)' = W_k(u)/(u·(1 + W_k(u)))`, `polygamma(n, u)' = polygamma(n + 1, u)`, `besselJ(ν, u)' = (1/2)(J_{ν-1} - J_{ν+1})`, `besselY(ν, u)' = (1/2)(Y_{ν-1} - Y_{ν+1})`, `besselI(ν, u)' = (1/2)(I_{ν-1} + I_{ν+1})`, `besselK(ν, u)' = -(1/2)(K_{ν-1} + K_{ν+1})` |
 
 ## Unknown functions
 

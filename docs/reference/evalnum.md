@@ -44,10 +44,15 @@ Two failure modes are never silently swallowed (Rule 32):
 else is `domain_error`, never a best-effort fallback:
 
 `sin`, `cos`, `tan`, `cot` (`= cos/sin`), `sec` (`= 1/cos`), `csc` (`= 1/sin`),
-`sinh`, `cosh`, `tanh`, `exp`, `log`, `sqrt`, `abs`.
+`asin`, `acos`, `atan`, `acot` (`= π/2 - atan`), `asec` (`= acos(1/x)`),
+`acsc` (`= asin(1/x)`), `sinh`, `cosh`, `tanh`, `coth` (`= 1/tanh`),
+`sech` (`= 1/cosh`), `csch` (`= 1/sinh`), `asinh`, `acosh`, `atanh`,
+`acoth` (`= atanh(1/x)`), `asech` (`= acosh(1/x)`), `acsch` (`= asinh(1/x)`),
+`exp`, `log`, `ln`, `log10`, `log2`, `sqrt`, `abs`, `sign`, `erf`, `erfc`,
+`gamma`, `lgamma`, and the 2-argument `atan2(y, x)`.
 
-Every whitelisted function takes exactly one argument; a `FunctionNode` with
-any other arity is `domain_error`.
+Every other whitelisted function takes exactly one argument; a `FunctionNode`
+with any other arity is `domain_error`.
 
 ## API
 

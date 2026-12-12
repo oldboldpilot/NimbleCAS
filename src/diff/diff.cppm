@@ -73,8 +73,14 @@ inline constexpr std::size_t memo_threshold = 32;
     if (name == "exp") {
         return call("exp", u);
     }
-    if (name == "ln") {
+    if (name == "ln" || name == "log") {
         return recip(u);  // 1/u
+    }
+    if (name == "log10") {
+        return recip(Expr::product({u, call("ln", Expr::integer(10))}));
+    }
+    if (name == "log2") {
+        return recip(Expr::product({u, call("ln", Expr::integer(2))}));
     }
     if (name == "sqrt") {
         return Expr::product({Expr::rational(1, 2).value(), inv_sqrt(u)});  // (1/2) u^(-1/2)
@@ -110,6 +116,19 @@ inline constexpr std::size_t memo_threshold = 32;
     if (name == "atan") {
         return recip(one_plus(square(u)));  // 1/(1 + u^2)
     }
+    if (name == "acot") {
+        return neg(recip(one_plus(square(u))));  // -1/(1 + u^2)
+    }
+    if (name == "asec") {
+        // 1 / (|u| * sqrt(u^2 - 1))
+        return recip(Expr::product(
+            {call("abs", u), call("sqrt", Expr::sum({square(u), Expr::integer(-1)}))}));
+    }
+    if (name == "acsc") {
+        // -1 / (|u| * sqrt(u^2 - 1))
+        return neg(recip(Expr::product(
+            {call("abs", u), call("sqrt", Expr::sum({square(u), Expr::integer(-1)}))})));
+    }
 
     // --- hyperbolic ---
     if (name == "sinh") {
@@ -121,6 +140,15 @@ inline constexpr std::size_t memo_threshold = 32;
     if (name == "tanh") {
         return one_minus(square(call("tanh", u)));  // 1 - tanh^2
     }
+    if (name == "coth") {
+        return one_minus(square(call("coth", u)));  // 1 - coth^2 = -csch^2
+    }
+    if (name == "sech") {
+        return neg(Expr::product({call("sech", u), call("tanh", u)}));  // -sech*tanh
+    }
+    if (name == "csch") {
+        return neg(Expr::product({call("csch", u), call("coth", u)}));  // -csch*coth
+    }
     if (name == "asinh") {
         return inv_sqrt(one_plus(square(u)));  // (1 + u^2)^(-1/2)
     }
@@ -130,8 +158,19 @@ inline constexpr std::size_t memo_threshold = 32;
     if (name == "atanh") {
         return recip(one_minus(square(u)));  // 1/(1 - u^2)
     }
+    if (name == "acoth") {
+        return recip(one_minus(square(u)));  // 1/(1 - u^2)
+    }
+    if (name == "asech") {
+        // -1 / (u * sqrt(1 - u^2))
+        return neg(recip(Expr::product({u, call("sqrt", one_minus(square(u)))})));
+    }
+    if (name == "acsch") {
+        // -1 / (|u| * sqrt(1 + u^2))
+        return neg(recip(Expr::product({call("abs", u), call("sqrt", one_plus(square(u)))})));
+    }
 
-    // --- special functions (ROADMAP 7.1) ---
+    // --- special functions (ROADMAP 7.1 / A&S) ---
     if (name == "erf") {
         // (2/sqrt(pi)) * exp(-u^2)
         return Expr::product({Expr::integer(2), recip(call("sqrt", Expr::symbol("pi"))),
@@ -141,16 +180,131 @@ inline constexpr std::size_t memo_threshold = 32;
         return neg(Expr::product({Expr::integer(2), recip(call("sqrt", Expr::symbol("pi"))),
                                   call("exp", neg(square(u)))}));
     }
+    if (name == "erfi") {
+        // (2/sqrt(pi)) * exp(u^2)
+        return Expr::product(
+            {Expr::integer(2), recip(call("sqrt", Expr::symbol("pi"))), call("exp", square(u))});
+    }
+    if (name == "dawson") {
+        // 1 - 2*u*dawson(u)
+        return one_minus(Expr::product({Expr::integer(2), u, call("dawson", u)}));
+    }
+    if (name == "fresnelC") {
+        // cos(pi * u^2 / 2)
+        return call("cos", Expr::product({Expr::rational(1, 2).value(), Expr::symbol("pi"),
+                                          square(u)}));
+    }
+    if (name == "fresnelS") {
+        // sin(pi * u^2 / 2)
+        return call("sin", Expr::product({Expr::rational(1, 2).value(), Expr::symbol("pi"),
+                                          square(u)}));
+    }
     if (name == "gamma") {
         // gamma'(u) = gamma(u) * digamma(u)
         return Expr::product({call("gamma", u), call("digamma", u)});
+    }
+    if (name == "lgamma") {
+        return call("digamma", u);
+    }
+    if (name == "digamma") {
+        return Expr::apply("polygamma", {Expr::integer(1), u});
+    }
+    if (name == "Ei") {
+        return Expr::product({call("exp", u), recip(u)});
+    }
+    if (name == "E1") {
+        return neg(Expr::product({call("exp", neg(u)), recip(u)}));
+    }
+    if (name == "li") {
+        return recip(call("ln", u));
+    }
+    if (name == "Si") {
+        return Expr::product({call("sin", u), recip(u)});
+    }
+    if (name == "Ci") {
+        return Expr::product({call("cos", u), recip(u)});
+    }
+    if (name == "Shi") {
+        return Expr::product({call("sinh", u), recip(u)});
+    }
+    if (name == "Chi") {
+        return Expr::product({call("cosh", u), recip(u)});
     }
     if (name == "lambertW") {
         // W'(u) = W(u) / (u * (1 + W(u)))
         const Expr w = call("lambertW", u);
         return Expr::product({w, recip(Expr::product({u, one_plus(w)}))});
     }
+    if (name == "wrightOmega") {
+        // omega'(u) = omega(u) / (1 + omega(u))
+        const Expr w = call("wrightOmega", u);
+        return Expr::product({w, recip(one_plus(w))});
+    }
+    if (name == "airyAi") {
+        return call("airyAiPrime", u);
+    }
+    if (name == "airyAiPrime") {
+        return Expr::product({u, call("airyAi", u)});
+    }
+    if (name == "airyBi") {
+        return call("airyBiPrime", u);
+    }
+    if (name == "airyBiPrime") {
+        return Expr::product({u, call("airyBi", u)});
+    }
+    if (name == "ellipticK") {
+        // dK/dm = (E(m) - (1 - m)*K(m)) / (2*m*(1 - m))
+        return Expr::product(
+            {Expr::sum({call("ellipticE", u),
+                        neg(Expr::product({one_minus(u), call("ellipticK", u)}))}),
+             recip(Expr::product({Expr::integer(2), u, one_minus(u)}))});
+    }
+    if (name == "ellipticE") {
+        // dE/dm = (E(m) - K(m)) / (2*m)
+        return Expr::product(
+            {Expr::sum({call("ellipticE", u), neg(call("ellipticK", u))}),
+             recip(Expr::product({Expr::integer(2), u}))});
+    }
 
+    return std::nullopt;
+}
+
+// Outer derivative ∂f/∂u(p, u) for a known 2-arg special function whose first
+// parameter p is independent of the differentiation variable, else nullopt.
+[[nodiscard]] auto known_binary_function_derivative(std::string_view name, const Expr& p,
+                                                    const Expr& u) -> std::optional<Expr> {
+    if (name == "lambertW") {
+        // ∂/∂u W_k(u) = W_k(u) / (u * (1 + W_k(u)))
+        const Expr w = Expr::apply("lambertW", {p, u});
+        return Expr::product({w, recip(Expr::product({u, one_plus(w)}))});
+    }
+    if (name == "polygamma") {
+        // ∂/∂u polygamma(n, u) = polygamma(n + 1, u)
+        return Expr::apply("polygamma", {one_plus(p), u});
+    }
+    const Expr half = Expr::rational(1, 2).value();
+    const Expr pm1 = Expr::sum({p, Expr::integer(-1)});
+    const Expr pp1 = one_plus(p);
+    if (name == "besselJ") {
+        return Expr::product(
+            {half, Expr::sum({Expr::apply("besselJ", {pm1, u}),
+                              neg(Expr::apply("besselJ", {pp1, u}))})});
+    }
+    if (name == "besselY") {
+        return Expr::product(
+            {half, Expr::sum({Expr::apply("besselY", {pm1, u}),
+                              neg(Expr::apply("besselY", {pp1, u}))})});
+    }
+    if (name == "besselI") {
+        return Expr::product(
+            {half, Expr::sum({Expr::apply("besselI", {pm1, u}),
+                              Expr::apply("besselI", {pp1, u})})});
+    }
+    if (name == "besselK") {
+        return neg(Expr::product(
+            {half, Expr::sum({Expr::apply("besselK", {pm1, u}),
+                              Expr::apply("besselK", {pp1, u})})}));
+    }
     return std::nullopt;
 }
 
@@ -199,6 +353,13 @@ auto derivative_node(const Expr& u, std::string_view var, ExprMemo& memo) -> Exp
                         // chain rule: f'(arg) * arg'
                         return Expr::product(
                             {*outer, derivative_raw(n.args.front(), var, memo)});
+                    }
+                } else if (n.args.size() == 2 &&
+                           free_of(n.args[0], Expr::symbol(std::string(var)))) {
+                    if (auto outer =
+                            known_binary_function_derivative(n.name, n.args[0], n.args[1])) {
+                        return Expr::product(
+                            {*outer, derivative_raw(n.args[1], var, memo)});
                     }
                 }
                 // unknown / multi-argument: leave an unevaluated derivative

@@ -54,7 +54,8 @@ em++ "${F[@]}" -fmodule-file=std=std.pcm -c std.pcm -o std.o
 # 2. Each CAS module in dependency order: source -> BMI (.pcm) -> object (.o), passing every
 #    already-built module-file (over-providing is harmless; the importer uses what it needs).
 MODS=(core parallel simd polynomial ratpoly matrix roots numeric matdecomp bandsolve eigen
-      symbolic cache simplify diff latex reader evalnum)
+      special complex combinatorics orthopoly stats
+      symbolic cache simplify expand diff series limits vectorcalc latex reader evalnum)
 MF=(-fmodule-file=std=std.pcm)
 OBJS=(std.o)
 for m in "${MODS[@]}"; do

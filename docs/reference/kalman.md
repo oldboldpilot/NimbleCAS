@@ -1,0 +1,33 @@
+# `nimblecas.kalman` — Reference
+
+**Author:** Olumuyiwa Oluwasanmi
+
+Source: `src/kalman/kalman.cppm` · Tests: `tests/kalman_tests.cpp`
+
+Standalone numerical state estimation: Linear Kalman Filter (with Joseph-form covariance
+update), Extended Kalman Filter (EKF), and Unscented Kalman Filter (UKF, Merwe scaled
+sigma points).
+
+```cpp
+import nimblecas.kalman;
+```
+
+Depends on [`core`](core.md).
+
+## Honesty boundary
+
+All routines are **numerical (`double`)**. Dimension mismatches, non-finite inputs, or
+singular / non-positive-definite covariances return `MathError::domain_error` cleanly on
+`Result<T>`.
+
+## API
+
+| Symbol | Role |
+| :--- | :--- |
+| `kalman_predict` / `kalman_update` | Linear Kalman filter predict & Joseph-form update + log-likelihood. |
+| `ekf_predict` / `ekf_update` | Extended Kalman filter for nonlinear `f`, `h` with Jacobians. |
+| `ukf_predict` / `ukf_update` | Unscented Kalman filter using Cholesky sigma points (`UkfParams`). |
+
+## See also
+
+- [Documentation hub](../Index.md) · [`smc`](smc.md)

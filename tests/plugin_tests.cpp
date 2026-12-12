@@ -1,0 +1,201 @@
+// Tests for nimblecas.plugin: DI container, lazy factories, typed resolution, and
+// runtime dynamic shared-library loading.
+// @author Olumuyiwa Oluwasanmi
+
+import std;
+import nimblecas.core;
+import nimblecas.plugin;
+import nimblecas.port.special;
+import nimblecas.port.sde;
+import nimblecas.testing;
+
+using nimblecas::DynamicPlugin;
+using nimblecas::IPlugin;
+using nimblecas::MathError;
+using nimblecas::PluginInfo;
+using nimblecas::PluginRegistry;
+using nimblecas::testing::TestContext;
+using nimblecas::testing::TestSuite;
+
+namespace {
+
+class DummyPlugin final : public IPlugin {
+public:
+    explicit DummyPlugin(std::string name, int tag)
+        : name_(std::move(name)), tag_(tag) {}
+
+    [[nodiscard]] auto info() const -> PluginInfo override {
+        return PluginInfo{.name = name_, .version = "1.0.0", .capabilities = {"test"}};
+    }
+
+    [[nodiscard]] auto tag() const noexcept -> int { return tag_; }
+
+private:
+    std::string name_;
+    int tag_;
+};
+
+class OtherPlugin final : public IPlugin {
+public:
+    [[nodiscard]] auto info() const -> PluginInfo override {
+        return PluginInfo{.name = "other", .version = "1.0.0", .capabilities = {}};
+    }
+};
+
+}  // namespace
+
+auto main() -> int {
+    return TestSuite("nimblecas.plugin")
+        .test("di_register_and_resolve_instance",
+              [](TestContext& t) {
+                  PluginRegistry reg;
+                  auto ok = reg.register_instance("dummy", std::make_shared<DummyPlugin>("dummy", 42));
+                  t.expect(ok.has_value(), "register_instance succeeds");
+
+                  auto res = reg.resolve_as<DummyPlugin>("dummy");
+                  t.expect(res.has_value(), "resolve_as<DummyPlugin> succeeds");
+                  if (res) {
+                      t.expect_eq((*res)->tag(), 42, "resolved tag == 42");
+                      t.expect((*res)->info().name == "dummy", "info().name == dummy");
+                  }
+
+                  auto wrong_type = reg.resolve_as<OtherPlugin>("dummy");
+                  t.expect(!wrong_type.has_value() && wrong_type.error() == MathError::domain_error,
+                           "resolve_as wrong type -> domain_error");
+
+                  auto missing = reg.resolve("nonexistent");
+                  t.expect(!missing.has_value() && missing.error() == MathError::not_implemented,
+                           "resolve missing -> not_implemented");
+              })
+        .test("di_lazy_factory_invoked_once",
+              [](TestContext& t) {
+                  PluginRegistry reg;
+                  int calls = 0;
+                  auto ok = reg.register_factory("lazy", [&]() -> nimblecas::Result<std::shared_ptr<IPlugin>> {
+                      ++calls;
+                      return std::static_pointer_cast<IPlugin>(
+                          std::make_shared<DummyPlugin>("lazy", 99));
+                  });
+                  t.expect(ok.has_value(), "register_factory succeeds");
+                  t.expect_eq(calls, 0, "factory not invoked before resolve");
+
+                  auto r1 = reg.resolve_as<DummyPlugin>("lazy");
+                  auto r2 = reg.resolve_as<DummyPlugin>("lazy");
+                  t.expect(r1.has_value() && r2.has_value(), "both resolves succeed");
+                  t.expect_eq(calls, 1, "factory invoked exactly once and cached");
+              })
+        .test("dynamic_shared_library_plugin_loads_and_registers",
+              [](TestContext& t) {
+                  PluginRegistry reg;
+                  auto loaded = reg.load_plugin(NIMBLECAS_SAMPLE_PLUGIN_PATH);
+                  t.expect(loaded.has_value(), "PluginRegistry::load_plugin succeeds on sample shared plugin");
+                  if (loaded) {
+                      auto p = reg.resolve("sample.math");
+                      t.expect(p.has_value(), "dynamically registered sample.math resolves");
+                      if (p) {
+                          t.expect((*p)->info().version == "2.1.0", "version == 2.1.0");
+                      }
+                  }
+
+                  auto bad = reg.load_plugin("/nonexistent/libmissing_plugin.so");
+                  t.expect(!bad.has_value() && bad.error() == MathError::not_implemented,
+                           "missing library -> not_implemented");
+              })
+        .test("special_plugin_via_thin_port",
+              [](TestContext& t) {
+                  PluginRegistry reg;
+                  auto loaded = reg.load_plugin(NIMBLECAS_SPECIAL_PLUGIN_PATH);
+                  t.expect(loaded.has_value(), "load_plugin succeeds on nimblecas_special_plugin");
+                  if (!loaded) return;
+
+                  auto svc = reg.resolve_as<nimblecas::ports::ISpecialEvalPlugin>(
+                      nimblecas::ports::kSpecialPluginKey);
+                  t.expect(svc.has_value(), "resolve_as<ISpecialEvalPlugin> succeeds");
+                  if (!svc) return;
+
+                  auto w = (*svc)->eval_lambert_w(0, std::numbers::e);
+                  t.expect(w.has_value() && std::abs(*w - 1.0) < 1e-12,
+                           "lambert_w(0, e) == 1 via DI port");
+
+                  const double dilog_half_expected =
+                      (std::numbers::pi * std::numbers::pi) / 12.0 -
+                      0.5 * std::numbers::ln2 * std::numbers::ln2;
+                  auto d = (*svc)->eval_dilog(0.5);
+                  t.expect(d.has_value() && std::abs(*d - dilog_half_expected) < 1e-12,
+                           "dilog(0.5) == pi^2/12 - 0.5*ln(2)^2 via DI port");
+
+                  auto daw = (*svc)->eval_dawson(0.0);
+                  t.expect(daw.has_value() && *daw == 0.0, "dawson(0) == 0 via DI port");
+
+                  auto unk = (*svc)->eval_unary("not_a_real_fn", 1.0);
+                  t.expect(!unk.has_value() && unk.error() == MathError::not_implemented,
+                           "unknown special fn -> not_implemented");
+              })
+        .test("sde_plugin_via_thin_port",
+              [](TestContext& t) {
+                  PluginRegistry reg;
+                  auto loaded = reg.load_plugin(NIMBLECAS_SDE_PLUGIN_PATH);
+                  t.expect(loaded.has_value(), "load_plugin succeeds on nimblecas_sde_plugin");
+                  if (!loaded) return;
+
+                  auto svc = reg.resolve_as<nimblecas::ports::ISdePlugin>(
+                      nimblecas::ports::kSdePluginKey);
+                  t.expect(svc.has_value(), "resolve_as<ISdePlugin> succeeds");
+                  if (!svc) return;
+
+                  auto gbm1 = (*svc)->simulate_gbm_terminal(100.0, 0.05, 0.2, 1.0, 16, 64, 12345ULL);
+                  auto gbm2 = (*svc)->simulate_gbm_terminal(100.0, 0.05, 0.2, 1.0, 16, 64, 12345ULL);
+                  t.expect(gbm1.has_value() && gbm2.has_value(), "GBM simulation succeeds via DI port");
+                  if (gbm1 && gbm2) {
+                      t.expect_eq(gbm1->paths_completed, std::size_t{64}, "64 GBM paths");
+                      t.expect(gbm1->mean_terminal == gbm2->mean_terminal, "seeded GBM is deterministic");
+                      t.expect(gbm1->variance_terminal > 0.0, "GBM variance > 0");
+                  }
+
+                  auto ou = (*svc)->simulate_ou_terminal(0.0, 1.5, 1.0, 0.2, 1.0, 16, 32, 777ULL);
+                  t.expect(ou.has_value(), "OU simulation succeeds via DI port");
+                  if (ou) {
+                      t.expect_eq(ou->paths_completed, std::size_t{32}, "32 OU paths");
+                  }
+              })
+        .test("plugin_handle_outlives_registry_and_reloads_safely",
+              [](TestContext& t) {
+                  std::shared_ptr<nimblecas::ports::ISpecialEvalPlugin> held;
+                  {
+                      PluginRegistry reg;
+                      auto loaded = reg.load_plugin(NIMBLECAS_SPECIAL_PLUGIN_PATH);
+                      t.expect(loaded.has_value(), "load_plugin succeeds");
+                      if (!loaded) return;
+                      auto svc = reg.resolve_as<nimblecas::ports::ISpecialEvalPlugin>(
+                          nimblecas::ports::kSpecialPluginKey);
+                      t.expect(svc.has_value(), "resolve_as succeeds");
+                      if (!svc) return;
+                      held = *svc;
+                      reg.clear();
+                  }
+                  // Registry is cleared & destroyed; `held` must keep the DLL alive cleanly.
+                  auto w = held->eval_lambert_w(0, std::numbers::e);
+                  t.expect(w.has_value() && std::abs(*w - 1.0) < 1e-12,
+                           "held plugin still valid after registry destruction");
+                  held.reset();
+
+                  // Reload and unload multiple times.
+                  for (int i = 0; i < 3; ++i) {
+                      PluginRegistry reg;
+                      auto loaded = reg.load_plugin(NIMBLECAS_SPECIAL_PLUGIN_PATH);
+                      t.expect(loaded.has_value(), "reload iteration succeeds");
+                  }
+
+                  // Direct DynamicPlugin RAII: destroying DynamicPlugin forces cleanup of its
+                  // registered entries in `reg` before FreeLibrary/dlclose runs.
+                  PluginRegistry reg;
+                  {
+                      auto dyn = DynamicPlugin::load(NIMBLECAS_SAMPLE_PLUGIN_PATH, reg);
+                      t.expect(dyn.has_value() && reg.contains("sample.math"),
+                               "DynamicPlugin::load registers sample.math");
+                  }
+                  t.expect(!reg.contains("sample.math"),
+                           "~DynamicPlugin unregisters its entries before unloading library");
+              })
+        .run();
+}

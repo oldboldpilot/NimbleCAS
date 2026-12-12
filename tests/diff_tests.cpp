@@ -134,6 +134,95 @@ auto main() -> int {
                                d->is_equivalent_to(*expected),
                            "d/dx sum x^k == sum k x^(k-1) over 400 terms");
               })
+        .test("elementary_completions_as4",
+              [&](TestContext& t) {
+                  diffs_to(t, fn("log", x), "x", rc(x), "d/dx log x = 1/x");
+                  diffs_to(t, fn("log10", x), "x", rc(x.mul(fn("ln", Expr::integer(10)))),
+                           "d/dx log10 x = 1/(x ln 10)");
+                  diffs_to(t, fn("log2", x), "x", rc(x.mul(fn("ln", two))),
+                           "d/dx log2 x = 1/(x ln 2)");
+                  diffs_to(t, fn("acot", x), "x", ng(rc(opl(sq(x)))),
+                           "d/dx acot x = -1/(1+x^2)");
+                  diffs_to(t, fn("asec", x), "x",
+                           rc(fn("abs", x).mul(fn("sqrt", Expr::sum({sq(x), Expr::integer(-1)})))),
+                           "d/dx asec x = 1/(|x| sqrt(x^2-1))");
+                  diffs_to(t, fn("acsc", x), "x",
+                           ng(rc(fn("abs", x).mul(
+                               fn("sqrt", Expr::sum({sq(x), Expr::integer(-1)}))))),
+                           "d/dx acsc x = -1/(|x| sqrt(x^2-1))");
+                  diffs_to(t, fn("coth", x), "x", omin(sq(fn("coth", x))),
+                           "d/dx coth x = 1 - coth^2 x");
+                  diffs_to(t, fn("sech", x), "x", ng(fn("sech", x).mul(fn("tanh", x))),
+                           "d/dx sech x = -sech x tanh x");
+                  diffs_to(t, fn("csch", x), "x", ng(fn("csch", x).mul(fn("coth", x))),
+                           "d/dx csch x = -csch x coth x");
+                  diffs_to(t, fn("acoth", x), "x", rc(omin(sq(x))),
+                           "d/dx acoth x = 1/(1-x^2)");
+                  diffs_to(t, fn("asech", x), "x",
+                           ng(rc(x.mul(fn("sqrt", omin(sq(x)))))),
+                           "d/dx asech x = -1/(x sqrt(1-x^2))");
+                  diffs_to(t, fn("acsch", x), "x",
+                           ng(rc(fn("abs", x).mul(fn("sqrt", opl(sq(x)))))),
+                           "d/dx acsch x = -1/(|x| sqrt(1+x^2))");
+              })
+        .test("special_functions_as_dlmf",
+              [&](TestContext& t) {
+                  diffs_to(t, fn("erfi", x), "x",
+                           Expr::product({two, rc(fn("sqrt", Expr::symbol("pi"))),
+                                          fn("exp", sq(x))}),
+                           "d/dx erfi x");
+                  diffs_to(t, fn("dawson", x), "x",
+                           omin(Expr::product({two, x, fn("dawson", x)})),
+                           "d/dx dawson x = 1 - 2x dawson(x)");
+                  const auto half_pi_x2 =
+                      Expr::product({Expr::rational(1, 2).value(), Expr::symbol("pi"), sq(x)});
+                  diffs_to(t, fn("fresnelC", x), "x", fn("cos", half_pi_x2), "d/dx fresnelC x");
+                  diffs_to(t, fn("fresnelS", x), "x", fn("sin", half_pi_x2), "d/dx fresnelS x");
+                  diffs_to(t, fn("lgamma", x), "x", fn("digamma", x), "d/dx lgamma x = digamma x");
+                  diffs_to(t, fn("digamma", x), "x",
+                           Expr::apply("polygamma", {Expr::integer(1), x}),
+                           "d/dx digamma x = polygamma(1, x)");
+                  diffs_to(t, fn("Ei", x), "x", fn("exp", x).mul(rc(x)), "d/dx Ei x = exp(x)/x");
+                  diffs_to(t, fn("E1", x), "x", ng(fn("exp", ng(x)).mul(rc(x))),
+                           "d/dx E1 x = -exp(-x)/x");
+                  diffs_to(t, fn("li", x), "x", rc(fn("ln", x)), "d/dx li x = 1/ln(x)");
+                  diffs_to(t, fn("Si", x), "x", fn("sin", x).mul(rc(x)), "d/dx Si x = sin(x)/x");
+                  diffs_to(t, fn("Ci", x), "x", fn("cos", x).mul(rc(x)), "d/dx Ci x = cos(x)/x");
+                  diffs_to(t, fn("Shi", x), "x", fn("sinh", x).mul(rc(x)),
+                           "d/dx Shi x = sinh(x)/x");
+                  diffs_to(t, fn("Chi", x), "x", fn("cosh", x).mul(rc(x)),
+                           "d/dx Chi x = cosh(x)/x");
+                  const auto w_omega = fn("wrightOmega", x);
+                  diffs_to(t, w_omega, "x", w_omega.mul(rc(opl(w_omega))),
+                           "d/dx wrightOmega x = omega/(1+omega)");
+                  // 2-argument special functions with x-free parameter
+                  const auto k = Expr::integer(-1);
+                  const auto wk = Expr::apply("lambertW", {k, x});
+                  diffs_to(t, wk, "x", wk.mul(rc(x.mul(opl(wk)))),
+                           "d/dx lambertW(-1, x)");
+                  diffs_to(t, Expr::apply("polygamma", {two, x}), "x",
+                           Expr::apply("polygamma", {three, x}),
+                           "d/dx polygamma(2, x) = polygamma(3, x)");
+                  diffs_to(t, Expr::apply("besselJ", {two, x}), "x",
+                           Expr::rational(1, 2).value().mul(Expr::sum({
+                               Expr::apply("besselJ", {Expr::integer(1), x}),
+                               ng(Expr::apply("besselJ", {three, x})),
+                           })),
+                           "d/dx besselJ(2, x)");
+                  diffs_to(t, Expr::apply("besselK", {two, x}), "x",
+                           ng(Expr::rational(1, 2).value().mul(Expr::sum({
+                               Expr::apply("besselK", {Expr::integer(1), x}),
+                               Expr::apply("besselK", {three, x}),
+                           }))),
+                           "d/dx besselK(2, x)");
+                  // Parameter depending on var stays unevaluated
+                  const auto dep_bessel = Expr::apply("besselJ", {x, x});
+                  auto d_dep = differentiate(dep_bessel, "x");
+                  t.expect(d_dep.has_value() &&
+                               d_dep->is_equivalent_to(
+                                   Expr::apply("Derivative", {dep_bessel, x})),
+                           "d/dx besselJ(x, x) stays unevaluated");
+              })
         .test("unknown_function_is_left_unevaluated",
               [&](TestContext& t) {
                   auto u = fn("f", x);  // unknown function

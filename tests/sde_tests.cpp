@@ -746,5 +746,27 @@ auto main() -> int {
                   t.expect(!p0.has_value() && p0.error() == nimblecas::MathError::domain_error,
                            "simulate_terminal_jump(paths==0) yields domain_error");
               })
+        .test("weak_platen_rk2_reduces_to_heun_and_is_reproducible",
+              [](TestContext& t) {
+                  // Deterministic ODE limit b == 0: dX = X dt, X(0) = 1 -> X(1) = e.
+                  const auto a = [](double x) { return x; };
+                  const auto zero_b = [](double) { return 0.0; };
+                  auto ode_path = nimblecas::weak_platen_rk2(a, zero_b, 1.0, 1.0, 100, 7);
+                  t.expect(ode_path.has_value(), "weak_platen_rk2(b=0) succeeds");
+                  if (ode_path) {
+                      t.expect(std::abs(ode_path->values.back() - std::numbers::e) < 1e-4,
+                               "weak_platen_rk2(b=0) achieves O(dt^2) accuracy");
+                  }
+                  // Bit-reproducible for stochastic case
+                  const auto b = [](double x) { return 0.2 * x; };
+                  auto p1 = nimblecas::weak_platen_rk2(a, b, 1.0, 1.0, 50, 99);
+                  auto p2 = nimblecas::weak_platen_rk2(a, b, 1.0, 1.0, 50, 99);
+                  t.expect(p1.has_value() && p2.has_value() &&
+                               p1->values.back() == p2->values.back(),
+                           "weak_platen_rk2 is bit-reproducible");
+                  auto bad = nimblecas::weak_platen_rk2(a, b, 1.0, 0.0, 10, 1);
+                  t.expect(!bad.has_value() && bad.error() == nimblecas::MathError::domain_error,
+                           "weak_platen_rk2(T<=0) yields domain_error");
+              })
         .run();
 }

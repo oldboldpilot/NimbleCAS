@@ -88,5 +88,48 @@ auto main() -> int {
                   t.expect_eq(result.error(), MathError::domain_error,
                               "non-finite intermediate -> domain_error");
               })
+        .test("elementary_and_special_completions",
+              [](TestContext& t) {
+                  constexpr double tol = 1e-12;
+                  const auto close = [&](const Expr& e, double expected, std::string_view msg) {
+                      auto r = eval_double(e, "x", 0.0);
+                      t.expect(r.has_value(), std::format("{} succeeds", msg));
+                      if (r) {
+                          t.expect(std::abs(*r - expected) < tol,
+                                   std::format("{} (got {}, expected {})", msg, *r, expected));
+                      }
+                  };
+                  close(Expr::apply("ln", {Expr::symbol("e")}), 1.0, "ln(e) == 1");
+                  close(Expr::apply("log10", {Expr::integer(1000)}), 3.0, "log10(1000) == 3");
+                  close(Expr::apply("log2", {Expr::integer(16)}), 4.0, "log2(16) == 4");
+                  close(Expr::apply("asin", {rat(1, 2)}), std::numbers::pi / 6.0, "asin(1/2)");
+                  close(Expr::apply("acos", {rat(1, 2)}), std::numbers::pi / 3.0, "acos(1/2)");
+                  close(Expr::apply("atan", {Expr::integer(1)}), std::numbers::pi / 4.0, "atan(1)");
+                  close(Expr::apply("acot", {Expr::integer(0)}), std::numbers::pi / 2.0, "acot(0)");
+                  close(Expr::apply("asec", {Expr::integer(2)}), std::numbers::pi / 3.0, "asec(2)");
+                  close(Expr::apply("acsc", {Expr::integer(2)}), std::numbers::pi / 6.0, "acsc(2)");
+                  close(Expr::apply("coth", {Expr::integer(1)}), std::cosh(1.0) / std::sinh(1.0),
+                        "coth(1)");
+                  close(Expr::apply("sech", {Expr::integer(0)}), 1.0, "sech(0) == 1");
+                  close(Expr::apply("csch", {Expr::integer(1)}), 1.0 / std::sinh(1.0), "csch(1)");
+                  close(Expr::apply("acoth", {Expr::integer(2)}), std::atanh(0.5), "acoth(2)");
+                  close(Expr::apply("asech", {rat(1, 2)}), std::acosh(2.0), "asech(1/2)");
+                  close(Expr::apply("acsch", {Expr::integer(1)}), std::asinh(1.0), "acsch(1)");
+                  close(Expr::apply("erf", {Expr::integer(0)}), 0.0, "erf(0) == 0");
+                  close(Expr::apply("erfc", {Expr::integer(0)}), 1.0, "erfc(0) == 1");
+                  close(Expr::apply("gamma", {Expr::integer(5)}), 24.0, "gamma(5) == 4!");
+                  close(Expr::apply("lgamma", {Expr::integer(5)}), std::log(24.0), "lgamma(5)");
+                  close(Expr::apply("sign", {Expr::integer(-7)}), -1.0, "sign(-7) == -1");
+                  close(Expr::apply("atan2", {Expr::integer(1), Expr::integer(-1)}),
+                        3.0 * std::numbers::pi / 4.0, "atan2(1, -1) == 3pi/4");
+
+                  // Domain errors on out-of-domain inverse trig/hyperbolic
+                  t.expect(!eval_double(Expr::apply("asec", {rat(1, 2)}), "x", 0.0).has_value(),
+                           "asec(1/2) -> domain_error");
+                  t.expect(!eval_double(Expr::apply("acoth", {rat(1, 2)}), "x", 0.0).has_value(),
+                           "acoth(1/2) -> domain_error");
+                  t.expect(!eval_double(Expr::apply("csch", {Expr::integer(0)}), "x", 0.0).has_value(),
+                           "csch(0) -> domain_error");
+              })
         .run();
 }

@@ -1,18 +1,42 @@
-═══════════════════════════════════════════════════════════════════════════════
-  OFFICIAL CODE POLICY — NimbleCAS
-  This document is the AUTHORITATIVE, canonical code policy for the project.
-  ALL code (C++ engines, nanobind bindings, Python bot/eval/training, and tests)
-  MUST adhere to it. It governs: C++23 style + safety, threading (TBB, thread-safe,
-  no data races)use PPL and STL on windows, arithmetic (BF16 end-to-end, train==infer, you can use fp32 for adamw,but prefer bf16 with momentum), performance
-  (perf/VTune/Nsight evidence before any speedup claim), and the dual code-review
-  requirement (deep-thinking Serena/claude + agy) before merge. New code AND new
-  tests are written to this policy; reviews check against it. Referenced by
-  configs/update_policy.txt as the official policy. Made-official: 2026-06-13.
-═══════════════════════════════════════════════════════════════════════════════
+========================================================================
+OFFICIAL SENSEN CODE POLICY — BINDING AND NON-NEGOTIABLE
+========================================================================
+This document is the AUTHORITATIVE, OFFICIAL code policy for the sensen
+repository. Every rule below is MANDATORY and MUST NOT be violated. It
+governs ALL code: C++23, CUDA, and Python bindings, written by anyone
+(humans or AI lanes) in any branch or worktree.
 
-C++23 code purely that adheres to the following rules:
+Enforcement (hard gate — no exceptions):
+- Every code-writing task MUST be given this policy and MUST comply.
+- Every mandatory dual review (Claude + agy, per config/update_policy.txt)
+  MUST verify compliance rule-by-rule and FAIL the review on any violation.
+- A merge is BLOCKED while any violation remains — kick the lane back and
+  fix-forward; never merge a known violation, never "fix later".
+- Where this policy and config/update_policy.txt overlap, both bind; where
+  they conflict, the STRICTER requirement wins.
+- Rule 39 (no external test framework) and Rule 50 (canonical build flags)
+  are common trip-wires — check them explicitly on every change.
+- Rule 64 (design principles: separation of concerns, encapsulation,
+  cohesion/coupling, DRY, KISS, single responsibility, abstractions, YAGNI,
+  composition, open/closed) governs STRUCTURE — every review answers its
+  questions for the diff, and a structural violation blocks a merge like any other.
+- Rule 72 (the dependency cascade): logic in implementation units, thin ports, no new imports in hub modules,
+  an interface imported by more than 50 TUs changes only with a recorded justification, measured in every completion record.
+  Prefer Bf16 for all training, bf16 for adamw with momentum for optimisation otherwise fp32
+  for optimisation. Likely weights are in fp32 as inputs. Multiprecision training in general
+  to maximise bandwidth and reduce computational overheads.
+========================================================================
+
+C++23 code purely that adherese to the following rules:
 1. Follows C++23 standard.
 2. Follows C++ Core Guidelines.
+   Rule 2 is binding in full, not only where a later rule restates it. In particular (named here because it was
+   missed in review, 2026-09-25): NO printf family -- printf, fprintf, sprintf, snprintf, vprintf, puts, fputs to
+   stdout/stderr -- anywhere in src/, server/, agent/, tests/ or examples/ (Core Guidelines SL.io.3 "prefer type-safe
+   I/O", F.55 "don't use va_arg arguments"; printf's `...` is unchecked: passing a std::string_view to %s is undefined
+   behaviour and compiles with only a -Wformat warning). Use std::print / std::println / std::format (C++23), an
+   std::ostream, or the cpp23-logger. Enforced by the ctest gate `policy_no_printf` (tools/check_no_printf.sh) against
+   a per-file baseline that may only shrink. WHEN YOU FIND ONE, DO NOT HAND-CONVERT IT: `tools/printf_transform/` is the reference transformation -- one transformer per call shape, 97 fixtures, idempotence enforced, and the mappings that are BEHAVIOUR rather than style (%d->{:d}, %10s->{:>10}) already decided. See tools/printf_transform/README.md.
 3. No RAW pointers.
 4. Uses smart pointers (e.g., std::unique_ptr, std::shared_ptr) if pointers are necessary.
 5. All memory is aligned.
@@ -25,7 +49,7 @@ C++23 code purely that adheres to the following rules:
 12 Use import std instead of including individual headers where possible to reduce compilation time and improve code organization.
 13. Use namespaces to avoid name collisions and improve code organization.
 14. Make sure all code is thread-safe and avoids data races, using synchronization primitives (e.g., std::mutex, std::lock_guard) where necessary.
-15. Use a fluent api design where appropriate to improve code readability and usability.
+15. Use a fluent api design with method chaining where appropriate to improve code readability, composability and usability.
 16. Use for range loops and range-based algorithms (e.g., std::ranges) for better readability and performance.
 17. Use STL algorithms and data structures and parallel algorithms(parallel STL and std::execution) where appropriate to improve performance and reduce code complexity.
 18. When using TBB for performance-critical code, make sure to use it in a way that is compatible with C++23 and follows the above guidelines. Also make sure to use
@@ -51,13 +75,13 @@ C++23 code purely that adheres to the following rules:
 31. Use Trail calling function syntax at all times throughout the codebase to improve readability and consistency. This syntax allows for a more natural and intuitive way of calling functions, especially when chaining multiple function calls together. It also helps to reduce the amount of parentheses needed, making the code cleaner and easier to read. Make sure to use this syntax consistently across all functions in the codebase to maintain a cohesive and readable style.
 32. Use C++23, std::expected, std::unexpected for error handling to improve code safety and readability, use railway oriented programming style to handle errors in a more functional way,
      and to avoid the pitfalls of exceptions and error codes. This approach allows for better composition of functions and improved error handling, while still maintaining the benefits of C++'s performance and flexibility. Make sure to use std::expected and std::unexpected in a way that is consistent with the overall design of the codebase, and to provide clear and informative error messages when errors occur.
-33. Test thoroughly using a combination of unit tests, integration tests, and performance tests to ensure that the code is correct, efficient, and maintainable. Use a testing framework such as Google Test or Catch2 to write and run tests, and make sure to cover all edge cases and potential failure scenarios. Additionally, use code coverage tools to identify areas of the code that may not be adequately tested, and to ensure that all code paths are exercised during testing. Finally, use continuous integration tools to automate the testing process and ensure that tests are run regularly as part of the development workflow.
+33. Test thoroughly using a combination of unit tests, integration tests, and performance tests to ensure that the code is correct, efficient, and maintainable. Use the internal harness mandated by Rule 39 — NOT Google Test or Catch2, which Rule 39 forbids outright. (This clause previously recommended exactly the two frameworks Rule 39 bans, so the two rules contradicted each other in the same document. Measured against the tree, Rule 39 is the one the codebase follows: across 340 files in tests/ there is not a single #include of any external test framework, and the only mentions of GTest are comments explaining its deliberate absence. A contributor following the old wording would have added GTest and violated Rule 39 in the same commit.) Make sure to cover all edge cases and potential failure scenarios. Additionally, use code coverage tools to identify areas of the code that may not be adequately tested, and to ensure that all code paths are exercised during testing. Finally, use continuous integration tools to automate the testing process and ensure that tests are run regularly as part of the development workflow.
 34. Use clang-tidy and clang-format to maintain code quality and consistency, and to catch potential issues early in the development process. Configure these tools with appropriate rules and settings to enforce the coding standards and guidelines outlined above, and to provide clear and actionable feedback when issues are detected. Make sure to run these tools regularly as part of the development workflow, and to address any issues that are identified in a timely manner to maintain code quality and prevent technical debt from accumulating over time.
 make sure the code passes with no errors or warnings on all supported platforms and compilers, and that it is well-documented and easy to understand for other developers who may work on the codebase in the future. Additionally, make sure to keep the codebase up-to-date with the latest C++ standards and best practices, and to continuously refactor and improve the code as needed to maintain its quality and performance over time.
 35. Guard against null dereferencing and ensure that all pointers are properly initialized before use. Use smart pointers to manage dynamic memory and avoid memory leaks, and use std::optional to represent values that may be absent. Additionally, use assertions and error handling to catch potential null pointer dereferences at runtime, and to provide clear and informative error messages when such issues occur. Make sure to follow best practices for pointer safety and to avoid common pitfalls such as dangling pointers and double deletions, to ensure that the code is robust and reliable.
 use nullptr and nullptr_t instead of NULL or 0 for pointer literals, to improve code clarity and safety. This helps to prevent accidental misuse of integer literals as pointers, and to make it clear when a pointer is being initialized or compared to a null value. Additionally, use smart pointers and std::optional to manage dynamic memory and represent optional values, to further improve code safety and reduce the risk of null pointer dereferences. Make sure to follow best practices for pointer safety and to use appropriate error handling techniques to catch potential issues at runtime.
-36. Use valgrind and sanitizers(LeakSantitizer, AddressSanitizer,MemorySanitizer,ThreadSanitizer,UndefinedBehaviorSanitizer) etc to located memory leaks,undefined behaviour, uninitialized memory, and other issues that can arise in C++ code. These tools can help to identify potential problems early in the development process, and to ensure that the code is robust and reliable. Make sure to use these tools regularly as part of the development workflow, and to address any issues that are identified in a timely manner to maintain code quality and prevent technical debt from accumulating over time. Additionally, use static analysis tools such as clang-tidy to catch potential issues at compile time, and to provide clear and actionable feedback when issues are detected.
-37. Use fastestjsoninthewest for JSON parsing and serialization, to improve performance and reduce memory usage when working with JSON data. This library is designed to be fast and efficient, while still providing a simple and intuitive API for working with JSON in C++. Make sure to use this library in a way that is consistent with the overall design of the codebase, and to provide clear and informative error messages when issues occur during JSON parsing or serialization. Additionally, use appropriate error handling techniques to catch potential issues at runtime, and to ensure that the code is robust and reliable when working with JSON data.
+36. Use valgrind and sanitizers etc to located memory leaks,undefined behaviour, uninitialized memory, and other issues that can arise in C++ code. These tools can help to identify potential problems early in the development process, and to ensure that the code is robust and reliable. Make sure to use these tools regularly as part of the development workflow, and to address any issues that are identified in a timely manner to maintain code quality and prevent technical debt from accumulating over time. Additionally, use static analysis tools such as clang-tidy to catch potential issues at compile time, and to provide clear and actionable feedback when issues are detected.
+37. NEVER IMPLEMENT A NEW JSON PARSER; ALWAYS USE FASTJSON (owner 2026-11-07, binding). No JSON parser, tokenizer, lexer, reader, scanner, extractor, serializer, writer or escaper of any size is written anywhere in sensen, in any language binding sensen ships (C++, CUDA, Objective-C++, the C++ of the Python bindings): every JSON parse and every JSON write goes through fastjson (`import fastjson;`, external/fastestjsoninthewest), and Python code keeps the standard `json` module. tools/lane_precheck.py check C3 refuses a lane that adds one. Use fastestjsoninthewest for JSON parsing and serialization, to improve performance and reduce memory usage when working with JSON data. This library is designed to be fast and efficient, while still providing a simple and intuitive API for working with JSON in C++. Make sure to use this library in a way that is consistent with the overall design of the codebase, and to provide clear and informative error messages when issues occur during JSON parsing or serialization. Additionally, use appropriate error handling techniques to catch potential issues at runtime, and to ensure that the code is robust and reliable when working with JSON data. NO HAND-ROLLED JSON (owner 2026-10-08, binding, DRY per rule 64): every JSON parse, scan, extraction, write, serialisation and string escape in product code, tests, tools, examples and benchmarks goes through fastjson (`import fastjson;`, external/fastestjsoninthewest); Python uses the standard `json` module. A new hand-rolled JSON reader, scanner, `find("\"key\"")` extractor, writer or escaper is a defect and blocks the merge, however small ("a minimal reader", "a tiny writer", "to avoid a dependency" are not exceptions). A JSON parse that returns a partial result on malformed input is a defect: malformed input is an error (std::expected). If a module may not import fastjson because of a dependency gate, move the JSON handling to the caller's side of that boundary or admit fastjson (a leaf library whose only import is std) to the gate with the reason written there -- never hand-roll it. Keep the fastjson submodule pinned at its latest origin commit, and its gitea mirror in sync.
 38. Use CMake(latest version) for build configuration and management, to improve the portability and maintainability of the codebase. CMake provides a powerful and flexible build system that can be used to manage complex projects with multiple dependencies and platforms. Make sure to use CMake in a way that is consistent with the overall design of the codebase, and to provide clear and informative error messages when issues occur during the build process. Additionally, use appropriate CMake features such as target-based builds, modern CMake practices, and support for multiple build systems to ensure that the code can be built and maintained effectively across different environments. 
     Use the latest version of Ninja as the underlying build system to take advantage of its performance benefits, and to ensure that the build process is fast and efficient. Make sure to configure CMake to use Ninja as the default generator, and to provide clear instructions for building the codebase using CMake and Ninja in the documentation. Additionally, use CMake's support for out-of-source builds to keep the source directory clean and organized, and to make it easier to manage multiple build configurations (e.g., Debug, Release) without cluttering the source tree.
 
@@ -94,30 +118,358 @@ while still providing a simple and intuitive API for working with large datasets
 potential issues at runtime, and to ensure that the code is robust and reliable when working with collections of data. Make sure to follow best practices for range-based programming and to provide clear documentation for each use case to help other developers understand its purpose and usage. Unless performance is critical and we need to use iterators or indices,
 in which case we should use the appropriate STL algorithms and data structures to achieve the best performance while maintaining code readability and maintainability. Multi register SIMD with dynamic dispatch should be used where appropriate to further improve performance when working with collections of data, while ensuring that the code remains portable and maintainable across different hardware platforms.
 
-50. CANONICAL BUILD FLAGS — MANDATORY (Last Updated: April 2026). All C++23 modules and .so objects in this repo MUST compile with the exact same CANONICAL_FLAGS array defined in scripts/build_common.sh. Any divergence causes BMI (Binary Module Interface) validation to reject the PCM with a module-file-config-mismatch error. The canonical flags are:
-    -std=c++23 -stdlib=libc++ -fPIC -O3
-    -march=x86-64-v3 -mtune=generic   (NOT -march=native — host-specific ISA breaks cross-host reproducibility)
-    -mavx -mavx2 -mfma
-    NO -ffast-math   (it enables non-associative FP reordering which produces different results on different machines — we accept the ~2-5% single-threaded perf cost for bit-identical results)
-    -pthread -fstack-protector-strong -DNDEBUG
-    (NO -fopenmp: the codebase is TBB-only as of 2026-06-06 — OpenMP was dropped from CANONICAL_FLAGS; parallelism is exclusively oneTBB.)
-    -D_LIBCPP_ENABLE_EXPERIMENTAL -fexperimental-library
-    -nostdinc++ -isystem external/libcxx-v1/include
-    Toolchain: clang++-23 only. AVX-512 is engaged via [[gnu::target("avx512f,avx512dq,fma")]] per-function attributes, NOT global -mavx512f flags, so the binary stays portable across machines that lack AVX-512.
+50. CANONICAL BUILD FLAGS — MANDATORY (Last Updated: August 2026, corrected). There is no scripts/build_common.sh and no CANONICAL_FLAGS array — that file has never existed in this repo (`git log --all` shows zero commits ever touching it). The real, and only, build entry point is CMake + Ninja, exactly as documented in this repo's own CLAUDE.md:
+        cmake -G Ninja -B build -DCMAKE_CXX_COMPILER=clang++ [-DCMAKE_BUILD_TYPE=Release]
+        ninja -C build          (SKIP_CLANG_TIDY=1 ninja -C build <target> for a faster iteration loop)
+    CMakeLists.txt itself is the single source of truth for the flags below and applies them to every C++ target in the tree; there is no separate script to keep in sync with it. Flags actually applied (verified against CMakeLists.txt; a divergence here is what actually causes BMI validation to reject a PCM with module-file-config-mismatch, same failure mode the old text described, real cause identified):
+        -std=c++23                                            (CMAKE_CXX_STANDARD 23, CMakeLists.txt:361)
+        -stdlib=libc++ -fexperimental-library                 (CMakeLists.txt:592-593 — gated on SENSEN_USE_LIBCXX, see below; NOT unconditional)
+        -fPIC                                                 (POSITION_INDEPENDENT_CODE ON on the sensen_objects/sensen targets, src/CMakeLists.txt:41,681)
+        -march=x86-64-v3 -mtune=generic                       (CMakeLists.txt:601-602; NOT -march=native — host-specific ISA breaks cross-host reproducibility)
+        -msse2 -msse3 -mssse3 -msse4.1 -msse4.2 -mavx -mavx2  (CMakeLists.txt:1012 — explicit SSE/AVX2 padding. -march=x86-64-v3 alone leaves these ISA feature flags unset in Clang's own PCM metadata, and the fastjson submodule's SIMD baseline reads that same metadata, so the absence surfaces as module-file-config-mismatch across the sensen+fastjson PCM boundary — not a codegen bug, a BMI-config bug. NO -mfma: it appears in CMakeLists.txt only as a compile-time feature PROBE that sets the SENSEN_HAS_FMA define, never as a flag added to CMAKE_CXX_FLAGS.)
+        -pthread -fstack-protector-strong                     (CMakeLists.txt:597,1013)
+        -O3 -DNDEBUG -g                                       (Release build type, which is now also the default when CMAKE_BUILD_TYPE is unset — CMakeLists.txt:136-139,1069)
+        NO -ffast-math   (not present anywhere in this tree — it enables non-associative FP reordering which produces different results on different machines; we accept the perf cost for bit-identical results — see rule 55's own incident)
+        NO -fopenmp      (TBB-only as of 2026-06-06 — dropped from the flag set; parallelism is exclusively oneTBB)
+    Toolchain: clang++-23 is the documented/provisioned compiler (scripts/setup_dev_env.sh); CMakeLists.txt version-gates the compiler as of 2026-09-20: SENSEN_CLANG_FLOOR (default 22) is the oldest clang this tree has actually been BUILT with — 22 and 23 were both measured clean on that date, 21 and below have never been run — and a clang below it is refused at configure time with a message saying so. Before that gate existed this note read 'does NOT version-gate ... so a differently-versioned clang compiles without complaint', and the consequence was on show: four documents claimed four different floors (QUICKSTART 21, BUILD_GUIDE 22, CLAUDE.md 23, install_agent.sh 21) and nothing could contradict any of them. The floor is a MEASUREMENT, not a support statement: clang-23 remains the provisioned compiler. It still auto-detects clang++ via ENV{CXX} or the first clang++ on PATH, so pass the ABSOLUTE path regardless. AVX-512 is engaged via [[gnu::target("avx512f", ...)]] per-function attributes, NOT a global -mavx512f/-mfma flag, so the binary stays portable across machines that lack these extensions.
+    ONE COMPILER FOR EVERY BUILD (owner 2026-11-09, part of this rule): every build directory of this tree — the main build, lane builds, build-asan/build-tsan and the land baseline's — is configured with the SAME compiler: sen's choice -- `sen toolchain show` prints the pair and why, `sen toolchain path c++|c` prints one path -- the newest installed clang at or above SENSEN_CLANG_FLOOR whose WHOLE toolchain runs (a C++23 program links with the ld.lld beside it, its clang-scan-deps runs), sanitizer-runtime availability ranked first (asked of the compiler, in both compiler-rt layouts) so that one compiler serves the sanitizer builds too. The shared compile cache keys on the compiler's identity, so two compilers split it (measured 2026-11-09: 23.1.4 vs 23.1.2, ~41% hits on 2530 objects). Enforced at CMake configure: cmake/SensenOneCompiler.cmake refuses a CMAKE_CXX_COMPILER other than SENSEN_CXX or the choice sen RECORDED (`sen toolchain show --record`, every `sen toolchain upgrade`; <git common dir>/sen-toolchain), naming both, and resolves nothing itself; the land preflight and every build sen runs refuse a directory configured with another compiler. ONE resolver, sen's (Rule 64; owner 2026-11-10): tools/compiler_path.sh only relays `sen toolchain path`, and before any sen exists (the bootstrap) any clang at the floor builds sen, then `sen toolchain upgrade` reconfigures every build directory.
+    ONE TOOLCHAIN, AS PRINTED (owner 2026-11-10, same rule): configure and build with exactly the compiler pair and the ninja that `sen toolchain show` prints (the same tools/compiler_path.sh resolution): no other clang or ninja, no mixed linkers, no hand-picked compiler for one directory. A cmake/ninja invocation that names anything else is a defect of the change that ran it.
+    NO -D_LIBCPP_ENABLE_EXPERIMENTAL as a separate flag: it does not appear in CMakeLists.txt at all (it shows up once, in a source comment in src/simd.cppm, recording the flags of a one-off manual std::simd availability probe — not something the build applies). -fexperimental-library already carries the equivalent effect for libc++'s experimental-library gate; do not add the macro define separately, it would be redundant.
+    NO -nostdinc++ -isystem external/libcxx-v1/include: there is no vendored libc++ tree to point at (see rule 51). The toolchain's own libc++ is resolved through the waterfall rule 51 describes and used via its normal search paths.
+    THE SENSEN_USE_LIBCXX EXCEPTION — the one sanctioned deviation from "canonical flags are unconditional": -stdlib=libc++/-fexperimental-library and their matching link flags apply only when SENSEN_USE_LIBCXX is ON, which is the default and standalone sensen's only configuration. CMakeLists.txt:541 defines it as an opt-out (`option(SENSEN_USE_LIBCXX ... ON)`, added in commit 5623901f) so a parent project can `add_subdirectory(sensen)` with it OFF and keep the WHOLE tree — including the vendored fastjson and logger submodules — on its own libstdc++ instead. This exists because libc++ and libstdc++ disagree about the layout of std::string, so a consumer already committed to libstdc++ elsewhere (gRPC, protobuf, and everything linked beside them) cannot safely take -stdlib=libc++ on part of its tree without relinking everything else onto libc++ too — the option is the escape hatch so that embedding case gets a controlled ABI split instead of silent link-time corruption or the "no viable conversion from 'std::string_view' to 'std::string_view'" symptom that names neither library. A caller that sets SENSEN_USE_LIBCXX OFF takes on the obligation to hold it OFF consistently for its entire build (never flip it per-target) and to track when its own migration to libc++ is verified. This backend (OptionsAndFuturesCalculator) is exactly that caller today, mid-migration to libc++ — the option is expected to become unused once every consumer is confirmed on libc++, and REMOVING it then, restoring an unconditional -stdlib=libc++ so CMake matches this rule exactly, is the clean end state. Do not remove a working escape hatch before that migration is verified.
 
-51. VENDORED STD MODULE AND LIBCXX — MANDATORY (April 2026). Never use system-provided std.cppm or libc++ headers. The repo vendors both:
-    - modules/std.cppm — libc++ C++23 std module export
-    - external/libcxx-v1/include/ — full libc++ header tree
-    All build scripts must source scripts/build_common.sh which resolves REPO_ROOT via git rev-parse and uses repo-relative paths exclusively. Absolute system paths (e.g. /usr/lib/llvm-23/share/libc++/v1/) are NEVER used because cloud boxes (Vast.ai, Packet) may have different LLVM versions installed, causing silent partial builds that fail deep in compilation — wasting GPU $/hr before the error surfaces.
+51. LIBC++ RESOLUTION VIA TOOLCHAIN WATERFALL — MANDATORY (Last Updated: August 2026, corrected). Never use system-provided std.cppm or libc++ headers picked up implicitly from an unqualified/hardcoded system path — resolve them explicitly through the waterfall below so every scope in one build agrees on exactly one libc++ install. There is NO vendored libc++ tree in this repo: no modules/std.cppm, no external/libcxx-v1/include/. Neither has ever existed — they were not removed, `git log --all` shows zero commits ever touching either path. A future reader should not go looking for a vendored copy; there isn't one to find.
+    What the build actually does (CMakeLists.txt:307-347, non-MSVC only), run once at configure time:
+    - The std module file (std.cppm) is located by a three-step waterfall: (1) Homebrew's libc++ at /home/linuxbrew/.linuxbrew/share/libc++/v1/std.cppm; else (2) <llvm-root>/share/libc++/v1/std.cppm, where <llvm-root> is derived directly from the ACTIVE CMAKE_CXX_COMPILER's own path (.../llvm-NN/bin/clang++ -> .../llvm-NN) — this is what makes apt.llvm.org's clang-23 work with no manual /usr/local/share symlink; else (3) /usr/local/share/libc++/v1 as a last-resort guess (CMakeLists.txt:307-325).
+    - The matching runtime libc++ library path is located by a second, independent waterfall: ENV{LIBCXX_PATH} -> Homebrew -> /usr/local/lib -> /usr/lib/x86_64-linux-gnu -> /usr/lib -> a /usr/local/lib fallback that also emits a configure-time WARNING if none of the above exist (CMakeLists.txt:329-347).
+    - The resolved std.cppm is precompiled ONCE into ${CMAKE_BINARY_DIR}/std_modules/std.pcm using the exact same flags every other target uses (rule 50), and that one std.pcm is what every module-consuming target in the tree resolves against.
+    Why a waterfall instead of a hardcoded path: cloud boxes (Vast.ai, Packet, a fresh apt.llvm.org install) can have a different LLVM version installed than wherever CMakeLists.txt was last edited on; a hardcoded absolute path (e.g. /usr/lib/llvm-23/share/libc++/v1/) silently resolves to whatever happens to sit there, producing a partial build that fails deep in compilation with an opaque BMI error — wasting GPU $/hr before the mismatch surfaces. Deriving the path from the ACTIVE compiler, at configure time, is what keeps every scope in a given build on the SAME libc++.
+    This is the exact discipline SENSEN_USE_LIBCXX (rule 50) protects one level up: a per-build libc++-VERSION mismatch (this rule) and a per-project libc++-vs-libstdc++ IMPLEMENTATION mismatch (SENSEN_USE_LIBCXX) are the same family of hazard — inconsistent standard-library configuration linked into one binary — and it is exactly the class of bug that broke when this backend (OptionsAndFuturesCalculator) first embedded sensen. Mixing standard libraries, at either the version or the implementation level, is a link-time hazard that shows up as an opaque symptom naming neither library, not a clean compiler error. Resolve to ONE libc++, consistently, for every scope in a build.
 
-52. EXPLICIT MODULE FILE PATHS — NO -fprebuilt-module-path (April 2026). Every .pcm consumer must explicitly specify each dependency via -fmodule-file=<name>=<path>. NEVER use -fprebuilt-module-path as it silently picks up the wrong PCM from an unrelated build tree and yields opaque BMI errors. This explicit discipline enables parallel variant builds (e.g., modules/ canonical + modules_experimental/ AVX-512 variant) to coexist without conflict. Each build tree owns its own PCM stack identified by explicit relative paths.
+52. EXPLICIT MODULE FILE PATHS — NUANCED, CORRECTED (April 2026, corrected August 2026 against measurement). Every one of this tree's ~256 sensen-module PCM dependencies IS already resolved via explicit `-fmodule-file=<name>=<exact-path>` — not by hand-written discipline, but because CMake's own Ninja dyndep module scanner generates one `<TU>.o.modmap` response file per translation unit for any target using `FILE_SET CXX_MODULES` (verified directly on a configured build tree: the autograd module's .o.modmap file under the sensen_objects target's CMakeFiles directory lists 12 lines of exactly `-fmodule-file=sensen.X=<path>`, zero directory-search reliance). This is CMake 4.x's default behavior for a C++23-modules target; the project gets it for free, it never had to opt in.
+    The ONE deliberate, unconditional exception is `import std;` itself. `CMAKE_CXX_FLAGS` carries `-fprebuilt-module-path=${STD_MODULE_OUTPUT_DIR}` (CMakeLists.txt:1007, redundantly re-added at src/CMakeLists.txt:33) on every non-Windows target, applied to sensen's own ~256 modules too, not just the vendored logger. It exists because `std.pcm` is precompiled by a hand-written `add_custom_command` (`std_module_precompile`) that sits OUTSIDE CMake's module-dependency scan, so it never gets a generated modmap entry naming it — the blanket flag is the only mechanism available to reach it.
+    Verified safe here, not merely convenient: `${STD_MODULE_OUTPUT_DIR}` (the std_modules directory of the build tree) holds exactly ONE file, `std.pcm`, produced by exactly one custom command scoped to that one build tree — there is no second candidate for the search to silently prefer. Its build flags (`STD_PCM_FLAGS`, CMakeLists.txt:1204-1238) are MECHANICALLY RE-DERIVED from the SAME `CMAKE_CXX_FLAGS` every consumer compiles with (with only `-fprebuilt-module-path`/`-fmodule-file` themselves stripped back out), so it cannot silently drift out of flag-sync with its consumers the way a hand-maintained duplicate flag list could; Ninja's own command-line-hash rebuild rule forces a rebuild the moment those derived flags change on reconfigure. The illustrative danger this rule used to cite — "modules/ canonical + modules_experimental/ AVX-512 variant coexisting" — describes a scheme that has never existed in this repo (`git log --all` shows zero commits ever touching either path); do not go looking for it.
+    The vendored `logger` target (CMakeLists.txt:1312,1318) additionally gets an EXPLICIT `-fmodule-file=std=<path>` override on top of the blanket flag. This is NOT a defense against a stale/mismatched BMI — it exists because `logger` declares its own `FILE_SET CXX_MODULES`, which makes CMake want to link it against the special `__CMAKE::CXX23` std-module target (only created when `CMAKE_CXX_MODULE_STD` is ON); since this repo manages `std.pcm` by hand, `CXX_MODULE_STD` is forced OFF on that one target and the exact path is pinned directly so its `import std;` still resolves. Sensen's own modules need no such override because they are never scanned by CMake as declaring their own std dependency in the first place.
+    A genuinely dead flag was found while correcting this rule, noted rather than silently fixed here: `python/CMakeLists.txt:187` and `python/sensen/CMakeLists.txt:145` add `-fprebuilt-module-path=${CMAKE_BINARY_DIR}/src`, but the real per-module PCMs live one directory level deeper, at `${CMAKE_BINARY_DIR}/src/CMakeFiles/sensen_objects.dir/*.pcm` — `-fprebuilt-module-path` does not search subdirectories, so this flag never resolves anything for any module name; `_sensen_core`'s own module imports are actually satisfied the same dyndep-modmap way as every other target. Harmless (inert), but reads as load-bearing when it is not — worth deleting on the next pass through that file.
+    Net: the blanket flag is not the hazard the April-2026 text assumed it was. Practice here already satisfies the underlying safety intent (every named module dependency resolves to one specific, flag-matched file) — for the 256-module sensen graph via CMake's automatic modmap mechanism, and for `import std;` via one deliberately narrow, self-consistent, single-PCM-per-build-tree exception. The one thing that WOULD turn this from safe into the feared hazard: letting a second, differently-flagged PCM land in `${STD_MODULE_OUTPUT_DIR}` (e.g. two build configurations sharing one `CMAKE_BINARY_DIR`, or a hand-added second std variant). Don't do that.
 
-53. TBB PARALLEL SWEEP — TASKSET CPU PINNING (April 2026). When launching TBB-parallel sweep processes on 32-core machines (oluwasanmi-fedora-server, oluwasanmi-tradingbot-server), always pin to exactly half the cores using taskset: taskset -c 0-15. The --n-threads argument to Python scripts alone is insufficient — TBB can still spawn threads beyond the requested count. taskset is the ONLY reliable way to guarantee 50% CPU usage and leave the other half for the live trading bot. Example: nohup taskset -c 0-15 .venv/bin/python3 scripts/sweep_scalp_joint_optuna.py --n-threads 16
+53. TBB PARALLEL SWEEP — TASKSET CPU PINNING (April 2026, corrected August 2026 against measurement). The core practice is real and independently corroborated elsewhere in this repo: `docs/technical/MULTITHREADING.md:87` (`taskset -c 0-15 ./your_sensen_program`) and `docs/superpowers/SKILLS.md:106` ("On shared machines, always pin TBB threads to 50% of cores using `taskset -c 0-15` to leave headroom for live trading bots"). When launching TBB-parallel work on a shared 32-core box, pin to half the cores with `taskset -c 0-15` rather than relying on a `--n-threads`-style argument alone — TBB can still spawn threads beyond a requested count, so taskset is the reliable way to bound CPU usage. The hostnames `oluwasanmi-fedora-server`/`oluwasanmi-tradingbot-server` are real and used elsewhere in this tree's own docs and source comments (e.g. `server/serve_reactor.cppm`, `src/cuda/cuda_diffusion_tc_attention.cu`, `docs/serving_benchmarks_report.md`).
+    The specific example command this rule used to cite does NOT exist: the script sweep_scalp_joint_optuna.py under scripts/ is not in this repo, and never has been — a full-tree search (`scripts/sweep*`, `*optuna*`) outside `external/` comes up empty, and `git log --all` shows no commit ever adding it. It is presumably a script belonging to a sibling/consuming project (this policy file is explicitly shared infrastructure per `config/update_policy.txt`), not something that has ever lived in sensen. Do not go looking for it here, and do not assume any particular sweep-script name or CLI shape from this rule — only the taskset practice itself is established.
 
-54. $ORIGIN-RELATIVE RPATHS FOR PORTABILITY (April 2026). All .so files built in this repo must use $ORIGIN-relative rpaths computed by the so_to_root_rpath() helper in scripts/build_common.sh (e.g., build_indicators/python → $ORIGIN/../..). Never hardcode absolute library paths. This ensures the repo can be moved, rsync'd to cloud boxes, or copied into git worktrees without relinking. The vendored libc++ runtime at external/libcxx-v1/lib is found via rpath at load time, preventing symbol mismatches when the host has a different libc++ version installed.
+54. RPATH — REAL PRACTICE IS BUILD-TIME TBB PRECEDENCE, NOT $ORIGIN PORTABILITY (April 2026, corrected August 2026 against measurement). There is no `so_to_root_rpath()` helper and no scripts/build_common.sh — neither has ever existed in this repo (`git log --all` shows zero commits ever touching either path; confirmed by grep across `scripts/`, `*.cmake`, and every `CMakeLists.txt`). There is also no vendored libc++ runtime at external/libcxx-v1/lib (see rule 51) — this build resolves libc++ through the toolchain waterfall rule 51 describes, not a bundled copy found via rpath.
+    The only real RPATH handling in this tree is `BUILD_RPATH` (never `INSTALL_RPATH`), set on exactly two places, for exactly one reason: making the `sensen` shared library and the test binaries load the FetchContent-pinned oneTBB (`TBB::tbb`) instead of an older system copy that may be missing symbols the module instantiations need.
+        - `src/CMakeLists.txt:698-705` — `sensen` gets `BUILD_RPATH "$<TARGET_FILE_DIR:TBB::tbb>"` with `BUILD_RPATH_USE_ORIGIN OFF`, guarded `if(NOT WIN32 AND TARGET TBB::tbb)`.
+        - `tests/CMakeLists.txt:19-40` — the same FetchContent TBB directory is `list(PREPEND CMAKE_BUILD_RPATH ...)`'d ahead of every test binary's default rpath entries.
+    Both are ABSOLUTE paths into the build tree (`$<TARGET_FILE_DIR:TBB::tbb>` resolves to wherever CMake placed the FetchContent TBB `.so`, e.g. under `build/_deps/...`), not `$ORIGIN`-relative, and both are `BUILD_RPATH` only — CMake does not carry a `BUILD_RPATH` forward into an install tree by default. They exist to fix load-order ambiguity DURING the build/test cycle (our pinned TBB must win over the system libtbb.so under /usr/lib/x86_64-linux-gnu), not to make a built artifact portable to a different machine.
+    There is currently no policy-worthy $ORIGIN-relative RPATH scheme anywhere in this repo. Nothing here computes a root-relative rpath, and nothing is designed today to survive being rsync'd to a cloud box or copied into a git worktree without a fresh configure. If that portability property is still wanted, it does not exist yet and needs to be built — do not assume it, and do not go looking for `so_to_root_rpath()`.
+    AMENDMENT (2026-10-01, install-bundle-rpath): a $ORIGIN-relative scheme now exists for the INSTALLED `sen`, and only there. `scripts/install_bundle.cmake` (driven by `scripts/install_agent.sh --bundle`) copies every non-system shared library into `<prefix>/lib` and rewrites the RUNPATH of the installed copies to `$ORIGIN/../lib` (executable) and `$ORIGIN` (libraries) after the build -- the build tree's BUILD_RPATH above is unchanged and there is still no INSTALL_RPATH on any CMake target. Gate: `test_install_bundle`. The "nothing here is designed to survive being copied" statement above is therefore true of build trees and false of a bundled install.
 
-55. CROSS-HOST FP PARITY VERIFICATION (April 2026). After any C++ performance change (new intrinsics, flag changes, module updates), verify bit-identical results across all production hosts before merging. Run the full sweep on both oluwasanmi-fedora-server and oluwasanmi-tradingbot-server and diff trade-level metrics at zero tolerance. The fix: remove -ffast-math and switch from -march=native to -march=x86-64-v3 -mtune=generic. Any future perf change that introduces -ffast-math or host-specific ISA flags is a regression.
-56. Use AddressSanitizer and UndefinedBehaviorSanitizer  and  LeakSanitizer to make sure there are no memory leaks, undefined behavior, or other issues in the code. These tools can help to identify potential problems early in the development process, and to ensure that the code is robust and reliable. Make sure to use these tools regularly as part of the development workflow, and to address any issues that are identified in a timely manner to maintain code quality and prevent technical debt from accumulating over time. Additionally, use static analysis tools such as clang-tidy to catch potential issues at compile time, and to provide clear and actionable feedback when issues are detected.
-57. All file paths of libraries and *.pcm files must be relative to the repo root. So all the code is easily portable across different operating systems or machines.
-58. Use perf to discover and improve and eliminate performance bottlenecks in the codebase. This includes identifying hot paths, optimizing critical sections of code, and ensuring that the code is efficient and performs well under real-world conditions. Make sure to use perf regularly as part of the development workflow, and to address any performance issues that are identified in a timely manner to maintain code quality and prevent technical debt from accumulating over time. Additionally, use appropriate optimization techniques such as algorithmic improvements, data structure optimizations, and SIMD vectorization with dynamic dispatch where applicable to further improve performance while maintaining code readability and maintainability.
-59. Use Nvidia nsight to discover and improve GPU performance bottlenecks in the codebase. This includes identifying hot paths, optimizing critical sections of GPU code, and ensuring that the code is efficient and performs well under real-world conditions when running on Nvidia GPUs. Make sure to use Nvidia nsight regularly as part of the development workflow, and to address any performance issues that are identified in a timely manner to maintain code quality and prevent technical debt from accumulating over time. Additionally, use appropriate optimization techniques such as algorithmic improvements, data structure optimizations, and GPU-specific optimizations to further improve performance while maintaining code readability and maintainability when running on Nvidia GPUs.
+55. CROSS-HOST FP PARITY VERIFICATION (April 2026). After any C++ performance change (new intrinsics, flag changes, module updates), verify bit-identical results across all production hosts before merging. Run the full sweep on both oluwasanmi-fedora-server and oluwasanmi-tradingbot-server and diff trade-level metrics at zero tolerance. This caught a $1,192 P&L divergence (tradingbot $15,147 vs redhat $16,345) caused by -ffast-math enabling non-associative FP reordering. The fix: remove -ffast-math and switch from -march=native to -march=x86-64-v3 -mtune=generic. Any future perf change that introduces -ffast-math or host-specific ISA flags is a regression.
+56. All file paths of libraries and *.pcm files must be relative to the repo root. So all the code is easily portable across different operating systems or machines.
+57. Use perf to discover and improve and eliminate performance bottlenecks in the codebase. This includes identifying hot paths, optimizing critical sections of code, and ensuring that the code is efficient and performs well under real-world conditions. Make sure to use perf regularly as part of the development workflow, and to address any performance issues that are identified in a timely manner to maintain code quality and prevent technical debt from accumulating over time. Additionally, use appropriate optimization techniques such as algorithmic improvements, data structure optimizations, and SIMD vectorization with dynamic dispatch where applicable to further improve performance while maintaining code readability and maintainability.
+58. Use Nvidia nsight to discover and improve GPU performance bottlenecks in the codebase. This includes identifying hot paths, optimizing critical sections of GPU code, and ensuring that the code is efficient and performs well under real-world conditions when running on Nvidia GPUs. Make sure to use Nvidia nsight regularly as part of the development workflow, and to address any performance issues that are identified in a timely manner to maintain code quality and prevent technical debt from accumulating over time. Additionally, use appropriate optimization techniques such as algorithmic improvements, data structure optimizations, and GPU-specific optimizations to further improve performance while maintaining code readability and maintainability when running on Nvidia GPUs.
+59. Use tools like AddressSanitizer and UndefinedBehaviorSanitizer,and sanitizers(LeakSantitizer, AddressSanitizer,MemorySanitizer,ThreadSanitizer,UndefinedBehaviorSanitizer) to make sure their are no memory leaks in the code.
+60. Use method chaining and a fluent API design where appropriate to build fluent, composable, and reusable APIs (extends rules 15, 47, and 64). Configuration should be built by chaining methods rather than by a long positional parameter list or a bag of setters called one per statement. Setters on a builder or options type should return `*this` by reference (`auto& withX(T) -> Self&`) or return a new value (`[[nodiscard]] auto withX(T) const -> Self`) so that call sites read as a single, coherent expression (e.g. `auto run = Query::over(kb).where(pred).limit(50).withBudget(b).run();`). A function with more than ~4 parameters, or with two adjacent parameters of the same type (bool, int, std::string_view), is an API defect: give it an options struct or builder type. APIs must be COMPOSABLE (Rule 15): separate independent concerns into swappable policy axes combined by composition (builder `.stage(...)`, `operator|` pipelines, std::ranges views), never by a closed enum and switch statement that every new variant must edit. Results must compose into downstream pipelines as well: return values that a caller can feed directly to the next stage (`std::expected<T, E>` railway, ranges), never out-parameters or raw-pointer handles. APIs must be REUSABLE (Rule 64 DRY, SRP, and Open-Closed): before adding a type or function, grep for the existing one and extend it rather than creating a second implementation of an existing concept (such as a second drain loop, a second parser, or a CPU and GPU twin with duplicated logic). Use open registries rather than closed enums where consumers add new kinds. One responsibility per type: the engine is shared, and the model/rule/backend only describes itself. This is not a licence for ceremony: a pure two-argument function stays a function (Rule 64 KISS and YAGNI). Use method chaining and fluent API design wherever a caller configures, sequences, or combines behaviour to maintain a cohesive, readable, and composable codebase.
+
+61. DEVELOPMENT HARDWARE TIERS -- DEVELOP ON THE 12/32 GB CARDS, MEASURE FINAL NUMBERS ONLY ON THE 96 GB CARD (measured 2026-09-25; the source of this rule, `docs/HANDOFF_2026-09-25.md` item 5.4, had it wrong twice and both errors would have sent a reader to the wrong machine).
+    THE RULE ITSELF, restated precisely: develop on the two dev-tier cards -- an RTX 4070 SUPER (12 GB; any MoE checkpoint over 12 GB forces the offload path under test) and a 32 GB Blackwell card -- and reserve the 96 GB RTX PRO 6000 in `oluwasanmi-multigpu-server` for FINAL measurements only, on `/scratch`, in ANNOUNCED BOUNDED SESSIONS (that host is shared; `docs/HANDOFF_2026-09-25.md` records other lanes' work landing there the same week). The load-bearing sentence, unchanged from the source: NEVER QUOTE TARGET-HARDWARE NUMBERS NOT MEASURED ON IT. A number from the 12 GB or 32 GB tier is a development signal, not a claim about what the 96 GB card will do -- the offload/MoE-expert-cache work this rule was written for exists precisely because headroom on the target changes what fits, so a dev-tier number wearing the target's name is not an approximation, it is a different machine's answer mislabeled.
+    TWO ERRORS IN THE SOURCE, FOUND BY MEASURING RATHER THAN COPYING IT FORWARD. First, the hostname: the handoff's own item 5.4 spells the final-measurement host `oluwasanmi-multrigpu-server` (a transposition), which resolves nowhere -- `getent hosts oluwasanmi-multrigpu-server` returns nothing. The correct name, `oluwasanmi-multigpu-server`, resolves at 192.168.1.155 and is reachable over SSH; the same document's own "HOSTS, measured 2026-09-25" table five paragraphs earlier already has the correct spelling, so the typo is confined to the rule's own restatement of itself. Second, and more serious: item 5.4 says "develop on the 12 GB RTX 4070 SUPER here" -- but the card is not on "here". Measured directly on this dev host (`oluwasanmi-fedora-server`): `lspci | grep -i vga` reports an AMD Granite Ridge integrated GPU, `nvidia-smi` is not installed, and `/dev/nvidia*` does not exist. There is no NVIDIA GPU on this box at all, let alone a 12 GB one. The 12 GB RTX 4070 SUPER is on `oluwasanmiredhatserver` (confirmed below). "Here" is whichever host happens to be running the agent that reads the handoff, which is not a fixed machine -- the rule must name the host, not a deictic pronoun, or it silently points at empty air the next time it is read from a different box. A third, related error from the same handoff (item 1.5, corrected in the same document later the same day) called `desktop-3son9jt` hardware-blocked for GPU work; it is a live, reachable Blackwell host, just Windows, reached with `cmd.exe`-shaped commands (`hostname && nvidia-smi -L`) rather than a POSIX shell over the same SSH connection -- "SSH fails" and "SSH needs a different shell on the far end" are different findings, and only the second is true here.
+    HOST TABLE, measured directly from this worktree, not copied from any handoff (`nvidia-smi -L` / `nvidia-smi --query-gpu=index,name,memory.total,driver_version --format=csv` over `ssh -o BatchMode=yes`; `lspci | grep -iE 'vga|3d|display'` plus `ls /dev/nvidia*` where no NVIDIA tooling is installed):
+    | host | GPU (as measured) | VRAM | how determined |
+    | --- | --- | --- | --- |
+    | `oluwasanmi-fedora-server` (this box) | none -- AMD Granite Ridge iGPU | -- | `lspci`; no `nvidia-smi`; no `/dev/nvidia*` |
+    | `oluwasanmiredhatserver` | NVIDIA GeForce RTX 4070 SUPER | 12,282 MiB | `ssh` + `nvidia-smi --query-gpu`; 88 cores; CUDA 13.3; Homebrew clang 23.1.1 |
+    | `oluwasanmi-tradingbot-server` | NVIDIA GeForce RTX 5090 | 32,607 MiB | `ssh` + `nvidia-smi --query-gpu`; 32 cores; clang 23.1.2; the MPI host for rule/SGEE item 3.3 |
+    | `desktop-3son9jt` | NVIDIA RTX PRO 4500 Blackwell | 32,623 MiB | `ssh` (Windows target; POSIX commands fail in `cmd.exe`, `hostname && nvidia-smi -L` succeeds); CUDA 13.4 |
+    | `oluwasanmi-multigpu-server` | NVIDIA RTX PRO 6000 Blackwell Workstation Edition (GPU0) + NVIDIA GeForce RTX 5090 (GPU1) | 97,887 MiB + 32,607 MiB | `ssh` + `nvidia-smi --query-gpu`; 36 cores; CUDA 13.4 active (13.2 also installed alongside it); `clang++-23` at `/usr/bin/clang++-23`; `/scratch` is an 11 TB volume, 8.4 TB free at measurement time |
+    | `olusecuritywind` | none -- AMD Lucienne iGPU | -- | `ssh` + `lspci`; no `nvidia-smi`; no `/dev/nvidia*` |
+    So the dev tier this rule names is `oluwasanmiredhatserver` (12 GB) plus `desktop-3son9jt` or `oluwasanmi-tradingbot-server` (32 GB each; both are Blackwell-class -- `desktop-3son9jt`'s RTX PRO 4500 and `oluwasanmi-tradingbot-server`'s RTX 5090 are both sm_120 -- so either serves as the 32 GB tier), and the final-measurement tier is `oluwasanmi-multigpu-server` alone. `oluwasanmi-fedora-server` and `olusecuritywind` are CPU-only for CUDA purposes -- see the existing rule on this elsewhere in this file and in `docs/technical/CHANGELOG_TECHNICAL.md`.
+    THIS RULE DOES NOT DUPLICATE WHAT THE TREE ALREADY DOCUMENTS; it extends two things already established and adds the one distinction neither covered. `docs/technical/CHANGELOG_TECHNICAL.md` already states plainly that this dev host has no NVIDIA GPU and that a CUDA-only observation "needs the GPU server" rather than being called ungateable -- that convention is unchanged and this rule does not restate it. Rule 55 above (CROSS-HOST FP PARITY VERIFICATION) already requires running a full sweep on multiple named hosts and diffing at zero tolerance before a performance-relevant C++ change merges -- that is CORRECTNESS parity across hosts. This rule is the distinct, previously-unwritten half: PROVENANCE of a single number on ONE specific host, and specifically that a number attributed to the 96 GB target must actually have run there rather than on a dev-tier card sized differently enough to change what fits (see `docs/plans/serve_offload_cluster/offload_survey.md`'s own framing: "gated against a 12/32 GB card is a placement decision that a 96 GB card relaxes"). `docs/serving_benchmarks_report.md` already follows the discipline this rule states -- essentially every number in that document already names `oluwasanmi-multigpu-server` -- but that was established PRACTICE with no rule written down and nothing enforcing it; this is the first place it is codified as a numbered, binding rule with a gate behind it.
+    ENFORCEMENT. `tools/policy_check.sh` gained rule 61/H1 in the same change that added this rule: a WARN-level, diff-only check over changed `.md`/`.txt` files. It cannot decide whether a number WAS measured on the 96 GB card -- no grep can -- so it checks the narrower, mechanical proxy the rule actually depends on: a newly-added line that names the target card (`RTX PRO 6000` / `96 GB` / `96 GiB`) together with a benchmark-shaped figure (`tok/s`, `GB/s`, `ms`, `GiB`/`MiB`, `TFLOPS`, `%`) must also name the host (`oluwasanmi-multigpu-server` or `/scratch`) on that same line, or it WARNs rather than FAILs -- consistent with this file's existing FAIL-vs-WARN split (Rule 3/4, Rule 31/46, W4, T1): unambiguous violations fail, judgement calls warn and a human decides. It is self-tested against five fixed cases (`hw_selftest_fail` in `tools/policy_check.sh`) and mutation-proven: deleting the detector's body reproduces a FAIL on the self-check itself, so the gate cannot pass vacuously. Its stated limit, not hidden: it is line-local, so a paragraph that names the host once and then reports several numbers on later lines will WARN on those later lines too (measured against this repo's own `docs/serving_benchmarks_report.md`: 4 such lines in a document with hundreds of correctly-attributed ones) -- a false positive in the safe direction, and still only a WARN. It cannot verify the rule's other clause ("announced bounded sessions", `/scratch`) at all; that is a scheduling/courtesy obligation on a shared host, not a property any diff can prove, and this rule does not claim otherwise.
+62. NO C ALLOCATORS AND NO memset IN FIRST-PARTY C++ (Core Guidelines R.10, R.11, R.3, ES.20; extends rules 2 and 4). First-party C++ under src/, agent/, server/, code_facts/, python/sensen, tests/, benchmarks/ and examples/ never calls malloc, calloc, realloc, free, strdup, strndup, aligned_alloc, posix_memalign, memalign, _aligned_malloc/_aligned_free, memset, bzero or explicit_bzero, and never names them as a deleter (`&std::free`). Owned buffers are std::vector, std::unique_ptr<T[]>, std::string or an existing sensen RAII type; over-aligned storage is `::operator new(n, std::align_val_t{a})` inside an RAII owner (one spelling for MSVC and POSIX, no _aligned_malloc split); a C API that hands back malloc memory is wrapped in a unique_ptr with the library deleter or, better, replaced by an API that fills a caller buffer; zeroing is value-initialisation `T x{}` for structs and std::fill / std::ranges::fill for buffers (memset on a non-trivially-copyable type is undefined behaviour); wiping a secret needs an explicit non-elidable helper, written once and documented. The only exemptions are the reasoned entries of `tools/c_alloc_allowlist.txt` (vendored src/stb, external/ and third_party/, generated *.pb.*, analyser input fixtures, and the two replacement-global-operator-new files); device allocators (cudaMalloc/cudaFree/cudaMemset, vkAllocate*) are different identifiers and are not C allocators. GATE: ctest `policy_no_c_alloc` (tools/check_no_c_alloc.sh with tools/c_alloc_scan.pl; no baseline, the tree is at zero) plus `policy_no_c_alloc_selftest` (50 bypass spellings must be reported, every false-positive shape ignored), and `tools/policy_check.sh` fails a changed file on the same rule.
+63. NO C STDIO IN FIRST-PARTY C++ AND CUDA CODE (Core Guidelines SL.io.1, SL.io.2, SL.io.3; extends rules 2 and 62). First-party C++ and CUDA host code under src/, agent/, server/, code_facts/, python/sensen, tests/, benchmarks/ and examples/ never calls fopen, _wfopen, fopen_s, freopen, fdopen, fread, fwrite, fgets, fputs, fgetc, fputc, getc, putc, ungetc, fclose, fflush, fseek, ftell, rewind, fprintf, fscanf, sscanf, vfprintf, tmpfile, popen, pclose or related wide/safe variants, and never uses the FILE type (stderr/stdout/stdin are FILE* and are banned the same way). Use std::ifstream, std::ofstream, std::filesystem, and RAII types. On Windows, policy W1c forbids basic_istream in exported module interface units (.cppm); file reads must move to module implementation units (.cpp) using std::ifstream -- never fix W1c with C stdio. Flushing uses std::cout.flush() / std::cerr.flush(). Child process execution uses the project's RAII process runners instead of popen/pclose. The only exemptions are the reasoned entries in tools/c_stdio_allowlist.txt (vendored code such as src/stb/). GATE: ctest policy_no_c_stdio (tools/check_no_c_stdio.sh with tools/c_alloc_scan.pl), policy_no_c_stdio_selftest, policy_no_c_stdio_stale, policy_no_c_stdio_facts, and policy_no_c_stdio_facts_tree, and tools/policy_check.sh fails a changed file on the same rule.
+
+64. DESIGN PRINCIPLES -- BINDING ON EVERY CHANGE, CHECKED BY EVERY REVIEW (owner, 2026-10-06). The rules above govern how code is WRITTEN; these govern how it is STRUCTURED, and a change that obeys every rule above while breaking one of these is still rejected. Recorded because the tree broke all of them at once: Qwen3.8 is ~17,200 lines of non-comment code across ten model-specific modules (its own GPU serving model, a second separate CPU serving model, its own MTP, KV-attention wrapper and prefix cache), Qwen3.5-MoE carries a third parallel serving stack, and the generic llm_pipeline/transformer_block path is used by neither -- so every serving fix landed in one copy while the others drifted (measured 2026-10-06: a batched-decode defect wrong for every session after the first, present in exactly one copy). The model-specific part of a model should be a few hundred lines over a shared engine.
+    Owner's text, verbatim:
+    1. Separation of Concerns — one kind of work per part (UI / domain / persistence / infra). Root principle.
+    2. Encapsulation / Information Hiding — small stable contract; hide internals.
+    3. High Cohesion + Loose Coupling — change-together lives together; independents talk narrow.
+    4. DRY — one authoritative representation of each piece of *knowledge* (not every similar line). Avoid over-DRY. A format the codebase already has a library for is knowledge with one representation: a hand-rolled JSON parser or writer next to fastjson is a DRY violation (rule 37), and so is a second parser for any format we already parse.
+    5. KISS — simplest design that works; complexity is the long-term tax.
+    6. Single Responsibility — one reason to change.
+    7. Depend on Abstractions — policy doesn’t depend on details; both depend on contracts.
+    8. YAGNI — no speculative features, frameworks, or “later” hooks.
+    9. Composition over Inheritance — assemble pieces; don’t grow fragile hierarchies.
+    10. Open/Closed (with discipline) — extend at stable boundaries; only where change showed up twice.
+    Honorable: Law of Demeter · fail fast / illegal states unrepresentable · optimize for deletion · Unix do-one-thing + compose.
+    How a review applies them here (each is a question the reviewer answers in the review, with file:line):
+    - 64.1/64.6 Separation + single responsibility: a model module describes a model (config, layer pattern, weights) and nothing else; execution (eager/batched/graph/prefill), scheduling, KV/state management, serving and I/O live in shared engine modules. A module that changes for two unrelated reasons is split.
+    - 64.2 Encapsulation: a module exports the smallest contract its callers use; tests reach behaviour through that contract, not through internals made public for the test (a narrow, named test seam is allowed and documented as one).
+    - 64.3 Cohesion/coupling: code that always changes together lives together; a change that must touch N parallel copies to stay correct is a coupling defect, fixed by merging the copies, not by touching all N.
+    - 64.4 DRY: before adding a function, path, kernel wrapper, serving model or CPU/GPU twin, find the existing authoritative one (grep, Serena, `sen code find`) and extend it. A second representation of the same knowledge is rejected unless the review records why the two must differ. Similar-looking lines that encode DIFFERENT knowledge stay separate (avoid over-DRY).
+    - 64.5 KISS: the simplest design that meets the measured requirement; every added path (a fallback, a variant, an env switch, a default-off diagnostic mode) must name the measurement that needs it, and is deleted when the measurement no longer holds.
+    - 64.7 Depend on abstractions: policy (which tier, which path, which backend) selects through a contract (concept, interface, dispatch table); it does not branch on concrete model names or device details scattered through call sites.
+    - 64.8 YAGNI: no speculative feature, framework, option or hook without a present caller and a gate that exercises it.
+    - 64.9 Composition: new capability is assembled from existing components; class hierarchies deeper than one interface level need a recorded reason.
+    - 64.10 Open/Closed: add an extension point only where the same change has already happened twice; otherwise change the code directly.
+    - Honorable: talk only to direct collaborators (Demeter); make illegal states unrepresentable and fail fast (no silent fallback that hides which path ran -- a fallback must be observable to the caller and to tests); prefer designs whose parts can be deleted independently; one tool does one thing and composes.
+    A review that cannot answer these for the diff FAILS, exactly as for any other rule in this file.
+
+65. UNIVERSAL CUDA STREAM SEMANTICS AND STREAM 0 PURITY (owner, 2026-10-06; one definition per type is rule 64 DRY).
+    65.1 NULLPTR HAS EXACTLY ONE MEANING: `nullptr` (or literal 0 / NULL) in any stream argument, bridge function, or kernel launch across the entire codebase means exactly one thing: NVIDIA CUDA legacy default stream 0. It NEVER means `get_default_stream()`, the engine stream, or an ambient stream.
+    65.2 NO SILENT SUBSTITUTION: Never silently replace `nullptr` with `get_default_stream()` or `sensen_cuda_get_default_stream()`. If an API argument receives `nullptr`, it must dispatch to legacy stream 0 or preserve explicit `nullptr`. Where code requires `get_default_stream()`, the caller must pass it explicitly or name the symbol.
+    65.3 CROSS-STREAM FENCING: Work issued to `get_default_stream()` (created with `cudaStreamNonBlocking`) does NOT synchronize implicitly with legacy stream 0 or other non-blocking streams. Code crossing stream boundaries (e.g. allocating or freeing on one stream and consuming on another, or downloading data populated by another stream) MUST explicitly fence via `cudaEventRecord`/`cudaStreamWaitEvent` or `cudaStreamSynchronize`. Unstreamed synchronous helper calls (`cudaMemcpy`, `cudaMemset`) that serialize the host or race against non-blocking streams are forbidden in active inference/training paths.
+    65.4 MEMORY POOL STREAM RECORDING: Any buffer allocated from or recycled by the caching pool (`sensen_cuda_pool`) that is accessed on a stream other than its allocating stream MUST be registered via `sensen_cuda_pool_record_stream(ptr, stream)` before work is enqueued, ensuring subsequent allocations fence against all streams that touched the block.
+    65.5 GRAPH CAPTURE INTEGRITY: During CUDA graph capture (`cudaStreamBeginCapture`), no synchronous stream operations or un-captured event waits may be issued to the capturing stream. Synchronization helpers (`sensen_cuda_synchronize`) must verify capture status before synchronizing streams.
+    GATE: Static scanner `tools/check_cuda_stream_policy.sh` (enforced via `tools/policy_check.sh`), concurrency stress gate `tests/test_cuda_stream_ordering.cu`, and cross-stream reuse gate `tests/test_cuda_pool_cross_stream_reuse.cu`.
+
+66. NO LEAKY ABSTRACTIONS (owner 2026-10-07; extends Rule 64.2 Encapsulation and the Law of Demeter). An interface exposes WHAT it does, never HOW one implementation does it. Callers interact exclusively with stable domain concepts; concrete implementation mechanics, vendor types, and internal invariants are hidden behind the boundary.
+    Defect list (any of the following in a public or exported signature is a defect and blocks completion):
+    - A backend or vendor type in a generic signature (e.g. `PGconn*`, `sqlite3*`, `MYSQL*`, `SQLHDBC`, `cudaStream_t`, `nb::object`, or Clang AST types outside the plugin boundary).
+    - A dialect, wire format, or physical layout that the caller must speak through a supposedly neutral API (e.g. raw SQL query text, dialect-specific placeholder syntax, column offsets, or storage file layout).
+    - Exposing mutable references, raw pointers, or iterators directly into internal storage (such as returning a reference to an internal container or an engine's internal `std::optional` state).
+    - An implementation error code or vendor error enum instead of the interface's own domain error type.
+    - A required temporal call order (such as init(), open(), then use) that the type system does not enforce through RAII or typestate.
+    - A capability that the caller can only learn by trying and failing, rather than negotiating capabilities upfront through typed queries.
+    - Silent fallback that conceals which path ran: an invalid chain or configuration is an error at build() or run() time via `std::expected`, never a quietly substituted default that hides failure.
+    The second-implementation test: could a SECOND implementation (e.g. SQLite vs PostgreSQL vs MySQL for storage, or CPU vs CUDA for compute) satisfy this signature unchanged, and could a caller switch between them without editing call sites? If not, the abstraction leaks.
+
+67. EVERY CODE NAME A DOC CITES MUST EXIST IN THE CODE (owner 2026-10-12). A document is part
+    of the deliverable, so an invented name in it is a defect of the same kind as an invented
+    function in code, and it is worse in one way: the next reader TRUSTS it, so a stale note
+    recording why something is impossible is the one they believe instead of measuring. On
+    2026-10-07 a docs lane's report marked every citation "verified" while its docs named
+    functions, files and error strings that do not exist. GATE: `sen policy gate check_docs_claims`
+    reads the Markdown lines a branch ADDED, takes every backticked span that names code (an
+    identifier, a qualified name, a flag, an environment variable, a repository path, a quoted
+    message, a git revision, a command line) and looks it up in this repository's own tracked
+    files outside docs/ and *.md -- the tree is read once and every lookup is answered in
+    memory (a revision is the one exception: it asks git), so a doc with a thousand citations costs
+    one pass over the repository:
+
+      sen policy gate check_docs_claims                                # lines added since the default branch
+      sen policy gate check_docs_claims -- --base REV                  # ... since REV
+      sen policy gate check_docs_claims -- --all FILE.md ...           # whole files
+      sen --json policy gate check_docs_claims                         # machine-readable
+      ctest -R '^check_docs_claims$'                                   # the gate's own gate, on throwaway repos
+
+    Four buckets. MISSING is fatal (exit status 1): the name is not in this repository. DESIGN
+    (inside a heading section or top-level list entry marked "Design (not built)"), FRAGMENT
+    (two backticks paired across a sentence -- a Markdown defect) and REVISION (a commit this
+    repository cannot resolve, i.e. another repository's) are reported and never fatal. A
+    commit that changes a *.md runs the gate and leaves MISSING at zero, or lists every
+    remaining line WITH its justification in the commit message or lane report; another
+    repository's code names and kernel/external-tool names are that justified class, and a
+    lane's own statement that its citations were verified is not evidence. LIMIT, stated
+    because it is the half this cannot do: the lookup is TEXTUAL, so a pass proves the cited
+    name EXISTS, not that the sentence around it is true -- the semantic fact-check is still a
+    human's. Nothing in it is specific to one repository: the base is derived from this
+    repository's own default branch (origin/HEAD, else origin/master, else origin/main) and the
+    path prefixes from its own tracked top-level directories, because a recorded list is right
+    for one tree and silently skips every citation outside it. The gate of record is sensen's C++ (`checkDocsClaims`, run as `sen policy gate
+    check_docs_claims`; it replaced tools/check_docs_claims.py, and test_agent_docs_claims pins it
+    byte for byte against the Python's output on real lane diffs). OptionsAndFuturesCalculator,
+    ThinButQuickWebFramework, mortgage-nest-egg, fastestjsoninthewest and cpp23-logger keep the
+    last Python copy (sensen's history before the port); run sen's gate there with
+    `sen policy gate check_docs_claims -- --repo DIR`.
+
+68. A TOOLCHAIN PATH IS RESOLVED ON THE HOST, NEVER WRITTEN DOWN (2026-10-15). An absolute
+    compiler path is required -- bare `clang++` resolves through PATH and has landed on a clang
+    below the floor and on a ccache shim, and the std.cppm walk follows the ACTIVE compiler's
+    own directory -- but WRITING ONE DOWN fails the other way, and on 2026-10-15 it had: every
+    documented configure command in this tree, CLAUDE.md and its four mirrors among them, named
+    a versioned LLVM root absent on the box those pages are written on, so the documented
+    command died in CMake on a missing compiler. Fourteen script defaults named the same path.
+    This is rule 50's floor with a path in place of a number, and the same correction: the
+    number is checked (`sen toolchain audit floor`) because correcting it by hand reached
+    four of seven places. Live instructions and executable defaults name a RESOLUTION -- sen's:
+
+      CXX=$(sen toolchain path c++) CC=$(sen toolchain path c)
+      cmake -G Ninja -B build -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_C_COMPILER="$CC"
+
+      sen toolchain audit                         # no live instruction names a literal path; one floor everywhere
+
+    `tools/compiler_path.sh` (and every script, Python included, that calls it) RELAYS
+    `sen toolchain path`; it resolves nothing itself (owner 2026-11-10: one implementation of
+    the toolchain, in sen). sen reads the floor from CMakeLists.txt rather than restating it,
+    verifies `clang version N` against it, refuses a ccache/distcc shim (a shim answers
+    `--version` as the compiler it wraps, so the discriminator is what the file IS) and does
+    NOT resolve the final symlink, because clang picks its C or C++ driver mode from the name
+    it is invoked as. The audit's rules and its controls: sensen.agent.toolchain_audit and
+    test_agent_toolchain_audit; `toolchain_audit_tree` runs it over this tree.
+    WHAT IS NOT A DEFECT, because the gate's first version reported all of it: a path derived
+    from a variable, a guarded probe, a candidate list, an `update-alternatives` that CREATES
+    the path, a table row, prose, and a DATED RECORD -- a session log, a handoff, a
+    `*_RESULT.md`, a changelog, a benchmark report, a lane's completion evidence log. Editing a record of what was run does not
+    fix anything; it makes the record false. Six live lines carry an inline
+    `compiler-path-ok: <reason>` waiver, printed and counted on every run.
+
+69. A SUBMODULE PIN IS A DEPENDENCY STATEMENT AND IS GATED LIKE ONE (2026-10-16). The commit a
+    superproject records for a submodule is the ONLY place that dependency's version is stated,
+    and on 2026-10-16 that statement was false: `agent/src/gateway_tbqwf.cppm` consumed
+    `tbqwf::http::TransportError`, introduced in TBQWF `96b35ca7`, while `external/tbqwf` was
+    pinned 314 commits behind it -- so `sensen-gateway` COULD NOT BE BUILT FROM A CLEAN CHECKOUT.
+    Three more modules were in the same state; `agent/src/gateway_tls_reload.cppm` and its test
+    named four further absent names. It survived because every developer tree built: each had
+    fetched the submodule ahead of the pin for some other reason, so the pin was the one thing
+    no one's build ever used. This is rule 67 with a dependency in place of a document -- a name
+    cited must exist where it is cited from -- and it takes the same answer:
+
+      python3 tools/check_submodule_api.py        # every submodule name spelled must exist AT THE PIN
+      bash tools/test_check_submodule_api.sh      # its own self-test
+      ctest -R 'check_submodule_api'              # both, registered
+
+    Three properties the gate must keep, each because losing one makes it useless rather than
+    wrong: it reads the INDEX and never the submodule's worktree; it resolves namespace aliases;
+    and it reports ABSENCE ONLY. The reasoning for each, and the list of spellings it does NOT
+    see, live in the tool's docstring beside the code that implements them -- not repeated here,
+    because a rule and a docstring that explain the same mechanism twice will disagree once.
+
+    MOVING A PIN IS A RELEASE DECISION, NOT A FIX. The correction here moved a submodule 314
+    commits and changed what the gateway links, so it is recorded for the owner rather than
+    folded into the lane that found it.
+
+70. A MODULE INTERFACE MUST NOT DEMAND A FEATURE ITS BASELINE ALREADY PROVIDES (2026-10-16).
+    Clang records the EXPLICIT target-feature list in a BMI and the compatibility check is
+    ONE-DIRECTIONAL: a BMI naming `+fma` is refused by any translation unit that does not name it
+    too, while a BMI naming FEWER features loads happily in a consumer naming more. `-march=` is
+    NOT interchangeable with `-m<feature>` for this purpose -- `-march=x86-64-v3` enables FMA and
+    defines __FMA__, yet emits no `-target-feature +fma` to cc1 -- so a consumer on the IDENTICAL
+    baseline, spelled that way, is told it "is not" compiled with +fma and every name in the
+    module disappears.
+
+    A redundant `-m<feature>` on a module target therefore buys no instruction and exports a
+    requirement, in that exact spelling, to every consumer. One of them, added upstream in
+    fastestjsoninthewest on 2026-10-14 for internal consistency, stopped ThinButQuickWebFramework
+    building two days later at src/ads/answer.cppm on the same x86-64-v3 baseline. A feature worth
+    having belongs in the baseline, where every consumer inherits it from `-march=`, or in an
+    implementation translation unit, which exports no BMI.
+
+      bash tools/check_module_bmi_features.sh <configured build dir>
+      ctest -R check_module_bmi_features
+
+    THE GATE ASKS THE COMPILER, not an ISA table, which features a command's own `-march` already
+    implies, because that is the only way to tell a redundant flag from a deliberate floor raise:
+    `-maes -mpclmul` are NOT in x86-64-v3, so they genuinely add instructions and genuinely raise
+    the floor, and calling that a defect would make the gate noise in a tree that needs them. It
+    reads the build directory's COMMANDS rather than its target list, because a BMI is produced
+    through dyndep and the static list holds only the std modules -- the first version of the gate
+    scanned 4 precompiles, none of this tree's, and passed on the defect it was written for.
+
+    IT IS REGISTERED AS A RATCHET AND THE WAIVER IS A DEBT. This tree's 1164 module interfaces all
+    raise the baseline by `-maes -mpclmul`, inherited with TBQWF; 708 of them also carry `-mfma`
+    from CANONICAL_FLAGS and 456 do not, the shared std.cppm among the 456. Two spellings coexist,
+    and the build survives only because the direction is safe -- the no-FMA side is imported BY the
+    FMA side, never the reverse. An import crossing the other way stops the build.
+
+71. THE OWNER BACKLOG IS DRAINED, NEVER DROPPED (owner 2026-11-08). docs/agentic/BACKLOG.md is the single list of
+    everything the owner asked for that is not verifiably on master: queued lanes, committed-but-unlanded branches,
+    uncommitted worktree changes, and requests or plan milestones with no lane yet (mathematical reasoning, code
+    reasoning, LLM-independent reasoning, fine-tune, serving, landing, sen agent, policy debt, infrastructure).
+
+    - Every new owner request becomes a BACKLOG row (ID, the owner's words and date, status, next step) in the same
+      session it is made, before work starts on it.
+    - Work is taken from the backlog in priority order (repeated or angry requests first). A session does not start
+      unlisted work while listed work in the same area is open.
+    - A row is closed only with evidence: the commit on origin/master (or the landed.txt line) that does it. "Done in a
+      worktree" or "committed on a branch" is IN PROGRESS, not done.
+    - A row is never deleted or silently left behind: dropping or deferring one needs the owner's explicit say-so,
+      recorded in the row.
+    - A lane that lands updates its rows in the same landing; a session that ends updates the status of every row it
+      touched.
+    - Only affected tests and only affected targets, ever (owner 2026-11-08): a lane or landing never rebuilds or
+      re-tests everything; an every-test or over-bound selection is a defect to fix, not a run to make.
+
+72. THE DEPENDENCY CASCADE IS DESIGNED, NOT DISCOVERED (owner 2026-11-10). A change to a module INTERFACE recompiles every
+    translation unit that imports it, transitively; a change to an implementation unit recompiles one object. Measured
+    2026-10-24: cpu_features is imported (transitively) by 1,717 TUs, parallel by 1,472, float_types by about 1,400; one
+    merge recompiled 1,645 TUs and a facts refresh rebuilt about 344 targets because "carried" interfaces changed.
+
+    - Logic goes in IMPLEMENTATION units (`module foo;` .cpp or a module implementation partition). An interface unit holds
+      declarations: no function bodies, `inline` bodies, templates-with-bodies or constexpr tables unless they must be
+      there, and the completion record says why when they are.
+    - Interface points are THIN separate modules (ports: pure-virtual interfaces, plain data). Logic modules import ports,
+      never adapters; adapters are factories in their own modules. A change to an adapter or to logic never touches the port.
+    - A hub module (core, util, float_types, cpu_features, parallel, agent_cli.cppm, agent_config.cppm ...) gets no new
+      import; add a new narrow module instead. A hub never imports a leaf.
+    - MEASURABLE THRESHOLD: an interface unit imported (transitively) by MORE THAN 50 TUs changes only with a recorded
+      justification; otherwise the change moves to an implementation unit or a new narrow module.
+    - MEASURED IN THE RECORD: every lane's completion record carries the output of
+      `sen code rebuild-impact --base origin/master` (objects selected / total) for its diff and the list of interface units
+      the diff changes with the number of TUs importing each (`sen code impact <module>`), in a `cascade` object (or `notes`
+      that name `rebuild-impact`). The check is sensen.agent.cascade_check (agent/src/agent_cascade_check.cppm); the lane
+      precheck calls it.
+
+73. NO UNCHECKED INDEXING; THE STANDARD LIBRARY IS HARDENED IN EVERY BUILD (owner 2026-11-24). A fuse-filter build wrote past its
+    arrays for small key counts through computed subscripts (`in[at + i]`, `fingerprints_[at + 1]`, segment arithmetic) on
+    vectors and spans. std::span, std::array, std::vector and std::string_view do not check operator[] in a plain build, so
+    "std::array, std::span and ranges never let you write past the end" holds only if the code does not compute indices
+    and the library's checks are on.
+    - HARDENING IS PART OF RULE 50's CANONICAL FLAGS: every translation unit, the std module BMI and every dependency built from
+      the tree's flags define `_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST` in a Release build and
+      `_LIBCPP_HARDENING_MODE_DEBUG` in a Debug and every sanitized build (cmake/SensenHardening.cmake, applied by
+      CMakeLists.txt and by sensen_canonical_flags()). An out-of-bounds span/array/vector subscript traps. libstdc++ would need
+      the libstdc++ assertions macro (_GLIBCXX_ASSERTIONS); this tree is libc++ only (Rule 50). `SENSEN_LIBCXX_HARDENING=NONE` exists solely to measure the
+      cost of the checks against an unhardened twin; a shipped tree never sets it.
+    - A hot loop whose bounds check is measured above noise is NOT unhardened: rewrite that loop with iterator/range access the
+      compiler can prove, or take a checked `subspan` once outside the loop, and record the case in the completion record.
+    - NO COMPUTED SUBSCRIPTS IN NEW FIRST-PARTY C++ (precheck C16): `x[a + b]`, `x[i * n + j]`, `x[f(i)]`, `x[v.size() - 1]`.
+      Satisfy it with a range or iterators, a checked `subspan`, or `.at()` (not available on std::span before C++26: use
+      `subspan`/`first`/`last`, which the hardened library checks). A plain name, literal or member path (`x[i]`, `x[0]`,
+      `x[it->second]`) is allowed. The check reads the lines a lane ADDS, so existing code is not in the lane's debt and only new
+      code is refused; CUDA translation units are governed by C5 (raw device pointers).
+
+74. CUDA HOST CODE IS C++20/23, NOT C (owner 2026-12-02 19:56: "we don't need to use C pointers for cuda which has C++20 and above").
+    nvcc compiles our .cu translation units as C++20 (C++23 as the toolkit allows), and sensen's own units are built by one toolchain
+    (rule 50) with plugin build identity checked at load, so there is NO C ABI between sensen's own C++ and CUDA code. Concretely:
+    (a) no extern "C" bridge, no void* / T* parameters or returns in any interface between .cu and C++ units -- views are std::span or
+        cuda::std::span, ownership is the RAII device buffer in src/cuda/sensen_device_buffer.cuh (rules 3, 4, 6), errors are
+        std::expected (rule 9 family);
+    (b) a raw device pointer exists only inside a .cu implementation, taken from the RAII buffer's typed accessor at the kernel launch
+        (kernel parameters), never stored in a struct or passed across a module boundary;
+    (c) cross-unit dispatch uses sensen's C++ plugin/port mechanism (DI plugin rule), not dlsym'd C functions with pointer signatures;
+    (d) the only extern "C" kept is what a third-party C library requires at its own call (cuBLAS/cuBLASLt/NCCL handles), wrapped in RAII
+        at the call site. Enforced by precheck C5 (no new raw pointers) -- a waiver is never the fix (BL-264).
+
+75. SOLVER-OPTIMIZED KERNEL AND MULTI-REGISTER SIMD SLICING, AND STRICT DEVICE RESIDENCY FOR TRAINING AND SERVING (owner 2026-12-10).
+    Training, serving, and C++ multi-register SIMD code are engineered from hardware models solved by sensen's own solvers, never
+    hand-guessed tiles, unroll factors, or half-offloaded host/device pipelines. Concretely:
+    (a) STRICT DEVICE RESIDENCY (ALL-GPU OR ALL-CPU, NEVER HYBRID): when a training or serving path executes on GPU, EVERY operation
+        on the step or decode path (embeddings, RMSNorm/LayerNorm, attention/cross-attention/relative-position-bias, FFN/GeGLU/MoE,
+        LoRA/adapter matmuls, lm_head and cross-entropy loss, KV-cache updates/reordering, logits top-k/argmax, and optimizer updates)
+        MUST remain device-resident with zero activation or gradient PCIe round-trips; only tiny control metadata (token IDs/masks
+        H2D; scalar loss or selected token IDs D2H) crosses PCIe. When executing on CPU, the entire path runs on CPU. Partial or
+        frozen-GEMM-only GPU offloads that bounce activations back to CPU are forbidden.
+    (b) SOLVER-FIRST ALGORITHM AND HARDWARE SLICING BEFORE AUTHORING KERNELS OR C++ MULTI-REGISTER SIMD: before writing or tuning
+        any training/serving GPU kernel (CUDA, Metal, Vulkan, Triton) OR any C++ multi-register SIMD kernel (Rule 29 dynamic-dispatch
+        waterfall: AVX-512, AMX, AVX2+FMA, NEON/SVE, SSE2), formulate the target's hardware units and arithmetic-intensity/roofline
+        tradeoff as an exact optimization problem and solve it with sensen's solvers:
+          - GPU kernels: fetch/decode and warp-issue units, compute/execution units (Tensor Core MMA vs vector/scalar FMA, register
+            budget, occupancy/wave efficiency), memory-fetch units (coalesced vector width, shared-memory/SRAM staging, async
+            double-buffering, bank conflicts);
+          - C++ multi-register SIMD kernels: front-end fetch/decode and uop-issue width, vector execution-port throughput (FMA,
+            VNNI, BF16, AMX tiles), architectural vector register-file budget and multi-accumulator unroll factor with zero register
+            spills, load/store port bandwidth, and L1/L2/L3 cache-line blocking and prefetch slicing;
+          - Solvers to use before coding:
+              * `sen reason maxsat` (`sensen.maxsat`) for certified discrete tile, warp, multi-register unroll-factor, pipeline, and
+                unit-assignment slicing;
+              * `sen reason milp` (`sensen.milp` / `sensen.milp_port`) or `sen reason optimise` for mixed discrete-continuous
+                arithmetic-intensity, cache/SMEM hierarchy, and latency/throughput optimization;
+              * `sen optimise plan` (multi-register CPU SIMD shapes, and `--include-cuda` for CUDA launch/tile shapes) for
+                profiler-backed rewrite and slicing planning.
+        Record the solver formulation, hardware timings/constraints, and certified optimal configuration in the lane record before
+        shipping kernel or multi-register SIMD code.
+    (c) PRECISION DISCIPLINE: neural training and serving storage stays BF16 (or quantized weights such as FP8/FP6/FP4/INT8) with
+        FP32 only in GPU registers or CPU SIMD vector accumulators and zero FP64 instructions in hot neural kernels (including
+        index/bucket math like `log` or `exp`). When 64-bit+ exact or high precision is genuinely required, use sensen's
+        RNS/low-precision-MMA high-precision scheme implementing arXiv 2609.37693 (`src/cuda/cuda_rns_exact_gemm.cu`) on GPU or
+        exact multi-limb SIMD arithmetic on CPU rather than unoptimized FP64 fallback loops.
+    (d) CORRECTNESS-FIRST PROFILER CLOSING GATE (AVO + NSIGHT / PERF / VTUNE): pass numerical parity tests FIRST (AVO rule in
+        `tools/avo/avo.py`: no speed claim without green correctness), then verify hardware execution before landing:
+          - GPU kernels: `sen optimise profile` / `nsys` (high GPU busy %, zero blocking activation memcpys, per-kernel time
+            breakdown) and `ncu` (zero local memory spills, zero unintended FP64 pipe cycles, achieved occupancy, active threads
+            per warp, Tensor Core / FMA / memory throughput);
+          - C++ multi-register SIMD kernels: `sen optimise profile` / `perf` / `vtune` (Rule 57: IPC, vector instruction mix and
+            zero vector-register spills in generated assembly, L1/L2/L3 cache miss rates, frontend/backend stall breakdown, and
+            achieved arithmetic intensity).
+        Record before/after profiler counters and log paths in the lane completion record.

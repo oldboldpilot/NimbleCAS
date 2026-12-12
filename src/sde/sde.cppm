@@ -82,6 +82,13 @@ enum class Scheme : std::uint8_t {
                                   std::uint64_t steps, std::uint64_t seed)
     -> Result<SdePath>;
 
+// Derivative-free weak order-2 Platen Runge-Kutta scheme (Kloeden & Platen §15.1, Itô).
+// Reduces to classical Heun RK2 when b == 0. Same seeded Brownian stream and domain guards.
+[[nodiscard]] auto weak_platen_rk2(const std::function<double(double)>& a,
+                                   const std::function<double(double)>& b, double x0, double T,
+                                   std::uint64_t steps, std::uint64_t seed)
+    -> Result<SdePath>;
+
 // Milstein integration of dX = a(X) dt + b(X) dW on [0, T], adding the first-order Itô
 // correction that raises the strong order to 1:
 //
@@ -692,6 +699,42 @@ auto euler_maruyama(const std::function<double(double)>& a, const std::function<
         return make_error<SdePath>(MathError::domain_error);  // NaN/inf T or x0 also rejected
     }
     return simulate_path(a, b, /*b_prime=*/{}, x0, T, steps, seed, Scheme::euler_maruyama);
+}
+
+auto weak_platen_rk2(const std::function<double(double)>& a, const std::function<double(double)>& b,
+                     double x0, double T, std::uint64_t steps, std::uint64_t seed)
+    -> Result<SdePath> {
+    if (steps == 0 || !std::isfinite(T) || T <= 0.0 || !std::isfinite(x0) || !a || !b) {
+        return make_error<SdePath>(MathError::domain_error);
+    }
+    const double dt = T / static_cast<double>(steps);
+    const double sqrt_dt = std::sqrt(dt);
+    const std::uint64_t key = splitmix64(seed);
+
+    SdePath path;
+    path.times.reserve(static_cast<std::size_t>(steps) + 1);
+    path.values.reserve(static_cast<std::size_t>(steps) + 1);
+    path.times.push_back(0.0);
+    path.values.push_back(x0);
+
+    double x = x0;
+    for (std::uint64_t n = 0; n < steps; ++n) {
+        const double z = standard_normal(key, n);
+        const double dw = sqrt_dt * z;
+        const double ax = a(x);
+        const double bx = b(x);
+        const double ups = x + ax * dt + bx * dw;
+        const double u_plus = x + ax * dt + bx * sqrt_dt;
+        const double u_minus = x + ax * dt - bx * sqrt_dt;
+        const double b_plus = b(u_plus);
+        const double b_minus = b(u_minus);
+        x = x + 0.5 * (a(ups) + ax) * dt + 0.25 * (b_plus + b_minus + 2.0 * bx) * dw +
+            0.25 * (b_plus - b_minus) * (dw * dw - dt) / sqrt_dt;
+        const std::uint64_t step_index = n + 1;
+        path.times.push_back(step_index == steps ? T : static_cast<double>(step_index) * dt);
+        path.values.push_back(x);
+    }
+    return path;
 }
 
 auto milstein(const std::function<double(double)>& a, const std::function<double(double)>& b,

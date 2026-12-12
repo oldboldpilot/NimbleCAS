@@ -3,19 +3,6 @@
 
 module;
 #include <cassert>
-#ifdef NIMBLECAS_SGEE
-// Pull the SGEE C ABI into the GLOBAL module fragment (not the purview) so `sgee_task_broker_t`
-// is the header's global-module type. A forward declaration inside the module purview would
-// instead attach a DISTINCT module-owned `struct sgee_task_broker`, which the C functions in the
-// .cpp (that see the real global type) cannot accept — "cannot convert ... incomplete type".
-#include "sgee_capi.h"
-#endif
-#ifdef NIMBLECAS_SGEE_GRPC
-// The cross-process gRPC C ABI, same GLOBAL-module-fragment rationale as above for
-// `sgee_grpc_client_t`. Independent of NIMBLECAS_SGEE: this header brings the gRPC-client
-// surface only, and includes sgee_capi.h itself (guarded) for the shared enums/helpers.
-#include "sgee_capi_grpc.h"
-#endif
 
 export module nimblecas.taskdag_sgee;
 
@@ -24,6 +11,15 @@ import nimblecas.core;
 import nimblecas.taskdag;
 import nimblecas.taskdag_sched;
 import nimblecas.memo_dist;
+#if defined(NIMBLECAS_SGEE) || defined(NIMBLECAS_SGEE_GRPC)
+import sgee.runtime.task_queue.types;
+#endif
+#ifdef NIMBLECAS_SGEE
+import sgee.runtime.task_queue.broker;
+#endif
+#ifdef NIMBLECAS_SGEE_GRPC
+import sgee.runtime.task_queue.grpc_client;
+#endif
 
 export namespace nimblecas {
 
@@ -562,31 +558,28 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// Real SGEE C-ABI BrokerPort (NIMBLECAS_SGEE=ON)
+// Real SGEE C++23-ABI BrokerPort (NIMBLECAS_SGEE=ON)
 // ---------------------------------------------------------------------------
 #ifdef NIMBLECAS_SGEE
-// sgee_task_broker_t comes from sgee_capi.h, included in the global module fragment above.
-class CapiBrokerPort final : public BrokerPort {
+class SgeeBrokerPort final : public BrokerPort {
 public:
     [[nodiscard]] static auto create(const std::filesystem::path& wal_path,
                        std::uint64_t vis_timeout_ms = 30'000,
                        std::uint32_t max_attempts = 3)
-        -> Result<std::unique_ptr<CapiBrokerPort>>;
+        -> Result<std::unique_ptr<SgeeBrokerPort>>;
 
-    explicit CapiBrokerPort(sgee_task_broker_t* broker);
-    explicit CapiBrokerPort(const std::filesystem::path& wal_path,
+    explicit SgeeBrokerPort(std::unique_ptr<sgee::task_queue::TaskBroker> broker);
+    explicit SgeeBrokerPort(const std::filesystem::path& wal_path,
                             std::uint64_t vis_timeout_ms = 30'000,
                             std::uint32_t max_attempts = 3);
-    ~CapiBrokerPort() override;
+    ~SgeeBrokerPort() override = default;
 
     // Non-copyable AND non-movable: the port is only ever held by unique_ptr (create()/factory),
-    // and worker/coordinator threads hold a live BrokerPort& into it. A move would either dangle
-    // those references or leave a moved-from port silently answering every call with a transport
-    // error, so it is forbidden outright rather than made safe.
-    CapiBrokerPort(const CapiBrokerPort&) = delete;
-    auto operator=(const CapiBrokerPort&) -> CapiBrokerPort& = delete;
-    CapiBrokerPort(CapiBrokerPort&&) = delete;
-    auto operator=(CapiBrokerPort&&) -> CapiBrokerPort& = delete;
+    // and worker/coordinator threads hold a live BrokerPort& into it.
+    SgeeBrokerPort(const SgeeBrokerPort&) = delete;
+    auto operator=(const SgeeBrokerPort&) -> SgeeBrokerPort& = delete;
+    SgeeBrokerPort(SgeeBrokerPort&&) = delete;
+    auto operator=(SgeeBrokerPort&&) -> SgeeBrokerPort& = delete;
 
     [[nodiscard]] auto is_open() const noexcept -> bool;
 
@@ -615,9 +608,11 @@ public:
     [[nodiscard]] auto now_ms() const -> std::uint64_t override;
 
 private:
-    sgee_task_broker_t* broker_{nullptr};
+    std::unique_ptr<sgee::task_queue::TaskBroker> broker_{nullptr};
     mutable std::mutex mutex_;
 };
+
+using CapiBrokerPort = SgeeBrokerPort;
 #endif
 
 // ---------------------------------------------------------------------------
@@ -639,18 +634,18 @@ struct SgeeGrpcExecutorOptions {
 };
 
 #ifdef NIMBLECAS_SGEE_GRPC
-// Shared endpoint ring holding one open sgee_grpc_client_t* per endpoint plus an atomic active index.
+// Shared endpoint ring holding one open C++23 TaskQueueClient per endpoint plus an atomic active index.
 struct GrpcEndpointRing {
     struct Node {
         std::string endpoint;
-        sgee_grpc_client_t* client{nullptr};
+        std::shared_ptr<sgee::task_queue::grpc_client::TaskQueueClient> client{nullptr};
     };
     std::vector<Node> nodes{};
     std::atomic<std::size_t> active_index{0};
     std::atomic<std::uint64_t> failover_rotations{0};
 
     GrpcEndpointRing() = default;
-    ~GrpcEndpointRing();
+    ~GrpcEndpointRing() = default;
 
     GrpcEndpointRing(const GrpcEndpointRing&) = delete;
     auto operator=(const GrpcEndpointRing&) -> GrpcEndpointRing& = delete;
@@ -688,9 +683,9 @@ public:
                                       const SgeeGrpcTlsOptions& tls = {})
         -> Result<std::unique_ptr<GrpcBrokerPort>>;
 
-    explicit GrpcBrokerPort(sgee_grpc_client_t* client);
+    explicit GrpcBrokerPort(std::shared_ptr<sgee::task_queue::grpc_client::TaskQueueClient> client);
     explicit GrpcBrokerPort(std::shared_ptr<GrpcEndpointRing> ring);
-    ~GrpcBrokerPort() override;
+    ~GrpcBrokerPort() override = default;
 
     // Non-copyable AND non-movable — same rationale as CapiBrokerPort.
     GrpcBrokerPort(const GrpcBrokerPort&) = delete;
@@ -757,9 +752,10 @@ public:
                                       const SgeeGrpcTlsOptions& tls = {})
         -> Result<std::unique_ptr<GrpcResultChannel>>;
 
-    GrpcResultChannel(sgee_grpc_client_t* client, bool consume_on_get);
+    GrpcResultChannel(std::shared_ptr<sgee::task_queue::grpc_client::TaskQueueClient> client,
+                      bool consume_on_get);
     GrpcResultChannel(std::shared_ptr<GrpcEndpointRing> ring, bool consume_on_get);
-    ~GrpcResultChannel() override;
+    ~GrpcResultChannel() override = default;
 
     GrpcResultChannel(const GrpcResultChannel&) = delete;
     auto operator=(const GrpcResultChannel&) -> GrpcResultChannel& = delete;
