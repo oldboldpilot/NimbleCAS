@@ -42,10 +42,13 @@ Two very different guarantees live in this module, and the API keeps them apart:
   `(I − lambda M) c = d` over `Q` and solves it with [`matrix`](matrix.md); the
   returned `phi = f + lambda Σ c_i g_i` is the *exact* solution, not a truncation.
   `fredholm1_separable` recovers the separable moments exactly over `Q` (but not
-  `phi`). These are closed, finite computations.
+  `phi`). `fredholm_ide_separable` solves Fredholm integro-differential equations
+  `u'(x) = f(x) + lambda ∫_a^b K(x,t) u(t) dt, u(x0) = u0` exactly over `Q` by reducing
+  to an `r×r` rational linear system. These are closed, finite computations.
 
 - **Exact per term, truncated overall.** The Neumann (`fredholm2_neumann`), Picard
-  (`volterra2_picard`, `volterra_nonlinear_picard`, `hammerstein_picard`), and
+  (`volterra2_picard`, `volterra_nonlinear_picard`, `hammerstein_picard`,
+  `volterra_ide_picard`), and
   decomposition/homotopy series (`adm_solve`, `hpm_solve`, `ham_solve`) compute each
   term exactly over `Q`, but the returned polynomial is a **finite-order partial sum**.
   It equals the true solution only where the series terminates. Fredholm–Neumann

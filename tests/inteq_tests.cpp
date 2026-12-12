@@ -22,6 +22,8 @@ using nimblecas::Expr;
 using nimblecas::fredholm1_separable;
 using nimblecas::fredholm2_neumann;
 using nimblecas::fredholm2_separable;
+using nimblecas::fredholm_ide_separable;
+using nimblecas::volterra_ide_picard;
 using nimblecas::ham_solve;
 using nimblecas::hammerstein_picard;
 using nimblecas::hpm_solve;
@@ -207,6 +209,32 @@ auto main() -> int {
                   t.expect(fredholm2_separable(ipoly({0, 1}), k, R(3), R(0), R(1)).error() ==
                                MathError::domain_error,
                            "lambda an eigenvalue => singular => domain_error");
+              })
+        .test("integro_differential_fredholm_and_volterra_exact",
+              [](TestContext& t) {
+                  // 1. Fredholm IDE: u'(x) = 1 + ∫_0^1 t u(t) dt, u(0) = 0 -> exact u(x) = (3/2) x
+                  const auto k_fred = kernel1(ipoly({1}), ipoly({0, 1}));
+                  const auto u_fred = fredholm_ide_separable(
+                      ipoly({1}), k_fred, R(1), R(0), R(1), R(0), R(0));
+                  t.expect(u_fred.has_value(), "fredholm_ide_separable succeeds");
+                  if (u_fred) {
+                      const auto expected =
+                          RationalPoly::from_coeffs({R(0), R(3, 2)});
+                      t.expect(u_fred->is_equal(expected), "u(x) == (3/2) x");
+                  }
+
+                  // 2. Volterra IDE: u'(x) = 1 + ∫_0^x u(t) dt, u(0) = 0 (exact Taylor of sinh(x))
+                  // 3 Picard iterations -> x + x^3/6 + x^5/120
+                  const auto k_volt = kernel1(ipoly({1}), ipoly({1}));
+                  const auto u_volt = volterra_ide_picard(
+                      ipoly({1}), ipoly({0}), k_volt, R(1), R(0), R(0), 3);
+                  t.expect(u_volt.has_value(), "volterra_ide_picard succeeds");
+                  if (u_volt) {
+                      const auto expected_sinh = RationalPoly::from_coeffs(
+                          {R(0), R(1), R(0), R(1, 6), R(0), R(1, 120)});
+                      t.expect(u_volt->is_equal(expected_sinh),
+                               "3 Picard sweeps give x + x^3/6 + x^5/120");
+                  }
               })
         .run();
 }

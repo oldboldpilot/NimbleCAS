@@ -259,6 +259,28 @@ struct FirstKindSolution {
                              const Nonlinearity& n, const Rational& hbar, std::size_t order)
     -> Result<RationalPoly>;
 
+// Exact Volterra Integro-Differential Equation (IDE) via Picard iteration over Q:
+//   u'(x) = f(x) + alpha(x) u(x) + lambda * integral_a^x K(x, t) u(t) dt,  u(a) = u0.
+// Exact per term; truncated at `iterations` Picard sweeps.
+[[nodiscard]] auto volterra_ide_picard(const RationalPoly& f,
+                                       const RationalPoly& alpha,
+                                       const SeparableKernel& kernel,
+                                       const Rational& lambda,
+                                       const Rational& a,
+                                       const Rational& u0,
+                                       std::size_t iterations) -> Result<RationalPoly>;
+
+// Exact Fredholm Integro-Differential Equation (IDE) with separable kernel over Q:
+//   u'(x) = f(x) + lambda * integral_a^b K(x, t) u(t) dt,  u(x0) = u0.
+// Exact and complete over Q (reduces to r x r rational linear system (I - lambda M) c = d).
+[[nodiscard]] auto fredholm_ide_separable(const RationalPoly& f,
+                                          const SeparableKernel& kernel,
+                                          const Rational& lambda,
+                                          const Rational& a,
+                                          const Rational& b,
+                                          const Rational& x0,
+                                          const Rational& u0) -> Result<RationalPoly>;
+
 }  // namespace nimblecas
 
 // ===========================================================================
@@ -876,6 +898,131 @@ auto ham_solve(const IntegralOperator& op, const RationalPoly& f, const Nonlinea
         components.push_back(std::move(phi_m));
     }
     return sum_polys(components);
+}
+
+auto volterra_ide_picard(const RationalPoly& f,
+                         const RationalPoly& alpha,
+                         const SeparableKernel& kernel,
+                         const Rational& lambda,
+                         const Rational& a,
+                         const Rational& u0,
+                         std::size_t iterations) -> Result<RationalPoly> {
+    if (kernel.g.size() != kernel.h.size()) {
+        return make_error<RationalPoly>(MathError::domain_error);
+    }
+    auto op = IntegralOperator::volterra(kernel, lambda, a);
+    if (!op) return make_error<RationalPoly>(op.error());
+    RationalPoly u = RationalPoly::constant(u0);
+
+    for (std::size_t iter = 0; iter < iterations; ++iter) {
+        auto au = alpha.multiply(u);
+        if (!au) return make_error<RationalPoly>(au.error());
+        auto ku = op->apply(u);
+        if (!ku) return make_error<RationalPoly>(ku.error());
+        auto rhs1 = f.add(*au);
+        if (!rhs1) return make_error<RationalPoly>(rhs1.error());
+        auto rhs = rhs1->add(*ku);
+        if (!rhs) return make_error<RationalPoly>(rhs.error());
+
+        // Integrate rhs from a to x: G(x) - G(a)
+        auto g = elementary_antiderivative(*rhs);
+        if (!g) return make_error<RationalPoly>(g.error());
+        auto ga = eval_poly(*g, a);
+        if (!ga) return make_error<RationalPoly>(ga.error());
+        auto shift = u0.subtract(*ga);
+        if (!shift) return make_error<RationalPoly>(shift.error());
+        auto next_u = g->add(RationalPoly::constant(*shift));
+        if (!next_u) return make_error<RationalPoly>(next_u.error());
+        u = std::move(*next_u);
+    }
+    return u;
+}
+
+auto fredholm_ide_separable(const RationalPoly& f,
+                            const SeparableKernel& kernel,
+                            const Rational& lambda,
+                            const Rational& a,
+                            const Rational& b,
+                            const Rational& x0,
+                            const Rational& u0) -> Result<RationalPoly> {
+    if (kernel.g.size() != kernel.h.size()) {
+        return make_error<RationalPoly>(MathError::domain_error);
+    }
+    auto integrate_from_x0 = [&](const RationalPoly& p) -> Result<RationalPoly> {
+        auto g = elementary_antiderivative(p);
+        if (!g) return make_error<RationalPoly>(g.error());
+        auto gx0 = eval_poly(*g, x0);
+        if (!gx0) return make_error<RationalPoly>(gx0.error());
+        return g->subtract(RationalPoly::constant(*gx0));
+    };
+
+    auto F_part = integrate_from_x0(f);
+    if (!F_part) return make_error<RationalPoly>(F_part.error());
+    auto F = F_part->add(RationalPoly::constant(u0));
+    if (!F) return make_error<RationalPoly>(F.error());
+
+    const std::size_t r = kernel.g.size();
+    if (r == 0 || lambda.is_zero()) {
+        return F;
+    }
+
+    std::vector<RationalPoly> G;
+    G.reserve(r);
+    for (const auto& gi : kernel.g) {
+        auto Gi = integrate_from_x0(gi);
+        if (!Gi) return make_error<RationalPoly>(Gi.error());
+        G.push_back(std::move(*Gi));
+    }
+
+    // Build (I - lambda * M) * c = d
+    std::vector<std::vector<Rational>> rows(r, std::vector<Rational>(r));
+    std::vector<std::vector<Rational>> dcol(r, std::vector<Rational>(1));
+
+    for (std::size_t i = 0; i < r; ++i) {
+        auto hf = kernel.h[i].multiply(*F);
+        if (!hf) return make_error<RationalPoly>(hf.error());
+        auto di = definite_integral(*hf, a, b);
+        if (!di) return make_error<RationalPoly>(di.error());
+        dcol[i][0] = *di;
+
+        for (std::size_t j = 0; j < r; ++j) {
+            auto hg = kernel.h[i].multiply(G[j]);
+            if (!hg) return make_error<RationalPoly>(hg.error());
+            auto mij = definite_integral(*hg, a, b);
+            if (!mij) return make_error<RationalPoly>(mij.error());
+            auto lm = lambda.multiply(*mij);
+            if (!lm) return make_error<RationalPoly>(lm.error());
+            const Rational diag = (i == j) ? Rational::from_int(1) : Rational::from_int(0);
+            auto entry = diag.subtract(*lm);
+            if (!entry) return make_error<RationalPoly>(entry.error());
+            rows[i][j] = *entry;
+        }
+    }
+
+    auto amat = Matrix::from_rows(std::move(rows));
+    auto dvec = Matrix::from_rows(std::move(dcol));
+    if (!amat || !dvec) {
+        return make_error<RationalPoly>(MathError::domain_error);
+    }
+
+    auto c_sol = amat->solve(*dvec);
+    if (!c_sol) {
+        // Singular matrix means lambda is an eigenvalue of the IDE operator -> domain_error
+        return make_error<RationalPoly>(
+            c_sol.error() == MathError::overflow ? MathError::overflow : MathError::domain_error);
+    }
+
+    RationalPoly u = *F;
+    for (std::size_t i = 0; i < r; ++i) {
+        auto lci = lambda.multiply(c_sol->at(i, 0));
+        if (!lci) return make_error<RationalPoly>(lci.error());
+        auto term = G[i].scale(*lci);
+        if (!term) return make_error<RationalPoly>(term.error());
+        auto next_u = u.add(*term);
+        if (!next_u) return make_error<RationalPoly>(next_u.error());
+        u = std::move(*next_u);
+    }
+    return u;
 }
 
 }  // namespace nimblecas
