@@ -486,6 +486,31 @@ A dedicated `ZetaNode` special function reusing the infinite-series/convergence 
 - **Critical line & Riemann Hypothesis**: the non-trivial zeros lie in the critical strip $0 < \Re(s) < 1$; the **Riemann Hypothesis** conjectures they all lie on the critical line $\Re(s) = \tfrac12$ — carried as documented context/metadata for numerical zero-location experiments rather than assumed.
 - **Related $L$-functions**: the **Dirichlet eta** (alternating zeta) $\eta(s) = \sum_{n\ge1}(-1)^{n-1} n^{-s} = (1 - 2^{1-s})\zeta(s)$, which converges for $\Re(s) > 0$ and provides a continuation vehicle, and the general **Dirichlet $L$-function** $L(s,\chi) = \sum_{n\ge1}\chi(n) n^{-s}$ with its own Euler product over primes — the natural generalization of $\zeta$.
 
+#### Abramowitz & Stegun / NIST DLMF Special-Function Catalogue
+Owner 2026-12-11: "make sure we have all the necessary norms and complex and non-complex functions defined from Abramowitz and Stegun including lambertw and others"; "if nimblecas does not define them add it to nimblecas backlog and also implement in sensen".
+Defined today (symbolic call names): the elementary functions (`exp`, `ln`/`log`/`log10`/`log2`, `sin`, `cos`, `tan`, `cot`, `sec`, `csc`, `asin`, `acos`, `atan`, `atan2`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `sqrt`, `abs`, `sign`), `gamma`, `digamma`, `erf`, `erfc`, `lambertW`, `dirac`, `heaviside`. Planned above: the Lambert W node, complex numbers, the Riemann zeta node.
+Each function below becomes a symbolic node with: the defining series/integral/ODE, derivative and antiderivative rules, special values, recurrences and functional equations, series and asymptotic expansions, branch cuts for complex arguments, simplification rules, LaTeX, and arbitrary-precision numeric evaluation cross-checked against sensen's numeric implementations (`src/special/`).
+- **Elementary completions (A&S 4)**: `coth`, `sech`, `csch`, `acot`, `asec`, `acsc`, `acoth`, `asech`, `acsch`; complex principal branches and branch-cut bookkeeping for every inverse.
+- **Lambert W (DLMF 4.13)**: all branches `lambertW(k, z)` (k in Z), not only k in {0, -1}; the Wright omega function.
+- **Exponential and trigonometric integrals (A&S 5)**: `Ei`, `E1`, `En`, `li` (logarithmic integral), `Si`, `Ci`, `Shi`, `Chi`.
+- **Gamma family (A&S 6)**: `polygamma(n, z)`, `beta`, `lgamma`, incomplete gamma `gammainc`/`gammaincc` (P, Q), incomplete beta `betainc` (I_x), Pochhammer, Barnes G (stretch).
+- **Error-function family (A&S 7)**: `erfi`, `erfcx`, Faddeeva `w(z)`, Dawson, Fresnel `C`, `S`, Voigt profile.
+- **Legendre functions (A&S 8)**: associated `P(nu, mu, z)`, `Q(nu, mu, z)`, non-integer degree; spherical harmonics.
+- **Bessel family (A&S 9-11)**: `besselJ`, `besselY`, `besselI`, `besselK` (real/complex order and argument), Hankel `H1`, `H2`, spherical `j`, `y`, `i`, `k`, Airy `Ai`, `Bi` and derivatives, Kelvin `ber`, `bei`, `ker`, `kei`, Bessel integrals.
+- **Struve family (A&S 12)**: Struve `H`, `L`; Anger, Weber.
+- **Confluent hypergeometric (A&S 13)**: Kummer `M` (1F1), `U`, Whittaker `M`, `W`.
+- **Coulomb wave functions (A&S 14)**: `F_L`, `G_L`.
+- **Hypergeometric (A&S 15, DLMF 16)**: `hyp2f1` with Gauss contiguous relations, Euler/Pfaff/Kummer transformations and analytic continuation; general `pFq`; Meijer G and Fox H (stretch).
+- **Elliptic (A&S 16-18)**: complete/incomplete elliptic integrals `ellipticK`, `ellipticE`, `ellipticF`, `ellipticPi`, Carlson `RF`, `RD`, `RJ`, `RC`; Jacobi `sn`, `cn`, `dn` (and the other nine); theta functions `theta1..4`; Weierstrass `wp`, `zeta_w`, `sigma_w`; the AGM.
+- **Parabolic cylinder (A&S 19)**: `U(a, x)`, `V(a, x)`, `D_nu(z)`.
+- **Mathieu and spheroidal (A&S 20-21)**: Mathieu `ce`, `se` and characteristic values; prolate/oblate spheroidal wave functions.
+- **Orthogonal polynomials (A&S 22)**: Jacobi, Gegenbauer, Chebyshev T/U/V/W, Legendre, Laguerre (generalized), Hermite H/He as symbolic families with recurrences, Rodrigues formulas and Gauss quadrature nodes (coordinate with sensen.hol orthopoly).
+- **Number-theoretic special functions (A&S 23)**: Bernoulli and Euler numbers and polynomials, Hurwitz zeta, Dirichlet eta and beta, polylogarithm `Li(s, z)`, dilogarithm, Clausen, Lerch Phi (Riemann zeta node is planned above).
+- **Probability functions (A&S 26)**: normal CDF/quantile, chi-square, Student t, F, gamma and beta distributions via the incomplete gamma/beta nodes (coordinate with §7.7.3).
+- **Miscellaneous (A&S 27)**: Debye functions, Planck / Bose-Einstein and Fermi-Dirac integrals, Einstein functions.
+- **Norms**: symbolic vector p-norms (1 <= p <= inf), matrix induced 1/2/inf norms, Frobenius, nuclear/Schatten norms, and the complex modulus of vectors/matrices, with the norm-equivalence and sub-multiplicativity rules used by the simplifier.
+
+
 ### 7.2. Linear Algebra, Decompositions, and Iterative Solvers
 - **Symbolic Matrices**: A `MatrixNode` containing a 2D vector of sub-expressions.
 - **Cholesky Decomposition**: Computes the Cholesky factor $L$ of a symmetric positive-definite matrix $A$ ($A = L L^T$) using:
