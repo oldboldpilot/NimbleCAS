@@ -125,7 +125,7 @@ inline constexpr double pi_v = std::numbers::pi;
     return x;
 }
 
-// ---- Daubechies scaling (low-pass) coefficients, dec_lo, sum == sqrt(2) ----
+// ---- Daubechies scaling (low-pass) coefficients, analysis_lo, sum == sqrt(2) ----
 // db1 and db2 are produced from closed form (exact transcription-free); db3..db10
 // are the standard published tables (the same constants PyWavelets ships).
 [[nodiscard]] auto daubechies_lo(int order) -> std::optional<std::vector<double>> {
@@ -198,7 +198,7 @@ inline constexpr double pi_v = std::numbers::pi;
     }
 }
 
-// ---- Symlet scaling (low-pass) coefficients, dec_lo (sym2==db2, sym3==db3) ----
+// ---- Symlet scaling (low-pass) coefficients, analysis_lo (sym2==db2, sym3==db3) ----
 [[nodiscard]] auto symlet_lo(int order) -> std::optional<std::vector<double>> {
     if (order == 2 || order == 3) {
         return daubechies_lo(order);
@@ -241,7 +241,7 @@ inline constexpr double pi_v = std::numbers::pi;
     }
 }
 
-// ---- Coiflet scaling (low-pass) coefficients, dec_lo (coif1..coif3) ----
+// ---- Coiflet scaling (low-pass) coefficients, analysis_lo (coif1..coif3) ----
 [[nodiscard]] auto coiflet_lo(int order) -> std::optional<std::vector<double>> {
     switch (order) {
         case 1:
@@ -503,7 +503,7 @@ struct FilterBank {
 
 enum class Family : std::uint8_t { daubechies, symlet, coiflet };
 
-// Build an orthogonal filter bank from a low-pass analysis filter (dec_lo).
+// Build an orthogonal filter bank from a low-pass analysis filter (analysis_lo).
 [[nodiscard]] auto make_orthogonal(std::vector<double> lo) -> FilterBank {
     std::vector<double> hi = detail::qmf(lo);
     FilterBank fb;
@@ -1187,6 +1187,324 @@ inline constexpr std::size_t default_batch_grain = 1;
         out.push_back(std::move(*r));
     }
     return out;
+}
+
+// ---------------------------------------------------------------------------
+// MULTIDIMENSIONAL SEPARABLE DWT / IDWT (2D Exact Haar over Q, 2D & N-D Numerical)
+// ---------------------------------------------------------------------------
+
+struct HaarLevel2D {
+    std::vector<Rational> ll;
+    std::vector<Rational> lh;
+    std::vector<Rational> hl;
+    std::vector<Rational> hh;
+    std::size_t rows{0};  // subband rows == orig_rows / 2
+    std::size_t cols{0};  // subband cols == orig_cols / 2
+};
+
+[[nodiscard]] auto haar_dwt_2d(std::span<const Rational> data,
+                               std::size_t rows,
+                               std::size_t cols) -> Result<HaarLevel2D> {
+    if (rows == 0 || cols == 0 || (rows % 2) != 0 || (cols % 2) != 0 ||
+        data.size() != rows * cols) {
+        return make_error<HaarLevel2D>(MathError::domain_error);
+    }
+    const std::size_t hr = rows / 2;
+    const std::size_t hc = cols / 2;
+
+    // Step 1: 1D Haar along each row -> intermediate L (rows x hc) and H (rows x hc)
+    std::vector<Rational> row_l(rows * hc);
+    std::vector<Rational> row_h(rows * hc);
+    for (std::size_t r = 0; r < rows; ++r) {
+        auto lv = haar_dwt(data.subspan(r * cols, cols));
+        if (!lv) return make_error<HaarLevel2D>(lv.error());
+        for (std::size_t c = 0; c < hc; ++c) {
+            row_l[r * hc + c] = std::move(lv->approx[c]);
+            row_h[r * hc + c] = std::move(lv->detail[c]);
+        }
+    }
+
+    // Step 2: 1D Haar along each column of L and H -> LL, LH, HL, HH (each hr x hc)
+    HaarLevel2D out;
+    out.rows = hr;
+    out.cols = hc;
+    out.ll.resize(hr * hc);
+    out.lh.resize(hr * hc);
+    out.hl.resize(hr * hc);
+    out.hh.resize(hr * hc);
+
+    std::vector<Rational> col_buf(rows);
+    for (std::size_t c = 0; c < hc; ++c) {
+        for (std::size_t r = 0; r < rows; ++r) col_buf[r] = row_l[r * hc + c];
+        auto lv_l = haar_dwt(col_buf);
+        if (!lv_l) return make_error<HaarLevel2D>(lv_l.error());
+
+        for (std::size_t r = 0; r < rows; ++r) col_buf[r] = row_h[r * hc + c];
+        auto lv_h = haar_dwt(col_buf);
+        if (!lv_h) return make_error<HaarLevel2D>(lv_h.error());
+
+        for (std::size_t r = 0; r < hr; ++r) {
+            out.ll[r * hc + c] = std::move(lv_l->approx[r]);
+            out.lh[r * hc + c] = std::move(lv_l->detail[r]);
+            out.hl[r * hc + c] = std::move(lv_h->approx[r]);
+            out.hh[r * hc + c] = std::move(lv_h->detail[r]);
+        }
+    }
+    return out;
+}
+
+[[nodiscard]] auto haar_idwt_2d(const HaarLevel2D& level) -> Result<std::vector<Rational>> {
+    const std::size_t hr = level.rows;
+    const std::size_t hc = level.cols;
+    const std::size_t n_sub = hr * hc;
+    if (hr == 0 || hc == 0 || level.ll.size() != n_sub || level.lh.size() != n_sub ||
+        level.hl.size() != n_sub || level.hh.size() != n_sub) {
+        return make_error<std::vector<Rational>>(MathError::domain_error);
+    }
+    const std::size_t rows = hr * 2;
+    const std::size_t cols = hc * 2;
+
+    std::vector<Rational> row_l(rows * hc);
+    std::vector<Rational> row_h(rows * hc);
+    std::vector<Rational> a_col(hr), d_col(hr);
+    for (std::size_t c = 0; c < hc; ++c) {
+        for (std::size_t r = 0; r < hr; ++r) {
+            a_col[r] = level.ll[r * hc + c];
+            d_col[r] = level.lh[r * hc + c];
+        }
+        auto rec_l = haar_idwt(a_col, d_col);
+        if (!rec_l) return rec_l;
+
+        for (std::size_t r = 0; r < hr; ++r) {
+            a_col[r] = level.hl[r * hc + c];
+            d_col[r] = level.hh[r * hc + c];
+        }
+        auto rec_h = haar_idwt(a_col, d_col);
+        if (!rec_h) return rec_h;
+
+        for (std::size_t r = 0; r < rows; ++r) {
+            row_l[r * hc + c] = std::move((*rec_l)[r]);
+            row_h[r * hc + c] = std::move((*rec_h)[r]);
+        }
+    }
+
+    std::vector<Rational> img(rows * cols);
+    for (std::size_t r = 0; r < rows; ++r) {
+        auto rec_row = haar_idwt(
+            std::span<const Rational>(row_l.data() + r * hc, hc),
+            std::span<const Rational>(row_h.data() + r * hc, hc));
+        if (!rec_row) return rec_row;
+        for (std::size_t c = 0; c < cols; ++c) {
+            img[r * cols + c] = std::move((*rec_row)[c]);
+        }
+    }
+    return img;
+}
+
+struct WaveletLevel2D {
+    std::vector<double> ll;
+    std::vector<double> lh;
+    std::vector<double> hl;
+    std::vector<double> hh;
+    std::size_t rows{0};
+    std::size_t cols{0};
+};
+
+[[nodiscard]] auto dwt_2d(std::span<const double> data,
+                          std::size_t rows,
+                          std::size_t cols,
+                          const FilterBank& fb) -> Result<WaveletLevel2D> {
+    if (rows == 0 || cols == 0 || (rows % 2) != 0 || (cols % 2) != 0 ||
+        data.size() != rows * cols || fb.analysis_lo.empty() ||
+        fb.analysis_lo.size() != fb.analysis_hi.size()) {
+        return make_error<WaveletLevel2D>(MathError::domain_error);
+    }
+    const std::size_t hr = rows / 2;
+    const std::size_t hc = cols / 2;
+    std::vector<double> row_l(rows * hc);
+    std::vector<double> row_h(rows * hc);
+
+    for (std::size_t r = 0; r < rows; ++r) {
+        auto [a, d] = detail::analysis_step(data.subspan(r * cols, cols), fb.analysis_lo, fb.analysis_hi);
+        for (std::size_t c = 0; c < hc; ++c) {
+            row_l[r * hc + c] = a[c];
+            row_h[r * hc + c] = d[c];
+        }
+    }
+
+    WaveletLevel2D out;
+    out.rows = hr;
+    out.cols = hc;
+    out.ll.resize(hr * hc);
+    out.lh.resize(hr * hc);
+    out.hl.resize(hr * hc);
+    out.hh.resize(hr * hc);
+
+    std::vector<double> col_buf(rows);
+    for (std::size_t c = 0; c < hc; ++c) {
+        for (std::size_t r = 0; r < rows; ++r) col_buf[r] = row_l[r * hc + c];
+        auto [ll, lh] = detail::analysis_step(col_buf, fb.analysis_lo, fb.analysis_hi);
+
+        for (std::size_t r = 0; r < rows; ++r) col_buf[r] = row_h[r * hc + c];
+        auto [hl, hh] = detail::analysis_step(col_buf, fb.analysis_lo, fb.analysis_hi);
+
+        for (std::size_t r = 0; r < hr; ++r) {
+            out.ll[r * hc + c] = ll[r];
+            out.lh[r * hc + c] = lh[r];
+            out.hl[r * hc + c] = hl[r];
+            out.hh[r * hc + c] = hh[r];
+        }
+    }
+    return out;
+}
+
+[[nodiscard]] auto idwt_2d(const WaveletLevel2D& level, const FilterBank& fb)
+    -> Result<std::vector<double>> {
+    const std::size_t hr = level.rows;
+    const std::size_t hc = level.cols;
+    const std::size_t n_sub = hr * hc;
+    if (hr == 0 || hc == 0 || level.ll.size() != n_sub || level.lh.size() != n_sub ||
+        level.hl.size() != n_sub || level.hh.size() != n_sub ||
+        fb.synthesis_lo.empty() || fb.synthesis_lo.size() != fb.synthesis_hi.size()) {
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
+    const std::size_t rows = hr * 2;
+    const std::size_t cols = hc * 2;
+    std::vector<double> row_l(rows * hc);
+    std::vector<double> row_h(rows * hc);
+    std::vector<double> a_col(hr), d_col(hr);
+
+    for (std::size_t c = 0; c < hc; ++c) {
+        for (std::size_t r = 0; r < hr; ++r) {
+            a_col[r] = level.ll[r * hc + c];
+            d_col[r] = level.lh[r * hc + c];
+        }
+        auto rec_l = detail::synthesis_step(a_col, d_col, fb.synthesis_lo, fb.synthesis_hi);
+
+        for (std::size_t r = 0; r < hr; ++r) {
+            a_col[r] = level.hl[r * hc + c];
+            d_col[r] = level.hh[r * hc + c];
+        }
+        auto rec_h = detail::synthesis_step(a_col, d_col, fb.synthesis_lo, fb.synthesis_hi);
+
+        for (std::size_t r = 0; r < rows; ++r) {
+            row_l[r * hc + c] = rec_l[r];
+            row_h[r * hc + c] = rec_h[r];
+        }
+    }
+
+    std::vector<double> img(rows * cols);
+    for (std::size_t r = 0; r < rows; ++r) {
+        auto rec_row = detail::synthesis_step(
+            std::span<const double>(row_l.data() + r * hc, hc),
+            std::span<const double>(row_h.data() + r * hc, hc),
+            fb.synthesis_lo, fb.synthesis_hi);
+        for (std::size_t c = 0; c < cols; ++c) {
+            img[r * cols + c] = rec_row[c];
+        }
+    }
+    return img;
+}
+
+struct NdWaveletTensor {
+    std::vector<double> data;
+    std::vector<std::size_t> shape;
+};
+
+[[nodiscard]] auto dwt_nd(std::span<const double> data,
+                          std::span<const std::size_t> shape,
+                          const FilterBank& fb) -> Result<NdWaveletTensor> {
+    if (shape.empty() || fb.analysis_lo.empty() || fb.analysis_lo.size() != fb.analysis_hi.size()) {
+        return make_error<NdWaveletTensor>(MathError::domain_error);
+    }
+    std::size_t total = 1;
+    for (const std::size_t s : shape) {
+        if (s == 0 || (s % 2) != 0) {
+            return make_error<NdWaveletTensor>(MathError::domain_error);
+        }
+        total *= s;
+    }
+    if (data.size() != total) {
+        return make_error<NdWaveletTensor>(MathError::domain_error);
+    }
+
+    std::vector<double> cur(data.begin(), data.end());
+    std::vector<double> next(total, 0.0);
+
+    std::size_t stride = total;
+    for (std::size_t axis = 0; axis < shape.size(); ++axis) {
+        const std::size_t dim = shape[axis];
+        stride /= dim;
+        const std::size_t outer_count = total / (dim * stride);
+        const std::size_t half = dim / 2;
+
+        std::vector<double> line(dim);
+        for (std::size_t outer = 0; outer < outer_count; ++outer) {
+            const std::size_t base_outer = outer * dim * stride;
+            for (std::size_t inner = 0; inner < stride; ++inner) {
+                for (std::size_t k = 0; k < dim; ++k) {
+                    line[k] = cur[base_outer + k * stride + inner];
+                }
+                auto [a, d] = detail::analysis_step(line, fb.analysis_lo, fb.analysis_hi);
+                for (std::size_t k = 0; k < half; ++k) {
+                    next[base_outer + k * stride + inner] = a[k];
+                    next[base_outer + (half + k) * stride + inner] = d[k];
+                }
+            }
+        }
+        cur.swap(next);
+    }
+
+    return NdWaveletTensor{
+        .data = std::move(cur),
+        .shape = std::vector<std::size_t>(shape.begin(), shape.end()),
+    };
+}
+
+[[nodiscard]] auto idwt_nd(const NdWaveletTensor& tensor, const FilterBank& fb)
+    -> Result<std::vector<double>> {
+    if (tensor.shape.empty() || fb.synthesis_lo.empty() || fb.synthesis_lo.size() != fb.synthesis_hi.size()) {
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
+    std::size_t total = 1;
+    for (const std::size_t s : tensor.shape) {
+        if (s == 0 || (s % 2) != 0) {
+            return make_error<std::vector<double>>(MathError::domain_error);
+        }
+        total *= s;
+    }
+    if (tensor.data.size() != total) {
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
+
+    std::vector<double> cur = tensor.data;
+    std::vector<double> next(total, 0.0);
+
+    std::size_t stride = 1;
+    for (std::size_t axis = tensor.shape.size(); axis-- > 0;) {
+        const std::size_t dim = tensor.shape[axis];
+        const std::size_t outer_count = total / (dim * stride);
+        const std::size_t half = dim / 2;
+
+        std::vector<double> a_buf(half), d_buf(half);
+        for (std::size_t outer = 0; outer < outer_count; ++outer) {
+            const std::size_t base_outer = outer * dim * stride;
+            for (std::size_t inner = 0; inner < stride; ++inner) {
+                for (std::size_t k = 0; k < half; ++k) {
+                    a_buf[k] = cur[base_outer + k * stride + inner];
+                    d_buf[k] = cur[base_outer + (half + k) * stride + inner];
+                }
+                auto rec = detail::synthesis_step(a_buf, d_buf, fb.synthesis_lo, fb.synthesis_hi);
+                for (std::size_t k = 0; k < dim; ++k) {
+                    next[base_outer + k * stride + inner] = rec[k];
+                }
+            }
+        }
+        cur.swap(next);
+        stride *= dim;
+    }
+
+    return cur;
 }
 
 }  // namespace nimblecas::wavelets

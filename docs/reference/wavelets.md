@@ -32,6 +32,8 @@ Depends on [`core`](core.md) (for `Result<T>` / `MathError`) and
 | :--- | :--- | :--- |
 | `haar_dwt` / `haar_idwt` (+ multi-level) | `Rational` (`Q`) | **Exact.** Round-trip is bit-for-bit. |
 | `haar_lifting_forward` / `haar_lifting_inverse` | `Rational` (`Q`) | **Exact**, and identical to the filter bank by construction. |
+| `haar_dwt_2d` / `haar_idwt_2d` | `Rational` (`Q`) | **Exact.** Separable 2D Haar (`LL`/`LH`/`HL`/`HH`), bit-for-bit round-trip. |
+| `dwt_2d` / `idwt_2d`, `dwt_nd` / `idwt_nd` | `double` | Numerical. Separable 2D and arbitrary-rank N-D DWT/IDWT. |
 | `daubechies` / `symlet` / `coiflet`, `dwt` / `idwt`, `swt`, `wavelet_packet` | `double` | Numerical. PR to round-off. |
 | `cdf53_forward` / `cdf53_inverse` (biorthogonal) | `double` | Numerical, but PR **by construction**; dyadic weights make the round-trip bit-exact. |
 | `morlet` / `ricker` / `meyer` / `shannon` / `complex_gaussian`, `cwt` | `double` / `complex<double>` | Numerical. Continuous wavelets and a quadrature CWT. |

@@ -320,6 +320,63 @@ auto main() -> int {
                   t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
                            "shape mismatch -> domain_error");
               })
+        .test("multidimensional_2d_haar_exact_and_nd_3d_dwt",
+              [](TestContext& t) {
+                  // 2D exact Haar over Q (4x4 image)
+                  std::vector<Rational> img_q(16);
+                  for (std::size_t i = 0; i < 16; ++i) {
+                      img_q[i] = Rational::from_int(static_cast<std::int64_t>(i + 1));
+                  }
+                  auto h2 = wl::haar_dwt_2d(img_q, 4, 4);
+                  t.expect(h2.has_value() && h2->rows == 2 && h2->cols == 2,
+                           "haar_dwt_2d 4x4 -> 2x2 subbands");
+                  if (h2) {
+                      auto rec = wl::haar_idwt_2d(*h2);
+                      t.expect(rec.has_value() && *rec == img_q,
+                               "haar_idwt_2d(haar_dwt_2d(x)) == x bit-for-bit over Q");
+                  }
+
+                  // 2D numerical Daubechies-2 DWT/IDWT
+                  auto fb = wl::daubechies(2);
+                  t.expect(fb.has_value(), "daubechies(2) built");
+                  if (!fb) return;
+                  std::vector<double> img_d(32);
+                  for (std::size_t i = 0; i < 32; ++i) {
+                      img_d[i] = std::cos(0.3 * static_cast<double>(i));
+                  }
+                  auto w2 = wl::dwt_2d(img_d, 4, 8, *fb);
+                  t.expect(w2.has_value() && w2->rows == 2 && w2->cols == 4,
+                           "dwt_2d 4x8 -> 2x4 subbands");
+                  if (w2) {
+                      auto rec2 = wl::idwt_2d(*w2, *fb);
+                      t.expect(rec2.has_value() && rec2->size() == 32, "idwt_2d succeeds");
+                      if (rec2) {
+                          for (std::size_t i = 0; i < 32; ++i) {
+                              t.expect(std::abs((*rec2)[i] - img_d[i]) < 1e-11,
+                                       "idwt_2d reconstructs image");
+                          }
+                      }
+                  }
+
+                  // 3D separable N-D DWT/IDWT (shape 4x4x6 = 96 elements)
+                  std::vector<double> vol(96);
+                  for (std::size_t i = 0; i < 96; ++i) {
+                      vol[i] = std::sin(0.2 * static_cast<double>(i)) + 0.1 * static_cast<double>(i % 7);
+                  }
+                  const std::array<std::size_t, 3> shape3{4, 4, 6};
+                  auto nd = wl::dwt_nd(vol, shape3, *fb);
+                  t.expect(nd.has_value() && nd->data.size() == 96, "dwt_nd 3D succeeds");
+                  if (nd) {
+                      auto rec3 = wl::idwt_nd(*nd, *fb);
+                      t.expect(rec3.has_value() && rec3->size() == 96, "idwt_nd 3D succeeds");
+                      if (rec3) {
+                          for (std::size_t i = 0; i < 96; ++i) {
+                              t.expect(std::abs((*rec3)[i] - vol[i]) < 1e-10,
+                                       "idwt_nd reconstructs 3D tensor");
+                          }
+                      }
+                  }
+              })
         .test("parallel_dwt_batch_haar_matches_serial_exact_over_Q",
               [](TestContext& t) {
                   // A batch of independent rational signals (all length 8, so a 2-level
