@@ -284,6 +284,11 @@ public:
 
     [[nodiscard]] virtual auto state(std::uint64_t qid) -> Result<QState> = 0;
 
+    // WorkerId that completed `qid` (0 if not yet completed or unavailable).
+    [[nodiscard]] virtual auto completed_by(std::uint64_t /*qid*/) -> Result<std::uint64_t> {
+        return std::uint64_t{0};
+    }
+
     // "Now" in the port's OWN clock domain. The coordinator MUST source sweep time from here,
     // never from a wall clock: lease deadlines are set against this clock, so mixing a wall clock
     // into sweep_expired() would spuriously expire every in-flight lease (the fake clock starts at
@@ -437,6 +442,7 @@ public:
             return make_error<void>(MathError::distributed_error);
         }
         it->second.state = QState::completed;
+        it->second.completed_by = it->second.worker_id;
         return {};
     }
 
@@ -512,6 +518,15 @@ public:
         return it->second.state;
     }
 
+    [[nodiscard]] auto completed_by(std::uint64_t qid) -> Result<std::uint64_t> override {
+        const std::lock_guard lock(mutex_);
+        const auto it = tasks_.find(qid);
+        if (it == tasks_.end()) {
+            return make_error<std::uint64_t>(MathError::distributed_error);
+        }
+        return it->second.completed_by;
+    }
+
     // Testing hook: forces a task's state directly
     void force_state(std::uint64_t qid, QState new_state) {
         const std::lock_guard lock(mutex_);
@@ -533,6 +548,7 @@ private:
         std::uint32_t max_attempts{3};
         QState state{QState::pending};
         std::uint64_t worker_id{0};
+        std::uint64_t completed_by{0};
         std::uint64_t fencing_token{0};
         std::uint64_t visibility_deadline_ms{0};
         std::uint64_t heartbeat_count{0};
@@ -604,6 +620,8 @@ public:
         -> Result<std::size_t> override;
 
     [[nodiscard]] auto state(std::uint64_t qid) -> Result<QState> override;
+
+    [[nodiscard]] auto completed_by(std::uint64_t qid) -> Result<std::uint64_t> override;
 
     [[nodiscard]] auto now_ms() const -> std::uint64_t override;
 
@@ -717,6 +735,8 @@ public:
         -> Result<std::size_t> override;
 
     [[nodiscard]] auto state(std::uint64_t qid) -> Result<QState> override;
+
+    [[nodiscard]] auto completed_by(std::uint64_t qid) -> Result<std::uint64_t> override;
 
     [[nodiscard]] auto now_ms() const -> std::uint64_t override;
 
@@ -1051,6 +1071,12 @@ private:
 // silently stops matching pumps configured elsewhere, so treat these as frozen.
 [[nodiscard]] auto placement_tag(SgeePlacement p) -> Payload;
 
+// Node-level data-locality routing tag & filter (ROADMAP §6.2 item 3):
+// encodes/searches for `"node:<worker_id>"` so downstream tasks can be pinned to
+// the exact `completed_by` worker node that produced a parent dataset.
+[[nodiscard]] auto node_locality_tag(std::uint64_t worker_id) -> Payload;
+[[nodiscard]] auto node_locality_filter(std::uint64_t worker_id) -> Result<Payload>;
+
 // `affinity_placement`'s counterpart, and the half that actually routes: builds the
 // `SgeeExecutorConfig::routing_tag` function from the same frozen AffinityTable, mapping each
 // task to `placement_tag(affinity_placement(table, fallback)(g, id))`.
@@ -1212,6 +1238,20 @@ auto placement_tag(SgeePlacement p) -> Payload {
         out.push_back(static_cast<std::byte>(c));
     }
     return out;
+}
+
+auto node_locality_tag(std::uint64_t worker_id) -> Payload {
+    const std::string s = "node:" + std::to_string(worker_id);
+    Payload out;
+    out.reserve(s.size());
+    for (const char c : s) {
+        out.push_back(static_cast<std::byte>(c));
+    }
+    return out;
+}
+
+auto node_locality_filter(std::uint64_t worker_id) -> Result<Payload> {
+    return sgee_bridge::routing_filter(node_locality_tag(worker_id));
 }
 
 auto affinity_routing_tag(const AffinityTable& table, SgeePlacement fallback)

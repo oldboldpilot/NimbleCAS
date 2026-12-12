@@ -377,6 +377,26 @@ auto GrpcBrokerPort::state(std::uint64_t qid) -> Result<QState> {
     return make_error<QState>(MathError::distributed_error);
 }
 
+auto GrpcBrokerPort::completed_by(std::uint64_t qid) -> Result<std::uint64_t> {
+    const std::lock_guard lock(mutex_);
+    if (!ring_ || ring_->nodes.empty()) {
+        return make_error<std::uint64_t>(MathError::distributed_error);
+    }
+    std::uint64_t worker = 0;
+    const ClientStatus st = run_with_failover(*ring_, [&](TaskQueueClient& client) -> ClientStatus {
+        auto res = client.state(static_cast<sgee::task_queue::TaskId>(qid));
+        if (!res) {
+            return res.error();
+        }
+        worker = res->completed_by;
+        return ClientStatus{.outcome = ClientOutcome::Ok};
+    });
+    if (!st.ok()) {
+        return make_error<std::uint64_t>(MathError::distributed_error);
+    }
+    return worker;
+}
+
 auto GrpcBrokerPort::now_ms() const -> std::uint64_t {
     const auto now = std::chrono::system_clock::now().time_since_epoch();
     return static_cast<std::uint64_t>(

@@ -2127,6 +2127,29 @@ auto main() -> int {
                   t.expect(gpu_tagged == 1,
                            "EXACTLY ONE dispatched payload carries the gpu tag -- the routing is real");
               })
+        .test("node_level_data_locality_completed_by_and_filter",
+              [](TestContext& t) {
+                  FakeBrokerPort port;
+                  const Payload p1 = raw_bytes("parent");
+                  auto qid1 = port.enqueue(p1, SgeePlacement::cpu, 3).value();
+                  auto leased = port.lease_filtered(777, 1000, {}).value();
+                  t.expect(leased.has_value(), "worker 777 leases parent");
+                  t.expect(port.complete(qid1, leased->token).has_value(), "complete parent");
+                  auto who = port.completed_by(qid1);
+                  t.expect(who.has_value() && *who == 777, "completed_by reports worker 777");
+
+                  Payload child = raw_bytes("child");
+                  const auto tag_bytes = nimblecas::node_locality_filter(*who).value();
+                  child.insert(child.end(), tag_bytes.begin(), tag_bytes.end());
+                  auto qid2 = port.enqueue(child, SgeePlacement::cpu, 3).value();
+                  const auto f_other = nimblecas::node_locality_filter(888).value();
+                  const auto f_owner = nimblecas::node_locality_filter(777).value();
+                  auto miss = port.lease_filtered(888, 1000, f_other).value();
+                  t.expect(!miss.has_value(), "wrong node 888 does not lease node-777 task");
+                  auto hit = port.lease_filtered(777, 1000, f_owner).value();
+                  t.expect(hit.has_value() && hit->qid == qid2,
+                           "owner node 777 leases downstream child via node_locality_filter");
+              })
 
         .run();
 }

@@ -185,6 +185,18 @@ auto SgeeBrokerPort::state(std::uint64_t qid) -> Result<QState> {
     return make_error<QState>(MathError::distributed_error);
 }
 
+auto SgeeBrokerPort::completed_by(std::uint64_t qid) -> Result<std::uint64_t> {
+    const std::lock_guard lock(mutex_);
+    if (!broker_) {
+        return make_error<std::uint64_t>(MathError::distributed_error);
+    }
+    auto task = broker_->task_state(static_cast<sgee::task_queue::TaskId>(qid));
+    if (!task) {
+        return make_error<std::uint64_t>(MathError::distributed_error);
+    }
+    return task->completed_by;
+}
+
 auto SgeeBrokerPort::now_ms() const -> std::uint64_t {
     return system_now_ms();
 }
