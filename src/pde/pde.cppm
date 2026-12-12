@@ -265,6 +265,28 @@ struct ComplexPoly {
 [[nodiscard]] auto schrodinger_free_particle(const RationalPoly& phi, std::size_t order)
     -> Result<std::vector<ComplexPoly>>;
 
+// --- Robin / mixed 1-D Poisson BVP and additional nonlinear PDEs -------------
+// Solve u''(x) = f(x) on [a, b] with general Robin/Neumann/Dirichlet boundary conditions:
+//     a0 u(a) + a1 u'(a) = alpha,     b0 u(b) + b1 u'(b) = beta
+// Exact over Q. Rejects a == b or singular boundary matrix (e.g. pure Neumann a0 = b0 = 0)
+// with MathError::domain_error.
+[[nodiscard]] auto solve_poisson_robin_1d(const RationalPoly& f, const Rational& a,
+                                          const Rational& a0, const Rational& a1,
+                                          const Rational& alpha, const Rational& b,
+                                          const Rational& b0, const Rational& b1,
+                                          const Rational& beta) -> Result<RationalPoly>;
+
+// Fisher-KPP reaction-diffusion: u_t = diffusivity * u_xx + rate * u * (1 - u).
+// Exact truncated Taylor series c_0..c_order over Q.
+[[nodiscard]] auto fisher_kpp(Rational diffusivity, Rational rate, const RationalPoly& phi,
+                              std::size_t order) -> Result<std::vector<RationalPoly>>;
+
+// Nonlinear cubic Klein-Gordon equation: u_tt = speed^2 * u_xx - mass2 * u - coupling * u^3
+// with u(x,0) = phi and u_t(x,0) = psi. Exact truncated Taylor series c_0..c_order over Q.
+[[nodiscard]] auto klein_gordon_cubic(Rational speed, Rational mass2, Rational coupling,
+                                      const RationalPoly& phi, const RationalPoly& psi,
+                                      std::size_t order) -> Result<std::vector<RationalPoly>>;
+
 }  // namespace nimblecas
 
 // ===========================================================================
@@ -860,6 +882,143 @@ auto solve_schrodinger(const RationalPoly& potential, const RationalPoly& phi, s
 auto schrodinger_free_particle(const RationalPoly& phi, std::size_t order)
     -> Result<std::vector<ComplexPoly>> {
     return solve_schrodinger(RationalPoly{}, phi, order);  // V = 0
+}
+
+auto solve_poisson_robin_1d(const RationalPoly& f, const Rational& a, const Rational& a0,
+                            const Rational& a1, const Rational& alpha, const Rational& b,
+                            const Rational& b0, const Rational& b1, const Rational& beta)
+    -> Result<RationalPoly> {
+    if (a == b) {
+        return make_error<RationalPoly>(MathError::domain_error);
+    }
+    auto first = integrate_poly(f);  // p'
+    if (!first) return make_error<RationalPoly>(first.error());
+    auto particular = integrate_poly(*first);  // p with p'' = f
+    if (!particular) return make_error<RationalPoly>(particular.error());
+
+    auto pa = eval_poly(*particular, a);
+    auto pb = eval_poly(*particular, b);
+    auto dpa = eval_poly(*first, a);
+    auto dpb = eval_poly(*first, b);
+    if (!pa || !pb || !dpa || !dpb) {
+        return make_error<RationalPoly>(MathError::domain_error);
+    }
+
+    // (a0*a + a1)*C1 + a0*C0 = alpha - a0*p(a) - a1*p'(a)
+    // (b0*b + b1)*C1 + b0*C0 = beta  - b0*p(b) - b1*p'(b)
+    auto a0a = a0.multiply(a);
+    auto b0b = b0.multiply(b);
+    if (!a0a || !b0b) return make_error<RationalPoly>(MathError::overflow);
+    auto m00 = a0a->add(a1);
+    auto m10 = b0b->add(b1);
+    if (!m00 || !m10) return make_error<RationalPoly>(MathError::overflow);
+
+    auto t1 = m00->multiply(b0);
+    auto t2 = m10->multiply(a0);
+    if (!t1 || !t2) return make_error<RationalPoly>(MathError::overflow);
+    auto det = t1->subtract(*t2);
+    if (!det) return make_error<RationalPoly>(det.error());
+    if (det->is_zero()) {
+        return make_error<RationalPoly>(MathError::domain_error);
+    }
+
+    auto a0pa = a0.multiply(*pa);
+    auto a1dpa = a1.multiply(*dpa);
+    auto b0pb = b0.multiply(*pb);
+    auto b1dpb = b1.multiply(*dpb);
+    if (!a0pa || !a1dpa || !b0pb || !b1dpb) {
+        return make_error<RationalPoly>(MathError::overflow);
+    }
+    auto r0_tmp = alpha.subtract(*a0pa);
+    auto r1_tmp = beta.subtract(*b0pb);
+    if (!r0_tmp || !r1_tmp) return make_error<RationalPoly>(MathError::overflow);
+    auto r0 = r0_tmp->subtract(*a1dpa);
+    auto r1 = r1_tmp->subtract(*b1dpb);
+    if (!r0 || !r1) return make_error<RationalPoly>(MathError::overflow);
+
+    // Cramer's rule: C1 = (r0*b0 - r1*a0)/det, C0 = (m00*r1 - m10*r0)/det.
+    auto r0b0 = r0->multiply(b0);
+    auto r1a0 = r1->multiply(a0);
+    auto m00r1 = m00->multiply(*r1);
+    auto m10r0 = m10->multiply(*r0);
+    if (!r0b0 || !r1a0 || !m00r1 || !m10r0) {
+        return make_error<RationalPoly>(MathError::overflow);
+    }
+    auto c1_num = r0b0->subtract(*r1a0);
+    auto c0_num = m00r1->subtract(*m10r0);
+    if (!c1_num || !c0_num) return make_error<RationalPoly>(MathError::overflow);
+    auto c1 = c1_num->divide(*det);
+    auto c0 = c0_num->divide(*det);
+    if (!c1 || !c0) return make_error<RationalPoly>(MathError::overflow);
+
+    auto with_linear = particular->add(RationalPoly::monomial(*c1, 1));
+    if (!with_linear) return make_error<RationalPoly>(with_linear.error());
+    return with_linear->add(RationalPoly::constant(*c0));
+}
+
+auto fisher_kpp(Rational diffusivity, Rational rate, const RationalPoly& phi, std::size_t order)
+    -> Result<std::vector<RationalPoly>> {
+    const SpatialOperator lin = [diffusivity, rate](const RationalPoly& u) -> Result<RationalPoly> {
+        auto diff_part = heat_operator(diffusivity)(u);
+        if (!diff_part) return make_error<RationalPoly>(diff_part.error());
+        auto react_part = u.scale(rate);
+        if (!react_part) return make_error<RationalPoly>(react_part.error());
+        return diff_part->add(*react_part);
+    };
+    const TimeSeriesOperator nonlin = [rate](const std::vector<RationalPoly>& u)
+        -> Result<std::vector<RationalPoly>> {
+        auto sq = series_product(u, u);
+        if (!sq) return make_error<std::vector<RationalPoly>>(sq.error());
+        auto neg_rate = rate.negate();
+        if (!neg_rate) return make_error<std::vector<RationalPoly>>(neg_rate.error());
+        return series_scale(*sq, *neg_rate);
+    };
+    return solve_nonlinear_evolution_pde(lin, nonlin, phi, order);
+}
+
+auto klein_gordon_cubic(Rational speed, Rational mass2, Rational coupling, const RationalPoly& phi,
+                        const RationalPoly& psi, std::size_t order)
+    -> Result<std::vector<RationalPoly>> {
+    if (order == 0) {
+        return make_error<std::vector<RationalPoly>>(MathError::domain_error);
+    }
+    auto speed2 = speed.multiply(speed);
+    if (!speed2) return make_error<std::vector<RationalPoly>>(speed2.error());
+    const SpatialOperator wave_op = heat_operator(*speed2);
+
+    std::vector<RationalPoly> coeffs;
+    coeffs.reserve(order + 1);
+    coeffs.push_back(phi);
+    coeffs.push_back(psi);
+
+    for (std::size_t n = 0; n + 2 <= order; ++n) {
+        // Compute (u^3)_n using prefix c_0..c_n.
+        std::vector<RationalPoly> prefix(coeffs.begin(), coeffs.begin() + static_cast<std::ptrdiff_t>(n + 1));
+        auto u2 = series_product(prefix, prefix);
+        if (!u2) return make_error<std::vector<RationalPoly>>(u2.error());
+        auto u3 = series_product(*u2, prefix);
+        if (!u3) return make_error<std::vector<RationalPoly>>(u3.error());
+
+        auto l_cn = wave_op(coeffs[n]);
+        if (!l_cn) return make_error<std::vector<RationalPoly>>(l_cn.error());
+        auto m_cn = coeffs[n].scale(mass2);
+        if (!m_cn) return make_error<std::vector<RationalPoly>>(m_cn.error());
+        auto c_u3 = (*u3)[n].scale(coupling);
+        if (!c_u3) return make_error<std::vector<RationalPoly>>(c_u3.error());
+
+        auto rhs1 = l_cn->subtract(*m_cn);
+        if (!rhs1) return make_error<std::vector<RationalPoly>>(rhs1.error());
+        auto rhs = rhs1->subtract(*c_u3);
+        if (!rhs) return make_error<std::vector<RationalPoly>>(rhs.error());
+
+        const auto denom = static_cast<std::int64_t>((n + 2) * (n + 1));
+        auto inv = Rational::make(1, denom);
+        if (!inv) return make_error<std::vector<RationalPoly>>(inv.error());
+        auto c_next = rhs->scale(*inv);
+        if (!c_next) return make_error<std::vector<RationalPoly>>(c_next.error());
+        coeffs.push_back(std::move(*c_next));
+    }
+    return coeffs;
 }
 
 }  // namespace nimblecas

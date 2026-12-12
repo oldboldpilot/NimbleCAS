@@ -172,7 +172,11 @@ namespace nimblecas {
 namespace {
 
 // True when the CPU has hardware FMA; selects the two_prod strategy (see two_prod).
+#if !defined(__EMSCRIPTEN__) && (defined(__x86_64__) || defined(_M_X64))
 const bool g_has_fma = (__builtin_cpu_supports("fma") != 0);
+#else
+const bool g_has_fma = false;
+#endif
 
 // The batched kernels vectorise only on the AVX2+FMA baseline (or better); AVX-512 hosts
 // still run the 256-bit kernel to preserve the reproducible 4-lane layout. Plain-AVX and
@@ -278,6 +282,7 @@ const bool g_has_fma = (__builtin_cpu_supports("fma") != 0);
 // op-for-op, so lane j of the vector result equals the scalar result on lane j's data
 // bit-for-bit. Compiled at the AVX2+FMA baseline (like nimblecas.simd's AVX2 kernels), so
 // no per-function target attribute is needed; two_prod_v relies on _mm256_fmsub_pd.
+#if !defined(__EMSCRIPTEN__) && (defined(__x86_64__) || defined(_M_X64))
 struct V2 {
     __m256d hi;
     __m256d lo;
@@ -325,6 +330,7 @@ struct V2 {
     const __m256d p2 = _mm256_add_pd(p.lo, cross);
     return quick_two_sum_v(p.hi, p2);
 }
+#endif
 
 // --- batched kernels: scalar reference + SIMD twin -------------------------
 // Canonical 4-lane layout (LANES == 4): element i accrues into lane (i % 4) across blocks
@@ -348,6 +354,7 @@ constexpr std::size_t kLanes = 4;
     return acc;
 }
 
+#if !defined(__EMSCRIPTEN__) && (defined(__x86_64__) || defined(_M_X64))
 [[nodiscard]] auto dd_sum_simd_impl(const double* x, std::size_t n) noexcept -> DoubleDouble {
     V2 acc{_mm256_setzero_pd(), _mm256_setzero_pd()};
     std::size_t i = 0;
@@ -366,6 +373,11 @@ constexpr std::size_t kLanes = 4;
     }
     return acc_s;
 }
+#else
+[[nodiscard]] auto dd_sum_simd_impl(const double* x, std::size_t n) noexcept -> DoubleDouble {
+    return dd_sum_scalar_impl(x, n);
+}
+#endif
 
 [[nodiscard]] auto dd_dot_scalar_impl(const double* a, const double* b, std::size_t n) noexcept
     -> DoubleDouble {
@@ -384,6 +396,7 @@ constexpr std::size_t kLanes = 4;
     return acc;
 }
 
+#if !defined(__EMSCRIPTEN__) && (defined(__x86_64__) || defined(_M_X64))
 [[nodiscard]] auto dd_dot_simd_impl(const double* a, const double* b, std::size_t n) noexcept
     -> DoubleDouble {
     V2 acc{_mm256_setzero_pd(), _mm256_setzero_pd()};
@@ -404,6 +417,12 @@ constexpr std::size_t kLanes = 4;
     }
     return acc_s;
 }
+#else
+[[nodiscard]] auto dd_dot_simd_impl(const double* a, const double* b, std::size_t n) noexcept
+    -> DoubleDouble {
+    return dd_dot_scalar_impl(a, b, n);
+}
+#endif
 
 // Horizontal recombine of the four strided sub-Horners: P = ((L3*x + L2)*x + L1)*x + L0.
 [[nodiscard]] auto poly_combine(const DoubleDouble lane[4], double x) noexcept -> DoubleDouble {
@@ -433,6 +452,7 @@ constexpr std::size_t kLanes = 4;
     return poly_combine(lane, x);
 }
 
+#if !defined(__EMSCRIPTEN__) && (defined(__x86_64__) || defined(_M_X64))
 [[nodiscard]] auto dd_poly_simd_impl(const double* c, std::size_t n, double x) noexcept
     -> DoubleDouble {
     if (n == 0) {
@@ -470,6 +490,12 @@ constexpr std::size_t kLanes = 4;
                                        {hi[2], lo[2]}, {hi[3], lo[3]}};
     return poly_combine(lane, x);
 }
+#else
+[[nodiscard]] auto dd_poly_simd_impl(const double* c, std::size_t n, double x) noexcept
+    -> DoubleDouble {
+    return dd_poly_scalar_impl(c, n, x);
+}
+#endif
 
 // --- decimal string helpers ------------------------------------------------
 

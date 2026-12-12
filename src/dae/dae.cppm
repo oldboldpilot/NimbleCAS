@@ -197,6 +197,47 @@ struct SemiExplicitDaeSolution {
                                           ConsistencyPolicy policy = ConsistencyPolicy::project)
     -> Result<SemiExplicitDaeSolution>;
 
+// ===========================================================================
+// Variable-coefficient & Nonlinear DAEs (exact over Q via Hensel/Taylor lifting)
+// ===========================================================================
+
+using SeriesMatrix = std::vector<std::vector<PowerSeries>>;
+using DaeOperator = std::function<Result<std::vector<PowerSeries>>(
+    const std::vector<PowerSeries>&, const std::vector<PowerSeries>&)>;
+using DaeConstraintOperator =
+    std::function<Result<std::vector<PowerSeries>>(const std::vector<PowerSeries>&)>;
+
+// Solve a variable-coefficient semi-explicit index-1 DAE:
+//     x'(t) = A(t) x(t) + B(t) y(t) + p(t),     0 = C(t) x(t) + D(t) y(t) + q(t),     x(0) = x0
+// where A, B, C, D are matrices of PowerSeries over Q and D(0) is invertible.
+// Exact over Q to `order` coefficients (t^0 .. t^{order-1}).
+[[nodiscard]] auto solve_variable_coeff_index1_dae(
+    const SeriesMatrix& A, const SeriesMatrix& B, const SeriesMatrix& C, const SeriesMatrix& D,
+    const std::vector<PowerSeries>& p, const std::vector<PowerSeries>& q,
+    const std::vector<Rational>& x0, std::size_t order) -> Result<DaeSolution>;
+
+// Solve a nonlinear semi-explicit index-1 DAE:
+//     x'(t) = f(x(t), y(t)),     0 = g(x(t), y(t)),     x(0) = x0, y(0) = y0
+// via exact Hensel lifting over Q. Requires consistent (x0, y0) with g(x0, y0) == 0 and
+// invertible algebraic Jacobian dg_dy0 = (dg/dy)(x0, y0).
+[[nodiscard]] auto solve_nonlinear_index1_dae(const DaeOperator& f, const DaeOperator& g,
+                                              const Matrix& dg_dy0,
+                                              const std::vector<Rational>& x0,
+                                              const std::vector<Rational>& y0, std::size_t order)
+    -> Result<DaeSolution>;
+
+// Solve a nonlinear Hessenberg index-2 DAE:
+//     x'(t) = f(x(t), y(t)),     0 = h(x(t)),     x(0) = x0, y(0) = y0
+// via exact Hensel lifting over Q. Requires consistent (x0, y0) with h(x0) == 0 and
+// d/dt h(x)(0) == 0, and invertible index-2 decoupling matrix
+// dh_dx0_df_dy0 = (dh/dx)(x0) * (df/dy)(x0, y0).
+[[nodiscard]] auto solve_nonlinear_index2_dae(const DaeOperator& f,
+                                              const DaeConstraintOperator& h,
+                                              const Matrix& dh_dx0_df_dy0,
+                                              const std::vector<Rational>& x0,
+                                              const std::vector<Rational>& y0, std::size_t order)
+    -> Result<DaeSolution>;
+
 }  // namespace nimblecas
 
 // ===========================================================================
@@ -1028,6 +1069,384 @@ auto solve_semiexplicit_dae(const Matrix& A, const Matrix& B, const Matrix& C, c
         out.y.push_back(std::move(sol->x[nd + i]));
     }
     return out;
+}
+
+namespace {
+
+auto validate_series_matrix(const SeriesMatrix& m, std::size_t rows, std::size_t cols,
+                            std::size_t order) -> Result<std::vector<std::vector<PowerSeries>>> {
+    if (m.size() != rows) {
+        return make_error<std::vector<std::vector<PowerSeries>>>(MathError::domain_error);
+    }
+    std::vector<std::vector<PowerSeries>> out(rows);
+    for (std::size_t i = 0; i < rows; ++i) {
+        if (m[i].size() != cols) {
+            return make_error<std::vector<std::vector<PowerSeries>>>(MathError::domain_error);
+        }
+        out[i].reserve(cols);
+        for (std::size_t j = 0; j < cols; ++j) {
+            auto rt = retruncate(m[i][j], order);
+            if (!rt) {
+                return make_error<std::vector<std::vector<PowerSeries>>>(rt.error());
+            }
+            out[i].push_back(std::move(*rt));
+        }
+    }
+    return out;
+}
+
+auto eval_series_vec_at(const SeriesVec& v, std::size_t k) -> std::vector<Rational> {
+    std::vector<Rational> out;
+    out.reserve(v.size());
+    for (const auto& s : v) {
+        out.push_back(s.coefficient(k));
+    }
+    return out;
+}
+
+auto mat_vec_mul_rat(const Matrix& m, const std::vector<Rational>& v) -> Result<std::vector<Rational>> {
+    if (m.cols() != v.size()) {
+        return make_error<std::vector<Rational>>(MathError::domain_error);
+    }
+    std::vector<Rational> out(m.rows(), Rational::from_int(0));
+    for (std::size_t i = 0; i < m.rows(); ++i) {
+        Rational acc = Rational::from_int(0);
+        for (std::size_t j = 0; j < m.cols(); ++j) {
+            auto prod = m.at(i, j).multiply(v[j]);
+            if (!prod) {
+                return make_error<std::vector<Rational>>(prod.error());
+            }
+            auto sum = acc.add(*prod);
+            if (!sum) {
+                return make_error<std::vector<Rational>>(sum.error());
+            }
+            acc = *sum;
+        }
+        out[i] = acc;
+    }
+    return out;
+}
+
+auto build_series_vec(const std::vector<std::vector<Rational>>& coeffs, std::size_t n,
+                      std::size_t order) -> Result<SeriesVec> {
+    SeriesVec out;
+    out.reserve(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        std::vector<Rational> c;
+        c.reserve(order);
+        for (std::size_t k = 0; k < order; ++k) {
+            c.push_back(coeffs[k][i]);
+        }
+        auto s = PowerSeries::from_coeffs(std::move(c), order);
+        if (!s) {
+            return make_error<SeriesVec>(s.error());
+        }
+        out.push_back(std::move(*s));
+    }
+    return out;
+}
+
+}  // namespace
+
+auto solve_variable_coeff_index1_dae(const SeriesMatrix& A, const SeriesMatrix& B,
+                                     const SeriesMatrix& C, const SeriesMatrix& D,
+                                     const std::vector<PowerSeries>& p,
+                                     const std::vector<PowerSeries>& q,
+                                     const std::vector<Rational>& x0, std::size_t order)
+    -> Result<DaeSolution> {
+    if (order == 0) {
+        return make_error<DaeSolution>(MathError::domain_error);
+    }
+    const std::size_t nd = x0.size();
+    const std::size_t na = q.size();
+    if (p.size() != nd) {
+        return make_error<DaeSolution>(MathError::domain_error);
+    }
+    auto Ar = validate_series_matrix(A, nd, nd, order);
+    auto Br = validate_series_matrix(B, nd, na, order);
+    auto Cr = validate_series_matrix(C, na, nd, order);
+    auto Dr = validate_series_matrix(D, na, na, order);
+    auto pr = retruncate_vec(p, order);
+    auto qr = retruncate_vec(q, order);
+    if (!Ar || !Br || !Cr || !Dr || !pr || !qr) {
+        return make_error<DaeSolution>(MathError::domain_error);
+    }
+
+    // D(0) must be invertible for index 1.
+    RatRows d0_rows(na, std::vector<Rational>(na, Rational::from_int(0)));
+    for (std::size_t i = 0; i < na; ++i) {
+        for (std::size_t j = 0; j < na; ++j) {
+            d0_rows[i][j] = (*Dr)[i][j].coefficient(0);
+        }
+    }
+    auto d0 = Matrix::from_rows(std::move(d0_rows));
+    if (!d0) {
+        return make_error<DaeSolution>(d0.error());
+    }
+    auto d0_inv = d0->inverse();
+    if (!d0_inv) {
+        return make_error<DaeSolution>(MathError::domain_error);
+    }
+
+    std::vector<std::vector<Rational>> x_coeffs(order,
+                                                std::vector<Rational>(nd, Rational::from_int(0)));
+    std::vector<std::vector<Rational>> y_coeffs(order,
+                                                std::vector<Rational>(na, Rational::from_int(0)));
+    x_coeffs[0] = x0;
+
+    auto solve_y_at = [&](std::size_t k) -> Result<void> {
+        std::vector<Rational> rhs(na, Rational::from_int(0));
+        for (std::size_t i = 0; i < na; ++i) {
+            Rational acc = (*qr)[i].coefficient(k);
+            for (std::size_t m = 0; m <= k; ++m) {
+                for (std::size_t j = 0; j < nd; ++j) {
+                    auto p_term = (*Cr)[i][j].coefficient(m).multiply(x_coeffs[k - m][j]);
+                    if (!p_term) return make_error<void>(p_term.error());
+                    auto s_term = acc.add(*p_term);
+                    if (!s_term) return make_error<void>(s_term.error());
+                    acc = *s_term;
+                }
+            }
+            for (std::size_t m = 1; m <= k; ++m) {
+                for (std::size_t j = 0; j < na; ++j) {
+                    auto p_term = (*Dr)[i][j].coefficient(m).multiply(y_coeffs[k - m][j]);
+                    if (!p_term) return make_error<void>(p_term.error());
+                    auto s_term = acc.add(*p_term);
+                    if (!s_term) return make_error<void>(s_term.error());
+                    acc = *s_term;
+                }
+            }
+            auto neg_acc = acc.negate();
+            if (!neg_acc) return make_error<void>(neg_acc.error());
+            rhs[i] = *neg_acc;
+        }
+        auto yk = mat_vec_mul_rat(*d0_inv, rhs);
+        if (!yk) return make_error<void>(yk.error());
+        y_coeffs[k] = std::move(*yk);
+        return {};
+    };
+
+    if (auto ok = solve_y_at(0); !ok) {
+        return make_error<DaeSolution>(ok.error());
+    }
+
+    for (std::size_t k = 0; k + 1 < order; ++k) {
+        auto inv_kp1 = Rational::make(1, static_cast<std::int64_t>(k + 1));
+        if (!inv_kp1) return make_error<DaeSolution>(inv_kp1.error());
+        for (std::size_t i = 0; i < nd; ++i) {
+            Rational acc = (*pr)[i].coefficient(k);
+            for (std::size_t m = 0; m <= k; ++m) {
+                for (std::size_t j = 0; j < nd; ++j) {
+                    auto p_term = (*Ar)[i][j].coefficient(m).multiply(x_coeffs[k - m][j]);
+                    if (!p_term) return make_error<DaeSolution>(p_term.error());
+                    auto s_term = acc.add(*p_term);
+                    if (!s_term) return make_error<DaeSolution>(s_term.error());
+                    acc = *s_term;
+                }
+                for (std::size_t j = 0; j < na; ++j) {
+                    auto p_term = (*Br)[i][j].coefficient(m).multiply(y_coeffs[k - m][j]);
+                    if (!p_term) return make_error<DaeSolution>(p_term.error());
+                    auto s_term = acc.add(*p_term);
+                    if (!s_term) return make_error<DaeSolution>(s_term.error());
+                    acc = *s_term;
+                }
+            }
+            auto next = acc.multiply(*inv_kp1);
+            if (!next) return make_error<DaeSolution>(next.error());
+            x_coeffs[k + 1][i] = *next;
+        }
+        if (auto ok = solve_y_at(k + 1); !ok) {
+            return make_error<DaeSolution>(ok.error());
+        }
+    }
+
+    auto x_out = build_series_vec(x_coeffs, nd, order);
+    auto y_out = build_series_vec(y_coeffs, na, order);
+    if (!x_out || !y_out) {
+        return make_error<DaeSolution>(MathError::domain_error);
+    }
+    return DaeSolution{std::move(*x_out), std::move(*y_out)};
+}
+
+auto solve_nonlinear_index1_dae(const DaeOperator& f, const DaeOperator& g, const Matrix& dg_dy0,
+                                const std::vector<Rational>& x0, const std::vector<Rational>& y0,
+                                std::size_t order) -> Result<DaeSolution> {
+    if (order == 0 || !f || !g) {
+        return make_error<DaeSolution>(MathError::domain_error);
+    }
+    const std::size_t nd = x0.size();
+    const std::size_t na = y0.size();
+    if (dg_dy0.rows() != na || dg_dy0.cols() != na) {
+        return make_error<DaeSolution>(MathError::domain_error);
+    }
+    auto d_inv = dg_dy0.inverse();
+    if (!d_inv) {
+        return make_error<DaeSolution>(MathError::domain_error);
+    }
+
+    std::vector<std::vector<Rational>> x_coeffs(order,
+                                                std::vector<Rational>(nd, Rational::from_int(0)));
+    std::vector<std::vector<Rational>> y_coeffs(order,
+                                                std::vector<Rational>(na, Rational::from_int(0)));
+    x_coeffs[0] = x0;
+    y_coeffs[0] = y0;
+
+    // Verify g(x0, y0)(0) == 0.
+    {
+        auto x_ser = build_series_vec(x_coeffs, nd, order);
+        auto y_ser = build_series_vec(y_coeffs, na, order);
+        if (!x_ser || !y_ser) return make_error<DaeSolution>(MathError::domain_error);
+        auto g0 = g(*x_ser, *y_ser);
+        if (!g0) return make_error<DaeSolution>(g0.error());
+        if (g0->size() != na || !all_zero(eval_series_vec_at(*g0, 0))) {
+            return make_error<DaeSolution>(MathError::domain_error);
+        }
+    }
+
+    for (std::size_t k = 0; k + 1 < order; ++k) {
+        auto x_ser = build_series_vec(x_coeffs, nd, order);
+        auto y_ser = build_series_vec(y_coeffs, na, order);
+        if (!x_ser || !y_ser) return make_error<DaeSolution>(MathError::domain_error);
+
+        auto fv = f(*x_ser, *y_ser);
+        if (!fv) return make_error<DaeSolution>(fv.error());
+        if (fv->size() != nd) return make_error<DaeSolution>(MathError::domain_error);
+
+        auto inv_kp1 = Rational::make(1, static_cast<std::int64_t>(k + 1));
+        if (!inv_kp1) return make_error<DaeSolution>(inv_kp1.error());
+        for (std::size_t i = 0; i < nd; ++i) {
+            auto nxt = (*fv)[i].coefficient(k).multiply(*inv_kp1);
+            if (!nxt) return make_error<DaeSolution>(nxt.error());
+            x_coeffs[k + 1][i] = *nxt;
+        }
+
+        // Hensel lift y_{k+1} from coeff_{k+1}(g(x_{<=k+1}, y_{<=k})) + D * y_{k+1} = 0.
+        auto x_next = build_series_vec(x_coeffs, nd, order);
+        if (!x_next) return make_error<DaeSolution>(x_next.error());
+        auto gv = g(*x_next, *y_ser);
+        if (!gv) return make_error<DaeSolution>(gv.error());
+        if (gv->size() != na) return make_error<DaeSolution>(MathError::domain_error);
+
+        std::vector<Rational> neg_r(na, Rational::from_int(0));
+        for (std::size_t i = 0; i < na; ++i) {
+            auto nr = (*gv)[i].coefficient(k + 1).negate();
+            if (!nr) return make_error<DaeSolution>(nr.error());
+            neg_r[i] = *nr;
+        }
+        auto y_next = mat_vec_mul_rat(*d_inv, neg_r);
+        if (!y_next) return make_error<DaeSolution>(y_next.error());
+        y_coeffs[k + 1] = std::move(*y_next);
+    }
+
+    auto x_out = build_series_vec(x_coeffs, nd, order);
+    auto y_out = build_series_vec(y_coeffs, na, order);
+    if (!x_out || !y_out) {
+        return make_error<DaeSolution>(MathError::domain_error);
+    }
+    return DaeSolution{std::move(*x_out), std::move(*y_out)};
+}
+
+auto solve_nonlinear_index2_dae(const DaeOperator& f, const DaeConstraintOperator& h,
+                                const Matrix& dh_dx0_df_dy0, const std::vector<Rational>& x0,
+                                const std::vector<Rational>& y0, std::size_t order)
+    -> Result<DaeSolution> {
+    if (order == 0 || !f || !h) {
+        return make_error<DaeSolution>(MathError::domain_error);
+    }
+    const std::size_t nd = x0.size();
+    const std::size_t na = y0.size();
+    if (dh_dx0_df_dy0.rows() != na || dh_dx0_df_dy0.cols() != na) {
+        return make_error<DaeSolution>(MathError::domain_error);
+    }
+    auto c_inv = dh_dx0_df_dy0.inverse();
+    if (!c_inv) {
+        return make_error<DaeSolution>(MathError::domain_error);
+    }
+
+    // Internal series order needs one extra term (order + 1) to read coeff_{k+2}(h(x)) when
+    // solving for y_{order-1} if order >= 2, though y_{order-1} only enters x_{order} if needed.
+    const std::size_t work_order = order + 1;
+    std::vector<std::vector<Rational>> x_coeffs(work_order,
+                                                std::vector<Rational>(nd, Rational::from_int(0)));
+    std::vector<std::vector<Rational>> y_coeffs(work_order,
+                                                std::vector<Rational>(na, Rational::from_int(0)));
+    x_coeffs[0] = x0;
+    y_coeffs[0] = y0;
+
+    // Verify h(x0) == 0 and first-derivative consistency coeff_1(h(x0 + f(x0, y0)*t)) == 0.
+    {
+        auto x_ser = build_series_vec(x_coeffs, nd, work_order);
+        auto y_ser = build_series_vec(y_coeffs, na, work_order);
+        if (!x_ser || !y_ser) return make_error<DaeSolution>(MathError::domain_error);
+        auto fv0 = f(*x_ser, *y_ser);
+        if (!fv0 || fv0->size() != nd) return make_error<DaeSolution>(MathError::domain_error);
+        for (std::size_t i = 0; i < nd; ++i) {
+            x_coeffs[1][i] = (*fv0)[i].coefficient(0);
+        }
+        auto x_chk = build_series_vec(x_coeffs, nd, work_order);
+        if (!x_chk) return make_error<DaeSolution>(MathError::domain_error);
+        auto hv0 = h(*x_chk);
+        if (!hv0 || hv0->size() != na) return make_error<DaeSolution>(MathError::domain_error);
+        if (!all_zero(eval_series_vec_at(*hv0, 0)) || !all_zero(eval_series_vec_at(*hv0, 1))) {
+            return make_error<DaeSolution>(MathError::domain_error);
+        }
+    }
+
+    for (std::size_t k = 0; k + 1 < order; ++k) {
+        auto x_ser = build_series_vec(x_coeffs, nd, work_order);
+        auto y_ser = build_series_vec(y_coeffs, na, work_order);
+        if (!x_ser || !y_ser) return make_error<DaeSolution>(MathError::domain_error);
+
+        // x_{k+1} = (1/(k+1)) * coeff_k(f(x_{<=k}, y_{<=k}))
+        auto fv = f(*x_ser, *y_ser);
+        if (!fv || fv->size() != nd) return make_error<DaeSolution>(MathError::domain_error);
+        auto inv_kp1 = Rational::make(1, static_cast<std::int64_t>(k + 1));
+        if (!inv_kp1) return make_error<DaeSolution>(inv_kp1.error());
+        for (std::size_t i = 0; i < nd; ++i) {
+            auto nxt = (*fv)[i].coefficient(k).multiply(*inv_kp1);
+            if (!nxt) return make_error<DaeSolution>(nxt.error());
+            x_coeffs[k + 1][i] = *nxt;
+        }
+
+        // Provisional x_{k+2}^{prov} = (1/(k+2)) * coeff_{k+1}(f(x_{<=k+1}, y_{<=k}))
+        auto x_prov_in = build_series_vec(x_coeffs, nd, work_order);
+        if (!x_prov_in) return make_error<DaeSolution>(x_prov_in.error());
+        auto fv_next = f(*x_prov_in, *y_ser);
+        if (!fv_next || fv_next->size() != nd) return make_error<DaeSolution>(MathError::domain_error);
+        const Rational neg_kp2 = Rational::from_int(-static_cast<std::int64_t>(k + 2));
+        auto inv_kp2 = Rational::make(1, static_cast<std::int64_t>(k + 2));
+        if (!inv_kp2) return make_error<DaeSolution>(inv_kp2.error());
+        for (std::size_t i = 0; i < nd; ++i) {
+            auto nxt2 = (*fv_next)[i].coefficient(k + 1).multiply(*inv_kp2);
+            if (!nxt2) return make_error<DaeSolution>(nxt2.error());
+            x_coeffs[k + 2][i] = *nxt2;
+        }
+
+        auto x_prov = build_series_vec(x_coeffs, nd, work_order);
+        if (!x_prov) return make_error<DaeSolution>(x_prov.error());
+        auto hv = h(*x_prov);
+        if (!hv || hv->size() != na) return make_error<DaeSolution>(MathError::domain_error);
+
+        // 0 = coeff_{k+2}(h(x_prov)) + (1/(k+2)) * (H_x * F_y) * y_{k+1}
+        std::vector<Rational> rhs(na, Rational::from_int(0));
+        for (std::size_t i = 0; i < na; ++i) {
+            auto scaled = (*hv)[i].coefficient(k + 2).multiply(neg_kp2);
+            if (!scaled) return make_error<DaeSolution>(scaled.error());
+            rhs[i] = *scaled;
+        }
+        auto y_next = mat_vec_mul_rat(*c_inv, rhs);
+        if (!y_next) return make_error<DaeSolution>(y_next.error());
+        y_coeffs[k + 1] = std::move(*y_next);
+        // Clear provisional x_{k+2} so the next iteration computes it with y_{k+1} included.
+        std::fill(x_coeffs[k + 2].begin(), x_coeffs[k + 2].end(), Rational::from_int(0));
+    }
+
+    auto x_out = build_series_vec(x_coeffs, nd, order);
+    auto y_out = build_series_vec(y_coeffs, na, order);
+    if (!x_out || !y_out) {
+        return make_error<DaeSolution>(MathError::domain_error);
+    }
+    return DaeSolution{std::move(*x_out), std::move(*y_out)};
 }
 
 }  // namespace nimblecas

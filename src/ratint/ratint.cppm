@@ -86,12 +86,12 @@ namespace {
 
 // --- Extended Euclid over Q[x]: cofactor of V' in V*S + V'*T = gcd(V, V') ----
 
-struct ExtGcd {
+struct RatintExtGcd {
     RationalPoly g;  // gcd(a, b) (not necessarily monic)
     RationalPoly t;  // s*a + t*b == g (only the b-cofactor t is needed here)
 };
 
-auto ext_gcd_t(const RationalPoly& a, const RationalPoly& b) -> Result<ExtGcd> {
+auto ext_gcd_t(const RationalPoly& a, const RationalPoly& b) -> Result<RatintExtGcd> {
     RationalPoly old_r = a;
     RationalPoly r = b;
     RationalPoly old_t;       // 0
@@ -99,23 +99,23 @@ auto ext_gcd_t(const RationalPoly& a, const RationalPoly& b) -> Result<ExtGcd> {
     while (!r.is_zero()) {
         auto dm = old_r.divide(r);
         if (!dm) {
-            return make_error<ExtGcd>(dm.error());
+            return make_error<RatintExtGcd>(dm.error());
         }
         const RationalPoly& q = dm->quotient;
         old_r = std::move(r);
         r = std::move(dm->remainder);  // = old_r - q*r
         auto qt = q.multiply(t);
         if (!qt) {
-            return make_error<ExtGcd>(qt.error());
+            return make_error<RatintExtGcd>(qt.error());
         }
         auto nt = old_t.subtract(*qt);
         if (!nt) {
-            return make_error<ExtGcd>(nt.error());
+            return make_error<RatintExtGcd>(nt.error());
         }
         old_t = std::move(t);
         t = std::move(*nt);
     }
-    return ExtGcd{.g = std::move(old_r), .t = std::move(old_t)};
+    return RatintExtGcd{.g = std::move(old_r), .t = std::move(old_t)};
 }
 
 // --- Rational-function accumulator (num/den in lowest terms) ------------------

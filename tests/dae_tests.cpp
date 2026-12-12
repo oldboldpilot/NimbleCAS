@@ -353,5 +353,91 @@ auto main() -> int {
                   expect_series(t, sol->x[0], exp_series, "x = e^t");
                   expect_series(t, sol->y[0], exp_series, "y = e^t");
               })
+        .test("variable_coeff_index1_dae_exact",
+              [](TestContext& t) {
+                  // x'(t) = (1 + t) y(t),  0 = x(t) - (1 + t) y(t),  x(0) = 1.
+                  // Exact solution: x(t) = e^t, y(t) = e^t / (1 + t).
+                  const std::size_t order = 5;
+                  const PowerSeries one = ser({ri(1)}, order);
+                  const PowerSeries one_plus_t = ser({ri(1), ri(1)}, order);
+                  const PowerSeries neg_one_plus_t = ser({ri(-1), ri(-1)}, order);
+                  const PowerSeries zero = ser({ri(0)}, order);
+                  auto sol = nimblecas::solve_variable_coeff_index1_dae(
+                      {{zero}}, {{one_plus_t}}, {{one}}, {{neg_one_plus_t}}, {zero}, {zero},
+                      {ri(1)}, order);
+                  t.expect(sol.has_value(), "variable-coeff index-1 DAE solves");
+                  if (!sol) return;
+                  expect_series(t, sol->x[0], {ri(1), ri(1), rat(1, 2), rat(1, 6), rat(1, 24)},
+                                "x = e^t");
+                  expect_series(t, sol->y[0], {ri(1), ri(0), rat(1, 2), rat(-1, 3), rat(3, 8)},
+                                "y = e^t / (1 + t)");
+              })
+        .test("nonlinear_index1_dae_hensel_exact",
+              [](TestContext& t) {
+                  // x'(t) = y(t),  0 = x(t)^2 - y(t),  x(0) = 1, y(0) = 1.
+                  // Exact solution: x(t) = 1/(1-t), y(t) = 1/(1-t)^2.
+                  const std::size_t order = 6;
+                  auto f = [](const std::vector<PowerSeries>& /*x*/,
+                              const std::vector<PowerSeries>& y) -> nimblecas::Result<std::vector<PowerSeries>> {
+                      return y;
+                  };
+                  auto g = [](const std::vector<PowerSeries>& x,
+                              const std::vector<PowerSeries>& y) -> nimblecas::Result<std::vector<PowerSeries>> {
+                      auto x2 = x[0].multiply(x[0]);
+                      if (!x2) return nimblecas::make_error<std::vector<PowerSeries>>(x2.error());
+                      auto res = x2->subtract(y[0]);
+                      if (!res) return nimblecas::make_error<std::vector<PowerSeries>>(res.error());
+                      return std::vector<PowerSeries>{*res};
+                  };
+                  auto sol = nimblecas::solve_nonlinear_index1_dae(
+                      f, g, mat({{ri(-1)}}), {ri(1)}, {ri(1)}, order);
+                  t.expect(sol.has_value(), "nonlinear index-1 DAE solves");
+                  if (!sol) return;
+                  expect_series(t, sol->x[0], {ri(1), ri(1), ri(1), ri(1), ri(1), ri(1)},
+                                "x = 1/(1-t)");
+                  expect_series(t, sol->y[0], {ri(1), ri(2), ri(3), ri(4), ri(5), ri(6)},
+                                "y = 1/(1-t)^2");
+                  auto bad = nimblecas::solve_nonlinear_index1_dae(
+                      f, g, mat({{ri(-1)}}), {ri(1)}, {ri(2)}, order);
+                  t.expect(!bad.has_value() && bad.error() == nimblecas::MathError::domain_error,
+                           "inconsistent (x0,y0) rejected with domain_error");
+              })
+        .test("nonlinear_index2_hessenberg_dae_exact",
+              [](TestContext& t) {
+                  // x1' = x2,  x2' = x1 + y,  0 = x1^2 + x2^2 - 1,  x0 = [0, 1], y0 = 0.
+                  // (dh/dx)(x0) * (df/dy)(x0,y0) = [0, 2] * [0; 1] = [2].
+                  // Exact solution: x1 = sin(t), x2 = cos(t), y = -2 sin(t).
+                  const std::size_t order = 6;
+                  auto f = [](const std::vector<PowerSeries>& x,
+                              const std::vector<PowerSeries>& y) -> nimblecas::Result<std::vector<PowerSeries>> {
+                      auto rhs2 = x[0].add(y[0]);
+                      if (!rhs2) return nimblecas::make_error<std::vector<PowerSeries>>(rhs2.error());
+                      return std::vector<PowerSeries>{x[1], *rhs2};
+                  };
+                  auto h = [](const std::vector<PowerSeries>& x)
+                      -> nimblecas::Result<std::vector<PowerSeries>> {
+                      auto x1_2 = x[0].multiply(x[0]);
+                      auto x2_2 = x[1].multiply(x[1]);
+                      auto one = PowerSeries::from_coeffs({ri(1)}, x[0].order());
+                      if (!x1_2 || !x2_2 || !one) {
+                          return nimblecas::make_error<std::vector<PowerSeries>>(nimblecas::MathError::domain_error);
+                      }
+                      auto sum = x1_2->add(*x2_2);
+                      if (!sum) return nimblecas::make_error<std::vector<PowerSeries>>(sum.error());
+                      auto res = sum->subtract(*one);
+                      if (!res) return nimblecas::make_error<std::vector<PowerSeries>>(res.error());
+                      return std::vector<PowerSeries>{*res};
+                  };
+                  auto sol = nimblecas::solve_nonlinear_index2_dae(
+                      f, h, mat({{ri(2)}}), {ri(0), ri(1)}, {ri(0)}, order);
+                  t.expect(sol.has_value(), "nonlinear Hessenberg index-2 DAE solves");
+                  if (!sol) return;
+                  expect_series(t, sol->x[0], {ri(0), ri(1), ri(0), rat(-1, 6), ri(0), rat(1, 120)},
+                                "x1 = sin(t)");
+                  expect_series(t, sol->x[1], {ri(1), ri(0), rat(-1, 2), ri(0), rat(1, 24), ri(0)},
+                                "x2 = cos(t)");
+                  expect_series(t, sol->y[0], {ri(0), ri(-2), ri(0), rat(1, 3), ri(0), rat(-1, 60)},
+                                "y = -2 sin(t)");
+              })
         .run();
 }

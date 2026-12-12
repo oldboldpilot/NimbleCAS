@@ -51,6 +51,17 @@ public:
     [[nodiscard]] auto eval_batch(std::span<const std::span<const double>> var_columns) const
         -> Result<std::vector<double>>;
 
+    // Partitioned multi-worker batch evaluation (bit-identical to eval_batch).
+    [[nodiscard]] auto eval_batch_partitioned(
+        std::span<const std::span<const double>> var_columns, std::size_t num_workers) const
+        -> Result<std::vector<double>>;
+
+    // Ahead-of-time CUDA and Triton kernel emission from the Flat Polish bytecode.
+    [[nodiscard]] auto to_cuda_source(std::string_view kernel_name = "nimblecas_jit_eval") const
+        -> Result<std::string>;
+    [[nodiscard]] auto to_triton_source(std::string_view kernel_name = "nimblecas_jit_eval") const
+        -> Result<std::string>;
+
     [[nodiscard]] auto instruction_count() const noexcept -> std::size_t {
         return code_.size();
     }
@@ -267,6 +278,189 @@ auto FlatPolishProgram::eval_batch(std::span<const std::span<const double>> var_
         out[i] = *val;
     }
     return out;
+}
+
+auto FlatPolishProgram::eval_batch_partitioned(
+    std::span<const std::span<const double>> var_columns, std::size_t num_workers) const
+    -> Result<std::vector<double>> {
+    if (num_workers == 0) {
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
+    if (var_columns.size() != arity_) {
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
+    if (arity_ == 0) {
+        return eval_batch(var_columns);
+    }
+    const std::size_t n = var_columns[0].size();
+    for (const auto& col : var_columns) {
+        if (col.size() != n) return make_error<std::vector<double>>(MathError::domain_error);
+    }
+    if (n == 0) return std::vector<double>{};
+
+    const std::size_t workers = std::min(num_workers, n);
+    std::vector<double> out(n, 0.0);
+    std::vector<std::optional<MathError>> errors(workers);
+
+    auto run_shard = [&](std::size_t w, std::size_t begin, std::size_t end) {
+        std::vector<double> row(arity_, 0.0);
+        for (std::size_t i = begin; i < end; ++i) {
+            for (std::size_t v = 0; v < arity_; ++v) row[v] = var_columns[v][i];
+            auto val = eval(row);
+            if (!val) {
+                errors[w] = val.error();
+                return;
+            }
+            out[i] = *val;
+        }
+    };
+
+#ifdef __EMSCRIPTEN__
+    for (std::size_t w = 0; w < workers; ++w) {
+        const std::size_t begin = (w * n) / workers;
+        const std::size_t end = ((w + 1) * n) / workers;
+        run_shard(w, begin, end);
+    }
+#else
+    if (workers <= 1) {
+        run_shard(0, 0, n);
+    } else {
+        std::vector<std::jthread> pool;
+        pool.reserve(workers);
+        for (std::size_t w = 0; w < workers; ++w) {
+            const std::size_t begin = (w * n) / workers;
+            const std::size_t end = ((w + 1) * n) / workers;
+            pool.emplace_back([&, w, begin, end]() { run_shard(w, begin, end); });
+        }
+    }
+#endif
+
+    for (const auto& err : errors) {
+        if (err.has_value()) {
+            return make_error<std::vector<double>>(*err);
+        }
+    }
+    return out;
+}
+
+auto FlatPolishProgram::to_cuda_source(std::string_view kernel_name) const -> Result<std::string> {
+    if (kernel_name.empty()) return make_error<std::string>(MathError::domain_error);
+    std::string s;
+    s += "#include <math.h>\n#include <stddef.h>\n\n";
+    s += "extern \"C\" __global__ void ";
+    s += kernel_name;
+    s += "(const double* const* vars, double* out, size_t n) {\n";
+    s += "    size_t idx = blockIdx.x * blockDim.x + threadIdx.x;\n";
+    s += "    if (idx >= n) return;\n";
+    s += "    double sp[64];\n    int top = 0;\n";
+    for (const auto& instr : code_) {
+        switch (instr.op) {
+            case PolishOp::push_const:
+                s += std::format("    sp[top++] = {:.17g};\n", constants_[instr.operand]);
+                break;
+            case PolishOp::load_var:
+                s += std::format("    sp[top++] = vars[{}][idx];\n", instr.operand);
+                break;
+            case PolishOp::add:
+                s += "    { double b = sp[--top]; sp[top - 1] += b; }\n";
+                break;
+            case PolishOp::mul:
+                s += "    { double b = sp[--top]; sp[top - 1] *= b; }\n";
+                break;
+            case PolishOp::pow:
+                s += "    { double b = sp[--top]; sp[top - 1] = pow(sp[top - 1], b); }\n";
+                break;
+            case PolishOp::fn_sin: s += "    sp[top - 1] = sin(sp[top - 1]);\n"; break;
+            case PolishOp::fn_cos: s += "    sp[top - 1] = cos(sp[top - 1]);\n"; break;
+            case PolishOp::fn_tan: s += "    sp[top - 1] = tan(sp[top - 1]);\n"; break;
+            case PolishOp::fn_exp: s += "    sp[top - 1] = exp(sp[top - 1]);\n"; break;
+            case PolishOp::fn_ln:  s += "    sp[top - 1] = log(sp[top - 1]);\n"; break;
+            case PolishOp::fn_sqrt: s += "    sp[top - 1] = sqrt(sp[top - 1]);\n"; break;
+            case PolishOp::fn_abs: s += "    sp[top - 1] = fabs(sp[top - 1]);\n"; break;
+            case PolishOp::fn_sinh: s += "    sp[top - 1] = sinh(sp[top - 1]);\n"; break;
+            case PolishOp::fn_cosh: s += "    sp[top - 1] = cosh(sp[top - 1]);\n"; break;
+            case PolishOp::fn_tanh: s += "    sp[top - 1] = tanh(sp[top - 1]);\n"; break;
+        }
+    }
+    s += "    out[idx] = sp[0];\n}\n";
+    return s;
+}
+
+auto FlatPolishProgram::to_triton_source(std::string_view kernel_name) const -> Result<std::string> {
+    if (kernel_name.empty()) return make_error<std::string>(MathError::domain_error);
+    std::string s;
+    s += "import triton\nimport triton.language as tl\n\n";
+    s += "@triton.jit\ndef ";
+    s += kernel_name;
+    s += "(";
+    for (std::size_t i = 0; i < arity_; ++i) {
+        s += std::format("v{}_ptr, ", i);
+    }
+    s += "out_ptr, n_elements, BLOCK_SIZE: tl.constexpr):\n";
+    s += "    pid = tl.program_id(0)\n";
+    s += "    offs = pid * BLOCK_SIZE + tl.arange(0, BLOCK_SIZE)\n";
+    s += "    mask = offs < n_elements\n";
+    std::vector<std::string> stack;
+    std::size_t tmp_id = 0;
+    for (const auto& instr : code_) {
+        switch (instr.op) {
+            case PolishOp::push_const: {
+                auto name = std::format("t{}", tmp_id++);
+                s += std::format("    {} = tl.full([BLOCK_SIZE], {:.17g}, tl.float64)\n",
+                                 name, constants_[instr.operand]);
+                stack.push_back(std::move(name));
+                break;
+            }
+            case PolishOp::load_var: {
+                auto name = std::format("t{}", tmp_id++);
+                s += std::format("    {} = tl.load(v{}_ptr + offs, mask=mask, other=0.0)\n",
+                                 name, instr.operand);
+                stack.push_back(std::move(name));
+                break;
+            }
+            case PolishOp::add:
+            case PolishOp::mul:
+            case PolishOp::pow: {
+                auto b = std::move(stack.back()); stack.pop_back();
+                auto a = std::move(stack.back()); stack.pop_back();
+                auto name = std::format("t{}", tmp_id++);
+                if (instr.op == PolishOp::add) {
+                    s += std::format("    {} = {} + {}\n", name, a, b);
+                } else if (instr.op == PolishOp::mul) {
+                    s += std::format("    {} = {} * {}\n", name, a, b);
+                } else {
+                    s += std::format("    {} = tl.math.pow({}, {})\n", name, a, b);
+                }
+                stack.push_back(std::move(name));
+                break;
+            }
+            default: {
+                auto a = std::move(stack.back()); stack.pop_back();
+                auto name = std::format("t{}", tmp_id++);
+                std::string fn = "tl.sin";
+                switch (instr.op) {
+                    case PolishOp::fn_sin: fn = "tl.sin"; break;
+                    case PolishOp::fn_cos: fn = "tl.cos"; break;
+                    case PolishOp::fn_tan: fn = "tl.math.tan"; break;
+                    case PolishOp::fn_exp: fn = "tl.exp"; break;
+                    case PolishOp::fn_ln: fn = "tl.log"; break;
+                    case PolishOp::fn_sqrt: fn = "tl.sqrt"; break;
+                    case PolishOp::fn_abs: fn = "tl.abs"; break;
+                    case PolishOp::fn_sinh: fn = "tl.math.sinh"; break;
+                    case PolishOp::fn_cosh: fn = "tl.math.cosh"; break;
+                    case PolishOp::fn_tanh: fn = "tl.math.tanh"; break;
+                    default: break;
+                }
+                s += std::format("    {} = {}({})\n", name, fn, a);
+                stack.push_back(std::move(name));
+                break;
+            }
+        }
+    }
+    if (!stack.empty()) {
+        s += std::format("    tl.store(out_ptr + offs, {}, mask=mask)\n", stack.back());
+    }
+    return s;
 }
 
 }  // namespace nimblecas::jit

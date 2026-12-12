@@ -51,24 +51,78 @@ if [[ ! -f std.pcm ]]; then
 fi
 em++ "${F[@]}" -fmodule-file=std=std.pcm -c std.pcm -o std.o
 
-# 2. Each CAS module in dependency order: source -> BMI (.pcm) -> object (.o), passing every
-#    already-built module-file (over-providing is harmless; the importer uses what it needs).
-MODS=(core parallel simd bigint bigrational polynomial ratpoly pfd matrix roots numeric matdecomp bandsolve eigen
-      special complex combinatorics orthopoly stats filter mvpoly fft wavelets kalman dsp
-      symbolic cache simplify expand diff series limits vectorcalc latex reader evalnum ztransform jit)
-MF=(-fmodule-file=std=std.pcm)
+# 2. Compute exact topological order and per-module transitive dependencies of all
+#    WASM-compatible CAS modules (excluding only OS/hardware/external-runtime modules).
+readarray -t MOD_LINES < <(python3 - "$REPO/src" <<'PY'
+import pathlib, re, sys
+src = pathlib.Path(sys.argv[1])
+mods = {}
+for p in sorted(src.glob("*/*.cppm")):
+    if p.parent.name != p.stem:
+        continue
+    txt = p.read_text(encoding="utf-8", errors="ignore")
+    deps = re.findall(r"^import\s+nimblecas\.([a-zA-Z0-9_]+)\s*;", txt, re.M)
+    mods[p.parent.name] = [d for d in deps if d != p.parent.name]
+exclude = {"gpu", "bindings", "plugin", "plugins", "ports", "wasm", "memo_postgres", "taskdag_sgee", "testing", "webkernel", "marketdata"}
+changed = True
+while changed:
+    changed = False
+    for m, ds in list(mods.items()):
+        if m not in exclude and any(d in exclude for d in ds):
+            exclude.add(m)
+            changed = True
+order, visited = [], set()
+def visit(m):
+    if m in visited or m in exclude or m not in mods:
+        return
+    visited.add(m)
+    for d in mods[m]:
+        visit(d)
+    order.append(m)
+for m in sorted(mods):
+    visit(m)
+tdeps = {}
+def get_tdeps(m):
+    if m in tdeps:
+        return tdeps[m]
+    s = []
+    seen = set()
+    for d in mods[m]:
+        for td in get_tdeps(d) + [d]:
+            if td not in seen:
+                seen.add(td)
+                s.append(td)
+    tdeps[m] = s
+    return s
+for m in order:
+    print(f"{m}:{','.join(get_tdeps(m))}")
+PY
+)
+echo "[wasm] compiling ${#MOD_LINES[@]} CAS modules"
+MF_ALL=(-fmodule-file=std=std.pcm)
 OBJS=(std.o)
-for m in "${MODS[@]}"; do
-  echo "[wasm] module $m"
-  em++ "${F[@]}" "${MF[@]}" --precompile -x c++-module "$REPO/src/$m/$m.cppm" -o "$m.pcm"
-  em++ "${F[@]}" "${MF[@]}" -fmodule-file="nimblecas.$m=$m.pcm" -c "$m.pcm" -o "$m.o"
-  MF+=(-fmodule-file="nimblecas.$m=$m.pcm")
+for line in "${MOD_LINES[@]}"; do
+  m="${line%%:*}"
+  deps_csv="${line#*:}"
+  if [[ ! -f "$m.pcm" || ! -f "$m.o" || "$REPO/src/$m/$m.cppm" -nt "$m.pcm" ]]; then
+    echo "[wasm] module $m"
+    MF=(-fmodule-file=std=std.pcm)
+    if [[ -n "$deps_csv" ]]; then
+      IFS=',' read -ra DEPS <<< "$deps_csv"
+      for d in "${DEPS[@]}"; do
+        MF+=(-fmodule-file="nimblecas.$d=$d.pcm")
+      done
+    fi
+    em++ "${F[@]}" "${MF[@]}" --precompile -x c++-module "$REPO/src/$m/$m.cppm" -o "$m.pcm"
+    em++ "${F[@]}" "${MF[@]}" -fmodule-file="nimblecas.$m=$m.pcm" -c "$m.pcm" -o "$m.o"
+  fi
+  MF_ALL+=(-fmodule-file="nimblecas.$m=$m.pcm")
   OBJS+=("$m.o")
 done
 
 # 3. The entry TU (imports the modules, exposes the C ABI).
 echo "[wasm] entry wasm_entry.cpp"
-em++ "${F[@]}" "${MF[@]}" -c "$REPO/src/wasm/wasm_entry.cpp" -o wasm_entry.o
+em++ "${F[@]}" "${MF_ALL[@]}" -c "$REPO/src/wasm/wasm_entry.cpp" -o wasm_entry.o
 OBJS+=(wasm_entry.o)
 
 # 4. Link to an ES6 module nimblecas.js + nimblecas.wasm with the eval ABI exported.

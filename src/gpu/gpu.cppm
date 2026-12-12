@@ -33,6 +33,36 @@ export namespace nimblecas::gpu {
 // Whether at least one GPU is available for computation.
 [[nodiscard]] auto available() -> bool { return device_count() > 0; }
 
+// Whether multiple GPUs are available for device-sharded execution.
+[[nodiscard]] auto multi_gpu_available() -> bool { return device_count() > 1; }
+
+struct DeviceShard {
+    int device_id{0};
+    std::size_t begin{0};
+    std::size_t end{0};
+};
+
+// Partition `total_items` contiguously across available GPU devices (or 1 host shard if
+// device_count() == 0, bounded by `max_devices` when > 0).
+[[nodiscard]] auto partition_across_devices(std::size_t total_items, int max_devices = 0)
+    -> Result<std::vector<DeviceShard>> {
+    if (max_devices < 0) {
+        return make_error<std::vector<DeviceShard>>(MathError::domain_error);
+    }
+    const int hw = std::max(1, device_count());
+    const int n_dev = max_devices > 0 ? std::min(hw, max_devices) : hw;
+    const auto nd = static_cast<std::size_t>(n_dev);
+    const std::size_t shards = std::min(nd, std::max<std::size_t>(1, total_items));
+    std::vector<DeviceShard> out;
+    out.reserve(shards);
+    for (std::size_t d = 0; d < shards; ++d) {
+        const std::size_t begin = (d * total_items) / shards;
+        const std::size_t end = ((d + 1) * total_items) / shards;
+        out.push_back(DeviceShard{static_cast<int>(d), begin, end});
+    }
+    return out;
+}
+
 // Maximum FFT length the GPU kernel supports (must match kMaxFftLen in gpu_kernels.cu): each
 // signal's 2*n interleaved doubles must fit one block's dynamic shared-memory tile.
 inline constexpr int kGpuFftMaxLen = 2048;

@@ -63,5 +63,35 @@ auto main() -> int {
                   t.expect(!unbound.has_value() && unbound.error() == MathError::domain_error,
                            "unbound symbol -> domain_error");
               })
+        .test("partitioned_batch_and_gpu_code_emission",
+              [](TestContext& t) {
+                  const Expr x = Expr::symbol("x");
+                  const Expr y = Expr::symbol("y");
+                  const Expr f = Expr::sum({Expr::apply("cos", {x}), Expr::product({x, y})});
+                  const std::array<std::string_view, 2> vars{"x", "y"};
+                  auto prog = FlatPolishProgram::compile(f, vars).value();
+
+                  std::vector<double> cx(64);
+                  std::vector<double> cy(64);
+                  for (std::size_t i = 0; i < 64; ++i) {
+                      cx[i] = 0.1 * static_cast<double>(i);
+                      cy[i] = -0.25 * static_cast<double>(i);
+                  }
+                  const std::array<std::span<const double>, 2> cols{cx, cy};
+                  auto ref = prog.eval_batch(cols).value();
+                  auto part = prog.eval_batch_partitioned(cols, 4).value();
+                  t.expect(ref == part, "partitioned batch is bit-identical to serial eval_batch");
+
+                  auto cuda = prog.to_cuda_source("eval_f");
+                  t.expect(cuda.has_value() &&
+                               cuda->find("__global__ void eval_f") != std::string::npos &&
+                               cuda->find("cos(") != std::string::npos,
+                           "emits CUDA kernel source");
+                  auto triton = prog.to_triton_source("eval_f_triton");
+                  t.expect(triton.has_value() &&
+                               triton->find("@triton.jit") != std::string::npos &&
+                               triton->find("tl.cos(") != std::string::npos,
+                           "emits Triton kernel source");
+              })
         .run();
 }

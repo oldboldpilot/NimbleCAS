@@ -455,5 +455,48 @@ auto main() -> int {
                   auto bad = nimblecas::schrodinger_free_particle(ipoly({0, 0, 1}), 0);
                   t.expect(bad.error() == MathError::domain_error, "order 0 is domain_error");
               })
+        .test("poisson_robin_1d_exact_and_neumann_guard",
+              [](TestContext& t) {
+                  // u'' = 2 on [0, 1] with u(0)+u'(0)=1, u'(1)=3 => u(x) = x^2 + x.
+                  auto sol = nimblecas::solve_poisson_robin_1d(
+                      ipoly({2}), rat(0, 1), rat(1, 1), rat(1, 1), rat(1, 1),
+                      rat(1, 1), rat(0, 1), rat(1, 1), rat(3, 1));
+                  t.expect(sol.has_value(), "Robin BVP solves");
+                  if (sol) {
+                      t.expect(sol->is_equal(ipoly({0, 1, 1})), "u(x) = x + x^2");
+                  }
+                  // Pure Neumann (a0 = b0 = 0) has singular boundary matrix -> domain_error.
+                  auto sing = nimblecas::solve_poisson_robin_1d(
+                      ipoly({2}), rat(0, 1), rat(0, 1), rat(1, 1), rat(1, 1),
+                      rat(1, 1), rat(0, 1), rat(1, 1), rat(3, 1));
+                  t.expect(!sing.has_value() && sing.error() == MathError::domain_error,
+                           "pure Neumann singular matrix rejected");
+              })
+        .test("fisher_kpp_exact_series",
+              [](TestContext& t) {
+                  // u_t = u_xx + u(1 - u), phi = x:
+                  //   c_0 = x
+                  //   c_1 = x - x^2
+                  //   c_2 = -1 + (1/2)x - (3/2)x^2 + x^3
+                  auto c = nimblecas::fisher_kpp(rat(1, 1), rat(1, 1), ipoly({0, 1}), 2).value();
+                  t.expect_eq(c.size(), std::size_t{3}, "returns c_0..c_2");
+                  t.expect(c[0].is_equal(ipoly({0, 1})), "c_0 = x");
+                  t.expect(c[1].is_equal(ipoly({0, 1, -1})), "c_1 = x - x^2");
+                  t.expect(c[2].is_equal(RationalPoly::from_coeffs(
+                               {rat(-1, 1), rat(1, 2), rat(-3, 2), rat(1, 1)})),
+                           "c_2 = -1 + x/2 - 3x^2/2 + x^3");
+              })
+        .test("klein_gordon_cubic_exact_series",
+              [](TestContext& t) {
+                  // u_tt = u_xx - u - u^3, phi = 1, psi = 0 => 1 - t^2 + t^4/3.
+                  auto c = nimblecas::klein_gordon_cubic(
+                      rat(1, 1), rat(1, 1), rat(1, 1), ipoly({1}), RationalPoly{}, 4).value();
+                  t.expect_eq(c.size(), std::size_t{5}, "returns c_0..c_4");
+                  t.expect(c[0].is_equal(ipoly({1})), "c_0 = 1");
+                  t.expect(c[1].is_zero(), "c_1 = 0");
+                  t.expect(c[2].is_equal(ipoly({-1})), "c_2 = -1");
+                  t.expect(c[3].is_zero(), "c_3 = 0");
+                  t.expect(c[4].is_equal(RationalPoly::from_coeffs({rat(1, 3)})), "c_4 = 1/3");
+              })
         .run();
 }
