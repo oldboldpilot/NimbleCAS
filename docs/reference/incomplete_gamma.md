@@ -55,13 +55,17 @@ Where the function cannot reach the bits it needs, it refuses rather than give a
 
 ## Example
 
-From `tests/incomplete_gamma_tests.cpp`: `lower_incomplete_gamma({0.5, 0.0}, {2.0, 0.0})` is 1.691806732945198337. The test checks it to a relative error of 4e-16. The same test file checks that `incomplete_gamma_star(-2.0, 3.0)` is exactly 9, since gamma*(-n, z) = z^n.
+From `tests/incomplete_gamma_tests.cpp` (function `gamma`): the test checks `lower_incomplete_gamma({0.5, 0.0}, {2.0, 0.0})`
+against 1.691806732945198337 to a relative error of 4e-16 of the modulus.
 
 ```cpp
-import nimblecas.core;
-import nimblecas.incomplete_gamma;
+near(t, lower_incomplete_gamma({0.5, 0.0}, {2.0, 0.0}), 1.691806732945198337, "lower_incomplete_gamma");
+```
 
-auto g = nimblecas::lower_incomplete_gamma({0.5, 0.0}, {2.0, 0.0});  // Result<std::complex<double>>
+The value is 1.691806732945198337. The test `special_values` also checks that `incomplete_gamma_star(-2.0, 3.0)` is exactly 9, since gamma*(-n, z) = z^n:
+
+```cpp
+t.expect(incomplete_gamma_star(-2.0, 3.0) == Complex{9.0} && incomplete_gamma_star(0.0, 7.0) == Complex{1.0}, "gamma*(-n, z) = z^n");
 ```
 
 ## Tests
