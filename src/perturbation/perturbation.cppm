@@ -86,9 +86,11 @@ using SeriesOperator = std::function<Result<PowerSeries>(const PowerSeries&)>;
 // partial sums, is the exact operator). All components must share the same order; the
 // returned polynomials share that order. Exact for polynomial nonlinearities.
 //
-// Failure modes (MathError::domain_error): empty component list, an empty operator, or
-// components of differing order; f preserving order is required (else domain_error). Any
-// error raised by N is propagated.
+// This holds for components graded as ADM grades them: u_i has no term but x^i.
+//
+// Failure modes (MathError::domain_error): empty component list, an empty operator,
+// components of differing order or not graded so; f preserving order is required (else
+// domain_error). Any error raised by N is propagated.
 [[nodiscard]] auto adomian_polynomials(const SeriesOperator& N,
                                        const std::vector<PowerSeries>& components)
     -> Result<std::vector<PowerSeries>>;
@@ -96,7 +98,8 @@ using SeriesOperator = std::function<Result<PowerSeries>(const PowerSeries&)>;
 // ADM solution of u' = f(u), u(0) = u0, as a power series with `order` coefficients
 // (terms x^0..x^{order-1}). u_0 = u0; u_{n+1} = L^{-1}[A_n] with A_n the Adomian
 // polynomials of the components so far; the result is Σ u_n. This is the exact Taylor
-// polynomial of the solution to the requested order. order == 0 is a domain_error.
+// polynomial of the solution to the requested order. order == 0 is a domain_error, an order
+// above 512 not_implemented.
 [[nodiscard]] auto adm_solve(const SeriesOperator& f, Rational u0, std::size_t order)
     -> Result<PowerSeries>;
 
@@ -111,6 +114,11 @@ using SeriesOperator = std::function<Result<PowerSeries>(const PowerSeries&)>;
 // u_m = χ_m u_{m−1} + ħ L^{-1}[R_m], R_m = u_{m−1}' − A_{m−1}, χ_m = 0 (m=1) else 1; the
 // result is Σ u_m to `order` coefficients. ħ = −1 recovers HPM/ADM exactly. ħ is the
 // extra degree of freedom HAM adds over HPM. order == 0 is a domain_error.
+//
+// A_{m-1} is the coefficient of q^{m-1} in f(u_0 + q u_1 + q^2 u_2 + ...). For hbar != -1
+// the components are not single powers of x, so it is built from the Taylor series of f
+// about u0, which needs f to be a function of u alone: an operator that does not agree with
+// that series is not_implemented, as is an order above 32 (above 512 for hbar = -1).
 [[nodiscard]] auto ham_solve(const SeriesOperator& f, Rational u0, Rational hbar, std::size_t order)
     -> Result<PowerSeries>;
 
@@ -144,6 +152,10 @@ auto sum_components(const std::vector<PowerSeries>& comps, std::size_t order)
     return s;
 }
 
+// The work of a solve grows as order^3, and of the graded products as order^5.
+constexpr std::size_t max_order = 512;
+constexpr std::size_t max_graded_order = 32;
+
 // The homogeneous monomial c * x^degree in the order-`order` ring (0 when degree >= order).
 auto homogeneous_monomial(const Rational& c, std::size_t degree, std::size_t order)
     -> Result<PowerSeries> {
@@ -163,6 +175,14 @@ auto adomian_polynomials(const SeriesOperator& N, const std::vector<PowerSeries>
         return make_error<Polys>(MathError::domain_error);
     }
     const std::size_t order = components.front().order();
+    for (std::size_t i = 0; i < components.size(); ++i) {
+        const auto& c = components.at(i);
+        for (std::size_t k = 0; k < c.order(); ++k) {
+            if (k != i && !c.coefficient(k).is_zero()) {
+                return make_error<Polys>(MathError::domain_error);
+            }
+        }
+    }
 
     // Partial sum P = Σ u_i. Components of index > m are of degree > m and so do not
     // affect [x^m]; projecting N of the full sum is exact for every A_m with m <= k.
@@ -210,6 +230,9 @@ auto graded_series_solve(const SeriesOperator& f, const Rational& u0, std::size_
     if (order == 0 || !f) {
         return make_error<PowerSeries>(MathError::domain_error);
     }
+    if (order > max_order) {
+        return make_error<PowerSeries>(MathError::not_implemented);
+    }
     const std::size_t n = order;
     auto p0 = PowerSeries::constant(u0, n);  // running partial sum P = u_0
     if (!p0) {
@@ -256,16 +279,125 @@ auto hpm_solve(const SeriesOperator& f, Rational u0, std::size_t order) -> Resul
     return graded_series_solve(f, u0, order);
 }
 
+namespace {
+
+// f(v) rebuilt from taylor = f(u0 + x), by Horner in v - u0.
+[[nodiscard]] auto from_taylor(const PowerSeries& taylor, const PowerSeries& shift)
+    -> Result<PowerSeries> {
+    Result<PowerSeries> acc = PowerSeries::zero(taylor.order());
+    for (std::size_t r = taylor.order(); r-- > 0;) {
+        acc = acc.and_then([&](const PowerSeries& a) { return a.multiply(shift); })
+                  .and_then([&](const PowerSeries& a) {
+                      return PowerSeries::constant(taylor.coefficient(r), taylor.order())
+                          .and_then([&](const PowerSeries& c) { return a.add(c); });
+                  });
+    }
+    return acc;
+}
+
+// HAM with the q-graded Adomian terms. power[r][n] is the coefficient of q^n in W^r, where
+// W = q u_1 + q^2 u_2 + ..., so A_n = sum_r taylor_r power[r][n].
+[[nodiscard]] auto graded_ham_solve(const SeriesOperator& f, const Rational& u0,
+                                    const Rational& hbar, std::size_t n) -> Result<PowerSeries> {
+    const auto u0_series = PowerSeries::constant(u0, n);
+    const auto zero = PowerSeries::zero(n);
+    const auto variable = PowerSeries::variable(n);
+    if (!u0_series || !zero || !variable) {
+        return make_error<PowerSeries>(MathError::domain_error);
+    }
+    const auto taylor = u0_series->add(*variable).and_then(f);
+    if (!taylor || taylor->order() != n) {
+        return taylor ? make_error<PowerSeries>(MathError::domain_error) : taylor;
+    }
+    std::vector<PowerSeries> u{*u0_series};
+    std::vector<std::vector<PowerSeries>> power(n, std::vector<PowerSeries>(n, *zero));
+    auto one = PowerSeries::one(n);
+    if (!one) {
+        return one;
+    }
+    power.at(0).at(0) = std::move(*one);
+    PowerSeries partial = *u0_series;
+
+    for (std::size_t m = 1; m < n; ++m) {
+        const std::size_t grade = m - 1;
+        for (std::size_t r = 1; r <= grade; ++r) {
+            Result<PowerSeries> acc = *zero;
+            for (std::size_t j = 1; j + r <= grade + 1; ++j) {
+                acc = acc.and_then([&](const PowerSeries& a) {
+                    return u.at(j)
+                        .multiply(power.at(r - 1).at(grade - j))
+                        .and_then([&](const PowerSeries& t) { return a.add(t); });
+                });
+            }
+            if (!acc) {
+                return acc;
+            }
+            power.at(r).at(grade) = std::move(*acc);
+        }
+        Result<PowerSeries> adomian = *zero;
+        for (std::size_t r = 0; r <= grade; ++r) {
+            adomian = adomian.and_then([&](const PowerSeries& a) {
+                return power.at(r).at(grade).scale(taylor->coefficient(r)).and_then(
+                    [&](const PowerSeries& t) { return a.add(t); });
+            });
+        }
+        // u_m = chi_m u_{m-1} + hbar L^{-1}[u_{m-1}' - A_{m-1}]
+        const auto next =
+            u.back()
+                .derivative()
+                .and_then([&](const PowerSeries& d) {
+                    return adomian.and_then(
+                        [&](const PowerSeries& a) { return d.subtract(a); });
+                })
+                .and_then([](const PowerSeries& r) { return r.integrate(); })
+                .and_then([&](const PowerSeries& l) { return l.scale(hbar); })
+                .and_then([&](const PowerSeries& l) -> Result<PowerSeries> {
+                    return m >= 2 ? u.back().add(l) : Result<PowerSeries>{l};
+                });
+        if (!next) {
+            return next;
+        }
+        const auto grown = partial.add(*next);
+        if (!grown) {
+            return grown;
+        }
+        partial = *grown;
+        u.push_back(*next);
+    }
+
+    // A forcing term in f would not show in its Taylor series.
+    const auto direct = f(partial);
+    const auto rebuilt = partial.subtract(*u0_series).and_then(
+        [&](const PowerSeries& shift) { return from_taylor(*taylor, shift); });
+    if (!direct || !rebuilt) {
+        return direct ? rebuilt : direct;
+    }
+    if (!direct->is_equal(*rebuilt)) {
+        return make_error<PowerSeries>(MathError::not_implemented);
+    }
+    return partial;
+}
+
+}  // namespace
+
 auto ham_solve(const SeriesOperator& f, Rational u0, Rational hbar, std::size_t order)
     -> Result<PowerSeries> {
     if (order == 0 || !f) {
         return make_error<PowerSeries>(MathError::domain_error);
+    }
+    if (hbar != Rational::from_int(-1)) {
+        return order > max_graded_order ? make_error<PowerSeries>(MathError::not_implemented)
+                                        : graded_ham_solve(f, u0, hbar, order);
+    }
+    if (order > max_order) {
+        return make_error<PowerSeries>(MathError::not_implemented);
     }
     const std::size_t n = order;
     auto u0_series = PowerSeries::constant(u0, n);
     if (!u0_series) {
         return make_error<PowerSeries>(u0_series.error());
     }
+    // With hbar = -1 component m is a multiple of x^m, so the projection is the Adomian term.
     // As in graded_series_solve, keep the running partial sum P incrementally (avoiding the
     // O(n^2) re-summation) and keep only the previous component u_{m-1} (needed for the
     // deformation's u_{m-1}' term and the χ_m u_{m-1} term). One f-evaluation per order.

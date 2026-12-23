@@ -74,5 +74,17 @@ auto main() -> int {
                                "(x+1)^2 -> factor (x+1), multiplicity 2");
                   }
               })
+        .test("huge_powers_end",
+              [](TestContext& t) {
+                  const auto huge = nimblecas::Expr::integer(
+                      std::numeric_limits<std::int64_t>::max());
+                  const auto one = nimblecas::to_polynomial(
+                      nimblecas::Expr::power(nimblecas::Expr::integer(1), huge), "x");
+                  t.expect(one && one->degree() == 0, "1 to the INT64_MAX");
+                  t.expect(nimblecas::to_polynomial(
+                               nimblecas::Expr::power(nimblecas::Expr::symbol("x"), huge), "x") ==
+                               std::unexpected(nimblecas::MathError::not_implemented),
+                           "x to the INT64_MAX");
+              })
         .run();
 }

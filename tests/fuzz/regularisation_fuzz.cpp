@@ -77,6 +77,53 @@ auto agrees_with_kepler(const State& s, double t, double alpha) -> fuzz::Verdict
     return other && gap(other->state, *exact) <= 1e-7 * size ? fuzz::pass() : fuzz::Verdict{"Sundman off"};
 }
 
+// Sundman's time through a close passage: the answer in KS variables, or a refusal.
+auto close_passages(const State& s, double slowness, double t, double alpha) -> fuzz::Verdict {
+    if (!ordinary(s)) {
+        return fuzz::skip();
+    }
+    const State start{s.r, {s.v[0] * slowness, s.v[1] * slowness, s.v[2] * slowness}};
+    const auto ks = propagate_ks(start, t, 1.0);
+    if (!ks) {
+        return fuzz::skip();
+    }
+    const Vec3& r = ks->state.r;
+    const auto other = propagate_sundman(start, t, 1.0, alpha);
+    if (!other || std::hypot(r[0], r[1], r[2]) < 0.1) {
+        return fuzz::skip();
+    }
+    const Vec3& q = other->state.r;
+    const double off = std::hypot(q[0] - r[0], q[1] - r[1], q[2] - r[2]);
+    return off <= 1e-5 ? fuzz::pass() : fuzz::Verdict{std::format("off by {}", off)};
+}
+
+// The same motion in other units of length and time.
+auto units(const State& s, double t, double length, double time, double alpha) -> fuzz::Verdict {
+    if (!ordinary(s)) {
+        return fuzz::skip();
+    }
+    const auto scale = [](const State& x, double a, double b) {
+        return State{{x.r[0] * a, x.r[1] * a, x.r[2] * a}, {x.v[0] * b, x.v[1] * b, x.v[2] * b}};
+    };
+    const State other = scale(s, length, length / time);
+    const double mu = length * (length / time) * (length / time);
+    for (const auto& [here, there] :
+         {std::pair{propagate_ks(s, t, 1.0), propagate_ks(other, t * time, mu)},
+          std::pair{propagate_sundman(s, t, 1.0, alpha), propagate_sundman(other, t * time, mu, alpha)}}) {
+        if (!here || std::hypot(here->state.r[0], here->state.r[1], here->state.r[2]) < 0.1) {
+            continue;
+        }
+        if (!there) {
+            return std::string{to_string_view(there.error())};
+        }
+        const auto same = scale(there->state, 1.0 / length, time / length);
+        if (std::hypot(same.r[0] - here->state.r[0], same.r[1] - here->state.r[1], same.r[2] - here->state.r[2]) > 1e-6) {
+            return "another orbit";
+        }
+    }
+    return fuzz::pass();
+}
+
 // Under a constant push, going and coming back returns the start, and the energy changes by the
 // work of the push.
 auto push_and_return(const State& s, double t, double a) -> fuzz::Verdict {
@@ -145,6 +192,10 @@ auto main() -> int {
                   state, values(-10.0, 10.0), values(0.1, 3.0), values(-0.5, 2.5))
         .law("KS round trip", round_trip, state)
         .law("the regularised motion is Kepler's", agrees_with_kepler, state, fuzz::reals(-6.0, 6.0),
+             fuzz::reals(0.0, 2.0))
+        .law("close passages", close_passages, state, fuzz::magnitudes(-8.0, 0.0), fuzz::reals(-9.0, 9.0),
+             fuzz::reals(0.0, 2.0))
+        .law("units", units, state, fuzz::reals(-6.0, 6.0), fuzz::magnitudes(-30.0, 30.0), fuzz::magnitudes(-20.0, 20.0),
              fuzz::reals(0.0, 2.0))
         .law("a push and back", push_and_return, state, fuzz::reals(-3.0, 3.0), fuzz::reals(-0.05, 0.05))
         .run();

@@ -357,6 +357,8 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.conformal_maps` | [conformal_maps.md](reference/conformal_maps.md) | Moebius maps and the Riemann sphere, exact; the maps of Joukowski and of Schwarz and Christoffel. |
 | `nimblecas.analytic_continuation` | [analytic_continuation.md](reference/analytic_continuation.md) | Continuation along paths, branch cuts, monodromy of algebraic functions. |
 | `nimblecas.infinite_products` | [infinite_products.md](reference/infinite_products.md) | Infinite products: closed forms, values, the products of Euler, Weierstrass and Blaschke. |
+| `nimblecas.gauge_scales` | [gauge_scales.md](reference/gauge_scales.md) | Gauge functions of a small parameter: exact order, expansions in them, order comparison, dominant balance. |
+| `nimblecas.convex_gauge` | [convex_gauge.md](reference/convex_gauge.md) | The Minkowski gauge, support function and polar set of convex sets, exact; corners and facets. |
 | `nimblecas.pade` | [pade.md](reference/pade.md) | Padé `[m/n]` rational approximant of a power series (exact-rational Toeplitz solve). |
 | `nimblecas.contfrac` | [contfrac.md](reference/contfrac.md) | Continued fractions (§7): simple CF of a rational (Euclidean) with convergents, the eventually-periodic CF of √D, and the Viskovatov C-fraction of a power series — exact over `Q`/`ℤ`, honest `not_implemented` on a zero pivot. |
 | `nimblecas.constants` | [constants.md](reference/constants.md) | Arbitrary-precision π/e/γ/ln2/ln10/√2/golden/Catalan as `BigFloat`. |

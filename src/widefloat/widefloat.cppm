@@ -66,19 +66,15 @@ public:
     friend auto operator==(const WideReal& a, const WideReal& b) -> bool { return (a <=> b) == 0; }
 
 private:
-    // The compiler writes the arithmetic of these integers out in line, also in a debug build.
-    using Fraction = unsigned _BitInt(kBits);
+    using Limbs = std::array<std::uint64_t, kLimbs>;  // least significant first
     static auto undefined() -> WideReal;
-    // v / 2^Bits * 2^exponent, where the highest bits of v may be 0. Bits that do not fit are dropped.
-    template <int Bits>
-    static auto normalized(bool negative, std::int64_t exponent, unsigned _BitInt(Bits) v) -> WideReal;
-    // The same for a fraction whose highest bit is set.
-    static auto make(bool negative, std::int64_t exponent, Fraction v) -> WideReal;
+    // The value of the limbs, as a fraction below 1, times 2^exponent; the top limbs may be 0.
+    static auto normalized(bool negative, std::int64_t exponent, std::span<const std::uint64_t> limbs) -> WideReal;
     static auto add_magnitudes(const WideReal& a, const WideReal& b) -> WideReal;       // |a| >= |b|
     static auto subtract_magnitudes(const WideReal& a, const WideReal& b) -> WideReal;  // |a| >= |b|
     static auto compare_magnitudes(const WideReal& a, const WideReal& b) -> std::strong_ordering;
 
-    Fraction fraction_ = 0;  // times 2^-kBits, in [1/2, 1) when nonzero
+    Limbs limbs_{};  // the fraction in [1/2, 1) when nonzero
     std::int64_t exponent_ = 0;
     bool negative_ = false;
     bool nonzero_ = false;

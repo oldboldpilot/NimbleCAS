@@ -8,6 +8,7 @@
 // Errors:
 //   domain_error     bad input, a point on a primary, or an orbit without the property asked for
 //   not_converged    a correction or an integration did not finish
+//   inexact          a propagation that passed so close to a primary that the Jacobi constant was lost
 //   overflow         a result is not finite
 
 export module nimblecas.three_body;

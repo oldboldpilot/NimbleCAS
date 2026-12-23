@@ -98,7 +98,16 @@ auto ode_continued(const WideLinearOde& ode, const WideComplex& from, const Ball
     if (ode.p.empty() || !defined(ode.p) || !defined(ode.q) || !defined(ode.r) || !defined(ode.singular) || !from.defined() || !to.defined() || !(longest > 0.0) || !start.value.value().defined() || !start.derivative.value().defined()) {
         return make_error<BallJet>(MathError::domain_error);
     }
-    constexpr int kMostSteps = 600;
+    constexpr int kMostSteps = 250;
+    // Each step to a singular point on the line would be shorter than the last, without an end.
+    const WideComplex whole = to - from;
+    const bool blocked = !whole.is_zero() && std::ranges::any_of(ode.singular, [&](const WideComplex& s) {
+        const WideComplex ratio = (s - from) / whole;
+        return !ratio.re.negative() && !(WideReal{1.0} < ratio.re) && (ratio.im.is_zero() || ratio.im.exponent() < ratio.re.exponent() - 480);
+    });
+    if (blocked || std::ranges::contains(ode.singular, from) || std::ranges::contains(ode.singular, to)) {
+        return make_error<BallJet>(MathError::domain_error);
+    }
     WideComplex at = from;
     WideComplex value = start.value.value();
     WideComplex slope = start.derivative.value();
@@ -146,7 +155,7 @@ auto ode_continued(const WideLinearOde& ode, const WideComplex& from, const Ball
         slope = turn;
         at = last ? to : at + h;
     }
-    return make_error<BallJet>(MathError::domain_error);
+    return make_error<BallJet>(MathError::not_implemented);
 }
 
 }  // namespace nimblecas

@@ -12,6 +12,7 @@
 //   domain_error     non-finite input, a position at the centre where one is needed, mu <= 0, a
 //                    Sundman exponent outside [0, 2], a Levi-Civita state off the x-y plane
 //   not_converged    the step budget ran out before the time was reached
+//   inexact          in Sundman's time, a passage so close to the centre that the energy was lost
 //   overflow         a result is not finite
 
 export module nimblecas.regularisation;
@@ -53,7 +54,7 @@ struct RegularisedResult {
 
 // The same in Cartesian variables with the independent variable s, dt = r^alpha ds: alpha = 1 is
 // Sundman's time, 3/2 equidistant in the intermediate anomaly, 2 in the true anomaly. The steps
-// follow the distance but the singularity remains.
+// follow the distance but the singularity remains: inexact when a close passage lost more than 1e-8 of the energy.
 [[nodiscard]] auto propagate_sundman(const State& state, double t, double mu, double alpha,
                                      const Acceleration& disturbing = {}, std::size_t max_steps = 20'000)
     -> Result<RegularisedResult>;

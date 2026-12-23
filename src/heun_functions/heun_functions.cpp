@@ -81,6 +81,14 @@ auto local(const HeunParameters& given, Complex z) -> Result<BallJet> {
     if (length <= start_radius) {
         return series(p, target);
     }
+    // The products of two doubles are exact.
+    const auto on_the_line = [&](const WideComplex& s) {
+        const WideComplex turned = s * WideComplex{target.re, -target.im};
+        return turned.im.is_zero() && !turned.re.negative() && !(target.norm() < turned.re);
+    };
+    if (on_the_line(p.a) || on_the_line(WideComplex{1.0})) {
+        return make_error<BallJet>(MathError::domain_error);
+    }
     // A double times the exact direction stays on the line.
     const WideComplex start = target * number(start_radius / length);
     const WideComplex one{1.0};
@@ -91,7 +99,8 @@ auto local(const HeunParameters& given, Complex z) -> Result<BallJet> {
         {-p.q, p.alpha * p.beta},
         {WideComplex{}, one, p.a},
     };
-    return ode_continued(ode, start, series(p, start), target, 1e200);
+    // What is left are points too near to the line for the steps.
+    return ode_continued(ode, start, series(p, start), target, 1e200).or_else([](MathError e) { return make_error<BallJet>(e == MathError::domain_error ? MathError::not_implemented : e); });
 }
 
 // sum c_j z^j with c_0 = 1 for the coefficients of a minimal solution with |c_(j+1) / c_j| -> 1 / a.

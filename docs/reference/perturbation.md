@@ -203,3 +203,11 @@ ham_solve(f_identity, ri(1), ri(-1), 0).error();  // MathError::domain_error
 - [`nimblecas.ratpoly`](ratpoly.md) — the exact `Rational` field the series
   coefficients live in.
 - [Documentation hub](../Index.md)
+
+## Limits
+
+`adm_solve`, `hpm_solve` and `ham_solve` with `ħ = −1` refuse an `order` above 512 with
+`not_implemented`. For other `ħ` the Adomian term `A_{m−1}` is the coefficient of `q^{m−1}` in
+`f(u_0 + q·u_1 + …)`; it is built from the Taylor series of `f` about `u0`, so `f` must be a
+function of `u` alone (an operator with a forcing term is `not_implemented`) and `order` is at
+most 32. `adomian_polynomials` requires component `i` to have no term but `x^i`.

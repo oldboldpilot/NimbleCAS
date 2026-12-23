@@ -195,3 +195,10 @@ scheme has an exact algebraic oracle even though the method is numerical.
   differentiation for the structural sweep and Jacobians, and numeric `Expr`
   evaluation for the residuals.
 - [Documentation hub](../Index.md)
+
+## Limits
+
+A `max_index` above 8, more than 64 equations, or `steps * n` above 2^22 is `not_implemented`.
+An equation that holds no derivative is never matched by the structural sweep, so a
+semi-explicit system given to `analyze_structure` or the time stepper is `not_implemented`;
+use `solve_semiexplicit_nonlinear_series` for that form.
