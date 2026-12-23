@@ -6,14 +6,12 @@ compsense
 control
 dae
 daenl
-evalnum
 exotics
 extrapolation
 fft
 filter
 hmm
 hyptest
-integrate
 inteq
 interpolation
 jit
@@ -54,7 +52,6 @@ search
 search_dist
 semigroup
 simd
-singpert
 smc
 spectral
 splines
