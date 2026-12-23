@@ -115,6 +115,34 @@ auto general(std::vector<Complex> upper, std::vector<Complex> lower, Complex z0)
     const auto& c = b.front();
     return b.size() == 1 ? cancels({ball_reciprocal_gamma(c) * with(0, 0), -ball_olver_f(a.front(), a.back(), c, z)}, "2F1") : fuzz::pass();
 }
+// 3F2 outside of the disk where its series is summed: one law of three, because a value takes a tenth of a second.
+auto continued(std::vector<Complex> upper, std::vector<Complex> lower, Complex z0, std::int64_t law) -> fuzz::Verdict {
+    const auto a = upper | std::views::transform(wide) | std::ranges::to<std::vector>();
+    const auto b = lower | std::views::transform(wide) | std::ranges::to<std::vector>();
+    const WideComplex z = wide(z0);
+    const WideComplex& first = a.front();
+    const WideComplex& last = a.back();
+    const WideComplex& c = b.front();
+    auto first_up = a;
+    first_up.front() += kOne;
+    const WideBall here = ball_pfq(a, b, z);
+    if (law == 0) {
+        auto last_up = a;
+        last_up.back() += kOne;
+        return cancels({WideBall{first - last} * here, -(WideBall{first} * ball_pfq(first_up, b, z)), WideBall{last} * ball_pfq(last_up, b, z)}, "two upper parameters");
+    }
+    if (law == 1) {
+        // A common parameter leaves 2F1, which has other formulas. A common parameter 0, -1, .. ends the series.
+        if (b.back().im.is_zero() && !(WideReal{} < b.back().re) && (b.back().re - b.back().re.nearest_integer()).is_zero()) {
+            return fuzz::skip();
+        }
+        return cancels({ball_reciprocal_gamma(c) * ball_pfq(std::array{first, b.back(), last}, b, z), -ball_olver_f(first, last, c, z)}, "2F1");
+    }
+    // c F(c) = (c - a) F(c + 1) + a F(a + 1; c + 1), as (a + n) - (c + n) = a - c.
+    auto c_up = b;
+    c_up.front() += kOne;
+    return cancels({WideBall{c} * here, -(WideBall{c - first} * ball_pfq(a, c_up, z)), -(WideBall{first} * ball_pfq(first_up, c_up, z))}, "an upper and a lower parameter");
+}
 auto regularized(Complex a0, Complex b0, Complex c0, Complex z0) -> fuzz::Verdict {
     const std::array a{wide(a0)};
     const std::array b{wide(b0)};
@@ -211,6 +239,7 @@ auto main() -> int {
         .function("ball_tricomi_u", tricomi, parameter, parameter, z)
         .function("ball_olver_f", gauss, parameter, parameter, parameter, fuzz::mixed(near, z, 0.2))
         .function("ball_pfq", general, fuzz::vectors_of(parameter, 2, 2), fuzz::vectors_of(parameter, 1, 3), disk)
+        .function("ball_pfq", continued, fuzz::vectors_of(parameter, 3, 3), fuzz::vectors_of(parameter, 2, 2), fuzz::mixed(near, middle, 0.3), fuzz::integers(0, 2))
         .function("ball_regularized_pfq", regularized, parameter, parameter, parameter, fuzz::mixed(near, middle, 0.5))
         .function("ball_asymptotic", asymptotic, fuzz::reals(45.0, 900.0))
         .function("olver_m", olver_m, loose, loose, loose)

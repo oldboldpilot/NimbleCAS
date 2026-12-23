@@ -33,6 +33,30 @@ public:
         return expect(!(lhs == rhs), what);
     }
 
+    // The railway for a std::expected: `use(value)` runs when there is a value, and a missing one is
+    // the failure `what`. So no test reads a value or an error that is not there.
+    template <typename Expected, typename Use>
+    auto with(const Expected& result, std::string_view what, const Use& use) -> TestContext& {
+        expect(result.has_value(), what);
+        std::ignore = result.transform([&](const auto& value) {
+            use(value);
+            return true;
+        });
+        return *this;
+    }
+
+    // The result holds a value that `holds` accepts.
+    template <typename Expected, typename Predicate>
+    auto expect_that(const Expected& result, const Predicate& holds, std::string_view what) -> TestContext& {
+        return expect(result.transform([&](const auto& value) { return static_cast<bool>(holds(value)); }).value_or(false), what);
+    }
+
+    // The result holds this error.
+    template <typename Expected, typename Error>
+    auto expect_error(const Expected& result, const Error& error, std::string_view what) -> TestContext& {
+        return expect(result == std::unexpected(error), what);
+    }
+
     [[nodiscard]] auto ok() const noexcept -> bool { return failures_.empty(); }
     [[nodiscard]] auto checks() const noexcept -> std::size_t { return checks_; }
     [[nodiscard]] auto failures() const noexcept -> std::span<const std::string> {

@@ -5,44 +5,22 @@ module nimblecas.widefloat;
 
 import std;
 import nimblecas.core;
+import nimblecas.fixed_integer;
 
 namespace nimblecas {
 namespace {
 
 using Word = std::uint64_t;
-using DoubleWord = unsigned __int128;
-constexpr int kLimbs = WideReal::kLimbs;
+constexpr int kBits = WideReal::kBits;
+constexpr std::size_t kLimbs = WideReal::kLimbs;
 constexpr std::int64_t kExponentLimit = std::int64_t{1} << 40;
 constexpr std::int64_t kNoExponent = -(std::int64_t{1} << 60);
 // Taylor series stop at terms this far below the sum.
 constexpr std::int64_t kStop = WideReal::kBits + 8;
 
-auto high(DoubleWord v) -> Word { return static_cast<Word>(v >> 64); }
-auto low(DoubleWord v) -> Word { return static_cast<Word>(v); }
-
-// The limbs shifted right by n bits, with one more limb below for the bits that fall out.
-auto shifted_right(std::span<const Word> limbs, std::int64_t n) -> std::array<Word, kLimbs + 1> {
-    std::array<Word, kLimbs + 1> out{};
-    const auto words = static_cast<std::size_t>(n / 64);
-    const auto bits = static_cast<unsigned>(n % 64);
-    if (words > kLimbs) {
-        return out;
-    }
-    // The source with the guard limb below it, from `words` upwards, goes to the bottom of `out`.
-    std::array<Word, kLimbs + 1> source{};
-    std::ranges::copy(limbs, std::next(source.begin()));
-    const auto kept = std::span{source}.subspan(words);
-    std::ranges::copy(kept, out.begin());
-    if (bits != 0) {
-        Word above = 0;
-        for (Word& w : out | std::views::reverse) {
-            const Word next = w << (64 - bits);
-            w = (w >> bits) | above;
-            above = next;
-        }
-    }
-    return out;
-}
+// A fraction with one word below for the bits that fall out, and one above.
+using Guarded = FixedInteger<kLimbs + 2>;
+auto guarded(const FixedInteger<kLimbs>& v) -> Guarded { return v.part<kLimbs + 2>() << 64; }
 
 // sum of terms until they do not matter. next(k) gives term k, from k = 1.
 template <class T, class F>
@@ -77,36 +55,26 @@ auto WideReal::undefined() -> WideReal {
     return r;
 }
 
-auto WideReal::normalized(bool negative, std::int64_t exponent, std::span<const Word> limbs) -> WideReal {
-    WideReal r;
-    // Skip the limbs that are 0, then shift the rest left.
-    const auto top = std::ranges::find_if(limbs | std::views::reverse, [](Word w) { return w != 0; });
-    const auto skipped = std::distance((limbs | std::views::reverse).begin(), top);
-    if (static_cast<std::size_t>(skipped) == limbs.size()) {
-        return r;
-    }
-    const auto used = limbs.first(limbs.size() - static_cast<std::size_t>(skipped));
-    const int shift = std::countl_zero(used.back());
-    auto from = used.rbegin();
-    for (Word& out : r.limbs_ | std::views::reverse) {
-        if (from == used.rend()) {
-            break;
-        }
-        out = *from << shift;
-        ++from;
-        if (shift != 0 && from != used.rend()) {
-            out |= *from >> (64 - shift);
-        }
-    }
-    r.exponent_ = exponent - 64 * static_cast<std::int64_t>(skipped) - shift;
-    if (r.exponent_ > kExponentLimit) {
-        return undefined();
-    }
-    if (r.exponent_ < -kExponentLimit) {
+template <std::size_t Words>
+auto WideReal::normalized(bool negative, std::int64_t exponent, const FixedInteger<Words>& v) -> WideReal {
+    const int shift = v.leading_zeros();
+    if (shift == v.kBits) {
         return {};
     }
-    r.negative_ = negative;
-    r.nonzero_ = true;
+    return make(negative, exponent - shift, (v << shift).template part<kLimbs, Words - kLimbs>());
+}
+
+auto WideReal::make(bool negative, std::int64_t exponent, const Fraction& v) -> WideReal {
+    if (exponent > kExponentLimit) {
+        return undefined();
+    }
+    WideReal r;
+    if (exponent >= -kExponentLimit) {
+        r.fraction_ = v;
+        r.exponent_ = exponent;
+        r.negative_ = negative;
+        r.nonzero_ = true;
+    }
     return r;
 }
 
@@ -120,7 +88,7 @@ WideReal::WideReal(double v) {
     }
     int e = 0;
     const double fraction = std::frexp(std::abs(v), &e);
-    limbs_.back() = static_cast<Word>(std::ldexp(fraction, 64));
+    fraction_ = Fraction{static_cast<Word>(std::ldexp(fraction, 64))} << (kBits - 64);
     exponent_ = e;
     negative_ = v < 0.0;
     nonzero_ = true;
@@ -193,12 +161,12 @@ auto WideReal::to_double() const -> double {
     if (bits < 0) {
         return 0.0;
     }
-    const Word top = limbs_.back();
+    const auto top = fraction_.highest();
     const auto drop = static_cast<unsigned>(64 - bits);
     Word kept = drop == 64 ? 0 : top >> drop;
     const Word rest = drop == 64 ? top : top & ((Word{1} << drop) - 1);
     const Word half = Word{1} << (drop - 1);
-    const bool below = std::ranges::any_of(limbs_ | std::views::take(kLimbs - 1), [](Word w) { return w != 0; });
+    const bool below = !(fraction_ << 64).is_zero();
     if (rest > half || (rest == half && (below || (kept & 1U) != 0))) {
         ++kept;
     }
@@ -231,7 +199,7 @@ auto WideReal::scaled(std::int64_t n) const -> WideReal {
         return *this;
     }
     n = std::clamp(n, -3 * kExponentLimit, 3 * kExponentLimit);
-    return normalized(negative_, exponent_ + n, limbs_);
+    return make(negative_, exponent_ + n, fraction_);
 }
 
 auto WideReal::nearest_integer() const -> WideReal {
@@ -246,13 +214,9 @@ auto WideReal::nearest_integer() const -> WideReal {
     if (r.exponent_ <= 0) {
         return {};
     }
-    std::int64_t fraction = kBits - r.exponent_;
-    for (Word& w : r.limbs_) {
-        if (fraction <= 0) {
-            break;
-        }
-        w = fraction >= 64 ? 0 : w >> fraction << fraction;
-        fraction -= 64;
+    if (r.exponent_ < kBits) {
+        const int below = kBits - static_cast<int>(r.exponent_);
+        r.fraction_ = r.fraction_ >> below << below;
     }
     r.negative_ = negative_;
     return r;
@@ -265,9 +229,7 @@ auto WideReal::compare_magnitudes(const WideReal& a, const WideReal& b) -> std::
     if (a.exponent_ != b.exponent_) {
         return a.nonzero_ ? a.exponent_ <=> b.exponent_ : std::strong_ordering::equal;
     }
-    const auto x = a.limbs_ | std::views::reverse;
-    const auto y = b.limbs_ | std::views::reverse;
-    return std::lexicographical_compare_three_way(x.begin(), x.end(), y.begin(), y.end());
+    return a.fraction_ <=> b.fraction_;
 }
 
 auto operator<=>(const WideReal& a, const WideReal& b) -> std::partial_ordering {
@@ -285,17 +247,7 @@ auto WideReal::add_magnitudes(const WideReal& a, const WideReal& b) -> WideReal 
     if (gap > kBits) {
         return a;
     }
-    const auto small = shifted_right(b.limbs_, gap);
-    std::array<Word, kLimbs + 2> sum{};
-    sum[0] = small[0];
-    Word carry = 0;
-    for (std::size_t i = 0; i < kLimbs; ++i) {
-        const auto k = i + 1;
-        const DoubleWord s = static_cast<DoubleWord>(a.limbs_[i]) + small[k] + carry;
-        sum[k] = low(s);
-        carry = high(s);
-    }
-    sum.back() = carry;
+    const Guarded sum = guarded(a.fraction_) + (guarded(b.fraction_) >> static_cast<int>(gap));
     return normalized(a.negative_, a.exponent_ + 64, sum);
 }
 
@@ -304,17 +256,8 @@ auto WideReal::subtract_magnitudes(const WideReal& a, const WideReal& b) -> Wide
     if (gap > kBits + 1) {
         return a;
     }
-    const auto small = shifted_right(b.limbs_, gap);
-    std::array<Word, kLimbs + 1> difference{};
-    Word borrow = small[0] != 0 ? 1 : 0;
-    difference[0] = Word{0} - small[0];
-    for (std::size_t i = 0; i < kLimbs; ++i) {
-        const auto k = i + 1;
-        const DoubleWord d = static_cast<DoubleWord>(a.limbs_[i]) - small[k] - borrow;
-        difference[k] = low(d);
-        borrow = high(d) != 0 ? 1 : 0;
-    }
-    return normalized(a.negative_, a.exponent_, difference);
+    const Guarded difference = guarded(a.fraction_) - (guarded(b.fraction_) >> static_cast<int>(gap));
+    return normalized(a.negative_, a.exponent_ + 64, difference);
 }
 
 auto operator+(const WideReal& a, const WideReal& b) -> WideReal {
@@ -342,23 +285,7 @@ auto operator*(const WideReal& a, const WideReal& b) -> WideReal {
     if (!a.nonzero_ || !b.nonzero_) {
         return {};
     }
-    std::array<Word, 2 * kLimbs> product{};
-    for (std::size_t i = 0; i < kLimbs; ++i) {
-        const DoubleWord x = a.limbs_[i];
-        if (x == 0) {
-            continue;
-        }
-        Word carry = 0;
-        auto k = i;
-        for (const Word y : b.limbs_) {
-            const DoubleWord t = x * y + product[k] + carry;
-            product[k] = low(t);
-            carry = high(t);
-            ++k;
-        }
-        product[k] = carry;
-    }
-    return WideReal::normalized(a.negative_ != b.negative_, a.exponent_ + b.exponent_, product);
+    return WideReal::normalized(a.negative_ != b.negative_, a.exponent_ + b.exponent_, a.fraction_ * b.fraction_);
 }
 
 auto operator/(const WideReal& a, const WideReal& b) -> WideReal {
@@ -368,18 +295,36 @@ auto operator/(const WideReal& a, const WideReal& b) -> WideReal {
     if (!a.nonzero_) {
         return {};
     }
-    // Newton for 1 / |b| with the exponent taken out, then one correction of the quotient.
-    WideReal d = b.abs();
-    d.exponent_ = 0;
-    WideReal inverse{1.0 / d.to_double()};
-    for (int i = 0; i < 3; ++i) {
-        inverse += inverse * (WideReal{1.0} - d * inverse);
+    // Long division (Knuth 4.3.1 D) with 16 digits of 32 bits: the quotient, rounded down.
+    using Rest = FixedInteger<kLimbs + 1>;
+    const Rest divisor = b.fraction_.part<kLimbs + 1>();
+    const Word top = b.fraction_.highest() >> 32;
+    Rest rest = a.fraction_.part<kLimbs + 1>();
+    const bool above_one = rest >= divisor;
+    if (above_one) {
+        rest.subtract(divisor);
     }
-    WideReal n = a.abs();
-    n.exponent_ = 0;
-    WideReal q = n * inverse;
-    q += (n - q * d) * inverse;
-    return WideReal::normalized(a.negative_ != b.negative_, q.exponent_ + a.exponent_ - b.exponent_, q.limbs_);
+    std::array<Word, kLimbs> digits{};
+    for (Word& two : digits | std::views::reverse) {
+        for (int half = 0; half < 2; ++half) {
+            rest = rest << 32;
+            // At most 2 too large.
+            const Word leading = rest.highest() << 32 | rest.part<1, kLimbs - 1>().highest() >> 32;
+            Word digit = std::min<Word>(leading / top, 0xFFFF'FFFF);
+            for (Word missing = rest.subtract_product(divisor, digit); missing != 0; --digit) {
+                missing -= rest.add(divisor);
+            }
+            two = two << 32 | digit;
+        }
+    }
+    const WideReal::Fraction quotient{digits};
+    const bool negative = a.negative_ != b.negative_;
+    const std::int64_t exponent = a.exponent_ - b.exponent_;
+    if (above_one) {
+        constexpr auto kOne = WideReal::Fraction{1} << (kBits - 1);
+        return WideReal::make(negative, exponent + 1, kOne + (quotient >> 1));
+    }
+    return WideReal::make(negative, exponent, quotient);  // more than 1/2
 }
 
 // --- Constants ---------------------------------------------------------------

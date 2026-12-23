@@ -69,7 +69,25 @@ auto sturm(std::int64_t q, std::int64_t w, double end, std::int64_t kind) -> fuz
     if (!modes || !raised) {
         return "refused";
     }
-    const auto value = [](const SpectralSolution& u, double x, std::size_t order) { return evaluate_solution(u, x, order)->real(); };
+    // The three modes and their slopes at the points of Simpson's rule.
+    constexpr int points = 2000;
+    struct Sample {
+        double x;
+        double weight;
+        std::array<double, 3> value;
+        std::array<double, 3> slope;
+    };
+    const auto at = std::views::iota(0, points + 1) | std::views::transform([&](int k) {
+                        // Rounding could pass the end.
+                        Sample s{.x = std::min(end, end * k / points),
+                                 .weight = (k == 0 || k == points ? 1 : k % 2 == 1 ? 4 : 2) * end / (3 * points)};
+                        for (std::size_t i = 0; i < 3; ++i) {
+                            s.value.at(i) = evaluate_solution(modes->at(i).function, s.x, 0)->real();
+                            s.slope.at(i) = evaluate_solution(modes->at(i).function, s.x, 1)->real();
+                        }
+                        return s;
+                    }) |
+                    std::ranges::to<std::vector>();
     for (std::size_t i = 0; i < 3; ++i) {
         // At least by the minimum of (1 + x)/w.
         const double least = std::min(1.0 / static_cast<double>(w), (1 + end) / (static_cast<double>(w) + end));
@@ -79,14 +97,10 @@ auto sturm(std::int64_t q, std::int64_t w, double end, std::int64_t kind) -> fuz
         for (std::size_t j = 0; j <= i; ++j) {
             double inner = 0;
             double energy = 0;
-            constexpr int points = 2000;  // Simpson
-            for (int k = 0; k <= points; ++k) {
-                const double x = std::min(end, end * k / points);  // rounding could pass the end
-                const double weight = (k == 0 || k == points ? 1 : k % 2 == 1 ? 4 : 2) * end / (3 * points);
-                const double u = value(modes->at(i).function, x, 0);
-                const double v = value(modes->at(j).function, x, 0);
-                inner += weight * (static_cast<double>(w) + x) * u * v;
-                energy += weight * ((1 + x * x) * value(modes->at(i).function, x, 1) * value(modes->at(j).function, x, 1) + static_cast<double>(q) * x * u * v);
+            for (const Sample& s : at) {
+                const double uv = s.value.at(i) * s.value.at(j);
+                inner += s.weight * (static_cast<double>(w) + s.x) * uv;
+                energy += s.weight * ((1 + s.x * s.x) * s.slope.at(i) * s.slope.at(j) + static_cast<double>(q) * s.x * uv);
             }
             if (!close(inner, i == j ? 1 : 0, 1e-7)) {
                 return std::format("orthogonality: {}", inner);

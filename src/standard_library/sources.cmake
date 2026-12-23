@@ -51,6 +51,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_currency.cpp
   src/standard_library/bind_dae.cpp
   src/standard_library/bind_daenl.cpp
+  src/standard_library/bind_decomposition_methods.cpp
   src/standard_library/bind_designs.cpp
   src/standard_library/bind_diff.cpp
   src/standard_library/bind_diffgeom.cpp
@@ -170,6 +171,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_portable_math.cpp
   src/standard_library/bind_portfolio.cpp
   src/standard_library/bind_pricing.cpp
+  src/standard_library/bind_probabilistic_bounds.cpp
   src/standard_library/bind_probdist.cpp
   src/standard_library/bind_probmethod.cpp
   src/standard_library/bind_processes.cpp
@@ -307,6 +309,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_currency
   nimblecas_dae
   nimblecas_daenl
+  nimblecas_decomposition_methods
   nimblecas_designs
   nimblecas_diff
   nimblecas_diffgeom
@@ -428,6 +431,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_portfolio
   nimblecas_powerseries
   nimblecas_pricing
+  nimblecas_probabilistic_bounds
   nimblecas_probdist
   nimblecas_probmethod
   nimblecas_processes

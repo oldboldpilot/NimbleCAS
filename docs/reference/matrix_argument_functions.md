@@ -27,7 +27,7 @@ The results are within 4 units of the last place of the modulus of the result. T
 The module returns `not_implemented` in these cases:
 
 - the sum over partitions needs more than a million pairs of partitions;
-- m = 2 and the degree is above 900;
+- m = 2 and the degree is above 900, or above 500 for p = q + 1;
 - `matrix_bessel_b` or `matrix_tricomi_psi` with m > 2;
 - `zonal_polynomial` with |kappa| > 400, and before that for many parts.
 
@@ -38,7 +38,7 @@ For 1F1 it was found to reach max |t_j| = 200 for m = 2, 9 for m = 3, 2 for m = 
 | Error | When |
 |---|---|
 | `domain_error` | an argument is not finite; there is no eigenvalue; `multivariate_gamma` is at a pole or m < 1; `multivariate_beta` is at a pole; `partitional_shifted_factorial` or `zonal_polynomial` has a kappa without k_1 >= k_2 >= ... >= 0; `matrix_hypergeometric` has p > q + 1, or p = q + 1 unless all abs(t_j) < 1 (for 2F1, all t_j < 1), or some b_i - (j - 1) / 2 is 0, -1, ...; `matrix_bessel_a` has a pole of its series, where nu + (m + 1 - j) / 2 + 1/2 = 0, -1, ... for some j; `matrix_bessel_b` has an eigenvalue that is not positive; `matrix_tricomi_psi` has an eigenvalue that is not positive, or a <= (m - 1) / 2; `matrix_laguerre` and `matrix_jacobi` are at a pole of the factor in front |
-| `not_implemented` | m > 1000 for `multivariate_gamma`; kappa too large for `zonal_polynomial`; the partition sum is too large; m = 2 and degree above 900; m > 2 for `matrix_bessel_b` and `matrix_tricomi_psi` |
+| `not_implemented` | m > 1000 for `multivariate_gamma`; kappa too large for `zonal_polynomial`; the partition sum is too large; m = 2 and degree above 900 (500 for p = q + 1); m > 2 for `matrix_bessel_b` and `matrix_tricomi_psi` |
 | `overflow` | the modulus is above the range of double |
 
 ## Example

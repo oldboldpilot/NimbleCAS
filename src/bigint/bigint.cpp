@@ -8,6 +8,7 @@ module nimblecas.bigint;
 
 import std;
 import nimblecas.core;
+import nimblecas.fixed_integer;
 
 namespace nimblecas {
 namespace {
@@ -287,6 +288,57 @@ auto trim(std::vector<std::uint32_t>& v) -> void {
         return {std::move(q), std::move(r)};
     }
     return divmod_knuth(u, v);
+}
+
+// --- Powers modulo an odd number (Montgomery, 1985) ---
+
+// The value of the limbs, of which there are at most 2 Words.
+template <std::size_t Words>
+[[nodiscard]] auto to_fixed(const std::vector<std::uint32_t>& m) -> FixedInteger<Words> {
+    std::array<std::uint64_t, Words> out{};
+    for (std::size_t i = 0; i < m.size(); ++i) {
+        const std::size_t word = i / 2;
+        out[word] |= static_cast<std::uint64_t>(m[i]) << (i % 2 * 32);
+    }
+    return FixedInteger<Words>{out};
+}
+template <std::size_t Words>
+[[nodiscard]] auto to_limbs(const FixedInteger<Words>& v) -> std::vector<std::uint32_t> {
+    std::vector<std::uint32_t> out;
+    for (const std::uint64_t word : v.words()) {
+        out.push_back(static_cast<std::uint32_t>(word));
+        out.push_back(static_cast<std::uint32_t>(word >> 32U));
+    }
+    while (!out.empty() && out.back() == 0) {
+        out.pop_back();
+    }
+    return out;
+}
+
+// base^exp mod n for an odd n < R = 2^(64 Words) and exp > 0. A residue x stands as x R mod n, so that no
+// product needs a division by n.
+template <std::size_t Words>
+[[nodiscard]] auto montgomery_power(const std::vector<std::uint32_t>& base, const std::vector<std::uint32_t>& exp,
+                                    const std::vector<std::uint32_t>& modulus) -> std::vector<std::uint32_t> {
+    using Residue = FixedInteger<Words>;
+    const Residue n = to_fixed<Words>(modulus);
+    const std::uint64_t inverse = Residue::montgomery_inverse(n);
+    const auto times = [&](const Residue& x, const Residue& y) { return Residue::montgomery_product(x, y, n, inverse); };
+    std::vector<std::uint32_t> shifted(2 * Words, 0);
+    shifted.append_range(base);
+    const Residue factor = to_fixed<Words>(mag_divmod(shifted, modulus).second);
+    Residue power = factor;
+    // The highest bit of all is the factor that power begins with.
+    int highest = 30 - std::countl_zero(exp.back());
+    for (const std::uint32_t limb : exp | std::views::reverse) {
+        for (int bit = std::exchange(highest, 31); bit >= 0; --bit) {
+            power = times(power, power);
+            if (((limb >> static_cast<unsigned>(bit)) & 1U) != 0) {
+                power = times(power, factor);
+            }
+        }
+    }
+    return to_limbs(times(power, Residue{1}));
 }
 
 // Build the little-endian limb magnitude of an unsigned 64-bit value (trimmed).
@@ -638,6 +690,14 @@ auto BigInt::modpow(const BigInt& exp, const BigInt& modulus) const -> Result<Bi
         return result;  // exponent 0: result is 1 mod modulus
     }
     const Limbs em = exp.limbs();
+    if (const Limbs n = modulus.limbs(); (n.front() & 1U) != 0 && n.size() <= 32 && !base.is_zero()) {
+        const auto power = n.size() <= 2    ? montgomery_power<1>
+                           : n.size() <= 4  ? montgomery_power<2>
+                           : n.size() <= 8  ? montgomery_power<4>
+                           : n.size() <= 16 ? montgomery_power<8>
+                                            : montgomery_power<16>;
+        return BigInt{power(base.limbs(), em, n), false};
+    }
     const int top_bits = 32 - std::countl_zero(em.back());
     for (std::size_t li = em.size(); li-- > 0;) {
         const int start = (li == em.size() - 1) ? top_bits - 1 : 31;

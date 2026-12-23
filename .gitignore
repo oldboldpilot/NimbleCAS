@@ -53,3 +53,4 @@ __pycache__/
 *.srl
 
 build-win-shared/
+build-win.cfg

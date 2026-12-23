@@ -7,7 +7,7 @@
 //
 // Accuracy: within 4 units of the last place of the modulus of the result, near the zeros too. not_implemented where
 // 512 bits do not reach: large |z| with p < q and small |z| with p > q, more than three of b_1, .., b_m (for p > q
-// and for p = q, |z| > 1 of a_1, .., a_n) with integer differences, p = q >= 3 for |z| near 1, and p + q > 40.
+// and for p = q, |z| > 1 of a_1, .., a_n) with integer differences, and p + q > 40.
 // @author Olumuyiwa Oluwasanmi
 
 export module nimblecas.meijer_g;
