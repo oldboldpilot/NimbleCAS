@@ -108,6 +108,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_hypercomplex_integers.cpp
   src/standard_library/bind_hypercomplex_products.cpp
   src/standard_library/bind_hypergeometric_functions.cpp
+  src/standard_library/bind_hypergraphs.cpp
   src/standard_library/bind_hyptest.cpp
   src/standard_library/bind_implicit.cpp
   src/standard_library/bind_incomplete_gamma.cpp
@@ -373,6 +374,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_hypercomplex_integers
   nimblecas_hypercomplex_products
   nimblecas_hypergeometric_functions
+  nimblecas_hypergraphs
   nimblecas_hyptest
   nimblecas_implicit
   nimblecas_incomplete_gamma
