@@ -23,6 +23,7 @@ using nimblecas::condition_2_estimate;
 using nimblecas::condition_inf;
 using nimblecas::dirichlet_test;
 using nimblecas::gauss_test;
+using nimblecas::integral_test;
 using nimblecas::is_asymptotically_stable;
 using nimblecas::is_positive_definite;
 using nimblecas::is_stable_lyapunov;
@@ -433,6 +434,35 @@ auto main() -> int {
                   auto x = stability_cross_check(a);
                   t.expect(x.has_value() && x->agree && !x->lyapunov_stable,
                            "cross-check agrees the rotation is not stable");
+              })
+        // --- cases where finitely many terms must not decide -----------------
+        .test("slowly_divergent_series_are_not_called_convergent",
+              [](TestContext& t) {
+                  const auto tiny = [](std::int64_t n) { return 1e-7 / static_cast<double>(n); };
+                  t.expect(integral_test(tiny).verdict != Verdict::converges, "1e-7/n");
+                  t.expect(alternating_series_test([](std::int64_t) { return 1e-7; }) ==
+                               Verdict::diverges,
+                           "a constant does not tend to 0");
+                  const auto logs = [](std::int64_t n) {
+                      const auto x = static_cast<double>(n);
+                      return 1.0 / (x * std::log(x + 1.0));
+                  };
+                  t.expect(integral_test(logs, 64).verdict != Verdict::converges, "1/(n ln n)");
+                  const auto slow = [](std::int64_t n) {
+                      return std::pow(static_cast<double>(n), 20.0) *
+                             std::pow(0.5, static_cast<double>(n));
+                  };
+                  t.expect(root_test(slow).verdict != Verdict::diverges, "n^20/2^n converges");
+                  const auto gauss = gauss_test([](std::int64_t n) { return rr(1, n + 100000); });
+                  t.expect(gauss.verdict != Verdict::converges, "a shifted harmonic series");
+              })
+        .test("conditioning_does_not_depend_on_a_start_vector",
+              [](TestContext& t) {
+                  const auto k = condition_2_estimate(mat({{2, -1}, {-1, 2}}));
+                  t.expect(k && std::fabs(*k - 3.0) < 1e-12, "eigenvalues 1 and 3");
+                  const std::vector<Matrix> js(3, mat({{1, -1}, {-1, 1}}));
+                  const auto e = lyapunov_exponent(std::span<const Matrix>(js));
+                  t.expect(e && *e > 0.0, "(1,-1) doubles at each step");
               })
         // --- Lyapunov exponent (numerical) ----------------------------------
         .test("lyapunov_exponent_expanding",

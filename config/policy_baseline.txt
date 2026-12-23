@@ -8,7 +8,7 @@ c-header 1 src/pricing/pricing.cppm
 c-header 1 src/rng/rng.cppm
 c-header 1 src/simd/simd.cppm
 computed-subscript 4 src/algpoly/algpoly.cppm
-computed-subscript 6 src/analysis/analysis.cppm
+computed-subscript 3 src/analysis/analysis.cppm
 computed-subscript 5 src/analytics/analytics.cppm
 computed-subscript 16 src/bandsolve/bandsolve.cppm
 computed-subscript 4 src/bigalgpoly/bigalgpoly.cppm
@@ -48,13 +48,11 @@ computed-subscript 10 src/jordan/jordan.cppm
 computed-subscript 35 src/kalman/kalman.cppm
 computed-subscript 5 src/kronprod/kronprod.cppm
 computed-subscript 24 src/krylov/krylov.cppm
-computed-subscript 1 src/latex/latex.cppm
 computed-subscript 11 src/laurent/laurent.cppm
-computed-subscript 2 src/lie/lie.cppm
+computed-subscript 1 src/lie/lie.cppm
 computed-subscript 2 src/logic/logic.cppm
 computed-subscript 3 src/logic_index/logic_index.cppm
 computed-subscript 25 src/logic_parser/logic_parser.cppm
-computed-subscript 1 src/lp/lp.cppm
 computed-subscript 1 src/marketdata/marketdata.cppm
 computed-subscript 36 src/matrix/matrix.cppm
 computed-subscript 28 src/matstruct/matstruct.cppm
