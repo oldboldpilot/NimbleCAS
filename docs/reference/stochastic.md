@@ -105,7 +105,7 @@ struct AbsorbingChain {
 };
 
 [[nodiscard]] auto absorbing_analysis(const Matrix& p) -> Result<AbsorbingChain>;
-[[nodiscard]] auto resolvent(const Matrix& q, const Rational& s) -> Result<Matrix>;
+[[nodiscard]] auto markov_resolvent(const Matrix& q, const Rational& s) -> Result<Matrix>;
 [[nodiscard]] auto gamblers_ruin_probability(std::size_t n, std::size_t k, const Rational& p)
     -> Result<Rational>;
 [[nodiscard]] auto gamblers_ruin_duration(std::size_t n, std::size_t k, const Rational& p)
@@ -118,7 +118,7 @@ struct AbsorbingChain {
 | Function | Behavior |
 | :--- | :--- |
 | `absorbing_analysis` | The canonical-form analysis of a row-stochastic `P`. A state `i` is **absorbing** iff `P(i, i) = 1` (row-stochasticity then zeroes the rest of the row); the others are **transient**. Relabelling transient-first exposes `P = [[Q, R], [0, I]]`: `fundamental` is `N = (I − Q)^{-1}` (`t × t`), `expected_steps[a] = (N 1)_a` is the expected steps to absorption from `transient[a]`, and `absorption_probabilities = N R` (`t × r`) gives `P(absorbed in absorbing[c] | start transient[a])`. All **exact over Q**. `domain_error` when `P` is not row-stochastic, has no absorbing state, or `I − Q` is singular (a transient class that never absorbs). |
-| `resolvent` | `(s I − Q)^{-1}` evaluated **exactly** at a given rational `s` (`Q` any square rational matrix — a CTMC generator, or an absorbing chain's transient block). `domain_error` when `Q` is not square, or `s I − Q` is singular (`s` an eigenvalue of `Q` — a pole of the resolvent). This is the resolvent **at a point**; the fully symbolic matrix of rational functions of `s` is not formed. |
+| `markov_resolvent` | `(s I − Q)^{-1}` evaluated **exactly** at a given rational `s` (`Q` any square rational matrix — a CTMC generator, or an absorbing chain's transient block). `domain_error` when `Q` is not square, or `s I − Q` is singular (`s` an eigenvalue of `Q` — a pole of the resolvent). This is the resolvent **at a point**; the fully symbolic matrix of rational functions of `s` is not formed. |
 | `gamblers_ruin_probability` | The **exact** probability that a biased ±1 walk on `{0, …, n}` with up-probability `p` reaches `0` before `n`, started from `k`. For `p ≠ 1/2` with `r = (1 − p)/p` it is `(r^k − r^n)/(1 − r^n)`; for `p = 1/2` it is `(n − k)/n`. Boundaries `k = 0 → 1`, `k = n → 0`. `domain_error` when `n = 0`, `k > n`, or `p ∉ (0, 1)`. |
 | `gamblers_ruin_duration` | The **exact** expected number of steps to absorption of the same walk from `k`. For `p = 1/2` it is `k(n − k)`; for `p ≠ 1/2` (`q = 1 − p`, `r = q/p`) it is `(1/(q − p)) [k − n (1 − r^k)/(1 − r^n)]`. Boundaries `k = 0, n → 0`. `domain_error` as `gamblers_ruin_probability`. |
 | `birth_death_stationary` | The **exact** stationary law of a birth–death chain on `{0, …, n−1}` from birth rates `birth[i]` (rate `i → i+1`) and death rates `death[i]` (rate `(i+1) → i`), via detailed balance `π_i ∝ Π_{j=1}^{i} λ_{j−1}/μ_j`, normalised. `birth` and `death` must have equal length `L = n − 1` (empty ⇒ single state `[1]`). `domain_error` on unequal lengths or a negative rate; `division_by_zero` if an interior death rate is `0`. |
@@ -204,21 +204,21 @@ that cannot be enumerated exactly over Q.
 
 `S(f)` is the Fourier transform of the autocovariance (Wiener–Khinchin). This is
 the one place the mathematics leaves `Q`, so these routines are **numerical**
-(`double`) and return a sampled `Spectrum` over the one-sided grid `[0, 1/2]`.
+(`double`) and return a sampled `PowerSpectrum` over the one-sided grid `[0, 1/2]`.
 
 ```cpp
-struct Spectrum {
+struct PowerSpectrum {
     std::vector<double> frequencies;
     std::vector<double> values;   // value[k] is the density at frequencies[k]
 };
 
 [[nodiscard]] auto to_doubles(std::span<const Rational> xs) -> std::vector<double>;
 [[nodiscard]] auto power_spectral_density(std::span<const double> autocov_onesided,
-                                          std::size_t num_points) -> Result<Spectrum>;
+                                          std::size_t num_points) -> Result<PowerSpectrum>;
 [[nodiscard]] auto power_spectral_density(std::span<const Rational> autocov_onesided,
-                                          std::size_t num_points) -> Result<Spectrum>;
+                                          std::size_t num_points) -> Result<PowerSpectrum>;
 [[nodiscard]] auto arma_spectral_density(std::span<const Rational> ar, std::span<const Rational> ma,
-                                         double sigma2, std::size_t num_points) -> Result<Spectrum>;
+                                         double sigma2, std::size_t num_points) -> Result<PowerSpectrum>;
 ```
 
 | Function | Behavior |
@@ -239,7 +239,7 @@ struct Spectrum {
 | `ergodic_mean` with `values.size()` ≠ number of states | `MathError::domain_error` |
 | `ctmc_stationary_distribution` on a non-generator or singular system | `MathError::domain_error` |
 | `absorbing_analysis` on a non-stochastic `P`, one with no absorbing state, or a singular `I − Q` | `MathError::domain_error` |
-| `resolvent` on a non-square `Q`, or when `s I − Q` is singular (`s` an eigenvalue) | `MathError::domain_error` |
+| `markov_resolvent` on a non-square `Q`, or when `s I − Q` is singular (`s` an eigenvalue) | `MathError::domain_error` |
 | `gamblers_ruin_probability` / `gamblers_ruin_duration` with `n = 0`, `k > n`, or `p ∉ (0, 1)` | `MathError::domain_error` |
 | `birth_death_stationary` with unequal `birth`/`death` lengths or a negative rate | `MathError::domain_error` |
 | `birth_death_stationary` with an interior death rate of `0` | `MathError::division_by_zero` |
@@ -314,7 +314,7 @@ nimblecas::is_generator(q).value();                          // true
 nimblecas::ctmc_stationary_distribution(q).value();          // [2/3, 1/3]
 
 // The resolvent (sI - Q)^{-1} evaluated EXACTLY at s = 1.
-nimblecas::resolvent(q, Rational::from_int(1)).value();      // [[3/4, 1/4], [1/2, 1/2]]
+nimblecas::markov_resolvent(q, Rational::from_int(1)).value();      // [[3/4, 1/4], [1/2, 1/2]]
 
 // --- Absorbing chain: {0,1} transient, {2} absorbing ---
 // P = [[0, 1/2, 1/2], [1/2, 0, 1/2], [0, 0, 1]].

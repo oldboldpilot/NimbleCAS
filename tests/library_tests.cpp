@@ -56,6 +56,7 @@ auto calls(TestContext& t) -> void {
     shows(t, library.evaluate("twice(99999999999999999999)"), "199999999999999999998", "no 64-bit limit");
     shows(t, library.evaluate("total([1, 2.5, half(1)])"), "4", "a span, and a call inside a list");
     shows(t, library.evaluate("[size(\"abc\"), size([1, 2])]"), "[3, 2]", "two forms of one name");
+    shows(t, library.evaluate("size(abc)"), "3", "a symbol as text");
     shows(t, library.evaluate("demo.split(17, 5)"), "[3, 2]", "the full name, and a pair");
     shows(t, library.evaluate("trace([[1/3, 2], [3, 4]])"), "\"1/3\"", "a matrix");
     shows(t, library.evaluate("nothing(true)"), "nothing", "no result");

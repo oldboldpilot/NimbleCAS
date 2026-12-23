@@ -173,8 +173,9 @@ struct Conversion<std::complex<double>> {
 };
 template <>
 struct Conversion<std::string> {
-    static constexpr std::string_view name = "text";
-    [[nodiscard]] static auto from(const Value& v) -> std::optional<std::string> { return v.get<std::string>(); }
+    static constexpr std::string_view name = "text, or a symbol";
+    // A bare symbol gives its name, so that differentiate(x^3, x) needs no quotes.
+    [[nodiscard]] static auto from(const Value& v) -> std::optional<std::string>;
     [[nodiscard]] static auto to(std::string x) -> Value { return Value{std::move(x)}; }
 };
 template <>

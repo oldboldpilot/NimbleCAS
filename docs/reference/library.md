@@ -18,6 +18,7 @@ an expression, a `List` or a `Record` of named fields.
 
 `parse_value` reads `12`, `-1.5`, `2e-3`, `7/3`, `true`, `"text"`, `[1, [2, x]]` and expressions such as
 `x^2 + 1`. Every number in text is exact and has no size limit. `Value::to_string` writes the same form.
+A bare symbol is accepted where text is needed.
 
 ## Library
 

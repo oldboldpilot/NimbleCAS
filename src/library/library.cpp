@@ -345,6 +345,13 @@ auto as_double(const Value& value) -> std::optional<double> {
     return value.get<double>();
 }
 
+auto Conversion<std::string>::from(const Value& v) -> std::optional<std::string> {
+    if (const auto e = v.get<Expr>(); e && std::holds_alternative<SymbolNode>(e->node().value)) {
+        return std::get<SymbolNode>(e->node().value).name;
+    }
+    return v.get<std::string>();
+}
+
 auto Conversion<Rational>::from(const Value& v) -> std::optional<Rational> {
     const auto number = exact_number(v);
     if (!number) {

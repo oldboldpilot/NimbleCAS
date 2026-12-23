@@ -2469,6 +2469,21 @@ nimblecas_add_fuzz(umbral nimblecas_fuzz_exact)
 nimblecas_add_fuzz(fractional nimblecas_fuzz_exact)
 nimblecas_add_fuzz(graph nimblecas_bigint)
 
+# ---- nimblecas.standard_library : every function that text can call, bound from the interfaces ----
+include(src/standard_library/sources.cmake)
+add_library(nimblecas_standard_library ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_standard_library PUBLIC
+  FILE_SET CXX_MODULES FILES src/standard_library/standard_library.cppm)
+target_sources(nimblecas_standard_library PRIVATE
+  src/standard_library/standard_library.cpp ${NIMBLECAS_BINDING_SOURCES})
+target_link_libraries(nimblecas_standard_library
+  PUBLIC nimblecas_library nimblecas_evalnum nimblecas_symbolic nimblecas_core std_module
+  PRIVATE ${NIMBLECAS_BINDING_LIBRARIES})
+add_executable(standard_library_tests tests/standard_library_tests.cpp)
+target_link_libraries(standard_library_tests PRIVATE nimblecas_standard_library nimblecas_testing std_module)
+add_test(NAME standard_library_tests COMMAND standard_library_tests)
+nimblecas_add_fuzz(standard_library nimblecas_fuzz_exact)
+
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
   add_test(NAME fuzz_coverage
@@ -2477,6 +2492,8 @@ if(Python3_Interpreter_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/policy_check.py)
   add_test(NAME catalog_check
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/catalog.py check)
+  add_test(NAME bindings_check
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/bindings.py check)
 endif()
 
 add_library(plugin_sample_shared SHARED tests/plugin_sample_shared.cpp)
