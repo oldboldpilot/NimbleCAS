@@ -320,18 +320,19 @@ auto poisson_2d_laplacian(std::size_t nx, std::size_t ny, const Rational& hx, co
         for (std::size_t jj = 0; jj < my; ++jj) {
             for (std::size_t ii = 0; ii < mx; ++ii) {
                 const std::size_t p = jj * mx + ii;
-                g[p][p] = stencil.center;
+                std::vector<Rational>& row = g[p];
+                row[p] = stencil.center;
                 if (ii > 0) {
-                    g[p][p - 1] = stencil.nix;
+                    row[p - 1] = stencil.nix;
                 }
                 if (ii + 1 < mx) {
-                    g[p][p + 1] = stencil.nix;
+                    row[p + 1] = stencil.nix;
                 }
                 if (jj > 0) {
-                    g[p][p - mx] = stencil.niy;
+                    row[p - mx] = stencil.niy;
                 }
                 if (jj + 1 < my) {
-                    g[p][p + mx] = stencil.niy;
+                    row[p + mx] = stencil.niy;
                 }
             }
         }

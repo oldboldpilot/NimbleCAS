@@ -2363,6 +2363,7 @@ target_link_libraries(nimblecas_splitfield
 add_library(nimblecas_jordan ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_jordan PUBLIC
   FILE_SET CXX_MODULES FILES src/jordan/jordan.cppm)
+target_sources(nimblecas_jordan PRIVATE src/jordan/jordan.cpp)
 target_link_libraries(nimblecas_jordan
   PUBLIC nimblecas_bigmatrix nimblecas_bigeigen nimblecas_bigfactor nimblecas_splitfield nimblecas_algnum nimblecas_eigen nimblecas_factor nimblecas_roots
          nimblecas_matrix nimblecas_ratpoly nimblecas_polynomial

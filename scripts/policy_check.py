@@ -90,7 +90,7 @@ ACCESSORS = {
     "src/matrix_argument_functions/matrix_argument_functions.cpp": ("WideBall", r"ball_pi\(\)", 2),
     "src/meijer_g/meijer_g.cpp": ("WideBall", r"x|factor", 2),
     "src/odesolve/explicit.cpp": ("TableauEntry", r"t\.\w+\.at\([^()]+\)", 7),
-    "src/odesolve/geometric.cpp": ("TableauEntry", r"tableau_\.\w+\.at\([^()]+\)", 6),
+    "src/odesolve/geometric.cpp": ("TableauEntry", r"tableau\.\w+\.at\([^()]+\)", 4),
     "src/oscillatory/oscillatory.cpp": ("Panel", r"p", 1),
     "src/parabolic_cylinder_w/parabolic_cylinder_w.cpp": ("WideBall", r"v|quotient", 2),
     "src/pricing/pricing.cppm": ("Portfolio, which makes a result", r"book", 1),
