@@ -326,21 +326,21 @@ namespace {
 // cell's value still depends on after substitution.
 auto collect_symbols(const Expr& e, std::set<std::string>& out) -> void {
     const ExprNode& n = e.node();
-    if (const auto* s = std::get_if<SymbolNode>(&n.value)) {
-        out.insert(s->name);
-    } else if (const auto* a = std::get_if<AddNode>(&n.value)) {
-        for (const Expr& t : a->terms) {
+    if (const auto s = get_ref<SymbolNode>(n.value)) {
+        out.insert(s->get().name);
+    } else if (const auto a = get_ref<AddNode>(n.value)) {
+        for (const Expr& t : a->get().terms) {
             collect_symbols(t, out);
         }
-    } else if (const auto* m = std::get_if<MulNode>(&n.value)) {
-        for (const Expr& f : m->factors) {
+    } else if (const auto m = get_ref<MulNode>(n.value)) {
+        for (const Expr& f : m->get().factors) {
             collect_symbols(f, out);
         }
-    } else if (const auto* p = std::get_if<PowerNode>(&n.value)) {
-        collect_symbols(p->base, out);
-        collect_symbols(p->exponent, out);
-    } else if (const auto* fn = std::get_if<FunctionNode>(&n.value)) {
-        for (const Expr& arg : fn->args) {
+    } else if (const auto p = get_ref<PowerNode>(n.value)) {
+        collect_symbols(p->get().base, out);
+        collect_symbols(p->get().exponent, out);
+    } else if (const auto fn = get_ref<FunctionNode>(n.value)) {
+        for (const Expr& arg : fn->get().args) {
             collect_symbols(arg, out);
         }
     }
@@ -506,7 +506,7 @@ struct DocBlock {
 // Execute every block of `md`, consulting `cache` when non-null. Always succeeds (cell
 // errors are captured inside each CellResult); the Result wrapper is kept for API
 // symmetry and any future hard-failure surface.
-[[nodiscard]] auto execute_document(std::string_view md, DocumentCache* cache)
+[[nodiscard]] auto execute_document(std::string_view md, std::optional<std::reference_wrapper<DocumentCache>> cache)
     -> Result<std::vector<DocBlock>> {
     Session session;
     std::vector<DocBlock> out;
@@ -515,14 +515,14 @@ struct DocBlock {
             out.push_back(DocBlock{.kind = b.kind, .text = b.text, .cell = {}});
             continue;
         }
-        if (cache != nullptr) {
+        if (cache) {
             const auto snap = session.referenced_bindings(b.text);
             std::size_t key = std::hash<std::string_view>{}(b.text);
             for (const auto& [name, value] : snap) {
                 key = hash_combine(key, std::hash<std::string>{}(name));
                 key = hash_combine(key, value.structural_hash());
             }
-            if (auto hit = cache->lookup(key, b.text, snap)) {
+            if (auto hit = cache->get().lookup(key, b.text, snap)) {
                 session.apply_bindings(hit->delta);
                 CellResult r = hit->result;
                 r.from_cache = true;
@@ -531,7 +531,7 @@ struct DocBlock {
             }
             auto [cr, delta] = session.execute_cell_tracked(b.text);
             cr.from_cache = false;
-            cache->store(key, CachedCell{.source = std::string(b.text),
+            cache->get().store(key, CachedCell{.source = std::string(b.text),
                                          .read_bindings = snap,
                                          .delta = delta,
                                          .result = cr});
@@ -748,7 +748,7 @@ auto Session::execute_cell_tracked(std::string_view src)
 // --- free functions --------------------------------------------------------
 
 auto run_cells(std::string_view markdown) -> Result<std::vector<CellResult>> {
-    auto blocks = execute_document(markdown, nullptr);
+    auto blocks = execute_document(markdown, std::nullopt);
     if (!blocks) {
         return make_error<std::vector<CellResult>>(blocks.error());
     }
@@ -757,7 +757,7 @@ auto run_cells(std::string_view markdown) -> Result<std::vector<CellResult>> {
 
 auto run_cells(std::string_view markdown, DocumentCache& cache)
     -> Result<std::vector<CellResult>> {
-    auto blocks = execute_document(markdown, &cache);
+    auto blocks = execute_document(markdown, cache);
     if (!blocks) {
         return make_error<std::vector<CellResult>>(blocks.error());
     }
@@ -765,7 +765,7 @@ auto run_cells(std::string_view markdown, DocumentCache& cache)
 }
 
 auto run_document(std::string_view markdown) -> Result<std::string> {
-    auto blocks = execute_document(markdown, nullptr);
+    auto blocks = execute_document(markdown, std::nullopt);
     if (!blocks) {
         return make_error<std::string>(blocks.error());
     }
@@ -773,7 +773,7 @@ auto run_document(std::string_view markdown) -> Result<std::string> {
 }
 
 auto run_document(std::string_view markdown, DocumentCache& cache) -> Result<std::string> {
-    auto blocks = execute_document(markdown, &cache);
+    auto blocks = execute_document(markdown, cache);
     if (!blocks) {
         return make_error<std::string>(blocks.error());
     }

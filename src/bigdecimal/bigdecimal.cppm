@@ -315,11 +315,11 @@ auto BigDecimal::from_string(std::string_view text) -> Result<BigDecimal> {
         // ("1.5e+3", as std::format emits); skip it so scientific round-trips parse.
         if (!exp_str.empty() && exp_str.front() == '+') { exp_str.remove_prefix(1); }
         if (exp_str.empty()) { return make_error<BigDecimal>(MathError::syntax_error); }
-        auto [ptr, ec] = std::from_chars(exp_str.data(), exp_str.data() + exp_str.size(), exponent);
+        const auto [ec, used] = parse_number(exp_str, exponent);
         if (ec == std::errc::result_out_of_range) {
             return make_error<BigDecimal>(MathError::overflow);  // exponent too large for int64
         }
-        if (ec != std::errc{} || ptr != exp_str.data() + exp_str.size()) {
+        if (ec != std::errc{} || used != exp_str.size()) {
             return make_error<BigDecimal>(MathError::syntax_error);
         }
         // Reject a wildly out-of-range exponent NOW, before it enters the `frac_digits -

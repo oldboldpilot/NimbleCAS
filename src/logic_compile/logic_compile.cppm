@@ -296,11 +296,11 @@ struct PredicateDef {
 // `fail` is the statement that abandons the current clause — it differs per target, which is
 // the only place the three backends disagree about expressions.
 struct ExprEmitter {
-    std::string* body;
-    const std::set<std::string>* bound;
+    std::string& body;
+    const std::set<std::string>& bound;
     std::string indent;
     std::string fail_stmt;
-    std::uint32_t* temp_counter;
+    std::uint32_t& temp_counter;
     bool device;  // emit CUDA __device__-callable helper names
     Width width{Width::bits64};
 };
@@ -318,27 +318,27 @@ auto emit_checked_call(const ExprEmitter& e, std::string_view tmp, std::string_v
     const std::string args =
         rhs ? std::format("{}, {}", lhs, *rhs) : std::string{lhs};
     if (e.device) {
-        *e.body += std::format("{}nc_int {} = nc_lit(0);\n", e.indent, tmp);
-        *e.body += std::format("{}if (!{}({}, {})) {{ {} }}\n", e.indent, fn, args, tmp,
+        e.body += std::format("{}nc_int {} = nc_lit(0);\n", e.indent, tmp);
+        e.body += std::format("{}if (!{}({}, {})) {{ {} }}\n", e.indent, fn, args, tmp,
                                e.fail_stmt);
         return;
     }
-    *e.body += std::format("{}const auto {}_r = {}({});\n", e.indent, tmp, fn, args);
-    *e.body += std::format("{}if (!{}_r) {{ {} }}\n", e.indent, tmp, e.fail_stmt);
-    *e.body += std::format("{}const nc_int {} = *{}_r;\n", e.indent, tmp, tmp);
+    e.body += std::format("{}const auto {}_r = {}({});\n", e.indent, tmp, fn, args);
+    e.body += std::format("{}if (!{}_r) {{ {} }}\n", e.indent, tmp, e.fail_stmt);
+    e.body += std::format("{}const nc_int {} = *{}_r;\n", e.indent, tmp, tmp);
 }
 
 [[nodiscard]] auto emit_expr(const ExprEmitter& e, const Term& t) -> Result<std::string> {
     if (is_int(t)) {
-        std::string tmp = std::format("t{}", (*e.temp_counter)++);
-        *e.body += std::format("{}const nc_int {} = nc_lit({});\n", e.indent, tmp,
+        std::string tmp = std::format("t{}", e.temp_counter++);
+        e.body += std::format("{}const nc_int {} = nc_lit({});\n", e.indent, tmp,
                                int_of(t).value);
         return tmp;
     }
     if (is_var(t)) {
         std::string name = mangle_var(VarKey{.name = var_of(t).name,
                                              .generation = var_of(t).generation});
-        if (!e.bound->contains(name)) {
+        if (!e.bound.contains(name)) {
             return make_error<std::string>(MathError::domain_error);
         }
         return name;
@@ -353,7 +353,7 @@ auto emit_checked_call(const ExprEmitter& e, std::string_view tmp, std::string_v
         if (!inner) {
             return inner;
         }
-        std::string tmp = std::format("t{}", (*e.temp_counter)++);
+        std::string tmp = std::format("t{}", e.temp_counter++);
         emit_checked_call(e, tmp, "nc_neg", *inner, std::nullopt);
         return tmp;
     }
@@ -378,7 +378,7 @@ auto emit_checked_call(const ExprEmitter& e, std::string_view tmp, std::string_v
         if (!rhs) {
             return rhs;
         }
-        std::string tmp = std::format("t{}", (*e.temp_counter)++);
+        std::string tmp = std::format("t{}", e.temp_counter++);
         // Every operation goes through a checked helper. An overflow abandons the clause the
         // same way a failed comparison does, so a compiled predicate can never return a wrapped
         // value the interpreter would have refused to produce.
@@ -800,7 +800,7 @@ struct GenericOps {
 // ---------------------------------------------------------------------------
 
 struct CompileCtx {
-    const Program* program;
+    const Program& program;
     std::map<std::string, PredicateSignature> signatures;  // key -> signature, in call order
     std::vector<std::string> order;                        // emission order, callees first
     bool device{};
@@ -833,9 +833,12 @@ struct CompileCtx {
 [[nodiscard]] auto width_can_overflow(Width w) -> bool { return w != Width::arbitrary; }
 
 [[nodiscard]] auto signature_of(const CompileCtx& ctx, std::string_view name, std::size_t arity)
-    -> const PredicateSignature* {
+    -> std::optional<std::reference_wrapper<const PredicateSignature>> {
     const auto it = ctx.signatures.find(predicate_key(name, arity));
-    return it == ctx.signatures.end() ? nullptr : &it->second;
+    if (it == ctx.signatures.end()) {
+        return std::nullopt;
+    }
+    return it->second;
 }
 
 // Whether `goal` is the LAST goal of `clause` and is a call to this same predicate whose
@@ -959,11 +962,11 @@ struct CompileCtx {
     }
 
     // --- body ----------------------------------------------------------------------------
-    const ExprEmitter emitter{.body = &body,
-                              .bound = &bound,
+    const ExprEmitter emitter{.body = body,
+                              .bound = bound,
                               .indent = indent,
                               .fail_stmt = fail,
-                              .temp_counter = &temp,
+                              .temp_counter = temp,
                               .device = ctx.device,
                               .width = ctx.width};
 
@@ -1064,14 +1067,14 @@ struct CompileCtx {
         }
 
         // --- a call to another compiled predicate ---
-        const PredicateSignature* callee = signature_of(ctx, g.functor, g.args.size());
-        if (callee == nullptr) {
+        const auto callee = signature_of(ctx, g.functor, g.args.size());
+        if (!callee) {
             return make_error<std::string>(MathError::not_implemented);
         }
         std::string call_args;
         for (std::size_t i = 0; i < g.args.size(); ++i) {
             call_args += i == 0 ? "" : ", ";
-            if (callee->modes[i] == ArgMode::input) {
+            if (callee->get().modes[i] == ArgMode::input) {
                 auto a = emit_expr(emitter, g.args[i]);
                 if (!a) {
                     return make_error<std::string>(a.error());
@@ -1335,11 +1338,11 @@ struct CompileCtx {
     }
     const CompoundNode& g = compound_of(goal);
 
-    const ExprEmitter emitter{.body = &body,
-                              .bound = &bound,
+    const ExprEmitter emitter{.body = body,
+                              .bound = bound,
                               .indent = indent,
                               .fail_stmt = fail,
-                              .temp_counter = &temp,
+                              .temp_counter = temp,
                               .device = ctx.device,
                               .width = ctx.width};
 
@@ -1383,15 +1386,15 @@ struct CompileCtx {
     }
 
     // --- a call: the rest of the clause becomes its continuation --------------------------
-    const PredicateSignature* callee = signature_of(ctx, g.functor, g.args.size());
-    if (callee == nullptr) {
+    const auto callee = signature_of(ctx, g.functor, g.args.size());
+    if (!callee) {
         return make_error<std::string>(MathError::not_implemented);
     }
     std::string call_args;
     std::string lambda_params;
     std::set<std::string> inner = bound;
     for (std::size_t i = 0; i < g.args.size(); ++i) {
-        if (callee->modes[i] == ArgMode::input) {
+        if (callee->get().modes[i] == ArgMode::input) {
             auto a = emit_expr(emitter, g.args[i]);
             if (!a) {
                 return make_error<std::string>(a.error());
@@ -1621,9 +1624,9 @@ struct CompileCtx {
             };
             if (is_compound(c.head)) {
                 const auto& hargs = compound_of(c.head).args;
-                const PredicateSignature* hs = signature_of(ctx, sig.name, sig.arity());
-                for (std::size_t i = 0; i < hargs.size() && hs != nullptr; ++i) {
-                    if (hs->modes[i] == ArgMode::input) {
+                const auto hs = signature_of(ctx, sig.name, sig.arity());
+                for (std::size_t i = 0; i < hargs.size() && hs; ++i) {
+                    if (hs->get().modes[i] == ArgMode::input) {
                         note_var(hargs[i]);
                     }
                 }
@@ -1692,13 +1695,13 @@ struct TritonValue {
 };
 
 struct TritonEmitter {
-    std::string* body;
-    const std::set<std::string>* bound;
-    std::uint32_t* temp_counter;
+    std::string& body;
+    const std::set<std::string>& bound;
+    std::uint32_t& temp_counter;
     // The inlined frame this expression belongs to. Every variable in the emitted kernel wears
     // its frame's prefix, so an expression reading `X` in a callee must read the callee's `X`
     // and not the caller's -- the two are different names and, in general, different values.
-    const std::string* prefix;
+    const std::string& prefix;
 };
 
 [[nodiscard]] auto tri_and(const std::string& a, const std::string& b) -> std::string {
@@ -1719,9 +1722,9 @@ struct TritonEmitter {
     }
     if (is_var(t)) {
         const std::string v =
-            *e.prefix +
+            e.prefix +
             mangle_var(VarKey{.name = var_of(t).name, .generation = var_of(t).generation});
-        if (!e.bound->contains(v)) {
+        if (!e.bound.contains(v)) {
             return make_error<TritonValue>(MathError::domain_error);
         }
         return TritonValue{.expr = v, .ok = ""};
@@ -1736,9 +1739,9 @@ struct TritonEmitter {
         if (!inner) {
             return inner;
         }
-        const std::string n = std::format("t{}", (*e.temp_counter)++);
-        *e.body += std::format("    {}_ok = ({} != INT64_MIN)\n", n, inner->expr);
-        *e.body += std::format("    {} = -{}\n", n, inner->expr);
+        const std::string n = std::format("t{}", e.temp_counter++);
+        e.body += std::format("    {}_ok = ({} != INT64_MIN)\n", n, inner->expr);
+        e.body += std::format("    {} = -{}\n", n, inner->expr);
         return TritonValue{.expr = n, .ok = tri_and(inner->ok, std::format("{}_ok", n))};
     }
     if (c.args.size() != 2) {
@@ -1752,19 +1755,19 @@ struct TritonEmitter {
     if (!rhs) {
         return rhs;
     }
-    const std::string n = std::format("t{}", (*e.temp_counter)++);
+    const std::string n = std::format("t{}", e.temp_counter++);
     const std::string both = tri_and(lhs->ok, rhs->ok);
 
     if (c.functor == "+") {
-        *e.body += std::format(
+        e.body += std::format(
             "    {}_ok = ~(({} > 0) & ({} > INT64_MAX - {})) & ~(({} < 0) & ({} < INT64_MIN - {}))\n",
             n, rhs->expr, lhs->expr, rhs->expr, rhs->expr, lhs->expr, rhs->expr);
-        *e.body += std::format("    {} = {} + {}\n", n, lhs->expr, rhs->expr);
+        e.body += std::format("    {} = {} + {}\n", n, lhs->expr, rhs->expr);
     } else if (c.functor == "-") {
-        *e.body += std::format(
+        e.body += std::format(
             "    {}_ok = ~(({} < 0) & ({} > INT64_MAX + {})) & ~(({} > 0) & ({} < INT64_MIN + {}))\n",
             n, rhs->expr, lhs->expr, rhs->expr, rhs->expr, lhs->expr, rhs->expr);
-        *e.body += std::format("    {} = {} - {}\n", n, lhs->expr, rhs->expr);
+        e.body += std::format("    {} = {} - {}\n", n, lhs->expr, rhs->expr);
     } else if (c.functor == "*") {
         // Division by the operand is the only overflow test that never itself overflows, and a
         // zero operand has to be excluded from it before it is used as a divisor.
@@ -1772,17 +1775,17 @@ struct TritonEmitter {
         // the division that would reveal it is itself unrepresentable and wraps back to
         // INT64_MIN, so the check passes for an operation that overflowed. That pair is
         // excluded explicitly.
-        *e.body += std::format(
+        e.body += std::format(
             "    {}_ok = (({} == 0) | ({} == 0) | ((({} * {}) // tl.where({} == 0, 1, {})) == "
             "{})) & (({} != -9223372036854775808) | ({} != -1)) & (({} != "
             "-9223372036854775808) | ({} != -1))\n",
             n, lhs->expr, rhs->expr, lhs->expr, rhs->expr, rhs->expr, rhs->expr, lhs->expr,
             lhs->expr, rhs->expr, rhs->expr, lhs->expr);
-        *e.body += std::format("    {} = {} * {}\n", n, lhs->expr, rhs->expr);
+        e.body += std::format("    {} = {} * {}\n", n, lhs->expr, rhs->expr);
     } else if (c.functor == "min" || c.functor == "max") {
         const std::string cmp = c.functor == "min" ? "<" : ">";
-        *e.body += std::format("    {}_ok = tl.full((BLOCK,), 1, tl.int1)\n", n);
-        *e.body += std::format("    {} = tl.where({} {} {}, {}, {})\n", n, lhs->expr, cmp,
+        e.body += std::format("    {}_ok = tl.full((BLOCK,), 1, tl.int1)\n", n);
+        e.body += std::format("    {} = tl.where({} {} {}, {}, {})\n", n, lhs->expr, cmp,
                                rhs->expr, lhs->expr, rhs->expr);
     } else if (c.functor == "//" || c.functor == "mod" || c.functor == "rem" ||
                c.functor == "div") {
@@ -1790,7 +1793,7 @@ struct TritonEmitter {
         // int64 quotient, and on a GPU it wraps silently instead of trapping. Excluding it
         // here keeps the `ok` mask honest rather than letting a wrapped value through under a
         // mask that says the operation succeeded.
-        *e.body += std::format(
+        e.body += std::format(
             "    {}_ok = ({} != 0) & (({} != -9223372036854775808) | ({} != -1))\n", n,
             rhs->expr, lhs->expr, rhs->expr);
         const std::string safe = std::format("tl.where({} == 0, 1, {})", rhs->expr, rhs->expr);
@@ -1802,19 +1805,19 @@ struct TritonEmitter {
         // one that only appears when the signs differ and the division is not exact. The
         // correction is the one those targets already apply, written as a mask.
         if (c.functor == "//") {
-            *e.body += std::format("    {} = {} // {}\n", n, lhs->expr, safe);
+            e.body += std::format("    {} = {} // {}\n", n, lhs->expr, safe);
         } else if (c.functor == "rem") {
-            *e.body += std::format("    {} = {} % {}\n", n, lhs->expr, safe);
+            e.body += std::format("    {} = {} % {}\n", n, lhs->expr, safe);
         } else {
-            *e.body += std::format("    {}_r = {} % {}\n", n, lhs->expr, safe);
-            *e.body += std::format("    {}_adj = ({}_r != 0) & (({} < 0) != ({} < 0))\n", n, n,
+            e.body += std::format("    {}_r = {} % {}\n", n, lhs->expr, safe);
+            e.body += std::format("    {}_adj = ({}_r != 0) & (({} < 0) != ({} < 0))\n", n, n,
                                    lhs->expr, safe);
             if (c.functor == "div") {
-                *e.body += std::format("    {}_q = {} // {}\n", n, lhs->expr, safe);
-                *e.body +=
+                e.body += std::format("    {}_q = {} // {}\n", n, lhs->expr, safe);
+                e.body +=
                     std::format("    {} = tl.where({}_adj, {}_q - 1, {}_q)\n", n, n, n, n);
             } else {
-                *e.body += std::format("    {} = tl.where({}_adj, {}_r + {}, {}_r)\n", n, n, n,
+                e.body += std::format("    {} = tl.where({}_adj, {}_r + {}, {}_r)\n", n, n, n,
                                        safe, n);
             }
         }
@@ -1880,9 +1883,9 @@ constexpr std::uint32_t triton_inline_budget = 256;
 // the outputs are selected, not when they are computed. Without a per-frame prefix a callee
 // would quietly overwrite a caller variable the caller had still to read.
 struct TritonFrames {
-    std::string* body;
-    std::uint32_t* temp_counter;
-    std::uint32_t* frame_counter;
+    std::string& body;
+    std::uint32_t& temp_counter;
+    std::uint32_t& frame_counter;
 };
 
 // Emits one predicate INLINE: code computing `out_names` from `in_exprs`, and an expression
@@ -1904,11 +1907,11 @@ struct TritonFrames {
     std::string done = std::format("{}done", prefix);
     for (std::size_t i = 0; i < sig.arity(); ++i) {
         if (sig.modes[i] == ArgMode::output) {
-            *fr.body +=
+            fr.body +=
                 std::format("    {} = tl.zeros((BLOCK,), dtype=tl.int64)\n", out_names[i]);
         }
     }
-    *fr.body += std::format("    {} = tl.zeros((BLOCK,), dtype=tl.int1)\n", done);
+    fr.body += std::format("    {} = tl.zeros((BLOCK,), dtype=tl.int1)\n", done);
 
     for (std::size_t ci = 0; ci < def.clauses.size(); ++ci) {
         const Clause& clause = def.clauses[ci];
@@ -1928,7 +1931,7 @@ struct TritonFrames {
                                               .generation = var_of(t).generation});
         };
 
-        *fr.body += std::format("    # --- {}/{} clause {} ---\n", sig.name, sig.arity(), ci);
+        fr.body += std::format("    # --- {}/{} clause {} ---\n", sig.name, sig.arity(), ci);
         for (std::size_t i = 0; i < head_args.size(); ++i) {
             const Term& h = head_args[i];
             if (is_int(h)) {
@@ -1950,15 +1953,15 @@ struct TritonFrames {
             }
             head_vars.insert(v);
             if (sig.modes[i] == ArgMode::input) {
-                *fr.body += std::format("    {} = {}\n", v, in_exprs[i]);
+                fr.body += std::format("    {} = {}\n", v, in_exprs[i]);
                 bound.insert(v);
             }
         }
 
         const TritonEmitter em{.body = fr.body,
-                               .bound = &bound,
+                               .bound = bound,
                                .temp_counter = fr.temp_counter,
-                               .prefix = &prefix};
+                               .prefix = prefix};
         for (const Term& goal : clause.body) {
             if (is_atom(goal)) {
                 const std::string& g = atom_of(goal).name;
@@ -1977,7 +1980,7 @@ struct TritonFrames {
                     return make_error<std::string>(value.error());
                 }
                 const std::string v = local(g.args[0]);
-                *fr.body += std::format("    {} = {}\n", v, value->expr);
+                fr.body += std::format("    {} = {}\n", v, value->expr);
                 bound.insert(v);
                 guard = tri_and(guard, value->ok);
                 continue;
@@ -2004,11 +2007,11 @@ struct TritonFrames {
             // caller's variables. What a stack would have carried back -- did this call
             // succeed? -- is a mask, and it goes into this clause's guard. Recursion is what
             // genuinely cannot be done this way, and it is refused before emission begins.
-            if (*fr.frame_counter >= triton_inline_budget) {
+            if (fr.frame_counter >= triton_inline_budget) {
                 return make_error<std::string>(MathError::not_implemented);
             }
-            const PredicateSignature* callee = signature_of(ctx, g.functor, g.args.size());
-            if (callee == nullptr) {
+            const auto callee = signature_of(ctx, g.functor, g.args.size());
+            if (!callee) {
                 return make_error<std::string>(MathError::not_implemented);
             }
             std::vector<std::string> call_in(g.args.size());
@@ -2016,7 +2019,7 @@ struct TritonFrames {
             std::string call_ok;
             std::set<std::string> written;
             for (std::size_t i = 0; i < g.args.size(); ++i) {
-                if (callee->modes[i] == ArgMode::input) {
+                if (callee->get().modes[i] == ArgMode::input) {
                     auto a = emit_triton_expr(em, g.args[i]);
                     if (!a) {
                         return make_error<std::string>(a.error());
@@ -2038,14 +2041,14 @@ struct TritonFrames {
                 }
                 call_out[i] = v;
             }
-            const std::string frame = std::format("f{}_", (*fr.frame_counter)++);
+            const std::string frame = std::format("f{}_", fr.frame_counter++);
             auto call_done =
                 emit_triton_predicate(program, ctx, fr, *callee, call_in, call_out, frame);
             if (!call_done) {
                 return call_done;
             }
             for (std::size_t i = 0; i < g.args.size(); ++i) {
-                if (callee->modes[i] == ArgMode::output) {
+                if (callee->get().modes[i] == ArgMode::output) {
                     bound.insert(call_out[i]);
                 }
             }
@@ -2056,13 +2059,13 @@ struct TritonFrames {
             guard = "tl.full((BLOCK,), 1, tl.int1)";
         }
         const std::string gv = std::format("{}g{}", prefix, ci);
-        *fr.body += std::format("    {} = {} & ~{}\n", gv, guard, done);
+        fr.body += std::format("    {} = {} & ~{}\n", gv, guard, done);
         for (std::size_t i = 0; i < head_args.size(); ++i) {
             if (sig.modes[i] != ArgMode::output) {
                 continue;
             }
             if (is_int(head_args[i])) {
-                *fr.body += std::format("    {} = tl.where({}, {}, {})\n", out_names[i], gv,
+                fr.body += std::format("    {} = tl.where({}, {}, {})\n", out_names[i], gv,
                                         int_of(head_args[i]).value, out_names[i]);
                 continue;
             }
@@ -2079,10 +2082,10 @@ struct TritonFrames {
             if (!bound.contains(v)) {
                 return make_error<std::string>(MathError::domain_error);
             }
-            *fr.body += std::format("    {} = tl.where({}, {}, {})\n", out_names[i], gv, v,
+            fr.body += std::format("    {} = tl.where({}, {}, {})\n", out_names[i], gv, v,
                                     out_names[i]);
         }
-        *fr.body += std::format("    {} = {} | {}\n", done, done, gv);
+        fr.body += std::format("    {} = {} | {}\n", done, done, gv);
     }
     return done;
 }
@@ -2111,7 +2114,7 @@ struct TritonFrames {
     std::uint32_t temp = 0;
     std::uint32_t frame = 0;
     const TritonFrames fr{
-        .body = &clauses_src, .temp_counter = &temp, .frame_counter = &frame};
+        .body = clauses_src, .temp_counter = temp, .frame_counter = frame};
     auto done = emit_triton_predicate(program, ctx, fr, sig, in_exprs, out_names, "");
     if (!done) {
         return done;
@@ -2204,7 +2207,7 @@ auto compile(const Program& program, const PredicateSignature& entry,
         return make_error<std::string>(MathError::not_implemented);
     }
 
-    CompileCtx ctx{.program = &program,
+    CompileCtx ctx{.program = program,
                    .signatures = {},
                    .order = {},
                    .device = target == Target::cuda,

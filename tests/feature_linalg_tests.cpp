@@ -326,9 +326,9 @@ auto main() -> int {
                   auto x = cmat({{ci(0), ci(1)}, {ci(1), ci(0)}});
                   auto y = cmat({{ci(0), neg_i}, {i, ci(0)}});
                   auto z = cmat({{ci(1), ci(0)}, {ci(0), ci(-1)}});
-                  for (const ComplexMatrix* g : {&x, &y, &z}) {
-                      t.expect(g->is_hermitian().value(), "Pauli gate is Hermitian");
-                      t.expect(g->is_unitary().value(), "Pauli gate is unitary");
+                  for (const ComplexMatrix& g : {std::cref(x), std::cref(y), std::cref(z)}) {
+                      t.expect(g.is_hermitian().value(), "Pauli gate is Hermitian");
+                      t.expect(g.is_unitary().value(), "Pauli gate is unitary");
                   }
               })
         .test("pauli_product_XY_equals_i_Z",

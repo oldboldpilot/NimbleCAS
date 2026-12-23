@@ -408,15 +408,17 @@ auto normal_at(std::uint64_t key, std::uint64_t index) -> double {
 // is flushed through the vectorised simd::log_into — so even the tail log is 8-wide, not scalar
 // libm. Every ISA path is BIT-IDENTICAL to the per-index scalar bits_to_normal (verified in
 // pricing_tests), so MC stays reproducible across hosts.
-void normal_transform_scalar(const std::uint64_t* bits, double* out, std::size_t n) noexcept {
-    for (std::size_t i = 0; i < n; ++i) {
+auto normal_transform_scalar(std::span<const std::uint64_t> bits, std::span<double> out) noexcept
+    -> void {
+    for (std::size_t i = 0; i < out.size(); ++i) {
         out[i] = bits_to_normal(bits[i]);
     }
 }
 #if defined(__x86_64__) || defined(__i386__)
-[[gnu::target("avx512f,avx512dq")]] void normal_transform_avx512(const std::uint64_t* bits,
-                                                                 double* out,
-                                                                 std::size_t n) noexcept {
+[[gnu::target("avx512f,avx512dq")]] auto normal_transform_avx512(std::span<const std::uint64_t> bits,
+                                                                 std::span<double> out) noexcept
+    -> void {
+    const std::size_t n = out.size();
     const __m512d scale = _mm512_set1_pd(1.0 / 9007199254740992.0);  // 1 / 2^53
     const __m512d lo = _mm512_set1_pd(1e-15);
     const __m512d hi = _mm512_set1_pd(1.0 - 1e-15);
@@ -427,19 +429,19 @@ void normal_transform_scalar(const std::uint64_t* bits, double* out, std::size_t
     // kFlush caps stack use, so the function stays allocation-free (noexcept). Every value produced
     // is bit-identical to fast_inv_norm (shared acklam_tail + simd log), so normal_fill is unchanged.
     constexpr std::size_t kFlush = 64;
-    alignas(64) double tp[kFlush];   // p_tail = min(u, 1-u)
-    alignas(64) double tlg[kFlush];  // log(p_tail), filled by simd::log_into
-    double* tdst[kFlush];            // destination slot for each deferred tail result
-    double tsign[kFlush];            // +1 lower tail, -1 upper tail
+    alignas(64) std::array<double, kFlush> tp;   // p_tail = min(u, 1-u)
+    alignas(64) std::array<double, kFlush> tlg;  // log(p_tail), filled by simd::log_into
+    std::array<std::size_t, kFlush> tdst;        // index in out of each deferred tail result
+    std::array<double, kFlush> tsign;            // +1 lower tail, -1 upper tail
     std::size_t tc = 0;
     const auto flush = [&] {
-        simd::log_into(std::span<const double>(tp, tc), std::span<double>(tlg, tc));
+        simd::log_into(std::span<const double>(tp).first(tc), std::span<double>(tlg).first(tc));
         for (std::size_t t = 0; t < tc; ++t) {
-            *tdst[t] = tsign[t] * acklam_tail(std::sqrt(-2.0 * tlg[t]));
+            out[tdst[t]] = tsign[t] * acklam_tail(std::sqrt(-2.0 * tlg[t]));
         }
         tc = 0;
     };
-    const auto push_tail = [&](double uv, double* dst) {
+    const auto push_tail = [&](double uv, std::size_t dst) {
         const bool lower = uv < 0.5;
         tp[tc] = lower ? uv : 1.0 - uv;
         tsign[tc] = lower ? 1.0 : -1.0;
@@ -448,7 +450,7 @@ void normal_transform_scalar(const std::uint64_t* bits, double* out, std::size_t
     };
     std::size_t i = 0;
     for (; i + 8 <= n; i += 8) {
-        const __m512i b = _mm512_loadu_si512(bits + i);
+        const __m512i b = _mm512_loadu_si512(bits.subspan(i).data());
         __m512d u = _mm512_mul_pd(_mm512_cvtepu64_pd(_mm512_srli_epi64(b, 11)), scale);
         u = _mm512_min_pd(_mm512_max_pd(u, lo), hi);  // clamp to (0,1) endpoints
         const __m512d q = _mm512_sub_pd(u, half);
@@ -466,20 +468,22 @@ void normal_transform_scalar(const std::uint64_t* bits, double* out, std::size_t
         den = _mm512_fmadd_pd(den, r, _mm512_set1_pd(kAckB[3]));
         den = _mm512_fmadd_pd(den, r, _mm512_set1_pd(kAckB[4]));
         den = _mm512_fmadd_pd(den, r, _mm512_set1_pd(1.0));
-        _mm512_storeu_pd(out + i, _mm512_div_pd(num, den));  // central value for all 8 lanes
+        _mm512_storeu_pd(out.subspan(i).data(), _mm512_div_pd(num, den));  // central value for all 8 lanes
         // Defer the rare tail lanes (u outside [kAckPlow, 1-kAckPlow]); flush overwrites them.
-        alignas(64) double ub[8];
-        _mm512_store_pd(ub, u);
-        for (int j = 0; j < 8; ++j) {
-            if (ub[j] < kAckPlow || ub[j] > 1.0 - kAckPlow) {
-                push_tail(ub[j], out + i + j);
+        alignas(64) std::array<double, 8> ub;
+        _mm512_store_pd(ub.data(), u);
+        std::size_t slot = i;
+        for (const double lane : ub) {
+            if (lane < kAckPlow || lane > 1.0 - kAckPlow) {
+                push_tail(lane, slot);
             }
+            ++slot;
         }
     }
     for (; i < n; ++i) {  // ragged tail: identical partition, tails deferred to the vector log
         const double uu = std::min(std::max(uniform_unit(bits[i]), 1e-15), 1.0 - 1e-15);
         if (uu < kAckPlow || uu > 1.0 - kAckPlow) {
-            push_tail(uu, out + i);
+            push_tail(uu, i);
         } else {
             out[i] = acklam_central(uu);
         }
@@ -488,27 +492,30 @@ void normal_transform_scalar(const std::uint64_t* bits, double* out, std::size_t
 }
 #endif
 
-using NormalTransformFn = void (*)(const std::uint64_t*, double*, std::size_t);
-[[nodiscard]] auto resolve_normal_transform() noexcept -> NormalTransformFn {
 #if defined(__x86_64__) || defined(__i386__)
-    if (__builtin_cpu_supports("avx512f") != 0 && __builtin_cpu_supports("avx512dq") != 0) {
-        return &normal_transform_avx512;
+const bool g_wide_normals =  // resolved once; the branch below is per batch, not per draw
+    __builtin_cpu_supports("avx512f") != 0 && __builtin_cpu_supports("avx512dq") != 0;
+#endif
+// bits and out have the same length.
+auto normal_transform(std::span<const std::uint64_t> bits, std::span<double> out) noexcept -> void {
+#if defined(__x86_64__) || defined(__i386__)
+    if (g_wide_normals) {
+        return normal_transform_avx512(bits, out);
     }
 #endif
-    return &normal_transform_scalar;
+    normal_transform_scalar(bits, out);
 }
-const NormalTransformFn g_normal_transform = resolve_normal_transform();  // resolved once
 
 // Batched standard-normal draws: out[j] = normal_at(key, base_index + j) for every j, sourcing
 // the raw bits through counter_u64_batch (AVX-512 when available) and transforming them through
-// the dispatched g_normal_transform. BIT-IDENTICAL to calling normal_at per index — this is the
+// normal_transform. BIT-IDENTICAL to calling normal_at per index — this is the
 // hot path that lets the Monte Carlo engines feed the vectorised RNG core instead of one draw at
 // a time. `scratch` must be at least out.size(); it holds the raw u64 draws.
 void normal_fill(std::uint64_t key, std::uint64_t base_index, std::span<double> out,
                  std::span<std::uint64_t> scratch) {
     const std::span<std::uint64_t> bits = scratch.first(out.size());
     counter_u64_batch(key, base_index, bits);
-    g_normal_transform(bits.data(), out.data(), out.size());
+    normal_transform(bits, out);
 }
 }  // namespace
 
@@ -1070,7 +1077,7 @@ auto longstaff_schwartz_american(const OptionSpec& spec, std::uint64_t paths, in
     std::vector<double> z(Nn);
     std::vector<std::uint64_t> zbits(Nn);
     for (std::size_t p = 0; p < P; ++p) {
-        double* row = &S[p * (static_cast<std::size_t>(N) + 1)];
+        const auto row = std::span<double>(S).subspan(p * (Nn + 1), Nn + 1);
         row[0] = spec.spot;
         normal_fill(key, static_cast<std::uint64_t>(p) * static_cast<std::uint64_t>(N), z, zbits);
         // g[t] = drift + vol_sqrtdt*z[t]; exp it 8-wide in place, then chain the GBM price path.

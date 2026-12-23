@@ -177,7 +177,7 @@ auto main() -> int {
               [](TestContext& t) {
                   // For values both tiers can represent, Rational128 must agree with the
                   // int64 Rational field operations coefficient-for-coefficient.
-                  const auto check = [&t](const char* what, Rational128 got, Rational want) {
+                  const auto check = [&t](std::string_view what, Rational128 got, Rational want) {
                       const bool eq = got.numerator() == static_cast<Int128>(want.numerator()) &&
                                       got.denominator() == static_cast<Int128>(want.denominator());
                       t.expect(eq, what);

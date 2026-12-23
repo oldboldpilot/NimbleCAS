@@ -493,7 +493,7 @@ auto main() -> int {
                   if (!src) {
                       return;
                   }
-                  for (const char* name : {"not_equal", "equal", "less_equal", "abs_diff_ne",
+                  for (const std::string_view name : {"not_equal", "equal", "less_equal", "abs_diff_ne",
                                            "all_different", "linear_eq", "linear_le",
                                            "table_allowed"}) {
                       t.expect(src->contains(name),

@@ -167,7 +167,8 @@ struct ThreefryKeys {
 // operation is a per-lane mod-2^64 add / xor / rotate — identical semantics to the scalar
 // core — so each lane's output equals counter_u64(key, block_base + lane) bit-for-bit.
 __attribute__((target("avx512f"))) void counter_u64_batch_avx512(
-    const ThreefryKeys& kk, std::uint64_t base, std::uint64_t* out, std::size_t blocks) noexcept {
+    const ThreefryKeys& kk, std::uint64_t base, std::span<std::uint64_t> out) noexcept {
+    const std::size_t blocks = out.size() / 8U;
     const __m512i lane_id = _mm512_setr_epi64(0, 1, 2, 3, 4, 5, 6, 7);
     const __m512i k0 = _mm512_set1_epi64(static_cast<long long>(kk.k[0]));
     const __m512i k1v = _mm512_set1_epi64(static_cast<long long>(kk.k[1]));
@@ -189,8 +190,7 @@ __attribute__((target("avx512f"))) void counter_u64_batch_avx512(
                 x1 = _mm512_add_epi64(x1, _mm512_set1_epi64(static_cast<long long>(inject)));
             }
         }
-        _mm512_storeu_si512(reinterpret_cast<__m512i*>(out + b * 8ULL),
-                            _mm512_xor_si512(x0, x1));
+        _mm512_storeu_si512(out.subspan(b * 8ULL).data(), _mm512_xor_si512(x0, x1));
     }
 }
 #endif
@@ -244,9 +244,8 @@ void counter_u64_batch(std::uint64_t key, std::uint64_t base_counter,
     // Vector core handles whole 8-block groups; __builtin_cpu_supports gates the ISA at run
     // time so a non-AVX-512 host silently uses the scalar loop below with identical output.
     if (out.size() >= 8U && __builtin_cpu_supports("avx512f")) {
-        const std::size_t blocks = out.size() / 8U;
-        counter_u64_batch_avx512(kk, base_counter, out.data(), blocks);
-        done = blocks * 8U;
+        done = out.size() / 8U * 8U;
+        counter_u64_batch_avx512(kk, base_counter, out.first(done));
     }
 #endif
     // Scalar tail (and the whole range when AVX-512 is unavailable). Bit-identical by design.

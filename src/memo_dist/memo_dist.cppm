@@ -719,17 +719,17 @@ auto FileMemo::read_record_at(std::uintmax_t offset, ContentKey& out_fp, Payload
         return ReadOutcome::end;
     }
 
-    Payload body(static_cast<std::size_t>(key_len) + value_len);
-    if (!body.empty()) {
-        file_.read(reinterpret_cast<char*>(body.data()),
-                   static_cast<std::streamsize>(body.size()));
+    std::vector<char> body_chars(static_cast<std::size_t>(key_len) + value_len);
+    if (!body_chars.empty()) {
+        file_.read(body_chars.data(), static_cast<std::streamsize>(body_chars.size()));
         if (file_.bad()) {
             return ReadOutcome::io_error;
         }
-        if (file_.gcount() != static_cast<std::streamsize>(body.size())) {
+        if (file_.gcount() != static_cast<std::streamsize>(body_chars.size())) {
             return ReadOutcome::end;
         }
     }
+    const auto body = std::as_bytes(std::span<const char>(body_chars));
 
     std::array<char, fd::k_checksum_bytes> sum_buf{};
     file_.read(sum_buf.data(), static_cast<std::streamsize>(sum_buf.size()));
@@ -848,8 +848,11 @@ auto FileMemo::publish(const ContentKey& key, std::span<const std::byte> full_ke
 
     file_.clear();
     file_.seekp(static_cast<std::streamoff>(offset), std::ios::beg);
-    file_.write(reinterpret_cast<const char*>(record.data()),
-                static_cast<std::streamsize>(record.size()));
+    // The stream writes char; the copy costs nothing beside the write and flush.
+    std::vector<char> chars(record.size());
+    std::ranges::transform(record, chars.begin(),
+                           [](std::byte b) { return static_cast<char>(b); });
+    file_.write(chars.data(), static_cast<std::streamsize>(chars.size()));
     // Flush before checking: a buffered failure surfaces here rather than being swallowed.
     file_.flush();
     if (!file_) {

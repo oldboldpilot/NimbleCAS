@@ -82,13 +82,14 @@ public:
         return {};
     }
 
-    // Lookup. Returns nullptr if absent.
-    [[nodiscard]] auto find(std::string_view id) const noexcept -> const TaskFn* {
+    // Lookup. nullopt if absent; the reference stays valid as long as the registry does.
+    [[nodiscard]] auto find(std::string_view id) const noexcept
+        -> std::optional<std::reference_wrapper<const TaskFn>> {
         const auto it = ops_.find(id);
         if (it == ops_.end()) {
-            return nullptr;
+            return std::nullopt;
         }
-        return &it->second;
+        return it->second;
     }
 
     // Number of registered operations.
@@ -214,8 +215,8 @@ public:
                                       std::vector<Payload> literals,
                                       std::span<const TaskId> deps = {},
                                       CostHint hint = {}) -> Result<TaskId> {
-        const TaskFn* fn_ptr = reg.find(op);
-        if (fn_ptr == nullptr) {
+        const auto fn = reg.find(op);
+        if (!fn) {
             return make_error<TaskId>(MathError::domain_error);
         }
         for (const TaskId d : deps) {
@@ -228,7 +229,7 @@ public:
             new_depth = std::max(new_depth, tasks_[d.value].depth + 1);
         }
         const TaskId id{tasks_.size()};
-        tasks_.push_back(Task{.fn = *fn_ptr,
+        tasks_.push_back(Task{.fn = fn->get(),
                                .deps = std::vector<TaskId>(deps.begin(), deps.end()),
                                .hint = hint,
                                .depth = new_depth,

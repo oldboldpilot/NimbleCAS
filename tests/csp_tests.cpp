@@ -389,7 +389,7 @@ auto main() -> int {
                   const auto ck = [&t](ConstraintKind kind, std::vector<std::size_t> scope,
                                        std::vector<std::int64_t> params,
                                        std::vector<std::int64_t> values, bool want,
-                                       const char* why) {
+                                       std::string_view why) {
                       const WireConstraint c{
                           .kind = kind, .scope = std::move(scope), .params = std::move(params)};
                       t.expect(holds(c, std::span<const std::int64_t>(values)) == want, why);
@@ -415,7 +415,7 @@ auto main() -> int {
               })
         .test("validate_names_every_shape_fault",
               [](TestContext& t) {
-                  const auto bad = [&t](const WireCsp& w, MathError want, const char* why) {
+                  const auto bad = [&t](const WireCsp& w, MathError want, std::string_view why) {
                       auto r = validate(w);
                       t.expect(!r.has_value() && r.error() == want, why);
                   };

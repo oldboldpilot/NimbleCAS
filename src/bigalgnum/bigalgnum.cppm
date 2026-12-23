@@ -63,12 +63,12 @@ public:
     [[nodiscard]] static auto create(const BigRationalPoly& minimal) -> Result<BigNumberField>;
 
     // The degree d = deg m of the extension ([Q(alpha):Q]).
-    [[nodiscard]] auto degree() const -> std::int64_t { return modulus_->degree(); }
+    [[nodiscard]] auto degree() const -> std::int64_t { return modulus_.read().degree(); }
     // The monic minimal polynomial m.
     [[nodiscard]] auto modulus() const -> const BigRationalPoly& { return *modulus_; }
     // Same field iff the minimal polynomials are identical.
     [[nodiscard]] auto is_same(const BigNumberField& o) const -> bool {
-        return modulus_->is_equal(*o.modulus_);
+        return modulus_.read().is_equal(o.modulus_.read());
     }
 
     // --- element factories ---
@@ -82,7 +82,7 @@ public:
     [[nodiscard]] auto generator() const -> Result<BigAlgebraicNumber>;
 
     [[nodiscard]] auto to_string(std::string_view var = "a") const -> std::string {
-        return std::format("Q[{}]/({})", var, modulus_->to_string(var));
+        return std::format("Q[{}]/({})", var, modulus_.read().to_string(var));
     }
 
 private:

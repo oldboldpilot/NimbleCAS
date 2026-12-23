@@ -430,7 +430,7 @@ auto main() -> int {
 
                   auto ser_exec = serial_executor();
                   auto par_exec = local_parallel_executor();
-                  t.expect(ser_exec != nullptr && par_exec != nullptr, "executors created");
+                  t.expect(ser_exec && par_exec, "executors created");
                   if (!ser_exec || !par_exec) return;
 
                   const auto r_ser = solve_distributed(p, q, 0, *ser_exec);
@@ -1050,7 +1050,7 @@ auto main() -> int {
                   FakeBrokerPort port;
                   InMemoryResultChannel results;
                   SgeeExecutorConfig cfg;
-                  cfg.registry = &reg;
+                  cfg.registry = reg;
                   cfg.num_workers = 4;
                   cfg.poll_interval_ms = 1;
                   SgeeDistributedExecutor sgee(cfg, port, results);
@@ -1086,7 +1086,7 @@ auto main() -> int {
                   FakeBrokerPort port;
                   InMemoryResultChannel results;
                   SgeeExecutorConfig cfg;
-                  cfg.registry = &reg;
+                  cfg.registry = reg;
                   cfg.num_workers = 3;
                   cfg.poll_interval_ms = 1;
                   SgeeDistributedExecutor sgee(cfg, port, results);
@@ -1130,7 +1130,7 @@ auto main() -> int {
                       FakeBrokerPort port;
                       InMemoryResultChannel results;
                       SgeeExecutorConfig cfg;
-                      cfg.registry = &reg;
+                      cfg.registry = reg;
                       cfg.num_workers = workers;
                       cfg.poll_interval_ms = 1;
                       SgeeDistributedExecutor sgee(cfg, port, results);

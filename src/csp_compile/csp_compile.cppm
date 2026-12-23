@@ -302,7 +302,7 @@ auto decode_index(const WireCsp& w, std::uint64_t index, std::vector<std::int64_
                 }
                 sum += std::format("({} * {})", emit_int(c.params[i], python), v(i));
             }
-            const char* op = c.kind == ConstraintKind::linear_eq ? "==" : "<=";
+            const std::string_view op = c.kind == ConstraintKind::linear_eq ? "==" : "<=";
             return std::format("(({}) {} {})", sum, op, emit_int(c.params.back(), python));
         }
         case ConstraintKind::table_allowed: {
