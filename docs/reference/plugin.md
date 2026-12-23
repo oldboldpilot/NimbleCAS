@@ -41,6 +41,18 @@ Following the `sensen` port-interface / shared-plugin decoupling pattern (`cmake
 | `nimblecas.port.mvpoly` | `src/ports/port_mvpoly.cppm` | `IMvPolyPlugin` | `src/plugins/mvpoly_plugin.cpp` (`nimblecas_mvpoly_plugin`) |
 | `nimblecas.port.sched` | `src/ports/port_sched.cppm` | `ISchedulerPlugin` | `src/plugins/sched_plugin.cpp` (`nimblecas_sched_plugin`) |
 
+Each port's virtual functions, as declared in its `src/ports/port_*.cppm`:
+
+| Port interface | Virtual functions |
+| :--- | :--- |
+| `ISpecialEvalPlugin` | `supports`, `eval_unary`, `eval_binary`, `eval_lambert_w`, `eval_dawson`, `eval_erfi`, `eval_dilog` |
+| `ISdePlugin` | `supported_schemes`, `simulate_gbm_terminal`, `simulate_ou_terminal` |
+| `IDistributedExecutorPlugin` | `backend_name`, `is_available`, `submit_batch` |
+| `IDspPlugin` | `design_fir_lowpass`, `filter_fir`, `butterworth_dc_nyquist_mag` |
+| `IKalmanPlugin` | `scalar_predict_update` |
+| `IMvPolyPlugin` | `eval_binomial_square` |
+| `ISchedulerPlugin` | `select_device` |
+
 ## Error model
 
 | Condition | Error |

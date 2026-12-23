@@ -72,7 +72,7 @@ where the evaluation cancelled too far to certify. It says nothing about whether
 defined there. A few regions worth knowing:
 
 - `oblate_angular` with `m = n = 0` is refused from about `c = 10`.
-- The complex Bessel functions need `|nu| <= 50`; `complex_zeta` needs `|Im s| <= 200`.
+- The complex Bessel functions need `|nu| <= 50` and `|z| <= 1e8`, else `not_implemented`. `complex_zeta` needs `|Im s| <= 200` and `Re s >= -200`, else `not_implemented`.
 - Next to a zero of a function the result is accurate relative to the function's local size, not
   to the tiny value itself.
 
