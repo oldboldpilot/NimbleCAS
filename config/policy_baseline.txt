@@ -131,7 +131,7 @@ error-by-hand 2 src/astro_time/time.cpp
 error-by-hand 7 src/astrodynamics/kepler.cpp
 error-by-hand 10 src/astrodynamics/mission.cpp
 error-by-hand 1 src/backtracking/backtracking.cpp
-error-by-hand 5 src/backward_sde/schemes.cpp
+error-by-hand 4 src/backward_sde/schemes.cpp
 error-by-hand 4 src/bandsolve/bandsolve.cpp
 error-by-hand 15 src/bandsolve/bandsolve.cppm
 error-by-hand 1 src/bayes/bayes.cpp
@@ -219,7 +219,6 @@ error-by-hand 1 src/fractional_brownian/fractional_brownian.cpp
 error-by-hand 2 src/free_probability/free_probability.cpp
 error-by-hand 8 src/frobenius/frobenius.cpp
 error-by-hand 2 src/futures/futures.cppm
-error-by-hand 1 src/g_expectation/g_expectation.cpp
 error-by-hand 2 src/game_search/game_impartial.cpp
 error-by-hand 2 src/game_search/game_montecarlo.cpp
 error-by-hand 4 src/game_search/game_search.cpp
@@ -807,7 +806,7 @@ unchecked-value 13 tests/polyhedra_tests.cpp
 unchecked-value 9 tests/polynomial_tests.cpp
 unchecked-value 42 tests/posets_tests.cpp
 unchecked-value 20 tests/pricing_tests.cpp
-unchecked-value 6 tests/probabilistic_bounds_tests.cpp
+unchecked-value 4 tests/probabilistic_bounds_tests.cpp
 unchecked-value 2 tests/probdist_tests.cpp
 unchecked-value 22 tests/probmethod_tests.cpp
 unchecked-value 9 tests/q_polynomials_tests.cpp

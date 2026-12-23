@@ -17,9 +17,13 @@ namespace {
 auto q(std::int64_t n, std::int64_t d = 1) -> BigRational { return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value(); }
 auto big(std::uint64_t n) -> BigInt { return BigInt::from_u64(n); }
 // The value, not below it when it is an upper bound.
-auto just_above(const Result<double>& r, double want) -> bool { return r && *r >= want * (1.0 - 1e-15) && *r <= want * (1.0 + 1e-12); }
-auto near(const Result<double>& r, double want, double tolerance = 1e-12) -> bool { return r && std::abs(*r - want) <= tolerance * (1.0 + std::abs(want)); }
-auto refused(const auto& r, MathError why = MathError::domain_error) -> bool { return !r && r.error_or(MathError::undefined_value) == why; }
+auto just_above(const Result<double>& r, double want) -> bool {
+    return r.transform([&](double v) { return v >= want * (1.0 - 1e-15) && v <= want * (1.0 + 1e-12); }).value_or(false);
+}
+auto near(const Result<double>& r, double want, double tolerance = 1e-12) -> bool {
+    return r.transform([&](double v) { return std::abs(v - want) <= tolerance * (1.0 + std::abs(want)); }).value_or(false);
+}
+auto refused(const auto& r, MathError why = MathError::domain_error) -> bool { return r == std::unexpected(why); }
 
 auto alteration(TestContext& t) -> void {
     t.expect(ramsey_alteration({3, 3, 3, q(1, 2)}) == q(11, 4), "3 vertices less one triangle of each colour");
@@ -75,7 +79,13 @@ auto martingales(TestContext& t) -> void {
     t.expect(just_above(freedman_bound({1.0, 1.0, 1.0}), std::numbers::e / 4.0) && near(freedman_bound({1.0, 1.0, 1e-9}), std::exp(-0.5), 1e-8), "Freedman, and its Gaussian limit");
     t.expect(doob_maximal_bound({q(2), q(2), 2}) == q(1, 2) && doob_maximal_bound({q(9), q(1), 1}) == q(1) && refused(doob_maximal_bound({q(1), q(0), 1})), "Doob");
     t.expect(just_above(chromatic_number_tail({9, 8.0}), 2.0 * std::exp(-4.0)) && refused(chromatic_number_tail({1, 1.0})), "the chromatic number");
-    t.expect(gaussian_lipschitz_tail({1.0, 1e9}).value() > 0.0 && freedman_bound({1e200, 1e-200, 1.0}).value() > 0.0 && refused(freedman_bound({std::nan(""), 1.0, 1.0})), "never 0, and no numbers");
+    const auto tiny = [](double v) { return v > 0.0 && v < 1e-300; };
+    t.expect_that(gaussian_lipschitz_tail({1.0, 1e9}), tiny, "never 0");
+    t.expect_that(gaussian_lipschitz_tail({1e-200, 1.0}), tiny, "an exponent below the range of double");
+    t.expect_that(freedman_bound({1e200, 1e-200, 1.0}), [](double v) { return v > 0.0; }, "Freedman, never 0");
+    // Below 1e-308 a double has fewer digits, and the nearest one to this bound is too small.
+    t.expect_that(gaussian_lipschitz_tail({2.2845720136377796, 87.01395544478814}), [](double v) { return v > 9.80355509668235e-316 && v < 9.8036e-316; }, "still an upper bound");
+    t.expect(refused(freedman_bound({std::nan(""), 1.0, 1.0})), "no numbers");
 }
 
 }  // namespace
