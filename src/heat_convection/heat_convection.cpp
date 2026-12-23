@@ -225,9 +225,9 @@ auto log_mean_difference(double d1, double d2) -> Result<double> {
     if (!positive({d1, d2})) {
         return domain();
     }
+    // The difference of the logarithms would cancel for near values.
     const double x = (d1 - d2) / d2;
-    // x / log(1 + x) = 1 + x/2 - x^2/12 + .. for small x.
-    return checked(true, std::abs(x) < 1e-5 ? d2 * (1 + x / 2 - x * x / 12) : (d1 - d2) / (std::log(d1) - std::log(d2)));
+    return checked(true, x == 0 ? d1 : (d1 - d2) / (std::abs(x) < 0.5 ? std::log1p(x) : std::log(d1) - std::log(d2)));
 }
 auto log_mean_correction(ExchangerKind kind, double ntu, double ratio, int shells) -> Result<double> {
     if (!(ntu > 0)) {
