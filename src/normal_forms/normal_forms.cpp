@@ -320,8 +320,106 @@ auto trim(Residues& a) -> void {
     return false;
 }
 
+// Both signs of every divisor of v, or nothing if v is zero or too large to divide by trial.
+[[nodiscard]] auto signed_divisors(std::int64_t v) -> std::optional<std::vector<std::int64_t>> {
+    constexpr std::int64_t kLimit = 1'000'000'000'000;
+    if (v == 0 || v > kLimit || v < -kLimit) {
+        return std::nullopt;
+    }
+    const std::int64_t m = v < 0 ? -v : v;
+    std::vector<std::int64_t> out;
+    for (std::int64_t d = 1; d <= m / d; ++d) {
+        if (m % d == 0) {
+            out.insert(out.end(), {d, -d});
+            if (d != m / d) {
+                out.insert(out.end(), {m / d, -(m / d)});
+            }
+        }
+    }
+    return out;
+}
+
+// Whether g divides f in Z[x], coefficients ascending; nothing on overflow.
+[[nodiscard]] auto divides(const std::vector<std::int64_t>& g, std::vector<std::int64_t> f)
+    -> std::optional<bool> {
+    const std::size_t degree = g.size() - 1;
+    for (std::size_t top = f.size() - 1; top >= degree; --top) {
+        if (f.at(top) % g.back() != 0) {
+            return false;
+        }
+        const std::int64_t t = f.at(top) / g.back();
+        for (std::size_t j = 0; j <= degree; ++j) {
+            const std::size_t at = top - degree + j;
+            std::int64_t product = 0;
+            if (__builtin_mul_overflow(t, g.at(j), &product) ||
+                __builtin_sub_overflow(f.at(at), product, &f.at(at))) {
+                return std::nullopt;
+            }
+        }
+        if (top == degree) {
+            break;
+        }
+    }
+    return std::ranges::all_of(f, [](std::int64_t c) { return c == 0; });
+}
+
+// A proof of irreducibility for degrees 2 to 5, where a reducible f has a factor of degree at
+// most 2. By Gauss's lemma that factor g is in Z[x] with g's end coefficients dividing f's and
+// g(1) dividing f(1), so every candidate can be tried. Some polynomials, palindromic quartics
+// among them, factor modulo every prime and are only settled this way.
+[[nodiscard]] auto irreducible_by_trial(const Poly& poly) -> bool {
+    auto exact = poly.to_ratpoly();
+    if (!exact || exact->degree() < 2 || exact->degree() > 5) {
+        return false;
+    }
+    std::int64_t common = 1;
+    for (const Rational& c : exact->coefficients()) {
+        if (__builtin_mul_overflow(common / std::gcd(common, c.denominator()), c.denominator(),
+                                   &common)) {
+            return false;
+        }
+    }
+    std::vector<std::int64_t> f;
+    std::int64_t at_one = 0;
+    for (const Rational& c : exact->coefficients()) {
+        std::int64_t n = 0;
+        if (__builtin_mul_overflow(c.numerator(), common / c.denominator(), &n) ||
+            __builtin_add_overflow(at_one, n, &at_one)) {
+            return false;
+        }
+        f.push_back(n);
+    }
+    const auto leading = signed_divisors(f.back());
+    const auto constant = signed_divisors(f.front());
+    const auto one = signed_divisors(at_one);
+    constexpr std::size_t kCandidates = 200'000;
+    if (!leading || !constant || !one ||
+        leading->size() * constant->size() > kCandidates / one->size()) {
+        return false;
+    }
+    for (const std::int64_t a : *leading) {
+        if (a < 0) {
+            continue;
+        }
+        for (const std::int64_t c : *constant) {
+            const auto linear = divides({c, a}, f);
+            if (!linear || *linear) {
+                return false;
+            }
+            for (const std::int64_t value : *one) {
+                const auto quadratic = f.size() > 3 ? divides({c, value - a - c, a}, f)
+                                                    : std::optional<bool>{false};
+                if (!quadratic || *quadratic) {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
 [[nodiscard]] auto prime_factors(const Poly& p) -> Result<std::vector<PrimeFactor>> {
-    if (irreducible_modulo_a_prime(p)) {
+    if (irreducible_modulo_a_prime(p) || irreducible_by_trial(p)) {
         return std::vector<PrimeFactor>{{.prime = p, .exponent = 1}};
     }
     auto f = factor_over_Q(p);
