@@ -42,7 +42,8 @@ Depends on [`core`](core.md) and [`symbolic`](symbolic.md).
 
 - `rational_product`: `domain_error` for another kind of `f`, for a pole at a whole `n >= from`,
   and for a product that does not converge to a number other than 0. `not_implemented` when the
-  zeros or poles of `f` have no exact form. The result is 0 when a factor is 0.
+  zeros or poles of `f` have no exact form. `overflow` when a number in the result does not fit an
+  expression. The result is 0 when a factor is 0.
 - `infinite_product`: `domain_error` for a factor that is not finite. `not_converged` when the
   estimated error stays above `1e-7` of the value, as for a product that diverges. The value is 0
   when a factor is 0.

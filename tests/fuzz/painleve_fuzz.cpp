@@ -26,7 +26,11 @@ auto cancels(std::initializer_list<Complex> terms, double tolerance, std::string
     }
     return std::abs(sum) <= tolerance * scale ? fuzz::pass() : fuzz::Verdict{std::format("{}: {} for terms of {}", what, std::abs(sum), scale)};
 }
-auto both(const fuzz::Verdict& a, const fuzz::Verdict& b) -> fuzz::Verdict { return a && !a->empty() ? a : b; }
+// The first of two verdicts that is a failure; one that passes counts before one that had nothing to compare.
+auto both(const fuzz::Verdict& a, const fuzz::Verdict& b) -> fuzz::Verdict {
+    const auto skipped = fuzz::skip();
+    return a && a != skipped ? a : b && b != skipped ? b : a ? b : a;
+}
 [[maybe_unused]] auto reciprocal_gamma(Complex z) -> Complex { return value(ball_reciprocal_gamma(WideComplex{z}).rounded()); }
 // z^a with the values from above on the cut.
 [[maybe_unused]] auto power(Complex z, Complex a) -> Complex { return value(ball_pow(WideComplex{z}, WideComplex{a}).rounded()); }
@@ -52,6 +56,11 @@ auto same(const Equation& e, const Point& start, double z, const Equation& other
     const double loss = 0x1p-19;
     const double value_error = loss * (std::abs(u.value - v.value) + std::abs(u.value - r.value)) + 1e-13 * std::abs(u.value);
     const double slope_error = loss * (std::abs(u.derivative - v.derivative) + std::abs(u.derivative - r.derivative)) + 1e-13 * std::abs(u.derivative) + 1e-13 * u.value * u.value;
+    // When the change of the start changes the end by more than a little, twice the change is not twice the effect: the
+    // start is next to a pole, and its rounding has lost the solution.
+    if (std::abs(u.value - v.value) > 0x1p-7 * (1.0 + std::abs(u.value)) || std::abs(u.value - r.value) > 0x1p-7 * (1.0 + std::abs(u.value))) {
+        return fuzz::skip();
+    }
     const bool close = std::abs(a->end.value - u.value) <= value_error && std::abs(a->end.derivative - u.derivative) <= slope_error;
     return close ? fuzz::pass() : !std::isfinite(value_error + slope_error) ? fuzz::skip() : fuzz::Verdict{std::format("{}: {}, {} and {}, {}", what, a->end.value, a->end.derivative, u.value, u.derivative)};
 }
@@ -60,20 +69,24 @@ auto negated(const Point& p) -> Point { return {p.z, -p.value, -p.derivative}; }
 auto mirrored(const Point& p) -> Point { return {-p.z, -p.value, p.derivative}; }
 auto inverted(const Point& p) -> Point { return {p.z, 1.0 / p.value, -p.derivative / (p.value * p.value)}; }
 
-// The way back and a stop on the way.
-auto composed(const Equation& e, const Point& start, double z) -> fuzz::Verdict {
+auto way_back(const Equation& e, const Point& start, double z) -> fuzz::Verdict {
     const auto end = painleve(e, start, z);
-    const double middle = 0.5 * (start.z + z);
-    const auto half = painleve(e, start, middle);
+    return end ? same(e, start, start.z, e, end->end, start.z, same_point, "the way back") : fuzz::skip();
+}
+// A stop on the way. The poles of the two halves are those of the whole.
+auto stopped(const Equation& e, const Point& start, double z) -> fuzz::Verdict {
+    const auto end = painleve(e, start, z);
+    const auto half = painleve(e, start, 0.5 * (start.z + z));
     if (!end || !half) {
         return fuzz::skip();
     }
-    const auto back = same(e, start, start.z, e, end->end, start.z, same_point, "the way back");
-    const auto stop = same(e, start, z, e, half->end, z, same_point, "a stop");
-    // The poles of the two halves are those of the whole.
     const auto rest = painleve(e, half->end, z);
     const bool count = !rest || std::abs(half->end.value) > 1e6 || half->poles.size() + rest->poles.size() == end->poles.size();
-    return both(back, both(stop, count ? fuzz::pass() : fuzz::Verdict{"the number of poles"}));
+    return both(same(e, start, z, e, half->end, z, same_point, "a stop"), count ? fuzz::pass() : fuzz::Verdict{"the number of poles"});
+}
+// One of the two, by the last bit of the start, to bound the time of a case.
+auto composed(const Equation& e, const Point& start, double z) -> fuzz::Verdict {
+    return std::fmod(start.value * 64.0, 2.0) == 0.0 ? way_back(e, start, z) : stopped(e, start, z);
 }
 auto first(double z0, double w, double slope, double z) -> fuzz::Verdict { return composed({1, 0.0, 0.0, 0.0, 0.0}, {z0, w, slope}, z); }
 // 32.7(ii).

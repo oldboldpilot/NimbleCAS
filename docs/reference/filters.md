@@ -68,7 +68,7 @@ and a window of one point is `{1}`.
 | :--- | :--- |
 | `zpk_to_transfer(f)` | The coefficients of the expanded products. At most 64 roots. |
 | `transfer_to_zpk(f)` | The roots of a transfer function, from its companion matrix. |
-| `zpk_to_sections(f)` | The second-order sections, pairing each pole with the nearest zeros, the sharpest pair last. At most 256 poles. Needs no more zeros than poles. |
+| `zpk_to_sections(f)` | The second-order sections, pairing each pole with the nearest zeros, the sharpest pair last. At most 256 poles. Needs no more zeros than poles. With a pole at the distance d from z = 1, the response near that point keeps about 1e-16 / d^2 of relative accuracy, because the coefficients are doubles. |
 | `sections_to_zpk(sections)` | The `Zpk` of a list of sections. |
 | `transfer_to_state_space(f)` | The controllable canonical form. `a[0]` must not be zero. |
 | `state_space_to_transfer(s)` | The transfer function of a state-space model, from the characteristic polynomials of A and A - B C. At most 32 states. |
@@ -99,7 +99,7 @@ and a window of one point is `{1}`.
 | `Filtered` | `output` (the filtered samples) and `state` (one pair per section, in direct form II transposed). |
 | `filter_sections(sections, x, state)` | Filters `x` through the sections. An empty `state` means a state of rest. Passing the returned `state` to the next call continues the signal. |
 | `steady_state(sections)` | The state that a long run of ones leaves (as scipy `sosfilt_zi`). Refused with a pole at z = 1. |
-| `filter_forward_backward(sections, x)` | Filters forwards and backwards, with odd extension at both ends (as scipy `sosfiltfilt`). The result has zero phase and the squared magnitude. `x` must be longer than the extension, 3 samples (2 sections + 1). |
+| `filter_forward_backward(sections, x)` | Filters forwards and backwards, with odd extension at both ends (as scipy `sosfiltfilt`). The result has zero phase and the squared magnitude. `x` must be longer than the extension, 3 (2 sections + 1 - m) samples, where m is the smaller of the numbers of sections with `b2 = 0` and with `a2 = 0`. |
 | `filter_transfer(f, x)` | Filters `x` by the transfer function from a state of rest: y[n] = (sum b[k] x[n-k] - sum_{k>0} a[k] y[n-k]) / a[0]. |
 
 ### FIR design

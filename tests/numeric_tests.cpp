@@ -183,5 +183,19 @@ auto main() -> int {
                   t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "durand_kerner on empty coeffs -> domain_error");
               })
+        .test("endless_searches_and_bad_arguments_are_refused",
+              [](TestContext& t) {
+                  const std::vector<double> line{-1.0, 3.0};  // root 1/3, no exact double
+                  const auto root = nimblecas::numeric::bisection(line, 0.0, 1.0, 0.0);
+                  t.expect(root && std::abs(*root - 1.0 / 3.0) < 1e-15, "tol 0 ends");
+                  const std::vector<double> tiny{1e-200};
+                  t.expect(nimblecas::numeric::bisection(tiny, 0.0, 1.0, 1e-9) ==
+                               std::unexpected(nimblecas::MathError::domain_error),
+                           "a tiny constant has no sign change");
+                  const std::vector<double> bad{std::numeric_limits<double>::quiet_NaN(), 1.0};
+                  t.expect(nimblecas::numeric::bisection(bad, 0.0, 1.0, 1e-9) ==
+                               std::unexpected(nimblecas::MathError::domain_error),
+                           "NaN coefficient");
+              })
         .run();
 }

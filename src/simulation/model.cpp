@@ -199,7 +199,15 @@ auto declare(Gathered& g, const Component& c, Names& renamed) -> Checked<void> {
                                 [&] { g.flat.variables.push_back(renamed.at(v)); });
                         })
         .and_then([&] { return detail::each(c.parameters, valued(g.flat.parameters)); })
-        .and_then([&] { return detail::each(c.discrete, valued(g.flat.discrete)); });
+        .and_then([&] { return detail::each(c.discrete, valued(g.flat.discrete)); })
+        .and_then([&] {
+            return detail::each(c.delays, [&](const Delay& d) -> Checked<void> {
+                if (!(d.tau > 0.0) || !std::isfinite(d.tau)) {
+                    return fail(MathError::domain_error, c.name + ": a delay is not positive");
+                }
+                return valued(g.flat.discrete)({d.variable, d.history});
+            });
+        });
 }
 
 // Every symbol used is declared, and sampled targets are discrete.
@@ -233,6 +241,9 @@ auto check(const Component& c, const Names& renamed) -> Checked<void> {
             return {};
         });
     };
+    for (const auto& delay : c.delays) {
+        all.push_back(delay.input);
+    }
     return detail::each(c.samplers, sampled).and_then([&] {
         return detail::each(all, [&](const Expr& e) -> Checked<void> {
             std::set<std::string> used;
@@ -257,6 +268,11 @@ auto move_in(FlatModel& flat, const Component& c, const Names& renamed) -> void 
     flat.stored = flat.stored.add(moved(c.stored));
     flat.loss = flat.loss.add(moved(c.loss));
     flat.supply = flat.supply.add(moved(c.supply));
+    for (auto delay : c.delays) {
+        delay.variable = full(delay.variable);
+        delay.input = moved(delay.input);
+        flat.delays.push_back(std::move(delay));
+    }
     for (auto event : c.events) {
         event.when = moved(event.when);
         for (auto& [target, value] : event.assign) {

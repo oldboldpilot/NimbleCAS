@@ -21,6 +21,7 @@ namespace nimblecas::sim {
 static auto bind_simulation_0(nimblecas::Library& library) -> void {
     library.add("simulation", "der", [](const Expr& a0) { return der(a0); });
     library.add("simulation", "time_symbol", []() { return time_symbol(); });
+    library.add("simulation", "bus", [](const std::string_view& a0, const std::string_view& a1, const std::size_t& a2) { return bus(a0, a1, a2); });
 }
 }  // namespace nimblecas::sim
 namespace nimblecas {

@@ -34,7 +34,11 @@ auto cancels(std::initializer_list<Term> terms, std::string_view what) -> fuzz::
     }
     return scale < 1e-280 || std::abs(sum) <= 1e-14 * scale ? fuzz::pass() : fuzz::Verdict{std::format("{}: {} for terms of {}", what, std::abs(sum), scale)};
 }
-auto both(const fuzz::Verdict& a, const fuzz::Verdict& b) -> fuzz::Verdict { return a && !a->empty() ? a : b; }
+// The first of two verdicts that is a failure; one that passes counts before one that had nothing to compare.
+auto both(const fuzz::Verdict& a, const fuzz::Verdict& b) -> fuzz::Verdict {
+    const auto skipped = fuzz::skip();
+    return a && a != skipped ? a : b && b != skipped ? b : a ? b : a;
+}
 auto value(const Result<Complex>& v) -> Complex { return v.value_or(Complex{std::nan("")}); }
 
 // z^a exp(s z), rounded once, with powers from the cut taken from above.

@@ -1229,7 +1229,7 @@ auto at_rest_friction(const Built& built, double t, const std::vector<BodyState>
     }
     const double step = 1.0 / reach;
     bool settled = false;
-    for (int it = 0; it < 4000 && !settled; ++it) {
+    for (int it = 0; it < 40000 && !settled; ++it) {
         const auto found = accelerate(built, t, states, modes);
         if (!found) {
             return failed(found.error(), "no accelerations for points at rest");

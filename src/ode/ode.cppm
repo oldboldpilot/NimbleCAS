@@ -76,6 +76,9 @@ using HigherOrderOperator = std::function<Result<PowerSeries>(const std::vector<
 // of every component, so the result is the exact Taylor polynomial of the solution to the
 // requested order.
 //
+// The passes cost about order^3 coefficient operations for each component, so an order above 512
+// or n * order above 4096 is not_implemented.
+//
 // Failure modes (MathError::domain_error): order == 0, empty u0, an empty operator, an f
 // whose output length differs from n, or an f whose output series do not have order `order`
 // (f must preserve the order). Any error raised by f or by the powerseries engine is
@@ -116,6 +119,11 @@ auto solve_first_order_system(const SystemOperator& f, const std::vector<Rationa
         return make_error<Vec>(MathError::domain_error);
     }
     const std::size_t n = u0.size();
+    constexpr std::size_t max_order = 512;
+    constexpr std::size_t max_terms = 4096;
+    if (order > max_order || n > max_terms / order) {
+        return make_error<Vec>(MathError::not_implemented);
+    }
 
     // Constant seeds u0[i] + O(x^order), reused as the additive base of every pass.
     Vec base;

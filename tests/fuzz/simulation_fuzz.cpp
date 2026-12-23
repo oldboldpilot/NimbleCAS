@@ -713,6 +713,90 @@ auto event_source_law(std::int64_t seed) -> Verdict {
                                                             : fuzz::pass();
 }
 
+// A matrix gain across a bus of constants is the matrix times the vector.
+auto matrix_law(std::int64_t seed) -> Verdict {
+    std::mt19937_64 engine(static_cast<std::uint64_t>(seed));
+    const std::size_t rows = 1 + engine() % 4;
+    const std::size_t cols = 2 + engine() % 4;
+    lti::RealMatrix k = lti::zeros(rows, cols);
+    for (double& v : k.values) {
+        v = -2.0 + 0.25 * static_cast<double>(engine() % 17);
+    }
+    const auto gain_part = matrix_gain("k", k);
+    const auto through = matrix_gain("v", {1, 1, {1.0}});
+    if (!gain_part || !through) {
+        return "matrix_gain refused";
+    }
+    Model m{.components = {*gain_part}, .connections = {}, .open = {}};
+    std::vector<double> x;
+    for (std::size_t j = 0; j < cols; ++j) {
+        x.push_back(0.5 * static_cast<double>(engine() % 9) - 2.0);
+        const auto name = std::format("s{}", j + 1);
+        m.components.push_back(source(name, Expr::real(x.back())));
+        m.connections.emplace_back(name + ".y", std::format("k.u{}", j + 1));
+    }
+    if (bus("a.y", "b.u", cols).size() != cols || bus("a.y", "b.u", cols).back().second !=
+                                                      std::format("b.u{}", cols)) {
+        return "bus names";
+    }
+    const auto run = simulate(m, 1.0, {.samples = 2});
+    if (!run) {
+        return run.error().message;
+    }
+    auto entry = k.values.begin();
+    for (std::size_t i = 0; i < rows; ++i) {
+        double want = 0.0;
+        for (const double v : x) {
+            want += *entry++ * v;
+        }
+        const auto got = series(*run, rows == 1 ? std::string("k.y") : std::format("k.y{}", i + 1));
+        if (!got || !(std::abs(got->back() - want) <= 1e-9 * (1 + std::abs(want)))) {
+            return std::format("row {}: not {}", i, want);
+        }
+    }
+    return fuzz::pass();
+}
+
+// x' = -k x(t - tau) with x = 1 up to t = 0 is, by the method of steps, the sum over n up to
+// floor(t / tau) + 1 of (-k)^n (t - (n - 1) tau)^n / n!.
+auto delay_law(std::int64_t seed) -> Verdict {
+    std::mt19937_64 engine(static_cast<std::uint64_t>(seed));
+    const double tau = 0.05 + 0.01 * static_cast<double>(engine() % 150);
+    const double k = 0.1 + 0.05 * static_cast<double>(engine() % 40);
+    const Model loop{.components = {integrator("x", 1.0), transport_delay("late", tau, 1.0),
+                                    gain("g", -k)},
+                     .connections = {{"x.y", "late.u"}, {"late.y", "g.u"}, {"g.y", "x.u"}},
+                     .open = {}};
+    const double end = 4.0 * tau;
+    const auto run = simulate(loop, end, {.samples = 9});
+    if (!run) {
+        return run.error().message;
+    }
+    const auto x = series(*run, "x.y");
+    if (!x) {
+        return "no series";
+    }
+    auto time = run->times.begin();
+    for (const double found : *x) {
+        const double t = *time++;
+        double want = 0.0;
+        double size = 1.0;
+        double term = 1.0;  // (-k)^n (t - (n - 1) tau)^n / n!
+        for (int n = 0; n <= 5 && (n == 0 || t - (n - 1) * tau > 0.0); ++n) {
+            term = 1.0;
+            for (int m = 1; m <= n; ++m) {
+                term *= -k * (t - (n - 1) * tau) / m;
+            }
+            want += term;
+            size += std::abs(term);
+        }
+        if (!(std::abs(found - want) <= 1e-6 * size)) {
+            return std::format("x({}) = {} not {}: k {} tau {}", t, found, want, k, tau);
+        }
+    }
+    return fuzz::pass();
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -779,5 +863,8 @@ auto main() -> int {
         .function("step_source", source_law, seed)
         .function("model_source", event_source_law, seed)
         .function("linearize", linearize_law, seed)
+        .function("transport_delay", delay_law, seed)
+        .function("matrix_gain", matrix_law, seed)
+        .function("bus", matrix_law, seed)
         .run();
 }

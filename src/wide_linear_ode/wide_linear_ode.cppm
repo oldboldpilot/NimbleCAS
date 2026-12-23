@@ -29,7 +29,8 @@ struct BallJet {
 // of e^30. The errors include the growth of the error of the start by the transfer matrices.
 //
 // domain_error when an argument is undefined, when P is empty or longest is not positive, and when a singular
-// point lies on the line or so close that more than 600 steps are needed. A failure of the start is kept.
+// point lies on the line, to 480 bits. not_implemented when more than 250 steps are needed, because a singular point is
+// close to the line or because `to` is far away. A failure of the start is kept.
 [[nodiscard]] auto ode_continued(const WideLinearOde& ode, const WideComplex& from, const BallJet& start, const WideComplex& to, double longest) -> Result<BallJet>;
 
 }  // namespace nimblecas

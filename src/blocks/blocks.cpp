@@ -330,52 +330,75 @@ auto discrete_block(std::string name, const lti::StateSpace& system, double offs
         return std::ranges::all_of(d, [](double v) { return v == 0.0; });
     };
     return lti::validate(system).and_then([&]() -> Result<Component> {
-        if (!(system.dt > 0.0) || !std::isfinite(system.dt) || system.b.cols != 1 ||
-            system.c.rows != 1 || !none(system.input_delay) || !none(system.output_delay) ||
+        const std::size_t m = system.b.cols;
+        const std::size_t p = system.c.rows;
+        if (!(system.dt > 0.0) || !std::isfinite(system.dt) || m < 1 || m > 64 || p < 1 ||
+            p > 64 || !none(system.input_delay) || !none(system.output_delay) ||
             !(offset >= 0.0) || !std::isfinite(offset)) {
             return make_error<Component>(MathError::domain_error);
         }
+        const auto port = [](char kind, std::size_t i, std::size_t count) {
+            return count == 1 ? std::string(1, kind) : std::format("{}{}", kind, i + 1);
+        };
+        const auto kept = [p](std::size_t k) {
+            return p == 1 ? std::string("out") : std::format("out{}", k + 1);
+        };
         Component c;
         c.name = std::move(name);
-        const auto u = signal_in(c, "u");
-        const auto y = signal_out(c, "y", "y");
-        c.discrete.emplace_back("out", 0.0);
-        c.equations = {minus(y, s("out"))};
+        std::vector<Expr> u;
+        for (std::size_t j = 0; j < m; ++j) {
+            u.push_back(signal_in(c, port('u', j, m)));
+        }
+        for (std::size_t k = 0; k < p; ++k) {
+            const auto y = signal_out(c, port('y', k, p), port('y', k, p));
+            c.discrete.emplace_back(kept(k), 0.0);
+            c.equations.push_back(minus(y, s(kept(k))));
+        }
         const std::size_t n = system.a.rows;
         const auto at = [](char kind, std::size_t i) { return std::format("{}{}", kind, i); };
-        const double d = system.d.at(0, 0);
         Sampler turn{.period = system.dt, .offset = offset, .assign = {}, .stage = 0};
         Sampler next{.period = system.dt, .offset = offset, .assign = {}, .stage = 2};
-        // Without feedthrough the output comes from the state that is about to be taken.
-        const auto output = [&](char kind) {
-            std::vector<Expr> terms{Expr::integer(0)};
-            for (std::size_t j = 0; j < n; ++j) {
-                terms.push_back(num(system.c.at(0, j)).mul(s(at(kind, j))));
-            }
-            if (d != 0.0) {
-                terms.push_back(num(d).mul(u));
-            }
-            return Expr::sum(std::move(terms));
-        };
         for (std::size_t i = 0; i < n; ++i) {
             c.discrete.emplace_back(at('x', i), 0.0);
             c.discrete.emplace_back(at('n', i), 0.0);
             turn.assign.emplace_back(at('x', i), s(at('n', i)));
-            std::vector<Expr> terms{num(system.b.at(i, 0)).mul(u)};
+            std::vector<Expr> terms{Expr::integer(0)};
+            for (std::size_t j = 0; j < m; ++j) {
+                terms.push_back(num(system.b.at(i, j)).mul(u.at(j)));
+            }
             for (std::size_t j = 0; j < n; ++j) {
                 terms.push_back(num(system.a.at(i, j)).mul(s(at('x', j))));
             }
             next.assign.emplace_back(at('n', i), Expr::sum(std::move(terms)));
         }
-        if (d == 0.0) {
-            turn.assign.emplace_back("out", output('n'));
-            c.samplers = {turn, next};
-        } else {
-            c.samplers = {turn,
-                          {.period = system.dt, .offset = offset,
-                           .assign = {{"out", output('x')}}, .stage = 1},
-                          next};
+        // An output without feedthrough comes with the state that is about to be taken. Each
+        // with it has a sampler of its own, so that it waits only for what it reads.
+        std::vector<Sampler> through;
+        for (std::size_t k = 0; k < p; ++k) {
+            bool direct = false;
+            for (std::size_t j = 0; j < m; ++j) {
+                direct = direct || system.d.at(k, j) != 0.0;
+            }
+            std::vector<Expr> terms{Expr::integer(0)};
+            for (std::size_t j = 0; j < n; ++j) {
+                terms.push_back(num(system.c.at(k, j)).mul(s(at(direct ? 'x' : 'n', j))));
+            }
+            for (std::size_t j = 0; j < m; ++j) {
+                if (system.d.at(k, j) != 0.0) {
+                    terms.push_back(num(system.d.at(k, j)).mul(u.at(j)));
+                }
+            }
+            if (direct) {
+                through.push_back({.period = system.dt, .offset = offset,
+                                   .assign = {{kept(k), Expr::sum(std::move(terms))}},
+                                   .stage = 1});
+            } else {
+                turn.assign.emplace_back(kept(k), Expr::sum(std::move(terms)));
+            }
         }
+        c.samplers.push_back(std::move(turn));
+        c.samplers.append_range(std::move(through));
+        c.samplers.push_back(std::move(next));
         return c;
     });
 }
@@ -441,6 +464,95 @@ auto limited_integrator(std::string name, double low, double high, double y0)
                  .assign = {{"held", Expr::integer(-1)}, {"y", num(low)}}},
                 {.when = held.mul(u).add(free), .direction = -1,
                  .assign = {{"held", Expr::integer(0)}}}};
+    return c;
+}
+
+auto reset_integrator(std::string name, double y0, double low, double high)
+    -> Result<Component> {
+    if (!(low < y0 && y0 < high) || !std::isfinite(y0)) {
+        return make_error<Component>(MathError::domain_error);
+    }
+    const bool below = std::isfinite(low);
+    const bool above = std::isfinite(high);
+    Component c;
+    c.name = std::move(name);
+    const auto u = signal_in(c, "u");
+    const auto reset = signal_in(c, "reset");
+    const auto to = signal_in(c, "to");
+    const auto y = signal_out(c, "y", "y");
+    const auto held = s("held");  // 1 at the upper limit, -1 at the lower, else 0
+    const auto free = minus(Expr::integer(1), held.mul(held));
+    c.discrete = {{"held", 0.0}};
+    c.equations = {minus(der(y), free.mul(u))};
+    c.initial = {{"y", y0}};
+    // The value after a reset, and which limit it is on with u pushing against it.
+    const auto positive = [](const Expr& v) { return call("max", num(0), call("sign", v)); };
+    auto value = to;
+    Expr mode = Expr::integer(0);
+    if (below) {
+        value = call("max", value, num(low));
+        const auto on = minus(Expr::integer(1), positive(minus(to, num(low))));
+        mode = minus(mode, on.mul(positive(num(-1).mul(u))));
+    }
+    if (above) {
+        value = call("min", value, num(high));
+        const auto on = minus(Expr::integer(1), positive(minus(num(high), to)));
+        mode = mode.add(on.mul(positive(u)));
+    }
+    if (above) {
+        c.events.push_back({.when = free.mul(call("min", minus(y, num(high)), u)), .direction = 1,
+                            .assign = {{"held", Expr::integer(1)}, {"y", num(high)}}});
+    }
+    if (below) {
+        c.events.push_back(
+            {.when = free.mul(call("min", minus(num(low), y), num(-1).mul(u))), .direction = 1,
+             .assign = {{"held", Expr::integer(-1)}, {"y", num(low)}}});
+    }
+    if (above || below) {
+        c.events.push_back({.when = held.mul(u).add(free), .direction = -1,
+                            .assign = {{"held", Expr::integer(0)}}});
+    }
+    c.events.push_back({.when = minus(reset, num(0.5)), .direction = 1,
+                        .assign = {{"y", value}, {"held", mode}}});
+    return c;
+}
+
+auto anti_windup_pid(std::string name, const AntiWindupPid& pid) -> Result<Component> {
+    const auto finite = [](double v) { return std::isfinite(v); };
+    if (!(pid.low < pid.high) || !finite(pid.kp) || !finite(pid.ki) || !finite(pid.kd) ||
+        !(pid.kd >= 0.0) || !(pid.filter > 0.0) || !finite(pid.filter) || !(pid.tracking > 0.0) ||
+        !finite(pid.tracking)) {
+        return make_error<Component>(MathError::domain_error);
+    }
+    Component c;
+    c.name = std::move(name);
+    const auto e = signal_in(c, "u");
+    const auto y = signal_out(c, "y", "y");
+    const auto own = [&c](const std::string& variable) {
+        c.variables.push_back(variable);
+        c.initial.emplace_back(variable, 0.0);
+        return s(variable);
+    };
+    const auto i = own("i");
+    const auto w = own("w");
+    c.variables.emplace_back("v");
+    const auto v = s("v");
+    const auto lag = num(pid.filter).mul(minus(e, w));
+    c.equations.push_back(
+        minus(v, Expr::sum({num(pid.kp).mul(e), i, num(pid.kd).mul(lag)})));
+    auto limited = v;
+    if (std::isfinite(pid.low)) {
+        limited = call("max", limited, num(pid.low));
+        c.events.push_back({.when = minus(v, num(pid.low)), .direction = 0, .assign = {}});
+    }
+    if (std::isfinite(pid.high)) {
+        limited = call("min", limited, num(pid.high));
+        c.events.push_back({.when = minus(v, num(pid.high)), .direction = 0, .assign = {}});
+    }
+    c.equations.push_back(minus(y, limited));
+    c.equations.push_back(minus(der(w), lag));
+    c.equations.push_back(minus(
+        der(i), num(pid.ki).mul(e).add(num(1.0 / pid.tracking).mul(minus(y, v)))));
     return c;
 }
 

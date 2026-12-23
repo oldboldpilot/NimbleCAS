@@ -270,5 +270,23 @@ auto main() -> int {
                                    rlog == std::unexpected(MathError::not_implemented),
                                "L^-1{log(s)} yields not_implemented");
               })
+        .test("a_step_before_zero_is_already_on",
+              [](TestContext& t) {
+                  const Expr time = Expr::symbol("t");
+                  const Expr later = Expr::sum({time, Expr::integer(2)});
+                  const auto step =
+                      laplace_transform(Expr::apply("heaviside", {later}), "t", "s");
+                  const auto one = laplace_transform(Expr::integer(1), "t", "s");
+                  t.expect(step && one && step->is_equivalent_to(*one), "u(t + 2) is 1/s");
+                  const auto impulse =
+                      laplace_transform(Expr::apply("dirac", {later}), "t", "s");
+                  t.expect(impulse && impulse->is_equivalent_to(Expr::integer(0)),
+                           "delta(t + 2) is 0");
+                  const Expr big = Expr::power(Expr::sum({Expr::symbol("s"), Expr::integer(1)}),
+                                               Expr::integer(100'000'000));
+                  t.expect(inverse_laplace(big, "s", "t") ==
+                               std::unexpected(MathError::not_implemented),
+                           "a huge power is not expanded");
+              })
         .run();
 }

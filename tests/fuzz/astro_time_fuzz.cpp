@@ -158,6 +158,12 @@ auto utc_round_trip(const CalendarTime& c) -> fuzz::Verdict {
     return apart && std::abs(*apart) <= 1e-9 ? fuzz::pass() : fuzz::Verdict{"not the same instant"};
 }
 
+auto midnights_have_a_date(std::int64_t year, std::int64_t month, std::int64_t day, std::int64_t hour) -> fuzz::Verdict {
+    // Mostly midnight, where the day changes.
+    return utc_round_trip({static_cast<int>(year), static_cast<int>(month), static_cast<int>(day),
+                           hour < 18 ? 0 : static_cast<int>(hour), 0, 0.0});
+}
+
 auto tai_round_trip(const JulianDate& tai) -> fuzz::Verdict {
     const auto utc = tai_to_utc(tai);
     if (!utc) {
@@ -390,6 +396,8 @@ auto main() -> int {
     suite.law("calendar_round_trip", calendar_round_trip, date, kinds())
         .law("days_follow", days_follow, date)
         .law("utc_round_trip", utc_round_trip, calendar_times())
+        .law("midnights_have_a_date", midnights_have_a_date, fuzz::integers(1972, 2027), fuzz::integers(1, 12),
+             fuzz::integers(1, 28), fuzz::integers(0, 23))
         .law("tai_round_trip", tai_round_trip, date)
         .law("tdb_round_trip", tdb_round_trip, date)
         .law("rotations_are_orthogonal", rotations_are_orthogonal, date, fuzz::reals(-5e-6, 5e-6),

@@ -59,7 +59,9 @@ public:
     GammaQuotient(std::vector<Expr> above, std::vector<Expr> below) : above_(std::move(above)), below_(std::move(below)) {}
 
     [[nodiscard]] auto value() -> Result<Expr> {
-        return shift_real(above_, true)
+        // First what cancels, so that no factorials are multiplied out for nothing.
+        return cancel()
+            .and_then([&] { return shift_real(above_, true); })
             .and_then([&] { return shift_real(below_, false); })
             .and_then([&] { return cancel(); })
             .and_then([&] { return reflect(above_, true); })

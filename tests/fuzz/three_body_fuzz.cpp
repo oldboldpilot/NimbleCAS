@@ -324,6 +324,27 @@ auto nbody_conserves(const std::vector<Body>& start, double t) -> fuzz::Verdict 
                : fuzz::Verdict{std::format("energy {}", after->energy - before->energy)};
 }
 
+// A fall towards a primary, at rest but for `drift` in the inertial frame: the Jacobi constant or a refusal.
+auto close_passages(const State& s, double height, double drift, double t, bool restricted) -> fuzz::Verdict {
+    const double r = std::hypot(s.r[0], s.r[1], s.r[2]);
+    const double v = std::hypot(s.v[0], s.v[1], s.v[2]);
+    if (!(r > 1e-3 && r < 1e3) || !(v > 1e-3 && v < 1e3)) {
+        return fuzz::skip();
+    }
+    constexpr double mu = 0.3;
+    const Vec3 p{height * s.r[0] / r, height * s.r[1] / r, height * s.r[2] / r};
+    const State start{{p[0] - (restricted ? mu : 0.0), p[1], p[2]},
+                      {p[1] + drift * s.v[0] / v, -p[0] + drift * s.v[1] / v, drift * s.v[2] / v}};
+    const auto constant = [restricted](const State& x) { return restricted ? jacobi_constant(x, mu) : hill_jacobi_constant(x); };
+    const auto end = restricted ? cr3bp_propagate(start, t, mu) : hill_propagate(start, t);
+    if (!end || std::hypot(end->r[0] + (restricted ? mu : 0.0), end->r[1], end->r[2]) < 0.01) {
+        return fuzz::skip();
+    }
+    const auto a = constant(start);
+    const auto b = constant(*end);
+    return a && b && std::abs(*a - *b) <= 1e-6 ? fuzz::pass() : fuzz::Verdict{std::format("moved by {}", b.value_or(0) - a.value_or(0))};
+}
+
 auto hill_is_conserved(const State& s, double t) -> fuzz::Verdict {
     const auto far = [](const State& x) {
         return std::hypot(x.r[0], x.r[1], x.r[2]) > 0.2 && std::hypot(x.r[0], x.r[1], x.r[2]) < 3.0;
@@ -458,6 +479,11 @@ auto main() -> int {
         .law("orbits_close", orbits_close, fuzz::one_of(std::vector{0.012150585, 3.0404e-6, 0.001}),
              small_int(1, 2), fuzz::reals(0.005, 0.2))
         .law("nbody_conserves", nbody_conserves, bodies(), fuzz::reals(-0.5, 0.5))
+        .law("close_passages",
+             [](const State& s, double height, double drift, double t, std::int64_t restricted) {
+                 return close_passages(s, height, drift, t, restricted == 1);
+             },
+             state, fuzz::reals(0.02, 0.3), fuzz::magnitudes(-8.0, -1.0), fuzz::reals(0.01, 1.0), fuzz::integers(0, 1))
         .law("hill_is_conserved", hill_is_conserved, state, fuzz::reals(-3.0, 3.0));
     return suite.run();
 }

@@ -29,7 +29,9 @@ and `abs` are understood besides the elementary functions.
 - `complex_parts(e)` returns `Result<ComplexParts>`: the same, for an expression whose symbols are
   all real. `ComplexParts` has the fields `re` and `im`.
 - `cartesian_form(e)` returns `Result<Expr>`: `re + i im` for an expression whose symbols are all
-  real, in one form for each value.
+  real, in one form for each value. The form is exact, but its value in double precision can lose
+  all digits where the value of `e` does not: `asin(w)` for `|w|` above about 10^4 becomes the
+  logarithm of a small difference.
 - `real_form(e)` returns `Result<Expr>`: an equal form that is real for real symbols. Radicals of
   rational numbers are in one form, and the value is 0 when that is proved.
 - `prove_complex_zero(e)` returns `Result<Proof>`: whether `e = 0` for all real values of its

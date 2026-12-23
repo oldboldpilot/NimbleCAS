@@ -18,7 +18,7 @@ export namespace nimblecas {
 //
 // 0 when a factor is 0. domain_error for another kind of f, for a pole at a whole n >= from, and for a
 // product that does not converge to a number other than 0; not_implemented when the zeros or
-// poles of f have no exact form.
+// poles of f have no exact form; overflow when a number in the result does not fit an expression.
 [[nodiscard]] auto rational_product(const Expr& f, std::string_view n, std::int64_t from) -> Result<Expr>;
 
 // --- Values in double precision ----------------------------------------------------------------

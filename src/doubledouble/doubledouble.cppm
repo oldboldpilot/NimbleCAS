@@ -84,13 +84,15 @@ struct DoubleDouble {
     [[nodiscard]] auto add(const DoubleDouble& o) const noexcept -> DoubleDouble;
     [[nodiscard]] auto subtract(const DoubleDouble& o) const noexcept -> DoubleDouble;
     [[nodiscard]] auto multiply(const DoubleDouble& o) const noexcept -> DoubleDouble;
-    // Fails with division_by_zero when o is exactly zero.
+    // Fails with division_by_zero when o is exactly zero, domain_error for a NaN or infinite
+    // operand, and overflow when the quotient or a step towards it leaves the range of a double.
     [[nodiscard]] auto divide(const DoubleDouble& o) const -> Result<DoubleDouble>;
-    // Fails with domain_error for a negative operand (zero maps to zero).
+    // Fails with domain_error for a negative, NaN or infinite operand (zero maps to zero).
     [[nodiscard]] auto sqrt() const -> Result<DoubleDouble>;
 
     // Decimal string with enough significant digits to expose the extra precision, e.g.
-    // to_string() of the double-double 1/3 shows ~31 threes, not double's ~16.
+    // to_string() of the double-double 1/3 shows ~31 threes, not double's ~16. `precision`,
+    // the number of digits, is brought into [1, 100].
     [[nodiscard]] auto to_string(int precision = 31) const -> std::string;
 
     // Structural == and lexicographic <=> coincide with numeric equality/ordering because
@@ -572,26 +574,40 @@ auto DoubleDouble::divide(const DoubleDouble& o) const -> Result<DoubleDouble> {
     if (o.is_zero()) {
         return make_error<DoubleDouble>(MathError::division_by_zero);
     }
-    return div_dd_dd(*this, o);
+    if (!std::isfinite(hi) || !std::isfinite(lo) || !std::isfinite(o.hi) || !std::isfinite(o.lo)) {
+        return make_error<DoubleDouble>(MathError::domain_error);
+    }
+    const DoubleDouble q = div_dd_dd(*this, o);
+    if (!std::isfinite(q.hi) || !std::isfinite(q.lo)) {
+        return make_error<DoubleDouble>(MathError::overflow);
+    }
+    return q;
 }
 
 auto DoubleDouble::sqrt() const -> Result<DoubleDouble> {
     // Negative (sign fixed by hi, or by lo when hi is +0): the real square root is
     // undefined — that belongs to the complex layer, not here.
-    if (hi < 0.0 || (hi == 0.0 && lo < 0.0)) {
+    if (!std::isfinite(hi) || !std::isfinite(lo) || hi < 0.0 || (hi == 0.0 && lo < 0.0)) {
         return make_error<DoubleDouble>(MathError::domain_error);
     }
     if (hi == 0.0) {
         return DoubleDouble{0.0, 0.0};  // lo == 0 here by the invariant
     }
+    // Taken near 1 and scaled back, by an even power of two so that both are exact: the square
+    // of the approximate root of the largest double is no double.
+    int exponent = 0;
+    static_cast<void>(std::frexp(hi, &exponent));
+    const int half = exponent / 2;
+    const DoubleDouble v{std::ldexp(hi, -2 * half), std::ldexp(lo, -2 * half)};
     // One Newton step on 1/sqrt in double-double (Hida/Li/Bailey): with x ~ 1/sqrt(a) and
     // ax ~ sqrt(a), the correction (a - ax^2) * (x/2) lifts the result to ~106 bits.
-    const double x = 1.0 / std::sqrt(hi);
-    const double ax = hi * x;
+    const double x = 1.0 / std::sqrt(v.hi);
+    const double ax = v.hi * x;
     const DoubleDouble axsq = two_prod(ax, ax);
-    const DoubleDouble diff = sub_dd_dd(*this, axsq);
+    const DoubleDouble diff = sub_dd_dd(v, axsq);
     const double corr = diff.hi * (x * 0.5);
-    return two_sum(ax, corr);
+    const DoubleDouble root = two_sum(ax, corr);
+    return DoubleDouble{std::ldexp(root.hi, half), std::ldexp(root.lo, half)};
 }
 
 auto DoubleDouble::to_string(int precision) const -> std::string {
@@ -604,28 +620,34 @@ auto DoubleDouble::to_string(int precision) const -> std::string {
     if (is_zero()) {
         return "0";
     }
-    if (precision < 1) {
-        precision = 1;
-    }
+    precision = std::clamp(precision, 1, 100);
     const bool neg = (hi < 0.0) || (hi == 0.0 && lo < 0.0);
     const DoubleDouble a = neg ? negate() : *this;  // work with |value|
 
     // Bring |value| into [1, 10): mantissa = a * 10^(-e), e = floor(log10 a).
     int e = static_cast<int>(std::floor(std::log10(a.hi)));
-    DoubleDouble m = mul_dd_dd(a, pow10_dd(-e));
-    if (m.hi >= 10.0) {
+    // In two halves: 10^324, which the smallest doubles need, is itself no double.
+    const auto scaled = [&a](int by) {
+        return mul_dd_dd(mul_dd_dd(a, pow10_dd(by / 2)), pow10_dd(by - by / 2));
+    };
+    DoubleDouble m = scaled(-e);
+    // The low part decides when the high part stands exactly on 1 or 10.
+    if (m.hi > 10.0 || (m.hi == 10.0 && m.lo >= 0.0)) {
         e += 1;
-        m = mul_dd_dd(a, pow10_dd(-e));
-    } else if (m.hi < 1.0) {
+        m = scaled(-e);
+    } else if (m.hi < 1.0 || (m.hi == 1.0 && m.lo < 0.0)) {
         e -= 1;
-        m = mul_dd_dd(a, pow10_dd(-e));
+        m = scaled(-e);
     }
 
     // Extract precision+1 digits (the extra one drives round-to-nearest of the last kept).
     std::vector<int> d(static_cast<std::size_t>(precision) + 1, 0);
     DoubleDouble r = m;
     for (std::size_t i = 0; i <= static_cast<std::size_t>(precision); ++i) {
-        int dig = static_cast<int>(r.hi);
+        int dig = static_cast<int>(std::floor(r.hi));
+        if (r.hi == std::floor(r.hi) && r.lo < 0.0) {
+            --dig;  // just below a whole number
+        }
         dig = std::clamp(dig, 0, 9);
         d[i] = dig;
         r = mul_dd_d(sub_dd_d(r, static_cast<double>(dig)), 10.0);
