@@ -2895,6 +2895,19 @@ target_link_libraries(random_tests_tests
 add_test(NAME random_tests_tests COMMAND random_tests_tests)
 nimblecas_add_fuzz(random_tests nimblecas_bigint)
 
+# ---- nimblecas.arithmetic_algorithms : fast long arithmetic, number systems, addition chains ----
+add_library(nimblecas_arithmetic_algorithms ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_arithmetic_algorithms PUBLIC
+  FILE_SET CXX_MODULES FILES src/arithmetic_algorithms/arithmetic_algorithms.cppm)
+target_sources(nimblecas_arithmetic_algorithms PRIVATE src/arithmetic_algorithms/arithmetic_algorithms.cpp src/arithmetic_algorithms/long_arithmetic.cpp)
+target_link_libraries(nimblecas_arithmetic_algorithms
+  PUBLIC nimblecas_bigint nimblecas_core std_module)
+add_executable(arithmetic_algorithms_tests tests/arithmetic_algorithms_tests.cpp)
+target_link_libraries(arithmetic_algorithms_tests
+  PRIVATE nimblecas_arithmetic_algorithms nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME arithmetic_algorithms_tests COMMAND arithmetic_algorithms_tests)
+nimblecas_add_fuzz(arithmetic_algorithms nimblecas_bigint)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC

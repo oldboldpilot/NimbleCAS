@@ -77,6 +77,18 @@ auto text_round_trip(const BigInt& a) -> fuzz::Verdict {
     const auto back = BigInt::from_string(a.to_string());
     return holds(back && *back == a, "from_string(to_string(a)) != a");
 }
+auto limbs_round_trip(const BigInt& a) -> fuzz::Verdict {
+    const auto limbs = a.limbs();
+    BigInt value;
+    for (const std::uint32_t limb : limbs | std::views::reverse) {
+        value = value.multiply(BigInt::from_i64(std::int64_t{1} << 32)).add(BigInt::from_u64(limb));
+    }
+    auto padded = limbs;
+    padded.resize(limbs.size() + 2);
+    return holds(value == a.abs() && (limbs.empty() || limbs.back() != 0) && BigInt::from_limbs(limbs, a.is_negative()) == a &&
+                     BigInt::from_limbs(padded, a.is_negative()) == a && BigInt::from_limbs({0}, true) == BigInt{},
+                 "limbs and from_limbs disagree with the value");
+}
 auto machine_integers(std::int64_t s) -> fuzz::Verdict {
     const auto u = static_cast<std::uint64_t>(s);
     return holds(BigInt::from_i64(s).to_string() == std::to_string(s) &&
@@ -131,6 +143,7 @@ auto main() -> int {
         .law("division", division, wide, any)
         .law("exact_division", exact_division, wide, wide)
         .law("text_round_trip", text_round_trip, wide)
+        .law("limbs_round_trip", limbs_round_trip, wide)
         .law("machine_integers", machine_integers, Arbitrary<std::int64_t>::make())
         .law("order", order, any, any)
         .law("powers", powers, any, fuzz::integers(0, 20), fuzz::integers(0, 20))

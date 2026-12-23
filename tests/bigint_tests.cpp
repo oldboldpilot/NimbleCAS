@@ -83,6 +83,12 @@ auto main() -> int {
                       "99999999999999999999999999999999999999999999999998";
                   t.expect_eq(bi(neg100).to_string(), neg100, "100-digit negative round-trip");
               })
+        .test("limbs",
+              [](TestContext& t) {
+                  const auto n = BigInt::from_string("-4294967298").value();  // -(2^32 + 2)
+                  t.expect(n.limbs() == std::vector<std::uint32_t>{2, 1} && BigInt::from_limbs({2, 1, 0}, true) == n, "2^32 + 2");
+                  t.expect(BigInt{}.limbs().empty() && BigInt::from_limbs({0, 0}, true).sign() == 0, "zero has no sign");
+              })
         .test("string_malformed",
               [](TestContext& t) {
                   const auto is_syntax = [&](std::string_view s, std::string_view what) {
