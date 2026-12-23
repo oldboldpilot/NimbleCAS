@@ -389,9 +389,14 @@ auto baby_giant(const ExtensionOps& ops, const Element& g, const Element& h, u64
     return 0;  // not reached: h is a power of g
 }
 
+// p is below 2^32, so trial division up to its square root settles it.
 auto proved_prime(u64 p) -> bool {
-    const auto kind = integers::primality(big(p));
-    return kind && *kind == integers::Primality::prime;
+    for (u64 d = 3; d * d <= p; d += 2) {
+        if (p % d == 0) {
+            return false;
+        }
+    }
+    return p == 2 || (p > 2 && p % 2 != 0);
 }
 
 // The coefficients of x^n + t, where t has index `tail`.

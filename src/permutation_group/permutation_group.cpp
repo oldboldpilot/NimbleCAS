@@ -48,6 +48,7 @@ namespace detail {
 struct Chain {
     struct Level {
         std::vector<std::optional<Images>> reps;
+        std::vector<Images> inverses;  // of the representatives, for sifting in place
         std::vector<Point> orbit;
         std::vector<Images> generators;
     };
@@ -66,20 +67,27 @@ struct Chain {
         std::ranges::for_each(first, take);
         std::ranges::for_each(std::views::iota(Point{0}, static_cast<Point>(n)), take);
         for (const Point b : base) {
-            Level level{.reps = std::vector<std::optional<Images>>(n), .orbit = {b},
-                        .generators = {}};
+            Level level{.reps = std::vector<std::optional<Images>>(n),
+                        .inverses = std::vector<Images>(n), .orbit = {b}, .generators = {}};
             level.reps[b] = identity_images(n);
+            level.inverses[b] = identity_images(n);
             levels.push_back(std::move(level));
         }
     }
 
     [[nodiscard]] auto contains(std::size_t from, Images g) const -> bool {
         for (auto i = from; i < levels.size(); ++i) {
-            const auto& t = levels[i].reps[g[base[i]]];
-            if (!t) {
+            const Point image = g[base[i]];
+            if (image == base[i]) {
+                continue;
+            }
+            if (!levels[i].reps[image]) {
                 return false;
             }
-            g = compose(g, invert(*t));
+            const Images& back = levels[i].inverses[image];
+            for (Point& x : g) {
+                x = back[x];
+            }
         }
         return is_identity_images(g);
     }
@@ -102,13 +110,14 @@ struct Chain {
         const Point image = h[base[i]];
         if (!level.reps[image]) {
             level.reps[image] = h;
+            level.inverses[image] = invert(h);
             level.orbit.push_back(image);
             for (std::size_t s = 0; s < level.generators.size(); ++s) {
                 extend(i, compose(h, level.generators[s]));
             }
             return;
         }
-        const Images schreier = compose(h, invert(*level.reps[image]));
+        const Images schreier = compose(h, level.inverses[image]);
         if (!is_identity_images(schreier)) {
             add(i + 1, schreier);
         }
@@ -1377,9 +1386,14 @@ auto symmetric_group(std::size_t n) -> Result<Group> {
 
 auto alternating_group(std::size_t n) -> Result<Group> {
     return size_ok(n).and_then([&] {
+        // A 3-cycle and a long cycle of odd length.
         std::vector<std::vector<std::vector<Point>>> generators;
-        for (Point i = 2; i < n; ++i) {
-            generators.push_back({{0, 1, i}});
+        if (n >= 3) {
+            auto rest = whole_cycle(n);
+            if (n % 2 == 0) {
+                rest.erase(rest.begin());
+            }
+            generators = {{{0, 1, 2}}, {rest}};
         }
         return named(n, generators);
     });
