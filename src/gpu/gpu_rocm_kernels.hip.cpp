@@ -15,27 +15,19 @@ using namespace nimblecas::gpu_dev;
 
 constexpr int kBlockSize = 256;
 
-struct FreeDevice {
-    auto operator()(auto owned) const -> void { hipFree(owned); }
-};
-
 // Device memory, freed on every path. The elements are not initialized.
 template <typename T>
 class HipBuffer {
 public:
     explicit HipBuffer(std::size_t count) {
-        auto address = owned_.release();
-        status_ = hipMalloc(&address, count * sizeof(T));
-        if (status_ == hipSuccess) {
-            owned_.reset(address);
-            size_ = count;
-        }
+        status_ = hipMalloc(std::out_ptr(owned_), count * sizeof(T));
+        size_ = status_ == hipSuccess ? count : 0;
     }
     [[nodiscard]] auto status() const -> hipError_t { return status_; }
     [[nodiscard]] auto view() const -> std::span<T> { return {owned_.get(), size_}; }
 
 private:
-    std::unique_ptr<T[], FreeDevice> owned_;
+    std::unique_ptr<T[], decltype(hipFree)&> owned_{std::shared_ptr<T[]>{}.get(), hipFree};  // empty
     std::size_t size_ = 0;
     hipError_t status_ = hipSuccess;
 };
