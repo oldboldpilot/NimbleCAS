@@ -1,969 +1,340 @@
-// SIMD checked-arithmetic kernels for the Prolog compiler's generated C++.
-// Dynamic-dispatch waterfall: AVX-512 -> AVX2 -> scalar.
-// Self-contained standalone compilation unit emitted into generated code.
+// Checked int64 arithmetic over arrays, for the C++ that nimblecas.logic_compile emits.
+// @author Olumuyiwa Oluwasanmi
 //
-// Every operation computes both results and overflow status masks without per-lane branching.
-// The scalar path defines canonical results and respects C++ unsigned modular arithmetic
-// to prevent undefined behavior under UndefinedBehaviorSanitizer. Vector paths guarantee
-// bit-for-bit exact agreement with scalar execution on all representable values and masks.
+// Included after `import std;` and, on x86, <cpuid.h>. It needs nothing else and no link dependency.
+//
+// For each lane i, out[i] = a[i] OP b[i], and ok[i] is 1 when that value is representable in int64 and
+// 0 when it is not. A lane whose ok is 0 holds an unspecified value that must not be read.
+// Every function returns false, and writes nothing, when the spans differ in length. The outputs must
+// not overlap the inputs.
+//
+// The lanes are vector values of the compiler (vector_size), so one source serves AVX-512, AVX2 and the
+// plain build; the tail and the plain path use the lane functions, which define the result.
 
-#include <cstddef>
-#include <cstdint>
-#include <limits>
-
-#if defined(__x86_64__) || defined(__i386__)
-#include <immintrin.h>
-#endif
-
-// Which path a call actually took. Reported so a benchmark can say what it measured instead of
-// assuming; a claim of "AVX-512" from a host that silently ran scalar is a false number.
+// Which path a call took, so that a benchmark can say what it measured.
 enum class nc_isa : unsigned char { scalar = 0, avx2 = 1, avx512 = 2 };
 
-// Dynamic runtime ISA detection querying CPU capability flags.
-[[nodiscard]] auto nc_detect_isa() noexcept -> nc_isa;
+using nc_in = std::span<const std::int64_t>;
+using nc_out = std::span<std::int64_t>;
+using nc_flags = std::span<unsigned char>;
 
-// Element-wise checked arithmetic over arrays of int64.
-//
-// For each lane i: out[i] = a[i] OP b[i], and ok[i] is 1 when that value is exactly
-// representable in int64 and 0 when it is not. A lane whose ok is 0 leaves out[i] UNSPECIFIED
-// and the caller must not read it — the honesty invariant forbids reading an unrepresentable
-// wrapped value as an exact result.
-//
-// `n` is the lane count; the arrays are non-overlapping.
-auto nc_add_batch(const std::int64_t* a, const std::int64_t* b, std::int64_t* out,
-                  unsigned char* ok, std::size_t n) noexcept -> void;
-auto nc_sub_batch(const std::int64_t* a, const std::int64_t* b, std::int64_t* out,
-                  unsigned char* ok, std::size_t n) noexcept -> void;
-auto nc_mul_batch(const std::int64_t* a, const std::int64_t* b, std::int64_t* out,
-                  unsigned char* ok, std::size_t n) noexcept -> void;
-
-// Truncating division and its remainder. ok[i] is 0 for a zero divisor AND for the single
-// overflowing case INT64_MIN / -1.
-auto nc_quot_batch(const std::int64_t* a, const std::int64_t* b, std::int64_t* out,
-                   unsigned char* ok, std::size_t n) noexcept -> void;
-
-// Comparisons: out[i] is 1 when the relation holds, 0 otherwise. These cannot fail, so there is
-// no mask — a comparison of two representable integers is always representable.
-auto nc_cmp_lt_batch(const std::int64_t* a, const std::int64_t* b, unsigned char* out,
-                     std::size_t n) noexcept -> void;
-auto nc_cmp_le_batch(const std::int64_t* a, const std::int64_t* b, unsigned char* out,
-                     std::size_t n) noexcept -> void;
-auto nc_cmp_eq_batch(const std::int64_t* a, const std::int64_t* b, unsigned char* out,
-                     std::size_t n) noexcept -> void;
-
-// Forced-path variants, so a test can prove the vector paths agree with the scalar one BIT FOR
-// BIT on the same input. Requesting a path the host cannot execute must FAIL (return false)
-// rather than quietly running a narrower one — silently substituting scalar makes every number
-// a benchmark reports a lie.
-[[nodiscard]] auto nc_add_batch_with(nc_isa isa, const std::int64_t* a, const std::int64_t* b,
-                                     std::int64_t* out, unsigned char* ok,
-                                     std::size_t n) noexcept -> bool;
-[[nodiscard]] auto nc_mul_batch_with(nc_isa isa, const std::int64_t* a, const std::int64_t* b,
-                                     std::int64_t* out, unsigned char* ok,
-                                     std::size_t n) noexcept -> bool;
-
-[[nodiscard]] auto nc_sub_batch_with(nc_isa isa, const std::int64_t* a, const std::int64_t* b,
-                                     std::int64_t* out, unsigned char* ok,
-                                     std::size_t n) noexcept -> bool;
-[[nodiscard]] auto nc_quot_batch_with(nc_isa isa, const std::int64_t* a, const std::int64_t* b,
-                                      std::int64_t* out, unsigned char* ok,
-                                      std::size_t n) noexcept -> bool;
-[[nodiscard]] auto nc_cmp_lt_batch_with(nc_isa isa, const std::int64_t* a, const std::int64_t* b,
-                                        unsigned char* out, std::size_t n) noexcept -> bool;
-[[nodiscard]] auto nc_cmp_le_batch_with(nc_isa isa, const std::int64_t* a, const std::int64_t* b,
-                                        unsigned char* out, std::size_t n) noexcept -> bool;
-[[nodiscard]] auto nc_cmp_eq_batch_with(nc_isa isa, const std::int64_t* a, const std::int64_t* b,
-                                        unsigned char* out, std::size_t n) noexcept -> bool;
-
-// ===========================================================================
-// Implementation details (anonymous namespace)
-// ===========================================================================
 namespace {
 
-// Scalar checked addition for a single lane.
-// Signed integer overflow is undefined behavior in C++, so computation is performed
-// in uint64_t modulo 2^64. Two's complement addition overflows if and only if operands
-// share a sign bit and the result's sign bit differs: (~(a ^ b) & (a ^ sum)) has bit 63 set.
-inline auto nc_add_scalar_lane(std::int64_t a, std::int64_t b, std::int64_t& out,
-                               unsigned char& ok) noexcept -> void {
-    const auto ua = static_cast<std::uint64_t>(a);
-    const auto ub = static_cast<std::uint64_t>(b);
-    const auto usum = ua + ub;
-    const auto ovf = (~(ua ^ ub)) & (ua ^ usum);
-    ok = ((ovf & (std::uint64_t{1} << 63)) != 0) ? 0 : 1;
-    out = static_cast<std::int64_t>(usum);
+template <std::size_t W>
+using nc_ints [[gnu::vector_size(W * sizeof(std::int64_t))]] = std::int64_t;
+template <std::size_t W>
+using nc_words [[gnu::vector_size(W * sizeof(std::uint64_t))]] = std::uint64_t;
+template <std::size_t W>
+using nc_bytes [[gnu::vector_size(W)]] = unsigned char;
+
+template <std::size_t W, typename T>
+using nc_block = std::array<T, W>;
+
+struct nc_lane {
+    std::int64_t value;
+    bool ok;
+};
+
+// Two's complement addition overflows exactly when the operands share a sign that the sum does not have.
+struct nc_add {
+    [[nodiscard]] static auto lane(std::int64_t a, std::int64_t b) noexcept -> nc_lane {
+        std::int64_t out = 0;
+        const bool overflow = __builtin_add_overflow(a, b, &out);
+        return {out, !overflow};
+    }
+    template <std::size_t W>
+    [[gnu::always_inline]] static auto block(const nc_block<W, std::int64_t>& a,
+                                             const nc_block<W, std::int64_t>& b,
+                                             nc_block<W, std::int64_t>& out,
+                                             nc_block<W, unsigned char>& ok) noexcept -> void {
+        const auto x = __builtin_bit_cast(nc_words<W>, a);
+        const auto y = __builtin_bit_cast(nc_words<W>, b);
+        const nc_words<W> sum = x + y;
+        const nc_words<W> bad = (~(x ^ y) & (x ^ sum)) >> 63;
+        out = __builtin_bit_cast(nc_block<W, std::int64_t>, sum);
+        ok = __builtin_bit_cast(nc_block<W, unsigned char>, __builtin_convertvector(bad ^ 1, nc_bytes<W>));
+    }
+};
+
+// A difference overflows exactly when the operands differ in sign and the difference has not the sign of a.
+struct nc_sub {
+    [[nodiscard]] static auto lane(std::int64_t a, std::int64_t b) noexcept -> nc_lane {
+        std::int64_t out = 0;
+        const bool overflow = __builtin_sub_overflow(a, b, &out);
+        return {out, !overflow};
+    }
+    template <std::size_t W>
+    [[gnu::always_inline]] static auto block(const nc_block<W, std::int64_t>& a,
+                                             const nc_block<W, std::int64_t>& b,
+                                             nc_block<W, std::int64_t>& out,
+                                             nc_block<W, unsigned char>& ok) noexcept -> void {
+        const auto x = __builtin_bit_cast(nc_words<W>, a);
+        const auto y = __builtin_bit_cast(nc_words<W>, b);
+        const nc_words<W> difference = x - y;
+        const nc_words<W> bad = ((x ^ y) & (x ^ difference)) >> 63;
+        out = __builtin_bit_cast(nc_block<W, std::int64_t>, difference);
+        ok = __builtin_bit_cast(nc_block<W, unsigned char>, __builtin_convertvector(bad ^ 1, nc_bytes<W>));
+    }
+};
+
+struct nc_mul {
+    [[nodiscard]] static auto lane(std::int64_t a, std::int64_t b) noexcept -> nc_lane {
+        std::int64_t out = 0;
+        const bool overflow = __builtin_mul_overflow(a, b, &out);
+        return {out, !overflow};
+    }
+    // Factors in [-2^31, 2^31) cannot overflow. A block with another factor is done lane by lane.
+    template <std::size_t W>
+    [[gnu::always_inline]] static auto block(const nc_block<W, std::int64_t>& a,
+                                             const nc_block<W, std::int64_t>& b,
+                                             nc_block<W, std::int64_t>& out,
+                                             nc_block<W, unsigned char>& ok) noexcept -> void {
+        constexpr std::uint64_t half = std::uint64_t{1} << 31;
+        const auto x = __builtin_bit_cast(nc_words<W>, a);
+        const auto y = __builtin_bit_cast(nc_words<W>, b);
+        const nc_words<W> wide = ((x + half) | (y + half)) >> 32;
+        if (__builtin_reduce_or(wide) == 0) {
+            // The shifts tell the compiler that 32-bit factors suffice.
+            const nc_ints<W> p = __builtin_bit_cast(nc_ints<W>, x << 32) >> 32;
+            const nc_ints<W> q = __builtin_bit_cast(nc_ints<W>, y << 32) >> 32;
+            out = __builtin_bit_cast(nc_block<W, std::int64_t>, p * q);
+            ok.fill(1);
+            return;
+        }
+        for (std::size_t i = 0; i < W; ++i) {
+            const nc_lane r = lane(a[i], b[i]);
+            out[i] = r.value;
+            ok[i] = r.ok ? 1 : 0;
+        }
+    }
+};
+
+// Truncating division. It fails for a zero divisor and for INT64_MIN / -1.
+struct nc_quot {
+    [[nodiscard]] static auto lane(std::int64_t a, std::int64_t b) noexcept -> nc_lane {
+        if (b == 0 || (a == std::numeric_limits<std::int64_t>::min() && b == -1)) {
+            return {0, false};
+        }
+        return {a / b, true};
+    }
+    // x86 has no vector division of 64-bit integers.
+    template <std::size_t W>
+    [[gnu::always_inline]] static auto block(const nc_block<W, std::int64_t>& a,
+                                             const nc_block<W, std::int64_t>& b,
+                                             nc_block<W, std::int64_t>& out,
+                                             nc_block<W, unsigned char>& ok) noexcept -> void {
+        for (std::size_t i = 0; i < W; ++i) {
+            const nc_lane r = lane(a[i], b[i]);
+            out[i] = r.value;
+            ok[i] = r.ok ? 1 : 0;
+        }
+    }
+};
+
+template <typename Relation>
+struct nc_cmp {
+    [[nodiscard]] static auto lane(std::int64_t a, std::int64_t b) noexcept -> unsigned char {
+        return Relation{}(a, b) ? 1 : 0;
+    }
+    template <std::size_t W>
+    [[gnu::always_inline]] static auto block(const nc_block<W, std::int64_t>& a,
+                                             const nc_block<W, std::int64_t>& b,
+                                             nc_block<W, unsigned char>& out) noexcept -> void {
+        const auto x = __builtin_bit_cast(nc_ints<W>, a);
+        const auto y = __builtin_bit_cast(nc_ints<W>, b);
+        nc_ints<W> holds;
+        if constexpr (std::is_same_v<Relation, std::less<>>) {
+            holds = x < y;
+        } else if constexpr (std::is_same_v<Relation, std::less_equal<>>) {
+            holds = x <= y;
+        } else {
+            holds = x == y;
+        }
+        out = __builtin_bit_cast(nc_block<W, unsigned char>, __builtin_convertvector(holds & 1, nc_bytes<W>));
+    }
+};
+
+template <std::size_t W, typename T>
+[[nodiscard, gnu::always_inline]] inline auto nc_load(std::span<const T> from, std::size_t at) noexcept
+    -> nc_block<W, T> {
+    nc_block<W, T> block;
+    std::ranges::copy(from.subspan(at, W), block.begin());
+    return block;
 }
 
-// Scalar checked subtraction for a single lane.
-// Two's complement subtraction overflows if and only if operands' signs differ and the
-// difference's sign differs from a's: ((a ^ b) & (a ^ diff)) has bit 63 set.
-inline auto nc_sub_scalar_lane(std::int64_t a, std::int64_t b, std::int64_t& out,
-                               unsigned char& ok) noexcept -> void {
-    const auto ua = static_cast<std::uint64_t>(a);
-    const auto ub = static_cast<std::uint64_t>(b);
-    const auto udiff = ua - ub;
-    const auto ovf = (ua ^ ub) & (ua ^ udiff);
-    ok = ((ovf & (std::uint64_t{1} << 63)) != 0) ? 0 : 1;
-    out = static_cast<std::int64_t>(udiff);
+template <std::size_t W, typename T>
+[[gnu::always_inline]] inline auto nc_store(const nc_block<W, T>& block, std::span<T> to,
+                                            std::size_t at) noexcept -> void {
+    std::ranges::copy(block, to.subspan(at, W).begin());
 }
 
-// Scalar checked multiplication for a single lane.
-// Uses the compiler built-in __builtin_mul_overflow for exact overflow detection without UB.
-inline auto nc_mul_scalar_lane(std::int64_t a, std::int64_t b, std::int64_t& out,
-                               unsigned char& ok) noexcept -> void {
-    std::int64_t prod = 0;
-    if (__builtin_mul_overflow(a, b, &prod)) {
-        ok = 0;
-        out = prod;
-    } else {
-        ok = 1;
-        out = prod;
+// W lanes at a time and then the rest one by one; W = 0 is the plain path.
+template <std::size_t W, typename Op>
+[[gnu::always_inline]] inline auto nc_run(nc_in a, nc_in b, nc_out out, nc_flags ok) noexcept -> void {
+    std::size_t i = 0;
+    if constexpr (W > 0) {
+        for (; a.size() - i >= W; i += W) {
+            nc_block<W, std::int64_t> value;
+            nc_block<W, unsigned char> flag;
+            Op::template block<W>(nc_load<W>(a, i), nc_load<W>(b, i), value, flag);
+            nc_store<W>(value, out, i);
+            nc_store<W>(flag, ok, i);
+        }
+    }
+    for (; i < a.size(); ++i) {
+        const nc_lane r = Op::lane(a[i], b[i]);
+        out[i] = r.value;
+        ok[i] = r.ok ? 1 : 0;
     }
 }
 
-// Scalar truncating division for a single lane.
-// Truncating integer division fails on zero divisor or on INT64_MIN / -1 (which cannot be represented).
-inline auto nc_quot_scalar_lane(std::int64_t a, std::int64_t b, std::int64_t& out,
-                                unsigned char& ok) noexcept -> void {
-    if (b == 0 || (a == std::numeric_limits<std::int64_t>::min() && b == -1)) {
-        ok = 0;
-        out = 0;
-    } else {
-        ok = 1;
-        out = a / b;
+template <std::size_t W, typename Op>
+[[gnu::always_inline]] inline auto nc_run(nc_in a, nc_in b, nc_flags out) noexcept -> void {
+    std::size_t i = 0;
+    if constexpr (W > 0) {
+        for (; a.size() - i >= W; i += W) {
+            nc_block<W, unsigned char> flag;
+            Op::template block<W>(nc_load<W>(a, i), nc_load<W>(b, i), flag);
+            nc_store<W>(flag, out, i);
+        }
     }
-}
-
-auto nc_add_scalar(const std::int64_t* a, const std::int64_t* b, std::int64_t* out,
-                   unsigned char* ok, std::size_t n) noexcept -> void {
-    for (std::size_t i = 0; i < n; ++i) {
-        nc_add_scalar_lane(a[i], b[i], out[i], ok[i]);
-    }
-}
-
-auto nc_sub_scalar(const std::int64_t* a, const std::int64_t* b, std::int64_t* out,
-                   unsigned char* ok, std::size_t n) noexcept -> void {
-    for (std::size_t i = 0; i < n; ++i) {
-        nc_sub_scalar_lane(a[i], b[i], out[i], ok[i]);
-    }
-}
-
-auto nc_mul_scalar(const std::int64_t* a, const std::int64_t* b, std::int64_t* out,
-                   unsigned char* ok, std::size_t n) noexcept -> void {
-    for (std::size_t i = 0; i < n; ++i) {
-        nc_mul_scalar_lane(a[i], b[i], out[i], ok[i]);
-    }
-}
-
-auto nc_quot_scalar(const std::int64_t* a, const std::int64_t* b, std::int64_t* out,
-                    unsigned char* ok, std::size_t n) noexcept -> void {
-    for (std::size_t i = 0; i < n; ++i) {
-        nc_quot_scalar_lane(a[i], b[i], out[i], ok[i]);
-    }
-}
-
-auto nc_cmp_lt_scalar(const std::int64_t* a, const std::int64_t* b, unsigned char* out,
-                      std::size_t n) noexcept -> void {
-    for (std::size_t i = 0; i < n; ++i) {
-        out[i] = (a[i] < b[i]) ? 1 : 0;
-    }
-}
-
-auto nc_cmp_le_scalar(const std::int64_t* a, const std::int64_t* b, unsigned char* out,
-                      std::size_t n) noexcept -> void {
-    for (std::size_t i = 0; i < n; ++i) {
-        out[i] = (a[i] <= b[i]) ? 1 : 0;
-    }
-}
-
-auto nc_cmp_eq_scalar(const std::int64_t* a, const std::int64_t* b, unsigned char* out,
-                      std::size_t n) noexcept -> void {
-    for (std::size_t i = 0; i < n; ++i) {
-        out[i] = (a[i] == b[i]) ? 1 : 0;
+    for (; i < a.size(); ++i) {
+        out[i] = Op::lane(a[i], b[i]);
     }
 }
 
 #if defined(__x86_64__) || defined(__i386__)
-
-// --- AVX2 (256-bit, 4 lanes of int64) ---
-
-// AVX2 checked addition: performs modular 64-bit addition with _mm256_add_epi64, computes
-// the overflow sign mask in parallel using bitwise logic (~(a ^ b) & (a ^ sum)), and extracts
-// the lane sign bits into a 4-bit mask with _mm256_movemask_pd without branching.
-[[gnu::target("avx2")]] auto nc_add_avx2(const std::int64_t* a, const std::int64_t* b,
-                                         std::int64_t* out, unsigned char* ok,
-                                         std::size_t n) noexcept -> void {
-    std::size_t i = 0;
-    for (; i + 4 <= n; i += 4) {
-        const __m256i va = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + i));
-        const __m256i vb = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b + i));
-        const __m256i vsum = _mm256_add_epi64(va, vb);
-        const __m256i vxor_ab = _mm256_xor_si256(va, vb);
-        const __m256i vxor_asum = _mm256_xor_si256(va, vsum);
-        const __m256i vovf = _mm256_andnot_si256(vxor_ab, vxor_asum);
-        const int mask = _mm256_movemask_pd(_mm256_castsi256_pd(vovf));
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + i), vsum);
-        ok[i + 0] = static_cast<unsigned char>((mask & 1) ^ 1);
-        ok[i + 1] = static_cast<unsigned char>(((mask >> 1) & 1) ^ 1);
-        ok[i + 2] = static_cast<unsigned char>(((mask >> 2) & 1) ^ 1);
-        ok[i + 3] = static_cast<unsigned char>(((mask >> 3) & 1) ^ 1);
-    }
-    if (i < n) {
-        nc_add_scalar(a + i, b + i, out + i, ok + i, n - i);
-    }
+template <typename Op, typename... Spans>
+[[gnu::target("avx2")]] auto nc_run_avx2(Spans... spans) noexcept -> void {
+    nc_run<4, Op>(spans...);
 }
 
-// AVX2 checked subtraction: modular subtraction via _mm256_sub_epi64, overflow mask computed
-// via ((a ^ b) & (a ^ diff)), sign bit extraction via _mm256_movemask_pd.
-[[gnu::target("avx2")]] auto nc_sub_avx2(const std::int64_t* a, const std::int64_t* b,
-                                         std::int64_t* out, unsigned char* ok,
-                                         std::size_t n) noexcept -> void {
-    std::size_t i = 0;
-    for (; i + 4 <= n; i += 4) {
-        const __m256i va = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + i));
-        const __m256i vb = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b + i));
-        const __m256i vdiff = _mm256_sub_epi64(va, vb);
-        const __m256i vxor_ab = _mm256_xor_si256(va, vb);
-        const __m256i vxor_adiff = _mm256_xor_si256(va, vdiff);
-        const __m256i vovf = _mm256_and_si256(vxor_ab, vxor_adiff);
-        const int mask = _mm256_movemask_pd(_mm256_castsi256_pd(vovf));
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + i), vdiff);
-        ok[i + 0] = static_cast<unsigned char>((mask & 1) ^ 1);
-        ok[i + 1] = static_cast<unsigned char>(((mask >> 1) & 1) ^ 1);
-        ok[i + 2] = static_cast<unsigned char>(((mask >> 2) & 1) ^ 1);
-        ok[i + 3] = static_cast<unsigned char>(((mask >> 3) & 1) ^ 1);
-    }
-    if (i < n) {
-        nc_sub_scalar(a + i, b + i, out + i, ok + i, n - i);
-    }
+template <typename Op, typename... Spans>
+[[gnu::target("avx512f,avx512dq")]] auto nc_run_avx512(Spans... spans) noexcept -> void {
+    nc_run<8, Op>(spans...);
 }
 
-// AVX2 checked multiply: AVX2 does not have a 64x64 full multiply instruction.
-// We vectorize the sufficient condition: both operands fitting within [-2^31, 2^31 - 1]
-// can never overflow a 64-bit signed integer (max product 2^62 < 2^63 - 1). For lanes
-// meeting this condition, _mm256_mul_epi32 computes the exact 64-bit product vectorially.
-// Lanes outside this safe envelope fall back to the scalar checked multiply.
-[[gnu::target("avx2")]] auto nc_mul_avx2(const std::int64_t* a, const std::int64_t* b,
-                                         std::int64_t* out, unsigned char* ok,
-                                         std::size_t n) noexcept -> void {
-    const __m256i c_min = _mm256_set1_epi64x(-2147483648LL);
-    const __m256i c_max = _mm256_set1_epi64x(2147483647LL);
-    std::size_t i = 0;
-    for (; i + 4 <= n; i += 4) {
-        const __m256i va = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + i));
-        const __m256i vb = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b + i));
-        const __m256i too_low_a = _mm256_cmpgt_epi64(c_min, va);
-        const __m256i too_high_a = _mm256_cmpgt_epi64(va, c_max);
-        const __m256i bad_a = _mm256_or_si256(too_low_a, too_high_a);
-        const __m256i too_low_b = _mm256_cmpgt_epi64(c_min, vb);
-        const __m256i too_high_b = _mm256_cmpgt_epi64(vb, c_max);
-        const __m256i bad_b = _mm256_or_si256(too_low_b, too_high_b);
-        const __m256i bad = _mm256_or_si256(bad_a, bad_b);
-        const int bad_mask = _mm256_movemask_pd(_mm256_castsi256_pd(bad));
-        if (bad_mask == 0) {
-            const __m256i vprod = _mm256_mul_epi32(va, vb);
-            _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + i), vprod);
-            ok[i + 0] = 1;
-            ok[i + 1] = 1;
-            ok[i + 2] = 1;
-            ok[i + 3] = 1;
-        } else {
-            for (std::size_t k = 0; k < 4; ++k) {
-                nc_mul_scalar_lane(a[i + k], b[i + k], out[i + k], ok[i + k]);
-            }
-        }
+// CPUID is read here and not through __builtin_cpu_supports, whose symbol comes from an archive of clang
+// that the user of the generated file may not link. The operating system must also preserve the wide
+// registers, which XGETBV reports: without that an AVX-512 instruction faults on a CPU that has it.
+struct nc_features {
+    bool avx2 = false;
+    bool avx512 = false;
+};
+
+[[nodiscard]] inline auto nc_read_features() noexcept -> nc_features {
+    unsigned a = 0;
+    unsigned b = 0;
+    unsigned c = 0;
+    unsigned d = 0;
+    __cpuid(0, a, b, c, d);
+    if (a < 7) {
+        return {};
     }
-    if (i < n) {
-        nc_mul_scalar(a + i, b + i, out + i, ok + i, n - i);
+    __cpuid_count(1, 0, a, b, c, d);
+    constexpr unsigned osxsave_and_avx = (1U << 27) | (1U << 28);
+    if ((c & osxsave_and_avx) != osxsave_and_avx) {
+        return {};
     }
+    unsigned state = 0;
+    unsigned upper = 0;
+    __asm__ volatile("xgetbv" : "=a"(state), "=d"(upper) : "c"(0));
+    __cpuid_count(7, 0, a, b, c, d);
+    constexpr unsigned ymm = 0x6;
+    constexpr unsigned zmm = 0xE6;
+    constexpr unsigned avx512f_and_dq = (1U << 16) | (1U << 17);
+    const bool avx2 = (state & ymm) == ymm && (b & (1U << 5)) != 0;
+    return {avx2, avx2 && (state & zmm) == zmm && (b & avx512f_and_dq) == avx512f_and_dq};
 }
+#endif
 
-// AVX2 truncating quotient: x86 lacks 64-bit integer vector division.
-// We vectorize the failure tests (divisor == 0, and dividend == INT64_MIN with divisor == -1)
-// across 4 lanes simultaneously, then perform the division scalar for validated safe lanes.
-[[gnu::target("avx2")]] auto nc_quot_avx2(const std::int64_t* a, const std::int64_t* b,
-                                          std::int64_t* out, unsigned char* ok,
-                                          std::size_t n) noexcept -> void {
-    const __m256i vzero = _mm256_setzero_si256();
-    const __m256i vmin = _mm256_set1_epi64x(std::numeric_limits<std::int64_t>::min());
-    const __m256i vneg1 = _mm256_set1_epi64x(-1LL);
-    std::size_t i = 0;
-    for (; i + 4 <= n; i += 4) {
-        const __m256i va = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + i));
-        const __m256i vb = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b + i));
-        const __m256i eq_zero = _mm256_cmpeq_epi64(vb, vzero);
-        const __m256i eq_min = _mm256_cmpeq_epi64(va, vmin);
-        const __m256i eq_neg1 = _mm256_cmpeq_epi64(vb, vneg1);
-        const __m256i ovf_case = _mm256_and_si256(eq_min, eq_neg1);
-        const __m256i bad_vec = _mm256_or_si256(eq_zero, ovf_case);
-        const int bad_mask = _mm256_movemask_pd(_mm256_castsi256_pd(bad_vec));
-        for (std::size_t k = 0; k < 4; ++k) {
-            if (((bad_mask >> k) & 1) != 0) {
-                ok[i + k] = 0;
-                out[i + k] = 0;
-            } else {
-                ok[i + k] = 1;
-                out[i + k] = a[i + k] / b[i + k];
-            }
-        }
+[[nodiscard]] inline auto nc_can_run(nc_isa isa) noexcept -> bool {
+#if defined(__x86_64__) || defined(__i386__)
+    static const nc_features features = nc_read_features();
+    switch (isa) {
+        case nc_isa::avx512: return features.avx512;
+        case nc_isa::avx2: return features.avx2;
+        case nc_isa::scalar: return true;
     }
-    if (i < n) {
-        nc_quot_scalar(a + i, b + i, out + i, ok + i, n - i);
-    }
-}
-
-[[gnu::target("avx2")]] auto nc_cmp_lt_avx2(const std::int64_t* a, const std::int64_t* b,
-                                            unsigned char* out, std::size_t n) noexcept -> void {
-    std::size_t i = 0;
-    for (; i + 4 <= n; i += 4) {
-        const __m256i va = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + i));
-        const __m256i vb = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b + i));
-        const __m256i gt = _mm256_cmpgt_epi64(vb, va);
-        const int mask = _mm256_movemask_pd(_mm256_castsi256_pd(gt));
-        out[i + 0] = static_cast<unsigned char>(mask & 1);
-        out[i + 1] = static_cast<unsigned char>((mask >> 1) & 1);
-        out[i + 2] = static_cast<unsigned char>((mask >> 2) & 1);
-        out[i + 3] = static_cast<unsigned char>((mask >> 3) & 1);
-    }
-    if (i < n) {
-        nc_cmp_lt_scalar(a + i, b + i, out + i, n - i);
-    }
-}
-
-[[gnu::target("avx2")]] auto nc_cmp_le_avx2(const std::int64_t* a, const std::int64_t* b,
-                                            unsigned char* out, std::size_t n) noexcept -> void {
-    std::size_t i = 0;
-    for (; i + 4 <= n; i += 4) {
-        const __m256i va = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + i));
-        const __m256i vb = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b + i));
-        const __m256i gt = _mm256_cmpgt_epi64(va, vb);
-        const int mask = _mm256_movemask_pd(_mm256_castsi256_pd(gt));
-        out[i + 0] = static_cast<unsigned char>((mask & 1) ^ 1);
-        out[i + 1] = static_cast<unsigned char>(((mask >> 1) & 1) ^ 1);
-        out[i + 2] = static_cast<unsigned char>(((mask >> 2) & 1) ^ 1);
-        out[i + 3] = static_cast<unsigned char>(((mask >> 3) & 1) ^ 1);
-    }
-    if (i < n) {
-        nc_cmp_le_scalar(a + i, b + i, out + i, n - i);
-    }
-}
-
-[[gnu::target("avx2")]] auto nc_cmp_eq_avx2(const std::int64_t* a, const std::int64_t* b,
-                                            unsigned char* out, std::size_t n) noexcept -> void {
-    std::size_t i = 0;
-    for (; i + 4 <= n; i += 4) {
-        const __m256i va = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + i));
-        const __m256i vb = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b + i));
-        const __m256i eq = _mm256_cmpeq_epi64(va, vb);
-        const int mask = _mm256_movemask_pd(_mm256_castsi256_pd(eq));
-        out[i + 0] = static_cast<unsigned char>(mask & 1);
-        out[i + 1] = static_cast<unsigned char>((mask >> 1) & 1);
-        out[i + 2] = static_cast<unsigned char>((mask >> 2) & 1);
-        out[i + 3] = static_cast<unsigned char>((mask >> 3) & 1);
-    }
-    if (i < n) {
-        nc_cmp_eq_scalar(a + i, b + i, out + i, n - i);
-    }
-}
-
-// --- AVX-512 (512-bit, 8 lanes of int64, AVX512F + AVX512DQ) ---
-
-[[gnu::target("avx512f,avx512dq")]] auto nc_add_avx512(const std::int64_t* a, const std::int64_t* b,
-                                                       std::int64_t* out, unsigned char* ok,
-                                                       std::size_t n) noexcept -> void {
-    std::size_t i = 0;
-    for (; i + 8 <= n; i += 8) {
-        const __m512i va = _mm512_loadu_si512(reinterpret_cast<const void*>(a + i));
-        const __m512i vb = _mm512_loadu_si512(reinterpret_cast<const void*>(b + i));
-        const __m512i vsum = _mm512_add_epi64(va, vb);
-        const __m512i vxor_ab = _mm512_xor_si512(va, vb);
-        const __m512i vxor_asum = _mm512_xor_si512(va, vsum);
-        const __m512i vovf = _mm512_andnot_si512(vxor_ab, vxor_asum);
-        const __mmask8 ovf_mask = _mm512_cmplt_epi64_mask(vovf, _mm512_setzero_si512());
-        _mm512_storeu_si512(reinterpret_cast<void*>(out + i), vsum);
-        for (std::size_t k = 0; k < 8; ++k) {
-            ok[i + k] = static_cast<unsigned char>((~ovf_mask >> k) & 1);
-        }
-    }
-    if (i < n) {
-        nc_add_scalar(a + i, b + i, out + i, ok + i, n - i);
-    }
-}
-
-[[gnu::target("avx512f,avx512dq")]] auto nc_sub_avx512(const std::int64_t* a, const std::int64_t* b,
-                                                       std::int64_t* out, unsigned char* ok,
-                                                       std::size_t n) noexcept -> void {
-    std::size_t i = 0;
-    for (; i + 8 <= n; i += 8) {
-        const __m512i va = _mm512_loadu_si512(reinterpret_cast<const void*>(a + i));
-        const __m512i vb = _mm512_loadu_si512(reinterpret_cast<const void*>(b + i));
-        const __m512i vdiff = _mm512_sub_epi64(va, vb);
-        const __m512i vxor_ab = _mm512_xor_si512(va, vb);
-        const __m512i vxor_adiff = _mm512_xor_si512(va, vdiff);
-        const __m512i vovf = _mm512_and_si512(vxor_ab, vxor_adiff);
-        const __mmask8 ovf_mask = _mm512_cmplt_epi64_mask(vovf, _mm512_setzero_si512());
-        _mm512_storeu_si512(reinterpret_cast<void*>(out + i), vdiff);
-        for (std::size_t k = 0; k < 8; ++k) {
-            ok[i + k] = static_cast<unsigned char>((~ovf_mask >> k) & 1);
-        }
-    }
-    if (i < n) {
-        nc_sub_scalar(a + i, b + i, out + i, ok + i, n - i);
-    }
-}
-
-// AVX-512 checked multiply: uses _mm512_mullo_epi64 (AVX512DQ) to compute the low 64 bits of
-// products in parallel. The cheap sufficient condition (operands in [-2^31, 2^31 - 1]) is
-// evaluated using 64-bit compare-to-mask instructions; lanes proven safe have ok set to 1.
-// Lanes that exceed this range fall back to the scalar checked multiply.
-[[gnu::target("avx512f,avx512dq")]] auto nc_mul_avx512(const std::int64_t* a, const std::int64_t* b,
-                                                       std::int64_t* out, unsigned char* ok,
-                                                       std::size_t n) noexcept -> void {
-    const __m512i c_min = _mm512_set1_epi64(-2147483648LL);
-    const __m512i c_max = _mm512_set1_epi64(2147483647LL);
-    std::size_t i = 0;
-    for (; i + 8 <= n; i += 8) {
-        const __m512i va = _mm512_loadu_si512(reinterpret_cast<const void*>(a + i));
-        const __m512i vb = _mm512_loadu_si512(reinterpret_cast<const void*>(b + i));
-        const __mmask8 bad_a = _mm512_cmplt_epi64_mask(va, c_min) | _mm512_cmpgt_epi64_mask(va, c_max);
-        const __mmask8 bad_b = _mm512_cmplt_epi64_mask(vb, c_min) | _mm512_cmpgt_epi64_mask(vb, c_max);
-        const __mmask8 bad = bad_a | bad_b;
-        const __m512i vprod = _mm512_mullo_epi64(va, vb);
-        _mm512_storeu_si512(reinterpret_cast<void*>(out + i), vprod);
-        if (bad == 0) {
-            for (std::size_t k = 0; k < 8; ++k) {
-                ok[i + k] = 1;
-            }
-        } else {
-            for (std::size_t k = 0; k < 8; ++k) {
-                if (((bad >> k) & 1) == 0) {
-                    ok[i + k] = 1;
-                } else {
-                    nc_mul_scalar_lane(a[i + k], b[i + k], out[i + k], ok[i + k]);
-                }
-            }
-        }
-    }
-    if (i < n) {
-        nc_mul_scalar(a + i, b + i, out + i, ok + i, n - i);
-    }
-}
-
-// AVX-512 truncating quotient: failure tests (b == 0 or INT64_MIN / -1) are evaluated
-// into mask registers, and division is executed scalar for valid lanes.
-[[gnu::target("avx512f,avx512dq")]] auto nc_quot_avx512(const std::int64_t* a, const std::int64_t* b,
-                                                        std::int64_t* out, unsigned char* ok,
-                                                        std::size_t n) noexcept -> void {
-    const __m512i vzero = _mm512_setzero_si512();
-    const __m512i vmin = _mm512_set1_epi64(std::numeric_limits<std::int64_t>::min());
-    const __m512i vneg1 = _mm512_set1_epi64(-1LL);
-    std::size_t i = 0;
-    for (; i + 8 <= n; i += 8) {
-        const __m512i va = _mm512_loadu_si512(reinterpret_cast<const void*>(a + i));
-        const __m512i vb = _mm512_loadu_si512(reinterpret_cast<const void*>(b + i));
-        const __mmask8 eq_zero = _mm512_cmpeq_epi64_mask(vb, vzero);
-        const __mmask8 eq_min = _mm512_cmpeq_epi64_mask(va, vmin);
-        const __mmask8 eq_neg1 = _mm512_cmpeq_epi64_mask(vb, vneg1);
-        const __mmask8 bad = eq_zero | (eq_min & eq_neg1);
-        for (std::size_t k = 0; k < 8; ++k) {
-            if (((bad >> k) & 1) != 0) {
-                ok[i + k] = 0;
-                out[i + k] = 0;
-            } else {
-                ok[i + k] = 1;
-                out[i + k] = a[i + k] / b[i + k];
-            }
-        }
-    }
-    if (i < n) {
-        nc_quot_scalar(a + i, b + i, out + i, ok + i, n - i);
-    }
-}
-
-[[gnu::target("avx512f,avx512dq")]] auto nc_cmp_lt_avx512(const std::int64_t* a, const std::int64_t* b,
-                                                          unsigned char* out, std::size_t n) noexcept -> void {
-    std::size_t i = 0;
-    for (; i + 8 <= n; i += 8) {
-        const __m512i va = _mm512_loadu_si512(reinterpret_cast<const void*>(a + i));
-        const __m512i vb = _mm512_loadu_si512(reinterpret_cast<const void*>(b + i));
-        const __mmask8 mask = _mm512_cmplt_epi64_mask(va, vb);
-        for (std::size_t k = 0; k < 8; ++k) {
-            out[i + k] = static_cast<unsigned char>((mask >> k) & 1);
-        }
-    }
-    if (i < n) {
-        nc_cmp_lt_scalar(a + i, b + i, out + i, n - i);
-    }
-}
-
-[[gnu::target("avx512f,avx512dq")]] auto nc_cmp_le_avx512(const std::int64_t* a, const std::int64_t* b,
-                                                          unsigned char* out, std::size_t n) noexcept -> void {
-    std::size_t i = 0;
-    for (; i + 8 <= n; i += 8) {
-        const __m512i va = _mm512_loadu_si512(reinterpret_cast<const void*>(a + i));
-        const __m512i vb = _mm512_loadu_si512(reinterpret_cast<const void*>(b + i));
-        const __mmask8 mask = _mm512_cmple_epi64_mask(va, vb);
-        for (std::size_t k = 0; k < 8; ++k) {
-            out[i + k] = static_cast<unsigned char>((mask >> k) & 1);
-        }
-    }
-    if (i < n) {
-        nc_cmp_le_scalar(a + i, b + i, out + i, n - i);
-    }
-}
-
-[[gnu::target("avx512f,avx512dq")]] auto nc_cmp_eq_avx512(const std::int64_t* a, const std::int64_t* b,
-                                                          unsigned char* out, std::size_t n) noexcept -> void {
-    std::size_t i = 0;
-    for (; i + 8 <= n; i += 8) {
-        const __m512i va = _mm512_loadu_si512(reinterpret_cast<const void*>(a + i));
-        const __m512i vb = _mm512_loadu_si512(reinterpret_cast<const void*>(b + i));
-        const __mmask8 mask = _mm512_cmpeq_epi64_mask(va, vb);
-        for (std::size_t k = 0; k < 8; ++k) {
-            out[i + k] = static_cast<unsigned char>((mask >> k) & 1);
-        }
-    }
-    if (i < n) {
-        nc_cmp_eq_scalar(a + i, b + i, out + i, n - i);
-    }
-}
-
-#endif  // __x86_64__ || __i386__
-
-// CPU feature detection WITHOUT `__builtin_cpu_supports`.
-//
-// That builtin reads `__cpu_model`, a symbol supplied by clang's compiler-rt builtins archive.
-// This file is emitted into a STANDALONE translation unit that the user compiles themselves, so
-// depending on it would impose a link requirement they were never told about — the failure
-// arrives as an undefined-symbol error in generated code, which is the least debuggable place
-// for it. Reading CPUID directly keeps the emitted file self-contained.
-//
-// Checking the OS as well as the CPU is not optional: a CPU can report AVX-512 while the
-// operating system has not enabled the wide register state, and using it then faults. XGETBV
-// reports what the OS actually preserves across a context switch.
-[[nodiscard]] inline auto nc_cpuid(unsigned leaf, unsigned sub, std::array<unsigned, 4>& out)
-    noexcept -> bool {
-#if defined(_WIN32)
-    std::array<int, 4> regs{};
-    __cpuidex(regs.data(), static_cast<int>(leaf), static_cast<int>(sub));
-    for (std::size_t i = 0; i < 4; ++i) {
-        out[i] = static_cast<unsigned>(regs[i]);
-    }
-    return true;
+    return false;
 #else
-    return __get_cpuid_count(leaf, sub, &out[0], &out[1], &out[2], &out[3]) != 0;
+    return isa == nc_isa::scalar;
 #endif
 }
 
-[[nodiscard]] inline auto nc_xcr0() noexcept -> unsigned long long {
-    return static_cast<unsigned long long>(_xgetbv(0));
-}
-
-[[nodiscard]] inline auto nc_cpu_has_avx2() noexcept -> bool {
-    std::array<unsigned, 4> r{};
-    if (!nc_cpuid(1, 0, r)) {
+template <typename Op, typename... Spans>
+[[nodiscard]] auto nc_dispatch(nc_isa isa, nc_in a, Spans... others) noexcept -> bool {
+    if (!nc_can_run(isa) || !((others.size() == a.size()) && ...)) {
         return false;
     }
-    const bool osxsave = (r[2] & (1U << 27)) != 0U;
-    const bool avx = (r[2] & (1U << 28)) != 0U;
-    if (!osxsave || !avx) {
-        return false;
-    }
-    if ((nc_xcr0() & 0x6ULL) != 0x6ULL) {
-        return false;  // the OS is not preserving YMM state
-    }
-    std::array<unsigned, 4> r7{};
-    if (!nc_cpuid(7, 0, r7)) {
-        return false;
-    }
-    return (r7[1] & (1U << 5)) != 0U;
-}
-
-[[nodiscard]] inline auto nc_cpu_has_avx512() noexcept -> bool {
-    if (!nc_cpu_has_avx2()) {
-        return false;
-    }
-    if ((nc_xcr0() & 0xE6ULL) != 0xE6ULL) {
-        return false;  // the OS is not preserving ZMM/opmask state
-    }
-    std::array<unsigned, 4> r7{};
-    if (!nc_cpuid(7, 0, r7)) {
-        return false;
-    }
-    const bool f = (r7[1] & (1U << 16)) != 0U;
-    const bool dq = (r7[1] & (1U << 17)) != 0U;
-    return f && dq;
-}
-}  // anonymous namespace
-
-// ===========================================================================
-// Public entry points
-// ===========================================================================
-
-[[nodiscard]] auto nc_detect_isa() noexcept -> nc_isa {
 #if defined(__x86_64__) || defined(__i386__)
-    if (nc_cpu_has_avx512()) {
+    if (isa == nc_isa::avx512) {
+        nc_run_avx512<Op>(a, others...);
+        return true;
+    }
+    if (isa == nc_isa::avx2) {
+        nc_run_avx2<Op>(a, others...);
+        return true;
+    }
+#endif
+    nc_run<0, Op>(a, others...);
+    return true;
+}
+
+}  // namespace
+
+// The widest path that this processor and operating system can run.
+[[nodiscard]] inline auto nc_detect_isa() noexcept -> nc_isa {
+    if (nc_can_run(nc_isa::avx512)) {
         return nc_isa::avx512;
     }
-    if (nc_cpu_has_avx2()) {
-        return nc_isa::avx2;
-    }
-#endif
-    return nc_isa::scalar;
+    return nc_can_run(nc_isa::avx2) ? nc_isa::avx2 : nc_isa::scalar;
 }
 
-auto nc_add_batch(const std::int64_t* a, const std::int64_t* b, std::int64_t* out,
-                  unsigned char* ok, std::size_t n) noexcept -> void {
-    if (n == 0) {
-        return;
-    }
-#if defined(__x86_64__) || defined(__i386__)
-    const auto isa = nc_detect_isa();
-    if (isa == nc_isa::avx512) {
-        nc_add_avx512(a, b, out, ok, n);
-        return;
-    }
-    if (isa == nc_isa::avx2) {
-        nc_add_avx2(a, b, out, ok, n);
-        return;
-    }
-#endif
-    nc_add_scalar(a, b, out, ok, n);
+// On a path of the caller's choice. A path that this machine cannot run is refused (false), never replaced
+// by a narrower one, so that a test of a path or a measurement is one of that path.
+[[nodiscard]] inline auto nc_add_batch_with(nc_isa isa, nc_in a, nc_in b, nc_out out, nc_flags ok) noexcept -> bool {
+    return nc_dispatch<nc_add>(isa, a, b, out, ok);
+}
+[[nodiscard]] inline auto nc_sub_batch_with(nc_isa isa, nc_in a, nc_in b, nc_out out, nc_flags ok) noexcept -> bool {
+    return nc_dispatch<nc_sub>(isa, a, b, out, ok);
+}
+[[nodiscard]] inline auto nc_mul_batch_with(nc_isa isa, nc_in a, nc_in b, nc_out out, nc_flags ok) noexcept -> bool {
+    return nc_dispatch<nc_mul>(isa, a, b, out, ok);
+}
+[[nodiscard]] inline auto nc_quot_batch_with(nc_isa isa, nc_in a, nc_in b, nc_out out, nc_flags ok) noexcept -> bool {
+    return nc_dispatch<nc_quot>(isa, a, b, out, ok);
+}
+// out[i] is 1 when the relation holds and 0 otherwise. A comparison cannot fail.
+[[nodiscard]] inline auto nc_cmp_lt_batch_with(nc_isa isa, nc_in a, nc_in b, nc_flags out) noexcept -> bool {
+    return nc_dispatch<nc_cmp<std::less<>>>(isa, a, b, out);
+}
+[[nodiscard]] inline auto nc_cmp_le_batch_with(nc_isa isa, nc_in a, nc_in b, nc_flags out) noexcept -> bool {
+    return nc_dispatch<nc_cmp<std::less_equal<>>>(isa, a, b, out);
+}
+[[nodiscard]] inline auto nc_cmp_eq_batch_with(nc_isa isa, nc_in a, nc_in b, nc_flags out) noexcept -> bool {
+    return nc_dispatch<nc_cmp<std::equal_to<>>>(isa, a, b, out);
 }
 
-auto nc_sub_batch(const std::int64_t* a, const std::int64_t* b, std::int64_t* out,
-                  unsigned char* ok, std::size_t n) noexcept -> void {
-    if (n == 0) {
-        return;
-    }
-#if defined(__x86_64__) || defined(__i386__)
-    const auto isa = nc_detect_isa();
-    if (isa == nc_isa::avx512) {
-        nc_sub_avx512(a, b, out, ok, n);
-        return;
-    }
-    if (isa == nc_isa::avx2) {
-        nc_sub_avx2(a, b, out, ok, n);
-        return;
-    }
-#endif
-    nc_sub_scalar(a, b, out, ok, n);
+// On the widest path of this machine.
+[[nodiscard]] inline auto nc_add_batch(nc_in a, nc_in b, nc_out out, nc_flags ok) noexcept -> bool {
+    return nc_add_batch_with(nc_detect_isa(), a, b, out, ok);
 }
-
-auto nc_mul_batch(const std::int64_t* a, const std::int64_t* b, std::int64_t* out,
-                  unsigned char* ok, std::size_t n) noexcept -> void {
-    if (n == 0) {
-        return;
-    }
-#if defined(__x86_64__) || defined(__i386__)
-    const auto isa = nc_detect_isa();
-    if (isa == nc_isa::avx512) {
-        nc_mul_avx512(a, b, out, ok, n);
-        return;
-    }
-    if (isa == nc_isa::avx2) {
-        nc_mul_avx2(a, b, out, ok, n);
-        return;
-    }
-#endif
-    nc_mul_scalar(a, b, out, ok, n);
+[[nodiscard]] inline auto nc_sub_batch(nc_in a, nc_in b, nc_out out, nc_flags ok) noexcept -> bool {
+    return nc_sub_batch_with(nc_detect_isa(), a, b, out, ok);
 }
-
-auto nc_quot_batch(const std::int64_t* a, const std::int64_t* b, std::int64_t* out,
-                   unsigned char* ok, std::size_t n) noexcept -> void {
-    if (n == 0) {
-        return;
-    }
-#if defined(__x86_64__) || defined(__i386__)
-    const auto isa = nc_detect_isa();
-    if (isa == nc_isa::avx512) {
-        nc_quot_avx512(a, b, out, ok, n);
-        return;
-    }
-    if (isa == nc_isa::avx2) {
-        nc_quot_avx2(a, b, out, ok, n);
-        return;
-    }
-#endif
-    nc_quot_scalar(a, b, out, ok, n);
+[[nodiscard]] inline auto nc_mul_batch(nc_in a, nc_in b, nc_out out, nc_flags ok) noexcept -> bool {
+    return nc_mul_batch_with(nc_detect_isa(), a, b, out, ok);
 }
-
-auto nc_cmp_lt_batch(const std::int64_t* a, const std::int64_t* b, unsigned char* out,
-                     std::size_t n) noexcept -> void {
-    if (n == 0) {
-        return;
-    }
-#if defined(__x86_64__) || defined(__i386__)
-    const auto isa = nc_detect_isa();
-    if (isa == nc_isa::avx512) {
-        nc_cmp_lt_avx512(a, b, out, n);
-        return;
-    }
-    if (isa == nc_isa::avx2) {
-        nc_cmp_lt_avx2(a, b, out, n);
-        return;
-    }
-#endif
-    nc_cmp_lt_scalar(a, b, out, n);
+[[nodiscard]] inline auto nc_quot_batch(nc_in a, nc_in b, nc_out out, nc_flags ok) noexcept -> bool {
+    return nc_quot_batch_with(nc_detect_isa(), a, b, out, ok);
 }
-
-auto nc_cmp_le_batch(const std::int64_t* a, const std::int64_t* b, unsigned char* out,
-                     std::size_t n) noexcept -> void {
-    if (n == 0) {
-        return;
-    }
-#if defined(__x86_64__) || defined(__i386__)
-    const auto isa = nc_detect_isa();
-    if (isa == nc_isa::avx512) {
-        nc_cmp_le_avx512(a, b, out, n);
-        return;
-    }
-    if (isa == nc_isa::avx2) {
-        nc_cmp_le_avx2(a, b, out, n);
-        return;
-    }
-#endif
-    nc_cmp_le_scalar(a, b, out, n);
+[[nodiscard]] inline auto nc_cmp_lt_batch(nc_in a, nc_in b, nc_flags out) noexcept -> bool {
+    return nc_cmp_lt_batch_with(nc_detect_isa(), a, b, out);
 }
-
-auto nc_cmp_eq_batch(const std::int64_t* a, const std::int64_t* b, unsigned char* out,
-                     std::size_t n) noexcept -> void {
-    if (n == 0) {
-        return;
-    }
-#if defined(__x86_64__) || defined(__i386__)
-    const auto isa = nc_detect_isa();
-    if (isa == nc_isa::avx512) {
-        nc_cmp_eq_avx512(a, b, out, n);
-        return;
-    }
-    if (isa == nc_isa::avx2) {
-        nc_cmp_eq_avx2(a, b, out, n);
-        return;
-    }
-#endif
-    nc_cmp_eq_scalar(a, b, out, n);
+[[nodiscard]] inline auto nc_cmp_le_batch(nc_in a, nc_in b, nc_flags out) noexcept -> bool {
+    return nc_cmp_le_batch_with(nc_detect_isa(), a, b, out);
 }
-
-// Forced-path variants: fail honestly (return false) if requested ISA is unsupported by hardware.
-
-[[nodiscard]] auto nc_add_batch_with(nc_isa isa, const std::int64_t* a, const std::int64_t* b,
-                                     std::int64_t* out, unsigned char* ok,
-                                     std::size_t n) noexcept -> bool {
-    if (isa == nc_isa::scalar) {
-        if (n > 0) {
-            nc_add_scalar(a, b, out, ok, n);
-        }
-        return true;
-    }
-#if defined(__x86_64__) || defined(__i386__)
-    if (isa == nc_isa::avx2) {
-        if (!nc_cpu_has_avx2()) {
-            return false;
-        }
-        if (n > 0) {
-            nc_add_avx2(a, b, out, ok, n);
-        }
-        return true;
-    }
-    if (isa == nc_isa::avx512) {
-        if (!nc_cpu_has_avx512()) {
-            return false;
-        }
-        if (n > 0) {
-            nc_add_avx512(a, b, out, ok, n);
-        }
-        return true;
-    }
-#endif
-    return false;
-}
-
-[[nodiscard]] auto nc_mul_batch_with(nc_isa isa, const std::int64_t* a, const std::int64_t* b,
-                                     std::int64_t* out, unsigned char* ok,
-                                     std::size_t n) noexcept -> bool {
-    if (isa == nc_isa::scalar) {
-        if (n > 0) {
-            nc_mul_scalar(a, b, out, ok, n);
-        }
-        return true;
-    }
-#if defined(__x86_64__) || defined(__i386__)
-    if (isa == nc_isa::avx2) {
-        if (!nc_cpu_has_avx2()) {
-            return false;
-        }
-        if (n > 0) {
-            nc_mul_avx2(a, b, out, ok, n);
-        }
-        return true;
-    }
-    if (isa == nc_isa::avx512) {
-        if (!nc_cpu_has_avx512()) {
-            return false;
-        }
-        if (n > 0) {
-            nc_mul_avx512(a, b, out, ok, n);
-        }
-        return true;
-    }
-#endif
-    return false;
-}
-
-[[nodiscard]] auto nc_sub_batch_with(nc_isa isa, const std::int64_t* a, const std::int64_t* b,
-                                     std::int64_t* out, unsigned char* ok,
-                                     std::size_t n) noexcept -> bool {
-    if (isa == nc_isa::scalar) {
-        if (n > 0) {
-            nc_sub_scalar(a, b, out, ok, n);
-        }
-        return true;
-    }
-#if defined(__x86_64__) || defined(__i386__)
-    if (isa == nc_isa::avx2) {
-        if (!nc_cpu_has_avx2()) {
-            return false;
-        }
-        if (n > 0) {
-            nc_sub_avx2(a, b, out, ok, n);
-        }
-        return true;
-    }
-    if (isa == nc_isa::avx512) {
-        if (!nc_cpu_has_avx512()) {
-            return false;
-        }
-        if (n > 0) {
-            nc_sub_avx512(a, b, out, ok, n);
-        }
-        return true;
-    }
-#endif
-    return false;
-}
-
-[[nodiscard]] auto nc_quot_batch_with(nc_isa isa, const std::int64_t* a, const std::int64_t* b,
-                                      std::int64_t* out, unsigned char* ok,
-                                      std::size_t n) noexcept -> bool {
-    if (isa == nc_isa::scalar) {
-        if (n > 0) {
-            nc_quot_scalar(a, b, out, ok, n);
-        }
-        return true;
-    }
-#if defined(__x86_64__) || defined(__i386__)
-    if (isa == nc_isa::avx2) {
-        if (!nc_cpu_has_avx2()) {
-            return false;
-        }
-        if (n > 0) {
-            nc_quot_avx2(a, b, out, ok, n);
-        }
-        return true;
-    }
-    if (isa == nc_isa::avx512) {
-        if (!nc_cpu_has_avx512()) {
-            return false;
-        }
-        if (n > 0) {
-            nc_quot_avx512(a, b, out, ok, n);
-        }
-        return true;
-    }
-#endif
-    return false;
-}
-
-[[nodiscard]] auto nc_cmp_lt_batch_with(nc_isa isa, const std::int64_t* a, const std::int64_t* b,
-                                        unsigned char* out, std::size_t n) noexcept -> bool {
-    if (isa == nc_isa::scalar) {
-        if (n > 0) {
-            nc_cmp_lt_scalar(a, b, out, n);
-        }
-        return true;
-    }
-#if defined(__x86_64__) || defined(__i386__)
-    if (isa == nc_isa::avx2) {
-        if (!nc_cpu_has_avx2()) {
-            return false;
-        }
-        if (n > 0) {
-            nc_cmp_lt_avx2(a, b, out, n);
-        }
-        return true;
-    }
-    if (isa == nc_isa::avx512) {
-        if (!nc_cpu_has_avx512()) {
-            return false;
-        }
-        if (n > 0) {
-            nc_cmp_lt_avx512(a, b, out, n);
-        }
-        return true;
-    }
-#endif
-    return false;
-}
-
-[[nodiscard]] auto nc_cmp_le_batch_with(nc_isa isa, const std::int64_t* a, const std::int64_t* b,
-                                        unsigned char* out, std::size_t n) noexcept -> bool {
-    if (isa == nc_isa::scalar) {
-        if (n > 0) {
-            nc_cmp_le_scalar(a, b, out, n);
-        }
-        return true;
-    }
-#if defined(__x86_64__) || defined(__i386__)
-    if (isa == nc_isa::avx2) {
-        if (!nc_cpu_has_avx2()) {
-            return false;
-        }
-        if (n > 0) {
-            nc_cmp_le_avx2(a, b, out, n);
-        }
-        return true;
-    }
-    if (isa == nc_isa::avx512) {
-        if (!nc_cpu_has_avx512()) {
-            return false;
-        }
-        if (n > 0) {
-            nc_cmp_le_avx512(a, b, out, n);
-        }
-        return true;
-    }
-#endif
-    return false;
-}
-
-[[nodiscard]] auto nc_cmp_eq_batch_with(nc_isa isa, const std::int64_t* a, const std::int64_t* b,
-                                        unsigned char* out, std::size_t n) noexcept -> bool {
-    if (isa == nc_isa::scalar) {
-        if (n > 0) {
-            nc_cmp_eq_scalar(a, b, out, n);
-        }
-        return true;
-    }
-#if defined(__x86_64__) || defined(__i386__)
-    if (isa == nc_isa::avx2) {
-        if (!nc_cpu_has_avx2()) {
-            return false;
-        }
-        if (n > 0) {
-            nc_cmp_eq_avx2(a, b, out, n);
-        }
-        return true;
-    }
-    if (isa == nc_isa::avx512) {
-        if (!nc_cpu_has_avx512()) {
-            return false;
-        }
-        if (n > 0) {
-            nc_cmp_eq_avx512(a, b, out, n);
-        }
-        return true;
-    }
-#endif
-    return false;
+[[nodiscard]] inline auto nc_cmp_eq_batch(nc_in a, nc_in b, nc_flags out) noexcept -> bool {
+    return nc_cmp_eq_batch_with(nc_detect_isa(), a, b, out);
 }

@@ -2321,13 +2321,11 @@ auto compile(const Program& program, const PredicateSignature& entry,
         out += "// other BMI is required.\n\n";
         out += "import std;\n\n";
         if (options.emit_batch && target == Target::cpp) {
-            // The SIMD kernels need the CPUID and intrinsic headers, which have no module
-            // form anywhere. They are emitted here rather than being assumed present, because
-            // the generated file is compiled on its own by somebody who did not write it.
+            // The SIMD kernels read CPUID, whose header has no module form. It is emitted here
+            // because the generated file is compiled on its own by somebody who did not write it.
             out += "#if defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || "
                    "defined(_M_IX86)\n";
-            out += "#include <immintrin.h>\n";
-            out += "#if defined(_WIN32)\n#include <intrin.h>\n#else\n#include <cpuid.h>\n#endif\n";
+            out += "#include <cpuid.h>\n";
             out += "#endif\n\n";
             out += "// The SIMD checked-arithmetic kernels. This header ships with NimbleCAS at\n";
             out += "// src/logic_compile/runtime/simd_batch.inc — put it beside this file, or\n";
@@ -2351,24 +2349,30 @@ auto compile(const Program& program, const PredicateSignature& entry,
         // The CPU batch entry points: one predicate call per lane, lanes independent.
         std::string params;
         std::string call_args;
+        std::string mismatch;
         for (std::size_t i = 0; i < esig.arity(); ++i) {
-            params += std::format("{}nc_int* arg{}, ",
+            params += std::format("std::span<{}nc_int> arg{}, ",
                                   esig.modes[i] == ArgMode::input ? "const " : "", i);
             call_args += call_args.empty() ? "" : ", ";
             call_args += std::format("arg{}[i]", i);
+            mismatch += std::format("{}arg{}.size() != ok.size()", mismatch.empty() ? "" : " || ", i);
         }
+        const std::string refuse =
+            mismatch.empty() ? std::string{} : std::format("    if ({}) {{\n        return false;\n    }}\n", mismatch);
         out += '\n';
-        out += "// Applies the predicate to `n` independent inputs.\n";
+        out += "// Applies the predicate to ok.size() independent inputs. Returns false, and writes\n";
+        out += "// nothing, when the spans differ in length.\n";
         out += "//\n";
         out += "// `ok[i]` records whether lane i SUCCEEDED — the predicate proved its goal and\n";
         out += "// its arithmetic was representable. A lane whose ok is 0 leaves its output\n";
         out += "// arguments unspecified and the caller must not read them; writing a plausible\n";
         out += "// value there is exactly the failure the checked arithmetic exists to prevent.\n";
-        out += std::format("inline auto {}_batch({}unsigned char* ok, std::size_t n) -> void {{\n",
+        out += std::format("[[nodiscard]] inline auto {}_batch({}std::span<unsigned char> ok) -> bool {{\n",
                            efn, params);
-        out += "    for (std::size_t i = 0; i < n; ++i) {\n";
+        out += refuse;
+        out += "    for (std::size_t i = 0; i < ok.size(); ++i) {\n";
         out += std::format("        ok[i] = {}({}) ? 1 : 0;\n", efn, call_args);
-        out += "    }\n}\n\n";
+        out += "    }\n    return true;\n}\n\n";
 
         out += "// The same map, across threads.\n";
         out += "//\n";
@@ -2382,22 +2386,24 @@ auto compile(const Program& program, const PredicateSignature& entry,
         out += "// Below a few thousand lanes the threads cost more than they save, so the work\n";
         out += "// stays on the calling thread; `threads == 0` asks for hardware_concurrency.\n";
         out += std::format(
-            "inline auto {}_batch_parallel({}unsigned char* ok, std::size_t n,\n", efn, params);
-        out += "                              unsigned threads = 0) -> void {\n";
+            "[[nodiscard]] inline auto {}_batch_parallel({}std::span<unsigned char> ok,\n", efn, params);
+        out += "                              unsigned threads = 0) -> bool {\n";
+        out += refuse;
+        out += "    const std::size_t n = ok.size();\n";
         out += "    constexpr std::size_t serial_below = 4096;\n";
         out += "    unsigned want = threads;\n";
         out += "    if (want == 0) {\n";
         out += "        want = std::thread::hardware_concurrency();\n";
         out += "    }\n";
         out += "    if (want <= 1 || n < serial_below) {\n";
-        out += std::format("        {}_batch({}ok, n);\n", efn, [&] {
+        out += std::format("        return {}_batch({}ok);\n", efn, [&] {
             std::string a;
             for (std::size_t i = 0; i < esig.arity(); ++i) {
                 a += std::format("arg{}, ", i);
             }
             return a;
         }());
-        out += "        return;\n    }\n";
+        out += "    }\n";
         out += "    const std::size_t chunk = (n + want - 1) / want;\n";
         out += "    std::vector<std::jthread> pool;\n";
         out += "    pool.reserve(want);\n";
@@ -2409,7 +2415,7 @@ auto compile(const Program& program, const PredicateSignature& entry,
         out += "            }\n        });\n    }\n";
         out += "    // jthread joins on destruction, so the pool going out of scope is the\n";
         out += "    // barrier; there is no path that returns with a thread still writing.\n";
-        out += "}\n";
+        out += "    pool.clear();\n    return true;\n}\n";
     }
 
     if (target == Target::cuda) {
