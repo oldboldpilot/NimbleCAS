@@ -1,68 +1,64 @@
-# `nimblecas.blocks` — Reference
+# nimblecas.blocks
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/blocks/blocks.cppm`, `src/blocks/blocks.cpp` · Tests: `tests/blocks_tests.cpp`
+Source: `src/blocks/blocks.cppm` and `src/blocks/blocks.cpp`
 
-Block diagram parts for [`nimblecas.simulation`](simulation.md): lookup tables, fixed-point
-quantisation, state machines, enabled and triggered subsystems, models read from text, parameter
-sweeps and a local optimiser. Namespace `nimblecas::sim`.
+Block-diagram parts for [`simulation`](simulation.md): lookup tables, fixed-point quantisation,
+state machines, enabled and triggered subsystems, models read from text, parameter sweeps, and a
+local parameter search. Namespace `nimblecas::sim`.
 
 ```cpp
 import nimblecas.blocks;
 ```
 
-Depends on [`simulation`](simulation.md), [`symbolic`](symbolic.md), [`reader`](reader.md),
-[`evalnum`](evalnum.md) and [`optimize`](optimize.md).
+Several rates need nothing here: every sampled part of `simulation` has its own period and offset.
+A signal counts as high when it is above 1/2. A signal that starts at exactly 1/2 and rises from
+there is not seen as an edge.
 
-## Honesty boundary
+## Limits
 
-- Lookup tables are one-dimensional only: one input and one output.
-- Fixed point covers sampled quantisation of signals. It does not model fixed-point arithmetic
-  inside other equations. `quantizer` samples a signal at a period; `quantized` returns the
-  expression for one value.
-- State machines have no hierarchy, no parallel states and no entry or exit actions. A transition
-  fires only when its guard crosses zero upward while the machine is in its `from` state. A guard
-  already positive on entering `from` does not fire.
-- Subsystems are causal signal blocks only. They are not physical components: they have no
-  connectors, and their states are signals integrated in time.
-- Several rates use the periods of the sampled parts. No separate rate is set here.
-- Optimisation is a local Nelder-Mead search. It finds a local minimum of the cost of the
-  trajectory from the start values, not a global one.
-- The text import reads only the kinds listed below. It does not read Simulink or Modelica files.
+- `lookup`, `lookup_block`: 2 to 1000 points. The points must be finite and strictly increasing, with as many finite values.
+- `FixedFormat`: `bits` from 1 to 52, and `fraction` from -52 to 52. The value of the lowest bit is 2^-fraction.
+- `quantize` with wrapping: |v 2^fraction| must be below 2^52.
+- `state_machine`: 2 to 16 states, numbered from 0.
+- `parse_model`: the text is refused above 1,000,000 characters.
+- `optimize_parameters`: at most 500 iterations of the search.
+
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `Rounding` | `down` (towards minus infinity) or `nearest` (halves go up). |
+| `Overflow` | `saturate` (hold at the nearest end of the range) or `wrap` (the value wraps around the range). |
+| `FixedFormat` | `bits` (16 by default), `fraction` (8), `is_signed` (true; two's complement), `rounding` (nearest) and `overflow` (saturate). |
+| `Transition` | `from` and `to` (state numbers), `guard` (an expression) and `actions` (pairs of a memory name and an expression). |
+| `Machine` | `states` (2), `initial` (0), `inputs` (input pins), `memory` (held values, each a pair of a name and its start value, which are output pins) and `transitions`. |
+| `SignalState` | `name`, `rate` (an expression: the derivative of the state) and `initial` (0). |
+| `Subsystem` | `inputs`, `states` (a list of `SignalState`) and `outputs` (pairs of a name and an expression in the inputs, states and time). |
+| `Optimum` | `x` (the best parameter values), `cost` and `converged`. |
 
 ## API
 
-Each function is in namespace `nimblecas::sim`.
+| Function | Takes and returns |
+| :--- | :--- |
+| `lookup(points, values, x)` | An expression: piecewise linear through the pairs, held at the end values outside the range. Returns `Result<Expr>`. |
+| `lookup_block(name, points, values)` | A component with input `u` and output `y`, where y is the lookup of u. |
+| `quantize(v, format)` | The value that the format holds for `v`. |
+| `quantized(u, format)` | The same as an expression in `u`. The caller keeps |u 2^fraction| below 2^52 when wrapping. |
+| `quantizer(name, format, period)` | A component with input `u` and output `y`: u is quantised at every period. |
+| `state_machine(name, machine)` | A component whose output `y` is the current state. Each transition fires when the machine is in `from` and its guard crosses zero upward. A guard already positive on entering `from` does not fire. Actions set memory values, computed before any is stored. If two transitions fire at one instant, both act, in their order. Guards that can coincide should therefore exclude each other. |
+| `enabled_subsystem(name, system)` | A component with an input pin `enable`. Its states move only while `enable` is high. Its outputs follow the states and inputs throughout. |
+| `triggered_subsystem(name, system)` | A component with an input pin `trigger`. At each rising edge the outputs take the values of their expressions and hold them, zero before the first edge. The subsystem must have no states. |
+| `parse_model(text)` | A `Checked<Model>` read from text, one item per line. `#` starts a comment. |
+| `with_parameter(model, parameter, value)` | The model with the parameter `component.name` set. |
+| `sweep(model, parameter, values, end, variable)` | The value of `variable` at time `end` for each value of the parameter. |
+| `optimize_parameters(model, parameters, start, end, cost)` | The best parameter values found by the Nelder-Mead method, from `start`, under the cost of the trajectory at time `end`. |
 
-| Function | Does |
-|---|---|
-| `lookup(points, values, x)` | Expression, piecewise linear in `x` through the points, held at the end values outside. |
-| `lookup_block(name, points, values)` | Component with input `u` and output `y` = the table of `u`. |
-| `quantize(v, format)` | The value that a `FixedFormat` holds for the number `v`. |
-| `quantized(u, format)` | The same as an expression in `u`. |
-| `quantizer(name, format, period)` | Sampled component with input `u` and output `y`, `u` quantised at every period. |
-| `state_machine(name, machine)` | Component whose output `y` is the current state, numbered from 0. |
-| `enabled_subsystem(name, system)` | Component with input `enable`: its states move while `enable` is above 1/2. |
-| `triggered_subsystem(name, system)` | Component with input `trigger`: at each rising edge through 1/2 the outputs take new values and hold them. |
-| `parse_model(text)` | `Model` read from the text format below. |
-| `with_parameter(model, "component.name", value)` | Copy of the model with that parameter set. |
-| `sweep(model, parameter, values, end, variable)` | The value of `variable` at time `end` for each value of `parameter`. |
-| `optimize_parameters(model, parameters, start, end, cost)` | Nelder-Mead search over the parameters from `start`; returns an `Optimum`. |
+### Model text
 
-Types: `Rounding` (`down`, `nearest`), `Overflow` (`saturate`, `wrap`), `FixedFormat`,
-`Transition`, `Machine`, `SignalState`, `Subsystem`, `Optimum`.
-
-`FixedFormat` has `bits` (1 to 52), `fraction` (-52 to 52, the lowest bit is worth
-2^-fraction), `is_signed`, `rounding` (halves go up for `nearest`) and `overflow`. The default
-is 16 bits, 8 fraction bits, signed, nearest, saturate.
-
-A state machine has 2 to 16 states, an initial state, input names, memory (held values with
-initial values, output pins `name_out`) and transitions with actions that set memory names.
-
-## Text model format
-
-One item per line. `#` starts a comment. Blank lines are skipped.
+One item per line. The item is a kind, a name and numbers, or for `voltage_source` and the source
+kinds an expression that takes the rest of the line:
 
 ```
 resistor r 100
@@ -71,52 +67,42 @@ connect s.p r.p
 open tip.x
 ```
 
-- `connect a.p b.q` and `open a.p` take pins as `component.pin`.
-- Expression kinds take the rest of the line as one expression: `voltage_source`,
-  `current_source`, `force`, `torque`, `heat_source`, `temperature_source`, `source`, `function`.
-- Numeric kinds take whitespace-separated words, each a number or an expression with no spaces
-  (`1/3`, `2*pi`). Counts are given in brackets:
-  `resistor` (1), `capacitor` (1 to 2), `inductor` (1 to 2), `ground` (0), `ideal_diode` (0),
-  `mass` (1 to 3), `spring` (1 to 2), `damper` (1), `fixed_point` (0 to 1), `inertia` (1 to 3),
-  `torsion_spring` (1 to 2), `torsion_damper` (1), `heat_capacitor` (2), `thermal_conductor` (1),
-  `gain` (1), `sum` (2), `product` (0), `integrator` (0 to 1).
-- Names are letters, digits and `_`, do not start with a digit, and are not `time`.
-- Text longer than 1,000,000 characters is refused.
+The kinds are `resistor`, `capacitor`, `inductor`, `voltage_source`, `current_source`, `ground`,
+`ideal_diode`, `mass`, `spring`, `damper`, `fixed_point`, `force`, `inertia`, `torsion_spring`,
+`torsion_damper`, `torque`, `heat_capacitor`, `thermal_conductor`, `heat_source`,
+`temperature_source`, `source`, `gain`, `sum`, `product`, `integrator` and `function`. An error names
+the line.
+
+### Optimisation
+
+`optimize_parameters` searches a local minimum, not a global one. A parameter value at which the
+simulation fails counts as infinitely costly. The start must work, so a mistake is reported and not
+searched around.
 
 ## Errors
 
-The functions return `std::expected` with `MathError` or, for the model functions, a `ModelError`
-with a message.
-
 | Error | When |
-|---|---|
-| `domain_error` | a table that is not 2 to 1000 finite, strictly increasing points with as many values; a bad format or a value that is not finite in `quantize`; a state out of range, a repeated or unusable name, or an action on a name that is not memory; a text line that cannot be read (the message says the line number); an unknown parameter or a value that is not finite; a bad argument to `optimize_parameters`; a variable that `sweep` does not find |
-| `overflow` | `quantize` when wrapping and |v 2^fraction| is 2^52 or more |
-| errors of `simulate` | passed on by `sweep`; for `optimize_parameters`, the start values must simulate |
-| `the search failed` | `optimize_parameters` when the optimiser reports an error |
+| :--- | :--- |
+| `domain_error` | `lookup` with fewer than 2 or more than 1000 points, or points not increasing; a bad `FixedFormat`; a non-finite value; a state out of range; a repeated or unusable name; an action on a name that is not memory; a triggered subsystem with states; a parameter that does not exist; a start list that does not match the parameters |
+| `overflow` | wrapping with |v 2^fraction| at or above 2^52 |
+| `not_converged` | from the simulation within the model, or the search when it fails |
 
-In `optimize_parameters`, a parameter value at which the simulation fails counts as infinitely
-costly. The search goes on around it.
+Model errors are returned as `ModelError`, with the message naming the cause.
 
 ## Example
 
-From `tests/blocks_tests.cpp`. An RC circuit read from text, swept over three resistances. The
-capacitor voltage at t = 1 is 2 (1 - exp(-1 / (R C))) for C = 1e-3.
+From the test `lookup table` in `tests/blocks_tests.cpp`. A table with points 0, 1, 3 and values
+2, 4, 0, driven by u = time - 1 from -1 to 4. The output is held, rises, falls and is held.
 
 ```cpp
-const auto m = parse_model(
-    "voltage_source s 2\n"
-    "resistor r 1000\n"
-    "capacitor c 1e-3\n"
-    "ground g\n"
-    "connect s.p r.p\nconnect r.n c.p\nconnect c.n s.n\nconnect g.p s.n\n");
-const std::vector<double> r{500, 1000, 2000};
-const auto v = sweep(*m, "r.R", r, 1, "c.v");  // v holds three values, each within 1e-6 of the formula
+using namespace nimblecas::sim;
+const auto table = lookup_block("f", {0, 1, 3}, {2, 4, 0});
+// Connected to a source s with output s.y = time - 1, over time 0 to 5 with 11 samples,
+// f.y is 2, 2, 2, 3, 4, 3, 2, 1, 0, 0, 0.
 ```
 
 ## See also
 
-- [`nimblecas.simulation`](simulation.md) — the models these parts go into.
-- [`nimblecas.multiphysics`](multiphysics.md) — coupled physics components.
-- [`nimblecas.fields`](fields.md) — spatially distributed components.
+- [`simulation`](simulation.md): the model, flattening and simulation these parts join.
+- [`multiphysics`](multiphysics.md) and [`fields`](fields.md): other component libraries.
 - [Documentation hub](../Index.md)
