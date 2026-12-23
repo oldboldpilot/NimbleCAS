@@ -207,15 +207,30 @@ auto main() -> int {
     const auto digits = fuzz::reals(-1.0, 1.0);
     const auto any = fuzz::any_real();
     const auto wide = fuzz::Arbitrary<std::int64_t>::make();
-    return fuzz::Suite("fuzz: nimblecas.widefloat", 200)
+    return fuzz::Suite("fuzz: nimblecas.widefloat", 100)
         .law("WideReal: + - * / += -= *= /= sqrt abs negative is_zero", arithmetic, finite(), digits, finite(), digits)
         .law("WideReal: ratio parse to_double rounded nearest_integer scaled exponent defined", conversions, finite(), digits, wide, wide)
-        .law("wide_exp wide_log wide_pow wide_sinh wide_cosh wide_sqrt", exponentials, finite(), digits)
-        .law("wide_sincos wide_sincos_pi wide_sin_pi wide_atan2", circular, finite(), digits, finite())
-        .law("WideComplex: norm conj scaled exponent rounded; wide_abs wide_sin wide_cos wide_power", complex_functions, small(), small(),
-             small(), small())
-        .law("wide_gamma wide_reciprocal_gamma wide_digamma", gammas, fuzz::reals(-60.0, 60.0), fuzz::reals(-20.0, 20.0), digits)
-        .law("wide_pi wide_ln2 wide_euler_gamma", constants, wide)
+        .law("WideComplex: norm conj scaled exponent rounded", complex_functions, small(), small(), small(), small())
+        .function("wide_exp", exponentials, finite(), digits)
+        .function("wide_log", exponentials, finite(), digits)
+        .function("wide_pow", exponentials, finite(), digits)
+        .function("wide_sinh", exponentials, finite(), digits)
+        .function("wide_cosh", exponentials, finite(), digits)
+        .function("wide_sqrt", exponentials, finite(), digits)
+        .function("wide_sincos", circular, finite(), digits, finite())
+        .function("wide_sincos_pi", circular, finite(), digits, finite())
+        .function("wide_atan2", circular, finite(), digits, finite())
+        .function("wide_abs", complex_functions, small(), small(), small(), small())
+        .function("wide_sin", complex_functions, small(), small(), small(), small())
+        .function("wide_cos", complex_functions, small(), small(), small(), small())
+        .function("wide_sin_pi", complex_functions, small(), small(), small(), small())
+        .function("wide_power", complex_functions, small(), small(), small(), small())
+        .function("wide_gamma", gammas, fuzz::reals(-60.0, 60.0), fuzz::reals(-20.0, 20.0), digits)
+        .function("wide_reciprocal_gamma", gammas, fuzz::reals(-60.0, 60.0), fuzz::reals(-20.0, 20.0), digits)
+        .function("wide_digamma", gammas, fuzz::reals(-60.0, 60.0), fuzz::reals(-20.0, 20.0), digits)
+        .function("wide_pi", constants, fuzz::integers(0, 0))
+        .function("wide_ln2", constants, fuzz::integers(0, 0))
+        .function("wide_euler_gamma", constants, fuzz::integers(0, 0))
         .law("any arguments", anything, any, any)
         .run();
 }

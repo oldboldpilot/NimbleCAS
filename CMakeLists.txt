@@ -3461,6 +3461,18 @@ target_link_libraries(widefloat_tests PRIVATE nimblecas_widefloat nimblecas_test
 add_test(NAME widefloat_tests COMMAND widefloat_tests)
 nimblecas_add_fuzz(widefloat nimblecas_bigfloat)
 
+# ---- nimblecas.elliptic_integrals : complex, symmetric and Bulirsch integrals (DLMF 19) ----
+add_library(nimblecas_elliptic_integrals ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_elliptic_integrals PUBLIC
+  FILE_SET CXX_MODULES FILES src/elliptic_integrals/elliptic_integrals.cppm)
+target_sources(nimblecas_elliptic_integrals PRIVATE src/elliptic_integrals/elliptic_integrals.cpp)
+target_link_libraries(nimblecas_elliptic_integrals
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat)
+add_executable(elliptic_integrals_tests tests/elliptic_integrals_tests.cpp)
+target_link_libraries(elliptic_integrals_tests PRIVATE nimblecas_elliptic_integrals nimblecas_special nimblecas_testing std_module)
+add_test(NAME elliptic_integrals_tests COMMAND elliptic_integrals_tests)
+nimblecas_add_fuzz(elliptic_integrals nimblecas_special nimblecas_quadrature)
+
 # ---- nimblecas.quantum_states : density matrices, channels, entanglement, open systems ----
 add_library(nimblecas_quantum_states ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum_states PUBLIC

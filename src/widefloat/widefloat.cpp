@@ -13,7 +13,7 @@ using Word = std::uint64_t;
 using DoubleWord = unsigned __int128;
 constexpr int kLimbs = WideReal::kLimbs;
 constexpr std::int64_t kExponentLimit = std::int64_t{1} << 40;
-constexpr std::int64_t kNoExponent = std::numeric_limits<std::int64_t>::min();
+constexpr std::int64_t kNoExponent = -(std::int64_t{1} << 60);
 // Taylor series stop at terms this far below the sum.
 constexpr std::int64_t kStop = WideReal::kBits + 8;
 

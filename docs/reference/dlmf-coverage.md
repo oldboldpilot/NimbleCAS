@@ -26,9 +26,9 @@ reference and on `main`. **Missing** names the backlog row that will add it. "Re
 | 16 Generalized hyp. | pFq | Appell F₁–F₄, Meijer G (BL-005c) |
 | 17 q-hypergeometric | — | (a;q)_n, rφs, rψs, q-Appell Φ⁽¹⁾–Φ⁽⁴⁾ (BL-005a) |
 | 18 Orthogonal polynomials | Jacobi, Gegenbauer, Chebyshev T/U/V/W, Legendre, Laguerre, Hermite H/He (V, W use the current DLMF convention, interchanged in 1.0.28) | shifted T\*, U\*, P\*; Hahn, Wilson, q-Hahn and Askey–Wilson classes; Bessel, Pollaczek, associated; disk, triangle (BL-005d, q-classes BL-005a) |
-| 19 Elliptic integrals | K, E, Π, F, E(φ), Π(φ), R_C, R_F, R_D, R_J, AGM | D, R_G, R_{−a}, Bulirsch cel/el1/el2/el3 (BL-005e) |
+| 19 Elliptic integrals | K, E, Π, F, E(φ), Π(φ), R_C, R_F, R_D, R_J, AGM; D, D(φ), R_G, R_{−a}, Bulirsch cel, el1, el2, el3; complex K, E, Π, F, E(φ), R_C, R_F, R_D, R_J, R_G ([elliptic_integrals](elliptic_integrals.md)) | — |
 | 20 Theta | θ₁–θ₄ | θ_j derivatives, complex argument, Neville (BL-005e) |
-| 21 Multidim. theta | — | — | Riemann θ(**z**\|**Ω**), with characteristics (BL-005e) |
+| 21 Multidim. theta | — | Riemann θ(**z**\|**Ω**), with characteristics (BL-005e) |
 | 22 Jacobian elliptic | sn, cn, dn; nine subsidiary functions | am, Jacobi epsilon ℰ, Jacobi zeta Z (BL-005e) |
 | 23 Weierstrass, modular | ℘, ℘′, ζ, σ | λ(τ), J(τ), η(τ) (BL-005e) |
 | 24 Bernoulli, Euler | B_n, E_n (numbers, exact) | B_n(x), E_n(x), generalized and periodic forms, exact (BL-005d) |
@@ -41,7 +41,7 @@ reference and on `main`. **Missing** names the backlog row that will add it. "Re
 | 31 Heun | — | Hℓ, Hf, Hp (BL-005f) |
 | 32 Painlevé | — | P_I–P_VI as initial-value solutions with pole detection (BL-005f) |
 | 33 Coulomb | F_ℓ, G_ℓ | H_ℓ^±, f, h, s, c (attractive case) (BL-005f) |
-| 34 3j, 6j, 9j | — | all three and Clebsch–Gordan, exact as ±√(rational) (BL-005d) |
+| 34 3j, 6j, 9j | all three, Clebsch–Gordan and Racah W, exact as ±√(rational) ([angular_momentum](angular_momentum.md)) | — |
 | 35 Matrix argument | — | Γ_m, B_m, zonal Z_κ, A_ν, B_ν, ₁F₁, Ψ, ₂F₁, pFq (BL-005c) |
 | 36 Coalescing saddles | — | Ψ_K, Ψ⁽ᴱ⁾, Ψ⁽ᴴ⁾ (BL-005c) |
 

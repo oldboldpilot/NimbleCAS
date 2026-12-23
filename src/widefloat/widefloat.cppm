@@ -37,7 +37,8 @@ public:
     [[nodiscard]] auto defined() const noexcept -> bool { return defined_; }
     [[nodiscard]] auto is_zero() const noexcept -> bool { return defined_ && !nonzero_; }
     [[nodiscard]] auto negative() const noexcept -> bool { return negative_; }
-    // e with 2^(e-1) <= |x| < 2^e; the lowest int64 for 0 and for an undefined number.
+    // e with 2^(e-1) <= |x| < 2^e; -2^60 for 0 and for an undefined number, so that exponents can be
+    // subtracted safely.
     [[nodiscard]] auto exponent() const noexcept -> std::int64_t;
 
     // The nearest double: 0 below its range, an infinity above it, NaN when undefined.

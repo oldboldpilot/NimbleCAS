@@ -136,6 +136,7 @@ export namespace nimblecas {
 [[nodiscard]] auto carlson_rc(double x, double y) -> Result<double>;
 [[nodiscard]] auto carlson_rf(double x, double y, double z) -> Result<double>;
 [[nodiscard]] auto carlson_rd(double x, double y, double z) -> Result<double>;
+// not_implemented for p < 0: complex_carlson_rj of nimblecas.elliptic_integrals has the principal value.
 [[nodiscard]] auto carlson_rj(double x, double y, double z, double p) -> Result<double>;
 [[nodiscard]] auto elliptic_k(double m) -> Result<double>;
 [[nodiscard]] auto elliptic_e(double m) -> Result<double>;
@@ -1368,6 +1369,9 @@ auto carlson_rj(double x, double y, double z, double p) -> Result<double> {
         x < 0.0 || y < 0.0 || z < 0.0 || p == 0.0 || (x + y == 0.0) || (x + z == 0.0) ||
         (y + z == 0.0)) {
         return make_error<double>(MathError::domain_error);
+    }
+    if (p < 0.0) {
+        return make_error<double>(MathError::not_implemented);
     }
     double xt = x;
     double yt = y;
