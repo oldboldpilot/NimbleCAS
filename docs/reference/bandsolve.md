@@ -79,6 +79,7 @@ The subdiagonal/superdiagonal orientation is load-bearing: swapping `sub` and
 `lower_bw` and `upper_bw` are the sub- and super-diagonal bandwidths: entries of
 `a` with `|i − j|` beyond the respective bandwidth are **assumed zero and never
 touched**, so the elimination stays inside the band and no fill-in escapes it.
+A bandwidth larger than `n` is treated as `n`, which is the whole matrix.
 Like Thomas this is pivoting-free and assumes nonzero pivots; a zero pivot
 (original or produced by elimination) yields `domain_error`. Bandwidth-1 band-LU
 reproduces the Thomas result exactly.

@@ -36,10 +36,10 @@ object:
   Padé's condition **exactly**: exact for nilpotent `A` iff `m ≤ 2q+1`, otherwise
   an approximation.
 
-Every fallible step is overflow-checked: any `int64` numerator or denominator
-that would wrap surfaces as `MathError::overflow` rather than silently
-wrapping (including the `2^s` scale factor). Dimension violations and bad
-parameters surface as `MathError::domain_error`.
+The arithmetic runs over the unbounded rationals, so no intermediate step wraps. A
+result entry that does not fit an `int64` rational surfaces as `MathError::overflow`.
+Dimension violations and bad parameters surface as `MathError::domain_error`; the
+work budget described below surfaces as `MathError::not_implemented`.
 
 ```cpp
 import nimblecas.matexp;
@@ -51,7 +51,7 @@ Depends on [`core`](core.md), [`ratpoly`](ratpoly.md), and [`matrix`](matrix.md)
 
 All four routines are free functions in `namespace nimblecas`, `[[nodiscard]]`,
 and return `Result<T>`. Every one requires `A` to be square; a non-square input
-yields `MathError::domain_error`.
+yields `MathError::domain_error`. Each is subject to the budgets below.
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
@@ -59,6 +59,19 @@ yields `MathError::domain_error`.
 | `matrix_exp_taylor` | `auto matrix_exp_taylor(const Matrix& a, std::int64_t terms) -> Result<Matrix>` | The truncated Taylor series `Σ_{k=0}^{terms-1} A^k / k!`, exact over `Rational`. A running power `P_k = A^k` and a running reciprocal `1/k!` are accumulated so no large factorial is ever formed. **Exact `e^A` iff `A` is nilpotent and `terms ≥ m`**; otherwise a rational polynomial approximation. Requires `A` square and `terms ≥ 1`, else `domain_error`. Overflow propagated. |
 | `matrix_exp_pade` | `auto matrix_exp_pade(const Matrix& a, std::size_t q) -> Result<Matrix>` | The diagonal `[q/q]` Padé approximant: with scalar coefficients `c_k` (`c_0 = 1`), `N = Σ_{k=0}^{q} c_k A^k` and `D = Σ_{k=0}^{q} (-1)^k c_k A^k`, returning `D^{-1} N`. The `c_k` follow the ratio recurrence `c_k = c_{k-1}·(q-k+1)/(k·(2q-k+1))` to avoid forming huge factorials. **Exact for nilpotent `A` only when `m ≤ 2q+1`**; else (or for non-nilpotent `A`) a rational approximation. Requires `A` square and `q ≥ 1`, else `domain_error`; a singular `D` propagates `domain_error` from `inverse()`. Overflow propagated. |
 | `matrix_exp` | `auto matrix_exp(const Matrix& a, std::size_t q, std::size_t scaling_power) -> Result<Matrix>` | Scaling-and-squaring (the recommended route): form `B = A / 2^s` exactly, take `X = matrix_exp_pade(B, q)`, then square `X` back `s` times (`X ← X·X`) to recover `e^A`. `s = scaling_power` may be `0` (then it coincides with `matrix_exp_pade(A, q)`). Scaling preserves the nilpotency index, so it inherits Padé's condition: **exact for nilpotent `A` iff `m ≤ 2q+1`**, else an approximation. Requires `A` square and `q ≥ 1`, else `domain_error`. Overflow — including in the `2^s` scale factor — propagated. |
+
+## Budgets
+
+| Constant | Value | Limit |
+| :--- | :--- | :--- |
+| `kMaxExpSize` | `16` | Largest order `n` accepted (`n > 16` → `not_implemented`). |
+| `kMaxPadeDegree` | `24` | Largest Padé degree `q` accepted (`q > 24` → `not_implemented`). |
+| `kMaxScalingPower` | `62` | Largest scaling power `s` accepted (`s > 62` → `not_implemented`). |
+| `kMaxTaylorTerms` | `64` | A Taylor series that has not ended (a nonzero power is still needed) past term `64` → `not_implemented`. |
+| `kMaxExpBits` | `4000` | An intermediate matrix entry whose numerator and denominator together exceed `4000` bits → `not_implemented`. |
+
+These bounds are checked in every routine that forms the matrix: `is_nilpotent`,
+`matrix_exp_taylor`, `matrix_exp_pade` and `matrix_exp`.
 
 ## Error model
 
@@ -68,7 +81,8 @@ yields `MathError::domain_error`.
 | `matrix_exp_taylor` with `terms < 1` | `MathError::domain_error` |
 | `matrix_exp_pade` / `matrix_exp` with `q < 1` | `MathError::domain_error` |
 | `matrix_exp_pade` denominator `D` singular (guarded; never happens for the standard exp coefficients) | `MathError::domain_error` (from `inverse()`) |
-| An `int64` numerator or denominator computation wraps — including a matrix-entry product, a reciprocal factorial, or the `2^s` scale factor | `MathError::overflow` |
+| A result entry does not fit an `int64` rational | `MathError::overflow` |
+| `n > 16`, `q > 24`, `s > 62`, a Taylor series not ended by term `64`, or an intermediate entry over `4000` bits | `MathError::not_implemented` |
 
 The exactness contracts above are **not** error conditions: an inexact result on
 a non-nilpotent (or under-`q`) input is a well-defined *rational approximation*,

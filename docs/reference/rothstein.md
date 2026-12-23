@@ -71,7 +71,7 @@ roots, and handles every irreducible factor honestly:
   `alpha`'s canonical representative being `field.generator()`. The block is
   packed into an `AlgebraicLogTerm` in `algebraic_terms`.
 
-Both integrals above are now expressed **exactly**, no `not_implemented`:
+Both integrals above are expressed **exactly**, with no `not_implemented`:
 
 - `int 1/(x^2 + 1) dx`: one conjugate-sum block over `K = Q[t]/(t^2 + 1/4)`
   (`alpha^2 = -1/4`), argument `x + 2*alpha` — the algebraic residue is
@@ -90,14 +90,23 @@ sufficiently adversarial input, which surfaces honestly as
 
 ## The overflow contract
 
-Following the rest of the engine, every rational-case stage is **exact** and
-**overflow-checked** (Rule 32): all arithmetic runs through the underlying `Q[x]`
-operations, so an `int64` numerator or denominator that would overflow surfaces
-as `MathError::overflow` rather than silently wrapping. A zero denominator is
-`MathError::division_by_zero`. An improper input (`deg A >= deg D` after
-reduction) or a non-rational residue is `MathError::not_implemented`. Because `Q`
-is a field, every polynomial division taken along the way (the lowest-terms
-reduction, the monic normalisation, the gcd arguments) is exact.
+Every stage is **exact** and **overflow-checked** (Rule 32). The resultant and the
+gcds run over the unbounded rationals, so intermediate values never overflow.
+`MathError::overflow` is reported only when a residue or a coefficient of an
+argument does not fit an `int64` rational or, for algebraic residues, when the
+number-field gcd overflows. A zero denominator is `MathError::division_by_zero`.
+An improper input (`deg A >= deg D` after reduction) or a non-rational residue is
+`MathError::not_implemented`. Because `Q` is a field, every polynomial division
+taken along the way (the lowest-terms reduction, the monic normalisation, the gcd
+arguments) is exact.
+
+## The work budget
+
+The degree of the input is bounded by `kMaxLogDegree`, which is `24`. If
+`max(deg numerator, deg denominator)` is greater than `kMaxLogDegree`, both
+`log_part` and `log_part_extended` return `MathError::not_implemented` before any
+work is done. This check runs on the input as given, before the lowest-terms
+reduction.
 
 ## The algorithm
 
@@ -201,8 +210,9 @@ Error model:
 | :--- | :--- |
 | `denominator` is the zero polynomial | `MathError::division_by_zero` |
 | improper input (`deg A >= deg D` after reduction) | `MathError::not_implemented` |
+| a degree above `kMaxLogDegree` (`24`) | `MathError::not_implemented` |
 | a residue of `R(t)` is irrational or complex | `MathError::not_implemented` |
-| an `int64` coefficient computation wraps | `MathError::overflow` |
+| a residue or argument coefficient does not fit an `int64` rational | `MathError::overflow` |
 
 ### `log_part_extended(numerator, denominator)`
 
@@ -241,10 +251,11 @@ happens to be rational (see the regression example below). Error model:
 | :--- | :--- |
 | `denominator` is the zero polynomial | `MathError::division_by_zero` |
 | improper input (`deg A >= deg D` after reduction) | `MathError::not_implemented` |
+| a degree above `kMaxLogDegree` (`24`) | `MathError::not_implemented` |
 | the internal factorization (`factor_over_Q`) exhausts its search budget | `MathError::not_implemented` |
 | the completeness identity (`sum of field_degree * argument_degree == deg D`) fails | `MathError::domain_error` (never returned alongside a partial result) |
 | a trivial (degree-0) gcd argument for a degree `>= 2` factor | `MathError::domain_error` (would silently drop x-degree from the completeness check) |
-| an `int64` coefficient computation wraps | `MathError::overflow` |
+| a residue or argument coefficient does not fit an `int64` rational | `MathError::overflow` |
 
 ## Examples
 

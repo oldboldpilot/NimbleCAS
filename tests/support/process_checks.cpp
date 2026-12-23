@@ -74,7 +74,8 @@ auto read_file(const std::filesystem::path& path) -> std::string {
 
 auto unique_directory(std::string_view prefix) -> std::filesystem::path {
     std::random_device device;
-    return std::filesystem::temp_directory_path() /
+    std::error_code error;  // with no temporary directory the path is a relative one
+    return std::filesystem::temp_directory_path(error) /
            std::format("{}-{:08x}{:08x}", prefix, device(), device());
 }
 
@@ -110,7 +111,8 @@ auto http_get(int port, std::string_view path) -> std::string {
 auto Process::start(const std::string& program, const std::vector<std::string>& arguments,
                     const std::vector<std::string>& variables, const std::filesystem::path& log)
     -> Result<Process> {
-    if (!std::filesystem::exists(program)) {
+    std::error_code unreadable;
+    if (!std::filesystem::exists(program, unreadable)) {
         return make_error<Process>(MathError::domain_error);
     }
     const std::string id_file = log.string() + ".pid";
@@ -274,7 +276,8 @@ auto generate_test_certs(const std::filesystem::path& directory, const std::stri
                 .client_key = (directory / "client.key").string()};
     for (const auto& file :
          {certs.ca_crt, certs.node_crt, certs.node_key, certs.client_crt, certs.client_key}) {
-        if (!std::filesystem::exists(file)) {
+        std::error_code unreadable;
+        if (!std::filesystem::exists(file, unreadable)) {
             return std::nullopt;
         }
     }

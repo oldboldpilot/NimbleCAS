@@ -119,6 +119,9 @@ public:
     [[nodiscard]] virtual auto stats() const -> MemoStats = 0;
 };
 
+// The most shards an InProcessMemo uses; a larger request is cut to this.
+inline constexpr std::size_t kMaxMemoShards = 4096;
+
 // Thread-safe, bounded-capacity, in-process implementation of DistributedMemo.
 // Uses a two-level sharded bucket table with full-key verification and zero eviction.
 class InProcessMemo final : public DistributedMemo {
@@ -206,6 +209,10 @@ private:
 // what flush() already did -- and would charge two syscalls per publish for no added
 // guarantee. Power-loss durability needs the native file API and is not implemented; it is
 // better to say so than to ship a flag whose name promises it.
+//
+// NOT EVERY FILE IS A LOG. A non-empty file that does not begin as a record does is refused
+// (domain_error) and left as it was, so that a wrong path cannot empty somebody's file. A record
+// whose value is over this store's max_value_bytes stays in the log and is not served.
 //
 // SINGLE WRITER PER PATH. Nothing locks the file. Two FileMemo objects over one path each keep
 // their own append offset and will overwrite each other's records. A reader rejects the
@@ -350,9 +357,8 @@ InProcessMemo::InProcessMemo(std::size_t shard_count, std::size_t max_entries,
     : max_entries_(max_entries), max_value_bytes_(max_value_bytes) {
     // Clamp rather than assert: a caller asking for zero shards wants a working table, not a
     // crash, and an assert placed after the clamp could never fire anyway.
-    if (shard_count == 0) {
-        shard_count = 1;
-    }
+    // The upper clamp keeps a wild count from becoming an allocation failure.
+    shard_count = std::clamp(shard_count, std::size_t{1}, kMaxMemoShards);
     shards_.reserve(shard_count);
     for (std::size_t i = 0; i < shard_count; ++i) {
         shards_.push_back(std::make_unique<Shard>());
@@ -603,6 +609,21 @@ auto FileMemo::create(std::filesystem::path path, std::size_t max_value_bytes)
         memo->file_size_ = initial;
     }
 
+    // A first write that was torn leaves the start of the magic; anything else is not a log.
+    if (memo->file_size_ > 0) {
+        Payload magic;
+        fd::put_u32(fd::k_record_magic, magic);
+        std::array<char, 4> first{};
+        memo->file_.read(first.data(), static_cast<std::streamsize>(first.size()));
+        const auto got = static_cast<std::size_t>(memo->file_.gcount());
+        if (memo->file_.bad() ||
+            !std::ranges::equal(std::as_bytes(std::span<const char>(first)).first(got),
+                                std::span<const std::byte>(magic).first(got))) {
+            return make_error<std::unique_ptr<FileMemo>>(MathError::domain_error);
+        }
+        memo->file_.clear();
+    }
+
     // Index what is already on disk, stopping at the FIRST record that does not verify.
     std::uintmax_t offset = 0;
     for (;;) {
@@ -628,7 +649,7 @@ auto FileMemo::create(std::filesystem::path path, std::size_t max_value_bytes)
         // First writer wins on disk exactly as in memory: the ops are pure, so a later record
         // for the same key carries the same value, and preferring the earlier one keeps the
         // store's meaning independent of append order.
-        if (!already) {
+        if (!already && value.size() <= max_value_bytes) {
             bucket.push_back(Located{.fp = fp, .offset = offset});
         }
         offset += static_cast<std::uintmax_t>(fd::k_header_bytes + key.size() + value.size() +
@@ -709,13 +730,13 @@ auto FileMemo::read_record_at(std::uintmax_t offset, ContentKey& out_fp, Payload
     const std::uint32_t key_len = fd::get_u32(header, 24);
     const std::uint32_t value_len = fd::get_u32(header, 28);
 
-    // Bound the allocation BEFORE reserving anything. key_len and value_len are u32, so `need`
-    // cannot overflow uintmax_t, and `offset` never exceeds the file size. The configured value
-    // bound applies on the way IN as well as on the way out, so a foreign or hand-written file
-    // cannot make this allocate more than this store was configured to hold.
+    // Bound the allocation BEFORE reserving anything: no more than the file holds. key_len and
+    // value_len are u32, so `need` cannot overflow uintmax_t, and `offset` never exceeds the file
+    // size. The configured value bound is not applied here, or a store reopened with a smaller
+    // one would take its own records for damage and cut them off.
     const std::uintmax_t need = static_cast<std::uintmax_t>(fd::k_header_bytes) + key_len +
                                 value_len + fd::k_checksum_bytes;
-    if (need > file_size_ - offset || value_len > max_value_bytes_) {
+    if (need > file_size_ - offset) {
         return ReadOutcome::end;
     }
 

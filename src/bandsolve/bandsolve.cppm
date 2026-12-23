@@ -247,6 +247,9 @@ auto solve_banded(const Matrix& a, std::size_t lower_bw, std::size_t upper_bw, c
         return make_error<Matrix>(MathError::domain_error);
     }
     const std::size_t n = a.rows();
+    // A band wider than the matrix means all of it; k + bw below must not wrap.
+    lower_bw = std::min(lower_bw, n);
+    upper_bw = std::min(upper_bw, n);
 
     // Working copy of A (row-major) and of the right-hand side; both mutate during
     // elimination. Only band entries are ever read/written, so out-of-band entries of `a`

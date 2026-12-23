@@ -38,12 +38,10 @@ Two boundaries are worth stating honestly:
   entirely zero at/below the pivot means `A` is singular; no unit-lower/upper
   factorisation with the standard normalisation exists, so the call returns
   `MathError::domain_error` rather than a rank-deficient approximation.
-- **Exact-coefficient growth, and overflow.** Elimination over `Rational`
-  keeps numerators and denominators exact, so intermediate entries can grow.
-  Every pivot division, multiplier product, and subtraction flows through
-  `Rational`'s checked arithmetic; an `int64` numerator or denominator that
-  would wrap surfaces as `MathError::overflow` (Rule 32) rather than silently
-  wrapping.
+- **Exact-coefficient growth, and overflow.** Elimination runs over the
+  unbounded rationals, so intermediate entries can grow without wrapping. Only
+  the final `L` and `U` entries must fit an `int64` rational; one that does not
+  surfaces as `MathError::overflow` (Rule 32).
 
 The predicates are **total, infallible** `bool` functions: they never allocate a
 `Result` and never fail, because comparing two canonical `Rational`s for
@@ -75,7 +73,7 @@ The factorisation `P·A = L·U`.
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
-| `lu_decompose` | `[[nodiscard]] auto lu_decompose(const Matrix& a) -> Result<LuDecomposition>` | Exact LU with partial pivoting: computes `P`, `L`, `U` with `P·A = L·U`. Requires `A` square (`domain_error` otherwise). Selects at each column the first nonzero pivot at or below the diagonal, recording the swap in `permutation` and flipping `sign`. An entirely-zero pivot column means `A` is singular → `domain_error`. Entry-arithmetic overflow propagates as `overflow`. |
+| `lu_decompose` | `[[nodiscard]] auto lu_decompose(const Matrix& a) -> Result<LuDecomposition>` | Exact LU with partial pivoting: computes `P`, `L`, `U` with `P·A = L·U`. Requires `A` square (`domain_error` otherwise). Selects at each column the first nonzero pivot at or below the diagonal, recording the swap in `permutation` and flipping `sign`. An entirely-zero pivot column means `A` is singular → `domain_error`. An order above `kMaxLuSize` (`32`) → `not_implemented`. The elimination runs over unbounded rationals; an entry of `L` or `U` that does not fit an `int64` rational → `overflow`. |
 
 ## Structure predicates — exact, over `Rational`
 
@@ -108,7 +106,8 @@ Only `lu_decompose` is fallible; the predicates never error.
 | :--- | :--- |
 | `lu_decompose` on a non-square `A` | `MathError::domain_error` |
 | `lu_decompose` on a singular `A` (an entirely-zero pivot column at/below the diagonal) | `MathError::domain_error` |
-| An `int64` numerator or denominator computation wraps during elimination | `MathError::overflow` |
+| `lu_decompose` on an order `n > 32` (`kMaxLuSize`) | `MathError::not_implemented` |
+| An entry of `L` or `U` does not fit an `int64` rational | `MathError::overflow` |
 
 The structure predicates are total: they consume any `Matrix` (square or
 rectangular) and always return a `bool`, never a `Result`.

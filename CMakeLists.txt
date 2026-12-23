@@ -514,8 +514,10 @@ target_link_libraries(nimblecas_matexp
 add_library(nimblecas_lie ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_lie PUBLIC
   FILE_SET CXX_MODULES FILES src/lie/lie.cppm)
+target_sources(nimblecas_lie PRIVATE src/lie/lie.cpp)
 target_link_libraries(nimblecas_lie
-  PUBLIC nimblecas_matexp nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module)
+  PUBLIC nimblecas_matexp nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module
+  PRIVATE nimblecas_bigmatrix nimblecas_bigratpoly nimblecas_bigrational)
 
 # ---- nimblecas.mcmc : Metropolis-Hastings MCMC on the parallel RNG (§7.8) ----
 add_library(nimblecas_mcmc ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -1248,7 +1250,7 @@ add_library(nimblecas_forms ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_forms PUBLIC
   FILE_SET CXX_MODULES FILES src/forms/forms.cppm)
 target_link_libraries(nimblecas_forms
-  PUBLIC nimblecas_diff nimblecas_simplify nimblecas_symbolic nimblecas_core std_module)
+  PUBLIC nimblecas_diff nimblecas_expand nimblecas_simplify nimblecas_symbolic nimblecas_core std_module)
 
 # ---- nimblecas.smc : Sequential Monte Carlo / particle filtering (§7.8, numerical) ----
 add_library(nimblecas_smc ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -3931,6 +3933,14 @@ nimblecas_add_fuzz(series nimblecas_fuzz_exact)
 nimblecas_add_fuzz(orthopoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(pfd nimblecas_fuzz_exact)
 nimblecas_add_fuzz(solve nimblecas_fuzz_exact)
+nimblecas_add_fuzz(bandsolve nimblecas_fuzz_exact nimblecas_matrix nimblecas_bigrational nimblecas_bigint)
+nimblecas_add_fuzz(bitset)
+nimblecas_add_fuzz(memo_dist nimblecas_taskdag nimblecas_parallel)
+nimblecas_add_fuzz(vectorcalc nimblecas_fuzz_exact nimblecas_symbolic nimblecas_bigrational)
+nimblecas_add_fuzz(lie nimblecas_fuzz_exact nimblecas_matrix nimblecas_bigrational nimblecas_bigratpoly)
+nimblecas_add_fuzz(forms nimblecas_fuzz_exact nimblecas_symbolic nimblecas_bigrational)
+nimblecas_add_fuzz(latex nimblecas_fuzz_exact nimblecas_symbolic nimblecas_bigrational nimblecas_bigint)
+nimblecas_add_fuzz(reader nimblecas_fuzz_exact nimblecas_symbolic nimblecas_simplify nimblecas_bigrational nimblecas_bigint)
 nimblecas_add_fuzz(symint nimblecas_fuzz_exact nimblecas_symbolic nimblecas_ratpoly)
 nimblecas_add_fuzz(mvpoly nimblecas_fuzz_exact nimblecas_bigrational)
 nimblecas_add_fuzz(limits nimblecas_fuzz_exact nimblecas_symbolic)
@@ -4341,6 +4351,7 @@ if(NIMBLECAS_POSTGRES)
     PRIVATE nimblecas_memo_postgres nimblecas_memo_dist nimblecas_taskdag nimblecas_core
             nimblecas_testing std_module)
   add_test(NAME memo_postgres_tests COMMAND memo_postgres_tests)
+  nimblecas_add_fuzz(memo_postgres nimblecas_memo_dist nimblecas_taskdag)
 endif()
 
 option(NIMBLECAS_CUDA "Build the CUDA GPU kernels (requires nvcc)" OFF)

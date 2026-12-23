@@ -25,6 +25,10 @@ This module is **exact and complete**:
   `MathError::not_converged`. It **never** returns an unverified candidate.
 - **Dynamic range**: If any lifted coefficient or the content-scaled product exceeds
   the `int64` range, the operation returns `MathError::overflow`.
+- **Prime budget default**: `modular_gcd` takes `max_primes`, which defaults to
+  `k_default_prime_budget` = `256`.
+- **Payload cap**: an encoded polynomial or image payload larger than
+  `k_max_payload_size` (64 MiB) is refused with `MathError::overflow`.
 - **Pure mathematics**: `nimblecas.modgcd` contains no distributed transport or taskdag
   dependencies.
 
@@ -86,7 +90,7 @@ Wire representation for dispatching a per-prime GCD image calculation to a worke
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
 | `landau_mignotte_bound` | `auto landau_mignotte_bound(const Polynomial& A, const Polynomial& B) -> Result<BigInt>` | Computes the square-free Landau–Mignotte coefficient bound $B_{\text{LM}} = \gamma \cdot 2^{\min(d_A, d_B)} \cdot \min((d_A+1)\|A\|_\infty, (d_B+1)\|B\|_\infty)$ as a `BigInt`. |
-| `gcd_image_mod_p` | `auto gcd_image_mod_p(const Polynomial& A, const Polynomial& B, std::uint64_t p, std::int64_t gamma) -> Result<ZpImage>` | Reduces $A$ and $B$ modulo $p$, computes monic Euclidean GCD in $\mathbb{Z}_p[x]$, and scales by $\gamma \bmod p$. |
+| `gcd_image_mod_p` | `auto gcd_image_mod_p(const Polynomial& A, const Polynomial& B, std::uint64_t p, std::int64_t gamma) -> Result<ZpImage>` | Reduces $A$ and $B$ modulo $p$, computes monic Euclidean GCD in $\mathbb{Z}_p[x]$, and scales by $\gamma \bmod p$. $p$ must be prime and $\gamma > 0$, else `domain_error`. |
 | `merge_images` | `auto merge_images(std::span<const ZpImage> images, std::int64_t gamma, const BigInt& b_lm) -> Result<MergeOutcome>` | Degree-filters images (unlucky-prime discard/reset), accumulates moduli until $\prod p_i > 2 \cdot B_{\text{LM}}$, performs coefficient-wise symmetric CRT, normalises to positive leading coefficient, and returns a `MergeOutcome`. |
 | `modular_gcd` | `auto modular_gcd(const Polynomial& a, const Polynomial& b, std::size_t max_primes = 256) -> Result<Polynomial>` | In-process reference driver for Brown's modular GCD: content split, prime schedule iteration, symmetric CRT lift, and trial-division verification. |
 | `encode_polynomial` | `auto encode_polynomial(const Polynomial& poly, std::vector<std::byte>& out) -> Result<void>` | Serializes an inner polynomial block ($n \times \text{u64}$ little-endian) into `out`. |
@@ -101,6 +105,9 @@ Wire representation for dispatching a per-prime GCD image calculation to a worke
 | Condition | Error |
 | :--- | :--- |
 | Zero / degenerate inputs to `landau_mignotte_bound` or `gcd_image_mod_p` | `MathError::domain_error` |
+| `gcd_image_mod_p` with `p` not prime (a composite `p` is refused, not looped on) or `gamma <= 0` | `MathError::domain_error` |
+| Exhausting the single-word prime window $(2^{30}, 2^{31})$ in `PrimeSchedule` | `MathError::overflow` |
+| An encoded payload above `k_max_payload_size` (64 MiB) | `MathError::overflow` |
 | Leading coefficient divisible by prime modulus ($lc \equiv 0 \pmod p$) | `MathError::domain_error` |
 | Lifted leading coefficient mismatch ($\text{lc}(G) \neq \gamma$) | `MathError::domain_error` |
 | Malformed payload bytes (bad magic, version $\neq 1$, truncated or trailing bytes, untrimmed top coefficient) | `MathError::syntax_error` or `MathError::domain_error` |

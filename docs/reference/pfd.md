@@ -50,13 +50,12 @@ factors, is the job of an irreducible factorizer, not this module.
 
 ## The overflow contract
 
-Following the rest of the engine, every stage is **exact** and
-**overflow-checked** (Rule 32): all arithmetic runs through the underlying
-`Q[x]` operations, so an `int64` numerator or denominator that would overflow
-surfaces as `MathError::overflow` rather than silently wrapping. A zero
-denominator is `MathError::division_by_zero`. Because `Q` is a field, every
-polynomial division taken along the way is exact and the failure modes are
-exactly those two — the same contract as [`ratpoly`](ratpoly.md).
+Every stage is **exact**. The work runs over the unbounded rationals, so no
+intermediate value can overflow. `MathError::overflow` therefore means that a
+coefficient of the returned result does not fit an `int64` rational (Rule 32). A
+zero denominator is `MathError::division_by_zero`. Inputs whose numerator or
+denominator degree exceeds `kMaxPartialFractionDegree` (`64`) are refused with
+`MathError::not_implemented`.
 
 ## The three-stage pipeline
 
@@ -133,8 +132,10 @@ struct PartialFraction {
 Square-free factorization of `f` over `Q` via Yun's algorithm. Returns pairs
 `(a_i, i)` with each `a_i` **monic**, square-free, of degree `>= 1`, the `a_i`
 pairwise coprime, and `leading_coefficient(f) * prod_i a_i^i == f`. A zero or
-constant `f` has no positive-degree factors and yields an **empty** list. Fails
-`MathError::overflow` on an `int64` coefficient limit.
+constant `f` has no positive-degree factors and yields an **empty** list. A degree
+above `kMaxPartialFractionDegree` (`64`) is `MathError::not_implemented`; a
+coefficient of a returned factor that does not fit an `int64` rational is
+`MathError::overflow`.
 
 ### `partial_fractions(numerator, denominator)`
 
@@ -143,7 +144,8 @@ Runs the full three-stage pipeline and returns a `PartialFraction`. Error model:
 | Condition | Error |
 | :--- | :--- |
 | `denominator` is the zero polynomial | `MathError::division_by_zero` |
-| an `int64` coefficient computation wraps | `MathError::overflow` |
+| numerator or denominator degree above `kMaxPartialFractionDegree` (`64`) | `MathError::not_implemented` |
+| a coefficient of the returned decomposition does not fit an `int64` rational | `MathError::overflow` |
 
 The input need not be reduced: a common factor between numerator and denominator
 decomposes correctly (e.g. `x/x^2` yields `1/x`). A constant denominator gives a

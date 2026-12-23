@@ -150,13 +150,13 @@ fully parenthesised; an integer `n` becomes `n.0`, a rational `p/q` becomes
 `(p.0 / q.0)`; `x^(1/2)` is `std::sqrt(x)`, `x^(-1/2)` is `(1.0 / std::sqrt(x))`,
 `x^-1` is `(1.0 / x)`, any other power `std::pow(x, e)`; `sin cos tan exp ln/log sqrt
 atan/arctan asin/arcsin acos/arccos sinh cosh tanh atan2 abs` map to their `<cmath>`
-names.
+names. An empty sum is emitted as `0.0` and an empty product as `1.0`.
 
 | Condition | Error |
 | :--- | :--- |
-| a symbol name that is not a C++ identifier | `domain_error` |
+| a symbol name that is not a C++ identifier, is a C++ keyword, or is `std` | `domain_error` |
 | a non-finite double constant | `domain_error` |
-| a function with no `<cmath>` counterpart | `not_implemented` |
+| a function with no `<cmath>` counterpart, or the wrong number of arguments (`atan2` takes two, every other listed function one) | `not_implemented` |
 
 **Honesty boundary.** The emitted code is a faithful transcription of the exact
 expression, but it evaluates in IEEE `double`: rounding happens at run time in the

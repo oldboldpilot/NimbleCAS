@@ -2,9 +2,7 @@
 # This list may only shrink. scripts/fuzz_tests.py check enforces both directions.
 analysis
 analytics
-bandsolve
 bitcsp
-bitset
 bondstrat
 cache
 calcvar
@@ -29,7 +27,6 @@ fft
 filter
 finance
 fixedincome
-forms
 futures
 fxstrat
 hmm
@@ -41,8 +38,6 @@ ipm
 jit
 krylov
 laplace
-latex
-lie
 logic
 logic_compile
 logic_dist
@@ -53,8 +48,6 @@ marketdata
 matstruct
 mcmc
 mechanics
-memo_dist
-memo_postgres
 mmstrat
 modgcd_dist
 montecarlo
@@ -87,7 +80,6 @@ probmethod
 qmc
 qrschur
 quantum
-reader
 riskextra
 rng
 sat_compile
@@ -110,7 +102,6 @@ symconst
 taskdag
 taskdag_sched
 taskdag_sgee
-vectorcalc
 wavelets
 webexport
 yieldcurve

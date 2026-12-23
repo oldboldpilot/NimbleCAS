@@ -63,10 +63,19 @@ solution.
 ## The overflow contract
 
 Following the rest of the engine, arithmetic is **exact** and
-**overflow-checked** (Rule 32): the only arithmetic step,
-negating each coefficient into the characteristic polynomial, is an exact
-`Rational` negation that fails with `MathError::overflow` on an `int64` boundary
-(such as `INT64_MIN`) rather than wrapping.
+**overflow-checked** (Rule 32). The closed-form linear solve and the numerator
+convolution of `generating_function` run over the unbounded rationals, so no
+intermediate step wraps. A result value that does not fit an `int64` rational
+surfaces as `MathError::overflow`: a solved constant of `closed_form`, or a
+coefficient of the numerator `P(x)`. Negating a coefficient into the
+characteristic or denominator polynomial is an exact `Rational` negation that
+fails with `MathError::overflow` on an `int64` boundary (such as `INT64_MIN`).
+
+## Order budget
+
+`closed_form` accepts an order `k` up to `kMaxClosedFormOrder = 32`. A longer
+recurrence yields `MathError::not_implemented`. The other functions have no order
+limit in the interface.
 
 ## Coefficient convention
 
@@ -143,7 +152,7 @@ and the general solution is the sum of these over the roots. The `k` constants
 `c_{i,j}` are pinned by requiring `a(n) = aₙ` for `n = 0, …, k−1`: this is a
 `k × k` **confluent-Vandermonde** linear system (row `n`, column `(i, j)` entry
 `nʲ · rᵢⁿ`, right-hand side `aₙ`) solved **exactly** over `Q` via
-[`Matrix::solve`](matrix.md). Repeated roots therefore come with the correct
+[`BigMatrix::solve`](bigmatrix.md). Repeated roots therefore come with the correct
 `n, n², …` polynomial factors up to their multiplicity.
 
 - Char. poly does **not** split over `Q` → `MathError::not_implemented` (honest;
@@ -184,14 +193,15 @@ approximant, see [`ratpoly`](ratpoly.md) and [`pade`](pade.md).
 | `coeffs` is empty (no recurrence) | `MathError::domain_error` |
 | `initial.size() != coeffs.size()` (`closed_form` / `generating_function`) | `MathError::domain_error` |
 | Char. poly does not split over `Q` (`closed_form` only) | `MathError::not_implemented` |
+| `closed_form` with order `k > 32` (`kMaxClosedFormOrder`) | `MathError::not_implemented` |
 | The exact rational negation of a coefficient overflows `int64` | `MathError::overflow` |
-| A rational multiply/add in the linear solve or convolution overflows `int64` | `MathError::overflow` |
+| A solved constant of `closed_form`, or a numerator coefficient of `generating_function`, does not fit an `int64` rational | `MathError::overflow` |
 
 `characteristic_roots` and `all_roots_rational` both build the characteristic
 polynomial first, so they propagate these conditions; any `overflow` surfaced by
 the underlying [`rational_roots`](roots.md) also propagates unchanged. `closed_form`
 additionally surfaces `not_implemented` (irrational/complex roots) and any
-`domain_error` from a singular [`Matrix::solve`](matrix.md).
+`domain_error` from a singular [`BigMatrix::solve`](bigmatrix.md).
 
 ## Worked examples
 
@@ -273,7 +283,7 @@ gf.denominator;  //  1 - x - x^2  (RationalPoly {1, -1, -1})
   assembled into (`symbol`, `integer`, `rational`, `sum`, `product`, `power`,
   `substitute`).
 - [`nimblecas.matrix`](matrix.md) — the exact `Rational` linear algebra
-  (`Matrix::solve`) that pins the closed-form constants.
+  (`BigMatrix::solve`) that pins the closed-form constants.
 - [`nimblecas.pade`](pade.md) — Padé approximants of a series, a natural next step
   from the rational generating function.
 - [Documentation hub](../Index.md)
