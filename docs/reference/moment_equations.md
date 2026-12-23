@@ -35,6 +35,12 @@ formal: that the moments exist is not checked.
 | `zero_cumulants` | the value for which all cumulants above the order are 0; order 2 is the Gaussian closure, and order 1 replaces E[f(x)] by f(E[x]) |
 | `lognormal` | the moment of the lognormal law with the same moments of order 1 and 2; order 2 only |
 
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `LinearMoments` | `matrix` (one `ExprRow` for each row of A) and `constant` (b), for m' = A m + b. Returned by `linear_moments`. |
+
 ## Limits
 
 - The order must be from 1 to 12. More than 500 moments gives `not_implemented`.
@@ -61,3 +67,19 @@ From `tests/moment_equations_tests.cpp`: for dX = k(q - X) dt + s X^(1/2) dW, th
 polynomial but its square is. `moment_equations` with order 2 is exact, with `names` equal to `m_1` and
 `m_2`. The derivative of the mean is `k*(q - m_1)`, and that of the second moment is
 `2*k*q*m_1 - 2*k*m_2 + s^2*m_1`.
+
+Copied from the first part of `tests/moment_equations_tests.cpp`, test `exact`. The helper `e` parses text into an `Expr`:
+
+```cpp
+auto e(std::string_view text) -> Expr { return parse(text).value(); }
+
+// The square root process: the noise is not a polynomial, its square is.
+const Sde root{.variables = {"x"}, .drift = {e("k*(q - x)")}, .noise = {{e("s*x^(1/2)")}}};
+const auto m = moment_equations(root, 2).value();
+// m.closed && m.names == std::vector<std::string>{"m_1", "m_2"}
+// m.derivatives.front() equals k*(q - m_1)
+// m.derivatives.back() equals 2*k*q*m_1 - 2*k*m_2 + s^2*m_1
+```
+
+The two moment equations close exactly: the mean evolves as k(q - m_1), and the second moment as 2kq m_1 - 2k m_2 + s^2 m_1.
+

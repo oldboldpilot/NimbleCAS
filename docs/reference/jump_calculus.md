@@ -92,6 +92,13 @@ and `IntegroDifferential` are the results of the formulas below.
 - `levy_subordinate` leaves out the strip, and its clock must have no continuous part.
 - `draw_tempered_stable` returns `not_implemented` for a time that takes more than 3e5 steps of the rejection method.
 
+## Jump types
+
+| Name | Meaning |
+| :--- | :--- |
+| `JumpAtom` | `size` (an `Expr`, not 0) and `rate` (the mean number of jumps of that size per unit time). |
+| `TemperedStable` | `c`, `alpha` and `decay`: the parameters of the tempered stable law, with 0 < alpha < 1 and decay >= 0. Input to `draw_tempered_stable`, which returns the increment over a time t. |
+
 ## Errors
 
 | Error | When |

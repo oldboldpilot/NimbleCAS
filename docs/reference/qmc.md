@@ -103,6 +103,18 @@ struct RqmcResult {
 | :--- | :--- | :--- |
 | `rqmc_integrate` | `[[nodiscard]] auto rqmc_integrate(const ScalarField& f, std::size_t dimension, std::uint64_t N, std::uint64_t replications, std::uint64_t seed) -> Result<RqmcResult>` | For each replication a uniform random shift `s ∈ [0,1)^d` (drawn from an `Rng` child stream `base.split(r)`) is added mod 1 to every Halton point, then `f` is averaged. Each replication is an **unbiased** estimator of `∫ f`, so the mean over replications is unbiased and their spread yields the standard error (Bessel-corrected variance, divided by `replications`). `domain_error` if `dimension == 0`, `N == 0`, or `replications < 2` (two are needed for a variance). |
 
+## Parallel and distributed RQMC
+
+The results are the same as the serial functions, bit for bit, for any number of threads or shards. The integrand `f` must be safe to call from several threads at once.
+
+| Function | Result |
+| :--- | :--- |
+| `parallel_qmc_integrate(f, dimension, N)` | The value of `qmc_integrate`. The N points are evaluated in parallel and summed in index order. |
+| `parallel_rqmc_integrate(f, dimension, N, replications, seed)` | The value of `rqmc_integrate`, with the replications run in parallel. Same domain errors as `rqmc_integrate`. |
+| `rqmc_shard(f, dimension, N, total_replications, shard_index, num_shards, seed)` | This shard's replications: those with global index i modulo `num_shards` equal to `shard_index`. Returns an `RqmcShardResult`. Domain error when `dimension`, `N`, `num_shards` or `total_replications` is 0, or when `shard_index` is not below `num_shards`. A shard may own no replications. |
+| `rqmc_reduce_shards(shards)` | The driver's reduction: puts all the replication estimates in global index order and returns the `RqmcResult`. Domain error for an empty span, fewer than 2 replications in total, mismatched totals or N across shards, an index out of range or repeated, or a gap left by a missing shard. |
+| `RqmcShardResult` | `shard_index`, `num_shards`, `total_replications`, `n_per_replication`, `replication_indices` (the global indices this shard computed), `estimates` (one per index in `replication_indices`) and `points_used`. |
+
 ## Iterative / adaptive QMC
 
 `adaptive_qmc` progressively refines an RQMC estimate until a tolerance is met or

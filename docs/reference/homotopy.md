@@ -43,6 +43,18 @@ using namespace nimblecas::topology;
 | `sullivan_model(presentation, up_to)` | Generators, differentials and ranks of the minimal model. |
 | `sphere_homotopy_group(i, n)` | `pi_i(S^n)`. |
 
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `SimplexRef` | An n-simplex: the nondegenerate simplex `base` of dimension k, pulled back along the monotone surjection `collapse` (n + 1 values). `dimension()` is n. `degenerate()` says whether n exceeds k. `nondegenerate(dimension, index)` and `point(dimension, vertex)` build one; `point` is the degenerate simplex obtained by applying the degeneracy maps to a vertex. |
+| `PairSequence` | For a pair (X, A) over Z/p: `dimensions[n]` (the dimensions of H_n(A), H_n(X), H_n(X, A)) and `maps[n]` (i, j, and the connecting map H_n(X, A) to H_{n-1}(A)). |
+| `HurewiczGroup` | `degree` (the first n with pi_n nonzero) and `group` (pi_n = H_n). |
+| `GradedTerm` | A `coefficient` (a `BigRational`) times the product of the generators in `factors`, in that order. `GradedPolynomial` is a list of these. |
+| `CohomologyPresentation` | `degrees` of the generators of a graded-commutative Q-algebra, and its `relations`. |
+| `ModelGenerator` | A generator of a minimal model: its `degree` and its `differential`, a `GradedPolynomial` in earlier generators. |
+| `MinimalModel` | `generators` and `ranks` (`ranks[k]` is the number of generators of degree k). |
+
 ## Errors
 
 | Error | When |

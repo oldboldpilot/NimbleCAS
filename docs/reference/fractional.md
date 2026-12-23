@@ -63,6 +63,25 @@ form and `linear_series` returns the leading terms of the series as a `PowerSum`
 | `solve_fractional_ivp` | numerical solution of an initial value problem |
 | `linear_series`, `linear_solution` | the linear initial value problem |
 
+## Types and functions with parameters
+
+| Name | Meaning |
+| :--- | :--- |
+| `MittagLefflerOrder` | `alpha` (default 1) and `beta` (default 1), for E_{alpha,beta}(x) = sum over k of x^k / Gamma(alpha k + beta). |
+| `MittagLefflerValue` | `value` and `error`, an estimate of its absolute error. |
+| `mittag_leffler_estimate(order, x)` | The `MittagLefflerValue` at x. Domain error for alpha <= 0 or a non-finite x. Not implemented for |beta| > 150. |
+| `mittag_leffler(order, x)` | The value of `mittag_leffler_estimate`. |
+| `GammaRatio` | `numerator` and `denominator`: Gamma(numerator) / Gamma(denominator), as rationals. |
+| `FractionalTerm` | `coefficient`, `gamma` (an optional `GammaRatio`, where an absent gamma is 1) and `exponent`: coefficient times gamma times x^exponent. |
+| `UniformSamples` | `values` (f(0), f(step), ..., f(n step)) and `step`. |
+| `FractionalIvp` | `alpha` (0 < alpha <= 2), `initial` (y(0), and y'(0) when alpha > 1), `t_end`, and `steps` (even, from 2 to 20000). It solves the Caputo problem D^alpha y = rhs(t, y). |
+| `FractionalSolution` | `times`, `values` and `error_estimate` (the largest difference from the solution with half as many steps). |
+| `LinearFractionalIvp` | `alpha`, `lambda`, `forcing`, `y0` and `y1`, for D^alpha y = lambda y + forcing. `y1` must be zero for alpha <= 1. |
+| `solve_fractional_ivp(rhs, problem)` | The solution by the Adams-Bashforth-Moulton predictor-corrector method. Not converged when the error estimate is above the tolerance, which catches an unstable step. Undefined value when `rhs` returns a non-finite value. |
+| `linear_series(problem, terms)` | The first `terms` powers of the three series of the linear solution, with 1 <= terms <= 200. Overflow if a coefficient does not fit in 64 bits. |
+| `linear_solution(problem, t)` | The solution at t >= 0: y0 E_{a,1}(z) + y1 t E_{a,2}(z) + forcing t^a E_{a,a+1}(z), where z = lambda t^a. |
+| `grunwald_letnikov(f, alpha)` | The Grunwald-Letnikov derivative of order alpha, 0 <= alpha <= 20, from uniform samples (at least 2). First order. A second overload takes a function and an `Interval`. |
+
 ## Errors
 
 | Error | Meaning |

@@ -60,6 +60,17 @@ the number is undefined.
 From `tests/widefloat_tests.cpp`: `wide_gamma(WideReal::ratio(1, 3))` is
 2.6789385347077476336556929409746776441286... (the test checks it to 2^-480).
 
+Copied from `tests/widefloat_tests.cpp`, test `gamma_functions`. The `near` helper is in the same file:
+
+```cpp
+const WideReal third = WideReal::ratio(1, 3);
+near(t, wide_gamma(third),
+     "2.67893853470774763365569294097467764412868937795730110095042832759041761016774381954098288904118878941915904920007226333571908456950447225997771336771",
+     "0.0");
+```
+
+The output is the value of Gamma(1/3) written out to the digits in the string, and the test passes when the difference is below 2^-480 of the value.
+
 ## Tests
 
 `tests/widefloat_tests.cpp` has six suites: arithmetic, rounding, constants and real functions, complex

@@ -421,6 +421,10 @@ single failing path's `not_converged` is detected deterministically: the
 **lowest-index** failing path is reported, independent of which worker
 happened to finish it first.
 
+## Weak order-2 Platen scheme
+
+`weak_platen_rk2(a, b, x0, T, steps, seed)` is a derivative-free, weak order-2 Platen Runge-Kutta scheme for the Itô equation dX = a(X) dt + b(X) dW on [0, T]. It reduces to the Heun scheme when b is zero. It returns an `SdePath`, with the same seeded Brownian stream and the same domain checks as the other single-path integrators.
+
 ## Error model
 
 Every entry point rejects invalid input on the railway with

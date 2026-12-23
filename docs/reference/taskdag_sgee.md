@@ -219,6 +219,9 @@ All entry points live in namespace `nimblecas` and `nimblecas::sgee_bridge`, `[[
 | `InMemoryResultChannel` | Mutex + hash map implementation of `ResultChannel`. |
 | `BrokerPort` | Abstract queue interface (`enqueue`, `lease_filtered`, `lease`, `complete`, `fail`, `heartbeat`, `sweep_expired`, `state`). `lease_filtered` is the pure virtual; `lease` is a **non-virtual** forward with an empty filter, so an override cannot make the two disagree. |
 | `FakeBrokerPort` | Deterministic in-memory `BrokerPort` with injectable hand clock. |
+| `SgeeBrokerPort` | `class SgeeBrokerPort : public BrokerPort` — durable broker over SGEE's task queue with a WAL file (`NIMBLECAS_SGEE` only). `create(wal_path, vis_timeout_ms = 30000, max_attempts = 3)` returns `Result<unique_ptr<SgeeBrokerPort>>`; a failed open is `distributed_error`. `is_open()` is true while the port holds an open broker. |
+| `RunTransport` | `struct { port, channel, owned_port, owned_channel, wal_path }` — the broker and result channel for one `run()`. The `owned_*` members keep per-run instances alive; `wal_path` empty means nothing on disk to reap. |
+| `RunTransportFactory` | `function<Result<RunTransport>()>` — called once per run. It must return a fresh instance each time: reusing a WAL would replay an earlier run's tasks. An error aborts the run before any task is enqueued. |
 | `CapiBrokerPort` | `class CapiBrokerPort : public BrokerPort` — wrapper over SGEE's task broker (`NIMBLECAS_SGEE` only). |
 | `GrpcBrokerPort` | `class GrpcBrokerPort : public BrokerPort` — remote `sgee_queue_node` over gRPC (`NIMBLECAS_SGEE_GRPC` only). Two `connect` factories: `connect(endpoint, auth, deadline_ms)` (single node) and `connect(vector<endpoints>, auth, deadline_ms, tls)` (Raft ring). `failover_rotations()` reports how many times it followed leadership. |
 | `GrpcResultChannel` | `class GrpcResultChannel : public ResultChannel` — the node's out-of-band result store over gRPC (`NIMBLECAS_SGEE_GRPC` only). Same two `connect` shapes; shares the port's `GrpcEndpointRing`. |
@@ -239,6 +242,41 @@ All entry points live in namespace `nimblecas` and `nimblecas::sgee_bridge`, `[[
 | `SgeeDistributedExecutor` | `class SgeeDistributedExecutor : public Executor` — level-synchronous wavefront coordinator. |
 | `sgee_distributed_executor` | `auto sgee_distributed_executor(SgeeExecutorConfig) -> Result<unique_ptr<Executor>>` factory. |
 
+## Executor options and test hooks
+
+### `SgeeExecutorConfig` options
+
+Each option is set by a fluent `with_*` method on `SgeeExecutorConfig`. The default is the field's value before any setter is called.
+
+| Setter | Default | Meaning |
+| :--- | :--- | :--- |
+| `with_wal_dir(path)` | empty | Directory for the per-run WAL files. It must not be empty for the SGEE factory. |
+| `with_registry(r)` | none | The `TaskRegistry` the run looks up op IDs in. It is borrowed and must outlive the executor. |
+| `with_visibility_timeout_ms(ms)` | 30000 | How long a leased task stays invisible before it can be leased again. |
+| `with_max_attempts(a)` | 3 | Attempts allowed per task on the broker. |
+| `with_run_deadline_ms(ms)` | 0 | Deadline for the whole run, in ms. 0 derives it from the graph's cost hints: 10 times the summed mean cost, at least 60 s and at most 30 days. |
+| `with_routing_tag(f)` | none | Tag written into each dispatched task so that a pump's lease filter can find it. See the routing section below. |
+| `with_placement(f)` | none | Placement label for each task. |
+| `with_cost_ordering(bool)` | false | Turns on cost-based ordering of ready tasks. |
+| `with_schedule_params(p)` | `ScheduleParams{}` | Parameters for the scheduler. Its `risk_lambda` defaults to 0.0 (pure LPT). |
+| `with_cost_table(t)` | none | The `CostTable` the scheduler reads. It is borrowed. |
+
+The memo and dedup options (`with_memo`, `with_dedup_identical_tasks`) are described in the memoization section above. `with_num_workers`, `with_poll_interval_ms` and `with_max_result_recoveries` are described in the API table.
+
+### Test hooks on `FakeBrokerPort`
+
+These members exist for tests. Production code should not call them.
+
+| Hook | Purpose |
+| :--- | :--- |
+| `set_time_ms(now)`, `advance_time_ms(delta)` | Set or move the port's clock. |
+| `inject_fault(op, count)` | Make the next `count` calls of `op` fail with `distributed_error`, without changing queue state. |
+| `enqueue_count()` | Total number of tasks enqueued on this port. |
+| `enqueued_payloads()` | Every enqueued payload, in order. |
+| `heartbeat_count(qid)` | Number of successful heartbeats for a task. |
+| `visibility_deadline_ms(qid)` | The current visibility deadline of a task. |
+| `force_state(qid, state)` | Set a task's state directly. |
+
 ## Error model
 
 | Condition | Error |
@@ -248,7 +286,7 @@ All entry points live in namespace `nimblecas` and `nimblecas::sgee_bridge`, `[[
 | gRPC: `GetResult` returns `found=false` after `state()==completed` (node lost its store) | `MathError::distributed_error` (honest whole-run abort, never a fabricated value) |
 | Cluster: result missing after a leadership change, `max_result_recoveries` exhausted | `MathError::distributed_error` (the bound exists so a lost result terminates rather than spins) |
 | TLS requested but `SgeeGrpcTlsOptions` only partially filled | `MathError::domain_error` — never a silent downgrade to plaintext |
-| Factory config invalid (null registry / zero workers / zero attempts) | `MathError::domain_error` |
+| Factory config invalid (null registry / empty `wal_dir` / zero workers / zero attempts / zero visibility timeout) | `MathError::domain_error` |
 | Graph contains an unnamed closure task | `MathError::not_implemented` (before enqueue) |
 | Graph names an OpId absent from the registry | `MathError::domain_error` (before enqueue) |
 | Transport / WAL error, lost result, dead state, decode failure, fp mismatch | `MathError::distributed_error` (aborts whole run) |

@@ -32,6 +32,12 @@ All values come from the theta functions of `nimblecas.theta_functions` with 512
 arithmetic-geometric mean gives the principal K, and so tau, for a parameter m.
 `lattice_from_invariants` solves the cubic 4 t^3 - g2 t - g3 and uses the same mean.
 
+## Lattice roots
+
+| Name | Meaning |
+| :--- | :--- |
+| `LatticeRoots` | `e1`, `e2` and `e3` (complex): the values of wp at the half periods, e_j = wp(omega_j). Returned by `lattice_roots`. |
+
 ## Limits and accuracy
 
 Measured against mpmath 1.3 at 40 digits or more, the worst relative error of the modulus is 1.5e-16.

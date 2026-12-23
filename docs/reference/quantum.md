@@ -386,6 +386,10 @@ unitary factor, and nothing more. Anything requiring the series expansion of a
 general operator exponential is deliberately **not** attempted (it would not be
 exact in this algebra).
 
+## Named unitary symbols
+
+`Op::unitary_symbol(name)` makes an opaque operator U with the defining property U†U = UU† = I. That property is enforced by the cancellation in `normal_order`, not by expanding any exponential.
+
 ## Error model
 
 | Function | Fallibility |
