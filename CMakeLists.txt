@@ -3747,6 +3747,19 @@ target_link_libraries(computational_geometry_tests
 add_test(NAME computational_geometry_tests COMMAND computational_geometry_tests)
 nimblecas_add_fuzz(computational_geometry nimblecas_bigint nimblecas_bigrational)
 
+# ---- nimblecas.root_sums : exact sums of rational multiples of square roots ----
+add_library(nimblecas_root_sums ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_root_sums PUBLIC
+  FILE_SET CXX_MODULES FILES src/root_sums/root_sums.cppm)
+target_sources(nimblecas_root_sums PRIVATE src/root_sums/root_sums.cpp)
+target_link_libraries(nimblecas_root_sums
+  PUBLIC nimblecas_bigint nimblecas_bigrational nimblecas_core std_module)
+add_executable(root_sums_tests tests/root_sums_tests.cpp)
+target_link_libraries(root_sums_tests
+  PRIVATE nimblecas_root_sums nimblecas_bigint nimblecas_bigrational nimblecas_core nimblecas_testing std_module)
+add_test(NAME root_sums_tests COMMAND root_sums_tests)
+nimblecas_add_fuzz(root_sums nimblecas_bigint nimblecas_bigrational)
+
 # ---- nimblecas.cryptographic_protocols : exchange of keys, commitments, proofs of knowledge, shared secrets ----
 add_library(nimblecas_cryptographic_protocols ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_cryptographic_protocols PUBLIC
