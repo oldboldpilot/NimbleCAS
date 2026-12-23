@@ -42,6 +42,24 @@ using namespace nimblecas::topology;
 | `examine_pseudomanifold(k)` | Pure, pseudomanifold, closed, orientable, and an orientation. |
 | `cubical_complex(cubes)` | The chain complex of unit cubes of the integer lattice and their faces. |
 
+## Types and matrix operations
+
+| Name | Meaning |
+| :--- | :--- |
+| `IntMatrix` | `rows`, `cols` and `data` (`rows` rows of `cols` entries). `IntMatrix::zero(rows, cols)`, `IntMatrix::identity(n)`, `IntMatrix::from_rows(rows, cols)` (domain error when a row does not have `cols` entries), `column(c)` (a column as a `Chain`), `transposed()`, `is_zero()`. |
+| `multiply(a, b)` | The product of two matrices. Domain error when the shapes do not fit. Also `multiply(a, v)` for a matrix and a `Chain`. |
+| `SmithForm` | `u`, `d`, `v`, `u_inverse`, `v_inverse` (with u a v = d), `rank`, and `invariant_factors` d_1 to d_rank, as `BigInt`s. |
+| `Inertia` | `positive`, `negative` and `zero`: the numbers of positive, negative and zero eigenvalues of a symmetric matrix. `signature()` is positive minus negative. |
+| `ChainComplex::top()` | The highest degree, -1 for a complex with no degrees. |
+| `HomologyGroup` | `orders` (torsion first, each d_i > 1, then 0 for each summand Z), `generators` (a representative of each summand), `coordinates`, and `closing`. `rank()`, `torsion()`, `to_string()` (for example "Z^2 + Z/2"). |
+| `ModGroup` | `p`, `generators`, `rows`, `tags` and `pivots`, for homology over Z/p. Generator entries lie in [0, p). `rank()` is the number of generators. |
+| `Subdivision` | `complex` (the barycentric subdivision) and `carrier` (for each new vertex, the simplex whose barycentre it is). |
+| `PseudomanifoldReport` | `pure`, `pseudomanifold`, `closed`, `orientable` and `orientation` (+1 or -1 for each top face when orientable). |
+| `Cube` | `corner` (the lowest corner, in the integer lattice) and `extends` (which axes the cube spans). |
+| `barycentric_subdivision(k)` | The `Subdivision` of a simplicial complex. |
+| `sphere(n)` | The boundary of the (n + 1)-simplex, for n >= 0. |
+| `circle(vertices)` | A cycle of at least 3 vertices. |
+
 ## Errors
 
 | Error | When |

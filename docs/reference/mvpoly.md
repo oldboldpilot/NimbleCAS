@@ -62,6 +62,24 @@ use the checked forms:
 | `mvgcd(a, b)` | Exact monic multivariate GCD via recursive Primitive PRS. |
 | `checked_multiply(a, b)` / `checked_pow(base, n)` | `*` and `pow` under the `kMaxMvProductWork` and `kMaxMvCoefficientBits` budgets; return `Result<MvPoly>`. |
 
+## Terms and accessors
+
+| Name | Meaning |
+| :--- | :--- |
+| `MvTerm` | One term: `mon` (a `Monomial`) and `coeff` (a `BigRational`). |
+| `MvPoly::from_terms(terms)` | The polynomial with the given terms, normalised: equal monomials are combined and zero terms removed. |
+| `MvPoly::is_zero()`, `MvPoly::is_constant()`, `MvPoly::is_one()` | Whether it is 0, has no variables, or is the constant 1. |
+| `MvPoly::constant_value()` | The coefficient of the constant monomial, or 0 if there is none. |
+| `MvPoly::variables()` | The names of the variables that occur. |
+| `MvPoly::total_degree()`, `MvPoly::degree_in(var)` | The largest total degree of a term; the largest exponent of `var`. |
+| `MvPoly::leading_coeff()`, `MvPoly::leading_monomial()` | The coefficient and monomial of the first term in grevlex order. Zero and the constant monomial for the zero polynomial. |
+| `MvPoly::scalar_mul(s)` | The polynomial multiplied by the rational `s`. |
+| `Monomial::is_one()` | Whether the monomial is the constant 1. |
+| `Monomial::total_degree()`, `Monomial::degree_in(var)` | The sum of the exponents; the exponent of `var`. |
+| `Monomial::divisible_by(other)` | Whether every exponent of `other` is at most the matching exponent here. |
+| `Monomial::without_var(var)` | The monomial with the variable `var` removed. |
+| `Monomial::grevlex_greater(a, b)` | Graded reverse lexicographic order, descending: larger total degree first; ties are broken by the smallest exponent in the last variable where they differ. |
+
 ## See also
 
 - [Documentation hub](../Index.md)
