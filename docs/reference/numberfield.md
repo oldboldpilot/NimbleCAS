@@ -72,8 +72,8 @@ norm +1 or -1. The regulator is the natural logarithm of that unit, to about 12 
 - Cyclotomic fields: m <= 30 and phi(m) <= 8.
 - Class groups of quadratic fields: |D| <= 4,000,000 (`kMaxQuadraticDiscriminant`).
 - Class groups in degree 3 to 8: only class number 1 is proved, and only when the Minkowski bound is
-  at most 500 (`kMaxClassBound`). No other class group is returned. For a field of class number 2,
-  for example Q(cbrt 11), the search finds no generator and the result is `not_converged`.
+  at most 500 (`kMaxClassBound`). No other class group is returned. When the search finds no
+  generator, as for Q(cbrt 11), the result is `not_converged`.
 - The general unit group is not implemented. Only the rank is given, by `unit_rank`.
 - `fundamental_unit` needs a real quadratic field with D <= 4,000,000. For other fields it returns
   `domain_error`.

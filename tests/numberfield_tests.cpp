@@ -204,7 +204,7 @@ auto main() -> int {
                       const auto g = Field::make(f).value().class_group();
                       t.expect(g && g->order == n64(1), "h = 1");
                   }
-                  // Q(cbrt 11) has class number 2: a generator cannot be found.
+                  // Q(cbrt 11): the search finds no generator, so the class number is left open.
                   const auto two = Field::make(ints({-11, 0, 0, 1})).value().class_group();
                   t.expect(!two && two.error() == MathError::not_converged, "h = 2 stays open");
               })
