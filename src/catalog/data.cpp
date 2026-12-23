@@ -3017,6 +3017,15 @@ to_source	auto to_source(const Clause& c, const OperatorTable& ops) -> std::stri
 to_source	auto to_source(const Clause& c) -> std::string	
 atom_needs_quotes	auto atom_needs_quotes(std::string_view name) -> bool	Whether `name` can be written without quotes and read back as the same atom.
 quote_atom	auto quote_atom(std::string_view name) -> std::string	`name` as an atom literal: bare when it can be, single-quoted and escaped otherwise.)text",
+R"text(low_thrust	docs/reference/low_thrust.md	Low-thrust transfers: Q-law feedback and minimum-energy control by collocation
+ElementTargets	struct ElementTargets	The elements to reach; those left empty are free. a > 0, 0 <= e < 1, angles in radians. A target raan or argp needs an orbit inclined, and a target argp one eccentric, all the way.
+QLawOptions	struct QLawOptions	
+q_law_direction	auto q_law_direction(const State& state, const ElementTargets& targets, double mu, const std::array<double, 5>& weights =	The unit thrust of the law in radial, transverse and normal components. Each element's largest rate over the orbit is taken from 360 true anomalies. domain_error at the target itself.
+LowThrustArrival	struct LowThrustArrival	
+q_law_transfer	auto q_law_transfer(const State& start, const ElementTargets& targets, double acceleration, double mu, const QLawOptions& options) -> Result<LowThrustArrival>	Constant thrust acceleration steered by the law until every targeted element is within tolerance.
+TranscriptionOptions	struct TranscriptionOptions	
+ControlSolution	struct ControlSolution	
+minimum_energy_control	auto minimum_energy_control(const ControlDynamics& f, std::span<const double> x0, std::span<const double> x1, double duration, std::size_t controls, const TranscriptionOptions& options =	The control of least (1/2) integral |u|^2 dt that takes x0 to x1 in the time `duration`, with no bounds on u or x. `guess` gives the states at a time in [0, duration]; empty for a straight line. Sequential quadratic steps with the constraint curvature left out. At most 2000 unknowns.)text",
 R"text(lp	docs/reference/lp.md	Exact-rational linear programming via single-phase Simplex: `maximize(A, b, c)` for `max c·x s.t. A x <= b, x >= 0` (`b >= 0`), Bland's rule anti-cycling, exact optimum / unbounded detection.
 LpSolution	struct LpSolution	The result of a solved LP. `solution` carries one value per *original* variable (slacks are internal and dropped) and is empty when the problem is unbounded, in which case `value` is left at its default 0/1 and is not meaningful.
 maximize	auto maximize(const std::vector<std::vector<Rational>>& A, const std::vector<Rational>& b, const std::vector<Rational>& c) -> Result<LpSolution>	Maximise c . x over { x : A x <= b, x >= 0 } with A an m x n matrix (m constraints, n variables), b of length m with every b_i >= 0, and c of length n. Domain errors (MathError::domain_error): a ragged A (some row's width != n), a b or c whose length disagrees with the derived dimensions, or any b_i < 0. Overflow in the exact rational tableau propagates as MathError::overflow.)text",
