@@ -945,8 +945,10 @@ struct Spheroidal {
     // Oscillatory region: accuracy relative to the normalization at the origin.
     const bool evanescent =
         sol.lambda + sigma * c * c * eta * eta - idx.m * idx.m / ((1.0 - eta) * (1.0 + eta)) < 0.0;
-    const double scale = evanescent ? 0.0
-                                    : std::abs(std::ldexp(den.mant, den.exp - value.exp)) *
+    // An exact zero has no exponent to scale by, and nothing to verify.
+    const double scale = evanescent || value.sum.magnitude == 0.0
+                             ? 0.0
+                             : std::abs(std::ldexp(den.mant, den.exp - value.exp)) *
                                           (parity == 0 ? 1.0 : 1.0 / (idx.n + 1.0));
     if (value.sum.magnitude != 0.0 && !value.sum.well_conditioned(scale)) {
         return fail(MathError::not_implemented);

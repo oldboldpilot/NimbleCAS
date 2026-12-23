@@ -2341,6 +2341,16 @@ function(nimblecas_add_fuzz module)
 endfunction()
 nimblecas_add_fuzz(special)
 
+# Domains for the exact and symbolic types, shared by the fuzz tests of the modules that use them.
+add_library(nimblecas_fuzz_exact STATIC)
+target_sources(nimblecas_fuzz_exact PUBLIC
+  FILE_SET CXX_MODULES FILES tests/fuzz/exact.cppm)
+target_sources(nimblecas_fuzz_exact PRIVATE tests/fuzz/exact.cpp)
+target_link_libraries(nimblecas_fuzz_exact
+  PUBLIC nimblecas_fuzz nimblecas_bigmatrix nimblecas_matrix nimblecas_bigratpoly nimblecas_ratpoly
+         nimblecas_polynomial nimblecas_bigrational nimblecas_bigint nimblecas_symbolic
+         nimblecas_core std_module)
+
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
   add_test(NAME fuzz_coverage

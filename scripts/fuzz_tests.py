@@ -11,8 +11,8 @@
 function, with argument domains deduced from the parameter types by nimblecas.fuzz. It is a
 starting point: narrow the domains, and add laws. It never overwrites a file.
 
-`check` fails when a module has an exported function, or an exported class with member functions,
-that its fuzz file does not name. Modules not fuzzed yet are listed in tests/fuzz/PENDING.txt;
+`check` fails when a module has an exported function, or a public member function of an exported
+class, that its fuzz file does not name. Modules not fuzzed yet are listed in tests/fuzz/PENDING.txt;
 the list may only shrink, and a listed module that is complete must be removed from it.
 
 The parser is textual. It proves that a test names a function, not that the test is good.
@@ -59,33 +59,29 @@ def exported_regions(text):
 
 
 def exports(path):
-    """({function name: [signature]}, {class with member functions})."""
-    functions, classes = {}, set()
+    """({function name: [signature]}, {class: {public member function}})."""
+    functions, classes = {}, {}
     for region in exported_regions(strip(path.read_text("utf-8"))):
-        depth, start, owner, i = 0, 0, None, 0
-        while i < len(region):
-            char = region[i]
-            if char == "{":
-                head = region[start:i]
-                if depth == 0:
-                    record(head, functions)
-                    named = re.search(r"\b(?:class|struct)\s+(?:alignas\([^)]*\)\s*)?(\w+)[^()=]*$", head)
-                    owner = named[1] if named and "enum" not in head else None
-                elif depth == 1 and owner and re.search(r"\w\s*\(", head):
-                    classes.add(owner)
-                depth += 1
-                start = i + 1
-            elif char == "}":
-                depth -= 1
-                start = i + 1
-            elif char == ";":
-                head = region[start:i]
-                if depth == 0:
-                    record(head, functions)
-                elif depth == 1 and owner and re.search(r"\w\s*\([^()]*\)[^=]*(->|const|$)", head):
-                    classes.add(owner)
-                start = i + 1
-            i += 1
+        depth, start, owner, public = 0, 0, None, True
+        for i, char in enumerate(region):
+            if char not in "{};":
+                continue
+            head = region[start:i]
+            if depth == 0 and char != "}":
+                record(head, functions)
+                kind = re.search(
+                    r"\b(class|struct)\s+(?:alignas\([^)]*\)\s*)?(\w+)[^()=]*$", head
+                )
+                owner = kind[2] if char == "{" and kind and "enum" not in head else None
+                public = bool(kind) and kind[1] == "struct"
+            elif depth == 1 and owner:
+                labels = re.findall(r"\b(public|private|protected)\s*:(?!:)", head)
+                public = labels[-1] == "public" if labels else public
+                member = re.search(r"\bauto\s+(\w+)\s*\(", head)
+                if public and member and "friend" not in head and "delete" not in head:
+                    classes.setdefault(owner, set()).add(member[1])
+            depth += {"{": 1, "}": -1}.get(char, 0)
+            start = i + 1
     return functions, classes
 
 
@@ -126,7 +122,13 @@ def missing(module, path):
     text = target.read_text("utf-8") if target.exists() else ""
     named = set(re.findall(r'\.(?:function|excluded)\(\s*"(\w+)', text))
     absent = [name for name in functions if name not in named]
-    return absent + [f"class {c}" for c in sorted(classes) if not re.search(rf"\b{c}\b", text)]
+    return absent + [
+        f"{owner}::{member}"
+        for owner, members in sorted(classes.items())
+        for member in sorted(members)
+        if not re.search(rf"(?:\.|->|::)(?:template )?{member}\b", text)
+        and not re.search(rf'excluded\(\s*"{owner}::{member}"', text)
+    ]
 
 
 def generate(module, path):
@@ -144,7 +146,10 @@ def generate(module, path):
                 continue
             call = f"static_cast<auto (*)({', '.join(types)}) -> {result}>(&{name})"
             lines.append(f'        .function("{label}", {call})')
-    lines += [f"        // TODO: laws for class {c}." for c in sorted(classes)]
+    lines += [
+        f"        // TODO: {owner}: {', '.join(sorted(members))}."
+        for owner, members in sorted(classes.items())
+    ]
     body = "\n".join(lines)
     target.write_text(
         f"""// Fuzz tests for nimblecas.{module} (Code Policy Rule 76).
