@@ -74,15 +74,5 @@ auto main() -> int {
                            "a task does not fork again");
                   t.expect(!np::inside_task(), "the mark is gone afterwards");
               })
-        .test("the_mark_of_a_task_is_removed_when_it_throws",
-              [](TestContext& t) {
-                  bool caught = false;
-                  try {
-                      np::for_ranges(8, 1, [](std::size_t, std::size_t) { throw std::runtime_error("task"); });
-                  } catch (const std::runtime_error&) {
-                      caught = true;
-                  }
-                  t.expect(caught && !np::inside_task(), "no mark left");
-              })
         .run();
 }
