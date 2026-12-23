@@ -80,6 +80,8 @@ struct StructuralInfo {
     std::vector<Expr> augmented_residuals;
 };
 
+// A max_index above 8, or more than 64 equations, is not_implemented: every sweep
+// differentiates the whole last batch and the expressions grow with each one.
 [[nodiscard]] auto analyze_structure(const DaeSystem& sys, std::size_t max_index = 3)
     -> Result<StructuralInfo>;
 
@@ -109,7 +111,7 @@ struct NlDaeSolution {
 // Time-step F(t, x, x') = 0 from t0 to t1 over `steps` equal steps by implicit Euler
 // (bdf_order == 1) or BDF-2 (bdf_order == 2, falling back to Euler for the first step).
 // Only structural_index == 1 systems are integrated; anything else is
-// MathError::not_implemented (see module header).
+// MathError::not_implemented (see module header), as is steps * n above 2^22.
 [[nodiscard]] auto solve_nonlinear_dae(const DaeSystem& sys, std::span<const double> x0_guess,
                                        std::span<const double> xdot0_guess, double t0,
                                        double t1, std::uint64_t steps,
@@ -309,20 +311,25 @@ inline constexpr bool always_false = false;
                     }
                     base_series = std::move(*inv);
                 }
-                const std::int64_t reps = p < 0 ? -p : p;
+                // By squaring, so a huge exponent costs 64 steps at most; p is negated in
+                // unsigned arithmetic because -INT64_MIN does not fit.
+                auto reps = p < 0 ? ~static_cast<std::uint64_t>(p) + 1
+                                  : static_cast<std::uint64_t>(p);
                 auto acc = PowerSeries::one(order);
-                if (!acc) {
-                    return acc;
-                }
-                PowerSeries s = std::move(*acc);
-                for (std::int64_t c = 0; c < reps; ++c) {
-                    auto pr = s.multiply(base_series);
-                    if (!pr) {
-                        return make_error<PowerSeries>(pr.error());
+                while (acc && reps != 0) {
+                    if (reps % 2 != 0) {
+                        acc = acc->multiply(base_series);
                     }
-                    s = std::move(*pr);
+                    reps /= 2;
+                    if (acc && reps != 0) {
+                        auto square = base_series.multiply(base_series);
+                        if (!square) {
+                            return square;
+                        }
+                        base_series = std::move(*square);
+                    }
                 }
-                return s;
+                return acc;
             } else if constexpr (std::is_same_v<T, FunctionNode>) {
                 if (n.args.size() != 1) {
                     return make_error<PowerSeries>(MathError::not_implemented);
@@ -355,6 +362,11 @@ auto analyze_structure(const DaeSystem& sys, std::size_t max_index) -> Result<St
     const std::size_t n = sys.vars.size();
     if (n == 0 || sys.residuals.size() != n || sys.ders.size() != n || max_index == 0) {
         return make_error<StructuralInfo>(MathError::domain_error);
+    }
+    constexpr std::size_t max_sweeps = 8;
+    constexpr std::size_t max_equations = 64;
+    if (max_index > max_sweeps || n > max_equations) {
+        return make_error<StructuralInfo>(MathError::not_implemented);
     }
     std::vector<Expr> eqs = sys.residuals;
     std::vector<Expr> last_batch = sys.residuals;
@@ -497,6 +509,11 @@ auto solve_nonlinear_dae(const DaeSystem& sys, std::span<const double> x0_guess,
         xdot0_guess.size() != n || steps == 0 || !std::isfinite(t0) || !std::isfinite(t1) ||
         !(t1 > t0) || (opts.bdf_order != 1 && opts.bdf_order != 2)) {
         return make_error<NlDaeSolution>(MathError::domain_error);
+    }
+
+    constexpr std::uint64_t max_values = std::uint64_t{1} << 22;
+    if (steps > max_values / n) {
+        return make_error<NlDaeSolution>(MathError::not_implemented);
     }
 
     auto civ = consistent_initial_values(sys, x0_guess, xdot0_guess, t0, opts);

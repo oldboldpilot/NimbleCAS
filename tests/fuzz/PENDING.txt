@@ -5,7 +5,6 @@ celestial
 compsense
 control
 dae
-daenl
 exotics
 extrapolation
 filter
@@ -19,11 +18,9 @@ mechanics
 modgcd_dist
 montecarlo
 numeric
-ode
 optimize
 parallel
 pde
-pdeham
 pdenum
 perturbation
 planning
