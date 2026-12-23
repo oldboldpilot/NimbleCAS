@@ -35,6 +35,7 @@ auto bind_chaos(Library& library) -> void;
 auto bind_classic_algorithms(Library& library) -> void;
 auto bind_coding_theory(Library& library) -> void;
 auto bind_collocation(Library& library) -> void;
+auto bind_combinatorial_classes(Library& library) -> void;
 auto bind_combinatorial_generation(Library& library) -> void;
 auto bind_combinatorics(Library& library) -> void;
 auto bind_compsense(Library& library) -> void;
@@ -218,6 +219,7 @@ auto bind_all(Library& library) -> void {
     bind_classic_algorithms(library);
     bind_coding_theory(library);
     bind_collocation(library);
+    bind_combinatorial_classes(library);
     bind_combinatorial_generation(library);
     bind_combinatorics(library);
     bind_compsense(library);

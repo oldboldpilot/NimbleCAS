@@ -3634,6 +3634,19 @@ target_link_libraries(sequence_alignment_tests
 add_test(NAME sequence_alignment_tests COMMAND sequence_alignment_tests)
 nimblecas_add_fuzz(sequence_alignment)
 
+# ---- nimblecas.combinatorial_classes : numbers of objects of each size, from how they are built ----
+add_library(nimblecas_combinatorial_classes ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_combinatorial_classes PUBLIC
+  FILE_SET CXX_MODULES FILES src/combinatorial_classes/combinatorial_classes.cppm)
+target_sources(nimblecas_combinatorial_classes PRIVATE src/combinatorial_classes/combinatorial_classes.cpp)
+target_link_libraries(nimblecas_combinatorial_classes
+  PUBLIC nimblecas_bigint nimblecas_core std_module)
+add_executable(combinatorial_classes_tests tests/combinatorial_classes_tests.cpp)
+target_link_libraries(combinatorial_classes_tests
+  PRIVATE nimblecas_combinatorial_classes nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME combinatorial_classes_tests COMMAND combinatorial_classes_tests)
+nimblecas_add_fuzz(combinatorial_classes nimblecas_bigint)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC
