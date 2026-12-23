@@ -3948,6 +3948,20 @@ target_link_libraries(conics_tests
 add_test(NAME conics_tests COMMAND conics_tests)
 nimblecas_add_fuzz(conics nimblecas_bigint nimblecas_bigrational nimblecas_plane_geometry nimblecas_root_sums)
 
+# ---- nimblecas.plane_maps : exact motions, similarities, affine and projective maps of the plane ----
+add_library(nimblecas_plane_maps ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_plane_maps PUBLIC
+  FILE_SET CXX_MODULES FILES src/plane_maps/plane_maps.cppm)
+target_sources(nimblecas_plane_maps PRIVATE src/plane_maps/plane_maps.cpp)
+target_link_libraries(nimblecas_plane_maps
+  PUBLIC nimblecas_conics nimblecas_plane_geometry nimblecas_root_sums nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_bigrational)
+add_executable(plane_maps_tests tests/plane_maps_tests.cpp)
+target_link_libraries(plane_maps_tests
+  PRIVATE nimblecas_plane_maps nimblecas_bigint nimblecas_bigrational nimblecas_conics nimblecas_plane_geometry nimblecas_root_sums nimblecas_core nimblecas_testing std_module)
+add_test(NAME plane_maps_tests COMMAND plane_maps_tests)
+nimblecas_add_fuzz(plane_maps nimblecas_bigint nimblecas_bigrational nimblecas_conics nimblecas_plane_geometry nimblecas_root_sums)
+
 # ---- nimblecas.cryptographic_protocols : exchange of keys, commitments, proofs of knowledge, shared secrets ----
 add_library(nimblecas_cryptographic_protocols ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_cryptographic_protocols PUBLIC

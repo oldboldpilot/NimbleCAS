@@ -27,7 +27,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | Special functions | 149 | 24 | 52 | 18 | 243 |
 | Discrete mathematics | 54 | 0 | 29 | 34 | 117 |
 | Graphs | 80 | 3 | 51 | 56 | 190 |
-| Geometry | 63 | 47 | 86 | 37 | 233 |
+| Geometry | 63 | 48 | 85 | 37 | 233 |
 | Probability and statistics | 126 | 16 | 145 | 42 | 329 |
 | Signal processing | 24 | 5 | 5 | 19 | 53 |
 | Control | 42 | 7 | 11 | 11 | 71 |
@@ -35,7 +35,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | Finance | 10 | 0 | 4 | 8 | 22 |
 | Units | 6 | 2 | 10 | 8 | 26 |
 | Visualization | 36 | 1 | 54 | 50 | 141 |
-| **All** | **1022** | **250** | **683** | **501** | **2456** |
+| **All** | **1022** | **251** | **682** | **501** | **2456** |
 
 ## Numerical analysis
 
@@ -635,10 +635,11 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | Sphere, SolidAngle | [space_geometry](space_geometry.md): `SpaceSphere`, `sphere_meets_sphere`, `tetrahedron_measures`, `tetrahedron_insphere`, `solid_angle_at` | In space only; the solid angle of a corner with three edges |
 | UniformPolyhedron, Cuboid, Simplex, SimplePolyhedronQ | [polyhedra](polyhedra.md): `uniform_solid`, `parallelepiped`, `pyramid_over`, `polyhedron_edges` | No snub or star solids; no dimension above 3; the surface is checked to be closed, not to be free of crossings |
 | RegionCentroid, MomentOfInertia, RegionMoment | [polygon_geometry](polygon_geometry.md): `polygon_centroid`, `second_moments`, `polygon_moment`; [polyhedra](polyhedra.md): `polyhedron_centroid`, `polyhedron_inertia`, `polyhedron_moment` | Exact for polygons and polyhedra only |
+| LinearFractionalTransform | [plane_maps](plane_maps.md): `projective_plane_map`, `map_point`, `map_line`, `map_conic` | Exact, in the plane only |
 
 **Missing**
 
-- HalfLine, HalfPlane, Parallelogram, InnerPolygon, OuterPolygon, CrossingPolygon, WindingPolygon, RandomPolygon, LinearFractionalTransform (exact plane and space geometry, BL-020d)
+- HalfLine, HalfPlane, Parallelogram, InnerPolygon, OuterPolygon, CrossingPolygon, WindingPolygon, RandomPolygon (exact plane and space geometry, BL-020d)
 - Cylinder, Cone, FilledTorus, Torus, Tube, InnerPolyhedron, OuterPolyhedron, AugmentedPolyhedron, BeveledPolyhedron, CanonicalizePolyhedron, PolyhedronDecomposition, RandomPolyhedron (solids, BL-020d)
 - CSGRegion, BooleanRegion, ParametricRegion, TransformedRegion, InverseTransformedRegion, RegionUnion, RegionIntersection, RegionDifference, RegionSymmetricDifference, RegionProduct, RegionResize, RegionBoundary, RegionConvert, RegionDilation, RegionErosion, RegionDisjoint, RegionWithin, RegionEqual, RegionCongruent, RegionSimilar, RegionDimension, RegionEmbeddingDimension, RegionNearest, RegionNearestFunction, RegionMemberFunction, RegionDistanceFunction, SignedRegionDistance, RegionFarthestDistance, RegionHausdorffDistance, RandomPoint, CanonicalizeRegion, ConstantRegionQ, BoundedRegionQ, ConvexRegionQ, SolidRegionQ, ShellRegion, SubdivisionRegion (regions as objects)
 - ArrayMesh, BoundaryDiscretizeRegion, BoundaryMesh, ConcaveHullMesh, ConnectedMeshComponents, DimensionalMeshComponents, FindMeshDefects, GradientFittedMesh, NearestMeshCells, ReconstructionMesh, Remesh, RepairMesh, SimplifyMesh, SmoothMesh (processing of meshes)
