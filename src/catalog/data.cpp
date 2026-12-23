@@ -943,6 +943,80 @@ BinaryFuseFilter::size	auto size() const noexcept -> std::size_t
 BinaryFuseFilter::table_size	auto table_size() const noexcept -> std::size_t	
 BinaryFuseFilter::bit_width	auto bit_width() const noexcept -> std::size_t	
 predefined_function_filter	auto predefined_function_filter() -> const BinaryFuse16&	Prebuilt BinaryFuse16 covering NimbleCAS's predefined mathematical functions for O(1) negative rejection during parsing and symbolic lookup (ROADMAP §9).)text",
+R"text(filters	docs/reference/filters.md	Windows, IIR (Butterworth, Chebyshev I/II, elliptic, Bessel) and FIR (window, least squares, certified Parks-McClellan) design, conversions, Jury stability, stateful and zero-phase filtering, resampling, filter banks.
+Zpk	struct Zpk	gain prod (z - zeros) / prod (z - poles). Complex roots come with their conjugates.
+Section	struct Section	(b0 + b1 z^-1 + b2 z^-2) / (1 + a1 z^-1 + a2 z^-2). A filter is the product of its sections.
+TransferFunction	struct TransferFunction	
+StateSpace	struct StateSpace	x' = A x + B u, y = C x + D u, one input and one output. A is a list of rows.
+hann_window	auto hann_window(std::size_t n) -> Result<std::vector<double>>	
+hamming_window	auto hamming_window(std::size_t n) -> Result<std::vector<double>>	
+blackman_window	auto blackman_window(std::size_t n) -> Result<std::vector<double>>	
+blackman_harris_window	auto blackman_harris_window(std::size_t n) -> Result<std::vector<double>>	
+nuttall_window	auto nuttall_window(std::size_t n) -> Result<std::vector<double>>	
+flat_top_window	auto flat_top_window(std::size_t n) -> Result<std::vector<double>>	
+kaiser_window	auto kaiser_window(std::size_t n, double beta) -> Result<std::vector<double>>	I0(beta sqrt(1 - r^2)) / I0(beta); beta in [0, 700].
+tukey_window	auto tukey_window(std::size_t n, double alpha) -> Result<std::vector<double>>	Cosine tapers over a fraction alpha in [0, 1] of the window.
+gaussian_window	auto gaussian_window(std::size_t n, double deviation) -> Result<std::vector<double>>	
+chebyshev_window	auto chebyshev_window(std::size_t n, double attenuation_db) -> Result<std::vector<double>>	Dolph-Chebyshev: side lobes at -attenuation dB, attenuation in [0, 300]. n <= 2^16.
+Tapers	struct Tapers	
+dpss_windows	auto dpss_windows(std::size_t n, double half_bandwidth, std::size_t count) -> Result<Tapers>	Discrete prolate spheroidal sequences of half bandwidth W = half_bandwidth / n cycles per sample, 0 < half_bandwidth < n/2, count in [1, n], n in [2, 4096]. Even-numbered tapers sum to a positive number; odd ones start positive (scipy.signal.windows.dpss).
+IirSpec	struct IirSpec	
+analog_prototype	auto analog_prototype(Family family, std::size_t order, double passband_ripple_db, double stopband_db) -> Result<Zpk>	The lowpass prototype with edge 1 rad/s. Butterworth and Bessel are -3 dB there, chebyshev1 and elliptic are at the passband ripple, chebyshev2 at the stopband attenuation. The DC gain is 1, or 10^(-ripple/20) for even-order chebyshev1 and elliptic.
+to_lowpass	auto to_lowpass(const Zpk& prototype, double frequency) -> Result<Zpk>	Analog frequency transformations of a lowpass with edge 1.
+to_highpass	auto to_highpass(const Zpk& prototype, double frequency) -> Result<Zpk>	
+to_bandpass	auto to_bandpass(const Zpk& prototype, double centre, double bandwidth) -> Result<Zpk>	
+to_bandstop	auto to_bandstop(const Zpk& prototype, double centre, double bandwidth) -> Result<Zpk>	
+bilinear_transform	auto bilinear_transform(const Zpk& analog, double rate) -> Result<Zpk>	The bilinear map s = 2 rate (z - 1) / (z + 1).
+impulse_invariance	auto impulse_invariance(const TransferFunction& analog, double period) -> Result<TransferFunction>	h[n] = period h_a(n period). Needs more poles than zeros and distinct poles.
+design_iir	auto design_iir(const IirSpec& spec) -> Result<Zpk>	A digital filter: prototype, pre-warped band transformation, bilinear map. domain_error for a cutoff outside (0, 1); inexact when a pole cannot be told from the unit circle.
+OrderEstimate	struct OrderEstimate	
+iir_order	auto iir_order(Family family, Band band, double pass_low, double pass_high, double stop_low, double stop_high, double passband_db, double stopband_db) -> Result<OrderEstimate>	The order (at most 64, else not_implemented) meeting at most passband_db of loss up to the passband edges and at least stopband_db from the stopband edges. The high edges are used by bandpass and bandstop only. Bessel filters have no such estimate (not_implemented). For bandstop the order is sufficient but need not be the smallest.
+notch_filter	auto notch_filter(double frequency, double quality) -> Result<Section>	Second-order notch and peak at `frequency` with the given quality factor (scipy iirnotch and iirpeak).
+peak_filter	auto peak_filter(double frequency, double quality) -> Result<Section>	
+zpk_to_transfer	auto zpk_to_transfer(const Zpk& f) -> Result<TransferFunction>	Coefficients of the expanded products. inexact when the expanded form no longer reproduces the response to 1e-6: use sections for high orders. At most 64 roots.
+transfer_to_zpk	auto transfer_to_zpk(const TransferFunction& f) -> Result<Zpk>	Roots from the companion matrix; not_converged when they do not reproduce the coefficients.
+zpk_to_sections	auto zpk_to_sections(const Zpk& f) -> Result<std::vector<Section>>	Poles paired with the nearest zeros, the sharpest pair last. Needs no more zeros than poles. At most 256 poles.
+sections_to_zpk	auto sections_to_zpk(std::span<const Section> sections) -> Result<Zpk>	
+transfer_to_state_space	auto transfer_to_state_space(const TransferFunction& f) -> Result<StateSpace>	The controllable canonical form; a[0] != 0.
+state_space_to_transfer	auto state_space_to_transfer(const StateSpace& s) -> Result<TransferFunction>	From the characteristic polynomials of A and A - B C. At most 32 states; inexact when the result no longer reproduces the response.
+sections_response	auto sections_response(std::span<const Section> sections, std::span<const double> omega) -> Result<std::vector<std::complex<double>>>	H(exp(i w)) for w in radians per sample. undefined_value at a pole.
+zpk_response	auto zpk_response(const Zpk& f, std::span<const double> omega) -> Result<std::vector<std::complex<double>>>	
+transfer_response	auto transfer_response(const TransferFunction& f, std::span<const double> omega) -> Result<std::vector<std::complex<double>>>	
+state_space_response	auto state_space_response(const StateSpace& s, std::span<const double> omega) -> Result<std::vector<std::complex<double>>>	
+group_delay	auto group_delay(std::span<const Section> sections, std::span<const double> omega) -> Result<std::vector<double>>	Group delay in samples. undefined_value where a section has a zero or pole on the circle.
+impulse_response	auto impulse_response(std::span<const Section> sections, std::size_t count) -> Result<std::vector<double>>	
+jury_stable	auto jury_stable(std::span<const double> denominator) -> Result<bool>	Whether every root of a0 z^n + .. + an lies strictly inside the unit circle, by Jury's recursion in exact arithmetic on the given doubles, so there is no doubtful case. a0 != 0, n <= 32.
+jury_stable_exact	auto jury_stable_exact(std::span<const Rational> denominator) -> Result<bool>	
+sections_stable	auto sections_stable(std::span<const Section> sections) -> Result<bool>	
+minimum_phase	auto minimum_phase(const Zpk& f) -> Result<Zpk>	Zeros outside the unit circle reflected inside, the magnitude response unchanged.
+reflection_coefficients	auto reflection_coefficients(std::span<const double> polynomial) -> Result<std::vector<double>>	The reflection coefficients of a0 + a1 z^-1 + ..; undefined_value when one of them is +-1 and the recursion stops.
+from_reflection_coefficients	auto from_reflection_coefficients(std::span<const double> k) -> Result<std::vector<double>>	The monic polynomial with these reflection coefficients. At most 256.
+lattice_fir	auto lattice_fir(std::span<const double> k, std::span<const double> x) -> Result<std::vector<double>>	The FIR lattice A(z) and the all-pole lattice 1 / A(z), from a state of rest.
+lattice_all_pole	auto lattice_all_pole(std::span<const double> k, std::span<const double> x) -> Result<std::vector<double>>	
+Filtered	struct Filtered	
+filter_sections	auto filter_sections(std::span<const Section> sections, std::span<const double> x, std::span<const std::array<double, 2>> state) -> Result<Filtered>	An empty state means at rest; otherwise one pair per section. Passing the returned state to the next call continues the signal.
+steady_state	auto steady_state(std::span<const Section> sections) -> Result<std::vector<std::array<double, 2>>>	The state after a long run of ones (scipy sosfilt_zi). undefined_value with a pole at z = 1.
+filter_forward_backward	auto filter_forward_backward(std::span<const Section> sections, std::span<const double> x) -> Result<std::vector<double>>	Forward and backward with odd extension at both ends (scipy sosfiltfilt): zero phase, the magnitude squared. x must be longer than the extension, 3 (2 sections + 1) samples.
+filter_transfer	auto filter_transfer(const TransferFunction& f, std::span<const double> x) -> Result<std::vector<double>>	y[n] = (sum b[k] x[n-k] - sum_{k>0} a[k] y[n-k]) / a[0], from rest.
+fir_from_window	auto fir_from_window(std::span<const double> window, std::span<const double> cutoffs, bool pass_zero) -> Result<std::vector<double>>	The window method (scipy firwin): the ideal filter with these cutoffs, times `window`, whose length is the number of taps, scaled to gain 1 in the first passband. pass_zero says whether DC is passed. An even number of taps cannot pass Nyquist (domain_error).
+fir_frequency_sampling	auto fir_frequency_sampling(std::size_t taps, std::span<const double> frequencies, std::span<const double> gains) -> Result<std::vector<double>>	Frequency sampling (scipy firwin2 with a Hamming window): frequencies from 0 to 1, not decreasing, and the gains there. An even number of taps needs gain 0 at 1.
+fir_least_squares	auto fir_least_squares(std::size_t taps, std::span<const double> edges, std::span<const double> desired, std::span<const double> weights) -> Result<std::vector<double>>	Linear phase, odd number of taps (at most 513): minimizes the integral of weight (A - desired)^2 over the bands (scipy firls). `edges` are pairs, `desired` gives the value at each edge, `weights` one per band. not_converged when the system is singular.
+MinimaxFir	struct MinimaxFir	
+fir_minimax	auto fir_minimax(std::size_t taps, std::span<const double> edges, std::span<const double> desired, std::span<const double> weights) -> Result<MinimaxFir>	Parks and McClellan: linear phase, symmetric taps (2 .. 257), a constant `desired` and `weights` per band. An even number of taps cannot have a band reaching 1 with a non-zero value. not_converged unless max_error <= 1.01 lower_bound, checked on the returned taps.
+savitzky_golay_coefficients	auto savitzky_golay_coefficients(std::size_t window, std::size_t degree, std::size_t derivative) -> Result<std::vector<double>>	The weights giving the derivative'th derivative, at the centre, of the least-squares polynomial of degree `degree` < window, window odd and <= 1001, for unit sample spacing, applied as a convolution (scipy savgol_coeffs).
+savitzky_golay	auto savitzky_golay(std::span<const double> x, std::size_t window, std::size_t degree, std::size_t derivative) -> Result<std::vector<double>>	scipy savgol_filter with mode "interp": the ends come from the polynomial fitted to the first and last window. x must be at least as long as the window.
+upsample_filter_downsample	auto upsample_filter_downsample(std::span<const double> h, std::span<const double> x, std::size_t up, std::size_t down) -> Result<std::vector<double>>	Insert up-1 zeros, filter with h, keep every down'th sample, in polyphase form (scipy upfirdn). At most 2^24 output samples.
+polyphase_components	auto polyphase_components(std::span<const double> taps, std::size_t count) -> Result<std::vector<std::vector<double>>>	taps[i], i = phase mod count, for phase 0 .. count-1.
+resample	auto resample(std::span<const double> x, std::size_t up, std::size_t down) -> Result<std::vector<double>>	Rational rate change up/down with a Kaiser (beta 5) lowpass and no delay (scipy resample_poly); ceil(n up / down) samples. up and down at most 4096.
+decimate	auto decimate(std::span<const double> x, std::size_t q) -> Result<std::vector<double>>	Every q'th sample after a zero-phase Hamming lowpass of 20 q + 1 taps.
+interpolate	auto interpolate(std::span<const double> x, std::size_t factor) -> Result<std::vector<double>>	resample(x, factor, 1).
+FilterBank	struct FilterBank	
+BankCheck	struct BankCheck	
+orthogonal_bank	auto orthogonal_bank(std::span<const double> h0) -> Result<FilterBank>	The bank synthesis_low = reversed h0, analysis_high = (-1)^n synthesis_low, synthesis_high = -(-1)^n h0. It reconstructs when h0 is orthogonal to its even shifts.
+check_bank	auto check_bank(const FilterBank& bank) -> Result<BankCheck>	
+Subbands	struct Subbands	
+bank_analysis	auto bank_analysis(const FilterBank& bank, std::span<const double> x) -> Result<Subbands>	Filtering over the whole support of the signal, then every second sample, for every length.
+bank_synthesis	auto bank_synthesis(const FilterBank& bank, const Subbands& bands, std::size_t length) -> Result<std::vector<double>>	`length` samples of the reconstruction with the bank's delay and gain removed. inexact when check_bank shows that the bank does not reconstruct (relative error above 1e-9).)text",
 R"text(finance	docs/reference/finance.md	A comprehensive financial-function suite with a **two-tier honesty contract**: Tier A exact over `Q` (PV/FV/PMT/IPMT/PPMT/CUMIPMT/CUMPRINC/NPV/FVSCHEDULE/depreciation/EFFECT/annuities) returning `Result<BigRational>`; Tier B numerical (NPER/RATE/IRR/XIRR/MIRR, bonds, rate roots) via a bracketed Brent solver returning `not_converged` not a bogus root — exact over `Q`, never claimed bit-identical to a double-precision result; fluent `CashflowSchedule`/`TvmProblem` builders.
 Date	struct Date	A proleptic Gregorian calendar date, stored as a serial day number so differences are exact integers. Construction validates the calendar (bad y/m/d -> domain_error).
 Date::of	static auto of(int year, int month, int day) -> Result<Date>	

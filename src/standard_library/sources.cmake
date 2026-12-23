@@ -34,6 +34,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_factor.cpp
   src/standard_library/bind_fft.cpp
   src/standard_library/bind_filter.cpp
+  src/standard_library/bind_filters.cpp
   src/standard_library/bind_finance.cpp
   src/standard_library/bind_fixedincome.cpp
   src/standard_library/bind_frobenius.cpp
@@ -158,6 +159,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_factor
   nimblecas_fft
   nimblecas_filter
+  nimblecas_filters
   nimblecas_finance
   nimblecas_fixedincome
   nimblecas_frobenius

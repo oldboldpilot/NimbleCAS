@@ -41,6 +41,7 @@ auto bind_extrapolation(Library& library) -> void;
 auto bind_factor(Library& library) -> void;
 auto bind_fft(Library& library) -> void;
 auto bind_filter(Library& library) -> void;
+auto bind_filters(Library& library) -> void;
 auto bind_finance(Library& library) -> void;
 auto bind_fixedincome(Library& library) -> void;
 auto bind_frobenius(Library& library) -> void;
@@ -159,6 +160,7 @@ auto bind_all(Library& library) -> void {
     bind_factor(library);
     bind_fft(library);
     bind_filter(library);
+    bind_filters(library);
     bind_finance(library);
     bind_fixedincome(library);
     bind_frobenius(library);

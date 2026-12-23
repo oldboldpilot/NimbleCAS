@@ -225,6 +225,18 @@ target_link_libraries(nimblecas_transforms
   PUBLIC nimblecas_core std_module
   PRIVATE nimblecas_fft)
 
+# ---- nimblecas.filters : windows, IIR and FIR design, forms, filtering, multirate ----
+add_library(nimblecas_filters ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_filters PUBLIC
+  FILE_SET CXX_MODULES FILES src/filters/filters.cppm)
+target_sources(nimblecas_filters PRIVATE
+  src/filters/design.cpp
+  src/filters/forms.cpp
+  src/filters/fir.cpp)
+target_link_libraries(nimblecas_filters
+  PUBLIC nimblecas_ratpoly nimblecas_core std_module
+  PRIVATE nimblecas_transforms nimblecas_bigint nimblecas_numeigen)
+
 # ---- nimblecas.roots : rational-root finding over Q[x] (§7.21) ----
 add_library(nimblecas_roots ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_roots PUBLIC
@@ -1883,6 +1895,11 @@ target_link_libraries(transforms_tests
   PRIVATE nimblecas_transforms nimblecas_core nimblecas_testing std_module)
 add_test(NAME transforms_tests COMMAND transforms_tests)
 
+add_executable(filters_tests tests/filters_tests.cpp)
+target_link_libraries(filters_tests
+  PRIVATE nimblecas_filters nimblecas_ratpoly nimblecas_core nimblecas_testing std_module)
+add_test(NAME filters_tests COMMAND filters_tests)
+
 add_executable(fft_tests tests/fft_tests.cpp)
 target_link_libraries(fft_tests
   PRIVATE nimblecas_fft nimblecas_core nimblecas_testing std_module)
@@ -2549,6 +2566,7 @@ target_link_libraries(nimblecas_fuzz_exact
 nimblecas_add_fuzz(bigint nimblecas_fuzz_exact)
 nimblecas_add_fuzz(ratpoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(sat)
+nimblecas_add_fuzz(filters nimblecas_ratpoly)
 nimblecas_add_fuzz(transforms nimblecas_bigint nimblecas_fft)
 nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(quadrature)
