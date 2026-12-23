@@ -5308,6 +5308,18 @@ target_link_libraries(subgraphs_tests
   PRIVATE nimblecas_subgraphs nimblecas_named_graphs nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint nimblecas_core nimblecas_testing std_module)
 add_test(NAME subgraphs_tests COMMAND subgraphs_tests)
 nimblecas_add_fuzz(subgraphs nimblecas_fuzz_graphs nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint)
+# ---- nimblecas.graph_polynomials : Tutte, chromatic, flow, reliability, matching and independence polynomials ----
+add_library(nimblecas_graph_polynomials ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph_polynomials PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph_polynomials/graph_polynomials.cppm)
+target_sources(nimblecas_graph_polynomials PRIVATE src/graph_polynomials/graph_polynomials.cpp)
+target_link_libraries(nimblecas_graph_polynomials
+  PUBLIC nimblecas_bigint nimblecas_graph nimblecas_core std_module)
+add_executable(graph_polynomials_tests tests/graph_polynomials_tests.cpp)
+target_link_libraries(graph_polynomials_tests
+  PRIVATE nimblecas_graph_polynomials nimblecas_graph nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME graph_polynomials_tests COMMAND graph_polynomials_tests)
+nimblecas_add_fuzz(graph_polynomials nimblecas_fuzz_graphs nimblecas_planar_graphs nimblecas_matroids nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
