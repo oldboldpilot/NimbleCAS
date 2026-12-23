@@ -39,10 +39,10 @@ Knuth's books see [taocp-coverage.md](taocp-coverage.md).
 | Distributions, chains, walks | `stochastic`: `stationary_distribution`, `gamblers_ruin_probability`; `probmethod`: `lovasz_symmetric` | |
 | Hidden Markov models | `hmm`: `viterbi`, `baum_welch` | |
 | **8 Graphs** | | |
-| Paths, circuits, connectivity, planarity, colouring, isomorphism | `graph`: `euler_walk`, `chromatic_polynomial`, `find_isomorphism`; `graph_algorithms`: `planarity`, `chordality`; `backtracking`: `hamiltonian_cycle` | Colouring of edges, sequences of degrees |
-| Hypergraphs, extremal graphs, Ramsey numbers | `probmethod`: `ramsey_lower_bound` | Turan graphs, bounds from above, the extremal theory of families of sets |
+| Paths, circuits, connectivity, planarity, colouring, isomorphism | `graph`: `euler_walk`, `chromatic_polynomial`, `find_isomorphism`; `graph_algorithms`: `planarity`, `chordality`; `backtracking`: `hamiltonian_cycle`; `graph_realization`: `fewest_edge_colours`, `graph_with_degrees` | |
+| Hypergraphs, extremal graphs, Ramsey numbers | `probmethod`: `ramsey_lower_bound`; `extremal_combinatorics`: `turan_graph`, `ramsey_upper_bound`, `least_shadow`, `find_sunflower` | |
 | **9 Trees** | | |
-| Kinds of trees, counting, traversal | `combinatorial_generation`: `free_trees`, `rooted_trees`, `binary_trees`; `classic_algorithms`: `preorder`, `free_tree_isomorphism` | Codes of labelled trees |
+| Kinds of trees, counting, traversal | `combinatorial_generation`: `free_trees`, `rooted_trees`, `binary_trees`; `classic_algorithms`: `preorder`, `free_tree_isomorphism`; `graph_realization`: `tree_code` | |
 | Spanning trees | `graph`: `minimum_spanning_forest`, `spanning_tree_count` | |
 | **10 Networks and flows** | `graph`: `max_flow`, `min_cost_flow`, `assignment`; `graph_algorithms`: `gomory_hu_tree`, `steiner_tree` | |
 | **11 Partially ordered sets** | `posets`: `chain_decomposition`, `realizer`, `zeta_polynomial`, `count_linear_extensions`; `combinatorial_generation`: `topological_orders` | |
@@ -58,7 +58,7 @@ Knuth's books see [taocp-coverage.md](taocp-coverage.md).
 | **15 Cryptography** | `numbertheory`: `rsa_generate`, `random_prime`; `algebraic_geometry`: `FiniteEllipticCurve`; `integers`: `discrete_log` | Sharing of secrets, exchange of keys, commitments, zero-knowledge proofs |
 | **16 Discrete optimization** | | |
 | Linear programs | `lp`: `maximize`; `ipm` | |
-| Integer programs | `search`: `knapsack_01`; `backtracking`: `branch_and_bound_best_first`, `minimum_set_cover` | Branch and cut |
+| Integer programs | `search`: `knapsack_01`; `backtracking`: `branch_and_bound_best_first`, `minimum_set_cover`; `integer_programming`: `maximize_integer`, `pack_bins` | |
 | Tours, matchings, games | `backtracking`: `travelling_salesman_held_karp`; `graph_algorithms`: `chinese_postman`, `maximum_weight_matching`; `game_search`: `minimax` | |
 | **17 Theoretical computer science** | | |
 | Automata, languages, grammars | `automata`: `Dfa`, `regular_expression`, `Grammar`, `TuringMachine`; `string_search`: `SuffixAutomaton` | |

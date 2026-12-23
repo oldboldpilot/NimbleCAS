@@ -3554,6 +3554,19 @@ target_link_libraries(matroids_tests
 add_test(NAME matroids_tests COMMAND matroids_tests)
 nimblecas_add_fuzz(matroids nimblecas_bigint nimblecas_table_field)
 
+# ---- nimblecas.integer_programming : branch and cut, knapsacks, bins, coins ----
+add_library(nimblecas_integer_programming ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_integer_programming PUBLIC
+  FILE_SET CXX_MODULES FILES src/integer_programming/integer_programming.cppm)
+target_sources(nimblecas_integer_programming PRIVATE src/integer_programming/integer_programming.cpp)
+target_link_libraries(nimblecas_integer_programming
+  PUBLIC nimblecas_bigint nimblecas_bigrational nimblecas_core std_module)
+add_executable(integer_programming_tests tests/integer_programming_tests.cpp)
+target_link_libraries(integer_programming_tests
+  PRIVATE nimblecas_integer_programming nimblecas_bigint nimblecas_bigrational nimblecas_core nimblecas_testing std_module)
+add_test(NAME integer_programming_tests COMMAND integer_programming_tests)
+nimblecas_add_fuzz(integer_programming nimblecas_bigint nimblecas_bigrational)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC

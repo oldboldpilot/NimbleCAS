@@ -78,6 +78,7 @@ auto bind_graph(Library& library) -> void;
 auto bind_homotopy(Library& library) -> void;
 auto bind_hyptest(Library& library) -> void;
 auto bind_implicit(Library& library) -> void;
+auto bind_integer_programming(Library& library) -> void;
 auto bind_integers(Library& library) -> void;
 auto bind_integrate(Library& library) -> void;
 auto bind_inteq(Library& library) -> void;
@@ -256,6 +257,7 @@ auto bind_all(Library& library) -> void {
     bind_homotopy(library);
     bind_hyptest(library);
     bind_implicit(library);
+    bind_integer_programming(library);
     bind_integers(library);
     bind_integrate(library);
     bind_inteq(library);
