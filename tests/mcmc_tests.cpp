@@ -221,5 +221,18 @@ auto main() -> int {
                   t.expect(!ev.has_value() && ev == std::unexpected(MathError::domain_error),
                            "chain_variance on empty => domain_error");
               })
+        .test("runs_beyond_the_step_limit_are_refused",
+              [](TestContext& t) {
+                  const std::function<double(double)> flat = [](double) { return 0.0; };
+                  const auto one = nimblecas::metropolis_hastings(flat, 0.0, 1.0, 1U << 27U, 0, 1);
+                  const auto many =
+                      nimblecas::run_parallel_chains(flat, 0.0, 1.0, 1000, 0, 1, 1U << 20U);
+                  t.expect(!one && one.error_or(nimblecas::MathError::domain_error) ==
+                                       nimblecas::MathError::not_implemented,
+                           "one long chain");
+                  t.expect(!many && many.error_or(nimblecas::MathError::domain_error) ==
+                                        nimblecas::MathError::not_implemented,
+                           "many chains");
+              })
         .run();
 }

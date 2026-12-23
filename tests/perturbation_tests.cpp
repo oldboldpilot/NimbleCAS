@@ -240,5 +240,19 @@ auto main() -> int {
                   t.expect(bad_ham == std::unexpected(nimblecas::MathError::domain_error),
                            "ham order 0 yields domain_error");
               })
+        .test("ham_away_from_minus_one_matches_the_deformation_by_hand",
+              [](TestContext& t) {
+                  // u' = u, hbar = -2: u_1 = 2x, u_2 = -u_1 + 2 int u_1 = -2x + 2x^2.
+                  const auto got = ham_solve(f_identity(), ri(1), ri(-2), 3);
+                  const auto want = PowerSeries::from_coeffs({ri(1), ri(0), ri(2)}, 3);
+                  t.expect(got && want && got->is_equal(*want), "1 + 2x^2");
+                  const SeriesOperator forced = [](const PowerSeries& u) {
+                      return PowerSeries::variable(u.order()).and_then(
+                          [&](const PowerSeries& x) { return u.add(x); });
+                  };
+                  t.expect(ham_solve(forced, ri(1), ri(-2), 5) ==
+                               std::unexpected(nimblecas::MathError::not_implemented),
+                           "a forcing term is refused away from hbar = -1");
+              })
         .run();
 }
