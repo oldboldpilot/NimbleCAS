@@ -140,11 +140,11 @@ auto main() -> int {
                   // Columns of [[1,2],[2,4]] are dependent (a2 = 2·a1): q2 = 0, zero
                   // pseudo-norm => honest domain_error, never a bogus factor.
                   const auto a = mat({{ri(1), ri(2)}, {ri(2), ri(4)}});
-                  t.expect(exact_orthogonal_qr(a).error() == MathError::domain_error,
+                  t.expect(exact_orthogonal_qr(a) == std::unexpected(MathError::domain_error),
                            "rank-deficient A => domain_error");
                   // A wide 2×3 matrix cannot have 3 independent columns in R^2 either.
                   const auto wide = mat({{ri(1), ri(0), ri(1)}, {ri(0), ri(1), ri(1)}});
-                  t.expect(exact_orthogonal_qr(wide).error() == MathError::domain_error,
+                  t.expect(exact_orthogonal_qr(wide) == std::unexpected(MathError::domain_error),
                            "wide (m<n) A => domain_error");
               })
         .test("numeric_qr_residual_and_orthonormality",
@@ -170,7 +170,7 @@ auto main() -> int {
                   t.expect(orthonormality_defect(db.q, 3, 3).value() < 1e-9,
                            "tall Q orthonormal");
                   // Dimension mismatch is an honest domain_error (not a silent guess).
-                  t.expect(numeric_qr(ad, 2, 2).error() == MathError::domain_error,
+                  t.expect(numeric_qr(ad, 2, 2) == std::unexpected(MathError::domain_error),
                            "wrong dimensions => domain_error");
               })
         .test("real_schur_residual_and_eigenvalues_match_numeigen",
@@ -238,7 +238,7 @@ auto main() -> int {
         .test("real_schur_dimension_mismatch_is_domain_error",
               [](TestContext& t) {
                   const std::vector<double> three = {1.0, 2.0, 3.0};
-                  t.expect(real_schur(three, 2).error() == MathError::domain_error,
+                  t.expect(real_schur(three, 2) == std::unexpected(MathError::domain_error),
                            "size != n·n => domain_error");
                   // Empty matrix is a valid empty decomposition, not an error.
                   t.expect(real_schur({}, 0).value().n == 0, "0×0 => empty decomposition");

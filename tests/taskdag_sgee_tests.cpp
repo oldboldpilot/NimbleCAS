@@ -225,26 +225,26 @@ auto main() -> int {
                   Payload bad_magic = encode_task(TaskEnvelope{.op_id = "test/v1"}).value();
                   bad_magic[0] = std::byte{'X'};
                   t.expect(!decode_task(bad_magic).has_value() &&
-                           decode_task(bad_magic).error() == MathError::syntax_error,
+                           decode_task(bad_magic) == std::unexpected(MathError::syntax_error),
                            "decode_task rejects bad magic with syntax_error");
 
                   // Truncation
                   Payload truncated(bad_magic.begin(), bad_magic.begin() + 10);
                   t.expect(!decode_task(truncated).has_value() &&
-                           decode_task(truncated).error() == MathError::syntax_error,
+                           decode_task(truncated) == std::unexpected(MathError::syntax_error),
                            "decode_task rejects truncated bytes with syntax_error");
 
                   // Trailing garbage
                   Payload extra = encode_task(TaskEnvelope{.op_id = "test/v1"}).value();
                   extra.push_back(std::byte{0xFF});
                   t.expect(!decode_task(extra).has_value() &&
-                           decode_task(extra).error() == MathError::syntax_error,
+                           decode_task(extra) == std::unexpected(MathError::syntax_error),
                            "decode_task rejects trailing garbage with syntax_error");
 
                   // Oversize encode
                   TaskEnvelope env_huge{.op_id = "test/v1", .args = {Payload(1024, std::byte{0})}};
                   const auto enc_cap = encode_task(env_huge, 100);
-                  t.expect(!enc_cap.has_value() && enc_cap.error() == MathError::overflow,
+                  t.expect(!enc_cap.has_value() && enc_cap == std::unexpected(MathError::overflow),
                            "encode_task rejects payload exceeding max_bytes with overflow");
 
                   // Arg-length overflow (the OOB exploit): two declared lengths summing to 2^64 must
@@ -257,7 +257,7 @@ auto main() -> int {
                   for (int k = 0; k < 8; ++k) oob[38 + k] = std::byte{0xFF};
                   oob[38] = std::byte{0x9C};  // length[1] = 0xFFFFFFFFFFFFFF9C = 2^64 - 100
                   t.expect(!decode_task(oob).has_value() &&
-                           decode_task(oob).error() == MathError::syntax_error,
+                           decode_task(oob) == std::unexpected(MathError::syntax_error),
                            "decode_task rejects arg lengths that overflow (no OOB read)");
 
                   // decode_result must reject a math_err byte outside the enum (transport corruption),
@@ -267,7 +267,7 @@ auto main() -> int {
                       .math_err = MathError::domain_error, .seconds = 0.0, .bytes = {}}).value();
                   bad_err[7] = std::byte{200};  // not a valid MathError enumerator
                   t.expect(!decode_result(bad_err).has_value() &&
-                           decode_result(bad_err).error() == MathError::syntax_error,
+                           decode_result(bad_err) == std::unexpected(MathError::syntax_error),
                            "decode_result rejects out-of-range MathError byte");
               })
         .test("task_registry_validation_and_fingerprint",
@@ -334,11 +334,11 @@ auto main() -> int {
                   // add_named_task honesty (§6.4 row 12): an unregistered op and an out-of-range
                   // dependency both fail with domain_error BEFORE the task is issued (no mutation).
                   const auto unknown_op = g_named.add_named_task(reg, "no.such/v1");
-                  t.expect(!unknown_op.has_value() && unknown_op.error() == MathError::domain_error,
+                  t.expect(!unknown_op.has_value() && unknown_op == std::unexpected(MathError::domain_error),
                            "add_named_task rejects an unregistered op with domain_error");
                   const auto bad_dep =
                       g_named.add_named_task(reg, "op.c7/v1", std::vector<TaskId>{TaskId{999}});
-                  t.expect(!bad_dep.has_value() && bad_dep.error() == MathError::domain_error,
+                  t.expect(!bad_dep.has_value() && bad_dep == std::unexpected(MathError::domain_error),
                            "add_named_task rejects an out-of-range dependency with domain_error");
               })
         .test("acceptance_diamond_dag_sgee_distributed_vs_serial_bit_identity",
@@ -533,9 +533,9 @@ auto main() -> int {
                       parity = results_equal(dist_res.outputs[i], ser_res.outputs[i]);
                   }
                   t.expect(parity, "error poisoning outputs are BIT-IDENTICAL between distributed and serial");
-                  t.expect(!dist_res.outputs[b.value].has_value() && dist_res.outputs[b.value].error() == MathError::domain_error,
+                  t.expect(!dist_res.outputs[b.value].has_value() && dist_res.outputs[b.value] == std::unexpected(MathError::domain_error),
                            "B executed and returned domain_error");
-                  t.expect(!dist_res.outputs[d.value].has_value() && dist_res.outputs[d.value].error() == MathError::domain_error,
+                  t.expect(!dist_res.outputs[d.value].has_value() && dist_res.outputs[d.value] == std::unexpected(MathError::domain_error),
                            "D poisoned: carries B's domain_error");
                   t.expect(dist_res.outputs[f.value].has_value() && decode_i64(dist_res.outputs[f.value].value()) == 50,
                            "independent branch E->F completed to 50");
@@ -556,7 +556,7 @@ auto main() -> int {
                   cfg1.with_registry(reg).with_num_workers(1).with_poll_interval_ms(1);
                   SgeeDistributedExecutor exec1(cfg1, port1, results1);
                   const auto res1 = exec1.run(g_unnamed);
-                  t.expect(!res1.has_value() && res1.error() == MathError::not_implemented,
+                  t.expect(!res1.has_value() && res1 == std::unexpected(MathError::not_implemented),
                            "unnamed task in graph yields not_implemented before enqueue");
 
                   // 2. Unregistered op -> domain_error
@@ -571,7 +571,7 @@ auto main() -> int {
                   cfg2.with_registry(reg).with_num_workers(1).with_poll_interval_ms(1);
                   SgeeDistributedExecutor exec2(cfg2, port2, results2);
                   const auto res2 = exec2.run(g_unreg);
-                  t.expect(!res2.has_value() && res2.error() == MathError::domain_error,
+                  t.expect(!res2.has_value() && res2 == std::unexpected(MathError::domain_error),
                            "unregistered op in graph yields domain_error before enqueue");
 
                   // 3. Broker task goes Dead -> distributed_error
@@ -592,7 +592,7 @@ auto main() -> int {
                   const auto res3 = exec3.run(g_dead);
                   if (stopper.joinable()) stopper.join();
 
-                  t.expect(!res3.has_value() && res3.error() == MathError::distributed_error,
+                  t.expect(!res3.has_value() && res3 == std::unexpected(MathError::distributed_error),
                            "Dead queue state surfaces as distributed_error (never a partial output)");
               })
         // ===================================================================
@@ -612,7 +612,7 @@ auto main() -> int {
                   SgeeDistributedExecutor exec(cfg, port, results);
 
                   const auto res = exec.run(g);
-                  t.expect(!res.has_value() && res.error() == MathError::distributed_error,
+                  t.expect(!res.has_value() && res == std::unexpected(MathError::distributed_error),
                            "completed task with a lost result aborts the whole run (never fabricated)");
                   t.expect(port.state(1).has_value() && *port.state(1) == BrokerPort::QState::completed,
                            "the abort came from the missing result, not the queue (state == completed)");
@@ -633,7 +633,7 @@ auto main() -> int {
                   SgeeDistributedExecutor exec(cfg, port, results);
 
                   const auto res = exec.run(g);
-                  t.expect(!res.has_value() && res.error() == MathError::distributed_error,
+                  t.expect(!res.has_value() && res == std::unexpected(MathError::distributed_error),
                            "an undecodable result envelope aborts with distributed_error (codec syntax_error not leaked)");
                   t.expect(port.state(1).has_value() && *port.state(1) == BrokerPort::QState::completed,
                            "the worker completed; the coordinator refused the corrupt bytes");
@@ -711,7 +711,7 @@ auto main() -> int {
                   pump.request_stop();
                   pump.join();
 
-                  t.expect(!res.has_value() && res.error() == MathError::distributed_error,
+                  t.expect(!res.has_value() && res == std::unexpected(MathError::distributed_error),
                            "registry-skew bridge error aborts the whole run");
                   t.expect(port.state(1).has_value() && *port.state(1) == BrokerPort::QState::completed,
                            "the worker completed honestly with a bridge error; the coordinator refused");
@@ -850,7 +850,7 @@ auto main() -> int {
                   SgeeDistributedExecutor exec(cfg, port, results);
                   const auto res = exec.run(g).value();
 
-                  t.expect(!res.outputs[d.value].has_value() && res.outputs[d.value].error() == MathError::domain_error,
+                  t.expect(!res.outputs[d.value].has_value() && res.outputs[d.value] == std::unexpected(MathError::domain_error),
                            "D is poisoned by B's domain_error");
                   t.expect(port.enqueue_count() == 5, "exactly the five non-poisoned tasks bought qids");
                   for (std::uint64_t q = 1; q <= 5; ++q) {
@@ -916,7 +916,7 @@ auto main() -> int {
                   SgeeDistributedExecutor exec(cfg, port, results);
 
                   const auto res = exec.run(g);
-                  t.expect(!res.has_value() && res.error() == MathError::distributed_error,
+                  t.expect(!res.has_value() && res == std::unexpected(MathError::distributed_error),
                            "a task that exhausts its attempts aborts the run");
                   t.expect(port.state(1).has_value() && *port.state(1) == BrokerPort::QState::dead, "qid 1 is dead");
                   t.expect(port.attempts(1) == 2, "exactly max_attempts attempts, no over-retry");
@@ -987,7 +987,7 @@ auto main() -> int {
                       cfg.with_registry(reg).with_num_workers(1).with_poll_interval_ms(1);
                       SgeeDistributedExecutor exec(cfg, port, results);
                       const auto res = exec.run(g);
-                      t.expect(!res.has_value() && res.error() == MathError::distributed_error, "(i) enqueue fault aborts");
+                      t.expect(!res.has_value() && res == std::unexpected(MathError::distributed_error), "(i) enqueue fault aborts");
                       t.expect(port.enqueue_count() == 0, "(i) the fault consumed no qid");
                   }
                   // (ii) sweep fault on the first await tick
@@ -999,7 +999,7 @@ auto main() -> int {
                       cfg.with_registry(reg).with_num_workers(1).with_poll_interval_ms(1);
                       SgeeDistributedExecutor exec(cfg, port, results);
                       const auto res = exec.run(g);
-                      t.expect(!res.has_value() && res.error() == MathError::distributed_error, "(ii) sweep fault aborts");
+                      t.expect(!res.has_value() && res == std::unexpected(MathError::distributed_error), "(ii) sweep fault aborts");
                   }
                   // (iii) state fault on the per-qid poll
                   {
@@ -1010,7 +1010,7 @@ auto main() -> int {
                       cfg.with_registry(reg).with_num_workers(1).with_poll_interval_ms(1);
                       SgeeDistributedExecutor exec(cfg, port, results);
                       const auto res = exec.run(g);
-                      t.expect(!res.has_value() && res.error() == MathError::distributed_error, "(iii) state fault aborts");
+                      t.expect(!res.has_value() && res == std::unexpected(MathError::distributed_error), "(iii) state fault aborts");
                   }
                   // (iv) per-run transport factory failure & null-transport (the OFF-build path that
                   // keeps the per-run lifecycle honest without SGEE).
@@ -1023,7 +1023,7 @@ auto main() -> int {
                               return nimblecas::make_error<nimblecas::RunTransport>(MathError::distributed_error);
                           }});
                       const auto res = exec.run(g);
-                      t.expect(!res.has_value() && res.error() == MathError::distributed_error,
+                      t.expect(!res.has_value() && res == std::unexpected(MathError::distributed_error),
                                "(iv) a failing transport factory aborts run() before any enqueue");
                   }
                   {
@@ -1035,7 +1035,7 @@ auto main() -> int {
                               return nimblecas::RunTransport{};  // null port/channel views
                           }});
                       const auto res = exec.run(g);
-                      t.expect(!res.has_value() && res.error() == MathError::distributed_error,
+                      t.expect(!res.has_value() && res == std::unexpected(MathError::distributed_error),
                                "(iv) a transport with a null port aborts run() honestly");
                   }
               })
@@ -1059,7 +1059,7 @@ auto main() -> int {
                   SgeeDistributedExecutor exec(cfg, port, results);
 
                   const auto res = exec.run(g);
-                  t.expect(!res.has_value() && res.error() == MathError::distributed_error,
+                  t.expect(!res.has_value() && res == std::unexpected(MathError::distributed_error),
                            "an oversize child task envelope aborts (codec overflow not leaked)");
                   t.expect(port.enqueue_count() == 1, "the producer ran; the oversize child was never enqueued");
               })
@@ -1077,7 +1077,7 @@ auto main() -> int {
                   SgeeDistributedExecutor exec(cfg, port, results);
 
                   const auto res = exec.run(g);
-                  t.expect(!res.has_value() && res.error() == MathError::distributed_error,
+                  t.expect(!res.has_value() && res == std::unexpected(MathError::distributed_error),
                            "an unserved task past the run deadline aborts honestly");
                   t.expect(port.state(1).has_value() && *port.state(1) == BrokerPort::QState::pending,
                            "the task was enqueued and honestly abandoned, not fabricated");
@@ -1087,7 +1087,7 @@ auto main() -> int {
               [](TestContext& t) {
                   SgeeExecutorConfig bad_cfg;  // default: null registry etc.
                   const auto bad = nimblecas::sgee_distributed_executor(bad_cfg);
-                  t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                            "stub factory rejects invalid config with domain_error");
 
                   TaskRegistry reg;
@@ -1097,7 +1097,7 @@ auto main() -> int {
                       .with_wal_dir(std::filesystem::temp_directory_path())
                       .with_num_workers(1).with_max_attempts(3).with_visibility_timeout_ms(30'000);
                   const auto res = nimblecas::sgee_distributed_executor(good);
-                  t.expect(!res.has_value() && res.error() == MathError::not_implemented,
+                  t.expect(!res.has_value() && res == std::unexpected(MathError::not_implemented),
                            "stub factory NEVER pretends a backend exists (not_implemented for valid config)");
               })
 #endif
@@ -1211,9 +1211,9 @@ auto main() -> int {
                           err_parity = results_equal(dist_err_res.outputs[i], ser_err_res.outputs[i]);
                       }
                       t.expect(err_parity, "error poisoning outputs are BIT-IDENTICAL over real CapiBrokerPort");
-                      t.expect(!dist_err_res.outputs[eb.value].has_value() && dist_err_res.outputs[eb.value].error() == MathError::domain_error,
+                      t.expect(!dist_err_res.outputs[eb.value].has_value() && dist_err_res.outputs[eb.value] == std::unexpected(MathError::domain_error),
                                "B executed and returned domain_error on real broker");
-                      t.expect(!dist_err_res.outputs[ed.value].has_value() && dist_err_res.outputs[ed.value].error() == MathError::domain_error,
+                      t.expect(!dist_err_res.outputs[ed.value].has_value() && dist_err_res.outputs[ed.value] == std::unexpected(MathError::domain_error),
                                "D poisoned on real broker");
 
                       std::error_code ec;
@@ -1229,7 +1229,7 @@ auto main() -> int {
                   // Invalid config is rejected with domain_error before any broker is opened.
                   SgeeExecutorConfig bad_cfg;  // null registry + empty wal_dir + zero workers
                   auto bad_res = nimblecas::sgee_distributed_executor(bad_cfg);
-                  t.expect(!bad_res.has_value() && bad_res.error() == MathError::domain_error,
+                  t.expect(!bad_res.has_value() && bad_res == std::unexpected(MathError::domain_error),
                            "factory rejects invalid config with domain_error");
 
                   // Valid config: the factory opens its OWN broker on a unique WAL and reaps it on
@@ -1331,7 +1331,7 @@ auto main() -> int {
                       t.expect(sexec_res.has_value(), "factory builds the sleeper executor");
                       if (sexec_res.has_value()) {
                           const auto sr = (*sexec_res)->run(sg);
-                          t.expect(!sr.has_value() && sr.error() == MathError::distributed_error,
+                          t.expect(!sr.has_value() && sr == std::unexpected(MathError::distributed_error),
                                    "the sleeper run aborts on its deadline");
                           t.expect(count_wals() == 1, "exactly one WAL retained for post-mortem");
                       }

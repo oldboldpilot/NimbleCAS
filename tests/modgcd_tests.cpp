@@ -279,16 +279,16 @@ auto main() -> int {
             // 4. Malformed-bytes rejections
             // Short buffer
             std::vector<std::byte> short_buf(10, std::byte{0});
-            t.expect(decode_image_request(short_buf).error() == MathError::syntax_error,
+            t.expect(decode_image_request(short_buf) == std::unexpected(MathError::syntax_error),
                      "short request buffer rejected with syntax_error");
-            t.expect(decode_image_result(short_buf).error() == MathError::syntax_error,
+            t.expect(decode_image_result(short_buf) == std::unexpected(MathError::syntax_error),
                      "short result buffer rejected with syntax_error");
 
             // Bad magic in ImageRequest
             if (enc_req) {
                 auto corrupt = *enc_req;
                 corrupt[0] = std::byte{0xFF};
-                t.expect(decode_image_request(corrupt).error() == MathError::syntax_error,
+                t.expect(decode_image_request(corrupt) == std::unexpected(MathError::syntax_error),
                          "bad request magic rejected with syntax_error");
             }
 
@@ -296,7 +296,7 @@ auto main() -> int {
             if (enc_res) {
                 auto corrupt = *enc_res;
                 corrupt[0] = std::byte{0xFF};
-                t.expect(decode_image_result(corrupt).error() == MathError::syntax_error,
+                t.expect(decode_image_result(corrupt) == std::unexpected(MathError::syntax_error),
                          "bad result magic rejected with syntax_error");
             }
 
@@ -307,7 +307,7 @@ auto main() -> int {
                 for (int i = 0; i < 8; ++i) {
                     corrupt[20 + i] = std::byte{0xFF};
                 }
-                t.expect(decode_image_result(corrupt).error() == MathError::domain_error,
+                t.expect(decode_image_result(corrupt) == std::unexpected(MathError::domain_error),
                          "residue >= p rejected with domain_error");
             }
 
@@ -318,7 +318,7 @@ auto main() -> int {
             };
             auto enc_untrimmed = encode_image_result(untrimmed_res);
             if (enc_untrimmed) {
-                t.expect(decode_image_result(*enc_untrimmed).error() == MathError::domain_error,
+                t.expect(decode_image_result(*enc_untrimmed) == std::unexpected(MathError::domain_error),
                          "untrimmed top coefficient rejected with domain_error");
             }
 
@@ -331,7 +331,7 @@ auto main() -> int {
             };
             auto enc_bad_p = encode_image_request(req_bad_p);
             if (enc_bad_p) {
-                t.expect(decode_image_request(*enc_bad_p).error() == MathError::domain_error,
+                t.expect(decode_image_request(*enc_bad_p) == std::unexpected(MathError::domain_error),
                          "p out of (2^30, 2^31) range rejected with domain_error");
             }
         })
@@ -463,7 +463,7 @@ auto main() -> int {
 
             auto res_0 = modular_gcd(a, b, /*max_primes=*/0);
             t.expect(!res_0.has_value(), "budget = 0 fails");
-            t.expect(res_0.error() == MathError::not_converged,
+            t.expect(res_0 == std::unexpected(MathError::not_converged),
                      "budget = 0 returns MathError::not_converged");
 
             // A budget BELOW the Landau-Mignotte target is NOT by itself a failure, and
@@ -477,7 +477,7 @@ auto main() -> int {
                 expect_poly(t, *res_1, {5, 1, 2, 3},
                             "a verified single-prime lift is the exact gcd");
             } else {
-                t.expect(res_1.error() == MathError::not_converged,
+                t.expect(res_1 == std::unexpected(MathError::not_converged),
                          "an unverified budget-limited run returns not_converged");
             }
 
@@ -490,7 +490,7 @@ auto main() -> int {
 
             auto tight = modular_gcd(wide_a, wide_b, /*max_primes=*/1);
             t.expect(!tight.has_value(), "one prime cannot cover a coefficient above p/2");
-            t.expect(tight.error() == MathError::not_converged,
+            t.expect(tight == std::unexpected(MathError::not_converged),
                      "exhausting the budget unverified returns not_converged, never a candidate");
 
             auto ample = modular_gcd(wide_a, wide_b);

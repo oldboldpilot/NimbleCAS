@@ -85,19 +85,19 @@ auto main() -> int {
         .test("order_zero_factories_are_domain_errors",
               [&](TestContext& t) {
                   auto a = BigPowerSeries::from_coeffs({bri(1)}, 0);
-                  t.expect(!a.has_value() && a.error() == MathError::domain_error,
+                  t.expect(!a.has_value() && a == std::unexpected(MathError::domain_error),
                            "from_coeffs order 0 -> domain_error");
                   auto b = BigPowerSeries::constant(bri(1), 0);
-                  t.expect(!b.has_value() && b.error() == MathError::domain_error,
+                  t.expect(!b.has_value() && b == std::unexpected(MathError::domain_error),
                            "constant order 0 -> domain_error");
                   auto c = BigPowerSeries::variable(0);
-                  t.expect(!c.has_value() && c.error() == MathError::domain_error,
+                  t.expect(!c.has_value() && c == std::unexpected(MathError::domain_error),
                            "variable order 0 -> domain_error");
                   auto d = BigPowerSeries::zero(0);
-                  t.expect(!d.has_value() && d.error() == MathError::domain_error,
+                  t.expect(!d.has_value() && d == std::unexpected(MathError::domain_error),
                            "zero order 0 -> domain_error");
                   auto e = BigPowerSeries::one(0);
-                  t.expect(!e.has_value() && e.error() == MathError::domain_error,
+                  t.expect(!e.has_value() && e == std::unexpected(MathError::domain_error),
                            "one order 0 -> domain_error");
               })
         .test("from_coeffs_pads_and_truncates",
@@ -167,7 +167,7 @@ auto main() -> int {
                   auto b = bseries(t, {1, 1, 1}, 3, "order3");
                   auto product = a.multiply(b);
                   t.expect(!product.has_value() &&
-                               product.error() == MathError::domain_error,
+                               product == std::unexpected(MathError::domain_error),
                            "mismatched orders -> domain_error");
               })
         .test("add_and_subtract",
@@ -187,7 +187,7 @@ auto main() -> int {
                       t.expect_eq(diff->coefficient(2), bri(3), "diff c_2 = 3");
                   }
                   auto bad = a.add(bseries(t, {1}, 2, "wrong"));
-                  t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                            "add mismatched orders -> domain_error");
               })
         .test("scale_multiplies_every_coefficient",
@@ -223,7 +223,7 @@ auto main() -> int {
               [&](TestContext& t) {
                   auto s = bseries(t, {0, 1, 0}, 3, "x");
                   auto inv = s.inverse();
-                  t.expect(!inv.has_value() && inv.error() == MathError::domain_error,
+                  t.expect(!inv.has_value() && inv == std::unexpected(MathError::domain_error),
                            "inverse with c_0 = 0 -> domain_error");
               })
         .test("series_times_its_inverse_is_one",
@@ -333,7 +333,7 @@ auto main() -> int {
               [&](TestContext& t) {
                   auto s = bseries(t, {1, 1, 0}, 3, "1+x");
                   auto e = s.exp();
-                  t.expect(!e.has_value() && e.error() == MathError::domain_error,
+                  t.expect(!e.has_value() && e == std::unexpected(MathError::domain_error),
                            "exp with c_0 != 0 -> domain_error");
               })
         .test("log_of_one_plus_x_alternating",
@@ -363,7 +363,7 @@ auto main() -> int {
               [&](TestContext& t) {
                   auto s = bseries(t, {2, 1, 0}, 3, "2+x");
                   auto l = s.log();
-                  t.expect(!l.has_value() && l.error() == MathError::domain_error,
+                  t.expect(!l.has_value() && l == std::unexpected(MathError::domain_error),
                            "log with c_0 != 1 -> domain_error");
               })
         .test("exp_log_identity",
@@ -439,7 +439,7 @@ auto main() -> int {
                   auto f = bseries(t, {1, 1, 1}, 3, "f");
                   auto g = bseries(t, {1, 1, 0}, 3, "g_with_const");
                   auto comp = f.compose(g);
-                  t.expect(!comp.has_value() && comp.error() == MathError::domain_error,
+                  t.expect(!comp.has_value() && comp == std::unexpected(MathError::domain_error),
                            "compose with g_0 != 0 -> domain_error");
               })
         .test("compose_mismatched_order_is_domain_error",
@@ -447,7 +447,7 @@ auto main() -> int {
                   auto f = bseries(t, {1, 1}, 2, "f");
                   auto g = bseries(t, {0, 1, 0}, 3, "g");
                   auto comp = f.compose(g);
-                  t.expect(!comp.has_value() && comp.error() == MathError::domain_error,
+                  t.expect(!comp.has_value() && comp == std::unexpected(MathError::domain_error),
                            "compose mismatched orders -> domain_error");
               })
         .test("cross_check_low_order_matches_int64_powerseries",
@@ -509,7 +509,7 @@ auto main() -> int {
         .test("an_order_that_cannot_be_held",
               [](TestContext& t) {
                   const auto huge = std::size_t{1} << 40;
-                  t.expect(nimblecas::BigPowerSeries::zero(huge).error() == nimblecas::MathError::overflow,
+                  t.expect(nimblecas::BigPowerSeries::zero(huge) == std::unexpected(nimblecas::MathError::overflow),
                            "refused, not thrown");
               })
         .run();

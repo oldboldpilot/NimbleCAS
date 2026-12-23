@@ -142,15 +142,15 @@ auto main() -> int {
         }
         t.expect(taylor && sum == *taylor, "nilpotent agrees with matexp");
 
-        t.expect_eq(exponential_form(matrix({{0, 0, 2}, {1, 0, 0}, {0, 1, 0}})).error(),
-                    MathError::not_implemented, "cubic factor");
+        t.expect_eq(exponential_form(matrix({{0, 0, 2}, {1, 0, 0}, {0, 1, 0}})),
+                    std::unexpected(MathError::not_implemented), "cubic factor");
         // Found by fuzzing: a factorizer that searched divisors did not return on these.
         check_solves(t, matrix({{1, -3037000500}, {-4, -506166750}}), "large coefficients");
         t.expect_eq(exponential_form(matrix({{5, -10, -9, -7}, {-3, -6, -4, 211},
                                              {2, -25, 12, 2}, {1, 8, 0, 12}}))
-                        .error(),
-                    MathError::not_implemented, "irreducible quartic with large coefficients");
-        t.expect_eq(exponential_form(Matrix::zero(2, 3)).error(), MathError::domain_error,
+                        ,
+                    std::unexpected(MathError::not_implemented), "irreducible quartic with large coefficients");
+        t.expect_eq(exponential_form(Matrix::zero(2, 3)), std::unexpected(MathError::domain_error),
                     "not square");
     });
 
@@ -205,7 +205,7 @@ auto main() -> int {
             }
             t.expect(same, "agrees with the exponential form");
         }
-        t.expect_eq(primary_matrix_function(kRotation, exp_t).error(), MathError::not_implemented,
+        t.expect_eq(primary_matrix_function(kRotation, exp_t), std::unexpected(MathError::not_implemented),
                     "complex pair");
     });
 
@@ -235,7 +235,7 @@ auto main() -> int {
         t.expect(n && n->at(1) == *br(h, k).scale(*Rational::make(1, 2)) &&
                      n->at(2) == Matrix::zero(3, 3) && n->at(5) == Matrix::zero(3, 3),
                  "heisenberg");
-        t.expect_eq(bch_series(0).error(), MathError::domain_error, "degree 0");
+        t.expect_eq(bch_series(0), std::unexpected(MathError::domain_error), "degree 0");
     });
 
     suite.test("numeric exponential", [](TestContext& t) {
@@ -255,7 +255,7 @@ auto main() -> int {
                              {-2 * p + 3 * q, 1.5 * p - 1.5 * q, -4 * p + 4 * q, 3 * p - 2 * q},
                              1e-12),
                  "Moler and Van Loan's matrix");
-        t.expect_eq(expm_pade13(dense(1, {1000.0})).error(), MathError::overflow, "overflow");
+        t.expect_eq(expm_pade13(dense(1, {1000.0})), std::unexpected(MathError::overflow), "overflow");
 
         const ZMatrix v = dense(3, {1, -1, 2});
         const auto action = expm_action(a, v, 1.0);
@@ -328,15 +328,15 @@ auto main() -> int {
         // Outside the domain.
         const ZMatrix jordan = dense(2, {-1, 1, 0, -1});
         const ZMatrix hidden = dense(3, {-3, 1, 0, -4, 1, 0, 0, 0, 2});  // defective -1
-        t.expect_eq(principal_log(jordan).error(), MathError::domain_error, "log on the cut");
-        t.expect_eq(principal_sqrt(hidden).error(), MathError::domain_error,
+        t.expect_eq(principal_log(jordan), std::unexpected(MathError::domain_error), "log on the cut");
+        t.expect_eq(principal_sqrt(hidden), std::unexpected(MathError::domain_error),
                     "sqrt of a defective negative eigenvalue");
-        t.expect_eq(principal_sqrt(dense(2, {0, 1, 0, 0})).error(), MathError::domain_error,
+        t.expect_eq(principal_sqrt(dense(2, {0, 1, 0, 0})), std::unexpected(MathError::domain_error),
                     "nilpotent has no square root");
-        t.expect_eq(principal_log(dense(2, {1, 1, 1, 1})).error(), MathError::domain_error,
+        t.expect_eq(principal_log(dense(2, {1, 1, 1, 1})), std::unexpected(MathError::domain_error),
                     "singular");
-        t.expect_eq(matrix_sign(kRotation.rows() == 2 ? dense(2, {0, 1, -1, 0}) : jordan).error(),
-                    MathError::domain_error, "sign on the axis");
+        t.expect_eq(matrix_sign(kRotation.rows() == 2 ? dense(2, {0, 1, -1, 0}) : jordan),
+                    std::unexpected(MathError::domain_error), "sign on the axis");
         // Distinct eigenvalues -1 +- i/100 are off the cut.
         const ZMatrix pair = dense(2, {-1, 0.01, -0.01, -1});
         const auto pr = principal_sqrt(pair);
@@ -357,7 +357,7 @@ auto main() -> int {
         const auto h = hermitian_eigen(dense(2, {2, 1, 1, 2}));
         t.expect(h && std::abs(h->values.at(0) - 1) < 1e-15 && std::abs(h->values.at(1) - 3) < 1e-15,
                  "eigenvalues");
-        t.expect_eq(hermitian_eigen(dense(2, {1, 2, 0, 1})).error(), MathError::domain_error,
+        t.expect_eq(hermitian_eigen(dense(2, {1, 2, 0, 1})), std::unexpected(MathError::domain_error),
                     "not Hermitian");
     });
 
@@ -446,7 +446,7 @@ auto main() -> int {
                                     99,    850,  -490, -191, -66,  -26,   -1990, 1136, 432,
                                     155,   62,   462,  -266, -104, -34,   -15});
         const auto sign = matrix_sign(a);
-        t.expect(!sign && sign.error() == MathError::domain_error, "sign");
+        t.expect(!sign && sign == std::unexpected(MathError::domain_error), "sign");
     });
 
     suite.test("magnus", [](TestContext& t) {
@@ -464,7 +464,7 @@ auto main() -> int {
         const double r6 = error(4, 6) / error(8, 6);
         t.expect(r4 > 12 && r4 < 20, "order 4");
         t.expect(r6 > 48 && r6 < 80, "order 6");
-        t.expect_eq(magnus_propagator(a, 0.0, 1.0, 4, 5).error(), MathError::domain_error, "order 5");
+        t.expect_eq(magnus_propagator(a, 0.0, 1.0, 4, 5), std::unexpected(MathError::domain_error), "order 5");
     });
 
     return suite.run();

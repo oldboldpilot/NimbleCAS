@@ -74,7 +74,7 @@ auto main() -> int {
                   c.expect(b && b->quotients == Polys{x + one, x} && b->remainder == k(2) * x + one,
                            "(y^2-1, xy-1)");
                   const auto zero = divide(f, {MvPoly::zero()}, lex2);
-                  c.expect(!zero && zero.error() == MathError::division_by_zero, "zero divisor");
+                  c.expect(!zero && zero == std::unexpected(MathError::division_by_zero), "zero divisor");
                   const auto s = s_polynomial(x.pow(3) * y.pow(2) - x.pow(2) * y.pow(3) + x,
                                               k(3) * x.pow(4) * y + y.pow(2),
                                               MonomialOrder::grlex(xy));
@@ -100,7 +100,7 @@ auto main() -> int {
                   const auto spent = groebner_basis(
                       {x.pow(3) - k(2) * x * y, x.pow(2) * y - k(2) * y.pow(2) + x}, lex2,
                       Limits{5});
-                  c.expect(!spent && spent.error() == MathError::not_converged, "budget");
+                  c.expect(!spent && spent == std::unexpected(MathError::not_converged), "budget");
                   c.expect(!groebner_basis({z}, lex2), "foreign variable");
                   c.expect(!groebner_basis({x}, MonomialOrder::lex({"x", "x"})), "repeated name");
               })

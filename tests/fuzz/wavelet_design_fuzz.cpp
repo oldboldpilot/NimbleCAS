@@ -80,7 +80,7 @@ auto spline_pairs_reconstruct_and_lift(std::size_t n, std::size_t extra, const R
     even.resize(x.size() + x.size() % 2, 0.5);
     const auto bands = lifting_analysis(*scheme, even);
     // Whatever is returned is accurate; short pairs must be returned.
-    if (!bands && bands.error() == MathError::inexact && n + dual > 8) {
+    if (!bands && bands == std::unexpected(MathError::inexact) && n + dual > 8) {
         return fuzz::skip();  // refused, as documented for long pairs
     }
     if (!bands) {
@@ -109,7 +109,7 @@ auto spline_pairs_reconstruct_and_lift(std::size_t n, std::size_t extra, const R
         return v;
     }
     const auto back = lifting_synthesis(*scheme, *bands);
-    if (!back && back.error() == MathError::inexact && n + dual > 8) {
+    if (!back && back == std::unexpected(MathError::inexact) && n + dual > 8) {
         return fuzz::pass();
     }
     return back ? near(*back, even, 1e-5 * (std::sqrt(energy(even)) + 1.0))

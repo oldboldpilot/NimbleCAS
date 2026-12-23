@@ -225,7 +225,7 @@ auto budget_is_honest(const Shape& s, std::int64_t budget) -> fuzz::Verdict {
     options.node_budget = static_cast<std::uint64_t>(budget);
     const auto r = iterative_deepening_search(rules(s), kStart, options);
     if (!r) {
-        return holds(r.error() == MathError::not_converged && budget == 0, "an unexpected error");
+        return holds(r == std::unexpected(MathError::not_converged) && budget == 0, "an unexpected error");
     }
     return holds(r->value == reference(s, kStart, static_cast<std::int64_t>(r->depth), 0),
                  "not the value at the reported depth");
@@ -297,7 +297,7 @@ auto tree_statistics(const Shape& s, std::int64_t style) -> fuzz::Verdict {
     const auto options = tree_options(s, style);
     const auto r = monte_carlo_tree_search(rules(s), kStart, options);
     if (outcome_at(s, kStart) || turn_at(s, kStart) == PlayerTurn::chance) {
-        return holds(!r && r.error() == MathError::domain_error, "nothing to choose");
+        return holds(!r && r == std::unexpected(MathError::domain_error), "nothing to choose");
     }
     if (!r) {
         return "failed";

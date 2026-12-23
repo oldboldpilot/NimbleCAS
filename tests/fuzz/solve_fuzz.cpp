@@ -74,7 +74,7 @@ auto value(const Expr& e) -> std::optional<Complex> {
 auto rebuilds(const RationalPoly& p, const Result<std::vector<Root>>& roots) -> fuzz::Verdict {
     if (!roots) {
         if (p.is_zero()) {
-            return roots.error() == MathError::domain_error ? fuzz::pass()
+            return roots == std::unexpected(MathError::domain_error) ? fuzz::pass()
                                                             : fuzz::Verdict{"zero polynomial"};
         }
         return fuzz::skip();

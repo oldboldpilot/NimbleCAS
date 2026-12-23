@@ -105,14 +105,14 @@ auto main() -> int {
               [](TestContext& t) {
                   // empty data -> domain_error
                   const std::vector<Rational> empty;
-                  t.expect(nimblecas::mean(std::span<const Rational>{empty}).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::mean(std::span<const Rational>{empty}) ==
+                               std::unexpected(MathError::domain_error),
                            "mean of empty data is domain_error");
 
                   // sample variance of a single point -> domain_error (needs n >= 2)
                   const auto one_point = ints({5});
-                  t.expect(nimblecas::variance(std::span<const Rational>{one_point}, true).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::variance(std::span<const Rational>{one_point}, true) ==
+                               std::unexpected(MathError::domain_error),
                            "sample variance of a single point is domain_error");
                   // population variance of a single point is well-defined (0)
                   t.expect(nimblecas::variance(std::span<const Rational>{one_point}, false).value() ==
@@ -124,20 +124,20 @@ auto main() -> int {
                   const auto b = ints({1, 2});
                   const std::vector<std::span<const Rational>> ragged{std::span<const Rational>{a},
                                                                 std::span<const Rational>{b}};
-                  t.expect(nimblecas::covariance_matrix(ragged, true).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::covariance_matrix(ragged, true) ==
+                               std::unexpected(MathError::domain_error),
                            "ragged variables are domain_error");
 
                   // mismatched covariance lengths -> domain_error
                   t.expect(nimblecas::covariance(std::span<const Rational>{a},
                                                  std::span<const Rational>{b}, true)
-                                   .error() == MathError::domain_error,
+                                    == std::unexpected(MathError::domain_error),
                            "covariance of unequal-length inputs is domain_error");
 
                   // empty variable list -> domain_error
                   const std::vector<std::span<const Rational>> no_vars;
-                  t.expect(nimblecas::covariance_matrix(no_vars, true).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::covariance_matrix(no_vars, true) ==
+                               std::unexpected(MathError::domain_error),
                            "empty variable list is domain_error");
               })
         .test("weighted_mean_basic",
@@ -160,14 +160,14 @@ auto main() -> int {
                   const auto short_w = ints({1, 2});
                   t.expect(nimblecas::weighted_mean(std::span<const Rational>{data},
                                                     std::span<const Rational>{short_w})
-                                   .error() == MathError::domain_error,
+                                    == std::unexpected(MathError::domain_error),
                            "weighted_mean length mismatch is domain_error");
                   // zero total weight -> domain_error
                   const auto zsum = std::vector<Rational>{rat(1, 1), rat(-1, 1)};
                   const auto zdata = ints({5, 7});
                   t.expect(nimblecas::weighted_mean(std::span<const Rational>{zdata},
                                                     std::span<const Rational>{zsum})
-                                   .error() == MathError::domain_error,
+                                    == std::unexpected(MathError::domain_error),
                            "weighted_mean zero total weight is domain_error");
               })
         .test("moments",
@@ -194,8 +194,8 @@ auto main() -> int {
                            "central_moment k=1 = 0");
                   // empty -> domain_error
                   const std::vector<Rational> empty;
-                  t.expect(nimblecas::raw_moment(std::span<const Rational>{empty}, 2).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::raw_moment(std::span<const Rational>{empty}, 2) ==
+                               std::unexpected(MathError::domain_error),
                            "raw_moment of empty is domain_error");
               })
         .test("excess_kurtosis_and_skewness_squared",
@@ -219,12 +219,12 @@ auto main() -> int {
                   t.expect(m3.numerator() > 0, "central_moment k=3 > 0 => positive skew");
                   // constant data -> zero variance -> domain_error
                   const auto constant = ints({4, 4, 4});
-                  t.expect(nimblecas::excess_kurtosis(std::span<const Rational>{constant}).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::excess_kurtosis(std::span<const Rational>{constant}) ==
+                               std::unexpected(MathError::domain_error),
                            "excess_kurtosis of constant data is domain_error");
                   t.expect(
-                      nimblecas::skewness_squared(std::span<const Rational>{constant}).error() ==
-                          MathError::domain_error,
+                      nimblecas::skewness_squared(std::span<const Rational>{constant}) ==
+                          std::unexpected(MathError::domain_error),
                       "skewness_squared of constant data is domain_error");
               })
         .test("median",
@@ -244,8 +244,8 @@ auto main() -> int {
                                Rational::from_int(2),
                            "median {3,1,2} = 2 (sorted internally)");
                   const std::vector<Rational> empty;
-                  t.expect(nimblecas::median(std::span<const Rational>{empty}).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::median(std::span<const Rational>{empty}) ==
+                               std::unexpected(MathError::domain_error),
                            "median of empty is domain_error");
               })
         .test("quantile_range_iqr",
@@ -279,12 +279,12 @@ auto main() -> int {
                   t.expect(nimblecas::iqr(std::span<const Rational>{data}).value() == rat(3, 2),
                            "iqr {1,2,3,4} = 3/2");
                   // p out of [0,1] -> domain_error
-                  t.expect(nimblecas::quantile(std::span<const Rational>{data}, rat(3, 2)).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::quantile(std::span<const Rational>{data}, rat(3, 2)) ==
+                               std::unexpected(MathError::domain_error),
                            "quantile p>1 is domain_error");
                   t.expect(
-                      nimblecas::quantile(std::span<const Rational>{data}, rat(-1, 2)).error() ==
-                          MathError::domain_error,
+                      nimblecas::quantile(std::span<const Rational>{data}, rat(-1, 2)) ==
+                          std::unexpected(MathError::domain_error),
                       "quantile p<0 is domain_error");
               })
         .test("mode",
@@ -307,8 +307,8 @@ auto main() -> int {
                                tms[1] == Rational::from_int(2),
                            "modes of tie = {1,2} ascending");
                   const std::vector<Rational> empty;
-                  t.expect(nimblecas::mode(std::span<const Rational>{empty}).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::mode(std::span<const Rational>{empty}) ==
+                               std::unexpected(MathError::domain_error),
                            "mode of empty is domain_error");
               })
         .test("pearson_correlation_squared",
@@ -336,7 +336,7 @@ auto main() -> int {
                   const auto flat = ints({5, 5, 5});
                   t.expect(nimblecas::pearson_correlation_squared(std::span<const Rational>{x},
                                                                   std::span<const Rational>{flat})
-                                   .error() == MathError::domain_error,
+                                    == std::unexpected(MathError::domain_error),
                            "r^2 with a zero-variance variable is domain_error");
               })
         .test("coefficient_of_variation_squared",
@@ -356,7 +356,7 @@ auto main() -> int {
                   const auto zmean = std::vector<Rational>{rat(-1, 1), rat(1, 1)};
                   t.expect(nimblecas::coefficient_of_variation_squared(
                                std::span<const Rational>{zmean}, true)
-                                   .error() == MathError::domain_error,
+                                    == std::unexpected(MathError::domain_error),
                            "cv^2 with zero mean is domain_error");
               })
         .run();

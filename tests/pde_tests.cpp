@@ -180,21 +180,21 @@ auto main() -> int {
                   // order 0 is a domain_error.
                   auto bad = nimblecas::solve_evolution_pde(l, ipoly({0, 0, 1}), 0);
                   t.expect(!bad.has_value(), "order 0 fails");
-                  t.expect(bad.error() == MathError::domain_error, "order 0 is domain_error");
+                  t.expect(bad == std::unexpected(MathError::domain_error), "order 0 is domain_error");
                   // an empty operator is a domain_error.
                   auto bad2 = nimblecas::solve_evolution_pde(nimblecas::SpatialOperator{},
                                                              ipoly({1}), 2);
-                  t.expect(bad2.error() == MathError::domain_error, "empty operator is domain_error");
+                  t.expect(bad2 == std::unexpected(MathError::domain_error), "empty operator is domain_error");
                   // evaluate on an empty coefficient list is a domain_error.
                   auto bad3 = nimblecas::evaluate({}, Rational::from_int(1), Rational::from_int(1));
-                  t.expect(bad3.error() == MathError::domain_error, "empty evaluate is domain_error");
+                  t.expect(bad3 == std::unexpected(MathError::domain_error), "empty evaluate is domain_error");
                   // an error raised by L propagates through solve_evolution_pde.
                   const nimblecas::SpatialOperator failing =
                       [](const RationalPoly&) -> nimblecas::Result<RationalPoly> {
                       return nimblecas::make_error<RationalPoly>(MathError::overflow);
                   };
                   auto bad4 = nimblecas::solve_evolution_pde(failing, ipoly({1}), 2);
-                  t.expect(bad4.error() == MathError::overflow, "L error propagates");
+                  t.expect(bad4 == std::unexpected(MathError::overflow), "L error propagates");
               })
         // ---- Nonlinear evolution: Adomian / Cauchy-Kovalevskaya time series ----
         .test("reaction_u2_constant_geometric",
@@ -256,12 +256,12 @@ auto main() -> int {
                   // order 0 is a domain_error.
                   auto bad = nimblecas::reaction_diffusion_quadratic(Rational::from_int(1),
                                                                      ipoly({0, 1}), 0);
-                  t.expect(bad.error() == MathError::domain_error, "order 0 is domain_error");
+                  t.expect(bad == std::unexpected(MathError::domain_error), "order 0 is domain_error");
                   // a null nonlinear term is a domain_error.
                   auto bad2 = nimblecas::solve_nonlinear_evolution_pde(
                       nimblecas::heat_operator(Rational::from_int(1)),
                       nimblecas::TimeSeriesOperator{}, ipoly({0, 1}), 3);
-                  t.expect(bad2.error() == MathError::domain_error, "null nonlinear is domain_error");
+                  t.expect(bad2 == std::unexpected(MathError::domain_error), "null nonlinear is domain_error");
                   // an error raised by N propagates.
                   const nimblecas::TimeSeriesOperator failing =
                       [](const std::vector<RationalPoly>&)
@@ -270,7 +270,7 @@ auto main() -> int {
                   };
                   auto bad3 = nimblecas::solve_nonlinear_evolution_pde(
                       nimblecas::SpatialOperator{}, failing, ipoly({0, 1}), 3);
-                  t.expect(bad3.error() == MathError::overflow, "N error propagates");
+                  t.expect(bad3 == std::unexpected(MathError::overflow), "N error propagates");
               })
         // ---- Boundary-value / steady-state: exact 1-D Poisson over Q ----
         .test("poisson_uxx_2_zero_dirichlet",
@@ -313,7 +313,7 @@ auto main() -> int {
                                                              Rational::from_int(1),
                                                              Rational::from_int(0));
                   t.expect(!bad.has_value(), "a == b fails");
-                  t.expect(bad.error() == MathError::domain_error, "degenerate interval is domain_error");
+                  t.expect(bad == std::unexpected(MathError::domain_error), "degenerate interval is domain_error");
               })
         // ---- Wave equation: second-order-in-time linear evolution ----
         .test("wave_x2_speed_one_static",
@@ -367,11 +367,11 @@ auto main() -> int {
                   // order 0 cannot carry the second datum psi => domain_error.
                   auto bad = nimblecas::wave_equation(Rational::from_int(1), ipoly({0, 0, 1}),
                                                       RationalPoly{}, 0);
-                  t.expect(bad.error() == MathError::domain_error, "order 0 is domain_error");
+                  t.expect(bad == std::unexpected(MathError::domain_error), "order 0 is domain_error");
                   // empty operator => domain_error.
                   auto bad2 = nimblecas::solve_wave_pde(nimblecas::SpatialOperator{}, ipoly({1}),
                                                         RationalPoly{}, 2);
-                  t.expect(bad2.error() == MathError::domain_error, "empty operator is domain_error");
+                  t.expect(bad2 == std::unexpected(MathError::domain_error), "empty operator is domain_error");
               })
         // ---- KdV: nonlinear dispersive evolution (u u_x + u_xxx) ----
         .test("kdv_x3_datum_hand_series",
@@ -402,7 +402,7 @@ auto main() -> int {
         .test("kdv_error_path",
               [](TestContext& t) {
                   auto bad = nimblecas::kdv(ipoly({0, 0, 0, 1}), 0);
-                  t.expect(bad.error() == MathError::domain_error, "order 0 is domain_error");
+                  t.expect(bad == std::unexpected(MathError::domain_error), "order 0 is domain_error");
               })
         // ---- Schrodinger: exact Gaussian-rational time series ----
         .test("schrodinger_free_x2_terminates",
@@ -453,7 +453,7 @@ auto main() -> int {
         .test("schrodinger_error_path",
               [](TestContext& t) {
                   auto bad = nimblecas::schrodinger_free_particle(ipoly({0, 0, 1}), 0);
-                  t.expect(bad.error() == MathError::domain_error, "order 0 is domain_error");
+                  t.expect(bad == std::unexpected(MathError::domain_error), "order 0 is domain_error");
               })
         .test("poisson_robin_1d_exact_and_neumann_guard",
               [](TestContext& t) {
@@ -469,7 +469,7 @@ auto main() -> int {
                   auto sing = nimblecas::solve_poisson_robin_1d(
                       ipoly({2}), rat(0, 1), rat(0, 1), rat(1, 1), rat(1, 1),
                       rat(1, 1), rat(0, 1), rat(1, 1), rat(3, 1));
-                  t.expect(!sing.has_value() && sing.error() == MathError::domain_error,
+                  t.expect(!sing.has_value() && sing == std::unexpected(MathError::domain_error),
                            "pure Neumann singular matrix rejected");
               })
         .test("fisher_kpp_exact_series",

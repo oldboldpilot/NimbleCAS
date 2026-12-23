@@ -142,14 +142,14 @@ auto main() -> int {
               [](TestContext& t) {
                   const std::vector<Rational> empty;
                   const std::span<const Rational> s{empty};
-                  t.expect(nimblecas::characteristic_polynomial(s).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::characteristic_polynomial(s) ==
+                               std::unexpected(MathError::domain_error),
                            "empty coeffs -> domain_error (polynomial)");
-                  t.expect(nimblecas::characteristic_roots(s).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::characteristic_roots(s) ==
+                               std::unexpected(MathError::domain_error),
                            "empty coeffs -> domain_error (roots)");
-                  t.expect(nimblecas::all_roots_rational(s).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::all_roots_rational(s) ==
+                               std::unexpected(MathError::domain_error),
                            "empty coeffs -> domain_error (all_roots_rational)");
               })
         .test("closed_form_distinct_roots",
@@ -197,20 +197,20 @@ auto main() -> int {
                   // Fibonacci x^2 - x - 1 does not split over Q: no rational closed form.
                   const auto c = coeffs({1, 1});
                   const auto init = coeffs({0, 1});
-                  t.expect(nimblecas::closed_form(c, init).error() ==
-                               MathError::not_implemented,
+                  t.expect(nimblecas::closed_form(c, init) ==
+                               std::unexpected(MathError::not_implemented),
                            "irrational roots -> not_implemented (no wrong closed form)");
               })
         .test("closed_form_length_mismatch_is_domain_error",
               [](TestContext& t) {
                   const auto c = coeffs({5, -6});
                   const auto init = coeffs({1});  // needs 2 initial conditions
-                  t.expect(nimblecas::closed_form(c, init).error() == MathError::domain_error,
+                  t.expect(nimblecas::closed_form(c, init) == std::unexpected(MathError::domain_error),
                            "wrong number of initial conditions -> domain_error");
                   const std::vector<Rational> none;
                   t.expect(nimblecas::closed_form(std::span<const Rational>{},
                                                   std::span<const Rational>{none})
-                                   .error() == MathError::domain_error,
+                                    == std::unexpected(MathError::domain_error),
                            "empty coeffs -> domain_error");
               })
         .test("generating_function_fibonacci",
@@ -239,13 +239,13 @@ auto main() -> int {
               [](TestContext& t) {
                   const auto c = coeffs({5, -6});
                   const auto init = coeffs({1});
-                  t.expect(nimblecas::generating_function(c, init).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::generating_function(c, init) ==
+                               std::unexpected(MathError::domain_error),
                            "mismatched initial length -> domain_error");
                   const std::vector<Rational> none;
                   t.expect(nimblecas::generating_function(std::span<const Rational>{},
                                                           std::span<const Rational>{none})
-                                   .error() == MathError::domain_error,
+                                    == std::unexpected(MathError::domain_error),
                            "empty coeffs -> domain_error");
               })
         .run();

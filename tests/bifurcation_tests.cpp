@@ -244,8 +244,8 @@ auto periodic(TestContext& t) -> void {
 
 auto errors(TestContext& t) -> void {
     const SymbolicSystem f = scalar(add({p(), neg(pw(x(), 2))}));
-    t.expect(analyze_bifurcation(f, Vec{0, 0}, Vec{0}, 0).error() == MathError::domain_error, "size");
-    t.expect(analyze_bifurcation(f, Vec{0}, Vec{0}, 1).error() == MathError::domain_error, "parameter index");
+    t.expect(analyze_bifurcation(f, Vec{0, 0}, Vec{0}, 0) == std::unexpected(MathError::domain_error), "size");
+    t.expect(analyze_bifurcation(f, Vec{0}, Vec{0}, 1) == std::unexpected(MathError::domain_error), "parameter index");
     t.expect(!continue_equilibria(f, Vec{0}, Vec{-1}, 0), "no equilibrium near");
     t.expect(!continue_equilibria(f, Vec{1}, Vec{1}, 0, {.step = 0.0}), "step");
 }

@@ -248,7 +248,7 @@ auto gsvd(const Entries& v) -> fuzz::Verdict {
     }
     const auto f = generalized_svd(a, b);
     if (!f) {
-        return holds(f.error() == MathError::domain_error, "refused");
+        return holds(f == std::unexpected(MathError::domain_error), "refused");
     }
     return holds(unitary(f->u) && unitary(f->v) && close(f->u.times(diag(f->c)).times(f->x), a) &&
                      close(f->v.times(diag(f->s)).times(f->x), b) &&

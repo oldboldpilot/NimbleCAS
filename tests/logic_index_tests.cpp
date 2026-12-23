@@ -202,7 +202,7 @@ auto main() -> int {
             const auto r = index_probe_batch(ck, gk, too_small);
             t.expect(!r.has_value(), "an undersized output is an error");
             if (!r) {
-                t.expect(r.error() == MathError::domain_error, "and the error is domain_error");
+                t.expect(r == std::unexpected(MathError::domain_error), "and the error is domain_error");
             }
         })
         .test("empty_inputs_are_a_no_op_not_an_error", [](TestContext& t) {

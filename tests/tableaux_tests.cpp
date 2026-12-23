@@ -34,9 +34,9 @@ auto main() -> int {
                                is(count_standard({5, 4, 3, 2, 1}), "292864") &&
                                is(count_standard({6, 5, 4, 3, 2, 1}), "1100742656"), "staircases");
                   t.expect(is(count_standard({10, 10}), "16796"), "two rows: a Catalan number");
-                  t.expect(count_standard({1, 2}).error() == MathError::domain_error &&
-                               count_standard({2, 0}).error() == MathError::domain_error, "not a shape");
-                  t.expect(count_standard({5001}).error() == MathError::overflow, "limit");
+                  t.expect(count_standard({1, 2}) == std::unexpected(MathError::domain_error) &&
+                               count_standard({2, 0}) == std::unexpected(MathError::domain_error), "not a shape");
+                  t.expect(count_standard({5001}) == std::unexpected(MathError::overflow), "limit");
               })
         .test("semistandard tableaux",
               [](TestContext& t) {
@@ -107,7 +107,7 @@ auto main() -> int {
                   t.expect(standard_tableaux({2, 2}).value() ==
                                std::vector<Tableau>{{{1, 2}, {3, 4}}, {{1, 3}, {2, 4}}}, "2 2");
                   t.expect(standard_tableaux({}).value() == std::vector<Tableau>{{}}, "the empty one");
-                  t.expect(standard_tableaux({6, 5, 4, 3, 2, 1}).error() == MathError::overflow, "too many");
+                  t.expect(standard_tableaux({6, 5, 4, 3, 2, 1}) == std::unexpected(MathError::overflow), "too many");
                   // 8000 draws of the 16 tableaux of shape 3 2 1: each about 500 times, sigma 22.
                   std::map<Tableau, int> seen;
                   for (std::uint64_t seed = 0; seed < 8000; ++seed) {

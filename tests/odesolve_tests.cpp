@@ -956,7 +956,7 @@ auto boundary_values(TestContext& t) -> void {
         return {};
     };
     const auto no = solve_bvp_collocation(none, zero, 0.0, 1.0, flat);
-    t.expect(!no && no.error() == MathError::not_converged, "no solution is not_converged");
+    t.expect(!no && no == std::unexpected(MathError::not_converged), "no solution is not_converged");
     t.expect(!solve_bvp_shooting(none, zero, 0.0, 1.0, std::vector{0.0, 0.0}), "and so by shooting");
     t.expect(!solve_bvp_collocation(oscillator, ends, 1.0, 0.0, flat), "a must be below b");
 }

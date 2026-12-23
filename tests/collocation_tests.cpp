@@ -389,7 +389,7 @@ auto refusals(TestContext& t) -> void {
     t.expect(!solve_collocation(neumann, 16), "singular");
     // A step is not resolved by any degree.
     const auto step = fit_chebyshev([](double x) { return x < 0.1 ? 0.0 : 1.0; }, -1.0, 1.0);
-    t.expect(!step && step.error() == MathError::not_converged, "a jump does not converge");
+    t.expect(!step && step == std::unexpected(MathError::not_converged), "a jump does not converge");
     const auto smooth = fit_chebyshev([](double x) { return std::exp(x); }, -1.0, 1.0);
     t.expect(smooth && smooth->coefficients.size() < 20, "a smooth function needs few terms");
 }

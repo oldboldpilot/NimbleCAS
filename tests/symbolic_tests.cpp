@@ -44,12 +44,12 @@ auto main() -> int {
                            "1/-2 canonicalises to -1/2");
                   auto bad = Expr::rational(1, 0);
                   t.expect(!bad.has_value(), "zero denominator is rejected");
-                  t.expect(bad.error() == nimblecas::MathError::division_by_zero,
+                  t.expect(bad == std::unexpected(nimblecas::MathError::division_by_zero),
                            "zero denominator yields division_by_zero");
                   // INT64_MIN would overflow on negation / inside gcd
                   auto overflow = Expr::rational(std::numeric_limits<std::int64_t>::min(), -1);
                   t.expect(!overflow.has_value(), "INT64_MIN/-1 is rejected");
-                  t.expect(overflow.error() == nimblecas::MathError::overflow,
+                  t.expect(overflow == std::unexpected(nimblecas::MathError::overflow),
                            "INT64_MIN yields overflow");
               })
         .test("hash_matches_equality",

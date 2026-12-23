@@ -265,21 +265,21 @@ auto main() -> int {
 
                   // A singular matrix has no inverse -> domain_error.
                   auto singular = bmat({{1, 2}, {2, 4}});  // det 0
-                  t.expect(nimblecas::inverse(singular).error() == MathError::domain_error,
+                  t.expect(nimblecas::inverse(singular) == std::unexpected(MathError::domain_error),
                            "singular inverse -> domain_error");
               })
         .test("non_square_domain_errors",
               [](TestContext& t) {
                   auto wide = bmat({{1, 2, 3}, {4, 5, 6}});
-                  t.expect(nimblecas::characteristic_polynomial(wide).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::characteristic_polynomial(wide) ==
+                               std::unexpected(MathError::domain_error),
                            "non-square charpoly -> domain_error");
-                  t.expect(nimblecas::determinant(wide).error() == MathError::domain_error,
+                  t.expect(nimblecas::determinant(wide) == std::unexpected(MathError::domain_error),
                            "non-square determinant -> domain_error");
-                  t.expect(nimblecas::inverse(wide).error() == MathError::domain_error,
+                  t.expect(nimblecas::inverse(wide) == std::unexpected(MathError::domain_error),
                            "non-square inverse -> domain_error");
-                  t.expect(nimblecas::rational_eigenvalues(wide).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::rational_eigenvalues(wide) ==
+                               std::unexpected(MathError::domain_error),
                            "non-square rational_eigenvalues -> domain_error");
               })
         .test("honesty_mixed_spectrum_partial_detection",

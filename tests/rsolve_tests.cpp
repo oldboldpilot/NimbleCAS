@@ -149,7 +149,7 @@ auto main() -> int {
                   const auto r = recurrence({3, 0}, {7, 2});
                   const auto closed = solve_linear_recurrence(r);
                   t.expect(closed && closed->valid_from == 1, "valid_from");
-                  t.expect(closed && closed->value(0).error() == MathError::domain_error,
+                  t.expect(closed && closed->value(0) == std::unexpected(MathError::domain_error),
                            "below valid_from");
                   check(t, r,
                         [](std::int64_t n) {
@@ -162,15 +162,15 @@ auto main() -> int {
                   // x^3 - x - 1 is irreducible: no closed form here, but the terms are exact
                   // (Perrin, OEIS A001608: a_10 = 17).
                   const auto perrin = recurrence({0, 1, 1}, {3, 0, 2});
-                  t.expect(solve_linear_recurrence(perrin).error() == MathError::not_implemented,
+                  t.expect(solve_linear_recurrence(perrin) == std::unexpected(MathError::not_implemented),
                            "cubic factor");
                   const auto a10 = linear_nth_term(perrin, 10);
                   t.expect(a10 && *a10 == q(17), "Perrin a_10");
-                  t.expect(linear_nth_term(perrin, -1).error() == MathError::domain_error, "n < 0");
-                  t.expect(linear_nth_term(perrin, 100001).error() == MathError::not_implemented,
+                  t.expect(linear_nth_term(perrin, -1) == std::unexpected(MathError::domain_error), "n < 0");
+                  t.expect(linear_nth_term(perrin, 100001) == std::unexpected(MathError::not_implemented),
                            "n too large");
-                  t.expect(linear_iterate(recurrence({1}, {1, 2}), 3).error() ==
-                               MathError::domain_error,
+                  t.expect(linear_iterate(recurrence({1}, {1, 2}), 3) ==
+                               std::unexpected(MathError::domain_error),
                            "initial size");
               })
         .test("size_limits",
@@ -180,10 +180,10 @@ auto main() -> int {
                   for (auto& c : r.coefficients) {
                       c = BigRational::from_string("1/123456789012345678901").value();
                   }
-                  t.expect(linear_iterate(r, 200).error() == MathError::not_implemented,
+                  t.expect(linear_iterate(r, 200) == std::unexpected(MathError::not_implemented),
                            "fraction iteration");
-                  t.expect(spectral_factors(poly({148071233680000, 5, 20, 18286431, 1})).error() ==
-                               MathError::not_implemented,
+                  t.expect(spectral_factors(poly({148071233680000, 5, 20, 18286431, 1})) ==
+                               std::unexpected(MathError::not_implemented),
                            "large coefficients");
                   // (x^2 + x + 1)^2 (x^2 - 3)(2x - 5): found without a general factorization.
                   const auto p = poly({1, 1, 1})
@@ -192,8 +192,8 @@ auto main() -> int {
                                      .multiply(poly({-5, 2}));
                   const auto f = spectral_factors(p);
                   t.expect(f && f->size() == 3, "linear and quadratic factors");
-                  t.expect(spectral_factors(poly({1, 0, 0, 0, 1})).error() ==
-                               MathError::not_implemented,
+                  t.expect(spectral_factors(poly({1, 0, 0, 0, 1})) ==
+                               std::unexpected(MathError::not_implemented),
                            "x^4 + 1");
               })
         .test("first_order",
@@ -207,10 +207,10 @@ auto main() -> int {
                       const auto a = s->term(n++);
                       t.expect(a && *a == q(want), std::format("a({})", n - 1));
                   }
-                  t.expect(s->term(-1).error() == MathError::domain_error, "before start");
+                  t.expect(s->term(-1) == std::unexpected(MathError::domain_error), "before start");
                   t.expect(solve_first_order(
                                {poly({1}), poly({-3, 1}), poly({1}), poly({1}), 0, q(1)})
-                                   .error() == MathError::domain_error,
+                                    == std::unexpected(MathError::domain_error),
                            "pole at n = 3");
               })
         .test("system",
@@ -224,8 +224,8 @@ auto main() -> int {
                   const auto half = BigMatrix::from_rows({{q(1, 2)}}).value();
                   const auto y = linear_system_term(half, std::vector{q(1)}, std::vector{q(0)}, 10);
                   t.expect(y && y->at(0) == q(1023, 512), "affine");
-                  t.expect(linear_system_term(a, std::vector{q(0)}, initial, 1).error() ==
-                               MathError::domain_error,
+                  t.expect(linear_system_term(a, std::vector{q(0)}, initial, 1) ==
+                               std::unexpected(MathError::domain_error),
                            "shape");
               })
         .test("master_theorem",
@@ -248,11 +248,11 @@ auto main() -> int {
                       t.expect(v && std::abs(*v - x.theta) <= 1e-9 * x.theta,
                                std::format("T = {} T(n/{}) + n^{} log^{}", x.a, x.b, x.c, x.k));
                   }
-                  t.expect(master_theorem(q(2), q(2), q(1), -1).error() ==
-                               MathError::not_implemented,
+                  t.expect(master_theorem(q(2), q(2), q(1), -1) ==
+                               std::unexpected(MathError::not_implemented),
                            "gap");
-                  t.expect(master_theorem(q(1, 2), q(2), q(1), 0).error() ==
-                               MathError::domain_error,
+                  t.expect(master_theorem(q(1, 2), q(2), q(1), 0) ==
+                               std::unexpected(MathError::domain_error),
                            "a < 1");
               })
         .test("gosper",
@@ -300,7 +300,7 @@ auto main() -> int {
                   t.expect(harmonic && !harmonic->summable, "harmonic");
                   const auto e = gosper(poly({1}), poly({1, 1}));
                   t.expect(e && !e->summable, "1/n!");
-                  t.expect(gosper(poly({}), poly({1})).error() == MathError::domain_error, "zero");
+                  t.expect(gosper(poly({}), poly({1})) == std::unexpected(MathError::domain_error), "zero");
               })
         .run();
 }

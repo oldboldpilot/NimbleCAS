@@ -308,7 +308,7 @@ auto main() -> int {
                   // Bad grid: zero intervals, and b <= a.
                   t.expect(!Grid1D::make(ri(0), ri(1), 0).has_value(), "0 intervals => error");
                   auto bad_grid = Grid1D::make(ri(1), ri(0), 4);
-                  t.expect(!bad_grid.has_value() && bad_grid.error() == MathError::domain_error,
+                  t.expect(!bad_grid.has_value() && bad_grid == std::unexpected(MathError::domain_error),
                            "b <= a => domain_error");
 
                   auto grid = Grid1D::make(ri(0), ri(1), 4);
@@ -318,7 +318,7 @@ auto main() -> int {
                       auto bad_f = nimblecas::solve_poisson_1d(
                           *grid, vec({1, 1, 1}), BoundaryCondition::dirichlet(ri(0)),
                           BoundaryCondition::dirichlet(ri(0)));
-                      t.expect(!bad_f.has_value() && bad_f.error() == MathError::domain_error,
+                      t.expect(!bad_f.has_value() && bad_f == std::unexpected(MathError::domain_error),
                                "mismatched f_nodal length => domain_error");
 
                       // Pure Neumann/Neumann is singular (solution defined only up to a constant).
@@ -326,19 +326,19 @@ auto main() -> int {
                           *grid, vec({0, 0, 0, 0, 0}), BoundaryCondition::neumann(ri(0)),
                           BoundaryCondition::neumann(ri(0)));
                       t.expect(!singular.has_value() &&
-                                   singular.error() == MathError::domain_error,
+                                   singular == std::unexpected(MathError::domain_error),
                                "pure Neumann/Neumann => singular domain_error");
 
                       // FVM: zero diffusivity and wrong cell-source length.
                       auto zero_k =
                           nimblecas::fvm_solve_diffusion_1d(*grid, ri(0), vec({0, 0, 0, 0}), ri(0),
                                                             ri(1));
-                      t.expect(!zero_k.has_value() && zero_k.error() == MathError::domain_error,
+                      t.expect(!zero_k.has_value() && zero_k == std::unexpected(MathError::domain_error),
                                "k == 0 => domain_error");
                       auto bad_cells = nimblecas::fvm_solve_diffusion_1d(
                           *grid, ri(1), vec({0, 0, 0}), ri(0), ri(1));
                       t.expect(!bad_cells.has_value() &&
-                                   bad_cells.error() == MathError::domain_error,
+                                   bad_cells == std::unexpected(MathError::domain_error),
                                "wrong f_cells length => domain_error");
                   }
 
@@ -348,7 +348,7 @@ auto main() -> int {
                   if (l) {
                       const std::vector<double> u = {1.0, 2.0};  // wrong length (need 3)
                       auto bad = nimblecas::crank_nicolson_step(*l, u, 0.01);
-                      t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                      t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                                "CN with mismatched state => domain_error");
                   }
               })

@@ -248,13 +248,13 @@ auto main() -> int {
                   t.expect(ok, "built dividend");
                   if (!ok) return;
                   auto dm = p->divide(BigAlgebraicPoly::zero(qi));
-                  t.expect(!dm.has_value() && dm.error() == MathError::division_by_zero,
+                  t.expect(!dm.has_value() && dm == std::unexpected(MathError::division_by_zero),
                            "divide by zero poly -> division_by_zero");
               })
         .test("monic of the zero polynomial is division_by_zero",
               [&](TestContext& t) {
                   auto m = BigAlgebraicPoly::zero(qi).monic();
-                  t.expect(!m.has_value() && m.error() == MathError::division_by_zero,
+                  t.expect(!m.has_value() && m == std::unexpected(MathError::division_by_zero),
                            "monic of zero poly -> division_by_zero");
               })
         .test("cross-field operation is domain_error",
@@ -265,7 +265,7 @@ auto main() -> int {
                   t.expect(ok, "built cross-field operands");
                   if (!ok) return;
                   auto bad = p->add(*r);
-                  t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                            "add across fields -> domain_error");
               })
         .run();

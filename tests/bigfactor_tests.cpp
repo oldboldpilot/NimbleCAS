@@ -162,7 +162,7 @@ auto main() -> int {
               [](TestContext& t) {
                   // zero polynomial: every value is a root -> domain_error
                   auto z = factor_over_Q(BigRationalPoly::zero());
-                  t.expect(!z.has_value() && z.error() == MathError::domain_error,
+                  t.expect(!z.has_value() && z == std::unexpected(MathError::domain_error),
                            "zero polynomial is a domain error");
                   // nonzero constant: no non-unit factors -> empty list
                   auto c = factor_over_Q(bpoly({"5"}));

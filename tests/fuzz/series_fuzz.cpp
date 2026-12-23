@@ -75,8 +75,8 @@ auto geometric(std::int64_t r, std::int64_t order) -> fuzz::Verdict {
         Expr::integer(-1));
     const auto got = taylor_coefficients(f, "x", Expr::integer(0), order);
     if (!got) {
-        return holds(got.error() == MathError::overflow ||
-                         got.error() == MathError::not_implemented,
+        return holds(got == std::unexpected(MathError::overflow) ||
+                         got == std::unexpected(MathError::not_implemented),
                      "unexpected error");
     }
     BigRational power = BigRational::from_int(1);

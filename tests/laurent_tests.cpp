@@ -157,34 +157,34 @@ auto main() -> int {
               [](TestContext& t) {
                   // Inverse of a series with no nonzero tracked term is a domain_error.
                   const auto z = Laurent::zero(0, 3).value();
-                  t.expect(z.inverse().error() == MathError::domain_error,
+                  t.expect(z.inverse() == std::unexpected(MathError::domain_error),
                            "inverse of all-zero tracked part => domain_error");
-                  t.expect(z.valuation().error() == MathError::domain_error,
+                  t.expect(z.valuation() == std::unexpected(MathError::domain_error),
                            "valuation of all-zero tracked part => domain_error");
                   // residue is unknown when x^{-1} is at/beyond the truncation order.
                   // s = x^{-5} + x^{-4} tracked to O(x^{-3}); c_{-1} is not tracked.
                   const auto s = lau(-5, {1, 1});
-                  t.expect(s.residue().error() == MathError::domain_error,
+                  t.expect(s.residue() == std::unexpected(MathError::domain_error),
                            "residue beyond truncation order => domain_error");
                   // ... but a residue below a positive valuation is a genuine zero.
                   const auto reg = lau(0, {1, 2, 3});
                   t.expect(reg.residue().value() == ri(0),
                            "residue of a regular (Taylor) series is a genuine 0");
                   // Empty coefficient list and a zero denominator are rejected honestly.
-                  t.expect(Laurent::from_coeffs(0, {}).error() == MathError::domain_error,
+                  t.expect(Laurent::from_coeffs(0, {}) == std::unexpected(MathError::domain_error),
                            "empty coefficient list => domain_error");
-                  t.expect(Laurent::from_rational_function(poly({1}), poly({}), ri(0), 3).error() ==
-                               MathError::division_by_zero,
+                  t.expect(Laurent::from_rational_function(poly({1}), poly({}), ri(0), 3) ==
+                               std::unexpected(MathError::division_by_zero),
                            "zero denominator => division_by_zero");
-                  t.expect(Laurent::from_rational_function(poly({1}), poly({1}), ri(0), 0).error() ==
-                               MathError::domain_error,
+                  t.expect(Laurent::from_rational_function(poly({1}), poly({1}), ri(0), 0) ==
+                               std::unexpected(MathError::domain_error),
                            "order 0 => domain_error");
               })
         .test("a_length_that_cannot_be_held",
               [](TestContext& t) {
                   const auto huge = std::size_t{1} << 40;
-                  t.expect(nimblecas::Laurent::zero(0, huge).error() ==
-                               nimblecas::MathError::overflow,
+                  t.expect(nimblecas::Laurent::zero(0, huge) ==
+                               std::unexpected(nimblecas::MathError::overflow),
                            "refused, not thrown");
               })
         .run();

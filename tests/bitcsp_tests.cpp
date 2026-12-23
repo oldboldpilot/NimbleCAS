@@ -98,13 +98,13 @@ auto main() -> int {
                   t.expect(three.value_or(9) == 0, "3-queens has no solution (parallel too)");
 
                   auto zero = count_nqueens(0, false);
-                  t.expect(!zero.has_value() && zero.error() == MathError::domain_error,
+                  t.expect(!zero.has_value() && zero == std::unexpected(MathError::domain_error),
                            "n = 0 -> domain_error");
                   auto neg = count_nqueens(-4, false);
-                  t.expect(!neg.has_value() && neg.error() == MathError::domain_error,
+                  t.expect(!neg.has_value() && neg == std::unexpected(MathError::domain_error),
                            "negative n -> domain_error");
                   auto big = count_nqueens(33, false);
-                  t.expect(!big.has_value() && big.error() == MathError::domain_error,
+                  t.expect(!big.has_value() && big == std::unexpected(MathError::domain_error),
                            "n > 32 -> domain_error");
               })
         .test("ac3_bitset_prunes_hand_computed",
@@ -164,14 +164,14 @@ auto main() -> int {
                   // Empty variable set.
                   BitCsp empty;
                   auto e = ac3_bitset(empty);
-                  t.expect(!e.has_value() && e.error() == MathError::domain_error,
+                  t.expect(!e.has_value() && e == std::unexpected(MathError::domain_error),
                            "empty variable set -> domain_error");
 
                   // Capacity-0 domain.
                   BitCsp zero;
                   zero.domains = {full_domain(2), Bitset(0)};
                   auto z = ac3_bitset(zero);
-                  t.expect(!z.has_value() && z.error() == MathError::domain_error,
+                  t.expect(!z.has_value() && z == std::unexpected(MathError::domain_error),
                            "capacity-0 domain -> domain_error");
 
                   // Out-of-range constraint scope: constraint references variable 2 of 2.
@@ -182,7 +182,7 @@ auto main() -> int {
                   bad.y = 2;  // now references a non-existent variable
                   oob.constraints.push_back(bad);
                   auto o = ac3_bitset(oob);
-                  t.expect(!o.has_value() && o.error() == MathError::domain_error,
+                  t.expect(!o.has_value() && o == std::unexpected(MathError::domain_error),
                            "out-of-range constraint scope -> domain_error");
 
                   // Support table shaped to the wrong capacity.
@@ -192,7 +192,7 @@ auto main() -> int {
                       0, 1, 2, 3, [](int a, int b) { return a == b; });  // ky = 3 but D[Y] is 2
                   mis.constraints.push_back(wrong);
                   auto m = ac3_bitset(mis);
-                  t.expect(!m.has_value() && m.error() == MathError::domain_error,
+                  t.expect(!m.has_value() && m == std::unexpected(MathError::domain_error),
                            "mis-sized support table -> domain_error");
               })
         .test("nqueens_cross_checks_reference_csp",

@@ -108,7 +108,7 @@ auto main() -> int {
                       Scene scene;
                       scene.add(shape);
                       const auto svg = to_svg(scene);
-                      return !svg && svg.error() == MathError::domain_error;
+                      return !svg && svg == std::unexpected(MathError::domain_error);
                   };
                   const double nan = std::numeric_limits<double>::quiet_NaN();
                   t.expect(fails(Line{{nan, 0}, {1, 1}, Style::stroked(kBlack)}), "NaN");
@@ -116,7 +116,7 @@ auto main() -> int {
                   t.expect(fails(Text{.at = {1e10, 0}, .text = "x"}), "too far");
                   t.expect(fails(Image{{0, 0, 1, 1}, 2, 2, {kBlack}}), "pixels missing");
                   const auto none = to_svg(Scene{.width = 0, .height = 5, .background = {}, .title = "", .elements = {}});
-                  t.expect(!none && none.error() == MathError::domain_error, "empty page");
+                  t.expect(!none && none == std::unexpected(MathError::domain_error), "empty page");
               })
         .test("checksums_and_compression",
               [](TestContext& t) {

@@ -51,10 +51,10 @@ auto main() -> int {
                   t.expect(field(3, 2).modulus() == Words{1, 0, 1}, "x^2+1 over F_3");
                   t.expect(field(5, 2).modulus() == Words{2, 0, 1}, "x^2+2 over F_5");
                   t.expect(field(3, 2).order() == n64(9), "9 elements");
-                  t.expect(Field::extension(4, 2).error() == MathError::domain_error, "p = 4");
-                  t.expect(Field::extension(2, 0).error() == MathError::domain_error, "n = 0");
-                  t.expect(Field::extension(2, 129).error() == MathError::overflow, "n = 129");
-                  t.expect(Field::extension(4294967311ULL, 1).error() == MathError::overflow, "p");
+                  t.expect(Field::extension(4, 2) == std::unexpected(MathError::domain_error), "p = 4");
+                  t.expect(Field::extension(2, 0) == std::unexpected(MathError::domain_error), "n = 0");
+                  t.expect(Field::extension(2, 129) == std::unexpected(MathError::overflow), "n = 129");
+                  t.expect(Field::extension(4294967311ULL, 1) == std::unexpected(MathError::overflow), "p");
                   t.expect(!Field::with_modulus(2, {1, 0, 1}), "(x+1)^2 is not irreducible");
                   t.expect(!Field::with_modulus(3, {1, 0, 2}), "not monic");
                   t.expect(!Field::with_modulus(3, {4, 0, 1}), "coefficient out of range");
@@ -88,8 +88,8 @@ auto main() -> int {
                   const auto unit = f.discrete_log(f.one(), f.one());
                   t.expect(unit && *unit && (**unit).is_zero(), "log_1 1");
                   t.expect(!f.discrete_log(f.zero(), f.one()), "base 0");
-                  t.expect(f.inverse(f.zero()).error() == MathError::division_by_zero, "1/0");
-                  t.expect(f.element_order(f.zero()).error() == MathError::domain_error, "ord 0");
+                  t.expect(f.inverse(f.zero()) == std::unexpected(MathError::division_by_zero), "1/0");
+                  t.expect(f.element_order(f.zero()) == std::unexpected(MathError::domain_error), "ord 0");
                   t.expect(index(f, f.power(f.zero(), n64(0))) == 1, "0^0");
                   t.expect(index(f, f.power(byte(f, 0x53), n64(-1))) == 0xca, "53^-1");
                   t.expect(!f.power(f.zero(), n64(-1)), "0^-1");
@@ -116,8 +116,8 @@ auto main() -> int {
                   t.expect(index(prime, prime.primitive_element()) == 2, "primitive root");
                   // 2^61 - 1 is prime, and too large for the baby-step giant-step bound.
                   const Field big = field(2, 61);
-                  t.expect(big.discrete_log(big.generator(), big.generator()).error() ==
-                               MathError::not_converged,
+                  t.expect(big.discrete_log(big.generator(), big.generator()) ==
+                               std::unexpected(MathError::not_converged),
                            "subgroup too large");
               })
         .test("galois_structure",
@@ -243,7 +243,7 @@ auto main() -> int {
                   t.expect(r.divide(f, g) ==
                                PolyDivision{poly(r, {0, 3}), poly(r, {1})},
                            "divide");
-                  t.expect(r.divide(f, {}).error() == MathError::division_by_zero, "by zero");
+                  t.expect(r.divide(f, {}) == std::unexpected(MathError::division_by_zero), "by zero");
                   t.expect(r.gcd({}, {}) == FieldPoly{}, "gcd(0,0)");
                   t.expect(r.gcd(r.multiply(f, g).value(), g) == g, "gcd");
                   t.expect(r.monic(f) == poly(r, {2, 4, 1}), "monic");
@@ -268,7 +268,7 @@ auto main() -> int {
                            "x^2 - 1");
                   t.expect(!r.equal_degree(poly(r, {4, 0, 1}), 2), "wrong degree");
                   FieldPoly huge(600, Element{1});
-                  t.expect(r.make(huge).error() == MathError::overflow, "degree bound");
+                  t.expect(r.make(huge) == std::unexpected(MathError::overflow), "degree bound");
               })
         .run();
 }

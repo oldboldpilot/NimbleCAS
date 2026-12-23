@@ -383,7 +383,7 @@ auto weyr(const Ints& v) -> fuzz::Verdict {
     const Matrix a = *Matrix::from_rows(j);
     const auto w = weyr_form(a);
     if (!w) {
-        return w.error() == MathError::overflow ? fuzz::skip() : fuzz::Verdict{"refused"};
+        return w == std::unexpected(MathError::overflow) ? fuzz::skip() : fuzz::Verdict{"refused"};
     }
     const auto det = w->transform.determinant();
     if (!det || det->is_zero() ||
@@ -496,7 +496,7 @@ auto congruence(const Ints& v) -> fuzz::Verdict {
     }
     const auto s = congruence_transform(a, b);
     if (!s) {
-        return holds(s.error() == MathError::not_implemented, "congruence_transform failed");
+        return holds(s == std::unexpected(MathError::not_implemented), "congruence_transform failed");
     }
     return holds(s->has_value() && regular(**s) && mul(mul(tr(**s), a), **s) == b,
                  "denied or miscertified a congruence");

@@ -96,10 +96,10 @@ auto main() -> int {
                   // lambda = 1 is an eigenvalue of A = [[1,2],[0,3]]; (I - A) is singular.
                   const Matrix a = mat({{1, 2}, {0, 3}});
                   auto r = resolvent(a, ri(1));
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "resolvent at an eigenvalue => domain_error");
                   auto r3 = resolvent(a, ri(3));
-                  t.expect(!r3.has_value() && r3.error() == MathError::domain_error,
+                  t.expect(!r3.has_value() && r3 == std::unexpected(MathError::domain_error),
                            "resolvent at the other eigenvalue => domain_error");
               })
         .test("spectrum_of_triangular",
@@ -285,29 +285,29 @@ auto main() -> int {
               [](TestContext& t) {
                   const Matrix ns = mat({{1, 2, 3}, {4, 5, 6}});  // non-square
                   auto r = resolvent(ns, ri(1));
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "resolvent of non-square => domain_error");
                   auto s = spectrum(ns);
-                  t.expect(!s.has_value() && s.error() == MathError::domain_error,
+                  t.expect(!s.has_value() && s == std::unexpected(MathError::domain_error),
                            "spectrum of non-square => domain_error");
                   auto sg = semigroup(Matrix::identity(2), ri(1), 0);
-                  t.expect(!sg.has_value() && sg.error() == MathError::domain_error,
+                  t.expect(!sg.has_value() && sg == std::unexpected(MathError::domain_error),
                            "semigroup terms < 1 => domain_error");
                   auto sg2 = semigroup(ns, ri(1), 3);
-                  t.expect(!sg2.has_value() && sg2.error() == MathError::domain_error,
+                  t.expect(!sg2.has_value() && sg2 == std::unexpected(MathError::domain_error),
                            "semigroup of non-square => domain_error");
                   // Cauchy with a mismatched initial vector.
                   auto cp = cauchy_solution(Matrix::identity(2), col({1, 2, 3}), ri(1), 3);
-                  t.expect(!cp.has_value() && cp.error() == MathError::domain_error,
+                  t.expect(!cp.has_value() && cp == std::unexpected(MathError::domain_error),
                            "cauchy_solution with wrong u0 shape => domain_error");
                   // Sylvester with a C of the wrong shape (expects m x n = 2 x 2).
                   auto sy = sylvester_solve(mat({{1, 0}, {0, 1}}), mat({{1, 0}, {0, 1}}),
                                             mat({{1, 2, 3}, {4, 5, 6}}));
-                  t.expect(!sy.has_value() && sy.error() == MathError::domain_error,
+                  t.expect(!sy.has_value() && sy == std::unexpected(MathError::domain_error),
                            "sylvester_solve with wrong C shape => domain_error");
                   // Dissipativity of a non-square matrix.
                   auto d = is_dissipative(ns);
-                  t.expect(!d.has_value() && d.error() == MathError::domain_error,
+                  t.expect(!d.has_value() && d == std::unexpected(MathError::domain_error),
                            "is_dissipative of non-square => domain_error");
               })
         .run();

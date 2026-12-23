@@ -115,17 +115,17 @@ auto main() -> int {
                   t.expect(nimblecas::hermite_prob(0).value().is_equal(unit), "He_0 = 1");
 
                   // n < 0 is a domain error for every family.
-                  t.expect(nimblecas::chebyshev_t(-1).error() == MathError::domain_error,
+                  t.expect(nimblecas::chebyshev_t(-1) == std::unexpected(MathError::domain_error),
                            "T_{-1} is domain_error");
-                  t.expect(nimblecas::chebyshev_u(-1).error() == MathError::domain_error,
+                  t.expect(nimblecas::chebyshev_u(-1) == std::unexpected(MathError::domain_error),
                            "U_{-1} is domain_error");
-                  t.expect(nimblecas::legendre(-1).error() == MathError::domain_error,
+                  t.expect(nimblecas::legendre(-1) == std::unexpected(MathError::domain_error),
                            "P_{-1} is domain_error");
-                  t.expect(nimblecas::laguerre(-1).error() == MathError::domain_error,
+                  t.expect(nimblecas::laguerre(-1) == std::unexpected(MathError::domain_error),
                            "L_{-1} is domain_error");
-                  t.expect(nimblecas::hermite_phys(-1).error() == MathError::domain_error,
+                  t.expect(nimblecas::hermite_phys(-1) == std::unexpected(MathError::domain_error),
                            "H_{-1} is domain_error");
-                  t.expect(nimblecas::hermite_prob(-1).error() == MathError::domain_error,
+                  t.expect(nimblecas::hermite_prob(-1) == std::unexpected(MathError::domain_error),
                            "He_{-1} is domain_error");
               })
         .run();

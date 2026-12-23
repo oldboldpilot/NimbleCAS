@@ -144,7 +144,7 @@ auto exp_of(const ZMatrix& a) -> ZMatrix { return expm_pade13(a)->value; }
 auto solves(const Matrix& a) -> fuzz::Verdict {
     const auto f = exponential_form(a);
     if (!f) {
-        return f.error() == MathError::overflow ? fuzz::skip() : fuzz::Verdict{"refused"};
+        return f == std::unexpected(MathError::overflow) ? fuzz::skip() : fuzz::Verdict{"refused"};
     }
     const auto zero = value_at_zero(*f);
     const auto d = derivative_form(*f);
@@ -215,7 +215,7 @@ auto matches_numeric(const Matrix& a, double t) -> fuzz::Verdict {
 auto components(const Matrix& a) -> fuzz::Verdict {
     const auto parts = spectral_decomposition(a);
     if (!parts) {
-        return parts.error() == MathError::overflow ? fuzz::skip() : fuzz::Verdict{"refused"};
+        return parts == std::unexpected(MathError::overflow) ? fuzz::skip() : fuzz::Verdict{"refused"};
     }
     const std::size_t n = a.rows();
     Matrix sum = Matrix::zero(n, n);
@@ -242,7 +242,7 @@ auto affine(const Matrix& a) -> fuzz::Verdict {
     }
     const auto f = affine_solution_form(a, matrix(b), matrix(x0));
     if (!f) {
-        return f.error() == MathError::overflow ? fuzz::skip() : fuzz::Verdict{"refused"};
+        return f == std::unexpected(MathError::overflow) ? fuzz::skip() : fuzz::Verdict{"refused"};
     }
     const auto d = derivative_form(*f);
     const auto start = value_at_zero(*f);
@@ -328,7 +328,7 @@ auto primary_exp(const Matrix& a) -> fuzz::Verdict {
         return c.quadratic && c.beta.numerator() < 0;
     });
     if (!symbolic) {
-        return holds(complex_pair || symbolic.error() == MathError::overflow, "refused");
+        return holds(complex_pair || symbolic == std::unexpected(MathError::overflow), "refused");
     }
     return holds(!complex_pair && symbolic->size() == a.rows(), "accepted a complex pair");
 }
@@ -408,7 +408,7 @@ auto roots(const Entries& v, std::int64_t p) -> fuzz::Verdict {
     const ZMatrix a = twisted(v);
     const auto x = principal_root(a, static_cast<std::size_t>(p));
     if (!x) {
-        return x.error() == MathError::domain_error ? fuzz::skip() : fuzz::Verdict{"refused"};
+        return x == std::unexpected(MathError::domain_error) ? fuzz::skip() : fuzz::Verdict{"refused"};
     }
     ZMatrix power = ZMatrix::identity(a.rows);
     for (std::int64_t i = 0; i < p; ++i) {
@@ -442,7 +442,7 @@ auto logarithm(const Entries& v) -> fuzz::Verdict {
     }
     const auto l = principal_log(a);
     if (!l) {
-        return l.error() == MathError::domain_error ? fuzz::skip() : fuzz::Verdict{"refused"};
+        return l == std::unexpected(MathError::domain_error) ? fuzz::skip() : fuzz::Verdict{"refused"};
     }
     const auto e = expm_pade13(*l);
     return holds(e && close(e->value, a, 1e-8), "exp(log(A)) is not A");
@@ -452,7 +452,7 @@ auto sign_law(const Entries& v) -> fuzz::Verdict {
     const ZMatrix a = twisted(v);
     const auto s = matrix_sign(a);
     if (!s) {
-        return s.error() == MathError::domain_error ? fuzz::skip() : fuzz::Verdict{"refused"};
+        return s == std::unexpected(MathError::domain_error) ? fuzz::skip() : fuzz::Verdict{"refused"};
     }
     const double size = s->frobenius() * s->frobenius();
     if (!close(s->times(*s), ZMatrix::identity(a.rows), 1e-8, size)) {
@@ -776,7 +776,7 @@ auto excluded_eigenvalues(const Entries& v) -> fuzz::Verdict {
     cut(0, 1) = r.below(2) == 0 ? 1.0 : 0.0;
     const std::size_t steps = r.below(9);
     const auto refused = [](const Result<ZMatrix>& m) {
-        return !m && m.error() == MathError::domain_error;
+        return !m && m == std::unexpected(MathError::domain_error);
     };
     if (!refused(matrix_sign(conjugated(r, axis, steps)))) {
         return "sign accepted an imaginary eigenvalue";

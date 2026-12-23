@@ -95,7 +95,7 @@ auto distributed_port_resolves_and_runs(TestContext& t) -> void {
                  out->back().result_payload == "yx" && out->back().succeeded,
              "a batch comes back in order");
     const auto bad = (*executor)->submit_batch({{.id = "b", .kind = "k", .payload = "", .dependencies = {"a"}}});
-    t.expect(!bad && bad.error() == MathError::domain_error, "an error crosses the port");
+    t.expect(!bad && bad == std::unexpected(MathError::domain_error), "an error crosses the port");
 }
 
 }  // namespace
@@ -117,11 +117,11 @@ auto main() -> int {
                   }
 
                   auto wrong_type = reg.resolve_as<OtherPlugin>("dummy");
-                  t.expect(!wrong_type.has_value() && wrong_type.error() == MathError::domain_error,
+                  t.expect(!wrong_type.has_value() && wrong_type == std::unexpected(MathError::domain_error),
                            "resolve_as wrong type -> domain_error");
 
                   auto missing = reg.resolve("nonexistent");
-                  t.expect(!missing.has_value() && missing.error() == MathError::not_implemented,
+                  t.expect(!missing.has_value() && missing == std::unexpected(MathError::not_implemented),
                            "resolve missing -> not_implemented");
               })
         .test("di_lazy_factory_invoked_once",
@@ -155,7 +155,7 @@ auto main() -> int {
                   }
 
                   auto bad = reg.load_plugin("/nonexistent/libmissing_plugin.so");
-                  t.expect(!bad.has_value() && bad.error() == MathError::not_implemented,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::not_implemented),
                            "missing library -> not_implemented");
               })
         .test("special_plugin_via_thin_port",
@@ -185,7 +185,7 @@ auto main() -> int {
                   t.expect(daw.has_value() && *daw == 0.0, "dawson(0) == 0 via DI port");
 
                   auto unk = (*svc)->eval_unary("not_a_real_fn", 1.0);
-                  t.expect(!unk.has_value() && unk.error() == MathError::not_implemented,
+                  t.expect(!unk.has_value() && unk == std::unexpected(MathError::not_implemented),
                            "unknown special fn -> not_implemented");
               })
         .test("sde_plugin_via_thin_port",

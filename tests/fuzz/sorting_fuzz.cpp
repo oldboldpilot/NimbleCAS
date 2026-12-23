@@ -342,7 +342,7 @@ auto polyphase_distribution(i64 level, i64 tapes) -> fuzz::Verdict {
         return holds(!runs, "accepted too few tapes");
     }
     if (!runs) {
-        return holds(runs.error() == MathError::overflow && level > 60, "overflow");
+        return holds(runs == std::unexpected(MathError::overflow) && level > 60, "overflow");
     }
     // Merging a phase leads back to one run in `level` steps.
     auto tape = *runs;
