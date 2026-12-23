@@ -53,9 +53,16 @@ RULES = {
         r"\bviews::(?:as_const|cartesian_product|chunk|slide)\b|\bstd::(?:generator|move_only_function|stacktrace)\b"
         r"|\bstd::(?:cyl_\w+|sph_\w+|assoc_\w+|legendre|laguerre|expint|riemann_zeta|ellint_\w+|comp_ellint_\w+)\b",
     ),
-    # Reading the error of a result that holds a value opens a blocking dialog in the MSVC debug
-    # library; `r == std::unexpected(e)` asks the same and is false then.
+    # Reading the error of a result that holds a value is undefined; `r == std::unexpected(e)` asks
+    # the same and is false then.
     "error-comparison": ("32", r"\.error\(\)\s*==\s*(?:nimblecas::)?MathError::"),
+    # An error handed on by hand, where and_then, transform or or_else say it.
+    "error-by-hand": (
+        "32",
+        r"\breturn\s+(?:std::unexpected|make_error<[^;{}]*?>)\s*[({]\s*[\w.:>-]*?(?:\.|->)error\(\)\s*[)}]",
+    ),
+    # value() throws when there is none, so it has no place on the railway.
+    "unchecked-value": ("32", r"\.value\(\)"),
     "computed-subscript": ("73", r"(?<=[\w)\]])\[[^\[\]\n]*[\w)]\s*[-+*/%]\s*[\w(][^\[\]\n]*\]"),
 }
 
