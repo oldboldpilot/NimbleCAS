@@ -72,13 +72,15 @@ Notes on the branches:
   conjugate pairs (plus one `0` when n is odd). They are routed through the
   general real-Schur QR, whose 2×2 blocks already yield those imaginary pairs
   correctly; no separate skew solver is used.
-- **General / companion** — the classic EISPACK path: reduce to upper Hessenberg
-  by Gaussian elimination with pivoting (`elmhes`), then run the Francis
-  double-shift QR (`hqr`) with deflation. A trailing 1×1 block gives a real
+- **General / companion** — reduce to upper Hessenberg
+  by Gaussian elimination with pivoting (`elmhes`, in this module), then run the Francis
+  double-shift QR with deflation. A trailing 1×1 block gives a real
   eigenvalue; a trailing 2×2 block is solved by the quadratic formula (a real
   pair when the discriminant is ≥ 0, else a complex-conjugate pair). Small
   subdiagonal entries are deflated when `|aₗ,ₗ₋₁| ≤ tol · (|aₗ₋₁,ₗ₋₁| + |aₗ,ₗ|)`,
   and Wilkinson-style exceptional shifts are injected periodically to break cycles.
+  The QR iteration is not duplicated here: it is the one shared iteration
+  `detail::hessenberg_qr` of [`qrschur`](qrschur.md), which `real_schur` also uses.
 
 **Scope.** The input is a **real** matrix (`std::span<const double>`), so for
 real entries "symmetric" is the Hermitian case and "skew-symmetric" the
@@ -103,7 +105,7 @@ the monic-normalized `p`, so its eigenvalues are the roots of `p`.
 ### Defaults
 
 `tol = 1e-12`, `max_iter = 1000`. `max_iter = 1000` is far above the ~30 sweeps a
-well-behaved block needs, leaving generous headroom before the honest
+well-behaved block needs (measurement conditions not stated), leaving generous headroom before the honest
 non-convergence error is returned.
 
 ## Error model
@@ -125,31 +127,24 @@ empty spectrum.
 
 ## Worked example
 
+Running the `symmetric_2x2_real_spectrum` test in `tests/numeigen_tests.cpp` gives the eigenvalues `{1, 3}` of `[[2,1],[1,2]]`, with an imaginary part of exactly `0`. (`kTol` and `approx_set` are defined in that file.)
+
 ```cpp
-import std;
-import nimblecas.core;
-import nimblecas.ratpoly;
-import nimblecas.numeigen;
-using namespace nimblecas;
-
-// A general real matrix, row-major. [[0,-1],[1,0]] is a rotation: eigenvalues ± i.
-const std::vector<double> rot = {0, -1, 1, 0};
-const auto ev = eigenvalues_qr(rot, 2).value();
-// ev is {+i, -i} in some order (complex-conjugate pair from the 2x2 block).
-
-// A symmetric matrix takes the Jacobi path and returns purely real eigenvalues.
-const std::vector<double> sym = {2, 1, 1, 2};        // [[2,1],[1,2]]
-const auto se = eigenvalues_qr(sym, 2).value();       // {1, 3}, imaginary part exactly 0
-
-// Numeric polynomial roots via the companion matrix: x^3 - 2.
-// coefficients ascending: c0=-2, c1=0, c2=0, c3=1.
-auto r = [](std::int64_t v) { return Rational::from_int(v); };
-const auto p = RationalPoly::from_coeffs({r(-2), r(0), r(0), r(1)});
-const auto roots = companion_eigenvalues(p).value();  // cbrt(2) and a complex pair
-// roots.size() == 3; one root ≈ 1.259921 with ~0 imaginary part, verified by |p(root)| ≈ 0.
-
-// The zero polynomial has an undefined root set.
-companion_eigenvalues(RationalPoly{}).error();        // MathError::domain_error
+        .test("symmetric_2x2_real_spectrum",
+              [&](TestContext& t) {
+                  // [[2,1],[1,2]] -> {1,3}; symmetric branch must return REAL eigenvalues
+                  // with exactly-zero (well within tol) imaginary parts.
+                  const std::vector<double> a = {2, 1, 1, 2};
+                  auto e = eigenvalues_qr(a, 2);
+                  t.expect(e.has_value(), "eigenvalues_qr(symmetric) succeeds");
+                  if (!e) {
+                      return;
+                  }
+                  const std::vector<cd> expected = {{1, 0}, {3, 0}};
+                  t.expect(approx_set(*e, expected, kTol), "eigenvalues are {1,3}");
+                  t.expect(max_abs_imag(*e) == 0.0,
+                           "symmetric path yields no spurious imaginary part");
+              })
 ```
 
 ## See also

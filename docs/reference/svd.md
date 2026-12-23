@@ -19,14 +19,15 @@ import nimblecas.svd;
 
 Depends on [`core`](core.md), [`ratpoly`](ratpoly.md) (`Rational`),
 [`matrix`](matrix.md) (the exact rational `Matrix`, and `gram_matrix`'s
-`transpose`/`multiply`), and [`eigen`](eigen.md) (`rational_eigenvalues`, the
-source of `exact_singular_value_squares`).
+`transpose`/`multiply`), [`eigen`](eigen.md) (`rational_eigenvalues`, the
+source of `exact_singular_value_squares`), and [`eigensolve`](eigensolve.md)
+(`real_jacobi_svd`, the SVD kernel that `svd` runs).
 
 ## Honesty boundary
 
 | Product | Regime | What it returns |
 | :--- | :--- | :--- |
-| `svd` | **NUMERIC** (double) | Thin SVD `A = U·diag(sigma)·Vᵀ` by **one-sided Jacobi rotation directly on `A`** (never by forming `AᵀA` and eigendecomposing it, which would square `A`'s condition number and roughly halve attainable accuracy). Accurate to `~tol` relative. |
+| `svd` | **NUMERIC** (double) | Thin SVD `A = U·diag(sigma)·Vᵀ` by **one-sided Jacobi rotation directly on `A`** (never by forming `AᵀA` and eigendecomposing it, which would square `A`'s condition number and roughly halve attainable accuracy). `svd` calls `real_jacobi_svd` in [`eigensolve`](eigensolve.md), the real-arithmetic form of that one-sided Jacobi kernel. Accurate to `~tol` relative. |
 | `polar` | **NUMERIC** (double) | Polar decomposition `A = U·P` (`U` orthogonal, `P` symmetric PSD), built from the thin SVD. |
 | `gram_matrix` | **EXACT over `Q`** | The Gram matrix `AᵀA`, overflow-checked `Rational`. |
 | `exact_singular_value_squares` | **EXACT over `Q`, a SLICE** | The **rational** eigenvalues of `AᵀA` — i.e. the rational `sigma^2` values, with multiplicity, descending. An irrational `sigma^2` is honestly **absent** from the result, never approximated and dressed up as exact. **No function in this module ever returns an exact irrational singular value** — `sigma` itself is never claimed exact even when `sigma^2` is rational. |
@@ -41,8 +42,8 @@ Three honest consequences enforced in code:
   Rather than leaving a degenerate column at `0` (or `NaN`), it is completed
   by deterministic Gram-Schmidt against the standard basis, so `U` is always
   a real orthonormal set — verifiable via `orthonormality_defect`
-  ([`qrschur`](qrschur.md)). A singular value that underflows (below `1e-290` once
-  the data are scaled so their largest entry is near 1) counts as zero.
+  ([`qrschur`](qrschur.md)). A singular value at or below `1e-290` times the largest
+  singular value counts as zero.
 - **Determinism.** A fixed ascending pair order each sweep, a stable
   descending sort of `sigma` (with `U`/`V` columns carried under the same
   permutation), and a fixed sign convention (each column's largest-magnitude
@@ -63,7 +64,7 @@ All entry points are free functions in namespace `nimblecas`, `[[nodiscard]]`.
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
-| `svd` (span) | `auto svd(std::span<const double> a, std::size_t rows, std::size_t cols, double tol = 1e-12, std::size_t max_sweeps = 60) -> Result<NumericSvd>` | Thin SVD of the `rows x cols` row-major `a` by one-sided Jacobi. `k = min(rows, cols)`. `tol` is the largest cosine left between two columns, and never less than `8ε`. |
+| `svd` (span) | `auto svd(std::span<const double> a, std::size_t rows, std::size_t cols, double tol = 1e-12, std::size_t max_sweeps = 60) -> Result<NumericSvd>` | Thin SVD of the `rows x cols` row-major `a` by one-sided Jacobi. `k = min(rows, cols)`. `tol` is the largest cosine left between two columns, and never less than `4ε`. |
 | `svd` (Matrix) | `auto svd(const Matrix& a, double tol = 1e-12, std::size_t max_sweeps = 60) -> Result<NumericSvd>` | Converts every exact `Rational` entry to `double` first — **lossy**; leaves the exact regime entirely. Use `gram_matrix`/`exact_singular_value_squares` to stay exact. |
 | `svd_residual` | `auto svd_residual(const NumericSvd& d, std::span<const double> a) -> Result<double>` | Frobenius residual `‖U·diag(sigma)·Vᵀ − A‖_F`. |
 
@@ -119,51 +120,39 @@ path: it yields an empty decomposition.
 
 ## Worked examples
 
+Running the `svd_two_by_two_matches_hand_eigenvalues` test in `tests/svd_tests.cpp` on `[[3,0],[4,5]]` checks that the singular values are `3·√5` and `√5`, and that the exact squares are `45` and `5`; the helpers at the top of that file are used as written.
+
 ```cpp
-import std;
-import nimblecas.core;
-import nimblecas.ratpoly;
-import nimblecas.matrix;
-import nimblecas.qrschur;   // orthonormality_defect
-import nimblecas.svd;
-using namespace nimblecas;
+        .test("svd_two_by_two_matches_hand_eigenvalues",
+              [](TestContext& t) {
+                  // [[3,0],[4,5]]: A^T*A = [[25,20],[20,25]], eigenvalues 45 and 5, so
+                  // sigma = (3*sqrt5, sqrt5) and sigma1*sigma2 = 15 = |det A|.
+                  const auto a = mat({{ri(3), ri(0)}, {ri(4), ri(5)}});
+                  const auto ad = to_doubles(a);
+                  const auto d = svd(ad, 2, 2).value();
+                  const double s1 = 3.0 * std::sqrt(5.0);
+                  const double s2 = std::sqrt(5.0);
+                  t.expect(std::abs(d.singular_values[0] - s1) < 1e-6, "sigma1 = 3*sqrt(5)");
+                  t.expect(std::abs(d.singular_values[1] - s2) < 1e-6, "sigma2 = sqrt(5)");
+                  t.expect(std::abs(d.singular_values[0] * d.singular_values[1] - 15.0) < 1e-6,
+                           "sigma1*sigma2 = |det A| = 15");
+                  t.expect(sigma_descending_nonneg(d.singular_values), "sigma descending & >= 0");
+                  const double nrm = frob_norm(ad);
+                  t.expect(svd_residual(d, ad).value() <= 1e-10 * nrm, "residual small");
+                  t.expect(orthonormality_defect(d.u, d.rows, 2).value() <= 1e-10,
+                           "U orthonormal");
+                  t.expect(orthonormality_defect(d.v, d.cols, 2).value() <= 1e-10,
+                           "V orthonormal");
+                  t.expect(sign_convention_holds(d.u, d.rows, 2), "sign convention holds");
 
-auto ri = [](std::int64_t v) { return Rational::from_int(v); };
-auto mat = [](std::vector<std::vector<Rational>> r) {
-    return Matrix::from_rows(std::move(r)).value();
-};
-
-// [[3,0],[4,5]]: A^T*A = [[25,20],[20,25]], exact eigenvalues 45 and 5.
-// => sigma = (3*sqrt(5), sqrt(5)), and sigma1*sigma2 = 15 = |det A|.
-const auto A = mat({{ri(3), ri(0)}, {ri(4), ri(5)}});
-const std::vector<double> ad{3.0, 0.0, 4.0, 5.0};
-
-// NUMERIC thin SVD: sigma matches the hand-derived irrational values to ~1e-6.
-const auto d = svd(ad, 2, 2).value();
-d.singular_values[0];  // ~ 3*sqrt(5) ~ 6.708...
-d.singular_values[1];  // ~ sqrt(5)   ~ 2.236...
-svd_residual(d, ad).value();                        // ~ 1e-13 (‖U*diag(sigma)*V^T - A‖_F)
-orthonormality_defect(d.u, d.rows, 2).value();       // ~ 1e-15 (U orthonormal)
-
-// EXACT companion: sigma^2 (never sigma itself) is exactly representable over Q.
-const auto sq = exact_singular_value_squares(A).value();
-sq[0].first == ri(45) && sq[0].second == 1;   // sigma^2 = 45 (mult 1) — first, descending
-sq[1].first == ri(5)  && sq[1].second == 1;   // sigma^2 = 5  (mult 1) — second
-// exact_singular_value_squares offers NO exact sigma, only sigma^2.
-
-// NUMERIC polar decomposition of the same A: U orthogonal, P symmetric PSD, P^2 == A^T*A.
-const auto pd = polar(ad, 2).value();
-polar_residual(pd, ad).value();   // ~ 1e-13 (‖U*P - A‖_F)
-
-// A zero singular value still yields a genuine orthonormal U: diag(3,-2,0), sigma=(3,2,0).
-const std::vector<double> z{3, 0, 0, 0, -2, 0, 0, 0, 0};
-const auto dz = svd(z, 3, 3).value();
-dz.singular_values;  // {3, 2, 0} — descending, non-negative
-orthonormality_defect(dz.u, dz.rows, 3).value();  // ~ 0 (even the sigma=0 column)
-
-// Error cases.
-svd(std::vector<double>{1, 2, 3}, 2, 2).error();   // MathError::domain_error (size mismatch)
-polar(std::vector<double>{1, 2, 3, 4, 5, 6}, 2).error();  // domain_error (non-square)
+                  // exact_singular_value_squares offers NO exact sigma, only sigma^2.
+                  const auto sq = exact_singular_value_squares(a).value();
+                  t.expect(sq.size() == 2, "two exact sigma^2 values");
+                  t.expect(sq[0].first == ri(45) && sq[0].second == 1,
+                           "sigma^2 = 45 (mult 1), first (descending)");
+                  t.expect(sq[1].first == ri(5) && sq[1].second == 1,
+                           "sigma^2 = 5 (mult 1), second");
+              })
 ```
 
 ## See also

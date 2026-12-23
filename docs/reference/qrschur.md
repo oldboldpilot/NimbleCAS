@@ -20,9 +20,9 @@ import nimblecas.qrschur;
 ```
 
 Depends on [`core`](core.md) (`Result` / `MathError`), [`matrix`](matrix.md) (the exact
-rational `Matrix`), [`ratpoly`](ratpoly.md) (`Rational`), and
-[`numeigen`](numeigen.md) (its `eigenvalues_qr`, used to cross-check the Schur spectrum;
-the Schur iteration itself is the same Francis double-shift algorithm family). Numeric
+rational `Matrix`), and [`ratpoly`](ratpoly.md) (`Rational`). The Francis iteration is
+shared with [`numeigen`](numeigen.md), which depends on this module; the tests use its
+`eigenvalues_qr` to cross-check the Schur spectrum. Numeric
 results use `std::span<const double>` / `std::vector<double>` and `std::complex<double>`
 from `import std;`.
 
@@ -70,8 +70,9 @@ The numeric results are double approximations accurate to roughly machine epsilo
 - **`real_schur`** — orthogonal Householder reduction to upper Hessenberg (**orthes**,
   accumulated into `Q` via **ortran**), then the Francis double-shift QR iteration with
   deflation (the **hqr2** iteration, stopped at the Schur form — the eigenvector
-  back-substitution of hqr2 is **not** performed). This is the same double-shift family as
-  [`numeigen`](numeigen.md)'s `hqr`, but with the orthogonal transformations accumulated;
+  back-substitution of hqr2 is **not** performed). The Francis iteration is the one shared
+  `detail::hessenberg_qr`, which [`numeigen`](numeigen.md)'s `eigenvalues_qr` also uses;
+  here the orthogonal transformations are accumulated;
   `numeigen`'s Gaussian `elmhes` is eigenvalue-only and **cannot** yield an orthogonal `Q`,
   which is why an orthogonal reduction is used here. Wilkinson-style ad-hoc exceptional
   shifts break cycles. Small subdiagonals are deflated when `|aₗ,ₗ₋₁| ≤ tol·(|aₗ₋₁,ₗ₋₁| +
@@ -123,38 +124,27 @@ A `0×0` matrix is **not** an error on any path: it is an empty decomposition.
 
 ## Worked examples
 
+Running the `real_schur_residual_and_eigenvalues_match_numeigen` test in `tests/qrschur_tests.cpp` checks that the Schur residual is below `1e-9`, that the Schur `Q` is orthogonal, and that the eigenvalues are `{3, 2±i}`; the helpers `mat`, `ri`, `to_doubles` and `approx_set` are defined at the top of that file.
+
 ```cpp
-import std;
-import nimblecas.core;
-import nimblecas.ratpoly;
-import nimblecas.matrix;
-import nimblecas.qrschur;
-using namespace nimblecas;
-
-auto ri = [](std::int64_t v) { return Rational::from_int(v); };
-
-// (1) EXACT Gram-Schmidt over Q. A = [[2,1],[1,1]].
-//     q1=(2,1), <q1,q1>=5; r12 = <a2,q1>/5 = 3/5; q2 = a2 - (3/5)q1 = (-1/5, 2/5).
-const auto A = Matrix::from_rows({{ri(2), ri(1)}, {ri(1), ri(1)}}).value();
-const auto qr = exact_orthogonal_qr(A).value();
-// qr.r.at(0,1) == 3/5, qr.r diagonal == 1; qr.q.multiply(qr.r).value() == A  (exactly).
-// (qr.q)^T (qr.q) is diagonal(5, 1/5) — orthogonal, NOT orthonormal.
-
-// Rank-deficient columns => honest error (never a bogus factor).
-const auto dep = Matrix::from_rows({{ri(1), ri(2)}, {ri(2), ri(4)}}).value();
-exact_orthogonal_qr(dep).error();  // MathError::domain_error
-
-// (2) NUMERIC Householder QR. Q orthonormal, R upper-triangular, Q·R ≈ A.
-const std::vector<double> a = {12, -51, 4, 6, 167, -68, -4, 24, -41};
-const auto nq = numeric_qr(a, 3, 3).value();
-qr_residual(nq, a).value();               // ‖Q·R − A‖_F  ~ 1e-13
-orthonormality_defect(nq.q, 3, 3).value();  // ‖QᵀQ − I‖_F ~ 1e-15
-
-// (3) NUMERIC real Schur form. [[2,-1,0],[1,2,0],[0,0,3]] has eigenvalues 3 and 2 ± i.
-const std::vector<double> g = {2, -1, 0, 1, 2, 0, 0, 0, 3};
-const auto s = real_schur(g, 3).value();
-schur_residual(s, g).value();       // ‖Q·T·Qᵀ − A‖_F ~ 1e-14
-schur_eigenvalues(s).value();       // {3, 2+i, 2−i} — matches numeigen::eigenvalues_qr(g,3)
+        .test("real_schur_residual_and_eigenvalues_match_numeigen",
+              [](TestContext& t) {
+                  // Nonsymmetric 3×3 with eigenvalues 3 and 2 ± i (a real + a complex pair).
+                  const auto a = mat({{ri(2), ri(-1), ri(0)},
+                                      {ri(1), ri(2), ri(0)},
+                                      {ri(0), ri(0), ri(3)}});
+                  const auto ad = to_doubles(a);
+                  const auto s = real_schur(ad, 3).value();
+                  t.expect(schur_residual(s, ad).value() < 1e-9, "‖Q·T·Qᵀ − A‖_F < 1e-9");
+                  t.expect(orthonormality_defect(s.q, 3, 3).value() < 1e-9,
+                           "Schur Q is orthogonal");
+                  const auto got = schur_eigenvalues(s).value();
+                  const auto ref = eigenvalues_qr(ad, 3).value();
+                  t.expect(approx_set(got, ref, 1e-6),
+                           "T's eigenvalues match numeigen::eigenvalues_qr");
+                  const std::vector<cd> expected = {cd{3.0, 0.0}, cd{2.0, 1.0}, cd{2.0, -1.0}};
+                  t.expect(approx_set(got, expected, 1e-6), "eigenvalues are {3, 2±i}");
+              })
 ```
 
 ## See also

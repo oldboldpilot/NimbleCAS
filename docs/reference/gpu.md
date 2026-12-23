@@ -71,12 +71,12 @@ one is compared with a CPU reference in `tests/gpu_tests.cpp` and `tests/fuzz/gp
 
 | Function | Purpose |
 | :--- | :--- |
-| `edit_distance_batch(a_flat, a_off, b_flat, b_off, ...)` | Levenshtein distance over a batch of sequence pairs. |
-| `bfs(row_offsets, col_indices, n, source)` | Single-source BFS distances on a CSR graph. |
+| `edit_distance_batch(a_flat, a_off, b_flat, b_off)` | Levenshtein distance over a batch of sequence pairs. |
+| `bfs(row_offsets, col_indices, source)` | Single-source BFS distances on a CSR graph. |
 | `nqueens_count(n)` | Exact solution count for the N-queens problem. |
 | `qmc_poly_integrate(coeffs, points)` | Quasi-Monte-Carlo polynomial integration (device reduction). |
 | `haar_dwt_batch(data, batch, len)` | Batched Haar discrete wavelet transform. |
-| `batched_matmul(a, b, batch, ...)` | Batched dense matrix multiply. |
+| `batched_matmul(a, b, batch, m, k, n)` | Batched dense matrix multiply. |
 | `fft_batch(in, batch, n)` | Batched FFT (power-of-two length). |
 | `black_scholes_batch(opts)` | **Batched Black-Scholes-Merton pricing** — one thread per `BsOption`, grid-stride. Mirrors `pricing::black_scholes_price` to FP tolerance. |
 | `black_scholes_batch_graphed(opts, iterations)` | Same result, captured into a **CUDA graph** and replayed `iterations` times (a fixed-shape risk sweep); the replay is bit-identical to the direct launch. |
@@ -160,7 +160,7 @@ geometric control variate (CV) is CPU-only (GPU v1 is arithmetic-only).
 
 `barrier_option_mc_batch` prices a batch of single-barrier options (knock-in or knock-out, up or down) by device path simulation. Its draw indexing for path `p` step `t` uses counter `p * steps + t` under `key = splitmix64(seed)`, so the Threefry draw *bits* are bit-identical to CPU `pricing::barrier_option_mc` — the inverse-normal `z[t]` is bit-identical in the central ~95% and differs by ≤1 ULP in the ~5% tail (device libm `log` vs CPU `simd::log_one`), so the sampled `z[t]` are **not** claimed bit-identical. The honesty boundary is STATISTICAL: prices match `pricing::barrier_option_mc` to ~1e-5 relative on non-grazing cases (CUDA hardware `exp` vs CPU `std::exp`, plus the tail-`z` last bit). **Barrier-grazing divergence caveat:** because knock detection is an exact threshold check (`s <= barrier` or `s >= barrier`), paths that graze extremely close to the barrier level can knock differently on GPU vs CPU due to tiny ULP-level path differences, causing occasional whole-path payoff divergence. Prefer barriers away from a dense grazing band; the grazing-immune identity `knock_in + knock_out == vanilla` holds per path (its GPU sum tracks the CPU sum to ~1e-6 regardless of flips). CPU fallback (when no device is present): `pricing::barrier_option_mc` per option.
 
-`longstaff_schwartz_american_batch` prices a batch of American options by GPU path simulation and backward induction (Longstaff-Schwartz regression). Path `p` step `t` draws counter index `p * steps + t` under `key = splitmix64(seed)`, so Threefry draw *bits* are bit-identical to CPU `pricing::longstaff_schwartz_american`; inverse-normal `z[t]` is bit-identical in the central ~95% and differs by ≤1 ULP in the ~5% tail, with stored grid `S` agreeing to ~1e-6 relative. However, the American **price** matches the CPU oracle to ~1e-3 relative (rather than ~1e-6) due to two structural amplifiers: (a) the 3x3 normal-equations regression on basis `{1, s, s^2}` is ill-conditioned (cond ~1e8-1e12) and summation-order-sensitive, so regression coefficients differ beyond ULP level, and (b) `ex > cont` exercise decisions are exact threshold checks, so paths near the boundary can flip exercise decisions between GPU and CPU, altering whole-path cashflows and cascading into earlier regressions. The GPU result is itself 100% deterministic (a pure function of inputs). Robust flip-immune invariant gates (intrinsic lower bound, European put lower bound, q=0 American call equality, strike monotonicity, bitwise repeatability) verify correctness. CPU fallback: `pricing::longstaff_schwartz_american` per option.
+`longstaff_schwartz_american_batch` prices a batch of American options by GPU path simulation and backward induction (Longstaff-Schwartz regression). Path `p` step `t` draws counter index `p * steps + t` under `key = splitmix64(seed)`, so Threefry draw *bits* are bit-identical to CPU `pricing::longstaff_schwartz_american`; inverse-normal `z[t]` is bit-identical in the central ~95% and differs by ≤1 ULP in the ~5% tail, with stored grid `S` agreeing to ~1e-6 relative. However, the American **price** matches the CPU oracle to ~1e-3 relative (rather than ~1e-6) due to two structural amplifiers: (a) the 3x3 normal-equations regression on basis `{1, s/K, (s/K)^2}`, in units of the strike `K`, is ill-conditioned (cond ~1e8-1e12; measurement conditions not stated) and summation-order-sensitive, so regression coefficients differ beyond ULP level, and (b) `ex > cont` exercise decisions are exact threshold checks, so paths near the boundary can flip exercise decisions between GPU and CPU, altering whole-path cashflows and cascading into earlier regressions. The GPU result is itself 100% deterministic (a pure function of inputs). Robust flip-immune invariant gates (intrinsic lower bound, European put lower bound, q=0 American call equality, strike monotonicity, bitwise repeatability) verify correctness. CPU fallback: `pricing::longstaff_schwartz_american` per option. Limits: `paths` at least 4; `steps` from 1 to 100000; `paths × (steps + 1)` at most 5e8 when a device is present. Without a device the CPU fallback stops at 5e7 cells, so a larger request is `domain_error`. An option with spot, volatility or time at most 0, or a strike at most 0, is `domain_error`.
 
 **Fallback contract (new with these entry points):** when NO CUDA device is present, these
 functions compute the result on the CPU via `nimblecas.pricing` and return real values —
@@ -224,7 +224,7 @@ Deterministic run-to-run.
 | :--- | :--- |
 | No device present, or a CUDA call fails | `MathError::gpu_error` |
 | A size exceeds the `int` kernel bound (`coeffs.size()` or `x.size()` > `INT_MAX`) | `MathError::overflow` |
-| Empty `x` | empty vector (nothing to evaluate) |
+| Empty `x` | empty vector when a device is present; without one, the `gpu_error` row applies |
 
 ### Devices, batches of special functions, SDE and helper types
 
@@ -244,12 +244,25 @@ These names are exported by `nimblecas.gpu` in addition to the functions above.
 | Type | Meaning |
 | :--- | :--- |
 | `DeviceShard` | `device_id`, and the items `begin` up to, not including, `end`. |
+| `BicgstabCsrResult`, `GmresCsrResult` | Aliases of `CgCsrResult`, returned by `bicgstab_csr` and `gmres_csr`. |
 | `CgCsrResult` | `x` (the solution), `iterations`, `converged` and `residual` (the 2-norm of b - A x). |
 | `CsrSystem` | Spans `row_offsets` (length n + 1), `col_indices` and `values` (length nnz) and `b` (length n). They must outlive the call. |
 | `CurveFitProblem` | `model`, the points `t` and `y` (equal length n), and `theta0` (length m, with n at least m). |
 | `LmFitOptions` | `tol` (1e-10), `max_iter` (100), `lambda0` (1e-3), `analytic_jacobian` (true) and `fd_step` (1e-7). `with_tol`, `with_max_iter`, `with_lambda0`, `with_analytic_jacobian` and `with_fd_step` each return a copy with one field changed. |
 | `LmFitResult` | `theta` (the parameters found), `residual_norm`, `iterations` and `converged`. |
 | `SdeGpuScheme` | `euler_maruyama`, `milstein` or `weak_platen_rk2`. |
+
+### Limits and constants
+
+| Constant | Value and use |
+| :--- | :--- |
+| `kGpuFftMaxLen` | 2048. The largest `fft_batch` length; the length must also be a power of two. |
+| `kGpuMcSegPaths` | 4096. Paths per fixed reduction segment in the Monte Carlo batches. |
+| `kGpuMcMaxPaths` | 1e9. The largest path count for `monte_carlo_european_batch`. |
+| `kGpuMcMaxSteps` | 100000. The largest step count for the Asian, barrier and Longstaff-Schwartz batches. |
+| `kGpuMcMaxPathSteps` | 1e9. The largest paths times steps for the Asian and barrier batches. |
+| `kGpuLmMaxParams` | 8. The most parameters a curve-fit problem may have. |
+| `kGpuLmMaxInner` | 40. Declared in `gpu.cppm`; no code in the gpu sources uses it. |
 
 ## Kernel design
 
@@ -485,21 +498,25 @@ Two other GPU backends can be selected at configure time. Neither is a full port
 
 ## Example
 
+Running `bfs_csr_distances` in `tests/gpu_tests.cpp` needs a CUDA device (the suite skips it without one) and gives the distances `{0, 1, 1, 2, 3, -1}` from vertex 0, with `-1` for the isolated vertex 5.
+
 ```cpp
-import nimblecas.gpu;
-import std;
-using namespace nimblecas;
-
-// p(x) = 1 + 2x + 3x^2, evaluated at many points on the GPU.
-const std::vector<double> coeffs = {1.0, 2.0, 3.0};
-const std::vector<double> x = {0.0, 1.0, 2.0, -1.0, 3.5};
-
-if (gpu::available()) {
-    auto r = gpu::poly_eval(coeffs, x);
-    if (r) {
-        for (double y : *r) std::println("{}", y);   // 1, 6, 17, 2, 43.75
-    }
-}
+        .test("bfs_csr_distances",
+              [](TestContext& t) {
+                  // Undirected graph: 0-1, 0-2, 1-3, 2-3, 3-4, and an isolated vertex 5.
+                  const std::vector<int> row_offsets = {0, 2, 4, 6, 9, 10, 10};
+                  const std::vector<int> col_indices = {1, 2, 0, 3, 0, 3, 1, 2, 4, 3};
+                  auto dist = gpu::bfs(row_offsets, col_indices, 0).value();
+                  const std::vector<int> expected = {0, 1, 1, 2, 3, -1};
+                  t.expect(dist.size() == expected.size(), "one distance per vertex");
+                  bool ok = dist.size() == expected.size();
+                  for (std::size_t i = 0; i < expected.size() && ok; ++i) {
+                      if (dist[i] != expected[i]) {
+                          ok = false;
+                      }
+                  }
+                  t.expect(ok, "BFS distances match the hand-computed graph");
+              })
 ```
 
 Each `poly_eval` call copies its inputs to the device and the result back, and
