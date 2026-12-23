@@ -100,6 +100,13 @@ auto errors(TestContext& t) -> void {
     const SymbolicSystem sinks{{neg(s("x")), neg(mul({s("p"), s("y")}))}, {"x", "y"}, {"p"}};
     t.expect(find_connecting_orbit(sinks, loop_guess(8, 8, 0), Vec{1}, 0) == std::unexpected(MathError::domain_error),
              "not of codimension one");
+    // From p = -5 the correction still finds its way; from -3000, where the equations are stiff,
+    // it stops at its budget of steps.
+    const auto far = find_connecting_orbit(loop_system(), loop_guess(12, 16, 0), Vec{-5}, 0);
+    t.expect(far && std::abs(far->parameter) < 1e-8, "a start far from the connection");
+    t.expect(find_connecting_orbit(loop_system(), loop_guess(12, 16, 0), Vec{-3000}, 0) ==
+                 std::unexpected(MathError::not_converged),
+             "a hopeless start");
 }
 
 }  // namespace

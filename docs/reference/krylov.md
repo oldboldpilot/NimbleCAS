@@ -60,7 +60,7 @@ All signatures live in namespace `nimblecas` and are `[[nodiscard]]`.
 | :--- | :--- | :--- |
 | `conjugate_gradient_steps` | `auto conjugate_gradient_steps(const Matrix& A, const Matrix& b) -> Result<ExactCGResult>` | Solve `A x = b` **exactly** for a symmetric positive-definite `Rational` matrix `A` and an `n × 1` `Rational` column `b`, returning the exact solution **and** the CG step count (`<= n`). Uses only inner products, divisions, and axpy — no `sqrt`, so arithmetic stays in `Q`. |
 | `conjugate_gradient` | `auto conjugate_gradient(const Matrix& A, const Matrix& b) -> Result<Matrix>` | Convenience wrapper returning just the exact `Rational` solution vector. |
-| `krylov_basis` | `auto krylov_basis(const Matrix& A, std::span<const Rational> b, std::size_t m) -> Result<std::vector<std::vector<Rational>>>` | The exact power Krylov basis `{b, Ab, A²b, …, A^{m-1}b}` — the first `m` Krylov vectors. `m == 0` yields an empty result. |
+| `krylov_basis` | `auto krylov_basis(const Matrix& A, std::span<const Rational> b, std::size_t m) -> Result<std::vector<std::vector<Rational>>>` | The exact power Krylov basis `{b, Ab, A²b, …, A^{m-1}b}` — the first `m` Krylov vectors. `m == 0` yields an empty result; `m` above 1000 is `not_implemented`. |
 | `arnoldi_rational` | `auto arnoldi_rational(const Matrix& A, std::span<const Rational> b, std::size_t m) -> Result<RationalArnoldi>` | Build up to `min(m, n)` mutually orthogonal (over `Q`) but **unnormalised** Krylov vectors and the exact upper-Hessenberg projected operator. `m == 0` yields an empty result. |
 | `lanczos_rational` | `auto lanczos_rational(const Matrix& A, std::span<const Rational> b, std::size_t m) -> Result<RationalLanczos>` | For a **symmetric** `Rational` `A`, the Hessenberg projection collapses to tridiagonal; returns its diagonal (`alpha`) and superdiagonal exactly (the subdiagonal being the unit sequence). Requires symmetry (`domain_error` otherwise). |
 
@@ -74,14 +74,16 @@ is not SPD.
 
 All signatures live in namespace `nimblecas` and are `[[nodiscard]]`. In every
 solver `tol` is **relative to `‖b‖`**, running out of iterations is reported as
-`converged == false` (a legitimate outcome, **not** an error), and only an empty
-system is a `domain_error`.
+`converged == false` (a legitimate outcome, **not** an error), and `max_iter` is
+cut to 100 000. `domain_error` is reserved for an empty system, a non-finite `b`, a
+negative or non-finite `tol`, and an operator that answers NaN (such as
+`dense_matvec` given a buffer of the wrong size).
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
-| `dense_matvec` | `auto dense_matvec(std::span<const double> mat, std::size_t n) -> MatVec` | Wrap an `n × n` row-major dense buffer as a `MatVec`. The buffer is **copied** into the returned closure, so it stays valid independently of the caller's storage. |
+| `dense_matvec` | `auto dense_matvec(std::span<const double> mat, std::size_t n) -> MatVec` | Wrap an `n × n` row-major dense buffer as a `MatVec`. The buffer is **copied** into the returned closure, so it stays valid independently of the caller's storage. A buffer that is not `n × n` gives an operator that answers NaN. |
 | `csr_matvec` | `auto csr_matvec(std::span<const int> row_offsets, std::span<const int> col_indices, std::span<const double> values, std::size_t n) -> MatVec` | Wrap a compressed-sparse-row `n × n` matrix as a `MatVec`: `y[i] = sum_{k in row i} values[k]·x[col_indices[k]]`. The matrix-free numerical counterpart of `dense_matvec`. The three arrays are **copied** into the returned closure. |
-| `gmres` | `auto gmres(const MatVec& A, std::span<const double> b, double tol = 1e-10, std::size_t max_iter = 1000, std::size_t restart = 30) -> Result<IterativeResult>` | Restarted GMRES with Givens rotations, for general (possibly non-symmetric) systems. |
+| `gmres` | `auto gmres(const MatVec& A, std::span<const double> b, double tol = 1e-10, std::size_t max_iter = 1000, std::size_t restart = 30) -> Result<IterativeResult>` | Restarted GMRES with Givens rotations, for general (possibly non-symmetric) systems. The restart length is capped at `min(n, 1000)`; `restart == 0` means `n` (capped the same way). |
 | `minres` | `auto minres(const MatVec& A, std::span<const double> b, double tol = 1e-10, std::size_t max_iter = 1000) -> Result<IterativeResult>` | Paige-Saunders MINRES, for symmetric (possibly indefinite) systems. |
 | `cg` | `auto cg(const MatVec& A, std::span<const double> b, double tol = 1e-10, std::size_t max_iter = 1000) -> Result<IterativeResult>` | Numerical Conjugate Gradient for a symmetric positive-definite `A`, matrix-free via `MatVec`. The **true** residual `‖b − A x‖₂` is recomputed at return via `residual_norm` — **never** the recursive `r·r` used to drive the iteration, which can look deceptively tiny after round-off even though the true residual is not. `converged == false` is a legitimate outcome (budget exhausted, or a breakdown `pᵀA p == 0` on non-SPD input) — a non-SPD/indefinite `A` is **never** reported converged unless the true residual genuinely satisfies the tolerance. |
 | `bicgstab` | `auto bicgstab(const MatVec& A, std::span<const double> b, double tol = 1e-10, std::size_t max_iter = 1000) -> Result<IterativeResult>` | BiCGSTAB, for general non-symmetric systems. Breakdown (`rho` or `omega` collapsing to zero) stops the iteration and is reported as `converged == false`, not as an error. |
@@ -98,7 +100,7 @@ apply. Because this factory returns a bare `MatVec` (matching
 report malformed input at the point of misuse; a malformed triple is never
 clamped or partially applied (which would silently answer a different, wrong
 system) — instead `csr_matvec` returns a safe `MatVec` that always leaves
-`y == 0`.
+NaN in every entry of `y`, so the solvers report `domain_error` and the Ritz routines `overflow`.
 
 ## Error model
 
@@ -109,6 +111,9 @@ system) — instead `csr_matvec` returns a safe `MatVec` that always leaves
 | CG breakdown — a direction with `pᵀA p <= 0`, or no exact solution within `n` steps (proves `A` is not SPD) | `MathError::domain_error` |
 | `lanczos_rational` on a non-symmetric `A` | `MathError::domain_error` |
 | `gmres` / `minres` / `cg` / `bicgstab` / `lanczos_ritz` / `arnoldi_hessenberg` on an empty system (`b`/`v0` size `0`, or `m == 0` for the estimators) | `MathError::domain_error` |
+| `gmres` / `minres` / `cg` / `bicgstab` on a non-finite `b`, or with a negative or non-finite `tol`; an operator that answers NaN | `MathError::domain_error` |
+| `krylov_basis` with `m` above 1000 (`kMaxKrylovDim`); `arnoldi_hessenberg` / `lanczos_ritz` with `m` above 1000 | `MathError::not_implemented` |
+| A non-finite entry of the Hessenberg matrix from `arnoldi_hessenberg` / `lanczos_ritz` | `MathError::overflow` |
 | `lanczos_ritz` / `arnoldi_hessenberg` on a zero starting vector (`‖v0‖ == 0`) | `MathError::domain_error` |
 | `lanczos_ritz` when the tridiagonal QL iteration stalls (does not converge in 50 sweeps) | `MathError::not_implemented` |
 | An `int64` numerator or denominator computation wraps in an exact routine | `MathError::overflow` |

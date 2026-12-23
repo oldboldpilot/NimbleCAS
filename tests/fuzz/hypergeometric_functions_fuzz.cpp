@@ -180,24 +180,17 @@ auto limit(Complex a) -> fuzz::Verdict {
     return cancels({ball_limit([&](const WideComplex& d) { return (ball_exp(wide(a) * d) - WideBall{1.0}) / WideBall{d}; }), WideBall{-wide(a)}}, "the limit");
 }
 
-// A value rounds to itself while enough of its bits are certain, and is refused when few are.
-auto rounding(Complex z, std::int64_t certain) -> fuzz::Verdict {
-    const WideBall exact{wide(z)};
-    const WideBall failed{MathError::overflow};
-    if (exact.bits() < 400 || exact.rounded() != z || exact.rounded_real() != z.real() || failed.bits() != 0 ||
-        failed.rounded() != std::unexpected(MathError::overflow) ||
-        failed.rounded_real() != std::unexpected(MathError::overflow)) {
-        return "an exact value or a failure";
+// A value with an error of 2^e has as many certain bits as e is below its exponent, and is rounded from 56 on.
+auto certainty(Complex v, std::int64_t lost) -> fuzz::Verdict {
+    if (v.real() == 0.0) {
+        return fuzz::skip();
     }
-    if (z == Complex{}) {
-        return fuzz::pass();
-    }
-    const WideBall known = exact.widened(exact.exponent() - certain);
-    if (known.bits() != certain) {
-        return "the number of certain bits";
-    }
-    const auto r = known.rounded();
-    return (certain >= 100 && r != z) || (certain <= 10 && r.has_value()) ? fuzz::Verdict{"rounding"} : fuzz::pass();
+    const WideComplex exact{v};
+    const WideBall ball{exact, exact.exponent() - lost};
+    const Result<Complex> want = lost >= 56 ? Result<Complex>{v} : std::unexpected(MathError::not_implemented);
+    const WideBall real{WideComplex{v.real()}, WideComplex{v.real()}.exponent() - lost};
+    const Result<double> want_real = lost >= 56 ? Result<double>{v.real()} : std::unexpected(MathError::not_implemented);
+    return ball.bits() == lost && ball.rounded() == want && real.rounded_real() == want_real ? fuzz::pass() : fuzz::Verdict{"the certain bits"};
 }
 
 }  // namespace
@@ -235,9 +228,9 @@ auto main() -> int {
         .function("ball_pi", gamma, near)
         .function("ball_real", parts, near, near)
         .function("ball_imag", parts, near, near)
-        .function("WideBall::bits", rounding, near, fuzz::integers(1, 300))
-        .function("WideBall::rounded", rounding, near, fuzz::integers(1, 300))
-        .function("WideBall::rounded_real", rounding, near, fuzz::integers(1, 300))
         .function("ball_limit", limit, z)
+        .function("WideBall::bits", certainty, near, fuzz::integers(1, 300))
+        .function("WideBall::rounded", certainty, near, fuzz::integers(1, 300))
+        .function("WideBall::rounded_real", certainty, near, fuzz::integers(1, 300))
         .run();
 }

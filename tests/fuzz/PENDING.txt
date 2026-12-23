@@ -16,7 +16,6 @@ exotics
 extrapolation
 fft
 filter
-fixedincome
 hmm
 hyptest
 integrate

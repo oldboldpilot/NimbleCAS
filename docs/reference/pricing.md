@@ -83,9 +83,9 @@ Depends on [`core`](core.md), [`rng`](rng.md) (`splitmix64`, `counter_u64`,
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
 | `black_scholes_price` | `auto black_scholes_price(const OptionSpec& spec) -> Result<double>` | The BSM price. Degenerate `T == 0` / `σ == 0` collapse to discounted intrinsic. |
-| `black_scholes_greeks` | `auto black_scholes_greeks(const OptionSpec& spec) -> Result<Greeks>` | Price + first- and second-order Greeks. `S <= 0`, `K <= 0`, `T < 0`, or `σ < 0` → `domain_error`. |
+| `black_scholes_greeks` | `auto black_scholes_greeks(const OptionSpec& spec) -> Result<Greeks>` | Price + first- and second-order Greeks. `S <= 0`, `K <= 0`, `T < 0`, `σ < 0` or a non-finite field → `domain_error`. With `T = 0` or `σ = 0` the figures are the limits of the formula, except at the kink (forward equal to strike), which is `domain_error`. |
 | `black_scholes_extended_greeks` | `auto black_scholes_extended_greeks(const OptionSpec& spec) -> Result<ExtendedGreeks>` | The full higher-order set; time-derivatives (charm, color, veta) via central differences of the analytic Greeks. Requires strictly positive `T` and `σ` → else `domain_error`. |
-| `implied_volatility` | `auto implied_volatility(const OptionSpec& spec, double market_price) -> Result<double>` | Bracketed root of `BS(vol) = market_price` on `(0, 5]`. `market_price <= 0` → `domain_error`; no bracket → `not_converged`. |
+| `implied_volatility` | `auto implied_volatility(const OptionSpec& spec, double market_price) -> Result<double>` | Bracketed root of `BS(vol) = market_price` on `[1e-6, 5]`. `market_price <= 0` → `domain_error`; no bracket, or a price that hardly depends on the volatility → `not_converged`. |
 | `option_pnl_at_expiry` | `auto option_pnl_at_expiry(const OptionSpec& spec, double premium, double s_T) -> double` | Realised long-option P&L at `s_T`, net of `premium` (total). |
 | `option_mark_to_market_pnl` | `auto option_mark_to_market_pnl(const OptionSpec& spec, double premium) -> Result<double>` | Unrealised P&L = current BS value − premium. |
 
@@ -143,11 +143,15 @@ sets resolution; `opt` is a `PlotOptions`.
 
 | Condition | Error |
 | :--- | :--- |
-| A closed form / tree / MC with a non-physical spec (`S <= 0`, `K <= 0`, `T < 0`, `σ < 0`, or strict-positive where required) | `MathError::domain_error` |
+| A closed form / tree / MC with a non-physical spec (`S <= 0`, `K <= 0`, `T < 0`, `σ < 0`, a non-finite field, or strict-positive where required) | `MathError::domain_error` |
 | `monte_carlo_*` / `barrier_option_mc` with `paths == 0` (or `paths < 4` for Longstaff-Schwartz); a lattice/MC with `steps < 1` | `MathError::domain_error` |
 | `inverse_norm_cdf` / `implied_volatility` with `p`/`market_price` out of range | `MathError::domain_error` |
-| `implied_volatility` when no bracket is found on `(0, 5]` | `MathError::not_converged` |
+| `implied_volatility` when no bracket is found on `[1e-6, 5]`, or the price hardly depends on the volatility | `MathError::not_converged` |
 | `trinomial_price` when `steps` is too coarse for a valid probability triple | `MathError::not_converged` |
+| `trinomial_price` with more than 20 000 steps | `MathError::not_implemented` |
+| `monte_carlo_european` with more than 10⁹ paths; `barrier_option_mc` or `monte_carlo_asian` with `paths × steps` above 10⁹, or more than 100 000 steps; `longstaff_schwartz_american` with `paths × (steps + 1)` above 5·10⁷ or more than 100 000 steps | `MathError::domain_error` |
+| A Bermudan exercise time outside `[0, expiry]` | `MathError::domain_error` |
+| An infinite price, Greek or Monte Carlo moment, or a Monte Carlo mean or variance that is not finite | `MathError::overflow` |
 
 `black_scholes_price`, `norm_pdf`, `norm_cdf`, `option_pnl_at_expiry`, and
 `Portfolio::payoff_at` are total on physical inputs. **No result is ever claimed

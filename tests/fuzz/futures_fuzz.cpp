@@ -58,7 +58,7 @@ auto profiles(const std::vector<std::int64_t>& v) -> fuzz::Verdict {
         // Quantities in tenths, so that matched books leave rounding behind.
         const double q = static_cast<double>(v.at(i)) / 10.0;
         const double entry = 100.0 + static_cast<double>(v.at(i + 1));
-        s.with_leg(FuturesLeg{}.with_entry(entry).with_quantity(q).with_contract_size(1.0));
+        std::ignore = s.with_leg(FuturesLeg{}.with_entry(entry).with_quantity(q).with_contract_size(1.0));  // the builder adds to itself
         at.push_back(price);
         total += q * (price - entry);
         sum += -q * entry;

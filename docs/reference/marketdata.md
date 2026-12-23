@@ -51,7 +51,7 @@ is intentionally excluded (the canonical flags are TBB-only, Rule 50).
 | `OptionRight` | `enum class { call, put }`. |
 | `Quote` | Point-in-time quote: `symbol`, `asset_class`, `last` (the pricing spot), `bid`, `ask`, `open`, `high`, `low`, `previous_close`, `volume`, `currency`, `timestamp` (epoch s). `mid()` = two-sided mid or `last`; `spread()` = `ask − bid` or `0`. Fluent `with_symbol/with_last/with_asset_class`. |
 | `Bar` | One OHLCV bar: `timestamp` (epoch s), `open`, `high`, `low`, `close`, `volume`. |
-| `BarSeries` | `symbol`, `asset_class`, `bars`. `size()`/`empty()`; `close_returns()` = consecutive close-to-close simple returns (`size − 1`; empty if `< 2` bars). |
+| `BarSeries` | `symbol`, `asset_class`, `bars`. `size()`/`empty()`; `close_returns()` = consecutive close-to-close simple returns (`size − 1`; empty if `< 2` bars); a return from a close of zero is NaN. |
 | `OptionQuote` | One listed contract: `contract_symbol`, `right`, `strike`, `expiration` (epoch s), `last`, `bid`, `ask`, `implied_volatility`, `volume`, `open_interest`. |
 | `OptionChain` | `underlying`, `underlying_price`, `expiration`, `calls`, `puts`. |
 | `RateQuote` | Rate instrument: `symbol`, `asset_class`, `yield` (decimal), `price` (per 100 face), `maturity` (epoch s), `timestamp`. The bridge into the fixed-income / money-market engines. |
@@ -62,7 +62,7 @@ is intentionally excluded (the canonical flags are TBB-only, Rule 50).
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
 | `days_from_civil` | `auto days_from_civil(std::int64_t y, unsigned m, unsigned d) noexcept -> std::int64_t` | Days from the Unix epoch (1970-01-01) to a proleptic-Gregorian date, by Hinnant's exact integer algorithm. `days_from_civil(1970,1,1) == 0`. |
-| `epoch_seconds_from_iso` | `auto epoch_seconds_from_iso(std::string_view s) -> Result<std::int64_t>` | Parse `"YYYY-MM-DD"` (midnight UTC) or `"YYYY-MM-DDThh:mm:ss[.frac][Z]"` (trailing zone ignored) → epoch seconds. A string matching neither shape → `domain_error`, never a fabricated time. |
+| `epoch_seconds_from_iso` | `auto epoch_seconds_from_iso(std::string_view s) -> Result<std::int64_t>` | Parse `"YYYY-MM-DD"` (midnight UTC) or `"YYYY-MM-DDThh:mm:ss[.frac]"` followed by nothing, `Z` or an offset `±hh:mm`, which is applied → epoch seconds. A string matching neither shape, or a date that does not exist (such as 30 February), → `domain_error`, never a fabricated time. |
 
 ## Provider adapters
 
@@ -121,7 +121,7 @@ share across threads.
 | Condition | Error |
 | :--- | :--- |
 | JSON body `fastjson` cannot parse | `MathError::syntax_error` |
-| A required field absent, present but wrong-typed, or a numeric string that does not parse; a non-parallel OHLCV array; `epoch_seconds_from_iso` on an unrecognised shape | `MathError::domain_error` |
+| A required field absent, present but wrong-typed, or a numeric string that does not parse; a non-parallel OHLCV array; `epoch_seconds_from_iso` on an unrecognised shape or a date that does not exist; a non-finite price; a timestamp outside the 64-bit integer range | `MathError::domain_error` |
 | A provider path not wired (e.g. `Feed::option_chain` on a non-Yahoo provider, or `parse_quote`/`parse_bars` for a provider with no adapter) | `MathError::not_implemented` |
 
 `Quote::mid`/`spread`, `BarSeries::size`/`close_returns`, and `days_from_civil` are
