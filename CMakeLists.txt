@@ -3375,6 +3375,19 @@ target_link_libraries(hamiltonian_systems_tests
 add_test(NAME hamiltonian_systems_tests COMMAND hamiltonian_systems_tests)
 nimblecas_add_fuzz(hamiltonian_systems nimblecas_odesolve)
 
+# ---- nimblecas.conley_morse : Morse decomposition on a box grid ----
+add_library(nimblecas_conley_morse ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_conley_morse PUBLIC
+  FILE_SET CXX_MODULES FILES src/conley_morse/conley_morse.cppm)
+target_sources(nimblecas_conley_morse PRIVATE src/conley_morse/conley_morse.cpp)
+target_link_libraries(nimblecas_conley_morse
+  PUBLIC nimblecas_core std_module)
+add_executable(conley_morse_tests tests/conley_morse_tests.cpp)
+target_link_libraries(conley_morse_tests
+  PRIVATE nimblecas_conley_morse nimblecas_core nimblecas_testing std_module)
+add_test(NAME conley_morse_tests COMMAND conley_morse_tests)
+nimblecas_add_fuzz(conley_morse )
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
