@@ -133,6 +133,7 @@ auto rates_and_step(Source& out, const std::string& rates_function) -> std::stri
 struct Hybrid {
     const FlatModel& flat;
     Source& out;
+    std::vector<std::size_t> order;  // of each sampler within its stage
     std::string programs;  // conditions, assignments
 };
 
@@ -197,8 +198,19 @@ auto events_of(Hybrid& h) -> Checked<std::string> {
 // The calls of one sampling instant, and the sampling times.
 auto samplers_of(Hybrid& h, std::string& periods) -> Checked<std::string> {
     const std::string& name = h.out.name;
-    std::array<std::string, 3> together;
-    std::array<std::string, 3> in_turn;
+    // By stage, and within a stage by the order of dependence.
+    std::array<std::vector<std::string>, 3> together;
+    std::array<std::vector<std::string>, 3> in_turn;
+    std::size_t levels = 1;
+    for (const std::size_t level : h.order) {
+        levels = std::max(levels, level + 1);
+    }
+    for (auto& list : together) {
+        list.resize(levels);
+    }
+    for (auto& list : in_turn) {
+        list.resize(levels);
+    }
     std::size_t k = 0;
     for (const Sampler& sampler : h.flat.samplers) {
         periods += std::format("    {{{}, {}}},\n", literal(sampler.offset),
@@ -214,18 +226,19 @@ auto samplers_of(Hybrid& h, std::string& periods) -> Checked<std::string> {
             parts.push_back(sampler.assign);
         }
         const std::size_t stage = sampler.stage;  // flattening refuses above 2
+        const std::size_t level = h.order.at(k);
         for (const auto& list : parts) {
             const auto each_name = std::format("{}_{}", function, part++);
             if (auto done = assignment(h, list, each_name); !done) {
                 return std::unexpected(done.error());
             }
             if (sampler.sequential) {
-                in_turn.at(stage) += std::format(
+                in_turn.at(stage).at(level) += std::format(
                     "    if (due[{0}]) {{\n        next = m.v;\n        {1}_apply(m.v, next);\n"
                     "        m.v = next;\n        {2}_solve(m.v);\n    }}\n",
                     k, each_name, name);
             } else {
-                together.at(stage) +=
+                together.at(stage).at(level) +=
                     std::format("    if (due[{}]) {{ {}_apply(m.v, next); }}\n", k, each_name);
             }
         }
@@ -233,9 +246,13 @@ auto samplers_of(Hybrid& h, std::string& periods) -> Checked<std::string> {
     }
     std::string out;
     auto turn = in_turn.begin();
-    for (const std::string& same : together) {
-        out += "    next = m.v;\n" + same + "    m.v = next;\n    " + name + "_solve(m.v);\n" +
-               *turn++;
+    for (const auto& stage : together) {
+        auto then = turn->begin();
+        for (const std::string& same : stage) {
+            out += "    next = m.v;\n" + same + "    m.v = next;\n    " + name +
+                   "_solve(m.v);\n" + *then++;
+        }
+        ++turn;
     }
     return out;
 }
@@ -393,7 +410,7 @@ auto step_source(const Model& model, std::string_view name) -> Checked<std::stri
         return fail(MathError::domain_error, "not an identifier: " + std::string(name));
     }
     return flatten(model).and_then([&](const FlatModel& flat) -> Checked<std::string> {
-        if (!flat.events.empty() || !flat.samplers.empty()) {
+        if (!flat.events.empty() || !flat.samplers.empty() || !flat.delays.empty()) {
             return fail(MathError::not_implemented, "events and samplers are not generated");
         }
         return analyze(flat).and_then([&](const Structure& structure) {
@@ -425,6 +442,9 @@ auto model_source(const Model& model, std::string_view name) -> Checked<std::str
         return fail(MathError::domain_error, "not an identifier: " + std::string(name));
     }
     return flatten(model).and_then([&](const FlatModel& flat) -> Checked<std::string> {
+        if (!flat.delays.empty()) {
+            return fail(MathError::not_implemented, "a transport delay is not generated");
+        }
         return analyze(flat).and_then([&](const Structure& structure) {
             return detail::prepare(flat, structure)
                 .and_then([&](detail::Solver solver) -> Checked<std::string> {
@@ -442,10 +462,17 @@ auto model_source(const Model& model, std::string_view name) -> Checked<std::str
                         states.push_back(at->second);
                         rates.push_back(rate->second);
                     }
-                    Hybrid hybrid{.flat = flat, .out = out, .programs = {}};
-                    return detail::each(out.solver.stages,
-                                        [&](const detail::Stage& s) { return add_stage(out, s); })
-                        .and_then([&] { return model_text(hybrid, states, rates); });
+                    return detail::sample_order(flat, structure)
+                        .and_then([&](std::vector<std::size_t> order) {
+                            Hybrid hybrid{.flat = flat, .out = out, .order = std::move(order),
+                                          .programs = {}};
+                            return detail::each(out.solver.stages,
+                                                [&](const detail::Stage& s) {
+                                                    return add_stage(out, s);
+                                                })
+                                .and_then(
+                                    [&] { return model_text(hybrid, states, rates); });
+                        });
                 });
         });
     });

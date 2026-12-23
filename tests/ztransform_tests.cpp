@@ -69,5 +69,21 @@ auto main() -> int {
                   t.expect(!imp.has_value() && imp == std::unexpected(MathError::not_implemented),
                            "improper z -> not_implemented");
               })
+        .test("huge_powers_and_shifts_are_refused",
+              [](TestContext& t) {
+                  const Expr z = Expr::symbol("z");
+                  const Expr n = Expr::symbol("n");
+                  const auto refused = std::unexpected(MathError::not_implemented);
+                  t.expect(inverse_ztransform(
+                               Expr::power(Expr::sum({z, Expr::integer(1)}),
+                                           Expr::integer(100'000'000)),
+                               "z", "n") == refused,
+                           "(z + 1)^100000000 is not expanded");
+                  const Expr shifted = Expr::sum(
+                      {n, Expr::integer(std::numeric_limits<std::int64_t>::min()),
+                       Expr::integer(-1)});
+                  t.expect(z_transform(Expr::apply("heaviside", {shifted}), "n", "z") == refused,
+                           "a shift beyond 64 bits");
+              })
         .run();
 }

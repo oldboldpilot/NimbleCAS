@@ -29,6 +29,9 @@ struct BiquadSection {
     double a2{0.0};
 };
 
+// Every function refuses NaN and infinite inputs (domain_error), reports a result that leaves
+// the range of a double as overflow, and answers not_implemented beyond 2^22 taps or window
+// points, order 1000, or 2^30 multiply-adds in a filter or response.
 [[nodiscard]] auto fir_window(std::size_t length, WindowType type)
     -> Result<std::vector<double>>;
 
@@ -46,6 +49,8 @@ struct BiquadSection {
     -> Result<std::vector<double>>;
 
 // Bilinear-transformed IIR lowpass cascades (second-order sections, Direct Form II).
+// domain_error also when the cutoff or ripple is so extreme that a section has no gain left in
+// double precision.
 [[nodiscard]] auto butterworth_lowpass(std::size_t order, double cutoff_norm)
     -> Result<std::vector<BiquadSection>>;
 
@@ -71,6 +76,36 @@ struct BiquadSection {
 
 namespace nimblecas::dsp {
 namespace {
+
+constexpr std::size_t kMaxTaps = std::size_t{1} << 22;
+constexpr std::size_t kMaxOrder = 1000;
+constexpr std::size_t kMaxWork = std::size_t{1} << 30;
+
+[[nodiscard]] auto finite_values(std::span<const double> v) noexcept -> bool {
+    return std::ranges::all_of(v, [](double x) { return std::isfinite(x); });
+}
+
+[[nodiscard]] auto finite_sections(std::span<const BiquadSection> sos) noexcept -> bool {
+    return std::ranges::all_of(sos, [](const BiquadSection& s) {
+        return std::isfinite(s.b0) && std::isfinite(s.b1) && std::isfinite(s.b2) &&
+               std::isfinite(s.a1) && std::isfinite(s.a2);
+    });
+}
+
+// items * each multiply-adds, divided so that no size wraps.
+[[nodiscard]] auto too_much(std::size_t items, std::size_t each) noexcept -> bool {
+    return each != 0 && items > kMaxWork / each;
+}
+
+// A designed cascade is returned only if every section is finite and still passes something.
+[[nodiscard]] auto designed(std::vector<BiquadSection> sos) -> Result<std::vector<BiquadSection>> {
+    const bool silent =
+        std::ranges::any_of(sos, [](const BiquadSection& s) { return s.b0 == 0.0; });
+    if (silent || !finite_sections(sos)) {
+        return make_error<std::vector<BiquadSection>>(MathError::domain_error);
+    }
+    return sos;
+}
 
 [[nodiscard]] auto sinc_pi(double x) noexcept -> double {
     if (std::abs(x) < 1e-12) return 1.0;
@@ -123,6 +158,7 @@ namespace {
 
 auto fir_window(std::size_t length, WindowType type) -> Result<std::vector<double>> {
     if (length == 0) return make_error<std::vector<double>>(MathError::domain_error);
+    if (length > kMaxTaps) return make_error<std::vector<double>>(MathError::not_implemented);
     std::vector<double> w(length, 1.0);
     if (length == 1 || type == WindowType::rectangular) return w;
 
@@ -199,6 +235,9 @@ auto butterworth_lowpass(std::size_t order, double cutoff_norm)
     if (order == 0 || !std::isfinite(cutoff_norm) || cutoff_norm <= 0.0 || cutoff_norm >= 1.0) {
         return make_error<std::vector<BiquadSection>>(MathError::domain_error);
     }
+    if (order > kMaxOrder) {
+        return make_error<std::vector<BiquadSection>>(MathError::not_implemented);
+    }
     const double omega_p = std::tan(0.5 * std::numbers::pi * cutoff_norm);
     std::vector<BiquadSection> sos;
     const std::size_t pairs = order / 2;
@@ -214,7 +253,7 @@ auto butterworth_lowpass(std::size_t order, double cutoff_norm)
     if (order % 2 == 1) {
         sos.push_back(bilinear_1st_order_lp(-1.0, omega_p));
     }
-    return sos;
+    return designed(std::move(sos));
 }
 
 auto chebyshev1_lowpass(std::size_t order, double ripple_db, double cutoff_norm)
@@ -223,7 +262,11 @@ auto chebyshev1_lowpass(std::size_t order, double ripple_db, double cutoff_norm)
         !std::isfinite(cutoff_norm) || cutoff_norm <= 0.0 || cutoff_norm >= 1.0) {
         return make_error<std::vector<BiquadSection>>(MathError::domain_error);
     }
-    const double eps = std::sqrt(std::pow(10.0, ripple_db / 10.0) - 1.0);
+    if (order > kMaxOrder) {
+        return make_error<std::vector<BiquadSection>>(MathError::not_implemented);
+    }
+    // expm1: 10^(ripple/10) - 1 loses every digit of a small ripple.
+    const double eps = std::sqrt(std::expm1(ripple_db * std::numbers::ln10 / 10.0));
     const double mu = std::asinh(1.0 / eps) / static_cast<double>(order);
     const double sh = std::sinh(mu);
     const double ch = std::cosh(mu);
@@ -249,12 +292,17 @@ auto chebyshev1_lowpass(std::size_t order, double ripple_db, double cutoff_norm)
         sos[0].b1 *= dc_scale;
         sos[0].b2 *= dc_scale;
     }
-    return sos;
+    return designed(std::move(sos));
 }
 
 auto fir_filter(std::span<const double> taps, std::span<const double> x)
     -> Result<std::vector<double>> {
-    if (taps.empty()) return make_error<std::vector<double>>(MathError::domain_error);
+    if (taps.empty() || !finite_values(taps) || !finite_values(x)) {
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
+    if (too_much(x.size(), taps.size())) {
+        return make_error<std::vector<double>>(MathError::not_implemented);
+    }
     std::vector<double> y(x.size(), 0.0);
     for (std::size_t n = 0; n < x.size(); ++n) {
         double acc = 0.0;
@@ -264,12 +312,18 @@ auto fir_filter(std::span<const double> taps, std::span<const double> x)
         }
         y[n] = acc;
     }
+    if (!finite_values(y)) return make_error<std::vector<double>>(MathError::overflow);
     return y;
 }
 
 auto biquad_filter(std::span<const BiquadSection> sos, std::span<const double> x)
     -> Result<std::vector<double>> {
-    if (sos.empty()) return make_error<std::vector<double>>(MathError::domain_error);
+    if (sos.empty() || !finite_sections(sos) || !finite_values(x)) {
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
+    if (too_much(x.size(), sos.size())) {
+        return make_error<std::vector<double>>(MathError::not_implemented);
+    }
     std::vector<double> buf(x.begin(), x.end());
     for (const auto& s : sos) {
         double z1 = 0.0;
@@ -282,13 +336,17 @@ auto biquad_filter(std::span<const BiquadSection> sos, std::span<const double> x
             sample = out;
         }
     }
+    if (!finite_values(buf)) return make_error<std::vector<double>>(MathError::overflow);
     return buf;
 }
 
 auto freqz(std::span<const double> b, std::span<const double> a, std::span<const double> omegas)
     -> Result<std::vector<std::complex<double>>> {
-    if (b.empty() || a.empty() || a[0] == 0.0) {
+    if (b.empty() || a.empty() || a[0] == 0.0 || !finite_values(b) || !finite_values(a)) {
         return make_error<std::vector<std::complex<double>>>(MathError::domain_error);
+    }
+    if (too_much(omegas.size(), b.size()) || too_much(omegas.size(), a.size())) {
+        return make_error<std::vector<std::complex<double>>>(MathError::not_implemented);
     }
     std::vector<std::complex<double>> out;
     out.reserve(omegas.size());
@@ -312,15 +370,22 @@ auto freqz(std::span<const double> b, std::span<const double> a, std::span<const
         if (std::abs(den) == 0.0) {
             return make_error<std::vector<std::complex<double>>>(MathError::division_by_zero);
         }
-        out.push_back(num / den);
+        const std::complex<double> h = num / den;
+        if (!std::isfinite(h.real()) || !std::isfinite(h.imag())) {
+            return make_error<std::vector<std::complex<double>>>(MathError::overflow);
+        }
+        out.push_back(h);
     }
     return out;
 }
 
 auto freqz_sos(std::span<const BiquadSection> sos, std::span<const double> omegas)
     -> Result<std::vector<std::complex<double>>> {
-    if (sos.empty()) {
+    if (sos.empty() || !finite_sections(sos)) {
         return make_error<std::vector<std::complex<double>>>(MathError::domain_error);
+    }
+    if (too_much(omegas.size(), sos.size())) {
+        return make_error<std::vector<std::complex<double>>>(MathError::not_implemented);
     }
     std::vector<std::complex<double>> out;
     out.reserve(omegas.size());
@@ -338,6 +403,9 @@ auto freqz_sos(std::span<const BiquadSection> sos, std::span<const double> omega
                 return make_error<std::vector<std::complex<double>>>(MathError::division_by_zero);
             }
             total *= (num / den);
+        }
+        if (!std::isfinite(total.real()) || !std::isfinite(total.imag())) {
+            return make_error<std::vector<std::complex<double>>>(MathError::overflow);
         }
         out.push_back(total);
     }

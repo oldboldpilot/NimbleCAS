@@ -24,7 +24,8 @@ The errors of the result include the growth of the error of the start by the tra
 
 | Error | When |
 |---|---|
-| `domain_error` | an argument is undefined; P is empty; `longest` is not positive; a singular point lies on the line, or is so close that more than 600 steps are needed |
+| `domain_error` | an argument is undefined; P is empty; `longest` is not positive; a singular point lies on the line, to 480 bits |
+| `not_implemented` | more than 250 steps are needed, because a singular point is close to the line or because the end is far away |
 
 ## Example
 

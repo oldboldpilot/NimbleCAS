@@ -73,6 +73,80 @@ auto main() -> int {
                   }
                   t.expect(before < 0.06, std::format("{}", before));
               })
+        .test("the transient: modes, the series solution and the cost of the mesh",
+              [](TestContext& t) {
+                  // A strip 1 long, diffusivity 1, the end a raised by one: the flow into b is
+                  // -(1 + 2 sum (-1)^n exp(-n^2 pi^2 t)) times its conductance.
+                  const std::vector<double> times{0.02, 0.1, 0.4};
+                  const auto exact = [](double at) {
+                      double sum = 1.0;
+                      for (int n = 1; n < 60; ++n) {
+                          sum += 2.0 * (n % 2 == 0 ? 1.0 : -1.0) * std::exp(-n * n * pi * pi * at);
+                      }
+                      return -0.1 * sum;
+                  };
+                  double before = 1.0;
+                  for (const std::size_t n : {8U, 16U}) {
+                      const auto mesh = rectangle_mesh(1, 0.1, n, 1);
+                      const auto found = mesh.and_then([&](const SimplexMesh& m) {
+                          return plate_step_error(m, {}, ends(1), times);
+                      });
+                      const auto modes = mesh.and_then(
+                          [&](const SimplexMesh& m) { return plate_modes(m, {}, ends(1)); });
+                      t.expect(found.has_value() && modes.has_value(), "found");
+                      if (!found || !modes) {
+                          return;
+                      }
+                      for (std::size_t k = 0; k < times.size(); ++k) {
+                          const auto coarse = plate_step_flow(*modes, 1, 0, times.at(k));
+                          t.expect(coarse.has_value(), "flow");
+                          if (!coarse) {
+                              return;
+                          }
+                          const double error = std::abs(*coarse - exact(times.at(k)));
+                          const double estimate = found->change.at(k).at(1).at(0);
+                          t.expect(estimate > 0.5 * error && estimate < 1.2 * error,
+                                   std::format("{} of {}", estimate, error));
+                          if (k == 1) {
+                              t.expect(error < 0.4 * before, "second order");
+                              before = error;
+                          }
+                      }
+                  }
+                  // The modes are those of the equations that the simulation integrates: hold b
+                  // at 0 and raise a, and the heat that has left at b by t = 0.1 is the integral.
+                  const auto mesh = rectangle_mesh(1, 1, 4, 4);
+                  const auto modes = mesh.and_then(
+                      [](const SimplexMesh& m) { return plate_modes(m, {}, ends(1)); });
+                  const auto plate = mesh.and_then(
+                      [](const SimplexMesh& m) { return heat_plate("p", m, {}, ends(1)); });
+                  t.expect(modes.has_value() && plate.has_value(), "built");
+                  if (!modes || !plate) {
+                      return;
+                  }
+                  // A port cannot jump in the simulation: a ramps up fast and the mean is used.
+                  const auto rise = Expr::symbol("time").mul(Expr::real(1000.0));
+                  const auto r = simulate(
+                      driven(*plate, temperature_source("a", rise),
+                             temperature_source("b", Expr::real(0))),
+                      0.001, {.relative = 1e-10, .absolute = 1e-12, .samples = 2});
+                  t.expect(r.has_value(), "simulated");
+                  if (!r) {
+                      return;
+                  }
+                  // Under the ramp the flow into b is 1000 times the integral of the step flow.
+                  double integral = modes->conductance.at(1).at(0) * 0.001;
+                  for (std::size_t k = 0; k < modes->rates.at(0).size(); ++k) {
+                      const double rate = modes->rates.at(0).at(k);
+                      integral += modes->residues.at(0).at(1).at(k) *
+                                  -std::expm1(-rate * 0.001) / rate;
+                  }
+                  const auto found = series(*r, "p.b_f");
+                  t.expect(found.has_value() &&
+                               std::abs(found->back() - 1000 * integral) < 1e-7,
+                           found ? std::format("{} {}", found->back(), 1000 * integral) : "none");
+                  t.expect(!plate_step_error(*mesh, {}, ends(1), {}).has_value(), "no times");
+              })
         .test("a network part in a circuit",
               [](TestContext& t) {
                   const auto g = rectangle_mesh(3, 2, 3, 2).and_then(

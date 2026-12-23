@@ -51,7 +51,9 @@ struct McmcResult {
 // iteration. A single Rng::seeded(seed) supplies the whole chain (proposal draw then
 // acceptance draw each step), so equal seeds reproduce a bit-identical chain and identical
 // counts. Because the loop count is fixed the routine always terminates. Returns
-// domain_error if step <= 0 or samples == 0.
+// domain_error if step <= 0 or not finite, x0 is not finite, the density is empty, or
+// samples == 0; not_implemented above 2^26 steps in all (burn_in + samples, times the chains
+// below).
 [[nodiscard]] auto metropolis_hastings(const std::function<double(double)>& log_density, double x0,
                                        double step, std::uint64_t samples,
                                        std::uint64_t burn_in, std::uint64_t seed)
@@ -68,15 +70,16 @@ struct McmcResult {
 // chains are run serially here, but this per-chain-index seeding is exactly what lets a
 // parallel executor hand each chain to its own worker with no coordination.
 //
-// Returns domain_error if chains == 0, or propagates the per-chain domain_error if the
-// shared arguments are invalid (step <= 0 or samples_per_chain == 0).
+// Returns domain_error if chains == 0, or propagates the per-chain error if the shared
+// arguments are invalid.
 [[nodiscard]] auto run_parallel_chains(const std::function<double(double)>& log_density, double x0,
                                        double step, std::uint64_t samples_per_chain,
                                        std::uint64_t burn_in, std::uint64_t seed,
                                        std::uint64_t chains) -> Result<std::vector<McmcResult>>;
 
 // Arithmetic mean of a chain. Self-contained (no montecarlo dependency). Returns
-// domain_error on an empty span.
+// domain_error on an empty span or a value that is not finite, overflow if the sum leaves the
+// range of a double.
 [[nodiscard]] auto chain_mean(std::span<const double> chain) -> Result<double>;
 
 // Population variance of a chain (sum of squared deviations divided by n, not n − 1).
@@ -89,11 +92,21 @@ struct McmcResult {
 // Implementation.
 // ===========================================================================
 namespace nimblecas {
+namespace {
+
+constexpr std::uint64_t max_steps = std::uint64_t{1} << 26U;
+
+[[nodiscard]] auto finite_values(std::span<const double> v) -> bool {
+    return std::ranges::all_of(v, [](double x) { return std::isfinite(x); });
+}
+
+}  // namespace
 
 auto metropolis_hastings(const std::function<double(double)>& log_density, double x0, double step,
                          std::uint64_t samples, std::uint64_t burn_in, std::uint64_t seed)
     -> Result<McmcResult> {
-    if (step <= 0.0 || samples == 0) {
+    if (!(step > 0.0) || !std::isfinite(step) || !std::isfinite(x0) || !log_density ||
+        samples == 0) {
         return make_error<McmcResult>(MathError::domain_error);
     }
     // burn_in + samples must not wrap: otherwise `total` would be tiny and both the loop
@@ -102,17 +115,17 @@ auto metropolis_hastings(const std::function<double(double)>& log_density, doubl
         return make_error<McmcResult>(MathError::overflow);
     }
 
+    if (burn_in + samples > max_steps) {
+        return make_error<McmcResult>(MathError::not_implemented);
+    }
+
     auto rng = Rng::seeded(seed);
 
     double x = x0;
     double current_log = log_density(x);
 
     McmcResult result{};
-    // Reserve exactly `samples` slots, but never ask for more than the vector can hold (a
-    // pathological caller could pass a `samples` above max_size(); reserve() would then throw
-    // std::length_error, escaping the no-throw railway).
-    result.chain.reserve(
-        static_cast<std::size_t>(std::min<std::uint64_t>(samples, result.chain.max_size())));
+    result.chain.reserve(static_cast<std::size_t>(samples));
     result.accepted = 0;
     result.proposed = 0;
 
@@ -168,6 +181,12 @@ auto run_parallel_chains(const std::function<double(double)>& log_density, doubl
         return make_error<std::vector<McmcResult>>(MathError::domain_error);
     }
 
+    // The first test keeps the sum inside 64 bits.
+    if (samples_per_chain > max_steps || burn_in > max_steps ||
+        chains > max_steps / std::max<std::uint64_t>(samples_per_chain + burn_in, 1)) {
+        return make_error<std::vector<McmcResult>>(MathError::not_implemented);
+    }
+
     std::vector<McmcResult> results;
     results.reserve(static_cast<std::size_t>(chains));
 
@@ -188,36 +207,33 @@ auto run_parallel_chains(const std::function<double(double)>& log_density, doubl
 }
 
 auto chain_mean(std::span<const double> chain) -> Result<double> {
-    if (chain.empty()) {
+    if (chain.empty() || !finite_values(chain)) {
         return make_error<double>(MathError::domain_error);
     }
     double sum = 0.0;
     for (const double v : chain) {
         sum += v;
+    }
+    if (!std::isfinite(sum)) {
+        return make_error<double>(MathError::overflow);
     }
     return sum / static_cast<double>(chain.size());
 }
 
 auto chain_variance(std::span<const double> chain) -> Result<double> {
-    const std::size_t n = chain.size();
-    if (n == 0) {
-        return make_error<double>(MathError::domain_error);
-    }
-
-    // Two-pass: mean first, then the sum of squared deviations (more stable than E[x²] −
-    // E[x]²). Population variance divides by n, so a single point is allowed (variance 0).
-    double sum = 0.0;
-    for (const double v : chain) {
-        sum += v;
-    }
-    const double mean = sum / static_cast<double>(n);
-
-    double sq = 0.0;
-    for (const double v : chain) {
-        const double d = v - mean;
-        sq += d * d;
-    }
-    return sq / static_cast<double>(n);
+    // Two-pass: mean first, then the sum of squared deviations (more stable than E[x^2] -
+    // E[x]^2). Population variance divides by n, so a single point is allowed (variance 0).
+    return chain_mean(chain).and_then([&](double mean) -> Result<double> {
+        double sq = 0.0;
+        for (const double v : chain) {
+            const double d = v - mean;
+            sq += d * d;
+        }
+        if (!std::isfinite(sq)) {
+            return make_error<double>(MathError::overflow);
+        }
+        return sq / static_cast<double>(chain.size());
+    });
 }
 
 }  // namespace nimblecas
