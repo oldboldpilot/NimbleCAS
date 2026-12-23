@@ -1,100 +1,341 @@
-// Plain C ABI bridge to the NimbleCAS CUDA GPU kernels (ROADMAP 5).
+// The interface between nimblecas.gpu and the GPU kernels (CUDA, ROCm, Metal).
 // @author Olumuyiwa Oluwasanmi
 //
-// This header is included both by gpu_kernels.cu (compiled by nvcc) and in the global
-// module fragment of nimblecas.gpu (compiled by clang + libc++). It deliberately exposes
-// only a plain C interface over POD types, so no C++ standard-library object crosses the
-// nvcc <-> clang/libc++ boundary and the two objects link cleanly.
+// nvcc compiles the CUDA kernels against libstdc++ and clang compiles the module against
+// libc++. Their std::span are different types with different mangled names, so a function that
+// takes one cannot be linked with a caller that passes the other. cuda::std::span is the same
+// type on both sides. The ROCm and Metal kernels use the module's own standard library, and
+// with it std::span.
+//
+// Every function returns 0, or a non-zero code of the backend when a call to it failed. The
+// caller has checked the sizes and the values; sizes that follow from another view are not
+// passed again. Views must not overlap an output view.
 
 #ifndef NIMBLECAS_GPU_BRIDGE_H
 #define NIMBLECAS_GPU_BRIDGE_H
 
-// uint64_t rather than "unsigned long long": on LP64 the two are the same WIDTH but distinct
-// TYPES, and the module side speaks std::uint64_t. Naming the fixed-width type on both sides is
-// what makes the declaration and the definition actually match.
-#include <stdint.h>
-
-#ifdef __cplusplus
-extern "C" {
+#include <cstddef>
+#include <cstdint>
+#ifdef NIMBLECAS_GPU_CUDA
+#include <cuda/std/span>
+#else
+#include <span>
 #endif
 
-// Number of CUDA-capable devices (0 if none or CUDA is unavailable).
-int nimblecas_gpu_device_count(void);
+namespace nimblecas::gpu_bridge {
 
-// Batched first-argument clause probe: the GPU mirror of nimblecas.logic_index.
-//
-// For goal g and clause c, bit c of row g of out_words is set iff clause c is a CANDIDATE for
-// goal g -- that is, iff goal_keys[g] == 0 || clause_keys[c] == 0 || the two are equal, where
-// a key of 0 means "unknown, matches anything". Each row is (clause_count + 63) / 64 words and
-// out_words must hold goal_count of them. The CPU path in nimblecas.logic_index is
-// AUTHORITATIVE; this kernel must produce the same bits. Returns 0 on success, or a non-zero
-// CUDA error code on failure.
-int nimblecas_gpu_index_probe_batch(const uint64_t* clause_keys, int clause_count,
-                                    const uint64_t* goal_keys, int goal_count,
-                                    uint64_t* out_words);
+// A view of host memory.
+#ifdef NIMBLECAS_GPU_CUDA
+template <typename T>
+using HostView = cuda::std::span<T>;
+#else
+template <typename T>
+using HostView = std::span<T>;
+#endif
 
-// Evaluate the polynomial coeffs[0..n_coeffs-1] (low degree first) at each of the n
-// points x[0..n-1], writing p(x_i) to out[i]. Returns 0 on success, or a non-zero CUDA
-// error code on failure.
-int nimblecas_gpu_poly_eval(const double* coeffs, int n_coeffs,
-                            const double* x, double* out, int n);
+// Number of devices (0 if there is none or the runtime is unavailable).
+[[nodiscard]] auto device_count() -> int;
 
-// Batched Levenshtein edit distance, one thread per (a_i, b_i) pair. The sequences are stored
-// flattened as integer code points in a_flat / b_flat; a_off / b_off are prefix-offset arrays
-// of length pairs+1 so that pair i spans [a_off[i], a_off[i+1]) and [b_off[i], b_off[i+1]).
-// Writes the distance of pair i to out[i]. Returns 0 on success, or a non-zero CUDA error
-// code on failure.
-int nimblecas_gpu_edit_distance_batch(const int* a_flat, const int* a_off, const int* b_flat,
-                                      const int* b_off, int pairs, int* out);
+// --- Search, graphs and sequences -------------------------------------------
 
-// Level-synchronous single-source BFS over a CSR graph (row_offsets length num_vertices+1,
-// col_indices length num_edges). Fills dist[0..num_vertices-1] with the hop distance from
-// source (unreachable vertices remain -1). Returns 0 on success, or a non-zero CUDA error
-// code on failure.
-int nimblecas_gpu_bfs(const int* row_offsets, const int* col_indices, int num_vertices,
-                      int num_edges, int source, int* dist);
+// First-argument clause probe, the mirror of nimblecas.logic_index: bit c of row g is set iff
+// clause c is a CANDIDATE for goal g, that is iff goal_keys[g] == 0 || clause_keys[c] == 0 ||
+// the two are equal; a key of 0 means "unknown, matches anything". `rows` holds one row of
+// (clause_keys.size() + 63) / 64 words for each goal. The CPU path is AUTHORITATIVE; the
+// kernel must produce the same bits.
+[[nodiscard]] auto index_probe_batch(HostView<const std::uint64_t> clause_keys,
+                                     HostView<const std::uint64_t> goal_keys,
+                                     HostView<std::uint64_t> rows) -> int;
 
-// Count the solutions to the n-queens problem on the GPU, one thread per partial placement of
-// the first row(s), each thread completing its subtree with the classic three-bitmask method.
-// Writes the total solution count to *out_count. Returns 0 on success, or a non-zero CUDA
-// error code on failure.
-int nimblecas_gpu_nqueens_count(int n, unsigned long long* out_count);
+// Levenshtein distance of each pair of sequences of code points. Pair i is
+// a_flat[a_offsets[i], a_offsets[i+1]) and the same of b; the offsets have distances.size() + 1
+// entries, and the shorter sequence of a pair has at most 256 elements.
+[[nodiscard]] auto edit_distance_batch(HostView<const int> a_flat, HostView<const int> a_offsets,
+                                       HostView<const int> b_flat, HostView<const int> b_offsets,
+                                       HostView<int> distances) -> int;
 
-// QMC integration reduction. Horner-evaluate the polynomial integrand coeffs[0..n_coeffs-1]
-// (low degree first) at each of the n sample points x[0..n-1] on the device and reduce (sum),
-// writing the equal-weight average (1/n) * sum p(x_i) to *out_mean. This is the device analogue
-// of the numerical qmc_integrate: the caller supplies the (low-discrepancy) sample points. The
-// device sums in block/tree order, which differs from a strict left-to-right CPU sum, so the
-// last bits of *out_mean may differ from a CPU average (each is a valid estimate). Returns 0 on
-// success, or a non-zero CUDA error code on failure.
-int nimblecas_gpu_qmc_poly_integrate(const double* coeffs, int n_coeffs, const double* x, int n,
-                                     double* out_mean);
+// Level-synchronous BFS over a CSR graph with distances.size() vertices: the hop distance from
+// `source`, -1 where unreachable (everywhere, when the source is out of range).
+[[nodiscard]] auto bfs(HostView<const int> row_offsets, HostView<const int> col_indices,
+                       int source, HostView<int> distances) -> int;
 
-// One-level batch Haar discrete wavelet transform (orthonormal 1/sqrt(2) normalization), one
-// thread per output coefficient pair, grid-stride over the batch. `data` holds `batch` contiguous
-// signal blocks of `len` samples each (len must be even), row-major. For each block, writes its
-// len/2 approximation coefficients followed by its len/2 detail coefficients to the matching
-// block of `out` (same size and layout as the input). Returns 0 on success, or a non-zero CUDA
-// error code on failure.
-int nimblecas_gpu_haar_dwt_batch(const double* data, int batch, int len, double* out);
+// Number of solutions of the n-queens problem, one thread for each placement of the first two
+// rows. n > 31 is an error: the masks have 32 bits.
+[[nodiscard]] auto nqueens_count(int n, std::uint64_t& count) -> int;
 
-// Batched dense double matrix multiply, one thread per output element. `a` holds `batch`
-// contiguous row-major A blocks (each m x k) and `b` holds `batch` contiguous row-major B blocks
-// (each k x n); writes the `batch` row-major products C_b = A_b * B_b (each m x n) to `c`, in the
-// same contiguous block layout. Returns 0 on success, or a non-zero CUDA error code on failure.
-int nimblecas_gpu_batched_matmul(const double* a, const double* b, double* c, int batch, int m,
-                                 int k, int n);
+// --- Polynomials, transforms and matrices ------------------------------------
 
-// Batched radix-2 forward FFT (Cooley-Tukey, decimation-in-time), one CUDA block per signal.
-// `in` holds `batch` complex signals of length `n` (n a power of two), each stored as 2*n
-// interleaved doubles (re, im, re, im, ...) contiguously; writes the DFT of each signal
-// X_k = sum_j x_j e^{-2*pi*i*k*j/n} (FORWARD, negative exponent) to `out` in the same interleaved
-// layout. n must be a power of two with 1 <= n <= 2048 (the shared-memory length cap). Returns 0
-// on success, or a non-zero CUDA error code on failure (cudaErrorInvalidValue for a bad shape).
-int nimblecas_gpu_fft_batch(const double* in, double* out, int batch, int n);
+// values[i] = the polynomial with the coefficients `coeffs` (low degree first) at x[i].
+[[nodiscard]] auto poly_eval(HostView<const double> coeffs, HostView<const double> x,
+                             HostView<double> values) -> int;
 
-// A single Black-Scholes-Merton option in POD form for the batched device pricer. Fields
-// mirror nimblecas::pricing::OptionSpec; is_call is 1 for a call, 0 for a put.
+// The equal-weight average (1/n) * sum p(x_i) over the sample points x that the caller
+// supplies. The device sums in block and tree order, so the last bits can differ from a
+// left-to-right sum on the CPU; each is a valid estimate.
+[[nodiscard]] auto qmc_poly_integrate(HostView<const double> coeffs, HostView<const double> x,
+                                      double& mean) -> int;
+
+// One level of the orthonormal Haar transform of `batch` contiguous signals of even length. Each
+// block of `out` holds the approximation coefficients, then the detail coefficients.
+[[nodiscard]] auto haar_dwt_batch(HostView<const double> data, int batch, HostView<double> out)
+    -> int;
+
+// C_b = A_b * B_b for `batch` contiguous row-major problems, A_b of m x k and B_b of k x n.
+[[nodiscard]] auto batched_matmul(HostView<const double> a, HostView<const double> b,
+                                  HostView<double> c, int batch, int m, int k, int n) -> int;
+
+// Forward DFT X_k = sum_j x_j e^{-2*pi*i*k*j/n} of `batch` contiguous signals of n complex
+// samples stored as (re, im) pairs. n is a power of two, at most 2048 (one signal must fit the
+// shared memory of a block); another n is an error.
+[[nodiscard]] auto fft_batch(HostView<const double> in, HostView<double> out, int batch, int n)
+    -> int;
+
+// One level of the discrete wavelet transform of `batch` contiguous signals of even length with
+// the analysis filters lo and hi, which have equal lengths. Layout as haar_dwt_batch.
+[[nodiscard]] auto dwt_batch(HostView<const double> data, int batch, HostView<const double> lo,
+                             HostView<const double> hi, HostView<double> out) -> int;
+
+// Level 1 of the stationary wavelet transform. For each signal of length len, `out` holds len
+// approximation coefficients, then len detail coefficients.
+[[nodiscard]] auto swt_batch(HostView<const double> data, int batch, HostView<const double> lo,
+                             HostView<const double> hi, HostView<double> out) -> int;
+
+// --- Sparse linear systems ---------------------------------------------------
+
+// A square matrix in CSR form: row_offsets has n + 1 entries.
+struct CsrView {
+    HostView<const int> row_offsets;
+    HostView<const int> col_indices;
+    HostView<const double> values;
+};
+struct SolveOutcome {
+    int iterations;
+    int converged;    // 1 or 0
+    double residual;  // the 2-norm of b - A x
+};
+
+// The three solvers start from the guess in x and stop when the residual 2-norm is at most
+// tol * ||b|| or after max_iters. Their dot products sum in block and tree order, so the last
+// bits can differ from the CPU solvers of nimblecas.krylov, which remain authoritative.
+
+// Conjugate gradients for a SYMMETRIC POSITIVE-DEFINITE matrix. p.Ap <= 1e-300 is a breakdown:
+// the solver stops and has not converged.
+[[nodiscard]] auto cg_csr(const CsrView& a, HostView<const double> b, HostView<double> x,
+                          int max_iters, double tol, SolveOutcome& outcome) -> int;
+
+// BiCGStab for a GENERAL matrix. A breakdown (rho, r0hat.v, t.t or omega below 1e-300) stops it
+// early. The residual is recomputed at the end, and `converged` is derived from it.
+[[nodiscard]] auto bicgstab_csr(const CsrView& a, HostView<const double> b, HostView<double> x,
+                                int max_iters, double tol, SolveOutcome& outcome) -> int;
+
+// Restarted GMRES for a GENERAL matrix: modified Gram-Schmidt on the device, Givens rotations on
+// the host. max_iters counts inner iterations; `restart` >= 1 is limited to n; the basis takes
+// n * (restart + 1) doubles. The residual is recomputed at the end, as in bicgstab_csr.
+[[nodiscard]] auto gmres_csr(const CsrView& a, HostView<const double> b, HostView<double> x,
+                             int max_iters, double tol, int restart, SolveOutcome& outcome) -> int;
+
+// Conjugate gradients for independent systems, one block for each, with the whole iteration in
+// the kernel. System i has the unknowns [x_offsets[i], x_offsets[i+1]) of b and x and the entries
+// [nz_offsets[i], nz_offsets[i+1]) of the matrix; its row offsets start at x_offsets[i] + i, and
+// row offsets and column indices are local to the system. The residuals are recomputed at the
+// end. The breakdown of one system does not affect another, and the result of a system is a pure
+// function of its input.
+[[nodiscard]] auto batched_cg_csr(const CsrView& systems, HostView<const int> x_offsets,
+                                  HostView<const int> nz_offsets, HostView<const double> b,
+                                  HostView<double> x, int max_iters, double tol,
+                                  HostView<SolveOutcome> outcomes) -> int;
+
+// --- Option pricing ----------------------------------------------------------
+
+// Fields mirror nimblecas::pricing::OptionSpec. The options that the caller passes are
+// physically valid: spot > 0, strike > 0, time >= 0, volatility >= 0.
+struct BsOption {
+    double spot;
+    double strike;
+    double rate;
+    double dividend;
+    double volatility;
+    double time;
+    int is_call;  // 1 for a call, 0 for a put
+};
+struct McEstimate {
+    double price;
+    double std_error;
+};
+struct BsGreeks {
+    double price;
+    double delta;
+    double gamma;
+    double vega;
+    double theta;
+    double rho;
+};
+struct BsExtGreeks {
+    double vanna;
+    double charm;
+    double vomma;
+    double veta;
+    double speed;
+    double zomma;
+    double color;
+    double lambda;
+    double dual_delta;
+    double dual_gamma;
+    double epsilon;
+    double vera;
+    double ultima;
+};
+
+// Black-Scholes-Merton prices.
+[[nodiscard]] auto black_scholes_batch(HostView<const BsOption> options, HostView<double> prices)
+    -> int;
+// The same numbers from a launch that is captured into a CUDA graph and replayed `iterations`
+// times (at least once), which measures repeated pricing of a grid of fixed shape.
+[[nodiscard]] auto black_scholes_batch_graphed(HostView<const BsOption> options,
+                                               HostView<double> prices, int iterations) -> int;
+// Mirrors pricing::black_scholes_greeks, with its limits for time == 0 or volatility == 0.
+[[nodiscard]] auto bs_greeks_batch(HostView<const BsOption> options, HostView<BsGreeks> greeks)
+    -> int;
+// Mirrors pricing::black_scholes_extended_greeks with its central differences for charm, color,
+// veta (step 1e-4 * time) and vera (step 1e-4 * volatility). Needs time > 0 and volatility > 0.
+[[nodiscard]] auto bs_extended_greeks_batch(HostView<const BsOption> options,
+                                            HostView<BsExtGreeks> greeks) -> int;
+
+// The Monte Carlo pricers draw from the counter stream of nimblecas.rng with the key
+// splitmix64(seed), the same for every option; step t of path p has the counter p * steps + t.
+// Segments of 4096 paths are summed in order and folded by a tree of fixed shape, so a result
+// depends on the arguments only, not on the launch.
+
+// European options with antithetic variates; 1 <= paths <= 1e9.
+[[nodiscard]] auto mc_european_batch(HostView<const BsOption> options, std::uint64_t paths,
+                                     std::uint64_t seed, HostView<McEstimate> estimates) -> int;
+// Arithmetic-average Asian options, without the control variate of the CPU pricer.
+[[nodiscard]] auto mc_asian_batch(HostView<const BsOption> options, int steps,
+                                  std::uint64_t paths, std::uint64_t seed,
+                                  HostView<McEstimate> estimates) -> int;
+// Options with one barrier > 0, monitored at every step.
+[[nodiscard]] auto mc_barrier_batch(HostView<const BsOption> options, double barrier,
+                                    bool knock_in, int steps, std::uint64_t paths,
+                                    std::uint64_t seed, HostView<McEstimate> estimates) -> int;
+// American options by Longstaff-Schwartz regression on {1, s, s^2}; paths >= 4 and
+// paths * (steps + 1) <= 5e8. The draws equal those of the CPU pricer, but the price agrees only
+// to about 1e-3: the regression is ill-conditioned and the exercise test is a threshold.
+[[nodiscard]] auto lsm_american_batch(HostView<const BsOption> options, int steps,
+                                      std::uint64_t paths, std::uint64_t seed,
+                                      HostView<McEstimate> estimates) -> int;
+
+// --- Payoff grids ------------------------------------------------------------
+
+// Fields mirror optstrat::StrategyLeg.
+struct SweepLeg {
+    double strike;    // ignored for the underlying
+    double quantity;  // long > 0, short < 0
+    double premium;   // the price paid for one unit
+    int right;        // 0 call, 1 put, 2 underlying
+};
+struct FuturesSweepLeg {
+    double scaled_quantity;  // quantity * contract size, multiplied on the host as the CPU does
+    double entry_price;
+};
+
+// The payoff at expiry, or the profit when net_of_premium, for each price of the grid. The legs
+// are summed in order by operations that are never contracted, so the values equal those of
+// optstrat bit for bit.
+[[nodiscard]] auto strategy_grid(HostView<const SweepLeg> legs, HostView<const double> prices,
+                                 bool net_of_premium, HostView<double> out) -> int;
+// sum_i scaled_quantity_i * (price - entry_price_i), equal to futures::pnl_at_uniform.
+[[nodiscard]] auto futures_grid(HostView<const FuturesSweepLeg> legs,
+                                HostView<const double> prices, HostView<double> out) -> int;
+
+// --- Frequency responses -----------------------------------------------------
+
+// H(i w) = numerator(i w) / denominator(i w), coefficients low degree first: 20 log10 |H| and
+// arg H in degrees, or the real and imaginary parts.
+[[nodiscard]] auto bode_sweep(HostView<const double> numerator, HostView<const double> denominator,
+                              HostView<const double> omegas, HostView<double> magnitude_db,
+                              HostView<double> phase_deg) -> int;
+[[nodiscard]] auto nyquist_sweep(HostView<const double> numerator,
+                                 HostView<const double> denominator,
+                                 HostView<const double> omegas, HostView<double> re,
+                                 HostView<double> im) -> int;
+
+// --- Quasi-Monte Carlo -------------------------------------------------------
+
+// Warnock's closed form for a row-major set of points.
+[[nodiscard]] auto l2_star_discrepancy(HostView<const double> points, int dimension,
+                                       double& discrepancy) -> int;
+// Row-major points n0, n0 + 1, ... of the Sobol' sequence (32 direction numbers for each
+// dimension) and of the Halton sequence (one prime for each dimension).
+[[nodiscard]] auto sobol_batch(HostView<const std::uint32_t> directions, std::uint64_t n0,
+                               int dimension, HostView<double> points) -> int;
+[[nodiscard]] auto halton_batch(HostView<const int> primes, std::uint64_t n0,
+                                HostView<double> points) -> int;
+
+// --- Levenberg-Marquardt curve fits ------------------------------------------
+
+// Problem k has the model models[k] (0 polynomial, 1 exponential, 2 gaussian, 3 logistic,
+// 4 sinusoid, 5 power law), the observations [pt_offsets[k], pt_offsets[k+1]) of t and y and the
+// parameters [th_offsets[k], th_offsets[k+1]) of theta, at most 8 and no more than observations.
+// jac_offsets has the running sums of observations * parameters.
+struct LmProblems {
+    HostView<const int> models;
+    HostView<const double> t;
+    HostView<const double> y;
+    HostView<const int> pt_offsets;
+    HostView<const int> th_offsets;
+    HostView<const int> jac_offsets;
+};
+struct LmControl {
+    int max_iter;
+    double tol;
+    double lambda0;
+    bool forward_differences;  // instead of the analytic Jacobian, step fd_step * (1 + |theta_j|)
+    double fd_step;
+};
+// Fits every problem, one block for each, with the control flow of nlsolve::levenberg_marquardt.
+// theta holds the starting points and receives the final parameters; the residual norms are
+// recomputed at the end. The result of a problem depends on its input only, and repeats bit for
+// bit, but can differ from the CPU solver, which remains authoritative.
+[[nodiscard]] auto batched_lm_curvefit(const LmProblems& problems, const LmControl& control,
+                                       HostView<double> theta, HostView<SolveOutcome> outcomes)
+    -> int;
+
+// --- Special functions and stochastic differential equations -----------------
+
+// Lambert W_0, Dawson's integral, erfi and the dilogarithm of each x[i]. status[i] is 0, or 1
+// where x[i] is outside the domain, or 2 where the value overflows.
+[[nodiscard]] auto lambert_w0_batch(HostView<const double> x, HostView<double> values,
+                                    HostView<int> status) -> int;
+[[nodiscard]] auto dawson_batch(HostView<const double> x, HostView<double> values,
+                                HostView<int> status) -> int;
+[[nodiscard]] auto erfi_batch(HostView<const double> x, HostView<double> values,
+                              HostView<int> status) -> int;
+[[nodiscard]] auto dilog_batch(HostView<const double> x, HostView<double> values,
+                               HostView<int> status) -> int;
+
+// Geometric Brownian motion (model 0: drift p1 x, diffusion p2 x) or Ornstein-Uhlenbeck (model 1:
+// drift p1 (p2 - x), diffusion p3), by Euler-Maruyama (scheme 0), Milstein (1) or the weak Platen
+// method of order 2 (2).
+struct SdeProblem {
+    int model;
+    int scheme;
+    double x0;
+    double p1;
+    double p2;
+    double p3;
+    double T;
+    std::uint64_t steps;
+    std::uint64_t seed;
+};
+// The value at time T of terminals.size() paths; path i depends on the seed and i only.
+[[nodiscard]] auto sde_terminal_batch(const SdeProblem& problem, HostView<double> terminals)
+    -> int;
+
+}  // namespace nimblecas::gpu_bridge
+
+// Kernels that still use the C interface.
+#include <stdint.h>
+extern "C" {
 typedef struct {
     double spot;
     double strike;
@@ -104,107 +345,10 @@ typedef struct {
     double time;
     int is_call;
 } NimblecasBsOption;
-
-// Batched Black-Scholes-Merton pricing, one thread per option (grid-stride). Writes the
-// price of opts[i] to out[i]. Inputs must be physically valid (spot>0, strike>0, time>=0,
-// volatility>=0) — nimblecas.gpu validates before calling. Returns 0 on success or a
-// non-zero CUDA error code.
-int nimblecas_gpu_black_scholes_batch(const NimblecasBsOption* opts, double* out, int n);
-
-// Same computation, but the kernel launch is captured once into a CUDA graph and replayed
-// `iterations` times on persistent device buffers before the result is read back.
-// Numerically identical to the direct version; the graph amortizes per-launch overhead
-// across repeated re-pricing of a fixed-shape grid (a live risk sweep). iterations<1 is
-// treated as 1. Returns 0 on success or a non-zero CUDA error code.
-int nimblecas_gpu_black_scholes_batch_graphed(const NimblecasBsOption* opts, double* out,
-                                              int n, int iterations);
-
-// Conjugate-gradient solve of a SYMMETRIC POSITIVE-DEFINITE sparse system A x = b, with A in
-// CSR form: row_offsets length n+1, col_indices/values length nnz. x is the solution (the
-// caller supplies an initial guess, typically zeros, in x on entry). Iterates until the
-// residual 2-norm <= tol*||b|| or max_iters is reached. Writes the iteration count to
-// *out_iters, 1/0 (converged?) to *out_converged, and the final residual 2-norm to *out_resid.
-// Returns 0 on success, or a non-zero CUDA error code. NOTE: device dot-product reductions sum
-// in block/tree order, so the last bits may differ from a sequential CPU CG (each is a valid
-// numerical solution) -- the CPU krylov::cg remains authoritative; this is a numerical mirror.
-int nimblecas_gpu_cg_csr(const int* row_offsets, const int* col_indices, const double* values,
-                         int n, int nnz, const double* b, double* x, int max_iters, double tol,
-                         int* out_iters, int* out_converged, double* out_resid);
-
-/* BiCGStab solve of a GENERAL (possibly non-symmetric) sparse system A x = b, with A in CSR
- * form: row_offsets length n+1, col_indices/values length nnz. x is the solution (caller
- * supplies the initial guess, typically zeros, in x on entry). Iterates until the residual
- * 2-norm <= tol*||b|| or max_iters is reached; breakdown (rho, r0hat.v, t.t, or omega
- * collapsing below 1e-300) stops early with *out_converged = 0 — mirrors the CPU
- * nimblecas::krylov::bicgstab, which remains authoritative. *out_resid is the TRUE
- * ||b - A x|| recomputed on the device at exit (never the recursive estimate) and
- * *out_converged is derived from it. Device dot reductions sum in block/tree order, so the
- * last bits may differ from the sequential CPU solver (each is a valid numerical solution).
- * Returns 0 on success, or a non-zero CUDA error code. */
-int nimblecas_gpu_bicgstab_csr(const int* row_offsets, const int* col_indices,
-                               const double* values, int n, int nnz, const double* b,
-                               double* x, int max_iters, double tol, int* out_iters,
-                               int* out_converged, double* out_resid);
-
-/* Restarted GMRES(m) solve of a GENERAL (possibly non-symmetric) sparse system A x = b, with
- * A in CSR form: row_offsets length n+1, col_indices/values length nnz. x is the solution
- * (caller supplies the initial guess, typically zeros, in x on entry). Inner Arnoldi with
- * modified Gram-Schmidt builds a (restart+1)-vector Krylov basis (device memory
- * O(n*(restart+1))); Givens rotations track the residual on the host; the solver restarts
- * until the residual 2-norm <= tol*||b|| or max_iters total inner iterations. *out_resid is
- * the TRUE ||b - A x|| recomputed on the device at exit (never the Givens estimate) and
- * *out_converged is derived from it; running out of iterations is an outcome (0), not an
- * error. restart is clamped to n. Device dot reductions sum in block/tree order, so the last
- * bits may differ from the sequential CPU nimblecas::gmres, which remains authoritative.
- * Returns 0 on success, or a non-zero CUDA error code. */
-int nimblecas_gpu_gmres_csr(const int* row_offsets, const int* col_indices,
-                            const double* values, int n, int nnz, const double* b,
-                            double* x, int max_iters, double tol, int restart,
-                            int* out_iters, int* out_converged, double* out_resid);
-
-/* Batched CG solve of K independent SYMMETRIC POSITIVE-DEFINITE sparse CSR systems, one CUDA
- * block per system, the whole iteration in-kernel (no per-iteration host sync). Layout:
- * x_off/nz_off are int prefix arrays (length K+1) of the per-system n_i / nnz_i;
- * row_offsets_cat concatenates each system's LOCAL row_offsets (system i starts at index
- * x_off[i] + i and has n_i + 1 entries); col_indices_cat/values_cat/b_cat/x_cat are
- * concatenated with LOCAL column indices. Each system iterates until its residual 2-norm
- * <= tol*||b_i|| or max_iters, writing per-system out_iters[i], out_converged[i] (1/0), and
- * the TRUE ||b_i - A_i x_i|| recomputed in-kernel to out_resid[i]. A non-SPD system breaks
- * down honestly (p.Ap <= 0 stops that system with converged 0) without affecting the others.
- * The per-block reduction tree has a FIXED 256-thread shape and each thread accumulates its
- * strided slice in index order, so the result is a pure function of the inputs — independent
- * of grid geometry and bitwise repeatable run-to-run — but NOT bit-for-bit equal to the
- * sequential CPU krylov::cg, which remains authoritative. Returns 0 on success, or a
- * non-zero CUDA error code. */
-int nimblecas_gpu_batched_cg_csr(const int* row_offsets_cat, const int* col_indices_cat,
-                                 const double* values_cat, const int* x_off,
-                                 const int* nz_off, int num_systems, const double* b_cat,
-                                 double* x_cat, int max_iters, double tol, int* out_iters,
-                                 int* out_converged, double* out_resid);
-
-
-/* --- FAMILY A: batched derivative pricing (gpu_pricing_kernels.cu) --- */
-
-/* A Monte Carlo estimate in POD form: the price and its standard error. */
 typedef struct {
     double price;
     double std_error;
 } NimblecasMcEstimate;
-
-/* Batched reproducible European Monte Carlo. Prices each of the n options over the SAME
- * counter stream [0, paths) with key = splitmix64(seed) — the identical Threefry-2x64-20
- * draw indexing as nimblecas.rng's counter_u64 — using antithetic variates, and writes
- * { price, std_error } to out[i]. The path range is decomposed into FIXED segments of
- * kMcSegPaths (4096) paths; one thread sums one segment serially in index order, and a
- * fixed-shape 256-thread block per option folds the segment partials — so the result is a
- * pure function of (opts, paths, seed), independent of launch geometry. Inputs must be
- * physically valid and paths in [1, 1e9] (the C++ wrapper validates). Returns 0 on success
- * or a non-zero CUDA error code. */
-int nimblecas_gpu_mc_european_batch(const NimblecasBsOption* opts, int n,
-                                    unsigned long long paths, unsigned long long seed,
-                                    NimblecasMcEstimate* out);
-
-/* Black-Scholes first-order Greeks in POD form (fields mirror pricing::Greeks). */
 typedef struct {
     double price;
     double delta;
@@ -213,15 +357,6 @@ typedef struct {
     double theta;
     double rho;
 } NimblecasBsGreeks;
-
-/* Batched analytic Black-Scholes Greeks, one thread per option (grid-stride). Mirrors
- * pricing::black_scholes_greeks exactly (same d1/d2, same degenerate T==0/vol==0 collapse
- * with limit delta). Inputs must be physically valid — the C++ wrapper validates. Returns
- * 0 on success or a non-zero CUDA error code. */
-int nimblecas_gpu_bs_greeks_batch(const NimblecasBsOption* opts, NimblecasBsGreeks* out,
-                                  int n);
-
-/* Extended Black-Scholes Greeks in POD form (fields mirror pricing::ExtendedGreeks). */
 typedef struct {
     double vanna;
     double charm;
@@ -237,189 +372,82 @@ typedef struct {
     double vera;
     double ultima;
 } NimblecasBsExtGreeks;
-
-/* Batched extended Greeks, one thread per option (grid-stride). Mirrors
- * pricing::black_scholes_extended_greeks INCLUDING its central-finite-difference fields
- * (charm/color/veta with h = 1e-4*T; vera with hv = 1e-4*sig). Requires T > 0 and vol > 0
- * for every option — the C++ wrapper validates. Returns 0 on success or a non-zero CUDA
- * error code. */
+int nimblecas_gpu_device_count(void);
+int nimblecas_gpu_poly_eval(const double* coeffs, int n_coeffs,
+                            const double* x, double* out, int n);
+int nimblecas_gpu_edit_distance_batch(const int* a_flat, const int* a_off, const int* b_flat,
+                                      const int* b_off, int pairs, int* out);
+int nimblecas_gpu_bfs(const int* row_offsets, const int* col_indices, int num_vertices,
+                      int num_edges, int source, int* dist);
+int nimblecas_gpu_nqueens_count(int n, unsigned long long* out_count);
+int nimblecas_gpu_qmc_poly_integrate(const double* coeffs, int n_coeffs, const double* x, int n,
+                                     double* out_mean);
+int nimblecas_gpu_haar_dwt_batch(const double* data, int batch, int len, double* out);
+int nimblecas_gpu_batched_matmul(const double* a, const double* b, double* c, int batch, int m,
+                                 int k, int n);
+int nimblecas_gpu_fft_batch(const double* in, double* out, int batch, int n);
+int nimblecas_gpu_black_scholes_batch(const NimblecasBsOption* opts, double* out, int n);
+int nimblecas_gpu_black_scholes_batch_graphed(const NimblecasBsOption* opts, double* out,
+                                              int n, int iterations);
+int nimblecas_gpu_cg_csr(const int* row_offsets, const int* col_indices, const double* values,
+                         int n, int nnz, const double* b, double* x, int max_iters, double tol,
+                         int* out_iters, int* out_converged, double* out_resid);
+int nimblecas_gpu_bicgstab_csr(const int* row_offsets, const int* col_indices,
+                               const double* values, int n, int nnz, const double* b,
+                               double* x, int max_iters, double tol, int* out_iters,
+                               int* out_converged, double* out_resid);
+int nimblecas_gpu_gmres_csr(const int* row_offsets, const int* col_indices,
+                            const double* values, int n, int nnz, const double* b,
+                            double* x, int max_iters, double tol, int restart,
+                            int* out_iters, int* out_converged, double* out_resid);
+int nimblecas_gpu_batched_cg_csr(const int* row_offsets_cat, const int* col_indices_cat,
+                                 const double* values_cat, const int* x_off,
+                                 const int* nz_off, int num_systems, const double* b_cat,
+                                 double* x_cat, int max_iters, double tol, int* out_iters,
+                                 int* out_converged, double* out_resid);
+int nimblecas_gpu_mc_european_batch(const NimblecasBsOption* opts, int n,
+                                    unsigned long long paths, unsigned long long seed,
+                                    NimblecasMcEstimate* out);
+int nimblecas_gpu_bs_greeks_batch(const NimblecasBsOption* opts, NimblecasBsGreeks* out,
+                                  int n);
 int nimblecas_gpu_bs_extended_greeks_batch(const NimblecasBsOption* opts,
                                            NimblecasBsExtGreeks* out, int n);
-/* --- FAMILY B: strategy payoff / P&L grid sweeps (gpu_sweep_kernels.cu) --- */
-
-/* One signed strategy leg in POD form. Fields mirror optstrat::StrategyLeg; right is
- * 0 = call, 1 = put, 2 = underlying (strike ignored for underlying). */
-typedef struct {
-    double strike;
-    double quantity;   /* signed: long (+) / short (-) */
-    double premium;    /* per-unit price paid (option premium / underlying entry) */
-    int right;         /* 0 call, 1 put, 2 underlying */
-} NimblecasSweepLeg;
-
-/* Aggregate expiry payoff / P&L sweep, one thread per grid point (grid-stride). For each
- * grid price s the thread sums quantity*terminal_value(s) over the legs IN ARRAY ORDER and,
- * when net_of_premium is non-zero, separately sums quantity*premium in array order and
- * subtracts — the exact operation sequence of optstrat's payoff_at/pnl_at. All arithmetic
- * uses the non-contracted __dadd_rn/__dsub_rn/__dmul_rn/fmax intrinsics so the result is
- * bit-equal to the CPU double evaluation (whose optstrat oracle is likewise pinned
- * FP_CONTRACT off) -- an exactly-reproducible piecewise-linear
- * computation, not a statistical one). Returns 0 on success or a non-zero CUDA error code. */
-int nimblecas_gpu_strategy_grid(const NimblecasSweepLeg* legs, int n_legs,
-                                const double* grid, int n_grid, int net_of_premium,
-                                double* out);
-
-/* One futures leg in POD form: scaled_quantity = quantity * contract_size (precomputed on
- * the host to preserve the CPU association), entry_price the per-unit entry. */
-typedef struct {
-    double scaled_quantity;
-    double entry_price;
-} NimblecasFuturesSweepLeg;
-
-/* Uniform-settlement futures P&L sweep, one thread per grid point (grid-stride):
- * out[j] = sum_i scaled_quantity_i * (grid[j] - entry_price_i), legs in array order, with
- * the non-contracted __dsub_rn/__dmul_rn/__dadd_rn intrinsics — bit-equal to the CPU
- * FuturesStrategy::pnl_at_uniform evaluation. Returns 0 on success or a non-zero CUDA
- * error code. */
-int nimblecas_gpu_futures_grid(const NimblecasFuturesSweepLeg* legs, int n_legs,
-                               const double* grid, int n_grid, double* out);
-
-/* --- FAMILY C: path-dependent MC (gpu_asian_kernels.cu) --- */
-
-/* Batched reproducible arithmetic-average Asian Monte Carlo. Prices each of the n options
- * over the SAME counter stream [0, paths*steps) with key = splitmix64(seed) — identical
- * Threefry-2x64-20 draw indexing as nimblecas.rng's counter_u64 — and writes { price, std_error }
- * to out[i]. Path step t of path p draws counter index (p*steps + t). The path range is
- * decomposed into FIXED segments of kMcSegPaths (4096) paths; partials are folded by a
- * fixed-shape 256-thread block per option. Geometric control variate is CPU-only. Returns
- * 0 on success or a non-zero CUDA error code. */
 int nimblecas_gpu_mc_asian_batch(const NimblecasBsOption* opts, int n, int steps,
                                  unsigned long long paths, unsigned long long seed,
                                  NimblecasMcEstimate* out);
-/* --- FAMILY D: barrier MC (gpu_barrier_kernels.cu) --- */
-
-/* Batched reproducible barrier option Monte Carlo. Prices each of the n options over the
- * SAME counter stream [0, paths*steps) with key = splitmix64(seed) — using the exact
- * per-path per-step counter indexing p*steps + t as pricing::barrier_option_mc — and
- * writes { price, std_error } to out[i]. Inputs must be physically valid, steps >= 1,
- * and barrier > 0 (the C++ wrapper validates). Returns 0 on success or a non-zero CUDA
- * error code. */
 int nimblecas_gpu_mc_barrier_batch(const NimblecasBsOption* opts, int n, double barrier,
                                    int knock_in, int steps, unsigned long long paths,
                                    unsigned long long seed, NimblecasMcEstimate* out);
-
-/* --- FAMILY E: Longstaff-Schwartz American MC (gpu_lsm_kernels.cu) --- */
-
-/* Batched reproducible Longstaff-Schwartz American option Monte Carlo. Prices each of the n
- * options over the SAME counter stream [0, paths*steps) with key = splitmix64(seed) — using the
- * exact per-path per-step counter indexing p*steps + t as pricing::longstaff_schwartz_american.
- * Forward-simulates and stores the full price grid, then rolls backward t = steps-1..1, discounting
- * EVERY path each step and regressing continuation on {1,s,s^2} over the in-the-money paths (host
- * solve3). Fixed kLsmSegPaths (4096) segments + fixed-shape 256-thread reductions and NO atomicAdd
- * make the result a pure function of (opts, paths, steps, seed). Writes { price, std_error } to
- * out[i]. HONESTY: the Threefry draw BITS are bit-identical to the CPU counter RNG and the forward
- * grid matches to ~1e-6, but the American PRICE matches the CPU oracle only to ~1e-3 relative
- * (ill-conditioned regression + exact exercise-threshold flips). Inputs must be physically valid,
- * paths >= 4, steps >= 1 (the C++ wrapper validates). Returns 0 on success or a non-zero CUDA
- * error code. */
 int nimblecas_gpu_lsm_american_batch(const NimblecasBsOption* opts, int n, int steps,
                                      unsigned long long paths, unsigned long long seed,
                                      NimblecasMcEstimate* out);
-
-/* --- FAMILY F: control frequency-response sweeps (gpu_control_kernels.cu) --- */
-
 int nimblecas_gpu_bode_sweep(const double* num, int n_num, const double* den, int n_den,
                             const double* omegas, int n_omega, double* out_mag_db,
                             double* out_phase_deg);
-
 int nimblecas_gpu_nyquist_sweep(const double* num, int n_num, const double* den, int n_den,
                                const double* omegas, int n_omega, double* out_re,
                                double* out_im);
-
-/* --- FAMILY G: batched wavelet transforms (gpu_wavelet_kernels.cu) --- */
-
-/* Batched 1D discrete wavelet transform for an arbitrary FilterBank. `data` holds `batch`
- * contiguous signal blocks of `len` samples each (len must be even). `lo` and `hi` are analysis
- * low-pass and high-pass filters of length `flen`. For each block, writes its len/2 approximation
- * coefficients followed by its len/2 detail coefficients to `out`. Returns 0 on success or a
- * non-zero CUDA error code. */
 int nimblecas_gpu_dwt_batch(const double* data, int batch, int len, const double* lo,
                             const double* hi, int flen, double* out);
-
-/* Batched 1D stationary wavelet transform (level 1) for an arbitrary FilterBank. `data` holds
- * `batch` contiguous signal blocks of `len` samples each. For each block, writes its `len`
- * approximation coefficients followed by its `len` detail coefficients to `out` (total 2*len
- * per block). Returns 0 on success or a non-zero CUDA error code. */
 int nimblecas_gpu_swt_batch(const double* data, int batch, int len, const double* lo,
                             const double* hi, int flen, double* out);
-
-/* --- FAMILY H: quasi-Monte-Carlo (gpu_qmc_kernels.cu) --- */
-
 int nimblecas_gpu_l2_star_discrepancy(const double* points, int n, int dimension, double* out);
 int nimblecas_gpu_sobol_batch(const unsigned int* dir_numbers, int dir_stride,
                               unsigned long long n0, int count, int dimension, double* out);
 int nimblecas_gpu_halton_batch(const int* primes, unsigned long long n0, int count,
                                int dimension, double* out);
-
-/* --- FAMILY I: batched Levenberg-Marquardt curve fitting (gpu_lmfit_kernels.cu) --- */
-
-/* Batched LM curve fit over num_problems independent problems, one CUDA block per
- * problem, the whole LM iteration in-kernel. Layout (all offsets are int prefix
- * arrays of length num_problems+1, validated by the C++ wrapper):
- *   model[k]      : model selector (0 poly, 1 exp, 2 gauss, 3 logistic, 4 sinusoid,
- *                   5 power law) for problem k
- *   t_cat / y_cat : concatenated abscissae/observations; problem k spans
- *                   [pt_off[k], pt_off[k+1]) with n_k = pt_off[k+1]-pt_off[k]
- *   theta_cat     : concatenated parameters, prefix th_off, m_k = th_off[k+1]-th_off[k]
- *                   (1 <= m_k <= 8, m_k <= n_k). IN: theta0. OUT: final theta.
- *   jac_off       : prefix offsets for column-major per-problem Jacobian scratch (n_k * m_k)
- *   use_fd        : 0 = analytic Jacobian, 1 = in-kernel forward FD with
- *                   h_j = fd_step*(1+|theta_j|) per column
- * Each problem iterates the exact CPU-oracle LM control flow (accept iff the trial
- * 2-norm strictly decreases; lambda /3 floor 1e-12 on accept, *4 on reject, stop at
- * lambda > 1e18 or 40 inner tries; convergence when ||r|| <= tol or ||J^T r||_inf
- * <= tol) and writes per-problem out_iters[k], out_converged[k] (1/0), and the TRUE
- * final ||r|| recomputed in-kernel to out_resid[k]. Per-block reductions have a
- * FIXED 256-thread tree shape with index-ordered strided accumulation, so each
- * problem's result is a pure function of its own inputs — independent of grid
- * geometry, independent of the other problems in the batch, and bitwise repeatable
- * run-to-run — but NOT bit-for-bit equal to the CPU nlsolve oracle, which remains
- * authoritative. Returns 0 on success, or a non-zero CUDA error code. */
 int nimblecas_gpu_batched_lm_curvefit(
     const int* model, const double* t_cat, const double* y_cat, const int* pt_off,
     double* theta_cat, const int* th_off, const int* jac_off, int num_problems, int max_iter,
     double tol, double lambda0, int use_fd, double fd_step,
     int* out_iters, int* out_converged, double* out_resid);
-
-/* --- FAMILY J: DLMF special functions batch (CUDA / ROCm HIP / Metal) --- */
-
-/* Batch principal Lambert W_0(x[i]) for x[i] >= -1/e. Writes out_status[i] = 0 on ok,
- * 1 on domain_error (x < -1/e or non-finite). Returns 0 on launch/transfer success. */
 int nimblecas_gpu_lambert_w0_batch(const double* x, int n, double* out, int* out_status);
-
-/* Batch Dawson's integral D(x[i]) for finite x[i]. */
 int nimblecas_gpu_dawson_batch(const double* x, int n, double* out, int* out_status);
-
-/* Batch imaginary error function erfi(x[i]) for finite x[i]. */
 int nimblecas_gpu_erfi_batch(const double* x, int n, double* out, int* out_status);
-
-/* Batch dilogarithm Li_2(x[i]) for x[i] <= 1. */
 int nimblecas_gpu_dilog_batch(const double* x, int n, double* out, int* out_status);
-
-/* --- FAMILY K: SDE ensemble terminal simulation (CUDA / ROCm HIP / Metal) --- */
-
-/* Batch SDE terminal simulator for Geometric Brownian Motion (model=0: a=mu*x, b=sigma*x)
- * and Ornstein-Uhlenbeck (model=1: a=mu*(theta - x), b=sigma).
- * scheme: 0 = Euler-Maruyama, 1 = Milstein, 2 = Weak Platen RK2.
- * Uses stateless counter_u64(splitmix64(seed ^ path_idx), step) so every path is
- * independent and reproducible across GPU backends. */
 int nimblecas_gpu_sde_terminal_batch(int model, int scheme, double x0, double p1, double p2,
                                      double p3, double T, uint64_t steps, uint64_t paths,
                                      uint64_t seed, double* out_terminals);
-
-#ifdef __cplusplus
-}  // extern "C"
-#endif
+}
 
 #endif  // NIMBLECAS_GPU_BRIDGE_H
-
-

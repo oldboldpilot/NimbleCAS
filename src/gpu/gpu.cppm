@@ -98,9 +98,7 @@ inline constexpr int kGpuFftMaxLen = 2048;
     if (out.empty()) {
         return out;  // nothing to probe is not a failure
     }
-    const int rc = nimblecas_gpu_index_probe_batch(
-        clause_keys.data(), static_cast<int>(clause_keys.size()), goal_keys.data(),
-        static_cast<int>(goal_keys.size()), out.data());
+    const int rc = gpu_bridge::index_probe_batch(clause_keys, goal_keys, out);
     if (rc != 0) {
         return make_error<std::vector<std::uint64_t>>(MathError::gpu_error);
     }
@@ -1039,11 +1037,11 @@ inline constexpr std::uint64_t kGpuMcMaxPaths = 1'000'000'000;
 namespace detail {
 // Flatten optstrat legs into the POD bridge encoding (right: 0 call, 1 put, 2 underlying).
 [[nodiscard]] inline auto legs_to_bridge(std::span<const optstrat::StrategyLeg> legs)
-    -> std::vector<NimblecasSweepLeg> {
-    std::vector<NimblecasSweepLeg> pod;
+    -> std::vector<gpu_bridge::SweepLeg> {
+    std::vector<gpu_bridge::SweepLeg> pod;
     pod.reserve(legs.size());
     for (const auto& l : legs) {
-        pod.push_back(NimblecasSweepLeg{l.strike, l.quantity, l.premium,
+        pod.push_back(gpu_bridge::SweepLeg{l.strike, l.quantity, l.premium,
                                         static_cast<int>(l.kind)});
     }
     return pod;
@@ -1071,9 +1069,7 @@ namespace detail {
         return out;
     }
     const auto pod = legs_to_bridge(legs);
-    const int rc = nimblecas_gpu_strategy_grid(pod.data(), static_cast<int>(pod.size()),
-                                               grid.data(), static_cast<int>(grid.size()),
-                                               net_of_premium ? 1 : 0, out.data());
+    const int rc = gpu_bridge::strategy_grid(pod, grid, net_of_premium, out);
     if (rc != 0) { return make_error<std::vector<double>>(MathError::gpu_error); }
     return out;
 }
@@ -1123,15 +1119,13 @@ namespace detail {
         }
         return out;
     }
-    std::vector<NimblecasFuturesSweepLeg> pod;
+    std::vector<gpu_bridge::FuturesSweepLeg> pod;
     pod.reserve(legs.size());
     for (const auto& l : legs) {
         // q*cs on the host mirrors FuturesLeg::pnl_at's left-to-right association exactly.
-        pod.push_back(NimblecasFuturesSweepLeg{l.quantity * l.contract_size, l.entry_price});
+        pod.push_back(gpu_bridge::FuturesSweepLeg{l.quantity * l.contract_size, l.entry_price});
     }
-    const int rc = nimblecas_gpu_futures_grid(pod.data(), static_cast<int>(pod.size()),
-                                              grid.data(), static_cast<int>(grid.size()),
-                                              out.data());
+    const int rc = gpu_bridge::futures_grid(pod, grid, out);
     if (rc != 0) { return make_error<std::vector<double>>(MathError::gpu_error); }
     return out;
 }
