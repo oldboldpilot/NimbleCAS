@@ -72,7 +72,7 @@ auto doubt(const WideBall& b, std::int64_t exponent) -> std::optional<MathError>
         return MathError::overflow;
     }
     // Less than its own tiny error: a sum whose terms cancel, 0.
-    const bool vanishes = (exponent < -1100 && b.error() < -1100) || (exponent <= b.error() && b.error() < -200);
+    const bool vanishes = (exponent < -1100 && b.error() < -1100) || (exponent <= b.error() && b.error() < -400);
     return vanishes || b.error() == WideBall::kExact || exponent - b.error() >= kNeeded ? std::nullopt : std::optional{MathError::not_implemented};
 }
 auto moved(std::int64_t error, std::int64_t by) -> std::int64_t { return error == WideBall::kExact ? WideBall::kExact : error + by; }

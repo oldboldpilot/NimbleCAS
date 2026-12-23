@@ -9,7 +9,7 @@
 // The arithmetic has 512 bits, and every operation carries a bound for its error. A value of which fewer
 // than 56 bits are certain is refused, so the relative error of a modulus is a few units of 2^-53, near
 // zeros and at integer parameters too, for the arguments as given. A value that
-// is smaller than its error is 0 when that error is below 2^-200.
+// is smaller than its error is 0 when that error is below 2^-400.
 //
 // domain_error: an argument that is not finite, or a singularity. overflow: the modulus is above the range
 // of double; below it the value is 0. not_implemented: too many terms, or too few certain bits: that

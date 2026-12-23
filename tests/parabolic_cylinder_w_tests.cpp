@@ -54,6 +54,9 @@ auto refusals(TestContext& t) -> void {
     t.expect(parabolic_cylinder_u_bar(0.5, 1.0) == domain && parabolic_cylinder_u_bar(2.5, 1.0) == domain, "the poles");
     t.expect(parabolic_cylinder_u_bar(0.0, 100.0) == std::unexpected(MathError::overflow), "the range of double");
     t.expect(parabolic_cylinder_w(1e6, 1e3) == std::unexpected(MathError::not_implemented), "large arguments");
+    // About 4.09e-69 from terms of the size 1e68: a value or a refusal, but not 0.
+    const auto recessive = parabolic_cylinder_u_bar(0.0, -24.96886033652009);
+    t.expect(recessive == std::unexpected(MathError::not_implemented) || std::abs(recessive.value_or(0.0) / 4.0876101297134699e-69 - 1.0) < 1e-13, "a recessive value");
     // The even part of U-bar(-1/2, x) vanishes: an odd function.
     t.expect(parabolic_cylinder_u_bar(-0.5, 0.0) == 0.0, "U-bar(-1/2, 0)");
 }
