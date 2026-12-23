@@ -3689,6 +3689,54 @@ target_link_libraries(mathieu_functions_tests PRIVATE nimblecas_mathieu_function
 add_test(NAME mathieu_functions_tests COMMAND mathieu_functions_tests)
 nimblecas_add_fuzz(mathieu_functions nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_special)
 
+# ---- nimblecas.lame_functions : Lame functions and polynomials (DLMF 29) ----
+add_library(nimblecas_lame_functions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_lame_functions PUBLIC
+  FILE_SET CXX_MODULES FILES src/lame_functions/lame_functions.cppm)
+target_sources(nimblecas_lame_functions PRIVATE src/lame_functions/lame_functions.cpp)
+target_link_libraries(nimblecas_lame_functions
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_wide_tridiagonal)
+add_executable(lame_functions_tests tests/lame_functions_tests.cpp)
+target_link_libraries(lame_functions_tests PRIVATE nimblecas_lame_functions nimblecas_testing std_module)
+add_test(NAME lame_functions_tests COMMAND lame_functions_tests)
+nimblecas_add_fuzz(lame_functions nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_special)
+
+# ---- nimblecas.heun_functions : Heun functions (DLMF 31) ----
+add_library(nimblecas_heun_functions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_heun_functions PUBLIC
+  FILE_SET CXX_MODULES FILES src/heun_functions/heun_functions.cppm)
+target_sources(nimblecas_heun_functions PRIVATE src/heun_functions/heun_functions.cpp)
+target_link_libraries(nimblecas_heun_functions
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_wide_tridiagonal nimblecas_wide_linear_ode)
+add_executable(heun_functions_tests tests/heun_functions_tests.cpp)
+target_link_libraries(heun_functions_tests PRIVATE nimblecas_heun_functions nimblecas_testing std_module)
+add_test(NAME heun_functions_tests COMMAND heun_functions_tests)
+nimblecas_add_fuzz(heun_functions nimblecas_widefloat nimblecas_hypergeometric_functions)
+
+# ---- nimblecas.spheroidal_functions : spheroidal wave functions (DLMF 30) ----
+add_library(nimblecas_spheroidal_functions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_spheroidal_functions PUBLIC
+  FILE_SET CXX_MODULES FILES src/spheroidal_functions/spheroidal_functions.cppm)
+target_sources(nimblecas_spheroidal_functions PRIVATE src/spheroidal_functions/spheroidal_functions.cpp)
+target_link_libraries(nimblecas_spheroidal_functions
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_bessel_complex_order nimblecas_wide_tridiagonal nimblecas_wide_linear_ode)
+add_executable(spheroidal_functions_tests tests/spheroidal_functions_tests.cpp)
+target_link_libraries(spheroidal_functions_tests PRIVATE nimblecas_spheroidal_functions nimblecas_testing std_module)
+add_test(NAME spheroidal_functions_tests COMMAND spheroidal_functions_tests)
+nimblecas_add_fuzz(spheroidal_functions nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_special)
+
+# ---- nimblecas.painleve : the Painleve equations (DLMF 32) ----
+add_library(nimblecas_painleve ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_painleve PUBLIC
+  FILE_SET CXX_MODULES FILES src/painleve/painleve.cppm)
+target_sources(nimblecas_painleve PRIVATE src/painleve/painleve.cpp)
+target_link_libraries(nimblecas_painleve
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat)
+add_executable(painleve_tests tests/painleve_tests.cpp)
+target_link_libraries(painleve_tests PRIVATE nimblecas_painleve nimblecas_testing std_module)
+add_test(NAME painleve_tests COMMAND painleve_tests)
+nimblecas_add_fuzz(painleve nimblecas_widefloat nimblecas_hypergeometric_functions)
+
 # ---- nimblecas.quantum_states : density matrices, channels, entanglement, open systems ----
 add_library(nimblecas_quantum_states ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum_states PUBLIC

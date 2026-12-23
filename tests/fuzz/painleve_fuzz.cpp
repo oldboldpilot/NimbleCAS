@@ -1,0 +1,158 @@
+// Fuzz tests for nimblecas.painleve (Code Policy Rule 76).
+// The laws are the way back, a stop on the way, and the transformations of DLMF 32.7.
+// @author Olumuyiwa Oluwasanmi
+
+import std;
+import nimblecas.core;
+import nimblecas.widefloat;
+import nimblecas.hypergeometric_functions;
+import nimblecas.painleve;
+import nimblecas.fuzz;
+
+using namespace nimblecas;
+using Complex = std::complex<double>;
+
+namespace {
+
+[[maybe_unused]] constexpr Complex kI{0.0, 1.0};
+[[maybe_unused]] constexpr double kPi = std::numbers::pi;
+auto value(const Result<Complex>& v) -> Complex { return v.value_or(Complex{std::nan("")}); }
+// The terms add up to 0, relative to the largest; without a value of one of them there is nothing to compare.
+auto cancels(std::initializer_list<Complex> terms, double tolerance, std::string_view what) -> fuzz::Verdict {
+    const Complex sum = std::ranges::fold_left(terms, Complex{}, std::plus{});
+    const double scale = std::ranges::fold_left(terms, 0.0, [](double m, Complex v) { return std::max(m, std::abs(v)); });
+    if (!std::isfinite(std::abs(sum)) || scale > 1e290 || scale < 1e-280) {
+        return fuzz::skip();
+    }
+    return std::abs(sum) <= tolerance * scale ? fuzz::pass() : fuzz::Verdict{std::format("{}: {} for terms of {}", what, std::abs(sum), scale)};
+}
+auto both(const fuzz::Verdict& a, const fuzz::Verdict& b) -> fuzz::Verdict { return a && !a->empty() ? a : b; }
+[[maybe_unused]] auto reciprocal_gamma(Complex z) -> Complex { return value(ball_reciprocal_gamma(WideComplex{z}).rounded()); }
+// z^a with the values from above on the cut.
+[[maybe_unused]] auto power(Complex z, Complex a) -> Complex { return value(ball_pow(WideComplex{z}, WideComplex{a}).rounded()); }
+
+using Equation = PainleveEquation;
+using Point = PainlevePoint;
+
+// Compares two solutions that are one transform of the other, with an allowance for the rounding of the start of
+// the second: the change that a relative change 2^-30 of its start makes, times 2^-19.
+template <class Back>
+auto same(const Equation& e, const Point& start, double z, const Equation& other, const Point& other_start, double other_z, Back back, std::string_view what) -> fuzz::Verdict {
+    const auto a = painleve(e, start, z);
+    const auto b = painleve(other, other_start, other_z);
+    constexpr double kChange = 0x1p-30;
+    const auto c = painleve(other, {other_start.z, other_start.value * (1.0 + kChange), other_start.derivative * (1.0 - kChange) + kChange}, other_z);
+    if (!a || !b || !c) {
+        return fuzz::skip();
+    }
+    const Point u = back(b->end);
+    const Point v = back(c->end);
+    // The way back may enlarge the rounding of the end too.
+    const Point r = back({b->end.z, b->end.value * (1.0 + kChange), b->end.derivative * (1.0 - kChange)});
+    const double loss = 0x1p-19;
+    const double value_error = loss * (std::abs(u.value - v.value) + std::abs(u.value - r.value)) + 1e-13 * std::abs(u.value);
+    const double slope_error = loss * (std::abs(u.derivative - v.derivative) + std::abs(u.derivative - r.derivative)) + 1e-13 * std::abs(u.derivative) + 1e-13 * u.value * u.value;
+    const bool close = std::abs(a->end.value - u.value) <= value_error && std::abs(a->end.derivative - u.derivative) <= slope_error;
+    return close ? fuzz::pass() : !std::isfinite(value_error + slope_error) ? fuzz::skip() : fuzz::Verdict{std::format("{}: {}, {} and {}, {}", what, a->end.value, a->end.derivative, u.value, u.derivative)};
+}
+auto same_point(const Point& p) -> Point { return p; }
+auto negated(const Point& p) -> Point { return {p.z, -p.value, -p.derivative}; }
+auto mirrored(const Point& p) -> Point { return {-p.z, -p.value, p.derivative}; }
+auto inverted(const Point& p) -> Point { return {p.z, 1.0 / p.value, -p.derivative / (p.value * p.value)}; }
+
+// The way back and a stop on the way.
+auto composed(const Equation& e, const Point& start, double z) -> fuzz::Verdict {
+    const auto end = painleve(e, start, z);
+    const double middle = 0.5 * (start.z + z);
+    const auto half = painleve(e, start, middle);
+    if (!end || !half) {
+        return fuzz::skip();
+    }
+    const auto back = same(e, start, start.z, e, end->end, start.z, same_point, "the way back");
+    const auto stop = same(e, start, z, e, half->end, z, same_point, "a stop");
+    // The poles of the two halves are those of the whole.
+    const auto rest = painleve(e, half->end, z);
+    const bool count = !rest || std::abs(half->end.value) > 1e6 || half->poles.size() + rest->poles.size() == end->poles.size();
+    return both(back, both(stop, count ? fuzz::pass() : fuzz::Verdict{"the number of poles"}));
+}
+auto first(double z0, double w, double slope, double z) -> fuzz::Verdict { return composed({1, 0.0, 0.0, 0.0, 0.0}, {z0, w, slope}, z); }
+// 32.7(ii).
+auto second(double alpha, double z0, double w, double slope, double z) -> fuzz::Verdict {
+    const Equation e{2, alpha, 0.0, 0.0, 0.0};
+    const Point p{z0, w, slope};
+    const auto minus = same(e, p, z, {2, -alpha, 0.0, 0.0, 0.0}, negated(p), z, negated, "-alpha");
+    // T^- of the solution for alpha + 1 is the solution for alpha.
+    const auto up = [](double a, const Point& q) {
+        const double d = 2.0 * q.value * q.value + 2.0 * q.derivative + q.z;
+        const double second_derivative = 2.0 * q.value * q.value * q.value + q.z * q.value + a;
+        const double c = 2.0 * a + 1.0;
+        return Point{q.z, -q.value - c / d, -q.derivative + c * (4.0 * q.value * q.derivative + 2.0 * second_derivative + 1.0) / (d * d)};
+    };
+    const auto down = [&](const Point& q) {
+        const double a = alpha + 1.0;
+        const double d = 2.0 * q.value * q.value - 2.0 * q.derivative + q.z;
+        const double second_derivative = 2.0 * q.value * q.value * q.value + q.z * q.value + a;
+        const double c = 2.0 * a - 1.0;
+        return Point{q.z, -q.value - c / d, -q.derivative + c * (4.0 * q.value * q.derivative - 2.0 * second_derivative + 1.0) / (d * d)};
+    };
+    const auto shifted = same(e, p, z, {2, alpha + 1.0, 0.0, 0.0, 0.0}, up(alpha, p), z, down, "alpha + 1");
+    return both(composed(e, p, z), both(minus, shifted));
+}
+// 32.7(iii): -w and 1 / w.
+auto third(double alpha, double beta, double gamma, double delta, double z0, double w, double slope, double z) -> fuzz::Verdict {
+    const Equation e{3, alpha, beta, gamma, delta};
+    const Point p{z0, w, slope};
+    return both(composed(e, p, z), both(same(e, p, z, {3, -alpha, -beta, gamma, delta}, negated(p), z, negated, "-w"), same(e, p, z, {3, -beta, -alpha, -delta, -gamma}, inverted(p), z, inverted, "1 / w")));
+}
+auto fourth(double alpha, double beta, double z0, double w, double slope, double z) -> fuzz::Verdict {
+    const Equation e{4, alpha, beta, 0.0, 0.0};
+    const Point p{z0, w, slope};
+    return both(composed(e, p, z), same(e, p, z, e, mirrored(p), -z, mirrored, "-w(-z)"));
+}
+// 32.7(v): w(-z) and 1 / w.
+auto fifth(double alpha, double beta, double gamma, double delta, double z0, double w, double slope, double z) -> fuzz::Verdict {
+    const Equation e{5, alpha, beta, gamma, delta};
+    const Point p{z0, w, slope};
+    const auto turned = [](const Point& q) { return Point{-q.z, q.value, -q.derivative}; };
+    return both(composed(e, p, z), both(same(e, p, z, {5, alpha, beta, -gamma, delta}, turned(p), -z, turned, "w(-z)"), same(e, p, z, {5, -beta, -alpha, -gamma, delta}, inverted(p), z, inverted, "1 / w")));
+}
+// 32.7(vii): 1 - w(1 - z), and 1 / w at 1 / z.
+auto sixth(double alpha, double beta, double gamma, double delta, double z0, double w, double slope, double z) -> fuzz::Verdict {
+    const Equation e{6, alpha, beta, gamma, delta};
+    const Point p{z0, w, slope};
+    const auto other = [](const Point& q) { return Point{1.0 - q.z, 1.0 - q.value, q.derivative}; };
+    const auto over = [](const Point& q) { return Point{1.0 / q.z, 1.0 / q.value, q.derivative * q.z * q.z / (q.value * q.value)}; };
+    return both(composed(e, p, z), both(same(e, p, z, {6, alpha, -gamma, -beta, delta}, other(p), 1.0 - z, other, "1 - w(1 - z)"), same(e, p, z, {6, -beta, -alpha, gamma, delta}, over(p), 1.0 / z, over, "1 / w(1 / z)")));
+}
+
+}  // namespace
+
+auto main() -> int {
+    // Multiples of 1/64, so that a + 1 is exact.
+    const auto grid = [](std::int64_t n) { return fuzz::mapped(fuzz::integers(-n, n), [](std::int64_t k) { return static_cast<double>(k) / 64.0; }); };
+    const auto zero = fuzz::reals(0.0, 0.0);
+    const auto whole = fuzz::complex_of(fuzz::mapped(fuzz::integers(-9, 9), [](std::int64_t n) { return 0.5 * static_cast<double>(n); }), zero);
+    const auto order = fuzz::mixed(fuzz::mixed(fuzz::complex_of(grid(500), zero), fuzz::complex_of(grid(500), grid(300)), 0.5), whole, 0.3);
+    const auto any = fuzz::complex_of(fuzz::any_real(), fuzz::any_real());
+    const auto parameter = grid(128);
+    const auto z = grid(150);
+    const auto w = grid(128);
+    const auto positive = fuzz::mapped(fuzz::integers(20, 200), [](std::int64_t n) { return static_cast<double>(n) / 64.0; });
+    const auto inside = fuzz::mapped(fuzz::integers(8, 56), [](std::int64_t n) { return static_cast<double>(n) / 64.0; });
+    const auto wild = fuzz::mixed(grid(200), fuzz::any_real(), 0.1);
+    const auto equations = fuzz::mapped(fuzz::vectors_of(grid(128), 6, 6), [](const std::vector<double>& v) {
+        const int number = static_cast<int>(std::abs(v.front()) * 3.99);
+        const bool four = number == 3 || number > 4;
+        return PainleveEquation{number, number == 1 ? 0.0 : v.at(1), number <= 2 ? 0.0 : v.at(2), four ? v.at(3) : 0.0, four ? v.at(4) : v.back() > 1.9 ? 1.0 : 0.0};
+    });
+    const auto points = fuzz::mapped(fuzz::vectors_of(wild, 3, 3), [](const std::vector<double>& v) { return PainlevePoint{v.front(), v.at(1), v.back()}; });
+    return fuzz::Suite("fuzz: nimblecas.painleve", 8)
+        .function("painleve", first, z, w, w, z)
+        .function("painleve", second, parameter, z, w, w, z)
+        .function("painleve", third, parameter, parameter, parameter, parameter, positive, w, w, positive)
+        .function("painleve", fourth, parameter, parameter, z, w, w, z)
+        .function("painleve", fifth, parameter, parameter, parameter, parameter, positive, w, w, positive)
+        .function("painleve", sixth, parameter, parameter, parameter, parameter, inside, w, w, inside)
+        .function("painleve", painleve, equations, points, wild)
+        .run();
+}

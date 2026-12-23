@@ -36,10 +36,10 @@ reference and on `main`. **Missing** names the backlog row that will add it. "Re
 | 26 Combinatorial | binomial, multinomial, Eulerian, Bell, Catalan, p(n), s(n,k), S(n,k), exact | p_k(n), pp(n), Gaussian polynomial (BL-005d) |
 | 27 Number theory | gcd, Jacobi symbol, primality | φ, J_k, σ_α, d_k, μ, λ, Λ, ω/ν, r_k, π(x), Ramanujan c_k(n) and τ(n), Dirichlet characters, Gauss sums (BL-005d) |
 | 28 Mathieu | a_n, b_n, ce_n, se_n, Mc⁽¹⁾, Ms⁽¹⁾, real; λ_ν, ce_ν, se_ν, me_ν, fe_n, ge_n, the modified Ce, Se, Me, Fe, Ge, M_ν⁽¹⁻⁴⁾, Mc and Ms⁽¹⁻⁴⁾, Ie, Io, Ke, Ko and the joining factors, for complex z and real q ([mathieu_functions](mathieu_functions.md)) | complex q |
-| 29 Lamé | — | eigenvalues, Ec, Es, Lamé polynomials (BL-005f) |
-| 30 Spheroidal | λ (Flammer), S⁽¹⁾_mn, R⁽¹⁾, R⁽²⁾ | Ps, Qs in DLMF normalization, S⁽³⁾, S⁽⁴⁾ (BL-005f) |
-| 31 Heun | — | Hℓ, Hf, Hp (BL-005f) |
-| 32 Painlevé | — | P_I–P_VI as initial-value solutions with pole detection (BL-005f) |
+| 29 Lamé | a_ν^m, b_ν^m, Ec, Es and the eight kinds of Lamé polynomials for real ν and z ([lame_functions](lame_functions.md)) | complex z |
+| 30 Spheroidal | λ, Ps, Qs, S⁽¹⁻⁴⁾ in the normalization of DLMF, prolate and oblate ([spheroidal_functions](spheroidal_functions.md)); λ (Flammer), S⁽¹⁾_mn, R⁽¹⁾, R⁽²⁾ | complex γ² |
+| 31 Heun | Hℓ and Hℓ′ for complex parameters, Hf and Hp with their eigenvalues for real ones ([heun_functions](heun_functions.md)) | Hf for complex parameters; the confluent equations of 31.12 |
+| 32 Painlevé | P_I–P_VI as initial-value solutions on the real line, through the poles ([painleve](painleve.md)) | complex z; the connection formulas of 32.11 |
 | 33 Coulomb | F_ℓ, G_ℓ; H_ℓ^±, and f, h, s, c of attractive and repulsive fields ([coulomb_functions](coulomb_functions.md)) | complex ℓ, η, ρ |
 | 34 3j, 6j, 9j | all three, Clebsch–Gordan and Racah W, exact as ±√(rational) ([angular_momentum](angular_momentum.md)) | — |
 | 35 Matrix argument | — | Γ_m, B_m, zonal Z_κ, A_ν, B_ν, ₁F₁, Ψ, ₂F₁, pFq (BL-005c) |
