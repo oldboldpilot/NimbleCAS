@@ -67,6 +67,7 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | `nimblecas.port.kalman` | [plugin.md](reference/plugin.md) | Thin DI port interface (`IKalmanPlugin`) decoupling consumers from `nimblecas.kalman`. |
 | `nimblecas.port.mvpoly` | [plugin.md](reference/plugin.md) | Thin DI port interface (`IMvPolyPlugin`) decoupling consumers from `nimblecas.mvpoly`. |
 | `nimblecas.port.sched` | [plugin.md](reference/plugin.md) | Thin DI port interface (`ISchedulerPlugin`) decoupling consumers from `nimblecas.taskdag_sched`. |
+| `nimblecas.port.linear_solver` | [plugin.md](reference/plugin.md) | Thin DI port interface (`ILinearSolver`) for dense linear systems, decoupling consumers from `nimblecas.dense_solvers`. |
 | `nimblecas.jit` | [jit.md](reference/jit.md) | Flat Polish Notation bytecode compiler & evaluator (`FlatPolishProgram`, ROADMAP §5). |
 | `nimblecas.symbolic` | [symbolic.md](reference/symbolic.md) | Immutable `Expr` trees, node kinds, structural equality/hashing, `free_of`, `substitute`. |
 | `nimblecas.expr_operators` | [expr_operators.md](reference/expr_operators.md) | Arithmetic operators for expressions and common questions about them. |
