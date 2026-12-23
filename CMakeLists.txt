@@ -3606,6 +3606,60 @@ target_link_libraries(coding_theory_tests
 add_test(NAME coding_theory_tests COMMAND coding_theory_tests)
 nimblecas_add_fuzz(coding_theory nimblecas_bigint nimblecas_table_field)
 
+# ---- nimblecas.posets : finite partially ordered sets and lattices ----
+add_library(nimblecas_posets ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_posets PUBLIC
+  FILE_SET CXX_MODULES FILES src/posets/posets.cppm)
+target_sources(nimblecas_posets PRIVATE src/posets/posets.cpp)
+target_link_libraries(nimblecas_posets
+  PUBLIC nimblecas_bigint nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_combinatorial_generation nimblecas_integers)
+add_executable(posets_tests tests/posets_tests.cpp)
+target_link_libraries(posets_tests
+  PRIVATE nimblecas_posets nimblecas_bigint nimblecas_bigrational nimblecas_core nimblecas_testing std_module)
+add_test(NAME posets_tests COMMAND posets_tests)
+nimblecas_add_fuzz(posets nimblecas_bigint nimblecas_bigrational)
+
+# ---- nimblecas.designs : block designs, finite geometries, difference sets, Hadamard matrices ----
+add_library(nimblecas_designs ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_designs PUBLIC
+  FILE_SET CXX_MODULES FILES src/designs/designs.cppm)
+target_sources(nimblecas_designs PRIVATE src/designs/designs.cpp)
+target_link_libraries(nimblecas_designs
+  PUBLIC nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_integers nimblecas_table_field)
+add_executable(designs_tests tests/designs_tests.cpp)
+target_link_libraries(designs_tests
+  PRIVATE nimblecas_designs nimblecas_coding_theory nimblecas_core nimblecas_testing std_module)
+add_test(NAME designs_tests COMMAND designs_tests)
+nimblecas_add_fuzz(designs nimblecas_table_field)
+
+# ---- nimblecas.automata : finite automata, regular expressions, grammars, Turing machines ----
+add_library(nimblecas_automata ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_automata PUBLIC
+  FILE_SET CXX_MODULES FILES src/automata/automata.cppm)
+target_sources(nimblecas_automata PRIVATE src/automata/automata.cpp)
+target_link_libraries(nimblecas_automata
+  PUBLIC nimblecas_bigint nimblecas_core std_module)
+add_executable(automata_tests tests/automata_tests.cpp)
+target_link_libraries(automata_tests
+  PRIVATE nimblecas_automata nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME automata_tests COMMAND automata_tests)
+nimblecas_add_fuzz(automata nimblecas_bigint)
+
+# ---- nimblecas.matroids : independence in vectors and graphs, the greedy algorithm, intersection ----
+add_library(nimblecas_matroids ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_matroids PUBLIC
+  FILE_SET CXX_MODULES FILES src/matroids/matroids.cppm)
+target_sources(nimblecas_matroids PRIVATE src/matroids/matroids.cpp)
+target_link_libraries(nimblecas_matroids
+  PUBLIC nimblecas_bigint nimblecas_table_field nimblecas_core std_module)
+add_executable(matroids_tests tests/matroids_tests.cpp)
+target_link_libraries(matroids_tests
+  PRIVATE nimblecas_matroids nimblecas_bigint nimblecas_table_field nimblecas_core nimblecas_testing std_module)
+add_test(NAME matroids_tests COMMAND matroids_tests)
+nimblecas_add_fuzz(matroids nimblecas_bigint nimblecas_table_field)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC
