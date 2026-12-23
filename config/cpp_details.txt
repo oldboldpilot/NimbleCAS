@@ -505,3 +505,6 @@ in which case we should use the appropriate STL algorithms and data structures t
     (b) "Pointer" includes a pointer to function: take a function by reference, as a template parameter or as std::function.
         Where a library returns a pointer, use the value in the same expression and keep no pointer variable.
     (c) A rule that a script can check gets a check here. A rule that it cannot is checked by the review.
+    (d) Code has to build with libc++ (Linux, macOS) as well as with the MSVC library. The gate refuses the names that only the
+        latter has, among them std::views::chunk, slide, cartesian_product and as_const, std::generator, std::move_only_function
+        and std::stacktrace. A name that fails on one platform is added to the gate.
