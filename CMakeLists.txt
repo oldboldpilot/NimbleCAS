@@ -1202,6 +1202,26 @@ target_sources(nimblecas_mvpoly PUBLIC
 target_link_libraries(nimblecas_mvpoly
   PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_core std_module)
 
+# ---- nimblecas.groebner : Groebner bases and ideal operations over Q[x_1,...,x_n] ----
+add_library(nimblecas_groebner ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_groebner PUBLIC
+  FILE_SET CXX_MODULES FILES src/groebner/groebner.cppm)
+target_sources(nimblecas_groebner PRIVATE src/groebner/groebner.cpp)
+target_link_libraries(nimblecas_groebner
+  PUBLIC nimblecas_mvpoly nimblecas_bigmatrix nimblecas_bigratpoly nimblecas_bigrational
+         nimblecas_bigint nimblecas_core std_module
+  PRIVATE nimblecas_roots)
+
+# ---- nimblecas.algebraic_geometry : plane curves and elliptic curves over Q and F_p ----
+add_library(nimblecas_algebraic_geometry ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_algebraic_geometry PUBLIC
+  FILE_SET CXX_MODULES FILES src/algebraic_geometry/algebraic_geometry.cppm)
+target_sources(nimblecas_algebraic_geometry PRIVATE
+  src/algebraic_geometry/algebraic_geometry.cpp)
+target_link_libraries(nimblecas_algebraic_geometry
+  PUBLIC nimblecas_groebner nimblecas_mvpoly nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_numbertheory nimblecas_bigint)
+
 # ---- nimblecas.modgcd : distributed modular polynomial GCD math core (Brown's GCD for Z[x]) ----
 add_library(nimblecas_modgcd ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_modgcd PUBLIC
@@ -1675,6 +1695,18 @@ add_executable(mvpoly_tests tests/mvpoly_tests.cpp)
 target_link_libraries(mvpoly_tests
   PRIVATE nimblecas_mvpoly nimblecas_bigrational nimblecas_bigint nimblecas_core nimblecas_testing std_module)
 add_test(NAME mvpoly_tests COMMAND mvpoly_tests)
+
+add_executable(groebner_tests tests/groebner_tests.cpp)
+target_link_libraries(groebner_tests
+  PRIVATE nimblecas_groebner nimblecas_mvpoly nimblecas_bigmatrix nimblecas_bigratpoly
+          nimblecas_bigrational nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME groebner_tests COMMAND groebner_tests)
+
+add_executable(algebraic_geometry_tests tests/algebraic_geometry_tests.cpp)
+target_link_libraries(algebraic_geometry_tests
+  PRIVATE nimblecas_algebraic_geometry nimblecas_groebner nimblecas_mvpoly
+          nimblecas_bigrational nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME algebraic_geometry_tests COMMAND algebraic_geometry_tests)
 
 add_executable(modgcd_tests tests/modgcd_tests.cpp)
 target_link_libraries(modgcd_tests
@@ -2379,6 +2411,10 @@ nimblecas_add_fuzz(ratpoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(sat)
 nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(quadrature)
+nimblecas_add_fuzz(groebner nimblecas_mvpoly nimblecas_resultant nimblecas_ratpoly
+                   nimblecas_bigmatrix nimblecas_bigratpoly nimblecas_bigrational nimblecas_bigint)
+nimblecas_add_fuzz(algebraic_geometry nimblecas_groebner nimblecas_mvpoly nimblecas_bigrational
+                   nimblecas_bigint)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
