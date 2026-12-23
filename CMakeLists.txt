@@ -3446,6 +3446,19 @@ target_link_libraries(classic_algorithms_tests
 add_test(NAME classic_algorithms_tests COMMAND classic_algorithms_tests)
 nimblecas_add_fuzz(classic_algorithms)
 
+# ---- nimblecas.random_sampling : samples, shuffles, reservoirs, tables of aliases ----
+add_library(nimblecas_random_sampling ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_random_sampling PUBLIC
+  FILE_SET CXX_MODULES FILES src/random_sampling/random_sampling.cppm)
+target_sources(nimblecas_random_sampling PRIVATE src/random_sampling/random_sampling.cpp)
+target_link_libraries(nimblecas_random_sampling
+  PUBLIC nimblecas_rng nimblecas_core std_module)
+add_executable(random_sampling_tests tests/random_sampling_tests.cpp)
+target_link_libraries(random_sampling_tests
+  PRIVATE nimblecas_random_sampling nimblecas_rng nimblecas_core nimblecas_testing std_module)
+add_test(NAME random_sampling_tests COMMAND random_sampling_tests)
+nimblecas_add_fuzz(random_sampling nimblecas_rng)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC
