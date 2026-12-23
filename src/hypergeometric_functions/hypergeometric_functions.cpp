@@ -15,7 +15,9 @@ constexpr std::int64_t kBits = WideReal::kBits;
 constexpr std::int64_t kRound = kBits - 6;  // of one operation
 constexpr std::int64_t kElementary = 470;   // of one elementary function or Gamma
 constexpr std::int64_t kNeeded = 56;
-constexpr int kMostTerms = 40'000;
+constexpr int kMostTerms = 20'000;
+// A sum with terms of more than 2^kHuge has no certain bits left, or is far outside the range of double.
+constexpr std::int64_t kHuge = 20'000;
 
 auto number(double v) -> WideComplex { return WideComplex{v}; }
 auto one() -> WideComplex { return number(1.0); }
@@ -188,6 +190,16 @@ auto series(const Terms& t, const WideBall& first, std::int64_t start = 0) -> Wi
     const double late = std::max(turning(t.a), turning(t.b));
     const double size = modulus(t.z);
     const bool entire = t.a.size() <= t.b.size();
+    // A bound for all ratios of the terms after n, up to the factors that have passed their turning points.
+    const auto falls_from = [&](double at) {
+        const auto factor = [&](double p, const WideComplex& x) { return p * (std::abs(x.re.to_double() + at) + std::abs(x.im.to_double())); };
+        const auto below = [&](double p, const WideComplex& x) { return p * std::abs(x.re.to_double() + at); };
+        return std::ranges::fold_left(t.a, size, factor) < (entire ? 0.8 : 0.97) * std::ranges::fold_left(t.b, at + 1.0, below);
+    };
+    const bool ends = std::ranges::any_of(t.a, [](const WideComplex& x) { return end_of(x).value_or(kMostTerms) < kMostTerms; });
+    if (!ends && (late > kMostTerms || !falls_from(kMostTerms))) {
+        return WideBall{MathError::not_implemented};
+    }
     WideComplex term = first.value();
     WideComplex sum;
     std::int64_t largest = WideBall::kExact;
@@ -201,18 +213,13 @@ auto series(const Terms& t, const WideBall& first, std::int64_t start = 0) -> Wi
         if (term.is_zero()) {
             break;
         }
-        if (++count > kMostTerms) {
+        if (++count > kMostTerms || (!ends && largest > first.exponent() + kHuge)) {
             return WideBall{MathError::not_implemented};
         }
         const auto at = static_cast<double>(n);
         const WideComplex shift{at};
-        if (term.exponent() < largest - kBits - 10 && at > late + 2.0) {
-            // A bound for all later ratios, up to the factors that have passed their turning points.
-            const auto factor = [&](double p, const WideComplex& x) { return p * (std::abs(x.re.to_double() + at) + std::abs(x.im.to_double())); };
-            const auto below = [&](double p, const WideComplex& x) { return p * std::abs(x.re.to_double() + at); };
-            if (std::ranges::fold_left(t.a, size, factor) < (entire ? 0.8 : 0.97) * std::ranges::fold_left(t.b, at + 1.0, below)) {
-                break;
-            }
+        if (term.exponent() < largest - kBits - 10 && at > late + 2.0 && falls_from(at)) {
+            break;
         }
         WideComplex top = term * t.z;
         for (const WideComplex& x : t.a) {
@@ -232,8 +239,10 @@ auto series(const Terms& t, const WideBall& first, std::int64_t start = 0) -> Wi
     return WideBall{sum, std::max(largest - kRound + 2 * steps, moved(first.error(), sum.exponent() - first.exponent() + 1))};
 }
 
-// The series with 1 / Gamma(c + n) for the lower parameter c: for c = -m it begins at n = m + 1.
-auto regularized(const Terms& t, const WideComplex& c) -> WideBall {
+// The series with 1 / Gamma(c + n) for one more lower parameter c: for c = -m it begins at n = m + 1.
+auto regularized(Terms t, const WideComplex& c) -> WideBall {
+    const std::vector<WideComplex> others = t.b;
+    t.b.push_back(c);
     const auto pole = end_of(c);
     if (!pole) {
         return series(t, ball_reciprocal_gamma(c));
@@ -247,12 +256,16 @@ auto regularized(const Terms& t, const WideComplex& c) -> WideBall {
         for (const WideComplex& x : t.a) {
             term *= x + shift;
         }
-        term = term * t.z / (shift + one());
+        WideComplex bottom = shift + one();
+        for (const WideComplex& x : others) {
+            bottom *= x + shift;
+        }
+        term = term * t.z / bottom;
     }
     return series(t, term.is_zero() ? WideBall{} : WideBall{term, term.exponent() - kRound + 20}, *pole + 1);
 }
 
-// U(a, b, z) by the series 13.7.3 with the bounds 13.7.4 - 13.7.9; nothing when they are too large.
+// U(a, b, z) by the series 13.7.3 with the bounds 13.7.4 - 13.7.9; nothing when they do not apply.
 auto u_asymptotic(const WideComplex& a, const WideComplex& b, const WideComplex& z) -> std::optional<WideBall> {
     const WideComplex other = a - b + one();
     const bool ends = end_of(a).has_value() || end_of(other).has_value();
@@ -301,15 +314,70 @@ auto u_asymptotic(const WideComplex& a, const WideComplex& b, const WideComplex&
         error = std::max(error, cut + static_cast<std::int64_t>(bound) + 2);
     }
     const WideBall v = WideBall{sum, error} * ball_pow(z, -a);
-    return ends || v.failure() || v.bits() > 90 ? std::optional{v} : std::nullopt;
+    return v;
+}
+
+// 13.2.9: U(a, n + 1, z) for n >= 0, where neither a nor a - n is 0, -1, ..
+auto u_logarithmic(const WideComplex& a, std::int64_t n, const WideComplex& z) -> WideBall {
+    const double late = std::max(0.0, -a.re.to_double()) + modulus(a) + 2.0 * modulus(z) + 4.0;
+    if (n > kMostTerms || !(late < kMostTerms)) {
+        return WideBall{MathError::not_implemented};
+    }
+    const WideComplex order{static_cast<double>(n)};
+    // sum_(k=1..n) (k-1)! (1-a+k)_(n-k) / (n-k)! z^-k, from k = n downwards.
+    WideComplex term = one();
+    for (std::int64_t k = 1; k < n; ++k) {
+        term = term * number(static_cast<double>(k)) / z;
+    }
+    term = term / z;
+    WideBall poles;
+    std::int64_t size = WideBall::kExact;
+    WideComplex partial;
+    for (std::int64_t k = n; k >= 1; --k) {
+        partial += term;
+        size = std::max(size, term.exponent());
+        if (k > 1) {
+            const WideComplex at{static_cast<double>(k)};
+            term = term * z * (at - a) / ((at - one()) * (order - at + one()));
+        }
+    }
+    if (n > 0) {
+        poles = WideBall{partial, size - kRound + 24} * ball_reciprocal_gamma(a);
+    }
+    // sum_k (a)_k / ((n+1)_k k!) z^k (log z + psi(a+k) - psi(1+k) - psi(n+k+1)).
+    WideComplex factor = one();
+    WideComplex sum;
+    WideComplex harmonic;
+    for (std::int64_t k = 1; k <= n; ++k) {
+        harmonic += one() / number(static_cast<double>(k));
+    }
+    WideComplex bracket = wide_log(z) + wide_digamma(a) + WideComplex{wide_euler_gamma().scaled(1)} - harmonic;
+    std::int64_t largest = WideBall::kExact;
+    for (int k = 0; k < kMostTerms; ++k) {
+        const WideComplex shift{static_cast<double>(k)};
+        const WideComplex next = shift + one();
+        sum += factor * bracket;
+        largest = std::max(largest, factor.exponent() + std::max<std::int64_t>(bracket.exponent(), 4));
+        if (!factor.defined()) {
+            return WideBall{MathError::overflow};
+        }
+        // From there on the terms fall by a factor of 2 at least.
+        if (static_cast<double>(k) > late && factor.exponent() < largest - kBits) {
+            const WideBall logarithmic = WideBall{sum, largest - kElementary + 10} * ball_reciprocal_gamma(order + one()) * ball_reciprocal_gamma(a - order);
+            return poles + (n % 2 == 0 ? -logarithmic : logarithmic);
+        }
+        bracket += one() / (a + shift) - one() / next - one() / (order + next);
+        factor = factor * (a + shift) * z / (next * (order + next));
+    }
+    return WideBall{MathError::not_implemented};
 }
 
 auto confluent_series(const WideComplex& a, const WideComplex& b, const WideComplex& z) -> WideBall {
     // Kummer's transformation 13.2.39 avoids alternating terms, or gives a sum that ends.
     if (!end_of(a) && (z.re.negative() || end_of(b - a))) {
-        return ball_exp(z) * regularized({{b - a}, {b}, -z}, b);
+        return ball_exp(z) * regularized({{b - a}, {}, -z}, b);
     }
-    return regularized({{a}, {b}, z}, b);
+    return regularized({{a}, {}, z}, b);
 }
 
 }  // namespace
@@ -321,7 +389,7 @@ auto ball_olver_m(const WideComplex& a, const WideComplex& b, const WideComplex&
     // 13.2.41 with the sign s for which exp(s pi i) z is the principal value of -z.
     const auto first = u_asymptotic(a, b, z);
     const auto second = u_asymptotic(b - a, b, -z);
-    if (first && second) {
+    if (first && second && std::min(first->bits(), second->bits()) > 90) {
         const bool plus = z.im.is_zero() ? !z.re.negative() : z.im.negative();
         const WideComplex turn{WideReal{}, plus ? wide_pi() : -wide_pi()};
         return ball_exp(-(turn * a)) * ball_reciprocal_gamma(b - a) * *first +
@@ -345,20 +413,28 @@ auto ball_tricomi_u(const WideComplex& a, const WideComplex& b, const WideComple
         }
         return b.re < WideReal{1.0} ? ball_gamma(one() - b) * ball_reciprocal_gamma(a - b + one()) : WideBall{MathError::domain_error};
     }
-    if (const auto v = u_asymptotic(a, b, z)) {
-        return *v;
+    const auto asymptotic = u_asymptotic(a, b, z);
+    if (asymptotic && (asymptotic->failure() || asymptotic->bits() > 300 || end_of(a) || end_of(a - b + one()))) {
+        return *asymptotic;
     }
     if (!inside(z, 2000.0)) {
+        return asymptotic.value_or(WideBall{MathError::not_implemented});
+    }
+    const auto formula = [&]() -> WideBall {
+        // 13.2.42.
+        const WideBall plain = ball_reciprocal_gamma(a - b + one()) * confluent_series(a, b, z);
+        const WideBall other = ball_reciprocal_gamma(a) * ball_pow(z, one() - b) * confluent_series(a - b + one(), number(2.0) - b, z);
+        return ball_pi() / ball_sin_pi(b) * (plain - other);
+    };
+    const auto integral = [&]() -> WideBall {
+        const std::int64_t n = static_cast<std::int64_t>(b.re.to_double()) - 1;
+        return n >= 0 ? u_logarithmic(a, n, z) : ball_pow(z, one() - b) * u_logarithmic(a - b + one(), -n, z);
+    };
+    if (is_integer(b) && b.re.exponent() > 40) {
         return WideBall{MathError::not_implemented};
     }
-    const auto formula = [&](const WideComplex& d) {
-        // 13.2.42.
-        const WideComplex c = b + d;
-        const WideBall plain = ball_reciprocal_gamma(a - c + one()) * confluent_series(a, c, z);
-        const WideBall other = ball_reciprocal_gamma(a) * ball_pow(z, one() - c) * confluent_series(a - c + one(), number(2.0) - c, z);
-        return ball_pi() / ball_sin_pi(c) * (plain - other);
-    };
-    return is_integer(b) ? ball_limit(formula) : formula({});
+    const WideBall v = is_integer(b) ? integral() : formula();
+    return asymptotic && asymptotic->bits() > v.bits() ? *asymptotic : v;
 }
 
 // --- Gauss ----------------------------------------------------------------------------------
@@ -366,7 +442,7 @@ auto ball_tricomi_u(const WideComplex& a, const WideComplex& b, const WideComple
 namespace {
 
 auto gauss_series(const WideComplex& a, const WideComplex& b, const WideComplex& c, const WideComplex& z) -> WideBall {
-    return regularized({{a, b}, {c}, z}, c);
+    return regularized({{a, b}, {}, z}, c);
 }
 
 // 15.8.4, about z = 1.
@@ -498,6 +574,45 @@ auto ball_pfq(std::span<const WideComplex> a, std::span<const WideComplex> b, co
         return WideBall{MathError::not_implemented};
     }
     return series({{a.begin(), a.end()}, {b.begin(), b.end()}, z}, WideBall{1.0});
+}
+
+auto ball_regularized_pfq(std::span<const WideComplex> a, std::span<const WideComplex> b, const WideComplex& c, const WideComplex& z) -> WideBall {
+    const bool ends = std::ranges::any_of(a, [](const WideComplex& x) { return end_of(x).has_value(); });
+    if (std::ranges::any_of(b, [](const WideComplex& x) { return end_of(x).has_value(); }) || (!ends && a.size() > b.size() + 2)) {
+        return WideBall{MathError::domain_error};
+    }
+    if (!ends && a.size() == b.size() + 2 && !inside(z, 0.9501)) {
+        return WideBall{MathError::not_implemented};
+    }
+    return regularized({{a.begin(), a.end()}, {b.begin(), b.end()}, z}, c);
+}
+
+auto ball_asymptotic(std::span<const WideComplex> a, const WideComplex& x) -> WideBall {
+    WideComplex term = one();
+    WideComplex sum;
+    std::int64_t largest = 0;
+    for (int n = 0; n < kMostTerms; ++n) {
+        const WideComplex shift{static_cast<double>(n)};
+        WideComplex next = term * x / (shift + one());
+        for (const WideComplex& v : a) {
+            next *= v + shift;
+        }
+        if (!next.defined()) {
+            break;
+        }
+        sum += term;
+        largest = std::max(largest, term.exponent());
+        if (next.is_zero()) {
+            return WideBall{sum, largest - kRound + 20};
+        }
+        // The ratio of the terms falls at first when a parameter has a negative real part.
+        const bool settled = std::ranges::all_of(a, [&](const WideComplex& v) { return WideReal{} < (v + shift).re; });
+        if (settled && (next.exponent() < -300 || term.norm() < next.norm())) {
+            return WideBall{sum, std::max(largest - kRound + 20, std::min(next.exponent(), term.exponent()) + 40)};
+        }
+        term = next;
+    }
+    return WideBall{MathError::not_implemented};
 }
 
 // --- In double precision ------------------------------------------------------------------

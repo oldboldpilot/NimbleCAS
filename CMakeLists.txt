@@ -3557,6 +3557,30 @@ target_link_libraries(hypergeometric_functions_tests PRIVATE nimblecas_hypergeom
 add_test(NAME hypergeometric_functions_tests COMMAND hypergeometric_functions_tests)
 nimblecas_add_fuzz(hypergeometric_functions nimblecas_widefloat)
 
+# ---- nimblecas.incomplete_gamma : incomplete gamma and beta functions, exponential, sine and cosine integrals (DLMF 6, 8) ----
+add_library(nimblecas_incomplete_gamma ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_incomplete_gamma PUBLIC
+  FILE_SET CXX_MODULES FILES src/incomplete_gamma/incomplete_gamma.cppm)
+target_sources(nimblecas_incomplete_gamma PRIVATE src/incomplete_gamma/incomplete_gamma.cpp)
+target_link_libraries(nimblecas_incomplete_gamma
+  PUBLIC nimblecas_core nimblecas_widefloat nimblecas_hypergeometric_functions std_module)
+add_executable(incomplete_gamma_tests tests/incomplete_gamma_tests.cpp)
+target_link_libraries(incomplete_gamma_tests PRIVATE nimblecas_incomplete_gamma nimblecas_testing std_module)
+add_test(NAME incomplete_gamma_tests COMMAND incomplete_gamma_tests)
+nimblecas_add_fuzz(incomplete_gamma)
+
+# ---- nimblecas.error_integrals : integrals related to erfc (DLMF 7) ----
+add_library(nimblecas_error_integrals ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_error_integrals PUBLIC
+  FILE_SET CXX_MODULES FILES src/error_integrals/error_integrals.cppm)
+target_sources(nimblecas_error_integrals PRIVATE src/error_integrals/error_integrals.cpp)
+target_link_libraries(nimblecas_error_integrals
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions)
+add_executable(error_integrals_tests tests/error_integrals_tests.cpp)
+target_link_libraries(error_integrals_tests PRIVATE nimblecas_error_integrals nimblecas_testing std_module)
+add_test(NAME error_integrals_tests COMMAND error_integrals_tests)
+nimblecas_add_fuzz(error_integrals)
+
 # ---- nimblecas.quantum_states : density matrices, channels, entanglement, open systems ----
 add_library(nimblecas_quantum_states ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum_states PUBLIC
