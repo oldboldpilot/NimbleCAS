@@ -24,7 +24,6 @@ inteq
 interpolation
 jit
 laplace
-marketdata
 mcmc
 mechanics
 modgcd_dist
@@ -48,7 +47,6 @@ port.mvpoly
 port.sched
 port.sde
 port.special
-pricing
 probdist
 probmethod
 qmc
