@@ -19,49 +19,62 @@ auto fields(std::string_view line) -> std::array<std::string_view, N> {
     return out;
 }
 
-struct Tables {
-    std::vector<CatalogModule> modules;
-    std::vector<CatalogEntry> entries;
-};
-
-auto build() -> Tables {
-    Tables out;
-    for (const std::string_view text : catalog_records()) {
+auto build() -> CatalogTables {
+    std::vector<std::string_view> records{std::from_range, catalog_records()};
+    std::ranges::sort(records, {}, [](std::string_view record) { return record.substr(0, record.find('\t')); });
+    CatalogTables out;
+    for (const std::string_view text : records) {
+        CatalogFeature feature;
+        const std::size_t first_feature = out.features.size();
         bool first = true;
-        for (const auto line : text | std::views::split('\n')) {
-            const auto [a, b, c] = fields<3>(std::string_view{line});
+        for (const auto part : text | std::views::split('\n')) {
+            const std::string_view line{part};
             if (first) {
-                out.modules.push_back({.name = a, .reference = b, .summary = c});
+                const auto [name, page, summary, area, tests, limits, words] = fields<7>(line);
+                out.modules.push_back({.name = name, .reference = page, .summary = summary});
+                out.starts.push_back(out.entries.size());
+                out.page_words.push_back(words);
+                feature = {.area = area, .module_name = name, .title = {}, .summary = summary, .reference = page, .anchor = {},
+                           .limits = limits, .tests = tests, .declarations = {}};
+                first = false;
+            } else if (line.starts_with('\t')) {
+                const auto [none, title, anchor] = fields<3>(line);
+                feature.title = title;
+                feature.anchor = anchor;
+                out.features.push_back(feature);
             } else {
-                out.entries.push_back(
-                    {.module_name = out.modules.back().name, .name = a, .signature = b, .description = c});
+                const auto [name, signature, description, number, words] = fields<5>(line);
+                const std::size_t at = first_feature + (number.empty() ? 0 : static_cast<std::size_t>(number.front() - '!'));
+                out.features.at(at).declarations.push_back(out.entries.size());
+                out.feature_of.push_back(at);
+                out.entries.push_back({.module_name = out.modules.back().name, .name = name, .signature = signature, .description = description});
+                out.line_words.push_back(words);
             }
-            first = false;
         }
     }
-    std::ranges::stable_sort(out.modules, {}, &CatalogModule::name);
-    std::ranges::stable_sort(out.entries, {}, &CatalogEntry::module_name);
+    out.starts.push_back(out.entries.size());
     return out;
-}
-auto tables() -> const Tables& {
-    static const Tables value = build();
-    return value;
 }
 
 }  // namespace
 
-auto catalog_modules() -> std::span<const CatalogModule> { return tables().modules; }
-auto catalog_entries() -> std::span<const CatalogEntry> { return tables().entries; }
+auto catalog_tables() -> const CatalogTables& {
+    static const CatalogTables value = build();
+    return value;
+}
+
+auto catalog_modules() -> std::span<const CatalogModule> { return catalog_tables().modules; }
+auto catalog_entries() -> std::span<const CatalogEntry> { return catalog_tables().entries; }
 
 auto catalog_module(std::string_view name) -> std::optional<CatalogModule> {
-    const auto range = std::ranges::equal_range(tables().modules, name, {}, &CatalogModule::name);
+    const auto range = std::ranges::equal_range(catalog_tables().modules, name, {}, &CatalogModule::name);
     return range.empty() ? std::nullopt : std::optional{range.front()};
 }
 auto catalog_of(std::string_view module_name) -> std::span<const CatalogEntry> {
-    return std::ranges::equal_range(tables().entries, module_name, {}, &CatalogEntry::module_name);
+    return std::ranges::equal_range(catalog_tables().entries, module_name, {}, &CatalogEntry::module_name);
 }
 auto catalog_lookup(std::string_view name) -> std::vector<CatalogEntry> {
-    return tables().entries | std::views::filter([name](const auto& e) { return e.name == name; }) |
+    return catalog_tables().entries | std::views::filter([name](const auto& e) { return e.name == name; }) |
            std::ranges::to<std::vector>();
 }
 
