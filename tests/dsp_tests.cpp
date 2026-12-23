@@ -96,10 +96,10 @@ auto main() -> int {
         .test("invalid_parameters_return_domain_error",
               [](TestContext& t) {
                   auto even_fir = fir_lowpass(10, 0.5);
-                  t.expect(!even_fir.has_value() && even_fir.error() == MathError::domain_error,
+                  t.expect(!even_fir.has_value() && even_fir == std::unexpected(MathError::domain_error),
                            "even tap count -> domain_error");
                   auto bad_bw = butterworth_lowpass(4, 1.2);
-                  t.expect(!bad_bw.has_value() && bad_bw.error() == MathError::domain_error,
+                  t.expect(!bad_bw.has_value() && bad_bw == std::unexpected(MathError::domain_error),
                            "cutoff >= 1 -> domain_error");
               })
         .run();

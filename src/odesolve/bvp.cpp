@@ -241,6 +241,55 @@ public:
         return delta;
     }
 
+    // Whether perturbing every equation by `level`, relative to the terms in it, can change some
+    // component of the solution by more than a tenth of its size. The perturbation starts as random
+    // blocks along the interval and is then turned towards what the inverse of the matrix enlarges most.
+    [[nodiscard]] auto is_singular(const Mesh& mesh, const Equations& e, double level) -> Result<bool> {
+        const std::size_t n = system_.n;
+        const std::size_t intervals = mesh.t.size() - 1;
+        std::mt19937_64 random(1);
+        const auto draw = [&random] { return static_cast<double>(random() >> 11) * 0x1p-52 - 1.0; };
+        std::vector<Vector> pattern(intervals, Vector(n));
+        Vector block(n);
+        for (std::size_t i = 0; i < intervals; ++i) {
+            if (i % (intervals / 8 + 1) == 0) {
+                std::ranges::generate(block, draw);
+            }
+            pattern[i] = block;
+        }
+        Vector size(n, 1.0);
+        for (const Vector& y : mesh.y) {
+            std::ranges::transform(size, y, size.begin(), [](double a, double b) { return std::max(a, 1.0 + std::abs(b)); });
+        }
+        Equations moved = e;
+        std::ranges::generate(moved.boundary, [&] { return level * draw(); });
+        for (int turn = 0; turn < 3; ++turn) {
+            for (std::size_t i = 0; i < intervals; ++i) {
+                for (std::size_t r = 0; r < n; ++r) {
+                    moved.residual[i][r] = level * (1.0 + std::abs(e.centre[i][r])) * pattern[i][r];
+                }
+            }
+            const auto change = correction(mesh, moved);
+            if (!change) {
+                return std::unexpected(change.error());
+            }
+            Vector most(n, 0.0);
+            for (const Vector& v : *change) {
+                std::ranges::transform(most, v, most.begin(), [](double a, double b) { return std::max(a, std::abs(b)); });
+            }
+            for (const auto [a, b] : std::views::zip(most, size)) {
+                if (!(a <= 0.1 * b)) {
+                    return true;
+                }
+            }
+            for (std::size_t i = 0; i < intervals; ++i) {
+                std::ranges::transform((*change)[i], most, pattern[i].begin(),
+                                       [](double v, double top) { return top > 0.0 ? v / top : 0.0; });
+            }
+        }
+        return false;
+    }
+
     // Damped Newton on one mesh.
     [[nodiscard]] auto solve(Mesh& mesh, double tolerance, std::size_t iterations) -> Result<Equations> {
         auto e = equations(mesh);
@@ -405,6 +454,13 @@ auto solve_bvp_collocation(const OdeRhs& f, const BoundaryResidual& boundary, do
             }
         }
         if (worst <= options.tolerance) {
+            const auto singular = collocator.is_singular(mesh, *e, std::max({worst, e->size, 1e-14}));
+            if (!singular) {
+                return std::unexpected(singular.error());
+            }
+            if (*singular) {
+                return make_error<BvpSolution>(MathError::not_converged);
+            }
             Vector states;
             Vector slopes;
             for (std::size_t i = 0; i < mesh.t.size(); ++i) {
@@ -536,31 +592,61 @@ auto solve_sensitivities(const ParametricRhs& f, double t0, std::span<const doub
         if (auto ok = f(t, y, p, d.first(n)); !ok) {
             return ok;
         }
+        const double size = largest(d.first(n));
         const double height = std::max(largest(y), 1.0);
         for (std::size_t j = 0; j < m; ++j) {
             const std::size_t block = j + 1;
             const auto column = z.subspan(block * n, n);
+            // The central difference along (column, e_j) with this step.
+            const auto difference = [&](double step) -> Result<Vector> {
+                Vector up(y.begin(), y.end());
+                Vector down = up;
+                Vector q = p;
+                std::ranges::transform(up, column, up.begin(), [step](double v, double s) { return v + step * s; });
+                std::ranges::transform(down, column, down.begin(), [step](double v, double s) { return v - step * s; });
+                q[j] = p[j] + step;
+                Vector plus(n, 0.0);
+                if (auto ok = f(t, up, q, plus); !ok) {
+                    return std::unexpected(ok.error());
+                }
+                const double above = q[j];
+                q[j] = p[j] - step;
+                Vector minus(n, 0.0);
+                if (auto ok = f(t, down, q, minus); !ok) {
+                    return std::unexpected(ok.error());
+                }
+                const double width = above - q[j];
+                std::ranges::transform(plus, minus, plus.begin(), [width](double a, double b) { return (a - b) / width; });
+                return plus;
+            };
+            // f can vary on a scale far below |p_j| or |y|, which only f itself shows: the step
+            // shrinks until halving it changes nothing, or until rounding hides the difference.
             const double weight = std::max(std::abs(p[j]), 1e-3);
-            const double step = std::cbrt(kRound) * weight / std::max(1.0, largest(column) * weight / height);
-            Vector up(y.begin(), y.end());
-            Vector down = up;
-            Vector q = p;
-            std::ranges::transform(up, column, up.begin(), [step](double v, double s) { return v + step * s; });
-            std::ranges::transform(down, column, down.begin(), [step](double v, double s) { return v - step * s; });
-            q[j] = p[j] + step;
-            Vector plus(n, 0.0);
-            if (auto ok = f(t, up, q, plus); !ok) {
-                return ok;
-            }
-            const double above = q[j];
-            q[j] = p[j] - step;
-            Vector minus(n, 0.0);
-            if (auto ok = f(t, down, q, minus); !ok) {
-                return ok;
-            }
-            const double width = above - q[j];
+            double step = std::cbrt(kRound) * weight / std::max(1.0, largest(column) * weight / height);
             auto out = d.subspan(block * n, n);
-            std::ranges::transform(plus, minus, out.begin(), [width](double a, double b) { return (a - b) / width; });
+            std::optional<double> best;  // the least relative change
+            while (p[j] + 0.5 * step != p[j]) {
+                const auto coarse = difference(step);
+                const auto fine = difference(0.5 * step);
+                if (!coarse || !fine) {
+                    return std::unexpected(coarse ? fine.error() : coarse.error());
+                }
+                double change = 0.0;
+                for (const auto [a, b] : std::views::zip(*coarse, *fine)) {
+                    change = std::max(change, std::isfinite(a - b) ? std::abs(a - b) : std::numeric_limits<double>::infinity());
+                }
+                const double rounding = 8.0 * kRound * size / step;
+                const double most = largest(*fine);
+                const double relative = most > 0.0 ? (change + rounding) / most : std::numeric_limits<double>::infinity();
+                if (!best || relative < *best) {
+                    best = relative;
+                    std::ranges::transform(*coarse, *fine, out.begin(), [](double a, double b) { return b + (b - a) / 3.0; });
+                }
+                if (change <= std::max(1e-7 * most, rounding)) {
+                    break;
+                }
+                step *= 0.125;
+            }
         }
         return {};
     };

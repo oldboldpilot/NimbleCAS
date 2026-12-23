@@ -55,7 +55,7 @@ auto main() -> int {
               [&](TestContext& t) {
                   auto s = simplify(zero.pow(zero));
                   t.expect(!s.has_value(), "0^0 is undefined");
-                  t.expect(s.error() == nimblecas::MathError::undefined_value,
+                  t.expect(s == std::unexpected(nimblecas::MathError::undefined_value),
                            "0^0 -> undefined_value");
               })
         .test("constant_folding",
@@ -124,7 +124,7 @@ auto main() -> int {
                   // 2^63 overflows int64 exact folding
                   auto s = simplify(Expr::integer(2).pow(Expr::integer(63)));
                   t.expect(!s.has_value(), "2^63 overflows");
-                  t.expect(s.error() == nimblecas::MathError::overflow, "2^63 -> overflow");
+                  t.expect(s == std::unexpected(nimblecas::MathError::overflow), "2^63 -> overflow");
               })
         .test("no_grouping_collision_via_stringification",
               [&](TestContext& t) {
@@ -141,7 +141,7 @@ auto main() -> int {
                   auto s = simplify(
                       Expr::integer(2).pow(Expr::integer(std::numeric_limits<std::int64_t>::min())));
                   t.expect(!s.has_value(), "2^INT64_MIN reported, not UB");
-                  t.expect(s.error() == nimblecas::MathError::overflow, "-> overflow");
+                  t.expect(s == std::unexpected(nimblecas::MathError::overflow), "-> overflow");
               })
         .test("huge_exponent_on_minus_one_terminates",
               [&](TestContext& t) {

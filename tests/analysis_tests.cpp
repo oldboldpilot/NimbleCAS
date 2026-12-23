@@ -125,7 +125,7 @@ auto main() -> int {
         .test("condition_singular_is_error",
               [](TestContext& t) {
                   auto k1 = condition_1(mat({{1, 1}, {1, 1}}));
-                  t.expect(!k1.has_value() && k1.error() == MathError::domain_error,
+                  t.expect(!k1.has_value() && k1 == std::unexpected(MathError::domain_error),
                            "singular A => domain_error");
               })
         .test("condition_2_estimate_diagonal",
@@ -274,7 +274,7 @@ auto main() -> int {
                   // A non-monotone (and negative) term violates the precondition => domain_error.
                   auto bad = cauchy_condensation_test(
                       [](std::int64_t n) { return (n % 2 == 0) ? 1.0 : -1.0; });
-                  t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                            "non-monotone / negative term => domain_error");
               })
         .test("cauchy_condensation_bertrand_is_inconclusive",
@@ -372,7 +372,7 @@ auto main() -> int {
                   // A = rotation (eigenvalues +/- i): i + (-i) = 0 makes the Kronecker sum
                   // singular -> domain_error.
                   auto p = lyapunov_solve(mat({{0, -1}, {1, 0}}), Matrix::identity(2));
-                  t.expect(!p.has_value() && p.error() == MathError::domain_error,
+                  t.expect(!p.has_value() && p == std::unexpected(MathError::domain_error),
                            "eigenvalue pair summing to zero => singular => domain_error");
               })
         .test("stein_solve_reconstructs",

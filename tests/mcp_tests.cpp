@@ -101,6 +101,16 @@ auto limits(TestContext& t) -> void {
     }
     has(t, evaluate(s, "1 + 1"), {R"("text":"2")"}, "work again when they have ended");
 }
+auto pictures(TestContext& t) -> void {
+    McpServer s(standard_library(), {.time_limit = std::chrono::seconds{60}});
+    has(t, evaluate(s, "plot(x^2, x, -1, 1)"),
+        {R"("type":"image","data":"iVBORw0KGgo)", R"("mimeType":"image/png")", "graphic(640x480)", R"("isError":false)"},
+        "a plot is an image");
+    has(t, s.handle(R"({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"run_document","arguments":{"markdown":"```nimblecas\ndata = [1, 2, 3]\nbar_chart(data)\n```"}}})"),
+        {"<svg ", R"("isError":false)"}, "a document calls the library");
+    McpServer tight(standard_library(), {.time_limit = std::chrono::seconds{60}, .max_picture = 100});
+    has(t, evaluate(tight, "plot(x, x, 0, 1)"), {R"("isError":true)", "more than the limit"}, "a large picture");
+}
 auto strings(TestContext& t) -> void {
     t.expect(json_string("a\"\\\n\t\x01") == R"("a\"\\\n\u0009\u0001")", json_string("a\"\\\n\t\x01"));
     t.expect(json_string("\xC3\xA9\xE2\x88\x91\xF0\x9D\x94\xB8") == "\"\xC3\xA9\xE2\x88\x91\xF0\x9D\x94\xB8\"", "UTF-8 is kept");
@@ -117,6 +127,7 @@ auto main() -> int {
         .test("tools", tools)
         .test("wrong_messages", wrong_messages)
         .test("limits", limits)
+        .test("pictures", pictures)
         .test("strings", strings)
         .run();
 }

@@ -1,100 +1,82 @@
 // CUDA kernels for nimblecas.special and nimblecas.sde.
 // @author Olumuyiwa Oluwasanmi
-#include <cuda_runtime.h>
-#include <stdint.h>
 
-#include "gpu_bridge.h"
+#include "gpu_device_buffer.cuh"
 #include "gpu_special_sde_device.cuh"
 
 namespace {
 
-constexpr int kBlockSize = 256;
+using namespace nimblecas::gpu_bridge;
+using namespace nimblecas::gpu_dev;
 
-template <int Op>
-__global__ void special_kernel(const double* x, int n, double* out, int* status) {
-    const int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx >= n) return;
-    int st = 0;
-    double res = 0.0;
-    if constexpr (Op == 0) res = nimblecas::gpu_dev::lambert_w0_dev(x[idx], &st);
-    if constexpr (Op == 1) res = nimblecas::gpu_dev::dawson_dev(x[idx], &st);
-    if constexpr (Op == 2) res = nimblecas::gpu_dev::erfi_dev(x[idx], &st);
-    if constexpr (Op == 3) res = nimblecas::gpu_dev::dilog_dev(x[idx], &st);
-    out[idx] = res;
-    status[idx] = st;
-}
-
-__global__ void sde_kernel(int model, int scheme, double x0, double p1, double p2, double p3,
-                           double T, uint64_t steps, uint64_t paths, uint64_t seed,
-                           double* out) {
-    const uint64_t idx =
-        static_cast<uint64_t>(blockIdx.x) * static_cast<uint64_t>(blockDim.x) + threadIdx.x;
-    if (idx >= paths) return;
-    out[idx] = nimblecas::gpu_dev::sde_terminal_dev(model, scheme, x0, p1, p2, p3, T, steps, seed,
-                                                    idx);
-}
-
-template <int Op>
-int run_special_cuda(const double* x, int n, double* out, int* out_status) {
-    if (n <= 0) return 0;
-    double* d_x = nullptr;
-    double* d_out = nullptr;
-    int* d_st = nullptr;
-    const size_t bytes_d = static_cast<size_t>(n) * sizeof(double);
-    const size_t bytes_i = static_cast<size_t>(n) * sizeof(int);
-    cudaError_t err = cudaMalloc(&d_x, bytes_d);
-    if (err != cudaSuccess) return static_cast<int>(err);
-    err = cudaMalloc(&d_out, bytes_d);
-    if (err != cudaSuccess) { cudaFree(d_x); return static_cast<int>(err); }
-    err = cudaMalloc(&d_st, bytes_i);
-    if (err != cudaSuccess) { cudaFree(d_x); cudaFree(d_out); return static_cast<int>(err); }
-    err = cudaMemcpy(d_x, x, bytes_d, cudaMemcpyHostToDevice);
-    if (err == cudaSuccess) {
-        const int blocks = (n + kBlockSize - 1) / kBlockSize;
-        special_kernel<Op><<<blocks, kBlockSize>>>(d_x, n, d_out, d_st);
-        err = cudaGetLastError();
-        if (err == cudaSuccess) err = cudaDeviceSynchronize();
-        if (err == cudaSuccess) err = cudaMemcpy(out, d_out, bytes_d, cudaMemcpyDeviceToHost);
-        if (err == cudaSuccess) err = cudaMemcpy(out_status, d_st, bytes_i, cudaMemcpyDeviceToHost);
+template <typename Function>
+__global__ void special_kernel(Function function, DeviceView<const double> x,
+                               DeviceView<double> values, DeviceView<int> status) {
+    const auto count = static_cast<long long>(x.size());
+    for (long long i = first_item(); i < count; i += item_stride()) {
+        values[i] = function(x[i], status[i]);
     }
-    cudaFree(d_x);
-    cudaFree(d_out);
-    cudaFree(d_st);
-    return static_cast<int>(err);
+}
+
+__global__ void sde_kernel(SdeProblem p, DeviceView<double> terminals) {
+    const auto paths = static_cast<long long>(terminals.size());
+    for (long long i = first_item(); i < paths; i += item_stride()) {
+        terminals[i] = sde_terminal(p, static_cast<std::uint64_t>(i));
+    }
+}
+
+template <typename Function>
+auto evaluate(Function function, HostView<const double> x, HostView<double> values,
+              HostView<int> status) -> int {
+    if (x.empty()) {
+        return 0;
+    }
+    DeviceRun run;
+    const auto dev_x = run.upload(x);
+    const auto dev_values = run.allocate<double>(x.size());
+    const auto dev_status = run.allocate<int>(x.size());
+    run.launch([&] {
+        special_kernel<<<choose_blocks(x.size()), kThreads>>>(
+            function, DeviceView<const double>{dev_x.view()}, dev_values.view(),
+            dev_status.view());
+    });
+    run.synchronize();
+    run.download(dev_values, values);
+    run.download(dev_status, status);
+    return run.status();
 }
 
 }  // namespace
 
-extern "C" {
+namespace nimblecas::gpu_bridge {
 
-int nimblecas_gpu_lambert_w0_batch(const double* x, int n, double* out, int* out_status) {
-    return run_special_cuda<0>(x, n, out, out_status);
+auto lambert_w0_batch(HostView<const double> x, HostView<double> values, HostView<int> status)
+    -> int {
+    return evaluate(LambertW0{}, x, values, status);
 }
-int nimblecas_gpu_dawson_batch(const double* x, int n, double* out, int* out_status) {
-    return run_special_cuda<1>(x, n, out, out_status);
+auto dawson_batch(HostView<const double> x, HostView<double> values, HostView<int> status)
+    -> int {
+    return evaluate(Dawson{}, x, values, status);
 }
-int nimblecas_gpu_erfi_batch(const double* x, int n, double* out, int* out_status) {
-    return run_special_cuda<2>(x, n, out, out_status);
+auto erfi_batch(HostView<const double> x, HostView<double> values, HostView<int> status) -> int {
+    return evaluate(Erfi{}, x, values, status);
 }
-int nimblecas_gpu_dilog_batch(const double* x, int n, double* out, int* out_status) {
-    return run_special_cuda<3>(x, n, out, out_status);
-}
-
-int nimblecas_gpu_sde_terminal_batch(int model, int scheme, double x0, double p1, double p2,
-                                     double p3, double T, uint64_t steps, uint64_t paths,
-                                     uint64_t seed, double* out_terminals) {
-    if (paths == 0) return 0;
-    double* d_out = nullptr;
-    const size_t bytes = static_cast<size_t>(paths) * sizeof(double);
-    cudaError_t err = cudaMalloc(&d_out, bytes);
-    if (err != cudaSuccess) return static_cast<int>(err);
-    const unsigned int blocks = static_cast<unsigned int>((paths + kBlockSize - 1) / kBlockSize);
-    sde_kernel<<<blocks, kBlockSize>>>(model, scheme, x0, p1, p2, p3, T, steps, paths, seed, d_out);
-    err = cudaGetLastError();
-    if (err == cudaSuccess) err = cudaDeviceSynchronize();
-    if (err == cudaSuccess) err = cudaMemcpy(out_terminals, d_out, bytes, cudaMemcpyDeviceToHost);
-    cudaFree(d_out);
-    return static_cast<int>(err);
+auto dilog_batch(HostView<const double> x, HostView<double> values, HostView<int> status) -> int {
+    return evaluate(Dilog{}, x, values, status);
 }
 
-}  // extern "C"
+auto sde_terminal_batch(const SdeProblem& problem, HostView<double> terminals) -> int {
+    if (terminals.empty()) {
+        return 0;
+    }
+    DeviceRun run;
+    const auto dev_terminals = run.allocate<double>(terminals.size());
+    run.launch([&] {
+        sde_kernel<<<choose_blocks(terminals.size()), kThreads>>>(problem, dev_terminals.view());
+    });
+    run.synchronize();
+    run.download(dev_terminals, terminals);
+    return run.status();
+}
+
+}  // namespace nimblecas::gpu_bridge

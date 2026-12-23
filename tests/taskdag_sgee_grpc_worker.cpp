@@ -18,6 +18,7 @@ import std;
 import nimblecas.core;
 import nimblecas.taskdag;
 import nimblecas.taskdag_sgee;
+import nimblecas.process_checks;
 
 #include "taskdag_sgee_diamond_ops.h"
 
@@ -38,7 +39,7 @@ namespace {
 // off the handler itself.
 std::atomic<bool> g_stop{false};
 
-extern "C" void on_signal(int) { g_stop.store(true, std::memory_order_relaxed); }
+auto on_signal(int) -> void { g_stop.store(true, std::memory_order_relaxed); }
 
 [[nodiscard]] auto arg_value(std::span<const std::string> args, std::string_view flag) -> std::optional<std::string> {
     for (std::size_t i = 1; i + 1 < args.size(); ++i) {
@@ -74,9 +75,8 @@ extern "C" void on_signal(int) { g_stop.store(true, std::memory_order_relaxed); 
 
 }  // namespace
 
-auto main(int argc, char** argv) -> int {
-    const std::span raw(argv, static_cast<std::size_t>(argc));
-    const std::vector<std::string> args(raw.begin(), raw.end());
+auto main() -> int {
+    const std::vector<std::string> args = nimblecas::checks::command_line();
     const auto endpoints = collect_endpoints(args);
     if (endpoints.empty()) {
         std::cerr << "worker: --endpoint HOST:PORT is required\n";

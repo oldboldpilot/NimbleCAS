@@ -35,7 +35,7 @@ auto is_small(const Rational& r) -> bool {
 
 auto is(const Result<Complex>& r, const Pair& expected, bool small) -> fuzz::Verdict {
     if (!r) {
-        return !small && r.error() == MathError::overflow
+        return !small && r == std::unexpected(MathError::overflow)
                    ? fuzz::skip()
                    : fuzz::Verdict{std::format("refused: {}", to_string_view(r.error()))};
     }
@@ -72,8 +72,8 @@ auto arithmetic(const Rational& a, const Rational& b, const Rational& c, const R
     const auto quotient = z.divide(w);
     const auto inverse = w.reciprocal();
     if (w.is_zero()) {
-        return holds(!quotient && !inverse && quotient.error() == MathError::division_by_zero &&
-                         inverse.error() == MathError::division_by_zero,
+        return holds(!quotient && !inverse && quotient == std::unexpected(MathError::division_by_zero) &&
+                         inverse == std::unexpected(MathError::division_by_zero),
                      "divided by zero");
     }
     const auto bottom = r.multiply(r).add(s.multiply(s));

@@ -124,14 +124,14 @@ auto main() -> int {
               [](TestContext& t) {
                   const Payload empty;
                   auto a = decode_cnf(empty);
-                  t.expect(!a.has_value() && a.error() == MathError::syntax_error,
+                  t.expect(!a.has_value() && a == std::unexpected(MathError::syntax_error),
                            "empty bytes are a syntax_error, not an empty formula");
                   Payload garbage;
                   for (const char c : std::string_view{"this is not a formula payload!!"}) {
                       garbage.push_back(static_cast<std::byte>(c));
                   }
                   auto b = decode_cnf(garbage);
-                  t.expect(!b.has_value() && b.error() == MathError::syntax_error,
+                  t.expect(!b.has_value() && b == std::unexpected(MathError::syntax_error),
                            "arbitrary bytes are a syntax_error");
                   auto good = encode_cnf(simple_sat());
                   if (!good.has_value()) {
@@ -140,7 +140,7 @@ auto main() -> int {
                   Payload truncated = *good;
                   truncated.pop_back();
                   auto c = decode_cnf(truncated);
-                  t.expect(!c.has_value() && c.error() == MathError::syntax_error,
+                  t.expect(!c.has_value() && c == std::unexpected(MathError::syntax_error),
                            "a payload one byte short is a syntax_error, never a short formula");
               })
         .test("encode_and_decode_round_trip_a_result",
@@ -175,7 +175,7 @@ auto main() -> int {
                   TaskRegistry reg;
                   t.expect(register_ops(reg).has_value(), "the first registration succeeds");
                   auto second = register_ops(reg);
-                  t.expect(!second.has_value() && second.error() == MathError::domain_error,
+                  t.expect(!second.has_value() && second == std::unexpected(MathError::domain_error),
                            "registering the same operation again is a domain_error");
               })
         .test("cube_of_adds_one_unit_clause_per_fixed_variable",
@@ -255,16 +255,16 @@ auto main() -> int {
               [](TestContext& t) {
                   const Cnf cnf = simple_sat();
                   auto a = cube_of(cnf, 0, 0);
-                  t.expect(!a.has_value() && a.error() == MathError::domain_error,
+                  t.expect(!a.has_value() && a == std::unexpected(MathError::domain_error),
                            "splitting on zero variables is a domain_error");
                   auto b = cube_of(cnf, cnf.num_vars + 1, 0);
-                  t.expect(!b.has_value() && b.error() == MathError::domain_error,
+                  t.expect(!b.has_value() && b == std::unexpected(MathError::domain_error),
                            "splitting on more variables than the formula has is a domain_error");
                   auto c = cube_of(cnf, 2, 4);
-                  t.expect(!c.has_value() && c.error() == MathError::domain_error,
+                  t.expect(!c.has_value() && c == std::unexpected(MathError::domain_error),
                            "a cube index past the end of a two-variable split is a domain_error");
                   auto d = cube_of(cnf, max_cube_vars + 1, 0);
-                  t.expect(!d.has_value() && d.error() == MathError::domain_error,
+                  t.expect(!d.has_value() && d == std::unexpected(MathError::domain_error),
                            "splitting past the cube limit is a domain_error");
               })
         .test("build_cube_graph_makes_one_task_per_cube",
@@ -294,7 +294,7 @@ auto main() -> int {
                                "the portfolio graph has exactly one task per shard");
                   }
                   auto bad = build_portfolio_graph(reg, cnf, 1, 0);
-                  t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                            "zero shards is a domain_error");
               })
         .test("distributed_cubes_find_a_model_that_really_satisfies_the_formula",
@@ -431,10 +431,10 @@ auto main() -> int {
                   const Cnf cnf = simple_sat();
                   auto exec = serial_executor();
                   auto a = solve_cubes_distributed(cnf, 0, 0, *exec);
-                  t.expect(!a.has_value() && a.error() == MathError::domain_error,
+                  t.expect(!a.has_value() && a == std::unexpected(MathError::domain_error),
                            "a zero-variable split is a domain_error");
                   auto b = solve_cubes_distributed(cnf, cnf.num_vars + 1, 0, *exec);
-                  t.expect(!b.has_value() && b.error() == MathError::domain_error,
+                  t.expect(!b.has_value() && b == std::unexpected(MathError::domain_error),
                            "splitting on more variables than exist is a domain_error");
               })
         .test("distributed_portfolio_matches_the_in_process_portfolio",
@@ -507,7 +507,7 @@ auto main() -> int {
                   const Cnf cnf = simple_sat();
                   auto exec = serial_executor();
                   auto a = solve_portfolio_distributed(cnf, 1, 0, *exec);
-                  t.expect(!a.has_value() && a.error() == MathError::domain_error,
+                  t.expect(!a.has_value() && a == std::unexpected(MathError::domain_error),
                            "zero shards is a domain_error");
                   const Cnf malformed{.num_vars = 0, .clauses = {{1}}};
                   const auto b = solve_portfolio_distributed(malformed, 1, 2, *exec);

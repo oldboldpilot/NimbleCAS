@@ -163,8 +163,8 @@ struct EmitOptions {
    - For `exhaustive`, divides the index space evenly across `shards` using `std::jthread`. Each thread records the lowest satisfying index it finds into a thread-safe slot; the host reduces with `std::ranges::min`, so the overall lowest index wins whichever shard found it.
    - For `min_conflicts`, runs `walkers` threads using Splitmix64. The winning assignment is selected from the lowest-indexed walker that succeeded, ensuring results are reproducible regardless of thread scheduling. The per-walker success flags are one byte each rather than `std::vector<bool>`, whose packed representation would put neighbouring walkers' concurrent writes in the same byte.
 2. **CUDA (`Target::cuda`):** deliberately NOT held to the C++ policy above. `nvcc` has no
-   `import std`, and device code cannot use `std::span` or `std::array`, so the device target
-   keeps headers and plain arrays. A test pins this, so a later change made in the name of
+   `import std`, so the device target keeps headers; it passes assignments as `cuda::std::span`
+   (`nc_span` in the file) and owns device memory in the `nc_device_buffer` that it defines. A test pins this, so a later change made in the name of
    consistency fails there rather than silently breaking `nvcc`.
    - Emits device tables in `__device__ __constant__` memory. No claim is made here about what that costs at runtime: nothing in this module has been compiled or measured.
    - Emits duplicate tables with a `_host` suffix for the host launcher, because CUDA `__constant__` memory cannot be accessed directly by host pointers.

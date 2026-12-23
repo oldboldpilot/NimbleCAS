@@ -549,7 +549,7 @@ auto codes(std::uint64_t seed, std::int64_t n) -> fuzz::Verdict {
     }
     const auto k = Link::from_pd(pd);
     if (!k) {
-        return holds(k.error() == MathError::domain_error, "refused oddly");
+        return holds(k == std::unexpected(MathError::domain_error), "refused oddly");
     }
     if (n == 0) {
         return fuzz::pass();

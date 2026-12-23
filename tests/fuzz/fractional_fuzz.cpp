@@ -155,7 +155,7 @@ auto evaluation(const Terms& s, const Rational& a, double x) -> Verdict {
     }
     const auto value = integral->evaluate(x);
     if (!value) {
-        return value.error() == MathError::not_converged ? fuzz::skip()
+        return value == std::unexpected(MathError::not_converged) ? fuzz::skip()
                                                          : Verdict{"evaluate failed"};
     }
     double expected = 0.0;

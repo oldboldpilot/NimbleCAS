@@ -307,9 +307,9 @@ public:
     // current_time_ms_ is atomic so the default clock lambda can read it lock-free from any thread
     // (including now_ms() called inside a mutex-held lease()/heartbeat()) without racing the writers
     // below, and without the self-deadlock a mutex-taking clock would create.
-    void set_time_ms(std::uint64_t now_ms) { current_time_ms_.store(now_ms); }
+    auto set_time_ms(std::uint64_t now_ms) -> void { current_time_ms_.store(now_ms); }
 
-    void advance_time_ms(std::uint64_t delta_ms) { current_time_ms_.fetch_add(delta_ms); }
+    auto advance_time_ms(std::uint64_t delta_ms) -> void { current_time_ms_.fetch_add(delta_ms); }
 
     [[nodiscard]] auto now_ms() const -> std::uint64_t override { return clock_(); }
 
@@ -328,7 +328,7 @@ public:
     // enqueue fault consumes no qid; a sweep fault expires nothing). Counts are
     // consumed under mutex_, so concurrent callers observe exactly `count`
     // failures in total. Additive: all counters default 0 => today's behavior.
-    void inject_fault(FaultOp op, std::size_t count = 1) {
+    auto inject_fault(FaultOp op, std::size_t count = 1) -> void {
         const std::lock_guard lock(mutex_);
         fault_counters_[static_cast<std::size_t>(op)] += count;
     }
@@ -528,7 +528,7 @@ public:
     }
 
     // Testing hook: forces a task's state directly
-    void force_state(std::uint64_t qid, QState new_state) {
+    auto force_state(std::uint64_t qid, QState new_state) -> void {
         const std::lock_guard lock(mutex_);
         const auto it = tasks_.find(qid);
         if (it != tasks_.end()) {

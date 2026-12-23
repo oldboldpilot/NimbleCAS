@@ -156,7 +156,7 @@ auto main() -> int {
                   const std::vector<Expr> g{sub(mul(sym("x"), sym("y")), lit(1))};
                   auto sol = solve_semiexplicit_nonlinear_series(
                       f, g, {"x"}, {"y"}, "t", {Rational::from_int(1)}, {Rational::from_int(1)}, 4);
-                  t.expect(!sol && sol.error() == MathError::not_implemented,
+                  t.expect(!sol && sol == std::unexpected(MathError::not_implemented),
                            "x*y - 1 has a non-constant dg/dy => not_implemented");
               })
         .test("unsupported function (sin) in f is honestly not_implemented",
@@ -165,7 +165,7 @@ auto main() -> int {
                   const std::vector<Expr> g{sub(sym("y"), sym("x"))};
                   auto sol = solve_semiexplicit_nonlinear_series(
                       f, g, {"x"}, {"y"}, "t", {Rational::from_int(0)}, {Rational::from_int(0)}, 4);
-                  t.expect(!sol && sol.error() == MathError::not_implemented,
+                  t.expect(!sol && sol == std::unexpected(MathError::not_implemented),
                            "sin is outside the supported grammar => not_implemented");
               })
         .test("degenerate shapes are domain_error",
@@ -174,12 +174,12 @@ auto main() -> int {
                   const std::vector<Expr> g{sub(sym("y"), sym("x"))};
                   auto zero_order = solve_semiexplicit_nonlinear_series(
                       f, g, {"x"}, {"y"}, "t", {Rational::from_int(1)}, {Rational::from_int(1)}, 0);
-                  t.expect(!zero_order && zero_order.error() == MathError::domain_error,
+                  t.expect(!zero_order && zero_order == std::unexpected(MathError::domain_error),
                            "order == 0 => domain_error");
                   auto mismatch = solve_semiexplicit_nonlinear_series(
                       f, g, {"x", "z"}, {"y"}, "t", {Rational::from_int(1)},
                       {Rational::from_int(1)}, 4);
-                  t.expect(!mismatch && mismatch.error() == MathError::domain_error,
+                  t.expect(!mismatch && mismatch == std::unexpected(MathError::domain_error),
                            "f.size() != xvars.size() => domain_error");
               })
         // ---- TIER 2: structural index --------------------------------------------------
@@ -209,7 +209,7 @@ auto main() -> int {
                       t.expect(info->structural_index >= 1 && !info->augmented_residuals.empty(),
                                "if matched, the index is >= 1 with a non-empty augmented set");
                   } else {
-                      t.expect(info.error() == MathError::not_implemented,
+                      t.expect(info == std::unexpected(MathError::not_implemented),
                                "if unmatched within max_index, the answer is not_implemented");
                   }
               })
@@ -275,7 +275,7 @@ auto main() -> int {
                   const std::array<double, 2> x0{0.0, 0.0};
                   const std::array<double, 2> xd0{1.0, 1.0};
                   auto sol = solve_nonlinear_dae(sys, x0, xd0, 0.0, 1.0, 1);
-                  t.expect(!sol && sol.error() == MathError::not_implemented,
+                  t.expect(!sol && sol == std::unexpected(MathError::not_implemented),
                            "the stepper refuses a system it cannot reduce to index 1");
               })
         .test("degenerate stepping arguments are domain_error",
@@ -286,10 +286,10 @@ auto main() -> int {
                   const double x0 = 1.0;
                   const double xd0 = -1.0;
                   auto zero_steps = solve_nonlinear_dae(sys, {&x0, 1}, {&xd0, 1}, 0.0, 1.0, 0);
-                  t.expect(!zero_steps && zero_steps.error() == MathError::domain_error,
+                  t.expect(!zero_steps && zero_steps == std::unexpected(MathError::domain_error),
                            "steps == 0 => domain_error");
                   auto bad_span = solve_nonlinear_dae(sys, {&x0, 1}, {&xd0, 1}, 1.0, 0.0, 1);
-                  t.expect(!bad_span && bad_span.error() == MathError::domain_error,
+                  t.expect(!bad_span && bad_span == std::unexpected(MathError::domain_error),
                            "t1 <= t0 => domain_error");
               })
         .run();

@@ -125,7 +125,7 @@ auto quotients(const std::vector<C>& a, const std::vector<C>& b, std::int64_t n)
     const auto inverse = g.inverse();
     const auto quotient = f.divide(g);
     if (g.coefficient(0) == C{}) {
-        return holds(!inverse && !quotient && inverse.error() == MathError::domain_error,
+        return holds(!inverse && !quotient && inverse == std::unexpected(MathError::domain_error),
                      "inverted a series with no constant term");
     }
     const bool small = is_small(a) && is_small(b) && n <= 4;
@@ -168,7 +168,7 @@ auto composition(const std::vector<C>& a, std::vector<C> b, std::int64_t n, bool
     const auto g = series(b, order);
     const auto r = f.compose(g);
     if (!(g.coefficient(0) == C{})) {
-        return holds(!r && r.error() == MathError::domain_error, "composed past a constant term");
+        return holds(!r && r == std::unexpected(MathError::domain_error), "composed past a constant term");
     }
     return is(r, substituted(widen(f), widen(g)), is_small(a) && is_small(b) && n <= 4);
 }
@@ -214,7 +214,7 @@ auto basics(const C& c, std::int64_t n, std::int64_t k) -> fuzz::Verdict {
     const auto from = S::from_coeffs({c, c}, order);
     if (order == 0) {
         return holds(!constant && !variable && !zero && !one && !from &&
-                         zero.error() == MathError::domain_error,
+                         zero == std::unexpected(MathError::domain_error),
                      "accepted order 0");
     }
     Series wanted(order);

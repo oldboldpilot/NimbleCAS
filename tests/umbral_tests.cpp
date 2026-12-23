@@ -116,6 +116,9 @@ auto umbrae(TestContext& t) -> void {
     t.expect(umbral_sum(bell, bell) == std::vector{number(1), number(2), number(6), number(22), number(94)},
              "Touchard at 2");
     t.expect(!umbral_evaluate(poly("0 0 0 0 0 0 1"), moments), "a missing moment");
+    // The series t - t^2 has the generating function of the Catalan numbers as its reversion.
+    const auto catalan = BigPowerSeries::from_coeffs({number(0), number(1), number(-1)}, 6).and_then(series_reversion);
+    t.expect(catalan && std::ranges::equal(catalan->coefficients(), std::array{0, 1, 1, 2, 5, 14}, {}, {}, number), "Catalan numbers");
 }
 auto refusals(TestContext& t) -> void {
     const auto one = BigPowerSeries::one(4).value();

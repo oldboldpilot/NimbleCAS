@@ -17,10 +17,10 @@ export namespace nimblecas {
 
 // --- Exact finite variables -------------------------------------------------------------------
 
-using ExactFunction = std::function<BigRational(const BigRational&)>;
-using ExactFunction2 = std::function<BigRational(const BigRational&, const BigRational&)>;
-using ExactEvent = std::function<bool(const BigRational&)>;
-using ExactEvent2 = std::function<bool(const BigRational&, const BigRational&)>;
+using RationalMap = std::function<BigRational(const BigRational&)>;
+using RationalMap2 = std::function<BigRational(const BigRational&, const BigRational&)>;
+using RationalEvent = std::function<bool(const BigRational&)>;
+using RationalEvent2 = std::function<bool(const BigRational&, const BigRational&)>;
 
 // Finitely many rational values with rational probabilities. Values are distinct and increasing, and
 // every probability is positive.
@@ -36,17 +36,17 @@ public:
     [[nodiscard]] auto values() const -> const std::vector<BigRational>&;
     [[nodiscard]] auto probabilities() const -> const std::vector<BigRational>&;
 
-    [[nodiscard]] auto expectation(const ExactFunction& g) const -> BigRational;
+    [[nodiscard]] auto expectation(const RationalMap& g) const -> BigRational;
     [[nodiscard]] auto mean() const -> BigRational;
     [[nodiscard]] auto variance() const -> BigRational;
     [[nodiscard]] auto raw_moment(std::size_t n) const -> BigRational;
     [[nodiscard]] auto central_moment(std::size_t n) const -> BigRational;
-    [[nodiscard]] auto probability(const ExactEvent& event) const -> BigRational;
+    [[nodiscard]] auto probability(const RationalEvent& event) const -> BigRational;
     [[nodiscard]] auto cdf(const BigRational& x) const -> BigRational;
     // The variable given the event; domain_error if the event has probability 0.
-    [[nodiscard]] auto given(const ExactEvent& event) const -> Result<ExactVariable>;
+    [[nodiscard]] auto given(const RationalEvent& event) const -> Result<ExactVariable>;
     // The variable g(X).
-    [[nodiscard]] auto image(const ExactFunction& g) const -> ExactVariable;
+    [[nodiscard]] auto image(const RationalMap& g) const -> ExactVariable;
     // The same with doubles, for tails, quantiles and variates.
     [[nodiscard]] auto to_distribution() const -> Result<Distribution>;
 
@@ -59,7 +59,7 @@ private:
 };
 
 // g(X, Y) for independent X and Y.
-[[nodiscard]] auto combine_independent(const ExactVariable& x, const ExactVariable& y, const ExactFunction2& g)
+[[nodiscard]] auto combine_independent(const ExactVariable& x, const ExactVariable& y, const RationalMap2& g)
     -> ExactVariable;
 // The sum of `count` independent copies. domain_error for 0 copies, not_implemented above 10000.
 [[nodiscard]] auto sum_of_copies(const ExactVariable& x, std::size_t count) -> Result<ExactVariable>;
@@ -78,9 +78,9 @@ public:
     // Y given X = x, and X given Y = y; domain_error if the condition has probability 0.
     [[nodiscard]] auto y_given_x(const BigRational& x) const -> Result<ExactVariable>;
     [[nodiscard]] auto x_given_y(const BigRational& y) const -> Result<ExactVariable>;
-    [[nodiscard]] auto expectation(const ExactFunction2& g) const -> BigRational;
-    [[nodiscard]] auto probability(const ExactEvent2& event) const -> BigRational;
-    [[nodiscard]] auto image(const ExactFunction2& g) const -> ExactVariable;
+    [[nodiscard]] auto expectation(const RationalMap2& g) const -> BigRational;
+    [[nodiscard]] auto probability(const RationalEvent2& event) const -> BigRational;
+    [[nodiscard]] auto image(const RationalMap2& g) const -> ExactVariable;
 
     [[nodiscard]] auto covariance() const -> BigRational;
     // The square of the correlation is rational. domain_error if a variance is 0.

@@ -66,14 +66,14 @@ auto refusals(TestContext& t) -> void {
     const std::vector<double> b{1.0, 1.0};
     const SparseRows strong{{{{0, 1.0}, {1, 3.0}}, {{0, 3.0}, {1, 1.0}}}};
     const auto diverges = jacobi_iteration(strong, b);
-    t.expect(!diverges && diverges.error() == MathError::not_converged, "a divergent iteration");
+    t.expect(!diverges && diverges == std::unexpected(MathError::not_converged), "a divergent iteration");
     const auto zero = gauss_seidel({{{{1, 1.0}}, {{0, 1.0}}}}, b);
-    t.expect(!zero && zero.error() == MathError::division_by_zero, "a zero diagonal");
+    t.expect(!zero && zero == std::unexpected(MathError::division_by_zero), "a zero diagonal");
     const auto a = poisson(2);
     for (const auto& r : {sor(a, b, 2.0), sor(a, b, 0.0), ssor(a, b, -1.0), jacobi_iteration(a, b, {}, 1.5),
                           gauss_seidel(a, std::vector{1.0}), gauss_seidel({{{{5, 1.0}}, {{1, 1.0}}}}, b),
                           gauss_seidel(a, b, {.start = {1.0}}), gauss_seidel(a, b, {.tolerance = -1.0})}) {
-        t.expect(!r && r.error() == MathError::domain_error, "bad arguments");
+        t.expect(!r && r == std::unexpected(MathError::domain_error), "bad arguments");
     }
     t.expect(!optimal_sor_weight(1.0) && !optimal_sor_weight(-0.1), "a radius outside [0, 1)");
 }

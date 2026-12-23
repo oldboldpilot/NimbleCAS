@@ -117,7 +117,7 @@ auto split_mean(const Exact& x, std::int64_t cut) -> Verdict {
     const auto low = [&](const BigRational& at) { return at <= BigRational::from_int(cut); };
     const auto high = [&](const BigRational& at) { return !low(at); };
     BigRational sum = kZero;
-    for (const auto& event : {ExactEvent{low}, ExactEvent{high}}) {
+    for (const auto& event : {RationalEvent{low}, RationalEvent{high}}) {
         const auto part = v.given(event).transform([](const ExactVariable& u) { return u.mean(); });
         sum = sum.add(v.probability(event).multiply(part.value_or(kZero)));
     }

@@ -39,6 +39,14 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.contfrac")
+        .test("convergent_of_the_smallest_integer",
+              [](TestContext& t) {
+                  const std::vector<std::int64_t> a{std::numeric_limits<std::int64_t>::min()};
+                  const auto got = nimblecas::convergents(a);
+                  t.expect(got.has_value() && got->front().numerator() == a.front() &&
+                               got->front().denominator() == 1,
+                           "-2^63 is its own convergent");
+              })
         .test("from_rational_355_over_113_round_trips",
               [](TestContext& t) {
                   // 355/113 = [3; 7, 16] (Euclid: 355=3*113+16, 113=7*16+1, 16=16*1).
@@ -79,8 +87,8 @@ auto main() -> int {
                                nimblecas::reconstruct(std::span<const std::int64_t>{cf}).value(),
                            "last convergent == reconstruct");
                   // Empty list has no convergents.
-                  t.expect(nimblecas::convergents(std::span<const std::int64_t>{}).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::convergents(std::span<const std::int64_t>{}) ==
+                               std::unexpected(MathError::domain_error),
                            "convergents([]) = domain_error");
               })
         .test("sqrt2_periodic_cf_and_pell_identity",
@@ -125,13 +133,13 @@ auto main() -> int {
               })
         .test("quadratic_irrational_domain_errors",
               [](TestContext& t) {
-                  t.expect(nimblecas::quadratic_irrational_cf(9).error() == MathError::domain_error,
+                  t.expect(nimblecas::quadratic_irrational_cf(9) == std::unexpected(MathError::domain_error),
                            "perfect square 9 => domain_error");
-                  t.expect(nimblecas::quadratic_irrational_cf(1).error() == MathError::domain_error,
+                  t.expect(nimblecas::quadratic_irrational_cf(1) == std::unexpected(MathError::domain_error),
                            "perfect square 1 => domain_error");
-                  t.expect(nimblecas::quadratic_irrational_cf(0).error() == MathError::domain_error,
+                  t.expect(nimblecas::quadratic_irrational_cf(0) == std::unexpected(MathError::domain_error),
                            "D = 0 => domain_error");
-                  t.expect(nimblecas::quadratic_irrational_cf(-5).error() == MathError::domain_error,
+                  t.expect(nimblecas::quadratic_irrational_cf(-5) == std::unexpected(MathError::domain_error),
                            "negative D => domain_error");
               })
         .test("viskovatov_geometric_series_terminates",
@@ -163,17 +171,28 @@ auto main() -> int {
                   // f = 1 + x^2: first non-constant term is x^2, so the regular C-fraction
                   // (partial numerator a1*x) cannot represent it: honest not_implemented.
                   std::vector<Rational> bad{ri(1), ri(0), ri(1)};
-                  t.expect(nimblecas::viskovatov(std::span<const Rational>{bad}).error() ==
-                               MathError::not_implemented,
+                  t.expect(nimblecas::viskovatov(std::span<const Rational>{bad}) ==
+                               std::unexpected(MathError::not_implemented),
                            "zero pivot (1 + x^2) => not_implemented, never a wrong CF");
                   // A pure constant series {5, 0, 0}: b0 = 5, no partial numerators.
                   std::vector<Rational> konst{ri(5), ri(0), ri(0)};
                   const auto ck = nimblecas::viskovatov(std::span<const Rational>{konst}).value();
                   t.expect(ck.b0 == ri(5) && ck.a.empty(), "constant series => (5; )");
                   // Empty coefficient list is a domain_error.
-                  t.expect(nimblecas::viskovatov(std::span<const Rational>{}).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::viskovatov(std::span<const Rational>{}) ==
+                               std::unexpected(MathError::domain_error),
                            "viskovatov([]) => domain_error");
+              })
+        // Shrunk from the fuzz tests.
+        .test("limits_of_int64_and_long_periods",
+              [](TestContext& t) {
+                  constexpr auto low = std::numeric_limits<std::int64_t>::min();
+                  const std::vector<std::int64_t> a{low};
+                  t.expect(nimblecas::reconstruct(a).value() == nimblecas::Rational::from_int(low),
+                           "[-2^63] is -2^63");
+                  t.expect(nimblecas::quadratic_irrational_cf(999'999'999'999'999'937) ==
+                               std::unexpected(nimblecas::MathError::not_implemented),
+                           "a period of hundreds of millions of terms is refused");
               })
         .run();
 }

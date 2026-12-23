@@ -65,9 +65,9 @@ auto main() -> int {
                   t.expect(x.negate().value() == r(-3), "negate");
                   const ED zero = *ED::variable(r(0));
                   t.expect(*zero.pow(1) == zero && *zero.pow(3) == ED{}, "powers of eps");
-                  t.expect(zero.pow(-1).error() == MathError::division_by_zero, "0^-1");
-                  t.expect(x.divide(zero).error() == MathError::division_by_zero, "by eps");
-                  t.expect(x.pow(5000).error() == MathError::not_implemented, "limit");
+                  t.expect(zero.pow(-1) == std::unexpected(MathError::division_by_zero), "0^-1");
+                  t.expect(x.divide(zero) == std::unexpected(MathError::division_by_zero), "by eps");
+                  t.expect(x.pow(5000) == std::unexpected(MathError::not_implemented), "limit");
                   t.expect_eq(ED::make(r(2), r(-1))->to_string(), std::string{"2 - eps"}, "text");
               })
         .test("dual_functions",
@@ -88,21 +88,21 @@ auto main() -> int {
                   t.expect(close(x.tanh(), 0.6043677771171635, 0.63473958998245859), "tanh");
                   t.expect(close(x.sqrt(), 0.83666002653407555, 0.59761430466719682), "sqrt");
                   t.expect(close(x.cos(), 0.76484218728448843, -0.64421768723769105), "cos");
-                  t.expect(D::make(nan, 0).error() == MathError::domain_error, "nan");
-                  t.expect(derivative(f, inf).error() == MathError::domain_error, "inf");
-                  t.expect(D::variable(0)->log().error() == MathError::domain_error, "log 0");
-                  t.expect(D::variable(0)->sqrt().error() == MathError::domain_error, "sqrt 0");
-                  t.expect(D::variable(1)->asin().error() == MathError::domain_error, "asin 1");
-                  t.expect(D::variable(1000)->exp().error() == MathError::overflow, "exp");
+                  t.expect(D::make(nan, 0) == std::unexpected(MathError::domain_error), "nan");
+                  t.expect(derivative(f, inf) == std::unexpected(MathError::domain_error), "inf");
+                  t.expect(D::variable(0)->log() == std::unexpected(MathError::domain_error), "log 0");
+                  t.expect(D::variable(0)->sqrt() == std::unexpected(MathError::domain_error), "sqrt 0");
+                  t.expect(D::variable(1)->asin() == std::unexpected(MathError::domain_error), "asin 1");
+                  t.expect(D::variable(1000)->exp() == std::unexpected(MathError::overflow), "exp");
                   t.expect(close(D::variable(1e200)->atan(), std::numbers::pi / 2, 0.0),
                            "atan far out");
                   t.expect(D::make(1000, 0)->tanh()->derivative() == 0.0, "tanh far out");
-                  t.expect(D::constant(0)->pow(-2).error() == MathError::division_by_zero, "0^-2");
+                  t.expect(D::constant(0)->pow(-2) == std::unexpected(MathError::division_by_zero), "0^-2");
                   t.expect(close(D::variable(2)->pow(10), 1024, 5120), "pow");
                   // The slope underflows but 1e300 times it does not: refused, not 0.
-                  t.expect(D::make(-800, 1e300)->exp().error() == MathError::not_implemented,
+                  t.expect(D::make(-800, 1e300)->exp() == std::unexpected(MathError::not_implemented),
                            "exp slope lost");
-                  t.expect(D::make(1e-200, 1e300)->pow(3).error() == MathError::not_implemented,
+                  t.expect(D::make(1e-200, 1e300)->pow(3) == std::unexpected(MathError::not_implemented),
                            "power slope lost");
                   // a / c underflows; a c' / c does not. q' = (a' - a c'/c) / c = -1e-200.
                   const auto ratio = D::make(1e-300, 0)->divide(*D::make(1e100, 1e300));
@@ -121,7 +121,7 @@ auto main() -> int {
                   t.expect(*z.reciprocal() == SplitComplex::make(r(-1, 3), r(2, 3)), "inverse");
                   t.expect(w.divide(z)->multiply(z) == w, "quotient");
                   const auto null = SplitComplex::make(r(1), r(-1));
-                  t.expect(null.reciprocal().error() == MathError::division_by_zero,
+                  t.expect(null.reciprocal() == std::unexpected(MathError::division_by_zero),
                            "zero divisor");
                   t.expect(null.multiply(SplitComplex::make(r(1), r(1))) == SplitComplex{},
                            "it divides zero");
@@ -140,9 +140,9 @@ auto main() -> int {
                   t.expect(e.multiply(*e.conjugate(2))->coefficients() == em({0, 0, 0, 0})
                                                                               .coefficients(),
                            "e times its conjugate");
-                  t.expect(e.reciprocal().error() == MathError::division_by_zero,
+                  t.expect(e.reciprocal() == std::unexpected(MathError::division_by_zero),
                            "zero divisor");
-                  t.expect(EM{}.reciprocal().error() == MathError::division_by_zero, "zero");
+                  t.expect(EM{}.reciprocal() == std::unexpected(MathError::division_by_zero), "zero");
                   // (1+2i1) + (3+4i1) i2: the components are z1 + i z2 and z1 - i z2.
                   const EM z = em({1, 2, 3, 4});
                   const auto parts = z.idempotent_components();
@@ -157,10 +157,10 @@ auto main() -> int {
                   t.expect(*EM::join(split->first, split->second) == z, "join");
                   t.expect(*z.multiply(*z.reciprocal()) == *EM::scalar(2, r(1)), "inverse");
                   t.expect(*z.divide(z) == *EM::scalar(2, r(1)), "quotient");
-                  t.expect(z.add(em({1, 2})).error() == MathError::domain_error, "orders");
-                  t.expect(EM::make({r(1), r(2), r(3)}).error() == MathError::domain_error,
+                  t.expect(z.add(em({1, 2})) == std::unexpected(MathError::domain_error), "orders");
+                  t.expect(EM::make({r(1), r(2), r(3)}) == std::unexpected(MathError::domain_error),
                            "size");
-                  t.expect(z.coefficient(4).error() == MathError::domain_error &&
+                  t.expect(z.coefficient(4) == std::unexpected(MathError::domain_error) &&
                                *z.coefficient(3) == r(4),
                            "coefficient");
                   t.expect(*z.scale(r(2))->subtract(z) == z, "scale");
@@ -179,22 +179,22 @@ auto main() -> int {
                   t.expect(s && close(s->coefficients()[0], 3.1657785132161681) &&
                                close(s->coefficients()[1], 1.9596010414216059),
                            "sin");
-                  t.expect(M::make({1, 0, 0, 1})->reciprocal().error() ==
-                               MathError::not_implemented,
+                  t.expect(M::make({1, 0, 0, 1})->reciprocal() ==
+                               std::unexpected(MathError::not_implemented),
                            "zero divisor");
-                  t.expect(M::make({0, 0, 0, 0})->reciprocal().error() ==
-                               MathError::division_by_zero,
+                  t.expect(M::make({0, 0, 0, 0})->reciprocal() ==
+                               std::unexpected(MathError::division_by_zero),
                            "zero");
                   const auto inverse = M::make({0, 3e200})->reciprocal();
                   t.expect(inverse && close(inverse->coefficients()[1] * 3e200, -1), "large");
-                  t.expect(M::make({nan}).error() == MathError::domain_error, "nan");
-                  t.expect(M::make({1e200, 0})->multiply(*M::make({1e200, 0})).error() ==
-                               MathError::overflow,
+                  t.expect(M::make({nan}) == std::unexpected(MathError::domain_error), "nan");
+                  t.expect(M::make({1e200, 0})->multiply(*M::make({1e200, 0})) ==
+                               std::unexpected(MathError::overflow),
                            "overflow");
                   // e^-750 underflows while cos(700 i1) is 5e303: the product must not be 0.
                   t.expect(M::make({-750, 0, 0, 0})->exp()->coefficients()[0] == 0.0,
                            "real underflow");
-                  t.expect(M::make({0, 0, 0, 700})->exp().error() == MathError::not_implemented,
+                  t.expect(M::make({0, 0, 0, 700})->exp() == std::unexpected(MathError::not_implemented),
                            "out of reach");
                   const auto mixed = M::make({-750, 0, 0, 290})->exp();
                   t.expect(mixed && close(mixed->coefficients()[0] /
@@ -261,7 +261,7 @@ auto main() -> int {
                                  -33.958052025765223, 1e-12),
                            "fourth");
                   const auto refused = [&](const Result<double>& d) {
-                      return !d && d.error() == MathError::domain_error;
+                      return !d && d == std::unexpected(MathError::domain_error);
                   };
                   t.expect(refused(multicomplex_derivative(sixth, {2.0}, {})), "no variable");
                   t.expect(refused(multicomplex_derivative(sixth, {2.0}, {1})), "range");
@@ -274,8 +274,8 @@ auto main() -> int {
                   const MulticomplexFunction decay = [](const std::vector<M>& a) {
                       return x_of(a).exp();
                   };
-                  t.expect(multicomplex_derivative(decay, {-700.0}, {0, 0, 0, 0, 0, 0}).error() ==
-                               MathError::not_implemented,
+                  t.expect(multicomplex_derivative(decay, {-700.0}, {0, 0, 0, 0, 0, 0}) ==
+                               std::unexpected(MathError::not_implemented),
                            "drowned");
                   // The pole is nearer than the step: refused, not a wrong number.
                   const MulticomplexFunction pole = [](const std::vector<M>& a) {
@@ -313,24 +313,24 @@ auto main() -> int {
                   t.expect(e(1).complement() == *e(2).geometric(e(3)), "complement");
                   t.expect(*a.inverse() == a.scale(r(1, 6)), "inverse of a vector");
                   const V projector = *V::scalar(space, r(1))->add(e(1));
-                  t.expect(projector.inverse().error() == MathError::division_by_zero,
+                  t.expect(projector.inverse() == std::unexpected(MathError::division_by_zero),
                            "1 + e1 divides zero");
                   t.expect(V::scalar(space, r(2))->add(e(1))->add(*e(2).geometric(e(3)))
                                    ->inverse()
-                                   .error() == MathError::not_implemented,
+                                    == std::unexpected(MathError::not_implemented),
                            "no versor");
                   const Signature degenerate{.p = 1, .r = 1};
                   const V null = *V::generator(degenerate, 2);
                   t.expect(null.geometric(null)->is_zero(), "e^2 = 0");
-                  t.expect(null.inverse().error() == MathError::division_by_zero, "no inverse");
-                  t.expect(null.dual().error() == MathError::domain_error, "no dual");
+                  t.expect(null.inverse() == std::unexpected(MathError::division_by_zero), "no inverse");
+                  t.expect(null.dual() == std::unexpected(MathError::domain_error), "no dual");
                   t.expect(null.complement() == V::generator(degenerate, 1)->negate(),
                            "complement");
-                  t.expect(e(1).add(null).error() == MathError::domain_error, "two algebras");
-                  t.expect(V::make({.p = 17}, {}).error() == MathError::domain_error, "too big");
-                  t.expect(V::make(space, {{8U, r(1)}}).error() == MathError::domain_error,
+                  t.expect(e(1).add(null) == std::unexpected(MathError::domain_error), "two algebras");
+                  t.expect(V::make({.p = 17}, {}) == std::unexpected(MathError::domain_error), "too big");
+                  t.expect(V::make(space, {{8U, r(1)}}) == std::unexpected(MathError::domain_error),
                            "mask");
-                  t.expect(V::generator(space, 4).error() == MathError::domain_error, "e4");
+                  t.expect(V::generator(space, 4) == std::unexpected(MathError::domain_error), "e4");
                   t.expect(a.coefficient(2) == r(2) && a.coefficient(4) == r(1) &&
                                a.coefficient(3).is_zero(),
                            "coefficient");

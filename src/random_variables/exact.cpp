@@ -77,7 +77,7 @@ auto ExactVariable::uniform(std::vector<BigRational> values) -> Result<ExactVari
 auto ExactVariable::values() const -> const std::vector<BigRational>& { return values_; }
 auto ExactVariable::probabilities() const -> const std::vector<BigRational>& { return probabilities_; }
 
-auto ExactVariable::expectation(const ExactFunction& g) const -> BigRational {
+auto ExactVariable::expectation(const RationalMap& g) const -> BigRational {
     BigRational sum;
     for (const auto& [x, p] : std::views::zip(values_, probabilities_)) {
         sum = sum.add(p.multiply(g(x)));
@@ -94,13 +94,13 @@ auto ExactVariable::raw_moment(std::size_t n) const -> BigRational {
 auto ExactVariable::central_moment(std::size_t n) const -> BigRational {
     return expectation([n, m = mean()](const BigRational& x) { return power(x.subtract(m), n); });
 }
-auto ExactVariable::probability(const ExactEvent& event) const -> BigRational {
+auto ExactVariable::probability(const RationalEvent& event) const -> BigRational {
     return expectation([&](const BigRational& x) { return event(x) ? kOne : kZero; });
 }
 auto ExactVariable::cdf(const BigRational& x) const -> BigRational {
     return probability([&](const BigRational& v) { return v <= x; });
 }
-auto ExactVariable::given(const ExactEvent& event) const -> Result<ExactVariable> {
+auto ExactVariable::given(const RationalEvent& event) const -> Result<ExactVariable> {
     return probability(event)
         .reciprocal()
         .transform([&](const BigRational& scale) {
@@ -114,7 +114,7 @@ auto ExactVariable::given(const ExactEvent& event) const -> Result<ExactVariable
         })
         .transform_error([](MathError) { return MathError::domain_error; });
 }
-auto ExactVariable::image(const ExactFunction& g) const -> ExactVariable {
+auto ExactVariable::image(const RationalMap& g) const -> ExactVariable {
     std::map<BigRational, BigRational> table;
     for (const auto& [x, p] : std::views::zip(values_, probabilities_)) {
         add_to(table, g(x), p);
@@ -129,7 +129,7 @@ auto ExactVariable::to_distribution() const -> Result<Distribution> {
     return finite_distribution(numeric(values_), numeric(probabilities_));
 }
 
-auto combine_independent(const ExactVariable& x, const ExactVariable& y, const ExactFunction2& g) -> ExactVariable {
+auto combine_independent(const ExactVariable& x, const ExactVariable& y, const RationalMap2& g) -> ExactVariable {
     return ExactJoint::independent(x, y).image(g);
 }
 
@@ -187,7 +187,7 @@ auto ExactJoint::independent(const ExactVariable& x, const ExactVariable& y) -> 
 
 auto ExactJoint::rows() const { return std::views::zip(xs_, table_); }
 
-auto ExactJoint::image(const ExactFunction2& g) const -> ExactVariable {
+auto ExactJoint::image(const RationalMap2& g) const -> ExactVariable {
     std::map<BigRational, BigRational> table;
     for (const auto& [x, row] : rows()) {
         for (const auto& [y, p] : std::views::zip(ys_, row)) {
@@ -198,8 +198,8 @@ auto ExactJoint::image(const ExactFunction2& g) const -> ExactVariable {
     }
     return ExactVariable::joined(std::move(table));
 }
-auto ExactJoint::expectation(const ExactFunction2& g) const -> BigRational { return image(g).mean(); }
-auto ExactJoint::probability(const ExactEvent2& event) const -> BigRational {
+auto ExactJoint::expectation(const RationalMap2& g) const -> BigRational { return image(g).mean(); }
+auto ExactJoint::probability(const RationalEvent2& event) const -> BigRational {
     return expectation([&](const BigRational& x, const BigRational& y) { return event(x, y) ? kOne : kZero; });
 }
 auto ExactJoint::marginal_x() const -> ExactVariable {

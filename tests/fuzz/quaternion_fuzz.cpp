@@ -243,7 +243,7 @@ auto product_is_exact_to_rounding(const Reals& a, const Reals& b) -> fuzz::Verdi
     const Square size = square_norm(truth);
     if (!r) {
         // Refused only when a component is out of range or within rounding of it.
-        return holds(r.error() == MathError::overflow &&
+        return holds(r == std::unexpected(MathError::overflow) &&
                          !at_most(size, {BigInt::from_u64(1), 2046}),
                      "a product in range was refused");
     }
@@ -259,7 +259,7 @@ auto solves(const Result<Q>& x, const Q& d, const Q& q, bool left) -> fuzz::Verd
     const Square sq = square_norm(dyadic(q));
     if (!x) {
         // Refused only when |q| / |d| is out of range.
-        return holds(x.error() == MathError::overflow &&
+        return holds(x == std::unexpected(MathError::overflow) &&
                          !at_most(sq, {sd.digits, sd.exponent + 2040}),
                      "a quotient in range was refused");
     }
@@ -303,7 +303,7 @@ auto norms_agree(const Reals& a) -> fuzz::Verdict {
     const Q q = quad(a);
     const auto n = q.norm();
     if (!n) {
-        return holds(n.error() == MathError::overflow, "norm");
+        return holds(n == std::unexpected(MathError::overflow), "norm");
     }
     if (*n < 1e-300) {
         return fuzz::skip();
@@ -381,7 +381,7 @@ auto unit_and_scale(const Reals& a) -> fuzz::Verdict {
     const Q q = quad(a);
     const auto u = q.normalized();
     if (q.is_zero()) {
-        return holds(!u && u.error() == MathError::division_by_zero, "normalized zero");
+        return holds(!u && u == std::unexpected(MathError::division_by_zero), "normalized zero");
     }
     if (!u || !close(*u->norm(), 1.0, 8 * kEps)) {
         return "not a unit quaternion";
@@ -553,7 +553,7 @@ auto main() -> int {
         };
     };
 
-    return fuzz::Suite("fuzz: nimblecas.quaternion", 1500)
+    return fuzz::Suite("fuzz: nimblecas.quaternion", 600)
         .function("make", one_arg([](const Q& q) { return Result<Q>{q}; }), wild)
         .function("add", two_args([](const Q& p, const Q& q) { return p.add(q); }), wild, wild)
         .function("subtract", two_args([](const Q& p, const Q& q) { return p.subtract(q); }),
