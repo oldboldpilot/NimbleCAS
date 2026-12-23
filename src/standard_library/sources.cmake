@@ -133,6 +133,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_singpert.cpp
   src/standard_library/bind_smc.cpp
   src/standard_library/bind_solve.cpp
+  src/standard_library/bind_sorting.cpp
   src/standard_library/bind_special.cpp
   src/standard_library/bind_spectra.cpp
   src/standard_library/bind_spectral.cpp
@@ -149,6 +150,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_symbolic.cpp
   src/standard_library/bind_symconst.cpp
   src/standard_library/bind_symint.cpp
+  src/standard_library/bind_tableaux.cpp
   src/standard_library/bind_tensor_algebra.cpp
   src/standard_library/bind_timeseries.cpp
   src/standard_library/bind_transforms.cpp
@@ -301,6 +303,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_singpert
   nimblecas_smc
   nimblecas_solve
+  nimblecas_sorting
   nimblecas_special
   nimblecas_spectra
   nimblecas_spectral
@@ -318,6 +321,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_symbolic
   nimblecas_symconst
   nimblecas_symint
+  nimblecas_tableaux
   nimblecas_tensor_algebra
   nimblecas_timeseries
   nimblecas_transforms

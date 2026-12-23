@@ -3177,6 +3177,33 @@ nimblecas_add_fuzz(numberfield nimblecas_finite_field nimblecas_bigrational nimb
 nimblecas_add_fuzz(diophantine nimblecas_fuzz_exact)
 nimblecas_add_fuzz(padic nimblecas_fuzz_exact nimblecas_integers)
 
+# ---- nimblecas.sorting : internal and external sorting, selection, merging, networks ----
+add_library(nimblecas_sorting ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_sorting PUBLIC
+  FILE_SET CXX_MODULES FILES src/sorting/sorting.cppm)
+target_sources(nimblecas_sorting PRIVATE src/sorting/sorting.cpp)
+target_link_libraries(nimblecas_sorting
+  PUBLIC nimblecas_core std_module
+  PRIVATE nimblecas_bigint)
+add_executable(sorting_tests tests/sorting_tests.cpp)
+target_link_libraries(sorting_tests
+  PRIVATE nimblecas_sorting nimblecas_core nimblecas_testing std_module)
+add_test(NAME sorting_tests COMMAND sorting_tests)
+nimblecas_add_fuzz(sorting)
+
+# ---- nimblecas.tableaux : Young tableaux, hook lengths, Robinson-Schensted-Knuth, jeu de taquin ----
+add_library(nimblecas_tableaux ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_tableaux PUBLIC
+  FILE_SET CXX_MODULES FILES src/tableaux/tableaux.cppm)
+target_sources(nimblecas_tableaux PRIVATE src/tableaux/tableaux.cpp)
+target_link_libraries(nimblecas_tableaux
+  PUBLIC nimblecas_bigint nimblecas_core std_module)
+add_executable(tableaux_tests tests/tableaux_tests.cpp)
+target_link_libraries(tableaux_tests
+  PRIVATE nimblecas_tableaux nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME tableaux_tests COMMAND tableaux_tests)
+nimblecas_add_fuzz(tableaux nimblecas_bigint)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC
