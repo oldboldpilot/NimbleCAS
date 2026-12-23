@@ -66,12 +66,35 @@ auto placed(const Doubles& xs, const Doubles& ys, std::int64_t margin) -> fuzz::
          std::abs(std::ranges::max(cx) - (640.0 - m)) > 1e-3)) {
         return "the data do not fill the width";
     }
+    // The line runs through the very points of the scatter plot.
+    std::string points = "points=\"";
+    for (std::size_t i = 0; i < n; ++i) {
+        points += std::format("{}{:.3f},{:.3f}", i == 0 ? "" : " ", cx.at(i), cy.at(i));
+    }
     const auto line = plot_line(x, y, opt);
     if (!line || line->find("<polyline") == std::string::npos ||
-        static_cast<std::size_t>(std::ranges::count(*line, ',')) != n) {
+        line->find(points + "\"") == std::string::npos) {
         return "plot_line";
     }
     return fuzz::pass();
+}
+
+// A title is text whatever it holds: every character that means something in XML is replaced.
+auto titled(const std::vector<std::int64_t>& picks) -> fuzz::Verdict {
+    constexpr std::array<std::string_view, 6> raw{"&", "<", ">", "\"", "'", "a"};
+    constexpr std::array<std::string_view, 6> written{"&amp;", "&lt;",   "&gt;",
+                                                      "&quot;", "&apos;", "a"};
+    PlotOptions opt;
+    std::string want;
+    for (const std::int64_t p : picks) {
+        opt.title += raw.at(static_cast<std::size_t>(p));
+        want += written.at(static_cast<std::size_t>(p));
+    }
+    const Doubles one{1.0};
+    const auto svg = plot_scatter(one, one, opt);
+    return svg && (picks.empty() || svg->find("<title>" + want + "</title>") != std::string::npos)
+               ? fuzz::pass()
+               : fuzz::Verdict{"the title is not escaped"};
 }
 
 }  // namespace
@@ -125,6 +148,7 @@ auto main() -> int {
                                            static_cast<int>(samples), PlotOptions{});
                   },
                   reals, reals, sizes)
+        .law("titled", titled, fuzz::vectors_of(fuzz::integers(0, 5), 0, 8))
         .law("placed", placed, data, data, fuzz::integers(0, 100))
         .run();
 }

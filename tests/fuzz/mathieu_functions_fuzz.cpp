@@ -58,7 +58,8 @@ auto floquet(double nu, double q, double x) -> fuzz::Verdict {
     }
     const auto me = [&](double order, double y) { return value(mathieu_me(order, q, y)); };
     const double loss = 1e-14 * (1.0 + std::abs(nu) + std::sqrt(std::abs(q)));
-    const double size = std::abs(me(nu, x)) + std::abs(me(nu, -x));
+    // Also at x - pi / 2, where me can be much larger than at x.
+    const double size = std::abs(me(nu, x)) + std::abs(me(nu, -x)) + std::abs(me(nu, x - 0.5 * kPi));
     const auto near = [&](Complex a, Complex b, std::string_view what) { return std::isnan(std::abs(a - b)) ? fuzz::skip() : std::abs(a - b) <= loss * size ? fuzz::pass() : fuzz::Verdict{std::string{what}}; };
     const auto shift = near(me(nu, x + kPi), turn(nu) * me(nu, x), "the pseudoperiod");
     const auto mirror = near(me(-nu, x), me(nu, -x), "-nu");

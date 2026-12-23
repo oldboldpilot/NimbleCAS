@@ -28,7 +28,7 @@ over the rationals, [`krylov`](krylov.md).
 - `winding_count`, `contour_eigen`: about 200000 evaluations of the matrix function at most.
 - `EigenOptions::tolerance`: a number in (0, 1), default 1e-10. `max_iterations` defaults to 1000.
 - `lobpcg`: the block has max(`subspace`, 2 k + 8) vectors.
-- `jacobi_svd`: overflow if |A| exceeds 1e150.
+- `jacobi_svd`, `real_jacobi_svd`: `jacobi_svd` gives overflow if the Frobenius norm of A exceeds 1e150. `real_jacobi_svd` takes a matrix of any size and any finite magnitude.
 
 ## Types
 
@@ -145,7 +145,7 @@ These take a `diagonal` of n entries and an `off` of n - 1 entries.
 | `not_converged` | The tolerance was not met within the iteration limit (nothing is returned in its place); `jacobi_svd` and `real_jacobi_svd` after `max_sweeps` sweeps; `power_iteration` with two eigenvalues of equal modulus; a count or contour that does not finish within its limits. |
 | `undefined_value` | `inertia_below` at a shift within rounding of an eigenvalue. |
 | `not_implemented` | Jacobi-Davidson for a non-Hermitian pencil; contour problems too large for the block Hankel matrices. |
-| `overflow` | Entries too large for the dense kernels; `jacobi_svd` with |A| above 1e150. |
+| `overflow` | Entries too large for the dense kernels; `jacobi_svd` with a Frobenius norm above 1e150. |
 | `division_by_zero` | `solve_linear` and `solve_conditioned` with a zero pivot. |
 
 ## Notes on accuracy

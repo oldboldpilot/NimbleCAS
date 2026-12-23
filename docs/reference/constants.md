@@ -90,6 +90,7 @@ propagated unchanged rather than swallowed.
 | Condition | Error |
 | :--- | :--- |
 | `prec <= 0` (non-positive requested precision) | `MathError::domain_error` |
+| `prec > 65536` (the series take time quadratic in `prec`) | `MathError::not_implemented` |
 | An underlying `BigFloat` arithmetic step fails (e.g. an `int64` exponent/limb computation wraps at very large `prec`) | that same `MathError` (e.g. `MathError::overflow`), propagated |
 
 There is no `division_by_zero` path from the public surface — every series

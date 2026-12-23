@@ -62,8 +62,11 @@ struct Event {
 };
 
 // At offset + k period the assignments are made to discrete variables, which hold between. At one
-// instant the samplers act in stages 0, 1 and 2 (any other is a domain_error); those of one stage
-// all see the same values. A
+// instant the samplers act in stages 0, 1 and 2 (any other is a domain_error). Within a stage a
+// sampler that reads, through the equations, a value that another one sets acts after it, so
+// that direct feedthrough takes no time; the others see the same values. A loop of such readings
+// is a domain_error that names the parts, unless the samplers have one period and offsets that
+// never meet. A part's direct reading of its own discrete variables is its memory and no loop. A
 // sequential sampler acts after the others of its stage and makes its assignments one after
 // another, each seeing those before.
 struct Sampler {
@@ -72,6 +75,19 @@ struct Sampler {
     std::vector<std::pair<std::string, Expr>> assign;
     std::uint8_t stage = 1;
     bool sequential = false;
+};
+
+// variable(t) = input(t - tau), tau > 0, and `history` while t < tau. The variable is declared
+// by this entry and is known to the equations, which makes it no unknown of theirs. The input is
+// kept as pieces of polynomials of degree 8 within the simulation's tolerances, no step is
+// longer than tau, and the instants at which the input can jump or bend (the start, events and
+// sampling instants) are met again tau later, and so on through further delays to the eighth
+// order.
+struct Delay {
+    std::string variable;
+    Expr input;
+    double tau = 0.0;
+    double history = 0.0;
 };
 
 // Equations are expressions that equal zero, in the component's own names, their derivatives
@@ -90,6 +106,7 @@ struct Component {
     Expr stored = Expr::integer(0);  // energy held
     Expr loss = Expr::integer(0);    // power that leaves the model here
     Expr supply = Expr::integer(0);  // power that a source puts in
+    std::vector<Delay> delays = {};
 };
 
 struct Model {
@@ -185,7 +202,21 @@ struct Model {
                                  double offset = 0.0) -> Component;
 // y is the sample of u one period before.
 [[nodiscard]] auto unit_delay(std::string name, double period, double y0 = 0.0) -> Component;
-// A continuous single-input single-output model. domain_error unless it is proper, without delay.
+// y(t) = u(t - tau) exactly, `history` while t < tau: a Delay. It is not linearized and no code
+// is generated for it. tau that is not positive and finite is refused by flatten.
+[[nodiscard]] auto transport_delay(std::string name, double tau, double history = 0.0)
+    -> Component;
+// The static map y = K u: inputs u1.. and outputs y1.. (u and y where there is one). It does the
+// work of a multiplexer, a selector or a sum of vector signals. domain_error for an empty matrix,
+// an entry that is not finite or more than 64 rows or columns.
+[[nodiscard]] auto matrix_gain(std::string name, const lti::RealMatrix& k) -> Result<Component>;
+// The connections of a vector signal: from1 to to1, ..., fromN to toN. A vector signal is that
+// many scalar ones; nothing checks here that the pins exist, flatten does.
+[[nodiscard]] auto bus(std::string_view from, std::string_view to, std::size_t width)
+    -> std::vector<std::pair<std::string, std::string>>;
+// A continuous model from a zero state, x' = A x + B u, y = C x + D u, with inputs u1.. and
+// outputs y1.., or u and y where there is one. domain_error unless it is a model without delay
+// and dt = 0, with 1 to 64 inputs and outputs.
 [[nodiscard]] auto linear_block(std::string name, const lti::StateSpace& system)
     -> Result<Component>;
 
@@ -203,6 +234,7 @@ struct FlatModel {
     std::vector<std::pair<std::string, double>> discrete;
     std::vector<std::pair<std::string, double>> initial;
     std::vector<std::pair<std::string, double>> guesses;
+    std::vector<Delay> delays;  // their variables are among `discrete`
     std::vector<Event> events;
     std::vector<std::string> event_origins;
     std::vector<Sampler> samplers;
@@ -330,6 +362,11 @@ namespace nimblecas::sim::detail {
 using Values = std::unordered_map<std::string, double>;
 
 auto fail(MathError code, std::string message) -> std::unexpected<ModelError>;
+// Of each sampler, its place among those of its stage: 0 for one that reads nothing that another
+// of them is about to set, else one more than the greatest it reads. domain_error, naming the
+// parts, for a loop.
+auto sample_order(const FlatModel& flat, const Structure& structure)
+    -> Checked<std::vector<std::size_t>>;
 // For transform_error: a numerical error with what it was about.
 inline auto about(std::string message) {
     return [message = std::move(message)](MathError code) {

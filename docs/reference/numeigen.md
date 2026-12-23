@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/numeigen/numeigen.cppm`
+Source: `src/numeigen/numeigen.cppm`. Its Francis iteration is `detail::hessenberg_qr` in `src/qrschur/qrschur.cppm`, which [`qrschur`](qrschur.md) uses too.
 
 The **numeric** companion to the exact [`eigen`](eigen.md) module. Where
 [`eigen`](eigen.md) returns only the *rational slice* of a spectrum exactly, and
@@ -18,8 +18,9 @@ top of it (ROADMAP §7.21 numeric path), which is what a numeric
 import nimblecas.numeigen;
 ```
 
-Depends on [`core`](core.md) (`Result` / `MathError`) and
-[`ratpoly`](ratpoly.md) (`RationalPoly` / `Rational`). Eigenvalues are returned
+Depends on [`core`](core.md) (`Result` / `MathError`),
+[`ratpoly`](ratpoly.md) (`RationalPoly` / `Rational`), and [`qrschur`](qrschur.md), whose
+Francis iteration this module runs. Eigenvalues are returned
 as `std::complex<double>` from `import std;`.
 
 ## Honesty boundary
@@ -74,7 +75,8 @@ Notes on the branches:
   correctly; no separate skew solver is used.
 - **General / companion** — the classic EISPACK path: reduce to upper Hessenberg
   by Gaussian elimination with pivoting (`elmhes`), then run the Francis
-  double-shift QR (`hqr`) with deflation. A trailing 1×1 block gives a real
+  double-shift QR with deflation, `detail::hessenberg_qr` of [`qrschur`](qrschur.md).
+  That is the same iteration `real_schur` uses, here without accumulating vectors. A trailing 1×1 block gives a real
   eigenvalue; a trailing 2×2 block is solved by the quadratic formula (a real
   pair when the discriminant is ≥ 0, else a complex-conjugate pair). Small
   subdiagonal entries are deflated when `|aₗ,ₗ₋₁| ≤ tol · (|aₗ₋₁,ₗ₋₁| + |aₗ,ₗ|)`,

@@ -58,13 +58,15 @@ inline auto event_model() -> nimblecas::sim::Model {
                         .inputs = {"level"},
                         .transitions = {{.from = 0, .to = 1,
                                          .guard = s("level").add(num(-0.5)), .actions = {}}}};
+    // "twice" reads "copy" at the same instants and is listed before it: it acts after it.
     return {.components = {ball, room, controller.value_or(Component{}),
+                           sampled_block("twice", Expr::integer(2).mul(Expr::symbol("u")), 0.11),
                            sampled_block("copy", Expr::symbol("u"), 0.11),
                            unit_delay("late", 0.11, -1), source("clock", time_symbol()),
                            sampled_block("held", Expr::symbol("u"), 0.3),
                            state_machine("m", watch).value_or(Component{})},
             .connections = {{"room.temp", "ctl.t"}, {"ctl.heater", "room.on"},
                             {"room.temp", "copy.u"}, {"room.temp", "late.u"},
-                            {"clock.y", "held.u"}, {"held.y", "m.level"}},
+                            {"clock.y", "held.u"}, {"held.y", "m.level"}, {"copy.y", "twice.u"}},
             .open = {}};
 }

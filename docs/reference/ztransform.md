@@ -21,7 +21,7 @@ Depends on [`core`](core.md), [`symbolic`](symbolic.md), [`simplify`](simplify.m
 outside the table returns `MathError::not_implemented`. `inverse_ztransform` inverts
 proper causal rational functions with rational poles of multiplicity $\le 2$ (and poles at
 $z = 0$ of any multiplicity); improper functions or higher-degree irreducible factors
-return `MathError::not_implemented`.
+return `MathError::not_implemented`. So do a shift that leaves 64 bits and a ratio that expands beyond degree 1000.
 
 ## API
 

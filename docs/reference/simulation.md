@@ -31,9 +31,13 @@ value computed before any is stored. A target is a discrete variable or a state.
 
 A `Sampler` has a `period`, an `offset`, assignments to discrete variables, a `stage` (default 1)
 and `sequential` (default false). At offset + k period the assignments are made, and the discrete
-variables hold between. At one instant the samplers act in stages 0, 1 and 2; those of one stage
-all see the same values. A sequential sampler acts after the others of its stage and makes its
-assignments one after another, each seeing those before.
+variables hold between. At one instant the samplers act in stages 0, 1 and 2 (any other stage is a
+`domain_error`). Within a stage, a sampler that reads, through the equations, a value that another
+one sets acts after it, so direct feedthrough takes no time; the others see the same values. A loop
+of such readings is a `domain_error` that names the parts, unless the samplers have one period and
+offsets that never meet. A part's direct reading of its own discrete variables is its memory, not a
+loop. A sequential sampler acts after the others of its stage and makes its assignments one after
+another, each seeing those before.
 
 Events act on jumps as well as on the integration:
 
@@ -57,6 +61,29 @@ Four components have two ports: pins `p1` and `n1` are the control, `p2` and `n2
 - `voltage_controlled_current_source(name, conductance)`: no control current, and `i2 = conductance v1`.
 - `current_controlled_voltage_source(name, resistance)`: no control voltage, and `v2 = resistance i1`.
 - `current_controlled_current_source(name, gain)`: no control voltage, and `i2 = gain i1`.
+
+## Vector signals
+
+A vector signal is several scalar signals. `matrix_gain(name, k)` is a static map `y = K u` with
+inputs `u1`, `u2`, ... and outputs `y1`, `y2`, ... (`u` and `y` where there is one), with 1 to 64
+rows and columns; it does the work of a multiplexer, a selector or a sum of vector signals. `bus(from,
+to, width)` returns the connections `from1` to `to1`, ..., `fromN` to `toN` for `N = width`, to add
+to a model's connections. Nothing in `bus` checks that the pins exist; `flatten` does.
+
+`linear_block(name, system)` takes the same form: `x' = A x + B u` and `y = C x + D u` from a zero
+state, with inputs `u1`, ... and outputs `y1`, ... (or `u` and `y` where there is one), and 1 to 64 of
+each. It needs a model without delay and with `dt = 0`.
+
+## Transport delays
+
+`transport_delay(name, tau, history)` is a component with input `u` and output `y`, where
+`y(t) = u(t - tau)` exactly, and `y` is `history` while `t < tau`. The component carries a `Delay`
+(`variable`, `input`, `tau`, `history`): the variable is declared by it and is known to the
+equations, so it is no unknown of theirs. The input is kept as pieces of polynomials of degree 8,
+within the simulation's tolerances. No step is longer than `tau`, and the instants at which the
+input can jump or bend (the start, events and sampling instants) are met again `tau` later, and so
+on through further delays to the eighth order. A `tau` that is not positive and finite is refused
+by `flatten`. The delay is not linearized, and no code is generated for it.
 
 ## Honesty boundary
 
@@ -127,8 +154,9 @@ occur in one call, or when a value is not finite. The source needs what `step_so
 | `Domain` | The physical domain of a pin: `electrical`, `translational`, `rotational`, `thermal`, `fluid`, `input`, `output`, `magnetic`, `pneumatic` or `chemical`. |
 | `Pin` | `name`, `domain`, and the names of its `across` and `through` variables. |
 | `Event` | `when` (an expression that crosses zero), `direction` (+1 upward, -1 downward, 0 both) and the `assign` list. |
-| `Sampler` | `period`, `offset`, the `assign` list, `stage` (0, 1 or 2; default 1; the samplers of one stage see the same values) and `sequential` (default false: a sequential sampler acts after the others of its stage and makes its assignments one after another, each seeing those before). |
-| `Component` | A component: `name`, `variables`, `parameters`, `discrete`, `equations`, `pins`, `initial`, `guesses`, `events`, `samplers`, and the energy terms `stored`, `loss` and `supply`. |
+| `Sampler` | `period`, `offset`, the `assign` list, `stage` (0, 1 or 2; default 1; within a stage, a sampler that reads a value another one sets acts after it, and the others see the same values) and `sequential` (default false: a sequential sampler acts after the others of its stage and makes its assignments one after another, each seeing those before). |
+| `Delay` | `variable`, `input` (an expression), `tau` and `history`: `variable(t) = input(t - tau)`, with `history` while `t < tau`. A component carries a list of them. |
+| `Component` | A component: `name`, `variables`, `parameters`, `discrete`, `equations`, `pins`, `initial`, `guesses`, `events`, `samplers`, `delays`, and the energy terms `stored`, `loss` and `supply`. |
 | `Model` | `components`, `connections` ("component.pin" pairs) and `open` (pins left unconnected on purpose). |
 | `Equation` | A `residual` (an expression that equals zero) and its `origin`. |
 | `FlatModel` | The flattened model: `variables`, `equations`, and the parameters, discrete values, initial values, guesses, events, samplers and energy terms. |
@@ -148,7 +176,8 @@ occur in one call, or when a value is not finite. The source needs what `step_so
 | Rotational | `inertia`, `torsion_spring`, `torsion_damper`, `fixed_angle`, `torque`, `gear` |
 | Thermal | `heat_capacitor`, `thermal_conductor`, `convection`, `radiation`, `heat_source`, `temperature_source` |
 | Fluid | `tank`, `pipe`, `pump`, `reservoir` |
-| Blocks | `source`, `gain`, `sum_block`, `product_block`, `integrator`, `function_block`, `sampled_block`, `unit_delay`, `linear_block` |
+| Blocks | `source`, `gain`, `sum_block`, `product_block`, `integrator`, `function_block`, `sampled_block`, `unit_delay`, `transport_delay`, `linear_block`, `matrix_gain` |
+| Vector signals | `bus` |
 | Use | `flatten`, `analyze`, `simulate`, `series` |
 | Linearisation and code | `linearize`, `linearize_at`, `operating_point`, `step_source`, `model_source` |
 
@@ -159,7 +188,7 @@ the component or pin.
 
 | Error | When |
 |---|---|
-| `domain_error` | a bad name or connection, an unconnected pin, an over- or underdetermined or structurally singular model, inconsistent initial values |
+| `domain_error` | a bad name or connection, an unconnected pin, an over- or underdetermined or structurally singular model, inconsistent initial values; a sampler stage that is not 0, 1 or 2; a loop among sampled parts that read one another at one instant (the message names the parts) |
 | `not_converged` | Newton's method or the integration failed, or events pile up |
 | `undefined_value` | an equation has no finite value, and a smaller step does not help |
 | `domain_error` (`linearize_at`) | a name that is not a state, or a value that is not finite |
@@ -169,6 +198,8 @@ the component or pin.
 | `domain_error` (`model_source`) | a name that is not an identifier |
 | `not_implemented` (`step_source`) | events, samplers, or equations solved by iteration |
 | `not_implemented` (`model_source`) | equations solved by iteration |
+| `domain_error` (`linear_block`) | a model with a delay or `dt` not zero, or without 1 to 64 inputs and outputs |
+| `domain_error` (`matrix_gain`) | an empty matrix, an entry that is not finite, or more than 64 rows or columns |
 
 ## See also
 

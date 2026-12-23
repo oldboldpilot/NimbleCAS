@@ -406,7 +406,12 @@ auto cr3bp_rate(const State& state, double mu) -> Result<std::array<double, 6>> 
     if (!valid_mu(mu) || !finite_state(state)) {
         return make_error<std::array<double, 6>>(MathError::domain_error);
     }
-    return derivative(state, mu);
+    return derivative(state, mu).and_then([](const std::array<double, 6>& rate) -> Result<std::array<double, 6>> {
+        if (!std::ranges::all_of(rate, [](double v) { return std::isfinite(v); })) {
+            return make_error<std::array<double, 6>>(MathError::overflow);
+        }
+        return rate;
+    });
 }
 
 auto periodic_orbit(const State& state, double period, double mu) -> Result<PeriodicOrbit> {

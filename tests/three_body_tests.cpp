@@ -149,6 +149,9 @@ auto rates_and_periods(TestContext& t) -> void {
     t.expect(points.has_value(), "points");
     if (points) {
         const auto rate = cr3bp_rate({(*points)[3], {}}, kMu);
+        t.expect(cr3bp_rate({(*points)[3], {0.0, std::numeric_limits<double>::max(), 0.0}}, kMu) ==
+                     std::unexpected(MathError::overflow),
+                 "an acceleration that is not finite");
         t.expect(rate && std::hypot((*rate)[3], (*rate)[4], (*rate)[5]) <= 1e-14, "at rest at L4");
     }
     const auto found = lyapunov_orbit(kMu, 1, 0.01);
