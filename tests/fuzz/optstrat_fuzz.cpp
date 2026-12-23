@@ -43,11 +43,11 @@ using Ints = std::vector<std::int64_t>;
         const double quantity = static_cast<double>(v.at(i + 2)) * unit;
         const double premium = static_cast<double>(std::abs(v.at(i + 3)));
         if (kind == 0) {
-            s.add_call(strike, quantity, premium);
+            std::ignore = s.add_call(strike, quantity, premium);  // the builder adds to itself
         } else if (kind == 1) {
-            s.add_put(strike, quantity, premium);
+            std::ignore = s.add_put(strike, quantity, premium);
         } else {
-            s.add_underlying(quantity, premium);
+            std::ignore = s.add_underlying(quantity, premium);
         }
     }
     return s;
@@ -174,7 +174,7 @@ auto synthetic(double strike, double r, double q, double vol, double t) -> fuzz:
                                   .with_volatility(0.05 + vol / 200.0)
                                   .with_expiry(t / 20.0);
     OptionStrategy s = OptionStrategy::create();
-    s.add_call(strike, 1.0, 0.0).add_put(strike, -1.0, 0.0);
+    std::ignore = s.add_call(strike, 1.0, 0.0).add_put(strike, -1.0, 0.0);
     const auto g = s.aggregate_greeks(market);
     const double dr = std::exp(-market.rate * market.time_to_expiry);
     const double dq = std::exp(-market.dividend_yield * market.time_to_expiry);
@@ -338,7 +338,7 @@ auto main() -> int {
         .function("OptionStrategy::aggregate_greeks",
                   [](double spot, double k, double n) {
                       OptionStrategy s = long_call(k, 1.0, n);
-                      s.add_underlying(1.0, 100.0);
+                      std::ignore = s.add_underlying(1.0, 100.0);
                       return s.aggregate_greeks(OptionSpec{}.with_spot(spot))
                           .transform([](const Greeks& g) {
                               return std::vector<double>{g.price, g.delta, g.gamma, g.vega,

@@ -39,7 +39,7 @@ py = (height−margin) − (y − ymin) / (ymax − ymin) * (height − 2·margi
 
 The data range is **auto-scaled** from the input (`minmax` over the series). A
 **degenerate axis** — all `xs` equal, or all `ys` equal — is padded symmetrically
-about the common value (pad = `1.0` when the value is `0`, else `|value|·0.5`), so
+about the common value (pad = `|value|·0.5`, or `1.0` when that is not above the smallest normal double), so
 a flat series renders at the axis centre (e.g. mid-height) instead of dividing by
 zero. This padding is internal; there is no public knob for it.
 
@@ -86,8 +86,8 @@ escaped first so introduced entities are not re-escaped.
 
 ## Error model
 
-Every failure path returns `MathError::domain_error`; this module raises no other
-error. Non-finite input is **rejected**, not emitted — a NaN/inf would defeat the
+Failures return `MathError::domain_error`, except the size limit, which is
+`MathError::not_implemented`. This module raises no other error. Non-finite input is **rejected**, not emitted — a NaN/inf would defeat the
 range scan (NaN comparisons are all false) and leak a literal `"nan"`/`"inf"` into
 the SVG.
 
@@ -100,7 +100,8 @@ the SVG.
 | `2·margin >= width` or `2·margin >= height` (no inner plot area) | `MathError::domain_error` |
 | Any non-finite value in `xs` or `ys` (direct `plot_line`/`plot_scatter` input) | `MathError::domain_error` |
 | `plot_function`: `samples < 2` | `MathError::domain_error` |
-| `plot_function`: `xmin >= xmax` (empty/inverted domain) | `MathError::domain_error` |
+| `plot_function`: `xmin >= xmax` (empty/inverted domain), or a non-finite `xmin` or `xmax` | `MathError::domain_error` |
+| `plot_line` / `plot_scatter` with more than 100 000 points; `plot_function` with more than 100 000 samples | `MathError::not_implemented` |
 | `plot_function`: every `f(x)` non-finite → empty surviving data → `plot_line` | `MathError::domain_error` |
 
 There is no floating-point overflow contract here: this is `double` rendering

@@ -119,7 +119,7 @@ note above). They are **fixed constants**, not per-call parameters.
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
 | `unify` | `auto unify(const Term& a, const Term& b, const Substitution& in) -> Result<std::optional<Substitution>>` | Robinson unification **with occurs-check**, applying the incoming substitution `in` as it goes. Returns the extended most-general-unifier substitution, or `std::nullopt` when the terms do not unify. An **occurs-check failure** (e.g. unifying `X` with `f(X)`) is a normal non-unification — it yields `nullopt`, **not** a `MathError`. The `Result` wrapper is reserved for genuine errors and is presently **always the value branch**. |
-| `apply_substitution` | `auto apply_substitution(const Substitution& s, const Term& t) -> Term` | Resolves every variable in `t` against `s` to a fixed point, rebuilding compounds with their arguments resolved. Occurs-check keeps bindings acyclic so this terminates; a depth cap is a defensive backstop. |
+| `apply_substitution` | `auto apply_substitution(const Substitution& s, const Term& t) -> Term` | Resolves every variable in `t` against `s` to a fixed point, rebuilding compounds with their arguments resolved. Occurs-check keeps bindings acyclic, so this terminates on any substitution `unify` builds. A cyclic substitution built by hand is left as it is where a variable is met again inside its own binding; a depth cap is a defensive backstop. |
 
 ### The solvers
 

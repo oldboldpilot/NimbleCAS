@@ -155,7 +155,7 @@ auto present_values(const std::vector<std::int64_t>& flows, std::int64_t r) -> f
     }
     CashflowSchedule s = CashflowSchedule::create();
     for (const Q& x : c) {
-        s.flow(x);
+        std::ignore = s.flow(x);  // the builder adds to itself
     }
     const auto first_now = s.net_present_value(rate_);
     return first_now && *first_now == acc.multiply(g) && s.size() == c.size() &&
@@ -738,7 +738,7 @@ auto main() -> int {
                   [](const std::vector<std::int64_t>& v, std::int64_t r) {
                       CashflowSchedule c = CashflowSchedule::create();
                       for (const Q& x : exacts(v)) {
-                          c.flow(x);
+                          std::ignore = c.flow(x);
                       }
                       return text(c.net_present_value(ratio(r, 20)));
                   },
@@ -747,7 +747,7 @@ auto main() -> int {
                   [](const std::vector<std::int64_t>& v, double g) {
                       CashflowSchedule c = CashflowSchedule::create();
                       for (const Q& x : exacts(v)) {
-                          c.flow(x);
+                          std::ignore = c.flow(x);
                       }
                       return c.internal_rate_of_return(g);
                   },
@@ -758,9 +758,9 @@ auto main() -> int {
                       std::int64_t s = 45'000;
                       for (const Q& x : exacts(v)) {
                           if (dated == 1) {
-                              c.at(day(s += 90), x);
+                              std::ignore = c.at(day(s += 90), x);
                           } else {
-                              c.flow(x);
+                              std::ignore = c.flow(x);
                           }
                       }
                       return c.extended_irr(g);

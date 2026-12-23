@@ -16,7 +16,7 @@ deposits — the money-market analogue of a futures/FRA strip).
 These are **exact arithmetic identities** on `double` day-count conventions — no
 root-finding, no series. The day-count basis (360 vs 365) is an **explicit parameter,
 never hidden**, because the bank-discount vs bond-equivalent distinction is exactly where
-money-market quoting bugs live. A non-physical input (non-positive face/price/basis, an
+money-market quoting bugs live. A non-physical input (non-positive face/price/basis, a non-finite value, an
 empty or mismatched strip) returns `domain_error`; a zeroed denominator returns
 `division_by_zero`. Nothing throws.
 
@@ -32,11 +32,11 @@ Depends only on [`core`](core.md). Namespace `nimblecas::mmstrat`.
 | :--- | :--- | :--- |
 | `repo_interest` | `auto repo_interest(double principal, double repo_rate, double days, double basis = 360.0) -> Result<double>` | `principal·repo_rate·days/basis`. `basis <= 0` or `days < 0` → `domain_error`. |
 | `repo_repayment` | `auto repo_repayment(double principal, double repo_rate, double days, double basis = 360.0) -> Result<double>` | `principal + repo_interest`. |
-| `discount_price` | `auto discount_price(double face, double discount_rate, double days, double basis = 360.0) -> Result<double>` | `face·(1 − discount_rate·days/basis)`. Non-physical → `domain_error`. |
+| `discount_price` | `auto discount_price(double face, double discount_rate, double days, double basis = 360.0) -> Result<double>` | `face·(1 − discount_rate·days/basis)`. Non-physical → `domain_error`; a negative price is `domain_error` too. |
 | `discount_rate_from_price` | `auto discount_rate_from_price(double face, double price, double days, double basis = 360.0) -> Result<double>` | Inverse: `(face − price)/face · basis/days`. `days <= 0` → `domain_error`. |
-| `bond_equivalent_yield` | `auto bond_equivalent_yield(double discount_rate, double days) -> Result<double>` | `(365·d)/(360 − d·days)` (short-bill form). `d·days == 360` → `division_by_zero`; `days <= 0` → `domain_error`. |
-| `holding_period_return` | `auto holding_period_return(double begin_price, double end_price, double income) -> Result<double>` | `(end − begin + income)/begin`. `begin <= 0` → `domain_error`. |
-| `deposit_strip_effective_rate` | `auto deposit_strip_effective_rate(std::span<const double> rates, std::span<const double> accruals) -> Result<double>` | `(∏(1 + rateᵢ·accrualᵢ))^(1/Σaccrual) − 1`. Empty / mismatched / non-positive tenor → `domain_error`. |
+| `bond_equivalent_yield` | `auto bond_equivalent_yield(double discount_rate, double days) -> Result<double>` | `(365·d)/(360 − d·days)` (short-bill form). `d·days == 360` → `division_by_zero`; `days <= 0`, or a negative denominator (a price below zero) → `domain_error`. |
+| `holding_period_return` | `auto holding_period_return(double begin_price, double end_price, double income) -> Result<double>` | `(end − begin + income)/begin`. `begin <= 0` or a non-finite input → `domain_error`. |
+| `deposit_strip_effective_rate` | `auto deposit_strip_effective_rate(std::span<const double> rates, std::span<const double> accruals) -> Result<double>` | `(∏(1 + rateᵢ·accrualᵢ))^(1/Σaccrual) − 1`. Empty / mismatched / non-positive tenor, or a factor below 0 → `domain_error`. |
 
 ## Worked example
 
