@@ -438,6 +438,50 @@ auto svd_reconstructs(const Case& c) -> fuzz::Verdict {
     return std::ranges::is_sorted(f->values, std::greater{}) ? fuzz::pass() : fuzz::Verdict{"unsorted"};
 }
 
+// The real kernel rebuilds its matrix, tall or wide, at scales where a sum of squares overflows or
+// vanishes, and has the singular values the complex one finds at scale 1.
+auto real_svd_reconstructs(const std::vector<std::int64_t>& entries, std::int64_t rows_, std::int64_t decade)
+    -> fuzz::Verdict {
+    const auto rows = static_cast<std::size_t>(rows_);
+    const std::size_t cols = entries.size() / rows;
+    if (cols == 0) {
+        return fuzz::skip();
+    }
+    const double unit = std::pow(10.0, static_cast<double>(decade));
+    std::vector<double> a;
+    DenseMatrix plain(rows, cols);
+    for (std::size_t i = 0; i < rows; ++i) {
+        for (std::size_t j = 0; j < cols; ++j) {
+            const auto x = static_cast<double>(entries.at(i * cols + j));
+            a.push_back(x * unit);
+            plain(i, j) = x;
+        }
+    }
+    const auto f = real_jacobi_svd(rows, cols, a);
+    const auto want = jacobi_svd(plain);
+    const std::size_t r = std::min(rows, cols);
+    if (!f || !want || f->values.size() != r || f->u.size() != rows * r || f->v.size() != cols * r) {
+        return "refused, or of another shape";
+    }
+    for (std::size_t k = 0; k < r; ++k) {
+        if (std::abs(f->values[k] / unit - want->values[k]) > 1e-11 * (1.0 + want->values.front())) {
+            return "another singular value";
+        }
+    }
+    for (std::size_t i = 0; i < rows; ++i) {
+        for (std::size_t j = 0; j < cols; ++j) {
+            double back = 0.0;
+            for (std::size_t k = 0; k < r; ++k) {
+                back += f->u.at(i * r + k) * (f->values[k] / unit) * f->v.at(j * r + k);
+            }
+            if (std::abs(back - static_cast<double>(entries.at(i * cols + j))) > 1e-10) {
+                return "U S V^T differs from A";
+            }
+        }
+    }
+    return fuzz::pass();
+}
+
 // Direct sums of 2 x 2 integer blocks, each with its own power of 10, in a shuffled order. The other
 // SVD law measures the error against the norm of the matrix, which hides all small singular values.
 auto svd_is_accurate_at_every_scale(std::uint64_t seed, std::int64_t blocks) -> fuzz::Verdict {
@@ -1013,6 +1057,17 @@ auto main() -> int {
             const auto f = jacobi_svd(r.a);
             return f ? Result<std::vector<double>>{f->values} : make_error<std::vector<double>>(f.error());
         }, raw)
+        .function("real_jacobi_svd", [](const Raw& r) {
+            std::vector<double> entries;
+            for (const ComplexDouble z : r.a.entries()) {
+                entries.push_back(z.real());
+            }
+            const auto f = real_jacobi_svd(r.a.rows(), r.a.cols(), entries);
+            return f ? Result<std::vector<double>>{f->values} : make_error<std::vector<double>>(f.error());
+        }, raw)
+        .law("real_svd_reconstructs", real_svd_reconstructs,
+             fuzz::vectors_of(fuzz::integers(-9, 9), 1, 30), fuzz::integers(1, 6),
+             fuzz::one_of(std::vector<std::int64_t>{-200, -3, 0, 4, 200}))
         .function("sturm_count", [](const Raw& r) { return sturm_count(r.d, r.e, r.s); }, raw)
         .function("bisection_eigenvalues", [](const Raw& r) { return bisection_eigenvalues(r.d, r.e, r.k / 2, r.k); }, raw)
         .function("tridiagonal_eigenpairs", [](const Raw& r) { return tridiagonal_eigenpairs(r.d, r.e, r.k / 2, r.k); }, raw)
