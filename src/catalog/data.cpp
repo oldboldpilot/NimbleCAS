@@ -2462,8 +2462,6 @@ DenseMatrix::rows	auto rows() const -> std::size_t
 DenseMatrix::cols	auto cols() const -> std::size_t	
 DenseMatrix::row	auto row(std::size_t i) -> std::span<ComplexDouble>	
 DenseMatrix::row	auto row(std::size_t i) const -> std::span<const ComplexDouble>	
-DenseMatrix::operator	auto operator()(std::size_t i, std::size_t j) -> ComplexDouble&	
-DenseMatrix::operator	auto operator()(std::size_t i, std::size_t j) const -> ComplexDouble	
 DenseMatrix::entries	auto entries() const -> std::span<const ComplexDouble>	
 EigenProblem	struct EigenProblem	A x = lambda B x.
 EigenTarget	struct EigenTarget	
@@ -4838,8 +4836,6 @@ ZMatrix::zero	static auto zero(std::size_t rows, std::size_t cols) -> ZMatrix
 ZMatrix::identity	static auto identity(std::size_t n) -> ZMatrix	
 ZMatrix::from_real	static auto from_real(std::size_t rows, std::size_t cols, std::span<const double> entries) -> Result<ZMatrix>	Row-major entries; domain_error unless there are rows * cols finite ones.
 ZMatrix::from_complex	static auto from_complex(std::size_t rows, std::size_t cols, std::vector<std::complex<double>> entries) -> Result<ZMatrix>	
-ZMatrix::operator	auto operator()(std::size_t i, std::size_t j) const -> const std::complex<double>&	Precondition: i < rows and j < cols.
-ZMatrix::operator	auto operator()(std::size_t i, std::size_t j) -> std::complex<double>&	
 ZMatrix::times	auto times(const ZMatrix& o) const -> ZMatrix	Preconditions: the shapes agree.
 ZMatrix::plus	auto plus(const ZMatrix& o) const -> ZMatrix	
 ZMatrix::minus	auto minus(const ZMatrix& o) const -> ZMatrix	
