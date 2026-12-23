@@ -62,7 +62,7 @@ Here d<B> lies between lower dt and upper dt. The symbols of f are `time` and `p
 
 - `g_normal_mean` returns `not_implemented` for a p of mixed curvature when the bounds differ. For such a p,
   `solve_g_heat` gives a number.
-- `solve_g_heat` takes 11 .. 2001 points, a width of 2 .. 40, and t > 0.
+- `solve_g_heat` takes 11 .. 1001 points, a width of 2 .. 40, and t > 0.
 - `solve_g_heat` continues f beyond its ends by lines. f should not grow faster than a polynomial.
 - The value of `difference` is an estimate of the error, not a bound.
 

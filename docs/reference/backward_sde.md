@@ -58,6 +58,7 @@ polynomials in X.
 
 - The standard errors of `solve_backward_regression` measure the noise of the simulation only. The bias of the time
   step, of order 1 / steps, and the bias of the regression are not in them.
+- `solve_backward_grid` returns `not_implemented` for steps * points above 10^7.
 - `solve_backward_regression` returns `not_implemented` for paths * steps * batches above 10^8.
 - `solve_linear_backward` takes a rate of growth in the time that is not proved to be 0 as different from 0.
 - `solve_quadratic_backward` needs `a`, `b` and `source` to be 0.

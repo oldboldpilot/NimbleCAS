@@ -78,6 +78,7 @@ auto forms(TestContext& t) -> void {
     const auto n = [](std::int64_t p, std::int64_t d) { return Expr::integer(p) / Expr::integer(d); };
     const auto at = [](const Expr& f, double v) { return eval_double(elementary_form(f).value(), {{"x", v}}).value(); };
     t.expect(std::abs(at(Expr::power(Expr::power(x, n(2, 1)), n(3, 1)), -1.5) - std::pow(1.5, 6)) < 1e-12, "(x^2)^3");
+    testing::expect_values(t, elementary_form(e("(x^2*sin(y))^3")), "x^6*sin(y)^3", "a power of a product with a power");
     t.expect(std::abs(at(Expr::power(Expr::power(x, n(1, 3)), n(2, 1)), 8.0) - 4.0) < 1e-12, "(x^(1/3))^2");
     t.expect(std::abs(at(Expr::power(Expr::power(x, n(2, 1)), n(1, 2)), -1.5) - 1.5) < 1e-12, "(x^2)^(1/2) is not x");
     t.expect(std::abs(at(e("atan(tan(x))"), 3.0) - (3.0 - std::numbers::pi)) < 1e-12, "atan(tan(x)) is not x");

@@ -44,7 +44,7 @@ auto heat(TestContext& t) -> void {
     const auto tail = g_normal_tail(0.0, range).value();
     t.expect(std::abs(tail.largest - 2.0 / 3) < 1e-15 && std::abs(tail.smallest - 1.0 / 3) < 1e-15, "a tail");
     t.expect(g_function(2.0, range) == 1.0 && g_function(-2.0, range) == -0.25, "G");
-    t.expect(!g_function(1.0, {.lower = 2.0, .upper = 1.0}) && !g_normal_tail(0.0, {.lower = 0.0, .upper = 1.0}) && !solve_g_heat({}, range, 1.0, 0.0, {}), "arguments");
+    t.expect(!g_function(1.0, {.lower = 2.0, .upper = 1.0}) && !g_normal_tail(0.0, {.lower = 0.0, .upper = 1.0}) && !solve_g_heat({}, range, 1.0, 0.0, {}) && !solve_g_heat([](double x) { return x; }, range, 1.0, 0.0, {.points = 1003}), "arguments");
 }
 auto formula(TestContext& t) -> void {
     const auto d = g_ito_formula(parse("t*x^3").value()).value();

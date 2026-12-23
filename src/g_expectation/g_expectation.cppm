@@ -43,7 +43,7 @@ struct GHeatValue {
 };
 // u(t, x) for the G-heat equation from f, by an explicit monotone scheme on x +- width deviations, with `points` places and
 // with twice as many, and one step of extrapolation. Beyond the ends f is continued by lines; f should not grow faster than
-// a polynomial. points = 11 .. 2001, width = 2 .. 40, t > 0. undefined_value when f is not finite.
+// a polynomial. points = 11 .. 1001, width = 2 .. 40, t > 0. undefined_value when f is not finite.
 struct GHeatGrid {
     std::size_t points = 201;
     double width = 8.0;

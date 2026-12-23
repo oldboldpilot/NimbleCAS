@@ -49,7 +49,8 @@ auto keeps_values(const Expr& e) -> fuzz::Verdict {
     if (!form) {
         return fuzz::pass();
     }
-    for (const auto& [x, y] : std::vector<std::pair<double, double>>{{0.7, 0.4}, {-0.6, 1.3}, {1.9, -0.8}}) {
+    // No small fractions, which may be a singular point that rounding hides on one side only.
+    for (const auto& [x, y] : std::vector<std::pair<double, double>>{{0.70317, 0.40139}, {-0.60271, 1.30193}, {1.90457, -0.80213}}) {
         const std::unordered_map<std::string, double> at{{"x", x}, {"y", y}};
         const auto before = eval_double(e, at);
         const auto after = eval_double(*form, at);

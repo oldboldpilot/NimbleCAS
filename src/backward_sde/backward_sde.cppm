@@ -84,7 +84,7 @@ struct BackwardGrid {
 // cubic interpolation on a grid of x around the start. Runs with a half and a quarter of the step, twice the points and a wider grid give the
 // extrapolated value and the error estimates. Outside the grid the solution is continued by a line.
 // domain_error for a horizon that is not positive, an option out of range or an empty function; undefined_value when a
-// function or the solution is not finite.
+// function or the solution is not finite; not_implemented for steps * points above 10^7.
 [[nodiscard]] auto solve_backward_grid(const BackwardProblem& problem, const BackwardGrid& grid) -> Result<BackwardValue>;
 
 struct BackwardSample {

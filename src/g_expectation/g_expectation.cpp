@@ -133,7 +133,7 @@ auto g_normal_tail(double c, const VarianceRange& variance) -> Result<Probabilit
 
 auto solve_g_heat(const std::function<double(double)>& f, const VarianceRange& variance, double t, double x, const GHeatGrid& grid) -> Result<GHeatValue> {
     return check(variance).and_then([&]() -> Result<GHeatValue> {
-        if (!f || !(t > 0.0) || !std::isfinite(t) || !std::isfinite(x) || grid.points < 11 || grid.points > 2001 || !(grid.width >= 2.0 && grid.width <= 40.0)) {
+        if (!f || !(t > 0.0) || !std::isfinite(t) || !std::isfinite(x) || grid.points < 11 || grid.points > 1001 || !(grid.width >= 2.0 && grid.width <= 40.0)) {
             return make_error<GHeatValue>(MathError::domain_error);
         }
         const double half_width = grid.width * std::sqrt(variance.upper * t);

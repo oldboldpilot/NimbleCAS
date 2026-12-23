@@ -63,6 +63,7 @@ auto refusals(TestContext& t) -> void {
                       .terminal = [](double x) { return x > 0.5 ? std::numeric_limits<double>::infinity() : x; }, .start = 0.0, .horizon = 1.0};
     auto rng = Rng::seeded(1);
     t.expect(solve_backward_grid(p, {.points = 3}).error_or(MathError::overflow) == MathError::domain_error, "three points");
+    t.expect(solve_backward_grid(p, {.steps = 10000, .points = 1001}).error_or(MathError::overflow) == MathError::not_implemented, "too large a grid");
     t.expect(solve_backward_grid(p, {}).error_or(MathError::overflow) == MathError::undefined_value, "a terminal value that is not finite");
     p.horizon = 0.0;
     t.expect(!solve_backward_grid(p, {}) && !solve_backward_regression(p, {}, rng), "no time");

@@ -204,6 +204,9 @@ auto solve_backward_grid(const BackwardProblem& problem, const BackwardGrid& gri
     if (!valid(problem) || grid.steps == 0 || grid.steps > 10000 || grid.points < 5 || grid.points > 100000 || !(grid.width >= 1.0 && grid.width <= 100.0)) {
         return make_error<BackwardValue>(MathError::domain_error);
     }
+    if (grid.steps * grid.points > 10000000) {
+        return make_error<BackwardValue>(MathError::not_implemented);
+    }
     const double noise = std::abs(problem.noise(0.0, problem.start));
     const double drift = std::abs(problem.drift(0.0, problem.start));
     const double reach = std::max(grid.width * noise * std::sqrt(problem.horizon) + drift * problem.horizon, 1e-3 * (1.0 + std::abs(problem.start)));
