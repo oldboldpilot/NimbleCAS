@@ -242,5 +242,19 @@ auto main() -> int {
                                std::unexpected(nimblecas::MathError::domain_error),
                            "serials outside the calendar");
               })
+        .test("actual/actual by ISDA and by ICMA",
+              [](TestContext& t) {
+                  // ISDA's own example: semi-annual, 1 November 2003 to 1 May 2004.
+                  const Date from = Date::of(2003, 11, 1).value();
+                  const Date to = Date::of(2004, 5, 1).value();
+                  t.expect(year_fraction(from, to, DayCount::actual_actual_isda) ==
+                               q("61/365").add(q("121/366")),
+                           "ISDA splits at the year end");
+                  t.expect(actual_actual_icma(from, to, from, to, 2) == q("1/2"),
+                           "ICMA counts the coupon period as half a year");
+                  t.expect(actual_actual_icma(from, to, to, from, 2) ==
+                               std::unexpected(nimblecas::MathError::domain_error),
+                           "a backward period");
+              })
         .run();
 }

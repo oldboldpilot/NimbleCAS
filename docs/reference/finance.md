@@ -78,7 +78,7 @@ arithmetic.
 | Type | Definition |
 | :--- | :--- |
 | `PaymentTiming` | `enum class { end = 0, begin = 1 }` — end-of-period (ordinary annuity, "type 0") or start-of-period (annuity due, "type 1"). |
-| `DayCount` | `enum class { thirty_360, actual_actual, actual_360, actual_365, thirty_360e }` — the five standard day-count bases 0–4. Year fractions are **exact rationals** because calendar dates are integers; only a subsequent `(1+y)^t` with fractional `t` is numerical. `actual_actual` uses the act/act(ISDA) `(days·4)/1461` convention to stay exact and monotone. |
+| `DayCount` | `enum class { thirty_360, actual_actual_isda, actual_360, actual_365, thirty_360e }` — the five standard day-count bases 0–4. Year fractions are **exact rationals** because calendar dates are integers; only a subsequent `(1+y)^t` with fractional `t` is numerical. `actual_actual_isda` puts the days of leap years over 366 and the others over 365; `actual_actual_icma(start, end, period_start, period_end, frequency)` is the ICMA rule within one coupon period. |
 
 ### `Date` — a serial-day calendar date
 
