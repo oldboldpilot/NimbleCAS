@@ -2110,6 +2110,21 @@ target_link_libraries(nimblecas_symint
          nimblecas_core std_module
   PRIVATE nimblecas_roots nimblecas_bigratpoly nimblecas_bigrational nimblecas_bigint)
 
+# ---- nimblecas.risch : transcendental and special-function integration, verified by differentiation ----
+add_library(nimblecas_risch ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_risch PUBLIC
+  FILE_SET CXX_MODULES FILES src/risch/risch.cppm)
+target_sources(nimblecas_risch PRIVATE src/risch/risch.cpp)
+target_link_libraries(nimblecas_risch
+  PUBLIC nimblecas_core nimblecas_symbolic std_module
+  PRIVATE nimblecas_simplify nimblecas_diff nimblecas_expr_operators nimblecas_symint
+          nimblecas_rewrite nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly)
+add_executable(risch_tests tests/risch_tests.cpp)
+target_link_libraries(risch_tests
+  PRIVATE nimblecas_risch nimblecas_symint nimblecas_diff nimblecas_expr_operators nimblecas_expr_points nimblecas_simplify
+          nimblecas_symbolic nimblecas_reader nimblecas_evalnum nimblecas_core nimblecas_testing std_module)
+add_test(NAME risch_tests COMMAND risch_tests)
+
 # ---- nimblecas.kronprod : Kronecker/direct/Hadamard products, vec/unvec (§7.2) ----
 add_library(nimblecas_kronprod ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_kronprod PUBLIC
@@ -3893,6 +3908,7 @@ function(nimblecas_add_fuzz module)
   add_test(NAME ${module}_fuzz COMMAND ${module}_fuzz)
   set_tests_properties(${module}_fuzz PROPERTIES LABELS fuzz TIMEOUT 300)
 endfunction()
+nimblecas_add_fuzz(risch nimblecas_symint nimblecas_diff nimblecas_expr_operators nimblecas_simplify nimblecas_symbolic nimblecas_evalnum nimblecas_fuzz_exact)
 nimblecas_add_fuzz(rewrite nimblecas_expr_operators nimblecas_symbolic nimblecas_bigrational nimblecas_bigint nimblecas_evalnum nimblecas_complex_expressions nimblecas_fuzz_exact)
 nimblecas_add_fuzz(mvresultant nimblecas_mvpoly nimblecas_bigrational nimblecas_bigint nimblecas_bigratpoly nimblecas_bigresultant nimblecas_bigmatrix)
 nimblecas_add_fuzz(core)

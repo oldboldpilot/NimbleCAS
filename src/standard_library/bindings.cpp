@@ -211,6 +211,7 @@ auto bind_regression(Library& library) -> void;
 auto bind_resultant(Library& library) -> void;
 auto bind_rewrite(Library& library) -> void;
 auto bind_riemann_theta(Library& library) -> void;
+auto bind_risch(Library& library) -> void;
 auto bind_riskextra(Library& library) -> void;
 auto bind_rng(Library& library) -> void;
 auto bind_roots(Library& library) -> void;
@@ -476,6 +477,7 @@ auto bind_all(Library& library) -> void {
     bind_resultant(library);
     bind_rewrite(library);
     bind_riemann_theta(library);
+    bind_risch(library);
     bind_riskextra(library);
     bind_rng(library);
     bind_roots(library);
