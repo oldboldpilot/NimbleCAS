@@ -722,7 +722,7 @@ auto Octonion::multiply(const Octonion& o) const -> Octonion {
     const std::vector<BigRational> gammas(3, BigRational::from_int(-1));
     std::array<BigRational, 8> c;
     // Three gammas and eight coefficients are always accepted.
-    std::ignore = doubling_product(gammas, {c_.begin(), c_.end()}, {o.c_.begin(), o.c_.end()}).transform([&](const std::vector<BigRational>& z) {
+    std::ignore = doubling_product(gammas, std::vector<BigRational>(c_.begin(), c_.end()), std::vector<BigRational>(o.c_.begin(), o.c_.end())).transform([&](const std::vector<BigRational>& z) {
         std::ranges::copy(z, c.begin());
         return true;
     });

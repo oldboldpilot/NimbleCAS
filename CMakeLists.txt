@@ -5487,6 +5487,19 @@ target_link_libraries(graph_spectra_tests
   PRIVATE nimblecas_graph_spectra nimblecas_named_graphs nimblecas_graph_operations nimblecas_graph nimblecas_bigint nimblecas_bigrational nimblecas_core nimblecas_testing std_module)
 add_test(NAME graph_spectra_tests COMMAND graph_spectra_tests)
 nimblecas_add_fuzz(graph_spectra nimblecas_fuzz_graphs nimblecas_graph_operations nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint nimblecas_bigrational)
+# ---- nimblecas.graph_widths : tree and path decompositions, bounds for the clique width ----
+add_library(nimblecas_graph_widths ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph_widths PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph_widths/graph_widths.cppm)
+target_sources(nimblecas_graph_widths PRIVATE src/graph_widths/graph_widths.cpp)
+target_link_libraries(nimblecas_graph_widths
+  PUBLIC nimblecas_graph nimblecas_core std_module
+  PRIVATE nimblecas_bitset)
+add_executable(graph_widths_tests tests/graph_widths_tests.cpp)
+target_link_libraries(graph_widths_tests
+  PRIVATE nimblecas_graph_widths nimblecas_named_graphs nimblecas_graph nimblecas_core nimblecas_testing std_module)
+add_test(NAME graph_widths_tests COMMAND graph_widths_tests)
+nimblecas_add_fuzz(graph_widths nimblecas_fuzz_graphs nimblecas_graph_algorithms nimblecas_graph_operations nimblecas_graph)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
