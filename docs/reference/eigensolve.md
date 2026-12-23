@@ -72,7 +72,9 @@ matrix this needs `mass_solve`).
   `options.subspace`).
 - Eigenvalues of a non-normal matrix can be far more sensitive than the residual suggests. Use the
   pseudospectra to judge.
-- `winding_count` samples the contour; it is not a proof, and so `contour_eigen` does not claim
+- The relative accuracy of a small singular value from `jacobi_svd` is limited by the condition number of
+  the matrix with its columns scaled to length 1, not by that of the matrix.
+- `winding_count` samples the contour at unequal steps, twice; it is not a proof, and so `contour_eigen` does not claim
   completeness. An eigenvalue on or very near the circle makes both fail.
 - In `polynomial_eigen` a multiple infinite eigenvalue can appear as very large finite ones.
 - Pseudospectral abscissa and radius: at most 100 rows.

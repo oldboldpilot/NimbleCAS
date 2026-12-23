@@ -486,6 +486,11 @@ struct Jacobi {
         c = 1.0 / std::hypot(1.0, t);
         s = t * c * (apq / size);
     }
+    // The same for two columns with the norms np and nq and the cosine g / (np nq), from ratios
+    // only, so that columns of very different or very small norms lose nothing.
+    static auto of_columns(double np, ComplexDouble cosine, double nq) -> Jacobi {
+        return {np / nq, cosine, nq / np};
+    }
     auto apply(ComplexDouble& x, ComplexDouble& y) const -> void {  // the columns p and q
         const ComplexDouble a = x;
         x = c * a - std::conj(s) * y;
@@ -599,6 +604,23 @@ auto general_eigen(const DenseMatrix& a) -> Result<EigenSpectrum> {
     return out;
 }
 
+namespace {
+
+// x^* y / (nx ny), where nx and ny are the norms.
+auto cosine_of(std::span<const ComplexDouble> x, double nx, std::span<const ComplexDouble> y, double ny)
+    -> ComplexDouble {
+    if (nx > 1e-140 && ny > 1e-140) {
+        return dot(x, y) / nx / ny;
+    }
+    ComplexDouble sum{};  // the products alone could underflow
+    for (const auto [a, b] : std::views::zip(x, y)) {
+        sum += std::conj(a / nx) * (b / ny);
+    }
+    return sum;
+}
+
+}  // namespace
+
 auto jacobi_svd(const DenseMatrix& a) -> Result<Svd> {
     if (a.rows() == 0 || a.cols() == 0 || !finite(a) || std::min(a.rows(), a.cols()) > kMaxDenseSize) {
         return make_error<Svd>(MathError::domain_error);
@@ -622,7 +644,15 @@ auto jacobi_svd(const DenseMatrix& a) -> Result<Svd> {
     if (!std::isfinite(total) || total > 1e150) {
         return make_error<Svd>(MathError::overflow);
     }
-    const double floor = kEps * kEps * total;
+    // A power of 2 brings the largest column near 1. Columns below 1e-290 then have lost digits to
+    // the end of the range of double and are left as they are.
+    const int exponent = total > 0.0 ? std::ilogb(total) : 0;
+    for (auto& c : w) {
+        for (ComplexDouble& z : c) {
+            z = {std::scalbn(z.real(), -exponent), std::scalbn(z.imag(), -exponent)};
+        }
+    }
+    constexpr double floor = 1e-290;
     std::size_t sweep = 0;
     for (bool rotated = true; rotated; ++sweep) {
         if (sweep == 80) {
@@ -633,13 +663,17 @@ auto jacobi_svd(const DenseMatrix& a) -> Result<Svd> {
             for (std::size_t q = p + 1; q < n; ++q) {
                 const double np = norm2(w[p]);
                 const double nq = norm2(w[q]);
-                const ComplexDouble g = dot(w[p], w[q]);
-                if (np <= floor || nq <= floor || std::abs(g) <= 4.0 * kEps * np * nq ||
-                    std::abs(g) < std::numeric_limits<double>::min()) {
+                if (np <= floor || nq <= floor) {
+                    continue;
+                }
+                // The test is relative to these two columns only: a bound that depends on the rest
+                // of the matrix would leave its small singular values wrong.
+                const ComplexDouble cosine = cosine_of(w[p], np, w[q], nq);
+                if (std::abs(cosine) <= 4.0 * kEps) {
                     continue;
                 }
                 rotated = true;
-                const Jacobi rotation(np * np, g, nq * nq);
+                const Jacobi rotation = Jacobi::of_columns(np, cosine, nq);
                 for (auto&& [x, y] : std::views::zip(w[p], w[q])) {
                     rotation.apply(x, y);
                 }
@@ -659,7 +693,7 @@ auto jacobi_svd(const DenseMatrix& a) -> Result<Svd> {
     Svd out{.u = DenseMatrix(m, n), .values = {}, .v = DenseMatrix(n, n)};
     for (std::size_t j = 0; j < n; ++j) {
         const std::size_t from = order[j];
-        out.values.push_back(sizes[from]);
+        out.values.push_back(std::scalbn(sizes[from], exponent));
         for (std::size_t i = 0; i < m && sizes[from] > 0.0; ++i) {
             out.u(i, j) = w[from][i] / sizes[from];
         }
@@ -688,7 +722,9 @@ auto below(std::span<const double> d, std::span<const double> e, double x) -> st
         // b^2 / pivot, ordered so that it cannot overflow needlessly.
         pivot = d[i] - x - (b == 0.0 ? 0.0 : b * (b / pivot));
         if (pivot == 0.0) {
-            pivot = -std::max(kEps * kEps * std::abs(b), std::numeric_limits<double>::min());
+            // x is an eigenvalue of the leading block, which is not below x. The sign matters
+            // only where no later row couples to this one; otherwise the next pivot corrects it.
+            pivot = std::max(kEps * kEps * std::abs(b), std::numeric_limits<double>::min());
         }
         count += pivot < 0.0 ? 1 : 0;
         b = i < e.size() ? e[i] : 0.0;
