@@ -109,10 +109,11 @@ arithmetic, not the overflow-checked `int64`/`Rational` exact core.
 
 ## Worked examples
 
-The next block shows the other entry points and the error paths. Its `import` lines are left out, because the page starts with them.
+```cpp
+import nimblecas.svgplot;
+import nimblecas.core;
+using namespace nimblecas;
 
-```cpp
-```cpp
 // A tiny 100x100 canvas with a 10px margin: x in [0,2], y in [0,1] land on
 // integer pixel gridlines, so the mapping is exact and assertable.
 PlotOptions o;
