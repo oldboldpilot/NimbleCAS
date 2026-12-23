@@ -172,7 +172,7 @@ struct Motion {
 // velocities, more than 200 bodies, or a gravity that is not finite; a bushing, limit, friction or
 // contact that does not fit; a start beyond a plane or a limit. not_converged when the integration fails, or above max_impacts impacts.
 // not_implemented when the motion comes to rest on a plane or a limit, or when the impact law would
-// give the bodies energy (possible with friction off the line of the centre of mass).
+// give the bodies energy (friction, or contacts at several points at once, can do this).
 [[nodiscard]] auto simulate_mechanism(const Mechanism& mechanism, double end,
                                       const MotionOptions& options = {}) -> Checked<Motion>;
 

@@ -82,23 +82,20 @@ Errors are `MathError` values in a `Result`.
 
 ## Example
 
+Copied from `tests/combinatorial_classes_tests.cpp`, test `without labels`, with the helper `is` and the two lines that set up `z` and `t`:
+
 ```cpp
-import nimblecas.combinatorial_classes;
-using namespace nimblecas::classes;
+auto is(const Result<std::vector<BigInt>>& got, std::initializer_list<std::int64_t> want) -> bool {
+    return got && std::ranges::equal(*got, want, {}, {}, [](std::int64_t x) { return BigInt::from_i64(x); });
+}
 
 const auto z = Construction::atom();
 const auto t = Construction::name("T");
-
-auto partitions = count_objects(z.sequence().sizes(1).multiset(), 9).value();
-// sizes 0 to 9: 1, 1, 2, 3, 5, 7, 11, 15, 22, 30
-
-const std::vector<Equation> rooted{{.name = "T", .construction = z * t.multiset()}};
-auto trees = count_objects(rooted, 8).value();
-// sizes 0 to 8: 0, 1, 1, 2, 4, 9, 20, 48, 115
-
-auto bell = count_objects(z.multiset().sizes(1).multiset(), 6, Labels::with).value();
-// sizes 0 to 6: 1, 1, 2, 5, 15, 52, 203
+const auto partitions = z.sequence().sizes(1).multiset();
+c.expect(is(count_objects(partitions, 9), {1, 1, 2, 3, 5, 7, 11, 15, 22, 30}), "A000041, partitions");
 ```
+
+The sizes 0 to 9 of partitions are 1, 1, 2, 3, 5, 7, 11, 15, 22, 30, which is the test's check.
 
 ## See also
 
