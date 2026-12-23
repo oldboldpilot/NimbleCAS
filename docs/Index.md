@@ -139,6 +139,7 @@ The runtime and numeric chain (`core → simd → polynomial → {polyexpr, ratp
 | `nimblecas.probdist` | [probdist.md](reference/probdist.md) | Probability distribution catalog (§7.7): exact symbolic MGF/PGF, mean, variance, moments and cumulants (via symbolic differentiation) for the standard families, plus Markov/Chebyshev/Cantelli/Chernoff tail inequalities. |
 | `nimblecas.distributions` | [distributions.md](reference/distributions.md) | Numerical probability distributions: densities, both tails, quantiles, moments, variates and fits of 42 families. |
 | `nimblecas.random_variables` | [random_variables.md](reference/random_variables.md) | Expected values, conditioning, joint laws, functions and combinations of random variables, characteristic functions, large deviations. |
+| `nimblecas.processes` | [processes.md](reference/processes.md) | Stochastic processes: exact laws, derived quantities, simulated paths. |
 | `nimblecas.statinfer` | [statinfer.md](reference/statinfer.md) | Inferential statistics & regression (§7.7.5): exact-rational OLS / ridge / weighted least squares via the normal equations, R², coefficient covariance, and a linear-fractional method of moments. |
 | `nimblecas.hyptest` | [hyptest.md](reference/hyptest.md) | Hypothesis tests & MLE (§7.7): exact-rational χ²/F/ANOVA statistics and t²/z² exact squares (no fabricated p-values — critical-value comparison only), plus symbolic maximum-likelihood models (log-likelihood, score, Fisher information) and exact rational point estimates. |
 | `nimblecas.probmethod` | [probmethod.md](reference/probmethod.md) | The Probabilistic Method (§7.18, Alon–Spencer): non-constructive existence proofs — first-moment / union-bound / second-moment arguments, the Lovász Local Lemma (symmetric via a rigorous rational enclosure `e_lo < e < e_hi` for a sound 3-way verdict; asymmetric exact), and BigInt Ramsey lower bounds. Sound certificates only; honest `not_certified`/`indeterminate`. |
@@ -178,6 +179,8 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.metaheuristics` | [metaheuristics.md](reference/metaheuristics.md) | Randomized and local search: annealing, evolution, swarms, CMA-ES, tours by 2-opt, Or-opt and ants. |
 | `nimblecas.game_search` | [game_search.md](reference/game_search.md) | Game trees: minimax to proof-number search, Monte Carlo tree search, bandits, Gittins index, Sprague-Grundy values. |
 | `nimblecas.sorting` | [sorting.md](reference/sorting.md) | Internal and external sorting, selection, merging, sorting networks, inversions. |
+| `nimblecas.arithmetic_algorithms` | [arithmetic_algorithms.md](reference/arithmetic_algorithms.md) | Fast multiplication and division, radix conversion, unusual number systems, residues, Montgomery arithmetic, addition chains. |
+| `nimblecas.classic_algorithms` | [classic_algorithms.md](reference/classic_algorithms.md) | Trees and forests on indices, Huffman codes, storage allocation models, Josephus, perfect shuffles, cycle finding, magic and Latin squares. |
 | `nimblecas.string_search` | [string_search.md](reference/string_search.md) | Exact and approximate string matching, suffix structures, palindromes. |
 | `nimblecas.search_structures` | [search_structures.md](reference/search_structures.md) | Searching: balanced trees, tries, hash tables, Bloom filters, disjoint sets, priority queues. |
 | `nimblecas.tableaux` | [tableaux.md](reference/tableaux.md) | Hook lengths, Kostka numbers, the Robinson-Schensted-Knuth correspondence, jeu de taquin. |
@@ -273,6 +276,9 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.centre_manifold` | [centre_manifold.md](reference/centre_manifold.md) | Centre manifold reduction and Poincare-Birkhoff normal forms of polynomial fields and maps, exact and numeric. |
 | `nimblecas.discrete_maps` | [discrete_maps.md](reference/discrete_maps.md) | Classical maps, periodic points, rotation numbers, the order of Sharkovskii, subshifts of finite type, kneading theory. |
 | `nimblecas.chaos` | [chaos.md](reference/chaos.md) | Lyapunov spectra, Kaplan-Yorke, correlation and box counting dimensions, delay embedding, the 0-1 test. |
+| `nimblecas.conley_morse` | [conley_morse.md](reference/conley_morse.md) | Morse decomposition of a map on a box grid with rigorous outer bounds. |
+| `nimblecas.hamiltonian_systems` | [hamiltonian_systems.md](reference/hamiltonian_systems.md) | Symplectic integrators and Melnikov's function. |
+| `nimblecas.fractals` | [fractals.md](reference/fractals.md) | Similarity dimension and attractors of iterated function systems; Mandelbrot and Julia membership that answers only when proved. |
 | `nimblecas.powerseries` | [powerseries.md](reference/powerseries.md) | `Q[[x]]/(xᴺ)` truncated power series over `int64` `Rational`. |
 | `nimblecas.laurent` | [laurent.md](reference/laurent.md) | Truncated Laurent series over `Q` (§7): a finite principal part plus a truncated Taylor tail with order-tracked arithmetic; exact `valuation`/`residue`, series inversion, and rational-function expansion about a pole. |
 | `nimblecas.pade` | [pade.md](reference/pade.md) | Padé `[m/n]` rational approximant of a power series (exact-rational Toeplitz solve). |

@@ -258,6 +258,39 @@ coupled_momenta	auto coupled_momenta(const Rational& j1, const Rational& j2) -> 
 wigner_small_d	auto wigner_small_d(const Rational& j, const Rational& m_row, const Rational& m_column, double beta) -> Result<double>	d^j_{m' m}(beta) = <j m' | exp(-i beta J_y) | j m>. j up to 200; the absolute error is below 1e-11. domain_error for an angle that is not finite.
 wigner_big_d	auto wigner_big_d(const Rational& j, const Rational& m_row, const Rational& m_column, double alpha, double beta, double gamma) -> Result<std::complex<double>>	D^j_{m' m}(alpha, beta, gamma) = exp(-i m' alpha) d^j_{m' m}(beta) exp(-i m gamma).
 lande_factor	auto lande_factor(const Rational& l, const Rational& s, const Rational& j, const Rational& g_l, const Rational& g_s) -> Result<Rational>	The factor of Lande for J = L + S: orbital and spin factors g_l and g_s. domain_error for j = 0, or when l, s, j cannot couple. Exact.)text",
+R"text(arithmetic_algorithms	docs/reference/arithmetic_algorithms.md	Fast multiplication and division, radix conversion, unusual number systems, residues, Montgomery arithmetic, addition chains.
+karatsuba_multiply	auto karatsuba_multiply(const BigInt& a, const BigInt& b) -> BigInt	Karatsuba's method: O(n^1.585).
+transform_multiply	auto transform_multiply(const BigInt& a, const BigInt& b) -> BigInt	Number-theoretic transforms modulo three primes and the Chinese remainder theorem: O(n lg n). Factors with more than 2^22 words together are handed to Karatsuba's method.
+fast_multiply	auto fast_multiply(const BigInt& a, const BigInt& b) -> BigInt	The method that is fastest for the size.
+newton_divmod	auto newton_divmod(const BigInt& a, const BigInt& b) -> Result<std::pair<BigInt, BigInt>>	As BigInt::divmod, by Newton's iteration for the reciprocal of the divisor: a constant times the time of a multiplication. division_by_zero.
+fast_divmod	auto fast_divmod(const BigInt& a, const BigInt& b) -> Result<std::pair<BigInt, BigInt>>	The same by the method that is faster for the size.
+to_base	auto to_base(const BigInt& n, std::uint32_t base) -> Result<Digits>	The digits of a number that is not negative, without zeros at the top; none for 0. By halves, with the fast methods above. domain_error for a negative number or a base below 2.
+from_base	auto from_base(std::span<const std::uint32_t> digits, std::uint32_t base) -> Result<BigInt>	The inverse. domain_error for a digit that is not below the base.
+to_decimal	auto to_decimal(const BigInt& n) -> std::string	As BigInt::to_string and from_string, for long numbers.
+from_decimal	auto from_decimal(std::string_view text) -> Result<BigInt>	
+to_balanced	auto to_balanced(const BigInt& n, std::int64_t base = 3) -> Result<SignedDigits>	Digits from -(b-1)/2 to (b-1)/2 for an odd base b >= 3: every integer has one such form.
+to_negative_base	auto to_negative_base(const BigInt& n, std::int64_t b = 2) -> Result<SignedDigits>	Digits 0 to b-1 in the base -b, for 2 <= b <= 2^31: every integer has one such form, without a sign.
+nonadjacent_form	auto nonadjacent_form(const BigInt& n) -> SignedDigits	Digits -1, 0, 1 in base 2 with no two neighbours that are not 0, so as few of these as possible.
+evaluate_digits	auto evaluate_digits(std::span<const std::int64_t> digits, const BigInt& base) -> BigInt	The sum of digit[i] base^i, for any digits and any base.
+to_mixed_radix	auto to_mixed_radix(const BigInt& n, std::span<const BigInt> radices) -> Result<std::vector<BigInt>>	n = d0 + r0 (d1 + r1 (d2 + ...)) with 0 <= d[i] < r[i]. domain_error for a radix that is not positive, a negative n, or one that is not less than the product of the radices.
+from_mixed_radix	auto from_mixed_radix(std::span<const BigInt> digits, std::span<const BigInt> radices) -> Result<BigInt>	domain_error for lists of different lengths or a digit outside its range.
+to_factorial_base	auto to_factorial_base(const BigInt& n) -> Result<std::vector<std::uint64_t>>	n = d[0] 1! + d[1] 2! + ... with 0 <= d[i] <= i + 1, and no zero at the top. domain_error for a negative n.
+from_factorial_base	auto from_factorial_base(std::span<const std::uint64_t> digits) -> Result<BigInt>	
+to_fibonacci_base	auto to_fibonacci_base(const BigInt& n) -> Result<std::vector<std::size_t>>	The only descending indices k >= 2, no two of them neighbours, whose Fibonacci numbers F(k) add up to n (Zeckendorf). domain_error for a negative n.
+residues_of	auto residues_of(const BigInt& n, std::span<const BigInt> moduli) -> Result<std::vector<BigInt>>	The least residues that are not negative. domain_error for a modulus that is not positive.
+garner_digits	auto garner_digits(std::span<const BigInt> residues, std::span<const BigInt> moduli) -> Result<std::vector<BigInt>>	Garner's method: the digits, in the mixed radix of the moduli, of the only number below their product with these residues. They allow comparisons without long arithmetic. domain_error unless the moduli are positive and have no common factors in pairs, and the lists have the same length.
+Montgomery	class Montgomery	Multiplication modulo an odd m < 2^63 without division (Montgomery).
+Montgomery::make	static auto make(std::uint64_t m) -> Result<Montgomery>	
+Montgomery::modulus	auto modulus() const -> std::uint64_t	
+Montgomery::encode	auto encode(std::uint64_t x) const -> std::uint64_t	x 2^64 modulo m, for any x, and back.
+Montgomery::decode	auto decode(std::uint64_t x) const -> std::uint64_t	
+Montgomery::multiply	auto multiply(std::uint64_t x, std::uint64_t y) const -> std::uint64_t	The encoded product of two encoded numbers.
+Montgomery::power	auto power(std::uint64_t base, std::uint64_t exponent) const -> std::uint64_t	base^exponent modulo m, not encoded.
+is_addition_chain	auto is_addition_chain(std::span<const std::uint64_t> chain) -> bool	
+binary_chain	auto binary_chain(std::uint64_t n) -> Result<AdditionChain>	The binary method, with the bits from the top. domain_error for n = 0 in all of these.
+windowed_chain	auto windowed_chain(std::uint64_t n, unsigned bits) -> Result<AdditionChain>	With groups of up to `bits` bits that begin and end with a one, 1 <= bits <= 8. The odd powers up to the greatest one that is used come first.
+optimal_chain	auto optimal_chain(std::uint64_t n, std::size_t budget = 20000000) -> Result<AdditionChain>	A shortest chain, by iterative deepening over all chains. Exponential time: quick for n below some hundreds. not_converged after `budget` partial chains.
+power_by_chain	template <class T, class Multiply> auto power_by_chain(const T& x, std::span<const std::uint64_t> chain, Multiply multiply) -> Result<T>	x^n for the last number n of the chain, in any system with an associative product. domain_error if it is no addition chain.)text",
 R"text(astro_time	docs/reference/astro_time.md	Time scales (UTC with leap seconds, TAI, TT, TDB, UT1) and Julian dates, IAU 2006/2000B Earth orientation, sidereal time, geodetic, topocentric, ecliptic and galactic coordinates, low-precision ephemerides of the Sun, Moon and planets.
 JulianDate	struct JulianDate	A Julian date in two parts, whose sum is the date, so that a time of day keeps its digits.
 CalendarTime	struct CalendarTime	
@@ -429,7 +462,7 @@ student_credible_interval	auto student_credible_interval(const StudentDistributi
 R"text(bifurcation	docs/reference/bifurcation.md	Continuation of equilibria and periodic orbits, detection and location of bifurcations, normal form coefficients, branch switching, cusp and Bogdanov-Takens points.
 SymbolicSystem	struct SymbolicSystem	x' = f(x, p), or x -> f(x, p) for a map. The expressions may use the state and parameter names.
 to_string	auto to_string(BifurcationType type) -> std::string_view	
-NormalForm	struct NormalForm	The coefficients, with q and p right and left critical vectors, |q| = 1 and <p, q> = 1 (Kuznetsov, Elements of Applied Bifurcation Theory): fold a = <p, B(q,q)> / 2, b = <p, f_par> transcritical a = <p, B(q,q)>, b = the mixed term: (a s^2 / 2 + b s mu) on the manifold pitchfork a = the cubic coefficient, b = the mixed term: s' = b mu s + a s^3 hopf a = the first Lyapunov coefficient l1, frequency = omega flip a = the cubic coefficient c of s -> -s + c s^3 (positive is supercritical) neimark_sacker a = the real part d of the cubic coefficient, frequency = theta cusp a = the cubic coefficient bogdanov_takens a, b of u' = v, v' = beta1 + beta2 u + a u^2 + b u v
+NormalForm	struct NormalForm	The coefficients, with q and p right and left critical vectors, |q| = 1 and <p, q> = 1 (Kuznetsov, Elements of Applied Bifurcation Theory): fold a = <p, B(q,q)> / 2, b = <p, f_par> transcritical a = <p, B(q,q)>, b = the mixed term: (a s^2 / 2 + b s mu) on the manifold pitchfork a = the cubic coefficient, b = the mixed term: s' = b mu s + a s^3 hopf a = the first Lyapunov coefficient l1, frequency = omega flip a = the cubic coefficient c of s -> -s + c s^3 (positive is supercritical) neimark_sacker a = the real part d of the cubic coefficient, frequency = theta cusp a = the cubic coefficient bogdanov_takens a, b of u' = v, v' = beta1 + beta2 u + a u^2 + b u v bautin a = the second Lyapunov coefficient l2 = Re c2 / omega, where z' = i omega z + c1 z |z|^2 + c2 z |z|^4 and x = z q + conj(z q) + ..., |q| = 1
 analyze_bifurcation	auto analyze_bifurcation(const SymbolicSystem& system, std::span<const double> x, std::span<const double> parameters, std::size_t which, SystemKind kind = SystemKind::flow) -> Result<NormalForm>	The bifurcation at an equilibrium or fixed point, in the parameter with that index. domain_error if the point is not one, or no eigenvalue is critical there.
 ContinuationOptions	struct ContinuationOptions	
 BranchPoint	struct BranchPoint	
@@ -439,11 +472,14 @@ continue_equilibria	auto continue_equilibria(const SymbolicSystem& system, std::
 SwitchedPoint	struct SwitchedPoint	
 switch_branch	auto switch_branch(const SymbolicSystem& system, std::span<const double> x, std::span<const double> parameters, std::size_t which, double distance, SystemKind kind = SystemKind::flow) -> Result<std::vector<SwitchedPoint>>	At a transcritical or pitchfork point: equilibria at about `distance` from it on the branch that crosses (and not along the branch of steepest parameter change), one on each side.
 CodimensionTwo	struct CodimensionTwo	
-locate_codimension_two	auto locate_codimension_two(const SymbolicSystem& system, std::span<const double> x, std::span<const double> parameters, std::size_t first, std::size_t second, BifurcationType type) -> Result<CodimensionTwo>	Newton's method from a guess for a cusp or a Bogdanov-Takens point in the parameters `first` and `second`.
+locate_codimension_two	auto locate_codimension_two(const SymbolicSystem& system, std::span<const double> x, std::span<const double> parameters, std::size_t first, std::size_t second, BifurcationType type) -> Result<CodimensionTwo>	Newton's method from a guess for a cusp, Bogdanov-Takens or Bautin point in the parameters `first` and `second`.
 periodic_orbit_from_hopf	auto periodic_orbit_from_hopf(const SymbolicSystem& system, std::span<const double> x, std::span<const double> parameters, std::size_t which, double offset) -> Result<PeriodicOrbit>	The small periodic orbit born at the Hopf point (x, parameters), at the parameter value parameters[which] + offset. domain_error if the orbit is on the other side, or if the predicted amplitude exceeds 1 + |x|, where the local normal form says nothing.
 OrbitPoint	struct OrbitPoint	
 LocatedOrbitBifurcation	struct LocatedOrbitBifurcation	
 OrbitBranch	struct OrbitBranch	
+orbit_normal_form	auto orbit_normal_form(const SymbolicSystem& system, std::span<const double> point, double period, std::span<const double> parameters, std::size_t which, BifurcationType type) -> Result<NormalForm>	The normal form coefficients of a fold, flip or Neimark-Sacker point of a periodic orbit, from the Taylor expansion to third order of its Poincare map on the hyperplane normal to the field at `point`; parameters holds the value at the bifurcation. a and frequency are as for maps, in orthonormal coordinates of that hyperplane. domain_error unless the orbit closes to 1e-3 and has a multiplier within 1e-2 of the critical value; not_implemented for more than 6 states, or a multiplier above 10^6, where the expansion means nothing.
+DoubledOrbit	struct DoubledOrbit	
+switch_to_doubled_orbit	auto switch_to_doubled_orbit(const SymbolicSystem& system, std::span<const double> point, double period, std::span<const double> parameters, std::size_t which, double amplitude) -> Result<DoubledOrbit>	At a period doubling of the orbit (point, period): an orbit of about twice the period, `amplitude` away from `point` along the critical eigenvector. domain_error if |amplitude| exceeds 1 + |point|.
 continue_periodic_orbits	auto continue_periodic_orbits(const SymbolicSystem& system, std::span<const double> point, double period, std::span<const double> parameters, std::size_t which, const ContinuationOptions& options =	Follow a periodic orbit of the flow by shooting in (point, period, parameter).)text",
 R"text(bigalgnum	docs/reference/bigalgnum.md	`BigNumberField`/`BigAlgebraicNumber` — number-field arithmetic over `BigRational` (residues mod a minimal polynomial); the unbounded mirror of `algnum`.
 BigNumberField	class BigNumberField	BigNumberField — a simple algebraic extension Q(alpha) = Q[x]/(m(x)) over BigRational. Constructed from a minimal polynomial m of degree d >= 1 (a non-monic m is normalised to monic; a zero or constant m is rejected). Acts as the factory for its elements and carries the modulus their arithmetic reduces by.
@@ -576,6 +612,8 @@ BigInt	class BigInt	BigInt — an exact signed integer of unbounded magnitude (s
 BigInt::from_i64	static auto from_i64(std::int64_t v) -> BigInt	
 BigInt::from_u64	static auto from_u64(std::uint64_t v) -> BigInt	
 BigInt::from_string	static auto from_string(std::string_view s) -> Result<BigInt>	Parse an optionally signed decimal integer. Accepts a leading '+'/'-', then one or more decimal digits ("0" and "-0" both denote zero). Empty input or any non-digit character yields MathError::syntax_error.
+BigInt::limbs	auto limbs() const noexcept -> const std::vector<std::uint32_t>&	The magnitude in base 2^32, least significant limb first and without zeros at the top: for algorithms outside this class that work on the words. from_limbs is the inverse; it accepts zeros at the top, and gives 0 for no limbs whatever the sign.
+BigInt::from_limbs	static auto from_limbs(std::vector<std::uint32_t> limbs, bool negative = false) -> BigInt	
 BigInt::to_string	auto to_string() const -> std::string	Canonical decimal rendering: "-" only for negative values, "0" for zero, and no superfluous leading zeros.
 BigInt::is_zero	auto is_zero() const noexcept -> bool	
 BigInt::is_negative	auto is_negative() const noexcept -> bool	
@@ -754,8 +792,8 @@ TruthTable::variable	static auto variable(std::size_t variables, std::size_t i) 
 TruthTable::symmetric	static auto symmetric(std::size_t variables, std::span<const std::size_t> values) -> Result<TruthTable>	True where the number of true variables is one of the values (7.1.1).
 TruthTable::variables	auto variables() const -> std::size_t	
 TruthTable::points	auto points() const -> std::size_t	
-TruthTable::at	auto at(std::size_t point) const -> bool	The point must be less than points().
-TruthTable::set	auto set(std::size_t point, bool value) -> void	
+TruthTable::at	auto at(std::size_t point) const -> bool	False at a point that is not less than points().
+TruthTable::set	auto set(std::size_t point, bool value) -> bool	Returns whether there is such a point; if not, nothing changes.
 TruthTable::count	auto count() const -> std::size_t	
 TruthTable::to_string	auto to_string() const -> std::string	
 combine	auto combine(Operation op, const TruthTable& f, const TruthTable& g) -> Result<TruthTable>	domain_error when the numbers of variables differ.
@@ -772,7 +810,7 @@ is_krom	auto is_krom(const TruthTable& f) -> bool	Whether some conjunction of cl
 Threshold	struct Threshold	
 threshold_form	auto threshold_form(const TruthTable& f) -> Result<std::optional<Threshold>>	Integers such that f(x) is true exactly when the sum of the weights of the true variables is at least the threshold; empty if there are none. Exact, by linear programming. not_implemented above 8 variables; overflow if the exact fractions do not fit.
 HornClause	struct HornClause	
-least_model	auto least_model(std::size_t variables, std::span<const HornClause> clauses) -> Result<std::optional<std::vector<bool>>>	The model with the fewest true variables, which is contained in all others; empty if there is none. Linear time (7.1.1, Algorithm C). domain_error for a variable out of range.
+least_model	auto least_model(std::size_t variables, std::span<const HornClause> clauses) -> Result<std::optional<std::vector<bool>>>	The model with the fewest true variables, which is contained in all others; empty if there is none. Linear time (7.1.1, Algorithm C). domain_error for a variable out of range, overflow above 2^22 variables.
 Cube	struct Cube	The points x with x & care = value.
 covers	constexpr auto covers(const Cube& cube, std::size_t point) -> bool	
 table_of	auto table_of(std::size_t variables, std::span<const Cube> cubes) -> Result<TruthTable>	The function that is true on the cubes. domain_error for a cube with other variables or a value outside its care set.
@@ -784,7 +822,7 @@ evaluate	auto evaluate(const Chain& chain) -> Result<TruthTable>	domain_error if
 optimum_chain	auto optimum_chain(const TruthTable& f, std::size_t budget = 20000000) -> Result<Chain>	A chain with the fewest steps (7.1.2). Exhaustive search: quick up to three variables, or five steps. not_converged after `budget` partial chains; not_implemented above 6 variables.
 DiagramNode	struct DiagramNode	Reduced and ordered (7.1.4). Nodes 0 and 1 are the constants; the children of a node come before it, and the root is the last node of all, or a constant.
 Bdd	class Bdd	
-Bdd::constant	static auto constant(std::size_t variables, bool value) -> Bdd	
+Bdd::constant	static auto constant(std::size_t variables, bool value) -> Result<Bdd>	
 Bdd::variable	static auto variable(std::size_t variables, std::size_t i) -> Result<Bdd>	
 Bdd::from_table	static auto from_table(const TruthTable& f) -> Bdd	
 Bdd::variables	auto variables() const -> std::size_t	
@@ -806,9 +844,9 @@ Bdd::best_solution	auto best_solution(std::span<const std::int64_t> weights) con
 Bdd::to_table	auto to_table() const -> Result<TruthTable>	
 Bdd::reordered	auto reordered(std::span<const std::size_t> order) const -> Result<Bdd>	The same function in another order, by exchanges of neighbours. domain_error unless the order is a permutation of the variables; overflow above kMostNodes on the way.
 Bdd::sifted	auto sifted() const -> Bdd	Rudell's heuristic: each variable in turn moves to its best place. Never greater than before.
-Family	class Family	A family of subsets of 0, ..., n-1 as a zero-suppressed diagram: a node whose high child is 0 is left out. The elements are in natural order.
-Family::none	static auto none(std::size_t elements) -> Family	
-Family::all_subsets	static auto all_subsets(std::size_t elements) -> Family	
+Family	class Family	A family of subsets of 0, ..., n-1 as a zero-suppressed diagram: a node whose high child is 0 is left out. The elements are in natural order. Every operation answers overflow when it needs more than kMostNodes nodes on the way.
+Family::none	static auto none(std::size_t elements) -> Result<Family>	
+Family::all_subsets	static auto all_subsets(std::size_t elements) -> Result<Family>	
 Family::from_sets	static auto from_sets(std::size_t elements, std::span<const ElementSet> sets) -> Result<Family>	domain_error for an element out of range. Order and repetitions do not matter.
 Family::elements	auto elements() const -> std::size_t	
 Family::nodes	auto nodes() const -> std::span<const DiagramNode>	
@@ -825,9 +863,9 @@ Family::met	auto met(const Family& other) const -> Result<Family>
 Family::divided	auto divided(const Family& other) const -> Result<Family>	The sets a, disjoint from every b of the other family, with a | b in this one for every b. domain_error if the other family is empty.
 Family::not_containing	auto not_containing(const Family& other) const -> Result<Family>	The sets of this family that contain no set of the other one, or are contained in none.
 Family::not_within	auto not_within(const Family& other) const -> Result<Family>	
-Family::minimal	auto minimal() const -> Family	
-Family::maximal	auto maximal() const -> Family	
-Family::hitting_sets	auto hitting_sets() const -> Family	The minimal sets that meet every set of the family.
+Family::minimal	auto minimal() const -> Result<Family>	
+Family::maximal	auto maximal() const -> Result<Family>	
+Family::hitting_sets	auto hitting_sets() const -> Result<Family>	The minimal sets that meet every set of the family.
 magic_mask	auto magic_mask(std::size_t k) -> std::uint64_t	Mask k has the bits whose position has a 0 in place k: all ones for k > 5.
 ruler	auto ruler(std::uint64_t x) -> int	The number of times 2 divides x, by the magic masks; 64 for 0.
 sideways_sum	auto sideways_sum(std::uint64_t x) -> int	
@@ -979,6 +1017,66 @@ zero_one_test	auto zero_one_test(std::span<const double> series) -> Result<doubl
 R"text(cheigen	docs/reference/cheigen.md	Eigenvalues of complex matrices (§7.2) via the real 2n embedding: Hermitian → exact-real spectrum, skew-Hermitian → exact purely-imaginary via the `iM`-Hermitian reduction, general non-conjugate-closed → numeric; a conjugate-closed spectrum (unrecoverable from the embedding) → honest `not_implemented`.
 hermitian_eigenvalues	auto hermitian_eigenvalues(const ComplexMatrix& m, double tol = 1e-12, std::size_t max_iter = 1000) -> Result<std::vector<double>>	All (numeric) eigenvalues of a Hermitian complex matrix, returned REAL and ascending. The matrix is verified Hermitian on its EXACT Gaussian-rational entries first: a Hermitian matrix has an entirely real spectrum, so the result is std::vector<double> with no imaginary component at all. A NON-Hermitian matrix is rejected with domain_error (asking for the real Hermitian spectrum of a non-Hermitian matrix is a category error — use eigenvalues() instead). A non-square matrix is domain_error; a 0x0 matrix yields an empty vector. `tol` / `max_iter` are forwarded to nimblecas.numeigen; non-convergence surfaces as not_implemented. Eigenvalues are numeric approximations (see the honesty boundary).
 eigenvalues	auto eigenvalues(const ComplexMatrix& m, double tol = 1e-12, std::size_t max_iter = 1000) -> Result<std::vector<std::complex<double>>>	All (numeric) eigenvalues of a general complex matrix, as std::complex<double>. Dispatches on the exact structure for correctness and honesty: a Hermitian matrix returns a purely real spectrum (imaginary part exactly 0.0); a skew-Hermitian matrix returns a purely imaginary spectrum (real part exactly 0.0, via the exact iM-Hermitian reduction); every other matrix (unitary, normal, or wholly unstructured) is recovered from the real embedding by selecting the R-eigenvalues satisfying det(λI − M) ≈ 0. When that spectrum is closed under conjugation the embedding cannot distinguish M from M̄ — this INCLUDES every real matrix with complex-conjugate eigenvalues — and the function returns an honest MathError::not_implemented rather than a wrong multiset (use nimblecas.numeigen for real matrices). A non-square matrix is domain_error; a 0x0 matrix yields an empty vector. `tol` / `max_iter` are forwarded to nimblecas.numeigen; a non-converging block also surfaces as not_implemented, never a partial spectrum.)text",
+R"text(classic_algorithms	docs/reference/classic_algorithms.md	Trees and forests on indices, Huffman codes, storage allocation models, Josephus, perfect shuffles, cycle finding, magic and Latin squares.
+BinaryTree	struct BinaryTree	Nodes 0, ..., n-1 with links to their children. In the functions below links that do not form one tree with all the nodes are a domain_error. No function recurses, so the depth does not matter.
+BinaryTree::size	auto size() const -> std::size_t	
+is_tree	auto is_tree(const BinaryTree& tree) -> bool	
+preorder	auto preorder(const BinaryTree& tree) -> Result<Indices>	
+inorder	auto inorder(const BinaryTree& tree) -> Result<Indices>	
+postorder	auto postorder(const BinaryTree& tree) -> Result<Indices>	
+level_order	auto level_order(const BinaryTree& tree) -> Result<Indices>	
+tree_from_orders	auto tree_from_orders(std::span<const Index> preorder, std::span<const Index> inorder) -> Result<BinaryTree>	The only tree with these orders. domain_error if there is none.
+same_shape	auto same_shape(const BinaryTree& a, const BinaryTree& b) -> Result<bool>	Whether there is a map of the nodes that keeps left and right: the same shape.
+ThreadedTree	class ThreadedTree	A tree in which each empty link leads to the neighbour in inorder, so that a walk needs no stack (2.3.1, Perlis and Thornton).
+ThreadedTree::from	static auto from(const BinaryTree& tree) -> Result<ThreadedTree>	
+ThreadedTree::size	auto size() const -> std::size_t	
+ThreadedTree::next	auto next(Index node) const -> Result<Link>	Empty at the ends. domain_error for a node that does not exist.
+ThreadedTree::previous	auto previous(Index node) const -> Result<Link>	
+ThreadedTree::first	auto first() const -> Link	
+ThreadedTree::insert_right	auto insert_right(Index node) -> Result<Index>	A new node, with the number size(), as the right or left child of a node; what was there becomes its child on the same side. In an empty tree it is the root, and `node` is not used.
+ThreadedTree::insert_left	auto insert_left(Index node) -> Result<Index>	
+ThreadedTree::to_tree	auto to_tree() const -> BinaryTree	
+Forest	struct Forest	
+to_binary_tree	auto to_binary_tree(const Forest& forest) -> Result<BinaryTree>	The natural correspondence: left is the first child, right the next sibling. Preorder is kept, and postorder of the forest is inorder of the tree. domain_error if it is no forest.
+to_forest	auto to_forest(const BinaryTree& tree) -> Result<Forest>	
+preorder	auto preorder(const Forest& forest) -> Result<Indices>	
+postorder	auto postorder(const Forest& forest) -> Result<Indices>	
+forest_isomorphism	auto forest_isomorphism(const Forest& a, const Forest& b) -> Result<std::optional<Indices>>	A map of the nodes of a on those of b that keeps roots and children, in any order; empty if there is none.
+free_tree_isomorphism	auto free_tree_isomorphism(std::size_t n, const Edges& a, const Edges& b) -> Result<std::optional<Indices>>	
+PrefixCode	struct PrefixCode	
+huffman_code	auto huffman_code(std::span<const std::uint64_t> weights, std::size_t radix = 2) -> Result<PrefixCode>	A prefix code of least cost for these weights. Words of the same length are in the order of their symbols, and shorter ones come first (canonical). A single symbol has the empty word. domain_error for no weights or a radix below 2, overflow if the cost does not fit.
+encode	auto encode(const PrefixCode& code, std::span<const Index> symbols) -> Result<Indices>	domain_error for a symbol out of range; for digits that are no sequence of words; and for a code that is not free of prefixes or has an empty word.
+decode	auto decode(const PrefixCode& code, std::span<const Index> digits) -> Result<Indices>	
+Block	struct Block	
+FitPool	class FitPool	
+FitPool::allocate	auto allocate(std::size_t size) -> Result<std::size_t>	The start of the block: from the first hole that is large enough; the first one behind the last allocation, and around; the smallest; or the greatest. domain_error for size 0, overflow if no hole is large enough.
+FitPool::release	auto release(std::size_t start) -> Result<void>	
+FitPool::holes	auto holes() const -> std::vector<Block>	
+FitPool::in_use	auto in_use() const -> std::size_t	
+FitPool::valid	auto valid() const -> bool	
+BuddyPool	class BuddyPool	Blocks of 2^k words at multiples of their size. A block that is released joins its buddy.
+BuddyPool::make	static auto make(std::size_t order) -> Result<BuddyPool>	2^order words. domain_error above order 40.
+BuddyPool::allocate	auto allocate(std::size_t size) -> Result<Block>	Rounds up to a power of two. The hole used is the lowest of the smallest that are large enough.
+BuddyPool::release	auto release(std::size_t start) -> Result<void>	
+BuddyPool::holes	auto holes() const -> std::vector<Block>	
+BuddyPool::in_use	auto in_use() const -> std::size_t	
+BuddyPool::valid	auto valid() const -> bool	
+josephus_order	auto josephus_order(std::size_t n, std::uint64_t m) -> Result<Indices>	The order in which each m-th of n people in a circle leaves it, numbered from 0 (1.3.2). O(n lg n). domain_error for m = 0, overflow for more than 2^26 people.
+josephus_survivor	auto josephus_survivor(std::uint64_t n, std::uint64_t m) -> Result<std::uint64_t>	The last one, in time O(m lg n) for small m and never more than O(n). domain_error for n = 0 or m = 0; overflow for n above 2^62; not_converged after 2^26 steps, which needs a large m.
+perfect_shuffle	auto perfect_shuffle(std::size_t cards, Shuffle kind) -> Result<Indices>	
+shuffle_order	auto shuffle_order(std::size_t cards, Shuffle kind) -> Result<std::uint64_t>	The number of shuffles that restore the deck, in time O(cards).
+shuffles_to_place	auto shuffles_to_place(std::size_t cards, std::size_t place) -> Result<std::vector<Shuffle>>	The shuffles that bring the top card to a place (Elmsley). domain_error unless place < cards.
+Cycle	struct Cycle	
+floyd_cycle	template <std::equality_comparable T, class F> auto floyd_cycle(const T& x, F f, std::uint64_t budget = 100000000) -> Result<Cycle>	The cycle of x, f(x), f(f(x)), ... in constant space (3.1). not_converged if `budget` evaluations are not enough. Floyd's method has two walkers of speeds 1 and 2.
+brent_cycle	template <std::equality_comparable T, class F> auto brent_cycle(const T& x, F f, std::uint64_t budget = 100000000) -> Result<Cycle>	Brent's keeps the value at the last power of two; it mostly needs fewer evaluations.
+magic_square	auto magic_square(std::size_t n) -> Result<Square>	The numbers 1 to n^2 with equal sums of rows, columns and both diagonals: the Siamese method for odd n, complements for multiples of 4, and Conway's method for the rest. domain_error for n = 2 and n = 0, overflow above 4000.
+is_magic_square	auto is_magic_square(const Square& square) -> bool	
+is_latin	auto is_latin(const Square& square) -> bool	Each number from 0 to n - 1 once in each row and column.
+are_orthogonal	auto are_orthogonal(const Square& a, const Square& b) -> Result<bool>	Whether every pair of numbers occurs in some cell. domain_error unless both are Latin and of the same size.
+orthogonal_latin_squares	auto orthogonal_latin_squares(std::size_t q) -> Result<std::vector<Square>>	q - 1 Latin squares, each two of them orthogonal, from the field of q elements. domain_error unless q is a prime power, overflow above 128.
+orthogonal_mate	auto orthogonal_mate(const Square& square, std::size_t budget = 10000000) -> Result<std::optional<Square>>	A square orthogonal to this one, from disjoint transversals (Parker), or none if none exists. not_converged after `budget` steps of the search; quick up to order 7. domain_error if the square is not Latin, overflow above order 64.
+floyd_cycle	template <std::equality_comparable T, class F> auto floyd_cycle(const T& x, F f, std::uint64_t budget) -> Result<Cycle>	
+brent_cycle	template <std::equality_comparable T, class F> auto brent_cycle(const T& x, F f, std::uint64_t budget) -> Result<Cycle>	)text",
 R"text(cmatrix	docs/reference/cmatrix.md	Dense matrices over the exact Gaussian rationals (`Complex` entries).
 ComplexMatrix	class ComplexMatrix	ComplexMatrix — a dense rows_ x cols_ grid of exact Complex entries. The default-constructed matrix is the empty 0x0 matrix (a valid, if degenerate, value). Every fallible operation returns Result; the only infallible observers are the accessors below. The API deliberately tracks the real Matrix so the two feel uniform.
 ComplexMatrix::from_rows	static auto from_rows(std::vector<std::vector<Complex>> rows) -> Result<ComplexMatrix>	Build from a list of rows. Every row must have the same length, otherwise the matrix is ragged and construction fails with domain_error. An empty list is also rejected with domain_error (a complex matrix always has at least one entry here).
@@ -1054,6 +1152,7 @@ R"text(combinatorial_generation	docs/reference/combinatorial_generation.md	Lazy 
 Sequence	template <Cursor C> class Sequence : public std::ranges::view_interface<Sequence<C>>	
 Sequence::begin	auto begin() const -> Iterator	
 Sequence::end	auto end() const -> std::default_sentinel_t	
+Sequence::first	auto first() const -> const std::optional<C>&	The cursor at the first object, if there is one.
 TupleCursor	class TupleCursor	
 TupleCursor::current	auto current() const -> const Object&	
 TupleCursor::advance	auto advance() -> bool	
@@ -1075,10 +1174,10 @@ PlainChangesCursor::advance	auto advance() -> bool
 HeapCursor	class HeapCursor	
 HeapCursor::current	auto current() const -> const Object&	
 HeapCursor::advance	auto advance() -> bool	
-permutations_of	auto permutations_of(std::size_t n) -> Sequence<ArrangementCursor>	The permutations of 0, ..., n-1 in lexicographic order.
+permutations_of	auto permutations_of(std::size_t n) -> Result<Sequence<ArrangementCursor>>	The permutations of 0, ..., n-1 in lexicographic order.
 multiset_permutations	auto multiset_permutations(Tuple items) -> Sequence<ArrangementCursor>	The different arrangements of the items, which may repeat, in lexicographic order.
-plain_changes	auto plain_changes(std::size_t n) -> Sequence<PlainChangesCursor>	By plain changes: each step exchanges two neighbours, and so does the step from the last permutation to the first (7.2.1.2, Algorithm P).
-heap_permutations	auto heap_permutations(std::size_t n) -> Sequence<HeapCursor>	Heap's method: each step exchanges two items.
+plain_changes	auto plain_changes(std::size_t n) -> Result<Sequence<PlainChangesCursor>>	By plain changes: each step exchanges two neighbours, and so does the step from the last permutation to the first (7.2.1.2, Algorithm P).
+heap_permutations	auto heap_permutations(std::size_t n) -> Result<Sequence<HeapCursor>>	Heap's method: each step exchanges two items.
 permutation_rank	auto permutation_rank(const Tuple& arrangement) -> Result<BigInt>	The number of arrangements before this one in lexicographic order.
 permutation_unrank	auto permutation_unrank(Tuple items, const BigInt& rank) -> Result<Tuple>	The arrangement of the items with that rank. domain_error if there is none.
 CombinationCursor	class CombinationCursor	
@@ -1087,10 +1186,10 @@ CombinationCursor::advance	auto advance() -> bool
 GrayCombinationCursor	class GrayCombinationCursor	
 GrayCombinationCursor::current	auto current() const -> const Object&	
 GrayCombinationCursor::advance	auto advance() -> bool	
-combinations_of	auto combinations_of(std::size_t n, std::size_t k) -> Sequence<CombinationCursor>	The k-element subsets of 0, ..., n-1 as ascending lists, in lexicographic order of the lists.
-revolving_door	auto revolving_door(std::size_t n, std::size_t k) -> Sequence<GrayCombinationCursor>	Each step puts one element in and takes one out; so does the step from the last to the first (7.2.1.3).
-homogeneous_combinations	auto homogeneous_combinations(std::size_t n, std::size_t k) -> Sequence<GrayCombinationCursor>	Homogeneous: in each step one element moves by one or two places, over no other element (Chase's order).
-combination_rank	auto combination_rank(std::size_t n, const Tuple& chosen) -> Result<BigInt>	The rank of an ascending list among those of its size in the order of combinations_of. domain_error unless it ascends and is below n.
+combinations_of	auto combinations_of(std::size_t n, std::size_t k) -> Result<Sequence<CombinationCursor>>	The k-element subsets of 0, ..., n-1 as ascending lists, in lexicographic order of the lists.
+revolving_door	auto revolving_door(std::size_t n, std::size_t k) -> Result<Sequence<GrayCombinationCursor>>	Each step puts one element in and takes one out; so does the step from the last to the first (7.2.1.3).
+homogeneous_combinations	auto homogeneous_combinations(std::size_t n, std::size_t k) -> Result<Sequence<GrayCombinationCursor>>	Homogeneous: in each step one element moves by one or two places, over no other element (Chase's order).
+combination_rank	auto combination_rank(std::size_t n, const Tuple& chosen) -> Result<BigInt>	The rank of an ascending list among those of its size in the order of combinations_of. domain_error unless it ascends and is below n; overflow for n of 2^63 or more. combination_unrank answers domain_error if there is no such rank, and overflow for n above 2^20 or when both k and n - k are above 2^15.
 combination_unrank	auto combination_unrank(std::size_t n, std::size_t k, const BigInt& rank) -> Result<Tuple>	
 CompositionCursor	class CompositionCursor	
 CompositionCursor::current	auto current() const -> const Object&	
@@ -1104,20 +1203,20 @@ PartitionCursor::advance	auto advance() -> bool
 FixedPartitionCursor	class FixedPartitionCursor	
 FixedPartitionCursor::current	auto current() const -> const Object&	
 FixedPartitionCursor::advance	auto advance() -> bool	
-compositions	auto compositions(std::size_t n) -> Sequence<CompositionCursor>	The ordered sums of positive parts, 2^(n-1) for n > 0, in lexicographic order.
-compositions_into	auto compositions_into(std::size_t n, std::size_t k) -> Sequence<FixedCompositionCursor>	Those with k parts, in lexicographic order.
-partitions	auto partitions(std::size_t n) -> Sequence<PartitionCursor>	The partitions of n with descending parts, from {n} down to {1, ..., 1} in lexicographic order.
-partitions_into	auto partitions_into(std::size_t n, std::size_t k) -> Sequence<FixedPartitionCursor>	Those with k parts, in colexicographic order (7.2.1.4, Algorithm H).
+compositions	auto compositions(std::size_t n) -> Result<Sequence<CompositionCursor>>	The ordered sums of positive parts, 2^(n-1) for n > 0, in lexicographic order.
+compositions_into	auto compositions_into(std::size_t n, std::size_t k) -> Result<Sequence<FixedCompositionCursor>>	Those with k parts, in lexicographic order.
+partitions	auto partitions(std::size_t n) -> Result<Sequence<PartitionCursor>>	The partitions of n with descending parts, from {n} down to {1, ..., 1} in lexicographic order.
+partitions_into	auto partitions_into(std::size_t n, std::size_t k) -> Result<Sequence<FixedPartitionCursor>>	Those with k parts, in colexicographic order (7.2.1.4, Algorithm H).
 SetPartitionCursor	class SetPartitionCursor	
 SetPartitionCursor::current	auto current() const -> const Object&	
 SetPartitionCursor::advance	auto advance() -> bool	
-set_partitions	auto set_partitions(std::size_t n) -> Sequence<SetPartitionCursor>	The partitions of the set 0, ..., n-1 as restricted growth strings, in lexicographic order: entry i is the block of i, and the blocks are numbered by their least elements (7.2.1.5).
+set_partitions	auto set_partitions(std::size_t n) -> Result<Sequence<SetPartitionCursor>>	The partitions of the set 0, ..., n-1 as restricted growth strings, in lexicographic order: entry i is the block of i, and the blocks are numbered by their least elements (7.2.1.5).
 blocks_of	auto blocks_of(const Tuple& growth) -> Result<std::vector<Tuple>>	The blocks of such a string. domain_error if an entry is above the number of blocks before it.
 ParenthesesCursor	class ParenthesesCursor	
 ParenthesesCursor::current	auto current() const -> const Object&	
 ParenthesesCursor::advance	auto advance() -> bool	
-nested_parentheses	auto nested_parentheses(std::size_t n) -> Sequence<ParenthesesCursor>	The balanced strings of n pairs, in lexicographic order with '(' before ')' (7.2.1.6).
-parentheses_rank	auto parentheses_rank(std::string_view text) -> Result<BigInt>	The place of a balanced string in that order, and the inverse. domain_error if not balanced, or if the rank is too large.
+nested_parentheses	auto nested_parentheses(std::size_t n) -> Result<Sequence<ParenthesesCursor>>	The balanced strings of n pairs, in lexicographic order with '(' before ')' (7.2.1.6).
+parentheses_rank	auto parentheses_rank(std::string_view text) -> Result<BigInt>	The place of a balanced string in that order, and the inverse. domain_error if not balanced, or if the rank is too large; overflow for a rank of more than 2^15 pairs.
 parentheses_unrank	auto parentheses_unrank(std::size_t n, const BigInt& rank) -> Result<std::string>	
 LinkedTree	struct LinkedTree	A binary tree on the nodes 0, ..., n-1 in preorder, so that the root is 0.
 tree_of_parentheses	auto tree_of_parentheses(std::string_view text) -> Result<LinkedTree>	"(" left ")" right for every tree. domain_error for a string that is not balanced.
@@ -1125,15 +1224,15 @@ parentheses_of_tree	auto parentheses_of_tree(const LinkedTree& tree) -> Result<s
 BinaryTreeCursor	class BinaryTreeCursor	
 BinaryTreeCursor::current	auto current() const -> const Object&	
 BinaryTreeCursor::advance	auto advance() -> bool	
-binary_trees	auto binary_trees(std::size_t n) -> Sequence<BinaryTreeCursor>	All binary trees with n nodes, in the order of their strings.
+binary_trees	auto binary_trees(std::size_t n) -> Result<Sequence<BinaryTreeCursor>>	All binary trees with n nodes, in the order of their strings.
 RootedTreeCursor	class RootedTreeCursor	
 RootedTreeCursor::current	auto current() const -> const Object&	
 RootedTreeCursor::advance	auto advance() -> bool	
 FreeTreeCursor	class FreeTreeCursor	
 FreeTreeCursor::current	auto current() const -> const Object&	
 FreeTreeCursor::advance	auto advance() -> bool	
-rooted_trees	auto rooted_trees(std::size_t n) -> Sequence<RootedTreeCursor>	The rooted trees with n nodes up to isomorphism, for n > 0, as the levels of the nodes in preorder: the root has level 0. Of the orders of the subtrees the lexicographically greatest one is given (Beyer and Hedetniemi).
-free_trees	auto free_trees(std::size_t n) -> Sequence<FreeTreeCursor>	The trees without a root up to isomorphism, each with a root at its centre (Wright, Richmond, Odlyzko and McKay).
+rooted_trees	auto rooted_trees(std::size_t n) -> Result<Sequence<RootedTreeCursor>>	The rooted trees with n nodes up to isomorphism, for n > 0, as the levels of the nodes in preorder: the root has level 0. Of the orders of the subtrees the lexicographically greatest one is given (Beyer and Hedetniemi).
+free_trees	auto free_trees(std::size_t n) -> Result<Sequence<FreeTreeCursor>>	The trees without a root up to isomorphism, each with a root at its centre (Wright, Richmond, Odlyzko and McKay).
 parents_of	auto parents_of(const Tuple& levels) -> Result<std::vector<std::optional<std::size_t>>>	The parent of each node but the root. domain_error unless the first level is 0, every other is positive, and none exceeds the one before it by more than 1.
 LyndonCursor	class LyndonCursor	
 LyndonCursor::current	auto current() const -> const Object&	
@@ -1141,12 +1240,12 @@ LyndonCursor::advance	auto advance() -> bool
 NecklaceCursor	class NecklaceCursor	
 NecklaceCursor::current	auto current() const -> const Object&	
 NecklaceCursor::advance	auto advance() -> bool	
-lyndon_words	auto lyndon_words(std::size_t m, std::size_t n) -> Sequence<LyndonCursor>	The words of length 1 to n over 0, ..., m-1 that are less than all their proper suffixes, in lexicographic order (Duval).
-necklaces	auto necklaces(std::size_t m, std::size_t n) -> Sequence<NecklaceCursor>	The words of length n that are least among their rotations, in lexicographic order.
+lyndon_words	auto lyndon_words(std::size_t m, std::size_t n) -> Result<Sequence<LyndonCursor>>	The words of length 1 to n over 0, ..., m-1 that are less than all their proper suffixes, in lexicographic order (Duval).
+necklaces	auto necklaces(std::size_t m, std::size_t n) -> Result<Sequence<NecklaceCursor>>	The words of length n that are least among their rotations, in lexicographic order.
 LangfordCursor	class LangfordCursor	
 LangfordCursor::current	auto current() const -> const Object&	
 LangfordCursor::advance	auto advance() -> bool	
-langford_pairings	auto langford_pairings(std::size_t n) -> Sequence<LangfordCursor>	The rows of 1, 1, ..., n, n with k numbers between the two k's, in lexicographic order; a row and its reversal both count. There are some for n = 0, 3 modulo 4 only; for the others the answer is empty at once. A step is a search that can take exponential time in n.)text",
+langford_pairings	auto langford_pairings(std::size_t n) -> Result<Sequence<LangfordCursor>>	The rows of 1, 1, ..., n, n with k numbers between the two k's, in lexicographic order; a row and its reversal both count. There are some for n = 0, 3 modulo 4 only; for the others the answer is empty at once. A step is a search that takes exponential time in n: overflow above 16.)text",
 R"text(combinatorics	docs/reference/combinatorics.md	Overflow-checked `int64` counting — factorial, binomial, permutations, Catalan, Fibonacci, Stirling numbers — plus exact-`Rational` Bernoulli numbers (Akiyama–Tanigawa, `B_1 = -1/2`).
 factorial	auto factorial(std::int64_t n) -> Result<std::int64_t>	n! for n >= 0. Fails with domain_error for n < 0 and overflow for n > 20 (21! exceeds INT64_MAX).
 binomial	auto binomial(std::int64_t n, std::int64_t k) -> Result<std::int64_t>	The binomial coefficient C(n, k) = n! / (k! (n-k)!). Returns 0 when k < 0 or k > n (the conventional empty count); fails with domain_error for n < 0 and overflow if the exact value exceeds INT64_MAX. Uses the multiplicative formula with a division after every multiplication, so the running value never exceeds the final answer.
@@ -1191,6 +1290,12 @@ parallel_basis_pursuit_batch	auto parallel_basis_pursuit_batch(const std::vector
 recover_batch_shard	auto recover_batch_shard(std::span<const double> A, std::size_t rows, std::size_t cols, std::span<const std::vector<double>> measurements, std::size_t shard_index, std::size_t num_shards, std::size_t sparsity, double tol = 1e-9, std::size_t grain = 1) -> Result<std::vector<Result<std::vector<double>>>>	
 basis_pursuit_batch_shard	auto basis_pursuit_batch_shard(const std::vector<std::vector<Rational>>& A, std::span<const std::vector<Rational>> measurements, std::size_t shard_index, std::size_t num_shards, std::size_t grain = 1) -> Result<std::vector<Result<std::vector<Rational>>>>	
 concat_shards	template <typename T> auto concat_shards(std::size_t total, std::size_t num_shards, std::vector<std::vector<Result<std::vector<T>>>> shards) -> Result<std::vector<Result<std::vector<T>>>>	Reassemble `num_shards` shard outputs (as produced by *_batch_shard, i.e. shard s is the ascending subsequence of indices i with i % num_shards == s) back into the full `total`-length batch in ORIGINAL input order: out[i] = shards[i % num_shards] at its (i / num_shards)-th position. This is the DRIVER-side reduction; it is a pure, deterministic gather with NO recomputation, so out == the whole-batch result == the serial result. domain_error if num_shards == 0, shards.size() != num_shards, or any shard's length disagrees with the count of indices assigned to it.)text",
+R"text(conley_morse	docs/reference/conley_morse.md	Morse decomposition of a map on a box grid with rigorous outer bounds.
+logistic_enclosure	auto logistic_enclosure(double r) -> BoxEnclosure	Enclosures of r x (1 - x), r >= 0, and of the Henon map (1 - a x^2 + y, b x), rounded outwards.
+henon_enclosure	auto henon_enclosure(double a, double b) -> BoxEnclosure	
+MorseSet	struct MorseSet	
+MorseDecomposition	struct MorseDecomposition	
+morse_decomposition	auto morse_decomposition(const BoxEnclosure& map, std::span<const double> low, std::span<const double> high, std::span<const std::size_t> divisions) -> Result<MorseDecomposition>	The domain [low, high] cut into `divisions` pieces along each axis.)text",
 R"text(connecting_orbits	docs/reference/connecting_orbits.md	Homoclinic and heteroclinic orbits of a flow and the parameter values at which they exist, by multiple shooting.
 ConnectionGuess	struct ConnectionGuess	Points at equal times along the orbit, with the whole time and guesses of the two equilibria.
 ConnectingOrbit	struct ConnectingOrbit	
@@ -2261,6 +2366,14 @@ hodge_star	auto hodge_star(const DifferentialForm& w, const std::vector<std::vec
 interior_product	auto interior_product(const DifferentialForm& w, const std::vector<Expr>& field) -> Result<DifferentialForm>	Interior product (contraction) ι_V with a vector field V = (V^0, ..., V^{n-1}), lowering a p-form to a (p-1)-form. A 0-form contracts to the zero scalar. Requires field.size() == n (else domain_error).
 is_closed	auto is_closed(const DifferentialForm& w) -> Result<bool>	True iff d w == 0 (sound and total).
 is_exact	auto is_exact(const DifferentialForm& w) -> Result<bool>	Sound but partial (see file header): Ok(true) only for the zero form, otherwise MathError::not_implemented. Never returns a possibly-wrong verdict.)text",
+R"text(fractals	docs/reference/fractals.md	Similarity dimension and attractors of iterated function systems; Mandelbrot and Julia membership that answers only when proved.
+SimilarityDimension	struct SimilarityDimension	
+similarity_dimension	auto similarity_dimension(std::span<const double> ratios) -> Result<SimilarityDimension>	Moran's equation for contraction ratios in (0, 1), at most 4096 of them. The root is the Hausdorff dimension of the attractor only when the maps are similarities satisfying the open set condition, which is not checked. The bounds assume std::pow is within 2 units in the last place.
+AffineMap2d	struct AffineMap2d	
+ifs_attractor	auto ifs_attractor(std::span<const AffineMap2d> maps, std::size_t count, std::uint64_t seed) -> Result<std::vector<std::array<double, 2>>>	The random iteration ("chaos game"): `count` points after 100 discarded ones, from the origin, each step applying a map chosen with equal probability. The same seed gives the same points.
+Membership	struct Membership	
+mandelbrot_membership	auto mandelbrot_membership(double re, double im, std::size_t max_iterations) -> Result<Membership>	c = re + i im against the Mandelbrot set. Inside is proved only for the main cardioid and the disc of period two; outside by an orbit that leaves |z| <= max(2, |c|), with the rounding errors carried along. At most 10^7 iterations.
+julia_membership	auto julia_membership(double c_re, double c_im, double z_re, double z_im, std::size_t max_iterations) -> Result<Membership>	z against the filled Julia set of z^2 + c. Outside as above; inside only when |c| <= 1/4 and the orbit enters the disc of radius (1 + sqrt(1 - 4 |c|)) / 2, which the map sends into itself.)text",
 R"text(fractional	docs/reference/fractional.md	Mittag-Leffler function, exact fractional power rule, discretised Riemann-Liouville, Caputo and Grunwald-Letnikov operators, fractional initial value problems.
 MittagLefflerOrder	struct MittagLefflerOrder	E_{alpha,beta}(x) = sum_k x^k / Gamma(alpha k + beta).
 MittagLefflerValue	struct MittagLefflerValue	A value and an estimate of its absolute error.
@@ -2562,7 +2675,29 @@ minimum_dominating_set	auto minimum_dominating_set(const Graph& g, std::uint64_t
 minimum_feedback_vertex_set	auto minimum_feedback_vertex_set(const Graph& g, std::uint64_t node_budget = kDefaultNodeBudget) -> Result<VertexSubset>	The fewest vertices whose removal leaves no cycle, directed or undirected.
 WeightedMatching	struct WeightedMatching	
 maximum_weight_matching	auto maximum_weight_matching(const Graph& g, bool largest = false) -> Result<WeightedMatching>	A matching of greatest weight; of those of greatest size first if `largest`. Any graph; loops never match. Exact by dynamic programming over vertex sets: not_implemented if a component has more than 20 vertices.
-chinese_postman	auto chinese_postman(const Graph& g) -> Result<GraphRoute>	A shortest closed walk that uses every edge at least once (Kwan, Edmonds and Johnson); each edge in the direction of a directed graph. domain_error for a negative weight, edges that are not connected, or a directed graph that is not strongly connected; not_implemented above 20 vertices of odd degree in an undirected graph; overflow if the length exceeds int64.)text",
+chinese_postman	auto chinese_postman(const Graph& g) -> Result<GraphRoute>	A shortest closed walk that uses every edge at least once (Kwan, Edmonds and Johnson); each edge in the direction of a directed graph. domain_error for a negative weight, edges that are not connected, or a directed graph that is not strongly connected; not_implemented above 20 vertices of odd degree in an undirected graph; overflow if the length exceeds int64.
+complement_graph	auto complement_graph(const Graph& g) -> Result<Graph>	The pairs of different vertices that are not joined; loops and parallel edges are ignored. not_implemented above 4096 vertices.
+line_graph	auto line_graph(const Graph& g) -> Result<Graph>	The vertices are the edges of g, joined if they share an end; if g is directed, from each edge to those that start where it ends.
+graph_product	auto graph_product(const Graph& g, const Graph& h, GraphProduct kind) -> Result<Graph>	Loops and parallel edges are ignored. domain_error if one graph is directed and one is not.
+hypercube_graph	auto hypercube_graph(std::size_t dimension) -> Result<Graph>	Numbers below 2^dimension, joined if they differ in one bit. dimension <= 16.
+kneser_graph	auto kneser_graph(std::size_t n, std::size_t k) -> Result<Graph>	The k-subsets of n things, in the order of their bit masks, joined if they are disjoint. domain_error unless 1 <= k <= n; not_implemented above 4096 subsets.
+circulant_graph	auto circulant_graph(std::size_t n, std::span<const std::size_t> offsets) -> Result<Graph>	v is joined to v + d mod n for each offset d. domain_error for an offset that is a multiple of n.
+tree_from_pruefer_code	auto tree_from_pruefer_code(std::span<const Vertex> code) -> Result<Graph>	The tree on code.size() + 2 vertices with that Pruefer code: every labelled tree has exactly one. domain_error for an entry that is not a vertex.
+pruefer_code	auto pruefer_code(const Graph& g) -> Result<std::vector<Vertex>>	domain_error unless g is an undirected tree of at least two vertices.
+erdos_renyi_graph	auto erdos_renyi_graph(std::size_t n, double p, std::uint64_t seed) -> Result<Graph>	Each pair is joined with probability p. not_implemented above 8192 vertices.
+barabasi_albert_graph	auto barabasi_albert_graph(std::size_t n, std::size_t m, std::uint64_t seed) -> Result<Graph>	Starts from a star of m + 1 vertices; each new vertex is joined to m different old ones, chosen in proportion to their degree. domain_error unless 1 <= m < n.
+watts_strogatz_graph	auto watts_strogatz_graph(std::size_t n, std::size_t k, double p, std::uint64_t seed) -> Result<Graph>	A ring in which each vertex is joined to its k nearest, with the far end of each edge moved to a random vertex with probability p. Stays simple. domain_error unless k is even and k < n.
+configuration_model	auto configuration_model(std::span<const std::size_t> degrees, std::uint64_t seed) -> Result<Graph>	A uniform pairing of the edge ends that gives each vertex its degree; loops, which count twice, and parallel edges happen. domain_error for an odd sum.
+random_regular_graph	auto random_regular_graph(std::size_t n, std::size_t d, std::uint64_t seed) -> Result<Graph>	A simple graph with every degree d: a circulant graph after 20 random exchanges for each edge, which is close to uniform but not exactly so. domain_error unless d < n and n d is even.
+RoutePlanner	class RoutePlanner	D* Lite (Koenig and Likhachev): keeps a shortest route to a fixed goal while the weights change and the start moves on, repairing only what a change affects.
+RoutePlanner::make	static auto make(const Graph& g, Vertex from, Vertex to, Bound bound =	domain_error for a vertex that does not exist or a weight that is not positive.
+RoutePlanner::route	auto route() -> std::optional<GraphRoute>	nullopt if there is no way.
+RoutePlanner::set_weight	auto set_weight(EdgeId edge, std::optional<std::int64_t> weight) -> Result<void>	The errors of make, or without a weight, closes the edge.
+RoutePlanner::move_to	auto move_to(Vertex from) -> Result<void>	
+RoutePlanner::expansions	auto expansions() const noexcept -> std::uint64_t	How many vertices have been expanded so far, to compare with planning afresh.
+GridCell	struct GridCell	
+GridRoute	struct GridRoute	
+jump_point_search	auto jump_point_search(std::span<const std::vector<std::uint8_t>> blocked, GridCell from, GridCell to) -> Result<std::optional<GridRoute>>	A shortest route over the cells that are 0, with steps in eight directions, diagonal ones also between blocked corners, by jump point search (Harabor and Grastien). nullopt if there is none. domain_error for rows of different length or an end that is blocked or outside; not_implemented above 2^24 cells.)text",
 R"text(graphics	docs/reference/graphics.md	Scenes of primitives (paths, text, images, groups, clips) written as SVG, PNG, PDF and TikZ without a library; the same bytes on every platform.
 Color	struct Color	
 Point	struct Point	
@@ -2644,6 +2779,12 @@ ZeroDimensionalSolutions	struct ZeroDimensionalSolutions	The solutions of a zero
 ZeroDimensionalSolutions::all_rational	auto all_rational() const -> bool	False when some solutions are irrational; they are then described only by the eliminants.
 solve_system	auto solve_system(const std::vector<MvPoly>& generators, const std::vector<std::string>& ring, Limits limits =	Positive dimension (infinitely many solutions) is domain_error.
 implicitize	auto implicitize(const std::vector<MvPoly>& numerators, const std::vector<MvPoly>& denominators, const std::vector<std::string>& parameters, const std::vector<std::string>& coordinates, Limits limits =	The smallest variety containing the image of coordinates[i] = numerators[i] / denominators[i] (polynomials in `parameters`), as the reduced grevlex basis of its ideal in Q[coordinates]. Sizes that differ, or a parameter that is also a coordinate, are domain_error; a zero denominator is division_by_zero.)text",
+R"text(hamiltonian_systems	docs/reference/hamiltonian_systems.md	Symplectic integrators and Melnikov's function.
+PhaseState	struct PhaseState	
+symplectic_integrate	auto symplectic_integrate(const ForceField& force, const PhaseState& start, double h, std::size_t count, SymplecticMethod method = SymplecticMethod::stormer_verlet) -> Result<std::vector<PhaseState>>	The states at 0, h, 2 h, ..., count h; h may be negative. At most 64 degrees of freedom.
+gauss_legendre_integrate	auto gauss_legendre_integrate(const OdeRhs& f, std::span<const double> y0, double h, std::size_t count) -> Result<std::vector<std::vector<double>>>	The two stage Gauss method of order 4 for y' = f(t, y), symplectic for every Hamiltonian system. The stages are solved by fixed point iteration, which needs h times the Lipschitz constant of f below about 1. At most 128 states.
+MelnikovValue	struct MelnikovValue	
+melnikov_function	auto melnikov_function(const PlanarOrbit& orbit, const PlanarField& field, const PlanarForcing& forcing, double t0, double half_width = 40.0) -> Result<MelnikovValue>	M(t0) = integral of f(q(t)) ^ g(q(t), t + t0) dt over (-half_width, half_width) for the system x' = f(x) + eps g(x, t) and its homoclinic orbit q. For a Hamiltonian f, a simple zero of M means that the stable and unstable manifolds cross for small eps > 0; this is a numerical value, so no verdict is returned. The orbit is taken as given. not_converged if the integrand has not died away at the ends.)text",
 R"text(hmm	docs/reference/hmm.md	Discrete hidden Markov models exact over `Q`: Forward/Backward, posteriors (smoothing), Viterbi, Baum–Welch; `forward_scaled` numerical alternative; honest `overflow` at the int64 ceiling.
 HiddenMarkovModel	class HiddenMarkovModel	HiddenMarkovModel — N hidden states, M observation symbols, all exact over Q. Constructed only through make(), which performs the validity check (dimensions + row-stochasticity over Q). The stored pi/A/B are therefore always a valid model.
 HiddenMarkovModel::make	static auto make(std::vector<Rational> initial, Matrix transition, Matrix emission) -> Result<HiddenMarkovModel>	Build and VALIDATE a model. `initial` is pi (length N >= 1), `transition` is A (N x N), `emission` is B (N x M, M >= 1). Fails with domain_error on a dimension mismatch, a non-probability pi (an entry < 0 or a sum != 1), or a non-row-stochastic A or B. Propagates overflow from the exact row sums.
@@ -4819,6 +4960,149 @@ lovasz_symmetric	auto lovasz_symmetric(const Rational& p, std::int64_t d) -> Res
 lovasz_asymmetric	auto lovasz_asymmetric(std::span<const Rational> probs, const std::vector<std::vector<int>>& dependency, std::span<const Rational> x_weights) -> Result<LovaszAsymmetric>	General / asymmetric Lovász Local Lemma. `probs[i]` = P(A_i) ∈ [0,1]; `dependency[i]` lists the neighbours j ~ i (indices in [0, n), j ≠ i) that A_i depends on; `x_weights[i]` = x_i ∈ (0,1) strictly. Returns whether the weights certify simultaneous avoidability, with the exact per-event slack. domain_error on a size mismatch, an out-of-range neighbour, a probability outside [0,1], or a weight outside the open interval (0,1); overflow from the exact product/difference arithmetic.
 ramsey_certifies	auto ramsey_certifies(std::int64_t n, std::int64_t k) -> Result<bool>	Does the first-moment Ramsey argument certify R(k,k) > n for this particular (n, k)? True iff C(n,k) < 2^{C(k,2) − 1} (exact BigInt comparison). domain_error for k < 2 or n < 0.
 ramsey_lower_bound	auto ramsey_lower_bound(std::int64_t k) -> Result<RamseyLowerBound>	The largest n for which the first-moment argument certifies R(k,k) > n. Requires k ≥ 2 (domain_error otherwise). Uses exact BigInt binomials and 2^{C(k,2)−1}, so it never overflows; the search cost grows with k (the certified n grows exponentially).)text",
+R"text(processes	docs/reference/processes.md	Stochastic processes: exact laws, derived quantities, simulated paths.
+PoissonProcess	class PoissonProcess	Events at a constant rate > 0.
+PoissonProcess::make	static auto make(double rate) -> Result<PoissonProcess>	
+PoissonProcess::rate	auto rate() const -> double	
+PoissonProcess::count	auto count(double t) const -> Result<Distribution>	The number of events up to time t > 0, and the time of event number n >= 1.
+PoissonProcess::arrival	auto arrival(std::int64_t n) const -> Result<Distribution>	
+PoissonProcess::count_given	auto count_given(double s, double t, std::int64_t n) const -> Result<Distribution>	The number of events up to s, given n events up to t; 0 < s < t.
+PoissonProcess::thinned	auto thinned(double p) const -> Result<PoissonProcess>	Every event kept with probability p in (0, 1], and the union with an independent process.
+PoissonProcess::merged	auto merged(const PoissonProcess& other) const -> Result<PoissonProcess>	
+PoissonProcess::arrivals	auto arrivals(double horizon, Rng& rng) const -> Result<std::vector<double>>	The event times up to the horizon. not_implemented if more than 1e8 are expected.
+InhomogeneousPoisson	class InhomogeneousPoisson	Events at a rate that depends on time and is at least 0. A rate that is negative or not finite where it is needed is domain_error.
+InhomogeneousPoisson::make	static auto make(RealFunction rate, std::vector<double> breakpoints =	`breakpoints` are the times at which the rate is not smooth.
+InhomogeneousPoisson::mean_count	auto mean_count(double from, double to) const -> Result<double>	The expected number of events in [from, to], and its distribution (domain_error if it is 0).
+InhomogeneousPoisson::count	auto count(double from, double to) const -> Result<Distribution>	
+InhomogeneousPoisson::arrival_cdf	auto arrival_cdf(std::int64_t n, double t) const -> Result<double>	P(event number n >= 1 comes by time t).
+InhomogeneousPoisson::arrivals	auto arrivals(double horizon, double bound, Rng& rng) const -> Result<std::vector<double>>	Event times up to the horizon, by thinning a process of rate `bound`. domain_error if the rate is found above the bound.
+CompoundPoisson	class CompoundPoisson	The sum of independent jumps, one for each event of a Poisson process.
+CompoundPoisson::make	static auto make(double rate, Distribution jump) -> Result<CompoundPoisson>	
+CompoundPoisson::mean	auto mean(double t) const -> Result<double>	
+CompoundPoisson::variance	auto variance(double t) const -> Result<double>	
+CompoundPoisson::cdf	auto cdf(double t, double x) const -> Result<double>	P(S_t <= x). not_implemented unless sums of jumps stay in a family (see closed_combination of nimblecas.random_variables), or for more than 1e4 expected jumps.
+CompoundPoisson::masses	auto masses(double t, std::size_t count) const -> Result<std::vector<double>>	P(S_t = k) for k = 0 .. count - 1 by Panjer's recursion, for jumps on the integers >= 0 (domain_error otherwise). not_implemented for more than 700 expected jumps or count > 20000.
+CompoundPoisson::path	auto path(std::span<const double> times, Rng& rng) const -> Result<std::vector<double>>	The values at increasing times, starting from 0 at time 0.
+renewal_function	auto renewal_function(const Distribution& wait, double t) -> Result<double>	The expected number of renewals in (0, t], without one at time 0, for independent positive waiting times. Exact up to rounding for exponential, gamma and chi-squared waits and for waits on the positive integers. Other continuous waits solve the renewal equation with extrapolation, to a relative accuracy of about 1e-6 or not_converged. domain_error for a wait that can be negative or 0.
+renewal_asymptote	auto renewal_asymptote(const Distribution& wait, double t) -> Result<double>	t / m + (s^2 / m^2 - 1) / 2, to which it tends for a continuous wait of mean m and deviation s.
+BirthDeathChain	class BirthDeathChain	A birth-death chain in continuous time on 0 .. n. State i moves up at rate births[i] and state i + 1 moves down at rate deaths[i]. Rates are positive.
+BirthDeathChain::make	static auto make(std::vector<double> births, std::vector<double> deaths) -> Result<BirthDeathChain>	At most 10000 states.
+BirthDeathChain::size	auto size() const -> std::size_t	
+BirthDeathChain::transient	auto transient(std::size_t start, double t) const -> Result<std::vector<double>>	The probabilities of all the states at time t from `start`, by uniformization: a sum of positive terms. not_implemented if (states) (greatest rate) t is above 1e8.
+BirthDeathChain::stationary	auto stationary() const -> std::vector<double>	
+BirthDeathChain::mean_hitting_time	auto mean_hitting_time(std::size_t from, std::size_t to) const -> Result<double>	
+BirthDeathChain::up_probability	auto up_probability(std::size_t bottom, std::size_t start, std::size_t top) const -> Result<double>	P(top is reached before bottom); bottom <= start <= top and bottom < top.
+BranchingProcess	class BranchingProcess	Galton-Watson: from one individual, each has independently k children with probability offspring[k].
+BranchingProcess::make	static auto make(std::vector<double> offspring) -> Result<BranchingProcess>	The probabilities must be at least 0 and add to 1 within 1e-12; they are then normalised. At most 1000 of them.
+BranchingProcess::offspring_mean	auto offspring_mean() const -> double	
+BranchingProcess::offspring_variance	auto offspring_variance() const -> double	
+BranchingProcess::mean	auto mean(std::int64_t n) const -> Result<double>	Mean and variance of the size of generation n; generation 0 is the one individual.
+BranchingProcess::variance	auto variance(std::int64_t n) const -> Result<double>	
+BranchingProcess::extinction_probability	auto extinction_probability() const -> Result<double>	The probability that the family dies out, ever and by generation n <= 1e7.
+BranchingProcess::extinct_by	auto extinct_by(std::int64_t n) const -> Result<double>	
+BranchingProcess::generation_masses	auto generation_masses(std::int64_t n, std::size_t count) const -> Result<std::vector<double>>	P(generation n has k individuals) and P(the whole family has k individuals), k < count <= 2000. Generation at most 1000.
+BranchingProcess::family_masses	auto family_masses(std::size_t count) const -> Result<std::vector<double>>	
+BranchingProcess::path	auto path(std::size_t generations, Rng& rng) const -> Result<std::vector<std::int64_t>>	The sizes of generations 0 .. generations. not_implemented once one exceeds 1e7.
+SimpleWalk	class SimpleWalk	Independent steps +1 with probability p in (0, 1) and -1 otherwise, from 0. At most 1e9 steps.
+SimpleWalk::make	static auto make(double p) -> Result<SimpleWalk>	
+SimpleWalk::position_mass	auto position_mass(std::int64_t n, std::int64_t k) const -> Result<double>	
+SimpleWalk::first_return_mass	auto first_return_mass(std::int64_t n) const -> Result<double>	P(the first return to 0 is at step n >= 1), and P(there is one).
+SimpleWalk::return_probability	auto return_probability() const -> double	
+SimpleWalk::hitting_mass	auto hitting_mass(std::int64_t k, std::int64_t n) const -> Result<double>	The first visit to k: at step n, by step n, and ever. The visit to 0 is at step 0.
+SimpleWalk::hitting_cdf	auto hitting_cdf(std::int64_t k, std::int64_t n) const -> Result<double>	
+SimpleWalk::hitting_probability	auto hitting_probability(std::int64_t k) const -> Result<double>	
+SimpleWalk::maximum_survival	auto maximum_survival(std::int64_t n, std::int64_t k) const -> Result<double>	P(the greatest position in steps 0 .. n is at least k).
+SimpleWalk::ruin_probability	auto ruin_probability(std::int64_t start, std::int64_t top) const -> Result<double>	From `start` in [0, top], top <= 1e9: P(0 is reached before top), and the mean number of steps until one of them is reached.
+SimpleWalk::mean_duration	auto mean_duration(std::int64_t start, std::int64_t top) const -> Result<double>	
+SimpleWalk::path	auto path(std::size_t n, Rng& rng) const -> std::vector<std::int64_t>	Positions 0 .. n.
+SumMoments	struct SumMoments	
+random_sum_moments	auto random_sum_moments(const Distribution& x, const Distribution& count) -> Result<SumMoments>	Mean and variance of X_1 + ... + X_N for independent X_i like x and an N >= 0 independent of them.
+wald_mean	auto wald_mean(const Distribution& x, double mean_count) -> Result<double>	Wald's equation: the mean of the same sum for a stopping time N with this mean.
+adjustment_coefficient	auto adjustment_coefficient(const Distribution& step) -> Result<double>	The r > 0 with E[exp(r X)] = 1, for a step X of negative mean. By optional stopping, the walk with these steps ever exceeds a level u >= 0 with probability at most exp(-r u) (Lundberg). domain_error for a mean that is not negative; undefined_value if there is no such r. X is limited as in cumulant_generating of nimblecas.random_variables.
+BrownianMotion	class BrownianMotion	X_t = drift t + volatility W_t, from 0.
+BrownianMotion::make	static auto make(double drift, double volatility) -> Result<BrownianMotion>	
+BrownianMotion::drift	auto drift() const -> double	
+BrownianMotion::volatility	auto volatility() const -> double	
+BrownianMotion::position	auto position(double t) const -> Result<Distribution>	
+BrownianMotion::transition_density	auto transition_density(double t, double x, double y) const -> Result<double>	The density of X_(s + t) at y given X_s = x, t > 0.
+BrownianMotion::covariance	auto covariance(double s, double t) const -> Result<double>	
+BrownianMotion::passage_cdf	auto passage_cdf(double level, double t) const -> Result<double>	The first time at `level` != 0: P(T <= t), its density at t, P(T is finite) and E[T].
+BrownianMotion::passage_density	auto passage_density(double level, double t) const -> Result<double>	
+BrownianMotion::passage_probability	auto passage_probability(double level) const -> Result<double>	
+BrownianMotion::mean_passage_time	auto mean_passage_time(double level) const -> Result<double>	
+BrownianMotion::maximum_cdf	auto maximum_cdf(double t, double m) const -> Result<double>	P(max over [0, t] <= m), P(min over [0, t] <= m), and P(max >= m and X_t <= x) for x <= m, m >= 0.
+BrownianMotion::minimum_cdf	auto minimum_cdf(double t, double m) const -> Result<double>	
+BrownianMotion::maximum_and_position	auto maximum_and_position(double t, double m, double x) const -> Result<double>	
+BrownianMotion::exit_up_probability	auto exit_up_probability(double lower, double upper) const -> Result<double>	The exit from (lower, upper), which contains 0: P(at the upper end), the mean time, and P(it is later than t). The last has an absolute error of about 1e-13.
+BrownianMotion::mean_exit_time	auto mean_exit_time(double lower, double upper) const -> Result<double>	
+BrownianMotion::exit_survival	auto exit_survival(double lower, double upper, double t) const -> Result<double>	
+BrownianMotion::path	auto path(std::span<const double> times, Rng& rng) const -> Result<std::vector<double>>	
+BrownianBridge	class BrownianBridge	Brownian motion from `start` at time 0 that is known to be at `end` at time `duration`.
+BrownianBridge::make	static auto make(double start, double end, double duration, double volatility) -> Result<BrownianBridge>	
+BrownianBridge::position	auto position(double t) const -> Result<Distribution>	
+BrownianBridge::covariance	auto covariance(double s, double t) const -> Result<double>	
+BrownianBridge::maximum_survival	auto maximum_survival(double m) const -> Result<double>	P(the maximum is at least m), and at most m for the minimum.
+BrownianBridge::minimum_cdf	auto minimum_cdf(double m) const -> Result<double>	
+BrownianBridge::path	auto path(std::span<const double> times, Rng& rng) const -> Result<std::vector<double>>	Times increase and are at most the duration.
+GeometricBrownian	class GeometricBrownian	dX = drift X dt + volatility X dW in the sense of Ito, from start > 0.
+GeometricBrownian::make	static auto make(double start, double drift, double volatility) -> Result<GeometricBrownian>	
+GeometricBrownian::position	auto position(double t) const -> Result<Distribution>	
+GeometricBrownian::mean	auto mean(double t) const -> Result<double>	
+GeometricBrownian::covariance	auto covariance(double s, double t) const -> Result<double>	
+GeometricBrownian::logarithm	auto logarithm() const -> Result<BrownianMotion>	The logarithm of X / start as a Brownian motion, which gives passage times and extremes.
+GeometricBrownian::passage_cdf	auto passage_cdf(double level, double t) const -> Result<double>	P(level > 0 is reached by time t), level != start.
+GeometricBrownian::path	auto path(std::span<const double> times, Rng& rng) const -> Result<std::vector<double>>	
+OrnsteinUhlenbeck	class OrnsteinUhlenbeck	dX = reversion (mean - X) dt + volatility dW, reversion > 0.
+OrnsteinUhlenbeck::make	static auto make(double reversion, double mean, double volatility) -> Result<OrnsteinUhlenbeck>	
+OrnsteinUhlenbeck::position	auto position(double start, double t) const -> Result<Distribution>	
+OrnsteinUhlenbeck::stationary	auto stationary() const -> Result<Distribution>	
+OrnsteinUhlenbeck::covariance	auto covariance(double s, double t) const -> Result<double>	Cov(X_s, X_t) from a fixed start, and in the stationary process.
+OrnsteinUhlenbeck::stationary_covariance	auto stationary_covariance(double lag) const -> Result<double>	
+OrnsteinUhlenbeck::mean_passage_time	auto mean_passage_time(double start, double level) const -> Result<double>	The mean time from `start` to `level`.
+OrnsteinUhlenbeck::path	auto path(double start, std::span<const double> times, Rng& rng) const -> Result<std::vector<double>>	
+squared_exponential_covariance	auto squared_exponential_covariance(double amplitude, double length) -> Result<CovarianceFunction>	amplitude^2 times a function of |s - t| / length. Amplitude and length are positive.
+matern_covariance	auto matern_covariance(double amplitude, double length, int derivatives) -> Result<CovarianceFunction>	Smoothness 1/2, 3/2 or 5/2, given as 0, 1 or 2 derivatives.
+rational_quadratic_covariance	auto rational_quadratic_covariance(double amplitude, double length, double a) -> Result<CovarianceFunction>	(1 + (s - t)^2 / (2 a length^2))^-a.
+periodic_covariance	auto periodic_covariance(double amplitude, double length, double period) -> Result<CovarianceFunction>	
+fractional_brownian_covariance	auto fractional_brownian_covariance(double hurst) -> Result<CovarianceFunction>	(s^2H + t^2H - |s - t|^2H) / 2 for times >= 0 and H in (0, 1); min(s, t) at H = 1/2.
+GaussianPrediction	struct GaussianPrediction	
+GaussianProcess	class GaussianProcess	
+GaussianProcess::make	static auto make(RealFunction mean, CovarianceFunction covariance) -> Result<GaussianProcess>	
+GaussianProcess::joint	auto joint(std::span<const double> times) const -> Result<MultivariateNormal>	The joint law at distinct times. domain_error if the covariance matrix is not positive definite in double precision, which happens for a smooth covariance at close times. At most 1000 times.
+GaussianProcess::given	auto given(std::span<const double> times, std::span<const double> values, double noise_variance) const -> Result<GaussianProcess>	The process given values at some times, each with an independent error of this variance >= 0.
+GaussianProcess::at	auto at(double t) const -> Result<GaussianPrediction>	
+GaussianProcess::covariance	auto covariance(double s, double t) const -> Result<double>	
+GaussianProcess::path	auto path(std::span<const double> times, Rng& rng) const -> Result<std::vector<double>>	
+erlang_b	auto erlang_b(std::int64_t servers, double load) -> Result<double>	The probability that all `servers` are busy with an offered load of `load` = arrival rate / service rate > 0, when blocked customers leave (B) and when they wait (C). At most 1e7 servers. erlang_c is undefined_value unless load < servers.
+erlang_c	auto erlang_c(std::int64_t servers, double load) -> Result<double>	
+little_number	auto little_number(double arrival_rate, double mean_time) -> Result<double>	Little's law: the mean number in a system that is entered at this rate for this mean time.
+QueueMeasures	struct QueueMeasures	Means in equilibrium. Times are those of the customers who enter.
+MarkovQueue	class MarkovQueue	Poisson arrivals, exponential service, one queue, first come first served.
+MarkovQueue::make	static auto make(double arrival_rate, double service_rate, std::int64_t servers) -> Result<MarkovQueue>	M/M/c. undefined_value unless arrival_rate < servers * service_rate.
+MarkovQueue::with_capacity	static auto with_capacity(double arrival_rate, double service_rate, std::int64_t servers, std::int64_t capacity) -> Result<MarkovQueue>	M/M/c/K: at most `capacity` >= servers customers in the system, capacity <= 1e7.
+MarkovQueue::state_probability	auto state_probability(std::int64_t n) const -> Result<double>	
+MarkovQueue::measures	auto measures() const -> Result<QueueMeasures>	
+MarkovQueue::waiting_survival	auto waiting_survival(double t) const -> Result<double>	P(a customer who enters waits longer than t), t >= 0; and the same for the time in the system, which is not_implemented with a capacity.
+MarkovQueue::time_survival	auto time_survival(double t) const -> Result<double>	
+pollaczek_khinchine	auto pollaczek_khinchine(double arrival_rate, const Distribution& service) -> Result<QueueMeasures>	M/G/1 by the Pollaczek-Khinchine formula. undefined_value unless arrival_rate E[service] < 1, or if the second moment is infinite. domain_error for a service time that can be negative.
+waiting_transform	auto waiting_transform(double arrival_rate, const Distribution& service, double s) -> Result<double>	E[exp(-s W)] of the waiting time W in it, s >= 0.
+simulate_waits	auto simulate_waits(const Distribution& between_arrivals, const Distribution& service, std::size_t count, Rng& rng) -> Result<std::vector<double>>	The waiting times of the first `count` customers of a queue with one server that starts empty, by Lindley's recursion.
+LevyProcess	class LevyProcess	A process with stationary independent increments, given by its exponent: E exp(i u X_t) = exp(t psi(u)).
+LevyProcess::brownian	static auto brownian(double drift, double volatility) -> Result<LevyProcess>	
+LevyProcess::compound_poisson	static auto compound_poisson(double rate, const Distribution& jump) -> Result<LevyProcess>	
+LevyProcess::gamma	static auto gamma(double shape, double scale) -> Result<LevyProcess>	X_1 is gamma(shape, scale), inverse_gaussian(mean, shape), cauchy(location, scale).
+LevyProcess::inverse_gaussian	static auto inverse_gaussian(double mean, double shape) -> Result<LevyProcess>	
+LevyProcess::cauchy	static auto cauchy(double location, double scale) -> Result<LevyProcess>	
+LevyProcess::variance_gamma	static auto variance_gamma(double drift, double volatility, double rate) -> Result<LevyProcess>	Brownian motion with this drift and volatility at a gamma time of mean t and variance `rate` t.
+LevyProcess::normal_inverse_gaussian	static auto normal_inverse_gaussian(double a, double b, double scale) -> Result<LevyProcess>	psi(u) = scale (sqrt(a^2 - b^2) - sqrt(a^2 - (b + i u)^2)), |b| < a.
+LevyProcess::plus	auto plus(const LevyProcess& other) const -> LevyProcess	The sum of two independent processes.
+LevyProcess::exponent	auto exponent(double u) const -> Result<std::complex<double>>	
+LevyProcess::characteristic	auto characteristic(double t, double u) const -> Result<std::complex<double>>	
+LevyProcess::mean	auto mean(double t) const -> Result<double>	
+LevyProcess::variance	auto variance(double t) const -> Result<double>	
+LevyProcess::density	auto density(double t, double x) const -> Result<double>	By inversion, t > 0. not_converged if the characteristic function decays too slowly, as it does for a compound Poisson process alone or for a gamma process at a small time.
+LevyProcess::cdf	auto cdf(double t, double x) const -> Result<double>	
+LevyProcess::path	auto path(std::span<const double> times, Rng& rng) const -> Result<std::vector<double>>	)text",
 R"text(qmc	docs/reference/qmc.md	Quasi-Monte Carlo: exact low-discrepancy points (Van der Corput/Halton/Sobol/lattice) + RQMC + adaptive integration.
 rational_to_double	auto rational_to_double(const Rational& r) noexcept -> double	Utility: exact Rational -> double view (num/den in IEEE-754). Pure.
 van_der_corput_rational	auto van_der_corput_rational(std::uint64_t n, std::uint64_t base) -> Result<Rational>	Radical inverse (Van der Corput) of index n in base b, as an EXACT reduced fraction in [0,1). phi_b(n) reflects the base-b digits of n about the radix point. Canonical examples (base 2): phi(0)=0, phi(1)=1/2, phi(2)=1/4, phi(3)=3/4, phi(4)=1/8, … Fails with domain_error if base < 2, and overflow if the denominator b^(#digits) exceeds int64 (use the `double` view below for indices whose exact denominator would not fit).
@@ -5026,8 +5310,8 @@ Octonion::divide_left	auto divide_left(const Octonion& d) const -> Result<Octoni
 Octonion::divide_right	auto divide_right(const Octonion& d) const -> Result<Octonion>	this * d^-1, which solves x d = this.
 Octonion::to_string	auto to_string() const -> std::string	"1 - 2e3 + 1/2e7"; "0" for zero.)text",
 R"text(random_tests	docs/reference/random_tests.md	Classical random number generators, their theory with the spectral test, and statistical tests of random sequences.
-take	auto take(Generator auto& g, std::size_t count) -> std::vector<std::uint64_t>	`count` numbers, and the same divided by the range, so in [0, 1).
-take_units	auto take_units(Generator auto& g, std::size_t count) -> std::vector<double>	
+take	auto take(Generator auto& g, std::size_t count) -> Result<std::vector<std::uint64_t>>	
+take_units	auto take_units(Generator auto& g, std::size_t count) -> Result<std::vector<double>>	
 LinearCongruential	class LinearCongruential	x -> (a x + c) mod m (3.2.1).
 LinearCongruential::make	static auto make(std::uint64_t m, std::uint64_t a, std::uint64_t c, std::uint64_t x) -> Result<LinearCongruential>	domain_error unless 2 <= m <= 2^63 and a, c, x < m.
 LinearCongruential::next	auto next() -> std::uint64_t	
@@ -5046,6 +5330,7 @@ CombinedCongruential	class CombinedCongruential	The difference of two congruenti
 CombinedCongruential::next	auto next() -> std::uint64_t	
 CombinedCongruential::range	auto range() const -> std::uint64_t	
 Shuffled	template <Generator G> class Shuffled	Bays and Durham: a table of k values in which the last output chooses the next one.
+Shuffled::make	static auto make(G source, std::size_t entries) -> Result<Shuffled>	domain_error for a table without entries, overflow above kMostNumbers.
 Shuffled::next	auto next() -> std::uint64_t	
 Shuffled::range	auto range() const -> std::uint64_t	
 has_full_period	auto has_full_period(const BigInt& m, const BigInt& a, const BigInt& c) -> Result<bool>	Whether x -> (a x + c) mod m runs through all m values, by the theorem of Hull and Dobell. domain_error for m = 0.
@@ -5067,10 +5352,10 @@ CollisionResult	struct CollisionResult
 collision_test	auto collision_test(std::span<const std::uint64_t> cells, std::uint64_t m) -> Result<CollisionResult>	How often a value has come before, for n values below m. overflow above 2^22 values.
 birthday_spacings_test	auto birthday_spacings_test(std::span<const std::uint64_t> days, std::uint64_t m) -> Result<TestResult>	How many spacings of the sorted values on a circle of m days equal the one before in sorted order. The p-value is of the Poisson distribution with mean n^3 / 4m, a good approximation if m is large and the mean small.
 CorrelationResult	struct CorrelationResult	
-serial_correlation	auto serial_correlation(std::span<const double> values, std::size_t lag = 1) -> Result<CorrelationResult>	The circular serial correlation at a lag. domain_error unless n > 2 and 0 < 2 lag < n, since half a turn would count every pair twice; undefined_value for equal values.
-poker_probabilities	auto poker_probabilities(std::uint64_t d, std::size_t k) -> std::vector<double>	Entry r: that k random digits below d have r different values, for r = 0, ..., min(k, d).
+serial_correlation	auto serial_correlation(std::span<const double> values, std::size_t lag = 1) -> Result<CorrelationResult>	The circular serial correlation at a lag. domain_error unless n > 2 and 0 < 2 lag < n, since half a turn would count every pair twice; undefined_value for equal values, overflow for values whose differences do not fit.
+poker_probabilities	auto poker_probabilities(std::uint64_t d, std::size_t k) -> Result<std::vector<double>>	overflow when these take more than 2^28 steps; so in the tests that use them. Entry r: that k random digits below d have r different values, for r = 0, ..., min(k, d). domain_error for d = 0.
 coupon_probabilities	auto coupon_probabilities(std::uint64_t d, std::size_t most) -> Result<std::vector<double>>	Entry i: that the set of d digits is complete after exactly d + i, for all lengths below `most`, and at last that it takes `most` or more. domain_error unless 0 < d < most.
-collision_probabilities	auto collision_probabilities(std::uint64_t m, std::size_t n) -> Result<std::vector<double>>	Entry c: that n values below m have c collisions. domain_error for m = 0.)text",
+collision_probabilities	auto collision_probabilities(std::uint64_t m, std::size_t n) -> Result<std::vector<double>>	Entry c: that n values below m have c collisions. domain_error for m = 0, overflow above 2^22 values.)text",
 R"text(random_variables	docs/reference/random_variables.md	Expected values, conditioning, joint laws, functions and combinations of random variables, characteristic functions, large deviations.
 ExactVariable	class ExactVariable	Finitely many rational values with rational probabilities. Values are distinct and increasing, and every probability is positive.
 ExactVariable::make	static auto make(std::vector<BigRational> values, std::vector<BigRational> probabilities) -> Result<ExactVariable>	Repeated values are joined and values with probability 0 dropped. domain_error for sizes that differ, a negative probability, or probabilities that do not add to exactly 1.
@@ -5571,12 +5856,13 @@ bloom_plan	auto bloom_plan(std::size_t keys, double rate) -> Result<BloomPlan>	T
 bloom_error_rate	auto bloom_error_rate(const BloomPlan& plan, std::size_t keys) -> Result<double>	The probability that a key never inserted is reported, with independent hash functions: (1 - (1 - 1/bits)^(hashes keys))^hashes. It takes the bits as independent, and so is slightly low. domain_error unless bits and hashes are positive.
 bloom_error_rate_exact	auto bloom_error_rate_exact(const BloomPlan& plan, std::size_t keys) -> Result<double>	The same without that assumption, from the distribution of the number of bits set; bits times hashes times keys steps. overflow above 10^8 of them.
 BloomFilter	template <class Key, class Hash = std::hash<Key>> class BloomFilter	A set that forgets details: a key inserted is always reported, another one sometimes.
-BloomFilter::make	static auto make(const BloomPlan& plan) -> Result<BloomFilter>	domain_error unless bits and hashes are positive.
+BloomFilter::make	static auto make(const BloomPlan& plan) -> Result<BloomFilter>	domain_error unless bits and hashes are positive; overflow above 2^33 bits or 2^16 hashes.
 BloomFilter::insert	auto insert(const Key& key) -> void	
 BloomFilter::may_contain	auto may_contain(const Key& key) const -> bool	
 BloomFilter::plan	auto plan() const -> BloomPlan	
 BloomFilter::bits_set	auto bits_set() const -> std::size_t	
 DisjointSets	class DisjointSets	The sets of a partition of 0 .. n-1, which can be united but not split: union by size with path halving, close to constant time for each operation. domain_error for an element not below n.
+DisjointSets::make	static auto make(std::size_t n) -> Result<DisjointSets>	Each element alone. overflow above kMostElements.
 DisjointSets::representative	auto representative(std::size_t element) -> Result<std::size_t>	Elements of one set, and only they, have the same representative.
 DisjointSets::unite	auto unite(std::size_t a, std::size_t b) -> Result<bool>	
 DisjointSets::together	auto together(std::size_t a, std::size_t b) -> Result<bool>	
@@ -5585,6 +5871,7 @@ DisjointSets::set_count	auto set_count() const -> std::size_t
 DisjointSets::sets	auto sets() const -> std::vector<std::vector<std::size_t>>	The sets by their least elements, each ascending.
 DisjointSets::valid	auto valid() const -> bool	
 FenwickTree	class FenwickTree	Prefix sums under changes of single values, in O(lg n) each (Fenwick). overflow, and no change, when a partial sum that it stores does not fit; domain_error for a position out of range.
+FenwickTree::make	static auto make(std::size_t n) -> Result<FenwickTree>	n zeros. overflow above kMostElements.
 FenwickTree::from	static auto from(std::span<const std::int64_t> values) -> Result<FenwickTree>	
 FenwickTree::add	auto add(std::size_t at, std::int64_t change) -> Result<void>	
 FenwickTree::prefix_sum	auto prefix_sum(std::size_t count) const -> Result<std::int64_t>	
@@ -5766,7 +6053,7 @@ in_place_merge_sort	template <class R, class Less = std::ranges::less, class Pro
 sorted_order	template <class R, class Less = std::ranges::less, class Proj = std::identity> requires Comparable<R, Less, Proj> auto sorted_order(R&& range, Less less =	The positions of the elements in sorted order, equal elements in their original order; the range is not changed. List merging (5.2.4): the elements are only compared.
 rearrange	template <std::ranges::random_access_range R> requires std::ranges::sized_range<R> && std::permutable<std::ranges::iterator_t<R>> auto rearrange(R&& range, std::span<const std::size_t> order) -> Result<void>	Moves element order[i] to position i, for every i, along the cycles of the permutation. domain_error, and no change, unless `order` is a permutation of the positions.
 merge_insertion_sort	template <class R, class Less = std::ranges::less, class Proj = std::identity> requires Sortable<R, Less, Proj> auto merge_insertion_sort(R&& range, Less less =	Merge insertion of Ford and Johnson (5.3.1): never more than merge_insertion_comparisons(n) comparisons, the least possible for n <= 22. Not stable. The bookkeeping is of order n^2, so it is for short inputs with costly comparisons.
-counting_sort	template <class R, class Key = std::identity> requires std::ranges::random_access_range<R> && std::ranges::sized_range<R> && std::permutable<std::ranges::iterator_t<R>> && std::integral<std::remove_cvref_t< std::indirect_result_t<Key&, std::ranges::iterator_t<R>>>> auto counting_sort(R&& range, std::size_t keys, Key key =	Distribution counting (5.2). Stable. domain_error, and no change, when a key is negative or not below `keys`.
+counting_sort	template <class R, class Key = std::identity> requires std::ranges::random_access_range<R> && std::ranges::sized_range<R> && std::permutable<std::ranges::iterator_t<R>> && std::integral<std::remove_cvref_t< std::indirect_result_t<Key&, std::ranges::iterator_t<R>>>> auto counting_sort(R&& range, std::size_t keys, Key key =	
 radix_sort	template <class R, class Key = std::identity> requires std::ranges::random_access_range<R> && std::ranges::sized_range<R> && std::permutable<std::ranges::iterator_t<R>> && std::unsigned_integral<std::remove_cvref_t< std::indirect_result_t<Key&, std::ranges::iterator_t<R>>>> auto radix_sort(R&& range, int digit_bits = 8, Key key =	Radix sorting from the least significant digit (5.2.5), digit_bits bits at a time. Stable. The key is an unsigned integer. domain_error unless 1 <= digit_bits <= 16.
 radix_exchange_sort	template <class R, class Key = std::identity> requires std::ranges::random_access_range<R> && std::ranges::sized_range<R> && std::permutable<std::ranges::iterator_t<R>> && std::unsigned_integral<std::remove_cvref_t< std::indirect_result_t<Key&, std::ranges::iterator_t<R>>>> auto radix_exchange_sort(R&& range, Key key =	Radix exchange (5.2.2): partition on the bits of an unsigned key, from the most significant. In place, not stable.
 bucket_sort	template <class R, class Key = std::identity> requires std::ranges::random_access_range<R> && std::ranges::sized_range<R> && std::permutable<std::ranges::iterator_t<R>> && std::floating_point<std::remove_cvref_t< std::indirect_result_t<Key&, std::ranges::iterator_t<R>>>> auto bucket_sort(R&& range, Key key =	Distribution into n equal parts of [0, 1), then insertion. Stable. Linear on average for uniform keys. domain_error, and no change, when a key lies outside [0, 1) or is NaN.
@@ -5778,12 +6065,12 @@ binary_merge	template <class T, class Less = std::ranges::less, class Proj = std
 k_way_merge	template <class T, class Less = std::ranges::less, class Proj = std::identity> requires Mergeable<T, Less, Proj> auto k_way_merge(const std::vector<std::vector<T>>& runs, Less less =	Merges any number of sorted runs with a tournament of losers (5.4.1): at most ceil(lg k) comparisons for each element. Stable: equal elements come out in the order of their runs.
 replacement_selection	template <class T, class Less = std::ranges::less, class Proj = std::identity> requires Mergeable<T, Less, Proj> auto replacement_selection(const std::vector<T>& values, std::size_t memory, Less less =	Splits a sequence into sorted runs with room for `memory` elements (5.4.1). The runs are about 2 * memory long for random input, and there is one run when every element has fewer than `memory` greater ones before it. k_way_merge of the runs is a stable sort. domain_error for memory = 0.
 T	template <class T> struct TapeMerge	What a merge on simulated tapes did.
-polyphase_distribution	auto polyphase_distribution(std::size_t level, std::size_t tapes) -> Result<std::vector<std::uint64_t>>	Runs on each of tapes - 1 input tapes of a perfect polyphase distribution of the given level (5.4.2): 1, 0, ..., 0 at level 0. domain_error for fewer than 3 tapes; overflow when a number does not fit.
+polyphase_distribution	auto polyphase_distribution(std::size_t level, std::size_t tapes) -> Result<std::vector<std::uint64_t>>	
 PolyphaseLayout	struct PolyphaseLayout	How runs are laid out before a polyphase merge: for each input tape its real and dummy runs.
-polyphase_layout	auto polyphase_layout(std::size_t runs, std::size_t tapes) -> Result<PolyphaseLayout>	Spreads `runs` runs and the dummies needed over tapes - 1 tapes (5.4.2). domain_error for fewer than 3 tapes.
-polyphase_merge	template <class T, class Less = std::ranges::less, class Proj = std::identity> requires Mergeable<T, Less, Proj> auto polyphase_merge(const std::vector<std::vector<T>>& runs, std::size_t tapes, Less less =	Polyphase merging of sorted runs on `tapes` simulated tapes (5.4.2): each phase merges from all tapes but one onto that one, until the shortest is empty. Not stable. domain_error for fewer than 3 tapes.
+polyphase_layout	auto polyphase_layout(std::size_t runs, std::size_t tapes) -> Result<PolyphaseLayout>	Spreads `runs` runs and the dummies needed over tapes - 1 tapes (5.4.2). domain_error for fewer than 3 tapes; overflow for more than kMaxTapes tapes or 2^24 runs.
+polyphase_merge	template <class T, class Less = std::ranges::less, class Proj = std::identity> requires Mergeable<T, Less, Proj> auto polyphase_merge(const std::vector<std::vector<T>>& runs, std::size_t tapes, Less less =	Polyphase merging of sorted runs on `tapes` simulated tapes (5.4.2): each phase merges from all tapes but one onto that one, until the shortest is empty. Not stable. domain_error for fewer than 3 tapes; overflow as for polyphase_layout.
 ExternalSortOptions	struct ExternalSortOptions	
-external_sort	template <class T, class Less = std::ranges::less, class Proj = std::identity> requires Mergeable<T, Less, Proj> auto external_sort(const std::vector<T>& values, ExternalSortOptions options, Less less =	Replacement selection followed by a polyphase merge, both simulated in memory. Not stable. domain_error for no memory or fewer than 3 tapes.
+external_sort	template <class T, class Less = std::ranges::less, class Proj = std::identity> requires Mergeable<T, Less, Proj> auto external_sort(const std::vector<T>& values, ExternalSortOptions options, Less less =	Replacement selection followed by a polyphase merge, both simulated in memory. Not stable. domain_error for no memory or fewer than 3 tapes; overflow as for polyphase_layout.
 halving_gaps	auto halving_gaps(std::size_t n) -> std::vector<std::size_t>	
 hibbard_gaps	auto hibbard_gaps(std::size_t n) -> std::vector<std::size_t>	
 pratt_gaps	auto pratt_gaps(std::size_t n) -> std::vector<std::size_t>	
@@ -5796,7 +6083,7 @@ merge_exchange_network	auto merge_exchange_network(std::size_t lines) -> Result<
 bitonic_network	auto bitonic_network(std::size_t lines) -> Result<Network>	Batcher's bitonic sorter with every comparator pointing the same way; for a number of lines that is not a power of two, the next larger one without its last lines.
 odd_even_transposition_network	auto odd_even_transposition_network(std::size_t lines) -> Result<Network>	Neighbours only, alternately from line 0 and line 1: n(n-1)/2 comparators in n steps.
 optimal_network	auto optimal_network(std::size_t lines) -> Result<Network>	The fewest comparators possible, for up to 10 lines: 0 1 3 5 9 12 16 19 25 29 from 1 line on. not_implemented for more.
-network_depth	auto network_depth(const Network& network) -> Result<std::size_t>	The steps needed when comparators on different lines act together. domain_error for a comparator that is not between two different lines of the network, as in the functions below.
+network_depth	auto network_depth(const Network& network) -> Result<std::size_t>	The steps needed when comparators on different lines act together. domain_error for a comparator that is not between two different lines of the network, overflow above kMaxLines lines, as in the functions below.
 sorts_everything	auto sorts_everything(const Network& network) -> Result<bool>	Whether it sorts every input. By the zero-one principle the 2^n inputs of zeros and ones decide it. not_implemented above kMaxZeroOneLines lines.
 run_network	template <class R, class Less = std::ranges::less, class Proj = std::identity> requires Sortable<R, Less, Proj> auto run_network(const Network& network, R&& range, Less less =	Runs a network on a range of as many elements as it has lines; domain_error otherwise, or for a bad comparator.
 count_inversions	template <class R, class Less = std::ranges::less, class Proj = std::identity> requires Comparable<R, Less, Proj> auto count_inversions(R&& range, Less less =	The pairs of positions i < j whose elements are in the wrong order.
@@ -6418,7 +6705,7 @@ involution_of	auto involution_of(const Tableau& tableau) -> Result<std::vector<E
 SkewTableau	struct SkewTableau	The cells of an outer shape outside an inner one. Row i starts at column inner[i].
 is_semistandard_skew	auto is_semistandard_skew(const SkewTableau& tableau) -> bool	
 slide	auto slide(SkewTableau tableau, std::size_t row) -> Result<SkewTableau>	Moves the hole at the last inner cell of the row to the outer border, by sliding the lesser of its right and lower neighbours into it, the lower one if they are equal. domain_error unless that cell is a corner of the inner shape and the tableau is semistandard.
-rectify	auto rectify(SkewTableau tableau) -> Result<Tableau>	Slides until no inner cell is left. The result does not depend on the order of the slides, and is the insertion tableau of the rows read from the bottom to the top.
+rectify	auto rectify(SkewTableau tableau) -> Result<Tableau>	Slides until no inner cell is left. The result does not depend on the order of the slides, and is the insertion tableau of the rows read from the bottom to the top. overflow for more than kMaxCells inner cells.
 evacuation	auto evacuation(const Tableau& tableau, Entry largest) -> Result<Tableau>	Schuetzenberger's involution for entries 1 .. largest: the insertion tableau of the reading word reversed, with x replaced by largest + 1 - x. domain_error for a tableau that is not semistandard or an entry out of range.
 longest_increasing	auto longest_increasing(const std::vector<Entry>& sequence) -> std::vector<std::size_t>	The positions of a longest strictly increasing subsequence, in O(n lg n). Its length is the number of columns of the insertion tableau when no value repeats.
 longest_nondecreasing	auto longest_nondecreasing(const std::vector<Entry>& sequence) -> std::vector<std::size_t>	The same for a subsequence that never decreases; its length is always the length of the first row.)text",
