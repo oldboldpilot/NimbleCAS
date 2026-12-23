@@ -106,6 +106,9 @@ before the zero (marginal) case (otherwise `diag(0, 1)`, which grows like
 | all non-positive, some negative, a zero | `"marginally stable"` |
 | all eigenvalues zero (or `n == 0`) | `"degenerate/marginal"` |
 
+A zero eigenvalue with fewer eigenvectors than its multiplicity makes solutions grow like a power
+of `t`: the last three rows are then `"unstable (defective zero eigenvalue)"`.
+
 Otherwise part of the spectrum is irrational/complex and cannot be seen over
 `Q`, so the verdict defers to the exact `is_asymptotically_stable` result:
 

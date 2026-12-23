@@ -326,7 +326,7 @@ struct Walk {
 };
 
 auto walked(const PainleveEquation& e, const PainlevePoint& start, double z, const Accuracy& accuracy) -> Result<Walk> {
-    constexpr int kMostSteps = 400;
+    constexpr int kMostSteps = 100;
     const int order = pole_order(e);
     const WideReal target = wide(z);
     std::vector<std::pair<bool, double>> steps;

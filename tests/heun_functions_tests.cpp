@@ -77,6 +77,8 @@ auto refusals(TestContext& t) -> void {
     const double nan = std::nan("");
     const HeunParameters p{4.0, 3.0, 2.0, 0.5, 1.5, 1.0};
     t.expect(heun_l(p, {nan, 0.0}) == domain && heun_l(p, 1.0) == domain && heun_l(p, 2.0) == domain, "z");
+    t.expect(heun_l({{0.5, 0.25}, 3.0, 2.0, 0.5, 1.5, 1.0}, {1.5, 0.75}) == domain, "a on the line");
+    t.expect(heun_l(p, {-27.5, -4e272}) == missing && heun_l(p, {2.0, 1e-300}) == missing, "far away, and next to 1");
     t.expect(heun_l({0.0, 3.0, 2.0, 0.5, 1.5, 1.0}, 0.5) == domain && heun_l_derivative({4.0, 3.0, 2.0, 0.5, -1.0, 1.0}, 0.5) == domain, "a = 0 and gamma = -1");
     const HeunRealParameters r{2.0, 0.5, 0.5, 1.0, 1.0};
     t.expect(heun_f_eigenvalue(-1, r) == domain && heun_f(0, r, 2.0) == domain && heun_f_eigenvalue(0, {0.5, 0.5, 0.5, 1.0, 1.0}) == domain, "Hf");

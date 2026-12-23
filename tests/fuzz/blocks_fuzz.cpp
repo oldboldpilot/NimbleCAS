@@ -588,6 +588,119 @@ auto limits_law(std::int64_t seed) -> Verdict {
     return fuzz::pass();
 }
 
+// A ramp of any rate under a limit, reset once: the value at the end is the value reset to plus
+// what has been integrated since, but no more than the limit.
+auto reset_law(std::int64_t seed) -> Verdict {
+    Random r(seed);
+    const double rate = r.between(0.2, 3.0);
+    const double when = r.between(0.2, 1.0);
+    const double to = r.between(-2.0, 3.0);
+    const double high = r.between(0.5, 2.0);
+    const double after = r.between(0.1, 2.0);
+    const auto part = reset_integrator("r", 0.0, -1.0, high);
+    if (!part) {
+        return std::string("reset_integrator refused");
+    }
+    const auto step = Expr::apply(
+        "max", {Expr::integer(0),
+                Expr::apply("sign", {Expr::symbol("time").add(Expr::real(-when))})});
+    const Model m{.components = {*part, source("u", Expr::real(rate)), source("go", step),
+                                 source("to", Expr::real(to))},
+                  .connections = {{"u.y", "r.u"}, {"go.y", "r.reset"}, {"to.y", "r.to"}},
+                  .open = {}};
+    const auto run = simulate(m, when + after, {.samples = 2});
+    if (!run) {
+        return run.error().message;
+    }
+    const double from = std::min(std::max(to, -1.0), high);
+    const double want = std::min(from + rate * after, high);
+    const auto got = series(*run, "r.y");
+    if (!got || !(std::abs(got->back() - want) <= 1e-6)) {
+        return std::format("{} not {}: rate {} when {} to {} high {}", got ? got->back() : 0.0,
+                           want, rate, when, to, high);
+    }
+    return fuzz::pass();
+}
+
+// A limited controller on a constant positive error rests with its integral at
+// high - kp e + ki e tracking and its output on the limit.
+auto windup_law(std::int64_t seed) -> Verdict {
+    Random r(seed);
+    const double kp = r.between(0.0, 2.0);
+    const double ki = r.between(0.5, 3.0);
+    const double high = r.between(0.2, 2.0);
+    const double tracking = r.between(0.05, 0.3);
+    const double e = r.between(0.5, 2.0);
+    const auto pid = anti_windup_pid(
+        "c", {.kp = kp, .ki = ki, .low = -high, .high = high, .tracking = tracking});
+    if (!pid) {
+        return std::string("anti_windup_pid refused");
+    }
+    const Model m{.components = {*pid, source("e", Expr::real(e))},
+                  .connections = {{"e.y", "c.u"}},
+                  .open = {}};
+    const double rest = high - kp * e + ki * e * tracking;
+    const double end = std::abs(rest) / (ki * e) + high / (ki * e) + 30.0 * tracking;
+    const auto run = simulate(m, end, {.samples = 2});
+    if (!run) {
+        return run.error().message;
+    }
+    const auto i = series(*run, "c.i");
+    const auto y = series(*run, "c.y");
+    if (!i || !y || !(std::abs(i->back() - rest) <= 1e-5 * (1 + std::abs(rest))) ||
+        !(std::abs(y->back() - high) <= 1e-9 * high)) {
+        return std::format("integral {} not {} output {}: kp {} ki {} high {} T {} e {}",
+                           i ? i->back() : 0.0, rest, y ? y->back() : 0.0, kp, ki, high, tracking,
+                           e);
+    }
+    return fuzz::pass();
+}
+
+// Two inputs, two states, two outputs: the difference equation on a constant input.
+auto vector_discrete_law(std::int64_t seed) -> Verdict {
+    Random r(seed);
+    std::array<std::vector<double>, 4> m;
+    for (auto& entries : m) {
+        for (int i = 0; i < 4; ++i) {
+            const double v = r.between(-0.6, 0.6);
+            entries.push_back(r.count(0, 3) == 0 ? 0.0 : v);
+        }
+    }
+    const auto& [a, b, c, d] = m;
+    const double dt = r.between(0.05, 0.5);
+    const auto steps = static_cast<int>(r.count(1, 8));
+    const auto f = discrete_block(
+        "f", {.a = {2, 2, a}, .b = {2, 2, b}, .c = {2, 2, c}, .d = {2, 2, d}, .dt = dt});
+    if (!f) {
+        return std::string("discrete_block refused");
+    }
+    const Model model{.components = {source("one", Expr::integer(1)), *f},
+                      .connections = {{"one.y", "f.u1"}, {"one.y", "f.u2"}},
+                      .open = {}};
+    const auto run = simulate(model, (steps + 0.5) * dt, {.samples = 2});
+    if (!run) {
+        return run.error().message;
+    }
+    double x = 0.0;
+    double z = 0.0;
+    double y1 = 0.0;
+    double y2 = 0.0;
+    for (int k = 0; k <= steps; ++k) {
+        y1 = c.at(0) * x + c.at(1) * z + d.at(0) + d.at(1);
+        y2 = c.at(2) * x + c.at(3) * z + d.at(2) + d.at(3);
+        const double next = a.at(0) * x + a.at(1) * z + b.at(0) + b.at(1);
+        z = a.at(2) * x + a.at(3) * z + b.at(2) + b.at(3);
+        x = next;
+    }
+    const auto first = series(*run, "f.y1");
+    const auto second = series(*run, "f.y2");
+    if (!first || !second || !(std::abs(first->back() - y1) <= 1e-9 * (1 + std::abs(y1))) ||
+        !(std::abs(second->back() - y2) <= 1e-9 * (1 + std::abs(y2)))) {
+        return std::format("difference equations {} {}", y1, y2);
+    }
+    return fuzz::pass();
+}
+
 auto discrete_law(std::int64_t seed) -> Verdict {
     Random r(seed);
     const double a = r.between(-0.9, 0.9);
@@ -695,6 +808,9 @@ auto main() -> int {
         .function("chart_block", chart_law, seed)
         .function("limited_integrator", limits_law, seed)
         .function("discrete_block", discrete_law, seed)
+        .function("discrete_block", vector_discrete_law, seed)
+        .function("reset_integrator", reset_law, seed)
+        .function("anti_windup_pid", windup_law, seed)
         .function("rate_limiter", rate_law, seed)
         .function("backlash", play_law, seed)
         .function("quantize", quantize_law, seed)

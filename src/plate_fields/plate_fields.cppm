@@ -62,4 +62,43 @@ struct PlateConductance {
 [[nodiscard]] auto plate_network(std::string name, const PlateConductance& plate, Domain domain)
     -> Result<Component>;
 
+// The closed solution of the equations of heat_plate when the ports are held: port j raised by
+// one degree at t = 0 from a plate at rest, the flow into the plate at port i is, for t > 0,
+//     conductance[i][j] + sum over k of residues[j][i][k] exp(-rates[j][k] t).
+// Any other drive follows by superposition. These are the modes of the mesh given, so of the
+// part that heat_plate builds, not of the plate itself (see plate_step_error). Ports: 1 to
+// max_plate_ports; domain_error and not_implemented as heat_plate.
+struct PlateModes {
+    std::vector<std::string> ports;
+    std::vector<std::vector<double>> conductance;
+    std::vector<std::vector<double>> rates;                  // by port raised
+    std::vector<std::vector<std::vector<double>>> residues;  // [raised][port of the flow][k]
+};
+[[nodiscard]] auto plate_modes(const SimplexMesh& mesh, const PlateMaterial& material,
+                               std::span<const PlatePort> ports) -> Result<PlateModes>;
+// The flow into port i at time t after port j was raised. domain_error for a port that does not
+// exist or a time that is not positive and finite.
+[[nodiscard]] auto plate_step_flow(const PlateModes& modes, std::size_t i, std::size_t j, double t)
+    -> Result<double>;
+
+// What the mesh costs the transient. flow[n][i][j] is plate_step_flow at times[n] on the mesh
+// refined once, and change[n][i][j] how far that is from the value on the mesh given: an
+// estimate of the error of the latter, about three quarters of it where the mesh resolves the
+// time, and not a bound. It says nothing about times not asked for. Early times, shorter than
+// capacity h^2 / conductivity for cells of size h, are not resolved and the change shows it.
+// Under a drive that varies, the flows into port i on the two meshes differ by at most the sum
+// over j of the largest change[.][i][j] over all times times the total variation of the value at
+// port j. domain_error for no times or one that is not positive and finite; not_implemented
+// when 200 steps of the Lanczos process do not settle the refined values.
+struct PlateStepError {
+    std::vector<std::string> ports;
+    std::vector<double> times;
+    std::vector<std::vector<std::vector<double>>> flow;
+    std::vector<std::vector<std::vector<double>>> change;
+    std::size_t vertices = 0;  // of the refined mesh
+};
+[[nodiscard]] auto plate_step_error(const SimplexMesh& mesh, const PlateMaterial& material,
+                                    std::span<const PlatePort> ports, std::span<const double> times)
+    -> Result<PlateStepError>;
+
 }  // namespace nimblecas::sim

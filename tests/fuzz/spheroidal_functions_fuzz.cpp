@@ -27,7 +27,11 @@ auto cancels(std::initializer_list<Complex> terms, double tolerance, std::string
     }
     return std::abs(sum) <= tolerance * scale ? fuzz::pass() : fuzz::Verdict{std::format("{}: {} for terms of {}", what, std::abs(sum), scale)};
 }
-auto both(const fuzz::Verdict& a, const fuzz::Verdict& b) -> fuzz::Verdict { return a && !a->empty() ? a : b; }
+// The first of two verdicts that is a failure; one that passes counts before one that had nothing to compare.
+auto both(const fuzz::Verdict& a, const fuzz::Verdict& b) -> fuzz::Verdict {
+    const auto skipped = fuzz::skip();
+    return a && a != skipped ? a : b && b != skipped ? b : a ? b : a;
+}
 [[maybe_unused]] auto reciprocal_gamma(Complex z) -> Complex { return value(ball_reciprocal_gamma(WideComplex{z}).rounded()); }
 // z^a with the values from above on the cut.
 [[maybe_unused]] auto power(Complex z, Complex a) -> Complex { return value(ball_pow(WideComplex{z}, WideComplex{a}).rounded()); }

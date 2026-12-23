@@ -104,19 +104,29 @@ struct Limit {
 };
 
 // Friction in a revolute or prismatic joint against its motion: coulomb tanh(rate / slip) +
-// viscous rate, a torque or a force. coulomb is given, not found from the joint's load, and there
-// is no sticking: a joint under a smaller load creeps at a speed below slip.
+// viscous rate, a torque or a force. coulomb is given, not found from the joint's load. With
+// slip > 0 there is no sticking: a joint under a smaller load creeps at a speed below slip. With
+// slip = 0 the friction is exact: the joint holds while that needs at most coulomb, and else
+// slides against coulomb.
 struct JointFriction {
     std::size_t joint = 0;
     double coulomb = 0.0;
     double viscous = 0.0;
-    double slip = 1e-3;  // the speed below which the Coulomb part falls off, > 0
+    double slip = 1e-3;  // the speed below which the Coulomb part falls off, or 0 to stick
 };
 
 // A point of a body against the fixed half space normal . x < offset. At an impact the speed
 // along the normal is turned to restitution times itself, away from the plane, and the impulse
 // along the plane stops the sliding unless that needs more than friction times the normal
 // impulse, which is then what acts, in the direction that sticking would have taken.
+//
+// A point that would leave an impact no faster than rest_speed, or starts on the plane that slow,
+// rests on it: the plane holds it with a force that only pushes, its friction holds the point
+// still within friction times that force and else opposes its sliding, and it leaves when the
+// force would have to pull. A limit is rested on in the same way. What is held is chosen by
+// these conditions at every change. Where bodies are carried by more points than they need, the
+// forces of least size are taken. A sliding speed below 1e-5 turns the friction towards the way
+// in which the sliding began.
 struct Contact {
     std::size_t body = 0;
     Vector3 point{};  // in the body frame
@@ -142,7 +152,7 @@ struct MotionOptions {
     double absolute = 1e-11;
     std::size_t samples = 101;
     double stabilisation = 5.0;  // rate at which a constraint error dies out; 0 to leave it
-    // An impact that leaves a smaller speed than this is taken for coming to rest.
+    // An impact that would leave a smaller speed than this ends in rest instead.
     double rest_speed = 1e-6;
     std::size_t max_impacts = 1000;
 };
@@ -170,9 +180,11 @@ struct Motion {
 // orientation that is not of unit length, a joint between a body and itself or with a body out of
 // range, axes that do not fit the joint, or a start that does not satisfy the joints and their
 // velocities, more than 200 bodies, or a gravity that is not finite; a bushing, limit, friction or
-// contact that does not fit; a start beyond a plane or a limit. not_converged when the integration fails, or above max_impacts impacts.
-// not_implemented when the motion comes to rest on a plane or a limit, or when the impact law would
-// give the bodies energy (friction, or contacts at several points at once, can do this).
+// contact that does not fit; a start beyond a plane or a limit. not_converged when the integration
+// fails, above max_impacts impacts, or above 20 max_impacts changes of what is held.
+// not_implemented when the impact law would give the bodies energy (friction, or contacts at
+// several points at once, can do this), or when no consistent choice of holding, sliding and
+// leaving is found.
 [[nodiscard]] auto simulate_mechanism(const Mechanism& mechanism, double end,
                                       const MotionOptions& options = {}) -> Checked<Motion>;
 

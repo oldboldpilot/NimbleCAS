@@ -371,10 +371,10 @@ auto tai_to_utc(const JulianDate& tai) -> Result<CalendarTime> {
         }
         const double seconds = ((tai.day - (static_cast<double>(number) - 0.5)) + tai.fraction) * kDay -
                                offset_on(number);
-        if (seconds >= 0.0 && seconds < day_length(number)) {
-            const Date date = date_of(number, CalendarKind::gregorian);
-            CalendarTime out = clock_time(date, seconds);
-            return out;
+        // An instant within the rounding before midnight is midnight: seen from the day before, its second
+        // can round to the length of that day.
+        if (seconds > -2e-11 && seconds < day_length(number)) {
+            return clock_time(date_of(number, CalendarKind::gregorian), std::max(0.0, seconds));
         }
     }
     return make_error<CalendarTime>(MathError::not_implemented);

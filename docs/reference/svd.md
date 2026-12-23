@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/svd/svd.cppm`
+Source: `src/svd/svd.cppm`. The Jacobi kernel it calls is `real_jacobi_svd` in `src/eigensolve/eigensolve.cppm` (`dense.cpp`).
 
 Numeric thin **singular value decomposition** (one-sided Jacobi) and **polar
 decomposition**, plus an exact-over-`Q` slice of the singular spectrum. Like
@@ -17,7 +17,7 @@ clearly labelled products.
 import nimblecas.svd;
 ```
 
-Depends on [`core`](core.md), [`ratpoly`](ratpoly.md) (`Rational`),
+Depends on [`core`](core.md), [`eigensolve`](eigensolve.md) (`real_jacobi_svd`, the library's one Jacobi SVD kernel), [`ratpoly`](ratpoly.md) (`Rational`),
 [`matrix`](matrix.md) (the exact rational `Matrix`, and `gram_matrix`'s
 `transpose`/`multiply`), and [`eigen`](eigen.md) (`rational_eigenvalues`, the
 source of `exact_singular_value_squares`).
@@ -43,9 +43,9 @@ Three honest consequences enforced in code:
   a real orthonormal set — verifiable via `orthonormality_defect`
   ([`qrschur`](qrschur.md)). A singular value that underflows (below `1e-290` once
   the data are scaled so their largest entry is near 1) counts as zero.
-- **Determinism.** A fixed ascending pair order each sweep, a stable
-  descending sort of `sigma` (with `U`/`V` columns carried under the same
-  permutation), and a fixed sign convention (each column's largest-magnitude
+- **Determinism.** The shared kernel uses a fixed ascending pair order each
+  sweep and a stable descending sort of `sigma`, with `U`/`V` columns carried
+  under the same permutation. This module adds a fixed sign convention (each column's largest-magnitude
   entry, lowest index on ties, is forced non-negative — negating the paired
   `U` **and** `V` column together) eliminate the usual sign/order
   nondeterminism of Jacobi-family SVD.
@@ -55,6 +55,18 @@ most or all of `sigma^2` are irrational and simply do not appear in the
 result. It never approximates the missing entries and never reports a wrong
 count as complete — callers must not assume the returned list is exhaustive.
 
+## The shared Jacobi kernel
+
+`svd` contains no rotations of its own. It calls `real_jacobi_svd(rows, cols, a, {tolerance, max_sweeps})`
+from [`eigensolve`](eigensolve.md), the one SVD kernel of the library. The same kernel is behind
+`jacobi_svd` in `nimblecas.eigensolve`, `thin_svd` in `nimblecas.linear_systems` and `complex_svd`
+in `nimblecas.numeric_forms`. Its stopping rule is `JacobiLimits`: it stops when no two columns
+have a cosine above `tolerance`, which is never taken below `4ε`, and it returns `not_converged`
+after `max_sweeps` sweeps.
+
+This module adds what the kernel does not: a zero singular value's column of `U` is completed to a
+basis, and the signs are fixed as described above.
+
 ## API
 
 All entry points are free functions in namespace `nimblecas`, `[[nodiscard]]`.
@@ -63,7 +75,7 @@ All entry points are free functions in namespace `nimblecas`, `[[nodiscard]]`.
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
-| `svd` (span) | `auto svd(std::span<const double> a, std::size_t rows, std::size_t cols, double tol = 1e-12, std::size_t max_sweeps = 60) -> Result<NumericSvd>` | Thin SVD of the `rows x cols` row-major `a` by one-sided Jacobi. `k = min(rows, cols)`. `tol` is the largest cosine left between two columns, and never less than `8ε`. |
+| `svd` (span) | `auto svd(std::span<const double> a, std::size_t rows, std::size_t cols, double tol = 1e-12, std::size_t max_sweeps = 60) -> Result<NumericSvd>` | Thin SVD of the `rows x cols` row-major `a` by one-sided Jacobi. `k = min(rows, cols)`. `tol` is the largest cosine left between two columns; the kernel never uses less than `4ε`. |
 | `svd` (Matrix) | `auto svd(const Matrix& a, double tol = 1e-12, std::size_t max_sweeps = 60) -> Result<NumericSvd>` | Converts every exact `Rational` entry to `double` first — **lossy**; leaves the exact regime entirely. Use `gram_matrix`/`exact_singular_value_squares` to stay exact. |
 | `svd_residual` | `auto svd_residual(const NumericSvd& d, std::span<const double> a) -> Result<double>` | Frobenius residual `‖U·diag(sigma)·Vᵀ − A‖_F`. |
 

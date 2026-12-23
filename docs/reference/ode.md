@@ -231,3 +231,8 @@ solve_higher_order(f_second_pos, {}, 8).error();                   // domain_err
 - [`nimblecas.laplace`](laplace.md) — the transform-based route to linear
   constant-coefficient ODEs.
 - [Documentation hub](../Index.md)
+
+## Limits
+
+The passes cost about `order`^3 coefficient operations for each component, so an `order` above
+512, or `n * order` above 4096, is `not_implemented`.

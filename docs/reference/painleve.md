@@ -19,7 +19,7 @@ The parameters that each equation takes are these. Equation I takes no parameter
 
 Every step has the Taylor coefficients of the solution in 512 bits, and a Padé approximant, which is accurate on the other side of a pole too. Two computations, with approximants of different orders and with different steps, must agree to 58 bits in the value and the derivative, and in the list of the poles. Otherwise the result is not_implemented.
 
-That happens when the interval needs more than 400 steps. It also happens for solutions that amplify an error by more than about 2^40.
+That happens when the interval needs more than 100 steps. It also happens for solutions that amplify an error by more than about 2^40.
 
 The initial values are taken as exact. Where a small change of them changes the solution much, the result is right for the doubles that were given, and not for numbers that were rounded to them.
 
@@ -28,7 +28,7 @@ The initial values are taken as exact. Where a small change of them changes the 
 | Error | When |
 |---|---|
 | `domain_error` | the equation is not one of 1 to 6; an argument is not finite; a parameter that the equation does not take is nonzero; a fixed singular point (0 for III and V, 0 and 1 for VI) lies between start.z and z, or at one of them; the initial value is singular for the equation (0 for III to VI, 1 for V and VI, start.z for VI) |
-| `not_implemented` | the two computations do not agree to 58 bits; the interval needs more than 400 steps; the solution amplifies an error by more than about 2^40 |
+| `not_implemented` | the two computations do not agree to 58 bits; the interval needs more than 100 steps; the solution amplifies an error by more than about 2^40 |
 | `overflow` | the value at z is above the range of double, as at a pole |
 
 ## Example

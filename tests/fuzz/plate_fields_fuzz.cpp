@@ -121,6 +121,88 @@ auto plate_law(std::int64_t seed) -> Verdict {
     return fuzz::pass();
 }
 
+// The step responses of any strip: reciprocal, falling from above to the conductance at the port
+// raised, and nothing left of the modes after a long time.
+auto modes_law(std::int64_t seed) -> Verdict {
+    const Strip s = strip_of(seed);
+    const auto mesh = rectangle_mesh(s.width, s.height, s.along, s.across);
+    if (!mesh) {
+        return "no mesh";
+    }
+    const PlateMaterial material{.conductivity = s.sheet};
+    const auto modes = plate_modes(*mesh, material, ends(s.width));
+    if (!modes) {
+        return "refused the modes";
+    }
+    const double g = s.sheet * s.height / s.width;
+    const double slow = s.width * s.width / s.sheet;  // the time heat takes to cross
+    double before = std::numeric_limits<double>::infinity();
+    for (const double t : {0.02 * slow, 0.1 * slow, 0.5 * slow, 20 * slow}) {
+        const auto own = plate_step_flow(*modes, 0, 0, t);
+        const auto ab = plate_step_flow(*modes, 0, 1, t);
+        const auto ba = plate_step_flow(*modes, 1, 0, t);
+        if (!own || !ab || !ba) {
+            return "no flow";
+        }
+        if (!(std::abs(*ab - *ba) <= 1e-7 * (g + std::abs(*ab)))) {
+            return std::format("not reciprocal: {} {}", *ab, *ba);
+        }
+        if (!(*own <= before + 1e-7 * g && *own >= g * (1 - 1e-7))) {
+            return std::format("not falling to the conductance: {} {} {}", *own, before, g);
+        }
+        before = *own;
+    }
+    if (!(std::abs(before - g) <= 1e-6 * g)) {
+        return std::format("not settled: {} {}", before, g);
+    }
+    return fuzz::pass();
+}
+
+// A port or a time that does not exist is refused.
+auto flow_law(std::int64_t seed) -> Verdict {
+    const Strip s = strip_of(seed);
+    const auto modes = rectangle_mesh(s.width, s.height, s.along, s.across)
+                           .and_then([&](const SimplexMesh& m) {
+                               return plate_modes(m, {}, ends(s.width));
+                           });
+    if (!modes) {
+        return "refused the modes";
+    }
+    if (plate_step_flow(*modes, 2, 0, 1.0) || plate_step_flow(*modes, 0, 2, 1.0) ||
+        plate_step_flow(*modes, 0, 0, 0.0) || plate_step_flow(*modes, 0, 0, -s.sheet) ||
+        !plate_step_flow(*modes, 1, 1, s.sheet)) {
+        return "accepted what does not exist";
+    }
+    return fuzz::pass();
+}
+
+// The estimate for the mesh is the difference of the two, so the values of the mesh given lie
+// that far from the refined ones.
+auto error_law(std::int64_t seed) -> Verdict {
+    const Strip s = strip_of(seed);
+    const auto mesh = rectangle_mesh(s.width, s.height, s.along, s.across);
+    if (!mesh) {
+        return "no mesh";
+    }
+    const PlateMaterial material{.conductivity = s.sheet};
+    const double g = s.sheet * s.height / s.width;
+    const std::array<double, 2> times{0.1 * s.width * s.width / s.sheet,
+                                      s.width * s.width / s.sheet};
+    const auto cost = plate_step_error(*mesh, material, ends(s.width), times);
+    const auto modes = plate_modes(*mesh, material, ends(s.width));
+    if (!cost || !modes) {
+        return "refused the estimate";
+    }
+    for (std::size_t n = 0; n < times.size(); ++n) {
+        const auto coarse = plate_step_flow(*modes, 1, 0, times.at(n));
+        if (!coarse || !(std::abs(std::abs(*coarse - cost->flow.at(n).at(1).at(0)) -
+                                  cost->change.at(n).at(1).at(0)) <= 1e-7 * g)) {
+            return "not the difference of the two meshes";
+        }
+    }
+    return fuzz::pass();
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -130,5 +212,8 @@ auto main() -> int {
         .function("plate_conductance", arcs_law, seed)
         .function("plate_network", conductance_law, seed)
         .function("heat_plate", plate_law, seed)
+        .function("plate_modes", modes_law, seed)
+        .function("plate_step_flow", flow_law, seed)
+        .function("plate_step_error", error_law, seed)
         .run();
 }
