@@ -1,0 +1,267 @@
+// Known answers for nimblecas.sorting. Sources: Knuth, The Art of Computer Programming, volume 3
+// (the inversion table of 5.1.1, the polyphase distributions of 5.4.2, the table of sorting
+// networks in 5.3.4); OEIS A001855 (binary insertion), A001768 (merge insertion), A003070
+// (ceil(lg n!)), A006282 (merge exchange); Stober and Weiss, 2023, for the minimum comparisons of
+// 16 to 18 elements.
+// @author Olumuyiwa Oluwasanmi
+
+import std;
+import nimblecas.core;
+import nimblecas.sorting;
+import nimblecas.testing;
+
+using namespace nimblecas;
+using nimblecas::testing::TestContext;
+using nimblecas::testing::TestSuite;
+
+namespace {
+
+using Indices = std::vector<std::size_t>;
+
+auto every_permutation(std::size_t n, const auto& visit) -> void {
+    std::vector<int> p(n);
+    std::iota(p.begin(), p.end(), 0);
+    do {
+        visit(p);
+    } while (std::ranges::next_permutation(p).found);
+}
+
+struct Person {
+    std::string name;
+    int age{};
+    auto operator==(const Person&) const -> bool = default;
+};
+
+}  // namespace
+
+auto main() -> int {
+    return TestSuite("nimblecas.sorting")
+        .test("order and projection",
+              [](TestContext& t) {
+                  const std::vector<Person> people{{"Ada", 36}, {"Bo", 20}, {"Cy", 36}, {"Di", 7}};
+                  const std::vector<Person> want{{"Ada", 36}, {"Cy", 36}, {"Bo", 20}, {"Di", 7}};
+                  auto v = people;
+                  sorting::merge_sort(v, std::ranges::greater{}, &Person::age);
+                  t.expect(v == want, "merge sort, oldest first, stable");
+                  v = people;
+                  sorting::insertion_sort(v, std::ranges::greater{}, &Person::age);
+                  t.expect(v == want, "insertion");
+                  t.expect(sorting::sorted_order(people, std::ranges::greater{}, &Person::age) ==
+                               Indices{0, 2, 1, 3}, "sorted order");
+                  std::array<int, 3> fixed{3, 1, 2};
+                  sorting::heap_sort(fixed);
+                  t.expect(fixed == std::array{1, 2, 3}, "an array");
+                  std::vector<std::unique_ptr<int>> owned;
+                  for (const int i : {5, 3, 4, 1, 2, 9, 8, 7, 6, 11, 10}) {
+                      owned.push_back(std::make_unique<int>(i));
+                  }
+                  sorting::quick_sort(owned, {}, [](const auto& p) { return *p; });
+                  t.expect(*owned.front() == 1 && *owned.back() == 11, "elements that only move");
+              })
+        .test("distribution sorts",
+              [](TestContext& t) {
+                  std::vector<std::uint32_t> v{503, 87, 512, 61, 908, 170, 897, 275,
+                                               653, 426, 154, 509, 612, 677, 765, 703};
+                  const std::vector<std::uint32_t> want{61,  87,  154, 170, 275, 426, 503, 509,
+                                                        512, 612, 653, 677, 703, 765, 897, 908};
+                  auto a = v;
+                  t.expect(sorting::radix_sort(a, 5).has_value() && a == want, "radix");
+                  a = v;
+                  sorting::radix_exchange_sort(a);
+                  t.expect(a == want, "radix exchange");
+                  a = v;
+                  t.expect(sorting::counting_sort(a, 909).has_value() && a == want, "counting");
+                  a = v;
+                  t.expect(sorting::counting_sort(a, 908).error() == MathError::domain_error &&
+                               a == v, "a key out of range changes nothing");
+                  t.expect(!sorting::radix_sort(a, 0) && !sorting::radix_sort(a, 17), "digits");
+                  std::vector<double> d{0.5, 0.0, 0.999, 0.25};
+                  t.expect(sorting::bucket_sort(d).has_value() &&
+                               d == std::vector{0.0, 0.25, 0.5, 0.999}, "buckets");
+                  std::vector<double> bad{0.5, 1.0};
+                  t.expect(!sorting::bucket_sort(bad), "1 is outside");
+                  bad[1] = std::numeric_limits<double>::quiet_NaN();
+                  t.expect(!sorting::bucket_sort(bad), "NaN is outside");
+              })
+        .test("gap sequences",
+              [](TestContext& t) {
+                  t.expect(sorting::halving_gaps(16) == Indices{8, 4, 2, 1}, "Shell");
+                  t.expect(sorting::hibbard_gaps(20) == Indices{15, 7, 3, 1}, "Hibbard");
+                  t.expect(sorting::ternary_gaps(100) == Indices{40, 13, 4, 1}, "(3^k-1)/2");
+                  t.expect(sorting::pratt_gaps(13) == Indices{12, 9, 8, 6, 4, 3, 2, 1}, "Pratt");
+                  t.expect(sorting::sedgewick_gaps(1000) ==
+                               Indices{929, 505, 209, 109, 41, 19, 5, 1}, "Sedgewick");
+                  t.expect(sorting::ciura_gaps(1600) ==
+                               Indices{1577, 701, 301, 132, 57, 23, 10, 4, 1}, "Ciura");
+                  std::vector<int> v{3, 1, 2};
+                  t.expect(!sorting::shell_sort(v, Indices{2}) && !sorting::shell_sort(v, Indices{}) &&
+                               !sorting::shell_sort(v, Indices{0, 1}), "gaps that do not sort");
+              })
+        .test("fewest comparisons",
+              [](TestContext& t) {
+                  const std::vector<std::uint64_t> insertion{0, 0, 1, 3, 5, 8, 11, 14, 17, 21, 25, 29, 33};
+                  const std::vector<std::uint64_t> merge_insertion{
+                      0, 0, 1, 3, 5, 7, 10, 13, 16, 19, 22, 26, 30, 34, 38, 42, 46, 50, 54, 58, 62, 66, 71};
+                  const std::vector<std::uint64_t> bound{0,  0,  1,  3,  5,  7,  10, 13,
+                                                         16, 19, 22, 26, 29, 33, 37, 41};
+                  for (std::size_t n = 0; n < insertion.size(); ++n) {
+                      t.expect_eq(sorting::binary_insertion_comparisons(n).value(), insertion[n], "B(n)");
+                  }
+                  for (std::size_t n = 0; n < merge_insertion.size(); ++n) {
+                      t.expect_eq(sorting::merge_insertion_comparisons(n).value(), merge_insertion[n], "F(n)");
+                      t.expect_eq(sorting::minimum_comparisons(n).value(), merge_insertion[n], "S(n)");
+                  }
+                  for (std::size_t n = 0; n < bound.size(); ++n) {
+                      t.expect_eq(sorting::comparison_lower_bound(n).value(), bound[n], "ceil(lg n!)");
+                  }
+                  // lg 1000! = 8529.398...
+                  t.expect_eq(sorting::comparison_lower_bound(1000).value(), 8530U, "ceil(lg 1000!)");
+                  t.expect(sorting::minimum_comparisons(23).error() == MathError::not_implemented, "open");
+                  t.expect(sorting::comparison_lower_bound(5001).error() == MathError::overflow, "limit");
+              })
+        .test("merge insertion attains its bound",
+              [](TestContext& t) {
+                  for (std::size_t n = 1; n <= 7; ++n) {
+                      std::uint64_t worst = 0;
+                      bool sorted = true;
+                      every_permutation(n, [&](const std::vector<int>& p) {
+                          const auto run = sorting::measure(
+                              p, [](auto& r, auto less) { sorting::merge_insertion_sort(r, less); });
+                          worst = std::max(worst, run.work.comparisons);
+                          sorted = sorted && std::ranges::is_sorted(run.values);
+                      });
+                      t.expect(sorted, "sorted");
+                      t.expect_eq(worst, sorting::minimum_comparisons(n).value(), "worst case is S(n)");
+                  }
+              })
+        .test("work of the simple sorts",
+              [](TestContext& t) {
+                  const std::vector<int> down{6, 5, 4, 3, 2, 1};
+                  const auto selection = sorting::measure(
+                      down, [](auto& r, auto less) { sorting::selection_sort(r, less); });
+                  t.expect(selection.work == sorting::WorkCount{.comparisons = 15, .moves = 9},
+                           "selection: n(n-1)/2 comparisons, 3 exchanges");
+                  const auto insertion = sorting::measure(
+                      down, [](auto& r, auto less) { sorting::insertion_sort(r, less); });
+                  t.expect(insertion.work == sorting::WorkCount{.comparisons = 15, .moves = 25},
+                           "insertion: 15 inversions, and 2 more moves for each element");
+                  const auto natural = sorting::measure(
+                      std::vector{1, 2, 3, 4, 5},
+                      [](auto& r, auto less) { sorting::natural_merge_sort(r, less); });
+                  t.expect(natural.work == sorting::WorkCount{.comparisons = 4, .moves = 0},
+                           "one run needs n - 1 comparisons");
+              })
+        .test("selection",
+              [](TestContext& t) {
+                  std::vector<int> v{7, 1, 5, 3, 9, 8, 2};
+                  t.expect_eq(sorting::quick_select(v, 3).value(), 5, "median");
+                  t.expect_eq(sorting::median_of_medians_select(v, 0).value(), 1, "least");
+                  t.expect(!sorting::quick_select(v, 7) && !sorting::median_of_medians_select(v, 7), "rank");
+                  t.expect(sorting::min_and_max(v).value() == std::pair{1, 9}, "extremes");
+                  t.expect(sorting::least_two(v).value() == std::pair{1, 2}, "two least");
+                  const std::vector<int> none;
+                  t.expect(!sorting::min_and_max(none) && !sorting::least_two(none), "empty");
+                  // The worst over all orders of 6: 6 - 2 + 3 and 9 - 2.
+                  std::uint64_t two = 0;
+                  std::uint64_t both = 0;
+                  every_permutation(6, [&](const std::vector<int>& p) {
+                      two = std::max(two, sorting::measure(p, [](auto& r, auto less) {
+                                              static_cast<void>(sorting::least_two(r, less));
+                                          }).work.comparisons);
+                      both = std::max(both, sorting::measure(p, [](auto& r, auto less) {
+                                                static_cast<void>(sorting::min_and_max(r, less));
+                                            }).work.comparisons);
+                  });
+                  t.expect_eq(two, 7U, "n - 2 + ceil(lg n)");
+                  t.expect_eq(both, 7U, "3n/2 - 2");
+              })
+        .test("merging",
+              [](TestContext& t) {
+                  t.expect(sorting::binary_merge(std::vector{2, 5}, std::vector{1, 2, 3, 9}) ==
+                               std::vector{1, 2, 2, 3, 5, 9}, "binary merge");
+                  t.expect(sorting::k_way_merge(std::vector<std::vector<int>>{{87, 503}, {}, {170, 908}, {154, 426, 653}, {612}}) ==
+                               std::vector{87, 154, 170, 426, 503, 612, 653, 908}, "five runs");
+                  t.expect(sorting::k_way_merge(std::vector<std::vector<int>>{}).empty(), "no runs");
+                  // By hand, with room for 3.
+                  t.expect(sorting::replacement_selection(std::vector{5, 1, 4, 2, 3, 9, 0, 6}, 3).value() ==
+                               std::vector<std::vector<int>>{{1, 2, 3, 4, 5, 6, 9}, {0}}, "runs");
+                  t.expect(!sorting::replacement_selection(std::vector{1}, 0), "no memory");
+              })
+        .test("polyphase",
+              [](TestContext& t) {
+                  const std::vector<std::vector<std::uint64_t>> levels{
+                      {1, 0, 0, 0, 0}, {1, 1, 1, 1, 1}, {2, 2, 2, 2, 1},
+                      {4, 4, 4, 3, 2}, {8, 8, 7, 6, 4}, {16, 15, 14, 12, 8}};
+                  for (std::size_t l = 0; l < levels.size(); ++l) {
+                      t.expect(sorting::polyphase_distribution(l, 6).value() == levels[l], "six tapes");
+                  }
+                  // Three tapes: consecutive Fibonacci numbers, F(93) being the last below 2^64.
+                  t.expect(sorting::polyphase_distribution(92, 3).value().front() == 12200160415121876738U,
+                           "F(93)");
+                  t.expect(sorting::polyphase_distribution(93, 3).error() == MathError::overflow, "F(94)");
+                  t.expect(!sorting::polyphase_distribution(1, 2), "two tapes");
+                  std::vector<std::vector<int>> runs;
+                  for (int i = 33; i-- > 0;) {
+                      runs.push_back({i, i + 40});
+                  }
+                  const auto merged = sorting::polyphase_merge(runs, 6).value();
+                  t.expect(std::ranges::is_sorted(merged.values) && merged.values.size() == 66, "sorted");
+                  t.expect(merged.phases == 4 && merged.dummy_runs == 0, "33 runs are level 4");
+                  t.expect(sorting::external_sort(std::vector{3, 1, 2}, {.memory = 1, .tapes = 3}).value()
+                                   .values == std::vector{1, 2, 3}, "external");
+                  t.expect(!sorting::external_sort(std::vector{3}, {.memory = 1, .tapes = 2}), "tapes");
+              })
+        .test("networks",
+              [](TestContext& t) {
+                  const std::vector<std::size_t> batcher{0,  0,  1,  3,  5,  9,  12, 16, 19,
+                                                         26, 31, 37, 41, 48, 53, 59, 63};
+                  for (std::size_t n = 0; n < batcher.size(); ++n) {
+                      const auto network = sorting::merge_exchange_network(n).value();
+                      t.expect_eq(network.comparators.size(), batcher[n], "merge exchange");
+                      t.expect(sorting::sorts_everything(network).value(), "it sorts");
+                      t.expect(sorting::sorts_everything(sorting::bitonic_network(n).value()).value(), "bitonic");
+                      t.expect(sorting::sorts_everything(sorting::odd_even_transposition_network(n).value()).value(),
+                               "transposition");
+                  }
+                  const std::vector<std::size_t> least{0, 0, 1, 3, 5, 9, 12, 16, 19, 25, 29};
+                  for (std::size_t n = 0; n < least.size(); ++n) {
+                      const auto network = sorting::optimal_network(n).value();
+                      t.expect_eq(network.comparators.size(), least[n], "fewest");
+                      t.expect(sorting::sorts_everything(network).value(), "the best networks sort");
+                  }
+                  t.expect(sorting::optimal_network(11).error() == MathError::not_implemented, "11 lines");
+                  // Sixteen lines: ten steps, and 80 comparators for the bitonic sorter.
+                  t.expect_eq(sorting::network_depth(sorting::merge_exchange_network(16).value()).value(), 10U, "depth");
+                  t.expect_eq(sorting::bitonic_network(16)->comparators.size(), 80U, "bitonic size");
+                  t.expect_eq(sorting::network_depth(sorting::bitonic_network(16).value()).value(), 10U, "depth");
+                  auto broken = sorting::merge_exchange_network(8).value();
+                  broken.comparators.pop_back();
+                  t.expect(!sorting::sorts_everything(broken).value(), "18 comparators do not sort 8");
+                  broken.comparators.push_back({3, 8});
+                  t.expect(!sorting::network_depth(broken) && !sorting::sorts_everything(broken), "a line too many");
+                  t.expect(sorting::sorts_everything(sorting::merge_exchange_network(25).value()).error() ==
+                               MathError::not_implemented, "2^25 inputs");
+                  t.expect(!sorting::merge_exchange_network(4097), "limit");
+              })
+        .test("inversions",
+              [](TestContext& t) {
+                  // 5 9 1 8 2 6 4 7 3 with table 2 3 6 4 0 2 2 1 0, counted here from 0.
+                  const Indices p{4, 8, 0, 7, 1, 5, 3, 6, 2};
+                  const Indices table{2, 3, 6, 4, 0, 2, 2, 1, 0};
+                  t.expect(sorting::inversion_table(p).value() == table, "table");
+                  t.expect(sorting::from_inversion_table(table).value() == p, "back");
+                  t.expect_eq(sorting::count_inversions(p), 20U, "their sum");
+                  t.expect_eq(sorting::major_index(p), 2U + 4U + 6U + 8U, "descents at 2, 4, 6, 8");
+                  t.expect(!sorting::inversion_table(Indices{0, 0}) && !sorting::from_inversion_table(Indices{0, 1}),
+                           "bad input");
+                  // Inversions and index have the same distribution (MacMahon).
+                  std::map<std::uint64_t, int> by_inversions;
+                  std::map<std::uint64_t, int> by_index;
+                  every_permutation(6, [&](const std::vector<int>& q) {
+                      ++by_inversions[sorting::count_inversions(q)];
+                      ++by_index[sorting::major_index(q)];
+                  });
+                  t.expect(by_inversions == by_index && by_inversions[7] == 101, "720 permutations");
+              })
+        .run();
+}
