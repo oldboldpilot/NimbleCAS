@@ -93,6 +93,17 @@ auto weierstrass(TestContext& t) -> void {
 
 constexpr double kPi = std::numbers::pi;
 
+// Zeros that a double hits exactly: half periods, and the centre of a square cell.
+auto exact_zeros(TestContext& t) -> void {
+    const Complex zero{};
+    const WeierstrassLattice square{1.0, {0.0, 1.0}};
+    const WeierstrassLattice skew{1.0, {1.0, 1.0}};
+    t.expect(complex_weierstrass_p({1.0, 1.0}, square) == zero && complex_weierstrass_p({1.0, 1.0}, skew) == zero, "p at the centre of a square");
+    t.expect(complex_weierstrass_p_prime({1.0, 1.0}, square) == zero && complex_weierstrass_p_prime(1.0, square) == zero && complex_weierstrass_p_prime(1.0, {1.0, {0.25, 1.5}}) == zero, "p' at half periods");
+    t.expect_that(lattice_invariants(square), [&](const ComplexInvariants& g) { return g.g3 == zero; }, "g3 of a square");
+    t.expect_that(lattice_invariants({{0.75, 0.5}, {-0.5, 0.75}}), [&](const ComplexInvariants& g) { return g.g3 == zero; }, "g3 of a turned square");
+    t.expect_that(lattice_roots(square), [&](const LatticeRoots& e) { return e.e2 == zero && e.e1 == -e.e3; }, "the roots of a square");
+}
 auto special_values(TestContext& t) -> void {
     // sn(K / 2) = (1 + k')^(-1/2) with K(1/2) = Gamma(1/4)^2 / (4 sqrt(pi)).
     const double k = std::pow(std::tgamma(0.25), 2) / (4.0 * std::sqrt(kPi));
@@ -146,6 +157,7 @@ auto main() -> int {
         .test("the amplitude", amplitude)
         .test("Weierstrass", weierstrass)
         .test("special values", special_values)
+        .test("exact zeros", exact_zeros)
         .test("refusals", refusals)
         .run();
 }
