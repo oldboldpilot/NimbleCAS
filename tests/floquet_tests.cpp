@@ -199,6 +199,14 @@ auto mathieu(TestContext& t) -> void {
                      "Hill determinant");
         }
     }
+    // Next to the poles (mpmath, 50 digits).
+    for (const auto& [a, exact] : {std::pair{4.0000015, 2.02131469182609}, std::pair{16.0000015, 1.99982704565866}}) {
+        const auto h = hill_determinant(a, std::vector<double>{1.0});
+        t.expect(h && std::abs(h->discriminant - exact) <= h->error_estimate + 2e-14 && h->error_estimate < 1e-8,
+                 "next to a pole");
+    }
+    t.expect(mathieu_region(800.0, 400.0).has_value(), "q = 400");
+    t.expect(mathieu_region(800.0, 500.0).error() == MathError::domain_error, "past the range of q");
     t.expect(!hill_determinant(4.0, std::vector<double>{1.0}), "pole");
     const auto region = [](double a, double q) { return mathieu_region(a, q); };
     t.expect(region(-6.0, 5.0)->kind == MathieuKind::tongue && region(-6.0, 5.0)->index == 0, "below a0");
