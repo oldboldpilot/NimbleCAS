@@ -800,20 +800,74 @@ auto zeros(const TransferFunction& g) -> Result<std::vector<Complex>> {
     return detail::roots(g.num);  // domain_error for the zero function
 }
 
+namespace {
+
+// Newton's method on the determinant of (A - z I, B; C, D) of a square system: an eigenvalue of
+// A - B D^-1 C is only as good as the largest of them, and the pencil has no D^-1. The step is
+// 1 / trace of the states' block of the inverse. A step is taken while the steps shrink.
+auto polished(const StateSpace& s, Complex z) -> Complex {
+    const std::size_t n = s.a.rows;
+    const std::size_t m = s.d.cols;
+    if (s.d.rows != m) {
+        return z;
+    }
+    double last = 1e-3 * (std::abs(z) + 1.0);
+    for (int it = 0; it < 8; ++it) {
+        detail::ComplexRows pencil(n + m, std::vector<Complex>(n + m, 0.0));
+        detail::ComplexRows unit(n + m, std::vector<Complex>(n, 0.0));
+        for (std::size_t i = 0; i < n + m; ++i) {
+            for (std::size_t j = 0; j < n + m; ++j) {
+                pencil.at(i).at(j) = i < n ? (j < n ? s.a.at(i, j) : s.b.at(i, j - n))
+                                           : (j < n ? s.c.at(i - n, j) : s.d.at(i - n, j - n));
+            }
+        }
+        for (std::size_t i = 0; i < n; ++i) {
+            pencil.at(i).at(i) -= z;
+            unit.at(i).at(i) = 1.0;
+        }
+        const auto inverse = detail::solve_complex(std::move(pencil), std::move(unit));
+        if (!inverse) {
+            break;  // singular: z is a zero
+        }
+        Complex trace = 0.0;
+        for (std::size_t i = 0; i < n; ++i) {
+            trace += inverse->at(i).at(i);
+        }
+        const Complex step = 1.0 / trace;
+        if (!(std::abs(step) < 0.5 * last)) {
+            break;
+        }
+        last = std::abs(step);
+        z += step;
+    }
+    return z;
+}
+
+}  // namespace
+
 auto zeros(const StateSpace& system, double tolerance) -> Result<std::vector<Complex>> {
     if (!validate(system) || !(tolerance >= 0.0)) {
         return fail<std::vector<Complex>>();
     }
-    auto s = system;
-    const double threshold =
-        tolerance * std::max({1.0, frobenius(s.a), frobenius(s.b), frobenius(s.c), frobenius(s.d)});
+    // The states in units that even the rows and columns of A, B and C.
+    const auto evened = balance(system);
+    if (!evened) {
+        return fail<std::vector<Complex>>(evened.error());
+    }
+    auto s = evened->system;
+    // Below these sizes an entry of a matrix is taken for the rounding of what it came from:
+    // each block for itself, since a small D beside a large A is no rounding.
+    double a_noise = tolerance * frobenius(s.a);
+    double b_noise = tolerance * frobenius(s.b);
+    double c_noise = tolerance * frobenius(s.c);
+    double d_noise = tolerance * frobenius(s.d);
     // Each round removes states until D has full row rank; the second works on the dual.
     for (int round = 0; round < 2; ++round) {
         while (true) {
             const std::size_t n = s.a.rows;
             const std::size_t p = s.d.rows;
             const std::size_t m = s.d.cols;
-            const auto rows = detail::range_basis(s.d, threshold);
+            const auto rows = detail::range_basis(s.d, d_noise);
             const std::size_t r = rows.decision.rank;
             if (r == p) {
                 break;
@@ -823,7 +877,7 @@ auto zeros(const StateSpace& system, double tolerance) -> Result<std::vector<Com
             const auto d = times(ut, s.d);
             const auto c1 = block(c, 0, 0, r, n);
             const auto d1 = block(d, 0, 0, r, m);
-            const auto cols = detail::range_basis(detail::flipped(block(c, r, 0, p - r, n)), threshold);
+            const auto cols = detail::range_basis(detail::flipped(block(c, r, 0, p - r, n)), c_noise);
             const std::size_t tau = cols.decision.rank;
             if (tau == 0) {
                 s.c = c1;
@@ -838,8 +892,12 @@ auto zeros(const StateSpace& system, double tolerance) -> Result<std::vector<Com
             s.d = stacked(block(b, mu, 0, tau, m), d1);
             s.a = block(a, 0, 0, mu, mu);
             s.b = block(b, 0, 0, mu, m);
+            // The new C and D hold blocks of the turned A and B.
+            c_noise = std::max(c_noise, a_noise);
+            d_noise = std::max(d_noise, b_noise);
         }
         s = dual(s);
+        std::swap(b_noise, c_noise);
     }
     if (s.a.rows == 0) {
         return std::vector<Complex>{};
@@ -851,7 +909,13 @@ auto zeros(const StateSpace& system, double tolerance) -> Result<std::vector<Com
     if (!gain) {
         return fail<std::vector<Complex>>(MathError::not_converged);
     }
-    return eigenvalues(plus(s.a, times(s.b, *gain), -1.0));
+    return eigenvalues(plus(s.a, times(s.b, *gain), -1.0))
+        .transform([&](std::vector<Complex> found) {
+            for (Complex& z : found) {
+                z = polished(evened->system, z);
+            }
+            return found;
+        });
 }
 
 }  // namespace nimblecas::lti

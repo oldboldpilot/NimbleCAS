@@ -4262,7 +4262,7 @@ balance	auto balance(const StateSpace& system) -> Result<Balanced>
 poles	auto poles(const StateSpace& system) -> Result<std::vector<Complex>>	
 poles	auto poles(const TransferFunction& g) -> Result<std::vector<Complex>>	
 zeros	auto zeros(const TransferFunction& g) -> Result<std::vector<Complex>>	
-zeros	auto zeros(const StateSpace& system, double tolerance = 1e-9) -> Result<std::vector<Complex>>	Invariant zeros, by the reduction of Emami-Naeini and Van Dooren.
+zeros	auto zeros(const StateSpace& system, double tolerance = 1e-12) -> Result<std::vector<Complex>>	Invariant zeros, by the reduction of Emami-Naeini and Van Dooren after balancing the states. An entry below `tolerance` times the size of the matrix it came from counts as zero, block by block. The eigenvalues that end the reduction are refined by Newton's method on the pencil; a multiple zero keeps fewer digits.
 evaluate	auto evaluate(const TransferFunction& g, Complex s) -> Result<Complex>	g at the point s (z in discrete time), delay included.
 frequency_response	auto frequency_response(const StateSpace& system, double omega) -> Result<std::vector<Complex>>	C (sI - A)^-1 B + D with s = i omega, or z = exp(i omega dt), delays included.
 BodePoint	struct BodePoint	
