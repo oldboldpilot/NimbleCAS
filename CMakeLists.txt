@@ -1006,6 +1006,15 @@ target_link_libraries(nimblecas_fractional
   PUBLIC nimblecas_ratpoly nimblecas_core std_module
   PRIVATE nimblecas_doubledouble)
 
+# ---- nimblecas.astrodynamics : numerical two-body astrodynamics and mission geometry ----
+add_library(nimblecas_astrodynamics ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_astrodynamics PUBLIC
+  FILE_SET CXX_MODULES FILES src/astrodynamics/astrodynamics.cppm)
+target_sources(nimblecas_astrodynamics PRIVATE
+  src/astrodynamics/kepler.cpp
+  src/astrodynamics/mission.cpp)
+target_link_libraries(nimblecas_astrodynamics PUBLIC nimblecas_core std_module)
+
 # ---- nimblecas.celestial : symbolic celestial mechanics / astrodynamics (composes the engine) ----
 add_library(nimblecas_celestial ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_celestial PUBLIC
@@ -2601,6 +2610,7 @@ nimblecas_add_fuzz(sat)
 nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(quadrature)
 nimblecas_add_fuzz(odesolve)
+nimblecas_add_fuzz(astrodynamics)
 nimblecas_add_fuzz(stationary)
 nimblecas_add_fuzz(library nimblecas_fuzz_exact)
 nimblecas_add_fuzz(catalog)
@@ -2782,6 +2792,10 @@ target_compile_definitions(plugin_tests PRIVATE
   NIMBLECAS_SCHED_PLUGIN_PATH="$<TARGET_FILE:nimblecas_sched_plugin>")
 add_test(NAME plugin_tests COMMAND plugin_tests)
 
+add_executable(astrodynamics_tests tests/astrodynamics_tests.cpp)
+target_link_libraries(astrodynamics_tests
+  PRIVATE nimblecas_astrodynamics nimblecas_odesolve nimblecas_core nimblecas_testing std_module)
+add_test(NAME astrodynamics_tests COMMAND astrodynamics_tests)
 add_executable(celestial_tests tests/celestial_tests.cpp)
 target_link_libraries(celestial_tests
   PRIVATE nimblecas_celestial nimblecas_latex nimblecas_mechanics nimblecas_testing std_module)

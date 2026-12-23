@@ -10,6 +10,7 @@ namespace nimblecas {
 auto bind_analysis(Library& library) -> void;
 auto bind_analytics(Library& library) -> void;
 auto bind_angular_momentum(Library& library) -> void;
+auto bind_astrodynamics(Library& library) -> void;
 auto bind_bandsolve(Library& library) -> void;
 auto bind_bigcombinatorics(Library& library) -> void;
 auto bind_bigeigen(Library& library) -> void;
@@ -130,6 +131,7 @@ auto bind_all(Library& library) -> void {
     bind_analysis(library);
     bind_analytics(library);
     bind_angular_momentum(library);
+    bind_astrodynamics(library);
     bind_bandsolve(library);
     bind_bigcombinatorics(library);
     bind_bigeigen(library);
