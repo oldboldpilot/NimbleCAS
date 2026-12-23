@@ -1953,6 +1953,11 @@ if(NIMBLECAS_SGEE OR NIMBLECAS_SGEE_GRPC)
   set_property(TARGET SGEE::sgee APPEND PROPERTY
     IMPORTED_CXX_MODULES_LINK_LIBRARIES std_module)
   target_link_libraries(nimblecas_taskdag_sgee PUBLIC SGEE::sgee)
+  get_target_property(_sgee_definitions SGEE::sgee INTERFACE_COMPILE_DEFINITIONS)
+  if(NIMBLECAS_SGEE_GRPC AND NOT "SGEE_USE_GRPC" IN_LIST _sgee_definitions)
+    message(FATAL_ERROR "NIMBLECAS_SGEE_GRPC needs an SGEE that was built with gRPC, and the one in "
+      "${SGEE_DIR} was not: see docs/reference/taskdag_sgee.md.")
+  endif()
 endif()
 
 if(NIMBLECAS_SGEE)
@@ -5442,12 +5447,14 @@ if(NIMBLECAS_CUDA AND NOT WIN32)
             nimblecas_core nimblecas_testing std_module)
   set_target_properties(gpu_tests PROPERTIES BUILD_RPATH "${_cuda_libdir}")
   add_test(NAME gpu_tests COMMAND gpu_tests)
+  set_tests_properties(gpu_tests PROPERTIES SKIP_RETURN_CODE 77)
 
   nimblecas_add_fuzz(gpu nimblecas_krylov nimblecas_logic_index nimblecas_pricing nimblecas_optstrat
     nimblecas_futures nimblecas_control nimblecas_wavelets nimblecas_qmc nimblecas_special
     nimblecas_sde nimblecas_fft nimblecas_search nimblecas_ratpoly)
   add_dependencies(gpu_fuzz nimblecas_gpu_kernels)
   set_target_properties(gpu_fuzz PROPERTIES BUILD_RPATH "${_cuda_libdir}")
+  set_tests_properties(gpu_fuzz PROPERTIES SKIP_RETURN_CODE 77)
 
   add_executable(gpu_deriv_bench tools/gpu_deriv_bench.cpp)
   add_dependencies(gpu_deriv_bench nimblecas_gpu_kernels)
