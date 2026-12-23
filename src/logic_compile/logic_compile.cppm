@@ -2321,12 +2321,6 @@ auto compile(const Program& program, const PredicateSignature& entry,
         out += "// other BMI is required.\n\n";
         out += "import std;\n\n";
         if (options.emit_batch && target == Target::cpp) {
-            // The SIMD kernels read CPUID, whose header has no module form. It is emitted here
-            // because the generated file is compiled on its own by somebody who did not write it.
-            out += "#if defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || "
-                   "defined(_M_IX86)\n";
-            out += "#include <cpuid.h>\n";
-            out += "#endif\n\n";
             out += "// The SIMD checked-arithmetic kernels. This header ships with NimbleCAS at\n";
             out += "// src/logic_compile/runtime/simd_batch.inc — put it beside this file, or\n";
             out += "// point the compiler at that directory with -I. It is self-contained: it\n";

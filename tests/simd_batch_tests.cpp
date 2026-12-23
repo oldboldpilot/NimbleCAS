@@ -2,10 +2,6 @@
 // The expected values are worked by hand from the range of int64.
 // @author Olumuyiwa Oluwasanmi
 
-#if defined(__x86_64__) || defined(__i386__)
-#include <cpuid.h>
-#endif
-
 import std;
 import nimblecas.testing;
 

@@ -1,7 +1,7 @@
 // Checked int64 arithmetic over arrays, for the C++ that nimblecas.logic_compile emits.
 // @author Olumuyiwa Oluwasanmi
 //
-// Included after `import std;` and, on x86, <cpuid.h>. It needs nothing else and no link dependency.
+// Included after `import std;`. It needs no header and no library.
 //
 // For each lane i, out[i] = a[i] OP b[i], and ok[i] is 1 when that value is representable in int64 and
 // 0 when it is not. A lane whose ok is 0 holds an unspecified value that must not be read.
@@ -222,24 +222,31 @@ struct nc_features {
     bool avx512 = false;
 };
 
-[[nodiscard]] inline auto nc_read_features() noexcept -> nc_features {
+struct nc_registers {
     unsigned a = 0;
     unsigned b = 0;
     unsigned c = 0;
     unsigned d = 0;
-    __cpuid(0, a, b, c, d);
-    if (a < 7) {
+};
+
+[[nodiscard]] inline auto nc_cpuid(unsigned leaf) noexcept -> nc_registers {
+    nc_registers r;
+    __asm__ volatile("cpuid" : "=a"(r.a), "=b"(r.b), "=c"(r.c), "=d"(r.d) : "a"(leaf), "c"(0));
+    return r;
+}
+
+[[nodiscard]] inline auto nc_read_features() noexcept -> nc_features {
+    if (nc_cpuid(0).a < 7) {
         return {};
     }
-    __cpuid_count(1, 0, a, b, c, d);
     constexpr unsigned osxsave_and_avx = (1U << 27) | (1U << 28);
-    if ((c & osxsave_and_avx) != osxsave_and_avx) {
+    if ((nc_cpuid(1).c & osxsave_and_avx) != osxsave_and_avx) {
         return {};
     }
     unsigned state = 0;
     unsigned upper = 0;
     __asm__ volatile("xgetbv" : "=a"(state), "=d"(upper) : "c"(0));
-    __cpuid_count(7, 0, a, b, c, d);
+    const unsigned b = nc_cpuid(7).b;
     constexpr unsigned ymm = 0x6;
     constexpr unsigned zmm = 0xE6;
     constexpr unsigned avx512f_and_dq = (1U << 16) | (1U << 17);

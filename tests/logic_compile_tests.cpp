@@ -543,12 +543,10 @@ auto main() -> int {
                   }
 
                   // std::jthread and std::size_t arrive through `import std`, not headers
-                  // (Rules 11/41). Only the CPUID header, which has no module form
-                  // anywhere, are still included.
+                  // (Rules 11/41).
                   t.expect(src->contains("import std;"),
                            "the batch driver's standard facilities come from the std module");
-                  t.expect(src->contains("#include <cpuid.h>"),
-                           "the CPUID header, which has no module form, is included");
+                  t.expect(!src->contains("#include <"), "no header is included");
                   t.expect(src->contains("[[nodiscard]] inline auto p_eval_poly_2_batch(std::span<const nc_int> arg0, std::span<nc_int> arg1, std::span<unsigned char> ok) -> bool"),
                            "serial batch wrapper is emitted with const input and mutable output spans");
                   t.expect(src->contains("[[nodiscard]] inline auto p_eval_poly_2_batch_parallel(std::span<const nc_int> arg0, std::span<nc_int> arg1, std::span<unsigned char> ok,"),
