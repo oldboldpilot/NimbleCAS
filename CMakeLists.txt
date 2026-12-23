@@ -4972,6 +4972,20 @@ target_link_libraries(conformal_maps_tests
 add_test(NAME conformal_maps_tests COMMAND conformal_maps_tests)
 nimblecas_add_fuzz(conformal_maps nimblecas_ratpoly nimblecas_complex nimblecas_symbolic nimblecas_complex_expressions)
 
+# ---- nimblecas.analytic_continuation : continuation along paths, cuts, monodromy of algebraic functions ----
+add_library(nimblecas_analytic_continuation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_analytic_continuation PUBLIC
+  FILE_SET CXX_MODULES FILES src/analytic_continuation/analytic_continuation.cppm)
+target_sources(nimblecas_analytic_continuation PRIVATE src/analytic_continuation/analytic_continuation.cpp)
+target_link_libraries(nimblecas_analytic_continuation
+  PUBLIC nimblecas_core nimblecas_symbolic nimblecas_contour_integrals std_module
+  PRIVATE nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_bigresultant nimblecas_expr_operators nimblecas_complex_expressions)
+add_executable(analytic_continuation_tests tests/analytic_continuation_tests.cpp)
+target_link_libraries(analytic_continuation_tests
+  PRIVATE nimblecas_analytic_continuation nimblecas_symbolic nimblecas_reader nimblecas_contour_integrals nimblecas_core nimblecas_testing std_module)
+add_test(NAME analytic_continuation_tests COMMAND analytic_continuation_tests)
+nimblecas_add_fuzz(analytic_continuation nimblecas_symbolic nimblecas_complex_expressions nimblecas_contour_integrals nimblecas_fuzz_exact)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC

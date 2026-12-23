@@ -3,6 +3,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_abelian_group.cpp
   src/standard_library/bind_adaptive.cpp
   src/standard_library/bind_analysis.cpp
+  src/standard_library/bind_analytic_continuation.cpp
   src/standard_library/bind_analytics.cpp
   src/standard_library/bind_angular_momentum.cpp
   src/standard_library/bind_arithmetic_algorithms.cpp
@@ -238,6 +239,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_algnum
   nimblecas_algpoly
   nimblecas_analysis
+  nimblecas_analytic_continuation
   nimblecas_analytics
   nimblecas_angular_momentum
   nimblecas_arithmetic_algorithms

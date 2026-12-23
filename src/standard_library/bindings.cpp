@@ -10,6 +10,7 @@ namespace nimblecas {
 auto bind_abelian_group(Library& library) -> void;
 auto bind_adaptive(Library& library) -> void;
 auto bind_analysis(Library& library) -> void;
+auto bind_analytic_continuation(Library& library) -> void;
 auto bind_analytics(Library& library) -> void;
 auto bind_angular_momentum(Library& library) -> void;
 auto bind_arithmetic_algorithms(Library& library) -> void;
@@ -241,6 +242,7 @@ auto bind_all(Library& library) -> void {
     bind_abelian_group(library);
     bind_adaptive(library);
     bind_analysis(library);
+    bind_analytic_continuation(library);
     bind_analytics(library);
     bind_angular_momentum(library);
     bind_arithmetic_algorithms(library);
