@@ -28,9 +28,9 @@ reference and on `main`. **Missing** names the backlog row that will add it. "Re
 | 18 Orthogonal polynomials | Jacobi, Gegenbauer, Chebyshev T/U/V/W, Legendre, Laguerre, Hermite H/He (V, W use the current DLMF convention, interchanged in 1.0.28) | shifted T\*, U\*, P\*; Hahn, Wilson, q-Hahn and Askey–Wilson classes; Bessel, Pollaczek, associated; disk, triangle (BL-005d, q-classes BL-005a) |
 | 19 Elliptic integrals | K, E, Π, F, E(φ), Π(φ), R_C, R_F, R_D, R_J, AGM; D, D(φ), R_G, R_{−a}, Bulirsch cel, el1, el2, el3; complex K, E, Π, F, E(φ), R_C, R_F, R_D, R_J, R_G ([elliptic_integrals](elliptic_integrals.md)) | — |
 | 20 Theta | θ₁–θ₄ | θ_j derivatives, complex argument, Neville (BL-005e) |
-| 21 Multidim. theta | — | Riemann θ(**z**\|**Ω**), with characteristics (BL-005e) |
-| 22 Jacobian elliptic | sn, cn, dn; nine subsidiary functions | am, Jacobi epsilon ℰ, Jacobi zeta Z (BL-005e) |
-| 23 Weierstrass, modular | ℘, ℘′, ζ, σ | λ(τ), J(τ), η(τ) (BL-005e) |
+| 21 Multidim. theta | Riemann θ(**z**\|**Ω**) with characteristics, and its scaled form, up to g = 6 ([riemann_theta](riemann_theta.md)) | Ω too thin for 200000 lattice points; g = 5, 6 not checked |
+| 22 Jacobian elliptic | sn, cn, dn and the nine subsidiary functions, real, and complex argument and modulus; am (real), ℰ, Z ([elliptic_functions](elliptic_functions.md)) | am of a complex argument |
+| 23 Weierstrass, modular | ℘, ℘′, ζ, σ, real, and complex for any lattice; lattice, roots and invariants ([elliptic_functions](elliptic_functions.md)); λ(τ), J(τ), η(τ) ([modular_functions](modular_functions.md)) | — |
 | 24 Bernoulli, Euler | B_n, E_n (numbers, exact) | B_n(x), E_n(x), generalized and periodic forms, exact (BL-005d) |
 | 25 Zeta | ζ(s), ζ(s,a), Li₂, Li_s (integer s), η, β, Clausen, real; complex ζ, Li_s; Lerch Φ; Fermi–Dirac, Bose–Einstein | Dirichlet L(s,χ) (BL-005d) |
 | 26 Combinatorial | binomial, multinomial, Eulerian, Bell, Catalan, p(n), s(n,k), S(n,k), exact | p_k(n), pp(n), Gaussian polynomial (BL-005d) |
