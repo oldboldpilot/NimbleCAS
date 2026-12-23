@@ -126,33 +126,15 @@ empty spectrum.
 
 ## Worked example
 
-Running the `symmetric_2x2_real_spectrum` test in `tests/numeigen_tests.cpp` gives the eigenvalues `{1, 3}` of `[[2,1],[1,2]]`, with an imaginary part of exactly `0`. (`kTol` and `approx_set` are defined in that file.)
-
-```cpp
-        .test("symmetric_2x2_real_spectrum",
-              [&](TestContext& t) {
-                  // [[2,1],[1,2]] -> {1,3}; symmetric branch must return REAL eigenvalues
-                  // with exactly-zero (well within tol) imaginary parts.
-                  const std::vector<double> a = {2, 1, 1, 2};
-                  auto e = eigenvalues_qr(a, 2);
-                  t.expect(e.has_value(), "eigenvalues_qr(symmetric) succeeds");
-                  if (!e) {
-                      return;
-                  }
-                  const std::vector<cd> expected = {{1, 0}, {3, 0}};
-                  t.expect(approx_set(*e, expected, kTol), "eigenvalues are {1,3}");
-                  t.expect(max_abs_imag(*e) == 0.0,
-                           "symmetric path yields no spurious imaginary part");
-              })
-```
-
-The earlier example's rotation, companion-matrix and zero-polynomial calls are restored here. Its symmetric call is the test above.
-
 ```cpp
 // A general real matrix, row-major. [[0,-1],[1,0]] is a rotation: eigenvalues +i and -i.
 const std::vector<double> rot = {0, -1, 1, 0};
 const auto ev = eigenvalues_qr(rot, 2).value();
 // ev is {+i, -i} in some order (complex-conjugate pair from the 2x2 block).
+
+// A symmetric matrix takes the Jacobi path and returns purely real eigenvalues.
+const std::vector<double> sym = {2, 1, 1, 2};        // [[2,1],[1,2]]
+const auto se = eigenvalues_qr(sym, 2).value();       // {1, 3}, imaginary part exactly 0
 
 // Numeric polynomial roots via the companion matrix: x^3 - 2.
 // coefficients ascending: c0=-2, c1=0, c2=0, c3=1.

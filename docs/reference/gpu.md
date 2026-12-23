@@ -508,25 +508,21 @@ Two other GPU backends can be selected at configure time. Neither is a full port
 
 ## Example
 
-Running `bfs_csr_distances` in `tests/gpu_tests.cpp` needs a CUDA device (the suite skips it without one) and gives the distances `{0, 1, 1, 2, 3, -1}` from vertex 0, with `-1` for the isolated vertex 5.
-
 ```cpp
-        .test("bfs_csr_distances",
-              [](TestContext& t) {
-                  // Undirected graph: 0-1, 0-2, 1-3, 2-3, 3-4, and an isolated vertex 5.
-                  const std::vector<int> row_offsets = {0, 2, 4, 6, 9, 10, 10};
-                  const std::vector<int> col_indices = {1, 2, 0, 3, 0, 3, 1, 2, 4, 3};
-                  auto dist = gpu::bfs(row_offsets, col_indices, 0).value();
-                  const std::vector<int> expected = {0, 1, 1, 2, 3, -1};
-                  t.expect(dist.size() == expected.size(), "one distance per vertex");
-                  bool ok = dist.size() == expected.size();
-                  for (std::size_t i = 0; i < expected.size() && ok; ++i) {
-                      if (dist[i] != expected[i]) {
-                          ok = false;
-                      }
-                  }
-                  t.expect(ok, "BFS distances match the hand-computed graph");
-              })
+import nimblecas.gpu;
+import std;
+using namespace nimblecas;
+
+// p(x) = 1 + 2x + 3x^2, evaluated at many points on the GPU.
+const std::vector<double> coeffs = {1.0, 2.0, 3.0};
+const std::vector<double> x = {0.0, 1.0, 2.0, -1.0, 3.5};
+
+if (gpu::available()) {
+    auto r = gpu::poly_eval(coeffs, x);
+    if (r) {
+        for (double y : *r) std::println("{}", y);   // 1, 6, 17, 2, 44.75
+    }
+}
 ```
 
 Each `poly_eval` call copies its inputs to the device and the result back, and

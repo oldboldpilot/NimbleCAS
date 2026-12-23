@@ -263,24 +263,44 @@ The limits are the exported constants `kMaxReferenceSpace` and `kMaxReferenceSte
 
 ## Worked examples
 
-### Exhaustive scan settles unsatisfiability
+### Emitting and verifying a complete C++23 solver (Pigeonhole principle)
 
-The check expects the 3-pigeon, 2-hole problem to have no solution, with all 8 assignments examined by the exhaustive scan.
+The 3-pigeon, 2-hole instance cannot be satisfied. Emitting with `Strategy::exhaustive` generates a complete
+scan that returns `false`, which constitutes an exact proof:
 
 ```cpp
-        .test("the_exhaustive_scan_settles_unsatisfiability_as_a_proof",
-              [](TestContext& t) {
-                  // Completeness is the whole reason this strategy exists: its silence has to
-                  // mean "there is none", not "I gave up".
-                  const auto w = pigeonhole_3_2();
-                  auto r = reference_exhaustive(w);
-                  t.expect(r.has_value(), "the scan succeeds");
-                  t.expect(r.has_value() && !r->has_value(),
-                           "and reports no solution, having examined every assignment");
-                  auto space = search_space(w);
-                  t.expect(space.has_value() && *space == 8,
-                           "2 x 2 x 2 = 8 assignments, all of them examined");
-              })
+import std;
+import nimblecas.core;
+import nimblecas.csp;
+import nimblecas.csp_compile;
+
+using namespace nimblecas;
+using namespace nimblecas::csp_compile;
+
+// Formulate 3 pigeons, 2 holes
+WireCsp ph;
+ph.domains = {{0, 1}, {0, 1}, {0, 1}};
+ph.constraints.push_back(WireConstraint{
+    .kind = ConstraintKind::all_different, .scope = {0, 1, 2}, .params = {}});
+
+EmitOptions opts;
+opts.target = Target::cpp;
+opts.strategy = Strategy::exhaustive;
+opts.name_prefix = "ph_3_2";
+
+// Emits C++23 source text containing the entry point `ph_3_2_solve_exhaustive`
+auto src = emit(ph, opts);
+if (src) {
+    // *src contains the generated C++23 code with header comment:
+    // "// COMPLETE search: the whole assignment space is scanned, so a false return is a
+    //  // PROOF that no solution exists, not a budget having run out."
+}
+
+// In-process verification: reference_exhaustive returns std::nullopt (proven UNSAT)
+auto ref = reference_exhaustive(ph);
+if (ref && !ref->has_value()) {
+    // Successfully proved unsatisfiable in-process
+}
 ```
 
 ### Local search with pairwise constraints (8-queens)

@@ -41,22 +41,18 @@ Depends only on [`core`](core.md). Namespace `nimblecas::mmstrat`.
 ## Worked example
 
 ```cpp
+import std;
 import nimblecas.mmstrat;
 using namespace nimblecas::mmstrat;
 
-repo_interest(1'000'000.0, 0.05, 30.0).value();         // 4166.67   (actual/360)
-bond_equivalent_yield(0.05, 90.0).value();              // 0.051336  (18.25/355.5)
+repo_interest(1'000'000.0, 0.05, 30.0).value();      // 4166.67  (actual/360)
+discount_price(100.0, 0.05, 90.0).value();           // 98.75    (90-day bill @5%)
+discount_rate_from_price(100.0, 98.75, 90.0).value();// 0.05     (round trip)
+bond_equivalent_yield(0.05, 90.0).value();           // 0.051336 (18.25/355.5)
 
 // Effective compounded rate of a two-period 4%/5% deposit strip.
 deposit_strip_effective_rate(std::array{0.04, 0.05}, std::array{0.5, 0.5}).value();  // 0.0455
-
-t.expect(close(discount_price(100.0, 0.05, 90.0).value(), 98.75, 1e-9), "discount price");
-t.expect(close(discount_rate_from_price(100.0, 98.75, 90.0).value(), 0.05, 1e-12),
-         "recover the 5% discount rate");
 ```
-
-The last two lines price a 90-day bill at a 5% discount (98.75) and recover the 5% rate from that price.
-The other values match `tests/mmstrat_tests.cpp`.
 
 ## See also
 

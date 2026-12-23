@@ -177,36 +177,49 @@ An unsatisfiable problem is **not an error**:
 
 ## Worked examples
 
-### Unsatisfiable problems come back complete
+### Complete UNSAT proof via prefix partition (Pigeonhole principle)
 
-The check expects the 3-pigeon, 2-hole problem to give no solution from `solve_distributed`, and a distributed count of exactly `0`.
+Three pigeons cannot fit into two pigeonholes without sharing a hole. Expressed as a declarative CSP with three
+variables over a domain of two values subject to an `all_different` constraint, the problem is
+provably unsatisfiable. Arc consistency is not run here: AC-3 applies only to binary constraints. Splitting across two fixed variables partitions the search space into $2^2 = 4$ sub-problems.
+Running across a serial or parallel executor confirms unsatisfiability completely:
 
 ```cpp
-        .test("an_unsatisfiable_problem_comes_back_complete_not_unknown",
-              [](TestContext& t) {
-                  // The prefixes partition the space, so "no shard found anything" is a proof
-                  // and not an exhausted budget. There is no unknown verdict to report here,
-                  // which is exactly what distinguishes this from a portfolio.
-                  const auto w = pigeonhole_3_2();
-                  auto exec = serial_executor();
-                  auto r = solve_distributed(w, 2, *exec);
-                  t.expect(r.has_value(), "the solve itself succeeds");
-                  t.expect(r.has_value() && !r->has_value(),
-                           "and reports no solution, which is a complete answer");
-                  auto n = count_distributed(w, 2, 0, *exec);
-                  t.expect(n.has_value() && n->count == 0 && n->exact,
-                           "the distributed count agrees: exactly zero solutions, exactly");
-              })
-        .test("a_payload_with_bytes_to_spare_is_refused",
-              [](TestContext& t) {
-                  const auto bytes = encode_csp(WireCsp{{{0, 1}}, {}});
-                  t.expect(bytes.has_value(), "encodes");
-                  if (bytes) {
-                      Payload longer = *bytes;
-                      longer.push_back(std::byte{0});
-                      t.expect(!decode_csp(longer).has_value(), "one byte too many");
-                  }
-              })
+import std;
+import nimblecas.core;
+import nimblecas.csp;
+import nimblecas.csp_dist;
+import nimblecas.taskdag;
+
+using namespace nimblecas;
+using namespace nimblecas::csp_dist;
+
+// Domain {0, 1} representing two pigeonholes
+auto range_domain = [](std::int64_t k) {
+    std::vector<std::int64_t> d;
+    for (std::int64_t v = 0; v < k; ++v) d.push_back(v);
+    return d;
+};
+
+// Three variables, each in {0, 1}, required to be pairwise distinct
+WireCsp pigeonhole_3_2;
+pigeonhole_3_2.domains = {range_domain(2), range_domain(2), range_domain(2)};
+pigeonhole_3_2.constraints.push_back(WireConstraint{
+    .kind = ConstraintKind::all_different, .scope = {0, 1, 2}, .params = {}});
+
+auto exec = serial_executor();
+
+// Partition over the first 2 variables (2^2 = 4 sub-problems)
+auto res = solve_distributed(pigeonhole_3_2, /*fixed_vars=*/2, *exec);
+if (res) {
+    // res->has_value() is false: std::nullopt returned.
+    // Every prefix was exhausted; unsatisfiability is proven across the partition.
+}
+
+auto count = count_distributed(pigeonhole_3_2, /*fixed_vars=*/2, /*per_shard_limit=*/0, *exec);
+if (count) {
+    // count->count == 0 && count->exact == true
+}
 ```
 
 ### Exact distributed model counting (8-queens)
