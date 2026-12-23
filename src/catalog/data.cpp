@@ -3979,8 +3979,8 @@ FlatPolishProgram	class FlatPolishProgram
 FlatPolishProgram::compile	static auto compile(const Expr& expr, std::span<const std::string_view> var_names) -> Result<FlatPolishProgram>	
 FlatPolishProgram::eval	auto eval(std::span<const double> vars) const -> Result<double>	
 FlatPolishProgram::eval_batch	auto eval_batch(std::span<const std::span<const double>> var_columns) const -> Result<std::vector<double>>	
-FlatPolishProgram::eval_batch_partitioned	auto eval_batch_partitioned(std::span<const std::span<const double>> var_columns, std::size_t num_workers) const -> Result<std::vector<double>>	Partitioned multi-worker batch evaluation (bit-identical to eval_batch).
-FlatPolishProgram::to_cuda_source	auto to_cuda_source(std::string_view kernel_name = "nimblecas_jit_eval") const -> Result<std::string>	Ahead-of-time CUDA and Triton kernel emission from the Flat Polish bytecode.
+FlatPolishProgram::eval_batch_partitioned	auto eval_batch_partitioned(std::span<const std::span<const double>> var_columns, std::size_t num_workers) const -> Result<std::vector<double>>	eval_batch in at most num_workers parts, bit-identical to it, on no more threads than the machine can run at once.
+FlatPolishProgram::to_cuda_source	auto to_cuda_source(std::string_view kernel_name = "nimblecas_jit_eval") const -> Result<std::string>	The source of a CUDA kernel, or of a Triton kernel for CUDA, that evaluates the program at many points. It writes NaN exactly where eval refuses. domain_error unless the name is an identifier free in C++, CUDA and Python.
 FlatPolishProgram::to_triton_source	auto to_triton_source(std::string_view kernel_name = "nimblecas_jit_eval") const -> Result<std::string>	
 FlatPolishProgram::instruction_count	auto instruction_count() const noexcept -> std::size_t	
 FlatPolishProgram::arity	auto arity() const noexcept -> std::size_t	)text",

@@ -12,7 +12,6 @@ hmm
 hyptest
 inteq
 interpolation
-jit
 mechanics
 modgcd_dist
 montecarlo
