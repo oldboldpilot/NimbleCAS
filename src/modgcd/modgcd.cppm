@@ -108,7 +108,8 @@ inline constexpr std::size_t k_default_prime_budget = 256;
 [[nodiscard]] auto landau_mignotte_bound(const Polynomial& A, const Polynomial& B)
     -> Result<BigInt>;
 
-// Per-prime image kernel over Z_p[x].
+// Per-prime image kernel over Z_p[x]. p must be a prime that divides neither leading
+// coefficient and gamma positive; anything else is domain_error.
 [[nodiscard]] auto gcd_image_mod_p(const Polynomial& A, const Polynomial& B,
                                    std::uint64_t p, std::int64_t gamma)
     -> Result<ZpImage>;
@@ -256,6 +257,35 @@ inline auto read_u64_le(std::span<const std::byte> bytes, std::size_t offset) ->
     return mod_pow(a, p - 2, p);
 }
 
+// Miller-Rabin over the first twelve primes, which is exact for every 64-bit n. A composite
+// modulus has leading coefficients without inverses, and the remainder loop then never ends.
+[[nodiscard]] auto is_prime_u64(std::uint64_t n) noexcept -> bool {
+    if (n < 2) {
+        return false;
+    }
+    constexpr std::array<std::uint64_t, 12> bases{2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37};
+    for (const std::uint64_t q : bases) {
+        if (n % q == 0) {
+            return n == q;
+        }
+    }
+    const int twos = std::countr_zero(n - 1);
+    const std::uint64_t odd = (n - 1) >> twos;
+    return std::ranges::all_of(bases, [&](std::uint64_t base) {
+        std::uint64_t x = mod_pow(base, odd, n);
+        if (x == 1 || x == n - 1) {
+            return true;
+        }
+        for (int i = 1; i < twos; ++i) {
+            x = mod_mul(x, x, n);
+            if (x == n - 1) {
+                return true;
+            }
+        }
+        return false;
+    });
+}
+
 // Map an int64_t into canonical residue [0, p)
 [[nodiscard]] auto to_zp_residue(std::int64_t c, std::uint64_t p) noexcept -> std::uint64_t {
     if (c < 0) {
@@ -336,7 +366,7 @@ auto encode_polynomial(const Polynomial& poly) -> Result<std::vector<std::byte>>
 
 auto decode_polynomial(std::span<const std::byte> bytes, std::size_t& offset)
     -> Result<Polynomial> {
-    if (offset + 4 > bytes.size()) {
+    if (offset > bytes.size() || bytes.size() - offset < 4) {
         return make_error<Polynomial>(MathError::syntax_error);
     }
     const std::uint32_t n = read_u32_le(bytes, offset);
@@ -600,7 +630,7 @@ auto landau_mignotte_bound(const Polynomial& A, const Polynomial& B)
 auto gcd_image_mod_p(const Polynomial& A, const Polynomial& B,
                      std::uint64_t p, std::int64_t gamma)
     -> Result<ZpImage> {
-    if (p < 2 || gamma <= 0 || A.is_zero() || B.is_zero()) {
+    if (!is_prime_u64(p) || gamma <= 0 || A.is_zero() || B.is_zero()) {
         return make_error<ZpImage>(MathError::domain_error);
     }
 

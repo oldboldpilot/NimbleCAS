@@ -58,7 +58,6 @@ mechanics
 memo_dist
 memo_postgres
 mmstrat
-modgcd
 modgcd_dist
 montecarlo
 mvpoly
