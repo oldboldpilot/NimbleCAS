@@ -104,7 +104,7 @@ Status: `open` · `in progress` · `done (<commit>)` · `deferred (owner, <date>
 | BL-013p | (BL-013) Calculus: Fourier series and symbolic Fourier, Mellin and Hankel transforms, piecewise and generalized functions, Gruntz limits, Puiseux series, Zeilberger and symbolic products | open | - |
 | BL-013q | (BL-013) Probability and statistics: random matrices, spatial statistics, reliability, further tests, robust statistics | open | - |
 | BL-013r | (BL-013) Expressions: together, cancel and collect, Risch integration, cylindrical decomposition and quantifier elimination | open | - |
-| BL-013s | (BL-013) Graphs: operations and subgraph isomorphism | in progress | Done: `graph_operations`, `graph_symmetry`. Also `subgraphs`, `named_graphs`, `graph_polynomials`, `graph_spectra`. Left: treewidth, hypergraphs. |
+| BL-013s | (BL-013) Graphs: operations and subgraph isomorphism | in progress | Done: `graph_operations`, `graph_symmetry`. Also `subgraphs`, `named_graphs`, `graph_polynomials`, `graph_spectra`, `graph_widths`. Left: hypergraphs. |
 | BL-013t | (BL-013) Visualization: plots and charts in space | open | - |
 | BL-013u | (BL-013) A quantity with its unit, mixed units, units defined by the user | open | - |
 | BL-020 | "i hope we added symbolic funtions for algebraic geometry, geometry, differential geometry and tensor analysis" (2026-12-22) | in progress | Audited on 2026-12-22. Present: `tensor` (curvature from a metric), `forms`, `vectorcalc`, `lie`, `mvpoly`, `resultant`. Rows BL-020a..d are the gaps. |

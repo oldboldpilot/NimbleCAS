@@ -234,6 +234,7 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.named_graphs` | [named_graphs.md](reference/named_graphs.md) | Families of graphs and seventy graphs with a name. |
 | `nimblecas.graph_polynomials` | [graph_polynomials.md](reference/graph_polynomials.md) | Tutte, chromatic, flow, reliability, matching and independence polynomials of graphs. |
 | `nimblecas.graph_spectra` | [graph_spectra.md](reference/graph_spectra.md) | Spectra and characteristic polynomials of graphs, resistances, strong and distance regularity. |
+| `nimblecas.graph_widths` | [graph_widths.md](reference/graph_widths.md) | Treewidth and pathwidth of graphs with proved bounds and decompositions. |
 | `nimblecas.search` | [search.md](reference/search.md) | Graph/tree search (BFS, DFS, IDDFS, Dijkstra, A*, IDA*, weighted A*, greedy, beam, bidirectional, tabu) + dynamic programming (edit-distance/LCS/knapsack) in recursive, iterative, and parallel forms. |
 | `nimblecas.backtracking` | [backtracking.md](reference/backtracking.md) | Exhaustive search with pruning and budgets, branch and bound, exact cover, and the classical problems they solve. |
 | `nimblecas.metaheuristics` | [metaheuristics.md](reference/metaheuristics.md) | Randomized and local search: annealing, evolution, swarms, CMA-ES, tours by 2-opt, Or-opt and ants. |

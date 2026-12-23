@@ -3721,6 +3721,19 @@ edge_orbits	auto edge_orbits(const Graph& g, const SymmetryOptions& options = {}
 Transitivity	struct Transitivity	What the group can do. True if there is nothing to move.
 transitivity	auto transitivity(const Graph& g, const SymmetryOptions& options = {}) -> Result<Transitivity>	not_implemented also above 512 vertices.
 cayley_graph	auto cayley_graph(const permgroup::Group& group, std::span<const permgroup::Permutation> steps) -> Result<Graph>	The elements of the group in the order of elements(), with an edge from g to g s for each s of `steps`; undirected if the set of steps has all their inverses, then with one edge for each pair. The weight tells which step it is, from 1 on, for a directed graph, and is 1 for an undirected one. domain_error for a step that is not in the group, is the identity or comes twice; the errors of elements().)text",
+R"text(graph_widths	docs/reference/graph_widths.md	Treewidth and pathwidth of graphs with proved bounds and decompositions.
+TreeDecomposition	struct TreeDecomposition	Bags of vertices at the nodes of a tree. Every vertex is in a bag, both ends of every edge are in one together, and the bags of a vertex are connected. Bags ascend.
+TreeDecomposition::width	auto width() const -> std::size_t	One less than the size of the largest bag; 0 for no vertices.
+is_tree_decomposition	auto is_tree_decomposition(const Graph& g, const TreeDecomposition& d) -> Result<bool>	Whether this is one of the graph. It says false for links that are no tree or to a bag that does not exist.
+decomposition_of	auto decomposition_of(const Graph& g, std::span<const Vertex> elimination) -> Result<TreeDecomposition>	Removing the vertices one by one, after joining the remaining neighbours of each: the bags are a vertex and these neighbours. domain_error unless every vertex is in the order once.
+WidthBounds	struct WidthBounds	The width of a graph lies between the two bounds.
+WidthBounds::exact	auto exact() const -> std::optional<std::size_t>	
+treewidth	auto treewidth(const Graph& g, std::uint64_t set_budget = 200'000) -> Result<WidthBounds>	The least width of a tree decomposition. 0 without edges, 1 for a forest, n - 1 for a complete graph. The budget counts sets of removed vertices, for each component and each width that is tried.
+pathwidth	auto pathwidth(const Graph& g, std::uint64_t set_budget = 200'000) -> Result<WidthBounds>	The same for decompositions whose tree is a path. `order` puts the vertices in a row such that behind each place at most `upper` vertices still have a neighbour in front.
+CliqueWidthBounds	struct CliqueWidthBounds	The clique width: the fewest labels with which the graph can be built by new vertices, disjoint unions, joining all of one label to all of another, and renaming labels. Bounds only. It is 1 without edges and 2 for other cographs, and there they meet. For the rest the lower one is 3, or (treewidth + 1) / (3 (t - 1)) if K_(t,t) is no subgraph, for t = 2 or 3 (Gurski and Wanke); the upper one is the least of 3 * 2^(treewidth - 1) (Corneil and Rotics) and of what some orders of the vertices need: a label for the new vertex and one for each kind of older ones that the rest can tell apart.
+CliqueWidthBounds::exact	auto exact() const -> std::optional<std::size_t>	
+clique_width_bounds	auto clique_width_bounds(const Graph& g, std::uint64_t set_budget = 50'000) -> Result<CliqueWidthBounds>	
+induced_path_of_four	auto induced_path_of_four(const Graph& g) -> Result<std::optional<std::array<Vertex, 4>>>	Four vertices that are a path with all edges between them, in its order; nullopt for a cograph, the graphs without one.)text",
 R"text(graphics	docs/reference/graphics.md	Scenes of primitives (paths, text, images, groups, clips) written as SVG, PNG, PDF and TikZ without a library; the same bytes on every platform.
 Color	struct Color	
 Point	struct Point	
