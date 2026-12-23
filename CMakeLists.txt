@@ -2714,7 +2714,8 @@ target_sources(nimblecas_normal_forms PRIVATE src/normal_forms/normal_forms.cpp)
 target_link_libraries(nimblecas_normal_forms
   PUBLIC nimblecas_matrix nimblecas_bigmatrix nimblecas_bigrational nimblecas_bigratpoly
          nimblecas_core std_module
-  PRIVATE nimblecas_ratpoly nimblecas_bigint nimblecas_bigfactor nimblecas_jordan)
+  PRIVATE nimblecas_ratpoly nimblecas_bigint nimblecas_bigfactor nimblecas_jordan
+          nimblecas_eigen)
 add_executable(normal_forms_tests tests/normal_forms_tests.cpp)
 target_link_libraries(normal_forms_tests
   PRIVATE nimblecas_normal_forms nimblecas_testing nimblecas_matrix nimblecas_bigmatrix
@@ -2723,6 +2724,20 @@ target_link_libraries(normal_forms_tests
 add_test(NAME normal_forms_tests COMMAND normal_forms_tests)
 nimblecas_add_fuzz(normal_forms nimblecas_fuzz_exact nimblecas_matrix nimblecas_bigmatrix
                    nimblecas_bigrational nimblecas_bigratpoly nimblecas_ratpoly nimblecas_bigint)
+
+# ---- nimblecas.numeric_forms : unitary and symplectic factorizations in double (BL-035b) ----
+add_library(nimblecas_numeric_forms ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_numeric_forms PUBLIC
+  FILE_SET CXX_MODULES FILES src/numeric_forms/numeric_forms.cppm)
+target_sources(nimblecas_numeric_forms PRIVATE src/numeric_forms/numeric_forms.cpp)
+target_link_libraries(nimblecas_numeric_forms
+  PUBLIC nimblecas_matrix_functions nimblecas_core std_module)
+add_executable(numeric_forms_tests tests/numeric_forms_tests.cpp)
+target_link_libraries(numeric_forms_tests
+  PRIVATE nimblecas_numeric_forms nimblecas_matrix_functions nimblecas_testing
+          nimblecas_core std_module)
+add_test(NAME numeric_forms_tests COMMAND numeric_forms_tests)
+nimblecas_add_fuzz(numeric_forms nimblecas_matrix_functions)
 
 # ---- nimblecas.standard_library : every function that text can call, bound from the interfaces ----
 include(src/standard_library/sources.cmake)
