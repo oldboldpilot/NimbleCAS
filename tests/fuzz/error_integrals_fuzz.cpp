@@ -23,7 +23,11 @@ auto cancels(std::initializer_list<Complex> terms, double tolerance, std::string
     }
     return std::abs(sum) <= tolerance * scale ? fuzz::pass() : fuzz::Verdict{std::format("{}: {} for terms of {}", what, std::abs(sum), scale)};
 }
-auto both(const fuzz::Verdict& a, const fuzz::Verdict& b) -> fuzz::Verdict { return a && !a->empty() ? a : b; }
+// The first of two verdicts that is a failure; one that passes counts before one that had nothing to compare.
+auto both(const fuzz::Verdict& a, const fuzz::Verdict& b) -> fuzz::Verdict {
+    const auto skipped = fuzz::skip();
+    return a && a != skipped ? a : b && b != skipped ? b : a ? b : a;
+}
 
 auto repeated(std::int64_t n, Complex z) -> fuzz::Verdict {
     // 7.18.7, and erfc(z) + erfc(-z) = 2.

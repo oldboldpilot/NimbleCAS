@@ -28,7 +28,11 @@ auto cancels(std::initializer_list<Complex> terms, double tolerance, std::string
     }
     return std::abs(sum) <= tolerance * scale ? fuzz::pass() : fuzz::Verdict{std::format("{}: {} for terms of {}", what, std::abs(sum), scale)};
 }
-auto both(const fuzz::Verdict& a, const fuzz::Verdict& b) -> fuzz::Verdict { return a && !a->empty() ? a : b; }
+// The first of two verdicts that is a failure; one that passes counts before one that had nothing to compare.
+auto both(const fuzz::Verdict& a, const fuzz::Verdict& b) -> fuzz::Verdict {
+    const auto skipped = fuzz::skip();
+    return a && a != skipped ? a : b && b != skipped ? b : a ? b : a;
+}
 [[maybe_unused]] auto reciprocal_gamma(Complex z) -> Complex { return value(ball_reciprocal_gamma(WideComplex{z}).rounded()); }
 // z^a with the values from above on the cut.
 [[maybe_unused]] auto power(Complex z, Complex a) -> Complex { return value(ball_pow(WideComplex{z}, WideComplex{a}).rounded()); }
@@ -84,7 +88,7 @@ auto second_kind(double nu, std::int64_t m, double k2, double z) -> fuzz::Verdic
     const double sign = n % 2 == 0 ? -1.0 : 1.0;
     return both(near(real(f(-z)), sign * real(f(z)), 0.0, "the parity"), equation(f, real(lame_b(nu, n, k2)), nu, k2, z));
 }
-// 29.3(i) and (ii): the eigenvalues grow with m, a_nu^m < b_nu^(m+1), nu -> -1 - nu, and for integers 0 <= m <= nu
+// 29.3(i) and (ii): the eigenvalues grow with m, a_nu^m < b_nu^(m+1) (their doubles can be equal), nu -> -1 - nu, and for integers 0 <= m <= nu
 // a_nu^m(k^2) + a_nu^(nu-m)(1 - k^2) = nu (nu + 1), b_nu^m(k^2) + b_nu^(nu-m+1)(1 - k^2) = nu (nu + 1).
 auto eigenvalues(double nu, std::int64_t order, std::int64_t part, double k2) -> fuzz::Verdict {
     const int m = static_cast<int>(part);
@@ -96,7 +100,7 @@ auto eigenvalues(double nu, std::int64_t order, std::int64_t part, double k2) ->
     const double sum = n * (n + 1.0);
     const auto dual = near(real(lame_a(n, k, k2)) + real(lame_a(n, n - k, 1.0 - k2)), sum, 1e-14 * (1.0 + sum), "a");
     const auto dual_b = k == 0 ? fuzz::skip() : near(real(lame_b(n, k, k2)) + real(lame_b(n, n - k + 1, 1.0 - k2)), sum, 1e-14 * (1.0 + sum), "b");
-    return both(both(a < next || std::isnan(a + next) ? fuzz::pass() : fuzz::Verdict{"the order"}, mirror), both(dual, dual_b));
+    return both(both(a <= next + 1e-15 * std::abs(a) || std::isnan(a + next) ? fuzz::pass() : fuzz::Verdict{"the order"}, mirror), both(dual, dual_b));
 }
 // 29.12: the function is a product of sn, cn and dn, as its name says, and a polynomial of degree n in sn^2.
 auto polynomial(std::int64_t kind, std::int64_t degree, std::int64_t part, double k2) -> fuzz::Verdict {
