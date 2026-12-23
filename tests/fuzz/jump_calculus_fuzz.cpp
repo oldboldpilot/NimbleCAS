@@ -62,6 +62,20 @@ auto equation(fuzz::Source& source) -> LevySde {
     return {.variable = "x", .drift = drift, .noise = noise, .jump = jumps.at(static_cast<std::size_t>(which)), .driver = model(source)};
 }
 
+// When all jumps are atoms: kappa(s) = drift s + variance s^2 / 2 + the sum of rate (exp(size s) - 1).
+auto atoms_agree(const LevyModel& a) -> bool {
+    if (a.atoms.empty() || !a.density_known || a.positive || a.negative) {
+        return true;
+    }
+    const Expr v = s("s");
+    Expr kappa = *a.drift * v + a.gaussian * v * v / n(2);
+    Expr rate = n(0);
+    for (const JumpAtom& atom : a.atoms) {
+        kappa = kappa + atom.rate * (exp_of(atom.size * v) - n(1));
+        rate = rate + atom.rate;
+    }
+    return same_values(kappa, a.exponent) && same_values(rate, *a.intensity);
+}
 // Moments of the measure from three sides: cumulants, the Esscher transform, and the compensator.
 auto measures(std::uint64_t seed) -> fuzz::Verdict {
     fuzz::Source source(seed);
@@ -71,6 +85,9 @@ auto measures(std::uint64_t seed) -> fuzz::Verdict {
     const auto tilted = esscher_transform(a, k);
     if (!tilted) {
         return "no Esscher transform";
+    }
+    if (!atoms_agree(a) || !atoms_agree(*tilted) || !atoms_agree(levy_reflected(*tilted).value()) || !atoms_agree(levy_sum(a, *tilted).value())) {
+        return "the atoms are not those of the exponent";
     }
     for (std::size_t order = 2; order <= 4; ++order) {
         // The integral of z^n exp(k z) nu(dz) is the cumulant of the transformed process.

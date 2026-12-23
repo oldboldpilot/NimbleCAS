@@ -66,6 +66,11 @@ auto esscher(TestContext& t) -> void {
     expect_values(t, *g.positive, "a*exp((c - b - 4)*z)/z", "its density");
     const auto merton = esscher_transform(levy_normal_jumps(e("l"), e("m"), e("v")).value(), e("c")).value();
     expect_values(t, *merton.intensity, "l*exp(m*c + v*c^2/2)", "the new intensity");
+    // Every atom has its own weight.
+    const auto atoms = esscher_transform(levy_jumps({{e("1/2"), e("2")}, {e("-1/3"), e("l")}}).value(), e("c")).value().atoms;
+    expect_values(t, atoms.at(0).rate, "2*exp(c/2)", "the first atom");
+    expect_values(t, atoms.at(1).rate, "l*exp(-c/3)", "the second atom");
+    expect_values(t, atoms.at(1).size, "-1/3", "its size");
     // Brownian motion: theta = (r - mean - variance / 2) / variance.
     const auto theta = esscher_martingale_parameter(levy_brownian(e("0.1"), e("0.04")).value(), 0.03).value_or(0.0);
     t.expect(std::abs(theta - (0.03 - 0.1 - 0.02) / 0.04) < 1e-12, std::format("theta is {}", theta));
