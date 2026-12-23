@@ -38,6 +38,7 @@ export namespace nimblecas {
 // working modulo x^N where N == order().
 class BigPowerSeries {
 public:
+    // In every factory order == 0 is a domain_error and an order above 2^22 is an overflow.
     // --- Factories -------------------------------------------------------------
     // Build from an explicit coefficient list, padded with zeros or truncated so the
     // result holds exactly `order` coefficients (c_0..c_{order-1}). order == 0 is a
@@ -121,11 +122,24 @@ private:
 // Implementation.
 // ===========================================================================
 namespace nimblecas {
+namespace {
+
+// A series of more terms than this is refused: the vector alone would take gigabytes.
+constexpr std::size_t kMaxOrder = std::size_t{1} << 22;
+
+[[nodiscard]] auto unusable(std::size_t order) -> std::optional<MathError> {
+    if (order == 0) {
+        return MathError::domain_error;
+    }
+    return order > kMaxOrder ? std::optional{MathError::overflow} : std::nullopt;
+}
+
+}  // namespace
 
 auto BigPowerSeries::from_coeffs(std::vector<BigRational> coeffs, std::size_t order)
     -> Result<BigPowerSeries> {
-    if (order == 0) {
-        return make_error<BigPowerSeries>(MathError::domain_error);
+    if (const auto bad = unusable(order)) {
+        return make_error<BigPowerSeries>(*bad);
     }
     coeffs.resize(order);  // pads with BigRational{} (= 0) or truncates to exactly `order`
     return BigPowerSeries(std::move(coeffs));
@@ -133,8 +147,8 @@ auto BigPowerSeries::from_coeffs(std::vector<BigRational> coeffs, std::size_t or
 
 auto BigPowerSeries::constant(const BigRational& c, std::size_t order)
     -> Result<BigPowerSeries> {
-    if (order == 0) {
-        return make_error<BigPowerSeries>(MathError::domain_error);
+    if (const auto bad = unusable(order)) {
+        return make_error<BigPowerSeries>(*bad);
     }
     std::vector<BigRational> coeffs(order);  // all zero
     coeffs[0] = c;
@@ -142,8 +156,8 @@ auto BigPowerSeries::constant(const BigRational& c, std::size_t order)
 }
 
 auto BigPowerSeries::variable(std::size_t order) -> Result<BigPowerSeries> {
-    if (order == 0) {
-        return make_error<BigPowerSeries>(MathError::domain_error);
+    if (const auto bad = unusable(order)) {
+        return make_error<BigPowerSeries>(*bad);
     }
     std::vector<BigRational> coeffs(order);  // all zero
     if (order > 1) {
@@ -153,8 +167,8 @@ auto BigPowerSeries::variable(std::size_t order) -> Result<BigPowerSeries> {
 }
 
 auto BigPowerSeries::zero(std::size_t order) -> Result<BigPowerSeries> {
-    if (order == 0) {
-        return make_error<BigPowerSeries>(MathError::domain_error);
+    if (const auto bad = unusable(order)) {
+        return make_error<BigPowerSeries>(*bad);
     }
     return BigPowerSeries(std::vector<BigRational>(order));
 }

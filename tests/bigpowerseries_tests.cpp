@@ -506,5 +506,11 @@ auto main() -> int {
                                std::format("1/(1-x) coeff {} agrees across tiers", k));
                   }
               })
+        .test("an_order_that_cannot_be_held",
+              [](TestContext& t) {
+                  const auto huge = std::size_t{1} << 40;
+                  t.expect(nimblecas::BigPowerSeries::zero(huge).error() == nimblecas::MathError::overflow,
+                           "refused, not thrown");
+              })
         .run();
 }

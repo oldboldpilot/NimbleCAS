@@ -98,9 +98,9 @@ public:
     // a singular or non-square matrix yields domain_error.
     [[nodiscard]] auto inverse() const -> Result<Matrix>;
 
-    // The rank (number of linearly independent rows) via row reduction over Q. This is
-    // infallible by signature; should an intermediate entry overflow int64, reduction
-    // stops early and the rank counted so far is returned (a conservative lower bound).
+    // The rank (number of linearly independent rows), exact for every matrix: row reduction
+    // over Q and, when an intermediate entry would overflow int64, reduction modulo enough
+    // primes that no non-zero minor can vanish modulo all of them.
     [[nodiscard]] auto rank() const -> std::int64_t;
 
     [[nodiscard]] auto to_string() const -> std::string;
@@ -453,56 +453,6 @@ auto Matrix::inverse() const -> Result<Matrix> {
         }
     }
     return Matrix{n, n, std::move(data)};
-}
-
-auto Matrix::rank() const -> std::int64_t {
-    if (rows_ == 0 || cols_ == 0) {
-        return 0;
-    }
-    std::vector<Rational> m = data_;  // working copy
-    std::size_t rank = 0;
-    for (std::size_t col = 0; col < cols_ && rank < rows_; ++col) {
-        // Find a nonzero pivot at or below the current rank row in this column.
-        std::size_t pivot_row = rank;
-        bool found = false;
-        for (std::size_t r = rank; r < rows_; ++r) {
-            if (!m[r * cols_ + col].is_zero()) {
-                pivot_row = r;
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            continue;  // free column, move on without consuming a rank
-        }
-        if (pivot_row != rank) {
-            swap_rows(m, cols_, rank, pivot_row);
-        }
-        const Rational pivot = m[rank * cols_ + col];
-        for (std::size_t r = rank + 1; r < rows_; ++r) {
-            const Rational below = m[r * cols_ + col];
-            if (below.is_zero()) {
-                continue;
-            }
-            auto factor = below.divide(pivot);
-            if (!factor) {
-                return static_cast<std::int64_t>(rank);  // overflow: conservative result
-            }
-            for (std::size_t j = col; j < cols_; ++j) {
-                auto prod = m[rank * cols_ + j].multiply(*factor);
-                if (!prod) {
-                    return static_cast<std::int64_t>(rank);
-                }
-                auto diff = m[r * cols_ + j].subtract(*prod);
-                if (!diff) {
-                    return static_cast<std::int64_t>(rank);
-                }
-                m[r * cols_ + j] = *diff;
-            }
-        }
-        ++rank;
-    }
-    return static_cast<std::int64_t>(rank);
 }
 
 auto Matrix::to_string() const -> std::string {

@@ -74,7 +74,7 @@ Each returns `MathError::overflow` if any entry computation wraps `int64`.
 | `determinant` | `auto determinant() const -> Result<Rational>` | Exact determinant via Gaussian elimination with pivoting on nonzero pivots. Requires a square matrix (`domain_error` otherwise); the 0×0 determinant is `1`, and a singular matrix returns `0`. |
 | `solve` | `auto solve(const Matrix& b) const -> Result<Matrix>` | Solve `A x = b` for `x`, where `A` is this (square, nonsingular) and `b` has the same number of rows as `A` (`b` may carry several right-hand-side columns). Uses Gauss-Jordan elimination with partial pivoting. Fails `domain_error` when `A` is not square, the row counts disagree, or `A` is singular. |
 | `inverse` | `auto inverse() const -> Result<Matrix>` | The multiplicative inverse (`A A^{-1} = I`), computed by Gauss-Jordan on `[A | I]`. A singular or non-square matrix yields `domain_error`. |
-| `rank` | `auto rank() const -> std::int64_t` | The rank (number of linearly independent rows) via row reduction over `Q`. Infallible by signature: should an intermediate entry overflow `int64`, reduction stops early and the rank counted so far is returned (a conservative lower bound). |
+| `rank` | `auto rank() const -> std::int64_t` | The rank (number of linearly independent rows), exact for every matrix: row reduction over `Q` and, when an intermediate entry would overflow `int64`, reduction modulo enough primes that no non-zero minor can vanish modulo all of them. |
 
 ## Error model
 
@@ -87,8 +87,7 @@ Each returns `MathError::overflow` if any entry computation wraps `int64`.
 | Singular matrix in `solve` / `inverse` | `MathError::domain_error` |
 | An `int64` numerator or denominator computation wraps | `MathError::overflow` |
 
-`rank` never returns an error — an intermediate overflow truncates it to a
-conservative lower bound; `determinant` returns `0` (not an error) for a
+`rank` never returns an error and is never affected by overflow; `determinant` returns `0` (not an error) for a
 singular matrix.
 
 ## Examples

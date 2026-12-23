@@ -152,6 +152,7 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.odesolve` | [odesolve.md](reference/odesolve.md) | Numerical initial and boundary value problems: explicit, stiff, DAE and symplectic solvers with dense output, events and sensitivities. |
 | `nimblecas.tensor_algebra` | [tensor_algebra.md](reference/tensor_algebra.md) | Tensor fields of any rank: algebra, curvature, covariant and Lie derivatives, changes of coordinates, three-valued zero test. |
 | `nimblecas.diffgeom` | [diffgeom.md](reference/diffgeom.md) | Differential geometry of parametrized curves and surfaces. |
+| `nimblecas.angular_momentum` | [angular_momentum.md](reference/angular_momentum.md) | Exact Clebsch-Gordan, 3j, 6j and 9j coefficients, Gaunt integrals, rotation matrices, Lande factors. |
 | `nimblecas.standard_library` | [standard_library.md](reference/standard_library.md) | Every function of NimbleCAS that text can call, bound automatically from the interfaces. |
 | `nimblecas.library` | [library.md](reference/library.md) | Functions called by name with run-time values: text to values, checked arguments, evaluation of calls within expressions. |
 | `nimblecas.catalog` | [catalog.md](reference/catalog.md) | Every exported function and class with its signature and description, generated from the interfaces and searchable at run time. |

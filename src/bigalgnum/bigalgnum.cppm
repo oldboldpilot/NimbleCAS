@@ -28,7 +28,8 @@
 // HONESTY (Rule 32). Every fallible operation returns Result<T>; nothing throws. Because
 // BigRational / BigRationalPoly arithmetic only combines magnitudes, it CANNOT overflow —
 // MathError::overflow never arises from the field arithmetic, which is the entire point of
-// this tier. Combining elements of different fields is MathError::domain_error; a negative
+// this tier. The one exception is pow, which refuses with overflow once a coefficient passes
+// 2^16 bits. Combining elements of different fields is MathError::domain_error; a negative
 // power is domain_error. The modulus is held behind a CowPtr so copying a field (and every
 // element that embeds it) is an O(1) refcount bump (Rule 22).
 
@@ -353,6 +354,14 @@ auto BigAlgebraicNumber::pow(std::int64_t exponent) const -> Result<BigAlgebraic
     if (exponent < 0) {
         return make_error<BigAlgebraicNumber>(MathError::domain_error);
     }
+    // Coefficients can double in length at every squaring. Past 2^16 bits the next product
+    // would take seconds, and soon all of memory.
+    const BigInt limit = BigInt::from_i64(2).pow(std::uint64_t{1} << 16U);
+    const auto too_long = [&limit](const BigAlgebraicNumber& v) {
+        return std::ranges::any_of(v.value_.coefficients(), [&limit](const BigRational& c) {
+            return c.numerator().abs() > limit || c.denominator() > limit;
+        });
+    };
     BigAlgebraicNumber result = field_.one();
     BigAlgebraicNumber base = *this;
     // `exponent < 0` is refused above, so the exponent is a non-negative quantity;
@@ -367,6 +376,9 @@ auto BigAlgebraicNumber::pow(std::int64_t exponent) const -> Result<BigAlgebraic
             result = std::move(*r);
         }
         e >>= 1U;
+        if (too_long(result) || (e > 0 && too_long(base))) {
+            return make_error<BigAlgebraicNumber>(MathError::overflow);
+        }
         if (e > 0) {
             auto b = base.multiply(base);
             if (!b) {

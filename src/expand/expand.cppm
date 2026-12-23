@@ -152,12 +152,22 @@ inline constexpr std::int64_t max_expand_terms = 4096;
 
 // base^e as a raw node, collapsing the trivial exponents so the tree stays small
 // (simplify would do the same, but avoiding the extra node keeps intermediates lean).
+// A power of a product is written as the product of the powers, (a b)^e = a^e b^e for a
+// whole e, so that like monomials meet as like bases.
 [[nodiscard]] auto make_pow(const Expr& base, std::int64_t e) -> Expr {
     if (e == 0) {
         return Expr::integer(1);
     }
     if (e == 1) {
         return base;
+    }
+    if (auto m = as<MulNode>(base.node().value)) {
+        std::vector<Expr> factors;
+        factors.reserve((*m)->factors.size());
+        for (const Expr& f : (*m)->factors) {
+            factors.push_back(make_pow(f, e));
+        }
+        return Expr::product(std::move(factors));
     }
     return Expr::power(base, Expr::integer(e));
 }
@@ -284,7 +294,8 @@ auto expand_raw(const Expr& u) -> Result<Expr> {
                     }
                     const std::vector<Expr> parts = as_terms(*base);
                     if (parts.size() < 2) {
-                        return Expr::power(*base, *exponent);  // base not a sum: nothing to do
+                        // 0^0 stays as written: simplify reports it.
+                        return nn == 0 ? Expr::power(*base, *exponent) : make_pow(*base, nn);
                     }
                     // Estimate the expanded monomial count C(n + m - 1, m - 1); bail if it
                     // overflows int64 or exceeds the term cap.
@@ -316,12 +327,55 @@ auto expand_raw(const Expr& u) -> Result<Expr> {
 
 }  // namespace
 
+namespace {
+
+// Whether nothing is left to multiply out: no sum among the factors of a product, and no sum
+// or product under a whole power within the cap.
+[[nodiscard]] auto settled(const Expr& u) -> bool {
+    return std::visit(
+        []<typename T>(const T& n) -> bool {
+            if constexpr (std::is_same_v<T, SymbolNode> || std::is_same_v<T, ConstantNode>) {
+                return true;
+            } else if constexpr (std::is_same_v<T, AddNode>) {
+                return std::ranges::all_of(n.terms, settled);
+            } else if constexpr (std::is_same_v<T, MulNode>) {
+                return std::ranges::all_of(n.factors, [](const Expr& f) {
+                    return !std::holds_alternative<AddNode>(f.node().value) && settled(f);
+                });
+            } else if constexpr (std::is_same_v<T, PowerNode>) {
+                const auto k = as_nonneg_int(n.exponent);
+                const bool compound = std::holds_alternative<AddNode>(n.base.node().value) ||
+                                      std::holds_alternative<MulNode>(n.base.node().value);
+                return !(compound && k && *k <= max_expand_exponent) && settled(n.base) &&
+                       settled(n.exponent);
+            } else {
+                return std::ranges::all_of(n.args, settled);
+            }
+        },
+        u.node().value);
+}
+
+// Simplification can bring back something to multiply out: an exponent 4 - 1 becomes 3, and
+// (x + 1)^(1/2) (x + 1)^(1/2) becomes x + 1 inside its product. A few rounds reach a fixed
+// point; what a term cap leaves undistributed stays so.
+inline constexpr int max_rounds = 8;
+
+}  // namespace
+
 auto expand(const Expr& u) -> Result<Expr> {
-    auto expanded = expand_raw(u);
-    if (!expanded) {
-        return expanded;
+    Expr current = u;
+    for (int round = 0; round < max_rounds; ++round) {
+        auto expanded = expand_raw(current);
+        if (!expanded) {
+            return expanded;
+        }
+        auto next = simplify(*expanded);  // collect like terms in the distributed form
+        if (!next || settled(*next) || *next == current) {
+            return next;
+        }
+        current = std::move(*next);
     }
-    return simplify(*expanded);  // collect like terms in the distributed form
+    return current;
 }
 
 }  // namespace nimblecas

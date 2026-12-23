@@ -1,23 +1,11 @@
 # Modules whose exported functions are not all fuzzed yet (Code Policy Rule 76, backlog BL-010).
 # This list may only shrink. scripts/fuzz_tests.py check enforces both directions.
-algnum
-algpoly
 analysis
 analytics
 bandsolve
-bigalgnum
-bigalgpoly
-bigcombinatorics
-bigdecimal
 bigeigen
 bigfactor
-bigfloat
 bigfrobenius
-bigmatrix
-bigpowerseries
-bigrational
-bigratpoly
-bigresultant
 bigsplitfield
 bitcsp
 bitset
@@ -26,9 +14,6 @@ cache
 calcvar
 celestial
 cheigen
-cmatrix
-combinatorics
-complex
 compsense
 constants
 contfrac
@@ -37,11 +22,9 @@ core
 csp
 csp_compile
 csp_dist
-currency
 dae
 daenl
 dde
-diff
 doubledouble
 dsp
 dynamics
@@ -49,7 +32,6 @@ eigen
 evalnum
 execdoc
 exotics
-expand
 extrapolation
 factor
 fft
@@ -63,7 +45,6 @@ fxstrat
 gpu
 hmm
 hyptest
-int128
 integrate
 inteq
 interpolation
@@ -75,7 +56,6 @@ kronprod
 krylov
 laplace
 latex
-laurent
 lie
 limits
 logic
@@ -87,7 +67,6 @@ lp
 marketdata
 matdecomp
 matexp
-matrix
 matstruct
 mcmc
 mechanics
@@ -99,7 +78,6 @@ modgcd_dist
 montecarlo
 mvpoly
 nlsolve
-numbertheory
 numeigen
 numeric
 ode
@@ -117,7 +95,6 @@ planning
 planning_dist
 plugin
 polyexpr
-polynomial
 port.distributed
 port.dsp
 port.kalman
@@ -126,7 +103,6 @@ port.sched
 port.sde
 port.special
 portfolio
-powerseries
 pricing
 probdist
 probmethod
@@ -136,7 +112,6 @@ quantum
 ratint
 reader
 recurrence
-resultant
 riskextra
 rng
 roots
@@ -149,7 +124,6 @@ search_dist
 semigroup
 series
 simd
-simplify
 singpert
 smc
 solve
@@ -161,7 +135,6 @@ stats
 stochastic
 svd
 svgplot
-symbolic
 symconst
 symint
 taskdag

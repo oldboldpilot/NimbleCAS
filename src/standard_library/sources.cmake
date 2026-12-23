@@ -2,6 +2,7 @@
 set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_analysis.cpp
   src/standard_library/bind_analytics.cpp
+  src/standard_library/bind_angular_momentum.cpp
   src/standard_library/bind_bandsolve.cpp
   src/standard_library/bind_bigcombinatorics.cpp
   src/standard_library/bind_bigeigen.cpp
@@ -123,6 +124,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_algpoly
   nimblecas_analysis
   nimblecas_analytics
+  nimblecas_angular_momentum
   nimblecas_bandsolve
   nimblecas_bigalgnum
   nimblecas_bigcombinatorics

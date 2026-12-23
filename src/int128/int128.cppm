@@ -84,6 +84,9 @@ public:
     [[nodiscard]] auto is_zero() const noexcept -> bool { return num_ == 0; }
     [[nodiscard]] auto is_integer() const noexcept -> bool { return den_ == 1; }
 
+    // multiply, divide and reciprocal overflow only when the reduced result does not fit.
+    // add and subtract can also overflow on their unreduced numerator
+    // num * (o.den / g) + o.num * (den / g), where g = gcd(den, o.den).
     [[nodiscard]] auto add(const Rational128& o) const -> Result<Rational128>;
     [[nodiscard]] auto subtract(const Rational128& o) const -> Result<Rational128>;
     [[nodiscard]] auto multiply(const Rational128& o) const -> Result<Rational128>;
@@ -251,12 +254,14 @@ auto Rational128::from_int(std::int64_t v) -> Rational128 {
 }
 
 auto Rational128::add(const Rational128& o) const -> Result<Rational128> {
-    // num_/den_ + o.num_/o.den_ = (num_*o.den_ + o.num_*den_) / (den_*o.den_).
-    auto t1 = checked_mul(num_, o.den_);
+    // Knuth 4.5.1: the common part g of the denominators is taken out before anything is
+    // multiplied, and what remains to cancel divides g.
+    const Int128 g = int128_gcd(den_, o.den_);
+    auto t1 = checked_mul(num_, o.den_ / g);
     if (!t1) {
         return make_error<Rational128>(t1.error());
     }
-    auto t2 = checked_mul(o.num_, den_);
+    auto t2 = checked_mul(o.num_, den_ / g);
     if (!t2) {
         return make_error<Rational128>(t2.error());
     }
@@ -264,11 +269,15 @@ auto Rational128::add(const Rational128& o) const -> Result<Rational128> {
     if (!num) {
         return make_error<Rational128>(num.error());
     }
-    auto den = checked_mul(den_, o.den_);
+    if (*num == int128_min) {
+        return make_error<Rational128>(MathError::overflow);
+    }
+    const Int128 h = int128_gcd(*num, g);  // h >= 1 because g >= 1
+    auto den = checked_mul(den_ / g, o.den_ / h);
     if (!den) {
         return make_error<Rational128>(den.error());
     }
-    return make(*num, *den);
+    return make(*num / h, *den);
 }
 
 auto Rational128::subtract(const Rational128& o) const -> Result<Rational128> {
@@ -280,11 +289,15 @@ auto Rational128::subtract(const Rational128& o) const -> Result<Rational128> {
 }
 
 auto Rational128::multiply(const Rational128& o) const -> Result<Rational128> {
-    auto num = checked_mul(num_, o.num_);
+    // Cancel across the two fractions first: the product is then already in lowest terms, so
+    // an overflow means the result does not fit. Both gcds are >= 1 (denominators are).
+    const Int128 g = int128_gcd(num_, o.den_);
+    const Int128 h = int128_gcd(o.num_, den_);
+    auto num = checked_mul(num_ / g, o.num_ / h);
     if (!num) {
         return make_error<Rational128>(num.error());
     }
-    auto den = checked_mul(den_, o.den_);
+    auto den = checked_mul(den_ / h, o.den_ / g);
     if (!den) {
         return make_error<Rational128>(den.error());
     }
@@ -292,19 +305,11 @@ auto Rational128::multiply(const Rational128& o) const -> Result<Rational128> {
 }
 
 auto Rational128::divide(const Rational128& o) const -> Result<Rational128> {
-    if (o.num_ == 0) {
-        return make_error<Rational128>(MathError::division_by_zero);
+    auto inverse = o.reciprocal();  // division_by_zero when o == 0
+    if (!inverse) {
+        return inverse;
     }
-    // (num_/den_) / (o.num_/o.den_) = (num_*o.den_) / (den_*o.num_).
-    auto num = checked_mul(num_, o.den_);
-    if (!num) {
-        return make_error<Rational128>(num.error());
-    }
-    auto den = checked_mul(den_, o.num_);
-    if (!den) {
-        return make_error<Rational128>(den.error());
-    }
-    return make(*num, *den);  // make() re-normalises the sign when o.num_ < 0
+    return multiply(*inverse);
 }
 
 auto Rational128::negate() const -> Result<Rational128> {

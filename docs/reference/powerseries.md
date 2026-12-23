@@ -105,6 +105,7 @@ so the coefficients are the exact Taylor coefficients as fractions.
 | Condition | Error |
 | :--- | :--- |
 | Any factory called with `order == 0` | `MathError::domain_error` |
+| Any factory called with `order > 2^22` | `MathError::overflow` |
 | Binary op (`add`, `subtract`, `multiply`, `divide`, `compose`) on mismatched orders | `MathError::domain_error` |
 | `inverse` / `divide` when the constant term is `0` | `MathError::domain_error` |
 | `compose` when the inner series has `g.coefficient(0) != 0` | `MathError::domain_error` |

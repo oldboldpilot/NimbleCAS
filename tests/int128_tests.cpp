@@ -195,5 +195,17 @@ auto main() -> int {
                         r128(7, 9).subtract(r128(1, 6)).value(),
                         Rational::make(7, 9).value().subtract(Rational::make(1, 6).value()).value());
               })
+        .test("products_and_sums_that_fit_are_not_refused",
+              [](TestContext& t) {
+                  const auto big = nimblecas::Int128{1} << 100;
+                  const auto a = nimblecas::Rational128::make(1, big);
+                  const auto b = nimblecas::Rational128::make(big, 3);
+                  const auto product = a->multiply(*b);
+                  t.expect(product && product->numerator() == 1 && product->denominator() == 3,
+                           "(1/2^100)(2^100/3) = 1/3");
+                  const auto sum = a->add(*a);
+                  t.expect(sum && sum->numerator() == 1 && sum->denominator() == big / 2,
+                           "1/2^100 + 1/2^100 = 1/2^99");
+              })
         .run();
 }

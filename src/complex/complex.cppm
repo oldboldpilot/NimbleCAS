@@ -244,7 +244,9 @@ auto Complex::to_string() const -> std::string {
     }
     // Both parts present: split the imaginary sign out as " + " / " - ".
     const bool negative = num < 0;
-    const std::int64_t mag = negative ? -num : num;  // num != INT64_MIN (canonical)
+    // Unsigned, because -INT64_MIN is not an int64 and a numerator can be INT64_MIN.
+    const auto bits = static_cast<std::uint64_t>(num);
+    const std::uint64_t mag = negative ? 0ULL - bits : bits;
     std::string term;
     if (den == 1 && mag == 1) {
         term = "i";

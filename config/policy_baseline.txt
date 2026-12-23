@@ -44,7 +44,7 @@ computed-subscript 1 src/cache/cache.cppm
 computed-subscript 1 src/celestial/celestial.cppm
 computed-subscript 17 src/cheigen/cheigen.cppm
 computed-subscript 10 src/cmatrix/cmatrix.cppm
-computed-subscript 3 src/combinatorics/combinatorics.cppm
+computed-subscript 1 src/combinatorics/combinatorics.cppm
 computed-subscript 22 src/compsense/compsense.cppm
 computed-subscript 25 src/control/control.cppm
 computed-subscript 2 src/csp/csp.cppm
@@ -92,7 +92,7 @@ computed-subscript 25 src/logic_parser/logic_parser.cppm
 computed-subscript 1 src/lp/lp.cppm
 computed-subscript 1 src/marketdata/marketdata.cppm
 computed-subscript 13 src/matdecomp/matdecomp.cppm
-computed-subscript 42 src/matrix/matrix.cppm
+computed-subscript 36 src/matrix/matrix.cppm
 computed-subscript 28 src/matstruct/matstruct.cppm
 computed-subscript 3 src/memo_dist/memo_dist.cppm
 computed-subscript 7 src/modgcd/modgcd.cppm

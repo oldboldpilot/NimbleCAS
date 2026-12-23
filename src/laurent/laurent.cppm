@@ -36,6 +36,7 @@ export namespace nimblecas {
 class Laurent {
 public:
     // --- Factories -------------------------------------------------------------
+    // No factory builds more than 2^22 terms: a longer series is an overflow.
     // Build from an explicit coefficient list whose first entry is the coefficient of
     // x^{order_min}; coeffs[i] is the coefficient of x^{order_min + i}. The vector may
     // NOT be empty (a series must track at least one term) -> domain_error. Fails with
@@ -154,10 +155,13 @@ namespace {
 constexpr std::int64_t int64_max = std::numeric_limits<std::int64_t>::max();
 constexpr std::int64_t int64_min = std::numeric_limits<std::int64_t>::min();
 
+// A series of more terms than this is refused: the vector alone would take gigabytes.
+constexpr std::uint64_t kMaxTerms = std::uint64_t{1} << 22;
+
 // order_min + size must stay inside the int64 exponent range so truncation_order() and
 // the exponent arithmetic below can never wrap.
 [[nodiscard]] auto range_ok(std::int64_t order_min, std::size_t size) -> bool {
-    if (size > static_cast<std::uint64_t>(int64_max)) {
+    if (size > kMaxTerms) {
         return false;
     }
     const auto n = static_cast<std::int64_t>(size);
@@ -231,6 +235,9 @@ auto Laurent::constant(const Rational& c, std::size_t size) -> Result<Laurent> {
     if (size == 0) {
         return make_error<Laurent>(MathError::domain_error);
     }
+    if (!range_ok(0, size)) {
+        return make_error<Laurent>(MathError::overflow);
+    }
     std::vector<Rational> coeffs(size);
     coeffs[0] = c;
     return Laurent(0, std::move(coeffs));
@@ -270,6 +277,9 @@ auto Laurent::from_rational_function(const RationalPoly& num, const RationalPoly
     }
     if (den.is_zero()) {
         return make_error<Laurent>(MathError::division_by_zero);
+    }
+    if (!range_ok(0, order)) {
+        return make_error<Laurent>(MathError::overflow);
     }
     auto ps = taylor_shift(num, point);  // num(point + t)
     if (!ps) {

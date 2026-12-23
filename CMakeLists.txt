@@ -155,6 +155,7 @@ target_link_libraries(nimblecas_wavelets
 add_library(nimblecas_matrix ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix PUBLIC
   FILE_SET CXX_MODULES FILES src/matrix/matrix.cppm)
+target_sources(nimblecas_matrix PRIVATE src/matrix/matrix.cpp)
 target_link_libraries(nimblecas_matrix
   PUBLIC nimblecas_ratpoly nimblecas_core std_module)
 
@@ -494,6 +495,7 @@ target_link_libraries(nimblecas_constants
 add_library(nimblecas_bigrational ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_bigrational PUBLIC
   FILE_SET CXX_MODULES FILES src/bigrational/bigrational.cppm)
+target_sources(nimblecas_bigrational PRIVATE src/bigrational/bigrational.cpp)
 target_link_libraries(nimblecas_bigrational
   PUBLIC nimblecas_bigint nimblecas_core std_module)
 
@@ -2616,6 +2618,33 @@ nimblecas_add_fuzz(diffgeom nimblecas_tensor_algebra nimblecas_tensor nimblecas_
                    nimblecas_evalnum nimblecas_quadrature nimblecas_symbolic)
 nimblecas_add_fuzz(tensor_algebra nimblecas_fuzz_exact nimblecas_tensor nimblecas_diff nimblecas_evalnum
                    nimblecas_symbolic)
+nimblecas_add_fuzz(bigrational nimblecas_fuzz_exact)
+nimblecas_add_fuzz(polynomial nimblecas_fuzz_exact)
+nimblecas_add_fuzz(bigratpoly nimblecas_fuzz_exact)
+nimblecas_add_fuzz(matrix nimblecas_fuzz_exact)
+nimblecas_add_fuzz(bigmatrix nimblecas_fuzz_exact)
+nimblecas_add_fuzz(symbolic nimblecas_fuzz_exact)
+nimblecas_add_fuzz(simplify nimblecas_fuzz_exact nimblecas_evalnum)
+nimblecas_add_fuzz(expand nimblecas_fuzz_exact)
+nimblecas_add_fuzz(diff nimblecas_fuzz_exact nimblecas_evalnum)
+nimblecas_add_fuzz(powerseries nimblecas_fuzz_exact)
+nimblecas_add_fuzz(bigpowerseries nimblecas_fuzz_exact)
+nimblecas_add_fuzz(laurent nimblecas_fuzz_exact)
+nimblecas_add_fuzz(complex nimblecas_fuzz_exact)
+nimblecas_add_fuzz(cmatrix nimblecas_fuzz_exact)
+nimblecas_add_fuzz(combinatorics nimblecas_fuzz_exact)
+nimblecas_add_fuzz(bigcombinatorics nimblecas_fuzz_exact)
+nimblecas_add_fuzz(numbertheory nimblecas_fuzz_exact)
+nimblecas_add_fuzz(bigdecimal nimblecas_fuzz_exact)
+nimblecas_add_fuzz(int128 nimblecas_fuzz_exact)
+nimblecas_add_fuzz(currency nimblecas_fuzz_exact)
+nimblecas_add_fuzz(bigfloat nimblecas_fuzz_exact)
+nimblecas_add_fuzz(algnum nimblecas_fuzz_exact)
+nimblecas_add_fuzz(bigalgnum nimblecas_fuzz_exact)
+nimblecas_add_fuzz(resultant nimblecas_fuzz_exact)
+nimblecas_add_fuzz(bigresultant nimblecas_fuzz_exact)
+nimblecas_add_fuzz(algpoly nimblecas_fuzz_exact)
+nimblecas_add_fuzz(bigalgpoly nimblecas_fuzz_exact)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)

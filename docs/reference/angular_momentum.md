@@ -1,0 +1,38 @@
+# `nimblecas.angular_momentum` — Reference
+
+**Author:** Olumuyiwa Oluwasanmi
+
+Source: `src/angular_momentum/angular_momentum.cppm`, `src/angular_momentum/angular_momentum.cpp`
+
+Coupling of angular momenta. The coefficients are exact: each is a `SignedRoot`, a number ±sqrt(p/q).
+Phases follow Condon and Shortley; the symbols are those of DLMF chapter 34.
+
+| Function | Result | Limit |
+|---|---|---|
+| `clebsch_gordan(j1, m1, j2, m2, j, m)` | <j1 m1 j2 m2 \| j m> | j up to 200 |
+| `wigner_3j`, `wigner_6j` | the symbols | j up to 200 |
+| `racah_w(a, b, c, d, e, f)` | Racah's W | j up to 200 |
+| `wigner_9j(rows)` | the symbol, nine entries by rows | j up to 50 |
+| `gaunt` | integral of three spherical harmonics, as a double | l up to 200 |
+| `wigner_small_d`, `wigner_big_d` | rotation matrix elements, as doubles; error below 1e-11 | j up to 200 |
+| `ladder_coefficient(j, m, raise)` | sqrt(j(j+1) - m(m ± 1)) | |
+| `coupled_momenta(j1, j2)` | the values \|j1 - j2\| .. j1 + j2 | |
+| `lande_factor(l, s, j, g_l, g_s)` | exact g factor | |
+
+## Errors
+
+| Error | When |
+|---|---|
+| `domain_error` | an argument that is not a multiple of 1/2, j < 0, \|m\| > j, j - m not an integer, an angle that is not finite |
+| `overflow` | j above the limit |
+
+A selection rule that is not met is no error: the coefficient is 0.
+
+## Example
+
+From `tests/angular_momentum_tests.cpp`: `clebsch_gordan(3/2, 1/2, 1, 0, 5/2, 1/2)` is `sqrt(3/5)`.
+
+## Tests
+
+Reference values are from SymPy. The fuzz laws check the definitions and not the formula used: ladder
+operators, recoupling of three and four momenta as sums over projections, and composition of rotations.

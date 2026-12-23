@@ -135,5 +135,15 @@ auto main() -> int {
                                   .to_string(),
                               std::string{"3.14286"}, "22/7 @5 -> 3.14286");
               })
+        .test("two_signs_in_an_exponent_and_a_scale_that_cannot_be_held",
+              [](TestContext& t) {
+                  const auto bad = nimblecas::BigDecimal::from_string("1e+-5");
+                  t.expect(!bad && bad.error() == nimblecas::MathError::syntax_error,
+                           "not a number");
+                  const auto far = nimblecas::BigDecimal::one().divide(
+                      nimblecas::BigDecimal::from_i64(3),
+                      std::numeric_limits<std::int32_t>::max(), nimblecas::Rounding::down);
+                  t.expect(!far && far.error() == nimblecas::MathError::overflow, "refused");
+              })
         .run();
 }

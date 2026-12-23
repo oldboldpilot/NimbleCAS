@@ -25,7 +25,12 @@
 // same_representation() is provided for the rare scale-sensitive test.
 //
 // HONESTY: every finite decimal is exact here — add/subtract/multiply and widening are
-// exact and total (fallible only when the int32 scale would overflow). Division is the
+// exact and total (fallible only past the scale bound).
+//
+// SCALE BOUND: a scale of magnitude S costs a 10^S integer. from_string, multiply, pow and
+// divide refuse |S| > 10^6 with MathError::overflow. The total operations (from_bigint,
+// from_i64, quantize, from_bigrational, add, comparison, to_string) return no error, so
+// keeping their scales within that bound is the caller's precondition. Division is the
 // honesty-critical operation: divide(scale, Rounding) rounds under an EXPLICIT policy the
 // caller supplies, while divide_exact() refuses with MathError::inexact when the quotient
 // does not terminate in base 10 — it never silently rounds. There is NO ambient/thread-
@@ -117,7 +122,7 @@ public:
     [[nodiscard]] auto add(const BigDecimal& o) const -> BigDecimal;
     [[nodiscard]] auto subtract(const BigDecimal& o) const -> BigDecimal;
     // unscaled_ * o.unscaled_ at scale_ + o.scale_. Mathematically exact; fallible only
-    // because the summed scale can overflow int32 -> overflow.
+    // because the summed scale can leave the scale bound -> overflow.
     [[nodiscard]] auto multiply(const BigDecimal& o) const -> Result<BigDecimal>;
     // Non-negative integer power (exp >= 0), exact; exp < 0 -> domain_error (an exact
     // reciprocal power belongs in BigRational, which finance uses for (1+r)^n). Scale
@@ -182,6 +187,13 @@ namespace {
 // on first use). 10^6 fractional digits (~sub-MB) is far beyond any real money/rate need;
 // anything larger is rejected as overflow at the parse boundary rather than allocated.
 inline constexpr std::int64_t kMaxScaleMagnitude = 1'000'000;
+
+[[nodiscard]] auto scale_too_large(std::int64_t s) -> bool {
+    return s > kMaxScaleMagnitude || s < -kMaxScaleMagnitude;
+}
+
+// A base other than -1, 0 or 1 to a higher power has tens of millions of bits or more.
+inline constexpr std::int64_t kMaxExponent = std::int64_t{1} << 24;
 
 // 10^k for k >= 0.
 [[nodiscard]] auto pow10(std::uint64_t k) -> BigInt { return bi_ten().pow(k); }
@@ -313,7 +325,10 @@ auto BigDecimal::from_string(std::string_view text) -> Result<BigDecimal> {
         auto exp_str = text.substr(i);
         // std::from_chars never accepts a leading '+', but a signed exponent may carry one
         // ("1.5e+3", as std::format emits); skip it so scientific round-trips parse.
-        if (!exp_str.empty() && exp_str.front() == '+') { exp_str.remove_prefix(1); }
+        if (exp_str.starts_with('+')) {
+            exp_str.remove_prefix(1);
+            if (exp_str.starts_with('-')) { return make_error<BigDecimal>(MathError::syntax_error); }
+        }
         if (exp_str.empty()) { return make_error<BigDecimal>(MathError::syntax_error); }
         const auto [ec, used] = parse_number(exp_str, exponent);
         if (ec == std::errc::result_out_of_range) {
@@ -465,8 +480,7 @@ auto BigDecimal::subtract(const BigDecimal& o) const -> BigDecimal {
 
 auto BigDecimal::multiply(const BigDecimal& o) const -> Result<BigDecimal> {
     const std::int64_t s = static_cast<std::int64_t>(scale_) + static_cast<std::int64_t>(o.scale_);
-    if (s > std::numeric_limits<std::int32_t>::max() ||
-        s < std::numeric_limits<std::int32_t>::min()) {
+    if (scale_too_large(s)) {
         return make_error<BigDecimal>(MathError::overflow);
     }
     return BigDecimal{unscaled_.multiply(o.unscaled_), static_cast<std::int32_t>(s)};
@@ -479,9 +493,8 @@ auto BigDecimal::pow(std::int64_t exp) const -> Result<BigDecimal> {
     // scale_ * exp can overflow int64 itself (UB) before a naive range check runs — compute
     // the product with overflow detection, then bound it to int32.
     std::int64_t s = 0;
-    if (__builtin_mul_overflow(static_cast<std::int64_t>(scale_), exp, &s) ||
-        s > std::numeric_limits<std::int32_t>::max() ||
-        s < std::numeric_limits<std::int32_t>::min()) {
+    if (__builtin_mul_overflow(static_cast<std::int64_t>(scale_), exp, &s) || scale_too_large(s) ||
+        (exp > kMaxExponent && unscaled_.abs() > bi_one())) {
         return make_error<BigDecimal>(MathError::overflow);
     }
     return BigDecimal{unscaled_.pow(static_cast<std::uint64_t>(exp)), static_cast<std::int32_t>(s)};
@@ -499,6 +512,9 @@ auto BigDecimal::divide(const BigDecimal& o, std::int32_t result_scale, Rounding
     const std::int64_t k = static_cast<std::int64_t>(o.scale_) -
                            static_cast<std::int64_t>(scale_) +
                            static_cast<std::int64_t>(result_scale);
+    if (scale_too_large(result_scale) || scale_too_large(k)) {
+        return make_error<BigDecimal>(MathError::overflow);
+    }
     BigInt N = unscaled_;
     BigInt D = o.unscaled_;
     if (k >= 0) {
