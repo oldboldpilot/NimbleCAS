@@ -41,7 +41,7 @@ For exact rational matrices, see [`matrix`](matrix.md). For sparse matrices, see
 | `condition` | An estimate of the condition of `a` in the 1-norm. |
 | `SymmetricFactors::factorize` | Factorizing a symmetric `a` (Bunch and Kaufman). Refused unless `a` is exactly symmetric. |
 | `SymmetricFactors::solve` | The solution of `a x = b`. Refused for a singular `a`. |
-| `SymmetricFactors::inertia` | The numbers of positive, negative and zero eigenvalues. |
+| `SymmetricFactors::inertia` | A `MatrixInertia`: the numbers of `positive`, `negative` and `zero` eigenvalues. |
 | `SymmetricFactors::inverse_diagonal` | The diagonal of the inverse, not refined. |
 
 `DenseSolution` holds `x`, `error` and `condition`. `error` estimates the largest error of an element of `x`.
