@@ -124,6 +124,14 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.logic")
+        .test("a_cyclic_substitution_built_by_hand_ends",
+              [](TestContext& t) {
+                  const auto x = nimblecas::make_var("X");
+                  const auto loop = nimblecas::make_compound("f", {x, x, x});
+                  const auto out = nimblecas::apply_substitution(
+                      {{nimblecas::VarKey{"X", 0}, loop}}, x);
+                  t.expect(out == loop, "X stays inside its own binding");
+              })
         .test("unify_occurs_check_fails",
               [](TestContext& t) {
                   // X = f(X) must fail the occurs-check: a value (no error) whose optional is

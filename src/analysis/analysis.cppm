@@ -48,6 +48,7 @@ import nimblecas.core;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.dynamics;
+import nimblecas.eigensolve;
 
 export namespace nimblecas {
 
@@ -71,9 +72,10 @@ export namespace nimblecas {
 [[nodiscard]] auto condition_inf(const Matrix& a) -> Result<Rational>;
 
 // The spectral condition number kappa_2(A) = sigma_max / sigma_min, where the singular
-// values sigma are the square roots of the eigenvalues of A^T A. NUMERICAL: computed by
-// power iteration on A^T A and on (A^T A)^{-1} in double precision -- an ESTIMATE, not an
-// exact rational value. Requires a square, nonsingular matrix (singular => domain_error).
+// values sigma are the square roots of the eigenvalues of A^T A. NUMERICAL: the largest
+// singular value of A times that of the exactly computed A^{-1}, each by one-sided Jacobi in
+// double precision -- an ESTIMATE, not an exact rational value. Requires a square,
+// nonsingular matrix (singular => domain_error).
 [[nodiscard]] auto condition_2_estimate(const Matrix& a) -> Result<double>;
 
 // ===========================================================================
@@ -121,8 +123,15 @@ struct NumericTest {
 };
 
 // Root (Cauchy) test: estimate L = lim |a_n|^{1/n} at the sample index n (NUMERICAL).
-// L < 1 converges, L > 1 diverges, L ~ 1 inconclusive. Requires n >= 1.
+// L < 1 converges, L > 1 diverges. Inconclusive if the estimate is within 0.1 of 1, if n < 2,
+// or if the estimates at n/2 and n lie on different sides of 1 or are closing in on it.
 [[nodiscard]] auto root_test(const RealSequence& a, std::int64_t n = 64) -> NumericTest;
+
+// The NUMERICAL tests are evidence from finitely many terms, not proofs: a sequence that
+// behaves differently past the sampled range is judged by what was sampled. None of them
+// samples more than kMaxSeriesSamples terms; a request for more is inconclusive (or
+// not_implemented where the result is a Result).
+inline constexpr std::int64_t kMaxSeriesSamples = 1 << 20;
 
 // Direct comparison test (NUMERICAL). Given the known behaviour of a non-negative
 // reference b_n, decide a_n by term-wise domination over n = 1..samples:
@@ -132,16 +141,19 @@ struct NumericTest {
 [[nodiscard]] auto comparison_test(const RealSequence& a, const RealSequence& b,
                                    Verdict b_behaviour, std::int64_t samples = 200) -> Verdict;
 
-// Integral test hook (NUMERICAL). For a positive, decreasing f, sum a_n converges iff the
-// improper integral of f converges. The improper integral is estimated by the trapezoidal
-// rule on the integer grid; convergence is inferred from the tail increment
-// I(2N) - I(N) -> 0. `numeric_limit` carries the partial integral I(upper).
+// Integral test hook (NUMERICAL). For a non-negative, non-increasing f, sum a_n converges iff
+// the improper integral of f converges. With the trapezoidal rule on the integer grid and N =
+// upper rounded down to a multiple of 4, the increments over [N/4, N/2], [N/2, N] and [N, 2N]
+// are compared. The last ratio at most 0.85 and not above the one before (as for a power or a
+// geometric decay; logarithms have rising ratios) converges, an increment that does not shrink,
+// with a ratio that is not falling (as it does for a slow geometric decay), diverges, anything else is inconclusive, as is upper < 16 or an f that is not finite, non-negative and non-increasing where sampled.
+// `numeric_limit` carries the partial integral I(N).
 [[nodiscard]] auto integral_test(const RealSequence& f, std::int64_t upper = 4096) -> NumericTest;
 
 // Alternating-series (Leibniz) test (NUMERICAL). `magnitude` supplies b_n = |a_n| >= 0 of
-// an alternating series sum (-1)^n b_n. Converges when b_n is monotonically non-increasing
-// and b_n -> 0; diverges when b_n does not tend to 0 (nth-term test); otherwise
-// inconclusive. Sampled over n = 1..samples (and 2*samples for the limit check).
+// an alternating series sum (-1)^n b_n. For b_n non-increasing on n = 1..samples: converges
+// when b_{2 samples} is at most 0.85 b_samples, diverges when the two are equal and positive;
+// otherwise inconclusive.
 [[nodiscard]] auto alternating_series_test(const RealSequence& magnitude,
                                            std::int64_t samples = 1000) -> Verdict;
 
@@ -158,7 +170,8 @@ struct NumericTest {
 // the test's threshold to certify a strict inequality. The constant-across-samples inference
 // is a sampling determination (see RatioTest::exact): correct for the intended bounded-degree
 // rational statistics, though a pathological high-degree crafted sequence could defeat it.
-// Nothing here ever reports converges/diverges on a genuinely inconclusive (boundary) limit.
+// A finite-n estimate concludes only if it is clear of the threshold and is not closing in on
+// it: its distance at n must be at least 0.85 of the distance at n/2.
 
 // Raabe's test: l = lim n (a_n/a_{n+1} - 1). l > 1 converges, l < 1 diverges, l == 1
 // INCONCLUSIVE (the boundary Raabe cannot resolve). Reuses the RatioTest carrier: `exact` /
@@ -193,8 +206,9 @@ struct NumericTest {
 // The hypothesis 0 < l < infinity must be EVIDENCED: the ratio is probed at geometrically
 // spaced indices and only a settled positive plateau (successive probe ratios near 1) echoes
 // b_behaviour. A ratio drifting to 0 or infinity -- which stays finite and positive over any
-// window (e.g. q_n = 1/(ln n)^2) -- is NOT accepted and yields inconclusive, as does a
-// non-finite/non-positive sampled ratio or samples < 8. `numeric_limit` carries the finite-n
+// window (e.g. q_n = 1/(ln n)^2) -- is rejected when its steps between the probes do not
+// shrink to 0.6 of the previous step, as are a non-finite/non-positive sampled ratio and
+// samples < 8. A drift slow enough to look settled over the probes is not detected. `numeric_limit` carries the finite-n
 // estimate of l. Sampled over n = 1..samples plus the spaced probes.
 [[nodiscard]] auto limit_comparison_test(const RealSequence& a, const RealSequence& b,
                                          Verdict b_behaviour, std::int64_t samples = 200)
@@ -212,16 +226,17 @@ struct NumericTest {
 [[nodiscard]] auto cauchy_condensation_test(const RealSequence& a, std::int64_t samples = 1000)
     -> Result<Verdict>;
 
-// Dirichlet's test for Sum a_n b_n (NUMERICAL). Certifies CONVERGENCE from two checkable
-// hypotheses on the sampled range: the partial sums A_N = Sum_{n<=N} a_n stay bounded, and
-// b_n is monotone with b_n -> 0. Both hold => converges; otherwise inconclusive -- the test
-// never certifies divergence. Sampled over n = 1..samples.
+// Dirichlet's test for Sum a_n b_n (NUMERICAL). Reports converges from two hypotheses seen on
+// the sampled range: the partial sums stay bounded (their largest size in the second half is at
+// most 1.01 times that in the first) and b_n is monotone with |b_samples| at most 0.85
+// |b_{samples/2}|. Otherwise inconclusive; never diverges. Sampled over n = 1..samples.
 [[nodiscard]] auto dirichlet_test(const RealSequence& a, const RealSequence& b,
                                   std::int64_t samples = 1000) -> Verdict;
 
-// Abel's test for Sum a_n b_n (NUMERICAL). Certifies CONVERGENCE when Sum a_n converges
-// (checkable via a vanishing partial-sum tail) and b_n is monotone and bounded (convergent);
-// both hold => converges, otherwise inconclusive. Sampled over n = 1..2*samples.
+// Abel's test for Sum a_n b_n (NUMERICAL). Reports converges when Sum a_n looks convergent and
+// b_n monotone and convergent: from [samples/2, samples] to [samples, 2 samples] the increment of
+// the partial sum, the largest |a_n| and the increment of b must each shrink to 0.85 or be zero.
+// Otherwise inconclusive. Sampled over n = 1..2*samples.
 [[nodiscard]] auto abel_test(const RealSequence& a, const RealSequence& b,
                              std::int64_t samples = 1000) -> Verdict;
 
@@ -239,9 +254,11 @@ struct NumericTest {
 
 // Solve the continuous Lyapunov equation A^T P + P A = -Q for P, EXACTLY over Q, by
 // vectorization: (I (x) A^T + A^T (x) I) vec(P) = -vec(Q) with column-major vec. `A` and
-// `Q` must both be square and of the same size n >= 1, else domain_error. The Kronecker-
+// `Q` must both be square and of the same size n >= 1, else domain_error; n above
+// kMaxLyapunovSize is not_implemented (the system has n^2 unknowns). The Kronecker-
 // sum system is singular exactly when two eigenvalues of A sum to zero (e.g. a zero or a
 // purely imaginary eigenvalue) -- that surfaces as domain_error from the underlying solve.
+inline constexpr std::size_t kMaxLyapunovSize = 24;
 [[nodiscard]] auto lyapunov_solve(const Matrix& a, const Matrix& q) -> Result<Matrix>;
 
 // Solve the discrete Stein equation A^T P A - P = -Q for P, EXACTLY over Q, by
@@ -250,9 +267,8 @@ struct NumericTest {
 [[nodiscard]] auto stein_solve(const Matrix& a, const Matrix& q) -> Result<Matrix>;
 
 // Test P > 0 (positive definite) via Sylvester's criterion: all n leading principal minors
-// are strictly positive, each an EXACT rational determinant. The criterion presumes a
-// SYMMETRIC P (as produced by lyapunov_solve for a symmetric Q); it is not a definiteness
-// test for general non-symmetric matrices. Requires a square matrix, else domain_error.
+// are strictly positive, each an EXACT rational determinant. The criterion holds only for a
+// SYMMETRIC P, so anything else is domain_error.
 [[nodiscard]] auto is_positive_definite(const Matrix& p) -> Result<bool>;
 
 // Continuous-LTI asymptotic stability of dx/dt = A x, decided EXACTLY over Q: pick Q = I,
@@ -275,11 +291,11 @@ struct StabilityCrossCheck {
 [[nodiscard]] auto stability_cross_check(const Matrix& a) -> Result<StabilityCrossCheck>;
 
 // The leading Lyapunov exponent of a product of Jacobians J_count ... J_1:
-// (1/count) * log ||J_count ... J_1|| estimated by the growth rate of a probe vector with
-// per-step renormalization, in double precision -- NUMERICAL, an ESTIMATE. `jacobians`
+// (1/count) * log (||J_count ... J_1|| / sqrt n) in the Frobenius norm (exact for multiples of the
+// identity), the product renormalized at each step, in double precision -- NUMERICAL, an ESTIMATE. `jacobians`
 // holds J_1, J_2, ... in application order (J_1 first). Requires a non-empty span of
-// square matrices of one common size n >= 1, else domain_error. A product that collapses a
-// direction to zero yields -infinity (total contraction).
+// square matrices of one common size n >= 1, else domain_error. A product that is zero
+// yields -infinity (total contraction).
 [[nodiscard]] auto lyapunov_exponent(std::span<const Matrix> jacobians) -> Result<double>;
 
 }  // namespace nimblecas
@@ -329,61 +345,29 @@ namespace {
 
 // --- double bridges for the NUMERICAL routines ------------------------------
 
-// A row-major double copy of an exact matrix (NUMERICAL bridge only).
-[[nodiscard]] auto to_double_buffer(const Matrix& m) -> std::vector<double> {
-    const std::size_t rows = m.rows();
-    const std::size_t cols = m.cols();
-    std::vector<double> out(rows * cols);
-    for (std::size_t i = 0; i < rows; ++i) {
-        for (std::size_t j = 0; j < cols; ++j) {
-            out[i * cols + j] = to_double(m.at(i, j));
-        }
+// The verdict for an estimate and an earlier one of the same limit: `above` or `below` when the
+// estimate is more than `band` from the threshold and has not closed in on it, else neither.
+[[nodiscard]] auto settled_side(double now, double earlier, double threshold, double band,
+                                Verdict above, Verdict below) -> Verdict {
+    const double gap = now - threshold;
+    const double before = earlier - threshold;
+    if (!(std::fabs(gap) > band) || !(gap * before > 0.0) ||
+        !(std::fabs(gap) >= 0.85 * std::fabs(before))) {
+        return Verdict::inconclusive;
     }
-    return out;
+    return gap > 0.0 ? above : below;
 }
 
-// Dominant eigenvalue magnitude of a symmetric n x n double matrix (row-major) via power
-// iteration with a Rayleigh quotient. Returns 0 for the zero matrix. NUMERICAL.
-[[nodiscard]] auto dominant_eigenvalue(std::span<const double> m, std::size_t n) -> double {
-    if (n == 0) {
-        return 0.0;
+// The largest singular value.
+[[nodiscard]] auto spectral_norm(const Matrix& m) -> Result<double> {
+    DenseMatrix d(m.rows(), m.cols());
+    for (std::size_t i = 0; i < m.rows(); ++i) {
+        for (std::size_t j = 0; j < m.cols(); ++j) {
+            d(i, j) = to_double(m.at(i, j));
+        }
     }
-    std::vector<double> v(n, 1.0 / std::sqrt(static_cast<double>(n)));
-    std::vector<double> w(n, 0.0);
-    double lambda = 0.0;
-    constexpr std::size_t max_iters = 500;
-    constexpr double converge_tol = 1e-14;
-    for (std::size_t it = 0; it < max_iters; ++it) {
-        for (std::size_t i = 0; i < n; ++i) {
-            double acc = 0.0;
-            for (std::size_t j = 0; j < n; ++j) {
-                acc += m[i * n + j] * v[j];
-            }
-            w[i] = acc;
-        }
-        double norm = 0.0;
-        for (const double x : w) {
-            norm += x * x;
-        }
-        norm = std::sqrt(norm);
-        if (norm == 0.0) {
-            return 0.0;  // the matrix annihilates v -> a zero eigenvalue direction
-        }
-        // Rayleigh quotient v^T (M v) with the current unit v (before renormalizing).
-        double rayleigh = 0.0;
-        for (std::size_t i = 0; i < n; ++i) {
-            rayleigh += v[i] * w[i];
-        }
-        for (std::size_t i = 0; i < n; ++i) {
-            v[i] = w[i] / norm;
-        }
-        if (std::fabs(rayleigh - lambda) <= converge_tol * (1.0 + std::fabs(rayleigh))) {
-            lambda = rayleigh;
-            break;
-        }
-        lambda = rayleigh;
-    }
-    return lambda;
+    return jacobi_svd(d).transform(
+        [](const Svd& f) { return f.values.front(); });
 }
 
 // --- Kronecker machinery for the Lyapunov / Stein solves --------------------
@@ -547,30 +531,14 @@ auto condition_2_estimate(const Matrix& a) -> Result<double> {
     if (n == 0) {
         return make_error<double>(MathError::domain_error);
     }
-    // M = A^T A is symmetric positive semidefinite; its eigenvalues are the squared
-    // singular values of A. Built exactly, then bridged to double for power iteration.
-    auto at = a.transpose();
-    if (!at) {
-        return make_error<double>(at.error());
+    auto inverse = a.inverse();
+    if (!inverse) {
+        return make_error<double>(inverse.error());  // domain_error: singular
     }
-    auto m = at->multiply(a);
-    if (!m) {
-        return make_error<double>(m.error());
-    }
-    // (A^T A)^{-1} exists iff A is nonsingular; a singular A means kappa_2 = infinity.
-    auto minv = m->inverse();
-    if (!minv) {
-        return make_error<double>(minv.error());  // domain_error: singular => ill-conditioned
-    }
-    const std::vector<double> md = to_double_buffer(*m);
-    const std::vector<double> mid = to_double_buffer(*minv);
-    const double lambda_max = dominant_eigenvalue(md, n);            // sigma_max^2
-    const double lambda_max_inv = dominant_eigenvalue(mid, n);      // 1 / sigma_min^2
-    const double ratio = lambda_max * lambda_max_inv;               // (sigma_max/sigma_min)^2
-    if (ratio <= 0.0) {
-        return make_error<double>(MathError::domain_error);
-    }
-    return std::sqrt(ratio);
+    return spectral_norm(a).and_then([&](double forward) {
+        return spectral_norm(*inverse).transform(
+            [forward](double backward) { return forward * backward; });
+    });
 }
 
 // --- convergence tests ------------------------------------------------------
@@ -644,30 +612,27 @@ auto ratio_test(const RationalSequence& a) -> RatioTest {
     result.verdict = Verdict::inconclusive;
     return result;
 }
-
 auto root_test(const RealSequence& a, std::int64_t n) -> NumericTest {
     NumericTest result;
     if (n < 1) {
         return result;  // inconclusive, statistic 0
     }
-    const double an = std::fabs(a(n));
-    const double l = (an == 0.0) ? 0.0 : std::pow(an, 1.0 / static_cast<double>(n));
+    const auto root_at = [&a](std::int64_t k) {
+        const double value = std::fabs(a(k));
+        return value == 0.0 ? 0.0 : std::pow(value, 1.0 / static_cast<double>(k));
+    };
+    const double l = root_at(n);
     result.numeric_limit = l;
-    // Single-sample estimate of the root L = lim |a_n|^{1/n}. Because the root test is
-    // genuinely INCONCLUSIVE at L = 1, and a slowly-varying divergent series (e.g. 1/n, whose
-    // root n^{-1/n} ~ 0.94 at n=64) sits just below 1, only conclude when the estimate is
-    // CLEARLY bounded away from 1 (band 0.1); otherwise report inconclusive rather than a
-    // confident, possibly-wrong verdict.
-    constexpr double band = 0.1;
-    result.verdict = (l < 1.0 - band)   ? Verdict::converges
-                     : (l > 1.0 + band) ? Verdict::diverges
-                                        : Verdict::inconclusive;
+    if (n >= 2) {
+        result.verdict = settled_side(l, root_at(n / 2), 1.0, 0.1, Verdict::diverges,
+                                      Verdict::converges);
+    }
     return result;
 }
 
 auto comparison_test(const RealSequence& a, const RealSequence& b, Verdict b_behaviour,
                      std::int64_t samples) -> Verdict {
-    if (samples < 1) {
+    if (samples < 1 || samples > kMaxSeriesSamples) {
         return Verdict::inconclusive;
     }
     if (b_behaviour == Verdict::converges) {
@@ -692,61 +657,69 @@ auto comparison_test(const RealSequence& a, const RealSequence& b, Verdict b_beh
     }
     return Verdict::inconclusive;
 }
-
 auto integral_test(const RealSequence& f, std::int64_t upper) -> NumericTest {
     NumericTest result;
-    if (upper < 2) {
+    if (upper < 16 || upper > kMaxSeriesSamples) {
         return result;
     }
-    // Trapezoidal partial integral of f on the integer grid [1, limit].
-    const auto partial_integral = [&f](std::int64_t limit) -> double {
+    const std::int64_t end = upper - upper % 4;
+    bool usable = true;
+    double previous = f(1);
+    std::int64_t x = 1;
+    // The trapezoidal integral from where the last call stopped to `limit`.
+    const auto advance = [&](std::int64_t limit) -> double {
         double sum = 0.0;
-        for (std::int64_t x = 1; x < limit; ++x) {
-            sum += 0.5 * (f(x) + f(x + 1));
+        for (; x < limit; ++x) {
+            const double next = f(x + 1);
+            usable = usable && std::isfinite(next) && next >= 0.0 &&
+                     next <= previous * (1.0 + 1e-12);
+            sum += 0.5 * (previous + next);
+            previous = next;
         }
         return sum;
     };
-    const double i_n = partial_integral(upper);
-    const double i_2n = partial_integral(2 * upper);
-    const double tail = i_2n - i_n;  // contribution of [upper, 2*upper]
-    result.numeric_limit = i_n;
-    // A convergent improper integral has a vanishing tail increment; a divergent one
-    // (e.g. 1/x, whose decade increments stay ~ln 2) does not.
-    if (tail < 1e-3) {
+    usable = std::isfinite(previous) && previous >= 0.0;
+    const double first = advance(end / 4);
+    const double earlier = advance(end / 2);
+    const double before = advance(end);
+    const double after = advance(2 * end);
+    result.numeric_limit = first + earlier + before;
+    if (!usable) {
+        return result;
+    }
+    if (after == 0.0 || (after <= 0.85 * before && after / before <= before / earlier + 0.005)) {
         result.verdict = Verdict::converges;
-    } else {
+    } else if (after >= before * (1.0 - 1e-6) && after / before >= before / earlier - 1e-4) {
         result.verdict = Verdict::diverges;
     }
     return result;
 }
 
 auto alternating_series_test(const RealSequence& magnitude, std::int64_t samples) -> Verdict {
-    if (samples < 2) {
+    if (samples < 2 || samples > kMaxSeriesSamples) {
         return Verdict::inconclusive;
     }
-    constexpr double eps = 1e-12;
-    bool monotone = true;
-    for (std::int64_t n = 1; n < samples; ++n) {
-        if (magnitude(n + 1) > magnitude(n) + eps) {
-            monotone = false;
-            break;
+    double previous = magnitude(1);
+    if (!(previous >= 0.0)) {
+        return Verdict::inconclusive;
+    }
+    for (std::int64_t n = 2; n <= samples; ++n) {
+        const double next = magnitude(n);
+        if (!(next >= 0.0 && next <= previous * (1.0 + 1e-12))) {
+            return Verdict::inconclusive;
         }
+        previous = next;
     }
-    const double b1 = std::fabs(magnitude(1));
-    const double l1 = std::fabs(magnitude(samples));
-    const double l2 = std::fabs(magnitude(2 * samples));
-    if (!monotone) {
+    const double near = previous;
+    const double far = magnitude(2 * samples);
+    if (!(far >= 0.0 && far <= near * (1.0 + 1e-12))) {
         return Verdict::inconclusive;
     }
-    // b_n monotonically decreasing to 0 -> Leibniz convergence.
-    if (l2 <= l1 && l2 < 1e-6 + 1e-3 * b1) {
+    if (far == 0.0 || far <= 0.85 * near) {
         return Verdict::converges;
     }
     // b_n not tending to 0 (nth-term test fails) -> divergence.
-    if (l1 > 1e-3 && l2 >= l1 - eps) {
-        return Verdict::diverges;
-    }
-    return Verdict::inconclusive;
+    return far >= near * (1.0 - 1e-12) ? Verdict::diverges : Verdict::inconclusive;
 }
 
 // --- extended battery: shared exact/numeric limit extraction ----------------
@@ -764,6 +737,7 @@ struct SeqLimit {
     Rational exact_value;    // the constant rational limit, valid iff `exact`
     double numeric{0.0};       // a double view of L (constant value or finite-n estimate)
     bool have_numeric{false};  // false only when every sample overflowed / was skipped
+    double earlier{std::numeric_limits<double>::quiet_NaN()};  // the estimate at half the index
 };
 
 // term: std::int64_t -> Result<Rational>, the exact test statistic at index n. A sample
@@ -804,6 +778,9 @@ template <typename Term>
         if (g) {
             out.numeric = to_double(*g);
             out.have_numeric = true;
+            if (const auto half = term(n / 2)) {
+                out.earlier = to_double(*half);
+            }
             break;
         }
     }
@@ -841,19 +818,6 @@ template <typename Term>
     return Verdict::inconclusive;
 }
 
-// Numeric verdict for a statistic compared to `threshold` with a symmetric dead-band:
-// clearly above => `above`, clearly below => `below`, within the band => inconclusive.
-[[nodiscard]] auto verdict_banded(double value, double threshold, double band, Verdict above,
-                                  Verdict below) -> Verdict {
-    if (value > threshold + band) {
-        return above;
-    }
-    if (value < threshold - band) {
-        return below;
-    }
-    return Verdict::inconclusive;
-}
-
 }  // namespace
 
 auto raabe_test(const RationalSequence& a) -> RatioTest {
@@ -870,10 +834,8 @@ auto raabe_test(const RationalSequence& a) -> RatioTest {
     result.numeric_limit = lim.have_numeric ? lim.numeric : 0.0;
     // A non-constant statistic cannot certify the l == 1 boundary; conclude only when the
     // estimate is clearly on one side of 1 (band 0.1), else honestly inconclusive.
-    result.verdict = lim.have_numeric
-                         ? verdict_banded(lim.numeric, 1.0, 0.1, Verdict::converges,
-                                          Verdict::diverges)
-                         : Verdict::inconclusive;
+    result.verdict = settled_side(lim.numeric, lim.earlier, 1.0, 0.1, Verdict::converges,
+                                  Verdict::diverges);
     return result;
 }
 
@@ -895,10 +857,8 @@ auto gauss_test(const RationalSequence& a) -> RatioTest {
     result.numeric_limit = lim.have_numeric ? lim.numeric : 0.0;
     // Numeric path: the h == 1 boundary is not certifiable, so a near-1 estimate stays
     // inconclusive (only a clearly-off-1 estimate concludes).
-    result.verdict = lim.have_numeric
-                         ? verdict_banded(lim.numeric, 1.0, 0.1, Verdict::converges,
-                                          Verdict::diverges)
-                         : Verdict::inconclusive;
+    result.verdict = settled_side(lim.numeric, lim.earlier, 1.0, 0.1, Verdict::converges,
+                                  Verdict::diverges);
     return result;
 }
 
@@ -939,20 +899,16 @@ auto kummer_test(const RationalSequence& a, const RationalSequence& b,
     }
     result.numeric_limit = lim.have_numeric ? lim.numeric : 0.0;
     constexpr double band = 1e-3;
-    if (lim.have_numeric && lim.numeric > band) {
-        result.verdict = Verdict::converges;
-    } else if (lim.have_numeric && lim.numeric < -band && one_over_b_diverges) {
-        result.verdict = Verdict::diverges;
-    } else {
-        result.verdict = Verdict::inconclusive;
-    }
+    result.verdict = settled_side(
+        lim.numeric, lim.earlier, 0.0, band, Verdict::converges,
+        one_over_b_diverges ? Verdict::diverges : Verdict::inconclusive);
     return result;
 }
 
 auto limit_comparison_test(const RealSequence& a, const RealSequence& b, Verdict b_behaviour,
                            std::int64_t samples) -> NumericTest {
     NumericTest result;  // inconclusive, statistic 0
-    if (samples < 1) {
+    if (samples < 1 || samples > kMaxSeriesSamples) {
         return result;
     }
     // The exact ratio q_n = a_n/b_n at index n, provided it is finite and strictly positive.
@@ -1007,8 +963,15 @@ auto limit_comparison_test(const RealSequence& a, const RealSequence& b, Verdict
             const double r0 = *p0 / *p1;
             const double r1 = *p1 / *p2;
             const double r2 = *p2 / *p3;
-            settled = r0 > plateau_lo && r0 < plateau_hi && r1 > plateau_lo && r1 < plateau_hi &&
-                      r2 > plateau_lo && r2 < plateau_hi;
+            // The steps between probes must die away, as they do towards a limit.
+            const double d0 = std::fabs(*p0 - *p1);
+            const double d1 = std::fabs(*p1 - *p2);
+            const double d2 = std::fabs(*p2 - *p3);
+            const double noise = 1e-9 * *p0;
+            const bool shrinking =
+                (d0 <= noise || d0 <= 0.6 * d1) && (d1 <= noise || d1 <= 0.6 * d2);
+            settled = shrinking && r0 > plateau_lo && r0 < plateau_hi && r1 > plateau_lo &&
+                      r1 < plateau_hi && r2 > plateau_lo && r2 < plateau_hi;
         }
     }
     if (settled && (b_behaviour == Verdict::converges || b_behaviour == Verdict::diverges)) {
@@ -1022,6 +985,9 @@ auto limit_comparison_test(const RealSequence& a, const RealSequence& b, Verdict
 auto cauchy_condensation_test(const RealSequence& a, std::int64_t samples) -> Result<Verdict> {
     if (samples < 2) {
         return make_error<Verdict>(MathError::domain_error);
+    }
+    if (samples > kMaxSeriesSamples) {
+        return make_error<Verdict>(MathError::not_implemented);
     }
     // Precondition: a_n >= 0 and non-increasing on the sampled range [1, samples].
     constexpr double mono_eps = 1e-12;
@@ -1074,6 +1040,9 @@ auto cauchy_condensation_test(const RealSequence& a, std::int64_t samples) -> Re
         }
         const double c = condensed_term(k);
         const double r = c / prev_c;
+        if (!std::isfinite(r) || r < 0.0) {
+            return Verdict::inconclusive;
+        }
         saw_ratio = true;
         if (r > conv_ratio) {
             all_geometric = false;
@@ -1094,79 +1063,82 @@ auto cauchy_condensation_test(const RealSequence& a, std::int64_t samples) -> Re
     }
     return Verdict::inconclusive;  // sub-geometric decay: undecidable on the sampled window
 }
+namespace {
+
+// b is non-increasing or non-decreasing on [1, last].
+[[nodiscard]] auto is_monotone(const RealSequence& b, std::int64_t last) -> bool {
+    bool rises = false;
+    bool falls = false;
+    double previous = b(1);
+    for (std::int64_t n = 2; n <= last; ++n) {
+        const double next = b(n);
+        if (!std::isfinite(next)) {
+            return false;
+        }
+        const double slack = 1e-12 * std::fabs(previous);
+        rises = rises || next > previous + slack;
+        falls = falls || next < previous - slack;
+        previous = next;
+    }
+    return !(rises && falls);
+}
+
+[[nodiscard]] auto has_shrunk(double now, double before) -> bool {
+    return now == 0.0 || now <= 0.85 * before;
+}
+
+}  // namespace
 
 auto dirichlet_test(const RealSequence& a, const RealSequence& b, std::int64_t samples)
     -> Verdict {
-    if (samples < 4) {
+    if (samples < 4 || samples > kMaxSeriesSamples) {
         return Verdict::inconclusive;
     }
-    // Hypothesis 1: partial sums A_N = Sum_{n<=N} a_n stay bounded. Read as the second-half
-    // running max not overshooting the first-half max (growing partials => not bounded).
+    // A bounded partial sum has all but reached its largest size by half way.
     double partial = 0.0;
     double max_first = 0.0;
     double max_second = 0.0;
     const std::int64_t half = samples / 2;
     for (std::int64_t n = 1; n <= samples; ++n) {
         partial += a(n);
-        const double m = std::fabs(partial);
-        if (n <= half) {
-            max_first = std::max(max_first, m);
-        } else {
-            max_second = std::max(max_second, m);
+        if (!std::isfinite(partial)) {
+            return Verdict::inconclusive;
         }
+        double& largest = n <= half ? max_first : max_second;
+        largest = std::max(largest, std::fabs(partial));
     }
-    // A bounded partial sum has comparable first-/second-half maxima (ratio ~ 1); linear
-    // growth (e.g. a_n = 1, A_N = N) doubles the max across halves. A 1.5x slack rejects the
-    // latter while tolerating a bounded sum that approaches its sup late.
-    const bool bounded = max_second <= 1.5 * max_first + 1e-9;
-    // Hypothesis 2: b_n monotone and b_n -> 0.
-    constexpr double eps = 1e-12;
-    const double dir = b(2) - b(1);
-    bool monotone = true;
-    for (std::int64_t n = 1; n < samples; ++n) {
-        const double d = b(n + 1) - b(n);
-        if (dir >= 0.0 ? (d < -eps) : (d > eps)) {
-            monotone = false;
-            break;
-        }
-    }
-    const bool to_zero = std::fabs(b(samples)) < 1e-3 * (1.0 + std::fabs(b(1)));
-    if (bounded && monotone && to_zero) {
-        return Verdict::converges;
-    }
-    return Verdict::inconclusive;  // hypotheses not certifiable; never certifies divergence
+    const bool bounded = max_second <= 1.01 * max_first;
+    const bool to_zero = has_shrunk(std::fabs(b(samples)), std::fabs(b(half)));
+    return bounded && to_zero && is_monotone(b, samples) ? Verdict::converges
+                                                         : Verdict::inconclusive;
 }
 
 auto abel_test(const RealSequence& a, const RealSequence& b, std::int64_t samples) -> Verdict {
-    if (samples < 4) {
+    if (samples < 4 || samples > kMaxSeriesSamples) {
         return Verdict::inconclusive;
     }
-    // Hypothesis 1: Sum a_n converges (Cauchy: the tail A_{2N} - A_N -> 0).
-    double a_n = 0.0;
-    for (std::int64_t n = 1; n <= samples; ++n) {
-        a_n += a(n);
-    }
-    double a_2n = a_n;
-    for (std::int64_t n = samples + 1; n <= 2 * samples; ++n) {
-        a_2n += a(n);
-    }
-    const bool sum_converges = std::fabs(a_2n - a_n) < 1e-3 * (1.0 + std::fabs(a_n));
-    // Hypothesis 2: b_n monotone and bounded (convergent) over the sampled range.
-    constexpr double eps = 1e-12;
-    const double dir = b(2) - b(1);
-    bool monotone = true;
-    for (std::int64_t n = 1; n < 2 * samples; ++n) {
-        const double d = b(n + 1) - b(n);
-        if (dir >= 0.0 ? (d < -eps) : (d > eps)) {
-            monotone = false;
-            break;
+    const std::int64_t half = samples / 2;
+    // The increment of the partial sum and the largest term over (first - 1, last].
+    const auto window = [&a](std::int64_t first, std::int64_t last) {
+        double sum = 0.0;
+        double largest = 0.0;
+        for (std::int64_t n = first; n <= last; ++n) {
+            const double term = a(n);
+            sum += term;
+            largest = std::isfinite(term) ? std::max(largest, std::fabs(term))
+                                          : std::numeric_limits<double>::infinity();
         }
-    }
-    const bool bounded = std::fabs(b(2 * samples) - b(samples)) < 1e-3 * (1.0 + std::fabs(b(1)));
-    if (sum_converges && monotone && bounded) {
-        return Verdict::converges;
-    }
-    return Verdict::inconclusive;
+        return std::pair{std::fabs(sum), largest};
+    };
+    const auto before = window(half + 1, samples);
+    const auto after = window(samples + 1, 2 * samples);
+    const bool sum_converges = std::isfinite(before.second) && std::isfinite(after.second) &&
+                               has_shrunk(after.first, before.first) &&
+                               has_shrunk(after.second, before.second);
+    const bool b_converges = has_shrunk(std::fabs(b(2 * samples) - b(samples)),
+                                        std::fabs(b(samples) - b(half))) &&
+                             is_monotone(b, 2 * samples);
+    return sum_converges && b_converges ? Verdict::converges : Verdict::inconclusive;
 }
 
 auto p_series_test(const Rational& p) -> Verdict {
@@ -1189,6 +1161,9 @@ auto lyapunov_solve(const Matrix& a, const Matrix& q) -> Result<Matrix> {
     }
     if (q.rows() != a.rows() || q.cols() != a.cols()) {
         return make_error<Matrix>(MathError::domain_error);
+    }
+    if (a.rows() > kMaxLyapunovSize) {
+        return make_error<Matrix>(MathError::not_implemented);
     }
     const std::size_t n = a.rows();
     const Matrix id = Matrix::identity(n);
@@ -1227,6 +1202,9 @@ auto stein_solve(const Matrix& a, const Matrix& q) -> Result<Matrix> {
     if (q.rows() != a.rows() || q.cols() != a.cols()) {
         return make_error<Matrix>(MathError::domain_error);
     }
+    if (a.rows() > kMaxLyapunovSize) {
+        return make_error<Matrix>(MathError::not_implemented);
+    }
     const std::size_t n = a.rows();
     auto at = a.transpose();
     if (!at) {
@@ -1258,6 +1236,13 @@ auto is_positive_definite(const Matrix& p) -> Result<bool> {
         return make_error<bool>(MathError::domain_error);
     }
     const std::size_t n = p.rows();
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = 0; j < i; ++j) {
+            if (!(p.at(i, j) == p.at(j, i))) {
+                return make_error<bool>(MathError::domain_error);
+            }
+        }
+    }
     // Sylvester's criterion: every leading principal minor must be strictly positive.
     for (std::size_t k = 1; k <= n; ++k) {
         std::vector<std::vector<Rational>> block(k, std::vector<Rational>(k, Rational{}));
@@ -1330,33 +1315,38 @@ auto lyapunov_exponent(std::span<const Matrix> jacobians) -> Result<double> {
             return make_error<double>(MathError::domain_error);
         }
     }
-    // Probe-vector growth: v_0 a unit vector; for each J, v <- J v with the log of the
-    // per-step norm accumulated, then renormalize. The mean log-growth is the leading
-    // Lyapunov exponent. NUMERICAL (double) -- an estimate.
-    std::vector<double> v(n, 1.0 / std::sqrt(static_cast<double>(n)));
-    std::vector<double> w(n, 0.0);
+    // product = J_k ... J_1 scaled to Frobenius norm 1, the scales accumulated as logarithms.
+    std::vector<std::vector<double>> product(n, std::vector<double>(n, 0.0));
+    for (std::size_t i = 0; i < n; ++i) {
+        product.at(i).at(i) = 1.0 / std::sqrt(static_cast<double>(n));
+    }
     double sum_log = 0.0;
     for (const Matrix& j : jacobians) {
-        const std::vector<double> jd = to_double_buffer(j);
+        std::vector<std::vector<double>> next(n, std::vector<double>(n, 0.0));
         for (std::size_t i = 0; i < n; ++i) {
-            double acc = 0.0;
-            for (std::size_t c = 0; c < n; ++c) {
-                acc += jd[i * n + c] * v[c];
+            for (std::size_t k = 0; k < n; ++k) {
+                const double entry = to_double(j.at(i, k));
+                for (std::size_t c = 0; c < n; ++c) {
+                    next.at(i).at(c) += entry * product.at(k).at(c);
+                }
             }
-            w[i] = acc;
         }
         double norm = 0.0;
-        for (const double x : w) {
-            norm += x * x;
+        for (const auto& row : next) {
+            for (const double x : row) {
+                norm = std::hypot(norm, x);
+            }
         }
-        norm = std::sqrt(norm);
         if (norm == 0.0) {
             return -std::numeric_limits<double>::infinity();  // total contraction
         }
         sum_log += std::log(norm);
-        for (std::size_t i = 0; i < n; ++i) {
-            v[i] = w[i] / norm;
+        for (auto& row : next) {
+            for (double& x : row) {
+                x /= norm;
+            }
         }
+        product = std::move(next);
     }
     return sum_log / static_cast<double>(jacobians.size());
 }

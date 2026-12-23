@@ -477,7 +477,8 @@ target_sources(nimblecas_analysis PUBLIC
   FILE_SET CXX_MODULES FILES src/analysis/analysis.cppm)
 target_link_libraries(nimblecas_analysis
   PUBLIC nimblecas_dynamics nimblecas_eigen nimblecas_matrix nimblecas_ratpoly
-         nimblecas_polynomial nimblecas_core std_module)
+         nimblecas_polynomial nimblecas_core std_module
+  PRIVATE nimblecas_eigensolve)
 
 # ---- nimblecas.semigroup : operator theory & C0-semigroups (finite-dim realization) ----
 add_library(nimblecas_semigroup ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -4207,6 +4208,11 @@ nimblecas_add_fuzz(bitset)
 nimblecas_add_fuzz(cache nimblecas_fuzz_exact nimblecas_symbolic)
 nimblecas_add_fuzz(bitcsp nimblecas_bitset)
 nimblecas_add_fuzz(csp nimblecas_bigint)
+nimblecas_add_fuzz(analysis nimblecas_fuzz_exact nimblecas_ratpoly nimblecas_matrix nimblecas_dynamics)
+nimblecas_add_fuzz(analytics)
+nimblecas_add_fuzz(csp_compile nimblecas_csp nimblecas_bigint)
+nimblecas_add_fuzz(csp_dist nimblecas_csp nimblecas_bigint nimblecas_taskdag)
+nimblecas_add_fuzz(logic nimblecas_bigint)
 nimblecas_add_fuzz(lp nimblecas_fuzz_exact nimblecas_bigrational nimblecas_bigratpoly)
 nimblecas_add_fuzz(memo_dist nimblecas_taskdag nimblecas_parallel)
 nimblecas_add_fuzz(vectorcalc nimblecas_fuzz_exact nimblecas_symbolic nimblecas_bigrational)
