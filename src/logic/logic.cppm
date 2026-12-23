@@ -380,8 +380,8 @@ private:
     -> Result<std::optional<Substitution>>;
 
 // Resolves every variable in `t` against `s` to a fixed point, rebuilding compounds with
-// their arguments resolved. Occurs-check keeps bindings acyclic so this terminates; a depth
-// cap is a defensive backstop.
+// their arguments resolved. unify never makes a cyclic substitution; in one built by hand, a
+// variable met again inside its own binding is left as it is.
 [[nodiscard]] auto apply_substitution(const Substitution& s, const Term& t) -> Term;
 
 // SLD resolution over `program` for the conjunction `goals`, depth-first with backtracking,
@@ -735,7 +735,9 @@ namespace {
 // long past any stack — so `apply_substitution(answer, X)` on an ordinary answer with an
 // unbound variable would take the process down. Stopping at a self-binding is not a guard
 // against a pathological input; it is the correct resolution of one the engine produces itself.
-[[nodiscard]] auto apply_rec(const Substitution& s, const Term& t, std::uint64_t depth) -> Term {
+// `open` holds the variables whose bindings are being expanded around `t`.
+[[nodiscard]] auto apply_rec(const Substitution& s, const Term& t, std::uint64_t depth,
+                             std::vector<VarKey>& open) -> Term {
     constexpr std::uint64_t apply_depth_cap = 10'000;
     if (depth > apply_depth_cap) {
         return t;
@@ -751,23 +753,43 @@ namespace {
             if (is_var(*bound) && key_of(*bound) == key_of(cur)) {
                 return cur;  // bound to itself: an answer's way of saying "unbound"
             }
+            if (std::ranges::find(open, key_of(cur)) != open.end()) {
+                return cur;  // inside its own binding: a cycle
+            }
             cur = *bound;
             if (++guard > s.size() + 1) {
-                return cur;  // unreachable given occurs-check; a cycle would otherwise hang
+                return cur;  // a chain of variables that closes on itself
             }
         }
-        return apply_rec(s, cur, depth + 1);
+        // Every variable of the chain that led here is being expanded.
+        const std::size_t before = open.size();
+        for (Term step = t; is_var(step);) {
+            const auto bound = find_binding(s, key_of(step));
+            if (!bound || (is_var(*bound) && key_of(*bound) == key_of(step))) {
+                break;
+            }
+            open.push_back(key_of(step));
+            step = *bound;
+        }
+        Term expanded = apply_rec(s, cur, depth + 1, open);
+        open.erase(open.begin() + static_cast<std::ptrdiff_t>(before), open.end());
+        return expanded;
     }
     if (is_compound(t)) {
         const CompoundNode& c = compound_of(t);
         std::vector<Term> args;
         args.reserve(c.args.size());
         for (const Term& arg : c.args) {
-            args.push_back(apply_rec(s, arg, depth + 1));
+            args.push_back(apply_rec(s, arg, depth + 1, open));
         }
         return make_compound(c.functor, std::move(args));
     }
     return t;  // atom or integer
+}
+
+[[nodiscard]] auto apply_rec(const Substitution& s, const Term& t, std::uint64_t depth) -> Term {
+    std::vector<VarKey> open;
+    return apply_rec(s, t, depth, open);
 }
 
 // Stamps generation `gen` onto every variable in `t` (standardise-apart). Clause variables are

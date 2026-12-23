@@ -31,7 +31,6 @@ ipm
 jit
 krylov
 laplace
-logic
 logic_compile
 logic_dist
 logic_index
