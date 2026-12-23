@@ -24,7 +24,8 @@ auto poly(const std::vector<std::int64_t>& c) -> BigRationalPoly {
     return BigRationalPoly::from_coeffs(out);
 }
 auto at(const BigRationalPoly& p, double x) -> double {
-    return std::ranges::fold_right(p.coefficients(), 0.0, [&](const BigRational& c, double sum) { return c.to_double() + x * sum; });
+    return std::ranges::fold_left(p.coefficients() | std::views::reverse, 0.0,
+                                  [&](double sum, const BigRational& c) { return c.to_double() + x * sum; });
 }
 
 // Convex, positively homogeneous, monotone, and the maximum over the variances.
