@@ -384,6 +384,10 @@ auto Polynomial::divide_exact(const Polynomial& divisor) const -> Result<Polynom
     Polynomial r = *this;
     while (!r.is_zero() && r.degree() >= nb) {
         const std::int64_t lc_r = r.leading_coefficient();
+        // INT64_MIN / -1 is not an int64, and the hardware traps on it.
+        if (lc_b == -1 && lc_r == std::numeric_limits<std::int64_t>::min()) {
+            return make_error<Polynomial>(MathError::overflow);
+        }
         if (lc_r % lc_b != 0) {
             return make_error<Polynomial>(MathError::domain_error);  // not exact over Z
         }

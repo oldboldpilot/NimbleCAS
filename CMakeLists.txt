@@ -155,6 +155,7 @@ target_link_libraries(nimblecas_wavelets
 add_library(nimblecas_matrix ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix PUBLIC
   FILE_SET CXX_MODULES FILES src/matrix/matrix.cppm)
+target_sources(nimblecas_matrix PRIVATE src/matrix/matrix.cpp)
 target_link_libraries(nimblecas_matrix
   PUBLIC nimblecas_ratpoly nimblecas_core std_module)
 
@@ -478,6 +479,7 @@ target_link_libraries(nimblecas_constants
 add_library(nimblecas_bigrational ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_bigrational PUBLIC
   FILE_SET CXX_MODULES FILES src/bigrational/bigrational.cppm)
+target_sources(nimblecas_bigrational PRIVATE src/bigrational/bigrational.cpp)
 target_link_libraries(nimblecas_bigrational
   PUBLIC nimblecas_bigint nimblecas_core std_module)
 
@@ -2352,6 +2354,11 @@ target_link_libraries(nimblecas_fuzz_exact
          nimblecas_core std_module)
 nimblecas_add_fuzz(bigint nimblecas_fuzz_exact)
 nimblecas_add_fuzz(ratpoly nimblecas_fuzz_exact)
+nimblecas_add_fuzz(bigrational nimblecas_fuzz_exact)
+nimblecas_add_fuzz(polynomial nimblecas_fuzz_exact)
+nimblecas_add_fuzz(bigratpoly nimblecas_fuzz_exact)
+nimblecas_add_fuzz(matrix nimblecas_fuzz_exact)
+nimblecas_add_fuzz(bigmatrix nimblecas_fuzz_exact)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)

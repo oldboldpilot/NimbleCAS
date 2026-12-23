@@ -13,10 +13,7 @@ bigeigen
 bigfactor
 bigfloat
 bigfrobenius
-bigmatrix
 bigpowerseries
-bigrational
-bigratpoly
 bigresultant
 bigsplitfield
 bitcsp
@@ -87,7 +84,6 @@ lp
 marketdata
 matdecomp
 matexp
-matrix
 matstruct
 mcmc
 mechanics
@@ -117,7 +113,6 @@ planning
 planning_dist
 plugin
 polyexpr
-polynomial
 port.distributed
 port.dsp
 port.kalman

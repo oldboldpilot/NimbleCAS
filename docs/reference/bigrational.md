@@ -66,7 +66,7 @@ invariants make equality a field-wise compare and comparison a total order:
 | `is_integer` | `auto is_integer() const -> bool` | `true` when `den_ == 1`. |
 | `sign` | `auto sign() const noexcept -> int` | Sign of the value: `-1`, `0`, or `+1`. Since `den_ > 0`, exactly the sign of the numerator. |
 | `to_string` | `auto to_string() const -> std::string` | `"num/den"`, or just `"num"` when the value is integral (`den_ == 1`). |
-| `to_double` | `auto to_double() const -> double` | **APPROXIMATE** conversion (the only lossy operation on this type): the nearest `double` to `num_/den_` for in-range magnitudes, `±inf` when the integer part exceeds the `double` range. Never use where exactness matters. |
+| `to_double` | `auto to_double() const -> double` | **APPROXIMATE** conversion (the only lossy operation on this type): the nearest `double` to `num_/den_` ties to even, subnormals included, `±inf` when it rounds beyond the largest finite `double`. Never use where exactness matters. |
 
 ### Arithmetic (INFALLIBLE — arbitrary precision cannot overflow)
 
@@ -99,7 +99,7 @@ allocate the limbs it needs, so there is no overflow branch to report.
 | :--- | :--- |
 | `divide` | `(a/b)/(c/d) = (a·d)/(b·c)`, renormalised. Fails `MathError::division_by_zero` when `o.is_zero()`. |
 | `reciprocal` | `1/(a/b) = b/a`, renormalised (the sign moves back onto the numerator when `a < 0`). Fails `MathError::division_by_zero` when the value is zero. |
-| `pow` | `(num/den)^exp`. `exp == 0` gives `1` for every base (**`0^0 == 1`**, matching `BigInt::pow`). A negative exponent inverts, so a negative power of zero yields `MathError::division_by_zero`; otherwise a negative exponent is exact. `|exp|` is taken in unsigned space so `INT64_MIN` is never negated. |
+| `pow` | `(num/den)^exp`. `exp == 0` gives `1` for every base (**`0^0 == 1`**, matching `BigInt::pow`). A negative exponent inverts, so a negative power of zero yields `MathError::division_by_zero`; otherwise a negative exponent is exact. `|exp|` is taken in unsigned space so `INT64_MIN` is never negated. `|exp|` above `2^24` yields `MathError::overflow` unless the value is `0`, `1` or `-1`. |
 
 ### Comparison (total order)
 
@@ -127,10 +127,10 @@ accessors never error.
 | `divide(o)` with `o` zero | `MathError::division_by_zero` |
 | `reciprocal()` of zero | `MathError::division_by_zero` |
 | `pow(exp)` with `exp < 0` on a zero base | `MathError::division_by_zero` |
+| `pow(exp)` with `\|exp\| > 2^24` on a value other than `0`, `±1` | `MathError::overflow` |
 
-There is **no `overflow`** in this table: unbounded `BigInt` storage means the
-magnitude-combining operations cannot overflow, which is the whole point of the
-tier.
+Unbounded `BigInt` storage means the magnitude-combining operations cannot
+overflow; the `pow` row refuses only a result too large for memory.
 
 ## Worked examples
 

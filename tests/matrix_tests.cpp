@@ -179,5 +179,15 @@ auto main() -> int {
                   t.expect(a.add(a).error() == MathError::overflow,
                            "int64 overflow surfaces as MathError::overflow");
               })
+        .test("rank_past_int64",
+              [](TestContext& t) {
+                  // By hand: the only non-zero column has two entries, so the rank is 1.
+                  t.expect(mat({{0, 0, 0}, {0, 0, 1844674407370955161}, {0, 0, -12}}).rank() == 1,
+                           "elimination overflows, the rank does not");
+                  // The rows are independent: no multiple of one is the other.
+                  const std::int64_t big = std::numeric_limits<std::int64_t>::max();
+                  t.expect(mat({{big, big - 1}, {big - 1, big - 2}}).rank() == 2,
+                           "determinant -1 through products near 2^126");
+              })
         .run();
 }

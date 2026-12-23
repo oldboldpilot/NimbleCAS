@@ -78,6 +78,8 @@ public:
     [[nodiscard]] auto reciprocal() const -> Result<BigRational>;
     // (num/den)^exp. exp == 0 gives 1 (so 0^0 == 1, matching BigInt::pow). A negative
     // exponent inverts, so a negative power of zero yields MathError::division_by_zero.
+    // |exp| above 2^24 yields MathError::overflow unless the value is 0, 1 or -1: the
+    // result could not be held in memory.
     [[nodiscard]] auto pow(std::int64_t exp) const -> Result<BigRational>;
 
     // --- Comparison (total order) ------------------------------------------
@@ -120,15 +122,6 @@ namespace {
     auto q = a.divide(b);
     assert(q.has_value() && "divide_checked requires a non-zero divisor");
     return *q;
-}
-
-// Best-effort BigInt -> double via its exact decimal rendering: std::from_chars rounds to
-// the nearest double and yields +/-inf for magnitudes beyond the double range.
-[[nodiscard]] auto bigint_to_double(const BigInt& x) -> double {
-    const std::string s = x.to_string();
-    double out = 0.0;
-    std::from_chars(s.data(), s.data() + s.size(), out);
-    return out;
 }
 
 }  // namespace
@@ -191,25 +184,6 @@ auto BigRational::to_string() const -> std::string {
     return std::format("{}/{}", num_.to_string(), den_.to_string());
 }
 
-auto BigRational::to_double() const -> double {
-    if (num_.is_zero()) {
-        return 0.0;
-    }
-    // Split |value| into its integer part q and a fractional part rem/den_, then read the
-    // fraction back through an 18-decimal-digit scaling. q converts directly (possibly to
-    // +/-inf); the scaled fraction stays below 10^18 and so is always finite.
-    const BigInt a = num_.abs();
-    auto dm = a.divmod(den_);  // den_ > 0, so this never fails
-    assert(dm.has_value() && "to_double: denominator must be non-zero");
-    const BigInt& q = dm->first;
-    const BigInt& rem = dm->second;
-    constexpr std::uint64_t scale = 1000000000000000000ULL;  // 10^18
-    const BigInt frac_int = divide_checked(rem.multiply(BigInt::from_u64(scale)), den_);
-    const double mag =
-        bigint_to_double(q) + bigint_to_double(frac_int) / static_cast<double>(scale);
-    return num_.is_negative() ? -mag : mag;
-}
-
 // --- Arithmetic -------------------------------------------------------------
 
 auto BigRational::add(const BigRational& o) const -> BigRational {
@@ -254,28 +228,6 @@ auto BigRational::reciprocal() const -> Result<BigRational> {
     // Swap numerator and denominator; normalise() moves the sign back onto the numerator
     // when num_ was negative.
     return normalise(den_, num_);
-}
-
-auto BigRational::pow(std::int64_t exp) const -> Result<BigRational> {
-    if (exp == 0) {
-        return from_int(1);  // x^0 == 1 for every x (0^0 == 1, as in BigInt::pow)
-    }
-    const bool negative_exp = exp < 0;
-    // Take |exp| without ever negating in signed space (negating INT64_MIN is UB).
-    const std::uint64_t e = negative_exp ? (0ULL - static_cast<std::uint64_t>(exp))
-                                         : static_cast<std::uint64_t>(exp);
-    if (negative_exp && is_zero()) {
-        return make_error<BigRational>(MathError::division_by_zero);
-    }
-    BigInt np = num_.pow(e);  // BigInt::pow carries the numerator's sign for odd e
-    BigInt dp = den_.pow(e);  // den_ > 0, so dp > 0
-    if (negative_exp) {
-        // (num/den)^-e = den^e / num^e; num^e may be negative, so normalise() fixes sign.
-        return normalise(std::move(dp), std::move(np));
-    }
-    // Positive exponent: coprimality of num_/den_ lifts to their powers and dp > 0, so
-    // the result is already canonical.
-    return BigRational{std::move(np), std::move(dp)};
 }
 
 }  // namespace nimblecas
