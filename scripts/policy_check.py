@@ -95,7 +95,6 @@ ACCESSORS = {
     "src/parabolic_cylinder_w/parabolic_cylinder_w.cpp": ("WideBall", r"v|quotient", 2),
     "src/pricing/pricing.cppm": ("Portfolio, which makes a result", r"book", 1),
     "src/q_functions/q_functions.cpp": ("Total, which makes a result", r"total", 7),
-    "src/quadrature/quadrature.cpp": ("Sum", r"value|error|sum", 3),
     "src/riemann_theta/riemann_theta.cpp": ("Sum", r"sum", 1),
     "src/sorting/sorting.cppm": ("Tracked", r"a|b|e", 3),
     "src/spheroidal_functions/spheroidal_functions.cpp": ("WideBall", r"e\.at_zero|ball_pi\(\)|above|top", 4),

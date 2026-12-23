@@ -227,8 +227,9 @@ auto examine(Kernel& k, ComplexVector x, ComplexDouble value, double tolerance) 
     ComplexVector r = ax;
     axpy(-value, bx, r);
     const double residual = norm2(r);
-    const bool converged =
-        !k.failed && residual <= tolerance * (k.a_norm + std::abs(value) * (k.p.mass ? k.b_norm : 1.0)) + k.floor;
+    // Beyond the largest double both sides are infinite, and the comparison says nothing.
+    const double allowed = tolerance * (k.a_norm + std::abs(value) * (k.p.mass ? k.b_norm : 1.0)) + k.floor;
+    const bool converged = !k.failed && std::isfinite(allowed) && residual <= allowed;
     return {{.value = value, .vector = std::move(x), .residual = residual}, converged};
 }
 
@@ -918,7 +919,7 @@ auto jacobi_davidson(const EigenProblem& problem, std::size_t k_wanted, EigenTar
         };
         // Later pairs are built on these, so they are asked for more than the tolerance.
         const double asked = std::max(0.05 * options.tolerance, 64.0 * kEps) * scale_of;
-        if (size <= asked) {
+        if (std::isfinite(asked) && size <= asked) {
             locked.v.push_back(u);
             locked.mv.push_back(mu);
             keys.push_back(key(target, theta));
