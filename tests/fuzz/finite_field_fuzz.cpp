@@ -82,7 +82,7 @@ auto axioms(i64 k, i64 x, i64 y, i64 z) -> fuzz::Verdict {
         return "identities";
     }
     if (is_zero(a)) {
-        return holds(f.inverse(a).error() == MathError::division_by_zero, "inverted 0");
+        return holds(f.inverse(a) == std::unexpected(MathError::division_by_zero), "inverted 0");
     }
     return holds(mul(a, f.inverse(a).value()) == f.one() && f.divide(mul(a, b), a) == b,
                  "not a field");
@@ -296,7 +296,7 @@ auto ring_laws(i64 k, const Picks& a, const Picks& b, i64 x) -> fuzz::Verdict {
         return "derivative";
     }
     if (g.empty()) {
-        return holds(r.divide(f, g).error() == MathError::division_by_zero, "divided by 0");
+        return holds(r.divide(f, g) == std::unexpected(MathError::division_by_zero), "divided by 0");
     }
     const auto d = r.divide(f, g).value();
     if (r.add(r.multiply(d.quotient, g).value(), d.remainder) != f ||

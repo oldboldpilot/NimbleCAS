@@ -185,13 +185,13 @@ auto main() -> int {
                   auto r_or = a.or_with(b);
                   auto r_xor = a.xor_with(b);
                   auto r_andnot = a.andnot_with(b);
-                  t.expect(!r_and.has_value() && r_and.error() == MathError::domain_error,
+                  t.expect(!r_and.has_value() && r_and == std::unexpected(MathError::domain_error),
                            "and_with mismatched capacity -> domain_error");
-                  t.expect(!r_or.has_value() && r_or.error() == MathError::domain_error,
+                  t.expect(!r_or.has_value() && r_or == std::unexpected(MathError::domain_error),
                            "or_with mismatched capacity -> domain_error");
-                  t.expect(!r_xor.has_value() && r_xor.error() == MathError::domain_error,
+                  t.expect(!r_xor.has_value() && r_xor == std::unexpected(MathError::domain_error),
                            "xor_with mismatched capacity -> domain_error");
-                  t.expect(!r_andnot.has_value() && r_andnot.error() == MathError::domain_error,
+                  t.expect(!r_andnot.has_value() && r_andnot == std::unexpected(MathError::domain_error),
                            "andnot_with mismatched capacity -> domain_error");
 
                   // Equal capacity succeeds.

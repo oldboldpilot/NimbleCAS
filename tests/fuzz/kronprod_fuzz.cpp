@@ -127,7 +127,7 @@ auto sums(const Matrix& a, const Matrix& b) -> fuzz::Verdict {
         return "unexpected error";
     }
     if (!a.is_square() || !b.is_square()) {
-        return holds(!k && k.error() == MathError::domain_error, "a Kronecker sum of a rectangle");
+        return holds(!k && k == std::unexpected(MathError::domain_error), "a Kronecker sum of a rectangle");
     }
     if (!k) {
         return holds(allowed(k.error()), "unexpected error");

@@ -208,16 +208,16 @@ auto main() -> int {
                   // order == 0 is a domain_error.
                   auto e0 = nimblecas::ham_reaction_diffusion(ri(1), f_u2, xsym(), ri(-1), 0, "t",
                                                               "x");
-                  t.expect(!e0 && e0.error() == MathError::domain_error, "order 0 -> domain_error");
+                  t.expect(!e0 && e0 == std::unexpected(MathError::domain_error), "order 0 -> domain_error");
                   // t and x the same symbol is a domain_error.
                   auto esame =
                       nimblecas::ham_reaction_diffusion(ri(1), f_u2, xsym(), ri(-1), 2, "x", "x");
-                  t.expect(!esame && esame.error() == MathError::domain_error,
+                  t.expect(!esame && esame == std::unexpected(MathError::domain_error),
                            "tvar == xvar -> domain_error");
                   // An empty operator (no diffusion, convection, or reaction) is not_implemented.
                   HamPde empty{};
                   auto enone = nimblecas::ham_pde_solve(empty, xsym(), ri(-1), 2, "t", "x");
-                  t.expect(!enone && enone.error() == MathError::not_implemented,
+                  t.expect(!enone && enone == std::unexpected(MathError::not_implemented),
                            "empty operator -> not_implemented");
               })
         .run();

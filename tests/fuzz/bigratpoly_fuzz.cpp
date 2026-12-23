@@ -120,7 +120,7 @@ auto text(const BigRationalPoly& p) -> fuzz::Verdict {
 auto division(const BigRationalPoly& p, const BigRationalPoly& d) -> fuzz::Verdict {
     const auto r = p.divide(d);
     if (d.is_zero()) {
-        return holds(!r && r.error() == MathError::division_by_zero, "divided by zero");
+        return holds(!r && r == std::unexpected(MathError::division_by_zero), "divided by zero");
     }
     return holds(r && r->quotient.multiply(d).add(r->remainder).is_equal(p) &&
                      r->remainder.degree() < d.degree(),
@@ -179,7 +179,7 @@ auto narrowing(const BigRationalPoly& p) -> fuzz::Verdict {
         const bool edge = std::ranges::any_of(p.coefficients(), [](const BigRational& c) {
             return c.numerator() == BigInt::from_i64(std::numeric_limits<std::int64_t>::min());
         });
-        return holds(narrow.error() == MathError::overflow && (!all || edge), "refused");
+        return holds(narrow == std::unexpected(MathError::overflow) && (!all || edge), "refused");
     }
     return holds(all && BigRationalPoly::from_ratpoly(*narrow).is_equal(p), "changed");
 }

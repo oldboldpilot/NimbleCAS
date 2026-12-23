@@ -188,7 +188,7 @@ auto main() -> int {
                                                                  {ri(1)}};
                   const std::vector<Rational> b2{ri(1), ri(1)};
                   auto r1 = basis_pursuit(ragged, b2);
-                  t.expect(!r1.has_value() && r1.error() == MathError::domain_error,
+                  t.expect(!r1.has_value() && r1 == std::unexpected(MathError::domain_error),
                            "ragged A -> domain_error");
 
                   // b length disagreeing with the number of rows.
@@ -196,20 +196,20 @@ auto main() -> int {
                                                             {ri(0), ri(1), ri(1)}};
                   const std::vector<Rational> b_short{ri(1)};
                   auto r2 = basis_pursuit(A, b_short);
-                  t.expect(!r2.has_value() && r2.error() == MathError::domain_error,
+                  t.expect(!r2.has_value() && r2 == std::unexpected(MathError::domain_error),
                            "b length mismatch -> domain_error");
 
                   // Coherence of a single-atom dictionary is undefined.
                   const std::vector<std::vector<Rational>> one_atom{{ri(1)}, {ri(0)}};
                   auto r3 = mutual_coherence_squared(one_atom);
-                  t.expect(!r3.has_value() && r3.error() == MathError::domain_error,
+                  t.expect(!r3.has_value() && r3 == std::unexpected(MathError::domain_error),
                            "single atom -> domain_error");
 
                   // OMP with a data span whose length disagrees with rows*cols.
                   const std::vector<double> bad{1.0, 0.0, 0.0};  // not 4*5
                   const std::vector<double> bvec{0.0, 3.0, 0.0, -2.0};
                   auto r4 = orthogonal_matching_pursuit(bad, 4, 5, bvec, 2, 1e-9);
-                  t.expect(!r4.has_value() && r4.error() == MathError::domain_error,
+                  t.expect(!r4.has_value() && r4 == std::unexpected(MathError::domain_error),
                            "OMP shape mismatch -> domain_error");
               })
         .test("parallel_omp_batch_equals_serial",
@@ -323,15 +323,15 @@ auto main() -> int {
                   const std::vector<double> A = dict_4x5();
                   const std::vector<std::vector<double>> measurements{{0.0, 3.0, 0.0, -2.0}};
                   auto e0 = recover_batch_shard(A, 4, 5, measurements, 0, 0, 2, 1e-9);
-                  t.expect(!e0.has_value() && e0.error() == MathError::domain_error,
+                  t.expect(!e0.has_value() && e0 == std::unexpected(MathError::domain_error),
                            "num_shards=0 -> domain_error");
                   auto e1 = recover_batch_shard(A, 4, 5, measurements, 3, 2, 2, 1e-9);
-                  t.expect(!e1.has_value() && e1.error() == MathError::domain_error,
+                  t.expect(!e1.has_value() && e1 == std::unexpected(MathError::domain_error),
                            "shard_index >= num_shards -> domain_error");
                   // concat with the wrong number of shards.
                   std::vector<std::vector<Result<std::vector<double>>>> empty;
                   auto e2 = concat_shards<double>(1, 2, std::move(empty));
-                  t.expect(!e2.has_value() && e2.error() == MathError::domain_error,
+                  t.expect(!e2.has_value() && e2 == std::unexpected(MathError::domain_error),
                            "shards.size() != num_shards -> domain_error");
               })
         .run();

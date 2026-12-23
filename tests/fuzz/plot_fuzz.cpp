@@ -153,7 +153,7 @@ auto add_layer(fuzz::Source& s, Plot& p) -> void {
 // Every label wholly on the page, and two sound files, the same when made again.
 auto sound_scene(const Result<Scene>& made) -> fuzz::Verdict {
     if (!made) {
-        return made.error() == MathError::domain_error || made.error() == MathError::not_implemented
+        return made == std::unexpected(MathError::domain_error) || made == std::unexpected(MathError::not_implemented)
                    ? fuzz::skip()
                    : fuzz::Verdict{std::format("refused with {}", to_string_view(made.error()))};
     }

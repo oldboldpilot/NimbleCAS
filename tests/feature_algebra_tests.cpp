@@ -131,10 +131,10 @@ auto main() -> int {
                   // Dividing by the zero rational returns the error, never UB.
                   const auto q = rat(3, 4).divide(ri(0));
                   t.expect(!q.has_value(), "x / 0 fails on the railway");
-                  t.expect(q.error() == MathError::division_by_zero, "x / 0 => division_by_zero");
+                  t.expect(q == std::unexpected(MathError::division_by_zero), "x / 0 => division_by_zero");
                   // Constructing n/0 is likewise a railway error.
                   const auto bad = Rational::make(1, 0);
-                  t.expect(!bad.has_value() && bad.error() == MathError::division_by_zero,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::division_by_zero),
                            "make(1,0) => division_by_zero");
               })
         .test("rational_overflow_reported_not_UB",
@@ -143,11 +143,11 @@ auto main() -> int {
                   const Rational big = ri(3037000500);
                   const auto prod = big.multiply(big);
                   t.expect(!prod.has_value(), "near-max numerator product overflows");
-                  t.expect(prod.error() == MathError::overflow, "multiply overflow => overflow");
+                  t.expect(prod == std::unexpected(MathError::overflow), "multiply overflow => overflow");
                   // Addition overflows when the denominator product wraps int64.
                   const auto sum = rat(1, 3037000500).add(rat(1, 3037000501));
                   t.expect(!sum.has_value(), "near-max denominator sum overflows");
-                  t.expect(sum.error() == MathError::overflow, "add overflow => overflow");
+                  t.expect(sum == std::unexpected(MathError::overflow), "add overflow => overflow");
               })
         // ------------------------------------------------------------ Z[x] ring laws
         .test("polynomial_eval_homomorphism_add",
@@ -272,7 +272,7 @@ auto main() -> int {
                            "primitive part == x^2 - 2x + 3");
                   // A genuinely fractional Q[x] element cannot cross back into Z[x].
                   const auto frac = rpq({rat(1, 2)}).to_polynomial();
-                  t.expect(!frac.has_value() && frac.error() == MathError::domain_error,
+                  t.expect(!frac.has_value() && frac == std::unexpected(MathError::domain_error),
                            "non-integral coefficient => domain_error");
               })
         // --------------------------------------------------- Gaussian rationals Q + Qi
@@ -330,7 +330,7 @@ auto main() -> int {
                            "w * (1/w) == 1");
                   // Dividing by zero stays on the railway.
                   const auto bad = z.divide(Complex{});
-                  t.expect(!bad.has_value() && bad.error() == MathError::division_by_zero,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::division_by_zero),
                            "z / 0 => division_by_zero");
               })
         .run();

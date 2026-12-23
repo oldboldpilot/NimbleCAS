@@ -9,6 +9,7 @@ import nimblecas.ratpoly;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.bigfactor;
 
 namespace nimblecas {
 namespace {
@@ -35,16 +36,6 @@ namespace {
         return make_error<Rational>(p.error());
     }
     return p->coefficient(0);
-}
-
-// floor(v): the denominator is positive, and the quotient truncates towards zero.
-[[nodiscard]] auto floor_of(const BigRational& v) -> Result<BigInt> {
-    auto qr = v.numerator().divmod(v.denominator());
-    if (!qr) {
-        return make_error<BigInt>(qr.error());
-    }
-    auto [q, r] = *std::move(qr);
-    return r.is_negative() ? q.subtract(BigInt::from_u64(1)) : q;
 }
 
 // A positive multiple of q with integer coefficients and no common factor: it has the signs of q,
@@ -78,6 +69,75 @@ using Integers = std::vector<BigInt>;
         c = *std::move(reduced);
     }
     return out;
+}
+
+[[nodiscard]] auto from_integers(const Integers& q) -> BigRationalPoly {
+    std::vector<BigRational> out;
+    for (const BigInt& c : q) {
+        out.push_back(BigRational::from_bigint(c));
+    }
+    return BigRationalPoly::from_coeffs(std::move(out));
+}
+
+// Divide out the common factor of the coefficients; signs are unchanged.
+[[nodiscard]] auto without_content(Integers q) -> Result<Integers> {
+    BigInt common;
+    for (const BigInt& c : q) {
+        common = BigInt::gcd(common, c);
+    }
+    for (BigInt& c : q) {
+        auto reduced = c.divide(common);
+        if (!reduced) {
+            return make_error<Integers>(reduced.error());
+        }
+        c = *std::move(reduced);
+    }
+    return q;
+}
+
+// A positive multiple of -(a mod b), primitive; empty when b divides a. Integer arithmetic
+// throughout: over the rationals the same chain spends its time reducing fractions.
+[[nodiscard]] auto negated_remainder(Integers a, const Integers& b) -> Result<Integers> {
+    const BigInt& lead = b.back();
+    const BigInt scale = lead.abs();
+    while (a.size() >= b.size()) {
+        const BigInt top = lead.is_negative() ? a.back().negate() : a.back();
+        for (BigInt& c : a) {
+            c = c.multiply(scale);
+        }
+        for (auto&& [c, d] : std::views::zip(std::span{a}.last(b.size()), b)) {
+            c = c.subtract(top.multiply(d));
+        }
+        while (!a.empty() && a.back().is_zero()) {
+            a.pop_back();
+        }
+    }
+    for (BigInt& c : a) {
+        c = c.negate();
+    }
+    return a.empty() ? Result<Integers>{std::move(a)} : without_content(std::move(a));
+}
+
+// p, p' and the negated remainders, down to a constant or to gcd(p, p').
+[[nodiscard]] auto chain_of(const BigRationalPoly& p) -> Result<std::vector<Integers>> {
+    using Out = std::vector<Integers>;
+    auto first = primitive(p);
+    auto second = primitive(p.derivative());
+    if (!first || !second) {
+        return make_error<Out>(!first ? first.error() : second.error());
+    }
+    Out seq{*std::move(first), *std::move(second)};
+    while (seq.back().size() > 1) {
+        auto next = negated_remainder(*std::prev(seq.end(), 2), seq.back());
+        if (!next) {
+            return make_error<Out>(next.error());
+        }
+        if (next->empty()) {
+            break;
+        }
+        seq.push_back(*std::move(next));
+    }
+    return seq;
 }
 
 // The sign of q(x): that of sum c_i n^i d^(deg-i) for x = n/d, d > 0.
@@ -158,28 +218,25 @@ auto sturm_sequence(const BigRationalPoly& p) -> Result<std::vector<BigRationalP
     if (!within_budget(p)) {
         return make_error<std::vector<BigRationalPoly>>(MathError::not_implemented);
     }
-    // Square-free part p / gcd(p, p'): same distinct roots, and a genuine Sturm chain.
-    auto g = p.gcd(p.derivative());
-    if (!g) {
-        return make_error<std::vector<BigRationalPoly>>(g.error());
+    auto chain = chain_of(p);
+    if (!chain) {
+        return make_error<std::vector<BigRationalPoly>>(chain.error());
     }
-    auto dm = p.divide(*g);
-    if (!dm) {
-        return make_error<std::vector<BigRationalPoly>>(dm.error());
-    }
-    std::vector<BigRationalPoly> seq{dm->quotient, dm->quotient.derivative()};
-    while (!seq.back().is_zero() && seq.back().degree() > 0) {
-        auto qr = std::prev(seq.end(), 2)->divide(seq.back());
-        if (!qr) {
-            return make_error<std::vector<BigRationalPoly>>(qr.error());
+    if (chain->back().size() > 1) {
+        // A repeated root: the chain of the square-free part p / gcd(p, p') has the same
+        // distinct roots and is a genuine Sturm chain.
+        auto dm = p.divide(from_integers(chain->back()));
+        if (!dm) {
+            return make_error<std::vector<BigRationalPoly>>(dm.error());
         }
-        if (qr->remainder.is_zero()) {
-            break;
+        chain = chain_of(dm->quotient);
+        if (!chain) {
+            return make_error<std::vector<BigRationalPoly>>(chain.error());
         }
-        seq.push_back(qr->remainder.negate());
     }
-    if (seq.back().is_zero()) {
-        seq.pop_back();
+    std::vector<BigRationalPoly> seq;
+    for (const Integers& q : *chain) {
+        seq.push_back(from_integers(q));
     }
     return seq;
 }
@@ -326,69 +383,31 @@ auto rational_roots(const RationalPoly& p)
         return make_error<Roots>(MathError::not_implemented);
     }
 
-    // The primitive-free integer form: multiplying by the lcm of the denominators. A rational
-    // root in lowest terms has a denominator dividing its leading coefficient.
-    BigInt lcm = BigInt::from_u64(1);
-    for (const Rational& c : p.coefficients()) {
-        const BigInt d = BigInt::from_i64(c.denominator());
-        auto next = lcm.multiply(d).divide(BigInt::gcd(lcm, d));
-        if (!next) {
-            return make_error<Roots>(next.error());
+    // The linear factors over Q are the rational roots. Modular factorization keeps its
+    // numbers small, which a Sturm chain of high degree does not.
+    auto factors = factor_over_Q(BigRationalPoly::from_ratpoly(p));
+    if (!factors) {
+        return make_error<Roots>(factors.error());
+    }
+    std::vector<std::pair<BigRational, std::int64_t>> found;
+    for (const auto& [factor, multiplicity] : *factors) {
+        if (factor.degree() != 1) {
+            continue;
         }
-        lcm = *std::move(next);
+        auto root = factor.coefficient(0).negate().divide(factor.coefficient(1));
+        if (!root) {
+            return make_error<Roots>(root.error());
+        }
+        found.emplace_back(*std::move(root), multiplicity);
     }
-    const BigRationalPoly big_p = BigRationalPoly::from_ratpoly(p);
-    const BigInt lead =
-        big_p.leading_coefficient().multiply(BigRational::from_bigint(lcm)).numerator().abs();
-    const BigRational scale = BigRational::from_bigint(lead);
-
-    auto intervals = isolate_real_roots(big_p);
-    if (!intervals) {
-        return make_error<Roots>(intervals.error());
-    }
-    auto width = big(1).divide(scale.multiply(big(2)));
-    if (!width) {
-        return make_error<Roots>(width.error());
-    }
-
+    std::ranges::sort(found, [](const auto& x, const auto& y) { return x.first < y.first; });
     Roots roots;
-    BigRationalPoly work = big_p;
-    for (const RootInterval& iv : *intervals) {
-        // Narrower than 1 / lead, the interval holds at most one multiple of 1 / lead.
-        auto fine = refine_root(big_p, iv, *width);
-        if (!fine) {
-            return make_error<Roots>(fine.error());
-        }
-        auto k = floor_of(fine->hi.multiply(scale));
-        if (!k) {
-            return make_error<Roots>(k.error());
-        }
-        auto candidate = BigRational::make(*k, lead);
-        if (!candidate) {
-            return make_error<Roots>(candidate.error());
-        }
-        const BigRationalPoly factor =
-            BigRationalPoly::from_coeffs({candidate->negate(), big(1)});  // x - r
-        std::int64_t mult = 0;
-        while (work.degree() > 0) {
-            auto dm = work.divide(factor);
-            if (!dm) {
-                return make_error<Roots>(dm.error());
-            }
-            if (!dm->remainder.is_zero()) {
-                break;
-            }
-            ++mult;
-            work = std::move(dm->quotient);
-        }
-        if (mult == 0) {
-            continue;  // an irrational root
-        }
-        auto r = narrow(*candidate);
+    for (const auto& [value, multiplicity] : found) {
+        auto r = narrow(value);
         if (!r) {
             return make_error<Roots>(r.error());
         }
-        roots.emplace_back(*r, mult);
+        roots.emplace_back(*r, multiplicity);
     }
     return roots;
 }

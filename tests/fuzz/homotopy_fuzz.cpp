@@ -400,7 +400,7 @@ auto first_group(const std::vector<std::int64_t>& masks) -> fuzz::Verdict {
                         : make_error<std::optional<HurewiczGroup>>(once.error());
     const auto c = base.chain_complex();
     if (!h || !c) {
-        return !h && h.error() == MathError::not_implemented
+        return !h && h == std::unexpected(MathError::not_implemented)
                    ? fuzz::skip()
                    : fuzz::Verdict{"refused a suspension"};
     }

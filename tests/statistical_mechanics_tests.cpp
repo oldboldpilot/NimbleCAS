@@ -91,9 +91,9 @@ auto ising(TestContext& t) -> void {
 auto refusals(TestContext& t) -> void {
     t.expect(!canonical_ensemble({}, 1) && !canonical_ensemble(std::array{EnergyLevel{}}, 0), "ensemble");
     t.expect(!oscillator_ensemble(1, -1) && !rotor_ensemble(0, 1), "temperature");
-    t.expect(rotor_ensemble(1, 1e9).error() == MathError::not_implemented, "too many terms");
+    t.expect(rotor_ensemble(1, 1e9) == std::unexpected(MathError::not_implemented), "too many terms");
     t.expect(!fermi_gas(1e-4) && !bose_gas(0) && !lennard_jones_virial(0.01), "ranges");
-    t.expect(ising_square(1, 2 / std::asinh(1.0)).error() == MathError::overflow, "at the critical point");
+    t.expect(ising_square(1, 2 / std::asinh(1.0)) == std::unexpected(MathError::overflow), "at the critical point");
     t.expect(!ising_state_counts(2, 4, true) && !ising_state_counts(4, 7, true) && !ising_state_counts(0, 1, false), "lattices");
     t.expect(!mean_field_magnetization(-1, 4, 0, 1) && !second_virial({}, 1, 1), "models");
 }

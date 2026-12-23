@@ -775,14 +775,14 @@ auto main() -> int {
                       .modes = {ArgMode::input, ArgMode::output},
                   };
                   auto direct = compile(p, sig, Target::cpp);
-                  t.expect(!direct.has_value() && direct.error() == MathError::domain_error,
+                  t.expect(!direct.has_value() && direct == std::unexpected(MathError::domain_error),
                            "an anonymous output is a domain_error, not an untouched argument");
 
                   CompileOptions cps;
                   cps.target = Target::cpp;
                   cps.style = Style::continuation;
                   auto k = compile(p, sig, cps);
-                  t.expect(!k.has_value() && k.error() == MathError::domain_error,
+                  t.expect(!k.has_value() && k == std::unexpected(MathError::domain_error),
                            "and the continuation-passing path refuses it too, rather than "
                            "passing an undeclared identifier to the continuation");
               })
@@ -867,11 +867,11 @@ auto main() -> int {
                   };
 
                   auto comp = compile(p, sig, Target::cpp);
-                  t.expect(!comp.has_value() && comp.error() == MathError::domain_error,
+                  t.expect(!comp.has_value() && comp == std::unexpected(MathError::domain_error),
                            "compile refuses unbound output argument as domain_error");
 
                   auto check = is_compilable(p, sig, Target::cpp);
-                  t.expect(!check.has_value() && check.error() == MathError::domain_error,
+                  t.expect(!check.has_value() && check == std::unexpected(MathError::domain_error),
                            "is_compilable returns domain_error for unbound output argument");
               })
         .test("compile_and_is_compilable_refuse_uninitialised_variable_reads",
@@ -884,11 +884,11 @@ auto main() -> int {
                   };
 
                   auto comp = compile(p, sig, Target::cpp);
-                  t.expect(!comp.has_value() && comp.error() == MathError::domain_error,
+                  t.expect(!comp.has_value() && comp == std::unexpected(MathError::domain_error),
                            "reading an unbound variable is refused as domain_error");
 
                   auto check = is_compilable(p, sig, Target::cpp);
-                  t.expect(!check.has_value() && check.error() == MathError::domain_error,
+                  t.expect(!check.has_value() && check == std::unexpected(MathError::domain_error),
                            "is_compilable returns domain_error when reading uninitialised variable");
               })
         .test("compile_and_is_compilable_refuse_compound_terms_in_head_arguments",
@@ -900,11 +900,11 @@ auto main() -> int {
                   };
 
                   auto comp = compile(p, sig, Target::cpp);
-                  t.expect(!comp.has_value() && comp.error() == MathError::not_implemented,
+                  t.expect(!comp.has_value() && comp == std::unexpected(MathError::not_implemented),
                            "compound term in head argument is refused as not_implemented");
 
                   auto check = is_compilable(p, sig, Target::cpp);
-                  t.expect(!check.has_value() && check.error() == MathError::not_implemented,
+                  t.expect(!check.has_value() && check == std::unexpected(MathError::not_implemented),
                            "is_compilable returns not_implemented for compound head term");
               })
         .test("compile_and_is_compilable_refuse_non_integer_constants_in_head_arguments",
@@ -916,11 +916,11 @@ auto main() -> int {
                   };
 
                   auto comp = compile(p, sig, Target::cpp);
-                  t.expect(!comp.has_value() && comp.error() == MathError::not_implemented,
+                  t.expect(!comp.has_value() && comp == std::unexpected(MathError::not_implemented),
                            "atom constant in head argument is refused as not_implemented");
 
                   auto check = is_compilable(p, sig, Target::cpp);
-                  t.expect(!check.has_value() && check.error() == MathError::not_implemented,
+                  t.expect(!check.has_value() && check == std::unexpected(MathError::not_implemented),
                            "is_compilable returns not_implemented for atom constant head argument");
               })
         .test("compile_and_is_compilable_refuse_unsupported_operators_in_expressions",
@@ -933,11 +933,11 @@ auto main() -> int {
                   };
 
                   auto comp = compile(p, sig, Target::cpp);
-                  t.expect(!comp.has_value() && comp.error() == MathError::not_implemented,
+                  t.expect(!comp.has_value() && comp == std::unexpected(MathError::not_implemented),
                            "unsupported operator ^ is refused as not_implemented");
 
                   auto check = is_compilable(p, sig, Target::cpp);
-                  t.expect(!check.has_value() && check.error() == MathError::not_implemented,
+                  t.expect(!check.has_value() && check == std::unexpected(MathError::not_implemented),
                            "is_compilable returns not_implemented for unsupported operator ^");
               })
         .test("compile_and_is_compilable_refuse_empty_entry_names",
@@ -949,11 +949,11 @@ auto main() -> int {
                   };
 
                   auto comp = compile(p, sig, Target::cpp);
-                  t.expect(!comp.has_value() && comp.error() == MathError::domain_error,
+                  t.expect(!comp.has_value() && comp == std::unexpected(MathError::domain_error),
                            "empty entry name is refused as domain_error");
 
                   auto check = is_compilable(p, sig, Target::cpp);
-                  t.expect(!check.has_value() && check.error() == MathError::domain_error,
+                  t.expect(!check.has_value() && check == std::unexpected(MathError::domain_error),
                            "is_compilable returns domain_error for empty entry name");
               })
         .test("compile_and_is_compilable_refuse_undefined_entry_predicates",
@@ -965,11 +965,11 @@ auto main() -> int {
                   };
 
                   auto comp = compile(p, sig, Target::cpp);
-                  t.expect(!comp.has_value() && comp.error() == MathError::domain_error,
+                  t.expect(!comp.has_value() && comp == std::unexpected(MathError::domain_error),
                            "undefined entry predicate is refused as domain_error");
 
                   auto check = is_compilable(p, sig, Target::cpp);
-                  t.expect(!check.has_value() && check.error() == MathError::domain_error,
+                  t.expect(!check.has_value() && check == std::unexpected(MathError::domain_error),
                            "is_compilable returns domain_error for undefined entry predicate");
               })
         .test("compile_and_is_compilable_refuse_arity_mismatches",
@@ -981,7 +981,7 @@ auto main() -> int {
                       .modes = {ArgMode::input},
                   };
                   auto comp1 = compile(p, arity_1, Target::cpp);
-                  t.expect(!comp1.has_value() && comp1.error() == MathError::domain_error,
+                  t.expect(!comp1.has_value() && comp1 == std::unexpected(MathError::domain_error),
                            "signature with too few arguments is refused as domain_error");
 
                   const PredicateSignature arity_3{
@@ -989,11 +989,11 @@ auto main() -> int {
                       .modes = {ArgMode::input, ArgMode::output, ArgMode::output},
                   };
                   auto comp3 = compile(p, arity_3, Target::cpp);
-                  t.expect(!comp3.has_value() && comp3.error() == MathError::domain_error,
+                  t.expect(!comp3.has_value() && comp3 == std::unexpected(MathError::domain_error),
                            "signature with too many arguments is refused as domain_error");
 
                   auto check = is_compilable(p, arity_3, Target::cpp);
-                  t.expect(!check.has_value() && check.error() == MathError::domain_error,
+                  t.expect(!check.has_value() && check == std::unexpected(MathError::domain_error),
                            "is_compilable returns domain_error for arity mismatch");
               })
         .test("compile_refuses_incompatible_width_and_target_combinations",
@@ -1009,14 +1009,14 @@ auto main() -> int {
                   triton_128.target = Target::triton;
                   triton_128.width = Width::bits128;
                   auto res_t128 = compile(p, sig, triton_128);
-                  t.expect(!res_t128.has_value() && res_t128.error() == MathError::not_implemented,
+                  t.expect(!res_t128.has_value() && res_t128 == std::unexpected(MathError::not_implemented),
                            "Triton refuses bits128 as not_implemented");
 
                   CompileOptions triton_big;
                   triton_big.target = Target::triton;
                   triton_big.width = Width::arbitrary;
                   auto res_tbig = compile(p, sig, triton_big);
-                  t.expect(!res_tbig.has_value() && res_tbig.error() == MathError::not_implemented,
+                  t.expect(!res_tbig.has_value() && res_tbig == std::unexpected(MathError::not_implemented),
                            "Triton refuses arbitrary precision as not_implemented");
 
                   // CUDA cannot allocate device memory dynamically for BigInt.
@@ -1024,7 +1024,7 @@ auto main() -> int {
                   cuda_big.target = Target::cuda;
                   cuda_big.width = Width::arbitrary;
                   auto res_cbig = compile(p, sig, cuda_big);
-                  t.expect(!res_cbig.has_value() && res_cbig.error() == MathError::not_implemented,
+                  t.expect(!res_cbig.has_value() && res_cbig == std::unexpected(MathError::not_implemented),
                            "CUDA refuses arbitrary precision BigInt as not_implemented");
               })
         .test("decimal128_emits_a_scaled_fixed_point_type_that_is_exact_or_refuses",
@@ -1085,7 +1085,7 @@ auto main() -> int {
                   dec.width = Width::decimal128;
                   auto refused = compile(modp, msig, dec);
                   t.expect(!refused.has_value() &&
-                               refused.error() == MathError::not_implemented,
+                               refused == std::unexpected(MathError::not_implemented),
                            "mod is refused at a decimal width");
                   t.expect(compile(modp, msig, CompileOptions{}).has_value(),
                            "and still compiles at the integer width, where it means something");
@@ -1099,7 +1099,7 @@ auto main() -> int {
                   too_wide.width = Width::decimal128;
                   too_wide.decimal_scale = 19;
                   auto wide = compile(p, sig, too_wide);
-                  t.expect(!wide.has_value() && wide.error() == MathError::domain_error,
+                  t.expect(!wide.has_value() && wide == std::unexpected(MathError::domain_error),
                            "a scale past eighteen digits is refused as a domain error");
 
                   CompileOptions negative;
@@ -1113,7 +1113,7 @@ auto main() -> int {
                   tri.width = Width::decimal128;
                   auto refused_triton = compile(p, sig, tri);
                   t.expect(!refused_triton.has_value() &&
-                               refused_triton.error() == MathError::not_implemented,
+                               refused_triton == std::unexpected(MathError::not_implemented),
                            "Triton refuses a decimal, whose lattice stops at tl.int64");
 
                   CompileOptions cuda;
@@ -1166,7 +1166,7 @@ auto main() -> int {
                       "top(Z) :- pair(Z, Z).\n");
                   const PredicateSignature sig{.name = "top", .modes = {ArgMode::output}};
                   auto refused = compile(p, sig, CompileOptions{});
-                  t.expect(!refused.has_value() && refused.error() == MathError::domain_error,
+                  t.expect(!refused.has_value() && refused == std::unexpected(MathError::domain_error),
                            "a call binding one variable twice is refused as a domain error");
 
                   // The same variable in two INPUT positions is fine: nothing is being unified,
@@ -1214,14 +1214,14 @@ auto main() -> int {
                   cuda_cps.target = Target::cuda;
                   cuda_cps.style = Style::continuation;
                   auto res_cuda = compile(p, sig, cuda_cps);
-                  t.expect(!res_cuda.has_value() && res_cuda.error() == MathError::not_implemented,
+                  t.expect(!res_cuda.has_value() && res_cuda == std::unexpected(MathError::not_implemented),
                            "CUDA refuses continuation style as not_implemented");
 
                   CompileOptions triton_cps;
                   triton_cps.target = Target::triton;
                   triton_cps.style = Style::continuation;
                   auto res_triton = compile(p, sig, triton_cps);
-                  t.expect(!res_triton.has_value() && res_triton.error() == MathError::not_implemented,
+                  t.expect(!res_triton.has_value() && res_triton == std::unexpected(MathError::not_implemented),
                            "Triton refuses continuation style as not_implemented");
               })
         .test("compile_and_is_compilable_refuse_recursion_on_triton",
@@ -1235,10 +1235,10 @@ auto main() -> int {
                       .modes = {ArgMode::input, ArgMode::input, ArgMode::output},
                   };
                   auto rec_comp = compile(rec_p, rec_sig, Target::triton);
-                  t.expect(!rec_comp.has_value() && rec_comp.error() == MathError::not_implemented,
+                  t.expect(!rec_comp.has_value() && rec_comp == std::unexpected(MathError::not_implemented),
                            "Triton refuses recursion as not_implemented");
                   auto rec_check = is_compilable(rec_p, rec_sig, Target::triton);
-                  t.expect(!rec_check.has_value() && rec_check.error() == MathError::not_implemented,
+                  t.expect(!rec_check.has_value() && rec_check == std::unexpected(MathError::not_implemented),
                            "is_compilable returns not_implemented for recursive predicate on Triton");
 
                   // MUTUAL recursion is the same refusal reached the long way round. Neither
@@ -1254,7 +1254,7 @@ auto main() -> int {
                   };
                   auto mutual_comp = compile(mutual_p, mutual_sig, Target::triton);
                   t.expect(!mutual_comp.has_value() &&
-                               mutual_comp.error() == MathError::not_implemented,
+                               mutual_comp == std::unexpected(MathError::not_implemented),
                            "Triton refuses mutual recursion as not_implemented");
 
                   // Repeated head variables on Triton are also refused.
@@ -1264,7 +1264,7 @@ auto main() -> int {
                       .modes = {ArgMode::input, ArgMode::input},
                   };
                   auto rep_comp = compile(rep_p, rep_sig, Target::triton);
-                  t.expect(!rep_comp.has_value() && rep_comp.error() == MathError::not_implemented,
+                  t.expect(!rep_comp.has_value() && rep_comp == std::unexpected(MathError::not_implemented),
                            "Triton refuses repeated head variable as not_implemented");
               })
         .test("a_callee_reached_in_two_modes_is_refused_rather_than_compiled_as_the_first",
@@ -1290,7 +1290,7 @@ auto main() -> int {
                   for (const Target target : {Target::cpp, Target::cuda, Target::triton}) {
                       auto refused = compile(p, sig, target);
                       t.expect(!refused.has_value() &&
-                                   refused.error() == MathError::not_implemented,
+                                   refused == std::unexpected(MathError::not_implemented),
                                "a predicate called in two modes is refused, not mis-compiled");
                   }
 
@@ -1366,7 +1366,7 @@ auto main() -> int {
                       .modes = {ArgMode::input},
                   };
                   auto atom_comp = compile(atom_p, atom_sig, Target::cpp);
-                  t.expect(!atom_comp.has_value() && atom_comp.error() == MathError::not_implemented,
+                  t.expect(!atom_comp.has_value() && atom_comp == std::unexpected(MathError::not_implemented),
                            "unsupported atom goal is refused as not_implemented");
 
                   // Call to predicate not present in program.
@@ -1380,7 +1380,7 @@ auto main() -> int {
                   // the emitter has yet to support, so it is a domain_error. What matters for
                   // the honesty invariant is that it is refused at all rather than emitted as
                   // source that could never compile.
-                  t.expect(!missing_comp.has_value() && missing_comp.error() == MathError::domain_error,
+                  t.expect(!missing_comp.has_value() && missing_comp == std::unexpected(MathError::domain_error),
                            "call to undefined callee is refused as domain_error");
 
                   // The same callee reached in two different modes. `square(X, Y)` asks for an
@@ -1397,7 +1397,7 @@ auto main() -> int {
                   };
                   auto const_out_comp = compile(const_out_p, const_out_sig, Target::cpp);
                   t.expect(!const_out_comp.has_value() &&
-                               const_out_comp.error() == MathError::not_implemented,
+                               const_out_comp == std::unexpected(MathError::not_implemented),
                            "a callee reached in two different modes is refused");
               })
         .test("compile_refuses_output_only_variable_in_multiple_head_positions",
@@ -1410,7 +1410,7 @@ auto main() -> int {
                   };
 
                   auto comp = compile(p, sig, Target::cpp);
-                  t.expect(!comp.has_value() && comp.error() == MathError::domain_error,
+                  t.expect(!comp.has_value() && comp == std::unexpected(MathError::domain_error),
                            "unbound output variable appearing in multiple head positions is a domain_error");
               })
         .test("cps_refuses_head_argument_with_compound_term_and_unsupported_goals",
@@ -1425,7 +1425,7 @@ auto main() -> int {
                   opts.style = Style::continuation;
 
                   auto res_head = compile(bad_head, sig_pair, opts);
-                  t.expect(!res_head.has_value() && res_head.error() == MathError::not_implemented,
+                  t.expect(!res_head.has_value() && res_head == std::unexpected(MathError::not_implemented),
                            "CPS refuses compound head arguments as not_implemented");
 
                   const Program bad_atom = prog("cps_atom(X) :- custom_atom.\n");
@@ -1434,7 +1434,7 @@ auto main() -> int {
                       .modes = {ArgMode::input},
                   };
                   auto res_atom = compile(bad_atom, sig_atom, opts);
-                  t.expect(!res_atom.has_value() && res_atom.error() == MathError::not_implemented,
+                  t.expect(!res_atom.has_value() && res_atom == std::unexpected(MathError::not_implemented),
                            "CPS refuses unsupported atom goals as not_implemented");
               })
         .run();

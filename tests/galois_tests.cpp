@@ -130,12 +130,12 @@ auto main() -> int {
               })
         .test("errors",
               [](TestContext& t) {
-                  t.expect(galois_group(poly({1})).error() == MathError::domain_error, "constant");
-                  t.expect(galois_group(poly({})).error() == MathError::domain_error, "zero");
-                  t.expect(galois_group(poly({4, 0, 0, 0, 1})).error() == MathError::domain_error,
+                  t.expect(galois_group(poly({1})) == std::unexpected(MathError::domain_error), "constant");
+                  t.expect(galois_group(poly({})) == std::unexpected(MathError::domain_error), "zero");
+                  t.expect(galois_group(poly({4, 0, 0, 0, 1})) == std::unexpected(MathError::domain_error),
                            "reducible");
-                  t.expect(galois_group(poly({1, 0, 0, 0, 0, 0, 1})).error() ==
-                               MathError::not_implemented,
+                  t.expect(galois_group(poly({1, 0, 0, 0, 0, 0, 1})) ==
+                               std::unexpected(MathError::not_implemented),
                            "degree 6");
                   t.expect(!discriminant(ints({1, 2})), "not monic");
                   t.expect(!resolvent(ints({-2, 0, 1}), {{1}}), "exponent count");

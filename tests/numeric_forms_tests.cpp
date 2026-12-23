@@ -92,7 +92,7 @@ auto main() -> int {
         t.expect(f && std::abs(f->t(1, 0) - 5.0) < 1e-14 && f->t(2, 0) == C{}, "tridiagonal shape");
         t.expect(f && unitary(f->q) && close(f->q.times(f->t).times(f->q.adjoint()), h),
                  "tridiagonal");
-        t.expect_eq(tridiagonal_form(dense(2, {0, 1, 0, 0})).error(), MathError::domain_error,
+        t.expect_eq(tridiagonal_form(dense(2, {0, 1, 0, 0})), std::unexpected(MathError::domain_error),
                     "not Hermitian");
     });
 
@@ -118,8 +118,8 @@ auto main() -> int {
         const auto g = generalized_schur(dense(2, {1, 0, 0, 1}), dense(2, {1, 0, 0, 0}));
         t.expect(g && std::min(std::abs(g->t(0, 0)), std::abs(g->t(1, 1))) < 1e-15,
                  "infinite eigenvalue");
-        t.expect_eq(generalized_schur(dense(2, {1, 0, 0, 0}), dense(2, {1, 0, 0, 0})).error(),
-                    MathError::domain_error, "singular pencil");
+        t.expect_eq(generalized_schur(dense(2, {1, 0, 0, 0}), dense(2, {1, 0, 0, 0})),
+                    std::unexpected(MathError::domain_error), "singular pencil");
     });
 
     suite.test("CS and generalized SVD", [](TestContext& t) {
@@ -162,10 +162,10 @@ auto main() -> int {
         const ZMatrix r = dense(2, {c, -s, s, c});
         const auto u = unitary_cs_decomposition(r);
         t.expect(u && std::abs(u->c.at(0) - c) < 1e-15 && std::abs(u->s.at(0) - s) < 1e-15, "angle");
-        t.expect_eq(cs_decomposition(dense(2, {1, 0, 0, 1}), 1).error(),
-                    MathError::not_implemented, "short block");
-        t.expect_eq(generalized_svd(dense(2, {1, 0, 0, 0}), dense(2, {0, 0, 0, 0})).error(),
-                    MathError::domain_error, "no common rank");
+        t.expect_eq(cs_decomposition(dense(2, {1, 0, 0, 1}), 1),
+                    std::unexpected(MathError::not_implemented), "short block");
+        t.expect_eq(generalized_svd(dense(2, {1, 0, 0, 0}), dense(2, {0, 0, 0, 0})),
+                    std::unexpected(MathError::domain_error), "no common rank");
     });
 
     suite.test("Takagi, skew Schur, Williamson", [](TestContext& t) {
@@ -200,7 +200,7 @@ auto main() -> int {
                            diag({w->nu.at(0), w->nu.at(1), w->nu.at(0), w->nu.at(1)})),
                      "normal form");
         }
-        t.expect_eq(williamson_form(dense(2, {1, 0, 0, -1})).error(), MathError::domain_error,
+        t.expect_eq(williamson_form(dense(2, {1, 0, 0, -1})), std::unexpected(MathError::domain_error),
                     "indefinite");
     });
 

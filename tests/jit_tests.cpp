@@ -55,12 +55,12 @@ auto main() -> int {
                   if (prog) {
                       const std::array<double, 1> neg{-1.0};
                       auto bad = prog->eval(neg);
-                      t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                      t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                                "sqrt(-1) -> domain_error");
                   }
                   const std::array<std::string_view, 0> empty_vars{};
                   auto unbound = FlatPolishProgram::compile(x, empty_vars);
-                  t.expect(!unbound.has_value() && unbound.error() == MathError::domain_error,
+                  t.expect(!unbound.has_value() && unbound == std::unexpected(MathError::domain_error),
                            "unbound symbol -> domain_error");
               })
         .test("partitioned_batch_and_gpu_code_emission",

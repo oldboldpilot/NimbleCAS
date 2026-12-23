@@ -18,14 +18,10 @@ OUT="${REPO_ROOT}/web/kernel.wasm"
 
 mkdir -p "${REPO_ROOT}/web"
 
-# --no-entry: freestanding library, no _start. Explicit function exports keep the
-# module surface minimal; linear memory is exported as "memory" by wasm-ld default.
+# --no-entry: freestanding library, no _start. The source names its exports; wasm-ld exports the
+# linear memory as "memory" by default.
 "${CXX}" --target=wasm32 -std=c++23 -O3 -nostdlib -fno-exceptions -fno-rtti \
   -Wl,--no-entry \
-  -Wl,--export=poly_eval \
-  -Wl,--export=poly_eval_buffer \
-  -Wl,--export=coeff_buffer \
-  -Wl,--export=coeff_capacity \
   -o "${OUT}" "${SRC}"
 
 echo "built ${OUT} ($(wc -c < "${OUT}") bytes)"

@@ -1202,7 +1202,7 @@ auto step_info_law(const std::vector<double>& values, double final_value) -> Ver
     if (!i) {
         return holds(values.size() < 2 || final_value == 0.0 || !std::isfinite(final_value) ||
                          !std::ranges::all_of(values, [](double v) { return std::isfinite(v); }) ||
-                         i.error() == MathError::overflow,
+                         i == std::unexpected(MathError::overflow),
                      "refused");
     }
     return holds(i->overshoot_percent >= 0.0 && i->peak >= 0.0 && (!i->rise_time || *i->rise_time >= 0.0) &&

@@ -201,14 +201,14 @@ auto main() -> int {
               [](TestContext& t) {
                   // Malformed JSON -> syntax_error.
                   const auto bad = yahoo::parse_quote("{not valid json");
-                  t.expect(!bad && bad.error() == MathError::syntax_error, "bad JSON -> syntax_error");
+                  t.expect(!bad && bad == std::unexpected(MathError::syntax_error), "bad JSON -> syntax_error");
                   // Well-formed but the required price field absent -> domain_error.
                   const auto miss = yahoo::parse_quote(R"({"chart":{"result":[{"meta":{"symbol":"X"}}]}})");
-                  t.expect(!miss && miss.error() == MathError::domain_error, "missing price -> domain_error");
+                  t.expect(!miss && miss == std::unexpected(MathError::domain_error), "missing price -> domain_error");
                   // Wrong type (price as a string where Yahoo emits a number) -> domain_error.
                   const auto wrong = yahoo::parse_quote(
                       R"({"chart":{"result":[{"meta":{"symbol":"X","regularMarketPrice":"oops"}}]}})");
-                  t.expect(!wrong && wrong.error() == MathError::domain_error, "string price -> domain_error");
+                  t.expect(!wrong && wrong == std::unexpected(MathError::domain_error), "string price -> domain_error");
               })
         .test("fluent Feed dispatches by provider and stamps asset class",
               [](TestContext& t) {
@@ -222,7 +222,7 @@ auto main() -> int {
                   // A non-Yahoo provider's option_chain is honestly not_implemented.
                   const auto av = Feed::from(DataProvider::alpha_vantage);
                   const auto none = av.option_chain(kYahooOptions);
-                  t.expect(!none && none.error() == MathError::not_implemented,
+                  t.expect(!none && none == std::unexpected(MathError::not_implemented),
                            "AV option_chain -> not_implemented");
                   // Provider-dispatched bars via the free function.
                   const auto bars = parse_bars(DataProvider::alpaca, kAlpacaBars).value();

@@ -27,6 +27,11 @@ Hamiltonian systems, of two-point boundary value problems, and forward sensitivi
 - Linear algebra is dense: no banded or sparse Jacobians.
 - Boundary value problems: the mesh is refined until the residual of the continuous solution is
   within tolerance, which is not a bound on the error. Unknown parameters are not supported.
+  `solve_bvp_collocation` returns `not_converged` when a change of the equations by the size of the
+  residual would change the solution by more than a tenth. That is the case for a singular problem,
+  such as `y'' + pi^2 y = 1`, `y(0) = y(1) = 0`, which has no solution.
+- `solve_sensitivities` differentiates `f` by differences whose step shrinks until halving it changes
+  nothing. Their error is about 1e-10 of the derivative, plus the rounding error of `f` over the step.
 
 ## API
 
@@ -67,7 +72,8 @@ A fixed step method needs `initial_step`, and shortens it so that equal steps re
 An `OdeEvent` has a function `g(t, y)`, a `direction` (in the direction of integration), a
 `terminal` flag and an optional `reset` of the state. A crossing is a change of `g` from a strictly
 nonzero sign to zero or to the other sign. Where `g` is zero to rounding at the start or after an
-event, the sign it is leaving with counts, so that the same zero is not reported twice. Events that
+event, the sign it is leaving with counts, so that the same zero is not reported twice, and a zero that
+`g` only touches is one event. Events that
 accumulate, such as a bouncing ball coming to rest, give `not_converged`.
 
 ## Errors

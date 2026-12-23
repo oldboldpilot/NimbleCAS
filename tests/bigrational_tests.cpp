@@ -90,7 +90,7 @@ auto main() -> int {
               [](TestContext& t) {
                   const auto is_dbz = [&](const auto& result, std::string_view what) {
                       t.expect(!result.has_value() &&
-                                   result.error() == MathError::division_by_zero,
+                                   result == std::unexpected(MathError::division_by_zero),
                                what);
                   };
                   is_dbz(BigRational::make(bi("3"), bi("0")), "make(3, 0) fails");
@@ -256,7 +256,7 @@ auto main() -> int {
 
                   const auto is_syntax = [&](std::string_view s, std::string_view what) {
                       auto r = BigRational::from_string(s);
-                      t.expect(!r.has_value() && r.error() == MathError::syntax_error, what);
+                      t.expect(!r.has_value() && r == std::unexpected(MathError::syntax_error), what);
                   };
                   is_syntax("", "empty is malformed");
                   is_syntax("abc", "letters are malformed");
@@ -334,9 +334,9 @@ auto main() -> int {
         .test("huge_exponents",
               [](TestContext& t) {
                   const auto low = std::numeric_limits<std::int64_t>::min();
-                  t.expect(br("-3/11").pow(std::int64_t{1} << 40).error() == MathError::overflow,
+                  t.expect(br("-3/11").pow(std::int64_t{1} << 40) == std::unexpected(MathError::overflow),
                            "a power too large to hold is refused");
-                  t.expect(br("2").pow(low).error() == MathError::overflow, "2^INT64_MIN");
+                  t.expect(br("2").pow(low) == std::unexpected(MathError::overflow), "2^INT64_MIN");
                   t.expect(br("-1").pow(low).value() == br("1"), "(-1)^INT64_MIN");
                   t.expect(br("0").pow(std::int64_t{1} << 62).value().is_zero(), "0^huge");
               })

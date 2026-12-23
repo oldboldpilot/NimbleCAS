@@ -136,7 +136,7 @@ auto main() -> int {
         .test("degenerate_inputs",
               [](TestContext& t) {
                   // zero polynomial: every value is a root -> domain_error
-                  t.expect(factor_over_Q(RationalPoly{}).error() == MathError::domain_error,
+                  t.expect(factor_over_Q(RationalPoly{}) == std::unexpected(MathError::domain_error),
                            "zero polynomial is a domain error");
                   // nonzero constant: no non-unit factors -> empty list
                   const auto f = factor_over_Q(ipoly({5})).value();
@@ -153,7 +153,7 @@ auto main() -> int {
                        r(-5, 3), r(1, 4)});
                   // Its primitive integer form has coefficients above 2^63.
                   const auto wide = nimblecas::factor_over_Q(p);
-                  t.expect(!wide && wide.error() == MathError::overflow, "answered at once");
+                  t.expect(!wide && wide == std::unexpected(MathError::overflow), "answered at once");
                   // x^2 + 9223372036854775783: irreducible, needed 3e9 trial divisions.
                   const auto q = nimblecas::RationalPoly::from_coeffs(
                       {r(9223372036854775783, 1), r(0, 1), r(1, 1)});

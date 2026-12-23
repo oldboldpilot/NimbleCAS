@@ -120,16 +120,16 @@ auto main() -> int {
               [](TestContext& t) {
                   // int 1/(x^2+1)^2 dx has rational part x/(2(x^2+1)) but a logarithmic part
                   // with complex residues, so the whole integral is not_implemented.
-                  t.expect(integrate_rational(ipoly({1}), ipoly({1, 0, 2, 0, 1})).error() ==
-                               MathError::not_implemented,
+                  t.expect(integrate_rational(ipoly({1}), ipoly({1, 0, 2, 0, 1})) ==
+                               std::unexpected(MathError::not_implemented),
                            "complex-residue log part propagates not_implemented");
                   // int 1/(x^2 - 2) dx: irrational residues.
-                  t.expect(integrate_rational(ipoly({1}), ipoly({-2, 0, 1})).error() ==
-                               MathError::not_implemented,
+                  t.expect(integrate_rational(ipoly({1}), ipoly({-2, 0, 1})) ==
+                               std::unexpected(MathError::not_implemented),
                            "irrational-residue log part is not_implemented");
                   // Zero denominator.
-                  t.expect(integrate_rational(ipoly({1}), RationalPoly{}).error() ==
-                               MathError::division_by_zero,
+                  t.expect(integrate_rational(ipoly({1}), RationalPoly{}) ==
+                               std::unexpected(MathError::division_by_zero),
                            "zero denominator fails");
               })
         .run();

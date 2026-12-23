@@ -94,9 +94,9 @@ auto reassembles(const BigRationalPoly& p) -> fuzz::Verdict {
     const auto found = factor_over_Q(p);
     if (!found) {
         if (p.is_zero()) {
-            return holds(found.error() == MathError::domain_error, "zero");
+            return holds(found == std::unexpected(MathError::domain_error), "zero");
         }
-        return holds(found.error() == MathError::not_implemented, "an unexpected error");
+        return holds(found == std::unexpected(MathError::not_implemented), "an unexpected error");
     }
     BigRationalPoly product = poly({1});
     for (const auto& [g, m] : *found) {
@@ -120,7 +120,7 @@ auto budget(std::int64_t degree) -> fuzz::Verdict {
                                              static_cast<std::size_t>(degree))
                        .add(poly({1}));
     const auto found = factor_over_Q(p);
-    return holds(!found && found.error() == MathError::not_implemented, "not refused");
+    return holds(!found && found == std::unexpected(MathError::not_implemented), "not refused");
 }
 
 }  // namespace

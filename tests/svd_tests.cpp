@@ -270,13 +270,13 @@ auto main() -> int {
         .test("svd_polar_error_cases_and_empty",
               [](TestContext& t) {
                   const std::vector<double> three = {1.0, 2.0, 3.0};
-                  t.expect(svd(three, 2, 2).error() == MathError::domain_error,
+                  t.expect(svd(three, 2, 2) == std::unexpected(MathError::domain_error),
                            "svd size mismatch => domain_error");
                   // A 2x3 buffer fed through polar's square-only (single-n) entry point can
                   // only ever be a size mismatch against n*n, which is the honest signal for
                   // "this was not a square matrix".
                   const std::vector<double> six = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0};
-                  t.expect(polar(six, 2).error() == MathError::domain_error,
+                  t.expect(polar(six, 2) == std::unexpected(MathError::domain_error),
                            "polar non-square (size mismatch) => domain_error");
 
                   const auto e = svd(std::span<const double>{}, 0, 0).value();
@@ -329,7 +329,7 @@ auto main() -> int {
                            std::format("nuclear norm at scale {}", scale));
                   }
                   const std::vector<double> huge(4, 1.7e308);  // sigma_max = 3.4e308
-                  t.expect(matrix_norm_2(huge, 2, 2).error() == MathError::overflow,
+                  t.expect(matrix_norm_2(huge, 2, 2) == std::unexpected(MathError::overflow),
                            "sigma beyond the double range => overflow");
 
                   t.expect(matrix_norm_2(std::vector<double>(4, 0.0), 2, 2).value() == 0.0,
@@ -339,14 +339,14 @@ auto main() -> int {
 
                   const double nan = std::numeric_limits<double>::quiet_NaN();
                   const double inf = std::numeric_limits<double>::infinity();
-                  t.expect(schatten_norm(a, 2, 2, 0.5).error() == MathError::domain_error,
+                  t.expect(schatten_norm(a, 2, 2, 0.5) == std::unexpected(MathError::domain_error),
                            "p < 1 is not a norm => domain_error");
-                  t.expect(schatten_norm(a, 2, 2, nan).error() == MathError::domain_error,
+                  t.expect(schatten_norm(a, 2, 2, nan) == std::unexpected(MathError::domain_error),
                            "p = NaN => domain_error");
-                  t.expect(matrix_norm_2(a, 2, 3).error() == MathError::domain_error,
+                  t.expect(matrix_norm_2(a, 2, 3) == std::unexpected(MathError::domain_error),
                            "size mismatch => domain_error");
                   const std::vector<double> bad = {1.0, inf, 0.0, 1.0};
-                  t.expect(matrix_norm_2(bad, 2, 2).error() == MathError::domain_error,
+                  t.expect(matrix_norm_2(bad, 2, 2) == std::unexpected(MathError::domain_error),
                            "non-finite entry => domain_error");
               })
         .run();

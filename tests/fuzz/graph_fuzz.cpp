@@ -343,7 +343,7 @@ auto components(const Graph& g) -> fuzz::Verdict {
 auto strong_components(const Graph& g) -> fuzz::Verdict {
     const auto c = strongly_connected_components(g);
     if (!g.is_directed()) {
-        return holds(!c && c.error() == MathError::domain_error, "accepted an undirected graph");
+        return holds(!c && c == std::unexpected(MathError::domain_error), "accepted an undirected graph");
     }
     const auto r = reach(g, false);
     for (Vertex u = 0; u < g.vertex_count(); ++u) {
@@ -506,7 +506,7 @@ auto spanning_forest(const Graph& g) -> fuzz::Verdict {
         }
     });
     if (!f) {
-        return holds(f.error() == MathError::overflow && !fits(*best), "refused");
+        return holds(f == std::unexpected(MathError::overflow) && !fits(*best), "refused");
     }
     return holds(f->edges.size() == size && is_forest(g, f->edges) &&
                      sum_of(g, f->edges) == *best && BigInt::from_i64(f->weight) == *best,
@@ -556,7 +556,7 @@ auto shortest_paths(const Graph& g) -> fuzz::Verdict {
     const bool too_long = std::ranges::any_of(
         brute.distance, [](const auto& d) { return d && !fits(*d); });
     if (!r) {
-        return holds(r.error() == MathError::overflow && !brute.negative_cycle && too_long,
+        return holds(r == std::unexpected(MathError::overflow) && !brute.negative_cycle && too_long,
                      "refused");
     }
     if (brute.negative_cycle) {
@@ -602,7 +602,7 @@ auto all_pairs(const Graph& g) -> fuzz::Verdict {
         });
     }
     if (!all) {
-        return holds(all.error() == MathError::overflow && !negative && too_long, "refused");
+        return holds(all == std::unexpected(MathError::overflow) && !negative && too_long, "refused");
     }
     if (negative) {
         return holds(all->distance.empty() && closed_walk(g, all->negative_cycle) &&
@@ -652,7 +652,7 @@ auto flow_and_cut(const Graph& g) -> fuzz::Verdict {
         }
     }
     if (!f) {
-        return holds(f.error() == MathError::overflow && !fits(*least), "refused");
+        return holds(f == std::unexpected(MathError::overflow) && !fits(*least), "refused");
     }
     std::vector<BigInt> net(n);
     BigInt cut;
@@ -735,7 +735,7 @@ auto cost_flow(const Graph& g, const Longs& costs, std::int64_t limit) -> fuzz::
     }
     const Graph costly = Graph::make(n, usable, Directedness::directed).value();
     if (!floyd_warshall(costly)->negative_cycle.empty()) {
-        return holds(!f && f.error() == MathError::not_implemented, "negative cycle accepted");
+        return holds(!f && f == std::unexpected(MathError::not_implemented), "negative cycle accepted");
     }
     if (!f) {
         return "refused";
@@ -789,7 +789,7 @@ auto harder_colouring(const Graph& g) -> fuzz::Verdict {
 auto matching_and_cover(const Graph& g) -> fuzz::Verdict {
     const auto m = bipartite_matching(g);
     if (g.is_directed() || colourings(g, 2) == 0) {
-        return holds(!m && m.error() == MathError::domain_error, "accepted a bad graph");
+        return holds(!m && m == std::unexpected(MathError::domain_error), "accepted a bad graph");
     }
     if (!m) {
         return "refused";
@@ -847,7 +847,7 @@ auto assigned(const std::vector<Longs>& drawn, std::int64_t columns) -> fuzz::Ve
     const auto a = assignment(cost);
     const auto m = static_cast<std::size_t>(columns);
     if (cost.size() > m) {
-        return holds(!a && a.error() == MathError::domain_error, "more rows than columns");
+        return holds(!a && a == std::unexpected(MathError::domain_error), "more rows than columns");
     }
     std::vector<std::size_t> order(m);
     std::iota(order.begin(), order.end(), std::size_t{0});
@@ -862,7 +862,7 @@ auto assigned(const std::vector<Longs>& drawn, std::int64_t columns) -> fuzz::Ve
         }
     } while (std::ranges::next_permutation(order).found);
     if (!a) {
-        return holds(a.error() == MathError::overflow && !fits(*best), "refused");
+        return holds(a == std::unexpected(MathError::overflow) && !fits(*best), "refused");
     }
     BigInt total;
     for (std::size_t r = 0; r < cost.size(); ++r) {

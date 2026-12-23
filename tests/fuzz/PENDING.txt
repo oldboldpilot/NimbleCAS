@@ -39,12 +39,10 @@ inteq
 interpolation
 ipm
 jit
-kalman
 krylov
 laplace
 latex
 lie
-limits
 logic
 logic_compile
 logic_dist
@@ -58,10 +56,8 @@ mechanics
 memo_dist
 memo_postgres
 mmstrat
-modgcd
 modgcd_dist
 montecarlo
-mvpoly
 nlsolve
 numeigen
 numeric
@@ -92,7 +88,6 @@ qmc
 qrschur
 quantum
 reader
-recurrence
 riskextra
 rng
 sat_compile

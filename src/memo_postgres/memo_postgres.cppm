@@ -55,10 +55,9 @@ import nimblecas.taskdag;
 
 export namespace nimblecas {
 
-// Closes a libpq connection. The parameter is libpq's own handle, which unique_ptr passes to its
-// deleter.
+// Closes a libpq connection: unique_ptr passes it libpq's own handle, a PGconn*.
 struct PgConnectionCloser {
-    auto operator()(PGconn* connection) const noexcept -> void { PQfinish(connection); }
+    auto operator()(auto connection) const noexcept -> void { PQfinish(connection); }
 };
 using PgConnection = std::unique_ptr<PGconn, PgConnectionCloser>;
 
@@ -121,7 +120,16 @@ class PostgresMemo final : public DistributedMemo {
     [[nodiscard]] static auto is_plain_identifier(std::string_view table) noexcept -> bool;
 
   private:
-    PostgresMemo(std::string conninfo, std::string table, std::size_t max_value_bytes);
+    // Only `create()` can name the tag, so only it can construct a memo.
+    struct PrivateTag {
+        explicit PrivateTag() = default;
+    };
+
+  public:
+    PostgresMemo(PrivateTag, std::string conninfo, std::string table,
+                 std::size_t max_value_bytes);
+
+  private:
 
     // One pooled connection, returned to the pool by the guard's destructor.
     class Lease;
@@ -187,13 +195,16 @@ namespace {
 // A libpq result, always cleared. PGresult is a C allocation and every early return below would
 // otherwise leak it.
 struct PgResultClearer {
-    auto operator()(PGresult* result) const noexcept -> void { PQclear(result); }
+    auto operator()(auto result) const noexcept -> void { PQclear(result); }
 };
 using PgResult = std::unique_ptr<PGresult, PgResultClearer>;
 
-// libpq describes every value as char, text or binary.
-[[nodiscard]] auto as_chars(std::span<const std::byte> bytes) noexcept -> std::string_view {
-    return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+// libpq describes every value as char, text or binary. The copy is small beside the round trip.
+[[nodiscard]] auto as_chars(std::span<const std::byte> bytes) -> std::string {
+    std::string chars(bytes.size(), '\0');
+    std::ranges::transform(bytes, chars.begin(),
+                           [](std::byte b) { return std::to_integer<char>(b); });
+    return chars;
 }
 
 [[nodiscard]] auto execute(const PgConnection& connection, const std::string& sql) -> PgResult {
@@ -209,6 +220,7 @@ template <std::size_t N>
     -> PgResult {
     std::array<const char*, N> values{};
     std::array<int, N> lengths{};
+    const std::array<Oid, N> types{};  // zero: the server infers the type
     // An empty view may hold no address, and libpq reads a null one as SQL NULL.
     std::ranges::transform(parameters, values.begin(), [](std::string_view parameter) {
         return parameter.empty() ? "" : parameter.data();
@@ -216,7 +228,7 @@ template <std::size_t N>
     std::ranges::transform(parameters, lengths.begin(), [](std::string_view parameter) {
         return static_cast<int>(parameter.size());
     });
-    return PgResult{PQexecParams(connection.get(), sql.c_str(), static_cast<int>(N), nullptr,
+    return PgResult{PQexecParams(connection.get(), sql.c_str(), static_cast<int>(N), types.data(),
                                  values.data(), lengths.data(), formats.data(), result_format)};
 }
 
@@ -271,7 +283,8 @@ auto PostgresMemo::is_plain_identifier(std::string_view table) noexcept -> bool 
     });
 }
 
-PostgresMemo::PostgresMemo(std::string conninfo, std::string table, std::size_t max_value_bytes)
+PostgresMemo::PostgresMemo(PrivateTag, std::string conninfo, std::string table,
+                           std::size_t max_value_bytes)
     : conninfo_(std::move(conninfo)), table_(std::move(table)), max_value_bytes_(max_value_bytes) {}
 
 PostgresMemo::~PostgresMemo() = default;
@@ -308,8 +321,8 @@ auto PostgresMemo::create(std::string conninfo, std::string table, std::size_t p
         return make_error<Ret>(MathError::domain_error);
     }
 
-    std::unique_ptr<PostgresMemo> memo(
-        new PostgresMemo(std::move(conninfo), std::move(table), max_value_bytes));
+    auto memo = std::make_unique<PostgresMemo>(PrivateTag{}, std::move(conninfo),
+                                               std::move(table), max_value_bytes);
 
     // Reserved BEFORE anything is opened, and load-bearing rather than an optimisation: the
     // Lease destructor returns a connection by pushing here, and a destructor that allocates is
@@ -392,6 +405,7 @@ auto PostgresMemo::lookup(const ContentKey& key, std::span<const std::byte> full
         return make_error<Ret>(MathError::distributed_error);
     }
     const int rows = PQntuples(res.get());
+    const std::string wanted_key = as_chars(full_key);
     bool saw_fingerprint = false;
     for (const int r : std::views::iota(0, rows)) {
         const auto stored_key = field(res, r, 0);
@@ -399,7 +413,7 @@ auto PostgresMemo::lookup(const ContentKey& key, std::span<const std::byte> full
             return make_error<Ret>(MathError::distributed_error);
         }
         saw_fingerprint = true;
-        if (*stored_key != as_chars(full_key)) {
+        if (*stored_key != wanted_key) {
             continue;  // the fingerprint collided; this row is somebody else's
         }
         const auto stored_value = field(res, r, 1);
@@ -436,8 +450,10 @@ auto PostgresMemo::publish(const ContentKey& key, std::span<const std::byte> ful
         "ON CONFLICT DO NOTHING",
         table_);
 
+    const std::string key_chars = as_chars(full_key);
+    const std::string value_chars = as_chars(value);
     const PgResult res = execute_bound<4>(lease.connection(), sql,
-                                          {hi, lo, as_chars(full_key), as_chars(value)},
+                                          {hi, lo, key_chars, value_chars},
                                           {0, 0, 1, 1}, 0);
     if (!res || PQresultStatus(res.get()) != PGRES_COMMAND_OK) {
         return make_error<void>(MathError::distributed_error);

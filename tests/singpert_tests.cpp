@@ -161,12 +161,12 @@ auto main() -> int {
                   // out of scope, reported honestly rather than approximated wrongly.
                   auto zero_a = matched_asymptotic(ri(0), ri(1), ri(0), ri(1));
                   t.expect(!zero_a.has_value(), "a = 0 is rejected");
-                  t.expect(zero_a.error() == nimblecas::MathError::domain_error,
+                  t.expect(zero_a == std::unexpected(nimblecas::MathError::domain_error),
                            "a = 0 yields domain_error");
 
                   auto neg_a = matched_asymptotic(rat(-3, 2), ri(1), ri(0), ri(1));
                   t.expect(!neg_a.has_value(), "a < 0 is rejected");
-                  t.expect(neg_a.error() == nimblecas::MathError::domain_error,
+                  t.expect(neg_a == std::unexpected(nimblecas::MathError::domain_error),
                            "a < 0 yields domain_error");
               })
         .run();

@@ -73,6 +73,34 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.pfd")
+        .test("large_adjacent_poles",
+              [](TestContext& t) {
+                  // With u = x - a: 1/(u^2 (u-1)) = -1/u^2 - 1/u + 1/(u-1).
+                  const auto P = [](std::initializer_list<std::int64_t> c) {
+                      std::vector<nimblecas::Rational> out;
+                      for (const std::int64_t v : c) {
+                          out.push_back(nimblecas::Rational::from_int(v));
+                      }
+                      return nimblecas::RationalPoly::from_coeffs(std::move(out));
+                  };
+                  constexpr std::int64_t a = 2'000'000;
+                  const auto low = P({-a, 1});
+                  const auto d = low.multiply(low).value().multiply(P({-a - 1, 1}));
+                  t.expect(d.has_value(), "the denominator fits");
+                  if (!d) {
+                      return;
+                  }
+                  const auto got = partial_fractions(P({1}), *d);
+                  t.expect(got.has_value(), "the answer fits");
+                  if (!got) {
+                      return;
+                  }
+                  t.expect(got->terms.size() == 3, "three terms");
+                  for (const auto& term : got->terms) {
+                      const bool below = term.factor.is_equal(low);
+                      t.expect(term.numerator.is_equal(P({below ? -1 : 1})), "coefficient");
+                  }
+              })
         .test("square_free_distinct_multiplicities",
               [](TestContext& t) {
                   // x^2 (x - 1) = x^3 - x^2  ->  (x - 1)^1 and (x)^2.
@@ -236,8 +264,8 @@ auto main() -> int {
         .test("errors_and_exact_division",
               [](TestContext& t) {
                   // Zero denominator is a division-by-zero error.
-                  t.expect(partial_fractions(ipoly({1}), RationalPoly{}).error() ==
-                               MathError::division_by_zero,
+                  t.expect(partial_fractions(ipoly({1}), RationalPoly{}) ==
+                               std::unexpected(MathError::division_by_zero),
                            "zero denominator fails");
                   // A/B with B a constant is purely polynomial: (2x)/2 = x.
                   const auto pf = partial_fractions(ipoly({0, 2}), ipoly({2})).value();

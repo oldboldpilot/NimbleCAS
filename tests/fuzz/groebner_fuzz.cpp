@@ -212,7 +212,7 @@ auto check_divide(const Poly& f, const System& d, std::int64_t which) -> Verdict
     const auto order = order_of(which, kXyz);
     const auto r = divide(f.p, d.g, order, kLimits);
     if (std::ranges::any_of(d.g, &MvPoly::is_zero)) {
-        return holds(!r && r.error() == MathError::division_by_zero, "divided by zero");
+        return holds(!r && r == std::unexpected(MathError::division_by_zero), "divided by zero");
     }
     if (!r) {
         return refused(r.error());
@@ -298,7 +298,7 @@ auto check_groebner_basis(const System& sys, std::int64_t which, const std::vect
         }
         const auto h = membership_certificate(f, sys.g, order, Limits{600'000});
         if (!h) {
-            return h.error() == MathError::not_converged ? fuzz::pass() : refused(h.error());
+            return h == std::unexpected(MathError::not_converged) ? fuzz::pass() : refused(h.error());
         }
         if (!h->has_value()) {
             return "a basis element is not in the ideal";
@@ -713,7 +713,7 @@ auto check_quotient_basis(const System& sys) -> Verdict {
         return refused(dimension.error());
     }
     if (!basis) {
-        return basis.error() == MathError::domain_error
+        return basis == std::unexpected(MathError::domain_error)
                    ? holds(*dimension > 0, "refused a finite quotient")
                    : refused(basis.error());
     }
@@ -774,7 +774,7 @@ auto check_implicitize(const std::vector<std::int64_t>& a, const std::vector<std
     const auto got =
         implicitize(numerators, {denominator, denominator}, {"t"}, kXy, kLimits);
     if (denominator.is_zero()) {
-        return holds(!got && got.error() == MathError::division_by_zero, "zero denominator");
+        return holds(!got && got == std::unexpected(MathError::division_by_zero), "zero denominator");
     }
     if (!got) {
         return refused(got.error());

@@ -1,0 +1,1502 @@
+// @author Olumuyiwa Oluwasanmi
+
+module nimblecas.bifurcation;
+
+import std;
+import nimblecas.core;
+import nimblecas.symbolic;
+import nimblecas.diff;
+import nimblecas.evalnum;
+import nimblecas.odesolve;
+import nimblecas.floquet;
+
+namespace nimblecas {
+namespace {
+
+using Complex = std::complex<double>;
+using Vec = std::vector<double>;
+using CVec = std::vector<Complex>;
+using Values = std::unordered_map<std::string, double>;
+// A shooting guess that is nowhere near an orbit must fail in bounded time.
+constexpr std::size_t kOrbitSteps = 1'000;
+constexpr double kEscape = 1e6;
+
+// --- Small linear algebra ---------------------------------------------------------
+
+template <class T>
+struct Mat {
+    std::size_t rows = 0;
+    std::size_t cols = 0;
+    std::vector<T> v;
+    Mat() = default;
+    Mat(std::size_t r, std::size_t c) : rows(r), cols(c), v(r * c) {}
+    [[nodiscard]] auto at(std::size_t i, std::size_t j) -> T& { return v.at(i * cols + j); }
+    [[nodiscard]] auto at(std::size_t i, std::size_t j) const -> const T& { return v.at(i * cols + j); }
+};
+
+template <class T>
+struct Solution {
+    std::vector<T> x;
+    T phase;  // of the determinant
+};
+
+template <class T>
+auto gauss(Mat<T> a, std::vector<T> b) -> Result<Solution<T>> {
+    const std::size_t n = a.rows;
+    T phase{1};
+    for (std::size_t k = 0; k < n; ++k) {
+        std::size_t best = k;
+        for (std::size_t i = k + 1; i < n; ++i) {
+            if (std::abs(a.at(i, k)) > std::abs(a.at(best, k))) {
+                best = i;
+            }
+        }
+        if (best != k) {
+            phase = -phase;
+            std::swap(b.at(k), b.at(best));
+            for (std::size_t j = 0; j < n; ++j) {
+                std::swap(a.at(k, j), a.at(best, j));
+            }
+        }
+        const T pivot = a.at(k, k);
+        const double size = std::abs(pivot);
+        if (!(size > 0.0) || !std::isfinite(size)) {
+            return make_error<Solution<T>>(MathError::not_converged);
+        }
+        phase *= pivot / size;
+        for (std::size_t i = k + 1; i < n; ++i) {
+            const T factor = a.at(i, k) / pivot;
+            for (std::size_t j = k; j < n; ++j) {
+                a.at(i, j) -= factor * a.at(k, j);
+            }
+            b.at(i) -= factor * b.at(k);
+        }
+    }
+    for (std::size_t i = n; i-- > 0;) {
+        for (std::size_t j = i + 1; j < n; ++j) {
+            b.at(i) -= a.at(i, j) * b.at(j);
+        }
+        b.at(i) /= a.at(i, i);
+        if (!std::isfinite(std::abs(b.at(i)))) {
+            return make_error<Solution<T>>(MathError::not_converged);
+        }
+    }
+    return Solution<T>{std::move(b), phase};
+}
+
+template <class T>
+auto linear(Mat<T> a, std::vector<T> b) -> Result<std::vector<T>> {
+    return gauss(std::move(a), std::move(b)).transform([](Solution<T> s) { return std::move(s.x); });
+}
+
+template <class T>
+auto length(const std::vector<T>& v) -> double {
+    double sum = 0.0;
+    for (const T& x : v) {
+        sum += std::norm(x);
+    }
+    return std::sqrt(sum);
+}
+
+auto dot(const CVec& a, const CVec& b) -> Complex {  // <a, b>, the first conjugated
+    Complex sum{};
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        sum += std::conj(a[i]) * b[i];
+    }
+    return sum;
+}
+
+auto complex_of(const Vec& v) -> CVec {
+    CVec out;
+    std::ranges::transform(v, std::back_inserter(out), [](double x) { return Complex{x, 0.0}; });
+    return out;
+}
+auto conjugate(CVec v) -> CVec {
+    for (Complex& z : v) {
+        z = std::conj(z);
+    }
+    return v;
+}
+auto times(const Mat<double>& a, const CVec& x) -> CVec {
+    CVec out(a.rows);
+    for (std::size_t i = 0; i < a.rows; ++i) {
+        for (std::size_t j = 0; j < a.cols; ++j) {
+            out[i] += a.at(i, j) * x.at(j);
+        }
+    }
+    return out;
+}
+auto shifted(const Mat<double>& a, Complex diagonal, double sign) -> Mat<Complex> {  // diagonal I + sign A
+    Mat<Complex> m(a.rows, a.cols);
+    for (std::size_t i = 0; i < a.rows; ++i) {
+        for (std::size_t j = 0; j < a.cols; ++j) {
+            m.at(i, j) = sign * a.at(i, j) + (i == j ? diagonal : Complex{});
+        }
+    }
+    return m;
+}
+auto transposed(const Mat<double>& a) -> Mat<double> {
+    Mat<double> out(a.cols, a.rows);
+    for (std::size_t i = 0; i < a.rows; ++i) {
+        for (std::size_t j = 0; j < a.cols; ++j) {
+            out.at(j, i) = a.at(i, j);
+        }
+    }
+    return out;
+}
+
+// A unit eigenvector by inverse iteration.
+auto eigenvector(const Mat<double>& a, Complex value) -> Result<CVec> {
+    double size = 1.0;
+    for (const double x : a.v) {
+        size = std::max(size, std::abs(x));
+    }
+    const Mat<Complex> m = shifted(a, -value - Complex{1e-10 * size, 0.0}, 1.0);
+    CVec v(a.rows);
+    for (std::size_t i = 0; i < a.rows; ++i) {
+        v[i] = Complex{1.0 + 0.13 * static_cast<double>(i), 0.0};
+    }
+    const auto sweep = [&m](CVec x) {
+        return linear(m, std::move(x)).and_then([](CVec y) -> Result<CVec> {
+            const double size_y = length(y);
+            if (!(size_y > 0.0) || !std::isfinite(size_y)) {
+                return make_error<CVec>(MathError::not_converged);
+            }
+            for (Complex& z : y) {
+                z /= size_y;
+            }
+            return y;
+        });
+    };
+    return sweep(std::move(v)).and_then(sweep).and_then(sweep);
+}
+
+// Turn a complex multiple of a real vector into the real one.
+auto realified(CVec v) -> CVec {
+    const auto largest = std::ranges::max_element(v, {}, [](Complex z) { return std::abs(z); });
+    const Complex phase = std::conj(*largest) / std::abs(*largest);
+    for (Complex& z : v) {
+        z = Complex{(z * phase).real(), 0.0};
+    }
+    return v;
+}
+
+auto eigenvalues(const Mat<double>& a) -> Result<CVec> { return floquet_multipliers(a.v, a.rows); }
+
+// --- The system and its derivatives -----------------------------------------------
+
+template <class T, class F>
+auto collect(std::size_t count, F&& make) -> Result<std::vector<T>> {
+    std::vector<T> out;
+    out.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        Result<T> item = make(i);
+        if (!item) {
+            return make_error<std::vector<T>>(item.error());
+        }
+        out.push_back(std::move(*item));
+    }
+    return out;
+}
+
+struct Model {
+    std::size_t n = 0;
+    std::size_t which = 0;
+    SystemKind kind = SystemKind::flow;
+    SymbolicSystem system;
+    std::vector<Expr> jacobian;   // n n
+    std::vector<Expr> by_p;       // n
+    std::vector<Expr> second;     // n n n, filled by deepen
+    std::vector<Expr> third;      // n n n n
+    std::vector<Expr> mixed;      // n n: d jacobian / d parameter
+    std::vector<Expr> by_pp;      // n
+
+    [[nodiscard]] auto bindings(const Vec& x, const Vec& p) const -> Values {
+        Values values;
+        for (std::size_t i = 0; i < n; ++i) {
+            values[system.state.at(i)] = x.at(i);
+        }
+        for (std::size_t i = 0; i < p.size(); ++i) {
+            values[system.parameters.at(i)] = p.at(i);
+        }
+        return values;
+    }
+};
+
+auto evaluate(const std::vector<Expr>& expressions, const Values& at) -> Result<Vec> {
+    return collect<double>(expressions.size(), [&](std::size_t i) { return eval_double(expressions[i], at); });
+}
+
+auto derivatives(const std::vector<Expr>& of, const std::vector<std::string>& by) -> Result<std::vector<Expr>> {
+    std::vector<Expr> out;
+    for (const Expr& e : of) {
+        for (const std::string& name : by) {
+            auto d = differentiate(e, name);
+            if (!d) {
+                return make_error<std::vector<Expr>>(d.error());
+            }
+            out.push_back(std::move(*d));
+        }
+    }
+    return out;
+}
+
+auto build(const SymbolicSystem& system, std::size_t which, SystemKind kind, std::size_t x_size,
+           std::size_t p_size) -> Result<Model> {
+    const std::size_t n = system.state.size();
+    if (n == 0 || system.equations.size() != n || x_size != n || p_size != system.parameters.size() ||
+        which >= p_size) {
+        return make_error<Model>(MathError::domain_error);
+    }
+    if (n > max_bifurcation_dimension) {
+        return make_error<Model>(MathError::not_implemented);
+    }
+    Model m{.n = n, .which = which, .kind = kind, .system = system};
+    const std::vector<std::string> parameter{system.parameters[which]};
+    return derivatives(system.equations, system.state)
+        .and_then([&](std::vector<Expr> j) {
+            m.jacobian = std::move(j);
+            return derivatives(system.equations, parameter);
+        })
+        .transform([&](std::vector<Expr> d) {
+            m.by_p = std::move(d);
+            return std::move(m);
+        });
+}
+
+// Second derivatives and, if asked, third.
+auto deepen(Model m, bool cubic) -> Result<Model> {
+    const std::vector<std::string> parameter{m.system.parameters[m.which]};
+    return derivatives(m.jacobian, m.system.state)
+        .and_then([&](std::vector<Expr> h) {
+            m.second = std::move(h);
+            return derivatives(m.jacobian, parameter);
+        })
+        .and_then([&](std::vector<Expr> d) {
+            m.mixed = std::move(d);
+            return derivatives(m.by_p, parameter);
+        })
+        .and_then([&](std::vector<Expr> d) {
+            m.by_pp = std::move(d);
+            return cubic ? derivatives(m.second, m.system.state) : Result<std::vector<Expr>>{std::vector<Expr>{}};
+        })
+        .transform([&](std::vector<Expr> t) {
+            m.third = std::move(t);
+            return std::move(m);
+        });
+}
+
+struct Local {
+    Vec residual;    // f, or f - x for a map
+    Mat<double> a;   // df/dx
+    Mat<double> g;   // the Jacobian of the residual: a, or a - I
+    Vec fp;
+};
+
+auto local(const Model& m, const Vec& x, const Vec& p) -> Result<Local> {
+    const Values at = m.bindings(x, p);
+    Local out;
+    return evaluate(m.system.equations, at)
+        .and_then([&](Vec f) {
+            out.residual = std::move(f);
+            return evaluate(m.jacobian, at);
+        })
+        .and_then([&](Vec j) {
+            out.a = Mat<double>(m.n, m.n);
+            out.a.v = std::move(j);
+            return evaluate(m.by_p, at);
+        })
+        .transform([&](Vec fp) {
+            out.fp = std::move(fp);
+            out.g = out.a;
+            if (m.kind == SystemKind::map) {
+                for (std::size_t i = 0; i < m.n; ++i) {
+                    out.residual.at(i) -= x.at(i);
+                    out.g.at(i, i) -= 1.0;
+                }
+            }
+            return std::move(out);
+        });
+}
+
+// --- Normal forms ------------------------------------------------------------------
+
+struct Tensors {
+    std::size_t n;
+    Vec second;
+    Vec third;
+
+    [[nodiscard]] auto b(const CVec& u, const CVec& v) const -> CVec {
+        CVec out(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            for (std::size_t j = 0; j < n; ++j) {
+                for (std::size_t k = 0; k < n; ++k) {
+                    out[i] += second.at((i * n + j) * n + k) * u[j] * v[k];
+                }
+            }
+        }
+        return out;
+    }
+    [[nodiscard]] auto c(const CVec& u, const CVec& v, const CVec& w) const -> CVec {
+        CVec out(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            for (std::size_t j = 0; j < n; ++j) {
+                for (std::size_t k = 0; k < n; ++k) {
+                    for (std::size_t l = 0; l < n; ++l) {
+                        out[i] += third.at(((i * n + j) * n + k) * n + l) * u[j] * v[k] * w[l];
+                    }
+                }
+            }
+        }
+        return out;
+    }
+};
+
+auto sum_of(CVec a, const CVec& b, double factor = 1.0) -> CVec {
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        a[i] += factor * b[i];
+    }
+    return a;
+}
+
+// Solve g h = r - <p, r> q with <p, h> = 0, g singular with null vectors q and p.
+auto bordered(const Mat<double>& g, const CVec& q, const CVec& p, const CVec& r) -> Result<Vec> {
+    const std::size_t n = g.rows;
+    Mat<double> a(n + 1, n + 1);
+    Vec b(n + 1);
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = 0; j < n; ++j) {
+            a.at(i, j) = g.at(i, j);
+        }
+        a.at(i, n) = q[i].real();
+        a.at(n, i) = p[i].real();
+        b.at(i) = r[i].real();
+    }
+    return linear(std::move(a), std::move(b)).transform([n](Vec x) {
+        x.resize(n);
+        return x;
+    });
+}
+
+struct NullPair {
+    CVec q;
+    CVec p;  // <p, q> = 1
+};
+
+auto critical_pair(const Mat<double>& a, Complex value, bool real) -> Result<NullPair> {
+    return eigenvector(a, value).and_then([&](CVec q) {
+        return eigenvector(transposed(a), std::conj(value)).and_then([&, q](CVec p) -> Result<NullPair> {
+            CVec right = real ? realified(q) : q;
+            if (real) {
+                p = realified(p);
+            }
+            const double size = length(right);
+            for (Complex& z : right) {
+                z /= size;
+            }
+            const Complex overlap = dot(p, right);
+            if (!(std::abs(overlap) > 1e-7)) {
+                return make_error<NullPair>(MathError::domain_error);
+            }
+            for (Complex& z : p) {
+                z /= std::conj(overlap);
+            }
+            return NullPair{std::move(right), std::move(p)};
+        });
+    });
+}
+
+auto sign_of_coefficient(double value, double scale) -> int {
+    return std::abs(value) <= 1e-7 * scale ? 0 : (value > 0 ? 1 : -1);
+}
+
+struct Branching {  // at a zero eigenvalue
+    NullPair null;
+    double fold_b;      // <p, f_par>
+    Vec z;              // g z = -f_par
+    double alpha;       // <p, B(q,q)>
+    double beta;        // <p, B(q,z) + g_par q>
+    double gamma;
+    double cubic;       // <p, C(q,q,q) + 3 B(q,h)> / 6
+};
+
+auto branching(const Model& m, const Local& at, const Tensors& t, const Mat<double>& mixed, const Vec& fpp)
+    -> Result<Branching> {
+    return critical_pair(at.g, 0.0, true).and_then([&](NullPair null) {
+        const CVec fp = complex_of(at.fp);
+        const CVec bqq = t.b(null.q, null.q);
+        CVec minus(fp.size());
+        for (std::size_t i = 0; i < fp.size(); ++i) {
+            minus[i] = -fp[i];
+        }
+        return bordered(at.g, null.q, null.p, minus).and_then([&, bqq, null](const Vec& z) {
+            CVec negated = bqq;
+            for (Complex& x : negated) {
+                x = -x;
+            }
+            return bordered(at.g, null.q, null.p, negated).transform([&, z](const Vec& h) {
+                const CVec zc = complex_of(z);
+                Branching out{.null = null, .fold_b = dot(null.p, fp).real(), .z = z};
+                out.alpha = dot(null.p, bqq).real();
+                out.beta = dot(null.p, sum_of(t.b(null.q, zc), times(mixed, null.q))).real();
+                out.gamma = dot(null.p, sum_of(sum_of(t.b(zc, zc), times(mixed, zc), 2.0), complex_of(fpp))).real();
+                out.cubic = m.third.empty() ? 0.0
+                                            : dot(null.p, sum_of(t.c(null.q, null.q, null.q),
+                                                                 t.b(null.q, complex_of(h)), 3.0)).real() / 6.0;
+                return out;
+            });
+        });
+    });
+}
+
+struct Data {
+    Model model;
+    Local at;
+    Tensors tensors;
+    Mat<double> mixed;
+    Vec fpp;
+    CVec values;
+    double scale;  // of the Jacobian
+};
+
+auto gather(const Model& shallow, const Vec& x, const Vec& p) -> Result<Data> {
+    return deepen(shallow, true).and_then([&](Model m) {
+        const Values at = m.bindings(x, p);
+        return local(m, x, p).and_then([&](Local here) {
+            return evaluate(m.second, at).and_then([&](Vec second) {
+                return evaluate(m.third, at).and_then([&](Vec third) {
+                    return evaluate(m.mixed, at).and_then([&](Vec mixed) {
+                        return evaluate(m.by_pp, at).and_then([&](Vec fpp) {
+                            return eigenvalues(here.a).transform([&](CVec values) {
+                                Data d{.model = m, .at = here, .tensors = {m.n, second, third},
+                                       .mixed = Mat<double>(m.n, m.n), .fpp = fpp, .values = values, .scale = 1.0};
+                                d.mixed.v = mixed;
+                                for (const double a : here.a.v) {
+                                    d.scale = std::max(d.scale, std::abs(a));
+                                }
+                                return d;
+                            });
+                        });
+                    });
+                });
+            });
+        });
+    });
+}
+
+auto hopf_form(const Data& d, Complex value) -> Result<NormalForm> {
+    const double omega = std::abs(value.imag());
+    return critical_pair(d.at.a, Complex{0.0, omega}, false).and_then([&](const NullPair& n) {
+        const CVec qc = conjugate(n.q);
+        return linear(shifted(d.at.a, 0.0, 1.0), d.tensors.b(n.q, qc)).and_then([&](const CVec& first) {
+            return linear(shifted(d.at.a, Complex{0.0, 2.0 * omega}, -1.0), d.tensors.b(n.q, n.q))
+                .transform([&](const CVec& second) {
+                    const Complex sum = dot(n.p, d.tensors.c(n.q, n.q, qc)) -
+                                        2.0 * dot(n.p, d.tensors.b(n.q, first)) +
+                                        dot(n.p, d.tensors.b(qc, second));
+                    const double l1 = sum.real() / (2.0 * omega);
+                    return NormalForm{BifurcationType::hopf, l1, 0.0, omega, sign_of_coefficient(l1, d.scale)};
+                });
+        });
+    });
+}
+
+auto flip_form(const Data& d) -> Result<NormalForm> {
+    return critical_pair(d.at.a, -1.0, true).and_then([&](const NullPair& n) {
+        return linear(shifted(d.at.a, 1.0, -1.0), d.tensors.b(n.q, n.q)).transform([&](const CVec& h) {
+            const double c = dot(n.p, sum_of(d.tensors.c(n.q, n.q, n.q), d.tensors.b(n.q, h), 3.0)).real() / 6.0;
+            return NormalForm{BifurcationType::flip, c, 0.0, std::numbers::pi, -sign_of_coefficient(c, d.scale)};
+        });
+    });
+}
+
+auto torus_form(const Data& d, Complex value) -> Result<NormalForm> {
+    const double theta = std::abs(std::arg(value));
+    // The resonances 1:1 to 1:4 have normal forms of their own.
+    for (int k = 1; k <= 4; ++k) {
+        if (std::abs(std::polar(1.0, k * theta) - 1.0) < 1e-4) {
+            return make_error<NormalForm>(MathError::not_implemented);
+        }
+    }
+    const Complex mu = std::polar(1.0, theta);
+    return critical_pair(d.at.a, mu, false).and_then([&](const NullPair& n) {
+        const CVec qc = conjugate(n.q);
+        return linear(shifted(d.at.a, 1.0, -1.0), d.tensors.b(n.q, qc)).and_then([&](const CVec& first) {
+            return linear(shifted(d.at.a, mu * mu, -1.0), d.tensors.b(n.q, n.q))
+                .transform([&](const CVec& second) {
+                    const CVec sum = sum_of(sum_of(d.tensors.c(n.q, n.q, qc), d.tensors.b(n.q, first), 2.0),
+                                            d.tensors.b(qc, second));
+                    const double re = 0.5 * (std::conj(mu) * dot(n.p, sum)).real();
+                    return NormalForm{BifurcationType::neimark_sacker, re, 0.0, theta,
+                                      sign_of_coefficient(re, d.scale)};
+                });
+        });
+    });
+}
+
+// Null vectors of a matrix with a one-dimensional kernel, by bordering it with a generic vector;
+// then the generalized ones: {q0, q1, p0, p1}.
+auto jordan_chain(const Mat<double>& a) -> Result<std::array<CVec, 4>> {
+    const std::size_t n = a.rows;
+    const auto border = [n](const Mat<double>& m) {
+        Mat<double> out(n + 1, n + 1);
+        for (std::size_t i = 0; i < n; ++i) {
+            for (std::size_t j = 0; j < n; ++j) {
+                out.at(i, j) = m.at(i, j);
+            }
+            out.at(i, n) = out.at(n, i) = 1.0 + 0.37 * static_cast<double>(i);
+        }
+        return out;
+    };
+    const auto with_last = [n](const Vec& head, double last) {
+        Vec out = head;
+        out.push_back(last);
+        return out;
+    };
+    const auto solved = [](const Mat<double>& m, Vec rhs) {
+        return linear(m, std::move(rhs)).transform([](Vec x) {
+            x.pop_back();
+            return x;
+        });
+    };
+    const Mat<double> right = border(a);
+    const Mat<double> left = border(transposed(a));
+    const Vec zero(n, 0.0);
+    return solved(right, with_last(zero, 1.0)).and_then([&](Vec q0) {
+        const double size = length(q0);
+        for (double& x : q0) {
+            x /= size;
+        }
+        return solved(right, with_last(q0, 0.0)).and_then([&, q0](const Vec& q1) {
+            return solved(left, with_last(zero, 1.0)).and_then([&, q0, q1](Vec p1) -> Result<std::array<CVec, 4>> {
+                const double overlap = std::inner_product(p1.begin(), p1.end(), q1.begin(), 0.0);
+                if (!(std::abs(overlap) > 1e-8)) {
+                    return make_error<std::array<CVec, 4>>(MathError::domain_error);
+                }
+                for (double& x : p1) {
+                    x /= overlap;
+                }
+                return solved(left, with_last(p1, 0.0)).transform([&](Vec p0) {
+                    const double along = std::inner_product(p0.begin(), p0.end(), q1.begin(), 0.0);
+                    for (std::size_t i = 0; i < n; ++i) {
+                        p0[i] -= along * p1[i];
+                    }
+                    return std::array<CVec, 4>{complex_of(q0), complex_of(q1), complex_of(p0), complex_of(p1)};
+                });
+            });
+        });
+    });
+}
+
+// The double zero: A q0 = 0, A q1 = q0, A^T p1 = 0, A^T p0 = p1, <p_i, q_j> = delta_ij.
+auto takens_form(const Data& d) -> Result<NormalForm> {
+    return jordan_chain(d.at.a).and_then([&](const std::array<CVec, 4>& v) -> Result<NormalForm> {
+        const auto& [q0, q1, p0, p1] = v;
+        const CVec bqq = d.tensors.b(q0, q0);
+        const double first = 0.5 * dot(p1, bqq).real();
+        const double second = dot(p0, bqq).real() + dot(p1, d.tensors.b(q0, q1)).real();
+        return NormalForm{BifurcationType::bogdanov_takens, first, second, 0.0, 0};
+    });
+}
+
+auto classify(const Data& d) -> Result<NormalForm> {
+    const double near = 1e-5 * d.scale;
+    const bool map = d.model.kind == SystemKind::map;
+    std::size_t zeros = 0;
+    for (const Complex& z : d.values) {
+        if (std::abs(map ? z - 1.0 : z) < 30.0 * near) {
+            ++zeros;
+        }
+    }
+    if (!map && zeros == 2) {
+        return takens_form(d);
+    }
+    if (zeros == 1) {
+        return branching(d.model, d.at, d.tensors, d.mixed, d.fpp).transform([&](const Branching& b) {
+            const double scale = 1.0 + length(d.at.fp);
+            if (std::abs(b.fold_b) > 1e-5 * scale) {
+                const double a = 0.5 * b.alpha;
+                if (std::abs(a) > 1e-5 * d.scale) {
+                    return NormalForm{BifurcationType::fold, a, b.fold_b, 0.0, 0};
+                }
+                return NormalForm{BifurcationType::cusp, b.cubic, b.fold_b, 0.0, sign_of_coefficient(b.cubic, d.scale)};
+            }
+            if (std::abs(b.alpha) > 1e-5 * d.scale) {
+                const auto type = b.beta * b.beta - b.alpha * b.gamma > 0.0 ? BifurcationType::transcritical
+                                                                           : BifurcationType::branch_point;
+                return NormalForm{type, b.alpha, b.beta, 0.0, 0};
+            }
+            if (std::abs(b.beta) > 1e-5 * d.scale && sign_of_coefficient(b.cubic, d.scale) != 0) {
+                return NormalForm{BifurcationType::pitchfork, b.cubic, b.beta, 0.0,
+                                  sign_of_coefficient(b.cubic, d.scale)};
+            }
+            return NormalForm{BifurcationType::branch_point, b.alpha, b.beta, 0.0, 0};
+        });
+    }
+    for (const Complex& z : d.values) {
+        if (!map && std::abs(z.real()) < near && z.imag() > 30.0 * near) {
+            return hopf_form(d, z);
+        }
+        if (map && std::abs(z + 1.0) < near) {
+            return flip_form(d);
+        }
+        if (map && std::abs(std::abs(z) - 1.0) < near && z.imag() > near) {
+            return torus_form(d, z);
+        }
+    }
+    return make_error<NormalForm>(MathError::domain_error);
+}
+
+auto normal_form(const Model& m, const Vec& x, const Vec& p) -> Result<NormalForm> {
+    return gather(m, x, p).and_then([&](const Data& d) -> Result<NormalForm> {
+        if (length(d.at.residual) > 1e-6 * (1.0 + length(x)) * d.scale) {
+            return make_error<NormalForm>(MathError::domain_error);
+        }
+        return classify(d);
+    });
+}
+
+// --- Continuation ------------------------------------------------------------------
+
+struct State {
+    Vec x;
+    Vec p;
+};
+
+auto joined(const Vec& x, double parameter) -> Vec {
+    Vec u = x;
+    u.push_back(parameter);
+    return u;
+}
+auto split(const Vec& u, const Vec& parameters, std::size_t which) -> State {
+    State s{Vec(u.begin(), std::prev(u.end())), parameters};
+    s.p.at(which) = u.back();
+    return s;
+}
+
+// Newton's method on residual(x, p) = 0 together with normal . (u - anchor) = 0, u = (x, p_which).
+auto correct(const Model& m, const Vec& parameters, const Vec& anchor, const Vec& normal) -> Result<Vec> {
+    Vec u = anchor;
+    const std::size_t n = m.n;
+    for (int iteration = 0; iteration < 20; ++iteration) {
+        const State s = split(u, parameters, m.which);
+        const auto here = local(m, s.x, s.p);
+        if (!here) {
+            return make_error<Vec>(here.error());
+        }
+        Mat<double> j(n + 1, n + 1);
+        Vec r(n + 1);
+        double off = 0.0;
+        for (std::size_t i = 0; i <= n; ++i) {
+            off += normal.at(i) * (u.at(i) - anchor.at(i));
+            j.at(n, i) = normal.at(i);
+        }
+        for (std::size_t i = 0; i < n; ++i) {
+            for (std::size_t k = 0; k < n; ++k) {
+                j.at(i, k) = here->g.at(i, k);
+            }
+            j.at(i, n) = here->fp.at(i);
+            r.at(i) = -here->residual.at(i);
+        }
+        r.at(n) = -off;
+        const auto step = linear(std::move(j), std::move(r));
+        if (!step) {
+            // At a branch point the matrix is singular; a zero residual is still a solution.
+            return length(here->residual) < 1e-10 ? Result<Vec>{u} : make_error<Vec>(step.error());
+        }
+        std::ranges::transform(u, *step, u.begin(), std::plus{});
+        if (length(*step) <= 1e-10 * (1.0 + length(u))) {
+            return u;
+        }
+        if (!(length(u) < 1e12)) {
+            break;
+        }
+    }
+    return make_error<Vec>(MathError::not_converged);
+}
+
+struct Sample {
+    Vec u;
+    Vec tangent;
+    CVec values;
+    double det_bordered;  // sign
+    std::array<double, 4> test;  // fold, branch, hopf or torus, flip
+};
+
+auto pair_product(const CVec& values, bool map) -> double {
+    Complex product{1.0, 0.0};
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        for (std::size_t j = i + 1; j < values.size(); ++j) {
+            const Complex factor = map ? values[i] * values[j] - 1.0 : values[i] + values[j];
+            product *= factor / (1.0 + std::abs(factor));
+        }
+    }
+    return product.real();
+}
+
+auto sample(const Model& m, const Vec& parameters, const Vec& u, const Vec& orientation) -> Result<Sample> {
+    const State s = split(u, parameters, m.which);
+    const std::size_t n = m.n;
+    return local(m, s.x, s.p).and_then([&](const Local& here) {
+        Mat<double> j(n + 1, n + 1);
+        Vec rhs(n + 1, 0.0);
+        rhs.at(n) = 1.0;
+        for (std::size_t i = 0; i < n; ++i) {
+            for (std::size_t k = 0; k < n; ++k) {
+                j.at(i, k) = here.g.at(i, k);
+            }
+            j.at(i, n) = here.fp.at(i);
+        }
+        for (std::size_t i = 0; i <= n; ++i) {
+            j.at(n, i) = orientation.at(i);
+        }
+        return gauss(j, rhs).and_then([&](Solution<double> solved) {
+            const double size = length(solved.x);
+            for (double& x : solved.x) {
+                x /= size;
+            }
+            Mat<double> bordered_matrix = j;
+            for (std::size_t i = 0; i <= n; ++i) {
+                bordered_matrix.at(n, i) = solved.x.at(i);
+            }
+            return gauss(bordered_matrix, rhs).and_then([&](const Solution<double>& det) {
+                return eigenvalues(here.a).transform([&](CVec values) {
+                    double flip = 1.0;
+                    for (const Complex& z : values) {
+                        flip *= z.imag() == 0.0 && z.real() < -1.0 ? -1.0 : 1.0;
+                    }
+                    const bool map = m.kind == SystemKind::map;
+                    Sample out{u, solved.x, values, det.phase,
+                               {solved.x.back(), det.phase, n >= 2 ? pair_product(values, map) : 1.0,
+                                map ? flip : 1.0}};
+                    return out;
+                });
+            });
+        });
+    });
+}
+
+auto stable_values(const CVec& values, bool map) -> bool {
+    return std::ranges::all_of(values, [map](Complex z) { return map ? std::abs(z) < 1.0 : z.real() < 0.0; });
+}
+
+// The point where test function `index` vanishes between `from` and its successor at arclength h.
+auto locate(const Model& m, const Vec& parameters, const Sample& from, const Sample& to, std::size_t index)
+    -> std::optional<Vec> {
+    double low = 0.0;
+    double high = 1.0;
+    Vec best = from.u;
+    const Vec chord = [&] {
+        Vec d = to.u;
+        std::ranges::transform(d, from.u, d.begin(), std::minus{});
+        return d;
+    }();
+    const double size = length(chord);
+    if (!(size > 0.0)) {
+        return std::nullopt;
+    }
+    Vec normal = chord;
+    for (double& x : normal) {
+        x /= size;
+    }
+    for (int iteration = 0; iteration < 48; ++iteration) {
+        const double middle = 0.5 * (low + high);
+        Vec guess = from.u;
+        for (std::size_t i = 0; i < guess.size(); ++i) {
+            guess[i] += middle * chord[i];
+        }
+        const auto u = correct(m, parameters, guess, normal);
+        if (!u) {
+            break;
+        }
+        const auto here = sample(m, parameters, *u, from.tangent);
+        if (!here) {
+            break;  // exactly on the singular point
+        }
+        best = *u;
+        if ((here->test.at(index) > 0.0) == (from.test.at(index) > 0.0)) {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    return best;
+}
+
+auto valid(const ContinuationOptions& o) -> bool {
+    return o.step > 0.0 && o.min_step > 0.0 && o.max_step >= o.min_step && std::isfinite(o.max_step) &&
+           o.max_points >= 1 && o.max_points <= 100'000 && o.parameter_low <= o.parameter_high &&
+           (o.direction == 1 || o.direction == -1);
+}
+
+auto all_finite(std::span<const double> v) -> bool {
+    return std::ranges::all_of(v, [](double x) { return std::isfinite(x); });
+}
+
+}  // namespace
+
+auto to_string(BifurcationType type) -> std::string_view {
+    switch (type) {
+        case BifurcationType::fold: return "fold";
+        case BifurcationType::transcritical: return "transcritical";
+        case BifurcationType::pitchfork: return "pitchfork";
+        case BifurcationType::branch_point: return "branch point";
+        case BifurcationType::hopf: return "Hopf";
+        case BifurcationType::flip: return "flip";
+        case BifurcationType::neimark_sacker: return "Neimark-Sacker";
+        case BifurcationType::cusp: return "cusp";
+        case BifurcationType::bogdanov_takens: return "Bogdanov-Takens";
+    }
+    return "unknown";
+}
+
+auto analyze_bifurcation(const SymbolicSystem& system, std::span<const double> x,
+                         std::span<const double> parameters, std::size_t which, SystemKind kind)
+    -> Result<NormalForm> {
+    if (!all_finite(x) || !all_finite(parameters)) {
+        return make_error<NormalForm>(MathError::domain_error);
+    }
+    return build(system, which, kind, x.size(), parameters.size()).and_then([&](const Model& m) {
+        return normal_form(m, Vec(x.begin(), x.end()), Vec(parameters.begin(), parameters.end()));
+    });
+}
+
+auto continue_equilibria(const SymbolicSystem& system, std::span<const double> x0,
+                         std::span<const double> parameters, std::size_t which,
+                         const ContinuationOptions& options) -> Result<ContinuationBranch> {
+    using Out = ContinuationBranch;
+    if (!all_finite(x0) || !all_finite(parameters) || !valid(options)) {
+        return make_error<Out>(MathError::domain_error);
+    }
+    return build(system, which, options.kind, x0.size(), parameters.size()).and_then([&](const Model& m) -> Result<Out> {
+        const std::size_t n = m.n;
+        const bool map = options.kind == SystemKind::map;
+        const Vec base(parameters.begin(), parameters.end());
+        Vec along(n + 1, 0.0);
+        along.back() = static_cast<double>(options.direction);
+        const Vec start = joined(Vec(x0.begin(), x0.end()), base[which]);
+        return correct(m, base, start, along).and_then([&](const Vec& u) {
+            return sample(m, base, u, along).or_else([&](MathError) {
+                Vec other(n + 1, 0.0);  // the start is a fold: orient along the first state
+                other.front() = 1.0;
+                return sample(m, base, u, other);
+            });
+        }).and_then([&](const Sample& start_sample) -> Result<Out> {
+            const auto point = [&](const Sample& s) {
+                return BranchPoint{Vec(s.u.begin(), std::prev(s.u.end())), s.u.back(), s.values, stable_values(s.values, map)};
+            };
+            Out out{{point(start_sample)}, {}, ContinuationStop::max_points};
+            Sample current = start_sample;
+            double step = std::min(options.step, options.max_step);
+            while (out.points.size() < options.max_points) {
+                const double slope = current.tangent.back();
+                const double reach = options.arclength ? step : step / std::max(std::abs(slope), 1e-300);
+                Vec guess = current.u;
+                for (std::size_t i = 0; i <= n; ++i) {
+                    guess[i] += reach * current.tangent[i];
+                }
+                Vec normal = current.tangent;
+                if (!options.arclength) {
+                    std::ranges::fill(normal, 0.0);
+                    normal.back() = 1.0;
+                }
+                std::optional<Sample> next;
+                if (std::isfinite(reach) && reach < 1e3 * step) {
+                    const auto u = correct(m, base, guess, normal);
+                    if (u) {
+                        Vec moved = *u;
+                        std::ranges::transform(moved, guess, moved.begin(), std::minus{});
+                        if (auto s = sample(m, base, *u, current.tangent);
+                            s && length(moved) <= 0.5 * reach &&
+                            std::inner_product(s->tangent.begin(), s->tangent.end(), current.tangent.begin(), 0.0) > 0.9) {
+                            next = std::move(*s);
+                        }
+                    }
+                }
+                if (!next) {
+                    step *= 0.5;
+                    if (step < options.min_step) {
+                        out.stop = ContinuationStop::step_failed;
+                        break;
+                    }
+                    continue;
+                }
+                const double parameter = next->u.back();
+                if (parameter < options.parameter_low || parameter > options.parameter_high) {
+                    out.stop = ContinuationStop::left_range;
+                    break;
+                }
+                const auto changed = [&](std::size_t k) { return (current.test.at(k) > 0.0) != (next->test.at(k) > 0.0); };
+                for (std::size_t k = 0; k < 4; ++k) {
+                    // On the side branch of a pitchfork the parameter turns where the branches cross.
+                    if (!changed(k) || (k == 0 && changed(1))) {
+                        continue;
+                    }
+                    const auto u = locate(m, base, current, *next, k);
+                    if (!u) {
+                        continue;
+                    }
+                    const State s = split(*u, base, which);
+                    const auto form = normal_form(m, s.x, s.p);
+                    if (form) {
+                        out.bifurcations.push_back({*form, s.x, s.p[which]});
+                    } else if (k != 2 || form.error() == MathError::not_implemented) {
+                        // Located, but with no coefficients: a neutral saddle is the one false alarm.
+                        constexpr std::array kinds{BifurcationType::fold, BifurcationType::branch_point,
+                                                   BifurcationType::neimark_sacker, BifurcationType::flip};
+                        out.bifurcations.push_back({{kinds.at(k), 0.0, 0.0, 0.0, 0}, s.x, s.p[which]});
+                    }
+                }
+                current = std::move(*next);
+                out.points.push_back(point(current));
+                step = std::min(options.max_step, step * 1.3);
+            }
+            return out;
+        });
+    });
+}
+
+auto switch_branch(const SymbolicSystem& system, std::span<const double> x,
+                   std::span<const double> parameters, std::size_t which, double distance,
+                   SystemKind kind) -> Result<std::vector<SwitchedPoint>> {
+    using Out = std::vector<SwitchedPoint>;
+    if (!all_finite(x) || !all_finite(parameters) || !(distance > 0.0) || !std::isfinite(distance)) {
+        return make_error<Out>(MathError::domain_error);
+    }
+    const Vec state(x.begin(), x.end());
+    const Vec base(parameters.begin(), parameters.end());
+    return build(system, which, kind, x.size(), parameters.size()).and_then([&](const Model& shallow) {
+        return gather(shallow, state, base).and_then([&](const Data& d) {
+            return branching(d.model, d.at, d.tensors, d.mixed, d.fpp).and_then([&](const Branching& b) -> Result<Out> {
+                const double tiny = 1e-5 * d.scale;
+                if (std::abs(b.fold_b) > 1e-5 * (1.0 + length(d.at.fp)) || length(d.at.residual) > 1e-6 * d.scale) {
+                    return make_error<Out>(MathError::domain_error);
+                }
+                // The roots (s, mu) of alpha s^2 + 2 beta s mu + gamma mu^2 = 0.
+                std::vector<std::pair<double, double>> roots;
+                if (std::abs(b.alpha) <= tiny) {
+                    roots = {{1.0, 0.0}, {-b.gamma, 2.0 * b.beta}};
+                } else {
+                    const double disc = b.beta * b.beta - b.alpha * b.gamma;
+                    if (!(disc > 0.0)) {
+                        return make_error<Out>(MathError::domain_error);
+                    }
+                    roots = {{(-b.beta + std::sqrt(disc)) / b.alpha, 1.0}, {(-b.beta - std::sqrt(disc)) / b.alpha, 1.0}};
+                }
+                Vec best;
+                for (const auto& [s, mu] : roots) {
+                    Vec direction(d.model.n + 1);
+                    for (std::size_t i = 0; i < d.model.n; ++i) {
+                        direction[i] = mu * b.z[i] + s * b.null.q[i].real();
+                    }
+                    direction.back() = mu;
+                    const double size = length(direction);
+                    if (!(size > 0.0)) {
+                        continue;
+                    }
+                    for (double& v : direction) {
+                        v /= size;
+                    }
+                    if (best.empty() || std::abs(direction.back()) < std::abs(best.back())) {
+                        best = std::move(direction);
+                    }
+                }
+                if (best.empty()) {
+                    return make_error<Out>(MathError::domain_error);
+                }
+                const Vec origin = joined(state, base[which]);
+                Out out;
+                for (const double side : {1.0, -1.0}) {
+                    Vec guess = origin;
+                    for (std::size_t i = 0; i < guess.size(); ++i) {
+                        guess[i] += side * distance * best[i];
+                    }
+                    const auto u = correct(d.model, base, guess, best);
+                    if (!u) {
+                        return make_error<Out>(u.error());
+                    }
+                    out.push_back({Vec(u->begin(), std::prev(u->end())), u->back()});
+                }
+                return out;
+            });
+        });
+    });
+}
+
+auto locate_codimension_two(const SymbolicSystem& system, std::span<const double> x,
+                            std::span<const double> parameters, std::size_t first, std::size_t second,
+                            BifurcationType type) -> Result<CodimensionTwo> {
+    using Out = CodimensionTwo;
+    const bool cusp = type == BifurcationType::cusp;
+    if (!all_finite(x) || !all_finite(parameters) || first == second || second >= parameters.size() ||
+        (!cusp && type != BifurcationType::bogdanov_takens) || (!cusp && x.size() < 2)) {
+        return make_error<Out>(MathError::domain_error);
+    }
+    return build(system, first, SystemKind::flow, x.size(), parameters.size())
+                           .and_then([](Model m) { return deepen(std::move(m), true); }).and_then([&](const Model& m) -> Result<Out> {
+        const std::size_t n = m.n;
+        const auto parameters_at = [&](const Vec& u) {
+            Vec p(parameters.begin(), parameters.end());
+            p[first] = u.at(n);
+            p[second] = u.at(n + 1);
+            return p;
+        };
+        const auto determinant = [](const Mat<double>& a) -> double {
+            const auto solved = gauss(a, Vec(a.rows, 0.0));
+            if (!solved) {
+                return 0.0;
+            }
+            double value = solved->phase;
+            Mat<double> work = a;
+            for (std::size_t k = 0; k < a.rows; ++k) {
+                std::size_t best = k;
+                for (std::size_t i = k + 1; i < a.rows; ++i) {
+                    best = std::abs(work.at(i, k)) > std::abs(work.at(best, k)) ? i : best;
+                }
+                for (std::size_t j = 0; j < a.rows; ++j) {
+                    std::swap(work.at(k, j), work.at(best, j));
+                }
+                value *= std::abs(work.at(k, k));
+                for (std::size_t i = k + 1; i < a.rows; ++i) {
+                    const double factor = work.at(i, k) / work.at(k, k);
+                    for (std::size_t j = k; j < a.rows; ++j) {
+                        work.at(i, j) -= factor * work.at(k, j);
+                    }
+                }
+            }
+            return value;
+        };
+        const auto equations = [&](const Vec& u) -> Result<Vec> {
+            const Vec state(u.begin(), u.begin() + static_cast<std::ptrdiff_t>(n));
+            const Vec p = parameters_at(u);
+            const Values at = m.bindings(state, p);
+            return local(m, state, p).and_then([&](const Local& here) -> Result<Vec> {
+                Vec out = here.residual;
+                out.push_back(determinant(here.a));
+                if (!cusp) {
+                    // The sum of the principal minors of order n - 1.
+                    double minors = 0.0;
+                    for (std::size_t skip = 0; skip < n; ++skip) {
+                        Mat<double> minor(n - 1, n - 1);
+                        for (std::size_t i = 0; i + 1 < n; ++i) {
+                            for (std::size_t j = 0; j + 1 < n; ++j) {
+                                minor.at(i, j) = here.a.at(i < skip ? i : i + 1, j < skip ? j : j + 1);
+                            }
+                        }
+                        minors += determinant(minor);
+                    }
+                    out.push_back(minors);
+                    return out;
+                }
+                return evaluate(m.second, at).and_then([&](const Vec& second_derivatives) {
+                    return critical_pair(here.a, 0.0, true).transform([&](const NullPair& null) {
+                        const Tensors t{n, second_derivatives, {}};
+                        out.push_back(0.5 * dot(null.p, t.b(null.q, null.q)).real());
+                        return out;
+                    });
+                });
+            });
+        };
+        Vec u(x.begin(), x.end());
+        u.push_back(parameters[first]);
+        u.push_back(parameters[second]);
+        bool converged = false;
+        for (int iteration = 0; iteration < 40 && !converged; ++iteration) {
+            const auto value = equations(u);
+            if (!value) {
+                return make_error<Out>(value.error());
+            }
+            Mat<double> jacobian(n + 2, n + 2);
+            for (std::size_t j = 0; j < n + 2; ++j) {
+                const double h = 6e-6 * (1.0 + std::abs(u[j]));
+                Vec high = u;
+                Vec low = u;
+                high[j] += h;
+                low[j] -= h;
+                const auto a = equations(high);
+                const auto b = equations(low);
+                if (!a || !b) {
+                    return make_error<Out>(!a ? a.error() : b.error());
+                }
+                for (std::size_t i = 0; i < n + 2; ++i) {
+                    jacobian.at(i, j) = (a->at(i) - b->at(i)) / (high[j] - low[j]);
+                }
+            }
+            const auto step = linear(std::move(jacobian), *value);
+            if (!step) {
+                return make_error<Out>(step.error());
+            }
+            std::ranges::transform(u, *step, u.begin(), std::minus{});
+            converged = length(*step) <= 1e-9 * (1.0 + length(u));
+            if (!(length(u) < 1e9)) {
+                break;
+            }
+        }
+        if (!converged) {
+            return make_error<Out>(MathError::not_converged);
+        }
+        const Vec state(u.begin(), u.begin() + static_cast<std::ptrdiff_t>(n));
+        const Vec p = parameters_at(u);
+        return gather(m, state, p).and_then([&](const Data& d) -> Result<Out> {
+            const auto form = cusp ? branching(d.model, d.at, d.tensors, d.mixed, d.fpp).transform([&](const Branching& b) {
+                                         return NormalForm{BifurcationType::cusp, b.cubic, b.fold_b, 0.0,
+                                                           sign_of_coefficient(b.cubic, d.scale)};
+                                     })
+                                   : takens_form(d);
+            return form.transform([&](const NormalForm& f) { return Out{f, state, p}; });
+        });
+    });
+}
+
+// --- Periodic orbits -------------------------------------------------------------
+
+namespace {
+
+// The field and its Jacobian at fixed parameters.
+auto compiled(const Model& m, const Vec& p) -> std::pair<OdeRhs, OdeJacobian> {
+    const auto shared = std::make_shared<const Model>(m);
+    const auto values = std::make_shared<Values>(m.bindings(Vec(m.n, 0.0), p));
+    const auto at = [shared, values](std::span<const double> y, const std::vector<Expr>& expressions,
+                                     std::span<double> out) -> Result<void> {
+        for (std::size_t i = 0; i < shared->n; ++i) {
+            if (!(std::abs(y[i]) < kEscape)) {
+                return make_error<void>(MathError::overflow);
+            }
+            (*values)[shared->system.state[i]] = y[i];
+        }
+        return evaluate(expressions, *values).transform([out](const Vec& v) { std::ranges::copy(v, out.begin()); });
+    };
+    return {[shared, at](double, std::span<const double> y, std::span<double> out) {
+                return at(y, shared->system.equations, out);
+            },
+            [shared, at](double, std::span<const double> y, std::span<double> out) {
+                return at(y, shared->jacobian, out);
+            }};
+}
+
+struct Flowed {
+    Vec end;
+    Mat<double> monodromy;
+};
+
+auto flow_of(const Model& m, const Vec& p, const Vec& x, double period) -> Result<Flowed> {
+    const std::size_t n = m.n;
+    const auto [rhs, jacobian] = compiled(m, p);
+    Vec y0 = x;
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = 0; j < n; ++j) {
+            y0.push_back(i == j ? 1.0 : 0.0);
+        }
+    }
+    Vec j(n * n);
+    const OdeRhs augmented = [&, rhs, jacobian](double t, std::span<const double> y,
+                                                std::span<double> d) -> Result<void> {
+        return rhs(t, y.first(n), d.first(n))
+            .and_then([&] { return jacobian(t, y.first(n), j); })
+            .transform([&] {
+                for (std::size_t i = 0; i < n; ++i) {
+                    auto out = d.subspan(n + i * n, n);
+                    std::ranges::fill(out, 0.0);
+                    for (std::size_t k = 0; k < n; ++k) {
+                        const double jik = std::span<const double>{j}.subspan(i * n).subspan(k).front();
+                        std::ranges::transform(out, y.subspan(n + k * n, n), out.begin(),
+                                               [jik](double s, double v) { return s + jik * v; });
+                    }
+                }
+            });
+    };
+    const OdeOptions options{.method = OdeMethod::dop853, .relative = 1e-11, .absolute = 1e-13, .max_steps = kOrbitSteps};
+    return solve_ivp(augmented, 0.0, y0, period, options).and_then([n](const OdeSolution& solution) -> Result<Flowed> {
+        const auto end = solution.final_state();
+        if (!all_finite(end)) {
+            return make_error<Flowed>(MathError::overflow);
+        }
+        Flowed out{Vec(end.begin(), end.begin() + static_cast<std::ptrdiff_t>(n)), Mat<double>(n, n)};
+        out.monodromy.v.assign(end.begin() + static_cast<std::ptrdiff_t>(n), end.end());
+        return out;
+    });
+}
+
+struct OrbitSample {
+    Vec u;  // point, period, parameter
+    Vec tangent;
+    CVec multipliers;
+    Vec slope;  // f at the point, the phase condition
+};
+
+struct Shooting {
+    const Model& m;
+    const Vec& base;
+
+    [[nodiscard]] auto parameters(double value) const -> Vec {
+        Vec p = base;
+        p[m.which] = value;
+        return p;
+    }
+    // The residual's derivative, n + 1 rows by n + 2, with the residual in `residual`.
+    [[nodiscard]] auto derivative(const Vec& u, const Vec& phase_point, const Vec& phase, Vec& residual,
+                                  Mat<double>& monodromy) const -> Result<Mat<double>> {
+        const std::size_t n = m.n;
+        const Vec x(u.begin(), u.begin() + static_cast<std::ptrdiff_t>(n));
+        const double period = u[n];
+        const std::size_t last = n + 1;
+        const double parameter = u[last];
+        if (!(period > 0.0) || !all_finite(u)) {
+            return make_error<Mat<double>>(MathError::not_converged);
+        }
+        const double h = 1e-6 * (1.0 + std::abs(parameter));
+        const auto run = [&](double value) { return flow_of(m, parameters(value), x, period); };
+        return run(parameter).and_then([&](const Flowed& here) {
+            return run(parameter + h).and_then([&](const Flowed& high) {
+                return run(parameter - h).and_then([&](const Flowed& low) {
+                    Vec end_slope(n);
+                    return compiled(m, parameters(parameter)).first(0.0, here.end, end_slope).transform([&] {
+                        Mat<double> j(n + 2, n + 2);  // the last row is left for the caller
+                        residual.assign(n + 2, 0.0);
+                        monodromy = here.monodromy;
+                        for (std::size_t i = 0; i < n; ++i) {
+                            for (std::size_t k = 0; k < n; ++k) {
+                                j.at(i, k) = monodromy.at(i, k) - (i == k ? 1.0 : 0.0);
+                            }
+                            j.at(i, n) = end_slope[i];
+                            j.at(i, n + 1) = (high.end[i] - low.end[i]) / (2.0 * h);
+                            residual[i] = here.end[i] - x[i];
+                            j.at(n, i) = phase[i];
+                            residual[n] += phase[i] * (x[i] - phase_point[i]);
+                        }
+                        return j;
+                    });
+                });
+            });
+        });
+    }
+
+    // Newton with the extra equation normal . (u - anchor) = 0, then the tangent and multipliers.
+    [[nodiscard]] auto correct(const Vec& anchor, const Vec& normal, const Vec& phase_point, const Vec& phase,
+                               const Vec& orientation) const -> Result<OrbitSample> {
+        const std::size_t n = m.n;
+        Vec u = anchor;
+        double previous = std::numeric_limits<double>::infinity();
+        for (int iteration = 0; iteration < 8; ++iteration) {
+            Vec residual;
+            Mat<double> monodromy;
+            auto j = derivative(u, phase_point, phase, residual, monodromy);
+            if (!j) {
+                return make_error<OrbitSample>(j.error());
+            }
+            for (std::size_t i = 0; i < n + 2; ++i) {
+                const std::size_t last = n + 1;
+                j->at(last, i) = normal[i];
+                residual[last] += normal[i] * (u[i] - anchor[i]);
+            }
+            if (length(residual) <= 1e-8 * (1.0 + length(u))) {
+                return finish(u, *j, monodromy, orientation);
+            }
+            // A guess Newton cannot use costs three integrations an iteration: give it up early.
+            const double size = length(residual);
+            if (iteration > 1 && size > 0.5 * previous) {
+                break;
+            }
+            previous = size;
+            const auto step = linear(*j, residual);
+            if (!step) {
+                return make_error<OrbitSample>(step.error());
+            }
+            std::ranges::transform(u, *step, u.begin(), std::minus{});
+        }
+        return make_error<OrbitSample>(MathError::not_converged);
+    }
+
+    [[nodiscard]] auto finish(const Vec& u, Mat<double> j, const Mat<double>& monodromy,
+                              const Vec& orientation) const -> Result<OrbitSample> {
+        const std::size_t n = m.n;
+        const std::size_t last = n + 1;
+        Vec rhs(n + 2, 0.0);
+        rhs[last] = 1.0;
+        for (std::size_t i = 0; i < n + 2; ++i) {
+            j.at(last, i) = orientation[i];
+        }
+        return linear(std::move(j), std::move(rhs)).and_then([&](Vec tangent) {
+            const double size = length(tangent);
+            for (double& v : tangent) {
+                v /= size;
+            }
+            return eigenvalues(monodromy).and_then([&](CVec values) {
+                const auto trivial = std::ranges::min_element(values, {}, [](Complex z) { return std::abs(z - 1.0); });
+                values.erase(trivial);
+                Vec slope(n);
+                const Vec x(u.begin(), u.begin() + static_cast<std::ptrdiff_t>(n));
+                return compiled(m, parameters(u.back())).first(0.0, x, slope).transform([&] {
+                    const double speed = length(slope);
+                    for (double& v : slope) {
+                        v /= speed;
+                    }
+                    return OrbitSample{u, tangent, values, slope};
+                });
+            });
+        });
+    }
+};
+
+// Fold, flip, torus, and a real multiplier crossing 1.
+auto orbit_tests(const OrbitSample& s) -> std::array<int, 4> {
+    int below = 0;
+    int above = 0;
+    int torus = 0;
+    for (const Complex& z : s.multipliers) {
+        below += z.imag() == 0.0 && z.real() < -1.0 ? 1 : 0;
+        above += z.imag() == 0.0 && z.real() > 1.0 ? 1 : 0;
+        torus += z.imag() != 0.0 && std::abs(z) > 1.0 ? 1 : 0;
+    }
+    return {s.tangent.back() > 0.0 ? 1 : 0, below % 2, torus, above % 2};
+}
+
+}  // namespace
+
+auto periodic_orbit_from_hopf(const SymbolicSystem& system, std::span<const double> x,
+                              std::span<const double> parameters, std::size_t which, double offset)
+    -> Result<PeriodicOrbit> {
+    using Out = PeriodicOrbit;
+    if (!all_finite(x) || !all_finite(parameters) || !std::isfinite(offset) || offset == 0.0) {
+        return make_error<Out>(MathError::domain_error);
+    }
+    const Vec state(x.begin(), x.end());
+    const Vec base(parameters.begin(), parameters.end());
+    return build(system, which, SystemKind::flow, x.size(), parameters.size()).and_then([&](const Model& m) -> Result<Out> {
+        return normal_form(m, state, base).and_then([&](const NormalForm& form) -> Result<Out> {
+            if (form.type != BifurcationType::hopf || form.criticality == 0) {
+                return make_error<Out>(MathError::domain_error);
+            }
+            Vec p = base;
+            p[which] += offset;
+            Vec along(m.n + 1, 0.0);
+            along.back() = 1.0;
+            return correct(m, p, joined(state, p[which]), along).and_then([&](const Vec& u) {
+                const Vec equilibrium(u.begin(), std::prev(u.end()));
+                return local(m, equilibrium, p).and_then([&](const Local& here) {
+                    return eigenvalues(here.a).and_then([&](const CVec& values) {
+                        const auto pair = std::ranges::min_element(values, {}, [&](Complex z) {
+                            return std::abs(z - Complex{0.0, form.frequency});
+                        });
+                        const double radius = -pair->real() / (form.a * form.frequency);
+                        if (!(radius > 0.0) || !(pair->imag() > 0.0)) {
+                            return make_error<Out>(MathError::domain_error);
+                        }
+                        // The normal form is local: a predicted orbit this large is outside it.
+                    if (!(2.0 * std::sqrt(radius) <= 1.0 + length(equilibrium))) {
+                        return make_error<Out>(MathError::domain_error);
+                    }
+                    const Complex value = *pair;
+                        return eigenvector(here.a, value).and_then([&](const CVec& q) {
+                            Vec guess = equilibrium;
+                            for (std::size_t i = 0; i < m.n; ++i) {
+                                guess[i] += 2.0 * std::sqrt(radius) * q[i].real();
+                            }
+                            const auto [rhs, jacobian] = compiled(m, p);
+                            return find_periodic_orbit(rhs, guess, 2.0 * std::numbers::pi / value.imag(),
+                                                       {.max_newton = 6, .integration = {.max_steps = kOrbitSteps},
+                                                    .jacobian = jacobian});
+                        });
+                    });
+                });
+            });
+        });
+    });
+}
+
+auto continue_periodic_orbits(const SymbolicSystem& system, std::span<const double> point, double period,
+                              std::span<const double> parameters, std::size_t which,
+                              const ContinuationOptions& options) -> Result<OrbitBranch> {
+    using Out = OrbitBranch;
+    if (!all_finite(point) || !all_finite(parameters) || !(period > 0.0) || !std::isfinite(period) ||
+        !valid(options) || options.kind != SystemKind::flow || point.size() < 2) {
+        return make_error<Out>(MathError::domain_error);
+    }
+    return build(system, which, SystemKind::flow, point.size(), parameters.size()).and_then([&](const Model& m) -> Result<Out> {
+        const std::size_t n = m.n;
+        const Vec base(parameters.begin(), parameters.end());
+        const Shooting shooting{m, base};
+        Vec along(n + 2, 0.0);
+        along.back() = static_cast<double>(options.direction);
+        Vec start(point.begin(), point.end());
+        Vec phase(n);
+        return compiled(m, base).first(0.0, start, phase).and_then([&] {
+            const Vec phase_point = start;
+        start.push_back(period);
+        start.push_back(base[which]);
+        Vec fixed(n + 2, 0.0);
+        fixed.back() = 1.0;
+            return shooting.correct(start, fixed, phase_point, phase, along).and_then([&](const OrbitSample& start_sample) -> Result<Out> {
+                const auto orbit_point = [n](const OrbitSample& s) {
+                    return OrbitPoint{Vec(s.u.begin(), s.u.begin() + static_cast<std::ptrdiff_t>(n)), s.u[n], s.u.back(),
+                                      s.multipliers,
+                                      std::ranges::all_of(s.multipliers, [](Complex z) { return std::abs(z) < 1.0; })};
+                };
+                Out out{{orbit_point(start_sample)}, {}, ContinuationStop::max_points};
+                OrbitSample current = start_sample;
+                double step = std::min(options.step, options.max_step);
+                while (out.points.size() < options.max_points) {
+                    const Vec here(current.u.begin(), current.u.begin() + static_cast<std::ptrdiff_t>(n));
+                    const auto at = [&](double distance) {
+                        Vec guess = current.u;
+                        for (std::size_t i = 0; i < n + 2; ++i) {
+                            guess[i] += distance * current.tangent[i];
+                        }
+                        Vec normal = current.tangent;
+                        if (!options.arclength) {
+                            std::ranges::fill(normal, 0.0);
+                            normal.back() = 1.0;
+                        }
+                        return shooting.correct(guess, normal, here, current.slope, current.tangent);
+                    };
+                    const double reach = options.arclength ? step
+                                                           : step / std::max(std::abs(current.tangent.back()), 1e-3);
+                    auto next = at(reach);
+                    const bool accepted = next && std::inner_product(next->tangent.begin(), next->tangent.end(),
+                                                                     current.tangent.begin(), 0.0) > 0.8;
+                    if (!accepted) {
+                        step *= 0.5;
+                        if (step < options.min_step) {
+                            out.stop = ContinuationStop::step_failed;
+                            break;
+                        }
+                        continue;
+                    }
+                    if (next->u.back() < options.parameter_low || next->u.back() > options.parameter_high) {
+                        out.stop = ContinuationStop::left_range;
+                        break;
+                    }
+                    const auto before = orbit_tests(current);
+                    const auto after = orbit_tests(*next);
+                    constexpr std::array kinds{BifurcationType::fold, BifurcationType::flip, BifurcationType::neimark_sacker,
+                                               BifurcationType::branch_point};
+                    for (std::size_t k = 0; k < 4; ++k) {
+                        if (before.at(k) == after.at(k) || (k == 3 && before[0] != after[0])) {
+                            continue;
+                        }
+                        double low = 0.0;
+                        double high = reach;
+                        Vec best = next->u;
+                        for (int iteration = 0; iteration < 14; ++iteration) {
+                            const double middle = 0.5 * (low + high);
+                            const auto s = at(middle);
+                            if (!s) {
+                                break;
+                            }
+                            best = s->u;
+                            (orbit_tests(*s).at(k) == before.at(k) ? low : high) = middle;
+                        }
+                        out.bifurcations.push_back(
+                            {kinds.at(k), Vec(best.begin(), best.begin() + static_cast<std::ptrdiff_t>(n)), best[n], best.back()});
+                    }
+                    current = std::move(*next);
+                    out.points.push_back(orbit_point(current));
+                    step = std::min(options.max_step, step * 1.3);
+                }
+                return out;
+            });
+        });
+    });
+}
+
+}  // namespace nimblecas

@@ -392,7 +392,7 @@ auto main() -> int {
                   const std::span<const double> p{c};
                   auto no_bracket = num::bisection(p, 2.0, 3.0, 1e-12);
                   t.expect(!no_bracket.has_value() &&
-                               no_bracket.error() == MathError::domain_error,
+                               no_bracket == std::unexpected(MathError::domain_error),
                            "bisection without a sign change yields domain_error");
 
                   // Empty coefficient span => domain_error for every solver.
@@ -400,11 +400,11 @@ auto main() -> int {
                   auto be = num::bisection(empty, 0.0, 1.0, 1e-12);
                   auto ne = num::newton(empty, 1.0, 1e-12, 50);
                   auto se = num::secant(empty, 0.0, 1.0, 1e-12, 50);
-                  t.expect(!be.has_value() && be.error() == MathError::domain_error,
+                  t.expect(!be.has_value() && be == std::unexpected(MathError::domain_error),
                            "bisection(empty) yields domain_error");
-                  t.expect(!ne.has_value() && ne.error() == MathError::domain_error,
+                  t.expect(!ne.has_value() && ne == std::unexpected(MathError::domain_error),
                            "newton(empty) yields domain_error");
-                  t.expect(!se.has_value() && se.error() == MathError::domain_error,
+                  t.expect(!se.has_value() && se == std::unexpected(MathError::domain_error),
                            "secant(empty) yields domain_error");
               })
         // ===================================================================

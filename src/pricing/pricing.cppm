@@ -511,8 +511,8 @@ auto normal_transform(std::span<const std::uint64_t> bits, std::span<double> out
 // normal_transform. BIT-IDENTICAL to calling normal_at per index — this is the
 // hot path that lets the Monte Carlo engines feed the vectorised RNG core instead of one draw at
 // a time. `scratch` must be at least out.size(); it holds the raw u64 draws.
-void normal_fill(std::uint64_t key, std::uint64_t base_index, std::span<double> out,
-                 std::span<std::uint64_t> scratch) {
+auto normal_fill(std::uint64_t key, std::uint64_t base_index, std::span<double> out,
+                 std::span<std::uint64_t> scratch) -> void {
     const std::span<std::uint64_t> bits = scratch.first(out.size());
     counter_u64_batch(key, base_index, bits);
     normal_transform(bits, out);

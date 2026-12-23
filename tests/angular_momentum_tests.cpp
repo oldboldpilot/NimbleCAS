@@ -64,11 +64,11 @@ auto small_functions(TestContext& t) -> void {
 auto refusals(TestContext& t) -> void {
     const auto third = Rational::make(1, 3).value();
     is(t, wigner_3j(third, i(1), i(1), i(0), i(0), i(0)), "domain error");
-    t.expect(wigner_3j(i(-1), i(1), i(1), i(0), i(0), i(0)).error() == MathError::domain_error, "j < 0");
-    t.expect(wigner_3j(i(1), i(1), i(1), i(2), i(-1), i(-1)).error() == MathError::domain_error, "m > j");
-    t.expect(wigner_3j(i(1), i(1), i(1), h(1), h(-1), i(0)).error() == MathError::domain_error, "j - m is 1/2");
-    t.expect(wigner_3j(i(201), i(1), i(200), i(0), i(0), i(0)).error() == MathError::overflow, "the limit");
-    t.expect(wigner_9j({i(1)}).error() == MathError::domain_error, "one entry");
+    t.expect(wigner_3j(i(-1), i(1), i(1), i(0), i(0), i(0)) == std::unexpected(MathError::domain_error), "j < 0");
+    t.expect(wigner_3j(i(1), i(1), i(1), i(2), i(-1), i(-1)) == std::unexpected(MathError::domain_error), "m > j");
+    t.expect(wigner_3j(i(1), i(1), i(1), h(1), h(-1), i(0)) == std::unexpected(MathError::domain_error), "j - m is 1/2");
+    t.expect(wigner_3j(i(201), i(1), i(200), i(0), i(0), i(0)) == std::unexpected(MathError::overflow), "the limit");
+    t.expect(wigner_9j({i(1)}) == std::unexpected(MathError::domain_error), "one entry");
     t.expect(!wigner_small_d(i(1), i(0), i(0), std::numeric_limits<double>::infinity()), "angle");
     t.expect(!gaunt(h(1), h(1), i(0), h(1), h(-1), i(0)), "l = 1/2");
     t.expect(!lande_factor(i(1), i(1), i(0), i(1), i(2)), "j = 0");

@@ -43,7 +43,7 @@ auto is_zero(const Element& a) -> bool { return std::ranges::all_of(a, &BigRatio
 auto rings(const Picks& c, i64 shift) -> fuzz::Verdict {
     const auto k = field_of(c);
     if (!k) {
-        return k.error() == MathError::domain_error ? fuzz::skip()
+        return k == std::unexpected(MathError::domain_error) ? fuzz::skip()
                                                     : fuzz::Verdict{"refused a small field"};
     }
     // disc(O) [O : Z[t]]^2 = disc f, computed here from the norm of f'(t).
@@ -170,7 +170,7 @@ auto ideals(const Picks& c, const Picks& x, const Picks& y, const Picks& z) -> f
     }
     const auto factors = k->factor(*inverse);
     if (!factors) {
-        return factors.error() == MathError::not_implemented ? fuzz::skip()
+        return factors == std::unexpected(MathError::not_implemented) ? fuzz::skip()
                                                              : fuzz::Verdict{"factor"};
     }
     Ideal rebuilt = k->unit_ideal();
@@ -237,7 +237,7 @@ auto character(i64 d, i64 n) -> int {
 auto quadratic(i64 m) -> fuzz::Verdict {
     const auto k = Field::quadratic(big(m));
     if (!k) {
-        return k.error() == MathError::domain_error ? fuzz::skip() : fuzz::Verdict{"refused"};
+        return k == std::unexpected(MathError::domain_error) ? fuzz::skip() : fuzz::Verdict{"refused"};
     }
     const i64 d = std::stoll(k->discriminant().to_string());
     // The discriminant is fundamental: m is a square times d or d / 4.

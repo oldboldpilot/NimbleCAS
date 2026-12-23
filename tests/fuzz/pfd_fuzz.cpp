@@ -47,7 +47,7 @@ auto product(const std::vector<std::int64_t>& roots, std::int64_t quadratics, co
 auto square_free(const RationalPoly& f) -> fuzz::Verdict {
     const auto got = square_free_factorization(f);
     if (!got) {
-        return holds(got.error() == MathError::overflow, "unexpected error");
+        return holds(got == std::unexpected(MathError::overflow), "unexpected error");
     }
     BigRationalPoly whole = BigRationalPoly::constant(big(f).leading_coefficient());
     std::vector<BigRationalPoly> seen;
@@ -101,7 +101,7 @@ auto decomposition(const RationalPoly& a, const RationalPoly& b) -> fuzz::Verdic
     const auto towers = square_free_partial_fractions(a, b);
     const auto terms = partial_fractions(a, b);
     if (b.is_zero()) {
-        return holds(!towers && !terms && towers.error() == MathError::division_by_zero,
+        return holds(!towers && !terms && towers == std::unexpected(MathError::division_by_zero),
                      "a zero denominator was accepted");
     }
     if ((!towers && towers.error() != MathError::overflow) ||

@@ -61,7 +61,7 @@ auto main() -> int {
                   const auto g = b.compile(f("gamma", s("x"))).and_then([&](tape::Node n) {
                       return b.derivative(n, *b.named("x"));
                   });
-                  t.expect(!g && g.error() == MathError::not_implemented, "gamma");
+                  t.expect(!g && g == std::unexpected(MathError::not_implemented), "gamma");
               })
         .test("errors and C++",
               [](auto& t) {

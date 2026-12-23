@@ -54,12 +54,12 @@ auto main() -> int {
               [](TestContext& t) {
                   auto rev = integrate([](double x) { return x; }, 1.0, 0.0, 1000, 1);
                   t.expect(!rev.has_value(), "integrate(b<a) fails");
-                  t.expect(rev.error() == nimblecas::MathError::domain_error,
+                  t.expect(rev == std::unexpected(nimblecas::MathError::domain_error),
                            "integrate(b<a) yields domain_error");
 
                   auto zero = integrate([](double x) { return x; }, 0.0, 1.0, 0, 1);
                   t.expect(!zero.has_value(), "integrate(samples==0) fails");
-                  t.expect(zero.error() == nimblecas::MathError::domain_error,
+                  t.expect(zero == std::unexpected(nimblecas::MathError::domain_error),
                            "integrate(samples==0) yields domain_error");
               })
         .test("integrate_is_bit_reproducible_and_partition_independent",
@@ -139,15 +139,15 @@ auto main() -> int {
                       }
                   }
                   auto bad = integrate_parallel([](double x) { return x; }, 1.0, 0.0, 10, 1);
-                  t.expect(!bad.has_value() && bad.error() == nimblecas::MathError::domain_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(nimblecas::MathError::domain_error),
                            "integrate_parallel(b < a) yields domain_error");
                   const double nan = std::numeric_limits<double>::quiet_NaN();
                   for (const auto& [lo, hi] : {std::pair{nan, 1.0}, std::pair{0.0, nan}}) {
                       auto rs = integrate([](double x) { return x; }, lo, hi, 10, 1);
                       auto rp = integrate_parallel([](double x) { return x; }, lo, hi, 10, 1);
-                      t.expect(!rs.has_value() && rs.error() == nimblecas::MathError::domain_error &&
+                      t.expect(!rs.has_value() && rs == std::unexpected(nimblecas::MathError::domain_error) &&
                                    !rp.has_value() &&
-                                   rp.error() == nimblecas::MathError::domain_error,
+                                   rp == std::unexpected(nimblecas::MathError::domain_error),
                                "a NaN bound yields domain_error, not a NaN estimate");
                   }
                   // A single sample is one partial block. (The block-count wrap near UINT64_MAX
@@ -156,7 +156,7 @@ auto main() -> int {
                   auto one = integrate_parallel([](double) { return 2.0; }, 0.0, 1.0, 1, 3);
                   t.expect(one.has_value() && *one == 2.0, "one sample is one partial block");
                   auto zero = integrate_parallel([](double x) { return x; }, 0.0, 1.0, 0, 1);
-                  t.expect(!zero.has_value() && zero.error() == nimblecas::MathError::domain_error,
+                  t.expect(!zero.has_value() && zero == std::unexpected(nimblecas::MathError::domain_error),
                            "integrate_parallel(samples == 0) yields domain_error");
                   auto conv = integrate_parallel([](double x) { return x * x; }, 0.0, 1.0,
                                                  400000, 20260703);
@@ -241,7 +241,7 @@ auto main() -> int {
                   t.expect(r.has_value() && *r == expected,
                            "estimate_pi matches a hand count over counters 2i, 2i+1");
                   auto over = estimate_pi_parallel((std::uint64_t{1} << 63U) + 1, 1);
-                  t.expect(!over.has_value() && over.error() == nimblecas::MathError::domain_error,
+                  t.expect(!over.has_value() && over == std::unexpected(nimblecas::MathError::domain_error),
                            "estimate_pi beyond 2^63 samples is a domain_error, not a wrapped replay");
               })
         .test("guards_reject_empty_functions_and_non_finite_input",
@@ -251,24 +251,24 @@ auto main() -> int {
                   const double inf = std::numeric_limits<double>::infinity();
                   const double nan = std::numeric_limits<double>::quiet_NaN();
                   auto e1 = integrate_parallel(empty, 0.0, 1.0, 10, 1);
-                  t.expect(!e1 && e1.error() == MathError::domain_error,
+                  t.expect(!e1 && e1 == std::unexpected(MathError::domain_error),
                            "integrate_parallel(empty f) is a domain_error, not a throw");
                   auto e2 = rejection_sample(empty, 0.0, 1.0, 1.0, 1, 1, 1);
-                  t.expect(!e2 && e2.error() == MathError::domain_error,
+                  t.expect(!e2 && e2 == std::unexpected(MathError::domain_error),
                            "rejection_sample(empty pdf) is a domain_error, not a throw");
                   auto i1 = integrate([](double) { return 1.0; }, inf, inf, 10, 1);
-                  t.expect(!i1 && i1.error() == MathError::domain_error,
+                  t.expect(!i1 && i1 == std::unexpected(MathError::domain_error),
                            "integrate over [inf, inf] is a domain_error, not NaN");
                   auto i2 = integrate_parallel([](double) { return 1.0; }, -1e308, 1e308, 10, 1);
-                  t.expect(!i2 && i2.error() == MathError::overflow,
+                  t.expect(!i2 && i2 == std::unexpected(MathError::overflow),
                            "integrate over [-1e308, 1e308] reports overflow of b - a");
                   auto eq = integrate_parallel([](double) { return 5.0; }, 2.0, 2.0, 10, 1);
                   t.expect(eq.has_value() && *eq == 0.0, "b == a integrates to 0");
                   auto r1 = rejection_sample([](double) { return 1.0; }, nan, 1.0, 1.0, 4, 1, 10);
-                  t.expect(!r1 && r1.error() == MathError::domain_error,
+                  t.expect(!r1 && r1 == std::unexpected(MathError::domain_error),
                            "rejection_sample with a NaN bound is a domain_error");
                   auto r2 = rejection_sample([](double x) { return x; }, 0.0, 1.0, nan, 4, 1, 10);
-                  t.expect(!r2 && r2.error() == MathError::domain_error,
+                  t.expect(!r2 && r2 == std::unexpected(MathError::domain_error),
                            "rejection_sample with a NaN ceiling is a domain_error");
                   // Huge want, small trial budget, nothing accepted: an empty success, and no
                   // up-front reserve of `want`.
@@ -289,7 +289,7 @@ auto main() -> int {
                                std::format("estimate_pi_parallel == estimate_pi (n={})", n));
                   }
                   auto zero = estimate_pi_parallel(0, 1);
-                  t.expect(!zero.has_value() && zero.error() == nimblecas::MathError::domain_error,
+                  t.expect(!zero.has_value() && zero == std::unexpected(nimblecas::MathError::domain_error),
                            "estimate_pi_parallel(0) yields domain_error");
                   auto big = estimate_pi_parallel(2000000, 99);
                   t.expect(big.has_value() && std::abs(*big - std::numbers::pi) < 0.01,
@@ -306,7 +306,7 @@ auto main() -> int {
 
                   auto zero = estimate_pi(0, 1);
                   t.expect(!zero.has_value(), "estimate_pi(samples==0) fails");
-                  t.expect(zero.error() == nimblecas::MathError::domain_error,
+                  t.expect(zero == std::unexpected(nimblecas::MathError::domain_error),
                            "estimate_pi(samples==0) yields domain_error");
               })
         .test("rejection_sample_triangular_pdf",
@@ -338,22 +338,22 @@ auto main() -> int {
 
                   auto bad_m = rejection_sample(pdf, 0.0, 1.0, 0.0, 10, 1, 1000);
                   t.expect(!bad_m.has_value(), "rejection_sample(m_bound<=0) fails");
-                  t.expect(bad_m.error() == nimblecas::MathError::domain_error,
+                  t.expect(bad_m == std::unexpected(nimblecas::MathError::domain_error),
                            "m_bound<=0 yields domain_error");
 
                   auto bad_ab = rejection_sample(pdf, 1.0, 0.0, 1.0, 10, 1, 1000);
                   t.expect(!bad_ab.has_value(), "rejection_sample(b<a) fails");
-                  t.expect(bad_ab.error() == nimblecas::MathError::domain_error,
+                  t.expect(bad_ab == std::unexpected(nimblecas::MathError::domain_error),
                            "b<a yields domain_error");
 
                   auto bad_want = rejection_sample(pdf, 0.0, 1.0, 1.0, 0, 1, 1000);
                   t.expect(!bad_want.has_value() &&
-                               bad_want.error() == nimblecas::MathError::domain_error,
+                               bad_want == std::unexpected(nimblecas::MathError::domain_error),
                            "want==0 yields domain_error");
 
                   auto bad_trials = rejection_sample(pdf, 0.0, 1.0, 1.0, 10, 1, 0);
                   t.expect(!bad_trials.has_value() &&
-                               bad_trials.error() == nimblecas::MathError::domain_error,
+                               bad_trials == std::unexpected(nimblecas::MathError::domain_error),
                            "max_trials==0 yields domain_error");
               })
         .test("rejection_sample_terminates_under_trial_cap",
@@ -402,17 +402,17 @@ auto main() -> int {
               [](TestContext& t) {
                   const std::span<const double> empty{};
                   auto m = sample_mean(empty);
-                  t.expect(!m.has_value() && m.error() == nimblecas::MathError::domain_error,
+                  t.expect(!m.has_value() && m == std::unexpected(nimblecas::MathError::domain_error),
                            "sample_mean(empty) yields domain_error");
                   auto v = sample_variance(empty, true);
-                  t.expect(!v.has_value() && v.error() == nimblecas::MathError::domain_error,
+                  t.expect(!v.has_value() && v == std::unexpected(nimblecas::MathError::domain_error),
                            "sample_variance(empty) yields domain_error");
 
                   // A single element has no unbiased (n-1) variance.
                   const std::array<double, 1> one{42.0};
                   const std::span<const double> single{one};
                   auto sv = sample_variance(single, true);
-                  t.expect(!sv.has_value() && sv.error() == nimblecas::MathError::domain_error,
+                  t.expect(!sv.has_value() && sv == std::unexpected(nimblecas::MathError::domain_error),
                            "single-element sample variance yields domain_error");
 
                   // But its population variance is a well-defined 0.

@@ -136,7 +136,7 @@ auto main() -> int {
                            std::format("lim x->0 sqrt(x): must not return a value, got {}",
                                        res.has_value() ? res->to_string() : std::string("<err>")));
                   if (!res.has_value()) {
-                      t.expect(res.error() == MathError::not_implemented,
+                      t.expect(res == std::unexpected(MathError::not_implemented),
                                "lim x->0 sqrt(x) -> not_implemented");
                   }
                   // Interior point is unaffected: an ordinary polynomial still substitutes.
@@ -152,6 +152,20 @@ auto main() -> int {
                   auto big = frac(Expr::power(inner, intg(256)), x);
                   expect_err(t, limit_at_infinity(big, "x", true), MathError::not_implemented,
                              "lim x->inf (x^256+1)^256/x -> not_implemented (degree-capped)");
+              })
+        .test("leading_terms_need_no_expansion",
+              [](TestContext& t) {
+                  // (x^256+1)^16 / x^4096 -> 1 took half a minute when it was expanded.
+                  const Expr y = Expr::symbol("x");
+                  const Expr big = powi(Expr::sum({powi(y, 256), intg(1)}), 16);
+                  expect_val(t, limit_at_infinity(frac(big, powi(y, 4096)), "x", true), intg(1),
+                             "(x^256+1)^16 / x^4096");
+                  // (x+1)^2 - x^2 = 2x + 1: the leading terms cancel.
+                  const Expr difference = Expr::sum(
+                      {powi(Expr::sum({y, intg(1)}), 2),
+                       Expr::product({intg(-1), powi(y, 2)})});
+                  expect_val(t, limit_at_infinity(frac(difference, y), "x", true), intg(2),
+                             "((x+1)^2 - x^2) / x");
               })
         .run();
 }

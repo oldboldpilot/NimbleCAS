@@ -123,7 +123,9 @@ using Channel = std::vector<StateMatrix>;
 // matrix, up to 1e-10. not_converged where that takes more than 1e6 steps.
 [[nodiscard]] auto lindblad_evolve(const StateMatrix& hamiltonian, std::span<const StateMatrix> jumps, const StateMatrix& rho, double time)
     -> Result<StateMatrix>;
-// The state with generator 0. domain_error where there is more than one. Dimension at most 16.
+// The state with generator 0, with entries right to 1e-7 or better. domain_error where there is more
+// than one, or where one other state decays so slowly (about 1e-9 to 1e-7 of the largest rate, by the
+// dimension) that rounding does not tell which is steady. Dimension at most 16.
 [[nodiscard]] auto lindblad_steady_state(const StateMatrix& hamiltonian, std::span<const StateMatrix> jumps) -> Result<StateMatrix>;
 
 // --- Second quantization -----------------------------------------------------

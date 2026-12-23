@@ -8,7 +8,7 @@ A tiny **freestanding wasm32 compute kernel** that the [browser front-end](../..
 loads to sample functions live in-page. It is compiled with clang's native
 WebAssembly target — `clang++-23 --target=wasm32` — with **no Emscripten and no
 libc / libc++**, and it exports a small, dependency-free numeric ABI (currently
-Horner polynomial evaluation). The prebuilt `web/kernel.wasm` (**~842 bytes**) is
+Horner polynomial evaluation). The prebuilt `web/kernel.wasm` (**579 bytes**) is
 committed as a front-end asset so the viewer's "Sample a polynomial live" control
 runs native code with a JavaScript fallback when the module is absent.
 
@@ -18,8 +18,8 @@ This is the **feasible slice** of the "WASM" story. It is deliberately *not* the
 NimbleCAS engine in a browser:
 
 - It is **not a C++23 named module** and is **not part of the CAS module graph**.
-  The translation unit uses only `extern "C"` C-linkage functions over POD
-  (`double*`, `int`, `double`) — no `import std`, no `nimblecas.*` imports, no
+  The translation unit exports three functions over `int` and `double` with
+  `[[clang::export_name]]` — no `import std`, no `nimblecas.*` imports, no
   standard-library object of any kind crosses the ABI.
 - It is **freestanding**: compiled `-nostdlib -fno-exceptions -fno-rtti`, it has no
   libc/libc++ underneath it. The only state is one BSS scratch array, zeroed by
@@ -31,16 +31,14 @@ NimbleCAS engine in a browser:
 
 ## Exported ABI
 
-Four functions with C linkage, plus the linear memory. All signatures are copied
-faithfully from `src/webkernel/kernel.cpp`; `f64 == double`, and an `i32` pointer
-is a byte offset into the exported linear memory.
+Three functions, plus the linear memory. In JavaScript the reference that `coeff_buffer`
+returns is an `i32`, the byte offset of the array in the exported linear memory.
 
-| Export | C signature | Behavior |
+| Export | Signature | Behavior |
 | :--- | :--- | :--- |
-| `coeff_capacity` | `int coeff_capacity()` | The scratch-buffer capacity in slots, `kCapacity == 256`. |
-| `coeff_buffer` | `double* coeff_buffer()` | Byte offset of the 256-slot scratch array in linear memory. JS writes coefficients here. |
-| `poly_eval` | `double poly_eval(const double* c, int n, double x)` | Horner evaluation `Σ_{i<n} c[i]·x^i` of `n` coefficients at offset `c`. `n < 0` is clamped to `0`. |
-| `poly_eval_buffer` | `double poly_eval_buffer(int n, double x)` | `poly_eval(coeff_buffer(), n, x)` over the loaded scratch buffer; `n > kCapacity` is clamped to `kCapacity`. |
+| `coeff_capacity` | `auto coeff_capacity() -> int` | The capacity of the buffer in slots, 256. |
+| `coeff_buffer` | `auto coeff_buffer() -> double (&)[256]` | Byte offset of the 256-slot scratch array in linear memory. JS writes coefficients here. |
+| `poly_eval_buffer` | `auto poly_eval_buffer(int n, double x) -> double` | Horner evaluation `Σ_{i<n} c[i]·x^i` of the first `n` coefficients in the buffer. `n < 0` counts as `0` and `n > 256` as `256`. |
 | `memory` | `WebAssembly.Memory` | The wasm linear memory, exported by `wasm-ld` by default; JS views it as a typed array. |
 
 ### Calling convention
@@ -51,18 +49,14 @@ so `p(x) = c[0] + c[1]·x + … + c[n-1]·x^{n-1}`. To evaluate:
 1. Read the buffer offset by calling `coeff_buffer()`.
 2. Construct a `Float64Array` view over the exported `memory` at that offset and
    write `c0..c_{n-1}` into it (little-endian `f64`, as the platform is).
-3. Call `poly_eval(offset, n, x)` per sample point (or `poly_eval_buffer(n, x)`,
-   which reuses the buffer offset internally).
+3. Call `poly_eval_buffer(n, x)` per sample point.
 
-`n` is **clamped defensively** on both entry points — negative `n` in `poly_eval`
-becomes `0`, and `n` beyond `kCapacity` in `poly_eval_buffer` is capped — so a bad
-length can never read past the scratch array.
+`n` is held to `[0, 256]`, so a bad length can never read past the array.
 
 > **The buffer offset is queried, not hardcoded.** In the committed build,
 > `coeff_buffer()` returns **65536** (verified via Node), the address `wasm-ld`
-> chose for the BSS array — *not* a fixed constant. The front-end therefore calls
-> `coeff_buffer()` and uses whatever offset it returns, falling back to a
-> documented `1024` only when an older module lacks the export. Never assume the
+> chose for the array — *not* a fixed constant. The front-end therefore calls
+> `coeff_buffer()` and uses whatever offset it returns. Never assume the
 > linker-chosen data address; always ask the module.
 
 ## Building
@@ -74,18 +68,14 @@ resolves the repo root via `git`, honors `NIMBLECAS_CLANGXX` (default
 ```sh
 clang++-23 --target=wasm32 -std=c++23 -O3 -nostdlib -fno-exceptions -fno-rtti \
   -Wl,--no-entry \
-  -Wl,--export=poly_eval \
-  -Wl,--export=poly_eval_buffer \
-  -Wl,--export=coeff_buffer \
-  -Wl,--export=coeff_capacity \
   -o web/kernel.wasm src/webkernel/kernel.cpp
 ```
 
 - `--target=wasm32` selects clang's native WebAssembly backend (no Emscripten).
 - `-nostdlib -fno-exceptions -fno-rtti` keeps the build freestanding — no libc,
   no libc++, no unwinding or type-info tables.
-- `-Wl,--no-entry` marks a freestanding library with no `_start`; the explicit
-  `--export=` flags keep the module surface to exactly the four ABI functions.
+- `-Wl,--no-entry` marks a freestanding library with no `_start`. The source
+  names its exports with `[[clang::export_name("...")]]`.
 - The **linear `memory` is exported automatically** by `wasm-ld`; it does not need
   an explicit `--export`.
 
@@ -93,7 +83,7 @@ Run it from anywhere in the repo:
 
 ```sh
 scripts/build_wasm.sh
-# built .../web/kernel.wasm (842 bytes)
+# built .../web/kernel.wasm (579 bytes)
 ```
 
 The script echoes the output path and byte count on success.
@@ -101,8 +91,8 @@ The script echoes the output path and byte count on success.
 ## Usage from the front-end
 
 `web/index.html` loads the kernel best-effort at startup (`initWasm()`), never
-blocking rendering. It fetches `kernel.wasm`, checks the required exports, and
-**prefers the module's own `coeff_buffer()` offset** over the fixed fallback:
+blocking rendering. It fetches `kernel.wasm`, checks the required exports, and asks the
+module for the offset of its buffer:
 
 ```js
 async function initWasm() {
@@ -110,10 +100,10 @@ async function initWasm() {
   if (!resp || !resp.ok) return false;
   const { instance } = await WebAssembly.instantiate(await resp.arrayBuffer(), {});
   const ex = instance.exports;
-  if (typeof ex.poly_eval !== 'function' || !(ex.memory instanceof WebAssembly.Memory))
+  if (typeof ex.poly_eval_buffer !== 'function' || typeof ex.coeff_buffer !== 'function' ||
+      !(ex.memory instanceof WebAssembly.Memory))
     return false;
-  // Prefer the kernel's own scratch offset; fall back to the documented 1024.
-  WASM.coeffPtr = (typeof ex.coeff_buffer === 'function') ? ex.coeff_buffer() : 1024;
+  WASM.coeffPtr = ex.coeff_buffer();
   WASM.mod = instance; WASM.ready = true;
   return true;
 }
@@ -122,7 +112,7 @@ function polyWasm(coeffs, x) {
   const ex = WASM.mod.exports;
   const view = new Float64Array(ex.memory.buffer, WASM.coeffPtr, coeffs.length);
   view.set(coeffs);                              // c0..c_{n-1}, low index = low degree
-  return ex.poly_eval(WASM.coeffPtr, coeffs.length, x);
+  return ex.poly_eval_buffer(coeffs.length, x);
 }
 ```
 

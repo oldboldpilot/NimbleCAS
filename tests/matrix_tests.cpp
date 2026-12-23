@@ -52,7 +52,7 @@ auto main() -> int {
 
                   // ragged rows are rejected
                   std::vector<std::vector<Rational>> ragged{{ri(1), ri(2)}, {ri(3)}};
-                  t.expect(Matrix::from_rows(std::move(ragged)).error() == MathError::domain_error,
+                  t.expect(Matrix::from_rows(std::move(ragged)) == std::unexpected(MathError::domain_error),
                            "ragged rows -> domain_error");
               })
         .test("identity_and_equality",
@@ -79,7 +79,7 @@ auto main() -> int {
 
                   // dimension-mismatch multiply -> domain_error (2x3 * 2x2)
                   auto bad = mat({{1, 2, 3}, {4, 5, 6}}).multiply(mat({{1, 2}, {3, 4}}));
-                  t.expect(bad.error() == MathError::domain_error, "inner-dim mismatch -> domain_error");
+                  t.expect(bad == std::unexpected(MathError::domain_error), "inner-dim mismatch -> domain_error");
               })
         .test("add_subtract_scale_trace",
               [](TestContext& t) {
@@ -89,9 +89,9 @@ auto main() -> int {
                   t.expect(b.subtract(a).value() == mat({{4, 4}, {4, 4}}), "entrywise subtract");
                   t.expect(a.scale(ri(2)).value() == mat({{2, 4}, {6, 8}}), "scale by 2");
                   t.expect(a.trace().value() == ri(5), "trace [[1,2],[3,4]] = 5");
-                  t.expect(a.add(mat({{1, 2, 3}})).error() == MathError::domain_error,
+                  t.expect(a.add(mat({{1, 2, 3}})) == std::unexpected(MathError::domain_error),
                            "add with mismatched shape -> domain_error");
-                  t.expect(mat({{1, 2, 3}}).trace().error() == MathError::domain_error,
+                  t.expect(mat({{1, 2, 3}}).trace() == std::unexpected(MathError::domain_error),
                            "trace of non-square -> domain_error");
               })
         .test("determinant",
@@ -112,7 +112,7 @@ auto main() -> int {
                            "singular det = 0");
 
                   // non-square determinant -> domain_error
-                  t.expect(mat({{1, 2, 3}}).determinant().error() == MathError::domain_error,
+                  t.expect(mat({{1, 2, 3}}).determinant() == std::unexpected(MathError::domain_error),
                            "non-square det -> domain_error");
               })
         .test("solve_linear_systems",
@@ -133,10 +133,10 @@ auto main() -> int {
 
                   // singular system -> domain_error
                   auto sing = mat({{1, 2}, {2, 4}});
-                  t.expect(sing.solve(mat({{1}, {2}})).error() == MathError::domain_error,
+                  t.expect(sing.solve(mat({{1}, {2}})) == std::unexpected(MathError::domain_error),
                            "singular solve -> domain_error");
                   // mismatched row counts -> domain_error
-                  t.expect(a2.solve(mat({{1}, {2}, {3}})).error() == MathError::domain_error,
+                  t.expect(a2.solve(mat({{1}, {2}, {3}})) == std::unexpected(MathError::domain_error),
                            "row-count mismatch -> domain_error");
               })
         .test("inverse",
@@ -157,10 +157,10 @@ auto main() -> int {
                            "3x3 A * A^-1 == I");
 
                   // singular inverse -> domain_error
-                  t.expect(mat({{1, 2}, {2, 4}}).inverse().error() == MathError::domain_error,
+                  t.expect(mat({{1, 2}, {2, 4}}).inverse() == std::unexpected(MathError::domain_error),
                            "singular inverse -> domain_error");
                   // non-square inverse -> domain_error
-                  t.expect(mat({{1, 2, 3}}).inverse().error() == MathError::domain_error,
+                  t.expect(mat({{1, 2, 3}}).inverse() == std::unexpected(MathError::domain_error),
                            "non-square inverse -> domain_error");
               })
         .test("rank",
@@ -176,7 +176,7 @@ auto main() -> int {
                   const std::int64_t big = std::numeric_limits<std::int64_t>::max();
                   const auto a = Matrix::from_rows({{ri(big), ri(big)}, {ri(big), ri(big)}}).value();
                   // big + big overflows int64 during the entrywise sum.
-                  t.expect(a.add(a).error() == MathError::overflow,
+                  t.expect(a.add(a) == std::unexpected(MathError::overflow),
                            "int64 overflow surfaces as MathError::overflow");
               })
         .test("rank_past_int64",

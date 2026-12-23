@@ -82,6 +82,28 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.rothstein")
+        .test("logarithmic_derivative_with_large_roots",
+              [](TestContext& t) {
+                  // The integral of D'/D is log D.
+                  const auto P = [](std::initializer_list<std::int64_t> c) {
+                      std::vector<nimblecas::Rational> out;
+                      for (const std::int64_t v : c) {
+                          out.push_back(nimblecas::Rational::from_int(v));
+                      }
+                      return nimblecas::RationalPoly::from_coeffs(std::move(out));
+                  };
+                  constexpr std::int64_t a = 3'000'000'000;
+                  const auto d = P({a * (a + 1), -(2 * a + 1), 1});
+                  const auto got = log_part(d.derivative().value(), d);
+                  t.expect(got.has_value(), "the answer fits");
+                  if (!got) {
+                      return;
+                  }
+                  t.expect(got->terms.size() == 1 &&
+                               got->terms.front().coefficient == Rational::from_int(1) &&
+                               got->terms.front().argument.is_equal(d),
+                           "1 log D");
+              })
         .test("two_rational_residues",
               [](TestContext& t) {
                   // int 1/(x^2 - 1) dx = (1/2) log(x - 1) - (1/2) log(x + 1).
@@ -158,16 +180,16 @@ auto main() -> int {
         .test("irrational_and_error_paths",
               [](TestContext& t) {
                   // int 1/(x^2 + 1) dx = arctan(x): the residues are +-i/2, not rational.
-                  t.expect(log_part(ipoly({1}), ipoly({1, 0, 1})).error() ==
-                               MathError::not_implemented,
+                  t.expect(log_part(ipoly({1}), ipoly({1, 0, 1})) ==
+                               std::unexpected(MathError::not_implemented),
                            "complex residues are not_implemented");
                   // int 1/(x^2 - 2) dx has residues +-1/(2 sqrt 2), irrational.
-                  t.expect(log_part(ipoly({1}), ipoly({-2, 0, 1})).error() ==
-                               MathError::not_implemented,
+                  t.expect(log_part(ipoly({1}), ipoly({-2, 0, 1})) ==
+                               std::unexpected(MathError::not_implemented),
                            "irrational residues are not_implemented");
                   // Zero denominator.
-                  t.expect(log_part(ipoly({1}), RationalPoly{}).error() ==
-                               MathError::division_by_zero,
+                  t.expect(log_part(ipoly({1}), RationalPoly{}) ==
+                               std::unexpected(MathError::division_by_zero),
                            "zero denominator fails");
                   // Zero numerator integrates to no logarithmic part.
                   t.expect(log_part(RationalPoly{}, ipoly({-1, 0, 1})).value().terms.empty(),

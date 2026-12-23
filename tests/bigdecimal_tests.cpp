@@ -105,9 +105,9 @@ auto main() -> int {
                   t.expect_eq(bd("1").divide_exact(bd("4")).value().to_string(),
                               std::string{"0.25"}, "1/4 == 0.25 exactly");
                   // Non-terminating quotient: REFUSE with inexact, never a silent round.
-                  t.expect(bd("1").divide_exact(bd("3")).error() == MathError::inexact,
+                  t.expect(bd("1").divide_exact(bd("3")) == std::unexpected(MathError::inexact),
                            "1/3 divide_exact -> inexact");
-                  t.expect(bd("1").divide_exact(bd("0")).error() == MathError::division_by_zero,
+                  t.expect(bd("1").divide_exact(bd("0")) == std::unexpected(MathError::division_by_zero),
                            "1/0 -> division_by_zero");
                   // With an explicit scale + mode, rounding is exact.
                   t.expect_eq(bd("1").divide(bd("3"), 4, Rounding::half_even).value().to_string(),
@@ -125,7 +125,7 @@ auto main() -> int {
                            "3/8 -> 0.375 exact");
                   t.expect(BigDecimal::from_bigrational_exact(
                                BigRational::from_string("1/3").value())
-                               .error() == MathError::inexact,
+                                == std::unexpected(MathError::inexact),
                            "1/3 -> inexact (non-terminating)");
                   // from_double quantizes on entry: 0.1 -> 0.10 (no binary artifact leaks).
                   t.expect_eq(BigDecimal::from_double(0.1, 2, Rounding::half_even).value().to_string(),
@@ -138,12 +138,12 @@ auto main() -> int {
         .test("two_signs_in_an_exponent_and_a_scale_that_cannot_be_held",
               [](TestContext& t) {
                   const auto bad = nimblecas::BigDecimal::from_string("1e+-5");
-                  t.expect(!bad && bad.error() == nimblecas::MathError::syntax_error,
+                  t.expect(!bad && bad == std::unexpected(nimblecas::MathError::syntax_error),
                            "not a number");
                   const auto far = nimblecas::BigDecimal::one().divide(
                       nimblecas::BigDecimal::from_i64(3),
                       std::numeric_limits<std::int32_t>::max(), nimblecas::Rounding::down);
-                  t.expect(!far && far.error() == nimblecas::MathError::overflow, "refused");
+                  t.expect(!far && far == std::unexpected(nimblecas::MathError::overflow), "refused");
               })
         .run();
 }

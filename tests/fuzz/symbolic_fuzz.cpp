@@ -112,10 +112,10 @@ auto leaves(std::int64_t n, std::int64_t d, double r) -> fuzz::Verdict {
     const auto q = Expr::rational(n, d);
     constexpr auto low = std::numeric_limits<std::int64_t>::min();
     if (d == 0) {
-        return holds(!q && q.error() == MathError::division_by_zero, "a zero denominator");
+        return holds(!q && q == std::unexpected(MathError::division_by_zero), "a zero denominator");
     }
     if (!q) {
-        return holds(q.error() == MathError::overflow && (n == low || d == low), "refused");
+        return holds(q == std::unexpected(MathError::overflow) && (n == low || d == low), "refused");
     }
     const bool constant = std::holds_alternative<ConstantNode>(q->node().value);
     const auto value = fuzz::exact_value(*q, BigRational{}, BigRational{});

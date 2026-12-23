@@ -164,19 +164,19 @@ auto main() -> int {
                   // sub must have n-1 entries (here n = 3, so 2).
                   auto bad_sub = solve_tridiagonal(vec({-1, -1, -1}), lap_diag(), lap_super(),
                                                    vec({1, 1, 1}));
-                  t.expect(!bad_sub.has_value() && bad_sub.error() == MathError::domain_error,
+                  t.expect(!bad_sub.has_value() && bad_sub == std::unexpected(MathError::domain_error),
                            "wrong sub length => domain_error");
                   // super must have n-1 entries.
                   auto bad_super = solve_tridiagonal(lap_sub(), lap_diag(), vec({-1}), vec({1, 1, 1}));
-                  t.expect(!bad_super.has_value() && bad_super.error() == MathError::domain_error,
+                  t.expect(!bad_super.has_value() && bad_super == std::unexpected(MathError::domain_error),
                            "wrong super length => domain_error");
                   // rhs must have n entries.
                   auto bad_rhs = solve_tridiagonal(lap_sub(), lap_diag(), lap_super(), vec({1, 1}));
-                  t.expect(!bad_rhs.has_value() && bad_rhs.error() == MathError::domain_error,
+                  t.expect(!bad_rhs.has_value() && bad_rhs == std::unexpected(MathError::domain_error),
                            "wrong rhs length => domain_error");
                   // Empty diagonal (n == 0) is rejected.
                   auto empty = solve_tridiagonal({}, {}, {}, {});
-                  t.expect(!empty.has_value() && empty.error() == MathError::domain_error,
+                  t.expect(!empty.has_value() && empty == std::unexpected(MathError::domain_error),
                            "empty system => domain_error");
               })
         .test("tridiagonal_zero_pivot_singular",
@@ -184,13 +184,13 @@ auto main() -> int {
                   // A = [[1, 1], [1, 1]] is singular: elimination yields a zero second pivot.
                   auto x = solve_tridiagonal(vec({1}), vec({1, 1}), vec({1}), vec({1, 2}));
                   t.expect(!x.has_value(), "singular tridiagonal is rejected");
-                  t.expect(x.error() == MathError::domain_error, "zero pivot => domain_error");
+                  t.expect(x == std::unexpected(MathError::domain_error), "zero pivot => domain_error");
               })
         .test("tridiagonal_leading_zero_pivot",
               [](TestContext& t) {
                   // A(0,0) == 0 with no pivoting => domain_error immediately.
                   auto x = solve_tridiagonal(vec({1}), vec({0, 1}), vec({1}), vec({1, 1}));
-                  t.expect(!x.has_value() && x.error() == MathError::domain_error,
+                  t.expect(!x.has_value() && x == std::unexpected(MathError::domain_error),
                            "zero leading diagonal => domain_error");
               })
         .test("batch_agrees_with_per_column_thomas",
@@ -231,7 +231,7 @@ auto main() -> int {
                   // rhs_columns must have n (== 3) rows.
                   auto bad = solve_tridiagonal_batch(lap_sub(), lap_diag(), lap_super(),
                                                      mat({{1, 0}, {1, 2}}));
-                  t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                            "rhs with wrong row count => domain_error");
               })
         .test("banded_bandwidth1_matches_tridiagonal",
@@ -277,16 +277,16 @@ auto main() -> int {
               [](TestContext& t) {
                   // Non-square a.
                   auto ns = solve_banded(mat({{1, 2, 3}, {4, 5, 6}}), 1, 1, col({1, 1}));
-                  t.expect(!ns.has_value() && ns.error() == MathError::domain_error,
+                  t.expect(!ns.has_value() && ns == std::unexpected(MathError::domain_error),
                            "non-square a => domain_error");
                   // b with the wrong number of rows.
                   auto badrows = solve_banded(laplacian_dense(), 1, 1, col({1, 1}));
-                  t.expect(!badrows.has_value() && badrows.error() == MathError::domain_error,
+                  t.expect(!badrows.has_value() && badrows == std::unexpected(MathError::domain_error),
                            "b with wrong row count => domain_error");
                   // b that is not a single column.
                   auto badcols =
                       solve_banded(mat({{2, 0}, {0, 2}}), 1, 1, mat({{1, 2}, {3, 4}}));
-                  t.expect(!badcols.has_value() && badcols.error() == MathError::domain_error,
+                  t.expect(!badcols.has_value() && badcols == std::unexpected(MathError::domain_error),
                            "b that is not a column => domain_error");
               })
         .test("banded_zero_pivot_singular",
@@ -294,7 +294,7 @@ auto main() -> int {
                   // A = [[0, 1], [1, 0]] has a zero leading pivot and, without pivoting, is
                   // rejected as domain_error (the band-LU does not permute rows).
                   auto x = solve_banded(mat({{0, 1}, {1, 0}}), 1, 1, col({1, 1}));
-                  t.expect(!x.has_value() && x.error() == MathError::domain_error,
+                  t.expect(!x.has_value() && x == std::unexpected(MathError::domain_error),
                            "zero pivot => domain_error");
               })
         .run();

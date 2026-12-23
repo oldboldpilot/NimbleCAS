@@ -83,10 +83,10 @@ auto main() -> int {
         .test("create rejects zero and constant minimal polynomials",
               [&](TestContext& t) {
                   auto z = BigNumberField::create(BigRationalPoly::zero());
-                  t.expect(!z.has_value() && z.error() == MathError::domain_error,
+                  t.expect(!z.has_value() && z == std::unexpected(MathError::domain_error),
                            "zero modulus -> domain_error");
                   auto c = BigNumberField::create(BigRationalPoly::constant(q(5)));
-                  t.expect(!c.has_value() && c.error() == MathError::domain_error,
+                  t.expect(!c.has_value() && c == std::unexpected(MathError::domain_error),
                            "constant modulus -> domain_error");
               })
         .test("non-monic minimal is normalised to monic",
@@ -163,7 +163,7 @@ auto main() -> int {
                   t.expect(a->is_equal(*b), "equal residues are equal");
                   t.expect(!a->is_equal(qi.one()), "1+i != 1");
                   auto dz = qi.zero().inverse();
-                  t.expect(!dz.has_value() && dz.error() == MathError::division_by_zero,
+                  t.expect(!dz.has_value() && dz == std::unexpected(MathError::division_by_zero),
                            "inverse(0) -> division_by_zero");
               })
         .test("field mismatch across Q(i) and Q(sqrt2) is domain_error",
@@ -173,7 +173,7 @@ auto main() -> int {
                   t.expect(a.has_value() && b.has_value(), "built generators");
                   if (!a || !b) return;
                   auto bad = a->add(*b);
-                  t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                            "add across fields -> domain_error");
               })
         // --- BIGNUM ADVANTAGE: residue coefficients that overflow int64 -------------
@@ -242,7 +242,7 @@ auto main() -> int {
                   t.expect(a.has_value(), "built x - 1");
                   if (!a) return;
                   auto inv = a->inverse();
-                  t.expect(!inv.has_value() && inv.error() == MathError::division_by_zero,
+                  t.expect(!inv.has_value() && inv == std::unexpected(MathError::division_by_zero),
                            "zero divisor has no inverse -> division_by_zero");
               })
         .test("a_power_too_large_to_hold",
@@ -252,7 +252,7 @@ auto main() -> int {
                       nimblecas::BigRationalPoly::from_coeffs({one, nimblecas::BigRational{}, one}));
                   const auto i = field->generator();
                   const auto grows = i->add(field->one())->pow(std::int64_t{1} << 40);
-                  t.expect(!grows && grows.error() == nimblecas::MathError::overflow, "(1+i)^huge");
+                  t.expect(!grows && grows == std::unexpected(nimblecas::MathError::overflow), "(1+i)^huge");
                   const auto turns = i->pow((std::int64_t{1} << 40) + 1);
                   t.expect(turns && turns->is_equal(*i), "i^(4k+1) = i");
               })

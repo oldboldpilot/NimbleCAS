@@ -241,12 +241,12 @@ auto main() -> int {
                   const auto dz = DoubleDouble::from_double(1.0).divide(
                       DoubleDouble::from_double(0.0));
                   t.expect(!dz.has_value(), "1/0 fails");
-                  t.expect(!dz.has_value() && dz.error() == MathError::division_by_zero,
+                  t.expect(!dz.has_value() && dz == std::unexpected(MathError::division_by_zero),
                            "1/0 -> division_by_zero");
 
                   const auto sn = DoubleDouble::from_double(-1.0).sqrt();
                   t.expect(!sn.has_value(), "sqrt(-1) fails");
-                  t.expect(!sn.has_value() && sn.error() == MathError::domain_error,
+                  t.expect(!sn.has_value() && sn == std::unexpected(MathError::domain_error),
                            "sqrt(-1) -> domain_error");
 
                   t.expect(DoubleDouble::from_double(0.0).sqrt().value_or(

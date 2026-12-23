@@ -130,22 +130,22 @@ auto main() -> int {
               [](TestContext& t) {
                   const std::vector<double> empty;
                   auto e1 = systematic_resample(empty, 1);
-                  t.expect(!e1 && e1.error() == MathError::domain_error,
+                  t.expect(!e1 && e1 == std::unexpected(MathError::domain_error),
                            "empty weights => domain_error");
 
                   const std::vector<double> all_zero{0.0, 0.0, 0.0};
                   auto e2 = multinomial_resample(all_zero, 1);
-                  t.expect(!e2 && e2.error() == MathError::domain_error,
+                  t.expect(!e2 && e2 == std::unexpected(MathError::domain_error),
                            "all-zero (non-normalizable) weights => domain_error");
 
                   const std::vector<double> has_nan{
                       0.5, std::numeric_limits<double>::quiet_NaN(), 0.5};
                   auto e3 = stratified_resample(has_nan, 1);
-                  t.expect(!e3 && e3.error() == MathError::undefined_value,
+                  t.expect(!e3 && e3 == std::unexpected(MathError::undefined_value),
                            "NaN weight => undefined_value");
 
                   auto e4 = effective_sample_size(empty);
-                  t.expect(!e4 && e4.error() == MathError::domain_error,
+                  t.expect(!e4 && e4 == std::unexpected(MathError::domain_error),
                            "ESS on empty => domain_error");
               })
         .test("bootstrap_filter_tracks_kalman",
@@ -233,12 +233,12 @@ auto main() -> int {
                   const std::vector<double> ys{1.0, 2.0};
 
                   auto no_particles = bootstrap_particle_filter(init, prop, ll, ys, 0, 1);
-                  t.expect(!no_particles && no_particles.error() == MathError::domain_error,
+                  t.expect(!no_particles && no_particles == std::unexpected(MathError::domain_error),
                            "particles == 0 => domain_error");
 
                   const std::vector<double> no_obs;
                   auto empty_obs = bootstrap_particle_filter(init, prop, ll, no_obs, 100, 1);
-                  t.expect(!empty_obs && empty_obs.error() == MathError::domain_error,
+                  t.expect(!empty_obs && empty_obs == std::unexpected(MathError::domain_error),
                            "empty observations => domain_error");
 
                   // A log-likelihood that is -inf everywhere makes a step non-normalizable.
@@ -246,7 +246,7 @@ auto main() -> int {
                       return -std::numeric_limits<double>::infinity();
                   };
                   auto dead = bootstrap_particle_filter(init, prop, ll_dead, ys, 100, 1);
-                  t.expect(!dead && dead.error() == MathError::domain_error,
+                  t.expect(!dead && dead == std::unexpected(MathError::domain_error),
                            "all-zero likelihood step => domain_error");
               })
         .test("antithetic_unbiased_and_lower_variance",
@@ -306,13 +306,13 @@ auto main() -> int {
               [](TestContext& t) {
                   const auto f = [](double x) -> double { return x; };
                   auto bad_a = plain_estimate(f, 1.0, 0.0, 100, 1);  // b < a
-                  t.expect(!bad_a && bad_a.error() == MathError::domain_error,
+                  t.expect(!bad_a && bad_a == std::unexpected(MathError::domain_error),
                            "plain: b < a => domain_error");
                   auto no_pairs = antithetic_estimate(f, 0.0, 1.0, 0, 1);
-                  t.expect(!no_pairs && no_pairs.error() == MathError::domain_error,
+                  t.expect(!no_pairs && no_pairs == std::unexpected(MathError::domain_error),
                            "antithetic: pairs == 0 => domain_error");
                   auto no_strata = stratified_estimate(f, 0.0, 1.0, 0, 10, 1);
-                  t.expect(!no_strata && no_strata.error() == MathError::domain_error,
+                  t.expect(!no_strata && no_strata == std::unexpected(MathError::domain_error),
                            "stratified: strata == 0 => domain_error");
               })
         .run();

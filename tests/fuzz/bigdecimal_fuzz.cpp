@@ -84,7 +84,7 @@ auto arithmetic(const BigDecimal& a, const BigDecimal& b, std::int64_t e) -> fuz
         return "product";
     }
     if (e < 0) {
-        return holds(!power && power.error() == MathError::domain_error, "a negative power");
+        return holds(!power && power == std::unexpected(MathError::domain_error), "a negative power");
     }
     return holds(power && value(*power) == *x.pow(e) && power->scale() == a.scale() * e, "power");
 }
@@ -100,8 +100,8 @@ auto rounding(const BigDecimal& a, const BigDecimal& b, std::int32_t scale, std:
     const auto quotient = a.divide(b, scale, mode);
     const auto exact = a.divide_exact(b);
     if (b.is_zero()) {
-        return holds(!quotient && !exact && quotient.error() == MathError::division_by_zero &&
-                         exact.error() == MathError::division_by_zero,
+        return holds(!quotient && !exact && quotient == std::unexpected(MathError::division_by_zero) &&
+                         exact == std::unexpected(MathError::division_by_zero),
                      "divided by zero");
     }
     const auto q = *x.divide(value(b));
@@ -118,8 +118,8 @@ auto rounding(const BigDecimal& a, const BigDecimal& b, std::int32_t scale, std:
     }
     const auto from = BigDecimal::from_bigrational_exact(q);
     if (rest != BigInt::from_i64(1)) {
-        return holds(!exact && !from && exact.error() == MathError::inexact &&
-                         from.error() == MathError::inexact,
+        return holds(!exact && !from && exact == std::unexpected(MathError::inexact) &&
+                         from == std::unexpected(MathError::inexact),
                      "an endless quotient was not refused");
     }
     return holds(exact && from && value(*exact) == q && value(*from) == q,
@@ -145,7 +145,7 @@ auto from_values(const BigRational& r, double d, std::int32_t scale, std::int64_
     }
     const auto found = BigDecimal::from_double(d, scale, mode);
     if (!std::isfinite(d)) {
-        return holds(!found && found.error() == MathError::domain_error, "a non-finite double");
+        return holds(!found && found == std::unexpected(MathError::domain_error), "a non-finite double");
     }
     int exponent = 0;
     const double fraction = std::frexp(d, &exponent);
@@ -237,8 +237,8 @@ auto parsing(const std::string& s) -> fuzz::Verdict {
     good = good && rest.empty();
     const auto r = BigDecimal::from_string(s);
     if (!good) {
-        return holds(!r && (r.error() == MathError::syntax_error ||
-                            r.error() == MathError::overflow),
+        return holds(!r && (r == std::unexpected(MathError::syntax_error) ||
+                            r == std::unexpected(MathError::overflow)),
                      "accepted a malformed number");
     }
     auto e = exponent.empty() ? BigInt{} : *BigInt::from_string(exponent);
@@ -248,7 +248,7 @@ auto parsing(const std::string& s) -> fuzz::Verdict {
     const auto scale = BigInt::from_i64(places).subtract(e);
     const auto limit = BigInt::from_i64(1'000'000);
     if (limit < scale.abs() || limit < e.abs()) {
-        return holds(!r && r.error() == MathError::overflow, "accepted a huge scale");
+        return holds(!r && r == std::unexpected(MathError::overflow), "accepted a huge scale");
     }
     const auto n = *BigInt::from_string(digits);
     return holds(r && r->unscaled() == (negative ? n.negate() : n) &&

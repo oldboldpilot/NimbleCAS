@@ -4,7 +4,7 @@
   @author Olumuyiwa Oluwasanmi
 
   Loads nimblecas.js / nimblecas.wasm (the core+symbolic+cache+simplify+diff+latex+reader
-  slice, see docs/architecture/wasm-build.md) and calls the C ABI nimblecas_eval_latex:
+  slice, see docs/architecture/wasm-build.md) and calls nimblecas_eval_latex:
   text -> parse -> simplify -> LaTeX, all exact over Q. MathJax (CDN) renders the LaTeX.
   This is NOT the freestanding numeric kernel — 2/4 + 1/4 evaluates to the exact 3/4.
 -->
@@ -50,7 +50,7 @@
     const statusEl = document.getElementById('status');
 
     const M = await NimbleCAS();
-    const evalLatex = (s) => M.ccall('nimblecas_eval_latex', 'string', ['string'], [s]);
+    const evalLatex = (s) => M.nimblecas_eval_latex(s);
     statusEl.textContent = 'engine ready (exact over ℚ).';
 
     function render() {

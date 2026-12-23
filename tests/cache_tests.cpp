@@ -62,7 +62,7 @@ auto main() -> int {
                   auto r = memo.get_or_compute(key, [] -> Result<Expr> {
                       return nimblecas::make_error<Expr>(nimblecas::MathError::overflow);
                   });
-                  t.expect(!r.has_value() && r.error() == nimblecas::MathError::overflow,
+                  t.expect(!r.has_value() && r == std::unexpected(nimblecas::MathError::overflow),
                            "error propagated and cached");
                   // second lookup returns the cached error without recomputing
                   const auto r2 = memo.get_or_compute(key, constant_fn(Expr::integer(0)));
