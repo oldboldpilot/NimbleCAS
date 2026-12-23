@@ -20,7 +20,7 @@ Status: `open` · `in progress` · `done (<commit>)` · `deferred (owner, <date>
 | BL-003a | (BL-003) `jit` GPU emitters from 04477ef: CUDA uses a fixed `double sp[64]` with no depth check; Triton emits `tl.math.pow/tan/sinh/cosh/tanh`, which Triton 3.x does not have; kernels silently produce NaN where CPU `eval` returns `domain_error`; kernel name not validated; `eval_batch_partitioned` spawns one OS thread per requested worker, unbounded. Compile and RUN the emitted kernels. | open | Fix, then compile+run both emitters on the local RTX PRO 4500 (WSL, nvcc 13.4, Triton 3.5.1). |
 | BL-003b | (BL-003) verify the "165-module WASM build" claim of 04477ef by building it | open | Run `scripts/build-wasm-slice.sh` with emsdk in WSL. |
 | BL-003c | (BL-003) ROADMAP §7.19 "Planned Extensions": Leibniz rule / differentiation under the integral sign (Feynman technique) and integral reduction formulae (sinⁿ, secⁿ, xⁿeˣ, xⁿ(ln x)ᵐ) | in progress | Done: `reduction_formulae`, `parameter_integrals`. |
-| BL-003d | (BL-003) ROADMAP §7.18 probabilistic method: alteration/deletion, Janson/Suen, entropy and martingale concentration | open | — |
+| BL-003d | (BL-003) ROADMAP §7.18 probabilistic method: alteration/deletion, Janson/Suen, entropy and martingale concentration | in progress | Done: `probabilistic_bounds`; its inequalities are being checked against printed sources. |
 | BL-004 | (BL-001 consequence) bring the existing tree into conformance with the adopted policy, 2026-12-22 | open | Rows BL-004a..c, sized from the tree on 2026-12-22. |
 | BL-004a | Rule 73: no build defines `_LIBCPP_HARDENING_MODE` (FAST in Release, DEBUG in Debug/sanitized) | open | Add to `cmake/CanonicalFlags.cmake` for every TU and the std BMI. |
 | BL-004b | Rule 62: `malloc`/`free` in host code of 4 `.cu` files (32 calls: asian, barrier, …) | open | Replace with `std::vector` / RAII owners. |
@@ -45,7 +45,7 @@ Status: `open` · `in progress` · `done (<commit>)` · `deferred (owner, <date>
 | BL-012c | Recurrences: irrational and complex characteristic roots (Fibonacci has no closed form today), inhomogeneous, variable-coefficient, nonlinear and system recurrences, divide-and-conquer, Gosper and Zeilberger summation | in progress | `recurrence` covers the linear homogeneous constant-coefficient case with rational roots. `nimblecas.rsolve` has the rest except Zeilberger summation and general nonlinear recurrences. |
 | BL-012d | Operator method for linear ODEs: the inverse of a polynomial in D, exponential shift, annihilators, Cauchy-Euler | done | `nimblecas.operator_method`. |
 | BL-012e | Delay equations: systems, several delays, variable and state-dependent delay, neutral equations | in progress | `dde` solves one equation with one constant delay. Done: `delay_systems`, `delay_stability`. Left: stiff systems. |
-| BL-012f | ADM, HPM and HAM for higher-order equations, systems and boundary-value problems | open | `perturbation` solves u' = f(u), u(0) = u0. |
+| BL-012f | ADM, HPM and HAM for higher-order equations, systems and boundary-value problems | in progress | `perturbation` solves u' = f(u), u(0) = u0. Done: `decomposition_methods`. Left: conditions at infinity. |
 | BL-012g | Discrete mathematics: graph algorithms beyond shortest paths (spanning trees, flows, matching, colouring), integer programming, Groebner bases, finite fields, permutation groups, Polya and Burnside counting, Boolean minimization | in progress | - |
 | BL-012h | Classical stationary iterations: Jacobi, Gauss-Seidel, SOR | done | Done on `main` at 8b1a88a: `nimblecas.stationary`. |
 | BL-013 | "numerical analysis primitives, we should have all the features that exist in Mathematica today and more" (2026-12-22) | in progress | Audit the Wolfram Language function list area by area into `docs/reference/mathematica-coverage.md`, as was done for the DLMF, and open one row for each gap. Numerical analysis first: adaptive quadrature, stiff and event-locating ODE solvers, sparse direct solvers, root finding with certified bounds, multidimensional interpolation. Audit done: `docs/reference/mathematica-coverage.md` (969 covered, 246 partly, 740 missing of 1955 in scope). First gaps filled: `numerical_limits`, `oscillatory`, `interval_arithmetic`. |
@@ -90,7 +90,7 @@ Status: `open` · `in progress` · `done (<commit>)` · `deferred (owner, <date>
 | BL-013g | (BL-013) Boundary value problems with unknown parameters | in progress | Done: `parametric_bvp`. |
 | BL-013h | (BL-013) Banded and sparse Jacobians for the stiff solvers and `nlsolve` | in progress | Done: `sparse_newton`, `sparse_stiff`. Left: a sparse mass matrix. |
 | BL-013i | (BL-013) A dense real LU for general matrices, least squares of minimum norm and with constraints, updates of factorizations, Bunch-Kaufman | in progress | `dense_solvers`. Left: updates of factorizations. |
-| BL-013j | (BL-013) Constrained nonlinear programming, cone and semidefinite solvers | open | - |
+| BL-013j | (BL-013) Constrained nonlinear programming, cone and semidefinite solvers | in progress | Part done: `conic_programming`. |
 | BL-013k | (BL-013) Numerical inversion of the Laplace transform | open | - |
 | BL-013l | (BL-013) Minimax and rational approximation (Remez, AAA), smoothing splines | open | - |
 | BL-013m | (BL-013) Integral equations by Nystrom; quadrature of data at unequal steps | open | - |
