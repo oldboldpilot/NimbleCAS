@@ -3528,6 +3528,19 @@ target_link_libraries(designs_tests
 add_test(NAME designs_tests COMMAND designs_tests)
 nimblecas_add_fuzz(designs nimblecas_table_field)
 
+# ---- nimblecas.automata : finite automata, regular expressions, grammars, Turing machines ----
+add_library(nimblecas_automata ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_automata PUBLIC
+  FILE_SET CXX_MODULES FILES src/automata/automata.cppm)
+target_sources(nimblecas_automata PRIVATE src/automata/automata.cpp)
+target_link_libraries(nimblecas_automata
+  PUBLIC nimblecas_bigint nimblecas_core std_module)
+add_executable(automata_tests tests/automata_tests.cpp)
+target_link_libraries(automata_tests
+  PRIVATE nimblecas_automata nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME automata_tests COMMAND automata_tests)
+nimblecas_add_fuzz(automata nimblecas_bigint)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC
