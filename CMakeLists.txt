@@ -846,7 +846,8 @@ target_link_libraries(nimblecas_library
 add_library(nimblecas_catalog ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_catalog PUBLIC
   FILE_SET CXX_MODULES FILES src/catalog/catalog.cppm)
-target_sources(nimblecas_catalog PRIVATE src/catalog/catalog.cpp src/catalog/data.cpp)
+target_sources(nimblecas_catalog PRIVATE
+  src/catalog/catalog.cpp src/catalog/search.cpp src/catalog/data.cpp src/catalog/index.cpp)
 target_link_libraries(nimblecas_catalog PUBLIC std_module)
 
 # ---- nimblecas.umbral : Sheffer sequences, delta operators, Riordan arrays ----
@@ -3086,6 +3087,8 @@ add_test(NAME library_tests COMMAND library_tests)
 add_executable(catalog_tests tests/catalog_tests.cpp)
 target_link_libraries(catalog_tests PRIVATE nimblecas_catalog nimblecas_testing std_module)
 add_test(NAME catalog_tests COMMAND catalog_tests)
+add_executable(catalog_search tools/catalog_search.cpp)
+target_link_libraries(catalog_search PRIVATE nimblecas_catalog std_module)
 add_executable(umbral_tests tests/umbral_tests.cpp)
 target_link_libraries(umbral_tests
   PRIVATE nimblecas_umbral nimblecas_core nimblecas_testing std_module)
@@ -5409,6 +5412,9 @@ if(Python3_Interpreter_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/reference_pages.py)
   add_test(NAME catalog_check
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/catalog.py check)
+  # The search answers the questions of tests/catalog_questions.txt, and is the same in both languages.
+  add_test(NAME catalog_questions
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/catalog.py questions $<TARGET_FILE:catalog_search>)
   add_test(NAME bindings_check
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/bindings.py check)
 endif()

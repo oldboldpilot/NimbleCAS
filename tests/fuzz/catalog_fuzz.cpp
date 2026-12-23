@@ -31,8 +31,12 @@ auto findable(std::int64_t position) -> fuzz::Verdict {
     if (!std::ranges::contains(catalog_of(entry.module_name), entry)) {
         return "it is not among those of its module";
     }
-    const auto found = catalog_search(upper(entry.name), catalog_entries().size());
-    return holds(std::ranges::contains(found, entry, &CatalogMatch::entry), "search misses it");
+    // Overloads have one place, and the words of the name alone may stand for many declarations.
+    const auto found = catalog_search(std::format("{} {}", entry.module_name, entry.name), catalog_entries().size());
+    return holds(std::ranges::any_of(found, [&entry](const CatalogMatch& m) {
+                     return m.entry.name == entry.name && m.entry.module_name == entry.module_name;
+                 }),
+                 "search misses it");
 }
 // Tables: sorted modules without repeats, each with declarations, and complete entries.
 auto tables(std::int64_t position) -> fuzz::Verdict {
@@ -46,26 +50,63 @@ auto tables(std::int64_t position) -> fuzz::Verdict {
                      entry.signature.contains(entry.name.substr(entry.name.rfind(':') + 1)),
                  "an entry without a module, a name or a signature with that name");
 }
-// Results are ordered, limited, contain every word, and adding a word only removes results.
-auto search(const std::string& noise, std::int64_t a, std::int64_t b, std::int64_t limit) -> fuzz::Verdict {
-    const auto everything = catalog_entries().size();
-    const std::string first{pick(a).module_name};
-    const std::string both = first + " " + std::string{pick(b).name};
-    const auto one = catalog_search(first, everything);
-    const auto two = catalog_search(both, everything);
-    if (!std::ranges::is_sorted(one, std::ranges::greater{}, &CatalogMatch::score) || one.empty()) {
-        return "not ordered, or a module name finds nothing";
+auto same(const CatalogMatch& a, const CatalogMatch& b) -> bool { return a.entry == b.entry && a.score == b.score; }
+
+// Results are ordered, have no name twice, and a limit cuts them and changes nothing else.
+auto ordered(const std::string& question, std::size_t limit) -> fuzz::Verdict {
+    const auto all = catalog_search(question, catalog_entries().size());
+    const auto cut = catalog_search(question, limit);
+    if (!std::ranges::is_sorted(all, std::ranges::greater{}, &CatalogMatch::score) ||
+        std::ranges::any_of(all, [](const CatalogMatch& m) { return m.score <= 0; })) {
+        return "not ordered, or without a score";
     }
-    if (!std::ranges::all_of(two, [&one](const auto& m) {
-            return std::ranges::contains(one, m.entry, &CatalogMatch::entry);
-        })) {
-        return "a further word added a result";
+    std::set<std::pair<std::string_view, std::string_view>> names;
+    for (const auto& m : all) {
+        names.emplace(m.entry.module_name, m.entry.name);
     }
-    const auto size = static_cast<std::size_t>(limit);
-    const auto cut = catalog_search(first, size);
-    const bool prefix = std::ranges::equal(cut, one | std::views::take(size), {}, &CatalogMatch::entry,
-                                           &CatalogMatch::entry);
-    return holds(prefix && catalog_search(noise, size).size() <= size, "the limit");
+    if (names.size() != all.size()) {
+        return "a name twice";
+    }
+    return holds(std::ranges::equal(cut, all | std::views::take(limit), same), "the limit changes the results");
+}
+// Any bytes.
+auto noise(const std::string& text, std::int64_t limit) -> fuzz::Verdict {
+    return ordered(text, static_cast<std::size_t>(limit));
+}
+// Case, separators and repeated spaces do not matter, and a word without meaning refuses nothing.
+auto forms(std::int64_t a, std::int64_t b, std::int64_t limit) -> fuzz::Verdict {
+    std::string plain = std::format("{} {}", pick(a).module_name, pick(b).name);
+    std::ranges::replace_if(plain, [](char c) { return c == '_' || c == ':' || c == '.'; }, ' ');
+    // Capitals inside a name separate its words, so only a name without them may be written in capitals.
+    if (std::ranges::any_of(plain, [](char c) { return c >= 'A' && c <= 'Z'; }) ||
+        std::ranges::any_of(plain, [](char c) { return c >= '0' && c <= '9'; })) {
+        return ordered(plain, static_cast<std::size_t>(limit));
+    }
+    std::string shouted = "  " + upper(plain) + "??";
+    std::ranges::replace(shouted, ' ', '_');
+    const auto one = catalog_search(plain, 20);
+    if (!std::ranges::equal(one, catalog_search(shouted, 20), same)) {
+        return "capitals or separators change the results of " + plain;
+    }
+    if (one.empty() || catalog_search(plain + " zqxjkv", 20).empty()) {
+        return "nothing for " + plain;
+    }
+    return ordered(plain, static_cast<std::size_t>(limit));
+}
+// A letter lost, doubled or exchanged with the next in the longest word of a name still finds something.
+auto misspelt(std::int64_t position, std::uint64_t seed) -> fuzz::Verdict {
+    fuzz::Source source(seed);
+    std::string word{pick(position).name};
+    if (word.size() < 9 || word.contains("::")) {
+        return fuzz::pass();
+    }
+    const auto at = std::ranges::next(word.begin(), 1 + static_cast<std::ptrdiff_t>(source.below(word.size() - 3)));
+    switch (source.below(3)) {
+        case 0: word.erase(at); break;
+        case 1: word.insert(at, *at); break;
+        default: std::iter_swap(at, std::next(at)); break;
+    }
+    return holds(!catalog_search(word, 5).empty(), "nothing for " + word);
 }
 
 }  // namespace
@@ -79,6 +120,8 @@ auto main() -> int {
         .function("catalog_entries", tables, positions)
         .function("catalog_modules", tables, positions)
         .function("catalog_module", tables, positions)
-        .function("catalog_search", search, fuzz::Arbitrary<std::string>::make(), positions, positions, integers(0, 40))
+        .function("catalog_search", noise, fuzz::Arbitrary<std::string>::make(), integers(0, 100))
+        .law("catalog_search: forms of a question", forms, positions, positions, integers(0, 100))
+        .law("catalog_search: typing errors", misspelt, positions, fuzz::Arbitrary<std::uint64_t>::make())
         .run();
 }

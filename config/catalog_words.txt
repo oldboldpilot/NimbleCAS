@@ -1,0 +1,335 @@
+# The words of the catalogue: what scripts/catalog.py and nimblecas.catalog know about English and
+# about mathematical language. Both read this file (the C++ side as text in the generated
+# src/catalog/index.cpp), so a change here changes both. After a change: python scripts/catalog.py write
+
+# Words that say little about what is asked. They count, but for little.
+[common]
+a an the of for to in on at by with from into and or is are be it its as that this which what how do
+does i we my me can could should there have has any all some given using use used compute computes
+calculate calculation find get give make need want function functions method algorithm routine
+value values return returns result number numbers whether many much two one between
+
+# word form: the word is replaced by the form, which is then not shortened. A word that is its own
+# form is protected from the rules below, because its short form would be that of another word.
+[forms]
+matrices matrix
+vertices vertex
+indices index
+bases basis
+axes axis
+zeroes zero
+maxima maximum
+minima minimum
+extrema extremum
+spectra spectrum
+series series
+analyses analysis
+general general
+normal normal
+signal signal
+signals signal
+density density
+densities density
+momentum momentum
+quantum quantum
+rational rational
+rationals rational
+positive positive
+plane plane
+planes plane
+graphics graphics
+anomaly anomaly
+solver solve
+solvers solve
+solution solve
+solutions solve
+solving solve
+centre center
+centres center
+grey gray
+modulo modulus
+minimise minimize
+maximise maximize
+optimise optimize
+optimiser optimize
+optimizer optimize
+discretise discretize
+parallelise parallelize
+memoised memoize
+found find
+sum sum
+sums sum
+summation sum
+products product
+halves half
+geodesic geodesic
+geodesics geodesic
+differencing difference
+
+# suffix, replacement ("-" for none), letters that must remain before the suffix. The first rule
+# that fits is applied, and the rules are tried again on what it leaves, up to four times. A rule
+# that replaces a suffix by itself ends the work.
+[suffixes]
+ous - 4
+ss ss 1
+us us 2
+ysis yz 3
+is is 2
+sses ss 2
+ches ch 2
+shes sh 2
+xes x 2
+ies y 2
+ied y 3
+s - 2
+ization - 3
+isation - 3
+izing - 3
+ising - 4
+izer - 3
+ized - 3
+ised - 4
+ize - 3
+ation - 3
+ators ator 3
+ator - 3
+ating - 3
+ated - 3
+ate - 3
+ative - 3
+osition os 3
+ion - 4
+nning n 2
+pping p 2
+tting t 2
+mming m 3
+ing - 4
+tted t 2
+pped p 2
+ed - 4
+gence g 4
+ically ic 3
+ical ic 3
+ic - 4
+ivity - 4
+ality - 4
+ity - 4
+ly - 5
+al - 4
+um - 5
+ive - 5
+our or 3
+ness - 4
+e - 3
+y - 5
+
+# Groups of words and phrases that mean nearly the same to someone who searches, separated by commas.
+# A phrase in the question that stands here is also looked for in the other forms, with less weight.
+[synonyms]
+root, zero
+root finding, find root, zero of a function, bracketed zero, enclose root
+invert, inverse, reciprocal
+determinant, det
+eigenvalue, spectrum, eigen
+eigenvalue, latent root
+svd, singular value decomposition
+lu decomposition, lu factorization
+qr decomposition, qr factorization
+decomposition, factorization
+fft, fast fourier transform, discrete fourier transform, dft, fourier transform
+dct, discrete cosine transform
+dst, discrete sine transform
+dwt, wavelet transform
+stft, short time fourier transform, spectrogram
+ode, ordinary differential equation, initial value problem, ivp
+pde, partial differential equation
+dae, differential algebraic equation
+dde, delay differential equation
+sde, stochastic differential equation
+bvp, boundary value problem
+runge kutta, butcher tableau, solve ivp
+gcd, greatest common divisor, highest common factor
+lcm, least common multiple
+crt, chinese remainder theorem
+mst, minimum spanning tree, minimum spanning forest
+tree, forest
+lcs, longest common subsequence, longest common substring
+tsp, travelling salesman, traveling salesman, shortest tour
+sat, satisfiability
+bdd, binary decision diagram
+csp, constraint satisfaction
+lp, linear program
+qp, quadratic program
+ip, integer program
+kkt, karush kuhn tucker
+derivative, differentiate, differential
+antiderivative, integrate, integral, primitive function
+definite integral, integrate definite
+taylor expansion, taylor polynomial, taylor series
+numerical integration, quadrature, integrate adaptive
+minimize, optimize, minimum, minimization
+maximize, optimize, maximum
+least squares, ols, linear regression, regression
+fit, regression, least squares
+curve fitting, fit a curve, levenberg marquardt, nonlinear least squares
+logistic regression, logit, glm, generalized linear model
+clustering, k means, cluster
+pca, principal component
+anova, analysis of variance
+hmm, hidden markov model
+mcmc, markov chain monte carlo
+arma, arima
+acf, autocorrelation
+pacf, partial autocorrelation
+ks, kolmogorov smirnov
+cdf, distribution function, cumulative distribution
+pdf, density
+mgf, moment generating function
+standard deviation, stddev, variance
+normal distribution, gaussian distribution, bell curve
+gaussian, normal
+t test, student t
+correlation, covariance
+confidence interval, interval estimate
+rng, random number, random integer, random generator
+shuffle, random permutation
+simulate, monte carlo, sample
+black scholes, european option price
+american option, early exercise
+irr, internal rate of return
+npv, net present value
+var, value at risk
+ytm, yield to maturity, bond yield
+zero coupon, discount bond
+greeks, option sensitivities
+greedy, heuristic
+edit distance, levenshtein distance, levenshtein
+hamming distance, number of differing positions
+search for a pattern, string matching, knuth morris pratt, boyer moore, pattern match
+quicksort, quick sort
+mergesort, merge sort
+heapsort, heap sort
+color, colouring, coloring, chromatic
+topological sort, topological order
+planar, planarity
+isomorphic, isomorphism
+community, louvain
+page rank, importance of web pages, pagerank
+shortest path, shortest route, dijkstra
+maximum flow, max flow, minimum cut
+matching, assignment
+balanced tree, balanced binary search tree, avl tree, red black tree
+nearest neighbor, nearest, kd tree
+convex hull, hull, convex polytope
+voronoi, voronoi diagram, voronoi edge
+triangulation, delaunay
+point in polygon, point inside a polygon, locate
+area of a polygon, polygon area
+rotation in 3d, rotation, quaternion, rotation matrix
+intersect, meet
+sphere, ball
+tetrahedron, simplex
+mesh, grid
+prime test, primality, is prime
+prime factor, integer factorization, factor integer
+totient, euler phi
+discrete logarithm, discrete log
+logarithm, log
+exponential, exp
+square root, sqrt
+number of combinations, binomial, binomial coefficient, n choose k
+integer partition, partition
+exponential of a matrix, matrix exponential, matrix exp, expm
+logarithm of a matrix, matrix logarithm, matrix log, principal log
+kronecker product, tensor product
+cross product, vector product
+dot product, inner product, scalar product
+transpose, adjoint
+trace, sum of the diagonal
+norm, length of a vector
+null space, kernel
+column space, image, range
+product log, lambert w
+error function, erf
+gamma function, gamma, factorial function
+zeta function, zeta
+beta function, beta
+bessel, cylinder function
+hypergeometric, hypergeom
+confluent hypergeometric, kummer, hypergeom 1f1
+gauss hypergeometric, hypergeom 2f1
+hypergeometric function, hypergeom 2f1, hypergeom pfq
+legendre, spherical harmonic
+elliptic integral, elliptic k, elliptic f, elliptic e
+jacobi elliptic, sn cn dn
+sum of a series, infinite sum, series acceleration
+speed up convergence, convergence acceleration, series acceleration, levin, richardson, wynn epsilon
+recurrence, recursion, difference equation
+continued fraction, convergents
+inverse of a power series, series reversion
+length of a curve, arc length
+partial derivatives of a vector function, jacobian
+partial fraction, pfd
+polynomial system, system of polynomial equations, groebner
+symbolic, exact
+approximate, approximation
+oscillating, oscillatory
+stiff, implicit method, rosenbrock
+heat equation, diffusion, parabolic
+wave equation, hyperbolic
+poisson equation, laplace equation, elliptic equation
+finite element, fem
+finite difference, fdm
+finite volume, fvm
+lyapunov exponent, lyapunov spectrum
+chaos, chaotic
+kalman filter, kalman update, state estimation
+lqr, linear quadratic regulator
+lqg, linear quadratic gaussian
+mpc, model predictive control
+nyquist, bode, frequency response
+low pass, lowpass
+high pass, highpass
+band pass, bandpass
+fir, finite impulse response
+iir, infinite impulse response, butterworth
+noise removal, remove noise, denoise, smoothing
+power spectrum, power spectral density, periodogram
+convolution, convolve
+cumulative sum, prefix sum
+annealing, metropolis
+genetic algorithm, evolutionary, differential evolution, evolution strategy
+knapsack, subset sum
+set membership, bloom filter, membership filter
+priority queue, heap
+union find, disjoint set, equivalence relation
+two body, kepler, orbit of two bodies
+orbit transfer, hohmann
+clebsch gordan, wigner 3j
+unit conversion, convert unit
+temperature, thermal
+latex, tex
+plot, chart, draw
+parse, read, reader
+rref, row echelon form, reduced row echelon form, hermite normal form
+diagonalize, eigendecomposition, spectral decomposition
+sudoku, exact cover
+polynomial equation, quadratic equation, cubic equation, quartic equation, algebraic equation, quadratic formula, solve poly
+polynomial, poly
+equation, eq
+double integral, multiple integral, triple integral, cubature, integrate box
+nonlinear equation, nonlinear system, nlsolve
+nonlinear solve, nlsolve
+constrained optimization, quadratic program, linear program, lagrange multiplier
+simplex method, simplex algorithm, linear program
+permutation group, group operation, group theory
+partial derivative, differentiate, gradient
+coprime, relatively prime, totient
+number of primes, prime count, prime counting
+combination, subset
+random number, uniform, rng
+modular exponentiation, modular power, modpow
+erfc, complementary error, complementary error function
+free energy, helmholtz
+point inside, inside polygon, locate, winding count
+wave function, wavefunction
