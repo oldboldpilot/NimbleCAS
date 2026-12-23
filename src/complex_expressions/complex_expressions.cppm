@@ -3,7 +3,9 @@
 // @author Olumuyiwa Oluwasanmi
 //
 // In an expression here the symbol i is the imaginary unit, and pi and e are the constants. Every
-// multivalued function takes its principal value, with the argument in (-pi, pi]. The one-argument
+// multivalued function takes its principal value, with the argument in (-pi, pi]. On the cuts, asin,
+// acos and atanh have their limits from above, atan and asinh those from the right: asin(2) has the
+// imaginary part ln(2 + sqrt(3)), where other programs give the opposite sign. The one-argument
 // functions conj, re, im, arg and abs are understood besides the elementary ones.
 //
 // The symbolic results hold wherever they are defined. Off the principal cut the argument of

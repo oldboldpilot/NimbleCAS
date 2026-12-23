@@ -19,6 +19,8 @@ endif()
 if(NIMBLECAS_SHARED_PLUGINS)
   set(NIMBLECAS_MODULE_LINK_TYPE SHARED)
   set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+  # A library that is linked again does not link its users again: they load the new one.
+  set(CMAKE_LINK_DEPENDS_NO_SHARED ON)
   set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
   if(APPLE)
     set(CMAKE_BUILD_RPATH "@loader_path")
@@ -27,6 +29,14 @@ if(NIMBLECAS_SHARED_PLUGINS)
   endif()
 else()
   set(NIMBLECAS_MODULE_LINK_TYPE STATIC)
+endif()
+
+# An interface unit that changes without meaning something else (a comment, a line break) keeps its
+# BMI, and what imports it is not compiled again; see cmake/keep_bmi.py.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+option(NIMBLECAS_KEEP_BMI "Keep the BMI of an interface that means the same" ON)
+if(NIMBLECAS_KEEP_BMI AND Python3_Interpreter_FOUND AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
+  set(CMAKE_CXX_COMPILER_LAUNCHER "${Python3_EXECUTABLE}" -S -E "${CMAKE_SOURCE_DIR}/cmake/keep_bmi.py")
 endif()
 
 # Emit compile_commands.json for clang-tidy / editor tooling (Code Policy Rule 34).
@@ -47,6 +57,7 @@ include(NimblecasPlugin)  # loosely-coupled DI ports & SHARED plugin helpers
 add_library(nimblecas_core ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_core PUBLIC
   FILE_SET CXX_MODULES FILES src/core/core.cppm)
+target_sources(nimblecas_core PRIVATE src/core/core.cpp)
 target_link_libraries(nimblecas_core PUBLIC std_module)
 
 # ---- nimblecas.plugin : DI container & dynamic shared-library plugin loader ----
@@ -97,6 +108,7 @@ target_link_libraries(nimblecas_fastjson PUBLIC std_module)
 add_library(nimblecas_parallel ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_parallel PUBLIC
   FILE_SET CXX_MODULES FILES src/parallel/parallel.cppm)
+target_sources(nimblecas_parallel PRIVATE src/parallel/parallel.cpp)
 target_link_libraries(nimblecas_parallel PUBLIC std_module)
 if(NOT WIN32)
   # Intel oneTBB backend on Linux/macOS (Windows uses the standard library).
@@ -134,12 +146,14 @@ target_link_libraries(nimblecas_simplify
 add_library(nimblecas_simd ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_simd PUBLIC
   FILE_SET CXX_MODULES FILES src/simd/simd.cppm)
+target_sources(nimblecas_simd PRIVATE src/simd/simd.cpp)
 target_link_libraries(nimblecas_simd PUBLIC std_module)
 
 # ---- nimblecas.polynomial : dense univariate polynomial arithmetic (SIMD eval) ----
 add_library(nimblecas_polynomial ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_polynomial PUBLIC
   FILE_SET CXX_MODULES FILES src/polynomial/polynomial.cppm)
+target_sources(nimblecas_polynomial PRIVATE src/polynomial/polynomial.cpp)
 target_link_libraries(nimblecas_polynomial PUBLIC nimblecas_simd nimblecas_parallel nimblecas_core std_module)
 
 # ---- nimblecas.polyexpr : Expr <-> Polynomial bridge ----
@@ -153,6 +167,7 @@ target_link_libraries(nimblecas_polyexpr
 add_library(nimblecas_ratpoly ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_ratpoly PUBLIC
   FILE_SET CXX_MODULES FILES src/ratpoly/ratpoly.cppm)
+target_sources(nimblecas_ratpoly PRIVATE src/ratpoly/ratpoly.cpp)
 target_link_libraries(nimblecas_ratpoly
   PUBLIC nimblecas_polynomial nimblecas_core std_module)
 
@@ -509,6 +524,7 @@ target_link_libraries(nimblecas_compsense
 add_library(nimblecas_rng ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_rng PUBLIC
   FILE_SET CXX_MODULES FILES src/rng/rng.cppm)
+target_sources(nimblecas_rng PRIVATE src/rng/rng.cpp)
 target_link_libraries(nimblecas_rng
   PUBLIC nimblecas_core std_module)
 
@@ -816,6 +832,7 @@ target_link_libraries(nimblecas_bigpowerseries
 add_library(nimblecas_bigratpoly ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_bigratpoly PUBLIC
   FILE_SET CXX_MODULES FILES src/bigratpoly/bigratpoly.cppm)
+target_sources(nimblecas_bigratpoly PRIVATE src/bigratpoly/bigratpoly.cpp)
 target_link_libraries(nimblecas_bigratpoly
   PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_ratpoly nimblecas_core std_module)
 
@@ -852,6 +869,7 @@ target_link_libraries(nimblecas_bigfactor
 add_library(nimblecas_bigmatrix ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_bigmatrix PUBLIC
   FILE_SET CXX_MODULES FILES src/bigmatrix/bigmatrix.cppm)
+target_sources(nimblecas_bigmatrix PRIVATE src/bigmatrix/bigmatrix.cpp)
 target_link_libraries(nimblecas_bigmatrix
   PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_matrix nimblecas_ratpoly
          nimblecas_core std_module)
@@ -1327,13 +1345,20 @@ target_sources(nimblecas_logic_dist PUBLIC
 target_link_libraries(nimblecas_logic_dist
   PUBLIC nimblecas_logic nimblecas_logic_parser nimblecas_taskdag nimblecas_core std_module)
 
+# ---- nimblecas.byte_stream : integers and text in the payloads between processes ----
+add_library(nimblecas_byte_stream ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_byte_stream PUBLIC
+  FILE_SET CXX_MODULES FILES src/byte_stream/byte_stream.cppm)
+target_link_libraries(nimblecas_byte_stream PUBLIC nimblecas_core std_module)
+
 # ---- nimblecas.search_dist : distributed graph search (serial / parallel / SGEE) ----
 add_library(nimblecas_search_dist ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_search_dist PUBLIC
   FILE_SET CXX_MODULES FILES src/search_dist/search_dist.cppm)
 target_sources(nimblecas_search_dist PRIVATE src/search_dist/search_dist.cpp)
 target_link_libraries(nimblecas_search_dist
-  PUBLIC nimblecas_search nimblecas_taskdag nimblecas_core std_module)
+  PUBLIC nimblecas_search nimblecas_taskdag nimblecas_core std_module
+  PRIVATE nimblecas_byte_stream)
 
 # ---- nimblecas.sat_compile : a CNF formula emitted as parallel C++, CUDA and Triton ----
 add_library(nimblecas_sat_compile ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -2123,6 +2148,7 @@ target_link_libraries(nimblecas_svd
 add_library(nimblecas_taskdag ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_taskdag PUBLIC
   FILE_SET CXX_MODULES FILES src/taskdag/taskdag.cppm)
+target_sources(nimblecas_taskdag PRIVATE src/taskdag/taskdag.cpp)
 target_link_libraries(nimblecas_taskdag
   PUBLIC nimblecas_parallel nimblecas_core std_module)
 
@@ -3393,6 +3419,10 @@ target_link_libraries(search_tests
   PRIVATE nimblecas_search nimblecas_parallel nimblecas_core nimblecas_testing std_module)
 add_test(NAME search_tests COMMAND search_tests)
 
+add_executable(byte_stream_tests tests/byte_stream_tests.cpp)
+target_link_libraries(byte_stream_tests PRIVATE nimblecas_byte_stream nimblecas_core nimblecas_testing std_module)
+add_test(NAME byte_stream_tests COMMAND byte_stream_tests)
+
 add_executable(search_dist_tests tests/search_dist_tests.cpp)
 target_link_libraries(search_dist_tests
   PRIVATE nimblecas_search_dist nimblecas_search nimblecas_taskdag nimblecas_taskdag_sgee
@@ -3757,8 +3787,10 @@ function(nimblecas_add_fuzz module)
   add_test(NAME ${module}_fuzz COMMAND ${module}_fuzz)
   set_tests_properties(${module}_fuzz PROPERTIES LABELS fuzz TIMEOUT 300)
 endfunction()
-nimblecas_add_fuzz(mvresultant nimblecas_mvpoly nimblecas_bigrational nimblecas_bigint nimblecas_bigratpoly nimblecas_bigresultant)
+nimblecas_add_fuzz(mvresultant nimblecas_mvpoly nimblecas_bigrational nimblecas_bigint nimblecas_bigratpoly nimblecas_bigresultant nimblecas_bigmatrix)
 nimblecas_add_fuzz(core)
+nimblecas_add_fuzz(byte_stream)
+nimblecas_add_fuzz(search_dist nimblecas_search nimblecas_taskdag)
 nimblecas_add_fuzz(montecarlo)
 nimblecas_add_fuzz(taskdag_sched nimblecas_taskdag nimblecas_parallel)
 nimblecas_add_fuzz(sat_compile nimblecas_sat)
@@ -6169,8 +6201,9 @@ nimblecas_add_fuzz(blocks nimblecas_simulation nimblecas_linear_systems nimbleca
 nimblecas_add_fuzz(fields nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(multiphysics nimblecas_simulation nimblecas_symbolic)
 
-find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+  add_test(NAME keep_bmi_test
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/keep_bmi_test.py ${CMAKE_CXX_COMPILER})
   add_test(NAME fuzz_coverage
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/fuzz_tests.py check)
   add_test(NAME policy_check

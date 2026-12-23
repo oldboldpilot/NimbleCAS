@@ -33,7 +33,6 @@ rng
 sat_dist
 sde
 search
-search_dist
 semigroup
 simd
 smc

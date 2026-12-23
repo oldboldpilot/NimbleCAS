@@ -398,6 +398,13 @@ auto main() -> int {
                   t.expect(rot_stable.has_value() && !rot_stable.value_or(true),
                            "rotation is not Lyapunov-stable");
               })
+        .test("nyquist_criterion_is_undefined_with_a_pole_on_the_axis",
+              [](TestContext& t) {
+                  // 1 / (s^2 + 1) has a pole at i, and L = -1 / (s^2 + 2) is -1 there.
+                  t.expect_error(nyquist_criterion(TF(rp({1}), rp({1, 0, 1})), std::vector<double>{0.5, 1.0, 2.0}), MathError::undefined_value, "an open-loop pole at a grid point");
+                  t.expect_error(nyquist_criterion(TF(rp({-1}), rp({2, 0, 1})), std::vector<double>{0.5, 1.0, 1.2}), MathError::undefined_value, "a closed-loop pole at a grid point");
+                  t.expect(nyquist_criterion(TF(rp({1}), rp({1, 0, 1})), std::vector<double>{0.5, 0.9, 2.0}).has_value(), "a grid beside the pole");
+              })
         .test("nyquist_criterion_simple_loop",
               [](TestContext& t) {
                   const auto grid = logspace(1e-2, 1e2, 2000);
