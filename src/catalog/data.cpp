@@ -1066,8 +1066,8 @@ exact_reduction	auto exact_reduction(std::span<const MvPoly> equations, std::spa
 TaylorTerm	struct TaylorTerm	The term coefficient * x^exponents of equation `component`.
 NumericSeriesTerm	struct NumericSeriesTerm	
 NumericReduction	struct NumericReduction	
-numeric_reduction	auto numeric_reduction(std::span<const TaylorTerm> field, std::size_t dimension, const ReductionOptions& options =	The same in double precision. A real or imaginary part, or a resonance denominator, within 1e-6 (relative to the size of the linear part) of zero counts as zero. Terms of degree 0 are not allowed.
-hopf_coefficients	auto hopf_coefficients(const ExactReduction& reduction) -> Result<std::vector<GaussianRational>>	For a reduction with two coordinates and eigenvalues +-i omega: c1, c2, ... of z' = i omega z + c1 z |z|^2 + c2 z |z|^4 + ..., up to the order computed. The signs of the first nonzero real part is the sign of that Lyapunov coefficient; its size depends on the scaling of z.
+numeric_reduction	auto numeric_reduction(std::span<const TaylorTerm> field, std::size_t dimension, const ReductionOptions& options =	The same in double precision. A real or imaginary part, or a resonance denominator, within 1e-6 (relative to the size of the linear part, the variables scaled to balance it) of zero counts as zero. Terms of degree 0 are not allowed.
+hopf_coefficients	auto hopf_coefficients(const ExactReduction& reduction) -> Result<std::vector<GaussianRational>>	For a reduction with two coordinates and eigenvalues +-i omega: c1, c2, ... of z' = i omega z + c1 z |z|^2 + c2 z |z|^4 + ..., up to the order computed. The sign of the first nonzero real part is the sign of that Lyapunov coefficient; its size depends on the scaling of z.
 hopf_coefficients	auto hopf_coefficients(const NumericReduction& reduction) -> Result<std::vector<std::complex<double>>>	)text",
 R"text(chaos	docs/reference/chaos.md	Lyapunov spectra, Kaplan-Yorke, correlation and box counting dimensions, delay embedding, the 0-1 test.
 LyapunovSpectrum	struct LyapunovSpectrum	

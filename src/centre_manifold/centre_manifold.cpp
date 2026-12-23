@@ -592,6 +592,42 @@ auto numeric_spectrum(const std::vector<double>& a, std::size_t n, const Reducti
     });
 }
 
+// Powers of two s for which the entries a_ij s_j / s_i of the balanced matrix are of the size of its eigenvalues, so
+// that a tolerance relative to the largest entry means something in any units. A matrix within a factor 64 of that
+// stays as it is.
+auto balancing(const std::vector<double>& a, std::size_t n) -> Result<std::vector<double>> {
+    return floquet_multipliers(a, n).transform([&](const std::vector<Complex>& values) {
+        double largest = 0.0;
+        for (const Complex z : values) {
+            largest = std::max(largest, std::abs(z));
+        }
+        std::vector<double> scale(n, 1.0);
+        const auto entry = [&](std::size_t i, std::size_t j) {
+            const std::size_t at = i * n + j;
+            return std::abs(a.at(at)) * (scale.at(j) / scale.at(i));
+        };
+        bool changed = true;
+        for (int sweep = 0; sweep < 100 && changed; ++sweep) {
+            changed = false;
+            for (std::size_t k = 0; k < n; ++k) {
+                // Without the eigenvalues a triangular matrix could be scaled for ever.
+                double row = largest;
+                double column = largest;
+                for (std::size_t j = 0; j < n; ++j) {
+                    row += j == k ? 0.0 : entry(k, j);
+                    column += j == k ? 0.0 : entry(j, k);
+                }
+                const double ratio = row / column;
+                if (row > 0.0 && column > 0.0 && std::isfinite(ratio) && (ratio > 64.0 || ratio < 1.0 / 64.0)) {
+                    scale.at(k) *= std::exp2(std::round(0.5 * std::log2(ratio)));
+                    changed = true;
+                }
+            }
+        }
+        return scale;
+    });
+}
+
 auto valid(const ReductionOptions& o) -> bool { return o.order >= 2; }
 
 template <class Out, class C>
@@ -720,31 +756,65 @@ auto numeric_reduction(std::span<const TaylorTerm> field, std::size_t dimension,
             nonlinear.push_back({term.component, term.exponents, Complex{term.coefficient, 0.0}});
         }
     }
-    double size = 1.0;
-    for (const double a : linear) {
-        size = std::max(size, std::abs(a));
-    }
-    return numeric_spectrum(linear, n, options, size).and_then([&](const Spectrum<Complex>& s) -> Result<Out> {
-        if (s.kept == 0) {
-            return make_error<Out>(MathError::domain_error);
-        }
-        const auto denominator = [&](const Exponents& alpha, std::size_t j) -> std::optional<Complex> {
-            const bool flow = options.kind == ReductionKind::flow;
-            Complex total{flow ? 0.0 : 1.0, 0.0};
-            for (std::size_t i = 0; i < alpha.size(); ++i) {
-                for (unsigned k = 0; k < alpha.at(i); ++k) {
-                    total = flow ? total + s.values.at(i) : total * s.values.at(i);
-                }
+    return balancing(linear, n).and_then([&](const std::vector<double>& scale) -> Result<Out> {
+        // In u, x_i = scale_i u_i, and for a slow flow in the time of its fastest rate.
+        for (std::size_t i = 0; i < n; ++i) {
+            for (std::size_t j = 0; j < n; ++j) {
+                const std::size_t at = i * n + j;
+                linear.at(at) *= scale.at(j) / scale.at(i);
             }
-            const Complex d = total - s.values.at(j);
-            return std::abs(d) <= 1e-6 * size ? std::nullopt : std::optional{d};
-        };
-        const auto divide = [](const Complex& a, const Complex& b) -> Result<Complex> { return a / b; };
-        return solve_homological<Complex>(nonlinear, s, options.kind, options.order, denominator, divide)
-            .transform([&](const Reduced<Complex>& reduced) {
-                return Out{s.values, s.kept, options.order, terms_of<NumericSeriesTerm>(reduced.h),
-                           terms_of<NumericSeriesTerm>(reduced.r)};
-            });
+        }
+        double size = 0.0;
+        for (const double a : linear) {
+            size = std::max(size, std::abs(a));
+        }
+        const double pace = options.kind == ReductionKind::flow && size > 0.0 && size < 1.0 ? size : 1.0;
+        size = std::max(size / pace, 1.0);
+        for (double& a : linear) {
+            a /= pace;
+        }
+        for (Term<Complex>& term : nonlinear) {
+            double factor = 1.0 / (scale.at(term.component) * pace);
+            for (std::size_t j = 0; j < n; ++j) {
+                factor *= std::pow(scale.at(j), static_cast<double>(term.exponents.at(j)));
+            }
+            term.coefficient *= factor;
+            if (!std::isfinite(term.coefficient.real())) {
+                return make_error<Out>(MathError::overflow);
+            }
+        }
+        return numeric_spectrum(linear, n, options, size).and_then([&](const Spectrum<Complex>& s) -> Result<Out> {
+            if (s.kept == 0) {
+                return make_error<Out>(MathError::domain_error);
+            }
+            const auto denominator = [&](const Exponents& alpha, std::size_t j) -> std::optional<Complex> {
+                const bool flow = options.kind == ReductionKind::flow;
+                Complex total{flow ? 0.0 : 1.0, 0.0};
+                for (std::size_t i = 0; i < alpha.size(); ++i) {
+                    for (unsigned k = 0; k < alpha.at(i); ++k) {
+                        total = flow ? total + s.values.at(i) : total * s.values.at(i);
+                    }
+                }
+                const Complex d = total - s.values.at(j);
+                return std::abs(d) <= 1e-6 * size ? std::nullopt : std::optional{d};
+            };
+            const auto divide = [](const Complex& a, const Complex& b) -> Result<Complex> { return a / b; };
+            return solve_homological<Complex>(nonlinear, s, options.kind, options.order, denominator, divide)
+                .transform([&](const Reduced<Complex>& reduced) {
+                    Out out{s.values, s.kept, options.order, terms_of<NumericSeriesTerm>(reduced.h),
+                            terms_of<NumericSeriesTerm>(reduced.r)};
+                    for (Complex& value : out.eigenvalues) {
+                        value *= pace;
+                    }
+                    for (NumericSeriesTerm& term : out.manifold) {
+                        term.coefficient *= scale.at(term.component);
+                    }
+                    for (NumericSeriesTerm& term : out.reduced) {
+                        term.coefficient *= pace;
+                    }
+                    return out;
+                });
+        });
     });
 }
 
@@ -768,7 +838,11 @@ auto hopf_coefficients(const NumericReduction& reduction) -> Result<std::vector<
     }
     const Complex first = reduction.eigenvalues.front();
     const Complex second = reduction.eigenvalues.at(1);
-    const double slack = 1e-6 * (1.0 + std::abs(first));
+    double largest = 0.0;
+    for (const Complex z : reduction.eigenvalues) {
+        largest = std::max(largest, std::abs(z));
+    }
+    const double slack = 1e-6 * largest;
     if (!(std::abs(first.real()) <= slack && first.imag() > slack && std::abs(first + second) <= slack)) {
         return make_error<Out>(MathError::domain_error);
     }
