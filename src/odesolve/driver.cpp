@@ -517,8 +517,9 @@ private:
             return std::unexpected(begin.error());
         }
         g.push_back(*begin);
-        for (std::size_t k = 1; k <= kSamples; ++k) {
-            const double s = static_cast<double>(k) / static_cast<double>(kSamples);
+        const std::size_t looks = std::clamp<std::size_t>(events_[i].samples, 1, kSamples);
+        for (std::size_t k = 1; k <= looks; ++k) {
+            const double s = static_cast<double>(k) / static_cast<double>(looks);
             if (s <= from) {
                 continue;
             }
@@ -540,7 +541,7 @@ private:
             const int now = sign_of(here.second);
             // A dip between samples of one sign: it is inside (older, here) when `last` is nearer
             // zero than both, and may be in an end interval of the step.
-            if (side != 0 && now == side && sign_of(last.second) == side) {
+            if (events_[i].dips && side != 0 && now == side && sign_of(last.second) == side) {
                 const bool turn = older && sign_of(older->second) == side &&
                                   side * last.second < side * older->second &&
                                   side * last.second <= side * here.second;

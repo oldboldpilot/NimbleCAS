@@ -48,6 +48,10 @@ struct OdeEvent {
     bool terminal = false;
     // Replaces the state at the event; the integration restarts from it.
     std::function<Result<void>(double t, std::span<double> y)> reset = {};
+    // How often g is looked at in each step, 1 to 8, and whether a turn back from zero between two
+    // looks is searched. Fewer looks cost less and can miss more crossings.
+    std::size_t samples = 8;
+    bool dips = true;
 };
 
 enum class OdeMethod : std::uint8_t {

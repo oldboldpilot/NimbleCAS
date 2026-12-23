@@ -10,6 +10,7 @@ import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.diff;
 import nimblecas.evalnum;
+import nimblecas.tape;
 import nimblecas.graph;
 
 namespace nimblecas::sim {
@@ -212,8 +213,10 @@ auto place(Reduction& r, std::size_t first) -> Checked<void> {
 }
 
 // Values at which the dummy derivatives are chosen.
-auto trial_values(const FlatModel& flat, const Reduction& r) -> Values {
-    auto at = detail::first_values(flat);
+auto trial_values(const FlatModel& flat, const Reduction& r, const std::optional<Values>& current)
+    -> Values {
+    // During a run every value is known, and finding first values again costs much.
+    auto at = current ? *current : detail::first_values(flat);
     for (std::size_t v = 0; v < r.names.size(); ++v) {
         for (std::size_t k = 0; k <= r.highest[v]; ++k) {
             at.emplace(primed(r.names[v], k), 0.0);
@@ -302,18 +305,21 @@ auto choose_dummies(const FlatModel& flat, Reduction& r, const std::optional<Val
         }
         r.chains.push_back(std::move(chain));
     }
-    auto at = trial_values(flat, r);
-    if (current) {
-        for (const auto& [k, v] : *current) {
-            at.insert_or_assign(k, v);
-        }
-    }
+    const auto at_values = trial_values(flat, r, current);
+    const auto& at = at_values;
     std::set<std::string> wanted;  // variables with initial conditions: kept as states if possible
     for (const auto& [k, v] : flat.initial) {
         wanted.insert(k);
     }
     std::vector<std::size_t> candidates(r.names.size());
     std::ranges::iota(candidates, std::size_t{0});
+    std::vector<std::string> symbols_known;
+    std::vector<double> in;
+    for (const auto& [name, value] : at) {
+        symbols_known.push_back(name);
+        in.push_back(value);
+    }
+    tape::Builder builder(symbols_known);
     Checked<void> out;
     for (std::size_t level = 0; out; ++level) {
         std::vector<std::size_t> rows;  // equations differentiated more than `level` times
@@ -333,19 +339,25 @@ auto choose_dummies(const FlatModel& flat, Reduction& r, const std::optional<Val
             return wanted.contains(primed(r.names[v], r.highest[v] - level - 1)) ? 1 : 0;
         });
         std::vector<std::vector<double>> jacobian;
+        // Derivatives on the compiled form: the symbolic ones cost much more.
         out = each(rows, [&](std::size_t row) {
             std::vector<double> line;
-            return each(columns,
-                        [&](std::size_t v) {
-                            return differentiate(r.equations[row].residual,
-                                                 primed(r.names[v], r.highest[v] - level))
-                                .transform_error(about("cannot differentiate an equation of " +
-                                                       r.equations[row].origin))
-                                .transform([&](const Expr& d) {
-                                    const auto value = eval_double(d, at);
-                                    line.push_back(value && std::isfinite(*value) ? *value : 0.0);
-                                });
-                        })
+            const auto what =
+                about("cannot differentiate an equation of " + r.equations[row].origin);
+            return builder.compile(r.equations[row].residual)
+                .transform_error(what)
+                .and_then([&](tape::Node residual) {
+                    return each(columns, [&](std::size_t v) {
+                        return builder.named(primed(r.names[v], r.highest[v] - level))
+                            .and_then([&](tape::Node by) {
+                                return builder.derivative(residual, by);
+                            })
+                            .transform_error(what)
+                            .transform([&](tape::Node d) {
+                                line.push_back(builder.evaluate(d, in).value_or(0.0));
+                            });
+                    });
+                })
                 .transform([&] { jacobian.push_back(std::move(line)); });
         });
         out = std::move(out).and_then([&]() -> Checked<void> {
@@ -538,14 +550,15 @@ auto first_values(const FlatModel& flat) -> Values {
                 continue;
             }
             const auto name = *used.begin();
-            auto trial = at;
+            // In place: a copy of all the values for every equation costs much.
             const auto value_with = [&](double x) {
-                trial.insert_or_assign(name, x);
-                return eval_double(residual, trial);
+                at.insert_or_assign(name, x);
+                return eval_double(residual, at);
             };
             const auto zero = value_with(0.0);
             const auto one = value_with(1.0);
             const auto two = value_with(2.0);
+            at.erase(name);
             if (!zero || !one || !two) {
                 continue;
             }

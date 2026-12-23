@@ -1032,6 +1032,12 @@ auto close_crossings(TestContext& t) -> void {
         t.expect(std::abs(s->events()[0].t - 0.502) < 1e-10, "first");
         t.expect(std::abs(s->events()[1].t - 0.504) < 1e-10, "second");
     }
+    // One look in each step, without the search for a turn, does not see the pair.
+    auto coarse = o;
+    coarse.events.front().samples = 1;
+    coarse.events.front().dips = false;
+    const auto unseen = solve_ivp(rhs, 0.0, start, 1.0, coarse);
+    t.expect(unseen && unseen->events().empty(), "coarse looks");
     o.events.front().direction = 1;
     const auto up = solve_ivp(rhs, 0.0, start, 1.0, o);
     t.expect(up && up->events().size() == 1 && std::abs(up->events()[0].t - 0.504) < 1e-10,
