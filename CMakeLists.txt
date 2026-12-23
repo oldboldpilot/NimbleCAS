@@ -885,16 +885,18 @@ target_link_libraries(nimblecas_resultant
 add_library(nimblecas_ratint ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_ratint PUBLIC
   FILE_SET CXX_MODULES FILES src/ratint/ratint.cppm)
+target_sources(nimblecas_ratint PRIVATE src/ratint/ratint.cpp)
 target_link_libraries(nimblecas_ratint
-  PUBLIC nimblecas_pfd nimblecas_ratpoly nimblecas_core std_module)
+  PUBLIC nimblecas_pfd nimblecas_bigratpoly nimblecas_bigrational nimblecas_ratpoly nimblecas_core std_module)
 
 # ---- nimblecas.rothstein : Rothstein-Trager logarithmic integration ----
 add_library(nimblecas_rothstein ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_rothstein PUBLIC
   FILE_SET CXX_MODULES FILES src/rothstein/rothstein.cppm)
+target_sources(nimblecas_rothstein PRIVATE src/rothstein/rothstein.cpp)
 target_link_libraries(nimblecas_rothstein
-  PUBLIC nimblecas_resultant nimblecas_factor nimblecas_algnum nimblecas_algpoly
-         nimblecas_ratpoly nimblecas_core std_module)
+  PUBLIC nimblecas_bigresultant nimblecas_bigfactor nimblecas_algnum nimblecas_algpoly
+         nimblecas_bigratpoly nimblecas_bigrational nimblecas_bigint nimblecas_ratpoly nimblecas_core std_module)
 
 # ---- nimblecas.integrate : rational-function integration capstone (Hermite + RT) ----
 add_library(nimblecas_integrate ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -2714,6 +2716,9 @@ nimblecas_add_fuzz(pade nimblecas_fuzz_exact nimblecas_powerseries)
 nimblecas_add_fuzz(series nimblecas_fuzz_exact)
 nimblecas_add_fuzz(orthopoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(pfd nimblecas_fuzz_exact)
+nimblecas_add_fuzz(solve nimblecas_fuzz_exact)
+nimblecas_add_fuzz(ratint nimblecas_fuzz_exact)
+nimblecas_add_fuzz(rothstein nimblecas_fuzz_exact nimblecas_algnum nimblecas_algpoly)
 nimblecas_add_fuzz(diff nimblecas_fuzz_exact nimblecas_evalnum)
 nimblecas_add_fuzz(powerseries nimblecas_fuzz_exact)
 nimblecas_add_fuzz(bigpowerseries nimblecas_fuzz_exact)

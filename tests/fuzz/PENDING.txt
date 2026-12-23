@@ -103,12 +103,10 @@ probmethod
 qmc
 qrschur
 quantum
-ratint
 reader
 recurrence
 riskextra
 rng
-rothstein
 sat_compile
 sat_dist
 sde
@@ -118,7 +116,6 @@ semigroup
 simd
 singpert
 smc
-solve
 spectral
 splines
 splitfield
