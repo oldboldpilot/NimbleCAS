@@ -3683,9 +3683,10 @@ target_link_libraries(nimblecas_expr_operators
   PRIVATE nimblecas_bigratpoly nimblecas_simplify nimblecas_expand nimblecas_diff nimblecas_tensor_algebra)
 add_executable(expr_operators_tests tests/expr_operators_tests.cpp)
 target_link_libraries(expr_operators_tests
-  PRIVATE nimblecas_expr_operators nimblecas_expr_points nimblecas_bigint nimblecas_bigrational nimblecas_ratpoly nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+  PRIVATE nimblecas_expr_operators nimblecas_expr_points nimblecas_evalnum nimblecas_bigint nimblecas_bigrational nimblecas_ratpoly nimblecas_symbolic
+          nimblecas_core nimblecas_testing std_module)
 add_test(NAME expr_operators_tests COMMAND expr_operators_tests)
-nimblecas_add_fuzz(expr_operators nimblecas_expr_points nimblecas_fuzz_exact nimblecas_symbolic
+nimblecas_add_fuzz(expr_operators nimblecas_diff nimblecas_expr_points nimblecas_fuzz_exact nimblecas_symbolic
                    nimblecas_bigint nimblecas_evalnum nimblecas_bigrational nimblecas_ratpoly)
 
 # ---- nimblecas.moment_equations : moments of stochastic differential equations ----
@@ -3765,6 +3766,86 @@ target_link_libraries(rough_paths_tests
           nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
 add_test(NAME rough_paths_tests COMMAND rough_paths_tests)
 nimblecas_add_fuzz(rough_paths nimblecas_bigmatrix nimblecas_bigrational nimblecas_symbolic)
+
+# ---- nimblecas.quantum_stochastic : the Ito table of Hudson and Parthasarathy ----
+add_library(nimblecas_quantum_stochastic ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_quantum_stochastic PUBLIC
+  FILE_SET CXX_MODULES FILES src/quantum_stochastic/quantum_stochastic.cppm)
+target_sources(nimblecas_quantum_stochastic PRIVATE src/quantum_stochastic/quantum_stochastic.cpp)
+target_link_libraries(nimblecas_quantum_stochastic PUBLIC nimblecas_core nimblecas_cmatrix std_module PRIVATE nimblecas_complex nimblecas_ratpoly)
+add_executable(quantum_stochastic_tests tests/quantum_stochastic_tests.cpp)
+target_link_libraries(quantum_stochastic_tests
+  PRIVATE nimblecas_quantum_stochastic nimblecas_cmatrix nimblecas_complex nimblecas_ratpoly nimblecas_core nimblecas_testing std_module)
+add_test(NAME quantum_stochastic_tests COMMAND quantum_stochastic_tests)
+nimblecas_add_fuzz(quantum_stochastic nimblecas_cmatrix nimblecas_complex nimblecas_ratpoly)
+
+# ---- nimblecas.free_probability : free cumulants, convolutions and the free Ito formula ----
+add_library(nimblecas_free_probability ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_free_probability PUBLIC
+  FILE_SET CXX_MODULES FILES src/free_probability/free_probability.cppm)
+target_sources(nimblecas_free_probability PRIVATE src/free_probability/free_probability.cpp)
+target_link_libraries(nimblecas_free_probability PUBLIC nimblecas_core nimblecas_bigpowerseries nimblecas_bigrational nimblecas_bigratpoly std_module PRIVATE nimblecas_umbral)
+add_executable(free_probability_tests tests/free_probability_tests.cpp)
+target_link_libraries(free_probability_tests
+  PRIVATE nimblecas_free_probability nimblecas_bigpowerseries nimblecas_bigrational nimblecas_bigratpoly nimblecas_core nimblecas_testing std_module)
+add_test(NAME free_probability_tests COMMAND free_probability_tests)
+nimblecas_add_fuzz(free_probability nimblecas_bigpowerseries nimblecas_bigrational nimblecas_bigratpoly)
+
+# ---- nimblecas.fractional_brownian : fractional Brownian motion, Young and Wick-Ito integrals ----
+add_library(nimblecas_fractional_brownian ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_fractional_brownian PUBLIC
+  FILE_SET CXX_MODULES FILES src/fractional_brownian/fractional_brownian.cppm)
+target_sources(nimblecas_fractional_brownian PRIVATE src/fractional_brownian/fractional_brownian.cpp)
+target_link_libraries(nimblecas_fractional_brownian
+  PUBLIC nimblecas_core nimblecas_rng nimblecas_symbolic std_module
+  PRIVATE nimblecas_diff nimblecas_evalnum nimblecas_expr_operators nimblecas_fft nimblecas_special)
+add_executable(fractional_brownian_tests tests/fractional_brownian_tests.cpp)
+target_link_libraries(fractional_brownian_tests
+  PRIVATE nimblecas_fractional_brownian nimblecas_rng nimblecas_symbolic nimblecas_reader nimblecas_expr_points nimblecas_core nimblecas_testing std_module)
+add_test(NAME fractional_brownian_tests COMMAND fractional_brownian_tests)
+nimblecas_add_fuzz(fractional_brownian nimblecas_diff nimblecas_expr_operators nimblecas_expr_points nimblecas_rng nimblecas_symbolic)
+
+# ---- nimblecas.backward_sde : backward equations: closed forms, a grid scheme, regression ----
+add_library(nimblecas_backward_sde ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_backward_sde PUBLIC
+  FILE_SET CXX_MODULES FILES src/backward_sde/backward_sde.cppm)
+target_sources(nimblecas_backward_sde PRIVATE src/backward_sde/closed_forms.cpp src/backward_sde/schemes.cpp)
+target_link_libraries(nimblecas_backward_sde
+  PUBLIC nimblecas_core nimblecas_rng nimblecas_symbolic std_module
+  PRIVATE nimblecas_diff nimblecas_expr_operators nimblecas_quadrature nimblecas_special nimblecas_statbase)
+add_executable(backward_sde_tests tests/backward_sde_tests.cpp)
+target_link_libraries(backward_sde_tests
+  PRIVATE nimblecas_backward_sde nimblecas_rng nimblecas_symbolic nimblecas_reader nimblecas_expr_points nimblecas_core nimblecas_testing std_module)
+add_test(NAME backward_sde_tests COMMAND backward_sde_tests)
+nimblecas_add_fuzz(backward_sde nimblecas_evalnum nimblecas_expr_operators nimblecas_expr_points nimblecas_rng nimblecas_symbolic)
+
+# ---- nimblecas.manifold_sde : equations on level sets, spheres and matrix groups ----
+add_library(nimblecas_manifold_sde ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_manifold_sde PUBLIC
+  FILE_SET CXX_MODULES FILES src/manifold_sde/manifold_sde.cppm)
+target_sources(nimblecas_manifold_sde PRIVATE src/manifold_sde/manifold_sde.cpp)
+target_link_libraries(nimblecas_manifold_sde
+  PUBLIC nimblecas_core nimblecas_rng nimblecas_linear_systems nimblecas_stochastic_calculus nimblecas_symbolic std_module
+  PRIVATE nimblecas_diff nimblecas_expr_operators nimblecas_ratpoly nimblecas_special)
+add_executable(manifold_sde_tests tests/manifold_sde_tests.cpp)
+target_link_libraries(manifold_sde_tests
+  PRIVATE nimblecas_manifold_sde nimblecas_linear_systems nimblecas_ratpoly nimblecas_rng nimblecas_stochastic_calculus nimblecas_symbolic nimblecas_reader nimblecas_expr_points nimblecas_core nimblecas_testing std_module)
+add_test(NAME manifold_sde_tests COMMAND manifold_sde_tests)
+nimblecas_add_fuzz(manifold_sde nimblecas_expr_operators nimblecas_expr_points nimblecas_linear_systems nimblecas_ratpoly nimblecas_rng nimblecas_stochastic_calculus nimblecas_symbolic)
+
+# ---- nimblecas.g_expectation : the sublinear expectation of Peng ----
+add_library(nimblecas_g_expectation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_g_expectation PUBLIC
+  FILE_SET CXX_MODULES FILES src/g_expectation/g_expectation.cppm)
+target_sources(nimblecas_g_expectation PRIVATE src/g_expectation/g_expectation.cpp)
+target_link_libraries(nimblecas_g_expectation
+  PUBLIC nimblecas_core nimblecas_bigrational nimblecas_bigratpoly nimblecas_symbolic std_module
+  PRIVATE nimblecas_diff nimblecas_expr_operators nimblecas_roots nimblecas_special)
+add_executable(g_expectation_tests tests/g_expectation_tests.cpp)
+target_link_libraries(g_expectation_tests
+  PRIVATE nimblecas_g_expectation nimblecas_bigrational nimblecas_bigratpoly nimblecas_symbolic nimblecas_reader nimblecas_expr_points nimblecas_core nimblecas_testing std_module)
+add_test(NAME g_expectation_tests COMMAND g_expectation_tests)
+nimblecas_add_fuzz(g_expectation nimblecas_fuzz_exact nimblecas_bigrational nimblecas_bigratpoly nimblecas_diff nimblecas_expr_operators nimblecas_expr_points nimblecas_symbolic)
 
 # ---- nimblecas.angular_momentum : 3j, 6j and 9j symbols, rotation matrices ----
 add_library(nimblecas_angular_momentum ${NIMBLECAS_MODULE_LINK_TYPE})

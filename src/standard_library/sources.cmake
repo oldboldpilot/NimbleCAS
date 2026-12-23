@@ -65,9 +65,12 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_fixedincome.cpp
   src/standard_library/bind_floquet.cpp
   src/standard_library/bind_fractals.cpp
+  src/standard_library/bind_fractional_brownian.cpp
+  src/standard_library/bind_free_probability.cpp
   src/standard_library/bind_frobenius.cpp
   src/standard_library/bind_futures.cpp
   src/standard_library/bind_fxstrat.cpp
+  src/standard_library/bind_g_expectation.cpp
   src/standard_library/bind_galois.cpp
   src/standard_library/bind_game_search.cpp
   src/standard_library/bind_graph.cpp
@@ -93,6 +96,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_logic.cpp
   src/standard_library/bind_logic_parser.cpp
   src/standard_library/bind_lp.cpp
+  src/standard_library/bind_manifold_sde.cpp
   src/standard_library/bind_matdecomp.cpp
   src/standard_library/bind_matexp.cpp
   src/standard_library/bind_matrix_functions.cpp
@@ -263,9 +267,12 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_fixedincome
   nimblecas_floquet
   nimblecas_fractals
+  nimblecas_fractional_brownian
+  nimblecas_free_probability
   nimblecas_frobenius
   nimblecas_futures
   nimblecas_fxstrat
+  nimblecas_g_expectation
   nimblecas_galois
   nimblecas_game_search
   nimblecas_graph
@@ -291,6 +298,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_logic
   nimblecas_logic_parser
   nimblecas_lp
+  nimblecas_manifold_sde
   nimblecas_matdecomp
   nimblecas_matexp
   nimblecas_matrix_functions

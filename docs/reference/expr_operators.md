@@ -24,6 +24,7 @@ expression as a polynomial in named variables, with the coefficients as expressi
 | `constant_in` | the value of e written without `name`, when that is proved |
 | `polynomial_terms` | e as a map from exponent vectors to coefficients, zero terms left out |
 | `exponential_terms` | e as a sum of terms c x^n exp(k x), alike terms collected |
+| `gaussian_mean` | the mean of such an e over a normal law of the variable, with symbols for its mean and variance |
 
 `elementary_form` expands integer powers into products and powers, cancels a function with its inverse,
 and rewrites exp(a + c ln u) as u^c exp(a) and ln(u exp(a)) as a + ln u.

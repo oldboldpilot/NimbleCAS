@@ -105,7 +105,7 @@ struct RoughSolution {
                                      // of the error, not a bound
 };
 // Y at the end of the path through the points, by one step of the method for every `window` segments. depth 2 .. 12.
-// The flow of each field is integrated to a tolerance of 1e-10. Errors of the fields, as a value outside their domain,
+// The flow of each field is integrated with the relative tolerance 1e-11. Errors of the fields, as a value outside their domain,
 // are passed on. domain_error for sizes that do not fit, a window 0, or an expression with another symbol.
 struct LogOdeOptions {
     std::size_t depth = 3;

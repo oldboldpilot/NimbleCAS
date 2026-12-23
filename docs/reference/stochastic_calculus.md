@@ -51,8 +51,10 @@ other function gives the same answer for either form.
 - `lamperti_transform` and `stationary_density` need an integral that `symint` can find. Otherwise they
   return `not_implemented`.
 - `martingale_test` proves `local` symbolically. `no` rests on a floating-point value that is clearly not 0.
-- Fractional noise, Levy processes with infinite activity, backward equations, Malliavin and rough path
-  calculus are not here.
+- Other parts of the subject have their own modules: `nimblecas.jump_calculus` (Levy processes and jumps),
+  `nimblecas.moment_equations`, `nimblecas.sde_reduction`, `nimblecas.malliavin`, `nimblecas.rough_paths`,
+  `nimblecas.fractional_brownian`, `nimblecas.backward_sde`, `nimblecas.manifold_sde`, `nimblecas.g_expectation`,
+  `nimblecas.free_probability` and `nimblecas.quantum_stochastic`.
 
 ## Errors
 

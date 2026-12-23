@@ -53,5 +53,7 @@ struct PolynomialExponential {
     Expr rate;
 };
 [[nodiscard]] auto exponential_terms(const Expr& e, std::string_view name) -> Result<std::vector<PolynomialExponential>>;
+// The mean of e over a normal law of the variable `name`, for such an e. A variance is not checked for its sign.
+[[nodiscard]] auto gaussian_mean(const Expr& e, std::string_view name, const Expr& mean, const Expr& variance) -> Result<Expr>;
 
 }  // namespace nimblecas
