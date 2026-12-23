@@ -16,9 +16,12 @@ module nimblecas.special;
 
 import std;
 import nimblecas.core;
+import :dd;
 
 namespace nimblecas {
 namespace {
+
+using namespace dd;
 
 constexpr double kPiR = std::numbers::pi;
 constexpr double kEulerR = std::numbers::egamma;
@@ -75,51 +78,6 @@ constexpr double kMaxLog = 709.0;
 // 1/Gamma(x), zero at the poles.
 [[nodiscard]] auto rgamma_r(double x) -> double {
     return is_nonpos_int(x) ? 0.0 : 1.0 / std::tgamma(x);
-}
-
-// ---------------------------------------------------------------------------
-// Double-double arithmetic (about 31 digits) for series that cancel.
-// ---------------------------------------------------------------------------
-
-struct Dd {
-    double hi = 0.0;
-    double lo = 0.0;
-};
-
-[[nodiscard]] auto two_sum(double a, double b) -> Dd {
-    const double s = a + b;
-    const double bb = s - a;
-    return {s, (a - (s - bb)) + (b - bb)};
-}
-
-[[nodiscard]] auto quick_sum(double a, double b) -> Dd {
-    const double s = a + b;
-    return {s, b - (s - a)};
-}
-
-[[nodiscard]] auto operator+(Dd a, Dd b) -> Dd {
-    const Dd s = two_sum(a.hi, b.hi);
-    const Dd t = two_sum(a.lo, b.lo);
-    const Dd v = quick_sum(s.hi, s.lo + t.hi);
-    return quick_sum(v.hi, v.lo + t.lo);
-}
-
-[[nodiscard]] auto operator-(Dd a) -> Dd { return {-a.hi, -a.lo}; }
-[[nodiscard]] auto operator-(Dd a, Dd b) -> Dd { return a + (-b); }
-
-[[nodiscard]] auto operator*(Dd a, Dd b) -> Dd {
-    const double p = a.hi * b.hi;
-    const double e = std::fma(a.hi, b.hi, -p) + a.hi * b.lo + a.lo * b.hi;
-    return quick_sum(p, e);
-}
-
-[[nodiscard]] auto operator/(Dd a, Dd b) -> Dd {
-    const double q1 = a.hi / b.hi;
-    Dd r = a - b * Dd{q1};
-    const double q2 = r.hi / b.hi;
-    r = r - b * Dd{q2};
-    const double q3 = r.hi / b.hi;
-    return quick_sum(q1, q2) + Dd{q3};
 }
 
 [[nodiscard]] auto scale2(Dd a, int e) -> Dd { return {std::ldexp(a.hi, e), std::ldexp(a.lo, e)}; }
@@ -801,9 +759,38 @@ struct UValue {
 }
 
 // U(a, b, z) by the first method whose error bound is acceptable.
+// U(-n, b, z), a polynomial of degree n (DLMF 13.2.7), summed from its leading term z^n.
+[[nodiscard]] auto u_polynomial(double n, double b, double z) -> std::optional<UValue> {
+    Dd term{1.0};
+    Dd sum{1.0};
+    double peak = 1.0;
+    for (double s = n; s >= 1.0; s -= 1.0) {
+        term = -(term * Dd{s} * two_sum(b, s - 1.0)) / (Dd{n - s + 1.0} * Dd{z});
+        sum = sum + term;
+        peak = std::max(peak, std::abs(term.hi));
+    }
+    if (!std::isfinite(peak) || peak * kDdUnit > 1e-14 * std::abs(sum.hi)) {
+        return std::nullopt;
+    }
+    const double power = n * std::log(z);
+    return UValue{.mantissa = sum.hi,
+                  .log_factor = power,
+                  .error = 2.0 * kEpsR * (1.0 + std::abs(power)) * std::abs(sum.hi)};
+}
+
 [[nodiscard]] auto u_value(double a, double b, double z) -> Result<UValue> {
     if (!(std::abs(a) <= 100.0 && std::abs(b) <= 100.0 && z >= 1e-8 && z <= 1e8)) {
         return make_error<UValue>(MathError::not_implemented);
+    }
+    if (is_nonpos_int(a)) {
+        if (const auto u = u_polynomial(-a, b, z); u && u_accurate(*u)) {
+            return *u;
+        }
+    } else if (is_nonpos_int(a - b + 1.0)) {
+        if (auto u = u_polynomial(b - a - 1.0, 2.0 - b, z); u && u_accurate(*u)) {
+            u->log_factor += (1.0 - b) * std::log(z);
+            return *u;
+        }
     }
     // Kummer: U(a,b,z) = z^{1-b} U(a-b+1, 2-b, z); use the side with the larger first parameter
     // (a terminating side is kept as it is).
@@ -840,7 +827,7 @@ struct UValue {
 
 // Tricomi's U(a, b, x) for x > 0, |a|, |b| <= 100, 1e-8 <= x <= 1e8; not_implemented when no
 // method reaches a relative error near 1e-12 (typically next to a zero in x for a < 0).
-[[nodiscard, maybe_unused]] auto kummer_u(double a, double b, double x) -> Result<double> {
+[[nodiscard]] auto kummer_u(double a, double b, double x) -> Result<double> {
     if (!std::isfinite(a) || !std::isfinite(b) || !std::isfinite(x) || x <= 0.0) {
         return fail(MathError::domain_error);
     }
@@ -1844,6 +1831,13 @@ auto whittaker_w(double kappa, double mu, double z) -> Result<double> {
         return fail(u.error());
     }
     return assemble(u->mantissa, 0, u->log_factor + (am + 0.5) * std::log(z) - 0.5 * z);
+}
+
+auto hypergeom_u(double a, double b, double x) -> Result<double> { return kummer_u(a, b, x); }
+
+// DLMF 12.1: U(a, x) = D_{-a-1/2}(x).
+auto parabolic_cylinder_u(double a, double x) -> Result<double> {
+    return parabolic_cylinder_d(-a - 0.5, x);
 }
 
 auto parabolic_cylinder_d(double nu, double x) -> Result<double> {

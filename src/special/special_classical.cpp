@@ -2,8 +2,8 @@
 // first implementations returned inaccurate values as successes (backlog BL-007).
 // @author Olumuyiwa Oluwasanmi
 //
-// Lambert W, Kelvin, Struve, incomplete elliptic, Riemann zeta, Dirichlet eta and beta, polylogarithm,
-// Debye. A result that cannot be
+// Lambert W, Jacobi theta, Kelvin, Struve, incomplete elliptic, Riemann and Hurwitz zeta, polygamma,
+// Dirichlet eta and beta, polylogarithm, Debye. A result that cannot be
 // certified is MathError::not_implemented, never an approximation dressed up as a value.
 
 module nimblecas.special;
@@ -518,6 +518,70 @@ auto dirichlet_beta(double s) -> Result<double> {
     return finish(sine * gamma_power(t, 2.0 / kPiR) * series(t));
 }
 
+auto hurwitz_zeta(double s, double a) -> Result<double> {
+    if (!std::isfinite(s) || !std::isfinite(a) || s == 1.0 || a <= 0.0) {
+        return fail(MathError::domain_error);
+    }
+    if (s < 1.0) {
+        return a == 1.0 ? riemann_zeta(s) : fail(MathError::not_implemented);
+    }
+    // Euler-Maclaurin (DLMF 25.11.5) from u = a + N. Its terms fall like (s / (2 pi u))^{2j}, so
+    // u >= s makes ten of them enough; the direct sum may stop sooner once it has converged.
+    double u = a;
+    double sum = 0.0;
+    double power = std::pow(u, -s);
+    while (u < std::max(12.0, s) && power > 1e-19 * sum) {
+        sum += power;
+        u += 1.0;
+        power = std::pow(u, -s);
+    }
+    sum += u * power / (s - 1.0) + 0.5 * power;
+    if (u >= std::max(12.0, s)) {
+        // B_{2j} / (2j)!
+        constexpr std::array<double, 10> kBernoulli{
+            1.0 / 12.0,
+            -1.0 / 720.0,
+            1.0 / 30240.0,
+            -1.0 / 1209600.0,
+            1.0 / 47900160.0,
+            -691.0 / 1307674368000.0,
+            1.0 / 74724249600.0,
+            -3617.0 / 10670622842880000.0,
+            43867.0 / 5109094217170944000.0,
+            -174611.0 / 802857662698291200000.0,
+        };
+        double factor = s * power / u;
+        double m = 1.0;
+        for (const double b : kBernoulli) {
+            sum += b * factor;
+            factor *= ((s + m) / u) * ((s + m + 1.0) / u);
+            m += 2.0;
+        }
+    }
+    if (std::isinf(sum)) {
+        return fail(MathError::overflow);
+    }
+    return std::isnormal(sum) ? Result<double>{sum} : fail(MathError::not_implemented);
+}
+
+auto polygamma(int n, double x) -> Result<double> {
+    if (n == 0) {
+        return digamma(x);
+    }
+    if (n < 0 || !std::isfinite(x) || x <= 0.0) {
+        return fail(MathError::domain_error);
+    }
+    // DLMF 25.11.12: psi^(n)(x) = (-1)^{n+1} n! zeta(n + 1, x).
+    const double order = static_cast<double>(n) + 1.0;
+    const auto z = hurwitz_zeta(order, x);
+    if (!z) {
+        return z;
+    }
+    const double magnitude = n <= 170 ? std::tgamma(order) * *z
+                                      : std::exp(std::lgamma(order) + std::log(*z));
+    return finish(n % 2 == 0 ? -magnitude : magnitude);
+}
+
 auto polylog(int s, double x) -> Result<double> {
     // Li_s has a pole at 1 for s <= 1 and is complex on the cut x > 1 for s >= 1.
     if (!std::isfinite(x) || (x == 1.0 && s <= 1) || (x > 1.0 && s >= 1)) {
@@ -563,6 +627,77 @@ auto debye(int n, double x) -> Result<double> {
         upper, panels, [&](double t) { return std::pow(t / x, n) / std::expm1(t); });
     const double v = static_cast<double>(n) * integral;
     return std::isnormal(v) ? Result<double>{v} : fail(MathError::not_implemented);
+}
+
+// ---------------------------------------------------------------------------
+// Jacobi theta functions (DLMF 20)
+// ---------------------------------------------------------------------------
+namespace {
+
+// The Fourier series DLMF 20.2.1-20.2.4; used for a small nome, where it does not cancel.
+[[nodiscard]] auto theta_fourier(int index, double z, double q) -> double {
+    const bool odd = index <= 2;
+    const bool alternating = index == 1 || index == 4;
+    double sum = odd ? 0.0 : 1.0;
+    for (int n = odd ? 0 : 1; n < 40; ++n) {
+        const double k = odd ? 2.0 * n + 1.0 : 2.0 * n;
+        const double power = std::pow(q, 0.25 * k * k);
+        const double wave = index == 1 ? std::sin(k * z) : std::cos(k * z);
+        sum += (alternating && n % 2 != 0 ? -2.0 : 2.0) * power * wave;
+        if (power <= 1e-17 * std::pow(q, odd ? 0.25 : 0.0)) {
+            break;
+        }
+    }
+    return sum;
+}
+
+// Jacobi's imaginary transformation (DLMF 20.7(viii)): with q = e^{-pi t},
+//   theta_3(z) = t^{-1/2} sum_n e^{-(z - n pi)^2/(pi t)},
+// and the same sum over half-integers for theta_4; signs (-1)^n give theta_2 and theta_1.
+// The nearest Gaussian dominates, so nothing cancels except at the zeros of theta_1 and
+// theta_2, where the two nearest are combined through expm1.
+[[nodiscard]] auto theta_gaussian(int index, double z, double q) -> double {
+    const double width = -std::log(q);  // pi t
+    const double scale = std::sqrt(kPiR / width);
+    // Distance d from z to the nearest multiple k of pi (theta_1, theta_3) or odd multiple of
+    // pi/2 (theta_2, theta_4).
+    const bool shifted = index == 2 || index == 4;
+    const double k = shifted ? std::nearbyint(z / kPiR - 0.5) + 0.5 : std::nearbyint(z / kPiR);
+    const double d = std::fma(-k, kPiR, z) - k * kPiTail;
+    double sum = 0.0;
+    if (index >= 3) {
+        // theta_4(z) = theta_3(z + pi/2)
+        for (double n = -12.0; n <= 12.0; n += 1.0) {
+            const double g = d - n * kPiR;
+            sum += std::exp(-g * g / width);
+        }
+        return scale * sum;
+    }
+    // theta_2(z) = theta_1(z + pi/2), and theta_1(z + pi) = -theta_1(z).
+    const double turns = shifted ? k + 0.5 : k;
+    double sign = std::fmod(turns, 2.0) == 0.0 ? 1.0 : -1.0;
+    for (double a = 0.5 * kPiR; a < 12.0 * kPiR; a += kPiR) {
+        const double g = std::abs(d) - a;
+        sum += sign * std::exp(-g * g / width) * -std::expm1(-4.0 * std::abs(d) * a / width);
+        sign = -sign;
+    }
+    return scale * std::copysign(1.0, d) * sum;
+}
+
+}  // namespace
+
+auto jacobi_theta(int index, double z, double q) -> Result<double> {
+    if (index < 1 || index > 4 || !std::isfinite(z) || !(q >= 0.0 && q < 1.0)) {
+        return fail(MathError::domain_error);
+    }
+    if (std::abs(z) > 1e15) {
+        return fail(MathError::not_implemented);
+    }
+    if (q == 0.0) {
+        return index <= 2 ? 0.0 : 1.0;
+    }
+    // e^{-pi} is the fixed point of the transformation.
+    return finish(q < 0.0432 ? theta_fourier(index, z, q) : theta_gaussian(index, z, q));
 }
 
 }  // namespace nimblecas

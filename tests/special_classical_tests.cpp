@@ -24,6 +24,31 @@ struct Reference {
 
 auto reference_values(TestContext& t) -> void {
     const std::vector<Reference> table{
+        // integer, near-integer and negative orders; poles; high orders
+        {bessel_y(0.0, 1.0), 0.08825696421567695798, "bessel_y(0.0, 1.0)"},
+        {bessel_y(1.0, 0.5), -1.471472392670243069, "bessel_y(1.0, 0.5)"},
+        {bessel_y(3.0000001, 0.5), -42.05950394640390783, "bessel_y(3.0000001, 0.5)"},
+        {bessel_k(0.0, 1.0), 0.4210244382407083333, "bessel_k(0.0, 1.0)"},
+        {bessel_k(1.0, 1.5), 0.2773878004568438161, "bessel_k(1.0, 1.5)"},
+        {bessel_y(-6.5, 0.5), 6.469285934610584519e-8, "bessel_y(-6.5, 0.5)"},
+        {bessel_j(-11.0, 2.0), -2.304284758367251422e-8, "bessel_j(-11.0, 2.0)"},
+        {bessel_i(-6.0, 0.01), 2.170146639397031067e-17, "bessel_i(-6.0, 0.01)"},
+        {bessel_i(18.5, 1e-06), 9.729356803507489357e-134, "bessel_i(18.5, 1e-06)"},
+        {digamma(-11.0000001), 1.000000250343606976e7, "digamma(-11.0000001)"},
+        {polygamma(10, 11.0), -2.138796686322259331e-5, "polygamma(10, 11.0)"},
+        {polygamma(40, 3.5), -4.025963223635952191e25, "polygamma(40, 3.5)"},
+        {hurwitz_zeta(30.0, 600.0), 9.586757983261549315e-83, "hurwitz_zeta(30.0, 600.0)"},
+        {hurwitz_zeta(1.5, 0.25), 10.21305536046660074, "hurwitz_zeta(1.5, 0.25)"},
+        {hypergeom_2f1(1.0, 3.0, -3.99999999999, 1e-05), 0.9999925001010475653, "hypergeom_2f1(1.0, 3.0, -3.99999999999, 1e-05)"},
+        {hypergeom_2f1(0.5, 0.5, 2.0, 1.0), 1.273239544735162686, "hypergeom_2f1(0.5, 0.5, 2.0, 1.0)"},
+        {hypergeom_1f1(1.0, -3.99999999999, 1e-05), 0.9999975000083337021, "hypergeom_1f1(1.0, -3.99999999999, 1e-05)"},
+        {hypergeom_u(3.872738659494088, 1.0, 23.3934760428152), 2.879824284046677025e-6, "hypergeom_u(3.872738659494088, 1.0, 23.3934760428152)"},
+        {legendre_p_gen(11.999999999994062, -0.4992750460961772), 0.2343547098443119431, "legendre_p_gen(near 12)"},
+        {hypergeom_u(2.0, 3.0, 0.5), 4.0, "hypergeom_u(2.0, 3.0, 0.5)"},
+        {jacobi_theta(2, -1.8, 0.9), -2.080628605191185672e-7, "jacobi_theta(2, -1.8, 0.9)"},
+        {jacobi_theta(1, 0.001, 0.95), 1.232318110147177494e-21, "jacobi_theta(1, 0.001, 0.95)"},
+        {jacobi_theta(4, 7.0, 0.5), 0.7445254915823845655, "jacobi_theta(4, 7.0, 0.5)"},
+        {parabolic_cylinder_u(4.195970391344691, 7.953162219414992), 6.597719598415905329e-12, "parabolic_cylinder_u(4.195970391344691, 7.953162219414992)"},
         // struve_h
         {struve_h(-1.633, 6.7), 0.2195366041838637222, "struve_h(-1.633, 6.7)"},
         {struve_h(-3.3, 0.25), 42.51646364377320168, "struve_h(-3.3, 0.25)"},
@@ -110,6 +135,13 @@ auto reference_values(TestContext& t) -> void {
     }
 }
 
+// The CDF near its median, where the tail form rounds to 1/2: density at 0 times t.
+auto student_t_median(TestContext& t) -> void {
+    const auto c = student_t_cdf(1.0, 1e-8);
+    t.expect(c.has_value() && std::abs(*c - 0.5 - 1e-8 / std::numbers::pi) <= 1e-16,
+             "Cauchy CDF(1e-8) == 1/2 + 1e-8/pi");
+}
+
 auto exact_values(TestContext& t) -> void {
     const auto exact = [&](const Result<double>& r, double v, std::string_view name) {
         t.expect(r.has_value() && *r == v, name);
@@ -121,6 +153,8 @@ auto exact_values(TestContext& t) -> void {
     exact(struve_h(-1.0, 0.0), 2.0 / std::numbers::pi, "H_{-1}(0) == 2/pi");
     exact(kelvin_ber(0.0), 1.0, "ber(0) == 1");
     exact(kelvin_bei(0.0), 0.0, "bei(0) == 0");
+    exact(legendre_p_gen(5.0, 0.0), 0.0, "P_5(0) == 0");
+    exact(gegenbauer_poly(2, -1.0, 0.3), 1.0, "C_2^{(-1)}(x) == 1");
     exact(elliptic_f(0.0, 0.5), 0.0, "F(0|m) == 0");
 }
 
@@ -192,6 +226,7 @@ auto refusals(TestContext& t) -> void {
 auto main() -> int {
     return TestSuite("nimblecas.special (BL-007)")
         .test("reference_values", reference_values)
+        .test("student_t_median", student_t_median)
         .test("exact_values", exact_values)
         .test("lambert_branches", lambert_branches)
         .test("jacobi_near_one", jacobi_near_one)
