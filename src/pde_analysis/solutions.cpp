@@ -80,24 +80,28 @@ auto evolution_symbol(const Pde& pde) -> Result<OperatorSymbol> {
     std::vector<Rational> coefficients;
     std::optional<Rational> time;
     std::vector<Expr> rest{pde.equation};
-    for (const DerivativeOrders& orders : present) {
-        const auto name = derivative_symbol(pde, orders);
-        const auto slope = name.and_then([&](const Expr& s) { return differentiate(pde.equation, s.to_string()); }).and_then(tidy);
-        if (!slope) {
-            return make_error<OperatorSymbol>(slope.error());
-        }
-        const auto c = constant_of(*slope);
+    const auto add_term = [&](const DerivativeOrders& orders, const Expr& name, const Expr& slope) -> Result<void> {
+        const auto c = constant_of(slope);
         const std::size_t in_time = orders.back();
         if (!c || in_time > 1 || (in_time == 1 && orders.front() > 0)) {
-            return unsupported<OperatorSymbol>();
+            return unsupported<void>();
         }
-        rest.push_back(negative(product(*slope, *name)));
+        rest.push_back(negative(product(slope, name)));
         if (in_time == 1) {
             time = *c;
         } else {
             coefficients.resize(std::max(coefficients.size(), orders.front() + 1), Rational{});
             coefficients.at(orders.front()) = *c;
         }
+        return {};
+    };
+    const auto added = try_for_each(present, [&](const DerivativeOrders& orders) {
+        return derivative_symbol(pde, orders).and_then([&](const Expr& name) {
+            return differentiate(pde.equation, name.to_string()).and_then(tidy).and_then([&](const Expr& slope) { return add_term(orders, name, slope); });
+        });
+    });
+    if (!added) {
+        return make_error<OperatorSymbol>(added.error());
     }
     if (!time || time->is_zero() || !proved(Expr::sum(std::move(rest)))) {
         return unsupported<OperatorSymbol>();
@@ -304,48 +308,42 @@ auto similarity_reduction(const Pde& pde, const ScalingSymmetry& scaling) -> Res
         }
         common = w;
     }
-    const auto a = scaling.variables.front().divide(scaling.variables.back());
-    const auto c = scaling.unknown.divide(scaling.variables.back());
-    const auto minus_a = a.and_then([](const Rational& r) { return r.negate(); });
-    if (!c || !minus_a) {
-        return make_error<ReducedEquation>(c ? minus_a.error() : c.error());
-    }
     // By the symmetry F vanishes for all t when it vanishes at t = 1. There, with u = t^w g(x t^-a),
     // D_x g has the exponent w - a, and D_t gives w g - a z g'.
     const Expr z = Expr::symbol("z");
-    const auto ode = ordinary(Expr::integer(0));
-    if (!ode) {
-        return make_error<ReducedEquation>(ode.error());
-    }
-    std::optional<MathError> failed;
-    const auto value = [&](const DerivativeOrders& orders) -> Expr {
-        Expr weight = from_rational(*c);
-        const Expr rate = from_rational(*a);
-        Expr g = function_derivative(orders.front());
-        weight = sum(weight, product(Expr::integer(-static_cast<std::int64_t>(orders.front())), rate));
-        for (std::size_t k = 0; k < orders.back(); ++k) {
-            const auto slope = jet_derivative(*ode, g, 0);
-            if (!slope) {
-                failed = slope.error();
+    const auto a_over_b = scaling.variables.front().divide(scaling.variables.back());
+    return zip_results(scaling.unknown.divide(scaling.variables.back()), a_over_b, a_over_b.and_then([](const Rational& r) { return r.negate(); }), ordinary(Expr::integer(0)))
+        .and_then(unpacked([&](const Rational& c, const Rational& a, const Rational& minus_a, const Pde& ode) -> Result<ReducedEquation> {
+            std::optional<MathError> failed;
+            const auto value = [&](const DerivativeOrders& orders) -> Expr {
+                Expr weight = from_rational(c);
+                const Expr rate = from_rational(a);
+                Expr g = function_derivative(orders.front());
+                weight = sum(weight, product(Expr::integer(-static_cast<std::int64_t>(orders.front())), rate));
+                for (std::size_t k = 0; k < orders.back(); ++k) {
+                    const auto slope = jet_derivative(ode, g, 0);
+                    if (!slope) {
+                        failed = slope.error();
+                        return g;
+                    }
+                    g = sum(product(weight, g), negative(Expr::product({rate, z, *slope})));
+                    weight = sum(weight, Expr::integer(-1));
+                }
                 return g;
-            }
-            g = sum(product(weight, g), negative(Expr::product({rate, z, *slope})));
-            weight = sum(weight, Expr::integer(-1));
-        }
-        return g;
-    };
-    const Expr t = Expr::symbol(pde.variables.back());
-    return reduced_text(pde, value, {{pde.variables.front(), z}, {pde.variables.back(), Expr::integer(1)}})
-        .and_then(tidy)
-        .and_then(ordinary)
-        .and_then([&](const Pde& reduced) -> Result<ReducedEquation> {
-            if (failed) {
-                return make_error<ReducedEquation>(*failed);
-            }
-            return ReducedEquation{.equation = reduced,
-                                   .argument = product(Expr::symbol(pde.variables.front()), Expr::power(t, from_rational(*minus_a))),
-                                   .amplitude = Expr::power(t, from_rational(*c))};
-        });
+            };
+            const Expr t = Expr::symbol(pde.variables.back());
+            return reduced_text(pde, value, {{pde.variables.front(), z}, {pde.variables.back(), Expr::integer(1)}})
+                .and_then(tidy)
+                .and_then(ordinary)
+                .and_then([&](const Pde& reduced) -> Result<ReducedEquation> {
+                    if (failed) {
+                        return make_error<ReducedEquation>(*failed);
+                    }
+                    return ReducedEquation{.equation = reduced,
+                                           .argument = product(Expr::symbol(pde.variables.front()), Expr::power(t, from_rational(minus_a))),
+                                           .amplitude = Expr::power(t, from_rational(c))};
+                });
+        }));
 }
 
 auto lift_reduction(const ReducedEquation& reduced, const Expr& f) -> Expr {

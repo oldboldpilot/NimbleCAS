@@ -907,6 +907,8 @@ auto main() -> int {
                       return;
                   }
                   t.expect(deep->size() == 8, "the path is the whole eight-node line");
+                  t.expect(distributed_iterative_deepening(g, 0, goals, std::numeric_limits<std::int64_t>::max(), 2, *exec) == deep,
+                           "the largest depth budget is a depth budget");
               })
         .test("distributed_iterative_deepening_reports_an_exhausted_graph_as_undefined_value",
               [](TestContext& t) {
