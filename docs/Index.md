@@ -420,6 +420,9 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.conformal_maps` | [conformal_maps.md](reference/conformal_maps.md) | Moebius maps and the Riemann sphere, exact; the maps of Joukowski and of Schwarz and Christoffel. |
 | `nimblecas.analytic_continuation` | [analytic_continuation.md](reference/analytic_continuation.md) | Continuation along paths, branch cuts, monodromy of algebraic functions. |
 | `nimblecas.infinite_products` | [infinite_products.md](reference/infinite_products.md) | Infinite products: closed forms, values, the products of Euler, Weierstrass and Blaschke. |
+| `nimblecas.euler_products` | [euler_products.md](reference/euler_products.md) | Euler products over the primes: the prime zeta function, constants of Mertens, twin primes, Artin, Landau-Ramanujan. |
+| `nimblecas.mittag_leffler` | [mittag_leffler.md](reference/mittag_leffler.md) | Partial-fraction expansions of meromorphic functions with given principal parts. |
+| `nimblecas.blaschke_maps` | [blaschke_maps.md](reference/blaschke_maps.md) | Finite Blaschke products as maps of the disc, the Pick matrix, the theorem of Nevanlinna and Pick. |
 | `nimblecas.gauge_scales` | [gauge_scales.md](reference/gauge_scales.md) | Gauge functions of a small parameter: exact order, expansions in them, order comparison, dominant balance. |
 | `nimblecas.reduction_formulae` | [reduction_formulae.md](reference/reduction_formulae.md) | Reduction formulae for powers of circular and hyperbolic functions and their products with powers, exponentials and logarithms, also with symbolic n; Wallis integrals. |
 | `nimblecas.parameter_integrals` | [parameter_integrals.md](reference/parameter_integrals.md) | Integrals with a parameter: Leibniz's rule with moving limits, closed forms, Feynman's technique. |
