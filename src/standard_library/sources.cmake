@@ -41,6 +41,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_futures.cpp
   src/standard_library/bind_fxstrat.cpp
   src/standard_library/bind_graph.cpp
+  src/standard_library/bind_homotopy.cpp
   src/standard_library/bind_hyptest.cpp
   src/standard_library/bind_integrate.cpp
   src/standard_library/bind_inteq.cpp
@@ -64,6 +65,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_mechanics.cpp
   src/standard_library/bind_mmstrat.cpp
   src/standard_library/bind_montecarlo.cpp
+  src/standard_library/bind_nuclear.cpp
   src/standard_library/bind_numbertheory.cpp
   src/standard_library/bind_numeigen.cpp
   src/standard_library/bind_numeric.cpp
@@ -165,6 +167,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_futures
   nimblecas_fxstrat
   nimblecas_graph
+  nimblecas_homotopy
   nimblecas_hyptest
   nimblecas_integrate
   nimblecas_inteq
@@ -188,6 +191,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_mechanics
   nimblecas_mmstrat
   nimblecas_montecarlo
+  nimblecas_nuclear
   nimblecas_numbertheory
   nimblecas_numeigen
   nimblecas_numeric
@@ -233,6 +237,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_stats
   nimblecas_stochastic
   nimblecas_stochastic_calculus
+  nimblecas_surfaces
   nimblecas_svd
   nimblecas_symbolic
   nimblecas_symconst

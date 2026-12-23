@@ -1319,6 +1319,105 @@ BaumWelchResult	struct BaumWelchResult	The re-estimated model and per-iteration 
 baum_welch	auto baum_welch(const HiddenMarkovModel& model, std::span<const std::vector<std::size_t>> sequences, std::size_t max_iterations) -> Result<BaumWelchResult>	Baum-Welch (EM) parameter re-estimation from one or more observation sequences. Runs `max_iterations` EXACT M-steps; each re-estimates pi/A/B by expected-count ratios that sum to 1 by construction, so every intermediate model is exactly row-stochastic. `likelihoods[k]` is the EXACT joint likelihood (product over the independent sequences) of the model at the start of iteration k, with a final entry after the last update, so the sequence has max_iterations + 1 entries and is provably non-decreasing. HONESTY: EM converges only to a LOCAL optimum and the result depends on the initial model; the fixed iteration count is a numerical/threshold decision even though each step is exact. Fails with domain_error on an empty sequence set or an impossible observation (P(O) = 0), and with division_by_zero when a state accrues zero expected visits (its row is unidentifiable from the data). INT64 CEILING: the exact per-iteration re-estimation and its per-iteration likelihood are rational, and their denominators blow up quickly, so at this precision Baum-Welch is practical only for small models / short sequences — a case that exceeds the int64 range surfaces honestly as MathError::overflow (a BigRational-backed re-estimation would lift the ceiling).
 forward_scaled	auto forward_scaled(const HiddenMarkovModel& model, std::span<const std::size_t> obs) -> Result<ScaledForward>	The numerical, underflow-safe log-domain forward (double). Rescales the forward vector to sum to 1 at each step and returns the rescaled table together with log P(O). This is the NUMERICAL alternative to the exact forward() for long sequences. Fails with domain_error on an empty sequence, a symbol index >= M, or an impossible observation (a zero scaling constant, i.e. P(O) = 0).
 log_likelihood	auto log_likelihood(const HiddenMarkovModel& model, std::span<const std::size_t> obs) -> Result<double>	The log-likelihood log P(O | model), computed by the underflow-safe scaled forward (NUMERICAL, double). Same failure contract as forward_scaled().)text",
+R"text(homology	docs/reference/homology.md	Exact Smith normal form; chain, simplicial and cubical complexes; homology and cohomology over Z, Q and Z/p; cup product.
+IntMatrix	struct IntMatrix	
+IntMatrix::zero	static auto zero(std::size_t rows, std::size_t cols) -> IntMatrix	
+IntMatrix::identity	static auto identity(std::size_t n) -> IntMatrix	
+IntMatrix::from_rows	static auto from_rows(const std::vector<std::vector<std::int64_t>>& rows, std::size_t cols) -> Result<IntMatrix>	domain_error when a row does not have `cols` entries.
+IntMatrix::column	auto column(std::size_t c) const -> Chain	
+IntMatrix::transposed	auto transposed() const -> IntMatrix	
+IntMatrix::is_zero	auto is_zero() const -> bool	
+multiply	auto multiply(const IntMatrix& a, const IntMatrix& b) -> Result<IntMatrix>	domain_error when the shapes do not fit.
+multiply	auto multiply(const IntMatrix& a, const Chain& v) -> Result<Chain>	
+SmithForm	struct SmithForm	u a v = d, with u and v unimodular (their inverses are given), d zero off the diagonal, and the diagonal d_1 | d_2 | ... | d_rank positive followed by zeros.
+smith_normal_form	auto smith_normal_form(const IntMatrix& a) -> Result<SmithForm>	
+determinant	auto determinant(const IntMatrix& a) -> Result<BigInt>	The determinant of a square matrix, by fraction-free elimination. domain_error when not square.
+Inertia	struct Inertia	The numbers of positive, negative and zero eigenvalues of a symmetric matrix (Sylvester).
+Inertia::signature	auto signature() const -> std::int64_t	
+inertia	auto inertia(const IntMatrix& a) -> Result<Inertia>	domain_error when the matrix is not symmetric.
+ChainComplex	class ChainComplex	A finite chain complex of free abelian groups: cells[k] generators in degree k, and boundaries[k - 1] the matrix of d_k : C_k -> C_{k-1}, cells[k - 1] by cells[k].
+ChainComplex::make	static auto make(std::vector<std::size_t> cells, std::vector<IntMatrix> boundaries) -> Result<ChainComplex>	domain_error when a shape is wrong or two consecutive boundaries do not compose to 0.
+ChainComplex::top	auto top() const -> int	The highest degree, -1 for the complex with no degrees.
+ChainComplex::cells	auto cells(int k) const -> std::size_t	0 outside 0..top().
+ChainComplex::boundary	auto boundary(int k) const -> IntMatrix	d_k with the shape cells(k - 1) by cells(k); zero outside 1..top().
+HomologyGroup	struct HomologyGroup	H_k or H^k over Z: one generator for each summand, the torsion ones first.
+HomologyGroup::rank	auto rank() const -> std::size_t	
+HomologyGroup::torsion	auto torsion() const -> std::vector<BigInt>	
+HomologyGroup::to_string	auto to_string() const -> std::string	
+class_of	auto class_of(const HomologyGroup& group, const Chain& cycle) -> Result<Chain>	The class of a cycle as one coefficient for each generator, reduced into [0, order) where the order is finite. domain_error when the chain is not a cycle of the right length.
+homology	auto homology(const ChainComplex& c, int k) -> Result<HomologyGroup>	
+cohomology	auto cohomology(const ChainComplex& c, int k) -> Result<HomologyGroup>	
+reduced_homology	auto reduced_homology(const ChainComplex& c, int k) -> Result<HomologyGroup>	Homology of the complex augmented by the sum of the coefficients of the vertices. domain_error when an edge does not have coefficient sum 0, or there is no vertex.
+ModGroup	struct ModGroup	H_k or H^k over Z/p. Generator entries are in [0, p).
+ModGroup::rank	auto rank() const -> std::size_t	
+homology_mod	auto homology_mod(const ChainComplex& c, int k, std::uint32_t p) -> Result<ModGroup>	domain_error when p is not a prime below 2^31.
+cohomology_mod	auto cohomology_mod(const ChainComplex& c, int k, std::uint32_t p) -> Result<ModGroup>	
+class_of_mod	auto class_of_mod(const ModGroup& group, const Chain& cycle) -> Result<Chain>	
+betti_numbers	auto betti_numbers(const ChainComplex& c, std::uint32_t p = 0) -> Result<std::vector<std::size_t>>	b_0 .. b_top over Z/p, or over Q when p is 0.
+euler_characteristic	auto euler_characteristic(const ChainComplex& c) -> std::int64_t	Sum of (-1)^k cells(k).
+tensor_product	auto tensor_product(const ChainComplex& c, const ChainComplex& d) -> Result<ChainComplex>	The product complex, degree n being the sum of C_i x D_{n-i} in increasing i.
+SimplicialComplex	class SimplicialComplex	A finite simplicial complex, closed under taking faces; the faces of one dimension are sorted lexicographically, and that order numbers the cells of chain_complex().
+SimplicialComplex::from_facets	static auto from_facets(std::vector<Simplex> facets) -> Result<SimplicialComplex>	The complex generated by the given simplices. domain_error for an empty simplex or a repeated vertex; not_implemented past the size limits.
+SimplicialComplex::dimension	auto dimension() const -> int	
+SimplicialComplex::faces	auto faces(int k) const -> std::span<const Simplex>	
+SimplicialComplex::index_of	auto index_of(const Simplex& s) const -> std::optional<std::size_t>	
+SimplicialComplex::facets	auto facets() const -> std::vector<Simplex>	
+SimplicialComplex::vertices	auto vertices() const -> std::vector<std::size_t>	
+SimplicialComplex::size	auto size() const -> std::size_t	
+SimplicialComplex::chain_complex	auto chain_complex() const -> Result<ChainComplex>	Oriented by increasing vertex labels. not_implemented when a dimension has more than kMaxMatrixSize faces.
+relative_chain_complex	auto relative_chain_complex(const SimplicialComplex& k, const SimplicialComplex& l) -> Result<ChainComplex>	C(K) / C(L). domain_error when a simplex of L is not in K.
+cup_product	auto cup_product(const SimplicialComplex& k, const Chain& a, int p, const Chain& b, int q) -> Result<Chain>	(a u b)[v0..v(p+q)] = a[v0..vp] b[vp..v(p+q)], for cochains of degrees p and q.
+disjoint_union	auto disjoint_union(const SimplicialComplex& a, const SimplicialComplex& b) -> Result<SimplicialComplex>	The vertices of the second complex are renumbered above those of the first.
+join	auto join(const SimplicialComplex& a, const SimplicialComplex& b) -> Result<SimplicialComplex>	
+suspension	auto suspension(const SimplicialComplex& a) -> Result<SimplicialComplex>	The join with two new points.
+wedge	auto wedge(const SimplicialComplex& a, std::size_t vertex_a, const SimplicialComplex& b, std::size_t vertex_b) -> Result<SimplicialComplex>	One vertex of each identified. domain_error when a vertex is not in its complex.
+product	auto product(const SimplicialComplex& a, const SimplicialComplex& b) -> Result<SimplicialComplex>	The staircase triangulation of the product of the two spaces.
+Subdivision	struct Subdivision	
+barycentric_subdivision	auto barycentric_subdivision(const SimplicialComplex& k) -> Result<Subdivision>	Vertices are numbered by dimension of the carrier, then in the order of faces().
+sphere	auto sphere(std::size_t n) -> Result<SimplicialComplex>	The boundary of the (n + 1)-simplex, n >= 0.
+circle	auto circle(std::size_t vertices) -> Result<SimplicialComplex>	
+torus	auto torus() -> SimplicialComplex	
+klein_bottle	auto klein_bottle() -> SimplicialComplex	
+projective_plane	auto projective_plane() -> SimplicialComplex	
+complex_projective_plane	auto complex_projective_plane() -> SimplicialComplex	The 9-vertex triangulation of Kuehnel and Banchoff (1983).
+PseudomanifoldReport	struct PseudomanifoldReport	
+examine_pseudomanifold	auto examine_pseudomanifold(const SimplicialComplex& k) -> PseudomanifoldReport	Dimension 0 counts as pseudomanifold only for a single point or two points (the 0-sphere).
+Cube	struct Cube	The unit cube of the integer lattice with lowest corner `corner`, spanning the axes marked in `extends`.
+cubical_complex	auto cubical_complex(const std::vector<Cube>& cubes) -> Result<ChainComplex>	The complex of the given cubes and all their faces. domain_error when the cubes do not live in the same space.)text",
+R"text(homotopy	docs/reference/homotopy.md	Simplicial sets, Steenrod squares, Hopf invariant, Hurewicz, Sullivan minimal models, table of homotopy groups of spheres.
+SimplexRef	struct SimplexRef	An n-simplex: the nondegenerate simplex `base` of dimension k pulled back along the monotone surjection [n] -> [k] listed in `collapse` (n + 1 values). It is nondegenerate when n = k.
+SimplexRef::dimension	auto dimension() const -> std::size_t	
+SimplexRef::degenerate	auto degenerate() const -> bool	
+SimplexRef::nondegenerate	static auto nondegenerate(std::size_t dimension, std::size_t index) -> SimplexRef	
+SimplexRef::point	static auto point(std::size_t dimension, std::size_t vertex) -> SimplexRef	s_j applied `times` times to a vertex: the degenerate simplex of dimension `times`.
+SimplicialSet	class SimplicialSet	
+SimplicialSet::make	static auto make(std::size_t vertices, FaceTable faces) -> Result<SimplicialSet>	domain_error for a wrong shape or when d_i d_j = d_{j-1} d_i (i < j) fails.
+SimplicialSet::from_complex	static auto from_complex(const SimplicialComplex& k) -> Result<SimplicialSet>	
+SimplicialSet::sphere	static auto sphere(std::size_t n) -> Result<SimplicialSet>	One vertex and one n-simplex with its boundary collapsed, n >= 1.
+SimplicialSet::real_projective_space	static auto real_projective_space(std::size_t n) -> Result<SimplicialSet>	The n-skeleton of the classifying space of Z/2: real projective n-space.
+SimplicialSet::top	auto top() const -> int	
+SimplicialSet::count	auto count(std::size_t n) const -> std::size_t	
+SimplicialSet::face	auto face(const SimplexRef& x, std::size_t i) const -> Result<SimplexRef>	d_i and s_j of any simplex. domain_error when the simplex or the index does not exist.
+SimplicialSet::degeneracy	auto degeneracy(const SimplexRef& x, std::size_t j) const -> Result<SimplexRef>	
+SimplicialSet::chain_complex	auto chain_complex() const -> Result<ChainComplex>	The normalized chain complex over Z.
+coboundary	auto coboundary(const SimplicialSet& x, const Cochain& u, std::size_t p) -> Result<Cochain>	domain_error when the length is not count(p); the same for the functions below.
+cup_i	auto cup_i(const SimplicialSet& x, const Cochain& u, std::size_t p, const Cochain& v, std::size_t q, std::size_t i) -> Result<Cochain>	Steenrod's u cup_i v of degree p + q - i, by the formula of Medina-Mardones (2021); cup_0 is the cup product. domain_error when i > min(p, q).
+steenrod_square	auto steenrod_square(const SimplicialSet& x, const Cochain& u, std::size_t p, std::size_t k) -> Result<Cochain>	Sq^k u = u cup_{p-k} u of degree p + k, zero for k > p. u must be a cocycle.
+is_coboundary	auto is_coboundary(const SimplicialSet& x, const Cochain& u, std::size_t p) -> Result<bool>	
+cohomology_basis	auto cohomology_basis(const SimplicialSet& x, std::size_t p) -> Result<std::vector<Cochain>>	Cocycles representing a basis of H^p(x; Z/2).
+mapping_cone	auto mapping_cone(const SimplicialComplex& from, const SimplicialComplex& to, const std::vector<std::size_t>& images) -> Result<SimplicialComplex>	The mapping cone of the simplicial map sending the i-th vertex of `from` to images[i]. The vertices of `to` keep their labels. domain_error when the images are not a simplicial map.
+hopf_invariant	auto hopf_invariant(const SimplicialComplex& cone, std::size_t n) -> Result<BigInt>	For a complex with H^n = H^2n = Z, such as the cone of a map S^{2n-1} -> S^n: the integer h with a cup a = h b for generators a, b. The sign of b is not fixed, so h is up to sign. domain_error when the two groups are not Z.
+PairSequence	struct PairSequence	
+pair_sequence	auto pair_sequence(const SimplicialComplex& x, const SimplicialComplex& a, std::uint32_t p) -> Result<PairSequence>	Over Z/p, p a prime. domain_error when A is not a subcomplex.
+is_exact	auto is_exact(const PairSequence& s) -> bool	Every composition is zero and image equals kernel at every term.
+HurewiczGroup	struct HurewiczGroup	
+hurewicz	auto hurewicz(const SimplicialComplex& k, std::size_t budget = 20000) -> Result<std::optional<HurewiczGroup>>	For a complex proved simply connected: no value when all reduced homology vanishes (the space is then contractible). domain_error when it is not simply connected, not_implemented when the budget does not decide that.
+GradedTerm	struct GradedTerm	coefficient times the product of the generators listed in `factors`, in that order.
+CohomologyPresentation	struct CohomologyPresentation	The graded-commutative Q-algebra on generators of the given degrees modulo the relations.
+ModelGenerator	struct ModelGenerator	
+MinimalModel	struct MinimalModel	
+sullivan_model	auto sullivan_model(const CohomologyPresentation& h, std::size_t up_to) -> Result<MinimalModel>	The Sullivan minimal model of the algebra with zero differential, up to degree up_to. For a simply connected formal space with that rational cohomology, ranks[k] is the rank of pi_k tensor Q; for a space that is not formal the answer does not apply. domain_error for a generator of degree below 2, a relation that is not homogeneous or a bad index.
+sphere_homotopy_group	auto sphere_homotopy_group(std::size_t i, std::size_t n) -> Result<AbelianGroup>	pi_i(S^n) for i, n >= 1, from H. Toda, Composition Methods in Homotopy Groups of Spheres (1962): all i for n = 1, and i - n <= kMaxStem otherwise; not_implemented beyond.)text",
 R"text(hypercomplex	docs/reference/hypercomplex.md	Dual, split-complex and multicomplex numbers, multicomplex-step derivatives, Clifford algebras Cl(p,q,r).
 Dual	template <HypercomplexScalar S> class Dual	Dual numbers a + b eps with eps^2 = 0: forward-mode first derivatives.
 Dual::make	static auto make(S value, S derivative) -> Result<Dual>	
@@ -1563,6 +1662,39 @@ ekf_predict	auto ekf_predict(const KalmanState& state, const std::function<std::
 ekf_update	auto ekf_update(const KalmanState& state, std::span<const double> z, const std::function<std::vector<double>(std::span<const double>)>& h, const std::function<std::vector<double>(std::span<const double>)>& H_jac, std::span<const double> R) -> Result<KalmanUpdateResult>	
 ukf_predict	auto ukf_predict(const KalmanState& state, const std::function<std::vector<double>(std::span<const double>)>& f, std::span<const double> Q, UkfParams params =	Unscented Kalman Filter (UKF) predict & update (Merwe scaled sigma points).
 ukf_update	auto ukf_update(const KalmanState& state, std::span<const double> z, const std::function<std::vector<double>(std::span<const double>)>& h, std::span<const double> R, UkfParams params =	)text",
+R"text(knots	docs/reference/knots.md	Planar diagrams and braids; Jones, Alexander and HOMFLY-PT polynomials, signature, Seifert matrix, knot group.
+LaurentPolynomial	struct LaurentPolynomial	A Laurent polynomial in one variable with integer coefficients, no zero term stored.
+LaurentPolynomial::monomial	static auto monomial(const BigInt& coefficient, std::int64_t exponent) -> LaurentPolynomial	
+LaurentPolynomial::add	auto add(const LaurentPolynomial& other) const -> LaurentPolynomial	
+LaurentPolynomial::multiply	auto multiply(const LaurentPolynomial& other) const -> LaurentPolynomial	
+LaurentPolynomial::is_zero	auto is_zero() const -> bool	
+LaurentPolynomial::at_unit	auto at_unit(int x) const -> Result<BigInt>	The value at x = 1 or x = -1; domain_error for another x.
+LaurentPolynomial::to_string	auto to_string(std::string_view variable) const -> std::string	"-s^-8 + s^-6 + s^-2" with the given variable.
+Link	class Link	A diagram of an oriented link in the sphere.
+Link::from_pd	static auto from_pd(std::vector<PdCrossing> crossings, std::size_t free_loops = 0) -> Result<Link>	free_loops circles without crossings are added. domain_error unless every edge label is used exactly twice, the lower strands give a consistent orientation and the diagram is planar; not_implemented past kMaxCrossings. A component that only passes over (it then lies above all others) has no orientation in the code, and is given one: sign() and seifert_circles() depend on that choice, the invariants of the link do not. from_braid and mirror keep the orientation they know.
+Link::from_braid	static auto from_braid(const std::vector<int>& word, std::size_t strands) -> Result<Link>	The closure of a braid on `strands` strands. domain_error for a generator 0 or out of range.
+Link::pd	auto pd() const -> std::vector<PdCrossing>	
+Link::free_loops	auto free_loops() const -> std::size_t	
+Link::crossings	auto crossings() const -> std::size_t	
+Link::components	auto components() const -> std::size_t	Components that cross come first, by their least edge label; then the free loops.
+Link::sign	auto sign(std::size_t crossing) const -> Result<int>	
+Link::writhe	auto writhe() const -> std::int64_t	
+Link::linking_number	auto linking_number(std::size_t a, std::size_t b) const -> Result<std::int64_t>	Half the sum of the signs of the crossings between two different components.
+Link::seifert_circles	auto seifert_circles() const -> std::size_t	
+Link::mirror	auto mirror() const -> Result<Link>	Every crossing changed.
+kauffman_bracket	auto kauffman_bracket(const Link& link) -> Result<LaurentPolynomial>	<D> in the variable A, 1 on one circle. not_implemented when the intermediate states exceed kMaxBracketStates. domain_error for the empty link, as for all the invariants below.
+jones_polynomial	auto jones_polynomial(const Link& link) -> Result<LaurentPolynomial>	V in the variable s = t^(1/2).
+alexander_polynomial	auto alexander_polynomial(const Link& link) -> Result<LaurentPolynomial>	The one-variable Alexander polynomial in s = t^(1/2), symmetric under s -> 1/s, by Fox calculus on the Wirtinger presentation. A knot has the value 1 at t = 1; a link, fixed only up to sign by this method, is given a positive leading coefficient.
+signature	auto signature(const Link& link) -> Result<std::int64_t>	The signature, by the Goeritz matrix and the correction of Gordon and Litherland.
+determinant	auto determinant(const Link& link) -> Result<BigInt>	|Alexander polynomial at t = -1|.
+seifert_matrix	auto seifert_matrix(const std::vector<int>& word, std::size_t strands) -> Result<IntMatrix>	The Seifert matrix of the surface of a closed braid (discs joined by twisted bands, made connected by tubes), after J. Collins. det(V - t V^T) is the Alexander polynomial up to a unit, and V + V^T has the signature.
+GenusBounds	struct GenusBounds	
+genus_bounds	auto genus_bounds(const Link& link) -> Result<GenusBounds>	Knots only (domain_error for more components). A split diagram of a knot does not occur.
+KnotGroup	struct KnotGroup	The Wirtinger presentation of the group of the complement. A relator is a word in the generators 1 .. generators, a negative number being an inverse.
+wirtinger_presentation	auto wirtinger_presentation(const Link& link) -> Result<KnotGroup>	
+HomflyPolynomial	struct HomflyPolynomial	The HOMFLY-PT polynomial P(v, z) with v^-1 P(L+) - v P(L-) = z P(L0) and P(unknot) = 1: terms[{a, b}] is the coefficient of v^a z^b.
+HomflyPolynomial::to_string	auto to_string() const -> std::string	
+homfly_polynomial	auto homfly_polynomial(const std::vector<int>& word, std::size_t strands) -> Result<HomflyPolynomial>	Of the closure of a braid, by the Ocneanu trace on the Hecke algebra. Every link is a closed braid, but a diagram given as a PD code is not converted here. not_implemented over kMaxHomflyStrands strands or kMaxCrossings letters.)text",
 R"text(kronprod	docs/reference/kronprod.md	Structured matrix products over exact `Rational` (§7.2): Kronecker product / sum, direct sum, Hadamard product, and column-major `vec`/`unvec` — all exact, with the mixed-product and `vec(AXB)=(Bᵀ⊗A)vec(X)` identities.
 kronecker_product	auto kronecker_product(const Matrix& a, const Matrix& b) -> Result<Matrix>	Kronecker product A (x) B. For A of shape m x n and B of shape p x q, the result is the (m*p) x (n*q) block matrix whose (i, j) block is a_ij * B; equivalently, the entry at (i*p + k, j*q + l) equals A(i, j) * B(k, l). This mirrors the internal kron() helper in nimblecas.analysis exactly (there specialised to square operands). Fails with overflow if an entry product wraps int64, or if the (m*p) x (n*q) dimensions would overflow std::size_t.
 kronecker_sum	auto kronecker_sum(const Matrix& a, const Matrix& b) -> Result<Matrix>	Kronecker sum A (+) B = A (x) I_n + I_m (x) B. Defined for square operands: A is m x m and B is n x n. The result is the (m*n) x (m*n) matrix A (x) I_n + I_m (x) B. A non-square A or B yields domain_error; entry overflow or a dimension overflow yields overflow.
@@ -2078,6 +2210,34 @@ MultistartResult	struct MultistartResult	A shard's best result over its subset o
 parallel_multistart	auto parallel_multistart(const ResidualFn& F, std::span<const std::vector<double>> starts, const Options& opts =	Run `solver` from EVERY start in `starts` in parallel and return the deterministic best: the converged root of smallest residual (ties broken by lowest start index), or — if nothing converged — the smallest-residual iterate seen. Bit-identical to the serial sweep over the same starts, for any thread count / backend. Returns domain_error only when no start produced a value at all (e.g. empty `starts`, or all starts errored). `grain` forwards to the parallel runtime (1 = one task per start; the backend chunks).
 multistart_shard	auto multistart_shard(const ResidualFn& F, std::span<const std::vector<double>> starts, std::size_t shard_index, std::size_t num_shards, const Options& opts =	DISTRIBUTED shard entrypoint: a stateless PURE function returning THIS shard's best result over its subset of `starts` (the global indices i with i % num_shards == shard_index). Intended to run one-per-worker under SGE / Ray / etc.; a driver collects the MultistartResults and calls reduce_multistart to obtain the final answer. Returns an invalid MultistartResult when the shard spec is degenerate (num_shards == 0 or shard_index >= num_shards) or its subset produced no candidate.
 reduce_multistart	auto reduce_multistart(std::span<const MultistartResult> shard_results) -> Result<SolveResult>	Driver-side reduction over shard results, using the SAME deterministic total order as the single-process sweep. Because shards partition the starts (disjoint global indices) and each shard reports its own best, folding the shard bests reproduces the global best exactly — the sweep is partition-independent. Returns domain_error when no shard yielded a candidate.)text",
+R"text(nuclear	docs/reference/nuclear.md	Nuclear masses, decay networks, shell model, reaction kinematics and cross sections.
+MassFormula	struct MassFormula	The coefficients of the formula of Bethe and Weizsaecker, in MeV. The defaults are a least-squares fit that is in common use; other fits differ by several per cent.
+binding_energy	auto binding_energy(std::int64_t a, std::int64_t z, const MassFormula& c =	a_v A - a_s A^(2/3) - a_c Z(Z-1)/A^(1/3) - a_a (A-2Z)^2/A + pairing, for 1 <= A <= 400, 0 <= Z <= A. A model: typically within 1 % of measured binding energies for A > 20, and useless for the lightest nuclei.
+nuclear_mass	auto nuclear_mass(std::int64_t a, std::int64_t z, const MassFormula& c =	Z m_p + N m_n - B, the mass of the nucleus.
+most_bound_charge	auto most_bound_charge(std::int64_t a, const MassFormula& c =	The Z of the largest binding energy among the isobars of A.
+nuclear_radius	auto nuclear_radius(std::int64_t a) -> Result<double>	1.2 A^(1/3) fm.
+DecayBranch	struct DecayBranch	`rate` per unit time from nuclide `from` to nuclide `to`. Without `to` the product is not followed.
+decay_network	auto decay_network(std::span<const double> amounts, std::span<const DecayBranch> branches, double t) -> Result<std::vector<double>>	The amounts at time t >= 0, for any network of decays, cycles included. Equal and nearly equal rates are no special case: all terms are positive, so the relative error of each amount is of the order of (1 + log2(1 + rate t)) 1e-14 times the length of the network. domain_error for a negative amount or rate, or an index that is out of range or a decay to itself. overflow for more than 500 nuclides.
+decay_chain	auto decay_chain(std::span<const double> amounts, std::span<const double> rates, double t) -> Result<std::vector<double>>	The chain 1 -> 2 -> .. -> n -> out, with the given rates; a rate of 0 ends the chain.
+ShellLevel	struct ShellLevel	A level n l j: n counts from 1, and j = twice_j / 2.
+ShellLevel::name	auto name() const -> std::string	
+shell_levels	auto shell_levels() -> std::vector<ShellLevel>	The levels in the usual order of filling, 1s1/2 to 3d3/2 and 1j15/2. They hold 184 nucleons, and close at 2, 8, 20, 28, 50, 82, 126 and 184.
+is_magic	auto is_magic(std::int64_t nucleons) -> bool	2, 8, 20, 28, 50, 82, 126, 184.
+SpinParity	struct SpinParity	
+shell_model_ground_state	auto shell_model_ground_state(std::int64_t z, std::int64_t n) -> Result<SpinParity>	The ground state in the extreme single-particle model: 0+ for even Z and N, that of the last nucleon for odd A. Known to fail for deformed nuclei and where levels cross. not_implemented for odd Z and odd N, where the model does not decide; domain_error for more than 184 of a kind.
+q_value	auto q_value(std::span<const double> before, std::span<const double> after) -> Result<double>	The sum of the masses before minus the sum after.
+threshold_energy	auto threshold_energy(double projectile, double target, std::span<const double> products) -> Result<double>	The least kinetic energy of projectile a on a target A at rest for a + A -> products; 0 when Q >= 0.
+TwoBodyFinal	struct TwoBodyFinal	a + A at rest -> b + B, relativistic: the kinetic energies and laboratory angles for the angle of b in the centre-of-mass system. domain_error below the threshold or for an angle outside [0, pi].
+two_body_kinematics	auto two_body_kinematics(double kinetic, double projectile, double target, double b, double recoil, double angle_cm) -> Result<TwoBodyFinal>	
+coulomb_barrier	auto coulomb_barrier(double z1, double z2, double distance) -> Result<double>	alpha hbar c z1 z2 / r.
+gamow_factor	auto gamow_factor(double energy, double z1, double z2, double reduced_mass) -> Result<double>	The factor exp(-2 pi eta), eta = z1 z2 alpha sqrt(mu / 2E), for the energy E > 0 in the centre-of-mass system and the reduced mass mu > 0. z1 z2 >= 0.
+rutherford_cross_section	auto rutherford_cross_section(double energy, double z1, double z2, double angle) -> Result<double>	(z1 z2 alpha hbar c / 4E)^2 / sin^4(angle/2), for 0 < angle <= pi.
+mott_cross_section	auto mott_cross_section(double total_energy, double z, double angle) -> Result<double>	The scattering of an electron of the given total energy by a heavy spinless charge Z: that of Rutherford for a relativistic projectile, times 1 - beta^2 sin^2(angle/2). First order in Z alpha.
+klein_nishina	auto klein_nishina(double photon_energy, double angle) -> Result<double>	The scattering of a photon by a free electron at rest: per solid angle, and in all (with a relative error below 1e-10).
+klein_nishina_total	auto klein_nishina_total(double photon_energy) -> Result<double>	
+compton_energy	auto compton_energy(double photon_energy, double angle) -> Result<double>	The energy of the photon after scattering by the angle.
+Resonance	struct Resonance	The formula of Breit and Wigner for one level: pi / k^2 g Gin Gout / ((E - E0)^2 + G^2/4), with the wave number k of the reduced mass at the energy E > 0. The widths are taken as constant.
+breit_wigner	auto breit_wigner(double energy, double reduced_mass, const Resonance& r) -> Result<double>	)text",
 R"text(numbertheory	docs/reference/numbertheory.md	Extended GCD, `mod_inverse`, Miller–Rabin, `next_prime`, CRT, Jacobi — crypto number-theory over `BigInt`.
 ExtGcd	struct ExtGcd	Extended Euclidean algorithm. The Bezout triple for a pair of integers: g == gcd(|a|, |b|) (normalised to g >= 0) and coefficients x, y with the exact identity a*x + b*y == g. Handles negative and zero inputs (extended_gcd(0, 0) yields g == 0, x == 1, y == 0).
 extended_gcd	auto extended_gcd(const BigInt& a, const BigInt& b) -> ExtGcd	Iterative extended Euclid. Returns the Bezout triple {g, x, y} with a*x + b*y == g and g >= 0. Never fails: it is total over all integer pairs.
@@ -2292,6 +2452,32 @@ fvm_solve_diffusion_1d	auto fvm_solve_diffusion_1d(const Grid1D& grid, const Rat
 mol_heat_operator	auto mol_heat_operator(std::size_t n, const Rational& h, const Rational& alpha) -> Result<Matrix>	The semi-discrete heat operator L for u_t = alpha u_xx: L = alpha/h^2 tridiag(1, -2, 1), an n x n matrix over the interior (homogeneous-Dirichlet) nodes. EXACT over Q — this is the operator du/dt = L u that the exact ODE machinery can integrate. Requires n >= 1, h != 0.
 mol_advection_operator	auto mol_advection_operator(std::size_t n, const Rational& h, const Rational& c, DiffScheme scheme) -> Result<Matrix>	The semi-discrete advection operator L for u_t = -c u_x: L = -c D1 with the chosen FDM scheme (upwind = backward for c > 0). EXACT over Q. Requires n >= 2, h != 0.
 crank_nicolson_step	auto crank_nicolson_step(const Matrix& l, std::span<const double> u, double dt) -> Result<std::vector<double>>	Advance one Crank-Nicolson time step of du/dt = L u: (I - dt/2 L) u^{n+1} = (I + dt/2 L) u^n. NUMERICAL (this is the one deliberately floating-point routine in the module): L is converted to double, and the step solves a double-precision dense linear system. Crank-Nicolson is unconditionally stable for the diffusion operator (a NUMERICAL-ANALYSIS fact, not asserted here). Requires L square with L.rows() == u.size(); else domain_error. A singular (I - dt/2 L) is domain_error.)text",
+R"text(persistence	docs/reference/persistence.md	Filtrations, persistent homology and barcodes, diagram distances, discrete Morse theory, simplicial maps and degrees.
+FilteredSimplex	struct FilteredSimplex	
+Filtration	class Filtration	Simplices in the order they appear: by value, then dimension, then vertex labels.
+Filtration::make	static auto make(std::vector<FilteredSimplex> simplices) -> Result<Filtration>	domain_error when a simplex is empty, has a repeated vertex, is given twice, lacks a face, or appears before one of its faces.
+Filtration::simplices	auto simplices() const -> std::span<const FilteredSimplex>	
+Filtration::complex_at	auto complex_at(const BigRational& value) const -> Result<SimplicialComplex>	The subcomplex of the simplices with value at most `value`.
+squared_distances	auto squared_distances(const std::vector<std::vector<BigRational>>& points) -> Result<DistanceMatrix>	The squared Euclidean distances. domain_error when the points differ in dimension.
+vietoris_rips	auto vietoris_rips(const DistanceMatrix& distances, std::size_t max_dimension, const std::optional<BigRational>& limit = std::nullopt) -> Result<Filtration>	The cliques of at most max_dimension + 1 vertices, each with its largest distance, kept when that is at most `limit`. Vertex i is row i. domain_error unless the matrix is square, symmetric, not negative and zero on the diagonal. Squared distances give the same complexes with squared values.
+PlanePoint	struct PlanePoint	
+cech_plane	auto cech_plane(const std::vector<PlanePoint>& points, std::size_t max_dimension, const std::optional<BigRational>& limit = std::nullopt) -> Result<Filtration>	The Cech complex of the closed disks of one radius about points of the plane. The value of a simplex is the SQUARE of the radius of the smallest circle enclosing its points (by Helly's theorem, the largest of the values of its triples). `limit` is a squared radius.
+nerve	auto nerve(const std::vector<std::vector<std::size_t>>& sets, std::size_t max_dimension, const std::vector<BigRational>& appears =	The nerve of a family of finite sets: vertex i is set i, and sets span a simplex when they have a common member. Members are indices into `appears`, the time each appears; a simplex gets the earliest time of a common member. With `appears` empty every member appears at 0.
+Term	struct Term	
+PersistencePair	struct PersistencePair	
+persistent_homology	auto persistent_homology(const Filtration& filtration, std::uint32_t p = 2) -> Result<std::vector<PersistencePair>>	All pairs, those of equal value included, in the order of their births. domain_error when p is not a prime below 2^31.
+DiagramPoint	struct DiagramPoint	
+diagram	auto diagram(const Filtration& filtration, const std::vector<PersistencePair>& pairs, int dimension) -> Result<Diagram>	The barcode of one dimension, without the intervals of length 0.
+bottleneck_distance	auto bottleneck_distance(const Diagram& a, const Diagram& b) -> Result<std::optional<BigRational>>	
+wasserstein_power	auto wasserstein_power(const Diagram& a, const Diagram& b, std::uint32_t q) -> Result<std::optional<BigRational>>	The q-th POWER of the q-Wasserstein distance, which is rational; 1 <= q <= 8.
+MorseReduction	struct MorseReduction	
+morse_reduction	auto morse_reduction(const SimplicialComplex& k) -> Result<MorseReduction>	An acyclic matching found by coreduction. It need not have the fewest critical cells.
+chain_map	auto chain_map(const SimplicialComplex& k, const SimplicialComplex& l, const VertexMap& images, int n) -> Result<IntMatrix>	The matrix of f in degree n, by the faces of l and of k. A simplex with a repeated image goes to 0. domain_error when the map is not simplicial.
+lefschetz_number	auto lefschetz_number(const SimplicialComplex& k, const VertexMap& images) -> Result<BigInt>	The alternating sum of the traces of a self map (Hopf's trace formula).
+simplicial_degree	auto simplicial_degree(const SimplicialComplex& k, const SimplicialComplex& l, const VertexMap& images) -> Result<BigInt>	f_*[K] = degree [L], the fundamental classes being those of examine_pseudomanifold. domain_error unless both are closed orientable pseudomanifolds of one dimension >= 1.
+SphereApproximation	struct SphereApproximation	
+sphere_approximation	auto sphere_approximation(const SimplicialComplex& k, const std::vector<std::vector<BigRational>>& points, std::size_t n, std::size_t max_subdivisions = 4) -> Result<SphereApproximation>	A simplicial approximation of the map |k| -> S^n that is x -> g(x) / |g(x)|, g being linear on each simplex with g(vertex i) = points[i] in R^(n+1) (in the order of k.vertices()). S^n is sphere(n), its vertex w at the direction e_w for w <= n and -(e_0 + .. + e_n) for w = n + 1. k is subdivided barycentrically until every open star maps into the open star of a vertex, which is decided exactly. domain_error when g vanishes somewhere, not_converged after max_subdivisions, not_implemented when n > 5 or the dimension of k exceeds 5.
+sphere_map_degree	auto sphere_map_degree(const SimplicialComplex& k, const std::vector<std::vector<BigRational>>& points, std::size_t n, std::size_t max_subdivisions = 4) -> Result<BigInt>	The degree of that map, k being a closed orientable n-pseudomanifold oriented as by examine_pseudomanifold, and R^(n+1) by its usual basis: the winding number when n = 1.)text",
 R"text(perturbation	docs/reference/perturbation.md	ADM / HPM / HAM perturbation methods, exact in `Q[[x]]/(xᴺ)` on the `powerseries` substrate.
 adomian_polynomials	auto adomian_polynomials(const SeriesOperator& N, const std::vector<PowerSeries>& components) -> Result<std::vector<PowerSeries>>	Adomian polynomials A_0..A_k of the operator N for the components u_0..u_k (k = components.size() − 1). A_m is the grade-m contribution to N(u_0 + ... + u_k), returned as the homogeneous series ([x^m] N(Σ u_i)) x^m — the x-degree-m graded projection of N of the partial sum (see the module header for why this, and not the raw difference of partial sums, is the exact operator). All components must share the same order; the returned polynomials share that order. Exact for polynomial nonlinearities. Failure modes (MathError::domain_error): empty component list, an empty operator, or components of differing order; f preserving order is required (else domain_error). Any error raised by N is propagated.
 adm_solve	auto adm_solve(const SeriesOperator& f, Rational u0, std::size_t order) -> Result<PowerSeries>	ADM solution of u' = f(u), u(0) = u0, as a power series with `order` coefficients (terms x^0..x^{order-1}). u_0 = u0; u_{n+1} = L^{-1}[A_n] with A_n the Adomian polynomials of the components so far; the result is Σ u_n. This is the exact Taylor polynomial of the solution to the requested order. order == 0 is a domain_error.
@@ -3332,6 +3518,34 @@ Moments	struct Moments	The linear equation dX = (a X + c) dt + (b X + d) dW of I
 linear_sde_moments	auto linear_sde_moments(const Expr& a, const Expr& c, const Expr& b, const Expr& d, const Expr& x0, std::string_view time = "t") -> Result<Moments>	
 geometric_brownian_motion	auto geometric_brownian_motion(const Expr& a, const Expr& b, const Expr& x0, std::string_view time = "t", std::string_view brownian = "W") -> Result<Expr>	The solution x0 exp((a - b^2 / 2) t + b W) of dX = a X dt + b X dW, of Ito, constant a and b.
 iterated_ito_integral	auto iterated_ito_integral(std::size_t n, std::string_view time = "t", std::string_view brownian = "W") -> Result<Expr>	The iterated integral of Ito of 1, dW(t_1) .. dW(t_n) over 0 < t_1 < .. < t_n < t, as a polynomial in W(t) and t: t^(n/2) He_n(W / sqrt t) / n!. domain_error for n above 20.)text",
+R"text(surfaces	docs/reference/surfaces.md	Classification of surfaces, group presentations with a budgeted triviality test, surgery homology, 4-manifold forms.
+SurfaceType	struct SurfaceType	
+SurfaceType::to_string	auto to_string() const -> std::string	"sphere", "torus", "orientable surface of genus 3", "projective plane", ...
+classify_surface	auto classify_surface(const SimplicialComplex& k) -> Result<SurfaceType>	domain_error unless the complex triangulates a connected closed surface: two triangles on each edge, and the triangles about each vertex forming one disc.
+classify_edge_word	auto classify_edge_word(const EdgeWord& word) -> Result<SurfaceType>	domain_error unless the word is not empty and each label occurs exactly twice.
+Presentation	struct Presentation	Generators 1 .. generators; a relator is a word, a negative letter being an inverse.
+AbelianGroup	struct AbelianGroup	
+AbelianGroup::is_trivial	auto is_trivial() const -> bool	
+AbelianGroup::to_string	auto to_string() const -> std::string	
+abelianization	auto abelianization(const Presentation& g) -> Result<AbelianGroup>	domain_error for a letter 0 or out of range, not_implemented past kMaxMatrixSize.
+edge_word_group	auto edge_word_group(const EdgeWord& word) -> Result<Presentation>	The group of the polygon's surface: the labels as generators, the word as a relator, and one relator for each edge of a spanning tree of the graph the polygon's boundary becomes.
+EdgePathGroup	struct EdgePathGroup	
+edge_path_group	auto edge_path_group(const SimplicialComplex& k, const std::vector<Simplex>& preferred =	The fundamental group of a connected complex. The tree takes the edges of `preferred` first, as far as they make no cycle. domain_error when the complex is empty or not connected, or a preferred edge is missing.
+van_kampen	auto van_kampen(const Presentation& a, const Presentation& b, const std::vector<std::vector<int>>& images_a, const std::vector<std::vector<int>>& images_b) -> Result<Presentation>	The amalgam <a, b | relators of both, images_a[c] = images_b[c]> of Seifert and van Kampen, the generators of b following those of a. domain_error when the two image lists differ in length or a letter is out of range.
+tietze_simplify	auto tietze_simplify(const Presentation& g, std::size_t budget = 1000) -> Result<Presentation>	
+group_order	auto group_order(const Presentation& g, std::size_t budget = 20000) -> Result<std::optional<std::size_t>>	The order of the group by coset enumeration (Todd and Coxeter) with at most `budget` cosets: no value when that is not enough, which an infinite group never is.
+triviality	auto triviality(const Presentation& g, std::size_t budget = 20000) -> Result<Triviality>	
+simply_connected	auto simply_connected(const SimplicialComplex& k, std::size_t budget = 20000) -> Result<Triviality>	trivial: the connected complex is proved simply connected.
+lens_space_complex	auto lens_space_complex(std::uint64_t p, std::size_t dimension) -> Result<ChainComplex>	The cells of the lens space of dimension 2n - 1 (odd) with fundamental group Z/p, p >= 1. Its homology does not depend on the rotation numbers. domain_error for an even dimension or p = 0.
+linking_matrix	auto linking_matrix(const Link& link, const std::vector<std::int64_t>& framings) -> Result<IntMatrix>	The matrix of a framed link: linking numbers off the diagonal, framings on it.
+surgery_homology	auto surgery_homology(const IntMatrix& linking) -> Result<std::array<AbelianGroup, 4>>	H_0 .. H_3 of the closed 3-manifold obtained by integral surgery with that matrix. domain_error when it is not symmetric.
+FormInvariants	struct FormInvariants	
+FormInvariants::definite	auto definite() const -> bool	
+form_invariants	auto form_invariants(const IntMatrix& form) -> Result<FormInvariants>	domain_error when the matrix is not symmetric.
+classify_form	auto classify_form(const IntMatrix& form) -> Result<std::string>	The standard form of an indefinite unimodular form (Serre): "a<1> + b<-1>" when odd, "a E8 + b H" (E8 negated when the signature is negative) when even. Definite and degenerate or non-unimodular forms are not classified by these invariants: not_implemented, except the zero size, "0".
+e8_form	auto e8_form() -> IntMatrix	
+hyperbolic_form	auto hyperbolic_form() -> IntMatrix	
+direct_sum	auto direct_sum(const IntMatrix& a, const IntMatrix& b) -> Result<IntMatrix>	The block diagonal sum. domain_error when one is not square.)text",
 R"text(svd	docs/reference/svd.md	Singular value decomposition + polar decomposition over `matrix`/`eigen`/`qrschur`: **numeric** thin SVD via one-sided Jacobi and polar decomposition, plus an **exact-over-`Q`** slice — `gram_matrix` (`AᵀA`) and `exact_singular_value_squares` (rational `σ²` with multiplicity; irrational `σ²` honestly absent; no exact irrational `σ` is ever returned).
 NumericSvd	struct NumericSvd	Numeric thin SVD: A = U * diag(sigma) * V^T, k = min(rows, cols). `u` is rows x k row-major with orthonormal columns, `v` is cols x k row-major with orthonormal columns, and `singular_values` (length k) is sorted DESCENDING and non-negative. NUMERIC: accurate to ~tol relative, never exact.
 svd	auto svd(std::span<const double> a, std::size_t rows, std::size_t cols, double tol = 1e-12, std::size_t max_sweeps = 60) -> Result<NumericSvd>	Thin numeric SVD of the rows x cols matrix given row-major in `a` (length rows*cols), by one-sided Jacobi rotation. `tol` is the relative off-diagonal convergence threshold for the Gram-matrix inner products; `max_sweeps` caps the number of cyclic sweeps. Deterministic: a fixed ascending pair order (p < q) each sweep, a stable descending sort of the singular values (with U/V columns carried along under the same permutation), and a fixed sign convention (see below) eliminate the usual sign/order nondeterminism of Jacobi-family SVD. A singular value at or below a relative cutoff of the largest one is treated as (numerically) zero; its U column is still completed to a unit vector orthogonal to every other accepted U column by deterministic Gram-Schmidt against the standard basis e0, e1, ... in index order (never left as 0, never NaN). Every column's sign is then fixed by requiring its largest-magnitude entry (lowest index on ties) to be non-negative, negating that U column AND the paired V column together when it is not. Fails with domain_error when a.size() != rows*cols or an entry is not finite, overflow when the rows*cols / rows*k / cols*k index arithmetic would wrap or a singular value exceeds the double range, and not_converged when max_sweeps sweeps all still find a rotation to apply (an honest "not solved" signal -- nothing partial is returned). A 0x0 (or any rows*cols == 0) input yields an empty (k = 0) decomposition.

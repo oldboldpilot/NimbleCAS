@@ -651,6 +651,44 @@ target_sources(nimblecas_umbral PUBLIC
 target_sources(nimblecas_umbral PRIVATE src/umbral/umbral.cpp)
 target_link_libraries(nimblecas_umbral
   PUBLIC nimblecas_bigpowerseries nimblecas_bigratpoly nimblecas_bigrational nimblecas_core std_module)
+# ---- nimblecas.homology : exact homology of chain, simplicial and cubical complexes ----
+add_library(nimblecas_homology ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_homology PUBLIC
+  FILE_SET CXX_MODULES FILES src/homology/homology.cppm)
+target_sources(nimblecas_homology PRIVATE src/homology/homology.cpp)
+target_link_libraries(nimblecas_homology PUBLIC nimblecas_bigint nimblecas_core std_module)
+target_link_libraries(nimblecas_homology PRIVATE nimblecas_bigrational)
+
+# ---- nimblecas.persistence : persistent homology, diagram distances, Morse theory, simplicial maps ----
+add_library(nimblecas_persistence ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_persistence PUBLIC
+  FILE_SET CXX_MODULES FILES src/persistence/persistence.cppm)
+target_sources(nimblecas_persistence PRIVATE src/persistence/persistence.cpp)
+target_link_libraries(nimblecas_persistence
+  PUBLIC nimblecas_homology nimblecas_bigrational nimblecas_bigint nimblecas_core std_module)
+
+# ---- nimblecas.knots : knot and link invariants from planar diagrams and braid words ----
+add_library(nimblecas_knots ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_knots PUBLIC
+  FILE_SET CXX_MODULES FILES src/knots/knots.cppm)
+target_sources(nimblecas_knots PRIVATE src/knots/knots.cpp)
+target_link_libraries(nimblecas_knots PUBLIC nimblecas_homology nimblecas_bigint nimblecas_core std_module)
+
+# ---- nimblecas.surfaces : surfaces, group presentations, 3- and 4-manifold invariants ----
+add_library(nimblecas_surfaces ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_surfaces PUBLIC
+  FILE_SET CXX_MODULES FILES src/surfaces/surfaces.cppm)
+target_sources(nimblecas_surfaces PRIVATE src/surfaces/surfaces.cpp)
+target_link_libraries(nimblecas_surfaces
+  PUBLIC nimblecas_homology nimblecas_knots nimblecas_bigint nimblecas_core std_module)
+
+# ---- nimblecas.homotopy : simplicial sets, Steenrod squares, minimal models, spheres ----
+add_library(nimblecas_homotopy ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_homotopy PUBLIC
+  FILE_SET CXX_MODULES FILES src/homotopy/homotopy.cppm)
+target_sources(nimblecas_homotopy PRIVATE src/homotopy/homotopy.cpp)
+target_link_libraries(nimblecas_homotopy
+  PUBLIC nimblecas_homology nimblecas_surfaces nimblecas_bigrational nimblecas_bigint nimblecas_core std_module)
 
 # ---- nimblecas.stationary : Jacobi, Gauss-Seidel, SOR and SSOR ----
 add_library(nimblecas_stationary ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -2199,6 +2237,29 @@ add_executable(umbral_tests tests/umbral_tests.cpp)
 target_link_libraries(umbral_tests
   PRIVATE nimblecas_umbral nimblecas_core nimblecas_testing std_module)
 add_test(NAME umbral_tests COMMAND umbral_tests)
+add_executable(homology_tests tests/homology_tests.cpp)
+target_link_libraries(homology_tests
+  PRIVATE nimblecas_homology nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME homology_tests COMMAND homology_tests)
+add_executable(persistence_tests tests/persistence_tests.cpp)
+target_link_libraries(persistence_tests
+  PRIVATE nimblecas_persistence nimblecas_homology nimblecas_bigrational nimblecas_bigint nimblecas_core
+          nimblecas_testing std_module)
+add_test(NAME persistence_tests COMMAND persistence_tests)
+add_executable(knots_tests tests/knots_tests.cpp)
+target_link_libraries(knots_tests
+  PRIVATE nimblecas_knots nimblecas_homology nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME knots_tests COMMAND knots_tests)
+add_executable(surfaces_tests tests/surfaces_tests.cpp)
+target_link_libraries(surfaces_tests
+  PRIVATE nimblecas_surfaces nimblecas_homology nimblecas_knots nimblecas_bigint nimblecas_core
+          nimblecas_testing std_module)
+add_test(NAME surfaces_tests COMMAND surfaces_tests)
+add_executable(homotopy_tests tests/homotopy_tests.cpp)
+target_link_libraries(homotopy_tests
+  PRIVATE nimblecas_homotopy nimblecas_homology nimblecas_surfaces nimblecas_bigrational nimblecas_bigint
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME homotopy_tests COMMAND homotopy_tests)
 add_executable(stationary_tests tests/stationary_tests.cpp)
 target_link_libraries(stationary_tests
   PRIVATE nimblecas_stationary nimblecas_core nimblecas_testing std_module)
@@ -2591,6 +2652,17 @@ target_link_libraries(angular_momentum_tests PRIVATE nimblecas_angular_momentum 
 add_test(NAME angular_momentum_tests COMMAND angular_momentum_tests)
 nimblecas_add_fuzz(angular_momentum nimblecas_ratpoly nimblecas_bigrational nimblecas_fuzz_exact)
 
+# ---- nimblecas.nuclear : masses, decay, shell model, reactions ----
+add_library(nimblecas_nuclear ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_nuclear PUBLIC
+  FILE_SET CXX_MODULES FILES src/nuclear/nuclear.cppm)
+target_sources(nimblecas_nuclear PRIVATE src/nuclear/nuclear.cpp)
+target_link_libraries(nimblecas_nuclear PUBLIC nimblecas_core std_module)
+add_executable(nuclear_tests tests/nuclear_tests.cpp)
+target_link_libraries(nuclear_tests PRIVATE nimblecas_nuclear nimblecas_testing std_module)
+add_test(NAME nuclear_tests COMMAND nuclear_tests)
+nimblecas_add_fuzz(nuclear)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
@@ -2645,6 +2717,11 @@ nimblecas_add_fuzz(resultant nimblecas_fuzz_exact)
 nimblecas_add_fuzz(bigresultant nimblecas_fuzz_exact)
 nimblecas_add_fuzz(algpoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(bigalgpoly nimblecas_fuzz_exact)
+nimblecas_add_fuzz(homology nimblecas_bigint)
+nimblecas_add_fuzz(homotopy nimblecas_homology nimblecas_surfaces nimblecas_bigrational nimblecas_bigint)
+nimblecas_add_fuzz(surfaces nimblecas_homology nimblecas_knots nimblecas_bigint)
+nimblecas_add_fuzz(knots nimblecas_homology nimblecas_bigint)
+nimblecas_add_fuzz(persistence nimblecas_homology nimblecas_bigrational nimblecas_bigint)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
