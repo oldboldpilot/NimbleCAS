@@ -14,6 +14,7 @@ import nimblecas.ratpoly;
 import nimblecas.bigratpoly;
 import nimblecas.matrix;
 import nimblecas.bigmatrix;
+import nimblecas.graphics;
 
 namespace nimblecas {
 
@@ -289,6 +290,8 @@ auto Value::kind() const -> std::string_view {
                 return "a complex number";
             } else if constexpr (std::same_as<T, std::string>) {
                 return "text";
+            } else if constexpr (std::same_as<T, Graphic>) {
+                return "a graphic";
             } else if constexpr (std::same_as<T, Expr>) {
                 return "an expression";
             } else if constexpr (std::same_as<T, List>) {
@@ -325,6 +328,8 @@ auto Value::to_string() const -> std::string {
                 return "[" + joined(x, [](const Value& v) { return v.to_string(); }) + "]";
             } else if constexpr (std::same_as<T, Record>) {
                 return "{" + joined(x, [](const Field& f) { return f.name + ": " + f.value.to_string(); }) + "}";
+            } else if constexpr (std::same_as<T, Graphic>) {
+                return x.scene ? std::format("graphic({}x{})", x.scene->width, x.scene->height) : "graphic()";
             } else {
                 return x.to_string();
             }
@@ -465,6 +470,8 @@ auto Library::insert(LibraryFunction function) -> void {
     index_[function.name].push_back(position);
     index_[function.module_name + "." + function.name].push_back(position);
     functions_.push_back(std::move(function));
+    static std::atomic<std::uint64_t> revisions{0};
+    revision_ = revisions.fetch_add(1) + 1;
 }
 auto Library::candidates(std::string_view name) const -> std::span<const std::size_t> {
     const auto found = index_.find(name);
@@ -506,12 +513,18 @@ auto Library::call(std::string_view name, std::span<const Value> arguments) cons
     return unfit(std::format("{}: {}", name, problems));
 }
 
-auto Library::evaluate(std::string_view text) const -> CallResult<Value> { return evaluate_text(text, 0); }
+auto Library::evaluate(std::string_view text) const -> CallResult<Value> { return evaluate_text(text, 0, {}); }
+auto Library::evaluate(std::string_view text, const Names& names) const -> CallResult<Value> {
+    return evaluate_text(text, 0, names);
+}
 
-auto Library::evaluate_text(std::string_view source, int depth) const -> CallResult<Value> {
+auto Library::evaluate_text(std::string_view source, int depth, const Names& names) const -> CallResult<Value> {
     const auto text = trim(source);
     if (depth > kMaxDepth) {
         return failure(MathError::syntax_error, "nested too deeply");
+    }
+    if (const auto bound = names.find(text); bound != names.end()) {
+        return bound->second;
     }
     if (auto simple = read_simple(text)) {
         return std::move(*simple);
@@ -523,7 +536,7 @@ auto Library::evaluate_text(std::string_view source, int depth) const -> CallRes
         }
         List out;
         for (const auto item : *items) {
-            auto value = evaluate_text(item, depth + 1);
+            auto value = evaluate_text(item, depth + 1, names);
             if (!value) {
                 return std::unexpected(value.error());
             }
@@ -558,19 +571,23 @@ auto Library::evaluate_text(std::string_view source, int depth) const -> CallRes
         }
         return Value{Expr::apply(std::string{name}, std::move(parts))};
     }
-    return read_expression(text).and_then([this](const Expr& e) { return evaluate_expression(e); });
+    return read_expression(text).and_then([&](const Expr& e) { return evaluate_expression(e, names); });
 }
 
-auto Library::evaluate_expression(const Expr& e) const -> CallResult<Value> {
-    // The tree with every call replaced.
-    const auto rebuilt = [this](const std::vector<Expr>& parts) -> CallResult<std::vector<Expr>> {
+auto Library::evaluate_expression(const Expr& e, const Names& names) const -> CallResult<Value> {
+    // The tree with every call and every bound name replaced.
+    const auto rebuilt = [this, &names](const std::vector<Expr>& parts) -> CallResult<std::vector<Expr>> {
         std::vector<Expr> out;
         for (const Expr& part : parts) {
-            const auto value = evaluate_expression(part);
+            const auto value = evaluate_expression(part, names);
             if (!value) {
                 return std::unexpected(value.error());
             }
             const auto one = as_expression(*value);
+            if (!one && !value->get<BigRational>()) {
+                return failure(MathError::domain_error,
+                               std::format("{} cannot be part of an expression", value->kind()));
+            }
             if (!one) {
                 return failure(MathError::overflow,
                                std::format("{} cannot be part of an expression", value->to_string().substr(0, 80)));
@@ -599,15 +616,31 @@ auto Library::evaluate_expression(const Expr& e) const -> CallResult<Value> {
                     return finish(Expr::power(parts.front(), parts.back()));
                 });
             } else if constexpr (std::same_as<T, FunctionNode>) {
-                return rebuilt(node.args).and_then([&](auto parts) -> CallResult<Value> {
-                    const auto arguments = parts | std::views::transform(Conversion<Expr>::to) |
-                                           std::ranges::to<std::vector>();
-                    auto result = call(node.name, arguments);
-                    if (result || !result.error().unfit) {
+                // The arguments stay values, so that a call can be given a bound list or graphic.
+                List arguments;
+                for (const Expr& argument : node.args) {
+                    auto value = evaluate_expression(argument, names);
+                    if (!value) {
+                        return value;
+                    }
+                    arguments.push_back(std::move(*value));
+                }
+                auto result = call(node.name, arguments);
+                if (result || !result.error().unfit) {
+                    return result;
+                }
+                std::vector<Expr> parts;
+                for (const Value& argument : arguments) {
+                    const auto part = as_expression(argument);
+                    if (!part) {
                         return result;
                     }
-                    return finish(Expr::apply(node.name, std::move(parts)));
-                });
+                    parts.push_back(*part);
+                }
+                return finish(Expr::apply(node.name, std::move(parts)));
+            } else if constexpr (std::same_as<T, SymbolNode>) {
+                const auto bound = names.find(node.name);
+                return bound != names.end() ? bound->second : Conversion<Expr>::to(e);
             } else {
                 return Conversion<Expr>::to(e);
             }

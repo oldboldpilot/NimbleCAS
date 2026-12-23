@@ -36,7 +36,7 @@ faddeeva_at_the_axis(0.0, 2e-13): {32876040.348510742, -0.0} and {1.0, 0.0} disa
 ```
 
 The first call is the shrunk case: paste it into a regression test. `[HANG]` names a call that ran
-for more than five seconds. A hang ends the process, so the tests after it did not run.
+for more than twenty seconds. A hang ends the process, so the tests after it did not run.
 
 ## Status
 

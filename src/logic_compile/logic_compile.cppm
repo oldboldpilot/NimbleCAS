@@ -489,6 +489,11 @@ struct GenericOps {
     };
 }
 
+// The device memory of every emitted CUDA file.
+constexpr std::string_view device_buffer_text =
+#include "../gpu/emitted_device_buffer.inc"
+    ;
+
 [[nodiscard]] auto bounds_constants(bool device, Width width) -> std::string {
     if (!device) {
         return "inline constexpr nc_int nc_max_v = std::numeric_limits<nc_int>::max();\n"
@@ -1247,21 +1252,16 @@ struct CompileCtx {
 // compiled at all. Erasing the type at the recursive boundary makes every continuation the same
 // type, so one instantiation serves the whole enumeration.
 //
-// It holds a pointer to the callable and a pointer to a function that invokes it. That is a raw
-// pointer in generated code that otherwise has none, and it is inherent: type erasure IS an
-// opaque pointer plus a dispatch function. What it buys is that the view allocates nothing and
-// so cannot throw, which is the property std::function would have cost.
+// It is an interface that a continuation is passed as by reference, and an adapter that refers to
+// the callable. Neither owns or allocates anything, so a call cannot throw, as std::function could.
 [[nodiscard]] auto emit_cont_view(std::size_t m) -> std::string {
     std::string params;
     std::string args;
-    std::string types;
     for (std::size_t i = 0; i < m; ++i) {
         const std::string sep = i == 0 ? "" : ", ";
         params += std::format("{}nc_int a{}", sep, i);
         args += std::format("{}a{}", sep, i);
-        types += std::format("{}nc_int", sep);
     }
-    const std::string comma = m == 0 ? "" : ", ";
 
     std::string out;
     out += std::format(
@@ -1271,25 +1271,15 @@ struct CompileCtx {
     out += "// Every continuation has the SAME type here, which is what lets a RECURSIVE\n";
     out += "// predicate compile: a continuation type carried as a template parameter would ask\n";
     out += "// for a fresh instantiation at each level of the enumeration and never terminate.\n";
-    out += "// The view is a pointer to the callable and a pointer to a function that invokes\n";
-    out += "// it -- no allocation, and so nothing that can throw.\n";
-    out += std::format("class nc_cont_{} {{\n", m);
-    out += " public:\n";
-    out += "    template <typename F>\n";
-    out += std::format(
-        "        requires(!std::is_same_v<std::remove_cvref_t<F>, nc_cont_{}>)\n", m);
-    out += std::format("    explicit nc_cont_{}(F& f) noexcept\n", m);
-    out += "        : obj_(static_cast<void*>(std::addressof(f))),\n";
-    out += std::format(
-        "          call_([](void* o{}{}) -> bool {{ return (*static_cast<F*>(o))({}); }}) {{}}\n",
-        comma, params, args);
-    out += std::format(
-        "    [[nodiscard]] auto operator()({}) const -> bool {{ return call_(obj_{}{}); }}\n",
-        params, comma, args);
-    out += "\n private:\n";
-    out += "    void* obj_;\n";
-    out += std::format("    bool (*call_)(void*{}{});\n", comma, types);
-    out += "};\n\n";
+    out += "// It is passed by reference and allocates nothing, so it has nothing that can throw.\n";
+    out += std::format("class nc_cont_{} {{\n public:\n", m);
+    out += std::format("    [[nodiscard]] virtual auto operator()({}) const -> bool = 0;\n\n", params);
+    out += std::format(" protected:\n    ~nc_cont_{}() = default;\n}};\n\n", m);
+    out += std::format("template <typename F>\nclass nc_cont_{}_of final : public nc_cont_{} {{\n public:\n", m, m);
+    out += std::format("    explicit nc_cont_{}_of(F& f) noexcept : f_(f) {{}}\n", m);
+    out += std::format("    [[nodiscard]] auto operator()({}) const -> bool override {{ return f_({}); }}\n",
+                       params, args);
+    out += "\n private:\n    F& f_;\n};\n\n";
     return out;
 }
 
@@ -1425,7 +1415,7 @@ struct CompileCtx {
     const std::string lam = std::format("nc_k{}", temp++);
     body += std::format("{}auto {} = [&]({}) -> bool {{\n{}{}}};\n", indent, lam,
                         lambda_params, *rest, indent);
-    body += std::format("{}return {}_cps({}nc_cont_{}{{{}}});\n", indent,
+    body += std::format("{}return {}_cps({}nc_cont_{}_of{{{}}});\n", indent,
                         mangle(g.functor, g.args.size()), call_args, output_count(*callee), lam);
     return body;
 }
@@ -1445,7 +1435,7 @@ struct CompileCtx {
     }
 
     std::string out;
-    out += std::format("[[nodiscard]] inline auto {}_cps({}nc_cont_{} k) -> bool {{\n", fn,
+    out += std::format("[[nodiscard]] inline auto {}_cps({}const nc_cont_{}& k) -> bool {{\n", fn,
                        params, output_count(sig));
     out += "    bool nc_cut = false;\n";
 
@@ -1558,7 +1548,7 @@ struct CompileCtx {
                        params);
     out += std::format("    auto nc_entry = [&]({}) -> bool {{ return k({}); }};\n", k_params,
                        k_args);
-    out += std::format("    return {}_cps({}nc_cont_{}{{nc_entry}});\n}}\n", fn, arg_names,
+    out += std::format("    return {}_cps({}nc_cont_{}_of{{nc_entry}});\n}}\n", fn, arg_names,
                        output_count(sig));
     return out;
 }
@@ -2261,7 +2251,7 @@ auto compile(const Program& program, const PredicateSignature& entry,
                 }
             }
             cont_arities.insert(output_count(sig));
-            decls += std::format("[[nodiscard]] inline auto {}_cps({}nc_cont_{} k) -> bool;\n",
+            decls += std::format("[[nodiscard]] inline auto {}_cps({}const nc_cont_{}& k) -> bool;\n",
                                  mangle(sig.name, sig.arity()), params, output_count(sig));
             decls += std::format("template <class K>\n[[nodiscard]] auto {}({}K&& k) -> bool;\n",
                                  mangle(sig.name, sig.arity()), params);
@@ -2310,6 +2300,7 @@ auto compile(const Program& program, const PredicateSignature& entry,
         // nvcc has no `import std`, so the CUDA output keeps headers. That is a property of
         // the compiler this file is for, not a style choice.
         out += "#include <cstdint>\n#include <limits>\n\n";
+        out += device_buffer_text;
     } else {
         // Rules 11 and 41 of config/cpp_details.txt: import std, never the headers. The
         // arbitrary-precision width above has always done this; the narrower ones used to
@@ -2321,14 +2312,6 @@ auto compile(const Program& program, const PredicateSignature& entry,
         out += "// other BMI is required.\n\n";
         out += "import std;\n\n";
         if (options.emit_batch && target == Target::cpp) {
-            // The SIMD kernels need the CPUID and intrinsic headers, which have no module
-            // form anywhere. They are emitted here rather than being assumed present, because
-            // the generated file is compiled on its own by somebody who did not write it.
-            out += "#if defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || "
-                   "defined(_M_IX86)\n";
-            out += "#include <immintrin.h>\n";
-            out += "#if defined(_WIN32)\n#include <intrin.h>\n#else\n#include <cpuid.h>\n#endif\n";
-            out += "#endif\n\n";
             out += "// The SIMD checked-arithmetic kernels. This header ships with NimbleCAS at\n";
             out += "// src/logic_compile/runtime/simd_batch.inc — put it beside this file, or\n";
             out += "// point the compiler at that directory with -I. It is self-contained: it\n";
@@ -2351,24 +2334,30 @@ auto compile(const Program& program, const PredicateSignature& entry,
         // The CPU batch entry points: one predicate call per lane, lanes independent.
         std::string params;
         std::string call_args;
+        std::string mismatch;
         for (std::size_t i = 0; i < esig.arity(); ++i) {
-            params += std::format("{}nc_int* arg{}, ",
+            params += std::format("std::span<{}nc_int> arg{}, ",
                                   esig.modes[i] == ArgMode::input ? "const " : "", i);
             call_args += call_args.empty() ? "" : ", ";
             call_args += std::format("arg{}[i]", i);
+            mismatch += std::format("{}arg{}.size() != ok.size()", mismatch.empty() ? "" : " || ", i);
         }
+        const std::string refuse =
+            mismatch.empty() ? std::string{} : std::format("    if ({}) {{\n        return false;\n    }}\n", mismatch);
         out += '\n';
-        out += "// Applies the predicate to `n` independent inputs.\n";
+        out += "// Applies the predicate to ok.size() independent inputs. Returns false, and writes\n";
+        out += "// nothing, when the spans differ in length.\n";
         out += "//\n";
         out += "// `ok[i]` records whether lane i SUCCEEDED — the predicate proved its goal and\n";
         out += "// its arithmetic was representable. A lane whose ok is 0 leaves its output\n";
         out += "// arguments unspecified and the caller must not read them; writing a plausible\n";
         out += "// value there is exactly the failure the checked arithmetic exists to prevent.\n";
-        out += std::format("inline auto {}_batch({}unsigned char* ok, std::size_t n) -> void {{\n",
+        out += std::format("[[nodiscard]] inline auto {}_batch({}std::span<unsigned char> ok) -> bool {{\n",
                            efn, params);
-        out += "    for (std::size_t i = 0; i < n; ++i) {\n";
+        out += refuse;
+        out += "    for (std::size_t i = 0; i < ok.size(); ++i) {\n";
         out += std::format("        ok[i] = {}({}) ? 1 : 0;\n", efn, call_args);
-        out += "    }\n}\n\n";
+        out += "    }\n    return true;\n}\n\n";
 
         out += "// The same map, across threads.\n";
         out += "//\n";
@@ -2382,22 +2371,24 @@ auto compile(const Program& program, const PredicateSignature& entry,
         out += "// Below a few thousand lanes the threads cost more than they save, so the work\n";
         out += "// stays on the calling thread; `threads == 0` asks for hardware_concurrency.\n";
         out += std::format(
-            "inline auto {}_batch_parallel({}unsigned char* ok, std::size_t n,\n", efn, params);
-        out += "                              unsigned threads = 0) -> void {\n";
+            "[[nodiscard]] inline auto {}_batch_parallel({}std::span<unsigned char> ok,\n", efn, params);
+        out += "                              unsigned threads = 0) -> bool {\n";
+        out += refuse;
+        out += "    const std::size_t n = ok.size();\n";
         out += "    constexpr std::size_t serial_below = 4096;\n";
         out += "    unsigned want = threads;\n";
         out += "    if (want == 0) {\n";
         out += "        want = std::thread::hardware_concurrency();\n";
         out += "    }\n";
         out += "    if (want <= 1 || n < serial_below) {\n";
-        out += std::format("        {}_batch({}ok, n);\n", efn, [&] {
+        out += std::format("        return {}_batch({}ok);\n", efn, [&] {
             std::string a;
             for (std::size_t i = 0; i < esig.arity(); ++i) {
                 a += std::format("arg{}, ", i);
             }
             return a;
         }());
-        out += "        return;\n    }\n";
+        out += "    }\n";
         out += "    const std::size_t chunk = (n + want - 1) / want;\n";
         out += "    std::vector<std::jthread> pool;\n";
         out += "    pool.reserve(want);\n";
@@ -2409,7 +2400,7 @@ auto compile(const Program& program, const PredicateSignature& entry,
         out += "            }\n        });\n    }\n";
         out += "    // jthread joins on destruction, so the pool going out of scope is the\n";
         out += "    // barrier; there is no path that returns with a thread still writing.\n";
-        out += "}\n";
+        out += "    pool.clear();\n    return true;\n}\n";
     }
 
     if (target == Target::cuda) {
@@ -2418,7 +2409,7 @@ auto compile(const Program& program, const PredicateSignature& entry,
         std::string kparams;
         std::string kargs;
         for (std::size_t i = 0; i < esig.arity(); ++i) {
-            kparams += std::format(", {}nc_int* arg{}",
+            kparams += std::format(", nc_span<{}nc_int> arg{}",
                                    esig.modes[i] == ArgMode::input ? "const " : "", i);
         }
         for (std::size_t i = 0; i < esig.arity(); ++i) {
@@ -2426,7 +2417,8 @@ auto compile(const Program& program, const PredicateSignature& entry,
             kargs += std::format("arg{}[i]", i);
         }
         out += '\n';
-        out += "// Batch entry point: one thread per row. `ok[i]` records whether row i\n";
+        out += "// Batch entry point: one thread per row of `ok`, which every argument matches in\n";
+        out += "// size; nc_device_buffer owns such memory. `ok[i]` records whether row i\n";
         out += "// succeeded, so a failed or unrepresentable row is reported rather than left\n";
         out += "// as a silent zero in the output.\n";
         out += "//\n";
@@ -2435,10 +2427,10 @@ auto compile(const Program& program, const PredicateSignature& entry,
         out += "// access was encountered` from cudaDeviceSynchronize -- which reads like a bug\n";
         out += "// in this file and is not one. Raise the limit before launching:\n";
         out += "//     cudaDeviceSetLimit(cudaLimitStackSize, 64 * 1024);\n";
-        out += std::format("__global__ void {}_batch(int n, unsigned char* ok{})\n", efn, kparams);
+        out += std::format("__global__ void {}_batch(nc_span<unsigned char> ok{})\n", efn, kparams);
         out += "{\n";
-        out += "    const int i = blockIdx.x * blockDim.x + threadIdx.x;\n";
-        out += "    if (i >= n) { return; }\n";
+        out += "    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;\n";
+        out += "    if (i >= ok.size()) { return; }\n";
         out += std::format("    ok[i] = {}({}) ? 1 : 0;\n", efn, kargs);
         out += "}\n";
     }

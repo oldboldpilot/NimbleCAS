@@ -2,8 +2,8 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/gpu/gpu.cppm` (module), `src/gpu/gpu_bridge.h` (C ABI),
-`src/gpu/gpu_kernels.cu` (CUDA kernels)
+Source: `src/gpu/gpu.cppm` (module), `src/gpu/gpu_bridge.h` (the functions between the module and
+the kernels), `src/gpu/gpu_device_buffer.cuh` (device memory), `src/gpu/*_kernels.cu` (CUDA kernels)
 
 Optional **CUDA GPU acceleration** — the first entry of ROADMAP §5 (GPU). It is a
 Result-based C++23 wrapper over hand-written CUDA kernels; today it offers batch
@@ -28,19 +28,23 @@ Linux/macOS-only (`NOT WIN32`).
 
 The key to mixing two toolchains cleanly is that the `.cu` never goes through
 CMake's CUDA language. It is compiled by **`nvcc` independently** — a custom
-command runs `nvcc -O3 -std=c++17 -arch=native -Xcompiler -fPIC -lib` to produce
+command runs `nvcc -O3 -std=c++20 -arch=native -Xcompiler -fPIC -lib` to produce
 a static archive (`libnimblecas_gpu_kernels.a`) — so the global clang/libc++
 canonical flags (which `nvcc` cannot parse) never reach it. The kernels are then
-reached over the **plain C ABI** in `gpu_bridge.h`, so:
+reached through the typed functions of `gpu_bridge.h` (namespace `nimblecas::gpu_bridge`):
 
-- Only **POD** (raw `double*`/`int`) crosses the `nvcc` ↔ clang boundary — no C++
-  standard-library object does, so the two objects link cleanly.
-- The `.cu` host code uses **only the CUDA runtime**, no C++ stdlib, so the
-  `nvcc`-produced object carries no libstdc++ dependency.
+- A sequence crosses the `nvcc` ↔ clang boundary as `HostView<T>`, which is
+  `cuda::std::span<T>` in a CUDA build. `std::span` cannot cross it: `nvcc` compiles against
+  libstdc++ and the modules against libc++, and the two mangle the type differently.
+  `cuda::std::span` is one type on both sides, and it converts from a `std::vector` or `std::span`.
+- Everything else that crosses is an arithmetic type or a plain struct.
+- The `.cu` host code uses nothing of libstdc++ that needs its runtime library and nothing
+  that throws, so the objects link into a program that uses libc++.
 
-The `nimblecas.gpu` module holds no CUDA types at all: it only marshals
-`std::span`/`std::vector` across the bridge and maps CUDA failures onto
-`MathError` (Rule 32 — no exceptions).
+Device memory is owned by `Buffer<T>` in `gpu_device_buffer.cuh`, which frees it on every path.
+Kernels take views of it (`DeviceView<T>`, also `cuda::std::span<T>`), so no pointer appears in a
+bridge function, a kernel or a driver. `DeviceRun` keeps the first CUDA error of a driver, and
+the module maps it onto `MathError` (Rule 32 — no exceptions).
 
 ## Public API
 
@@ -62,8 +66,8 @@ The `nimblecas.gpu` module holds no CUDA types at all: it only marshals
 ### Additional batch kernels
 
 The module has grown into a batch-numeric offload surface. Every entry is a
-Result-based wrapper over a hand-written CUDA kernel reached across the `gpu_bridge.h`
-C ABI, and every one is cross-checked against a CPU reference in `tests/gpu_tests.cpp`:
+Result-based wrapper over a hand-written CUDA kernel reached through `gpu_bridge.h`, and every
+one is compared with a CPU reference in `tests/gpu_tests.cpp` and `tests/fuzz/gpu_fuzz.cpp`:
 
 | Function | Purpose |
 | :--- | :--- |
