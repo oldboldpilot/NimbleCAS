@@ -22,3 +22,4 @@ zeta_functions.complex_lerch_phi special.lerch_phi complex arguments
 elliptic_integrals.complex_* special.elliptic_* complex arguments
 clifford_structure.QuaternionMatrix::* * entries that do not commute, so no other matrix type can hold them
 graph_widths.decomposition_of integers.factor bags of vertices of a graph, not the primes of a number
+graph_measures.reciprocity bigrational.BigRational::reciprocal the share of edges both ways, not one over a number

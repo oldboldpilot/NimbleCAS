@@ -5452,6 +5452,69 @@ target_link_libraries(graph_widths_tests
   PRIVATE nimblecas_graph_widths nimblecas_named_graphs nimblecas_graph nimblecas_core nimblecas_testing std_module)
 add_test(NAME graph_widths_tests COMMAND graph_widths_tests)
 nimblecas_add_fuzz(graph_widths nimblecas_fuzz_graphs nimblecas_graph_algorithms nimblecas_graph_operations nimblecas_graph)
+# ---- nimblecas.hypergraphs : edges with any number of vertices: transversals, packings, colours, kinds of cycles ----
+add_library(nimblecas_hypergraphs ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_hypergraphs PUBLIC
+  FILE_SET CXX_MODULES FILES src/hypergraphs/hypergraphs.cppm)
+target_sources(nimblecas_hypergraphs PRIVATE src/hypergraphs/hypergraphs.cpp)
+target_link_libraries(nimblecas_hypergraphs
+  PUBLIC nimblecas_bigint nimblecas_graph nimblecas_graph_algorithms nimblecas_core std_module
+  PRIVATE nimblecas_backtracking nimblecas_boolean_functions nimblecas_combinatorial_generation nimblecas_graph_operations nimblecas_graph_symmetry)
+add_executable(hypergraphs_tests tests/hypergraphs_tests.cpp)
+target_link_libraries(hypergraphs_tests
+  PRIVATE nimblecas_hypergraphs nimblecas_graph nimblecas_graph_algorithms nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME hypergraphs_tests COMMAND hypergraphs_tests)
+nimblecas_add_fuzz(hypergraphs nimblecas_fuzz_graphs nimblecas_graph nimblecas_graph_algorithms nimblecas_bigint)
+# ---- nimblecas.graph_connectivity : disjoint routes, separators, blocks, ears, strong orientations ----
+add_library(nimblecas_graph_connectivity ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph_connectivity PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph_connectivity/graph_connectivity.cppm)
+target_sources(nimblecas_graph_connectivity PRIVATE src/graph_connectivity/graph_connectivity.cpp)
+target_link_libraries(nimblecas_graph_connectivity
+  PUBLIC nimblecas_graph nimblecas_graph_algorithms nimblecas_core std_module)
+add_executable(graph_connectivity_tests tests/graph_connectivity_tests.cpp)
+target_link_libraries(graph_connectivity_tests
+  PRIVATE nimblecas_graph_connectivity nimblecas_named_graphs nimblecas_graph_algorithms nimblecas_graph nimblecas_core nimblecas_testing std_module)
+add_test(NAME graph_connectivity_tests COMMAND graph_connectivity_tests)
+nimblecas_add_fuzz(graph_connectivity nimblecas_fuzz_graphs nimblecas_graph_operations nimblecas_graph_algorithms nimblecas_graph)
+# ---- nimblecas.graph_enumeration : routes, cycles and spanning trees one by one; circuits and trees counted ----
+add_library(nimblecas_graph_enumeration ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph_enumeration PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph_enumeration/graph_enumeration.cppm)
+target_sources(nimblecas_graph_enumeration PRIVATE src/graph_enumeration/graph_enumeration.cpp)
+target_link_libraries(nimblecas_graph_enumeration
+  PUBLIC nimblecas_bigint nimblecas_graph nimblecas_graph_connectivity nimblecas_core std_module
+  PRIVATE nimblecas_bigmatrix nimblecas_bigrational nimblecas_bitset nimblecas_graph_algorithms)
+add_executable(graph_enumeration_tests tests/graph_enumeration_tests.cpp)
+target_link_libraries(graph_enumeration_tests
+  PRIVATE nimblecas_graph_enumeration nimblecas_graph_algorithms nimblecas_named_graphs nimblecas_graph_operations nimblecas_graph_connectivity nimblecas_graph nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME graph_enumeration_tests COMMAND graph_enumeration_tests)
+nimblecas_add_fuzz(graph_enumeration nimblecas_fuzz_graphs nimblecas_graph_connectivity nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint)
+# ---- nimblecas.graph_covers : covers by edges, routes and cliques, feedback edges, greatest cuts ----
+add_library(nimblecas_graph_covers ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph_covers PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph_covers/graph_covers.cppm)
+target_sources(nimblecas_graph_covers PRIVATE src/graph_covers/graph_covers.cpp)
+target_link_libraries(nimblecas_graph_covers
+  PUBLIC nimblecas_graph nimblecas_graph_algorithms nimblecas_graph_connectivity nimblecas_core std_module)
+add_executable(graph_covers_tests tests/graph_covers_tests.cpp)
+target_link_libraries(graph_covers_tests
+  PRIVATE nimblecas_graph_covers nimblecas_graph_connectivity nimblecas_graph_algorithms nimblecas_graph nimblecas_core nimblecas_testing std_module)
+add_test(NAME graph_covers_tests COMMAND graph_covers_tests)
+nimblecas_add_fuzz(graph_covers nimblecas_fuzz_graphs nimblecas_graph_operations nimblecas_graph_connectivity nimblecas_graph_algorithms nimblecas_graph)
+# ---- nimblecas.graph_measures : distances, mixing, similarity of vertices, cohesive groups ----
+add_library(nimblecas_graph_measures ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph_measures PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph_measures/graph_measures.cppm)
+target_sources(nimblecas_graph_measures PRIVATE src/graph_measures/graph_measures.cpp src/graph_measures/groups.cpp)
+target_link_libraries(nimblecas_graph_measures
+  PUBLIC nimblecas_bigint nimblecas_graph nimblecas_graph_algorithms nimblecas_core std_module
+  PRIVATE nimblecas_bigrational nimblecas_bitset nimblecas_graph_operations)
+add_executable(graph_measures_tests tests/graph_measures_tests.cpp)
+target_link_libraries(graph_measures_tests
+  PRIVATE nimblecas_graph_measures nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME graph_measures_tests COMMAND graph_measures_tests)
+nimblecas_add_fuzz(graph_measures nimblecas_fuzz_graphs nimblecas_graph_operations nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
