@@ -113,6 +113,15 @@ auto complex_of(const Vec& v) -> CVec {
     std::ranges::transform(v, std::back_inserter(out), [](double x) { return Complex{x, 0.0}; });
     return out;
 }
+auto moduli(const CVec& v) -> CVec {
+    CVec out;
+    std::ranges::transform(v, std::back_inserter(out), [](Complex z) { return Complex{std::abs(z), 0.0}; });
+    return out;
+}
+auto moduli(Vec v) -> Vec {
+    std::ranges::transform(v, v.begin(), [](double x) { return std::abs(x); });
+    return v;
+}
 auto conjugate(CVec v) -> CVec {
     for (Complex& z : v) {
         z = std::conj(z);
@@ -149,10 +158,11 @@ auto transposed(const Mat<double>& a) -> Mat<double> {
 
 // A unit eigenvector by inverse iteration.
 auto eigenvector(const Mat<double>& a, Complex value) -> Result<CVec> {
-    double size = 1.0;
+    double size = 0.0;
     for (const double x : a.v) {
         size = std::max(size, std::abs(x));
     }
+    size = size > 0.0 ? size : 1.0;
     const Mat<Complex> m = shifted(a, -value - Complex{1e-10 * size, 0.0}, 1.0);
     CVec v(a.rows);
     for (std::size_t i = 0; i < a.rows; ++i) {
@@ -373,6 +383,8 @@ struct Tensors {
         }
         return out;
     }
+    // With every entry replaced by its modulus: applied to moduli, a bound of what may cancel in the sums above.
+    [[nodiscard]] auto sizes() const -> Tensors { return {n, moduli(second), moduli(third)}; }
 };
 
 auto sum_of(CVec a, const CVec& b, double factor = 1.0) -> CVec {
@@ -429,6 +441,8 @@ auto critical_pair(const Mat<double>& a, Complex value, bool real) -> Result<Nul
     });
 }
 
+// 0 if the value is rounding beside the terms of size `scale` that make it up. The coefficients depend on the units of
+// the state, so there is no absolute measure.
 auto sign_of_coefficient(double value, double scale) -> int {
     return std::abs(value) <= 1e-7 * scale ? 0 : (value > 0 ? 1 : -1);
 }
@@ -441,10 +455,20 @@ struct Branching {  // at a zero eigenvalue
     double beta;        // <p, B(q,z) + g_par q>
     double gamma;
     double cubic;       // <p, C(q,q,q) + 3 B(q,h)> / 6
+    // Which of them are more than an error of position, about 1e-5 of the state and the parameter, would make.
+    bool has_fold_b;
+    bool has_alpha;
+    bool has_beta;
+    int cubic_sign;
 };
 
-auto branching(const Model& m, const Local& at, const Tensors& t, const Mat<double>& mixed, const Vec& fpp)
-    -> Result<Branching> {
+struct Place {
+    double state;  // 1 + |x|
+    double parameter;
+};
+
+auto branching(const Model& m, const Local& at, const Tensors& t, const Mat<double>& mixed, const Vec& fpp,
+               const Place& place) -> Result<Branching> {
     return critical_pair(at.g, 0.0, true).and_then([&](NullPair null) {
         const CVec fp = complex_of(at.fp);
         const CVec bqq = t.b(null.q, null.q);
@@ -466,6 +490,20 @@ auto branching(const Model& m, const Local& at, const Tensors& t, const Mat<doub
                 out.cubic = m.third.empty() ? 0.0
                                             : dot(null.p, sum_of(t.c(null.q, null.q, null.q),
                                                                  t.b(null.q, complex_of(h)), 3.0)).real() / 6.0;
+                const Tensors size = t.sizes();
+                const CVec q = moduli(null.q);
+                const double p = length(null.p);
+                Mat<double> mixed_size = mixed;
+                mixed_size.v = moduli(mixed.v);
+                const double quadratic = p * length(size.b(q, q));
+                const double cubic = t.third.empty() ? 0.0 : p * length(size.c(q, q, q));
+                const double cross = p * length(times(mixed_size, q));
+                out.has_fold_b = std::abs(out.fold_b) > 1e-5 * (p * length(fp) + cross * place.state +
+                                                               p * length(fpp) * place.parameter);
+                out.has_alpha = std::abs(out.alpha) > 1e-5 * (quadratic + cubic * place.state);
+                out.has_beta = std::abs(out.beta) > 1e-5 * (cross + p * length(size.b(q, moduli(zc))));
+                out.cubic_sign = sign_of_coefficient(
+                    out.cubic, (cubic + 3.0 * p * length(size.b(q, moduli(complex_of(h))))) / 6.0);
                 return out;
             });
         });
@@ -481,7 +519,20 @@ struct Data {
     Vec fpp;
     CVec values;
     double scale;  // of the Jacobian
+    Place place;
 };
+
+// The size a part of the Jacobian may be compared with. At a bifurcation the Jacobian itself may vanish, so the higher
+// derivatives count too, up to 1.
+auto scale_of(const Mat<double>& a, const Tensors& t, const Mat<double>& mixed, const Place& place) -> double {
+    const auto top = [](const Vec& v) {
+        return std::ranges::fold_left(v, 0.0, [](double most, double x) { return std::max(most, std::abs(x)); });
+    };
+    const double higher = std::max({top(t.second) * place.state, top(t.third) * place.state * place.state,
+                                    top(mixed.v) * place.parameter});
+    const double scale = std::max(top(a.v), std::min(1.0, higher));
+    return scale > 0.0 ? scale : 1.0;
+}
 
 auto gather(const Model& shallow, const Vec& x, const Vec& p) -> Result<Data> {
     return deepen(shallow, true).and_then([&](Model m) {
@@ -493,11 +544,10 @@ auto gather(const Model& shallow, const Vec& x, const Vec& p) -> Result<Data> {
                         return evaluate(m.by_pp, at).and_then([&](Vec fpp) {
                             return eigenvalues(here.a).transform([&](CVec values) {
                                 Data d{.model = m, .at_values = at, .at = here, .tensors = {m.n, second, third},
-                                       .mixed = Mat<double>(m.n, m.n), .fpp = fpp, .values = values, .scale = 1.0};
+                                       .mixed = Mat<double>(m.n, m.n), .fpp = fpp, .values = values, .scale = 1.0,
+                                       .place = {1.0 + length(x), 1.0 + std::abs(p.at(m.which))}};
                                 d.mixed.v = mixed;
-                                for (const double a : here.a.v) {
-                                    d.scale = std::max(d.scale, std::abs(a));
-                                }
+                                d.scale = scale_of(here.a, d.tensors, d.mixed, d.place);
                                 return d;
                             });
                         });
@@ -571,7 +621,19 @@ auto second_lyapunov(const Data& d, double omega) -> Result<double> {
         .transform([omega](const std::vector<Complex>& c) { return c.at(1).real() / omega; });
 }
 
-auto hopf_form(const Data& d, Complex value) -> Result<NormalForm> {
+// A bound of <p, C(q,q,q) + factor B(q,h) + B(q,k)> without cancellation.
+auto cubic_size(const Data& d, const NullPair& n, const CVec& h, double factor, const CVec& k) -> double {
+    const Tensors size = d.tensors.sizes();
+    const CVec q = moduli(n.q);
+    return length(n.p) * length(sum_of(sum_of(size.c(q, q, q), size.b(q, moduli(h)), factor), size.b(q, moduli(k))));
+}
+
+struct FirstLyapunov {
+    NormalForm form;
+    double size;  // of the terms that add up to the coefficient
+};
+
+auto first_lyapunov(const Data& d, Complex value) -> Result<FirstLyapunov> {
     const double omega = std::abs(value.imag());
     return critical_pair(d.at.a, Complex{0.0, omega}, false).and_then([&](const NullPair& n) {
         const CVec qc = conjugate(n.q);
@@ -582,17 +644,24 @@ auto hopf_form(const Data& d, Complex value) -> Result<NormalForm> {
                                         2.0 * dot(n.p, d.tensors.b(n.q, first)) +
                                         dot(n.p, d.tensors.b(qc, second));
                     const double l1 = sum.real() / (2.0 * omega);
-                    return NormalForm{BifurcationType::hopf, l1, 0.0, omega, sign_of_coefficient(l1, d.scale)};
+                    const double size = cubic_size(d, n, first, 2.0, second) / (2.0 * omega);
+                    return FirstLyapunov{{BifurcationType::hopf, l1, 0.0, omega, sign_of_coefficient(l1, size)}, size};
                 });
         });
     });
+}
+
+// The sign of the second coefficient, whose terms are of the size of the square of the first one's.
+auto second_sign(double l2, const Data& d, double first_size) -> int {
+    return sign_of_coefficient(l2, std::min(d.scale, first_size * first_size));
 }
 
 auto flip_form(const Data& d) -> Result<NormalForm> {
     return critical_pair(d.at.a, -1.0, true).and_then([&](const NullPair& n) {
         return linear(shifted(d.at.a, 1.0, -1.0), d.tensors.b(n.q, n.q)).transform([&](const CVec& h) {
             const double c = dot(n.p, sum_of(d.tensors.c(n.q, n.q, n.q), d.tensors.b(n.q, h), 3.0)).real() / 6.0;
-            return NormalForm{BifurcationType::flip, c, 0.0, std::numbers::pi, -sign_of_coefficient(c, d.scale)};
+            const double size = cubic_size(d, n, h, 2.0, h) / 6.0;
+            return NormalForm{BifurcationType::flip, c, 0.0, std::numbers::pi, -sign_of_coefficient(c, size)};
         });
     });
 }
@@ -617,7 +686,7 @@ auto torus_form(const Data& d, Complex value) -> Result<NormalForm> {
                                             d.tensors.b(qc, second));
                     const double re = 0.5 * (std::conj(mu) * dot(n.p, sum)).real();
                     return NormalForm{BifurcationType::neimark_sacker, re, 0.0, theta,
-                                      sign_of_coefficient(re, d.scale)};
+                                      sign_of_coefficient(re, 0.5 * cubic_size(d, n, first, 2.0, second))};
                 });
         });
     });
@@ -713,35 +782,31 @@ auto classify(const Data& d) -> Result<NormalForm> {
         }
     }
     if (zeros == 1) {
-        return branching(d.model, d.at, d.tensors, d.mixed, d.fpp).transform([&](const Branching& b) {
-            const double scale = 1.0 + length(d.at.fp);
-            if (std::abs(b.fold_b) > 1e-5 * scale) {
-                const double a = 0.5 * b.alpha;
-                if (std::abs(a) > 1e-5 * d.scale) {
-                    return NormalForm{BifurcationType::fold, a, b.fold_b, 0.0, 0};
-                }
-                return NormalForm{BifurcationType::cusp, b.cubic, b.fold_b, 0.0, sign_of_coefficient(b.cubic, d.scale)};
+        return branching(d.model, d.at, d.tensors, d.mixed, d.fpp, d.place).transform([&](const Branching& b) {
+            if (b.has_fold_b) {
+                return b.has_alpha ? NormalForm{BifurcationType::fold, 0.5 * b.alpha, b.fold_b, 0.0, 0}
+                                   : NormalForm{BifurcationType::cusp, b.cubic, b.fold_b, 0.0, b.cubic_sign};
             }
-            if (std::abs(b.alpha) > 1e-5 * d.scale) {
+            if (b.has_alpha) {
                 const auto type = b.beta * b.beta - b.alpha * b.gamma > 0.0 ? BifurcationType::transcritical
                                                                            : BifurcationType::branch_point;
                 return NormalForm{type, b.alpha, b.beta, 0.0, 0};
             }
-            if (std::abs(b.beta) > 1e-5 * d.scale && sign_of_coefficient(b.cubic, d.scale) != 0) {
-                return NormalForm{BifurcationType::pitchfork, b.cubic, b.beta, 0.0,
-                                  sign_of_coefficient(b.cubic, d.scale)};
+            if (b.has_beta && b.cubic_sign != 0) {
+                return NormalForm{BifurcationType::pitchfork, b.cubic, b.beta, 0.0, b.cubic_sign};
             }
             return NormalForm{BifurcationType::branch_point, b.alpha, b.beta, 0.0, 0};
         });
     }
     for (const Complex& z : d.values) {
         if (!map && std::abs(z.real()) < near && z.imag() > 30.0 * near) {
-            return hopf_form(d, z).and_then([&](NormalForm form) -> Result<NormalForm> {
+            return first_lyapunov(d, z).and_then([&](const FirstLyapunov& first) -> Result<NormalForm> {
+                const NormalForm form = first.form;
                 if (form.criticality != 0) {
                     return form;
                 }
                 return second_lyapunov(d, form.frequency).transform([&](double l2) {
-                    const int sign = sign_of_coefficient(l2, d.scale);
+                    const int sign = second_sign(l2, d, first.size);
                     return sign == 0 ? form
                                      : NormalForm{BifurcationType::bautin, l2, 0.0, form.frequency, sign};
                 });
@@ -895,7 +960,6 @@ auto locate(const Model& m, const Vec& parameters, const Sample& from, const Sam
     -> std::optional<Vec> {
     double low = 0.0;
     double high = 1.0;
-    Vec best = from.u;
     const Vec chord = [&] {
         Vec d = to.u;
         std::ranges::transform(d, from.u, d.begin(), std::minus{});
@@ -909,21 +973,24 @@ auto locate(const Model& m, const Vec& parameters, const Sample& from, const Sam
     for (double& x : normal) {
         x /= size;
     }
+    const auto on_chord = [&](double share) {
+        Vec at = from.u;
+        std::ranges::transform(at, chord, at.begin(), [share](double a, double c) { return a + share * c; });
+        return at;
+    };
+    Vec best = on_chord(0.5);
     for (int iteration = 0; iteration < 48; ++iteration) {
         const double middle = 0.5 * (low + high);
-        Vec guess = from.u;
-        for (std::size_t i = 0; i < guess.size(); ++i) {
-            guess[i] += middle * chord[i];
-        }
+        const Vec guess = on_chord(middle);
         const auto u = correct(m, parameters, guess, normal);
         if (!u) {
             break;
         }
         const auto here = sample(m, parameters, *u, from.tangent);
+        best = *u;
         if (!here) {
             break;  // exactly on the singular point
         }
-        best = *u;
         if ((here->test.at(index) > 0.0) == (from.test.at(index) > 0.0)) {
             low = middle;
         } else {
@@ -1082,14 +1149,13 @@ auto switch_branch(const SymbolicSystem& system, std::span<const double> x,
     const Vec base(parameters.begin(), parameters.end());
     return build(system, which, kind, x.size(), parameters.size()).and_then([&](const Model& shallow) {
         return gather(shallow, state, base).and_then([&](const Data& d) {
-            return branching(d.model, d.at, d.tensors, d.mixed, d.fpp).and_then([&](const Branching& b) -> Result<Out> {
-                const double tiny = 1e-5 * d.scale;
-                if (std::abs(b.fold_b) > 1e-5 * (1.0 + length(d.at.fp)) || length(d.at.residual) > 1e-6 * d.scale) {
+            return branching(d.model, d.at, d.tensors, d.mixed, d.fpp, d.place).and_then([&](const Branching& b) -> Result<Out> {
+                if (b.has_fold_b || length(d.at.residual) > 1e-6 * d.scale) {
                     return make_error<Out>(MathError::domain_error);
                 }
                 // The roots (s, mu) of alpha s^2 + 2 beta s mu + gamma mu^2 = 0.
                 std::vector<std::pair<double, double>> roots;
-                if (std::abs(b.alpha) <= tiny) {
+                if (!b.has_alpha) {
                     roots = {{1.0, 0.0}, {-b.gamma, 2.0 * b.beta}};
                 } else {
                     const double disc = b.beta * b.beta - b.alpha * b.gamma;
@@ -1198,8 +1264,8 @@ auto locate_codimension_two(const SymbolicSystem& system, std::span<const double
                             return make_error<Vec>(MathError::not_converged);
                         }
                         out.push_back(pair->real());
-                        return hopf_form(d, *pair).transform([&](const NormalForm& form) {
-                            out.push_back(form.a);
+                        return first_lyapunov(d, *pair).transform([&](const FirstLyapunov& first_form) {
+                            out.push_back(first_form.form.a);
                             return out;
                         });
                     });
@@ -1274,14 +1340,14 @@ auto locate_codimension_two(const SymbolicSystem& system, std::span<const double
                 const auto omega = std::ranges::max(d.values, {}, [&](Complex z) {
                     return std::abs(z.real()) < 1e-5 * d.scale ? z.imag() : 0.0;
                 }).imag();
-                return second_lyapunov(d, omega).transform([&](double l2) {
-                    return Out{{BifurcationType::bautin, l2, 0.0, omega, sign_of_coefficient(l2, d.scale)},
-                               state, p};
+                return first_lyapunov(d, Complex{0.0, omega}).and_then([&](const FirstLyapunov& first_form) {
+                    return second_lyapunov(d, omega).transform([&](double l2) {
+                        return Out{{BifurcationType::bautin, l2, 0.0, omega, second_sign(l2, d, first_form.size)}, state, p};
+                    });
                 });
             }
-            const auto form = cusp ? branching(d.model, d.at, d.tensors, d.mixed, d.fpp).transform([&](const Branching& b) {
-                                         return NormalForm{BifurcationType::cusp, b.cubic, b.fold_b, 0.0,
-                                                           sign_of_coefficient(b.cubic, d.scale)};
+            const auto form = cusp ? branching(d.model, d.at, d.tensors, d.mixed, d.fpp, d.place).transform([&](const Branching& b) {
+                                         return NormalForm{BifurcationType::cusp, b.cubic, b.fold_b, 0.0, b.cubic_sign};
                                      })
                                    : takens_form(d);
             return form.transform([&](const NormalForm& f) { return Out{f, state, p}; });
@@ -1885,7 +1951,7 @@ auto map_data(std::size_t n, const std::vector<TaylorTerm>& terms) -> Result<Dat
         model.n = n;
         model.kind = SystemKind::map;
         return Data{.model = model, .at_values = {}, .at = at, .tensors = tensors,
-                    .mixed = Mat<double>(n, n), .fpp = Vec(n, 0.0), .values = values, .scale = scale};
+                    .mixed = Mat<double>(n, n), .fpp = Vec(n, 0.0), .values = values, .scale = scale, .place = {1.0, 1.0}};
     });
 }
 

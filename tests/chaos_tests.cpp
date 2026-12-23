@@ -102,6 +102,50 @@ auto zero_one(TestContext& t) -> void {
     t.expect(q && std::abs(*q) < 0.2, "quasiperiodic");
 }
 
+auto units(TestContext& t) -> void {
+    // x -> S 0.95 sin(pi x / S): the exponent does not depend on S. The reference is the average of
+    // log |0.95 pi cos(pi x)| over the same orbit for S = 1.
+    double x = 0.3;
+    double sum = 0.0;
+    for (int k = 0; k < 20'000; ++k) {
+        sum += std::log(std::abs(0.95 * std::numbers::pi * std::cos(std::numbers::pi * x)));
+        x = 0.95 * std::sin(std::numbers::pi * x);
+    }
+    for (const double size : {1.0, 1e-6, 1e-12}) {
+        const DiscreteMap sine = [size](std::span<const double> from, std::span<double> to) -> Result<void> {
+            to.front() = size * 0.95 * std::sin(std::numbers::pi * from.front() / size);
+            return {};
+        };
+        const auto s = map_lyapunov_spectrum(sine, Vec{0.3 * size}, 20'000);
+        t.expect(s && std::abs(s->exponents.front() - sum / 20'000) < 0.02, std::format("a sine map of size {}", size));
+    }
+    const Vec chaotic = first_coordinate(logistic_map(3.97), Vec{0.3}, 2000);
+    for (const auto& [factor, offset] : {std::pair{1.0, 0.0}, {1.0, 1e4}, {1e-160, 0.0}, {1e160, 0.0}}) {
+        Vec series = chaotic;
+        for (double& v : series) {
+            v = factor * v + offset;
+        }
+        t.expect(zero_one_test(series).value_or(0) > 0.99, std::format("chaos in other units: {} {}", factor, offset));
+    }
+    // Points on a line, 1e-170 long.
+    std::vector<Vec> line;
+    for (int k = 0; k < 500; ++k) {
+        line.push_back({1e-170 * std::fmod(0.6180339887498949 * k, 1.0)});
+    }
+    const auto d = correlation_dimension(line, 1e-172, 1e-171, 8);
+    t.expect(d && std::abs(d->value - 1.0) < 0.1, "a tiny line");
+    // In the coordinates (x + y, x - y) the weak direction of this map drowns in the errors of the differences.
+    const DiscreteMap flat = [](std::span<const double> from, std::span<double> to) -> Result<void> {
+        const double u = 0.5 * (from.front() + from.back());
+        const double v = 0.5 * (from.front() - from.back());
+        const double next = std::sin(3.0 * u);
+        to.front() = next + 1e-14 * v;
+        to.back() = next - 1e-14 * v;
+        return {};
+    };
+    t.expect(map_lyapunov_spectrum(flat, Vec{0.3, 0.2}, 1000) == std::unexpected(MathError::not_converged), "no digits left");
+}
+
 auto errors(TestContext& t) -> void {
     t.expect(map_lyapunov_spectrum(logistic_map(4), Vec{0.3}, 1) == std::unexpected(MathError::domain_error), "iterations");
     // At r = 2 the orbit settles on 1/2 where the derivative vanishes.
@@ -109,6 +153,10 @@ auto errors(TestContext& t) -> void {
     t.expect(!kaplan_yorke_dimension(Vec{}), "empty");
     t.expect(!correlation_dimension({{0}, {1}}, 1.0, 0.5, 4), "radii");
     t.expect(!delay_embedding(Vec{1, 2}, 3, 1), "short");
+    // Four radii from the smallest double to 1; the pairs lie below the last only.
+    t.expect(correlation_dimension({{0.0}, {0.5}, {0.75}}, std::numeric_limits<double>::denorm_min(), 1.0, 4) ==
+                 std::unexpected(MathError::domain_error),
+             "radii whose ratio overflows");
     t.expect(!zero_one_test(Vec(100, 1.0)), "short series");
     t.expect(zero_one_test(Vec(300, 1.0)).value() == 0.0, "constant");
 }
@@ -121,6 +169,7 @@ auto main() -> int {
         .test("dimensions", dimensions)
         .test("embedding", embedding)
         .test("0-1 test", zero_one)
+        .test("units", units)
         .test("errors", errors)
         .run();
 }

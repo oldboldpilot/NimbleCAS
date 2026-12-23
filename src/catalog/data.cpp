@@ -1091,7 +1091,7 @@ hopf_coefficients	auto hopf_coefficients(const ExactReduction& reduction) -> Res
 hopf_coefficients	auto hopf_coefficients(const NumericReduction& reduction) -> Result<std::vector<std::complex<double>>>	)text",
 R"text(chaos	docs/reference/chaos.md	Lyapunov spectra, Kaplan-Yorke, correlation and box counting dimensions, delay embedding, the 0-1 test.
 LyapunovSpectrum	struct LyapunovSpectrum	
-map_lyapunov_spectrum	auto map_lyapunov_spectrum(const DiscreteMap& f, std::span<const double> x0, std::size_t iterations, std::size_t transient = 100) -> Result<LyapunovSpectrum>	Of a map, per iteration, after `transient` iterations. Derivatives are central differences. At most 8 states and 10^6 iterations.
+map_lyapunov_spectrum	auto map_lyapunov_spectrum(const DiscreteMap& f, std::span<const double> x0, std::size_t iterations, std::size_t transient = 100) -> Result<LyapunovSpectrum>	Of a map, per iteration, after `transient` iterations. Derivatives are central differences. not_converged if one direction contracts 10^10 times more than another in a step: the differences do not have that many digits. At most 8 states and 10^6 iterations.
 FlowLyapunovOptions	struct FlowLyapunovOptions	
 flow_lyapunov_spectrum	auto flow_lyapunov_spectrum(const OdeRhs& f, std::span<const double> x0, double time, const FlowLyapunovOptions& options =	Of a flow, per unit time, over `time` after the transient. At most 10^7 steps.
 kaplan_yorke_dimension	auto kaplan_yorke_dimension(std::span<const double> exponents) -> Result<double>	k + (l1 + ... + lk) / |l(k+1)| with k the largest number whose sum is not negative; 0 if the first is negative, the number of exponents if the whole sum is not negative.

@@ -68,6 +68,43 @@ auto steady_forms(std::int64_t kind, std::int64_t c, std::int64_t p0, std::int64
     return fuzz::pass();
 }
 
+// u' = rate f(u / size, mu / effect) size: the type stays, and the coefficients follow the units.
+auto units_of_measurement(std::int64_t kind, std::int64_t map, double size, double effect, double rate) -> Verdict {
+    const double pace = map != 0 ? 1.0 : rate;
+    const Expr u = mul({Expr::real(1.0 / size), s("x")});
+    const Expr mu = mul({Expr::real(1.0 / effect), s("p")});
+    const Expr power = kind == 2 ? pw(u, 3) : pw(u, 2);
+    const Expr f = kind == 0 ? add({mu, neg(power)}) : add({mul({mu, u}), neg(power)});
+    const Expr moved = mul({Expr::real(pace * size), f});
+    const SymbolicSystem system{{map != 0 ? add({s("x"), moved}) : moved}, {"x"}, {"p"}};
+    const auto found = analyze_bifurcation(system, Vec{0}, Vec{0}, 0, map != 0 ? SystemKind::map : SystemKind::flow);
+    if (!found) {
+        return std::string{to_string_view(found.error())};
+    }
+    const std::array expected{Type::fold, Type::transcritical, Type::pitchfork};
+    if (found->type != expected.at(static_cast<std::size_t>(kind))) {
+        return std::string{to_string(found->type)};
+    }
+    const double a = pace * (kind == 0 ? 1.0 / size : (kind == 1 ? 2.0 / size : 1.0 / (size * size)));
+    return fuzz::agree(std::abs(found->a), a, 1e-9, a);
+}
+
+// The branch point p = 0 of p x - x^k is found wherever the steps fall, in particular half way between two of them.
+auto located_anywhere(std::int64_t kind, std::int64_t start, double step) -> Verdict {
+    const SymbolicSystem system{{add({mul({s("p"), s("x")}), neg(pw(s("x"), kind))})}, {"x"}, {"p"}};
+    const double from = -0.5 * step * static_cast<double>(start);
+    const auto branch = continue_equilibria(system, Vec{0}, Vec{from}, 0,
+                                            {.step = step, .max_step = step, .max_points = static_cast<std::size_t>(start) + 2});
+    if (!branch) {
+        return std::string{to_string_view(branch.error())};
+    }
+    if (branch->bifurcations.empty()) {
+        return start % 2 == 0 ? fuzz::skip() : Verdict{"not found"};  // a step may end on the point itself
+    }
+    const double at = branch->bifurcations.front().parameter;
+    return branch->bifurcations.size() == 1 && std::abs(at) <= 1e-9 ? fuzz::pass() : Verdict{std::format("found at {}", at)};
+}
+
 // z' = (p - p0 + i w) z + c z |z|^2 in sheared coordinates.
 auto hopf_forms(std::int64_t c, std::int64_t w, std::int64_t p0, std::int64_t a) -> Verdict {
     if (c == 0 || w == 0) {
@@ -454,6 +491,10 @@ auto main() -> int {
         .law("the exact period doubling", exact_doubling, fuzz::integers(-2, 2), fuzz::reals(0.02, 0.15))
         .law("fold, transcritical and pitchfork after a change of coordinates", steady_forms, fuzz::integers(0, 2),
              small, small, fuzz::integers(-2, 2), fuzz::integers(-2, 2))
+        .law("units of measurement", units_of_measurement, fuzz::integers(0, 2), fuzz::integers(0, 1), fuzz::magnitudes(-8.0, 8.0),
+             fuzz::magnitudes(-6.0, 6.0), fuzz::magnitudes(-6.0, 6.0))
+        .law("a branch point is located wherever the steps fall", located_anywhere, fuzz::integers(2, 3), fuzz::integers(1, 6),
+             fuzz::reals(0.01, 0.2))
         .law("Hopf: frequency and criticality", hopf_forms, small, small, small, fuzz::integers(-2, 2))
         .law("Lyapunov coefficient against Guckenheimer and Holmes", hopf_against_guckenheimer,
              fuzz::vectors_of(fuzz::integers(-2, 2), 14, 14), small)
