@@ -3322,6 +3322,20 @@ target_link_libraries(connecting_orbits_tests
 add_test(NAME connecting_orbits_tests COMMAND connecting_orbits_tests)
 nimblecas_add_fuzz(connecting_orbits nimblecas_bifurcation nimblecas_symbolic)
 
+# ---- nimblecas.discrete_maps : maps and symbolic dynamics ----
+add_library(nimblecas_discrete_maps ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_discrete_maps PUBLIC
+  FILE_SET CXX_MODULES FILES src/discrete_maps/discrete_maps.cppm)
+target_sources(nimblecas_discrete_maps PRIVATE src/discrete_maps/discrete_maps.cpp)
+target_link_libraries(nimblecas_discrete_maps
+  PUBLIC nimblecas_core nimblecas_bigint std_module
+  PRIVATE nimblecas_floquet)
+add_executable(discrete_maps_tests tests/discrete_maps_tests.cpp)
+target_link_libraries(discrete_maps_tests
+  PRIVATE nimblecas_discrete_maps nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME discrete_maps_tests COMMAND discrete_maps_tests)
+nimblecas_add_fuzz(discrete_maps nimblecas_bigint)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
