@@ -114309,7 +114309,10 @@ Time-frequency distributions	#time-frequency-distributions	!=!>!?!@
 Cepstrum and mel	#cepstrum	!A!B!C!D!E!F!G!H
 Line spectral frequencies	#line-spectral-frequencies	!I!J)text",
 R"text(spectral	Signals and transforms	tests/spectral_tests.cpp	
-		!"!#!$!%!&!'!(!)!*!+!,!-!.!/!0!1!2!3!4)text",
+Exact spectral-Galerkin over Q	#exact-spectral-galerkin-over-q	!"!#!$!%!&!'!(
+Numerical Chebyshev collocation / pseudospectral	#numerical-chebyshev-collocation--pseudospectral	!)!*!+!,
+Numerical Fourier spectral	#numerical-fourier-spectral	!-!.!/!0
+Analogues — spectral element (C⁰) and discontinuous Galerkin	#analogues--spectral-element-c⁰-and-discontinuous-galerkin	!1!2!3!4)text",
 R"text(spheroidal_functions	Special functions	tests/spheroidal_functions_tests.cpp tests/fuzz/spheroidal_functions_fuzz.cpp	The results are within 4 units of the last place of the modulus of the result, and this holds near the zeros too. The computation refuses for n > 300, for |gamma^2| > 1e5, and for |gamma| max(|z|, 3) > 1e5, which is |gamma z| > 1e5 when |z| >= 3. It also refuses where 512 bits do not reach. The functions span e^(2 |gamma|), so this happens from |gamma| near 100 on for some arguments.
 		!"!#!$!%)text",
 R"text(splines	Numerical analysis	tests/splines_tests.cpp	Everything here is exact over Q for rational data: evaluation at a rational parameter is the exact rational value, with no numerical error to report. Two boundaries are documented and enforced rather than papered over: PCHIP slope choice is a heuristic. HermiteSpline::pchip derives its knot slopes by the Fritsch–Carlson shape-preserving (monotonicity-tending) rule. Every arithmetic step is exact and reproducible bit-for-bit over Q, but the *slope selection itself* is a shape decision, not the unique slope forced by an interpolation condition. ...

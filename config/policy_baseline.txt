@@ -79,7 +79,6 @@ computed-subscript 17 src/search/search.cppm
 computed-subscript 17 src/search_dist/search_dist.cppm
 computed-subscript 2 src/semigroup/semigroup.cppm
 computed-subscript 2 src/special/special.cppm
-computed-subscript 6 src/spectral/spectral.cppm
 computed-subscript 60 src/splines/splines.cppm
 computed-subscript 1 src/splitfield/splitfield.cppm
 computed-subscript 7 src/stats/stats.cppm
