@@ -17,7 +17,7 @@ computed-subscript 5 src/cheigen/cheigen.cppm
 computed-subscript 10 src/cmatrix/cmatrix.cppm
 computed-subscript 1 src/combinatorics/combinatorics.cppm
 computed-subscript 22 src/compsense/compsense.cppm
-computed-subscript 21 src/control/control.cppm
+computed-subscript 15 src/control/control.cppm
 computed-subscript 2 src/csp/csp.cppm
 computed-subscript 4 src/csp_compile/csp_compile.cppm
 computed-subscript 1 src/csp_dist/csp_dist.cppm
@@ -27,7 +27,7 @@ computed-subscript 1 src/doubledouble/doubledouble.cppm
 computed-subscript 2 src/dsp/dsp.cppm
 computed-subscript 12 src/dynamics/dynamics.cppm
 computed-subscript 16 src/exotics/exotics.cppm
-computed-subscript 96 src/extrapolation/extrapolation.cppm
+computed-subscript 56 src/extrapolation/extrapolation.cppm
 computed-subscript 5 src/fft/fft.cppm
 computed-subscript 1 src/finance/finance.cppm
 computed-subscript 6 src/fixedincome/fixedincome.cppm
@@ -80,7 +80,7 @@ computed-subscript 17 src/search_dist/search_dist.cppm
 computed-subscript 2 src/semigroup/semigroup.cppm
 computed-subscript 2 src/special/special.cppm
 computed-subscript 6 src/spectral/spectral.cppm
-computed-subscript 60 src/splines/splines.cppm
+computed-subscript 21 src/splines/splines.cppm
 computed-subscript 1 src/splitfield/splitfield.cppm
 computed-subscript 7 src/stats/stats.cppm
 computed-subscript 27 src/stochastic/stochastic.cppm
@@ -162,7 +162,6 @@ error-by-hand 12 src/connecting_orbits/connecting_orbits.cpp
 error-by-hand 1 src/constants/constants.cppm
 error-by-hand 4 src/contfrac/contfrac.cpp
 error-by-hand 3 src/contour_integrals/contour_integrals.cpp
-error-by-hand 71 src/control/control.cppm
 error-by-hand 1 src/convex_gauge/convex_gauge.cpp
 error-by-hand 4 src/csp/csp.cppm
 error-by-hand 10 src/csp_compile/csp_compile.cppm
@@ -190,7 +189,6 @@ error-by-hand 4 src/execdoc/execdoc.cpp
 error-by-hand 4 src/expand/expand.cppm
 error-by-hand 3 src/experiment/experiment.cpp
 error-by-hand 5 src/expr_operators/expr_operators.cpp
-error-by-hand 80 src/extrapolation/extrapolation.cppm
 error-by-hand 2 src/factor/factor.cpp
 error-by-hand 3 src/fft/fft.cppm
 error-by-hand 2 src/filters/design.cpp
@@ -383,7 +381,6 @@ error-by-hand 4 src/special/special_families.cpp
 error-by-hand 9 src/special/special_real.cpp
 error-by-hand 7 src/spectra/estimate.cpp
 error-by-hand 10 src/spectra/time_frequency.cpp
-error-by-hand 86 src/splines/splines.cppm
 error-by-hand 57 src/splitfield/splitfield.cppm
 error-by-hand 2 src/statbase/statbase.cpp
 error-by-hand 43 src/statinfer/statinfer.cppm

@@ -117,6 +117,9 @@ public:
 
 private:
     CubicSpline() = default;
+    // The spline with these moments; h are the spacings of xs.
+    [[nodiscard]] static auto with_moments(std::span<const Rational> xs, std::span<const Rational> ys, std::vector<Rational> moments,
+                                           std::span<const Rational> h, SplineBoundary boundary) -> Result<CubicSpline>;
     std::vector<Rational> xs_;
     std::vector<Rational> ys_;
     std::vector<Rational> moments_;
@@ -324,11 +327,7 @@ namespace {
 
 // Exact three-way comparison of two Rationals; overflow in the difference propagates.
 [[nodiscard]] auto rat_cmp(const Rational& a, const Rational& b) -> Result<int> {
-    auto d = a.subtract(b);
-    if (!d) {
-        return make_error<int>(d.error());
-    }
-    return rat_sign(*d);
+    return a.subtract(b).transform(rat_sign);
 }
 
 // C(n, k) as an exact Rational (an integer value, kept as a fraction for uniform arithmetic).
@@ -340,151 +339,97 @@ namespace {
     if (k > n - k) {
         k = n - k;
     }
-    Rational result = rat_one();
-    for (std::size_t i = 0; i < k; ++i) {
+    return try_fold(std::views::iota(0UZ, k), rat_one(), [&](const Rational& result, std::size_t i) {
         // result *= (n - k + 1 + i) / (i + 1)
-        const auto num = ri(static_cast<std::int64_t>(n - k + 1 + i));
-        const auto den = ri(static_cast<std::int64_t>(i + 1));
-        auto step = num.divide(den);
-        if (!step) {
-            return make_error<Rational>(step.error());
-        }
-        auto r = result.multiply(*step);
-        if (!r) {
-            return make_error<Rational>(r.error());
-        }
-        result = *r;
-    }
-    return result;
+        return result * ri(static_cast<std::int64_t>(n - k + 1 + i)).divide(ri(static_cast<std::int64_t>(i + 1)));
+    });
 }
 
 // Horner evaluation of a RationalPoly at a rational point (exact).
 [[nodiscard]] auto poly_eval(const RationalPoly& p, const Rational& x) -> Result<Rational> {
-    const std::span<const Rational> c = p.coefficients();
-    Rational acc{};  // 0/1
-    for (std::size_t k = c.size(); k-- > 0;) {
-        auto m = acc.multiply(x);
-        if (!m) {
-            return make_error<Rational>(m.error());
-        }
-        auto a = m->add(c[k]);
-        if (!a) {
-            return make_error<Rational>(a.error());
-        }
-        acc = *a;
-    }
-    return acc;
+    return try_fold(p.coefficients() | std::views::reverse, rat_zero(),
+                    [&](const Rational& acc, const Rational& c) { return acc.multiply(x) + c; });
 }
 
 // Exact linear interpolation a + t*(b - a) over Q (the de Casteljau / de Boor blend
 // step). Overflow in any intermediate propagates as MathError::overflow.
 [[nodiscard]] auto lerp(const Rational& a, const Rational& b, const Rational& t)
     -> Result<Rational> {
-    auto diff = b.subtract(a);
-    if (!diff) {
-        return make_error<Rational>(diff.error());
-    }
-    auto scaled = diff->multiply(t);
-    if (!scaled) {
-        return make_error<Rational>(scaled.error());
-    }
-    return a.add(*scaled);
+    return a + b.subtract(a) * t;
+}
+
+// p * factor, for a p on the railway.
+[[nodiscard]] auto scaled(const Result<RationalPoly>& p, const Rational& factor) -> Result<RationalPoly> {
+    return p.and_then([&](const RationalPoly& q) { return q.scale(factor); });
 }
 
 // --- validation helpers -----------------------------------------------------
 
 // Are the knots strictly increasing? Overflow in a comparison propagates as overflow.
-[[nodiscard]] auto strictly_increasing(std::span<const Rational> xs) -> Result<bool> {
-    for (std::size_t i = 1; i < xs.size(); ++i) {
-        auto c = rat_cmp(xs[i - 1], xs[i]);
-        if (!c) {
-            return make_error<bool>(c.error());
-        }
-        if (*c >= 0) {
-            return false;
-        }
-    }
-    return true;
+// domain_error unless the knots are strictly increasing, or for `ties` non-decreasing (equal
+// entries, e.g. B-spline multiplicities). Overflow in a comparison propagates as overflow.
+[[nodiscard]] auto require_increasing(std::span<const Rational> xs, bool ties) -> Result<void> {
+    return try_for_each(xs | std::views::adjacent<2>, [ties](const auto& pair) {
+        const auto& [before, after] = pair;
+        return rat_cmp(before, after).and_then([ties](int order) {
+            return order < 0 || (ties && order == 0) ? Result<void>{} : make_error<void>(MathError::domain_error);
+        });
+    });
+}
+
+// domain_error unless lo <= x <= hi.
+[[nodiscard]] auto require_between(const Rational& x, const Rational& lo, const Rational& hi) -> Result<void> {
+    return zip_results(rat_cmp(x, lo), rat_cmp(x, hi)).and_then(unpacked([](int from_lo, int from_hi) {
+        return from_lo >= 0 && from_hi <= 0 ? Result<void>{} : make_error<void>(MathError::domain_error);
+    }));
 }
 
 // Are the knots non-decreasing (equal entries allowed, e.g. B-spline multiplicities)?
-[[nodiscard]] auto non_decreasing(std::span<const Rational> xs) -> Result<bool> {
-    for (std::size_t i = 1; i < xs.size(); ++i) {
-        auto c = rat_cmp(xs[i - 1], xs[i]);
-        if (!c) {
-            return make_error<bool>(c.error());
-        }
-        if (*c > 0) {
-            return false;
-        }
-    }
-    return true;
-}
 
 // Interval spacings h_i = x_{i+1} - x_i (all > 0 for strictly increasing knots).
 [[nodiscard]] auto spacings(std::span<const Rational> xs) -> Result<std::vector<Rational>> {
-    std::vector<Rational> h(xs.size() - 1);
-    for (std::size_t i = 0; i + 1 < xs.size(); ++i) {
-        auto d = xs[i + 1].subtract(xs[i]);
-        if (!d) {
-            return make_error<std::vector<Rational>>(d.error());
-        }
-        h[i] = *d;
-    }
-    return h;
+    return try_transform(xs | std::views::adjacent<2>, [](const auto& pair) {
+        const auto& [before, after] = pair;
+        return after.subtract(before);
+    });
 }
 
 // Secant slopes delta_i = (y_{i+1} - y_i) / h_i.
 [[nodiscard]] auto secants(std::span<const Rational> ys, std::span<const Rational> h)
     -> Result<std::vector<Rational>> {
-    std::vector<Rational> d(h.size());
-    for (std::size_t i = 0; i < h.size(); ++i) {
-        auto dy = ys[i + 1].subtract(ys[i]);
-        if (!dy) {
-            return make_error<std::vector<Rational>>(dy.error());
-        }
-        auto s = dy->divide(h[i]);  // h_i != 0
-        if (!s) {
-            return make_error<std::vector<Rational>>(s.error());
-        }
-        d[i] = *s;
-    }
-    return d;
+    return try_transform(std::views::iota(0UZ, h.size()), [&](std::size_t i) { return ys[i + 1].subtract(ys[i]) / h[i]; });  // h_i != 0
+}
+
+// The spacings and the secant slopes of the data of a spline.
+struct Intervals {
+    std::vector<Rational> h;
+    std::vector<Rational> delta;
+};
+
+[[nodiscard]] auto intervals_of(std::span<const Rational> xs, std::span<const Rational> ys) -> Result<Intervals> {
+    return require_increasing(xs, false).and_then([&] { return spacings(xs); }).and_then([&](std::vector<Rational> h) {
+        return secants(ys, h).transform([&](std::vector<Rational> delta) { return Intervals{std::move(h), std::move(delta)}; });
+    });
 }
 
 // Locate the interval index i with xs[i] <= x <= xs[i+1] for a strictly increasing xs of at
 // least two entries. domain_error if x lies outside [xs.front(), xs.back()].
 [[nodiscard]] auto find_interval(std::span<const Rational> xs, const Rational& x)
     -> Result<std::size_t> {
-    auto lo = rat_cmp(x, xs.front());
-    auto hi = rat_cmp(x, xs.back());
-    if (!lo || !hi) {
-        return make_error<std::size_t>(lo ? hi.error() : lo.error());
-    }
-    if (*lo < 0 || *hi > 0) {
-        return make_error<std::size_t>(MathError::domain_error);
-    }
-    for (std::size_t i = 0; i + 2 < xs.size(); ++i) {
-        auto c = rat_cmp(x, xs[i + 1]);
-        if (!c) {
-            return make_error<std::size_t>(c.error());
-        }
-        if (*c <= 0) {
-            return i;
-        }
-    }
-    return xs.size() - 2;  // last interval (covers x == xs.back())
+    return require_between(x, xs.front(), xs.back())
+        .and_then([&] {
+            return try_find_first(std::views::iota(0UZ, xs.size() - 2), [&](std::size_t i) {
+                return rat_cmp(x, xs[i + 1]).transform([i](int order) { return order <= 0 ? std::optional{i} : std::nullopt; });
+            });
+        })
+        .transform([&](const std::optional<std::size_t>& found) { return found.value_or(xs.size() - 2); });  // the last covers x == xs.back()
 }
 
 // Evaluate a piecewise polynomial given its knots and per-interval pieces (in absolute x).
 [[nodiscard]] auto eval_piecewise(std::span<const Rational> xs,
                                   std::span<const RationalPoly> pieces, const Rational& x)
     -> Result<Rational> {
-    auto i = find_interval(xs, x);
-    if (!i) {
-        return make_error<Rational>(i.error());
-    }
-    return poly_eval(pieces[*i], x);
+    return find_interval(xs, x).and_then([&](std::size_t i) { return poly_eval(pieces[i], x); });
 }
 
 // --- piecewise-cubic assembly ----------------------------------------------
@@ -496,72 +441,28 @@ namespace {
 [[nodiscard]] auto moment_piece(const Rational& xi, const Rational& xi1, const Rational& yi,
                                 const Rational& yi1, const Rational& mi, const Rational& mi1,
                                 const Rational& h) -> Result<RationalPoly> {
-    // A = (x_{i+1} - x), B = (x - x_i) as linear RationalPolys.
-    auto negxi = xi.negate();
-    if (!negxi) {
-        return make_error<RationalPoly>(negxi.error());
-    }
-    const RationalPoly a = RationalPoly::from_coeffs({xi1, ri(-1)});
-    const RationalPoly b = RationalPoly::from_coeffs({*negxi, ri(1)});
-
-    auto a2 = a.multiply(a);
-    auto b2 = b.multiply(b);
-    if (!a2 || !b2) {
-        return make_error<RationalPoly>(a2 ? b2.error() : a2.error());
-    }
-    auto a3 = a2->multiply(a);
-    auto b3 = b2->multiply(b);
-    if (!a3 || !b3) {
-        return make_error<RationalPoly>(a3 ? b3.error() : a3.error());
-    }
-
-    // Cubic coefficients c3i = M_i/(6h), c3j = M_{i+1}/(6h).
-    auto six_h = h.multiply(ri(6));
-    if (!six_h) {
-        return make_error<RationalPoly>(six_h.error());
-    }
-    auto c3i = mi.divide(*six_h);
-    auto c3j = mi1.divide(*six_h);
-    if (!c3i || !c3j) {
-        return make_error<RationalPoly>(c3i ? c3j.error() : c3i.error());
-    }
-
-    // Linear coefficients lin_i = y_i/h - M_i h/6, lin_j = y_{i+1}/h - M_{i+1} h/6.
-    auto mih = mi.multiply(h);
-    auto mjh = mi1.multiply(h);
-    if (!mih || !mjh) {
-        return make_error<RationalPoly>(mih ? mjh.error() : mih.error());
-    }
-    auto mih6 = mih->divide(ri(6));
-    auto mjh6 = mjh->divide(ri(6));
-    auto yih = yi.divide(h);
-    auto yjh = yi1.divide(h);
-    if (!mih6 || !mjh6 || !yih || !yjh) {
-        return make_error<RationalPoly>(MathError::overflow);
-    }
-    auto lin_i = yih->subtract(*mih6);
-    auto lin_j = yjh->subtract(*mjh6);
-    if (!lin_i || !lin_j) {
-        return make_error<RationalPoly>(lin_i ? lin_j.error() : lin_i.error());
-    }
-
-    // S = c3i*A^3 + c3j*B^3 + lin_i*A + lin_j*B.
-    auto ta3 = a3->scale(*c3i);
-    auto tb3 = b3->scale(*c3j);
-    auto ta = a.scale(*lin_i);
-    auto tb = b.scale(*lin_j);
-    if (!ta3 || !tb3 || !ta || !tb) {
-        return make_error<RationalPoly>(MathError::overflow);
-    }
-    auto s1 = ta3->add(*tb3);
-    if (!s1) {
-        return make_error<RationalPoly>(s1.error());
-    }
-    auto s2 = s1->add(*ta);
-    if (!s2) {
-        return make_error<RationalPoly>(s2.error());
-    }
-    return s2->add(*tb);
+    // S = c3i*A^3 + c3j*B^3 + lin_i*A + lin_j*B with A = (x_{i+1} - x), B = (x - x_i).
+    const auto combine = [](const RationalPoly& a, const RationalPoly& b, const Rational& c3i, const Rational& c3j,
+                            const Rational& lin_i, const Rational& lin_j) {
+        const auto a2 = a.multiply(a);
+        const auto b2 = b.multiply(b);
+        const auto a3 = a2 * a;
+        const auto b3 = b2 * b;
+        const auto ta3 = scaled(a3, c3i);
+        const auto tb3 = scaled(b3, c3j);
+        return ta3 + tb3 + a.scale(lin_i) + b.scale(lin_j);
+    };
+    return xi.negate().and_then([&](const Rational& negxi) {
+        const RationalPoly a = RationalPoly::from_coeffs({xi1, ri(-1)});
+        const RationalPoly b = RationalPoly::from_coeffs({negxi, ri(1)});
+        // Cubic coefficients c3i = M_i/(6h), c3j = M_{i+1}/(6h), and linear coefficients
+        // lin_i = y_i/h - M_i h/6, lin_j = y_{i+1}/h - M_{i+1} h/6.
+        const auto six_h = h.multiply(ri(6));
+        return zip_results(mi / six_h, mi1 / six_h, yi.divide(h) - mi.multiply(h) / ri(6), yi1.divide(h) - mi1.multiply(h) / ri(6))
+            .and_then(unpacked([&](const Rational& c3i, const Rational& c3j, const Rational& lin_i, const Rational& lin_j) {
+                return combine(a, b, c3i, c3j, lin_i, lin_j);
+            }));
+    });
 }
 
 // The cubic Hermite piece on [x_i, x_{i+1}] with values y_i,y_{i+1} and slopes d_i,d_{i+1}
@@ -571,73 +472,24 @@ namespace {
 [[nodiscard]] auto hermite_piece(const Rational& xi, const Rational& yi,
                                  const Rational& yi1, const Rational& di, const Rational& di1,
                                  const Rational& h) -> Result<RationalPoly> {
-    auto inv_h = rat_one().divide(h);  // h != 0
-    if (!inv_h) {
-        return make_error<RationalPoly>(inv_h.error());
-    }
-    auto negxi = xi.negate();
-    if (!negxi) {
-        return make_error<RationalPoly>(negxi.error());
-    }
-    auto c0 = negxi->multiply(*inv_h);  // -x_i / h
-    if (!c0) {
-        return make_error<RationalPoly>(c0.error());
-    }
-    const RationalPoly t = RationalPoly::from_coeffs({*c0, *inv_h});  // (x - x_i)/h
-    auto t2 = t.multiply(t);
-    if (!t2) {
-        return make_error<RationalPoly>(t2.error());
-    }
-    auto t3 = t2->multiply(t);
-    if (!t3) {
-        return make_error<RationalPoly>(t3.error());
-    }
-    const RationalPoly one = RationalPoly::constant(rat_one());
-
-    // Build each basis polynomial from t, t^2, t^3.
-    auto two_t3 = t3->scale(ri(2));
-    auto three_t2 = t2->scale(ri(3));
-    auto neg2_t3 = t3->scale(ri(-2));
-    auto two_t2 = t2->scale(ri(2));
-    if (!two_t3 || !three_t2 || !neg2_t3 || !two_t2) {
-        return make_error<RationalPoly>(MathError::overflow);
-    }
-    // h00 = 2t^3 - 3t^2 + 1
-    auto h00a = two_t3->subtract(*three_t2);
-    auto h00 = h00a ? h00a->add(one) : make_error<RationalPoly>(h00a.error());
-    // h10 = t^3 - 2t^2 + t
-    auto h10a = t3->subtract(*two_t2);
-    auto h10 = h10a ? h10a->add(t) : make_error<RationalPoly>(h10a.error());
-    // h01 = -2t^3 + 3t^2
-    auto h01 = neg2_t3->add(*three_t2);
-    // h11 = t^3 - t^2
-    auto h11 = t3->subtract(*t2);
-    if (!h00 || !h10 || !h01 || !h11) {
-        return make_error<RationalPoly>(MathError::overflow);
-    }
-
-    auto hdi = h.multiply(di);
-    auto hdi1 = h.multiply(di1);
-    if (!hdi || !hdi1) {
-        return make_error<RationalPoly>(hdi ? hdi1.error() : hdi.error());
-    }
-    // H = y_i*h00 + (h d_i)*h10 + y_{i+1}*h01 + (h d_{i+1})*h11.
-    auto t0 = h00->scale(yi);
-    auto t1 = h10->scale(*hdi);
-    auto t4 = h01->scale(yi1);
-    auto t5 = h11->scale(*hdi1);
-    if (!t0 || !t1 || !t4 || !t5) {
-        return make_error<RationalPoly>(MathError::overflow);
-    }
-    auto s1 = t0->add(*t1);
-    if (!s1) {
-        return make_error<RationalPoly>(s1.error());
-    }
-    auto s2 = s1->add(*t4);
-    if (!s2) {
-        return make_error<RationalPoly>(s2.error());
-    }
-    return s2->add(*t5);
+    // H from t = (x - x_i)/h, t^2 and t^3.
+    const auto combine = [&](const RationalPoly& t, const RationalPoly& t2, const RationalPoly& t3, const Rational& hdi, const Rational& hdi1) {
+        const auto three_t2 = t2.scale(ri(3));
+        const auto h00 = t3.scale(ri(2)) - three_t2 + RationalPoly::constant(rat_one());  // 2t^3 - 3t^2 + 1
+        const auto h10 = t3 - t2.scale(ri(2)) + t;                                       // t^3 - 2t^2 + t
+        const auto h01 = t3.scale(ri(-2)) + three_t2;                                    // -2t^3 + 3t^2
+        const auto h11 = t3.subtract(t2);                                                // t^3 - t^2
+        // H = y_i*h00 + (h d_i)*h10 + y_{i+1}*h01 + (h d_{i+1})*h11.
+        return scaled(h00, yi) + scaled(h10, hdi) + scaled(h01, yi1) + scaled(h11, hdi1);
+    };
+    const auto inv_h = rat_one().divide(h);  // h != 0
+    return zip_results(inv_h, xi.negate() * inv_h, h.multiply(di), h.multiply(di1))
+        .and_then(unpacked([&](const Rational& slope, const Rational& c0, const Rational& hdi, const Rational& hdi1) {
+            const RationalPoly t = RationalPoly::from_coeffs({c0, slope});  // (x - x_i)/h
+            return t.multiply(t).and_then([&](const RationalPoly& t2) {
+                return t2.multiply(t).and_then([&](const RationalPoly& t3) { return combine(t, t2, t3, hdi, hdi1); });
+            });
+        }));
 }
 
 // Assemble every moment_piece for a solved spline.
@@ -645,90 +497,165 @@ namespace {
                                        std::span<const Rational> moments,
                                        std::span<const Rational> h)
     -> Result<std::vector<RationalPoly>> {
-    std::vector<RationalPoly> pieces;
-    pieces.reserve(h.size());
-    for (std::size_t i = 0; i < h.size(); ++i) {
-        auto piece =
-            moment_piece(xs[i], xs[i + 1], ys[i], ys[i + 1], moments[i], moments[i + 1], h[i]);
-        if (!piece) {
-            return make_error<std::vector<RationalPoly>>(piece.error());
-        }
-        pieces.push_back(std::move(*piece));
+    return try_transform(std::views::iota(0UZ, h.size()), [&](std::size_t i) {
+        return moment_piece(xs[i], xs[i + 1], ys[i], ys[i + 1], moments[i], moments[i + 1], h[i]);
+    });
+}
+
+// The equation h0 M_{i-1} + 2 (h0 + h1) M_i + h1 M_{i+1} = 6 (d1 - d0) of a knot between two
+// intervals: writes its diagonal entry and its right-hand side.
+[[nodiscard]] auto moment_row(const Rational& h0, const Rational& h1, const Rational& d0, const Rational& d1,
+                              Rational& diagonal, Rational& right) -> Result<void> {
+    return (h0.add(h1) * ri(2)).transform(assign_to(diagonal)).and_then([&] { return (d1.subtract(d0) * ri(6)).transform(assign_to(right)); });
+}
+
+// The tridiagonal system of the moments of a spline.
+struct MomentSystem {
+    std::vector<Rational> sub;
+    std::vector<Rational> diag;
+    std::vector<Rational> super;
+    std::vector<Rational> rhs;
+
+    explicit MomentSystem(std::size_t size) : sub(size - 1), diag(size), super(size - 1), rhs(size) {}
+    [[nodiscard]] auto solve() const -> Result<std::vector<Rational>> { return solve_tridiagonal(sub, diag, super, rhs); }
+};
+
+// The moments at the interior knots, with zero moments at both ends (natural).
+[[nodiscard]] auto natural_moments(const Intervals& data) -> Result<std::vector<Rational>> {
+    const auto& [h, delta] = data;
+    const std::size_t knots = h.size() + 1;
+    if (knots == 2) {
+        return std::vector<Rational>(2, rat_zero());
     }
-    return pieces;
+    const std::size_t s = knots - 2;  // interior unknowns M_1..M_{n-1}
+    MomentSystem system(s);
+    return try_for_each(std::views::iota(0UZ, s), [&](std::size_t r) {
+        const std::size_t i = r + 1;  // interior knot index
+        if (r > 0) {
+            system.sub[r - 1] = h[r];  // coefficient of M_{i-1}
+        }
+        if (i < s) {
+            system.super[r] = h[i];  // coefficient of M_{i+1}
+        }
+        return moment_row(h[r], h[i], delta[r], delta[i], system.diag[r], system.rhs[r]);
+    }).and_then([&] {
+        return system.solve();
+    }).transform([&](const std::vector<Rational>& interior) {
+        std::vector<Rational> moments(knots, rat_zero());  // M_0 = M_n = 0
+        std::ranges::copy(interior, moments.begin() + 1);
+        return moments;
+    });
+}
+
+// The moments with the first derivatives given at both ends.
+[[nodiscard]] auto clamped_moments(const Intervals& data, const Rational& deriv_left, const Rational& deriv_right)
+    -> Result<std::vector<Rational>> {
+    const auto& [h, delta] = data;
+    const std::size_t n = h.size();  // intervals; unknowns M_0..M_n
+    MomentSystem system(n + 1);
+    std::ranges::copy(h, system.sub.begin());
+    std::ranges::copy(h, system.super.begin());
+    const Rational none = rat_zero();
+    // Row 0: 2 h_0 M_0 + h_0 M_1 = 6(delta_0 - deriv_left).
+    return moment_row(none, h.front(), deriv_left, delta.front(), system.diag.front(), system.rhs.front())
+        .and_then([&] {
+            return try_for_each(std::views::iota(1UZ, n), [&](std::size_t i) {
+                const std::size_t before = i - 1;
+                return moment_row(h[before], h[i], delta[before], delta[i], system.diag[i], system.rhs[i]);
+            });
+        })
+        // Row n: h_{n-1} M_{n-1} + 2 h_{n-1} M_n = 6(deriv_right - delta_{n-1}).
+        .and_then([&] { return moment_row(h.back(), none, delta.back(), deriv_right, system.diag.back(), system.rhs.back()); })
+        .and_then([&] { return system.solve(); });
+}
+
+// The moments of a periodic spline: a cyclic tridiagonal system, solved by Sherman-Morrison.
+[[nodiscard]] auto periodic_moments(const Intervals& data) -> Result<std::vector<Rational>> {
+    const auto& [h, delta] = data;
+    const std::size_t nn = h.size();  // intervals; unknowns M_0..M_{nn-1}, M_nn == M_0
+    // Cyclic-tridiagonal rows i = 0..nn-1 (indices mod nn):
+    //   a_i M_{i-1} + b_i M_i + c_i M_{i+1} = d_i,
+    //   a_i = h_{i-1}, b_i = 2(h_{i-1}+h_i), c_i = h_i,
+    //   d_i = 6(delta_i - delta_{i-1}),   h_{-1}=h_{nn-1}, delta_{-1}=delta_{nn-1}.
+    // A = T + u v^T with the two corner entries alpha = A[nn-1][0] = c_{nn-1} and
+    // beta = A[0][nn-1] = a_0 folded into u v^T. gamma = -b_0 (nonzero, b_0 > 0).
+    const Rational alpha = h.back();
+    const Rational beta = h.back();
+    MomentSystem system(nn);
+    for (std::size_t i = 1; i < nn; ++i) {
+        system.sub[i - 1] = h[i - 1];
+        system.super[i - 1] = h[i - 1];
+    }
+    const auto cyclic_row = [&](std::size_t i) {
+        const std::size_t before = i == 0 ? nn - 1 : i - 1;
+        return moment_row(h[before], h[i], delta[before], delta[i], system.diag[i], system.rhs[i]);
+    };
+    // T: the band of A with diag[0] -= gamma and diag[nn-1] -= alpha*beta/gamma.
+    const auto remove_corners = [&](const Rational& gamma) {
+        return system.diag.front().subtract(gamma).transform(assign_to(system.diag.front())).and_then([&] {
+            return (system.diag.back() - alpha.multiply(beta) / gamma).transform(assign_to(system.diag.back()));
+        });
+    };
+    // v = e_0 + (beta/gamma) e_{nn-1}. fact = (v.y)/(1 + v.z); x = y - fact z.
+    const auto corrected = [&](const Rational& gamma, const std::vector<Rational>& y, const std::vector<Rational>& z) {
+        const auto along_v = [&](const std::vector<Rational>& w) { return w.front() + w.back() * beta.divide(gamma); };
+        return zip_results(along_v(y), along_v(z) + rat_one())
+            .and_then(unpacked([](const Rational& vy, const Rational& denom) {
+                return denom.is_zero() ? make_error<Rational>(MathError::domain_error)  // singular periodic system
+                                       : vy.divide(denom);
+            }))
+            .and_then([&](const Rational& fact) {
+                return try_transform(std::views::zip(y, z), [&](const auto& pair) {
+                    const auto& [yi, zi] = pair;
+                    return yi - fact.multiply(zi);
+                });
+            });
+    };
+    return try_for_each(std::views::iota(0UZ, nn), cyclic_row)
+        .and_then([&] { return system.diag.front().negate(); })
+        .and_then([&](const Rational& gamma) {
+            return remove_corners(gamma).and_then([&] { return system.solve(); }).and_then([&](const std::vector<Rational>& y) {
+                // T y = d and T z = u with u = gamma e_0 + alpha e_{nn-1}.
+                std::ranges::fill(system.rhs, rat_zero());
+                system.rhs.front() = gamma;
+                system.rhs.back() = alpha;
+                return system.solve().and_then([&](const std::vector<Rational>& z) { return corrected(gamma, y, z); });
+            });
+        })
+        .transform([](std::vector<Rational> moments) {
+            const Rational first = moments.front();
+            moments.push_back(first);  // M_n == M_0 (periodicity)
+            return moments;
+        });
 }
 
 }  // namespace
 
 // --- CubicSpline::natural ---------------------------------------------------
 
+auto CubicSpline::with_moments(std::span<const Rational> xs, std::span<const Rational> ys, std::vector<Rational> moments,
+                               std::span<const Rational> h, SplineBoundary boundary) -> Result<CubicSpline> {
+    return build_moment_pieces(xs, ys, moments, h).transform([&](std::vector<RationalPoly> pieces) {
+        CubicSpline out;
+        out.xs_.assign(xs.begin(), xs.end());
+        out.ys_.assign(ys.begin(), ys.end());
+        out.moments_ = std::move(moments);
+        out.pieces_ = std::move(pieces);
+        out.boundary_ = boundary;
+        return out;
+    });
+}
+
 auto CubicSpline::natural(std::span<const Rational> xs, std::span<const Rational> ys)
     -> Result<CubicSpline> {
     if (xs.size() != ys.size() || xs.size() < 2) {
         return make_error<CubicSpline>(MathError::domain_error);
     }
-    auto inc = strictly_increasing(xs);
-    if (!inc) {
-        return make_error<CubicSpline>(inc.error());
-    }
-    if (!*inc) {
-        return make_error<CubicSpline>(MathError::domain_error);
-    }
-    auto h = spacings(xs);
-    if (!h) {
-        return make_error<CubicSpline>(h.error());
-    }
-    auto delta = secants(ys, *h);
-    if (!delta) {
-        return make_error<CubicSpline>(delta.error());
-    }
-    const std::size_t n = xs.size() - 1;  // number of intervals
-    std::vector<Rational> moments(xs.size(), rat_zero());  // M_0 = M_n = 0 (natural)
-
-    if (n >= 2) {
-        const std::size_t s = n - 1;  // interior unknowns M_1..M_{n-1}
-        std::vector<Rational> sub(s == 0 ? 0 : s - 1);
-        std::vector<Rational> diag(s);
-        std::vector<Rational> super(s == 0 ? 0 : s - 1);
-        std::vector<Rational> rhs(s);
-        for (std::size_t r = 0; r < s; ++r) {
-            const std::size_t i = r + 1;  // interior knot index
-            auto hh = (*h)[i - 1].add((*h)[i]);
-            auto d = hh ? hh->multiply(ri(2)) : make_error<Rational>(hh.error());
-            auto dd = (*delta)[i].subtract((*delta)[i - 1]);
-            auto rr = dd ? dd->multiply(ri(6)) : make_error<Rational>(dd.error());
-            if (!d || !rr) {
-                return make_error<CubicSpline>(MathError::overflow);
-            }
-            diag[r] = *d;
-            rhs[r] = *rr;
-            if (r > 0) {
-                sub[r - 1] = (*h)[i - 1];  // coefficient of M_{i-1}
-            }
-            if (r + 1 < s) {
-                super[r] = (*h)[i];  // coefficient of M_{i+1}
-            }
-        }
-        auto interior = solve_tridiagonal(sub, diag, super, rhs);
-        if (!interior) {
-            return make_error<CubicSpline>(interior.error());
-        }
-        for (std::size_t r = 0; r < s; ++r) {
-            moments[r + 1] = (*interior)[r];
-        }
-    }
-
-    auto pieces = build_moment_pieces(xs, ys, moments, *h);
-    if (!pieces) {
-        return make_error<CubicSpline>(pieces.error());
-    }
-    CubicSpline out;
-    out.xs_.assign(xs.begin(), xs.end());
-    out.ys_.assign(ys.begin(), ys.end());
-    out.moments_ = std::move(moments);
-    out.pieces_ = std::move(*pieces);
-    out.boundary_ = SplineBoundary::natural;
-    return out;
+    return intervals_of(xs, ys).and_then([&](const Intervals& data) {
+        return natural_moments(data).and_then([&](std::vector<Rational> moments) {
+            return with_moments(xs, ys, std::move(moments), data.h, SplineBoundary::natural);
+        });
+    });
 }
 
 // --- CubicSpline::clamped ---------------------------------------------------
@@ -739,80 +666,11 @@ auto CubicSpline::clamped(std::span<const Rational> xs, std::span<const Rational
     if (xs.size() != ys.size() || xs.size() < 2) {
         return make_error<CubicSpline>(MathError::domain_error);
     }
-    auto inc = strictly_increasing(xs);
-    if (!inc) {
-        return make_error<CubicSpline>(inc.error());
-    }
-    if (!*inc) {
-        return make_error<CubicSpline>(MathError::domain_error);
-    }
-    auto h = spacings(xs);
-    if (!h) {
-        return make_error<CubicSpline>(h.error());
-    }
-    auto delta = secants(ys, *h);
-    if (!delta) {
-        return make_error<CubicSpline>(delta.error());
-    }
-    const std::size_t n = xs.size() - 1;  // intervals
-    const std::size_t s = n + 1;          // unknowns M_0..M_n
-    std::vector<Rational> sub(s - 1);
-    std::vector<Rational> diag(s);
-    std::vector<Rational> super(s - 1);
-    std::vector<Rational> rhs(s);
-
-    // Row 0: 2 h_0 M_0 + h_0 M_1 = 6(delta_0 - deriv_left).
-    auto d0 = (*h)[0].multiply(ri(2));
-    auto r0a = (*delta)[0].subtract(deriv_left);
-    auto r0 = r0a ? r0a->multiply(ri(6)) : make_error<Rational>(r0a.error());
-    if (!d0 || !r0) {
-        return make_error<CubicSpline>(MathError::overflow);
-    }
-    diag[0] = *d0;
-    super[0] = (*h)[0];
-    rhs[0] = *r0;
-
-    // Interior rows i = 1..n-1.
-    for (std::size_t i = 1; i < n; ++i) {
-        auto hh = (*h)[i - 1].add((*h)[i]);
-        auto d = hh ? hh->multiply(ri(2)) : make_error<Rational>(hh.error());
-        auto dd = (*delta)[i].subtract((*delta)[i - 1]);
-        auto rr = dd ? dd->multiply(ri(6)) : make_error<Rational>(dd.error());
-        if (!d || !rr) {
-            return make_error<CubicSpline>(MathError::overflow);
-        }
-        diag[i] = *d;
-        rhs[i] = *rr;
-        sub[i - 1] = (*h)[i - 1];
-        super[i] = (*h)[i];
-    }
-
-    // Row n: h_{n-1} M_{n-1} + 2 h_{n-1} M_n = 6(deriv_right - delta_{n-1}).
-    auto dn = (*h)[n - 1].multiply(ri(2));
-    auto rna = deriv_right.subtract((*delta)[n - 1]);
-    auto rn = rna ? rna->multiply(ri(6)) : make_error<Rational>(rna.error());
-    if (!dn || !rn) {
-        return make_error<CubicSpline>(MathError::overflow);
-    }
-    diag[n] = *dn;
-    sub[n - 1] = (*h)[n - 1];
-    rhs[n] = *rn;
-
-    auto moments = solve_tridiagonal(sub, diag, super, rhs);
-    if (!moments) {
-        return make_error<CubicSpline>(moments.error());
-    }
-    auto pieces = build_moment_pieces(xs, ys, *moments, *h);
-    if (!pieces) {
-        return make_error<CubicSpline>(pieces.error());
-    }
-    CubicSpline out;
-    out.xs_.assign(xs.begin(), xs.end());
-    out.ys_.assign(ys.begin(), ys.end());
-    out.moments_ = std::move(*moments);
-    out.pieces_ = std::move(*pieces);
-    out.boundary_ = SplineBoundary::clamped;
-    return out;
+    return intervals_of(xs, ys).and_then([&](const Intervals& data) {
+        return clamped_moments(data, deriv_left, deriv_right).and_then([&](std::vector<Rational> moments) {
+            return with_moments(xs, ys, std::move(moments), data.h, SplineBoundary::clamped);
+        });
+    });
 }
 
 // --- CubicSpline::periodic (cyclic tridiagonal via Sherman-Morrison) --------
@@ -822,144 +680,16 @@ auto CubicSpline::periodic(std::span<const Rational> xs, std::span<const Rationa
     if (xs.size() != ys.size() || xs.size() < 3) {
         return make_error<CubicSpline>(MathError::domain_error);
     }
-    auto inc = strictly_increasing(xs);
-    if (!inc) {
-        return make_error<CubicSpline>(inc.error());
-    }
-    if (!*inc) {
-        return make_error<CubicSpline>(MathError::domain_error);
-    }
-    if (!(ys.front() == ys.back())) {  // periodicity requires y_0 == y_n
-        return make_error<CubicSpline>(MathError::domain_error);
-    }
-    auto h = spacings(xs);
-    if (!h) {
-        return make_error<CubicSpline>(h.error());
-    }
-    auto delta = secants(ys, *h);
-    if (!delta) {
-        return make_error<CubicSpline>(delta.error());
-    }
-    const std::size_t nn = xs.size() - 1;  // intervals; unknowns M_0..M_{nn-1}, M_nn == M_0
-    // Cyclic-tridiagonal rows i = 0..nn-1 (indices mod nn):
-    //   a_i M_{i-1} + b_i M_i + c_i M_{i+1} = d_i,
-    //   a_i = h_{i-1}, b_i = 2(h_{i-1}+h_i), c_i = h_i,
-    //   d_i = 6(delta_i - delta_{i-1}),   h_{-1}=h_{nn-1}, delta_{-1}=delta_{nn-1}.
-    std::vector<Rational> avec(nn);
-    std::vector<Rational> bvec(nn);
-    std::vector<Rational> cvec(nn);
-    std::vector<Rational> dvec(nn);
-    for (std::size_t i = 0; i < nn; ++i) {
-        const std::size_t im1 = (i + nn - 1) % nn;  // previous interval, wrapped
-        avec[i] = (*h)[im1];
-        cvec[i] = (*h)[i];
-        auto hh = (*h)[im1].add((*h)[i]);
-        auto bb = hh ? hh->multiply(ri(2)) : make_error<Rational>(hh.error());
-        auto dd = (*delta)[i].subtract((*delta)[im1]);
-        auto d6 = dd ? dd->multiply(ri(6)) : make_error<Rational>(dd.error());
-        if (!bb || !d6) {
-            return make_error<CubicSpline>(MathError::overflow);
-        }
-        bvec[i] = *bb;
-        dvec[i] = *d6;
-    }
-
-    // Sherman-Morrison: A = T + u v^T with the two corner entries alpha = A[nn-1][0] = c_{nn-1}
-    // and beta = A[0][nn-1] = a_0 folded into u v^T. gamma = -b_0 (nonzero, b_0 > 0).
-    const Rational alpha = cvec[nn - 1];
-    const Rational beta = avec[0];
-    auto gamma_r = bvec[0].negate();
-    if (!gamma_r) {
-        return make_error<CubicSpline>(gamma_r.error());
-    }
-    const Rational gamma = *gamma_r;
-
-    // Tridiagonal T: band = A's band; diag[0] -= gamma; diag[nn-1] -= alpha*beta/gamma.
-    std::vector<Rational> sub(nn - 1);
-    std::vector<Rational> diag(nn);
-    std::vector<Rational> super(nn - 1);
-    for (std::size_t i = 0; i < nn; ++i) {
-        diag[i] = bvec[i];
-    }
-    for (std::size_t i = 1; i < nn; ++i) {
-        sub[i - 1] = avec[i];  // subdiagonal coefficient a_i of row i
-    }
-    for (std::size_t i = 0; i + 1 < nn; ++i) {
-        super[i] = cvec[i];  // superdiagonal coefficient c_i of row i
-    }
-    auto d0mod = diag[0].subtract(gamma);
-    auto ab = alpha.multiply(beta);
-    auto abg = ab ? ab->divide(gamma) : make_error<Rational>(ab.error());
-    auto dnmod = abg ? diag[nn - 1].subtract(*abg) : make_error<Rational>(abg.error());
-    if (!d0mod || !dnmod) {
-        return make_error<CubicSpline>(MathError::overflow);
-    }
-    diag[0] = *d0mod;
-    diag[nn - 1] = *dnmod;
-
-    // u = gamma e_0 + alpha e_{nn-1}.
-    std::vector<Rational> uvec(nn, rat_zero());
-    uvec[0] = gamma;
-    uvec[nn - 1] = alpha;
-
-    auto yv = solve_tridiagonal(sub, diag, super, dvec);  // T y = d
-    auto zv = solve_tridiagonal(sub, diag, super, uvec);  // T z = u
-    if (!yv) {
-        return make_error<CubicSpline>(yv.error());
-    }
-    if (!zv) {
-        return make_error<CubicSpline>(zv.error());
-    }
-
-    // v = e_0 + (beta/gamma) e_{nn-1}. fact = (v.y)/(1 + v.z); x = y - fact z.
-    auto bg = beta.divide(gamma);
-    if (!bg) {
-        return make_error<CubicSpline>(bg.error());
-    }
-    auto vy_tail = (*yv)[nn - 1].multiply(*bg);
-    auto vz_tail = (*zv)[nn - 1].multiply(*bg);
-    if (!vy_tail || !vz_tail) {
-        return make_error<CubicSpline>(vy_tail ? vz_tail.error() : vy_tail.error());
-    }
-    auto vy = (*yv)[0].add(*vy_tail);
-    auto vz = (*zv)[0].add(*vz_tail);
-    if (!vy || !vz) {
-        return make_error<CubicSpline>(vy ? vz.error() : vy.error());
-    }
-    auto denom = vz->add(rat_one());
-    if (!denom) {
-        return make_error<CubicSpline>(denom.error());
-    }
-    if (denom->is_zero()) {
-        return make_error<CubicSpline>(MathError::domain_error);  // singular periodic system
-    }
-    auto fact = vy->divide(*denom);
-    if (!fact) {
-        return make_error<CubicSpline>(fact.error());
-    }
-
-    std::vector<Rational> moments(xs.size());
-    for (std::size_t i = 0; i < nn; ++i) {
-        auto fz = fact->multiply((*zv)[i]);
-        auto xi = fz ? (*yv)[i].subtract(*fz) : make_error<Rational>(fz.error());
-        if (!xi) {
-            return make_error<CubicSpline>(MathError::overflow);
-        }
-        moments[i] = *xi;
-    }
-    moments[nn] = moments[0];  // M_n == M_0 (periodicity)
-
-    auto pieces = build_moment_pieces(xs, ys, moments, *h);
-    if (!pieces) {
-        return make_error<CubicSpline>(pieces.error());
-    }
-    CubicSpline out;
-    out.xs_.assign(xs.begin(), xs.end());
-    out.ys_.assign(ys.begin(), ys.end());
-    out.moments_ = std::move(moments);
-    out.pieces_ = std::move(*pieces);
-    out.boundary_ = SplineBoundary::periodic;
-    return out;
+    return require_increasing(xs, false)
+        .and_then([&] {
+            // Periodicity requires y_0 == y_n.
+            return ys.front() == ys.back() ? intervals_of(xs, ys) : make_error<Intervals>(MathError::domain_error);
+        })
+        .and_then([&](const Intervals& data) {
+            return periodic_moments(data).and_then([&](std::vector<Rational> moments) {
+                return with_moments(xs, ys, std::move(moments), data.h, SplineBoundary::periodic);
+            });
+        });
 }
 
 auto CubicSpline::evaluate(const Rational& x) const -> Result<Rational> {
@@ -973,33 +703,21 @@ auto HermiteSpline::from_slopes(std::span<const Rational> xs, std::span<const Ra
     if (xs.size() != ys.size() || xs.size() != slopes.size() || xs.size() < 2) {
         return make_error<HermiteSpline>(MathError::domain_error);
     }
-    auto inc = strictly_increasing(xs);
-    if (!inc) {
-        return make_error<HermiteSpline>(inc.error());
-    }
-    if (!*inc) {
-        return make_error<HermiteSpline>(MathError::domain_error);
-    }
-    auto h = spacings(xs);
-    if (!h) {
-        return make_error<HermiteSpline>(h.error());
-    }
-    std::vector<RationalPoly> pieces;
-    pieces.reserve(h->size());
-    for (std::size_t i = 0; i < h->size(); ++i) {
-        auto piece = hermite_piece(xs[i], ys[i], ys[i + 1], slopes[i], slopes[i + 1],
-                                   (*h)[i]);
-        if (!piece) {
-            return make_error<HermiteSpline>(piece.error());
-        }
-        pieces.push_back(std::move(*piece));
-    }
-    HermiteSpline out;
-    out.xs_.assign(xs.begin(), xs.end());
-    out.ys_.assign(ys.begin(), ys.end());
-    out.slopes_.assign(slopes.begin(), slopes.end());
-    out.pieces_ = std::move(pieces);
-    return out;
+    return require_increasing(xs, false)
+        .and_then([&] { return spacings(xs); })
+        .and_then([&](const std::vector<Rational>& h) {
+            return try_transform(std::views::iota(0UZ, h.size()), [&](std::size_t i) {
+                return hermite_piece(xs[i], ys[i], ys[i + 1], slopes[i], slopes[i + 1], h[i]);
+            });
+        })
+        .transform([&](std::vector<RationalPoly> pieces) {
+            HermiteSpline out;
+            out.xs_.assign(xs.begin(), xs.end());
+            out.ys_.assign(ys.begin(), ys.end());
+            out.slopes_.assign(slopes.begin(), slopes.end());
+            out.pieces_ = std::move(pieces);
+            return out;
+        });
 }
 
 namespace {
@@ -1018,21 +736,21 @@ namespace {
     if (sd != se) {
         return rat_zero();
     }
-    if (se != rat_sign(delta_next)) {
-        auto three = delta_end.multiply(ri(3));
-        if (!three) {
-            return make_error<Rational>(three.error());
-        }
-        auto c = rat_cmp(d, *three);
-        if (!c) {
-            return make_error<Rational>(c.error());
-        }
-        // same sign as delta_end: clamp |d| down to |3 delta_end| when it exceeds it.
-        if ((se > 0 && *c > 0) || (se < 0 && *c < 0)) {
-            return *three;
-        }
+    if (se == rat_sign(delta_next)) {
+        return d;
     }
-    return d;
+    return delta_end.multiply(ri(3)).and_then([&](const Rational& three) {
+        // same sign as delta_end: clamp |d| down to |3 delta_end| when it exceeds it.
+        return rat_cmp(d, three).transform([&](int order) { return order == se ? three : d; });
+    });
+}
+
+// The endpoint slope: the non-centered three-point formula
+// ((2 h_0 + h_1) delta_0 - h_0 delta_1) / (h_0 + h_1), then shape-limited; 0 is the end interval.
+[[nodiscard]] auto pchip_endpoint_slope(const Rational& h0, const Rational& h1, const Rational& d0, const Rational& d1)
+    -> Result<Rational> {
+    const auto three_point = ((h0.multiply(ri(2)) + h1) * d0 - h0.multiply(d1)) / h0.add(h1);
+    return three_point.and_then([&](const Rational& d) { return limit_endpoint(d, d0, d1); });
 }
 
 // The PCHIP interior slope at knot i (weighted harmonic mean of the two adjacent secants),
@@ -1045,28 +763,31 @@ namespace {
     if (sL == 0 || sR == 0 || sL != sR) {
         return rat_zero();  // local extremum / flat: zero slope preserves monotonicity
     }
-    // w1 = 2 hR + hL, w2 = hR + 2 hL; d = (w1 + w2) / (w1/dL + w2/dR).
-    auto twohR = hR.multiply(ri(2));
-    auto twohL = hL.multiply(ri(2));
-    if (!twohR || !twohL) {
-        return make_error<Rational>(twohR ? twohL.error() : twohR.error());
+    // w1 = 2 hR + hL, w2 = hR + 2 hL; d = (w1 + w2) / (w1/dL + w2/dR). The last divisor is not 0:
+    // both of its terms have the sign of dL and dR.
+    const auto w1 = hR.multiply(ri(2)) + hL;
+    const auto w2 = hR + hL.multiply(ri(2));
+    return (w1 + w2) / (w1 / dL + w2 / dR);
+}
+
+[[nodiscard]] auto pchip_slopes(const Intervals& data) -> Result<std::vector<Rational>> {
+    const auto& [h, delta] = data;
+    const std::size_t n = h.size();
+    if (n == 1) {
+        // Two points: the unique monotone choice is the linear slope at both ends.
+        return std::vector<Rational>(2, delta[0]);
     }
-    auto w1 = twohR->add(hL);
-    auto w2 = hR.add(*twohL);
-    if (!w1 || !w2) {
-        return make_error<Rational>(w1 ? w2.error() : w1.error());
-    }
-    auto wsum = w1->add(*w2);
-    auto q1 = w1->divide(dL);
-    auto q2 = w2->divide(dR);
-    if (!wsum || !q1 || !q2) {
-        return make_error<Rational>(MathError::overflow);
-    }
-    auto qsum = q1->add(*q2);
-    if (!qsum) {
-        return make_error<Rational>(qsum.error());
-    }
-    return wsum->divide(*qsum);  // qsum != 0 (both q_k share dL/dR sign)
+    std::vector<Rational> slopes(n + 1);
+    return try_for_each(std::views::iota(1UZ, n), [&](std::size_t i) {
+        const std::size_t before = i - 1;
+        return pchip_interior_slope(h[before], h[i], delta[before], delta[i]).transform(assign_to(slopes[i]));
+    }).and_then([&] {
+        return pchip_endpoint_slope(h[0], h[1], delta[0], delta[1]).transform(assign_to(slopes.front()));
+    }).and_then([&] {
+        const std::size_t last = n - 1;
+        const std::size_t before = n - 2;
+        return pchip_endpoint_slope(h[last], h[before], delta[last], delta[before]).transform(assign_to(slopes.back()));
+    }).transform([&] { return std::move(slopes); });
 }
 
 }  // namespace
@@ -1076,80 +797,7 @@ auto HermiteSpline::pchip(std::span<const Rational> xs, std::span<const Rational
     if (xs.size() != ys.size() || xs.size() < 2) {
         return make_error<HermiteSpline>(MathError::domain_error);
     }
-    auto inc = strictly_increasing(xs);
-    if (!inc) {
-        return make_error<HermiteSpline>(inc.error());
-    }
-    if (!*inc) {
-        return make_error<HermiteSpline>(MathError::domain_error);
-    }
-    auto h = spacings(xs);
-    if (!h) {
-        return make_error<HermiteSpline>(h.error());
-    }
-    auto delta = secants(ys, *h);
-    if (!delta) {
-        return make_error<HermiteSpline>(delta.error());
-    }
-    const std::size_t n = xs.size() - 1;  // intervals
-    std::vector<Rational> slopes(xs.size());
-
-    if (n == 1) {
-        // Two points: the unique monotone choice is the linear slope at both ends.
-        slopes[0] = (*delta)[0];
-        slopes[1] = (*delta)[0];
-    } else {
-        // Interior slopes.
-        for (std::size_t i = 1; i < n; ++i) {
-            auto d = pchip_interior_slope((*h)[i - 1], (*h)[i], (*delta)[i - 1], (*delta)[i]);
-            if (!d) {
-                return make_error<HermiteSpline>(d.error());
-            }
-            slopes[i] = *d;
-        }
-        // Left endpoint: non-centered three-point slope, then shape-limited.
-        // d0 = ((2h_0 + h_1) delta_0 - h_0 delta_1) / (h_0 + h_1).
-        {
-            auto twoh0 = (*h)[0].multiply(ri(2));
-            auto a = twoh0 ? twoh0->add((*h)[1]) : make_error<Rational>(twoh0.error());
-            auto term1 = a ? a->multiply((*delta)[0]) : make_error<Rational>(a.error());
-            auto term2 = (*h)[0].multiply((*delta)[1]);
-            auto numer = (term1 && term2) ? term1->subtract(*term2)
-                                          : make_error<Rational>(MathError::overflow);
-            auto den = (*h)[0].add((*h)[1]);
-            auto d0 = (numer && den) ? numer->divide(*den) : make_error<Rational>(MathError::overflow);
-            if (!d0) {
-                return make_error<HermiteSpline>(d0.error());
-            }
-            auto lim = limit_endpoint(*d0, (*delta)[0], (*delta)[1]);
-            if (!lim) {
-                return make_error<HermiteSpline>(lim.error());
-            }
-            slopes[0] = *lim;
-        }
-        // Right endpoint: mirror formula.
-        // dn = ((2h_{n-1} + h_{n-2}) delta_{n-1} - h_{n-1} delta_{n-2}) / (h_{n-1} + h_{n-2}).
-        {
-            auto twohn = (*h)[n - 1].multiply(ri(2));
-            auto a = twohn ? twohn->add((*h)[n - 2]) : make_error<Rational>(twohn.error());
-            auto term1 = a ? a->multiply((*delta)[n - 1]) : make_error<Rational>(a.error());
-            auto term2 = (*h)[n - 1].multiply((*delta)[n - 2]);
-            auto numer = (term1 && term2) ? term1->subtract(*term2)
-                                          : make_error<Rational>(MathError::overflow);
-            auto den = (*h)[n - 1].add((*h)[n - 2]);
-            auto dn = (numer && den) ? numer->divide(*den) : make_error<Rational>(MathError::overflow);
-            if (!dn) {
-                return make_error<HermiteSpline>(dn.error());
-            }
-            auto lim = limit_endpoint(*dn, (*delta)[n - 1], (*delta)[n - 2]);
-            if (!lim) {
-                return make_error<HermiteSpline>(lim.error());
-            }
-            slopes[n] = *lim;
-        }
-    }
-
-    return from_slopes(xs, ys, slopes);
+    return intervals_of(xs, ys).and_then(pchip_slopes).and_then([&](const std::vector<Rational>& slopes) { return from_slopes(xs, ys, slopes); });
 }
 
 auto HermiteSpline::evaluate(const Rational& x) const -> Result<Rational> {
@@ -1157,6 +805,27 @@ auto HermiteSpline::evaluate(const Rational& x) const -> Result<Rational> {
 }
 
 // --- BezierCurve ------------------------------------------------------------
+
+namespace {
+
+// Step r of de Casteljau's algorithm: b_i <- (1 - t) b_i + t b_{i+1} for the i with i + r < size.
+[[nodiscard]] auto de_casteljau_step(std::vector<Rational>& b, std::size_t r, const Rational& t) -> Result<void> {
+    return try_for_each(std::views::iota(0UZ, b.size() - r), [&](std::size_t i) { return lerp(b[i], b[i + 1], t).transform(assign_to(b[i])); });
+}
+
+// 1, x, ..., x^n and the same for y. The two are independent, and the processor computes them
+// side by side when they alternate.
+using Powers = std::array<std::vector<Rational>, 2>;
+[[nodiscard]] auto powers_of(const Rational& x, const Rational& y, std::size_t n) -> Result<Powers> {
+    std::vector<Rational> xs(n + 1, rat_one());
+    std::vector<Rational> ys(n + 1, rat_one());
+    return try_for_each(std::views::iota(1UZ, n + 1), [&](std::size_t i) {
+        const std::size_t before = i - 1;
+        return xs[before].multiply(x).transform(assign_to(xs[i])).and_then([&] { return ys[before].multiply(y).transform(assign_to(ys[i])); });
+    }).transform([&] { return Powers{std::move(xs), std::move(ys)}; });
+}
+
+}  // namespace
 
 auto BezierCurve::make(std::vector<Rational> control_points) -> Result<BezierCurve> {
     if (control_points.empty()) {
@@ -1166,74 +835,24 @@ auto BezierCurve::make(std::vector<Rational> control_points) -> Result<BezierCur
 }
 
 auto BezierCurve::evaluate(const Rational& t) const -> Result<Rational> {
-    auto lo = rat_cmp(t, rat_zero());
-    auto hi = rat_cmp(t, rat_one());
-    if (!lo || !hi) {
-        return make_error<Rational>(lo ? hi.error() : lo.error());
-    }
-    if (*lo < 0 || *hi > 0) {
-        return make_error<Rational>(MathError::domain_error);
-    }
     std::vector<Rational> b(control_.begin(), control_.end());
-    for (std::size_t r = 1; r < b.size(); ++r) {
-        for (std::size_t i = 0; i + r < b.size(); ++i) {
-            auto v = lerp(b[i], b[i + 1], t);
-            if (!v) {
-                return make_error<Rational>(v.error());
-            }
-            b[i] = *v;
-        }
-    }
-    return b[0];
+    return require_between(t, rat_zero(), rat_one())
+        .and_then([&] { return try_for_each(std::views::iota(1UZ, b.size()), [&](std::size_t r) { return de_casteljau_step(b, r, t); }); })
+        .transform([&] { return b.front(); });
 }
 
 auto BezierCurve::evaluate_bernstein(const Rational& t) const -> Result<Rational> {
-    auto lo = rat_cmp(t, rat_zero());
-    auto hi = rat_cmp(t, rat_one());
-    if (!lo || !hi) {
-        return make_error<Rational>(lo ? hi.error() : lo.error());
-    }
-    if (*lo < 0 || *hi > 0) {
-        return make_error<Rational>(MathError::domain_error);
-    }
     const std::size_t n = degree();
-    auto omt = rat_one().subtract(t);
-    if (!omt) {
-        return make_error<Rational>(omt.error());
-    }
-    // Precompute t^i and (1-t)^j.
-    std::vector<Rational> tp(n + 1);
-    std::vector<Rational> op(n + 1);
-    tp[0] = rat_one();
-    op[0] = rat_one();
-    for (std::size_t i = 1; i <= n; ++i) {
-        auto a = tp[i - 1].multiply(t);
-        auto c = op[i - 1].multiply(*omt);
-        if (!a || !c) {
-            return make_error<Rational>(a ? c.error() : a.error());
-        }
-        tp[i] = *a;
-        op[i] = *c;
-    }
-    Rational acc{};
-    for (std::size_t i = 0; i <= n; ++i) {
-        auto cni = binomial(n, i);
-        if (!cni) {
-            return make_error<Rational>(cni.error());
-        }
-        auto term = cni->multiply(tp[i]);
-        auto term2 = term ? term->multiply(op[n - i]) : make_error<Rational>(term.error());
-        auto term3 = term2 ? term2->multiply(control_[i]) : make_error<Rational>(term2.error());
-        if (!term3) {
-            return make_error<Rational>(term3.error());
-        }
-        auto s = acc.add(*term3);
-        if (!s) {
-            return make_error<Rational>(s.error());
-        }
-        acc = *s;
-    }
-    return acc;
+    const auto sum = [&](const Powers& powers) {
+        const auto& [tp, op] = powers;
+        return try_fold(std::views::iota(0UZ, n + 1), rat_zero(), [&](const Rational& acc, std::size_t i) {
+            return acc + binomial(n, i) * tp[i] * op[n - i] * control_[i];
+        });
+    };
+    return require_between(t, rat_zero(), rat_one())
+        .and_then([&] { return rat_one().subtract(t); })
+        .and_then([&](const Rational& omt) { return powers_of(t, omt, n); })
+        .and_then(sum);
 }
 
 auto BezierCurve::elevate() const -> Result<BezierCurve> {
@@ -1241,64 +860,24 @@ auto BezierCurve::elevate() const -> Result<BezierCurve> {
     std::vector<Rational> out(n + 2);
     out[0] = control_[0];
     out[n + 1] = control_[n];
-    for (std::size_t i = 1; i <= n; ++i) {
+    return try_for_each(std::views::iota(1UZ, n + 1), [&](std::size_t i) {
         // out[i] = (i/(n+1)) b[i-1] + (1 - i/(n+1)) b[i].
-        auto frac = ri(static_cast<std::int64_t>(i)).divide(ri(static_cast<std::int64_t>(n + 1)));
-        if (!frac) {
-            return make_error<BezierCurve>(frac.error());
-        }
-        auto omf = rat_one().subtract(*frac);
-        auto left = omf ? frac->multiply(control_[i - 1]) : make_error<Rational>(omf.error());
-        auto right = omf ? omf->multiply(control_[i]) : make_error<Rational>(omf.error());
-        auto v = (left && right) ? left->add(*right) : make_error<Rational>(MathError::overflow);
-        if (!v) {
-            return make_error<BezierCurve>(v.error());
-        }
-        out[i] = *v;
-    }
-    return BezierCurve{std::move(out)};
+        return ri(static_cast<std::int64_t>(i)).divide(ri(static_cast<std::int64_t>(n + 1))).and_then([&](const Rational& frac) {
+            return (frac.multiply(control_[i - 1]) + rat_one().subtract(frac) * control_[i]).transform(assign_to(out[i]));
+        });
+    }).transform([&] { return BezierCurve{std::move(out)}; });
 }
 
 auto BezierCurve::to_power_basis() const -> Result<RationalPoly> {
     const std::size_t n = degree();
-    std::vector<Rational> coeffs(n + 1, rat_zero());
-    for (std::size_t j = 0; j <= n; ++j) {
+    return try_transform(std::views::iota(0UZ, n + 1), [&](std::size_t j) {
         // c_j = C(n,j) * sum_{i=0}^{j} (-1)^{j-i} C(j,i) b_i.
-        Rational inner{};
-        for (std::size_t i = 0; i <= j; ++i) {
-            auto cji = binomial(j, i);
-            if (!cji) {
-                return make_error<RationalPoly>(cji.error());
-            }
-            auto term = cji->multiply(control_[i]);
-            if (!term) {
-                return make_error<RationalPoly>(term.error());
-            }
-            Rational signed_term = *term;
-            if (((j - i) & 1U) != 0U) {
-                auto neg = term->negate();
-                if (!neg) {
-                    return make_error<RationalPoly>(neg.error());
-                }
-                signed_term = *neg;
-            }
-            auto s = inner.add(signed_term);
-            if (!s) {
-                return make_error<RationalPoly>(s.error());
-            }
-            inner = *s;
-        }
-        auto cnj = binomial(n, j);
-        if (!cnj) {
-            return make_error<RationalPoly>(cnj.error());
-        }
-        auto cj = cnj->multiply(inner);
-        if (!cj) {
-            return make_error<RationalPoly>(cj.error());
-        }
-        coeffs[j] = *cj;
-    }
-    return RationalPoly::from_coeffs(std::move(coeffs));
+        const auto inner = try_fold(std::views::iota(0UZ, j + 1), rat_zero(), [&](const Rational& sum, std::size_t i) {
+            const auto term = binomial(j, i) * control_[i];
+            return sum + ((j - i) % 2 != 0 ? -term : term);
+        });
+        return inner.and_then([&](const Rational& sum) { return binomial(n, j) * sum; });
+    }).transform([](std::vector<Rational> coeffs) { return RationalPoly::from_coeffs(std::move(coeffs)); });
 }
 
 auto BezierCurve::from_power_basis(const RationalPoly& p, std::size_t degree)
@@ -1307,76 +886,39 @@ auto BezierCurve::from_power_basis(const RationalPoly& p, std::size_t degree)
         return make_error<BezierCurve>(MathError::domain_error);
     }
     const std::size_t n = degree;
-    std::vector<Rational> b(n + 1, rat_zero());
-    for (std::size_t i = 0; i <= n; ++i) {
-        // b_i = sum_{j=0}^{i} (C(i,j)/C(n,j)) c_j.
-        Rational bi{};
-        for (std::size_t j = 0; j <= i; ++j) {
-            auto cij = binomial(i, j);
-            auto cnj = binomial(n, j);
-            if (!cij || !cnj) {
-                return make_error<BezierCurve>(cij ? cnj.error() : cij.error());
-            }
-            auto ratio = cij->divide(*cnj);  // C(n,j) != 0 for j <= n
-            auto term = ratio ? ratio->multiply(p.coefficient(j))
-                              : make_error<Rational>(ratio.error());
-            auto s = term ? bi.add(*term) : make_error<Rational>(term.error());
-            if (!s) {
-                return make_error<BezierCurve>(s.error());
-            }
-            bi = *s;
-        }
-        b[i] = bi;
-    }
-    return BezierCurve{std::move(b)};
+    return try_transform(std::views::iota(0UZ, n + 1), [&](std::size_t i) {
+        // b_i = sum_{j=0}^{i} (C(i,j)/C(n,j)) c_j; C(n,j) != 0 for j <= n.
+        return try_fold(std::views::iota(0UZ, i + 1), rat_zero(),
+                        [&](const Rational& sum, std::size_t j) { return sum + binomial(i, j) / binomial(n, j) * p.coefficient(j); });
+    }).transform([](std::vector<Rational> b) { return BezierCurve{std::move(b)}; });
 }
 
 auto bezier_subdivide(const BezierCurve& curve, const Rational& t) -> Result<BezierSplit> {
-    auto lo = rat_cmp(t, rat_zero());
-    auto hi = rat_cmp(t, rat_one());
-    if (!lo || !hi) {
-        return make_error<BezierSplit>(lo ? hi.error() : lo.error());
-    }
-    if (*lo < 0 || *hi > 0) {
-        return make_error<BezierSplit>(MathError::domain_error);
-    }
     const std::span<const Rational> cp = curve.control_points();
     const std::size_t n = cp.size() - 1;
     std::vector<Rational> work(cp.begin(), cp.end());
     std::vector<Rational> left(n + 1);
-    std::vector<Rational> right(n + 1);
-    left[0] = work[0];
-    right[0] = work[n];
-    for (std::size_t r = 1; r <= n; ++r) {
-        for (std::size_t i = 0; i + r <= n; ++i) {
-            auto v = lerp(work[i], work[i + 1], t);
-            if (!v) {
-                return make_error<BezierSplit>(v.error());
-            }
-            work[i] = *v;
-        }
-        left[r] = work[0];
-        right[r] = work[n - r];
-    }
-    // Right control points run from the apex back to the original endpoint.
-    std::vector<Rational> right_ordered(n + 1);
-    for (std::size_t r = 0; r <= n; ++r) {
-        right_ordered[r] = right[n - r];
-    }
-    auto lc = BezierCurve::make(std::move(left));
-    auto rc = BezierCurve::make(std::move(right_ordered));
-    if (!lc || !rc) {
-        return make_error<BezierSplit>(MathError::domain_error);
-    }
-    return BezierSplit{.left = std::move(*lc), .right = std::move(*rc)};
+    std::vector<Rational> right(n + 1);  // from the apex back to the original endpoint
+    left.front() = work.front();
+    right.back() = work.back();
+    return require_between(t, rat_zero(), rat_one())
+        .and_then([&] {
+            return try_for_each(std::views::iota(1UZ, n + 1), [&](std::size_t r) {
+                return de_casteljau_step(work, r, t).transform([&] {
+                    const std::size_t rest = n - r;
+                    left[r] = work.front();
+                    right[rest] = work[rest];
+                });
+            });
+        })
+        .and_then([&] { return zip_results(BezierCurve::make(std::move(left)), BezierCurve::make(std::move(right))); })
+        .transform(unpacked([](BezierCurve l, BezierCurve r) { return BezierSplit{.left = std::move(l), .right = std::move(r)}; }));
 }
 
 // --- BezierCurve2 -----------------------------------------------------------
 
 auto BezierCurve2::make(const std::vector<Point2>& control_points) -> Result<BezierCurve2> {
-    if (control_points.empty()) {
-        return make_error<BezierCurve2>(MathError::domain_error);
-    }
+    // An empty list has no curve in either coordinate: domain_error.
     std::vector<Rational> xs;
     std::vector<Rational> ys;
     xs.reserve(control_points.size());
@@ -1385,12 +927,8 @@ auto BezierCurve2::make(const std::vector<Point2>& control_points) -> Result<Bez
         xs.push_back(p.x);
         ys.push_back(p.y);
     }
-    auto cx = BezierCurve::make(std::move(xs));
-    auto cy = BezierCurve::make(std::move(ys));
-    if (!cx || !cy) {
-        return make_error<BezierCurve2>(MathError::domain_error);
-    }
-    return BezierCurve2{std::move(*cx), std::move(*cy)};
+    return zip_results(BezierCurve::make(std::move(xs)), BezierCurve::make(std::move(ys)))
+        .transform(unpacked([](BezierCurve cx, BezierCurve cy) { return BezierCurve2{std::move(cx), std::move(cy)}; }));
 }
 
 auto BezierCurve2::control_points() const -> std::vector<Point2> {
@@ -1404,21 +942,14 @@ auto BezierCurve2::control_points() const -> std::vector<Point2> {
 }
 
 auto BezierCurve2::evaluate(const Rational& t) const -> Result<Point2> {
-    auto px = x_.evaluate(t);
-    auto py = y_.evaluate(t);
-    if (!px || !py) {
-        return make_error<Point2>(px ? py.error() : px.error());
-    }
-    return Point2{.x = *px, .y = *py};
+    return zip_results(x_.evaluate(t), y_.evaluate(t)).transform(unpacked([](const Rational& px, const Rational& py) {
+        return Point2{.x = px, .y = py};
+    }));
 }
 
 auto BezierCurve2::elevate() const -> Result<BezierCurve2> {
-    auto ex = x_.elevate();
-    auto ey = y_.elevate();
-    if (!ex || !ey) {
-        return make_error<BezierCurve2>(ex ? ey.error() : ex.error());
-    }
-    return BezierCurve2{std::move(*ex), std::move(*ey)};
+    return zip_results(x_.elevate(), y_.elevate())
+        .transform(unpacked([](BezierCurve ex, BezierCurve ey) { return BezierCurve2{std::move(ex), std::move(ey)}; }));
 }
 
 // --- B-spline Cox-de Boor ---------------------------------------------------
@@ -1429,6 +960,44 @@ namespace {
 // exact over Q. U is the full knot vector (indices 0..m), p the degree, i the basis index
 // (0..m-p-1). Divisions with a zero denominator correspond to zero basis contributions and
 // are skipped (the 0/0 := 0 convention), so no division_by_zero can escape.
+// The Cox-de Boor table for N_{i,p}(u) at a u inside the support [U_i, U_{i+p+1}).
+[[nodiscard]] auto cox_de_boor(std::span<const Rational> U, std::size_t p, std::size_t i, const Rational& u) -> Result<Rational> {
+    const auto knots = U.subspan(i, p + 2);
+    // Zeroth-degree functions over the p+1 relevant spans.
+    const auto indicator = [&](std::size_t j) {
+        return zip_results(rat_cmp(u, knots[j]), rat_cmp(u, knots[j + 1])).transform(unpacked([](int from_left, int from_right) {
+            return from_left >= 0 && from_right < 0 ? rat_one() : rat_zero();
+        }));
+    };
+    return try_transform(std::views::iota(0UZ, p + 1), indicator).and_then([&](std::vector<Rational> N) {
+        // N_{j,k} from N_{j,k-1} and N_{j+1,k-1}; `saved` is the part of the first, which was
+        // computed along with the entry before. Returns the part for the next entry.
+        const auto entry = [&](const Rational& saved, std::size_t j, std::size_t k) -> Result<Rational> {
+            const std::size_t next = j + 1;
+            if (N[next].is_zero()) {
+                N[j] = saved;
+                return rat_zero();
+            }
+            const Rational& u_left = knots[next];
+            const Rational& u_right = knots[next + k];
+            return (N[next] / u_right.subtract(u_left)).and_then([&](const Rational& temp) {  // the divisor is not 0 when N[j+1] != 0
+                return (saved + u_right.subtract(u) * temp).transform(assign_to(N[j])).and_then([&] { return u.subtract(u_left) * temp; });
+            });
+        };
+        // Triangular table up to degree p.
+        return try_for_each(std::views::iota(1UZ, p + 1), [&](std::size_t k) {
+            // N[0] != 0 => nonempty span, so the divisor is not 0.
+            const auto first = N[0].is_zero() ? Result<Rational>{rat_zero()}
+                                              : u.subtract(knots[0]) * N[0] / knots[k].subtract(knots[0]);
+            return first
+                .and_then([&](const Rational& start) {
+                    return try_fold(std::views::iota(0UZ, p - k + 1), start, [&](const Rational& saved, std::size_t j) { return entry(saved, j, k); });
+                })
+                .transform([](const Rational&) {});
+        }).transform([&] { return N[0]; });
+    });
+}
+
 [[nodiscard]] auto one_basis(std::span<const Rational> U, std::size_t p, std::size_t i,
                              const Rational& u) -> Result<Rational> {
     const std::size_t m = U.size() - 1;
@@ -1446,85 +1015,27 @@ namespace {
         return rat_one();
     }
     // Local support: N_{i,p}(u) = 0 outside [U_i, U_{i+p+1}).
-    auto c1 = rat_cmp(u, U[i]);
-    auto c2 = rat_cmp(u, U[i + p + 1]);
-    if (!c1 || !c2) {
-        return make_error<Rational>(c1 ? c2.error() : c1.error());
-    }
-    if (*c1 < 0 || *c2 >= 0) {
-        return rat_zero();
-    }
-    // Zeroth-degree functions over the p+1 relevant spans.
-    std::vector<Rational> N(p + 1);
-    for (std::size_t j = 0; j <= p; ++j) {
-        auto a = rat_cmp(u, U[i + j]);
-        auto b = rat_cmp(u, U[i + j + 1]);
-        if (!a || !b) {
-            return make_error<Rational>(a ? b.error() : a.error());
-        }
-        N[j] = (*a >= 0 && *b < 0) ? rat_one() : rat_zero();
-    }
-    // Triangular table up to degree p.
-    for (std::size_t k = 1; k <= p; ++k) {
-        Rational saved = rat_zero();
-        if (!N[0].is_zero()) {
-            auto den = U[i + k].subtract(U[i]);  // nonzero: N[0] != 0 => nonempty span
-            auto unum = u.subtract(U[i]);
-            auto prod = (unum && den) ? unum->multiply(N[0]) : make_error<Rational>(MathError::overflow);
-            auto s = (prod && den) ? prod->divide(*den) : make_error<Rational>(MathError::overflow);
-            if (!s) {
-                return make_error<Rational>(s.error());
-            }
-            saved = *s;
-        }
-        for (std::size_t j = 0; j + k <= p; ++j) {
-            const Rational& u_left = U[i + j + 1];
-            const Rational& u_right = U[i + j + k + 1];
-            if (N[j + 1].is_zero()) {
-                N[j] = saved;
-                saved = rat_zero();
-            } else {
-                auto den = u_right.subtract(u_left);  // nonzero when N[j+1] != 0
-                auto temp = den ? N[j + 1].divide(*den) : make_error<Rational>(den.error());
-                auto ru = u_right.subtract(u);
-                auto addend = (temp && ru) ? ru->multiply(*temp) : make_error<Rational>(MathError::overflow);
-                auto nj = addend ? saved.add(*addend) : make_error<Rational>(addend.error());
-                auto ul = u.subtract(u_left);
-                auto sv = (temp && ul) ? ul->multiply(*temp) : make_error<Rational>(MathError::overflow);
-                if (!nj || !sv) {
-                    return make_error<Rational>(MathError::overflow);
-                }
-                N[j] = *nj;
-                saved = *sv;
-            }
-        }
-    }
-    return N[0];
+    return zip_results(rat_cmp(u, U[i]), rat_cmp(u, U[i + p + 1])).and_then(unpacked([&](int from_start, int from_end) {
+        return from_start < 0 || from_end >= 0 ? Result<Rational>{rat_zero()} : cox_de_boor(U, p, i, u);
+    }));
 }
 
 }  // namespace
 
 auto BSpline::make(std::vector<Rational> knots, std::vector<Rational> control_points,
                    std::size_t degree) -> Result<BSpline> {
-    if (degree < 1 || control_points.empty()) {
+    // U.size() == P.size() + p + 1; the first test keeps the sum from wrapping around.
+    if (degree < 1 || control_points.empty() || degree >= knots.size() ||
+        knots.size() != control_points.size() + degree + 1) {
         return make_error<BSpline>(MathError::domain_error);
     }
-    // U.size() == P.size() + p + 1.
-    if (knots.size() != control_points.size() + degree + 1) {
-        return make_error<BSpline>(MathError::domain_error);
-    }
-    auto nd = non_decreasing(knots);
-    if (!nd) {
-        return make_error<BSpline>(nd.error());
-    }
-    if (!*nd) {
-        return make_error<BSpline>(MathError::domain_error);
-    }
-    BSpline out;
-    out.knots_ = std::move(knots);
-    out.control_ = std::move(control_points);
-    out.degree_ = degree;
-    return out;
+    return require_increasing(knots, true).transform([&] {
+        BSpline out;
+        out.knots_ = std::move(knots);
+        out.control_ = std::move(control_points);
+        out.degree_ = degree;
+        return out;
+    });
 }
 
 auto BSpline::basis_function(std::size_t i, const Rational& u) const -> Result<Rational> {
@@ -1536,94 +1047,46 @@ auto BSpline::basis_function(std::size_t i, const Rational& u) const -> Result<R
 
 auto BSpline::evaluate(const Rational& u) const -> Result<Rational> {
     // Domain check: u in [U_p, U_{m-p}].
-    auto lo = rat_cmp(u, domain_min());
-    auto hi = rat_cmp(u, domain_max());
-    if (!lo || !hi) {
-        return make_error<Rational>(lo ? hi.error() : lo.error());
-    }
-    if (*lo < 0 || *hi > 0) {
-        return make_error<Rational>(MathError::domain_error);
-    }
-    Rational acc{};
-    for (std::size_t i = 0; i < control_.size(); ++i) {
-        auto ni = one_basis(knots_, degree_, i, u);
-        if (!ni) {
-            return make_error<Rational>(ni.error());
-        }
-        auto term = ni->multiply(control_[i]);
-        if (!term) {
-            return make_error<Rational>(term.error());
-        }
-        auto s = acc.add(*term);
-        if (!s) {
-            return make_error<Rational>(s.error());
-        }
-        acc = *s;
-    }
-    return acc;
+    return require_between(u, domain_min(), domain_max()).and_then([&] {
+        return try_fold(std::views::iota(0UZ, control_.size()), rat_zero(), [&](const Rational& acc, std::size_t i) {
+            return acc + one_basis(knots_, degree_, i, u) * control_[i];
+        });
+    });
 }
 
 // --- NURBS ------------------------------------------------------------------
 
 auto NurbsCurve::make(std::vector<Rational> knots, std::vector<Rational> control_points,
                       std::vector<Rational> weights, std::size_t degree) -> Result<NurbsCurve> {
-    if (weights.size() != control_points.size()) {
+    // A zero weight is ill-posed.
+    if (weights.size() != control_points.size() || std::ranges::any_of(weights, &Rational::is_zero)) {
         return make_error<NurbsCurve>(MathError::domain_error);
     }
-    for (const Rational& w : weights) {
-        if (w.is_zero()) {
-            return make_error<NurbsCurve>(MathError::domain_error);  // zero weight ill-posed
-        }
-    }
-    auto s = BSpline::make(std::move(knots), std::move(control_points), degree);
-    if (!s) {
-        return make_error<NurbsCurve>(s.error());
-    }
-    return NurbsCurve{std::move(*s), std::move(weights)};
+    return BSpline::make(std::move(knots), std::move(control_points), degree).transform([&](BSpline s) {
+        return NurbsCurve{std::move(s), std::move(weights)};
+    });
 }
 
 auto NurbsCurve::evaluate(const Rational& u) const -> Result<Rational> {
     const std::span<const Rational> cp = spline_.control_points();
     const std::span<const Rational> kn = spline_.knots();
+    struct Sums {
+        Rational denom;  // of w_i N_i
+        Rational numer;  // of w_i N_i P_i
+    };
+    const auto add = [&](const Sums& sums, std::size_t i) {
+        return (weights_[i] * one_basis(kn, spline_.degree(), i, u)).and_then([&](const Rational& wn) {
+            return zip_results(sums.denom.add(wn), sums.numer + wn.multiply(cp[i])).transform(unpacked([](const Rational& denom, const Rational& numer) {
+                return Sums{denom, numer};
+            }));
+        });
+    };
     // Domain check via the underlying B-spline domain.
-    auto lo = rat_cmp(u, spline_.domain_min());
-    auto hi = rat_cmp(u, spline_.domain_max());
-    if (!lo || !hi) {
-        return make_error<Rational>(lo ? hi.error() : lo.error());
-    }
-    if (*lo < 0 || *hi > 0) {
-        return make_error<Rational>(MathError::domain_error);
-    }
-    Rational numer{};
-    Rational denom{};
-    for (std::size_t i = 0; i < cp.size(); ++i) {
-        auto ni = one_basis(kn, spline_.degree(), i, u);
-        if (!ni) {
-            return make_error<Rational>(ni.error());
-        }
-        auto wn = weights_[i].multiply(*ni);  // w_i N_i
-        if (!wn) {
-            return make_error<Rational>(wn.error());
-        }
-        auto dsum = denom.add(*wn);
-        if (!dsum) {
-            return make_error<Rational>(dsum.error());
-        }
-        denom = *dsum;
-        auto wnp = wn->multiply(cp[i]);  // w_i N_i P_i
-        if (!wnp) {
-            return make_error<Rational>(wnp.error());
-        }
-        auto nsum = numer.add(*wnp);
-        if (!nsum) {
-            return make_error<Rational>(nsum.error());
-        }
-        numer = *nsum;
-    }
-    if (denom.is_zero()) {
-        return make_error<Rational>(MathError::domain_error);
-    }
-    return numer.divide(denom);
+    return require_between(u, spline_.domain_min(), spline_.domain_max())
+        .and_then([&] { return try_fold(std::views::iota(0UZ, cp.size()), Sums{}, add); })
+        .and_then([](const Sums& sums) {
+            return sums.denom.is_zero() ? make_error<Rational>(MathError::domain_error) : sums.numer.divide(sums.denom);
+        });
 }
 
 }  // namespace nimblecas
