@@ -116,13 +116,13 @@ in two's-complement representation, ensuring exact round-tripping of all values 
 [[nodiscard]] auto register_ops(TaskRegistry& reg) -> Result<void>;
 ```
 
-| Function | Role |
-| :--- | :--- |
-| `encode_csp` | Serialises a `WireCsp` problem with magic header `0x4e43535f43535031ULL` (`NCS_CSP1`). Validates the problem structure before encoding. |
-| `decode_csp` | Deserialises a `WireCsp` problem. Validates magic header, bounds checks lengths against payload size, and validates problem integrity. Truncated or corrupt inputs, and bytes after the last field, return `MathError::syntax_error`. |
-| `encode_solution` | Serialises an optional assignment (`std::nullopt` or concrete values) with magic header `0x4e43535f434f4c31ULL` (`NCS_COL1`). |
-| `decode_solution` | Deserialises an optional assignment. Rejects malformed, truncated or over-long payloads with `MathError::syntax_error`. |
-| `register_ops` | Registers both `solve_op_id` and `count_op_id` task handlers into a `TaskRegistry`. Must be invoked on both the coordinator and every remote worker node. |
+| Function | Role | Error conditions |
+| :--- | :--- | :--- |
+| `encode_csp` | Serialises a `WireCsp` problem with magic header `0x4e43535f43535031ULL` (`NCS_CSP1`). Validates the problem structure before encoding. | `domain_error` or `overflow` from `validate(w)`. |
+| `decode_csp` | Deserialises a `WireCsp` problem. Validates magic header, bounds checks lengths against payload size, and validates problem integrity. | `MathError::syntax_error` for a bad magic header, truncated or corrupt input, bytes after the last field, or a decoded problem that fails `validate`. |
+| `encode_solution` | Serialises an optional assignment (`std::nullopt` or concrete values) with magic header `0x4e43535f434f4c31ULL` (`NCS_COL1`). | Never fails. |
+| `decode_solution` | Deserialises an optional assignment. Rejects malformed, truncated or over-long payloads. | `MathError::syntax_error`. |
+| `register_ops` | Registers both `solve_op_id` and `count_op_id` task handlers into a `TaskRegistry`. Must be invoked on both the coordinator and every remote worker node. | The error of `TaskRegistry::register_op`: `domain_error` for an invalid or already registered op id. |
 
 ## Task graph construction
 
@@ -164,11 +164,11 @@ sub-problem payload and executes independently with no inter-task dependencies.
 | Condition | Error |
 | :--- | :--- |
 | `fixed_vars == 0` or `fixed_vars > w.domains.size()` (`build_*_graph`, `solve_distributed`, `count_distributed`) | `MathError::domain_error` |
-| Malformed `WireCsp` (empty variable set, empty initial domain, out-of-range scope, duplicate scope variable, arity mismatch, ragged table) | `MathError::domain_error` |
+| Malformed `WireCsp` (empty variable set, empty initial domain, out-of-range scope, duplicate scope variable, arity mismatch, ragged table) in the solve and count entry points | `MathError::domain_error` (`decode_csp` returns `syntax_error` instead) |
 | Linear constraint weighted sum or right-hand side comparison could overflow `std::int64_t` (from `validate(w)`) | `MathError::overflow` |
 | Prefix sub-problem count exceeds `max_prefix_tasks` ($65{,}536$) or `std::uint64_t` | `MathError::overflow` |
 | Summed solution count across shards exceeds `std::numeric_limits<std::uint64_t>::max()` (`count_distributed`) | `MathError::overflow` |
-| Payload magic mismatch, truncated buffer, or corrupt length framing (`decode_csp`, `decode_solution`) | `MathError::syntax_error` |
+| Payload magic mismatch, truncated buffer, corrupt length framing, or a decoded problem that fails `validate` (`decode_csp`, `decode_solution`) | `MathError::syntax_error` |
 | Returned assignment violates domain bounds or constraints of original `WireCsp` (`solve_distributed`) | `MathError::undefined_value` |
 
 An unsatisfiable problem is **not an error**:
@@ -176,6 +176,8 @@ An unsatisfiable problem is **not an error**:
 - `count_distributed` returns an engaged `Result` holding `CountResult{.count = 0, .exact = true}`.
 
 ## Worked examples
+
+### Unsatisfiable problems come back complete
 
 The check expects the 3-pigeon, 2-hole problem to give no solution from `solve_distributed`, and a distributed count of exactly `0`.
 
@@ -205,6 +207,98 @@ The check expects the 3-pigeon, 2-hole problem to give no solution from `solve_d
                       t.expect(!decode_csp(longer).has_value(), "one byte too many");
                   }
               })
+```
+
+### Exact distributed model counting (8-queens)
+
+The 8-queens problem has exactly 92 solutions. Partitioning over one variable yields 8 shards; partitioning over
+two variables yields 64 shards. Both decompositions sum to the exact total:
+
+```cpp
+import std;
+import nimblecas.core;
+import nimblecas.csp;
+import nimblecas.csp_dist;
+import nimblecas.taskdag;
+
+using namespace nimblecas;
+using namespace nimblecas::csp_dist;
+
+auto range_domain = [](std::int64_t k) {
+    std::vector<std::int64_t> d;
+    for (std::int64_t v = 0; v < k; ++v) d.push_back(v);
+    return d;
+};
+
+// Declarative 8-queens
+WireCsp queens_8;
+for (std::size_t i = 0; i < 8; ++i) {
+    queens_8.domains.push_back(range_domain(8));
+}
+std::vector<std::size_t> all_vars{0, 1, 2, 3, 4, 5, 6, 7};
+queens_8.constraints.push_back(WireConstraint{
+    .kind = ConstraintKind::all_different, .scope = std::move(all_vars), .params = {}});
+for (std::size_t i = 0; i < 8; ++i) {
+    for (std::size_t j = i + 1; j < 8; ++j) {
+        queens_8.constraints.push_back(WireConstraint{
+            .kind = ConstraintKind::abs_diff_ne,
+            .scope = {i, j},
+            .params = {static_cast<std::int64_t>(j - i)}});
+    }
+}
+
+auto par_exec = local_parallel_executor();
+
+// Exact count across 64 shards (fixed_vars = 2, per_shard_limit = 0 for uncapped)
+auto uncapped = count_distributed(queens_8, /*fixed_vars=*/2, /*per_shard_limit=*/0, *par_exec);
+if (uncapped) {
+    // uncapped->count == 92
+    // uncapped->exact == true (complete exact count)
+}
+
+// Capped count: limits each shard to at most 1 solution
+auto capped = count_distributed(queens_8, /*fixed_vars=*/1, /*per_shard_limit=*/1, *par_exec);
+if (capped) {
+    // capped->count <= 92
+    // capped->exact == false: honest lower bound, reporting limit hit
+}
+```
+
+### Distributed solving with SGEE
+
+Remote workers evaluate sub-problems by decoding payloads received over the broker. Operation handlers must
+be registered on both the coordinator and every worker:
+
+```cpp
+import nimblecas.core;
+import nimblecas.csp;
+import nimblecas.csp_dist;
+import nimblecas.taskdag;
+import nimblecas.taskdag_sgee;
+
+using namespace nimblecas;
+using namespace nimblecas::csp_dist;
+
+TaskRegistry reg;
+auto ok = register_ops(reg);
+
+SgeeExecutorConfig cfg;
+cfg.registry = reg;
+cfg.num_workers = 4;
+cfg.poll_interval_ms = 1;
+
+// Borrowed broker transport (driven here with in-process test fixtures)
+FakeBrokerPort port;
+InMemoryResultChannel results;
+SgeeDistributedExecutor sgee{cfg, port, results};
+
+// Queens instance solved across the SGEE executor
+// queens_6: the 6-queens WireCsp, built as wire_queens(6) in tests/csp_dist_tests.cpp.
+auto sol = solve_distributed(queens_6, /*fixed_vars=*/2, sgee);
+if (sol && sol->has_value()) {
+    // The returned assignment is identical to backtracking_search(as_csp(queens_6))
+    // and was verified against the uncollapsed queens_6 problem.
+}
 ```
 
 ## See also

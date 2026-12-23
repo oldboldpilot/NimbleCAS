@@ -127,6 +127,34 @@ Exact lines from the test `outright strategy: linear P&L, unbounded, breakeven =
 
 The test passes when a long outright of 2 contracts at 4500 with multiplier 50 gives +1000 at 4510 and −1000 at 4490, is unbounded both ways, and has breakeven 4500.
 
+The block below prices a forward, backs out a convenience yield and checks two strategies. Each comment gives the expected value.
+
+```cpp
+import nimblecas.core;
+import nimblecas.futures;
+using namespace nimblecas;
+using namespace nimblecas::futures;
+
+// Cost of carry: S=100, r=5%, T=1 -> F = 100·e^0.05 = 105.1271.
+const auto spec = FuturesSpec{}.with_spot(100).with_rate(0.05).with_expiry(1.0);
+forward_price(spec).value();                         // 105.12710964
+// A 2% dividend yield lowers the carry to 3%.
+forward_price(spec.with_dividend(0.02)).value();     // 103.04545340
+// Back out a convenience yield from a market price.
+implied_convenience_yield(spec, 103.04545340).value();   // ≈ 0.02
+
+// A calendar spread captures the convergence spread when net exposure is zero.
+const auto cal = calendar_spread("ESM", 4500, "ESU", 4520, 1.0, 50.0);
+cal.pnl_at(std::array{4510.0, 4525.0}).value();      // 250 (distinct settles)
+cal.profile().locked_pnl;                            // 1000 == (far − near)·mult
+
+// An outright is honestly unbounded, with breakeven at its entry.
+const auto lng = long_futures("ES", 4500, 2.0, 50.0);
+lng.pnl_at_uniform(4510.0);                          // 1000
+lng.profile().unbounded_profit;                      // true
+*lng.profile().breakeven;                            // 4500
+```
+
 ## See also
 
 - [`nimblecas.pricing`](pricing.md) — Black-76 options on these futures.

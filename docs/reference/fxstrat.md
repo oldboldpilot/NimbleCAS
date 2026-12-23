@@ -30,7 +30,7 @@ Depends on [`core`](core.md) and [`pricing`](pricing.md). Namespace `nimblecas::
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
-| `garman_kohlhagen` | `auto garman_kohlhagen(bool is_call, double spot, double strike, double rate_domestic, double rate_foreign, double vol, double time) -> Result<double>` | FX option price = Black-Scholes with `q := rate_foreign`. Non-physical spec → `domain_error`. |
+| `garman_kohlhagen` | `auto garman_kohlhagen(bool is_call, double spot, double strike, double rate_domestic, double rate_foreign, double vol, double time) -> Result<double>` | FX option price = Black-Scholes with `q := rate_foreign`. `spot` or `strike <= 0`, `time < 0`, `vol < 0` or a non-finite input → `domain_error`; an infinite price → `overflow`. |
 | `cip_forward` | `auto cip_forward(double spot, double rate_domestic, double rate_foreign, double time) -> Result<double>` | `S·e^{(r_d − r_f)·T}`. `spot <= 0`, `time < 0` or a non-finite input → `domain_error`; an infinite result → `overflow`. |
 | `forward_points` | `auto forward_points(double spot, double rate_domestic, double rate_foreign, double time) -> Result<double>` | CIP forward − spot. |
 | `covered_interest_arbitrage` | `auto covered_interest_arbitrage(double spot, double forward_market, double rate_domestic, double rate_foreign, double time) -> Result<double>` | `forward_market − CIP forward` (per unit foreign); non-zero beyond costs is an arbitrage. |
@@ -38,7 +38,7 @@ Depends on [`core`](core.md) and [`pricing`](pricing.md). Namespace `nimblecas::
 ## `CarryTrade`
 
 Fluent struct (borrow domestic / invest foreign). Fields: `notional`, `rate_borrow`,
-`rate_invest`, `spot_entry`, `time`; `with_notional`, `with_borrow`, `with_invest`, `with_spot` and `with_time` each return a copy with that field set.
+`rate_invest`, `spot_entry`, `time`; `with_*` builders (see the table).
 
 | Method | Behavior |
 | :--- | :--- |
@@ -51,12 +51,29 @@ Fluent struct (borrow domestic / invest foreign). Fields: `notional`, `rate_borr
 
 | Condition | Error |
 | :--- | :--- |
-| `garman_kohlhagen` with a non-physical spec | `MathError::domain_error` (from pricing) |
+| `garman_kohlhagen` with `spot` or `strike <= 0`, `time < 0`, `vol < 0` or a non-finite input | `MathError::domain_error` (from pricing) |
+| `garman_kohlhagen` with an infinite price | `MathError::overflow` (from pricing) |
 | `cip_forward` / `forward_points` / `covered_interest_arbitrage` with `spot <= 0`, `time < 0` or a non-finite input | `MathError::domain_error` |
 | `cip_forward` / `forward_points` / `covered_interest_arbitrage` with an infinite result | `MathError::overflow` |
 | `CarryTrade` methods (`carry_rate`, `pnl_at`, `breakeven_spot`, `with_*`) | None: they return plain values and never fail |
 
 ## Worked example
+
+Usage:
+
+```cpp
+import nimblecas.fxstrat;
+using namespace nimblecas::fxstrat;
+
+// EURUSD 1.10, r_dom 5%, r_for 2%, T=1.
+cip_forward(1.10, 0.05, 0.02, 1.0).value();        // 1.13350
+forward_points(1.10, 0.05, 0.02, 1.0).value();     // 0.03350
+
+const auto ct = CarryTrade{}.with_borrow(0.02).with_invest(0.05).with_spot(1.10).with_time(1.0);
+ct.carry_rate();          // 0.03
+ct.breakeven_spot();      // 1.06749  (== the CIP forward)
+ct.pnl_at(1.10);          // e^0.05 − e^0.02  (interest differential when FX is flat)
+```
 
 Exact lines from the test `carry trade: breakeven exit spot is the CIP forward` in `tests/fxstrat_tests.cpp`:
 
