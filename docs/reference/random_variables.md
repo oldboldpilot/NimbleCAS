@@ -66,7 +66,7 @@ gives the expected value of a polynomial whose coefficients may be symbols too.
 | `event_probability(x, event)` | the probability of a union of closed intervals |
 | `conditional_probability(x, event, condition)`, `conditional_expectation(x, g, condition)` | |
 | `total_mean_and_variance(y, mean, variance)` | mean and variance of X from those of X given Y |
-| `JointDensity` | a density of two variables on a rectangle: probabilities, expected values, marginal and conditional densities, correlation, mutual information |
+| `JointDensity` | a density of two variables on a rectangle: `probability`, `expectation`, `marginal_x`, `marginal_y`, `conditional_y(y, x)` (the density of Y given X = x, domain error where X has density 0), `conditional_expectation_y(g, x)`, `covariance`, correlation, mutual information |
 | `image_density`, `image_cdf`, `image_quantile` | the law of a strictly monotone function of X, given as a `MonotoneMap` |
 | `closed_combination(op, x, y)` | the family of X op Y, if it closes |
 | `combination_cdf`, `combination_survival`, `combination_density` | the law of X op Y for any two independent variables |
@@ -90,8 +90,8 @@ gives the expected value of a polynomial whose coefficients may be symbols too.
 
 ## Limits
 
-- The combination functions have an error of about 1e-10 relative to 1 for a probability, and to the
-  largest value for a density. A far tail usually keeps relative accuracy, but that is not promised.
+- The tests check the CDF and the survival function of a combination to 1e-9 absolute. No accuracy is
+  promised for the density.
 - `JointDensity` integrates over a rectangle. It checks that the total is 1, so a narrow peak that it
   cannot see is refused: give a breakpoint near it.
 - A product or a ratio with an atom at 0 times a continuous variable is `not_implemented`. A ratio by a variable with an atom at 0 is `domain_error`.

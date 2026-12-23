@@ -24,13 +24,13 @@ of the coefficients can show that, the adaptive functions do so. That test is a 
 ## Limits
 
 - `kMaxCollocationPoints`: 1000 points for one-dimensional matrices and bases.
-- Derivative order: at most 16 in `basis_values`, `series_value`, `interpolate` and `differentiation_matrix`.
-- `fourier_derivative_matrix` and `sinc_derivative_matrix`: the order of the sinc derivative is at most 8. `rational_chebyshev`: order at most 8.
+- Derivative order: at most 16 in `basis_values`, `differentiation_matrix`, `fourier_derivative_matrix` and `evaluate_solution`.
+- `sinc_derivative_matrix` and `rational_chebyshev`: derivative order at most 8.
 - `helmholtz_box`: 4 to 40 points per axis in 3 dimensions, and 4 to 200 in 2 dimensions.
 - `sphere_analysis` and `sphere_synthesis`: degree at most 100. `disk_analysis`: degree at most 60.
 - `spectral_elements`: degrees from 1 to 40 per element, and at most 2000 elements.
 - `phi_functions`: the series is used for |z| below 1.
-- `gegenbauer_reconstruct`: 0 < lambda <= 50.
+- `gegenbauer_reconstruct`: 0 < lambda <= 50 and m at most 100.
 - `jacobi_rule`: -1 < alpha, beta <= 50.
 - `apply_along_axis`: a total of at most 2^20 entries.
 

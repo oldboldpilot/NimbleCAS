@@ -100,7 +100,7 @@ A code given to `encode` or `decode` must be free of prefixes and have no empty 
 | `josephus_order(n, m)` | The order in which each m-th person leaves a circle of `n` people, numbered from 0 (1.3.2). Domain error for m = 0. Overflow above 2^26 people. |
 | `josephus_survivor(n, m)` | The last person to leave. Domain error for n = 0 or m = 0. Not converged after 2^26 steps, which needs a large `m`. |
 | `perfect_shuffle(cards, kind)` | The permutation of a perfect shuffle: entry i is the old place of the card now at place i. Domain error for an odd number of cards. |
-| `shuffle_order(cards, kind)` | The number of shuffles that restore the deck, in time O(cards). Domain error when the shuffle is refused for that deck size (5 cards with an in-shuffle, for example). |
+| `shuffle_order(cards, kind)` | The number of shuffles that restore the deck, in time O(cards). Domain error for an odd number of cards, so 5 cards with an in-shuffle is refused. Overflow above `kMostCards`. |
 | `shuffles_to_place(cards, place)` | The shuffles that bring the top card to `place` (Elmsley). Domain error unless `place` is below `cards`. |
 
 ### Cycle detection
