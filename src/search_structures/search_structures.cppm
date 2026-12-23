@@ -1950,7 +1950,8 @@ struct BloomPlan {
     auto operator==(const BloomPlan&) const -> bool = default;
 };
 // The smallest filter for `keys` keys whose bloom_error_rate is not above the given one, but for
-// rounding; for one key if there are none. domain_error unless 0 < rate < 1; overflow above 2^40 bits.
+// rounding; for one key if there are none. domain_error unless 0 < rate < 1; overflow above 2^40 bits, or
+// what std::size_t holds.
 [[nodiscard]] auto bloom_plan(std::size_t keys, double rate) -> Result<BloomPlan>;
 // The probability that a key never inserted is reported, with independent hash functions:
 // (1 - (1 - 1/bits)^(hashes keys))^hashes. It takes the bits as independent, and so is slightly
@@ -1969,7 +1970,7 @@ public:
         if (plan.bits == 0 || plan.hashes == 0) {
             return make_error<BloomFilter>(MathError::domain_error);
         }
-        return plan.bits > std::uint64_t{1} << 33 || plan.hashes > std::size_t{1} << 16
+        return plan.bits > std::uint64_t{1} << 33 || plan.bits > std::vector<bool>{}.max_size() || plan.hashes > std::size_t{1} << 16
                    ? make_error<BloomFilter>(MathError::overflow)
                    : Result<BloomFilter>{BloomFilter(plan)};
     }

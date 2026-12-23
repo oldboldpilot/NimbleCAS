@@ -98,7 +98,7 @@ auto main() -> int {
                   t.expect(krawtchouk(2, 4, 2, 2) == big(-2) && krawtchouk(3, 5, 2, 0) == big(40) && krawtchouk(2, 5, 0, 3) == big(1) && !krawtchouk(2, 4, 5, 1), "polynomials");
                   t.expect(dual_weights(2, std::vector<BigInt>{big(1), big(0), big(0), big(7), big(7), big(0), big(0), big(1)}).value().at(4) == big(7) && !dual_weights(2, std::vector<BigInt>{big(1), big(1), big(1)}) && !dual_weights(2, std::vector<BigInt>{}), "duals");
                   t.expect(ball_size(2, 23, 3) == big(2048) && ball_size(3, 2, 9) == big(9) && singleton_bound(8, 7, 5) == big(512) && plotkin_bound(2, 15, 8) == big(16) && !plotkin_bound(2, 16, 8) && gilbert_bound(2, 5, 3) == big(2), "bounds");
-                  t.expect(griesmer_bound(2, 12, 8) == 23U && griesmer_bound(2, 5, 16) == 31U && griesmer_bound(3, 6, 5) == 11U && !griesmer_bound(2, 0, 1) && griesmer_bound(2, std::numeric_limits<std::size_t>::max(), 1) == std::numeric_limits<std::uint64_t>::max() && !griesmer_bound(2, std::numeric_limits<std::size_t>::max(), 2), "lengths");
+                  t.expect(griesmer_bound(2, 12, 8) == 23U && griesmer_bound(2, 5, 16) == 31U && griesmer_bound(3, 6, 5) == 11U && !griesmer_bound(2, 0, 1) && griesmer_bound(2, std::numeric_limits<std::size_t>::max(), 1) == std::uint64_t{std::numeric_limits<std::size_t>::max()} && (sizeof(std::size_t) == 4 || !griesmer_bound(2, std::numeric_limits<std::size_t>::max(), 2)), "lengths");
                   t.expect(!ball_size(1, 3, 1) && !hamming_bound(2, 5, 0) && !singleton_bound(2, 5, 6) && !ball_size(2, 5000, 1), "refused");
               })
         .test("convolutional codes",

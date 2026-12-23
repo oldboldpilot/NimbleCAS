@@ -753,7 +753,8 @@ auto bloom_plan(std::size_t keys, double rate) -> Result<BloomPlan> {
     for (const double hashes : {std::max(1.0, std::floor(best)), std::max(1.0, std::ceil(best))}) {
         const double clear = std::log1p(-std::pow(rate, 1 / hashes)) / (hashes * static_cast<double>(inserted));
         const double needed = std::max(2.0, std::ceil(-1 / std::expm1(clear)));
-        if (needed > std::ldexp(1.0, 40)) {
+        // Where std::size_t has 32 bits it is the narrower limit.
+        if (needed > std::min(std::ldexp(1.0, 40), static_cast<double>(std::numeric_limits<std::size_t>::max()))) {
             return make_error<BloomPlan>(MathError::overflow);
         }
         BloomPlan next{.bits = static_cast<std::size_t>(needed), .hashes = static_cast<std::size_t>(hashes)};
