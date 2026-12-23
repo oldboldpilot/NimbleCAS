@@ -30,14 +30,17 @@ assignments. When `when` crosses zero in that direction, the assignments are mad
 value computed before any is stored. A target is a discrete variable or a state.
 
 A `Sampler` has a `period`, an `offset`, assignments to discrete variables, a `stage` (default 1)
-and `sequential` (default false). At offset + k period the assignments are made, and the
-discrete variables hold between. At one instant the samplers act in stages 0, 1 and 2; those of
-one stage all see the same values. A sequential sampler acts after the others of its stage and
-makes its assignments one after another, each seeing those before.
+and `sequential` (default false). At offset + k period the assignments are made, and the discrete
+variables hold between. At one instant the samplers act in stages 0, 1 and 2; those of one stage
+all see the same values. A sequential sampler acts after the others of its stage and makes its
+assignments one after another, each seeing those before.
 
 ## Honesty boundary
 
 - Simulation is double precision; the tolerances bound an estimate of the error of each step.
+- Where an equation has no finite value at a step the solver tries, the step is shortened and
+  tried again. The error `undefined_value` comes only when a smaller step does not help, and at
+  once for a fixed step.
 - `SimulationOptions::absolute` (1e-10) is in the units of each state. States much smaller than 1,
   such as the flux of a small core, need it smaller in proportion.
 - Dummy derivatives are chosen at the start. During a run they are chosen again when the chosen
@@ -58,6 +61,14 @@ makes its assignments one after another, each seeing those before.
 - `step_source` writes C++ for a model with no events, samplers or equations solved by iteration.
   The step is fixed and classical Runge-Kutta, so it has no error estimate, and the parameters are
   compiled in.
+- `model_source` writes C++ for a model with events and samplers (see below). Its limits are those
+  of its contract: events are found by halving the step, so two changes within one step are
+  missed; `advance` returns false once more than 1000 events occur in one call, or when a value is
+  not finite. The test "generated code with events and samplers against the simulation" in
+  `tests/blocks_tests.cpp` runs the generated code on the model in `tests/step_model.inc`
+  (`event_model`: a bouncing ball, a thermostat chart from `nimblecas.blocks`, a sampled copy and a
+  unit delay) for 3 time units with 4 samples, and compares each named value with `simulate` to
+  within 2e-5.
 - `operating_point` stops when every rate is within 1e-9 of zero. Which rest point it finds depends
   on the initial values.
 
@@ -74,6 +85,16 @@ states there with the linear model about it.
 caller. The states are in `<name>_states` and their start values in `<name>_start`. The source
 needs `<algorithm>`, `<array>`, `<cmath>`, `<numbers>`, `<span>` and `<string_view>`, or `import std`.
 
+`model_source(model, name)` returns C++ source for a model with events and samplers, for a name
+that is an identifier. It holds `struct <name>_model` with the time and every variable,
+`<name>_names` for the variables, `<name>_model <name>_init()` and
+`bool <name>_advance(<name>_model&, double dt)`. Each call to `advance` moves the states by
+classical Runge-Kutta steps no longer than `dt` that end on the sampling instants. An event is
+found by halving the step in which its condition changes sign, so two changes within one step are
+missed, and `dt` has to be short against that. `advance` returns false once more than 1000 events
+occur in one call, or when a value is not finite. The source needs what `step_source` needs, and
+`<cstdint>`.
+
 ## Types
 
 | Name | Meaning |
@@ -83,7 +104,7 @@ needs `<algorithm>`, `<array>`, `<cmath>`, `<numbers>`, `<span>` and `<string_vi
 | `Domain` | The physical domain of a pin: `electrical`, `translational`, `rotational`, `thermal`, `fluid`, `input`, `output`, `magnetic`, `pneumatic` or `chemical`. |
 | `Pin` | `name`, `domain`, and the names of its `across` and `through` variables. |
 | `Event` | `when` (an expression that crosses zero), `direction` (+1 upward, -1 downward, 0 both) and the `assign` list. |
-| `Sampler` | `period`, `offset`, the `assign` list and `stage` (0, 1 or 2; the samplers of one stage see the same values). |
+| `Sampler` | `period`, `offset`, the `assign` list, `stage` (0, 1 or 2; default 1; the samplers of one stage see the same values) and `sequential` (default false: a sequential sampler acts after the others of its stage and makes its assignments one after another, each seeing those before). |
 | `Component` | A component: `name`, `variables`, `parameters`, `discrete`, `equations`, `pins`, `initial`, `guesses`, `events`, `samplers`, and the energy terms `stored`, `loss` and `supply`. |
 | `Model` | `components`, `connections` ("component.pin" pairs) and `open` (pins left unconnected on purpose). |
 | `Equation` | A `residual` (an expression that equals zero) and its `origin`. |
@@ -107,7 +128,6 @@ needs `<algorithm>`, `<array>`, `<cmath>`, `<numbers>`, `<span>` and `<string_vi
 | Blocks | `source`, `gain`, `sum_block`, `product_block`, `integrator`, `function_block`, `sampled_block`, `unit_delay`, `linear_block` |
 | Use | `flatten`, `analyze`, `simulate`, `series` |
 | Linearisation and code | `linearize`, `linearize_at`, `operating_point`, `step_source`, `model_source` |
-| Events and samplers | `Event`, `Sampler` (fields `stage`, `sequential`) |
 
 ## Errors
 
@@ -118,11 +138,12 @@ the component or pin.
 |---|---|
 | `domain_error` | a bad name or connection, an unconnected pin, an over- or underdetermined or structurally singular model, inconsistent initial values |
 | `not_converged` | Newton's method or the integration failed, or events pile up |
-| `undefined_value` | an equation has no finite value |
+| `undefined_value` | an equation has no finite value, and a smaller step does not help |
 | `domain_error` (`linearize_at`) | a name that is not a state, or a value that is not finite |
 | `not_converged` (`operating_point`) | no rest point found in 50 steps |
 | `domain_error` (`operating_point`) | the Jacobian at the rest point is singular: no isolated rest point |
 | `domain_error` (`step_source`) | a name that is not an identifier |
+| `domain_error` (`model_source`) | a name that is not an identifier |
 | `not_implemented` (`step_source`) | events, samplers, or equations solved by iteration |
 | `not_implemented` (`model_source`) | equations solved by iteration |
 
