@@ -265,10 +265,6 @@ auto complex_form(const Values& c, const Values& s, double period, double t) -> 
     if (!p || !q || !phi || f->residual() > 1e-6) {
         return "P or residual";
     }
-    // exp(B t) by its series.
-    std::vector<Complex> sum(9, 0.0);
-    sum[0] = sum[4] = sum[8] = 1.0;
-    auto term = sum;
     const auto multiply = [](const std::vector<Complex>& x, const std::vector<Complex>& y) {
         std::vector<Complex> r(9, 0.0);
         for (std::size_t i = 0; i < 3; ++i) {
@@ -280,21 +276,38 @@ auto complex_form(const Values& c, const Values& s, double period, double t) -> 
         }
         return r;
     };
-    std::vector<Complex> scaled(f->exponent_matrix().begin(), f->exponent_matrix().end());
-    for (Complex& z : scaled) {
-        z *= t * period / 64.0;
-    }
-    for (int k = 1; k < 30; ++k) {
-        term = multiply(term, scaled);
-        for (std::size_t i = 0; i < 9; ++i) {
-            term[i] /= static_cast<double>(k);
-            sum[i] += term[i];
+    // exp(z B) by its series.
+    const auto power = [&](double z) {
+        std::vector<Complex> sum(9, 0.0);
+        sum[0] = sum[4] = sum[8] = 1.0;
+        auto term = sum;
+        std::vector<Complex> scaled(f->exponent_matrix().begin(), f->exponent_matrix().end());
+        for (Complex& x : scaled) {
+            x *= z / 64.0;
         }
-    }
-    for (int k = 0; k < 6; ++k) {
-        sum = multiply(sum, sum);
-    }
-    const auto back = multiply(*p, sum);
+        for (int n = 1; n < 30; ++n) {
+            term = multiply(term, scaled);
+            for (std::size_t i = 0; i < 9; ++i) {
+                term[i] /= static_cast<double>(n);
+                sum[i] += term[i];
+            }
+        }
+        for (int n = 0; n < 6; ++n) {
+            sum = multiply(sum, sum);
+        }
+        return sum;
+    };
+    const auto size = [](const auto& values) {
+        double sum = 0.0;
+        for (const auto& x : values) {
+            sum += std::norm(x);
+        }
+        return std::sqrt(sum);
+    };
+    const auto forward = power(t * period);
+    const auto back = multiply(*p, forward);
+    // P = Phi exp(-Bt) is rounded relative to the sizes of its factors, and exp(Bt) enlarges that.
+    const double rounding = 1e-13 * size(*phi) * size(power(-t * period)) * size(forward);
     double scale = 1.0;
     double off = 0.0;
     double drift = 0.0;
@@ -303,7 +316,7 @@ auto complex_form(const Values& c, const Values& s, double period, double t) -> 
         off = std::max(off, std::abs(back[i] - (*phi)[i]));
         drift = std::max(drift, std::abs((*p)[i] - (*q)[i]));
     }
-    if (off > 1e-5 * scale * scale || drift > 1e-6 * scale) {
+    if (off > 1e-9 * scale * scale + rounding || drift > 1e-6 * scale) {
         return std::format("off {} drift {}", off, drift);
     }
     return fuzz::pass();

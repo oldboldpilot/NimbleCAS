@@ -64,5 +64,15 @@ auto main() -> int {
                   np::invoke2([&] { a.store(1); }, [&] { b.store(1); });
                   t.expect(a.load() == 1 && b.load() == 1, "both tasks executed");
               })
+        .test("only_the_outermost_loop_of_a_tree_forks",
+              [](TestContext& t) {
+                  t.expect(!np::inside_task(), "no task here");
+                  t.expect(!np::forks_subtree(np::parallel_cost_threshold - 1), "too small");
+                  const auto refused = np::transform_index(
+                      64, [](std::size_t) { return np::inside_task() && !np::forks_subtree(1'000'000); }, 1);
+                  t.expect(np::backend() == "serial" || std::ranges::all_of(refused, std::identity{}),
+                           "a task does not fork again");
+                  t.expect(!np::inside_task(), "the mark is gone afterwards");
+              })
         .run();
 }

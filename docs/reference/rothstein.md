@@ -324,7 +324,7 @@ The tests verify correctness by **differentiating back**: for
 cross-multiplying the two rational functions (`num * D == A * den`) — no factoring
 or floating point involved.
 
-## Examples — `log_part_extended`
+### `log_part_extended`
 
 Worked from the tests (`tests/rothstein_tests.cpp`).
 

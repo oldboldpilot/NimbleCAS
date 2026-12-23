@@ -65,6 +65,37 @@ Guards return the documented `MathError` — never a garbage number:
 - empty / `N = 0` / all-zero / negative weights, `b < a` domain → `domain_error`;
 - NaN / Inf weights, NaN / `+Inf` log-weights → `undefined_value`.
 
+## Example
+
+Copied from `tests/smc_tests.cpp`, test `degenerate_weights_pick_the_survivor`:
+
+```cpp
+// One particle carries all the mass: every scheme must select it for every slot.
+const std::vector<double> w{0.0, 0.0, 1.0, 0.0};
+const std::size_t hot = 2;
+const auto check_all_hot = [&](const std::vector<std::size_t>& p) -> bool {
+    if (p.size() != w.size()) {
+        return false;
+    }
+    for (const std::size_t idx : p) {
+        if (idx != hot) {
+            return false;
+        }
+    }
+    return true;
+};
+auto mn = multinomial_resample(w, 5);  // 5 is the seed
+auto sy = systematic_resample(w, 5);
+auto st = stratified_resample(w, 5);
+auto re = residual_resample(w, 5);
+t.expect(mn && check_all_hot(*mn), "multinomial picks only the survivor");
+t.expect(sy && check_all_hot(*sy), "systematic picks only the survivor");
+t.expect(st && check_all_hot(*st), "stratified picks only the survivor");
+t.expect(re && check_all_hot(*re), "residual picks only the survivor");
+```
+
+With weights 0, 0, 1, 0, each of the four schemes returns four indices (one per particle), and every index is 2, the third particle.
+
 ## Verified in the tests
 
 - Resampling preserves count `N` and returns only valid indices (all four schemes);

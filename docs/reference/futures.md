@@ -42,6 +42,15 @@ Depends only on [`core`](core.md) (`Result` / `MathError`). Everything lives in 
 | `StrategyProfile` | Realised-risk profile: `unbounded_profit`, `unbounded_loss`, `max_profit` (≥ 0), `max_loss` (≤ 0), `locked_pnl` (the constant P&L of a matched net-zero spread; else 0), `breakeven` (optional), `net_quantity` (signed net exposure). |
 | `FuturesStrategy` | A reusable bag of legs valued as a unit; fluent `create().with_leg(...)`. |
 
+Each `with_*` method returns a modified copy and leaves the original unchanged.
+
+| Method | Sets |
+| :--- | :--- |
+| `FuturesSpec::with_spot`, `with_rate`, `with_dividend`, `with_storage`, `with_convenience`, `with_expiry`, `with_contract_size`, `with_tick_size` | `spot`, `rate`, `dividend_yield`, `storage_cost`, `convenience_yield`, `time_to_expiry`, `contract_size`, `tick_size`. |
+| `FuturesLeg::with_label`, `with_entry`, `with_quantity`, `with_contract_size`, `with_tick_size` | `label`, `entry_price`, `quantity`, `contract_size`, `tick_size`. |
+| `FuturesLeg::notional()` | `entry_price` times `contract_size` times the absolute value of `quantity`. |
+| `FuturesStrategy::size()` | The number of legs. `legs()` returns them as a span. |
+
 ## Valuation
 
 | Function | Signature | Behavior |

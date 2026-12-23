@@ -25,11 +25,11 @@
 // so a tiny mu bounds the distance from the true optimum). The reported `objective`,
 // `x`, and `y` are therefore correct to about `tolerance`, and a caller must not read
 // them as exact. When the iteration cap is reached without meeting all three criteria
-// and the iterates are not diverging, we do NOT invent a plausible "optimal" — we
-// return `MathError::not_implemented` (the closest honest variant in `MathError` for a
-// genuine failure to converge; the enum has no dedicated `no_convergence`). Divergence
-// is classified best-effort as `infeasible` or `unbounded` (see below); when it cannot
-// be told apart honestly the same `not_implemented` is returned rather than a guess.
+// and without a certificate, we do NOT invent a plausible "optimal": we return
+// `MathError::not_implemented` (the closest honest variant in `MathError` for a genuine
+// failure to converge; the enum has no dedicated `no_convergence`). `infeasible` and
+// `unbounded` are reported only with a certificate (see below), never because an iterate
+// is large.
 //
 // -------------------------------------------------------------------------------------
 // The method
@@ -67,8 +67,12 @@ import nimblecas.core;
 
 export namespace nimblecas {
 
-// Outcome classification. `optimal` is gap-certified to `tolerance`; `infeasible` and
-// `unbounded` are best-effort classifications of a diverging primal-dual iterate.
+// The largest m * m * n solve_ipm accepts: one iteration costs that many multiplications.
+inline constexpr std::size_t kMaxIpmWork = 200'000'000;
+
+// Outcome classification. `optimal` is gap-certified to `tolerance`. `infeasible` comes with
+// a Farkas certificate and `unbounded` with a feasible point and a cost-decreasing ray, both
+// checked to a relative tolerance of 1e-9.
 enum class IpmStatus : std::uint8_t { optimal, infeasible, unbounded };
 
 // The result of a solved LP. On `optimal`, `objective` is c . x (accurate to about the
@@ -90,10 +94,10 @@ struct IpmSolution {
 // width != n); b.size() != m; or any non-finite entry in A, b, or c.
 //
 // On success `IpmStatus::optimal` is returned once the primal residual, dual residual,
-// and duality measure mu are all below the internal tolerance (1e-9). A diverging
-// iterate is classified `unbounded` (primal iterate blows up) or `infeasible` (dual
-// iterate blows up). If the iteration cap is reached with neither convergence nor a
-// clear divergence classification, `MathError::not_implemented` is returned to signal
+// and duality measure mu are all below the internal tolerance (1e-9). The size of an
+// iterate decides nothing, since a legitimate solution may be large. If the iteration cap is
+// reached with neither convergence nor a certificate, or m * m * n exceeds kMaxIpmWork,
+// `MathError::not_implemented` is returned to signal
 // an honest failure to converge (see the header's honesty boundary). A Cholesky
 // breakdown on the normal equations (numerically rank-deficient A) likewise surfaces as
 // `MathError::not_implemented` rather than a fabricated answer.
@@ -113,7 +117,7 @@ namespace {
 inline constexpr double kTolerance = 1e-9;     // primal/dual residual and mu target
 inline constexpr int    kMaxIter   = 200;      // Newton-iteration cap before giving up
 inline constexpr double kGamma     = 0.99;     // fraction-to-the-boundary factor
-inline constexpr double kDiverge   = 1e13;     // inf-norm above this => divergence
+inline constexpr double kCertify   = 1e-9;     // relative tolerance of a certificate
 inline constexpr double kRegular   = 1e-12;    // tiny SPD regularization of A D A^T
 
 // --- Small dense vector helpers ---------------------------------------------------
@@ -191,10 +195,14 @@ inline constexpr double kRegular   = 1e-12;    // tiny SPD regularization of A D
                 sum -= L[i][k] * L[j][k];
             }
             if (i == j) {
-                if (!(sum > 0.0)) {  // catches <= 0 and NaN
+                if (std::isnan(sum)) {
                     return std::nullopt;
                 }
-                L[i][i] = std::sqrt(sum);
+                // Near a degenerate vertex the matrix loses rank in floating point. A pivot
+                // that is all rounding noise is replaced by a huge one, which leaves that
+                // multiplier unmoved (S. Wright, "Primal-Dual Interior-Point Methods", ch. 11).
+                // The stopping test is computed from A, b, c, so it still certifies the answer.
+                L[i][i] = sum > 1e-15 * M[i][i] ? std::sqrt(sum) : 1e64;
             } else {
                 L[i][j] = sum / L[j][j];
             }
@@ -336,6 +344,50 @@ struct StartPoint {
     return true;
 }
 
+// y proves that A x = b, x >= 0 has no solution: b . y > 0 while A^T y <= 0. Since
+// b . y <= |x|_1 * max(A^T y) for any solution, a small ratio puts every solution beyond
+// 1e9 times the size the data suggests.
+[[nodiscard]] auto proves_infeasible(const std::vector<std::vector<double>>& A, std::size_t n,
+                                     const std::vector<double>& b, const std::vector<double>& y,
+                                     double a_max) -> bool {
+    const double by = dot(b, y);
+    const double b_max = inf_norm(b);
+    if (!(by > 0.0) || !std::isfinite(by)) {
+        return false;
+    }
+    // b . y must be more than what is left when its terms cancel: with dependent rows y
+    // grows along a direction where A^T y and b . y are both zero but for rounding.
+    double size = 0.0;
+    for (std::size_t i = 0; i < b.size(); ++i) {
+        size += std::abs(b[i] * y[i]);
+    }
+    if (by <= 1e-8 * size) {
+        return false;
+    }
+    double worst = 0.0;
+    for (const double v : matt_vec(A, n, y)) {
+        worst = std::max(worst, v);
+    }
+    return worst / (a_max == 0.0 ? 1.0 : a_max) <= kCertify * (by / b_max);
+}
+
+// x >= 0 is a ray along which the cost falls and A x stays where it is.
+[[nodiscard]] auto is_descent_ray(const std::vector<std::vector<double>>& A,
+                                  const std::vector<double>& c, const std::vector<double>& x,
+                                  double a_max) -> bool {
+    const double cx = dot(c, x);
+    const double c_max = inf_norm(c);
+    double size = 0.0;
+    for (std::size_t i = 0; i < c.size(); ++i) {
+        size += std::abs(c[i] * x[i]);
+    }
+    // As above: a cost that is all cancellation is not a falling one.
+    if (!(cx < -1e-8 * size) || !std::isfinite(cx)) {
+        return false;
+    }
+    return inf_norm(mat_vec(A, x)) / (a_max == 0.0 ? 1.0 : a_max) <= kCertify * (-cx / c_max);
+}
+
 }  // namespace
 
 auto solve_ipm(const std::vector<std::vector<double>>& A, const std::vector<double>& b,
@@ -357,6 +409,14 @@ auto solve_ipm(const std::vector<std::vector<double>>& A, const std::vector<doub
     }
     if (!all_finite(b) || !all_finite(c)) {
         return make_error<IpmSolution>(MathError::domain_error);
+    }
+
+    if (m > kMaxIpmWork / n || m * n > kMaxIpmWork / m) {
+        return make_error<IpmSolution>(MathError::not_implemented);
+    }
+    double a_max = 0.0;
+    for (const auto& row : A) {
+        a_max = std::max(a_max, inf_norm(row));
     }
 
     // --- Starting point (strictly interior) ------------------------------------------
@@ -390,22 +450,28 @@ auto solve_ipm(const std::vector<std::vector<double>>& A, const std::vector<doub
         // --- Convergence: primal residual, dual residual, and mu all below tolerance --
         const double primal_res = inf_norm(r_p) / b_scale;
         const double dual_res = inf_norm(r_d) / c_scale;
-        if (primal_res < kTolerance && dual_res < kTolerance && mu < kTolerance) {
+        if (primal_res < kTolerance && dual_res < kTolerance && mu < kTolerance &&
+            std::isfinite(dot(c, x))) {
             return IpmSolution{.status = IpmStatus::optimal,
                                .objective = dot(c, x),
                                .x = std::move(x),
                                .y = std::move(y)};
         }
 
-        // --- Divergence classification (best-effort, honest) --------------------------
-        // A blown-up primal iterate signals an unbounded objective (the feasible region
-        // recedes along a cost-decreasing ray); a blown-up dual iterate signals primal
-        // infeasibility (the dual is unbounded). See the header's honesty boundary.
-        if (inf_norm(x) > kDiverge) {
-            return IpmSolution{.status = IpmStatus::unbounded, .objective = 0.0, .x = {}, .y = {}};
-        }
-        if (inf_norm(y) > kDiverge || inf_norm(s) > kDiverge) {
+        // --- Certificates -------------------------------------------------------------
+        if (proves_infeasible(A, n, b, y, a_max)) {
             return IpmSolution{.status = IpmStatus::infeasible, .objective = 0.0, .x = {}, .y = {}};
+        }
+        if (is_descent_ray(A, c, x, a_max)) {
+            // The ray says nothing about whether there is a point to leave from. With c = 0
+            // there is no descent ray, so this goes one level deep.
+            auto feasible = solve_ipm(A, b, std::vector<double>(n, 0.0));
+            if (!feasible) {
+                return feasible;
+            }
+            const IpmStatus status = feasible->status == IpmStatus::optimal ? IpmStatus::unbounded
+                                                                            : feasible->status;
+            return IpmSolution{.status = status, .objective = 0.0, .x = {}, .y = {}};
         }
         if (!all_finite(x) || !all_finite(y) || !all_finite(s)) {
             return make_error<IpmSolution>(MathError::not_implemented);  // numerical blow-up

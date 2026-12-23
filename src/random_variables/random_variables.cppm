@@ -218,7 +218,7 @@ enum class Combination { sum, difference, product, ratio, maximum, minimum };
 // summation over one of them. For two discrete variables the density is the probability of z; it is
 // not_implemented for a product or ratio with an atom at 0 times a continuous variable, and for a sum
 // where both densities have a pole. A ratio by a variable with an atom at 0 is domain_error.
-// The error is about 1e-10 relative to 1 for the CDF, and to the largest value for the density.
+// The tests check the CDF and the survival function to 1e-9 absolute.
 [[nodiscard]] auto combination_cdf(Combination op, const Distribution& x, const Distribution& y, double z)
     -> Result<double>;
 [[nodiscard]] auto combination_survival(Combination op, const Distribution& x, const Distribution& y, double z)

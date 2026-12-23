@@ -448,6 +448,27 @@ auto cursors(i64 raw) -> fuzz::Verdict {
 // ---- Arguments of any size -------------------------------------------------------------------------
 
 // Objects of too many entries are refused, and otherwise the first ones can be made.
+auto linear_extensions(std::int64_t size, const std::vector<std::int64_t>& raw) -> fuzz::Verdict {
+    const auto n = static_cast<std::size_t>(size);
+    std::vector<std::pair<std::size_t, std::size_t>> relations;
+    for (const std::int64_t r : raw) {
+        relations.emplace_back(static_cast<std::size_t>(r / 7), static_cast<std::size_t>(r % 7));
+    }
+    const auto orders = topological_orders(n, relations);
+    if (std::ranges::any_of(relations, [&](const auto& r) { return std::max(r.first, r.second) >= n; })) {
+        return holds(!orders, "accepted an item outside");
+    }
+    // All permutations that keep the relations, in the same order.
+    std::vector<Tuple> want;
+    Tuple p = std::views::iota(std::size_t{0}, n) | std::ranges::to<Tuple>();
+    do {
+        const auto place = [&](std::size_t x) { return std::ranges::find(p, x) - p.begin(); };
+        if (std::ranges::all_of(relations, [&](const auto& r) { return place(r.first) < place(r.second); })) {
+            want.push_back(p);
+        }
+    } while (std::ranges::next_permutation(p).found);
+    return holds(std::ranges::equal(*orders, want), "not the topological orders");
+}
 auto any_size(std::uint64_t a, std::uint64_t b) -> fuzz::Verdict {
     const auto n = static_cast<std::size_t>(a);
     const auto k = static_cast<std::size_t>(b);
@@ -531,6 +552,7 @@ auto main() -> int {
         .function("necklaces", worded, fuzz::integers(0, 2), fuzz::integers(0, 8))
         .law("cursors", cursors, fuzz::integers(0, 5))
         .function("langford_pairings", langford, fuzz::integers(0, 8))
+        .function("topological_orders", linear_extensions, fuzz::integers(0, 6), fuzz::vectors_of(fuzz::mixed(fuzz::one_of(std::vector<std::int64_t>{1, 2, 3, 8, 9, 15, 23, 31}), fuzz::integers(0, 48), 0.3), 0, 5))
         .law("any_size", any_size, size, size)
         .run();
 }

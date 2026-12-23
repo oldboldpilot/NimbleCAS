@@ -20,6 +20,16 @@ import nimblecas.processes;  // also imports nimblecas.distributions and nimblec
 Depends on [`distributions`](distributions.md), [`random_variables`](random_variables.md),
 [`quadrature`](quadrature.md), [`special`](special.md) and [`rng`](rng.md).
 
+## Types
+
+| Name | Meaning |
+|---|---|
+| `CovarianceFunction` | A function of two times giving the covariance. |
+| `GaussianPrediction` | `mean` and `variance` of a Gaussian process at one time. |
+| `QueueMeasures` | `utilisation`, `number`, `number_waiting`, `time`, `waiting_time` and `loss` in equilibrium. |
+| `SumMoments` | `mean` and `variance` of a random sum. |
+| `LevyProcess` | A process with stationary independent increments, given by its exponent. Built by the static members listed below. |
+
 ## Counting processes
 
 | Name | Members and meaning |
@@ -29,7 +39,7 @@ Depends on [`distributions`](distributions.md), [`random_variables`](random_vari
 | `CompoundPoisson` | `mean`, `variance`, `cdf`, `masses` by Panjer's recursion, `path` |
 | `renewal_function(wait, t)`, `renewal_asymptote(wait, t)` | the expected number of renewals up to t, and its limit form |
 | `BirthDeathChain` | `transient`, `stationary`, `mean_hitting_time`, `up_probability` on finitely many states |
-| `BranchingProcess` | Galton-Watson: `mean`, `variance`, `extinction_probability`, `extinct_by`, `generation_masses`, `family_masses`, `path` |
+| `BranchingProcess` | Galton-Watson: `offspring_mean`, `offspring_variance`, `extinction_probability`, `extinct_by`, `generation_masses`, `family_masses`, `path` |
 
 ## Random walks and stopping
 
@@ -43,7 +53,7 @@ Depends on [`distributions`](distributions.md), [`random_variables`](random_vari
 
 | Name | Members and meaning |
 |---|---|
-| `BrownianMotion` | drift and volatility: `position`, `transition_density`, `covariance`, passage of a level, maximum and minimum, exit from an interval, `path` |
+| `BrownianMotion` | drift and volatility: `position`, `transition_density`, `covariance`, `passage_cdf`, `passage_density`, `passage_probability` (the probability that the level is reached), `mean_passage_time`, `maximum_cdf` (P(max over [0, t] <= m)), `minimum_cdf`, `maximum_and_position` (P(max >= m and X_t <= x), for x <= m and m >= 0), `exit_up_probability` (the probability of leaving (lower, upper) at the upper end; the interval contains 0), `mean_exit_time`, `path` |
 | `BrownianBridge` | `position`, `covariance`, `maximum_survival`, `minimum_cdf`, `path` |
 | `GeometricBrownian` | `position`, `mean`, `covariance`, `logarithm`, `passage_cdf`, `path` |
 | `OrnsteinUhlenbeck` | `position`, `stationary`, `covariance`, `stationary_covariance`, `mean_passage_time`, `path` |
@@ -103,8 +113,8 @@ family->extinction_probability();             // 1/2
 
 ## Tests
 
-`tests/processes_tests.cpp` compares with values that mpmath computed from defining integrals, matrix
-exponentials and enumerations, and compares simulated paths under fixed seeds with the exact laws
-within 5 standard errors. `tests/fuzz/processes_fuzz.cpp` checks Chapman-Kolmogorov, balance
+`tests/processes_tests.cpp` compares results with reference values from the defining integrals,
+matrix exponentials and enumerations, and compares simulated paths under fixed seeds with the exact
+laws within 5 standard errors. `tests/fuzz/processes_fuzz.cpp` checks Chapman-Kolmogorov, balance
 equations, harmonic functions, reflection, Wald's identities, Little's law and the relations between
 the processes.

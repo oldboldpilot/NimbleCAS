@@ -377,6 +377,14 @@ is `MathError::overflow`; any `RationalPoly` error propagates.
 (`V = 0`) — a thin wrapper over `solve_schrodinger` with a zero potential; for
 polynomial `φ` the exact series terminates (closed form).
 
+## Named problems
+
+| Function | Problem | Result |
+| :--- | :--- | :--- |
+| `solve_poisson_robin_1d(f, a, a0, a1, alpha, b, b0, b1, beta)` | u'' = f on [a, b], with a0 u(a) + a1 u'(a) = alpha and b0 u(b) + b1 u'(b) = beta. Exact over Q. | The solution as a `RationalPoly`. Domain error when a equals b or the boundary matrix is singular, as for pure Neumann with a0 = b0 = 0. |
+| `fisher_kpp(diffusivity, rate, phi, order)` | u_t = diffusivity u_xx + rate u (1 - u), with u(x, 0) = phi. | The exact Taylor coefficients c_0 to c_order in t, as `RationalPoly`s. |
+| `klein_gordon_cubic(speed, mass2, coupling, phi, psi, order)` | u_tt = speed^2 u_xx - mass2 u - coupling u^3, with u(x, 0) = phi and u_t(x, 0) = psi. | The exact Taylor coefficients c_0 to c_order in t, as `RationalPoly`s. |
+
 ## Error model
 
 | Condition | Error |

@@ -1,7 +1,5 @@
 # Modules whose exported functions are not all fuzzed yet (Code Policy Rule 76, backlog BL-010).
 # This list may only shrink. scripts/fuzz_tests.py check enforces both directions.
-analysis
-analytics
 bondstrat
 calcvar
 celestial
@@ -9,8 +7,6 @@ cheigen
 compsense
 constants
 control
-csp_compile
-csp_dist
 dae
 daenl
 dde
@@ -31,15 +27,9 @@ hyptest
 integrate
 inteq
 interpolation
-ipm
 jit
 krylov
 laplace
-logic
-logic_compile
-logic_dist
-logic_index
-logic_parser
 marketdata
 matstruct
 mcmc
@@ -47,7 +37,6 @@ mechanics
 mmstrat
 modgcd_dist
 montecarlo
-nlsolve
 numeigen
 numeric
 ode

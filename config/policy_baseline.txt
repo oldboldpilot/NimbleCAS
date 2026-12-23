@@ -8,8 +8,8 @@ c-header 1 src/pricing/pricing.cppm
 c-header 1 src/rng/rng.cppm
 c-header 1 src/simd/simd.cppm
 computed-subscript 4 src/algpoly/algpoly.cppm
-computed-subscript 6 src/analysis/analysis.cppm
-computed-subscript 5 src/analytics/analytics.cppm
+computed-subscript 3 src/analysis/analysis.cppm
+computed-subscript 4 src/analytics/analytics.cppm
 computed-subscript 16 src/bandsolve/bandsolve.cppm
 computed-subscript 4 src/bigalgpoly/bigalgpoly.cppm
 computed-subscript 11 src/bigcombinatorics/bigcombinatorics.cppm

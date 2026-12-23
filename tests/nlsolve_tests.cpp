@@ -72,6 +72,46 @@ auto main() -> int {
     const double root2 = std::numbers::sqrt2;
 
     return TestSuite("nimblecas.nlsolve")
+        .test("counts_every_evaluation",
+              [](TestContext& t) {
+                  std::size_t calls = 0;
+                  const nl::ResidualFn f = [&](std::span<const double> x) {
+                      ++calls;
+                      return std::vector<double>{2.0 * x.front() - 4.0};
+                  };
+                  const std::array<double, 1> x0{0.0};
+                  const auto n = nl::newton(f, x0);
+                  t.expect(n && n->function_evals == calls, "newton");
+                  calls = 0;
+                  const auto b = nl::broyden(f, x0);
+                  t.expect(b && b->function_evals == calls, "broyden");
+                  calls = 0;
+                  const auto l = nl::levenberg_marquardt(f, x0);
+                  t.expect(l && l->function_evals == calls, "levenberg_marquardt");
+              })
+        .test("huge_sizes_and_senseless_options",
+              [](TestContext& t) {
+                  const std::array<double, 1> x0{1.5};
+                  constexpr auto huge = std::numeric_limits<std::size_t>::max();
+                  auto a = nl::anderson(scalar_sq_minus_two, x0, huge);
+                  t.expect(a.has_value(), "a window of SIZE_MAX is cut to the dimension");
+                  auto k = nl::newton_krylov(scalar_sq_minus_two, x0, {}, huge);
+                  t.expect(k && k->converged, "a Krylov dimension of SIZE_MAX too");
+                  nl::Options o;
+                  o.max_backtrack = huge;
+                  t.expect(nl::newton(scalar_sq_minus_two, x0, o) ==
+                               std::unexpected(nimblecas::MathError::not_implemented),
+                           "backtracking without end");
+                  o = {};
+                  o.armijo_reduction = 1.0;
+                  t.expect(nl::newton(scalar_sq_minus_two, x0, o) ==
+                               std::unexpected(nimblecas::MathError::domain_error),
+                           "a step that never shrinks");
+                  const std::vector<double> big(nl::kMaxDenseUnknowns + 1, 0.0);
+                  t.expect(nl::newton(scalar_sq_minus_two, big) ==
+                               std::unexpected(nimblecas::MathError::not_implemented),
+                           "too many unknowns for a dense Jacobian");
+              })
         .test("newton_scalar_sqrt2",
               [&](TestContext& t) {
                   const std::array<double, 1> x0{1.5};

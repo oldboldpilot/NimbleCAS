@@ -56,6 +56,13 @@ or via a named builder.
 | `analytics` | `auto analytics() const -> StrategyAnalytics` | The exact expiry-P&L profile via piecewise-linear analysis on the strikes. |
 | `aggregate_greeks` | `auto aggregate_greeks(const OptionSpec& market) const -> Result<Greeks>` | Aggregate Black-Scholes Greeks: `market`'s rate/vol/dividend/expiry/spot apply to every option leg (each overriding strike + type); underlying legs contribute delta == quantity. A leg's domain error propagates. |
 
+Each leg has these members, besides its fields:
+
+| Name | Meaning |
+| :--- | :--- |
+| `StrategyLeg::slope_above()` | The slope of the leg's terminal value far above every strike: +1 for a call or the underlying, 0 for a put. |
+| `StrategyLeg::with_quantity(q)`, `StrategyLeg::with_premium(p)` | A copy of the leg with its `quantity` or `premium` set. |
+
 ## Named builders
 
 Every option quantity is per `lots` (default 1); premiums are the per-unit prices

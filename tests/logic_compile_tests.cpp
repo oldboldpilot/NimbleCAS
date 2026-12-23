@@ -114,6 +114,20 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.logic_compile")
+        .test("names_that_differ_get_different_symbols",
+              [](TestContext& t) {
+                  const auto emitted = [](const std::string& name) {
+                      const auto x = make_var("X");
+                      const Program program{{make_compound(name, {x, x}), {}}};
+                      return compile(program, {name, {ArgMode::input, ArgMode::output}},
+                                     CompileOptions{});
+                  };
+                  const auto escaped = emitted("a+");
+                  const auto literal = emitted("a_x2b");
+                  t.expect(escaped && escaped->contains("p_a_x2b_2("), "the escaped symbol");
+                  t.expect(literal && literal->contains("p_a_x5fx2b_2("),
+                           "a name that looks like an escape is escaped itself");
+              })
         .test("target_and_width_to_string_view_return_canonical_identifiers",
               [](TestContext& t) {
                   t.expect(to_string_view(Target::cpp) == "cpp",

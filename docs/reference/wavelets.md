@@ -186,6 +186,15 @@ struct Decomposition {
 | `idwt` | Transpose-convolution synthesis; the adjoint is the inverse to round-off for an orthonormal bank. `approx` / `detail_band` must be equal length, else `domain_error`. |
 | `dwt_multi` | Mallat pyramid to `levels`. Length must be divisible by `2^levels`, and `levels` in `1 … 62`, else `domain_error`. |
 | `idwt_multi` | Reconstructs from a `Decomposition` and its bank, numerically to round-off. |
+| `WaveletLevel2D` | The result of `dwt_2d`: the subbands `ll`, `lh`, `hl` and `hh`, each `rows` by `cols`, with `rows` and `cols` half the input sizes. |
+| `HaarLevel2D` | The exact counterpart over `Q` (the result of `haar_dwt_2d`), with the same fields. |
+| `NdWaveletTensor` | The result of `dwt_nd`: `data` and `shape` (the size along each axis). |
+| `dwt_2d(data, rows, cols, fb)`, `idwt_2d(level, fb)` | Separable 2D DWT and its inverse. Domain error when `rows` or `cols` is zero or odd, or `data` does not have `rows * cols` entries. |
+| `dwt_nd(data, shape, fb)`, `idwt_nd(tensor, fb)` | Separable N-D DWT and its inverse, for a `shape` of any rank. Domain error when `shape` is empty. |
+| `parallel_dwt_batch(signals, fb, grain)`, `parallel_dwt_multi_batch(signals, fb, levels, grain)` | The `dwt` and `dwt_multi` of many signals in parallel (the `Rational` overloads run the exact Haar transform). One result per signal, in input order. `grain` changes only the scheduling, never the result. |
+| `parallel_cwt(signal, scales, psi, grain)` | `cwt` with the scale rows in parallel. The result is element for element the same as `cwt`. The first non-positive scale gives the error. |
+| `DwtLevel` | The result of `dwt`: `approx` (the approximation coefficients) and `detail` (the detail coefficients), each half the input length. |
+| `Decomposition` | The result of `dwt_multi`: `details` (one list per level, finest first, to coarsest) and `approx` (the coarsest approximation). |
 
 ## Stationary / undecimated wavelet transform (SWT, à-trous)
 

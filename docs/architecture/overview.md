@@ -199,7 +199,8 @@ Two design invariants make this safe and predictable:
   bit-identical to a serial run regardless of scheduling.
 - **Grain control.** Forking small trees is pure overhead, so the symbolic
   layers only fan out when a subtree's `size()` reaches
-  `parallel_cost_threshold` (512); below `default_grain` (256) items,
+  `parallel_cost_threshold` (512), and only the outermost such loop forks
+  (`forks_subtree`); below `default_grain` (256) items,
   `for_ranges` runs serially. Both are tunable, `perf`-profiled constants.
 
 The numeric layer parallelizes differently: [`nimblecas.simd`](../reference/simd.md)

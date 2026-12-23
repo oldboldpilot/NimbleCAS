@@ -972,4 +972,67 @@ auto langford_pairings(std::size_t n) -> Result<Sequence<LangfordCursor>> {
     }).value_or(Sequence<LangfordCursor>{});
 }
 
+// ---- Topological orders ------------------------------------------------------------------------
+
+TopologicalOrderCursor::TopologicalOrderCursor(std::size_t n, std::span<const std::pair<std::size_t, std::size_t>> relations) : after_(n), waits_for_(n) {
+    for (const auto& [a, b] : relations) {
+        after_.at(a).push_back(b);
+        ++waits_for_.at(b);
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+        if (waits_for_[i] == 0) {
+            ready_.insert(i);
+        }
+    }
+    fill();
+}
+auto TopologicalOrderCursor::take(std::size_t item) -> void {
+    ready_.erase(item);
+    order_.push_back(item);
+    for (const std::size_t next : after_.at(item)) {
+        if (--waits_for_.at(next) == 0) {
+            ready_.insert(next);
+        }
+    }
+}
+auto TopologicalOrderCursor::fill() -> void {
+    while (!ready_.empty()) {
+        take(*ready_.begin());
+    }
+}
+auto TopologicalOrderCursor::advance() -> bool {
+    // Items go back from the end until another, greater one can take the place.
+    while (!order_.empty()) {
+        const std::size_t item = order_.back();
+        order_.pop_back();
+        for (const std::size_t next : after_.at(item)) {
+            if (waits_for_.at(next)++ == 0) {
+                ready_.erase(next);
+            }
+        }
+        const auto greater = ready_.upper_bound(item);
+        const std::optional<std::size_t> other = greater == ready_.end() ? std::nullopt : std::optional{*greater};
+        ready_.insert(item);
+        if (other) {
+            take(*other);
+            fill();
+            return true;
+        }
+    }
+    return false;
+}
+
+auto topological_orders(std::size_t n, std::span<const std::pair<std::size_t, std::size_t>> relations) -> Result<Sequence<TopologicalOrderCursor>> {
+    using Orders = Sequence<TopologicalOrderCursor>;
+    if (std::max(n, relations.size()) > kMostEntries) {
+        return make_error<Orders>(MathError::overflow);
+    }
+    if (std::ranges::any_of(relations, [&](const auto& r) { return std::max(r.first, r.second) >= n; })) {
+        return make_error<Orders>(MathError::domain_error);
+    }
+    const auto start = Maker::sequence<TopologicalOrderCursor>(n, relations);
+    // A cycle leaves items over.
+    return start.first()->current().size() == n ? start : Orders{};
+}
+
 }  // namespace nimblecas::generation

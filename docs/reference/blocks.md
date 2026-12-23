@@ -1,70 +1,117 @@
-# `nimblecas.blocks` — Reference
+# nimblecas.blocks
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/blocks/blocks.cppm`, `src/blocks/blocks.cpp` · Tests: `tests/blocks_tests.cpp`
+Source: `src/blocks/blocks.cppm` and `src/blocks/blocks.cpp`
 
-Block diagram parts for [`nimblecas.simulation`](simulation.md): lookup tables, fixed-point
-quantisation, state machines, enabled and triggered subsystems, models read from text, parameter
-sweeps and a local optimiser. Namespace `nimblecas::sim`.
+Block-diagram parts for [`simulation`](simulation.md): lookup tables in one and two dimensions,
+fixed-point quantisation, state machines, hierarchical and parallel charts, enabled and triggered
+subsystems, models read from text, parameter sweeps, and a local parameter search. Namespace
+`nimblecas::sim`.
 
 ```cpp
 import nimblecas.blocks;
 ```
 
-Depends on [`simulation`](simulation.md), [`symbolic`](symbolic.md), [`reader`](reader.md),
-[`evalnum`](evalnum.md) and [`optimize`](optimize.md).
+Several rates need nothing here: every sampled part of `simulation` has its own period and offset.
+A signal counts as high when it is above 1/2. A signal that starts at exactly 1/2 and rises from
+there is not seen as an edge.
 
-## Honesty boundary
+## Limits
 
-- Lookup tables are one-dimensional only: one input and one output.
-- Fixed point covers sampled quantisation of signals. It does not model fixed-point arithmetic
-  inside other equations. `quantizer` samples a signal at a period; `quantized` returns the
-  expression for one value.
-- State machines have no hierarchy, no parallel states and no entry or exit actions. A transition
-  fires only when its guard crosses zero upward while the machine is in its `from` state. A guard
-  already positive on entering `from` does not fire.
-- Subsystems are causal signal blocks only. They are not physical components: they have no
-  connectors, and their states are signals integrated in time.
-- Several rates use the periods of the sampled parts. No separate rate is set here.
-- Optimisation is a local Nelder-Mead search. It finds a local minimum of the cost of the
-  trajectory from the start values, not a global one. It takes at most 60 (parameters + 1) steps;
-  `Optimum::converged` is false when the costs had not settled by then, as happens when the least
-  cost is zero.
-- The text import reads only the kinds listed below. It does not read Simulink or Modelica files.
+- `lookup`, `lookup_block`: 2 to 1000 points. The points must be finite and strictly increasing, with as many finite values.
+- `lookup_2d`, `lookup_2d_block`: each of the two point lists as for `lookup`, and at most 10000
+  values, one for each pair of points, all finite.
+- `FixedFormat`: `bits` from 1 to 52, and `fraction` from -52 to 52. The value of the lowest bit is 2^-fraction.
+- `quantize` with wrapping: |v 2^fraction| must be below 2^52.
+- `state_machine`: 2 to 16 states, numbered from 0.
+- `chart_block`: at most 8 regions, and in each region at most 64 states and 256 transitions.
+  See [Charts](#charts).
+- `parse_model`: the text is refused above 1,000,000 characters.
+- `optimize_parameters`: at most 30 times (parameters + 1) steps of the search.
+
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `Rounding` | `down` (towards minus infinity) or `nearest` (halves go up). |
+| `Overflow` | `saturate` (hold at the nearest end of the range) or `wrap` (the value wraps around the range). |
+| `FixedFormat` | `bits` (16 by default), `fraction` (8), `is_signed` (true; two's complement), `rounding` (nearest) and `overflow` (saturate). |
+| `Transition` | `from` and `to` (state numbers), `guard` (an expression) and `actions` (pairs of a memory name and an expression). |
+| `Machine` | `states` (2), `initial` (0), `inputs` (input pins), `memory` (held values, each a pair of a name and its start value, which are output pins) and `transitions`. |
+| `SignalState` | `name`, `rate` (an expression: the derivative of the state) and `initial` (0). |
+| `Subsystem` | `inputs`, `states` (a list of `SignalState`) and `outputs` (pairs of a name and an expression in the inputs, states and time). |
+| `Optimum` | `x` (the best parameter values), `cost` and `converged`. |
+| `Action` | A pair of a memory name and the expression stored in it. |
+| `ChartState` | `name`, `parent` (an earlier state, or `no_state` for none), `initial` (of a state with children, the child entered by default) and the `entry`, `during` and `exit` action lists. |
+| `ChartTransition` | `from` and `to` (state numbers, `from` may have children), `guard` (an expression) and `actions`. |
+| `Region` | `name` (its output pin), `states` (a list of `ChartState`), `initial` (a state with no parent) and `transitions`. |
+| `Chart` | `inputs` (input pins), `memory` (held values, each a pair of a name and its start value, which are output pins) and `regions`, which act side by side. |
+| `no_state` | The index that marks a missing state. |
 
 ## API
 
-Each function is in namespace `nimblecas::sim`.
+| Function | Takes and returns |
+| :--- | :--- |
+| `lookup(points, values, x)` | An expression: piecewise linear through the pairs, held at the end values outside the range. Returns `Result<Expr>`. |
+| `lookup_block(name, points, values)` | A component with input `u` and output `y`, where y is the lookup of u. |
+| `lookup_2d(x_points, y_points, values, x, y)` | An expression, bilinear in `x` and `y` through the grid `values[i][j]` at `(x_points[i], y_points[j])`, held at the edges outside. Returns `Result<Expr>`. |
+| `lookup_2d_block(name, x_points, y_points, values)` | A component with inputs `u1` and `u2` and output `y`, where y is the `lookup_2d` of `(u1, u2)`. |
+| `quantize(v, format)` | The value that the format holds for `v`. |
+| `quantized(u, format)` | The same as an expression in `u`. The caller keeps |u 2^fraction| below 2^52 when wrapping. |
+| `quantizer(name, format, period)` | A component with input `u` and output `y`: u is quantised at every period. |
+| `chart_block(name, chart, period, offset = 0)` | A component with the input pins of `chart`. Its regions run every `period` from `offset`. Each region's output pin is the number of its active state, and each memory name is an output pin. See [Charts](#charts). |
+| `state_machine(name, machine)` | A component whose output `y` is the current state. Each transition fires when the machine is in `from` and its guard crosses zero upward. A guard already positive on entering `from` does not fire. Actions set memory values, computed before any is stored. If two transitions fire at one instant, both act, in their order. Guards that can coincide should therefore exclude each other. |
+| `enabled_subsystem(name, system)` | A component with an input pin `enable`. Its states move only while `enable` is high. Its outputs follow the states and inputs throughout. |
+| `triggered_subsystem(name, system)` | A component with an input pin `trigger`. At each rising edge the outputs take the values of their expressions and hold them, zero before the first edge. The subsystem must have no states. |
+| `parse_model(text)` | A `Checked<Model>` read from text, one item per line. `#` starts a comment. |
+| `with_parameter(model, parameter, value)` | The model with the parameter `component.name` set. |
+| `sweep(model, parameter, values, end, variable)` | The value of `variable` at time `end` for each value of the parameter. |
+| `optimize_parameters(model, parameters, start, end, cost)` | The best parameter values found by the Nelder-Mead method, from `start`, under the cost of the trajectory at time `end`. |
 
-| Function | Does |
-|---|---|
-| `lookup(points, values, x)` | Expression, piecewise linear in `x` through the points, held at the end values outside. |
-| `lookup_block(name, points, values)` | Component with input `u` and output `y` = the table of `u`. |
-| `quantize(v, format)` | The value that a `FixedFormat` holds for the number `v`. |
-| `quantized(u, format)` | The same as an expression in `u`. |
-| `quantizer(name, format, period)` | Sampled component with input `u` and output `y`, `u` quantised at every period. |
-| `state_machine(name, machine)` | Component whose output `y` is the current state, numbered from 0. |
-| `enabled_subsystem(name, system)` | Component with input `enable`: its states move while `enable` is above 1/2. |
-| `triggered_subsystem(name, system)` | Component with input `trigger`: at each rising edge through 1/2 the outputs take new values and hold them. |
-| `parse_model(text)` | `Model` read from the text format below. |
-| `with_parameter(model, "component.name", value)` | Copy of the model with that parameter set. |
-| `sweep(model, parameter, values, end, variable)` | The value of `variable` at time `end` for each value of `parameter`. |
-| `optimize_parameters(model, parameters, start, end, cost)` | Nelder-Mead search over the parameters from `start`; returns an `Optimum`. |
+### Charts
 
-Types: `Rounding` (`down`, `nearest`), `Overflow` (`saturate`, `wrap`), `FixedFormat`,
-`Transition`, `Machine`, `SignalState`, `Subsystem`, `Optimum`.
+`chart_block(name, chart, period, offset)` runs a hierarchical and parallel state machine. The
+component has the input pins listed in `Chart::inputs`, one output pin per region (the number of
+its active state, for a state without children) and one output pin per memory name. Its regions
+run every `period` from `offset`. A `Chart` has `memory` (held values with initial values) and
+`regions`. A `Region` has `states`, an `initial` state with no parent, and `transitions`. A
+`ChartState` has a `parent` that is an earlier state or `no_state`, an `initial` child when it has
+children, and `entry`, `during` and `exit` action lists. A `ChartTransition` has `from`, `to`, a
+`guard` and `actions`. An `Action` is a memory name and the expression stored in it. Guards and
+actions are expressions in the input names, memory names and `time`.
 
-`FixedFormat` has `bits` (1 to 52), `fraction` (-52 to 52, the lowest bit is worth
-2^-fraction), `is_signed`, `rounding` (halves go up for `nearest`) and `overflow`. The default
-is 16 bits, 8 fraction bits, signed, nearest, saturate.
+Order of execution, as stated in the contract comment in `src/blocks/blocks.cppm`:
 
-A state machine has 2 to 16 states, an initial state, input names, memory (held values with
-initial values, output pins `name_out`) and transitions with actions that set memory names.
+1. The first run, at `offset`, enters the initial states.
+2. At each later run, the regions act one after another, each seeing what the earlier ones did.
+3. A region takes at most one transition. Transitions from outer states come first, then those
+   from states further in; among equals, the listed order. The first whose guard is positive is
+   taken. A chart guard is tested for being positive; it does not have to cross zero, unlike a
+   `state_machine` guard.
+4. The states left run their exit actions, innermost first; then the transition runs its actions;
+   then the states entered run their entry actions, outermost first.
+5. A transition leaves every state up to the nearest state that contains both `from` and `to` and
+   is neither. So a transition from a state to itself leaves it and enters it again.
+6. With no transition, the active states run their during actions, outermost first.
 
-## Text model format
+Actions run one after another in the order written, and each sees the memory values the earlier
+ones stored. There are no history states and no events other than the guards.
 
-One item per line. `#` starts a comment. Blank lines are skipped.
+Limits: names starting with `chart_` are reserved; a parent is an earlier state; a state with
+children needs an initial child; an action must name a memory value; a region has at most 64
+states and 256 transitions, and a chart at most 8 regions; `period` is positive and finite, and
+`offset` is finite and not negative. Breaks of these give `domain_error`.
+
+The test `hierarchical and parallel chart` in `tests/blocks_tests.cpp` builds two regions, the
+second reading the state of the first, with a period of 1 from an offset of 0.5. Every action
+appends a digit to `log`, so `log` records the order. Run to time 5 with 11 samples, `m.log` ends
+at 12035678419.
+
+### Model text
+
+One item per line. The item is a kind, a name and numbers, or for `voltage_source` and the source
+kinds an expression that takes the rest of the line:
 
 ```
 resistor r 100
@@ -73,52 +120,61 @@ connect s.p r.p
 open tip.x
 ```
 
-- `connect a.p b.q` and `open a.p` take pins as `component.pin`.
-- Expression kinds take the rest of the line as one expression: `voltage_source`,
-  `current_source`, `force`, `torque`, `heat_source`, `temperature_source`, `source`, `function`.
-- Numeric kinds take whitespace-separated words, each a number or an expression with no spaces
-  (`1/3`, `2*pi`). Counts are given in brackets:
-  `resistor` (1), `capacitor` (1 to 2), `inductor` (1 to 2), `ground` (0), `ideal_diode` (0),
-  `mass` (1 to 3), `spring` (1 to 2), `damper` (1), `fixed_point` (0 to 1), `inertia` (1 to 3),
-  `torsion_spring` (1 to 2), `torsion_damper` (1), `heat_capacitor` (2), `thermal_conductor` (1),
-  `gain` (1), `sum` (2), `product` (0), `integrator` (0 to 1).
-- Names are letters, digits and `_`, do not start with a digit, and are not `time`.
-- Text longer than 1,000,000 characters is refused.
+The kinds are `resistor`, `capacitor`, `inductor`, `voltage_source`, `current_source`, `ground`,
+`ideal_diode`, `mass`, `spring`, `damper`, `fixed_point`, `force`, `inertia`, `torsion_spring`,
+`torsion_damper`, `torque`, `heat_capacitor`, `thermal_conductor`, `heat_source`,
+`temperature_source`, `source`, `gain`, `sum`, `product`, `integrator` and `function`. An error names
+the line.
+
+### Optimisation
+
+`optimize_parameters` searches a local minimum, not a global one. It takes at most 30 (parameters + 1)
+steps. `Optimum::converged` says whether the costs had settled by then; it is false, for example, when
+the least cost is zero. A parameter value at which the simulation fails counts as infinitely costly.
+The start must work, so a mistake is reported and not searched around.
 
 ## Errors
 
-The functions return `std::expected` with `MathError` or, for the model functions, a `ModelError`
-with a message.
-
 | Error | When |
-|---|---|
-| `domain_error` | a table that is not 2 to 1000 finite, strictly increasing points with as many values; a bad format or a value that is not finite in `quantize`; a state out of range, a repeated or unusable name, or an action on a name that is not memory; a text line that cannot be read (the message says the line number); an unknown parameter or a value that is not finite; a bad argument to `optimize_parameters`; a variable that `sweep` does not find |
-| `overflow` | `quantize` when wrapping and |v 2^fraction| is 2^52 or more |
-| errors of `simulate` | passed on by `sweep`; for `optimize_parameters`, the start values must simulate |
-| `the search failed` | `optimize_parameters` when the optimiser reports an error |
+| :--- | :--- |
+| `domain_error` | `lookup` with fewer than 2 or more than 1000 points, or points not increasing; `lookup_2d` with a bad axis, or more than 10000 values; a bad `FixedFormat`; a non-finite value; a state out of range; a repeated or unusable name; an action on a name that is not memory; a chart that breaks its limits (see [Charts](#charts)); a triggered subsystem with states; a parameter that does not exist; a start list that does not match the parameters; the optimiser's own domain error, reported with the message `the search failed` |
+| `overflow` | wrapping with |v 2^fraction| at or above 2^52 |
+| `not_converged` | from the simulation within the model, which `sweep` and `optimize_parameters` pass on |
 
-In `optimize_parameters`, a parameter value at which the simulation fails counts as infinitely
-costly. The search goes on around it.
+Model errors are returned as `ModelError`, with the message naming the cause.
 
 ## Example
 
-From `tests/blocks_tests.cpp`. An RC circuit read from text, swept over three resistances. The
-capacitor voltage at t = 1 is 2 (1 - exp(-1 / (R C))) for C = 1e-3.
+From the test `lookup table` in `tests/blocks_tests.cpp`. A table with points 0, 1, 3 and values
+2, 4, 0, driven by u = time - 1 from -1 to 4. The output is held, rises, falls and is held.
 
 ```cpp
-const auto m = parse_model(
-    "voltage_source s 2\n"
-    "resistor r 1000\n"
-    "capacitor c 1e-3\n"
-    "ground g\n"
-    "connect s.p r.p\nconnect r.n c.p\nconnect c.n s.n\nconnect g.p s.n\n");
-const std::vector<double> r{500, 1000, 2000};
-const auto v = sweep(*m, "r.R", r, 1, "c.v");  // v holds three values, each within 1e-6 of the formula
+using namespace nimblecas::sim;
+const auto table = lookup_block("f", {0, 1, 3}, {2, 4, 0});
+// Connected to a source s with output s.y = time - 1, over time 0 to 5 with 11 samples,
+// f.y is 2, 2, 2, 3, 4, 3, 2, 1, 0, 0, 0.
+```
+
+From the test `two-dimensional lookup table` in `tests/blocks_tests.cpp`. The table holds
+f = 1 + 2x + 3y + xy on the grid x in {0, 1, 4}, y in {-1, 2}. That function is bilinear, so the
+table gives it back inside the grid. With x = time and y = 3 - time, the test checks the output at
+each sample against the formula with x and y clamped to the grid.
+
+```cpp
+const std::vector<double> xs{0, 1, 4};
+const std::vector<double> ys{-1, 2};
+std::vector<std::vector<double>> values;  // values[i][j] = f(xs[i], ys[j])
+for (const double x : xs) {
+    values.emplace_back();
+    for (const double y : ys) {
+        values.back().push_back(1 + 2 * x + 3 * y + x * y);
+    }
+}
+const auto block = lookup_2d_block("f", xs, ys, values);  // inputs u1 (x), u2 (y); output y
 ```
 
 ## See also
 
-- [`nimblecas.simulation`](simulation.md) — the models these parts go into.
-- [`nimblecas.multiphysics`](multiphysics.md) — coupled physics components.
-- [`nimblecas.fields`](fields.md) — spatially distributed components.
+- [`simulation`](simulation.md): the model, flattening and simulation these parts join.
+- [`multiphysics`](multiphysics.md) and [`fields`](fields.md): other component libraries.
 - [Documentation hub](../Index.md)

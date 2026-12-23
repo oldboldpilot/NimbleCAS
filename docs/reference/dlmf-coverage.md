@@ -12,25 +12,25 @@ reference and on `main`. **Missing** names the backlog row that will add it. "Re
 | Ch. | Covered | Missing |
 | :-- | :--- | :--- |
 | 4 Elementary | all, real (`evalnum`); Lambert W all branches, Wright ω, complex; complex principal branches of the reciprocal inverses | — |
-| 5 Gamma | Γ, ln Γ (std), ψ, ψ⁽ⁿ⁾, B, Pochhammer, Barnes G, real; complex Γ, ln Γ, ψ | Γ_q, B_q (BL-005a) |
-| 6 Exp. integrals | Ei, E₁, li, Si, Ci, Shi, Chi, real | Ein, si, Cin (BL-005b) |
-| 7 Error functions | erf, erfc (std), erfi, erfcx, w(z), Dawson, C, S, Voigt profile; complex erf, erfc | Fresnel F(z), Goodwin–Staton G, iⁿerfc, Voigt U(x,t), V(x,t) (BL-005b) |
-| 8 Incomplete Γ, B | P, Q, I_x, E_n (integer n); inverses of P and I_x | γ(a,x), Γ(a,x), γ*, B_x, E_p (real p), si/ci/Si/Ci(a,x) (BL-005b) |
+| 5 Gamma | Γ, ln Γ (std), ψ, ψ⁽ⁿ⁾, B, Pochhammer, Barnes G, real; complex Γ, ln Γ, ψ; Γ_q, B_q for 1 − q ≥ 10⁻⁵ ([q_functions](q_functions.md)) | — |
+| 6 Exp. integrals | Ei, E₁, li, Si, Ci, Shi, Chi, real; Ein, si, Cin, f, g, complex ([incomplete_gamma](incomplete_gamma.md)) | — |
+| 7 Error functions | erf, erfc (std), erfi, erfcx, w(z), Dawson, C, S, Voigt profile; complex erf, erfc; Fresnel F, f, g, Goodwin–Staton G, iⁿerfc, complex, Voigt U(x,t), V(x,t) ([error_integrals](error_integrals.md)) | — |
+| 8 Incomplete Γ, B | P, Q, I_x, E_n (integer n); inverses of P and I_x; γ(a,z), Γ(a,z), γ\*, B_x, E_p, si/ci/Si/Ci(a,z), complex parameters and arguments ([incomplete_gamma](incomplete_gamma.md)) | — |
 | 9 Airy | Ai, Bi, Ai′, Bi′, real; complex Ai, Bi | Scorer Gi, Hi (BL-005b) |
 | 10 Bessel | J, Y, I, K, H⁽¹⁾, H⁽²⁾, j_n, y_n, order-0 Kelvin, real; i_n⁽¹⁾, k_n, h_n; complex J, Y, I, K, H; Bessel integrals | i_n⁽²⁾, Kelvin functions of order ν (BL-005b) |
 | 11 Struve | **H**_ν, **L**_ν; Anger **J**_ν, Weber **E**_ν | **K**_ν, **M**_ν, Lommel s, S, associated Anger–Weber **A**_ν (BL-005b) |
 | 12 Parabolic cylinder | U; V, D_ν | Ū, W (BL-005b) |
-| 13 Confluent | M, U; Whittaker M, W; complex M | Olver's **M** (BL-005b) |
+| 13 Confluent | M, U; Whittaker M, W; complex M; Olver's **M** and U with complex parameters ([hypergeometric_functions](hypergeometric_functions.md)) | — |
 | 14 Legendre | P_l^m, P_ν, Y_l^m; Q_l, Q_l^m | general P_ν^μ, Q_ν^μ (both cuts), conical/Mehler (BL-005b) |
-| 15 Hypergeometric | ₂F₁; complex ₂F₁ | Olver's **F** (BL-005b) |
-| 16 Generalized hyp. | pFq | Appell F₁–F₄, Meijer G (BL-005c) |
-| 17 q-hypergeometric | — | (a;q)_n, rφs, rψs, q-Appell Φ⁽¹⁾–Φ⁽⁴⁾ (BL-005a) |
-| 18 Orthogonal polynomials | Jacobi, Gegenbauer, Chebyshev T/U/V/W, Legendre, Laguerre, Hermite H/He (V, W use the current DLMF convention, interchanged in 1.0.28) | shifted T\*, U\*, P\*; Hahn, Wilson, q-Hahn and Askey–Wilson classes; Bessel, Pollaczek, associated; disk, triangle (BL-005d, q-classes BL-005a) |
-| 19 Elliptic integrals | K, E, Π, F, E(φ), Π(φ), R_C, R_F, R_D, R_J, AGM | D, R_G, R_{−a}, Bulirsch cel/el1/el2/el3 (BL-005e) |
-| 20 Theta | θ₁–θ₄ | θ_j derivatives, complex argument, Neville (BL-005e) |
-| 21 Multidim. theta | — | — | Riemann θ(**z**\|**Ω**), with characteristics (BL-005e) |
-| 22 Jacobian elliptic | sn, cn, dn; nine subsidiary functions | am, Jacobi epsilon ℰ, Jacobi zeta Z (BL-005e) |
-| 23 Weierstrass, modular | ℘, ℘′, ζ, σ | λ(τ), J(τ), η(τ) (BL-005e) |
+| 15 Hypergeometric | ₂F₁; complex ₂F₁; Olver's **F** with complex parameters ([hypergeometric_functions](hypergeometric_functions.md)) | — |
+| 16 Generalized hyp. | pFq; with complex parameters where the series converges ([hypergeometric_functions](hypergeometric_functions.md)) | continuation of ₚ₊₁Fₚ to \|z\| > 0.95 with complex parameters; Appell F₁–F₄, Meijer G (BL-005c) |
+| 17 q-hypergeometric | (a;q)_n, (a;q)_∞, rφs with its continuation, rψs, q-Appell Φ⁽¹⁾–Φ⁽⁴⁾, e_q, E_q, sin_q, cos_q, Sin_q, Cos_q ([q_functions](q_functions.md)); terminating sums, q-Stirling and q-Euler numbers, exact ([q_polynomials](q_polynomials.md)) | Φ⁽²⁾–Φ⁽⁴⁾ for \|x\|, \|y\| near 1; \|q\| = 1 |
+| 18 Orthogonal polynomials | Jacobi, Gegenbauer, Chebyshev T/U/V/W, Legendre, Laguerre, Hermite H/He (V, W use the current DLMF convention, interchanged in 1.0.28); the q-Hahn and Askey–Wilson classes, exact ([q_polynomials](q_polynomials.md)) | shifted T\*, U\*, P\*; Hahn and Wilson classes; Bessel, Pollaczek, associated; disk, triangle (BL-005d) |
+| 19 Elliptic integrals | K, E, Π, F, E(φ), Π(φ), R_C, R_F, R_D, R_J, AGM; D, D(φ), R_G, R_{−a}, Bulirsch cel, el1, el2, el3; complex K, E, Π, F, E(φ), R_C, R_F, R_D, R_J, R_G ([elliptic_integrals](elliptic_integrals.md)) | — |
+| 20 Theta | θ₁–θ₄, real, and with derivatives for complex z and q or τ; Neville's θ_s, θ_c, θ_d, θ_n ([theta_functions](theta_functions.md)) | — |
+| 21 Multidim. theta | Riemann θ(**z**\|**Ω**) with characteristics, and its scaled form, up to g = 6 ([riemann_theta](riemann_theta.md)) | Ω too thin for 200000 lattice points; g = 5, 6 not checked |
+| 22 Jacobian elliptic | sn, cn, dn and the nine subsidiary functions, real, and complex argument and modulus; am (real), ℰ, Z ([elliptic_functions](elliptic_functions.md)) | am of a complex argument |
+| 23 Weierstrass, modular | ℘, ℘′, ζ, σ, real, and complex for any lattice; lattice, roots and invariants ([elliptic_functions](elliptic_functions.md)); λ(τ), J(τ), η(τ) ([modular_functions](modular_functions.md)) | — |
 | 24 Bernoulli, Euler | B_n, E_n (numbers, exact) | B_n(x), E_n(x), generalized and periodic forms, exact (BL-005d) |
 | 25 Zeta | ζ(s), ζ(s,a), Li₂, Li_s (integer s), η, β, Clausen, real; complex ζ, Li_s; Lerch Φ; Fermi–Dirac, Bose–Einstein | Dirichlet L(s,χ) (BL-005d) |
 | 26 Combinatorial | binomial, multinomial, Eulerian, Bell, Catalan, p(n), s(n,k), S(n,k), exact | p_k(n), pp(n), Gaussian polynomial (BL-005d) |
@@ -41,7 +41,7 @@ reference and on `main`. **Missing** names the backlog row that will add it. "Re
 | 31 Heun | — | Hℓ, Hf, Hp (BL-005f) |
 | 32 Painlevé | — | P_I–P_VI as initial-value solutions with pole detection (BL-005f) |
 | 33 Coulomb | F_ℓ, G_ℓ | H_ℓ^±, f, h, s, c (attractive case) (BL-005f) |
-| 34 3j, 6j, 9j | — | all three and Clebsch–Gordan, exact as ±√(rational) (BL-005d) |
+| 34 3j, 6j, 9j | all three, Clebsch–Gordan and Racah W, exact as ±√(rational) ([angular_momentum](angular_momentum.md)) | — |
 | 35 Matrix argument | — | Γ_m, B_m, zonal Z_κ, A_ν, B_ν, ₁F₁, Ψ, ₂F₁, pFq (BL-005c) |
 | 36 Coalescing saddles | — | Ψ_K, Ψ⁽ᴱ⁾, Ψ⁽ᴴ⁾ (BL-005c) |
 

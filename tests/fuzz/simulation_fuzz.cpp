@@ -658,6 +658,31 @@ auto source_law(std::int64_t seed) -> Verdict {
                : Verdict{"no step in the source"};
 }
 
+// The generated text of a model with one event: there for every falling ball, and refused for a
+// name that is none.
+auto event_source_law(std::int64_t seed) -> Verdict {
+    Random r(seed);
+    Component ball;
+    ball.name = "ball";
+    ball.variables = {"h", "w"};
+    ball.equations = {der(Expr::symbol("h")).add(num(-1).mul(Expr::symbol("w"))),
+                      der(Expr::symbol("w")).add(num(r.between(1, 20)))};
+    ball.initial = {{"h", r.between(0.1, 5)}, {"w", r.between(-3, 3)}};
+    ball.events = {{.when = Expr::symbol("h"), .direction = -1,
+                    .assign = {{"w", num(-r.between(0.1, 1)).mul(Expr::symbol("w"))}}}};
+    const Model m{.components = {ball}, .connections = {}, .open = {}};
+    const auto text = model_source(m, "falling");
+    const auto again = model_source(m, "falling");
+    if (!text || !again || *text != *again) {
+        return "no source, or two different ones";
+    }
+    if (!text->contains("falling_advance") || !text->contains("falling_action0")) {
+        return "a function is missing";
+    }
+    return model_source(m, std::to_string(seed % 10) + "x") ? "a bad name was taken"
+                                                            : fuzz::pass();
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -718,6 +743,7 @@ auto main() -> int {
         .function("operating_point", rest_law, seed)
         .function("linearize_at", rest_law, seed)
         .function("step_source", source_law, seed)
+        .function("model_source", event_source_law, seed)
         .function("linearize", linearize_law, seed)
         .run();
 }
