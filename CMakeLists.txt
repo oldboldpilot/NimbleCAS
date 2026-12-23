@@ -2814,6 +2814,19 @@ target_link_libraries(sorting_tests
 add_test(NAME sorting_tests COMMAND sorting_tests)
 nimblecas_add_fuzz(sorting)
 
+# ---- nimblecas.tableaux : Young tableaux, hook lengths, Robinson-Schensted-Knuth, jeu de taquin ----
+add_library(nimblecas_tableaux ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_tableaux PUBLIC
+  FILE_SET CXX_MODULES FILES src/tableaux/tableaux.cppm)
+target_sources(nimblecas_tableaux PRIVATE src/tableaux/tableaux.cpp)
+target_link_libraries(nimblecas_tableaux
+  PUBLIC nimblecas_bigint nimblecas_core std_module)
+add_executable(tableaux_tests tests/tableaux_tests.cpp)
+target_link_libraries(tableaux_tests
+  PRIVATE nimblecas_tableaux nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME tableaux_tests COMMAND tableaux_tests)
+nimblecas_add_fuzz(tableaux nimblecas_bigint)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC
