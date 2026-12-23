@@ -442,7 +442,10 @@ namespace detail {
     std::vector<gpu_bridge::BsOption> pod;
     pod.reserve(opts.size());
     for (const auto& o : opts) {
-        if (o.spot <= 0.0 || o.strike <= 0.0 || o.time < 0.0 || o.volatility < 0.0) {
+        const bool finite = std::ranges::all_of(
+            std::array{o.spot, o.strike, o.rate, o.dividend, o.volatility, o.time},
+            [](double v) { return std::isfinite(v); });
+        if (!finite || o.spot <= 0.0 || o.strike <= 0.0 || o.time < 0.0 || o.volatility < 0.0) {
             return make_error<std::vector<gpu_bridge::BsOption>>(MathError::domain_error);
         }
         pod.push_back(gpu_bridge::BsOption{o.spot, o.strike, o.rate, o.dividend, o.volatility,
@@ -886,20 +889,27 @@ inline constexpr std::uint64_t kGpuMcMaxPaths = 1'000'000'000;
 
 // Batch analytic Black-Scholes-Merton Greeks on the device — the batch mirror of
 // pricing::black_scholes_greeks (same d1/d2, same degenerate T==0/vol==0 collapse with
-// limit delta), one pricing::Greeks per option, in order.
+// limits), one pricing::Greeks per option, in order.
 //
 // HONESTY: a NUMERICAL closed form; the device result agrees with the CPU closed form to
 // 1e-9 relative (the only divergence is last-bit differences of the device erfc/exp/log/sqrt
 // versus glibc's). DETERMINISM: elementwise, no reduction — fully deterministic.
 // CPU fallback (no device): pricing::black_scholes_greeks per option.
 //
-// A non-physical option -> domain_error; too many options -> overflow; a CUDA failure with a
-// device present -> gpu_error.
+// A non-physical option, or one without time or volatility whose forward equals the strike (the
+// sensitivities have no limit there) -> domain_error; too many options, or a result that does not
+// fit a double -> overflow; a CUDA failure with a device present -> gpu_error.
 [[nodiscard]] auto black_scholes_greeks_batch(std::span<const BsOption> opts)
     -> Result<std::vector<pricing::Greeks>> {
     auto pod = detail::to_bridge(opts);
     if (!pod) { return make_error<std::vector<pricing::Greeks>>(pod.error()); }
     if (opts.empty()) { return std::vector<pricing::Greeks>{}; }
+    if (std::ranges::any_of(opts, [](const BsOption& o) {
+            return (o.time == 0.0 || o.volatility == 0.0) &&
+                   o.spot * std::exp((o.rate - o.dividend) * o.time) == o.strike;
+        })) {
+        return make_error<std::vector<pricing::Greeks>>(MathError::domain_error);
+    }
     if (!cuda_available()) {
         std::vector<pricing::Greeks> out;
         out.reserve(opts.size());
@@ -922,6 +932,10 @@ inline constexpr std::uint64_t kGpuMcMaxPaths = 1'000'000'000;
     std::vector<pricing::Greeks> out;
     out.reserve(pg.size());
     for (const auto& g : pg) {
+        if (!std::ranges::all_of(std::array{g.price, g.delta, g.gamma, g.vega, g.theta, g.rho},
+                                 [](double v) { return std::isfinite(v); })) {
+            return make_error<std::vector<pricing::Greeks>>(MathError::overflow);
+        }
         out.push_back(pricing::Greeks{g.price, g.delta, g.gamma, g.vega, g.theta, g.rho});
     }
     return out;

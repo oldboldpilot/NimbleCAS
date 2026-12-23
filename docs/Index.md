@@ -235,6 +235,7 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.tape` | [tape.md](reference/tape.md) | Expressions compiled into one program with shared subexpressions, forward-mode derivatives on it, emission of C++. |
 | `nimblecas.simulation` | [simulation.md](reference/simulation.md) | Component and block models: flattening to differential-algebraic equations, index reduction, block ordering, simulation with events and sampled parts, linearization. |
 | `nimblecas.simulation` benchmarks | [simulation_benchmarks.md](reference/simulation_benchmarks.md) | Five published test problems (HIRES, OREGO, VDPOL, ROBER, transistor amplifier) run through `simulate`: correct digits and wall clock time at three tolerances; one run each, no comparison with other tools. |
+| `nimblecas.simulation` coverage | [simulation-coverage.md](reference/simulation-coverage.md) | The block library (sources, sinks, continuous, discrete, discontinuities, logic, math, routing, subsystems, attributes, lookup tables, user functions, state machines) and the physical-domain elements, each marked provided, written, by hand, approximate or missing. |
 | `nimblecas.multibody` | [multibody.md](reference/multibody.md) | Rigid bodies joined into mechanisms: Newton-Euler equations with spherical, revolute, universal, cylindrical, prismatic and fixed joints as constraints, unit-quaternion orientations, user-supplied loads; no contacts, friction or joint limits. |
 | `nimblecas.thermofluid` | [thermofluid.md](reference/thermofluid.md) | Thermofluid properties (ideal gases and mixtures, saturated water and steam, moist air, heat exchanger effectiveness) and lumped gas, water, tank and exchanger components on `nimblecas.simulation`; saturation only for water, no choking or condensation. |
 | `nimblecas.modelica` | [modelica.md](reference/modelica.md) | Import of a small stated subset of Modelica (connectors, models with parameters, variables, equations and `connect`) into `nimblecas.simulation` models; everything else is refused with its line. |
@@ -251,6 +252,7 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.heat_conduction` | [heat_conduction.md](reference/heat_conduction.md) | Heat conduction in solids: resistances, sources, fins, transients. |
 | `nimblecas.heat_convection` | [heat_convection.md](reference/heat_convection.md) | Nusselt correlations with their ranges, tube friction, heat exchangers. |
 | `nimblecas.heat_radiation` | [heat_radiation.md](reference/heat_radiation.md) | Blackbodies, view factors, exchange between diffuse gray surfaces. |
+| `nimblecas.physical_units` | [physical_units.md](reference/physical_units.md) | Exact conversion of units, dimensions of expressions, the theorem of Buckingham. |
 | `nimblecas.homology` | [homology.md](reference/homology.md) | Exact Smith normal form; chain, simplicial and cubical complexes; homology and cohomology over Z, Q and Z/p; cup product. |
 | `nimblecas.persistence` | [persistence.md](reference/persistence.md) | Filtrations, persistent homology and barcodes, diagram distances, discrete Morse theory, simplicial maps and degrees. |
 | `nimblecas.knots` | [knots.md](reference/knots.md) | Planar diagrams and braids; Jones, Alexander and HOMFLY-PT polynomials, signature, Seifert matrix, knot group. |
@@ -347,6 +349,7 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.extremal_combinatorics` | [extremal_combinatorics.md](reference/extremal_combinatorics.md) | Extremal combinatorics: Turan and Ramsey numbers, Kruskal-Katona, sunflowers. |
 | `nimblecas.graph_realization` | [graph_realization.md](reference/graph_realization.md) | Graphs with given degrees, codes of labelled trees, edge colouring. |
 | `nimblecas.computational_geometry` | [computational_geometry.md](reference/computational_geometry.md) | Plane geometry with integer points: hulls, closest pairs, triangulations, Voronoi diagrams. |
+| `nimblecas.combinatorial_classes` | [combinatorial_classes.md](reference/combinatorial_classes.md) | How many objects of each size there are, from the way they are built. |
 | `nimblecas.sequence_alignment` | [sequence_alignment.md](reference/sequence_alignment.md) | Alignments with scores: global, local, affine gaps, several sequences. |
 | `nimblecas.cryptographic_protocols` | [cryptographic_protocols.md](reference/cryptographic_protocols.md) | Key exchange, commitments, proofs of knowledge, shared secrets. |
 | `nimblecas.permutation_group` | [permutation_group.md](reference/permutation_group.md) | Permutation groups: Schreier-Sims, order and membership, classes, Sylow subgroups, series, character tables, cycle index and Polya counting. |

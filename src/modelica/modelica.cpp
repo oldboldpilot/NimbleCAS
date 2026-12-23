@@ -14,6 +14,9 @@ namespace {
 
 constexpr std::size_t kMaxSource = 1'000'000;
 constexpr int kMaxDepth = 200;
+constexpr int kMaxElements = 100;           // of one array
+constexpr std::size_t kMaxStatements = 10'000;  // equations, loops unrolled
+constexpr std::size_t kMaxTerms = 20'000;   // of an expression after functions are put in
 
 struct Token {
     enum class Kind : std::uint8_t { name, number, text, symbol, end };
@@ -158,9 +161,19 @@ struct Class {
     std::vector<std::pair<std::string, std::string>> connections;
     std::vector<std::size_t> connection_lines;
     std::set<std::string> dotted;  // the connector members the equations use
+    std::vector<std::string> arrays;   // their names; the elements are variables "x[1]"
+    std::vector<std::string> records;  // instances of records; the fields are variables "r.a"
+    // parameters from which sizes and other values were computed when the class was read
+    std::set<std::string> used;
     // connector only
     std::string potential;
     std::string flow;
+    // record: variables holds the fields
+    bool record = false;
+    // function: its arguments, and the result in them, written "%name"
+    bool function = false;
+    std::vector<std::string> arguments;
+    Expr result = Expr::integer(0);
 };
 
 const std::set<std::string, std::less<>> kFunctions{
@@ -193,7 +206,8 @@ public:
             if (std::ranges::contains(out, one->name, &Class::name)) {
                 return wrong(one->line, "a second class named " + one->name);
             }
-            out.push_back(std::move(*one));
+            out.push_back(*one);
+            done_.push_back(std::move(*one));
         }
         return out;
     }
@@ -333,19 +347,28 @@ private:
             return wrong(t.line, "expected an expression and found '" + t.word + "'");
         }
         if (t.word == "time") {
+            if (in_function_) {
+                return outside(t.line, "time in a function, which sees only its inputs");
+            }
             return time_symbol();
+        }
+        const auto loop = std::ranges::find(loops_, t.word, [](const auto& l) { return l.first; });
+        if (loop != loops_.end()) {
+            return Expr::integer(loop->second);
         }
         if (t.word == "der") {
             if (!derivatives) {
                 return outside(t.line, "der here");
             }
             return expect("(").and_then([&]() -> Checked<Expr> {
-                const Token& name = next();
-                if (!known.contains(name.word)) {
-                    return outside(name.line, "der of anything but a variable");
-                }
-                return expect(")").transform(
-                    [&] { return der(Expr::symbol(name.word)); });
+                const Token& word = next();
+                const std::size_t line = word.line;
+                return element(word.word).and_then([&](const std::string& name) -> Checked<Expr> {
+                    if (!known.contains(name)) {
+                        return outside(line, "der of anything but a variable");
+                    }
+                    return expect(")").transform([&] { return der(Expr::symbol(name)); });
+                });
             });
         }
         if (kFunctions.contains(t.word)) {
@@ -361,13 +384,93 @@ private:
         if (kReserved.contains(t.word)) {
             return outside(t.line, t.word);
         }
-        if (peek().word == "." || peek().word == "[" || peek().word == "(") {
+        if (peek().word == "(") {
+            return call(t, known, derivatives, depth);
+        }
+        if (peek().word == ".") {
             return outside(t.line, "the name " + t.word + peek().word + " in an expression");
         }
-        if (!known.contains(t.word)) {
-            return wrong(t.line, t.word + " is not declared");
+        return element(t.word).and_then([&](const std::string& name) -> Checked<Expr> {
+            if (!known.contains(name)) {
+                return wrong(t.line, name + " is not declared");
+            }
+            if (computing_ > 0) {
+                used_.insert(name);
+            }
+            return Expr::symbol(name);
+        });
+    }
+
+    // A call of a function of the source: its result with the arguments put in.
+    auto call(const Token& t, const std::set<std::string>& known, bool derivatives, int depth)
+        -> Checked<Expr> {
+        const auto f = std::ranges::find(done_, t.word, &Class::name);
+        if (f == done_.end() || !f->function) {
+            return outside(t.line, "a call of " + t.word +
+                                       ", which is not a function defined before this");
         }
-        return Expr::symbol(t.word);
+        next();
+        std::vector<Expr> given;
+        if (!accept(")")) {
+            do {
+                auto one = sum(known, derivatives, depth + 1);
+                if (!one) {
+                    return one;
+                }
+                given.push_back(*one);
+            } while (accept(","));
+            if (auto close = expect(")"); !close) {
+                return std::unexpected(close.error());
+            }
+        }
+        if (given.size() != f->arguments.size()) {
+            return wrong(t.line, std::format("{} takes {} arguments", t.word,
+                                             f->arguments.size()));
+        }
+        Expr out = f->result;
+        auto value = given.begin();
+        for (const std::string& argument : f->arguments) {
+            out = substitute(out, Expr::symbol("%" + argument), *value++);
+            if (out.size() > kMaxTerms) {
+                return outside(t.line, "functions that make an expression this large");
+            }
+        }
+        return out;
+    }
+
+    // A whole number from numbers, parameters, constants and loop variables.
+    auto whole(int low, int high) -> Checked<int> {
+        const std::size_t line = peek().line;
+        std::set<std::string> known;
+        for (const auto& [n, v] : constants_) {
+            known.insert(n);
+        }
+        ++computing_;
+        auto e = sum(known, false, ++indexing_);
+        --indexing_;
+        --computing_;
+        if (!e) {
+            return std::unexpected(e.error());
+        }
+        Expr with = *e;
+        for (const auto& [n, v] : constants_) {
+            with = substitute(with, Expr::symbol(n), Expr::real(v));
+        }
+        const auto v = eval_double(with, {});
+        if (!v || !(*v >= low && *v <= high) || std::floor(*v) != *v) {
+            return wrong(line, std::format("expected a whole number in [{}, {}]", low, high));
+        }
+        return static_cast<int>(*v);
+    }
+
+    // The name, or the element of it that a subscript says.
+    auto element(const std::string& name) -> Checked<std::string> {
+        if (!accept("[")) {
+            return name;
+        }
+        return whole(1, kMaxElements).and_then([&](int k) {
+            return expect("]").transform([&] { return std::format("{}[{}]", name, k); });
+        });
     }
 
     // A number computed from parameters and constants declared before.
@@ -379,7 +482,9 @@ private:
             }
         }
         const std::size_t line = peek().line;
+        ++computing_;
         auto e = sum(known, false, 0);
+        --computing_;
         if (!e) {
             return std::unexpected(e.error());
         }
@@ -403,6 +508,7 @@ private:
             return std::ranges::contains(list, name, &Real::name);
         };
         return has(c.variables) || has(c.inputs) || has(c.outputs) ||
+               std::ranges::contains(c.arrays, name) || std::ranges::contains(c.records, name) ||
                std::ranges::contains(c.pins, name, &Member::name) ||
                std::ranges::contains(c.instances, name, &Instance::name) ||
                std::ranges::any_of(c.parameters, [&](const auto& p) { return p.first == name; }) ||
@@ -418,23 +524,43 @@ private:
         });
     }
 
-    auto modifiers(const Class& c, Real& out) -> Checked<void> {
+    // ( start = ..., fixed = ..., unit = ... ) of a variable, or of each element of an array,
+    // whose start may also be given as { ... }.
+    auto modifiers(const Class& c, std::vector<Real>& out, bool array) -> Checked<void> {
         if (!accept("(")) {
             return {};
         }
         do {
+            const bool each = accept("each");
             const Token& key = next();
             if (auto equal = expect("="); !equal) {
                 return equal;
             }
-            if (key.word == "start") {
+            if (key.word == "start" && array && !each) {
+                auto values = list_of(c, out.size(), key.line);
+                if (!values) {
+                    return std::unexpected(values.error());
+                }
+                auto value = values->begin();
+                for (Real& r : out) {
+                    r.start = *value++;
+                }
+            } else if (each != array) {
+                return wrong(key.line, array ? "each is needed for all elements of an array"
+                                             : "each on a variable that is not an array");
+            } else if (key.word == "start") {
                 const auto v = value_of(c);
                 if (!v) {
                     return std::unexpected(v.error());
                 }
-                out.start = *v;
+                for (Real& r : out) {
+                    r.start = *v;
+                }
             } else if (key.word == "fixed" && (peek().word == "true" || peek().word == "false")) {
-                out.fixed = next().word == "true";
+                const bool fixed = next().word == "true";
+                for (Real& r : out) {
+                    r.fixed = fixed;
+                }
             } else if (key.word == "unit" && peek().kind == Token::Kind::text) {
                 next();
             } else {
@@ -444,7 +570,48 @@ private:
         return expect(")");
     }
 
-    // `Real x(...), y;` into the list.
+    // { a, b, c } of the given length.
+    auto list_of(const Class& c, std::size_t length, std::size_t line)
+        -> Checked<std::vector<double>> {
+        if (auto open = expect("{"); !open) {
+            return std::unexpected(open.error());
+        }
+        std::vector<double> out;
+        do {
+            const auto v = value_of(c);
+            if (!v) {
+                return std::unexpected(v.error());
+            }
+            out.push_back(*v);
+        } while (accept(","));
+        if (auto close = expect("}"); !close) {
+            return std::unexpected(close.error());
+        }
+        if (out.size() != length) {
+            return wrong(line, std::format("{} values are needed", length));
+        }
+        return out;
+    }
+
+    // [n] after a name being declared: the names of the elements, or the name itself.
+    auto elements(Class& c, const std::string& name) -> Checked<std::vector<std::string>> {
+        if (!accept("[")) {
+            return std::vector<std::string>{name};
+        }
+        return whole(1, kMaxElements)
+            .and_then([&](int n) {
+                return expect("]").transform([&] {
+                    c.arrays.push_back(name);
+                    std::vector<std::string> out;
+                    for (int k = 1; k <= n; ++k) {
+                        out.push_back(std::format("{}[{}]", name, k));
+                    }
+                    return out;
+                });
+            });
+    }
+
+    // `Real x(...), y[3];` into the list.
     auto reals(Class& c, std::vector<Real>& into) -> Checked<void> {
         do {
             const std::size_t line = peek().line;
@@ -452,15 +619,19 @@ private:
             if (!name) {
                 return std::unexpected(name.error());
             }
-            if (peek().word == "[") {
-                return outside(line, "an array");
+            auto names = elements(c, *name);
+            if (!names) {
+                return std::unexpected(names.error());
             }
-            Real out{.name = *name, .start = {}, .fixed = false, .line = line};
-            if (auto done = modifiers(c, out); !done) {
+            std::vector<Real> made;
+            for (const std::string& one : *names) {
+                made.push_back({.name = one, .start = {}, .fixed = false, .line = line});
+            }
+            if (auto done = modifiers(c, made, names->front() != *name); !done) {
                 return done;
             }
             skip_text();
-            into.push_back(std::move(out));
+            into.append_range(made);
         } while (accept(","));
         return tail();
     }
@@ -475,21 +646,59 @@ private:
             if (!name) {
                 return std::unexpected(name.error());
             }
-            if (peek().word == "[" || peek().word == "(") {
-                return outside(line, "an array or a modification of a parameter");
+            auto names = elements(c, *name);
+            if (!names) {
+                return std::unexpected(names.error());
             }
-            std::optional<double> value;
+            if (peek().word == "(") {
+                return outside(line, "a modification of a parameter");
+            }
+            std::vector<std::optional<double>> values(names->size());
             if (accept("=")) {
-                const auto v = value_of(c);
-                if (!v) {
-                    return std::unexpected(v.error());
+                if (names->front() == *name) {
+                    const auto v = value_of(c);
+                    if (!v) {
+                        return std::unexpected(v.error());
+                    }
+                    values.front() = *v;
+                } else {
+                    const auto all = list_of(c, names->size(), line);
+                    if (!all) {
+                        return std::unexpected(all.error());
+                    }
+                    std::ranges::copy(*all, values.begin());
                 }
-                value = *v;
             } else if (constant) {
                 return wrong(line, "a constant without a value");
             }
             skip_text();
-            c.parameters.emplace_back(*name, value);
+            auto value = values.begin();
+            for (const std::string& one : *names) {
+                if (*value) {
+                    constants_.emplace_back(one, **value);
+                }
+                c.parameters.emplace_back(one, *value++);
+            }
+        } while (accept(","));
+        return tail();
+    }
+
+    // `R r, s;` of a record R: its fields become variables of the class.
+    auto record_instances(Class& c, const Class& type) -> Checked<void> {
+        do {
+            auto name = declared(c);
+            if (!name) {
+                return std::unexpected(name.error());
+            }
+            if (peek().word == "(" || peek().word == "[") {
+                return outside(peek().line, "a modification or an array of a record");
+            }
+            skip_text();
+            c.records.push_back(*name);
+            for (Real field : type.variables) {
+                field.name = *name + "." + field.name;
+                c.variables.push_back(std::move(field));
+            }
         } while (accept(","));
         return tail();
     }
@@ -548,6 +757,13 @@ private:
         if (peek().word == "." || peek().word == "[") {
             return outside(t.line, "the type " + t.word + peek().word);
         }
+        const auto type = std::ranges::find(done_, t.word, &Class::name);
+        if (type != done_.end() && type->record) {
+            return record_instances(c, *type);
+        }
+        if (type != done_.end() && type->function) {
+            return wrong(t.line, t.word + " is a function and not a type");
+        }
         return instances(c, t.word, t.line);
     }
 
@@ -574,6 +790,126 @@ private:
         if (c.flow.empty() || c.potential.empty()) {
             return outside(c.line, "a connector with other than one Real and one flow Real");
         }
+        return {};
+    }
+
+    auto record_body(Class& c) -> Checked<void> {
+        while (!accept("end")) {
+            if (!accept("Real")) {
+                return outside(peek().line, "'" + peek().word + "' in a record");
+            }
+            if (auto done = reals(c, c.variables); !done) {
+                return done;
+            }
+            if (!c.arrays.empty()) {
+                return outside(c.line, "an array in a record");
+            }
+        }
+        if (c.variables.empty()) {
+            return wrong(c.line, "a record without a field");
+        }
+        return {};
+    }
+
+    // input Real a; output Real y; [protected Real t;] algorithm y := expression; end. The
+    // result is the one output as an expression in the inputs: nothing else can be reached, so a
+    // function cannot have an effect.
+    auto function_body(Class& c) -> Checked<void> {
+        std::vector<std::string> outputs;
+        std::vector<std::string> locals;
+        bool hidden = false;
+        while (!accept("algorithm")) {
+            const Token t = next();
+            if (t.word == "protected") {
+                hidden = true;
+                continue;
+            }
+            const bool in = t.word == "input";
+            const bool out = t.word == "output";
+            if ((in || out) == hidden || (hidden ? t.word != "Real" : !(in || out))) {
+                return outside(t.line, "'" + t.word + "' here in a function");
+            }
+            if (!hidden) {
+                if (auto real = expect("Real"); !real) {
+                    return real;
+                }
+            }
+            do {
+                auto name = declared(c);
+                if (!name) {
+                    return std::unexpected(name.error());
+                }
+                if (peek().word == "[" || peek().word == "(" || peek().word == "=") {
+                    return outside(t.line, "an array, a modification or a default in a function");
+                }
+                skip_text();
+                c.variables.push_back({.name = *name, .start = {}, .fixed = false});
+                if (in) {
+                    c.arguments.push_back(*name);
+                } else if (out) {
+                    outputs.push_back(*name);
+                } else {
+                    locals.push_back(*name);
+                }
+            } while (accept(","));
+            if (auto done = tail(); !done) {
+                return done;
+            }
+        }
+        if (outputs.size() != 1) {
+            return outside(c.line, "a function with other than one output");
+        }
+        // What each assigned name holds, in the arguments written "%name".
+        std::vector<std::pair<std::string, Expr>> held;
+        std::set<std::string> known(c.arguments.begin(), c.arguments.end());
+        std::size_t statements = 0;
+        while (!accept("end")) {
+            const Token t = next();
+            if (!std::ranges::contains(outputs, t.word) &&
+                !std::ranges::contains(locals, t.word)) {
+                return outside(t.line, "'" + t.word + "' as a statement of a function");
+            }
+            if (++statements > kMaxStatements) {
+                return outside(t.line, "a function this long");
+            }
+            if (auto colon = expect(":").and_then([&] { return expect("="); }); !colon) {
+                return colon;
+            }
+            auto value = sum(known, false, 0);
+            if (!value) {
+                return std::unexpected(value.error());
+            }
+            Expr with = *value;
+            for (const std::string& a : c.arguments) {
+                with = substitute(with, Expr::symbol(a), Expr::symbol("%" + a));
+            }
+            for (const auto& [n, v] : held) {
+                with = substitute(with, Expr::symbol(n), v);
+                if (with.size() > kMaxTerms) {
+                    return outside(t.line, "a function whose result is this large");
+                }
+            }
+            const auto before = std::ranges::find(held, t.word, [](const auto& h) {
+                return h.first;
+            });
+            if (before == held.end()) {
+                held.emplace_back(t.word, with);
+            } else {
+                before->second = with;
+            }
+            known.insert(t.word);
+            if (auto done = tail(); !done) {
+                return done;
+            }
+        }
+        const auto result = std::ranges::find(held, outputs.front(), [](const auto& h) {
+            return h.first;
+        });
+        if (result == held.end()) {
+            return wrong(c.line, "the output " + outputs.front() + " is not assigned");
+        }
+        c.result = result->second;
+        c.variables.clear();
         return {};
     }
 
@@ -654,12 +990,13 @@ private:
     // as it is.
     auto join_pin_names(const Class& c) -> void {
         bool connecting = false;
-        for (std::size_t k = at_; k + 2 < list_.size() && list_.at(k).word != "end"; ++k) {
+        for (std::size_t k = at_; k + 2 < list_.size() && !closes(k); ++k) {
             const Token& a = list_.at(k);
             connecting = (connecting || a.word == "connect") && a.word != ";";
             if (!connecting && a.kind == Token::Kind::name && list_.at(k + 1).word == "." &&
                 list_.at(k + 2).kind == Token::Kind::name &&
-                std::ranges::contains(c.instances, a.word, &Instance::name)) {
+                (std::ranges::contains(c.instances, a.word, &Instance::name) ||
+                 std::ranges::contains(c.records, a.word))) {
                 list_.at(k).word = a.word + "." + list_.at(k + 2).word;
                 const auto after = std::ranges::next(list_.begin(), static_cast<long>(k) + 1);
                 list_.erase(after, std::ranges::next(after, 2));
@@ -667,13 +1004,25 @@ private:
         }
     }
 
+    // Whether the token at k is the end of the class, not of a loop.
+    [[nodiscard]] auto closes(std::size_t k) const -> bool {
+        const auto after = std::min(k + 1, list_.size() - 1);
+        return list_.at(k).word == "end" && list_.at(after).word != "for";
+    }
+
     auto a_class() -> Checked<Class> {
         Class c;
         const Token t = next();
-        if (t.word != "model" && t.word != "connector") {
+        if (t.word != "model" && t.word != "connector" && t.word != "record" &&
+            t.word != "function") {
             return outside(t.line, t.word + " at the top");
         }
         c.connector = t.word == "connector";
+        c.record = t.word == "record";
+        c.function = t.word == "function";
+        constants_.clear();
+        in_function_ = c.function;
+        used_.clear();
         c.line = t.line;
         auto name = fresh();
         if (!name) {
@@ -684,6 +1033,12 @@ private:
         const auto body = [&]() -> Checked<void> {
             if (c.connector) {
                 return connector_body(c);
+            }
+            if (c.record) {
+                return record_body(c);
+            }
+            if (c.function) {
+                return function_body(c);
             }
             while (peek().word != "equation" && peek().word != "end" &&
                    peek().word != "annotation") {
@@ -706,31 +1061,103 @@ private:
         return body()
             .and_then([&] { return expect(c.name); })
             .and_then([&] { return expect(";"); })
-            .transform([&] { return std::move(c); });
+            .transform([&] {
+                c.used = used_;
+                return std::move(c);
+            });
     }
 
     auto equations(Class& c) -> Checked<void> {
         join_pin_names(c);
         auto known = names_of(c);
         // Every "pin.member" that occurs is offered; which members exist is checked later.
-        for (std::size_t k = at_; k < list_.size() && list_.at(k).word != "end"; ++k) {
-            if (list_.at(k).kind == Token::Kind::name && list_.at(k).word.contains('.')) {
+        for (std::size_t k = at_; k < list_.size() && !closes(k); ++k) {
+            if (list_.at(k).kind == Token::Kind::name && list_.at(k).word.contains('.') &&
+                !known.contains(list_.at(k).word)) {
                 known.insert(list_.at(k).word);
                 c.dotted.insert(list_.at(k).word);
             }
         }
         while (peek().word != "end" && peek().word != "annotation") {
-            if (peek().kind == Token::Kind::end) {
-                return wrong(peek().line, "the model has no end");
-            }
-            auto done = accept("connect") ? connect(c) : equation(c, known);
-            if (!done) {
+            if (auto done = statement(c, known, 0); !done) {
                 return done;
             }
         }
         return {};
     }
 
+    // An equation, a connect, or a loop over a range of equations.
+    auto statement(Class& c, const std::set<std::string>& known, int depth) -> Checked<void> {
+        if (peek().kind == Token::Kind::end) {
+            return wrong(peek().line, "the model has no end");
+        }
+        if (++statements_ > kMaxStatements) {
+            return outside(peek().line, "this many equations");
+        }
+        if (accept("for")) {
+            return loop(c, known, depth);
+        }
+        return accept("connect") ? connect(c) : equation(c, known);
+    }
+
+    // for i in low:high loop ... end for; unrolled.
+    auto loop(Class& c, const std::set<std::string>& known, int depth) -> Checked<void> {
+        const std::size_t line = peek().line;
+        if (depth > 3) {
+            return outside(line, "loops nested this deeply");
+        }
+        const Token& variable = next();
+        if (variable.kind != Token::Kind::name || kReserved.contains(variable.word) ||
+            known.contains(variable.word)) {
+            return wrong(line, "a loop needs a variable of its own");
+        }
+        const std::string name = variable.word;
+        if (auto in = expect("in"); !in) {
+            return in;
+        }
+        const auto low = whole(1, kMaxElements);
+        if (!low) {
+            return std::unexpected(low.error());
+        }
+        if (auto colon = expect(":"); !colon) {
+            return colon;
+        }
+        const auto high = whole(0, kMaxElements);
+        if (!high) {
+            return std::unexpected(high.error());
+        }
+        if (auto open = expect("loop"); !open) {
+            return open;
+        }
+        const std::size_t body = at_;
+        if (*high < *low) {
+            return outside(line, "a loop over an empty range");
+        }
+        for (int k = *low; k <= *high; ++k) {
+            at_ = body;
+            loops_.emplace_back(name, k);
+            Checked<void> done;
+            while (done && !(peek().word == "end")) {
+                done = statement(c, known, depth + 1);
+            }
+            loops_.pop_back();
+            if (!done) {
+                return done;
+            }
+        }
+        return expect("end")
+            .and_then([&] { return expect("for"); })
+            .and_then([&] { return expect(";"); });
+    }
+
+    std::vector<Class> done_;  // the classes read so far
+    std::vector<std::pair<std::string, double>> constants_;  // of the class being read
+    std::vector<std::pair<std::string, int>> loops_;
+    std::size_t statements_ = 0;
+    int indexing_ = 0;
+    std::set<std::string> used_;  // names that went into a computed size or value
+    int computing_ = 0;
+    bool in_function_ = false;
     std::vector<Token> list_;
     std::size_t at_ = 0;
 };
@@ -744,6 +1171,10 @@ auto component_of(const Class& c, const std::string& name,
     for (const auto& [n, v] : changes) {
         if (std::ranges::none_of(c.parameters, [&](const auto& p) { return p.first == n; })) {
             return wrong(line, c.name + " has no parameter " + n);
+        }
+        if (c.used.contains(n)) {
+            return outside(line, "a modification of " + n + ", from which " + c.name +
+                                     " computes other values or sizes");
         }
     }
     for (const auto& [n, v] : c.parameters) {
@@ -836,10 +1267,11 @@ auto assemble(std::vector<Class> classes, std::string_view name) -> Checked<Mode
     if (!name.empty()) {
         top = std::ranges::find(classes, name, &Class::name);
     }
-    while (name.empty() && top != classes.begin() && top->connector) {
+    const auto no_model = [](const Class& c) { return c.connector || c.record || c.function; };
+    while (name.empty() && top != classes.begin() && no_model(*top)) {
         --top;
     }
-    if (top == classes.end() || top->connector) {
+    if (top == classes.end() || no_model(*top)) {
         return wrong(1, "there is no model " + std::string(name));
     }
     const std::string chosen = top->name;

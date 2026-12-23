@@ -146,6 +146,57 @@ end Top;)";
                   t.expect(std::abs(final_of(t, text, 3, "s.y") - 9) < 1e-6, "integral");
                   t.expect(import_modelica(text, "Sum").has_value() == false, "interface refused");
               })
+        .test("arrays, loops, records and functions",
+              [](TestContext& t) {
+                  // A chain of three first-order lags: x1' = -x1, xk' = x(k-1) - xk from
+                  // (1, 0, 0), so x3 = t^2 / 2 exp(-t).
+                  constexpr std::string_view chain = R"(
+model Chain
+  constant Real n = 3;
+  Real x[n](start = {1, 0, 0}, each fixed = true);
+equation
+  der(x[1]) = -x[1];
+  for i in 2:n loop
+    der(x[i]) = x[i - 1] - x[i];
+  end for;
+end Chain;)";
+                  t.expect(std::abs(final_of(t, chain, 2, "Chain.x[3]") - 2 * std::exp(-2.0)) <
+                               1e-7,
+                           "chain");
+                  // A record of a position and a speed, and a function with a local value:
+                  // p' = v, v' = -spring(p, 4) = -4 p, so p = cos 2t.
+                  constexpr std::string_view parts = R"(
+record State
+  Real p(start = 1, fixed = true);
+  Real v(start = 0, fixed = true);
+end State;
+function square
+  input Real a;
+  output Real y;
+algorithm
+  y := a * a;
+end square;
+function spring
+  input Real x;
+  input Real w;
+  output Real f;
+protected
+  Real k;
+algorithm
+  k := square(w);
+  f := k * x;
+  f := f + 0 * x;
+end spring;
+model Swing
+  parameter Real w[2] = {2, 7};
+  State s;
+equation
+  der(s.p) = s.v;
+  der(s.v) = -spring(s.p, w[1]);
+end Swing;)";
+                  t.expect(std::abs(final_of(t, parts, 2, "Swing.s.p") - std::cos(4.0)) < 1e-7,
+                           "record and function");
+              })
         .test("what is outside is refused",
               [](TestContext& t) {
                   const auto refused = [&](std::string_view text, MathError code,
@@ -162,7 +213,23 @@ end Top;)";
                           "line 3:");
                   refused("model A Real x; equation x = if time > 1 then 1 else 0; end A;", no,
                           "line 1:");
-                  refused("model A Real x[3]; end A;", no, "line 1:");
+                  refused("model A Real x[3, 3]; end A;", bad, "line 1:");
+                  refused("model A Real x[2](start = 1); end A;", bad, "line 1:");
+                  refused("model A Real x[0]; end A;", bad, "line 1:");
+                  refused("model A Real x[2]; equation x[3] = 1; end A;", bad, "line 1:");
+                  refused("model A Real x[2]; equation for i in 2:1 loop x[i] = 1; end for; end A;",
+                          no, "line 1:");
+                  refused("function f input Real a; output Real y; algorithm y := y; end f;\n"
+                          "model A Real x; equation x = f(1); end A;",
+                          bad, "line 1:");
+                  refused("function f input Real a; output Real y; algorithm y := time; end f;\n"
+                          "model A Real x; equation x = f(1); end A;",
+                          no, "line 1:");
+                  refused("model A Real x; equation x = g(1); end A;", no, "line 1:");
+                  // 2 a is computed when B is read: changing a would leave it behind.
+                  refused("model B parameter Real a = 1; parameter Real b = 2 * a; Real x;\n"
+                          "equation x = b; end B;\nmodel A B m(a = 3); end A;",
+                          no, "line 3:");
                   refused("model A Integer n; end A;", no, "line 1:");
                   refused("model A extends B; end A;", no, "line 1:");
                   refused("model A Modelica.Electrical.Resistor r; end A;", no, "line 1:");

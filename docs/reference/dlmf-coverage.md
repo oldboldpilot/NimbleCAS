@@ -29,12 +29,12 @@ reference and on `main`. **Missing** names the backlog row that will add it. "Re
 | 19 Elliptic integrals | K, E, Π, F, E(φ), Π(φ), R_C, R_F, R_D, R_J, AGM; D, D(φ), R_G, R_{−a}, Bulirsch cel, el1, el2, el3; complex K, E, Π, F, E(φ), R_C, R_F, R_D, R_J, R_G ([elliptic_integrals](elliptic_integrals.md)) | — |
 | 20 Theta | θ₁–θ₄, real, and with derivatives for complex z and q or τ; Neville's θ_s, θ_c, θ_d, θ_n ([theta_functions](theta_functions.md)) | — |
 | 21 Multidim. theta | Riemann θ(**z**\|**Ω**) with characteristics, and its scaled form, up to g = 6 ([riemann_theta](riemann_theta.md)) | Ω too thin for 200000 lattice points; g = 5, 6 not checked |
-| 22 Jacobian elliptic | sn, cn, dn and the nine subsidiary functions, real, and complex argument and modulus; am (real), ℰ, Z ([elliptic_functions](elliptic_functions.md)) | am of a complex argument |
+| 22 Jacobian elliptic | sn, cn, dn and the nine subsidiary functions (`jacobi_elliptic_ratio` in `special`, real; `complex_jacobi_ratio` in `elliptic_functions`, complex argument and modulus); am (real), ℰ, Z ([elliptic_functions](elliptic_functions.md)) | am of a complex argument |
 | 23 Weierstrass, modular | ℘, ℘′, ζ, σ, real, and complex for any lattice; lattice, roots and invariants ([elliptic_functions](elliptic_functions.md)); λ(τ), J(τ), η(τ) ([modular_functions](modular_functions.md)) | — |
-| 24 Bernoulli, Euler | B_n, E_n (numbers, exact) | B_n(x), E_n(x), generalized and periodic forms, exact (BL-005d) |
+| 24 Bernoulli, Euler | B_n, E_n (numbers, exact); B_n(x), E_n(x), exact ([umbral](umbral.md)) | generalized and periodic forms, exact (BL-005d) |
 | 25 Zeta | ζ(s), ζ(s,a), Li₂, Li_s (integer s), η, β, Clausen, real; complex ζ, Li_s; Lerch Φ; Fermi–Dirac, Bose–Einstein | Dirichlet L(s,χ) (BL-005d) |
-| 26 Combinatorial | binomial, multinomial, Eulerian, Bell, Catalan, p(n), s(n,k), S(n,k), exact | p_k(n), pp(n), Gaussian polynomial (BL-005d) |
-| 27 Number theory | gcd, Jacobi symbol, primality | φ, J_k, σ_α, d_k, μ, λ, Λ, ω/ν, r_k, π(x), Ramanujan c_k(n) and τ(n), Dirichlet characters, Gauss sums (BL-005d) |
+| 26 Combinatorial | binomial, multinomial, Eulerian, Bell, Catalan, p(n), s(n,k), S(n,k), exact; Gaussian polynomial ([q_polynomials](q_polynomials.md)) | p_k(n), pp(n) (BL-005d) |
+| 27 Number theory | gcd, Jacobi symbol, primality; φ, μ, λ, σ_k (integer k ≤ 64), c_q(n); Dirichlet characters and Gauss sums (modulus ≤ 5000) ([integers](integers.md), [diophantine](diophantine.md)) | J_k, σ_α (non-integer α), d_k, Λ, ω/ν, r_k, π(x), τ(n) (BL-005d) |
 | 28 Mathieu | a_n, b_n, ce_n, se_n, Mc⁽¹⁾, Ms⁽¹⁾ | ce_ν, se_ν, me_ν, λ_ν, fe_n, ge_n, Ce…Me, M_ν⁽ʲ⁾, Mc/Ms⁽²⁻⁴⁾, Ie, Io, Ke, Ko, joining factors (BL-005f) |
 | 29 Lamé | — | eigenvalues, Ec, Es, Lamé polynomials (BL-005f) |
 | 30 Spheroidal | λ (Flammer), S⁽¹⁾_mn, R⁽¹⁾, R⁽²⁾ | Ps, Qs in DLMF normalization, S⁽³⁾, S⁽⁴⁾ (BL-005f) |

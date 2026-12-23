@@ -95,9 +95,14 @@ struct McResult {
 [[nodiscard]] auto inverse_norm_cdf(double p) -> Result<double>;
 
 // --- Black-Scholes-Merton closed form (European) ---------------------------
+// Every field of the spec must be finite (domain_error), and a result that does not fit a
+// double is overflow. With no time or no volatility left the figures are the limits of the
+// formula; the sensitivities have none where the forward equals the strike (domain_error).
 [[nodiscard]] auto black_scholes_price(const OptionSpec& spec) -> Result<double>;
 [[nodiscard]] auto black_scholes_greeks(const OptionSpec& spec) -> Result<Greeks>;
-// Implied volatility from a market price (bracketed root of BS(vol) = market_price).
+// Implied volatility from a market price (bracketed root of BS(vol) = market_price) between
+// 1e-6 and 5. not_converged when no volatility there gives the price, and when the price
+// depends so little on the volatility that it does not name one.
 [[nodiscard]] auto implied_volatility(const OptionSpec& spec, double market_price) -> Result<double>;
 
 // Higher-order ("exotic") Greeks — the full analytic sensitivity set beyond the first five.
@@ -152,7 +157,8 @@ struct ExtendedGreeks {
 // --- Trinomial lattice (Kamrad-Ritchken) -----------------------------------
 // European/American use `steps` time steps. For Bermudan, `exercise_times` lists the years
 // at which early exercise is permitted (mapped to the nearest step); an empty list with
-// Exercise::bermudan behaves European.
+// Exercise::bermudan behaves European. An exercise time outside [0, expiry] is domain_error;
+// more than 20000 steps is not_implemented.
 [[nodiscard]] auto trinomial_price(const OptionSpec& spec, int steps, Exercise exercise,
                                    std::span<const double> exercise_times = {}) -> Result<double>;
 
@@ -177,6 +183,7 @@ struct ExtendedGreeks {
 // Geometric-average Asian option CLOSED FORM (the CV control and a validation oracle).
 [[nodiscard]] auto geometric_asian_price(const OptionSpec& spec, int steps) -> Result<double>;
 // Longstaff-Schwartz least-squares MC for American exercise (polynomial basis {1,S,S^2}).
+// paths * (steps + 1) above 5e7 is domain_error.
 [[nodiscard]] auto longstaff_schwartz_american(const OptionSpec& spec, std::uint64_t paths,
                                                int steps, std::uint64_t seed) -> Result<McResult>;
 
@@ -265,6 +272,29 @@ constexpr double kInvSqrt2Pi = 0.3989422804014327;
         }
     }
     return std::array<double, 3>{b[0] / a[0][0], b[1] / a[1][1], b[2] / a[2][2]};
+}
+
+[[nodiscard]] auto finite_result(double value) -> Result<double> {
+    if (std::isnan(value)) { return make_error<double>(MathError::domain_error); }
+    if (std::isinf(value)) { return make_error<double>(MathError::overflow); }
+    return value;
+}
+
+[[nodiscard]] auto all_finite(std::initializer_list<double> values) -> bool {
+    return std::ranges::all_of(values, [](double v) { return std::isfinite(v); });
+}
+
+[[nodiscard]] auto finite_mc(double mean, double variance, std::uint64_t paths)
+    -> Result<McResult> {
+    if (!std::isfinite(mean) || !std::isfinite(variance)) {
+        return make_error<McResult>(MathError::overflow);
+    }
+    return McResult{mean, std::sqrt(variance), paths};
+}
+
+[[nodiscard]] auto finite_spec(const OptionSpec& s) -> bool {
+    return all_finite({s.spot, s.strike, s.rate, s.dividend_yield, s.volatility,
+                       s.time_to_expiry});
 }
 
 }  // namespace
@@ -521,24 +551,33 @@ auto normal_fill(std::uint64_t key, std::uint64_t base_index, std::span<double> 
 
 // --- Black-Scholes ----------------------------------------------------------
 
-auto black_scholes_greeks(const OptionSpec& spec) -> Result<Greeks> {
+namespace {
+[[nodiscard]] auto unchecked_greeks(const OptionSpec& spec) -> Result<Greeks> {
     const double S = spec.spot;
     const double K = spec.strike;
     const double r = spec.rate;
     const double q = spec.dividend_yield;
     const double sig = spec.volatility;
     const double T = spec.time_to_expiry;
-    if (S <= 0.0 || K <= 0.0 || T < 0.0 || sig < 0.0) {
+    if (!finite_spec(spec) || S <= 0.0 || K <= 0.0 || T < 0.0 || sig < 0.0) {
         return make_error<Greeks>(MathError::domain_error);
     }
     const bool call = spec.type == OptionType::call;
     Greeks g{};
     if (T == 0.0 || sig == 0.0) {
-        // Degenerate: value is the discounted intrinsic on the forward; Greeks are limits.
+        // The limit as the spread of the terminal price closes: the discounted payoff of the
+        // forward, and its derivatives. Exactly at the forward they have no limit.
         const double fwd = S * std::exp((r - q) * T);
-        const double intrinsic = call ? std::max(fwd - K, 0.0) : std::max(K - fwd, 0.0);
-        g.price = std::exp(-r * T) * intrinsic;
-        g.delta = call ? (fwd > K ? std::exp(-q * T) : 0.0) : (fwd < K ? -std::exp(-q * T) : 0.0);
+        const double asset = S * std::exp(-q * T);
+        const double cash = K * std::exp(-r * T);
+        const bool paid = call ? fwd > K : fwd < K;
+        const double sign = call ? 1.0 : -1.0;
+        g.price = paid ? sign * (asset - cash) : 0.0;
+        if (paid) {
+            g.delta = sign * std::exp(-q * T);
+            g.rho = sign * T * cash;
+            g.theta = sign * (q * asset - r * cash);
+        }
         return g;
     }
     const double sqrtT = std::sqrt(T);
@@ -566,32 +605,59 @@ auto black_scholes_greeks(const OptionSpec& spec) -> Result<Greeks> {
     g.vega = S * disc_q * pdf_d1 * sqrtT;
     return g;
 }
+}  // namespace
+
+auto black_scholes_greeks(const OptionSpec& spec) -> Result<Greeks> {
+    const auto g = unchecked_greeks(spec);
+    if (!g) { return g; }
+    for (const double v : {g->price, g->delta, g->gamma, g->vega, g->theta, g->rho}) {
+        if (const auto checked = finite_result(v); !checked) {
+            return make_error<Greeks>(checked.error());
+        }
+    }
+    if ((spec.time_to_expiry == 0.0 || spec.volatility == 0.0) &&
+        spec.spot * std::exp((spec.rate - spec.dividend_yield) * spec.time_to_expiry) ==
+            spec.strike) {
+        return make_error<Greeks>(MathError::domain_error);  // at the kink of the payoff
+    }
+    return g;
+}
 
 auto black_scholes_price(const OptionSpec& spec) -> Result<double> {
-    return black_scholes_greeks(spec).transform([](const Greeks& g) { return g.price; });
+    // The price stands even where a sensitivity does not fit a double.
+    return unchecked_greeks(spec).and_then([](const Greeks& g) {
+        return finite_result(g.price).transform([](double v) { return std::max(v, 0.0); });
+    });
 }
 
 auto implied_volatility(const OptionSpec& spec, double market_price) -> Result<double> {
-    if (market_price <= 0.0) { return make_error<double>(MathError::domain_error); }
+    if (!(market_price > 0.0) || !std::isfinite(market_price)) {
+        return make_error<double>(MathError::domain_error);
+    }
     const auto f = [&](double vol) -> double {
         auto p = black_scholes_price(spec.with_volatility(vol));
         return p ? (*p - market_price) : std::numeric_limits<double>::quiet_NaN();
     };
-    // Bracket vol in (0, 5] (500% covers essentially all quoted markets).
     double lo = 1e-6;
     double hi = 5.0;
-    double flo = f(lo);
+    const double flo = f(lo);
     const double fhi = f(hi);
     if (!std::isfinite(flo) || !std::isfinite(fhi) || (flo > 0.0) == (fhi > 0.0)) {
         return make_error<double>(MathError::not_converged);
     }
-    for (int i = 0; i < 200; ++i) {
+    for (int i = 0; i < 200 && hi - lo > 1e-12; ++i) {
         const double mid = 0.5 * (lo + hi);
-        const double fm = f(mid);
-        if (std::abs(fm) < 1e-10 || (hi - lo) < 1e-12) { return mid; }
-        if ((fm > 0.0) == (flo > 0.0)) { lo = mid; flo = fm; } else { hi = mid; }
+        if ((f(mid) > 0.0) == (flo > 0.0)) { lo = mid; } else { hi = mid; }
     }
-    return 0.5 * (lo + hi);
+    const double vol = 0.5 * (lo + hi);
+    // Where the price hardly depends on the volatility, many of them give the same double and
+    // the price names none. A change of 1e-6 has to move it beyond rounding.
+    const double noise = 16.0 * std::numeric_limits<double>::epsilon() * (spec.spot + spec.strike);
+    const auto here = unchecked_greeks(spec.with_volatility(vol));
+    if (!here || !(here->vega * 1e-6 > noise)) {
+        return make_error<double>(MathError::not_converged);
+    }
+    return vol;
 }
 
 auto black_scholes_extended_greeks(const OptionSpec& spec) -> Result<ExtendedGreeks> {
@@ -601,7 +667,7 @@ auto black_scholes_extended_greeks(const OptionSpec& spec) -> Result<ExtendedGre
     const double q = spec.dividend_yield;
     const double sig = spec.volatility;
     const double T = spec.time_to_expiry;
-    if (S <= 0.0 || K <= 0.0 || T <= 0.0 || sig <= 0.0) {
+    if (!finite_spec(spec) || S <= 0.0 || K <= 0.0 || T <= 0.0 || sig <= 0.0) {
         return make_error<ExtendedGreeks>(MathError::domain_error);
     }
     const bool call = spec.type == OptionType::call;
@@ -649,6 +715,12 @@ auto black_scholes_extended_greeks(const OptionSpec& spec) -> Result<ExtendedGre
     if (upv && dnv) {
         g.vera = (upv->rho - dnv->rho) / (2.0 * hv);
     }
+    for (const double v : {g.vanna, g.charm, g.vomma, g.veta, g.speed, g.zomma, g.color, g.lambda,
+                           g.dual_delta, g.dual_gamma, g.epsilon, g.vera, g.ultima}) {
+        if (const auto checked = finite_result(v); !checked) {
+            return make_error<ExtendedGreeks>(checked.error());
+        }
+    }
     return g;
 }
 
@@ -657,32 +729,33 @@ auto option_pnl_at_expiry(const OptionSpec& spec, double premium, double s_T) ->
 }
 
 auto option_mark_to_market_pnl(const OptionSpec& spec, double premium) -> Result<double> {
-    return black_scholes_price(spec).transform([&](double p) { return p - premium; });
+    return black_scholes_price(spec).and_then([&](double p) { return finite_result(p - premium); });
 }
 
 auto black76_price(bool is_call, double forward, double strike, double rate, double volatility,
                    double time) -> Result<double> {
-    if (forward <= 0.0 || strike <= 0.0 || time < 0.0 || volatility < 0.0) {
+    if (!all_finite({forward, strike, rate, volatility, time}) || forward <= 0.0 || strike <= 0.0 ||
+        time < 0.0 || volatility < 0.0) {
         return make_error<double>(MathError::domain_error);
     }
     const double disc = std::exp(-rate * time);
     if (time == 0.0 || volatility == 0.0) {
         const double intrinsic = is_call ? std::max(forward - strike, 0.0)
                                          : std::max(strike - forward, 0.0);
-        return disc * intrinsic;
+        return finite_result(disc * intrinsic);
     }
     const double sqrtT = std::sqrt(time);
     const double d1 = (std::log(forward / strike) + 0.5 * volatility * volatility * time) /
                       (volatility * sqrtT);
     const double d2 = d1 - volatility * sqrtT;
     if (is_call) {
-        return disc * (forward * norm_cdf(d1) - strike * norm_cdf(d2));
+        return finite_result(disc * (forward * norm_cdf(d1) - strike * norm_cdf(d2)));
     }
-    return disc * (strike * norm_cdf(-d2) - forward * norm_cdf(-d1));
+    return finite_result(disc * (strike * norm_cdf(-d2) - forward * norm_cdf(-d1)));
 }
 
 auto digital_cash_or_nothing(const OptionSpec& spec, double cash) -> Result<double> {
-    if (spec.spot <= 0.0 || spec.strike <= 0.0 || spec.time_to_expiry <= 0.0 ||
+    if (!finite_spec(spec) || !std::isfinite(cash) || spec.spot <= 0.0 || spec.strike <= 0.0 || spec.time_to_expiry <= 0.0 ||
         spec.volatility <= 0.0) {
         return make_error<double>(MathError::domain_error);
     }
@@ -692,12 +765,12 @@ auto digital_cash_or_nothing(const OptionSpec& spec, double cash) -> Result<doub
                            spec.time_to_expiry) /
                       (spec.volatility * sqrtT);
     const double disc = std::exp(-spec.rate * spec.time_to_expiry);
-    return cash * disc *
-           (spec.type == OptionType::call ? norm_cdf(d2) : norm_cdf(-d2));
+    return finite_result(cash * disc *
+                         (spec.type == OptionType::call ? norm_cdf(d2) : norm_cdf(-d2)));
 }
 
 auto digital_asset_or_nothing(const OptionSpec& spec) -> Result<double> {
-    if (spec.spot <= 0.0 || spec.strike <= 0.0 || spec.time_to_expiry <= 0.0 ||
+    if (!finite_spec(spec) || spec.spot <= 0.0 || spec.strike <= 0.0 || spec.time_to_expiry <= 0.0 ||
         spec.volatility <= 0.0) {
         return make_error<double>(MathError::domain_error);
     }
@@ -707,8 +780,8 @@ auto digital_asset_or_nothing(const OptionSpec& spec) -> Result<double> {
                            spec.time_to_expiry) /
                       (spec.volatility * sqrtT);
     const double disc_q = std::exp(-spec.dividend_yield * spec.time_to_expiry);
-    return spec.spot * disc_q *
-           (spec.type == OptionType::call ? norm_cdf(d1) : norm_cdf(-d1));
+    return finite_result(spec.spot * disc_q *
+                         (spec.type == OptionType::call ? norm_cdf(d1) : norm_cdf(-d1)));
 }
 
 auto barrier_option_mc(const OptionSpec& spec, double barrier, bool knock_in, std::uint64_t paths,
@@ -721,7 +794,8 @@ auto barrier_option_mc(const OptionSpec& spec, double barrier, bool knock_in, st
         paths > kMaxPathSteps / static_cast<std::uint64_t>(steps)) {
         return make_error<McResult>(MathError::domain_error);
     }
-    if (spec.spot <= 0.0 || spec.volatility < 0.0 || spec.time_to_expiry <= 0.0) {
+    if (!finite_spec(spec) || !std::isfinite(barrier) || spec.spot <= 0.0 || spec.strike <= 0.0 ||
+        spec.volatility < 0.0 || spec.time_to_expiry <= 0.0) {
         return make_error<McResult>(MathError::domain_error);
     }
     const bool down = barrier < spec.spot;  // barrier below spot -> down-barrier, else up
@@ -739,7 +813,7 @@ auto barrier_option_mc(const OptionSpec& spec, double barrier, bool knock_in, st
     double sum_sq = 0.0;
     for (std::uint64_t i = 0; i < paths; ++i) {
         double s = spec.spot;
-        bool hit = false;
+        bool hit = barrier == spec.spot;  // touched before the first step
         normal_fill(key, i * static_cast<std::uint64_t>(steps), z, zbits);
         for (int step = 0; step < steps; ++step) {
             s *= std::exp(drift + vol_sqrtdt * z[static_cast<std::size_t>(step)]);
@@ -753,7 +827,7 @@ auto barrier_option_mc(const OptionSpec& spec, double barrier, bool knock_in, st
     const double n = static_cast<double>(paths);
     const double mean = sum / n;
     const double var = std::max((sum_sq - n * mean * mean) / std::max(n - 1.0, 1.0), 0.0);
-    return McResult{mean, std::sqrt(var / n), paths};
+    return finite_mc(mean, var / n, paths);
 }
 
 // --- Trinomial lattice ------------------------------------------------------
@@ -763,9 +837,10 @@ auto trinomial_price(const OptionSpec& spec, int steps, Exercise exercise,
     // steps drives a (2*steps+1)-wide lattice. Cap it so `2*steps + 1` cannot overflow int
     // (UB / negative width) and the two O(steps) buffers stay bounded (~a few hundred MB at the
     // ceiling). 100k steps is far past any convergence need.
-    constexpr int kMaxSteps = 100'000;
-    if (steps < 1 || steps > kMaxSteps) { return make_error<double>(MathError::domain_error); }
-    if (spec.spot <= 0.0 || spec.strike <= 0.0 || spec.time_to_expiry <= 0.0 ||
+    constexpr int kMaxSteps = 20'000;  // the work grows as the square
+    if (steps < 1) { return make_error<double>(MathError::domain_error); }
+    if (steps > kMaxSteps) { return make_error<double>(MathError::not_implemented); }
+    if (!finite_spec(spec) || spec.spot <= 0.0 || spec.strike <= 0.0 || spec.time_to_expiry <= 0.0 ||
         spec.volatility <= 0.0) {
         return make_error<double>(MathError::domain_error);
     }
@@ -789,6 +864,9 @@ auto trinomial_price(const OptionSpec& spec, int steps, Exercise exercise,
         std::ranges::fill(can_exercise, static_cast<char>(1));
     } else if (exercise == Exercise::bermudan) {
         for (const double t : exercise_times) {
+            if (!(t >= 0.0) || !(t <= spec.time_to_expiry)) {
+                return make_error<double>(MathError::domain_error);
+            }
             const int idx = static_cast<int>(std::lround(t / dt));
             if (idx >= 0 && idx <= steps) { can_exercise[static_cast<std::size_t>(idx)] = 1; }
         }
@@ -820,7 +898,7 @@ auto trinomial_price(const OptionSpec& spec, int steps, Exercise exercise,
         }
         std::swap(cur, next);
     }
-    return cur[static_cast<std::size_t>(steps)];
+    return finite_result(cur[static_cast<std::size_t>(steps)]);
 }
 
 // --- Monte Carlo ------------------------------------------------------------
@@ -869,7 +947,8 @@ auto monte_carlo_european(const OptionSpec& spec, std::uint64_t paths, std::uint
     // Cap paths to bound runtime (O(1) memory, but a ~1e18-iteration loop is an effective hang).
     constexpr std::uint64_t kMaxPaths = 1'000'000'000;
     if (paths == 0 || paths > kMaxPaths) { return make_error<McResult>(MathError::domain_error); }
-    if (spec.time_to_expiry < 0.0 || spec.volatility < 0.0 || spec.spot <= 0.0) {
+    if (!finite_spec(spec) || spec.time_to_expiry < 0.0 || spec.volatility < 0.0 ||
+        spec.spot <= 0.0 || spec.strike <= 0.0) {
         return make_error<McResult>(MathError::domain_error);
     }
     const double T = spec.time_to_expiry;
@@ -892,7 +971,7 @@ auto monte_carlo_european(const OptionSpec& spec, std::uint64_t paths, std::uint
     const double n = static_cast<double>(paths);
     const double mean = sum / n;
     const double var = std::max((sum_sq - n * mean * mean) / std::max(n - 1.0, 1.0), 0.0);
-    return McResult{mean, std::sqrt(var / n), paths};
+    return finite_mc(mean, var / n, paths);
 }
 
 auto monte_carlo_european_parallel(const OptionSpec& spec, std::uint64_t paths, std::uint64_t seed)
@@ -900,7 +979,8 @@ auto monte_carlo_european_parallel(const OptionSpec& spec, std::uint64_t paths, 
     // Same validation and model constants as the serial pricer.
     constexpr std::uint64_t kMaxPaths = 1'000'000'000;
     if (paths == 0 || paths > kMaxPaths) { return make_error<McResult>(MathError::domain_error); }
-    if (spec.time_to_expiry < 0.0 || spec.volatility < 0.0 || spec.spot <= 0.0) {
+    if (!finite_spec(spec) || spec.time_to_expiry < 0.0 || spec.volatility < 0.0 ||
+        spec.spot <= 0.0 || spec.strike <= 0.0) {
         return make_error<McResult>(MathError::domain_error);
     }
     const double T = spec.time_to_expiry;
@@ -944,12 +1024,12 @@ auto monte_carlo_european_parallel(const OptionSpec& spec, std::uint64_t paths, 
     const double n = static_cast<double>(paths);
     const double mean = sum / n;
     const double var = std::max((sum_sq - n * mean * mean) / std::max(n - 1.0, 1.0), 0.0);
-    return McResult{mean, std::sqrt(var / n), paths};
+    return finite_mc(mean, var / n, paths);
 }
 
 auto geometric_asian_price(const OptionSpec& spec, int steps) -> Result<double> {
     if (steps < 1) { return make_error<double>(MathError::domain_error); }
-    if (spec.spot <= 0.0 || spec.strike <= 0.0 || spec.time_to_expiry <= 0.0 ||
+    if (!finite_spec(spec) || spec.spot <= 0.0 || spec.strike <= 0.0 || spec.time_to_expiry <= 0.0 ||
         spec.volatility <= 0.0) {
         return make_error<double>(MathError::domain_error);
     }
@@ -973,9 +1053,9 @@ auto geometric_asian_price(const OptionSpec& spec, int steps) -> Result<double> 
     const double d2 = d1 - sg;
     const double disc = std::exp(-spec.rate * T);
     if (spec.type == OptionType::call) {
-        return disc * (eg * norm_cdf(d1) - spec.strike * norm_cdf(d2));
+        return finite_result(disc * (eg * norm_cdf(d1) - spec.strike * norm_cdf(d2)));
     }
-    return disc * (spec.strike * norm_cdf(-d2) - eg * norm_cdf(-d1));
+    return finite_result(disc * (spec.strike * norm_cdf(-d2) - eg * norm_cdf(-d1)));
 }
 
 auto monte_carlo_asian(const OptionSpec& spec, std::uint64_t paths, int steps, std::uint64_t seed,
@@ -988,7 +1068,8 @@ auto monte_carlo_asian(const OptionSpec& spec, std::uint64_t paths, int steps, s
         paths > kMaxPathSteps / static_cast<std::uint64_t>(steps)) {
         return make_error<McResult>(MathError::domain_error);
     }
-    if (spec.spot <= 0.0 || spec.volatility < 0.0 || spec.time_to_expiry <= 0.0) {
+    if (!finite_spec(spec) || spec.spot <= 0.0 || spec.strike <= 0.0 || spec.volatility < 0.0 ||
+        spec.time_to_expiry <= 0.0) {
         return make_error<McResult>(MathError::domain_error);
     }
     const double dt = spec.time_to_expiry / static_cast<double>(steps);
@@ -1046,7 +1127,7 @@ auto monte_carlo_asian(const OptionSpec& spec, std::uint64_t paths, int steps, s
     const double n = static_cast<double>(paths);
     const double mean = sum / n;
     const double var = std::max((sum_sq - n * mean * mean) / std::max(n - 1.0, 1.0), 0.0);
-    return McResult{mean, std::sqrt(var / n), paths};
+    return finite_mc(mean, var / n, paths);
 }
 
 auto longstaff_schwartz_american(const OptionSpec& spec, std::uint64_t paths, int steps,
@@ -1054,12 +1135,13 @@ auto longstaff_schwartz_american(const OptionSpec& spec, std::uint64_t paths, in
     if (paths < 4 || steps < 1) { return make_error<McResult>(MathError::domain_error); }
     // O(paths*(steps+1)) doubles are materialized as one grid; bound the product so it cannot
     // overflow size_t or ask for tens of GB (5e8 doubles ~ 4 GB at the ceiling).
-    constexpr std::uint64_t kMaxCells = 500'000'000;
+    constexpr std::uint64_t kMaxCells = 50'000'000;  // held in memory at once
     if (steps > 100'000 ||
         paths > kMaxCells / (static_cast<std::uint64_t>(steps) + 1)) {
         return make_error<McResult>(MathError::domain_error);
     }
-    if (spec.spot <= 0.0 || spec.volatility <= 0.0 || spec.time_to_expiry <= 0.0) {
+    if (!finite_spec(spec) || spec.spot <= 0.0 || spec.strike <= 0.0 || spec.volatility <= 0.0 ||
+        spec.time_to_expiry <= 0.0) {
         return make_error<McResult>(MathError::domain_error);
     }
     const std::size_t P = static_cast<std::size_t>(paths);
@@ -1108,7 +1190,8 @@ auto longstaff_schwartz_american(const OptionSpec& spec, std::uint64_t paths, in
         if (itm.size() >= 3) {
             for (std::size_t p : itm) {
                 const double s = S[p * (N + 1) + static_cast<std::size_t>(t)];
-                const std::array<double, 3> x{1.0, s, s * s};
+                const double m = s / spec.strike;
+                const std::array<double, 3> x{1.0, m, m * m};
                 const double y = cash[p];  // already discounted to time t
                 for (int a = 0; a < 3; ++a) {
                     for (int b = 0; b < 3; ++b) { ata[a][b] += x[a] * x[b]; }
@@ -1118,7 +1201,8 @@ auto longstaff_schwartz_american(const OptionSpec& spec, std::uint64_t paths, in
             if (auto beta = solve3(ata, atb)) {
                 for (std::size_t p : itm) {
                     const double s = S[p * (N + 1) + static_cast<std::size_t>(t)];
-                    const double cont = (*beta)[0] + (*beta)[1] * s + (*beta)[2] * s * s;
+                    const double m = s / spec.strike;
+                    const double cont = (*beta)[0] + (*beta)[1] * m + (*beta)[2] * m * m;
                     const double ex = spec.payoff(s);
                     if (ex > cont) { cash[p] = ex; }  // exercise now
                 }
@@ -1138,7 +1222,7 @@ auto longstaff_schwartz_american(const OptionSpec& spec, std::uint64_t paths, in
     const double var = std::max((sum_sq - n * mean * mean) / std::max(n - 1.0, 1.0), 0.0);
     // American value is at least the immediate exercise value at t0.
     const double lower = spec.payoff(spec.spot);
-    return McResult{std::max(mean, lower), std::sqrt(var / n), paths};
+    return finite_mc(std::max(mean, lower), var / n, paths);
 }
 
 // --- Portfolio --------------------------------------------------------------
@@ -1150,7 +1234,7 @@ auto Portfolio::value() const -> Result<double> {
         if (!p) { return p; }
         total += leg.quantity * *p;
     }
-    return total;
+    return finite_result(total);
 }
 
 auto Portfolio::greeks() const -> Result<Greeks> {
@@ -1164,6 +1248,11 @@ auto Portfolio::greeks() const -> Result<Greeks> {
         agg.vega  += leg.quantity * g->vega;
         agg.theta += leg.quantity * g->theta;
         agg.rho   += leg.quantity * g->rho;
+    }
+    for (const double v : {agg.price, agg.delta, agg.gamma, agg.vega, agg.theta, agg.rho}) {
+        if (const auto checked = finite_result(v); !checked) {
+            return make_error<Greeks>(checked.error());
+        }
     }
     return agg;
 }

@@ -228,5 +228,19 @@ auto main() -> int {
                   const auto bars = parse_bars(DataProvider::alpaca, kAlpacaBars).value();
                   t.expect(bars.size() == 2, "dispatched Alpaca bars");
               })
+        .test("numbers_the_library_would_throw_on",
+              [](TestContext& t) {
+                  const auto r = yahoo::parse_quote(
+                      R"j({"chart":{"result":[{"meta":{"symbol":"A","regularMarketPrice":1,"regularMarketTime":1e300}}]}})j");
+                  t.expect(!r, "a time beyond 64 bits");
+              })
+        .test("dates_that_do_not_exist_and_zones",
+              [](TestContext& t) {
+                  t.expect(!epoch_seconds_from_iso("2023-02-29"), "not a leap year");
+                  t.expect(!epoch_seconds_from_iso("2024-07-18T-1:00:00Z"), "a signed hour");
+                  t.expect(!epoch_seconds_from_iso("2024-07-18junk"), "text after the date");
+                  const auto east = epoch_seconds_from_iso("2024-07-18T20:00:00+05:30");
+                  t.expect(east && *east == 1721332800 - 19800, "an offset is applied");
+              })
         .run();
 }

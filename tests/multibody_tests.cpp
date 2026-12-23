@@ -289,5 +289,197 @@ auto main() -> int {
                                    .point_a = {1, 0, 0}}};
                   t.expect(!simulate_mechanism(apart, 1).has_value(), "apart");
               })
+        .test("bouncing with restitution",
+              [](TestContext& t) {
+                  // From height 1 with e = 1/2: first impact at t1 = sqrt(2 / g) with speed g t1,
+                  // and each later flight lasts 2 e^k t1.
+                  const double g = 9.81;
+                  const double t1 = std::sqrt(2 / g);
+                  Mechanism m{.bodies = {{.name = "ball", .position = {0, 0, 1}}}};
+                  m.contacts = {{.body = 0, .restitution = 0.5}};
+                  const auto r = run(t, m, 2.2 * t1, 3);
+                  t.expect(r.impacts.size() == 2, "two impacts by 2.2 t1");
+                  double when = t1;
+                  double speed = g * t1;
+                  for (const auto& impact : r.impacts) {
+                      t.expect(std::abs(impact.time - when) < 1e-8 &&
+                                   std::abs(impact.impulse - 1.5 * speed) < 1e-7,
+                               std::format("impact {} {}", impact.time, impact.impulse));
+                      speed *= 0.5;
+                      when += 2 * speed / g;
+                  }
+                  // The impacts pile up at 3 t1.
+                  t.expect(spread(r.energy, r.work) < 1e-7, "energy");
+              })
+        .test("an impact with friction",
+              [](TestContext& t) {
+                  // A centred point, down at 2 and along at vx, e = 1/2, mu = 1/4: the normal
+                  // impulse is 3, so friction takes at most 3/4 off vx, and stops it if smaller.
+                  for (const double vx : {5.0, 0.5}) {
+                      Mechanism m{.bodies = {{.name = "p", .position = {0, 0, 1},
+                                              .velocity = {vx, 0, -2}}},
+                                  .gravity = {0, 0, 0}};
+                      m.contacts = {{.body = 0, .restitution = 0.5, .friction = 0.25}};
+                      const auto r = run(t, m, 1, 2);
+                      if (r.states.empty()) {
+                          return;
+                      }
+                      const auto& v = r.states.back().front().velocity;
+                      t.expect(std::abs(v[0] - std::max(vx - 0.75, 0.0)) < 1e-9 &&
+                                   std::abs(v[2] - 1) < 1e-9,
+                               std::format("{} {}", v[0], v[2]));
+                  }
+              })
+        .test("a rod striking with one end",
+              [](TestContext& t) {
+                  // m = 1, length 2, I = 1/3, at 0.3 rad to the plane, falling at 1: the lever is
+                  // d = cos 0.3 and the impulse (1 + e) / (1 / m + d^2 / I).
+                  Mechanism m{.bodies = {{.name = "rod", .inertia = diagonal(0.01, 1.0 / 3, 1.0 / 3),
+                                          .position = {0, 0, 1}, .velocity = {0, 0, -1},
+                                          .orientation = about_y(0.3)}},
+                              .gravity = {0, 0, 0}};
+                  m.contacts = {{.body = 0, .point = {1, 0, 0}}};
+                  const auto r = run(t, m, 1, 2);
+                  const double d = std::cos(0.3);
+                  const double j = 2 / (1 + 3 * d * d);
+                  t.expect(r.impacts.size() == 1 && std::abs(r.impacts.front().impulse - j) < 1e-8,
+                           "impulse");
+                  if (!r.states.empty()) {
+                      t.expect(std::abs(r.states.back().front().velocity[2] - (j - 1)) < 1e-8,
+                               "speed");
+                  }
+                  t.expect(spread(r.energy, std::vector<double>(r.energy.size(), 0.0)) < 1e-8,
+                           "elastic");
+              })
+        .test("ends of a joint's travel",
+              [](TestContext& t) {
+                  // Turning at 2 between -1 and 1 with e = 1/2: at 1 when t = 1/2, back at 1 to
+                  // reach -1 when t = 5/2, then on at 1/2, so -3/4 at t = 3. A slider the same.
+                  for (const JointType type : {JointType::revolute, JointType::prismatic}) {
+                      const bool turning = type == JointType::revolute;
+                      Mechanism m{.bodies = {{.name = "b"}}, .gravity = {0, 0, 0}};
+                      (turning ? m.bodies.front().angular_velocity
+                               : m.bodies.front().velocity) = {0, 0, 2};
+                      m.joints = {{.type = type, .b = 0}};
+                      m.limits = {{.joint = 0, .lower = -1, .upper = 1, .restitution = 0.5}};
+                      const auto r = run(t, m, 3, 2);
+                      if (r.states.empty()) {
+                          return;
+                      }
+                      const auto& last = r.states.back().front();
+                      const double at = turning ? 2 * std::atan2(last.orientation[3],
+                                                                 last.orientation[0])
+                                                : last.position[2];
+                      t.expect(std::abs(at + 0.75) < 1e-7 && r.impacts.size() == 2,
+                               std::format("{} {}", at, r.impacts.size()));
+                  }
+              })
+        .test("friction in a joint",
+              [](TestContext& t) {
+                  // A unit mass on a slider at 2: with coulomb 1 it is at 3/2 after 1; with
+                  // viscous 1 its speed is 2 / e.
+                  Mechanism m{.bodies = {{.name = "b", .velocity = {0, 0, 2}}},
+                              .joints = {{.type = JointType::prismatic, .b = 0}},
+                              .gravity = {0, 0, 0}};
+                  m.frictions = {{.joint = 0, .coulomb = 1, .slip = 1e-4}};
+                  const auto dry = run(t, m, 1, 2);
+                  m.frictions = {{.joint = 0, .viscous = 1}};
+                  const auto wet = run(t, m, 1, 2);
+                  if (dry.states.empty() || wet.states.empty()) {
+                      return;
+                  }
+                  t.expect(std::abs(dry.states.back().front().position[2] - 1.5) < 1e-6, "coulomb");
+                  t.expect(std::abs(wet.states.back().front().velocity[2] - 2 / std::numbers::e) <
+                               1e-8,
+                           "viscous");
+                  t.expect(spread(dry.energy, dry.work) < 1e-7 && spread(wet.energy, wet.work) < 1e-7,
+                           "energy");
+              })
+        .test("flexible connections",
+              [](TestContext& t) {
+                  // x'' = -4 x: x = cos 2t. About z with inertia 1 and torsional stiffness 9 from
+                  // speed 0.3: the angle is 0.1 sin 3t.
+                  Mechanism m{.bodies = {{.name = "b", .position = {1, 0, 0},
+                                          .angular_velocity = {0, 0, 0.3}}},
+                              .gravity = {0, 0, 0}};
+                  m.bushings = {{.b = 0, .stiffness = 4, .torsional_stiffness = 9}};
+                  const auto r = run(t, m, 2, 2);
+                  if (r.states.empty()) {
+                      return;
+                  }
+                  const auto& last = r.states.back().front();
+                  t.expect(std::abs(last.position[0] - std::cos(4.0)) < 1e-8, "spring");
+                  t.expect(std::abs(2 * std::atan2(last.orientation[3], last.orientation[0]) -
+                                    0.1 * std::sin(6.0)) < 1e-8,
+                           "torsion");
+                  t.expect(spread(r.energy, r.work) < 1e-8, "energy");
+                  // Two free bodies joined by a damped bushing keep their momenta.
+                  Mechanism two{.bodies = {{.name = "a", .velocity = {0, 1, 0},
+                                            .angular_velocity = {1, 0, 0}},
+                                           {.name = "b", .position = {2, 0, 0},
+                                            .angular_velocity = {0, 0, 2}}},
+                                .gravity = {0, 0, 0}};
+                  two.bushings = {{.a = 0, .b = 1, .point_a = {1, 0, 0}, .point_b = {-0.5, 0, 0},
+                                   .stiffness = 3, .damping = 0.7, .torsional_stiffness = 1,
+                                   .torsional_damping = 0.2}};
+                  const auto s = run(t, two, 3, 4);
+                  if (s.states.empty()) {
+                      return;
+                  }
+                  const auto before = angular_momentum(two, s.states.front());
+                  const auto after = angular_momentum(two, s.states.back());
+                  t.expect(before && after, "momenta");
+                  if (before && after) {
+                      auto one = before->begin();
+                      for (const double v : *after) {
+                          t.expect(std::abs(v - *one++) < 1e-7, "angular momentum");
+                      }
+                  }
+                  t.expect(spread(s.energy, s.work) < 1e-7, "energy with damping");
+              })
+        .test("what is not modelled is refused",
+              [](TestContext& t) {
+                  const auto code = [](const Mechanism& m, const MotionOptions& options = {}) {
+                      const auto r = simulate_mechanism(m, 10, options);
+                      return r ? std::optional<MathError>{} : std::optional{r.error().code};
+                  };
+                  Mechanism m{.bodies = {{.name = "ball", .position = {0, 0, 1}}}};
+                  m.contacts = {{.body = 0, .restitution = 0.3}};
+                  t.expect(code(m) == MathError::not_implemented, "coming to rest");
+                  t.expect(code(m, {.max_impacts = 2}) == MathError::not_converged, "many");
+                  Mechanism below = m;
+                  below.contacts.front().offset = 2;
+                  t.expect(code(below) == MathError::domain_error, "below the plane");
+                  Mechanism dead = m;
+                  dead.contacts.front().restitution = 0;
+                  t.expect(code(dead) == MathError::domain_error, "no restitution");
+                  // Kane's paradox: for some throws of a tilted rod with friction, Newton's
+                  // restitution gives back more energy than there was. Those are refused, and no
+                  // answer that is given has gained.
+                  std::size_t refused = 0;
+                  for (const double tilt : {0.2, 0.5, 0.8, 1.1, 1.4, 1.7, 2.0, 2.3, 2.6, 2.9}) {
+                      for (const double along : {-6.0, -2.0, -0.5, 0.5, 2.0, 6.0}) {
+                          Mechanism rod{.bodies = {{.name = "rod",
+                                                    .inertia = diagonal(0.01, 0.05, 0.05),
+                                                    .position = {0, 0, 2},
+                                                    .velocity = {along, 0, -4},
+                                                    .orientation = about_y(tilt),
+                                                    .angular_velocity = {0, 3, 0}}},
+                                        .gravity = {0, 0, 0}};
+                          rod.contacts = {{.body = 0, .point = {1, 0, 0}, .friction = 1.0}};
+                          const auto r = simulate_mechanism(rod, 0.6, {.samples = 2});
+                          if (!r) {
+                              refused += r.error().code == MathError::not_implemented ? 1U : 0U;
+                          } else {
+                              t.expect(r->energy.back() <= r->energy.front() * (1 + 1e-7),
+                                       std::format("gained at {} {}", tilt, along));
+                          }
+                      }
+                  }
+                  t.expect(refused > 0, "the paradox");
+                  Mechanism loose{.bodies = {{.name = "b"}}};
+                  loose.limits = {{.joint = 0}};
+                  t.expect(code(loose) == MathError::domain_error, "limit without a joint");
+              })
         .run();
 }

@@ -55,6 +55,9 @@ auto exchangers(TestContext& t) -> void {
     const FluidStream oil{.capacity_rate = 0.1 * 2131, .inlet = 100};
     const FluidStream water{.capacity_rate = 0.2 * 4178, .inlet = 30};
     near(t, log_mean_difference(100 - 40.2, 60 - 30).value(), 43.2, 1e-3, "example 11.1");
+    // a (1 + x / 2 - x^2 / 12) for near values, where a difference of logarithms loses digits.
+    const double x = 2.0e-5;
+    near(t, log_mean_difference(0.01, 0.01 * (1 + x)).value(), 0.01 * (1 + x / 2 - x * x / 12), 1e-14, "near differences");
     near(t, required_conductance(counter_flow, 8524, oil, water).value(), 37.8 * std::numbers::pi * 0.025 * 66.5, 5e-3, "its size");
     // Closed values: e = 1 - exp(-2) and so on at a ratio of 1.
     near(t, exchanger_effectiveness(parallel_flow, 1, 1).value(), (1 - std::exp(-2)) / 2, 1e-15, "parallel");
@@ -67,6 +70,7 @@ auto exchangers(TestContext& t) -> void {
     near(t, exchanger_effectiveness(cross_max_mixed, std::numbers::ln2, 0.5).value(), 2 * (1 - std::exp(-0.25)), 1e-15, "max mixed");
     near(t, exchanger_effectiveness(cross_min_mixed, 2 * std::numbers::ln2, 0.5).value(), 1 - std::exp(-1), 1e-15, "min mixed");
     near(t, log_mean_correction(counter_flow, 2, 0.4).value(), 1, 1e-13, "no correction");
+    near(t, log_mean_correction(counter_flow, 3, 0.999999999031).value(), 1, 1e-13, "no correction near equal rates");
     const auto r = rate_exchanger(counter_flow, 100, {100, 90}, {100, 10}).value();
     t.expect(std::abs(r.heat - 4000) < 1e-9 && std::abs(r.hot_outlet - 50) < 1e-11 && std::abs(r.cold_outlet - 50) < 1e-11, "equal rates");
     t.expect(exchanger_ntu(parallel_flow, 0.6, 1) == std::unexpected(MathError::domain_error) && !rate_exchanger(counter_flow, 1, {1, 0}, {1, 10}), "not possible");

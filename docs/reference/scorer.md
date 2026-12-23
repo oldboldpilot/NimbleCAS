@@ -41,11 +41,10 @@ Where the function cannot reach the bits it needs, it refuses rather than give a
 
 From `tests/scorer_tests.cpp`: `scorer_gi({0.0, 0.0})` is 0.2049755424820002451. The test checks it to a relative error of 4e-16. The same file checks that `scorer_hi(-1e9)` is close to 1e-9 / pi, which is the leading term of the asymptotic series there.
 
-```cpp
-import nimblecas.core;
-import nimblecas.scorer;
+The line from `scorer_gi_values` in `tests/scorer_tests.cpp`, which checks the value above:
 
-auto gi = nimblecas::scorer_gi({0.0, 0.0});  // Result<std::complex<double>>
+```cpp
+    near(t, scorer_gi({0.0, 0.0}), 0.2049755424820002451, "scorer_gi");
 ```
 
 ## Tests

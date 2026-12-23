@@ -101,24 +101,24 @@ holds nothing; a single port; two ports with the same name; a 20 by 20 mesh give
 
 ## Example
 
-From the strip test. `ends(width)` is the test helper that makes two ports: `"a"` holds the
-vertices at `x = 0` and `"b"` those at `x = width`, each within `1e-9`.
+The lines below are copied from the first test, `conductance of a strip and of a square with corner contacts`, with the
+indentation of the lambda removed. `ends(width)` is the test helper, defined at the top of the test file: it makes two ports,
+`"a"` holding the vertices at `x = 0` and `"b"` those at `x = width`, each within `1e-9`.
 
 ```cpp
-using namespace nimblecas;
-using namespace nimblecas::sim;
-
-auto ends(double width) -> std::vector<PlatePort> {
-    return {{"a", [](const FePoint& x) { return x[0] < 1e-9; }},
-            {"b", [width](const FePoint& x) { return x[0] > width - 1e-9; }}};
+const auto mesh = rectangle_mesh(3, 2, 3, 2);
+const auto strip = mesh.and_then(
+    [](const SimplexMesh& m) { return plate_conductance(m, 5.0, ends(3)); });
+t.expect(strip.has_value(), "strip");
+if (strip) {
+    t.expect(std::abs(strip->conductance[0][0] - 10.0 / 3) < 1e-9 &&
+                 std::abs(strip->conductance[0][1] + 10.0 / 3) < 1e-9 &&
+                 strip->change[0][0] < 1e-9 && strip->ports.size() == 2,
+             "values");
 }
-
-const auto mesh = rectangle_mesh(3, 2, 3, 2);  // Result<SimplexMesh>
-const auto g = mesh.and_then([](const SimplexMesh& m) {
-    return plate_conductance(m, 5.0, ends(3));
-});
-// g->conductance[0][0] is 10/3 and g->conductance[0][1] is -10/3, each within 1e-9.
 ```
+
+The checks pass: the strip's conductance from port `a` to itself is 10/3 and to port `b` is -10/3, each within 1e-9.
 
 ## Known answers
 

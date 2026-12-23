@@ -42,11 +42,10 @@ Where the function cannot reach the bits it needs, it refuses rather than give a
 
 From `tests/parabolic_cylinder_w_tests.cpp`: `parabolic_cylinder_w(0.0, 0.0)` is 1.022765672113168672. The test checks it to a relative error of 4e-16. The same file checks that `parabolic_cylinder_u_bar(-0.5, 0.0)` is exactly 0, since that function is odd there.
 
-```cpp
-import nimblecas.core;
-import nimblecas.parabolic_cylinder_w;
+The line from `w_function` in `tests/parabolic_cylinder_w_tests.cpp`, which checks the value above:
 
-auto w = nimblecas::parabolic_cylinder_w(0.0, 0.0);  // Result<double>
+```cpp
+    near(t, parabolic_cylinder_w(0.0, 0.0), 1.022765672113168672, "parabolic_cylinder_w");
 ```
 
 ## Tests
