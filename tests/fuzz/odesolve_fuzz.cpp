@@ -641,6 +641,40 @@ auto rosenbrock_rows(std::int64_t row) -> fuzz::Verdict {
                                                                               : says("row sum", a);
 }
 
+// An end time out of all proportion to the step budget: an error, or the end really reached with a
+// finite state. y'' = -y for the methods of bounded step, which cannot cross such a span.
+auto extreme_end(OdeMethod m, double sign, double exponent) -> fuzz::Verdict {
+    const double t1 = sign * std::pow(10.0, exponent);
+    OdeOptions options;
+    options.method = m;
+    options.max_steps = 200;
+    options.initial_step = m == rk4 || m == implicit_midpoint || m == gauss4 || m == gauss6 || splits(m) ? 0.01 : 0.0;
+    const Vector q{1.0};
+    const Vector p{0.0};
+    const Vector both{1.0, 0.0};
+    const Linear oscillator{0.0, 1.0, -1.0, 0.0};
+    const SeparableSystem separable{
+        .velocity = [](double, State v, Slope out) -> Result<void> {
+            out[0] = v[0];
+            return {};
+        },
+        .force = [](double, State x, Slope out) -> Result<void> {
+            out[0] = -x[0];
+            return {};
+        }};
+    const auto run = splits(m) ? solve_separable(separable, 0.0, q, p, t1, options)
+                               : solve_ivp(oscillator.rhs(), 0.0, both, t1, options);
+    if (!run) {
+        return fuzz::pass();
+    }
+    const bool implicit = m == radau5 || m == bdf || m == rodas4 || m == automatic;
+    if (!implicit) {
+        return "claimed to cross a span that its steps cannot";
+    }
+    return run->final_time() == t1 && std::isfinite(largest(run->final_state())) ? fuzz::pass()
+                                                                                : fuzz::Verdict{"part of a solution"};
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -695,5 +729,7 @@ auto main() -> int {
                   fuzz::reals(0.2, 3.0), entry, entry, fuzz::reals(0.1, 4.0))
         .function("butcher_tableau", tableau_rows, all_methods())
         .function("rodas4_tableau", rosenbrock_rows, fuzz::integers(0, 5))
+        .law("an extreme end time", extreme_end, all_methods(), fuzz::one_of(std::vector{-1.0, 1.0}),
+             fuzz::reals(5.0, 308.25))
         .run();
 }

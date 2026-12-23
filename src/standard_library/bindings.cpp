@@ -159,6 +159,7 @@ auto bind_symconst(Library& library) -> void;
 auto bind_symint(Library& library) -> void;
 auto bind_tableaux(Library& library) -> void;
 auto bind_tensor_algebra(Library& library) -> void;
+auto bind_three_body(Library& library) -> void;
 auto bind_timeseries(Library& library) -> void;
 auto bind_transforms(Library& library) -> void;
 auto bind_umbral(Library& library) -> void;
@@ -321,6 +322,7 @@ auto bind_all(Library& library) -> void {
     bind_symint(library);
     bind_tableaux(library);
     bind_tensor_algebra(library);
+    bind_three_body(library);
     bind_timeseries(library);
     bind_transforms(library);
     bind_umbral(library);

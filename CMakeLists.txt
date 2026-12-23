@@ -1279,6 +1279,14 @@ target_sources(nimblecas_orbit_determination PRIVATE
 target_link_libraries(nimblecas_orbit_determination
   PUBLIC nimblecas_astrodynamics nimblecas_kalman nimblecas_core std_module)
 
+# ---- nimblecas.three_body : restricted problem, periodic orbits, N bodies, Hill ----
+add_library(nimblecas_three_body ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_three_body PUBLIC
+  FILE_SET CXX_MODULES FILES src/three_body/three_body.cppm)
+target_sources(nimblecas_three_body PRIVATE src/three_body/three_body.cpp)
+target_link_libraries(nimblecas_three_body
+  PUBLIC nimblecas_astrodynamics nimblecas_odesolve nimblecas_core std_module)
+
 # ---- nimblecas.celestial : symbolic celestial mechanics / astrodynamics (composes the engine) ----
 add_library(nimblecas_celestial ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_celestial PUBLIC
@@ -3157,10 +3165,12 @@ nimblecas_add_fuzz(eigensolve)
 nimblecas_add_fuzz(collocation nimblecas_eigensolve nimblecas_quadrature)
 nimblecas_add_fuzz(quadrature)
 nimblecas_add_fuzz(odesolve)
+nimblecas_add_fuzz(kalman)
 nimblecas_add_fuzz(astrodynamics)
 nimblecas_add_fuzz(astro_time)
 nimblecas_add_fuzz(orbit_perturbations)
 nimblecas_add_fuzz(orbit_determination)
+nimblecas_add_fuzz(three_body)
 nimblecas_add_fuzz(stationary)
 nimblecas_add_fuzz(library nimblecas_fuzz_exact)
 nimblecas_add_fuzz(execdoc nimblecas_bigint nimblecas_library nimblecas_standard_library nimblecas_symbolic)
@@ -3641,6 +3651,10 @@ target_link_libraries(orbit_determination_tests
   PRIVATE nimblecas_orbit_determination nimblecas_core nimblecas_testing std_module)
 add_test(NAME orbit_determination_tests COMMAND orbit_determination_tests)
 
+add_executable(three_body_tests tests/three_body_tests.cpp)
+target_link_libraries(three_body_tests
+  PRIVATE nimblecas_three_body nimblecas_core nimblecas_testing std_module)
+add_test(NAME three_body_tests COMMAND three_body_tests)
 add_executable(celestial_tests tests/celestial_tests.cpp)
 target_link_libraries(celestial_tests
   PRIVATE nimblecas_celestial nimblecas_latex nimblecas_mechanics nimblecas_testing std_module)
