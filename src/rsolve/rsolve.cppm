@@ -38,6 +38,8 @@ struct ClosedTerm {
     BigRational v;
     BigRational s;
     BigRational t;
+
+    [[nodiscard]] auto operator==(const ClosedTerm&) const -> bool = default;
 };
 
 struct ClosedForm {
@@ -54,12 +56,16 @@ struct ClosedForm {
     [[nodiscard]] auto to_expr(std::string_view variable = "n") const -> Result<Expr>;
 };
 
-// The first `count` terms by direct iteration. count <= 100001.
+// The first `count` terms by direct iteration. count <= 100001. not_implemented also when the
+// terms would hold more than about 10^7 bits in all.
 [[nodiscard]] auto linear_iterate(const LinearRecurrence& recurrence, std::int64_t count)
     -> Result<std::vector<BigRational>>;
 
 // a_n for 0 <= n <= 100000 by polynomial powering modulo the characteristic polynomial.
-// The order plus the total size of the forcing (degree + 1 per term) is limited to 24.
+// The order plus the total size of the forcing (degree + 1 per term) is limited to 24. An
+// integer result of more than about 100000 bits, or a fraction of more than about 20000 bits,
+// is not_implemented; the same limits hold for linear_iterate, ClosedForm::value,
+// FirstOrderSolution::term and linear_system_term.
 [[nodiscard]] auto linear_nth_term(const LinearRecurrence& recurrence, std::int64_t n)
     -> Result<BigRational>;
 
@@ -76,10 +82,13 @@ struct SpectralFactor {
     BigRational u;
     BigRational v;
     std::size_t multiplicity = 1;
+
+    [[nodiscard]] auto operator==(const SpectralFactor&) const -> bool = default;
 };
 
 // The roots of p as rational and quadratic factors. domain_error for the zero polynomial,
-// not_implemented when p has an irreducible factor of degree 3 or more.
+// not_implemented when something of degree 3 or more remains after those, for a degree above
+// 24, a coefficient (denominators cleared) above 10^12, or more than 2*10^6 candidate factors.
 [[nodiscard]] auto spectral_factors(const BigRationalPoly& p)
     -> Result<std::vector<SpectralFactor>>;
 
@@ -144,8 +153,8 @@ struct GosperResult {
     BigRationalPoly y_den;
 };
 
-// domain_error if num or den is zero. not_implemented when a shift between factors exceeds 200
-// or a polynomial degree exceeds 200. The identity y(n+1) num/den - y(n) = 1 is checked exactly.
+// domain_error if num or den is zero. not_implemented when a shift between factors exceeds 100, the root bounds add up to more than 10^5
+// or a polynomial degree exceeds 100. The identity y(n+1) num/den - y(n) = 1 is checked exactly.
 [[nodiscard]] auto gosper(const BigRationalPoly& num, const BigRationalPoly& den)
     -> Result<GosperResult>;
 

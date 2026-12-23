@@ -12,6 +12,7 @@ import nimblecas.bigratpoly;
 import nimblecas.diff;
 import nimblecas.evalnum;
 import nimblecas.fuzz;
+import nimblecas.fuzz_exact;
 import nimblecas.operator_method;
 import nimblecas.simplify;
 import nimblecas.symbolic;
@@ -280,11 +281,20 @@ auto particular_is_exact(const BigRationalPoly& p, const Expr& f) -> fuzz::Verdi
         return std::string{"refused"};
     }
     const auto zero = apply_operator(*a, *read);
-    const bool same = std::ranges::equal(*back, *read, [](const auto& s, const auto& t) {
-        return s.a == t.a && s.b == t.b && s.cos_part.is_equal(t.cos_part) &&
-               s.sin_part.is_equal(t.sin_part);
-    });
+    const bool same = *back == *read;
     return holds(same && zero && zero->empty(), f.to_string());
+}
+
+auto any_exp_polynomials() -> fuzz::Domain<ExpPolynomial> {
+    return {[value = fuzz::big_rationals(3),
+             poly = fuzz::Arbitrary<BigRationalPoly>::make()](fuzz::Source& s) {
+        ExpPolynomial out;
+        const auto terms = s.below(4);
+        for (std::uint64_t i = 0; i < terms; ++i) {
+            out.push_back({value.draw(s), value.draw(s), poly.draw(s), poly.draw(s)});
+        }
+        return out;
+    }};
 }
 
 }  // namespace
@@ -292,7 +302,29 @@ auto particular_is_exact(const BigRationalPoly& p, const Expr& f) -> fuzz::Verdi
 auto main() -> int {
     const auto p = operators();
     const auto f = forcings();
+    const auto expr = fuzz::expressions(3);
+    const auto any = any_exp_polynomials();
+    const auto any_p = fuzz::Arbitrary<BigRationalPoly>::make();
     return fuzz::Suite("fuzz: nimblecas.operator_method", 150)
+        .function("to_exp_polynomial",
+                  [](const Expr& e) { return to_exp_polynomial(e, "x"); }, expr)
+        .function("exp_polynomial_expr",
+                  [](const ExpPolynomial& y) { return exp_polynomial_expr(y, "x"); }, any)
+        .function("apply_operator", apply_operator, any_p, any)
+        .function("annihilator", annihilator, any)
+        .function("particular_solution", particular_solution, any_p, any)
+        .function("complementary_basis",
+                  [](const BigRationalPoly& a) { return complementary_basis(a, "x"); }, any_p)
+        .function("solve_linear_ode",
+                  [](const BigRationalPoly& a, const Expr& e) {
+                      return solve_linear_ode(a, e, "x");
+                  },
+                  any_p, expr)
+        .function("solve_cauchy_euler",
+                  [](const std::vector<BigRational>& c, const Expr& e) {
+                      return solve_cauchy_euler(c, e, "x");
+                  },
+                  fuzz::vectors_of(fuzz::big_rationals(3), 0, 6), expr)
         .law("solve_linear_ode_substitutes", ode_solves, p, f)
         .law("complementary_basis_solves", basis_solves, p)
         .law("solve_cauchy_euler_substitutes", cauchy_euler_solves, p, fuzz::integers(-3, 3),

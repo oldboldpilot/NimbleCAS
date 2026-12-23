@@ -103,6 +103,15 @@ auto main() -> int {
                   t.expect(complementary_basis(poly({})).error() == MathError::domain_error,
                            "P = 0");
               })
+        .test("size_limits",
+              [](TestContext& t) {
+                  const auto big = BigRationalPoly::from_coeffs(
+                      {q(189, 10), q(129912647), q(11115724057, 123135), q(-5, 65040098)});
+                  const auto f = to_exp_polynomial(
+                      x().pow(num(8)).mul(call("sin", num(7919).mul(x()))));
+                  t.expect(f && particular_solution(big, *f).has_value() == false,
+                           "large numbers are refused");
+              })
         .test("annihilator",
               [](TestContext& t) {
                   // x e^(2x) + sin 3x: (D-2)^2 (D^2+9).

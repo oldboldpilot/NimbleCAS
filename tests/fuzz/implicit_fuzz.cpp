@@ -11,6 +11,7 @@ import nimblecas.bigrational;
 import nimblecas.bigpowerseries;
 import nimblecas.evalnum;
 import nimblecas.fuzz;
+import nimblecas.fuzz_exact;
 import nimblecas.implicit;
 import nimblecas.symbolic;
 
@@ -140,8 +141,10 @@ auto derivative_matches_series(const std::vector<Term>& p, std::int64_t x0, std:
     }
     const auto d = implicit_derivative(f, "x", "y", n);
     if (!d) {
-        return d.error() == MathError::overflow ? fuzz::skip()
-                                                : fuzz::Verdict{"derivative refused"};
+        // overflow, and the size budget of the expression, are documented refusals.
+        return d.error() == MathError::overflow || d.error() == MathError::not_implemented
+                   ? fuzz::skip()
+                   : fuzz::Verdict{"derivative refused"};
     }
     const std::unordered_map<std::string, double> point{{"x", static_cast<double>(x0)},
                                                         {"y", static_cast<double>(y0)}};
@@ -230,12 +233,69 @@ auto reversion_inverts(const std::vector<std::int64_t>& tail, std::int64_t slope
     return holds(a && b && a->is_equal(x) && b->is_equal(x), g->to_string());
 }
 
+// Any expression, any point and any order.
+auto any_series(std::size_t order) -> fuzz::Domain<BigPowerSeries> {
+    return {[order, c = fuzz::big_rationals(3)](fuzz::Source& s) {
+        std::vector<BigRational> out(1 + s.below(order));
+        std::ranges::generate(out, [&] { return s.chance(0.3) ? BigRational{} : c.draw(s); });
+        const auto n = out.size();
+        return BigPowerSeries::from_coeffs(std::move(out), n).value();
+    }};
+}
+
+// Mostly polynomials without a constant term, so that the origin is on the curve; the rest are
+// arbitrary expressions.
+auto curves() -> fuzz::Domain<Expr> {
+    return {[terms = polynomials(2), other = fuzz::expressions(3)](fuzz::Source& s) {
+        if (s.chance(0.3)) {
+            return other.draw(s);
+        }
+        auto p = terms.draw(s);
+        std::erase_if(p, [](const Term& t) { return t.e == std::array<std::int64_t, 3>{}; });
+        p.push_back({1 + static_cast<std::int64_t>(s.below(3)), {0, 1, 0}});
+        return to_expr(p, std::vector<std::string>{"x", "y"});
+    }};
+}
+
+// The second equation of a system, in the second unknown z.
+auto system_curves() -> fuzz::Domain<Expr> {
+    return {[terms = polynomials(2)](fuzz::Source& s) {
+        auto p = terms.draw(s);
+        std::erase_if(p, [](const Term& t) { return t.e == std::array<std::int64_t, 3>{}; });
+        p.push_back({1 + static_cast<std::int64_t>(s.below(3)), {0, 1, 0}});
+        return to_expr(p, std::vector<std::string>{"x", "z"});
+    }};
+}
+
 }  // namespace
 
 auto main() -> int {
     const auto point = fuzz::integers(-2, 2);
+    const auto expr = fuzz::expressions(3);
+    const auto value = fuzz::big_rationals(4);
+    const auto origin = fuzz::mixed(fuzz::one_of(std::vector{BigRational{}}), value, 0.2);
     const auto tail = fuzz::vectors_of(fuzz::integers(-5, 5), 0, 8);
     return fuzz::Suite("fuzz: nimblecas.implicit", 200)
+        .function("implicit_derivative",
+                  [](const Expr& f, std::int64_t order) {
+                      return implicit_derivative(f, "x", "y", static_cast<std::size_t>(order));
+                  },
+                  expr, fuzz::integers(-1, 9))
+        .function("implicit_series",
+                  [](const Expr& f, const BigRational& x0, std::int64_t order) {
+                      return implicit_series(f, "x", "y", x0, BigRational{},
+                                             static_cast<std::size_t>(order));
+                  },
+                  curves(), origin, fuzz::integers(-1, 140))
+        .function("implicit_series_system",
+                  [](const Expr& f, const Expr& g, const BigRational& x0, std::int64_t order) {
+                      return implicit_series_system({f, g, "x", "y", "z"},
+                                                    {x0, BigRational{}, BigRational{}},
+                                                    static_cast<std::size_t>(order));
+                  },
+                  curves(), system_curves(), origin, fuzz::integers(-1, 40))
+        .function("lagrange_inversion", lagrange_inversion, any_series(40), any_series(40))
+        .function("series_reversion", series_reversion, any_series(40))
         .law("implicit_series_solves", series_solves, polynomials(2), point, point,
              fuzz::integers(1, 9))
         .law("implicit_derivative_matches_series", derivative_matches_series, polynomials(2), point,

@@ -254,7 +254,7 @@ target_sources(nimblecas_rsolve PRIVATE src/rsolve/rsolve.cpp)
 target_link_libraries(nimblecas_rsolve
   PUBLIC nimblecas_bigmatrix nimblecas_bigratpoly nimblecas_bigrational nimblecas_symbolic
          nimblecas_core std_module
-  PRIVATE nimblecas_bigfactor nimblecas_bigint)
+  PRIVATE nimblecas_bigint)
 
 # ---- nimblecas.implicit : implicit differentiation, implicit series, Lagrange inversion ----
 add_library(nimblecas_implicit ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -2400,9 +2400,9 @@ target_link_libraries(nimblecas_fuzz_exact
          nimblecas_core std_module)
 nimblecas_add_fuzz(bigint nimblecas_fuzz_exact)
 nimblecas_add_fuzz(ratpoly nimblecas_fuzz_exact)
-nimblecas_add_fuzz(implicit nimblecas_evalnum nimblecas_bigpowerseries nimblecas_bigrational
+nimblecas_add_fuzz(implicit nimblecas_fuzz_exact nimblecas_evalnum nimblecas_bigpowerseries nimblecas_bigrational
                    nimblecas_bigint nimblecas_symbolic)
-nimblecas_add_fuzz(operator_method nimblecas_diff nimblecas_simplify nimblecas_evalnum
+nimblecas_add_fuzz(operator_method nimblecas_fuzz_exact nimblecas_diff nimblecas_simplify nimblecas_evalnum
                    nimblecas_bigratpoly nimblecas_bigrational nimblecas_bigint
                    nimblecas_symbolic)
 nimblecas_add_fuzz(rsolve nimblecas_fuzz_exact nimblecas_evalnum nimblecas_bigmatrix

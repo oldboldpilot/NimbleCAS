@@ -8,7 +8,6 @@ import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.bigmatrix;
-import nimblecas.bigfactor;
 import nimblecas.symbolic;
 
 namespace nimblecas {
@@ -16,8 +15,18 @@ namespace {
 
 constexpr std::int64_t max_index = 100000;
 constexpr std::size_t max_total_order = 24;
-constexpr std::int64_t max_shift = 200;
-constexpr std::int64_t max_degree = 200;
+constexpr std::int64_t max_shift = 100;
+constexpr std::int64_t max_degree = 100;
+// Budgets on the size of the exact numbers, so that no accepted call runs for minutes.
+constexpr double max_integer_bits = 100000.0;  // one integer result
+constexpr double max_bits = 20000.0;  // one fraction: reducing it costs a gcd of that size
+constexpr double max_fraction_work = 5.0e9;  // steps * order * bits^2
+constexpr std::int64_t max_factor_coefficient = 1'000'000'000'000;
+constexpr std::int64_t max_factor_degree = 24;
+constexpr std::int64_t max_candidates = 2'000'000;
+constexpr std::int64_t max_root_scan = 100000;
+constexpr std::int64_t prime = 1'000'000'007;
+constexpr double max_total_bits = 1.0e7;   // all the terms of an iteration
 
 [[nodiscard]] auto integer(std::int64_t v) -> BigRational { return BigRational::from_int(v); }
 
@@ -60,6 +69,61 @@ constexpr std::int64_t max_degree = 200;
     }
     const auto i = to_i64(v.numerator());
     return i && *i >= 0 && *i <= bound ? i : std::nullopt;
+}
+
+[[nodiscard]] auto bits_of(const BigInt& v) -> double {
+    // log2 10 per decimal digit; used on inputs only.
+    return 3.33 * static_cast<double>(v.to_string().size());
+}
+
+// An estimate of the bits gained by each step of the recurrence.
+[[nodiscard]] auto growth_bits(const LinearRecurrence& r) -> double {
+    double size = 0.0;
+    for (const auto& c : r.coefficients) {
+        size += std::abs(c.to_double());
+    }
+    double bits = std::log2(std::max(1.0, size)) + bits_of(common_denominator(r.coefficients)) - 6.66;
+    for (const auto& term : r.forcing) {
+        bits += std::log2(std::max(1.0, std::abs(term.base.to_double()))) +
+                bits_of(term.base.denominator()) - 3.33;
+    }
+    return std::isfinite(bits) ? std::max(bits, 0.01) : std::numeric_limits<double>::max();
+}
+
+[[nodiscard]] auto all_integers(std::span<const BigRational> values) -> bool {
+    return std::ranges::all_of(values, [](const BigRational& v) { return v.is_integer(); });
+}
+
+[[nodiscard]] auto integral(const LinearRecurrence& r) -> bool {
+    return all_integers(r.coefficients) && all_integers(r.initial) &&
+           std::ranges::all_of(r.forcing, [](const ForcingTerm& f) {
+               return f.base.is_integer() && all_integers(f.polynomial.coefficients());
+           });
+}
+
+// Bits brought in once by the initial values and the forcing polynomials.
+[[nodiscard]] auto start_bits(const LinearRecurrence& r) -> double {
+    double bits = bits_of(common_denominator(r.initial));
+    for (const auto& term : r.forcing) {
+        bits += bits_of(common_denominator(term.polynomial.coefficients()));
+    }
+    return bits;
+}
+
+// Iterating fractions reduces one at every step, at a cost that grows with the square of its size.
+[[nodiscard]] auto iteration_is_affordable(const LinearRecurrence& r, std::int64_t count) -> bool {
+    const auto n = static_cast<double>(count);
+    const auto size = n * growth_bits(r) + start_bits(r);
+    const bool integers = integral(r);
+    if (integers) {
+        return size <= max_integer_bits && n * size <= 2.0 * max_total_bits;
+    }
+    const auto order = static_cast<double>(r.coefficients.size() + r.forcing.size());
+    return size <= max_bits && n * order * size * size <= max_fraction_work;
+}
+
+[[nodiscard]] auto bit_limit(bool integers) -> double {
+    return integers ? max_integer_bits : max_bits;
 }
 
 [[nodiscard]] auto forcing_at(std::span<const ForcingTerm> forcing, std::int64_t n)
@@ -329,44 +393,301 @@ using Rows = std::vector<std::vector<BigRational>>;
     return std::move(qr->quotient);
 }
 
-// The non-negative integers h with deg gcd(a(n), b(n+h)) > 0, ascending.
+// ---- arithmetic modulo a prime, to rule out common factors cheaply -------------------------
+
+[[nodiscard]] auto residue(const BigInt& v) -> std::int64_t {
+    const auto r = v.mod(BigInt::from_i64(prime)).value_or(BigInt{});
+    const auto value = to_i64(r).value_or(0);
+    return value < 0 ? value + prime : value;
+}
+
+[[nodiscard]] auto invert_mod(std::int64_t a) -> std::int64_t {
+    std::int64_t out = 1;
+    for (auto e = prime - 2; e != 0; e /= 2) {
+        if (e % 2 != 0) {
+            out = out * a % prime;
+        }
+        a = a * a % prime;
+    }
+    return out;
+}
+
+using ModPoly = std::vector<std::int64_t>;  // low order first, no leading zero
+
+// The image of den * p, where den clears the denominators of p.
+[[nodiscard]] auto reduce(const BigRationalPoly& p) -> ModPoly {
+    const auto den = common_denominator(p.coefficients());
+    ModPoly out;
+    for (const auto& c : p.coefficients()) {
+        out.push_back(residue(scaled(c, den)));
+    }
+    while (!out.empty() && out.back() == 0) {
+        out.pop_back();
+    }
+    return out;
+}
+
+[[nodiscard]] auto gcd_degree(ModPoly a, ModPoly b) -> std::ptrdiff_t {
+    while (!b.empty()) {
+        const auto inverse = invert_mod(b.back());
+        while (a.size() >= b.size()) {
+            const auto factor = a.back() * inverse % prime;
+            auto out = a.end() - static_cast<std::ptrdiff_t>(b.size());
+            for (const auto c : b) {
+                *out = (*out - factor * c % prime + prime) % prime;
+                ++out;
+            }
+            while (!a.empty() && a.back() == 0) {
+                a.pop_back();
+            }
+        }
+        std::swap(a, b);
+    }
+    return static_cast<std::ptrdiff_t>(a.size()) - 1;
+}
+
+[[nodiscard]] auto shift_mod(const ModPoly& p, std::int64_t h) -> ModPoly {
+    ModPoly out;
+    for (const auto c : p | std::views::reverse) {
+        out.insert(out.begin(), 0);  // out * x ...
+        auto above = std::next(out.begin());
+        for (auto it = out.begin(); above != out.end(); ++it, ++above) {
+            *it = (*it + *above * h) % prime;  // ... + out * h
+        }
+        out.front() = (out.front() + c) % prime;
+    }
+    while (!out.empty() && out.back() == 0) {
+        out.pop_back();
+    }
+    return out;
+}
+
+// Fujiwara's bound on the absolute value of the roots of p (degree >= 0).
+[[nodiscard]] auto root_bound(const BigRationalPoly& p) -> double {
+    const auto lead = p.leading_coefficient();
+    double bound = 0.0;
+    auto k = p.degree();
+    for (const auto& c : p.coefficients() | std::views::take(p.degree())) {
+        const auto ratio = c.divide(lead);
+        const double size = ratio ? std::abs(ratio->to_double()) : 0.0;
+        bound = std::max(bound, std::pow(size, 1.0 / static_cast<double>(k)));
+        --k;
+    }
+    return std::isfinite(bound) ? 2.0 * bound : std::numeric_limits<double>::max();
+}
+
+// The non-negative integers h for which a(n) and b(n+h) may share a factor, ascending. Every h
+// where they do is in the list.
 [[nodiscard]] auto dispersion(const BigRationalPoly& a, const BigRationalPoly& b)
     -> Result<std::vector<std::int64_t>> {
     using Out = std::vector<std::int64_t>;
-    const auto fa = factor_over_Q(a);
-    const auto fb = factor_over_Q(b);
-    if (!fa || !fb) {
-        return make_error<Out>(fa ? fb.error() : fa.error());
+    Out out;
+    if (a.degree() < 1 || b.degree() < 1) {
+        return out;
     }
-    std::set<std::int64_t> shifts;
-    for (const auto& [p, unused_p] : *fa) {
-        for (const auto& [q, unused_q] : *fb) {
-            if (p.degree() != q.degree() || p.degree() < 1) {
-                continue;
-            }
-            const auto mp = p.monic();
-            const auto mq = q.monic();
-            if (!mp || !mq) {
-                return make_error<Out>(MathError::domain_error);
-            }
-            const auto below = static_cast<std::size_t>(p.degree() - 1);
-            const auto h = mp->coefficient(below)
-                               .subtract(mq->coefficient(below))
-                               .divide(integer(p.degree()));
-            if (!h || !h->is_integer() || h->sign() < 0) {
-                continue;
-            }
-            const auto value = to_i64(h->numerator());
-            if (!value || *value > max_shift) {
-                // Too far to treat: only matters if the shift really matches.
+    const double limit = root_bound(a) + root_bound(b) + 1.0;
+    if (!(limit <= static_cast<double>(max_root_scan))) {
+        return make_error<Out>(MathError::not_implemented);
+    }
+    const auto am = reduce(a);
+    const auto bm = reduce(b);
+    const auto work = static_cast<double>(a.degree()) * static_cast<double>(b.degree()) * limit;
+    if (work > 3.0e7) {
+        return make_error<Out>(MathError::not_implemented);
+    }
+    for (std::int64_t h = 0; h <= static_cast<std::int64_t>(limit); ++h) {
+        if (gcd_degree(am, shift_mod(bm, h)) > 0) {
+            if (h > max_shift) {
                 return make_error<Out>(MathError::not_implemented);
             }
-            if (shift(*mq, *value).is_equal(*mp)) {
-                shifts.insert(*value);
+            out.push_back(h);
+        }
+    }
+    return out;
+}
+
+// ---- factors of degree 1 and 2 -------------------------------------------------------------
+
+[[nodiscard]] auto positive_divisors(std::int64_t n) -> std::vector<std::int64_t> {
+    n = n < 0 ? -n : n;
+    std::vector<std::int64_t> out;
+    for (std::int64_t d = 1; d <= n / d; ++d) {
+        if (n % d == 0) {
+            out.push_back(d);
+            if (d != n / d) {
+                out.push_back(n / d);
             }
         }
     }
-    return Out(shifts.begin(), shifts.end());
+    return out;
+}
+
+// p / d when the division is exact over the integers. Both low order first, d.back() != 0.
+[[nodiscard]] auto divide_integers(std::vector<std::int64_t> p, std::span<const std::int64_t> d)
+    -> std::optional<std::vector<std::int64_t>> {
+    if (p.size() < d.size()) {
+        return std::nullopt;
+    }
+    std::vector<std::int64_t> quotient;
+    while (p.size() >= d.size()) {
+        if (p.back() % d.back() != 0) {
+            return std::nullopt;
+        }
+        const auto factor = p.back() / d.back();
+        auto out = p.end() - static_cast<std::ptrdiff_t>(d.size());
+        for (const auto c : d) {
+            std::int64_t product = 0;
+            if (__builtin_mul_overflow(factor, c, &product) ||
+                __builtin_sub_overflow(*out, product, &*out)) {
+                return std::nullopt;  // far beyond any true factor of these coefficients
+            }
+            ++out;
+        }
+        p.pop_back();
+        quotient.push_back(factor);
+    }
+    if (std::ranges::any_of(p, [](std::int64_t c) { return c != 0; })) {
+        return std::nullopt;
+    }
+    std::ranges::reverse(quotient);
+    return quotient;
+}
+
+[[nodiscard]] auto value_at_sign(const std::vector<std::int64_t>& p, std::int64_t x)
+    -> std::int64_t {
+    std::int64_t total = 0;
+    for (const auto c : p | std::views::reverse) {
+        total = total * x + c;  // |x| = 1: no overflow for bounded coefficients
+    }
+    return total;
+}
+
+struct SmallFactor {
+    std::vector<std::int64_t> factor;  // primitive, low order first, positive leading
+    std::size_t multiplicity = 1;
+};
+
+// p as a product of factors of degree 1 and 2 with their multiplicities. not_implemented when
+// something of higher degree remains, or the search is too large.
+[[nodiscard]] auto small_factors(const BigRationalPoly& p) -> Result<std::vector<SmallFactor>> {
+    using Out = std::vector<SmallFactor>;
+    const auto refuse = make_error<Out>(MathError::not_implemented);
+    if (p.degree() > max_factor_degree) {
+        return refuse;
+    }
+    const auto denominator = common_denominator(p.coefficients());
+    std::vector<std::int64_t> f;
+    std::int64_t content = 0;
+    for (const auto& c : p.coefficients()) {
+        const auto v = to_i64(scaled(c, denominator));
+        if (!v || *v > max_factor_coefficient || *v < -max_factor_coefficient) {
+            return refuse;
+        }
+        f.push_back(*v);
+        content = std::gcd(content, *v);
+    }
+    if (f.back() < 0) {
+        content = -content;
+    }
+    for (auto& v : f) {
+        v /= content;
+    }
+    Out out;
+    const auto take = [&f, &out](std::vector<std::int64_t> d) {
+        std::size_t times = 0;
+        while (auto quotient = divide_integers(f, d)) {
+            f = std::move(*quotient);
+            ++times;
+        }
+        if (times != 0) {
+            out.push_back({std::move(d), times});
+        }
+    };
+    take({0, 1});
+    std::int64_t candidates = 0;
+    if (f.size() > 1) {
+        for (const auto a : positive_divisors(f.back())) {
+            for (const auto c : positive_divisors(f.front())) {
+                for (const std::int64_t root : {c, -c}) {
+                    if (++candidates > max_candidates) {
+                        return refuse;
+                    }
+                    // (a x - root) divides f only if it divides f(1) and f(-1) there.
+                    const auto at_one = value_at_sign(f, 1);
+                    const auto at_minus = value_at_sign(f, -1);
+                    if (f.size() > 1 && std::gcd(a, root) == 1 &&
+                        (a == root || at_one % (a - root) == 0) &&
+                        (a == -root || at_minus % (a + root) == 0)) {
+                        take({-root, a});
+                    }
+                }
+            }
+        }
+    }
+    // Quadratics a x^2 + b x + c: a | leading, c | constant and a + b + c | f(1).
+    if (f.size() > 4) {
+        const auto leading = positive_divisors(f.back());
+        const auto constants = positive_divisors(f.front());
+        const auto values = positive_divisors(value_at_sign(f, 1));
+        for (const auto a : leading) {
+            for (const auto constant : constants) {
+                for (const std::int64_t c : {constant, -constant}) {
+                    for (const auto value : values) {
+                        for (const std::int64_t at_one : {value, -value}) {
+                            if (++candidates > max_candidates) {
+                                return refuse;
+                            }
+                            const auto b = at_one - a - c;
+                            const auto at_minus = a - b + c;
+                            if (f.size() > 2 && at_minus != 0 &&
+                                value_at_sign(f, -1) % at_minus == 0 &&
+                                std::gcd(std::gcd(a, b), c) == 1) {
+                                take({c, b, a});
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // What is left has no rational root and no quadratic factor, or is itself quadratic.
+    if (f.size() == 3) {
+        take(std::vector<std::int64_t>(f));
+    }
+    if (f.size() > 1) {
+        return refuse;
+    }
+    return out;
+}
+
+// Whether p has an integer root n >= start.
+[[nodiscard]] auto has_integer_root_from(const BigRationalPoly& p, std::int64_t start)
+    -> Result<bool> {
+    if (p.degree() < 1) {
+        return false;
+    }
+    const double bound = root_bound(p);
+    if (static_cast<double>(start) > bound) {
+        return false;
+    }
+    if (!(bound <= static_cast<double>(max_root_scan))) {
+        return make_error<bool>(MathError::not_implemented);
+    }
+    const auto reduced = reduce(p);
+    const auto last = static_cast<std::int64_t>(bound);
+    for (auto n = std::max(start, -last); n <= last; ++n) {
+        std::int64_t value = 0;
+        for (const auto c : reduced | std::views::reverse) {
+            value = ((value * (n % prime) + c) % prime + prime) % prime;
+        }
+        if (value == 0) {
+            const auto exact = p.evaluate(integer(n));
+            if (exact && exact->is_zero()) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 // The largest degree a polynomial solution of p(n) x(n+1) - q(n) x(n) = c(n) can have, or -1.
@@ -419,22 +740,6 @@ using Rows = std::vector<std::vector<BigRational>>;
     return terms.size() == 1 ? terms.front() : Expr::sum(std::move(terms));
 }
 
-[[nodiscard]] auto has_integer_root_from(const BigRationalPoly& p, std::int64_t start)
-    -> Result<bool> {
-    const auto factors = factor_over_Q(p);
-    if (!factors) {
-        return make_error<bool>(factors.error());
-    }
-    return std::ranges::any_of(*factors, [start](const auto& entry) {
-        const auto& f = entry.first;
-        if (f.degree() != 1) {
-            return false;
-        }
-        const auto root = f.coefficient(0).negate().divide(f.coefficient(1));
-        return root && root->is_integer() && !(*root < integer(start));
-    });
-}
-
 [[nodiscard]] auto ratio_at(const BigRationalPoly& num, const BigRationalPoly& den, std::int64_t n)
     -> Result<BigRational> {
     const auto a = num.evaluate(integer(n));
@@ -482,20 +787,23 @@ auto spectral_factors(const BigRationalPoly& p) -> Result<std::vector<SpectralFa
     if (p.is_zero()) {
         return make_error<Out>(MathError::domain_error);
     }
-    const auto factors = factor_over_Q(p);
+    const auto factors = small_factors(p);
     if (!factors) {
         return make_error<Out>(factors.error());
     }
     Out out;
-    for (const auto& [f, multiplicity] : *factors) {
-        const auto monic = f.monic();
+    for (const auto& [f, m] : *factors) {
+        std::vector<BigRational> coefficients;
+        for (const auto c : f) {
+            coefficients.push_back(integer(c));
+        }
+        const auto monic = BigRationalPoly::from_coeffs(std::move(coefficients)).monic();
         if (!monic) {
             return make_error<Out>(monic.error());
         }
-        const auto m = static_cast<std::size_t>(multiplicity);
         if (monic->degree() == 1) {
             out.push_back({BigRational{}, monic->coefficient(0).negate(), BigRational{}, m});
-        } else if (monic->degree() == 2) {
+        } else {
             const auto half = monic->coefficient(1).divide(integer(2)).value_or(BigRational{});
             const auto disc = half.multiply(half).subtract(monic->coefficient(0));
             // sqrt(num/den) = sqrt(num den)/den = s sqrt(num den / s^2)/den.
@@ -507,8 +815,6 @@ auto spectral_factors(const BigRationalPoly& p) -> Result<std::vector<SpectralFa
                 return make_error<Out>(MathError::domain_error);
             }
             out.push_back({BigRational::from_bigint(*radicand), half.negate(), *v, m});
-        } else if (monic->degree() > 2) {
-            return make_error<Out>(MathError::not_implemented);
         }
     }
     return out;
@@ -520,7 +826,7 @@ auto linear_iterate(const LinearRecurrence& recurrence, std::int64_t count)
     if (!well_formed(recurrence) || count < 0) {
         return make_error<Out>(MathError::domain_error);
     }
-    if (count > max_index + 1) {
+    if (count > max_index + 1 || !iteration_is_affordable(recurrence, count)) {
         return make_error<Out>(MathError::not_implemented);
     }
     const auto k = static_cast<std::ptrdiff_t>(recurrence.coefficients.size());
@@ -546,7 +852,10 @@ auto linear_nth_term(const LinearRecurrence& recurrence, std::int64_t n) -> Resu
     if (n < 0) {
         return make_error<BigRational>(MathError::domain_error);
     }
-    if (n > max_index) {
+    if (n > max_index ||
+        (well_formed(recurrence) &&
+         static_cast<double>(n) * growth_bits(recurrence) + start_bits(recurrence) >
+             bit_limit(integral(recurrence)))) {
         return make_error<BigRational>(MathError::not_implemented);
     }
     const auto h = augment(recurrence);
@@ -565,6 +874,17 @@ auto ClosedForm::value(std::int64_t n) const -> Result<BigRational> {
     }
     BigRational total;
     for (const auto& term : terms) {
+        const auto size = std::abs(term.u.to_double()) +
+                          std::abs(term.v.to_double()) *
+                              std::sqrt(std::abs(term.radicand.to_double()));
+        const auto bits = std::log2(std::max(2.0, size)) + bits_of(term.u.denominator()) +
+                          bits_of(term.v.denominator()) - 6.66;
+        const bool integers = term.u.is_integer() && term.v.is_integer() && term.s.is_integer() &&
+                              term.t.is_integer();
+        if (!(static_cast<double>(n) * bits <= bit_limit(integers)) ||
+            term.power > max_total_order) {
+            return make_error<BigRational>(MathError::not_implemented);
+        }
         const auto weight = integer(n).pow(static_cast<std::int64_t>(term.power));
         if (!weight) {
             return make_error<BigRational>(weight.error());
@@ -726,11 +1046,21 @@ auto FirstOrderSolution::term(std::int64_t n) const -> Result<BigRational> {
         return make_error<BigRational>(MathError::not_implemented);
     }
     auto a = r.initial;
+    // Grows by at most the size of p(j) and q(j) at each step.
+    double bits = 0.0;
+    double total = 0.0;
     for (auto j = r.start; j < n; ++j) {
         const auto p = ratio_at(r.p_num, r.p_den, j);
         const auto q = ratio_at(r.q_num, r.q_den, j);
         if (!p || !q) {
             return make_error<BigRational>(MathError::domain_error);
+        }
+        bits += std::log2(std::max(1.0, std::abs(p->to_double()))) + bits_of(p->denominator()) +
+                bits_of(q->denominator()) - 6.66;
+        total += bits;
+        if (!(bits <= bit_limit(a.is_integer() && p->is_integer() && q->is_integer()) &&
+              total <= max_total_bits)) {
+            return make_error<BigRational>(MathError::not_implemented);
         }
         a = p->multiply(a).add(*q);
     }
@@ -805,6 +1135,18 @@ auto linear_system_term(const BigMatrix& a, std::span<const BigRational> b,
     auto denominator = BigInt::from_i64(1);
     for (const auto& row : augmented) {
         denominator = lcm(denominator, common_denominator(row));
+    }
+    double norm = 1.0;
+    for (const auto& row : augmented) {
+        double sum = 0.0;
+        for (const auto& v : row) {
+            sum += std::abs(v.to_double());
+        }
+        norm = std::max(norm, sum);
+    }
+    if (!(static_cast<double>(n) * (std::log2(norm) + bits_of(denominator) - 3.33) <=
+          bit_limit(denominator == BigInt::from_i64(1) && all_integers(initial)))) {
+        return make_error<Out>(MathError::not_implemented);
     }
     using IntMatrix = std::vector<std::vector<BigInt>>;
     IntMatrix base;

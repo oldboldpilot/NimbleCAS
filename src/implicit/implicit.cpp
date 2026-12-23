@@ -16,9 +16,10 @@ namespace {
 
 constexpr std::size_t max_series_order = 128;
 constexpr std::size_t max_derivative_order = 8;
-constexpr std::size_t max_nodes = 200000;
+constexpr std::size_t max_nodes = 1500;
 constexpr std::uint32_t max_total_degree = 64;
 constexpr std::size_t max_terms = 4000;
+constexpr std::size_t max_work = 12000;  // digits of the data * order^2
 
 // ---- polynomials in several variables -------------------------------------------------------
 
@@ -61,14 +62,25 @@ auto accumulate_term(MultiPoly& p, const Monomial& m, const BigRational& c) -> v
 }
 
 [[nodiscard]] auto constant_value(const ConstantNode& c) -> Result<BigRational> {
-    if (const auto* i = std::get_if<std::int64_t>(&c.value); i != nullptr) {
-        return BigRational::from_int(*i);
+    if (std::holds_alternative<std::int64_t>(c.value)) {
+        return BigRational::from_int(std::get<std::int64_t>(c.value));
     }
     if (std::holds_alternative<std::pair<std::int64_t, std::int64_t>>(c.value)) {
         const auto [num, den] = std::get<std::pair<std::int64_t, std::int64_t>>(c.value);
         return BigRational::make(BigInt::from_i64(num), BigInt::from_i64(den));
     }
     return make_error<BigRational>(MathError::not_implemented);  // a double is not exact
+}
+
+[[nodiscard]] auto integer_of(const Expr& e) -> std::optional<std::int64_t> {
+    if (!std::holds_alternative<ConstantNode>(e.node().value)) {
+        return std::nullopt;
+    }
+    const auto& value = std::get<ConstantNode>(e.node().value).value;
+    if (!std::holds_alternative<std::int64_t>(value)) {
+        return std::nullopt;
+    }
+    return std::get<std::int64_t>(value);
 }
 
 [[nodiscard]] auto to_poly(const Expr& e, std::span<const std::string> variables)
@@ -120,15 +132,12 @@ auto accumulate_term(MultiPoly& p, const Monomial& m, const BigRational& c) -> v
                 }
                 return out;
             } else if constexpr (std::is_same_v<T, PowerNode>) {
-                const auto* exponent = std::get_if<ConstantNode>(&node.exponent.node().value);
-                const auto* n = exponent != nullptr
-                                    ? std::get_if<std::int64_t>(&exponent->value)
-                                    : nullptr;
+                const auto n = integer_of(node.exponent);
                 const auto base = to_poly(node.base, variables);
                 if (!base) {
                     return base;
                 }
-                if (n == nullptr || *n < -static_cast<std::int64_t>(max_total_degree) ||
+                if (!n || *n < -static_cast<std::int64_t>(max_total_degree) ||
                     *n > static_cast<std::int64_t>(max_total_degree)) {
                     return refuse;
                 }
@@ -356,6 +365,34 @@ auto accumulate_term(MultiPoly& p, const Monomial& m, const BigRational& c) -> v
     return values;
 }
 
+// The coefficients of a series solution grow like (digits of the data) * order, and it takes
+// about order^3 operations on them.
+[[nodiscard]] auto affordable(std::span<const BigRational> data, std::size_t order) -> bool {
+    auto denominator = BigInt::from_i64(1);
+    std::size_t numerator = 0;
+    for (const auto& c : data) {
+        const auto& d = c.denominator();
+        denominator = denominator.multiply(d.divide(BigInt::gcd(denominator, d)).value_or(d));
+        numerator = std::max(numerator, c.numerator().to_string().size());
+        if (denominator.to_string().size() > max_work) {
+            return false;
+        }
+    }
+    return (denominator.to_string().size() + numerator) * order * order <= max_work;
+}
+
+[[nodiscard]] auto all_coefficients(std::span<const MultiPoly> equations,
+                                    std::span<const BigRational> point)
+    -> std::vector<BigRational> {
+    std::vector<BigRational> out(point.begin(), point.end());
+    for (const auto& p : equations) {
+        for (const auto& [m, c] : p) {
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+
 [[nodiscard]] auto check_order(std::size_t order) -> std::optional<MathError> {
     if (order == 0) {
         return MathError::domain_error;
@@ -432,6 +469,9 @@ auto implicit_series(const Expr& f, std::string_view x, std::string_view y, cons
     }
     const std::array equations{*p};
     const std::array start{y0};
+    if (!affordable(all_coefficients(equations, std::array{x0, y0}), order)) {
+        return make_error<BigPowerSeries>(MathError::not_implemented);
+    }
     const auto solution = newton(equations, x0, start, order);
     if (!solution) {
         return make_error<BigPowerSeries>(solution.error());
@@ -455,6 +495,9 @@ auto implicit_series_system(const ImplicitSystem& system, const ImplicitPoint& a
     }
     const std::array equations{*f, *g};
     const std::array start{at.u, at.v};
+    if (!affordable(all_coefficients(equations, std::array{at.x, at.u, at.v}), order)) {
+        return make_error<SeriesPair>(MathError::not_implemented);
+    }
     const auto solution = newton(equations, at.x, start, order);
     if (!solution) {
         return make_error<SeriesPair>(solution.error());
@@ -469,6 +512,13 @@ auto lagrange_inversion(const BigPowerSeries& phi, const BigPowerSeries& h)
     }
     const auto order = std::min(h.order(), phi.order() + 1);
     if (order > max_series_order) {
+        return make_error<BigPowerSeries>(MathError::not_implemented);
+    }
+    const auto pc = phi.coefficients();
+    const auto hc = h.coefficients();
+    std::vector<BigRational> data(pc.begin(), pc.end());
+    data.insert(data.end(), hc.begin(), hc.end());
+    if (!affordable(data, order)) {
         return make_error<BigPowerSeries>(MathError::not_implemented);
     }
     std::vector<BigRational> out{h.coefficient(0)};
@@ -509,6 +559,9 @@ auto series_reversion(const BigPowerSeries& f) -> Result<BigPowerSeries> {
     }
     // g = x phi(g) with phi(w) = w / f(w).
     const auto coefficients = f.coefficients();
+    if (!affordable(coefficients, order)) {
+        return make_error<BigPowerSeries>(MathError::not_implemented);
+    }
     const auto quotient =
         BigPowerSeries::from_coeffs({coefficients.begin() + 1, coefficients.end()}, order - 1);
     const auto identity = BigPowerSeries::variable(order);

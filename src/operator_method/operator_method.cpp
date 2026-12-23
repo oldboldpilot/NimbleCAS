@@ -16,6 +16,9 @@ namespace {
 constexpr std::size_t max_terms = 64;
 constexpr std::int64_t max_degree = 64;
 constexpr std::int64_t max_order = 32;
+// Limits on the size of the exact numbers, so that no accepted call runs for long.
+constexpr std::size_t max_growth = 400;
+constexpr std::size_t max_digits = 100;
 
 // In the Euler reading the variable t is log x: x is e^t and log(x) is t.
 enum class Reading : std::uint8_t { plain, euler };
@@ -101,14 +104,19 @@ auto add_term(Terms& terms, const BigRational& a, BigRational b, const BigRation
 }
 
 [[nodiscard]] auto constant_of(const ConstantNode& c) -> Result<BigRational> {
-    if (const auto* i = std::get_if<std::int64_t>(&c.value); i != nullptr) {
-        return q(*i);
+    if (std::holds_alternative<std::int64_t>(c.value)) {
+        return q(std::get<std::int64_t>(c.value));
     }
     if (std::holds_alternative<std::pair<std::int64_t, std::int64_t>>(c.value)) {
         const auto [num, den] = std::get<std::pair<std::int64_t, std::int64_t>>(c.value);
         return BigRational::make(BigInt::from_i64(num), BigInt::from_i64(den));
     }
     return make_error<BigRational>(MathError::not_implemented);
+}
+
+[[nodiscard]] auto is_symbol(const Expr& e, std::string_view name) -> bool {
+    return std::holds_alternative<SymbolNode>(e.node().value) &&
+           std::get<SymbolNode>(e.node().value).name == name;
 }
 
 struct Reader {
@@ -178,21 +186,22 @@ struct Reader {
     }
 
     [[nodiscard]] auto node(const PowerNode& power) const -> Result<Terms> {
-        if (const auto* s = std::get_if<SymbolNode>(&power.base.node().value);
-            s != nullptr && s->name == "e" && variable != "e") {
+        if (is_symbol(power.base, "e") && variable != "e") {
             return exponential(power.exponent);
         }
-        const auto* c = std::get_if<ConstantNode>(&power.exponent.node().value);
-        if (c == nullptr) {
+        if (!std::holds_alternative<ConstantNode>(power.exponent.node().value)) {
             return refuse();
         }
-        const auto n = constant_of(*c);
+        const auto& constant = std::get<ConstantNode>(power.exponent.node().value);
+        const auto n = constant_of(constant);
         const auto base = read(power.base);
         if (!n || !base) {
             return make_error<Terms>(n ? base.error() : n.error());
         }
-        const auto* whole = std::get_if<std::int64_t>(&c->value);
-        if (whole != nullptr && *whole >= 0) {
+        const auto whole = std::holds_alternative<std::int64_t>(constant.value)
+                               ? std::optional{std::get<std::int64_t>(constant.value)}
+                               : std::nullopt;
+        if (whole && *whole >= 0) {
             if (*whole > max_degree) {
                 return refuse();
             }
@@ -216,7 +225,7 @@ struct Reader {
         }
         auto scale = parts.first.coefficient(0);
         if (scale != q(1)) {
-            if (whole == nullptr || *whole < -max_degree) {
+            if (!whole || *whole < -max_degree) {
                 return refuse();
             }
             const auto value = scale.pow(*whole);
@@ -250,8 +259,7 @@ struct Reader {
             return refuse();
         }
         if ((f.name == "log" || f.name == "ln") && reading == Reading::euler) {
-            const auto* s = std::get_if<SymbolNode>(&f.args.front().node().value);
-            if (s == nullptr || s->name != variable) {
+            if (!is_symbol(f.args.front(), variable)) {
                 return refuse();
             }
             Terms out;
@@ -390,13 +398,6 @@ struct Writer {
     return out;
 }
 
-[[nodiscard]] auto equal(const ExpPolynomial& x, const ExpPolynomial& y) -> bool {
-    return std::ranges::equal(x, y, [](const ExpPolyTerm& s, const ExpPolyTerm& t) {
-        return s.a == t.a && s.b == t.b && s.cos_part.is_equal(t.cos_part) &&
-               s.sin_part.is_equal(t.sin_part);
-    });
-}
-
 // ---- Gaussian rationals ---------------------------------------------------------------------
 
 struct Gauss {
@@ -419,6 +420,41 @@ struct Gauss {
     const auto norm = y.re.multiply(y.re).add(y.im.multiply(y.im));
     const auto z = x * Gauss{y.re, y.im.negate()};
     return {z.re.divide(norm).value_or(BigRational{}), z.im.divide(norm).value_or(BigRational{})};
+}
+
+[[nodiscard]] auto digits(const BigRational& v) -> std::size_t {
+    return v.numerator().to_string().size() + v.denominator().to_string().size();
+}
+
+[[nodiscard]] auto longest(const BigRationalPoly& p) -> std::size_t {
+    std::size_t out = 0;
+    for (const auto& c : p.coefficients()) {
+        out = std::max(out, digits(c));
+    }
+    return out;
+}
+
+// All coefficients together: a bound on the size of their common denominator.
+[[nodiscard]] auto total_digits(const BigRationalPoly& p) -> std::size_t {
+    std::size_t out = 0;
+    for (const auto& c : p.coefficients()) {
+        out += c.is_zero() ? 0 : digits(c);
+    }
+    return out;
+}
+
+// The numbers of the back substitution grow like (digits of lambda and P) * (order + degree).
+[[nodiscard]] auto affordable(const BigRationalPoly& p, const Terms& f) -> bool {
+    const auto height = total_digits(p);
+    return std::ranges::all_of(f, [&](const auto& entry) {
+        const auto& [key, parts] = entry;
+        const auto degree = std::max({parts.first.degree(), parts.second.degree(),
+                                      std::int64_t{0}});
+        const auto lambda = digits(key.first) + digits(key.second);
+        const auto size = static_cast<std::size_t>(std::max<std::int64_t>(p.degree() + degree, 1));
+        return (height + lambda) * size <= max_growth &&
+               std::max(longest(parts.first), longest(parts.second)) <= max_digits;
+    });
 }
 
 // The coefficients t_k of P(lambda + D) = sum t_k D^k, by repeated synthetic division.
@@ -628,7 +664,7 @@ auto particular_solution(const BigRationalPoly& p, const ExpPolynomial& f)
         return make_error<ExpPolynomial>(MathError::domain_error);
     }
     const auto input = to_terms(f);
-    if (p.degree() > max_order || !within_bounds(input)) {
+    if (p.degree() > max_order || !within_bounds(input) || !affordable(p, input)) {
         return make_error<ExpPolynomial>(MathError::not_implemented);
     }
     Terms out;
@@ -652,7 +688,7 @@ auto particular_solution(const BigRationalPoly& p, const ExpPolynomial& f)
     }
     auto y = to_list(out);
     const auto check = apply_operator(p, y);
-    if (!check || !equal(*check, to_list(input))) {
+    if (!check || *check != to_list(input)) {
         return make_error<ExpPolynomial>(MathError::undefined_value);
     }
     return y;

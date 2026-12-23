@@ -109,6 +109,19 @@ auto main() -> int {
                                MathError::not_implemented,
                            "order 129");
               })
+        .test("size_limits",
+              [&](TestContext& t) {
+                  const auto f = Expr::sum({y, num(-1), neg(x.mul(sq(y)))});
+                  t.expect(implicit_series(f, "x", "y", q(0), q(1), 113).error() ==
+                               MathError::not_implemented,
+                           "order^2 budget");
+                  const auto g = Expr::sum(
+                      {y.add(num(-2)).pow(Expr::rational(-3, 7).value()),
+                       Expr::apply("sqrt", {y}).pow(x.add(y))});
+                  t.expect(implicit_derivative(g, "x", "y", 6).error() ==
+                               MathError::not_implemented,
+                           "expression budget");
+              })
         .test("system",
               [&](TestContext& t) {
                   // u + v = 2 + x and u - v = x^2: u = 1 + x/2 + x^2/2, v = 1 + x/2 - x^2/2.

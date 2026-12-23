@@ -2,6 +2,10 @@
 // systems of two such equations, and Lagrange inversion.
 // @author Olumuyiwa Oluwasanmi
 //
+// Every series function is not_implemented when (digits of the common denominator of the data +
+// digits of its longest numerator) * order^2 is above 12000, because the exact numbers would
+// make the call run for very long.
+//
 // Series coefficients are exact (BigRational). F must be a polynomial with exact coefficients
 // for the series functions; anything else is not_implemented. A singular point, where the
 // derivative of F with respect to the unknown vanishes, is refused with domain_error.
@@ -19,7 +23,7 @@ export namespace nimblecas {
 // d^order y / dx^order for F(x, y) = 0, as an expression in x and y that holds wherever
 // F_y != 0. F may use any function nimblecas.diff differentiates. order is 1..8.
 //   domain_error     order 0, x == y, or F_y simplifies to zero
-//   not_implemented  order above 8, or the expression grows past 200000 nodes
+//   not_implemented  order above 8, or the expression grows past 1500 nodes
 [[nodiscard]] auto implicit_derivative(const Expr& f, std::string_view x, std::string_view y,
                                        std::size_t order) -> Result<Expr>;
 

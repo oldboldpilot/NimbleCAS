@@ -173,6 +173,29 @@ auto main() -> int {
                                MathError::domain_error,
                            "initial size");
               })
+        .test("size_limits",
+              [](TestContext& t) {
+                  // Each of these ran for more than five seconds before it was refused.
+                  LinearRecurrence r = recurrence({1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1, 1});
+                  for (auto& c : r.coefficients) {
+                      c = BigRational::from_string("1/123456789012345678901").value();
+                  }
+                  t.expect(linear_iterate(r, 200).error() == MathError::not_implemented,
+                           "fraction iteration");
+                  t.expect(spectral_factors(poly({148071233680000, 5, 20, 18286431, 1})).error() ==
+                               MathError::not_implemented,
+                           "large coefficients");
+                  // (x^2 + x + 1)^2 (x^2 - 3)(2x - 5): found without a general factorization.
+                  const auto p = poly({1, 1, 1})
+                                     .multiply(poly({1, 1, 1}))
+                                     .multiply(poly({-3, 0, 1}))
+                                     .multiply(poly({-5, 2}));
+                  const auto f = spectral_factors(p);
+                  t.expect(f && f->size() == 3, "linear and quadratic factors");
+                  t.expect(spectral_factors(poly({1, 0, 0, 0, 1})).error() ==
+                               MathError::not_implemented,
+                           "x^4 + 1");
+              })
         .test("first_order",
               [](TestContext& t) {
                   // OEIS A000522: a(n) = n a(n-1) + 1: 1, 2, 5, 16, 65, 326, 1957.

@@ -23,6 +23,10 @@ struct ExpPolyTerm {
     BigRational b;
     BigRationalPoly cos_part;
     BigRationalPoly sin_part;
+
+    [[nodiscard]] auto operator==(const ExpPolyTerm& o) const -> bool {
+        return a == o.a && b == o.b && cos_part.is_equal(o.cos_part) && sin_part.is_equal(o.sin_part);
+    }
 };
 
 // Terms ordered by (a, b), no two alike and none zero. The zero function has no terms.
@@ -47,7 +51,9 @@ using ExpPolynomial = std::vector<ExpPolyTerm>;
 [[nodiscard]] auto annihilator(const ExpPolynomial& f) -> Result<BigRationalPoly>;
 
 // A solution of P(D) y = f, by 1/P(D) with the exponential shift; resonance is included.
-// domain_error for P = 0, not_implemented when the degree of P is above 32.
+// domain_error for P = 0, not_implemented when the degree of P is above 32 or the numbers are
+// too large: (digits of all coefficients of P together, of a and of b) * (order + degree
+// of the polynomial) above 400, or a coefficient of the polynomial above 100 digits.
 [[nodiscard]] auto particular_solution(const BigRationalPoly& p, const ExpPolynomial& f)
     -> Result<ExpPolynomial>;
 

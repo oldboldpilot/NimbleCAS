@@ -99,6 +99,35 @@ auto describe(const LinearRecurrence& r) -> std::string {
     return out;
 }
 
+// Recurrences with nothing arranged: wrong sizes, large constants, any forcing.
+auto any_recurrences() -> fuzz::Domain<LinearRecurrence> {
+    return {[values = fuzz::mixed(fuzz::big_rationals(2), fuzz::big_rationals(30), 0.1),
+             forcing = forcings()](fuzz::Source& s) {
+        LinearRecurrence r;
+        const auto order = s.below(7);
+        for (std::uint64_t i = 0; i < order; ++i) {
+            r.coefficients.push_back(values.draw(s));
+            r.initial.push_back(values.draw(s));
+        }
+        if (s.chance(0.1)) {
+            r.initial.push_back(values.draw(s));
+        }
+        r.forcing = forcing.draw(s);
+        return r;
+    }};
+}
+
+auto first_order_recurrences() -> fuzz::Domain<FirstOrderRecurrence> {
+    return {[p = fuzz::Arbitrary<BigRationalPoly>::make(), small = small_polys(3),
+             value = fuzz::big_rationals(6),
+             start = fuzz::Arbitrary<std::int64_t>::make()](fuzz::Source& s) {
+        const auto draw = [&] { return s.chance(0.2) ? p.draw(s) : small.draw(s); };
+        return FirstOrderRecurrence{draw(),     draw(),
+                                    draw(),     draw(),
+                                    s.chance(0.1) ? start.draw(s) : 1, value.draw(s)};
+    }};
+}
+
 // ---- laws ----------------------------------------------------------------------------------
 
 auto nth_term_matches_iteration(const LinearRecurrence& r, std::int64_t n) -> fuzz::Verdict {
@@ -378,9 +407,29 @@ auto linear_products() -> fuzz::Domain<BigRationalPoly> {
 
 auto main() -> int {
     const auto r = recurrences();
-    const auto size = fuzz::integers(1, 3);
+    const auto constant = fuzz::big_rationals(4);
+    const auto entries = fuzz::vectors_of(fuzz::big_rationals(3), 0, 4);
+    const auto any_size = fuzz::mixed(fuzz::integers(-3, 300),
+                                      fuzz::Arbitrary<std::int64_t>::make(), 0.2);
     const auto vector = fuzz::vectors_of(fuzz::small_rationals(4), 0, 3);
     return fuzz::Suite("fuzz: nimblecas.rsolve", 300)
+        .function("linear_iterate", linear_iterate, any_recurrences(), any_size)
+        .function("linear_nth_term", linear_nth_term, any_recurrences(), any_size)
+        .function("solve_linear_recurrence", solve_linear_recurrence, any_recurrences())
+        .function("spectral_factors", spectral_factors,
+                  fuzz::Arbitrary<BigRationalPoly>::make())
+        .function("rational_expr", rational_expr, fuzz::big_rationals(30))
+        .function("solve_first_order", solve_first_order, first_order_recurrences())
+        .function("linear_system_term",
+                  [](const BigMatrix& a, const std::vector<BigRational>& b,
+                     const std::vector<BigRational>& x0, std::int64_t n) {
+                      return linear_system_term(a, b, x0, n);
+                  },
+                  fuzz::Arbitrary<BigMatrix>::make(), entries, entries, any_size)
+        .function("master_theorem", master_theorem, constant, constant, constant,
+                  fuzz::Arbitrary<std::int64_t>::make())
+        .function("gosper", gosper, fuzz::Arbitrary<BigRationalPoly>::make(),
+                  fuzz::Arbitrary<BigRationalPoly>::make())
         .law("linear_nth_term_matches_linear_iterate", nth_term_matches_iteration, r,
              fuzz::integers(0, 60))
         .law("solve_linear_recurrence_value", closed_form_matches_iteration, r,
