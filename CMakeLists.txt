@@ -1677,7 +1677,7 @@ add_library(nimblecas_numeigen ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_numeigen PUBLIC
   FILE_SET CXX_MODULES FILES src/numeigen/numeigen.cppm)
 target_link_libraries(nimblecas_numeigen
-  PUBLIC nimblecas_ratpoly nimblecas_core std_module)
+  PUBLIC nimblecas_qrschur nimblecas_ratpoly nimblecas_core std_module)
 
 # ---- nimblecas.solve : exact closed-form roots (radicals ≤ quartic) + companion eigenvalues (§7.21) ----
 add_library(nimblecas_solve ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -1834,7 +1834,7 @@ add_library(nimblecas_qrschur ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_qrschur PUBLIC
   FILE_SET CXX_MODULES FILES src/qrschur/qrschur.cppm)
 target_link_libraries(nimblecas_qrschur
-  PUBLIC nimblecas_numeigen nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module)
+  PUBLIC nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module)
 
 # ---- nimblecas.cheigen : numeric eigenvalues of complex matrices (§7.2) ----
 add_library(nimblecas_cheigen ${NIMBLECAS_MODULE_LINK_TYPE})
