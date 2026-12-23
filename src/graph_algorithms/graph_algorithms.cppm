@@ -223,6 +223,81 @@ struct Clustering {
 [[nodiscard]] auto label_propagation(const Graph& g, std::uint64_t seed = 1, std::uint64_t rounds = 1000)
     -> Result<Components>;
 
+// --- Structure ----------------------------------------------------------------------------
+// Undirected graphs only, unless a function says otherwise.
+
+struct Planarity {
+    bool planar{};
+    // If planar, the edges around each vertex in the clockwise order of a drawing without
+    // crossings; a loop appears twice. With V vertices, E edges, C components and I isolated
+    // vertices, following these orders gives F = 2 C - V + E - I faces, each counted in its own
+    // component.
+    std::vector<std::vector<EdgeId>> rotation;
+    // If not, the edges of a subdivision of K5 or K3,3, ascending.
+    std::vector<EdgeId> kuratowski;
+
+    [[nodiscard]] auto operator==(const Planarity&) const -> bool = default;
+};
+// The left-right test of de Fraysseix and Rosenstiehl, in the form of Brandes. The subdivision is
+// found by leaving out edges one at a time, which takes quadratic time.
+[[nodiscard]] auto planarity(const Graph& g) -> Result<Planarity>;
+
+struct Chordality {
+    // Each vertex is joined to all those later neighbours that are also joined to each other, so
+    // that eliminating in this order adds no edge. Empty if the graph is not chordal.
+    std::vector<Vertex> elimination;
+    std::vector<Vertex> hole;  // otherwise, a cycle of four or more vertices without a chord
+
+    [[nodiscard]] auto operator==(const Chordality&) const -> bool = default;
+};
+[[nodiscard]] auto chordality(const Graph& g) -> Result<Chordality>;
+
+// Every maximal clique, ascending inside and among each other (Bron and Kerbosch with pivoting).
+// Loops are ignored. not_converged if there are more than `limit`.
+[[nodiscard]] auto maximal_cliques(const Graph& g, std::size_t limit = 1'000'000)
+    -> Result<std::vector<std::vector<Vertex>>>;
+
+// A set of vertices, ascending, with a proved bound: the optimum lies between `bound` and the
+// size found, and equals it unless the node budget was spent.
+struct VertexSubset {
+    std::vector<Vertex> vertices;
+    std::size_t bound{};
+
+    [[nodiscard]] auto is_optimal() const -> bool { return vertices.size() == bound; }
+    [[nodiscard]] auto operator==(const VertexSubset&) const -> bool = default;
+};
+// The most vertices without an edge between them. A vertex with a loop is never one of them.
+// not_implemented above 1024 vertices.
+[[nodiscard]] auto maximum_independent_set(const Graph& g, std::uint64_t node_budget = kDefaultNodeBudget)
+    -> Result<VertexSubset>;
+// The fewest vertices that touch every edge.
+[[nodiscard]] auto minimum_vertex_cover(const Graph& g, std::uint64_t node_budget = kDefaultNodeBudget)
+    -> Result<VertexSubset>;
+// The fewest vertices such that every other vertex has one of them for a neighbour; in a directed
+// graph, an edge from one of them. not_implemented above 4096 vertices.
+[[nodiscard]] auto minimum_dominating_set(const Graph& g, std::uint64_t node_budget = kDefaultNodeBudget)
+    -> Result<VertexSubset>;
+// The fewest vertices whose removal leaves no cycle, directed or undirected.
+[[nodiscard]] auto minimum_feedback_vertex_set(const Graph& g, std::uint64_t node_budget = kDefaultNodeBudget)
+    -> Result<VertexSubset>;
+
+struct WeightedMatching {
+    std::vector<EdgeId> edges;  // ascending
+    std::int64_t weight{};
+
+    [[nodiscard]] auto operator==(const WeightedMatching&) const -> bool = default;
+};
+// A matching of greatest weight; of those of greatest size first if `largest`. Any graph; loops
+// never match. Exact by dynamic programming over vertex sets: not_implemented if a component has
+// more than 20 vertices.
+[[nodiscard]] auto maximum_weight_matching(const Graph& g, bool largest = false) -> Result<WeightedMatching>;
+
+// A shortest closed walk that uses every edge at least once (Kwan, Edmonds and Johnson); each edge
+// in the direction of a directed graph. domain_error for a negative weight, edges that are not
+// connected, or a directed graph that is not strongly connected; not_implemented above 20
+// vertices of odd degree in an undirected graph; overflow if the length exceeds int64.
+[[nodiscard]] auto chinese_postman(const Graph& g) -> Result<GraphRoute>;
+
 }  // namespace nimblecas
 
 // Shared by the implementation units; not exported.

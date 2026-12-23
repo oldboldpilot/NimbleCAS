@@ -232,6 +232,61 @@ auto communities(TestContext& t) -> void {
     t.expect(refused(modularity(graph(2, {}), std::vector<std::size_t>{0, 1}), MathError::domain_error), "no edges");
 }
 
+auto drawings(TestContext& t) -> void {
+    const auto k5 = planarity(complete_graph(5).value()).value();
+    t.expect(!k5.planar && k5.kuratowski.size() == 10, "K5 is its own obstruction");
+    t.expect(planarity(complete_graph(4).value())->planar, "K4");
+    const auto petersen = planarity(petersen_graph().value()).value();
+    t.expect(!petersen.planar && petersen.kuratowski.size() >= 9, "Petersen's graph");
+    const auto grid = planarity(grid_graph(200, 200).value()).value();
+    t.expect(grid.planar && grid.rotation[201].size() == 4, "a large grid, without recursion");
+    t.expect(!planarity(karate())->planar, "the karate club (networkx)");
+    // K3,3 with one edge taken away, and with it.
+    std::vector<Edge> edges;
+    for (Vertex a = 0; a < 3; ++a) {
+        for (Vertex b = 3; b < 6; ++b) {
+            edges.push_back({a, b});
+        }
+    }
+    t.expect(!planarity(graph(6, edges))->planar, "K3,3");
+    edges.pop_back();
+    t.expect(planarity(graph(6, edges))->planar, "K3,3 less an edge");
+}
+
+auto vertex_sets(TestContext& t) -> void {
+    const Graph petersen = petersen_graph().value();
+    t.expect_eq(maximum_independent_set(petersen)->vertices.size(), std::size_t{4}, "independence number 4");
+    t.expect_eq(minimum_vertex_cover(petersen)->vertices.size(), std::size_t{6}, "cover number 6");
+    t.expect_eq(minimum_dominating_set(petersen)->vertices.size(), std::size_t{3}, "domination number 3");
+    t.expect_eq(minimum_feedback_vertex_set(petersen)->vertices.size(), std::size_t{3}, "decycling number 3");
+    t.expect(maximal_cliques(petersen)->size() == 15, "the edges");
+    t.expect(maximal_cliques(karate())->size() == 36, "36 maximal cliques (networkx)");
+    t.expect_eq(maximum_independent_set(karate())->vertices.size(), std::size_t{20}, "karate (networkx)");
+    t.expect(maximum_independent_set(graph(1, {{0, 0}}))->vertices.empty(), "a loop");
+    t.expect(chordality(cycle_graph(5).value())->hole.size() == 5, "a pentagon is not chordal");
+    t.expect(chordality(complete_graph(5).value())->elimination.size() == 5, "a complete graph is");
+}
+
+auto edge_walks(TestContext& t) -> void {
+    const Graph path = graph(4, {{0, 1, 2}, {1, 2, 3}, {2, 3, 2}});
+    t.expect(maximum_weight_matching(path).value() == WeightedMatching{{0, 2}, 4}, "the two ends");
+    const Graph heavy = graph(4, {{0, 1, 2}, {1, 2, 9}, {2, 3, 2}});
+    t.expect(maximum_weight_matching(heavy).value() == WeightedMatching{{1}, 9}, "the middle is heavier");
+    t.expect(maximum_weight_matching(heavy, true).value() == WeightedMatching{{0, 2}, 4}, "but not largest");
+    t.expect(refused(maximum_weight_matching(cycle_graph(21).value()), MathError::not_implemented), "21 at once");
+
+    t.expect_eq(chinese_postman(cycle_graph(6).value())->length, 6, "a round");
+    t.expect_eq(chinese_postman(path)->length, 14, "there and back");
+    const Graph streets = graph(4, {{0, 1, 1}, {1, 2, 1}, {2, 3, 1}, {3, 0, 1}, {0, 2, 5}});
+    t.expect_eq(chinese_postman(streets)->length, 11, "the diagonal once, two sides twice");
+    const Graph crossing = graph(4, {{0, 1, 1}, {2, 3, 1}, {0, 2, 10}, {0, 3, 10}, {1, 2, 10}, {1, 3, 10}});
+    t.expect_eq(chinese_postman(crossing)->length, 44, "the two short edges twice");
+    const Graph one_way = graph(3, {{0, 1, 1}, {1, 2, 1}, {2, 0, 1}, {0, 2, 4}}, kDirected);
+    t.expect_eq(chinese_postman(one_way)->length, 8, "2 to 0 twice");
+    t.expect(refused(chinese_postman(graph(4, {{0, 1}, {2, 3}})), MathError::domain_error), "two towns");
+    t.expect(refused(chinese_postman(graph(2, {{0, 1}}, kDirected)), MathError::domain_error), "no way back");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -244,5 +299,8 @@ auto main() -> int {
         .test("trees", trees)
         .test("networks", networks)
         .test("communities", communities)
+        .test("drawings", drawings)
+        .test("vertex_sets", vertex_sets)
+        .test("edge_walks", edge_walks)
         .run();
 }

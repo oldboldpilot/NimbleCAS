@@ -902,6 +902,393 @@ auto settled(const Graph& g, std::int64_t seed) -> fuzz::Verdict {
     return fuzz::pass();
 }
 
+// --- Laws: structure ------------------------------------------------------------------------
+
+// The faces that the rotations give: from each side of each edge, always on to the next edge.
+auto faces(const Graph& g, const std::vector<EdgeIds>& rotation) -> std::size_t {
+    // A side is an edge and the place where it is left: position i in the rotation of v.
+    using Side = std::pair<Vertex, std::size_t>;
+    std::map<EdgeId, std::vector<Side>> sides;
+    for (Vertex v = 0; v < rotation.size(); ++v) {
+        for (std::size_t i = 0; i < rotation[v].size(); ++i) {
+            sides[rotation[v][i]].emplace_back(v, i);
+        }
+    }
+    std::set<Side> seen;
+    std::size_t count = 0;
+    for (const auto& ends : sides | std::views::values) {
+        for (const Side& start : ends) {
+            if (seen.contains(start)) {
+                continue;
+            }
+            ++count;
+            for (Side at = start; seen.insert(at).second;) {
+                const auto& pair = sides.at(rotation[at.first][at.second]);
+                const Side other = pair.front() == at ? pair.back() : pair.front();
+                const std::size_t next = other.second + 1;
+                at = {other.first, next == rotation[other.first].size() ? 0 : next};
+            }
+        }
+    }
+    (void)g;
+    return count;
+}
+auto is_planar_drawing(const Graph& g, const std::vector<EdgeIds>& rotation) -> bool {
+    std::vector<EdgeIds> expected(g.vertex_count());
+    for (EdgeId e = 0; e < g.edge_count(); ++e) {
+        expected[g.edges()[e].from].push_back(e);
+        expected[g.edges()[e].to].push_back(e);
+    }
+    std::size_t isolated = 0;
+    for (Vertex v = 0; v < g.vertex_count(); ++v) {
+        if (rotation.size() != g.vertex_count() || !std::ranges::is_permutation(rotation[v], expected[v])) {
+            return false;
+        }
+        isolated += expected[v].empty() ? 1 : 0;
+    }
+    const std::size_t parts = connected_components(g).value().count;
+    return faces(g, rotation) + g.vertex_count() + isolated == 2 * parts + g.edge_count();
+}
+// Contracting the vertices of degree 2 must leave K5 or K3,3.
+auto is_kuratowski(const Graph& g, const EdgeIds& edges) -> bool {
+    std::vector<std::vector<Vertex>> at(g.vertex_count());
+    for (const EdgeId e : edges) {
+        at[g.edges()[e].from].push_back(g.edges()[e].to);
+        at[g.edges()[e].to].push_back(g.edges()[e].from);
+    }
+    for (Vertex v = 0; v < at.size(); ++v) {
+        if (at[v].size() == 2) {
+            const Vertex a = at[v].front();
+            const Vertex b = at[v].back();
+            if (a == b || std::ranges::contains(at[a], b)) {
+                return false;
+            }
+            std::ranges::replace(at[a], v, b);
+            std::ranges::replace(at[b], v, a);
+            at[v].clear();
+        }
+    }
+    std::size_t three = 0;
+    std::size_t four = 0;
+    std::vector<Edge> left;
+    std::map<Vertex, Vertex> number;
+    for (Vertex v = 0; v < at.size(); ++v) {
+        if (!at[v].empty()) {
+            number.emplace(v, number.size());
+            three += at[v].size() == 3 ? 1 : 0;
+            four += at[v].size() == 4 ? 1 : 0;
+        }
+    }
+    for (Vertex v = 0; v < at.size(); ++v) {
+        for (const Vertex w : at[v]) {
+            if (v < w) {
+                left.push_back({number.at(v), number.at(w)});
+            }
+        }
+    }
+    const Graph core = Graph::make(number.size(), left).value();
+    const auto simple = [&] {
+        std::set<std::pair<Vertex, Vertex>> pairs;
+        for (const Edge& e : left) {
+            pairs.emplace(e.from, e.to);
+        }
+        return pairs.size() == left.size();
+    };
+    return simple() && ((four == 5 && number.size() == 5) ||
+                        (three == 6 && number.size() == 6 && !bipartition(core)->side.empty()));
+}
+auto drawn(const Graph& g) -> fuzz::Verdict {
+    const auto p = planarity(g);
+    if (!p) {
+        return "failed";
+    }
+    if (p->planar) {
+        return holds(p->kuratowski.empty() && is_planar_drawing(g, p->rotation), "the drawing has crossings");
+    }
+    return holds(p->rotation.empty() && is_kuratowski(g, p->kuratowski), "not a Kuratowski subgraph");
+}
+
+// Vertices put into the faces of a triangle, one after the other, and some edges taken away.
+auto planar_graphs(std::size_t max_n) -> fuzz::Domain<Graph> {
+    return {.draw =
+                [=](fuzz::Source& s) {
+                    const std::size_t n = 3 + s.below(max_n - 2);
+                    Vertices name(n);
+                    std::iota(name.begin(), name.end(), Vertex{0});
+                    for (std::size_t i = n; i > 1; --i) {
+                        std::swap(name.at(i - 1), name.at(s.below(i)));
+                    }
+                    std::vector<std::array<Vertex, 3>> open{{0, 1, 2}, {0, 1, 2}};
+                    std::vector<Edge> edges{{0, 1}, {1, 2}, {0, 2}};
+                    for (Vertex v = 3; v < n; ++v) {
+                        const std::size_t f = s.below(open.size());
+                        const auto [a, b, c] = open[f];
+                        open[f] = {a, b, v};
+                        open.push_back({b, c, v});
+                        open.push_back({a, c, v});
+                        edges.append_range(std::array<Edge, 3>{{{a, v}, {b, v}, {c, v}}});
+                    }
+                    const double kept = 0.5 + 0.1 * static_cast<double>(s.below(6));
+                    std::erase_if(edges, [&](const Edge&) { return !s.chance(kept); });
+                    for (std::size_t i = edges.size(); i > 1; --i) {
+                        std::swap(edges.at(i - 1), edges.at(s.below(i)));
+                    }
+                    for (Edge& e : edges) {
+                        e = {name[e.from], name[e.to]};
+                    }
+                    return Graph::make(n, std::move(edges)).value();
+                },
+            .simpler = smaller};
+}
+auto drawable(const Graph& g) -> fuzz::Verdict {
+    const auto p = planarity(g);
+    return holds(p && p->planar && is_planar_drawing(g, p->rotation), "planar by construction, but not drawn");
+}
+
+auto near_of(const Graph& g) -> std::vector<std::set<Vertex>> {
+    std::vector<std::set<Vertex>> at(g.vertex_count());
+    for (const Edge& e : g.edges()) {
+        if (e.from != e.to) {
+            at[e.from].insert(e.to);
+            if (!g.is_directed()) {
+                at[e.to].insert(e.from);
+            }
+        }
+    }
+    return at;
+}
+auto chordal(const Graph& g) -> fuzz::Verdict {
+    const auto c = chordality(g);
+    if (!c) {
+        return "failed";
+    }
+    const auto at = near_of(g);
+    if (!c->hole.empty()) {
+        const std::size_t k = c->hole.size();
+        const std::set<Vertex> distinct(c->hole.begin(), c->hole.end());
+        for (std::size_t i = 0; i < k; ++i) {
+            for (std::size_t j = i + 1; j < k; ++j) {
+                const bool next = j == i + 1 || (i == 0 && j + 1 == k);
+                if (at[c->hole[i]].contains(c->hole[j]) != next) {
+                    return "not a cycle without chords";
+                }
+            }
+        }
+        return holds(k >= 4 && distinct.size() == k && c->elimination.empty(), "too short");
+    }
+    Vertices sorted = c->elimination;
+    std::ranges::sort(sorted);
+    if (!std::ranges::equal(sorted, std::views::iota(Vertex{0}, g.vertex_count()))) {
+        return "not an order of the vertices";
+    }
+    for (auto v = c->elimination.begin(); v != c->elimination.end(); ++v) {
+        for (auto a = std::next(v); a != c->elimination.end(); ++a) {
+            for (auto b = std::next(a); b != c->elimination.end(); ++b) {
+                if (at[*v].contains(*a) && at[*v].contains(*b) && !at[*a].contains(*b)) {
+                    return "the later neighbours are not joined";
+                }
+            }
+        }
+    }
+    return fuzz::pass();
+}
+
+// All sets of vertices that `good` accepts, as bit masks.
+template <class Good>
+auto subsets(std::size_t n, Good good) -> std::vector<std::uint64_t> {
+    std::vector<std::uint64_t> out;
+    for (std::uint64_t set = 0; set < std::uint64_t{1} << n; ++set) {
+        if (good(set)) {
+            out.push_back(set);
+        }
+    }
+    return out;
+}
+auto in(std::uint64_t set, Vertex v) -> bool { return (set >> v & 1U) != 0; }
+auto mask(const Vertices& vertices) -> std::uint64_t {
+    std::uint64_t set = 0;
+    for (const Vertex v : vertices) {
+        set |= std::uint64_t{1} << v;
+    }
+    return set;
+}
+auto cliques(const Graph& g) -> fuzz::Verdict {
+    const auto at = near_of(g);
+    const std::size_t n = g.vertex_count();
+    const auto is_clique = [&](std::uint64_t set) {
+        for (Vertex u = 0; u < n; ++u) {
+            for (Vertex v = u + 1; v < n; ++v) {
+                if (in(set, u) && in(set, v) && !at[u].contains(v)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+    auto expected = subsets(n, [&](std::uint64_t set) {
+        if (!is_clique(set)) {
+            return false;
+        }
+        for (Vertex v = 0; v < n; ++v) {
+            if (!in(set, v) && is_clique(set | std::uint64_t{1} << v)) {
+                return false;
+            }
+        }
+        return true;
+    });
+    const auto found = maximal_cliques(g);
+    if (!found || !std::ranges::is_sorted(*found)) {
+        return "failed";
+    }
+    std::vector<std::uint64_t> masks;
+    for (const Vertices& c : *found) {
+        masks.push_back(mask(c));
+    }
+    std::ranges::sort(masks);
+    const auto fewer = maximal_cliques(g, expected.size() - 1);
+    return holds(masks == expected && !fewer && fewer.error() == MathError::not_converged,
+                 "not the maximal cliques");
+}
+auto vertex_sets(const Graph& g, std::int64_t budget) -> fuzz::Verdict {
+    const std::size_t n = g.vertex_count();
+    const auto at = near_of(g);
+    const auto independent = [&](std::uint64_t set) {
+        return std::ranges::none_of(g.edges(), [&](const Edge& e) { return in(set, e.from) && in(set, e.to); });
+    };
+    const auto covers = [&](std::uint64_t set) {
+        return std::ranges::all_of(g.edges(), [&](const Edge& e) { return in(set, e.from) || in(set, e.to); });
+    };
+    const auto dominates = [&](std::uint64_t set) {
+        std::uint64_t reached = set;
+        for (Vertex v = 0; v < n; ++v) {
+            for (const Vertex w : at[v]) {
+                reached |= in(set, v) ? std::uint64_t{1} << w : 0;
+            }
+        }
+        return reached + 1 == std::uint64_t{1} << n;
+    };
+    const auto acyclic = [&](std::uint64_t set) {
+        std::vector<Edge> rest;
+        for (const Edge& e : g.edges()) {
+            if (!in(set, e.from) && !in(set, e.to)) {
+                rest.push_back(e);
+            }
+        }
+        const Graph h = Graph::make(n, rest, direction(g)).value();
+        return g.is_directed() ? topological_order(h)->cycle.empty()
+                               : connected_components(h)->count + rest.size() == n;
+    };
+    const auto fits = [&](const Result<VertexSubset>& s, auto good, bool most, bool limited) {
+        const auto all = subsets(n, good);
+        const auto sizes = all | std::views::transform([](std::uint64_t x) { return std::popcount(x); });
+        const auto best = static_cast<std::size_t>(most ? std::ranges::max(sizes) : std::ranges::min(sizes));
+        if (!s || !std::ranges::is_sorted(s->vertices) || !std::ranges::contains(all, mask(s->vertices)) ||
+            std::popcount(mask(s->vertices)) != std::ssize(s->vertices)) {
+            return false;
+        }
+        const std::size_t size = s->vertices.size();
+        const bool bounded = most ? size <= best && best <= s->bound : s->bound <= best && best <= size;
+        return bounded && (limited || s->is_optimal());
+    };
+    for (const bool limited : {false, true}) {
+        const std::uint64_t nodes = limited ? static_cast<std::uint64_t>(budget) : kDefaultNodeBudget;
+        if (!g.is_directed()) {
+            if (!fits(maximum_independent_set(g, nodes), independent, true, limited)) {
+                return "not a largest independent set";
+            }
+            if (!fits(minimum_vertex_cover(g, nodes), covers, false, limited)) {
+                return "not a smallest vertex cover";
+            }
+        }
+        if (!fits(minimum_dominating_set(g, nodes), dominates, false, limited)) {
+            return "not a smallest dominating set";
+        }
+        if (!fits(minimum_feedback_vertex_set(g, nodes), acyclic, false, limited)) {
+            return "not a smallest feedback vertex set";
+        }
+    }
+    return fuzz::pass();
+}
+auto weighted_matching(const Graph& g) -> fuzz::Verdict {
+    const auto matches = [&](const EdgeIds& edges) {
+        std::set<Vertex> ends;
+        for (const EdgeId e : edges) {
+            ends.insert(g.edges()[e].from);
+            ends.insert(g.edges()[e].to);
+        }
+        return ends.size() == 2 * edges.size();
+    };
+    std::int64_t heaviest = 0;
+    std::pair<std::size_t, std::int64_t> most{0, 0};
+    for (std::uint64_t set = 0; set < std::uint64_t{1} << g.edge_count(); ++set) {
+        EdgeIds chosen;
+        for (EdgeId e = 0; e < g.edge_count(); ++e) {
+            if (in(set, e)) {
+                chosen.push_back(e);
+            }
+        }
+        if (matches(chosen)) {
+            heaviest = std::max(heaviest, weight(g, chosen));
+            most = std::max(most, std::pair{chosen.size(), weight(g, chosen)});
+        }
+    }
+    const auto any = maximum_weight_matching(g);
+    const auto largest = maximum_weight_matching(g, true);
+    if (!any || !largest || !matches(any->edges) || !matches(largest->edges) ||
+        weight(g, any->edges) != any->weight || weight(g, largest->edges) != largest->weight) {
+        return "not a matching of that weight";
+    }
+    if (std::pair{largest->edges.size(), largest->weight} != most ||
+        most.first != maximum_matching(g)->edges.size()) {
+        return "not the heaviest of the largest";
+    }
+    return holds(any->weight == heaviest, "not the heaviest");
+}
+auto postman(const Graph& g) -> fuzz::Verdict {
+    const auto walk = chinese_postman(g);
+    const auto labels = g.is_directed() ? strongly_connected_components(g)->label : connected_components(g)->label;
+    const bool possible = std::ranges::all_of(g.edges(), [&](const Edge& e) {
+        return labels[e.from] == labels[g.edges().front().from] && labels[e.to] == labels[e.from];
+    });
+    if (walk.has_value() != possible) {
+        return "found where there is none, or missed";
+    }
+    if (!possible || g.edge_count() == 0) {
+        return fuzz::pass();
+    }
+    const std::set<EdgeId> used(walk->edges.begin(), walk->edges.end());
+    if (!is_route(g, *walk) || walk->vertices.front() != walk->vertices.back() || used.size() != g.edge_count()) {
+        return "not a closed walk over all edges";
+    }
+    // Shortest routes over pairs of the place and the set of edges used.
+    using State = std::pair<Vertex, std::uint64_t>;
+    const State start{g.edges().front().from, 0};
+    std::map<State, std::int64_t> distance{{start, 0}};
+    std::set<std::pair<std::int64_t, State>> open{{0, start}};
+    while (!open.empty()) {
+        const auto [d, state] = *open.begin();
+        open.erase(open.begin());
+        const auto [v, set] = state;
+        if (v == start.first && set + 1 == std::uint64_t{1} << g.edge_count()) {
+            return holds(d == walk->length, "a shorter walk exists");
+        }
+        for (const Step& s : steps(g, v)) {
+            const State next{s.to, set | std::uint64_t{1} << s.edge};
+            const std::int64_t through = d + g.edges()[s.edge].weight;
+            const auto [at, fresh] = distance.try_emplace(next, through);
+            if (!fresh && at->second <= through) {
+                continue;
+            }
+            if (!fresh) {
+                open.erase({at->second, next});
+                at->second = through;
+            }
+            open.emplace(through, next);
+        }
+    }
+    return "no walk was found by exhaustive search";
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -966,6 +1353,15 @@ auto main() -> int {
                   vectors_of(integers(0, 3), 0, 7))
         .function("louvain_communities", [](const Graph& g) { return louvain_communities(g); }, any)
         .function("label_propagation", [](const Graph& g) { return label_propagation(g); }, any)
+        .function("planarity", planarity, any)
+        .function("chordality", chordality, any)
+        .function("maximal_cliques", [](const Graph& g) { return maximal_cliques(g, 6); }, any)
+        .function("maximum_independent_set", [](const Graph& g) { return maximum_independent_set(g); }, any)
+        .function("minimum_vertex_cover", [](const Graph& g) { return minimum_vertex_cover(g); }, any)
+        .function("minimum_dominating_set", [](const Graph& g) { return minimum_dominating_set(g); }, any)
+        .function("minimum_feedback_vertex_set", [](const Graph& g) { return minimum_feedback_vertex_set(g); }, any)
+        .function("maximum_weight_matching", maximum_weight_matching, any, fuzz::one_of(std::vector<bool>{false, true}))
+        .function("chinese_postman", chinese_postman, any)
         .law("shortest", shortest, plain, vertex, vertex)
         .law("all_pairs", all_pairs, signs)
         .law("ranked", ranked, plain, vertex, vertex, integers(0, 12))
@@ -991,5 +1387,14 @@ auto main() -> int {
         .law("closed_triples", closed_triples, graphs(8, 18, Shape::undirected, integers(1, 1)))
         .law("partitioned", partitioned, graphs(8, 14, Shape::undirected), vectors_of(integers(0, 3), 8, 8), integers(0, 999))
         .law("settled", settled, graphs(9, 16, Shape::undirected), integers(0, 999))
+        .law("drawn", drawn, graphs(9, 22, Shape::undirected))
+        .law("drawn_sparse", drawn, graphs(14, 22, Shape::undirected))
+        .law("drawable", drawable, planar_graphs(40))
+        .law("chordal", chordal, graphs(8, 24, Shape::undirected))
+        .law("cliques", cliques, graphs(7, 20, Shape::undirected))
+        .law("vertex_sets", vertex_sets, graphs(7, 13, Shape::either), integers(0, 6))
+        .law("weighted_matching", weighted_matching, graphs(7, 9, Shape::undirected, integers(-3, 9)))
+        .law("postman", postman, graphs(5, 8, Shape::either))
+        .law("postman_streets", postman, graphs(4, 9, Shape::undirected, integers(0, 9), 4))
         .run();
 }

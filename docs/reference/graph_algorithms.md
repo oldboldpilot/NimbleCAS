@@ -3,7 +3,8 @@
 **Author:** Olumuyiwa Oluwasanmi
 
 Further algorithms on the `Graph` of [`nimblecas.graph`](graph.md): ranked and longest routes,
-schedules, cycles, cuts, reachability, directed and Steiner trees, centrality and communities. Library:
+schedules, cycles, cuts, reachability, directed and Steiner trees,
+centrality and communities, planarity and other structure, vertex sets, and walks. Library:
 `nimblecas_graph_algorithms`.
 
 Single-source and all-pairs shortest paths, spanning forests, flows, matchings, colouring and a
@@ -56,6 +57,21 @@ These scores are `double`. The iterations stop when a step changes no more than
 Elsewhere weights are exact `int64`. What does not exist (a route between separate components, a tree that
 spans them) is `nullopt` or empty, not an error.
 
+### Structure
+
+| Name | Result |
+| :--- | :--- |
+| `planarity` | A drawing without crossings, as the order of the edges around each vertex, or a subdivision of K5 or K3,3. |
+| `chordality` | A perfect elimination order, or a cycle without a chord. |
+| `maximal_cliques` | All maximal cliques (Bron and Kerbosch). |
+| `maximum_independent_set`, `minimum_vertex_cover` | The most vertices without an edge between them; the fewest that touch every edge. |
+| `minimum_dominating_set`, `minimum_feedback_vertex_set` | The fewest vertices next to all others; the fewest that every cycle passes. |
+| `maximum_weight_matching` | A heaviest matching, or the heaviest of the largest. |
+| `chinese_postman` | A shortest closed walk over every edge. |
+
+The four vertex sets are exponential searches under a node budget. `VertexSubset::bound` is proved
+in any case, and `is_optimal()` says whether it meets the size of the set.
+
 ## Limits
 
 | Function | Limit |
@@ -64,6 +80,10 @@ spans them) is `nullopt` or empty, not an error.
 | `steiner_tree` | 12 different terminals |
 | `global_minimum_cut` | 2048 vertices |
 | `transitive_closure`, `transitive_reduction` | 8192 vertices |
+| `maximum_independent_set`, `minimum_vertex_cover` | 1024 vertices |
+| `minimum_dominating_set` | 4096 vertices |
+| `maximum_weight_matching` | 20 vertices in a component |
+| `chinese_postman` | 20 vertices of odd degree, if undirected |
 
 ## Errors
 
@@ -71,7 +91,7 @@ spans them) is `nullopt` or empty, not an error.
 | :--- | :--- |
 | `domain_error` | A graph of the wrong directedness; a vertex that does not exist; a negative weight where the interface forbids it; a cycle where an acyclic graph is needed; no terminals; a parameter out of range; scores of a graph without edges. |
 | `overflow` | The magnitudes of all weights together exceed `kMaxTotalWeight` = 2^61. |
-| `not_converged` | An iteration ran out of rounds, as Katz centrality does for too large an `alpha`. |
+| `not_converged` | An iteration ran out of rounds, as Katz centrality does for too large an `alpha`; more maximal cliques than the limit. |
 | `not_implemented` | Beyond a limit above. |
 
 ## Example
