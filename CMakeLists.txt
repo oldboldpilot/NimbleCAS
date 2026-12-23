@@ -960,6 +960,15 @@ target_sources(nimblecas_dense_solvers PRIVATE src/dense_solvers/dense_solvers.c
 target_link_libraries(nimblecas_dense_solvers
   PUBLIC nimblecas_statbase nimblecas_core std_module)
 
+# ---- nimblecas.scattered_interpolation : radial functions through scattered data, with smoothing and cross-validation ----
+add_library(nimblecas_scattered_interpolation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_scattered_interpolation PUBLIC
+  FILE_SET CXX_MODULES FILES src/scattered_interpolation/scattered_interpolation.cppm)
+target_sources(nimblecas_scattered_interpolation PRIVATE src/scattered_interpolation/scattered_interpolation.cpp)
+target_link_libraries(nimblecas_scattered_interpolation
+  PUBLIC nimblecas_dense_solvers nimblecas_spatial_index nimblecas_core std_module
+  PRIVATE nimblecas_statbase)
+
 # ---- nimblecas.odesolve : numerical initial and boundary value problems ----
 add_library(nimblecas_odesolve ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_odesolve PUBLIC
@@ -3123,6 +3132,11 @@ target_link_libraries(quadrature_tests
   PRIVATE nimblecas_quadrature nimblecas_core nimblecas_testing std_module)
 add_test(NAME quadrature_tests COMMAND quadrature_tests)
 
+add_executable(scattered_interpolation_tests tests/scattered_interpolation_tests.cpp)
+target_link_libraries(scattered_interpolation_tests
+  PRIVATE nimblecas_scattered_interpolation nimblecas_core nimblecas_testing std_module)
+add_test(NAME scattered_interpolation_tests COMMAND scattered_interpolation_tests)
+
 add_executable(dense_solvers_tests tests/dense_solvers_tests.cpp)
 target_link_libraries(dense_solvers_tests
   PRIVATE nimblecas_dense_solvers nimblecas_statbase nimblecas_core nimblecas_testing std_module)
@@ -3514,6 +3528,7 @@ nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(eigensolve)
 nimblecas_add_fuzz(collocation nimblecas_eigensolve nimblecas_quadrature)
 nimblecas_add_fuzz(quadrature)
+nimblecas_add_fuzz(scattered_interpolation)
 nimblecas_add_fuzz(dense_solvers nimblecas_statbase)
 nimblecas_add_fuzz(grid_interpolation)
 nimblecas_add_fuzz(numerical_limits)
