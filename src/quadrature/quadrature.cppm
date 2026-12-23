@@ -1,11 +1,14 @@
 // Numerical integration of functions given as code.
 // @author Olumuyiwa Oluwasanmi
 //
-// Every integrator returns its value with an error estimate, or refuses. The estimate compares
-// two rules, and in one dimension it adds what an algebraic singularity still hides, from the
-// rate at which the estimates or the terms fall next to it. It is reliable for functions that the
-// points resolve, and it is not a proof: a peak that falls between all points is invisible to any
-// method that only samples.
+// Every integrator returns its value with an error estimate, or refuses. The estimate compares two rules or
+// two steps, corrects for agreement by accident, and has a safety factor; in one dimension it adds what a
+// singularity still hides, from the rate at which the estimates or the terms fall next to it.
+//
+// It is an estimate, not a bound. It is made for functions that are smooth between the limits and the
+// breakpoints, with at most algebraic or logarithmic singularities there. On such functions with known
+// integrals it was measured to cover the true error (docs/reference/quadrature.md). It is NOT reliable for a
+// kink, a jump or a singularity that is not at a breakpoint, or for a peak that falls between all points.
 
 export module nimblecas.quadrature;
 
@@ -25,7 +28,7 @@ struct QuadratureOptions {
 
 struct QuadratureResult {
     double value;
-    double error;  // estimated, absolute
+    double error;  // an estimate of |value - integral|, see above
     std::size_t evaluations;
 };
 
@@ -68,7 +71,8 @@ using EndpointIntegrand = std::function<double(double x, double from_a, double t
     -> Result<QuadratureResult>;
 
 // The integral over a finite box in 2 to 15 dimensions by adaptive subdivision with the
-// Genz-Malik rules of degree 5 and 7. domain_error for another dimension, limits of different
+// Genz-Malik rules of degree 5 and 7. The function has to be smooth in the whole box; at a kink or a jump the
+// error can be far above the estimate. domain_error for another dimension, limits of different
 // sizes or infinite limits, and for breakpoints.
 using FieldIntegrand = std::function<double(std::span<const double>)>;
 [[nodiscard]] auto integrate_box(const FieldIntegrand& f, std::span<const double> lower,

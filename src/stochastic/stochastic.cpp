@@ -10,6 +10,7 @@ import nimblecas.matrix;
 import nimblecas.stats;
 import nimblecas.roots;
 import nimblecas.semigroup;
+import nimblecas.rational_tools;
 
 namespace nimblecas {
 namespace {
@@ -37,57 +38,13 @@ template <std::ranges::input_range R, typename F>
         .transform([](const std::optional<bool>& failed) { return !failed; });
 }
 
-template <typename R>
-[[nodiscard]] auto sum_of(const R& values) -> Result<Rational> {
-    return try_fold(values, zero(), [](const Rational& sum, const Rational& v) { return sum.add(v); });
-}
-template <typename A, typename B>
-[[nodiscard]] auto dot(const A& a, const B& b) -> Result<Rational> {
-    return try_fold(std::views::zip(a, b), zero(), [](const Rational& sum, const auto& pair) { return sum + std::get<0>(pair).multiply(std::get<1>(pair)); });
-}
-
-[[nodiscard]] auto row_of(const Matrix& m, std::size_t i) {
-    return std::views::iota(0UZ, m.cols()) | std::views::transform([&m, i](std::size_t j) { return m.at(i, j); });
-}
-
-// The matrix of the entries f(i, j), which is a Result<Rational>.
-template <typename F>
-[[nodiscard]] auto tabulate(std::size_t rows, std::size_t cols, const F& f) -> Result<Matrix> {
-    return try_transform(std::views::iota(0UZ, rows), [&](std::size_t i) {
-        return try_transform(std::views::iota(0UZ, cols), [&](std::size_t j) -> Result<Rational> { return f(i, j); });
-    }).and_then([](std::vector<Values> grid) { return Matrix::from_rows(std::move(grid)); });
-}
-
-// x with a x = b; domain_error for a singular a.
-[[nodiscard]] auto solution(const Matrix& a, const Values& b) -> Result<Values> {
-    return tabulate(b.size(), 1, [&](std::size_t i, std::size_t) { return b[i]; }).and_then([&](const Matrix& column) { return a.solve(column); }).transform([](const Matrix& x) {
-        return std::views::iota(0UZ, x.rows()) | std::views::transform([&](std::size_t i) { return x.at(i, 0); }) | std::ranges::to<Values>();
-    });
-}
-
-// base^e by repeated squaring, for a type with multiply.
-template <typename T>
-[[nodiscard]] auto power(const T& base, const T& unit, std::size_t e) -> Result<T> {
-    struct State {
-        T result;
-        T square;
-        std::size_t e;
-    };
-    const auto multiplied = [](bool wanted, T& by, const T& with) { return wanted ? by.multiply(with).transform(assign_to(by)) : Result<void>{}; };
-    return try_while(State{unit, base, e}, [](const State& s) { return s.e > 0; }, [&](State s) {
-        const bool odd = s.e % 2 != 0;
-        s.e /= 2;
-        return multiplied(odd, s.result, s.square).and_then([&] { return multiplied(s.e > 0, s.square, s.square); }).transform([&] { return std::move(s); });
-    }).transform([](State s) { return std::move(s.result); });
-}
-
 // The solution pi of pi a = 0 with the sum 1, for the n x n matrix whose transpose has the entries f(i, j). The last
 // equation follows from the others and is replaced by the sum. domain_error when pi is not unique.
 template <typename F>
 [[nodiscard]] auto stationary(std::size_t n, const F& f) -> Result<Values> {
     Values b(n);
     b.back() = one();
-    return tabulate(n, n, [&](std::size_t i, std::size_t j) { return i + 1 == n ? Result<Rational>{one()} : f(i, j); }).and_then([&](const Matrix& a) { return solution(a, b); });
+    return matrix_of(n, n, [&](std::size_t i, std::size_t j) { return i + 1 == n ? Result<Rational>{one()} : f(i, j); }).and_then([&](const Matrix& a) { return solve_vector(a, b); });
 }
 
 // The condition has to hold: otherwise a domain_error.
@@ -135,7 +92,7 @@ auto is_stochastic(const Matrix& p) -> Result<bool> {
     }
     return all_hold(std::views::iota(0UZ, p.rows()), [&](std::size_t i) -> Result<bool> {
         const auto row = row_of(p, i);
-        return std::ranges::any_of(row, is_negative) ? Result<bool>{false} : sum_of(row).transform([](const Rational& sum) { return sum == one(); });
+        return std::ranges::any_of(row, is_negative) ? Result<bool>{false} : rational_sum(row).transform([](const Rational& sum) { return sum == one(); });
     });
 }
 
@@ -147,7 +104,7 @@ auto stationary_distribution(const Matrix& p) -> Result<std::vector<Rational>> {
 }
 
 auto n_step_transition(const Matrix& p, std::size_t n) -> Result<Matrix> {
-    return p.is_square() ? power(p, Matrix::identity(p.rows()), n) : make_error<Matrix>(MathError::domain_error);
+    return p.is_square() ? exact_power(p, Matrix::identity(p.rows()), n) : make_error<Matrix>(MathError::domain_error);
 }
 
 auto is_irreducible(const Matrix& p) -> Result<bool> {
@@ -191,7 +148,7 @@ auto fundamental_matrix(const Matrix& p) -> Result<Matrix> {
     return stationary_distribution(p).and_then([&](const Values& pi) {
         const std::size_t n = p.rows();
         // (I - P + W)^-1, each row of W being pi.
-        return (Matrix::identity(n).subtract(p) + tabulate(n, n, [&](std::size_t, std::size_t j) { return pi[j]; })).and_then([](const Matrix& core) { return core.inverse(); });
+        return (Matrix::identity(n).subtract(p) + matrix_of(n, n, [&](std::size_t, std::size_t j) { return pi[j]; })).and_then([](const Matrix& core) { return core.inverse(); });
     });
 }
 
@@ -199,13 +156,13 @@ auto mean_first_passage_times(const Matrix& p) -> Result<Matrix> {
     return stationary_distribution(p).and_then([&](const Values& pi) {
         return fundamental_matrix(p).and_then([&](const Matrix& z) {
             // The mean time of recurrence 1 / pi_j, and (z_jj - z_ij) / pi_j.
-            return tabulate(p.rows(), p.rows(), [&](std::size_t i, std::size_t j) { return i == j ? one().divide(pi[j]) : z.at(j, j).subtract(z.at(i, j)) / pi[j]; });
+            return matrix_of(p.rows(), p.rows(), [&](std::size_t i, std::size_t j) { return i == j ? one().divide(pi[j]) : z.at(j, j).subtract(z.at(i, j)) / pi[j]; });
         });
     });
 }
 
 auto ergodic_mean(const Matrix& p, std::span<const Rational> values) -> Result<Rational> {
-    return stationary_distribution(p).and_then([&](const Values& pi) { return values.size() == pi.size() ? dot(pi, values) : make_error<Rational>(MathError::domain_error); });
+    return stationary_distribution(p).and_then([&](const Values& pi) { return values.size() == pi.size() ? rational_dot(pi, values) : make_error<Rational>(MathError::domain_error); });
 }
 
 // --- Markov chains in continuous time ----------------------------------------
@@ -217,7 +174,7 @@ auto is_generator(const Matrix& q) -> Result<bool> {
     const auto indices = std::views::iota(0UZ, q.rows());
     return all_hold(indices, [&](std::size_t i) -> Result<bool> {
         const bool bad = std::ranges::any_of(indices, [&](std::size_t j) { return i != j && is_negative(q.at(i, j)); });
-        return bad ? Result<bool>{false} : sum_of(row_of(q, i)).transform([](const Rational& sum) { return sum.is_zero(); });
+        return bad ? Result<bool>{false} : rational_sum(row_of(q, i)).transform([](const Rational& sum) { return sum.is_zero(); });
     });
 }
 
@@ -242,17 +199,17 @@ auto absorbing_analysis(const Matrix& p) -> Result<AbsorbingChain> {
         const std::size_t t = out.transient.size();
         // P in the order transient, absorbing has the blocks Q and R in its upper rows. N = (I - Q)^-1, and N R are the
         // probabilities of absorption. A singular I - Q, a domain_error, has no finite time of absorption.
-        return tabulate(t, t, [&](std::size_t a, std::size_t b) {
+        return matrix_of(t, t, [&](std::size_t a, std::size_t b) {
                    const Rational q = p.at(out.transient[a], out.transient[b]);
                    return a == b ? one().subtract(q) : q.negate();
                })
             .and_then([](const Matrix& m) { return m.inverse(); })
             .and_then([&](const Matrix& n) {
                 out.fundamental = n;
-                return try_transform(std::views::iota(0UZ, t), [&](std::size_t a) { return sum_of(row_of(n, a)); });
+                return try_transform(std::views::iota(0UZ, t), [&](std::size_t a) { return rational_sum(row_of(n, a)); });
             })
             .transform(assign_to(out.expected_steps))
-            .and_then([&] { return tabulate(t, out.absorbing.size(), [&](std::size_t a, std::size_t c) { return p.at(out.transient[a], out.absorbing[c]); }); })
+            .and_then([&] { return matrix_of(t, out.absorbing.size(), [&](std::size_t a, std::size_t c) { return p.at(out.transient[a], out.absorbing[c]); }); })
             .and_then([&](const Matrix& r) { return out.fundamental.multiply(r); })
             .transform(assign_to(out.absorption_probabilities))
             .transform([&] { return std::move(out); });
@@ -282,8 +239,8 @@ auto gamblers_ruin_probability(std::size_t n, std::size_t k, const Rational& p) 
         }
         // (r^k - r^n) / (1 - r^n) with r = q / p, which is not 1.
         return q.divide(p).and_then([&](const Rational& r) {
-            const auto rn = power(r, one(), n);
-            return (power(r, one(), k) - rn) / (one() - rn);
+            const auto rn = rational_power(r, n);
+            return (rational_power(r, k) - rn) / (one() - rn);
         });
     });
 }
@@ -300,7 +257,7 @@ auto gamblers_ruin_duration(std::size_t n, std::size_t k, const Rational& p) -> 
         }
         // (k - n (1 - r^k) / (1 - r^n)) / (q - p) with r = q / p.
         return q.divide(p).and_then([&](const Rational& r) {
-            return (from - to * ((one() - power(r, one(), k)) / (one() - power(r, one(), n)))) / q.subtract(p);
+            return (from - to * ((one() - rational_power(r, k)) / (one() - rational_power(r, n)))) / q.subtract(p);
         });
     });
 }
@@ -316,7 +273,7 @@ auto birth_death_stationary(std::span<const Rational> birth, std::span<const Rat
         const auto& [up, down] = rates;
         return (pi.back() * up.divide(down)).transform([&](const Rational& next) { pi.push_back(next); });
     })
-        .and_then([&] { return sum_of(pi); })
+        .and_then([&] { return rational_sum(pi); })
         .and_then([&](const Rational& total) { return try_transform(pi, [&](const Rational& v) { return v.divide(total); }); });
 }
 
@@ -417,8 +374,8 @@ namespace {
 [[nodiscard]] auto yule_walker_solution(std::span<const Rational> ar) -> Result<Values> {
     const std::size_t p = ar.size();
     return try_transform(std::views::iota(1UZ, p + 1), [&](std::size_t k) { return yule_walker_equation(ar, k); }).and_then([&](const std::vector<Values>& rows) {
-        return tabulate(p, p, [&](std::size_t i, std::size_t j) { return rows[i][j]; }).and_then([&](const Matrix& a) {
-            return solution(a, rows | std::views::transform([](const Values& row) { return row.back(); }) | std::ranges::to<Values>());
+        return matrix_of(p, p, [&](std::size_t i, std::size_t j) { return rows[i][j]; }).and_then([&](const Matrix& a) {
+            return solve_vector(a, rows | std::views::transform([](const Values& row) { return row.back(); }) | std::ranges::to<Values>());
         });
     });
 }
@@ -444,7 +401,7 @@ auto yule_walker_autocorrelation(std::span<const Rational> ar, std::size_t max_l
         // rho_k = sum_j phi_j rho_(k-j) for k > p.
         const std::size_t more = max_lag > p ? max_lag - p : 0;
         return try_for_each(std::views::iota(0UZ, more), [&](std::size_t) {
-            return dot(ar, rho | std::views::reverse).transform([&](const Rational& next) { rho.push_back(next); });
+            return rational_dot(ar, rho | std::views::reverse).transform([&](const Rational& next) { rho.push_back(next); });
         }).transform([&] {
             rho.resize(max_lag + 1);
             return std::move(rho);
@@ -456,7 +413,7 @@ auto ar_autocovariance(std::span<const Rational> ar, const Rational& sigma2, std
     -> Result<std::vector<Rational>> {
     return yule_walker_autocorrelation(ar, std::max(max_lag, ar.size())).and_then([&](const Values& rho) {
         // gamma_0 = sigma^2 / (1 - sum_j phi_j rho_j)
-        return (sigma2 / (one() - dot(ar, rho | std::views::drop(1)))).and_then([&](const Rational& gamma0) {
+        return (sigma2 / (one() - rational_dot(ar, rho | std::views::drop(1)))).and_then([&](const Rational& gamma0) {
             return try_transform(rho | std::views::take(max_lag + 1), [&](const Rational& r) { return gamma0.multiply(r); });
         });
     });
@@ -470,7 +427,7 @@ auto ma_autocovariance(std::span<const Rational> ma, const Rational& sigma2, std
     Values theta{one()};
     theta.append_range(ma);
     // Zero above the order of the process.
-    return try_transform(std::views::iota(0UZ, std::min(max_lag + 1, theta.size())), [&](std::size_t lag) { return dot(theta, theta | std::views::drop(lag)) * sigma2; })
+    return try_transform(std::views::iota(0UZ, std::min(max_lag + 1, theta.size())), [&](std::size_t lag) { return rational_dot(theta, theta | std::views::drop(lag)) * sigma2; })
         .transform([&](Values gamma) {
             gamma.resize(max_lag + 1);
             return gamma;
@@ -549,7 +506,7 @@ auto partial_autocorrelation(std::span<const Rational> autocov)
         const auto& phi = now.phi;
         const Rational last = phi.empty() ? zero() : phi.back();
         return (now.v * (one() - last.multiply(last))).and_then([&](const Rational& v) {
-            return ((autocov[k] - dot(phi, autocov.first(k) | std::views::drop(1) | std::views::reverse)) / v).and_then([&](const Rational& next) {
+            return ((autocov[k] - rational_dot(phi, autocov.first(k) | std::views::drop(1) | std::views::reverse)) / v).and_then([&](const Rational& next) {
                 return try_transform(std::views::zip(phi, phi | std::views::reverse), [&](const auto& pair) { return std::get<0>(pair) - next.multiply(std::get<1>(pair)); })
                     .transform([&](Values updated) {
                         updated.push_back(next);

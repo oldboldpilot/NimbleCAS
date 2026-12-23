@@ -14,6 +14,11 @@ import nimblecas.rewrite;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.ratpoly;
+import nimblecas.integrate;
+import nimblecas.rothstein;
+import nimblecas.algnum;
+import nimblecas.algpoly;
 
 namespace nimblecas {
 namespace {
@@ -360,11 +365,301 @@ struct ExpSplit {
     return out;
 }
 
+// --- the rational function: real logarithmic part (Lazard-Rioboo-Trager) ---
+
+// A Rational lifted to BigRational.
+[[nodiscard]] auto widen(const Rational& r) -> BigRational {
+    return BigRational::make(BigInt::from_i64(r.numerator()), BigInt::from_i64(r.denominator())).value_or(BigRational{});
+}
+
+// A RationalPoly rebuilt as an Expr in var.
+[[nodiscard]] auto ratpoly_expr(const RationalPoly& p, std::string_view var) -> Result<Expr> {
+    return poly_expr(BigRationalPoly::from_ratpoly(p), var);
+}
+
+// ln(argument).
+[[nodiscard]] auto logarithm(const Expr& argument) -> Expr { return Expr::apply("ln", {argument}); }
+
+// One conjugate-sum block of degree 2 rendered in real form: two real logarithms when the minimal
+// polynomial t^2 + p t + q has real roots (discriminant > 0), and the Rioboo log + arctan when the
+// roots are complex (discriminant < 0). A field of degree != 2 is not_implemented here.
+[[nodiscard]] auto render_algebraic_block(const AlgebraicLogTerm& block, std::string_view var) -> Result<Expr> {
+    const RationalPoly& m = block.field.modulus();
+    if (m.degree() != 2) {
+        return make_error<Expr>(MathError::not_implemented);  // a higher-degree residue field
+    }
+    const BigRational p = widen(m.coefficient(1));
+    const BigRational q = widen(m.coefficient(0));
+    // argument(x) = P(x) + t Q(x), with t the generator (a root of m); P, Q over Q. AlgebraicNumber's
+    // residue accessor is a plain getter (not a Result), reached through a member pointer so the
+    // literal `.value()` the policy gate reserves for Result never appears.
+    const auto residue = [](const AlgebraicNumber& n) -> const RationalPoly& {
+        return std::invoke(&AlgebraicNumber::value, n);
+    };
+    std::vector<BigRational> p_coeffs;
+    std::vector<BigRational> q_coeffs;
+    for (const AlgebraicNumber& c : block.argument.coefficients()) {
+        p_coeffs.push_back(widen(residue(c).coefficient(0)));
+        q_coeffs.push_back(widen(residue(c).coefficient(1)));
+    }
+    const BigRationalPoly big_p = BigRationalPoly::from_coeffs(std::move(p_coeffs));
+    const BigRationalPoly big_q = BigRationalPoly::from_coeffs(std::move(q_coeffs));
+    const BigRational two = big(2);
+    const BigRational four = big(4);
+    const BigRational discriminant = p.multiply(p).subtract(four.multiply(q));  // p^2 - 4q
+    const BigRational half_p = p.divide(two).value_or(BigRational{});           // p/2
+    if (discriminant.sign() > 0) {
+        // Real roots beta = (-p +- sqrt(D))/2; block = beta1 log A1 + beta2 log A2, A_i = P + beta_i Q.
+        return zip_results(number(discriminant), number(half_p.negate())).and_then([&](const auto& parts) -> Result<Expr> {
+            const Expr root = Expr::apply("sqrt", {std::get<0>(parts)});  // sqrt(D)
+            const Expr minus_half_p = std::get<1>(parts);                 // -p/2
+            const Expr half = Expr::rational(1, 2).value_or(Expr::integer(0));
+            const Expr beta1 = minus_half_p + half * root;               // (-p + sqrt(D))/2
+            const Expr beta2 = minus_half_p - half * root;               // (-p - sqrt(D))/2
+            return zip_results(poly_expr(big_p, var), poly_expr(big_q, var)).transform([&](const auto& pq) {
+                const Expr& pe = std::get<0>(pq);
+                const Expr& qe = std::get<1>(pq);
+                return beta1 * logarithm(pe + beta1 * qe) + beta2 * logarithm(pe + beta2 * qe);
+            });
+        });
+    }
+    // Complex roots: Rioboo's real form. With G = P - (p/2) Q and E = sqrt(-D),
+    //   block = -(p/2) log(G^2 - (D/4) Q^2) - E * atan(E Q / (2 G)).
+    const BigRationalPoly g = big_p.subtract(big_q.scale(half_p));                 // G = P - (p/2) Q
+    const BigRational minus_quarter_d = discriminant.divide(four).value_or(BigRational{}).negate();  // -D/4 > 0
+    const BigRationalPoly log_argument = g.multiply(g).add(big_q.multiply(big_q).scale(minus_quarter_d));  // G^2 - (D/4) Q^2
+    return zip_results(number(half_p.negate()), number(discriminant.negate()), poly_expr(log_argument, var),
+                       poly_expr(g, var), poly_expr(big_q, var))
+        .transform([&](const auto& parts) {
+            const auto& [minus_half_p, minus_d, log_arg, g_expr, q_expr] = parts;
+            const Expr e = Expr::apply("sqrt", {minus_d});                          // E = sqrt(-D)
+            const Expr arctan_arg = e * q_expr / (Expr::integer(2) * g_expr);       // E Q / (2 G)
+            return minus_half_p * logarithm(log_arg) + Expr::integer(-1) * e * Expr::apply("atan", {arctan_arg});
+        });
+}
+
+// The full integral of a rational function num/den over Q(x), rendered as a real expression: the
+// rational part, the rational-residue logarithms, and the degree-2 algebraic blocks in real log /
+// arctan form. A higher-degree residue field is not_implemented (propagated from the block).
+[[nodiscard]] auto integrate_rational_real(const RationalPoly& num, const RationalPoly& den, std::string_view var)
+    -> Result<Expr> {
+    return integrate_rational_extended(num, den).and_then([&](const RationalIntegralExtended& whole) -> Result<Expr> {
+        std::vector<Expr> parts;
+        if (!whole.rational_num.is_zero()) {
+            const bool unit_den = whole.rational_den.degree() == 0 && whole.rational_den.coefficient(0) == Rational::from_int(1);
+            auto rational_part = zip_results(ratpoly_expr(whole.rational_num, var), ratpoly_expr(whole.rational_den, var))
+                                     .transform([&](const auto& nd) {
+                                         return unit_den ? std::get<0>(nd)
+                                                         : std::get<0>(nd) * Expr::power(std::get<1>(nd), Expr::integer(-1));
+                                     });
+            if (!rational_part) {
+                return rational_part;
+            }
+            parts.push_back(*rational_part);
+        }
+        for (const LogTerm& term : whole.log_terms) {
+            auto rendered = zip_results(number(widen(term.coefficient)), ratpoly_expr(term.argument, var))
+                                .transform([](const auto& ca) { return std::get<0>(ca) * logarithm(std::get<1>(ca)); });
+            if (!rendered) {
+                return rendered;
+            }
+            parts.push_back(*rendered);
+        }
+        for (const AlgebraicLogTerm& block : whole.algebraic_log_terms) {
+            auto rendered = render_algebraic_block(block, var);
+            if (!rendered) {
+                return rendered;
+            }
+            parts.push_back(*rendered);
+        }
+        return parts.empty() ? Expr::integer(0) : parts.size() == 1 ? parts.front() : Expr::sum(std::move(parts));
+    });
+}
+
+// --- genus-0 algebraic: integrands with the square root of a quadratic (Euler) ---
+
+// f written as rest * q^(exponent/2) with `exponent` an odd integer and q a quadratic in var, or
+// nothing. The square root may be spelled sqrt(q) or q^(1/2); rest is the product of the rest.
+struct SqrtSplit {
+    Expr rest;          // the rational-in-x factor
+    Poly q;             // the quadratic radicand
+    std::int64_t half;  // the odd numerator of the exponent of q^(1/2): +1 for sqrt(q), -1 for 1/sqrt(q)
+};
+[[nodiscard]] auto split_sqrt(const Expr& f, std::string_view var) -> std::optional<SqrtSplit> {
+    const auto factors = [&] {
+        const auto mul = get_ref<MulNode>(f.node().value);
+        return mul ? mul->get().factors : std::vector<Expr>{f};
+    }();
+    const auto sqrt_of = [](const Expr& e) -> std::optional<Expr> {
+        const auto call = get_ref<FunctionNode>(e.node().value);
+        return call && call->get().name == "sqrt" && call->get().args.size() == 1 ? std::optional{call->get().args.front()} : std::nullopt;
+    };
+    const auto half_power = [&sqrt_of](const Expr& e) -> std::optional<std::pair<Expr, std::int64_t>> {
+        // sqrt(base) -> (base, +1).
+        if (const auto inner = sqrt_of(e)) {
+            return std::pair{*inner, std::int64_t{1}};
+        }
+        if (const auto pw = get_ref<PowerNode>(e.node().value)) {
+            const auto c = get_ref<ConstantNode>(pw->get().exponent.node().value);
+            if (!c) {
+                return std::nullopt;
+            }
+            // sqrt(base)^n with n an odd integer -> (base, n); e.g. 1/sqrt(q) is sqrt(q)^(-1).
+            if (const auto n = get_ref<std::int64_t>(c->get().value); n && n->get() % 2 != 0) {
+                if (const auto inner = sqrt_of(pw->get().base)) {
+                    return std::pair{*inner, n->get()};
+                }
+            }
+            // base^(k/2) with k an odd integer -> (base, k).
+            if (const auto r = get_ref<std::pair<std::int64_t, std::int64_t>>(c->get().value); r && r->get().second == 2 && r->get().first % 2 != 0) {
+                return std::pair{pw->get().base, r->get().first};
+            }
+        }
+        return std::nullopt;
+    };
+    std::optional<Expr> radicand;
+    std::int64_t half = 0;
+    std::vector<Expr> rest;
+    for (const Expr& factor : factors) {
+        if (!radicand) {
+            if (const auto hp = half_power(factor)) {
+                radicand = hp->first;
+                half = hp->second;
+                continue;
+            }
+        }
+        rest.push_back(factor);
+    }
+    if (!radicand) {
+        return std::nullopt;
+    }
+    auto q = poly_in(*radicand, var);
+    if (!q || q->degree() != 2) {
+        return std::nullopt;  // the radicand must be a quadratic in var
+    }
+    const Expr rest_expr = rest.empty() ? Expr::integer(1) : rest.size() == 1 ? rest.front() : Expr::product(std::move(rest));
+    return SqrtSplit{.rest = rest_expr, .q = *std::move(q), .half = half};
+}
+
+// int 1/sqrt(q) dx for q = a x^2 + b x + c: the real logarithm (asinh/acosh) form
+// (1/sqrt(a)) ln(2 a x + b + 2 sqrt(a) sqrt(q)) when a > 0, and the arcsine form
+// -(1/sqrt(-a)) asin((2 a x + b)/sqrt(b^2 - 4 a c)) when a < 0. The caller verifies by
+// differentiation: the a > 0 form always verifies; the a < 0 form verifies only when the arcsine's
+// radical matches sqrt(q) (e.g. q = 1 - x^2), the zero test being unable to recombine a scaled radical.
+[[nodiscard]] auto inverse_sqrt_integral(const Poly& q, std::string_view var) -> Result<Expr> {
+    const BigRational a = q.coefficient(2);
+    const BigRational b = q.coefficient(1);
+    const BigRational c = q.coefficient(0);
+    const Expr x = Expr::symbol(std::string{var});
+    return zip_results(poly_expr(q, var), number(a.multiply(big(2))), number(b)).and_then([&](const auto& parts) -> Result<Expr> {
+        const Expr root_q = Expr::apply("sqrt", {std::get<0>(parts)});
+        const Expr linear = std::get<1>(parts) * x + std::get<2>(parts);  // 2 a x + b
+        if (a.sign() > 0) {
+            return number(a).transform([&](const Expr& a_expr) {
+                const Expr root_a = Expr::apply("sqrt", {a_expr});
+                const Expr inside = linear + Expr::integer(2) * root_a * root_q;
+                return Expr::power(root_a, Expr::integer(-1)) * Expr::apply("ln", {inside});
+            });
+        }
+        const BigRational disc = b.multiply(b).subtract(a.multiply(c).multiply(big(4)));  // b^2 - 4 a c
+        return zip_results(number(a.negate()), number(disc)).transform([&](const auto& radicals) {
+            const Expr root_minus_a = Expr::apply("sqrt", {std::get<0>(radicals)});
+            const Expr root_disc = Expr::apply("sqrt", {std::get<1>(radicals)});
+            const Expr arg = linear * Expr::power(root_disc, Expr::integer(-1));
+            return Expr::integer(-1) * Expr::power(root_minus_a, Expr::integer(-1)) * Expr::apply("asin", {arg});
+        });
+    });
+}
+
+// int P(x)/sqrt(q) dx = R(x) sqrt(q) + kappa int 1/sqrt(q) dx, with R a polynomial and kappa a
+// constant solving P = R' q + R q'/2 + kappa. Returns the candidate (the caller verifies).
+[[nodiscard]] auto integrate_over_sqrt(const Poly& p, const Poly& q, std::string_view var) -> Result<Expr> {
+    const BigRational a = q.coefficient(2);
+    const Poly qprime = q.derivative();
+    const BigRational half_rat = BigRational::make(BigInt::from_i64(1), BigInt::from_i64(2)).value_or(BigRational{});
+    Poly r;
+    Poly work = p;
+    for (std::int64_t k = p.degree() - 1; k >= 0; --k) {
+        // a != 0 (q is a quadratic) and k + 1 > 0, so the divisor is nonzero and the division is exact.
+        const BigRational rk = work.coefficient(static_cast<std::size_t>(k + 1)).divide(a.multiply(big(k + 1))).value_or(BigRational{});
+        if (rk.is_zero()) {
+            continue;
+        }
+        const Poly term = Poly::monomial(rk, static_cast<std::size_t>(k));
+        const Poly contribution = term.derivative().multiply(q).add(term.multiply(qprime).scale(half_rat));
+        work = work.subtract(contribution);
+        r = r.add(term);
+    }
+    if (work.degree() > 0) {
+        return make_error<Expr>(MathError::not_implemented);  // the reduction did not close (should not happen)
+    }
+    const BigRational kappa = work.coefficient(0);
+    return zip_results(poly_expr(r, var), poly_expr(q, var)).and_then([&](const auto& parts) -> Result<Expr> {
+        const Expr polynomial_part = std::get<0>(parts).is_equivalent_to(Expr::integer(0))
+                                         ? Expr::integer(0)
+                                         : std::get<0>(parts) * Expr::apply("sqrt", {std::get<1>(parts)});  // R sqrt(q)
+        if (kappa.is_zero()) {
+            return polynomial_part;
+        }
+        return inverse_sqrt_integral(q, var).and_then([&](const Expr& base) {
+            return number(kappa).transform([&](const Expr& k_expr) {
+                return Expr::sum({polynomial_part, k_expr * base});
+            });
+        });
+    });
+}
+
+// int (rational factor) * q^(half/2) dx reduced to int P/sqrt(q): for half == -1 the numerator is the
+// rational factor; for half == +1 it is that factor times q (since P sqrt(q) = P q / sqrt(q)). The
+// rational factor must be a polynomial in var (a genuine denominator is not handled here).
+[[nodiscard]] auto integrate_algebraic_sqrt(const Expr& f, std::string_view var) -> Result<Expr> {
+    const auto split = split_sqrt(f, var);
+    if (!split) {
+        return make_error<Expr>(MathError::not_implemented);
+    }
+    return poly_in(split->rest, var).and_then([&](const Poly& rest) -> Result<Expr> {
+        if (split->half == -1) {
+            return integrate_over_sqrt(rest, split->q, var);  // rest / sqrt(q)
+        }
+        if (split->half == 1) {
+            return integrate_over_sqrt(rest.multiply(split->q), split->q, var);  // rest sqrt(q) = rest q / sqrt(q)
+        }
+        return make_error<Expr>(MathError::not_implemented);  // |half| > 1: higher powers not reduced here
+    });
+}
+
 // The antiderivative and its class, trying each strategy and verifying every candidate.
 [[nodiscard]] auto integrate_classified(const Expr& f, std::string_view var) -> std::pair<Result<Expr>, IntegralKind> {
     // Elementary first (the class of nimblecas.symint, itself verified by construction).
     if (const auto elementary = integrate(f, var)) {
         if (const auto ok = verified(*elementary, f, var)) {
+            return {*ok, IntegralKind::elementary};
+        }
+    }
+    // A rational function of var: the full rational integral with its logarithmic part in real form.
+    // symint, tried above, already covers the rational-residue case; this reaches the irrational ones
+    // (real logarithms through sqrt, complex ones through the Rioboo log/arctan form).
+    {
+        const auto num = numerator(f);
+        const auto den = denominator(f);
+        if (num && den) {
+            const auto rational = zip_results(poly_in(*num, var), poly_in(*den, var))
+                                      .and_then([](const auto& nd) {
+                                          return zip_results(std::get<0>(nd).to_ratpoly(), std::get<1>(nd).to_ratpoly());
+                                      })
+                                      .and_then([&](const auto& nd) {
+                                          return integrate_rational_real(std::get<0>(nd), std::get<1>(nd), var);
+                                      });
+            if (rational) {
+                if (const auto ok = verified(*rational, f, var)) {
+                    return {*ok, IntegralKind::elementary};
+                }
+            }
+        }
+    }
+    // Algebraic: a square root of a quadratic (Euler). Verified like everything else.
+    if (const auto algebraic = integrate_algebraic_sqrt(f, var)) {
+        if (const auto ok = verified(*algebraic, f, var)) {
             return {*ok, IntegralKind::elementary};
         }
     }

@@ -64,6 +64,31 @@ renderer, and **cell CRUD** — per-block move-up/down/delete tools plus an add-
 toolbar (prose / math / CAS / determinant / plot-f(x)). Edits are live in the browser;
 `index.html` remains the zero-dependency static viewer (no engine, no editing).
 
+## The whole library
+
+**`library.html`** loads the entire `standard_library` — `2219` functions from `322` modules, plus
+documents and graphics — built with `scripts/build-wasm-slice.sh <repository> <output> library`.
+The slice engine loads at once; the library loads in a Web Worker and takes over. Put
+`nimblecas_library.js` and `nimblecas_library.wasm` (8.6 MB total, 2.4 MB gzip) next to it.
+Needs Emscripten 7.0.0 or later.
+
+**API:** `new Library()`, `ready`, `evaluate(text)` → `{kind, text, latex, picture}`,
+`document(markdown)`, `functions()`, `forget()`, `cancel()`, `close()`.
+See `web/library.js` for the client and `src/wasm/library_entry.cpp` for the engine.
+
+```js
+import { Library } from './library.js';
+const library = new Library();
+const { kind, picture } = await library.evaluate('plot(sin(x), x, 0, 6)');   // SVG
+```
+
+`cancel()` ends the worker and starts another, because a calculation cannot be interrupted: the
+names that `evaluate` bound are lost. The same happens when the engine breaks down, and the calls
+that wait are rejected. Serve `.wasm` as `application/wasm`, and compressed.
+
+Tests, under node: `node tests/wasm/library_test.mjs <output directory>` and
+`node tests/wasm/latex_test.mjs`.
+
 ## Browser requirements
 
 - **WebGPU path:** Chrome/Edge 113+ (desktop) with WebGPU enabled (default on
@@ -127,9 +152,9 @@ paragraphs; and `-`/`*` unordered lists. All text is HTML-escaped first.
 \beta \gamma \delta \theta \lambda \mu \sigma \phi \omega`, upper- and
 lowercase, plus more), common operators (`\cdot \times \div \pm \le \ge \neq
 \approx \int \sum \prod \infty \partial \to \in \cup \cap …`), function names
-(`\sin \cos \tan \log \ln \exp \det \lim …` as upright identifiers), numbers,
-identifiers, and basic operators `+ - = ( )`. `\left`/`\right` delimiters are
-accepted (rendered as plain operators).
+(`\sin \cos \tan \arcsin \arccos \arctan \log \ln \exp \det \lim …` as upright identifiers),
+`\operatorname{name}` for custom function names, numbers, identifiers, and basic operators
+`+ - = ( )`. `\left`/`\right` delimiters are accepted (rendered as plain operators).
 
 **Falls back to source:** any **unknown command** (e.g. `\begin{matrix}`,
 `\overline`, `\hat`, environments/matrices, `\text`, alignment) causes the whole

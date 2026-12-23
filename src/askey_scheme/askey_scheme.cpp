@@ -297,6 +297,9 @@ auto triangle_polynomial(std::int64_t m, std::int64_t n, const BigRational& alph
     if (n < 0 || n > m) {
         return make_error<std::vector<Poly>>(MathError::domain_error);
     }
+    if (m > kMaxAskeyOrder) {
+        return make_error<std::vector<Poly>>(MathError::not_implemented);
+    }
     return exact_jacobi(m - n, alpha, beta + gamma + num(2 * n + 1)).and_then([&](const Poly& outer) {
         const Poly first = substituted(outer, num(-1), num(2));
         return exact_jacobi(n, beta, gamma).transform([&](const Poly& inner) {
