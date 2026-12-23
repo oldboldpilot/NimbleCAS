@@ -3976,6 +3976,20 @@ target_link_libraries(space_maps_tests
 add_test(NAME space_maps_tests COMMAND space_maps_tests)
 nimblecas_add_fuzz(space_maps nimblecas_bigint nimblecas_bigrational nimblecas_plane_geometry nimblecas_polyhedra nimblecas_root_sums nimblecas_space_geometry)
 
+# ---- nimblecas.quadrics : exact quadrics of space ----
+add_library(nimblecas_quadrics ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_quadrics PUBLIC
+  FILE_SET CXX_MODULES FILES src/quadrics/quadrics.cppm)
+target_sources(nimblecas_quadrics PRIVATE src/quadrics/quadrics.cpp)
+target_link_libraries(nimblecas_quadrics
+  PUBLIC nimblecas_conics nimblecas_root_sums nimblecas_space_geometry nimblecas_space_maps nimblecas_core std_module
+  PRIVATE nimblecas_bigfactor nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly)
+add_executable(quadrics_tests tests/quadrics_tests.cpp)
+target_link_libraries(quadrics_tests
+  PRIVATE nimblecas_quadrics nimblecas_bigint nimblecas_bigrational nimblecas_conics nimblecas_plane_geometry nimblecas_root_sums nimblecas_space_geometry nimblecas_space_maps nimblecas_core nimblecas_testing std_module)
+add_test(NAME quadrics_tests COMMAND quadrics_tests)
+nimblecas_add_fuzz(quadrics nimblecas_bigint nimblecas_bigmatrix nimblecas_bigrational nimblecas_conics nimblecas_plane_geometry nimblecas_root_sums nimblecas_space_geometry nimblecas_space_maps)
+
 # ---- nimblecas.cryptographic_protocols : exchange of keys, commitments, proofs of knowledge, shared secrets ----
 add_library(nimblecas_cryptographic_protocols ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_cryptographic_protocols PUBLIC
