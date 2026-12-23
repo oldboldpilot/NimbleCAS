@@ -851,6 +851,62 @@ R"text(eigen	docs/reference/eigen.md	Characteristic polynomial + rational eigenv
 characteristic_polynomial	auto characteristic_polynomial(const Matrix& a) -> Result<RationalPoly>	The characteristic polynomial p(lambda) = det(lambda*I - A), monic of degree n, with coefficients c_0..c_n (c_n = 1) in ascending order (coefficient(i) is the coefficient of lambda^i). Computed by the Faddeev-LeVerrier recurrence over Rational, so the whole computation stays inside exact rational arithmetic. Requires a square matrix (otherwise domain_error). For the 0x0 matrix the empty product convention gives the constant polynomial 1. Any overflow/undefined error from the underlying arithmetic is propagated.
 rational_eigenvalues	auto rational_eigenvalues(const Matrix& a) -> Result<std::vector<std::pair<Rational, std::int64_t>>>	The rational eigenvalues of A: the rational roots of the characteristic polynomial, each paired with its algebraic multiplicity (root, multiplicity). Eigenvalues that are irrational or complex are NOT included -- exact algebraic numbers are out of scope, so this returns only the rational portion of the spectrum. Requires a square matrix.
 eigenvectors_for	auto eigenvectors_for(const Matrix& a, const Rational& eigenvalue) -> Result<std::vector<std::vector<Rational>>>	A basis for the eigenspace of A belonging to `eigenvalue`: a basis for the null space (kernel) of (A - eigenvalue*I), obtained by exact Rational row reduction. There is one basis vector per free column; each returned inner vector has length n. If the eigenvalue is not actually an eigenvalue (the kernel is trivial) the result is empty. Requires a square matrix (otherwise domain_error).)text",
+R"text(eigensolve	docs/reference/eigensolve.md	Eigenvalues in double precision: Krylov-Schur, Lanczos, Jacobi-Davidson, LOBPCG, divide and conquer, spectrum slicing with inertia counts, polynomial and nonlinear problems, singular values and pseudospectra.
+DenseMatrix	class DenseMatrix	A dense complex matrix, row by row. Indices are checked by the hardened library.
+DenseMatrix::identity	static auto identity(std::size_t n) -> DenseMatrix	
+DenseMatrix::rows	auto rows() const -> std::size_t	
+DenseMatrix::cols	auto cols() const -> std::size_t	
+DenseMatrix::row	auto row(std::size_t i) -> std::span<ComplexDouble>	
+DenseMatrix::row	auto row(std::size_t i) const -> std::span<const ComplexDouble>	
+DenseMatrix::operator	auto operator()(std::size_t i, std::size_t j) -> ComplexDouble&	
+DenseMatrix::operator	auto operator()(std::size_t i, std::size_t j) const -> ComplexDouble	
+DenseMatrix::entries	auto entries() const -> std::span<const ComplexDouble>	
+EigenProblem	struct EigenProblem	A x = lambda B x.
+EigenTarget	struct EigenTarget	
+EigenOptions	struct EigenOptions	
+EigenInterval	struct EigenInterval	
+EigenPair	struct EigenPair	
+EigenSpectrum	struct EigenSpectrum	
+multiply	auto multiply(const DenseMatrix& a, std::span<const ComplexDouble> x) -> Result<ComplexVector>	
+as_operator	auto as_operator(DenseMatrix a) -> LinearMap	The map x -> A x, holding a copy of A.
+real_map	auto real_map(std::function<std::vector<double>(std::span<const double>)> f) -> LinearMap	A real map applied to the real and the imaginary part separately.
+dense_problem	auto dense_problem(DenseMatrix a) -> Result<EigenProblem>	A problem with every capability, by LU factorization. Hermitian is decided from the entries.
+dense_problem	auto dense_problem(DenseMatrix a, DenseMatrix b) -> Result<EigenProblem>	
+solve_linear	auto solve_linear(const DenseMatrix& a, std::span<const ComplexDouble> b) -> Result<ComplexVector>	The solution of A x = b by LU with partial pivoting. division_by_zero if a pivot is zero.
+jacobi_eigen	auto jacobi_eigen(const DenseMatrix& a) -> Result<EigenSpectrum>	All eigenpairs of a Hermitian matrix by cyclic Jacobi rotations, ascending, the eigenvectors orthonormal. domain_error if A is not Hermitian to rounding.
+Schur	struct Schur	A = Q T Q^*, Q unitary and T upper triangular (Hessenberg reduction and shifted QR).
+schur_decomposition	auto schur_decomposition(const DenseMatrix& a) -> Result<Schur>	
+general_eigen	auto general_eigen(const DenseMatrix& a) -> Result<EigenSpectrum>	All eigenpairs of a square matrix, largest modulus first. For a defective or nearly defective matrix the eigenvectors are nearly parallel and the eigenvalues are sensitive: the residual stays small while the value need not be accurate (see the pseudospectra).
+Svd	struct Svd	
+jacobi_svd	auto jacobi_svd(const DenseMatrix& a) -> Result<Svd>	One-sided Jacobi, which computes small singular values to high relative accuracy.
+sturm_count	auto sturm_count(std::span<const double> diagonal, std::span<const double> off, double x) -> Result<std::size_t>	The number of eigenvalues below x, by the signs of the Sturm sequence. Exact for a matrix within rounding of the given one.
+bisection_eigenvalues	auto bisection_eigenvalues(std::span<const double> diagonal, std::span<const double> off, std::size_t first, std::size_t count) -> Result<std::vector<double>>	Eigenvalues number first .. first + count - 1, counted from the smallest from 0, by bisection.
+tridiagonal_eigenpairs	auto tridiagonal_eigenpairs(std::span<const double> diagonal, std::span<const double> off, std::size_t first, std::size_t count) -> Result<EigenSpectrum>	Those eigenvalues with eigenvectors by inverse iteration, reorthogonalized within clusters.
+divide_and_conquer	auto divide_and_conquer(std::span<const double> diagonal, std::span<const double> off) -> Result<EigenSpectrum>	All eigenpairs by Cuppen's divide and conquer with deflation and the Gu-Eisenstat weights.
+power_iteration	auto power_iteration(const EigenProblem& problem, const EigenOptions& options =	The eigenvalue of largest modulus. not_converged when two have the same modulus.
+inverse_iteration	auto inverse_iteration(const EigenProblem& problem, ComplexDouble shift, const EigenOptions& options =	The eigenvalue nearest the shift. Needs solve.
+rayleigh_quotient_iteration	auto rayleigh_quotient_iteration(const EigenProblem& problem, std::span<const ComplexDouble> start, const EigenOptions& options =	From a start vector, to whichever eigenpair it is drawn to. Needs solve.
+subspace_iteration	auto subspace_iteration(const EigenProblem& problem, std::size_t k, EigenTarget target =	k eigenpairs by block power iteration with Rayleigh-Ritz: largest modulus, or nearest a shift.
+lanczos	auto lanczos(const EigenProblem& problem, std::size_t k, EigenTarget target =	
+krylov_schur	auto krylov_schur(const EigenProblem& problem, std::size_t k, EigenTarget target =	Krylov-Schur, which is implicitly restarted Arnoldi in a stable form; for Hermitian problems it is thick-restart Lanczos.
+jacobi_davidson	auto jacobi_davidson(const EigenProblem& problem, std::size_t k, EigenTarget target =	Jacobi-Davidson with deflation; the correction equation is solved by a few GMRES steps. not_implemented for a non-Hermitian problem with a mass matrix. No solver is needed: `nearest` takes the Ritz value nearest the shift.
+lobpcg	auto lobpcg(const EigenProblem& problem, std::size_t k, EigenTarget target =	LOBPCG for the k smallest (or largest) eigenvalues of a Hermitian problem. It needs only products; the preconditioner approximates A^{-1}. domain_error for another target. The block has max(options.subspace, 2 k + 8) vectors; a cluster wider than that converges very slowly.
+SingularTriplet	struct SingularTriplet	
+golub_kahan_svd	auto golub_kahan_svd(const LinearMap& apply, const LinearMap& adjoint, std::size_t rows, std::size_t cols, std::size_t k, const EigenOptions& options =	The k largest singular values of an m x n operator by Golub-Kahan (bidiagonal) Lanczos.
+inertia_below	auto inertia_below(const DenseMatrix& a, double sigma) -> Result<std::size_t>	The number of eigenvalues of the Hermitian pencil (A, B), B positive definite, below sigma, from the inertia of A - sigma B (Bunch-Kaufman LDL^*). The count is exact for a matrix within rounding of A - sigma B. undefined_value if sigma is within rounding of an eigenvalue.
+inertia_below	auto inertia_below(const DenseMatrix& a, const DenseMatrix& b, double sigma) -> Result<std::size_t>	
+spectrum_slice	auto spectrum_slice(const EigenProblem& problem, const InertiaCounter& count_below, double lower, double upper, const EigenOptions& options =	Every eigenvalue in [lower, upper] of a Hermitian problem with `solve`, by shift and invert on slices. The result has complete = true and exactly as many pairs as the counter says; anything else is an error. Errors of the counter are passed on.
+PolynomialSpectrum	struct PolynomialSpectrum	
+polynomial_eigen	auto polynomial_eigen(std::span<const DenseMatrix> coefficients) -> Result<PolynomialSpectrum>	(A0 + z A1 + ... + z^d Ad) x = 0 by companion linearization, coefficients[i] = Ai. The residual of a pair is |P(z) x| / (sum |z|^i |Ai|). domain_error if det P vanishes at every trial point.
+quadratic_eigen	auto quadratic_eigen(const DenseMatrix& m, const DenseMatrix& c, const DenseMatrix& k) -> Result<PolynomialSpectrum>	(z^2 M + z C + K) x = 0.
+nonlinear_newton	auto nonlinear_newton(const MatrixFunction& t, const MatrixFunction& derivative, ComplexDouble start, const EigenOptions& options =	Newton's method on T(z) x = 0 with a normalized x, from a starting value. residual is |T(z) x| over the size of T near the start (|T(start)| and |z T'(z)|), not over |T(z)|, which vanishes with a 1 x 1 T.
+winding_count	auto winding_count(const MatrixFunction& t, ComplexDouble centre, double radius) -> Result<std::size_t>	The number of zeros of det T inside a circle, from the winding of its argument, sampled with refinement until consecutive arguments differ by less than 1 radian. Sampling is not a proof.
+contour_eigen	auto contour_eigen(const MatrixFunction& t, ComplexDouble centre, double radius, const EigenOptions& options =	Every eigenvalue inside a circle by Beyn's contour integral method. The number returned matches winding_count, else not_converged; T must be analytic inside, and eigenvalues on or very near the circle make it fail.
+smallest_singular_value	auto smallest_singular_value(const DenseMatrix& a, ComplexDouble z) -> Result<double>	
+PseudospectrumGrid	struct PseudospectrumGrid	
+pseudospectrum	auto pseudospectrum(const DenseMatrix& a, ComplexDouble lower_left, ComplexDouble upper_right, std::size_t nx, std::size_t ny) -> Result<PseudospectrumGrid>	On nx x ny points (each at least 2, at most 250000 in total) of the box with the given corners.
+pseudospectral_abscissa	auto pseudospectral_abscissa(const DenseMatrix& a, double eps) -> Result<double>	The largest real part, and the largest modulus, over the eps-pseudospectrum, by the criss-cross method of Burke, Lewis and Overton. eps > 0; at most 100 rows.
+pseudospectral_radius	auto pseudospectral_radius(const DenseMatrix& a, double eps) -> Result<double>	)text",
 R"text(evalnum	docs/reference/evalnum.md	**Numerical** (IEEE-754 double) sampling companion to the exact `symbolic` engine: `eval_double(Expr, ...)` over a whitelisted elementary-function set; unbound symbol / unrecognised function / non-finite intermediate → honest `domain_error`, never a silent `0` or a propagated `NaN`.
 eval_double	auto eval_double(const Expr& e, std::string_view var, double x) -> Result<double>	Evaluate expression `e` to a double, substituting `x` for every occurrence of the symbol named `var`. Delegates to the map overload with a single binding so the evaluation logic exists in exactly one place.
 eval_double	auto eval_double(const Expr& e, const std::unordered_map<std::string, double>& bindings) -> Result<double>	Evaluate expression `e` to a double using `bindings` to resolve symbols. Symbols "pi" and "e" resolve to std::numbers::pi / std::numbers::e when not shadowed by an explicit binding of the same name. Any other unbound symbol, or a function whose name is not in the elementary-function whitelist (sin, cos, tan, cot, sec, csc, sinh, cosh, tanh, exp, log, sqrt, abs), yields MathError::domain_error. Any non-finite intermediate result also yields MathError::domain_error.)text",

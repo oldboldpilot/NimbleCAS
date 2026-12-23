@@ -34,6 +34,7 @@ auto bind_doubledouble(Library& library) -> void;
 auto bind_dsp(Library& library) -> void;
 auto bind_dynamics(Library& library) -> void;
 auto bind_eigen(Library& library) -> void;
+auto bind_eigensolve(Library& library) -> void;
 auto bind_evalnum(Library& library) -> void;
 auto bind_exotics(Library& library) -> void;
 auto bind_expand(Library& library) -> void;
@@ -151,6 +152,7 @@ auto bind_all(Library& library) -> void {
     bind_dsp(library);
     bind_dynamics(library);
     bind_eigen(library);
+    bind_eigensolve(library);
     bind_evalnum(library);
     bind_exotics(library);
     bind_expand(library);
