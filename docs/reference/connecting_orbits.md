@@ -17,6 +17,8 @@ and its last point in the stable directions of the end equilibrium, both to firs
   dropped from each end.
 - Needs a good initial guess. `homoclinic_guess_from_orbit` gives one from a periodic orbit of large
   period; Newton's method otherwise reports `not_converged`.
+- Any units of the variables, of time and of the parameter: each variable is measured by its largest
+  value in the guess.
 - No continuation of the connection in a second parameter.
 - Flows only.
 
@@ -34,7 +36,7 @@ and its last point in the stable directions of the end equilibrium, both to firs
 | Error | When |
 | --- | --- |
 | `domain_error` | bad input (for example fewer than 5 points), an equilibrium that is not hyperbolic, a connection that is not of codimension one |
-| `not_converged` | Newton's method or an integration failed |
+| `not_converged` | Newton's method or an integration failed, or it ended at rest in the equilibrium |
 | `not_implemented` | more than 8 states or 64 segments |
 
 ## Example

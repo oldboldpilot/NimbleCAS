@@ -60,6 +60,36 @@ auto homoclinic(std::int64_t k, std::int64_t x0, double parameter, double error)
     return fuzz::pass();
 }
 
+// The loop in other units of length and time.
+auto units_of_measurement(double length, double rate, double parameter, double error) -> Verdict {
+    const auto number = [](double v) { return Expr::real(v); };
+    const SymbolicSystem scaled{
+        {s("y"), add({mul({number(rate * rate), s("x")}), mul({number(-rate * rate / length), pw(s("x"), 2)}),
+                      mul({number(rate), s("p"), s("y")})})},
+        {"x", "y"},
+        {"p"}};
+    auto guess = loop_guess(1, 0, error);
+    guess.time /= rate;
+    for (Vec& z : guess.points) {
+        z = {z[0] * length, z[1] * length * rate};
+    }
+    const auto found = find_connecting_orbit(scaled, guess, Vec{parameter}, 0);
+    if (!found) {
+        return std::string{to_string_view(found.error())};
+    }
+    if (std::abs(found->parameter) > 1e-7) {
+        return std::format("p = {}", found->parameter);
+    }
+    for (const Vec& z : found->points) {
+        const double x = z[0] / length;
+        const double y = z[1] / (length * rate);
+        if (std::abs(y * y - x * x + 2.0 * x * x * x / 3.0) > 1e-6) {
+            return "off the loop";
+        }
+    }
+    return fuzz::pass();
+}
+
 // u' = v, v' = -c v - k u (1 - u)(u - a): the front exists at c = sqrt(2 k) (a - 1/2).
 auto front_speed(double a, std::int64_t k) -> Verdict {
     const Expr rest = Expr::rational(static_cast<std::int64_t>(std::llround(a * 100)), 100).value();
@@ -116,6 +146,8 @@ auto main() -> int {
                   fuzz::mixed(fuzz::reals(-0.5, 1.5), fuzz::any_real(), 0.1), fuzz::reals(-0.5, 0.5),
                   fuzz::mixed(fuzz::reals(1, 12), fuzz::any_real(), 0.1), fuzz::integers(0, 12))
         .law("the homoclinic loop", homoclinic, k, x0, fuzz::reals(-0.05, 0.05), fuzz::reals(-0.02, 0.02))
+        .law("units of measurement", units_of_measurement, fuzz::magnitudes(-12, 12), fuzz::magnitudes(-9, 9),
+             fuzz::reals(-0.05, 0.05), fuzz::reals(-0.02, 0.02))
         .law("the speed of the Nagumo front", front_speed, fuzz::reals(0.1, 0.45), k)
         .run();
 }

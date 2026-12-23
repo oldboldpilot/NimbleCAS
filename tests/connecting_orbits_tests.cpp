@@ -91,6 +91,42 @@ auto from_a_long_orbit(TestContext& t) -> void {
     }
 }
 
+// The loop with x in units of 1 / length and time in units of 1 / rate: X = length x(rate t).
+auto units(TestContext& t) -> void {
+    const auto number = [](double v) { return Expr::real(v); };
+    for (const auto& [length, rate] : {std::pair{1e-10, 1.0}, std::pair{1e8, 1.0}, std::pair{1.0, 1e-9}, std::pair{1e-7, 1e6}}) {
+        // x' = y, y' = rate^2 (x - x^2 / length) + rate p y
+        const SymbolicSystem scaled{
+            {s("y"), add({mul({number(rate * rate), s("x")}), mul({number(-rate * rate / length), pw(s("x"), 2)}),
+                          mul({number(rate), s("p"), s("y")})})},
+            {"x", "y"},
+            {"p"}};
+        auto guess = loop_guess(12, 16, 0.02);
+        guess.time /= rate;
+        for (Vec& z : guess.points) {
+            z = {z[0] * length, z[1] * length * rate};
+        }
+        const auto found = find_connecting_orbit(scaled, guess, Vec{0.05}, 0);
+        const auto what = std::format("length {}, rate {}", length, rate);
+        t.expect(found && std::abs(found->parameter) < 1e-7, what);
+        for (const Vec& z : found ? found->points : std::vector<Vec>{}) {
+            const double x = z[0] / length;
+            const double y = z[1] / (length * rate);
+            t.expect(std::abs(y * y - x * x + 2.0 * x * x * x / 3.0) < 1e-6, what + ": on the loop");
+        }
+        const auto orbit = homoclinic_guess_from_orbit(scaled, Vec{1.499999 * length, 0}, 18.37986833 / rate, Vec{0, 0}, Vec{0}, 20);
+        t.expect(orbit && std::hypot(orbit->points.front()[0], orbit->points.front()[1] / rate) < 0.05 * length,
+                 what + ": from an orbit");
+    }
+    // Staying at the saddle is no connection.
+    auto rest = loop_guess(12, 16, 0);
+    for (Vec& z : rest.points) {
+        z = {1e-3 * z[0], 0.0};
+    }
+    const auto none = find_connecting_orbit(loop_system(), rest, Vec{0.3}, 0);
+    t.expect(!none || std::abs(none->parameter) < 1e-6, "at rest");
+}
+
 auto errors(TestContext& t) -> void {
     auto g = loop_guess(8, 8, 0);
     g.points.resize(3);
@@ -109,6 +145,7 @@ auto main() -> int {
         .test("homoclinic", homoclinic)
         .test("heteroclinic", heteroclinic)
         .test("from a long orbit", from_a_long_orbit)
+        .test("units", units)
         .test("errors", errors)
         .run();
 }
