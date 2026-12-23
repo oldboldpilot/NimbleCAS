@@ -80,6 +80,26 @@ Status: `open` · `in progress` · `done (<commit>)` · `deferred (owner, <date>
 | BL-042 | Independent review of sixteen merged modules (2026-12-23): fifteen reproduced defects, most of them wrong values returned without an error, in `rsolve` (`gosper`), `matrix_functions` (`schur_parlett`, `expm_action`, `matrix_sign`), `quadrature` (tanh-sinh error estimates), `quantum_states` (`lindblad_steady_state`, `pure_state`), `eigensolve` (`jacobi_svd`, `winding_count`), `floquet` (`hill_determinant`), `odesolve` (`solve_sensitivities`, `solve_bvp_collocation`, tangent events) and `collocation` (singular problems, `interpolate`) | in progress | Each fix comes with the reproduction as a test and a fuzz law for the class. The modules merged after these need the same review. Fixed so far: `rsolve`, `matrix_functions`, `floquet`. Also `quadrature`, `quantum_states`, `eigensolve`, `odesolve`. Also `collocation`, `finite_field`. All fifteen fixed; a second review, of the modules merged since, is running. |
 | BL-019 | Found by the SAT fuzz test (2026-12-22) | open | `solve_portfolio` waits for all workers and always returns worker 0's DPLL answer, so it is never faster than `dpll`. Make it a real race: stop the others at the first proof or model. The verdict stays deterministic, the model does not, which changes the documented contract. |
 | BL-013a | (BL-013) General numerical integration: adaptive, infinite ranges, end singularities, principal values, several dimensions, Gauss rules | in progress | Done on `main` at 8b1a88a: `nimblecas.quadrature`. Slowly decaying oscillations are still missing. |
+| BL-013b | (BL-013) Sums, products, limits and derivatives of functions given as code | done | `numerical_limits`, in batch 15. |
+| BL-013c | (BL-013) Oscillatory integrals | done | `oscillatory`, in batch 15. |
+| BL-013d | (BL-013) Interval arithmetic and certified roots | in progress | `interval_arithmetic`, `certified_roots`. Left: multiple zeros. |
+| BL-013e | (BL-013) Interpolation on grids in several variables and of scattered data | in progress | Running. |
+| BL-013f | (BL-013) Cubature on simplices, balls, spheres and infinite ranges in several dimensions | open | - |
+| BL-013g | (BL-013) Boundary value problems with unknown parameters | open | - |
+| BL-013h | (BL-013) Banded and sparse Jacobians for the stiff solvers and `nlsolve` | open | - |
+| BL-013i | (BL-013) A dense real LU for general matrices, least squares of minimum norm and with constraints, updates of factorizations, Bunch-Kaufman | open | - |
+| BL-013j | (BL-013) Constrained nonlinear programming, cone and semidefinite solvers | open | - |
+| BL-013k | (BL-013) Numerical inversion of the Laplace transform | open | - |
+| BL-013l | (BL-013) Minimax and rational approximation (Remez, AAA), smoothing splines | open | - |
+| BL-013m | (BL-013) Integral equations by Nystrom; quadrature of data at unequal steps | open | - |
+| BL-013n | (BL-013) Standard errors and bands for nonlinear fits, numbers with uncertainty, complex intervals, a check of derivatives given by the user | open | - |
+| BL-013o | (BL-013) Moving averages and medians, peak finding | open | - |
+| BL-013p | (BL-013) Calculus: Fourier series and symbolic Fourier, Mellin and Hankel transforms, piecewise and generalized functions, Gruntz limits, Puiseux series, Zeilberger and symbolic products | open | - |
+| BL-013q | (BL-013) Probability and statistics: random matrices, spatial statistics, reliability, further tests, robust statistics | open | - |
+| BL-013r | (BL-013) Expressions: together, cancel and collect, Risch integration, cylindrical decomposition and quantifier elimination | open | - |
+| BL-013s | (BL-013) Graphs: operations and subgraph isomorphism | open | - |
+| BL-013t | (BL-013) Visualization: plots and charts in space | open | - |
+| BL-013u | (BL-013) A quantity with its unit, mixed units, units defined by the user | open | - |
 | BL-020 | "i hope we added symbolic funtions for algebraic geometry, geometry, differential geometry and tensor analysis" (2026-12-22) | in progress | Audited on 2026-12-22. Present: `tensor` (curvature from a metric), `forms`, `vectorcalc`, `lie`, `mvpoly`, `resultant`. Rows BL-020a..d are the gaps. |
 | BL-020a | Algebraic geometry: monomial orders, Groebner bases, ideal membership, elimination, intersection, quotient, saturation and radical, dimension and degree, solving zero-dimensional systems, singular points, implicitization, elliptic curves | in progress | Implemented in `groebner` and `algebraic_geometry`, on `main` at 8b1a88a. Not there: genus of singular curves, irrational solutions as numbers. |
 | BL-020b | Tensor analysis: a tensor of any rank with upper and lower indices; product, contraction, raising and lowering, symmetrization, change of coordinates, covariant and Lie derivatives, Weyl tensor, Killing equation, parallel transport | in progress | Merged into `main` at 8b1a88a: `nimblecas.tensor_algebra`. Left: `nimblecas.tensor` takes up to a minute for the curvature of a metric that is not diagonal, so one fuzz law compares only diagonal ones; the zero test does not know angle sums. |
