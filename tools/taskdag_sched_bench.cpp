@@ -309,7 +309,7 @@ struct RunConfig {
 
     if (cfg.is_ordered) {
         auto exec = cost_ordered_local_executor(
-            nullptr, ScheduleParams{.risk_lambda = cfg.risk_lambda}, /*grain=*/1);
+            std::nullopt, ScheduleParams{.risk_lambda = cfg.risk_lambda}, /*grain=*/1);
         const auto t0 = std::chrono::steady_clock::now();
         auto res = exec->run(g);
         const auto t1 = std::chrono::steady_clock::now();
