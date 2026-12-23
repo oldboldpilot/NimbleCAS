@@ -88,9 +88,9 @@ auto cubic(TestContext& t) -> void {
     // Here one of the two trials hardly moves; the other one finds the second phase.
     t.expect_that(flash(apart, Values{0.345, 0.655}, 143, 5e6), [](const PhaseSplit& s) { return s.two_phases && std::abs(s.liquid.front() - 0.999524398072) < 1e-9 && std::abs(s.vapour.front() - 0.065968595107) < 1e-9; }, "a feed at the limit of stability");
     // Both trials end in the vapour, which is nearly pure carbon dioxide. The answer is checked by the equal fugacities.
-    const CubicMixture heavy{.components = {{CubicModel::redlich_kwong, 304.2, 7.38e6, 0.224}, {CubicModel::redlich_kwong, 658, 1.8e6, 0.57}}, .interaction = {{0, -0.05}, {-0.05, 0}}};
-    const auto level = flash(heavy, Values{0.7447, 0.2553}, 298, 1.8e5).and_then([&](const PhaseSplit& s) {
-        return zip_results(mixture_properties(heavy, s.liquid, 298, 1.8e5), mixture_properties(heavy, s.vapour, 298, 1.8e5)).transform([&](const auto& phases) {
+    const CubicMixture heavy{.components = {{CubicModel::soave, 304.2, 7.38e6, 0.224}, {CubicModel::soave, 658, 1.8e6, 0.57}}, .interaction = {{0, -0.046}, {-0.046, 0}}};
+    const auto level = flash(heavy, Values{0.7447, 0.2553}, 297.154, 1.8e5).and_then([&](const PhaseSplit& s) {
+        return zip_results(mixture_properties(heavy, s.liquid, 297.154, 1.8e5), mixture_properties(heavy, s.vapour, 297.154, 1.8e5)).transform([&](const auto& phases) {
             const auto& [l, v] = phases;
             return s.two_phases && v.volume > 10 * l.volume && std::abs(std::log(s.liquid.front() / s.vapour.front()) + l.log_fugacity.front() - v.log_fugacity.front()) < 1e-8;
         });
