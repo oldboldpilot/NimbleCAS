@@ -28,7 +28,10 @@ auto sums(const Values& a, const Values& b) -> fuzz::Verdict {
     for (std::size_t i = 0; i < std::min(a.size(), b.size()); ++i) {
         dot = dot + a.at(i).multiply(b.at(i));
     }
-    return holds(rational_sum(a) == sum && rational_dot(a, b) == dot, "a sum differs from the loop");
+    const auto square_of_sum = rational_dot(a, a) + rational_dot(b, b) - (dot + dot);  // |a - b|^2 for the same length
+    const auto distance = squared_distance(a, b);
+    const bool same = a.size() != b.size() || !distance || !square_of_sum || *distance == *square_of_sum;
+    return holds(same && rational_sum(a) == sum && rational_dot(a, b) == dot, "a sum differs from the loop");
 }
 auto evaluate_at_powers(const Values& c, const Rational& x) -> fuzz::Verdict {
     Result<Rational> want = Rational{};
@@ -72,6 +75,7 @@ auto main() -> int {
         .law("solve_vector_back", solve_vector_back, fuzz::vectors_of(fuzz::small_rationals(3), 9, 9), fuzz::vectors_of(small, 1, 3))
         .excluded("rational_sum", "law sums")
         .excluded("rational_dot", "law sums")
+        .excluded("squared_distance", "law sums")
         .excluded("rational_power", "law evaluate_at_powers")
         .excluded("exact_power", "through rational_power")
         .excluded("matrix_of", "law solve_vector_back")
