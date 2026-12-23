@@ -287,6 +287,105 @@ auto edge_walks(TestContext& t) -> void {
     t.expect(refused(chinese_postman(graph(2, {{0, 1}}, kDirected)), MathError::domain_error), "no way back");
 }
 
+auto families(TestContext& t) -> void {
+    const Graph petersen = petersen_graph().value();
+    const auto same = [](const Graph& g, const Graph& h) { return find_isomorphism(g, h).value().has_value(); };
+    t.expect(same(kneser_graph(5, 2).value(), petersen), "the Kneser graph K(5, 2) is Petersen's");
+    t.expect(same(complement_graph(line_graph(complete_graph(5).value()).value()).value(), petersen),
+             "and so is the complement of the line graph of K5");
+    t.expect(same(graph_product(path_graph(3).value(), path_graph(4).value(), GraphProduct::cartesian).value(),
+                  grid_graph(3, 4).value()),
+             "a grid is a product of paths");
+    t.expect(same(hypercube_graph(2).value(), cycle_graph(4).value()), "a square");
+    t.expect(same(circulant_graph(7, std::vector<std::size_t>{1, 2, 3}).value(), complete_graph(7).value()), "K7");
+    // The example of Pruefer codes in Wikipedia: 4445 (counting from 1) for a tree on six vertices.
+    const Graph tree = tree_from_pruefer_code(Vertices{3, 3, 3, 4}).value();
+    t.expect(tree == graph(6, {{0, 3}, {1, 3}, {2, 3}, {3, 4}, {4, 5}}), "a tree from its code");
+    t.expect(pruefer_code(tree).value() == Vertices{3, 3, 3, 4}, "and back");
+    t.expect(refused(pruefer_code(cycle_graph(4).value()), MathError::domain_error), "not a tree");
+    t.expect(refused(hypercube_graph(17), MathError::not_implemented), "too many edges");
+    t.expect(refused(random_regular_graph(5, 3, 1), MathError::domain_error), "an odd sum of degrees");
+}
+
+auto models(TestContext& t) -> void {
+    const auto edges = erdos_renyi_graph(200, 0.3, 7)->edge_count();
+    // 19900 pairs: 5970 expected, standard deviation 65.
+    t.expect(edges > 5970 - 325 && edges < 5970 + 325, "about 0.3 of the pairs");
+    // Four ends are paired in three ways, equally often; the standard deviation is 26.
+    std::map<Vertex, int> partner;
+    for (std::uint64_t seed = 0; seed < 3000; ++seed) {
+        const Graph g = configuration_model(std::vector<std::size_t>{1, 1, 1, 1}, seed).value();
+        for (const Edge& e : g.edges()) {
+            if (std::min(e.from, e.to) == 0) {
+                ++partner[std::max(e.from, e.to)];
+            }
+        }
+    }
+    t.expect(partner.size() == 3 && std::ranges::all_of(partner | std::views::values,
+                                                        [](int c) { return c > 870 && c < 1130; }),
+             "a uniform pairing");
+    // With m = 1 the fourth vertex is joined to the middle of a path of three half of the time, and
+    // the fifth then to the same vertex, which has three of six edge ends, again half of the time.
+    int middle = 0;
+    for (std::uint64_t seed = 0; seed < 3000; ++seed) {
+        const auto degree = vertex_degrees(barabasi_albert_graph(5, 1, seed).value()).out;
+        middle += std::ranges::max(degree) == 4 ? 1 : 0;
+    }
+    t.expect(middle > 750 - 119 && middle < 750 + 119, "in proportion to the degree");
+    std::size_t kept = 0;
+    const Graph ring = watts_strogatz_graph(1000, 4, 0.2, 3).value();
+    for (const Edge& e : ring.edges()) {
+        const std::size_t apart = std::max(e.from, e.to) - std::min(e.from, e.to);
+        kept += std::min(apart, 1000 - apart) <= 2 ? 1 : 0;
+    }
+    t.expect(kept > 1600 - 90 && kept < 1600 + 100, "a fifth of the edges moved");
+    // Of the graphs with every degree 2 on six vertices, 60 are hexagons and 10 pairs of triangles.
+    int apart = 0;
+    for (std::uint64_t seed = 0; seed < 1000; ++seed) {
+        apart += connected_components(random_regular_graph(6, 2, seed).value())->count == 2 ? 1 : 0;
+    }
+    t.expect(apart > 143 - 55 && apart < 143 + 55, "two triangles one time in seven");
+}
+
+auto moving(TestContext& t) -> void {
+    const Graph grid = grid_graph(30, 30).value();
+    const auto apart = [](Vertex a, Vertex b) {
+        const auto by = [](Vertex x, Vertex y) { return static_cast<std::int64_t>(std::max(x, y) - std::min(x, y)); };
+        return by(a / 30, b / 30) + by(a % 30, b % 30);
+    };
+    auto planner = RoutePlanner::make(grid, 0, 899, apart).value();
+    const auto first = planner.route().value();
+    t.expect_eq(first.length, 58, "corner to corner");
+    const auto before = planner.expansions();
+    t.expect(planner.set_weight(first.edges.at(5), std::nullopt).has_value(), "an edge is closed");
+    t.expect_eq(planner.route()->length, 58, "there is another way");
+    t.expect(planner.expansions() - before < 100, "found with little work");
+    t.expect(refused(planner.set_weight(0, 0), MathError::domain_error), "a weight of 0");
+    auto cut = RoutePlanner::make(graph(2, {{0, 1}}), 0, 1).value();
+    t.expect(cut.set_weight(0, std::nullopt).has_value() && !cut.route(), "no way left");
+    t.expect(cut.set_weight(0, 7).has_value() && cut.route()->length == 7, "open again");
+
+    // To and fro over a long edge: what the moves add up to must not overflow.
+    constexpr std::int64_t kLong = std::int64_t{1} << 60;
+    auto far = RoutePlanner::make(graph(4, {{0, 1, kLong}, {1, 2, 5}, {2, 3, 1}}), 0, 3, [](Vertex a, Vertex b) {
+                   return (a == 0) != (b == 0) ? kLong : std::int64_t{0};
+               }).value();
+    bool right = true;
+    for (std::int64_t i = 1; i < 40; ++i) {
+        right = right && far.set_weight(1, i).has_value() && far.move_to(static_cast<Vertex>(i % 2)).has_value() &&
+                far.route()->length == (i % 2 == 0 ? kLong : 0) + i + 1;
+    }
+    t.expect(right, "forty long moves");
+
+    // A wall with a gap at the bottom.
+    const std::vector<std::vector<std::uint8_t>> wall{{0, 0, 1, 0}, {0, 0, 1, 0}, {0, 0, 0, 0}};
+    const auto around = jump_point_search(wall, {0, 0}, {0, 3}).value().value();
+    t.expect(around.length == 14 + 14 + 14 + 10 && around.cells.size() == 5, "around the wall");
+    const std::vector<std::vector<std::uint8_t>> shut{{0, 1, 0}, {0, 1, 0}};
+    t.expect(!jump_point_search(shut, {0, 0}, {0, 2})->has_value(), "no way");
+    t.expect(refused(jump_point_search(shut, {0, 1}, {0, 2}), MathError::domain_error), "inside the wall");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -302,5 +401,8 @@ auto main() -> int {
         .test("drawings", drawings)
         .test("vertex_sets", vertex_sets)
         .test("edge_walks", edge_walks)
+        .test("families", families)
+        .test("models", models)
+        .test("moving", moving)
         .run();
 }

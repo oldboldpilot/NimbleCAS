@@ -3010,6 +3010,8 @@ target_sources(nimblecas_graph_algorithms PUBLIC
 target_sources(nimblecas_graph_algorithms PRIVATE
   src/graph_algorithms/routes.cpp
   src/graph_algorithms/cuts_and_trees.cpp
+  src/graph_algorithms/moving_routes.cpp
+  src/graph_algorithms/generators.cpp
   src/graph_algorithms/structure.cpp
   src/graph_algorithms/planarity.cpp
   src/graph_algorithms/networks.cpp)
