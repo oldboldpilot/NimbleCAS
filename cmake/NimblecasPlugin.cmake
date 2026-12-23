@@ -7,8 +7,8 @@
 #     and explicitly allowlisted leaf modules). Heavy/unstable hubs are forbidden
 #     at configure time so consumers never inherit cascading rebuilds.
 #   - nimblecas_add_plugin: defines a SHARED dynamically loaded DI plugin (.so /
-#     .dylib / .dll) that implements one or more port interfaces and registers
-#     itself via nimblecas_register_plugin(nimblecas::PluginRegistry*).
+#     .dylib / .dll) that implements one or more port interfaces and announces
+#     them with static nimblecas::PluginRegistration objects.
 
 include_guard(GLOBAL)
 
@@ -104,7 +104,6 @@ function(nimblecas_add_plugin target_name)
   endif()
 
   # Ensure plugins live cleanly in the build directory alongside test/CLI binaries
-  # and export the plugin registration entrypoint cleanly.
   set_target_properties(${target_name} PROPERTIES
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON

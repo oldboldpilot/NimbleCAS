@@ -1,6 +1,5 @@
 # Violations of config/cpp_details.txt that predate scripts/policy_check.py.
 # The counts may only shrink: fix a file, then run policy_check.py --shrink.
-c-header 1 src/parallel/parallel.cppm
 c-header 2 src/plugin/plugin.cppm
 computed-subscript 4 src/algpoly/algpoly.cppm
 computed-subscript 3 src/analysis/analysis.cppm
@@ -112,14 +111,6 @@ computed-subscript 12 tests/svd_tests.cpp
 computed-subscript 12 tests/taskdag_sgee_grpc_cluster_tests.cpp
 computed-subscript 2 tests/taskdag_sgee_grpc_worker.cpp
 computed-subscript 4 tests/taskdag_sgee_tests.cpp
-extern-c 1 src/plugins/dsp_plugin.cpp
-extern-c 1 src/plugins/kalman_plugin.cpp
-extern-c 1 src/plugins/mvpoly_plugin.cpp
-extern-c 1 src/plugins/sched_plugin.cpp
-extern-c 1 src/plugins/sde_plugin.cpp
-extern-c 1 src/plugins/special_plugin.cpp
-extern-c 1 tests/plugin_sample_shared.cpp
 raw-pointer 1 src/gpu/gpu_metal.mm
 raw-pointer 13 src/gpu/gpu_metal_kernels.metal
 raw-pointer 1 src/memo_postgres/memo_postgres.cppm
-raw-pointer 5 src/plugin/plugin.cppm

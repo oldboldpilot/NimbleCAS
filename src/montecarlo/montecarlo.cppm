@@ -43,7 +43,7 @@ export namespace nimblecas {
 inline constexpr std::uint64_t montecarlo_block = std::uint64_t{1} << 16U;
 
 // `integrate`, with the blocks evaluated concurrently on the `parallel` runtime (TBB on
-// Linux/macOS, PPL on Windows). Returns exactly what `integrate` returns for the same
+// Linux/macOS, the standard library on Windows). Returns exactly what `integrate` returns for the same
 // arguments — bit-identical, independent of thread count and scheduling — and the same
 // domain errors. PRECONDITIONS: `f` is invoked concurrently from several threads, so it must
 // be safe to call concurrently (a pure function is; one mutating captured state is not). And

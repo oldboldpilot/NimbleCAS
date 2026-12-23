@@ -50,7 +50,9 @@ target_sources(nimblecas_core PUBLIC
 target_link_libraries(nimblecas_core PUBLIC std_module)
 
 # ---- nimblecas.plugin : DI container & dynamic shared-library plugin loader ----
-add_library(nimblecas_plugin ${NIMBLECAS_MODULE_LINK_TYPE})
+# Shared in every build: a program and the plugins that it loads must see the same announcements.
+add_library(nimblecas_plugin SHARED)
+set_target_properties(nimblecas_plugin PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 target_sources(nimblecas_plugin PUBLIC
   FILE_SET CXX_MODULES FILES src/plugin/plugin.cppm)
 target_link_libraries(nimblecas_plugin PUBLIC nimblecas_core std_module)
@@ -91,13 +93,13 @@ target_sources(nimblecas_fastjson PUBLIC
   FILE_SET CXX_MODULES FILES external/fastestjsoninthewest/modules/fastjson.cppm)
 target_link_libraries(nimblecas_fastjson PUBLIC std_module)
 
-# ---- nimblecas.parallel : fork-join runtime & tree combinators (TBB / PPL) ----
+# ---- nimblecas.parallel : fork-join runtime & tree combinators (TBB / standard library) ----
 add_library(nimblecas_parallel ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_parallel PUBLIC
   FILE_SET CXX_MODULES FILES src/parallel/parallel.cppm)
 target_link_libraries(nimblecas_parallel PUBLIC std_module)
 if(NOT WIN32)
-  # Intel oneTBB backend on Linux/macOS (PPL is header/CRT-provided on Windows).
+  # Intel oneTBB backend on Linux/macOS (Windows uses the standard library).
   # Linked when present; if absent the module compiles to its serial fallback.
   find_library(NIMBLECAS_TBB_LIB NAMES tbb)
   if(NIMBLECAS_TBB_LIB)
@@ -5453,6 +5455,7 @@ target_link_libraries(plugin_tests
           nimblecas_core nimblecas_testing std_module)
 target_compile_definitions(plugin_tests PRIVATE
   NIMBLECAS_SAMPLE_PLUGIN_PATH="$<TARGET_FILE:plugin_sample_shared>"
+  NIMBLECAS_LIBRARY_WITHOUT_SERVICES="$<TARGET_FILE:nimblecas_plugin>"
   NIMBLECAS_SPECIAL_PLUGIN_PATH="$<TARGET_FILE:nimblecas_special_plugin>"
   NIMBLECAS_SDE_PLUGIN_PATH="$<TARGET_FILE:nimblecas_sde_plugin>"
   NIMBLECAS_DSP_PLUGIN_PATH="$<TARGET_FILE:nimblecas_dsp_plugin>"

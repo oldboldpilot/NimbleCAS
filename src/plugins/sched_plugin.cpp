@@ -28,18 +28,7 @@ public:
     }
 };
 
-}  // namespace
+const nimblecas::PluginRegistration registration{std::string(nimblecas::ports::kSchedPluginKey),
+                                                 std::in_place_type<SchedulerPlugin>};
 
-extern "C" {
-#if defined(_WIN32)
-__declspec(dllexport)
-#else
-__attribute__((visibility("default")))
-#endif
-auto nimblecas_register_plugin(nimblecas::PluginRegistry& registry) -> int {
-    auto rc = registry.register_instance(
-        std::string(nimblecas::ports::kSchedPluginKey),
-        std::make_shared<SchedulerPlugin>());
-    return rc.has_value() ? 0 : 2;
-}
-}
+}  // namespace
