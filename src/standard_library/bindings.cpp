@@ -54,6 +54,7 @@ auto bind_csp(Library& library) -> void;
 auto bind_currency(Library& library) -> void;
 auto bind_dae(Library& library) -> void;
 auto bind_daenl(Library& library) -> void;
+auto bind_decomposition_methods(Library& library) -> void;
 auto bind_designs(Library& library) -> void;
 auto bind_diff(Library& library) -> void;
 auto bind_diffgeom(Library& library) -> void;
@@ -294,6 +295,7 @@ auto bind_all(Library& library) -> void {
     bind_currency(library);
     bind_dae(library);
     bind_daenl(library);
+    bind_decomposition_methods(library);
     bind_designs(library);
     bind_diff(library);
     bind_diffgeom(library);
