@@ -2686,6 +2686,26 @@ nimblecas_add_fuzz(integers nimblecas_fuzz_exact)
 nimblecas_add_fuzz(diophantine nimblecas_fuzz_exact)
 nimblecas_add_fuzz(padic nimblecas_fuzz_exact nimblecas_integers)
 
+# ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
+add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_matrix_functions PUBLIC
+  FILE_SET CXX_MODULES FILES src/matrix_functions/matrix_functions.cppm)
+target_sources(nimblecas_matrix_functions PRIVATE
+  src/matrix_functions/matrix_functions.cpp src/matrix_functions/numeric.cpp)
+target_link_libraries(nimblecas_matrix_functions
+  PUBLIC nimblecas_matrix nimblecas_ratpoly nimblecas_symbolic nimblecas_bigrational
+         nimblecas_core std_module
+  PRIVATE nimblecas_simplify nimblecas_eigen nimblecas_bigratpoly
+          nimblecas_bigint)
+add_executable(matrix_functions_tests tests/matrix_functions_tests.cpp)
+target_link_libraries(matrix_functions_tests
+  PRIVATE nimblecas_matrix_functions nimblecas_matexp nimblecas_evalnum nimblecas_testing
+          nimblecas_matrix nimblecas_ratpoly nimblecas_symbolic nimblecas_bigrational
+          nimblecas_bigint nimblecas_core std_module)
+add_test(NAME matrix_functions_tests COMMAND matrix_functions_tests)
+nimblecas_add_fuzz(matrix_functions nimblecas_fuzz_exact nimblecas_matexp nimblecas_matrix
+                   nimblecas_ratpoly nimblecas_bigrational nimblecas_symbolic)
+
 # ---- nimblecas.standard_library : every function that text can call, bound from the interfaces ----
 include(src/standard_library/sources.cmake)
 add_library(nimblecas_standard_library ${NIMBLECAS_MODULE_LINK_TYPE})
