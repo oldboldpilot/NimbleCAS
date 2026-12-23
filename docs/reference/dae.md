@@ -237,6 +237,18 @@ the default `ConsistencyPolicy::project`, projected onto the constraint manifold
 `solve_linear_index1_dae` with `y0` of length `na`; `order ≥ 1`. Non-regular
 pencil / shape errors are `domain_error`.
 
+## Nonlinear and variable-coefficient solvers
+
+| Name | Meaning |
+|---|---|
+| `DaeOperator` | A function of the differential and algebraic power series, returning a list of power series. Used for f and g. |
+| `DaeConstraintOperator` | A function of the differential power series alone, returning a list of power series. Used for h. |
+| `solve_variable_coeff_index1_dae(A, B, C, D, p, q, x0, order)` | The semi-explicit index-1 DAE with matrices A, B, C, D of power series, x' = A x + B y + p and 0 = C x + D y + q. Needs D(0) invertible. Exact over Q to `order` coefficients. Returns a `DaeSolution`. |
+| `solve_nonlinear_index1_dae(f, g, dg_dy0, x0, y0, order)` | The nonlinear semi-explicit index-1 DAE, x' = f(x, y) and 0 = g(x, y), by exact Hensel lifting over Q. Requires (x0, y0) consistent, g(x0, y0) = 0, and `dg_dy0` (dg/dy at (x0, y0)) invertible. Returns a `DaeSolution`. |
+| `solve_nonlinear_index2_dae(f, h, dh_dx0_df_dy0, x0, y0, order)` | The nonlinear semi-explicit index-2 DAE, with constraint 0 = h(x). Requires h(x0) = 0, the derivative of h along the flow zero at 0, and `dh_dx0_df_dy0` (dh/dx at x0 times df/dy at (x0, y0)) invertible. Returns a `DaeSolution`. |
+
+`DaeSolution` has `x` (the differential variables) and `y` (the algebraic variables), both as power series.
+
 ## Error model
 
 | Condition | Error |
