@@ -5,9 +5,11 @@
 Source: `src/core/core.cppm`
 
 The foundation module. It exports the error model (`MathError`, `Result<T>`,
-`make_error`, and the helpers `try_transform`, `try_fold` and `zip_results`),
-the copy-on-write pointer (`CowPtr<T>`), the `cache_line_size` alignment
-constant, and four small helpers: `as`, `get_ref`, `environment_variable` and
+`make_error`, and the helpers `try_transform`, `try_fold`, `zip_results`,
+`try_for_each`, `try_find_first`, `try_while`, `unpacked`, `assign_to`), the
+arithmetic operators (`+`, `-`, `*`, `/`, unary `-` on `Result<T>`), the
+copy-on-write pointer (`CowPtr<T>`), the `cache_line_size` alignment constant,
+and four small helpers: `as`, `get_ref`, `environment_variable` and
 `parse_number`. `Expr` in [`nimblecas.symbolic`](symbolic.md) holds its node in a
 `CowPtr`.
 
@@ -80,7 +82,7 @@ if (denominator == 0) {
 
 ### Helpers over ranges and results
 
-All three are declared in `src/core/core.cppm`. The examples come from
+The helpers are declared in `src/core/core.cppm`. The examples come from
 `tests/core_tests.cpp`, where `divide(n, d)` returns `Result<double>` and gives
 `division_by_zero` when `d == 0`.
 
@@ -114,6 +116,71 @@ const auto both = zip_results(divide(6.0, 2.0), Result<std::string>{"a"});
 // both holds std::tuple{3.0, std::string{"a"}}
 ```
 
+**`try_for_each(range, f)`** runs `f` on each element for its effect. `f`
+returns a `Result<void>`. It stops at the first error; no element after the
+error is visited.
+
+```cpp
+std::vector<double> seen;
+const auto keep = [&](double x) { return divide(1.0, x).transform([&](double q) { seen.push_back(q); }); };
+const auto ok = try_for_each(std::array{1.0, 2.0}, keep);           // seen = {1.0, 0.5}
+const auto stopped = try_for_each(std::array{4.0, 0.0, 8.0}, keep); // division_by_zero
+```
+
+**`try_find_first(range, f)`** searches for the first value. `f` returns a
+`Result<std::optional<U>>`. It stops when it finds a value or at the first
+error; no element after the find or error is visited. Nothing found is not an
+error.
+
+```cpp
+const auto small = [](double x) {
+    return divide(12.0, x).transform([](double q) { return q < 4.0 ? std::optional{q} : std::nullopt; });
+};
+const auto found = try_find_first(std::array{1.0, 2.0, 6.0, 0.0}, small);  // 2.0
+const auto none = try_find_first(std::array{1.0, 2.0}, small);             // std::nullopt
+```
+
+**`try_while(state, again, step)`** iterates a state. `again` is a predicate on
+the state; `step` takes the state by value and returns a `Result` of the same
+type. It stops when the predicate fails or at the first error.
+
+```cpp
+struct Step { double x; int k; };
+const auto root = try_while(Step{1.0, 0}, [](const Step& s) { return s.k < 3; },
+    [](Step s) { return divide(2.0, s.x).transform([&](double q) { return Step{(s.x + q) / 2.0, s.k + 1}; }); });
+// Newton's method: 1.0, 1.5, 1.4166..., 1.4142...
+```
+
+**`unpacked(f)`** converts a tuple from `zip_results` to separate arguments. It
+returns a function suitable for `and_then`.
+
+```cpp
+const auto ratio = zip_results(divide(6.0, 2.0), divide(8.0, 2.0))
+    .and_then(unpacked(divide));  // 3 / 4 = 0.75
+```
+
+**`assign_to(target)`** stores the value in `target` and returns `Result<void>`.
+On error, `target` is unchanged. Use at the end of a chain.
+
+```cpp
+double kept = 5.0;
+divide(1.0, 4.0).transform(assign_to(kept));  // kept = 0.25
+divide(1.0, 0.0).transform(assign_to(kept));  // kept still 0.25; error propagates
+```
+
+**Arithmetic on the railway:** `operator+`, `operator-`, `operator*`,
+`operator/`, and unary `operator-` on `Result<T>` compose when `T` has members
+`add`, `subtract`, `multiply`, `divide`, and `negate` (each returning `T` or
+`Result<T>`). At least one operand must be a `Result`. Both operands are
+computed; the first error from the left is the result.
+
+```cpp
+const auto two = Small{2}, nine = Small{9};
+const auto r1 = two.multiply(nine) + two;              // {20}: 2 * 9 + 2
+const auto r2 = nine * (nine - two.divide(two));       // {72}: 9 * (9 - 2 / 2)
+const auto r3 = -(nine.add(two) / two);                // {-5}: -(11 / 2)
+```
+
 ### Which helper to use
 
 - `and_then` runs the next step only on a value, and that step returns a
@@ -123,7 +190,20 @@ const auto both = zip_results(divide(6.0, 2.0), Result<std::string>{"a"});
 - `or_else` runs a fallback on an error, for example to recover a value.
 - `try_transform` and `try_fold` apply a fallible step over a range and stop at
   the first error.
+- `try_for_each` runs a step for its effect on each element and stops at the
+  first error.
+- `try_find_first` searches a range for the first value satisfying a condition
+  without visiting elements after the match.
+- `try_while` iterates a state with a step function until a predicate fails or
+  an error occurs.
 - `zip_results` joins results that were computed independently.
+- `unpacked` converts a tuple from `zip_results` back to separate arguments for
+  a function that takes multiple parameters.
+- `assign_to` stores the value of a successful result at the end of a chain; on
+  error the target is unchanged.
+- `operator+`, `operator-`, `operator*`, `operator/`, and unary `operator-` on
+  `Result<T>` compose arithmetic when at least one operand is a result, with the
+  first error from the left as the result.
 
 ## Variant, environment and parsing helpers
 

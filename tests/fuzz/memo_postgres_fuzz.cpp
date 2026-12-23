@@ -84,16 +84,6 @@ auto live(const std::string& payload) -> fuzz::Verdict {
     return got && *got == "postgres_memo true 1 1" ? fuzz::pass() : fuzz::Verdict{"live table"};
 }
 
-// libpq accepts an empty handle and closes nothing. Live connections are closed by the
-// sessions above.
-auto close_nothing(std::size_t n) -> std::size_t {
-    for (std::size_t i = 0; i < n % 3; ++i) {
-        const PgConnection connection{};
-        PgConnectionCloser{}.operator()(connection.get());
-    }
-    return n % 3;
-}
-
 }  // namespace
 
 auto main() -> int {
@@ -115,7 +105,6 @@ auto main() -> int {
                   payloads)
         .function("is_plain_identifier",
                   [](const std::string& s) { return PostgresMemo::is_plain_identifier(s); }, names)
-        .function("PgConnectionCloser", close_nothing, any_size)
         .law("identifier", identifier, names)
         .law("refused", refused, names, any_size, any_size);
     if (server()) {

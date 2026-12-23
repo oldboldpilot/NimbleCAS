@@ -40,11 +40,6 @@
 //   Hida/Li/Bailey, "Library for Double-Double and Quad-Double Arithmetic" (2000)
 //                                                    — the dd add/mul/div/sqrt algorithms.
 
-module;
-#if defined(__x86_64__) || defined(_M_X64)
-#include <immintrin.h>
-#endif
-
 export module nimblecas.doubledouble;
 
 import std;
@@ -284,57 +279,53 @@ const bool g_has_fma = false;
 }
 
 // --- vector (256-bit, 4-lane) error-free transforms ------------------------
-// One __m256d holds four lanes of hi (or lo). Each helper mirrors its scalar twin above
+// One Doubles4 holds four lanes of hi (or lo). Each helper mirrors its scalar twin above
 // op-for-op, so lane j of the vector result equals the scalar result on lane j's data
 // bit-for-bit. Compiled at the AVX2+FMA baseline (like nimblecas.simd's AVX2 kernels), so
-// no per-function target attribute is needed; two_prod_v relies on _mm256_fmsub_pd.
+// no per-function target attribute is needed; two_prod_v relies on a fused multiply-add.
 #if !defined(__EMSCRIPTEN__) && (defined(__x86_64__) || defined(_M_X64))
+using Doubles4 = double __attribute__((vector_size(32)));
+
 struct V2 {
-    __m256d hi;
-    __m256d lo;
+    Doubles4 hi{};
+    Doubles4 lo{};
 };
 
-[[nodiscard]] auto two_sum_v(__m256d a, __m256d b) noexcept -> V2 {
-    const __m256d s = _mm256_add_pd(a, b);
-    const __m256d bb = _mm256_sub_pd(s, a);
-    const __m256d e = _mm256_add_pd(_mm256_sub_pd(a, _mm256_sub_pd(s, bb)),
-                                    _mm256_sub_pd(b, bb));
-    return {s, e};
+[[nodiscard]] auto two_sum_v(Doubles4 a, Doubles4 b) noexcept -> V2 {
+    const Doubles4 s = a + b;
+    const Doubles4 bb = s - a;
+    return {s, (a - (s - bb)) + (b - bb)};
 }
 
-[[nodiscard]] auto quick_two_sum_v(__m256d a, __m256d b) noexcept -> V2 {
-    const __m256d s = _mm256_add_pd(a, b);
-    const __m256d e = _mm256_sub_pd(b, _mm256_sub_pd(s, a));
-    return {s, e};
+[[nodiscard]] auto quick_two_sum_v(Doubles4 a, Doubles4 b) noexcept -> V2 {
+    const Doubles4 s = a + b;
+    return {s, b - (s - a)};
 }
 
-[[nodiscard]] auto two_prod_v(__m256d a, __m256d b) noexcept -> V2 {
-    const __m256d p = _mm256_mul_pd(a, b);
-    const __m256d e = _mm256_fmsub_pd(a, b, p);  // a*b - p, fused == std::fma(a,b,-p)
-    return {p, e};
+[[nodiscard]] auto two_prod_v(Doubles4 a, Doubles4 b) noexcept -> V2 {
+    const Doubles4 p = a * b;
+    return {p, __builtin_elementwise_fma(a, b, -p)};  // as std::fma(a, b, -p)
 }
 
-[[nodiscard]] auto add_dd_d_v(V2 a, __m256d b) noexcept -> V2 {
+[[nodiscard]] auto add_dd_d_v(V2 a, Doubles4 b) noexcept -> V2 {
     const V2 s = two_sum_v(a.hi, b);
-    const __m256d s2 = _mm256_add_pd(s.lo, a.lo);
-    return quick_two_sum_v(s.hi, s2);
+    return quick_two_sum_v(s.hi, s.lo + a.lo);
 }
 
 [[nodiscard]] auto add_dd_dd_v(V2 a, V2 b) noexcept -> V2 {
     const V2 s = two_sum_v(a.hi, b.hi);
     const V2 t = two_sum_v(a.lo, b.lo);
-    const __m256d s2 = _mm256_add_pd(s.lo, t.hi);
-    const V2 s1 = quick_two_sum_v(s.hi, s2);
-    const __m256d s2b = _mm256_add_pd(s1.lo, t.lo);
-    return quick_two_sum_v(s1.hi, s2b);
+    const V2 s1 = quick_two_sum_v(s.hi, s.lo + t.hi);
+    return quick_two_sum_v(s1.hi, s1.lo + t.lo);
 }
 
 [[nodiscard]] auto mul_dd_dd_v(V2 a, V2 b) noexcept -> V2 {
     const V2 p = two_prod_v(a.hi, b.hi);
-    const __m256d cross =
-        _mm256_add_pd(_mm256_mul_pd(a.hi, b.lo), _mm256_mul_pd(a.lo, b.hi));
-    const __m256d p2 = _mm256_add_pd(p.lo, cross);
-    return quick_two_sum_v(p.hi, p2);
+    // In two statements: a product and a sum in one expression may be fused, which the scalar twin
+    // does not do.
+    const Doubles4 first = a.hi * b.lo;
+    const Doubles4 second = a.lo * b.hi;
+    return quick_two_sum_v(p.hi, p.lo + (first + second));
 }
 #endif
 
@@ -347,16 +338,16 @@ constexpr std::size_t kLanes = 4;
 
 #if !defined(__EMSCRIPTEN__) && (defined(__x86_64__) || defined(_M_X64))
 // Unaligned load of the four doubles that start at s[i].
-[[nodiscard]] inline auto load4(std::span<const double> s, std::size_t i) noexcept -> __m256d {
-    return _mm256_loadu_pd(s.subspan(i, kLanes).data());
+[[nodiscard]] inline auto load4(std::span<const double> s, std::size_t i) noexcept -> Doubles4 {
+    std::array<double, kLanes> lanes;
+    std::ranges::copy(s.subspan(i).first<kLanes>(), lanes.begin());
+    return __builtin_bit_cast(Doubles4, lanes);
 }
 
 // The four (hi, lo) lanes of an accumulator as values.
 [[nodiscard]] inline auto lanes_of(const V2& v) noexcept -> std::array<DoubleDouble, kLanes> {
-    std::array<double, kLanes> hi{};
-    std::array<double, kLanes> lo{};
-    _mm256_storeu_pd(hi.data(), v.hi);
-    _mm256_storeu_pd(lo.data(), v.lo);
+    const auto hi = __builtin_bit_cast(std::array<double, kLanes>, v.hi);
+    const auto lo = __builtin_bit_cast(std::array<double, kLanes>, v.lo);
     return {{{hi[0], lo[0]}, {hi[1], lo[1]}, {hi[2], lo[2]}, {hi[3], lo[3]}}};
 }
 #endif
@@ -381,7 +372,7 @@ constexpr std::size_t kLanes = 4;
 #if !defined(__EMSCRIPTEN__) && (defined(__x86_64__) || defined(_M_X64))
 [[nodiscard]] auto dd_sum_simd_impl(std::span<const double> x) noexcept -> DoubleDouble {
     const std::size_t n = x.size();
-    V2 acc{_mm256_setzero_pd(), _mm256_setzero_pd()};
+    V2 acc;
     std::size_t i = 0;
     for (; i + kLanes <= n; i += kLanes) {
         acc = add_dd_d_v(acc, load4(x, i));
@@ -422,7 +413,7 @@ constexpr std::size_t kLanes = 4;
 [[nodiscard]] auto dd_dot_simd_impl(std::span<const double> a, std::span<const double> b) noexcept
     -> DoubleDouble {
     const std::size_t n = a.size();
-    V2 acc{_mm256_setzero_pd(), _mm256_setzero_pd()};
+    V2 acc;
     std::size_t i = 0;
     for (; i + kLanes <= n; i += kLanes) {
         const V2 p = two_prod_v(load4(a, i), load4(b, i));
@@ -477,8 +468,8 @@ constexpr std::size_t kLanes = 4;
     }
     const DoubleDouble x2 = two_prod(x, x);
     const DoubleDouble y = mul_dd_dd(x2, x2);
-    const V2 yv{_mm256_set1_pd(y.hi), _mm256_set1_pd(y.lo)};
-    V2 acc{_mm256_setzero_pd(), _mm256_setzero_pd()};
+    const V2 yv{y.hi - Doubles4{}, y.lo - Doubles4{}};
+    V2 acc;
 
     const std::ptrdiff_t blocks = static_cast<std::ptrdiff_t>((n + kLanes - 1) / kLanes);
     std::ptrdiff_t k = blocks - 1;
@@ -495,7 +486,7 @@ constexpr std::size_t kLanes = 4;
         --k;
     }
     for (; k >= 0; --k) {
-        const __m256d bvec = load4(c, static_cast<std::size_t>(k) * kLanes);
+        const Doubles4 bvec = load4(c, static_cast<std::size_t>(k) * kLanes);
         acc = add_dd_d_v(mul_dd_dd_v(acc, yv), bvec);
     }
 

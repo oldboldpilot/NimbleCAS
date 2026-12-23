@@ -66,7 +66,7 @@ struct Adaptation {
 // --- Detection ---------------------------------------------------------------------
 
 // y[n] = sum_k template[k] x[n - m + 1 + k], n = 0 .. size(x) + m - 2: a copy of the template
-// starting at sample s peaks at n = s + m - 1. Products at most 2^26.
+// starting at sample s peaks at n = s + m - 1. This is correlation of nimblecas.transforms.
 [[nodiscard]] auto matched_filter(std::span<const double> x, std::span<const double> pattern)
     -> Result<std::vector<double>>;
 

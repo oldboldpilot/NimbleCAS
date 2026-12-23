@@ -555,8 +555,7 @@ auto check_eliminate(const Poly& tail, const Poly& other, std::int64_t degree) -
                 }
                 std::int64_t coefficient = 0;
                 const auto digits = t.coeff.numerator().to_string();
-                std::from_chars(std::to_address(digits.begin()), std::to_address(digits.end()),
-                                coefficient);
+                static_cast<void>(parse_number(digits, coefficient));
                 auto slot = std::next(c.begin(),
                                       static_cast<std::ptrdiff_t>(t.mon.degree_in("x")));
                 const auto sum = slot->add(Rational::from_int(coefficient * value));

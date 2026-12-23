@@ -65,6 +65,7 @@ The indices of `row`, `at` and `set` must be in range.
 | Function | Result |
 | :--- | :--- |
 | `spd_cholesky(a)` | The lower-triangular L with L L' = a. `a` must be square, symmetric and positive definite. |
+| `cholesky_solve(factor, b)` | The x with L L' x = b, for an L of `spd_cholesky`: for several b with one matrix. |
 | `spd_solve(a, b)` | The solution x of a x = b. |
 | `spd_inverse(a)` | The inverse of `a`. |
 | `spd_log_determinant(a)` | The natural logarithm of the determinant of `a`. |

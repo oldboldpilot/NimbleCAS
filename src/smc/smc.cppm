@@ -281,120 +281,108 @@ namespace {
 
 auto multinomial_resample(std::span<const double> weights, std::uint64_t seed)
     -> Result<std::vector<std::size_t>> {
-    auto norm = normalized_weights(weights);
-    if (!norm) {
-        return make_error<std::vector<std::size_t>>(norm.error());
-    }
-    const auto& w = norm.value();
-    const std::size_t n = w.size();
-    const std::vector<double> cdf = build_cdf(w);
-    const std::uint64_t key = splitmix64(seed);
+    return normalized_weights(weights).transform([seed](const std::vector<double>& w) {
+        const std::size_t n = w.size();
+        const std::vector<double> cdf = build_cdf(w);
+        const std::uint64_t key = splitmix64(seed);
 
-    std::vector<std::size_t> parents(n);
-    for (std::size_t i = 0; i < n; ++i) {
-        // Independent inverse-CDF draw per particle; index i keeps every draw a pure
-        // function of its position, so the result is partition-independent.
-        const double u = uniform_unit(counter_u64(key, static_cast<std::uint64_t>(i)));
-        parents[i] = cdf_pick(cdf, u);
-    }
-    return parents;
+        std::vector<std::size_t> parents(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            // Independent inverse-CDF draw per particle; index i keeps every draw a pure
+            // function of its position, so the result is partition-independent.
+            const double u = uniform_unit(counter_u64(key, static_cast<std::uint64_t>(i)));
+            parents[i] = cdf_pick(cdf, u);
+        }
+        return parents;
+    });
 }
 
 auto systematic_resample(std::span<const double> weights, std::uint64_t seed)
     -> Result<std::vector<std::size_t>> {
-    auto norm = normalized_weights(weights);
-    if (!norm) {
-        return make_error<std::vector<std::size_t>>(norm.error());
-    }
-    const auto& w = norm.value();
-    const std::size_t n = w.size();
-    const std::vector<double> cdf = build_cdf(w);
-    const std::uint64_t key = splitmix64(seed);
+    return normalized_weights(weights).transform([seed](const std::vector<double>& w) {
+        const std::size_t n = w.size();
+        const std::vector<double> cdf = build_cdf(w);
+        const std::uint64_t key = splitmix64(seed);
 
-    // A SINGLE uniform seeds the whole comb: positions (u0 + k) / n, k in [0, n).
-    const double u0 = uniform_unit(counter_u64(key, 0));
-    const double inv_n = 1.0 / static_cast<double>(n);
+        // A SINGLE uniform seeds the whole comb: positions (u0 + k) / n, k in [0, n).
+        const double u0 = uniform_unit(counter_u64(key, 0));
+        const double inv_n = 1.0 / static_cast<double>(n);
 
-    std::vector<std::size_t> parents(n);
-    for (std::size_t k = 0; k < n; ++k) {
-        const double pos = (u0 + static_cast<double>(k)) * inv_n;
-        parents[k] = cdf_pick(cdf, pos);
-    }
-    return parents;
+        std::vector<std::size_t> parents(n);
+        for (std::size_t k = 0; k < n; ++k) {
+            const double pos = (u0 + static_cast<double>(k)) * inv_n;
+            parents[k] = cdf_pick(cdf, pos);
+        }
+        return parents;
+    });
 }
 
 auto stratified_resample(std::span<const double> weights, std::uint64_t seed)
     -> Result<std::vector<std::size_t>> {
-    auto norm = normalized_weights(weights);
-    if (!norm) {
-        return make_error<std::vector<std::size_t>>(norm.error());
-    }
-    const auto& w = norm.value();
-    const std::size_t n = w.size();
-    const std::vector<double> cdf = build_cdf(w);
-    const std::uint64_t key = splitmix64(seed);
-    const double inv_n = 1.0 / static_cast<double>(n);
+    return normalized_weights(weights).transform([seed](const std::vector<double>& w) {
+        const std::size_t n = w.size();
+        const std::vector<double> cdf = build_cdf(w);
+        const std::uint64_t key = splitmix64(seed);
+        const double inv_n = 1.0 / static_cast<double>(n);
 
-    std::vector<std::size_t> parents(n);
-    for (std::size_t k = 0; k < n; ++k) {
-        // One uniform per stratum: position (k + U_k) / n keeps exactly one draw in each
-        // 1/n band.
-        const double uk = uniform_unit(counter_u64(key, static_cast<std::uint64_t>(k)));
-        const double pos = (static_cast<double>(k) + uk) * inv_n;
-        parents[k] = cdf_pick(cdf, pos);
-    }
-    return parents;
+        std::vector<std::size_t> parents(n);
+        for (std::size_t k = 0; k < n; ++k) {
+            // One uniform per stratum: position (k + U_k) / n keeps exactly one draw in each
+            // 1/n band.
+            const double uk = uniform_unit(counter_u64(key, static_cast<std::uint64_t>(k)));
+            const double pos = (static_cast<double>(k) + uk) * inv_n;
+            parents[k] = cdf_pick(cdf, pos);
+        }
+        return parents;
+    });
 }
 
 auto residual_resample(std::span<const double> weights, std::uint64_t seed)
     -> Result<std::vector<std::size_t>> {
-    auto norm = normalized_weights(weights);
-    if (!norm) {
-        return make_error<std::vector<std::size_t>>(norm.error());
-    }
-    const auto& w = norm.value();
-    const std::size_t n = w.size();
-    const double dn = static_cast<double>(n);
+    return normalized_weights(weights).and_then([seed](const std::vector<double>& w) -> Result<std::vector<std::size_t>> {
+        const std::size_t n = w.size();
+        const double dn = static_cast<double>(n);
 
-    std::vector<std::size_t> parents;
-    parents.reserve(n);
+        std::vector<std::size_t> parents;
+        parents.reserve(n);
 
-    // Deterministic integer allocation: floor(n w_i) guaranteed copies of particle i.
-    std::vector<double> residual(n);
-    for (std::size_t i = 0; i < n; ++i) {
-        const double scaled = dn * w[i];
-        const double floored = std::floor(scaled);
-        const auto copies = static_cast<std::size_t>(floored);
-        for (std::size_t c = 0; c < copies; ++c) {
-            parents.push_back(i);
-        }
-        residual[i] = scaled - floored;  // fractional part in [0, 1)
-    }
-
-    // Fill the remaining R = n - deterministic slots by multinomial draws on the
-    // normalised residuals. R equals the (integer) sum of the fractional parts.
-    const std::size_t remaining = n - parents.size();
-    if (remaining > 0) {
-        double res_total = 0.0;
-        for (const double r : residual) {
-            res_total += r;
-        }
-        // remaining > 0 implies some fractional part is positive, so res_total > 0.
-        if (!(res_total > 0.0)) {
-            return make_error<std::vector<std::size_t>>(MathError::domain_error);
-        }
-        std::vector<double> res_norm(n);
+        // Deterministic integer allocation: floor(n w_i) guaranteed copies of particle i.
+        std::vector<double> residual(n);
         for (std::size_t i = 0; i < n; ++i) {
-            res_norm[i] = residual[i] / res_total;
+            const double scaled = dn * w[i];
+            const double floored = std::floor(scaled);
+            const auto copies = static_cast<std::size_t>(floored);
+            for (std::size_t c = 0; c < copies; ++c) {
+                parents.push_back(i);
+            }
+            residual[i] = scaled - floored;  // fractional part in [0, 1)
         }
-        const std::vector<double> cdf = build_cdf(res_norm);
-        const std::uint64_t key = splitmix64(seed);
-        for (std::size_t m = 0; m < remaining; ++m) {
-            const double u = uniform_unit(counter_u64(key, static_cast<std::uint64_t>(m)));
-            parents.push_back(cdf_pick(cdf, u));
+
+        // Fill the remaining R = n - deterministic slots by multinomial draws on the
+        // normalised residuals. R equals the (integer) sum of the fractional parts.
+        const std::size_t remaining = n - parents.size();
+        if (remaining > 0) {
+            double res_total = 0.0;
+            for (const double r : residual) {
+                res_total += r;
+            }
+            // remaining > 0 implies some fractional part is positive, so res_total > 0.
+            if (!(res_total > 0.0)) {
+                return make_error<std::vector<std::size_t>>(MathError::domain_error);
+            }
+            std::vector<double> res_norm(n);
+            for (std::size_t i = 0; i < n; ++i) {
+                res_norm[i] = residual[i] / res_total;
+            }
+            const std::vector<double> cdf = build_cdf(res_norm);
+            const std::uint64_t key = splitmix64(seed);
+            for (std::size_t m = 0; m < remaining; ++m) {
+                const double u = uniform_unit(counter_u64(key, static_cast<std::uint64_t>(m)));
+                parents.push_back(cdf_pick(cdf, u));
+            }
         }
-    }
-    return parents;
+        return parents;
+    });
 }
 
 auto effective_sample_size(std::span<const double> weights) -> Result<double> {
@@ -453,7 +441,7 @@ auto bootstrap_particle_filter(const StateSampler& initial_sampler,
 
     std::vector<double> a(n);  // scratch: log W_prev + loglik, reused each step
 
-    for (std::size_t t = 0; t < observations.size(); ++t) {
+    return try_for_each(std::views::iota(0UZ, observations.size()), [&](std::size_t t) -> Result<void> {
         // Observation steps use split index t+1 so they never collide with init's index 0.
         const auto step_root = root.split(static_cast<std::uint64_t>(t) + 1);
         const auto prop_root = step_root.split(0);      // propagation streams
@@ -472,7 +460,7 @@ auto bootstrap_particle_filter(const StateSampler& initial_sampler,
             // Reject non-finite-upward log-likelihoods (NaN or +inf): they cannot be
             // normalised honestly. -inf (zero likelihood) is allowed and handled below.
             if (std::isnan(ll) || ll == std::numeric_limits<double>::infinity()) {
-                return make_error<BootstrapFilterResult>(MathError::undefined_value);
+                return make_error<void>(MathError::undefined_value);
             }
             a[j] = log_w[j] + ll;
         }
@@ -481,7 +469,7 @@ auto bootstrap_particle_filter(const StateSampler& initial_sampler,
         if (!std::isfinite(lse)) {
             // Every weight collapsed to zero: the observation is impossible under all
             // particles — a non-normalizable step, not a garbage number.
-            return make_error<BootstrapFilterResult>(MathError::domain_error);
+            return make_error<void>(MathError::domain_error);
         }
         result.log_marginal_likelihood += lse;
 
@@ -504,21 +492,17 @@ auto bootstrap_particle_filter(const StateSampler& initial_sampler,
             for (std::size_t j = 0; j < n; ++j) {
                 w[j] = std::exp(log_w[j]);
             }
-            auto idx = resample_with(scheme, w, resample_root.key());
-            if (!idx) {
-                return make_error<BootstrapFilterResult>(idx.error());
-            }
-            const auto& parents = idx.value();
-            std::vector<double> resampled(n);
-            for (std::size_t j = 0; j < n; ++j) {
-                resampled[j] = state[parents[j]];
-            }
-            state = std::move(resampled);
-            std::fill(log_w.begin(), log_w.end(), log_uniform);  // reset to uniform weights
+            return resample_with(scheme, w, resample_root.key()).transform([&](const std::vector<std::size_t>& parents) {
+                std::vector<double> resampled(n);
+                for (std::size_t j = 0; j < n; ++j) {
+                    resampled[j] = state[parents[j]];
+                }
+                state = std::move(resampled);
+                std::fill(log_w.begin(), log_w.end(), log_uniform);  // reset to uniform weights
+            });
         }
-    }
-
-    return result;
+        return {};
+    }).transform([&] { return std::move(result); });
 }
 
 // --- Variance-reduced integration ---

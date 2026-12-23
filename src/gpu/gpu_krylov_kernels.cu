@@ -391,7 +391,7 @@ auto gmres_csr(const CsrView& a, HostView<const double> b, HostView<double> x, i
     const std::size_t column_size = m + 1;
     const std::size_t scratch_size = m * column_size + 3 * m + column_size;
     cuda::std::array<double, 4096> small;
-    Buffer<double, FreeHost> large;
+    Buffer<double, Memory::host> large;
     if (run.ok() && scratch_size > small.size()) {
         run.check(large.allocate(scratch_size));
     }

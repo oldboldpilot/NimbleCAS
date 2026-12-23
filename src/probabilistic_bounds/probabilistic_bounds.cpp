@@ -29,10 +29,12 @@ auto is_positive(double x) -> bool { return std::isfinite(x) && x > 0.0; }
 // x rounded up; `size` is that of the numbers it was computed from.
 auto above(double x, double size) -> double { return x + kSlack * (std::abs(x) + size) + std::numeric_limits<double>::denorm_min(); }
 auto below(double x, double size) -> double { return x - kSlack * (std::abs(x) + size) - std::numeric_limits<double>::denorm_min(); }
-// factor exp(exponent) as a bound on a probability.
+// Below 1e-308 doubles are as far apart as the least one, and rounding is absolute: this covers a few roundings there.
+constexpr double kLeast = 4.0 * std::numeric_limits<double>::denorm_min();
+// factor exp(exponent) as a bound on a probability. An exponent below the range of double gives the least bound.
 auto tail_of(double exponent, double size, double factor = 1.0) -> double {
-    const double e = std::exp(above(exponent, size)) * factor * (1.0 + kSlack);
-    return std::isnan(e) ? 1.0 : std::clamp(e, std::numeric_limits<double>::denorm_min(), 1.0);
+    const double e = exponent == -std::numeric_limits<double>::infinity() ? 0.0 : std::exp(above(exponent, size)) * factor * (1.0 + kSlack);
+    return std::isnan(e) ? 1.0 : std::min(e + kLeast, 1.0);
 }
 
 // h(u) = (1 + u) ln(1 + u) - u for u >= -1, rounded down, without cancellation for a small u.
@@ -290,9 +292,8 @@ auto janson_bounds(const ProductEvents& e) -> Result<AvoidanceBounds> {
         const double pairs = s.pairs.to_double();
         const double plain = tail_of(pairs - mean, pairs + mean);
         const double spread = one().subtract(s.largest).to_double();
-        // Below the range of double the product says nothing.
-        const double independent = s.none_if_free.to_double();
-        const double product = independent > 0.0 ? independent * std::exp(above(pairs / spread, 0.0)) * (1.0 + kSlack) : 1.0;
+        const double independent = s.none_if_free.to_double() + kLeast;
+        const double product = independent * std::exp(above(pairs / spread, 0.0)) * (1.0 + kSlack) + kLeast;
         const double wide = s.mean.is_zero() ? 1.0 : tail_of(-mean * (mean / (mean + 2.0 * pairs)), 0.0);
         return AvoidanceBounds{s.none_if_free, std::min({plain, product, wide})};
     });

@@ -74,7 +74,7 @@ The wasm libc++ `std` module **source** ships in the emscripten sysroot:
 2. **oneTBB has no wasm build.** `nimblecas.parallel` must select its **serial backend**
    for wasm (no TBB link). Gate the TBB path behind the existing serial fallback when
    targeting wasm; wasm threads (`-pthread` + SharedArrayBuffer) are a later option.
-3. **SIMD.** `nimblecas.simd` (and `doubledouble`) use x86 intrinsics; for wasm use the
+3. **SIMD.** `nimblecas.simd` (and `doubledouble`) have code for x86 only; for wasm use the
    scalar fallback or wasm128 SIMD (`-msimd128`). Runtime dispatch must resolve to a
    wasm-valid path. **RESOLVED** — see "Status of the slice" below: `simd.cppm`'s
    AVX/AVX2/AVX-512 code and `__builtin_cpu_supports` are now guarded behind

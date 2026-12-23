@@ -208,12 +208,12 @@ struct RamseyLowerBound {
 
 // Does the first-moment Ramsey argument certify R(k,k) > n for this particular (n, k)?
 // True iff C(n,k) < 2^{C(k,2) − 1} (exact BigInt comparison). domain_error for k < 2
-// or n < 0.
+// or n < 0; overflow for k > 11585, where the threshold has more than 2^26 bits.
 [[nodiscard]] auto ramsey_certifies(std::int64_t n, std::int64_t k) -> Result<bool>;
 
 // The largest n for which the first-moment argument certifies R(k,k) > n. Requires
-// k ≥ 2 (domain_error otherwise). Uses exact BigInt binomials and 2^{C(k,2)−1}, so it
-// never overflows; the search cost grows with k (the certified n grows exponentially).
+// k ≥ 2 (domain_error otherwise). Exact, by bisection: about 64 binomials C(n, k). overflow
+// for k > 116, where that n is not below 2^63.
 [[nodiscard]] auto ramsey_lower_bound(std::int64_t k) -> Result<RamseyLowerBound>;
 
 }  // namespace nimblecas
@@ -445,8 +445,8 @@ namespace {
     }
     const __int128 c_k_2 = static_cast<__int128>(k) * (k - 1) / 2;  // C(k, 2), exact
     const __int128 exponent = c_k_2 - 1;                            // ≥ 0 since k ≥ 2
-    if (exponent > static_cast<__int128>(std::numeric_limits<std::uint64_t>::max())) {
-        return make_error<BigInt>(MathError::overflow);             // absurdly large k
+    if (exponent > (1 << 26)) {
+        return make_error<BigInt>(MathError::overflow);             // 8 MB for one number
     }
     return BigInt::from_u64(2).pow(static_cast<std::uint64_t>(exponent));
 }
@@ -472,25 +472,33 @@ auto ramsey_lower_bound(std::int64_t k) -> Result<RamseyLowerBound> {
     if (k < 2) {
         return make_error<RamseyLowerBound>(MathError::domain_error);
     }
-    auto threshold = ramsey_threshold(k);
-    if (!threshold) {
-        return make_error<RamseyLowerBound>(threshold.error());
+    if (k > 127) {
+        // C(n,k) <= n^k is below the threshold for every n < 2^63: 63 k <= C(k,2) - 1.
+        return make_error<RamseyLowerBound>(MathError::overflow);
     }
-    // C(n,k) is 0 for n < k and strictly increasing to infinity for n ≥ k, so it crosses
-    // the threshold exactly once; scan upward and keep the last n that stays below it.
-    std::int64_t largest = -1;
-    for (std::int64_t n = 0;; ++n) {
-        auto choose = binomial(n, k);
-        if (!choose) {
-            return make_error<RamseyLowerBound>(choose.error());
-        }
-        if (*choose < *threshold) {
-            largest = n;
-        } else {
-            break;  // C(n,k) ≥ threshold: no larger n can satisfy it either.
-        }
-    }
-    return RamseyLowerBound{.k = k, .largest_n = largest, .threshold = std::move(*threshold)};
+    return ramsey_threshold(k).and_then([k](BigInt threshold) {
+        // C(n,k) is 0 for n < k and strictly increasing for n >= k, so it crosses the threshold once:
+        // the last n below it by bisection, unless that is not below 2^63.
+        struct Range {
+            std::int64_t low;   // certified
+            std::int64_t high;  // not known
+        };
+        return binomial(std::numeric_limits<std::int64_t>::max(), k)
+            .and_then([&](const BigInt& choose) {
+                return choose < threshold ? make_error<Range>(MathError::overflow)
+                                          : Result<Range>{Range{.low = k - 1, .high = std::numeric_limits<std::int64_t>::max() - 1}};
+            })
+            .and_then([&](Range start) {
+                return try_while(start, [](const Range& r) { return r.low < r.high; }, [&](Range r) {
+                    const std::int64_t middle = r.high - (r.high - r.low) / 2;
+                    return binomial(middle, k).transform([&](const BigInt& choose) {
+                        return choose < threshold ? Range{.low = middle, .high = r.high} : Range{.low = r.low, .high = middle - 1};
+                    });
+                });
+            })
+            .transform([&](const Range& r) {
+                return RamseyLowerBound{.k = k, .largest_n = r.low, .threshold = std::move(threshold)};
+            });
+    });
 }
-
 }  // namespace nimblecas

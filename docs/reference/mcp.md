@@ -24,7 +24,7 @@ a line break. It calls `McpServer::handle` for each line.
 
 | Tool | Argument | Result |
 |---|---|---|
-| `search_functions` | `query` (one or more words), `limit` (1 to 100, default 15) | the functions whose name, module, signature or description contains every word, best first. `callable` says whether `evaluate` can call the function. |
+| `search_functions` | `query` (a question in words), `limit` (1 to 100, default 15) | the functions that answer it, best first, found by meaning as [`catalog`](catalog.md) describes; of overloads, one. `callable` says whether `evaluate` can call the function. |
 | `describe_function` | `name`: `function`, `module.function`, `Class::member` or a module | the signature, the description, the kinds of the arguments and the reference page. For a module name, everything that the module exports. |
 | `evaluate` | `text` | the value of an expression or a call, and whether it is exact (`exact`). A plot or diagram is also returned as a PNG image. |
 | `run_document` | `markdown` | the document run by [`execdoc`](execdoc.md) with the standard library, as HTML with inline SVG. |

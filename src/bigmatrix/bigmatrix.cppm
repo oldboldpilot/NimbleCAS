@@ -453,8 +453,8 @@ auto BigMatrix::rank() const -> std::int64_t {
             if (below.is_zero()) {
                 continue;
             }
-            // pivot is a found-nonzero entry, so this exact division never divides by zero.
-            const BigRational factor = below.divide(pivot).value();
+            // pivot is a found-nonzero entry, so the quotient always exists.
+            const BigRational factor = below.divide(pivot).value_or(BigRational{});
             for (std::size_t j = col; j < cols_; ++j) {
                 const BigRational prod = m[rank * cols_ + j].multiply(factor);  // infallible
                 m[r * cols_ + j] = m[r * cols_ + j].subtract(prod);             // infallible

@@ -18,16 +18,6 @@ public:
     }
 };
 
-}  // namespace
+const nimblecas::PluginRegistration registration{"sample.math", std::in_place_type<SampleMathPlugin>};
 
-extern "C" {
-#if defined(_WIN32)
-__declspec(dllexport)
-#else
-__attribute__((visibility("default")))
-#endif
-auto nimblecas_register_plugin(nimblecas::PluginRegistry& registry) -> int {
-    auto rc = registry.register_instance("sample.math", std::make_shared<SampleMathPlugin>());
-    return rc.has_value() ? 0 : 2;
-}
-}
+}  // namespace

@@ -27,39 +27,42 @@ using DeviceView = cuda::std::span<T>;
 // power of two, as tree_sum requires, and part of the documented shape of the reductions.
 inline constexpr int kThreads = 256;
 
-struct FreeDevice {
-    auto operator()(auto owned) const -> void { cudaFree(owned); }
-    static auto allocate(auto& address, std::size_t bytes) -> cudaError_t {
-        return cudaMalloc(&address, bytes);
-    }
-};
-// Page-locked host memory: its allocation reports failure by a status, where new would throw.
-struct FreeHost {
-    auto operator()(auto owned) const -> void { cudaFreeHost(owned); }
-    static auto allocate(auto& address, std::size_t bytes) -> cudaError_t {
-        return cudaMallocHost(&address, bytes);
-    }
-};
+// Owns an object that a runtime call will create; empty until then.
+template <typename T, typename Destroy>
+auto owner_of(Destroy& destroy) -> std::unique_ptr<T, Destroy&> {
+    return {std::shared_ptr<T>{}.get(), destroy};
+}
 
-template <typename T, typename Memory = FreeDevice>
+// Page-locked host memory reports a failure to allocate by a status, where new would throw.
+enum class Memory { device, host };
+
+template <typename T, Memory kMemory = Memory::device>
 class Buffer {
 public:
     // The elements are not initialized. An empty buffer still owns one element, because a
     // kernel argument needs a valid address.
     [[nodiscard]] auto allocate(std::size_t count) -> cudaError_t {
-        auto address = owned_.release();
-        const cudaError_t error =
-            Memory::allocate(address, cuda::std::max<std::size_t>(count, 1) * sizeof(T));
-        if (error == cudaSuccess) {
-            owned_.reset(address);
-            size_ = count;
+        const std::size_t bytes = cuda::std::max<std::size_t>(count, 1) * sizeof(T);
+        cudaError_t error = cudaSuccess;
+        if constexpr (kMemory == Memory::device) {
+            error = cudaMalloc(std::out_ptr(owned_), bytes);
+        } else {
+            error = cudaMallocHost(std::out_ptr(owned_), bytes);
         }
+        size_ = error == cudaSuccess ? count : 0;
         return error;
     }
     [[nodiscard]] auto view() const -> cuda::std::span<T> { return {owned_.get(), size_}; }
 
 private:
-    std::unique_ptr<T[], Memory> owned_;
+    static constexpr auto& kFree = [] -> auto& {
+        if constexpr (kMemory == Memory::device) {
+            return cudaFree;
+        } else {
+            return cudaFreeHost;
+        }
+    }();
+    std::unique_ptr<T[], decltype(kFree)> owned_ = owner_of<T[]>(kFree);
     std::size_t size_ = 0;
 };
 

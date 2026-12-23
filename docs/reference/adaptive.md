@@ -66,7 +66,7 @@ import nimblecas.adaptive;
 
 | Function | Meaning |
 | :--- | :--- |
-| `matched_filter(x, pattern)` | y[n] = sum_k template[k] x[n - m + 1 + k], for n from 0 to size(x) + m - 2. A copy of the pattern that starts at sample s peaks at n = s + m - 1. At most 2^26 products. |
+| `matched_filter(x, pattern)` | y[n] = sum_k template[k] x[n - m + 1 + k], for n from 0 to size(x) + m - 2. A copy of the pattern that starts at sample s peaks at n = s + m - 1. This is `correlation` of [`transforms`](transforms.md). |
 | `neyman_pearson(false_alarm, signal_energy, sigma)` | For a known signal of the given energy in white Gaussian noise of deviation `sigma`: the detector compares sum x[n] s[n] with the threshold. `false_alarm` is between 0 and 1 (exclusive). |
 | `energy_detector(false_alarm, samples, snr)` | For a white Gaussian signal of power `snr` times sigma^2: compares sum x[n]^2 / sigma^2 with the threshold, which follows a chi-square distribution with `samples` degrees of freedom. `samples` is at most 65536, and `false_alarm` is from 1e-300 to 1 (exclusive). |
 

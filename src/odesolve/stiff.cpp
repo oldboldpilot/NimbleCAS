@@ -19,6 +19,8 @@ using odesolve_detail::Segment;
 using odesolve_detail::Stepper;
 using odesolve_detail::Stiffness;
 using odesolve_detail::System;
+using odesolve_detail::Target;
+using odesolve_detail::Trial;
 using odesolve_detail::Vector;
 using Complex = std::complex<double>;
 
@@ -109,18 +111,9 @@ auto rank_of(Dense<double> a, Dense<double>& record, std::vector<std::size_t>& o
     return n;
 }
 
-}  // namespace
-
-auto odesolve_detail::initial_slope(System& system, double t, std::span<const double> y, double t_end)
-    -> Result<Vector> {
+// The slope of M y' = f at (t, y), where f is the value of the right-hand side.
+auto consistent_slope(System& system, double t, std::span<const double> y, const Vector& f, double t_end) -> Result<Vector> {
     const std::size_t n = system.n;
-    Vector f(n);
-    if (auto ok = system.rhs_at(t, y, f); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (system.options.mass.empty()) {
-        return f;
-    }
     const Mass mass(system);
     Dense<double> m(n, n);
     Dense<double> w(n, n);
@@ -140,53 +133,64 @@ auto odesolve_detail::initial_slope(System& system, double t, std::span<const do
         std::ranges::copy(m.row(order[i]), k.row(i).begin());
         slope[i] = f[order[i]];
     }
-    if (rank < n) {
-        const auto j = system.jacobian(t, y, f);
-        if (!j) {
-            return std::unexpected(j.error());
+    const auto algebraic_rows = [&](const Dense<double>& j, const Vector& ft) {
+        for (std::size_t i = rank; i < n; ++i) {
+            const auto row = w.row(i);
+            for (std::size_t r = 0; r < n; ++r) {
+                slope[i] -= row[r] * ft[r];
+                miss[i] -= row[r] * f[r];
+                for (std::size_t c = 0; c < n; ++c) {
+                    k[i, c] += row[r] * j[r, c];
+                }
+            }
+        }
+    };
+    const auto add_algebraic_rows = [&]() -> Result<void> {
+        if (rank == n) {
+            return {};
         }
         // No step is known yet: a small part of the interval, or of t where that is less.
         const double step = std::max(std::min(1e-5 * std::abs(t_end - t), std::sqrt(kRound) * std::max(std::abs(t), 1.0)),
                                      4.0 * kRound * std::abs(t));
-        const auto ft = system.time_derivative(t, y, f, std::copysign(step, t_end - t));
-        if (!ft) {
-            return std::unexpected(ft.error());
-        }
-        for (std::size_t i = rank; i < n; ++i) {
-            const auto row = w.row(i);
-            for (std::size_t r = 0; r < n; ++r) {
-                slope[i] -= row[r] * (*ft)[r];
-                miss[i] -= row[r] * f[r];
-                for (std::size_t c = 0; c < n; ++c) {
-                    k[i, c] += row[r] * (*j)[r, c];
+        return system.jacobian(t, y, f).and_then([&](const Dense<double>& j) {
+            return system.time_derivative(t, y, f, std::copysign(step, t_end - t)).transform([&](const Vector& ft) { algebraic_rows(j, ft); });
+        });
+    };
+    return add_algebraic_rows()
+        .and_then([&] {
+            // Each row scaled to 1, which makes the test of rank independent of the units of the equations.
+            for (std::size_t i = 0; i < n; ++i) {
+                const double size = std::ranges::max(k.row(i) | std::views::transform([](double v) { return std::abs(v); }));
+                if (size > 0.0) {
+                    std::ranges::for_each(k.row(i), [size](double& v) { v /= size; });
+                    slope[i] /= size;
+                    miss[i] /= size;
                 }
             }
-        }
-    }
-    // Each row scaled to 1, which makes the test of rank independent of the units of the equations.
-    for (std::size_t i = 0; i < n; ++i) {
-        const double size = std::ranges::max(k.row(i) | std::views::transform([](double v) { return std::abs(v); }));
-        if (size > 0.0) {
-            std::ranges::for_each(k.row(i), [size](double& v) { v /= size; });
-            slope[i] /= size;
-            miss[i] /= size;
-        }
-    }
-    Dense<double> unused(n, n);
-    std::vector<std::size_t> unused_order;
-    if (rank_of(k, unused, unused_order) < n) {
-        return make_error<Vector>(MathError::not_implemented);  // index above 1, or a singular pencil
-    }
-    const auto lu = Lu<double>::factor(k);
-    if (!lu) {
-        return make_error<Vector>(MathError::not_implemented);
-    }
-    lu->solve(miss);
-    if (!(system.error_norm(miss, y, y) <= 1.0)) {
-        return make_error<Vector>(MathError::domain_error);  // the initial values are not consistent
-    }
-    lu->solve(slope);
-    return slope;
+            Dense<double> unused(n, n);
+            std::vector<std::size_t> unused_order;
+            // Index above 1, or a singular pencil.
+            return rank_of(k, unused, unused_order) < n ? make_error<Lu<double>>(MathError::not_implemented)
+                                                        : Lu<double>::factor_or(k, MathError::not_implemented);
+        })
+        .and_then([&](const Lu<double>& lu) -> Result<Vector> {
+            lu.solve(miss);
+            if (!(system.error_norm(miss, y, y) <= 1.0)) {
+                return make_error<Vector>(MathError::domain_error);  // the initial values are not consistent
+            }
+            lu.solve(slope);
+            return std::move(slope);
+        });
+}
+
+}  // namespace
+
+auto odesolve_detail::initial_slope(System& system, double t, std::span<const double> y, double t_end)
+    -> Result<Vector> {
+    Vector f(system.n);
+    return system.rhs_at(t, y, f).and_then([&] {
+        return system.options.mass.empty() ? Result<Vector>{std::move(f)} : consistent_slope(system, t, y, f, t_end);
+    });
 }
 
 namespace {
@@ -206,24 +210,6 @@ auto stiff_first_step(System& system, double t, std::span<const double> y, std::
 auto newton_tolerance(const System& system) -> double {
     const double relative = std::max(system.options.relative, 100.0 * kRound);
     return std::max(10.0 * kRound / relative, std::min(0.03, std::sqrt(relative)));
-}
-
-// What the implicit methods share: the next step from t towards end, or the reason there is none.
-struct Target {
-    double t1;
-    double size;
-};
-auto target(const System& system, double t, double end, double h, bool broken) -> Result<Target> {
-    const double direction = end >= t ? 1.0 : -1.0;
-    const double size = system.limit(h);
-    if (size * 1.01 >= std::abs(end - t)) {
-        return Target{end, std::abs(end - t)};
-    }
-    if (auto ok = system.resolve(t, size); !ok) {
-        return make_error<Target>(broken ? MathError::undefined_value : ok.error());
-    }
-    const double t1 = t + direction * size;
-    return Target{t1, std::abs(t1 - t)};
 }
 
 // --- Radau IIA of order 5 ----------------------------------------------------
@@ -272,182 +258,33 @@ public:
         t_ = t;
         end_ = t_end;
         y_.assign(y.begin(), y.end());
-        const auto slope = odesolve_detail::initial_slope(system_, t, y, t_end);
-        if (!slope) {
-            return std::unexpected(slope.error());
-        }
         f_.assign(system_.n, 0.0);
-        if (auto ok = system_.rhs_at(t, y_, f_); !ok) {
-            return ok;
-        }
         previous_.reset();
         error_before_.reset();
         real_.reset();
         complex_.reset();
-        if (next_ && *next_ > 0.0) {
-            h_ = *next_;
-        } else {
-            const auto h = stiff_first_step(system_, t, y_, *slope, 3, t_end);
-            if (!h) {
-                return std::unexpected(h.error());
-            }
-            h_ = *h;
-        }
-        return refresh();
+        return odesolve_detail::initial_slope(system_, t, y, t_end)
+            .and_then([&](const Vector& slope) {
+                return system_.rhs_at(t, y_, f_).and_then([&] {
+                    return next_ && *next_ > 0.0 ? Result<double>{*next_} : stiff_first_step(system_, t, y_, slope, 3, t_end);
+                });
+            })
+            .transform(assign_to(h_))
+            .and_then([&] { return refresh(); });
     }
 
     [[nodiscard]] auto step() -> Result<Segment> override {
-        const std::size_t n = system_.n;
-        bool rejected = false;
-        bool broken = false;
-        while (true) {
-            if (auto ok = system_.attempt(); !ok) {
-                return std::unexpected(ok.error());
-            }
-            const auto next = target(system_, t_, end_, h_, broken);
-            if (!next) {
-                return std::unexpected(next.error());
-            }
-            const double h = next->t1 - t_;
-            if (next->size != factored_) {
-                real_.reset();
-                complex_.reset();
-            }
-            if (!real_ || !complex_) {
-                real_ = Lu<double>::factor(mass_.pencil(kMuReal / h, j_));
-                complex_ = Lu<Complex>::factor(mass_.pencil(kMuComplex / h, j_));
-                factored_ = next->size;
-                ++system_.statistics.factorizations;
-            }
-            Three z{Vector(n, 0.0), Vector(n, 0.0), Vector(n, 0.0)};
-            if (previous_) {
-                // The collocation polynomial of the last step, carried on.
-                for (std::size_t i = 0; i < 3; ++i) {
-                    const double s = 1.0 + kC.at(i) * h / (previous_->t1 - previous_->t0);
-                    odesolve_detail::evaluate(previous_->polynomial, s, z.at(i));
-                    std::ranges::transform(z.at(i), y_, z.at(i).begin(), std::minus{});
-                }
-            }
-            Solved solved;
-            if (real_ && complex_) {
-                const auto result = collocate(h, z);
-                if (!result) {
-                    return std::unexpected(result.error());
-                }
-                solved = *result;
-            }
-            if (!solved.converged) {
-                broken = !solved.finite;
-                if (!current_) {
-                    if (auto ok = refresh(); !ok) {
-                        return std::unexpected(ok.error());
-                    }
-                    continue;
-                }
-                ++system_.statistics.rejected;
-                h_ = 0.5 * next->size;
-                real_.reset();
-                continue;
-            }
-            Vector y1(n);
-            std::ranges::transform(y_, z[2], y1.begin(), std::plus{});
-            Vector ze(n, 0.0);
-            for (std::size_t i = 0; i < 3; ++i) {
-                const double w = kE.at(i) / h;
-                std::ranges::transform(ze, z.at(i), ze.begin(), [w](double a, double b) { return a + w * b; });
-            }
-            Vector carried(n, 0.0);
-            mass_.apply<double>(ze, 1.0, carried);
-            Vector error(n);
-            std::ranges::transform(f_, carried, error.begin(), std::plus{});
-            real_->solve(error);
-            double size = system_.error_norm(error, y_, y1);
-            const double safety = 0.9 * (2 * kRadauIterations + 1) / (2 * kRadauIterations + solved.iterations);
-            if (rejected && size > 1.0) {
-                Vector moved(n);
-                std::ranges::transform(y_, error, moved.begin(), std::plus{});
-                const auto finite = system_.rhs(t_, moved, error);
-                if (!finite) {
-                    return std::unexpected(finite.error());
-                }
-                if (*finite) {
-                    std::ranges::transform(error, carried, error.begin(), std::plus{});
-                    real_->solve(error);
-                    size = system_.error_norm(error, y_, y1);
-                }
-            }
-            if (!(size <= 1.0)) {
-                ++system_.statistics.rejected;
-                const double factor = std::isfinite(size) ? std::max(0.2, safety * predict(next->size, size)) : 0.2;
-                h_ = next->size * factor;
-                real_.reset();
-                rejected = true;
-                broken = !std::isfinite(size);
-                continue;
-            }
-            Vector f1(n);
-            const auto finite = system_.rhs(next->t1, y1, f1);
-            if (!finite) {
-                return std::unexpected(finite.error());
-            }
-            if (!*finite) {
-                ++system_.statistics.rejected;
-                h_ = 0.5 * next->size;
-                real_.reset();
-                rejected = broken = true;
-                continue;
-            }
-            Segment segment{.t0 = t_, .t1 = next->t1, .y1 = y1, .polynomial = Dense<double>(4, n)};
-            std::ranges::copy(y_, segment.polynomial.row(0).begin());
-            for (std::size_t k = 0; k < 3; ++k) {
-                auto row = segment.polynomial.row(k + 1);
-                for (std::size_t i = 0; i < 3; ++i) {
-                    const double p = kP.at(i).at(k);
-                    std::ranges::transform(row, z.at(i), row.begin(), [p](double a, double b) { return a + p * b; });
-                }
-            }
-            const bool stale = solved.iterations > 2 && solved.rate > 1e-3;
-            double factor = std::min(10.0, safety * predict(next->size, size));
-            if (rejected) {
-                factor = std::min(factor, 1.0);
-            }
-            if (!stale && factor >= 1.0 && factor < 1.2) {
-                factor = 1.0;  // keep the factorizations
-            } else {
-                real_.reset();
-            }
-            error_before_ = std::pair{next->size, std::max(size, 1e-10)};
-            h_ = next->size * factor;
-            if (next_) {
-                *next_ = h_;
-            }
-            if (stiffness_) {
-                double norm = 0.0;
-                for (std::size_t r = 0; r < n; ++r) {
-                    double sum = 0.0;
-                    for (double v : j_.row(r)) {
-                        sum += std::abs(v);
-                    }
-                    norm = std::max(norm, sum);
-                }
-                stiffness_->step_times_eigenvalue = next->size * norm;
-            }
-            t_ = next->t1;
-            y_ = y1;
-            f_ = f1;
-            previous_ = segment;
-            current_ = false;
-            if (stale) {
-                if (auto ok = refresh(); !ok) {
-                    return std::unexpected(ok.error());
-                }
-            }
-            ++system_.statistics.steps;
-            return segment;
-        }
+        Trial trial;
+        return odesolve_detail::until_found<Segment>([&] {
+            return system_.attempt()
+                .and_then([&] { return odesolve_detail::target(system_, t_, end_, h_, trial.broken); })
+                .and_then([&](const Target& next) { return try_step(next, trial); });
+        });
     }
 
 private:
+    using Accepted = std::optional<Segment>;
+
     struct Solved {
         bool converged = false;
         bool finite = true;
@@ -455,15 +292,156 @@ private:
         double rate = 0.0;
     };
 
-    [[nodiscard]] auto refresh() -> Result<void> {
-        auto j = system_.jacobian(t_, y_, f_);
-        if (!j) {
-            return std::unexpected(j.error());
+    // The step to next.t1, or nothing when it is rejected; h_ is then the length to try next.
+    [[nodiscard]] auto try_step(const Target& next, Trial& trial) -> Result<Accepted> {
+        const std::size_t n = system_.n;
+        const double h = next.t1 - t_;
+        if (next.size != factored_) {
+            real_.reset();
+            complex_.reset();
         }
-        j_ = std::move(*j);
-        current_ = true;
+        if (!real_ || !complex_) {
+            real_ = Lu<double>::factor(mass_.pencil(kMuReal / h, j_));
+            complex_ = Lu<Complex>::factor(mass_.pencil(kMuComplex / h, j_));
+            factored_ = next.size;
+            ++system_.statistics.factorizations;
+        }
+        Three z{Vector(n, 0.0), Vector(n, 0.0), Vector(n, 0.0)};
+        if (previous_) {
+            // The collocation polynomial of the last step, carried on.
+            for (std::size_t i = 0; i < 3; ++i) {
+                const double s = 1.0 + kC.at(i) * h / (previous_->t1 - previous_->t0);
+                odesolve_detail::evaluate(previous_->polynomial, s, z.at(i));
+                std::ranges::transform(z.at(i), y_, z.at(i).begin(), std::minus{});
+            }
+        }
+        return (real_ && complex_ ? collocate(h, z) : Result<Solved>{Solved{}}).and_then([&](const Solved& solved) {
+            return solved.converged ? judge(next, z, solved, trial) : not_solved(next, solved, trial);
+        });
+    }
+
+    // Newton's iteration failed: again with a new Jacobian, or if it was new with half the step.
+    [[nodiscard]] auto not_solved(const Target& next, const Solved& solved, Trial& trial) -> Result<Accepted> {
+        trial.broken = !solved.finite;
+        if (!current_) {
+            return refresh().transform([] { return Accepted{}; });
+        }
+        ++system_.statistics.rejected;
+        h_ = 0.5 * next.size;
         real_.reset();
-        return {};
+        return std::nullopt;
+    }
+
+    // Accepts the stages z for the size of the error, or not.
+    [[nodiscard]] auto judge(const Target& next, const Three& z, const Solved& solved, Trial& trial) -> Result<Accepted> {
+        const std::size_t n = system_.n;
+        const double h = next.t1 - t_;
+        Vector y1(n);
+        std::ranges::transform(y_, z[2], y1.begin(), std::plus{});
+        Vector ze(n, 0.0);
+        for (std::size_t i = 0; i < 3; ++i) {
+            const double w = kE.at(i) / h;
+            std::ranges::transform(ze, z.at(i), ze.begin(), [w](double a, double b) { return a + w * b; });
+        }
+        Vector carried(n, 0.0);
+        mass_.apply<double>(ze, 1.0, carried);
+        Vector error(n);
+        std::ranges::transform(f_, carried, error.begin(), std::plus{});
+        real_->solve(error);
+        const double first_size = system_.error_norm(error, y_, y1);
+        const double safety = 0.9 * (2 * kRadauIterations + 1) / (2 * kRadauIterations + solved.iterations);
+        // After a rejection the error is estimated again from the moved state.
+        const auto second_size = [&] {
+            Vector moved(n);
+            std::ranges::transform(y_, error, moved.begin(), std::plus{});
+            return system_.rhs(t_, moved, error).transform([&](bool finite) {
+                if (!finite) {
+                    return first_size;
+                }
+                std::ranges::transform(error, carried, error.begin(), std::plus{});
+                real_->solve(error);
+                return system_.error_norm(error, y_, y1);
+            });
+        };
+        return (trial.rejected && first_size > 1.0 ? second_size() : Result<double>{first_size}).and_then([&](double size) -> Result<Accepted> {
+            if (!(size <= 1.0)) {
+                ++system_.statistics.rejected;
+                const double factor = std::isfinite(size) ? std::max(0.2, safety * predict(next.size, size)) : 0.2;
+                h_ = next.size * factor;
+                real_.reset();
+                trial.rejected = true;
+                trial.broken = !std::isfinite(size);
+                return std::nullopt;
+            }
+            Vector f1(n);
+            return system_.rhs(next.t1, y1, f1).and_then([&](bool finite) -> Result<Accepted> {
+                if (!finite) {
+                    ++system_.statistics.rejected;
+                    h_ = 0.5 * next.size;
+                    real_.reset();
+                    trial.rejected = trial.broken = true;
+                    return std::nullopt;
+                }
+                const bool stale = solved.iterations > 2 && solved.rate > 1e-3;
+                double factor = std::min(10.0, safety * predict(next.size, size));
+                if (trial.rejected) {
+                    factor = std::min(factor, 1.0);
+                }
+                if (!stale && factor >= 1.0 && factor < 1.2) {
+                    factor = 1.0;  // keep the factorizations
+                } else {
+                    real_.reset();
+                }
+                error_before_ = std::pair{next.size, std::max(size, 1e-10)};
+                h_ = next.size * factor;
+                return accept(next, z, std::move(y1), std::move(f1), stale);
+            });
+        });
+    }
+
+    [[nodiscard]] auto accept(const Target& next, const Three& z, Vector y1, Vector f1, bool stale) -> Result<Accepted> {
+        const std::size_t n = system_.n;
+        Segment segment{.t0 = t_, .t1 = next.t1, .y1 = std::move(y1), .polynomial = Dense<double>(4, n)};
+        std::ranges::copy(y_, segment.polynomial.row(0).begin());
+        for (std::size_t k = 0; k < 3; ++k) {
+            const std::size_t power = k + 1;
+            auto row = segment.polynomial.row(power);
+            for (std::size_t i = 0; i < 3; ++i) {
+                const double p = kP.at(i).at(k);
+                std::ranges::transform(row, z.at(i), row.begin(), [p](double a, double b) { return a + p * b; });
+            }
+        }
+        if (next_) {
+            *next_ = h_;
+        }
+        if (stiffness_) {
+            double norm = 0.0;
+            for (std::size_t r = 0; r < n; ++r) {
+                double sum = 0.0;
+                for (double v : j_.row(r)) {
+                    sum += std::abs(v);
+                }
+                norm = std::max(norm, sum);
+            }
+            stiffness_->step_times_eigenvalue = next.size * norm;
+        }
+        t_ = next.t1;
+        y_ = segment.y1;
+        f_ = std::move(f1);
+        previous_ = segment;
+        current_ = false;
+        return (stale ? refresh() : Result<void>{}).transform([&] {
+            ++system_.statistics.steps;
+            return Accepted{std::move(segment)};
+        });
+    }
+
+    [[nodiscard]] auto refresh() -> Result<void> {
+        return system_.jacobian(t_, y_, f_).transform([&](Dense<double> j) {
+            j_ = std::move(j);
+            current_ = true;
+            real_.reset();
+        });
     }
 
     [[nodiscard]] auto predict(double h, double error) const -> double {
@@ -475,6 +453,16 @@ private:
         return std::min(1.0, multiplier) * std::pow(error, -0.25);
     }
 
+    // f at the three stages; false when a stage or a value is not finite.
+    [[nodiscard]] auto stage_slopes(double h, const Three& z, Three& f) -> Result<bool> {
+        Vector moved(system_.n);
+        return try_find_first(std::views::iota(0UZ, 3UZ), [&](std::size_t i) {
+            std::ranges::transform(y_, z.at(i), moved.begin(), std::plus{});
+            return (odesolve_detail::all_finite(moved) ? system_.rhs(t_ + kC.at(i) * h, moved, f.at(i)) : Result<bool>{false})
+                .transform([](bool finite) { return finite ? std::nullopt : std::optional{false}; });
+        }).transform([](const std::optional<bool>& failed) { return !failed; });
+    }
+
     // Simplified Newton for the three stages.
     [[nodiscard]] auto collocate(double h, Three& z) -> Result<Solved> {
         const std::size_t n = system_.n;
@@ -483,26 +471,8 @@ private:
         const Complex complex_shift = kMuComplex / h;
         Three w = combine(kTi, z);
         Three f{Vector(n), Vector(n), Vector(n)};
-        std::optional<double> before;
-        Solved out;
-        Vector moved(n);
-        for (int k = 0; k < kRadauIterations; ++k) {
-            out.iterations = k + 1;
-            for (std::size_t i = 0; i < 3; ++i) {
-                std::ranges::transform(y_, z.at(i), moved.begin(), std::plus{});
-                if (!odesolve_detail::all_finite(moved)) {
-                    out.finite = false;
-                    return out;
-                }
-                const auto finite = system_.rhs(t_ + kC.at(i) * h, moved, f.at(i));
-                if (!finite) {
-                    return std::unexpected(finite.error());
-                }
-                if (!*finite) {
-                    out.finite = false;
-                    return out;
-                }
-            }
+        // The correction of w for the slopes f.
+        const auto correction = [&] {
             const Three g = combine(kTi, f);
             Vector real = g[0];
             mass_.apply<double>(w[0], -real_shift, real);
@@ -515,11 +485,25 @@ private:
             mass_.apply<Complex>(other, -complex_shift, pair);
             real_->solve(real);
             complex_->solve(pair);
-            Three dw{real, Vector(n), Vector(n)};
+            Three dw{std::move(real), Vector(n), Vector(n)};
             for (std::size_t i = 0; i < n; ++i) {
                 dw[1][i] = pair[i].real();
                 dw[2][i] = pair[i].imag();
             }
+            return dw;
+        };
+        struct Newton {
+            Solved out;
+            std::optional<double> before = std::nullopt;
+            bool done = false;
+        };
+        const auto finished = [](Newton x) {
+            x.done = true;
+            return x;
+        };
+        const auto improve = [&](Newton x) {
+            const int k = x.out.iterations++;
+            const Three dw = correction();
             double sum = 0.0;
             for (const Vector& d : dw) {
                 const double e = system_.error_norm(d, y_, y_);
@@ -528,27 +512,33 @@ private:
             const double norm = std::sqrt(sum / 3.0);
             // A correction this small is rounding, and its rate of decrease means nothing.
             const bool negligible = norm <= 1e-2 * tolerance;
-            std::optional<double> rate;
-            if (before) {
-                rate = norm / *before;
-                out.rate = negligible ? 0.0 : *rate;
+            const std::optional<double> rate = x.before.transform([norm](double before) { return norm / before; });
+            if (rate) {
+                x.out.rate = negligible ? 0.0 : *rate;
             }
             if (!std::isfinite(norm) ||
                 (!negligible && rate && (*rate >= 1.0 ||
                           std::pow(*rate, kRadauIterations - k) / (1.0 - *rate) * norm > tolerance))) {
-                return out;
+                return finished(x);
             }
             for (std::size_t i = 0; i < 3; ++i) {
                 std::ranges::transform(w.at(i), dw.at(i), w.at(i).begin(), std::plus{});
             }
             z = combine(kT, w);
-            if (negligible || (rate && *rate / (1.0 - *rate) * norm < tolerance)) {
-                out.converged = true;
-                return out;
-            }
-            before = norm;
-        }
-        return out;
+            x.before = norm;
+            x.out.converged = negligible || (rate && *rate / (1.0 - *rate) * norm < tolerance);
+            return x.out.converged ? finished(x) : x;
+        };
+        return try_while(Newton{}, [](const Newton& x) { return !x.done && x.out.iterations < kRadauIterations; }, [&](Newton x) {
+            return stage_slopes(h, z, f).transform([&](bool finite) {
+                if (!finite) {
+                    ++x.out.iterations;
+                    x.out.finite = false;
+                    return finished(x);
+                }
+                return improve(x);
+            });
+        }).transform([](const Newton& x) { return x.out; });
     }
 
     System& system_;
@@ -607,135 +597,38 @@ public:
         const std::size_t n = system_.n;
         t_ = t;
         end_ = t_end;
-        const auto slope = odesolve_detail::initial_slope(system_, t, y, t_end);
-        if (!slope) {
-            return std::unexpected(slope.error());
-        }
-        const auto h = stiff_first_step(system_, t, y, *slope, 1, t_end);
-        if (!h) {
-            return std::unexpected(h.error());
-        }
-        h_ = *h;
-        d_ = Dense<double>(kMaxOrder + 3, n);
-        std::ranges::copy(y, d_.row(0).begin());
-        const double step = std::copysign(h_, t_end - t);
-        std::ranges::transform(*slope, d_.row(1).begin(), [step](double v) { return v * step; });
         order_ = 1;
         equal_ = 0;
         lu_.reset();
         Vector f(n);
-        if (auto ok = system_.rhs_at(t, y, f); !ok) {
-            return ok;
-        }
-        auto j = system_.jacobian(t, y, f);
-        if (!j) {
-            return std::unexpected(j.error());
-        }
-        j_ = std::move(*j);
-        return {};
+        return odesolve_detail::initial_slope(system_, t, y, t_end)
+            .and_then([&](const Vector& slope) {
+                return stiff_first_step(system_, t, y, slope, 1, t_end).transform([&](double h) {
+                    h_ = h;
+                    d_ = Dense<double>(kMaxOrder + 3, n);
+                    std::ranges::copy(y, d_.row(0).begin());
+                    const double step = std::copysign(h_, t_end - t);
+                    std::ranges::transform(slope, d_.row(1).begin(), [step](double v) { return v * step; });
+                });
+            })
+            .and_then([&] { return system_.rhs_at(t, y, f); })
+            .and_then([&] { return system_.jacobian(t, y, f); })
+            .transform(assign_to(j_));
     }
 
     [[nodiscard]] auto step() -> Result<Segment> override {
-        const std::size_t n = system_.n;
-        bool current = false;
-        bool broken = false;
-        while (true) {
-            if (auto ok = system_.attempt(); !ok) {
-                return std::unexpected(ok.error());
-            }
-            const auto next = target(system_, t_, end_, h_, broken);
-            if (!next) {
-                return std::unexpected(next.error());
-            }
-            if (next->size != h_) {
-                rescale(next->size / h_);
-                h_ = next->size;
-            }
-            const double h = next->t1 - t_;
-            Vector predicted(n, 0.0);
-            Vector psi(n, 0.0);
-            for (std::size_t k = 0; k <= order_; ++k) {
-                const double w = kGamma.at(k) / alpha(order_);
-                for (std::size_t i = 0; i < n; ++i) {
-                    predicted[i] += d_[k, i];
-                    psi[i] += w * d_[k, i];
-                }
-            }
-            const double c = h / alpha(order_);
-            if (!lu_) {
-                lu_ = Lu<double>::factor(mass_.pencil(1.0, j_, c));
-                factored_ = c;
-                ++system_.statistics.factorizations;
-            } else if (factored_ != c) {
-                lu_ = Lu<double>::factor(mass_.pencil(1.0, j_, c));
-                factored_ = c;
-                ++system_.statistics.factorizations;
-            }
-            Solved solved;
-            if (lu_) {
-                const auto result = correct(next->t1, predicted, psi, c);
-                if (!result) {
-                    return std::unexpected(result.error());
-                }
-                solved = *result;
-            }
-            if (!solved.converged) {
-                broken = !solved.finite;
-                if (!current) {
-                    Vector f(n);
-                    const auto finite = system_.rhs(next->t1, predicted, f);
-                    if (!finite) {
-                        return std::unexpected(finite.error());
-                    }
-                    if (*finite) {
-                        auto j = system_.jacobian(next->t1, predicted, f);
-                        if (!j && j.error() != MathError::undefined_value) {
-                            return std::unexpected(j.error());
-                        }
-                        if (j) {
-                            j_ = std::move(*j);
-                            lu_.reset();
-                            current = true;
-                            continue;
-                        }
-                    }
-                }
-                ++system_.statistics.rejected;
-                rescale(0.5);
-                h_ *= 0.5;
-                continue;
-            }
-            const double safety = 0.9 * (2 * kBdfIterations + 1) / (2 * kBdfIterations + solved.iterations);
-            const double size = norm_of(error_constant(order_), solved.correction, solved.y);
-            if (!(size <= 1.0)) {
-                ++system_.statistics.rejected;
-                const double factor =
-                    std::max(0.2, safety * std::pow(size, -1.0 / static_cast<double>(order_ + 1)));
-                rescale(factor);
-                h_ *= factor;
-                continue;
-            }
-            // The differences of the accepted point.
-            const std::size_t first = order_ + 1;
-            const std::size_t second = order_ + 2;
-            std::ranges::transform(solved.correction, d_.row(first), d_.row(second).begin(), std::minus{});
-            std::ranges::copy(solved.correction, d_.row(first).begin());
-            for (std::size_t k = order_ + 1; k-- > 0;) {
-                std::ranges::transform(d_.row(k), d_.row(k + 1), d_.row(k).begin(), std::plus{});
-            }
-            Segment segment{.t0 = t_, .t1 = next->t1, .y1 = Vector(d_.row(0).begin(), d_.row(0).end()),
-                            .polynomial = output()};
-            t_ = next->t1;
-            ++equal_;
-            ++system_.statistics.steps;
-            if (equal_ >= order_ + 1) {
-                choose_order(segment.y1, size, safety);
-            }
-            return segment;
-        }
+        Trial trial;
+        bool current = false;  // j_ belongs to a prediction of this step
+        return odesolve_detail::until_found<Segment>([&] {
+            return system_.attempt()
+                .and_then([&] { return odesolve_detail::target(system_, t_, end_, h_, trial.broken); })
+                .and_then([&](const Target& next) { return try_step(next, trial, current); });
+        });
     }
 
 private:
+    using Accepted = std::optional<Segment>;
+
     struct Solved {
         bool converged = false;
         bool finite = true;
@@ -743,6 +636,94 @@ private:
         Vector y;
         Vector correction;  // y - predicted
     };
+
+    // The step to next.t1, or nothing when it is rejected; h_ is then the length to try next.
+    [[nodiscard]] auto try_step(const Target& next, Trial& trial, bool& current) -> Result<Accepted> {
+        const std::size_t n = system_.n;
+        if (next.size != h_) {
+            rescale(next.size / h_);
+            h_ = next.size;
+        }
+        const double h = next.t1 - t_;
+        Vector predicted(n, 0.0);
+        Vector psi(n, 0.0);
+        for (std::size_t k = 0; k <= order_; ++k) {
+            const double w = kGamma.at(k) / alpha(order_);
+            for (std::size_t i = 0; i < n; ++i) {
+                predicted[i] += d_[k, i];
+                psi[i] += w * d_[k, i];
+            }
+        }
+        const double c = h / alpha(order_);
+        if (!lu_ || factored_ != c) {
+            lu_ = Lu<double>::factor(mass_.pencil(1.0, j_, c));
+            factored_ = c;
+            ++system_.statistics.factorizations;
+        }
+        return (lu_ ? correct(next.t1, predicted, psi, c) : Result<Solved>{Solved{}}).and_then([&](const Solved& solved) {
+            if (solved.converged) {
+                return Result<Accepted>{judge(next, solved)};
+            }
+            trial.broken = !solved.finite;
+            return (current ? Result<bool>{false} : renewed(next.t1, predicted)).transform([&](bool with_new) {
+                current = current || with_new;
+                if (!with_new) {
+                    ++system_.statistics.rejected;
+                    rescale(0.5);
+                    h_ *= 0.5;
+                }
+                return Accepted{};
+            });
+        });
+    }
+
+    // Takes the Jacobian at the prediction, if there is one: whether it did.
+    [[nodiscard]] auto renewed(double t, const Vector& predicted) -> Result<bool> {
+        Vector f(system_.n);
+        return system_.rhs(t, predicted, f).and_then([&](bool finite) -> Result<bool> {
+            if (!finite) {
+                return false;
+            }
+            return system_.jacobian(t, predicted, f)
+                .transform([&](Dense<double> j) {
+                    j_ = std::move(j);
+                    lu_.reset();
+                    return true;
+                })
+                .or_else([](MathError why) { return why == MathError::undefined_value ? Result<bool>{false} : make_error<bool>(why); });
+        });
+    }
+
+    // Accepts the solution for the size of the error, or not.
+    [[nodiscard]] auto judge(const Target& next, const Solved& solved) -> Accepted {
+        const double safety = 0.9 * (2 * kBdfIterations + 1) / (2 * kBdfIterations + solved.iterations);
+        const double size = norm_of(error_constant(order_), solved.correction, solved.y);
+        if (!(size <= 1.0)) {
+            ++system_.statistics.rejected;
+            const double factor =
+                std::max(0.2, safety * std::pow(size, -1.0 / static_cast<double>(order_ + 1)));
+            rescale(factor);
+            h_ *= factor;
+            return std::nullopt;
+        }
+        // The differences of the accepted point.
+        const std::size_t first = order_ + 1;
+        const std::size_t second = order_ + 2;
+        std::ranges::transform(solved.correction, d_.row(first), d_.row(second).begin(), std::minus{});
+        std::ranges::copy(solved.correction, d_.row(first).begin());
+        for (std::size_t k = order_ + 1; k-- > 0;) {
+            std::ranges::transform(d_.row(k), d_.row(k + 1), d_.row(k).begin(), std::plus{});
+        }
+        Segment segment{.t0 = t_, .t1 = next.t1, .y1 = Vector(d_.row(0).begin(), d_.row(0).end()),
+                        .polynomial = output()};
+        t_ = next.t1;
+        ++equal_;
+        ++system_.statistics.steps;
+        if (equal_ >= order_ + 1) {
+            choose_order(segment.y1, size, safety);
+        }
+        return segment;
+    }
 
     [[nodiscard]] auto norm_of(double scale, std::span<const double> v, std::span<const double> y) const
         -> double {
@@ -757,18 +738,13 @@ private:
         const std::size_t n = system_.n;
         const double tolerance = newton_tolerance(system_);
         Solved out{.y = predicted, .correction = Vector(n, 0.0)};
-        std::optional<double> before;
         Vector f(n);
-        for (int k = 0; k < kBdfIterations; ++k) {
-            out.iterations = k + 1;
-            const auto finite = system_.rhs(t, out.y, f);
-            if (!finite) {
-                return std::unexpected(finite.error());
-            }
-            if (!*finite) {
-                out.finite = false;
-                return out;
-            }
+        struct Newton {
+            int k = 0;
+            std::optional<double> before = std::nullopt;
+            bool done = false;
+        };
+        const auto improve = [&](const Newton& x) {
             Vector dy(n);
             std::ranges::transform(f, dy.begin(), [c](double v) { return c * v; });
             Vector sum(n);
@@ -777,24 +753,24 @@ private:
             lu_->solve(dy);
             const double norm = system_.error_norm(dy, predicted, predicted);
             const bool negligible = norm <= 1e-2 * tolerance;
-            std::optional<double> rate;
-            if (before) {
-                rate = norm / *before;
-            }
+            const std::optional<double> rate = x.before.transform([norm](double before) { return norm / before; });
             if (!std::isfinite(norm) ||
                 (!negligible && rate && (*rate >= 1.0 ||
-                          std::pow(*rate, kBdfIterations - k) / (1.0 - *rate) * norm > tolerance))) {
-                return out;
+                          std::pow(*rate, kBdfIterations - x.k) / (1.0 - *rate) * norm > tolerance))) {
+                return Newton{x.k + 1, norm, true};
             }
             std::ranges::transform(out.y, dy, out.y.begin(), std::plus{});
             std::ranges::transform(out.correction, dy, out.correction.begin(), std::plus{});
-            if (negligible || (rate && *rate / (1.0 - *rate) * norm < tolerance)) {
-                out.converged = true;
-                return out;
-            }
-            before = norm;
-        }
-        return out;
+            out.converged = negligible || (rate && *rate / (1.0 - *rate) * norm < tolerance);
+            return Newton{x.k + 1, norm, out.converged};
+        };
+        return try_while(Newton{}, [](const Newton& x) { return !x.done && x.k < kBdfIterations; }, [&](const Newton& x) {
+            out.iterations = x.k + 1;
+            return system_.rhs(t, out.y, f).transform([&](bool finite) {
+                out.finite = finite;
+                return finite ? improve(x) : Newton{x.k + 1, x.before, true};
+            });
+        }).transform([&](const Newton&) { return std::move(out); });
     }
 
     // The differences for a step `factor` times as long: D <- (R(factor) R(1))^T D.
@@ -915,131 +891,140 @@ public:
         t_ = t;
         end_ = t_end;
         y_.assign(y.begin(), y.end());
-        const auto slope = odesolve_detail::initial_slope(system_, t, y, t_end);
-        if (!slope) {
-            return std::unexpected(slope.error());
-        }
-        const auto h = stiff_first_step(system_, t, y_, *slope, 3, t_end);
-        if (!h) {
-            return std::unexpected(h.error());
-        }
-        h_ = *h;
-        return {};
+        return odesolve_detail::initial_slope(system_, t, y, t_end)
+            .and_then([&](const Vector& slope) { return stiff_first_step(system_, t, y_, slope, 3, t_end); })
+            .transform(assign_to(h_));
     }
 
     [[nodiscard]] auto step() -> Result<Segment> override {
-        const std::size_t n = system_.n;
-        Vector f0(n);
-        if (auto ok = system_.rhs_at(t_, y_, f0); !ok) {
-            return std::unexpected(ok.error());
-        }
-        const auto j = system_.jacobian(t_, y_, f0);
-        if (!j) {
-            return std::unexpected(j.error());
-        }
-        // f may vary as fast as the step h, whatever the size of t. The derivative is taken over
-        // 1e-4 h, and again when h has shrunk to less than a tenth of what it was taken for.
-        Vector ft;
-        double taken_for = std::numeric_limits<double>::infinity();
-        bool rejected = false;
-        bool broken = false;
-        while (true) {
-            if (auto ok = system_.attempt(); !ok) {
-                return std::unexpected(ok.error());
-            }
-            const auto next = target(system_, t_, end_, h_, broken);
-            if (!next) {
-                return std::unexpected(next.error());
-            }
-            const double h = next->t1 - t_;
-            if (std::abs(h) < 0.1 * taken_for) {
-                const double step = std::max(1e-4 * std::abs(h), 2.0 * kRound * std::abs(t_));
-                auto slope = system_.time_derivative(t_, y_, f0, std::copysign(step, h));
-                if (!slope) {
-                    return std::unexpected(slope.error());
-                }
-                ft = std::move(*slope);
-                taken_for = std::abs(h);
-            }
-            const auto lu = Lu<double>::factor(mass_.pencil(1.0 / (h * kRodasGamma), *j));
-            ++system_.statistics.factorizations;
-            std::array<Vector, 6> k;
-            bool finite = lu.has_value();
-            Vector y1 = y_;
-            for (std::size_t i = 0; i < 6 && finite; ++i) {
-                Vector argument = y_;
-                Vector coupled(n, 0.0);
-                for (std::size_t m = 0; m < std::min<std::size_t>(i, 5); ++m) {
-                    const double a = kRodasA.at(i).at(m);
-                    const double c = kRodasCoupling.at(i).at(m) / h;
-                    for (std::size_t r = 0; r < n; ++r) {
-                        argument[r] += a * k.at(m)[r];
-                        coupled[r] += c * k.at(m)[r];
-                    }
-                }
-                Vector value = f0;
-                if (i > 0) {
-                    const double at = kRodasC.at(i) == 1.0 ? next->t1 : t_ + kRodasC.at(i) * h;
-                    const auto ok = system_.rhs(at, argument, value);
-                    if (!ok) {
-                        return std::unexpected(ok.error());
-                    }
-                    finite = *ok;
-                }
-                const double d = h * kRodasD.at(i);
-                std::ranges::transform(value, ft, value.begin(),
-                                       [d](double v, double slope) { return v + d * slope; });
-                mass_.apply<double>(coupled, 1.0, value);
-                if (finite) {
-                    lu->solve(value);
-                }
-                k.at(i) = std::move(value);
-            }
-            double size = std::numeric_limits<double>::infinity();
-            if (finite) {
-                for (std::size_t i = 0; i < 6; ++i) {
-                    const double m = kRodasM.at(i);
-                    std::ranges::transform(y1, k.at(i), y1.begin(), [m](double v, double x) { return v + m * x; });
-                }
-                finite = odesolve_detail::all_finite(y1);
-                size = system_.error_norm(k[5], y_, y1);
-            }
-            if (!finite || !std::isfinite(size)) {
-                ++system_.statistics.rejected;
-                h_ = 0.25 * next->size;
-                rejected = broken = true;
-                continue;
-            }
-            const double factor = size == 0.0 ? 6.0 : std::clamp(0.9 * std::pow(size, -0.25), 0.2, 6.0);
-            if (size > 1.0) {
-                ++system_.statistics.rejected;
-                h_ = next->size * factor;
-                rejected = true;
-                broken = false;
-                continue;
-            }
-            Segment segment{.t0 = t_, .t1 = next->t1, .y1 = y1, .polynomial = Dense<double>(4, n)};
-            for (std::size_t r = 0; r < n; ++r) {
-                double third = 0.0;
-                double fourth = 0.0;
-                for (std::size_t i = 0; i < 5; ++i) {
-                    third += kRodasDense[0].at(i) * k.at(i)[r];
-                    fourth += kRodasDense[1].at(i) * k.at(i)[r];
-                }
-                segment.polynomial[0, r] = y_[r];
-                segment.polynomial[1, r] = y1[r] - y_[r] + third;
-                segment.polynomial[2, r] = fourth - third;
-                segment.polynomial[3, r] = -fourth;
-            }
-            h_ = next->size * (rejected ? std::min(factor, 1.0) : factor);
-            t_ = next->t1;
-            y_ = y1;
-            ++system_.statistics.steps;
-            return segment;
-        }
+        Start start{.f = Vector(system_.n)};
+        Trial trial;
+        return system_.rhs_at(t_, y_, start.f)
+            .and_then([&] { return system_.jacobian(t_, y_, start.f); })
+            .transform(assign_to(start.j))
+            .and_then([&] {
+                return odesolve_detail::until_found<Segment>([&] {
+                    return system_.attempt()
+                        .and_then([&] { return odesolve_detail::target(system_, t_, end_, h_, trial.broken); })
+                        .and_then([&](const Target& next) {
+                            return differentiate_time(next.t1 - t_, start).and_then([&] { return try_step(next, start, trial); });
+                        });
+                });
+            });
     }
 
 private:
+    using Stages = std::array<Vector, 6>;
+
+    // f and its derivatives at the start of the step.
+    struct Start {
+        Vector f;
+        Dense<double> j = {};
+        Vector ft = {};
+        double taken_for = std::numeric_limits<double>::infinity();  // the step for which ft was taken
+    };
+
+    // f may vary as fast as the step h, whatever the size of t. The derivative is taken over
+    // 1e-4 h, and again when h has shrunk to less than a tenth of what it was taken for.
+    [[nodiscard]] auto differentiate_time(double h, Start& start) -> Result<void> {
+        if (!(std::abs(h) < 0.1 * start.taken_for)) {
+            return {};
+        }
+        const double step = std::max(1e-4 * std::abs(h), 2.0 * kRound * std::abs(t_));
+        return system_.time_derivative(t_, y_, start.f, std::copysign(step, h)).transform([&](Vector slope) {
+            start.ft = std::move(slope);
+            start.taken_for = std::abs(h);
+        });
+    }
+
+    // The step to next.t1, or nothing when it is rejected; h_ is then the length to try next.
+    [[nodiscard]] auto try_step(const Target& next, const Start& start, Trial& trial) -> Result<std::optional<Segment>> {
+        const double h = next.t1 - t_;
+        const auto lu = Lu<double>::factor(mass_.pencil(1.0 / (h * kRodasGamma), start.j));
+        ++system_.statistics.factorizations;
+        Stages k;
+        return (lu ? stages(*lu, next, start, k) : Result<bool>{false}).transform([&](bool finite) { return judge(next, finite, k, trial); });
+    }
+
+    // The six stages; false when a value of f is not finite.
+    [[nodiscard]] auto stages(const Lu<double>& lu, const Target& next, const Start& start, Stages& k) -> Result<bool> {
+        const std::size_t n = system_.n;
+        const double h = next.t1 - t_;
+        return try_find_first(std::views::iota(0UZ, 6UZ), [&](std::size_t i) {
+            Vector argument = y_;
+            Vector coupled(n, 0.0);
+            for (std::size_t m = 0; m < std::min<std::size_t>(i, 5); ++m) {
+                const double a = kRodasA.at(i).at(m);
+                const double c = kRodasCoupling.at(i).at(m) / h;
+                for (std::size_t r = 0; r < n; ++r) {
+                    argument[r] += a * k.at(m)[r];
+                    coupled[r] += c * k.at(m)[r];
+                }
+            }
+            Vector value = start.f;
+            const double at = kRodasC.at(i) == 1.0 ? next.t1 : t_ + kRodasC.at(i) * h;
+            return (i > 0 ? system_.rhs(at, argument, value) : Result<bool>{true}).transform([&](bool finite) {
+                if (!finite) {
+                    return std::optional{false};
+                }
+                const double d = h * kRodasD.at(i);
+                std::ranges::transform(value, start.ft, value.begin(),
+                                       [d](double v, double slope) { return v + d * slope; });
+                mass_.apply<double>(coupled, 1.0, value);
+                lu.solve(value);
+                k.at(i) = std::move(value);
+                return std::optional<bool>{};
+            });
+        }).transform([](const std::optional<bool>& failed) { return !failed; });
+    }
+
+    // Accepts the stages for the size of the error, or not.
+    [[nodiscard]] auto judge(const Target& next, bool finite, const Stages& k, Trial& trial) -> std::optional<Segment> {
+        const std::size_t n = system_.n;
+        Vector y1 = y_;
+        double size = std::numeric_limits<double>::infinity();
+        if (finite) {
+            for (std::size_t i = 0; i < 6; ++i) {
+                const double m = kRodasM.at(i);
+                std::ranges::transform(y1, k.at(i), y1.begin(), [m](double v, double x) { return v + m * x; });
+            }
+            finite = odesolve_detail::all_finite(y1);
+            size = system_.error_norm(k[5], y_, y1);
+        }
+        if (!finite || !std::isfinite(size)) {
+            ++system_.statistics.rejected;
+            h_ = 0.25 * next.size;
+            trial.rejected = trial.broken = true;
+            return std::nullopt;
+        }
+        const double factor = size == 0.0 ? 6.0 : std::clamp(0.9 * std::pow(size, -0.25), 0.2, 6.0);
+        if (size > 1.0) {
+            ++system_.statistics.rejected;
+            h_ = next.size * factor;
+            trial.rejected = true;
+            trial.broken = false;
+            return std::nullopt;
+        }
+        Segment segment{.t0 = t_, .t1 = next.t1, .y1 = y1, .polynomial = Dense<double>(4, n)};
+        for (std::size_t r = 0; r < n; ++r) {
+            double third = 0.0;
+            double fourth = 0.0;
+            for (std::size_t i = 0; i < 5; ++i) {
+                third += kRodasDense[0].at(i) * k.at(i)[r];
+                fourth += kRodasDense[1].at(i) * k.at(i)[r];
+            }
+            segment.polynomial[0, r] = y_[r];
+            segment.polynomial[1, r] = y1[r] - y_[r] + third;
+            segment.polynomial[2, r] = fourth - third;
+            segment.polynomial[3, r] = -fourth;
+        }
+        h_ = next.size * (trial.rejected ? std::min(factor, 1.0) : factor);
+        t_ = next.t1;
+        y_ = std::move(y1);
+        ++system_.statistics.steps;
+        return segment;
+    }
+
     System& system_;
     Mass mass_;
     Vector y_;
