@@ -77,15 +77,7 @@ bessel_complex_order.kelvin_kei_of_order special.kelvin_kei
 bessel_complex_order.kelvin_ker_of_order special.kelvin_ker
 bigalgnum.BigNumberField finite_field.Field
 bigalgnum.BigNumberField numberfield.Field
-bigcombinatorics.binomial combinatorics.binomial
 bigcombinatorics.binomial q_polynomials.q_binomial
-bigcombinatorics.catalan combinatorics.catalan
-bigcombinatorics.catalan constants.catalan
-bigcombinatorics.factorial combinatorics.factorial
-bigcombinatorics.fibonacci combinatorics.fibonacci
-bigcombinatorics.stirling_first_unsigned combinatorics.stirling_first
-bigcombinatorics.stirling_second combinatorics.stirling_second
-bigeigen.characteristic_polynomial eigen.characteristic_polynomial
 bigeigen.characteristic_polynomial normal_forms.PolyMatrix::characteristic
 bigeigen.characteristic_polynomial posets.characteristic_polynomial
 bigeigen.determinant bigmatrix.BigMatrix::determinant
@@ -93,10 +85,6 @@ bigeigen.determinant homology.determinant
 bigeigen.determinant knots.determinant
 bigeigen.determinant matrix.Matrix::determinant
 bigeigen.inverse matrix.Matrix::inverse
-bigeigen.rational_eigenvalues eigen.rational_eigenvalues
-bigfactor.factor_over_Q factor.factor_over_Q
-bigfrobenius.invariant_factors frobenius.invariant_factors
-bigfrobenius.minimal_polynomial frobenius.minimal_polynomial
 bigmatrix.BigMatrix cmatrix.ComplexMatrix
 bigmatrix.BigMatrix matrix.Matrix
 bigmatrix.BigMatrix statbase.RealMatrix
@@ -104,12 +92,6 @@ bigpowerseries.BigPowerSeries powerseries.PowerSeries
 bigrational.BigRational ratpoly.Rational
 bigratpoly.BigRationalPoly ratpoly.RationalPoly
 bigresultant.discriminant galois.discriminant
-bigresultant.discriminant resultant.discriminant
-bigresultant.resultant resultant.resultant
-bigsplitfield.adjoin_root splitfield.adjoin_root
-bigsplitfield.factor_over_field splitfield.factor_over_field
-bigsplitfield.roots_in_field splitfield.roots_in_field
-bigsplitfield.splitting_field splitfield.splitting_field
 blocks.quantize bigdecimal.BigDecimal::quantize
 boolean_functions.is_symmetric matdecomp.is_symmetric
 boolean_functions.scattered wave_mechanics.scatter
@@ -129,8 +111,6 @@ collocation.to_coefficients bigratpoly.BigRationalPoly::coefficients
 collocation.to_coefficients polynomial.Polynomial::coefficients
 collocation.to_coefficients ratpoly.RationalPoly::coefficients
 combinatorial_generation.permutations_of combinatorics.permutations
-combinatorics.binomial q_polynomials.q_binomial
-combinatorics.catalan constants.catalan
 complex_expressions.eval_complex numeric.eval
 complex_expressions.prove_complex_zero tensor_algebra.prove_all_zero
 complex_expressions.prove_complex_zero tensor_algebra.prove_zero
@@ -169,8 +149,6 @@ draw.line_plot svgplot.plot_line
 draw.plot svgplot.plot_function
 draw.scatter_plot svgplot.plot_scatter
 dsp.fir_window filters.fir_from_window
-eigen.characteristic_polynomial normal_forms.PolyMatrix::characteristic
-eigen.characteristic_polynomial recurrence.characteristic_polynomial
 eigensolve.general_eigen linear_systems.eigenvalues
 eigensolve.general_eigen semigroup.spectrum
 eigensolve.multiply bigmatrix.BigMatrix::multiply
@@ -204,7 +182,6 @@ floquet.mathieu_exponent special.mathieu_a
 forms.is_exact homotopy.is_exact
 fractional_brownian.fractional_geometric_motion stochastic_calculus.geometric_brownian_motion
 galois.discriminant padic.form_discriminant
-galois.discriminant resultant.discriminant
 galois.is_irreducible stochastic.is_irreducible
 graph.maximum_clique graph_algorithms.maximal_cliques
 graph_algorithms.tree_from_pruefer_code graph_realization.tree_from_code

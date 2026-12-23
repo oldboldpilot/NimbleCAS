@@ -32,6 +32,9 @@ static auto bind_lame_functions_0(nimblecas::Library& library) -> void {
     library.add("lame_functions", "lame_es", [](const double& a0, const int& a1, const double& a2, const double& a3) { return lame_es(a0, a1, a2, a3); });
     library.add("lame_functions", "lame_polynomial", [](const LamePolynomial& a0, const int& a1, const int& a2, const double& a3, const double& a4) { return lame_polynomial(a0, a1, a2, a3, a4); });
     library.add("lame_functions", "lame_polynomial_eigenvalue", [](const LamePolynomial& a0, const int& a1, const int& a2, const double& a3) { return lame_polynomial_eigenvalue(a0, a1, a2, a3); });
+    library.add("lame_functions", "complex_lame_ec", [](const double& a0, const int& a1, const double& a2, const std::complex<double>& a3) { return complex_lame_ec(a0, a1, a2, a3); });
+    library.add("lame_functions", "complex_lame_es", [](const double& a0, const int& a1, const double& a2, const std::complex<double>& a3) { return complex_lame_es(a0, a1, a2, a3); });
+    library.add("lame_functions", "complex_lame_polynomial", [](const LamePolynomial& a0, const int& a1, const int& a2, const double& a3, const std::complex<double>& a4) { return complex_lame_polynomial(a0, a1, a2, a3, a4); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

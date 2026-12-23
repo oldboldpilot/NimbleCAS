@@ -200,6 +200,7 @@ target_link_libraries(nimblecas_collocation
 add_library(nimblecas_stats ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_stats PUBLIC
   FILE_SET CXX_MODULES FILES src/stats/stats.cppm)
+target_sources(nimblecas_stats PRIVATE src/stats/stats.cpp)
 target_link_libraries(nimblecas_stats
   PUBLIC nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module)
 
@@ -415,6 +416,7 @@ target_link_libraries(nimblecas_gamma_matrices
 add_library(nimblecas_quantum ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum PUBLIC
   FILE_SET CXX_MODULES FILES src/quantum/quantum.cppm)
+target_sources(nimblecas_quantum PRIVATE src/quantum/quantum.cpp)
 target_link_libraries(nimblecas_quantum
   PUBLIC nimblecas_complex nimblecas_ratpoly nimblecas_core std_module)
 
@@ -483,6 +485,7 @@ target_link_libraries(nimblecas_nlsolve
 add_library(nimblecas_extrapolation ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_extrapolation PUBLIC
   FILE_SET CXX_MODULES FILES src/extrapolation/extrapolation.cppm)
+target_sources(nimblecas_extrapolation PRIVATE src/extrapolation/extrapolation.cpp)
 target_link_libraries(nimblecas_extrapolation
   PUBLIC nimblecas_ratpoly nimblecas_polynomial nimblecas_core std_module)
 
@@ -521,6 +524,7 @@ target_link_libraries(nimblecas_eigen
 add_library(nimblecas_sde ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_sde PUBLIC
   FILE_SET CXX_MODULES FILES src/sde/sde.cppm)
+target_sources(nimblecas_sde PRIVATE src/sde/sde.cpp)
 target_link_libraries(nimblecas_sde
   PUBLIC nimblecas_nlsolve nimblecas_parallel nimblecas_rng nimblecas_core std_module)
 
@@ -551,9 +555,11 @@ target_link_libraries(nimblecas_powerseries
 add_library(nimblecas_dynamics ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_dynamics PUBLIC
   FILE_SET CXX_MODULES FILES src/dynamics/dynamics.cppm)
+target_sources(nimblecas_dynamics PRIVATE src/dynamics/dynamics.cpp src/dynamics/stability.cpp)
 target_link_libraries(nimblecas_dynamics
   PUBLIC nimblecas_eigen nimblecas_roots nimblecas_bigratpoly nimblecas_bigrational
-         nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module)
+         nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module
+  PRIVATE nimblecas_bigeigen nimblecas_bigmatrix)
 
 # ---- nimblecas.analysis : conditioning, convergence & Lyapunov stability (§7.10) ----
 add_library(nimblecas_analysis ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -569,9 +575,11 @@ target_link_libraries(nimblecas_analysis
 add_library(nimblecas_semigroup ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_semigroup PUBLIC
   FILE_SET CXX_MODULES FILES src/semigroup/semigroup.cppm)
+target_sources(nimblecas_semigroup PRIVATE src/semigroup/semigroup.cpp)
 target_link_libraries(nimblecas_semigroup
   PUBLIC nimblecas_matexp nimblecas_dynamics nimblecas_eigen nimblecas_matrix
-         nimblecas_roots nimblecas_ratpoly nimblecas_polynomial nimblecas_core std_module)
+         nimblecas_roots nimblecas_ratpoly nimblecas_polynomial nimblecas_core std_module
+  PRIVATE nimblecas_bigeigen nimblecas_bigmatrix nimblecas_bigrational)
 
 # ---- nimblecas.control : linear control systems (TF/SS, stability criteria, Bode) ----
 add_library(nimblecas_control ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -645,6 +653,7 @@ target_link_libraries(nimblecas_interpolation
 add_library(nimblecas_splines ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_splines PUBLIC
   FILE_SET CXX_MODULES FILES src/splines/splines.cppm)
+target_sources(nimblecas_splines PRIVATE src/splines/splines.cpp)
 target_link_libraries(nimblecas_splines
   PUBLIC nimblecas_bandsolve nimblecas_matrix nimblecas_ratpoly nimblecas_polynomial
          nimblecas_core std_module)
@@ -703,6 +712,7 @@ target_link_libraries(nimblecas_bigfloat
 add_library(nimblecas_numbertheory ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_numbertheory PUBLIC
   FILE_SET CXX_MODULES FILES src/numbertheory/numbertheory.cppm)
+target_sources(nimblecas_numbertheory PRIVATE src/numbertheory/numbertheory.cpp)
 target_link_libraries(nimblecas_numbertheory
   PUBLIC nimblecas_bigint nimblecas_rng nimblecas_core std_module)
 
@@ -922,6 +932,7 @@ target_link_libraries(nimblecas_bitcsp
 add_library(nimblecas_sat ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_sat PUBLIC
   FILE_SET CXX_MODULES FILES src/sat/sat.cppm)
+target_sources(nimblecas_sat PRIVATE src/sat/sat.cpp)
 target_sources(nimblecas_sat PRIVATE src/sat/incremental.cpp)
 target_link_libraries(nimblecas_sat
   PUBLIC nimblecas_rng nimblecas_parallel nimblecas_core std_module)
@@ -942,7 +953,7 @@ target_sources(nimblecas_catalog PUBLIC
   FILE_SET CXX_MODULES FILES src/catalog/catalog.cppm)
 target_sources(nimblecas_catalog PRIVATE
   src/catalog/catalog.cpp src/catalog/search.cpp src/catalog/registry.cpp
-  src/catalog/data.cpp src/catalog/index.cpp)
+  src/catalog/data.cpp)
 target_link_libraries(nimblecas_catalog PUBLIC std_module)
 
 # ---- nimblecas.umbral : Sheffer sequences, delta operators, Riordan arrays ----
@@ -1112,6 +1123,8 @@ target_link_libraries(nimblecas_conic_programming
 add_library(nimblecas_odesolve ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_odesolve PUBLIC
   FILE_SET CXX_MODULES FILES src/odesolve/odesolve.cppm)
+target_sources(nimblecas_odesolve PRIVATE
+  FILE_SET odesolve_internal TYPE CXX_MODULES FILES src/odesolve/steppers.cppm)
 target_sources(nimblecas_odesolve PRIVATE
   src/odesolve/driver.cpp
   src/odesolve/explicit.cpp
@@ -1318,6 +1331,7 @@ target_link_libraries(nimblecas_logic_dist
 add_library(nimblecas_search_dist ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_search_dist PUBLIC
   FILE_SET CXX_MODULES FILES src/search_dist/search_dist.cppm)
+target_sources(nimblecas_search_dist PRIVATE src/search_dist/search_dist.cpp)
 target_link_libraries(nimblecas_search_dist
   PUBLIC nimblecas_search nimblecas_taskdag nimblecas_core std_module)
 
@@ -1397,6 +1411,7 @@ target_link_libraries(nimblecas_dde
 add_library(nimblecas_dae ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_dae PUBLIC
   FILE_SET CXX_MODULES FILES src/dae/dae.cppm)
+target_sources(nimblecas_dae PRIVATE src/dae/dae.cpp)
 target_link_libraries(nimblecas_dae
   PUBLIC nimblecas_ode nimblecas_matrix nimblecas_powerseries nimblecas_ratpoly
          nimblecas_core std_module)
@@ -1414,6 +1429,7 @@ target_link_libraries(nimblecas_daenl
 add_library(nimblecas_pde ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_pde PUBLIC
   FILE_SET CXX_MODULES FILES src/pde/pde.cppm)
+target_sources(nimblecas_pde PRIVATE src/pde/pde.cpp)
 target_link_libraries(nimblecas_pde
   PUBLIC nimblecas_ratpoly nimblecas_core std_module)
 
@@ -1460,6 +1476,7 @@ target_link_libraries(nimblecas_integrate
 add_library(nimblecas_pdenum ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_pdenum PUBLIC
   FILE_SET CXX_MODULES FILES src/pdenum/pdenum.cppm)
+target_sources(nimblecas_pdenum PRIVATE src/pdenum/pdenum.cpp)
 target_link_libraries(nimblecas_pdenum
   PUBLIC nimblecas_bandsolve nimblecas_matrix nimblecas_ratpoly nimblecas_parallel
          nimblecas_core std_module)
@@ -1515,6 +1532,7 @@ target_link_libraries(nimblecas_forms
 add_library(nimblecas_smc ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_smc PUBLIC
   FILE_SET CXX_MODULES FILES src/smc/smc.cppm)
+target_sources(nimblecas_smc PRIVATE src/smc/smc.cpp)
 target_link_libraries(nimblecas_smc
   PUBLIC nimblecas_rng nimblecas_core std_module)
 
@@ -1538,6 +1556,7 @@ target_link_libraries(nimblecas_execdoc
 add_library(nimblecas_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mechanics PUBLIC
   FILE_SET CXX_MODULES FILES src/mechanics/mechanics.cppm)
+target_sources(nimblecas_mechanics PRIVATE src/mechanics/mechanics.cpp)
 target_link_libraries(nimblecas_mechanics
   PUBLIC nimblecas_expand nimblecas_diff nimblecas_simplify nimblecas_symbolic nimblecas_core std_module)
 
@@ -1708,6 +1727,7 @@ add_test(NAME low_thrust_tests COMMAND low_thrust_tests)
 add_library(nimblecas_celestial ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_celestial PUBLIC
   FILE_SET CXX_MODULES FILES src/celestial/celestial.cppm)
+target_sources(nimblecas_celestial PRIVATE src/celestial/celestial.cpp)
 target_link_libraries(nimblecas_celestial
   PUBLIC nimblecas_mechanics nimblecas_dynamics nimblecas_algnum nimblecas_factor nimblecas_roots
          nimblecas_bigratpoly nimblecas_bigrational nimblecas_bigint nimblecas_matexp
@@ -2110,6 +2130,7 @@ target_link_libraries(nimblecas_taskdag
 add_library(nimblecas_taskdag_sched ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_taskdag_sched PUBLIC
   FILE_SET CXX_MODULES FILES src/taskdag_sched/taskdag_sched.cppm)
+target_sources(nimblecas_taskdag_sched PRIVATE src/taskdag_sched/taskdag_sched.cpp)
 target_link_libraries(nimblecas_taskdag_sched
   PUBLIC nimblecas_taskdag nimblecas_parallel nimblecas_core std_module)
 
@@ -2264,7 +2285,7 @@ add_library(nimblecas_jordan ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_jordan PUBLIC
   FILE_SET CXX_MODULES FILES src/jordan/jordan.cppm)
 target_link_libraries(nimblecas_jordan
-  PUBLIC nimblecas_splitfield nimblecas_algnum nimblecas_eigen nimblecas_factor nimblecas_roots
+  PUBLIC nimblecas_bigmatrix nimblecas_bigeigen nimblecas_bigfactor nimblecas_splitfield nimblecas_algnum nimblecas_eigen nimblecas_factor nimblecas_roots
          nimblecas_matrix nimblecas_ratpoly nimblecas_polynomial
          nimblecas_bigsplitfield nimblecas_bigalgnum nimblecas_bigratpoly nimblecas_bigrational
          nimblecas_bigint nimblecas_core std_module)
@@ -5159,7 +5180,7 @@ target_link_libraries(nimblecas_lame_functions
 add_executable(lame_functions_tests tests/lame_functions_tests.cpp)
 target_link_libraries(lame_functions_tests PRIVATE nimblecas_lame_functions nimblecas_testing std_module)
 add_test(NAME lame_functions_tests COMMAND lame_functions_tests)
-nimblecas_add_fuzz(lame_functions nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_special)
+nimblecas_add_fuzz(lame_functions nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_special nimblecas_elliptic_functions)
 
 # ---- nimblecas.heun_functions : Heun functions (DLMF 31) ----
 add_library(nimblecas_heun_functions ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -5304,6 +5325,42 @@ add_executable(zeta_functions_tests tests/zeta_functions_tests.cpp)
 target_link_libraries(zeta_functions_tests PRIVATE nimblecas_zeta_functions nimblecas_diophantine nimblecas_testing std_module)
 add_test(NAME zeta_functions_tests COMMAND zeta_functions_tests)
 nimblecas_add_fuzz(zeta_functions nimblecas_diophantine nimblecas_bigratpoly nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_special nimblecas_bigint nimblecas_bigrational nimblecas_bernoulli_polynomials)
+
+# ---- nimblecas.confluent_heun : confluent forms of Heun's equation (DLMF 31.12) ----
+add_library(nimblecas_confluent_heun ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_confluent_heun PUBLIC
+  FILE_SET CXX_MODULES FILES src/confluent_heun/confluent_heun.cppm)
+target_sources(nimblecas_confluent_heun PRIVATE src/confluent_heun/confluent_heun.cpp)
+target_link_libraries(nimblecas_confluent_heun
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_wide_linear_ode)
+add_executable(confluent_heun_tests tests/confluent_heun_tests.cpp)
+target_link_libraries(confluent_heun_tests PRIVATE nimblecas_confluent_heun nimblecas_hypergeometric_functions nimblecas_testing std_module)
+add_test(NAME confluent_heun_tests COMMAND confluent_heun_tests)
+nimblecas_add_fuzz(confluent_heun nimblecas_hypergeometric_functions nimblecas_special)
+
+# ---- nimblecas.painleve_rational : rational solutions of Painleve equations (DLMF 32.8) ----
+add_library(nimblecas_painleve_rational ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_painleve_rational PUBLIC
+  FILE_SET CXX_MODULES FILES src/painleve_rational/painleve_rational.cppm)
+target_sources(nimblecas_painleve_rational PRIVATE src/painleve_rational/painleve_rational.cpp)
+target_link_libraries(nimblecas_painleve_rational
+  PUBLIC nimblecas_core nimblecas_bigrational nimblecas_bigratpoly std_module PRIVATE nimblecas_bigint)
+add_executable(painleve_rational_tests tests/painleve_rational_tests.cpp)
+target_link_libraries(painleve_rational_tests PRIVATE nimblecas_painleve_rational nimblecas_bigrational nimblecas_bigratpoly nimblecas_testing std_module)
+add_test(NAME painleve_rational_tests COMMAND painleve_rational_tests)
+nimblecas_add_fuzz(painleve_rational nimblecas_bigrational nimblecas_bigratpoly)
+
+# ---- nimblecas.painleve_transformations : symmetries and Baecklund transformations of Painleve equations (DLMF 32.7) ----
+add_library(nimblecas_painleve_transformations ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_painleve_transformations PUBLIC
+  FILE_SET CXX_MODULES FILES src/painleve_transformations/painleve_transformations.cppm)
+target_sources(nimblecas_painleve_transformations PRIVATE src/painleve_transformations/painleve_transformations.cpp)
+target_link_libraries(nimblecas_painleve_transformations
+  PUBLIC nimblecas_core nimblecas_painleve std_module PRIVATE nimblecas_widefloat)
+add_executable(painleve_transformations_tests tests/painleve_transformations_tests.cpp)
+target_link_libraries(painleve_transformations_tests PRIVATE nimblecas_painleve_transformations nimblecas_painleve nimblecas_testing std_module)
+add_test(NAME painleve_transformations_tests COMMAND painleve_transformations_tests)
+nimblecas_add_fuzz(painleve_transformations nimblecas_painleve)
 
 # ---- nimblecas.quantum_states : density matrices, channels, entanglement, open systems ----
 add_library(nimblecas_quantum_states ${NIMBLECAS_MODULE_LINK_TYPE})

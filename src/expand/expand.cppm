@@ -230,7 +230,7 @@ auto expand_power(const Expr& base, std::int64_t n, Numbers numbers) -> Result<E
     std::vector<Expr> out;
     out.reserve(static_cast<std::size_t>(n) + 1);
     for (std::int64_t k = 0; k <= n; ++k) {
-        auto coeff = binomial(n, k);
+        auto coeff = binomial_int64(n, k);
         if (!coeff) {
             return make_error<Expr>(coeff.error());
         }
@@ -306,7 +306,7 @@ auto expand_raw(const Expr& u, Numbers numbers) -> Result<Expr> {
                     // Estimate the expanded monomial count C(n + m - 1, m - 1); bail if it
                     // overflows int64 or exceeds the term cap.
                     const std::int64_t m = static_cast<std::int64_t>(parts.size());
-                    auto estimate = binomial(nn + m - 1, m - 1);
+                    auto estimate = binomial_int64(nn + m - 1, m - 1);
                     if (!estimate || *estimate > max_expand_terms) {
                         return Expr::power(*base, *exponent);
                     }

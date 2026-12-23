@@ -1,10 +1,9 @@
 // Lame functions (DLMF 29): the eigenvalues a_nu^m(k^2) and b_nu^m(k^2) of w'' + (h - nu(nu+1) k^2 sn^2(z, k)) w = 0,
 // the simply periodic solutions Ec and Es, and the eight kinds of Lame polynomials, for real nu, 0 < k^2 < 1
-// and real z.
+// and real or complex z.
 //
 // Accuracy: within 4 units of the last place of the result, near the zeros too. not_implemented for |nu| > 300 or
 // m > 300, and when the Fourier series needs more than 1024 terms, which happens for 1 - k^2 below about 0.002.
-// Complex z is not covered.
 //
 // Errors: domain_error for an argument that is not finite, k^2 outside of (0, 1), m < 0 (m < 1 for b and Es),
 // and for a polynomial unless 0 <= m <= n.
@@ -29,5 +28,13 @@ enum class LamePolynomial { u, s, c, d, sc, sd, cd, scd };
 [[nodiscard]] auto lame_polynomial(LamePolynomial kind, int n, int m, double k2, double z) -> Result<double>;
 // The h of the polynomial in Lame's equation.
 [[nodiscard]] auto lame_polynomial_eigenvalue(LamePolynomial kind, int n, int m, double k2) -> Result<double>;
+
+// The same functions of complex z, continued from the point Re z of the real axis along the vertical line. Lame's equation
+// has singular points at 2 p K + (2 q + 1) i K', and the functions have cuts from 2 p K +- i K' away from the axis (only
+// poles for a polynomial). domain_error on a cut that is hit exactly, at Re z = 0; not_implemented when the line passes a
+// singular point too closely, or |Im z| is so large that it needs more than 40 steps.
+[[nodiscard]] auto complex_lame_ec(double nu, int m, double k2, std::complex<double> z) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_lame_es(double nu, int m, double k2, std::complex<double> z) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_lame_polynomial(LamePolynomial kind, int n, int m, double k2, std::complex<double> z) -> Result<std::complex<double>>;
 
 }  // namespace nimblecas

@@ -234,9 +234,9 @@ auto main() -> int {
                   const auto p = ipoly({2, -3, 1});  // (x-1)(x-2)
                   const auto shared = ipoly({6, -5, 1});    // (x-2)(x-3): common root x=2
                   const auto coprime = ipoly({12, -7, 1});  // (x-3)(x-4)
-                  t.expect(resultant(p, shared).value() == ri(0),
+                  t.expect(resultant_int64(p, shared).value() == ri(0),
                            "res == 0 when a root is shared");
-                  t.expect(resultant(p, coprime).value() == ri(12),
+                  t.expect(resultant_int64(p, coprime).value() == ri(12),
                            "res((x-1)(x-2),(x-3)(x-4)) == q(1)q(2) == 12");
               })
         .test("resultant_is_multiplicative",
@@ -246,9 +246,9 @@ auto main() -> int {
                   const auto q = ipoly({-1, 1});    // x - 1
                   const auto r = ipoly({-2, 1});    // x - 2
                   const auto qr = q.multiply(r).value();
-                  const auto lhs = resultant(p, qr).value();
-                  const auto rq = resultant(p, q).value();
-                  const auto rr = resultant(p, r).value();
+                  const auto lhs = resultant_int64(p, qr).value();
+                  const auto rq = resultant_int64(p, q).value();
+                  const auto rr = resultant_int64(p, r).value();
                   const auto rhs = rq.multiply(rr).value();
                   t.expect(lhs == rhs, "res(p,q*r) == res(p,q)*res(p,r)");
                   t.expect_ne(lhs, ri(0), "coprime factors give nonzero resultant");
@@ -262,11 +262,11 @@ auto main() -> int {
                   for (const Q q : {Q{2, 3, 1}, Q{1, 0, -4}, Q{1, -2, 1}, Q{3, 2, -1}}) {
                       const auto poly = ipoly({q.c, q.b, q.a});
                       const auto expected = rat(q.b * q.b - 4 * q.a * q.c, 1);
-                      t.expect(discriminant(poly).value() == expected,
+                      t.expect(discriminant_int64(poly).value() == expected,
                                "discriminant matches b^2 - 4ac");
                   }
                   // A repeated root gives a vanishing discriminant.
-                  t.expect(discriminant(ipoly({1, -2, 1})).value() == ri(0),
+                  t.expect(discriminant_int64(ipoly({1, -2, 1})).value() == ri(0),
                            "disc((x-1)^2) == 0");
               })
         // === ROOTS ==========================================================
@@ -323,12 +323,12 @@ auto main() -> int {
                   const std::array<std::int64_t, 11> expected = {0,  1,  1,  2,  3, 5,
                                                                  8, 13, 21, 34, 55};
                   for (std::int64_t n = 0; n <= 10; ++n) {
-                      t.expect(fibonacci(n).value() == expected[static_cast<std::size_t>(n)],
-                               "fibonacci(n) matches hand-iterated value");
+                      t.expect(fibonacci_int64(n).value() == expected[static_cast<std::size_t>(n)],
+                               "fibonacci_int64(n) matches hand-iterated value");
                   }
                   for (std::int64_t n = 2; n <= 10; ++n) {
-                      t.expect(fibonacci(n).value() ==
-                                   fibonacci(n - 1).value() + fibonacci(n - 2).value(),
+                      t.expect(fibonacci_int64(n).value() ==
+                                   fibonacci_int64(n - 1).value() + fibonacci_int64(n - 2).value(),
                                "F_n == F_{n-1} + F_{n-2}");
                   }
               })
@@ -398,18 +398,18 @@ auto main() -> int {
         // === COMBINATORICS =================================================
         .test("combinatorics_binomial_identities",
               [](TestContext& t) {
-                  t.expect(binomial(10, 3).value() == 120 && binomial(10, 7).value() == 120,
+                  t.expect(binomial_int64(10, 3).value() == 120 && binomial_int64(10, 7).value() == 120,
                            "C(10,3) == C(10,7) == 120 (symmetry)");
-                  t.expect(binomial(6, 2).value() == 15, "C(6,2) == 15");
+                  t.expect(binomial_int64(6, 2).value() == 15, "C(6,2) == 15");
                   // Pascal: C(10,4) == C(9,3) + C(9,4).
-                  t.expect(binomial(10, 4).value() ==
-                               binomial(9, 3).value() + binomial(9, 4).value(),
+                  t.expect(binomial_int64(10, 4).value() ==
+                               binomial_int64(9, 3).value() + binomial_int64(9, 4).value(),
                            "C(n,k) == C(n-1,k-1) + C(n-1,k)");
                   // Row sum: sum_k C(n,k) == 2^n.
                   for (std::int64_t n = 0; n <= 10; ++n) {
                       std::int64_t sum = 0;
                       for (std::int64_t k = 0; k <= n; ++k) {
-                          sum += binomial(n, k).value();
+                          sum += binomial_int64(n, k).value();
                       }
                       t.expect(sum == static_cast<std::int64_t>(std::uint64_t{1} << static_cast<unsigned>(n)),
                            "sum_k C(n,k) == 2^n");
@@ -417,46 +417,46 @@ auto main() -> int {
               })
         .test("combinatorics_factorial_sequences",
               [](TestContext& t) {
-                  t.expect(factorial(0).value() == 1 && factorial(1).value() == 1,
+                  t.expect(factorial_int64(0).value() == 1 && factorial_int64(1).value() == 1,
                            "0! == 1! == 1");
-                  t.expect(factorial(5).value() == 120 && factorial(10).value() == 3628800,
+                  t.expect(factorial_int64(5).value() == 120 && factorial_int64(10).value() == 3628800,
                            "5! == 120, 10! == 3628800");
                   // Falling factorial identity P(n,k) == C(n,k) * k!.
                   for (const auto [n, k] : {std::pair{5, 2}, std::pair{7, 3}, std::pair{9, 4}}) {
                       t.expect(permutations(n, k).value() ==
-                                   binomial(n, k).value() * factorial(k).value(),
+                                   binomial_int64(n, k).value() * factorial_int64(k).value(),
                                "P(n,k) == C(n,k) * k!");
                   }
                   // Catalan numbers C_0..C_5.
                   const std::array<std::int64_t, 6> catalans = {1, 1, 2, 5, 14, 42};
                   for (std::int64_t n = 0; n <= 5; ++n) {
-                      t.expect(catalan(n).value() == catalans[static_cast<std::size_t>(n)],
+                      t.expect(catalan_int64(n).value() == catalans[static_cast<std::size_t>(n)],
                                "Catalan number matches");
                   }
               })
         .test("combinatorics_bernoulli_and_stirling",
               [](TestContext& t) {
                   // Bernoulli numbers, first convention B_1 = -1/2.
-                  t.expect(bernoulli(0).value() == ri(1), "B_0 == 1");
-                  t.expect(bernoulli(1).value() == rat(-1, 2), "B_1 == -1/2");
-                  t.expect(bernoulli(2).value() == rat(1, 6), "B_2 == 1/6");
-                  t.expect(bernoulli(3).value() == ri(0), "B_3 == 0");
-                  t.expect(bernoulli(4).value() == rat(-1, 30), "B_4 == -1/30");
-                  t.expect(bernoulli(6).value() == rat(1, 42), "B_6 == 1/42");
+                  t.expect(bernoulli_int64(0).value() == ri(1), "B_0 == 1");
+                  t.expect(bernoulli_int64(1).value() == rat(-1, 2), "B_1 == -1/2");
+                  t.expect(bernoulli_int64(2).value() == rat(1, 6), "B_2 == 1/6");
+                  t.expect(bernoulli_int64(3).value() == ri(0), "B_3 == 0");
+                  t.expect(bernoulli_int64(4).value() == rat(-1, 30), "B_4 == -1/30");
+                  t.expect(bernoulli_int64(6).value() == rat(1, 42), "B_6 == 1/42");
                   // Stirling second kind: row sum is the Bell number B_5 == 52.
-                  t.expect(stirling_second(4, 2).value() == 7, "S(4,2) == 7");
+                  t.expect(stirling_second_int64(4, 2).value() == 7, "S(4,2) == 7");
                   std::int64_t bell = 0;
                   for (std::int64_t k = 0; k <= 5; ++k) {
-                      bell += stirling_second(5, k).value();
+                      bell += stirling_second_int64(5, k).value();
                   }
                   t.expect(bell == 52, "sum_k S(5,k) == Bell(5) == 52");
                   // Unsigned Stirling first kind: row sum is n! == 120 for n = 5.
-                  t.expect(stirling_first(4, 2).value() == 11, "c(4,2) == 11");
+                  t.expect(stirling_first_int64(4, 2).value() == 11, "c(4,2) == 11");
                   std::int64_t row = 0;
                   for (std::int64_t k = 0; k <= 5; ++k) {
-                      row += stirling_first(5, k).value();
+                      row += stirling_first_int64(5, k).value();
                   }
-                  t.expect(row == factorial(5).value(), "sum_k c(5,k) == 5! == 120");
+                  t.expect(row == factorial_int64(5).value(), "sum_k c(5,k) == 5! == 120");
               })
         .run();
 }

@@ -108,6 +108,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_hypercomplex_integers.cpp
   src/standard_library/bind_hypercomplex_products.cpp
   src/standard_library/bind_hypergeometric_functions.cpp
+  src/standard_library/bind_hypergraphs.cpp
   src/standard_library/bind_hyptest.cpp
   src/standard_library/bind_implicit.cpp
   src/standard_library/bind_incomplete_gamma.cpp
@@ -161,6 +162,8 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_orbit_perturbations.cpp
   src/standard_library/bind_orthopoly.cpp
   src/standard_library/bind_padic.cpp
+  src/standard_library/bind_painleve_rational.cpp
+  src/standard_library/bind_painleve_transformations.cpp
   src/standard_library/bind_parabolic_cylinder_w.cpp
   src/standard_library/bind_partition_functions.cpp
   src/standard_library/bind_pde.cpp
@@ -373,6 +376,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_hypercomplex_integers
   nimblecas_hypercomplex_products
   nimblecas_hypergeometric_functions
+  nimblecas_hypergraphs
   nimblecas_hyptest
   nimblecas_implicit
   nimblecas_incomplete_gamma
@@ -426,6 +430,8 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_orbit_perturbations
   nimblecas_orthopoly
   nimblecas_padic
+  nimblecas_painleve_rational
+  nimblecas_painleve_transformations
   nimblecas_parabolic_cylinder_w
   nimblecas_partition_functions
   nimblecas_pde

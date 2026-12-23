@@ -10,7 +10,7 @@ Polynomials and numbers of Bernoulli and Euler, computed exactly, DLMF chapter 2
 |---|---|---|
 | `bernoulli_polynomial` | `auto bernoulli_polynomial(std::int64_t n) -> Result<BigRationalPoly>` | B_n(x), DLMF 24.2(i) |
 | `euler_polynomial` | `auto euler_polynomial(std::int64_t n) -> Result<BigRationalPoly>` | E_n(x), DLMF 24.2(ii) |
-| `exact_bernoulli_number` | `auto exact_bernoulli_number(std::int64_t n) -> Result<BigRational>` | B_n = B_n(0), with B_1 = -1/2 |
+| `bernoulli_number` | `auto bernoulli_number(std::int64_t n) -> Result<BigRational>` | B_n = B_n(0), with B_1 = -1/2 |
 | `generalized_bernoulli_polynomial` | `auto generalized_bernoulli_polynomial(std::int64_t n, std::int64_t l) -> Result<BigRationalPoly>` | B_n^(l)(x), from (t / (e^t - 1))^l e^(xt), DLMF 24.16(i). The order l may be of either sign. |
 | `generalized_euler_polynomial` | `auto generalized_euler_polynomial(std::int64_t n, std::int64_t l) -> Result<BigRationalPoly>` | E_n^(l)(x), from (2 / (e^t + 1))^l e^(xt), DLMF 24.16(i). The order l may be of either sign. |
 | `periodic_bernoulli` | `auto periodic_bernoulli(std::int64_t n, const BigRational& x) -> Result<BigRational>` | the periodic function with period 1 that equals B_n(x) for 0 <= x < 1, DLMF 24.2(iii) |
@@ -22,6 +22,8 @@ Polynomials and numbers of Bernoulli and Euler, computed exactly, DLMF chapter 2
 | `character_bernoulli_number` | `auto character_bernoulli_number(std::int64_t n, const diophantine::DirichletCharacter& chi) -> Result<CyclotomicRational>` | B_(n, chi) = f^(n - 1) sum over a = 1, ..., f of chi(a) B_n(a / f), for a character chi modulo f, DLMF 24.16(ii) |
 
 For `CyclotomicRational`, the denominator is positive and as small as possible. For a modulus f that is not the conductor of chi, the module returns the number as it is, with chi(a) = 0 for a not prime to f.
+
+`bernoulli_number` was called `exact_bernoulli_number` earlier.
 
 ## Limits and accuracy
 
@@ -40,13 +42,13 @@ The results are exact. The module refuses an order above these limits:
 
 ## Example
 
-From `tests/bernoulli_polynomials_tests.cpp`: `exact_bernoulli_number(60)` is -1215233140483755572040304994079820246041491/56786730.
+From `tests/bernoulli_polynomials_tests.cpp`: `bernoulli_number(60)` is -1215233140483755572040304994079820246041491/56786730.
 
 ```cpp
 import nimblecas.core;
 import nimblecas.bernoulli_polynomials;
 
-auto b60 = nimblecas::exact_bernoulli_number(60);  // Result<BigRational>
+auto b60 = nimblecas::bernoulli_number(60);  // Result<BigRational>
 ```
 
 ## Tests

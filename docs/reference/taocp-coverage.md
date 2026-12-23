@@ -14,7 +14,7 @@ in vain. Programs for MIX and MMIX, histories and exercises are not covered at a
 | 1.1 | Euclid's algorithm | `numbertheory`: `extended_gcd` | |
 | 1.2.5-1.2.8 | Factorials, binomials, harmonic and Fibonacci numbers | `bigcombinatorics`: `factorial`, `binomial`, `multinomial`, `stirling_first_unsigned`, `stirling_second`, `fibonacci`; `combinatorics`: `harmonic`, `generalized_harmonic` | |
 | 1.2.9 | Generating functions | `recurrence`: `generating_function`, `closed_form`; `powerseries`: `PowerSeries` | |
-| 1.2.11 | Asymptotics | `combinatorics`: `bernoulli` | Euler's summation formula as a function |
+| 1.2.11 | Asymptotics | `bernoulli_polynomials`: `bernoulli_number` | Euler's summation formula as a function |
 | 1.3.2 | Josephus | `classic_algorithms`: `josephus_order`, `josephus_survivor`, `magic_square` | MIX and MMIX |
 | 1.3.3 | Permutations and cycles | `permutation_group`: `Permutation` | Inversion in place |
 | 2.2.3 | Topological order | `graph`: `topological_order` | |
@@ -58,7 +58,7 @@ study.
 | 4.4 | Radix conversion | `arithmetic_algorithms`: `to_base`, `from_base`, `to_decimal`, `from_decimal` | Shortest decimal output of floating-point numbers |
 | 4.5.1-4.5.3 | Fractions, greatest common divisor | `bigrational`: `BigRational`; `bigint`: `BigInt`; `contfrac`: `convergents`; `arithmetic_algorithms`: `binary_gcd`, `lehmer_gcd` | |
 | 4.5.4 | Primes and factors | `integers`: `primality`, `certify_prime`, `factor`, `pollard_rho`, `pollard_p_minus_1`, `elliptic_curve_factor` | Quadratic sieve, factoring by continued fractions |
-| 4.6.1-4.6.2 | Polynomials, their divisors and factors | `polynomial`: `Polynomial`; `finite_field`: `PolynomialRing`; `bigfactor`: `factor_over_Q`; `resultant`: `resultant`; `modgcd`: `modular_gcd` | |
+| 4.6.1-4.6.2 | Polynomials, their divisors and factors | `polynomial`: `Polynomial`; `finite_field`: `PolynomialRing`; `bigfactor`: `factor_over_Q`; `bigresultant`: `resultant`; `modgcd`: `modular_gcd` | |
 | 4.6.3 | Powers | `arithmetic_algorithms`: `binary_chain`, `windowed_chain`, `power_tree_chain`, `optimal_chain`, `power_by_chain` | Vectorial chains |
 | 4.6.4 | Values of polynomials | `doubledouble`: `dd_poly_eval`; `fft`: `fft`, `convolve` | Preconditioned coefficients; Strassen's matrix product; tensor rank |
 | 4.7 | Power series | `bigpowerseries`: `BigPowerSeries`; `umbral`: `series_reversion` | Fast (Newton) versions |

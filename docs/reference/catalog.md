@@ -3,7 +3,7 @@
 **Author:** Olumuyiwa Oluwasanmi
 
 Source: `src/catalog/catalog.cppm`, `src/catalog/catalog.cpp`, `src/catalog/search.cpp`; generated:
-`src/catalog/data.cpp`, `src/catalog/index.cpp`
+`src/catalog/data.cpp`
 
 Every exported function, class and public member function of NimbleCAS, with its declaration and the
 comment above it, searchable from a program.
@@ -49,7 +49,9 @@ fails when the file differs from what the interfaces say now, or when a module h
 `docs/Index.md`. From a shell, `python scripts/catalog.py find <words>` searches without a build, and the program
 `catalog_search` (from `tools/catalog_search.cpp`) reads questions from standard input, one to a line.
 
-The search is written twice, in Python and in C++, over one index. The test `catalog_questions` asks both
+The index is made at the first search, from the records in `data.cpp`, in about 10 ms. Each declaration has one line
+there, which depends only on its module and the documents, so that a change is a small one and branches seldom clash;
+after a clash, run `python scripts/catalog.py write`. The search is written twice, in Python and in C++. The test `catalog_questions` asks both
 the questions of `tests/catalog_questions.txt`: the answers must be the same, and 95 % of the questions must
 have one of the listed functions among the first five. Word forms, synonyms and abbreviations are in
 `config/catalog_words.txt`; add a line there when a question finds nothing, then run
@@ -62,6 +64,12 @@ already. The test `catalog_duplicates` runs `python scripts/catalog.py duplicate
 declaration is near one of another module and the pair is neither in `config/catalog_known_pairs.txt`
 (pairs from before the gate; the list only gets shorter) nor, with a reason, in
 `config/catalog_meant_pairs.txt`.
+
+## Names
+
+The plain name of a function is always the exact version without a limit. A version whose result has to fit
+into 64 bits has the suffix `_int64`: `binomial` and `binomial_int64`. `python scripts/catalog.py check` fails
+when two modules declare the same name with the same parameters.
 
 ## Limits
 

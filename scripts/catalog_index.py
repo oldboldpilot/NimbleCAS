@@ -2,13 +2,12 @@
 
 @author Olumuyiwa Oluwasanmi
 
-scripts/catalog.py is the program. This module and src/catalog/search.cpp are the same search over
-the same index: the index is made here and written to src/catalog/index.cpp, all arithmetic is on
-integers, and a test compares the answers of both to tests/catalog_questions.txt.
+scripts/catalog.py is the program. This module and src/catalog/search.cpp are the same search: both make the
+index when they start, from the records in src/catalog/data.cpp, with the same steps on integers. A test
+compares the answers of both to tests/catalog_questions.txt.
 
-The index has one record for each module and nothing that depends on two modules, so a change in one
-interface changes one record and two branches merge without a conflict. What depends on the whole
-(how rare a word is) is counted when the index is loaded.
+What the documentation says about a declaration is not in the interfaces, so its words are in the records:
+see document_words.
 """
 
 import re
@@ -19,15 +18,16 @@ from math import log
 from fuzz_tests import ROOT
 
 WORDS = ROOT / "config" / "catalog_words.txt"
-# A posting is three characters: two digits for the place of the declaration in its module (0 is the
-# module itself) and one for the weight, each a printable character from "!" on.
-BASE, FIRST = 90, 33
-LEVELS = BASE - 1
+LEVELS = 89  # the weight of a word in a declaration goes from 1 to this
 
-# How much a word counts for, by where it stands.
-NAME, ALIAS, DESCRIPTION, PAGE_LINE, SIGNATURE = 4.0, 5.0, 2.0, 1.2, 0.7
-MODULE_NAME, SUMMARY, HEADING, PAGE = 5.0, 2.0, 1.5, 4.0
-SATURATION = 2.5
+# How much a word counts for, by where it stands, in thousandths. The words of the documentation have a digit from
+# 1 to 9 in the records, which counts DOCUMENT.
+NAME, DESCRIPTION, SIGNATURE = 6000, 2000, 700
+MODULE_NAME, SUMMARY = 5000, 2000
+DOCUMENT = 600
+ALIAS, PAGE_LINE, HEADING, PAGE = 5.0, 1.2, 1.5, 4.0  # what makes the digits
+SATURATION = 2500
+PAGE_WORDS, LINE_WORDS = 30, 16  # at most so many words of the page for a module, of its lines for a declaration
 
 # Ranking, in hundredths unless it says otherwise.
 SCALE = 64  # of the logarithm that measures how rare a word is
@@ -35,7 +35,7 @@ MODULE_PART = 60  # what a word in the page of the module is worth beside one in
 SYNONYM = 90
 NEIGHBOUR = 70  # a word corrected for a typing error, or completed
 COMMON = 25
-MEMBER, CLASS, PLAIN_TYPE, NOTED = 75, 85, 65, 15  # against 100 for a function
+MEMBER, CLASS, PLAIN_TYPE, NOTED = 85, 85, 65, 15  # against 100 for a function
 CANDIDATES = 60
 EXACT, INSIDE = 150, 130
 FULL = 500  # the part of the score that does not depend on how much of the question was found, in thousandths
@@ -121,7 +121,14 @@ KEYWORDS = frozenset(
 
 
 def level(weight):
-    return max(1, round(LEVELS * weight / (weight + SATURATION)))
+    """From 1 to LEVELS, for a weight in thousandths."""
+    return max(1, (2 * LEVELS * weight + weight + SATURATION) // (2 * (weight + SATURATION)))
+
+
+def part(weight, count, length, usual):
+    """The part of a weight for a word that occurs `count` times in a text of `length` words: less in a text that is
+    longer than usual."""
+    return weight * 10 * usual * count // (10 * usual * count + 3 * usual + 7 * length)
 
 
 @cache
@@ -171,65 +178,76 @@ def aliases():
     return out
 
 
-MODULES = set()  # the names of the modules, filled by index_records
+MODULES = set()  # the names of the modules, filled by document_words
 
 
-def index_records(modules):
-    """Module name -> the lines of its record in the index: a word and its postings."""
+def digits(weights, most):
+    """The heaviest words as text, each after its digit: "7hull 3convex"."""
+    marked = sorted((-min(9, round(1000 * x / DOCUMENT)), w) for w, x in weights.items() if x >= 0.0005 * DOCUMENT)
+    return " ".join(sorted((f"{-digit}{word}" for digit, word in marked[:most]), key=lambda text: text[1:]))
+
+
+def document_words(modules):
+    """(module -> the words of its page, (module, name) -> the words of the lines about that name), as digits."""
     MODULES.update(modules)
-    out = {}
+    pages, lines = {}, {}
     for module, (head, *entries) in modules.items():
-        _, page, summary = head.split("\t")
-        text = page_text(page)
-        posts = defaultdict(str)
-
-        def post(place, weights):
-            for word in sorted(weights):
-                where = chr(FIRST + place // BASE) + chr(FIRST + place % BASE)
-                posts[word] += where + chr(FIRST + level(weights[word]))
-
+        text = page_text(head.split("\t")[1])
         weights = defaultdict(float)
-        for word in {module.replace("_", "").replace(".", ""), *stems(module)}:
-            weights[word] += MODULE_NAME
-        for word, count in Counter(stems(summary)).items():
-            weights[word] += SUMMARY * count / (count + 1) * 2
-        headings = Counter(stems(" ".join(re.findall(r"^#+ (.*)", text, re.M))))
-        for word, count in headings.items():
+        for word, count in Counter(stems(" ".join(re.findall(r"^#+ (.*)", text, re.M)))).items():
             weights[word] += HEADING * count / (count + 1)
         body = Counter(stems(re.sub(r"```.*?```", " ", text, flags=re.S)))
         length = sum(body.values())
         for word, count in body.items():
-            if len(word) > 1:
-                weights[word] += PAGE * count / (count + 2 + length / 200)
+            weights[word] += PAGE * count / (count + 2 + length / 200)
         # Not the words that every page has.
-        post(0, {w: x for w, x in weights.items() if x > 0.15 and w not in common() and not w.isdigit()})
-
-        lines = named_in(text)
-        for place, entry in enumerate(entries, 1):
-            name, signature, description = entry.split("\t")
+        useful = {w: x for w, x in weights.items() if len(w) > 1 and w not in common() and not w.isdigit()}
+        pages[module] = digits(useful, PAGE_WORDS)
+        named = named_in(text)
+        said = {}  # what the declarations of a name say themselves
+        for name, signature, description in (entry.split("\t") for entry in entries):
+            said.setdefault(name, set()).update(stems(name), stems(description))
+        for name, own in said.items():
             weights = defaultdict(float)
-            own = stems(name)
-            for word in own:
-                weights[word] = NAME / (0.7 + 0.15 * len(own))
-            # A name written together: "numbertheory" for "number theory".
-            if len(own) > 1:
-                weights["".join(words(name.split("::")[-1]))] += NAME / 2
-            for source, weight, usual in (
-                (Counter(stems(description)), DESCRIPTION, 20),
-                (lines[name.split("::")[-1]], PAGE_LINE, 20),
-                (aliases()[module, name], ALIAS, 8),
-                (Counter(w for w in stems(signature) if w not in KEYWORDS), SIGNATURE, 10),
-            ):
+            asked = aliases().get((module, name), Counter())
+            for source, weight, usual in ((named[name.split("::")[-1]], PAGE_LINE, 20), (asked, ALIAS, 8)):
                 length = sum(source.values())
                 for word, count in source.items():
-                    if word in own or (len(word) > 1 and word not in common()):
+                    if len(word) > 1 and word not in common() and (word not in own or source is asked):
                         weights[word] += weight * count / (count + 0.3 + 0.7 * length / usual)
-            post(place, weights)
-        # The first line has no word: the declarations that a coverage page or a guide points to.
-        pointed = {name for where, name in aliases() if where == module}
-        noted = [place for place, entry in enumerate(entries, 1) if entry.split("\t")[0] in pointed]
-        marks = "".join(chr(FIRST + n // BASE) + chr(FIRST + n % BASE) for n in noted)
-        out[module] = [f"\t{marks}", *(f"{word}\t{posts[word]}" for word in sorted(posts))]
+            # A plus: a coverage page or a guide points to it, so it is what others look for.
+            lines[module, name] = ("+ " if asked else "") + digits(weights, LINE_WORDS)
+    return pages, lines
+
+
+def module_weights(name, summary, page_words):
+    """Stem -> weight in thousandths, of a module."""
+    out = defaultdict(int)
+    for word in dict.fromkeys([name.replace("_", "").replace(".", ""), *stems(name)]):
+        out[word] += MODULE_NAME
+    for word, count in Counter(stems(summary)).items():
+        if word not in common() and not word.isdigit():
+            out[word] += SUMMARY * 2 * count // (count + 1)
+    for text in page_words.split():
+        out[text[1:]] += int(text[0]) * DOCUMENT
+    return out
+
+
+def entry_weights(name, signature, description, line_words):
+    """Stem -> weight in thousandths, of a declaration."""
+    out = defaultdict(int)
+    own = stems(name)
+    for word in own:
+        out[word] = NAME * 100 // (70 + 15 * len(own))
+    if len(own) > 1:  # a name written together: "numbertheory" for "number theory"
+        out["".join(words(name.split("::")[-1]))] += NAME // 2
+    for text, weight, usual in ((description, DESCRIPTION, 20), (signature, SIGNATURE, 10)):
+        source = [w for w in stems(text) if w not in KEYWORDS] if weight == SIGNATURE else stems(text)
+        for word, count in Counter(source).items():
+            if word in own or (len(word) > 1 and word not in common()):
+                out[word] += part(weight, count, len(source), usual)
+    for text in line_words.removeprefix("+").split():
+        out[text[1:]] += int(text[0]) * DOCUMENT
     return out
 
 
@@ -252,40 +270,28 @@ def distance(a, b):
     return row[-1], beginning
 
 
-def places(text):
-    """The numbers of a string of two-digit places."""
-    return [(ord(a) - FIRST) * BASE + ord(b) - FIRST for a, b in zip(text[::2], text[1::2])]
-
-
 class Index:
-    """The index as src/catalog/search.cpp loads it: from the records of the modules, by name."""
+    """The index of the records: [(module, page, summary, words of the page), [(name, signature, description, words of
+    the lines about it)]] for each module."""
 
-    def __init__(self, modules, records):
+    def __init__(self, records):
         self.entries = []  # (module, name, signature, description)
-        self.owner = []  # the number of the module of each entry
         self.starts = []
-        self.modules = sorted(modules)
-        self.noted = set()
+        self.modules = []
         self.postings = {}  # word -> ([(entry, level)], [(module, level)])
-        for number, module in enumerate(self.modules):
-            start = len(self.entries)
-            self.starts.append(start)
-            self.entries += [(module, *line.split("\t")) for line in modules[module][1:]]
-            self.owner += [number] * (len(self.entries) - start)
-            noted, *lines = records[module]
-            self.noted |= {start + place - 1 for place in places(noted[1:])}
-            for line in lines:
-                word, posts = line.split("\t")
-                mine, theirs = self.postings.setdefault(word, ([], []))
-                for at in range(0, len(posts), 3):
-                    high, low, weight = (ord(c) - FIRST for c in posts[at : at + 3])
-                    place = high * BASE + low
-                    if place == 0:
-                        theirs.append((number, weight))
-                    else:
-                        mine.append((start + place - 1, weight))
+        self.kinds = []
+        for (module, _, summary, page_words), declared in sorted(records, key=lambda record: record[0][0]):
+            number = len(self.modules)
+            self.modules.append(module)
+            self.starts.append(len(self.entries))
+            for word, weight in module_weights(module, summary, page_words).items():
+                self.postings.setdefault(word, ([], []))[1].append((number, level(weight)))
+            for name, signature, description, line_words in declared:
+                for word, weight in entry_weights(name, signature, description, line_words).items():
+                    self.postings.setdefault(word, ([], []))[0].append((len(self.entries), level(weight)))
+                self.entries.append((module, name, signature, description))
+                self.kinds.append(self.kind(self.entries[-1]) + (NOTED if line_words.startswith("+") else 0))
         self.vocabulary = sorted(self.postings)
-        self.kinds = [self.kind(entry) + (NOTED if at in self.noted else 0) for at, entry in enumerate(self.entries)]
 
     @staticmethod
     def kind(entry):
@@ -313,6 +319,17 @@ class Index:
         tried += [a + c + b[1:] for a, b in cuts if b for c in letters] + [a + c + b for a, b in cuts for c in letters]
         found = {s for s in map(stem, tried) if self.known(s)}
         return sorted(found, key=lambda w: (-len(self.postings[w][0]), w))[:4]
+
+    def torn(self, raw):
+        """A known word and what may stand for the rest, for two words written as one with an error in the second:
+        "stabilitylassification". Empty when there is none."""
+        if not 7 <= len(raw) <= 40:
+            return []
+        for at in range(len(raw) - 5, 1, -1):
+            first, rest = stem(raw[:at]), stem(raw[at:])
+            if self.known(first) and (close := [rest] if self.known(rest) else self.repaired(raw[at:])):
+                return [first, close]
+        return []
 
     def neighbours(self, word, raw=""):
         """Words of the index for one that is not in it: it begins them, or a typing error away. `raw` is the
@@ -364,6 +381,9 @@ class Index:
         pieces = [(self.split(stem(raw)), raw) for raw in asked]
         for word, raw in [(part, raw if len(parts_) == 1 else "") for parts_, raw in pieces for part in parts_]:
             close = [] if self.known(word) or (word,) in synonyms() else self.neighbours(word, raw)
+            if not close and not self.known(word) and (word,) not in synonyms() and (found := self.torn(raw)):
+                fixed += [(found[0], []), (found[1][0], found[1])]
+                continue
             fixed.append((word, close))
         # A typing error is corrected before phrases are looked up, when there is one correction.
         plain = [close[0] if close else word for word, close in fixed]
