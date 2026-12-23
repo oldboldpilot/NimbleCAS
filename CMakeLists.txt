@@ -548,6 +548,16 @@ target_link_libraries(nimblecas_galois
   PUBLIC nimblecas_permutation_group nimblecas_bigratpoly nimblecas_bigint nimblecas_core std_module
   PRIVATE nimblecas_finite_field nimblecas_homology nimblecas_numbertheory nimblecas_bigrational)
 
+# ---- nimblecas.numberfield : rings of integers, ideals, quadratic class groups and units ----
+add_library(nimblecas_numberfield ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_numberfield PUBLIC
+  FILE_SET CXX_MODULES FILES src/numberfield/numberfield.cppm)
+target_sources(nimblecas_numberfield PRIVATE src/numberfield/numberfield.cpp)
+target_link_libraries(nimblecas_numberfield
+  PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_core std_module
+  PRIVATE nimblecas_bigratpoly nimblecas_bigmatrix nimblecas_bigfactor nimblecas_integers
+          nimblecas_diophantine nimblecas_finite_field nimblecas_roots)
+
 # ---- nimblecas.constants : arbitrary-precision math constants (pi, e, gamma, ...) on BigFloat ----
 add_library(nimblecas_constants ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_constants PUBLIC
@@ -2316,6 +2326,12 @@ target_link_libraries(galois_tests
           nimblecas_core nimblecas_testing std_module)
 add_test(NAME galois_tests COMMAND galois_tests)
 
+add_executable(numberfield_tests tests/numberfield_tests.cpp)
+target_link_libraries(numberfield_tests
+  PRIVATE nimblecas_numberfield nimblecas_bigrational nimblecas_bigint nimblecas_core
+          nimblecas_testing std_module)
+add_test(NAME numberfield_tests COMMAND numberfield_tests)
+
 add_executable(diophantine_tests tests/diophantine_tests.cpp)
 target_link_libraries(diophantine_tests
   PRIVATE nimblecas_diophantine nimblecas_bigrational nimblecas_bigint nimblecas_core
@@ -2746,6 +2762,7 @@ nimblecas_add_fuzz(finite_field nimblecas_bigint)
 nimblecas_add_fuzz(permutation_group nimblecas_bigint)
 nimblecas_add_fuzz(abelian_group nimblecas_fuzz_exact nimblecas_bigfrobenius)
 nimblecas_add_fuzz(galois nimblecas_finite_field nimblecas_bigratpoly nimblecas_bigrational nimblecas_bigint)
+nimblecas_add_fuzz(numberfield nimblecas_finite_field nimblecas_bigrational nimblecas_bigint)
 nimblecas_add_fuzz(diophantine nimblecas_fuzz_exact)
 nimblecas_add_fuzz(padic nimblecas_fuzz_exact)
 
