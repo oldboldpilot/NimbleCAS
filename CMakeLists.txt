@@ -5235,6 +5235,20 @@ target_link_libraries(reduction_formulae_tests
 add_test(NAME reduction_formulae_tests COMMAND reduction_formulae_tests)
 nimblecas_add_fuzz(reduction_formulae nimblecas_symbolic nimblecas_diff nimblecas_evalnum nimblecas_expr_operators nimblecas_quadrature)
 
+# ---- nimblecas.parameter_integrals : integrals with a parameter, Leibniz and Feynman ----
+add_library(nimblecas_parameter_integrals ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_parameter_integrals PUBLIC
+  FILE_SET CXX_MODULES FILES src/parameter_integrals/parameter_integrals.cppm)
+target_sources(nimblecas_parameter_integrals PRIVATE src/parameter_integrals/parameter_integrals.cpp)
+target_link_libraries(nimblecas_parameter_integrals
+  PUBLIC nimblecas_core nimblecas_ratpoly nimblecas_symbolic nimblecas_quadrature std_module
+  PRIVATE nimblecas_simplify nimblecas_expand nimblecas_diff nimblecas_evalnum nimblecas_expr_operators nimblecas_tensor_algebra nimblecas_complex_expressions nimblecas_reduction_formulae)
+add_executable(parameter_integrals_tests tests/parameter_integrals_tests.cpp)
+target_link_libraries(parameter_integrals_tests
+  PRIVATE nimblecas_parameter_integrals nimblecas_ratpoly nimblecas_symbolic nimblecas_evalnum nimblecas_reader nimblecas_quadrature nimblecas_core nimblecas_testing std_module)
+add_test(NAME parameter_integrals_tests COMMAND parameter_integrals_tests)
+nimblecas_add_fuzz(parameter_integrals nimblecas_ratpoly nimblecas_symbolic nimblecas_evalnum nimblecas_expr_operators nimblecas_quadrature)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
