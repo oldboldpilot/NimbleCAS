@@ -5249,6 +5249,20 @@ target_link_libraries(parameter_integrals_tests
 add_test(NAME parameter_integrals_tests COMMAND parameter_integrals_tests)
 nimblecas_add_fuzz(parameter_integrals nimblecas_ratpoly nimblecas_symbolic nimblecas_evalnum nimblecas_expr_operators nimblecas_quadrature)
 
+# ---- nimblecas.delay_systems : systems of delay equations, variable and state-dependent delays ----
+add_library(nimblecas_delay_systems ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_delay_systems PUBLIC
+  FILE_SET CXX_MODULES FILES src/delay_systems/delay_systems.cppm)
+target_sources(nimblecas_delay_systems PRIVATE src/delay_systems/delay_systems.cpp)
+target_link_libraries(nimblecas_delay_systems
+  PUBLIC nimblecas_core  std_module
+  PRIVATE nimblecas_quadrature)
+add_executable(delay_systems_tests tests/delay_systems_tests.cpp)
+target_link_libraries(delay_systems_tests
+  PRIVATE nimblecas_delay_systems  nimblecas_core nimblecas_testing std_module)
+add_test(NAME delay_systems_tests COMMAND delay_systems_tests)
+nimblecas_add_fuzz(delay_systems nimblecas_odesolve)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
