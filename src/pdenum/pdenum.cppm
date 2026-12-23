@@ -93,41 +93,25 @@ struct Grid1D {
         if (n_intervals == 0) {
             return make_error<Grid1D>(MathError::domain_error);
         }
-        auto diff = b.subtract(a);
-        if (!diff) {
-            return make_error<Grid1D>(diff.error());
-        }
-        if (diff->numerator() <= 0) {  // den > 0 always, so the sign is the numerator's
-            return make_error<Grid1D>(MathError::domain_error);  // require b > a
-        }
-        return Grid1D{a, b, n_intervals};
+        return b.subtract(a).and_then([&](const Rational& diff) {
+            // Require b > a; den > 0 always, so the sign is the numerator's.
+            return diff.numerator() > 0 ? Result<Grid1D>{Grid1D{a, b, n_intervals}} : make_error<Grid1D>(MathError::domain_error);
+        });
     }
 
     [[nodiscard]] auto num_nodes() const noexcept -> std::size_t { return n_intervals + 1; }
 
     [[nodiscard]] auto spacing() const -> Result<Rational> {
-        auto diff = b.subtract(a);
-        if (!diff) {
-            return make_error<Rational>(diff.error());
-        }
         assert(n_intervals <= static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max()));
-        return diff->divide(Rational::from_int(static_cast<std::int64_t>(n_intervals)));
+        return b.subtract(a) / Rational::from_int(static_cast<std::int64_t>(n_intervals));
     }
 
     [[nodiscard]] auto node(std::size_t i) const -> Result<Rational> {
         if (i > n_intervals) {
             return make_error<Rational>(MathError::domain_error);
         }
-        auto h = spacing();
-        if (!h) {
-            return make_error<Rational>(h.error());
-        }
         assert(i <= static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max()));
-        auto off = Rational::from_int(static_cast<std::int64_t>(i)).multiply(*h);
-        if (!off) {
-            return make_error<Rational>(off.error());
-        }
-        return a.add(*off);
+        return a + Rational::from_int(static_cast<std::int64_t>(i)) * spacing();
     }
 };
 
@@ -148,65 +132,33 @@ struct Grid2D {
         if (nx == 0 || ny == 0) {
             return make_error<Grid2D>(MathError::domain_error);
         }
-        auto dx = bx.subtract(ax);
-        auto dy = by.subtract(ay);
-        if (!dx) {
-            return make_error<Grid2D>(dx.error());
-        }
-        if (!dy) {
-            return make_error<Grid2D>(dy.error());
-        }
-        if (dx->numerator() <= 0 || dy->numerator() <= 0) {
-            return make_error<Grid2D>(MathError::domain_error);
-        }
-        return Grid2D{ax, bx, ay, by, nx, ny};
+        return zip_results(bx.subtract(ax), by.subtract(ay)).and_then(unpacked([&](const Rational& dx, const Rational& dy) {
+            return dx.numerator() > 0 && dy.numerator() > 0 ? Result<Grid2D>{Grid2D{ax, bx, ay, by, nx, ny}}
+                                                            : make_error<Grid2D>(MathError::domain_error);
+        }));
     }
 
     [[nodiscard]] auto hx() const -> Result<Rational> {
-        auto d = bx.subtract(ax);
-        if (!d) {
-            return make_error<Rational>(d.error());
-        }
         assert(nx <= static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max()));
-        return d->divide(Rational::from_int(static_cast<std::int64_t>(nx)));
+        return bx.subtract(ax) / Rational::from_int(static_cast<std::int64_t>(nx));
     }
     [[nodiscard]] auto hy() const -> Result<Rational> {
-        auto d = by.subtract(ay);
-        if (!d) {
-            return make_error<Rational>(d.error());
-        }
         assert(ny <= static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max()));
-        return d->divide(Rational::from_int(static_cast<std::int64_t>(ny)));
+        return by.subtract(ay) / Rational::from_int(static_cast<std::int64_t>(ny));
     }
     [[nodiscard]] auto node_x(std::size_t i) const -> Result<Rational> {
         if (i > nx) {
             return make_error<Rational>(MathError::domain_error);
         }
-        auto h = hx();
-        if (!h) {
-            return make_error<Rational>(h.error());
-        }
         assert(i <= static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max()));
-        auto off = Rational::from_int(static_cast<std::int64_t>(i)).multiply(*h);
-        if (!off) {
-            return make_error<Rational>(off.error());
-        }
-        return ax.add(*off);
+        return ax + Rational::from_int(static_cast<std::int64_t>(i)) * hx();
     }
     [[nodiscard]] auto node_y(std::size_t j) const -> Result<Rational> {
         if (j > ny) {
             return make_error<Rational>(MathError::domain_error);
         }
-        auto h = hy();
-        if (!h) {
-            return make_error<Rational>(h.error());
-        }
         assert(j <= static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max()));
-        auto off = Rational::from_int(static_cast<std::int64_t>(j)).multiply(*h);
-        if (!off) {
-            return make_error<Rational>(off.error());
-        }
-        return ay.add(*off);
+        return ay + Rational::from_int(static_cast<std::int64_t>(j)) * hy();
     }
 };
 
@@ -221,34 +173,22 @@ struct Mesh1D {
         if (nodes.size() < 2) {
             return make_error<Mesh1D>(MathError::domain_error);
         }
-        for (std::size_t i = 1; i < nodes.size(); ++i) {
-            auto d = nodes[i].subtract(nodes[i - 1]);
-            if (!d) {
-                return make_error<Mesh1D>(d.error());
-            }
-            if (d->numerator() <= 0) {
-                return make_error<Mesh1D>(MathError::domain_error);  // not strictly increasing
-            }
-        }
-        return Mesh1D{std::move(nodes)};
+        const auto increasing = [](const auto& pair) {
+            const auto& [before, after] = pair;
+            return after.subtract(before).and_then([](const Rational& d) {
+                return d.numerator() > 0 ? Result<void>{} : make_error<void>(MathError::domain_error);
+            });
+        };
+        return try_for_each(nodes | std::views::adjacent<2>, increasing).transform([&] { return Mesh1D{std::move(nodes)}; });
     }
 
     [[nodiscard]] static auto uniform(const Rational& a, const Rational& b, std::size_t n)
         -> Result<Mesh1D> {
-        auto g = Grid1D::make(a, b, n);
-        if (!g) {
-            return make_error<Mesh1D>(g.error());
-        }
-        std::vector<Rational> pts;
-        pts.reserve(g->num_nodes());
-        for (std::size_t i = 0; i < g->num_nodes(); ++i) {
-            auto x = g->node(i);
-            if (!x) {
-                return make_error<Mesh1D>(x.error());
-            }
-            pts.push_back(*x);
-        }
-        return Mesh1D{std::move(pts)};
+        return Grid1D::make(a, b, n)
+            .and_then([](const Grid1D& g) {
+                return try_transform(std::views::iota(0UZ, g.num_nodes()), [&](std::size_t i) { return g.node(i); });
+            })
+            .transform([](std::vector<Rational> pts) { return Mesh1D{std::move(pts)}; });
     }
 
     [[nodiscard]] auto num_nodes() const noexcept -> std::size_t { return nodes.size(); }
@@ -390,27 +330,8 @@ namespace nimblecas {
 namespace {
 
 // acc + a*b, exactly, propagating any Rational-op error. The recurring shape in RHS assembly.
-[[nodiscard]] auto fma_r(const Rational& acc, const Rational& a, const Rational& b)
-    -> Result<Rational> {
-    auto p = a.multiply(b);
-    if (!p) {
-        return make_error<Rational>(p.error());
-    }
-    return acc.add(*p);
-}
 
 // The product of a small fixed list of rationals, exactly.
-[[nodiscard]] auto rprod(std::initializer_list<Rational> xs) -> Result<Rational> {
-    Rational acc = Rational::from_int(1);
-    for (const auto& x : xs) {
-        auto p = acc.multiply(x);
-        if (!p) {
-            return make_error<Rational>(p.error());
-        }
-        acc = *p;
-    }
-    return acc;
-}
 
 // A rows x cols grid of zero rationals (Rational{} default is 0/1).
 [[nodiscard]] auto zero_grid(std::size_t rows, std::size_t cols)
@@ -421,13 +342,12 @@ namespace {
 // g[r][c] += v, exactly.
 [[nodiscard]] auto add_into(std::vector<std::vector<Rational>>& g, std::size_t r, std::size_t c,
                             const Rational& v) -> Result<void> {
-    auto s = g[r][c].add(v);
-    if (!s) {
-        return make_error<void>(s.error());
-    }
-    g[r][c] = *s;
-    return {};
+    Rational& entry = g[r][c];
+    return entry.add(v).transform(assign_to(entry));
 }
+
+// The solution of the square system with the rows g and the right-hand side rhs, exact; singular => domain_error.
+[[nodiscard]] auto solve_rows(std::vector<std::vector<Rational>> g, std::span<const Rational> rhs) -> Result<Matrix>;
 
 // A dense Matrix copied into a mutable row grid (for in-place BC elimination).
 [[nodiscard]] auto to_grid(const Matrix& m) -> std::vector<std::vector<Rational>> {
@@ -450,22 +370,15 @@ namespace {
     return Matrix::from_rows(std::move(rows));
 }
 
+auto solve_rows(std::vector<std::vector<Rational>> g, std::span<const Rational> rhs) -> Result<Matrix> {
+    return zip_results(Matrix::from_rows(std::move(g)), column(rhs))
+        .and_then(unpacked([](const Matrix& a, const Matrix& b) { return a.solve(b); }));
+}
+
 // p(x) by Horner over Q, exactly.
 [[nodiscard]] auto poly_eval(const RationalPoly& p, const Rational& x) -> Result<Rational> {
-    Rational acc;  // 0/1
-    const auto co = p.coefficients();
-    for (std::size_t k = co.size(); k-- > 0;) {
-        auto m = acc.multiply(x);
-        if (!m) {
-            return make_error<Rational>(m.error());
-        }
-        auto a = m->add(co[k]);
-        if (!a) {
-            return make_error<Rational>(a.error());
-        }
-        acc = *a;
-    }
-    return acc;
+    return try_fold(p.coefficients() | std::views::reverse, Rational{},
+                    [&](const Rational& acc, const Rational& c) { return acc.multiply(x) + c; });
 }
 
 // The antiderivative of p with zero constant term (a[i+1] = c[i]/(i+1)).
@@ -475,33 +388,16 @@ namespace {
         return RationalPoly{};
     }
     std::vector<Rational> c(co.size() + 1);  // c[0] = 0
-    for (std::size_t i = 0; i < co.size(); ++i) {
+    return try_for_each(std::views::iota(0UZ, co.size()), [&](std::size_t i) {
         assert(i < static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max()));
-        auto t = co[i].divide(Rational::from_int(static_cast<std::int64_t>(i) + 1));
-        if (!t) {
-            return make_error<RationalPoly>(t.error());
-        }
-        c[i + 1] = *t;
-    }
-    return RationalPoly::from_coeffs(std::move(c));
+        return co[i].divide(Rational::from_int(static_cast<std::int64_t>(i) + 1)).transform(assign_to(c[i + 1]));
+    }).transform([&] { return RationalPoly::from_coeffs(std::move(c)); });
 }
 
 // The exact definite integral ∫_lo^hi p(x) dx.
 [[nodiscard]] auto poly_definite(const RationalPoly& p, const Rational& lo, const Rational& hi)
     -> Result<Rational> {
-    auto anti = poly_integral(p);
-    if (!anti) {
-        return make_error<Rational>(anti.error());
-    }
-    auto phi = poly_eval(*anti, hi);
-    if (!phi) {
-        return make_error<Rational>(phi.error());
-    }
-    auto plo = poly_eval(*anti, lo);
-    if (!plo) {
-        return make_error<Rational>(plo.error());
-    }
-    return phi->subtract(*plo);
+    return poly_integral(p).and_then([&](const RationalPoly& anti) { return poly_eval(anti, hi) - poly_eval(anti, lo); });
 }
 
 // Rational -> double (numerator/denominator). Used only in the NUMERICAL Crank-Nicolson path.
@@ -562,102 +458,50 @@ auto fdm_d1_matrix(std::size_t n, const Rational& h, DiffScheme scheme) -> Resul
     if (n < 2 || h.is_zero()) {
         return make_error<Matrix>(MathError::domain_error);
     }
-    auto invh = Rational::from_int(1).divide(h);  // 1/h
-    if (!invh) {
-        return make_error<Matrix>(invh.error());
-    }
-    auto ninvh = invh->negate();  // -1/h
-    if (!ninvh) {
-        return make_error<Matrix>(ninvh.error());
-    }
-    auto two_h = h.multiply(Rational::from_int(2));  // 2h
-    if (!two_h) {
-        return make_error<Matrix>(two_h.error());
-    }
-    auto invh2 = Rational::from_int(1).divide(*two_h);  // 1/(2h)
-    if (!invh2) {
-        return make_error<Matrix>(invh2.error());
-    }
-    auto ninvh2 = invh2->negate();  // -1/(2h)
-    if (!ninvh2) {
-        return make_error<Matrix>(ninvh2.error());
-    }
-    auto g = zero_grid(n, n);
-    for (std::size_t i = 0; i < n; ++i) {
-        const bool has_left = i > 0;
-        const bool has_right = i + 1 < n;
-        // Decide the stencil for this row: the requested scheme in the interior, one-sided at a
-        // boundary row that lacks the needed neighbour.
-        bool use_central = false;
-        bool use_forward = false;
-        bool use_backward = false;
-        switch (scheme) {
-            case DiffScheme::central:
-                if (has_left && has_right) {
-                    use_central = true;
-                } else if (!has_left) {
-                    use_forward = true;
-                } else {
-                    use_backward = true;
-                }
-                break;
-            case DiffScheme::forward:
-                if (has_right) {
-                    use_forward = true;
-                } else {
-                    use_backward = true;
-                }
-                break;
-            case DiffScheme::backward:
-                if (has_left) {
-                    use_backward = true;
-                } else {
-                    use_forward = true;
-                }
-                break;
+    const auto assemble = [&](const Rational& invh, const Rational& ninvh, const Rational& invh2, const Rational& ninvh2) {
+        auto g = zero_grid(n, n);
+        for (std::size_t i = 0; i < n; ++i) {
+            const bool has_left = i > 0;
+            const bool has_right = i + 1 < n;
+            // Decide the stencil for this row: the requested scheme in the interior, one-sided at a
+            // boundary row that lacks the needed neighbour.
+            if (scheme == DiffScheme::central && has_left && has_right) {
+                g[i][i - 1] = ninvh2;
+                g[i][i + 1] = invh2;
+            } else if (!has_left || (scheme == DiffScheme::forward && has_right)) {
+                g[i][i] = ninvh;
+                g[i][i + 1] = invh;
+            } else {  // backward
+                g[i][i - 1] = ninvh;
+                g[i][i] = invh;
+            }
         }
-        if (use_central) {
-            g[i][i - 1] = *ninvh2;
-            g[i][i + 1] = *invh2;
-        } else if (use_forward) {
-            g[i][i] = *ninvh;
-            g[i][i + 1] = *invh;
-        } else {  // backward
-            g[i][i - 1] = *ninvh;
-            g[i][i] = *invh;
-        }
-    }
-    return Matrix::from_rows(std::move(g));
+        return Matrix::from_rows(std::move(g));
+    };
+    const auto one = Rational::from_int(1);
+    const auto invh = one.divide(h);                                // 1/h
+    const auto invh2 = one / h.multiply(Rational::from_int(2));  // 1/(2h)
+    return zip_results(invh, -invh, invh2, -invh2).and_then(unpacked(assemble));
 }
 
 auto fdm_d2_matrix(std::size_t n, const Rational& h) -> Result<Matrix> {
     if (n == 0 || h.is_zero()) {
         return make_error<Matrix>(MathError::domain_error);
     }
-    auto h2 = h.multiply(h);
-    if (!h2) {
-        return make_error<Matrix>(h2.error());
-    }
-    auto inv = Rational::from_int(1).divide(*h2);  // 1/h^2
-    if (!inv) {
-        return make_error<Matrix>(inv.error());
-    }
-    auto diag = Rational::from_int(-2).multiply(*inv);  // -2/h^2
-    if (!diag) {
-        return make_error<Matrix>(diag.error());
-    }
-    const Rational off = *inv;  // 1/h^2
-    auto g = zero_grid(n, n);
-    for (std::size_t i = 0; i < n; ++i) {
-        g[i][i] = *diag;
-        if (i > 0) {
-            g[i][i - 1] = off;
+    const auto off = Rational::from_int(1) / h.multiply(h);  // 1/h^2
+    return zip_results(off, Rational::from_int(-2) * off).and_then(unpacked([n](const Rational& beside, const Rational& diag) {
+        auto g = zero_grid(n, n);
+        for (std::size_t i = 0; i < n; ++i) {
+            g[i][i] = diag;
+            if (i > 0) {
+                g[i][i - 1] = beside;
+            }
+            if (i + 1 < n) {
+                g[i][i + 1] = beside;
+            }
         }
-        if (i + 1 < n) {
-            g[i][i + 1] = off;
-        }
-    }
-    return Matrix::from_rows(std::move(g));
+        return Matrix::from_rows(std::move(g));
+    }));
 }
 
 auto solve_poisson_1d(const Grid1D& grid, std::span<const Rational> f_nodal,
@@ -667,14 +511,6 @@ auto solve_poisson_1d(const Grid1D& grid, std::span<const Rational> f_nodal,
     const std::size_t nn = grid.num_nodes();
     if (f_nodal.size() != nn) {
         return make_error<std::vector<Rational>>(MathError::domain_error);
-    }
-    auto h = grid.spacing();
-    if (!h) {
-        return make_error<std::vector<Rational>>(h.error());
-    }
-    auto h2 = h->multiply(*h);
-    if (!h2) {
-        return make_error<std::vector<Rational>>(h2.error());
     }
 
     // The full nodal solution; Dirichlet nodes are known immediately.
@@ -689,193 +525,132 @@ auto solve_poisson_1d(const Grid1D& grid, std::span<const Rational> f_nodal,
     // The unknown node range [lo, hi]: a Dirichlet end removes its node, a Neumann end keeps it.
     const std::size_t lo = (left.kind == BCKind::dirichlet) ? 1u : 0u;
     const std::size_t hi = (right.kind == BCKind::dirichlet) ? (N - 1) : N;
-    if (lo > hi) {  // no interior unknowns (e.g. N == 1 with Dirichlet at both ends)
-        return u;
-    }
-    const std::size_t m = hi - lo + 1;
+    const Rational two = Rational::from_int(2);
 
-    // Assemble the tridiagonal system over the unknown nodes; every equation couples only to its
-    // neighbours, so the operator stays tridiagonal even with the ghost-node Neumann rows.
-    std::vector<Rational> sub(m == 0 ? 0 : m - 1);
-    std::vector<Rational> diag(m);
-    std::vector<Rational> super(m == 0 ? 0 : m - 1);
-    std::vector<Rational> rhs(m);
-
-    for (std::size_t j = 0; j < m; ++j) {
-        const std::size_t k = lo + j;  // global node index
-        const bool is_left_neumann = (k == 0 && left.kind == BCKind::neumann);
-        const bool is_right_neumann = (k == N && right.kind == BCKind::neumann);
-
-        Rational D;
-        Rational lc;  // coefficient of u_{k-1}
-        Rational rc;  // coefficient of u_{k+1}
-        Rational s;   // right-hand side
-
-        if (is_left_neumann) {
+    // The right-hand side of the equation of node k, before known neighbours are moved to it. The
+    // left-hand side is 2 u_k minus the neighbours, one of which counts twice at a Neumann end.
+    const auto source = [&](std::size_t k, const Rational& h, const Rational& h2) -> Result<Rational> {
+        const auto load = h2.multiply(f_nodal[k]);
+        if (k == 0 && left.kind == BCKind::neumann) {
             // Ghost u_{-1} = u_1 - 2 h g gives 2 u_0 - 2 u_1 = h^2 f_0 - 2 h g.
-            D = Rational::from_int(2);
-            lc = Rational{};  // no left neighbour
-            rc = Rational::from_int(-2);
-            auto t1 = h2->multiply(f_nodal[0]);
-            if (!t1) {
-                return make_error<std::vector<Rational>>(t1.error());
-            }
-            auto t2 = rprod({Rational::from_int(2), *h, left.value});
-            if (!t2) {
-                return make_error<std::vector<Rational>>(t2.error());
-            }
-            auto sv = t1->subtract(*t2);
-            if (!sv) {
-                return make_error<std::vector<Rational>>(sv.error());
-            }
-            s = *sv;
-        } else if (is_right_neumann) {
+            return load - two.multiply(h) * left.value;
+        }
+        if (k == N && right.kind == BCKind::neumann) {
             // Ghost u_{N+1} = u_{N-1} + 2 h g gives -2 u_{N-1} + 2 u_N = h^2 f_N + 2 h g.
-            D = Rational::from_int(2);
-            lc = Rational::from_int(-2);
-            rc = Rational{};  // no right neighbour
-            auto t1 = h2->multiply(f_nodal[N]);
-            if (!t1) {
-                return make_error<std::vector<Rational>>(t1.error());
-            }
-            auto t2 = rprod({Rational::from_int(2), *h, right.value});
-            if (!t2) {
-                return make_error<std::vector<Rational>>(t2.error());
-            }
-            auto sv = t1->add(*t2);
-            if (!sv) {
-                return make_error<std::vector<Rational>>(sv.error());
-            }
-            s = *sv;
-        } else {  // interior node: -u_{k-1} + 2 u_k - u_{k+1} = h^2 f_k
-            D = Rational::from_int(2);
-            lc = Rational::from_int(-1);
-            rc = Rational::from_int(-1);
-            auto t1 = h2->multiply(f_nodal[k]);
-            if (!t1) {
-                return make_error<std::vector<Rational>>(t1.error());
-            }
-            s = *t1;
+            return load + two.multiply(h) * right.value;
         }
+        return load;  // interior node: -u_{k-1} + 2 u_k - u_{k+1} = h^2 f_k
+    };
 
-        // Left neighbour: an unknown couples into the subdiagonal; a known (Dirichlet) neighbour
-        // moves to the RHS as s -= lc * u_known.
-        if (k > 0) {
-            const std::size_t kl = k - 1;
-            if (kl >= lo) {
-                sub[j - 1] = lc;
-            } else {
-                auto nlc = lc.negate();
-                if (!nlc) {
-                    return make_error<std::vector<Rational>>(nlc.error());
-                }
-                auto sv = fma_r(s, *nlc, u[kl]);  // s + (-lc)*u_known = s - lc*u_known
-                if (!sv) {
-                    return make_error<std::vector<Rational>>(sv.error());
-                }
-                s = *sv;
-            }
+    const auto solve = [&](const Rational& h, const Rational& h2) -> Result<std::vector<Rational>> {
+        if (lo > hi) {  // no interior unknowns (e.g. N == 1 with Dirichlet at both ends)
+            return u;
         }
-        // Right neighbour, symmetrically.
-        if (k < N) {
-            const std::size_t kr = k + 1;
-            if (kr <= hi) {
-                super[j] = rc;
-            } else {
-                auto nrc = rc.negate();
-                if (!nrc) {
-                    return make_error<std::vector<Rational>>(nrc.error());
-                }
-                auto sv = fma_r(s, *nrc, u[kr]);
-                if (!sv) {
-                    return make_error<std::vector<Rational>>(sv.error());
-                }
-                s = *sv;
-            }
-        }
-
-        diag[j] = D;
-        rhs[j] = s;
-    }
-
-    auto sol = solve_tridiagonal(sub, diag, super, rhs);
-    if (!sol) {
-        return make_error<std::vector<Rational>>(sol.error());
-    }
-    for (std::size_t j = 0; j < m; ++j) {
-        u[lo + j] = (*sol)[j];
-    }
-    return u;
+        // Assemble the tridiagonal system over the unknown nodes; every equation couples only to its
+        // neighbours, so the operator stays tridiagonal even with the ghost-node Neumann rows.
+        const std::size_t m = hi - lo + 1;
+        std::vector<Rational> sub(m - 1);
+        std::vector<Rational> diag(m, two);
+        std::vector<Rational> super(m - 1);
+        std::vector<Rational> rhs(m);
+        return try_for_each(std::views::iota(0UZ, m), [&](std::size_t j) {
+            const std::size_t k = lo + j;  // global node index
+            const bool at_left = k == 0;   // only for a Neumann end
+            const bool at_right = k == N;
+            // A neighbour that is an unknown couples into the matrix; a known one (Dirichlet) moves to
+            // the right-hand side as s - c u_known.
+            const Rational lc = Rational::from_int(at_right ? -2 : -1);
+            const Rational rc = Rational::from_int(at_left ? -2 : -1);
+            return source(k, h, h2)
+                .and_then([&](const Rational& s) -> Result<Rational> {
+                    if (at_left) {
+                        return s;
+                    }
+                    if (k > lo) {
+                        sub[j - 1] = lc;
+                        return s;
+                    }
+                    return s + lc.negate() * u[k - 1];
+                })
+                .and_then([&](const Rational& s) -> Result<Rational> {
+                    if (at_right) {
+                        return s;
+                    }
+                    if (k < hi) {
+                        super[j] = rc;
+                        return s;
+                    }
+                    return s + rc.negate() * u[k + 1];
+                })
+                .transform(assign_to(rhs[j]));
+        }).and_then([&] {
+            return solve_tridiagonal(sub, diag, super, rhs);
+        }).transform([&](const std::vector<Rational>& solution) {
+            std::ranges::copy(solution, u.begin() + static_cast<std::ptrdiff_t>(lo));
+            return std::move(u);
+        });
+    };
+    return grid.spacing().and_then([&](const Rational& h) {
+        return h.multiply(h).and_then([&](const Rational& h2) { return solve(h, h2); });
+    });
 }
+
+namespace {
+
+// The coefficients of the 5-point stencil: 1/hx^2 and 1/hy^2, their negatives, and 2/hx^2 + 2/hy^2.
+struct FivePoint {
+    Rational ix;
+    Rational iy;
+    Rational nix;
+    Rational niy;
+    Rational center;
+};
+
+[[nodiscard]] auto five_point(const Rational& hx, const Rational& hy) -> Result<FivePoint> {
+    const auto one = Rational::from_int(1);
+    const auto two = Rational::from_int(2);
+    return zip_results(hx.multiply(hx), hy.multiply(hy))
+        .and_then(unpacked([&](const Rational& hx2, const Rational& hy2) { return zip_results(one.divide(hx2), one.divide(hy2)); }))
+        .and_then(unpacked([&](const Rational& ix, const Rational& iy) {
+            return zip_results(ix.negate(), iy.negate(), two.multiply(ix) + two.multiply(iy))
+                .transform(unpacked([&](const Rational& nix, const Rational& niy, const Rational& center) {
+                    return FivePoint{ix, iy, nix, niy, center};
+                }));
+        }));
+}
+
+}  // namespace
 
 auto poisson_2d_laplacian(std::size_t nx, std::size_t ny, const Rational& hx, const Rational& hy)
     -> Result<Matrix> {
     if (nx < 2 || ny < 2 || hx.is_zero() || hy.is_zero()) {
         return make_error<Matrix>(MathError::domain_error);
     }
-    auto hx2 = hx.multiply(hx);
-    auto hy2 = hy.multiply(hy);
-    if (!hx2) {
-        return make_error<Matrix>(hx2.error());
-    }
-    if (!hy2) {
-        return make_error<Matrix>(hy2.error());
-    }
-    auto ix = Rational::from_int(1).divide(*hx2);  // 1/hx^2
-    auto iy = Rational::from_int(1).divide(*hy2);  // 1/hy^2
-    if (!ix) {
-        return make_error<Matrix>(ix.error());
-    }
-    if (!iy) {
-        return make_error<Matrix>(iy.error());
-    }
-    auto nix = ix->negate();
-    auto niy = iy->negate();
-    if (!nix) {
-        return make_error<Matrix>(nix.error());
-    }
-    if (!niy) {
-        return make_error<Matrix>(niy.error());
-    }
-    // center = 2/hx^2 + 2/hy^2.
-    auto center = rprod({Rational::from_int(2), *ix});
-    if (!center) {
-        return make_error<Matrix>(center.error());
-    }
-    {
-        auto tmp = rprod({Rational::from_int(2), *iy});
-        if (!tmp) {
-            return make_error<Matrix>(tmp.error());
-        }
-        auto c = center->add(*tmp);
-        if (!c) {
-            return make_error<Matrix>(c.error());
-        }
-        center = *c;
-    }
-    const std::size_t mx = nx - 1;
-    const std::size_t my = ny - 1;
-    const std::size_t total = mx * my;
-    auto g = zero_grid(total, total);
-    for (std::size_t jj = 0; jj < my; ++jj) {
-        for (std::size_t ii = 0; ii < mx; ++ii) {
-            const std::size_t p = jj * mx + ii;
-            g[p][p] = *center;
-            if (ii > 0) {
-                g[p][p - 1] = *nix;
-            }
-            if (ii + 1 < mx) {
-                g[p][p + 1] = *nix;
-            }
-            if (jj > 0) {
-                g[p][p - mx] = *niy;
-            }
-            if (jj + 1 < my) {
-                g[p][p + mx] = *niy;
+    return five_point(hx, hy).and_then([&](const FivePoint& stencil) {
+        const std::size_t mx = nx - 1;
+        const std::size_t my = ny - 1;
+        const std::size_t total = mx * my;
+        auto g = zero_grid(total, total);
+        for (std::size_t jj = 0; jj < my; ++jj) {
+            for (std::size_t ii = 0; ii < mx; ++ii) {
+                const std::size_t p = jj * mx + ii;
+                g[p][p] = stencil.center;
+                if (ii > 0) {
+                    g[p][p - 1] = stencil.nix;
+                }
+                if (ii + 1 < mx) {
+                    g[p][p + 1] = stencil.nix;
+                }
+                if (jj > 0) {
+                    g[p][p - mx] = stencil.niy;
+                }
+                if (jj + 1 < my) {
+                    g[p][p + mx] = stencil.niy;
+                }
             }
         }
-    }
-    return Matrix::from_rows(std::move(g));
+        return Matrix::from_rows(std::move(g));
+    });
 }
 
 auto solve_poisson_2d(const Grid2D& grid, const RationalField2D& f,
@@ -886,368 +661,148 @@ auto solve_poisson_2d(const Grid2D& grid, const RationalField2D& f,
     if (!f || !boundary) {
         return make_error<Matrix>(MathError::domain_error);
     }
-    auto hx = grid.hx();
-    auto hy = grid.hy();
-    if (!hx) {
-        return make_error<Matrix>(hx.error());
-    }
-    if (!hy) {
-        return make_error<Matrix>(hy.error());
-    }
-    auto hx2 = hx->multiply(*hx);
-    auto hy2 = hy->multiply(*hy);
-    if (!hx2) {
-        return make_error<Matrix>(hx2.error());
-    }
-    if (!hy2) {
-        return make_error<Matrix>(hy2.error());
-    }
-    auto ix = Rational::from_int(1).divide(*hx2);
-    auto iy = Rational::from_int(1).divide(*hy2);
-    if (!ix) {
-        return make_error<Matrix>(ix.error());
-    }
-    if (!iy) {
-        return make_error<Matrix>(iy.error());
-    }
-    auto nix = ix->negate();
-    auto niy = iy->negate();
-    if (!nix) {
-        return make_error<Matrix>(nix.error());
-    }
-    if (!niy) {
-        return make_error<Matrix>(niy.error());
-    }
-    Rational center;
-    {
-        auto a = rprod({Rational::from_int(2), *ix});
-        auto b = rprod({Rational::from_int(2), *iy});
-        if (!a) {
-            return make_error<Matrix>(a.error());
-        }
-        if (!b) {
-            return make_error<Matrix>(b.error());
-        }
-        auto c = a->add(*b);
-        if (!c) {
-            return make_error<Matrix>(c.error());
-        }
-        center = *c;
-    }
     const std::size_t mx = grid.nx - 1;
     const std::size_t my = grid.ny - 1;
     const std::size_t total = mx * my;
     auto g = zero_grid(total, total);
     std::vector<Rational> rhs(total);
 
-    for (std::size_t jj = 0; jj < my; ++jj) {
-        auto yj = grid.node_y(jj + 1);
-        if (!yj) {
-            return make_error<Matrix>(yj.error());
-        }
-        for (std::size_t ii = 0; ii < mx; ++ii) {
-            auto xi = grid.node_x(ii + 1);
-            if (!xi) {
-                return make_error<Matrix>(xi.error());
+    // Fills the row of the interior node (ii, jj) at (x, y) and returns its right-hand side. For
+    // each neighbour: an interior neighbour couples into the matrix (coeff -1/h^2); a boundary
+    // neighbour moves its Dirichlet value to the RHS as s += (1/h^2)*g_bdry.
+    const auto equation = [&](const FivePoint& c, std::size_t ii, std::size_t jj, const Rational& x, const Rational& y) {
+        const std::size_t p = jj * mx + ii;
+        auto& row = g[p];
+        row[p] = c.center;
+        const auto with_boundary = [&](const Rational& s, const Rational& weight, const Rational& bx, const Rational& by) {
+            return s + weight * boundary(bx, by);
+        };
+        return f(x, y)
+            .and_then([&](const Rational& s) -> Result<Rational> {  // x-left
+                if (ii > 0) {
+                    row[p - 1] = c.nix;
+                    return s;
+                }
+                return grid.node_x(0).and_then([&](const Rational& x0) { return with_boundary(s, c.ix, x0, y); });
+            })
+            .and_then([&](const Rational& s) -> Result<Rational> {  // x-right
+                if (ii + 1 < mx) {
+                    row[p + 1] = c.nix;
+                    return s;
+                }
+                return grid.node_x(grid.nx).and_then([&](const Rational& xn) { return with_boundary(s, c.ix, xn, y); });
+            })
+            .and_then([&](const Rational& s) -> Result<Rational> {  // y-down
+                if (jj > 0) {
+                    row[p - mx] = c.niy;
+                    return s;
+                }
+                return grid.node_y(0).and_then([&](const Rational& y0) { return with_boundary(s, c.iy, x, y0); });
+            })
+            .and_then([&](const Rational& s) -> Result<Rational> {  // y-up
+                if (jj + 1 < my) {
+                    row[p + mx] = c.niy;
+                    return s;
+                }
+                return grid.node_y(grid.ny).and_then([&](const Rational& yn) { return with_boundary(s, c.iy, x, yn); });
+            })
+            .transform(assign_to(rhs[p]));
+    };
+    return zip_results(grid.hx(), grid.hy())
+        .and_then(unpacked(five_point))
+        .and_then([&](const FivePoint& c) {
+            return try_for_each(std::views::iota(0UZ, my), [&](std::size_t jj) {
+                return grid.node_y(jj + 1).and_then([&](const Rational& y) {
+                    return try_for_each(std::views::iota(0UZ, mx), [&](std::size_t ii) {
+                        return grid.node_x(ii + 1).and_then([&](const Rational& x) { return equation(c, ii, jj, x, y); });
+                    });
+                });
+            });
+        })
+        .and_then([&] { return solve_rows(std::move(g), rhs); })
+        .and_then([&](const Matrix& solution) {
+            // Reshape the (total x 1) solution into (my x mx).
+            std::vector<std::vector<Rational>> out(my, std::vector<Rational>(mx));
+            for (std::size_t jj = 0; jj < my; ++jj) {
+                for (std::size_t ii = 0; ii < mx; ++ii) {
+                    out[jj][ii] = solution.at(jj * mx + ii, 0);
+                }
             }
-            const std::size_t p = jj * mx + ii;
-            g[p][p] = center;
-
-            auto fv = f(*xi, *yj);
-            if (!fv) {
-                return make_error<Matrix>(fv.error());
-            }
-            Rational s = *fv;
-
-            // For each neighbour: an interior neighbour couples into the matrix (coeff -1/h^2);
-            // a boundary neighbour moves its Dirichlet value to the RHS as s += (1/h^2)*g_bdry.
-            // x-left
-            if (ii > 0) {
-                g[p][p - 1] = *nix;
-            } else {
-                auto x0 = grid.node_x(0);
-                if (!x0) {
-                    return make_error<Matrix>(x0.error());
-                }
-                auto bv = boundary(*x0, *yj);
-                if (!bv) {
-                    return make_error<Matrix>(bv.error());
-                }
-                auto sv = fma_r(s, *ix, *bv);
-                if (!sv) {
-                    return make_error<Matrix>(sv.error());
-                }
-                s = *sv;
-            }
-            // x-right
-            if (ii + 1 < mx) {
-                g[p][p + 1] = *nix;
-            } else {
-                auto xn = grid.node_x(grid.nx);
-                if (!xn) {
-                    return make_error<Matrix>(xn.error());
-                }
-                auto bv = boundary(*xn, *yj);
-                if (!bv) {
-                    return make_error<Matrix>(bv.error());
-                }
-                auto sv = fma_r(s, *ix, *bv);
-                if (!sv) {
-                    return make_error<Matrix>(sv.error());
-                }
-                s = *sv;
-            }
-            // y-down
-            if (jj > 0) {
-                g[p][p - mx] = *niy;
-            } else {
-                auto y0 = grid.node_y(0);
-                if (!y0) {
-                    return make_error<Matrix>(y0.error());
-                }
-                auto bv = boundary(*xi, *y0);
-                if (!bv) {
-                    return make_error<Matrix>(bv.error());
-                }
-                auto sv = fma_r(s, *iy, *bv);
-                if (!sv) {
-                    return make_error<Matrix>(sv.error());
-                }
-                s = *sv;
-            }
-            // y-up
-            if (jj + 1 < my) {
-                g[p][p + mx] = *niy;
-            } else {
-                auto yn = grid.node_y(grid.ny);
-                if (!yn) {
-                    return make_error<Matrix>(yn.error());
-                }
-                auto bv = boundary(*xi, *yn);
-                if (!bv) {
-                    return make_error<Matrix>(bv.error());
-                }
-                auto sv = fma_r(s, *iy, *bv);
-                if (!sv) {
-                    return make_error<Matrix>(sv.error());
-                }
-                s = *sv;
-            }
-            rhs[p] = s;
-        }
-    }
-
-    auto a = Matrix::from_rows(std::move(g));
-    if (!a) {
-        return make_error<Matrix>(a.error());
-    }
-    auto bcol = column(rhs);
-    if (!bcol) {
-        return make_error<Matrix>(bcol.error());
-    }
-    auto sol = a->solve(*bcol);  // exact rational dense solve; singular => domain_error
-    if (!sol) {
-        return make_error<Matrix>(sol.error());
-    }
-    // Reshape the (total x 1) solution into (my x mx).
-    std::vector<std::vector<Rational>> out(my, std::vector<Rational>(mx));
-    for (std::size_t jj = 0; jj < my; ++jj) {
-        for (std::size_t ii = 0; ii < mx; ++ii) {
-            out[jj][ii] = sol->at(jj * mx + ii, 0);
-        }
-    }
-    return Matrix::from_rows(std::move(out));
+            return Matrix::from_rows(std::move(out));
+        });
 }
+
+namespace {
+
+// The global matrix of a mesh from the element matrices [[d, o], [o, d]]: element(h_e, scatter)
+// computes d and o and returns scatter(d, o).
+template <typename Element>
+[[nodiscard]] auto assemble_p1(const Mesh1D& mesh, const Element& element) -> Result<Matrix> {
+    const std::size_t nn = mesh.num_nodes();
+    auto g = zero_grid(nn, nn);
+    return try_for_each(std::views::iota(0UZ, mesh.num_elements()), [&](std::size_t e) {
+        const std::size_t next = e + 1;
+        const auto scatter = [&](const Rational& diagonal, const Rational& off) {
+            return add_into(g, e, e, diagonal)
+                .and_then([&] { return add_into(g, e, next, off); })
+                .and_then([&] { return add_into(g, next, e, off); })
+                .and_then([&] { return add_into(g, next, next, diagonal); });
+        };
+        return mesh.element_length(e).and_then([&](const Rational& he) { return element(he, scatter); });
+    }).and_then([&] { return Matrix::from_rows(std::move(g)); });
+}
+
+}  // namespace
 
 // --- Finite element ---------------------------------------------------------
 
 auto fem_p1_stiffness(const Mesh1D& mesh) -> Result<Matrix> {
-    const std::size_t nn = mesh.num_nodes();
-    auto g = zero_grid(nn, nn);
-    for (std::size_t e = 0; e < mesh.num_elements(); ++e) {
-        auto he = mesh.element_length(e);
-        if (!he) {
-            return make_error<Matrix>(he.error());
-        }
-        auto ke = Rational::from_int(1).divide(*he);  // 1/h_e
-        if (!ke) {
-            return make_error<Matrix>(ke.error());
-        }
-        auto nke = ke->negate();
-        if (!nke) {
-            return make_error<Matrix>(nke.error());
-        }
-        // Element stiffness (1/h_e)[[1,-1],[-1,1]] scattered into the two element nodes.
-        if (auto rr = add_into(g, e, e, *ke); !rr) {
-            return make_error<Matrix>(rr.error());
-        }
-        if (auto rr = add_into(g, e, e + 1, *nke); !rr) {
-            return make_error<Matrix>(rr.error());
-        }
-        if (auto rr = add_into(g, e + 1, e, *nke); !rr) {
-            return make_error<Matrix>(rr.error());
-        }
-        if (auto rr = add_into(g, e + 1, e + 1, *ke); !rr) {
-            return make_error<Matrix>(rr.error());
-        }
-    }
-    return Matrix::from_rows(std::move(g));
+    // Element stiffness (1/h_e)[[1,-1],[-1,1]].
+    return assemble_p1(mesh, [](const Rational& he, const auto& scatter) {
+        return Rational::from_int(1).divide(he).and_then([&](const Rational& ke) {
+            return ke.negate().and_then([&](const Rational& nke) { return scatter(ke, nke); });
+        });
+    });
 }
 
 auto fem_p1_mass(const Mesh1D& mesh) -> Result<Matrix> {
-    const std::size_t nn = mesh.num_nodes();
-    auto g = zero_grid(nn, nn);
-    for (std::size_t e = 0; e < mesh.num_elements(); ++e) {
-        auto he = mesh.element_length(e);
-        if (!he) {
-            return make_error<Matrix>(he.error());
-        }
-        auto md = he->divide(Rational::from_int(3));  // h_e/3 (diagonal)
-        if (!md) {
-            return make_error<Matrix>(md.error());
-        }
-        auto mo = he->divide(Rational::from_int(6));  // h_e/6 (off-diagonal)
-        if (!mo) {
-            return make_error<Matrix>(mo.error());
-        }
-        // Element mass (h_e/6)[[2,1],[1,2]] scattered into the two element nodes.
-        if (auto rr = add_into(g, e, e, *md); !rr) {
-            return make_error<Matrix>(rr.error());
-        }
-        if (auto rr = add_into(g, e + 1, e + 1, *md); !rr) {
-            return make_error<Matrix>(rr.error());
-        }
-        if (auto rr = add_into(g, e, e + 1, *mo); !rr) {
-            return make_error<Matrix>(rr.error());
-        }
-        if (auto rr = add_into(g, e + 1, e, *mo); !rr) {
-            return make_error<Matrix>(rr.error());
-        }
-    }
-    return Matrix::from_rows(std::move(g));
+    // Element mass (h_e/6)[[2,1],[1,2]].
+    return assemble_p1(mesh, [](const Rational& he, const auto& scatter) {
+        return he.divide(Rational::from_int(3)).and_then([&](const Rational& third) {
+            return he.divide(Rational::from_int(6)).and_then([&](const Rational& sixth) { return scatter(third, sixth); });
+        });
+    });
 }
 
 auto fem_p1_load(const Mesh1D& mesh, const RationalPoly& f) -> Result<std::vector<Rational>> {
-    const std::size_t nn = mesh.num_nodes();
-    std::vector<Rational> b(nn);
-    for (std::size_t e = 0; e < mesh.num_elements(); ++e) {
+    std::vector<Rational> b(mesh.num_nodes());
+    return try_for_each(std::views::iota(0UZ, mesh.num_elements()), [&](std::size_t e) {
+        const std::size_t next = e + 1;
         const Rational& x0 = mesh.nodes[e];
-        const Rational& x1 = mesh.nodes[e + 1];
-        auto he = x1.subtract(x0);
-        if (!he) {
-            return make_error<std::vector<Rational>>(he.error());
-        }
-        auto invh = Rational::from_int(1).divide(*he);  // 1/h_e
-        if (!invh) {
-            return make_error<std::vector<Rational>>(invh.error());
-        }
-        auto ninvh = invh->negate();
-        if (!ninvh) {
-            return make_error<std::vector<Rational>>(ninvh.error());
-        }
-        // phi0 = (x1 - x)/h_e = x1/h_e - (1/h_e) x.
-        auto x1h = x1.divide(*he);
-        if (!x1h) {
-            return make_error<std::vector<Rational>>(x1h.error());
-        }
-        const auto phi0 = RationalPoly::from_coeffs({*x1h, *ninvh});
-        // phi1 = (x - x0)/h_e = -x0/h_e + (1/h_e) x.
-        auto x0h = x0.divide(*he);
-        if (!x0h) {
-            return make_error<std::vector<Rational>>(x0h.error());
-        }
-        auto nx0h = x0h->negate();
-        if (!nx0h) {
-            return make_error<std::vector<Rational>>(nx0h.error());
-        }
-        const auto phi1 = RationalPoly::from_coeffs({*nx0h, *invh});
-
-        auto f0 = f.multiply(phi0);
-        if (!f0) {
-            return make_error<std::vector<Rational>>(f0.error());
-        }
-        auto f1 = f.multiply(phi1);
-        if (!f1) {
-            return make_error<std::vector<Rational>>(f1.error());
-        }
-        auto i0 = poly_definite(*f0, x0, x1);
-        if (!i0) {
-            return make_error<std::vector<Rational>>(i0.error());
-        }
-        auto i1 = poly_definite(*f1, x0, x1);
-        if (!i1) {
-            return make_error<std::vector<Rational>>(i1.error());
-        }
-        auto s0 = b[e].add(*i0);
-        if (!s0) {
-            return make_error<std::vector<Rational>>(s0.error());
-        }
-        b[e] = *s0;
-        auto s1 = b[e + 1].add(*i1);
-        if (!s1) {
-            return make_error<std::vector<Rational>>(s1.error());
-        }
-        b[e + 1] = *s1;
-    }
-    return b;
+        const Rational& x1 = mesh.nodes[next];
+        const auto he = x1.subtract(x0);
+        const auto invh = Rational::from_int(1) / he;  // 1/h_e
+        // phi0 = (x1 - x)/h_e = x1/h_e - (1/h_e) x and phi1 = (x - x0)/h_e = -x0/h_e + (1/h_e) x.
+        return zip_results(invh, -invh, x1 / he, -(x0 / he))
+            .and_then(unpacked([&](const Rational& rise, const Rational& fall, const Rational& x1h, const Rational& nx0h) {
+                return zip_results(f.multiply(RationalPoly::from_coeffs({x1h, fall})), f.multiply(RationalPoly::from_coeffs({nx0h, rise})));
+            }))
+            .and_then(unpacked([&](const RationalPoly& f0, const RationalPoly& f1) {
+                return zip_results(poly_definite(f0, x0, x1), poly_definite(f1, x0, x1));
+            }))
+            .and_then(unpacked([&](const Rational& i0, const Rational& i1) {
+                return b[e].add(i0).transform(assign_to(b[e])).and_then([&] { return b[next].add(i1).transform(assign_to(b[next])); });
+            }));
+    }).transform([&] { return std::move(b); });
 }
 
-auto fem_p1_solve(const Mesh1D& mesh, const Rational& a_coeff, const Rational& c_coeff,
-                  const RationalPoly& f, const BoundaryCondition& left,
-                  const BoundaryCondition& right) -> Result<std::vector<Rational>> {
-    const std::size_t nn = mesh.num_nodes();
-    auto k = fem_p1_stiffness(mesh);
-    if (!k) {
-        return make_error<std::vector<Rational>>(k.error());
-    }
-    auto mm = fem_p1_mass(mesh);
-    if (!mm) {
-        return make_error<std::vector<Rational>>(mm.error());
-    }
-    auto ak = k->scale(a_coeff);
-    if (!ak) {
-        return make_error<std::vector<Rational>>(ak.error());
-    }
-    auto cm = mm->scale(c_coeff);
-    if (!cm) {
-        return make_error<std::vector<Rational>>(cm.error());
-    }
-    auto amat = ak->add(*cm);  // A = a K + c M
-    if (!amat) {
-        return make_error<std::vector<Rational>>(amat.error());
-    }
-    auto load = fem_p1_load(mesh, f);
-    if (!load) {
-        return make_error<std::vector<Rational>>(load.error());
-    }
+namespace {
 
-    auto ag = to_grid(*amat);
-    std::vector<Rational> b = *load;
-
-    // Neumann natural boundary terms: left b_0 -= a*g_left; right b_{N} += a*g_right.
-    if (left.kind == BCKind::neumann) {
-        auto t = a_coeff.multiply(left.value);
-        if (!t) {
-            return make_error<std::vector<Rational>>(t.error());
-        }
-        auto s = b[0].subtract(*t);
-        if (!s) {
-            return make_error<std::vector<Rational>>(s.error());
-        }
-        b[0] = *s;
-    }
-    if (right.kind == BCKind::neumann) {
-        auto t = a_coeff.multiply(right.value);
-        if (!t) {
-            return make_error<std::vector<Rational>>(t.error());
-        }
-        auto s = b[nn - 1].add(*t);
-        if (!s) {
-            return make_error<std::vector<Rational>>(s.error());
-        }
-        b[nn - 1] = *s;
-    }
-
+// Solves the assembled system (rows ag, right-hand side b) after imposing the boundary data.
+[[nodiscard]] auto solve_with_boundary(std::vector<std::vector<Rational>> ag, std::vector<Rational> b, const Rational& a_coeff,
+                                       const BoundaryCondition& left, const BoundaryCondition& right)
+    -> Result<std::vector<Rational>> {
+    const std::size_t nn = b.size();
     // Collect the Dirichlet constraints.
     struct Dbc {
         std::size_t idx;
@@ -1260,48 +815,56 @@ auto fem_p1_solve(const Mesh1D& mesh, const Rational& a_coeff, const Rational& c
     if (right.kind == BCKind::dirichlet) {
         dir.push_back({nn - 1, right.value});
     }
-
+    // Neumann natural boundary terms: left b_0 -= a*g_left; right b_{N} += a*g_right.
+    const auto natural_left = [&]() -> Result<void> {
+        return left.kind == BCKind::neumann ? (b.front() - a_coeff.multiply(left.value)).transform(assign_to(b.front())) : Result<void>{};
+    };
+    const auto natural_right = [&]() -> Result<void> {
+        return right.kind == BCKind::neumann ? (b.back() + a_coeff.multiply(right.value)).transform(assign_to(b.back())) : Result<void>{};
+    };
     // Symmetric elimination: first move the Dirichlet columns to the RHS (using the ORIGINAL A),
     // then zero their rows/columns and pin the diagonal to 1 with b = value.
-    for (const auto& d : dir) {
-        for (std::size_t i = 0; i < nn; ++i) {
-            auto t = ag[i][d.idx].multiply(d.val);
-            if (!t) {
-                return make_error<std::vector<Rational>>(t.error());
+    const auto move_column = [&](const Dbc& d) {
+        return try_for_each(std::views::iota(0UZ, nn), [&](std::size_t i) {
+            return (b[i] - ag[i][d.idx].multiply(d.val)).transform(assign_to(b[i]));
+        });
+    };
+    return natural_left()
+        .and_then(natural_right)
+        .and_then([&] { return try_for_each(dir, move_column); })
+        .and_then([&] {
+            for (const auto& d : dir) {
+                for (std::size_t i = 0; i < nn; ++i) {
+                    ag[d.idx][i] = Rational{};
+                    ag[i][d.idx] = Rational{};
+                }
+                ag[d.idx][d.idx] = Rational::from_int(1);
+                b[d.idx] = d.val;
             }
-            auto s = b[i].subtract(*t);
-            if (!s) {
-                return make_error<std::vector<Rational>>(s.error());
+            return solve_rows(std::move(ag), b);
+        })
+        .transform([nn](const Matrix& solution) {
+            std::vector<Rational> u(nn);
+            for (std::size_t i = 0; i < nn; ++i) {
+                u[i] = solution.at(i, 0);
             }
-            b[i] = *s;
-        }
-    }
-    for (const auto& d : dir) {
-        for (std::size_t i = 0; i < nn; ++i) {
-            ag[d.idx][i] = Rational{};
-            ag[i][d.idx] = Rational{};
-        }
-        ag[d.idx][d.idx] = Rational::from_int(1);
-        b[d.idx] = d.val;
-    }
+            return u;
+        });
+}
 
-    auto am = Matrix::from_rows(std::move(ag));
-    if (!am) {
-        return make_error<std::vector<Rational>>(am.error());
-    }
-    auto bcol = column(b);
-    if (!bcol) {
-        return make_error<std::vector<Rational>>(bcol.error());
-    }
-    auto sol = am->solve(*bcol);  // exact; singular => domain_error
-    if (!sol) {
-        return make_error<std::vector<Rational>>(sol.error());
-    }
-    std::vector<Rational> u(nn);
-    for (std::size_t i = 0; i < nn; ++i) {
-        u[i] = sol->at(i, 0);
-    }
-    return u;
+}  // namespace
+
+auto fem_p1_solve(const Mesh1D& mesh, const Rational& a_coeff, const Rational& c_coeff,
+                  const RationalPoly& f, const BoundaryCondition& left,
+                  const BoundaryCondition& right) -> Result<std::vector<Rational>> {
+    const auto scaled = [](const Result<Matrix>& m, const Rational& factor) {
+        return m.and_then([&](const Matrix& matrix) { return matrix.scale(factor); });
+    };
+    // A = a K + c M
+    return zip_results(scaled(fem_p1_stiffness(mesh), a_coeff) + scaled(fem_p1_mass(mesh), c_coeff), fem_p1_load(mesh, f))
+        .and_then(unpacked([&](const Matrix& amat, std::vector<Rational> load) {
+            return solve_with_boundary(to_grid(amat), std::move(load), a_coeff, left, right);
+        }));
 }
 
 namespace {
@@ -1310,17 +873,9 @@ namespace {
 [[nodiscard]] auto p2_element(const Rational& scale,
                               const std::array<std::array<std::int64_t, 3>, 3>& pat)
     -> Result<Matrix> {
-    std::vector<std::vector<Rational>> g(3, std::vector<Rational>(3));
-    for (std::size_t i = 0; i < 3; ++i) {
-        for (std::size_t j = 0; j < 3; ++j) {
-            auto v = scale.multiply(Rational::from_int(pat[i][j]));
-            if (!v) {
-                return make_error<Matrix>(v.error());
-            }
-            g[i][j] = *v;
-        }
-    }
-    return Matrix::from_rows(std::move(g));
+    return try_transform(pat, [&](const auto& row) {
+        return try_transform(row, [&](std::int64_t entry) { return scale.multiply(Rational::from_int(entry)); });
+    }).and_then([](std::vector<std::vector<Rational>> g) { return Matrix::from_rows(std::move(g)); });
 }
 
 }  // namespace
@@ -1329,26 +884,17 @@ auto fem_p2_element_stiffness(const Rational& h) -> Result<Matrix> {
     if (h.is_zero()) {
         return make_error<Matrix>(MathError::domain_error);
     }
-    auto three_h = h.multiply(Rational::from_int(3));  // 3h
-    if (!three_h) {
-        return make_error<Matrix>(three_h.error());
-    }
-    auto scale = Rational::from_int(1).divide(*three_h);  // 1/(3h)
-    if (!scale) {
-        return make_error<Matrix>(scale.error());
-    }
-    return p2_element(*scale, {{{7, -8, 1}, {-8, 16, -8}, {1, -8, 7}}});
+    const auto scale = Rational::from_int(1) / h.multiply(Rational::from_int(3));  // 1/(3h)
+    return scale.and_then([](const Rational& s) { return p2_element(s, {{{7, -8, 1}, {-8, 16, -8}, {1, -8, 7}}}); });
 }
 
 auto fem_p2_element_mass(const Rational& h) -> Result<Matrix> {
     if (h.is_zero()) {
         return make_error<Matrix>(MathError::domain_error);
     }
-    auto scale = h.divide(Rational::from_int(30));  // h/30
-    if (!scale) {
-        return make_error<Matrix>(scale.error());
-    }
-    return p2_element(*scale, {{{4, 2, -1}, {2, 16, 2}, {-1, 2, 4}}});
+    return h.divide(Rational::from_int(30)).and_then([](const Rational& scale) {  // h/30
+        return p2_element(scale, {{{4, 2, -1}, {2, 16, 2}, {-1, 2, 4}}});
+    });
 }
 
 // --- Finite volume ----------------------------------------------------------
@@ -1363,96 +909,42 @@ auto fvm_solve_diffusion_1d(const Grid1D& grid, const Rational& k, std::span<con
     if (f_cells.size() != N) {
         return make_error<std::vector<Rational>>(MathError::domain_error);
     }
-    auto dx = grid.spacing();
-    if (!dx) {
-        return make_error<std::vector<Rational>>(dx.error());
-    }
-    auto dx2 = dx->multiply(*dx);
-    if (!dx2) {
-        return make_error<std::vector<Rational>>(dx2.error());
-    }
-    auto dx2_over_k = dx2->divide(k);  // dx^2 / k (scales the cell source term)
-    if (!dx2_over_k) {
-        return make_error<std::vector<Rational>>(dx2_over_k.error());
-    }
-
-    std::vector<Rational> sub(N == 0 ? 0 : N - 1);
+    const auto two = Rational::from_int(2);
+    std::vector<Rational> sub(N == 0 ? 0 : N - 1, Rational::from_int(-1));
     std::vector<Rational> diag(N);
-    std::vector<Rational> super(N == 0 ? 0 : N - 1);
+    std::vector<Rational> super(N == 0 ? 0 : N - 1, Rational::from_int(-1));
     std::vector<Rational> rhs(N);
 
-    for (std::size_t i = 0; i < N; ++i) {
-        // Base interior balance (k/dx) tridiag(-1, 2, -1) u = f dx, scaled by dx/k to a pure
-        // tridiag with rhs (dx^2/k) f. A boundary cell adds +1 to its diagonal (half-cell face)
-        // and 2*u_boundary to its RHS.
-        Rational D = Rational::from_int(2);
-        auto base = dx2_over_k->multiply(f_cells[i]);
-        if (!base) {
-            return make_error<std::vector<Rational>>(base.error());
-        }
-        Rational s = *base;
-        if (i == 0) {
-            auto d = D.add(Rational::from_int(1));
-            if (!d) {
-                return make_error<std::vector<Rational>>(d.error());
-            }
-            D = *d;
-            auto sv = fma_r(s, Rational::from_int(2), u_left);
-            if (!sv) {
-                return make_error<std::vector<Rational>>(sv.error());
-            }
-            s = *sv;
-        }
-        if (i == N - 1) {
-            auto d = D.add(Rational::from_int(1));
-            if (!d) {
-                return make_error<std::vector<Rational>>(d.error());
-            }
-            D = *d;
-            auto sv = fma_r(s, Rational::from_int(2), u_right);
-            if (!sv) {
-                return make_error<std::vector<Rational>>(sv.error());
-            }
-            s = *sv;
-        }
-        diag[i] = D;
-        rhs[i] = s;
-        if (i > 0) {
-            sub[i - 1] = Rational::from_int(-1);
-        }
-        if (i + 1 < N) {
-            super[i] = Rational::from_int(-1);
-        }
-    }
-
-    auto sol = solve_tridiagonal(sub, diag, super, rhs);
-    if (!sol) {
-        return make_error<std::vector<Rational>>(sol.error());
-    }
-    return *sol;
+    // Base interior balance (k/dx) tridiag(-1, 2, -1) u = f dx, scaled by dx/k to a pure
+    // tridiag with rhs (dx^2/k) f. A boundary cell adds +1 to its diagonal (half-cell face)
+    // and 2*u_boundary to its RHS.
+    const auto cell = [&](const Rational& dx2_over_k, std::size_t i) {
+        const bool first = i == 0;
+        const bool last = i == N - 1;
+        diag[i] = Rational::from_int(2 + (first ? 1 : 0) + (last ? 1 : 0));
+        return dx2_over_k.multiply(f_cells[i])
+            .and_then([&](const Rational& s) { return first ? s + two.multiply(u_left) : Result<Rational>{s}; })
+            .and_then([&](const Rational& s) { return last ? s + two.multiply(u_right) : Result<Rational>{s}; })
+            .transform(assign_to(rhs[i]));
+    };
+    return grid.spacing()
+        .and_then([&](const Rational& dx) { return dx.multiply(dx) / k; })  // dx^2 / k (scales the cell source term)
+        .and_then([&](const Rational& dx2_over_k) {
+            return try_for_each(std::views::iota(0UZ, N), [&](std::size_t i) { return cell(dx2_over_k, i); });
+        })
+        .and_then([&] { return solve_tridiagonal(sub, diag, super, rhs); });
 }
 
 // --- Method of lines --------------------------------------------------------
 
 auto mol_heat_operator(std::size_t n, const Rational& h, const Rational& alpha) -> Result<Matrix> {
-    auto d2 = fdm_d2_matrix(n, h);
-    if (!d2) {
-        return make_error<Matrix>(d2.error());
-    }
-    return d2->scale(alpha);  // L = alpha * tridiag(1,-2,1)/h^2
+    return fdm_d2_matrix(n, h).and_then([&](const Matrix& d2) { return d2.scale(alpha); });  // L = alpha * tridiag(1,-2,1)/h^2
 }
 
 auto mol_advection_operator(std::size_t n, const Rational& h, const Rational& c, DiffScheme scheme)
     -> Result<Matrix> {
-    auto d1 = fdm_d1_matrix(n, h, scheme);
-    if (!d1) {
-        return make_error<Matrix>(d1.error());
-    }
-    auto nc = c.negate();  // L = -c D1
-    if (!nc) {
-        return make_error<Matrix>(nc.error());
-    }
-    return d1->scale(*nc);
+    return zip_results(fdm_d1_matrix(n, h, scheme), c.negate())  // L = -c D1
+        .and_then(unpacked([](const Matrix& d1, const Rational& nc) { return d1.scale(nc); }));
 }
 
 auto crank_nicolson_step(const Matrix& l, std::span<const double> u, double dt)

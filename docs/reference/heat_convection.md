@@ -7,8 +7,19 @@ Source: `src/heat_convection/heat_convection.cppm`
 Convective heat transfer: correlations for the Nusselt number with their ranges, tube friction, and heat exchangers.
 Correlations are fits to measurements with errors of 10 to 25 percent, whatever the digits of the result.
 
-The coefficients and ranges of the correlations have not yet been checked against published sources. Do not use them for a design without checking them. Each is
-refused outside a range, which is the published one where the source gives it.
+Each is refused outside a range. The coefficients and the published ranges agree with a second source: the library `ht` for
+Python, which cites the original papers, and lecture notes for the plates. These bounds are not from a source and only keep the
+arguments reasonable:
+
+- the Prandtl number above 1e4 or below 0.7, where the source says only "at least 0.6" or nothing, for `plate_laminar` and
+  `plate_laminar_local`, `cylinder_crossflow`, `tube_laminar_wall`, `tube_laminar_flux`, `tube_laminar_entry` and all of the
+  natural correlations;
+- the Reynolds number up to 1e7 of `cylinder_crossflow`, `tube_heating`, `tube_cooling` and `tube_sieder_tate`;
+- the length ratios of the laminar tubes, and the viscosity ratio of `tube_sieder_tate`, which is that of the laminar equation of
+  the same authors.
+
+`natural_sphere` leaves out Churchill's factor for turbulence. With it the result is 10 percent greater at a Rayleigh number of
+1e8, and 60 percent at 1e10.
 
 References: Incropera, DeWitt, Bergman and Lavine, Fundamentals of Heat and Mass Transfer (6th edition), chapters 6 to
 9 and 11.

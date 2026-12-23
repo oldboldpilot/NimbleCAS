@@ -364,7 +364,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 
 | Partly | By | Missing |
 | :-- | :-- | :-- |
-| RowReduce, NullSpace, RangeSpace | [diophantine](diophantine.md): `hermite_normal_form`; [eigen](eigen.md): `eigenvectors_for`; [pde_analysis](pde_analysis.md): `rational_null_space` | Null spaces are exported only for particular matrices; no reduced row echelon form |
+| RowReduce, NullSpace, RangeSpace | [diophantine](diophantine.md): `hermite_normal_form`; [eigen](eigen.md): `eigenvectors_for`; [rational_null_space](rational_null_space.md): `rational_null_space` | No reduced row echelon form |
 | CoreNilpotentDecomposition, DrazinInverse | [jordan](jordan.md): `rational_jordan_form` | No function of their own |
 | RankDecomposition | [linear_systems](linear_systems.md): `rank_of` | The rank only |
 | Projection, Normalized, ScalingMatrix, ShearingMatrix, ReflectionMatrix | [graphics](graphics.md): `Affine` | Plane maps for figures only |

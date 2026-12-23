@@ -17,3 +17,10 @@ askey_scheme.shifted_chebyshev_u orthopoly.chebyshev_u on [0, 1], another polyno
 zeta_functions.complex_hurwitz_zeta special.hurwitz_zeta complex arguments
 zeta_functions.polylog_of_order special.*polylog complex order; the others take an integer order and are faster
 bigcombinatorics.catalan constants.catalan_constant the Catalan numbers and Catalan's constant
+zeta_functions.complex_lerch_phi special.lerch_phi complex arguments
+elliptic_integrals.complex_* special.elliptic_* complex arguments
+clifford_structure.QuaternionMatrix::* * entries that do not commute, so no other matrix type can hold them
+clifford_structure.QuaternionMatrix::* * entries are quaternions, which do not commute; the other matrices hold numbers
+named_graphs.generalized_petersen_graph graph.petersen_graph the family; the other is its member with 5 and 2
+graph_polynomials.chromatic_polynomial graph.chromatic_polynomial exact, for graphs of small width; the other has 64 bits and at most 10 vertices
+graph_widths.decomposition_of integers.factor bags of vertices of a graph, not the primes of a number

@@ -33,6 +33,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_certified_roots.cpp
   src/standard_library/bind_chaos.cpp
   src/standard_library/bind_classic_algorithms.cpp
+  src/standard_library/bind_clifford_structure.cpp
   src/standard_library/bind_coding_theory.cpp
   src/standard_library/bind_collocation.cpp
   src/standard_library/bind_combinatorial_classes.cpp
@@ -94,14 +95,18 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_g_expectation.cpp
   src/standard_library/bind_galois.cpp
   src/standard_library/bind_game_search.cpp
+  src/standard_library/bind_gamma_matrices.cpp
   src/standard_library/bind_gauge_scales.cpp
   src/standard_library/bind_graph.cpp
   src/standard_library/bind_graph_algorithms.cpp
+  src/standard_library/bind_graph_operations.cpp
   src/standard_library/bind_graph_realization.cpp
   src/standard_library/bind_heat_conduction.cpp
   src/standard_library/bind_heat_convection.cpp
   src/standard_library/bind_heat_radiation.cpp
   src/standard_library/bind_homotopy.cpp
+  src/standard_library/bind_hypercomplex_integers.cpp
+  src/standard_library/bind_hypercomplex_products.cpp
   src/standard_library/bind_hypergeometric_functions.cpp
   src/standard_library/bind_hyptest.cpp
   src/standard_library/bind_implicit.cpp
@@ -143,6 +148,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_mmstrat.cpp
   src/standard_library/bind_modular_functions.cpp
   src/standard_library/bind_montecarlo.cpp
+  src/standard_library/bind_named_graphs.cpp
   src/standard_library/bind_nonparametric.cpp
   src/standard_library/bind_normal_forms.cpp
   src/standard_library/bind_nuclear.cpp
@@ -291,6 +297,8 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_certified_roots
   nimblecas_chaos
   nimblecas_classic_algorithms
+  nimblecas_clifford_structure
+  nimblecas_cmatrix
   nimblecas_coding_theory
   nimblecas_collocation
   nimblecas_combinatorial_classes
@@ -352,14 +360,18 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_g_expectation
   nimblecas_galois
   nimblecas_game_search
+  nimblecas_gamma_matrices
   nimblecas_gauge_scales
   nimblecas_graph
   nimblecas_graph_algorithms
+  nimblecas_graph_operations
   nimblecas_graph_realization
   nimblecas_heat_conduction
   nimblecas_heat_convection
   nimblecas_heat_radiation
   nimblecas_homotopy
+  nimblecas_hypercomplex_integers
+  nimblecas_hypercomplex_products
   nimblecas_hypergeometric_functions
   nimblecas_hyptest
   nimblecas_implicit
@@ -401,6 +413,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_mmstrat
   nimblecas_modular_functions
   nimblecas_montecarlo
+  nimblecas_named_graphs
   nimblecas_nonparametric
   nimblecas_normal_forms
   nimblecas_nuclear

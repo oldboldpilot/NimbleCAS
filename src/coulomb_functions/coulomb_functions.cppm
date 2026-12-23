@@ -30,4 +30,14 @@ export namespace nimblecas {
 [[nodiscard]] auto coulomb_s(double epsilon, int ell, double r) -> Result<double>;
 [[nodiscard]] auto coulomb_c(double epsilon, int ell, double r) -> Result<double>;
 
+// F_l, G_l and H_l^+- for complex l, eta and rho (33.13): F by 33.2.4 with C_l(eta) of 33.13.1, H by 33.2.7 with the principal
+// Whittaker function, and G = (H^+ + H^-) / 2. sigma_l is half of the difference of the continuous logarithms of
+// Gamma(l + 1 +- i eta). F has its cut at rho < 0, H^+ at rho = -i t and H^- at rho = i t for t > 0; for Re rho > 0
+// H^+- = G +- i F. domain_error where l + 1 +- i eta is 0, -1, .. and at rho = 0 for G and H; not_implemented for |l| or
+// |eta| above 1000 and |rho| above 1e5.
+[[nodiscard]] auto complex_coulomb_f(std::complex<double> ell, std::complex<double> eta, std::complex<double> rho) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_coulomb_g(std::complex<double> ell, std::complex<double> eta, std::complex<double> rho) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_coulomb_h_plus(std::complex<double> ell, std::complex<double> eta, std::complex<double> rho) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_coulomb_h_minus(std::complex<double> ell, std::complex<double> eta, std::complex<double> rho) -> Result<std::complex<double>>;
+
 }  // namespace nimblecas

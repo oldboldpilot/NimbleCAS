@@ -239,6 +239,7 @@ target_link_libraries(nimblecas_orthopoly
 add_library(nimblecas_spectral ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_spectral PUBLIC
   FILE_SET CXX_MODULES FILES src/spectral/spectral.cppm)
+target_sources(nimblecas_spectral PRIVATE src/spectral/spectral.cpp)
 target_link_libraries(nimblecas_spectral
   PUBLIC nimblecas_orthopoly nimblecas_matrix nimblecas_ratpoly nimblecas_polynomial
          nimblecas_core std_module)
@@ -321,13 +322,23 @@ target_sources(nimblecas_complex PUBLIC
 target_link_libraries(nimblecas_complex
   PUBLIC nimblecas_ratpoly nimblecas_core std_module)
 
+# ---- nimblecas.hypercomplex_products : products of coefficients of doubled and Clifford algebras ----
+add_library(nimblecas_hypercomplex_products ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_hypercomplex_products PUBLIC
+  FILE_SET CXX_MODULES FILES src/hypercomplex_products/hypercomplex_products.cppm)
+target_sources(nimblecas_hypercomplex_products PRIVATE src/hypercomplex_products/hypercomplex_products.cpp)
+target_link_libraries(nimblecas_hypercomplex_products
+  PUBLIC nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_bigint)
+
 # ---- nimblecas.quaternion : quaternions, rotations, octonions ----
 add_library(nimblecas_quaternion ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quaternion PUBLIC
   FILE_SET CXX_MODULES FILES src/quaternion/quaternion.cppm)
 target_sources(nimblecas_quaternion PRIVATE src/quaternion/quaternion.cpp)
 target_link_libraries(nimblecas_quaternion
-  PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_core std_module)
+  PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_core std_module
+  PRIVATE nimblecas_hypercomplex_products)
 
 # ---- nimblecas.hypercomplex : dual, split-complex, multicomplex, Clifford ----
 add_library(nimblecas_hypercomplex ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -335,7 +346,8 @@ target_sources(nimblecas_hypercomplex PUBLIC
   FILE_SET CXX_MODULES FILES src/hypercomplex/hypercomplex.cppm)
 target_sources(nimblecas_hypercomplex PRIVATE src/hypercomplex/hypercomplex.cpp)
 target_link_libraries(nimblecas_hypercomplex
-  PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_core std_module)
+  PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_core std_module
+  PRIVATE nimblecas_hypercomplex_products)
 
 # ---- nimblecas.cayley_dickson : algebras of dimension 2^n by doubling ----
 add_library(nimblecas_cayley_dickson ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -344,7 +356,60 @@ target_sources(nimblecas_cayley_dickson PUBLIC
 target_sources(nimblecas_cayley_dickson PRIVATE src/cayley_dickson/cayley_dickson.cpp)
 target_link_libraries(nimblecas_cayley_dickson
   PUBLIC nimblecas_bigrational nimblecas_quaternion nimblecas_symbolic nimblecas_core std_module
-  PRIVATE nimblecas_bigint nimblecas_bigmatrix nimblecas_dense_solvers nimblecas_expand nimblecas_statbase)
+  PRIVATE nimblecas_hypercomplex_products nimblecas_bigint nimblecas_bigmatrix nimblecas_dense_solvers nimblecas_expand nimblecas_statbase)
+
+# ---- nimblecas.cayley_dickson_laws : laws, zero divisors and derivations of these algebras ----
+add_library(nimblecas_cayley_dickson_laws ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_cayley_dickson_laws PUBLIC
+  FILE_SET CXX_MODULES FILES src/cayley_dickson_laws/cayley_dickson_laws.cppm)
+target_sources(nimblecas_cayley_dickson_laws PRIVATE src/cayley_dickson_laws/cayley_dickson_laws.cpp)
+target_link_libraries(nimblecas_cayley_dickson_laws
+  PUBLIC nimblecas_cayley_dickson nimblecas_bigmatrix nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_integers nimblecas_padic nimblecas_rational_null_space)
+
+# ---- nimblecas.octonion_symmetry : Fano plane, tables and automorphisms of the octonions ----
+add_library(nimblecas_octonion_symmetry ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_octonion_symmetry PUBLIC
+  FILE_SET CXX_MODULES FILES src/octonion_symmetry/octonion_symmetry.cppm)
+target_sources(nimblecas_octonion_symmetry PRIVATE src/octonion_symmetry/octonion_symmetry.cpp)
+target_link_libraries(nimblecas_octonion_symmetry
+  PUBLIC nimblecas_cayley_dickson_laws nimblecas_cayley_dickson nimblecas_bigmatrix nimblecas_bigrational nimblecas_core std_module)
+
+# ---- nimblecas.hypercomplex_integers : integers of quaternions and octonions, products of sums of squares ----
+add_library(nimblecas_hypercomplex_integers ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_hypercomplex_integers PUBLIC
+  FILE_SET CXX_MODULES FILES src/hypercomplex_integers/hypercomplex_integers.cppm)
+target_sources(nimblecas_hypercomplex_integers PRIVATE src/hypercomplex_integers/hypercomplex_integers.cpp)
+target_link_libraries(nimblecas_hypercomplex_integers
+  PUBLIC nimblecas_cayley_dickson nimblecas_bigmatrix nimblecas_bigrational nimblecas_bigint nimblecas_core std_module
+  PRIVATE nimblecas_diophantine nimblecas_integers)
+
+# ---- nimblecas.clifford_algebra : Clifford algebras of any quadratic form, exact, double and symbolic ----
+add_library(nimblecas_clifford_algebra ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_clifford_algebra PUBLIC
+  FILE_SET CXX_MODULES FILES src/clifford_algebra/clifford_algebra.cppm)
+target_sources(nimblecas_clifford_algebra PRIVATE src/clifford_algebra/clifford_algebra.cpp)
+target_link_libraries(nimblecas_clifford_algebra
+  PUBLIC nimblecas_hypercomplex nimblecas_bigrational nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_hypercomplex_products nimblecas_bigint nimblecas_bigmatrix nimblecas_dense_solvers nimblecas_expand nimblecas_normal_forms nimblecas_statbase)
+
+# ---- nimblecas.clifford_structure : Clifford algebras as matrix algebras over R, C and H, spinor modules ----
+add_library(nimblecas_clifford_structure ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_clifford_structure PUBLIC
+  FILE_SET CXX_MODULES FILES src/clifford_structure/clifford_structure.cppm)
+target_sources(nimblecas_clifford_structure PRIVATE src/clifford_structure/clifford_structure.cpp)
+target_link_libraries(nimblecas_clifford_structure
+  PUBLIC nimblecas_clifford_algebra nimblecas_hypercomplex nimblecas_quaternion nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_hypercomplex_products)
+
+# ---- nimblecas.gamma_matrices : gamma matrices, spinors, traces and Fierz identities in any dimension ----
+add_library(nimblecas_gamma_matrices ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_gamma_matrices PUBLIC
+  FILE_SET CXX_MODULES FILES src/gamma_matrices/gamma_matrices.cppm)
+target_sources(nimblecas_gamma_matrices PRIVATE src/gamma_matrices/gamma_matrices.cpp)
+target_link_libraries(nimblecas_gamma_matrices
+  PUBLIC nimblecas_clifford_algebra nimblecas_hypercomplex nimblecas_cmatrix nimblecas_complex nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_hypercomplex_products nimblecas_bigint nimblecas_ratpoly nimblecas_symbolic)
 
 # ---- nimblecas.quantum : exact non-commutative operator algebra (§7.15) ----
 add_library(nimblecas_quantum ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -3587,6 +3652,11 @@ target_link_libraries(quaternion_tests
   PRIVATE nimblecas_quaternion nimblecas_core nimblecas_testing std_module)
 add_test(NAME quaternion_tests COMMAND quaternion_tests)
 
+add_executable(hypercomplex_products_tests tests/hypercomplex_products_tests.cpp)
+target_link_libraries(hypercomplex_products_tests
+  PRIVATE nimblecas_hypercomplex_products nimblecas_bigrational nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME hypercomplex_products_tests COMMAND hypercomplex_products_tests)
+
 add_executable(hypercomplex_tests tests/hypercomplex_tests.cpp)
 target_link_libraries(hypercomplex_tests
   PRIVATE nimblecas_hypercomplex nimblecas_core nimblecas_testing std_module)
@@ -3597,6 +3667,42 @@ target_link_libraries(cayley_dickson_tests
   PRIVATE nimblecas_cayley_dickson nimblecas_quaternion nimblecas_bigrational nimblecas_bigint nimblecas_symbolic
           nimblecas_core nimblecas_testing std_module)
 add_test(NAME cayley_dickson_tests COMMAND cayley_dickson_tests)
+
+add_executable(gamma_matrices_tests tests/gamma_matrices_tests.cpp)
+target_link_libraries(gamma_matrices_tests
+  PRIVATE nimblecas_gamma_matrices nimblecas_clifford_algebra nimblecas_hypercomplex nimblecas_cmatrix nimblecas_complex nimblecas_ratpoly nimblecas_symbolic nimblecas_bigrational nimblecas_bigint
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME gamma_matrices_tests COMMAND gamma_matrices_tests)
+
+add_executable(clifford_structure_tests tests/clifford_structure_tests.cpp)
+target_link_libraries(clifford_structure_tests
+  PRIVATE nimblecas_clifford_structure nimblecas_clifford_algebra nimblecas_hypercomplex nimblecas_quaternion nimblecas_bigrational nimblecas_bigint
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME clifford_structure_tests COMMAND clifford_structure_tests)
+
+add_executable(clifford_algebra_tests tests/clifford_algebra_tests.cpp)
+target_link_libraries(clifford_algebra_tests
+  PRIVATE nimblecas_clifford_algebra nimblecas_hypercomplex nimblecas_bigrational nimblecas_bigint nimblecas_symbolic
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME clifford_algebra_tests COMMAND clifford_algebra_tests)
+
+add_executable(hypercomplex_integers_tests tests/hypercomplex_integers_tests.cpp)
+target_link_libraries(hypercomplex_integers_tests
+  PRIVATE nimblecas_hypercomplex_integers nimblecas_cayley_dickson nimblecas_bigmatrix nimblecas_bigrational nimblecas_bigint
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME hypercomplex_integers_tests COMMAND hypercomplex_integers_tests)
+
+add_executable(octonion_symmetry_tests tests/octonion_symmetry_tests.cpp)
+target_link_libraries(octonion_symmetry_tests
+  PRIVATE nimblecas_octonion_symmetry nimblecas_cayley_dickson_laws nimblecas_cayley_dickson nimblecas_bigmatrix nimblecas_bigrational nimblecas_bigint
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME octonion_symmetry_tests COMMAND octonion_symmetry_tests)
+
+add_executable(cayley_dickson_laws_tests tests/cayley_dickson_laws_tests.cpp)
+target_link_libraries(cayley_dickson_laws_tests
+  PRIVATE nimblecas_cayley_dickson_laws nimblecas_cayley_dickson nimblecas_bigmatrix nimblecas_bigrational nimblecas_bigint
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME cayley_dickson_laws_tests COMMAND cayley_dickson_laws_tests)
 
 add_executable(distributions_tests tests/distributions_tests.cpp)
 target_link_libraries(distributions_tests
@@ -4560,6 +4666,18 @@ add_test(NAME operator_theory_tests COMMAND operator_theory_tests)
 nimblecas_add_fuzz(operator_theory nimblecas_fuzz_exact nimblecas_matrix_functions nimblecas_matrix nimblecas_ratpoly
                    nimblecas_symbolic nimblecas_tensor_algebra nimblecas_evalnum)
 
+# ---- nimblecas.rational_null_space : the null space of a sparse rational matrix ----
+add_library(nimblecas_rational_null_space ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_rational_null_space PUBLIC
+  FILE_SET CXX_MODULES FILES src/rational_null_space/rational_null_space.cppm)
+target_sources(nimblecas_rational_null_space PRIVATE src/rational_null_space/rational_null_space.cpp)
+target_link_libraries(nimblecas_rational_null_space PUBLIC nimblecas_bigrational nimblecas_core std_module)
+add_executable(rational_null_space_tests tests/rational_null_space_tests.cpp)
+target_link_libraries(rational_null_space_tests
+  PRIVATE nimblecas_rational_null_space nimblecas_bigrational nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME rational_null_space_tests COMMAND rational_null_space_tests)
+nimblecas_add_fuzz(rational_null_space nimblecas_bigmatrix nimblecas_bigrational nimblecas_bigint)
+
 # ---- nimblecas.pde_analysis : types, characteristics, reductions, Green's functions (BL-025f) ----
 add_library(nimblecas_pde_analysis ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_pde_analysis PUBLIC
@@ -4569,7 +4687,7 @@ target_sources(nimblecas_pde_analysis PRIVATE
 target_link_libraries(nimblecas_pde_analysis
   PUBLIC nimblecas_operator_theory nimblecas_tensor_algebra nimblecas_bigmatrix nimblecas_bigrational nimblecas_ratpoly
          nimblecas_symbolic nimblecas_core std_module
-  PRIVATE nimblecas_normal_forms nimblecas_odesolve nimblecas_symint nimblecas_expand nimblecas_evalnum nimblecas_reader
+  PRIVATE nimblecas_rational_null_space nimblecas_normal_forms nimblecas_odesolve nimblecas_symint nimblecas_expand nimblecas_evalnum nimblecas_reader
           nimblecas_diff nimblecas_simplify nimblecas_bigratpoly nimblecas_bigint)
 add_executable(pde_analysis_tests tests/pde_analysis_tests.cpp)
 target_link_libraries(pde_analysis_tests
@@ -4586,7 +4704,7 @@ target_sources(nimblecas_pde_symmetry PUBLIC
 target_sources(nimblecas_pde_symmetry PRIVATE src/pde_symmetry/pde_symmetry.cpp)
 target_link_libraries(nimblecas_pde_symmetry
   PUBLIC nimblecas_pde_analysis nimblecas_tensor_algebra nimblecas_ratpoly nimblecas_symbolic nimblecas_core std_module
-  PRIVATE nimblecas_mvpoly nimblecas_bigrational nimblecas_bigint nimblecas_diff nimblecas_simplify)
+  PRIVATE nimblecas_rational_null_space nimblecas_mvpoly nimblecas_bigrational nimblecas_bigint nimblecas_diff nimblecas_simplify)
 add_executable(pde_symmetry_tests tests/pde_symmetry_tests.cpp)
 target_link_libraries(pde_symmetry_tests
   PRIVATE nimblecas_pde_symmetry nimblecas_pde_analysis nimblecas_tensor_algebra nimblecas_ratpoly nimblecas_symbolic
@@ -4759,7 +4877,7 @@ target_sources(nimblecas_physical_units PUBLIC
   FILE_SET CXX_MODULES FILES src/physical_units/physical_units.cppm)
 target_sources(nimblecas_physical_units PRIVATE src/physical_units/physical_units.cpp)
 target_link_libraries(nimblecas_physical_units PUBLIC nimblecas_core nimblecas_symbolic nimblecas_ratpoly nimblecas_bigint nimblecas_bigrational std_module
-  PRIVATE nimblecas_simplify nimblecas_pde_analysis)
+  PRIVATE nimblecas_simplify nimblecas_rational_null_space)
 add_executable(physical_units_tests tests/physical_units_tests.cpp)
 target_link_libraries(physical_units_tests PRIVATE nimblecas_physical_units nimblecas_reader nimblecas_testing nimblecas_symbolic nimblecas_ratpoly nimblecas_bigint nimblecas_bigrational nimblecas_core std_module)
 add_test(NAME physical_units_tests COMMAND physical_units_tests)
@@ -4811,13 +4929,13 @@ nimblecas_add_fuzz(fixed_integer nimblecas_bigint)
 add_library(nimblecas_elliptic_integrals ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_elliptic_integrals PUBLIC
   FILE_SET CXX_MODULES FILES src/elliptic_integrals/elliptic_integrals.cppm)
-target_sources(nimblecas_elliptic_integrals PRIVATE src/elliptic_integrals/elliptic_integrals.cpp)
+target_sources(nimblecas_elliptic_integrals PRIVATE src/elliptic_integrals/elliptic_integrals.cpp src/elliptic_integrals/inverse_jacobi.cpp)
 target_link_libraries(nimblecas_elliptic_integrals
-  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat)
+  PUBLIC nimblecas_core nimblecas_widefloat std_module)
 add_executable(elliptic_integrals_tests tests/elliptic_integrals_tests.cpp)
 target_link_libraries(elliptic_integrals_tests PRIVATE nimblecas_elliptic_integrals nimblecas_special nimblecas_testing std_module)
 add_test(NAME elliptic_integrals_tests COMMAND elliptic_integrals_tests)
-nimblecas_add_fuzz(elliptic_integrals nimblecas_special nimblecas_quadrature)
+nimblecas_add_fuzz(elliptic_integrals nimblecas_special nimblecas_quadrature nimblecas_elliptic_functions)
 
 # ---- nimblecas.theta_functions : theta functions of a complex argument (DLMF 20) ----
 add_library(nimblecas_theta_functions ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -5017,7 +5135,7 @@ target_sources(nimblecas_coulomb_functions PUBLIC
   FILE_SET CXX_MODULES FILES src/coulomb_functions/coulomb_functions.cppm)
 target_sources(nimblecas_coulomb_functions PRIVATE src/coulomb_functions/coulomb_functions.cpp)
 target_link_libraries(nimblecas_coulomb_functions
-  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions)
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_special)
 add_executable(coulomb_functions_tests tests/coulomb_functions_tests.cpp)
 target_link_libraries(coulomb_functions_tests PRIVATE nimblecas_coulomb_functions nimblecas_testing std_module)
 add_test(NAME coulomb_functions_tests COMMAND coulomb_functions_tests)
@@ -5196,7 +5314,8 @@ add_library(nimblecas_quantum_states ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum_states PUBLIC
   FILE_SET CXX_MODULES FILES src/quantum_states/quantum_states.cppm)
 target_sources(nimblecas_quantum_states PRIVATE src/quantum_states/quantum_states.cpp)
-target_link_libraries(nimblecas_quantum_states PUBLIC nimblecas_core std_module)
+target_link_libraries(nimblecas_quantum_states PUBLIC nimblecas_core std_module
+  PRIVATE nimblecas_gamma_matrices nimblecas_cmatrix nimblecas_complex nimblecas_ratpoly)
 add_executable(quantum_states_tests tests/quantum_states_tests.cpp)
 target_link_libraries(quantum_states_tests PRIVATE nimblecas_quantum_states nimblecas_testing std_module)
 add_test(NAME quantum_states_tests COMMAND quantum_states_tests)
@@ -5278,6 +5397,95 @@ target_link_libraries(planar_graphs_tests
   PRIVATE nimblecas_planar_graphs nimblecas_graph_algorithms nimblecas_graph nimblecas_core nimblecas_testing std_module)
 add_test(NAME planar_graphs_tests COMMAND planar_graphs_tests)
 nimblecas_add_fuzz(planar_graphs nimblecas_fuzz_graphs nimblecas_graph_algorithms nimblecas_graph)
+# ---- nimblecas.graph_operations : graphs made from graphs ----
+add_library(nimblecas_graph_operations ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph_operations PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph_operations/graph_operations.cppm)
+target_sources(nimblecas_graph_operations PRIVATE src/graph_operations/graph_operations.cpp)
+target_link_libraries(nimblecas_graph_operations
+  PUBLIC nimblecas_graph nimblecas_core std_module
+  PRIVATE nimblecas_graph_algorithms)
+add_executable(graph_operations_tests tests/graph_operations_tests.cpp)
+target_link_libraries(graph_operations_tests
+  PRIVATE nimblecas_graph_operations nimblecas_graph_algorithms nimblecas_graph nimblecas_core nimblecas_testing std_module)
+add_test(NAME graph_operations_tests COMMAND graph_operations_tests)
+nimblecas_add_fuzz(graph_operations nimblecas_fuzz_graphs nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint)
+# ---- nimblecas.graph_symmetry : canonical forms, isomorphisms, automorphism groups ----
+add_library(nimblecas_graph_symmetry ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph_symmetry PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph_symmetry/graph_symmetry.cppm)
+target_sources(nimblecas_graph_symmetry PRIVATE src/graph_symmetry/graph_symmetry.cpp)
+target_link_libraries(nimblecas_graph_symmetry
+  PUBLIC nimblecas_permutation_group nimblecas_graph nimblecas_bigint nimblecas_core std_module)
+add_executable(graph_symmetry_tests tests/graph_symmetry_tests.cpp)
+target_link_libraries(graph_symmetry_tests
+  PRIVATE nimblecas_graph_symmetry nimblecas_permutation_group nimblecas_graph_operations nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME graph_symmetry_tests COMMAND graph_symmetry_tests)
+nimblecas_add_fuzz(graph_symmetry nimblecas_fuzz_graphs nimblecas_permutation_group nimblecas_graph_operations nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint)
+# ---- nimblecas.named_graphs : families of graphs and graphs with a name ----
+add_library(nimblecas_named_graphs ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_named_graphs PUBLIC
+  FILE_SET CXX_MODULES FILES src/named_graphs/named_graphs.cppm)
+target_sources(nimblecas_named_graphs PRIVATE src/named_graphs/families.cpp src/named_graphs/named.cpp)
+target_link_libraries(nimblecas_named_graphs
+  PUBLIC nimblecas_graph nimblecas_core std_module
+  PRIVATE nimblecas_graph_algorithms nimblecas_table_field nimblecas_coding_theory)
+add_executable(named_graphs_tests tests/named_graphs_tests.cpp)
+target_link_libraries(named_graphs_tests
+  PRIVATE nimblecas_named_graphs nimblecas_subgraphs nimblecas_graph_symmetry nimblecas_graph_operations nimblecas_planar_graphs nimblecas_graph_algorithms nimblecas_graph nimblecas_core nimblecas_testing std_module)
+add_test(NAME named_graphs_tests COMMAND named_graphs_tests)
+nimblecas_add_fuzz(named_graphs nimblecas_fuzz_graphs nimblecas_graph_symmetry nimblecas_graph_operations nimblecas_graph_algorithms nimblecas_graph)
+# ---- nimblecas.subgraphs : subgraph isomorphism, homomorphisms, cores and minors ----
+add_library(nimblecas_subgraphs ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_subgraphs PUBLIC
+  FILE_SET CXX_MODULES FILES src/subgraphs/subgraphs.cppm)
+target_sources(nimblecas_subgraphs PRIVATE src/subgraphs/subgraphs.cpp)
+target_link_libraries(nimblecas_subgraphs
+  PUBLIC nimblecas_bigint nimblecas_graph nimblecas_core std_module
+  PRIVATE nimblecas_bitset nimblecas_graph_operations nimblecas_graph_symmetry)
+add_executable(subgraphs_tests tests/subgraphs_tests.cpp)
+target_link_libraries(subgraphs_tests
+  PRIVATE nimblecas_subgraphs nimblecas_named_graphs nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME subgraphs_tests COMMAND subgraphs_tests)
+nimblecas_add_fuzz(subgraphs nimblecas_fuzz_graphs nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint)
+# ---- nimblecas.graph_polynomials : Tutte, chromatic, flow, reliability, matching and independence polynomials ----
+add_library(nimblecas_graph_polynomials ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph_polynomials PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph_polynomials/graph_polynomials.cppm)
+target_sources(nimblecas_graph_polynomials PRIVATE src/graph_polynomials/graph_polynomials.cpp)
+target_link_libraries(nimblecas_graph_polynomials
+  PUBLIC nimblecas_bigint nimblecas_graph nimblecas_core std_module)
+add_executable(graph_polynomials_tests tests/graph_polynomials_tests.cpp)
+target_link_libraries(graph_polynomials_tests
+  PRIVATE nimblecas_graph_polynomials nimblecas_graph nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME graph_polynomials_tests COMMAND graph_polynomials_tests)
+nimblecas_add_fuzz(graph_polynomials nimblecas_fuzz_graphs nimblecas_planar_graphs nimblecas_matroids nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint)
+# ---- nimblecas.graph_spectra : eigenvalues, characteristic polynomials, resistances, regularity ----
+add_library(nimblecas_graph_spectra ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph_spectra PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph_spectra/graph_spectra.cppm)
+target_sources(nimblecas_graph_spectra PRIVATE src/graph_spectra/graph_spectra.cpp)
+target_link_libraries(nimblecas_graph_spectra
+  PUBLIC nimblecas_bigint nimblecas_bigrational nimblecas_graph_operations nimblecas_graph nimblecas_core std_module
+  PRIVATE nimblecas_bigeigen nimblecas_bigmatrix nimblecas_statbase)
+add_executable(graph_spectra_tests tests/graph_spectra_tests.cpp)
+target_link_libraries(graph_spectra_tests
+  PRIVATE nimblecas_graph_spectra nimblecas_named_graphs nimblecas_graph_operations nimblecas_graph nimblecas_bigint nimblecas_bigrational nimblecas_core nimblecas_testing std_module)
+add_test(NAME graph_spectra_tests COMMAND graph_spectra_tests)
+nimblecas_add_fuzz(graph_spectra nimblecas_fuzz_graphs nimblecas_graph_operations nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint nimblecas_bigrational)
+# ---- nimblecas.graph_widths : tree and path decompositions, bounds for the clique width ----
+add_library(nimblecas_graph_widths ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph_widths PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph_widths/graph_widths.cppm)
+target_sources(nimblecas_graph_widths PRIVATE src/graph_widths/graph_widths.cpp)
+target_link_libraries(nimblecas_graph_widths
+  PUBLIC nimblecas_graph nimblecas_core std_module
+  PRIVATE nimblecas_bitset)
+add_executable(graph_widths_tests tests/graph_widths_tests.cpp)
+target_link_libraries(graph_widths_tests
+  PRIVATE nimblecas_graph_widths nimblecas_named_graphs nimblecas_graph nimblecas_core nimblecas_testing std_module)
+add_test(NAME graph_widths_tests COMMAND graph_widths_tests)
+nimblecas_add_fuzz(graph_widths nimblecas_fuzz_graphs nimblecas_graph_algorithms nimblecas_graph_operations nimblecas_graph)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
@@ -5676,7 +5884,14 @@ target_link_libraries(mcp_fuzz
 add_test(NAME mcp_fuzz COMMAND mcp_fuzz)
 set_tests_properties(mcp_fuzz PROPERTIES LABELS fuzz TIMEOUT 300)
 nimblecas_add_fuzz(quaternion nimblecas_fuzz_exact)
+nimblecas_add_fuzz(hypercomplex_products nimblecas_bigrational nimblecas_bigint)
 nimblecas_add_fuzz(hypercomplex nimblecas_fuzz_exact nimblecas_quaternion nimblecas_complex)
+nimblecas_add_fuzz(cayley_dickson_laws nimblecas_cayley_dickson nimblecas_bigmatrix nimblecas_bigrational nimblecas_bigint)
+nimblecas_add_fuzz(octonion_symmetry nimblecas_cayley_dickson_laws nimblecas_cayley_dickson nimblecas_bigmatrix nimblecas_bigrational nimblecas_bigint)
+nimblecas_add_fuzz(hypercomplex_integers nimblecas_cayley_dickson nimblecas_bigmatrix nimblecas_bigrational nimblecas_bigint)
+nimblecas_add_fuzz(clifford_algebra nimblecas_fuzz_exact nimblecas_hypercomplex nimblecas_ratpoly nimblecas_bigrational nimblecas_bigint nimblecas_symbolic)
+nimblecas_add_fuzz(clifford_structure nimblecas_clifford_algebra nimblecas_hypercomplex nimblecas_quaternion nimblecas_bigrational nimblecas_bigint)
+nimblecas_add_fuzz(gamma_matrices nimblecas_clifford_algebra nimblecas_hypercomplex nimblecas_cmatrix nimblecas_complex nimblecas_ratpoly nimblecas_bigrational nimblecas_bigint)
 nimblecas_add_fuzz(cayley_dickson nimblecas_fuzz_exact nimblecas_quaternion nimblecas_ratpoly nimblecas_bigrational nimblecas_bigint nimblecas_symbolic)
 nimblecas_add_fuzz(diffgeom nimblecas_tensor_algebra nimblecas_tensor nimblecas_diff
                    nimblecas_evalnum nimblecas_quadrature nimblecas_symbolic)

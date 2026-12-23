@@ -425,13 +425,7 @@ namespace {
 // A monic linear form's coefficient helpers reused below.
 [[nodiscard]] auto one_rat() -> Rational { return Rational::from_int(1); }
 
-// Multiply two RationalPolys, propagating overflow on the railway.
-[[nodiscard]] auto pmul(const RationalPoly& a, const RationalPoly& b) -> Result<RationalPoly> {
-    return a.multiply(b);
-}
-[[nodiscard]] auto padd(const RationalPoly& a, const RationalPoly& b) -> Result<RationalPoly> {
-    return a.add(b);
-}
+
 
 // Homogenised Möbius substitution: given P(x) of degree d <= dmax and the map
 // x = (a·w + b)/(g·w + d), return the exact polynomial
@@ -444,46 +438,23 @@ namespace {
     -> Result<RationalPoly> {
     const RationalPoly num_lin = RationalPoly::from_coeffs({b, a});  // a·w + b
     const RationalPoly den_lin = RationalPoly::from_coeffs({d, g});  // g·w + d
-
-    std::vector<RationalPoly> num_pows(dmax + 1);
-    std::vector<RationalPoly> den_pows(dmax + 1);
-    num_pows[0] = RationalPoly::constant(one_rat());
-    den_pows[0] = RationalPoly::constant(one_rat());
-    for (std::size_t i = 1; i <= dmax; ++i) {
-        auto np = pmul(num_pows[i - 1], num_lin);
-        if (!np) {
-            return make_error<RationalPoly>(np.error());
-        }
-        num_pows[i] = std::move(*np);
-        auto dp = pmul(den_pows[i - 1], den_lin);
-        if (!dp) {
-            return make_error<RationalPoly>(dp.error());
-        }
-        den_pows[i] = std::move(*dp);
-    }
-
-    RationalPoly result;  // zero polynomial
+    // The powers 0 .. dmax of a linear form.
+    const auto powers = [dmax](const RationalPoly& linear) {
+        std::vector<RationalPoly> out(dmax + 1, RationalPoly::constant(one_rat()));
+        return try_for_each(std::views::iota(1UZ, dmax + 1), [&](std::size_t i) { return out[i - 1].multiply(linear).transform(assign_to(out[i])); })
+            .transform([&] { return std::move(out); });
+    };
     const std::span<const Rational> coeffs = p.coefficients();
-    for (std::size_t i = 0; i < coeffs.size(); ++i) {
-        if (coeffs[i].is_zero()) {
-            continue;
-        }
-        assert(i <= dmax && "mobius_homogenize: dmax must be at least deg(P)");
-        auto prod = pmul(num_pows[i], den_pows[dmax - i]);
-        if (!prod) {
-            return make_error<RationalPoly>(prod.error());
-        }
-        auto term = prod->scale(coeffs[i]);
-        if (!term) {
-            return make_error<RationalPoly>(term.error());
-        }
-        auto sum = padd(result, *term);
-        if (!sum) {
-            return make_error<RationalPoly>(sum.error());
-        }
-        result = std::move(*sum);
-    }
-    return result;
+    return zip_results(powers(num_lin), powers(den_lin))
+        .and_then(unpacked([&](const std::vector<RationalPoly>& num_pows, const std::vector<RationalPoly>& den_pows) {
+            return try_fold(std::views::iota(0UZ, coeffs.size()), RationalPoly{}, [&](RationalPoly sum, std::size_t i) -> Result<RationalPoly> {
+                if (coeffs[i].is_zero()) {
+                    return sum;
+                }
+                assert(i <= dmax && "mobius_homogenize: dmax must be at least deg(P)");
+                return sum + num_pows[i].multiply(den_pows[dmax - i]).and_then([&](const RationalPoly& product) { return product.scale(coeffs[i]); });
+            });
+        }));
 }
 
 // Controllable-canonical-form (CCF) companion matrix of a MONIC polynomial
@@ -498,14 +469,9 @@ namespace {
     for (std::size_t i = 0; i + 1 < n; ++i) {
         rows[i][i + 1] = Rational::from_int(1);  // super-diagonal
     }
-    for (std::size_t j = 0; j < n; ++j) {
-        auto neg = monic_den.coefficient(j).negate();  // -a_j on the bottom row
-        if (!neg) {
-            return make_error<Matrix>(neg.error());
-        }
-        rows[n - 1][j] = *neg;
-    }
-    return Matrix::from_rows(std::move(rows));
+    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t j) {
+        return monic_den.coefficient(j).negate().transform(assign_to(rows.back()[j]));  // -a_j on the bottom row
+    }).and_then([&] { return Matrix::from_rows(std::move(rows)); });
 }
 
 // Hurwitz test on a (possibly non-monic) denominator polynomial: build the companion
@@ -518,15 +484,9 @@ namespace {
     if (den.degree() == 0) {
         return true;  // no poles at all
     }
-    auto monic = den.monic();
-    if (!monic) {
-        return make_error<bool>(monic.error());
-    }
-    auto comp = companion_ccf(*monic);
-    if (!comp) {
-        return make_error<bool>(comp.error());
-    }
-    return is_asymptotically_stable(*comp);  // exact Routh-Hurwitz (nimblecas.dynamics)
+    return den.monic().and_then(companion_ccf).and_then([](const Matrix& companion) {
+        return is_asymptotically_stable(companion);  // exact Routh-Hurwitz (nimblecas.dynamics)
+    });
 }
 
 // Horizontally concatenate same-height blocks: [M0 | M1 | ... ].
@@ -590,39 +550,25 @@ namespace {
     if (p.is_zero()) {
         return make_error<RootReport>(MathError::domain_error);  // every value is a root
     }
-    RootReport rep;
     if (p.degree() == 0) {
-        return rep;  // nonzero constant: no roots, nothing unextracted
+        return RootReport{};  // nonzero constant: no roots, nothing unextracted
     }
-    auto rr = rational_roots(p);
-    if (!rr) {
-        return make_error<RootReport>(rr.error());
-    }
-    std::int64_t accounted = 0;
-    for (const auto& [value, mult] : *rr) {
-        accounted += mult;
-    }
-    rep.rational = std::move(*rr);
-    rep.unextracted = p.degree() - accounted;
-    return rep;
+    return rational_roots(p).transform([&](auto roots) {
+        std::int64_t accounted = 0;
+        for (const auto& [value, mult] : roots) {
+            accounted += mult;
+        }
+        RootReport rep;
+        rep.rational = std::move(roots);
+        rep.unextracted = p.degree() - accounted;
+        return rep;
+    });
 }
 
 // Evaluate a RationalPoly at an exact Gaussian-rational point by Horner's method.
 [[nodiscard]] auto eval_poly_exact(const RationalPoly& p, const Complex& s) -> Result<Complex> {
-    Complex acc;  // 0 + 0i
-    const std::span<const Rational> coeffs = p.coefficients();
-    for (std::size_t i = coeffs.size(); i-- > 0;) {
-        auto scaled = acc.multiply(s);
-        if (!scaled) {
-            return make_error<Complex>(scaled.error());
-        }
-        auto sum = scaled->add(Complex::from_real(coeffs[i]));
-        if (!sum) {
-            return make_error<Complex>(sum.error());
-        }
-        acc = *sum;
-    }
-    return acc;
+    return try_fold(p.coefficients() | std::views::reverse, Complex{},
+                    [&](const Complex& acc, const Rational& c) { return acc.multiply(s) + Complex::from_real(c); });
 }
 
 // Evaluate a RationalPoly at a double-precision complex point by Horner's method
@@ -675,11 +621,7 @@ namespace {
             block[i][j] = m[i][j];
         }
     }
-    auto mat = Matrix::from_rows(std::move(block));
-    if (!mat) {
-        return make_error<Rational>(mat.error());
-    }
-    return mat->determinant();
+    return Matrix::from_rows(std::move(block)).and_then([](const Matrix& minor) { return minor.determinant(); });
 }
 
 // Build the Hurwitz matrix rows of a MONIC polynomial of degree n >= 1 (a_0 = 1). With
@@ -736,65 +678,25 @@ auto TransferFunction::make(RationalPoly num, RationalPoly den) -> Result<Transf
 }
 
 auto TransferFunction::series(const TransferFunction& o) const -> Result<TransferFunction> {
-    auto num = pmul(num_, o.num_);
-    if (!num) {
-        return make_error<TransferFunction>(num.error());
-    }
-    auto den = pmul(den_, o.den_);
-    if (!den) {
-        return make_error<TransferFunction>(den.error());
-    }
-    return make(std::move(*num), std::move(*den));
+    return zip_results(num_.multiply(o.num_), den_.multiply(o.den_)).and_then(unpacked(make));
 }
 
 auto TransferFunction::parallel(const TransferFunction& o) const -> Result<TransferFunction> {
-    auto n1d2 = pmul(num_, o.den_);
-    if (!n1d2) {
-        return make_error<TransferFunction>(n1d2.error());
-    }
-    auto n2d1 = pmul(o.num_, den_);
-    if (!n2d1) {
-        return make_error<TransferFunction>(n2d1.error());
-    }
-    auto num = padd(*n1d2, *n2d1);
-    if (!num) {
-        return make_error<TransferFunction>(num.error());
-    }
-    auto den = pmul(den_, o.den_);
-    if (!den) {
-        return make_error<TransferFunction>(den.error());
-    }
-    return make(std::move(*num), std::move(*den));
+    return zip_results(num_.multiply(o.den_) + o.num_.multiply(den_), den_.multiply(o.den_)).and_then(unpacked(make));
 }
 
 auto TransferFunction::feedback(const TransferFunction& h, bool negative_feedback) const
     -> Result<TransferFunction> {
     // Closed loop G/(1 ± G H) = (n1 d2) / (d1 d2 ± n1 n2).
-    auto num = pmul(num_, h.den_);  // n1 d2
-    if (!num) {
-        return make_error<TransferFunction>(num.error());
-    }
-    auto d1d2 = pmul(den_, h.den_);
-    if (!d1d2) {
-        return make_error<TransferFunction>(d1d2.error());
-    }
-    auto n1n2 = pmul(num_, h.num_);
-    if (!n1n2) {
-        return make_error<TransferFunction>(n1n2.error());
-    }
-    auto den = negative_feedback ? d1d2->add(*n1n2) : d1d2->subtract(*n1n2);
-    if (!den) {
-        return make_error<TransferFunction>(den.error());
-    }
-    return make(std::move(*num), std::move(*den));
+    const auto d1d2 = den_.multiply(h.den_);
+    const auto n1n2 = num_.multiply(h.num_);
+    return zip_results(num_.multiply(h.den_), negative_feedback ? d1d2 + n1n2 : d1d2 - n1n2).and_then(unpacked(make));
 }
 
 auto TransferFunction::unity_feedback(bool negative_feedback) const -> Result<TransferFunction> {
-    const auto unity = make(RationalPoly::constant(one_rat()), RationalPoly::constant(one_rat()));
-    if (!unity) {
-        return make_error<TransferFunction>(unity.error());
-    }
-    return feedback(*unity, negative_feedback);
+    return make(RationalPoly::constant(one_rat()), RationalPoly::constant(one_rat())).and_then([&](const TransferFunction& unity) {
+        return feedback(unity, negative_feedback);
+    });
 }
 
 auto TransferFunction::poles() const -> Result<RootReport> {
@@ -810,15 +712,9 @@ auto TransferFunction::dc_gain() const -> Result<Rational> {
 }
 
 auto TransferFunction::equivalent(const TransferFunction& o) const -> Result<bool> {
-    auto lhs = pmul(num_, o.den_);
-    if (!lhs) {
-        return make_error<bool>(lhs.error());
-    }
-    auto rhs = pmul(o.num_, den_);
-    if (!rhs) {
-        return make_error<bool>(rhs.error());
-    }
-    return lhs->is_equal(*rhs);
+    return zip_results(num_.multiply(o.den_), o.num_.multiply(den_)).transform(unpacked([](const RationalPoly& lhs, const RationalPoly& rhs) {
+        return lhs.is_equal(rhs);
+    }));
 }
 
 auto TransferFunction::to_string(std::string_view var) const -> std::string {
@@ -841,60 +737,45 @@ auto StateSpace::make(Matrix a, Matrix b, Matrix c, Matrix d) -> Result<StateSpa
     return StateSpace{std::move(a), std::move(b), std::move(c), std::move(d)};
 }
 
+namespace {
+
+// first, step(first), step(step(first)), ...: n >= 1 matrices.
+template <typename Step>
+[[nodiscard]] auto iterates(const Matrix& first, std::size_t n, const Step& step) -> Result<std::vector<Matrix>> {
+    std::vector<Matrix> out;
+    out.reserve(n);
+    out.push_back(first);
+    return try_for_each(std::views::iota(1UZ, n), [&](std::size_t) {
+        return step(out.back()).transform([&](Matrix next) { out.push_back(std::move(next)); });
+    }).transform([&] { return std::move(out); });
+}
+
+}  // namespace
+
 auto StateSpace::controllability_matrix() const -> Result<Matrix> {
-    const std::size_t n = a_.rows();
-    if (n == 0) {
+    if (a_.rows() == 0) {
         return Matrix::zero(0, 0);
     }
-    std::vector<Matrix> blocks;
-    blocks.reserve(n);
-    Matrix cur = b_;  // A^0 B
-    blocks.push_back(cur);
-    for (std::size_t k = 1; k < n; ++k) {
-        auto next = a_.multiply(cur);  // A^k B
-        if (!next) {
-            return make_error<Matrix>(next.error());
-        }
-        cur = std::move(*next);
-        blocks.push_back(cur);
-    }
-    return hstack(blocks);
+    return iterates(b_, a_.rows(), [&](const Matrix& m) { return a_.multiply(m); }).and_then([](const std::vector<Matrix>& blocks) {
+        return hstack(blocks);  // A^k B
+    });
 }
 
 auto StateSpace::observability_matrix() const -> Result<Matrix> {
-    const std::size_t n = a_.rows();
-    if (n == 0) {
+    if (a_.rows() == 0) {
         return Matrix::zero(0, 0);
     }
-    std::vector<Matrix> blocks;
-    blocks.reserve(n);
-    Matrix cur = c_;  // C A^0
-    blocks.push_back(cur);
-    for (std::size_t k = 1; k < n; ++k) {
-        auto next = cur.multiply(a_);  // C A^k
-        if (!next) {
-            return make_error<Matrix>(next.error());
-        }
-        cur = std::move(*next);
-        blocks.push_back(cur);
-    }
-    return vstack(blocks);
+    return iterates(c_, a_.rows(), [&](const Matrix& m) { return m.multiply(a_); }).and_then([](const std::vector<Matrix>& blocks) {
+        return vstack(blocks);  // C A^k
+    });
 }
 
 auto StateSpace::is_controllable() const -> Result<bool> {
-    auto mc = controllability_matrix();
-    if (!mc) {
-        return make_error<bool>(mc.error());
-    }
-    return mc->rank() == static_cast<std::int64_t>(a_.rows());
+    return controllability_matrix().transform([&](const Matrix& mc) { return mc.rank() == static_cast<std::int64_t>(a_.rows()); });
 }
 
 auto StateSpace::is_observable() const -> Result<bool> {
-    auto mo = observability_matrix();
-    if (!mo) {
-        return make_error<bool>(mo.error());
-    }
-    return mo->rank() == static_cast<std::int64_t>(a_.rows());
+    return observability_matrix().transform([&](const Matrix& mo) { return mo.rank() == static_cast<std::int64_t>(a_.rows()); });
 }
 
 auto StateSpace::is_asymptotically_stable() const -> Result<bool> {
@@ -910,6 +791,27 @@ auto StateSpace::to_transfer_function() const -> Result<TransferFunction> {
 
 // --- TF -> SS (controllable canonical form) ---------------------------------
 
+namespace {
+
+// The controllable canonical form of quotient + remainder / monic_den, deg remainder < deg monic_den.
+[[nodiscard]] auto canonical_form(const RationalPoly& monic_den, const RationalDivMod& split) -> Result<StateSpace> {
+    const std::size_t n = static_cast<std::size_t>(monic_den.degree());
+    // B = [0, ..., 0, 1]^T.
+    std::vector<std::vector<Rational>> brows(n, std::vector<Rational>(1, Rational::from_int(0)));
+    brows.back().front() = Rational::from_int(1);
+    // C = [r_0, r_1, ..., r_{n-1}] from the (strictly proper) remainder.
+    std::vector<Rational> crow(n, Rational::from_int(0));
+    for (std::size_t j = 0; j < n; ++j) {
+        crow[j] = split.remainder.coefficient(j);
+    }
+    // D = [feedthrough], 0 when strictly proper.
+    return zip_results(companion_ccf(monic_den), Matrix::from_rows(std::move(brows)), Matrix::from_rows({std::move(crow)}),
+                       Matrix::from_rows({{split.quotient.coefficient(0)}}))
+        .and_then(unpacked(StateSpace::make));
+}
+
+}  // namespace
+
 auto tf_to_ss(const TransferFunction& tf) -> Result<StateSpace> {
     if (!tf.is_proper()) {
         return make_error<StateSpace>(MathError::domain_error);  // improper: needs differentiators
@@ -919,94 +821,54 @@ auto tf_to_ss(const TransferFunction& tf) -> Result<StateSpace> {
     if (den.is_zero()) {
         return make_error<StateSpace>(MathError::domain_error);
     }
-    const std::int64_t deg = den.degree();
 
     // Degree-0 denominator: a pure static gain H = num0/den0. Model it with zero states
     // and a single feedthrough entry.
-    if (deg == 0) {
-        auto gain = num.coefficient(0).divide(den.coefficient(0));
-        if (!gain) {
-            return make_error<StateSpace>(gain.error());
-        }
-        auto a = Matrix::zero(0, 0);
-        auto b = Matrix::zero(0, 1);
-        auto c = Matrix::zero(1, 0);
-        auto dmat = Matrix::from_rows({{*gain}});
-        if (!dmat) {
-            return make_error<StateSpace>(dmat.error());
-        }
-        return StateSpace::make(std::move(a), std::move(b), std::move(c), std::move(*dmat));
+    if (den.degree() == 0) {
+        return num.coefficient(0)
+            .divide(den.coefficient(0))
+            .and_then([](const Rational& gain) { return Matrix::from_rows({{gain}}); })
+            .and_then([](Matrix d) { return StateSpace::make(Matrix::zero(0, 0), Matrix::zero(0, 1), Matrix::zero(1, 0), std::move(d)); });
     }
-
-    const std::size_t n = static_cast<std::size_t>(deg);
 
     // Make the denominator monic and scale the numerator by the same factor so the ratio
-    // is unchanged: work with  num_scaled / monic_den.
-    auto monic_den = den.monic();
-    if (!monic_den) {
-        return make_error<StateSpace>(monic_den.error());
-    }
-    auto inv_lc = one_rat().divide(den.leading_coefficient());  // 1/lc(den), lc != 0
-    if (!inv_lc) {
-        return make_error<StateSpace>(inv_lc.error());
-    }
-    auto num_scaled = num.scale(*inv_lc);
-    if (!num_scaled) {
-        return make_error<StateSpace>(num_scaled.error());
-    }
-
-    // Split off the direct feedthrough: num_scaled = quotient·monic_den + remainder, with
-    // quotient a constant (properness) giving D, and remainder (deg < n) giving C.
-    auto dm = num_scaled->divide(*monic_den);
-    if (!dm) {
-        return make_error<StateSpace>(dm.error());
-    }
-    const Rational feedthrough = dm->quotient.coefficient(0);  // 0 when strictly proper
-    const RationalPoly& remainder = dm->remainder;
-
-    // A: super-diagonal ones, bottom row = -a_j (a_j = coefficient j of the monic denom).
-    std::vector<std::vector<Rational>> arows(n, std::vector<Rational>(n, Rational::from_int(0)));
-    for (std::size_t i = 0; i + 1 < n; ++i) {
-        arows[i][i + 1] = Rational::from_int(1);
-    }
-    for (std::size_t j = 0; j < n; ++j) {
-        auto neg = monic_den->coefficient(j).negate();
-        if (!neg) {
-            return make_error<StateSpace>(neg.error());
-        }
-        arows[n - 1][j] = *neg;
-    }
-    auto a = Matrix::from_rows(std::move(arows));
-    if (!a) {
-        return make_error<StateSpace>(a.error());
-    }
-
-    // B = [0, ..., 0, 1]^T.
-    std::vector<std::vector<Rational>> brows(n, std::vector<Rational>(1, Rational::from_int(0)));
-    brows[n - 1][0] = Rational::from_int(1);
-    auto b = Matrix::from_rows(std::move(brows));
-    if (!b) {
-        return make_error<StateSpace>(b.error());
-    }
-
-    // C = [r_0, r_1, ..., r_{n-1}] from the (strictly proper) remainder.
-    std::vector<Rational> crow(n, Rational::from_int(0));
-    for (std::size_t j = 0; j < n; ++j) {
-        crow[j] = remainder.coefficient(j);
-    }
-    auto c = Matrix::from_rows({std::move(crow)});
-    if (!c) {
-        return make_error<StateSpace>(c.error());
-    }
-
-    // D = [feedthrough].
-    auto dmat = Matrix::from_rows({{feedthrough}});
-    if (!dmat) {
-        return make_error<StateSpace>(dmat.error());
-    }
-
-    return StateSpace::make(std::move(*a), std::move(*b), std::move(*c), std::move(*dmat));
+    // is unchanged: work with  num_scaled / monic_den. Then split off the direct feedthrough:
+    // num_scaled = quotient·monic_den + remainder, with quotient a constant (properness).
+    return den.monic().and_then([&](const RationalPoly& monic_den) {
+        return one_rat()
+            .divide(den.leading_coefficient())  // 1/lc(den), lc != 0
+            .and_then([&](const Rational& inv_lc) { return num.scale(inv_lc); })
+            .and_then([&](const RationalPoly& num_scaled) { return num_scaled.divide(monic_den); })
+            .and_then([&](const RationalDivMod& split) { return canonical_form(monic_den, split); });
+    });
 }
+
+namespace {
+
+// Faddeev-LeVerrier: M_1 = I; c_k = tr(A M_k)/k; M_{k+1} = A M_k - c_k I. The resolvent
+// is (sI - A)^{-1} = (1/p(s)) Σ_{k=1}^n M_k s^{n-k}, and the monic characteristic
+// polynomial is p(λ) = λ^n - Σ_{k=1}^n c_k λ^{n-k}.
+struct Resolvent {
+    std::vector<Matrix> m;    // M_1 .. M_n
+    std::vector<Rational> c;  // c_1 .. c_n
+};
+
+[[nodiscard]] auto resolvent_of(const Matrix& a) -> Result<Resolvent> {
+    const std::size_t n = a.rows();
+    const Matrix identity = Matrix::identity(n);
+    Resolvent out{.m = {identity}, .c = {}};
+    out.m.reserve(n);
+    return try_for_each(std::views::iota(1UZ, n + 1), [&](std::size_t k) {
+        return a.multiply(out.m.back()).and_then([&](const Matrix& am) {
+            return (am.trace() / Rational::from_int(static_cast<std::int64_t>(k))).and_then([&](const Rational& ck) {
+                out.c.push_back(ck);
+                return k == n ? Result<void>{} : (am - identity.scale(ck)).transform([&](Matrix next) { out.m.push_back(std::move(next)); });
+            });
+        });
+    }).transform([&] { return std::move(out); });
+}
+
+}  // namespace
 
 // --- SS -> TF (Faddeev-LeVerrier resolvent) ---------------------------------
 
@@ -1014,93 +876,32 @@ auto ss_to_tf(const StateSpace& ss) -> Result<TransferFunction> {
     if (ss.n_inputs() != 1 || ss.n_outputs() != 1) {
         return make_error<TransferFunction>(MathError::domain_error);  // SISO only
     }
-    const Matrix& a = ss.a();
-    const Matrix& b = ss.b();
-    const Matrix& c = ss.c();
     const Rational d = ss.d().at(0, 0);
-    const std::size_t n = a.rows();
+    const std::size_t n = ss.a().rows();
 
     // Zero states: H(s) = D (a constant).
     if (n == 0) {
         return TransferFunction::make(RationalPoly::constant(d), RationalPoly::constant(one_rat()));
     }
 
-    // Faddeev-LeVerrier: M_1 = I; c_k = tr(A M_k)/k; M_{k+1} = A M_k - c_k I. The resolvent
-    // is (sI - A)^{-1} = (1/p(s)) Σ_{k=1}^n M_k s^{n-k}, and the monic characteristic
-    // polynomial is p(λ) = λ^n - Σ_{k=1}^n c_k λ^{n-k}.
-    std::vector<Matrix> m_of(n + 1);       // M_1 .. M_n (index 0 unused)
-    std::vector<Rational> cval(n + 1, Rational::from_int(0));
-    Matrix m = Matrix::identity(n);
-    m_of[1] = m;
-    for (std::size_t k = 1; k <= n; ++k) {
-        auto am = a.multiply(m);  // A M_k
-        if (!am) {
-            return make_error<TransferFunction>(am.error());
-        }
-        auto tr = am->trace();
-        if (!tr) {
-            return make_error<TransferFunction>(tr.error());
-        }
-        auto ck = tr->divide(Rational::from_int(static_cast<std::int64_t>(k)));
-        if (!ck) {
-            return make_error<TransferFunction>(ck.error());
-        }
-        cval[k] = *ck;
-        if (k < n) {
-            auto shift = Matrix::identity(n).scale(*ck);
-            if (!shift) {
-                return make_error<TransferFunction>(shift.error());
-            }
-            auto next = am->subtract(*shift);  // M_{k+1} = A M_k - c_k I
-            if (!next) {
-                return make_error<TransferFunction>(next.error());
-            }
-            m = std::move(*next);
-            m_of[k + 1] = m;
-        }
-    }
-
-    // Denominator p(λ): p[n] = 1, p[n-k] = -c_k.
-    std::vector<Rational> pc(n + 1, Rational::from_int(0));
-    pc[n] = Rational::from_int(1);
-    for (std::size_t k = 1; k <= n; ++k) {
-        auto neg = cval[k].negate();
-        if (!neg) {
-            return make_error<TransferFunction>(neg.error());
-        }
-        pc[n - k] = *neg;
-    }
-    const RationalPoly denom = RationalPoly::from_coeffs(std::move(pc));
-
-    // Numerator N(s) = Σ_{k=1}^n (C M_k B) s^{n-k} + D·p(s), each C M_k B a scalar.
-    RationalPoly numer;  // zero
-    for (std::size_t k = 1; k <= n; ++k) {
-        auto cm = c.multiply(m_of[k]);  // 1 x n
-        if (!cm) {
-            return make_error<TransferFunction>(cm.error());
-        }
-        auto cmb = cm->multiply(b);  // 1 x 1
-        if (!cmb) {
-            return make_error<TransferFunction>(cmb.error());
-        }
-        const Rational scalar = cmb->at(0, 0);
-        const RationalPoly term = RationalPoly::monomial(scalar, n - k);  // scalar · s^{n-k}
-        auto sum = padd(numer, term);
-        if (!sum) {
-            return make_error<TransferFunction>(sum.error());
-        }
-        numer = std::move(*sum);
-    }
-    auto dp = denom.scale(d);  // D·p(s)
-    if (!dp) {
-        return make_error<TransferFunction>(dp.error());
-    }
-    auto full_num = padd(numer, *dp);
-    if (!full_num) {
-        return make_error<TransferFunction>(full_num.error());
-    }
-
-    return TransferFunction::make(std::move(*full_num), denom);
+    // p[n] = 1, p[n-k] = -c_k.
+    const auto denominator = [&](const std::vector<Rational>& c) {
+        return try_transform(c | std::views::reverse, [](const Rational& ck) { return ck.negate(); }).transform([](std::vector<Rational> pc) {
+            pc.push_back(one_rat());
+            return RationalPoly::from_coeffs(std::move(pc));
+        });
+    };
+    // N(s) = Σ_{k=1}^n (C M_k B) s^{n-k} + D·p(s), each C M_k B a scalar.
+    const auto numerator = [&](const std::vector<Matrix>& m, const RationalPoly& denom) {
+        return try_fold(std::views::iota(1UZ, n + 1), RationalPoly{}, [&](const RationalPoly& sum, std::size_t k) {
+            return (ss.c().multiply(m[k - 1]) * ss.b()).and_then([&](const Matrix& cmb) { return sum.add(RationalPoly::monomial(cmb.at(0, 0), n - k)); });
+        }) + denom.scale(d);
+    };
+    return resolvent_of(ss.a()).and_then([&](const Resolvent& r) {
+        return denominator(r.c).and_then([&](const RationalPoly& denom) {
+            return numerator(r.m, denom).and_then([&](RationalPoly num) { return TransferFunction::make(std::move(num), denom); });
+        });
+    });
 }
 
 // --- stability ---------------------------------------------------------------
@@ -1118,95 +919,53 @@ auto is_stable_discrete(const TransferFunction& tf) -> Result<bool> {
     if (deg == 0) {
         return true;  // no poles
     }
-    const std::size_t n = static_cast<std::size_t>(deg);
 
     // Map the open unit disc |z| < 1 onto the open left half-plane Re(w) < 0 via
     // z = (1 + w)/(1 - w); the transformed denominator is Schur-stable iff Hurwitz.
     const Rational one = one_rat();
-    auto minus_one = one.negate();
-    if (!minus_one) {
-        return make_error<bool>(minus_one.error());
-    }
-    auto d_hat = mobius_homogenize(den, n, one, one, *minus_one, one);
-    if (!d_hat) {
-        return make_error<bool>(d_hat.error());
-    }
-    // A degree drop signals a boundary pole at z = -1 (mapped to infinity): not strictly
-    // inside the unit circle.
-    if (d_hat->degree() < deg) {
-        return false;
-    }
-    return denominator_is_hurwitz(*d_hat);
+    return mobius_homogenize(den, static_cast<std::size_t>(deg), one, one, Rational::from_int(-1), one)
+        .and_then([deg](const RationalPoly& d_hat) {
+            // A degree drop signals a boundary pole at z = -1 (mapped to infinity): not strictly
+            // inside the unit circle.
+            return d_hat.degree() < deg ? Result<bool>{false} : denominator_is_hurwitz(d_hat);
+        });
 }
+
+namespace {
+
+// The transfer function in w after s = (a·w + b)/(g·w + d).
+[[nodiscard]] auto substituted(const TransferFunction& tf, const Rational& a, const Rational& b, const Rational& g, const Rational& d)
+    -> Result<TransferFunction> {
+    const RationalPoly& num = tf.numerator();
+    const RationalPoly& den = tf.denominator();
+    const std::size_t dmax =
+        static_cast<std::size_t>(std::max<std::int64_t>({num.degree(), den.degree(), 0}));
+    return zip_results(mobius_homogenize(num, dmax, a, b, g, d), mobius_homogenize(den, dmax, a, b, g, d))
+        .and_then(unpacked(TransferFunction::make));
+}
+
+}  // namespace
 
 // --- discrete transforms -----------------------------------------------------
 
 auto bilinear_c2d(const TransferFunction& tf, const Rational& sample_time)
     -> Result<TransferFunction> {
     // s = (2/T)·(z - 1)/(z + 1):  a = 2/T, b = -2/T, g = 1, d = 1.
-    auto k = Rational::from_int(2).divide(sample_time);  // division_by_zero when T == 0
-    if (!k) {
-        return make_error<TransferFunction>(k.error());
-    }
-    auto neg_k = k->negate();
-    if (!neg_k) {
-        return make_error<TransferFunction>(neg_k.error());
-    }
-    const RationalPoly& num = tf.numerator();
-    const RationalPoly& den = tf.denominator();
-    const std::size_t dmax =
-        static_cast<std::size_t>(std::max<std::int64_t>({num.degree(), den.degree(), 0}));
-    const Rational one = one_rat();
-    auto num_z = mobius_homogenize(num, dmax, *k, *neg_k, one, one);
-    if (!num_z) {
-        return make_error<TransferFunction>(num_z.error());
-    }
-    auto den_z = mobius_homogenize(den, dmax, *k, *neg_k, one, one);
-    if (!den_z) {
-        return make_error<TransferFunction>(den_z.error());
-    }
-    return TransferFunction::make(std::move(*num_z), std::move(*den_z));
+    const auto k = Rational::from_int(2).divide(sample_time);  // division_by_zero when T == 0
+    return zip_results(k, -k).and_then(unpacked([&](const Rational& a, const Rational& b) { return substituted(tf, a, b, one_rat(), one_rat()); }));
 }
 
 auto bilinear_d2c(const TransferFunction& tf, const Rational& sample_time)
     -> Result<TransferFunction> {
     // Inverse Tustin z = (1 + (T/2) s)/(1 - (T/2) s):  a = T/2, b = 1, g = -T/2, d = 1.
-    auto half_t = sample_time.divide(Rational::from_int(2));
-    if (!half_t) {
-        return make_error<TransferFunction>(half_t.error());
-    }
-    auto neg_half_t = half_t->negate();
-    if (!neg_half_t) {
-        return make_error<TransferFunction>(neg_half_t.error());
-    }
-    const RationalPoly& num = tf.numerator();
-    const RationalPoly& den = tf.denominator();
-    const std::size_t dmax =
-        static_cast<std::size_t>(std::max<std::int64_t>({num.degree(), den.degree(), 0}));
-    const Rational one = one_rat();
-    auto num_s = mobius_homogenize(num, dmax, *half_t, one, *neg_half_t, one);
-    if (!num_s) {
-        return make_error<TransferFunction>(num_s.error());
-    }
-    auto den_s = mobius_homogenize(den, dmax, *half_t, one, *neg_half_t, one);
-    if (!den_s) {
-        return make_error<TransferFunction>(den_s.error());
-    }
-    return TransferFunction::make(std::move(*num_s), std::move(*den_s));
+    const auto half_t = sample_time.divide(Rational::from_int(2));
+    return zip_results(half_t, -half_t).and_then(unpacked([&](const Rational& a, const Rational& g) { return substituted(tf, a, one_rat(), g, one_rat()); }));
 }
 
 // --- frequency response ------------------------------------------------------
 
 auto evaluate_exact(const TransferFunction& tf, const Complex& s) -> Result<Complex> {
-    auto num = eval_poly_exact(tf.numerator(), s);
-    if (!num) {
-        return make_error<Complex>(num.error());
-    }
-    auto den = eval_poly_exact(tf.denominator(), s);
-    if (!den) {
-        return make_error<Complex>(den.error());
-    }
-    return num->divide(*den);  // division_by_zero when den(s) == 0
+    return eval_poly_exact(tf.numerator(), s) / eval_poly_exact(tf.denominator(), s);  // division_by_zero when den(s) == 0
 }
 
 auto bode(const TransferFunction& tf, std::span<const double> omegas) -> std::vector<BodePoint> {
@@ -1292,12 +1051,10 @@ auto hurwitz_matrix(const RationalPoly& char_poly) -> Result<Matrix> {
     if (char_poly.degree() == 0) {
         return Matrix::zero(0, 0);  // no roots, empty Hurwitz matrix
     }
-    auto monic = char_poly.monic();  // normalise a_0 = 1 > 0 (roots unchanged)
-    if (!monic) {
-        return make_error<Matrix>(monic.error());
-    }
-    const std::size_t n = static_cast<std::size_t>(char_poly.degree());
-    return Matrix::from_rows(hurwitz_rows(*monic, n));
+    // Normalise a_0 = 1 > 0 (roots unchanged).
+    return char_poly.monic().and_then([](const RationalPoly& monic) {
+        return Matrix::from_rows(hurwitz_rows(monic, static_cast<std::size_t>(monic.degree())));
+    });
 }
 
 auto hurwitz_minors(const RationalPoly& char_poly) -> Result<std::vector<Rational>> {
@@ -1307,36 +1064,18 @@ auto hurwitz_minors(const RationalPoly& char_poly) -> Result<std::vector<Rationa
     if (char_poly.degree() == 0) {
         return std::vector<Rational>{};  // no roots, no minors
     }
-    auto monic = char_poly.monic();
-    if (!monic) {
-        return make_error<std::vector<Rational>>(monic.error());
-    }
-    const std::size_t n = static_cast<std::size_t>(char_poly.degree());
-    const std::vector<std::vector<Rational>> rows = hurwitz_rows(*monic, n);
-
-    std::vector<Rational> minors;
-    minors.reserve(n);
-    for (std::size_t k = 1; k <= n; ++k) {
-        auto delta = leading_minor(rows, k);
-        if (!delta) {
-            return make_error<std::vector<Rational>>(delta.error());
-        }
-        minors.push_back(*delta);
-    }
-    return minors;
+    return char_poly.monic().and_then([](const RationalPoly& monic) {
+        const std::size_t n = static_cast<std::size_t>(monic.degree());
+        const std::vector<std::vector<Rational>> rows = hurwitz_rows(monic, n);
+        return try_transform(std::views::iota(1UZ, n + 1), [&](std::size_t k) { return leading_minor(rows, k); });
+    });
 }
 
 auto is_hurwitz_stable(const RationalPoly& char_poly) -> Result<bool> {
-    auto minors = hurwitz_minors(char_poly);
-    if (!minors) {
-        return make_error<bool>(minors.error());
-    }
-    for (const Rational& delta : *minors) {
-        if (rsign_of(delta) <= 0) {
-            return false;  // a non-positive leading minor breaks Hurwitz positivity
-        }
-    }
-    return true;  // includes the vacuous degree-0 (no minors) case
+    // A non-positive leading minor breaks Hurwitz positivity; no minors (degree 0) is stable.
+    return hurwitz_minors(char_poly).transform([](const std::vector<Rational>& minors) {
+        return std::ranges::all_of(minors, [](const Rational& delta) { return rsign_of(delta) > 0; });
+    });
 }
 
 // --- Kharitonov robust stability --------------------------------------------
@@ -1346,74 +1085,50 @@ auto kharitonov_polynomials(std::span<const Rational> lower, std::span<const Rat
     if (lower.empty() || lower.size() != upper.size()) {
         return make_error<std::array<RationalPoly, 4>>(MathError::domain_error);
     }
-    for (std::size_t i = 0; i < lower.size(); ++i) {
-        auto diff = upper[i].subtract(lower[i]);
-        if (!diff) {
-            return make_error<std::array<RationalPoly, 4>>(diff.error());  // surface overflow, not lo>hi
-        }
-        if (rsign_of(*diff) < 0) {
-            return make_error<std::array<RationalPoly, 4>>(MathError::domain_error);  // lo > hi
-        }
-    }
-    // Sign patterns per i mod 4 (true = upper bound):
-    //   K1 (-,-,+,+)  K2 (+,+,-,-)  K3 (+,-,-,+)  K4 (-,+,+,-)
-    constexpr std::array<bool, 4> k1{false, false, true, true};
-    constexpr std::array<bool, 4> k2{true, true, false, false};
-    constexpr std::array<bool, 4> k3{true, false, false, true};
-    constexpr std::array<bool, 4> k4{false, true, true, false};
-    return std::array<RationalPoly, 4>{kharitonov_one(lower, upper, k1),
-                                       kharitonov_one(lower, upper, k2),
-                                       kharitonov_one(lower, upper, k3),
-                                       kharitonov_one(lower, upper, k4)};
+    const auto ordered = [](const auto& bounds) {
+        const auto& [lo, hi] = bounds;
+        return hi.subtract(lo).and_then([](const Rational& diff) {  // surface overflow, not lo>hi
+            return rsign_of(diff) < 0 ? make_error<void>(MathError::domain_error) : Result<void>{};
+        });
+    };
+    return try_for_each(std::views::zip(lower, upper), ordered).transform([&] {
+        // Sign patterns per i mod 4 (true = upper bound):
+        //   K1 (-,-,+,+)  K2 (+,+,-,-)  K3 (+,-,-,+)  K4 (-,+,+,-)
+        constexpr std::array<bool, 4> k1{false, false, true, true};
+        constexpr std::array<bool, 4> k2{true, true, false, false};
+        constexpr std::array<bool, 4> k3{true, false, false, true};
+        constexpr std::array<bool, 4> k4{false, true, true, false};
+        return std::array<RationalPoly, 4>{kharitonov_one(lower, upper, k1),
+                                           kharitonov_one(lower, upper, k2),
+                                           kharitonov_one(lower, upper, k3),
+                                           kharitonov_one(lower, upper, k4)};
+    });
 }
 
 auto is_robustly_stable(std::span<const Rational> lower, std::span<const Rational> upper)
     -> Result<bool> {
-    auto polys = kharitonov_polynomials(lower, upper);
-    if (!polys) {
-        return make_error<bool>(polys.error());
-    }
-    for (const RationalPoly& k : *polys) {
-        auto stable = is_hurwitz_stable(k);  // EXACT determinant test on rational endpoints
-        if (!stable) {
-            return make_error<bool>(stable.error());
-        }
-        if (!*stable) {
-            return false;  // one unstable vertex => the family is not robustly stable
-        }
-    }
-    return true;
+    return kharitonov_polynomials(lower, upper)
+        .and_then([](const std::array<RationalPoly, 4>& polys) {
+            // One unstable vertex => the family is not robustly stable.
+            return try_find_first(polys, [](const RationalPoly& k) {
+                return is_hurwitz_stable(k).transform([](bool stable) { return stable ? std::nullopt : std::optional{false}; });
+            });
+        })
+        .transform([](const std::optional<bool>& unstable) { return !unstable; });
 }
 
 // --- Lyapunov stability ------------------------------------------------------
 
 // --- Nyquist stability criterion --------------------------------------------
 
-auto nyquist_criterion(const TransferFunction& open_loop, std::span<const double> omegas)
-    -> Result<NyquistResult> {
-    if (omegas.empty()) {
-        return make_error<NyquistResult>(MathError::domain_error);
-    }
+namespace {
 
-    // P: open-loop RHP poles, counted from the rational poles (exact when fully extracted).
-    auto pls = open_loop.poles();
-    if (!pls) {
-        return make_error<NyquistResult>(pls.error());
-    }
-    std::int64_t p_count = 0;
-    for (const auto& [value, mult] : pls->rational) {
-        if (rsign_of(value) > 0) {  // real rational pole with Re > 0
-            p_count += mult;
-        }
-    }
-
-    // Numerical Nyquist trace L(iω) over the positive grid.
-    const auto trace = nyquist(open_loop, omegas);
-
-    // Build the full mirror-completed contour ω : -∞ → +∞ as the conjugates in reverse
-    // followed by the positive-ω points, and accumulate the signed angle swept about the
-    // -1 point. The counter-clockwise winding number is (total angle)/2π; Nyquist counts
-    // CLOCKWISE encirclements, so N = -winding_ccw.
+// Encirclements of -1 by the numerical Nyquist trace L(iω) over a grid of positive ω. The full
+// mirror-completed contour ω : -∞ → +∞ is the conjugates in reverse followed by the positive-ω
+// points; the signed angle swept about the -1 point is accumulated along it. The
+// counter-clockwise winding number is (total angle)/2π; Nyquist counts CLOCKWISE encirclements,
+// so N = -winding_ccw.
+[[nodiscard]] auto clockwise_encirclements(const std::vector<NyquistPoint>& trace) -> std::int64_t {
     std::vector<std::complex<double>> contour;
     contour.reserve(2 * trace.size());
     for (std::size_t i = trace.size(); i-- > 0;) {
@@ -1434,15 +1149,33 @@ auto nyquist_criterion(const TransferFunction& open_loop, std::span<const double
         swept += std::arg(v1 / v0);  // signed angle increment in (-π, π]
     }
     const double winding_ccw = swept / (2.0 * std::numbers::pi);
-    const std::int64_t n_clockwise = -static_cast<std::int64_t>(std::llround(winding_ccw));
+    return -static_cast<std::int64_t>(std::llround(winding_ccw));
+}
 
-    NyquistResult result;
-    result.encirclements = n_clockwise;
-    result.open_loop_rhp_poles = p_count;
-    result.closed_loop_rhp_poles = n_clockwise + p_count;
-    result.closed_loop_stable = (result.closed_loop_rhp_poles == 0);
-    result.p_exact = pls->fully_extracted();
-    return result;
+}  // namespace
+
+auto nyquist_criterion(const TransferFunction& open_loop, std::span<const double> omegas)
+    -> Result<NyquistResult> {
+    if (omegas.empty()) {
+        return make_error<NyquistResult>(MathError::domain_error);
+    }
+    return open_loop.poles().transform([&](const RootReport& pls) {
+        // P: open-loop RHP poles, counted from the rational poles (exact when fully extracted).
+        std::int64_t p_count = 0;
+        for (const auto& [value, mult] : pls.rational) {
+            if (rsign_of(value) > 0) {  // real rational pole with Re > 0
+                p_count += mult;
+            }
+        }
+        const std::int64_t n_clockwise = clockwise_encirclements(nyquist(open_loop, omegas));
+        NyquistResult result;
+        result.encirclements = n_clockwise;
+        result.open_loop_rhp_poles = p_count;
+        result.closed_loop_rhp_poles = n_clockwise + p_count;
+        result.closed_loop_stable = (result.closed_loop_rhp_poles == 0);
+        result.p_exact = pls.fully_extracted();
+        return result;
+    });
 }
 
 // --- gain & phase margins ----------------------------------------------------

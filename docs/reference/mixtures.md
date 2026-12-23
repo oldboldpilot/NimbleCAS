@@ -22,7 +22,7 @@ Prausnitz and O'Connell, The Properties of Gases and Liquids (5th edition); Mich
 | Activity | `mixing_gibbs` | The energy G / (R T) of mixing one mole: sum x_i log x_i + sum x_i log gamma_i |
 | Activity | `excess_gibbs` | The second sum alone, sum x_i log gamma_i, which is 0 for an ideal liquid |
 | Activity | `gibbs_duhem_defect` | sum x_i d(log gamma_i) for a step of `step` from component `from` to component `to`, by a central difference. It is 0, up to the error of the difference, for coefficients that obey the Gibbs-Duhem equation |
-| Low-pressure equilibrium | `PhaseSplit` | `two_phases`, `pressure`, `vapour_fraction` (in moles), `liquid` and `vapour`. With one phase, the composition of the other is that of its first drop or bubble |
+| Low-pressure equilibrium | `PhaseSplit` | `two_phases`, `pressure`, `vapour_fraction` (in moles), `liquid` and `vapour`. With one phase, the composition of the other is that of its first drop or bubble. `margin`, only for a cubic equation: how far another phase is from being as stable, in Gibbs energy / (R T) for one mole; near 0 the number of phases is in doubt |
 | Low-pressure equilibrium | `bubble_pressure` | The pressure and vapour of liquid `x`, with the ideal vapour y_i P = x_i gamma_i P_i and the vapour pressures P_i in `saturation`. With gamma = 1 this is Raoult's law |
 | Low-pressure equilibrium | `dew_pressure` | The pressure and liquid of vapour `y`, with the ideal vapour relation above |
 | Low-pressure equilibrium | `vapour_fraction` | The part b in [0, 1] of vapour with sum z_i (K_i - 1) / (1 + b (K_i - 1)) = 0 (Rachford and Rice), or 0 or 1 when the zero is outside |
@@ -31,7 +31,7 @@ Prausnitz and O'Connell, The Properties of Gases and Liquids (5th edition); Mich
 | Cubic equations | `CubicMixture` | `components` (`CubicFluid`s) and `interaction`, the k_ij, symmetric with 0 on the diagonal and below 1; an empty table stands for 0. Of one model: a = sum x_i x_j sqrt(a_i a_j) (1 - k_ij), b = sum x_i b_i |
 | Cubic equations | `MixtureProperties` | `volume`, `compressibility` and `log_fugacity`, the logs of the fugacity coefficients |
 | Cubic equations | `mixture_properties` | The properties of composition `x` at a temperature and a pressure, in `phase` (`stable` by default) |
-| Cubic equations | `flash` (cubic mixture) | The split of feed `z` at a temperature and a pressure, by Michelsen's iteration |
+| Cubic equations | `flash` (cubic mixture) | The split of feed `z` at a temperature and a pressure, by Michelsen's iteration. The answer is tested by the plane that touches the Gibbs energy at its phases, against phases found from light, heavy and nearly pure ones and from many compositions; that is dense for two components, and strong evidence but not a proof for more. It takes about a millisecond for two components |
 | Chemical equilibrium | `log_equilibrium_constant` | log K = -dG / (R T), for a Gibbs energy change `gibbs_energy` at `temperature` |
 | Chemical equilibrium | `van_t_hoff` | log K at `temperature`, from `log_constant` at `temperature0`, by van 't Hoff's equation for a constant `reaction_heat` |
 | Chemical equilibrium | `ReactionState` | The `extent` and the `moles` of each species |
@@ -73,6 +73,7 @@ Errors are returned as a `MathError` in a `Result`.
 |---|---|
 | `domain_error` | Malformed parameters, or an argument outside its range. Examples: `log_activity_coefficients` when `x` and the model have different sizes; `reaction_equilibrium` when nothing can react, or there is no reactant or no product |
 | `not_converged` | An iteration that failed: near a critical point, or for a very non-ideal liquid. `gibbs_equilibrium` also returns it when nearly all of the amount is one species |
+| `inexact` | `flash` with a cubic equation: a phase with less energy was found, and no split into two phases has less, as for three phases |
 
 ## Example
 

@@ -188,8 +188,8 @@ struct ElasticityProblem {
 
 // --- Error estimation and adaptivity ---------------------------------------------------------------------------
 
-// The residual estimator for each cell K: h_K |f + a Delta u - b . grad u - c u| over K and h_F^(1/2) |jump of
-// a du/dn| over its facets, half of it for a shared one, with a taken constant on each cell. The root of the
+// The residual estimator for each cell K: h_K |f + div(a grad u) - b . grad u - c u| over K and h_F^(1/2) |jump of
+// a du/dn| over its facets, half of it for a shared one, with a taken linear on each cell. The root of the
 // sum of squares bounds the error of the gradient up to a constant that depends on the shape of the cells.
 [[nodiscard]] auto estimate_error(const FeSpace& space, const EllipticProblem& problem, std::span<const double> u) -> Result<std::vector<double>>;
 // The fewest cells that hold the fraction 0 < theta <= 1 of the sum of squares (Doerfler).

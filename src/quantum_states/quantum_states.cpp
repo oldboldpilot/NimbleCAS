@@ -4,7 +4,11 @@
 module nimblecas.quantum_states;
 
 import std;
+import nimblecas.cmatrix;
+import nimblecas.complex;
 import nimblecas.core;
+import nimblecas.gamma_matrices;
+import nimblecas.ratpoly;
 
 namespace nimblecas {
 
@@ -593,26 +597,30 @@ auto apply_channel(const Channel& kraus, const StateMatrix& rho) -> Out {
     }
     return out;
 }
+namespace {
+auto channel_of(std::initializer_list<std::vector<std::vector<cd>>> operators) -> Result<Channel> {
+    return try_transform(operators, StateMatrix::from_rows);
+}
+}  // namespace
 auto depolarizing_channel(double p) -> Result<Channel> {
     if (!(p >= 0 && p <= 1)) {
         return domain<Channel>();
     }
     const double a = std::sqrt(1 - 0.75 * p);
     const double b = std::sqrt(p) / 2;
-    return Channel{StateMatrix::from_rows({{a, 0}, {0, a}}).value(), StateMatrix::from_rows({{0, b}, {b, 0}}).value(),
-                   StateMatrix::from_rows({{0, -b * i_unit}, {b * i_unit, 0}}).value(), StateMatrix::from_rows({{b, 0}, {0, -b}}).value()};
+    return channel_of({{{a, 0}, {0, a}}, {{0, b}, {b, 0}}, {{0, -b * i_unit}, {b * i_unit, 0}}, {{b, 0}, {0, -b}}});
 }
 auto amplitude_damping_channel(double p) -> Result<Channel> {
     if (!(p >= 0 && p <= 1)) {
         return domain<Channel>();
     }
-    return Channel{StateMatrix::from_rows({{1, 0}, {0, std::sqrt(1 - p)}}).value(), StateMatrix::from_rows({{0, std::sqrt(p)}, {0, 0}}).value()};
+    return channel_of({{{1, 0}, {0, std::sqrt(1 - p)}}, {{0, std::sqrt(p)}, {0, 0}}});
 }
 auto phase_damping_channel(double p) -> Result<Channel> {
     if (!(p >= 0 && p <= 1)) {
         return domain<Channel>();
     }
-    return Channel{StateMatrix::from_rows({{1, 0}, {0, std::sqrt(1 - p)}}).value(), StateMatrix::from_rows({{0, 0}, {0, std::sqrt(p)}}).value()};
+    return channel_of({{{1, 0}, {0, std::sqrt(1 - p)}}, {{0, 0}, {0, std::sqrt(p)}}});
 }
 auto choi_matrix(const Channel& kraus) -> Out {
     const auto n = channel_dimension(kraus);
@@ -624,16 +632,15 @@ auto choi_matrix(const Channel& kraus) -> Out {
     }
     // The sum of |K>><<K| for the vectors with the entries K_ai at (i, a).
     StateMatrix out(*n * *n);
-    for (const StateMatrix& k : kraus) {
+    return try_for_each(kraus, [&](const StateMatrix& k) {
         std::vector<cd> v;
         for (std::size_t i = 0; i < *n; ++i) {
             for (std::size_t a = 0; a < *n; ++a) {
                 v.push_back(k.at(a, i));
             }
         }
-        out = plus(std::move(out), StateMatrix::outer(v, v).value());
-    }
-    return out;
+        return StateMatrix::outer(v, v).transform([&](const StateMatrix& product) { out = plus(std::move(out), product); });
+    }).transform([&] { return std::move(out); });
 }
 
 // --- Dynamics ----------------------------------------------------------------
@@ -770,34 +777,38 @@ auto fermion_quadratic(const StateMatrix& h) -> Out {
     if (modes > 9) {
         return make_error<StateMatrix>(MathError::overflow);
     }
-    std::vector<StateMatrix> c;
-    for (std::int64_t k = 0; k < modes; ++k) {
-        c.push_back(fermion_annihilation(modes, k).value());
-    }
-    StateMatrix out(c.front().dimension());
-    for (const auto& [i, ci] : std::views::zip(std::views::iota(std::size_t{0}), c)) {
-        const StateMatrix create = ci.adjoint();
-        for (const auto& [x, cj] : std::views::zip(h.row(i), c)) {
-            if (x != 0.0) {
-                out = plus(std::move(out), times(create, cj), x);
+    const auto annihilation = [modes](std::int64_t k) { return fermion_annihilation(modes, k); };
+    return try_transform(std::views::iota(std::int64_t{0}, modes), annihilation).transform([&](const std::vector<StateMatrix>& c) {
+        StateMatrix out(std::size_t{1} << static_cast<unsigned>(modes));
+        for (const auto& [i, ci] : std::views::zip(std::views::iota(std::size_t{0}), c)) {
+            const StateMatrix create = ci.adjoint();
+            for (const auto& [x, cj] : std::views::zip(h.row(i), c)) {
+                if (x != 0.0) {
+                    out = plus(std::move(out), times(create, cj), x);
+                }
             }
         }
-    }
-    return out;
+        return out;
+    });
 }
 
 // --- Dirac -------------------------------------------------------------------
 
 auto dirac_gamma(std::int64_t mu) -> Out {
-    const cd i = i_unit;
-    switch (mu) {
-        case 0: return StateMatrix::from_rows({{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, -1, 0}, {0, 0, 0, -1}});
-        case 1: return StateMatrix::from_rows({{0, 0, 0, 1}, {0, 0, 1, 0}, {0, -1, 0, 0}, {-1, 0, 0, 0}});
-        case 2: return StateMatrix::from_rows({{0, 0, 0, -i}, {0, 0, i, 0}, {0, i, 0, 0}, {-i, 0, 0, 0}});
-        case 3: return StateMatrix::from_rows({{0, 0, 1, 0}, {0, 0, 0, -1}, {-1, 0, 0, 0}, {0, 1, 0, 0}});
-        case 5: return StateMatrix::from_rows({{0, 0, 1, 0}, {0, 0, 0, 1}, {1, 0, 0, 0}, {0, 1, 0, 0}});
-        default: return domain();
+    if (mu < 0 || mu == 4 || mu > 5) {
+        return domain();
     }
+    return space_time_gammas(SpinorBasis::dirac).transform([&](const std::array<ComplexMatrix, 5>& all) {
+        const ComplexMatrix& g = all[static_cast<std::size_t>(std::min<std::int64_t>(mu, 4))];
+        StateMatrix out(g.rows());
+        for (std::size_t i = 0; i < g.rows(); ++i) {
+            for (std::size_t j = 0; j < g.cols(); ++j) {
+                // Whole numbers.
+                out.set(i, j, {static_cast<double>(g.at(i, j).real().numerator()), static_cast<double>(g.at(i, j).imag().numerator())});
+            }
+        }
+        return out;
+    });
 }
 auto dirac_spinor(double mass, const std::array<double, 3>& momentum, bool up) -> Result<std::array<cd, 4>> {
     using Spinor = std::array<cd, 4>;

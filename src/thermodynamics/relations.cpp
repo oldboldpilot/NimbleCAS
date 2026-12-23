@@ -84,21 +84,41 @@ auto natural_pairs(std::span<const ConjugatePair> pairs, std::span<const std::si
     return out;
 }
 
+auto slope(const Expr& e, std::string_view x) -> Result<Expr> { return differentiate(e, x).and_then([](const Expr& d) { return simplify(d); }); }
+// The pressure and the entropy of a Helmholtz energy, with their derivatives.
+struct EquationsOfState {
+    Expr p = Expr::integer(0);
+    Expr s = Expr::integer(0);
+    Expr p_v = Expr::integer(0);
+    Expr p_t = Expr::integer(0);
+    Expr s_t = Expr::integer(0);
+};
+auto equations_of_state(const Expr& f) -> Result<EquationsOfState> {
+    EquationsOfState out;
+    const auto fall = [&](std::string_view x, Expr& to) { return slope(f, x).and_then([](const Expr& d) { return simplify(negative(d)); }).transform(assign_to(to)); };
+    return fall("V", out.p)
+        .and_then([&] { return fall("T", out.s); })
+        .and_then([&] { return slope(out.p, "V").transform(assign_to(out.p_v)); })
+        .and_then([&] { return slope(out.p, "T").transform(assign_to(out.p_t)); })
+        .and_then([&] { return slope(out.s, "T").transform(assign_to(out.s_t)); })
+        .transform([&] { return std::move(out); })
+        .transform_error([](MathError) { return MathError::not_implemented; });
+}
+
 }  // namespace
 
 auto thermodynamic_derivative(StateVariable of, StateVariable by, StateVariable fixed) -> Result<Expr> {
-    const auto a = slopes(of);
-    const auto b = slopes(by);
-    const auto c = slopes(fixed);
-    if (!a || !b || !c || by == fixed) {
+    if (by == fixed) {
         return make_error<Expr>(MathError::domain_error);
     }
-    const auto jacobian = [&](const Slopes& x) { return plus({times({x.by_temperature, c->by_pressure}), negative(times({x.by_pressure, c->by_temperature}))}); };
-    const Expr above = jacobian(*a);
-    if (vanishes(above)) {
-        return Expr::integer(0);
-    }
-    return of == by ? Result<Expr>{Expr::integer(1)} : simplify(over(above, jacobian(*b)));
+    return zip_results(slopes(of), slopes(by), slopes(fixed)).and_then(unpacked([&](const Slopes& a, const Slopes& b, const Slopes& c) -> Result<Expr> {
+        const auto jacobian = [&](const Slopes& x) { return plus({times({x.by_temperature, c.by_pressure}), negative(times({x.by_pressure, c.by_temperature}))}); };
+        const Expr above = jacobian(a);
+        if (vanishes(above)) {
+            return Expr::integer(0);
+        }
+        return of == by ? Result<Expr>{Expr::integer(1)} : simplify(over(above, jacobian(b)));
+    }));
 }
 
 auto legendre_potential(std::span<const ConjugatePair> pairs, std::span<const std::size_t> exchanged) -> Result<ThermodynamicPotential> {
@@ -139,46 +159,30 @@ auto helmholtz_properties(const Expr& f) -> Result<HelmholtzProperties> {
     using Out = HelmholtzProperties;
     const Expr t = symbol("T");
     const Expr v = symbol("V");
-    const auto slope = [](const Expr& e, std::string_view x) { return differentiate(e, x).and_then([](const Expr& d) { return simplify(d); }); };
-    const auto f_v = slope(f, "V");
-    const auto f_t = slope(f, "T");
-    if (!f_v || !f_t) {
-        return make_error<Out>(MathError::not_implemented);
-    }
-    const auto p = simplify(negative(*f_v));
-    const auto s = simplify(negative(*f_t));
-    const auto p_v = p.and_then([&](const Expr& e) { return slope(e, "V"); });
-    const auto p_t = p.and_then([&](const Expr& e) { return slope(e, "T"); });
-    const auto s_t = s.and_then([&](const Expr& e) { return slope(e, "T"); });
-    if (!p_v || !p_t || !s_t) {
-        return make_error<Out>(MathError::not_implemented);
-    }
-    if (vanishes(*p_v)) {
-        return make_error<Out>(MathError::domain_error);
-    }
-    const Expr energy = plus({f, times({t, *s})});
-    const Expr work = times({*p, v});
-    const Expr cv = times({t, *s_t});
-    const Expr cp = plus({cv, negative(over(times({t, Expr::power(*p_t, Expr::integer(2))}), *p_v))});
-    const Expr growth = negative(over(*p_t, *p_v));  // (dV/dT)_P
-    Out out{.pressure = *p, .entropy = *s};
-    for (const auto& [slot, e] : std::initializer_list<std::pair<std::reference_wrapper<Expr>, Expr>>{
-             {out.internal_energy, energy},
-             {out.enthalpy, plus({energy, work})},
-             {out.gibbs, plus({f, work})},
-             {out.heat_capacity_volume, cv},
-             {out.heat_capacity_pressure, cp},
-             {out.expansion, over(growth, v)},
-             {out.compressibility, negative(over(Expr::integer(1), times({v, *p_v})))},
-             {out.joule_thomson, over(plus({times({t, growth}), negative(v)}), cp)}}) {
-        const auto tidy = simplify(e);
-        if (!tidy) {
-            return make_error<Out>(tidy.error());
+    return equations_of_state(f).and_then([&](const EquationsOfState& e) -> Result<Out> {
+        if (vanishes(e.p_v)) {
+            return make_error<Out>(MathError::domain_error);
         }
-        slot.get() = *tidy;
-    }
-    // A heat capacity C_P of zero leaves no Joule-Thomson coefficient.
-    return vanishes(out.heat_capacity_pressure) ? make_error<Out>(MathError::domain_error) : Result<Out>{std::move(out)};
+        const Expr energy = plus({f, times({t, e.s})});
+        const Expr work = times({e.p, v});
+        const Expr cv = times({t, e.s_t});
+        const Expr cp = plus({cv, negative(over(times({t, Expr::power(e.p_t, Expr::integer(2))}), e.p_v))});
+        const Expr growth = negative(over(e.p_t, e.p_v));  // (dV/dT)_P
+        Out out{.pressure = e.p, .entropy = e.s};
+        const std::initializer_list<std::pair<std::reference_wrapper<Expr>, Expr>> rest{
+            {out.internal_energy, energy},
+            {out.enthalpy, plus({energy, work})},
+            {out.gibbs, plus({f, work})},
+            {out.heat_capacity_volume, cv},
+            {out.heat_capacity_pressure, cp},
+            {out.expansion, over(growth, v)},
+            {out.compressibility, negative(over(Expr::integer(1), times({v, e.p_v})))},
+            {out.joule_thomson, over(plus({times({t, growth}), negative(v)}), cp)}};
+        return try_for_each(rest, [](const auto& entry) { return simplify(entry.second).transform(assign_to(entry.first.get())); }).and_then([&]() -> Result<Out> {
+            // A heat capacity C_P of zero leaves no Joule-Thomson coefficient.
+            return vanishes(out.heat_capacity_pressure) ? make_error<Out>(MathError::domain_error) : Result<Out>{std::move(out)};
+        });
+    });
 }
 
 }  // namespace nimblecas

@@ -563,10 +563,11 @@ auto classify_linear_stability(const Matrix& a) -> Result<StabilityClassificatio
 namespace nimblecas {
 namespace {
 
+// A Rational is canonical, so its denominator is not zero and the quotient always exists.
 [[nodiscard]] auto to_big(const Rational& r) -> BigRational {
     return BigRational::from_int(r.numerator())
         .divide(BigRational::from_int(r.denominator()))
-        .value();  // denominator of a canonical Rational is never zero
+        .value_or(BigRational{});
 }
 
 }  // namespace

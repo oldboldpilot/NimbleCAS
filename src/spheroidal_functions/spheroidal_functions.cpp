@@ -160,6 +160,7 @@ auto radial_coefficients(const Expansion& e) -> Radial {
     for (const int j : std::views::iota(e.first - e.m + 1, e.first + e.m + 1)) {
         ratio *= wide(j);
     }
+    const WideReal first_ratio = ratio;
     WideReal lower;
     WideReal upper;
     std::int64_t lower_size = -(std::int64_t{1} << 60);
@@ -174,6 +175,26 @@ auto radial_coefficients(const Expansion& e) -> Radial {
         lower_size = std::max(lower_size, a.exponent());
         upper_size = std::max(upper_size, b.exponent());
         ratio *= wide((l + 1.0 + e.m) * (l + 2.0 + e.m)) / wide((l + 1.0 - e.m) * (l + 2.0 - e.m));
+    }
+    // A_n^m (30.11.4) also has the terms of the degrees l = first - 2, .., >= -m, where P_l^m is 0. By 30.8.4 from below:
+    // with b_l = (-1)^k a^m_(n,k) = share_l b_(l+2), (B_l - lambda - A_l share_(l-2)) b_l = C_l b_(l+2).
+    std::vector<WideReal> shares;
+    const double m = e.m;
+    const auto whole = [](double v) { return wide(v); };
+    WideReal share;
+    for (int degree = e.first - 2 * ((e.first + e.m) / 2); degree < e.first; degree += 2) {
+        const double l = degree;
+        const WideReal down = -(e.gamma2 * whole((l - m - 1.0) * (l - m)) / whole((2.0 * l - 3.0) * (2.0 * l - 1.0)));
+        const WideReal up = -(e.gamma2 * whole((l + m + 1.0) * (l + m + 2.0)) / whole((2.0 * l + 3.0) * (2.0 * l + 5.0)));
+        const WideReal middle = whole(l * (l + 1.0)) - e.gamma2.scaled(1) * whole(l * (l + 1.0) - 1.0 + m * m) / whole((2.0 * l - 1.0) * (2.0 * l + 3.0));
+        share = up / (middle - e.lambda - down * share);
+        shares.push_back(share);
+    }
+    WideReal below = e.norm * e.d.front() * wide_sqrt(wide(e.first + 0.5) / first_ratio);
+    for (const WideReal& s : shares | std::views::reverse) {
+        below *= s;
+        upper += below;
+        upper_size = std::max(upper_size, below.exponent());
     }
     out.lower_sum = ball(lower, lower_size);
     out.upper_sum = ball(upper, upper_size);
@@ -287,6 +308,50 @@ auto equation(const Expansion& e) -> WideLinearOde {
     };
 }
 
+// Qs and Qs' at 0 by 30.5.4, where Ps or Ps' vanishes, and Qs has the other parity.
+auto second_at_zero(const Expansion& e) -> BallJet {
+    const Radial r = radial_coefficients(e);
+    const WideBall quotient = ball(e.ratio, e.ratio.exponent()) * r.lower_sum * r.upper_sum / e.at_zero;
+    return (e.n - e.m) % 2 != 0 ? BallJet{-quotient, WideBall{0.0}} : BallJet{WideBall{0.0}, quotient};
+}
+auto longest_step(const Expansion& e) -> double {
+    return 20.0 / (1.0 + std::sqrt(std::abs(e.lambda.to_double()) + std::abs(e.gamma2.to_double())) + e.m);
+}
+
+// Ps and Qs off the cut (-inf, 1] for Im z >= 0, from their values above the point 0 of the cut (30.6.5):
+// (-i)^m Ps(0) and (-i)^m (Qs(0) - i pi / 2 Ps(0)).
+auto off_the_cut(const Expansion& e, bool second, const WideComplex& z) -> Result<WideBall> {
+    const WideBall imaginary{WideComplex{WideReal{}, WideReal{1.0}}};
+    const bool odd = (e.n - e.m) % 2 != 0;
+    const BallJet first = odd ? BallJet{WideBall{0.0}, e.at_zero} : BallJet{e.at_zero, WideBall{0.0}};
+    BallJet start = first;
+    if (second) {
+        const BallJet q = second_at_zero(e);
+        const WideBall factor = imaginary * ball_pi().scaled(-1);
+        start = {q.value - factor * first.value, q.derivative - factor * first.derivative};
+    }
+    for (int i = 0; i < e.m % 4; ++i) {
+        start = {-(imaginary * start.value), -(imaginary * start.derivative)};
+    }
+    const WideLinearOde ode = equation(e);
+    const auto on = [&](const WideComplex& from, const BallJet& jet, const WideComplex& to) { return ode_continued(ode, from, jet, to, longest_step(e)); };
+    // Around the points 1 and -1.
+    const double side = z.re.to_double();
+    const WideComplex corner{WideReal{side < 0.0 ? -1.0 : 1.0}, WideReal{1.0}};
+    const auto end = std::abs(side) < 0.5 ? on({}, start, z) : on({}, start, corner).and_then([&](const BallJet& jet) { return on(corner, jet, z); });
+    return end.transform([](const BallJet& jet) { return jet.value; });
+}
+
+auto complex_angular(int n, int m, double gamma2, Complex z, bool second) -> Result<Complex> {
+    if (!std::isfinite(z.real()) || !std::isfinite(z.imag()) || (z.imag() == 0.0 && z.real() <= 1.0)) {
+        return make_error<Complex>(MathError::domain_error);
+    }
+    return expansion(n, m, wide(gamma2), 0)
+        .and_then([&](const Expansion& e) { return off_the_cut(e, second, WideComplex{{z.real(), std::abs(z.imag())}}); })
+        .and_then([](const WideBall& v) { return v.rounded(); })
+        .transform([&](Complex v) { return z.imag() == 0.0 ? Complex{v.real()} : z.imag() < 0.0 ? std::conj(v) : v; });
+}
+
 }  // namespace
 
 auto spheroidal_lambda(int n, int m, double gamma2) -> Result<double> {
@@ -311,18 +376,16 @@ auto spheroidal_qs(int n, int m, double gamma2, double x) -> Result<double> {
         return make_error<double>(MathError::domain_error);
     }
     return expansion(n, m, wide(gamma2), 0).and_then([&](const Expansion& e) -> Result<double> {
-        const Radial r = radial_coefficients(e);
-        // 30.5.4 at 0, where Ps or Ps' vanishes, and Qs has the other parity.
-        const WideBall quotient = ball(e.ratio, e.ratio.exponent()) * r.lower_sum * r.upper_sum / e.at_zero;
-        const bool odd = (n - m) % 2 != 0;
-        const BallJet start = odd ? BallJet{-quotient, WideBall{0.0}} : BallJet{WideBall{0.0}, quotient};
+        const BallJet start = second_at_zero(e);
         if (x == 0.0) {
             return start.value.rounded_real();
         }
-        const double rate = 1.0 + std::sqrt(std::abs(e.lambda.to_double()) + std::abs(gamma2)) + m;
-        return ode_continued(equation(e), WideComplex{}, start, WideComplex{x}, 20.0 / rate).and_then([](const BallJet& j) { return j.value.rounded_real(); });
+        return ode_continued(equation(e), WideComplex{}, start, WideComplex{x}, longest_step(e)).and_then([](const BallJet& j) { return j.value.rounded_real(); });
     });
 }
+
+auto complex_spheroidal_ps(int n, int m, double gamma2, Complex z) -> Result<Complex> { return complex_angular(n, m, gamma2, z, false); }
+auto complex_spheroidal_qs(int n, int m, double gamma2, Complex z) -> Result<Complex> { return complex_angular(n, m, gamma2, z, true); }
 
 auto spheroidal_radial(int kind, int n, int m, Complex gamma, Complex z) -> Result<Complex> {
     const auto finite = [](Complex v) { return std::isfinite(v.real()) && std::isfinite(v.imag()); };

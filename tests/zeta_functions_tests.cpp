@@ -92,6 +92,25 @@ auto large_orders(TestContext& t) -> void {
     near(t, polylog_of_order(18.0, -1.0), -0.9999961878696101135, "Li_18(-1)");
     near(t, polylog_of_order(24.5, {1.01, 0.25}), {1.010000040361542366, 0.2500000212856922711}, "Li_24.5");
 }
+// By the formula of Abel and Plana with the exponential integral, and by its integral along a turned ray.
+auto lerch(TestContext& t) -> void {
+    near(t, complex_lerch_phi({1.5, 0.5}, 2.0, 1.5), {0.534915986352150068, 0.4628749866182425028}, "complex_lerch_phi");
+    near(t, complex_lerch_phi(-3.0, {0.5, 2.0}, 0.25), {-3.149871331144848787, 0.148229730812470505}, "complex_lerch_phi");
+    near(t, complex_lerch_phi({-2.0, 1.0}, {-2.5, 1.0}, {0.75, -0.5}), {-0.01039325824581843721, -0.06713765576730259199}, "complex_lerch_phi");
+    near(t, complex_lerch_phi({0.75, 0.25}, 1.5, -1.25), {-1.123228497909557731, 7.626846122299244742}, "complex_lerch_phi");
+    near(t, complex_lerch_phi(-1.0, 1.0, 0.5), {1.570796326794896619, 0.0}, "complex_lerch_phi");
+    near(t, complex_lerch_phi({20.0, 5.0}, 2.5, 1.25), {-0.01958288132757100647, 0.2687181104573497673}, "complex_lerch_phi");
+    near(t, complex_lerch_phi(-1.0, 1.0, 0.5), std::numbers::pi / 2.0, "4 arctan(1) / 2");
+    near(t, complex_lerch_phi(2.0, 1.0, 1.0), {0.0, -std::numbers::pi / 2.0}, "on the cut, from below");
+    near(t, complex_lerch_phi({2.0, 1e-300}, 1.0, 1.0), {0.0, std::numbers::pi / 2.0}, "above the cut");
+    near(t, complex_lerch_phi(-5.0, 0.0, 2.0), 1.0 / 6.0, "1 / (1 - z)");
+    near(t, complex_lerch_phi(1.0, 3.0, 2.0), complex_hurwitz_zeta(3.0, 2.0).value_or(0.0), "z = 1");
+    near(t, complex_lerch_phi(1e20, {0.0, 0.0}, 1.5), -1e-20, "a large z");
+    const auto domain = std::unexpected(MathError::domain_error);
+    const auto large = std::unexpected(MathError::not_implemented);
+    t.expect(complex_lerch_phi(0.5, 2.0, -3.0) == domain && complex_lerch_phi(1.0, 0.5, 2.0) == domain && complex_lerch_phi({0.0, std::nan("")}, 2.0, 1.0) == domain, "no value");
+    t.expect(complex_lerch_phi(-1.0, 300.0, 1.0) == large && complex_lerch_phi(-1.0, 2.0, {0.0, 2000.0}) == large && complex_lerch_phi(-1.0, 2.0, -5000.5) == large, "large arguments");
+}
 auto characters(TestContext& t) -> void {
     near(t, dirichlet_l({1.0, 0.0}, generated(5, 2, 1)), {0.8648062659772099672, 0.2041530661383851462}, "dirichlet_l");
     near(t, dirichlet_l({0.5, 6.25}, generated(7, 3, 2)), {3.012128298864331915, 1.138663424767307114}, "dirichlet_l");
@@ -129,5 +148,5 @@ auto refusals(TestContext& t) -> void {
 }  // namespace
 
 auto main() -> int {
-    return TestSuite("nimblecas.zeta_functions").test("zeta(s, a)", hurwitz).test("polylogarithms", polylogarithms).test("large orders", large_orders).test("characters", characters).test("special values", special_values).test("refusals", refusals).run();
+    return TestSuite("nimblecas.zeta_functions").test("zeta(s, a)", hurwitz).test("polylogarithms", polylogarithms).test("large orders", large_orders).test("Lerch", lerch).test("characters", characters).test("special values", special_values).test("refusals", refusals).run();
 }
