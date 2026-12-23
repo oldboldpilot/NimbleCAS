@@ -353,16 +353,16 @@ namespace {
 
 // A ConstantNode holding an exact rational a/b (as opposed to an int64 or double).
 [[nodiscard]] auto is_rational_constant(const Expr& e) -> bool {
-    if (const auto* c = std::get_if<ConstantNode>(&e.node().value)) {
-        return std::holds_alternative<std::pair<std::int64_t, std::int64_t>>(c->value);
+    if (const auto c = get_ref<ConstantNode>(e.node().value)) {
+        return std::holds_alternative<std::pair<std::int64_t, std::int64_t>>(c->get().value);
     }
     return false;
 }
 
 // A ConstantNode with a strictly negative value (int, double, or rational numerator).
 [[nodiscard]] auto is_negative_constant(const Expr& e) -> bool {
-    const auto* c = std::get_if<ConstantNode>(&e.node().value);
-    if (c == nullptr) {
+    const auto c = get_ref<ConstantNode>(e.node().value);
+    if (!c) {
         return false;
     }
     return std::visit(
@@ -374,7 +374,7 @@ namespace {
                 return v < 0;
             }
         },
-        c->value);
+        c->get().value);
 }
 
 // The BASE of a printed power `base^exp` needs explicit parentheses when its bare rendering

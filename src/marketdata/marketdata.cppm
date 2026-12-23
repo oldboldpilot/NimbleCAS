@@ -232,23 +232,24 @@ namespace nimblecas::marketdata {
 namespace {
 
 using fastjson::json_value;
+using JsonRef = std::reference_wrapper<const json_value>;
 
 // --- Safe, exception-free navigation over a fastjson tree --------------------
 // fastjson's operator[] on a missing key/out-of-range index is not a railway op, so we
-// never call it blind: these helpers check shape first and return a pointer or an error.
+// never call it blind: these helpers check shape first and return a reference or an error.
 
 // Descend into an object member by key.
-[[nodiscard]] auto child(const json_value& v, std::string_view key) -> Result<const json_value*> {
-    if (!v.is_object()) { return make_error<const json_value*>(MathError::domain_error); }
+[[nodiscard]] auto child(const json_value& v, std::string_view key) -> Result<JsonRef> {
+    if (!v.is_object()) { return make_error<JsonRef>(MathError::domain_error); }
     const std::string k{key};
-    if (!v.contains(k)) { return make_error<const json_value*>(MathError::domain_error); }
-    return &v[k];
+    if (!v.contains(k)) { return make_error<JsonRef>(MathError::domain_error); }
+    return std::cref(v[k]);
 }
 
 // Descend into an array element by index.
-[[nodiscard]] auto elem(const json_value& v, std::size_t i) -> Result<const json_value*> {
-    if (!v.is_array() || i >= v.size()) { return make_error<const json_value*>(MathError::domain_error); }
-    return &v[i];
+[[nodiscard]] auto elem(const json_value& v, std::size_t i) -> Result<JsonRef> {
+    if (!v.is_array() || i >= v.size()) { return make_error<JsonRef>(MathError::domain_error); }
+    return std::cref(v[i]);
 }
 
 // Scalar extractors — each fails (domain_error) on the wrong JSON type rather than
@@ -272,10 +273,8 @@ using fastjson::json_value;
     while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) { s.remove_prefix(1); }
     while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '%')) { s.remove_suffix(1); }
     double out{};
-    const auto* first = s.data();
-    const auto* lastp = s.data() + s.size();
-    const auto [ptr, ec] = std::from_chars(first, lastp, out);
-    if (ec != std::errc{} || ptr != lastp) { return make_error<double>(MathError::domain_error); }
+    const auto [ec, used] = parse_number(s, out);
+    if (ec != std::errc{} || used != s.size()) { return make_error<double>(MathError::domain_error); }
     return out;
 }
 
@@ -291,8 +290,8 @@ using fastjson::json_value;
 [[nodiscard]] auto opt_num(const json_value& obj, std::string_view key, double dflt) -> Result<double> {
     auto c = child(obj, key);
     if (!c) { return dflt; }
-    if ((*c)->is_null()) { return dflt; }
-    return as_num_flex(**c);
+    if (c->get().is_null()) { return dflt; }
+    return as_num_flex(*c);
 }
 
 }  // namespace
@@ -314,9 +313,8 @@ auto epoch_seconds_from_iso(std::string_view s) -> Result<std::int64_t> {
         return make_error<std::int64_t>(MathError::domain_error);
     }
     const auto digits = [](std::string_view d, std::int64_t& out) -> bool {
-        const auto* last = d.data() + d.size();
-        const auto [p, ec] = std::from_chars(d.data(), last, out);
-        return ec == std::errc{} && p == last;
+        const auto [ec, used] = parse_number(d, out);
+        return ec == std::errc{} && used == d.size();
     };
     std::int64_t y{}, mo{}, da{};
     if (!digits(s.substr(0, 4), y) || !digits(s.substr(5, 2), mo) || !digits(s.substr(8, 2), da)) {
@@ -356,16 +354,16 @@ auto yahoo::parse_quote(std::string_view json) -> Result<Quote> {
     // chart.result[0].meta
     auto chart = child(*doc, "chart");
     if (!chart) { return make_error<Quote>(chart.error()); }
-    auto result = child(**chart, "result");
+    auto result = child(*chart, "result");
     if (!result) { return make_error<Quote>(result.error()); }
-    auto r0 = elem(**result, 0);
+    auto r0 = elem(*result, 0);
     if (!r0) { return make_error<Quote>(r0.error()); }
-    auto meta = child(**r0, "meta");
+    auto meta = child(*r0, "meta");
     if (!meta) { return make_error<Quote>(meta.error()); }
-    const json_value& m = **meta;
+    const json_value& m = *meta;
 
-    auto sym = child(m, "symbol").and_then([](const json_value* v) { return as_str(*v); });
-    auto px = child(m, "regularMarketPrice").and_then([](const json_value* v) { return as_num(*v); });
+    auto sym = child(m, "symbol").and_then([](const json_value& v) { return as_str(v); });
+    auto px = child(m, "regularMarketPrice").and_then([](const json_value& v) { return as_num(v); });
     if (!sym || !px) { return make_error<Quote>(MathError::domain_error); }
     Quote q{};
     q.symbol = *sym;
@@ -374,8 +372,8 @@ auto yahoo::parse_quote(std::string_view json) -> Result<Quote> {
     q.high = opt_num(m, "regularMarketDayHigh", 0.0).value_or(0.0);
     q.low = opt_num(m, "regularMarketDayLow", 0.0).value_or(0.0);
     q.volume = opt_num(m, "regularMarketVolume", 0.0).value_or(0.0);
-    if (auto c = child(m, "currency"); c && (*c)->is_string()) { q.currency = std::string{(*c)->as_string()}; }
-    if (auto t = child(m, "regularMarketTime"); t && (*t)->is_number()) { q.timestamp = (*t)->as_int64(); }
+    if (auto c = child(m, "currency"); c && c->get().is_string()) { q.currency = std::string{c->get().as_string()}; }
+    if (auto t = child(m, "regularMarketTime"); t && t->get().is_number()) { q.timestamp = t->get().as_int64(); }
     return q;
 }
 
@@ -385,45 +383,45 @@ auto yahoo::parse_chart(std::string_view json) -> Result<BarSeries> {
     if (!doc) { return make_error<BarSeries>(MathError::syntax_error); }
     auto chart = child(*doc, "chart");
     if (!chart) { return make_error<BarSeries>(chart.error()); }
-    auto result = child(**chart, "result");
+    auto result = child(*chart, "result");
     if (!result) { return make_error<BarSeries>(result.error()); }
-    auto r0 = elem(**result, 0);
+    auto r0 = elem(*result, 0);
     if (!r0) { return make_error<BarSeries>(r0.error()); }
 
     BarSeries out{};
-    if (auto meta = child(**r0, "meta"); meta) {
-        if (auto s = child(**meta, "symbol"); s && (*s)->is_string()) { out.symbol = std::string{(*s)->as_string()}; }
+    if (auto meta = child(*r0, "meta"); meta) {
+        if (auto s = child(*meta, "symbol"); s && s->get().is_string()) { out.symbol = std::string{s->get().as_string()}; }
     }
-    auto ts = child(**r0, "timestamp");
-    auto quote = child(**r0, "indicators").and_then([](const json_value* v) { return child(*v, "quote"); })
-                     .and_then([](const json_value* v) { return elem(*v, 0); });
+    auto ts = child(*r0, "timestamp");
+    auto quote = child(*r0, "indicators").and_then([](const json_value& v) { return child(v, "quote"); })
+                     .and_then([](const json_value& v) { return elem(v, 0); });
     if (!ts || !quote) { return make_error<BarSeries>(MathError::domain_error); }
-    if (!(*ts)->is_array()) { return make_error<BarSeries>(MathError::domain_error); }
-    const json_value& q = **quote;
+    if (!ts->get().is_array()) { return make_error<BarSeries>(MathError::domain_error); }
+    const json_value& q = *quote;
     auto opens = child(q, "open"), highs = child(q, "high"), lows = child(q, "low"),
          closes = child(q, "close"), vols = child(q, "volume");
     if (!opens || !highs || !lows || !closes) { return make_error<BarSeries>(MathError::domain_error); }
-    const std::size_t n = (*ts)->size();
+    const std::size_t n = ts->get().size();
     // Every present OHLC array must be parallel to timestamp[]; a mismatch is corrupt.
-    for (const auto* arr : {*opens, *highs, *lows, *closes}) {
-        if (!arr->is_array() || arr->size() != n) { return make_error<BarSeries>(MathError::domain_error); }
+    for (const JsonRef arr : {*opens, *highs, *lows, *closes}) {
+        if (!arr.get().is_array() || arr.get().size() != n) { return make_error<BarSeries>(MathError::domain_error); }
     }
-    const bool have_vol = vols && (*vols)->is_array() && (*vols)->size() == n;
+    const bool have_vol = vols && vols->get().is_array() && vols->get().size() == n;
     out.bars.reserve(n);
     for (std::size_t i = 0; i < n; ++i) {
-        const json_value& te = (**ts)[i];
+        const json_value& te = ts->get()[i];
         // Yahoo pads gaps with null OHLC at a valid timestamp; treat a null OR any
         // non-numeric open as a gap and skip it, so a wrong-typed open never becomes a
         // garbage bar (honesty — never coerce a non-number through as_float64).
-        const json_value& oe = (**opens)[i];
+        const json_value& oe = opens->get()[i];
         if (te.is_null() || !oe.is_number()) { continue; }
         Bar b{};
         b.timestamp = te.is_number() ? te.as_int64() : 0;
         b.open = oe.as_float64();
-        b.high = (**highs)[i].is_number() ? (**highs)[i].as_float64() : 0.0;
-        b.low = (**lows)[i].is_number() ? (**lows)[i].as_float64() : 0.0;
-        b.close = (**closes)[i].is_number() ? (**closes)[i].as_float64() : 0.0;
-        b.volume = (have_vol && (**vols)[i].is_number()) ? (**vols)[i].as_float64() : 0.0;
+        b.high = highs->get()[i].is_number() ? highs->get()[i].as_float64() : 0.0;
+        b.low = lows->get()[i].is_number() ? lows->get()[i].as_float64() : 0.0;
+        b.close = closes->get()[i].is_number() ? closes->get()[i].as_float64() : 0.0;
+        b.volume = (have_vol && vols->get()[i].is_number()) ? vols->get()[i].as_float64() : 0.0;
         out.bars.push_back(b);
     }
     return out;
@@ -432,19 +430,19 @@ auto yahoo::parse_chart(std::string_view json) -> Result<BarSeries> {
 namespace {
 // Shared decoder for one Yahoo option leg object.
 [[nodiscard]] auto yahoo_option(const json_value& o, OptionRight right) -> Result<OptionQuote> {
-    auto strike = child(o, "strike").and_then([](const json_value* v) { return as_num(*v); });
+    auto strike = child(o, "strike").and_then([](const json_value& v) { return as_num(v); });
     if (!strike) { return make_error<OptionQuote>(MathError::domain_error); }
     OptionQuote q{};
     q.right = right;
     q.strike = *strike;
-    if (auto c = child(o, "contractSymbol"); c && (*c)->is_string()) { q.contract_symbol = std::string{(*c)->as_string()}; }
+    if (auto c = child(o, "contractSymbol"); c && c->get().is_string()) { q.contract_symbol = std::string{c->get().as_string()}; }
     q.last = opt_num(o, "lastPrice", 0.0).value_or(0.0);
     q.bid = opt_num(o, "bid", 0.0).value_or(0.0);
     q.ask = opt_num(o, "ask", 0.0).value_or(0.0);
     q.implied_volatility = opt_num(o, "impliedVolatility", 0.0).value_or(0.0);
     q.volume = opt_num(o, "volume", 0.0).value_or(0.0);
     q.open_interest = opt_num(o, "openInterest", 0.0).value_or(0.0);
-    if (auto e = child(o, "expiration"); e && (*e)->is_number()) { q.expiration = (*e)->as_int64(); }
+    if (auto e = child(o, "expiration"); e && e->get().is_number()) { q.expiration = e->get().as_int64(); }
     return q;
 }
 }  // namespace
@@ -454,27 +452,27 @@ auto yahoo::parse_option_chain(std::string_view json) -> Result<OptionChain> {
     auto doc = p.parse();
     if (!doc) { return make_error<OptionChain>(MathError::syntax_error); }
     auto res0 = child(*doc, "optionChain")
-                    .and_then([](const json_value* v) { return child(*v, "result"); })
-                    .and_then([](const json_value* v) { return elem(*v, 0); });
+                    .and_then([](const json_value& v) { return child(v, "result"); })
+                    .and_then([](const json_value& v) { return elem(v, 0); });
     if (!res0) { return make_error<OptionChain>(res0.error()); }
-    const json_value& r = **res0;
+    const json_value& r = *res0;
     OptionChain chain{};
-    if (auto u = child(r, "underlyingSymbol"); u && (*u)->is_string()) { chain.underlying = std::string{(*u)->as_string()}; }
-    if (auto qp = child(r, "quote").and_then([](const json_value* v) { return child(*v, "regularMarketPrice"); });
-        qp && (*qp)->is_number()) {
-        chain.underlying_price = (*qp)->as_float64();
+    if (auto u = child(r, "underlyingSymbol"); u && u->get().is_string()) { chain.underlying = std::string{u->get().as_string()}; }
+    if (auto qp = child(r, "quote").and_then([](const json_value& v) { return child(v, "regularMarketPrice"); });
+        qp && qp->get().is_number()) {
+        chain.underlying_price = qp->get().as_float64();
     }
-    auto opts0 = child(r, "options").and_then([](const json_value* v) { return elem(*v, 0); });
+    auto opts0 = child(r, "options").and_then([](const json_value& v) { return elem(v, 0); });
     if (!opts0) { return make_error<OptionChain>(opts0.error()); }
-    const json_value& o0 = **opts0;
-    if (auto e = child(o0, "expirationDate"); e && (*e)->is_number()) { chain.expiration = (*e)->as_int64(); }
+    const json_value& o0 = *opts0;
+    if (auto e = child(o0, "expirationDate"); e && e->get().is_number()) { chain.expiration = e->get().as_int64(); }
     const auto decode_leg = [&](std::string_view key, OptionRight right, std::vector<OptionQuote>& into) -> Result<void> {
         auto arr = child(o0, key);
         if (!arr) { return {}; }  // a side may legitimately be absent
-        if (!(*arr)->is_array()) { return make_error<void>(MathError::domain_error); }
-        into.reserve((*arr)->size());
-        for (std::size_t i = 0; i < (*arr)->size(); ++i) {
-            auto oq = yahoo_option((**arr)[i], right);
+        if (!arr->get().is_array()) { return make_error<void>(MathError::domain_error); }
+        into.reserve(arr->get().size());
+        for (std::size_t i = 0; i < arr->get().size(); ++i) {
+            auto oq = yahoo_option(arr->get()[i], right);
             if (!oq) { return make_error<void>(oq.error()); }
             into.push_back(*oq);
         }
@@ -493,21 +491,21 @@ auto alpha_vantage::parse_global_quote(std::string_view json) -> Result<Quote> {
     if (!doc) { return make_error<Quote>(MathError::syntax_error); }
     auto gq = child(*doc, "Global Quote");
     if (!gq) { return make_error<Quote>(gq.error()); }
-    const json_value& g = **gq;
+    const json_value& g = *gq;
     // Alpha Vantage numbers every field as a STRING under numbered keys.
-    auto sym = child(g, "01. symbol").and_then([](const json_value* v) { return as_str(*v); });
-    auto price = child(g, "05. price").and_then([](const json_value* v) { return as_num_flex(*v); });
+    auto sym = child(g, "01. symbol").and_then([](const json_value& v) { return as_str(v); });
+    auto price = child(g, "05. price").and_then([](const json_value& v) { return as_num_flex(v); });
     if (!sym || !price) { return make_error<Quote>(MathError::domain_error); }
     Quote q{};
     q.symbol = *sym;
     q.last = *price;
-    q.open = child(g, "02. open").and_then([](const json_value* v) { return as_num_flex(*v); }).value_or(0.0);
-    q.high = child(g, "03. high").and_then([](const json_value* v) { return as_num_flex(*v); }).value_or(0.0);
-    q.low = child(g, "04. low").and_then([](const json_value* v) { return as_num_flex(*v); }).value_or(0.0);
-    q.volume = child(g, "06. volume").and_then([](const json_value* v) { return as_num_flex(*v); }).value_or(0.0);
-    q.previous_close = child(g, "08. previous close").and_then([](const json_value* v) { return as_num_flex(*v); }).value_or(0.0);
-    if (auto d = child(g, "07. latest trading day"); d && (*d)->is_string()) {
-        if (auto ts = epoch_seconds_from_iso((*d)->as_string())) { q.timestamp = *ts; }
+    q.open = child(g, "02. open").and_then([](const json_value& v) { return as_num_flex(v); }).value_or(0.0);
+    q.high = child(g, "03. high").and_then([](const json_value& v) { return as_num_flex(v); }).value_or(0.0);
+    q.low = child(g, "04. low").and_then([](const json_value& v) { return as_num_flex(v); }).value_or(0.0);
+    q.volume = child(g, "06. volume").and_then([](const json_value& v) { return as_num_flex(v); }).value_or(0.0);
+    q.previous_close = child(g, "08. previous close").and_then([](const json_value& v) { return as_num_flex(v); }).value_or(0.0);
+    if (auto d = child(g, "07. latest trading day"); d && d->get().is_string()) {
+        if (auto ts = epoch_seconds_from_iso(d->get().as_string())) { q.timestamp = *ts; }
     }
     return q;
 }
@@ -518,27 +516,27 @@ auto alpha_vantage::parse_time_series_daily(std::string_view json) -> Result<Bar
     if (!doc) { return make_error<BarSeries>(MathError::syntax_error); }
     auto series = child(*doc, "Time Series (Daily)");
     if (!series) { return make_error<BarSeries>(series.error()); }
-    const json_value& s = **series;
+    const json_value& s = *series;
     if (!s.is_object()) { return make_error<BarSeries>(MathError::domain_error); }
     BarSeries out{};
-    if (auto meta = child(*doc, "Meta Data").and_then([](const json_value* v) { return child(*v, "2. Symbol"); });
-        meta && (*meta)->is_string()) {
-        out.symbol = std::string{(*meta)->as_string()};
+    if (auto meta = child(*doc, "Meta Data").and_then([](const json_value& v) { return child(v, "2. Symbol"); });
+        meta && meta->get().is_string()) {
+        out.symbol = std::string{meta->get().as_string()};
     }
     // The date-keyed object: iterate its members, one bar per date.
     const auto& obj = s.as_object();
     out.bars.reserve(obj.size());
     for (const auto& [date, fields] : obj) {
         auto ts = epoch_seconds_from_iso(date);
-        auto o = child(fields, "1. open").and_then([](const json_value* v) { return as_num_flex(*v); });
-        auto h = child(fields, "2. high").and_then([](const json_value* v) { return as_num_flex(*v); });
-        auto l = child(fields, "3. low").and_then([](const json_value* v) { return as_num_flex(*v); });
-        auto c = child(fields, "4. close").and_then([](const json_value* v) { return as_num_flex(*v); });
+        auto o = child(fields, "1. open").and_then([](const json_value& v) { return as_num_flex(v); });
+        auto h = child(fields, "2. high").and_then([](const json_value& v) { return as_num_flex(v); });
+        auto l = child(fields, "3. low").and_then([](const json_value& v) { return as_num_flex(v); });
+        auto c = child(fields, "4. close").and_then([](const json_value& v) { return as_num_flex(v); });
         if (!ts || !o || !h || !l || !c) { return make_error<BarSeries>(MathError::domain_error); }
         Bar b{};
         b.timestamp = *ts;
         b.open = *o; b.high = *h; b.low = *l; b.close = *c;
-        b.volume = child(fields, "5. volume").and_then([](const json_value* v) { return as_num_flex(*v); }).value_or(0.0);
+        b.volume = child(fields, "5. volume").and_then([](const json_value& v) { return as_num_flex(v); }).value_or(0.0);
         out.bars.push_back(b);
     }
     // Alpha Vantage emits newest-first; normalise to chronological (ascending time).
@@ -552,20 +550,20 @@ auto alpaca::parse_latest_quote(std::string_view json) -> Result<Quote> {
     fastjson::parser p{json};
     auto doc = p.parse();
     if (!doc) { return make_error<Quote>(MathError::syntax_error); }
-    auto sym = child(*doc, "symbol").and_then([](const json_value* v) { return as_str(*v); });
+    auto sym = child(*doc, "symbol").and_then([](const json_value& v) { return as_str(v); });
     auto quote = child(*doc, "quote");
     if (!sym || !quote) { return make_error<Quote>(MathError::domain_error); }
-    const json_value& qv = **quote;
-    auto bp = child(qv, "bp").and_then([](const json_value* v) { return as_num(*v); });
-    auto ap = child(qv, "ap").and_then([](const json_value* v) { return as_num(*v); });
+    const json_value& qv = *quote;
+    auto bp = child(qv, "bp").and_then([](const json_value& v) { return as_num(v); });
+    auto ap = child(qv, "ap").and_then([](const json_value& v) { return as_num(v); });
     if (!bp || !ap) { return make_error<Quote>(MathError::domain_error); }
     Quote q{};
     q.symbol = *sym;
     q.bid = *bp;
     q.ask = *ap;
     q.last = q.mid();  // Alpaca's latest-quote has no trade; last := two-sided mid.
-    if (auto t = child(qv, "t"); t && (*t)->is_string()) {
-        if (auto ts = epoch_seconds_from_iso((*t)->as_string())) { q.timestamp = *ts; }
+    if (auto t = child(qv, "t"); t && t->get().is_string()) {
+        if (auto ts = epoch_seconds_from_iso(t->get().as_string())) { q.timestamp = *ts; }
     }
     return q;
 }
@@ -575,23 +573,23 @@ auto alpaca::parse_bars(std::string_view json) -> Result<BarSeries> {
     auto doc = p.parse();
     if (!doc) { return make_error<BarSeries>(MathError::syntax_error); }
     BarSeries out{};
-    if (auto s = child(*doc, "symbol"); s && (*s)->is_string()) { out.symbol = std::string{(*s)->as_string()}; }
+    if (auto s = child(*doc, "symbol"); s && s->get().is_string()) { out.symbol = std::string{s->get().as_string()}; }
     auto bars = child(*doc, "bars");
     if (!bars) { return make_error<BarSeries>(bars.error()); }
-    if (!(*bars)->is_array()) { return make_error<BarSeries>(MathError::domain_error); }
-    out.bars.reserve((*bars)->size());
-    for (std::size_t i = 0; i < (*bars)->size(); ++i) {
-        const json_value& e = (**bars)[i];
-        auto o = child(e, "o").and_then([](const json_value* v) { return as_num(*v); });
-        auto h = child(e, "h").and_then([](const json_value* v) { return as_num(*v); });
-        auto l = child(e, "l").and_then([](const json_value* v) { return as_num(*v); });
-        auto c = child(e, "c").and_then([](const json_value* v) { return as_num(*v); });
+    if (!bars->get().is_array()) { return make_error<BarSeries>(MathError::domain_error); }
+    out.bars.reserve(bars->get().size());
+    for (std::size_t i = 0; i < bars->get().size(); ++i) {
+        const json_value& e = bars->get()[i];
+        auto o = child(e, "o").and_then([](const json_value& v) { return as_num(v); });
+        auto h = child(e, "h").and_then([](const json_value& v) { return as_num(v); });
+        auto l = child(e, "l").and_then([](const json_value& v) { return as_num(v); });
+        auto c = child(e, "c").and_then([](const json_value& v) { return as_num(v); });
         if (!o || !h || !l || !c) { return make_error<BarSeries>(MathError::domain_error); }
         Bar b{};
         b.open = *o; b.high = *h; b.low = *l; b.close = *c;
-        b.volume = child(e, "v").and_then([](const json_value* v) { return as_num(*v); }).value_or(0.0);
-        if (auto t = child(e, "t"); t && (*t)->is_string()) {
-            if (auto ts = epoch_seconds_from_iso((*t)->as_string())) { b.timestamp = *ts; }
+        b.volume = child(e, "v").and_then([](const json_value& v) { return as_num(v); }).value_or(0.0);
+        if (auto t = child(e, "t"); t && t->get().is_string()) {
+            if (auto ts = epoch_seconds_from_iso(t->get().as_string())) { b.timestamp = *ts; }
         }
         out.bars.push_back(b);
     }

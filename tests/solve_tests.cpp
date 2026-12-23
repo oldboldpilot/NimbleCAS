@@ -39,7 +39,7 @@ namespace {
 // into its polynomial to confirm it is genuinely a root.
 [[nodiscard]] auto eval_expr(const Expr& e) -> std::complex<double> {
     const auto& v = e.node().value;
-    if (const auto* c = std::get_if<ConstantNode>(&v)) {
+    if (const auto c = get_ref<ConstantNode>(v)) {
         return std::visit(
             [](const auto& x) -> std::complex<double> {
                 using X = std::decay_t<decltype(x)>;
@@ -49,24 +49,24 @@ namespace {
                     return {static_cast<double>(x), 0.0};
                 }
             },
-            c->value);
+            c->get().value);
     }
-    if (const auto* a = std::get_if<AddNode>(&v)) {
+    if (const auto a = get_ref<AddNode>(v)) {
         std::complex<double> s{0.0, 0.0};
-        for (const Expr& t : a->terms) {
+        for (const Expr& t : a->get().terms) {
             s += eval_expr(t);
         }
         return s;
     }
-    if (const auto* m = std::get_if<MulNode>(&v)) {
+    if (const auto m = get_ref<MulNode>(v)) {
         std::complex<double> s{1.0, 0.0};
-        for (const Expr& f : m->factors) {
+        for (const Expr& f : m->get().factors) {
             s *= eval_expr(f);
         }
         return s;
     }
-    if (const auto* pw = std::get_if<PowerNode>(&v)) {
-        return std::pow(eval_expr(pw->base), eval_expr(pw->exponent));
+    if (const auto pw = get_ref<PowerNode>(v)) {
+        return std::pow(eval_expr(pw->get().base), eval_expr(pw->get().exponent));
     }
     return {std::numeric_limits<double>::quiet_NaN(), 0.0};  // symbol/function: unexpected here
 }

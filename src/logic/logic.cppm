@@ -2222,10 +2222,8 @@ auto flatten_conjunction(const Term& t, std::vector<Term>& out) -> void {
     }
     signed_text.append(s);
     std::int64_t value = 0;
-    const char* const begin = signed_text.data();
-    const char* const end = begin + signed_text.size();
-    const auto res = std::from_chars(begin, end, value);
-    if (res.ec != std::errc{} || res.ptr != end) {
+    const auto res = parse_number(signed_text, value);
+    if (res.ec != std::errc{} || res.length != signed_text.size()) {
         return std::nullopt;
     }
     return value;

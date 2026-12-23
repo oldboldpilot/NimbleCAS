@@ -125,7 +125,8 @@ public:
     }
 
     [[nodiscard]] auto operator*() const noexcept -> const T& { return read(); }
-    [[nodiscard]] auto operator->() const noexcept -> const T* { return ptr_.get(); }
+    // A shared_ptr rather than an address: the language repeats -> on it.
+    [[nodiscard]] auto operator->() const noexcept -> std::shared_ptr<const T> { return ptr_; }
     [[nodiscard]] explicit operator bool() const noexcept { return static_cast<bool>(ptr_); }
     [[nodiscard]] auto use_count() const noexcept -> long { return ptr_.use_count(); }
 
@@ -155,6 +156,37 @@ template <typename T, typename... Ts>
         return std::make_unique<const T>(std::get<T>(v));
     }
     return std::nullopt;
+}
+
+// The same peek without a copy, for reading in place: the alternative when the variant holds
+// a T, otherwise std::nullopt. The reference is valid while v is alive and unchanged, so a
+// temporary is rejected.
+template <typename T, typename... Ts>
+[[nodiscard]] constexpr auto get_ref(const std::variant<Ts...>& v) noexcept
+    -> std::optional<std::reference_wrapper<const T>> {
+    if (std::holds_alternative<T>(v)) {
+        return std::cref(std::get<T>(v));  // cannot throw: the alternative was just checked
+    }
+    return std::nullopt;
+}
+
+template <typename T, typename... Ts>
+auto get_ref(const std::variant<Ts...>&&) = delete;
+
+// The result of parse_number: from_chars' error code and the number of characters it read.
+struct ParsedNumber {
+    std::errc ec{};
+    std::size_t length{0};
+};
+
+// std::from_chars over a string_view. It reports how far it read as a count, so callers hold
+// no address into the text. `format` is an integer base or a std::chars_format.
+template <typename T, typename... Format>
+[[nodiscard]] auto parse_number(std::string_view text, T& out, Format... format) noexcept
+    -> ParsedNumber {
+    const auto first = std::to_address(text.begin());
+    const auto read = std::from_chars(first, std::to_address(text.end()), out, format...);
+    return {read.ec, static_cast<std::size_t>(read.ptr - first)};
 }
 
 }  // namespace nimblecas

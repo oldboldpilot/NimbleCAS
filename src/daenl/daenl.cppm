@@ -217,11 +217,11 @@ inline constexpr bool always_false = false;
     if (!cn) {
         return make_error<Rational>(MathError::not_implemented);
     }
-    if (auto iv = std::get_if<std::int64_t>(&(*cn)->value)) {
+    if (const auto iv = get_ref<std::int64_t>((*cn)->value)) {
         return Rational::from_int(*iv);
     }
-    if (auto pv = std::get_if<std::pair<std::int64_t, std::int64_t>>(&(*cn)->value)) {
-        return Rational::make(pv->first, pv->second);
+    if (const auto pv = get_ref<std::pair<std::int64_t, std::int64_t>>((*cn)->value)) {
+        return Rational::make(pv->get().first, pv->get().second);
     }
     return make_error<Rational>(MathError::not_implemented);  // double leaf: not exact
 }
@@ -234,11 +234,11 @@ inline constexpr bool always_false = false;
     return std::visit(
         [&]<typename T>(const T& n) -> Result<PowerSeries> {
             if constexpr (std::is_same_v<T, ConstantNode>) {
-                if (auto iv = std::get_if<std::int64_t>(&n.value)) {
+                if (const auto iv = get_ref<std::int64_t>(n.value)) {
                     return PowerSeries::constant(Rational::from_int(*iv), order);
                 }
-                if (auto pv = std::get_if<std::pair<std::int64_t, std::int64_t>>(&n.value)) {
-                    auto r = Rational::make(pv->first, pv->second);
+                if (const auto pv = get_ref<std::pair<std::int64_t, std::int64_t>>(n.value)) {
+                    auto r = Rational::make(pv->get().first, pv->get().second);
                     if (!r) {
                         return make_error<PowerSeries>(r.error());
                     }
@@ -296,11 +296,11 @@ inline constexpr bool always_false = false;
                 if (!exp_c) {
                     return make_error<PowerSeries>(MathError::not_implemented);
                 }
-                auto iv = std::get_if<std::int64_t>(&(*exp_c)->value);
+                const auto iv = get_ref<std::int64_t>((*exp_c)->value);
                 if (!iv) {
                     return make_error<PowerSeries>(MathError::not_implemented);
                 }
-                const std::int64_t p = *iv;
+                const std::int64_t p = iv->get();
                 PowerSeries base_series = std::move(*base_v);
                 if (p < 0) {
                     auto inv = base_series.inverse();

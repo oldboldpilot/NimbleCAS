@@ -127,7 +127,7 @@ namespace {
 [[nodiscard]] auto bigint_to_double(const BigInt& x) -> double {
     const std::string s = x.to_string();
     double out = 0.0;
-    std::from_chars(s.data(), s.data() + s.size(), out);
+    static_cast<void>(parse_number(s, out));  // out keeps 0.0 on failure
     return out;
 }
 
