@@ -158,17 +158,17 @@ auto solve(double nu, bool sine, int m, double k2) -> Result<Solution> {
 }
 
 // sn(z) + i cn(z) by the descending Landen transformation (22.20(ii)).
-auto phase(double z, double k2) -> WideComplex {
+auto phase(const WideReal& z, const WideReal& k2) -> WideComplex {
     std::vector<WideReal> ratios;
     WideReal a{1.0};
-    WideReal g = wide_sqrt(wide(1.0) - wide(k2));
+    WideReal g = wide_sqrt(wide(1.0) - k2);
     for (int i = 0; i < 40 && (a - g).exponent() > -500; ++i) {
         const WideReal mean = (a + g).scaled(-1);
         ratios.push_back((a - g).scaled(-1) / mean);
         g = wide_sqrt(a * g);
         a = mean;
     }
-    WideReal phi = (a * wide(z)).scaled(static_cast<std::int64_t>(ratios.size()));
+    WideReal phi = (a * z).scaled(static_cast<std::int64_t>(ratios.size()));
     for (const WideReal& ratio : ratios | std::views::reverse) {
         const WideReal s = ratio * wide_sincos(phi).sin;
         phi = (phi + wide_atan2(s, wide_sqrt(wide(1.0) - s * s))).scaled(-1);
@@ -187,7 +187,7 @@ auto evaluated(const Solution& s, double k2, double z) -> Result<double> {
     if (z == 0.0 && s.kind.sine != s.kind.odd) {
         return 0.0;  // odd
     }
-    const WideComplex turn = phase(z, k2);
+    const WideComplex turn = phase(wide(z), wide(k2));
     const WideComplex step = turn * turn;
     WideComplex power = s.kind.odd ? turn : s.kind.sine ? step : WideComplex{1.0};
     WideReal sum;
@@ -198,6 +198,173 @@ auto evaluated(const Solution& s, double k2, double z) -> Result<double> {
     return WideBall{WideComplex{sum}, -380}.rounded_real();
 }
 auto eigenvalue(const Solution& s) -> Result<double> { return WideBall{WideComplex{s.h}, std::max<std::int64_t>(s.h.exponent(), 0) - 380}.rounded_real(); }
+
+// w and w' at a real point.
+struct Jet {
+    WideBall value;
+    WideBall derivative;
+};
+auto on_the_axis(const Solution& s, double k2, double x) -> Jet {
+    const WideComplex turn = phase(wide(x), wide(k2));  // e^(i phi) with d phi / dz = -dn
+    const WideComplex step = turn * turn;
+    WideComplex power = s.kind.odd ? turn : s.kind.sine ? step : WideComplex{1.0};
+    double j = s.kind.odd ? 1.0 : s.kind.sine ? 2.0 : 0.0;
+    WideReal value;
+    WideReal slope;
+    for (const WideReal& v : s.c) {
+        value += v * (s.kind.sine ? power.im : power.re);
+        slope += v * wide(j) * (s.kind.sine ? -power.re : power.im);
+        power *= step;
+        j += 2.0;
+    }
+    const WideReal dn = wide_sqrt(wide(1.0) - wide(k2) * turn.re * turn.re);
+    constexpr std::int64_t kError = -370;
+    // A value that is 0 by symmetry is exact.
+    const auto ball = [](const WideReal& v) { return v.is_zero() ? WideBall{0.0} : WideBall{WideComplex{v}, kError}; };
+    return {ball(value), ball(slope * dn)};
+}
+
+// sn^2 and its derivative at x + i y, from the functions of x for k and those of y for k' (22.6(iv), 22.8).
+struct Square {
+    WideComplex value;
+    WideComplex derivative;
+};
+auto sn_squared(const WideReal& x, const WideReal& y, const WideReal& k2) -> Square {
+    const WideReal one{1.0};
+    const WideComplex a = phase(x, k2);
+    const WideComplex b = phase(y, one - k2);
+    const WideReal& s = a.re;
+    const WideReal& c = a.im;
+    const WideReal& s1 = b.re;
+    const WideReal& c1 = b.im;
+    const WideReal d = wide_sqrt(one - k2 * s * s);
+    const WideReal d1 = wide_sqrt(one - (one - k2) * s1 * s1);
+    const WideComplex under{c1 * c1 + k2 * s * s * s1 * s1};
+    const WideComplex sn = WideComplex{s * d1, c * d * s1 * c1} / under;
+    const WideComplex cn = WideComplex{c * c1, -(s * d * s1 * d1)} / under;
+    const WideComplex dn = WideComplex{d * c1 * d1, -(k2 * s * c * s1)} / under;
+    return {sn * sn, (sn * cn * dn).scaled(1)};
+}
+
+struct End {
+    WideComplex value;
+    WideComplex slope;
+};
+constexpr std::int64_t kDepth = 230;  // bits of one step: a double, and what the steps may lose
+
+// The two solutions with (w, h w') = (1, 0) and (0, 1) at the start, at the distance h, by the Taylor series of
+// S = sn^2 from S'' = 2 - 4 (1 + k^2) S + 6 k^2 S^2 and of w from w'' = (kappa S - energy) w.
+auto transferred(const Square& at, const WideReal& k2, const WideReal& kappa, const WideReal& energy, const WideComplex& h) -> std::optional<std::array<End, 2>> {
+    constexpr int kMostTerms = 700;
+    const WideComplex h2 = h * h;
+    const WideComplex linear = h2 * WideComplex{(wide(1.0) + k2).scaled(2)};
+    const WideComplex quadratic = h2 * WideComplex{k2 * wide(6.0)};
+    const WideComplex coupling = h2 * WideComplex{kappa};
+    const WideComplex constant = h2 * WideComplex{energy};
+    std::vector<WideComplex> square{at.value, at.derivative * h};
+    std::array<std::vector<WideComplex>, 2> w{{{WideComplex{1.0}, WideComplex{}}, {WideComplex{}, WideComplex{1.0}}}};
+    std::array<End, 2> out{{{WideComplex{1.0}, WideComplex{}}, {WideComplex{1.0}, WideComplex{1.0}}}};
+    const auto convolution = [](const std::vector<WideComplex>& a, const std::vector<WideComplex>& b, int n) {
+        WideComplex sum;
+        for (const auto& [x, y] : std::views::zip(a | std::views::take(n + 1), b | std::views::take(n + 1) | std::views::reverse)) {
+            sum += x * y;
+        }
+        return sum;
+    };
+    std::int64_t largest = 1;
+    int small = 0;
+    for (int n = 0; n < kMostTerms; ++n) {
+        const WideReal under = wide(1.0) / wide((n + 1.0) * (n + 2.0));
+        bool tiny = true;
+        for (auto&& [v, end] : std::views::zip(w, out)) {
+            const WideComplex next = (coupling * convolution(square, v, n) - constant * *std::prev(v.end(), 2)) * WideComplex{under};
+            if (!next.defined()) {
+                return std::nullopt;
+            }
+            v.push_back(next);
+            end.value += next;
+            const WideComplex slope = next * WideComplex{n + 2.0};
+            end.slope += slope;
+            largest = std::max(largest, slope.is_zero() ? largest : slope.exponent());
+            tiny = tiny && (slope.is_zero() || slope.exponent() < largest - kDepth);
+        }
+        small = tiny ? small + 1 : 0;
+        if (small > 5) {
+            return out;
+        }
+        const WideComplex drive = n == 0 ? h2.scaled(1) : WideComplex{};
+        square.push_back((drive - linear * *std::prev(square.end(), 2) + quadratic * convolution(square, square, n)) * WideComplex{under});
+    }
+    return std::nullopt;
+}
+
+// The solution at x + i y, continued from x along the vertical line. The poles of sn^2 are 2 p K + (2 q + 1) i K'.
+auto lifted(const Solution& s, double nu, double k2, std::complex<double> z) -> Result<WideBall> {
+    constexpr int kMostSteps = 40;
+    const auto quarter = [](const WideReal& m1) {
+        WideReal a{1.0};
+        WideReal g = wide_sqrt(m1);
+        for (int i = 0; i < 40 && (a - g).exponent() > -500; ++i) {
+            const WideReal mean = (a + g).scaled(-1);
+            g = wide_sqrt(a * g);
+            a = mean;
+        }
+        return wide_pi().scaled(-1) / a;
+    };
+    const WideReal k_squared = wide(k2);
+    const WideReal x = wide(z.real());
+    const WideReal target = wide(z.imag());
+    const WideReal period = quarter(wide(1.0) - k_squared).scaled(1);
+    const WideReal height = quarter(k_squared);
+    // The distance from the column of poles, whose cuts go outwards from +-i K'.
+    const WideReal aside = (x - (x / period).nearest_integer() * period).abs();
+    if (aside.is_zero() && !(target.abs() < height)) {
+        return make_error<WideBall>(MathError::domain_error);
+    }
+    const WideReal kappa = wide(nu) * (wide(nu) + wide(1.0)) * k_squared;
+    // A step is short enough for the exponential growth of w.
+    const double rate = std::sqrt(std::abs(s.h.to_double()) + std::abs(kappa.to_double())) + 1.0;
+    Jet now = on_the_axis(s, k2, z.real());
+    WideReal y;
+    for (int step = 0; step < kMostSteps; ++step) {
+        const WideReal rest = target - y;
+        if (rest.is_zero()) {
+            return now.value;
+        }
+        const WideReal odd = ((y / height - wide(1.0)).scaled(-1).nearest_integer().scaled(1) + wide(1.0)) * height;
+        const WideReal beside = wide_sqrt((y - odd) * (y - odd) + aside * aside) * WideReal::ratio(1, 3);
+        const WideReal most = wide(40.0 / rate);
+        const WideReal reach = beside < most ? beside : most;
+        const bool last = !(reach < rest.abs());
+        const WideReal length = last ? rest : rest.negative() ? -reach : reach;
+        const WideComplex h{WideReal{}, length};
+        const auto ends = transferred(sn_squared(x, y, k_squared), k_squared, kappa, s.h, h);
+        if (!ends) {
+            return make_error<WideBall>(MathError::not_implemented);
+        }
+        const auto entry = [](const WideComplex& v) { return WideBall{v, std::max<std::int64_t>(v.exponent(), 0) - kDepth + 14}; };
+        const auto& [first, second] = *ends;
+        const WideBall scaled = now.derivative * WideBall{h};
+        now = {now.value * entry(first.value) + scaled * entry(second.value), (now.value * entry(first.slope) + scaled * entry(second.slope)) / WideBall{h}};
+        y = last ? target : y + length;
+    }
+    return make_error<WideBall>(MathError::not_implemented);
+}
+
+auto complex_value(double nu, bool sine, int m, double k2, std::complex<double> z) -> Result<std::complex<double>> {
+    if (!std::isfinite(z.real()) || !std::isfinite(z.imag())) {
+        return make_error<std::complex<double>>(MathError::domain_error);
+    }
+    if (std::abs(z.real()) > 1e15) {
+        return make_error<std::complex<double>>(MathError::not_implemented);
+    }
+    return solve(nu, sine, m, k2).and_then([&](const Solution& s) -> Result<std::complex<double>> {
+        if (z.imag() == 0.0) {
+            return evaluated(s, k2, z.real()).transform([](double v) { return std::complex<double>{v}; });
+        }
+        return lifted(s, nu, k2, z).and_then([](const WideBall& v) { return v.rounded(); });
+    });
+}
 
 struct Place {
     bool sine;
@@ -240,6 +407,12 @@ auto lame_polynomial(LamePolynomial kind, int n, int m, double k2, double z) -> 
 }
 auto lame_polynomial_eigenvalue(LamePolynomial kind, int n, int m, double k2) -> Result<double> {
     return place(kind, n, m).and_then([&](const Place& p) { return p.sine ? lame_b(p.nu, p.m, k2) : lame_a(p.nu, p.m, k2); });
+}
+
+auto complex_lame_ec(double nu, int m, double k2, std::complex<double> z) -> Result<std::complex<double>> { return complex_value(nu, false, m, k2, z); }
+auto complex_lame_es(double nu, int m, double k2, std::complex<double> z) -> Result<std::complex<double>> { return complex_value(nu, true, m, k2, z); }
+auto complex_lame_polynomial(LamePolynomial kind, int n, int m, double k2, std::complex<double> z) -> Result<std::complex<double>> {
+    return place(kind, n, m).and_then([&](const Place& p) { return complex_value(p.nu, p.sine, p.m, k2, z); });
 }
 
 }  // namespace nimblecas
