@@ -7,8 +7,6 @@ cheigen
 compsense
 constants
 control
-csp_compile
-csp_dist
 dae
 daenl
 dde
