@@ -106,7 +106,7 @@ auto narrow(const Grid& a) -> Matrix {
     return *Matrix::from_rows(std::move(rows));
 }
 auto factors_of(const Grid& a) -> Result<std::vector<BigRationalPoly>> {
-    return invariant_factors(narrow(a)).transform([](const std::vector<RationalPoly>& list) {
+    return invariant_factors_int64(narrow(a)).transform([](const std::vector<RationalPoly>& list) {
         std::vector<BigRationalPoly> out;
         for (const auto& f : list) {
             out.push_back(BigRationalPoly::from_ratpoly(f));
@@ -115,7 +115,7 @@ auto factors_of(const Grid& a) -> Result<std::vector<BigRationalPoly>> {
     });
 }
 auto minimal_of(const Grid& a) -> Result<BigRationalPoly> {
-    return minimal_polynomial(narrow(a)).transform(
+    return minimal_polynomial_int64(narrow(a)).transform(
         [](const RationalPoly& p) { return BigRationalPoly::from_ratpoly(p); });
 }
 auto widen(const Matrix& m) -> Grid {
@@ -225,7 +225,7 @@ auto planted(const std::vector<std::vector<std::int64_t>>& steps,
 }
 
 auto any_matrix(const Matrix& m) -> fuzz::Verdict {
-    const auto got = invariant_factors(m);
+    const auto got = invariant_factors_int64(m);
     const auto form = rational_canonical_form(m);
     if (!m.is_square()) {
         return holds(!got && !form && got == std::unexpected(MathError::domain_error), "not square");
@@ -246,7 +246,7 @@ auto any_matrix(const Matrix& m) -> fuzz::Verdict {
     if (!form) {
         return std::format("no canonical form: {}", to_string_view(form.error()));
     }
-    const auto again = invariant_factors(*form);
+    const auto again = invariant_factors_int64(*form);
     return holds(!again || std::ranges::equal(*again, *got,
                                               [](const RationalPoly& x, const RationalPoly& y) {
                                                   return x.is_equal(y);
@@ -276,10 +276,10 @@ auto text(const Result<std::vector<RationalPoly>>& r) -> Result<std::vector<std:
 }
 
 auto factors_text(const Matrix& m) -> Result<std::vector<std::string>> {
-    return text(invariant_factors(m));
+    return text(invariant_factors_int64(m));
 }
 auto minimal_text(const Matrix& m) -> Result<std::string> {
-    return minimal_polynomial(m).transform([](const RationalPoly& p) { return p.to_string(); });
+    return minimal_polynomial_int64(m).transform([](const RationalPoly& p) { return p.to_string(); });
 }
 auto companion_is_right(const RationalPoly& p) -> fuzz::Verdict {
     const auto c = companion_matrix(p);
@@ -300,8 +300,8 @@ auto main() -> int {
     const auto square = fuzz::square_matrices(4, fuzz::small_rationals(5));
     const auto matrices = fuzz::mixed(square, fuzz::Arbitrary<Matrix>::make(), 0.3);
     return fuzz::Suite("fuzz: nimblecas.frobenius", 80)
-        .function("invariant_factors", factors_text, matrices)
-        .function("minimal_polynomial", minimal_text, matrices)
+        .function("invariant_factors_int64", factors_text, matrices)
+        .function("minimal_polynomial_int64", minimal_text, matrices)
         .function("rational_canonical_form",
                   [](const Matrix& m) {
                       return rational_canonical_form(m).transform(

@@ -115,6 +115,7 @@ auto bind_homotopy(Library& library) -> void;
 auto bind_hypercomplex_integers(Library& library) -> void;
 auto bind_hypercomplex_products(Library& library) -> void;
 auto bind_hypergeometric_functions(Library& library) -> void;
+auto bind_hypergraphs(Library& library) -> void;
 auto bind_hyptest(Library& library) -> void;
 auto bind_implicit(Library& library) -> void;
 auto bind_incomplete_gamma(Library& library) -> void;
@@ -373,6 +374,7 @@ auto bind_all(Library& library) -> void {
     bind_hypercomplex_integers(library);
     bind_hypercomplex_products(library);
     bind_hypergeometric_functions(library);
+    bind_hypergraphs(library);
     bind_hyptest(library);
     bind_implicit(library);
     bind_incomplete_gamma(library);

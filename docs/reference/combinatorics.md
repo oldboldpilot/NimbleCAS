@@ -15,6 +15,8 @@ import nimblecas.combinatorics;
 
 Depends on [`core`](core.md) and [`ratpoly`](ratpoly.md).
 
+The suffix `_int64` marks a result that has to fit into 64 bits. Earlier the names had no suffix: `factorial`, `binomial`, `catalan`, `fibonacci`, `stirling_second`, `stirling_first`, `bernoulli`. These names are now the functions without a limit in [`bigcombinatorics`](bigcombinatorics.md), except `stirling_first`: there it is `stirling_first_unsigned` and `bernoulli`: `bernoulli_number` of [`bernoulli_polynomials`](bernoulli_polynomials.md).
+
 ## The overflow contract
 
 Following the rest of the engine, arithmetic is **exact** and
@@ -22,8 +24,8 @@ Following the rest of the engine, arithmetic is **exact** and
 representable range the operation returns `MathError::overflow` rather than
 silently wrapping, and a mathematically undefined argument (e.g. a negative
 factorial) returns `MathError::domain_error`. The integer routines are written
-to keep intermediate magnitudes as small as the exact answer allows — `binomial`
-and `catalan` interleave a division after every multiplication, so the running
+to keep intermediate magnitudes as small as the exact answer allows — `binomial_int64`
+and `catalan_int64` interleave a division after every multiplication, so the running
 value is always an exact integer that never exceeds the final answer, both
 avoiding spurious overflow and keeping every step within `int64` whenever the
 final answer is.
@@ -34,18 +36,18 @@ All return `Result<std::int64_t>`, are exact, and are overflow-checked.
 
 | Function | Signature | Meaning & domain |
 | :--- | :--- | :--- |
-| `factorial` | `auto factorial(std::int64_t n) -> Result<std::int64_t>` | `n!` for `n >= 0`. `domain_error` for `n < 0`; `overflow` for `n > 20` (21! exceeds `INT64_MAX`). |
-| `binomial` | `auto binomial(std::int64_t n, std::int64_t k) -> Result<std::int64_t>` | `C(n, k) = n! / (k!(n-k)!)`. Returns `0` when `k < 0` or `k > n` (the conventional empty count); `domain_error` for `n < 0`; `overflow` past `INT64_MAX`. Multiplicative formula, divide-as-you-go. |
+| `factorial_int64` | `auto factorial_int64(std::int64_t n) -> Result<std::int64_t>` | `n!` for `n >= 0`. `domain_error` for `n < 0`; `overflow` for `n > 20` (21! exceeds `INT64_MAX`). |
+| `binomial_int64` | `auto binomial_int64(std::int64_t n, std::int64_t k) -> Result<std::int64_t>` | `C(n, k) = n! / (k!(n-k)!)`. Returns `0` when `k < 0` or `k > n` (the conventional empty count); `domain_error` for `n < 0`; `overflow` past `INT64_MAX`. Multiplicative formula, divide-as-you-go. |
 | `permutations` | `auto permutations(std::int64_t n, std::int64_t k) -> Result<std::int64_t>` | `P(n, k) = n!/(n-k)!`, the falling factorial `n(n-1)…(n-k+1)`. Returns `0` when `k < 0` or `k > n`; `domain_error` for `n < 0`; `overflow` past `INT64_MAX`. |
-| `catalan` | `auto catalan(std::int64_t n) -> Result<std::int64_t>` | The `n`-th Catalan number `C_n = C(2n, n)/(n+1)`. `domain_error` for `n < 0`; `overflow` once the value exceeds `INT64_MAX` (`n >= 36`). |
-| `fibonacci` | `auto fibonacci(std::int64_t n) -> Result<std::int64_t>` | The `n`-th Fibonacci number (`F_0 = 0`, `F_1 = 1`), iterative. `domain_error` for `n < 0`; `overflow` once the value exceeds `INT64_MAX` (`n >= 93`). |
-| `stirling_second` | `auto stirling_second(std::int64_t n, std::int64_t k) -> Result<std::int64_t>` | Stirling number of the second kind `S(n, k)`: partitions of `n` labelled elements into `k` non-empty unlabelled subsets. Returns `0` when `k > n`; `domain_error` for `n < 0` or `k < 0`; `overflow` past `INT64_MAX`. |
-| `stirling_first` | `auto stirling_first(std::int64_t n, std::int64_t k) -> Result<std::int64_t>` | Unsigned Stirling number of the first kind `c(n, k)`: permutations of `n` elements with exactly `k` disjoint cycles. Returns `0` when `k > n`; `domain_error` for `n < 0` or `k < 0`; `overflow` past `INT64_MAX`. |
+| `catalan_int64` | `auto catalan_int64(std::int64_t n) -> Result<std::int64_t>` | The `n`-th Catalan number `C_n = C(2n, n)/(n+1)`. `domain_error` for `n < 0`; `overflow` once the value exceeds `INT64_MAX` (`n >= 36`). |
+| `fibonacci_int64` | `auto fibonacci_int64(std::int64_t n) -> Result<std::int64_t>` | The `n`-th Fibonacci number (`F_0 = 0`, `F_1 = 1`), iterative. `domain_error` for `n < 0`; `overflow` once the value exceeds `INT64_MAX` (`n >= 93`). |
+| `stirling_second_int64` | `auto stirling_second_int64(std::int64_t n, std::int64_t k) -> Result<std::int64_t>` | Stirling number of the second kind `S(n, k)`: partitions of `n` labelled elements into `k` non-empty unlabelled subsets. Returns `0` when `k > n`; `domain_error` for `n < 0` or `k < 0`; `overflow` past `INT64_MAX`. |
+| `stirling_first_int64` | `auto stirling_first_int64(std::int64_t n, std::int64_t k) -> Result<std::int64_t>` | Unsigned Stirling number of the first kind `c(n, k)`: permutations of `n` elements with exactly `k` disjoint cycles. Returns `0` when `k > n`; `domain_error` for `n < 0` or `k < 0`; `overflow` past `INT64_MAX`. |
 
-## Bernoulli numbers — `bernoulli`
+## Bernoulli numbers — `bernoulli_int64`
 
 ```cpp
-[[nodiscard]] auto bernoulli(std::int64_t n) -> Result<Rational>;
+[[nodiscard]] auto bernoulli_int64(std::int64_t n) -> Result<Rational>;
 ```
 
 The `n`-th Bernoulli number as an exact reduced fraction, computed with the
@@ -84,15 +86,15 @@ large `r` that pushes `k^r` past `INT64_MAX` also surfaces as `overflow`.
 
 | Condition | Error |
 | :--- | :--- |
-| Negative `n` (`factorial`, `binomial`, `permutations`, `catalan`, `fibonacci`, `bernoulli`, `harmonic`, `generalized_harmonic`) | `MathError::domain_error` |
-| Negative `n` or `k` (`stirling_second`, `stirling_first`) | `MathError::domain_error` |
+| Negative `n` (`factorial_int64`, `binomial_int64`, `permutations`, `catalan_int64`, `fibonacci_int64`, `bernoulli_int64`, `harmonic`, `generalized_harmonic`) | `MathError::domain_error` |
+| Negative `n` or `k` (`stirling_second_int64`, `stirling_first_int64`) | `MathError::domain_error` |
 | `r < 1` (`generalized_harmonic`) | `MathError::domain_error` |
 | Exact result exceeds `INT64_MAX` (integer sequences) | `MathError::overflow` |
-| An intermediate `Rational` exceeds `int64` (`bernoulli`, `harmonic`, `generalized_harmonic`) | `MathError::overflow` |
+| An intermediate `Rational` exceeds `int64` (`bernoulli_int64`, `harmonic`, `generalized_harmonic`) | `MathError::overflow` |
 | `k^r` exceeds `INT64_MAX` (`generalized_harmonic`) | `MathError::overflow` |
 
-Out-of-range-but-defined counts are **not** errors: `binomial`, `permutations`,
-`stirling_second`, and `stirling_first` return `0` for `k < 0` or `k > n` (the
+Out-of-range-but-defined counts are **not** errors: `binomial_int64`, `permutations`,
+`stirling_second_int64`, and `stirling_first_int64` return `0` for `k < 0` or `k > n` (the
 conventional empty count).
 
 ## Worked values
@@ -102,28 +104,28 @@ import nimblecas.combinatorics;
 import nimblecas.ratpoly;
 using namespace nimblecas;
 
-factorial(10).value();        // 3628800
-factorial(20).value();        // 2432902008176640000  (largest factorial in int64)
-factorial(21).error();        // MathError::overflow
+factorial_int64(10).value();        // 3628800
+factorial_int64(20).value();        // 2432902008176640000  (largest factorial in int64)
+factorial_int64(21).error();        // MathError::overflow
 
-binomial(52, 5).value();      // 2598960  (poker hands)
-binomial(6, 3).value();       // 20
-binomial(5, 7).value();       // 0        (k > n)
+binomial_int64(52, 5).value();      // 2598960  (poker hands)
+binomial_int64(6, 3).value();       // 20
+binomial_int64(5, 7).value();       // 0        (k > n)
 
 permutations(5, 3).value();   // 60
-catalan(0..5);                // 1, 1, 2, 5, 14, 42
-fibonacci(92).value();        // 7540113804746346429  (largest Fibonacci in int64)
+catalan_int64(0..5);                // 1, 1, 2, 5, 14, 42
+fibonacci_int64(92).value();        // 7540113804746346429  (largest Fibonacci in int64)
 
-stirling_second(4, 2).value();// 7
-stirling_first(4, 2).value(); // 11
+stirling_second_int64(4, 2).value();// 7
+stirling_first_int64(4, 2).value(); // 11
 
-bernoulli(0).value();         // 1
-bernoulli(1).value();         // -1/2   (first convention)
-bernoulli(2).value();         // 1/6
-bernoulli(3).value();         // 0      (odd B_{2k+1} = 0)
-bernoulli(4).value();         // -1/30
-bernoulli(6).value();         // 1/42
-bernoulli(10).value();        // 5/66
+bernoulli_int64(0).value();         // 1
+bernoulli_int64(1).value();         // -1/2   (first convention)
+bernoulli_int64(2).value();         // 1/6
+bernoulli_int64(3).value();         // 0      (odd B_{2k+1} = 0)
+bernoulli_int64(4).value();         // -1/30
+bernoulli_int64(6).value();         // 1/42
+bernoulli_int64(10).value();        // 5/66
 
 harmonic(4).value();                  // 25/12  (1 + 1/2 + 1/3 + 1/4)
 harmonic(0).value();                  // 0      (empty sum)

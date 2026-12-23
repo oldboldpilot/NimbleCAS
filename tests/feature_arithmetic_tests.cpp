@@ -42,10 +42,7 @@ using nimblecas::Matrix;
 using nimblecas::Rational;
 using nimblecas::Rational128;
 
-// bigcombinatorics (BigInt-valued integer sequences). NOTE: `catalan` is deliberately NOT
-// imported by name here — nimblecas.bigcombinatorics and nimblecas.constants both export a
-// `catalan(std::int64_t)`, so an unqualified call would be ambiguous. The Catalan NUMBER is
-// obtained below via binomial(2n,n)/(n+1) instead, keeping both modules importable.
+// bigcombinatorics (BigInt-valued integer sequences).
 using nimblecas::bell;
 using nimblecas::binomial;
 using nimblecas::double_factorial;

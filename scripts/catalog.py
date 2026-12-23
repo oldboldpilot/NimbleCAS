@@ -219,10 +219,6 @@ def files():
     }
 
 
-# Declared by two modules before the check below existed (BL-032).
-DUPLICATES = {"factorial", "binomial", "catalan", "fibonacci", "stirling_second"}
-
-
 def duplicates():
     """Functions of namespace nimblecas that two modules declare with the same parameters, and types
     that two modules define. A program that links both does not build, or its linker takes the
@@ -244,7 +240,7 @@ def duplicates():
     return [
         f"{name}{'' if types is None else f'({types})'} is declared by {' and '.join(sorted(found))}"
         for (name, types), found in sorted(owners.items(), key=str)
-        if len(found) > 1 and name not in DUPLICATES
+        if len(found) > 1
     ]
 
 
@@ -269,7 +265,7 @@ def features(asked):
     found = False
     for head, *groups in records:
         module, area, tested, limited = head.split("\t")
-        if asked not in (module, area.lower()):
+        if asked != (module if asked in known else area.lower()):
             continue
         found = True
         _, page, summary = known[module][0].split("\t")

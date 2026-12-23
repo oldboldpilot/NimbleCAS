@@ -39,7 +39,7 @@ export namespace nimblecas {
 // constant yields an empty list (no non-unit factors). An input whose factorization would
 // exceed the internal divisor-tuple budget returns MathError::not_implemented; an int64
 // overflow in the exact arithmetic returns MathError::overflow.
-[[nodiscard]] auto factor_over_Q(const RationalPoly& p)
+[[nodiscard]] auto factor_over_Q_int64(const RationalPoly& p)
     -> Result<std::vector<std::pair<RationalPoly, std::int64_t>>>;
 
 }  // namespace nimblecas

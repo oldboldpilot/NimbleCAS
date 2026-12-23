@@ -620,7 +620,7 @@ auto listing(TestContext& t) -> void {
 // Pairs whose documentation says that they compute the same, in other ways or for other sizes.
 auto known_twins(TestContext& t) -> void {
     using Pair = std::pair<std::string_view, std::string_view>;
-    for (const auto& [a, b] : {Pair{"bigcombinatorics.binomial", "combinatorics.binomial"},
+    for (const auto& [a, b] : {Pair{"bigcombinatorics.binomial", "combinatorics.binomial_int64"},
                                Pair{"homology.determinant", "matrix.Matrix::determinant"},
                                Pair{"bigmatrix.BigMatrix::determinant", "matrix.Matrix::determinant"},
                                Pair{"analytics.mean", "stats.mean"},

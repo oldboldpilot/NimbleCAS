@@ -1060,7 +1060,7 @@ namespace {
 
 // The irreducible factor of p with exactly one root in the region; empty when none was found.
 [[nodiscard]] auto factor_with_root(const RationalPoly& p, const RootInterval& region) -> std::optional<RationalPoly> {
-    return factor_over_Q(p).transform([&](const auto& factors) -> std::optional<RationalPoly> {
+    return factor_over_Q_int64(p).transform([&](const auto& factors) -> std::optional<RationalPoly> {
         for (const auto& [f, mult] : factors) {
             if (count_real_roots(BigRationalPoly::from_ratpoly(f), region.lo, region.hi) == std::size_t{1}) {
                 return f;

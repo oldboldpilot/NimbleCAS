@@ -38,7 +38,7 @@ import nimblecas.control;
 import nimblecas.analysis;
 import nimblecas.testing;
 
-using nimblecas::characteristic_polynomial;
+using nimblecas::characteristic_polynomial_int64;
 using nimblecas::conjugate_gradient;
 using nimblecas::conjugate_gradient_steps;
 using nimblecas::hessenberg_form;
@@ -51,7 +51,7 @@ using nimblecas::ldlt_decompose;
 using nimblecas::lie_bracket;
 using nimblecas::Matrix;
 using nimblecas::Rational;
-using nimblecas::rational_eigenvalues;
+using nimblecas::rational_eigenvalues_int64;
 using nimblecas::structure_constants;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
@@ -306,10 +306,10 @@ auto main() -> int {
                   // spectrum() must reproduce eigen's rational eigenvalues exactly.
                   auto diag_a = mat({{2, 0}, {0, 3}});  // rational spectrum {2, 3}
                   const auto spec = nimblecas::spectrum(diag_a).value();
-                  const auto eig = rational_eigenvalues(diag_a).value();
+                  const auto eig = rational_eigenvalues_int64(diag_a).value();
                   t.expect(spec.fully_extracted, "spectrum of a rational matrix is fully extracted");
                   t.expect(spec.rational_count == 2, "two rational eigenvalues counted");
-                  t.expect(spec.rational_values == eig, "semigroup spectrum == eigen rational_eigenvalues");
+                  t.expect(spec.rational_values == eig, "semigroup spectrum == eigen rational_eigenvalues_int64");
 
                   // Nilpotent generator: T(0) = I and T(s+t) = T(s) T(t) hold EXACTLY.
                   auto n = mat({{0, 1, 0}, {0, 0, 1}, {0, 0, 0}});  // nilpotency index 3
@@ -337,14 +337,14 @@ auto main() -> int {
 
                   // Similarity invariant: identical characteristic polynomial (hence identical
                   // eigenvalues, determinant and trace), computed via eigen's Faddeev-LeVerrier.
-                  const auto pa = characteristic_polynomial(a).value();
-                  const auto ph = characteristic_polynomial(h).value();
+                  const auto pa = characteristic_polynomial_int64(a).value();
+                  const auto ph = characteristic_polynomial_int64(h).value();
                   t.expect(pa.is_equal(ph), "char poly of H == char poly of A (similarity invariant)");
                   t.expect(a.determinant().value() == h.determinant().value(),
                            "det(H) == det(A) (similarity invariant)");
                   t.expect(a.trace().value() == h.trace().value(),
                            "trace(H) == trace(A) (similarity invariant)");
-                  t.expect(rational_eigenvalues(a).value() == rational_eigenvalues(h).value(),
+                  t.expect(rational_eigenvalues_int64(a).value() == rational_eigenvalues_int64(h).value(),
                            "rational eigenvalues of H match those of A");
               })
         .run();

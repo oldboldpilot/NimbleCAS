@@ -33,6 +33,9 @@ import nimblecas.bigfrobenius;
 Depends on [`core`](core.md), `bigrational`, [`bigratpoly`](bigratpoly.md),
 and [`bigmatrix`](bigmatrix.md).
 
+The versions with results in 64 bits are in [`frobenius`](frobenius.md), with the suffix `_int64`. They had the same names
+as the functions here until 2026-12-23.
+
 ## The honesty boundary
 
 - **A non-square matrix is a `domain_error`.**

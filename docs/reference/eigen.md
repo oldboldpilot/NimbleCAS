@@ -16,7 +16,7 @@ determinant), the eigenvalues via the rational-root theorem in
 [`roots`](roots.md), and the eigenvectors via exact `Rational` row reduction
 (RREF).
 
-The **honest boundary** is scope, not precision. `rational_eigenvalues` returns
+The **honest boundary** is scope, not precision. `rational_eigenvalues_int64` returns
 **only the rational slice** of the spectrum: irrational eigenvalues (e.g. the
 `±√2` of `[[0,2],[1,0]]`) and complex eigenvalues (e.g. the `±i` of a rotation)
 are deliberately **not** returned, because representing them exactly needs
@@ -35,6 +35,8 @@ import nimblecas.eigen;
 Depends on [`core`](core.md), [`ratpoly`](ratpoly.md), [`matrix`](matrix.md),
 [`roots`](roots.md), and [`bigeigen`](bigeigen.md).
 
+The suffix `_int64` marks a result that has to fit into 64 bits. Earlier the names had no suffix: `characteristic_polynomial`, `rational_eigenvalues`. These names are now the functions without a limit in [`bigeigen`](bigeigen.md).
+
 ## Free functions
 
 All three entry points are free functions in `namespace nimblecas`, each
@@ -43,13 +45,13 @@ reject a non-square one with `MathError::domain_error`.
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
-| `characteristic_polynomial` | `auto characteristic_polynomial(const Matrix& a) -> Result<RationalPoly>` | The monic polynomial `p(λ) = det(λI − A)` of degree `n`, computed by the Faddeev–LeVerrier recurrence over `Rational`. Coefficients are ascending: `coefficient(i)` is the coefficient of `λ^i`, with `coefficient(n) == 1` (monic). The `0×0` matrix yields the constant polynomial `1` (empty-product convention). Propagates any overflow from the underlying matrix arithmetic. |
-| `rational_eigenvalues` | `auto rational_eigenvalues(const Matrix& a) -> Result<std::vector<std::pair<Rational, std::int64_t>>>` | The **rational** eigenvalues of `A`: the rational roots of the characteristic polynomial, each paired with its algebraic multiplicity `(root, multiplicity)`. Irrational and complex eigenvalues are **not** included (out of scope). Roots come back in no particular order. |
+| `characteristic_polynomial_int64` | `auto characteristic_polynomial_int64(const Matrix& a) -> Result<RationalPoly>` | The monic polynomial `p(λ) = det(λI − A)` of degree `n`, computed by the Faddeev–LeVerrier recurrence over `Rational`. Coefficients are ascending: `coefficient(i)` is the coefficient of `λ^i`, with `coefficient(n) == 1` (monic). The `0×0` matrix yields the constant polynomial `1` (empty-product convention). Propagates any overflow from the underlying matrix arithmetic. |
+| `rational_eigenvalues_int64` | `auto rational_eigenvalues_int64(const Matrix& a) -> Result<std::vector<std::pair<Rational, std::int64_t>>>` | The **rational** eigenvalues of `A`: the rational roots of the characteristic polynomial, each paired with its algebraic multiplicity `(root, multiplicity)`. Irrational and complex eigenvalues are **not** included (out of scope). Roots come back in no particular order. |
 | `eigenvectors_for` | `auto eigenvectors_for(const Matrix& a, const Rational& eigenvalue) -> Result<std::vector<std::vector<Rational>>>` | A basis for the eigenspace of `eigenvalue`: a basis for the null space (kernel) of `(A − eigenvalue·I)`, obtained by exact `Rational` RREF. One basis vector per free column; each inner vector has length `n`. If `eigenvalue` is **not** an eigenvalue (trivial kernel) the result is **empty**, not an error. |
 
 ### Notes on the contract
 
-- **Ascending coefficient convention.** `characteristic_polynomial` returns a
+- **Ascending coefficient convention.** `characteristic_polynomial_int64` returns a
   monic polynomial with `coefficient(i)` the coefficient of `λ^i`. For a 2×2 the
   familiar identities hold: `coefficient(1) == −trace(A)` and
   `coefficient(0) == det(A)`.
@@ -63,14 +65,14 @@ reject a non-square one with `MathError::domain_error`.
   to succeed.** It simply computes `ker(A − λI)` for whatever `Rational` λ you
   pass. If λ is not an eigenvalue, the kernel is trivial and you get an empty
   basis — that empty vector is the honest "λ is not in the spectrum" signal.
-- **Empty matrix.** For `n == 0`, `characteristic_polynomial` returns the
+- **Empty matrix.** For `n == 0`, `characteristic_polynomial_int64` returns the
   constant `1` and `eigenvectors_for` returns an empty basis.
 
 ## The work budget
 
 The bounds are those of [`bigeigen`](bigeigen.md). A square matrix of order above
 `kMaxBigEigenSize` (`24`) is `MathError::not_implemented` in all three functions.
-`characteristic_polynomial` and `rational_eigenvalues` also refuse a matrix whose
+`characteristic_polynomial_int64` and `rational_eigenvalues_int64` also refuse a matrix whose
 entries take more than `kMaxBigEigenBits` (`4000`) bits in total.
 
 ## Error model
@@ -79,14 +81,14 @@ entries take more than `kMaxBigEigenBits` (`4000`) bits in total.
 | :--- | :--- |
 | `a` is not square (any of the three functions) | `MathError::domain_error` |
 | Order above `kMaxBigEigenSize` (`24`) | `MathError::not_implemented` |
-| `characteristic_polynomial` / `rational_eigenvalues`: entry bits above `kMaxBigEigenBits` (`4000`) | `MathError::not_implemented` |
+| `characteristic_polynomial_int64` / `rational_eigenvalues_int64`: entry bits above `kMaxBigEigenBits` (`4000`) | `MathError::not_implemented` |
 | A coefficient, eigenvalue, or eigenvector entry does not fit an `int64` rational | `MathError::overflow` |
 | Any other error raised by the underlying `Matrix` / `RationalPoly` / `roots` arithmetic | propagated unchanged |
 
-`rational_eigenvalues` runs `characteristic_polynomial` first and forwards its
+`rational_eigenvalues_int64` runs `characteristic_polynomial_int64` first and forwards its
 `domain_error` (non-square) or `overflow` unchanged. Because the characteristic
 polynomial is always monic — hence never the zero polynomial —
-`rational_eigenvalues` never triggers the `domain_error` that
+`rational_eigenvalues_int64` never triggers the `domain_error` that
 [`rational_roots`](roots.md) raises for the zero polynomial. A matrix with **no**
 rational eigenvalues (e.g. one whose eigenvalues are all irrational or complex)
 is **not** an error: it returns an **empty** vector.
@@ -105,14 +107,14 @@ auto r = [](std::int64_t v) { return Rational::from_int(v); };
 // diag(2, 3): p(λ) = (λ − 2)(λ − 3) = λ² − 5λ + 6, monic.
 const auto a = Matrix::from_rows({{r(2), r(0)}, {r(0), r(3)}}).value();
 
-const auto p = characteristic_polynomial(a).value();
+const auto p = characteristic_polynomial_int64(a).value();
 p.degree();          // 2
 p.coefficient(0);    // 6   (= det A)
 p.coefficient(1);    // −5  (= −trace A)
 p.coefficient(2);    // 1   (monic leading term)
 
 // Rational eigenvalues: {2, 3}, each with algebraic multiplicity 1.
-const auto evs = rational_eigenvalues(a).value();
+const auto evs = rational_eigenvalues_int64(a).value();
 // evs contains (2, 1) and (3, 1) in some order.
 
 // Eigenspace of 2 is the x-axis; a null-space basis vector is unique only up to
@@ -128,7 +130,7 @@ eigenvectors_for(a, r(4)).value().empty();   // true
 
 // A Jordan block: algebraic multiplicity 2, but a 1-dimensional eigenspace.
 const auto j = Matrix::from_rows({{r(2), r(1)}, {r(0), r(2)}}).value();
-const auto jev = rational_eigenvalues(j).value();
+const auto jev = rational_eigenvalues_int64(j).value();
 jev.size();          // 1   — single distinct eigenvalue
 jev[0].first == r(2);        // true
 jev[0].second;               // 2   (algebraic multiplicity)
@@ -143,8 +145,8 @@ eigenvectors_for(d, r(5)).value().size();   // 2 (eigenvalue 5 is 2-dimensional)
 // Non-square input is a domain error for the whole module.
 const auto wide = Matrix::from_rows({{r(1), r(2), r(3)},
                                      {r(4), r(5), r(6)}}).value();
-characteristic_polynomial(wide).error();    // MathError::domain_error
-rational_eigenvalues(wide).error();          // MathError::domain_error
+characteristic_polynomial_int64(wide).error();    // MathError::domain_error
+rational_eigenvalues_int64(wide).error();          // MathError::domain_error
 ```
 
 ## See also
