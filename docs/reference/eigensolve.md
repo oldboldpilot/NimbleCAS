@@ -47,6 +47,8 @@ over the rationals, [`krylov`](krylov.md).
 | `EigenSpectrum` | `pairs` (the preferred eigenvalue first), `iterations`, and `complete` (true only when an inertia count shows that none is missing). |
 | `Schur` | `q` (unitary) and `t` (upper triangular), with A = Q T Q^*. |
 | `Svd` | `u` (m by r), `values` (descending) and `v` (n by r), with r = min(m, n). |
+| `JacobiLimits` | `tolerance` (0.0; a pair of columns is taken as orthogonal when its cosine is at most this, and never below 4 epsilon) and `max_sweeps` (80). |
+| `RealSvd` | `u` (rows by r, row-major), `values` (descending) and `v` (cols by r, row-major), with r = min(rows, cols). |
 | `ConditionedSolution` | `x` and `amplification`: about the largest relative change of x for a relative change of size 1 in every entry of A and b. Times 1e-16, it is the relative error of x. Near 1, A is singular to rounding. |
 | `Reorthogonalization` | `full` (against the whole basis, with a thick restart) or `selective` (against converged Ritz vectors only, with no restart). |
 | `Preconditioner` | A function r to K r, an approximate inverse of A - shift B. |
@@ -75,7 +77,8 @@ over the rationals, [`krylov`](krylov.md).
 | `jacobi_eigen(a)` | All eigenpairs of a Hermitian matrix by cyclic Jacobi rotations, ascending, with orthonormal eigenvectors. Domain error if `a` is not Hermitian to rounding. |
 | `schur_decomposition(a)` | The `Schur` form, by Hessenberg reduction and shifted QR. |
 | `general_eigen(a)` | All eigenpairs of a square matrix, largest modulus first. For a defective or nearly defective matrix, the residual can be small while the value is not accurate. |
-| `jacobi_svd(a)` | The `Svd` by one-sided Jacobi. The relative error of each singular value is about 1e-16 times the condition number of A, with its columns (rows, if m < n) scaled to length 1. A singular value below 1e-290 of the largest has no such accuracy. |
+| `jacobi_svd(a, limits)` | The `Svd` by one-sided Jacobi. The relative error of each singular value is about 1e-16 times the condition number of A, with its columns (rows, if m < n) scaled to length 1. A singular value below 1e-290 of the largest has no such accuracy. |
+| `real_jacobi_svd(rows, cols, a, limits)` | The same for a real matrix in real arithmetic, `a` rows by cols row-major, of any size and any finite magnitude. Returns a `RealSvd`. |
 
 ### Symmetric tridiagonal matrices
 
@@ -138,8 +141,8 @@ These take a `diagonal` of n entries and an `off` of n - 1 entries.
 
 | Error | When |
 | :--- | :--- |
-| `domain_error` | Sizes that do not match; size 0; k outside 1 to the size; NaN or infinity in the input or from an operator; a tolerance outside (0, 1); a capability that is needed and not given (`solve`, `mass_solve`); an operator declared Hermitian that fails a test on random vectors; `jacobi_eigen` of a matrix that is not Hermitian; `lobpcg` for another target. |
-| `not_converged` | The tolerance was not met within the iteration limit (nothing is returned in its place); `power_iteration` with two eigenvalues of equal modulus; a count or contour that does not finish within its limits. |
+| `domain_error` | `jacobi_svd` with a negative tolerance or with min(rows, cols) above 2000; `real_jacobi_svd` with a wrong length, an empty matrix, an entry that is not finite, or a negative tolerance. The other functions: sizes that do not match; size 0; k outside 1 to the size; NaN or infinity in the input or from an operator; a tolerance outside (0, 1); a capability that is needed and not given (`solve`, `mass_solve`); an operator declared Hermitian that fails a test on random vectors; `jacobi_eigen` of a matrix that is not Hermitian; `lobpcg` for another target. |
+| `not_converged` | The tolerance was not met within the iteration limit (nothing is returned in its place); `jacobi_svd` and `real_jacobi_svd` after `max_sweeps` sweeps; `power_iteration` with two eigenvalues of equal modulus; a count or contour that does not finish within its limits. |
 | `undefined_value` | `inertia_below` at a shift within rounding of an eigenvalue. |
 | `not_implemented` | Jacobi-Davidson for a non-Hermitian pencil; contour problems too large for the block Hankel matrices. |
 | `overflow` | Entries too large for the dense kernels; `jacobi_svd` with |A| above 1e150. |

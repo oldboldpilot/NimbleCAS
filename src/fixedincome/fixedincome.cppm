@@ -35,7 +35,7 @@
 // finance::bond_price bit-for-bit on a 30/360 basis. For actual/actual and actual/365 it is the
 // consistent "true-yield" convention rather than Excel's actual/actual-in-period street count,
 // and will diverge from Excel's ODDFPRICE/ODDLPRICE in the low-order digits (same class of
-// divergence finance already documents for DayCount::actual_actual).
+// divergence finance already documents for DayCount::actual_actual_isda).
 
 module;
 #include <cassert>
@@ -276,6 +276,24 @@ inline constexpr int kMaxCoupons = 4000;
     return Date::of(ny, nm + 1, clamped).value_or(Date{d.serial});
 }
 
+[[nodiscard]] auto on_calendar(std::initializer_list<Date> dates) -> bool {
+    const auto first = Date::of(1, 1, 1);
+    const auto last = Date::of(9999, 12, 31);
+    return first && last && std::ranges::all_of(dates, [&](const Date& d) {
+        return d.serial >= first->serial && d.serial <= last->serial;
+    });
+}
+
+[[nodiscard]] auto all_finite(std::initializer_list<double> values) -> bool {
+    return std::ranges::all_of(values, [](double v) { return std::isfinite(v); });
+}
+
+[[nodiscard]] auto finite_result(double value) -> Result<double> {
+    if (std::isnan(value)) { return make_error<double>(MathError::domain_error); }
+    if (std::isinf(value)) { return make_error<double>(MathError::overflow); }
+    return value;
+}
+
 [[nodiscard]] auto valid_frequency(int f) -> bool { return f == 1 || f == 2 || f == 4; }
 [[nodiscard]] auto step_months(int frequency) -> int { return 12 / frequency; }
 
@@ -435,15 +453,18 @@ template <typename F>
 [[nodiscard]] auto bracket_and_solve(F&& f, double guess) -> Result<double> {
     const double f0 = f(guess);
     if (!std::isfinite(f0)) { return make_error<double>(MathError::domain_error); }
-    if (std::abs(f0) < 1e-12) { return guess; }
+    if (f0 == 0.0) { return guess; }
     for (int i = 0; i < 128; ++i) {
         const double stepv = 1e-4 * std::exp2(static_cast<double>(i) * 0.5);
         const double lo = std::max(guess - stepv, -0.999999999);
         const double hi = guess + stepv;
         const double flo = f(lo);
+        if (std::isfinite(flo) && (flo > 0.0) != (f0 > 0.0)) {
+            return brent(f, lo, guess, 1e-15, 200);
+        }
         const double fhi = f(hi);
-        if (std::isfinite(flo) && std::isfinite(fhi) && (flo > 0.0) != (fhi > 0.0)) {
-            return brent(f, lo, hi, 1e-12, 200);
+        if (std::isfinite(fhi) && (fhi > 0.0) != (f0 > 0.0)) {
+            return brent(f, guess, hi, 1e-15, 200);
         }
     }
     return make_error<double>(MathError::not_converged);
@@ -487,7 +508,7 @@ auto dv01(const Date& settlement, const Date& maturity, double coupon_rate, doub
                                     frequency, basis);
     if (!p_dn) { return p_dn; }
     // Central ±½bp reprice spans exactly 1bp, so -(dP/dy)*1e-4 == P(y-½bp) - P(y+½bp).
-    return *p_dn - *p_up;
+    return finite_result(*p_dn - *p_up);
 }
 
 auto pv01(const Date& settlement, const Date& maturity, double coupon_rate, double yield,
@@ -498,7 +519,7 @@ auto pv01(const Date& settlement, const Date& maturity, double coupon_rate, doub
     auto p1 = finance::bond_price(settlement, maturity, coupon_rate, yield + 1e-4, redemption,
                                   frequency, basis);
     if (!p1) { return p1; }
-    return *p0 - *p1;  // one-sided price value of +1bp
+    return finite_result(*p0 - *p1);  // one-sided price value of +1bp
 }
 
 auto duration_from_price(const Date& settlement, const Date& maturity, double coupon_rate,
@@ -515,11 +536,14 @@ auto duration_from_price(const Date& settlement, const Date& maturity, double co
     auto p_dn = finance::bond_price(settlement, maturity, coupon_rate, yield - dy, redemption,
                                     frequency, basis);
     if (!p_dn) { return p_dn; }
-    return (*p_dn - *p_up) / (2.0 * *p0 * dy);  // effective duration in years
+    return finite_result((*p_dn - *p_up) / (2.0 * *p0 * dy));  // effective duration, years
 }
 
 auto effective_duration(std::span<const double> times, std::span<const double> amounts,
                         const std::function<double(double)>& df, double bump) -> Result<double> {
+    if (!df) {
+        return make_error<double>(MathError::domain_error);
+    }
     if (times.size() != amounts.size() || times.empty() ||
         static_cast<std::int64_t>(times.size()) > kMaxPeriods || !(bump > 0.0)) {
         return make_error<double>(MathError::domain_error);
@@ -543,6 +567,9 @@ auto effective_duration(std::span<const double> times, std::span<const double> a
 auto key_rate_durations(std::span<const double> times, std::span<const double> amounts,
                         const std::function<double(double)>& df, std::span<const double> key_tenors,
                         double bump) -> Result<std::vector<double>> {
+    if (!df) {
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
     if (times.size() != amounts.size() || times.empty() || key_tenors.empty() ||
         static_cast<std::int64_t>(times.size()) > kMaxPeriods ||
         static_cast<std::int64_t>(key_tenors.size()) > kMaxPeriods || !(bump > 0.0)) {
@@ -584,6 +611,9 @@ auto key_rate_durations(std::span<const double> times, std::span<const double> a
 
 auto cfdates(const Date& settlement, const Date& maturity, int frequency)
     -> Result<std::vector<Date>> {
+    if (!on_calendar({settlement, maturity})) {
+        return make_error<std::vector<Date>>(MathError::domain_error);
+    }
     if (!valid_frequency(frequency) || maturity.serial <= settlement.serial) {
         return make_error<std::vector<Date>>(MathError::domain_error);
     }
@@ -593,6 +623,10 @@ auto cfdates(const Date& settlement, const Date& maturity, int frequency)
 auto cfamounts(const Date& settlement, const Date& maturity, double coupon_rate, int frequency,
                DayCount basis, double face, double redemption, std::optional<Date> issue)
     -> Result<DatedCashflows> {
+    if (!on_calendar({settlement, maturity, issue.value_or(settlement)}) ||
+        !all_finite({coupon_rate, face, redemption})) {
+        return make_error<DatedCashflows>(MathError::domain_error);
+    }
     if (!valid_frequency(frequency) || maturity.serial <= settlement.serial || face < 0.0) {
         return make_error<DatedCashflows>(MathError::domain_error);
     }
@@ -619,12 +653,18 @@ auto cfamounts(const Date& settlement, const Date& maturity, double coupon_rate,
         out.amounts.front() = face * coupon_rate * *frac;
     }
     out.amounts.back() += redeem;
+    if (!std::ranges::all_of(out.amounts, [](double v) { return std::isfinite(v); })) {
+        return make_error<DatedCashflows>(MathError::overflow);
+    }
     return out;
 }
 
 // --- C. Coupon-date functions -----------------------------------------------
 
 auto coup_pcd(const Date& settlement, const Date& maturity, int frequency) -> Result<Date> {
+    if (!on_calendar({settlement, maturity})) {
+        return make_error<Date>(MathError::domain_error);
+    }
     if (!valid_frequency(frequency) || maturity.serial <= settlement.serial) {
         return make_error<Date>(MathError::domain_error);
     }
@@ -634,6 +674,9 @@ auto coup_pcd(const Date& settlement, const Date& maturity, int frequency) -> Re
 }
 
 auto coup_ncd(const Date& settlement, const Date& maturity, int frequency) -> Result<Date> {
+    if (!on_calendar({settlement, maturity})) {
+        return make_error<Date>(MathError::domain_error);
+    }
     if (!valid_frequency(frequency) || maturity.serial <= settlement.serial) {
         return make_error<Date>(MathError::domain_error);
     }
@@ -645,6 +688,9 @@ auto coup_ncd(const Date& settlement, const Date& maturity, int frequency) -> Re
 
 auto coup_days_bs(const Date& settlement, const Date& maturity, int frequency, DayCount basis)
     -> Result<std::int64_t> {
+    if (!on_calendar({settlement, maturity})) {
+        return make_error<std::int64_t>(MathError::domain_error);
+    }
     auto pcd = coup_pcd(settlement, maturity, frequency);
     if (!pcd) { return make_error<std::int64_t>(pcd.error()); }
     return period_days_bs(*pcd, settlement, basis);
@@ -652,6 +698,9 @@ auto coup_days_bs(const Date& settlement, const Date& maturity, int frequency, D
 
 auto coup_days_nc(const Date& settlement, const Date& maturity, int frequency, DayCount basis)
     -> Result<std::int64_t> {
+    if (!on_calendar({settlement, maturity})) {
+        return make_error<std::int64_t>(MathError::domain_error);
+    }
     auto ncd = coup_ncd(settlement, maturity, frequency);
     if (!ncd) { return make_error<std::int64_t>(ncd.error()); }
     return period_days_nc(settlement, *ncd, basis);
@@ -659,6 +708,9 @@ auto coup_days_nc(const Date& settlement, const Date& maturity, int frequency, D
 
 auto coup_days(const Date& settlement, const Date& maturity, int frequency, DayCount basis)
     -> Result<std::int64_t> {
+    if (!on_calendar({settlement, maturity})) {
+        return make_error<std::int64_t>(MathError::domain_error);
+    }
     if (!valid_frequency(frequency) || maturity.serial <= settlement.serial) {
         return make_error<std::int64_t>(MathError::domain_error);
     }
@@ -677,6 +729,10 @@ auto coup_days(const Date& settlement, const Date& maturity, int frequency, DayC
 auto odd_first_price(const Date& settlement, const Date& maturity, const Date& issue,
                      const Date& first_coupon, double coupon_rate, double yield, double redemption,
                      int frequency, DayCount basis) -> Result<double> {
+    if (!on_calendar({settlement, maturity, issue, first_coupon}) ||
+        !all_finite({coupon_rate, yield, redemption})) {
+        return make_error<double>(MathError::domain_error);
+    }
     if (!valid_frequency(frequency) || maturity.serial <= settlement.serial ||
         first_coupon.serial <= issue.serial || maturity.serial < first_coupon.serial ||
         settlement.serial < issue.serial) {
@@ -719,12 +775,15 @@ auto odd_first_price(const Date& settlement, const Date& maturity, const Date& i
     }
     auto acc = yf(accrual_start, settlement, basis);
     if (!acc) { return acc; }
-    return *dirty - 100.0 * coupon_rate * *acc;  // clean price
+    return finite_result(*dirty - 100.0 * coupon_rate * *acc);  // clean price
 }
 
 auto odd_first_yield(const Date& settlement, const Date& maturity, const Date& issue,
                      const Date& first_coupon, double coupon_rate, double clean_price,
                      double redemption, int frequency, DayCount basis) -> Result<double> {
+    if (!std::isfinite(clean_price)) {
+        return make_error<double>(MathError::domain_error);
+    }
     const auto f = [&](double y) -> double {
         auto p = odd_first_price(settlement, maturity, issue, first_coupon, coupon_rate, y,
                                  redemption, frequency, basis);
@@ -736,6 +795,10 @@ auto odd_first_yield(const Date& settlement, const Date& maturity, const Date& i
 auto odd_last_price(const Date& settlement, const Date& maturity, const Date& last_interest,
                     double coupon_rate, double yield, double redemption, int frequency,
                     DayCount basis) -> Result<double> {
+    if (!on_calendar({settlement, maturity, last_interest}) ||
+        !all_finite({coupon_rate, yield, redemption})) {
+        return make_error<double>(MathError::domain_error);
+    }
     if (!valid_frequency(frequency) || maturity.serial <= settlement.serial ||
         maturity.serial <= last_interest.serial) {
         return make_error<double>(MathError::domain_error);
@@ -773,12 +836,15 @@ auto odd_last_price(const Date& settlement, const Date& maturity, const Date& la
     }
     auto acc = yf(accrual_start, settlement, basis);
     if (!acc) { return acc; }
-    return *dirty - 100.0 * coupon_rate * *acc;
+    return finite_result(*dirty - 100.0 * coupon_rate * *acc);
 }
 
 auto odd_last_yield(const Date& settlement, const Date& maturity, const Date& last_interest,
                     double coupon_rate, double clean_price, double redemption, int frequency,
                     DayCount basis) -> Result<double> {
+    if (!std::isfinite(clean_price)) {
+        return make_error<double>(MathError::domain_error);
+    }
     const auto f = [&](double y) -> double {
         auto p = odd_last_price(settlement, maturity, last_interest, coupon_rate, y, redemption,
                                 frequency, basis);
@@ -791,6 +857,9 @@ auto odd_last_yield(const Date& settlement, const Date& maturity, const Date& la
 
 auto price_mat(const Date& settlement, const Date& maturity, const Date& issue, double coupon_rate,
                double yield, DayCount basis) -> Result<double> {
+    if (!on_calendar({settlement, maturity, issue}) || !all_finite({coupon_rate, yield})) {
+        return make_error<double>(MathError::domain_error);
+    }
     if (maturity.serial <= settlement.serial || settlement.serial < issue.serial) {
         return make_error<double>(MathError::domain_error);
     }
@@ -805,11 +874,14 @@ auto price_mat(const Date& settlement, const Date& maturity, const Date& issue, 
     // would return a large *negative* "price" as a valid value; refuse it on the railway.
     if (den <= 0.0) { return make_error<double>(MathError::domain_error); }
     const double redemption_plus_interest = 100.0 * (1.0 + coupon_rate * *life);
-    return redemption_plus_interest / den - 100.0 * coupon_rate * *i2s;  // clean price
+    return finite_result(redemption_plus_interest / den - 100.0 * coupon_rate * *i2s);  // clean
 }
 
 auto yield_mat(const Date& settlement, const Date& maturity, const Date& issue, double coupon_rate,
                double price, DayCount basis) -> Result<double> {
+    if (!on_calendar({settlement, maturity, issue}) || !all_finite({coupon_rate, price})) {
+        return make_error<double>(MathError::domain_error);
+    }
     if (maturity.serial <= settlement.serial || settlement.serial < issue.serial) {
         return make_error<double>(MathError::domain_error);
     }
@@ -824,20 +896,26 @@ auto yield_mat(const Date& settlement, const Date& maturity, const Date& issue, 
     const double dirty = price + 100.0 * coupon_rate * *i2s;
     if (dirty == 0.0) { return make_error<double>(MathError::division_by_zero); }
     const double redemption_plus_interest = 100.0 * (1.0 + coupon_rate * *life);
-    return (redemption_plus_interest / dirty - 1.0) / *s2m;
+    return finite_result((redemption_plus_interest / dirty - 1.0) / *s2m);
 }
 
 auto accrint_mat(const Date& issue, const Date& settlement, double coupon_rate, DayCount basis,
                  double par) -> Result<double> {
+    if (!all_finite({coupon_rate, par})) {
+        return make_error<double>(MathError::domain_error);
+    }
     auto frac = yf(issue, settlement, basis);
     if (!frac) { return frac; }
-    return par * coupon_rate * *frac;
+    return finite_result(par * coupon_rate * *frac);
 }
 
 // --- F. Z-spread -------------------------------------------------------------
 
 auto z_spread(std::span<const double> times, std::span<const double> amounts,
               const std::function<double(double)>& df, double target_price) -> Result<double> {
+    if (!df || !std::isfinite(target_price)) {
+        return make_error<double>(MathError::domain_error);
+    }
     if (times.size() != amounts.size() || times.empty() ||
         static_cast<std::int64_t>(times.size()) > kMaxPeriods) {
         return make_error<double>(MathError::domain_error);
@@ -860,26 +938,35 @@ auto z_spread(std::span<const double> times, std::span<const double> amounts,
 // --- G. Yield-convention adapters -------------------------------------------
 
 auto simple_to_compound(double simple_rate, double t) -> Result<double> {
+    if (!all_finite({simple_rate, t})) {
+        return make_error<double>(MathError::domain_error);
+    }
     if (t == 0.0) { return make_error<double>(MathError::division_by_zero); }
     const double growth = 1.0 + simple_rate * t;
     if (growth <= 0.0) { return make_error<double>(MathError::domain_error); }  // fractional power
-    return std::pow(growth, 1.0 / t) - 1.0;
+    return finite_result(std::pow(growth, 1.0 / t) - 1.0);
 }
 
 auto compound_to_simple(double compound_rate, double t) -> Result<double> {
+    if (!all_finite({compound_rate, t})) {
+        return make_error<double>(MathError::domain_error);
+    }
     if (t == 0.0) { return make_error<double>(MathError::division_by_zero); }
     if (compound_rate <= -1.0) { return make_error<double>(MathError::domain_error); }
-    return (std::pow(1.0 + compound_rate, t) - 1.0) / t;
+    return finite_result((std::pow(1.0 + compound_rate, t) - 1.0) / t);
 }
 
 auto nominal_convert(double rate, int from_m, int to_m) -> Result<double> {
+    if (!std::isfinite(rate)) {
+        return make_error<double>(MathError::domain_error);
+    }
     if (from_m < 1 || to_m < 1) { return make_error<double>(MathError::domain_error); }
     const double mf = static_cast<double>(from_m);
     const double mt = static_cast<double>(to_m);
     const double per = 1.0 + rate / mf;
     if (per <= 0.0) { return make_error<double>(MathError::domain_error); }  // fractional power base
     // (1 + rate/from_m)^from_m == (1 + r'/to_m)^to_m  ->  r' = to_m*((...)^(from_m/to_m) - 1).
-    return mt * (std::pow(per, mf / mt) - 1.0);
+    return finite_result(mt * std::expm1(std::log1p(rate / mf) * (mf / mt)));
 }
 
 auto annual_to_semiannual_nominal(double annual_rate) -> Result<double> {
@@ -911,36 +998,38 @@ auto frn_value(std::span<const double> accruals, std::span<const double> forward
 
 auto amortizing_schedule(double principal, double rate_per_period, std::int64_t nper)
     -> Result<AmortizationSchedule> {
-    if (nper < 1 || nper > kMaxPeriods || rate_per_period <= -1.0 || !std::isfinite(principal)) {
+    if (nper < 1 || nper > kMaxPeriods || !(rate_per_period > -1.0) ||
+        !all_finite({principal, rate_per_period})) {
         return make_error<AmortizationSchedule>(MathError::domain_error);
     }
-    const auto n = static_cast<std::size_t>(nper);
-    double payment = 0.0;
-    if (rate_per_period == 0.0) {
-        payment = principal / static_cast<double>(nper);
-    } else {
-        const double disc = std::pow(1.0 + rate_per_period, -static_cast<double>(nper));
-        const double denom = 1.0 - disc;
-        if (denom == 0.0) { return make_error<AmortizationSchedule>(MathError::division_by_zero); }
-        payment = principal * rate_per_period / denom;
-    }
-    if (!std::isfinite(payment)) { return make_error<AmortizationSchedule>(MathError::domain_error); }
+    const auto n = static_cast<double>(nper);
+    const double growth = std::log1p(rate_per_period);
+    // The balance after k payments as a share of the loan. Rolling it forward instead would
+    // multiply each rounding error by (1 + rate) every period.
+    const auto share = [&](std::int64_t k) -> double {
+        const auto left = static_cast<double>(nper - k);
+        if (growth == 0.0) { return left / n; }
+        if (growth > 0.0) { return std::expm1(-left * growth) / std::expm1(-n * growth); }
+        return std::exp(static_cast<double>(k) * growth) * std::expm1(left * growth) /
+               std::expm1(n * growth);
+    };
+    const double payment = growth == 0.0
+                               ? principal / n
+                               : principal * (rate_per_period / -std::expm1(-n * growth));
+    if (!std::isfinite(payment)) { return make_error<AmortizationSchedule>(MathError::overflow); }
     AmortizationSchedule out{};
     out.payment = payment;
-    out.interest.reserve(n);
-    out.principal.reserve(n);
-    out.balance.reserve(n);
     double balance = principal;
-    for (std::size_t i = 0; i < n; ++i) {
+    for (std::int64_t k = 1; k <= nper; ++k) {
+        const double next = k == nper ? 0.0 : principal * share(k);
         const double interest = balance * rate_per_period;
-        // Final period pays off the exact remaining balance so the schedule closes (sum of
-        // principal == loan, closing balance == 0) despite floating round-off in the level payment.
-        const double prin = (i + 1 == n) ? balance : payment - interest;
-        balance -= prin;
-        if (i + 1 == n) { balance = 0.0; }
+        if (!all_finite({next, interest, balance - next})) {
+            return make_error<AmortizationSchedule>(MathError::overflow);
+        }
         out.interest.push_back(interest);
-        out.principal.push_back(prin);
-        out.balance.push_back(balance);
+        out.principal.push_back(balance - next);
+        out.balance.push_back(next);
+        balance = next;
     }
     return out;
 }

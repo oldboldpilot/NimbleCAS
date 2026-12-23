@@ -53,9 +53,9 @@ denominator that would overflow surfaces as `MathError::overflow` rather than
 silently wrapping. Shape violations (non-square, non-symmetric, mismatched
 blocks, zero pivots) surface as `MathError::domain_error`. Block-assembly
 dimension sums are checked and overflow to `MathError::overflow`. The
-`bool`-returning predicates are total — they never error; where an intermediate
-rational operation would overflow, they conservatively return `false` (see
-`is_symmetric_positive_definite`).
+`bool`-returning predicates are total and never error. `is_symmetric_positive_definite`
+runs its elimination over big rationals, so the size of the entries cannot change its
+answer.
 
 ## `LdltDecomposition` — the result of `ldlt_decompose`
 
@@ -88,7 +88,7 @@ Exact `bool` predicates (the scalar-shape predicates live in
 | :--- | :--- | :--- |
 | `is_block_diagonal` | `auto is_block_diagonal(const Matrix& a, const std::vector<std::size_t>& block_sizes) -> bool` | Is `A` block-diagonal for the partition `block_sizes` (which must sum to `n` for a square `n × n` `A`)? Every entry whose row and column fall in **different** diagonal blocks must be exactly zero. A non-square matrix, or a partition that does not sum to `n`, yields `false`. |
 | `is_block_upper_triangular` | `auto is_block_upper_triangular(const Matrix& a, const std::vector<std::size_t>& block_sizes) -> bool` | Is `A` block-upper-triangular for `block_sizes`? Every entry whose row-block index **exceeds** its column-block index (strictly below the block-diagonal) must be exactly zero; entries on or above are unconstrained. A non-square matrix, or a partition that does not sum to `n`, yields `false`. |
-| `is_symmetric_positive_definite` | `auto is_symmetric_positive_definite(const Matrix& a) -> bool` | Is `A` symmetric positive definite? Decided **exactly** through the sign of the LDL^T pivots: `A` must be symmetric and the exact factorization must exist with every `D_ii > 0`. A non-symmetric matrix, a zero pivot (indefinite/semidefinite/singular), or a negative pivot yields `false`. If an intermediate rational operation overflows `int64`, the result is conservatively `false` (the matrix could not be certified positive definite within the `int64` rational tier — the bigrational tier lifts that ceiling). No eigenvalue estimation, no tolerance. |
+| `is_symmetric_positive_definite` | `auto is_symmetric_positive_definite(const Matrix& a) -> bool` | Is `A` symmetric positive definite? Decided **exactly** through the sign of the LDL^T pivots: `A` must be symmetric and the exact factorization must exist with every `D_ii > 0`. A non-symmetric matrix, a zero pivot (indefinite/semidefinite/singular), or a negative pivot yields `false`. The elimination runs over big rationals, so an intermediate `int64` overflow cannot change the answer. No eigenvalue estimation, no tolerance. |
 
 ## Exact symmetric factorizations
 
@@ -112,11 +112,11 @@ All in namespace `nimblecas`.
 | `block_upper_triangular` with the wrong block count per row, a non-square diagonal block, or a mismatched off-diagonal block | `MathError::domain_error` |
 | Summed block dimensions wrap `std::size_t` (`block_diagonal` / `block_upper_triangular`) | `MathError::overflow` |
 | An `int64` numerator or denominator computation wraps | `MathError::overflow` |
+| A built matrix with more than 4096 rows or columns (`kMaxStructDim`) | `MathError::not_implemented` |
 
 The `bool`-returning predicates (`is_block_diagonal`,
 `is_block_upper_triangular`, `is_symmetric_positive_definite`) never return an
-error — a bad shape or partition, and (for SPD) an intermediate overflow, all
-map conservatively to `false`.
+error — a bad shape or partition maps to `false`.
 
 ## Worked examples
 

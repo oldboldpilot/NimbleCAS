@@ -1,0 +1,162 @@
+// Fuzz tests for nimblecas.spheroidal_functions (Code Policy Rule 76).
+// The laws are the differential equation by differences, the parity and the Wronskians.
+// @author Olumuyiwa Oluwasanmi
+
+import std;
+import nimblecas.core;
+import nimblecas.widefloat;
+import nimblecas.hypergeometric_functions;
+import nimblecas.special;
+import nimblecas.spheroidal_functions;
+import nimblecas.fuzz;
+
+using namespace nimblecas;
+using Complex = std::complex<double>;
+
+namespace {
+
+[[maybe_unused]] constexpr Complex kI{0.0, 1.0};
+[[maybe_unused]] constexpr double kPi = std::numbers::pi;
+auto value(const Result<Complex>& v) -> Complex { return v.value_or(Complex{std::nan("")}); }
+// The terms add up to 0, relative to the largest; without a value of one of them there is nothing to compare.
+auto cancels(std::initializer_list<Complex> terms, double tolerance, std::string_view what) -> fuzz::Verdict {
+    const Complex sum = std::ranges::fold_left(terms, Complex{}, std::plus{});
+    const double scale = std::ranges::fold_left(terms, 0.0, [](double m, Complex v) { return std::max(m, std::abs(v)); });
+    if (!std::isfinite(std::abs(sum)) || scale > 1e290 || scale < 1e-280) {
+        return fuzz::skip();
+    }
+    return std::abs(sum) <= tolerance * scale ? fuzz::pass() : fuzz::Verdict{std::format("{}: {} for terms of {}", what, std::abs(sum), scale)};
+}
+auto both(const fuzz::Verdict& a, const fuzz::Verdict& b) -> fuzz::Verdict { return a && !a->empty() ? a : b; }
+[[maybe_unused]] auto reciprocal_gamma(Complex z) -> Complex { return value(ball_reciprocal_gamma(WideComplex{z}).rounded()); }
+// z^a with the values from above on the cut.
+[[maybe_unused]] auto power(Complex z, Complex a) -> Complex { return value(ball_pow(WideComplex{z}, WideComplex{a}).rounded()); }
+
+// First and second derivative by central differences of order 8 and 9 points, with an error of about
+// 1e-14 (step rate)^-2 + (step rate)^8 of the size of f, for a function that changes with the given rate.
+template <class F>
+auto differences(F f, Complex x, Complex step) -> std::array<Complex, 3> {
+    constexpr std::array first{4.0 / 5.0, -1.0 / 5.0, 4.0 / 105.0, -1.0 / 280.0};
+    constexpr std::array second{8.0 / 5.0, -1.0 / 5.0, 8.0 / 315.0, -1.0 / 560.0};
+    const Complex here = f(x);
+    std::array<Complex, 3> out{here, 0.0, -205.0 / 72.0 * here};
+    auto& [value, slope, curve] = out;
+    for (const auto& [k, a, b] : std::views::zip(std::array{1.0, 2.0, 3.0, 4.0}, first, second)) {
+        const Complex up = f(x + k * step);
+        const Complex down = f(x - k * step);
+        slope += a * (up - down);
+        curve += b * (up + down);
+    }
+    slope /= step;
+    curve /= step * step;
+    return out;
+}
+auto real(const Result<double>& r) -> double { return r.value_or(std::nan("")); }
+auto near(Complex a, Complex b, double tolerance, std::string_view what) -> fuzz::Verdict {
+    if (!std::isfinite(std::abs(a)) || !std::isfinite(std::abs(b)) || !std::isfinite(tolerance)) {
+        return fuzz::skip();
+    }
+    return std::abs(a - b) <= tolerance ? fuzz::pass() : fuzz::Verdict{std::format("{}: ({}, {}) and ({}, {})", what, a.real(), a.imag(), b.real(), b.imag())};
+}
+auto rate_at(double lambda, double gamma2, int m, double x) -> double {
+    const double s = 1.0 - x * x;
+    return (2.0 + m) / s + std::sqrt((std::abs(lambda) + std::abs(gamma2)) / s);
+}
+auto eigenvalue(std::int64_t order, std::int64_t above, double gamma2) -> fuzz::Verdict {
+    const int m = static_cast<int>(order);
+    const int n = m + static_cast<int>(above);
+    const double v = real(spheroidal_lambda(n, m, gamma2));
+    const double next = real(spheroidal_lambda(n + 1, m, gamma2));
+    if (std::isnan(v + next)) {
+        return fuzz::skip();
+    }
+    // The eigenvalues grow with n (30.3(i)), and nimblecas.special has lambda + gamma^2.
+    const double c = std::sqrt(std::abs(gamma2));
+    const auto other = gamma2 >= 0.0 ? prolate_cv({m, n}, c) : oblate_cv({m, n}, c);
+    const auto same = other ? near(*other, v + gamma2, 1e-9 * (1.0 + std::abs(v) + std::abs(gamma2)), "the characteristic value") : fuzz::skip();
+    return both(v < next ? fuzz::pass() : fuzz::Verdict{"the order"}, same);
+}
+// 30.2.1 and the parity, for Ps and Qs, and 30.5.4 at two points.
+auto angular(std::int64_t order, std::int64_t above, double gamma2, double x) -> fuzz::Verdict {
+    const int m = static_cast<int>(order);
+    const int n = m + static_cast<int>(above);
+    const double lambda = real(spheroidal_lambda(n, m, gamma2));
+    const auto ps = [&](Complex t) { return Complex{real(spheroidal_ps(n, m, gamma2, t.real()))}; };
+    const auto qs = [&](Complex t) { return Complex{real(spheroidal_qs(n, m, gamma2, t.real()))}; };
+    const auto checked = [&](double y) {
+        const double rate = rate_at(lambda, gamma2, m, y);
+        const auto p = differences(ps, y, 0.05 / rate);
+        const auto q = differences(qs, y, 0.05 / rate);
+        return std::tuple{rate, p, q};
+    };
+    const auto equation = [&](double y, double rate, const std::array<Complex, 3>& w) {
+        const auto& [value, slope, curve] = w;
+        const double s = 1.0 - y * y;
+        const Complex rest = s * curve - 2.0 * y * slope + (lambda + gamma2 * s - m * m / s) * value;
+        return near(rest, 0.0, 1e-10 * s * rate * rate * (std::abs(value) + std::abs(slope) / rate), "the equation");
+    };
+    const auto [rate, p, q] = checked(x);
+    const auto [rate_0, p_0, q_0] = checked(0.25);
+    const auto wronskian = [](double y, const std::array<Complex, 3>& a, const std::array<Complex, 3>& b) { return (1.0 - y * y) * (a.front() * b.at(1) - a.at(1) * b.front()); };
+    const auto size = [](double r, const std::array<Complex, 3>& a, const std::array<Complex, 3>& b) { return r * (std::abs(a.front()) + std::abs(a.at(1)) / r) * (std::abs(b.front()) + std::abs(b.at(1)) / r); };
+    const double sign = above % 2 == 0 ? 1.0 : -1.0;
+    const auto parity = both(near(ps(-x), sign * p.front(), 0.0, "the parity of Ps"), near(qs(-x), -sign * q.front(), 1e-15 * std::abs(q.front()), "the parity of Qs"));
+    return both(parity, both(both(equation(x, rate, p), equation(x, rate, q)), near(wronskian(x, p, q), wronskian(0.25, p_0, q_0), 1e-10 * (size(rate, p, q) + size(rate_0, p_0, q_0)), "the Wronskian")));
+}
+// 30.11.6 and 30.11.7, the Wronskian 30.11.9 and the reflection z -> -z.
+auto radial(std::int64_t order, std::int64_t above, double c, bool oblate, Complex z) -> fuzz::Verdict {
+    const int m = static_cast<int>(order);
+    const int n = m + static_cast<int>(above);
+    const Complex gamma = oblate ? Complex{0.0, -c} : Complex{c};
+    if (std::abs(z.imag()) < 0.1 && std::abs(z.real()) < 1.1) {
+        z += Complex{0.0, 0.5};
+    }
+    const auto s = [&](int kind) { return [&, kind](Complex t) { return value(spheroidal_radial(kind, n, m, gamma, t)); }; };
+    const Complex one = s(1)(z);
+    const Complex two = s(2)(z);
+    const Complex three = s(3)(z);
+    const Complex four = s(4)(z);
+    const double size = std::abs(one) + std::abs(two);
+    const auto sums = both(near(three, one + kI * two, 1e-15 * size, "S^(3)"), near(four, one - kI * two, 1e-15 * size, "S^(4)"));
+    const double sign = n % 2 == 0 ? 1.0 : -1.0;
+    const auto reflected = both(near(s(1)(-z), sign * one, 2e-15 * std::abs(one), "S^(1)(-z)"), near(s(3)(-z), sign * four, 2e-15 * std::abs(four), "S^(3)(-z)"));
+    const double distance = std::min(std::abs(z - 1.0), std::abs(z + 1.0));
+    const double rate = (3.0 + n) / distance + c;
+    const auto a = differences(s(1), z, 0.05 / rate);
+    const auto b = differences(s(2), z, 0.05 / rate);
+    const Complex wronskian = a.front() * b.at(1) - a.at(1) * b.front();
+    const auto w = near(wronskian, 1.0 / (gamma * (z * z - 1.0)), 1e-10 * rate * (std::abs(a.front()) + std::abs(a.at(1)) / rate) * (std::abs(b.front()) + std::abs(b.at(1)) / rate), "the Wronskian");
+    return both(sums, both(reflected, std::abs(z.imag()) < 0.3 && std::abs(z.real()) < 1.3 ? fuzz::skip() : w));
+}
+
+}  // namespace
+
+auto main() -> int {
+    // Multiples of 1/64, so that a + 1 is exact.
+    const auto grid = [](std::int64_t n) { return fuzz::mapped(fuzz::integers(-n, n), [](std::int64_t k) { return static_cast<double>(k) / 64.0; }); };
+    const auto zero = fuzz::reals(0.0, 0.0);
+    const auto whole = fuzz::complex_of(fuzz::mapped(fuzz::integers(-9, 9), [](std::int64_t n) { return 0.5 * static_cast<double>(n); }), zero);
+    const auto order = fuzz::mixed(fuzz::mixed(fuzz::complex_of(grid(500), zero), fuzz::complex_of(grid(500), grid(300)), 0.5), whole, 0.3);
+    const auto any = fuzz::complex_of(fuzz::any_real(), fuzz::any_real());
+    const auto m = fuzz::integers(0, 7);
+    const auto above = fuzz::integers(0, 12);
+    const auto gamma2 = fuzz::mixed(grid(1600), grid(64), 0.4);
+    const auto x = fuzz::mapped(fuzz::integers(-120, 120), [](std::int64_t n) { return static_cast<double>(n) / 128.0; });
+    const auto c = fuzz::mapped(fuzz::integers(1, 640), [](std::int64_t n) { return static_cast<double>(n) / 64.0; });
+    const auto z = fuzz::complex_of(grid(260), grid(130));
+    const auto oblate = fuzz::mapped(fuzz::integers(0, 1), [](std::int64_t n) { return n == 1; });
+    const auto degree = fuzz::mixed(fuzz::integers(-1, 20), fuzz::integers(-1, 320), 0.2);
+    const auto wild = fuzz::mixed(grid(640), fuzz::any_real(), 0.3);
+    const auto near_unit = fuzz::mixed(x, fuzz::any_real(), 0.2);
+    const auto axis = fuzz::mapped(fuzz::vectors_of(fuzz::mixed(c, fuzz::any_real(), 0.2), 2, 2), [](const std::vector<double>& v) { return v.back() > 5.0 ? Complex{v.front()} : Complex{0.0, v.front()}; });
+    return fuzz::Suite("fuzz: nimblecas.spheroidal_functions", 15)
+        .function("spheroidal_lambda", eigenvalue, m, above, gamma2)
+        .function("spheroidal_ps", angular, m, above, gamma2, x)
+        .function("spheroidal_qs", angular, m, above, gamma2, x)
+        .function("spheroidal_radial", radial, m, above, c, oblate, z)
+        .function("spheroidal_lambda", spheroidal_lambda, degree, degree, wild)
+        .function("spheroidal_ps", spheroidal_ps, degree, degree, wild, near_unit)
+        .function("spheroidal_qs", spheroidal_qs, degree, degree, wild, near_unit)
+        .function("spheroidal_radial", spheroidal_radial, fuzz::integers(0, 5), degree, degree, axis, fuzz::mixed(z, any, 0.2))
+        .run();
+}

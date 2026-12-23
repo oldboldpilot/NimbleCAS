@@ -25,6 +25,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_boolean_functions.cpp
   src/standard_library/bind_calcvar.cpp
   src/standard_library/bind_celestial.cpp
+  src/standard_library/bind_certified_roots.cpp
   src/standard_library/bind_chaos.cpp
   src/standard_library/bind_classic_algorithms.cpp
   src/standard_library/bind_coding_theory.cpp
@@ -36,6 +37,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_contfrac.cpp
   src/standard_library/bind_control.cpp
   src/standard_library/bind_control_design.cpp
+  src/standard_library/bind_coulomb_functions.cpp
   src/standard_library/bind_cryptographic_protocols.cpp
   src/standard_library/bind_csp.cpp
   src/standard_library/bind_currency.cpp
@@ -103,6 +105,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_jump_calculus.cpp
   src/standard_library/bind_kronprod.cpp
   src/standard_library/bind_krylov.cpp
+  src/standard_library/bind_lame_functions.cpp
   src/standard_library/bind_laplace.cpp
   src/standard_library/bind_latex.cpp
   src/standard_library/bind_legendre_general.cpp
@@ -115,6 +118,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_manifold_sde.cpp
   src/standard_library/bind_matdecomp.cpp
   src/standard_library/bind_matexp.cpp
+  src/standard_library/bind_mathieu_functions.cpp
   src/standard_library/bind_matrix_functions.cpp
   src/standard_library/bind_matstruct.cpp
   src/standard_library/bind_maxsat.cpp
@@ -146,6 +150,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_pfd.cpp
   src/standard_library/bind_physical_units.cpp
   src/standard_library/bind_planar_systems.cpp
+  src/standard_library/bind_plane_geometry.cpp
   src/standard_library/bind_polyexpr.cpp
   src/standard_library/bind_portable_math.cpp
   src/standard_library/bind_portfolio.cpp
@@ -191,6 +196,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_special.cpp
   src/standard_library/bind_spectra.cpp
   src/standard_library/bind_spectral.cpp
+  src/standard_library/bind_spheroidal_functions.cpp
   src/standard_library/bind_splitfield.cpp
   src/standard_library/bind_statbase.cpp
   src/standard_library/bind_statinfer.cpp
@@ -254,6 +260,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_boolean_functions
   nimblecas_calcvar
   nimblecas_celestial
+  nimblecas_certified_roots
   nimblecas_chaos
   nimblecas_classic_algorithms
   nimblecas_coding_theory
@@ -265,6 +272,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_contfrac
   nimblecas_control
   nimblecas_control_design
+  nimblecas_coulomb_functions
   nimblecas_cryptographic_protocols
   nimblecas_csp
   nimblecas_currency
@@ -332,6 +340,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_jump_calculus
   nimblecas_kronprod
   nimblecas_krylov
+  nimblecas_lame_functions
   nimblecas_laplace
   nimblecas_latex
   nimblecas_legendre_general
@@ -344,6 +353,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_manifold_sde
   nimblecas_matdecomp
   nimblecas_matexp
+  nimblecas_mathieu_functions
   nimblecas_matrix_functions
   nimblecas_matstruct
   nimblecas_maxsat
@@ -375,6 +385,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_pfd
   nimblecas_physical_units
   nimblecas_planar_systems
+  nimblecas_plane_geometry
   nimblecas_polyexpr
   nimblecas_polynomial
   nimblecas_portable_math
@@ -401,6 +412,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_riemann_theta
   nimblecas_riskextra
   nimblecas_rng
+  nimblecas_root_sums
   nimblecas_roots
   nimblecas_rothstein
   nimblecas_rsolve
@@ -422,6 +434,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_special
   nimblecas_spectra
   nimblecas_spectral
+  nimblecas_spheroidal_functions
   nimblecas_splitfield
   nimblecas_statbase
   nimblecas_statinfer

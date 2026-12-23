@@ -9,6 +9,7 @@ import nimblecas.diff;
 import nimblecas.evalnum;
 import nimblecas.odesolve;
 import nimblecas.bifurcation;
+import nimblecas.tape;
 
 namespace nimblecas {
 namespace {
@@ -17,6 +18,9 @@ using Vec = std::vector<double>;
 using Matrix = std::vector<Vec>;
 constexpr std::size_t kMaxStates = 8;
 constexpr std::size_t kMaxSegments = 64;
+// Integration steps a correction may take, for each segment. One that succeeds takes some hundreds
+// in all; far from a connection, where the equations are stiff, it would go on for minutes.
+constexpr std::size_t kStepBudget = 3'000;
 
 auto zeros(std::size_t rows, std::size_t cols) -> Matrix { return Matrix(rows, Vec(cols, 0.0)); }
 
@@ -72,6 +76,11 @@ struct Field {
     SymbolicSystem system;
     std::size_t which;
     std::vector<Expr> jacobian;
+    std::vector<Expr> by_parameter;
+    // The equations, then the two lists above, as one program over the state and the parameters:
+    // an integration evaluates them many thousands of times. Nothing where the tape lacks a
+    // function; then the expressions are evaluated.
+    std::optional<tape::Tape> program;
     Vec scale;
 
     [[nodiscard]] auto bindings(std::span<const double> x, const Vec& p) const
@@ -145,8 +154,18 @@ auto scales(std::size_t n, const std::vector<Vec>& states) -> Vec {
     return out;
 }
 
+auto compiled(const Field& f) -> std::optional<tape::Tape> {
+    std::vector<Expr> outputs = f.system.equations;
+    outputs.append_range(f.jacobian);
+    outputs.append_range(f.by_parameter);
+    std::vector<std::string> inputs = f.system.state;
+    inputs.append_range(f.system.parameters);
+    auto program = tape::Tape::compile(outputs, inputs);
+    return program ? std::optional{std::move(*program)} : std::nullopt;
+}
+
 auto make_field(const SymbolicSystem& system, std::size_t which, Vec scale) -> Result<Field> {
-    Field out{system, which, {}, std::move(scale)};
+    Field out{system, which, {}, {}, {}, std::move(scale)};
     for (const Expr& e : system.equations) {
         for (const std::string& name : system.state) {
             const auto d = differentiate(e, name);
@@ -155,7 +174,13 @@ auto make_field(const SymbolicSystem& system, std::size_t which, Vec scale) -> R
             }
             out.jacobian.push_back(*d);
         }
+        const auto d = differentiate(e, system.parameters[which]);
+        if (!d) {
+            return make_error<Field>(d.error());
+        }
+        out.by_parameter.push_back(*d);
     }
+    out.program = compiled(out);
     return out;
 }
 
@@ -258,6 +283,7 @@ struct Segment {
     Vec end;
     Matrix by_start;
     Vec by_parameter;
+    std::size_t steps = 0;
 };
 
 auto run(const Field& f, const Vec& p, const Vec& x, double time, bool sensitivities) -> Result<Segment> {
@@ -271,40 +297,57 @@ auto run(const Field& f, const Vec& p, const Vec& x, double time, bool sensitivi
             }
         }
     }
-    std::vector<Expr> by_parameter;
-    if (sensitivities) {
-        for (const Expr& e : f.system.equations) {
-            const auto d = differentiate(e, f.system.parameters[f.which]);
-            if (!d) {
-                return make_error<Segment>(d.error());
-            }
-            by_parameter.push_back(*d);
-        }
-    }
     const std::size_t row = n + 1;
+    // Rates, then (unless there is no need) the matrix by rows and the derivative by the parameter, first in
+    // the units of the caller, then divided by the scales.
+    Vec in = x;
+    in.append_range(p);
+    Vec work;
+    Vec a(n);
+    Vec values(f.program ? f.program->output_count() : 0);
+    const auto evaluate = [&](std::span<const double> state) -> Result<void> {
+        if (f.program) {
+            std::ranges::transform(state, f.scale, in.begin(), std::multiplies{});
+            return f.program->run(in, work, values);
+        }
+        return f.values(f.system.equations, state, p).and_then([&](Vec all) -> Result<void> {
+            if (sensitivities) {
+                for (const auto& list : {std::cref(f.jacobian), std::cref(f.by_parameter)}) {
+                    const auto more = f.values(list, state, p);
+                    if (!more) {
+                        return make_error<void>(more.error());
+                    }
+                    all.append_range(*more);
+                }
+            }
+            values = std::move(all);
+            return {};
+        });
+    };
     const OdeRhs rhs = [&](double, std::span<const double> y, std::span<double> out) -> Result<void> {
         const auto state = y.first(n);
         if (!std::ranges::all_of(state, [](double v) { return std::abs(v) < 1e6; })) {
             return make_error<void>(MathError::overflow);
         }
-        return f.rate(state, p).and_then([&](const Vec& r) -> Result<void> {
-            std::ranges::copy(r, out.begin());
+        return evaluate(state).transform([&] {
+            const std::span<const double> all{values};
+            std::ranges::transform(all.first(n), f.scale, out.begin(), std::divides{});
             if (!sensitivities) {
-                return {};
+                return;
             }
-            return f.linear(state, p).and_then([&](const Matrix& a) {
-                return f.scaled(f.values(by_parameter, state, p)).transform([&](const Vec& fp) {
-                    for (std::size_t i = 0; i < n; ++i) {
-                        for (std::size_t j = 0; j <= n; ++j) {
-                            double sum = j == n ? fp[i] : 0.0;
-                            for (std::size_t k = 0; k < n; ++k) {
-                                sum += a[i][k] * y.subspan(n + k * row).subspan(j).front();
-                            }
-                            out.subspan(n + i * row).subspan(j).front() = sum;
-                        }
+            const auto matrix = all.subspan(n, n * n);
+            const auto forcing = all.subspan(n + n * n, n);
+            for (std::size_t i = 0; i < n; ++i) {
+                std::ranges::transform(matrix.subspan(i * n, n), f.scale, a.begin(),
+                                       [unit = f.scale[i]](double v, double column) { return v * (column / unit); });
+                for (std::size_t j = 0; j <= n; ++j) {
+                    double sum = j == n ? forcing[i] / f.scale[i] : 0.0;
+                    for (std::size_t k = 0; k < n; ++k) {
+                        sum += a[k] * y.subspan(n + k * row).subspan(j).front();
                     }
-                });
-            });
+                    out.subspan(n + i * row).subspan(j).front() = sum;
+                }
+            }
         });
     };
     const OdeOptions options{.method = OdeMethod::dop853, .relative = 1e-11, .absolute = 1e-13,
@@ -314,7 +357,8 @@ auto run(const Field& f, const Vec& p, const Vec& x, double time, bool sensitivi
         if (!finite(end)) {
             return make_error<Segment>(MathError::not_converged);
         }
-        Segment out{Vec(end.begin(), end.begin() + static_cast<std::ptrdiff_t>(n)), {}, {}};
+        Segment out{Vec(end.begin(), end.begin() + static_cast<std::ptrdiff_t>(n)), {}, {},
+                    solution.statistics().steps + solution.statistics().rejected};
         if (sensitivities) {
             for (std::size_t i = 0; i < n; ++i) {
                 const auto part = std::span<const double>{end}.subspan(n + i * row, row);
@@ -345,14 +389,16 @@ auto newton(const Field& f, const ConnectionGuess& guess, Vec p) -> Result<Solve
     if (!direction) {
         return make_error<Solved>(direction.error());
     }
-    // The change of the parameter that moves the orbit by its own size within a segment.
+    std::size_t steps = 0;
+    // The change of the parameter that moves the points by their own size within a segment, from its
+    // effect on the rates: a flow that contracts would hide it.
     double influence = 0.0;
     for (const Vec& x : guess.points) {
-        const auto flow = run(f, p, x, step_time, true);
-        if (!flow) {
-            return make_error<Solved>(flow.error());
+        const auto effect = f.scaled(f.values(f.by_parameter, x, p));
+        if (!effect) {
+            return make_error<Solved>(effect.error());
         }
-        influence = std::max(influence, length(flow->by_parameter));
+        influence = std::max(influence, step_time * length(*effect));
     }
     const double unit = influence > 0.0 && std::isfinite(1.0 / influence) ? 1.0 / influence : 1.0;
     for (int iteration = 0; iteration < 25; ++iteration) {
@@ -396,6 +442,10 @@ auto newton(const Field& f, const ConnectionGuess& guess, Vec p) -> Result<Solve
             const auto flow = run(f, p, s.points[k], step_time, true);
             if (!flow) {
                 return make_error<Solved>(flow.error());
+            }
+            steps += flow->steps;
+            if (steps > kStepBudget * segments) {
+                return make_error<Solved>(MathError::not_converged);
             }
             for (std::size_t i = 0; i < n; ++i, ++equation) {
                 for (std::size_t j = 0; j < n; ++j) {
@@ -537,7 +587,8 @@ auto homoclinic_guess_from_orbit(const SymbolicSystem& system, std::span<const d
     const Vec p(parameters.begin(), parameters.end());
     const Vec given(point.begin(), point.end());
     const Vec rest(equilibrium_point.begin(), equilibrium_point.end());
-    Field f{system, 0, {}, Vec(n, 1.0)};
+    Field f{system, 0, {}, {}, {}, Vec(n, 1.0)};
+    f.program = compiled(f);
     const auto rate = f.rate(given, p);
     if (!rate) {
         return make_error<Out>(rate.error());

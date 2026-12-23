@@ -78,7 +78,7 @@ arithmetic.
 | Type | Definition |
 | :--- | :--- |
 | `PaymentTiming` | `enum class { end = 0, begin = 1 }` — end-of-period (ordinary annuity, "type 0") or start-of-period (annuity due, "type 1"). |
-| `DayCount` | `enum class { thirty_360, actual_actual, actual_360, actual_365, thirty_360e }` — the five standard day-count bases 0–4. Year fractions are **exact rationals** because calendar dates are integers; only a subsequent `(1+y)^t` with fractional `t` is numerical. `actual_actual` uses the act/act(ISDA) `(days·4)/1461` convention to stay exact and monotone. |
+| `DayCount` | `enum class { thirty_360, actual_actual_isda, actual_360, actual_365, thirty_360e }` — the five standard day-count bases 0–4. Year fractions are **exact rationals** because calendar dates are integers; only a subsequent `(1+y)^t` with fractional `t` is numerical. `actual_actual_isda` puts the days of leap years over 366 and the others over 365; `actual_actual_icma(start, end, period_start, period_end, frequency)` is the ICMA rule within one coupon period. |
 
 ### `Date` — a serial-day calendar date
 
@@ -114,7 +114,7 @@ systems treat 1900 as a leap year, this does not).
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
 | `npv` | `auto npv(const BigRational& rate, std::span<const BigRational> cashflows) -> Result<BigRational>` | Net present value; the first value is discounted **one** period (the end-of-first-period convention). `rate == −1` → `division_by_zero`. |
-| `fvschedule` | `auto fvschedule(const BigRational& principal, std::span<const BigRational> rates) -> BigRational` | Compound a principal through a series of period rates. Total (returns a bare `BigRational`). |
+| `fvschedule` | `auto fvschedule(const BigRational& principal, std::span<const BigRational> rates) -> Result<BigRational>` | Compound a principal through a series of period rates. `not_implemented` past 100000 rates or 100000 bits. |
 | `effect` | `auto effect(const BigRational& nominal_rate, std::int64_t npery) -> Result<BigRational>` | Effective annual rate `(1 + nominal/npery)^npery − 1`, exact. `npery < 1` → `domain_error`. |
 
 ## Tier B — numerical solvers (root-finding, roots, logs)
@@ -194,9 +194,12 @@ date, and (for the floating leg) forward rates. A length mismatch or empty span 
 | `ipmt`/`ppmt`/`cumipmt`/`cumprinc`/`syd`/`ddb`/`ispmt` with a period out of range; `effect`/`nominal` with `npery < 1`; `growing_perpetuity_pv` with `rate <= growth`; `dollarde`/`dollarfr` with `fraction < 1`; `Date::of` on a bad calendar date; `year_fraction` with `end < start`; bad frequency; span length mismatch; a numerical objective with no real solution | `MathError::domain_error` |
 | `rate`/`irr`/`xirr`/`bond_yield` when no sign change can be bracketed | `MathError::not_converged` |
 | A scale that overflows `int32` when quantizing to money | `MathError::overflow` (propagated from `bigdecimal`) |
+| A non-finite input to a `double` function, a `NaN` result, or a dated input outside the years 1 to 9999 | `MathError::domain_error` |
+| An infinite `double` result | `MathError::overflow` |
+| An exact value of more than `kMaxExactBits` (100 000) bits, such as a power of a rate over many periods | `MathError::not_implemented` |
 
-`fv`, `pv`, and `fvschedule` are total over Q and never error on well-formed
-rational input.
+`fv`, `pv`, and `fvschedule` never error on well-formed rational input, apart from the
+size limits above.
 
 ## Worked examples
 
@@ -226,7 +229,7 @@ npv(qi(1), cf).value() == qi(75);                      // true
 
 // FVSCHEDULE: 100 * 1.1 * 1.2 == 132.
 const std::array<BigRational, 2> rates{q("1/10"), q("1/5")};
-fvschedule(qi(100), rates) == qi(132);                 // true
+fvschedule(qi(100), rates).value() == qi(132);         // true
 
 // Depreciation and rate conversion, exact.
 sln(qi(1000), qi(100), 5).value() == qi(180);          // SLN == 180

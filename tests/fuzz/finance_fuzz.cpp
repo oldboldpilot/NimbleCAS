@@ -36,7 +36,7 @@ using Doubles = std::vector<double>;
 }
 
 [[nodiscard]] auto basis_of(std::int64_t b) -> DayCount {
-    constexpr std::array<DayCount, 5> all{DayCount::thirty_360, DayCount::actual_actual,
+    constexpr std::array<DayCount, 5> all{DayCount::thirty_360, DayCount::actual_actual_isda,
                                           DayCount::actual_360, DayCount::actual_365,
                                           DayCount::thirty_360e};
     return all.at(static_cast<std::size_t>(b));
@@ -155,7 +155,7 @@ auto present_values(const std::vector<std::int64_t>& flows, std::int64_t r) -> f
     }
     CashflowSchedule s = CashflowSchedule::create();
     for (const Q& x : c) {
-        s.flow(x);
+        std::ignore = s.flow(x);  // the builder adds to itself
     }
     const auto first_now = s.net_present_value(rate_);
     return first_now && *first_now == acc.multiply(g) && s.size() == c.size() &&
@@ -242,6 +242,39 @@ auto calendar(std::int64_t serial, std::int64_t other) -> fuzz::Verdict {
         if (!f || !(*f == ratio(other - serial, 365))) {
             return "actual/365";
         }
+    }
+    return fuzz::pass();
+}
+
+// ISDA year fractions add up over adjoining spans and a calendar year is exactly one; ICMA
+// shares of one coupon period add up to one over the frequency.
+auto actual_actual(std::int64_t serial, std::int64_t first, std::int64_t second,
+                   std::int64_t year, std::int64_t frequency) -> fuzz::Verdict {
+    const Date a = day(serial);
+    const Date b = day(serial + first);
+    const Date c = day(serial + first + second);
+    const auto span = [](const Date& from, const Date& to) {
+        return year_fraction(from, to, DayCount::actual_actual_isda);
+    };
+    const auto ab = span(a, b);
+    const auto bc = span(b, c);
+    const auto ac = span(a, c);
+    if (!ab || !bc || !ac || !(*ac == ab->add(*bc))) {
+        return "ISDA fractions do not add up";
+    }
+    const int y = static_cast<int>(year);
+    const auto january = Date::of(y, 1, 1);
+    const auto next = Date::of(y + 1, 1, 1);
+    if (!january || !next || !(span(*january, *next).value_or(q(0)) == q(1))) {
+        return "a calendar year is not one";
+    }
+    if (first + second == 0) {
+        return fuzz::skip();
+    }
+    const auto left = actual_actual_icma(a, b, a, c, frequency);
+    const auto right = actual_actual_icma(b, c, a, c, frequency);
+    if (!left || !right || !(left->add(*right) == ratio(1, frequency))) {
+        return "ICMA shares of a period do not add up";
     }
     return fuzz::pass();
 }
@@ -513,7 +546,7 @@ auto main() -> int {
                   tenths, flows)
         .function("fvschedule",
                   [](std::int64_t p, const std::vector<std::int64_t>& v) {
-                      return fvschedule(q(p), exacts(v)).to_string();
+                      return text(fvschedule(q(p), exacts(v)));
                   },
                   rationals, flows)
         .function("nper",
@@ -612,7 +645,7 @@ auto main() -> int {
         .function("bond_mduration",
                   [](std::int64_t s, std::int64_t m, double c, double y, std::int64_t f) {
                       return bond_mduration(day(s), day(m), c, y, static_cast<int>(f),
-                                            DayCount::actual_actual);
+                                            DayCount::actual_actual_isda);
                   },
                   serials, serials, reals, reals, frequencies)
         .function("bond_convexity",
@@ -738,7 +771,7 @@ auto main() -> int {
                   [](const std::vector<std::int64_t>& v, std::int64_t r) {
                       CashflowSchedule c = CashflowSchedule::create();
                       for (const Q& x : exacts(v)) {
-                          c.flow(x);
+                          std::ignore = c.flow(x);
                       }
                       return text(c.net_present_value(ratio(r, 20)));
                   },
@@ -747,7 +780,7 @@ auto main() -> int {
                   [](const std::vector<std::int64_t>& v, double g) {
                       CashflowSchedule c = CashflowSchedule::create();
                       for (const Q& x : exacts(v)) {
-                          c.flow(x);
+                          std::ignore = c.flow(x);
                       }
                       return c.internal_rate_of_return(g);
                   },
@@ -758,9 +791,9 @@ auto main() -> int {
                       std::int64_t s = 45'000;
                       for (const Q& x : exacts(v)) {
                           if (dated == 1) {
-                              c.at(day(s += 90), x);
+                              std::ignore = c.at(day(s += 90), x);
                           } else {
-                              c.flow(x);
+                              std::ignore = c.flow(x);
                           }
                       }
                       return c.extended_irr(g);
@@ -842,6 +875,15 @@ auto main() -> int {
         .law("depreciation", depreciation, fuzz::integers(0, 1000), fuzz::integers(0, 100),
              fuzz::integers(1, 15), fuzz::integers(0, 40), fuzz::integers(0, 40),
              fuzz::integers(0, 6))
+        .law("actual_actual", actual_actual, fuzz::integers(-600'000, 2'900'000),
+             fuzz::integers(0, 1500), fuzz::integers(0, 1500), fuzz::integers(1, 9998),
+             fuzz::integers(1, 12))
+        .function("actual_actual_icma",
+                  [](std::int64_t a, std::int64_t b, std::int64_t c, std::int64_t d,
+                     std::int64_t f) {
+                      return text(actual_actual_icma(day(a), day(b), day(c), day(d), f));
+                  },
+                  serials, serials, serials, serials, frequencies)
         .law("calendar", calendar, fuzz::integers(-693'000, 2'958'000),
              fuzz::integers(-693'000, 2'958'000))
         .law("solved_rates", solved_rates, fuzz::integers(1, 100000),

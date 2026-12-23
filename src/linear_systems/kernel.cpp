@@ -5,6 +5,7 @@ module nimblecas.linear_systems;
 
 import std;
 import nimblecas.core;
+import nimblecas.eigensolve;
 import nimblecas.numeigen;
 
 namespace nimblecas::lti {
@@ -79,82 +80,23 @@ auto transpose(const RealMatrix& a) -> Result<RealMatrix> {
 
 namespace nimblecas::lti {
 
-// One-sided Jacobi. A column pair counts as orthogonal also when its product is nothing against
-// the whole matrix, so that rank deficiency and repeated values converge.
+// The library's one Jacobi kernel, in the shape of this module's matrices.
 auto thin_svd(const RealMatrix& a) -> Result<SingularValues> {
-    if (a.values.size() != a.rows * a.cols ||
-        !std::ranges::all_of(a.values, [](double x) { return std::isfinite(x); })) {
+    if (a.values.size() != a.rows * a.cols) {
         return make_error<SingularValues>(MathError::domain_error);
     }
-    if (a.rows < a.cols) {
-        auto other = thin_svd(detail::flipped(a));
-        if (other) {
-            std::swap(other->u, other->v);
-        }
-        return other;
+    if (a.rows == 0 || a.cols == 0) {
+        const std::size_t r = std::min(a.rows, a.cols);
+        return SingularValues{.u = zeros(a.rows, r), .v = zeros(a.cols, r), .s = {}};
     }
-    const std::size_t m = a.rows;
-    const std::size_t n = a.cols;
-    auto w = a;
-    auto v = identity(n);
-    const double floor = 1e-32 * detail::frobenius(a) * detail::frobenius(a);
-    const auto rotate = [](RealMatrix& x, std::size_t p, std::size_t q, double c, double s) {
-        for (std::size_t i = 0; i < x.rows; ++i) {
-            const double one = x.at(i, p);
-            const double two = x.at(i, q);
-            x.ref(i, p) = c * one - s * two;
-            x.ref(i, q) = s * one + c * two;
-        }
-    };
-    for (int sweep = 0; sweep < 80; ++sweep) {
-        bool changed = false;
-        for (std::size_t p = 0; p < n; ++p) {
-            for (std::size_t q = p + 1; q < n; ++q) {
-                double alpha = 0.0;
-                double beta = 0.0;
-                double gamma = 0.0;
-                for (std::size_t i = 0; i < m; ++i) {
-                    alpha += w.at(i, p) * w.at(i, p);
-                    beta += w.at(i, q) * w.at(i, q);
-                    gamma += w.at(i, p) * w.at(i, q);
-                }
-                if (!(std::abs(gamma) > 1e-15 * std::sqrt(alpha * beta) && std::abs(gamma) > floor)) {
-                    continue;
-                }
-                changed = true;
-                const double zeta = (beta - alpha) / (2.0 * gamma);
-                const double tangent =
-                    std::copysign(1.0, zeta) / (std::abs(zeta) + std::hypot(1.0, zeta));
-                const double cosine = 1.0 / std::hypot(1.0, tangent);
-                rotate(w, p, q, cosine, cosine * tangent);
-                rotate(v, p, q, cosine, cosine * tangent);
-            }
-        }
-        if (!changed) {
-            break;
-        }
+    auto f = real_jacobi_svd(a.rows, a.cols, a.values);
+    if (!f) {
+        return make_error<SingularValues>(f.error());
     }
-    std::vector<std::pair<double, std::size_t>> order;
-    for (std::size_t j = 0; j < n; ++j) {
-        double size = 0.0;
-        for (std::size_t i = 0; i < m; ++i) {
-            size = std::hypot(size, w.at(i, j));
-        }
-        order.emplace_back(size, j);
-    }
-    std::ranges::stable_sort(order, std::greater<>{}, [](const auto& e) { return e.first; });
-    SingularValues out{.u = zeros(m, n), .v = zeros(n, n), .s = {}};
-    for (std::size_t k = 0; k < n; ++k) {
-        const auto [size, j] = order[k];
-        out.s.push_back(size);
-        for (std::size_t i = 0; i < m; ++i) {
-            out.u.ref(i, k) = size > 0.0 ? w.at(i, j) / size : 0.0;
-        }
-        for (std::size_t i = 0; i < n; ++i) {
-            out.v.ref(i, k) = v.at(i, j);
-        }
-    }
-    return out;
+    const std::size_t r = f->values.size();
+    return SingularValues{.u = RealMatrix{a.rows, r, std::move(f->u)},
+                          .v = RealMatrix{a.cols, r, std::move(f->v)},
+                          .s = std::move(f->values)};
 }
 
 }  // namespace nimblecas::lti

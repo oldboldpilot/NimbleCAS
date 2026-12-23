@@ -86,6 +86,41 @@ auto systems(const Ints& v, std::int64_t dim, std::int64_t which, std::int64_t s
     return fuzz::pass();
 }
 
+// What a solver reports is what it returns: the residual is that of x, and "converged" means it
+// is within the tolerance, also when one iteration is all that is allowed.
+auto reported(const Ints& v, std::int64_t dim, std::int64_t which, std::int64_t shift,
+              std::size_t iterations) -> fuzz::Verdict {
+    const auto n = static_cast<std::size_t>(dim);
+    const Real m = definite(v, n);
+    const double unit = std::pow(10.0, static_cast<double>(shift));
+    Real b;
+    for (std::size_t i = 0; i < n; ++i) {
+        b.push_back((static_cast<double>(i * i) - 2.0) * unit);
+    }
+    const auto r = solve(which, dense_matvec(m, n), b, 1e-10, iterations, 0);
+    if (!r) {
+        return "refused";
+    }
+    // Norms in units of `unit`, whose squares do not leave the range of a double.
+    double left = 0.0;
+    double size = 0.0;
+    for (std::size_t i = 0; i < n; ++i) {
+        double sum = b.at(i) / unit;
+        for (std::size_t j = 0; j < n; ++j) {
+            sum -= cell(m, n, i, j) * (r->x.at(j) / unit);
+        }
+        left = std::hypot(left, sum);
+        size = std::hypot(size, b.at(i) / unit);
+    }
+    if (std::abs(r->residual / unit - left) > 1e-6 * left + 1e-9 * size) {
+        return std::format("residual reported {}, found {}", r->residual / unit, left);
+    }
+    if (r->converged && left > 1e-9 * size) {
+        return std::format("converged with residual {} of {}", left, size);
+    }
+    return fuzz::pass();
+}
+
 // The same matrix in compressed rows gives the same products.
 auto compressed(const Ints& v, std::int64_t dim) -> fuzz::Verdict {
     const auto n = static_cast<std::size_t>(dim);
@@ -302,6 +337,7 @@ auto main() -> int {
                   },
                   pairs, sizes, rights, counts)
         .law("systems", systems, ints, sides, whiches, shifts, counts)
+        .law("reported", reported, ints, sides, whiches, shifts, fuzz::integers(0, 3))
         .law("compressed", compressed, ints, sides)
         .law("ritz", ritz, ints, sides)
         .law("exact", exact, fuzz::square_matrices(3, fuzz::small_rationals(3)),
