@@ -177,6 +177,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_ratint.cpp
   src/standard_library/bind_reader.cpp
   src/standard_library/bind_recurrence.cpp
+  src/standard_library/bind_region_quadrature.cpp
   src/standard_library/bind_regression.cpp
   src/standard_library/bind_resultant.cpp
   src/standard_library/bind_riemann_theta.cpp
@@ -424,6 +425,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_ratint
   nimblecas_reader
   nimblecas_recurrence
+  nimblecas_region_quadrature
   nimblecas_regression
   nimblecas_resultant
   nimblecas_riemann_theta

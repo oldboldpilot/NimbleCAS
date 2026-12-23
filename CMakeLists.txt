@@ -969,6 +969,40 @@ target_link_libraries(nimblecas_scattered_interpolation
   PUBLIC nimblecas_dense_solvers nimblecas_spatial_index nimblecas_core std_module
   PRIVATE nimblecas_statbase)
 
+# ---- nimblecas.region_quadrature : integrals over simplices, balls, spheres and unbounded boxes ----
+add_library(nimblecas_region_quadrature ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_region_quadrature PUBLIC
+  FILE_SET CXX_MODULES FILES src/region_quadrature/region_quadrature.cppm)
+target_sources(nimblecas_region_quadrature PRIVATE src/region_quadrature/region_quadrature.cpp)
+target_link_libraries(nimblecas_region_quadrature
+  PUBLIC nimblecas_quadrature nimblecas_core std_module)
+
+# ---- nimblecas.parametric_bvp : boundary value problems with unknown parameters and inner conditions ----
+add_library(nimblecas_parametric_bvp ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_parametric_bvp PUBLIC
+  FILE_SET CXX_MODULES FILES src/parametric_bvp/parametric_bvp.cppm)
+target_sources(nimblecas_parametric_bvp PRIVATE src/parametric_bvp/parametric_bvp.cpp)
+target_link_libraries(nimblecas_parametric_bvp
+  PUBLIC nimblecas_odesolve nimblecas_core std_module)
+
+# ---- nimblecas.sparse_newton : sparse Jacobians by differences and Newton's method with them ----
+add_library(nimblecas_sparse_newton ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_sparse_newton PUBLIC
+  FILE_SET CXX_MODULES FILES src/sparse_newton/sparse_newton.cppm)
+target_sources(nimblecas_sparse_newton PRIVATE src/sparse_newton/sparse_newton.cpp)
+target_link_libraries(nimblecas_sparse_newton
+  PUBLIC nimblecas_stationary nimblecas_core std_module
+  PRIVATE nimblecas_sparse_solvers)
+
+# ---- nimblecas.sparse_stiff : large stiff systems with sparse Jacobians ----
+add_library(nimblecas_sparse_stiff ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_sparse_stiff PUBLIC
+  FILE_SET CXX_MODULES FILES src/sparse_stiff/sparse_stiff.cppm)
+target_sources(nimblecas_sparse_stiff PRIVATE src/sparse_stiff/sparse_stiff.cpp)
+target_link_libraries(nimblecas_sparse_stiff
+  PUBLIC nimblecas_odesolve nimblecas_sparse_newton nimblecas_stationary nimblecas_core std_module
+  PRIVATE nimblecas_sparse_solvers)
+
 # ---- nimblecas.odesolve : numerical initial and boundary value problems ----
 add_library(nimblecas_odesolve ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_odesolve PUBLIC
@@ -3132,6 +3166,26 @@ target_link_libraries(quadrature_tests
   PRIVATE nimblecas_quadrature nimblecas_core nimblecas_testing std_module)
 add_test(NAME quadrature_tests COMMAND quadrature_tests)
 
+add_executable(sparse_stiff_tests tests/sparse_stiff_tests.cpp)
+target_link_libraries(sparse_stiff_tests
+  PRIVATE nimblecas_sparse_stiff nimblecas_odesolve nimblecas_sparse_newton nimblecas_stationary nimblecas_core nimblecas_testing std_module)
+add_test(NAME sparse_stiff_tests COMMAND sparse_stiff_tests)
+
+add_executable(sparse_newton_tests tests/sparse_newton_tests.cpp)
+target_link_libraries(sparse_newton_tests
+  PRIVATE nimblecas_sparse_newton nimblecas_stationary nimblecas_core nimblecas_testing std_module)
+add_test(NAME sparse_newton_tests COMMAND sparse_newton_tests)
+
+add_executable(parametric_bvp_tests tests/parametric_bvp_tests.cpp)
+target_link_libraries(parametric_bvp_tests
+  PRIVATE nimblecas_parametric_bvp nimblecas_odesolve nimblecas_core nimblecas_testing std_module)
+add_test(NAME parametric_bvp_tests COMMAND parametric_bvp_tests)
+
+add_executable(region_quadrature_tests tests/region_quadrature_tests.cpp)
+target_link_libraries(region_quadrature_tests
+  PRIVATE nimblecas_region_quadrature nimblecas_quadrature nimblecas_core nimblecas_testing std_module)
+add_test(NAME region_quadrature_tests COMMAND region_quadrature_tests)
+
 add_executable(scattered_interpolation_tests tests/scattered_interpolation_tests.cpp)
 target_link_libraries(scattered_interpolation_tests
   PRIVATE nimblecas_scattered_interpolation nimblecas_core nimblecas_testing std_module)
@@ -3545,6 +3599,10 @@ nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(eigensolve)
 nimblecas_add_fuzz(collocation nimblecas_eigensolve nimblecas_quadrature)
 nimblecas_add_fuzz(quadrature)
+nimblecas_add_fuzz(sparse_stiff nimblecas_odesolve nimblecas_sparse_newton nimblecas_stationary)
+nimblecas_add_fuzz(sparse_newton nimblecas_stationary)
+nimblecas_add_fuzz(parametric_bvp nimblecas_odesolve)
+nimblecas_add_fuzz(region_quadrature nimblecas_quadrature)
 nimblecas_add_fuzz(scattered_interpolation)
 nimblecas_add_fuzz(dense_solvers nimblecas_statbase)
 nimblecas_add_fuzz(grid_interpolation)
