@@ -42,6 +42,7 @@ auto bind_combinatorics(Library& library) -> void;
 auto bind_complex_expressions(Library& library) -> void;
 auto bind_compsense(Library& library) -> void;
 auto bind_contfrac(Library& library) -> void;
+auto bind_contour_integrals(Library& library) -> void;
 auto bind_control(Library& library) -> void;
 auto bind_control_design(Library& library) -> void;
 auto bind_coulomb_functions(Library& library) -> void;
@@ -271,6 +272,7 @@ auto bind_all(Library& library) -> void {
     bind_complex_expressions(library);
     bind_compsense(library);
     bind_contfrac(library);
+    bind_contour_integrals(library);
     bind_control(library);
     bind_control_design(library);
     bind_coulomb_functions(library);

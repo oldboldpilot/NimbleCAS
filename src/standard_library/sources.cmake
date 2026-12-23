@@ -35,6 +35,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_complex_expressions.cpp
   src/standard_library/bind_compsense.cpp
   src/standard_library/bind_contfrac.cpp
+  src/standard_library/bind_contour_integrals.cpp
   src/standard_library/bind_control.cpp
   src/standard_library/bind_control_design.cpp
   src/standard_library/bind_coulomb_functions.cpp
@@ -270,6 +271,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_complex_expressions
   nimblecas_compsense
   nimblecas_contfrac
+  nimblecas_contour_integrals
   nimblecas_control
   nimblecas_control_design
   nimblecas_coulomb_functions

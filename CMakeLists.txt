@@ -4944,6 +4944,20 @@ target_link_libraries(singularities_tests
 add_test(NAME singularities_tests COMMAND singularities_tests)
 nimblecas_add_fuzz(singularities nimblecas_symbolic nimblecas_complex_expressions nimblecas_fuzz_exact)
 
+# ---- nimblecas.contour_integrals : contours, the residue theorem, argument principle and real integrals ----
+add_library(nimblecas_contour_integrals ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_contour_integrals PUBLIC
+  FILE_SET CXX_MODULES FILES src/contour_integrals/contour_integrals.cppm)
+target_sources(nimblecas_contour_integrals PRIVATE src/contour_integrals/contour_integrals.cpp)
+target_link_libraries(nimblecas_contour_integrals
+  PUBLIC nimblecas_core nimblecas_symbolic nimblecas_bigrational nimblecas_bigratpoly nimblecas_quadrature std_module
+  PRIVATE nimblecas_simplify nimblecas_expr_operators nimblecas_tensor_algebra nimblecas_complex_expressions nimblecas_singularities)
+add_executable(contour_integrals_tests tests/contour_integrals_tests.cpp)
+target_link_libraries(contour_integrals_tests
+  PRIVATE nimblecas_contour_integrals nimblecas_symbolic nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_quadrature nimblecas_reader nimblecas_expr_operators nimblecas_complex_expressions nimblecas_core nimblecas_testing std_module)
+add_test(NAME contour_integrals_tests COMMAND contour_integrals_tests)
+nimblecas_add_fuzz(contour_integrals nimblecas_symbolic nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_quadrature nimblecas_complex_expressions nimblecas_evalnum nimblecas_fuzz_exact)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
