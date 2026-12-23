@@ -399,6 +399,9 @@ auto characteristic_functions(TestContext& t) -> void {
             return d.and_then([s](const Distribution& v) { return characteristic_value(v, s); }).value_or(std::complex{kNan, kNan});
         };
     };
+    // Close to 0 the modulus is 1 - (pi b t)^2 / 6.
+    const auto logistic = logistic_distribution(4.0, 0.01).and_then([](const auto& d) { return characteristic_value(d, -4e-12); });
+    t.expect(logistic && std::abs(*logistic - std::complex{1.0, -1.6e-11}) < 1e-15, "logistic at a tiny argument");
     for (const auto& d : {normal_distribution(1.0, 2.0), cauchy_distribution(-1.0, 0.5), logistic_distribution(0.5, 1.5),
                           levy_distribution(0.0, 1.0), inverse_gaussian_distribution(2.0, 3.0)}) {
         const auto name = d ? d->to_string() : "refused";
@@ -453,6 +456,11 @@ auto limits(TestContext& t) -> void {
     close(t, rate(fair, 0.5), 0.0, 0.0, "at the mean");
     close(t, rate(unit, 0.75), 0.408638820402771158, 1e-11, "uniform");
     close(t, rate(beta_distribution(2.0, 3.0), 0.6), 0.484260961592215557, 1e-10, "beta, by quadrature");
+    refused(t, rate(normal_distribution(-5.0, 3.0), -std::numeric_limits<double>::max()), MathError::overflow, "a rate beyond double");
+    close(t, rate(beta_distribution(2.0, 3.0), 0.01), 6.13188011766736178, 1e-11, "beta, by the series for a large argument");
+    close(t, rate(beta_distribution(2.0, 3.0), 0.999), 17.8420495400112779, 1e-11, "beta, close to 1");
+    close(t, rate(beta_distribution(6.387711397663611, 5.5), 1e-100), 1463.01165143354794, 1e-9, "beta, very close to 0");
+    close(t, rate(beta_distribution(1.0556930288976658, 1.0), 1.2443798299361979e-188), 455.740903942662451, 1e-9, "beta, closer still");
     refused(t, rate(fair, 1.5), MathError::undefined_value, "outside the support");
     refused(t, rate(unit, 1.0), MathError::undefined_value, "an end without an atom");
     refused(t, rate(student_t_distribution(5.0), 1.0), MathError::not_implemented, "a heavy tail");
