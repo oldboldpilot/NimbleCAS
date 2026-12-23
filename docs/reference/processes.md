@@ -39,7 +39,7 @@ Depends on [`distributions`](distributions.md), [`random_variables`](random_vari
 | `CompoundPoisson` | `mean`, `variance`, `cdf`, `masses` by Panjer's recursion, `path` |
 | `renewal_function(wait, t)`, `renewal_asymptote(wait, t)` | the expected number of renewals up to t, and its limit form |
 | `BirthDeathChain` | `transient`, `stationary`, `mean_hitting_time`, `up_probability` on finitely many states |
-| `BranchingProcess` | Galton-Watson: `mean`, `variance`, `extinction_probability`, `extinct_by`, `generation_masses`, `family_masses`, `path` |
+| `BranchingProcess` | Galton-Watson: `offspring_mean`, `offspring_variance`, `extinction_probability`, `extinct_by`, `generation_masses`, `family_masses`, `path` |
 
 ## Random walks and stopping
 
@@ -53,7 +53,7 @@ Depends on [`distributions`](distributions.md), [`random_variables`](random_vari
 
 | Name | Members and meaning |
 |---|---|
-| `BrownianMotion` | drift and volatility: `position`, `transition_density`, `covariance`, passage of a level, maximum and minimum, exit from an interval, `path` |
+| `BrownianMotion` | drift and volatility: `position`, `transition_density`, `covariance`, `passage_cdf`, `passage_density`, `passage_probability` (the probability that the level is reached), `mean_passage_time`, `maximum_cdf` (P(max over [0, t] <= m)), `minimum_cdf`, `maximum_and_position` (P(max >= m and X_t <= x), for x <= m and m >= 0), `exit_up_probability` (the probability of leaving (lower, upper) at the upper end; the interval contains 0), `mean_exit_time`, `path` |
 | `BrownianBridge` | `position`, `covariance`, `maximum_survival`, `minimum_cdf`, `path` |
 | `GeometricBrownian` | `position`, `mean`, `covariance`, `logarithm`, `passage_cdf`, `path` |
 | `OrnsteinUhlenbeck` | `position`, `stationary`, `covariance`, `stationary_covariance`, `mean_passage_time`, `path` |
