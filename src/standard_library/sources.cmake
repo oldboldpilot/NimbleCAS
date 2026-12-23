@@ -27,6 +27,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_diffgeom.cpp
   src/standard_library/bind_diophantine.cpp
   src/standard_library/bind_doubledouble.cpp
+  src/standard_library/bind_draw.cpp
   src/standard_library/bind_dsp.cpp
   src/standard_library/bind_dynamics.cpp
   src/standard_library/bind_eigen.cpp
@@ -167,6 +168,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_diffgeom
   nimblecas_diophantine
   nimblecas_doubledouble
+  nimblecas_draw
   nimblecas_dsp
   nimblecas_dynamics
   nimblecas_eigen

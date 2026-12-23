@@ -41,26 +41,48 @@ e.g. `sin(x)`, stays a symbolic `apply`):
   symbol, taken literally, not substituted; wrong arity / non-symbol → `domain_error`).
 - `simplify(<expr>)` → `simplify` (wrong arity → `domain_error`).
 
+## With a library
+
+A caller may pass a [`Library`](library.md), such as `standard_library()`; the module does not
+depend on any particular one. Then a cell can call its functions, names stand for values of every
+kind, and a plot or diagram (see [`draw`](draw.md)) is put in the HTML as inline SVG. Other values
+that are not numbers or expressions are shown as text. The message of a `CallError` is shown.
+
+````markdown
+```nimblecas
+data = [1, 2, 6]
+stats.mean(data)
+bar_chart(data)
+```
+````
+
+`diff` and `simplify` keep their meaning at the root of a statement; inside another call they are
+not builtins, so give the derivative a name first. A value that is no expression, such as a list,
+used inside one is a `domain_error`. Without a library everything is as described above.
+
 ## Public API (namespace `nimblecas::execdoc`)
 
-- `struct CellResult { std::string source; std::optional<Expr> value; std::string latex; std::optional<MathError> error; bool from_cache; }`.
-- `class Session` — `execute_cell(src) -> Result<CellResult>`, plus binding
-  accessors; bindings are an ordered `vector<pair<string, Expr>>`.
+- `struct CellResult { source, value, latex, error, from_cache, output, message }`: `value` and
+  `latex` for numbers and expressions, `output` for a value of any kind.
+- `class Session` — `Session()` or `Session(library)`, `execute_cell(src) -> Result<CellResult>`,
+  `binding` (as an expression), `value`; bindings are an ordered `vector<pair<string, Value>>`.
 - `class DocumentCache` — incremental-execution cache.
 - `run_cells(md)` / `run_cells(md, cache) -> Result<vector<CellResult>>` — per-cell
   introspection (exposes `from_cache` / `value` / `error`).
 - `run_document(md)` / `run_document(md, cache) -> Result<std::string>` — the HTML.
+- Both also take a library as their last argument.
 
 ## Incremental caching — soundness first
 
 A cell's key is the hash of its exact source text folded with, for every referenced
-bound name, that binding's `structural_hash`. Two defences ensure a cache hit never
+bound name, a hash of its value, and with the library's revision. The functions of a library are
+assumed to depend only on their arguments. Two defences ensure a cache hit never
 surfaces a **stale** result:
 
 1. folding the binding **values** means any upstream change perturbs every
    dependent key; and
 2. a key hit is accepted only after a `matches()` re-check of the stored source
-   text and read-set bindings (`is_equivalent_to`) — a bare hash collision is a
+   text, library revision and read-set values — a bare hash collision is a
    miss and re-executes.
 
 The read-set (identifier tokens ∩ bound names) is a **sound over-approximation**;

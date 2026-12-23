@@ -23,8 +23,8 @@ from fuzz_tests import EXEMPT, ROOT, interfaces, split_parameters  # noqa: E402
 OUT = ROOT / "src" / "standard_library"
 # Modules that act outside the program, start threads or devices, or are this machinery itself.
 EXCLUDED = EXEMPT | {
-    "cache", "catalog", "core", "csp_compile", "execdoc", "gpu", "jit", "library", "logic_compile",
-    "logic_index", "marketdata", "mcp", "memo", "memo_dist", "memo_postgres", "parallel", "plugin", "sat_compile",
+    "cache", "catalog", "core", "csp_compile", "execdoc", "gpu", "graphics", "jit", "library", "logic_compile",
+    "logic_index", "marketdata", "mcp", "memo", "memo_dist", "memo_postgres", "parallel", "plot", "diagram", "plugin", "sat_compile",
     "standard_library", "wasm",
 }
 EXCLUDED_PREFIXES = ("port.", "taskdag", "plugin")
@@ -178,7 +178,7 @@ def writable(kind, types, used, inner=False):
         return writable(result[1], types, used, True)
     if kind == "void":
         return False
-    if kind in SCALARS or kind == "std::string_view":
+    if kind in SCALARS or kind in {"std::string_view", "Scene", "graphics::Scene"}:
         return True
     one = wrapped(kind, "vector|optional")
     if one:

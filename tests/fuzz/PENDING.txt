@@ -29,7 +29,6 @@ dsp
 dynamics
 eigen
 evalnum
-execdoc
 exotics
 extrapolation
 factor

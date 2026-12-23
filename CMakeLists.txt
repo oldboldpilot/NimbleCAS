@@ -727,7 +727,8 @@ target_sources(nimblecas_library PUBLIC
 target_sources(nimblecas_library PRIVATE src/library/library.cpp)
 target_link_libraries(nimblecas_library
   PUBLIC nimblecas_bigmatrix nimblecas_matrix nimblecas_bigratpoly nimblecas_ratpoly nimblecas_bigrational
-         nimblecas_bigint nimblecas_reader nimblecas_simplify nimblecas_symbolic nimblecas_core std_module)
+         nimblecas_bigint nimblecas_reader nimblecas_simplify nimblecas_symbolic nimblecas_graphics nimblecas_core
+         std_module)
 
 # ---- nimblecas.catalog : every exported function, searchable at run time ----
 add_library(nimblecas_catalog ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -1059,9 +1060,10 @@ target_link_libraries(nimblecas_reader
 add_library(nimblecas_execdoc ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_execdoc PUBLIC
   FILE_SET CXX_MODULES FILES src/execdoc/execdoc.cppm)
+target_sources(nimblecas_execdoc PRIVATE src/execdoc/execdoc.cpp)
 target_link_libraries(nimblecas_execdoc
   PUBLIC nimblecas_reader nimblecas_latex nimblecas_diff nimblecas_simplify
-         nimblecas_symbolic nimblecas_core std_module)
+         nimblecas_symbolic nimblecas_core std_module nimblecas_library nimblecas_graphics)
 
 # ---- nimblecas.mechanics : Hamiltonian mechanics, phase space, action-angle ----
 add_library(nimblecas_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -1116,6 +1118,61 @@ target_sources(nimblecas_calcvar PUBLIC
 target_link_libraries(nimblecas_calcvar
   PUBLIC nimblecas_diff nimblecas_simplify nimblecas_symbolic nimblecas_cache
          nimblecas_parallel nimblecas_core std_module)
+
+# ---- nimblecas.graphics : scenes of primitives as SVG, PNG, PDF and TikZ, without a library ----
+add_library(nimblecas_graphics ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graphics PUBLIC
+  FILE_SET CXX_MODULES FILES src/graphics/graphics.cppm)
+target_sources(nimblecas_graphics PRIVATE
+  src/graphics/font.cpp src/graphics/scene.cpp src/graphics/raster.cpp src/graphics/pdf.cpp)
+target_link_libraries(nimblecas_graphics PUBLIC nimblecas_core std_module)
+# Readers of SVG, PNG, PDF and TikZ, shared by the tests of the renderers.
+add_library(nimblecas_render_checks STATIC)
+target_sources(nimblecas_render_checks PUBLIC FILE_SET CXX_MODULES FILES tests/support/render_checks.cppm)
+target_sources(nimblecas_render_checks PRIVATE tests/support/render_checks.cpp)
+target_link_libraries(nimblecas_render_checks PUBLIC std_module)
+
+add_executable(graphics_tests tests/graphics_tests.cpp)
+target_link_libraries(graphics_tests PRIVATE nimblecas_graphics nimblecas_render_checks nimblecas_core nimblecas_testing std_module)
+add_test(NAME graphics_tests COMMAND graphics_tests)
+
+# ---- nimblecas.plot : charts and function plots as graphics scenes ----
+add_library(nimblecas_plot ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_plot PUBLIC
+  FILE_SET CXX_MODULES FILES src/plot/plot.cppm)
+target_sources(nimblecas_plot PRIVATE
+  src/plot/scale.cpp src/plot/sample.cpp src/plot/render.cpp src/plot/surface.cpp)
+target_link_libraries(nimblecas_plot PUBLIC nimblecas_graphics nimblecas_core std_module)
+add_executable(plot_tests tests/plot_tests.cpp)
+target_link_libraries(plot_tests
+  PRIVATE nimblecas_plot nimblecas_render_checks nimblecas_core nimblecas_testing std_module)
+add_test(NAME plot_tests COMMAND plot_tests)
+
+# ---- nimblecas.diagram : graphs, figures and charts of relations as graphics scenes ----
+add_library(nimblecas_diagram ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_diagram PUBLIC
+  FILE_SET CXX_MODULES FILES src/diagram/diagram.cppm)
+target_sources(nimblecas_diagram PRIVATE
+  src/diagram/layout.cpp src/diagram/figures.cpp)
+target_link_libraries(nimblecas_diagram
+  PUBLIC nimblecas_graphics nimblecas_graph nimblecas_symbolic nimblecas_core std_module)
+add_executable(diagram_tests tests/diagram_tests.cpp)
+target_link_libraries(diagram_tests
+  PRIVATE nimblecas_diagram nimblecas_render_checks nimblecas_core nimblecas_testing std_module)
+add_test(NAME diagram_tests COMMAND diagram_tests)
+
+# ---- nimblecas.draw : plots and diagrams with plain arguments, for text to call ----
+add_library(nimblecas_draw ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_draw PUBLIC
+  FILE_SET CXX_MODULES FILES src/draw/draw.cppm)
+target_sources(nimblecas_draw PRIVATE src/draw/draw.cpp)
+target_link_libraries(nimblecas_draw
+  PUBLIC nimblecas_graphics nimblecas_matrix nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_plot nimblecas_diagram nimblecas_evalnum nimblecas_ratpoly)
+add_executable(draw_tests tests/draw_tests.cpp)
+target_link_libraries(draw_tests
+  PRIVATE nimblecas_draw nimblecas_render_checks nimblecas_reader nimblecas_matrix nimblecas_core nimblecas_testing std_module)
+add_test(NAME draw_tests COMMAND draw_tests)
 
 # ---- nimblecas.svgplot : in-core standalone SVG-string plotter (visualization) ----
 add_library(nimblecas_svgplot ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -2696,7 +2753,7 @@ add_test(NAME reader_tests COMMAND reader_tests)
 
 add_executable(execdoc_tests tests/execdoc_tests.cpp)
 target_link_libraries(execdoc_tests
-  PRIVATE nimblecas_execdoc nimblecas_reader nimblecas_latex nimblecas_diff
+  PRIVATE nimblecas_execdoc nimblecas_library nimblecas_standard_library nimblecas_reader nimblecas_latex nimblecas_diff
           nimblecas_simplify nimblecas_symbolic nimblecas_cache nimblecas_parallel
           nimblecas_core nimblecas_testing std_module)
 add_test(NAME execdoc_tests COMMAND execdoc_tests)
@@ -2791,6 +2848,7 @@ nimblecas_add_fuzz(quadrature)
 nimblecas_add_fuzz(odesolve)
 nimblecas_add_fuzz(stationary)
 nimblecas_add_fuzz(library nimblecas_fuzz_exact)
+nimblecas_add_fuzz(execdoc nimblecas_bigint nimblecas_library nimblecas_standard_library nimblecas_symbolic)
 nimblecas_add_fuzz(catalog)
 nimblecas_add_fuzz(umbral nimblecas_fuzz_exact)
 nimblecas_add_fuzz(fractional nimblecas_fuzz_exact)
@@ -2838,6 +2896,10 @@ target_link_libraries(normal_forms_tests
 add_test(NAME normal_forms_tests COMMAND normal_forms_tests)
 nimblecas_add_fuzz(normal_forms nimblecas_fuzz_exact nimblecas_matrix nimblecas_bigmatrix
                    nimblecas_bigrational nimblecas_bigratpoly nimblecas_ratpoly nimblecas_bigint)
+nimblecas_add_fuzz(graphics nimblecas_render_checks)
+nimblecas_add_fuzz(plot nimblecas_graphics nimblecas_render_checks)
+nimblecas_add_fuzz(draw nimblecas_graphics nimblecas_matrix nimblecas_symbolic nimblecas_render_checks)
+nimblecas_add_fuzz(diagram nimblecas_graphics nimblecas_graph nimblecas_symbolic nimblecas_render_checks)
 
 # ---- nimblecas.standard_library : every function that text can call, bound from the interfaces ----
 include(src/standard_library/sources.cmake)
@@ -2951,7 +3013,7 @@ target_sources(nimblecas_mcp_server PRIVATE src/mcp/mcp.cpp)
 target_link_libraries(nimblecas_mcp_server
   PUBLIC nimblecas_library std_module
   PRIVATE nimblecas_fastjson nimblecas_catalog nimblecas_execdoc nimblecas_symbolic nimblecas_bigrational
-          nimblecas_core)
+          nimblecas_graphics nimblecas_core)
 add_executable(nimblecas_mcp tools/nimblecas_mcp.cpp)
 target_link_libraries(nimblecas_mcp PRIVATE nimblecas_mcp_server nimblecas_standard_library std_module)
 add_executable(mcp_tests tests/mcp_tests.cpp)

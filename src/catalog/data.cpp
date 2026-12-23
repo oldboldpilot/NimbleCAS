@@ -876,6 +876,35 @@ DdeSolution	struct DdeSolution	The piecewise solution: pieces[k] is the solution
 evaluate_series	auto evaluate_series(const PowerSeries& series, const Rational& s) -> Result<Rational>	Exact truncated value of a power series at a rational point: sum_{i} c_i * s^i over the retained coefficients, by Horner over Q. Never fails on the series itself (only on a Rational overflow along the way).
 solve_method_of_steps	auto solve_method_of_steps(const DdeOperator& f, const PowerSeries& history_on_first_interval, Rational tau, std::size_t num_intervals, std::size_t order) -> Result<DdeSolution>	Solve u'(t) = f(t, u(t), u(t - tau)) on [0, num_intervals*tau] by the method of steps, returning one order-`order` PowerSeries per interval in local coordinates. `history_on_first_interval` is the history already expressed in interval 0's local frame (history_local(s) = history(s - tau) for s in [0, tau]); it is normalised to the working `order`. domain_error if tau <= 0, order == 0, or num_intervals == 0; any powerseries or Rational error raised while solving is propagated.
 evaluate	auto evaluate(const DdeSolution& sol, const Rational& t) -> Result<Rational>	Evaluate the piecewise solution at a rational time t in [0, num_intervals*tau]: locate the interval k = floor(t / tau) and return pieces[k] at the local s = t - k*tau (the right endpoint t = num_intervals*tau is served by the last piece at s = tau). t < 0 or t beyond the solved range is a domain_error, as is an empty solution.)text",
+R"text(diagram	docs/reference/diagram.md	Graph drawing under five layouts, expression trees, state machines, commutative, block, Feynman and circuit diagrams, Venn, Gantt, tree map and Sankey; DOT and Mermaid export.
+Node	struct Node	
+Edge	struct Edge	
+Network	struct Network	
+Placement	struct Placement	Where everything goes, in pixels from the top left.
+Options	struct Options	
+place	auto place(const Network& network, Layout layout) -> Result<Placement>	layered: Sugiyama's steps (cycles reversed, longest-path layers, dummy vertices, barycentre ordering). force: Fruchterman-Reingold from a fixed start, then spread until nothing overlaps. tree: the Reingold-Tilford tidy tree; domain_error unless the edges form a forest. circular and grid: in node order. domain_error for an edge to a missing node; not_implemented over the limits.
+draw	auto draw(const Network& network, Layout layout = Layout::layered, const Options& options =	The drawing. A drawing larger than 4096 pixels is scaled down to fit.
+network_of	auto network_of(const Graph& g) -> Result<Network>	The vertices 0 .. n-1 as circles; weights as labels where some weight is not 1.
+expression_tree	auto expression_tree(const Expr& e) -> Result<Network>	The tree of an expression, children in order. not_implemented over kMaxNodes nodes.
+to_dot	auto to_dot(const Network& network) -> Result<std::string>	
+to_mermaid	auto to_mermaid(const Network& network) -> Result<std::string>	
+Transition	struct Transition	
+state_machine	auto state_machine(std::span<const std::string> states, std::span<const Transition> transitions, std::size_t start, std::span<const std::size_t> accepting, const Options& options =	States as circles, accepting ones doubled, an arrow into the start state.
+Object	struct Object	
+commutative_diagram	auto commutative_diagram(std::span<const Object> objects, std::span<const Edge> arrows, const Options& options =	Objects on a lattice (at most 12 by 12, one to a place), arrows between distinct objects.
+Block	struct Block	
+Wire	struct Wire	
+block_diagram	auto block_diagram(std::span<const Block> blocks, std::span<const Wire> wires, const Options& options =	Blocks in columns along the signal; feedback and long wires run below the blocks. At most 100 blocks, 16 ports a side and 300 wires.
+Line	struct Line	
+feynman_diagram	auto feynman_diagram(std::span<const graphics::Point> vertices, std::span<const Line> lines, const Options& options =	Vertices at given positions (x right, y up, in any unit) joined by particle lines.
+Part	struct Part	
+circuit_diagram	auto circuit_diagram(std::span<const Part> parts, const Options& options =	Parts between grid points, a dot where three or more ends meet. domain_error for a part of length 0 other than ground.
+venn	auto venn(std::span<const std::string> names, std::span<const std::string> regions, const Options& options =	Two or three sets. regions holds the text of each part, indexed by membership bits minus one (A = 1, B = 2, C = 4): 3 texts for two sets, 7 for three. Areas are not to scale.
+Task	struct Task	
+gantt	auto gantt(std::span<const Task> tasks, const Options& options =	
+treemap	auto treemap(std::span<const double> values, std::span<const std::string> names, const Options& options =	The squarified tree map: areas in proportion to the values, which must not be negative.
+Flow	struct Flow	
+sankey	auto sankey(std::span<const std::string> names, std::span<const Flow> flows, const Options& options =	Flows with widths in proportion to their values. domain_error when they form a cycle.)text",
 R"text(diff	docs/reference/diff.md	Symbolic differentiation with an elementary + special-function derivative table.
 differentiate	auto differentiate(const Expr& u, std::string_view var) -> Result<Expr>	)text",
 R"text(diffgeom	docs/reference/diffgeom.md	Differential geometry of parametrized curves and surfaces.
@@ -980,6 +1009,30 @@ dd_dot_scalar	auto dd_dot_scalar(std::span<const double> a, std::span<const doub
 dd_poly_eval	auto dd_poly_eval(std::span<const double> coeffs, double x) noexcept -> DoubleDouble	Compensated polynomial evaluation P(x) = sum_i coeffs[i] * x^i (coeffs[i] is the coefficient of x^i). Uses a 4-way interleaved Horner scheme: four strided sub-Horners run in parallel over y = x^4, then are recombined — accurate and vectorisable, unlike a single sequential Horner. (To evaluate one polynomial at MANY points at once, see nimblecas.simd::horner_step.)
 dd_poly_eval_scalar	auto dd_poly_eval_scalar(std::span<const double> coeffs, double x) noexcept -> DoubleDouble	
 batched_backend	auto batched_backend() noexcept -> std::string_view	Which path the dispatched batched kernels are using on this host ("scalar" or a description of the SIMD backend), for diagnostics/tests.)text",
+R"text(draw	docs/reference/draw.md	Plots and diagrams with plain arguments, such as plot(sin(x), x, 0, 10), callable from text, documents and the MCP server.
+plot	auto plot(const Expr& f, std::string_view x, double a, double b) -> Result<Scene>	y = f(x) for x in [a, b].
+plot	auto plot(const std::vector<Expr>& fs, std::string_view x, double a, double b) -> Result<Scene>	Several functions on the same axes, at most 16, each named in the legend.
+log_log_plot	auto log_log_plot(const Expr& f, std::string_view x, double a, double b) -> Result<Scene>	The same on logarithmic axes; a > 0, and only positive values show.
+parametric_plot	auto parametric_plot(const Expr& fx, const Expr& fy, std::string_view t, double a, double b) -> Result<Scene>	The curve (fx(t), fy(t)).
+polar_curve_plot	auto polar_curve_plot(const Expr& r, std::string_view t, double a, double b) -> Result<Scene>	The curve r(t) in polar coordinates.
+contour_plot	auto contour_plot(const Expr& f, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1) -> Result<Scene>	Plots of f(x, y) over [x0, x1] x [y0, y1].
+filled_contour_plot	auto filled_contour_plot(const Expr& f, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1) -> Result<Scene>	
+density_plot	auto density_plot(const Expr& f, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1) -> Result<Scene>	
+implicit_plot	auto implicit_plot(const Expr& f, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1) -> Result<Scene>	The curve f = 0.
+surface_graph	auto surface_graph(const Expr& f, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1) -> Result<Scene>	
+vector_field_plot	auto vector_field_plot(const Expr& u, const Expr& v, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1) -> Result<Scene>	The field (u, v) as arrows, and as streamlines: the phase portrait of x' = u, y' = v.
+phase_portrait	auto phase_portrait(const Expr& u, const Expr& v, std::string_view x, double x0, double x1, std::string_view y, double y0, double y1) -> Result<Scene>	
+domain_plot	auto domain_plot(const Expr& f, std::string_view z, double re0, double re1, double im0, double im1) -> Result<Scene>	Domain colouring of a function of the complex variable z over a rectangle: hue is the argument, the bands are doublings of the modulus. The symbol i is the imaginary unit, pi and e the constants; sin cos tan sinh cosh tanh exp log sqrt abs are understood, others are not_implemented.
+line_plot	auto line_plot(const std::vector<double>& xs, const std::vector<double>& ys) -> Result<Scene>	Data.
+scatter_plot	auto scatter_plot(const std::vector<double>& xs, const std::vector<double>& ys) -> Result<Scene>	
+bar_chart	auto bar_chart(const std::vector<double>& values) -> Result<Scene>	
+bar_chart	auto bar_chart(const std::vector<double>& values, const std::vector<std::string>& names) -> Result<Scene>	
+histogram_plot	auto histogram_plot(const std::vector<double>& values) -> Result<Scene>	Bins by Sturges' rule.
+box_plot	auto box_plot(const std::vector<std::vector<double>>& groups) -> Result<Scene>	
+pie_plot	auto pie_plot(const std::vector<double>& values, const std::vector<std::string>& names) -> Result<Scene>	
+treemap_plot	auto treemap_plot(const std::vector<double>& values, const std::vector<std::string>& names) -> Result<Scene>	
+graph_plot	auto graph_plot(const Matrix& adjacency) -> Result<Scene>	The graph with an edge i-j for every non-zero entry: undirected when the matrix is symmetric, with the entry as its label when it is not 1. Square, at most 200 rows.
+tree_plot	auto tree_plot(const Expr& e) -> Result<Scene>	The tree of an expression.)text",
 R"text(dsp	docs/reference/dsp.md	DSP filter design & filtering (numerical): windowed FIR, bilinear Butterworth/Chebyshev-I IIR biquads, Direct Form II filtering, `freqz`.
 BiquadSection	struct BiquadSection	
 fir_window	auto fir_window(std::size_t length, WindowType type) -> Result<std::vector<double>>	
@@ -1072,26 +1125,31 @@ R"text(evalnum	docs/reference/evalnum.md	**Numerical** (IEEE-754 double) samplin
 eval_double	auto eval_double(const Expr& e, std::string_view var, double x) -> Result<double>	Evaluate expression `e` to a double, substituting `x` for every occurrence of the symbol named `var`. Delegates to the map overload with a single binding so the evaluation logic exists in exactly one place.
 eval_double	auto eval_double(const Expr& e, const std::unordered_map<std::string, double>& bindings) -> Result<double>	Evaluate expression `e` to a double using `bindings` to resolve symbols. Symbols "pi" and "e" resolve to std::numbers::pi / std::numbers::e when not shadowed by an explicit binding of the same name. Any other unbound symbol, or a function whose name is not in the elementary-function whitelist (sin, cos, tan, cot, sec, csc, sinh, cosh, tanh, exp, log, sqrt, abs), yields MathError::domain_error. Any non-finite intermediate result also yields MathError::domain_error.)text",
 R"text(execdoc	docs/reference/execdoc.md	Executable document engine (§7.13): runs ` ```nimblecas ` cells over `reader`+`simplify`+`diff`, incremental cache, HTML/MathJax render — a data bridge, honest exact results with captured cell errors.
-CellResult	struct CellResult	Result of executing one code cell. `value`/`latex` are the last statement's exact value and its LaTeX rendering when the cell succeeded; `error` holds the captured MathError when it did not (in which case `value` is empty and `latex` is empty). `from_cache` is set by the document driver when the result was reused from a DocumentCache.
+CellResult	struct CellResult	Result of executing one code cell. `value`/`latex` are the last statement's exact value and its LaTeX rendering when the cell succeeded and the value is a number or an expression; `output` is the value of any kind; `error` holds the captured MathError when it did not succeed (in which case `value`, `latex` and `output` are empty), and `message` what the library said of it, if anything. `from_cache` is set by the document driver when the result was reused from a DocumentCache.
 CachedCell	struct CachedCell	A cached, previously-executed cell (public because it appears in DocumentCache's interface). `read_bindings` is the verified read-set snapshot (sorted by name); `delta` is the set of bindings the cell produced, replayed on a cache hit.
-CachedCell::matches	auto matches(std::string_view src, const std::vector<std::pair<std::string, Expr>>& snap) const -> bool	Exact-match guard against structural_hash collisions: same source text and the same read-set (names equal, values structurally equivalent). Both vectors are sorted by name so a positional comparison is valid.
+CachedCell::matches	auto matches(std::string_view src, const Bindings& snap, std::uint64_t revision = 0) const -> bool	Exact-match guard against hash collisions: same source text, library and read-set (names and values equal). Both vectors are sorted by name, so compare them by position.
 Session	class Session	A running notebook session: an ordered list of name -> Expr bindings and the cell evaluator that reads and extends them.
 Session::execute_cell	auto execute_cell(std::string_view src) -> Result<CellResult>	Execute one cell's source, mutating the session bindings. The outer Result is always a value: a cell error is captured inside CellResult.error (honesty rule), never returned as the error branch.
-Session::execute_cell_tracked	auto execute_cell_tracked(std::string_view src) -> std::pair<CellResult, std::vector<std::pair<std::string, Expr>>>	Execute one cell and also report the bindings it created/updated (for the document cache to replay on a later hit).
-Session::referenced_bindings	auto referenced_bindings(std::string_view src) const -> std::vector<std::pair<std::string, Expr>>	The currently-bound names the given cell source references (sorted by name) — the read-set used to key the incremental cache.
-Session::apply_bindings	auto apply_bindings(const std::vector<std::pair<std::string, Expr>>& delta) -> void	Replay a set of bindings (used on a cache hit instead of re-executing).
-Session::binding	auto binding(std::string_view name) const -> std::optional<Expr>	
-Session::bindings	auto bindings() const -> std::span<const std::pair<std::string, Expr>>	
+Session::execute_cell_tracked	auto execute_cell_tracked(std::string_view src) -> std::pair<CellResult, Bindings>	Execute one cell and also report the bindings it created/updated (for the document cache to replay on a later hit).
+Session::referenced_bindings	auto referenced_bindings(std::string_view src) const -> Bindings	The currently-bound names the given cell source references (sorted by name) — the read-set used to key the incremental cache.
+Session::apply_bindings	auto apply_bindings(const Bindings& delta) -> void	Replay a set of bindings (used on a cache hit instead of re-executing).
+Session::binding	auto binding(std::string_view name) const -> std::optional<Expr>	The value of a name as an expression, and as it is.
+Session::value	auto value(std::string_view name) const -> std::optional<Value>	
+Session::bindings	auto bindings() const -> std::span<const std::pair<std::string, Value>>	
 Session::clear	auto clear() -> void	
 DocumentCache	class DocumentCache	Incremental cache across whole-document runs. Keyed by the cell key (source hash + read-set value hashes); a hit is only accepted after CachedCell::matches verifies.
-DocumentCache::lookup	auto lookup(std::size_t key, std::string_view src, const std::vector<std::pair<std::string, Expr>>& snap) const -> std::optional<CachedCell>	Return the cached cell for `key` iff it exactly matches `src` + `snap`; a mere hash collision (matches() == false) reports a miss so the driver re-executes.
+DocumentCache::lookup	auto lookup(std::size_t key, std::string_view src, const Bindings& snap, std::uint64_t revision = 0) const -> std::optional<CachedCell>	Return the cached cell for `key` iff it exactly matches `src` + `snap`; a mere hash collision (matches() == false) reports a miss so the driver re-executes.
 DocumentCache::store	auto store(std::size_t key, CachedCell entry) -> void	
 DocumentCache::size	auto size() const noexcept -> std::size_t	
 DocumentCache::clear	auto clear() -> void	
 run_cells	auto run_cells(std::string_view markdown) -> Result<std::vector<CellResult>>	Execute the cells of `markdown` in order, returning each cell's result. The no-cache overload always re-executes; the cached overload consults/updates `cache`.
 run_cells	auto run_cells(std::string_view markdown, DocumentCache& cache) -> Result<std::vector<CellResult>>	
 run_document	auto run_document(std::string_view markdown) -> Result<std::string>	Execute `markdown` and render it to a single HTML string (prose passed through escaped, each cell as its input <pre> plus its LaTeX output in `\( ... \)` or an inline error box). MathJax/KaTeX is the host page's responsibility.
-run_document	auto run_document(std::string_view markdown, DocumentCache& cache) -> Result<std::string>	)text",
+run_document	auto run_document(std::string_view markdown, DocumentCache& cache) -> Result<std::string>	
+run_cells	auto run_cells(std::string_view markdown, const Library& library) -> Result<std::vector<CellResult>>	The same with a library.
+run_cells	auto run_cells(std::string_view markdown, DocumentCache& cache, const Library& library) -> Result<std::vector<CellResult>>	
+run_document	auto run_document(std::string_view markdown, const Library& library) -> Result<std::string>	
+run_document	auto run_document(std::string_view markdown, DocumentCache& cache, const Library& library) -> Result<std::string>	)text",
 R"text(exotics	docs/reference/exotics.md	Exotic-option pricing over [`pricing`](reference/pricing.md): Cox-Ross-Rubinstein binomial (European/American + escrowed discrete dividends), Reiner-Rubinstein analytic single barriers (8 types + rebate), Goldman-Sosin-Gatto lookback, a Crank-Nicolson/Rannacher finite-difference PDE (Thomas/PSOR), and Margrabe/Kirk/Geske/chooser/basket via a Drezner bivariate-normal CDF — reusing the counter-based RNG and Black-Scholes core, never NaN/inf.
 crr_binomial	auto crr_binomial(const OptionSpec& spec, int steps, Exercise exercise) -> Result<double>	CRR binomial price with `steps` time steps. u = e^{sigma sqrt(dt)}, d = 1/u, and the risk-neutral up-probability p = (e^{(r-q)dt} - d)/(u - d). American exercise takes max(continuation, intrinsic) at every node. Converges to Black-Scholes as steps grow (O(1/steps), with the classic even/odd oscillation). `steps` is capped: > 100000 (or < 1) -> domain_error; parameters with p outside [0,1] (far too few steps) -> not_converged rather than a silently-negative "probability".
 CashDividend	struct CashDividend	A discrete cash dividend: `amount` paid at time `time` (years from valuation).
@@ -1587,6 +1645,58 @@ maximum_clique	auto maximum_clique(const Graph& g, std::uint64_t node_budget = k
 spanning_tree_count	auto spanning_tree_count(const Graph& g) -> Result<BigInt>	Kirchhoff's theorem, exact. Undirected only; parallel edges give different trees; weights are ignored. domain_error without vertices; not_implemented above 128 vertices.
 chromatic_polynomial	auto chromatic_polynomial(const Graph& g) -> Result<std::vector<std::int64_t>>	Coefficients of the chromatic polynomial, constant term first, n + 1 of them (all zero for a graph with a self-loop). Undirected only; not_implemented above 10 vertices.
 find_isomorphism	auto find_isomorphism(const Graph& g, const Graph& h, std::uint64_t node_budget = kDefaultNodeBudget) -> Result<std::optional<std::vector<Vertex>>>	A bijection m with as many edges u -> v in g as m[u] -> m[v] in h, or nullopt if there is none. Weights are ignored; graphs of different directedness are a domain_error. not_implemented above 64 vertices; not_converged when the node budget is spent.)text",
+R"text(graphics	docs/reference/graphics.md	Scenes of primitives (paths, text, images, groups, clips) written as SVG, PNG, PDF and TikZ without a library; the same bytes on every platform.
+Color	struct Color	
+Point	struct Point	
+Rect	struct Rect	
+Affine	struct Affine	(x, y) -> (a x + c y + e, b x + d y + f), as in SVG and PDF.
+Affine::translate	static auto translate(double dx, double dy) -> Affine	
+Affine::scale	static auto scale(double sx, double sy) -> Affine	
+Affine::rotate	static auto rotate(double radians) -> Affine	
+Affine::after	auto after(const Affine& inner) const -> Affine	
+Affine::apply	auto apply(Point p) const -> Point	
+Style	struct Style	
+Style::filled	static auto filled(Color c) -> Style	
+Style::stroked	static auto stroked(Color c, double w = 1.0) -> Style	
+Line	struct Line	
+Polygon	struct Polygon	
+Circle	struct Circle	
+PathStep	struct PathStep	
+Path	struct Path	Straight lines and cubic Bezier curves. A step before any move_to starts at its own end.
+Path::move_to	auto move_to(Point p) -> Path&	
+Path::line_to	auto line_to(Point p) -> Path&	
+Path::cubic_to	auto cubic_to(Point first, Point second, Point to) -> Path&	
+Path::quad_to	auto quad_to(Point control, Point to) -> Path&	
+Path::close	auto close() -> Path&	
+Path::arc	auto arc(Point centre, double radius, double from, double to) -> Path&	A circular arc from angle `from` to `to` (radians, clockwise on the page), joined to the current point by a line when there is one.
+Text	struct Text	
+Image	struct Image	
+Group	struct Group	
+Element	struct Element	
+Scene	struct Scene	
+Scene::add	template <class Shape> auto add(Shape shape) -> Scene&	
+Spot	struct Spot	Hundredths of a pixel.
+FlatStep	struct FlatStep	
+PathItem	struct PathItem	
+TextItem	struct TextItem	
+ImageItem	struct ImageItem	
+DisplayList	struct DisplayList	
+flatten	auto flatten(const Scene& scene) -> Result<DisplayList>	
+decode_text	auto decode_text(std::string_view text) -> std::u32string	The code points of a label, with U+FFFD for what is not UTF-8 or cannot stand in XML.
+encode_utf8	auto encode_utf8(std::u32string_view text) -> std::string	
+text_width	auto text_width(std::string_view text, double size) -> double	
+advance_width	auto advance_width(char32_t c) -> double	
+fit_text	auto fit_text(std::string_view text, double size, double room) -> std::string	The text, cut and ended with "..." when it is wider than `room`; empty when not even that fits.
+text_bounds	auto text_bounds(const Text& text) -> Rect	The box around the glyphs of a label, ascent 0.75 and descent 0.25 of the size.
+Bitmap	struct Bitmap	
+to_svg	auto to_svg(const Scene& scene) -> Result<std::string>	
+to_tikz	auto to_tikz(const Scene& scene) -> Result<std::string>	
+to_pdf	auto to_pdf(const Scene& scene) -> Result<std::string>	
+rasterize	auto rasterize(const Scene& scene, double scale = 1.0) -> Result<Bitmap>	`scale` pixels to a page pixel, in [0.1, 8]. Without a background the page is transparent.
+to_png	auto to_png(const Scene& scene, double scale = 1.0) -> Result<std::string>	
+encode_png	auto encode_png(const Bitmap& bitmap) -> Result<std::string>	domain_error when the pixel count does not match the sides, or a side is 0.
+zlib_compress	auto zlib_compress(std::string_view bytes) -> std::string	A zlib stream (RFC 1950) of one deflate block with fixed Huffman codes.
+base64	auto base64(std::string_view bytes) -> std::string	)text",
 R"text(groebner	docs/reference/groebner.md	Groebner bases over Q: membership with certificates, elimination, operations on ideals, dimension, zero-dimensional systems, implicitization.
 MonomialOrder	struct MonomialOrder	A monomial order on Q[variables]; variables.front() is the largest. The elimination order compares the first `block` variables by grevlex and breaks ties by grevlex on the rest, so a monomial containing one of the first `block` variables exceeds every monomial without them.
 MonomialOrder::lex	static auto lex(std::vector<std::string> variables) -> MonomialOrder	
@@ -2119,10 +2229,11 @@ Laurent::multiply	auto multiply(const Laurent& o) const -> Result<Laurent>	Cauch
 Laurent::inverse	auto inverse() const -> Result<Laurent>	Multiplicative inverse. Factors out the valuation v (Laurent = x^v * unit, unit a power series with nonzero constant term) and inverts the unit via the PowerSeries recurrence; the result has valuation -v. domain_error when the tracked part is entirely zero (no invertible leading term).
 Laurent::divide	auto divide(const Laurent& o) const -> Result<Laurent>	Division: this * o.inverse() (o's tracked part must have a nonzero leading term).)text",
 R"text(library	docs/reference/library.md	Functions called by name with run-time values: text to values, checked arguments, evaluation of calls within expressions.
+Graphic	struct Graphic	A plot or a diagram. The scene is shared, never changed.
 Value	class Value	
 Value::storage	auto storage() const noexcept -> const Storage&	
 Value::get	template <class T> auto get() const -> std::optional<T>	
-Value::to_string	auto to_string() const -> std::string	Text that parse_value reads back to the same value, with these exceptions: a binary floating-point number reads back as the exact decimal it is printed as; nothing, a complex number, a record and an infinite or undefined number do not read back.
+Value::to_string	auto to_string() const -> std::string	Text that parse_value reads back to the same value, with these exceptions: a binary floating-point number reads back as the exact decimal it is printed as; nothing, a complex number, a record, a graphic and an infinite or undefined number do not read back.
 Value::kind	auto kind() const -> std::string_view	"number", "list", ...
 Field	struct Field	
 CallError	struct CallError	What went wrong, for a reader: the message names the function and the argument.
@@ -2172,6 +2283,9 @@ T	template <class T> struct Conversion<std::optional<T>>
 Conversion	template <class... T> struct Conversion<std::tuple<T...>>	
 Conversion::to	static auto to(const std::tuple<T...>& x) -> Value	
 A	template <class A, class B> struct Conversion<std::pair<A, B>>	
+Conversion	template <> struct Conversion<graphics::Scene>	
+Conversion::from	static auto from(const Value& v) -> std::optional<graphics::Scene>	
+Conversion::to	static auto to(graphics::Scene x) -> Value	
 Conversion	template <> struct Conversion<RationalPoly>	A polynomial is the list of its coefficients, constant term first; a matrix is the list of its rows.
 Conversion::from	static auto from(const Value& v) -> std::optional<RationalPoly>	
 Conversion::to	static auto to(const RationalPoly& x) -> Value	
@@ -2191,6 +2305,8 @@ Library::functions	auto functions() const noexcept -> std::span<const LibraryFun
 Library::contains	auto contains(std::string_view name) const -> bool	Whether call finds this name.
 Library::call	auto call(std::string_view name, std::span<const Value> arguments) const -> CallResult<Value>	Calls "name" or "module.name". domain_error with a message when there is no such function, when several modules have it, or when the arguments fit none of its forms; otherwise what the function returns.
 Library::evaluate	auto evaluate(std::string_view text) const -> CallResult<Value>	Evaluates text such as "gamma(5) / 2" or "[det([[1, 2], [3, 4]]), 7]": a value, in which each call of a function of this library is replaced by its result. A call whose arguments do not fit, such as gamma(x), stays as it is when it is part of an expression.
+Library::evaluate	auto evaluate(std::string_view text, const Names& names) const -> CallResult<Value>	
+Library::revision	auto revision() const noexcept -> std::uint64_t	Changes whenever a function is added; two libraries never share a value, except copies. Zero for a library with no functions.
 R	template <class R> struct ResultConversion	
 T	template <class T> struct ResultConversion<Result<T>>	)text",
 R"text(lie	docs/reference/lie.md	Matrix Lie algebras: bracket, structure constants, Killing form, exponential map, truncated Lie transforms/series.
@@ -3103,6 +3219,70 @@ build_round_graph	auto build_round_graph(const TaskRegistry& reg, const Task& ta
 distributed_evaluate	auto distributed_evaluate(const Task& task, std::span<const State> states, Heuristic h, std::size_t shards, Executor& exec) -> Result<std::vector<std::optional<std::int64_t>>>	The heuristic value of each state, evaluated across `exec`. Exposed because it is the actual parallel primitive the searches are built on, and because batch evaluation is useful on its own -- for a portfolio, or for measuring a heuristic over a sample of states. A `std::nullopt` entry means the goal is unreachable from that state even under the delete relaxation, which for `h_max` is a proof that it is unreachable in the real task.
 distributed_astar_plan	auto distributed_astar_plan(const Task& task, std::uint64_t max_expansions, std::size_t shards, Executor& exec) -> Result<PlanResult>	OPTIMAL distributed planning: A* with h_max, expanding a whole f-layer per round. Returns a plan of the same COST as `astar_plan` -- see the equivalence contract in the header for why the plan itself may differ when several optimal plans exist. `undefined_value` when the task is provably unsolvable, `not_converged` when `max_expansions` ran out.
 distributed_gbfs_plan	auto distributed_gbfs_plan(const Task& task, std::uint64_t max_expansions, std::size_t beam, std::size_t shards, Executor& exec) -> Result<PlanResult>	SATISFICING distributed planning: greedy best-first search, expanding a batch of the best states per round. NO CLAIM OF OPTIMALITY, exactly as `gbfs_plan` makes none. `beam` is how many of the best-h states are expanded per round; 1 reproduces a strictly serial greedy search, and larger values trade more work per round for fewer rounds.)text",
+R"text(plot	docs/reference/plot.md	Charts and function plots: scales and ticks, statistical charts, contour, field, complex, polar and 3-D surface plots; poles and jumps are breaks.
+Tick	struct Tick	
+linear_ticks	auto linear_ticks(double lo, double hi, std::size_t target = 6) -> Result<std::vector<Tick>>	Heckbert's "nice numbers" with steps of 1, 2, 2.5 or 5 times a power of ten, choosing the step whose number of ticks is closest to `target`. The first tick is at or below lo, the last at or above hi (within 1e-6 of a step), the steps are equal, and each value is the number its label reads. domain_error unless lo < hi, both at most 1e300 in magnitude and apart by at least 1e-9 of the larger magnitude and by 1e-300, and 2 <= target <= 100.
+log_ticks	auto log_ticks(double lo, double hi, std::size_t target = 6) -> Result<std::vector<Tick>>	Powers of ten covering [lo, hi], thinned to about `target`; within less than one decade, the positive linear ticks. domain_error unless 0 < lo < hi.
+date_ticks	auto date_ticks(double lo, double hi, std::size_t target = 6) -> Result<std::vector<Tick>>	Calendar ticks inside [lo, hi], values in days since 1970-01-01: years, months, days, hours or minutes. domain_error for a span under one minute or dates beyond the years -9999 to 9999.
+colormap	auto colormap(std::string_view name, double t) -> Result<graphics::Color>	"viridis", "magma", "inferno", "plasma" (perceptually uniform, from the control points published with matplotlib), "rdbu" (ColorBrewer, diverging), "gray" and "hsv" (cyclic). t is clamped to [0, 1]; domain_error for a NaN or an unknown name.
+series_color	auto series_color(std::size_t index) -> graphics::Color	The colour of the n-th series: the Okabe-Ito palette, repeating.
+Bins	struct Bins	
+histogram_bins	auto histogram_bins(std::span<const double> values, BinRule rule = BinRule::sturges, std::size_t bins = 10) -> Result<Bins>	Bins of equal width from the least to the greatest finite value; each holds its lower edge and the last also its upper. Sturges: ceil(log2 n) + 1 bins. Scott: width 3.49 s n^(-1/3). Freedman-Diaconis: width 2 IQR n^(-1/3). Square root: ceil(sqrt n). count: `bins` of them. A width of zero gives Sturges' number; at most 1000 bins. domain_error without a finite value.
+BoxStats	struct BoxStats	
+box_stats	auto box_stats(std::span<const double> values) -> Result<BoxStats>	Quartiles by linear interpolation between order statistics, of the finite values.
+SampleOptions	struct SampleOptions	
+sample_function	auto sample_function(const Function& f, double a, double b, const SampleOptions& options =	The graph of f over [a, b] as pieces that may be drawn as polylines. domain_error unless a < b, both finite and at most 1e300.
+Grid	struct Grid	
+Grid::at	auto at(std::size_t column, std::size_t row) const -> double	
+Grid::x	auto x(std::size_t column) const -> double	
+Grid::y	auto y(std::size_t row) const -> double	
+sample_grid	auto sample_grid(const Field& f, double x0, double x1, double y0, double y1, std::size_t columns = 101, std::size_t rows = 101) -> Result<Grid>	f at columns x rows points. domain_error for an empty range or fewer than 2 points a side.
+contour_lines	auto contour_lines(const Grid& grid, double level) -> Result<std::vector<Segment>>	Marching squares, the two crossings of a saddle cell chosen by the value of the bilinear interpolant at its saddle point. A point counts as above when its value is at least the level. Cells with a corner that is not finite are skipped.
+Options	struct Options	
+XyLayer	struct XyLayer	
+BarLayer	struct BarLayer	
+HistogramLayer	struct HistogramLayer	
+SpreadLayer	struct SpreadLayer	
+ErrorLayer	struct ErrorLayer	
+FunctionLayer	struct FunctionLayer	
+CurveLayer	struct CurveLayer	
+ImplicitLayer	struct ImplicitLayer	
+RegionLayer	struct RegionLayer	
+HeatLayer	struct HeatLayer	
+ContourLayer	struct ContourLayer	
+FieldLayer	struct FieldLayer	
+DomainLayer	struct DomainLayer	
+Note	struct Note	
+Plot	class Plot	
+Plot::line	auto line(std::vector<double> xs, std::vector<double> ys, std::string label =	
+Plot::scatter	auto scatter(std::vector<double> xs, std::vector<double> ys, std::string label =	
+Plot::area	auto area(std::vector<double> xs, std::vector<double> ys, std::string label =	
+Plot::stem	auto stem(std::vector<double> xs, std::vector<double> ys, std::string label =	
+Plot::step	auto step(std::vector<double> xs, std::vector<double> ys, std::string label =	
+Plot::bars	auto bars(std::vector<double> values, std::vector<std::string> names =	Bars at 1, 2, ... named by `names` (empty: their numbers). One bar layer to a plot.
+Plot::histogram	auto histogram(std::vector<double> values, BinRule rule = BinRule::sturges, std::size_t bins = 10, std::string label =	
+Plot::box	auto box(std::vector<std::vector<double>> groups, std::vector<std::string> names =	
+Plot::violin	auto violin(std::vector<std::vector<double>> groups, std::vector<std::string> names =	
+Plot::error_bars	auto error_bars(std::vector<double> xs, std::vector<double> ys, std::vector<double> errors, std::string label =	
+Plot::function	auto function(Function f, double a, double b, std::string label =	
+Plot::parametric	auto parametric(Function x, Function y, double t0, double t1, std::string label =	
+Plot::implicit	auto implicit(Field f, double x0, double x1, double y0, double y1, std::string label =	The curve f(x, y) = 0 on a grid of `points` a side.
+Plot::region	auto region(std::function<bool(double, double)> inside, double x0, double x1, double y0, double y1) -> Plot&	
+Plot::heat_map	auto heat_map(Grid grid) -> Plot&	
+Plot::contour	auto contour(Grid grid, std::vector<double> levels =	
+Plot::filled_contour	auto filled_contour(Grid grid, std::vector<double> levels =	
+Plot::vector_field	auto vector_field(Field u, Field v, double x0, double x1, double y0, double y1) -> Plot&	
+Plot::streamlines	auto streamlines(Field u, Field v, double x0, double x1, double y0, double y1) -> Plot&	
+Plot::domain_colouring	auto domain_colouring(ComplexFunction f, double x0, double x1, double y0, double y1) -> Plot&	
+Plot::annotate	auto annotate(double x, double y, std::string text) -> Plot&	
+Plot::render	auto render() const -> Result<graphics::Scene>	
+pie_chart	auto pie_chart(std::span<const double> values, std::span<const std::string> names =	Slices in order clockwise from the top, with percentages and a legend. domain_error for a value that is negative or not finite, or a total of zero.
+polar_plot	auto polar_plot(const Function& r, double t0, double t1, const Options& options =	r = f(theta) for theta in [t0, t1] on a circular grid; a negative r points the other way.
+View	struct View	The direction of view in degrees: azimuth about the vertical axis, elevation above the floor.
+surface_plot	auto surface_plot(const Grid& grid, const View& view =	The height field of a grid as a mesh coloured by height, or with `wireframe` the mesh alone with hidden lines removed. Points that are not finite are holes.
+Box3	struct Box3	
+isosurface_plot	auto isosurface_plot(const std::function<double(double, double, double)>& f, const Box3& box, double level = 0.0, std::size_t cells = 24, const View& view =	The surface f(x, y, z) = level by marching tetrahedra on `cells` cubes a side (2 to 64).
+plot_grid	auto plot_grid(std::span<const graphics::Scene> scenes, std::size_t columns) -> Result<graphics::Scene>	The scenes in rows of `columns`, each cell as large as the largest scene.)text",
 R"text(plugin	docs/reference/plugin.md	Thread-safe Dependency Injection (`PluginRegistry`, `IPlugin`) and RAII dynamic shared-library loader (`DynamicPlugin`) for decoupled, dynamically linked module plugins.
 PluginInfo	struct PluginInfo	Metadata describing a registered DI plugin.
 IPlugin	class IPlugin	Base interface for any DI-managed NimbleCAS plugin service.
