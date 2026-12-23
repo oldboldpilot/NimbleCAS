@@ -3603,7 +3603,7 @@ target_link_libraries(nimblecas_struve_lommel
 add_executable(struve_lommel_tests tests/struve_lommel_tests.cpp)
 target_link_libraries(struve_lommel_tests PRIVATE nimblecas_struve_lommel nimblecas_testing std_module)
 add_test(NAME struve_lommel_tests COMMAND struve_lommel_tests)
-nimblecas_add_fuzz(struve_lommel)
+nimblecas_add_fuzz(struve_lommel nimblecas_widefloat nimblecas_hypergeometric_functions)
 
 # ---- nimblecas.scorer : Scorer's functions (DLMF 9.12) ----
 add_library(nimblecas_scorer ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -3615,7 +3615,7 @@ target_link_libraries(nimblecas_scorer
 add_executable(scorer_tests tests/scorer_tests.cpp)
 target_link_libraries(scorer_tests PRIVATE nimblecas_scorer nimblecas_testing std_module)
 add_test(NAME scorer_tests COMMAND scorer_tests)
-nimblecas_add_fuzz(scorer)
+nimblecas_add_fuzz(scorer nimblecas_widefloat nimblecas_hypergeometric_functions)
 
 # ---- nimblecas.parabolic_cylinder_w : parabolic cylinder functions W and U-bar (DLMF 12) ----
 add_library(nimblecas_parabolic_cylinder_w ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -3627,7 +3627,7 @@ target_link_libraries(nimblecas_parabolic_cylinder_w
 add_executable(parabolic_cylinder_w_tests tests/parabolic_cylinder_w_tests.cpp)
 target_link_libraries(parabolic_cylinder_w_tests PRIVATE nimblecas_parabolic_cylinder_w nimblecas_testing std_module)
 add_test(NAME parabolic_cylinder_w_tests COMMAND parabolic_cylinder_w_tests)
-nimblecas_add_fuzz(parabolic_cylinder_w)
+nimblecas_add_fuzz(parabolic_cylinder_w nimblecas_widefloat nimblecas_hypergeometric_functions)
 
 # ---- nimblecas.legendre_general : Legendre functions of general degree and order (DLMF 14) ----
 add_library(nimblecas_legendre_general ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -3639,7 +3639,7 @@ target_link_libraries(nimblecas_legendre_general
 add_executable(legendre_general_tests tests/legendre_general_tests.cpp)
 target_link_libraries(legendre_general_tests PRIVATE nimblecas_legendre_general nimblecas_testing std_module)
 add_test(NAME legendre_general_tests COMMAND legendre_general_tests)
-nimblecas_add_fuzz(legendre_general)
+nimblecas_add_fuzz(legendre_general nimblecas_widefloat nimblecas_hypergeometric_functions)
 
 # ---- nimblecas.wide_tridiagonal : eigenpairs of tridiagonal matrices in 512 bits ----
 add_library(nimblecas_wide_tridiagonal ${NIMBLECAS_MODULE_LINK_TYPE})

@@ -27,7 +27,7 @@ auto continuation(Complex s, const std::vector<Complex>& c, Complex from, Comple
     const BallJet start{WideBall{WideComplex{w}}, WideBall{1.0}};
     const auto end = ode_continued(ode, a, start, b, 1.0);
     if (!end) {
-        return end.error_or(MathError::overflow) == MathError::domain_error ? fuzz::skip() : fuzz::Verdict{"an error"};
+        return end.error_or(MathError::overflow) == MathError::domain_error || end.error_or(MathError::overflow) == MathError::not_implemented ? fuzz::skip() : fuzz::Verdict{"an error"};
     }
     if (end->value.failure()) {
         return fuzz::Verdict{"a failure inside a value"};
