@@ -52,7 +52,7 @@ computed-subscript 4 src/csp_compile/csp_compile.cppm
 computed-subscript 1 src/csp_dist/csp_dist.cppm
 computed-subscript 17 src/dae/dae.cppm
 computed-subscript 7 src/daenl/daenl.cppm
-computed-subscript 4 src/doubledouble/doubledouble.cppm
+computed-subscript 1 src/doubledouble/doubledouble.cppm
 computed-subscript 2 src/dsp/dsp.cppm
 computed-subscript 12 src/dynamics/dynamics.cppm
 computed-subscript 2 src/eigen/eigen.cppm
@@ -111,7 +111,7 @@ computed-subscript 2 src/planning/planning.cppm
 computed-subscript 1 src/planning_dist/planning_dist.cppm
 computed-subscript 3 src/polynomial/polynomial.cppm
 computed-subscript 6 src/powerseries/powerseries.cppm
-computed-subscript 8 src/pricing/pricing.cppm
+computed-subscript 7 src/pricing/pricing.cppm
 computed-subscript 5 src/qmc/qmc.cppm
 computed-subscript 33 src/qrschur/qrschur.cppm
 computed-subscript 3 src/quantum/quantum.cppm
@@ -223,7 +223,6 @@ malloc 9 src/gpu/gpu_pricing_kernels.cu
 new-delete 1 src/bindings/bindings.cpp
 new-delete 1 src/memo_postgres/memo_postgres.cppm
 raw-pointer 1 src/bindings/bindings.cpp
-raw-pointer 12 src/doubledouble/doubledouble.cppm
 raw-pointer 27 src/gpu/gpu_asian_kernels.cu
 raw-pointer 27 src/gpu/gpu_barrier_kernels.cu
 raw-pointer 128 src/gpu/gpu_bridge.h
@@ -254,9 +253,6 @@ raw-pointer 1 src/plugins/mvpoly_plugin.cpp
 raw-pointer 1 src/plugins/sched_plugin.cpp
 raw-pointer 1 src/plugins/sde_plugin.cpp
 raw-pointer 1 src/plugins/special_plugin.cpp
-raw-pointer 10 src/pricing/pricing.cppm
-raw-pointer 3 src/rng/rng.cppm
-raw-pointer 67 src/simd/simd.cppm
 raw-pointer 4 src/taskdag/taskdag.cppm
 raw-pointer 19 src/taskdag_sched/taskdag_sched.cppm
 raw-pointer 2 src/taskdag_sgee/sgee_backend_broker.cpp

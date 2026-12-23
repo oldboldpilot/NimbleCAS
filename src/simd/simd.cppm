@@ -144,8 +144,8 @@ inline constexpr double kExpC2 = 0.5;
         std::bit_cast<double>(static_cast<std::uint64_t>(ki + 1023) << 52U);
     return p * pow2;
 }
-auto exp_d_scalar(const double* in, double* out, std::size_t n) noexcept -> void {
-    for (std::size_t i = 0; i < n; ++i) {
+auto exp_d_scalar(std::span<const double> in, std::span<double> out) noexcept -> void {
+    for (std::size_t i = 0; i < out.size(); ++i) {
         out[i] = exp_one(in[i]);
     }
 }
@@ -188,136 +188,160 @@ inline constexpr double kLogC8 = 1.0 / 17.0;
     res = std::fma(e, kLn2Hi, res);
     return res;
 }
-auto log_d_scalar(const double* in, double* out, std::size_t n) noexcept -> void {
-    for (std::size_t i = 0; i < n; ++i) {
+auto log_d_scalar(std::span<const double> in, std::span<double> out) noexcept -> void {
+    for (std::size_t i = 0; i < out.size(); ++i) {
         out[i] = log_scalar_one(in[i]);
     }
 }
 
 // --- scalar reference paths (also the portable fallback) ---
-auto add_scalar(const float* a, const float* b, float* out, std::size_t n) noexcept -> void {
-    for (std::size_t i = 0; i < n; ++i) {
+// Every kernel below takes spans of ONE common length; the public entry points cut them.
+using In = std::span<const float>;
+using Out = std::span<float>;
+
+auto add_scalar(In a, In b, Out out) noexcept -> void {
+    for (std::size_t i = 0; i < out.size(); ++i) {
         out[i] = a[i] + b[i];
     }
 }
-auto mul_scalar(const float* a, const float* b, float* out, std::size_t n) noexcept -> void {
-    for (std::size_t i = 0; i < n; ++i) {
+auto mul_scalar(In a, In b, Out out) noexcept -> void {
+    for (std::size_t i = 0; i < out.size(); ++i) {
         out[i] = a[i] * b[i];
     }
 }
-auto axpy_scalar(float s, const float* a, const float* b, float* out, std::size_t n) noexcept
-    -> void {
-    for (std::size_t i = 0; i < n; ++i) {
+auto axpy_scalar(float s, In a, In b, Out out) noexcept -> void {
+    for (std::size_t i = 0; i < out.size(); ++i) {
         // std::fma (single rounding) so this is bit-identical to the vector _mm*_fmadd
         // paths — the whole point of keeping every ISA path elementwise (Rule 55).
         out[i] = std::fma(a[i], s, b[i]);
     }
 }
-auto horner_scalar(float* acc, const float* x, float c, std::size_t n) noexcept -> void {
-    for (std::size_t i = 0; i < n; ++i) {
+auto horner_scalar(Out acc, In x, float c) noexcept -> void {
+    for (std::size_t i = 0; i < acc.size(); ++i) {
         acc[i] = std::fma(acc[i], x[i], c);
     }
 }
 
 #if defined(__x86_64__) || defined(__i386__)
-// --- 256-bit AVX paths (add/mul need only AVX, shared by the AVX and AVX2 tiers) ---
-auto add_avx256(const float* a, const float* b, float* out, std::size_t n) noexcept -> void {
-    std::size_t i = 0;
-    for (; i + 8 <= n; i += 8) {
-        _mm256_storeu_ps(out + i,
-                         _mm256_add_ps(_mm256_loadu_ps(a + i), _mm256_loadu_ps(b + i)));
-    }
-    add_scalar(a + i, b + i, out + i, n - i);
+// Unaligned loads and stores of one vector that starts at element i of a span.
+[[nodiscard]] inline auto load8(In s, std::size_t i) noexcept -> __m256 {
+    return _mm256_loadu_ps(s.subspan(i).data());
 }
-auto mul_avx256(const float* a, const float* b, float* out, std::size_t n) noexcept -> void {
+inline auto store8(Out s, std::size_t i, __m256 v) noexcept -> void {
+    _mm256_storeu_ps(s.subspan(i).data(), v);
+}
+[[gnu::target("avx512f"), gnu::always_inline]] inline auto load16(In s, std::size_t i) noexcept
+    -> __m512 {
+    return _mm512_loadu_ps(s.subspan(i).data());
+}
+[[gnu::target("avx512f"), gnu::always_inline]] inline auto store16(Out s, std::size_t i,
+                                                                  __m512 v) noexcept -> void {
+    _mm512_storeu_ps(s.subspan(i).data(), v);
+}
+[[gnu::target("avx512f"), gnu::always_inline]] inline auto load8d(std::span<const double> s,
+                                                                 std::size_t i) noexcept
+    -> __m512d {
+    return _mm512_loadu_pd(s.subspan(i).data());
+}
+[[gnu::target("avx512f"), gnu::always_inline]] inline auto store8d(std::span<double> s,
+                                                                  std::size_t i,
+                                                                  __m512d v) noexcept -> void {
+    _mm512_storeu_pd(s.subspan(i).data(), v);
+}
+
+// --- 256-bit AVX paths (add/mul need only AVX, shared by the AVX and AVX2 tiers) ---
+auto add_avx256(In a, In b, Out out) noexcept -> void {
+    const std::size_t n = out.size();
     std::size_t i = 0;
     for (; i + 8 <= n; i += 8) {
-        _mm256_storeu_ps(out + i,
-                         _mm256_mul_ps(_mm256_loadu_ps(a + i), _mm256_loadu_ps(b + i)));
+        store8(out, i, _mm256_add_ps(load8(a, i), load8(b, i)));
     }
-    mul_scalar(a + i, b + i, out + i, n - i);
+    add_scalar(a.subspan(i), b.subspan(i), out.subspan(i));
+}
+auto mul_avx256(In a, In b, Out out) noexcept -> void {
+    const std::size_t n = out.size();
+    std::size_t i = 0;
+    for (; i + 8 <= n; i += 8) {
+        store8(out, i, _mm256_mul_ps(load8(a, i), load8(b, i)));
+    }
+    mul_scalar(a.subspan(i), b.subspan(i), out.subspan(i));
 }
 // AVX tier (no FMA): keep axpy on std::fma so it stays bit-identical to the fused
 // vector tiers (Rule 55). add/mul above are already 256-bit-vectorised here.
-auto axpy_avx(float s, const float* a, const float* b, float* out, std::size_t n) noexcept
-    -> void {
-    axpy_scalar(s, a, b, out, n);
+auto axpy_avx(float s, In a, In b, Out out) noexcept -> void {
+    axpy_scalar(s, a, b, out);
 }
-auto horner_avx(float* acc, const float* x, float c, std::size_t n) noexcept -> void {
-    horner_scalar(acc, x, c, n);  // no FMA on this tier -> std::fma keeps it bit-identical
+auto horner_avx(Out acc, In x, float c) noexcept -> void {
+    horner_scalar(acc, x, c);  // no FMA on this tier -> std::fma keeps it bit-identical
 }
 // AVX2 tier: FMA is available, so axpy vectorises with a single-rounding fmadd.
-auto axpy_avx2(float s, const float* a, const float* b, float* out, std::size_t n) noexcept
-    -> void {
+auto axpy_avx2(float s, In a, In b, Out out) noexcept -> void {
+    const std::size_t n = out.size();
     const __m256 vs = _mm256_set1_ps(s);
     std::size_t i = 0;
     for (; i + 8 <= n; i += 8) {
-        _mm256_storeu_ps(out + i,
-                         _mm256_fmadd_ps(_mm256_loadu_ps(a + i), vs, _mm256_loadu_ps(b + i)));
+        store8(out, i, _mm256_fmadd_ps(load8(a, i), vs, load8(b, i)));
     }
-    axpy_scalar(s, a + i, b + i, out + i, n - i);
+    axpy_scalar(s, a.subspan(i), b.subspan(i), out.subspan(i));
 }
-auto horner_avx2(float* acc, const float* x, float c, std::size_t n) noexcept -> void {
+auto horner_avx2(Out acc, In x, float c) noexcept -> void {
+    const std::size_t n = acc.size();
     const __m256 vc = _mm256_set1_ps(c);
     std::size_t i = 0;
     for (; i + 8 <= n; i += 8) {
-        _mm256_storeu_ps(acc + i,
-                         _mm256_fmadd_ps(_mm256_loadu_ps(acc + i), _mm256_loadu_ps(x + i), vc));
+        store8(acc, i, _mm256_fmadd_ps(load8(acc, i), load8(x, i), vc));
     }
-    horner_scalar(acc + i, x + i, c, n - i);
+    horner_scalar(acc.subspan(i), x.subspan(i), c);
 }
 
 // --- AVX-512 paths (opt-in per-function so the binary stays portable, Rule 50) ---
-[[gnu::target("avx512f")]] auto add_avx512(const float* a, const float* b, float* out,
-                                           std::size_t n) noexcept -> void {
+[[gnu::target("avx512f")]] auto add_avx512(In a, In b, Out out) noexcept -> void {
+    const std::size_t n = out.size();
     std::size_t i = 0;
     for (; i + 16 <= n; i += 16) {
-        _mm512_storeu_ps(out + i,
-                         _mm512_add_ps(_mm512_loadu_ps(a + i), _mm512_loadu_ps(b + i)));
+        store16(out, i, _mm512_add_ps(load16(a, i), load16(b, i)));
     }
-    add_avx256(a + i, b + i, out + i, n - i);
+    add_avx256(a.subspan(i), b.subspan(i), out.subspan(i));
 }
-[[gnu::target("avx512f")]] auto mul_avx512(const float* a, const float* b, float* out,
-                                           std::size_t n) noexcept -> void {
+[[gnu::target("avx512f")]] auto mul_avx512(In a, In b, Out out) noexcept -> void {
+    const std::size_t n = out.size();
     std::size_t i = 0;
     for (; i + 16 <= n; i += 16) {
-        _mm512_storeu_ps(out + i,
-                         _mm512_mul_ps(_mm512_loadu_ps(a + i), _mm512_loadu_ps(b + i)));
+        store16(out, i, _mm512_mul_ps(load16(a, i), load16(b, i)));
     }
-    mul_avx256(a + i, b + i, out + i, n - i);
+    mul_avx256(a.subspan(i), b.subspan(i), out.subspan(i));
 }
-[[gnu::target("avx512f")]] auto axpy_avx512(float s, const float* a, const float* b, float* out,
-                                            std::size_t n) noexcept -> void {
+[[gnu::target("avx512f")]] auto axpy_avx512(float s, In a, In b, Out out) noexcept -> void {
+    const std::size_t n = out.size();
     const __m512 vs = _mm512_set1_ps(s);
     std::size_t i = 0;
     for (; i + 16 <= n; i += 16) {
-        _mm512_storeu_ps(out + i,
-                         _mm512_fmadd_ps(_mm512_loadu_ps(a + i), vs, _mm512_loadu_ps(b + i)));
+        store16(out, i, _mm512_fmadd_ps(load16(a, i), vs, load16(b, i)));
     }
-    axpy_avx2(s, a + i, b + i, out + i, n - i);
+    axpy_avx2(s, a.subspan(i), b.subspan(i), out.subspan(i));
 }
-[[gnu::target("avx512f")]] auto horner_avx512(float* acc, const float* x, float c,
-                                              std::size_t n) noexcept -> void {
+[[gnu::target("avx512f")]] auto horner_avx512(Out acc, In x, float c) noexcept -> void {
+    const std::size_t n = acc.size();
     const __m512 vc = _mm512_set1_ps(c);
     std::size_t i = 0;
     for (; i + 16 <= n; i += 16) {
-        _mm512_storeu_ps(acc + i,
-                         _mm512_fmadd_ps(_mm512_loadu_ps(acc + i), _mm512_loadu_ps(x + i), vc));
+        store16(acc, i, _mm512_fmadd_ps(load16(acc, i), load16(x, i), vc));
     }
-    horner_avx2(acc + i, x + i, c, n - i);
+    horner_avx2(acc.subspan(i), x.subspan(i), c);
 }
 // AVX-512 exp(double), 8 lanes. Bit-identical to exp_one: the reduction (roundscale = round to
 // nearest even), the FMA order, and the 2^k exponent construction all match the scalar path.
 // Needs AVX512DQ for _mm512_cvtpd_epi64; the tail falls through to the scalar reference.
-[[gnu::target("avx512f,avx512dq")]] auto exp_d_avx512(const double* in, double* out,
-                                                      std::size_t n) noexcept -> void {
+[[gnu::target("avx512f,avx512dq")]] auto exp_d_avx512(std::span<const double> in,
+                                                      std::span<double> out) noexcept -> void {
+    const std::size_t n = out.size();
     const __m512d log2e = _mm512_set1_pd(kLog2e);
     const __m512d ln2hi = _mm512_set1_pd(kLn2Hi);
     const __m512d ln2lo = _mm512_set1_pd(kLn2Lo);
     const __m512d one = _mm512_set1_pd(1.0);
     std::size_t i = 0;
     for (; i + 8 <= n; i += 8) {
-        const __m512d x = _mm512_loadu_pd(in + i);
+        const __m512d x = load8d(in, i);
         const __m512d k = _mm512_roundscale_pd(_mm512_mul_pd(x, log2e),
                                                _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
         __m512d r = _mm512_fnmadd_pd(k, ln2hi, x);
@@ -339,15 +363,16 @@ auto horner_avx2(float* acc, const float* x, float c, std::size_t n) noexcept ->
         __m512i ki = _mm512_cvtpd_epi64(k);
         ki = _mm512_add_epi64(ki, _mm512_set1_epi64(1023));
         ki = _mm512_slli_epi64(ki, 52);
-        _mm512_storeu_pd(out + i, _mm512_mul_pd(p, _mm512_castsi512_pd(ki)));
+        store8d(out, i, _mm512_mul_pd(p, _mm512_castsi512_pd(ki)));
     }
-    exp_d_scalar(in + i, out + i, n - i);
+    exp_d_scalar(in.subspan(i), out.subspan(i));
 }
 // AVX-512 log(double), 8 lanes. Bit-identical to log_scalar_one: the same bit-field split, the same
 // sqrt2 mantissa centring (via a compare-mask), the same FMA order. Needs AVX512DQ for
 // _mm512_cvtepi64_pd; the tail falls through to the scalar reference.
-[[gnu::target("avx512f,avx512dq")]] auto log_d_avx512(const double* in, double* out,
-                                                      std::size_t n) noexcept -> void {
+[[gnu::target("avx512f,avx512dq")]] auto log_d_avx512(std::span<const double> in,
+                                                      std::span<double> out) noexcept -> void {
+    const std::size_t n = out.size();
     const __m512i expmask = _mm512_set1_epi64(0x7ff);
     const __m512i mantmask = _mm512_set1_epi64(0x000fffffffffffffLL);
     const __m512i mantbias = _mm512_set1_epi64(0x3ff0000000000000LL);
@@ -359,7 +384,7 @@ auto horner_avx2(float* acc, const float* x, float c, std::size_t n) noexcept ->
     const __m512d ln2lo = _mm512_set1_pd(kLn2Lo);
     std::size_t i = 0;
     for (; i + 8 <= n; i += 8) {
-        const __m512i b = _mm512_loadu_si512(in + i);
+        const __m512i b = _mm512_castpd_si512(load8d(in, i));
         const __m512i ei = _mm512_sub_epi64(_mm512_and_si512(_mm512_srli_epi64(b, 52), expmask), bias);
         __m512d e = _mm512_cvtepi64_pd(ei);
         __m512d m = _mm512_castsi512_pd(_mm512_or_si512(_mm512_and_si512(b, mantmask), mantbias));
@@ -380,9 +405,9 @@ auto horner_avx2(float* acc, const float* x, float c, std::size_t n) noexcept ->
         const __m512d log_m = _mm512_mul_pd(_mm512_add_pd(s, s), poly);
         __m512d res = _mm512_fmadd_pd(e, ln2lo, log_m);
         res = _mm512_fmadd_pd(e, ln2hi, res);
-        _mm512_storeu_pd(out + i, res);
+        store8d(out, i, res);
     }
-    log_d_scalar(in + i, out + i, n - i);
+    log_d_scalar(in.subspan(i), out.subspan(i));
 }
 #endif  // __x86_64__ || __i386__
 
@@ -404,49 +429,16 @@ auto horner_avx2(float* acc, const float* x, float c, std::size_t n) noexcept ->
     return Isa::scalar;
 }
 
-// Function-pointer dispatch tables, resolved once at static-init time.
-struct Dispatch {
-    Isa isa;
-    void (*add)(const float*, const float*, float*, std::size_t);
-    void (*mul)(const float*, const float*, float*, std::size_t);
-    void (*axpy)(float, const float*, const float*, float*, std::size_t);
-    void (*horner)(float*, const float*, float, std::size_t);
-    void (*exp_d)(const double*, double*, std::size_t);
-    void (*log_d)(const double*, double*, std::size_t);
-};
+// Resolved once at static-init time. Each public call below branches on it once for the whole
+// array, never per element.
+const Isa g_isa = detect_isa();
 
-[[nodiscard]] auto make_dispatch() noexcept -> Dispatch {
-    // detect_isa() is called UNCONDITIONALLY (even though it always returns Isa::scalar
-    // off x86) so it is never an unused function there; only the AVX/AVX2/AVX-512 case
-    // labels -- the ones referencing intrinsic-backed functions -- are guarded. The
-    // `default:` covers the enumerators the non-x86 build leaves unhandled, so neither
-    // platform trips -Wswitch.
-    switch (detect_isa()) {
 #if defined(__x86_64__) || defined(__i386__)
-        case Isa::avx512: {
-            // exp_d/log_d need AVX512DQ (_mm512_cvtpd_epi64 / _mm512_cvtepi64_pd); fall back to the
-            // bit-identical scalar transcendentals on an AVX512F-only part (e.g. KNL) while the
-            // float kernels stay vectorised.
-            const bool dq = __builtin_cpu_supports("avx512dq") != 0;
-            return {Isa::avx512, &add_avx512, &mul_avx512, &axpy_avx512, &horner_avx512,
-                    dq ? &exp_d_avx512 : &exp_d_scalar, dq ? &log_d_avx512 : &log_d_scalar};
-        }
-        case Isa::avx2:
-            return {Isa::avx2, &add_avx256, &mul_avx256, &axpy_avx2, &horner_avx2, &exp_d_scalar,
-                    &log_d_scalar};
-        case Isa::avx:
-            return {Isa::avx, &add_avx256, &mul_avx256, &axpy_avx, &horner_avx, &exp_d_scalar,
-                    &log_d_scalar};
+// exp/log need AVX512DQ (_mm512_cvtpd_epi64 / _mm512_cvtepi64_pd); an AVX512F-only part (e.g.
+// KNL) takes the bit-identical scalar transcendentals while the float kernels stay vectorised.
+const bool g_wide_transcendentals =
+    g_isa == Isa::avx512 && __builtin_cpu_supports("avx512dq") != 0;
 #endif
-        case Isa::scalar:
-        default:
-            break;
-    }
-    return {Isa::scalar, &add_scalar, &mul_scalar, &axpy_scalar, &horner_scalar, &exp_d_scalar,
-            &log_d_scalar};
-}
-
-const Dispatch g_dispatch = make_dispatch();
 
 // Smallest common length across the three spans, so a caller mismatch can never
 // read/write out of bounds.
@@ -457,41 +449,83 @@ const Dispatch g_dispatch = make_dispatch();
 
 }  // namespace
 
-auto active_isa() noexcept -> Isa { return g_dispatch.isa; }
+auto active_isa() noexcept -> Isa { return g_isa; }
 
 auto add(std::span<const float> a, std::span<const float> b, std::span<float> out) noexcept
     -> void {
     const std::size_t n = common_size(a.size(), b.size(), out.size());
-    g_dispatch.add(a.data(), b.data(), out.data(), n);
+#if defined(__x86_64__) || defined(__i386__)
+    switch (g_isa) {
+        case Isa::avx512: return add_avx512(a.first(n), b.first(n), out.first(n));
+        case Isa::avx2: return add_avx256(a.first(n), b.first(n), out.first(n));
+        case Isa::avx: return add_avx256(a.first(n), b.first(n), out.first(n));
+        case Isa::scalar: break;
+    }
+#endif
+    add_scalar(a.first(n), b.first(n), out.first(n));
 }
 
 auto mul(std::span<const float> a, std::span<const float> b, std::span<float> out) noexcept
     -> void {
     const std::size_t n = common_size(a.size(), b.size(), out.size());
-    g_dispatch.mul(a.data(), b.data(), out.data(), n);
+#if defined(__x86_64__) || defined(__i386__)
+    switch (g_isa) {
+        case Isa::avx512: return mul_avx512(a.first(n), b.first(n), out.first(n));
+        case Isa::avx2: return mul_avx256(a.first(n), b.first(n), out.first(n));
+        case Isa::avx: return mul_avx256(a.first(n), b.first(n), out.first(n));
+        case Isa::scalar: break;
+    }
+#endif
+    mul_scalar(a.first(n), b.first(n), out.first(n));
 }
 
 auto axpy(float scale, std::span<const float> a, std::span<const float> b,
           std::span<float> out) noexcept -> void {
     const std::size_t n = common_size(a.size(), b.size(), out.size());
-    g_dispatch.axpy(scale, a.data(), b.data(), out.data(), n);
+#if defined(__x86_64__) || defined(__i386__)
+    switch (g_isa) {
+        case Isa::avx512: return axpy_avx512(scale, a.first(n), b.first(n), out.first(n));
+        case Isa::avx2: return axpy_avx2(scale, a.first(n), b.first(n), out.first(n));
+        case Isa::avx: return axpy_avx(scale, a.first(n), b.first(n), out.first(n));
+        case Isa::scalar: break;
+    }
+#endif
+    axpy_scalar(scale, a.first(n), b.first(n), out.first(n));
 }
 
 auto horner_step(std::span<float> acc, std::span<const float> x, float c) noexcept -> void {
     const std::size_t n = std::min(acc.size(), x.size());
-    g_dispatch.horner(acc.data(), x.data(), c, n);
+#if defined(__x86_64__) || defined(__i386__)
+    switch (g_isa) {
+        case Isa::avx512: return horner_avx512(acc.first(n), x.first(n), c);
+        case Isa::avx2: return horner_avx2(acc.first(n), x.first(n), c);
+        case Isa::avx: return horner_avx(acc.first(n), x.first(n), c);
+        case Isa::scalar: break;
+    }
+#endif
+    horner_scalar(acc.first(n), x.first(n), c);
 }
 
 auto exp_into(std::span<const double> x, std::span<double> out) noexcept -> void {
     const std::size_t n = std::min(x.size(), out.size());
-    g_dispatch.exp_d(x.data(), out.data(), n);
+#if defined(__x86_64__) || defined(__i386__)
+    if (g_wide_transcendentals) {
+        return exp_d_avx512(x.first(n), out.first(n));
+    }
+#endif
+    exp_d_scalar(x.first(n), out.first(n));
 }
 
 auto log_one(double x) noexcept -> double { return log_scalar_one(x); }
 
 auto log_into(std::span<const double> x, std::span<double> out) noexcept -> void {
     const std::size_t n = std::min(x.size(), out.size());
-    g_dispatch.log_d(x.data(), out.data(), n);
+#if defined(__x86_64__) || defined(__i386__)
+    if (g_wide_transcendentals) {
+        return log_d_avx512(x.first(n), out.first(n));
+    }
+#endif
+    log_d_scalar(x.first(n), out.first(n));
 }
 
 }  // namespace nimblecas::simd
