@@ -489,32 +489,81 @@ auto unit_delay(std::string name, double period, double y0) -> Component {
     return c;
 }
 
+auto transport_delay(std::string name, double tau, double history) -> Component {
+    auto c = with_input(block(std::move(name)), "u");
+    c.equations = {minus(s("y"), s("late"))};
+    c.delays = {{.variable = "late", .input = s("u"), .tau = tau, .history = history}};
+    return c;
+}
+
 auto linear_block(std::string name, const lti::StateSpace& system) -> Result<Component> {
     const auto none = [](const std::vector<double>& d) {
         return std::ranges::all_of(d, [](double v) { return v == 0.0; });
     };
     return lti::validate(system).and_then([&]() -> Result<Component> {
-        if (system.dt != 0.0 || system.b.cols != 1 || system.c.rows != 1 ||
-            !none(system.input_delay) || !none(system.output_delay)) {
+        const std::size_t m = system.b.cols;
+        const std::size_t p = system.c.rows;
+        if (system.dt != 0.0 || m < 1 || m > 64 || p < 1 || p > 64 || !none(system.input_delay) ||
+            !none(system.output_delay)) {
             return make_error<Component>(MathError::domain_error);
         }
-        auto c = with_input(block(std::move(name)), "u");
+        const auto port = [](char kind, std::size_t i, std::size_t count) {
+            return count == 1 ? std::string(1, kind) : std::format("{}{}", kind, i + 1);
+        };
+        Component c;
+        c.name = std::move(name);
+        for (std::size_t j = 0; j < m; ++j) {
+            c = with_input(std::move(c), port('u', j, m));
+        }
         const std::size_t n = system.a.rows;
         const auto x = [](std::size_t i) { return Expr::symbol("x" + std::to_string(i)); };
-        std::vector<Expr> out{times(Expr::real(system.d.at(0, 0)), s("u"))};
         for (std::size_t i = 0; i < n; ++i) {
             c.variables.push_back("x" + std::to_string(i));
             c.initial.emplace_back("x" + std::to_string(i), 0.0);
-            std::vector<Expr> rate{times(Expr::real(system.b.at(i, 0)), s("u"))};
+            std::vector<Expr> rate;
+            for (std::size_t j = 0; j < m; ++j) {
+                rate.push_back(times(Expr::real(system.b.at(i, j)), s(port('u', j, m))));
+            }
             for (std::size_t j = 0; j < n; ++j) {
                 rate.push_back(times(Expr::real(system.a.at(i, j)), x(j)));
             }
             c.equations.push_back(minus(der(x(i)), Expr::sum(std::move(rate))));
-            out.push_back(times(Expr::real(system.c.at(0, i)), x(i)));
         }
-        c.equations.push_back(minus(s("y"), Expr::sum(std::move(out))));
+        for (std::size_t k = 0; k < p; ++k) {
+            const auto y = port('y', k, p);
+            c.variables.push_back(y);
+            c.pins.push_back({y, Domain::output, y, ""});
+            std::vector<Expr> out;
+            for (std::size_t j = 0; j < m; ++j) {
+                out.push_back(times(Expr::real(system.d.at(k, j)), s(port('u', j, m))));
+            }
+            for (std::size_t i = 0; i < n; ++i) {
+                out.push_back(times(Expr::real(system.c.at(k, i)), x(i)));
+            }
+            c.equations.push_back(minus(s(y), Expr::sum(std::move(out))));
+        }
         return c;
     });
+}
+
+auto matrix_gain(std::string name, const lti::RealMatrix& k) -> Result<Component> {
+    if (k.rows == 0 || k.cols == 0) {
+        return make_error<Component>(MathError::domain_error);
+    }
+    const lti::StateSpace system{.a = lti::zeros(0, 0),
+                                 .b = lti::zeros(0, k.cols),
+                                 .c = lti::zeros(k.rows, 0),
+                                 .d = k};
+    return linear_block(std::move(name), system);
+}
+
+auto bus(std::string_view from, std::string_view to, std::size_t width)
+    -> std::vector<std::pair<std::string, std::string>> {
+    std::vector<std::pair<std::string, std::string>> out;
+    for (std::size_t i = 1; i <= width; ++i) {
+        out.emplace_back(std::format("{}{}", from, i), std::format("{}{}", to, i));
+    }
+    return out;
 }
 
 }  // namespace nimblecas::sim

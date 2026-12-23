@@ -1112,7 +1112,7 @@ add_library(nimblecas_plate_fields ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_plate_fields PUBLIC FILE_SET CXX_MODULES FILES src/plate_fields/plate_fields.cppm)
 target_sources(nimblecas_plate_fields PRIVATE src/plate_fields/plate_fields.cpp)
 target_link_libraries(nimblecas_plate_fields
-  PUBLIC nimblecas_simulation nimblecas_finite_elements nimblecas_core std_module
+  PUBLIC nimblecas_simulation nimblecas_finite_elements nimblecas_eigensolve nimblecas_core std_module
   PRIVATE nimblecas_symbolic nimblecas_sparse_solvers nimblecas_stationary)
 add_executable(plate_fields_tests tests/plate_fields_tests.cpp)
 target_link_libraries(plate_fields_tests

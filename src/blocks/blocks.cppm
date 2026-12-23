@@ -61,11 +61,12 @@ struct FixedFormat {
 
 // --- Sampled systems and discontinuities ------------------------------------------------------
 
-// A discrete single-input single-output system (system.dt > 0, no delay) run at offset + k dt,
-// input u, output y, from a zero state: y = C x + D u held, then x becomes A x + B u. A transfer
-// function or a controller in z comes here through lti::to_state_space. Without feedthrough
-// (D = 0) the output is ready before other parts sample at the same instant; with it, another
-// part that samples y at that instant sees the value before, and so does a loop back to u.
+// A discrete system (system.dt > 0, no delay) run at offset + k dt, from a zero state:
+// y = C x + D u held, then x becomes A x + B u. Inputs u1.. and outputs y1.., or u and y where
+// there is one; 1 to 64 of each. A transfer function or a controller in z comes here through
+// lti::to_state_space. An output without feedthrough (its row of D zero) is ready before other
+// parts sample at the same instant; one with it is computed after what it reads through D, and a
+// loop back to that input is a domain_error.
 // domain_error for another system or an offset that is negative or not finite.
 [[nodiscard]] auto discrete_block(std::string name, const lti::StateSpace& system,
                                   double offset = 0.0) -> Result<Component>;
@@ -83,6 +84,31 @@ struct FixedFormat {
 // domain_error unless low < y0 < high, all finite.
 [[nodiscard]] auto limited_integrator(std::string name, double low, double high, double y0)
     -> Result<Component>;
+
+// y' = u, with y set to the input `to` whenever the input `reset` rises through 1/2. With limits
+// (low < y0 < high, either may be infinite) y is held at a limit as limited_integrator holds it,
+// and a value to reset to beyond a limit is brought to it. What u, reset and to are just before
+// the instant decides what happens. domain_error for limits that do not contain y0.
+[[nodiscard]] auto reset_integrator(std::string name, double y0 = 0.0,
+                                    double low = -std::numeric_limits<double>::infinity(),
+                                    double high = std::numeric_limits<double>::infinity())
+    -> Result<Component>;
+// A PID controller with its output limited and the integral drawn back while it is (back
+// calculation): with e the input u,
+//     v = kp e + i + kd filter (e - w),   w' = filter (e - w),
+//     y = min(max(v, low), high),         i' = ki e + (y - v) / tracking.
+// Zero state. The instants at which v meets a limit are located. domain_error unless low < high,
+// filter > 0, tracking > 0, kd >= 0 and all but the limits finite.
+struct AntiWindupPid {
+    double kp = 1.0;
+    double ki = 0.0;
+    double kd = 0.0;
+    double filter = 100.0;
+    double low = -std::numeric_limits<double>::infinity();
+    double high = std::numeric_limits<double>::infinity();
+    double tracking = 1.0;
+};
+[[nodiscard]] auto anti_windup_pid(std::string name, const AntiWindupPid& pid) -> Result<Component>;
 
 // --- State machines and subsystems ---------------------------------------------------------
 
