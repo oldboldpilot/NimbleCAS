@@ -194,7 +194,7 @@ target_sources(nimblecas_collocation PRIVATE
   src/collocation/collocation.cpp src/collocation/bases.cpp)
 target_link_libraries(nimblecas_collocation
   PUBLIC nimblecas_eigensolve nimblecas_quadrature nimblecas_core std_module
-  PRIVATE nimblecas_fft)
+  PRIVATE nimblecas_spectral nimblecas_fft)
 
 # ---- nimblecas.stats : descriptive statistics & covariance matrix (§7.7) ----
 add_library(nimblecas_stats ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -281,7 +281,7 @@ target_sources(nimblecas_spectra PRIVATE
   src/spectra/time_frequency.cpp)
 target_link_libraries(nimblecas_spectra
   PUBLIC nimblecas_core std_module
-  PRIVATE nimblecas_transforms nimblecas_filters nimblecas_numeigen)
+  PRIVATE nimblecas_timeseries nimblecas_transforms nimblecas_filters nimblecas_numeigen)
 
 # ---- nimblecas.adaptive : adaptive filters, Wiener, smoothing, detection, modulation ----
 add_library(nimblecas_adaptive ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -5640,7 +5640,7 @@ target_sources(nimblecas_graph_algorithms PRIVATE
   src/graph_algorithms/networks.cpp)
 target_link_libraries(nimblecas_graph_algorithms
   PUBLIC nimblecas_graph nimblecas_core std_module
-  PRIVATE nimblecas_backtracking nimblecas_search nimblecas_rng)
+  PRIVATE nimblecas_graph_realization nimblecas_backtracking nimblecas_search nimblecas_rng)
 add_executable(graph_algorithms_tests tests/graph_algorithms_tests.cpp)
 target_link_libraries(graph_algorithms_tests
   PRIVATE nimblecas_graph_algorithms nimblecas_graph nimblecas_core nimblecas_testing std_module)

@@ -392,20 +392,23 @@ auto fourier_differentiation_matrix(std::size_t n) -> Result<std::vector<std::ve
     if (n < 2 || n % 2 != 0) {
         return make_error<std::vector<std::vector<double>>>(MathError::domain_error);
     }
-    std::vector<std::vector<double>> d(n, std::vector<double>(n, 0.0));
+    if (n > 8192) {
+        return make_error<std::vector<std::vector<double>>>(MathError::not_implemented);
+    }
+    // An entry depends on j - k modulo n alone. The angle stays below pi/2, where the cotangent is accurate.
+    std::vector<double> column(n, 0.0);
+    for (std::size_t d = 1; 2 * d < n; ++d) {
+        const double theta = std::numbers::pi * static_cast<double>(d) / static_cast<double>(n);
+        column[d] = (d % 2 == 0 ? 0.5 : -0.5) / std::tan(theta);
+        column[n - d] = -column[d];
+    }
+    std::vector<std::vector<double>> rows(n, std::vector<double>(n));
     for (std::size_t j = 0; j < n; ++j) {
         for (std::size_t k = 0; k < n; ++k) {
-            if (j == k) {
-                continue;  // D_jj = 0
-            }
-            const long long diff = static_cast<long long>(j) - static_cast<long long>(k);
-            const double sign = (diff % 2 == 0) ? 1.0 : -1.0;
-            const double theta = std::numbers::pi * static_cast<double>(diff) /
-                                 static_cast<double>(n);
-            d[j][k] = 0.5 * sign * (std::cos(theta) / std::sin(theta));  // 0.5 (-1)^(j-k) cot
+            rows[j][k] = column[(j + n - k) % n];
         }
     }
-    return d;
+    return rows;
 }
 
 auto fourier_spectral_derivative(std::span<const double> samples) -> Result<std::vector<double>> {

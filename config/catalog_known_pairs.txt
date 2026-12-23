@@ -80,7 +80,6 @@ bigalgnum.BigNumberField numberfield.Field
 bigcombinatorics.binomial q_polynomials.q_binomial
 bigeigen.characteristic_polynomial normal_forms.PolyMatrix::characteristic
 bigeigen.characteristic_polynomial posets.characteristic_polynomial
-bigeigen.determinant bigmatrix.BigMatrix::determinant
 bigeigen.determinant homology.determinant
 bigeigen.determinant knots.determinant
 bigeigen.determinant matrix.Matrix::determinant
@@ -104,7 +103,6 @@ cmatrix.ComplexMatrix matrix.Matrix
 cmatrix.ComplexMatrix statbase.RealMatrix
 collocation.barycentric_weights interpolation.barycentric_weights
 collocation.evaluate_series dde.evaluate_series
-collocation.fourier_derivative_matrix spectral.fourier_differentiation_matrix
 collocation.interpolate filters.interpolate
 collocation.jacobi_rule quadrature.gauss_jacobi
 collocation.to_coefficients bigratpoly.BigRationalPoly::coefficients
@@ -184,7 +182,6 @@ fractional_brownian.fractional_geometric_motion stochastic_calculus.geometric_br
 galois.discriminant padic.form_discriminant
 galois.is_irreducible stochastic.is_irreducible
 graph.maximum_clique graph_algorithms.maximal_cliques
-graph_algorithms.tree_from_pruefer_code graph_realization.tree_from_code
 heat_convection.exchanger_effectiveness thermofluid.heat_exchanger_effectiveness
 homology.determinant bigmatrix.BigMatrix::determinant
 homology.determinant knots.determinant
@@ -390,7 +387,6 @@ special.matrix_norm_1 svd.matrix_norm_2
 special.matrix_norm_inf svd.matrix_norm_2
 special.student_t_cdf statbase.student_t_two_sided
 spectra.autocorrelation stochastic.autocorrelation
-spectra.levinson_durbin timeseries.levinson_durbin
 statbase.real_mean stats.mean
 statbase.real_transpose bigmatrix.BigMatrix::transpose
 statbase.real_transpose cmatrix.ComplexMatrix::transpose

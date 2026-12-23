@@ -83,6 +83,7 @@ enum class Weight : std::uint8_t { none, hermite, laguerre };
     -> Result<DenseMatrix>;
 
 // Differentiation at x_j = 2 pi j / n, exact for trigonometric polynomials of degree below n/2.
+// Order 1 with an even n is fourier_differentiation_matrix of nimblecas.spectral.
 [[nodiscard]] auto fourier_derivative_matrix(std::size_t n, std::size_t order = 1) -> Result<DenseMatrix>;
 // Differentiation of the sinc interpolant at x_j = (j - (n-1)/2) h; order at most 8.
 [[nodiscard]] auto sinc_derivative_matrix(std::size_t n, double h, std::size_t order = 1) -> Result<DenseMatrix>;
