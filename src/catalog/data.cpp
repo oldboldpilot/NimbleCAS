@@ -138,6 +138,51 @@ coupled_momenta	auto coupled_momenta(const Rational& j1, const Rational& j2) -> 
 wigner_small_d	auto wigner_small_d(const Rational& j, const Rational& m_row, const Rational& m_column, double beta) -> Result<double>	d^j_{m' m}(beta) = <j m' | exp(-i beta J_y) | j m>. j up to 200; the absolute error is below 1e-11. domain_error for an angle that is not finite.
 wigner_big_d	auto wigner_big_d(const Rational& j, const Rational& m_row, const Rational& m_column, double alpha, double beta, double gamma) -> Result<std::complex<double>>	D^j_{m' m}(alpha, beta, gamma) = exp(-i m' alpha) d^j_{m' m}(beta) exp(-i m gamma).
 lande_factor	auto lande_factor(const Rational& l, const Rational& s, const Rational& j, const Rational& g_l, const Rational& g_s) -> Result<Rational>	The factor of Lande for J = L + S: orbital and spin factors g_l and g_s. domain_error for j = 0, or when l, s, j cannot couple. Exact.)text",
+R"text(astro_time	docs/reference/astro_time.md	Time scales (UTC with leap seconds, TAI, TT, TDB, UT1) and Julian dates, IAU 2006/2000B Earth orientation, sidereal time, geodetic, topocentric, ecliptic and galactic coordinates, low-precision ephemerides of the Sun, Moon and planets.
+JulianDate	struct JulianDate	A Julian date in two parts, whose sum is the date, so that a time of day keeps its digits.
+CalendarTime	struct CalendarTime	
+julian_date	auto julian_date(const CalendarTime& time, CalendarKind kind) -> Result<JulianDate>	Proleptic in both calendars; years -4712 to 100000. The result is the Julian date of 0h (ending in .5) and the fraction of the day since then.
+calendar_from_julian	auto calendar_from_julian(const JulianDate& date, CalendarKind kind) -> Result<CalendarTime>	The second is that of the date to rounding: about 1e-11 s of the fraction of the day.
+add_seconds	auto add_seconds(const JulianDate& date, double seconds) -> Result<JulianDate>	
+seconds_between	auto seconds_between(const JulianDate& earlier, const JulianDate& later) -> Result<double>	later - earlier, in seconds of the same uniform scale.
+delta_at	auto delta_at(int year, int month, int day) -> Result<int>	TAI - UTC in whole seconds on a UTC day of the Gregorian calendar. The table runs from 1972-01-01 to 2027-06-28, the day to which the source vouches that it is complete (IERS Bulletin C 72, July 2026); outside it the result is not_implemented. Before 1972 UTC ran at a different rate, which is not modelled.
+utc_to_tai	auto utc_to_tai(const CalendarTime& utc) -> Result<JulianDate>	The second may reach 61 only in the last minute of a day that ends with a leap second.
+tai_to_utc	auto tai_to_utc(const JulianDate& tai) -> Result<CalendarTime>	
+tai_to_tt	auto tai_to_tt(const JulianDate& tai) -> Result<JulianDate>	
+tt_to_tai	auto tt_to_tai(const JulianDate& tt) -> Result<JulianDate>	
+tt_to_tdb	auto tt_to_tdb(const JulianDate& tt) -> Result<JulianDate>	TDB at the geocentre by the seven terms of USNO Circular 179, equation 2.6: within about 10 microseconds from 1600 to 2200, not_implemented outside.
+tdb_to_tt	auto tdb_to_tt(const JulianDate& tdb) -> Result<JulianDate>	
+utc_to_ut1	auto utc_to_ut1(const CalendarTime& utc, double dut1) -> Result<JulianDate>	UT1 from UTC and the published UT1 - UTC in seconds, |dut1| <= 1.
+earth_rotation_angle	auto earth_rotation_angle(const JulianDate& ut1) -> Result<double>	
+mean_sidereal_time	auto mean_sidereal_time(const JulianDate& ut1, const JulianDate& tt) -> Result<double>	
+apparent_sidereal_time	auto apparent_sidereal_time(const JulianDate& ut1, const JulianDate& tt) -> Result<double>	Mean sidereal time plus dpsi cos(eps) and the two largest complementary terms.
+mean_obliquity	auto mean_obliquity(const JulianDate& tt) -> Result<double>	
+Nutation	struct Nutation	
+nutation	auto nutation(const JulianDate& tt) -> Result<Nutation>	
+bias_precession_matrix	auto bias_precession_matrix(const JulianDate& tt) -> Result<Matrix3>	Rotations are matrices to apply to column vectors. GCRS to the mean equator and equinox of date (frame bias included).
+precession_nutation_matrix	auto precession_nutation_matrix(const JulianDate& tt) -> Result<Matrix3>	GCRS to the true equator and equinox of date.
+polar_motion_matrix	auto polar_motion_matrix(double xp, double yp, const JulianDate& tt) -> Result<Matrix3>	xp, yp are the coordinates of the pole in radians (|.| <= 1e-4).
+terrestrial_matrix	auto terrestrial_matrix(const JulianDate& tt, const JulianDate& ut1, double xp, double yp) -> Result<Matrix3>	GCRS to ITRS: polar motion, apparent sidereal time, precession and nutation.
+rotate_vector	auto rotate_vector(const Matrix3& m, const Vec3& v) -> Result<Vec3>	
+rotate_back	auto rotate_back(const Matrix3& m, const Vec3& v) -> Result<Vec3>	
+Ellipsoid	struct Ellipsoid	
+wgs84	auto wgs84() -> Ellipsoid	
+grs80	auto grs80() -> Ellipsoid	
+Geodetic	struct Geodetic	
+geocentric_from_geodetic	auto geocentric_from_geodetic(const Geodetic& place, const Ellipsoid& shape) -> Result<Vec3>	
+geodetic_from_geocentric	auto geodetic_from_geocentric(const Vec3& position, const Ellipsoid& shape) -> Result<Geodetic>	Points nearer the centre than half the equatorial radius are domain_error.
+Horizontal	struct Horizontal	
+look_angles	auto look_angles(const Geodetic& station, const Vec3& target, const Ellipsoid& shape) -> Result<Horizontal>	The direction of an Earth-fixed target from a station, without refraction or aberration.
+Spherical	struct Spherical	
+spherical_from_vector	auto spherical_from_vector(const Vec3& v) -> Result<Spherical>	
+vector_from_spherical	auto vector_from_spherical(const Spherical& s) -> Result<Vec3>	
+ecliptic_from_equatorial	auto ecliptic_from_equatorial(const Vec3& equatorial, double obliquity) -> Result<Vec3>	Rotation about the x axis by the obliquity (mean_obliquity of the date of the equator used).
+equatorial_from_ecliptic	auto equatorial_from_ecliptic(const Vec3& ecliptic, double obliquity) -> Result<Vec3>	
+galactic_from_icrs	auto galactic_from_icrs(const Vec3& icrs) -> Result<Vec3>	Galactic axes (IAU 1958, on the ICRS as in the Hipparcos catalogue).
+icrs_from_galactic	auto icrs_from_galactic(const Vec3& galactic) -> Result<Vec3>	
+planet_state	auto planet_state(Planet planet, const JulianDate& tdb) -> Result<State>	Heliocentric state from the mean elements of Simon et al. (1994), years 1000 to 3000. The errors stated by ERFA plan94.c range from a few arcseconds (inner planets) to about 80 (Saturn); the reference page has the table.
+sun_position	auto sun_position(const JulianDate& tdb) -> Result<Vec3>	The geocentric Sun, taken as minus the barycentre: the Earth stands up to 4700 km (6.5 arcsec) from it, which is not corrected.
+moon_position	auto moon_position(const JulianDate& tt) -> Result<Vec3>	The geocentric Moon from Meeus's truncation of ELP 2000-82 (ERFA moon98.c), 1950 to 2100: RMS 2.9 arcsec and 6.1 km, at worst 18.3 arcsec and 31.7 km against ELP/MPP02.)text",
 R"text(astrodynamics	docs/reference/astrodynamics.md	Numerical two-body astrodynamics: Kepler's equation for every eccentricity, element sets, universal-variable propagation with its transition matrix, Lambert's problem with multiple revolutions, impulsive transfers, porkchop grids, flybys, relative motion, shadow, visibility, orbit design and Walker constellations.
 State	struct State	
 eccentric_from_mean	auto eccentric_from_mean(double mean, double e) -> Result<double>	The eccentric anomaly of a mean anomaly. For e < 1 the winding of M is kept (E - M is at most e) and |M| above 1e15 is domain_error, because the angle is no longer resolved.
