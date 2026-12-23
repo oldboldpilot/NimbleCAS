@@ -55,6 +55,8 @@ static auto bind_special_0(nimblecas::Library& library) -> void {
     library.add("special", "polygamma", [](const int& a0, const double& a1) { return polygamma(a0, a1); });
     library.add("special", "beta", [](const double& a0, const double& a1) { return beta(a0, a1); });
     library.add("special", "log_beta_function", [](const double& a0, const double& a1) { return log_beta_function(a0, a1); });
+    library.add("special", "log_gamma_correction", [](const double& a0) { return log_gamma_correction(a0); });
+    library.add("special", "deviance_term", [](const double& a0, const double& a1, const double& a2) { return deviance_term(a0, a1, a2); });
     library.add("special", "gammainc_p", [](const double& a0, const double& a1) { return gammainc_p(a0, a1); });
     library.add("special", "gammainc_q", [](const double& a0, const double& a1) { return gammainc_q(a0, a1); });
     library.add("special", "betainc", [](const double& a0, const double& a1, const double& a2) { return betainc(a0, a1, a2); });

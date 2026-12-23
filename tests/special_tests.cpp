@@ -152,6 +152,14 @@ auto main() -> int {
                        "t with 1e14 degrees of freedom");
                   near(f_dist_cdf(3.0, 0.01, 1e308), 1.0 - 0.02811533079986406, 1e-13, "F far out");
                   near(beta(1e8, 2.0), 1.0 / (1e8 * (1e8 + 1.0)), 1e-14, "B(1e8, 2)");
+                  // mpmath, 50 digits.
+                  t.expect(std::abs(log_gamma_correction(20.0) / 0.0041663196919969225 - 1.0) < 1e-14 &&
+                               std::abs(log_gamma_correction(0.5) / 0.15342640972002735 - 1.0) < 1e-13,
+                           "the error of Stirling's formula");
+                  t.expect(std::abs(deviance_term(1e8 + 1.0, 1e8, 1.0) / 4.9999999833333334e-9 - 1.0) < 1e-14 &&
+                               std::abs(deviance_term(3.0, 7.0, -4.0) / 1.4581064188383892 - 1.0) < 1e-14 &&
+                               deviance_term(0.0, 7.0, -7.0) == 7.0,
+                           "deviance terms");
                   near(log_beta_function(1e9, 2e9), -1909542514.1244002865, 1e-14, "log B(1e9, 2e9)");
               })
         .test("error_function_family_as7",

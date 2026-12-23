@@ -4,6 +4,7 @@ module nimblecas.regression;
 
 import std;
 import nimblecas.core;
+import nimblecas.special;
 import nimblecas.statbase;
 
 namespace nimblecas {
@@ -115,26 +116,6 @@ struct Mean {
     return family == GlmFamily::binomial && m.mu > 0.5 ? (y - 1.0) + m.complement : y - m.mu;
 }
 
-// y log(y / mu) - d with d = y - mu, which the caller knows best. Not negative, and tiny compared
-// with its parts when y is close to mu.
-[[nodiscard]] auto divergence(double y, double mu, double d) -> double {
-    if (y == 0.0) {
-        return mu;
-    }
-    if (std::abs(d) >= 0.1 * (y + mu)) {
-        return y * (std::log(y) - std::log(mu)) - d;
-    }
-    // With v = d / (y + mu), log(y / mu) = 2 (v + v^3 / 3 + v^5 / 5 + ...).
-    const double v = d / (y + mu);
-    double sum = d * v;
-    double power = 2.0 * y * v;
-    for (int j = 3; j < 40; j += 2) {
-        power *= v * v;
-        sum += power / j;
-    }
-    return sum;
-}
-
 // a log((a + d) / a) for a > 0 and d > -a.
 [[nodiscard]] auto scaled_log_ratio(double a, double d) -> double {
     return a * (std::abs(d) < 0.5 * a ? std::log1p(d / a) : std::log(a + d) - std::log(a));
@@ -146,14 +127,14 @@ struct Mean {
     switch (spec.family) {
         case GlmFamily::gaussian: value = d * d; break;
         case GlmFamily::binomial:
-            value = 2.0 * (divergence(y, m.mu, d) + divergence(1.0 - y, m.complement, -d));
+            value = 2.0 * (deviance_term(y, m.mu, d) + deviance_term(1.0 - y, m.complement, -d));
             break;
-        case GlmFamily::poisson: value = 2.0 * divergence(y, m.mu, d); break;
-        case GlmFamily::gamma: value = 2.0 * divergence(m.mu, y, -d) / m.mu; break;
+        case GlmFamily::poisson: value = 2.0 * deviance_term(y, m.mu, d); break;
+        case GlmFamily::gamma: value = 2.0 * deviance_term(m.mu, y, -d) / m.mu; break;
         case GlmFamily::negative_binomial: {
             const double k = spec.shape;
             if (k > m.mu) {
-                value = 2.0 * (divergence(y, m.mu, d) - divergence(y + k, m.mu + k, d));
+                value = 2.0 * (deviance_term(y, m.mu, d) - deviance_term(y + k, m.mu + k, d));
             } else {
                 // y log(y (mu + k) / (mu (y + k))) - k log((y + k) / (mu + k)), each of order k
                 const double shift = d * (k / m.mu) / (y + k);
@@ -164,15 +145,6 @@ struct Mean {
         }
     }
     return std::max(value, 0.0);
-}
-
-// log gamma(a) - [(a - 1/2) log a - a + log(2 pi) / 2], the error of Stirling's formula.
-[[nodiscard]] auto stirling_error(double a) -> double {
-    if (a < 15.0) {
-        return std::lgamma(a) - (a - 0.5) * std::log(a) + a - 0.5 * std::log(2.0 * std::numbers::pi);
-    }
-    const double r = 1.0 / (a * a);
-    return (1.0 / 12.0 - r * (1.0 / 360.0 - r * (1.0 / 1260.0 - r * (1.0 / 1680.0 - r / 1188.0)))) / a;
 }
 
 struct Problem {
@@ -509,8 +481,8 @@ struct Solution {
     if (s == 0.0 || rest == 0.0) {
         return s == 0.0 ? n * std::log(m.complement) : n * std::log(m.mu);
     }
-    return stirling_error(n) - stirling_error(s) - stirling_error(rest) - divergence(s, n * m.mu, d) -
-           divergence(rest, n * m.complement, -d) +
+    return log_gamma_correction(n) - log_gamma_correction(s) - log_gamma_correction(rest) -
+           deviance_term(s, n * m.mu, d) - deviance_term(rest, n * m.complement, -d) +
            0.5 * (std::log(n / rest) - std::log(s) - std::log(2.0 * std::numbers::pi));
 }
 
@@ -532,14 +504,14 @@ struct Solution {
             case GlmFamily::gaussian: sum += 0.5 * std::log(w); break;
             case GlmFamily::binomial: sum += log_binomial(w * y, w, m, w * d); break;
             case GlmFamily::poisson:
-                sum += w * (y > 0.0 ? -divergence(y, m.mu, d) - stirling_error(y) -
+                sum += w * (y > 0.0 ? -deviance_term(y, m.mu, d) - log_gamma_correction(y) -
                                           0.5 * (log_two_pi + std::log(y))
                                     : -m.mu);
                 break;
             case GlmFamily::gamma: {
                 const double a = w / dispersion;
                 sum += -0.5 * a * unit_deviance(spec, y, m) + 0.5 * (std::log(a) - log_two_pi) -
-                       stirling_error(a) - std::log(y);
+                       log_gamma_correction(a) - std::log(y);
                 break;
             }
             case GlmFamily::negative_binomial: {

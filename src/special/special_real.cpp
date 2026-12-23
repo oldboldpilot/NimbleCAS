@@ -986,6 +986,38 @@ struct Jacobi {
            a;
 }
 
+}  // namespace
+
+auto log_gamma_correction(double a) -> double {
+    if (!(a > 0.0)) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    if (a < 15.0) {
+        return std::lgamma(a) - (a - 0.5) * std::log(a) + a - 0.5 * std::log(2.0 * std::numbers::pi);
+    }
+    return stirling_error(a);
+}
+
+auto deviance_term(double y, double mu, double d) -> double {
+    if (y == 0.0) {
+        return mu;
+    }
+    if (std::abs(d) >= 0.1 * (y + mu)) {
+        return y * (std::log(y) - std::log(mu)) - d;
+    }
+    // With v = d / (y + mu), log(y / mu) = 2 (v + v^3 / 3 + v^5 / 5 + ...).
+    const double v = d / (y + mu);
+    double sum = d * v;
+    double power = 2.0 * y * v;
+    for (int j = 3; j < 40; j += 2) {
+        power *= v * v;
+        sum += power / j;
+    }
+    return sum;
+}
+
+namespace {
+
 // log1p(d) - d
 [[nodiscard]] auto log1pmx(double d) -> double {
     if (std::abs(d) > 0.4) {
@@ -1211,9 +1243,11 @@ using Tails = TailPair;
     double edge = gamma_prefactor(b, u) * b;  // u^(b+2n) e^-u / (Gamma(b) T^2n)
     double sum = tail;
     bool settled = false;
+    double coefficient = 1.0;
     for (std::size_t n = 1; n < kTerms; ++n) {
         const double dn = static_cast<double>(n);
-        g[n] = g[n - 1] / (8.0 * dn * (2.0 * dn + 1.0));
+        coefficient /= 8.0 * dn * (2.0 * dn + 1.0);
+        g[n] = coefficient;
         double c = 0.0;
         for (std::size_t k = 1; k <= n; ++k) {
             const double dk = static_cast<double>(k);

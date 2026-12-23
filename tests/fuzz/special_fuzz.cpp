@@ -235,6 +235,22 @@ auto log_beta_recurrence(double a, double b) -> fuzz::Verdict {
     }
     return agree(*next, *here - std::log1p(a / b), 1e-14, 1.0 + std::abs(*here));
 }
+// B(a, b) from Stirling's formula with its corrections and the deviances from a and b to the means.
+auto corrections_make_beta(double a, double b) -> fuzz::Verdict {
+    const auto direct = log_beta_function(a, b);
+    if (!direct) {
+        return std::string{"no value"};
+    }
+    const double n = a + b;
+    // With m = n / 2: a log(a / n) + b log(b / n) = the two deviances - n log 2.
+    const double d = 0.5 * (a - b);
+    const double entropy = deviance_term(a, 0.5 * n, d) + deviance_term(b, 0.5 * n, -d) -
+                           n * std::numbers::ln2;
+    const double value = entropy + log_gamma_correction(a) + log_gamma_correction(b) -
+                         log_gamma_correction(n) +
+                         0.5 * (std::log(2.0 * std::numbers::pi) + std::log(n) - std::log(a) - std::log(b));
+    return agree(value, *direct, 1e-14, 40.0 + n);
+}
 // DLMF 19.7.1, Legendre's relation.
 auto legendre_relation(double m) -> fuzz::Verdict {
     const auto k = elliptic_k(m);
@@ -459,6 +475,12 @@ auto main() -> int {
         .law("betainc_recurrence", betainc_recurrence, magnitudes(-2.0, 9.0), magnitudes(-2.0, 9.0),
              reals(-6.0, 6.0))
         .law("log_beta_recurrence", log_beta_recurrence, magnitudes(-3.0, 12.0),
+             magnitudes(-3.0, 12.0))
+        .function("log_gamma_correction", [](double a) { return log_gamma_correction(a); },
+                  fuzz::any_real())
+        .function("deviance_term", [](double y, double mu) { return deviance_term(y, mu, y - mu); },
+                  magnitudes(-300.0, 300.0), magnitudes(-300.0, 300.0))
+        .law("corrections_make_beta", corrections_make_beta, magnitudes(-3.0, 12.0),
              magnitudes(-3.0, 12.0))
         .law("legendre_relation", legendre_relation, reals(0.0, 1.0))
         .run();

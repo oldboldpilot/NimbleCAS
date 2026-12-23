@@ -5803,6 +5803,8 @@ digamma	auto digamma(double x) -> Result<double>
 polygamma	auto polygamma(int n, double x) -> Result<double>	
 beta	auto beta(double a, double b) -> Result<double>	
 log_beta_function	auto log_beta_function(double a, double b) -> Result<double>	log B(a, b), without the difference of large log gamma functions.
+log_gamma_correction	auto log_gamma_correction(double a) -> double	log gamma(a) - [(a - 1/2) log a - a + log(2 pi) / 2] for a > 0, the error of Stirling's formula. With it a ratio of gamma functions of large arguments can be written without cancellation.
+deviance_term	auto deviance_term(double y, double mu, double d) -> double	y log(y / mu) - d for y >= 0 and mu > 0, where d = y - mu is given apart because the caller often knows it better than the difference. Accurate when y is close to mu.
 gammainc_p	auto gammainc_p(double a, double x) -> Result<double>	The regularized incomplete gamma functions P(a, x) and Q(a, x), and the incomplete beta function I_x(a, b). not_converged when a parameter is too large for the terms allowed.
 gammainc_q	auto gammainc_q(double a, double x) -> Result<double>	
 betainc	auto betainc(double a, double b, double x) -> Result<double>	

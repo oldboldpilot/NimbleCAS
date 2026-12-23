@@ -65,6 +65,12 @@ export namespace nimblecas {
 [[nodiscard]] auto beta(double a, double b) -> Result<double>;
 // log B(a, b), without the difference of large log gamma functions.
 [[nodiscard]] auto log_beta_function(double a, double b) -> Result<double>;
+// log gamma(a) - [(a - 1/2) log a - a + log(2 pi) / 2] for a > 0, the error of Stirling's formula.
+// With it a ratio of gamma functions of large arguments can be written without cancellation.
+[[nodiscard]] auto log_gamma_correction(double a) -> double;
+// y log(y / mu) - d for y >= 0 and mu > 0, where d = y - mu is given apart because the caller often
+// knows it better than the difference. Accurate when y is close to mu.
+[[nodiscard]] auto deviance_term(double y, double mu, double d) -> double;
 // The regularized incomplete gamma functions P(a, x) and Q(a, x), and the incomplete beta function
 // I_x(a, b). not_converged when a parameter is too large for the terms allowed.
 [[nodiscard]] auto gammainc_p(double a, double x) -> Result<double>;

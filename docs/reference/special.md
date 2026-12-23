@@ -106,6 +106,10 @@ near the mean a relative change e of `x` changes the tail by about sqrt(a) e.
 `x = 1 / (1 + r)`. They keep the digits that `x` cannot hold when it is close to 1. This is the
 case for the t and F distributions with many degrees of freedom.
 
+`log_gamma_correction(a)` is what Stirling's formula leaves out of log gamma, and
+`deviance_term(y, mu, d)` is `y log(y / mu) - d`. A ratio of gamma functions of large arguments
+written with them does not cancel. They return NaN outside their domain, not an error.
+
 When both parameters of the beta function are above about 1e13 and `x` is near the mean, the
 result is `not_converged`.
 
