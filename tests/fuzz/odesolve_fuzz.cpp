@@ -548,8 +548,8 @@ auto sensitivity_at_any_scale(double scale, double position, bool shifted, doubl
     }
     const double want = -2.0 * u / ((1.0 + u * u) * (1.0 + u * u)) / scale;
     const double got = s->sensitivity(1.0).value().at(0);
-    // Relative to the largest slope; f / h rounds, with h at least about 1e-5 of the scale.
-    const double allowed = 1e-5 / scale + 1e-9;
+    // Relative to the largest slope; f / h rounds, with h at least about 1e-5 of the scale or 6e-9.
+    const double allowed = 1e-5 / scale + 1e-7;
     return std::abs(got - want) <= allowed ? fuzz::pass() : fuzz::Verdict{std::format("{} instead of {}", got, want)};
 }
 

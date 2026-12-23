@@ -1078,6 +1078,24 @@ auto steep_sensitivities(TestContext& t) -> void {
         return {};
     };
     near(at_one(saturating, 1e-12), 1e-12 / (4e-24), "p / (p + K)");
+    // Flat from a distance: the first differences see nothing.
+    const ParametricRhs peak = [](double, State, State p, Slope d) -> Result<void> {
+        d[0] = 1.0 / (1.0 + 1e26 * p[0] * p[0]);
+        return {};
+    };
+    near(at_one(peak, 8e-16), -1.6e11 / ((1.0 + 6.4e-5) * (1.0 + 6.4e-5)), "a narrow peak");
+    const double v = -0.02006679396342436;
+    const double scale = 1.0671791477656337e-13;
+    const ParametricRhs raised = [scale](double, State, State p, Slope d) -> Result<void> {
+        d[0] = 1.0 + 1.0 / (1.0 + std::pow(p[0] / scale, 2.0));
+        return {};
+    };
+    near(at_one(raised, scale * v), -2.0 * v / std::pow(1.0 + v * v, 2.0) / scale, "a narrow peak on a constant");
+    const ParametricRhs weak = [](double, State, State p, Slope d) -> Result<void> {
+        d[0] = 1.0 + 1e-9 * p[0];
+        return {};
+    };
+    t.expect(std::abs(at_one(weak, 1e-13)) < 1e-6, "a derivative below the rounding stays small");
     // A small parameter beside a large term: its digits need a large increment.
     const ParametricRhs additive = [](double, State, State p, Slope d) -> Result<void> {
         d[0] = 1.0 + p[0];
