@@ -1247,6 +1247,15 @@ target_link_libraries(nimblecas_timeseries
   PUBLIC nimblecas_statbase nimblecas_core std_module
   PRIVATE nimblecas_optimize)
 
+# ---- nimblecas.survival : Kaplan-Meier, log-rank, Cox and parametric fits ----
+add_library(nimblecas_survival ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_survival PUBLIC
+  FILE_SET CXX_MODULES FILES src/survival/survival.cppm)
+target_sources(nimblecas_survival PRIVATE src/survival/survival.cpp)
+target_link_libraries(nimblecas_survival
+  PUBLIC nimblecas_statbase nimblecas_core std_module
+  PRIVATE nimblecas_special)
+
 # ---- nimblecas.symint : Expr-level symbolic integration (§7.19) ----
 add_library(nimblecas_symint ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_symint PUBLIC
@@ -2809,7 +2818,7 @@ target_link_libraries(statistical_mechanics_tests
 add_test(NAME statistical_mechanics_tests COMMAND statistical_mechanics_tests)
 nimblecas_add_fuzz(statistical_mechanics nimblecas_symbolic nimblecas_reader nimblecas_evalnum)
 
-foreach(module statbase regression nonparametric multivariate timeseries)
+foreach(module statbase regression nonparametric multivariate timeseries survival)
   add_executable(${module}_tests tests/${module}_tests.cpp)
   target_link_libraries(${module}_tests
     PRIVATE nimblecas_${module} nimblecas_statbase nimblecas_core nimblecas_testing std_module)
