@@ -62,9 +62,9 @@ exact arithmetic. Everything is in the namespace `nimblecas::diophantine`.
 | `HermiteForm` | `form` (the row Hermite form), `transform` (the unimodular matrix that gives it) and `rank`. |
 | `LinearSolution` | `particular` (one integer solution of `A x = b`) and `kernel` (one integer vector per row, spanning the solutions of `A x = 0`). `solve_linear` returns `nullopt` when there is no integer solution. |
 | `PellSolutions` | `unit` (the fundamental solution) and `seeds` (the seeds of `pell_general`; each solution is plus or minus a seed times the unit to a power n). |
-| `QuadraticSolutions` | `every_pair` (true when the points cover every pair, with no other families), `points` (isolated points), `families` (parametric lines and parabolas) and `hyperbolic` (the hyperbolic families, if any). |
+| `QuadraticSolutions` | `points` (isolated points), `families` (parametric lines and parabolas) and `hyperbolic` (the hyperbolic families, if any). The solution set is their union. `every_pair` is set when every pair of integers is a solution. All empty means there is no solution. |
 | `PythagoreanTriple` | `a`, `b` and `c`, with a^2 + b^2 = c^2. |
-| `PythagoreanParameters` | `m`, `n` and `k`: a = k (m^2 - n^2), b = 2 k m n, c = k (m^2 + n^2), or a and b exchanged. `pythagorean_parameters(a, b, c)` returns `nullopt` when no such parameters exist. |
+| `PythagoreanParameters` | `m`, `n` and `k`: a = k (m^2 - n^2), b = 2 k m n, c = k (m^2 + n^2), or a and b exchanged. `pythagorean_parameters(a, b, c)` returns `nullopt` when (a, b, c) is not a triple of this form. Overflow if the parameters do not fit. |
 | `CyclotomicInteger` | An element of Z[zeta_m]: `order` (m) and `coefficients`. `cyclotomic_reduce(order, values)` is the sum of values[k] zeta_m^k over all k. `cyclotomic_add` and `cyclotomic_multiply` need the same order, else a domain error. `cyclotomic_conjugate` is also a `Result`. |
 
 ## Example
