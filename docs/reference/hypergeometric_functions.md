@@ -27,7 +27,8 @@ starts at a later term, with no division by zero.
 
 For `complex_hypergeom_pfq`, the series is summed when there are at most as many upper parameters as lower
 ones, or one more when |z| is at most 0.95, or when some upper parameter is a non-positive integer and so
-ends the series. With two or more extra upper parameters and no series that ends, the call is a
+ends the series. With one extra upper parameter, no series that ends and |z| above 0.95, the call is
+`not_implemented`. With two or more extra upper parameters and no series that ends, the call is a
 `domain_error`. A lower parameter that is a non-positive integer is a `domain_error` unless an upper
 parameter ends the series earlier.
 

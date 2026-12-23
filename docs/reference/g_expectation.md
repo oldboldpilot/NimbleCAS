@@ -73,8 +73,8 @@ Result<GDifferential> g_ito_formula(const Expr& f, std::string_view time = "t", 
 
 ## Limits
 
-- `g_normal_mean` returns `not_implemented` for a p of mixed curvature when the bounds differ. For such a p,
-  `solve_g_heat` gives a number.
+- `g_normal_mean` returns `not_implemented` for a p of mixed curvature (its second derivative changes sign) when the
+  bounds differ.
 - `solve_g_heat` takes 11 .. 1001 points, a width of 2 .. 40, and t > 0.
 - `solve_g_heat` continues f beyond its ends by lines. f should not grow faster than a polynomial.
 - The value of `difference` is an estimate of the error, not a bound.

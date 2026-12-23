@@ -24,6 +24,7 @@ A `WideReal` is a value of fixed size with ordinary operators; it does not alloc
 | `wide_atan2(y, x)` | angle in (-pi, pi] |
 | `wide_abs`, `wide_sin`, `wide_cos`, `wide_sin_pi` | complex: modulus, sine, cosine, sin(pi z) |
 | `wide_power(z, n)` | z^n by squaring, for an integer n |
+| `wide_pow(x, y)` with x <= 0 | An undefined value (`defined()` is false). No error is reported. |
 | `wide_reciprocal_gamma`, `wide_gamma`, `wide_digamma` | 1 / Gamma(z), Gamma(z), psi(z) for a `WideComplex` |
 
 The operators are `+ - * /`, their compound forms, unary minus, and `<=>` and `==`. An undefined

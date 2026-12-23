@@ -33,7 +33,8 @@ auto shuffle_in_place(R&& range, Rng& rng) -> void {
     }
 }
 // A permutation of 0, ..., n-1: any one; one that is a single cycle (Sattolo), any of the (n-1)!; one
-// without a fixed point, by refusal at the first one: about e shuffles, and domain_error for n = 1.
+// without a fixed point, by refusal at the first one: about e shuffles. random_derangement is domain_error for
+// n = 1. All three give overflow above kMostItems.
 [[nodiscard]] auto random_permutation(Rng& rng, std::size_t n) -> Result<Indices>;
 [[nodiscard]] auto random_cycle(Rng& rng, std::size_t n) -> Result<Indices>;
 [[nodiscard]] auto random_derangement(Rng& rng, std::size_t n) -> Result<Indices>;

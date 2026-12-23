@@ -411,7 +411,7 @@ Dfa::is_empty	auto is_empty() const -> bool	Whether no word, or only finitely ma
 Dfa::is_finite	auto is_finite() const -> bool	
 Dfa::shortest_word	auto shortest_word() const -> std::optional<std::string>	The first accepted word by length and then by the alphabet; nullopt if there is none.
 Dfa::count_words	auto count_words(std::size_t n) const -> Result<std::vector<BigInt>>	The number of accepted words of length 0, 1, ..., n. overflow if n times the ways of the automaton is above 2^26.
-combine	auto combine(const Dfa& a, const Dfa& b, SetOperation operation) -> Result<Dfa>	The words in one or both, in both, only in the first, in exactly one. Over the alphabets of both together; a word with a symbol that one automaton does not know is not accepted by it.
+combine	auto combine(const Dfa& a, const Dfa& b, SetOperation operation) -> Result<Dfa>	The words in one or both, in both, only in the first, in exactly one. Over the alphabets of both together; a word with a symbol that one automaton does not know is not accepted by it. overflow when the product automaton would have more than 65536 states. are_equivalent is built on combine.
 are_equivalent	auto are_equivalent(const Dfa& a, const Dfa& b) -> Result<bool>	
 Arrow	struct Arrow	
 Nfa	class Nfa	
@@ -1170,7 +1170,7 @@ R"text(coding_theory	docs/reference/coding_theory.md	Error-correcting codes: lin
 Decoded	struct Decoded	
 hamming_distance	auto hamming_distance(std::span<const std::uint32_t> a, std::span<const std::uint32_t> b) -> Result<std::size_t>	The number of places in which two words differ; domain_error for different lengths.
 LinearCode	class LinearCode	
-LinearCode::make	static auto make(gf::TableField field, std::size_t length, std::vector<Word> spanning) -> Result<LinearCode>	The code of the given length that these words span; none of them spans the code {0}. domain_error for length 0; overflow for a length above 4096 or more than 2^20 entries.
+LinearCode::make	static auto make(gf::TableField field, std::size_t length, std::vector<Word> spanning) -> Result<LinearCode>	The code of the given length that these words span. The list may be empty, giving the code {0}. domain_error for length 0 or a word that does not fit the field and the length; overflow for a length above 4096 or when the words hold more than 2^20 entries in all.
 LinearCode::field	auto field() const -> const gf::TableField&	
 LinearCode::length	auto length() const -> std::size_t	
 LinearCode::dimension	auto dimension() const -> std::size_t	
@@ -2614,7 +2614,7 @@ young_integral	auto young_integral(std::span<const double> y, std::span<const do
 FractionalDifferential	struct FractionalDifferential	
 fractional_ito_formula	auto fractional_ito_formula(const Expr& f, const Expr& hurst, FractionalIntegral integral, std::string_view time = "t", std::string_view path = "w") -> Result<FractionalDifferential>	f in the symbols `time` and `path`. domain_error for equal names.
 fractional_mean	auto fractional_mean(const Expr& f, const Expr& hurst, std::string_view time = "t", std::string_view path = "w") -> Result<Expr>	E f(t, B_t) for an f that is a sum of terms c w^n exp(k w), with c and k free of w. domain_error for another f.
-fractional_geometric_motion	auto fractional_geometric_motion(const Expr& m, const Expr& s, const Expr& x0, const Expr& hurst, FractionalIntegral integral, std::string_view time = "t", std::string_view path = "w") -> Result<Expr>	The solution of dX = m X dt + s X dB, X_0 = x0: x0 exp(m t + s B_t), with - s^2 t^2H / 2 in the exponent for the integral of Wick and Ito.)text",
+fractional_geometric_motion	auto fractional_geometric_motion(const Expr& m, const Expr& s, const Expr& x0, const Expr& hurst, FractionalIntegral integral, std::string_view time = "t", std::string_view path = "w") -> Result<Expr>	The solution of dX = m X dt + s X dB, X_0 = x0: x0 exp(m t + s B_t), with - s^2 t^(2H) / 2 in the exponent for the integral of Wick and Ito.)text",
 R"text(free_probability	docs/reference/free_probability.md	Free probability: noncrossing partitions, free cumulants, R- and S-transforms, exact over Q.
 noncrossing_partitions	auto noncrossing_partitions(std::size_t n) -> Result<std::vector<SetPartition>>	The noncrossing partitions of 0 .. n - 1, as many as the number of Catalan; not_implemented for n > 12.
 kreweras_complement	auto kreweras_complement(const SetPartition& partition) -> Result<SetPartition>	The complement of Kreweras: the largest noncrossing partition of the points 0', 1', .. placed after 0, 1, .. that crosses no block. domain_error unless the blocks are a noncrossing partition of 0 .. n - 1 for some n, with each block in increasing order. not_implemented for n > 1000.
@@ -2701,7 +2701,7 @@ R"text(g_expectation	docs/reference/g_expectation.md	The G-expectation of Peng f
 VarianceRange	struct VarianceRange	domain_error for bounds that are not 0 <= lower <= upper, here and below, or that are not finite.
 g_function	auto g_function(double a, const VarianceRange& variance) -> Result<double>	
 curvature	auto curvature(const BigRationalPoly& p) -> Result<Curvature>	The sign of the second derivative on the whole line, decided exactly.
-g_normal_mean	auto g_normal_mean(const BigRationalPoly& p, const BigRational& lower, const BigRational& upper) -> Result<BigRational>	E p(X) for a G-normal X. It is the mean for the normal law with the upper variance when p is convex, and with the lower one when p is concave. not_implemented for another p, for which solve_g_heat gives a number.
+g_normal_mean	auto g_normal_mean(const BigRationalPoly& p, const BigRational& lower, const BigRational& upper) -> Result<BigRational>	E p(X) for a G-normal X. It is the mean for the normal law with the upper variance when p is convex, and with the lower one when p is concave. not_implemented when p is mixed (its second derivative changes sign) and lower != upper.
 ProbabilityRange	struct ProbabilityRange	The largest and the smallest probability of X > c. undefined_value for a lower bound 0, where the largest is 1 for every c < 0 and jumps there.
 g_normal_tail	auto g_normal_tail(double c, const VarianceRange& variance) -> Result<ProbabilityRange>	
 GHeatValue	struct GHeatValue	
@@ -3239,7 +3239,7 @@ R"text(hypergeometric_functions	docs/reference/hypergeometric_functions.md	Kumme
 olver_m	auto olver_m(std::complex<double> a, std::complex<double> b, std::complex<double> z) -> Result<std::complex<double>>	
 tricomi_u	auto tricomi_u(std::complex<double> a, std::complex<double> b, std::complex<double> z) -> Result<std::complex<double>>	U(a, b, z), principal branch: the cut is (-inf, 0], and its values are those from above.
 olver_f	auto olver_f(std::complex<double> a, std::complex<double> b, std::complex<double> c, std::complex<double> z) -> Result<std::complex<double>>	Principal branch: the cut is [1, inf), and its values are those from below. At z = 1 the limit, when Re(c - a - b) > 0 or the series ends.
-complex_hypergeom_pfq	auto complex_hypergeom_pfq(std::span<const std::complex<double>> a, std::span<const std::complex<double>> b, std::complex<double> z) -> Result<std::complex<double>>	pFq(a; b; z) for p <= q, or p = q + 1 and |z| <= 0.95, or when an a_j is 0, -1, ..: the series 16.2.1. For one more a_j than that a series that does not end is a domain_error.
+complex_hypergeom_pfq	auto complex_hypergeom_pfq(std::span<const std::complex<double>> a, std::span<const std::complex<double>> b, std::complex<double> z) -> Result<std::complex<double>>	pFq(a; b; z) for p <= q, or p = q + 1 and |z| <= 0.95, or when an a_j is 0, -1, ..: the series 16.2.1. For p = q + 1 otherwise, not_implemented. For p > q + 1 with no a_j that is 0, -1, .., domain_error. A b_j that is 0, -1, .. is domain_error unless an a_j ends no later.
 WideBall	class WideBall	A number of 512 bits with a bound for its error: the true value differs by less than 2^error, a first-order estimate with a margin. An undefined value stands for an overflow; the constructor from an error keeps that error through every operation.
 WideBall::value	auto value() const noexcept -> const WideComplex&	
 WideBall::error	auto error() const noexcept -> std::int64_t	
@@ -4111,7 +4111,7 @@ Matroid::dual	auto dual() const -> Matroid	The bases are the complements of thes
 uniform_matroid	auto uniform_matroid(std::size_t r, std::size_t n) -> Result<Matroid>	Independent: at most r elements. domain_error for r > n.
 graphic_matroid	auto graphic_matroid(std::size_t vertices, std::vector<std::pair<std::size_t, std::size_t>> edges) -> Result<Matroid>	The elements are edges; independent: no circuit. Loops and parallel edges are allowed. domain_error for a vertex that is not below `vertices`; overflow above 2^20 vertices.
 linear_matroid	auto linear_matroid(gf::TableField field, std::vector<std::vector<std::uint32_t>> vectors) -> Result<Matroid>	The elements are the vectors, with numbers of the field; independent: linearly. domain_error for different lengths or a number that is not below the order of the field.
-transversal_matroid	auto transversal_matroid(std::size_t n, std::vector<Elements> sets) -> Result<Matroid>	Independent: the elements can be given different sets among those they are in. domain_error for an element that is not below n; overflow above 1024 sets.
+transversal_matroid	auto transversal_matroid(std::size_t n, std::vector<Elements> sets) -> Result<Matroid>	Independent: the elements can be given different sets among those they are in. domain_error for an element that is not below n; overflow above 1024 elements or above 1024 sets.
 partition_matroid	auto partition_matroid(std::size_t n, const std::vector<Elements>& blocks, std::vector<std::size_t> limits) -> Result<Matroid>	At most limit[i] elements of block i. domain_error unless every element is in exactly one block, or for different numbers of blocks and limits.
 matroid_from_bases	auto matroid_from_bases(std::size_t n, std::vector<Elements> bases) -> Result<Matroid>	domain_error unless these are the bases of a matroid. overflow above 2000 of them.
 direct_sum	auto direct_sum(const Matroid& a, const Matroid& b) -> Result<Matroid>	The elements of the second follow those of the first.
@@ -4255,7 +4255,7 @@ bond_equivalent_yield	auto bond_equivalent_yield(double discount_rate, double da
 holding_period_return	auto holding_period_return(double begin_price, double end_price, double income) -> Result<double>	Simple holding-period return = (end_price − begin_price + income)/begin_price. begin_price <= 0 -> domain_error.
 deposit_strip_effective_rate	auto deposit_strip_effective_rate(std::span<const double> rates, std::span<const double> accruals) -> Result<double>	Effective compounded rate of a deposit strip: forward simple rates `rates[i]` each applied over accrual `accruals[i]` (in years), compounded, then annualised over the total tenor: (∏(1 + rateᵢ·accrualᵢ))^(1/Σaccrual) − 1. Empty / mismatched-length / non-positive total tenor -> domain_error.)text",
 R"text(modelica	docs/reference/modelica.md	Import of a small stated subset of Modelica (connectors, models with parameters, variables, equations and `connect`) into `nimblecas.simulation` models; everything else is refused with its line.
-import_modelica	auto import_modelica(std::string_view source, std::string_view name = "") -> Checked<Model>	The model called `name`, or the last model in the source when name is empty. Its own variables are in a component named after it, each used model in a component named after the instance. Pins that nothing connects carry no flow, as in Modelica; an input that nothing connects is an error of the simulation. not_implemented for anything outside the subset, domain_error for text that is wrong in it; the message starts with "line N:".)text",
+import_modelica	auto import_modelica(std::string_view source, std::string_view name = "") -> Checked<Model>	The model called `name`, or the last model in the source when name is empty. Its own variables are in a component named after it, each used model in a component named after the instance. Pins that nothing connects carry no flow, as in Modelica; an input that nothing connects is an error of the simulation. not_implemented for anything outside the subset, including expressions nested more than 200 deep or products of more than 200 factors; domain_error for text that is wrong in it; the message starts with "line N:".)text",
 R"text(modgcd	docs/reference/modgcd.md	Brown's modular GCD for univariate Z[x]: Landau–Mignotte bound, Z_p[x] Euclidean GCD kernel, symmetric CRT merge, and trial-division verification.
 ZpImage	struct ZpImage	Modular image of a GCD in Z_p[x] (canonical residues in [0, p), gamma-scaled monic).
 NeedMorePrimes	struct NeedMorePrimes	Outcomes of merge_images.
@@ -4308,7 +4308,7 @@ Load	struct Load	A load on one body that may depend on time and on every body: s
 Mechanism	struct Mechanism	
 MotionOptions	struct MotionOptions	
 Motion	struct Motion	
-simulate_mechanism	auto simulate_mechanism(const Mechanism& mechanism, double end, const MotionOptions& options =	From time 0 to end. domain_error for a body without mass or a positive definite inertia, an orientation that is not of unit length, a joint between a body and itself or with a body out of range, axes that do not fit the joint, or a start that does not satisfy the joints and their velocities; not_converged when the integration fails.
+simulate_mechanism	auto simulate_mechanism(const Mechanism& mechanism, double end, const MotionOptions& options =	From time 0 to end. domain_error for a body without mass or a positive definite inertia, an orientation that is not of unit length, a joint between a body and itself or with a body out of range, axes that do not fit the joint, or a start that does not satisfy the joints and their velocities, more than 200 bodies, or a gravity that is not finite; not_converged when the integration fails.
 angular_momentum	auto angular_momentum(const Mechanism& mechanism, std::span<const BodyState> states) -> Result<Vector3>	The angular momentum of the bodies about the origin of the world.)text",
 R"text(multiphysics	docs/reference/multiphysics.md	Coupled-physics components: magnetics, electrothermal, thermoelectric, piezo and fluid couplings, isothermal gas, kinetics, planar and spatial bodies, unit check.
 reluctance	auto reluctance(std::string name, double value) -> Component	Pins a, b: mmf = reluctance flux; holds reluctance flux^2 / 2.
@@ -5941,7 +5941,7 @@ Octonion::to_string	auto to_string() const -> std::string	"1 - 2e3 + 1/2e7"; "0"
 R"text(random_sampling	docs/reference/random_sampling.md	Samples, shuffles and draws from a list of weights.
 uniform_below	auto uniform_below(Rng& rng, std::uint64_t bound) -> Result<std::uint64_t>	A number from 0 to bound - 1, each with the same chance: numbers of an incomplete last group are drawn again. domain_error for bound = 0.
 shuffle_in_place	template <std::ranges::random_access_range R> requires std::ranges::sized_range<R> && std::permutable<std::ranges::iterator_t<R>> auto shuffle_in_place(R&& range, Rng& rng) -> void	Puts the elements into an order in which every one of the n! has the same chance (Fisher and Yates).
-random_permutation	auto random_permutation(Rng& rng, std::size_t n) -> Result<Indices>	A permutation of 0, ..., n-1: any one; one that is a single cycle (Sattolo), any of the (n-1)!; one without a fixed point, by refusal at the first one: about e shuffles, and domain_error for n = 1.
+random_permutation	auto random_permutation(Rng& rng, std::size_t n) -> Result<Indices>	A permutation of 0, ..., n-1: any one; one that is a single cycle (Sattolo), any of the (n-1)!; one without a fixed point, by refusal at the first one: about e shuffles. random_derangement is domain_error for n = 1. All three give overflow above kMostItems.
 random_cycle	auto random_cycle(Rng& rng, std::size_t n) -> Result<Indices>	
 random_derangement	auto random_derangement(Rng& rng, std::size_t n) -> Result<Indices>	
 selection_sample	auto selection_sample(Rng& rng, std::size_t n, std::size_t k) -> Result<Indices>	k of the numbers 0, ..., n-1, ascending; each set has the same chance. domain_error for k > n. Selection sampling looks at every number once (3.4.2, Algorithm S): time O(n).
@@ -6844,7 +6844,7 @@ Multigrid::levels	auto levels() const -> std::size_t
 Multigrid::operator_complexity	auto operator_complexity() const -> double	The entries of all level matrices over those of the finest.
 Multigrid::cycle	auto cycle(std::span<const double> b) const -> Result<std::vector<double>>	One cycle from zero. domain_error when the size is wrong.
 Multigrid::preconditioner	auto preconditioner() const -> MatVec	
-solve_multigrid	auto solve_multigrid(const SparseRows& a, const Multigrid& multigrid, std::span<const double> b, double tolerance = 1e-10, std::size_t max_cycles = 100) -> Result<IterativeResult>	Cycles until the residual is at most tolerance |b|.)text",
+solve_multigrid	auto solve_multigrid(const SparseRows& a, const Multigrid& multigrid, std::span<const double> b, double tolerance = 1e-10, std::size_t max_cycles = 100) -> Result<IterativeResult>	Cycles until the residual is at most tolerance |b|, or for max_cycles cycles at most. The result's converged flag says whether the residual met the tolerance.)text",
 R"text(spatial_index	docs/reference/spatial_index.md	Searching for points, intervals and records by several keys at once.
 Box	struct Box	The points p with low[i] <= p[i] <= high[i]; none if some low[i] is above high[i].
 Neighbour	struct Neighbour	
@@ -7480,8 +7480,8 @@ TableField::subtract	auto subtract(std::uint32_t a, std::uint32_t b) const -> st
 TableField::multiply	auto multiply(std::uint32_t a, std::uint32_t b) const -> std::uint32_t	
 TableField::inverse	auto inverse(std::uint32_t a) const -> Result<std::uint32_t>	
 TableField::power	auto power(std::uint32_t a, std::int64_t e) const -> Result<std::uint32_t>	a^e, with 0^0 = 1; division_by_zero for 0 to a negative power.
-TableField::exponential	auto exponential(std::int64_t e) const -> std::uint32_t	g^e for the primitive element g that the tables are made from, and the e in 0, ..., q-2 that gives a; domain_error for a = 0.
-TableField::logarithm	auto logarithm(std::uint32_t a) const -> Result<std::uint32_t>	
+TableField::exponential	auto exponential(std::int64_t e) const -> std::uint32_t	g^e for the primitive element g that the tables are made from; e is taken modulo q - 1.
+TableField::logarithm	auto logarithm(std::uint32_t a) const -> Result<std::uint32_t>	The e in 0, ..., q-2 with g^e = a. domain_error for a = 0.
 TableField::embedding_of	auto embedding_of(const TableField& smaller) const -> Result<std::vector<std::uint32_t>>	The numbers in this field of the elements 0, ..., q-1 of a smaller one, so that sums and products agree. domain_error unless that field is contained in this one.)text",
 R"text(tableaux	docs/reference/tableaux.md	Hook lengths, Kostka numbers, the Robinson-Schensted-Knuth correspondence, jeu de taquin.
 is_shape	auto is_shape(const Shape& shape) -> bool	

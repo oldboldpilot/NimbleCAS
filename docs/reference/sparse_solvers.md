@@ -54,7 +54,8 @@ row for each column. The iterations come from `nimblecas.krylov`, and this modul
 - `MultigridOptions::before` is from 1 to 10, and `recursion` is 1 for V cycles or 2 for W cycles.
 - `Multigrid::algebraic` is for scalar equations of second order.
 - `Multigrid::make` takes prolongations that match the sizes of the matrix.
-- `solve_multigrid` stops after `max_cycles`, which defaults to 100, whether or not it has converged.
+- `solve_multigrid` stops after `max_cycles`, which defaults to 100, whether or not it has converged; the result's
+  `converged` flag says which.
 
 ## Errors
 

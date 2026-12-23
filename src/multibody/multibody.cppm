@@ -102,7 +102,7 @@ struct Motion {
 // From time 0 to end. domain_error for a body without mass or a positive definite inertia, an
 // orientation that is not of unit length, a joint between a body and itself or with a body out of
 // range, axes that do not fit the joint, or a start that does not satisfy the joints and their
-// velocities; not_converged when the integration fails.
+// velocities, more than 200 bodies, or a gravity that is not finite; not_converged when the integration fails.
 [[nodiscard]] auto simulate_mechanism(const Mechanism& mechanism, double end,
                                       const MotionOptions& options = {}) -> Checked<Motion>;
 

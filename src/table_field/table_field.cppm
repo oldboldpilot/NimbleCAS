@@ -29,9 +29,9 @@ public:
     [[nodiscard]] auto inverse(std::uint32_t a) const -> Result<std::uint32_t>;  // division_by_zero
     // a^e, with 0^0 = 1; division_by_zero for 0 to a negative power.
     [[nodiscard]] auto power(std::uint32_t a, std::int64_t e) const -> Result<std::uint32_t>;
-    // g^e for the primitive element g that the tables are made from, and the e in 0, ..., q-2 that
-    // gives a; domain_error for a = 0.
+    // g^e for the primitive element g that the tables are made from; e is taken modulo q - 1.
     [[nodiscard]] auto exponential(std::int64_t e) const -> std::uint32_t;
+    // The e in 0, ..., q-2 with g^e = a. domain_error for a = 0.
     [[nodiscard]] auto logarithm(std::uint32_t a) const -> Result<std::uint32_t>;
 
     // The numbers in this field of the elements 0, ..., q-1 of a smaller one, so that sums and
