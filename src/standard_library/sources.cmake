@@ -179,7 +179,6 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_celestial
   nimblecas_collocation
   nimblecas_combinatorics
-  nimblecas_complex
   nimblecas_compsense
   nimblecas_contfrac
   nimblecas_control
