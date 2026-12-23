@@ -3147,18 +3147,35 @@ reaction_diffusion	auto reaction_diffusion(std::string name, std::size_t element
 spectral_rod	auto spectral_rod(std::string name, std::size_t degree, double length, double diffusivity, double conductance, const std::function<double(double)>& initial) -> Result<Component>	u_t = diffusivity u_xx on (0, length) by collocation at degree + 1 Chebyshev points, degree in [2, 40]. Thermal pins a and b hold the end values, which must be driven; their through variables are the heat flows conductance du/dx at the ends. No energy account.	!	141 1also 1constant 1except 1initi 1mesh 1not 1positive 1uniform
 Line	struct Line		!
 fluid_line	auto fluid_line(std::string name, const Line& line) -> Result<Component>	Waves in a compressible liquid: a ladder of inertances and compliances, half a compliance at each end. Fluid pins a and b.	!)text",
-R"text(filter	docs/reference/filter.md	Binary Fuse Filters (`BinaryFuse8`, `BinaryFuse16`) for $O(1)$ negative rejection and `predefined_function_filter()`.	Algorithms and data structures	tests/filter_tests.cpp	A Binary Fuse filter guarantees zero false negatives for all inserted keys and a bounded false-positive rate ($\approx 2^{-8}$ for BinaryFuse8, $\approx 2^{-16}$ for BinaryFuse16). Positive hits must always be confirmed against the exact backing table.	3also 3api 3approx 6binar 4bit 3boundar 4build 3built 3contain 3cor 3fal 7filter 3fingerprint 4fu 4fuse16 4fuse8 4hash 3honest 3md 3member 3nam 3neg 4nimbleca 3positive 3predefin 3referenc 3reject 3rng 3see 5string
+R"text(filter	docs/reference/filter.md	Binary Fuse Filters (`BinaryFuse8`, `BinaryFuse16`) for $O(1)$ negative rejection and `predefined_function_filter()`.	Algorithms and data structures	tests/filter_tests.cpp tests/fuzz/filter_fuzz.cpp	Every key of the set is found. Confirm a positive answer with the exact table. Probability that a foreign key is found: 2^-8 for 8-bit filters, 2^-16 for 16-bit filters, at most 2^-13 for CuckooFilter. kMaxFilterKeys = 2^28 elements. not_implemented is returned above this limit. Hash functions are fixed and deterministic (FNV-1a then SplitMix64), so somebody who chooses the keys can force false positives. A key of the set is still always found. A cuckoo filter refuses a key when it has no room for it, which happens near slot_count() keys. A refused key changes nothing. ...	3alia 4auto 4binar 4bit 4build 3byt 4const 3contain 5cuckoo 3era 8filter 4fingerprint 5fu 3fuse8 5hash 3if 6key 5member 4nodiscard 4noexcept 4set 5siz 6slot 5std 4string 4tabl 5thr 4when 4wi 5xor
+	Which one	#cuckoofilter-members
+	ThreeWiseFilter members	#api
+	XorSlots members	#xorslots-members
+	FuseSlots members	#fuseslots-members
 	
-hash_string_64	constexpr auto hash_string_64(std::string_view sv) noexcept -> std::uint64_t	Stable 64-bit FNV-1a + SplitMix64 hash for function/symbol names.	!	1build 1every 1filter 1fingerprint 1ident 1par 1platform 1recall 1sam 1structur 1then
-BinaryFuseFilter	template <typename FingerprintT> class BinaryFuseFilter		!
-BinaryFuseFilter::build	static auto build(std::span<const std::uint64_t> keys) -> Result<BinaryFuseFilter<FingerprintT>>		!
-BinaryFuseFilter::build_strings	static auto build_strings(std::span<const std::string_view> names) -> Result<BinaryFuseFilter<FingerprintT>>		!	1hash
-BinaryFuseFilter::contains	auto contains(std::uint64_t key) const noexcept -> bool		!
-BinaryFuseFilter::contains_string	auto contains_string(std::string_view name) const noexcept -> bool		!
-BinaryFuseFilter::size	auto size() const noexcept -> std::size_t		!
-BinaryFuseFilter::table_size	auto table_size() const noexcept -> std::size_t		!
-BinaryFuseFilter::bit_width	auto bit_width() const noexcept -> std::size_t		!	116 1fingerprint 1per
-predefined_function_filter	auto predefined_function_filter() -> const BinaryFuse16&	Prebuilt BinaryFuse16 covering NimbleCAS's predefined mathematical functions for O(1) negative rejection during parsing and symbolic lookup (ROADMAP §9).	!	152 1built 1fast 1over 1provid)text",
+hash_string_64	constexpr auto hash_string_64(std::string_view sv) noexcept -> std::uint64_t	FNV-1a, then splitmix64: the same number on every platform.	"	113 114 1bit 1build 1constexpr 1filter 1mix64 1only 1split 1stabl 1view
+XorSlots	class XorSlots	Where the three fingerprints of a hash value stand: one in each third of the table.	#	123 132 1class 1equal 1index 1key 1plac 1tim
+XorSlots::table_size	auto table_size() const noexcept -> std::size_t		#	1element 2fingerprint
+XorSlots::places	auto places(std::uint64_t hash) const noexcept -> std::array<std::uint32_t, 3>		#	1each 1follow 1hash 1other 1segment 1third 1thr
+FuseSlots	class FuseSlots	One in each of three consecutive segments of the table; the length of a segment is a power of two.	$	1articl 1class 1hash 1index 1key 1plac
+FuseSlots::table_size	auto table_size() const noexcept -> std::size_t		$	1element 2fingerprint
+FuseSlots::places	auto places(std::uint64_t hash) const noexcept -> std::array<std::uint32_t, 3>		$	1each 1follow 1hash 1other 1segment 1third 1thr
+ThreeWiseFilter	template <class Fingerprint, class Slots> class ThreeWiseFilter	The filter for a fixed set of keys: the exclusive or of three fingerprints of the table is the fingerprint of a key. A foreign key is taken for one with probability 2^-bit_width().	%	1100 1after 1attempt 1below 1build 1class 1expect 1fail 1happen 1not 1so 1templ
+ThreeWiseFilter::build	static auto build(std::span<const std::uint64_t> keys) -> Result<ThreeWiseFilter>	Repeated keys count once. not_implemented above kMaxFilterKeys. For an empty set every answer is no.	%	164 1bit 1dedupl 1input
+ThreeWiseFilter::build_strings	static auto build_strings(std::span<const std::string_view> names) -> Result<ThreeWiseFilter>	The same for the hash_string_64 of texts.	%
+ThreeWiseFilter::contains	auto contains(std::uint64_t key) const noexcept -> bool		%	1equivalent 1hash 1if 1key 1string 1tru
+ThreeWiseFilter::contains_string	auto contains_string(std::string_view name) const noexcept -> bool		%	1equivalent 1hash 1if 1tru
+ThreeWiseFilter::size	auto size() const noexcept -> std::size_t	The number of different keys, of fingerprints in the table, and of bits of a fingerprint.	%	1current 1empty 1insert 1uniqu 1zero
+ThreeWiseFilter::table_size	auto table_size() const noexcept -> std::size_t		%	1element 2fingerprint
+ThreeWiseFilter::bit_width	auto bit_width() const noexcept -> std::size_t		%	116 1fingerprint 1per
+CuckooFilter	class CuckooFilter	A filter to which keys are added and from which they are taken away: 16-bit fingerprints in buckets of four, each key in one of two buckets. A foreign key is taken for one with probability 2^-13 at most.	!	119 122 130 1321 132768 1alon 1byt 1class 1contain 1dynam 1era 1full 1general 1insert 1membership 1twic
+CuckooFilter::make	static auto make(std::size_t capacity) -> Result<CuckooFilter>	Room for `capacity` different keys. not_implemented above kMaxFilterKeys.	!	195 1bucket 1cre 1fill 1power
+CuckooFilter::insert	auto insert(std::uint64_t key) -> bool	Adds a key. A key that is added twice is there twice, and has to be erased twice. False when there is no room: the filter is as it was. That happens near slot_count() keys, and at the latest when a key is added for the ninth time.	!	2if 1tru
+CuckooFilter::erase	auto erase(std::uint64_t key) -> bool	Takes a key away, once; false when it is not there. Only for a key that was added: for another one, which looks the same with the probability above, a key of the set would be taken.	!	1call 1if 1insert 1remov 1wer
+CuckooFilter::contains	auto contains(std::uint64_t key) const noexcept -> bool		!	1equivalent 1hash 1if 1key 1string 1tru
+CuckooFilter::size	auto size() const noexcept -> std::size_t		!	1current 1empty 1insert 1key 1uniqu 1zero
+CuckooFilter::slot_count	auto slot_count() const noexcept -> std::size_t	The number of places for fingerprints; keys fill 95 of 100 of them.	!	1capac 1chang 1happen 1near 1no 1noth 1refus 1room 1total 1when
+predefined_function_filter	auto predefined_function_filter() -> const BinaryFuse16&	The names of 52 elementary and special functions.	%	1built 1mathemat 1over 1prebuilt)text",
 R"text(filters	docs/reference/filters.md	Windows, IIR (Butterworth, Chebyshev I/II, elliptic, Bessel) and FIR (window, least squares, certified Parks-McClellan) design, conversions, Jury stability, stateful and zero-phase filtering, resampling, filter banks.	Signals and transforms	tests/filters_tests.cpp tests/fuzz/filters_fuzz.cpp	Numerical (double), except jury_stable_exact, which works exactly on Rational coefficients, and jury_stable, which is exact on the doubles it is given. IIR order at most 64 (Bessel 40). Use sections for high orders: the expanded form loses digits, and zpk_to_transfer returns inexact when it cannot reproduce the response. iir_order gives a sufficient order. For bandstop it need not be the smallest. fir_minimax handles piecewise constant targets and symmetric filters. It does not design differentiators or Hilbert transformers. ...	4band 5bank 3coefficient 3db 4design 3edg 4error 7filter 5fir 4form 3frequenc 3high 4iir 3low 3mean 3most 3not 4order 4pha 4pol 3prototyp 5respon 4sampl 3scipy 5sect 4stat 4tap 3than 6window 4zero
 	Forms	#forms
 	Windows	#windows

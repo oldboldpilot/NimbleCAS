@@ -2177,6 +2177,7 @@ endif()
 add_library(nimblecas_filter ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_filter PUBLIC
   FILE_SET CXX_MODULES FILES src/filter/filter.cppm)
+target_sources(nimblecas_filter PRIVATE src/filter/filter.cpp)
 target_link_libraries(nimblecas_filter
   PUBLIC nimblecas_rng nimblecas_core std_module)
 
@@ -3793,6 +3794,7 @@ nimblecas_add_fuzz(wavelet_design)
 nimblecas_add_fuzz(adaptive)
 nimblecas_add_fuzz(spectra)
 nimblecas_add_fuzz(filters nimblecas_ratpoly)
+nimblecas_add_fuzz(filter nimblecas_rng)
 nimblecas_add_fuzz(transforms nimblecas_bigint nimblecas_fft)
 nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(eigensolve)
