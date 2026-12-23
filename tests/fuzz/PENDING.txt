@@ -37,7 +37,6 @@ mechanics
 mmstrat
 modgcd_dist
 montecarlo
-nlsolve
 numeigen
 numeric
 ode
