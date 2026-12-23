@@ -54,6 +54,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_exotics.cpp
   src/standard_library/bind_expand.cpp
   src/standard_library/bind_experiment.cpp
+  src/standard_library/bind_expr_operators.cpp
   src/standard_library/bind_extrapolation.cpp
   src/standard_library/bind_factor.cpp
   src/standard_library/bind_fft.cpp
@@ -79,6 +80,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_interpolation.cpp
   src/standard_library/bind_ipm.cpp
   src/standard_library/bind_jordan.cpp
+  src/standard_library/bind_jump_calculus.cpp
   src/standard_library/bind_kronprod.cpp
   src/standard_library/bind_krylov.cpp
   src/standard_library/bind_laplace.cpp
@@ -144,6 +146,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_rothstein.cpp
   src/standard_library/bind_rsolve.cpp
   src/standard_library/bind_sde.cpp
+  src/standard_library/bind_sde_reduction.cpp
   src/standard_library/bind_search.cpp
   src/standard_library/bind_search_structures.cpp
   src/standard_library/bind_semigroup.cpp
@@ -246,6 +249,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_exotics
   nimblecas_expand
   nimblecas_experiment
+  nimblecas_expr_operators
   nimblecas_extrapolation
   nimblecas_factor
   nimblecas_fft
@@ -271,6 +275,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_interpolation
   nimblecas_ipm
   nimblecas_jordan
+  nimblecas_jump_calculus
   nimblecas_kronprod
   nimblecas_krylov
   nimblecas_laplace
@@ -338,6 +343,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_rothstein
   nimblecas_rsolve
   nimblecas_sde
+  nimblecas_sde_reduction
   nimblecas_search
   nimblecas_search_structures
   nimblecas_semigroup
