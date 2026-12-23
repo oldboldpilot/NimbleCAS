@@ -35,7 +35,8 @@ struct ComplexParts {
 // The parts of e with the symbol z replaced by x + i y. Every other symbol stands for a real number.
 // not_implemented where the sign of a real quantity decides the branch and is not known: sqrt(a) or
 // ln(a) for a real symbol a, asin(a); a function of a complex argument that is not elementary; and an
-// expression above about 2500 nodes. domain_error when z is empty, i, or one of x and y.
+// expression above about 2500 nodes. division_by_zero at a pole. domain_error when z is empty, i, or one
+// of x and y.
 [[nodiscard]] auto complex_parts(const Expr& e, std::string_view z, std::string_view x, std::string_view y)
     -> Result<ComplexParts>;
 // The same for an expression whose symbols are all real.
