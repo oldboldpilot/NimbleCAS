@@ -55,13 +55,14 @@ auto fractional_noise_covariance(double hurst, std::uint64_t lag) -> Result<doub
     }
     const double k = static_cast<double>(lag);
     const double p = 2.0 * hurst;
-    if (lag < 16) {
-        return 0.5 * (std::pow(k + 1.0, p) - 2.0 * std::pow(k, p) + std::pow(k - 1.0, p));
+    if (lag == 1) {
+        return std::expm1((p - 1.0) * std::numbers::ln2);
     }
-    // k^p times the even part of the binomial series of (1 + 1/k)^p - 1, which loses no digits.
+    // k^p times the even part of the binomial series of (1 + 1/k)^p - 1, which loses no digits: its terms after the
+    // first have one sign, and fall at least like 4^-j.
     double term = p * (p - 1.0) / (2.0 * k * k);
     double sum = term;
-    for (int j = 2; j <= 9; ++j) {
+    for (int j = 2; std::abs(term) > 0.01 * std::numeric_limits<double>::epsilon() * std::abs(sum); ++j) {
         const double i = 2.0 * j;
         term *= (p - i + 2.0) * (p - i + 1.0) / ((i - 1.0) * i * k * k);
         sum += term;

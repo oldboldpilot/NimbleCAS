@@ -41,7 +41,7 @@ constexpr std::uint64_t kDefaultSeed = 20261222;
                 // Rounded up, the largest numbers leave the range: then there is nothing to offer.
                 const std::string text = std::format("{:.{}g}", v, digits);
                 double rounded = 0.0;
-                if (std::from_chars(std::to_address(text.begin()), std::to_address(text.end()), rounded).ec == std::errc{}) {
+                if (parse_number(text, rounded).ec == std::errc{}) {
                     offer(rounded);
                 }
             }

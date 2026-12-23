@@ -1,7 +1,7 @@
 # NimbleCAS
 
 A computer algebra system in **C++23**. It does exact symbolic and rational arithmetic, and
-numerical methods that are labelled as numerical. It runs on a parallel runtime (oneTBB or PPL),
+numerical methods that are labelled as numerical. It runs on a parallel runtime (oneTBB, or the standard library on Windows),
 uses runtime-dispatched SIMD, and has an optional CUDA path.
 
 **Start here: [docs/Index.md](docs/Index.md)**, the documentation hub. It lists every module with

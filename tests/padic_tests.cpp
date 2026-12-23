@@ -251,6 +251,10 @@ auto main() -> int {
                   t.expect(equivalent_over_q(form({1, -1}), form({2, -2})) == true, "hyperbolic planes");
                   t.expect(equivalent_over_q(form({1, 1, 1}), form({2, 2, 2})) == false,
                            "discriminants 1 and 8");
+                  // 2^1500 is a square, so the forms are equivalent; the discriminants are too large to say so.
+                  const BigRational square = BigRational::from_bigint(BigInt::from_i64(2).pow(1500));
+                  t.expect_error(equivalent_over_q(form({1, 1}), {square, square}), MathError::overflow,
+                                 "not decided is not a no");
                   t.expect(equivalent_over_qp(form({1, 1, 1}), form({1, 1, 3}), 3) == false,
                            "disc 1 vs 3 at 3");
                   t.expect(isotropic_over_q({}) == std::unexpected(MathError::domain_error), "empty");

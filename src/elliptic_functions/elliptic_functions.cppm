@@ -4,6 +4,7 @@
 //
 // m is the parameter k^2. All values come from theta functions with 512 bits; the relative error of
 // each modulus is a few units of 2^-53, near zeros and poles too, for the arguments as given.
+// At a zero that is hit exactly, such as a half period for wp', the value is 0.
 //
 // domain_error: an argument that is not finite, a pole that is hit exactly, or a degenerate lattice.
 // overflow: the modulus is above the range of double. not_implemented: an argument above about 1e18

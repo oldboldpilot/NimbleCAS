@@ -41,7 +41,11 @@ auto finite_factorials(Complex a, Complex q, std::int64_t m, std::int64_t n) -> 
     const auto whole = q_pochhammer(a, q, m + n);
     const auto first = q_pochhammer(a, q, m);
     const auto rest = q_pochhammer(moved, q, n);
-    const double least = std::min(margin(moved, q), margin(moved / std::pow(q, 12.0), q));
+    // Near a zero of one of the factors 1 - moved q^k the rounding of `moved` counts.
+    double least = std::min(margin(moved, q), margin(moved / std::pow(q, 12.0), q));
+    for (const int k : std::views::iota(-7, 8)) {
+        least = std::min(least, std::abs(1.0 - moved * std::pow(q, static_cast<double>(k))));
+    }
     if (!whole || !first || !rest || least < 1e-6 || std::abs(*rest) > 1e150 || std::abs(*first) > 1e150) {
         return fuzz::skip();
     }
@@ -95,7 +99,7 @@ auto bernoulli(std::int64_t n, Complex x, double q) -> fuzz::Verdict {
     }
     const Complex log = x * std::log(q);
     const Complex bracket = q == 1.0 ? x : exponential_less_one(log) / (q - 1.0);
-    const auto power = [&](std::int64_t k) { return k < 0 ? Complex{} : std::pow(bracket, static_cast<double>(k)); };
+    const auto power = [&](std::int64_t k) { return k < 0 ? Complex{} : k == 0 ? Complex{1.0} : std::pow(bracket, static_cast<double>(k)); };
     const Complex first = static_cast<double>(n) * std::exp(log) * power(n - 1);
     const Complex second = (1.0 - q) * power(n);
     const double size = std::abs(first) + std::abs(second) + std::abs(q * *next) + std::abs(*here);
@@ -129,19 +133,19 @@ auto exponentials(Complex x, Complex q) -> fuzz::Verdict {
                    "the q-derivative");
 }
 auto trigonometric(Complex x, Complex q) -> fuzz::Verdict {
-    const auto s = small_q_sine(x, q);
-    const auto c = small_q_cosine(x, q);
-    const auto big_s = big_q_sine(x, q);
-    const auto big_c = big_q_cosine(x, q);
-    if (!s || !c || !big_s || !big_c) {
-        return "no value";
-    }
-    const double size = (std::abs(*s) + std::abs(*c)) * (std::abs(*big_s) + std::abs(*big_c));
     const Complex i{0.0, 1.0};
-    return verdict(close(*s * *big_s + *c * *big_c, 1.0, 1e-14, size) && close(*s * *big_c, *c * *big_s, 1e-14, size) &&
-                       close(*c + i * *s, or_none(small_q_exponential(i * x, q)), 1e-14, std::abs(*c) + std::abs(*s)) &&
-                       close(*big_c + i * *big_s, or_none(big_q_exponential(i * x, q)), 1e-14, std::abs(*big_c) + std::abs(*big_s)),
-                   "17.3.3 - 17.3.6");
+    // e_q(ix) and e_q(-ix) have their poles at the zeros of E_q.
+    const bool pole = big_q_exponential(i * x, q) == Complex{} || big_q_exponential(-i * x, q) == Complex{};
+    return zip_results(small_q_sine(x, q), small_q_cosine(x, q), big_q_sine(x, q), big_q_cosine(x, q))
+        .transform([&](const auto& values) {
+            const auto& [s, c, big_s, big_c] = values;
+            const double size = (std::abs(s) + std::abs(c)) * (std::abs(big_s) + std::abs(big_c));
+            return verdict(!pole && close(s * big_s + c * big_c, 1.0, 1e-14, size) && close(s * big_c, c * big_s, 1e-14, size) &&
+                               close(c + i * s, or_none(small_q_exponential(i * x, q)), 1e-14, std::abs(c) + std::abs(s)) &&
+                               close(big_c + i * big_s, or_none(big_q_exponential(i * x, q)), 1e-14, std::abs(big_c) + std::abs(big_s)),
+                           "17.3.3 - 17.3.6");
+        })
+        .value_or(verdict(pole, "no value"));
 }
 // The q-binomial theorem 17.5.2 at every z, and Heine's transformation 17.9.1, whose right side converges
 // for |b| < 1.

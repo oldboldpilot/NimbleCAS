@@ -254,6 +254,55 @@ auto main() -> int {
                   t.expect(!reg.contains("sample.math"),
                            "~DynamicPlugin unregisters its entries before unloading library");
               })
+        .test("a_library_in_memory_is_loaded_again",
+              [](TestContext& t) {
+                  PluginRegistry first;
+                  PluginRegistry second;
+                  t.expect(first.load_plugin(NIMBLECAS_SAMPLE_PLUGIN_PATH).has_value(), "first");
+                  // Its constructors do not run a second time.
+                  t.expect(second.load_plugin(NIMBLECAS_SAMPLE_PLUGIN_PATH).has_value(), "second");
+                  t.expect(second.resolve("sample.math").has_value(), "the service is there");
+                  first.clear();
+                  t.expect(second.resolve("sample.math").has_value(), "and stays");
+              })
+        .test("a_replaced_service_survives_the_unloading_of_the_earlier_one",
+              [](TestContext& t) {
+                  PluginRegistry reg;
+                  {
+                      const auto plugin = DynamicPlugin::load(NIMBLECAS_SAMPLE_PLUGIN_PATH, reg);
+                      t.expect(plugin.has_value(), "loaded");
+                      t.expect(reg.register_instance("sample.math", std::make_shared<DummyPlugin>("own", 1)).has_value(),
+                               "replaced");
+                  }
+                  t.expect(reg.resolve_as<DummyPlugin>("sample.math").has_value(), "still the replacement");
+              })
+        .test("a_library_without_services_is_refused",
+              [](TestContext& t) {
+                  PluginRegistry reg;
+                  t.expect(reg.load_plugin(NIMBLECAS_LIBRARY_WITHOUT_SERVICES) == std::unexpected(MathError::not_implemented),
+                           "not_implemented");
+                  t.expect(reg.list_keys().empty(), "nothing registered");
+                  const nimblecas::PluginRegistration stray{"stray", std::in_place_type<OtherPlugin>};
+                  t.expect(!reg.contains("stray"), "a registration outside a load has no effect");
+              })
+        .test("many_threads_load_and_unload_one_library",
+              [](TestContext& t) {
+                  std::atomic<int> bad{0};
+                  {
+                      std::vector<std::jthread> threads;
+                      for (int i = 0; i < 8; ++i) {
+                          threads.emplace_back([&bad] {
+                              for (int round = 0; round < 50; ++round) {
+                                  PluginRegistry reg;
+                                  if (!reg.load_plugin(NIMBLECAS_SAMPLE_PLUGIN_PATH) || !reg.resolve("sample.math")) {
+                                      ++bad;
+                                  }
+                              }
+                          });
+                      }
+                  }
+                  t.expect_eq(bad.load(), 0, "every load finds the service");
+              })
         .test("dsp_kalman_mvpoly_plugins_via_thin_ports",
               [](TestContext& t) {
                   PluginRegistry reg;

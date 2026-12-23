@@ -42,6 +42,7 @@ import nimblecas.sorting;
 | `Network` | `lines` and `comparators` (in order of use). |
 | `WorkCount` | `comparisons` and `moves`. An exchange counts as three moves. |
 | `Measured<T>` | `values` (as the sorter left them) and `work`. |
+| `Tracked<T>` | An element that counts its moves and copies in a `WorkCount`; `value()` is what it holds. `measure` sorts these. |
 | `TapeMerge<T>` | `values` (the merged output), `phases` (a phase ends when an input tape empties), `dummy_runs` (empty runs added for a perfect distribution) and `elements_moved`. |
 | `PolyphaseLayout` | `runs` (for each tape, the indices of its runs) and `dummies`. |
 | `ExternalSortOptions` | `memory` (1024 elements held while the runs are made) and `tapes` (6). |
