@@ -1,7 +1,6 @@
 # Violations of config/cpp_details.txt that predate scripts/policy_check.py.
 # The counts may only shrink: fix a file, then run policy_check.py --shrink.
 c-header 1 src/doubledouble/doubledouble.cppm
-c-header 1 src/logic_compile/runtime/simd_batch.inc
 c-header 1 src/logic_index/logic_index.cppm
 c-header 1 src/parallel/parallel.cppm
 c-header 2 src/plugin/plugin.cppm
@@ -17,8 +16,6 @@ computed-subscript 5 src/analytics/analytics.cppm
 computed-subscript 16 src/bandsolve/bandsolve.cppm
 computed-subscript 4 src/bigalgpoly/bigalgpoly.cppm
 computed-subscript 11 src/bigcombinatorics/bigcombinatorics.cppm
-computed-subscript 3 src/bigeigen/bigeigen.cppm
-computed-subscript 2 src/bigfactor/bigfactor.cppm
 computed-subscript 20 src/bigint/bigint.cppm
 computed-subscript 39 src/bigmatrix/bigmatrix.cppm
 computed-subscript 6 src/bigpowerseries/bigpowerseries.cppm
@@ -39,14 +36,11 @@ computed-subscript 7 src/daenl/daenl.cppm
 computed-subscript 1 src/doubledouble/doubledouble.cppm
 computed-subscript 2 src/dsp/dsp.cppm
 computed-subscript 12 src/dynamics/dynamics.cppm
-computed-subscript 2 src/eigen/eigen.cppm
-computed-subscript 2 src/execdoc/execdoc.cppm
 computed-subscript 16 src/exotics/exotics.cppm
 computed-subscript 96 src/extrapolation/extrapolation.cppm
 computed-subscript 5 src/fft/fft.cppm
 computed-subscript 1 src/finance/finance.cppm
 computed-subscript 6 src/fixedincome/fixedincome.cppm
-computed-subscript 4 src/frobenius/frobenius.cppm
 computed-subscript 19 src/gpu/gpu.cppm
 computed-subscript 2 src/gpu/gpu_kernels.cu
 computed-subscript 3 src/gpu/gpu_metal_kernels.metal
@@ -62,12 +56,10 @@ computed-subscript 11 src/laurent/laurent.cppm
 computed-subscript 2 src/lie/lie.cppm
 computed-subscript 1 src/limits/limits.cppm
 computed-subscript 2 src/logic/logic.cppm
-computed-subscript 51 src/logic_compile/runtime/simd_batch.inc
 computed-subscript 3 src/logic_index/logic_index.cppm
 computed-subscript 25 src/logic_parser/logic_parser.cppm
 computed-subscript 1 src/lp/lp.cppm
 computed-subscript 1 src/marketdata/marketdata.cppm
-computed-subscript 13 src/matdecomp/matdecomp.cppm
 computed-subscript 36 src/matrix/matrix.cppm
 computed-subscript 28 src/matstruct/matstruct.cppm
 computed-subscript 3 src/memo_dist/memo_dist.cppm
@@ -78,11 +70,9 @@ computed-subscript 2 src/numeric/numeric.cppm
 computed-subscript 1 src/ode/ode.cppm
 computed-subscript 31 src/optimize/optimize.cppm
 computed-subscript 2 src/optstrat/optstrat.cppm
-computed-subscript 1 src/pade/pade.cppm
 computed-subscript 4 src/pde/pde.cppm
 computed-subscript 3 src/pdeham/pdeham.cppm
 computed-subscript 38 src/pdenum/pdenum.cppm
-computed-subscript 5 src/pfd/pfd.cppm
 computed-subscript 2 src/planning/planning.cppm
 computed-subscript 1 src/planning_dist/planning_dist.cppm
 computed-subscript 3 src/polynomial/polynomial.cppm
@@ -91,13 +81,11 @@ computed-subscript 7 src/pricing/pricing.cppm
 computed-subscript 5 src/qmc/qmc.cppm
 computed-subscript 33 src/qrschur/qrschur.cppm
 computed-subscript 3 src/quantum/quantum.cppm
-computed-subscript 1 src/ratint/ratint.cppm
 computed-subscript 3 src/ratpoly/ratpoly.cppm
 computed-subscript 2 src/reader/reader.cppm
 computed-subscript 4 src/recurrence/recurrence.cppm
 computed-subscript 7 src/riskextra/riskextra.cppm
 computed-subscript 6 src/rng/rng.cppm
-computed-subscript 1 src/roots/roots.cppm
 computed-subscript 9 src/sat/sat.cppm
 computed-subscript 5 src/sat_compile/sat_compile.cppm
 computed-subscript 1 src/sat_dist/sat_dist.cppm
@@ -169,20 +157,12 @@ new-delete 1 src/memo_postgres/memo_postgres.cppm
 raw-pointer 1 src/bindings/bindings.cpp
 raw-pointer 1 src/gpu/gpu_metal.mm
 raw-pointer 13 src/gpu/gpu_metal_kernels.metal
-raw-pointer 243 src/logic_compile/runtime/simd_batch.inc
 raw-pointer 6 src/memo_postgres/memo_postgres.cppm
 raw-pointer 5 src/plugin/plugin.cppm
-raw-pointer 1 src/plugins/dsp_plugin.cpp
-raw-pointer 1 src/plugins/kalman_plugin.cpp
-raw-pointer 1 src/plugins/mvpoly_plugin.cpp
-raw-pointer 1 src/plugins/sched_plugin.cpp
-raw-pointer 1 src/plugins/sde_plugin.cpp
-raw-pointer 1 src/plugins/special_plugin.cpp
 raw-pointer 11 src/wasm/wasm_entry.cpp
 raw-pointer 2 src/webkernel/kernel.cpp
 raw-pointer 4 tests/modgcd_sgee_grpc_cluster_tests.cpp
 raw-pointer 1 tests/modgcd_sgee_worker.cpp
-raw-pointer 1 tests/plugin_sample_shared.cpp
 raw-pointer 4 tests/taskdag_sgee_grpc_cluster_tests.cpp
 raw-pointer 4 tests/taskdag_sgee_grpc_tests.cpp
 raw-pointer 1 tests/taskdag_sgee_grpc_worker.cpp

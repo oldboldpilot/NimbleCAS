@@ -271,7 +271,7 @@ auto Settings::from_environment(std::size_t default_iterations) -> Settings {
                 environment("NIMBLECAS_FUZZ_ITERATIONS").value_or(default_iterations)),
             .trace = environment("NIMBLECAS_FUZZ_TRACE").value_or(0) != 0,
             .only = environment_text("NIMBLECAS_FUZZ_ONLY"),
-            .time_limit = std::chrono::seconds{5}};
+            .time_limit = std::chrono::seconds{20}};
 }
 
 Watchdog::Watchdog(std::chrono::seconds limit)

@@ -21,6 +21,7 @@ import nimblecas.ratpoly;
 import nimblecas.bigratpoly;
 import nimblecas.matrix;
 import nimblecas.bigmatrix;
+import nimblecas.graphics;
 
 export namespace nimblecas {
 
@@ -31,10 +32,18 @@ struct Field;
 using List = std::vector<Value>;
 using Record = std::vector<Field>;
 
+// A plot or a diagram. The scene is shared, never changed.
+struct Graphic {
+    std::shared_ptr<const graphics::Scene> scene;
+    [[nodiscard]] auto operator==(const Graphic& other) const -> bool {
+        return scene == other.scene || (scene && other.scene && *scene == *other.scene);
+    }
+};
+
 class Value {
 public:
     using Storage = std::variant<std::monostate, bool, BigRational, double, std::complex<double>, std::string, Expr,
-                                 List, Record>;
+                                 List, Record, Graphic>;
 
     Value() = default;  // nothing: the result of a function without one, or an absent optional
     template <class T>
@@ -49,7 +58,7 @@ public:
 
     // Text that parse_value reads back to the same value, with these exceptions: a binary
     // floating-point number reads back as the exact decimal it is printed as; nothing, a complex
-    // number, a record and an infinite or undefined number do not read back.
+    // number, a record, a graphic and an infinite or undefined number do not read back.
     [[nodiscard]] auto to_string() const -> std::string;
     // "number", "list", ...
     [[nodiscard]] auto kind() const -> std::string_view;
@@ -246,6 +255,18 @@ struct Conversion<std::pair<A, B>> {
     }
 };
 
+template <>
+struct Conversion<graphics::Scene> {
+    static constexpr std::string_view name = "a graphic";
+    [[nodiscard]] static auto from(const Value& v) -> std::optional<graphics::Scene> {
+        const auto g = v.get<Graphic>();
+        return g && g->scene ? std::optional{*g->scene} : std::nullopt;
+    }
+    [[nodiscard]] static auto to(graphics::Scene x) -> Value {
+        return Value{Graphic{std::make_shared<const graphics::Scene>(std::move(x))}};
+    }
+};
+
 // A polynomial is the list of its coefficients, constant term first; a matrix is the list of its rows.
 template <>
 struct Conversion<RationalPoly> {
@@ -303,17 +324,27 @@ public:
     // each call of a function of this library is replaced by its result. A call whose arguments do
     // not fit, such as gamma(x), stays as it is when it is part of an expression.
     [[nodiscard]] auto evaluate(std::string_view text) const -> CallResult<Value>;
+    // The same with names bound to values: a name standing alone, as an argument or in an
+    // expression is replaced by its value. domain_error when a value that is no expression, such
+    // as a list or a graphic, is used inside one.
+    using Names = std::map<std::string, Value, std::less<>>;
+    [[nodiscard]] auto evaluate(std::string_view text, const Names& names) const -> CallResult<Value>;
+
+    // Changes whenever a function is added; two libraries never share a value, except copies.
+    // Zero for a library with no functions.
+    [[nodiscard]] auto revision() const noexcept -> std::uint64_t { return revision_; }
 
 private:
     template <class R, class... A>
     auto add_function(std::string module_name, std::string name, std::function<R(A...)> function) -> Library&;
     [[nodiscard]] auto candidates(std::string_view name) const -> std::span<const std::size_t>;
-    [[nodiscard]] auto evaluate_text(std::string_view text, int depth) const -> CallResult<Value>;
-    [[nodiscard]] auto evaluate_expression(const Expr& e) const -> CallResult<Value>;
+    [[nodiscard]] auto evaluate_text(std::string_view text, int depth, const Names& names) const -> CallResult<Value>;
+    [[nodiscard]] auto evaluate_expression(const Expr& e, const Names& names) const -> CallResult<Value>;
     auto insert(LibraryFunction function) -> void;
 
     std::vector<LibraryFunction> functions_;
     std::map<std::string, std::vector<std::size_t>, std::less<>> index_;  // by both forms of the name
+    std::uint64_t revision_{0};
 };
 
 template <class R>

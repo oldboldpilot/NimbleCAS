@@ -748,6 +748,48 @@ EOF
     compile_and_run_cpp "logic_compile cpp/64 cps" "${gen}" "${WORK}/between_driver.cpp"
 fi
 
+# The batch functions: every lane as the scalar predicate, the parallel form as the serial one, and
+# spans of different lengths refused.
+gen="${WORK}/fib_batch.hpp"
+if ! "${BUILD}/prolog_compile" "${REPO}/examples/fib.pl" fib io cpp 64 det batch > "${gen}" 2>/dev/null; then
+    fail "logic_compile cpp/64 batch: emission refused"
+else
+    cp "${REPO}/src/logic_compile/runtime/simd_batch.inc" "${WORK}/"
+    cat > "${WORK}/batch_driver.cpp" <<'EOF'
+#include "fib_batch.hpp"
+
+auto main() -> int {
+    std::vector<nc_int> in;
+    for (std::int64_t i = 0; i < 5000; ++i) {
+        in.push_back(nc_lit(i % 25 - 1));
+    }
+    std::vector<nc_int> out(in.size(), nc_lit(0));
+    std::vector<nc_int> threaded(in.size(), nc_lit(0));
+    std::vector<unsigned char> ok(in.size(), 7);
+    std::vector<unsigned char> threaded_ok(in.size(), 7);
+    if (!p_fib_2_batch(in, out, ok) || !p_fib_2_batch_parallel(in, threaded, threaded_ok, 4)) {
+        std::println(std::cerr, "a batch of equal lengths was refused");
+        return 1;
+    }
+    for (const auto& [n, value, flag, other, other_flag] : std::views::zip(in, out, ok, threaded, threaded_ok)) {
+        nc_int one = nc_lit(0);
+        const bool good = p_fib_2(n, one);
+        if (flag != (good ? 1 : 0) || other_flag != flag || (good && (value != one || other != one))) {
+            std::println(std::cerr, "a lane differs from the scalar predicate");
+            return 1;
+        }
+    }
+    std::vector<nc_int> small(3, nc_lit(0));
+    if (p_fib_2_batch(in, small, ok) || p_fib_2_batch_parallel(in, small, ok)) {
+        std::println(std::cerr, "spans of different lengths were accepted");
+        return 1;
+    }
+    return 0;
+}
+EOF
+    compile_and_run_cpp "logic_compile cpp/64 batch" "${gen}" "${WORK}/batch_driver.cpp"
+fi
+
 # A clause that CHAINS CALLS, which mode inference could not read until now: a variable bound
 # by one call is bound for the next, and a call whose arguments are all inputs is a test rather
 # than a producer. Compiling it is half the check -- it also has to fail where the test fails.

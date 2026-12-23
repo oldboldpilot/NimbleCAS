@@ -96,6 +96,7 @@ export module nimblecas.bigsplitfield;
 import std;
 import nimblecas.core;
 import nimblecas.bigratpoly;
+import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigmatrix;
 import nimblecas.bigalgnum;
@@ -106,12 +107,21 @@ import nimblecas.bigfrobenius;
 
 export namespace nimblecas {
 
+// The work budget. Trager's algorithm factors a norm of degree [L:Q] * deg f and then takes
+// gcds in L[x], whose cost grows without bound with that degree and with the size of the
+// coefficients. With n that norm degree and b the total size in bits of the nonzero
+// coefficients of f and of L's modulus, n above kMaxNormDegree or n * n * b above
+// kMaxFieldWork is MathError::not_implemented before any work.
+inline constexpr std::int64_t kMaxNormDegree = 12;
+inline constexpr std::size_t kMaxFieldWork = 4000;
+
 // Factor a SQUAREFREE f in L[x] into its monic L-irreducible factors, via Trager's norm
 // algorithm. f must live in `l` (else domain_error); the zero polynomial is domain_error.
 // A nonzero constant f yields an empty list (no non-unit factors); a linear f yields itself
 // (monic). Fails with MathError::not_implemented when no shift in the bounded search
 // |s| <= 2*[L:Q]*deg(f) yields a squarefree norm, or when factor_over_Q(N) exceeds its own
-// budget. The exact bignum arithmetic never overflows. The reconstruction
+// budget, or the work budget above is exceeded. The exact bignum arithmetic never overflows. The
+// reconstruction
 // f == lc(f) * prod(factors) is verified before returning (domain_error on mismatch).
 [[nodiscard]] auto factor_over_field(const BigNumberField& l, const BigAlgebraicPoly& f)
     -> Result<std::vector<BigAlgebraicPoly>>;
@@ -134,7 +144,7 @@ struct BigAdjoinedRoot {
 // Adjoin a root of g (irreducible over L, deg g = e >= 2) to L, building M = Q(gamma') as a
 // SIMPLE extension via a primitive-element search gamma' = beta + c*alpha over
 // c = 1, -1, 2, -2, .... Fails with domain_error when g does not live in `l` or has degree
-// < 2; with MathError::not_implemented when no primitive element is found within the bounded
+// < 2; with MathError::not_implemented when the work budget above is exceeded, or no primitive element is found within the bounded
 // search (this is also the honest signal if g was not actually irreducible over L, since this
 // tier proves primitivity by verifying h' is Q-irreducible via factor_over_Q -- see the module
 // header), or when factor_over_Q exceeds its own budget; with domain_error if the mandatory
@@ -154,7 +164,8 @@ struct BigSplittingField {
 // degree entry is domain_error), refusing to build a field of degree exceeding
 // `max_degree` at any point (the initial field or any subsequent adjunction) with
 // MathError::not_implemented -- the honest boundary, since e.g. a quartic with Galois
-// group S4 needs degree 24. Errors from factor_over_field / adjoin_root propagate
+// group S4 needs degree 24. The work budget above applies to every step, so a max_degree
+// above what it allows does not buy a longer run. Errors from factor_over_field / adjoin_root propagate
 // (not_implemented / domain_error; overflow is impossible on this tier). A defensive
 // completeness guard (every factor contributes exactly deg_i pairwise-distinct roots) is
 // re-verified before returning; a violation is domain_error (an embedding bug, not a
@@ -431,6 +442,37 @@ namespace {
 
 // --- factor_over_field --------------------------------------------------------
 
+namespace {
+
+// Bits of the nonzero coefficients of p, to within a few per coefficient.
+[[nodiscard]] auto coefficient_bits(const BigRationalPoly& p) -> std::size_t {
+    const auto bits = [](const BigInt& v) {
+        const std::string digits = v.abs().to_string();
+        return (digits.size() - 1) * 10 / 3 + 1;
+    };
+    std::size_t total = 0;
+    for (const BigRational& c : p.coefficients()) {
+        if (!c.is_zero()) {
+            total += bits(c.numerator()) + bits(c.denominator()) - 1;
+        }
+    }
+    return total;
+}
+
+[[nodiscard]] auto within_budget(const BigNumberField& l, const BigAlgebraicPoly& g) -> bool {
+    if (l.degree() > kMaxNormDegree / std::max<std::int64_t>(g.degree(), 1)) {
+        return false;
+    }
+    std::size_t total = coefficient_bits(l.modulus());
+    for (const BigAlgebraicNumber& c : g.coefficients()) {
+        total += coefficient_bits(c.value());
+    }
+    const auto n = static_cast<std::size_t>(l.degree() * g.degree());
+    return total <= kMaxFieldWork / std::max<std::size_t>(n * n, 1);
+}
+
+}  // namespace
+
 auto factor_over_field(const BigNumberField& l, const BigAlgebraicPoly& f)
     -> Result<std::vector<BigAlgebraicPoly>> {
     using Out = std::vector<BigAlgebraicPoly>;
@@ -450,6 +492,9 @@ auto factor_over_field(const BigNumberField& l, const BigAlgebraicPoly& f)
             return make_error<Out>(fm.error());
         }
         return Out{std::move(*fm)};
+    }
+    if (!within_budget(l, f)) {
+        return make_error<Out>(MathError::not_implemented);
     }
 
     const std::int64_t d = l.degree();
@@ -640,6 +685,9 @@ auto adjoin_root(const BigNumberField& l, const BigAlgebraicPoly& g) -> Result<B
     if (e < 2) {
         return make_error<BigAdjoinedRoot>(MathError::domain_error);
     }
+    if (!within_budget(l, g)) {
+        return make_error<BigAdjoinedRoot>(MathError::not_implemented);
+    }
     const std::int64_t d = l.degree();
     // n = d * e is a pure int64 DEGREE product; a degree beyond int64 is physically
     // unreachable (coefficient arithmetic cannot overflow on this tier), so if it ever were,
@@ -759,7 +807,9 @@ auto adjoin_root(const BigNumberField& l, const BigAlgebraicPoly& g) -> Result<B
         }
         if (minpoly_factors->size() != 1 || (*minpoly_factors)[0].second != 1 ||
             (*minpoly_factors)[0].first.degree() != n) {
-            continue;  // h' reducible => gamma' not primitive: try the next c
+            // A minimal polynomial of degree n generates all of L[y]/(g), so a reducible one
+            // shows that this ring is not a field: g is reducible and no other c can work.
+            return make_error<BigAdjoinedRoot>(MathError::not_implemented);
         }
 
         auto field_res = BigNumberField::create(*minpoly);

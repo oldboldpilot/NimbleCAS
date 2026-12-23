@@ -32,24 +32,31 @@ export module nimblecas.bigfrobenius;
 
 import std;
 import nimblecas.core;
+import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.bigmatrix;
 
 export namespace nimblecas {
 
+// The work budget: entry coefficients of the elimination grow quickly with the order. A matrix
+// of order above kMaxInvariantSize, or whose nonzero entries take more than kMaxInvariantBits
+// bits in total, is MathError::not_implemented.
+inline constexpr std::size_t kMaxInvariantSize = 12;
+inline constexpr std::size_t kMaxInvariantBits = 2000;
+
 // The invariant factors f_1 | f_2 | ... | f_k of A: monic polynomials over Q[x], each
 // dividing the next, in ascending order (f_1 the smallest degree, f_k the minimal
 // polynomial). Their product is the characteristic polynomial, so the degrees sum to n.
 // Computed exactly via the Smith normal form of x*I - A over Q[x] on BigRational, so it
 // NEVER overflows. The 0x0 matrix has no invariant factors (an empty list). Requires a
-// square matrix (domain_error otherwise).
+// square matrix (domain_error otherwise); not_implemented beyond the work budget above.
 [[nodiscard]] auto invariant_factors(const BigMatrix& a) -> Result<std::vector<BigRationalPoly>>;
 
 // The minimal polynomial of A: the monic generator of the ideal of polynomials that
 // annihilate A, equal to the last (largest) invariant factor. For the 0x0 matrix the
 // empty-product convention gives the constant polynomial 1. Requires a square matrix.
-// Exact and unbounded: overflow cannot arise on this bignum tier.
+// Exact: overflow cannot arise on this bignum tier. not_implemented beyond the work budget.
 [[nodiscard]] auto minimal_polynomial(const BigMatrix& a) -> Result<BigRationalPoly>;
 
 }  // namespace nimblecas
@@ -208,6 +215,23 @@ auto row_add(PolyMat& m, std::size_t n, std::size_t i, std::size_t k) -> void {
     }
 }
 
+// Bits of the nonzero entries, to within a few per entry.
+[[nodiscard]] auto entry_bits(const BigMatrix& a) -> std::size_t {
+    const auto bits = [](const BigInt& v) {
+        return (v.abs().to_string().size() - 1) * 10 / 3 + 1;
+    };
+    std::size_t total = 0;
+    for (std::size_t i = 0; i < a.rows(); ++i) {
+        for (std::size_t j = 0; j < a.rows(); ++j) {
+            const BigRational& v = a.at(i, j);
+            if (!v.is_zero()) {
+                total += bits(v.numerator()) + bits(v.denominator()) - 1;
+            }
+        }
+    }
+    return total;
+}
+
 }  // namespace
 
 auto invariant_factors(const BigMatrix& a) -> Result<std::vector<BigRationalPoly>> {
@@ -217,6 +241,10 @@ auto invariant_factors(const BigMatrix& a) -> Result<std::vector<BigRationalPoly
     const std::size_t n = a.rows();
     if (n == 0) {
         return std::vector<BigRationalPoly>{};  // no invariant factors for the empty operator
+    }
+
+    if (n > kMaxInvariantSize || entry_bits(a) > kMaxInvariantBits) {
+        return make_error<std::vector<BigRationalPoly>>(MathError::not_implemented);
     }
 
     // Build the characteristic matrix M = x*I - A as a dense grid of Q[x] entries:
