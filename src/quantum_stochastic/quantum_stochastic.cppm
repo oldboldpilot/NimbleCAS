@@ -7,7 +7,7 @@
 // exchange dL_ij. The table is dN_ab dN_cd = dN_ad when b = c and b > 0, and 0 otherwise; so
 // dA dA^+ = dt, dL dA^+ = dA^+, dA dL = dA and dL dL = dL.
 //
-// Entries are rationals of 64 bits, so results may be overflow. domain_error for matrices whose sizes do not fit.
+// Entries are rationals of 64 bits, so results may overflow: the ComplexMatrix operations report it. domain_error for matrices whose sizes do not fit.
 
 export module nimblecas.quantum_stochastic;
 

@@ -15,7 +15,7 @@ interface says what bounds or estimates the error. A truncated series is exact o
 | Sturm-Liouville | `SturmLiouville` | -(p y')' + q y = lambda w y on [a, b], with `left` and `right` as the boundary conditions at a and b, each of the form left[0] y + left[1] p y' = 0. The problem is regular when p and w are positive on [a, b], which is checked at 1001 points only |
 | Sturm-Liouville | `SturmLiouvilleMode` | `value`, the eigenvalue; `error`, the change of the value between the last two resolutions, an estimate; and `function`, normalized so that the integral of w y^2 is 1 and positive just inside a |
 | Sturm-Liouville | `sturm_liouville_modes` | The `count` smallest eigenvalues, in increasing order, by Chebyshev collocation. `count` is from 1 to 40. Mode k has exactly k zeros inside (a, b), or the answer is refused |
-| Sturm-Liouville | `bessel_j_zero` | The k-th positive zero of J_nu, with 0 <= nu <= 100 and 1 <= k <= 1000. The relative error is about 1e-14 |
+| Sturm-Liouville | `bessel_j_zero` | The k-th positive zero of J_nu, with 0 <= nu <= 100 and 1 <= k <= 1000. The relative error is about 1e-14 (measurement conditions not stated) |
 | Eigenfunction series | `BoxEnd` | `dirichlet` or `neumann`, the condition at one end of an interval |
 | Eigenfunction series | `BoxDomain` | The product of the intervals (0, length), one to three of them, with a condition at each end |
 | Eigenfunction series | `DiskDomain` | The disk \|x\| < radius in the plane, with u = 0 on the circle |
@@ -59,16 +59,17 @@ Errors are returned as a `MathError` in a `Result`.
 ## Example
 
 The tests use the helpers `pde`, `e`, `same` and `near`, defined at the top of `tests/pde_separation_tests.cpp`. `near`
-checks that two values agree to a stated absolute tolerance. The calls below are copied from the tests:
+checks that two values agree to a stated absolute tolerance. The calls below are copied from the `eigenvalues` test:
 
 ```cpp
-const auto heat = separate_variables(pde("u_t - D*u_xx", {"x", "t"})).value();
-t.expect(heat.constants == std::vector<std::string>{"k1"}, "one constant");
 const auto sine = sturm_liouville_modes({.b = pi}, 6).value();
 for (std::size_t k = 0; k < 6; ++k) {
     near(t, sine.at(k).value, std::pow(static_cast<double>(k) + 1, 2), 1e-9, "sin((k + 1) x)");
 }
 ```
+
+The six eigenvalues of y'' + lambda y = 0 on [0, pi] with y = 0 at both ends come out as 1, 4, 9, 16, 25 and 36, each
+within 1e-9 of (k + 1)^2.
 
 ## Verification
 

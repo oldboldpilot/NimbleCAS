@@ -86,10 +86,14 @@ They are in `nimblecas::automata`. Symbols are characters; states are 0, 1, 2, a
 
 ## Example
 
+From `tests/automata_tests.cpp`, in the `grammars` test:
+
 ```cpp
-auto sums = Grammar::make('E', {{'E', "E+E"}, {'E', "x"}}).value();
-auto parses = sums.count_parses("x+x+x+x+x").value();  // 14
+const auto sums = Grammar::make('E', {{'E', "E+E"}, {'E', "x"}}).value();
+t.expect(sums.count_parses("x+x+x+x+x") == big(14) && sums.count_parses("x+") == big(0) && !sums.is_empty(), "sums in any order");
 ```
+
+The word x+x+x+x+x has 14 parse trees in this grammar, and x+ has none.
 
 ## See also
 

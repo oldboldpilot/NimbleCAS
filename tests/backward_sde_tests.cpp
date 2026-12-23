@@ -24,7 +24,7 @@ auto linear(TestContext& t) -> void {
     // Under the measure of the pricing equation the discounted exp(X) is a martingale: the value of the stock is x.
     const LinearBackward stock{.drift = e("m - v^2/2"), .noise = e("v"), .a = e("-r"), .b = e("(r - m)/v"), .source = e("0"), .terminal = e("exp(x)"), .horizon = e("T")};
     expect_values(t, solve_linear_backward(stock), "exp(x)", "a stock");
-    // E W_T^2 = x^2 + T - t, with interest and a running payment.
+    // E W_T^2 = x^2 + T - t, discounted at rate a: the value is exp(a(T - t)) times that. No running payment (source 0).
     const LinearBackward square{.drift = e("0"), .noise = e("1"), .a = e("a"), .b = e("0"), .source = e("0"), .terminal = e("x^2"), .horizon = e("T")};
     expect_values(t, solve_linear_backward(square), "exp(a*(T - t))*(x^2 + T - t)", "a square");
     const LinearBackward paid{.drift = e("0"), .noise = e("0"), .a = e("a"), .b = e("0"), .source = e("1"), .terminal = e("0"), .horizon = e("T")};

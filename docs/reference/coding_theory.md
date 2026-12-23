@@ -79,12 +79,15 @@ Symbols are the numbers 0, ..., q-1 of `gf::TableField`.
 
 ## Example
 
+From `tests/coding_theory_tests.cpp`, in the `linear codes` test:
+
 ```cpp
-auto two = gf::TableField::make(2).value();
-auto code = codes::LinearCode::make(two, 4, {{1, 1, 1, 0}, {0, 1, 0, 1}, {1, 0, 1, 1}}).value();
-code.encode(codes::Word{1, 1}).value();        // {1, 1, 1, 0}
-codes::hamming_code(2, 3).value().length();    // 7
+const auto two = TableField::make(2).value();
+const auto code = LinearCode::make(two, 4, {{1, 1, 1, 0}, {0, 1, 0, 1}, {1, 0, 1, 1}}).value();
+t.expect(code.encode(Word{1, 1}) == Word{1, 1, 1, 0} && code.message_of(Word{1, 1, 1, 0}) == Word{1, 1} && !code.message_of(Word{1, 0, 0, 0}) && code.contains(Word{1, 0, 0, 0}) == false && !code.contains(Word{2, 0, 0, 0}), "words");
 ```
+
+Encoding the message {1, 1} gives the codeword {1, 1, 1, 0}.
 
 ## See also
 

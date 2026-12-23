@@ -54,16 +54,15 @@ than 200, or when a z_j is outside 1e-100 .. 1e100.
 
 ## Example
 
-From `tests/elliptic_integrals_tests.cpp`: `complex_elliptic_k(4.0)` is 0.8428751774062980214 -
-1.078257823749821618 i. The argument 4.0 lies on the cut, so this is the value from below it. The test
-checks it to a relative error of 4e-16.
+From `tests/elliptic_integrals_tests.cpp` (function `legendre_complex`): the test checks `complex_elliptic_k(4.0)`
+against 0.8428751774062980214 - 1.078257823749821618 i to a relative error of 4e-16 of the modulus. The argument
+4.0 lies on the cut, so this is the value from below it.
 
 ```cpp
-import nimblecas.core;
-import nimblecas.elliptic_integrals;
-
-auto k = nimblecas::complex_elliptic_k(4.0);  // Result<std::complex<double>>
+near(t, complex_elliptic_k(4.0), {0.8428751774062980214, -1.078257823749821618}, "complex_elliptic_k");
 ```
+
+The value is 0.8428751774062980214 - 1.078257823749821618 i.
 
 ## Tests
 

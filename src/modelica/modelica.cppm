@@ -32,7 +32,8 @@ export namespace nimblecas::sim {
 // The model called `name`, or the last model in the source when name is empty. Its own variables
 // are in a component named after it, each used model in a component named after the instance.
 // Pins that nothing connects carry no flow, as in Modelica; an input that nothing connects is an
-// error of the simulation. not_implemented for anything outside the subset, domain_error for
+// error of the simulation. not_implemented for anything outside the subset, including expressions nested
+// more than 200 deep or products of more than 200 factors; domain_error for
 // text that is wrong in it; the message starts with "line N:".
 [[nodiscard]] auto import_modelica(std::string_view source, std::string_view name = "")
     -> Checked<Model>;

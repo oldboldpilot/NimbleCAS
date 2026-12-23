@@ -37,8 +37,8 @@ is refused as `not_implemented`; a finite sum whose terms cancel to less than it
 ## Limits and accuracy
 
 Compared with the defining sums and products in mpmath 1.3 at 50 digits or more, the values agree to a
-relative tolerance of 4e-15, relative to the modulus of the result. The points have \|q\| up to 0.99,
-and \|x\|, \|y\| up to 0.7 for Appell's functions.
+relative tolerance of 4e-15, relative to the modulus of the result (measurement conditions not stated). The
+points have \|q\| up to 0.99, and \|x\|, \|y\| up to 0.7 for Appell's functions.
 
 Values for q = 1 are not taken as limits. `q_gamma` and `q_beta` need 0 < q < 1. `q_gamma` is
 `not_implemented` when 1 - q is below 1e-5. The basic series need \|q\| != 1, and `q_pochhammer_infinite`
@@ -57,18 +57,17 @@ The Appell double sums are `not_implemented` when they need more than 300000 ter
 
 ## Example
 
-From `tests/q_functions_tests.cpp`: `q_gamma({0.5, 0.0}, 0.5)` is 1.572032725786323883. The test checks it
-to a relative error of 4e-16.
+From `tests/q_functions_tests.cpp`, in `products`:
 
 ```cpp
-import nimblecas.core;
-import nimblecas.q_functions;
-
-auto g = nimblecas::q_gamma(0.5, 0.5);  // Result<std::complex<double>>
+    near(t, q_gamma({0.5, 0.0}, 0.5), 1.572032725786323883, "q_gamma");
 ```
+
+The value that comes out is 1.572032725786323883, to a relative error of 4e-16.
 
 ## Tests
 
 `tests/q_functions_tests.cpp` has five suites: products, series, Appell, special values, and refusals.
-A value is accepted when its error is at most 4e-16 relative to the modulus. The refusals suite checks
+A value is accepted when its error is at most 4e-16 relative to the modulus, unless the test gives a looser
+tolerance: 1e-14 for Euler's function at q = exp(-pi), and 1e-4 for q_gamma near q = 1. The refusals suite checks
 the domain_error and not_implemented cases in the table above.
