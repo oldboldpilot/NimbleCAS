@@ -7,7 +7,7 @@ Source: `src/q_functions/q_functions.cppm`
 The q-functions of DLMF chapter 17 for complex arguments: shifted factorials, q-gamma and q-beta, the
 q-exponential and q-trigonometric functions, basic hypergeometric series, and Appell's q-series. Every
 function returns a `Result` and reports a `MathError` for an argument outside its stated domain. The
-parameter q is complex, except in `q_gamma` and `q_beta`, which take a real q.
+parameter q is complex, except in `q_gamma`, `q_beta` and `q_bernoulli`, which take a real q.
 
 The values are computed in 512-bit arithmetic and rounded to double. Products are taken factor by factor
 until the factors are negligible. For |q| near 1 the product is taken through its logarithm instead. A
@@ -20,6 +20,7 @@ is refused as `not_implemented`; a finite sum whose terms cancel to less than it
 | `q_pochhammer_infinite(a, q)` | (a; q)_infinity | \|q\| < 1 |
 | `q_gamma(z, q)` | Gamma_q(z) | 0 < q < 1; tends to Gamma(z) as q tends to 1, but q = 1 is not taken as that limit |
 | `q_beta(a, b, q)` | Gamma_q(a) Gamma_q(b) / Gamma_q(a + b) | 0 < q < 1 |
+| `q_bernoulli(n, x, q)` | the q-Bernoulli polynomial beta_n(x, q), DLMF 17.3.7, and B_n(x) at q = 1; it is a polynomial in q^x, whose coefficients `nimblecas.q_polynomials` gives | n >= 0, q > 0; n above 1000 is refused |
 | `small_q_exponential(x, q)` | e_q(x) = 1 / ((1 - q) x; q)_infinity, DLMF 17.3 | \|q\| < 1; meromorphic in x; domain_error at the pole x = 1 / (1 - q) |
 | `big_q_exponential(x, q)` | E_q(x) = (-(1 - q) x; q)_infinity, DLMF 17.3 | \|q\| < 1; entire in x |
 | `small_q_sine(x, q)` | small q-sine, DLMF 17.3 | \|q\| < 1; meromorphic in x |
@@ -40,12 +41,13 @@ Compared with the defining sums and products in mpmath 1.3 at 50 digits or more,
 relative tolerance of 4e-15, relative to the modulus of the result. The points have \|q\| up to 0.99,
 and \|x\|, \|y\| up to 0.7 for Appell's functions.
 
-Values for q = 1 are not taken as limits. `q_gamma` and `q_beta` need 0 < q < 1. `q_gamma` is
-`not_implemented` when 1 - q is below 1e-5. The basic series need \|q\| != 1, and `q_pochhammer_infinite`
+Values for q = 1 are not taken as limits, except in `q_bernoulli`. `q_gamma` and `q_beta` need 0 < q < 1. For
+1 - q below 1e-4 they are computed from Gamma and an expansion in powers of log q, and are `not_implemented` when
+(1 + \|z\|)(1 - q) is above 2. They are also refused for \|z\| above 1e6. The basic series need \|q\| != 1, and `q_pochhammer_infinite`
 needs \|q\| < 1.
 
-The Appell double sums are `not_implemented` when they need more than 300000 terms. That happens when
-\|x\| and \|y\| are near 0.8 and above.
+For \|x\| or \|y\| above 0.6 the Appell double sums are computed as sums of products of single series, up to
+\|x\| and \|y\| near 1. They are `not_implemented` when \|q\| is above about 0.99 and \|x\| or \|y\| is large too.
 
 ## Errors
 

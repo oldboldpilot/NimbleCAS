@@ -78,6 +78,18 @@ auto vandermonde(std::int64_t n, R b, R c, R q) -> fuzz::Verdict {
     return verdict(times(*sum, bottom) == times(poch(over(c, b), q, n), power(b, n)) && phi(n, {}, {}, q, c) == poch(times(c, power(q, -n)), q, n),
                    "Vandermonde's sum");
 }
+// q P(q X) - P(X) = n X [x]^(n - 1) - (1 - q) [x]^n with X = q^x and [x] = (1 - X) / (1 - q), from the sums over r of 17.3.7.
+auto bernoulli(std::int64_t n, R x, R q) -> fuzz::Verdict {
+    const auto p = q_bernoulli_polynomial(n, q);
+    if (!p) {
+        return fuzz::skip();
+    }
+    const Q rest = number(1).subtract(q);
+    const Q bracket = over(number(1).subtract(x), rest);
+    const Q left = times(q, p->evaluate(times(q, x)).value_or(number(0))).subtract(p->evaluate(x).value_or(number(0)));
+    const Q first = n == 0 ? number(0) : times(times(number(n), x), power(bracket, n - 1));
+    return verdict(left == first.subtract(times(rest, power(bracket, n))), "the difference of beta_n");
+}
 auto stirling(std::int64_t m, std::int64_t s, R q) -> fuzz::Verdict {
     const auto bracket = [&](std::int64_t k) { return poch(q, q, 1).is_zero() ? Q{} : over(number(1).subtract(power(q, k)), number(1).subtract(q)); };
     const auto a = [&](std::int64_t i, std::int64_t j) { return j < 0 ? Result<Q>{Q{}} : q_stirling(i, j, q); };
@@ -314,6 +326,7 @@ auto main() -> int {
         .function("gaussian_polynomial", gaussian, fuzz::integers(0, 20), fuzz::integers(-1, 21), any)
         .function("q_binomial", gaussian, fuzz::integers(0, 12), fuzz::integers(-1, 13), any)
         .function("exact_basic_hypergeometric", vandermonde, order, any, any, q)
+        .function("q_bernoulli_polynomial", bernoulli, order, any, q)
         .function("q_stirling", stirling, order, fuzz::integers(0, 8), q)
         .function("q_euler_number", stirling, order, fuzz::integers(0, 8), q)
         .function("q_derivative", derivative, any, any, any, q)

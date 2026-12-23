@@ -214,6 +214,27 @@ auto q_euler_number(std::int64_t m, std::int64_t s, const Q& q) -> Result<Q> {
     });
 }
 
+auto q_bernoulli_polynomial(std::int64_t n, const Q& q) -> Result<BigRationalPoly> {
+    if (const auto e = refusal(n)) {
+        return make_error<BigRationalPoly>(*e);
+    }
+    const Q rest = num(1).subtract(q);
+    std::vector<Q> coefficients;
+    Q power = q;         // q^(r + 1)
+    Q binomial = num(1);  // (-1)^r C(n, r)
+    for (std::int64_t r = 0; r <= n; ++r) {
+        const auto v = binomial.multiply(num(r + 1)).divide(num(1).subtract(power));
+        const auto next = binomial.multiply(num(r - n)).divide(num(r + 1));
+        if (q.is_zero() || !v || !next) {
+            return make_error<BigRationalPoly>(MathError::domain_error);
+        }
+        coefficients.push_back(*v);
+        binomial = *next;
+        power = power.multiply(q);
+    }
+    return rest.pow(1 - n).transform([&](const Q& scale) { return BigRationalPoly::from_coeffs(std::move(coefficients)).scale(scale); });
+}
+
 auto q_derivative(const Poly& f, const Q& q) -> Result<Poly> {
     // [n] = 1 + q + .. + q^(n-1).
     std::vector<Q> c;

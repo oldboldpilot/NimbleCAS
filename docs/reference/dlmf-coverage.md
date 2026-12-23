@@ -12,7 +12,7 @@ reference and on `main`. **Missing** names the backlog row that will add it. "Re
 | Ch. | Covered | Missing |
 | :-- | :--- | :--- |
 | 4 Elementary | all, real (`evalnum`); Lambert W all branches, Wright ω, complex; complex principal branches of the reciprocal inverses | — |
-| 5 Gamma | Γ, ln Γ (std), ψ, ψ⁽ⁿ⁾, B, Pochhammer, Barnes G, real; complex Γ, ln Γ, ψ; Γ_q, B_q for 1 − q ≥ 10⁻⁵ ([q_functions](q_functions.md)) | Γ_q for 1 − q < 10⁻⁵ |
+| 5 Gamma | Γ, ln Γ (std), ψ, ψ⁽ⁿ⁾, B, Pochhammer, Barnes G, real; complex Γ, ln Γ, ψ; Γ_q, B_q ([q_functions](q_functions.md)) | — |
 | 6 Exp. integrals | Ei, E₁, li, Si, Ci, Shi, Chi, real; Ein, si, Cin, f, g, complex ([incomplete_gamma](incomplete_gamma.md)) | — |
 | 7 Error functions | erf, erfc (std), erfi, erfcx, w(z), Dawson, C, S, Voigt profile; complex erf, erfc; Fresnel F, f, g, Goodwin–Staton G, iⁿerfc, complex, Voigt U(x,t), V(x,t) ([error_integrals](error_integrals.md)) | — |
 | 8 Incomplete Γ, B | P, Q, I_x, E_n (integer n); inverses of P and I_x; γ(a,z), Γ(a,z), γ\*, B_x, E_p, si/ci/Si/Ci(a,z), complex parameters and arguments ([incomplete_gamma](incomplete_gamma.md)) | — |
@@ -24,7 +24,7 @@ reference and on `main`. **Missing** names the backlog row that will add it. "Re
 | 14 Legendre | P_l^m, P_ν, Y_l^m; Q_l, Q_l^m; P_ν^μ, Q_ν^μ, Olver's **Q**, both cuts, complex degree and order, conical ([legendre_general](legendre_general.md)) | — |
 | 15 Hypergeometric | ₂F₁; complex ₂F₁; Olver's **F** with complex parameters ([hypergeometric_functions](hypergeometric_functions.md)) | — |
 | 16 Generalized hyp. | pFq; with complex parameters, for p = q + 1 in the whole plane ([hypergeometric_functions](hypergeometric_functions.md)); Appell F₁–F₄ ([appell_functions](appell_functions.md)); Meijer G ([meijer_g](meijer_g.md)) | — |
-| 17 q-hypergeometric | (a;q)_n, (a;q)_∞, rφs with its continuation, rψs, q-Appell Φ⁽¹⁾–Φ⁽⁴⁾, e_q, E_q, sin_q, cos_q, Sin_q, Cos_q ([q_functions](q_functions.md)); terminating sums, q-Stirling and q-Euler numbers, exact ([q_polynomials](q_polynomials.md)) | q-Bernoulli polynomials (17.3(iii)); Φ⁽²⁾–Φ⁽⁴⁾ for \|x\|, \|y\| from about 0.8 on; \|q\| = 1 |
+| 17 q-hypergeometric | (a;q)_n, (a;q)_∞, rφs with its continuation, rψs, q-Appell Φ⁽¹⁾–Φ⁽⁴⁾, q-Bernoulli polynomials, e_q, E_q, sin_q, cos_q, Sin_q, Cos_q ([q_functions](q_functions.md)); terminating sums, q-Stirling and q-Euler numbers, exact ([q_polynomials](q_polynomials.md)) | \|q\| = 1; Φ⁽²⁾–Φ⁽⁴⁾ for \|q\| above about 0.99 |
 | 18 Orthogonal polynomials | Jacobi, Gegenbauer, Chebyshev T/U/V/W, Legendre, Laguerre, Hermite H/He (V, W use the current DLMF convention, interchanged in 1.0.28); the q-Hahn and Askey–Wilson classes, exact ([q_polynomials](q_polynomials.md)); shifted T\*, U\*, P\*, the Hahn and Wilson classes, Bessel, Pollaczek, associated, disk and triangle polynomials, exact ([askey_scheme](askey_scheme.md)) | — |
 | 19 Elliptic integrals | K, E, Π, F, E(φ), Π(φ), R_C, R_F, R_D, R_J, AGM; D, D(φ), R_G, R_{−a}, Bulirsch cel, el1, el2, el3; complex K, E, Π, F, E(φ), R_C, R_F, R_D, R_J, R_G ([elliptic_integrals](elliptic_integrals.md)) | incomplete Π and D of complex arguments; complete Π for Re n ≥ 1 |
 | 20 Theta | θ₁–θ₄, real, and with derivatives for complex z and q or τ; Neville's θ_s, θ_c, θ_d, θ_n ([theta_functions](theta_functions.md)) | — |
