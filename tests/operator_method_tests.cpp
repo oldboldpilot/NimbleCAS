@@ -141,6 +141,14 @@ auto main() -> int {
                   const auto r = solve_cauchy_euler(c, x().pow(num(2)));
                   matches(t, r ? Result<Expr>{r->particular} : make_error<Expr>(r.error()),
                           [](double v) { return v * v * std::log(v); }, "x^2 log x");
+                  // x^3 y''' + x y' - y has the exponent 1 three times.
+                  const auto triple =
+                      solve_cauchy_euler(std::vector{q(-1), q(1), q(0), q(1)}, num(0));
+                  t.expect(triple && triple->basis.size() == 3, "triple exponent");
+                  // x^3 y''' - y gives an irreducible cubic in theta.
+                  t.expect(solve_cauchy_euler(std::vector{q(-1), q(0), q(0), q(1)}, num(0))
+                                   .error() == MathError::not_implemented,
+                           "cubic exponent");
                   t.expect(solve_cauchy_euler(std::vector{q(1), q(0)}, num(1)).error() ==
                                MathError::domain_error,
                            "zero leading coefficient");
