@@ -3003,6 +3003,21 @@ target_link_libraries(metaheuristics_tests
 add_test(NAME metaheuristics_tests COMMAND metaheuristics_tests)
 nimblecas_add_fuzz(metaheuristics nimblecas_rng)
 
+# ---- nimblecas.graph_algorithms : routes, cuts, trees and structure on nimblecas.graph ----
+add_library(nimblecas_graph_algorithms ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph_algorithms PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph_algorithms/graph_algorithms.cppm)
+target_sources(nimblecas_graph_algorithms PRIVATE
+  src/graph_algorithms/routes.cpp
+  src/graph_algorithms/cuts_and_trees.cpp)
+target_link_libraries(nimblecas_graph_algorithms
+  PUBLIC nimblecas_graph nimblecas_core std_module PRIVATE nimblecas_search)
+add_executable(graph_algorithms_tests tests/graph_algorithms_tests.cpp)
+target_link_libraries(graph_algorithms_tests
+  PRIVATE nimblecas_graph_algorithms nimblecas_graph nimblecas_core nimblecas_testing std_module)
+add_test(NAME graph_algorithms_tests COMMAND graph_algorithms_tests)
+nimblecas_add_fuzz(graph_algorithms nimblecas_graph)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
