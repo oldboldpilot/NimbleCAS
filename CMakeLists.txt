@@ -1202,6 +1202,26 @@ target_sources(nimblecas_mvpoly PUBLIC
 target_link_libraries(nimblecas_mvpoly
   PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_core std_module)
 
+# ---- nimblecas.tensor_algebra : tensor fields of any rank over Expr, and a zero test ----
+add_library(nimblecas_tensor_algebra ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_tensor_algebra PUBLIC
+  FILE_SET CXX_MODULES FILES src/tensor_algebra/tensor_algebra.cppm)
+target_sources(nimblecas_tensor_algebra PRIVATE
+  src/tensor_algebra/tensor_algebra.cpp src/tensor_algebra/zero.cpp)
+target_link_libraries(nimblecas_tensor_algebra
+  PUBLIC nimblecas_tensor nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_diff nimblecas_simplify nimblecas_mvpoly nimblecas_bigrational nimblecas_bigint)
+
+# ---- nimblecas.diffgeom : curves and surfaces over Expr ----
+add_library(nimblecas_diffgeom ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_diffgeom PUBLIC
+  FILE_SET CXX_MODULES FILES src/diffgeom/diffgeom.cppm)
+target_sources(nimblecas_diffgeom PRIVATE src/diffgeom/diffgeom.cpp)
+target_link_libraries(nimblecas_diffgeom
+  PUBLIC nimblecas_tensor_algebra nimblecas_quadrature nimblecas_tensor nimblecas_symbolic
+         nimblecas_core std_module
+  PRIVATE nimblecas_diff nimblecas_evalnum)
+
 # ---- nimblecas.modgcd : distributed modular polynomial GCD math core (Brown's GCD for Z[x]) ----
 add_library(nimblecas_modgcd ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_modgcd PUBLIC
@@ -2280,6 +2300,18 @@ target_link_libraries(limits_tests
           nimblecas_cache nimblecas_parallel nimblecas_core nimblecas_testing std_module)
 add_test(NAME limits_tests COMMAND limits_tests)
 
+add_executable(tensor_algebra_tests tests/tensor_algebra_tests.cpp)
+target_link_libraries(tensor_algebra_tests
+  PRIVATE nimblecas_tensor_algebra nimblecas_tensor nimblecas_symbolic nimblecas_core
+          nimblecas_testing std_module)
+add_test(NAME tensor_algebra_tests COMMAND tensor_algebra_tests)
+
+add_executable(diffgeom_tests tests/diffgeom_tests.cpp)
+target_link_libraries(diffgeom_tests
+  PRIVATE nimblecas_diffgeom nimblecas_tensor_algebra nimblecas_tensor nimblecas_evalnum
+          nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+add_test(NAME diffgeom_tests COMMAND diffgeom_tests)
+
 add_executable(tensor_tests tests/tensor_tests.cpp)
 target_link_libraries(tensor_tests
   PRIVATE nimblecas_tensor nimblecas_diff nimblecas_simplify nimblecas_symbolic
@@ -2379,6 +2411,10 @@ nimblecas_add_fuzz(ratpoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(sat)
 nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(quadrature)
+nimblecas_add_fuzz(diffgeom nimblecas_tensor_algebra nimblecas_tensor nimblecas_diff
+                   nimblecas_evalnum nimblecas_quadrature nimblecas_symbolic)
+nimblecas_add_fuzz(tensor_algebra nimblecas_fuzz_exact nimblecas_tensor nimblecas_diff nimblecas_evalnum
+                   nimblecas_symbolic)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
