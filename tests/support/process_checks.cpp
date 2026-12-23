@@ -96,14 +96,19 @@ auto free_ports(std::size_t count) -> std::vector<int> {
 
 auto http_get(int port, std::string_view path) -> std::string {
     const auto answer = unique_directory("nc-http");
-    const std::string request = std::format(
-        R"(exec 3<>/dev/tcp/::1/{} && printf 'GET %s HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n' {} >&3 && cat <&3)",
-        port, shell_word(path));
-    (void)shell(std::format("timeout 5 bash -c {} >{} 2>/dev/null", shell_word(request),
+    const std::filesystem::path question = answer.string() + ".request";
+    std::ofstream(question, std::ios::binary)
+        << std::format("GET {} HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n", path);
+    // cat sends the request in one write. The node reads once and closes: of a request that
+    // comes line by line, as from printf, the rest resets the connection and loses the answer.
+    const std::string exchange = std::format(
+        "exec 3<>/dev/tcp/::1/{} && cat {} >&3 && cat <&3", port, shell_word(question.string()));
+    (void)shell(std::format("timeout 5 bash -c {} >{} 2>/dev/null", shell_word(exchange),
                             shell_word(answer.string())));
     std::string text = read_file(answer);
     std::error_code ignored;
     std::filesystem::remove(answer, ignored);
+    std::filesystem::remove(question, ignored);
     return text;
 }
 
