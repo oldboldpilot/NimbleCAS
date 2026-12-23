@@ -275,8 +275,11 @@ auto partial_expectation(const Law& law, const RealFunction& g, bool upper, doub
             options.breakpoints.push_back(p);
         }
     }
+    // Only p = 0 can be singular. Far from it, on the scale of the range, the nodes that crowd at the
+    // ends of the double exponential rule would coincide after rounding.
+    const bool singular = to - from >= 1e-3 * to;
     const auto integral = [&] {
-        return integrate_endpoint_singular(at, from, to, options).transform([](const QuadratureResult& r) { return r.value; });
+        return (singular ? integrate_endpoint_singular(at, from, to, options) : integrate_adaptive(at, from, to, options)).transform([](const QuadratureResult& r) { return r.value; });
     };
     return integral()
         .or_else([&](MathError) {
@@ -456,7 +459,7 @@ auto log_interval(const Law& law, double from, double to) -> Result<double> {
             } else {
                 difference = std::log1p(-std::min(1.0, below.lower + at.upper));
             }
-            if (law.discrete() || difference > larger - 11.0 || lower == upper || larger == -kInf) {
+            if (law.discrete() || difference >= larger - 11.0 || lower == upper || larger == -kInf) {
                 return difference;
             }
             // The two tails agree in 5 digits or more, so integrate the density instead.

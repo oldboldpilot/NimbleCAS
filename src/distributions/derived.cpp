@@ -89,7 +89,7 @@ public:
                     return by_density(g);  // too narrow for differences of probabilities
                 }
                 const auto side = [&](bool upper, double from, double to) {
-                    if (from < to && to - from < 1e-14 * mass) {
+                    if (from < to && to - from < 1e-12 * mass) {
                         // An end at the median, up to rounding: nothing for a quadrature to resolve.
                         return quantile_at(*base_, {.p = std::midpoint(from, to), .upper = upper}).and_then([&](double x) {
                             const double value = g(x);
