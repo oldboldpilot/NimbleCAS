@@ -333,7 +333,8 @@ auto log_peak_integral(const LogTerm& f, double guess) -> Result<double> {
     double total = points(0.0, h);
     for (int halving = 0; halving < 12; ++halving) {
         const double refined = total + points(0.5 * h, h);
-        const bool settled = std::abs(refined - 2.0 * total) <= 1e-13 * refined;
+        // Halving the step about squares the relative error, so this one is below 1e-14.
+        const bool settled = std::abs(refined - 2.0 * total) <= 1e-8 * refined;
         total = refined;
         h *= 0.5;
         if (settled) {

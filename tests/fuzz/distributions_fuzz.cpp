@@ -334,7 +334,7 @@ auto mode_is_the_top(const Distribution& d, double p) -> Verdict {
     const auto x = d.quantile(p);
     const auto top = d.mode().and_then([&](double m) { return d.log_density(m); });
     if (!x || !top) {
-        return !top && top == std::unexpected(MathError::domain_error) ? Verdict{"the density at the mode is 0"} : fuzz::skip();
+        return top == std::unexpected(MathError::domain_error) ? Verdict{"the density at the mode is 0"} : fuzz::skip();
     }
     const auto here = d.log_density(*x);
     return !here || *here <= *top + 1e-10 * (1.0 + std::abs(*top))

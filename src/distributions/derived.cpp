@@ -71,9 +71,13 @@ public:
             return known ? Result<double>{nearest} : make_error<double>(MathError::not_implemented);
         });
     }
+    [[nodiscard]] auto costly_tails() const -> bool override { return base_->costly_tails(); }
     [[nodiscard]] auto expectation(const RealFunction& g) const -> Result<double> override {
         if (discrete()) {
             return Law::expectation(g);
+        }
+        if (base_->costly_tails()) {
+            return density_expectation(*this, g);
         }
         if (log_mass_ < -600.0) {
             return by_density(g);
@@ -224,6 +228,9 @@ public:
     }
     [[nodiscard]] auto mode() const -> Result<double> override {
         return make_error<double>(MathError::not_implemented);
+    }
+    [[nodiscard]] auto costly_tails() const -> bool override {
+        return std::ranges::any_of(parts_, [](const Component& c) { return c.law->costly_tails(); });
     }
     [[nodiscard]] auto expectation(const RealFunction& g) const -> Result<double> override {
         return averaged([&](const Law& law) { return law.expectation(g); });
@@ -378,6 +385,7 @@ public:
     [[nodiscard]] auto mode() const -> Result<double> override {
         return make_error<double>(MathError::not_implemented);
     }
+    [[nodiscard]] auto costly_tails() const -> bool override { return base_->costly_tails(); }
     [[nodiscard]] auto expectation(const RealFunction& g) const -> Result<double> override {
         if (discrete() || a_ + b_ > 50.0) {
             return Law::expectation(g);

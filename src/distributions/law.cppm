@@ -137,10 +137,16 @@ public:
     // Whether the density falls on both sides of the mode, which makes a truncated mode easy.
     [[nodiscard]] virtual auto one_peak() const -> bool { return true; }
     [[nodiscard]] virtual auto closed_entropy() const -> std::optional<double> { return std::nullopt; }
+    // Whether a quantile costs far more than a density, and the density has no pole. Then an expected
+    // value is an integral over x and not over probabilities.
+    [[nodiscard]] virtual auto costly_tails() const -> bool { return false; }
     // Probabilities at which the quantile function is not smooth, besides 1/2.
     [[nodiscard]] virtual auto kinks() const -> std::vector<double> { return {}; }
     [[nodiscard]] virtual auto expectation(const std::function<double(double)>& g) const -> Result<double>;
     [[nodiscard]] virtual auto draw(Rng& rng) const -> Result<double>;
+    // The moment about `center`, by `expectation`. Asked for again, it is remembered: the variance, the
+    // skewness and the kurtosis all need the same ones.
+    [[nodiscard]] auto integrated_moment(std::size_t n, double center) const -> Result<double>;
     // The law of a X + b where the structure allows more than the general affine law.
     [[nodiscard]] virtual auto affine(double, double) const -> std::optional<Result<std::shared_ptr<const Law>>> {
         return std::nullopt;
@@ -154,6 +160,10 @@ public:
         -> std::optional<Result<std::shared_ptr<const Law>>> {
         return std::nullopt;
     }
+
+private:
+    mutable std::mutex memory_lock_;
+    mutable std::map<std::pair<std::size_t, double>, Result<double>> memory_;
 };
 using LawPtr = std::shared_ptr<const Law>;
 
@@ -167,6 +177,8 @@ using LawPtr = std::shared_ptr<const Law>;
 // The integral of g(quantile(p)) over (from, to), within [0, 1/2], of the lower or the upper probabilities.
 [[nodiscard]] auto partial_expectation(const Law& law, const std::function<double(double)>& g, bool upper,
                                        double from, double to) -> Result<double>;
+// E[g(X)] of a continuous law as an integral over x.
+[[nodiscard]] auto density_expectation(const Law& law, const std::function<double(double)>& g) -> Result<double>;
 [[nodiscard]] auto entropy_of(const Law& law) -> Result<double>;
 // log P(lower <= X <= upper), -infinity if it is 0.
 [[nodiscard]] auto log_interval(const Law& law, double lower, double upper) -> Result<double>;

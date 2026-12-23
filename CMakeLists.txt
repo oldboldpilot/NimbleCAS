@@ -1284,6 +1284,22 @@ target_link_libraries(nimblecas_distributions
   PUBLIC nimblecas_rng nimblecas_core std_module
   PRIVATE nimblecas_special nimblecas_quadrature)
 
+# ---- nimblecas.random_variables : expectation, conditioning, combinations and limits ----
+add_library(nimblecas_random_variables ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_random_variables PUBLIC
+  FILE_SET CXX_MODULES FILES src/random_variables/random_variables.cppm)
+target_sources(nimblecas_random_variables PRIVATE
+  FILE_SET random_variables_internal TYPE CXX_MODULES FILES src/random_variables/numeric.cppm)
+target_sources(nimblecas_random_variables PRIVATE
+  src/random_variables/exact.cpp
+  src/random_variables/symbolic.cpp
+  src/random_variables/events.cpp
+  src/random_variables/combine.cpp
+  src/random_variables/transforms.cpp)
+target_link_libraries(nimblecas_random_variables
+  PUBLIC nimblecas_distributions nimblecas_bigrational nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_quadrature nimblecas_expand nimblecas_simplify)
+
 # ---- nimblecas.fractional : Mittag-Leffler, fractional integrals, derivatives and IVPs ----
 add_library(nimblecas_fractional ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_fractional PUBLIC
@@ -3212,6 +3228,12 @@ target_link_libraries(distributions_tests
   PRIVATE nimblecas_distributions nimblecas_rng nimblecas_core nimblecas_testing std_module)
 add_test(NAME distributions_tests COMMAND distributions_tests)
 
+add_executable(random_variables_tests tests/random_variables_tests.cpp)
+target_link_libraries(random_variables_tests
+  PRIVATE nimblecas_random_variables nimblecas_distributions nimblecas_evalnum nimblecas_bigrational
+          nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+add_test(NAME random_variables_tests COMMAND random_variables_tests)
+
 # ---- Fuzz tests (Rule 76) ----
 add_executable(fuzz_tests tests/fuzz_tests.cpp)
 target_link_libraries(fuzz_tests
@@ -3252,6 +3274,7 @@ nimblecas_add_fuzz(eigensolve)
 nimblecas_add_fuzz(collocation nimblecas_eigensolve nimblecas_quadrature)
 nimblecas_add_fuzz(quadrature)
 nimblecas_add_fuzz(distributions nimblecas_quadrature nimblecas_rng)
+nimblecas_add_fuzz(random_variables nimblecas_distributions nimblecas_evalnum nimblecas_bigrational nimblecas_symbolic)
 nimblecas_add_fuzz(odesolve)
 nimblecas_add_fuzz(kalman)
 nimblecas_add_fuzz(astrodynamics)

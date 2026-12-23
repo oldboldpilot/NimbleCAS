@@ -120,6 +120,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_quantum.cpp
   src/standard_library/bind_quantum_states.cpp
   src/standard_library/bind_random_tests.cpp
+  src/standard_library/bind_random_variables.cpp
   src/standard_library/bind_ratint.cpp
   src/standard_library/bind_reader.cpp
   src/standard_library/bind_recurrence.cpp
@@ -300,6 +301,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_quantum
   nimblecas_quantum_states
   nimblecas_random_tests
+  nimblecas_random_variables
   nimblecas_ratint
   nimblecas_reader
   nimblecas_recurrence
