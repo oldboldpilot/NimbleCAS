@@ -183,8 +183,8 @@ auto multiplied(const Series& a, const Series& b, std::size_t most) -> Attempt<S
         return Series{};
     }
     std::int64_t count = std::ssize(a.c) + std::ssize(b.c) - 1;
-    count = a.exact ? count : std::min(count, std::ssize(a.c));
-    count = b.exact ? count : std::min(count, std::ssize(b.c));
+    count = a.exact ? count : std::min<std::int64_t>(count, std::ssize(a.c));
+    count = b.exact ? count : std::min<std::int64_t>(count, std::ssize(b.c));
     Series out{.low = a.low + b.low, .c = {}, .exact = a.exact && b.exact};
     if (count > static_cast<std::int64_t>(most)) {
         count = static_cast<std::int64_t>(most);
