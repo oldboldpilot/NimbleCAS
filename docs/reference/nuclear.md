@@ -52,3 +52,19 @@ grows with the cube of their number.
 
 From `tests/nuclear_tests.cpp`: `decay_chain({1, 0, 0.5}, {1, 1.0000001, 3}, 2)` gives
 0.13533528323661269, 0.27067053940617054 and 0.10336052834460317.
+
+Copied from `tests/nuclear_tests.cpp`, test `masses`. The `near` helper checks a relative difference:
+
+```cpp
+auto near(TestContext& t, double got, double want, double relative, std::string_view what) -> void {
+    t.expect(std::abs(got - want) <= relative * std::abs(want), std::format("{}: {}, not {}", what, got, want));
+}
+
+near(t, binding_energy(56, 26).value(), 492.26, 0.01, "Fe-56");
+near(t, binding_energy(208, 82).value(), 1636.43, 0.01, "Pb-208");
+near(t, binding_energy(238, 92).value(), 1801.69, 0.01, "U-238");
+t.expect(most_bound_charge(125).value() == 53, "the bottom of the valley at A = 125");
+```
+
+Each binding energy is within 1% of the measured value (492.26, 1636.43 and 1801.69 MeV), and the most bound charge at A = 125 is 53.
+
