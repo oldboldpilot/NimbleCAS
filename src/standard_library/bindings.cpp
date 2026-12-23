@@ -107,6 +107,7 @@ auto bind_singpert(Library& library) -> void;
 auto bind_smc(Library& library) -> void;
 auto bind_solve(Library& library) -> void;
 auto bind_special(Library& library) -> void;
+auto bind_spectra(Library& library) -> void;
 auto bind_spectral(Library& library) -> void;
 auto bind_splitfield(Library& library) -> void;
 auto bind_statinfer(Library& library) -> void;
@@ -226,6 +227,7 @@ auto bind_all(Library& library) -> void {
     bind_smc(library);
     bind_solve(library);
     bind_special(library);
+    bind_spectra(library);
     bind_spectral(library);
     bind_splitfield(library);
     bind_statinfer(library);

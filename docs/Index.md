@@ -247,6 +247,7 @@ Numerical methods & solvers:
 | `nimblecas.dsp` | [dsp.md](reference/dsp.md) | DSP filter design & filtering (numerical): windowed FIR, bilinear Butterworth/Chebyshev-I IIR biquads, Direct Form II filtering, `freqz`. |
 | `nimblecas.transforms` | [transforms.md](reference/transforms.md) | Any-length and n-dimensional DFT, DCT/DST I-IV, Hartley, chirp-z, Goertzel, sliding and non-uniform DFT, analytic signal, fractional Fourier, NTT and exact convolution, Walsh-Hadamard, correlation (numerical except NTT). |
 | `nimblecas.filters` | [filters.md](reference/filters.md) | Windows, IIR (Butterworth, Chebyshev I/II, elliptic, Bessel) and FIR (window, least squares, certified Parks-McClellan) design, conversions, Jury stability, stateful and zero-phase filtering, resampling, filter banks. |
+| `nimblecas.spectra` | [spectra.md](reference/spectra.md) | Periodogram, Welch, multitaper, Lomb-Scargle, coherence, AR models, MUSIC/ESPRIT/Capon, STFT with exact inversion, Wigner-Ville, reassignment, cepstrum, mel, line spectral pairs. |
 | `nimblecas.ztransform` | [ztransform.md](reference/ztransform.md) | Symbolic unilateral Z-transform (`z_transform`) and exact rational inverse (`inverse_ztransform`) over $\mathbb{Q}(z)$. |
 | `nimblecas.kalman` | [kalman.md](reference/kalman.md) | State estimation (numerical): Linear Kalman Filter (Joseph form), Extended Kalman Filter (EKF), and Unscented Kalman Filter (UKF). |
 

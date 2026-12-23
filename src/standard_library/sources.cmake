@@ -100,6 +100,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_smc.cpp
   src/standard_library/bind_solve.cpp
   src/standard_library/bind_special.cpp
+  src/standard_library/bind_spectra.cpp
   src/standard_library/bind_spectral.cpp
   src/standard_library/bind_splitfield.cpp
   src/standard_library/bind_statinfer.cpp
@@ -227,6 +228,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_smc
   nimblecas_solve
   nimblecas_special
+  nimblecas_spectra
   nimblecas_spectral
   nimblecas_splitfield
   nimblecas_statinfer

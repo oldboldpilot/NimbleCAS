@@ -237,6 +237,17 @@ target_link_libraries(nimblecas_filters
   PUBLIC nimblecas_ratpoly nimblecas_core std_module
   PRIVATE nimblecas_transforms nimblecas_bigint nimblecas_numeigen)
 
+# ---- nimblecas.spectra : spectral estimation, subspace methods, time-frequency, cepstrum ----
+add_library(nimblecas_spectra ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_spectra PUBLIC
+  FILE_SET CXX_MODULES FILES src/spectra/spectra.cppm)
+target_sources(nimblecas_spectra PRIVATE
+  src/spectra/estimate.cpp
+  src/spectra/time_frequency.cpp)
+target_link_libraries(nimblecas_spectra
+  PUBLIC nimblecas_core std_module
+  PRIVATE nimblecas_transforms nimblecas_filters nimblecas_numeigen)
+
 # ---- nimblecas.roots : rational-root finding over Q[x] (§7.21) ----
 add_library(nimblecas_roots ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_roots PUBLIC
@@ -1900,6 +1911,11 @@ target_link_libraries(filters_tests
   PRIVATE nimblecas_filters nimblecas_ratpoly nimblecas_core nimblecas_testing std_module)
 add_test(NAME filters_tests COMMAND filters_tests)
 
+add_executable(spectra_tests tests/spectra_tests.cpp)
+target_link_libraries(spectra_tests
+  PRIVATE nimblecas_spectra nimblecas_core nimblecas_testing std_module)
+add_test(NAME spectra_tests COMMAND spectra_tests)
+
 add_executable(fft_tests tests/fft_tests.cpp)
 target_link_libraries(fft_tests
   PRIVATE nimblecas_fft nimblecas_core nimblecas_testing std_module)
@@ -2566,6 +2582,7 @@ target_link_libraries(nimblecas_fuzz_exact
 nimblecas_add_fuzz(bigint nimblecas_fuzz_exact)
 nimblecas_add_fuzz(ratpoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(sat)
+nimblecas_add_fuzz(spectra)
 nimblecas_add_fuzz(filters nimblecas_ratpoly)
 nimblecas_add_fuzz(transforms nimblecas_bigint nimblecas_fft)
 nimblecas_add_fuzz(maxsat)
