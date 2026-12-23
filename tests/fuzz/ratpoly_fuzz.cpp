@@ -48,9 +48,26 @@ auto is_small(const Rational& r) -> bool {
     return r.numerator() > -1000 && r.numerator() < 1000 && r.denominator() < 1000;
 }
 
+// Whether both parts have a magnitude below 2^63.
+auto fits(const BigRational& r) -> bool {
+    const auto limit = BigInt::from_i64(std::numeric_limits<std::int64_t>::max());
+    return r.numerator() <= limit && limit.negate() <= r.numerator() && r.denominator() <= limit;
+}
+
 auto arithmetic(const Rational& a, const Rational& b) -> fuzz::Verdict {
     const auto x = widen(a);
     const auto y = widen(b);
+    // Products and quotients overflow only when their reduced value does not fit. from_int alone gives
+    // the numerator -2^63, which has no negative, and which the others may refuse.
+    const auto regular = fits(x) && fits(y);
+    if (regular && (a.multiply(b).has_value() != fits(x.multiply(y)) ||
+        (!b.is_zero() && a.divide(b).has_value() != fits(x.divide(y).value())))) {
+        return "an overflow that is not real, or one that is missed";
+    }
+    // Equal denominators, or a difference that is 0, never overflow for a reason of their own.
+    if (regular && (!a.subtract(a) || !a.subtract(a)->is_zero())) {
+        return "a - a";
+    }
     const bool small = is_small(a) && is_small(b);
     for (const auto& verdict :
          {exact(a.add(b), x.add(y), small), exact(a.subtract(b), x.subtract(y), small),

@@ -114,6 +114,13 @@ auto main() -> int {
               })
         .test("overflow_is_reported",
               [&](TestContext& t) {
+                  // Sums and products that fit do not overflow on the way.
+                  const Expr tiny = Expr::rational(1, 1'307'674'368'000).value();
+                  t.expect(simplify(tiny.add(Expr::rational(-1, 1'307'674'368'000).value())).value() == Expr::integer(0),
+                           "1/15! - 1/15! = 0");
+                  t.expect(simplify(tiny.mul(Expr::rational(1'307'674'368'000, 7).value())).value() ==
+                               Expr::rational(1, 7).value(),
+                           "15!/7 / 15! = 1/7");
                   // 2^63 overflows int64 exact folding
                   auto s = simplify(Expr::integer(2).pow(Expr::integer(63)));
                   t.expect(!s.has_value(), "2^63 overflows");

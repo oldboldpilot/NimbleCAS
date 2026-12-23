@@ -122,6 +122,7 @@ auto closed_forms(TestContext& t) -> void {
     same(t, geometric_brownian_motion(e("m"), e("s"), e("x")), "x*exp((m - s^2/2)*t + s*W)", "geometric motion");
     same(t, iterated_ito_integral(0), "1", "I_0");
     same(t, iterated_ito_integral(3), "W^3/6 - t*W/2", "I_3");
+    t.expect(iterated_ito_integral(20).value_or(e("0")).to_string().contains("1/2432902008176640000 * W^20"), "I_20 is exact");
     same(t, iterated_ito_integral(4), "W^4/24 - t*W^2/4 + t^2/8", "I_4");
 }
 auto refusals(TestContext& t) -> void {

@@ -209,6 +209,66 @@ auto one_dimension(std::int64_t a, std::int64_t b, std::int64_t c, std::int64_t 
                  "density " + density->to_string());
 }
 
+// One defect that check_sde must see.
+auto damaged(Sde sde, fuzz::Source& source) -> Sde {
+    switch (fuzz::integers(0, 9).draw(source)) {
+        case 0: sde.variables.back() = "x"; break;
+        case 1: sde.variables.back() = "t"; break;
+        case 2: sde.variables.back() = ""; break;
+        case 3: sde.drift.pop_back(); break;
+        case 4: sde.noise.pop_back(); break;
+        case 5: sde.noise.back().pop_back(); break;
+        case 6: sde.correlation.pop_back(); break;
+        case 7: sde.correlation.front().back() = n(2); break;
+        case 8: sde.correlation.front().front() = n(2); break;
+        default: sde.alpha = third(source.chance(0.5) ? -1 : 4); break;
+    }
+    return sde;
+}
+// f answers for an equation, and with domain_error for a damaged one.
+template <class F>
+auto contract(F f, bool jumps = true) {
+    return [f, jumps](std::uint64_t seed) -> fuzz::Verdict {
+        fuzz::Source source(seed);
+        const Sde sde = equation(source, jumps);
+        const Expr u = polynomial(source, true);
+        const auto good = f(sde, u);
+        const auto bad = f(damaged(sde, source), u);
+        return holds(good && !bad && bad.error() == MathError::domain_error,
+                     good ? "a damaged equation is accepted" : "a valid equation is refused");
+    };
+}
+// The same in one dimension, where the integral may be unknown.
+template <class F>
+auto scalar_contract(F f) {
+    return [f](std::uint64_t seed) -> fuzz::Verdict {
+        fuzz::Source source(seed);
+        Sde sde{.variables = {"x"}, .drift = {substitute(polynomial(source, false), s("y"), n(1))},
+                .noise = {{n(fuzz::integers(1, 5).draw(source))}}, .alpha = third(fuzz::integers(0, 3).draw(source))};
+        const auto good = f(sde);
+        sde.drift.front() = add(sde.drift.front(), s("t"));
+        const auto timed = f(sde);
+        const auto plane = f(equation(source, true));
+        return holds(good && !timed && timed.error() == MathError::domain_error && !plane &&
+                         plane.error() == MathError::domain_error,
+                     "constant noise, an equation with time, or one in two variables");
+    };
+}
+auto constants(std::int64_t a, std::int64_t b, std::int64_t x0) -> fuzz::Verdict {
+    const auto t = s("t");
+    return holds(geometric_brownian_motion(n(a), n(b), n(x0)) && !geometric_brownian_motion(add(n(a), t), n(b), n(x0)) &&
+                     !geometric_brownian_motion(n(a), s("W"), n(x0)) && !linear_sde_moments(n(a), n(b), t, n(1), n(x0)),
+                 "constants only");
+}
+auto orders(std::int64_t order) -> fuzz::Verdict {
+    const auto integral = iterated_ito_integral(static_cast<std::size_t>(order));
+    // At t = 0 it is W^n / n!.
+    return holds(integral.has_value() == (order <= 20) &&
+                     (!integral || equal(substitute(substitute(*integral, s("t"), n(0)), s("W"), n(1)),
+                                         Expr::real(1.0 / std::tgamma(static_cast<double>(order) + 1)))),
+                 "order " + std::to_string(order));
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -216,12 +276,26 @@ auto main() -> int {
     const auto seeds = Arbitrary<std::uint64_t>::make();
     const auto small = fuzz::integers(-3, 3);
     return fuzz::Suite("fuzz: nimblecas.stochastic_calculus", 40)
+        .function("check_sde", contract([](const Sde& e, const Expr&) { return check_sde(e); }), seeds)
+        .function("convert_integral", contract([](const Sde& e, const Expr&) { return convert_integral(e, third(1)); }), seeds)
+        .function("ito_formula", contract([](const Sde& e, const Expr& f) { return ito_formula(e, f); }), seeds)
+        .function("covariation", contract([](const Sde& e, const Expr& f) { return covariation(e, f, s("x")); }), seeds)
+        .function("generator", contract([](const Sde& e, const Expr& f) { return generator(e, f); }), seeds)
+        .function("fokker_planck", contract([](const Sde& e, const Expr& f) { return fokker_planck(e, f); }, false), seeds)
+        .function("feynman_kac_residual",
+                  contract([](const Sde& e, const Expr& f) { return feynman_kac_residual(e, f, n(1), n(2)); }), seeds)
+        .function("girsanov", contract([](const Sde& e, const Expr& f) { return girsanov(e, {f, n(1)}); }), seeds)
+        .function("martingale_test", contract([](const Sde& e, const Expr& f) { return martingale_test(e, f); }), seeds)
+        .function("lamperti_transform", scalar_contract([](const Sde& e) { return lamperti_transform(e); }), seeds)
+        .function("stationary_density", scalar_contract([](const Sde& e) { return stationary_density(e); }), seeds)
+        .function("geometric_brownian_motion", constants, small, small, small)
+        .function("iterated_ito_integral", orders, fuzz::integers(0, 25))
         .law("check_sde, convert_integral: the rule of integration does not matter", rule_does_not_matter, seeds)
         .law("generator, covariation, ito_formula, feynman_kac_residual", generator_laws, seeds)
         .law("fokker_planck", adjoint, seeds)
         .law("girsanov, martingale_test", change_of_measure, seeds)
         .function("linear_sde_moments", moments, small, small, small, small, small)
-        .law("geometric_brownian_motion, iterated_ito_integral", solutions, small, small, fuzz::integers(1, 8))
+        .law("geometric_brownian_motion, iterated_ito_integral", solutions, small, small, fuzz::integers(1, 20))
         .law("lamperti_transform, stationary_density", one_dimension, small, small, fuzz::integers(1, 3), fuzz::integers(0, 2))
         .run();
 }

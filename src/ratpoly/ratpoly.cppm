@@ -188,17 +188,23 @@ auto Rational::from_int(std::int64_t v) -> Rational {
     return Rational{v, 1};
 }
 
+// Common factors are cancelled before anything is multiplied. A product overflows only if its reduced
+// value does not fit; a sum, if that or the numerator over the least common denominator does not.
 auto Rational::add(const Rational& o) const -> Result<Rational> {
-    // num_/den_ + o.num_/o.den_ = (num_*o.den_ + o.num_*den_) / (den_*o.den_).
+    const std::int64_t shared = std::gcd(den_, o.den_);
     std::int64_t t1 = 0;
     std::int64_t t2 = 0;
-    std::int64_t den = 0;
     std::int64_t num = 0;
-    if (mul_ov(num_, o.den_, t1) || mul_ov(o.num_, den_, t2) || add_ov(t1, t2, num) ||
-        mul_ov(den_, o.den_, den)) {
+    std::int64_t den = 0;
+    if (mul_ov(num_, o.den_ / shared, t1) || mul_ov(o.num_, den_ / shared, t2) || add_ov(t1, t2, num)) {
         return make_error<Rational>(MathError::overflow);
     }
-    return make(num, den);
+    // Only a factor of `shared` can still cancel. The remainder keeps INT64_MIN out of std::gcd.
+    const std::int64_t left = std::gcd(num % shared, shared);
+    if (mul_ov(den_ / shared, o.den_ / left, den)) {
+        return make_error<Rational>(MathError::overflow);
+    }
+    return make(num / left, den);
 }
 
 auto Rational::subtract(const Rational& o) const -> Result<Rational> {
@@ -210,24 +216,18 @@ auto Rational::subtract(const Rational& o) const -> Result<Rational> {
 }
 
 auto Rational::multiply(const Rational& o) const -> Result<Rational> {
+    const std::int64_t g1 = std::gcd(num_ % o.den_, o.den_);
+    const std::int64_t g2 = std::gcd(o.num_ % den_, den_);
     std::int64_t num = 0;
     std::int64_t den = 0;
-    if (mul_ov(num_, o.num_, num) || mul_ov(den_, o.den_, den)) {
+    if (mul_ov(num_ / g1, o.num_ / g2, num) || mul_ov(den_ / g2, o.den_ / g1, den)) {
         return make_error<Rational>(MathError::overflow);
     }
     return make(num, den);
 }
 
 auto Rational::divide(const Rational& o) const -> Result<Rational> {
-    if (o.num_ == 0) {
-        return make_error<Rational>(MathError::division_by_zero);
-    }
-    std::int64_t num = 0;
-    std::int64_t den = 0;
-    if (mul_ov(num_, o.den_, num) || mul_ov(den_, o.num_, den)) {
-        return make_error<Rational>(MathError::overflow);
-    }
-    return make(num, den);  // make() re-normalises the sign if o.num_ < 0
+    return make(o.den_, o.num_).and_then([this](const Rational& inverse) { return multiply(inverse); });
 }
 
 auto Rational::negate() const -> Result<Rational> {

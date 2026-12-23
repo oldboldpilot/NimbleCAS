@@ -450,21 +450,19 @@ auto iterated_ito_integral(std::size_t n, std::string_view time, std::string_vie
     if (n > 20) {
         return make_error<Expr>(MathError::domain_error);
     }
-    // k I_k = W I_(k-1) - t I_(k-2).
-    const Expr t = Expr::symbol(std::string{time});
-    const Expr w = Expr::symbol(std::string{brownian});
-    Expr before = integer(0);
-    Expr current = integer(1);
-    for (std::size_t k = 1; k <= n; ++k) {
-        const auto next = expand(Expr::product({ratio(1, static_cast<std::int64_t>(k)),
-                                                minus(Expr::product({w, current}), Expr::product({t, before}))}));
-        if (!next) {
-            return next;
-        }
-        before = current;
-        current = *next;
+    // sum_j (-t)^j W^(n-2j) / (2^j j! (n-2j)!). The denominators divide n!, which fits for n = 20.
+    const auto order = static_cast<std::int64_t>(n);
+    const auto factorial = [](std::int64_t k) {
+        return std::ranges::fold_left(std::views::iota(std::int64_t{1}, k + 1), std::int64_t{1}, std::multiplies{});
+    };
+    std::vector<Expr> terms;
+    for (std::int64_t j = 0; 2 * j <= order; ++j) {
+        const std::int64_t denominator = (std::int64_t{1} << j) * factorial(j) * factorial(order - 2 * j);
+        terms.push_back(Expr::product({ratio(j % 2 == 0 ? 1 : -1, denominator),
+                                       Expr::power(Expr::symbol(std::string{time}), integer(j)),
+                                       Expr::power(Expr::symbol(std::string{brownian}), integer(order - 2 * j))}));
     }
-    return current;
+    return simplify(Expr::sum(std::move(terms)));
 }
 
 }  // namespace nimblecas
