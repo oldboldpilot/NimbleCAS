@@ -96,12 +96,18 @@ struct NumericPolar {
 | :--- | :--- | :--- |
 | `gram_matrix` | `auto gram_matrix(const Matrix& a) -> Result<Matrix>` | The exact `AᵀA` (via `Matrix::transpose`/`multiply`). |
 | `exact_singular_value_squares` | `auto exact_singular_value_squares(const Matrix& a) -> Result<std::vector<std::pair<Rational, std::int64_t>>>` | The rational eigenvalues of `AᵀA` (`{sigma^2, multiplicity}`, descending) — a **slice**, never a claim of completeness. |
+| `matrix_norm_2` | `auto matrix_norm_2(std::span<const double> a, std::size_t rows, std::size_t cols) -> Result<double>` | **Numeric** induced 2-norm, `sigma_max`. |
+| `nuclear_norm` | `auto nuclear_norm(std::span<const double> a, std::size_t rows, std::size_t cols) -> Result<double>` | **Numeric** nuclear (trace) norm, the sum of the singular values. |
+| `schatten_norm` | `auto schatten_norm(std::span<const double> a, std::size_t rows, std::size_t cols, double p) -> Result<double>` | **Numeric** Schatten-p norm, `1 <= p <= inf`; scaled by `sigma_max` so no power overflows. |
 
 ## Error model
 
 | Condition | Error |
 | :--- | :--- |
 | `svd(span, ...)` / `polar(span, n, ...)`: buffer size does not match `rows*cols` / `n*n` | `MathError::domain_error` |
+| `svd` / `polar` / the norms: a NaN or infinite entry | `MathError::domain_error` |
+| `svd` / `polar` / the norms: a singular value exceeds the double range | `MathError::overflow` |
+| `schatten_norm`: `p < 1` or NaN | `MathError::domain_error` |
 | Index-arithmetic (`rows*cols`, `rows*k`, `cols*k`, `n*n`) would wrap `std::size_t` | `MathError::overflow` |
 | `svd` / `polar`: `max_sweeps` sweeps all still find a rotation to apply | `MathError::not_converged` |
 | `gram_matrix` / `exact_singular_value_squares`: propagated `Matrix`/`eigen` errors | `MathError::domain_error` / `MathError::overflow` |

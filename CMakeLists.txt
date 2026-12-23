@@ -1102,6 +1102,7 @@ target_link_libraries(nimblecas_algpoly
 add_library(nimblecas_svd ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_svd PUBLIC
   FILE_SET CXX_MODULES FILES src/svd/svd.cppm)
+target_sources(nimblecas_svd PRIVATE src/svd/svd_norms.cpp)
 target_link_libraries(nimblecas_svd
   PUBLIC nimblecas_eigen nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module)
 

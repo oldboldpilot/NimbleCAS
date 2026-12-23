@@ -21,10 +21,13 @@ using nimblecas::exact_singular_value_squares;
 using nimblecas::gram_matrix;
 using nimblecas::MathError;
 using nimblecas::Matrix;
+using nimblecas::matrix_norm_2;
+using nimblecas::nuclear_norm;
 using nimblecas::orthonormality_defect;
 using nimblecas::polar;
 using nimblecas::polar_residual;
 using nimblecas::Rational;
+using nimblecas::schatten_norm;
 using nimblecas::svd;
 using nimblecas::svd_residual;
 using nimblecas::testing::TestContext;
@@ -283,6 +286,68 @@ auto main() -> int {
                   const auto ep = polar(std::span<const double>{}, 0).value();
                   t.expect(ep.n == 0 && ep.u.empty() && ep.p.empty(),
                            "0x0 polar => empty decomposition");
+              })
+        .test("svd_based_matrix_norms",
+              [](TestContext& t) {
+                  const auto near = [&t](const nimblecas::Result<double>& r, double expected,
+                                         std::string_view msg) -> void {
+                      t.expect(r.has_value() &&
+                                   std::abs(*r - expected) <= 1e-12 * std::abs(expected),
+                               std::format("{}: expected {}, got {}", msg, expected,
+                                           r.value_or(-1.0)));
+                  };
+                  // A = [[1,2],[3,4]]: tr(A^T A) = 30 and det(A)^2 = 4, so the squared
+                  // singular values are 15 +- sqrt(221) and sigma_1 sigma_2 = 2. Hence
+                  //   ||A||_2 = sqrt(15 + sqrt(221)),  nuclear = sqrt(30 + 2*2) = sqrt(34),
+                  //   Schatten-2 = Frobenius = sqrt(30),  Schatten-4 = (30^2 - 2*4)^(1/4).
+                  const std::vector<double> a = {1.0, 2.0, 3.0, 4.0};
+                  near(matrix_norm_2(a, 2, 2), std::sqrt(15.0 + std::sqrt(221.0)), "2-norm");
+                  near(nuclear_norm(a, 2, 2), std::sqrt(34.0), "nuclear norm");
+                  near(schatten_norm(a, 2, 2, 2.0), std::sqrt(30.0), "Schatten-2 = Frobenius");
+                  near(schatten_norm(a, 2, 2, 4.0), std::pow(892.0, 0.25), "Schatten-4");
+
+                  // Rectangular with singular values 4, 3 (both orientations).
+                  const std::vector<double> r = {3.0, 0.0, 0.0, 0.0, 4.0, 0.0};
+                  near(matrix_norm_2(r, 2, 3), 4.0, "2x3 2-norm");
+                  near(nuclear_norm(r, 2, 3), 7.0, "2x3 nuclear");
+                  near(schatten_norm(r, 2, 3, 3.0), std::cbrt(91.0), "2x3 Schatten-3");
+                  const std::vector<double> rt = {3.0, 0.0, 0.0, 4.0, 0.0, 0.0};
+                  near(nuclear_norm(rt, 3, 2), 7.0, "3x2 nuclear");
+
+                  // sigma^4 ~ 1e401 overflows a double, so this checks the sigma_max scaling.
+                  const std::vector<double> big = {1e100, 2e100, 3e100, 4e100};
+                  near(schatten_norm(big, 2, 2, 4.0), 1e100 * std::pow(892.0, 0.25),
+                       "Schatten-4 is overflow-safe");
+                  // Regression: svd() used to stop early (squared norms overflowing or
+                  // vanishing) and return a wrong spectrum without an error.
+                  for (const double scale : {1e-300, 1e-170, 1e-100, 1e100, 1e160, 1e300}) {
+                      const std::vector<double> sa = {scale, 2.0 * scale, 3.0 * scale,
+                                                      4.0 * scale};
+                      near(matrix_norm_2(sa, 2, 2), scale * std::sqrt(15.0 + std::sqrt(221.0)),
+                           std::format("2-norm at scale {}", scale));
+                      near(nuclear_norm(sa, 2, 2), scale * std::sqrt(34.0),
+                           std::format("nuclear norm at scale {}", scale));
+                  }
+                  const std::vector<double> huge(4, 1.7e308);  // sigma_max = 3.4e308
+                  t.expect(matrix_norm_2(huge, 2, 2).error() == MathError::overflow,
+                           "sigma beyond the double range => overflow");
+
+                  t.expect(matrix_norm_2(std::vector<double>(4, 0.0), 2, 2).value() == 0.0,
+                           "zero matrix has zero norm");
+                  t.expect(nuclear_norm(std::span<const double>{}, 0, 0).value() == 0.0,
+                           "empty matrix has zero norm");
+
+                  const double nan = std::numeric_limits<double>::quiet_NaN();
+                  const double inf = std::numeric_limits<double>::infinity();
+                  t.expect(schatten_norm(a, 2, 2, 0.5).error() == MathError::domain_error,
+                           "p < 1 is not a norm => domain_error");
+                  t.expect(schatten_norm(a, 2, 2, nan).error() == MathError::domain_error,
+                           "p = NaN => domain_error");
+                  t.expect(matrix_norm_2(a, 2, 3).error() == MathError::domain_error,
+                           "size mismatch => domain_error");
+                  const std::vector<double> bad = {1.0, inf, 0.0, 1.0};
+                  t.expect(matrix_norm_2(bad, 2, 2).error() == MathError::domain_error,
+                           "non-finite entry => domain_error");
               })
         .run();
 }

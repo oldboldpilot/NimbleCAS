@@ -64,8 +64,9 @@ struct NumericSvd {
 // index on ties) to be non-negative, negating that U column AND the paired V column
 // together when it is not.
 //
-// Fails with domain_error when a.size() != rows*cols, overflow when the rows*cols /
-// rows*k / cols*k index arithmetic would wrap, and not_converged when max_sweeps sweeps
+// Fails with domain_error when a.size() != rows*cols or an entry is not finite, overflow
+// when the rows*cols / rows*k / cols*k index arithmetic would wrap or a singular value
+// exceeds the double range, and not_converged when max_sweeps sweeps
 // all still find a rotation to apply (an honest "not solved" signal -- nothing partial is
 // returned). A 0x0 (or any rows*cols == 0) input yields an empty (k = 0) decomposition.
 [[nodiscard]] auto svd(std::span<const double> a, std::size_t rows, std::size_t cols,
@@ -125,6 +126,24 @@ struct NumericPolar {
 // Propagates gram_matrix's errors and nimblecas.eigen::rational_eigenvalues' errors.
 [[nodiscard]] auto exact_singular_value_squares(const Matrix& a)
     -> Result<std::vector<std::pair<Rational, std::int64_t>>>;
+
+// ---------------------------------------------------------------------------
+// Matrix norms that need the singular values (backlog BL-002d). NUMERIC, computed from
+// svd() above -- not from a second SVD. The entry-wise and induced 1/inf norms, which need
+// no singular values, are in nimblecas.special (matrix_frobenius_norm, matrix_norm_1,
+// matrix_norm_inf). Bodies in svd_norms.cpp (Code Policy Rule 72).
+// ---------------------------------------------------------------------------
+
+// Induced (spectral) 2-norm ||A||_2 = sigma_max. Errors as svd(); 0 for an empty matrix.
+[[nodiscard]] auto matrix_norm_2(std::span<const double> a, std::size_t rows, std::size_t cols)
+    -> Result<double>;
+// Nuclear (trace) norm sum(sigma_i) = Schatten-1.
+[[nodiscard]] auto nuclear_norm(std::span<const double> a, std::size_t rows, std::size_t cols)
+    -> Result<double>;
+// Schatten-p norm (sum sigma_i^p)^(1/p) for 1 <= p < inf; p = +inf gives sigma_max and
+// p = 2 the Frobenius norm. p < 1 (not a norm) or NaN is domain_error.
+[[nodiscard]] auto schatten_norm(std::span<const double> a, std::size_t rows, std::size_t cols,
+                                 double p) -> Result<double>;
 
 }  // namespace nimblecas
 
@@ -196,7 +215,10 @@ namespace {
                 if (alpha == 0.0 || beta == 0.0) {
                     continue;  // a zero column carries no rotation information; skip 0/0
                 }
-                if (std::fabs(gamma) <= tol * std::sqrt(alpha * beta)) {
+                // sqrt(alpha) * sqrt(beta), not sqrt(alpha * beta): the product of two squared
+                // norms leaves the double range long before either factor does, and an
+                // infinite threshold would call every pair orthogonal.
+                if (std::fabs(gamma) <= tol * std::sqrt(alpha) * std::sqrt(beta)) {
                     continue;  // already orthogonal (to tolerance)
                 }
                 rotated = true;
@@ -385,6 +407,9 @@ auto svd(std::span<const double> a, std::size_t rows, std::size_t cols, double t
     if (a.size() != rows * cols) {
         return make_error<RetType>(MathError::domain_error);
     }
+    if (!std::ranges::all_of(a, [](double x) { return std::isfinite(x); })) {
+        return make_error<RetType>(MathError::domain_error);
+    }
     if (rows == 0 || cols == 0) {
         return NumericSvd{rows, cols, {}, {}, {}};
     }
@@ -406,6 +431,18 @@ auto svd(std::span<const double> a, std::size_t rows, std::size_t cols, double t
     } else {
         B.assign(a.begin(), a.end());
     }
+    // Bring the largest entry into [1/2, 1) by an exact power of two. The kernel works with
+    // SQUARED column norms, which overflow for entries near 1e154 and vanish near 1e-162; both
+    // used to end the sweep early and return a wrong spectrum with no error (2026-12-22).
+    // The singular values are scaled back below; U and V are scale-invariant.
+    const double largest =
+        std::ranges::max(B | std::views::transform([](double x) { return std::fabs(x); }));
+    int exponent = 0;
+    static_cast<void>(std::frexp(largest, &exponent));  // largest == 0 leaves exponent 0
+    for (double& x : B) {
+        x = std::ldexp(x, -exponent);
+    }
+
     std::vector<double> V(n * n, 0.0);
     for (std::size_t i = 0; i < n; ++i) {
         V[i * n + i] = 1.0;
@@ -419,6 +456,12 @@ auto svd(std::span<const double> a, std::size_t rows, std::size_t cols, double t
     std::vector<double> U;
     fill_sigma_and_u(B, m, n, sigma, U);
     sort_and_sign(sigma, U, V, m, n);
+    for (double& s : sigma) {
+        s = std::ldexp(s, exponent);
+        if (!std::isfinite(s)) {
+            return make_error<RetType>(MathError::overflow);  // sigma itself exceeds a double
+        }
+    }
 
     if (!transposed) {
         return NumericSvd{rows, cols, std::move(U), std::move(sigma), std::move(V)};
