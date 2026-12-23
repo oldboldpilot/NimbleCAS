@@ -915,6 +915,13 @@ auto found_by_fuzzing(TestContext& t) -> void {
     refused(t, student_t_distribution(0.2816005864170769).and_then([](const Distribution& d) {
         return d.quantile(1e-297);
     }), MathError::overflow, "a quantile below the least double");
+    const auto round_trip = [&](const Result<Distribution>& d, double tail) {
+        close(t, d.and_then([&](const Distribution& v) {
+            return v.survival_quantile(tail).and_then([&](double x) { return v.survival(x); });
+        }), tail, 1e-10, std::format("the quantile of {} at {}", d ? d->to_string() : "a refused family", tail));
+    };
+    round_trip(inverse_gaussian_distribution(2.7, 7.2), 0.1);
+    round_trip(noncentral_t_distribution(0.5, -7.0), 1e-101);
     const auto bump = noncentral_chi_squared_distribution(0.6, 68.0);  // a pole at 0 and a peak near 66
     refused(t, bump.and_then([](const Distribution& d) { return truncated_distribution(d, 40.0, 80.0); })
                    .and_then([](const Distribution& d) { return d.mode(); }),
