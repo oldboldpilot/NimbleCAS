@@ -143,6 +143,7 @@ struct HeteroSchedulePlan {
                                         std::int64_t gpu_finish,
                                         std::int64_t remote_finish) noexcept -> HeteroDevice;
 
+// domain_error for a negative round trip; overflow when a time of the plan has more than 64 bits.
 [[nodiscard]] auto schedule_heterogeneous(
     const TaskGraph& g,
     std::optional<std::reference_wrapper<const AffinityTable>> affinity_table = std::nullopt,
@@ -397,7 +398,12 @@ auto schedule_heterogeneous(
         return make_error<HeteroSchedulePlan>(MathError::domain_error);
     }
 
-    constexpr std::int64_t kBlockedFinish = std::numeric_limits<std::int64_t>::max() / 4;
+    // Also what a time is that does not fit: no device with a later finish is ever chosen.
+    constexpr std::int64_t kBlockedFinish = std::numeric_limits<std::int64_t>::max();
+    // Of numbers that are not negative.
+    const auto later = [](std::int64_t start, std::int64_t duration) {
+        return duration > kBlockedFinish - start ? kBlockedFinish : start + duration;
+    };
     std::array<std::int64_t, 3> avail{0, 0, 0};
     std::vector<std::int64_t> task_finish(g.size(), 0);
     HeteroSchedulePlan plan;
@@ -420,7 +426,7 @@ auto schedule_heterogeneous(
             }
             const std::int64_t c_us = std::max<std::int64_t>(1, dc.cpu_us);
             const std::int64_t g_us = std::max<std::int64_t>(1, dc.gpu_us);
-            const std::int64_t r_us = std::max<std::int64_t>(1, dc.remote_us) + remote_rtt_us;
+            const std::int64_t r_us = later(std::max<std::int64_t>(1, dc.remote_us), remote_rtt_us);
 
             Affinity aff = Affinity::hybrid;
             if (affinity_table && !g.op_id(id).empty()) {
@@ -435,13 +441,13 @@ auto schedule_heterogeneous(
             const std::int64_t rem_start = std::max(ready, avail[2]);
 
             const std::int64_t cpu_fin =
-                (aff == Affinity::gpu_only) ? kBlockedFinish : (cpu_start + c_us);
+                (aff == Affinity::gpu_only) ? kBlockedFinish : later(cpu_start, c_us);
             const std::int64_t gpu_fin =
-                (aff == Affinity::cpu_only) ? kBlockedFinish : (gpu_start + g_us);
+                (aff == Affinity::cpu_only) ? kBlockedFinish : later(gpu_start, g_us);
             const std::int64_t rem_fin =
                 (aff == Affinity::cpu_only || aff == Affinity::gpu_only)
                     ? kBlockedFinish
-                    : (rem_start + r_us);
+                    : later(rem_start, r_us);
 
             const HeteroDevice chosen = select_hetero_device(cpu_fin, gpu_fin, rem_fin);
             const std::size_t idx = static_cast<std::size_t>(chosen);
@@ -450,6 +456,9 @@ auto schedule_heterogeneous(
                 (chosen == HeteroDevice::cpu) ? cpu_fin
                 : (chosen == HeteroDevice::gpu ? gpu_fin : rem_fin);
 
+            if (fin == kBlockedFinish) {
+                return make_error<HeteroSchedulePlan>(MathError::overflow);
+            }
             avail[idx] = fin;
             task_finish[id.value] = fin;
             plan.makespan_us = std::max(plan.makespan_us, fin);
