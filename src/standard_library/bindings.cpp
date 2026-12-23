@@ -80,6 +80,7 @@ auto bind_game_search(Library& library) -> void;
 auto bind_graph(Library& library) -> void;
 auto bind_graph_algorithms(Library& library) -> void;
 auto bind_homotopy(Library& library) -> void;
+auto bind_hypergeometric_functions(Library& library) -> void;
 auto bind_hyptest(Library& library) -> void;
 auto bind_implicit(Library& library) -> void;
 auto bind_integers(Library& library) -> void;
@@ -270,6 +271,7 @@ auto bind_all(Library& library) -> void {
     bind_graph(library);
     bind_graph_algorithms(library);
     bind_homotopy(library);
+    bind_hypergeometric_functions(library);
     bind_hyptest(library);
     bind_implicit(library);
     bind_integers(library);

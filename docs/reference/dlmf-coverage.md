@@ -12,7 +12,7 @@ reference and on `main`. **Missing** names the backlog row that will add it. "Re
 | Ch. | Covered | Missing |
 | :-- | :--- | :--- |
 | 4 Elementary | all, real (`evalnum`); Lambert W all branches, Wright ω, complex; complex principal branches of the reciprocal inverses | — |
-| 5 Gamma | Γ, ln Γ (std), ψ, ψ⁽ⁿ⁾, B, Pochhammer, Barnes G, real; complex Γ, ln Γ, ψ | Γ_q, B_q (BL-005a) |
+| 5 Gamma | Γ, ln Γ (std), ψ, ψ⁽ⁿ⁾, B, Pochhammer, Barnes G, real; complex Γ, ln Γ, ψ; Γ_q, B_q for 1 − q ≥ 10⁻⁵ ([q_functions](q_functions.md)) | — |
 | 6 Exp. integrals | Ei, E₁, li, Si, Ci, Shi, Chi, real | Ein, si, Cin (BL-005b) |
 | 7 Error functions | erf, erfc (std), erfi, erfcx, w(z), Dawson, C, S, Voigt profile; complex erf, erfc | Fresnel F(z), Goodwin–Staton G, iⁿerfc, Voigt U(x,t), V(x,t) (BL-005b) |
 | 8 Incomplete Γ, B | P, Q, I_x, E_n (integer n); inverses of P and I_x | γ(a,x), Γ(a,x), γ*, B_x, E_p (real p), si/ci/Si/Ci(a,x) (BL-005b) |
@@ -24,10 +24,10 @@ reference and on `main`. **Missing** names the backlog row that will add it. "Re
 | 14 Legendre | P_l^m, P_ν, Y_l^m; Q_l, Q_l^m | general P_ν^μ, Q_ν^μ (both cuts), conical/Mehler (BL-005b) |
 | 15 Hypergeometric | ₂F₁; complex ₂F₁ | Olver's **F** (BL-005b) |
 | 16 Generalized hyp. | pFq | Appell F₁–F₄, Meijer G (BL-005c) |
-| 17 q-hypergeometric | — | (a;q)_n, rφs, rψs, q-Appell Φ⁽¹⁾–Φ⁽⁴⁾ (BL-005a) |
-| 18 Orthogonal polynomials | Jacobi, Gegenbauer, Chebyshev T/U/V/W, Legendre, Laguerre, Hermite H/He (V, W use the current DLMF convention, interchanged in 1.0.28) | shifted T\*, U\*, P\*; Hahn, Wilson, q-Hahn and Askey–Wilson classes; Bessel, Pollaczek, associated; disk, triangle (BL-005d, q-classes BL-005a) |
+| 17 q-hypergeometric | (a;q)_n, (a;q)_∞, rφs with its continuation, rψs, q-Appell Φ⁽¹⁾–Φ⁽⁴⁾, e_q, E_q, sin_q, cos_q, Sin_q, Cos_q ([q_functions](q_functions.md)); terminating sums, q-Stirling and q-Euler numbers, exact ([q_polynomials](q_polynomials.md)) | Φ⁽²⁾–Φ⁽⁴⁾ for \|x\|, \|y\| near 1; \|q\| = 1 |
+| 18 Orthogonal polynomials | Jacobi, Gegenbauer, Chebyshev T/U/V/W, Legendre, Laguerre, Hermite H/He (V, W use the current DLMF convention, interchanged in 1.0.28); the q-Hahn and Askey–Wilson classes, exact ([q_polynomials](q_polynomials.md)) | shifted T\*, U\*, P\*; Hahn and Wilson classes; Bessel, Pollaczek, associated; disk, triangle (BL-005d) |
 | 19 Elliptic integrals | K, E, Π, F, E(φ), Π(φ), R_C, R_F, R_D, R_J, AGM; D, D(φ), R_G, R_{−a}, Bulirsch cel, el1, el2, el3; complex K, E, Π, F, E(φ), R_C, R_F, R_D, R_J, R_G ([elliptic_integrals](elliptic_integrals.md)) | — |
-| 20 Theta | θ₁–θ₄ | θ_j derivatives, complex argument, Neville (BL-005e) |
+| 20 Theta | θ₁–θ₄, real, and with derivatives for complex z and q or τ; Neville's θ_s, θ_c, θ_d, θ_n ([theta_functions](theta_functions.md)) | — |
 | 21 Multidim. theta | Riemann θ(**z**\|**Ω**) with characteristics, and its scaled form, up to g = 6 ([riemann_theta](riemann_theta.md)) | Ω too thin for 200000 lattice points; g = 5, 6 not checked |
 | 22 Jacobian elliptic | sn, cn, dn and the nine subsidiary functions, real, and complex argument and modulus; am (real), ℰ, Z ([elliptic_functions](elliptic_functions.md)) | am of a complex argument |
 | 23 Weierstrass, modular | ℘, ℘′, ζ, σ, real, and complex for any lattice; lattice, roots and invariants ([elliptic_functions](elliptic_functions.md)); λ(τ), J(τ), η(τ) ([modular_functions](modular_functions.md)) | — |

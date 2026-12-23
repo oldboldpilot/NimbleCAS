@@ -3926,6 +3926,18 @@ target_link_libraries(riemann_theta_tests PRIVATE nimblecas_riemann_theta nimble
 add_test(NAME riemann_theta_tests COMMAND riemann_theta_tests)
 nimblecas_add_fuzz(riemann_theta nimblecas_theta_functions)
 
+# ---- nimblecas.hypergeometric_functions : Kummer, Tricomi, Gauss and pFq with complex parameters (DLMF 13, 15, 16) ----
+add_library(nimblecas_hypergeometric_functions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_hypergeometric_functions PUBLIC
+  FILE_SET CXX_MODULES FILES src/hypergeometric_functions/hypergeometric_functions.cppm)
+target_sources(nimblecas_hypergeometric_functions PRIVATE src/hypergeometric_functions/hypergeometric_functions.cpp)
+target_link_libraries(nimblecas_hypergeometric_functions
+  PUBLIC nimblecas_core nimblecas_widefloat std_module)
+add_executable(hypergeometric_functions_tests tests/hypergeometric_functions_tests.cpp)
+target_link_libraries(hypergeometric_functions_tests PRIVATE nimblecas_hypergeometric_functions nimblecas_testing std_module)
+add_test(NAME hypergeometric_functions_tests COMMAND hypergeometric_functions_tests)
+nimblecas_add_fuzz(hypergeometric_functions nimblecas_widefloat)
+
 # ---- nimblecas.quantum_states : density matrices, channels, entanglement, open systems ----
 add_library(nimblecas_quantum_states ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum_states PUBLIC

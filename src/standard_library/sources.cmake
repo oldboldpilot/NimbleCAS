@@ -73,6 +73,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_graph.cpp
   src/standard_library/bind_graph_algorithms.cpp
   src/standard_library/bind_homotopy.cpp
+  src/standard_library/bind_hypergeometric_functions.cpp
   src/standard_library/bind_hyptest.cpp
   src/standard_library/bind_implicit.cpp
   src/standard_library/bind_integers.cpp
@@ -269,6 +270,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_graph
   nimblecas_graph_algorithms
   nimblecas_homotopy
+  nimblecas_hypergeometric_functions
   nimblecas_hyptest
   nimblecas_implicit
   nimblecas_integers
