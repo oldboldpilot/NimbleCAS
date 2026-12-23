@@ -440,4 +440,29 @@ private:
 // empty at once. A step is a search that takes exponential time in n: overflow above 16.
 [[nodiscard]] auto langford_pairings(std::size_t n) -> Result<Sequence<LangfordCursor>>;
 
+// ---- Topological orders ------------------------------------------------------------------------
+
+class TopologicalOrderCursor {
+public:
+    using Object = Tuple;
+    [[nodiscard]] auto current() const -> const Object& { return order_; }
+    auto advance() -> bool;
+
+private:
+    friend struct Maker;
+    TopologicalOrderCursor(std::size_t n, std::span<const std::pair<std::size_t, std::size_t>> relations);
+    auto take(std::size_t item) -> void;
+    auto fill() -> void;  // on to the end with the least item that can come
+
+    std::vector<Tuple> after_;
+    Tuple waits_for_;           // for each item, how many of those before it are missing
+    std::set<std::size_t> ready_;
+    Tuple order_;
+};
+// Every order of 0, ..., n-1 in which a comes before b for each relation (a, b), lexicographically;
+// none if the relations have a cycle. domain_error for an item that is not below n; overflow for
+// more than kMostEntries items or relations.
+[[nodiscard]] auto topological_orders(std::size_t n, std::span<const std::pair<std::size_t, std::size_t>> relations)
+    -> Result<Sequence<TopologicalOrderCursor>>;
+
 }  // namespace nimblecas::generation

@@ -20,6 +20,16 @@ import nimblecas.processes;  // also imports nimblecas.distributions and nimblec
 Depends on [`distributions`](distributions.md), [`random_variables`](random_variables.md),
 [`quadrature`](quadrature.md), [`special`](special.md) and [`rng`](rng.md).
 
+## Types
+
+| Name | Meaning |
+|---|---|
+| `CovarianceFunction` | A function of two times giving the covariance. |
+| `GaussianPrediction` | `mean` and `variance` of a Gaussian process at one time. |
+| `QueueMeasures` | `utilisation`, `number`, `number_waiting`, `time`, `waiting_time` and `loss` in equilibrium. |
+| `SumMoments` | `mean` and `variance` of a random sum. |
+| `LevyProcess` | A process with stationary independent increments, given by its exponent. Built by the static members listed below. |
+
 ## Counting processes
 
 | Name | Members and meaning |
@@ -103,8 +113,8 @@ family->extinction_probability();             // 1/2
 
 ## Tests
 
-`tests/processes_tests.cpp` compares with values that mpmath computed from defining integrals, matrix
-exponentials and enumerations, and compares simulated paths under fixed seeds with the exact laws
-within 5 standard errors. `tests/fuzz/processes_fuzz.cpp` checks Chapman-Kolmogorov, balance
+`tests/processes_tests.cpp` compares results with reference values from the defining integrals,
+matrix exponentials and enumerations, and compares simulated paths under fixed seeds with the exact
+laws within 5 standard errors. `tests/fuzz/processes_fuzz.cpp` checks Chapman-Kolmogorov, balance
 equations, harmonic functions, reflection, Wald's identities, Little's law and the relations between
 the processes.

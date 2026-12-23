@@ -281,6 +281,9 @@ auto decode_csp(std::span<const std::byte> bytes) -> Result<WireCsp> {
         }
         w.constraints.push_back(std::move(c));
     }
+    if (off != bytes.size()) {
+        return make_error<WireCsp>(MathError::syntax_error);
+    }
     // A problem that arrives malformed is a syntax fault on the wire, not a silently-accepted
     // one: every shard would otherwise rediscover the same fault independently.
     if (const auto ok = nimblecas::validate(w); !ok.has_value()) {
@@ -315,7 +318,8 @@ auto decode_solution(std::span<const std::byte> bytes)
         return make_error<Ret>(MathError::syntax_error);
     }
     if (*engaged == 0) {
-        return Ret{std::nullopt};
+        return off == bytes.size() ? Result<Ret>{std::nullopt}
+                                   : make_error<Ret>(MathError::syntax_error);
     }
     const auto n = take_u64(bytes, off);
     if (!n.has_value() || !count_is_sane(*n, bytes.size() - off, 8)) {
@@ -329,6 +333,9 @@ auto decode_solution(std::span<const std::byte> bytes)
             return make_error<Ret>(MathError::syntax_error);
         }
         vals.push_back(*v);
+    }
+    if (off != bytes.size()) {
+        return make_error<Ret>(MathError::syntax_error);
     }
     return Ret{std::move(vals)};
 }
@@ -368,7 +375,7 @@ namespace {
     }
     std::size_t off = 0;
     const auto limit = take_u64(args[1], off);
-    if (!limit.has_value()) {
+    if (!limit.has_value() || off != args[1].size()) {
         return make_error<Payload>(MathError::syntax_error);
     }
     auto c = nimblecas::as_csp(*w);
@@ -396,7 +403,7 @@ namespace {
     }
     const auto n = take_u64(bytes, off);
     const auto capped = take_u64(bytes, off);
-    if (!n.has_value() || !capped.has_value() || *capped > 1) {
+    if (!n.has_value() || !capped.has_value() || *capped > 1 || off != bytes.size()) {
         return make_error<CountResult>(MathError::syntax_error);
     }
     return CountResult{.count = *n, .exact = *capped == 0};

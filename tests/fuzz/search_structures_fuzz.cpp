@@ -517,6 +517,22 @@ auto fibonacci_degrees(const std::vector<i64>& order) -> fuzz::Verdict {
 
 // ---- Arguments of any size -----------------------------------------------------------------------
 
+// Keys that agree in many bits, or in few.
+auto digital(const Program& program, i64 shift) -> fuzz::Verdict {
+    DigitalSearchTree tree;
+    std::set<std::uint64_t> model;
+    for (const i64 step : program) {
+        const std::uint64_t key = std::rotr(static_cast<std::uint64_t>(step / 3), static_cast<int>(shift));
+        const bool insert = step % 3 != 0;
+        if ((insert ? tree.insert(key) : tree.erase(key)) != (insert ? model.insert(key).second : model.erase(key) == 1)) {
+            return "a step reports the wrong thing";
+        }
+        if (!tree.valid() || tree.size() != model.size() || tree.contains(key) != insert || tree.contains(~key) != model.contains(~key) || tree.probes(key) > std::min<std::size_t>(65, model.size() + 1)) {
+            return "an invariant is broken";
+        }
+    }
+    return holds(std::ranges::equal(tree.elements(), model), "elements");
+}
 auto any_size(std::uint64_t a, std::uint64_t b, i64 change) -> fuzz::Verdict {
     const auto n = static_cast<std::size_t>(a);
     const auto k = static_cast<std::size_t>(b);
@@ -630,6 +646,8 @@ auto main() -> int {
         .law("ChainedHashSet", sets([] { return ChainedHashSet<i64>{}; }, false,
                                     [](auto& t, const auto&, i64) { return holds(t.longest_chain() <= t.size(), "chain"); }), program)
         .law("LinearProbingSet", sets([] { return LinearProbingSet<i64>{}; }, false, [](auto& t, const auto& m, i64 k) { return probe_extra(t, m, k); }), program)
+        .law("CoalescedHashSet", sets([] { return CoalescedHashSet<i64>{}; }, false, [](auto& t, const auto& m, i64 k) { return probe_extra(t, m, k); }), program)
+        .law("DigitalSearchTree", digital, fuzz::vectors_of(fuzz::integers(0, 200), 0, 60), fuzz::integers(0, 63))
         .law("DoubleHashingSet", sets([] { return DoubleHashingSet<i64>{}; }, false, [](auto& t, const auto& m, i64 k) { return probe_extra(t, m, k); }), program)
         .law("RobinHoodSet", sets([] { return RobinHoodSet<i64>{}; }, false, [](auto& t, const auto& m, i64 k) { return probe_extra(t, m, k); }), program)
         .law("CuckooSet", sets([] { return CuckooSet<i64>{}; }, false,

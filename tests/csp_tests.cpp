@@ -124,6 +124,19 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.csp")
+        .test("repeated_values_are_refused_and_a_spent_budget_is_not_an_absence",
+              [](TestContext& t) {
+                  const Csp twice{{{1, 1}}, {}, {}};
+                  t.expect(solution_count(twice, 0) == std::unexpected(MathError::domain_error),
+                           "a repeated value");
+                  const Csp free{{{0, 1, 2}, {0, 1, 2}}, {}, {}};
+                  t.expect(solution_count(free, 0, 5) ==
+                               std::unexpected(MathError::not_converged),
+                           "nine solutions, five nodes");
+                  t.expect(backtracking_search(free, 1) ==
+                               std::unexpected(MathError::not_converged),
+                           "one node");
+              })
         .test("ac3_reaches_the_fixpoint_of_a_self_constraint",
               [](TestContext& t) {
                   // v needs some w with w = v - 1: 0 goes, then 1, then every value.

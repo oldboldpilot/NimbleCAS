@@ -18,6 +18,9 @@ export namespace nimblecas::arithmetic {
 
 // Karatsuba's method: O(n^1.585).
 [[nodiscard]] auto karatsuba_multiply(const BigInt& a, const BigInt& b) -> BigInt;
+// The three-way method of Toom and Cook: O(n^1.465), with values at 0, 1, -1, 2 and infinity. In
+// measurements one of the other two was faster at every size, so fast_multiply does not use it.
+[[nodiscard]] auto toom_multiply(const BigInt& a, const BigInt& b) -> BigInt;
 // Number-theoretic transforms modulo three primes and the Chinese remainder theorem: O(n lg n).
 // Factors with more than 2^22 words together are handed to Karatsuba's method.
 [[nodiscard]] auto transform_multiply(const BigInt& a, const BigInt& b) -> BigInt;
@@ -28,6 +31,15 @@ export namespace nimblecas::arithmetic {
 [[nodiscard]] auto newton_divmod(const BigInt& a, const BigInt& b) -> Result<std::pair<BigInt, BigInt>>;
 // The same by the method that is faster for the size.
 [[nodiscard]] auto fast_divmod(const BigInt& a, const BigInt& b) -> Result<std::pair<BigInt, BigInt>>;
+
+// ---- Greatest common divisors (4.5.2) --------------------------------------------------------------
+// Never negative; that of 0 and 0 is 0. They give what BigInt::gcd gives.
+
+// Shifts and differences only.
+[[nodiscard]] auto binary_gcd(const BigInt& a, const BigInt& b) -> BigInt;
+// Euclid's algorithm, run on the leading 62 bits as long as they decide the quotients; the long
+// numbers then make all these steps at once.
+[[nodiscard]] auto lehmer_gcd(const BigInt& a, const BigInt& b) -> BigInt;
 
 // ---- Radix conversion (4.4) ----------------------------------------------------------------------
 
@@ -108,6 +120,10 @@ using AdditionChain = std::vector<std::uint64_t>;
 // With groups of up to `bits` bits that begin and end with a one, 1 <= bits <= 8. The odd powers up
 // to the greatest one that is used come first.
 [[nodiscard]] auto windowed_chain(std::uint64_t n, unsigned bits) -> Result<AdditionChain>;
+// The path to n in the power tree, which grows level by level: below the node with the path a, b,
+// ..., m come m + a, m + b, ..., 2m, those left out that are in the tree already. Shortest for most
+// small n; the first exception is 77. overflow for n above 2^22.
+[[nodiscard]] auto power_tree_chain(std::uint64_t n) -> Result<AdditionChain>;
 // A shortest chain, by iterative deepening over all chains. Exponential time: quick for n below some
 // hundreds. not_converged after `budget` partial chains.
 [[nodiscard]] auto optimal_chain(std::uint64_t n, std::size_t budget = 20000000) -> Result<AdditionChain>;
