@@ -427,6 +427,59 @@ target_link_libraries(nimblecas_gamma_matrices
   PUBLIC nimblecas_clifford_algebra nimblecas_hypercomplex nimblecas_cmatrix nimblecas_complex nimblecas_bigrational nimblecas_core std_module
   PRIVATE nimblecas_hypercomplex_products nimblecas_bigint nimblecas_ratpoly nimblecas_symbolic)
 
+# ---- nimblecas.clifford_blades : blades as subspaces: factors, join, meet, projection ----
+add_library(nimblecas_clifford_blades ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_clifford_blades PUBLIC
+  FILE_SET CXX_MODULES FILES src/clifford_blades/clifford_blades.cppm)
+target_sources(nimblecas_clifford_blades PRIVATE src/clifford_blades/clifford_blades.cpp)
+target_link_libraries(nimblecas_clifford_blades
+  PUBLIC nimblecas_clifford_algebra nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_bigmatrix nimblecas_normal_forms nimblecas_rational_null_space)
+
+# ---- nimblecas.clifford_versors : versors, rotors and motors: matrices, exponentials, logarithms, interpolation ----
+add_library(nimblecas_clifford_versors ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_clifford_versors PUBLIC
+  FILE_SET CXX_MODULES FILES src/clifford_versors/clifford_versors.cppm)
+target_sources(nimblecas_clifford_versors PRIVATE src/clifford_versors/versors.cpp src/clifford_versors/motions.cpp)
+target_link_libraries(nimblecas_clifford_versors
+  PUBLIC nimblecas_clifford_algebra nimblecas_quaternion nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_bigmatrix nimblecas_normal_forms nimblecas_numeigen nimblecas_statbase)
+
+# ---- nimblecas.projective_algebra : projective geometric algebra of space: planes, lines, points, motors ----
+add_library(nimblecas_projective_algebra ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_projective_algebra PUBLIC
+  FILE_SET CXX_MODULES FILES src/projective_algebra/projective_algebra.cppm)
+target_sources(nimblecas_projective_algebra PRIVATE src/projective_algebra/projective_algebra.cpp)
+target_link_libraries(nimblecas_projective_algebra
+  PUBLIC nimblecas_clifford_algebra nimblecas_quaternion nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_clifford_versors)
+
+# ---- nimblecas.conformal_algebra : conformal geometric algebra of space: spheres, circles, point pairs ----
+add_library(nimblecas_conformal_algebra ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_conformal_algebra PUBLIC
+  FILE_SET CXX_MODULES FILES src/conformal_algebra/conformal_algebra.cppm)
+target_sources(nimblecas_conformal_algebra PRIVATE src/conformal_algebra/conformal_algebra.cpp)
+target_link_libraries(nimblecas_conformal_algebra
+  PUBLIC nimblecas_clifford_algebra nimblecas_quaternion nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_clifford_blades nimblecas_clifford_versors nimblecas_projective_algebra)
+
+# ---- nimblecas.clifford_calculus : vector derivative, monogenic functions, forms with a constant metric, Grassmann variables ----
+add_library(nimblecas_clifford_calculus ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_clifford_calculus PUBLIC
+  FILE_SET CXX_MODULES FILES src/clifford_calculus/clifford_calculus.cppm)
+target_sources(nimblecas_clifford_calculus PRIVATE src/clifford_calculus/clifford_calculus.cpp)
+target_link_libraries(nimblecas_clifford_calculus
+  PUBLIC nimblecas_clifford_algebra nimblecas_bigrational nimblecas_forms nimblecas_symbolic nimblecas_tensor_algebra nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_bigmatrix nimblecas_diff nimblecas_integers)
+
+# ---- nimblecas.weyl_algebra : differential operators with polynomial coefficients ----
+add_library(nimblecas_weyl_algebra ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_weyl_algebra PUBLIC
+  FILE_SET CXX_MODULES FILES src/weyl_algebra/weyl_algebra.cppm)
+target_sources(nimblecas_weyl_algebra PRIVATE src/weyl_algebra/weyl_algebra.cpp)
+target_link_libraries(nimblecas_weyl_algebra
+  PUBLIC nimblecas_bigrational nimblecas_core std_module)
+
 # ---- nimblecas.quantum : exact non-commutative operator algebra (§7.15) ----
 add_library(nimblecas_quantum ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum PUBLIC
@@ -3715,6 +3768,42 @@ target_link_libraries(cayley_dickson_tests
           nimblecas_core nimblecas_testing std_module)
 add_test(NAME cayley_dickson_tests COMMAND cayley_dickson_tests)
 
+add_executable(weyl_algebra_tests tests/weyl_algebra_tests.cpp)
+target_link_libraries(weyl_algebra_tests
+  PRIVATE nimblecas_weyl_algebra nimblecas_bigrational nimblecas_bigint
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME weyl_algebra_tests COMMAND weyl_algebra_tests)
+
+add_executable(clifford_calculus_tests tests/clifford_calculus_tests.cpp)
+target_link_libraries(clifford_calculus_tests
+  PRIVATE nimblecas_clifford_calculus nimblecas_clifford_algebra nimblecas_bigrational nimblecas_bigint nimblecas_forms nimblecas_symbolic nimblecas_tensor_algebra
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME clifford_calculus_tests COMMAND clifford_calculus_tests)
+
+add_executable(conformal_algebra_tests tests/conformal_algebra_tests.cpp)
+target_link_libraries(conformal_algebra_tests
+  PRIVATE nimblecas_conformal_algebra nimblecas_clifford_algebra nimblecas_clifford_versors nimblecas_projective_algebra nimblecas_bigrational nimblecas_bigint
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME conformal_algebra_tests COMMAND conformal_algebra_tests)
+
+add_executable(projective_algebra_tests tests/projective_algebra_tests.cpp)
+target_link_libraries(projective_algebra_tests
+  PRIVATE nimblecas_projective_algebra nimblecas_clifford_algebra nimblecas_clifford_versors nimblecas_quaternion nimblecas_bigrational nimblecas_bigint
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME projective_algebra_tests COMMAND projective_algebra_tests)
+
+add_executable(clifford_versors_tests tests/clifford_versors_tests.cpp)
+target_link_libraries(clifford_versors_tests
+  PRIVATE nimblecas_clifford_versors nimblecas_clifford_algebra nimblecas_quaternion nimblecas_bigrational nimblecas_bigint
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME clifford_versors_tests COMMAND clifford_versors_tests)
+
+add_executable(clifford_blades_tests tests/clifford_blades_tests.cpp)
+target_link_libraries(clifford_blades_tests
+  PRIVATE nimblecas_clifford_blades nimblecas_clifford_algebra nimblecas_bigrational nimblecas_bigint
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME clifford_blades_tests COMMAND clifford_blades_tests)
+
 add_executable(gamma_matrices_tests tests/gamma_matrices_tests.cpp)
 target_link_libraries(gamma_matrices_tests
   PRIVATE nimblecas_gamma_matrices nimblecas_clifford_algebra nimblecas_hypercomplex nimblecas_cmatrix nimblecas_complex nimblecas_ratpoly nimblecas_symbolic nimblecas_bigrational nimblecas_bigint
@@ -6053,6 +6142,12 @@ nimblecas_add_fuzz(hypercomplex_integers nimblecas_cayley_dickson nimblecas_bigm
 nimblecas_add_fuzz(clifford_algebra nimblecas_fuzz_exact nimblecas_hypercomplex nimblecas_ratpoly nimblecas_bigrational nimblecas_bigint nimblecas_symbolic)
 nimblecas_add_fuzz(clifford_structure nimblecas_clifford_algebra nimblecas_hypercomplex nimblecas_quaternion nimblecas_bigrational nimblecas_bigint)
 nimblecas_add_fuzz(gamma_matrices nimblecas_clifford_algebra nimblecas_hypercomplex nimblecas_cmatrix nimblecas_complex nimblecas_ratpoly nimblecas_bigrational nimblecas_bigint)
+nimblecas_add_fuzz(clifford_blades nimblecas_clifford_algebra nimblecas_bigrational nimblecas_bigint)
+nimblecas_add_fuzz(clifford_versors nimblecas_clifford_algebra nimblecas_quaternion nimblecas_bigrational nimblecas_bigint)
+nimblecas_add_fuzz(projective_algebra nimblecas_clifford_algebra nimblecas_clifford_versors nimblecas_plane_geometry nimblecas_quaternion nimblecas_root_sums nimblecas_space_geometry nimblecas_space_maps nimblecas_bigrational nimblecas_bigint)
+nimblecas_add_fuzz(conformal_algebra nimblecas_clifford_algebra nimblecas_clifford_versors nimblecas_projective_algebra nimblecas_root_sums nimblecas_space_geometry nimblecas_bigrational nimblecas_bigint)
+nimblecas_add_fuzz(clifford_calculus nimblecas_clifford_algebra nimblecas_bigrational nimblecas_bigint nimblecas_bigmatrix nimblecas_forms nimblecas_normal_forms nimblecas_symbolic nimblecas_tensor_algebra)
+nimblecas_add_fuzz(weyl_algebra nimblecas_bigrational nimblecas_bigint)
 nimblecas_add_fuzz(cayley_dickson nimblecas_fuzz_exact nimblecas_quaternion nimblecas_ratpoly nimblecas_bigrational nimblecas_bigint nimblecas_symbolic)
 nimblecas_add_fuzz(diffgeom nimblecas_tensor_algebra nimblecas_tensor nimblecas_diff
                    nimblecas_evalnum nimblecas_quadrature nimblecas_symbolic)
