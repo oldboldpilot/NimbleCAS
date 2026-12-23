@@ -109,34 +109,9 @@ arithmetic, not the overflow-checked `int64`/`Rational` exact core.
 
 ## Worked examples
 
-The block below is copied from the `line_coordinate_mapping_is_exact` test in `tests/svgplot_tests.cpp`, with the helper `tiny` from the same file. The test expects the polyline `points` attribute to be `10.000,90.000 50.000,10.000 90.000,90.000`.
-
 The next block shows the other entry points and the error paths. Its `import` lines are left out, because the page starts with them.
 
 ```cpp
-[[nodiscard]] auto tiny() -> PlotOptions {
-    PlotOptions o;
-    o.width = 100;
-    o.height = 100;
-    o.margin = 10;
-    return o;
-}
-
-        .test("line_coordinate_mapping_is_exact",
-              [](TestContext& t) {
-                  // xs={0,1,2}, ys={0,1,0}: xmin=0,xmax=2,ymin=0,ymax=1.
-                  //   x=0 -> px=10, x=1 -> px=50, x=2 -> px=90.
-                  //   y=0 -> py=90 (bottom, flipped), y=1 -> py=10 (top).
-                  std::vector<double> xs{0.0, 1.0, 2.0};
-                  std::vector<double> ys{0.0, 1.0, 0.0};
-                  auto r = plot_line(xs, ys, tiny());
-                  t.expect(r.has_value(), "plot_line succeeds on valid tiny series");
-                  const std::string& s = r.value();
-                  t.expect(has(s, "points=\"10.000,90.000 50.000,10.000 90.000,90.000\""),
-                           "polyline points carry the exact hand-computed pixels");
-              })
-```
-
 ```cpp
 // A tiny 100x100 canvas with a 10px margin: x in [0,2], y in [0,1] land on
 // integer pixel gridlines, so the mapping is exact and assertable.

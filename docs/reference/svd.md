@@ -132,58 +132,51 @@ path: it yields an empty decomposition.
 
 ## Worked examples
 
-Running the `svd_two_by_two_matches_hand_eigenvalues` test in `tests/svd_tests.cpp` on `[[3,0],[4,5]]` checks that the singular values are `3·√5` and `√5`, and that the exact squares are `45` and `5`; the helpers at the top of that file are used as written.
-
 ```cpp
-        .test("svd_two_by_two_matches_hand_eigenvalues",
-              [](TestContext& t) {
-                  // [[3,0],[4,5]]: A^T*A = [[25,20],[20,25]], eigenvalues 45 and 5, so
-                  // sigma = (3*sqrt5, sqrt5) and sigma1*sigma2 = 15 = |det A|.
-                  const auto a = mat({{ri(3), ri(0)}, {ri(4), ri(5)}});
-                  const auto ad = to_doubles(a);
-                  const auto d = svd(ad, 2, 2).value();
-                  const double s1 = 3.0 * std::sqrt(5.0);
-                  const double s2 = std::sqrt(5.0);
-                  t.expect(std::abs(d.singular_values[0] - s1) < 1e-6, "sigma1 = 3*sqrt(5)");
-                  t.expect(std::abs(d.singular_values[1] - s2) < 1e-6, "sigma2 = sqrt(5)");
-                  t.expect(std::abs(d.singular_values[0] * d.singular_values[1] - 15.0) < 1e-6,
-                           "sigma1*sigma2 = |det A| = 15");
-                  t.expect(sigma_descending_nonneg(d.singular_values), "sigma descending & >= 0");
-                  const double nrm = frob_norm(ad);
-                  t.expect(svd_residual(d, ad).value() <= 1e-10 * nrm, "residual small");
-                  t.expect(orthonormality_defect(d.u, d.rows, 2).value() <= 1e-10,
-                           "U orthonormal");
-                  t.expect(orthonormality_defect(d.v, d.cols, 2).value() <= 1e-10,
-                           "V orthonormal");
-                  t.expect(sign_convention_holds(d.u, d.rows, 2), "sign convention holds");
+import std;
+import nimblecas.core;
+import nimblecas.ratpoly;
+import nimblecas.matrix;
+import nimblecas.qrschur;   // orthonormality_defect
+import nimblecas.svd;
+using namespace nimblecas;
 
-                  // exact_singular_value_squares offers NO exact sigma, only sigma^2.
-                  const auto sq = exact_singular_value_squares(a).value();
-                  t.expect(sq.size() == 2, "two exact sigma^2 values");
-                  t.expect(sq[0].first == ri(45) && sq[0].second == 1,
-                           "sigma^2 = 45 (mult 1), first (descending)");
-                  t.expect(sq[1].first == ri(5) && sq[1].second == 1,
-                           "sigma^2 = 5 (mult 1), second");
-              })
-```
+auto ri = [](std::int64_t v) { return Rational::from_int(v); };
+auto mat = [](std::vector<std::vector<Rational>> r) {
+    return Matrix::from_rows(std::move(r)).value();
+};
 
-Three further calls from the earlier example are restored here, on `A = [[3,0],[4,5]]` and on `diag(3,-2,0)`. The zero-singular-value and error cases are also checked by `svd_diagonal_zero_singular_value_and_sign_flip` and `svd_polar_error_cases_and_empty` in `tests/svd_tests.cpp`.
-
-```cpp
-// Polar decomposition of A: U orthogonal, P symmetric PSD, P^2 == A^T*A.
+// [[3,0],[4,5]]: A^T*A = [[25,20],[20,25]], exact eigenvalues 45 and 5.
+// => sigma = (3*sqrt(5), sqrt(5)), and sigma1*sigma2 = 15 = |det A|.
+const auto A = mat({{ri(3), ri(0)}, {ri(4), ri(5)}});
 const std::vector<double> ad{3.0, 0.0, 4.0, 5.0};
+
+// NUMERIC thin SVD: sigma matches the hand-derived irrational values to ~1e-6.
+const auto d = svd(ad, 2, 2).value();
+d.singular_values[0];  // ~ 3*sqrt(5) ~ 6.708...
+d.singular_values[1];  // ~ sqrt(5)   ~ 2.236...
+svd_residual(d, ad).value();                        // ~ 1e-13 (‖U*diag(sigma)*V^T - A‖_F)
+orthonormality_defect(d.u, d.rows, 2).value();       // ~ 1e-15 (U orthonormal)
+
+// EXACT companion: sigma^2 (never sigma itself) is exactly representable over Q.
+const auto sq = exact_singular_value_squares(A).value();
+sq[0].first == ri(45) && sq[0].second == 1;   // sigma^2 = 45 (mult 1) — first, descending
+sq[1].first == ri(5)  && sq[1].second == 1;   // sigma^2 = 5  (mult 1) — second
+// exact_singular_value_squares offers NO exact sigma, only sigma^2.
+
+// NUMERIC polar decomposition of the same A: U orthogonal, P symmetric PSD, P^2 == A^T*A.
 const auto pd = polar(ad, 2).value();
 polar_residual(pd, ad).value();   // ~1e-13 (||U*P - A||_F) (measurement conditions not stated)
 
 // A zero singular value still yields a genuine orthonormal U: diag(3,-2,0), sigma=(3,2,0).
 const std::vector<double> z{3, 0, 0, 0, -2, 0, 0, 0, 0};
 const auto dz = svd(z, 3, 3).value();
-dz.singular_values;                                // {3, 2, 0}: descending, non-negative
+dz.singular_values;  // {3, 2, 0} — descending, non-negative
 orthonormality_defect(dz.u, dz.rows, 3).value();   // ~0, even for the sigma=0 column (measurement conditions not stated)
 
 // Error cases.
-svd(std::vector<double>{1, 2, 3}, 2, 2).error();          // MathError::domain_error (size mismatch)
-polar(std::vector<double>{1, 2, 3, 4, 5, 6}, 2).error();  // MathError::domain_error (non-square)
+svd(std::vector<double>{1, 2, 3}, 2, 2).error();   // MathError::domain_error (size mismatch)
+polar(std::vector<double>{1, 2, 3, 4, 5, 6}, 2).error();  // domain_error (size mismatch)
 ```
 
 ## See also

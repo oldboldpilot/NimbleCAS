@@ -33,24 +33,29 @@ The products `above_i below_(i+1)` must not be negative for `tridiagonal_count_b
 
 ## Example
 
-Adapted from the `infinite` test in `tests/wide_tridiagonal_tests.cpp`. The test's helper `constant(n, below, diagonal, above)` fills the three vectors with one value. The block leaves out the test's other checks.
+From `tests/wide_tridiagonal_tests.cpp`: the eigenvalue a_0(1) of Mathieu's equation is -0.45513860410741354823263318752888586691651984219667. The test takes the limit of an infinite matrix with the rows of the test, and compares the result with that value to 150 bits.
 
 ```cpp
-const auto make = [](std::size_t n) {
-    auto m = constant(n, 1.0, 0.0, 1.0);
-    for (auto [i, d] : m.diagonal | std::views::enumerate) {
-        d = WideReal{4.0 * static_cast<double>(i * i)};
+import std;
+import nimblecas.core;
+import nimblecas.widefloat;
+import nimblecas.wide_tridiagonal;
+
+// The rows of the test: below 1 except below_1 = 2, diagonal 4 i^2, above 1.
+auto make = [](std::size_t n) {
+    nimblecas::WideTridiagonal m{std::vector<nimblecas::WideReal>(n, nimblecas::WideReal{1.0}),
+                                 std::vector<nimblecas::WideReal>(n, nimblecas::WideReal{0.0}),
+                                 std::vector<nimblecas::WideReal>(n, nimblecas::WideReal{1.0})};
+    for (std::size_t i = 0; i < n; ++i) {
+        m.diagonal[i] = nimblecas::WideReal{4.0 * static_cast<double>(i * i)};
     }
-    *std::ranges::next(m.below.begin()) = WideReal{2.0};
+    m.below[1] = nimblecas::WideReal{2.0};
     return m;
 };
-const auto value = [&](std::size_t index) {
-    return tridiagonal_limit(make, [index](const WideTridiagonal& m) { return tridiagonal_eigenpair(m, index); }, 8).transform([](const WideEigenpair& p) { return p.value; });
-};
-t.expect(value(0) && agree(*value(0), WideReal::parse("-0.45513860410741354823263318752888586691651984219667"), 150), "a_0(1)");
-```
+auto find = [](const nimblecas::WideTridiagonal& m) { return nimblecas::tridiagonal_eigenpair(m, 0); };
 
-The `value(0)` result is a_0(1) = -0.45513860410741354823, and the test expects it to agree with the reference value to 150 bits.
+auto a0 = nimblecas::tridiagonal_limit(make, find, 8);  // Result<WideEigenpair>; a0->value is a_0(1)
+```
 
 ## Tests
 
