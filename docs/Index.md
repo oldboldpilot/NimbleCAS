@@ -505,6 +505,7 @@ integration tests — each is run and its rendered LaTeX asserted verbatim by a 
 | Document | What it covers |
 | :--- | :--- |
 | [Sanitizers & memory-safety](testing/sanitizers.md) | ASan/UBSan/LSan/TSan + valgrind status and how to run each (MemorySanitizer is not used). |
+| [Times of the tree walks](technical/tree-walk-times.md) | Simplify, differentiate and substitute on deep and wide expressions, serial and forked, with machine and build type. |
 | [Fuzz testing](testing/fuzzing.md) | `nimblecas.fuzz`: writing, generating and running fuzz tests; the coverage gate (Rule 76). |
 | [Internal test framework](reference/testing.md) | The `nimblecas.testing` runner and ctest integration. |
 
