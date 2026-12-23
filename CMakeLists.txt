@@ -2987,6 +2987,22 @@ target_link_libraries(backtracking_tests
 add_test(NAME backtracking_tests COMMAND backtracking_tests)
 nimblecas_add_fuzz(backtracking nimblecas_graph)
 
+# ---- nimblecas.metaheuristics : annealing, evolution, swarms, local search, tours ----
+add_library(nimblecas_metaheuristics ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_metaheuristics PUBLIC
+  FILE_SET CXX_MODULES FILES src/metaheuristics/metaheuristics.cppm)
+target_sources(nimblecas_metaheuristics PRIVATE
+  src/metaheuristics/candidate_search.cpp
+  src/metaheuristics/real_search.cpp
+  src/metaheuristics/tour_search.cpp)
+target_link_libraries(nimblecas_metaheuristics
+  PUBLIC nimblecas_rng nimblecas_core std_module PRIVATE nimblecas_portable_math)
+add_executable(metaheuristics_tests tests/metaheuristics_tests.cpp)
+target_link_libraries(metaheuristics_tests
+  PRIVATE nimblecas_metaheuristics nimblecas_rng nimblecas_core nimblecas_testing std_module)
+add_test(NAME metaheuristics_tests COMMAND metaheuristics_tests)
+nimblecas_add_fuzz(metaheuristics nimblecas_rng)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
