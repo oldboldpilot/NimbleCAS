@@ -872,8 +872,9 @@ auto momentum() -> Op {
 
 auto canonical_xp_commutator() -> Result<Op> {
     // [X,P] = 2iI, so the physical [x,p] = (1/2)[X,P] = iI (exact: only the rational 1/2 enters).
-    const Complex half = Complex::from_real(Rational::make(1, 2).value());
-    return normal_order(scale(half, commutator(position(), momentum())));
+    return Rational::make(1, 2).and_then([](const Rational& half) {
+        return normal_order(scale(Complex::from_real(half), commutator(position(), momentum())));
+    });
 }
 
 auto expectation(const Op& state_ket, const Op& op) -> Op {
