@@ -3545,6 +3545,18 @@ target_link_libraries(q_polynomials_tests PRIVATE nimblecas_q_polynomials nimble
 add_test(NAME q_polynomials_tests COMMAND q_polynomials_tests)
 nimblecas_add_fuzz(q_polynomials nimblecas_ratpoly nimblecas_bigcombinatorics nimblecas_fuzz_exact)
 
+# ---- nimblecas.hypergeometric_functions : Kummer, Tricomi, Gauss and pFq with complex parameters (DLMF 13, 15, 16) ----
+add_library(nimblecas_hypergeometric_functions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_hypergeometric_functions PUBLIC
+  FILE_SET CXX_MODULES FILES src/hypergeometric_functions/hypergeometric_functions.cppm)
+target_sources(nimblecas_hypergeometric_functions PRIVATE src/hypergeometric_functions/hypergeometric_functions.cpp)
+target_link_libraries(nimblecas_hypergeometric_functions
+  PUBLIC nimblecas_core nimblecas_widefloat std_module)
+add_executable(hypergeometric_functions_tests tests/hypergeometric_functions_tests.cpp)
+target_link_libraries(hypergeometric_functions_tests PRIVATE nimblecas_hypergeometric_functions nimblecas_testing std_module)
+add_test(NAME hypergeometric_functions_tests COMMAND hypergeometric_functions_tests)
+nimblecas_add_fuzz(hypergeometric_functions nimblecas_widefloat)
+
 # ---- nimblecas.incomplete_gamma : incomplete gamma and beta functions, exponential, sine and cosine integrals (DLMF 6, 8) ----
 add_library(nimblecas_incomplete_gamma ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_incomplete_gamma PUBLIC
