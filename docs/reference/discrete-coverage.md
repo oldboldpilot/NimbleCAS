@@ -71,11 +71,9 @@ Knuth's books see [taocp-coverage.md](taocp-coverage.md).
 
 | Chapter | Functions | Missing |
 | :--- | :--- | :--- |
-| 24 Bernoulli and Euler numbers | `bernoulli_polynomials`: `bernoulli_number`; `bigcombinatorics`: `euler_number`; `umbral`: `bernoulli_sequence`, `euler_sequence` | Generalised Bernoulli numbers |
-| 26 Combinatorial analysis | `bigcombinatorics`: `binomial`, `stirling_second`, `eulerian_number`; `combinatorial_generation`: `partitions`; `tableaux`: `count_standard` | Plane partitions, restricted partitions, lattice paths |
+| 24 Bernoulli and Euler numbers | `bernoulli_polynomials`: `bernoulli_number`, `bernoulli_polynomial`, `euler_polynomial`, `generalized_bernoulli_polynomial`, `character_bernoulli_number`, `genocchi_number`, `tangent_number`; `bigcombinatorics`: `euler_number`; `umbral`: `bernoulli_sequence`, `euler_sequence` | |
+| 26 Combinatorial analysis | `bigcombinatorics`: `binomial`, `stirling_second`, `eulerian_number`; `combinatorial_generation`: `partitions`; `tableaux`: `count_standard`; `partition_functions`: `restricted_partitions`, `partitions_in_box`, `plane_partitions`, `delannoy_number`, `motzkin_number`, `narayana_number`, `schroeder_number` | |
 | 27 Functions of number theory | `integers`: `totient`, `divisor_sigma`, `ramanujan_sum`, `prime_count`; `diophantine`: `gauss_sum`, `dirichlet_character` | |
-
-The exact number families of these chapters get a module of their own.
 
 ## See also
 

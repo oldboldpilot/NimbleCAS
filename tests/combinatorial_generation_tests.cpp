@@ -157,5 +157,13 @@ auto main() -> int {
                   t.expect(refused(combination_unrank(kHuge, 1, BigInt{})) && refused(combination_unrank(1U << 21, 1, BigInt{})) && refused(combination_unrank(1U << 20, 1U << 19, BigInt{})) &&
                                refused(combination_rank(kHuge, {0})) && refused(parentheses_unrank(kHuge, BigInt{})), "ranks");
               })
+        .test("ranks of permutations",
+              [](TestContext& t) {
+                  const auto rank = [](Tuple p, std::int64_t want) { return permutation_rank(p) == BigInt::from_i64(want); };
+                  t.expect(rank({}, 0) && rank({0, 1, 2}, 0) && rank({2, 0, 1}, 4) && rank({2, 1, 0}, 5), "of three");
+                  t.expect(rank({2, 7, 8, 3, 9, 1, 5, 4, 6, 0}, 999999), "the millionth of ten digits");
+                  // With I < M < P < S, among the 34650 words with the letters of MISSISSIPPI.
+                  t.expect(rank({1, 0, 1, 2}, 3) && rank({1, 0, 3, 3, 0, 3, 3, 0, 2, 2, 0}, 13736), "equal items");
+              })
         .run();
 }
