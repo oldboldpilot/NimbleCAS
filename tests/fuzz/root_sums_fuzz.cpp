@@ -72,6 +72,9 @@ auto ring(const Numbers& a, const Numbers& b, const Numbers& c) -> fuzz::Verdict
     if (std::abs((x * y).approximate().value() - product) > 1e-13 * size) {
         return "product";
     }
+    if (x.add(y) != x + y || x.multiply(y) != x * y || x.negate() != RootSum{}.subtract(x)) {
+        return "names of the operators";
+    }
     return holds((x + y) + w == x + (y + w) && x * (y + w) == x * y + x * w && (x * y) * w == x * (y * w) && x * y == y * x && x - y == -(y - x) && x.scale(q(3, 7)) == x * RootSum::from_rational(q(3, 7)) && (x - x).is_zero(), "ring");
 }
 // The sign of a sqrt(m) + b sqrt(n), from the squares.

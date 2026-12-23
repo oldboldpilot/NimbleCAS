@@ -3760,6 +3760,20 @@ target_link_libraries(root_sums_tests
 add_test(NAME root_sums_tests COMMAND root_sums_tests)
 nimblecas_add_fuzz(root_sums nimblecas_bigint nimblecas_bigrational)
 
+# ---- nimblecas.plane_geometry : exact points, lines, circles and angles of the plane ----
+add_library(nimblecas_plane_geometry ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_plane_geometry PUBLIC
+  FILE_SET CXX_MODULES FILES src/plane_geometry/plane_geometry.cppm)
+target_sources(nimblecas_plane_geometry PRIVATE src/plane_geometry/plane_geometry.cpp)
+target_link_libraries(nimblecas_plane_geometry
+  PUBLIC nimblecas_bigrational nimblecas_root_sums nimblecas_core std_module
+  PRIVATE nimblecas_bigint)
+add_executable(plane_geometry_tests tests/plane_geometry_tests.cpp)
+target_link_libraries(plane_geometry_tests
+  PRIVATE nimblecas_plane_geometry nimblecas_bigint nimblecas_bigrational nimblecas_root_sums nimblecas_core nimblecas_testing std_module)
+add_test(NAME plane_geometry_tests COMMAND plane_geometry_tests)
+nimblecas_add_fuzz(plane_geometry nimblecas_bigint nimblecas_bigrational nimblecas_root_sums)
+
 # ---- nimblecas.cryptographic_protocols : exchange of keys, commitments, proofs of knowledge, shared secrets ----
 add_library(nimblecas_cryptographic_protocols ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_cryptographic_protocols PUBLIC
