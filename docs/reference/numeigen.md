@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/numeigen/numeigen.cppm`
+Source: `src/numeigen/numeigen.cppm`.
 
 The **numeric** companion to the exact [`eigen`](eigen.md) module. Where
 [`eigen`](eigen.md) returns only the *rational slice* of a spectrum exactly, and
@@ -18,8 +18,9 @@ top of it (ROADMAP §7.21 numeric path), which is what a numeric
 import nimblecas.numeigen;
 ```
 
-Depends on [`core`](core.md) (`Result` / `MathError`) and
-[`ratpoly`](ratpoly.md) (`RationalPoly` / `Rational`). Eigenvalues are returned
+Depends on [`core`](core.md) (`Result` / `MathError`),
+[`ratpoly`](ratpoly.md) (`RationalPoly` / `Rational`), and [`qrschur`](qrschur.md), whose
+Francis iteration this module runs. Eigenvalues are returned
 as `std::complex<double>` from `import std;`.
 
 ## Honesty boundary
@@ -74,13 +75,12 @@ Notes on the branches:
   correctly; no separate skew solver is used.
 - **General / companion** — reduce to upper Hessenberg
   by Gaussian elimination with pivoting (`elmhes`, in this module), then run the Francis
-  double-shift QR with deflation. A trailing 1×1 block gives a real
+  double-shift QR with deflation, `detail::hessenberg_qr` of [`qrschur`](qrschur.md), the same
+  iteration `real_schur` uses but without accumulating vectors. A trailing 1×1 block gives a real
   eigenvalue; a trailing 2×2 block is solved by the quadratic formula (a real
   pair when the discriminant is ≥ 0, else a complex-conjugate pair). Small
   subdiagonal entries are deflated when `|aₗ,ₗ₋₁| ≤ tol · (|aₗ₋₁,ₗ₋₁| + |aₗ,ₗ|)`,
   and Wilkinson-style exceptional shifts are injected periodically to break cycles.
-  The QR iteration is not duplicated here: it is the one shared iteration
-  `detail::hessenberg_qr` of [`qrschur`](qrschur.md), which `real_schur` also uses.
 
 **Scope.** The input is a **real** matrix (`std::span<const double>`), so for
 real entries "symmetric" is the Hermitian case and "skew-symmetric" the
@@ -105,8 +105,7 @@ the monic-normalized `p`, so its eigenvalues are the roots of `p`.
 ### Defaults
 
 `tol = 1e-12`, `max_iter = 1000`. `max_iter = 1000` is far above the ~30 sweeps a
-well-behaved block needs (measurement conditions not stated), leaving generous headroom before the honest
-non-convergence error is returned.
+well-behaved block needs (measurement conditions not stated), leaving generous headroom before the honest non-convergence error is returned.
 
 ## Error model
 
@@ -145,6 +144,25 @@ Running the `symmetric_2x2_real_spectrum` test in `tests/numeigen_tests.cpp` giv
                   t.expect(max_abs_imag(*e) == 0.0,
                            "symmetric path yields no spurious imaginary part");
               })
+```
+
+The earlier example's rotation, companion-matrix and zero-polynomial calls are restored here. Its symmetric call is the test above.
+
+```cpp
+// A general real matrix, row-major. [[0,-1],[1,0]] is a rotation: eigenvalues +i and -i.
+const std::vector<double> rot = {0, -1, 1, 0};
+const auto ev = eigenvalues_qr(rot, 2).value();
+// ev is {+i, -i} in some order (complex-conjugate pair from the 2x2 block).
+
+// Numeric polynomial roots via the companion matrix: x^3 - 2.
+// coefficients ascending: c0=-2, c1=0, c2=0, c3=1.
+auto r = [](std::int64_t v) { return Rational::from_int(v); };
+const auto p = RationalPoly::from_coeffs({r(-2), r(0), r(0), r(1)});
+const auto roots = companion_eigenvalues(p).value();  // cbrt(2) and a complex pair
+// roots.size() == 3; one root ~1.259921 with ~0 imaginary part, verified by |p(root)| ~0 (measurement conditions not stated).
+
+// The zero polynomial has an undefined root set.
+companion_eigenvalues(RationalPoly{}).error();        // MathError::domain_error
 ```
 
 ## See also

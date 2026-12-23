@@ -49,9 +49,9 @@ The discounting exponent for a cashflow at date `D` is
 `year_fraction(settlement, D, basis) * frequency` — the **uniform-period** convention. For the
 30/360 family this is identical to the street/SIA grid (each period is exactly 180 / 90 days), so
 `odd_first_price` / `odd_last_price` with a **regular** stub reproduce `finance::bond_price`
-bit-for-bit on a 30/360 basis. For `actual_actual` and `actual_365` it is instead the consistent
+bit-for-bit on a 30/360 basis. For `actual_actual_isda` and `actual_365` it is instead the consistent
 **true-yield** convention rather than a per-period street count, and diverges in the low-order
-digits — the same class of divergence `finance` already documents for `DayCount::actual_actual`.
+digits — the same class of divergence `finance` already documents for `DayCount::actual_actual_isda`.
 
 ## API
 
@@ -160,39 +160,64 @@ struct AmortizationSchedule {
 
 ## Worked examples
 
-Exact lines from the test `par bond, DV01/PV01 and effective duration match modified duration` in `tests/fixedincome_tests.cpp`:
+The example calls one or more functions from each group. The test `par bond, DV01/PV01 and effective duration match modified duration` in `tests/fixedincome_tests.cpp` checks the DV01 and PV01 claim at the end of this section.
 
 ```cpp
-                  const auto s = D(2020, 1, 1);
-                  const auto m = D(2030, 1, 1);
-                  const double c = 0.05;
-                  // Par bond: coupon == yield priced on a coupon date == 100.
-                  const auto price_r = fin::bond_price(s, m, c, c, 100.0, 2, fin::DayCount::thirty_360);
-                  t.expect(price_r.has_value(), "price has a value");
-                  if (!price_r) { return; }
-                  const auto price = *price_r;
-                  t.expect(close(price, 100.0, 1e-9), "par bond prices at 100");
-                  const auto mdur_r = fin::bond_mduration(s, m, c, c, 2, fin::DayCount::thirty_360);
-                  t.expect(mdur_r.has_value(), "mdur has a value");
-                  if (!mdur_r) { return; }
-                  const auto mdur = *mdur_r;
-                  const auto dv_r = fi::dv01(s, m, c, c, 100.0, 2, fin::DayCount::thirty_360);
-                  t.expect(dv_r.has_value(), "dv has a value");
-                  if (!dv_r) { return; }
-                  const auto dv = *dv_r;
-                  const auto pv_r = fi::pv01(s, m, c, c, 100.0, 2, fin::DayCount::thirty_360);
-                  t.expect(pv_r.has_value(), "pv has a value");
-                  if (!pv_r) { return; }
-                  const auto pv = *pv_r;
-                  // DV01/PV01 ≈ modified_duration * price * 1e-4.
-                  t.expect(close(dv, mdur * price * 1e-4, 5e-4), "DV01 ~ mdur*price*1e-4");
-                  t.expect(close(pv, mdur * price * 1e-4, 5e-4), "PV01 ~ mdur*price*1e-4");
-                  t.expect(dv > 0.0, "DV01 positive for an ordinary bond");
-                  const auto eff_r = fi::duration_from_price(s, m, c, c, 100.0, 2, fin::DayCount::thirty_360);
-                  t.expect(eff_r.has_value(), "eff has a value");
-                  if (!eff_r) { return; }
-                  const auto eff = *eff_r;
-                  t.expect(close(eff, mdur, 1e-3), "effective duration ~ modified duration");
+import std;
+import nimblecas.core;
+import nimblecas.finance;
+import nimblecas.fixedincome;
+using namespace nimblecas;
+using namespace nimblecas::fixedincome;
+
+const auto settle   = finance::Date::of(2025, 1, 15).value();
+const auto maturity = finance::Date::of(2030, 1, 15).value();
+
+// (A) Sensitivities of a 5%-coupon semiannual bond yielding 6%, per 100 face.
+dv01(settle, maturity, 0.05, 0.06, 100.0, 2, finance::DayCount::thirty_360).value();   // > 0
+pv01(settle, maturity, 0.05, 0.06, 100.0, 2, finance::DayCount::thirty_360).value();   // ≈ dv01
+duration_from_price(settle, maturity, 0.05, 0.06, 100.0, 2,
+                    finance::DayCount::thirty_360).value();                             // years
+
+// Curve-based effective and key-rate durations. The tents partition unity, so the key-rate
+// durations sum to the effective duration.
+const std::vector<double> times{1.0, 2.0, 3.0};
+const std::vector<double> flows{5.0, 5.0, 105.0};
+auto df = [](double t) { return std::exp(-0.04 * t); };   // flat 4% continuous curve
+effective_duration(times, flows, df).value();
+const std::vector<double> tenors{1.0, 3.0};
+auto krd = key_rate_durations(times, flows, df, tenors).value();   // krd[0] + krd[1] ≈ eff. dur.
+
+// (B) Dated cashflows with a prorated odd first coupon (issue precedes the first period).
+const auto issue = finance::Date::of(2025, 2, 1).value();
+auto cf = cfamounts(settle, maturity, 0.05, 2, finance::DayCount::actual_actual_isda,
+                    100.0, -1.0, issue).value();          // cf.amounts.back() includes redemption
+
+// (C) Coupon-date day counts obey coup_days_bs + coup_days_nc == coup_days (exact integers).
+const auto b = finance::DayCount::actual_actual_isda;
+auto bs = coup_days_bs(settle, maturity, 2, b).value();
+auto nc = coup_days_nc(settle, maturity, 2, b).value();
+auto dd = coup_days(settle,   maturity, 2, b).value();
+// bs + nc == dd.
+
+// (E) Maturity-paying security: yield_mat inverts price_mat. The issue date must not be after
+// settlement, so this uses its own issue date.
+const auto issue_mat = finance::Date::of(2024, 7, 15).value();
+auto pm = price_mat(settle, maturity, issue_mat, 0.05, 0.06, b).value();
+yield_mat(settle, maturity, issue_mat, 0.05, pm, b).value();  // ≈ 0.06
+
+// (F) Z-spread of a bond already repriced by its own curve is ~0.
+auto tgt = 0.0;
+for (std::size_t i = 0; i < times.size(); ++i) { tgt += flows[i] * df(times[i]); }
+z_spread(times, flows, df, tgt).value();                  // ≈ 0
+
+// (G) Nominal-rate compounding conversion round-trips.
+auto semi = annual_to_semiannual_nominal(0.10).value();
+semiannual_to_annual_nominal(semi).value();               // ≈ 0.10
+
+// (H) A fully-amortizing loan closes exactly: closing balance == 0.
+auto sched = amortizing_schedule(1000.0, 0.01, 12).value();
+sched.balance.back();                                     // == 0.0
 ```
 
 The test passes when DV01 and PV01 are each within `5e-4` of modified duration times price times `1e-4`, and DV01 is positive.

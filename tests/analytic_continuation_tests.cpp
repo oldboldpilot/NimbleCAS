@@ -1,0 +1,88 @@
+// Tests for nimblecas.analytic_continuation: values that follow from the definitions of the functions, and
+// curves whose genus is known.
+// @author Olumuyiwa Oluwasanmi
+
+import std;
+import nimblecas.core;
+import nimblecas.symbolic;
+import nimblecas.reader;
+import nimblecas.contour_integrals;
+import nimblecas.analytic_continuation;
+import nimblecas.testing;
+
+using namespace nimblecas;
+using testing::TestContext;
+using testing::TestSuite;
+
+namespace {
+
+using C = std::complex<double>;
+using Places = std::vector<std::size_t>;
+using std::numbers::pi;
+
+auto f(std::string_view text) -> Expr { return parse(text).value(); }
+auto near(C a, C b, double tolerance = 1e-12) -> bool { return std::abs(a - b) <= tolerance; }
+auto turn(C centre, double radius, double start = 0.0, double turns = 1.0) -> Contour { return Contour::arc(centre, radius, start, 2 * pi * turns).value(); }
+auto genus_of(std::string_view p) -> int {
+    return algebraic_monodromy(f(p), "z", "w").transform([](const AlgebraicMonodromy& m) { return m.genus.value_or(-2); }).value_or(-9);
+}
+
+auto paths(TestContext& t) -> void {
+    const auto ln = continue_along(f("ln(z)"), "z", turn(0.0, 2.0, 0.0, 3.0));
+    t.expect(ln && near(ln->start, std::log(2.0)) && near(ln->end, C{std::log(2.0), 6 * pi}) && ln->sheets == std::vector<int>{3}, "ln three times round 0");
+    const auto root = continue_along(f("sqrt(z)"), "z", turn(0.0, 4.0));
+    t.expect(root && near(root->end, -2.0) && root->sheets == std::vector<int>{1}, "sqrt changes its sign");
+    const auto both = continue_along(f("sqrt(z^2 - 1)"), "z", turn(0.0, 2.0));
+    t.expect(both && near(both->end, std::sqrt(3.0)), "round both points of sqrt(z^2 - 1)");
+    // Round z = 1 atanh gains -pi i, round -1 it gains pi i; atan at i likewise pi and -pi.
+    const auto atanh = continue_along(f("atanh(z)"), "z", turn(1.0, 1.0, pi));
+    t.expect(atanh && near(atanh->start, 0.0) && near(atanh->end, C{0.0, -pi}), "atanh round 1");
+    const auto asin = continue_along(f("asin(z)"), "z", turn(1.0, 1.0, pi));
+    t.expect(asin && near(asin->end, pi), "asin round 1 is pi - asin");
+    const auto power = continue_along(f("z^i"), "z", turn(0.0, 1.0));
+    t.expect(power && near(power->end, std::exp(-2 * pi)), "z^i");
+    // 1/ln z has a pole at 1 on the first sheet only.
+    t.expect(continue_along(f("1/ln(z)"), "z", turn(0.0, 1.0, pi / 2, -0.5)) == std::unexpected(MathError::domain_error), "a pole on the path");
+    const auto second = continue_along(f("1/ln(z)"), "z", turn(0.0, 1.0, 0.1, 1.5));  // passes 1 with ln = 2 pi i
+    t.expect(second && near(second->end, 1.0 / C{0.0, 0.1 + 3 * pi}), "no pole on the second sheet");
+    t.expect(continue_along(f("ln(z)"), "z", Contour::line(-1.0, 1.0).value()) == std::unexpected(MathError::domain_error) &&
+                 continue_along(f("abs(z)"), "z", turn(0.0, 1.0)) == std::unexpected(MathError::not_implemented) &&
+                 continue_along(f("2^z"), "z", turn(0.0, 1.0)) == std::unexpected(MathError::not_implemented), "refused");
+}
+
+auto cuts(TestContext& t) -> void {
+    const auto ln = cut_crossings(f("ln(z)"), "z", turn(0.0, 1.0));
+    t.expect(ln && ln->size() == 1 && near(ln->front().point, -1.0) && near(ln->front().jump, C{0.0, -2 * pi}), "ln");
+    const auto root = cut_crossings(f("sqrt(z^2 - 1)"), "z", turn(0.0, 2.0, 0.1));  // the cut [-1, 1] and the imaginary axis
+    t.expect(root && root->size() == 2 && near(root->front().point, C{0.0, 2.0}) && near(root->front().jump, C{0.0, -2 * std::sqrt(5.0)}), "sqrt(z^2 - 1)");
+    const auto none = cut_crossings(f("sqrt(z)^2 + exp(z)"), "z", turn(0.0, 1.0));
+    t.expect(none && none->empty(), "a jump that cancels");
+    const auto two = cut_crossings(f("ln(z) + ln(z - 1/2)"), "z", turn(0.0, 1.0));
+    t.expect(two && two->size() == 1 && near(two->front().jump, C{0.0, -4 * pi}), "two cuts in one place");
+}
+
+auto curves(TestContext& t) -> void {
+    t.expect(root_permutation(f("w^2 - z"), "z", "w", turn(0.0, 1.0, 0.3)) == Places{1, 0}, "a square root");
+    t.expect(root_permutation(f("w^2 - z"), "z", "w", turn(3.0, 1.0)) == Places{0, 1}, "no point inside");
+    t.expect(root_permutation(f("w^2 - z^2"), "z", "w", turn(0.0, 1.0)) == Places{0, 1}, "two lines");
+    const auto cube = continue_roots(f("w^3 - z"), "z", "w", Contour::arc(0.0, 1.0, 0.0, 2 * pi).value());
+    t.expect(cube && std::ranges::all_of(std::views::zip(cube->start, cube->end), [](const auto& p) { return near(std::get<1>(p) / std::get<0>(p), std::polar(1.0, 2 * pi / 3)); }), "a cube root turns by a third");
+    t.expect(!continue_roots(f("w^2 - z"), "z", "w", Contour::line(-1.0, 1.0).value()), "roots that meet");
+    t.expect(genus_of("w^2 - z") == 0 && genus_of("w^2 - z^3 + z") == 1 && genus_of("w^2 - z^5 + z + 1") == 2 && genus_of("w^2 - z^6 + 1") == 2, "hyperelliptic curves");
+    t.expect(genus_of("w^4 + z^4 - 1") == 3 && genus_of("w^3 + z^3 - 1") == 1, "the curves of Fermat");
+    t.expect(genus_of("w^3*z + z^3 + w") == 3, "Klein's quartic");
+    t.expect(genus_of("w^2 - z^2*(z + 1)") == 0 && genus_of("w^5 - w - z") == 0, "rational curves");
+    const auto split = algebraic_monodromy(f("w^2 - z^2"), "z", "w");
+    t.expect(split && !split->connected && !split->genus && split->branch_points.empty(), "a curve of two parts");
+    const auto quintic = algebraic_monodromy(f("w^5 - w - z"), "z", "w");
+    t.expect(quintic && quintic->branch_points.size() == 4 && quintic->connected && std::ranges::all_of(quintic->branch_points, [](const BranchLoop& l) {
+                 return near(std::pow(l.point, 4), 256.0 / 3125, 1e-10) && std::ranges::count_if(std::views::enumerate(l.permutation), [](const auto& e) { return std::cmp_not_equal(std::get<0>(e), std::get<1>(e)); }) == 2;
+             }), "four transpositions of w^5 - w = z");
+    t.expect(algebraic_monodromy(f("(w - z)^2"), "z", "w") == std::unexpected(MathError::domain_error) &&
+                 algebraic_monodromy(f("z^2 + 1"), "z", "w") == std::unexpected(MathError::domain_error) &&
+                 algebraic_monodromy(f("w^2 - sin(z)"), "z", "w") == std::unexpected(MathError::domain_error), "refused");
+}
+
+}  // namespace
+
+auto main() -> int { return TestSuite("nimblecas.analytic_continuation").test("paths", paths).test("cuts", cuts).test("curves", curves).run(); }

@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/svd/svd.cppm`
+Source: `src/svd/svd.cppm`.
 
 Numeric thin **singular value decomposition** (one-sided Jacobi) and **polar
 decomposition**, plus an exact-over-`Q` slice of the singular spectrum. Like
@@ -17,7 +17,7 @@ clearly labelled products.
 import nimblecas.svd;
 ```
 
-Depends on [`core`](core.md), [`ratpoly`](ratpoly.md) (`Rational`),
+Depends on [`core`](core.md), [`eigensolve`](eigensolve.md) (`real_jacobi_svd`, the library's one Jacobi SVD kernel), [`ratpoly`](ratpoly.md) (`Rational`),
 [`matrix`](matrix.md) (the exact rational `Matrix`, and `gram_matrix`'s
 `transpose`/`multiply`), [`eigen`](eigen.md) (`rational_eigenvalues`, the
 source of `exact_singular_value_squares`), and [`eigensolve`](eigensolve.md)
@@ -44,17 +44,29 @@ Three honest consequences enforced in code:
   a real orthonormal set — verifiable via `orthonormality_defect`
   ([`qrschur`](qrschur.md)). A singular value at or below `1e-290` times the largest
   singular value counts as zero.
-- **Determinism.** A fixed ascending pair order each sweep, a stable
-  descending sort of `sigma` (with `U`/`V` columns carried under the same
-  permutation), and a fixed sign convention (each column's largest-magnitude
-  entry, lowest index on ties, is forced non-negative — negating the paired
-  `U` **and** `V` column together) eliminate the usual sign/order
-  nondeterminism of Jacobi-family SVD.
+- **Determinism.** The shared kernel uses a fixed ascending pair order each
+  sweep and a stable descending sort of `sigma`, with `U`/`V` columns carried
+  under the same permutation. This module adds a fixed sign convention: each
+  column's largest-magnitude entry (lowest index on ties) is made non-negative,
+  negating the paired `U` and `V` columns together. Together these remove the
+  usual sign and order nondeterminism of Jacobi-family SVD.
 
 `exact_singular_value_squares` is a genuine **slice**: for a typical matrix
 most or all of `sigma^2` are irrational and simply do not appear in the
 result. It never approximates the missing entries and never reports a wrong
 count as complete — callers must not assume the returned list is exhaustive.
+
+## The shared Jacobi kernel
+
+`svd` contains no rotations of its own. It calls `real_jacobi_svd(rows, cols, a, {tolerance, max_sweeps})`
+from [`eigensolve`](eigensolve.md), the one SVD kernel of the library. The same kernel is behind
+`jacobi_svd` in `nimblecas.eigensolve`, `thin_svd` in `nimblecas.linear_systems` and `complex_svd`
+in `nimblecas.numeric_forms`. Its stopping rule is `JacobiLimits`: it stops when no two columns
+have a cosine above `tolerance`, which is never taken below `4ε`, and it returns `not_converged`
+after `max_sweeps` sweeps.
+
+This module adds what the kernel does not: a zero singular value's column of `U` is completed to a
+basis, and the signs are fixed as described above.
 
 ## API
 
@@ -153,6 +165,25 @@ Running the `svd_two_by_two_matches_hand_eigenvalues` test in `tests/svd_tests.c
                   t.expect(sq[1].first == ri(5) && sq[1].second == 1,
                            "sigma^2 = 5 (mult 1), second");
               })
+```
+
+Three further calls from the earlier example are restored here, on `A = [[3,0],[4,5]]` and on `diag(3,-2,0)`. The zero-singular-value and error cases are also checked by `svd_diagonal_zero_singular_value_and_sign_flip` and `svd_polar_error_cases_and_empty` in `tests/svd_tests.cpp`.
+
+```cpp
+// Polar decomposition of A: U orthogonal, P symmetric PSD, P^2 == A^T*A.
+const std::vector<double> ad{3.0, 0.0, 4.0, 5.0};
+const auto pd = polar(ad, 2).value();
+polar_residual(pd, ad).value();   // ~1e-13 (||U*P - A||_F) (measurement conditions not stated)
+
+// A zero singular value still yields a genuine orthonormal U: diag(3,-2,0), sigma=(3,2,0).
+const std::vector<double> z{3, 0, 0, 0, -2, 0, 0, 0, 0};
+const auto dz = svd(z, 3, 3).value();
+dz.singular_values;                                // {3, 2, 0}: descending, non-negative
+orthonormality_defect(dz.u, dz.rows, 3).value();   // ~0, even for the sigma=0 column (measurement conditions not stated)
+
+// Error cases.
+svd(std::vector<double>{1, 2, 3}, 2, 2).error();          // MathError::domain_error (size mismatch)
+polar(std::vector<double>{1, 2, 3, 4, 5, 6}, 2).error();  // MathError::domain_error (non-square)
 ```
 
 ## See also

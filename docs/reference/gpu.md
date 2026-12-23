@@ -83,7 +83,7 @@ one is compared with a CPU reference in `tests/gpu_tests.cpp` and `tests/fuzz/gp
 | `monte_carlo_european_batch(opts, paths, seed)` | **Batched reproducible European Monte Carlo** — price ± standard error per option; bit-identical Threefry draws vs the CPU counter RNG, fixed-segment index-order reduction, result a pure function of (opts, paths, seed). Equals `pricing::monte_carlo_european` to 1e-6 (documented FP-reassociation/device-libm bound), never bit-for-bit. CPU fallback: `monte_carlo_european_parallel`. |
 | `monte_carlo_asian_batch(opts, paths, steps, seed)` | **Batched reproducible Asian Monte Carlo** — arithmetic-average price ± standard error per option over `steps` dates; Threefry draw *bits* bit-identical to the CPU counter RNG (inverse-normal bit-identical in the central ~95%, ≤1 ULP in the ~5% tail), matches CPU `monte_carlo_asian(..., false)` to ~1e-6. Control variate (CV) is CPU-only. CPU fallback: `monte_carlo_asian(..., false)`. |
 | `barrier_option_mc_batch(opts, barrier, knock_in, paths, steps, seed)` | **Batched reproducible barrier option Monte Carlo** — price ± standard error per option; Threefry draw *bits* bit-identical vs CPU `barrier_option_mc` (inverse-normal ≤1 ULP in the ~5% tail), fixed-segment index-order reduction. Equals CPU to ~1e-5 on non-grazing barriers; grazing-divergence caveat noted (the `knock_in + knock_out == vanilla` sum stays grazing-immune to ~1e-6). CPU fallback: `pricing::barrier_option_mc`. |
-| `longstaff_schwartz_american_batch(opts, paths, steps, seed)` | **Batched reproducible Longstaff-Schwartz American Monte Carlo** — price ± standard error per option over `steps` exercise dates; Threefry draw *bits* bit-identical vs CPU `pricing::longstaff_schwartz_american` (inverse-normal ≤1 ULP in ~5% tail, grid S ~1e-6). Matches CPU price to ~1e-3 relative due to ill-conditioned 3x3 normal-equations regression and exact exercise-threshold sensitivity. Deterministic (pure function of inputs). CPU fallback: `pricing::longstaff_schwartz_american`. |
+| `longstaff_schwartz_american_batch(opts, paths, steps, seed)` | **Batched reproducible Longstaff-Schwartz American Monte Carlo** — price ± standard error per option over `steps` exercise dates; Threefry draw *bits* bit-identical vs CPU `pricing::longstaff_schwartz_american` (inverse-normal ≤1 ULP in ~5% tail, grid S ~1e-6). Matches CPU price to ~1e-3 relative (measurement conditions not stated) due to ill-conditioned 3x3 normal-equations regression and exact exercise-threshold sensitivity. Deterministic (pure function of inputs). CPU fallback: `pricing::longstaff_schwartz_american`. |
 | `black_scholes_greeks_batch(opts)` | Batched analytic BS Greeks (price/delta/gamma/vega/theta/rho), mirror of `pricing::black_scholes_greeks` incl. the degenerate `T==0`/`σ==0` branch; matches the CPU to 1e-9 relative. CPU fallback: the CPU closed form. |
 | `black_scholes_extended_greeks_batch(opts)` | Batched 13-field extended Greeks, mirror of `pricing::black_scholes_extended_greeks` **including** its central-finite-difference charm/color/veta/vera; matches the CPU to 1e-7. CPU fallback: the CPU implementation. |
 | `strategy_payoff_grid(legs, grid)` / `strategy_pnl_grid(legs, grid)` | **Exact piecewise-linear strategy sweep** — aggregate expiry payoff / P&L of an `optstrat` leg bag at every grid price; non-contracted device arithmetic reproduces the CPU double evaluation bit-for-bit (validated to 1e-12, expected equal). CPU fallback: `OptionStrategy::payoff_at`/`pnl_at`. |
@@ -92,7 +92,7 @@ one is compared with a CPU reference in `tests/gpu_tests.cpp` and `tests/fuzz/gp
 | `nyquist_sweep(tf, omegas)` | **Nyquist frequency-response trace** — H(iω) = re + im·i sampled over an angular frequency grid; elementwise deterministic, matches CPU `control::nyquist` to ~1e-9 relative/absolute (scaled complex division stays correct across the full magnitude range). CPU fallback: `control::nyquist`. |
 | `dwt_batch(data, batch, len, fb)` | Batched 1D discrete wavelet transform for arbitrary `FilterBank`. |
 | `swt_batch(data, batch, len, fb)` | Batched 1D stationary wavelet transform (level 1) for arbitrary `FilterBank`. |
-| `l2_star_discrepancy(points, dimension)` | Warnock L2 star discrepancy of point set (device tree reduction). Matches CPU to ~1e-10 relative (tree reduction last-bit difference). |
+| `l2_star_discrepancy(points, dimension)` | Warnock L2 star discrepancy of point set (device tree reduction). Matches CPU to ~1e-10 relative (measurement conditions not stated; tree reduction last-bit difference). |
 | `sobol_batch(n0, count, dimension)` | **Batched Sobol' point generation** — dyadic-exact double view matching CPU `sobol_point` bit-for-bit (integer Gray-code XOR * 2^-32). |
 | `halton_batch(n0, count, dimension)` | **Batched Halton point generation** — radical inverse double view matching CPU `halton_point` to rounding (~1e-12). |
 | `bicgstab_csr(row_offsets, col_indices, values, b, max_iters, tol)` | **BiCGStab sparse solver** for general (non-symmetric) CSR systems \(A x = b\); recomputes true residual on device, bitwise repeatable, CPU fallback `krylov::bicgstab`. |
@@ -123,7 +123,7 @@ is bit-identical to the direct launch (a checked invariant). A non-physical opti
 before any launch); no device / a CUDA failure → `MathError::gpu_error`.
 
 Profiling (`nsys`/`ncu`, RTX PRO 6000 Blackwell, CUDA 13.2) confirms the honest picture: at a
-small grid the kernel is **launch-latency-bound** (SM ~0.1 %, DRAM ~0.2 % of peak, ~11 µs) —
+small grid the kernel is **launch-latency-bound** (SM ~0.1 %, DRAM ~0.2 % of peak, ~11 µs) (measurement conditions not stated) —
 a few transcendentals per option cannot saturate a Blackwell part, so the GPU path is worth
 it only at large batch sizes, and the CUDA-graph replay (visible as repeated
 `cudaGraphLaunch` in the `nsys` timeline) is what removes per-launch overhead when the same
@@ -154,13 +154,15 @@ over `steps` averaging dates. Path `p` step `t` draws counter index `p * steps +
 `key = splitmix64(seed)`, so the Threefry draw *bits* are bit-identical to CPU
 `pricing::monte_carlo_asian`; the inverse-normal is bit-identical in Acklam's central ~95% region
 and differs by ≤1 ULP in the ~5% tail (device libm `log` vs CPU `simd::log_one`). Price and standard
-error agree with CPU `monte_carlo_asian(spec, paths, steps, seed, false)` to ~1e-6 relative (the
+error agree with CPU `monte_carlo_asian(spec, paths, steps, seed, false)` to ~1e-6 relative (measurement conditions not stated; the
 divergence is transcendental hardware `exp` vs CPU `simd::exp_into`, plus the tail-`z` last bit). The
 geometric control variate (CV) is CPU-only (GPU v1 is arithmetic-only).
 
-`barrier_option_mc_batch` prices a batch of single-barrier options (knock-in or knock-out, up or down) by device path simulation. Its draw indexing for path `p` step `t` uses counter `p * steps + t` under `key = splitmix64(seed)`, so the Threefry draw *bits* are bit-identical to CPU `pricing::barrier_option_mc` — the inverse-normal `z[t]` is bit-identical in the central ~95% and differs by ≤1 ULP in the ~5% tail (device libm `log` vs CPU `simd::log_one`), so the sampled `z[t]` are **not** claimed bit-identical. The honesty boundary is STATISTICAL: prices match `pricing::barrier_option_mc` to ~1e-5 relative on non-grazing cases (CUDA hardware `exp` vs CPU `std::exp`, plus the tail-`z` last bit). **Barrier-grazing divergence caveat:** because knock detection is an exact threshold check (`s <= barrier` or `s >= barrier`), paths that graze extremely close to the barrier level can knock differently on GPU vs CPU due to tiny ULP-level path differences, causing occasional whole-path payoff divergence. Prefer barriers away from a dense grazing band; the grazing-immune identity `knock_in + knock_out == vanilla` holds per path (its GPU sum tracks the CPU sum to ~1e-6 regardless of flips). CPU fallback (when no device is present): `pricing::barrier_option_mc` per option.
+`barrier_option_mc_batch` prices a batch of single-barrier options (knock-in or knock-out, up or down) by device path simulation. Its draw indexing for path `p` step `t` uses counter `p * steps + t` under `key = splitmix64(seed)`, so the Threefry draw *bits* are bit-identical to CPU `pricing::barrier_option_mc` — the inverse-normal `z[t]` is bit-identical in the central ~95% and differs by ≤1 ULP in the ~5% tail (device libm `log` vs CPU `simd::log_one`), so the sampled `z[t]` are **not** claimed bit-identical. The honesty boundary is STATISTICAL: prices match `pricing::barrier_option_mc` to ~1e-5 relative (measurement conditions not stated) on non-grazing cases (CUDA hardware `exp` vs CPU `std::exp`, plus the tail-`z` last bit). **Barrier-grazing divergence caveat:** because knock detection is an exact threshold check (`s <= barrier` or `s >= barrier`), paths that graze extremely close to the barrier level can knock differently on GPU vs CPU due to tiny ULP-level path differences, causing occasional whole-path payoff divergence. Prefer barriers away from a dense grazing band; the grazing-immune identity `knock_in + knock_out == vanilla` holds per path (its GPU sum tracks the CPU sum to ~1e-6 regardless of flips). CPU fallback (when no device is present): `pricing::barrier_option_mc` per option.
 
-`longstaff_schwartz_american_batch` prices a batch of American options by GPU path simulation and backward induction (Longstaff-Schwartz regression). Path `p` step `t` draws counter index `p * steps + t` under `key = splitmix64(seed)`, so Threefry draw *bits* are bit-identical to CPU `pricing::longstaff_schwartz_american`; inverse-normal `z[t]` is bit-identical in the central ~95% and differs by ≤1 ULP in the ~5% tail, with stored grid `S` agreeing to ~1e-6 relative. However, the American **price** matches the CPU oracle to ~1e-3 relative (rather than ~1e-6) due to two structural amplifiers: (a) the 3x3 normal-equations regression on basis `{1, s/K, (s/K)^2}`, in units of the strike `K`, is ill-conditioned (cond ~1e8-1e12; measurement conditions not stated) and summation-order-sensitive, so regression coefficients differ beyond ULP level, and (b) `ex > cont` exercise decisions are exact threshold checks, so paths near the boundary can flip exercise decisions between GPU and CPU, altering whole-path cashflows and cascading into earlier regressions. The GPU result is itself 100% deterministic (a pure function of inputs). Robust flip-immune invariant gates (intrinsic lower bound, European put lower bound, q=0 American call equality, strike monotonicity, bitwise repeatability) verify correctness. CPU fallback: `pricing::longstaff_schwartz_american` per option. Limits: `paths` at least 4; `steps` from 1 to 100000; `paths × (steps + 1)` at most 5e8 when a device is present. Without a device the CPU fallback stops at 5e7 cells, so a larger request is `domain_error`. An option with spot, volatility or time at most 0, or a strike at most 0, is `domain_error`.
+`longstaff_schwartz_american_batch` prices a batch of American options by GPU path simulation and backward induction (Longstaff-Schwartz regression). Path `p` step `t` draws counter index `p * steps + t` under `key = splitmix64(seed)`, so Threefry draw *bits* are bit-identical to CPU `pricing::longstaff_schwartz_american`; inverse-normal `z[t]` is bit-identical in the central ~95% and differs by ≤1 ULP in the ~5% tail, with stored grid `S` agreeing to ~1e-6 relative (measurement conditions not stated). However, the American **price** matches the CPU oracle to ~1e-3 relative (measurement conditions not stated; rather than ~1e-6) due to two structural amplifiers: (a) the 3x3 normal-equations regression on basis `{1, s/K, (s/K)^2}` (the simulated price `s` over the strike `K`) is ill-conditioned (cond ~1e8-1e12; measurement conditions not stated) and summation-order-sensitive, so regression coefficients differ beyond ULP level, and (b) `ex > cont` exercise decisions are exact threshold checks, so paths near the boundary can flip exercise decisions between GPU and CPU, altering whole-path cashflows and cascading into earlier regressions. The GPU result is itself 100% deterministic (a pure function of inputs). Robust flip-immune invariant gates (intrinsic lower bound, European put lower bound, q=0 American call equality, strike monotonicity, bitwise repeatability) verify correctness. CPU fallback: `pricing::longstaff_schwartz_american` per option.
+
+**Limits of `longstaff_schwartz_american_batch`.** `paths` must be at least 4 and `steps` at least 1, and `steps` is at most 100,000. Every option needs a spot, a volatility and a time above 0, or the call is `domain_error`. A strike at most 0 is also refused by the shared batch check. The product `paths × (steps + 1)` is at most 500,000,000 on a device. Without a device the CPU fallback calls `pricing::longstaff_schwartz_american`, which refuses more than 50,000,000 cells (the cells held in memory at once) with `domain_error`.
 
 **Fallback contract (new with these entry points):** when NO CUDA device is present, these
 functions compute the result on the CPU via `nimblecas.pricing` and return real values —
@@ -209,11 +211,11 @@ Points are dyadic-exact integer operations (Gray-code XOR scaled by $2^{-32}$) a
 double view bit-for-bit.
 
 `halton_batch` generates `count` Halton points in `dimension` dimensions starting at index `n0`
-using radical inverse per prime base, matching the CPU `halton_point` double view to floating-point rounding (~1e-12).
+using radical inverse per prime base, matching the CPU `halton_point` double view to floating-point rounding (~1e-12; measurement conditions not stated).
 
 `l2_star_discrepancy` computes Warnock's closed-form $L_2$ star discrepancy over $N$ points in `dimension`
 dimensions using a deterministic block/tree reduction over the $O(N^2 d)$ pairwise term. Summation order
-differs from a strict CPU serial sum in the last bits, matching CPU `l2_star_discrepancy` to ~1e-10 relative.
+differs from a strict CPU serial sum in the last bits, matching CPU `l2_star_discrepancy` to ~1e-10 relative (measurement conditions not stated).
 Deterministic run-to-run.
 
 ### Error model
@@ -299,7 +301,7 @@ every output.
 Nsight (`nsys`/`ncu`) profiling showed the path is **transfer-bound** — the
 H2D+D2H copies cost about **2×** the kernel. The two optimizations above (the
 device-sized grid-stride loop and pinned-memory DMA) raised end-to-end
-throughput from **~12.6 to ~17.2 GB/s** (**~1.36×**, at 50M points) with
+throughput from **~12.6 to ~17.2 GB/s** (**~1.36×**, at 50M points) (measurement conditions not stated) with
 correctness preserved (max relative error ≤ `1.7e-16`). Measured on the
 **RTX PRO 6000 Blackwell** (sm_120, CUDA 13.2).
 
@@ -387,7 +389,7 @@ mirroring the in-engine `black_scholes_batch_graphed`. The replay is **bit-ident
 direct launch** (verified `max abs diff = 0.0` over 8 iterations). It is **not** presented as a
 speedup: a CUDA graph amortizes the CPU cost of a *sequence* of kernels, and for a single-kernel
 pricer there is nothing to amortize — measured on the 5090 it is **on par with a direct launch
-(~0.98× at 50k options, ~0.85× at 256; `cudaGraphLaunch` carries its own fixed cost)**. Its value
+(~0.98× at 50k options, ~0.85× at 256 (measurement conditions not stated); `cudaGraphLaunch` carries its own fixed cost)**. Its value
 is API/structural parity with the in-engine graphed path, the bit-identical guarantee, and being
 the correct substrate once the captured region grows into a multi-kernel pipeline where graph
 amortization pays.
@@ -419,6 +421,14 @@ amortization pays.
 - **CPU Fallback**: When no GPU is present (`!available()`), falls back to CPU `krylov::gmres` via `csr_matvec`. Domain validation (monotone offsets, valid column bounds, shape/consistency, `max_iters >= 0`, `restart >= 1`) is applied prior to device/fallback selection.
 
 
+
+### Right-hand side scaling and iteration limits (CSR solvers)
+
+`cg_csr`, `bicgstab_csr`, `batched_cg_csr` and `gmres_csr` treat `b` as the CPU solvers in `nimblecas.krylov` do:
+
+- **Right-hand side.** `b` is solved scaled by a power of two to a size near 1, so that nothing is rounded. The solution and the residual are scaled back afterwards. A NaN in either is `domain_error`, and a value too large for a double is `overflow`.
+- **Iteration cap.** `max_iters` is cut to `kMaxKrylovIterations`, which is 100,000 in `krylov`.
+- **GMRES restart.** `restart` (default 30) is cut to `kMaxKrylovDim`, which is 1,000 in `krylov`, and then to the size `n` of the system. The device basis takes `n·(m+1)` doubles, where `m` is the cut restart.
 
 ## Testing
 

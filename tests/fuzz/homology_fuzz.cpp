@@ -596,8 +596,11 @@ auto multiplied(const Masks& first, const Masks& second) -> fuzz::Verdict {
     const auto of_a = chains(a);
     const auto of_b = chains(b);
     const auto tensor = tensor_product(of_a, of_b);
-    if (p->size() > 400 || !tensor) {
+    if (p->size() > 400) {
         return fuzz::skip();
+    }
+    if (!tensor) {
+        return "the tensor complex, which is smaller, is refused";
     }
     const auto c = chains(*p);
     if (euler_characteristic(c) != euler_characteristic(of_a) * euler_characteristic(of_b)) {
@@ -631,7 +634,7 @@ auto planted_product(std::uint64_t first, std::uint64_t second) -> fuzz::Verdict
     }
     const auto t = tensor_product(*a.complex, *b.complex);
     if (!t) {
-        return fuzz::skip();
+        return t == std::unexpected(MathError::not_implemented) ? fuzz::skip() : fuzz::Verdict{"the product is refused"};
     }
     for (const std::uint32_t p : {2U, 3U}) {
         const auto z = betti(*t, p);

@@ -7,6 +7,7 @@
 import std;
 import nimblecas.core;
 import nimblecas.diff;
+import nimblecas.simplify;
 import nimblecas.evalnum;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact;
@@ -214,8 +215,10 @@ auto derivative_value(const Expr& u, std::int64_t i, std::int64_t j) -> fuzz::Ve
     const auto expected = evaluate(u, x, y);
     const auto d = differentiate(u, "x");
     if (!d) {
-        // ln of a constant 0 and the like have no derivative to give.
-        return expected && !has_a_zero_part(u, x, y) && d.error() != MathError::overflow
+        // ln of a constant 0 and the like have no derivative to give; nor has atanh(x^-2 x^2), which is
+        // atanh(1), though the rounded argument may be less than 1.
+        const auto exact = simplify(u).and_then([&](const Expr& e) { return eval_double(e, {{"x", x}, {"y", y}}); });
+        return expected && exact && std::isfinite(*exact) && !has_a_zero_part(u, x, y) && d.error() != MathError::overflow
                    ? fuzz::Verdict{std::format("refused: {}", to_string_view(d.error()))}
                    : fuzz::skip();
     }

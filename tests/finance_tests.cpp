@@ -95,6 +95,12 @@ auto main() -> int {
                   const std::array<BigRational, 2> rates{q("1/10"), q("1/5")};
                   // 100 * 1.1 * 1.2 == 132.
                   t.expect(fvschedule(qi(100), rates) == qi(132), "FVSCHEDULE == 132");
+                  const std::vector<BigRational> many(200, q("1000000000000/7"));
+                  const std::vector<BigRational> endless(100001, qi(0));
+                  const auto big = fvschedule(qi(1), std::vector<BigRational>(4000, q("1000000000000/7")));
+                  t.expect(fvschedule(qi(1), many).has_value(), "a long exact value is built");
+                  t.expect(big == std::unexpected(nimblecas::MathError::not_implemented), "past the bit limit");
+                  t.expect(!fvschedule(qi(1), endless), "past the rate count");
               })
         .test("depreciation exact",
               [](TestContext& t) {
@@ -235,6 +241,20 @@ auto main() -> int {
                   t.expect(year_fraction(near_, far, DayCount::actual_365) ==
                                std::unexpected(nimblecas::MathError::domain_error),
                            "serials outside the calendar");
+              })
+        .test("actual/actual by ISDA and by ICMA",
+              [](TestContext& t) {
+                  // ISDA's own example: semi-annual, 1 November 2003 to 1 May 2004.
+                  const Date from = Date::of(2003, 11, 1).value();
+                  const Date to = Date::of(2004, 5, 1).value();
+                  t.expect(year_fraction(from, to, DayCount::actual_actual_isda) ==
+                               q("61/365").add(q("121/366")),
+                           "ISDA splits at the year end");
+                  t.expect(actual_actual_icma(from, to, from, to, 2) == q("1/2"),
+                           "ICMA counts the coupon period as half a year");
+                  t.expect(actual_actual_icma(from, to, to, from, 2) ==
+                               std::unexpected(nimblecas::MathError::domain_error),
+                           "a backward period");
               })
         .run();
 }

@@ -20,9 +20,9 @@ import nimblecas.qrschur;
 ```
 
 Depends on [`core`](core.md) (`Result` / `MathError`), [`matrix`](matrix.md) (the exact
-rational `Matrix`), and [`ratpoly`](ratpoly.md) (`Rational`). The Francis iteration is
-shared with [`numeigen`](numeigen.md), which depends on this module; the tests use its
-`eigenvalues_qr` to cross-check the Schur spectrum. Numeric
+rational `Matrix`), and [`ratpoly`](ratpoly.md) (`Rational`). [`numeigen`](numeigen.md) builds
+on this module: its `eigenvalues_qr` runs the same Francis iteration, `detail::hessenberg_qr`,
+defined here, and `schur_eigenvalues` agrees with `eigenvalues_qr`. Numeric
 results use `std::span<const double>` / `std::vector<double>` and `std::complex<double>`
 from `import std;`.
 
@@ -68,13 +68,13 @@ The numeric results are double approximations accurate to roughly machine epsilo
   from the left and accumulated into `Q` from the right, so `Q` is the full `m×m` orthonormal
   factor. The strict lower triangle of `R` is then forced to exact zero.
 - **`real_schur`** — orthogonal Householder reduction to upper Hessenberg (**orthes**,
-  accumulated into `Q` via **ortran**), then the Francis double-shift QR iteration with
-  deflation (the **hqr2** iteration, stopped at the Schur form — the eigenvector
-  back-substitution of hqr2 is **not** performed). The Francis iteration is the one shared
-  `detail::hessenberg_qr`, which [`numeigen`](numeigen.md)'s `eigenvalues_qr` also uses;
-  here the orthogonal transformations are accumulated;
-  `numeigen`'s Gaussian `elmhes` is eigenvalue-only and **cannot** yield an orthogonal `Q`,
-  which is why an orthogonal reduction is used here. Wilkinson-style ad-hoc exceptional
+  accumulated into `Q` via **ortran**), then `detail::hessenberg_qr`, the Francis double-shift
+  QR iteration with deflation, which accumulates the orthogonal transformations into `Q`. It
+  is the EISPACK **hqr2** iteration, stopped at the Schur form — the eigenvector
+  back-substitution of hqr2 is **not** performed. [`numeigen`](numeigen.md)'s `eigenvalues_qr`
+  runs the same function without accumulating vectors. numeigen's Gaussian `elmhes` reduction is
+  eigenvalue-only and **cannot** yield an orthogonal `Q`, which is why an orthogonal reduction
+  (orthes) is used here. Wilkinson-style ad-hoc exceptional
   shifts break cycles. Small subdiagonals are deflated when `|aₗ,ₗ₋₁| ≤ tol·(|aₗ₋₁,ₗ₋₁| +
   |aₗ,ₗ|)`.
 
@@ -91,6 +91,7 @@ All entry points are free functions in `namespace nimblecas`, `[[nodiscard]]`.
 | `qr_residual` | `auto qr_residual(const NumericQr& d, std::span<const double> a) -> Result<double>` | Frobenius residual `‖Q·R − A‖_F`. |
 | `schur_residual` | `auto schur_residual(const NumericSchur& s, std::span<const double> a) -> Result<double>` | Frobenius residual `‖Q·T·Qᵀ − A‖_F`. |
 | `orthonormality_defect` | `auto orthonormality_defect(std::span<const double> q, std::size_t rows, std::size_t cols) -> Result<double>` | Frobenius defect `‖QᵀQ − I‖_F` (0 iff exactly orthonormal). |
+| `detail::hessenberg_qr` | `auto hessenberg_qr(std::vector<double>& h, std::vector<double>& v, std::size_t n, double tol, std::size_t max_iter) -> Result<std::vector<std::complex<double>>>` | The Francis double-shift QR iteration of the `n×n` upper Hessenberg `h`, shared with `numeigen`. With `v` an `n×n` matrix, the rotations accumulate into `v` and `h` ends as the quasi-triangular Schur form; with `v` empty only the eigenvalues are wanted. Returns the eigenvalues in diagonal order. `not_implemented` when a block takes more than `max_iter` sweeps. |
 
 ### Result structs
 
@@ -123,6 +124,29 @@ struct NumericSchur { std::size_t n;
 A `0×0` matrix is **not** an error on any path: it is an empty decomposition.
 
 ## Worked examples
+
+Parts (1) and (2) of the earlier example are restored here. Part (3), the real Schur form, is the test below.
+
+```cpp
+auto ri = [](std::int64_t v) { return Rational::from_int(v); };
+
+// (1) EXACT Gram-Schmidt over Q. A = [[2,1],[1,1]].
+// q1=(2,1), <q1,q1>=5; r12 = <a2,q1>/5 = 3/5; q2 = a2 - (3/5)q1 = (-1/5, 2/5).
+const auto A = Matrix::from_rows({{ri(2), ri(1)}, {ri(1), ri(1)}}).value();
+const auto qr = exact_orthogonal_qr(A).value();
+// qr.r.at(0,1) == 3/5, qr.r diagonal == 1; qr.q.multiply(qr.r).value() == A (exactly).
+// (qr.q)^T (qr.q) is diagonal(5, 1/5): orthogonal, NOT orthonormal.
+
+// Rank-deficient columns give an honest error, never a bogus factor.
+const auto dep = Matrix::from_rows({{ri(1), ri(2)}, {ri(2), ri(4)}}).value();
+exact_orthogonal_qr(dep).error();  // MathError::domain_error
+
+// (2) NUMERIC Householder QR. Q orthonormal, R upper-triangular, Q R ~ A.
+const std::vector<double> a = {12, -51, 4, 6, 167, -68, -4, 24, -41};
+const auto nq = numeric_qr(a, 3, 3).value();
+qr_residual(nq, a).value();                 // ||Q R - A||_F ~ 1e-13 (measurement conditions not stated)
+orthonormality_defect(nq.q, 3, 3).value();  // ||Q^T Q - I||_F ~ 1e-15 (measurement conditions not stated)
+```
 
 Running the `real_schur_residual_and_eigenvalues_match_numeigen` test in `tests/qrschur_tests.cpp` checks that the Schur residual is below `1e-9`, that the Schur `Q` is orthogonal, and that the eigenvalues are `{3, 2±i}`; the helpers `mat`, `ri`, `to_doubles` and `approx_set` are defined at the top of that file.
 
