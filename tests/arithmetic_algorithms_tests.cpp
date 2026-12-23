@@ -41,7 +41,7 @@ auto main() -> int {
                   const auto long_ones = two.pow(192000).subtract(big(1));
                   const auto long_square = two.pow(384000).subtract(two.pow(192001)).add(big(1));
                   t.expect(fast_multiply(long_ones, long_ones) == long_square && fast_divmod(long_square, long_ones).value() == std::pair{long_ones, BigInt{}}, "6000 words");
-                  t.expect(newton_divmod(ones, BigInt{}).error() == MathError::division_by_zero, "by zero");
+                  t.expect(newton_divmod(ones, BigInt{}) == std::unexpected(MathError::division_by_zero), "by zero");
               })
         .test("radix conversion",
               [](TestContext& t) {
@@ -84,7 +84,7 @@ auto main() -> int {
                       t.expect(optimal_chain(n)->size() == ++steps, std::format("A003064: {}", n));
                   }
                   t.expect(binary_chain(15).value() == AdditionChain{1, 2, 3, 6, 7, 14, 15} && optimal_chain(15)->size() == 6, "15 by 3 and 5");
-                  t.expect(!binary_chain(0) && !is_addition_chain(AdditionChain{1, 3}) && optimal_chain(1000003, 10).error() == MathError::not_converged, "refused");
+                  t.expect(!binary_chain(0) && !is_addition_chain(AdditionChain{1, 3}) && optimal_chain(1000003, 10) == std::unexpected(MathError::not_converged), "refused");
                   const auto times = [](std::int64_t a, std::int64_t b) { return a * b; };
                   t.expect(power_by_chain(std::int64_t{3}, optimal_chain(15).value(), times).value() == 14348907, "3^15");
               })

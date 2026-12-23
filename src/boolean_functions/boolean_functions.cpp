@@ -274,6 +274,9 @@ auto threshold_form(const TruthTable& f) -> Result<std::optional<Threshold>> {
 
 auto least_model(std::size_t variables, std::span<const HornClause> clauses)
     -> Result<std::optional<std::vector<bool>>> {
+    if (variables > std::size_t{1} << 22) {
+        return make_error<std::optional<std::vector<bool>>>(MathError::overflow);
+    }
     std::vector<std::size_t> missing;                         // unproved propositions in each body
     std::vector<std::vector<std::size_t>> uses(variables);    // the clauses with it in the body
     std::vector<bool> known(variables);

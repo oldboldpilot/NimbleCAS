@@ -289,7 +289,7 @@ auto diagrams(i64 n, const Bits& a, const Bits& b, const Bits& c, i64 op_code) -
     if (df.count_solutions() != BigInt::from_u64(f.count()) || (df == dg) != (f == g)) {
         return "count or equality";
     }
-    return holds(!Bdd::apply(op, df, Bdd::constant(f.variables() + 1, true)) && Bdd::constant(f.variables(), true).root() == 1, "variables differ");
+    return holds(!Bdd::apply(op, df, Bdd::constant(f.variables() + 1, true).value()) && Bdd::constant(f.variables(), true)->root() == 1, "variables differ");
 }
 auto substitutions(i64 n, const Bits& a, const Bits& b, i64 raw, i64 set) -> fuzz::Verdict {
     const auto f = table(n, a);
@@ -556,6 +556,30 @@ auto network(std::uint64_t x, std::uint64_t seed, i64 repeat) -> fuzz::Verdict {
     return holds(permute && permute->permuted(x) == want && permute->inverse(want) == x && !PermutationNetwork::make(source), "permutation");
 }
 
+// ---- Arguments of any size -----------------------------------------------------------------------
+
+auto any_size(std::uint64_t raw, std::uint64_t other) -> fuzz::Verdict {
+    const auto n = static_cast<std::size_t>(raw);
+    const auto i = static_cast<std::size_t>(other);
+    auto f = table(static_cast<i64>(raw % 6), Bits{1, 0, 1});
+    const auto before = f;
+    const bool inside = i < f.points();
+    const bool was = f.at(i);
+    if (f.set(i, !was) != inside || f.at(i) != (inside && !was) || (f == before) == inside || (was && !inside)) {
+        return "a point outside";
+    }
+    if (TruthTable::make(n).has_value() != (n <= TruthTable::kMostVariables) || TruthTable::variable(n, i).has_value() != (n <= TruthTable::kMostVariables && i < n) ||
+        depends_on(before, i) != (i < before.variables() && depends_on(before, i % 64))) {
+        return "tables";
+    }
+    const bool fits = n <= Bdd::kMostVariables;
+    const std::vector<ElementSet> one{{i}};
+    return holds(Bdd::constant(n, true).has_value() == fits && Bdd::variable(n, i).has_value() == (fits && i < n) &&
+                     Family::none(n).has_value() == fits && Family::all_subsets(n).has_value() == fits &&
+                     Family::from_sets(n, one).has_value() == (fits && i < n) && !Family::all_subsets(3)->contains({i | 4}) &&
+                     least_model(n, std::vector<HornClause>{{.body = {}, .head = i}}).has_value() == (n <= std::size_t{1} << 22 && i < n), "sizes");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -566,6 +590,7 @@ auto main() -> int {
     const auto word = fuzz::mixed(fuzz::Arbitrary<std::uint64_t>::make(),
                                   fuzz::mapped(fuzz::vectors_of(fuzz::one_of(std::vector<i64>{0, 1, 127, 128, 255}), 8, 8),
                                                [](const std::vector<i64>& b) { return std::ranges::fold_left(b, std::uint64_t{0}, [](std::uint64_t w, i64 x) { return w << 8 | static_cast<std::uint64_t>(x); }); }), 0.4);
+    const auto size = fuzz::mixed(fuzz::Arbitrary<std::uint64_t>::make(), fuzz::mapped(fuzz::integers(0, 1100), [](i64 v) { return static_cast<std::uint64_t>(v); }), 0.6);
     const auto masks = fuzz::vectors_of(fuzz::integers(0, 31), 0, 12);
     return fuzz::Suite("fuzz: nimblecas.boolean_functions", 600)
         .function("apply", tables, n, bits, bits, op)
@@ -612,5 +637,6 @@ auto main() -> int {
         .function("zero_bytes", words, word, word)
         .function("less_bytes", words, word, word)
         .law("PermutationNetwork", network, word, fuzz::Arbitrary<std::uint64_t>::make(), fuzz::integers(0, 63))
+        .law("any_size", any_size, size, size)
         .run();
 }

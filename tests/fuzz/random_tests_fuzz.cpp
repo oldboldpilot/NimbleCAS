@@ -140,9 +140,13 @@ auto combined(i64 m1, i64 m2, i64 a1, i64 a2, i64 entries) -> fuzz::Verdict {
     }
     // A shuffled sequence is made of the same values: all but the last ones, which are in the table.
     auto source = make(m1, a1);
-    Shuffled shuffled(source, index(entries));
-    auto got = take(shuffled, 100);
-    auto all = take(source, 101 + std::max<std::size_t>(index(entries), 1));
+    auto made = Shuffled<LinearCongruential>::make(source, index(entries));
+    if (!made) {
+        return holds(entries == 0, "refused a table");
+    }
+    auto shuffled = *made;
+    auto got = take(shuffled, 100).value();
+    auto all = take(source, 101 + index(entries)).value();
     std::ranges::sort(got);
     std::ranges::sort(all);
     return holds(std::ranges::includes(all, got) && shuffled.range() == source.range(), "shuffling makes up values");
@@ -150,7 +154,7 @@ auto combined(i64 m1, i64 m2, i64 a1, i64 a2, i64 entries) -> fuzz::Verdict {
 auto units(i64 m, i64 x) -> fuzz::Verdict {
     auto g = LinearCongruential::make((1ULL << 63) - static_cast<u64>(m), 1, 0, static_cast<u64>(x)).value();
     auto top = LinearCongruential::make(1ULL << 63, 1, (1ULL << 63) - 1, 0).value();
-    return holds(std::ranges::all_of(take_units(g, 3), [](double u) { return u >= 0 && u < 1; }) && take_units(top, 1).front() < 1 && take(g, 0).empty(), "outside [0, 1)");
+    return holds(std::ranges::all_of(take_units(g, 3).value(), [](double u) { return u >= 0 && u < 1; }) && take_units(top, 1)->front() < 1 && take(g, 0)->empty(), "outside [0, 1)");
 }
 
 // ---- Theory ------------------------------------------------------------------------------------
@@ -248,7 +252,7 @@ auto distributions(i64 d, i64 k) -> fuzz::Verdict {
         }
     }
     const auto n = static_cast<double>(outcomes);
-    const auto poker = poker_probabilities(static_cast<u64>(d), size);
+    const auto poker = poker_probabilities(static_cast<u64>(d), size).value();
     if (!std::ranges::equal(poker, different, [&](double p, double c) { return close(p, c / n); })) {
         return "poker";
     }
@@ -321,7 +325,7 @@ auto digit_tests(i64 seed, i64 count, i64 d) -> fuzz::Verdict {
         return "frequency or serial";
     }
     // Hands of the least probable kinds are put together until five are expected.
-    const auto chance = poker_probabilities(base, 4);
+    const auto chance = poker_probabilities(base, 4).value();
     Counts cells;
     std::vector<double> shares;
     std::size_t c = 0;
@@ -472,12 +476,52 @@ auto correlation(const std::vector<double>& v, i64 lag, double scale) -> fuzz::V
                      std::abs(got->z - (want + 1 / (n - 1)) * (n - 1) / n * std::sqrt(n - 2)) < noise * n && got->p_value >= 0 && got->p_value <= 1, "coefficient");
 }
 
+// ---- Arguments of any size -----------------------------------------------------------------------
+
+// A generator that does not keep its promise: it gives what it likes, and has the range 0.
+struct Liar {
+    u64 x = 0;
+    auto next() -> u64 { return x += 0x9E3779B97F4A7C15; }
+    [[nodiscard]] auto range() const -> u64 { return x & 1; }
+};
+auto any_size(u64 a, u64 b, u64 x) -> fuzz::Verdict {
+    const auto n = static_cast<std::size_t>(a);
+    const auto k = static_cast<std::size_t>(b);
+    Liar liar{x};
+    auto shuffled = Shuffled<Liar>::make(liar, n % 100 + (n > kMostNumbers ? n / 2 : 0));
+    if (shuffled) {
+        static_cast<void>(take(*shuffled, 5));
+    }
+    if (const auto u = take_units(liar, n > 1000 ? n | kMostNumbers << 1 : n); u.has_value() != (n <= 1000) || (u && !std::ranges::all_of(*u, [](double v) { return v < 1; }))) {
+        return "take_units";
+    }
+    const auto quick = [](std::size_t steps) { return steps > 5000 ? steps | std::size_t{1} << 40 : steps; };
+    const auto sums_to_one = [](const auto& p) { return !p || close(std::ranges::fold_left(*p, 0.0, std::plus{}), 1); };
+    if (!sums_to_one(poker_probabilities(a, quick(k))) || !sums_to_one(coupon_probabilities(a, quick(k))) || !sums_to_one(collision_probabilities(a, quick(k)))) {
+        return "probabilities";
+    }
+    const Digits digits{x, x / 2, x / 3, 0, 1};
+    const std::vector<double> units{0.5, 0.25, 0.125, 0.75};
+    static_cast<void>(frequency_test(digits, a));
+    static_cast<void>(birthday_spacings_test(digits, a));
+    static_cast<void>(collision_test(digits, a));
+    static_cast<void>(pearson_test(Counts{n, k}, std::vector<double>{0.5, 0.5}));
+    const bool inside = std::ranges::max(digits) < a;
+    return holds((inside || (!serial_test(digits, a, k) && !poker_test(digits, a, k) && !coupon_collector_test(digits, a, k))) && (k < 5 || (!poker_test(digits, a, k | 8) && !coupon_collector_test(digits, a, k | 8))) &&
+                     (k < 5 || (!gap_test(units, 0, 0.5, k) && !permutation_test(units, k | 8) && !maximum_test(units, k, k) && !serial_correlation(units, k))) &&
+                     (k <= 20 || !separate_runs_test(units, k)) && (n <= 10 || !spectral_test(BigInt::from_i64(9), BigInt::from_i64(2), n)) &&
+                     (a <= 1ULL << 63 || !LinearCongruential::make(a, 1, 1, 1)) && !LaggedFibonacci::make(LaggedOperation::add, n | 8, 8, {1, 3}) &&
+                     (k == 0 || k > 63 ? !LaggedFibonacci::make(LaggedOperation::add, 1, static_cast<unsigned>(std::min<std::size_t>(k, 1U << 31)), {1, 1}) : true) &&
+                     !SubtractWithBorrow::make(100, n | 8, {1, 3}), "accepted what does not fit");
+}
+
 }  // namespace
 
 auto main() -> int {
     const auto word = fuzz::Arbitrary<u64>::make();
     const auto seeds = fuzz::integers(1, 1000000);
     const auto below = fuzz::mixed(fuzz::mapped(fuzz::integers(0, 9), [](i64 x) { return static_cast<u64>(x); }), word, 0.3);
+    const auto small = fuzz::mapped(fuzz::integers(0, 40), [](i64 x) { return static_cast<u64>(x); });
     return fuzz::Suite("fuzz: nimblecas.random_tests", 200)
         .law("LinearCongruential", congruential, below, below, below, below)
         .law("standard_engines", standard_engines, seeds)
@@ -505,5 +549,7 @@ auto main() -> int {
         .function("collision_test", collisions, seeds, fuzz::integers(1, 80), fuzz::integers(1, 3000))
         .function("birthday_spacings_test", collisions, seeds, fuzz::integers(1, 40), fuzz::integers(1000, 100000))
         .function("serial_correlation", correlation, fuzz::vectors_of(fuzz::reals(-3, 3), 0, 20), fuzz::integers(0, 10), fuzz::reals(0.1, 5))
+        .law("any_size", any_size, below, below, word)
+        .law("any_size_small", any_size, small, small, small)
         .run();
 }

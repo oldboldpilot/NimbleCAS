@@ -40,9 +40,16 @@ public:
 
     [[nodiscard]] auto variables() const -> std::size_t { return variables_; }
     [[nodiscard]] auto points() const -> std::size_t { return bits_.size(); }
-    // The point must be less than points().
-    [[nodiscard]] auto at(std::size_t point) const -> bool { return bits_.at(point); }
-    auto set(std::size_t point, bool value) -> void { bits_.at(point) = value; }
+    // False at a point that is not less than points().
+    [[nodiscard]] auto at(std::size_t point) const -> bool { return point < bits_.size() && bits_[point]; }
+    // Returns whether there is such a point; if not, nothing changes.
+    auto set(std::size_t point, bool value) -> bool {
+        if (point >= bits_.size()) {
+            return false;
+        }
+        bits_[point] = value;
+        return true;
+    }
     [[nodiscard]] auto count() const -> std::size_t { return static_cast<std::size_t>(std::ranges::count(bits_, true)); }
     [[nodiscard]] auto to_string() const -> std::string;
     auto operator==(const TruthTable&) const -> bool = default;
@@ -87,7 +94,8 @@ struct HornClause {
     std::optional<std::size_t> head;   // then so is this one; without it, they are not all true
 };
 // The model with the fewest true variables, which is contained in all others; empty if there is
-// none. Linear time (7.1.1, Algorithm C). domain_error for a variable out of range.
+// none. Linear time (7.1.1, Algorithm C). domain_error for a variable out of range, overflow above
+// 2^22 variables.
 [[nodiscard]] auto least_model(std::size_t variables, std::span<const HornClause> clauses)
     -> Result<std::optional<std::vector<bool>>>;
 
@@ -150,7 +158,8 @@ struct DiagramNode {
 class Bdd {
 public:
     static constexpr std::size_t kMostNodes = std::size_t{1} << 22;  // overflow above
-    [[nodiscard]] static auto constant(std::size_t variables, bool value) -> Bdd;
+    static constexpr std::size_t kMostVariables = 1000;              // overflow above
+    [[nodiscard]] static auto constant(std::size_t variables, bool value) -> Result<Bdd>;
     [[nodiscard]] static auto variable(std::size_t variables, std::size_t i) -> Result<Bdd>;
     [[nodiscard]] static auto from_table(const TruthTable& f) -> Bdd;
 
@@ -203,11 +212,14 @@ private:
 using ElementSet = std::vector<std::size_t>;  // ascending
 
 // A family of subsets of 0, ..., n-1 as a zero-suppressed diagram: a node whose high child is 0 is
-// left out. The elements are in natural order.
+// left out. The elements are in natural order. Every operation answers overflow when it needs more
+// than kMostNodes nodes on the way.
 class Family {
 public:
-    [[nodiscard]] static auto none(std::size_t elements) -> Family;         // no set at all
-    [[nodiscard]] static auto all_subsets(std::size_t elements) -> Family;
+    static constexpr std::size_t kMostNodes = Bdd::kMostNodes;
+    static constexpr std::size_t kMostElements = Bdd::kMostVariables;  // overflow above
+    [[nodiscard]] static auto none(std::size_t elements) -> Result<Family>;  // no set at all
+    [[nodiscard]] static auto all_subsets(std::size_t elements) -> Result<Family>;
     // domain_error for an element out of range. Order and repetitions do not matter.
     [[nodiscard]] static auto from_sets(std::size_t elements, std::span<const ElementSet> sets)
         -> Result<Family>;
@@ -234,10 +246,10 @@ public:
     // The sets of this family that contain no set of the other one, or are contained in none.
     [[nodiscard]] auto not_containing(const Family& other) const -> Result<Family>;
     [[nodiscard]] auto not_within(const Family& other) const -> Result<Family>;
-    [[nodiscard]] auto minimal() const -> Family;
-    [[nodiscard]] auto maximal() const -> Family;
+    [[nodiscard]] auto minimal() const -> Result<Family>;
+    [[nodiscard]] auto maximal() const -> Result<Family>;
     // The minimal sets that meet every set of the family.
-    [[nodiscard]] auto hitting_sets() const -> Family;
+    [[nodiscard]] auto hitting_sets() const -> Result<Family>;
 
 private:
     friend class FamilyBuilder;

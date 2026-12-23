@@ -26,8 +26,8 @@ scrambled, so `std::hash` of an integer will do.
 | `Trie`, `PatriciaTree`, `TernarySearchTree` | Sets of byte strings (6.3): `with_prefix`, `longest_prefix_of`, `matching` with `?`. |
 | `ChainedHashSet`, `LinearProbingSet`, `DoubleHashingSet`, `RobinHoodSet`, `CuckooSet` | Hash tables (6.4); `probes` counts the slots looked at. |
 | `BloomFilter` | A set without false negatives; `may_contain` may be wrong for a key never inserted. |
-| `DisjointSets` | `unite`, `together`, `representative`, `set_size`, `sets`. |
-| `FenwickTree` | Prefix sums of `int64` with overflow checks; `add`, `prefix_sum`, `range_sum`, `count_reaching`. |
+| `DisjointSets` | `make(n)`, `unite`, `together`, `representative`, `set_size`, `sets`. |
+| `FenwickTree` | Prefix sums of `int64` with overflow checks; `make(n)`, `from`, `add`, `prefix_sum`, `range_sum`, `count_reaching`. |
 | `SegmentTree` | Products of ranges in any associative operation; `set`, `product`. |
 | `LeftistHeap`, `BinomialHeap` | Priority queues with `push`, `top`, `pop`, `merge`. |
 | `PairingHeap`, `FibonacciHeap` | The same with `decrease` through a `QueueHandle`. |
@@ -56,7 +56,7 @@ asymptotic: a small table deviates from them.
 | Error | When |
 | :--- | :--- |
 | `domain_error` | An index, rank or range out of bounds; an order below 3; an empty queue; a stale handle or a greater key in `decrease`; no weights; a wrong number of misses; a load or rate outside its interval. |
-| `overflow` | A sum that does not fit (`FenwickTree`, the planned trees); more than 5000 keys in `optimal_search_tree`; a filter above 2^40 bits, or above 10^8 steps for the exact rate. |
+| `overflow` | A sum that does not fit (`FenwickTree`, the planned trees); more than 5000 keys in `optimal_search_tree`; more than 2^27 elements in `DisjointSets` or `FenwickTree`; a filter above 2^33 bits or 2^16 hash functions, a plan above 2^40 bits, or above 10^8 steps for the exact rate. |
 | `not_converged` | `CuckooSet::insert` when three keys have the same hash value. The set is unchanged. |
 
 ## Example

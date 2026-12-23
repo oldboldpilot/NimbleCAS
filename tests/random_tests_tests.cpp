@@ -27,7 +27,7 @@ struct Good {
     [[nodiscard]] auto range() const -> std::uint64_t { return std::uint64_t{1} << 63; }
 };
 auto digits(Generator auto& g, std::size_t count, std::uint64_t d) -> std::vector<std::uint64_t> {
-    return take_units(g, count) | std::views::transform([&](double u) { return static_cast<std::uint64_t>(u * static_cast<double>(d)); }) |
+    return take_units(g, count).value() | std::views::transform([&](double u) { return static_cast<std::uint64_t>(u * static_cast<double>(d)); }) |
            std::ranges::to<std::vector<std::uint64_t>>();
 }
 
@@ -38,17 +38,17 @@ auto main() -> int {
         .test("generators",
               [](TestContext& t) {
                   auto minimal = LinearCongruential::make(2147483647, 16807, 0, 1).value();
-                  t.expect_eq(take(minimal, 10000).back(), std::uint64_t{1043618065}, "Park and Miller");
+                  t.expect_eq(take(minimal, 10000)->back(), std::uint64_t{1043618065}, "Park and Miller");
                   auto jump = LinearCongruential::make(2147483647, 16807, 0, 1).value();
                   jump.skip(10000);
                   t.expect_eq(jump.state(), std::uint64_t{1043618065}, "skip");
                   auto seeder = LinearCongruential::make(2147483563, 40014, 0, 19780503).value();
-                  std::vector<std::uint64_t> first = take(seeder, 24);
+                  std::vector<std::uint64_t> first = take(seeder, 24).value();
                   std::ranges::for_each(first, [](std::uint64_t& x) { x %= 1U << 24; });
                   auto borrow = SubtractWithBorrow::make(1U << 24, 10, first, first.back() == 0).value();
-                  t.expect_eq(take(borrow, 10000).back(), std::uint64_t{7937952}, "ranlux24_base");
+                  t.expect_eq(take(borrow, 10000)->back(), std::uint64_t{7937952}, "ranlux24_base");
                   auto fibonacci = LaggedFibonacci::make(LaggedOperation::add, 1, 63, {0, 1}).value();
-                  t.expect_eq(take(fibonacci, 80).back(), std::uint64_t{37889062373143906}, "Fibonacci number 81");
+                  t.expect_eq(take(fibonacci, 80)->back(), std::uint64_t{37889062373143906}, "Fibonacci number 81");
                   t.expect(!LinearCongruential::make(1, 0, 0, 0) && !LaggedFibonacci::make(LaggedOperation::add, 1, 8, {2, 4}) &&
                                !SubtractWithBorrow::make(10, 2, {1, 2}), "refused");
               })
@@ -67,7 +67,7 @@ auto main() -> int {
               })
         .test("probabilities",
               [](TestContext& t) {
-                  const auto poker = poker_probabilities(10, 5);
+                  const auto poker = poker_probabilities(10, 5).value();
                   t.expect(near(poker.at(1), 0.0001, 1e-12) && near(poker.at(2), 0.0135, 1e-12) && near(poker.at(3), 0.18, 1e-12) &&
                                near(poker.at(4), 0.504, 1e-12) && near(poker.at(5), 0.3024, 1e-12), "five digits");
                   const auto collisions = collision_probabilities(1U << 20, 1U << 14).value();
@@ -78,12 +78,22 @@ auto main() -> int {
                   t.expect(near(pearson_test(std::vector<std::size_t>{10, 20}, std::vector<double>{0.5, 0.5})->p_value, 0.0679, 1e-4), "one degree");
                   t.expect(!pearson_test(std::vector<std::size_t>{4, 4}, std::vector<double>{0.5, 0.5}), "too few");
               })
+        .test("limits",
+              [](TestContext& t) {
+                  constexpr std::size_t kHuge = std::numeric_limits<std::size_t>::max();
+                  const auto refused = std::unexpected(MathError::overflow);
+                  Good good;
+                  t.expect(take(good, kHuge) == refused && take_units(good, kHuge) == refused && !Shuffled<Good>::make(good, kHuge) && !Shuffled<Good>::make(good, 0), "numbers");
+                  t.expect(poker_probabilities(kHuge, kHuge) == refused && poker_probabilities(0, 1) == std::unexpected(MathError::domain_error) &&
+                               coupon_probabilities(kHuge - 1, kHuge) == refused && collision_probabilities(1, kHuge) == refused, "probabilities");
+                  t.expect(!serial_correlation(std::vector<double>{1.7e308, -1.7e308, -1.7e308}), "a difference that does not fit");
+              })
         .test("p-values of a good generator are uniform",
               [](TestContext& t) {
                   Good good;
                   std::map<std::string, std::vector<double>> p;
                   for (int i = 0; i < 150; ++i) {
-                      const auto u = take_units(good, 4000);
+                      const auto u = take_units(good, 4000).value();
                       const auto d = digits(good, 4000, 5);
                       p["frequency"].push_back(frequency_test(d, 5)->p_value);
                       p["serial"].push_back(serial_test(d, 5)->p_value);
@@ -109,12 +119,12 @@ auto main() -> int {
               [](TestContext& t) {
                   // The low bits of a generator modulo a power of two alternate.
                   auto low = LinearCongruential::make(1U << 31, 1103515245, 12345, 1).value();
-                  auto bits = take(low, 4000);
+                  auto bits = take(low, 4000).value();
                   std::ranges::for_each(bits, [](std::uint64_t& x) { x %= 2; });
                   t.expect(serial_test(bits, 2, 3)->p_value < 1e-9, "low bits");
                   // Additive generators have no neighbours x, y with a sum between them.
                   auto additive = LaggedFibonacci::make(LaggedOperation::add, 1, 40, {123456789, 987654321}).value();
-                  t.expect(permutation_test(take_units(additive, 6000), 3)->p_value < 1e-9, "Fibonacci");
+                  t.expect(permutation_test(take_units(additive, 6000).value(), 3)->p_value < 1e-9, "Fibonacci");
                   // RANDU in cubes.
                   auto randu = LinearCongruential::make(1U << 31, 65539, 0, 1).value();
                   const auto u = digits(randu, 3 * 16384, 100);

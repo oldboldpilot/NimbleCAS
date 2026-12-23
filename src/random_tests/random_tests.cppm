@@ -22,20 +22,24 @@ concept Generator = requires(G g, const G& k) {
     { g.next() } -> std::same_as<std::uint64_t>;
     { k.range() } -> std::same_as<std::uint64_t>;
 };
-// `count` numbers, and the same divided by the range, so in [0, 1).
-[[nodiscard]] auto take(Generator auto& g, std::size_t count) -> std::vector<std::uint64_t> {
+// `count` numbers, and the same divided by the range, so in [0, 1). overflow above kMostNumbers.
+inline constexpr std::size_t kMostNumbers = std::size_t{1} << 27;
+[[nodiscard]] auto take(Generator auto& g, std::size_t count) -> Result<std::vector<std::uint64_t>> {
+    if (count > kMostNumbers) {
+        return make_error<std::vector<std::uint64_t>>(MathError::overflow);
+    }
     std::vector<std::uint64_t> out(count);
     std::ranges::generate(out, [&] { return g.next(); });
     return out;
 }
-[[nodiscard]] auto take_units(Generator auto& g, std::size_t count) -> std::vector<double> {
+[[nodiscard]] auto take_units(Generator auto& g, std::size_t count) -> Result<std::vector<double>> {
     // Rounding must not give 1.
     constexpr double kBelowOne = 1 - std::numeric_limits<double>::epsilon() / 2;
-    std::vector<double> out(count);
-    std::ranges::generate(out, [&] {
-        return std::min(kBelowOne, static_cast<double>(g.next()) / static_cast<double>(g.range()));
+    return take(g, count).transform([&](const std::vector<std::uint64_t>& numbers) {
+        const auto range = static_cast<double>(g.range());
+        return numbers | std::views::transform([&](std::uint64_t x) { return std::min(kBelowOne, static_cast<double>(x) / range); }) |
+               std::ranges::to<std::vector<double>>();
     });
-    return out;
 }
 
 // x -> (a x + c) mod m (3.2.1).
@@ -113,17 +117,24 @@ private:
 template <Generator G>
 class Shuffled {
 public:
-    // A table of at least one entry is used.
-    Shuffled(G source, std::size_t entries) : source_(std::move(source)), table_(take(source_, std::max<std::size_t>(entries, 1))), last_(source_.next()) {}
+    // domain_error for a table without entries, overflow above kMostNumbers.
+    [[nodiscard]] static auto make(G source, std::size_t entries) -> Result<Shuffled> {
+        if (entries == 0) {
+            return make_error<Shuffled>(MathError::domain_error);
+        }
+        return take(source, entries).transform([&](std::vector<std::uint64_t> table) { return Shuffled{std::move(source), std::move(table)}; });
+    }
     auto next() -> std::uint64_t {
         const double share = static_cast<double>(last_) / static_cast<double>(range());
-        const auto place = static_cast<std::size_t>(share * static_cast<double>(table_.size()));
+        // A generator that breaks its promise about the range gets the last entry.
+        const auto place = share < 1 ? static_cast<std::size_t>(share * static_cast<double>(table_.size())) : table_.size() - 1;
         last_ = std::exchange(table_.at(std::min(place, table_.size() - 1)), source_.next());
         return last_;
     }
     [[nodiscard]] auto range() const -> std::uint64_t { return source_.range(); }
 
 private:
+    Shuffled(G source, std::vector<std::uint64_t> table) : source_(std::move(source)), table_(std::move(table)), last_(source_.next()) {}
     G source_;
     std::vector<std::uint64_t> table_;
     std::uint64_t last_;
@@ -211,18 +222,22 @@ struct CorrelationResult {
     double p_value{};  // of both sides, by the normal distribution
 };
 // The circular serial correlation at a lag. domain_error unless n > 2 and 0 < 2 lag < n, since
-// half a turn would count every pair twice; undefined_value for equal values.
+// half a turn would count every pair twice; undefined_value for equal values, overflow for values
+// whose differences do not fit.
 [[nodiscard]] auto serial_correlation(std::span<const double> values, std::size_t lag = 1)
     -> Result<CorrelationResult>;
 
 // ---- Probabilities used above --------------------------------------------------------------------
 
+// overflow when these take more than 2^28 steps; so in the tests that use them.
 // Entry r: that k random digits below d have r different values, for r = 0, ..., min(k, d).
-[[nodiscard]] auto poker_probabilities(std::uint64_t d, std::size_t k) -> std::vector<double>;
+// domain_error for d = 0.
+[[nodiscard]] auto poker_probabilities(std::uint64_t d, std::size_t k) -> Result<std::vector<double>>;
 // Entry i: that the set of d digits is complete after exactly d + i, for all lengths below `most`,
 // and at last that it takes `most` or more. domain_error unless 0 < d < most.
 [[nodiscard]] auto coupon_probabilities(std::uint64_t d, std::size_t most) -> Result<std::vector<double>>;
-// Entry c: that n values below m have c collisions. domain_error for m = 0.
+// Entry c: that n values below m have c collisions. domain_error for m = 0, overflow above 2^22
+// values.
 [[nodiscard]] auto collision_probabilities(std::uint64_t m, std::size_t n) -> Result<std::vector<double>>;
 
 }  // namespace nimblecas::random_tests

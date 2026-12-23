@@ -12,6 +12,7 @@ auto bind_adaptive(Library& library) -> void;
 auto bind_analysis(Library& library) -> void;
 auto bind_analytics(Library& library) -> void;
 auto bind_angular_momentum(Library& library) -> void;
+auto bind_arithmetic_algorithms(Library& library) -> void;
 auto bind_astro_time(Library& library) -> void;
 auto bind_astrodynamics(Library& library) -> void;
 auto bind_backtracking(Library& library) -> void;
@@ -186,6 +187,7 @@ auto bind_all(Library& library) -> void {
     bind_analysis(library);
     bind_analytics(library);
     bind_angular_momentum(library);
+    bind_arithmetic_algorithms(library);
     bind_astro_time(library);
     bind_astrodynamics(library);
     bind_backtracking(library);

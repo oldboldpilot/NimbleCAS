@@ -38,8 +38,10 @@ auto interpolation_search(std::span<const std::int64_t> sorted, std::int64_t val
         const std::int64_t most = sorted.first(high).back();
         if (!halve && least < most && value >= least && value <= most) {
             // The estimate only chooses where to look, so rounding costs a probe at worst.
-            const double part = (static_cast<double>(value) - static_cast<double>(least)) /
-                                (static_cast<double>(most) - static_cast<double>(least));
+            const auto above = [&](std::int64_t x) {  // exact, and not 0 for the greatest one
+                return static_cast<double>(static_cast<std::uint64_t>(x) - static_cast<std::uint64_t>(least));
+            };
+            const double part = above(value) / above(most);
             const auto reach = static_cast<double>(high - low - 1);
             probe = std::min(high - 1, low + static_cast<std::size_t>(std::clamp(part, 0.0, 1.0) * reach));
         }
@@ -459,80 +461,82 @@ auto PatriciaTree::valid() const -> bool {
 
 // ---- Ternary search tree ---------------------------------------------------------------------
 
-auto TernarySearchTree::insert_at(std::size_t at, std::string_view key) -> std::size_t {
+auto TernarySearchTree::link(std::size_t at, Side side) -> std::size_t& {
     if (at == kNil) {
-        at = nodes_.make({.byte = byte(key.front())});
+        return root_;
     }
-    const unsigned char b = byte(key.front());
-    if (b == nodes_[at].byte && key.size() == 1) {
-        count_ += std::exchange(nodes_[at].ends, true) ? 0 : 1;
-        return at;
-    }
-    // The pool may move during the call, so the link is stored afterwards.
-    if (b < nodes_[at].byte) {
-        const std::size_t child = insert_at(nodes_[at].less, key);
-        nodes_[at].less = child;
-    } else if (b > nodes_[at].byte) {
-        const std::size_t child = insert_at(nodes_[at].greater, key);
-        nodes_[at].greater = child;
-    } else {
-        const std::size_t child = insert_at(nodes_[at].equal, key.substr(1));
-        nodes_[at].equal = child;
-    }
-    return at;
+    Node& node = nodes_[at];
+    return side == Side::less ? node.less : side == Side::equal ? node.equal : node.greater;
 }
 
 auto TernarySearchTree::insert(std::string_view key) -> bool {
-    const std::size_t before = count_;
     if (key.empty()) {
-        count_ += std::exchange(empty_key_, true) ? 0 : 1;
-    } else {
-        root_ = insert_at(root_, key);
+        const bool fresh = !std::exchange(empty_key_, true);
+        count_ += fresh ? 1 : 0;
+        return fresh;
     }
-    return count_ != before;
-}
-
-auto TernarySearchTree::erase_at(std::size_t at, std::string_view key) -> std::size_t {
-    if (at == kNil) {
-        return at;
+    std::size_t above = kNil;
+    Side side = Side::equal;
+    while (true) {
+        const unsigned char b = byte(key.front());
+        if (link(above, side) == kNil) {
+            const std::size_t made = nodes_.make({.byte = b});  // may move the nodes
+            link(above, side) = made;
+        }
+        above = link(above, side);
+        Node& node = nodes_[above];
+        if (b != node.byte) {
+            side = b < node.byte ? Side::less : Side::greater;
+        } else if (key.size() > 1) {
+            side = Side::equal;
+            key.remove_prefix(1);
+        } else {
+            const bool fresh = !std::exchange(node.ends, true);
+            count_ += fresh ? 1 : 0;
+            return fresh;
+        }
     }
-    Node& node = nodes_[at];
-    const unsigned char b = byte(key.front());
-    if (b < node.byte) {
-        node.less = erase_at(node.less, key);
-    } else if (b > node.byte) {
-        node.greater = erase_at(node.greater, key);
-    } else if (key.size() > 1) {
-        node.equal = erase_at(node.equal, key.substr(1));
-    } else {
-        count_ -= std::exchange(node.ends, false) ? 1 : 0;
-    }
-    if (node.ends || node.equal != kNil) {
-        return at;
-    }
-    // No key goes through this node any more: hang one side below the other.
-    const std::size_t less = node.less;
-    const std::size_t greater = node.greater;
-    nodes_.release(at);
-    if (less == kNil || greater == kNil) {
-        return less == kNil ? greater : less;
-    }
-    std::size_t last = less;
-    while (nodes_[last].greater != kNil) {
-        last = nodes_[last].greater;
-    }
-    nodes_[last].greater = greater;
-    return less;
 }
 
 auto TernarySearchTree::erase(std::string_view key) -> bool {
-    const std::size_t before = count_;
-    if (key.empty()) {
-        count_ -= std::exchange(empty_key_, false) ? 1 : 0;
-    } else {
-        root_ = erase_at(root_, key);
+    if (!contains(key)) {
+        return false;
     }
-    return count_ != before;
+    --count_;
+    if (key.empty()) {
+        empty_key_ = false;
+        return true;
+    }
+    std::vector<std::pair<std::size_t, Side>> path{{kNil, Side::equal}};  // the links that lead to the key
+    while (true) {
+        const std::size_t at = link(path.back().first, path.back().second);
+        Node& node = nodes_[at];
+        const unsigned char b = byte(key.front());
+        if (b == node.byte && key.size() == 1) {
+            node.ends = false;
+            break;
+        }
+        path.emplace_back(at, b < node.byte ? Side::less : b > node.byte ? Side::greater : Side::equal);
+        key.remove_prefix(b == node.byte ? 1 : 0);
+    }
+    // Upwards, as long as no key goes through the node any more: one side goes below the other.
+    for (const auto& [above, side] : path | std::views::reverse) {
+        std::size_t& to = link(above, side);
+        const Node node = nodes_[to];
+        if (node.ends || node.equal != kNil) {
+            break;
+        }
+        nodes_.release(to);
+        to = node.less == kNil ? node.greater : node.less;
+        if (node.less != kNil) {
+            std::size_t last = node.less;
+            while (nodes_[last].greater != kNil) {
+                last = nodes_[last].greater;
+            }
+            nodes_[last].greater = node.greater;
+        }
+    }
+    return true;
 }
 
 auto TernarySearchTree::contains(std::string_view key) const -> bool {
@@ -557,81 +561,88 @@ auto TernarySearchTree::contains(std::string_view key) const -> bool {
     return false;
 }
 
-// Calls leave(key) for each key below, in order.
-auto TernarySearchTree::visit(std::size_t at, std::string& prefix, const auto& leave) const -> void {
-    if (at == kNil) {
-        return;
-    }
-    const Node& node = nodes_[at];
-    visit(node.less, prefix, leave);
-    prefix.push_back(static_cast<char>(node.byte));
-    if (node.ends) {
-        leave(prefix);
-    }
-    visit(node.equal, prefix, leave);
-    prefix.pop_back();
-    visit(node.greater, prefix, leave);
-}
-
-auto TernarySearchTree::elements() const -> std::vector<std::string> {
+auto TernarySearchTree::keys(std::optional<std::string_view> pattern) const -> std::vector<std::string> {
     std::vector<std::string> out;
-    if (empty_key_) {
+    if (empty_key_ && (!pattern || pattern->empty())) {
         out.emplace_back();
     }
-    std::string prefix;
-    visit(root_, prefix, [&](const std::string& key) { out.push_back(key); });
-    return out;
-}
-
-auto TernarySearchTree::matching(std::string_view pattern) const -> std::vector<std::string> {
-    std::vector<std::string> out;
-    if (pattern.empty()) {
-        if (empty_key_) {
-            out.emplace_back();
-        }
-        return out;
-    }
-    std::string prefix;
-    const auto seek = [&](const auto& self, std::size_t at) -> void {
-        if (at == kNil) {
-            return;
-        }
-        const Node& node = nodes_[at];
-        const char wanted = pattern[prefix.size()];
-        if (wanted == '?' || byte(wanted) < node.byte) {
-            self(self, node.less);
-        }
-        if (wanted == '?' || byte(wanted) == node.byte) {
-            prefix.push_back(static_cast<char>(node.byte));
-            if (prefix.size() < pattern.size()) {
-                self(self, node.equal);
-            } else if (node.ends) {
-                out.push_back(prefix);
-            }
-            prefix.pop_back();
-        }
-        if (wanted == '?' || byte(wanted) > node.byte) {
-            self(self, node.greater);
+    // In order: the lesser bytes, the keys through this node, the greater bytes.
+    struct Visit {
+        std::size_t at;
+        std::size_t depth;  // the length of the prefix above
+        Side next = Side::less;
+    };
+    std::vector<Visit> path;
+    const auto enter = [&](std::size_t at, std::size_t depth) {
+        if (at != kNil && (!pattern || depth < pattern->size())) {
+            path.push_back({.at = at, .depth = depth});
         }
     };
-    seek(seek, root_);
+    enter(root_, 0);
+    std::string prefix;
+    while (!path.empty()) {
+        const auto [at, depth, turn] = path.back();
+        const Node& node = nodes_[at];
+        const std::optional<unsigned char> wanted =
+            pattern.and_then([&](std::string_view p) { return p[depth] == '?' ? std::nullopt : std::optional{byte(p[depth])}; });
+        prefix.resize(depth);
+        switch (turn) {
+            case Side::less:
+                path.back().next = Side::equal;
+                if (!wanted || *wanted < node.byte) {
+                    enter(node.less, depth);
+                }
+                break;
+            case Side::equal:
+                path.back().next = Side::greater;
+                if (!wanted || *wanted == node.byte) {
+                    prefix.push_back(static_cast<char>(node.byte));
+                    if (node.ends && (!pattern || prefix.size() == pattern->size())) {
+                        out.push_back(prefix);
+                    }
+                    enter(node.equal, depth + 1);
+                }
+                break;
+            case Side::greater:
+                path.pop_back();
+                if (!wanted || *wanted > node.byte) {
+                    enter(node.greater, depth);
+                }
+                break;
+        }
+    }
     return out;
 }
 
+auto TernarySearchTree::elements() const -> std::vector<std::string> { return keys(std::nullopt); }
+auto TernarySearchTree::matching(std::string_view pattern) const -> std::vector<std::string> { return keys(pattern); }
+
 auto TernarySearchTree::valid() const -> bool {
-    std::size_t seen = 0;
     // Bytes of siblings lie strictly between the bounds; no node is without a key.
-    const auto sound = [&](const auto& self, std::size_t at, int low, int high) -> bool {
+    struct Visit {
+        std::size_t at;
+        int low;
+        int high;
+    };
+    std::size_t seen = 0;
+    std::vector<Visit> todo{{.at = root_, .low = -1, .high = 256}};
+    while (!todo.empty()) {
+        const auto [at, low, high] = todo.back();
+        todo.pop_back();
         if (at == kNil) {
-            return true;
+            continue;
         }
         ++seen;
         const Node& node = nodes_[at];
         const int b = node.byte;
-        return b > low && b < high && (node.ends || node.equal != kNil) && self(self, node.less, low, b) &&
-               self(self, node.greater, b, high) && self(self, node.equal, -1, 256);
-    };
-    return sound(sound, root_, -1, 256) && seen == nodes_.in_use() && elements().size() == count_;
+        if (b <= low || b >= high || (!node.ends && node.equal == kNil)) {
+            return false;
+        }
+        todo.push_back({.at = node.less, .low = low, .high = b});
+        todo.push_back({.at = node.greater, .low = b, .high = high});
+        todo.push_back({.at = node.equal, .low = -1, .high = 256});
+    }
+    return seen == nodes_.in_use() && elements().size() == count_;
 }
 
 // ---- Costs of hashing ------------------------------------------------------------------------
@@ -705,6 +716,10 @@ auto bloom_error_rate_exact(const BloomPlan& plan, std::size_t keys) -> Result<d
 }
 
 // ---- Disjoint sets ---------------------------------------------------------------------------
+
+auto DisjointSets::make(std::size_t n) -> Result<DisjointSets> {
+    return n > kMostElements ? make_error<DisjointSets>(MathError::overflow) : Result<DisjointSets>{DisjointSets(n)};
+}
 
 DisjointSets::DisjointSets(std::size_t n) : parent_(n), size_(n, 1), sets_(n) {
     std::iota(parent_.begin(), parent_.end(), std::size_t{0});
@@ -797,6 +812,10 @@ auto lowbit(std::size_t i) -> std::size_t { return i & (~i + 1); }
 
 }  // namespace
 
+auto FenwickTree::make(std::size_t n) -> Result<FenwickTree> {
+    return n > kMostElements ? make_error<FenwickTree>(MathError::overflow) : Result<FenwickTree>{FenwickTree(n)};
+}
+
 auto FenwickTree::from(std::span<const std::int64_t> values) -> Result<FenwickTree> {
     FenwickTree tree(values.size());
     Result<void> done;
@@ -854,7 +873,10 @@ auto FenwickTree::count_reaching(std::int64_t target) const -> std::size_t {
     for (std::size_t step = std::bit_floor(sums_.size()); step > 0; step /= 2) {
         if (at + step <= sums_.size() && sums_.at(at + step - 1) < target) {
             at += step;
-            target -= sums_.at(at - 1);
+            // Values that are negative after all must not lead out of the range.
+            if (__builtin_sub_overflow(target, sums_.at(at - 1), std::addressof(target))) {
+                target = std::numeric_limits<std::int64_t>::max();
+            }
         }
     }
     return at + 1;

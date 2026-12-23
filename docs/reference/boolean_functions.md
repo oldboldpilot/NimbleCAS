@@ -56,7 +56,7 @@ counting and scanning, the functions of `<bit>` are machine instructions.
 | Error | When |
 | :--- | :--- |
 | `domain_error` | Operands with different variables or orders; an index out of range; a wrong number of values or weights; a string that is no table; division by the empty family; no permutation; `next_same_weight` of 0 or without a next number. |
-| `overflow` | More than 20 variables in a table, 12 in `prime_implicants`, 2^22 nodes in a `Bdd`; more sets than asked for; weights beyond `int64`. |
+| `overflow` | More than 20 variables in a table, 12 in `prime_implicants`, 2^22 in `least_model`, 1000 in a `Bdd`; more than 2^22 nodes in a `Bdd` or `Family`; more sets than asked for; weights beyond `int64`. |
 | `not_implemented` | `threshold_form` above 8 variables, `optimum_chain` above 6. |
 | `not_converged` | The budget of `minimal_cover` or `optimum_chain` is spent. |
 
