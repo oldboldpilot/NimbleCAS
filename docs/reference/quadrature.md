@@ -1,0 +1,66 @@
+# `nimblecas.quadrature` — Reference
+
+**Author:** Olumuyiwa Oluwasanmi
+
+Source: `src/quadrature/quadrature.cppm`, `src/quadrature/quadrature.cpp`
+
+Numerical integration of functions given as code. Each integrator returns a value, an error estimate
+and the number of evaluations, or refuses.
+
+```cpp
+import nimblecas.quadrature;
+```
+
+Depends on [`core`](core.md).
+
+## Choosing an integrator
+
+| Function | Use it for | Method |
+|---|---|---|
+| `integrate_adaptive` | the usual case; either limit may be infinite | bisection with the 10 and 21 point Gauss-Kronrod pair |
+| `integrate_endpoint_singular` | algebraic or logarithmic singularities at the ends | tanh-sinh |
+| `integrate_endpoint_distances` | the same at an end other than 0 | tanh-sinh; the integrand also gets its exact distances from the ends |
+| `integrate_principal_value` | the Cauchy principal value of f(x) / (x - pole) | the odd part cancels around the pole |
+| `integrate_box` | a finite box in 2 to 15 dimensions | subdivision with the Genz-Malik rules |
+
+`gauss_legendre`, `gauss_jacobi`, `gauss_laguerre` and `gauss_hermite` return Gauss rules of up to
+1000 points.
+
+## Options
+
+| Field | Default | Meaning |
+|---|---|---|
+| `absolute`, `relative` | 1e-12, 1e-10 | Stop when the error is at most `max(absolute, relative * abs(value))`. |
+| `max_evaluations` | 1,000,000 | The budget. |
+| `breakpoints` | none | Interior points where the integrand is not smooth, or where it has a narrow peak. |
+
+## Errors
+
+| Error | When |
+|---|---|
+| `domain_error` | A NaN limit, bad tolerances, a bad dimension, pole or Gauss parameter, or an integrand value that is not finite. |
+| `not_converged` | The tolerance was not met within the budget or within double precision. A divergent integral ends here, or as `domain_error` when its values overflow. |
+
+## Limits
+
+- The error is an estimate, not a bound. A peak that falls between all sample points is not seen.
+  On an infinite range put a breakpoint at a peak that is far from the finite limit, or from 0.
+- `1 / sqrt(1 - x)` on [0, 1] is refused by `integrate_endpoint_singular`: doubles near 1 are too far
+  apart. Use `integrate_endpoint_distances`.
+- The cost of `integrate_box` grows quickly with the dimension. Above about 7 use
+  [`qmc`](qmc.md) or [`montecarlo`](montecarlo.md).
+- Integrals over an infinite range of a slowly decaying oscillation are not supported.
+
+## Example
+
+```cpp
+integrate_adaptive([](double x) { return std::exp(-x * x); }, -kInf, kInf);  // sqrt(pi)
+integrate_endpoint_distances(
+    [](double, double from_a, double to_b) { return 1.0 / std::sqrt(from_a * to_b); }, 3.0, 5.0);  // pi
+```
+
+## Tests
+
+`tests/quadrature_tests.cpp` compares with closed forms and with Abramowitz and Stegun, Tables 25.4,
+25.9 and 25.10. `tests/fuzz/quadrature_fuzz.cpp` draws the parameters of integrands with a closed
+form, and requires that the true error is within the estimate.

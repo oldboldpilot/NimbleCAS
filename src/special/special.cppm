@@ -1048,6 +1048,10 @@ auto pochhammer(double x, int n) -> Result<double> {
     if (!std::isfinite(x) || n < 0) {
         return make_error<double>(MathError::domain_error);
     }
+    // One factor is 0. The product before it can overflow, and n can be huge.
+    if (x <= 0.0 && x == std::floor(x) && static_cast<double>(n) > -x) {
+        return 0.0;
+    }
     double prod = 1.0;
     for (int k = 0; k < n; ++k) {
         prod *= (x + static_cast<double>(k));

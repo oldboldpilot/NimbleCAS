@@ -597,6 +597,13 @@ target_sources(nimblecas_sat PRIVATE src/sat/incremental.cpp)
 target_link_libraries(nimblecas_sat
   PUBLIC nimblecas_rng nimblecas_parallel nimblecas_core std_module)
 
+# ---- nimblecas.quadrature : adaptive, tanh-sinh, principal-value and box integration, Gauss rules ----
+add_library(nimblecas_quadrature ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_quadrature PUBLIC
+  FILE_SET CXX_MODULES FILES src/quadrature/quadrature.cppm)
+target_sources(nimblecas_quadrature PRIVATE src/quadrature/quadrature.cpp)
+target_link_libraries(nimblecas_quadrature PUBLIC nimblecas_core std_module)
+
 # ---- nimblecas.maxsat : weighted partial MaxSAT (core-guided, linear search, branch and bound) ----
 add_library(nimblecas_maxsat ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_maxsat PUBLIC
@@ -2072,6 +2079,10 @@ target_link_libraries(sat_tests
   PRIVATE nimblecas_sat nimblecas_rng nimblecas_parallel nimblecas_core nimblecas_testing
           std_module)
 add_test(NAME sat_tests COMMAND sat_tests)
+add_executable(quadrature_tests tests/quadrature_tests.cpp)
+target_link_libraries(quadrature_tests
+  PRIVATE nimblecas_quadrature nimblecas_core nimblecas_testing std_module)
+add_test(NAME quadrature_tests COMMAND quadrature_tests)
 add_executable(maxsat_tests tests/maxsat_tests.cpp)
 target_link_libraries(maxsat_tests
   PRIVATE nimblecas_maxsat nimblecas_core nimblecas_testing std_module)
@@ -2367,6 +2378,7 @@ nimblecas_add_fuzz(bigint nimblecas_fuzz_exact)
 nimblecas_add_fuzz(ratpoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(sat)
 nimblecas_add_fuzz(maxsat)
+nimblecas_add_fuzz(quadrature)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)

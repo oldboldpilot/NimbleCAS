@@ -223,6 +223,9 @@ auto refusals(TestContext& t) -> void {
 
 // The shrunk cases of the first fuzz run (Rule 76). References: mpmath, 60 digits.
 auto fuzz_regressions(TestContext& t) -> void {
+    t.expect(pochhammer(-30.0, 2147483647) == 0.0 && pochhammer(-200.0, 201) == 0.0 &&
+                 pochhammer(-3.0, 3) == -6.0,
+             "a Pochhammer symbol with a zero factor, before which the product may overflow");
     const auto near = [&](Result<double> r, double expected, std::string_view what) {
         t.expect(r && std::abs(*r - expected) <= 1e-14 * std::abs(expected), what);
     };
