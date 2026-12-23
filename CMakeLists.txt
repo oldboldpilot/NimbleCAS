@@ -1018,6 +1018,22 @@ target_sources(nimblecas_special PRIVATE
 target_link_libraries(nimblecas_special
   PUBLIC nimblecas_core std_module)
 
+# ---- nimblecas.distributions : probability distributions as values ----
+add_library(nimblecas_distributions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_distributions PUBLIC
+  FILE_SET CXX_MODULES FILES src/distributions/distributions.cppm src/distributions/law.cppm)
+target_sources(nimblecas_distributions PRIVATE
+  src/distributions/kernel.cpp
+  src/distributions/law.cpp
+  src/distributions/continuous.cpp
+  src/distributions/discrete.cpp
+  src/distributions/derived.cpp
+  src/distributions/fit.cpp
+  src/distributions/multivariate.cpp)
+target_link_libraries(nimblecas_distributions
+  PUBLIC nimblecas_rng nimblecas_core std_module
+  PRIVATE nimblecas_special nimblecas_quadrature)
+
 # ---- nimblecas.fractional : Mittag-Leffler, fractional integrals, derivatives and IVPs ----
 add_library(nimblecas_fractional ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_fractional PUBLIC
@@ -2650,6 +2666,11 @@ target_link_libraries(hypercomplex_tests
   PRIVATE nimblecas_hypercomplex nimblecas_core nimblecas_testing std_module)
 add_test(NAME hypercomplex_tests COMMAND hypercomplex_tests)
 
+add_executable(distributions_tests tests/distributions_tests.cpp)
+target_link_libraries(distributions_tests
+  PRIVATE nimblecas_distributions nimblecas_rng nimblecas_core nimblecas_testing std_module)
+add_test(NAME distributions_tests COMMAND distributions_tests)
+
 # ---- Fuzz tests (Rule 76) ----
 add_executable(fuzz_tests tests/fuzz_tests.cpp)
 target_link_libraries(fuzz_tests
@@ -2681,6 +2702,7 @@ nimblecas_add_fuzz(ratpoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(sat)
 nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(quadrature)
+nimblecas_add_fuzz(distributions nimblecas_quadrature nimblecas_rng)
 nimblecas_add_fuzz(odesolve)
 nimblecas_add_fuzz(stationary)
 nimblecas_add_fuzz(library nimblecas_fuzz_exact)
