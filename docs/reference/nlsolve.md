@@ -109,6 +109,10 @@ directly.
 [[nodiscard]] auto newton(const ResidualFn& F, const JacobianFn& J,
                           std::span<const double> x0, const Options& opts = {})
     -> Result<SolveResult>;
+
+// One equation: the bits of newton, without memory from the heap. An empty slope: finite differences.
+[[nodiscard]] auto newton_scalar(const std::function<double(double)>& f, const std::function<double(double)>& slope,
+                                 double x0, const Options& opts = {}) -> Result<ScalarResult>;
 ```
 
 Newton's method: the linear step `J s = −F` is solved by dense Gaussian

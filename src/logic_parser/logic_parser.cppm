@@ -170,7 +170,8 @@ enum class TokKind : std::uint8_t {
 
 struct PToken {
     TokKind kind{TokKind::eof};
-    std::string text;         // atom/var name, or the raw digits for an integer
+    std::string_view text;    // atom/var name, or the raw digits for an integer: in the source or in `decoded`
+    std::unique_ptr<const std::string> decoded;  // the text of a quoted atom, whose escapes are resolved
     std::int64_t value{0};    // integer value when kind == integer
     bool quoted{false};       // came from '...', so it is NEVER an operator
     std::size_t position{0};  // byte offset in the source, for diagnostics
@@ -583,7 +584,8 @@ struct PToken {
             }
             PToken tok;
             tok.kind = TokKind::atom;
-            tok.text = std::move(decoded);
+            tok.decoded = std::make_unique<const std::string>(std::move(decoded));
+            tok.text = *tok.decoded;
             tok.quoted = true;
             tok.position = tok_start;
             tokens.push_back(std::move(tok));
@@ -676,7 +678,7 @@ struct PToken {
                 }
                 PToken tok;
                 tok.kind = TokKind::integer;
-                tok.text = std::string(src.substr(tok_start, pos - tok_start));
+                tok.text = src.substr(tok_start, pos - tok_start);
                 tok.value = code_val;
                 tok.position = tok_start;
                 tokens.push_back(std::move(tok));
@@ -707,7 +709,7 @@ struct PToken {
                 }
                 PToken tok;
                 tok.kind = TokKind::integer;
-                tok.text = std::string(src.substr(tok_start, pos - tok_start));
+                tok.text = src.substr(tok_start, pos - tok_start);
                 tok.value = val;
                 tok.position = tok_start;
                 tokens.push_back(std::move(tok));
@@ -738,7 +740,7 @@ struct PToken {
                 }
                 PToken tok;
                 tok.kind = TokKind::integer;
-                tok.text = std::string(src.substr(tok_start, pos - tok_start));
+                tok.text = src.substr(tok_start, pos - tok_start);
                 tok.value = val;
                 tok.position = tok_start;
                 tokens.push_back(std::move(tok));
@@ -769,7 +771,7 @@ struct PToken {
                 }
                 PToken tok;
                 tok.kind = TokKind::integer;
-                tok.text = std::string(src.substr(tok_start, pos - tok_start));
+                tok.text = src.substr(tok_start, pos - tok_start);
                 tok.value = val;
                 tok.position = tok_start;
                 tokens.push_back(std::move(tok));
@@ -805,7 +807,7 @@ struct PToken {
                 }
                 PToken big;
                 big.kind = TokKind::integer;
-                big.text = std::string(digits);
+                big.text = digits;
                 big.value = 0;
                 big.needs_negation = true;
                 big.position = tok_start;
@@ -818,7 +820,7 @@ struct PToken {
             }
             PToken tok;
             tok.kind = TokKind::integer;
-            tok.text = std::string(src.substr(tok_start, pos - tok_start));
+            tok.text = src.substr(tok_start, pos - tok_start);
             tok.value = val;
             tok.position = tok_start;
             tokens.push_back(std::move(tok));
@@ -833,7 +835,7 @@ struct PToken {
             }
             PToken tok;
             tok.kind = TokKind::var;
-            tok.text = std::string(src.substr(tok_start, pos - tok_start));
+            tok.text = src.substr(tok_start, pos - tok_start);
             tok.position = tok_start;
             tokens.push_back(std::move(tok));
             prev_token_end = pos;
@@ -847,7 +849,7 @@ struct PToken {
             }
             PToken tok;
             tok.kind = TokKind::atom;
-            tok.text = std::string(src.substr(tok_start, pos - tok_start));
+            tok.text = src.substr(tok_start, pos - tok_start);
             tok.position = tok_start;
             tokens.push_back(std::move(tok));
             prev_token_end = pos;
@@ -882,7 +884,7 @@ struct PToken {
             }
             PToken tok;
             tok.kind = TokKind::atom;
-            tok.text = std::string(src.substr(tok_start, pos - tok_start));
+            tok.text = src.substr(tok_start, pos - tok_start);
             tok.position = tok_start;
             tokens.push_back(std::move(tok));
             prev_token_end = pos;
@@ -1580,7 +1582,7 @@ struct ParsedTerm {
 [[nodiscard]] auto par_parse_canonical_compound(const std::vector<PToken>& toks, std::size_t& pos,
                                                  const OperatorTable& ops, VarScope& scope,
                                                  std::size_t depth) -> Result<ParsedTerm> {
-    std::string functor = toks[pos].text;
+    std::string functor{toks[pos].text};
     pos += 2; // consume atom and open '('
     if (pos < toks.size() && toks[pos].kind == TokKind::close) {
         // Zero arguments in f() is an explicit syntax error in ISO Prolog.
@@ -1692,7 +1694,7 @@ struct ParsedTerm {
     }
 
     if (tok.kind == TokKind::var) {
-        const std::string& vname = tok.text;
+        const std::string vname{tok.text};
         pos++;
         if (vname == "_") {
             // Anonymous variables never unify with earlier anonymous occurrences in the clause.
@@ -1739,7 +1741,7 @@ struct ParsedTerm {
 
         // Quoted atoms never represent operators according to ISO Prolog rules.
         if (tok.quoted) {
-            Term t = make_atom(tok.text);
+            Term t = make_atom(std::string{tok.text});
             pos++;
             return ParsedTerm{std::move(t), 0};
         }
@@ -1762,7 +1764,7 @@ struct ParsedTerm {
             const bool next_cannot_start =
                 (pos + 1 >= toks.size()) || par_cannot_start_term(toks[pos + 1], ops);
             if (next_cannot_start) {
-                std::string name = tok.text;
+                std::string name{tok.text};
                 pos++;
                 const std::uint32_t pri = par_operator_priority(ops, name);
                 if (pri > max_priority) {
@@ -1773,7 +1775,7 @@ struct ParsedTerm {
 
             // Fall back to a plain atom if the prefix operator's priority exceeds the current allowance.
             if (prefix_op->priority > max_priority) {
-                std::string name = tok.text;
+                std::string name{tok.text};
                 pos++;
                 const std::uint32_t pri = par_operator_priority(ops, name);
                 if (pri > max_priority) {
@@ -1782,7 +1784,7 @@ struct ParsedTerm {
                 return ParsedTerm{make_atom(std::move(name)), pri};
             }
 
-            std::string name = tok.text;
+            std::string name{tok.text};
             const std::uint32_t op_pri = prefix_op->priority;
             const std::uint32_t arg_max =
                 (prefix_op->type == OpType::fx) ? (op_pri > 0 ? op_pri - 1 : 0) : op_pri;
@@ -1794,7 +1796,7 @@ struct ParsedTerm {
             return ParsedTerm{make_compound(std::move(name), {std::move(arg_res->term)}), op_pri};
         }
 
-        std::string name = tok.text;
+        std::string name{tok.text};
         pos++;
         std::uint32_t pri = 0;
         if (is_any_operator(ops, name)) {
@@ -1909,7 +1911,7 @@ struct ParsedTerm {
                 if (left.priority > left_max) {
                     return make_error<ParsedTerm>(MathError::syntax_error);
                 }
-                std::string op_name = peek.text;
+                std::string op_name{peek.text};
                 pos++;
                 auto right_res = par_parse_term_impl(toks, pos, right_max, ops, scope, depth + 1);
                 if (!right_res) {
@@ -1930,7 +1932,7 @@ struct ParsedTerm {
                 if (left.priority > left_max) {
                     return make_error<ParsedTerm>(MathError::syntax_error);
                 }
-                std::string op_name = peek.text;
+                std::string op_name{peek.text};
                 pos++;
                 left.term = make_compound(std::move(op_name), {std::move(left.term)});
                 left.priority = op.priority;

@@ -19,7 +19,7 @@ auto norm2(std::span<const ComplexDouble> x) -> double {
     // Scaled, so that neither tiny nor huge entries are lost.
     double big = 0.0;
     for (const ComplexDouble z : x) {
-        big = std::max({big, std::abs(z.real()), std::abs(z.imag())});
+        big = std::max(big, std::max(std::abs(z.real()), std::abs(z.imag())));
     }
     if (big == 0.0 || !std::isfinite(big)) {
         return big;

@@ -224,6 +224,25 @@ auto main() -> int {
     };
     const auto starts = fuzz::vectors_of(numbers, 1, 3);
 
+    // The same bits as newton on a system of one equation, with and without the derivative.
+    const auto one_unknown = [](double c, double x0, const std::vector<double>& s, std::size_t it, std::size_t bt) -> fuzz::Verdict {
+        const auto f = [c](double x) { return x * x * x - 2.0 * x + c; };
+        const auto d = [](double x) { return 3.0 * x * x - 2.0; };
+        const nl::ResidualFn system = [&](std::span<const double> x) { return Vec{f(x.front())}; };
+        const nl::JacobianFn jacobian = [&](std::span<const double> x) { return Vec{d(x.front())}; };
+        const auto agree = [](const Result<nl::ScalarResult>& p, const Result<nl::SolveResult>& q) {
+            return p && q ? p->x == q->x.front() && p->residual == q->residual_norm && p->iterations == q->iterations && p->converged == q->converged
+                          : !p && !q && p.error() == q.error();
+        };
+        for (const nl::Options& o : {nl::Options{}, options_of(s, it, bt), nl::Options{.central_diff = true, .line_search = false}}) {
+            if (!agree(nl::newton_scalar(f, d, x0, o), nl::newton(system, jacobian, Vec{x0}, o)) ||
+                !agree(nl::newton_scalar(f, std::function<double(double)>{}, x0, o), nl::newton(system, Vec{x0}, o))) {
+                return "not the iterates of newton";
+            }
+        }
+        return fuzz::pass();
+    };
+
     return fuzz::Suite("fuzz: nimblecas.nlsolve", 100)
         .function("finite_difference_jacobian",
                   [](const std::vector<double>& x, double step, bool central) {
@@ -252,6 +271,7 @@ auto main() -> int {
                   },
                   settings, limits, limits, starts, fuzz::Arbitrary<bool>::make())
         .function("broyden", one(6), settings, limits, limits, starts)
+        .function("newton_scalar", one_unknown, fuzz::mixed(fuzz::reals(-3.0, 3.0), numbers, 0.2), fuzz::mixed(fuzz::reals(-3.0, 3.0), numbers, 0.2), settings, limits, limits)
         .function("newton_krylov", one(8), settings, limits, limits, starts)
         .function("levenberg_marquardt",
                   [one](const std::vector<double>& s, std::size_t it, std::size_t bt,
