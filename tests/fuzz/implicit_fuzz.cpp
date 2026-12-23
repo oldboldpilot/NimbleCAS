@@ -1,0 +1,249 @@
+// Fuzz tests for nimblecas.implicit (Code Policy Rule 76).
+// @author Olumuyiwa Oluwasanmi
+//
+// The references are substitution of the series back into the equation, by the test's own
+// evaluation of the polynomial, and composition of series.
+
+import std;
+import nimblecas.core;
+import nimblecas.bigint;
+import nimblecas.bigrational;
+import nimblecas.bigpowerseries;
+import nimblecas.evalnum;
+import nimblecas.fuzz;
+import nimblecas.implicit;
+import nimblecas.symbolic;
+
+using namespace nimblecas;
+
+namespace {
+
+auto holds(bool condition, std::string_view what) -> fuzz::Verdict {
+    return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}};
+}
+
+auto q(std::int64_t v) -> BigRational { return BigRational::from_int(v); }
+
+struct Term {
+    std::int64_t c;
+    std::array<std::int64_t, 3> e;
+};
+
+auto polynomials(std::size_t variables) -> fuzz::Domain<std::vector<Term>> {
+    return fuzz::vectors_of(
+        fuzz::Domain<Term>{[variables](fuzz::Source& s) {
+            Term t{static_cast<std::int64_t>(s.below(9)) - 4, {0, 0, 0}};
+            for (auto& e : t.e | std::views::take(variables)) {
+                e = static_cast<std::int64_t>(s.below(3));
+            }
+            return t;
+        }},
+        1, 5);
+}
+
+auto to_expr(const std::vector<Term>& terms, std::span<const std::string> names) -> Expr {
+    std::vector<Expr> sum;
+    for (const auto& t : terms) {
+        std::vector<Expr> factors{Expr::integer(t.c)};
+        auto e = t.e.begin();
+        for (const auto& name : names) {
+            factors.push_back(Expr::symbol(name).pow(Expr::integer(*e++)));
+        }
+        sum.push_back(Expr::product(std::move(factors)));
+    }
+    return Expr::sum(std::move(sum));
+}
+
+auto value(const std::vector<Term>& terms, std::span<const BigRational> at) -> BigRational {
+    BigRational total;
+    for (const auto& t : terms) {
+        auto product = q(t.c);
+        auto e = t.e.begin();
+        for (const auto& v : at) {
+            product = product.multiply(v.pow(*e++).value_or(BigRational{}));
+        }
+        total = total.add(product);
+    }
+    return total;
+}
+
+auto series_value(const std::vector<Term>& terms, std::span<const BigPowerSeries> at)
+    -> BigPowerSeries {
+    const auto order = at.front().order();
+    auto total = BigPowerSeries::zero(order).value();
+    for (const auto& t : terms) {
+        auto product = BigPowerSeries::constant(q(t.c), order).value();
+        auto e = t.e.begin();
+        for (const auto& v : at) {
+            for (std::int64_t i = 0; i < *e; ++i) {
+                product = product.multiply(v).value();
+            }
+            ++e;
+        }
+        total = total.add(product).value();
+    }
+    return total;
+}
+
+auto is_zero(const BigPowerSeries& s) -> bool {
+    return std::ranges::all_of(s.coefficients(), [](const BigRational& c) { return c.is_zero(); });
+}
+
+// F = P - P(x0, y0), so (x0, y0) is on the curve.
+auto through(std::vector<Term> p, std::span<const BigRational> at) -> std::vector<Term> {
+    const auto shift = value(p, at);
+    const auto text = shift.to_string();
+    std::int64_t c = 0;
+    std::from_chars(std::to_address(text.begin()), std::to_address(text.end()), c);
+    p.push_back({-c, {0, 0, 0}});
+    return p;
+}
+
+const std::vector<std::string> xy{"x", "y"};
+const std::vector<std::string> xuv{"x", "u", "v"};
+
+auto series_solves(const std::vector<Term>& p, std::int64_t x0, std::int64_t y0,
+                   std::int64_t order) -> fuzz::Verdict {
+    const std::array at{q(x0), q(y0)};
+    const auto terms = through(p, at);
+    const auto y = implicit_series(to_expr(terms, xy), "x", "y", q(x0), q(y0),
+                                   static_cast<std::size_t>(order));
+    if (!y) {
+        // Refused exactly at a singular point.
+        auto slope = BigRational{};
+        for (const auto& t : terms) {
+            if (t.e.at(1) > 0) {
+                slope = slope.add(q(t.c * t.e.at(1))
+                                      .multiply(q(x0).pow(t.e.at(0)).value())
+                                      .multiply(q(y0).pow(t.e.at(1) - 1).value()));
+            }
+        }
+        return holds(y.error() == MathError::domain_error && slope.is_zero(),
+                     std::format("refused: {}", to_expr(terms, xy).to_string()));
+    }
+    const auto x = BigPowerSeries::from_coeffs({q(x0), q(1)},
+                                               static_cast<std::size_t>(order)).value();
+    const std::array values{x, *y};
+    return holds(y->coefficient(0) == q(y0) && is_zero(series_value(terms, values)),
+                 y->to_string());
+}
+
+// Two independent routes: differentiating the equation, and solving it as a series.
+auto derivative_matches_series(const std::vector<Term>& p, std::int64_t x0, std::int64_t y0,
+                               std::int64_t order) -> fuzz::Verdict {
+    const std::array at{q(x0), q(y0)};
+    const auto f = to_expr(through(p, at), xy);
+    const auto n = static_cast<std::size_t>(order);
+    const auto y = implicit_series(f, "x", "y", q(x0), q(y0), n + 1);
+    if (!y) {
+        return fuzz::skip();
+    }
+    const auto d = implicit_derivative(f, "x", "y", n);
+    if (!d) {
+        return d.error() == MathError::overflow ? fuzz::skip()
+                                                : fuzz::Verdict{"derivative refused"};
+    }
+    const std::unordered_map<std::string, double> point{{"x", static_cast<double>(x0)},
+                                                        {"y", static_cast<double>(y0)}};
+    const auto v = eval_double(*d, point);
+    double want = y->coefficient(n).to_double();
+    for (std::size_t i = 2; i <= n; ++i) {
+        want *= static_cast<double>(i);
+    }
+    return holds(v && std::abs(*v - want) <= 1e-6 * (1.0 + std::abs(want)),
+                 std::format("{} is not {}: {}", v.value_or(0), want, f.to_string()));
+}
+
+auto system_solves(const std::vector<Term>& p, const std::vector<Term>& r, std::int64_t x0,
+                   std::int64_t u0, std::int64_t v0, std::int64_t order) -> fuzz::Verdict {
+    const std::array at{q(x0), q(u0), q(v0)};
+    const auto f = through(p, at);
+    const auto g = through(r, at);
+    const auto s = implicit_series_system({to_expr(f, xuv), to_expr(g, xuv)},
+                                          {q(x0), q(u0), q(v0)}, static_cast<std::size_t>(order));
+    if (!s) {
+        return s.error() == MathError::domain_error ? fuzz::skip() : fuzz::Verdict{"refused"};
+    }
+    const auto x = BigPowerSeries::from_coeffs({q(x0), q(1)},
+                                               static_cast<std::size_t>(order)).value();
+    const std::array values{x, s->u, s->v};
+    return holds(is_zero(series_value(f, values)) && is_zero(series_value(g, values)),
+                 "does not solve the system");
+}
+
+auto series_of(std::vector<std::int64_t> c, std::int64_t first) -> BigPowerSeries {
+    std::vector<BigRational> out{q(first)};
+    for (const auto v : c) {
+        out.push_back(q(v));
+    }
+    const auto n = out.size();
+    return BigPowerSeries::from_coeffs(std::move(out), n).value();
+}
+
+auto lagrange_solves(const std::vector<std::int64_t>& tail, std::int64_t phi0,
+                     const std::vector<std::int64_t>& h_tail, std::int64_t h0) -> fuzz::Verdict {
+    const auto phi = series_of(tail, phi0);
+    const auto h = series_of(h_tail, h0);
+    const auto identity = BigPowerSeries::variable(phi.order() + 1);
+    const auto w = identity ? lagrange_inversion(phi, *identity)
+                            : make_error<BigPowerSeries>(MathError::domain_error);
+    if (phi0 == 0) {
+        return holds(!w, "accepted phi(0) = 0");
+    }
+    if (!w) {
+        return std::string{"refused"};
+    }
+    // w = x phi(w), at the order of w.
+    const auto c = phi.coefficients();
+    const auto longer = BigPowerSeries::from_coeffs({c.begin(), c.end()}, w->order()).value();
+    const auto right = identity->multiply(longer.compose(*w).value()).value();
+    if (!right.is_equal(*w)) {
+        return std::format("w != x phi(w): {}", w->to_string());
+    }
+    const auto composed = lagrange_inversion(phi, h);
+    if (!composed) {
+        return std::string{"refused H"};
+    }
+    const auto n = composed->order();
+    const auto hc = h.coefficients();
+    const auto wc = w->coefficients();
+    const auto direct = BigPowerSeries::from_coeffs({hc.begin(), hc.end()}, n)
+                            .value()
+                            .compose(BigPowerSeries::from_coeffs({wc.begin(), wc.end()}, n).value());
+    return holds(direct && direct->is_equal(*composed), composed->to_string());
+}
+
+auto reversion_inverts(const std::vector<std::int64_t>& tail, std::int64_t slope) -> fuzz::Verdict {
+    auto c = tail;
+    c.insert(c.begin(), slope);
+    const auto f = series_of(c, 0);
+    const auto g = series_reversion(f);
+    if (slope == 0) {
+        return holds(!g, "accepted a zero slope");
+    }
+    if (!g) {
+        return std::string{"refused"};
+    }
+    const auto x = BigPowerSeries::variable(f.order()).value();
+    const auto a = f.compose(*g);
+    const auto b = g->compose(f);
+    return holds(a && b && a->is_equal(x) && b->is_equal(x), g->to_string());
+}
+
+}  // namespace
+
+auto main() -> int {
+    const auto point = fuzz::integers(-2, 2);
+    const auto tail = fuzz::vectors_of(fuzz::integers(-5, 5), 0, 8);
+    return fuzz::Suite("fuzz: nimblecas.implicit", 200)
+        .law("implicit_series_solves", series_solves, polynomials(2), point, point,
+             fuzz::integers(1, 9))
+        .law("implicit_derivative_matches_series", derivative_matches_series, polynomials(2), point,
+             point, fuzz::integers(1, 4))
+        .law("implicit_series_system_solves", system_solves, polynomials(3), polynomials(3), point,
+             point, point, fuzz::integers(1, 6))
+        .law("lagrange_inversion_solves", lagrange_solves, tail, fuzz::integers(-3, 3), tail,
+             fuzz::integers(-3, 3))
+        .law("series_reversion_inverts", reversion_inverts, tail, fuzz::integers(-3, 3))
+        .run();
+}

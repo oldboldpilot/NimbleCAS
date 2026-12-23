@@ -2385,6 +2385,8 @@ target_link_libraries(nimblecas_fuzz_exact
          nimblecas_core std_module)
 nimblecas_add_fuzz(bigint nimblecas_fuzz_exact)
 nimblecas_add_fuzz(ratpoly nimblecas_fuzz_exact)
+nimblecas_add_fuzz(implicit nimblecas_evalnum nimblecas_bigpowerseries nimblecas_bigrational
+                   nimblecas_bigint nimblecas_symbolic)
 nimblecas_add_fuzz(rsolve nimblecas_fuzz_exact nimblecas_evalnum nimblecas_bigmatrix
                    nimblecas_bigratpoly nimblecas_bigrational nimblecas_bigint nimblecas_symbolic)
 
