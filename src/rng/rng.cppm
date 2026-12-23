@@ -24,8 +24,14 @@ export namespace nimblecas {
 // SplitMix64 finalizer: a pure, invertible bit-mixing function that turns a sequentially
 // incremented state into a well-distributed 64-bit value. Used both directly (to expand
 // a seed into a key) and as a mixing primitive inside the counter core. Pure — no error
-// channel.
-[[nodiscard]] auto splitmix64(std::uint64_t x) noexcept -> std::uint64_t;
+// channel. Here with its body, because hash tables and filters call it in their inner loops and
+// at compile time.
+[[nodiscard]] constexpr auto splitmix64(std::uint64_t x) noexcept -> std::uint64_t {
+    x += 0x9E3779B97F4A7C15ULL;
+    x = (x ^ (x >> 30U)) * 0xBF58476D1CE4E5B9ULL;
+    x = (x ^ (x >> 27U)) * 0x94D049BB133111EBULL;
+    return x ^ (x >> 31U);
+}
 
 // The parallelisable primitive. Deterministically maps (key, counter) -> a
 // well-distributed 64-bit value via a Threefry-2x64 keyed bijection (20 rounds), so
@@ -188,14 +194,6 @@ using Words8 = std::uint64_t __attribute__((vector_size(64)));
 #endif
 
 }  // namespace
-
-auto splitmix64(std::uint64_t x) noexcept -> std::uint64_t {
-    x += 0x9E3779B97F4A7C15ULL;
-    std::uint64_t z = x;
-    z = (z ^ (z >> 30U)) * 0xBF58476D1CE4E5B9ULL;
-    z = (z ^ (z >> 27U)) * 0x94D049BB133111EBULL;
-    return z ^ (z >> 31U);
-}
 
 auto counter_u64(std::uint64_t key, std::uint64_t counter) noexcept -> std::uint64_t {
     // Threefry-2x64-20: a keyed bijection over a 128-bit block. We only expose a single

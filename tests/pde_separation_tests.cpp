@@ -64,6 +64,9 @@ auto eigenvalues(TestContext& t) -> void {
     // Robin: y' = -y at 1, y = 0 at 0: tan z = -z, z = 2.028757838110434.
     near(t, sturm_liouville_modes({.right = {1, 1}}, 1)->front().value, std::pow(2.028757838110434, 2), 1e-9, "Robin");
     t.expect(!sturm_liouville_modes({.w = e("x")}, 1), "a singular weight");
+    // Two wells behind a high wall: the first two values agree to all digits, so that the functions that are found are mixtures of
+    // the even and the odd one, with the wrong number of zeros.
+    t.expect_error(sturm_liouville_modes({.q = e("700*(x^2 - 1)^2"), .a = -2, .b = 2}, 20), MathError::not_implemented, "two values that are one");
 }
 auto zeros(TestContext& t) -> void {
     for (const auto& [nu, k, want] : std::initializer_list<std::tuple<double, std::size_t, double>>{{0.0, 1UZ, 2.404825557695772769}, {0.0, 2UZ, 5.520078110286310650}, {1.0, 1UZ, 3.831705970207512316},

@@ -299,19 +299,17 @@ namespace {
 // Exact evaluation of a RationalPoly at a rational point via Horner from the top degree
 // down: acc <- acc * x + coeff_i. The zero polynomial (degree -1) yields 0.
 [[nodiscard]] auto eval_poly(const RationalPoly& p, const Rational& x) -> Result<Rational> {
-    Rational acc;  // 0
-    for (std::int64_t i = p.degree(); i >= 0; --i) {
-        auto scaled = acc.multiply(x);
-        if (!scaled) {
-            return make_error<Rational>(scaled.error());
-        }
-        auto sum = scaled->add(p.coefficient(static_cast<std::size_t>(i)));
-        if (!sum) {
-            return make_error<Rational>(sum.error());
-        }
-        acc = *sum;
-    }
-    return acc;
+    return try_fold(p.coefficients() | std::views::reverse, Rational{},
+                    [&](const Rational& acc, const Rational& c) { return acc.multiply(x) + c; });
+}
+
+// p / n for n >= 1.
+[[nodiscard]] auto divided_by(const RationalPoly& p, std::size_t n) -> Result<RationalPoly> {
+    return Rational::make(1, static_cast<std::int64_t>(n)).and_then([&](const Rational& inverse) { return p.scale(inverse); });
+}
+
+[[nodiscard]] auto second_derivative(const RationalPoly& p) -> Result<RationalPoly> {
+    return p.derivative().and_then([](const RationalPoly& d1) { return d1.derivative(); });
 }
 
 }  // namespace
@@ -330,22 +328,12 @@ auto solve_evolution_pde(const SpatialOperator& l, const RationalPoly& phi, std:
     Coeffs coeffs;
     coeffs.reserve(order + 1);
     coeffs.push_back(phi);  // c_0 = phi
-    for (std::size_t n = 1; n <= order; ++n) {
-        auto applied = l(coeffs.back());  // L[c_{n-1}]
-        if (!applied) {
-            return make_error<Coeffs>(applied.error());
-        }
-        auto inv_n = Rational::make(1, static_cast<std::int64_t>(n));  // 1/n
-        if (!inv_n) {
-            return make_error<Coeffs>(inv_n.error());
-        }
-        auto c_n = applied->scale(*inv_n);  // c_n = L[c_{n-1}] / n
-        if (!c_n) {
-            return make_error<Coeffs>(c_n.error());
-        }
-        coeffs.push_back(std::move(*c_n));
-    }
-    return coeffs;
+    return try_for_each(std::views::iota(1UZ, order + 1), [&](std::size_t n) {
+        // c_n = L[c_{n-1}] / n
+        return l(coeffs.back())
+            .and_then([n](const RationalPoly& applied) { return divided_by(applied, n); })
+            .transform([&](RationalPoly c_n) { coeffs.push_back(std::move(c_n)); });
+    }).transform([&] { return std::move(coeffs); });
 }
 
 auto evaluate(const std::vector<RationalPoly>& coeffs, const Rational& x, const Rational& t)
@@ -354,68 +342,29 @@ auto evaluate(const std::vector<RationalPoly>& coeffs, const Rational& x, const 
         return make_error<Rational>(MathError::domain_error);
     }
     // Horner in t: acc <- acc * t + c_n(x), sweeping n from the top coefficient down.
-    Rational acc;  // 0
-    for (std::size_t idx = coeffs.size(); idx-- > 0;) {
-        auto cn_x = eval_poly(coeffs[idx], x);
-        if (!cn_x) {
-            return make_error<Rational>(cn_x.error());
-        }
-        auto scaled = acc.multiply(t);
-        if (!scaled) {
-            return make_error<Rational>(scaled.error());
-        }
-        auto sum = scaled->add(*cn_x);
-        if (!sum) {
-            return make_error<Rational>(sum.error());
-        }
-        acc = *sum;
-    }
-    return acc;
+    return try_fold(coeffs | std::views::reverse, Rational{}, [&](const Rational& acc, const RationalPoly& c) {
+        return eval_poly(c, x).and_then([&](const Rational& cn_x) { return acc.multiply(t) + cn_x; });
+    });
 }
 
 auto heat_operator(Rational diffusivity) -> SpatialOperator {
-    return [diffusivity](const RationalPoly& phi) -> Result<RationalPoly> {
-        auto d1 = phi.derivative();
-        if (!d1) {
-            return make_error<RationalPoly>(d1.error());
-        }
-        auto d2 = d1->derivative();  // phi''
-        if (!d2) {
-            return make_error<RationalPoly>(d2.error());
-        }
-        return d2->scale(diffusivity);
+    return [diffusivity](const RationalPoly& phi) {
+        return second_derivative(phi).and_then([&](const RationalPoly& d2) { return d2.scale(diffusivity); });
     };
 }
 
 auto transport_operator(Rational speed) -> SpatialOperator {
-    return [speed](const RationalPoly& phi) -> Result<RationalPoly> {
-        auto d1 = phi.derivative();  // phi'
-        if (!d1) {
-            return make_error<RationalPoly>(d1.error());
-        }
-        return d1->scale(speed);
+    return [speed](const RationalPoly& phi) {
+        return phi.derivative().and_then([&](const RationalPoly& d1) { return d1.scale(speed); });
     };
 }
 
 auto advection_diffusion(Rational speed, Rational diffusivity) -> SpatialOperator {
-    return [speed, diffusivity](const RationalPoly& phi) -> Result<RationalPoly> {
-        auto d1 = phi.derivative();  // phi'
-        if (!d1) {
-            return make_error<RationalPoly>(d1.error());
-        }
-        auto advection = d1->scale(speed);  // speed * phi'
-        if (!advection) {
-            return make_error<RationalPoly>(advection.error());
-        }
-        auto d2 = d1->derivative();  // phi''
-        if (!d2) {
-            return make_error<RationalPoly>(d2.error());
-        }
-        auto diffusion = d2->scale(diffusivity);  // diffusivity * phi''
-        if (!diffusion) {
-            return make_error<RationalPoly>(diffusion.error());
-        }
-        return advection->add(*diffusion);
+    return [speed, diffusivity](const RationalPoly& phi) {
+        return phi.derivative().and_then([&](const RationalPoly& d1) {
+            // speed * phi' + diffusivity * phi''
+            return d1.scale(speed) + d1.derivative().and_then([&](const RationalPoly& d2) { return d2.scale(diffusivity); });
+        });
     };
 }
 
@@ -432,46 +381,22 @@ namespace {
     if (p.is_zero()) {
         return RationalPoly{};
     }
-    const auto deg = static_cast<std::size_t>(p.degree());
-    std::vector<Rational> out(deg + 2);  // out[0] = 0 (constant of integration)
-    for (std::size_t i = 0; i <= deg; ++i) {
-        const auto denom = Rational::from_int(static_cast<std::int64_t>(i + 1));
-        auto q = p.coefficient(i).divide(denom);  // denom >= 1, never zero
-        if (!q) {
-            return make_error<RationalPoly>(q.error());
-        }
-        out[i + 1] = *q;
-    }
-    return RationalPoly::from_coeffs(std::move(out));
+    const auto coeffs = p.coefficients();
+    std::vector<Rational> out(coeffs.size() + 1);  // out[0] = 0 (constant of integration)
+    return try_for_each(std::views::iota(1UZ, out.size()), [&](std::size_t n) {
+        return coeffs[n - 1].divide(Rational::from_int(static_cast<std::int64_t>(n))).transform(assign_to(out[n]));  // n >= 1, never zero
+    }).transform([&] { return RationalPoly::from_coeffs(std::move(out)); });
 }
 
 }  // namespace
 
 auto series_scale(const std::vector<RationalPoly>& a, const Rational& s)
     -> Result<std::vector<RationalPoly>> {
-    std::vector<RationalPoly> out;
-    out.reserve(a.size());
-    for (const auto& c : a) {
-        auto scaled = c.scale(s);
-        if (!scaled) {
-            return make_error<std::vector<RationalPoly>>(scaled.error());
-        }
-        out.push_back(std::move(*scaled));
-    }
-    return out;
+    return try_transform(a, [&](const RationalPoly& c) { return c.scale(s); });
 }
 
 auto series_dx(const std::vector<RationalPoly>& a) -> Result<std::vector<RationalPoly>> {
-    std::vector<RationalPoly> out;
-    out.reserve(a.size());
-    for (const auto& c : a) {
-        auto d = c.derivative();
-        if (!d) {
-            return make_error<std::vector<RationalPoly>>(d.error());
-        }
-        out.push_back(std::move(*d));
-    }
-    return out;
+    return try_transform(a, [](const RationalPoly& c) { return c.derivative(); });
 }
 
 auto series_product(const std::vector<RationalPoly>& a, const std::vector<RationalPoly>& b)
@@ -479,24 +404,10 @@ auto series_product(const std::vector<RationalPoly>& a, const std::vector<Ration
     if (a.size() != b.size()) {
         return make_error<std::vector<RationalPoly>>(MathError::domain_error);
     }
-    const std::size_t len = a.size();
-    std::vector<RationalPoly> out(len);  // each entry the zero polynomial
-    for (std::size_t k = 0; k < len; ++k) {
-        RationalPoly acc;  // 0
-        for (std::size_t i = 0; i <= k; ++i) {
-            auto prod = a[i].multiply(b[k - i]);  // spatial polynomial product
-            if (!prod) {
-                return make_error<std::vector<RationalPoly>>(prod.error());
-            }
-            auto sum = acc.add(*prod);
-            if (!sum) {
-                return make_error<std::vector<RationalPoly>>(sum.error());
-            }
-            acc = std::move(*sum);
-        }
-        out[k] = std::move(acc);
-    }
-    return out;
+    return try_transform(std::views::iota(0UZ, a.size()), [&](std::size_t k) {
+        return try_fold(std::views::iota(0UZ, k + 1), RationalPoly{},
+                        [&](const RationalPoly& acc, std::size_t i) { return acc + a[i].multiply(b[k - i]); });
+    });
 }
 
 auto solve_nonlinear_evolution_pde(const SpatialOperator& linear,
@@ -520,45 +431,34 @@ auto solve_nonlinear_evolution_pde(const SpatialOperator& linear,
     Coeffs partial(len);  // all zero polynomials
     partial[0] = phi;     // c_0 = phi
 
-    for (std::size_t k = 0; k + 1 <= order; ++k) {
-        // A_k = [t^k] N(P): one nonlinear evaluation on the sum so far. (Re-evaluating N
-        // per step is the clear O(order) x O(product) route; an incremental single-pass
-        // scheme as in nimblecas.perturbation is possible but not needed for correctness.)
-        auto image = nonlinear(partial);
-        if (!image) {
-            return make_error<Coeffs>(image.error());
-        }
-        if (image->size() != len) {
-            return make_error<Coeffs>(MathError::domain_error);  // N must preserve the length
-        }
-        RationalPoly rhs = (*image)[k];  // A_k
-
-        // Add the linear contribution L[c_k] when a linear operator is supplied.
-        if (linear) {
-            auto lin = linear(partial[k]);
-            if (!lin) {
-                return make_error<Coeffs>(lin.error());
-            }
-            auto sum = rhs.add(*lin);
-            if (!sum) {
-                return make_error<Coeffs>(sum.error());
-            }
-            rhs = std::move(*sum);
-        }
-
-        // c_{k+1} = (L[c_k] + A_k) / (k+1).
-        auto inv = Rational::make(1, static_cast<std::int64_t>(k + 1));
-        if (!inv) {
-            return make_error<Coeffs>(inv.error());
-        }
-        auto c_next = rhs.scale(*inv);
-        if (!c_next) {
-            return make_error<Coeffs>(c_next.error());
-        }
-        partial[k + 1] = std::move(*c_next);
-    }
-    return partial;
+    // A_k = [t^k] N(P): one nonlinear evaluation on the sum so far. (Re-evaluating N
+    // per step is the clear O(order) x O(product) route; an incremental single-pass
+    // scheme as in nimblecas.perturbation is possible but not needed for correctness.)
+    const auto projection = [&](std::size_t k) {
+        return nonlinear(partial).and_then([&](Coeffs image) {
+            // N must preserve the length.
+            return image.size() == len ? Result<RationalPoly>{std::move(image[k])} : make_error<RationalPoly>(MathError::domain_error);
+        });
+    };
+    return try_for_each(std::views::iota(0UZ, order), [&](std::size_t k) {
+        // c_{k+1} = (L[c_k] + A_k) / (k+1), without L when no linear operator is supplied.
+        return projection(k)
+            .and_then([&](RationalPoly a_k) { return linear ? a_k + linear(partial[k]) : Result<RationalPoly>{std::move(a_k)}; })
+            .and_then([&](const RationalPoly& rhs) { return divided_by(rhs, k + 1); })
+            .transform(assign_to(partial[k + 1]));
+    }).transform([&] { return std::move(partial); });
 }
+
+namespace {
+
+// N[u] = -(u * u_x): differentiate the series in x, Cauchy-multiply by u, negate.
+[[nodiscard]] auto convective(const std::vector<RationalPoly>& u) -> Result<std::vector<RationalPoly>> {
+    return series_dx(u)
+        .and_then([&](const std::vector<RationalPoly>& ux) { return series_product(u, ux); })
+        .and_then([](const std::vector<RationalPoly>& product) { return series_scale(product, Rational::from_int(-1)); });
+}
+
+}  // namespace
 
 auto solve_nonlinear_evolution_pde_hpm(const SpatialOperator& linear,
                                        const TimeSeriesOperator& nonlinear, const RationalPoly& phi,
@@ -569,21 +469,7 @@ auto solve_nonlinear_evolution_pde_hpm(const SpatialOperator& linear,
 
 auto burgers(Rational viscosity, const RationalPoly& phi, std::size_t order)
     -> Result<std::vector<RationalPoly>> {
-    // N[u] = -(u * u_x): differentiate the series in x, Cauchy-multiply by u, negate.
-    const TimeSeriesOperator convective = [](const std::vector<RationalPoly>& u)
-        -> Result<std::vector<RationalPoly>> {
-        auto ux = series_dx(u);
-        if (!ux) {
-            return make_error<std::vector<RationalPoly>>(ux.error());
-        }
-        auto prod = series_product(u, *ux);
-        if (!prod) {
-            return make_error<std::vector<RationalPoly>>(prod.error());
-        }
-        return series_scale(*prod, Rational::from_int(-1));
-    };
-    return solve_nonlinear_evolution_pde(heat_operator(viscosity),
-                                         convective, phi, order);
+    return solve_nonlinear_evolution_pde(heat_operator(viscosity), convective, phi, order);
 }
 
 auto reaction_diffusion_quadratic(Rational diffusivity, const RationalPoly& phi,
@@ -601,63 +487,23 @@ auto solve_poisson_bvp_1d(const RationalPoly& f, const Rational& a, const Ration
     if (a == b) {
         return make_error<RationalPoly>(MathError::domain_error);
     }
-    // Particular solution p with p'' = f: integrate f twice (zero constants).
-    auto first = integrate_poly(f);  // p' candidate
-    if (!first) {
-        return make_error<RationalPoly>(first.error());
-    }
-    auto particular = integrate_poly(*first);  // p, p'' = f exactly
-    if (!particular) {
-        return make_error<RationalPoly>(particular.error());
-    }
-    auto pa = eval_poly(*particular, a);
-    if (!pa) {
-        return make_error<RationalPoly>(pa.error());
-    }
-    auto pb = eval_poly(*particular, b);
-    if (!pb) {
-        return make_error<RationalPoly>(pb.error());
-    }
     // u = p + C1 x + C0 with  p(a)+C1 a+C0 = alpha,  p(b)+C1 b+C0 = beta. Subtracting,
     // C1 = ( (alpha - beta) - (p(a) - p(b)) ) / (a - b), then C0 = alpha - p(a) - C1 a.
-    auto a_minus_b = a.subtract(b);  // != 0 (checked above)
-    if (!a_minus_b) {
-        return make_error<RationalPoly>(a_minus_b.error());
-    }
-    auto d_alpha = alpha.subtract(beta);
-    if (!d_alpha) {
-        return make_error<RationalPoly>(d_alpha.error());
-    }
-    auto d_p = pa->subtract(*pb);
-    if (!d_p) {
-        return make_error<RationalPoly>(d_p.error());
-    }
-    auto c1_num = d_alpha->subtract(*d_p);
-    if (!c1_num) {
-        return make_error<RationalPoly>(c1_num.error());
-    }
-    auto c1 = c1_num->divide(*a_minus_b);
-    if (!c1) {
-        return make_error<RationalPoly>(c1.error());
-    }
-    auto c1a = c1->multiply(a);
-    if (!c1a) {
-        return make_error<RationalPoly>(c1a.error());
-    }
-    auto tmp = alpha.subtract(*pa);
-    if (!tmp) {
-        return make_error<RationalPoly>(tmp.error());
-    }
-    auto c0 = tmp->subtract(*c1a);
-    if (!c0) {
-        return make_error<RationalPoly>(c0.error());
-    }
-    // Assemble u = p + C1 x + C0.
-    auto with_linear = particular->add(RationalPoly::monomial(*c1, 1));  // + C1 x
-    if (!with_linear) {
-        return make_error<RationalPoly>(with_linear.error());
-    }
-    return with_linear->add(RationalPoly::constant(*c0));  // + C0
+    const auto fitted = [&](const RationalPoly& p, const Rational& pa, const Rational& pb) {
+        return a.subtract(b)  // != 0 (checked above)
+            .and_then([&](const Rational& a_minus_b) { return (alpha.subtract(beta) - pa.subtract(pb)) / a_minus_b; })
+            .and_then([&](const Rational& c1) {
+                return (alpha.subtract(pa) - c1.multiply(a)).and_then([&](const Rational& c0) {
+                    return p.add(RationalPoly::monomial(c1, 1)) + RationalPoly::constant(c0);
+                });
+            });
+    };
+    // Particular solution p with p'' = f: integrate f twice (zero constants).
+    return integrate_poly(f).and_then(integrate_poly).and_then([&](const RationalPoly& p) {
+        return zip_results(eval_poly(p, a), eval_poly(p, b)).and_then(unpacked([&](const Rational& pa, const Rational& pb) {
+            return fitted(p, pa, pb);
+        }));
+    });
 }
 
 // ===========================================================================
@@ -680,72 +526,28 @@ auto solve_wave_pde(const SpatialOperator& l, const RationalPoly& phi, const Rat
     coeffs[1] = psi;           // c_1 = psi = u_t(x,0)
     // (n+2)(n+1) c_{n+2} = L[c_n]; the two divisions by (n+1) and (n+2) are done
     // separately so their product can never overflow int64 for large order.
-    for (std::size_t n = 0; n + 2 <= order; ++n) {
-        auto applied = l(coeffs[n]);  // L[c_n]
-        if (!applied) {
-            return make_error<Coeffs>(applied.error());
-        }
-        auto inv_a = Rational::make(1, static_cast<std::int64_t>(n + 1));
-        if (!inv_a) {
-            return make_error<Coeffs>(inv_a.error());
-        }
-        auto step = applied->scale(*inv_a);  // L[c_n] / (n+1)
-        if (!step) {
-            return make_error<Coeffs>(step.error());
-        }
-        auto inv_b = Rational::make(1, static_cast<std::int64_t>(n + 2));
-        if (!inv_b) {
-            return make_error<Coeffs>(inv_b.error());
-        }
-        auto c_next = step->scale(*inv_b);  // L[c_n] / ((n+1)(n+2))
-        if (!c_next) {
-            return make_error<Coeffs>(c_next.error());
-        }
-        coeffs[n + 2] = std::move(*c_next);
-    }
-    return coeffs;
+    return try_for_each(std::views::iota(0UZ, order - 1), [&](std::size_t n) {
+        return l(coeffs[n])
+            .and_then([n](const RationalPoly& applied) { return divided_by(applied, n + 1); })
+            .and_then([n](const RationalPoly& step) { return divided_by(step, n + 2); })
+            .transform(assign_to(coeffs[n + 2]));
+    }).transform([&] { return std::move(coeffs); });
 }
 
 auto wave_equation(Rational speed, const RationalPoly& phi, const RationalPoly& psi,
                    std::size_t order) -> Result<std::vector<RationalPoly>> {
     // u_tt = speed^2 u_xx: L = (speed^2) * d^2/dx^2 = heat_operator(speed^2).
-    auto c2 = speed.multiply(speed);  // speed^2 (exact)
-    if (!c2) {
-        return make_error<std::vector<RationalPoly>>(c2.error());
-    }
-    return solve_wave_pde(heat_operator(*c2), phi, psi, order);
+    return speed.multiply(speed).and_then([&](const Rational& c2) { return solve_wave_pde(heat_operator(c2), phi, psi, order); });
 }
 
 auto kdv(const RationalPoly& phi, std::size_t order) -> Result<std::vector<RationalPoly>> {
     // Dispersion carried as the LINEAR operator L[u] = -u_xxx.
-    const SpatialOperator dispersion = [](const RationalPoly& p) -> Result<RationalPoly> {
-        auto d1 = p.derivative();
-        if (!d1) {
-            return make_error<RationalPoly>(d1.error());
-        }
-        auto d2 = d1->derivative();
-        if (!d2) {
-            return make_error<RationalPoly>(d2.error());
-        }
-        auto d3 = d2->derivative();  // u_xxx
-        if (!d3) {
-            return make_error<RationalPoly>(d3.error());
-        }
-        return d3->scale(Rational::from_int(-1));  // -u_xxx
+    const SpatialOperator dispersion = [](const RationalPoly& p) {
+        return second_derivative(p)
+            .and_then([](const RationalPoly& d2) { return d2.derivative(); })
+            .and_then([](const RationalPoly& d3) { return d3.scale(Rational::from_int(-1)); });
     };
-    // Convective nonlinearity N[u] = -(u * u_x): identical in shape to inviscid Burgers.
-    const TimeSeriesOperator convective = [](const std::vector<RationalPoly>& u)
-        -> Result<std::vector<RationalPoly>> {
-        auto ux = series_dx(u);
-        if (!ux) {
-            return make_error<std::vector<RationalPoly>>(ux.error());
-        }
-        auto prod = series_product(u, *ux);
-        if (!prod) {
-            return make_error<std::vector<RationalPoly>>(prod.error());
-        }
-        return series_scale(*prod, Rational::from_int(-1));
-    };
+    // The convective nonlinearity is identical in shape to inviscid Burgers.
     return solve_nonlinear_evolution_pde(dispersion, convective, phi, order);
 }
 
@@ -754,94 +556,43 @@ namespace {
 // --- ComplexPoly arithmetic (Gaussian-rational polynomial ring) --------------
 // Multiply by i: i*(re + i*im) = -im + i*re.  (Exact; negation via scale by -1.)
 [[nodiscard]] auto cpoly_times_i(const ComplexPoly& z) -> Result<ComplexPoly> {
-    auto neg_im = z.im.scale(Rational::from_int(-1));  // -im
-    if (!neg_im) {
-        return make_error<ComplexPoly>(neg_im.error());
-    }
-    return ComplexPoly::make(std::move(*neg_im), z.re);  // re' = -im, im' = re
+    return z.im.scale(Rational::from_int(-1)).transform([&](RationalPoly neg_im) { return ComplexPoly::make(std::move(neg_im), z.re); });
+}
+
+// f applied to the real and the imaginary part.
+template <typename F>
+[[nodiscard]] auto by_parts(const ComplexPoly& z, const F& f) -> Result<ComplexPoly> {
+    return zip_results(f(z.re), f(z.im)).transform(unpacked(ComplexPoly::make));
 }
 
 // Second spatial derivative applied to both parts: (re + i*im)_xx.
-[[nodiscard]] auto cpoly_dxx(const ComplexPoly& z) -> Result<ComplexPoly> {
-    auto re1 = z.re.derivative();
-    if (!re1) {
-        return make_error<ComplexPoly>(re1.error());
-    }
-    auto re2 = re1->derivative();
-    if (!re2) {
-        return make_error<ComplexPoly>(re2.error());
-    }
-    auto im1 = z.im.derivative();
-    if (!im1) {
-        return make_error<ComplexPoly>(im1.error());
-    }
-    auto im2 = im1->derivative();
-    if (!im2) {
-        return make_error<ComplexPoly>(im2.error());
-    }
-    return ComplexPoly::make(std::move(*re2), std::move(*im2));
-}
+[[nodiscard]] auto cpoly_dxx(const ComplexPoly& z) -> Result<ComplexPoly> { return by_parts(z, second_derivative); }
 
 // Multiply by a real polynomial V: V*(re + i*im) = (V*re) + i*(V*im).
 [[nodiscard]] auto cpoly_mul_real(const ComplexPoly& z, const RationalPoly& v)
     -> Result<ComplexPoly> {
-    auto re = z.re.multiply(v);
-    if (!re) {
-        return make_error<ComplexPoly>(re.error());
-    }
-    auto im = z.im.multiply(v);
-    if (!im) {
-        return make_error<ComplexPoly>(im.error());
-    }
-    return ComplexPoly::make(std::move(*re), std::move(*im));
+    return by_parts(z, [&](const RationalPoly& part) { return part.multiply(v); });
 }
 
 // Component-wise subtraction a - b.
 [[nodiscard]] auto cpoly_sub(const ComplexPoly& a, const ComplexPoly& b) -> Result<ComplexPoly> {
-    auto re = a.re.subtract(b.re);
-    if (!re) {
-        return make_error<ComplexPoly>(re.error());
-    }
-    auto im = a.im.subtract(b.im);
-    if (!im) {
-        return make_error<ComplexPoly>(im.error());
-    }
-    return ComplexPoly::make(std::move(*re), std::move(*im));
+    return zip_results(a.re.subtract(b.re), a.im.subtract(b.im)).transform(unpacked(ComplexPoly::make));
 }
 
 // Scale both parts by a rational s.
 [[nodiscard]] auto cpoly_scale(const ComplexPoly& z, const Rational& s) -> Result<ComplexPoly> {
-    auto re = z.re.scale(s);
-    if (!re) {
-        return make_error<ComplexPoly>(re.error());
-    }
-    auto im = z.im.scale(s);
-    if (!im) {
-        return make_error<ComplexPoly>(im.error());
-    }
-    return ComplexPoly::make(std::move(*re), std::move(*im));
+    return by_parts(z, [&](const RationalPoly& part) { return part.scale(s); });
 }
 
 // Apply the Schrodinger operator M[z] = i * ( z_xx - V*z ) to a ComplexPoly.
 [[nodiscard]] auto schrodinger_apply(const ComplexPoly& z, const RationalPoly& potential,
                                      bool free_particle) -> Result<ComplexPoly> {
-    auto zxx = cpoly_dxx(z);  // z_xx
-    if (!zxx) {
-        return make_error<ComplexPoly>(zxx.error());
-    }
-    ComplexPoly inner = std::move(*zxx);
-    if (!free_particle) {
-        auto vz = cpoly_mul_real(z, potential);  // V*z
-        if (!vz) {
-            return make_error<ComplexPoly>(vz.error());
-        }
-        auto diff = cpoly_sub(inner, *vz);  // z_xx - V*z
-        if (!diff) {
-            return make_error<ComplexPoly>(diff.error());
-        }
-        inner = std::move(*diff);
-    }
-    return cpoly_times_i(inner);  // i * ( z_xx - V*z )
+    return cpoly_dxx(z)
+        .and_then([&](ComplexPoly zxx) {
+            return free_particle ? Result<ComplexPoly>{std::move(zxx)}
+                                 : cpoly_mul_real(z, potential).and_then([&](const ComplexPoly& vz) { return cpoly_sub(zxx, vz); });
+        })
+        .and_then(cpoly_times_i);  // i * ( z_xx - V*z )
 }
 
 }  // namespace
@@ -861,22 +612,14 @@ auto solve_schrodinger(const RationalPoly& potential, const RationalPoly& phi, s
     Coeffs coeffs;
     coeffs.reserve(order + 1);
     coeffs.push_back(ComplexPoly::make(phi, RationalPoly{}));  // c_0 = phi + i*0
-    for (std::size_t n = 1; n <= order; ++n) {
-        auto applied = schrodinger_apply(coeffs.back(), potential, free_particle);  // M[c_{n-1}]
-        if (!applied) {
-            return make_error<Coeffs>(applied.error());
-        }
-        auto inv_n = Rational::make(1, static_cast<std::int64_t>(n));  // 1/n
-        if (!inv_n) {
-            return make_error<Coeffs>(inv_n.error());
-        }
-        auto c_n = cpoly_scale(*applied, *inv_n);  // c_n = M[c_{n-1}] / n
-        if (!c_n) {
-            return make_error<Coeffs>(c_n.error());
-        }
-        coeffs.push_back(std::move(*c_n));
-    }
-    return coeffs;
+    return try_for_each(std::views::iota(1UZ, order + 1), [&](std::size_t n) {
+        // c_n = M[c_{n-1}] / n
+        return schrodinger_apply(coeffs.back(), potential, free_particle)
+            .and_then([n](const ComplexPoly& applied) {
+                return Rational::make(1, static_cast<std::int64_t>(n)).and_then([&](const Rational& inverse) { return cpoly_scale(applied, inverse); });
+            })
+            .transform([&](ComplexPoly c_n) { coeffs.push_back(std::move(c_n)); });
+    }).transform([&] { return std::move(coeffs); });
 }
 
 auto schrodinger_free_particle(const RationalPoly& phi, std::size_t order)
@@ -891,87 +634,39 @@ auto solve_poisson_robin_1d(const RationalPoly& f, const Rational& a, const Rati
     if (a == b) {
         return make_error<RationalPoly>(MathError::domain_error);
     }
-    auto first = integrate_poly(f);  // p'
-    if (!first) return make_error<RationalPoly>(first.error());
-    auto particular = integrate_poly(*first);  // p with p'' = f
-    if (!particular) return make_error<RationalPoly>(particular.error());
-
-    auto pa = eval_poly(*particular, a);
-    auto pb = eval_poly(*particular, b);
-    auto dpa = eval_poly(*first, a);
-    auto dpb = eval_poly(*first, b);
-    if (!pa || !pb || !dpa || !dpb) {
-        return make_error<RationalPoly>(MathError::domain_error);
-    }
-
+    // C1 and C0 of u = p + C1 x + C0 from the values of p and p' at the ends:
     // (a0*a + a1)*C1 + a0*C0 = alpha - a0*p(a) - a1*p'(a)
     // (b0*b + b1)*C1 + b0*C0 = beta  - b0*p(b) - b1*p'(b)
-    auto a0a = a0.multiply(a);
-    auto b0b = b0.multiply(b);
-    if (!a0a || !b0b) return make_error<RationalPoly>(MathError::overflow);
-    auto m00 = a0a->add(a1);
-    auto m10 = b0b->add(b1);
-    if (!m00 || !m10) return make_error<RationalPoly>(MathError::overflow);
-
-    auto t1 = m00->multiply(b0);
-    auto t2 = m10->multiply(a0);
-    if (!t1 || !t2) return make_error<RationalPoly>(MathError::overflow);
-    auto det = t1->subtract(*t2);
-    if (!det) return make_error<RationalPoly>(det.error());
-    if (det->is_zero()) {
-        return make_error<RationalPoly>(MathError::domain_error);
-    }
-
-    auto a0pa = a0.multiply(*pa);
-    auto a1dpa = a1.multiply(*dpa);
-    auto b0pb = b0.multiply(*pb);
-    auto b1dpb = b1.multiply(*dpb);
-    if (!a0pa || !a1dpa || !b0pb || !b1dpb) {
-        return make_error<RationalPoly>(MathError::overflow);
-    }
-    auto r0_tmp = alpha.subtract(*a0pa);
-    auto r1_tmp = beta.subtract(*b0pb);
-    if (!r0_tmp || !r1_tmp) return make_error<RationalPoly>(MathError::overflow);
-    auto r0 = r0_tmp->subtract(*a1dpa);
-    auto r1 = r1_tmp->subtract(*b1dpb);
-    if (!r0 || !r1) return make_error<RationalPoly>(MathError::overflow);
-
-    // Cramer's rule: C1 = (r0*b0 - r1*a0)/det, C0 = (m00*r1 - m10*r0)/det.
-    auto r0b0 = r0->multiply(b0);
-    auto r1a0 = r1->multiply(a0);
-    auto m00r1 = m00->multiply(*r1);
-    auto m10r0 = m10->multiply(*r0);
-    if (!r0b0 || !r1a0 || !m00r1 || !m10r0) {
-        return make_error<RationalPoly>(MathError::overflow);
-    }
-    auto c1_num = r0b0->subtract(*r1a0);
-    auto c0_num = m00r1->subtract(*m10r0);
-    if (!c1_num || !c0_num) return make_error<RationalPoly>(MathError::overflow);
-    auto c1 = c1_num->divide(*det);
-    auto c0 = c0_num->divide(*det);
-    if (!c1 || !c0) return make_error<RationalPoly>(MathError::overflow);
-
-    auto with_linear = particular->add(RationalPoly::monomial(*c1, 1));
-    if (!with_linear) return make_error<RationalPoly>(with_linear.error());
-    return with_linear->add(RationalPoly::constant(*c0));
+    const auto constants = [&](const Rational& pa, const Rational& pb, const Rational& dpa, const Rational& dpb) {
+        const auto m00 = a0.multiply(a) + a1;
+        const auto m10 = b0.multiply(b) + b1;
+        const auto r0 = alpha - a0.multiply(pa) - a1.multiply(dpa);
+        const auto r1 = beta - b0.multiply(pb) - b1.multiply(dpb);
+        return (m00 * b0 - m10 * a0).and_then([&](const Rational& det) {
+            // Cramer's rule: C1 = (r0*b0 - r1*a0)/det, C0 = (m00*r1 - m10*r0)/det.
+            return det.is_zero() ? make_error<std::tuple<Rational, Rational>>(MathError::domain_error)
+                                 : zip_results((r0 * b0 - r1 * a0) / det, (m00 * r1 - m10 * r0) / det);
+        });
+    };
+    return integrate_poly(f).and_then([&](const RationalPoly& slope) {              // p'
+        return integrate_poly(slope).and_then([&](const RationalPoly& particular) {  // p with p'' = f
+            return zip_results(eval_poly(particular, a), eval_poly(particular, b), eval_poly(slope, a), eval_poly(slope, b))
+                .transform_error([](MathError) { return MathError::domain_error; })
+                .and_then(unpacked(constants))
+                .and_then(unpacked([&](const Rational& c1, const Rational& c0) {
+                    return particular.add(RationalPoly::monomial(c1, 1)) + RationalPoly::constant(c0);
+                }));
+        });
+    });
 }
 
 auto fisher_kpp(Rational diffusivity, Rational rate, const RationalPoly& phi, std::size_t order)
     -> Result<std::vector<RationalPoly>> {
-    const SpatialOperator lin = [diffusivity, rate](const RationalPoly& u) -> Result<RationalPoly> {
-        auto diff_part = heat_operator(diffusivity)(u);
-        if (!diff_part) return make_error<RationalPoly>(diff_part.error());
-        auto react_part = u.scale(rate);
-        if (!react_part) return make_error<RationalPoly>(react_part.error());
-        return diff_part->add(*react_part);
-    };
-    const TimeSeriesOperator nonlin = [rate](const std::vector<RationalPoly>& u)
-        -> Result<std::vector<RationalPoly>> {
-        auto sq = series_product(u, u);
-        if (!sq) return make_error<std::vector<RationalPoly>>(sq.error());
-        auto neg_rate = rate.negate();
-        if (!neg_rate) return make_error<std::vector<RationalPoly>>(neg_rate.error());
-        return series_scale(*sq, *neg_rate);
+    const SpatialOperator lin = [diffuse = heat_operator(diffusivity), rate](const RationalPoly& u) { return diffuse(u) + u.scale(rate); };
+    const TimeSeriesOperator nonlin = [rate](const std::vector<RationalPoly>& u) {
+        return series_product(u, u).and_then([&](const std::vector<RationalPoly>& square) {
+            return rate.negate().and_then([&](const Rational& neg_rate) { return series_scale(square, neg_rate); });
+        });
     };
     return solve_nonlinear_evolution_pde(lin, nonlin, phi, order);
 }
@@ -982,43 +677,27 @@ auto klein_gordon_cubic(Rational speed, Rational mass2, Rational coupling, const
     if (order == 0) {
         return make_error<std::vector<RationalPoly>>(MathError::domain_error);
     }
-    auto speed2 = speed.multiply(speed);
-    if (!speed2) return make_error<std::vector<RationalPoly>>(speed2.error());
-    const SpatialOperator wave_op = heat_operator(*speed2);
-
     std::vector<RationalPoly> coeffs;
     coeffs.reserve(order + 1);
     coeffs.push_back(phi);
     coeffs.push_back(psi);
 
-    for (std::size_t n = 0; n + 2 <= order; ++n) {
+    // (n+2)(n+1) c_{n+2} = L[c_n] - mass2 c_n - coupling (u^3)_n
+    const auto next = [&](const SpatialOperator& wave_op, std::size_t n) {
         // Compute (u^3)_n using prefix c_0..c_n.
-        std::vector<RationalPoly> prefix(coeffs.begin(), coeffs.begin() + static_cast<std::ptrdiff_t>(n + 1));
-        auto u2 = series_product(prefix, prefix);
-        if (!u2) return make_error<std::vector<RationalPoly>>(u2.error());
-        auto u3 = series_product(*u2, prefix);
-        if (!u3) return make_error<std::vector<RationalPoly>>(u3.error());
-
-        auto l_cn = wave_op(coeffs[n]);
-        if (!l_cn) return make_error<std::vector<RationalPoly>>(l_cn.error());
-        auto m_cn = coeffs[n].scale(mass2);
-        if (!m_cn) return make_error<std::vector<RationalPoly>>(m_cn.error());
-        auto c_u3 = (*u3)[n].scale(coupling);
-        if (!c_u3) return make_error<std::vector<RationalPoly>>(c_u3.error());
-
-        auto rhs1 = l_cn->subtract(*m_cn);
-        if (!rhs1) return make_error<std::vector<RationalPoly>>(rhs1.error());
-        auto rhs = rhs1->subtract(*c_u3);
-        if (!rhs) return make_error<std::vector<RationalPoly>>(rhs.error());
-
-        const auto denom = static_cast<std::int64_t>((n + 2) * (n + 1));
-        auto inv = Rational::make(1, denom);
-        if (!inv) return make_error<std::vector<RationalPoly>>(inv.error());
-        auto c_next = rhs->scale(*inv);
-        if (!c_next) return make_error<std::vector<RationalPoly>>(c_next.error());
-        coeffs.push_back(std::move(*c_next));
-    }
-    return coeffs;
+        const std::vector<RationalPoly> prefix(coeffs.begin(), coeffs.begin() + static_cast<std::ptrdiff_t>(n + 1));
+        return series_product(prefix, prefix)
+            .and_then([&](const std::vector<RationalPoly>& u2) { return series_product(u2, prefix); })
+            .and_then([&](const std::vector<RationalPoly>& u3) { return wave_op(coeffs[n]) - coeffs[n].scale(mass2) - u3[n].scale(coupling); })
+            .and_then([n](const RationalPoly& rhs) { return divided_by(rhs, (n + 2) * (n + 1)); })
+            .transform([&](RationalPoly c) { coeffs.push_back(std::move(c)); });
+    };
+    return speed.multiply(speed)
+        .and_then([&](const Rational& speed2) {
+            const SpatialOperator wave_op = heat_operator(speed2);
+            return try_for_each(std::views::iota(0UZ, order - 1), [&](std::size_t n) { return next(wave_op, n); });
+        })
+        .transform([&] { return std::move(coeffs); });
 }
 
 }  // namespace nimblecas

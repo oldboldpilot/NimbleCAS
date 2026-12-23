@@ -94,7 +94,7 @@ RNG; they are the numerical-`f64` counterparts of the exact-`Q` estimators in
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
-| `sample_mean` | `[[nodiscard]] auto sample_mean(std::span<const double> data) -> Result<double>` | Arithmetic mean of the sample. `domain_error` on an empty span or a NaN/infinite value; `overflow` if the sum leaves the range of a `double`. |
+| `sample_mean` | `[[nodiscard]] auto sample_mean(std::span<const double> data) -> Result<double>` | Arithmetic mean of the sample: `real_mean` of [`statbase`](statbase.md). `domain_error` on an empty span or a NaN/infinite value. |
 | `sample_variance` | `[[nodiscard]] auto sample_variance(std::span<const double> data, bool sample = true) -> Result<double>` | Variance via a numerically stable two-pass computation (mean, then summed squared deviations). With `sample == true` the **unbiased** estimator with Bessel's `(n − 1)` correction is used and at least **2** points are required; with `sample == false` the **population** variance (divide by `n`) is returned and a single point is allowed. An empty span, a NaN/infinite value, or a result outside the range of a `double` is a `domain_error` (the first two) or `overflow` (the last). |
 
 ## Error model

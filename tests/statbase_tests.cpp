@@ -124,5 +124,26 @@ auto main() -> int {
                   t.expect(relative(chi_square_sf(20000.0, 20000.0), 0.49867019166004480, 1e-13),
                            "chi^2 at a mean of 20000");
               })
+        .test("equal_and_large_numbers",
+              [](TestContext& t) {
+                  const std::vector<double> same(7, 0.1);
+                  t.expect(nimblecas::real_variance(same) == 0.0, "the variance of equal numbers is exactly 0");
+                  const std::vector<double> large{1.5e308, 1.5e308, 1.5e308};
+                  t.expect(nimblecas::real_mean(large) == 1.5e308, "the sum is out of range, the mean is not");
+              })
+        .test("one_factor_for_several_sides",
+              [](TestContext& t) {
+                  // [[4, 2], [2, 3]] has the inverse [[3, -2], [-2, 4]] / 8.
+                  const auto factor = nimblecas::RealMatrix::from_rows({{4.0, 2.0}, {2.0, 3.0}}).and_then(nimblecas::spd_cholesky);
+                  const auto solves = [&factor](std::vector<double> b, std::vector<double> want) {
+                      return factor.and_then([&b](const nimblecas::RealMatrix& l) { return nimblecas::cholesky_solve(l, b); })
+                          .transform([&want](const std::vector<double>& x) {
+                              return std::ranges::equal(x, want, [](double p, double q) { return std::abs(p - q) < 1e-15; });
+                          })
+                          .value_or(false);
+                  };
+                  t.expect(solves({8.0, 0.0}, {3.0, -2.0}) && solves({0.0, 8.0}, {-2.0, 4.0}), "the columns of the inverse");
+                  t.expect(!solves({1.0}, {1.0}), "a side of another length");
+              })
         .run();
 }

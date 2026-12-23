@@ -79,6 +79,8 @@ auto vapours(TestContext& t) -> void {
     const auto& liquid_in = plant.states.front();
     near(t, plant.states.at(1).enthalpy - liquid_in.enthalpy, liquid_in.volume * 2e6, 0.01, "the pump");
     t.expect(plant.performance > 0.08 && plant.performance < carnot_efficiency(plant.states.at(2).temperature, liquid_in.temperature).value(), "below Carnot");
+    // Heated to the temperature of boiling and no more, it is the same vapour.
+    t.expect_that(rankine_cycle(kPropane, 1e6, 3e6, {.superheat = plant.states.at(2).temperature}), [&](const ThermalCycle& c) { return std::abs(c.heat_in - plant.heat_in) < 1e-6 * plant.heat_in; }, "no superheat");
     const auto reheated = rankine_cycle(kPropane, 5e5, 5e6, {.superheat = 450, .reheat = 2e6}).value();
     t.expect(reheated.states.size() == 6 && reheated.work > rankine_cycle(kPropane, 5e5, 5e6, {.superheat = 450}).value().work, "reheating");
     t.expect(rankine_cycle(kPropane, 1e6, 5e6) == std::unexpected(MathError::domain_error) && !rankine_cycle(kPropane, 1e6, 3e6, {.superheat = 300}), "no vapour");

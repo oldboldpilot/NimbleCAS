@@ -235,22 +235,18 @@ auto spd_cholesky(const RealMatrix& a) -> Result<RealMatrix> {
     return l;
 }
 
-auto spd_solve(const RealMatrix& a, std::span<const double> b) -> Result<std::vector<double>> {
+auto cholesky_solve(const RealMatrix& factor, std::span<const double> b) -> Result<std::vector<double>> {
     using Out = std::vector<double>;
-    if (b.size() != a.rows() || !all_finite(b)) {
+    if (factor.rows() != factor.cols() || b.size() != factor.rows() || !all_finite(b)) {
         return make_error<Out>(MathError::domain_error);
     }
-    const auto l = spd_cholesky(a);
-    if (!l) {
-        return make_error<Out>(l.error());
-    }
-    Out x = cholesky_substitute(*l, b);
-    if (!all_finite(x)) {
-        return make_error<Out>(MathError::overflow);
-    }
-    return x;
+    Out x = cholesky_substitute(factor, b);
+    return all_finite(x) ? Result<Out>{std::move(x)} : make_error<Out>(MathError::overflow);
 }
 
+auto spd_solve(const RealMatrix& a, std::span<const double> b) -> Result<std::vector<double>> {
+    return spd_cholesky(a).and_then([b](const RealMatrix& factor) { return cholesky_solve(factor, b); });
+}
 auto spd_inverse(const RealMatrix& a) -> Result<RealMatrix> {
     const auto l = spd_cholesky(a);
     if (!l) {
@@ -384,22 +380,25 @@ auto real_mean(std::span<const double> x) -> Result<double> {
 }
 
 auto real_variance(std::span<const double> x, std::size_t ddof) -> Result<double> {
-    const auto mean = real_mean(x);
-    if (!mean || x.size() <= ddof) {
+    if (x.size() <= ddof) {
         return make_error<double>(MathError::domain_error);
     }
-    double squares = 0.0;
-    double linear = 0.0;
-    for (const double v : x) {
-        const double d = v - *mean;
-        squares += d * d;
-        linear += d;
-    }
-    // The second term removes the rounding error of the mean.
-    const double corrected = squares - linear * linear / static_cast<double>(x.size());
-    return finite_result(std::max(corrected, 0.0) / static_cast<double>(x.size() - ddof));
+    return real_mean(x).and_then([&](double mean) {
+        if (std::ranges::adjacent_find(x, std::ranges::not_equal_to{}) == x.end()) {
+            return Result<double>{0.0};  // exactly, whatever the rounding of the mean
+        }
+        double squares = 0.0;
+        double linear = 0.0;
+        for (const double v : x) {
+            const double d = v - mean;
+            squares += d * d;
+            linear += d;
+        }
+        // The second term removes the rounding error of the mean.
+        const double corrected = squares - linear * linear / static_cast<double>(x.size());
+        return finite_result(std::max(corrected, 0.0) / static_cast<double>(x.size() - ddof));
+    });
 }
-
 auto sample_median(std::span<const double> x) -> Result<double> {
     if (x.empty() || !all_finite(x)) {
         return make_error<double>(MathError::domain_error);

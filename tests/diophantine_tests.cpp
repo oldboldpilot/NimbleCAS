@@ -217,5 +217,14 @@ auto main() -> int {
                                std::unexpected(MathError::domain_error),
                            "dependent");
               })
+        .test("many_coins",
+              [](TestContext& t) {
+                  // Before, at most 100 coins. 1000, 1001, ..., 1999: every amount from 1000 on.
+                  std::vector<std::uint64_t> many(1000);
+                  std::ranges::iota(many, std::uint64_t{1000});
+                  t.expect(frobenius_number(many) == std::int64_t{999}, "a thousand coins");
+                  // Two coins: a b - a - b (Sylvester).
+                  t.expect(frobenius_number({1'000'003, 1'000'033}) == std::int64_t{1'000'003} * 1'000'033 - 1'000'003 - 1'000'033, "large coins");
+              })
         .run();
 }

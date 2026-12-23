@@ -4,7 +4,13 @@
 // Reference: Incropera, DeWitt, Bergman and Lavine, Fundamentals of Heat and Mass Transfer (6th edition), chapters 6 to 9, 11.
 //
 // Correlations are fits to measurements with errors of 10 to 25 percent, whatever the digits of the result. Each is refused
-// outside a range, which is the published one where the source gives it.
+// outside a range. The coefficients and the published ranges agree with a second source: the library ht for Python, which cites the
+// original papers, and lecture notes for the plates. These bounds are not from a source; they only keep the arguments reasonable:
+//   the Prandtl number above 1e4 or below 0.7, where the source says only "at least 0.6" or nothing, for plate_laminar and its
+//   local form, cylinder_crossflow, tube_laminar_wall, tube_laminar_flux, tube_laminar_entry and all of the natural ones;
+//   the Reynolds number up to 1e7 of cylinder_crossflow, tube_heating, tube_cooling and tube_sieder_tate;
+//   the length ratios of the laminar tubes; and the viscosity ratio of tube_sieder_tate, which is that of the laminar equation
+//   of the same authors.
 //
 // Errors:
 //   domain_error  an argument outside its range, or a duty that an exchanger cannot meet
@@ -41,7 +47,8 @@ enum class FlowCorrelation : std::uint8_t {
     tube_gnielinski,        // smooth tubes, also between laminar and turbulent flow
     natural_plate,          // vertical: Churchill and Chu
     natural_cylinder,       // horizontal: Churchill and Chu
-    natural_sphere,         // Churchill
+    natural_sphere,         // Churchill, without his factor for turbulence: with it the result is 10 percent greater at
+                            // Ra = 1e8 and 60 percent at 1e10
     natural_hot_top,        // a horizontal plate that is hot above or cold below, with the length area / perimeter
     natural_hot_bottom,     // hot below or cold above
 };

@@ -181,9 +181,9 @@ lies in `[lower[i], upper[i]]` (ascending order, both vectors the same length).
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
-| `is_spd` | `[[nodiscard]] auto is_spd(const Matrix& p) -> Result<bool>` | Exact positive-definiteness via **Sylvester's criterion**: a symmetric `P` is positive definite iff every leading principal minor is strictly positive (exact rational determinants). Requires a square matrix, else `domain_error`; the `0×0` matrix is vacuously positive definite. |
-| `lyapunov_solve` | `[[nodiscard]] auto lyapunov_solve(const Matrix& a) -> Result<Matrix>` | The unique solution `P` of `Aᵀ P + P A = −I`, obtained exactly by assembling the **Kronecker-sum** system `(I ⊗ Aᵀ + Aᵀ ⊗ I) vec(P) = −vec(I)` and solving with exact rational elimination. Requires a square `A`; fails `domain_error` when the Kronecker-sum operator is singular (some `λ_i + λ_j = 0`, e.g. a purely imaginary spectrum — which already means `A` is not asymptotically stable). |
-| `is_lyapunov_stable` | `[[nodiscard]] auto is_lyapunov_stable(const Matrix& a) -> Result<bool>` | Lyapunov's theorem: `A` is asymptotically stable iff `Aᵀ P + P A = −I` has a positive-definite solution `P`. Exact over `Q`; agrees with `is_asymptotically_stable` / `is_stable_continuous`. A singular Kronecker-sum operator (no unique `P`) means `A` is not asymptotically stable, reported as `false`. |
+| `is_spd` | `[[nodiscard]] auto is_spd(const Matrix& p) -> Result<bool>` | Whether a symmetric `P` is positive definite, exact for entries of any size; the 0 x 0 matrix is. `domain_error` for a matrix that is not symmetric. This is `is_positive_definite` of [`nimblecas.analysis`](analysis.md). |
+| `lyapunov_solve` | `[[nodiscard]] auto lyapunov_solve(const Matrix& a) -> Result<Matrix>` | The unique solution `P` of `Aᵀ P + P A = −I`: `lyapunov_solve(A, I)` of [`nimblecas.analysis`](analysis.md). `domain_error` when some `λ_i + λ_j = 0`, `not_implemented` above 24 rows. |
+| `is_lyapunov_stable` | `[[nodiscard]] auto is_lyapunov_stable(const Matrix& a) -> Result<bool>` | `A` is asymptotically stable iff `Aᵀ P + P A = −I` has a positive definite solution. This is `is_stable_lyapunov` of [`nimblecas.analysis`](analysis.md), except that a 0 x 0 matrix is stable. |
 
 ## Discrete transforms — bilinear (Tustin) (exact over `Q`)
 

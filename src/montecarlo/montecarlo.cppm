@@ -94,14 +94,10 @@ inline constexpr std::uint64_t montecarlo_block = std::uint64_t{1} << 16U;
                                     double m_bound, std::uint64_t want, std::uint64_t seed,
                                     std::uint64_t max_trials) -> Result<std::vector<double>>;
 
-// Arithmetic mean of a sample. Returns domain_error on an empty span or a value that is not
-// finite; overflow if the sum leaves the range of a double.
+// The mean and the variance of a sample: real_mean and real_variance of nimblecas.statbase. The variance is the
+// unbiased one, for at least 2 points, or with sample == false that of a population. domain_error for too few points
+// and for a value that is not finite; overflow for a result out of range.
 [[nodiscard]] auto sample_mean(std::span<const double> data) -> Result<double>;
-
-// Variance of a sample. With sample == true the unbiased estimator with Bessel's (n − 1)
-// correction is used and at least 2 points are required (fewer → domain_error). With
-// sample == false the population variance (divide by n) is returned and a single point is
-// allowed. An empty span is always a domain_error.
 [[nodiscard]] auto sample_variance(std::span<const double> data, bool sample = true)
     -> Result<double>;
 
@@ -284,52 +280,6 @@ auto rejection_sample(const std::function<double(double)>& pdf, double a, double
     }
 
     return accepted;
-}
-
-auto sample_mean(std::span<const double> data) -> Result<double> {
-    if (data.empty() || !std::ranges::all_of(data, [](double v) { return std::isfinite(v); })) {
-        return make_error<double>(MathError::domain_error);
-    }
-    double sum = 0.0;
-    for (const double v : data) {
-        sum += v;
-    }
-    if (!std::isfinite(sum)) {
-        return make_error<double>(MathError::overflow);
-    }
-    return sum / static_cast<double>(data.size());
-}
-
-auto sample_variance(std::span<const double> data, bool sample) -> Result<double> {
-    const std::size_t n = data.size();
-    if (n == 0 || (sample && n < 2) ||
-        !std::ranges::all_of(data, [](double v) { return std::isfinite(v); })) {
-        return make_error<double>(MathError::domain_error);
-    }
-
-    // Two-pass computation: mean first, then the sum of squared deviations, which is more
-    // numerically stable than the naïve E[x²] − E[x]² form.
-    double sum = 0.0;
-    for (const double v : data) {
-        sum += v;
-    }
-    if (!std::isfinite(sum)) {
-        return make_error<double>(MathError::overflow);
-    }
-    const double mean = sum / static_cast<double>(n);
-
-    double sq = 0.0;
-    for (const double v : data) {
-        const double d = v - mean;
-        sq += d * d;
-    }
-
-    const double denom = sample ? static_cast<double>(n - 1) : static_cast<double>(n);
-    const double result = sq / denom;
-    if (!std::isfinite(result)) {
-        return make_error<double>(MathError::overflow);
-    }
-    return result;
 }
 
 }  // namespace nimblecas

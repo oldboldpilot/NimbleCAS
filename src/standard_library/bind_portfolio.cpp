@@ -14,11 +14,12 @@ import nimblecas.matrix;
 import nimblecas.bigmatrix;
 import nimblecas.library;
 import nimblecas.portfolio;
+import nimblecas.analytics;
 
 namespace nimblecas {
 template <>
-struct Conversion<nimblecas::portfolio::FrontierPoint> {
-    static inline auto to(const nimblecas::portfolio::FrontierPoint& x) -> Value { return Value{Record{Field{"weights", Conversion<std::remove_cvref_t<decltype(x.weights)>>::to(x.weights)}, Field{"risk", Conversion<std::remove_cvref_t<decltype(x.risk)>>::to(x.risk)}, Field{"ret", Conversion<std::remove_cvref_t<decltype(x.ret)>>::to(x.ret)}}}; }
+struct Conversion<nimblecas::analytics::FrontierPoint> {
+    static inline auto to(const nimblecas::analytics::FrontierPoint& x) -> Value { return Value{Record{Field{"weights", Conversion<std::remove_cvref_t<decltype(x.weights)>>::to(x.weights)}, Field{"risk", Conversion<std::remove_cvref_t<decltype(x.risk)>>::to(x.risk)}, Field{"ret", Conversion<std::remove_cvref_t<decltype(x.ret)>>::to(x.ret)}}}; }
 };
 }  // namespace nimblecas
 namespace nimblecas::portfolio {
