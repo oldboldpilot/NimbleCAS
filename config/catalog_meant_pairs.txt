@@ -30,3 +30,4 @@ backtracking.subset_sum integer_programming.subset_with_sum all subsets, against
 knots.determinant * the determinant of a knot, an invariant, not that of a matrix
 control.*bode* linear_systems.bode exact transfer functions at any frequencies, against numbers with delay, continuous phase and errors
 expand.expand rewrite.expand_complex one distributes products over sums; the other gives the real and imaginary parts
+quantities.quantity_of blocks.quantizer a number with its unit, not a component that rounds a signal

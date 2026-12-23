@@ -255,5 +255,48 @@ auto main() -> int {
                   }
                   t.expect(c.valid() && c.pop() == 1 && c.pop() == 3 && c.valid() && c.size() == 3, "binomial");
               })
+        .test("hash tables",
+              [](TestContext& t) {
+                  // All keys with one address: the k-th one is found after k looks.
+                  const auto same = [&](auto set, std::string_view name) {
+                      bool all = true;
+                      for (int i = 0; i < 5; ++i) {
+                          all = set.insert(i) && !set.insert(i) && all;
+                      }
+                      all = all && set.size() == 5 && set.valid() && !set.contains(9) && set.erase(1) && !set.erase(1) && !set.contains(1) && set.contains(4) && set.valid();
+                      auto rest = set.elements();
+                      std::ranges::sort(rest);
+                      t.expect(all && rest == std::vector<int>{0, 2, 3, 4}, name);
+                      return set;
+                  };
+                  const auto chained = same(ChainedHashSet<int, SameHash>{}, "chained");
+                  t.expect(chained.longest_chain() == 4, "one list");
+                  auto twice = same(DoubleHashingSet<int, SameHash>{}, "double hashing");
+                  t.expect(twice.probes(0) == 1 && twice.probes(4) == 5 && twice.insert(7) && twice.probes(7) == 2 && twice.valid(), "the mark of 1 takes the next key");
+                  auto robin = same(RobinHoodSet<int, SameHash>{}, "Robin Hood");
+                  std::vector<std::size_t> looks;
+                  for (const int i : {0, 2, 3, 4}) {
+                      looks.push_back(robin.probes(i));
+                  }
+                  std::ranges::sort(looks);
+                  t.expect(looks == std::vector<std::size_t>{1, 2, 3, 4}, "no gap after an erasure");
+                  // 8 slots hold 6 keys with double hashing and 7 with Robin Hood's rule.
+                  t.expect(ascending(DoubleHashingSet<int>{}, 6).capacity() == 8 && ascending(DoubleHashingSet<int>{}, 7).capacity() == 16 && ascending(RobinHoodSet<int>{}, 7).capacity() == 8 && ascending(RobinHoodSet<int>{}, 8).capacity() == 16, "growth");
+                  // 6.4: at a load of 3/4 a successful search looks -ln(1/4) / (3/4) = 1.848 times with double hashing and (1 + 4) / 2 = 2.5 times with
+                  // steps of one, in whatever order the keys stand there.
+                  const auto average = [](const auto& set, int n) {
+                      std::size_t sum = 0;
+                      for (int i = 0; i < n; ++i) {
+                          sum += set.probes(i);
+                      }
+                      return static_cast<double>(sum) / n;
+                  };
+                  const auto doubled = ascending(DoubleHashingSet<int>{}, 3 << 14);
+                  const auto linear = ascending(RobinHoodSet<int>{}, 3 << 14);
+                  t.expect(doubled.capacity() == 1U << 16 && std::abs(average(doubled, 3 << 14) - 1.848) < 0.03 && linear.capacity() == 1U << 16 && std::abs(average(linear, 3 << 14) - 2.5) < 0.1, "looks at a load of 3/4");
+                  // As many keys as lists: the longest list of 2^16 has about 8 or 9 keys.
+                  const auto lists = ascending(ChainedHashSet<int>{}, 1 << 16);
+                  t.expect(lists.size() == 1U << 16 && lists.valid() && lists.longest_chain() >= 6 && lists.longest_chain() <= 12, "lists");
+              })
         .run();
 }

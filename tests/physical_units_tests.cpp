@@ -39,7 +39,7 @@ auto conversions(TestContext& t) -> void {
     // "min" is a minute, "mmol" has a prefix, "dam" is ten meters and "dm" a tenth.
     t.expect(conversion_factor("min", "s") == BigRational::from_int(60) && conversion_factor("mol", "mmol") == BigRational::from_int(1000) && conversion_factor("dam", "dm") == BigRational::from_int(100), "names");
     t.expect(convert_unit(1, "m", "s") == std::unexpected(MathError::domain_error) && parse_unit("J/mol K") == std::unexpected(MathError::syntax_error) &&
-                 parse_unit("furlong") == std::unexpected(MathError::syntax_error) && parse_unit("J/degC") == std::unexpected(MathError::domain_error) && parse_unit("m^101") == std::unexpected(MathError::overflow) &&
+                 parse_unit("parsnip") == std::unexpected(MathError::syntax_error) && parse_unit("J/degC") == std::unexpected(MathError::domain_error) && parse_unit("m^101") == std::unexpected(MathError::overflow) &&
                  !parse_unit("") && !parse_unit("(m") && !parse_unit("m)") && !parse_unit("m^") && !parse_unit("kmin"),
              "refused");
     t.expect(dimension_name(dimension("V/m")) == "kg m s^-3 A^-1" && dimension_name(dimension("rad")) == "1", "names of dimensions");
