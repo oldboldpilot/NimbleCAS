@@ -1236,6 +1236,17 @@ target_link_libraries(nimblecas_multivariate
   PUBLIC nimblecas_statbase nimblecas_core std_module
   PRIVATE nimblecas_rng)
 
+# ---- nimblecas.timeseries : ARIMA, GARCH, smoothing, unit roots, VAR, decomposition ----
+add_library(nimblecas_timeseries ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_timeseries PUBLIC
+  FILE_SET CXX_MODULES FILES src/timeseries/timeseries.cppm)
+target_sources(nimblecas_timeseries PRIVATE
+  src/timeseries/series.cpp
+  src/timeseries/state.cpp)
+target_link_libraries(nimblecas_timeseries
+  PUBLIC nimblecas_statbase nimblecas_core std_module
+  PRIVATE nimblecas_optimize)
+
 # ---- nimblecas.symint : Expr-level symbolic integration (§7.19) ----
 add_library(nimblecas_symint ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_symint PUBLIC
@@ -2798,7 +2809,7 @@ target_link_libraries(statistical_mechanics_tests
 add_test(NAME statistical_mechanics_tests COMMAND statistical_mechanics_tests)
 nimblecas_add_fuzz(statistical_mechanics nimblecas_symbolic nimblecas_reader nimblecas_evalnum)
 
-foreach(module statbase regression nonparametric multivariate)
+foreach(module statbase regression nonparametric multivariate timeseries)
   add_executable(${module}_tests tests/${module}_tests.cpp)
   target_link_libraries(${module}_tests
     PRIVATE nimblecas_${module} nimblecas_statbase nimblecas_core nimblecas_testing std_module)
