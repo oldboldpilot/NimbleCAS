@@ -26,6 +26,10 @@ multipliers of periodic orbits of autonomous systems.
 | `floquet_multipliers`, `floquet_exponents` | eigenvalues of M; log(mu)/T |
 | `floquet_stability(M, n, error)` | asymptotically_stable, unstable or undecided |
 | `floquet_factorisation` | Phi(t) = P(t) exp(Rt), R real, P of period T or 2T |
+| `complex_floquet_factorisation` | Phi(t) = P(t) exp(Bt), B complex, P of period T |
+| `principal_fundamental_matrix` | Phi(t, t0) |
+| `orbit_monodromy` | monodromy of the variational equation along a solution |
+| `hamiltonian_spectrum` | reciprocal pairs, Krein signatures, strong stability |
 | `hill_discriminant(q, T)` | trace of M for y'' + q(t) y = 0 |
 | `hill_determinant(a, theta)` | the same by Hill's infinite determinant, period pi |
 | `hill_characteristic_values(theta, count)` | tongue edges for a + 2 sum theta_k cos 2kx |
