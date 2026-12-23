@@ -213,7 +213,7 @@ auto samplers_of(Hybrid& h, std::string& periods) -> Checked<std::string> {
         } else {
             parts.push_back(sampler.assign);
         }
-        const std::size_t stage = std::min<std::size_t>(sampler.stage, 2);
+        const std::size_t stage = sampler.stage;  // flattening refuses above 2
         for (const auto& list : parts) {
             const auto each_name = std::format("{}_{}", function, part++);
             if (auto done = assignment(h, list, each_name); !done) {
