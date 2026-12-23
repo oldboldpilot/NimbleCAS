@@ -24,6 +24,19 @@ Depends on [`core`](core.md).
 | `DynamicPlugin` | RAII handle for `.so`/`.dylib`/`.dll` plugins exporting `nimblecas_register_plugin(PluginRegistry&)`. |
 | `global_plugin_registry()` | Process-wide `PluginRegistry` singleton. |
 
+## Dynamic plugin handle
+
+| Name | Meaning |
+| :--- | :--- |
+| `DynamicPlugin::load(library_path, registry)` | Opens the library and calls its `nimblecas_register_plugin` entry point with `registry`. Domain error for an empty path. Not implemented when the library cannot be opened or has no entry point. |
+| `DynamicPlugin::path()` | The path the library was loaded from. |
+| `DynamicPlugin::is_loaded()` | True while the handle holds an open library. |
+| `NativeLibraryCloser` | The deleter that closes an OS library handle (`FreeLibrary` on Windows, `dlclose` elsewhere). |
+| `NativeLibrary` | The `unique_ptr` type that holds the OS handle. |
+| `PluginRegistry::unregister(key)` | Removes the service registered under `key`. |
+
+The handle is move-only. The registry keeps the library open for its own lifetime, so the plugin's code stays valid while its services are registered.
+
 ## Thin DI Ports & Decoupled Plugins
 
 Following the `sensen` port-interface / shared-plugin decoupling pattern (`cmake/NimblecasPlugin.cmake`):

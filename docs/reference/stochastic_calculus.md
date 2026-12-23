@@ -43,6 +43,16 @@ other function gives the same answer for either form.
 | `geometric_brownian_motion` | its solution |
 | `iterated_ito_integral` | the iterated integral of 1, a Hermite polynomial in W and t |
 
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `JumpTerm` | One Poisson jump: `size` (c_ik, one entry for each variable) and `intensity` (lambda_k). |
+| `Differential` | `drift`, `noise` (one entry for each Brownian motion) and `jumps` (f(t, X- + c_k) - f(t, X-), one entry for each Poisson process). Returned by `ito_formula`. |
+| `GirsanovResult` | `sde` (the equation of X under Q), `log_density` (log dQ/dP, as a `Differential`, under P) and `novikov` (the integrand of Novikov's condition; Q is a probability if its exponential integral is finite, which is not checked). Returned by `girsanov`. |
+| `LampertiResult` | `transform` (the function with unit noise) and `drift`. Returned by `lamperti_transform`. |
+| `Moments` | `mean` and `variance`. Returned by `linear_sde_moments`. |
+
 ## Limits
 
 - The results are formal. Existence of a solution, integrability, and that a local martingale is a
