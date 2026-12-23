@@ -578,7 +578,6 @@ unchecked-value 18 tests/contour_integrals_tests.cpp
 unchecked-value 71 tests/control_design_tests.cpp
 unchecked-value 3 tests/control_tests.cpp
 unchecked-value 4 tests/convex_gauge_tests.cpp
-unchecked-value 1 tests/core_tests.cpp
 unchecked-value 9 tests/cryptographic_protocols_tests.cpp
 unchecked-value 15 tests/currency_tests.cpp
 unchecked-value 4 tests/decomposition_methods_tests.cpp
