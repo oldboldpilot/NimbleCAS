@@ -4986,6 +4986,20 @@ target_link_libraries(analytic_continuation_tests
 add_test(NAME analytic_continuation_tests COMMAND analytic_continuation_tests)
 nimblecas_add_fuzz(analytic_continuation nimblecas_symbolic nimblecas_complex_expressions nimblecas_contour_integrals nimblecas_fuzz_exact)
 
+# ---- nimblecas.infinite_products : infinite products in closed form and by value ----
+add_library(nimblecas_infinite_products ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_infinite_products PUBLIC
+  FILE_SET CXX_MODULES FILES src/infinite_products/infinite_products.cppm)
+target_sources(nimblecas_infinite_products PRIVATE src/infinite_products/infinite_products.cpp)
+target_link_libraries(nimblecas_infinite_products
+  PUBLIC nimblecas_core nimblecas_symbolic std_module
+  PRIVATE nimblecas_simplify nimblecas_expr_operators nimblecas_singularities nimblecas_complex_expressions)
+add_executable(infinite_products_tests tests/infinite_products_tests.cpp)
+target_link_libraries(infinite_products_tests
+  PRIVATE nimblecas_infinite_products nimblecas_symbolic nimblecas_reader nimblecas_complex_expressions nimblecas_core nimblecas_testing std_module)
+add_test(NAME infinite_products_tests COMMAND infinite_products_tests)
+nimblecas_add_fuzz(infinite_products nimblecas_symbolic nimblecas_complex_expressions)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC

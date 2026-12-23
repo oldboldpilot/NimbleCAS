@@ -105,6 +105,7 @@ auto bind_hypergeometric_functions(Library& library) -> void;
 auto bind_hyptest(Library& library) -> void;
 auto bind_implicit(Library& library) -> void;
 auto bind_incomplete_gamma(Library& library) -> void;
+auto bind_infinite_products(Library& library) -> void;
 auto bind_integer_programming(Library& library) -> void;
 auto bind_integers(Library& library) -> void;
 auto bind_integrate(Library& library) -> void;
@@ -337,6 +338,7 @@ auto bind_all(Library& library) -> void {
     bind_hyptest(library);
     bind_implicit(library);
     bind_incomplete_gamma(library);
+    bind_infinite_products(library);
     bind_integer_programming(library);
     bind_integers(library);
     bind_integrate(library);

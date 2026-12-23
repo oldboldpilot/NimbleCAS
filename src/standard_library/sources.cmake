@@ -98,6 +98,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_hyptest.cpp
   src/standard_library/bind_implicit.cpp
   src/standard_library/bind_incomplete_gamma.cpp
+  src/standard_library/bind_infinite_products.cpp
   src/standard_library/bind_integer_programming.cpp
   src/standard_library/bind_integers.cpp
   src/standard_library/bind_integrate.cpp
@@ -336,6 +337,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_hyptest
   nimblecas_implicit
   nimblecas_incomplete_gamma
+  nimblecas_infinite_products
   nimblecas_integer_programming
   nimblecas_integers
   nimblecas_integrate
