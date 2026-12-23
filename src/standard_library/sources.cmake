@@ -48,6 +48,8 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_dynamics.cpp
   src/standard_library/bind_eigen.cpp
   src/standard_library/bind_eigensolve.cpp
+  src/standard_library/bind_elliptic_functions.cpp
+  src/standard_library/bind_elliptic_integrals.cpp
   src/standard_library/bind_evalnum.cpp
   src/standard_library/bind_exotics.cpp
   src/standard_library/bind_expand.cpp
@@ -96,6 +98,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_mechanics.cpp
   src/standard_library/bind_metaheuristics.cpp
   src/standard_library/bind_mmstrat.cpp
+  src/standard_library/bind_modular_functions.cpp
   src/standard_library/bind_montecarlo.cpp
   src/standard_library/bind_nonparametric.cpp
   src/standard_library/bind_normal_forms.cpp
@@ -132,6 +135,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_recurrence.cpp
   src/standard_library/bind_regression.cpp
   src/standard_library/bind_resultant.cpp
+  src/standard_library/bind_riemann_theta.cpp
   src/standard_library/bind_riskextra.cpp
   src/standard_library/bind_rng.cpp
   src/standard_library/bind_roots.cpp
@@ -168,6 +172,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_symint.cpp
   src/standard_library/bind_tableaux.cpp
   src/standard_library/bind_tensor_algebra.cpp
+  src/standard_library/bind_theta_functions.cpp
   src/standard_library/bind_three_body.cpp
   src/standard_library/bind_timeseries.cpp
   src/standard_library/bind_transforms.cpp
@@ -233,6 +238,8 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_dynamics
   nimblecas_eigen
   nimblecas_eigensolve
+  nimblecas_elliptic_functions
+  nimblecas_elliptic_integrals
   nimblecas_evalnum
   nimblecas_exotics
   nimblecas_expand
@@ -281,6 +288,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_mechanics
   nimblecas_metaheuristics
   nimblecas_mmstrat
+  nimblecas_modular_functions
   nimblecas_montecarlo
   nimblecas_nonparametric
   nimblecas_normal_forms
@@ -319,6 +327,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_recurrence
   nimblecas_regression
   nimblecas_resultant
+  nimblecas_riemann_theta
   nimblecas_riskextra
   nimblecas_rng
   nimblecas_roots
@@ -356,6 +365,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_symint
   nimblecas_tableaux
   nimblecas_tensor_algebra
+  nimblecas_theta_functions
   nimblecas_three_body
   nimblecas_timeseries
   nimblecas_transforms

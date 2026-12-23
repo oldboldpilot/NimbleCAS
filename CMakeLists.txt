@@ -3641,6 +3641,78 @@ target_link_libraries(wave_mechanics_tests PRIVATE nimblecas_wave_mechanics nimb
 add_test(NAME wave_mechanics_tests COMMAND wave_mechanics_tests)
 nimblecas_add_fuzz(wave_mechanics)
 
+# ---- nimblecas.widefloat : numbers of 512 bits with elementary functions and Gamma ----
+add_library(nimblecas_widefloat ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_widefloat PUBLIC
+  FILE_SET CXX_MODULES FILES src/widefloat/widefloat.cppm)
+target_sources(nimblecas_widefloat PRIVATE src/widefloat/widefloat.cpp)
+target_link_libraries(nimblecas_widefloat
+  PUBLIC nimblecas_core std_module)
+add_executable(widefloat_tests tests/widefloat_tests.cpp)
+target_link_libraries(widefloat_tests PRIVATE nimblecas_widefloat nimblecas_testing std_module)
+add_test(NAME widefloat_tests COMMAND widefloat_tests)
+nimblecas_add_fuzz(widefloat nimblecas_bigfloat)
+
+# ---- nimblecas.elliptic_integrals : complex, symmetric and Bulirsch integrals (DLMF 19) ----
+add_library(nimblecas_elliptic_integrals ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_elliptic_integrals PUBLIC
+  FILE_SET CXX_MODULES FILES src/elliptic_integrals/elliptic_integrals.cppm)
+target_sources(nimblecas_elliptic_integrals PRIVATE src/elliptic_integrals/elliptic_integrals.cpp)
+target_link_libraries(nimblecas_elliptic_integrals
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat)
+add_executable(elliptic_integrals_tests tests/elliptic_integrals_tests.cpp)
+target_link_libraries(elliptic_integrals_tests PRIVATE nimblecas_elliptic_integrals nimblecas_special nimblecas_testing std_module)
+add_test(NAME elliptic_integrals_tests COMMAND elliptic_integrals_tests)
+nimblecas_add_fuzz(elliptic_integrals nimblecas_special nimblecas_quadrature)
+
+# ---- nimblecas.theta_functions : theta functions of a complex argument (DLMF 20) ----
+add_library(nimblecas_theta_functions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_theta_functions PUBLIC
+  FILE_SET CXX_MODULES FILES src/theta_functions/theta_functions.cppm)
+target_sources(nimblecas_theta_functions PRIVATE src/theta_functions/theta_functions.cpp)
+target_link_libraries(nimblecas_theta_functions
+  PUBLIC nimblecas_core nimblecas_widefloat std_module)
+add_executable(theta_functions_tests tests/theta_functions_tests.cpp)
+target_link_libraries(theta_functions_tests PRIVATE nimblecas_theta_functions nimblecas_testing std_module)
+add_test(NAME theta_functions_tests COMMAND theta_functions_tests)
+nimblecas_add_fuzz(theta_functions nimblecas_widefloat)
+
+# ---- nimblecas.elliptic_functions : Jacobi and Weierstrass functions of a complex argument (DLMF 22, 23) ----
+add_library(nimblecas_elliptic_functions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_elliptic_functions PUBLIC
+  FILE_SET CXX_MODULES FILES src/elliptic_functions/elliptic_functions.cppm)
+target_sources(nimblecas_elliptic_functions PRIVATE src/elliptic_functions/elliptic_functions.cpp)
+target_link_libraries(nimblecas_elliptic_functions
+  PUBLIC nimblecas_core nimblecas_special std_module PRIVATE nimblecas_widefloat nimblecas_theta_functions)
+add_executable(elliptic_functions_tests tests/elliptic_functions_tests.cpp)
+target_link_libraries(elliptic_functions_tests PRIVATE nimblecas_elliptic_functions nimblecas_testing std_module)
+add_test(NAME elliptic_functions_tests COMMAND elliptic_functions_tests)
+nimblecas_add_fuzz(elliptic_functions nimblecas_special nimblecas_quadrature nimblecas_elliptic_integrals)
+
+# ---- nimblecas.modular_functions : lambda, J and eta (DLMF 23.15) ----
+add_library(nimblecas_modular_functions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_modular_functions PUBLIC
+  FILE_SET CXX_MODULES FILES src/modular_functions/modular_functions.cppm)
+target_sources(nimblecas_modular_functions PRIVATE src/modular_functions/modular_functions.cpp)
+target_link_libraries(nimblecas_modular_functions
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_theta_functions)
+add_executable(modular_functions_tests tests/modular_functions_tests.cpp)
+target_link_libraries(modular_functions_tests PRIVATE nimblecas_modular_functions nimblecas_testing std_module)
+add_test(NAME modular_functions_tests COMMAND modular_functions_tests)
+nimblecas_add_fuzz(modular_functions nimblecas_elliptic_functions nimblecas_elliptic_integrals)
+
+# ---- nimblecas.riemann_theta : theta functions of several variables (DLMF 21) ----
+add_library(nimblecas_riemann_theta ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_riemann_theta PUBLIC
+  FILE_SET CXX_MODULES FILES src/riemann_theta/riemann_theta.cppm)
+target_sources(nimblecas_riemann_theta PRIVATE src/riemann_theta/riemann_theta.cpp)
+target_link_libraries(nimblecas_riemann_theta
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat)
+add_executable(riemann_theta_tests tests/riemann_theta_tests.cpp)
+target_link_libraries(riemann_theta_tests PRIVATE nimblecas_riemann_theta nimblecas_testing std_module)
+add_test(NAME riemann_theta_tests COMMAND riemann_theta_tests)
+nimblecas_add_fuzz(riemann_theta nimblecas_theta_functions)
+
 # ---- nimblecas.quantum_states : density matrices, channels, entanglement, open systems ----
 add_library(nimblecas_quantum_states ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum_states PUBLIC
