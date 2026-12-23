@@ -2224,6 +2224,22 @@ target_link_libraries(nimblecas_diffgeom
   PUBLIC nimblecas_tensor_algebra nimblecas_quadrature nimblecas_tensor nimblecas_symbolic
          nimblecas_core std_module
   PRIVATE nimblecas_diff nimblecas_evalnum)
+# ---- nimblecas.rewrite : rational normal form, collection, selected expansion and assumptions on expressions ----
+add_library(nimblecas_rewrite ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_rewrite PUBLIC
+  FILE_SET CXX_MODULES FILES src/rewrite/rewrite.cppm)
+target_sources(nimblecas_rewrite PRIVATE src/rewrite/rewrite.cpp)
+target_link_libraries(nimblecas_rewrite
+  PUBLIC nimblecas_core nimblecas_symbolic std_module
+  PRIVATE nimblecas_simplify nimblecas_expand nimblecas_expr_operators nimblecas_mvpoly
+          nimblecas_bigint nimblecas_bigrational nimblecas_ratpoly nimblecas_pfd nimblecas_factor
+          nimblecas_complex_expressions)
+add_executable(rewrite_tests tests/rewrite_tests.cpp)
+target_link_libraries(rewrite_tests
+  PRIVATE nimblecas_rewrite nimblecas_expr_operators nimblecas_expr_points nimblecas_evalnum nimblecas_simplify
+          nimblecas_symbolic nimblecas_reader nimblecas_core nimblecas_testing std_module)
+add_test(NAME rewrite_tests COMMAND rewrite_tests)
+
 # ---- nimblecas.mvresultant : coefficients, pseudo-division, subresultants and resultants in one variable ----
 add_library(nimblecas_mvresultant ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mvresultant PUBLIC
@@ -3757,6 +3773,7 @@ function(nimblecas_add_fuzz module)
   add_test(NAME ${module}_fuzz COMMAND ${module}_fuzz)
   set_tests_properties(${module}_fuzz PROPERTIES LABELS fuzz TIMEOUT 300)
 endfunction()
+nimblecas_add_fuzz(rewrite nimblecas_expr_operators nimblecas_symbolic nimblecas_bigrational nimblecas_bigint nimblecas_evalnum nimblecas_complex_expressions nimblecas_fuzz_exact)
 nimblecas_add_fuzz(mvresultant nimblecas_mvpoly nimblecas_bigrational nimblecas_bigint nimblecas_bigratpoly nimblecas_bigresultant nimblecas_bigmatrix)
 nimblecas_add_fuzz(core)
 nimblecas_add_fuzz(montecarlo)

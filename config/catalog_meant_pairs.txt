@@ -25,3 +25,4 @@ named_graphs.generalized_petersen_graph graph.petersen_graph the family; the oth
 graph_polynomials.chromatic_polynomial graph.chromatic_polynomial exact, for graphs of small width; the other has 64 bits and at most 10 vertices
 graph_widths.decomposition_of integers.factor bags of vertices of a graph, not the primes of a number
 graph_measures.reciprocity bigrational.BigRational::reciprocal the share of edges both ways, not one over a number
+expand.expand rewrite.expand_complex one distributes products over sums; the other gives the real and imaginary parts
