@@ -32,3 +32,6 @@ control.*bode* linear_systems.bode exact transfer functions at any frequencies, 
 expand.expand rewrite.expand_complex one distributes products over sums; the other gives the real and imaginary parts
 quantities.quantity_of blocks.quantizer a number with its unit, not a component that rounds a signal
 multiple_gamma.*barnes_g special.barnes_g the Barnes G function of a complex argument; special.barnes_g is the real one in double, kept for other code
+rational_tools.row_of * nimblecas.matrix has no such member; the others belong to matrices of other numbers
+rational_tools.column_of * nimblecas.matrix has no such member; the others belong to matrices of other numbers
+rational_tools.matrix_of * a matrix of Rational from rows of BigRational, or overflow; the other goes the other way

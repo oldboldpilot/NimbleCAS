@@ -123,7 +123,7 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | `nimblecas.partition_functions` | [partition_functions.md](reference/partition_functions.md) | Exact counts of combinatorial analysis: restricted partitions, plane partitions and more. |
 | `nimblecas.arithmetic_functions` | [arithmetic_functions.md](reference/arithmetic_functions.md) | Functions of number theory of DLMF 27 beyond those of `nimblecas.integers`. |
 | `nimblecas.zeta_functions` | [zeta_functions.md](reference/zeta_functions.md) | The Hurwitz zeta function and its relatives for complex arguments. |
-| `nimblecas.multiple_gamma` | [multiple_gamma.md](reference/multiple_gamma.md) | The multiple gamma functions of Barnes with multiple sine and zeta functions. |
+| `nimblecas.multiple_gamma` | [multiple_gamma.md](reference/multiple_gamma.md) | The Barnes G function and its relatives: hyperfactorial, double sine, double zeta, the constant of Glaisher and Kinkelin. |
 | — | [dlmf-coverage.md](reference/dlmf-coverage.md) | Function-by-function coverage of the NIST DLMF (Version 1.2.9, 2026-12-15), the authority for the special-function catalogue: covered, in progress, missing. |
 | — | [mathematica-coverage.md](reference/mathematica-coverage.md) | The 2456 functions of the Wolfram Language by area, and the GAMS classes: covered, partly, missing, outside the scope. |
 | — | [discrete-coverage.md](reference/discrete-coverage.md) | Coverage of discrete mathematics by topic. |
