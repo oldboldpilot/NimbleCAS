@@ -443,6 +443,21 @@ size alongside raw CPU execution time.
 - **Device Availability**: On systems without an available CUDA GPU (`device_count() == 0`),
   a banner is displayed noting that GPU columns reflect CPU-fallback timings.
 
+## ROCm and Metal
+
+Two other GPU backends can be selected at configure time. Neither is a full port of the CUDA layer.
+
+- **ROCm** (`-DNIMBLECAS_ROCM=ON`) and **Metal** (`-DNIMBLECAS_METAL=ON`) both have kernels only
+  for `lambert_w0`, `dawson`, `erfi`, `dilog` and the SDE terminal batches.
+- In these builds `gpu::cuda_available()` is false. The other functions behave as they do with no
+  device: they take the CPU fallback where one exists, and return `MathError::gpu_error` where
+  there is no such path.
+- **Metal** computes in `float`, about six digits of precision. Its source is compiled at run time
+  from its file, so Xcode's offline Metal compiler is not needed.
+- The Metal build was compiled and run on a Mac on 2026-12-23: `tests/gpu_metal_tests.cpp`, 7 tests
+  passed.
+- The **ROCm** kernels have never been compiled with `hipcc` or run.
+
 ## Example
 
 ```cpp
