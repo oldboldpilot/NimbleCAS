@@ -131,7 +131,6 @@ extern-c 1 src/plugins/mvpoly_plugin.cpp
 extern-c 1 src/plugins/sched_plugin.cpp
 extern-c 1 src/plugins/sde_plugin.cpp
 extern-c 1 src/plugins/special_plugin.cpp
-extern-c 3 src/wasm/wasm_entry.cpp
 extern-c 1 tests/modgcd_sgee_worker.cpp
 extern-c 1 tests/plugin_sample_shared.cpp
 extern-c 1 tests/taskdag_sgee_grpc_worker.cpp
@@ -157,7 +156,6 @@ raw-pointer 1 src/gpu/gpu_metal.mm
 raw-pointer 13 src/gpu/gpu_metal_kernels.metal
 raw-pointer 6 src/memo_postgres/memo_postgres.cppm
 raw-pointer 5 src/plugin/plugin.cppm
-raw-pointer 11 src/wasm/wasm_entry.cpp
 raw-pointer 4 tests/modgcd_sgee_grpc_cluster_tests.cpp
 raw-pointer 1 tests/modgcd_sgee_worker.cpp
 raw-pointer 4 tests/taskdag_sgee_grpc_cluster_tests.cpp
