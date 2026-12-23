@@ -3558,6 +3558,20 @@ target_link_libraries(scalar_root_tests PRIVATE nimblecas_scalar_root nimblecas_
 add_test(NAME scalar_root_tests COMMAND scalar_root_tests)
 nimblecas_add_fuzz(scalar_root)
 
+# ---- nimblecas.thermodynamics : relations, equations of state, saturation (BL-025c) ----
+add_library(nimblecas_thermodynamics ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_thermodynamics PUBLIC
+  FILE_SET CXX_MODULES FILES src/thermodynamics/thermodynamics.cppm)
+target_sources(nimblecas_thermodynamics PRIVATE src/thermodynamics/relations.cpp src/thermodynamics/fluids.cpp)
+target_link_libraries(nimblecas_thermodynamics
+  PUBLIC nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_scalar_root nimblecas_tensor_algebra nimblecas_diff nimblecas_simplify)
+add_executable(thermodynamics_tests tests/thermodynamics_tests.cpp)
+target_link_libraries(thermodynamics_tests
+  PRIVATE nimblecas_thermodynamics nimblecas_tensor_algebra nimblecas_symbolic nimblecas_reader nimblecas_testing nimblecas_core std_module)
+add_test(NAME thermodynamics_tests COMMAND thermodynamics_tests)
+nimblecas_add_fuzz(thermodynamics nimblecas_symbolic nimblecas_reader nimblecas_evalnum)
+
 # ---- nimblecas.statistical_mechanics : ensembles, quantum gases, spin models ----
 add_library(nimblecas_statistical_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_statistical_mechanics PUBLIC
