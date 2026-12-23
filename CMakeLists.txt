@@ -2827,6 +2827,19 @@ target_link_libraries(tableaux_tests
 add_test(NAME tableaux_tests COMMAND tableaux_tests)
 nimblecas_add_fuzz(tableaux nimblecas_bigint)
 
+# ---- nimblecas.search_structures : ordered search, balanced trees, tries, hashing, priority queues ----
+add_library(nimblecas_search_structures ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_search_structures PUBLIC
+  FILE_SET CXX_MODULES FILES src/search_structures/search_structures.cppm)
+target_sources(nimblecas_search_structures PRIVATE src/search_structures/search_structures.cpp)
+target_link_libraries(nimblecas_search_structures
+  PUBLIC nimblecas_core std_module)
+add_executable(search_structures_tests tests/search_structures_tests.cpp)
+target_link_libraries(search_structures_tests
+  PRIVATE nimblecas_search_structures nimblecas_core nimblecas_testing std_module)
+add_test(NAME search_structures_tests COMMAND search_structures_tests)
+nimblecas_add_fuzz(search_structures)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC
