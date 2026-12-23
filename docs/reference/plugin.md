@@ -66,6 +66,18 @@ Each port's virtual functions, as declared in its `src/ports/port_*.cppm`:
 | `IMvPolyPlugin` | `eval_binomial_square` |
 | `ISchedulerPlugin` | `select_device` |
 
+## Port data types
+
+The ports pass these plain structs. Each is declared in its port module.
+
+| Struct | Module | Fields |
+| :--- | :--- | :--- |
+| `DistributedTaskSpec` | `src/ports/port_distributed.cppm` | `id`, `kind`, `payload` (all `string`), `dependencies` (`vector<string>`). |
+| `DistributedTaskOutput` | `src/ports/port_distributed.cppm` | `id` (`string`), `succeeded` (`bool`, default false), `result_payload` and `error_message` (`string`). |
+| `SdeSimSummary` | `src/ports/port_sde.cppm` | `mean_terminal` and `variance_terminal` (`double`, default 0.0), `paths_completed` (`size_t`), `terminal_samples` (`vector<double>`). |
+
+`IDistributedExecutorPlugin::submit_batch(tasks)` takes a `vector<DistributedTaskSpec>` and returns `Result<vector<DistributedTaskOutput>>`. `ISdePlugin::simulate_gbm_terminal` returns `Result<SdeSimSummary>`.
+
 ## Error model
 
 | Condition | Error |
