@@ -1287,6 +1287,19 @@ target_sources(nimblecas_three_body PRIVATE src/three_body/three_body.cpp)
 target_link_libraries(nimblecas_three_body
   PUBLIC nimblecas_astrodynamics nimblecas_odesolve nimblecas_core std_module)
 
+# ---- nimblecas.regularisation : KS, Levi-Civita and Sundman variables ----
+add_library(nimblecas_regularisation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_regularisation PUBLIC
+  FILE_SET CXX_MODULES FILES src/regularisation/regularisation.cppm)
+target_sources(nimblecas_regularisation PRIVATE src/regularisation/regularisation.cpp)
+target_link_libraries(nimblecas_regularisation
+  PUBLIC nimblecas_orbit_perturbations nimblecas_odesolve nimblecas_core std_module)
+
+add_executable(regularisation_tests tests/regularisation_tests.cpp)
+target_link_libraries(regularisation_tests
+  PRIVATE nimblecas_regularisation nimblecas_testing std_module)
+add_test(NAME regularisation_tests COMMAND regularisation_tests)
+
 # ---- nimblecas.celestial : symbolic celestial mechanics / astrodynamics (composes the engine) ----
 add_library(nimblecas_celestial ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_celestial PUBLIC
@@ -3171,6 +3184,7 @@ nimblecas_add_fuzz(astro_time)
 nimblecas_add_fuzz(orbit_perturbations)
 nimblecas_add_fuzz(orbit_determination)
 nimblecas_add_fuzz(three_body)
+nimblecas_add_fuzz(regularisation)
 nimblecas_add_fuzz(stationary)
 nimblecas_add_fuzz(library nimblecas_fuzz_exact)
 nimblecas_add_fuzz(execdoc nimblecas_bigint nimblecas_library nimblecas_standard_library nimblecas_symbolic)

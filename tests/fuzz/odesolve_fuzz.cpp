@@ -571,7 +571,7 @@ auto near_resonance(double distance, double tolerance) -> fuzz::Verdict {
     if (!s) {
         // The solution is of size 1 / distance: too large for the tolerance, or for its rounding.
         const bool close = std::abs(distance) < 1e3 * tolerance || std::abs(distance) * tolerance < 1e-11;
-        return s.error() == MathError::not_converged && close ? fuzz::pass() : fuzz::Verdict{"refused"};
+        return s == std::unexpected(MathError::not_converged) && close ? fuzz::pass() : fuzz::Verdict{"refused"};
     }
     if (distance == 0.0) {
         return "a problem without a solution was solved";

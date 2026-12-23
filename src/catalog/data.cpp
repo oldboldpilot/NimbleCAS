@@ -4579,6 +4579,16 @@ theil_sen	auto theil_sen(std::span<const double> x, std::span<const double> y) -
 ElasticNetFit	struct ElasticNetFit	
 elastic_net	auto elastic_net(const RealMatrix& x, std::span<const double> y, double lambda, double alpha = 1.0, bool fit_intercept = true, double tolerance = 1e-10) -> Result<ElasticNetFit>	Minimizes (1 / 2n) ||y - b0 - X b||^2 + lambda (alpha ||b||_1 + (1 - alpha) / 2 ||b||^2) by coordinate descent, until duality_gap <= tolerance * ||y - mean(y)||^2 / 2n. lambda > 0, 0 < alpha <= 1 (alpha = 1 is the lasso). `x` must not contain the intercept column: with fit_intercept the intercept is not penalized. Columns are not standardized.
 elastic_net_lambda_max	auto elastic_net_lambda_max(const RealMatrix& x, std::span<const double> y, double alpha = 1.0, bool fit_intercept = true) -> Result<double>	The smallest lambda at which every coefficient of the elastic net is zero.)text",
+R"text(regularisation	docs/reference/regularisation.md	Kustaanheimo-Stiefel and Levi-Civita variables, the Sundman change of time, and perturbed propagation through close approaches and collisions.
+KsState	struct KsState	
+ks_from_state	auto ks_from_state(const State& state) -> Result<KsState>	Of the KS fibre, the point with u4 = 0 where x1 >= 0 and u3 = 0 where x1 < 0.
+ks_to_state	auto ks_to_state(const KsState& ks) -> Result<State>	
+LeviCivitaState	struct LeviCivitaState	
+levi_civita_from_state	auto levi_civita_from_state(const State& state) -> Result<LeviCivitaState>	
+levi_civita_to_state	auto levi_civita_to_state(const LeviCivitaState& lc) -> Result<State>	
+RegularisedResult	struct RegularisedResult	
+propagate_ks	auto propagate_ks(const State& state, double t, double mu, const Acceleration& disturbing =	The state after the time t (negative for the past) about a centre of parameter mu, in KS variables. `disturbing` is an acceleration added to the central one; empty for none. The start must be off the centre; the path may pass through it.
+propagate_sundman	auto propagate_sundman(const State& state, double t, double mu, double alpha, const Acceleration& disturbing =	The same in Cartesian variables with the independent variable s, dt = r^alpha ds: alpha = 1 is Sundman's time, 3/2 equidistant in the intermediate anomaly, 2 in the true anomaly. The steps follow the distance but the singularity remains.)text",
 R"text(resultant	docs/reference/resultant.md	Resultant and discriminant over `Q[x]` via the Euclidean remainder sequence: common-factor / repeated-root detection.
 resultant	auto resultant(const RationalPoly& a, const RationalPoly& b) -> Result<Rational>	Resultant res(a, b) in Q. Zero when a and b share a factor (or either is the zero polynomial). res(constant, constant) is 1 (the empty product).
 discriminant	auto discriminant(const RationalPoly& a) -> Result<Rational>	Discriminant disc(a) = (-1)^{n(n-1)/2} / lc(a) * res(a, a'), n = deg a. It vanishes exactly when a has a repeated root. A constant or linear polynomial has discriminant 1.)text",

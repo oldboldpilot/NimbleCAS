@@ -79,7 +79,7 @@ auto strong_singularities(TestContext& t) -> void {
             for (const auto& r : {integrate_endpoint_singular(power, 0.0, 1.0, options),
                                   integrate_endpoint_distances(by_distance, 0.0, 1.0, options),
                                   integrate_adaptive(power, 0.0, 1.0, options)}) {
-                t.expect(r ? std::abs(r->value - expected) <= r->error : r.error() == MathError::not_converged,
+                t.expect(r ? std::abs(r->value - expected) <= r->error : r == std::unexpected(MathError::not_converged),
                          std::format("x^{} to {}: {} with error {}", p, relative, r ? r->value : kNan,
                                      r ? r->error : kNan));
             }

@@ -100,7 +100,7 @@ auto weak_damping(TestContext& t) -> void {
         }
     }
     const std::array lost{matrix({{0, 1e-9}, {0, 0}})};
-    t.expect(lindblad_steady_state(matrix({{b, a}, {a, -b}}), lost).error() == MathError::domain_error, "a rate of 1e-18 is not told from 0");
+    t.expect(lindblad_steady_state(matrix({{b, a}, {a, -b}}), lost) == std::unexpected(MathError::domain_error), "a rate of 1e-18 is not told from 0");
 }
 // The squares of these amplitudes are outside the range of double.
 auto extreme_amplitudes(TestContext& t) -> void {

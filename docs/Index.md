@@ -303,6 +303,7 @@ Variational & analytical mechanics (exact symbolic):
 | `nimblecas.orbit_perturbations` | [orbit_perturbations.md](reference/orbit_perturbations.md) | Spherical-harmonic gravity, third bodies, drag, radiation pressure and relativity; Cowell, Encke and Gauss propagation, Lagrange's equations, mean elements, orbital lifetime and SGP4 checked against its published verification set. |
 | `nimblecas.orbit_determination` | [orbit_determination.md](reference/orbit_determination.md) | Gibbs, Herrick-Gibbs, Gauss, Laplace and double-r orbit determination, batch least squares with covariance, and extended and unscented filtering of an orbit. |
 | `nimblecas.three_body` | [three_body.md](reference/three_body.md) | The restricted three-body problem: libration points, zero-velocity curves, Lyapunov and halo orbits, stability indices and manifolds; symplectic N bodies, Hill's problem and Edelbaum's estimate. |
+| `nimblecas.regularisation` | [regularisation.md](reference/regularisation.md) | Kustaanheimo-Stiefel and Levi-Civita variables, the Sundman change of time, and perturbed propagation through close approaches and collisions. |
 | `nimblecas.celestial` | [celestial.md](reference/celestial.md) | Celestial mechanics / astrodynamics, composed from the engine: Kepler e-series (Bessel), equation of the centre, f and g, Stumpff, elements↔state, CR3BP (Jacobi, exact L4/L5, algebraic L1–L3, Routh), J2 averaging + Lagrange/Delaunay, Clohessy–Wiltshire STM, Δv crossovers as algebraic numbers, rigid-body spin stability, C++/LaTeX export. |
 
 Numerical methods & solvers:
