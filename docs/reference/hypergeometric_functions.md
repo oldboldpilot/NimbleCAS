@@ -47,6 +47,19 @@ such as `ball_exp`, `ball_log`, `ball_pow`, `ball_gamma`, `ball_reciprocal_gamma
 are elementary functions and Gamma-type functions of exact arguments. `ball_limit` takes the limit of a
 formula that is 0 / 0 at a point, by averaging its values at two points very close to it.
 
+### `WideBall` members and the remaining `ball_*` functions
+
+| Name | Meaning |
+| :--- | :--- |
+| `WideBall::widened(error)` | The same value with the error bound raised to at least `error` (an exponent in powers of two), plus one step. An exact value stays exact unless `error` is also exact. |
+| `WideBall::scaled(n)` | The value multiplied by 2^n. The error bound moves with it. |
+| `WideBall::rounded_real()` | `Result<double>`: the real part of the value, rounded. |
+| `ball_pi()` | A `WideBall` for pi. |
+| `ball_sin_pi(z)` | A `WideBall` for sin(pi z). |
+| `ball_real(z)`, `ball_imag(z)` | The real or imaginary part of a `WideBall`, as a `WideBall`. |
+| `ball_regularized_pfq(a, b, c, z)` | The regularised series with one lower parameter in Olver's form. `domain_error` when a b_j is 0, -1, and so on. |
+| `ball_asymptotic(a, x)` | The formal series sum (a_1)_n ... x^n / n! up to its smallest term or to 2^-300. Its error bound is 2^40 times the first term left out, so the caller must know the function differs from the series by less. |
+
 ## Relation to `nimblecas.special`
 
 The module `nimblecas.special` has the functions 1F1, U, 2F1 and pFq, for real parameters, in double
