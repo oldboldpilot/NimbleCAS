@@ -231,6 +231,22 @@ target_sources(nimblecas_complex PUBLIC
 target_link_libraries(nimblecas_complex
   PUBLIC nimblecas_ratpoly nimblecas_core std_module)
 
+# ---- nimblecas.quaternion : quaternions, rotations, octonions ----
+add_library(nimblecas_quaternion ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_quaternion PUBLIC
+  FILE_SET CXX_MODULES FILES src/quaternion/quaternion.cppm)
+target_sources(nimblecas_quaternion PRIVATE src/quaternion/quaternion.cpp)
+target_link_libraries(nimblecas_quaternion
+  PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_core std_module)
+
+# ---- nimblecas.hypercomplex : dual, split-complex, multicomplex, Clifford ----
+add_library(nimblecas_hypercomplex ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_hypercomplex PUBLIC
+  FILE_SET CXX_MODULES FILES src/hypercomplex/hypercomplex.cppm)
+target_sources(nimblecas_hypercomplex PRIVATE src/hypercomplex/hypercomplex.cpp)
+target_link_libraries(nimblecas_hypercomplex
+  PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_core std_module)
+
 # ---- nimblecas.quantum : exact non-commutative operator algebra (§7.15) ----
 add_library(nimblecas_quantum ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum PUBLIC
@@ -2324,6 +2340,16 @@ target_link_libraries(special_classical_tests
   PRIVATE nimblecas_special nimblecas_core nimblecas_testing std_module)
 add_test(NAME special_classical_tests COMMAND special_classical_tests)
 
+add_executable(quaternion_tests tests/quaternion_tests.cpp)
+target_link_libraries(quaternion_tests
+  PRIVATE nimblecas_quaternion nimblecas_core nimblecas_testing std_module)
+add_test(NAME quaternion_tests COMMAND quaternion_tests)
+
+add_executable(hypercomplex_tests tests/hypercomplex_tests.cpp)
+target_link_libraries(hypercomplex_tests
+  PRIVATE nimblecas_hypercomplex nimblecas_core nimblecas_testing std_module)
+add_test(NAME hypercomplex_tests COMMAND hypercomplex_tests)
+
 # ---- Fuzz tests (Rule 76) ----
 add_executable(fuzz_tests tests/fuzz_tests.cpp)
 target_link_libraries(fuzz_tests
@@ -2352,6 +2378,8 @@ target_link_libraries(nimblecas_fuzz_exact
          nimblecas_core std_module)
 nimblecas_add_fuzz(bigint nimblecas_fuzz_exact)
 nimblecas_add_fuzz(ratpoly nimblecas_fuzz_exact)
+nimblecas_add_fuzz(quaternion nimblecas_fuzz_exact)
+nimblecas_add_fuzz(hypercomplex nimblecas_fuzz_exact nimblecas_quaternion nimblecas_complex)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
