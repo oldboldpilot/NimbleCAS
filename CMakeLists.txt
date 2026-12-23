@@ -3822,6 +3822,7 @@ if(NIMBLECAS_POSTGRES)
     PRIVATE nimblecas_memo_postgres nimblecas_memo_dist nimblecas_taskdag nimblecas_core
             nimblecas_testing std_module)
   add_test(NAME memo_postgres_tests COMMAND memo_postgres_tests)
+  nimblecas_add_fuzz(memo_postgres nimblecas_memo_dist nimblecas_taskdag)
 endif()
 
 option(NIMBLECAS_CUDA "Build the CUDA GPU kernels (requires nvcc)" OFF)
