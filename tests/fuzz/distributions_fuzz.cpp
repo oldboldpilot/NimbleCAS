@@ -213,7 +213,7 @@ auto quantile_inverts(const Distribution& d, double p, bool upper) -> Verdict {
     }
     if (!x) {
         // The parameters are ordinary, so only a quantile beyond the doubles may be refused.
-        return x.error() == MathError::overflow ? fuzz::skip() : Verdict{"the quantile was refused"};
+        return x == std::unexpected(MathError::overflow) ? fuzz::skip() : Verdict{"the quantile was refused"};
     }
     if (d.is_discrete()) {
         // The least point: it satisfies the condition, and nothing to its left does.
@@ -334,7 +334,7 @@ auto mode_is_the_top(const Distribution& d, double p) -> Verdict {
     const auto x = d.quantile(p);
     const auto top = d.mode().and_then([&](double m) { return d.log_density(m); });
     if (!x || !top) {
-        return !top && top.error() == MathError::domain_error ? Verdict{"the density at the mode is 0"} : fuzz::skip();
+        return top == std::unexpected(MathError::domain_error) ? Verdict{"the density at the mode is 0"} : fuzz::skip();
     }
     const auto here = d.log_density(*x);
     return !here || *here <= *top + 1e-10 * (1.0 + std::abs(*top))

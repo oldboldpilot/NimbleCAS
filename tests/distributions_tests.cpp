@@ -32,7 +32,7 @@ auto close(TestContext& t, const Result<double>& r, double expected, double tole
 }
 template <class T>
 auto refused(TestContext& t, const Result<T>& r, MathError error, std::string_view what) -> void {
-    t.expect(!r && r.error() == error,
+    t.expect(r == std::unexpected(error),
              std::format("{}: {}", what, r ? "accepted" : to_string_view(r.error())));
 }
 
@@ -926,6 +926,21 @@ auto found_by_fuzzing(TestContext& t) -> void {
     });
     close(t, half.and_then([](const Distribution& d) { return d.expectation([](double) { return 1.0; }); }), 1.0, 1e-12,
           "E[1] over the upper half of a Gumbel variable");
+    // Moments of a truncated law whose CDF is a quadrature: integrals of mpmath over the density.
+    struct Case {
+        double degrees, noncentrality, lower, upper, mean, variance, skewness;
+    };
+    for (const Case& c : {Case{0.5, -7.753286518277429, -117.41415261567786, -8.890335180149263, -33.2570937490044102,
+                               678.30368696458228, -1.377708054186304},
+                          Case{13.5, -0.0019948, -0.871, 0.535, -0.141243160230565566, 0.153203646865364298,
+                               -0.07756013031425018}}) {
+        const auto part = noncentral_t_distribution(c.degrees, c.noncentrality).and_then([&](const Distribution& d) {
+            return truncated_distribution(d, c.lower, c.upper);
+        });
+        close(t, part.and_then([](const Distribution& d) { return d.mean(); }), c.mean, 1e-12, "mean of a truncated noncentral t");
+        close(t, part.and_then([](const Distribution& d) { return d.variance(); }), c.variance, 1e-11, "its variance");
+        close(t, part.and_then([](const Distribution& d) { return d.skewness(); }), c.skewness, 1e-10, "its skewness");
+    }
     round_trip(inverse_gaussian_distribution(2.7, 7.2), 0.1);
     round_trip(noncentral_t_distribution(0.5, -7.0), 1e-101);
     const auto bump = noncentral_chi_squared_distribution(0.6, 68.0);  // a pole at 0 and a peak near 66
