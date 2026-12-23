@@ -929,7 +929,7 @@ target_sources(nimblecas_control_design PRIVATE
   src/control_design/nonlinear.cpp
   src/control_design/ident.cpp)
 target_link_libraries(nimblecas_control_design
-  PUBLIC nimblecas_eigensolve nimblecas_symbolic nimblecas_core std_module
+  PUBLIC nimblecas_linear_systems nimblecas_symbolic nimblecas_core std_module
   PRIVATE nimblecas_bigrational nimblecas_bigratpoly nimblecas_simplify nimblecas_expand
           nimblecas_diff nimblecas_evalnum nimblecas_odesolve)
 
@@ -943,7 +943,7 @@ target_sources(nimblecas_simulation PRIVATE
   src/simulation/simulate.cpp
   src/simulation/library.cpp)
 target_link_libraries(nimblecas_simulation
-  PUBLIC nimblecas_eigensolve nimblecas_symbolic nimblecas_core std_module
+  PUBLIC nimblecas_linear_systems nimblecas_symbolic nimblecas_core std_module
   PRIVATE nimblecas_simplify nimblecas_diff nimblecas_evalnum nimblecas_graph nimblecas_odesolve)
 
 # ---- nimblecas.maxsat : weighted partial MaxSAT (core-guided, linear search, branch and bound) ----
@@ -3610,10 +3610,10 @@ nimblecas_add_fuzz(control_design nimblecas_linear_systems nimblecas_evalnum nim
 
 add_executable(simulation_tests tests/simulation_tests.cpp)
 target_link_libraries(simulation_tests
-  PRIVATE nimblecas_simulation nimblecas_eigensolve nimblecas_symbolic nimblecas_core
+  PRIVATE nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic nimblecas_core
           nimblecas_testing std_module)
 add_test(NAME simulation_tests COMMAND simulation_tests)
-nimblecas_add_fuzz(simulation nimblecas_eigensolve nimblecas_symbolic)
+nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
