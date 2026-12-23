@@ -208,6 +208,202 @@ struct JacobiElliptic {
 [[nodiscard]] auto matrix_norm_inf(std::span<const double> a, std::size_t rows, std::size_t cols)
     -> Result<double>;
 
+// ===========================================================================
+// Catalogue completions (backlog BL-002). Declarations only: the bodies live in the
+// implementation units special_real.cpp (BL-002a), special_families.cpp (BL-002b) and
+// special_complex.cpp (BL-002c), so a change to a body recompiles one object, not every
+// importer of this interface (Code Policy Rule 72).
+//
+// Conventions are DLMF's unless stated, and coincide with mpmath / scipy.special, which
+// the tests use as the independent reference. Every function is NUMERICAL (IEEE-754
+// double); a domain violation, pole, non-finite input, overflow, or an input outside the
+// region where the implementation's accuracy has been verified returns an honest
+// MathError -- never a NaN, never a value of unknown accuracy.
+// ===========================================================================
+
+// ---- DLMF 14: Legendre functions of the second kind -----------------------
+// Ferrers Q_l(x) on (-1, 1) and the Legendre function Q_l(x) on (1, inf) (DLMF 14.3.7,
+// 14.7.1); x = +-1 is a pole (domain_error). l >= 0.
+[[nodiscard]] auto legendre_q(int l, double x) -> Result<double>;
+// Ferrers associated Q_l^m(x), -1 < x < 1, 0 <= m, l >= 0 (DLMF 14.3.2 / 14.10.1).
+[[nodiscard]] auto assoc_legendre_q(int l, int m, double x) -> Result<double>;
+
+// ---- DLMF 10.47-10.49: modified spherical Bessel, spherical Hankel ----------
+// i_n(x) = sqrt(pi/(2x)) I_{n+1/2}(x)  (DLMF 10.47.7, "i_n^(1)"), n >= 0.
+[[nodiscard]] auto sph_bessel_i(int n, double x) -> Result<double>;
+// k_n(x) = sqrt(pi/(2x)) K_{n+1/2}(x)  (DLMF 10.47.9; scipy spherical_kn), x > 0.
+[[nodiscard]] auto sph_bessel_k(int n, double x) -> Result<double>;
+// h_n^(1,2)(x) = j_n(x) +- i y_n(x), x > 0.
+[[nodiscard]] auto sph_hankel_1(int n, double x) -> Result<std::complex<double>>;
+[[nodiscard]] auto sph_hankel_2(int n, double x) -> Result<std::complex<double>>;
+
+// ---- A&S 11 / DLMF 10.22: integrals of Bessel functions ---------------------
+// int_0^x J_nu(t) dt, nu > -1, x >= 0.
+[[nodiscard]] auto bessel_j_integral(double nu, double x) -> Result<double>;
+// int_0^x Y_0(t) dt, int_0^x I_0(t) dt, int_0^x K_0(t) dt (x >= 0; the K_0 and Y_0
+// integrands are integrable at 0).
+[[nodiscard]] auto bessel_y0_integral(double x) -> Result<double>;
+[[nodiscard]] auto bessel_i0_integral(double x) -> Result<double>;
+[[nodiscard]] auto bessel_k0_integral(double x) -> Result<double>;
+// int_0^x (1 - J_0(t)) / t dt  (A&S 11.1.20 integrand), x >= 0.
+[[nodiscard]] auto bessel_j0_complement_integral(double x) -> Result<double>;
+
+// ---- DLMF 11.10: Anger and Weber functions ---------------------------------
+// J_nu(x) = (1/pi) int_0^pi cos(nu t - x sin t) dt,  E_nu(x) = (1/pi) int_0^pi sin(nu t - x sin t) dt.
+[[nodiscard]] auto anger_j(double nu, double x) -> Result<double>;
+[[nodiscard]] auto weber_e(double nu, double x) -> Result<double>;
+
+// ---- DLMF 13.14: Whittaker functions (z > 0) --------------------------------
+// M_{kappa,mu}(z) = e^{-z/2} z^{mu+1/2} M(mu-kappa+1/2, 1+2mu, z);
+// W_{kappa,mu}(z) = e^{-z/2} z^{mu+1/2} U(mu-kappa+1/2, 1+2mu, z).
+// 1 + 2mu a non-positive integer is a pole of M (domain_error).
+[[nodiscard]] auto whittaker_m(double kappa, double mu, double z) -> Result<double>;
+[[nodiscard]] auto whittaker_w(double kappa, double mu, double z) -> Result<double>;
+
+// ---- DLMF 12: parabolic cylinder V(a, x) and Whittaker's D_nu(x) = U(-nu-1/2, x)
+[[nodiscard]] auto parabolic_cylinder_v(double a, double x) -> Result<double>;
+[[nodiscard]] auto parabolic_cylinder_d(double nu, double x) -> Result<double>;
+
+// ---- DLMF 25.14: Lerch transcendent Phi(z, s, a) = sum_{n>=0} z^n / (n + a)^s ----
+// Defined here for a > 0 and either |z| < 1 (any real s), or z = 1 with s > 1 (Hurwitz
+// zeta), or z = -1 with s > 0. Anything else is domain_error.
+[[nodiscard]] auto lerch_phi(double z, double s, double a) -> Result<double>;
+
+// ---- DLMF 16.2: generalized hypergeometric pFq(a; b; x) ---------------------
+// Convergent cases only: p <= q (entire); p == q + 1 with |x| < 1, or x == 1 when
+// sum(b) - sum(a) > 0, or x == -1 when sum(b) - sum(a) > -1; any p when some a_i is a
+// non-positive integer (a polynomial). A non-positive-integer b_j that is not cancelled
+// by an earlier terminating a_i is a pole (domain_error). Divergent series: domain_error.
+[[nodiscard]] auto hypergeom_pfq(std::span<const double> a, std::span<const double> b, double x)
+    -> Result<double>;
+
+// ---- DLMF 25.12.14-16: complete Fermi-Dirac and Bose-Einstein integrals ------
+// F_j(x) = 1/Gamma(j+1) int_0^inf t^j / (e^{t-x} + 1) dt, j > -1, any finite x.
+[[nodiscard]] auto fermi_dirac(double j, double x) -> Result<double>;
+// G_j(x) = 1/Gamma(j+1) int_0^inf t^j / (e^{t-x} - 1) dt = Li_{j+1}(e^x),
+// j > -1 and x < 0, or x == 0 with j > 0 (then zeta(j + 1)).
+[[nodiscard]] auto bose_einstein(double j, double x) -> Result<double>;
+
+// ---- A&S 27.1, 27.4, 27.5: Einstein, Sievert and Abramowitz functions -------
+// The four Einstein functions, index 1..4 (A&S 27.1.2-27.1.5), x > 0:
+//   1: x^2 e^x / (e^x - 1)^2   2: x / (e^x - 1)   3: ln(1 - e^{-x})   4: (2) - (3).
+[[nodiscard]] auto einstein(int index, double x) -> Result<double>;
+// Sievert integral int_0^theta exp(-x sec t) dt, 0 <= theta <= pi/2, x >= 0.
+[[nodiscard]] auto sievert(double theta, double x) -> Result<double>;
+// Abramowitz function f_m(x) = int_0^inf t^m exp(-t^2 - x/t) dt, m >= 0, x >= 0.
+[[nodiscard]] auto abramowitz_f(int m, double x) -> Result<double>;
+
+// ---- A&S 16 / DLMF 22.2: the nine Glaisher ratios of sn, cn, dn --------------
+// pq(u, m) for the twelve Jacobi functions minus sn, cn, dn (which jacobi_elliptic
+// returns). A zero denominator is a pole (domain_error).
+enum class JacobiRatio { ns, nc, nd, sc, sd, cd, cs, ds, dc };
+[[nodiscard]] auto jacobi_elliptic_ratio(JacobiRatio which, double u, double m) -> Result<double>;
+
+// ---- A&S 26 / DLMF 8.2, 8.17: inverse regularized incomplete gamma / beta and the
+// remaining quantile functions. p in (0, 1); p = 0 / 1 return the support endpoint
+// when it is finite, else domain_error.
+[[nodiscard]] auto gammainc_p_inverse(double a, double p) -> Result<double>;
+[[nodiscard]] auto betainc_inverse(double a, double b, double p) -> Result<double>;
+[[nodiscard]] auto chi2_quantile(double k, double p) -> Result<double>;
+[[nodiscard]] auto student_t_quantile(double nu, double p) -> Result<double>;
+[[nodiscard]] auto f_dist_quantile(double d1, double d2, double p) -> Result<double>;
+
+// ---- DLMF 33: Coulomb wave functions -----------------------------------------
+// F_L(eta, rho), G_L(eta, rho) and their rho-derivatives, L >= 0 integer, rho > 0.
+struct CoulombWave {
+    double f;
+    double fp;
+    double g;
+    double gp;
+};
+[[nodiscard]] auto coulomb_wave(int ell, double eta, double rho) -> Result<CoulombWave>;
+
+// ---- DLMF 23: Weierstrass elliptic functions for real invariants ----------------
+// (wp')^2 = 4 wp^3 - g2 wp - g3; the discriminant g2^3 - 27 g3^2 must be non-zero.
+// z real; a lattice point (a pole of wp, zeta) is domain_error.
+struct WeierstrassInvariants {
+    double g2;
+    double g3;
+};
+[[nodiscard]] auto weierstrass_p(double z, WeierstrassInvariants inv) -> Result<double>;
+[[nodiscard]] auto weierstrass_p_prime(double z, WeierstrassInvariants inv) -> Result<double>;
+[[nodiscard]] auto weierstrass_zeta(double z, WeierstrassInvariants inv) -> Result<double>;
+[[nodiscard]] auto weierstrass_sigma(double z, WeierstrassInvariants inv) -> Result<double>;
+
+// ---- DLMF 28: Mathieu functions (x in radians; DLMF normalization, = scipy's) ---
+// Characteristic values a_n(q) (n >= 0) and b_n(q) (n >= 1).
+[[nodiscard]] auto mathieu_a(int n, double q) -> Result<double>;
+[[nodiscard]] auto mathieu_b(int n, double q) -> Result<double>;
+// ce_n(x, q), se_n(x, q): int_0^{2pi} ce_n^2 = pi, ce_n(0, q) > 0, se_n'(0, q) > 0.
+[[nodiscard]] auto mathieu_ce(int n, double q, double x) -> Result<double>;
+[[nodiscard]] auto mathieu_se(int n, double q, double x) -> Result<double>;
+// Radial (modified) functions of the first kind Mc_n^(1)(x, q), Ms_n^(1)(x, q), q > 0.
+[[nodiscard]] auto mathieu_mc1(int n, double q, double x) -> Result<double>;
+[[nodiscard]] auto mathieu_ms1(int n, double q, double x) -> Result<double>;
+
+// ---- DLMF 30: spheroidal wave functions (Flammer normalization, = scipy's) ------
+// 0 <= m <= n.
+struct SpheroidalIndex {
+    int m;
+    int n;
+};
+[[nodiscard]] auto prolate_cv(SpheroidalIndex idx, double c) -> Result<double>;
+[[nodiscard]] auto oblate_cv(SpheroidalIndex idx, double c) -> Result<double>;
+// Angular functions S_mn^(1)(c, eta), -1 < eta < 1.
+[[nodiscard]] auto prolate_angular(SpheroidalIndex idx, double c, double eta) -> Result<double>;
+[[nodiscard]] auto oblate_angular(SpheroidalIndex idx, double c, double eta) -> Result<double>;
+// Radial functions R_mn^(1), R_mn^(2): prolate xi > 1, oblate xi >= 0.
+[[nodiscard]] auto prolate_radial1(SpheroidalIndex idx, double c, double xi) -> Result<double>;
+[[nodiscard]] auto prolate_radial2(SpheroidalIndex idx, double c, double xi) -> Result<double>;
+[[nodiscard]] auto oblate_radial1(SpheroidalIndex idx, double c, double xi) -> Result<double>;
+[[nodiscard]] auto oblate_radial2(SpheroidalIndex idx, double c, double xi) -> Result<double>;
+
+// ---- Complex arguments (DLMF principal branches) --------------------------------
+// Gamma, the principal branch of log Gamma (continuous off the negative real axis, as in
+// DLMF 5.4 / mpmath.loggamma), digamma. Non-positive integers are poles.
+[[nodiscard]] auto complex_gamma(std::complex<double> z) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_log_gamma(std::complex<double> z) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_digamma(std::complex<double> z) -> Result<std::complex<double>>;
+// Riemann zeta on C \ {1}; polylogarithm Li_s(z) for integer s (principal branch, cut
+// [1, inf) for s >= 1).
+[[nodiscard]] auto complex_zeta(std::complex<double> s) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_polylog(int s, std::complex<double> z) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_erf(std::complex<double> z) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_erfc(std::complex<double> z) -> Result<std::complex<double>>;
+// Bessel and Hankel functions of real order nu and complex argument z (principal
+// branches, cut along the negative real axis).
+[[nodiscard]] auto complex_bessel_j(double nu, std::complex<double> z)
+    -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_bessel_y(double nu, std::complex<double> z)
+    -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_bessel_i(double nu, std::complex<double> z)
+    -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_bessel_k(double nu, std::complex<double> z)
+    -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_hankel_1(double nu, std::complex<double> z)
+    -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_hankel_2(double nu, std::complex<double> z)
+    -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_airy_ai(std::complex<double> z) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_airy_bi(std::complex<double> z) -> Result<std::complex<double>>;
+// Confluent 1F1(a; b; z) (entire in z) and Gauss 2F1(a, b; c; z) on |z| < 1 and wherever
+// a DLMF 15.8 transformation maps z into the unit disc (principal branch, cut [1, inf)).
+[[nodiscard]] auto complex_hypergeom_1f1(double a, double b, std::complex<double> z)
+    -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_hypergeom_2f1(double a, double b, double c, std::complex<double> z)
+    -> Result<std::complex<double>>;
+// Principal branches of the reciprocal inverse functions (DLMF 4.23.7-4.23.9,
+// 4.37.7-4.37.9): acot(z) = atan(1/z), asec(z) = acos(1/z), acsc(z) = asin(1/z),
+// acoth(z) = atanh(1/z), asech(z) = acosh(1/z), acsch(z) = asinh(1/z); z = 0 is a
+// singularity (domain_error) except where the limit is finite and DLMF defines it
+// (acot(0) = pi/2).
+[[nodiscard]] auto complex_acot(std::complex<double> z) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_asec(std::complex<double> z) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_acsc(std::complex<double> z) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_acoth(std::complex<double> z) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_asech(std::complex<double> z) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_acsch(std::complex<double> z) -> Result<std::complex<double>>;
+
 }  // namespace nimblecas
 
 // ===========================================================================

@@ -853,6 +853,11 @@ target_link_libraries(nimblecas_mechanics
 add_library(nimblecas_special ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_special PUBLIC
   FILE_SET CXX_MODULES FILES src/special/special.cppm)
+# Implementation units of the BL-002 catalogue completions (Code Policy Rule 72).
+target_sources(nimblecas_special PRIVATE
+  src/special/special_real.cpp
+  src/special/special_families.cpp
+  src/special/special_complex.cpp)
 target_link_libraries(nimblecas_special
   PUBLIC nimblecas_core std_module)
 
@@ -2289,6 +2294,21 @@ add_executable(special_tests tests/special_tests.cpp)
 target_link_libraries(special_tests
   PRIVATE nimblecas_special nimblecas_core nimblecas_testing std_module)
 add_test(NAME special_tests COMMAND special_tests)
+
+add_executable(special_real_tests tests/special_real_tests.cpp)
+target_link_libraries(special_real_tests
+  PRIVATE nimblecas_special nimblecas_core nimblecas_testing std_module)
+add_test(NAME special_real_tests COMMAND special_real_tests)
+
+add_executable(special_families_tests tests/special_families_tests.cpp)
+target_link_libraries(special_families_tests
+  PRIVATE nimblecas_special nimblecas_core nimblecas_testing std_module)
+add_test(NAME special_families_tests COMMAND special_families_tests)
+
+add_executable(special_complex_tests tests/special_complex_tests.cpp)
+target_link_libraries(special_complex_tests
+  PRIVATE nimblecas_special nimblecas_core nimblecas_testing std_module)
+add_test(NAME special_complex_tests COMMAND special_complex_tests)
 
 add_library(plugin_sample_shared SHARED tests/plugin_sample_shared.cpp)
 target_link_libraries(plugin_sample_shared
