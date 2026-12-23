@@ -605,6 +605,194 @@ auto zmatrix_basics(const Entries& v) -> fuzz::Verdict {
 
 }  // namespace
 
+// --- Laws from review findings ------------------------------------------------------
+
+// 64 numbers in (-1, 1), many of them zero, read as needed.
+auto pool() -> fuzz::Domain<Entries> {
+    return {.draw =
+                [](fuzz::Source& s) {
+                    Entries v(64);
+                    for (auto& x : v) {
+                        x = s.chance(0.3) ? 0.0 : 2.0 * s.unit() - 1.0;
+                    }
+                    return v;
+                },
+            .simpler =
+                [](const Entries& v) {
+                    std::vector<Entries> out;
+                    for (std::size_t k = 0; k < v.size(); ++k) {
+                        if (v.at(k) != 0.0) {
+                            out.push_back(v);
+                            out.back().at(k) = 0.0;
+                        }
+                    }
+                    return out;
+                }};
+}
+
+class Numbers {
+public:
+    explicit Numbers(const Entries& v) : v_(v) {}
+    auto next() -> double { return v_.at(at_++ % v_.size()); }
+    auto below(std::size_t bound) -> std::size_t {
+        return static_cast<std::size_t>(std::llround(std::abs(next()) * 9973.0)) % bound;
+    }
+
+private:
+    const Entries& v_;
+    std::size_t at_{};
+};
+
+// f(z) = z^p, whose derivatives vanish at 0 up to order p, on triangular matrices whose
+// eigenvalues cluster about 0, against repeated multiplication.
+auto parlett_lacunary(const Entries& v) -> fuzz::Verdict {
+    Numbers r(v);
+    const std::size_t n = 2 + r.below(5);
+    const std::size_t p = 1 + r.below(24);
+    const bool evenly = r.below(2) == 0;
+    const double coupling = std::array{1.0, 1000.0, 0.01}.at(r.below(3));
+    ZMatrix a = ZMatrix::zero(n, n);
+    for (std::size_t i = 0; i < n; ++i) {
+        // In +-pairs, so that the block mean is exactly 0.
+        if (i % 2 == 0 && i + 1 < n) {
+            const double d = evenly ? static_cast<double>(r.below(2)) / 32.0 : 0.04 * r.next();
+            a(i, i) = d;
+            a(i + 1, i + 1) = -d;
+        }
+        for (std::size_t j = i + 1; j < n; ++j) {
+            a(i, j) = coupling * r.next();
+        }
+    }
+    ZMatrix expected = ZMatrix::identity(n);
+    ZMatrix magnitude = ZMatrix::identity(n);
+    ZMatrix absolute = a;
+    for (C& z : absolute.data) {
+        z = std::abs(z);
+    }
+    for (std::size_t k = 0; k < p; ++k) {
+        expected = expected.times(a);
+        magnitude = magnitude.times(absolute);
+    }
+    const ComplexDerivatives power = [p](C z, std::size_t k) -> Result<C> {
+        if (k > p) {
+            return C{};
+        }
+        C value = 1.0;
+        for (std::size_t i = 0; i < p - k; ++i) {
+            value *= z;
+        }
+        for (std::size_t i = 0; i < k; ++i) {
+            value *= static_cast<double>(p - i);
+        }
+        return value;
+    };
+    const auto f = schur_parlett(a, power);
+    if (!f) {
+        return "refused";
+    }
+    return holds(f->minus(expected).frobenius() <= 1e-7 * magnitude.frobenius() + 1e-290,
+                 "differs from the power");
+}
+
+// Columns of very different sizes, in and across invariant subspaces, one at a time and together.
+auto action_columns(const Entries& v) -> fuzz::Verdict {
+    Numbers r(v);
+    const std::size_t n = 2 + r.below(4);
+    const bool diagonal = r.below(2) == 0;
+    ZMatrix a = ZMatrix::zero(n, n);
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = 0; j < n; ++j) {
+            a(i, j) = diagonal && i != j ? 0.0 : 3.0 * r.next();
+        }
+    }
+    const std::size_t columns = 2 + r.below(3);
+    ZMatrix w = ZMatrix::zero(n, columns);
+    for (std::size_t j = 0; j < columns; ++j) {
+        const double size = std::array{1.0, 1e-20, 1e20}.at(r.below(3));
+        w(r.below(n), j) = size;
+    }
+    const auto together = expm_action(a, w, 1.0);
+    if (!together) {
+        return "refused";
+    }
+    for (std::size_t j = 0; j < columns; ++j) {
+        ZMatrix one = ZMatrix::zero(n, 1);
+        for (std::size_t i = 0; i < n; ++i) {
+            one(i, 0) = w(i, j);
+        }
+        const auto alone = expm_action(a, one, 1.0);
+        if (!alone) {
+            return "refused";
+        }
+        ZMatrix difference = *alone;
+        for (std::size_t i = 0; i < n; ++i) {
+            difference(i, 0) -= (*together)(i, j);
+        }
+        if (difference.frobenius() > 1e-12 * alone->frobenius()) {
+            return "a column depends on its neighbours";
+        }
+    }
+    return fuzz::pass();
+}
+
+// S J S^-1 in exact small integers: J is block diagonal and S a product of elementary matrices.
+auto conjugated(Numbers& r, ZMatrix j, std::size_t steps) -> ZMatrix {
+    const std::size_t n = j.rows;
+    for (std::size_t step = 0; step < steps; ++step) {
+        const std::size_t i = r.below(n);
+        const std::size_t k = (i + 1 + r.below(n - 1)) % n;
+        const double c = static_cast<double>(1 + r.below(3)) * (r.below(2) == 0 ? 1.0 : -1.0);
+        ZMatrix next = j;
+        for (std::size_t q = 0; q < n; ++q) {
+            next(i, q) += c * next(k, q);
+        }
+        for (std::size_t q = 0; q < n; ++q) {
+            next(q, k) -= c * next(q, i);
+        }
+        if (next.norm1() > 1e5) {
+            break;
+        }
+        j = std::move(next);
+    }
+    return j;
+}
+
+auto excluded_eigenvalues(const Entries& v) -> fuzz::Verdict {
+    Numbers r(v);
+    const std::size_t extra = r.below(3);
+    const std::size_t n = 2 + extra;
+    ZMatrix j = ZMatrix::zero(n, n);
+    for (std::size_t i = 2; i < n; ++i) {
+        j(i, i) = static_cast<double>(1 + r.below(5));
+    }
+    const double b = static_cast<double>(1 + r.below(4));
+    // +-bi on the axis of the sign; -b, -b - 1 on the cut of the root and logarithm.
+    ZMatrix axis = j;
+    axis(0, 1) = -b;
+    axis(1, 0) = b;
+    ZMatrix cut = j;
+    cut(0, 0) = -b;
+    cut(1, 1) = r.below(2) == 0 ? -b : -b - 1.0;
+    cut(0, 1) = r.below(2) == 0 ? 1.0 : 0.0;
+    const std::size_t steps = r.below(9);
+    const auto refused = [](const Result<ZMatrix>& m) {
+        return !m && m.error() == MathError::domain_error;
+    };
+    if (!refused(matrix_sign(conjugated(r, axis, steps)))) {
+        return "sign accepted an imaginary eigenvalue";
+    }
+    const ZMatrix negative = conjugated(r, cut, steps);
+    if (!refused(principal_log(negative)) || !refused(principal_sqrt(negative))) {
+        return "a negative eigenvalue was accepted";
+    }
+    // The same shape moved off both sets is accepted while the conjugation is mild.
+    ZMatrix off = axis;
+    off(0, 0) = off(1, 1) = 1.0;
+    const ZMatrix fine = conjugated(r, off, std::min<std::size_t>(steps, 3));
+    return holds(matrix_sign(fine).has_value() && principal_sqrt(fine).has_value(),
+                 "refused a matrix well off the sets");
+}
+
 auto main() -> int {
     fuzz::Suite suite("matrix_functions", 250);
     const auto matrices = supported();
@@ -733,6 +921,9 @@ auto main() -> int {
     suite.law("matrix_sign", sign_law, entries);
     suite.law("matrix_cos_matrix_sin", trigonometry, entries);
     suite.law("schur_parlett", parlett, entries);
+    suite.law("schur_parlett_lacunary", parlett_lacunary, pool());
+    suite.law("expm_action_columns", action_columns, pool());
+    suite.law("excluded_eigenvalues", excluded_eigenvalues, pool());
     suite.law("complex_schur_reorder_schur_hermitian_eigen_dense_solve", decompositions, entries,
               fuzz::integers(0, 15));
     suite.law("magnus_step4_magnus_step6_magnus_propagator", magnus, squares(1.0),

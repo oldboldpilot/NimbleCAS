@@ -381,6 +381,74 @@ auto main() -> int {
         t.expect(inv && close(inv->times(b), ZMatrix::identity(3), 1e-13), "inverse");
     });
 
+    suite.test("schur-parlett, lacunary functions", [](TestContext& t) {
+        // Found in review: vanishing derivatives at the block mean ended the series early.
+        const auto power = [](std::size_t p) -> ComplexDerivatives {
+            return [p](C z, std::size_t k) -> Result<C> {
+                if (k > p) {
+                    return C{};
+                }
+                C v = std::pow(z, static_cast<double>(p - k));
+                if (p == k) {
+                    v = 1.0;
+                }
+                for (std::size_t i = 0; i < k; ++i) {
+                    v *= static_cast<double>(p - i);
+                }
+                return v;
+            };
+        };
+        ZMatrix d = ZMatrix::zero(33, 33);
+        for (std::size_t i = 0; i < 33; ++i) {
+            d(i, i) = (static_cast<double>(i) - 16.0) / 16.0;
+        }
+        const ComplexDerivatives forty = power(40);
+        const auto one_plus = schur_parlett(d, [&](C z, std::size_t k) -> Result<C> {
+            return forty(z, k).transform([k](C v) { return k == 0 ? v + 1.0 : v; });
+        });
+        t.expect(one_plus && std::abs((*one_plus)(32, 32) - 2.0) < 1e-12 &&
+                     std::abs((*one_plus)(16, 16) - 1.0) < 1e-12,
+                 "1 + z^40");
+        const auto seventh = schur_parlett(dense(2, {0.04, 1000, 0, -0.04}), power(7));
+        t.expect(seventh && std::abs((*seventh)(0, 1) - 4.096e-6) < 1e-18, "z^7");
+        // cos z minus its Taylor polynomial of degree 6, by the rest of the series.
+        const ComplexDerivatives tail = [](C z, std::size_t k) -> Result<C> {
+            C sum{};
+            for (std::size_t j = 8; j <= std::max<std::size_t>(k, 8) + 30; j += 2) {
+                if (j < k) {
+                    continue;
+                }
+                C term = j / 2 % 2 == 0 ? 1.0 : -1.0;
+                for (std::size_t i = 1; i <= j - k; ++i) {
+                    term *= z / static_cast<double>(i);
+                }
+                sum += term;
+            }
+            return sum;
+        };
+        const auto rest = schur_parlett(dense(2, {0.05, 1, 0, -0.05}), tail);
+        t.expect(rest && std::abs((*rest)(0, 0) - 9.688e-16) < 1e-19 &&
+                     std::abs((*rest)(1, 1) - 9.688e-16) < 1e-19 && std::abs((*rest)(0, 1)) < 1e-25,
+                 "cosine tail");
+    });
+
+    suite.test("exponential action, columns of different size", [](TestContext& t) {
+        // Found in review: a stopping test on the whole block lost the small column.
+        const auto y = expm_action(dense(3, {0, 0, 0, 0, 1, 0, 0, 0, -1}),
+                                   *ZMatrix::from_real(3, 2, std::vector<double>{1, 0, 0, 1e-20, 0, 0}),
+                                   1.0);
+        t.expect(y && std::abs((*y)(1, 1) - 1e-20 * std::numbers::e) < 1e-34, "small column");
+    });
+
+    suite.test("eigenvalues on the excluded set", [](TestContext& t) {
+        // Found in review: similar to diag(5, +-3i, 1 +- 2i), and sign returned I.
+        const ZMatrix a = dense(5, {-1710, 979,  375,  132,  55,   -3085, 1768, 679,  238,
+                                    99,    850,  -490, -191, -66,  -26,   -1990, 1136, 432,
+                                    155,   62,   462,  -266, -104, -34,   -15});
+        const auto sign = matrix_sign(a);
+        t.expect(!sign && sign.error() == MathError::domain_error, "sign");
+    });
+
     suite.test("magnus", [](TestContext& t) {
         const MatrixOfTime a = [](double s) -> Result<ZMatrix> {
             return ZMatrix::from_real(2, 2, std::vector<double>{0, 1, -s, -0.5});
