@@ -14,6 +14,36 @@ pure numbers. `thermal_wavelength` alone takes SI units.
 | Solids | `einstein_heat_capacity`, `debye_heat_capacity` |
 | Spins | `ising_chain`, `ising_ring_log_partition`, `ising_square`, `ising_critical_temperature`, `ising_state_counts` (exact), `mean_field_magnetization` |
 
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `EnergyLevel` | An `energy` and a `degeneracy` (above 0). Input to `canonical_ensemble`. |
+| `Thermodynamics` | `log_partition`, `energy`, `free_energy` (-T ln Z), `entropy`, and `heat_capacity` (the variance of the energy over T^2). |
+| `SymbolicThermodynamics` | `energy`, `variance`, `heat_capacity` and `entropy` as symbolic `Expr`s, built by `symbolic_thermodynamics` from a symbolic log-partition function. The inverse temperature variable is `beta` by default. |
+| `QuantumGas` | `chemical_potential`, `energy` (per particle) and `condensate`. Returned by `fermi_gas` and `bose_gas`. |
+| `IsingChain` | `free_energy`, `energy`, `magnetization` and `correlation_length` (in sites; 0 when J = 0). Returned by `ising_chain`. |
+| `IsingSquare` | `free_energy`, `energy`, `entropy`, `heat_capacity` and `magnetization` (spontaneous; staggered when J < 0). Returned by `ising_square`. |
+
+## Example
+
+Copied from `tests/statistical_mechanics_tests.cpp`, test `ensembles`, with the helper `near`:
+
+```cpp
+auto near(TestContext& t, double got, double want, double relative, std::string_view what) -> void {
+    t.expect(std::abs(got - want) <= relative * std::max(1e-300, std::abs(want)), std::format("{}: {}, not {}", what, got, want));
+}
+
+// Two levels, 0 and 1, at T = 1/2: E = 1/(e^2 + 1).
+const auto two = canonical_ensemble(std::array{EnergyLevel{0, 1}, EnergyLevel{1, 1}}, 0.5).value();
+near(t, two.energy, 1 / (std::exp(2.0) + 1), 1e-15, "two levels");
+near(t, two.heat_capacity, 4 * std::exp(2.0) / std::pow(std::exp(2.0) + 1, 2), 1e-14, "Schottky");
+const auto oscillator = oscillator_ensemble(2, 1).value();
+near(t, oscillator.energy, 1 / std::tanh(1.0), 1e-15, "coth");
+```
+
+The two-level system at T = 1/2 has mean energy 1/(e^2 + 1) and the Schottky heat capacity, and the oscillator's energy is coth(1).
+
 ## Limits
 
 - `second_virial` samples the potential. A jump of the potential has to be listed in `jumps`: a narrow

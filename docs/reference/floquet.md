@@ -51,6 +51,16 @@ perturbation of the size of that error could move a multiplier across the unit c
 | `PeriodicOrbit` | `point`, `period`, `closing_defect`, `monodromy`, `monodromy_error`, the `trivial_multiplier` (1 in exact arithmetic), the other `multipliers` and the orbital `stability`. |
 | `OrbitMonodromy` | `matrix`, `error_estimate` and `closing_defect` of the variational equation along a solution. |
 
+## Member functions of the factorisations and the monodromy
+
+| Name | Meaning |
+| :--- | :--- |
+| `Monodromy::trace_integral()` | The integral of the trace of A over a period. det M is its exponential (Liouville's formula). |
+| `FloquetFactorisation::exponent_matrix()` | R, the real exponent of Phi(t) = P(t) exp(R t). |
+| `FloquetFactorisation::periodic_factor(t)` | P(t), for any finite t. Returns a `Result` of the entries. |
+| `ComplexFloquetFactorisation::exponent_matrix()` | B, the complex exponent of Phi(t) = P(t) exp(B t). |
+| `ComplexFloquetFactorisation::periodic_factor(t)` | P(t), as complex entries. |
+
 ## API
 
 ### Monodromy and factorisation

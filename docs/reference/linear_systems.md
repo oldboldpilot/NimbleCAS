@@ -47,6 +47,8 @@ exact ones.
 | `PhaseCrossover`, `GainCrossover` | A crossover frequency with its gain factor, or its phase margin in degrees. |
 | `Margins` | `closed_loop_stable`, the crossovers, and the optional `gain_margin`, `lower_gain_margin`, `phase_margin_deg` and `delay_margin`. |
 
+The `RealMatrix` member `ref(i, j)` returns a reference to entry (i, j), for writing. `at(i, j)` returns the value.
+
 ## Honesty boundary
 
 - `ExactStateSpace`, `ExactTransfer`, `root_distribution` and `unit_circle_distribution` are exact.

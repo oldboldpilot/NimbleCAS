@@ -68,7 +68,7 @@ of intervals. Its arguments are the numbers of the n intervals, counted from 0; 
 | `ornstein_uhlenbeck_inverse` | the inverse of L on F - E F |
 | `ornstein_uhlenbeck_semigroup` | exp(t L) with r = exp(-t); it is r^n on chaos n, for any rational r |
 | `stein_discrepancy` | Var of <DF, -D L^-1 F> |
-| `clark_ocone_integrand` | the integrand of F = E F + integral of E[D_t F | F_t] dW_t |
+| `clark_ocone_integrand` | the integrand of F = E F + integral of E[D_t F \| F_t] dW_t |
 | `running_ito_integral` | the Ito integral of a step process |
 
 ### White noise

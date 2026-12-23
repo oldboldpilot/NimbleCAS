@@ -39,7 +39,7 @@ Depends on [`core`](core.md) (`Result` / `MathError::distributed_error`) and
   envelope codec, worker pump (`run_worker_pump`), out-of-band result channel (`InMemoryResultChannel`),
   and deterministic in-memory `FakeBrokerPort` (with injectable hand clock for tests).
   Builds and tests with zero SGEE dependency.
-- **Part 2 (SGEE C-ABI Port):** `CapiBrokerPort` wrapping `libsgee_capi` behind `-DNIMBLECAS_SGEE=ON`.
+- **Part 2 (SGEE in-process backend):** `CapiBrokerPort` wrapping SGEE's task broker behind `-DNIMBLECAS_SGEE=ON`.
   When enabled via `-DNIMBLECAS_SGEE=ON -DNIMBLECAS_SGEE_ROOT=/path/to/SGEE`, `sgee_distributed_executor`
   constructs a live `CapiBrokerPort` backed by a real SGEE durable WAL task broker.
   **WAL lifecycle (per-run brokers):** every `run()` on the returned executor opens a **fresh**
@@ -53,8 +53,7 @@ Depends on [`core`](core.md) (`Result` / `MathError::distributed_error`) and
   `GrpcResultChannel` drive a **remote** `sgee_queue_node` over gRPC, so a coordinator process and
   its worker **processes** need not share a machine. This option is **independent** of
   `NIMBLECAS_SGEE` (enable either, both, or neither; the default build links honest stubs for both).
-  It links **`libsgee_capi_grpc`**, a shared library that statically embeds gRPC/protobuf — so
-  NimbleCAS needs the header and the `.so` only, never the gRPC toolchain.
+  It links **`SGEE::sgee`**, the same installed SGEE package that Part 2 uses.
   `sgee_grpc_distributed_executor(cfg, {endpoint})` opens a fresh `GrpcBrokerPort` + `GrpcResultChannel`
   pair per `run()` to `endpoint` (`"host:port"` of the node's queue port); `cfg.wal_dir` is **ignored**
   (the queue lives in the node's `SGEE_DATA_DIR`) and `num_workers == 0` is **valid** — it means "no
@@ -81,7 +80,7 @@ Depends on [`core`](core.md) (`Result` / `MathError::distributed_error`) and
     for the same run shares the *same* ring, so both follow one another's failovers). An atomic
     `active_index` names the node currently believed to be leader.
   - **Following leadership.** A non-leader answers a write with a `StaleToken` rejection and names
-    the leader it knows; the port reads that via the C ABI's `sgee_grpc_last_leader_hint()` and
+    the leader it knows; the port reads that hint and
     rotates `active_index` to it. A hint outside the ring, or a plain transport failure, falls back
     to trying the next endpoint in order. `failover_rotations()` counts rotations, so a test can
     assert a failover **actually happened** rather than assuming one did.
@@ -92,11 +91,6 @@ Depends on [`core`](core.md) (`Result` / `MathError::distributed_error`) and
     `GRPC_SSL_REQUEST_AND_REQUIRE_CLIENT_CERTIFICATE_AND_VERIFY`, a client presenting no certificate
     is dropped at the transport (under TLS 1.3 this surfaces as a **connection teardown**, not a TLS
     alert, since the rejection is post-handshake).
-  - **Weak linkage — honest degradation.** The two C-ABI entry points this needs
-    (`sgee_grpc_client_open_tls`, `sgee_grpc_last_leader_hint`) are declared **weak**, so NimbleCAS
-    links and runs against an older `libsgee_capi_grpc` that predates them. Asking for TLS against
-    such a build returns `MathError::not_implemented` — it does not call through a null symbol, and
-    it does not fall back to an unencrypted channel.
   - **Bounded result recovery.** A result stored on a node that then lost leadership can be absent
     from the node now serving reads. `cfg.with_max_result_recoveries(n)` (**default 0 — off**) lets
     the coordinator re-enqueue such a task at most `n` times. The bound is the point: a genuinely
@@ -114,82 +108,88 @@ cmake -B build -GNinja
 cmake --build build
 ```
 
-Real SGEE-backed backend build (ON, `libsgee_capi` C-ABI):
+### Installing SGEE for NimbleCAS
+
+NimbleCAS imports SGEE's C++23 modules. It finds them through the package that `cmake --install` of SGEE writes; an SGEE build tree has no such package. NimbleCAS looks for it in the cache variable `NIMBLECAS_SGEE_PREFIX`, which defaults to `${NIMBLECAS_SGEE_ROOT}/install`. Configure SGEE with `-DCMAKE_INSTALL_PREFIX="$PWD/install"` (see [Building SGEE with gRPC](#building-sgee-with-grpc)), then run `cmake --build` and `cmake --install` on its build tree.
+
+A matching SGEE checkout needs:
+
+- commit `46460dd6` or later, which added the install and export of the package;
+- commit `4617a14cc` (2026-12-12) or later, which added `Task::completed_by`; both backends read it;
+- `LeaseOutcome::token` in `sgee.runtime.task_queue.grpc_client`;
+- gRPC code generated from the checkout's own `proto/task_queue.proto`. A build tree made before the last change to that file must be rebuilt.
+
+On 2026-12-23, a fresh clone at `4617a14cc` failed at configure: its pinned commit `3a4294a0c99eb26630c26d4682b412c37ab92078` of cpp23-logger could not be checked out from the remote repository. To use a local copy of cpp23-logger, add `-DFETCHCONTENT_SOURCE_DIR_CPP23_LOGGER=/path/to/cpp23-logger` to the SGEE configure command.
+
+NimbleCAS compiles SGEE's module interfaces again with its own `std` module and with `-fexperimental-library`; its `CMakeLists.txt` sets that on the imported target. The SGEE module interfaces read headers from the SGEE source tree and its build tree, so keep the checkout and `build-grpc` after the install.
+
+The commands below use `P` for the gRPC install directory described in [Building SGEE with gRPC](#building-sgee-with-grpc). When SGEE was built with gRPC, pass `-DCMAKE_PREFIX_PATH="$P"` to NimbleCAS as well, because SGEE's package looks for gRPC and protobuf. Do not pass `-DCMAKE_DISABLE_FIND_PACKAGE_gRPC=ON` to NimbleCAS.
+
+### In-process backend (`-DNIMBLECAS_SGEE=ON`)
+
 ```bash
-cmake -B build -GNinja -DNIMBLECAS_SGEE=ON -DNIMBLECAS_SGEE_ROOT=/path/to/StochasticGraphExecutionEngine
+cmake -B build -GNinja -DNIMBLECAS_SGEE=ON -DNIMBLECAS_SGEE_ROOT=/path/to/StochasticGraphExecutionEngine -DCMAKE_PREFIX_PATH="$P"
 cmake --build build
 ```
-Requires a built SGEE tree where `sgee_capi.h` is present under `${NIMBLECAS_SGEE_ROOT}/bindings/capi` and `libsgee_capi` shared library is present under `${NIMBLECAS_SGEE_ROOT}/build-capi/lib` or `${NIMBLECAS_SGEE_ROOT}/build/lib` or `${NIMBLECAS_SGEE_ROOT}/lib`.
+This finds the installed SGEE package through `NIMBLECAS_SGEE_PREFIX` and links `SGEE::sgee`.
 
-Cross-process gRPC backend build (ON, `libsgee_capi_grpc` — independent of `NIMBLECAS_SGEE`):
+### gRPC backend (`-DNIMBLECAS_SGEE_GRPC=ON`)
+
+This option is independent of `NIMBLECAS_SGEE`:
+
 ```bash
-cmake -B build -GNinja -DNIMBLECAS_SGEE_GRPC=ON -DNIMBLECAS_SGEE_ROOT=/path/to/StochasticGraphExecutionEngine
+cmake -B build -GNinja -DNIMBLECAS_SGEE_GRPC=ON -DNIMBLECAS_SGEE_ROOT=/path/to/StochasticGraphExecutionEngine -DCMAKE_PREFIX_PATH="$P"
 cmake --build build
 ```
-Requires a built SGEE **gRPC** tree with `sgee_capi_grpc.h` under `${NIMBLECAS_SGEE_ROOT}/bindings/capi` and `libsgee_capi_grpc` under `${NIMBLECAS_SGEE_ROOT}/build-grpc/lib` (built with `-DSGEE_USE_GRPC=ON`, which also produces the `sgee_queue_node` server — but see **Building the SGEE gRPC tree** below, because that flag alone is not enough on a host that has apt's gRPC). The cross-process integration test `taskdag_sgee_grpc_tests` runs only when `NIMBLECAS_SGEE_QUEUE_NODE` points at a built `sgee_queue_node` (else it CTest-skips, exit 77); it spawns the node + two worker processes and asserts bit-identity to `serial_executor`.
+Requires the SGEE package installed from a gRPC build, as described in [Building SGEE with gRPC](#building-sgee-with-grpc). `NIMBLECAS_SGEE_ROOT` is still needed: the gRPC tests start `${NIMBLECAS_SGEE_ROOT}/build-grpc/sgee_queue_node`. The cross-process integration test `taskdag_sgee_grpc_tests` runs only when `NIMBLECAS_SGEE_QUEUE_NODE` points at a built `sgee_queue_node` (else it CTest-skips, exit 77); CMake sets that variable from `NIMBLECAS_SGEE_ROOT`. It spawns the node + two worker processes and asserts bit-identity to `serial_executor`.
 
-### Building the SGEE gRPC tree
+### Building SGEE with gRPC
 
-Upstream's own recipe is `-DSGEE_USE_GRPC=ON`, but on a machine that has apt's gRPC installed
-that flag alone produces a tree with **none** of the three artifacts NimbleCAS needs. The
-configure log is the only place it shows: the three `SGEE: ... enabled` lines below are what a
-usable tree prints, and their absence is a WARNING, not an error.
+SGEE needs gRPC v1.85.2 or later, built with libc++. An installed gRPC older than that, such as Ubuntu's 1.51.1, is ignored with a warning, and it is built against libstdc++ in any case. SGEE's script builds gRPC with libc++ and installs it to a prefix. Run it in the SGEE checkout:
 
 ```bash
+DEPS_ROOT=/path/to/deps JOBS=6 scripts/build_deps_libcxx.sh grpc
+```
+
+The script installs to `$DEPS_ROOT/v1.85.2-absl20260817.0-pb36.2-v0.22.0`. The default `DEPS_ROOT` is `~/opt/sgee-deps`. The build took 32 minutes with 6 jobs.
+
+Then, in the SGEE checkout, with `P` set to that install directory:
+
+```bash
+P=/path/to/deps/v1.85.2-absl20260817.0-pb36.2-v0.22.0
 cmake -B build-grpc -GNinja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_CXX_COMPILER=clang++-23 -DCMAKE_C_COMPILER=clang-23 \
-  -DSGEE_USE_GRPC=ON \
-  -DCMAKE_DISABLE_FIND_PACKAGE_gRPC=ON \
-  -DCMAKE_CXX_FLAGS="-Wno-error=missing-template-arg-list-after-template-kw" \
   -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+  -DSGEE_USE_GRPC=ON \
+  -DCMAKE_PREFIX_PATH="$P" -DgRPC_DIR="$P/lib/cmake/grpc" \
+  -DCMAKE_CXX_FLAGS="-Wno-error=missing-template-arg-list-after-template-kw" \
   -DLIBCXX_MODULES_PATH=/usr/lib/llvm-23/share/libc++/v1 \
   -DSGEE_BUILD_TESTS=OFF -DSGEE_BUILD_EXAMPLES=OFF -DSGEE_BUILD_BENCHMARKS=OFF \
-  -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$PWD/build-grpc"
-cmake --build build-grpc --target sgee_capi_grpc sgee_queue_node
+  -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$PWD/build-grpc" \
+  -DCMAKE_INSTALL_PREFIX="$PWD/install"
+cmake --build build-grpc
+cmake --install build-grpc
 ```
+
+The configure log of a usable tree contains these three lines:
+
 ```
 -- SGEE: gRPC transport enabled (consensus + node-execution service)
 -- SGEE: task-queue gRPC service enabled (proto/task_queue.proto)
--- SGEE: gRPC-client C-ABI shim enabled (libsgee_capi_grpc)
+-- SGEE: install/export enabled -- prefix <prefix>, package config in lib/cmake/SGEE
 ```
 
 Each non-obvious flag earns its place:
 
-- **`CMAKE_DISABLE_FIND_PACKAGE_gRPC=ON` is the load-bearing one.** SGEE tries
-  `find_package(gRPC CONFIG QUIET)` first and only falls back to an in-tree `FetchContent` of
-  gRPC v1.62.0 when that fails. Installing `libgrpc++-dev` makes it *succeed*, and that is the
-  wrong branch twice over. First, apt's `libgrpc++.so` is built against **libstdc++** — 109 of
-  its exported symbols carry `std::__cxx11::basic_string` in their signature — while SGEE
-  requires **libc++** for `import std`; the two would link and then pass mismatched
-  `std::string` across the gRPC API.
-  Second, SGEE guards its codegen with `if(NOT TARGET protoc OR NOT TARGET grpc_cpp_plugin)`
-  — **bare** target names, which only `FetchContent_MakeAvailable(grpc)` creates. The apt
-  package exports its plugin solely as the *namespaced imported* target
-  `gRPC::grpc_cpp_plugin`, and no `protoc` target at all, so that guard fails. SGEE then
-  deliberately degrades to a `message(WARNING)` rather than reach for a host `protoc` — its
-  own comment gives the reason, generating code against one protobuf ABI and linking another
-  — and silently skips `sgee_task_queue_proto`, `sgee_queue_node` **and** `sgee_capi_grpc`.
-  Disabling the find forces the FetchContent branch, where one compiler and one standard
-  library build everything.
-- **`CMAKE_CXX_FLAGS=-Wno-error=missing-template-arg-list-after-template-kw`** — gRPC v1.62.0
-  writes `Traits::template CallSeqFactory(...)`, a `template` keyword with no argument list.
-  P1787 made that well-formed; clang 23 still diagnoses it as an error **by default**, failing
-  26 objects. Downgraded to a warning rather than switched off, so the same shape in SGEE's own
-  sources would still be visible.
 - **`CMAKE_POLICY_VERSION_MINIMUM=3.5`** — vendored c-ares still calls
   `CMAKE_MINIMUM_REQUIRED(VERSION 3.1.0)`, which current CMake rejects outright.
+- **`CMAKE_CXX_FLAGS=-Wno-error=missing-template-arg-list-after-template-kw`** — clang 23 reports a `template` keyword without an argument list as an error by default. The flag keeps it a warning.
 - **`LIBCXX_MODULES_PATH`** — SGEE defaults to a clang-22 path; point it at the installed
   toolchain's `std.cppm` (`find /usr -name std.cppm`).
-- **`CMAKE_RUNTIME_OUTPUT_DIRECTORY`** — the test `ENVIRONMENT` strings above hardcode
-  `${NIMBLECAS_SGEE_ROOT}/build-grpc/sgee_queue_node`, so the binary must land at the build
+- **`CMAKE_RUNTIME_OUTPUT_DIRECTORY`** — the test `ENVIRONMENT` strings in `CMakeLists.txt`
+  hardcode `${NIMBLECAS_SGEE_ROOT}/build-grpc/sgee_queue_node`, so the binary must land at the build
   root, not in a subdirectory.
-
-That the wall is really gone is checkable, and worth checking: `readelf -d` on the shim should
-name `libc++.so.1` and **no** `libstdc++`, `nm -DC ... | grep -c __cxx11` should be **0**, and
-`nm -D --defined-only` should show all 14 `sgee_grpc_*` entry points. A downstream binary may
-still pull `libstdc++` transitively through TBB — that is fine, and distinct, so long as no C++
-type crosses the shim's own pure-C boundary.
 
 The **cluster** test `taskdag_sgee_grpc_cluster_tests` (three legs: plaintext quorum, mTLS quorum,
 leader-failover) additionally needs `NIMBLECAS_GEN_TEST_CERTS_SH` pointing at
@@ -219,8 +219,11 @@ All entry points live in namespace `nimblecas` and `nimblecas::sgee_bridge`, `[[
 | `InMemoryResultChannel` | Mutex + hash map implementation of `ResultChannel`. |
 | `BrokerPort` | Abstract queue interface (`enqueue`, `lease_filtered`, `lease`, `complete`, `fail`, `heartbeat`, `sweep_expired`, `state`). `lease_filtered` is the pure virtual; `lease` is a **non-virtual** forward with an empty filter, so an override cannot make the two disagree. |
 | `FakeBrokerPort` | Deterministic in-memory `BrokerPort` with injectable hand clock. |
-| `CapiBrokerPort` | `class CapiBrokerPort : public BrokerPort` — C-ABI wrapper over `libsgee_capi`'s `sgee_task_broker_t*` (ON only). |
-| `GrpcBrokerPort` | `class GrpcBrokerPort : public BrokerPort` — remote `sgee_queue_node` over gRPC via `libsgee_capi_grpc` (`NIMBLECAS_SGEE_GRPC` only). Two `connect` factories: `connect(endpoint, auth, deadline_ms)` (single node) and `connect(vector<endpoints>, auth, deadline_ms, tls)` (Raft ring). `failover_rotations()` reports how many times it followed leadership. |
+| `SgeeBrokerPort` | `class SgeeBrokerPort : public BrokerPort` — durable broker over SGEE's task queue with a WAL file (`NIMBLECAS_SGEE` only). `create(wal_path, vis_timeout_ms = 30000, max_attempts = 3)` returns `Result<unique_ptr<SgeeBrokerPort>>`; a failed open is `distributed_error`. `is_open()` is true while the port holds an open broker. |
+| `RunTransport` | `struct { port, channel, owned_port, owned_channel, wal_path }` — the broker and result channel for one `run()`. The `owned_*` members keep per-run instances alive; `wal_path` empty means nothing on disk to reap. |
+| `RunTransportFactory` | `function<Result<RunTransport>()>` — called once per run. It must return a fresh instance each time: reusing a WAL would replay an earlier run's tasks. An error aborts the run before any task is enqueued. |
+| `CapiBrokerPort` | `class CapiBrokerPort : public BrokerPort` — wrapper over SGEE's task broker (`NIMBLECAS_SGEE` only). |
+| `GrpcBrokerPort` | `class GrpcBrokerPort : public BrokerPort` — remote `sgee_queue_node` over gRPC (`NIMBLECAS_SGEE_GRPC` only). Two `connect` factories: `connect(endpoint, auth, deadline_ms)` (single node) and `connect(vector<endpoints>, auth, deadline_ms, tls)` (Raft ring). `failover_rotations()` reports how many times it followed leadership. |
 | `GrpcResultChannel` | `class GrpcResultChannel : public ResultChannel` — the node's out-of-band result store over gRPC (`NIMBLECAS_SGEE_GRPC` only). Same two `connect` shapes; shares the port's `GrpcEndpointRing`. |
 | `GrpcEndpointRing` | One open client per endpoint + atomic active index + rotation counter; shared (`shared_ptr`) by the port and channel of a run so both follow the same leader. |
 | `SgeeGrpcTlsOptions` | `struct { string ca_cert_path, cert_path, key_path, target_name_override; }` — **all-or-nothing**: empty ⇒ plaintext, partial ⇒ rejected. |
@@ -239,6 +242,41 @@ All entry points live in namespace `nimblecas` and `nimblecas::sgee_bridge`, `[[
 | `SgeeDistributedExecutor` | `class SgeeDistributedExecutor : public Executor` — level-synchronous wavefront coordinator. |
 | `sgee_distributed_executor` | `auto sgee_distributed_executor(SgeeExecutorConfig) -> Result<unique_ptr<Executor>>` factory. |
 
+## Executor options and test hooks
+
+### `SgeeExecutorConfig` options
+
+Each option is set by a fluent `with_*` method on `SgeeExecutorConfig`. The default is the field's value before any setter is called.
+
+| Setter | Default | Meaning |
+| :--- | :--- | :--- |
+| `with_wal_dir(path)` | empty | Directory for the per-run WAL files. It must not be empty for the SGEE factory. |
+| `with_registry(r)` | none | The `TaskRegistry` the run looks up op IDs in. It is borrowed and must outlive the executor. |
+| `with_visibility_timeout_ms(ms)` | 30000 | How long a leased task stays invisible before it can be leased again. |
+| `with_max_attempts(a)` | 3 | Attempts allowed per task on the broker. |
+| `with_run_deadline_ms(ms)` | 0 | Deadline for the whole run, in ms. 0 derives it from the graph's cost hints: 10 times the summed mean cost, at least 60 s and at most 30 days. |
+| `with_routing_tag(f)` | none | Tag written into each dispatched task so that a pump's lease filter can find it. See the routing section below. |
+| `with_placement(f)` | none | Placement label for each task. |
+| `with_cost_ordering(bool)` | false | Turns on cost-based ordering of ready tasks. |
+| `with_schedule_params(p)` | `ScheduleParams{}` | Parameters for the scheduler. Its `risk_lambda` defaults to 0.0 (pure LPT). |
+| `with_cost_table(t)` | none | The `CostTable` the scheduler reads. It is borrowed. |
+
+The memo and dedup options (`with_memo`, `with_dedup_identical_tasks`) are described in the memoization section above. `with_num_workers`, `with_poll_interval_ms` and `with_max_result_recoveries` are described in the API table.
+
+### Test hooks on `FakeBrokerPort`
+
+These members exist for tests. Production code should not call them.
+
+| Hook | Purpose |
+| :--- | :--- |
+| `set_time_ms(now)`, `advance_time_ms(delta)` | Set or move the port's clock. |
+| `inject_fault(op, count)` | Make the next `count` calls of `op` fail with `distributed_error`, without changing queue state. |
+| `enqueue_count()` | Total number of tasks enqueued on this port. |
+| `enqueued_payloads()` | Every enqueued payload, in order. |
+| `heartbeat_count(qid)` | Number of successful heartbeats for a task. |
+| `visibility_deadline_ms(qid)` | The current visibility deadline of a task. |
+| `force_state(qid, state)` | Set a task's state directly. |
+
 ## Error model
 
 | Condition | Error |
@@ -248,8 +286,7 @@ All entry points live in namespace `nimblecas` and `nimblecas::sgee_bridge`, `[[
 | gRPC: `GetResult` returns `found=false` after `state()==completed` (node lost its store) | `MathError::distributed_error` (honest whole-run abort, never a fabricated value) |
 | Cluster: result missing after a leadership change, `max_result_recoveries` exhausted | `MathError::distributed_error` (the bound exists so a lost result terminates rather than spins) |
 | TLS requested but `SgeeGrpcTlsOptions` only partially filled | `MathError::domain_error` — never a silent downgrade to plaintext |
-| TLS requested against a `libsgee_capi_grpc` predating the mTLS C-ABI entry points | `MathError::not_implemented` (weak symbols; no null call, no plaintext fallback) |
-| Factory config invalid (null registry / zero workers / zero attempts) | `MathError::domain_error` |
+| Factory config invalid (null registry / empty `wal_dir` / zero workers / zero attempts / zero visibility timeout) | `MathError::domain_error` |
 | Graph contains an unnamed closure task | `MathError::not_implemented` (before enqueue) |
 | Graph names an OpId absent from the registry | `MathError::domain_error` (before enqueue) |
 | Transport / WAL error, lost result, dead state, decode failure, fp mismatch | `MathError::distributed_error` (aborts whole run) |
@@ -364,8 +401,11 @@ routing rather than a crash.
 > ```
 >
 > Both halves are built from one `AffinityTable`, so they cannot disagree. Even together they buy
-> *affinity* routing, not *data* locality: nothing in the SGEE C ABI reports which worker produced
-> a result, so a child's tag cannot be derived from its parent's location. See
+> *affinity* routing, not *data* locality. `BrokerPort::completed_by(qid)` returns the worker that
+> completed a task (`0` if not yet completed or unavailable). `node_locality_tag(worker_id)` and
+> `node_locality_filter(worker_id)` build a `"node:<worker_id>"` tag and its routing filter from a
+> worker id, so a caller can pin a child to the worker that completed its parent. No coordinator code
+> uses them yet; the only references are in the tests. See
 > [sgee-locality-abi.md](../technical/sgee-locality-abi.md), blocker 2.
 
 ## Filtered lease (ROADMAP §6.2 item 3, blocker 1)
@@ -397,14 +437,11 @@ stop polling. The corollary is a liveness hazard worth stating plainly: a pool o
 must **collectively** cover every tag the graph can produce, or the run stalls until its deadline
 rather than mis-routing.
 
-**Version degradation.** `sgee_broker_lease_filtered` and `sgee_grpc_lease_filtered` (SGEE `main`
-@ `6ec13bfc`) are declared **weak**. Against an older `.so` a *filtered* lease returns
-`not_implemented`; it does **not** fall back to the unfiltered lease, because silently handing
-back whatever sits at the head is precisely the wrong answer the filter exists to prevent, and it
-would be indistinguishable from success. An unfiltered lease keeps working, and routes to the
-original symbol rather than to the new one with an empty span.
+**Version requirement.** The filtered lease needs an SGEE that includes the filtered-lease change
+(SGEE `main` @ `6ec13bfc`). NimbleCAS compiles against the SGEE C++ modules, so an older SGEE does
+not compile with NimbleCAS at all.
 
-> **One degradation this cannot catch.** A *current* client shim against an *old gRPC server*:
+> **One degradation this cannot catch.** A *current* client against an *old gRPC server*:
 > proto3 makes `payload_filter` a field an old node simply ignores, so the request succeeds and
 > returns an **unfiltered** task. There is no version handshake. A mixed-version cluster is the
 > one configuration where a filtered lease can still hand back work the filter excluded.

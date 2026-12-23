@@ -39,6 +39,13 @@ variables; the budget bounds it.
 
 Every model is checked against the instance before it is returned.
 
+## Instance types
+
+| Name | Meaning |
+|---|---|
+| `MaxSatInstance` | `num_vars`, `hard` (clauses that must hold) and `soft` (a list of `SoftClause`). Literals are +v and -v for variable v in 1 to `num_vars`. |
+| `SoftClause` | `literals` (empty means the clause is always violated) and `weight` (positive). |
+
 ## Other functions
 
 | Function | Meaning |

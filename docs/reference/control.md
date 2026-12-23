@@ -237,6 +237,16 @@ honestly **numerical** double-precision path.
 | :--- | :--- | :--- |
 | `stability_margins` | `[[nodiscard]] auto stability_margins(const TransferFunction& open_loop, std::span<const double> omegas) -> StabilityMargins` | Gain and phase margins of the open-loop `L`, found **numerically** by locating the crossover frequencies on the double-precision Bode data over the supplied positive grid and linearly interpolating. The phase is unwrapped before locating the `−180°` crossing. Returns an all-default `StabilityMargins` (both `has_*` flags `false`) when fewer than two grid points are supplied. |
 
+## Parallel and distributed sweeps
+
+These give the same numbers as `bode` and `nyquist`, element for element, for any number of threads. The work is only spread out over time.
+
+| Function | Result |
+| :--- | :--- |
+| `parallel_bode(tf, omegas)` | `bode(tf, omegas)`, with the frequencies evaluated in parallel. |
+| `parallel_nyquist(tf, omegas)` | `nyquist(tf, omegas)`, with the frequencies evaluated in parallel. |
+| `bode_shard(tf, omegas, shard_index, num_shards)` | The `BodePoint`s of one contiguous block of frequencies: the indices from shard_index times n over num_shards, up to (shard_index + 1) times n over num_shards, with n the number of frequencies. Concatenating the shards in order gives the full `bode` sweep. Empty when `num_shards` is 0 or `shard_index` is not below `num_shards`. |
+
 ## Error model
 
 | Condition | Error |

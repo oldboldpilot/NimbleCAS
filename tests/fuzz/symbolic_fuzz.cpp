@@ -158,6 +158,69 @@ auto substitution_value(const Expr& u, const Expr& r, std::int64_t x, std::int64
     return holds(found && *found == *expected, "substitution changed the value");
 }
 
+auto parenthesized(const std::string& text, bool needed) -> std::string {
+    return needed ? "(" + text + ")" : text;
+}
+
+// The printed form, by recursion and written apart from the library.
+auto printed(const Expr& e) -> std::string {
+    std::vector<std::string> parts;
+    for (const Expr& child : children(e)) {
+        parts.push_back(printed(child));
+    }
+    const auto joined = [&parts](std::string_view separator) {
+        std::string out;
+        for (const auto& part : parts) {
+            out += (out.empty() ? std::string{} : std::string{separator}) + part;
+        }
+        return out;
+    };
+    return std::visit(
+        [&](const auto& n) -> std::string {
+            using Node = std::remove_cvref_t<decltype(n)>;
+            if constexpr (std::same_as<Node, SymbolNode>) {
+                return n.name;
+            } else if constexpr (std::same_as<Node, ConstantNode>) {
+                if (const auto r = as<std::pair<std::int64_t, std::int64_t>>(n.value)) {
+                    return std::format("{}/{}", (*r)->first, (*r)->second);
+                }
+                const auto i = as<std::int64_t>(n.value);
+                return i ? std::format("{}", **i) : std::format("{}", **as<double>(n.value));
+            } else if constexpr (std::same_as<Node, AddNode>) {
+                return "(" + joined(" + ") + ")";
+            } else if constexpr (std::same_as<Node, MulNode>) {
+                return "(" + joined(" * ") + ")";
+            } else if constexpr (std::same_as<Node, PowerNode>) {
+                const bool constant = std::holds_alternative<ConstantNode>(n.base.node().value);
+                const auto& base = parts.front();
+                const bool base_parens = std::holds_alternative<PowerNode>(n.base.node().value) ||
+                                         (constant && (base.starts_with('-') || base.contains('/')));
+                const bool exponent_parens = std::holds_alternative<ConstantNode>(n.exponent.node().value) &&
+                                             parts.back().contains('/');
+                return parenthesized(base, base_parens) + "^" + parenthesized(parts.back(), exponent_parens);
+            } else {
+                return n.name + "(" + joined(", ") + ")";
+            }
+        },
+        e.node().value);
+}
+
+auto printed_order(const Expr& a, const Expr& b, const Expr& shared) -> fuzz::Verdict {
+    // Pairs that begin alike, so that the order is decided late.
+    for (const auto& [u, v] : {std::pair{a, b}, std::pair{Expr::sum({shared, a}), Expr::sum({shared, b})},
+                               std::pair{Expr::product({shared, a, b}), Expr::product({rebuilt(shared), a})}}) {
+        const auto left = printed(u);
+        const auto right = printed(v);
+        if (u.to_string() != left || v.to_string() != right) {
+            return "the text";
+        }
+        if (compare_printed(u, v) != left <=> right || compare_printed(v, u) != right <=> left) {
+            return "the order of the texts";
+        }
+    }
+    return fuzz::pass();
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -170,6 +233,8 @@ auto main() -> int {
                   [](const Expr& u, const Expr& t, const Expr& r) { return substitute(u, t, r); },
                   e, small, small)
         .function("hash_value", [](const Expr& u) { return hash_value(u); }, e)
+        .function("compare_printed", [](const Expr& a, const Expr& b) { return compare_printed(a, b) < 0; }, e, e)
+        .law("printed_order", printed_order, e, e, small)
         .law("identity", identity, small, small)
         .law("builders", builders, e, e)
         .law("leaves", leaves, fuzz::coefficients(), fuzz::coefficients(), fuzz::any_real())

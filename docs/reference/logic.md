@@ -129,6 +129,30 @@ note above). They are **fixed constants**, not per-call parameters.
 | `solve_first` | `auto solve_first(const Program& program, const std::vector<Term>& goals) -> Result<std::optional<Substitution>>` | The first solution to `goals`, or `std::nullopt` if there is none within budget. Implemented as `solve(program, goals, 1)`; a malformed program/query still returns `domain_error`. |
 | `solve_or_parallel` | `auto solve_or_parallel(const Program& program, const std::vector<Term>& goals, std::uint64_t max_solutions) -> Result<std::vector<Substitution>>` | **OR-parallel** SLD resolution: the first goal's candidate clauses are explored as independent branches via `parallel::transform_index` (one branch per clause, each a stateless continuation with its **own** substitution and rename counter), and the branch results are concatenated in clause order. **Byte-for-byte identical to `solve`** whenever the search completes within budget — the normal terminating case. |
 
+### Database, machine, and term helpers
+
+| Name | Meaning |
+| :--- | :--- |
+| `solve_in(db, goals, max_solutions)` | As `solve`, but against a `Database` the caller owns, so updates made by `assert` and `retract` stay in `db`. |
+| `solve_clause_branch(program, goals, clause_index, max_solutions)` | The solutions that begin with one clause of the first goal's predicate, by clause index. Used by the OR-parallel solver. |
+| `Database` | An indexed, mutable clause store. Clauses are bucketed by predicate indicator and, within a predicate, by the principal functor of the first head argument. |
+| `Database::with_clause(c)` | A copy with `c` added last. The receiver is unchanged. |
+| `Database::assertz(c)`, `Database::asserta(c)` | Adds `c` as the last, or the first, clause of its predicate. Domain error when the head of `c` is not a permitted predicate, such as a builtin. |
+| `Database::is_defined(indicator)` | Whether any clause is defined for the indicator, such as `parent/2`. Tells an undefined predicate from one with no matching clause. |
+| `Machine` | Owns a `Database`, so that the updates of one query are seen by the next. |
+| `Machine::create()` | An empty machine. |
+| `Machine::with_clause(c)` | A copy with `c` added last. |
+| `Machine::consult(program)` | Adds every clause of `program` in order. Stops at the first clause that is refused. |
+| `is_var`, `is_atom`, `is_int`, `is_compound`, `is_cons`, `is_nil` | Kind tests on a `Term`. A cons cell is a `'.'/2` compound that encodes a list. |
+| `is_callable(t)` | Whether `t` can be a goal or a clause head: an atom or a compound. A variable or integer is not. |
+| `var_of`, `atom_of`, `int_of`, `compound_of` | The node of a term of that kind. Check the kind first. |
+| `key_of(t)` | The identity (`VarKey`) of a variable term. Precondition: `is_var(t)`. |
+| `indicator(name, arity)` | The predicate indicator, `name/arity`. The clause index is keyed by it. |
+| `indicator_of(t)` | The indicator of a callable term; nothing for a term that is not callable. |
+| `is_builtin(name, arity)` | Whether the engine defines this predicate itself. A program may not supply clauses for it. |
+| `builtin_indicators()` | Every builtin indicator, sorted. |
+| `compare_terms(a, b)` | Three-way comparison in standard order: variables before integers, integers before atoms, atoms before compounds. Integers are compared by value, atoms by name, compounds by arity, then functor, then arguments from left to right. |
+
 ### The OR-parallel budget caveat
 
 `solve_or_parallel` gives each branch its **own** step/depth budget rather than a

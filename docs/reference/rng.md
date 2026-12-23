@@ -86,6 +86,13 @@ A thin, copyable, trivially cheap wrapper over the counter core holding
 | `key` | `[[nodiscard]] auto key() const noexcept -> std::uint64_t` | Observer: the generator's key (for reproducibility checks / checkpointing). |
 | `counter` | `[[nodiscard]] auto counter() const noexcept -> std::uint64_t` | Observer: the current counter position. |
 
+## Batch draws
+
+| Name | Meaning |
+| :--- | :--- |
+| `counter_u64_batch(key, base_counter, out)` | Fills `out` with the draws at counters base_counter onward. The values are identical to calling `counter_u64` in a loop. Uses an AVX-512F path when the CPU has it, else the scalar code. The values do not depend on the path. |
+| `Rng::fill_u64(out)` | Fills `out` with the next `out.size()` raw draws and advances the counter by that many, as `next_u64` called that many times. |
+
 ## Error model
 
 | Condition | Error |

@@ -30,6 +30,13 @@ overflow in a product.
 | `ekf_predict` / `ekf_update` | Extended Kalman filter for nonlinear `f`, `h` with Jacobians. |
 | `ukf_predict` / `ukf_update` | Unscented Kalman filter using Cholesky sigma points (`UkfParams`). |
 
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `KalmanState` | `x` (the state estimate, length n), `P` (the covariance, n by n, row by row) and `dim` (n). Used by the predict and update functions. |
+| `KalmanUpdateResult` | `state` (the updated estimate), `innovation` (length m), `S` (the m by m innovation covariance) and `log_likelihood`. Returned by `kalman_update`. |
+
 ## See also
 
 - [Documentation hub](../Index.md) · [`smc`](smc.md)

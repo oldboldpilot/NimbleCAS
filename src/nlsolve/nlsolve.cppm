@@ -30,6 +30,12 @@
 // made anywhere. Failure policy:
 //   * Non-finite inputs (x0), or F/g/Jacobian returning a wrong-dimension or non-finite
 //     value at the START point, or an empty system -> MathError::domain_error.
+//   * Options that make no sense (tol negative or NaN, fd_step not positive and finite,
+//     armijo_reduction outside (0, 1), armijo_alpha negative or not finite) ->
+//     MathError::domain_error.
+//   * More than kMaxDenseUnknowns unknowns for a method that stores a dense matrix, more
+//     than kMaxDenseEntries Jacobian entries, max_iter above kMaxIterations or
+//     max_backtrack above kMaxBacktrack -> MathError::not_implemented.
 //   * Running out of iterations, stagnation (line-search collapse), or a singular
 //     Jacobian encountered mid-iteration -> a VALID Result carrying converged=false
 //     (NOT an error): the best iterate found is returned with its residual norm.
@@ -80,6 +86,12 @@ struct Options {
     double armijo_reduction{0.5};       // backtracking step-length factor in (0,1)
     std::size_t max_backtrack{30};      // maximum backtracking halvings per step
 };
+
+// Sizes beyond these are refused rather than allocated or run.
+inline constexpr std::size_t kMaxDenseUnknowns = 2000;
+inline constexpr std::size_t kMaxDenseEntries = 4'000'000;
+inline constexpr std::size_t kMaxIterations = 100'000;
+inline constexpr std::size_t kMaxBacktrack = 200;
 
 // Which Broyden rank-1 update to apply to the approximate inverse Jacobian.
 enum class BroydenVariant : std::uint8_t { good, bad };
@@ -150,6 +162,18 @@ auto axpy(Vec& y, double alpha, std::span<const double> x) -> void {
         out[i] = std::fma(lambda, s[i], x[i]);
     }
     return out;
+}
+
+[[nodiscard]] auto check_options(const Options& o) -> Result<void> {
+    if (!(o.tol >= 0.0) || !(o.fd_step > 0.0) || !std::isfinite(o.fd_step) ||
+        !(o.armijo_reduction > 0.0 && o.armijo_reduction < 1.0) ||
+        !(o.armijo_alpha >= 0.0) || !std::isfinite(o.armijo_alpha)) {
+        return make_error<void>(MathError::domain_error);
+    }
+    if (o.max_iter > kMaxIterations || o.max_backtrack > kMaxBacktrack) {
+        return make_error<void>(MathError::not_implemented);
+    }
+    return {};
 }
 
 // Evaluate F(x), requiring the result to have exactly `expect` entries and be finite.
@@ -493,7 +517,8 @@ struct LineSearch {
 
 // A provider of the dense n x n Jacobian at (x, Fx): analytic wrappers ignore Fx, the
 // finite-difference wrapper reuses it for the forward difference.
-using JacProvider = std::function<Result<Vec>(std::span<const double>, std::span<const double>)>;
+using JacProvider = std::function<Result<Vec>(std::span<const double>, std::span<const double>,
+                                               std::size_t&)>;
 
 // Shared driver for the dense Newton family. `refresh` controls how often the Jacobian
 // is recomputed: 1 = every step (Newton), 0 = only once (chord), m = every m steps
@@ -505,6 +530,12 @@ using JacProvider = std::function<Result<Vec>(std::span<const double>, std::span
     const std::size_t n = x0.size();
     if (n == 0 || !all_finite(x0)) {
         return make_error<SolveResult>(MathError::domain_error);
+    }
+    if (const auto ok = check_options(opts); !ok) {
+        return make_error<SolveResult>(ok.error());
+    }
+    if (n > kMaxDenseUnknowns) {
+        return make_error<SolveResult>(MathError::not_implemented);
     }
     std::size_t fevals = 0;
     Vec x(x0.begin(), x0.end());
@@ -522,7 +553,7 @@ using JacProvider = std::function<Result<Vec>(std::span<const double>, std::span
         }
         const bool refresh_now = refresh >= 1 && (it % refresh == 0);
         if (!have_J || refresh_now) {
-            auto Jr = jac(x, Fx);
+            auto Jr = jac(x, Fx, fevals);
             if (!Jr) {
                 // A singular/failed Jacobian at the start point is a domain_error; once
                 // iterating it is a breakdown -> stop with the best iterate so far.
@@ -569,7 +600,7 @@ export namespace nimblecas::nlsolve {
 [[nodiscard]] auto finite_difference_jacobian(const ResidualFn& F, std::span<const double> x,
                                               double step = 1e-7, bool central = false)
     -> Result<std::vector<double>> {
-    if (x.empty() || !detail::all_finite(x)) {
+    if (x.empty() || !detail::all_finite(x) || !(step > 0.0) || !std::isfinite(step)) {
         return make_error<std::vector<double>>(MathError::domain_error);
     }
     std::size_t fevals = 0;
@@ -577,6 +608,9 @@ export namespace nimblecas::nlsolve {
     ++fevals;
     if (Fx.empty() || !detail::all_finite(Fx)) {
         return make_error<std::vector<double>>(MathError::domain_error);
+    }
+    if (Fx.size() > kMaxDenseEntries / x.size()) {
+        return make_error<std::vector<double>>(MathError::not_implemented);
     }
     return detail::fd_jacobian(F, x, Fx, step, central, fevals);
 }
@@ -588,9 +622,9 @@ export namespace nimblecas::nlsolve {
 [[nodiscard]] auto newton(const ResidualFn& F, std::span<const double> x0,
                           const Options& opts = {}) -> Result<SolveResult> {
     const detail::JacProvider jac = [&](std::span<const double> x,
-                                  std::span<const double> Fx) -> Result<detail::Vec> {
-        std::size_t local = 0;
-        return detail::fd_jacobian(F, x, Fx, opts.fd_step, opts.central_diff, local);
+                                  std::span<const double> Fx,
+                                        std::size_t& evals) -> Result<detail::Vec> {
+        return detail::fd_jacobian(F, x, Fx, opts.fd_step, opts.central_diff, evals);
     };
     // Finite-difference evaluations inside the provider are not threaded into the public
     // function_evals count (they are an implementation detail of the Jacobian estimate).
@@ -603,7 +637,8 @@ export namespace nimblecas::nlsolve {
     -> Result<SolveResult> {
     const std::size_t n = x0.size();
     const detail::JacProvider jac = [&, n](std::span<const double> x,
-                                     std::span<const double>) -> Result<detail::Vec> {
+                                     std::span<const double>,
+                                        std::size_t&) -> Result<detail::Vec> {
         std::vector<double> j = J(x);
         if (j.size() != n * n || !detail::all_finite(j)) {
             return make_error<detail::Vec>(MathError::domain_error);
@@ -620,9 +655,9 @@ export namespace nimblecas::nlsolve {
 [[nodiscard]] auto chord(const ResidualFn& F, std::span<const double> x0,
                          const Options& opts = {}) -> Result<SolveResult> {
     const detail::JacProvider jac = [&](std::span<const double> x,
-                                  std::span<const double> Fx) -> Result<detail::Vec> {
-        std::size_t local = 0;
-        return detail::fd_jacobian(F, x, Fx, opts.fd_step, opts.central_diff, local);
+                                  std::span<const double> Fx,
+                                        std::size_t& evals) -> Result<detail::Vec> {
+        return detail::fd_jacobian(F, x, Fx, opts.fd_step, opts.central_diff, evals);
     };
     return detail::dense_family(F, jac, x0, opts, /*refresh=*/0);
 }
@@ -632,7 +667,8 @@ export namespace nimblecas::nlsolve {
     -> Result<SolveResult> {
     const std::size_t n = x0.size();
     const detail::JacProvider jac = [&, n](std::span<const double> x,
-                                     std::span<const double>) -> Result<detail::Vec> {
+                                     std::span<const double>,
+                                        std::size_t&) -> Result<detail::Vec> {
         std::vector<double> j = J(x);
         if (j.size() != n * n || !detail::all_finite(j)) {
             return make_error<detail::Vec>(MathError::domain_error);
@@ -651,9 +687,9 @@ export namespace nimblecas::nlsolve {
     -> Result<SolveResult> {
     const std::size_t refresh = m == 0 ? 1 : m;
     const detail::JacProvider jac = [&](std::span<const double> x,
-                                  std::span<const double> Fx) -> Result<detail::Vec> {
-        std::size_t local = 0;
-        return detail::fd_jacobian(F, x, Fx, opts.fd_step, opts.central_diff, local);
+                                  std::span<const double> Fx,
+                                        std::size_t& evals) -> Result<detail::Vec> {
+        return detail::fd_jacobian(F, x, Fx, opts.fd_step, opts.central_diff, evals);
     };
     return detail::dense_family(F, jac, x0, opts, refresh);
 }
@@ -664,7 +700,8 @@ export namespace nimblecas::nlsolve {
     const std::size_t n = x0.size();
     const std::size_t refresh = m == 0 ? 1 : m;
     const detail::JacProvider jac = [&, n](std::span<const double> x,
-                                     std::span<const double>) -> Result<detail::Vec> {
+                                     std::span<const double>,
+                                        std::size_t&) -> Result<detail::Vec> {
         std::vector<double> j = J(x);
         if (j.size() != n * n || !detail::all_finite(j)) {
             return make_error<detail::Vec>(MathError::domain_error);
@@ -689,6 +726,12 @@ export namespace nimblecas::nlsolve {
     if (n == 0 || !detail::all_finite(x0)) {
         return make_error<SolveResult>(MathError::domain_error);
     }
+    if (const auto ok = detail::check_options(opts); !ok) {
+        return make_error<SolveResult>(ok.error());
+    }
+    if (n > kMaxDenseUnknowns) {
+        return make_error<SolveResult>(MathError::not_implemented);
+    }
     std::size_t fevals = 0;
     Vec x(x0.begin(), x0.end());
     auto Fx_ = detail::eval_checked(F, x, n, fevals);
@@ -701,8 +744,7 @@ export namespace nimblecas::nlsolve {
     // Seed H ~ J(x0)^{-1}; fall back to the identity when J0 is singular.
     Vec H(n * n, 0.0);
     {
-        std::size_t local = 0;
-        auto J0 = detail::fd_jacobian(F, x, Fx, opts.fd_step, opts.central_diff, local);
+        auto J0 = detail::fd_jacobian(F, x, Fx, opts.fd_step, opts.central_diff, fevals);
         std::optional<Vec> Hopt = J0 ? detail::invert(*J0, n) : std::nullopt;
         if (Hopt) {
             H = std::move(*Hopt);
@@ -784,6 +826,9 @@ export namespace nimblecas::nlsolve {
     if (n == 0 || !detail::all_finite(x0)) {
         return make_error<SolveResult>(MathError::domain_error);
     }
+    if (const auto ok = detail::check_options(opts); !ok) {
+        return make_error<SolveResult>(ok.error());
+    }
     std::size_t fevals = 0;
     Vec x(x0.begin(), x0.end());
     auto Fx_ = detail::eval_checked(F, x, n, fevals);
@@ -793,7 +838,9 @@ export namespace nimblecas::nlsolve {
     Vec Fx = std::move(*Fx_);
     double fnorm = detail::norm2(Fx);
 
-    const std::size_t m = krylov_dim == 0 ? std::min<std::size_t>(n, 30) : krylov_dim;
+    // A Krylov space has at most n dimensions, and each one stores a vector.
+    const std::size_t m =
+        std::min({krylov_dim == 0 ? std::size_t{30} : krylov_dim, n, std::size_t{500}});
     constexpr double eta_max = 0.9;
     constexpr double gamma = 0.9;
     double eta = 0.5;  // initial forcing term
@@ -851,8 +898,14 @@ export namespace nimblecas::nlsolve {
     if (n == 0 || !detail::all_finite(x0)) {
         return make_error<SolveResult>(MathError::domain_error);
     }
+    if (const auto ok = detail::check_options(opts); !ok) {
+        return make_error<SolveResult>(ok.error());
+    }
     std::size_t fevals = 0;
     Vec x(x0.begin(), x0.end());
+
+    // No more than n differences can be independent, and depth + 1 cannot wrap.
+    const std::size_t depth = std::min({window, n, std::size_t{64}});
 
     // History of g-values and residuals f = g(x) - x, capped to window+1 columns.
     std::deque<Vec> gh;
@@ -882,7 +935,7 @@ export namespace nimblecas::nlsolve {
         const Vec& g_k = gh.back();
         const Vec& f_k = fh.back();
         const std::size_t hist = fh.size() - 1;             // available difference columns
-        const std::size_t mk = std::min(window, hist);       // mixing depth this step
+        const std::size_t mk = std::min(depth, hist);       // mixing depth this step
 
         Vec x_next;
         if (mk == 0) {
@@ -937,7 +990,7 @@ export namespace nimblecas::nlsolve {
         x = std::move(x_next);
         gh.push_back(std::move(nxt->first));
         fh.push_back(std::move(nxt->second));
-        while (fh.size() > window + 1) {
+        while (fh.size() > depth + 1) {
             fh.pop_front();
             gh.pop_front();
         }
@@ -953,12 +1006,19 @@ using detail::Vec;
 
 // One LM driver parameterised by a Jacobian provider returning the DENSE m x n Jacobian.
 [[nodiscard]] inline auto run(const ResidualFn& F,
-                              const std::function<Result<Vec>(std::span<const double>, std::size_t)>& jac,
+                              const std::function<Result<Vec>(std::span<const double>, std::size_t,
+                                                        std::size_t&)>& jac,
                               std::span<const double> x0, const Options& opts, double lambda0)
     -> Result<SolveResult> {
     const std::size_t n = x0.size();
     if (n == 0 || !detail::all_finite(x0)) {
         return make_error<SolveResult>(MathError::domain_error);
+    }
+    if (const auto ok = detail::check_options(opts); !ok) {
+        return make_error<SolveResult>(ok.error());
+    }
+    if (n > kMaxDenseUnknowns) {
+        return make_error<SolveResult>(MathError::not_implemented);
     }
     std::size_t fevals = 0;
     Vec x(x0.begin(), x0.end());
@@ -970,11 +1030,14 @@ using detail::Vec;
         // equations); reject up front rather than silently returning a bogus point.
         return make_error<SolveResult>(MathError::domain_error);
     }
+    if (m > kMaxDenseEntries / n) {
+        return make_error<SolveResult>(MathError::not_implemented);
+    }
     double fnorm = detail::norm2(Fx);
     double lambda = lambda0 > 0.0 ? lambda0 : 1e-3;
 
     for (std::size_t it = 0; it < opts.max_iter; ++it) {
-        auto Jr = jac(x, m);
+        auto Jr = jac(x, m, fevals);
         if (!Jr) {
             if (it == 0) {
                 return make_error<SolveResult>(Jr.error());
@@ -1065,14 +1128,13 @@ using detail::Vec;
 [[nodiscard]] auto levenberg_marquardt(const ResidualFn& F, std::span<const double> x0,
                                        const Options& opts = {}, double lambda0 = 1e-3)
     -> Result<SolveResult> {
-    const auto jac = [&](std::span<const double> x, std::size_t m) -> Result<detail::Vec> {
-        std::size_t local = 0;
-        std::vector<double> Fx = F(x);
-        ++local;
-        if (Fx.size() != m || !detail::all_finite(Fx)) {
-            return make_error<detail::Vec>(MathError::domain_error);
+    const auto jac = [&](std::span<const double> x, std::size_t m,
+                         std::size_t& evals) -> Result<detail::Vec> {
+        auto Fx = detail::eval_checked(F, x, m, evals);
+        if (!Fx) {
+            return make_error<detail::Vec>(Fx.error());
         }
-        return detail::fd_jacobian(F, x, Fx, opts.fd_step, opts.central_diff, local);
+        return detail::fd_jacobian(F, x, *Fx, opts.fd_step, opts.central_diff, evals);
     };
     return detail_lm::run(F, jac, x0, opts, lambda0);
 }
@@ -1082,7 +1144,8 @@ using detail::Vec;
 [[nodiscard]] auto levenberg_marquardt(const ResidualFn& F, const JacobianFn& J,
                                        std::span<const double> x0, const Options& opts = {},
                                        double lambda0 = 1e-3) -> Result<SolveResult> {
-    const auto jac = [&](std::span<const double> x, std::size_t m) -> Result<detail::Vec> {
+    const auto jac = [&](std::span<const double> x, std::size_t m,
+                         std::size_t&) -> Result<detail::Vec> {
         std::vector<double> j = J(x);
         if (j.size() != m * x.size() || !detail::all_finite(j)) {
             return make_error<detail::Vec>(MathError::domain_error);

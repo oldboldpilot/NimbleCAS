@@ -172,6 +172,18 @@ The **numerical** mutual coherence of the column-atom dictionary `A` (`m × n`):
 the plain `max_{i != j} |<a_i, a_j>| / (||a_i|| ||a_j||)` as a `double` — the
 `sqrt` of what `mutual_coherence_squared` returns exactly.
 
+## Batch and distributed recovery
+
+Each call recovers many measurement vectors with one matrix `A`. The results come back in input order. Each result is the same as the single-vector call, bit for bit.
+
+| Function | Result |
+| :--- | :--- |
+| `parallel_omp_batch(A, rows, cols, measurements, sparsity, tol, grain)` | `orthogonal_matching_pursuit` for every measurement vector, in parallel. Numerical. |
+| `parallel_basis_pursuit_batch(A, measurements, grain)` | `basis_pursuit` for every measurement vector, in parallel. Exact over Q. |
+| `recover_batch_shard(A, rows, cols, measurements, shard_index, num_shards, sparsity, tol, grain)` | Recovers only the vectors whose index i satisfies i modulo `num_shards` equal to `shard_index`, in ascending index order. Stateless, so shards can run on separate machines. Domain error when `num_shards` is 0 or `shard_index` is not below `num_shards`. |
+| `basis_pursuit_batch_shard(A, measurements, shard_index, num_shards, grain)` | The exact counterpart of `recover_batch_shard`, with the same shard rule and errors. |
+| `concat_shards(total, num_shards, shards)` | The driver's gather: puts the outputs of all shards back in original input order, with no recomputation. Domain error when `num_shards` is 0, when the number of shards is not `num_shards`, or when a shard's length does not match its share of `total`. |
+
 ## Error model
 
 | Condition | Error |

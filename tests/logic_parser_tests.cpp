@@ -83,6 +83,30 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.logic_parser")
+.test("what_is_written_reads_back_where_operators_meet", [](TestContext& t) {
+    using nimblecas::make_atom;
+    using nimblecas::make_compound;
+    using nimblecas::make_int;
+    using namespace nimblecas::logic_parser;
+    const auto trip = [](const nimblecas::Term& term, const OperatorTable& ops) {
+        const auto back = parse_term(to_source(term, ops), ops);
+        return back && *back == term;
+    };
+    const auto standard = OperatorTable::standard();
+    t.expect(trip(make_compound("|", {make_int(1), make_int(2)}), standard),
+             "a bar compound is not a disjunction");
+    t.expect(trip(make_atom("*/*"), standard), "a comment opener inside an atom");
+    t.expect(trip(make_int(-1), OperatorTable::empty()), "a negative integer without operators");
+    t.expect(trip(make_compound("-", {make_compound("is", {make_int(1)})}), standard),
+             "a prefix operator before the name of an infix one");
+    for (const auto& clause :
+         {nimblecas::Clause{make_atom("+"), {make_compound("g", {make_int(1)})}},
+          nimblecas::Clause{make_compound("h", {make_int(1)}), {make_atom("+")}}}) {
+        const auto back = parse_clause(to_source(clause));
+        t.expect(back && back->head == clause.head && back->body == clause.body,
+                 "an operator alone as head or goal");
+    }
+})
 .test("parse_term_reads_plain_atoms_variables_and_positive_integers", [](TestContext& t) {
     auto r_atom = parse_term("foo");
     t.expect(r_atom.has_value(), "parse_term on plain atom foo succeeds");
