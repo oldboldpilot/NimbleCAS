@@ -455,7 +455,7 @@ auto main() -> int {
                       // Hand-checkable: FFT of the constant [1,1,1,1] is [4,0,0,0].
                       bool const_ok = got.has_value();
                       if (const_ok) {
-                          const auto* s1 = got->data() + static_cast<std::size_t>(2 * n);
+                          const auto s1 = std::span(*got).subspan(static_cast<std::size_t>(2 * n));
                           const_ok = approx(s1[0], 4.0) && approx(s1[1], 0.0);
                           for (int k = 1; k < n && const_ok; ++k) {
                               const_ok = approx(s1[static_cast<std::size_t>(2 * k)], 0.0) &&
@@ -2342,12 +2342,8 @@ auto main() -> int {
                 const std::vector<double> y_buf(100, 1.0);
                 std::vector<double> th0 = {1.0, 1.0, 1.0};
                 constexpr std::size_t int_max = static_cast<std::size_t>(std::numeric_limits<int>::max());
-                struct FakeSpan {
-                    const double* data_ptr;
-                    std::size_t sz;
-                };
-                const FakeSpan fake_t{t_buf.data(), int_max + 5};
-                const std::span<const double> huge_span(fake_t.data_ptr, fake_t.sz);
+                // Longer than its storage on purpose: the size check must refuse it unread.
+                const std::span<const double> huge_span(t_buf.data(), int_max + 5);
                 gpu::CurveFitProblem p_huge{.model = gpu::FitModel::exponential, .t = huge_span, .y = huge_span, .theta0 = th0};
                 auto res_huge = gpu::batched_curve_fit_lm(std::span<const gpu::CurveFitProblem>{&p_huge, 1});
                 t.expect(!res_huge.has_value() && res_huge.error() == MathError::overflow,

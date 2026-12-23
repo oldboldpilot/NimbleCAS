@@ -622,12 +622,12 @@ auto main() -> int {
         .test("miller_rabin_classifies_primes_composites_and_carmichaels",
               [](TestContext& t) {
                   const std::uint64_t seed = 20260703;
-                  for (const char* p : {"2", "3", "97", "7919", "104729", "2147483647"}) {
+                  for (const std::string_view p : {"2", "3", "97", "7919", "104729", "2147483647"}) {
                       t.expect(is_probable_prime(bi(p), seed).value(), "prime classified prime");
                   }
                   // 561,1105,1729,2465 are Carmichael numbers (they fool the Fermat test but
                   // not Miller-Rabin); 2147483649 == 3 * 715827883.
-                  for (const char* c : {"1", "100", "561", "1105", "1729", "2465", "2147483649"}) {
+                  for (const std::string_view c : {"1", "100", "561", "1105", "1729", "2465", "2147483649"}) {
                       t.expect(!is_probable_prime(bi(c), seed).value(),
                                "composite/Carmichael classified composite");
                   }

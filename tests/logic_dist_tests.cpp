@@ -430,7 +430,7 @@ auto main() -> int {
 
                   auto ser_exec = serial_executor();
                   auto par_exec = local_parallel_executor();
-                  t.expect(ser_exec != nullptr && par_exec != nullptr, "executors created");
+                  t.expect(ser_exec && par_exec, "executors created");
                   if (!ser_exec || !par_exec) return;
 
                   const auto r_ser = solve_distributed(p, q, 0, *ser_exec);

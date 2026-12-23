@@ -322,7 +322,7 @@ auto main() -> int {
                   auto a = [](double x) { return 0.1 * x; };
                   auto b = [](double x) { return 0.2 * x; };
 
-                  const auto check = [&](const char* name, auto&& solver) {
+                  const auto check = [&](std::string_view name, auto&& solver) {
                       auto p1 = solver(a, b, 1.0, 1.0, 300, 2024);
                       auto p2 = solver(a, b, 1.0, 1.0, 300, 2024);
                       t.expect(p1.has_value() && p2.has_value(),
