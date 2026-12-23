@@ -208,6 +208,58 @@ auto main() -> int {
                   t.expect((*ps)[0] == a, "relaxing node 0 proposes node 1 at distance 1");
                   t.expect((*ps)[1] == b, "relaxing node 0 proposes node 3 at distance 7");
               })
+        .test("a_shard_count_beyond_the_nodes_counts_as_the_number_of_nodes",
+              [](TestContext& t) {
+                  constexpr std::size_t many = std::numeric_limits<std::size_t>::max();
+                  const WireGraph g = line_graph(10, 2);
+                  auto exec = serial_executor();
+                  t.expect(distributed_sssp(g, 0, many, *exec) == distributed_sssp(g, 0, 1, *exec), "shortest distances");
+                  t.expect(distributed_floyd_warshall(g, many, *exec) == distributed_floyd_warshall(g, 1, *exec), "all distances");
+                  t.expect(nimblecas::search_dist::distributed_triangle_counts(g, many, *exec) == std::vector<std::int64_t>(10, 0), "triangles");
+                  t.expect(nimblecas::search_dist::distributed_minimum_spanning_forest(g, many, *exec) ==
+                               nimblecas::search_dist::distributed_minimum_spanning_forest(g, 1, *exec),
+                           "the spanning forest");
+              })
+        .test("nodes_of_equal_value_on_a_cycle_are_not_each_others_parents",
+              [](TestContext& t) {
+                  using Route = std::pair<std::vector<std::int64_t>, std::int64_t>;
+                  auto exec = serial_executor();
+                  // 1 -> 0, and a loop at 0 that costs nothing.
+                  const WireGraph loop{.adjacency = {{{.target = 0, .cost = 0}}, {{.target = 0, .cost = 0}}}, .heuristic = {}, .landscape = {}};
+                  t.expect(distributed_shortest_path(loop, 1, 0, 1, *exec) == Route{{1, 0}, 0}, "the loop is not taken");
+                  // 3 -> 2, and the cycle 2 -> 1 -> 0 -> 2, all of width 5.
+                  const WireGraph cycle{.adjacency = {{{.target = 2, .cost = 5}}, {{.target = 0, .cost = 5}}, {{.target = 1, .cost = 5}}, {{.target = 2, .cost = 5}}},
+                                        .heuristic = {},
+                                        .landscape = {}};
+                  t.expect(nimblecas::search_dist::distributed_widest_path(cycle, 3, 0, 1, *exec) == Route{{3, 2, 1, 0}, 5}, "the cycle is left where it is");
+              })
+        .test("a_payload_that_names_a_node_outside_the_graph_is_a_syntax_error",
+              [](TestContext& t) {
+                  using nimblecas::OpId;
+                  using nimblecas::TaskGraph;
+                  constexpr std::uint64_t mark = 0x4e43535f54524931ULL;  // of the range of nodes for triangles
+                  TaskRegistry reg;
+                  t.expect(nimblecas::search_dist::register_ops(reg).has_value(), "operations register");
+                  Payload range;
+                  for (const std::uint64_t v : {mark, std::uint64_t{0}, std::uint64_t{2}}) {
+                      range.append_range(std::bit_cast<std::array<std::byte, 8>>(v));
+                  }
+                  // encode_slice does not check the targets: 5'000'000 is not one of the two nodes.
+                  for (const std::int64_t target : {std::int64_t{1}, std::int64_t{5'000'000}, std::int64_t{-1}}) {
+                      const WireGraph g{.adjacency = {{{.target = target, .cost = 1}, {.target = target, .cost = 1}}, {}}, .heuristic = {}, .landscape = {}};
+                      const auto counted = encode_slice(g, 0, 2).and_then([&](Payload slice) {
+                          TaskGraph graph;
+                          return graph.add_named_task(reg, OpId{nimblecas::search_dist::tri_op_id}, {std::move(slice), range})
+                              .and_then([&](const auto&) { return serial_executor()->run(graph); })
+                              .and_then([](const auto& run) { return run.outputs.front(); });
+                      });
+                      if (target == 1) {
+                          t.expect(counted.has_value(), "a target in the graph");
+                      } else {
+                          t.expect_error(counted, MathError::syntax_error, "a target outside");
+                      }
+                  }
+              })
         .test("build_round_graph_makes_one_task_per_shard",
               [](TestContext& t) {
                   const WireGraph g = line_graph(10, 2);
@@ -216,7 +268,7 @@ auto main() -> int {
                            "operations register");
                   const std::vector<FrontierEntry> front{FrontierEntry{.node = 0, .distance = 0}};
                   for (const std::size_t shards : {std::size_t{1}, std::size_t{3},
-                                                   std::size_t{4}, std::size_t{16}}) {
+                                                   std::size_t{4}, std::size_t{10}}) {
                       auto graph = nimblecas::search_dist::build_round_graph(
                           reg, g, front, std::numeric_limits<std::int64_t>::max(), shards);
                       t.expect(graph.has_value() && graph->size() == shards,

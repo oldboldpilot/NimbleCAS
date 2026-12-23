@@ -1327,13 +1327,20 @@ target_sources(nimblecas_logic_dist PUBLIC
 target_link_libraries(nimblecas_logic_dist
   PUBLIC nimblecas_logic nimblecas_logic_parser nimblecas_taskdag nimblecas_core std_module)
 
+# ---- nimblecas.byte_stream : integers and text in the payloads between processes ----
+add_library(nimblecas_byte_stream ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_byte_stream PUBLIC
+  FILE_SET CXX_MODULES FILES src/byte_stream/byte_stream.cppm)
+target_link_libraries(nimblecas_byte_stream PUBLIC nimblecas_core std_module)
+
 # ---- nimblecas.search_dist : distributed graph search (serial / parallel / SGEE) ----
 add_library(nimblecas_search_dist ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_search_dist PUBLIC
   FILE_SET CXX_MODULES FILES src/search_dist/search_dist.cppm)
 target_sources(nimblecas_search_dist PRIVATE src/search_dist/search_dist.cpp)
 target_link_libraries(nimblecas_search_dist
-  PUBLIC nimblecas_search nimblecas_taskdag nimblecas_core std_module)
+  PUBLIC nimblecas_search nimblecas_taskdag nimblecas_core std_module
+  PRIVATE nimblecas_byte_stream)
 
 # ---- nimblecas.sat_compile : a CNF formula emitted as parallel C++, CUDA and Triton ----
 add_library(nimblecas_sat_compile ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -3393,6 +3400,10 @@ target_link_libraries(search_tests
   PRIVATE nimblecas_search nimblecas_parallel nimblecas_core nimblecas_testing std_module)
 add_test(NAME search_tests COMMAND search_tests)
 
+add_executable(byte_stream_tests tests/byte_stream_tests.cpp)
+target_link_libraries(byte_stream_tests PRIVATE nimblecas_byte_stream nimblecas_core nimblecas_testing std_module)
+add_test(NAME byte_stream_tests COMMAND byte_stream_tests)
+
 add_executable(search_dist_tests tests/search_dist_tests.cpp)
 target_link_libraries(search_dist_tests
   PRIVATE nimblecas_search_dist nimblecas_search nimblecas_taskdag nimblecas_taskdag_sgee
@@ -3759,6 +3770,8 @@ function(nimblecas_add_fuzz module)
 endfunction()
 nimblecas_add_fuzz(mvresultant nimblecas_mvpoly nimblecas_bigrational nimblecas_bigint nimblecas_bigratpoly nimblecas_bigresultant)
 nimblecas_add_fuzz(core)
+nimblecas_add_fuzz(byte_stream)
+nimblecas_add_fuzz(search_dist nimblecas_search nimblecas_taskdag)
 nimblecas_add_fuzz(montecarlo)
 nimblecas_add_fuzz(taskdag_sched nimblecas_taskdag nimblecas_parallel)
 nimblecas_add_fuzz(sat_compile nimblecas_sat)
