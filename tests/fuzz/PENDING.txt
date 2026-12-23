@@ -51,7 +51,6 @@ marketdata
 matstruct
 mcmc
 mechanics
-memo_dist
 memo_postgres
 mmstrat
 modgcd_dist

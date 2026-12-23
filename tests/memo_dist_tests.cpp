@@ -919,6 +919,42 @@ auto main() -> int {
                   remove_memo_dir(dir);
               })
 
+        .test("a_wild_shard_count_is_cut_not_thrown",
+              [](TestContext& t) {
+                  const InProcessMemo memo(std::numeric_limits<std::size_t>::max());
+                  t.expect(memo.size() == 0, "built");
+              })
+        .test("file_memo_keeps_what_a_smaller_bound_cannot_serve",
+              [](TestContext& t) {
+                  const auto path = std::filesystem::temp_directory_path() / "ncas_memo_bound.log";
+                  std::filesystem::remove(path);
+                  const Payload key(3, std::byte{1});
+                  const Payload value(100, std::byte{2});
+                  {
+                      auto memo = FileMemo::create(path);
+                      t.expect(memo && (*memo)->publish(content_key(key), key, value), "written");
+                  }
+                  {
+                      auto small = FileMemo::create(path, 10);
+                      t.expect(small && !(*small)->log_was_damaged() && (*small)->size() == 0,
+                               "hidden, not damaged");
+                  }
+                  {
+                      // Closed before the removal, which Windows refuses for an open file.
+                      auto again = FileMemo::create(path);
+                      t.expect(again && (*again)->size() == 1, "still there");
+                  }
+                  std::filesystem::remove(path);
+              })
+        .test("file_memo_refuses_a_file_that_is_not_a_log",
+              [](TestContext& t) {
+                  const auto path = std::filesystem::temp_directory_path() / "ncas_memo_other.txt";
+                  const std::string text = "somebody's notes, long enough to look like a record";
+                  std::ofstream(path, std::ios::binary) << text;
+                  t.expect(!FileMemo::create(path), "refused");
+                  t.expect(std::filesystem::file_size(path) == text.size(), "left alone");
+                  std::filesystem::remove(path);
+              })
         .test("file_memo_bad_path_is_an_honest_error",
               [](TestContext& t) {
                   // A directory that does not exist is a runtime condition, not a crash.
