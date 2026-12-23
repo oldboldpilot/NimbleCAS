@@ -35,6 +35,17 @@ auto covariance(double h, std::int64_t steps) -> fuzz::Verdict {
     const double want = std::pow(static_cast<double>(steps), 2.0 * h);
     return holds(std::abs(sum - want) <= 1e-9 * static_cast<double>(steps), "the variance of the path");
 }
+// Near H = 1/2 it is (H - 1/2) times its derivative there, which is written without a loss of digits.
+auto near_brownian(double tenth, std::int64_t lag) -> fuzz::Verdict {
+    const double shift = 1e-3 * std::pow(tenth, 5.0);
+    const double h = 0.5 + shift;
+    const double k = static_cast<double>(lag);
+    const double slope = lag == 1 ? 2.0 * std::numbers::ln2 : (k + 1.0) * std::log1p(1.0 / k) + (k - 1.0) * std::log1p(-1.0 / k);
+    const double want = (h - 0.5) * slope;
+    return fractional_noise_covariance(h, static_cast<std::uint64_t>(lag))
+        .transform([&](double got) { return holds(std::abs(got - want) <= (1e-11 + 40.0 * std::abs(h - 0.5)) * std::abs(want), std::format("{} for {}", got, want)); })
+        .value_or(fuzz::Verdict{"refused"});
+}
 auto symbolic_covariance(std::int64_t p, std::int64_t a, std::int64_t b) -> fuzz::Verdict {
     const Expr h = n(p) / n(8);
     const auto c = fractional_covariance(h, n(a), n(a + b));
@@ -100,6 +111,7 @@ auto main() -> int {
     return fuzz::Suite("fuzz: nimblecas.fractional_brownian", 60)
         .function("fractional_covariance", symbolic_covariance, fuzz::integers(0, 8), fuzz::integers(1, 5), fuzz::integers(1, 5))
         .function("fractional_noise_covariance", covariance, h, fuzz::integers(1, 60))
+        .law("fractional_noise_covariance near H = 1/2", near_brownian, fuzz::reals(-1, 1), fuzz::integers(1, 40))
         .function("draw_fractional_noise", noise, h, fuzz::integers(0, 70), fuzz::reals(-0.2, 2.0))
         .function("young_integral", young_parts, fuzz::vectors_of(fuzz::reals(-5, 5), 0, 12))
         .function("fractional_ito_formula", wick_ito, eighths, fuzz::vectors_of(fuzz::integers(-3, 3), 1, 5), fuzz::integers(-3, 3))

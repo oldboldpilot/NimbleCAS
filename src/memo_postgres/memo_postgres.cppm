@@ -55,16 +55,17 @@ import nimblecas.taskdag;
 
 export namespace nimblecas {
 
-// Closes a libpq connection: unique_ptr passes it libpq's own handle, a PGconn*.
-struct PgConnectionCloser {
-    auto operator()(auto connection) const noexcept -> void { PQfinish(connection); }
-};
-using PgConnection = std::unique_ptr<PGconn, PgConnectionCloser>;
+// A connection of libpq, closed at the end of its life.
+using PgConnection = std::unique_ptr<PGconn, decltype(PQfinish)&>;
 
 // The most connections a pool may hold, and the longest table name: PostgreSQL cuts
 // identifiers at 63 bytes, and the longer index name made from the table adds nine.
 inline constexpr std::size_t kMaxPostgresPool = 1024;
 inline constexpr std::size_t kMaxMemoTableName = 54;
+
+// The most bytes that a full key and its value may have together. They travel as two hexadecimal
+// digits for each byte, and PostgreSQL takes and gives messages of less than 2^30 bytes.
+inline constexpr std::size_t kMaxMemoBytes = std::size_t{500} << 20U;
 
 // A `DistributedMemo` backed by a PostgreSQL table.
 //
@@ -83,8 +84,8 @@ class PostgresMemo final : public DistributedMemo {
     //
     // `table` must be a plain identifier -- letters, digits and underscores, not starting with a
     // digit. It is validated rather than escaped, because it is interpolated into the DDL and the
-    // only safe interpolation is one that cannot carry anything but an identifier. Every VALUE is
-    // sent as a bound parameter and never interpolated at all.
+    // only safe interpolation is one that cannot carry anything but an identifier. A value enters a
+    // statement as a decimal integer or as hexadecimal digits, which cannot carry anything either.
     //
     // `pool_size` connections are opened; it is the ceiling on concurrent database work.
     // domain_error for an empty conninfo, a zero pool size or value bound, a pool above
@@ -103,12 +104,14 @@ class PostgresMemo final : public DistributedMemo {
     [[nodiscard]] auto name() const -> std::string_view override;
 
     // A hit requires the full key to match exactly; a fingerprint collision is a miss. A
-    // transport failure is `distributed_error` and is NOT reported as a miss.
+    // transport failure is `distributed_error` and is NOT reported as a miss. domain_error for a
+    // full key above kMaxMemoBytes.
     [[nodiscard]] auto lookup(const ContentKey& key, std::span<const std::byte> full_key)
         -> Result<std::optional<Payload>> override;
 
     // Idempotent: publishing the same key and full key twice keeps the first value and is not an
-    // error. `domain_error` if the value exceeds `max_value_bytes`.
+    // error. `domain_error` if the value exceeds `max_value_bytes`, or with the full key
+    // kMaxMemoBytes.
     [[nodiscard]] auto publish(const ContentKey& key, std::span<const std::byte> full_key,
                                std::span<const std::byte> value) -> Result<void> override;
 
@@ -201,42 +204,35 @@ namespace {
 
 // A libpq result, always cleared. PGresult is a C allocation and every early return below would
 // otherwise leak it.
-struct PgResultClearer {
-    auto operator()(auto result) const noexcept -> void { PQclear(result); }
-};
-using PgResult = std::unique_ptr<PGresult, PgResultClearer>;
+using PgResult = std::unique_ptr<PGresult, decltype(PQclear)&>;
 
-// libpq describes every value as char, text or binary. The copy is small beside the round trip.
-[[nodiscard]] auto as_chars(std::span<const std::byte> bytes) -> std::string {
-    std::string chars(bytes.size(), '\0');
-    std::ranges::transform(bytes, chars.begin(),
-                           [](std::byte b) { return std::to_integer<char>(b); });
-    return chars;
+constexpr std::string_view kDigits = "0123456789abcdef";
+
+// As PostgreSQL writes it with encode(..., 'hex').
+[[nodiscard]] auto hex(std::span<const std::byte> bytes) -> std::string {
+    std::string out;
+    out.reserve(2 * bytes.size());
+    for (const std::byte b : bytes) {
+        out += kDigits.at(std::to_integer<std::size_t>(b >> 4));
+        out += kDigits.at(std::to_integer<std::size_t>(b & std::byte{0x0f}));
+    }
+    return out;
+}
+
+[[nodiscard]] auto unhex(std::string_view text) -> std::optional<Payload> {
+    if (text.size() % 2 != 0 || text.find_first_not_of(kDigits) != std::string_view::npos) {
+        return std::nullopt;
+    }
+    Payload out;
+    out.reserve(text.size() / 2);
+    for (; !text.empty(); text.remove_prefix(2)) {
+        out.push_back(static_cast<std::byte>(16 * kDigits.find(text.front()) + kDigits.find(text.at(1))));
+    }
+    return out;
 }
 
 [[nodiscard]] auto execute(const PgConnection& connection, const std::string& sql) -> PgResult {
-    return PgResult{PQexec(connection.get(), sql.c_str())};
-}
-
-// Runs `sql` with bound parameters. A text parameter (format 0) must view a std::string, whose
-// terminator libpq reads. PQexecParams takes an array of addresses, built here and nowhere else.
-template <std::size_t N>
-[[nodiscard]] auto execute_bound(const PgConnection& connection, const std::string& sql,
-                                 const std::array<std::string_view, N>& parameters,
-                                 const std::array<int, N>& formats, int result_format)
-    -> PgResult {
-    std::array<const char*, N> values{};
-    std::array<int, N> lengths{};
-    const std::array<Oid, N> types{};  // zero: the server infers the type
-    // An empty view may hold no address, and libpq reads a null one as SQL NULL.
-    std::ranges::transform(parameters, values.begin(), [](std::string_view parameter) {
-        return parameter.empty() ? "" : parameter.data();
-    });
-    std::ranges::transform(parameters, lengths.begin(), [](std::string_view parameter) {
-        return static_cast<int>(parameter.size());
-    });
-    return PgResult{PQexecParams(connection.get(), sql.c_str(), static_cast<int>(N), types.data(),
-                                 values.data(), lengths.data(), formats.data(), result_format)};
+    return PgResult{PQexec(connection.get(), sql.c_str()), PQclear};
 }
 
 // The bytes of one field, valid while `result` lives; nullopt outside the result, which is where
@@ -253,15 +249,6 @@ template <std::size_t N>
     }
     return std::string_view{PQgetvalue(result.get(), row, column),
                             static_cast<std::size_t>(length)};
-}
-
-// libpq takes every parameter length as a plain `int`, so a span longer than INT_MAX cannot be
-// described to it at all: the cast would truncate, and a truncation that lands negative makes
-// PQexecParams read a wrong count of bytes out of the buffer. `max_value_bytes_` bounds the
-// value, but the caller chooses that bound and may set it above INT_MAX, and the FULL KEY is
-// bounded by nothing whatsoever. So the limit is checked rather than assumed.
-[[nodiscard]] auto fits_in_param(std::span<const std::byte> bytes) noexcept -> bool {
-    return bytes.size() <= static_cast<std::size_t>(std::numeric_limits<int>::max());
 }
 
 // The two halves of a ContentKey as BIGINTs. Postgres has no unsigned 64-bit type, so each half
@@ -342,7 +329,7 @@ auto PostgresMemo::create(std::string conninfo, std::string table, std::size_t p
     memo->free_.reserve(pool_size);
 
     for ([[maybe_unused]] const auto i : std::views::iota(std::size_t{0}, pool_size)) {
-        PgConnection connection{PQconnectdb(memo->conninfo_.c_str())};
+        PgConnection connection{PQconnectdb(memo->conninfo_.c_str()), PQfinish};
         // Connections already opened are closed when `memo` goes out of scope, so a partial pool
         // never leaks.
         if (!connection || PQstatus(connection.get()) != CONNECTION_OK) {
@@ -391,13 +378,11 @@ auto PostgresMemo::name() const -> std::string_view { return "postgres_memo"; }
 auto PostgresMemo::lookup(const ContentKey& key, std::span<const std::byte> full_key)
     -> Result<std::optional<Payload>> {
     using Ret = std::optional<Payload>;
-    if (!fits_in_param(full_key)) {
+    if (full_key.size() > kMaxMemoBytes) {
         return make_error<Ret>(MathError::domain_error);
     }
+    const std::string wanted_key = hex(full_key);
     const auto lease = acquire();
-
-    const std::string hi = std::to_string(as_signed(key.hi));
-    const std::string lo = std::to_string(as_signed(key.lo));
     // Selected by FINGERPRINT, then verified here byte for byte.
     //
     // Matching the full key in the WHERE clause would also be correct -- a colliding row would
@@ -407,17 +392,17 @@ auto PostgresMemo::lookup(const ContentKey& key, std::span<const std::byte> full
     // the counter mean what the other backends make it mean. A fingerprint normally selects
     // exactly one row, so this fetches no more than the other formulation would.
     const std::string sql =
-        std::format("SELECT full_key, value FROM {} WHERE key_hi = $1 AND key_lo = $2", table_);
+        std::format("SELECT encode(full_key, 'hex'), encode(value, 'hex') FROM {} "
+                    "WHERE key_hi = '{}'::bigint AND key_lo = '{}'::bigint",
+                    table_, as_signed(key.hi), as_signed(key.lo));
 
-    const PgResult res = execute_bound<2>(lease.connection(), sql, {hi, lo}, {0, 0},
-                                          1 /* binary results */);
+    const PgResult res = execute(lease.connection(), sql);
     if (!res || PQresultStatus(res.get()) != PGRES_TUPLES_OK) {
         // A failed query is NOT a miss. Reporting it as one would let a run continue and quietly
         // recompute everything while looking healthy.
         return make_error<Ret>(MathError::distributed_error);
     }
     const int rows = PQntuples(res.get());
-    const std::string wanted_key = as_chars(full_key);
     bool saw_fingerprint = false;
     for (const int r : std::views::iota(0, rows)) {
         const auto stored_key = field(res, r, 0);
@@ -428,13 +413,12 @@ auto PostgresMemo::lookup(const ContentKey& key, std::span<const std::byte> full
         if (*stored_key != wanted_key) {
             continue;  // the fingerprint collided; this row is somebody else's
         }
-        const auto stored_value = field(res, r, 1);
+        auto stored_value = field(res, r, 1).and_then(unhex);
         if (!stored_value) {
             return make_error<Ret>(MathError::distributed_error);
         }
-        const auto bytes = std::as_bytes(std::span(*stored_value));
         hits_.fetch_add(1, std::memory_order_relaxed);
-        return Ret{Payload(bytes.begin(), bytes.end())};
+        return stored_value;
     }
     // Nothing matched. If rows existed under this fingerprint, every one of them belonged to a
     // different key -- which is the collision case, and it is still a MISS.
@@ -447,26 +431,20 @@ auto PostgresMemo::lookup(const ContentKey& key, std::span<const std::byte> full
 
 auto PostgresMemo::publish(const ContentKey& key, std::span<const std::byte> full_key,
                            std::span<const std::byte> value) -> Result<void> {
-    if (value.size() > max_value_bytes_ || !fits_in_param(value) || !fits_in_param(full_key)) {
+    if (value.size() > max_value_bytes_ || full_key.size() > kMaxMemoBytes ||
+        value.size() > kMaxMemoBytes - full_key.size()) {
         rejected_.fetch_add(1, std::memory_order_relaxed);
         return make_error<void>(MathError::domain_error);
     }
-    const auto lease = acquire();
-
-    const std::string hi = std::to_string(as_signed(key.hi));
-    const std::string lo = std::to_string(as_signed(key.lo));
     // ON CONFLICT DO NOTHING against the unique index: publishing the same result twice, which
     // two workers racing on the same task will do, keeps the first row and is not an error.
     const std::string sql = std::format(
-        "INSERT INTO {} (key_hi, key_lo, full_key, value) VALUES ($1, $2, $3, $4) "
+        "INSERT INTO {} (key_hi, key_lo, full_key, value) VALUES "
+        "('{}'::bigint, '{}'::bigint, decode('{}', 'hex'), decode('{}', 'hex')) "
         "ON CONFLICT DO NOTHING",
-        table_);
-
-    const std::string key_chars = as_chars(full_key);
-    const std::string value_chars = as_chars(value);
-    const PgResult res = execute_bound<4>(lease.connection(), sql,
-                                          {hi, lo, key_chars, value_chars},
-                                          {0, 0, 1, 1}, 0);
+        table_, as_signed(key.hi), as_signed(key.lo), hex(full_key), hex(value));
+    const auto lease = acquire();
+    const PgResult res = execute(lease.connection(), sql);
     if (!res || PQresultStatus(res.get()) != PGRES_COMMAND_OK) {
         return make_error<void>(MathError::distributed_error);
     }

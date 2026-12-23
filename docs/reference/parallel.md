@@ -5,7 +5,7 @@
 Source: `src/parallel/parallel.cppm`
 
 A thin, deterministic **fork–join** layer over Intel oneTBB (Linux/macOS) and
-Microsoft PPL (Windows), with a serial fallback below a grain-size cutoff.
+`std::for_each` with `std::execution::par` (Windows), with a serial fallback below a grain-size cutoff.
 Because NimbleCAS expressions are immutable (COW), independent subtrees can be
 transformed concurrently with no locking; these combinators express that safely.
 For the full design, see
@@ -20,12 +20,12 @@ Namespace: `nimblecas::parallel`. Depends only on `std`.
 ## Backend selection
 
 The backend is chosen at compile time by preprocessor logic in the global module
-fragment (the TBB/PPL headers are *not* visible to importers — all runtime calls
+fragment (the TBB headers are *not* visible to importers — all runtime calls
 are confined to the non-template functions `for_ranges` / `invoke2`):
 
 | Platform | Backend | Macro |
 | :--- | :--- | :--- |
-| `_WIN32` | Microsoft PPL (`<ppl.h>`) | `NIMBLECAS_PARALLEL_BACKEND_PPL` |
+| `_WIN32` | `std::for_each` with `std::execution::par` | `NIMBLECAS_PARALLEL_BACKEND_STD` |
 | Linux/macOS with `<tbb/parallel_for.h>` | Intel oneTBB | `NIMBLECAS_PARALLEL_BACKEND_TBB` |
 | otherwise | serial (identical results) | `NIMBLECAS_PARALLEL_BACKEND_SERIAL` |
 
@@ -62,7 +62,7 @@ auto invoke2(const std::function<void()>& f, const std::function<void()>& g) -> 
   subtree has at least `parallel_cost_threshold` nodes and no loop above has
   forked. Always false in builds with the MSVC debug heap.
 - **`max_concurrency()`** — worker threads available (informational; `>= 1`).
-- **`backend()`** — `"ppl"`, `"tbb"`, or `"serial"`.
+- **`backend()`** — `"std"`, `"tbb"`, or `"serial"`.
 
 ## Tree combinators
 

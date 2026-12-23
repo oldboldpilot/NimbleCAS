@@ -10,7 +10,7 @@ case of conflict.
 ## What this project is
 
 NimbleCAS is an exact **Computer Algebra System** in C++23: symbolic algebra (Cohen's
-automatic simplification), exact-rational numeric solvers, SIMD, and TBB/PPL
+automatic simplification), exact-rational numeric solvers, SIMD, and TBB
 parallelism, built as one C++23 module per concern (`import` graph, no headers for
 internal code). Start at **[docs/Index.md](docs/Index.md)** — the documentation hub
 and authoritative module catalog — before touching an unfamiliar module; it links a
@@ -39,7 +39,7 @@ and extend that boundary; don't blur it. See `docs/reference/limits.md` and
   C++23 modules throughout, `std::expected`-based error handling (Rule 32), no
   exceptions, dynamic-dispatch SIMD waterfall (AVX-512 → AVX2 → scalar) with
   `[[gnu::target(...)]]` per-function attributes rather than global `-mavx512f`, TBB on
-  Linux/macOS and PPL on Windows for parallelism, and the **internal `nimblecas.testing`
+  Linux/macOS and the parallel algorithms of the standard library on Windows for parallelism, and the **internal `nimblecas.testing`
   framework only** — do not add GTest, Catch2, or any other external test dependency.
 - **The gate:** `python scripts/policy_check.py` (ctest `policy_check`, Rule 77) fails on raw
   pointers, function pointers included, and on the other rules a script can check. The debt in

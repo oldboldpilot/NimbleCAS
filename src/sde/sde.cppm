@@ -912,7 +912,7 @@ auto simulate_terminal_jump(std::function<double(double)> a, std::function<doubl
         return make_error<std::vector<double>>(MathError::domain_error);
     }
 
-    // Ensemble over paths in parallel via the TBB/PPL fork-join layer (nimblecas.parallel).
+    // Ensemble over paths in parallel via the fork-join layer (nimblecas.parallel).
     // Partition-independence — path p is a pure function of (seed, p) — makes the parallel
     // result BIT-IDENTICAL to the serial one: transform_index is order-preserving and each
     // path writes its own slot, so the returned vector (and every moment reduced from it) is

@@ -6,7 +6,7 @@ Source: `src/taskdag/taskdag.cppm`
 
 A **deterministic, single-node** task-DAG scheduler: wavefront execution of a
 dependency graph of pure computation steps over
-[`nimblecas.parallel`](parallel.md) (TBB/PPL), with a pluggable `Executor`
+[`nimblecas.parallel`](parallel.md) (TBB, or the standard library on Windows), with a pluggable `Executor`
 seam.
 
 ```cpp

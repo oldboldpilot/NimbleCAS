@@ -21,8 +21,8 @@ export namespace nimblecas {
 
 // E B_s B_t for 0 <= s <= t; the order is not checked.
 [[nodiscard]] auto fractional_covariance(const Expr& hurst, const Expr& s, const Expr& t) -> Result<Expr>;
-// The covariance of two increments over steps of length 1 that are `lag` steps apart, to rounding also for a long lag,
-// where it is near H (2 H - 1) lag^(2 H - 2).
+// The covariance of two increments over steps of length 1 that are `lag` steps apart, to rounding also where it is small:
+// for a long lag, where it is near H (2 H - 1) lag^(2 H - 2), and for H near 0 or 1/2.
 [[nodiscard]] auto fractional_noise_covariance(double hurst, std::uint64_t lag) -> Result<double>;
 // n increments over steps of length `step`, by the circulant embedding of Davies and Harte. Their law is the exact one:
 // the only errors are rounding and those of the generator. n = 1 .. 2^20, else not_implemented; domain_error for a

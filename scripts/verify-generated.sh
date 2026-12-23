@@ -143,7 +143,7 @@ compile_cu() {
         printf '  [SKIP] %s: no nvcc that can target this GPU\n' "${label}"
         return 0
     fi
-    if ! "${NVCC}" -std=c++20 -arch="${NIMBLECAS_CUDA_ARCH:-native}" -c "${gen}" \
+    if ! "${NVCC}" -std=c++23 -arch="${NIMBLECAS_CUDA_ARCH:-native}" -c "${gen}" \
             -o /dev/null > "${WORK}/nvcc.log" 2>&1; then
         fail "${label}: did not compile"
         sed -n '1,15p' "${WORK}/nvcc.log"
@@ -163,7 +163,7 @@ compile_and_run_cu() {
         printf '  [SKIP] %s: no nvcc that can target this GPU\n' "${label}"
         return 0
     fi
-    if ! "${NVCC}" -std=c++20 -arch="${NIMBLECAS_CUDA_ARCH:-native}" \
+    if ! "${NVCC}" -std=c++23 -arch="${NIMBLECAS_CUDA_ARCH:-native}" \
             -I"$(dirname "${gen}")" "${driver}" -o "${exe}" > "${WORK}/nvcc.log" 2>&1; then
         fail "${label}: did not compile"
         sed -n '1,15p' "${WORK}/nvcc.log"
@@ -204,7 +204,7 @@ int main() {
     return outcome == nc_outcome::found ? 10 : outcome == nc_outcome::exhausted ? 11 : 12;
 }
 EOF
-    if ! "${NVCC}" -std=c++20 -arch="${NIMBLECAS_CUDA_ARCH:-native}" -I"$(dirname "${gen}")" \
+    if ! "${NVCC}" -std=c++23 -arch="${NIMBLECAS_CUDA_ARCH:-native}" -I"$(dirname "${gen}")" \
             "${WORK}/outcome.cu" -o "${exe}" > "${WORK}/nvcc.log" 2>&1; then
         fail "${label}: did not compile"
         sed -n '1,15p' "${WORK}/nvcc.log"
@@ -292,7 +292,7 @@ int main() {
     return (cudaGetDeviceCount(&n) == cudaSuccess && n > 0) ? 0 : 1;
 }
 EOF
-    if "${NVCC}" -std=c++20 -arch="${NIMBLECAS_CUDA_ARCH:-native}" "${WORK}/devprobe.cu" \
+    if "${NVCC}" -std=c++23 -arch="${NIMBLECAS_CUDA_ARCH:-native}" "${WORK}/devprobe.cu" \
             -o "${WORK}/devprobe" >/dev/null 2>&1 && "${WORK}/devprobe" >/dev/null 2>&1; then
         CUDA_RUNS="yes"
         echo "verify-generated: a CUDA device is visible; the emitted CUDA will be run"

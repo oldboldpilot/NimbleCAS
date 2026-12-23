@@ -51,8 +51,8 @@ global compiler flags:
 | ISA | Enumerator | Width | Operation |
 | :--- | :--- | :--- | :--- |
 | Scalar | `ProbeIsa::scalar` | 64-bit integer | Reference loop; 1 key comparison per iteration. |
-| AVX2 | `ProbeIsa::avx2` | 256-bit vector | `_mm256_cmpeq_epi64` comparing 4 keys concurrently; sign bits extracted to bit positions. |
-| AVX-512 | `ProbeIsa::avx512` | 512-bit vector | `_mm512_cmpeq_epu64_mask` comparing 8 keys concurrently directly into an 8-bit mask register. |
+| AVX2 | `ProbeIsa::avx2` | 256-bit vector | Compares 4 keys at a time; sign bits extracted to bit positions. |
+| AVX-512 | `ProbeIsa::avx512` | 512-bit vector | Compares 8 keys at a time; the result is an 8-bit mask. |
 
 ```cpp
 enum class ProbeIsa : std::uint8_t { scalar, avx2, avx512 };
