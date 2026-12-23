@@ -35,7 +35,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | Finance | 10 | 0 | 4 | 8 | 22 |
 | Units | 6 | 2 | 10 | 8 | 26 |
 | Visualization | 36 | 1 | 54 | 50 | 141 |
-| **All** | **1033** | **242** | **680** | **501** | **2456** |
+| **All** | **1043** | **240** | **672** | **501** | **2456** |
 
 ## Numerical analysis
 
