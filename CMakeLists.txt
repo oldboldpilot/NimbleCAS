@@ -5441,6 +5441,62 @@ target_link_libraries(convex_gauge_tests
 add_test(NAME convex_gauge_tests COMMAND convex_gauge_tests)
 nimblecas_add_fuzz(convex_gauge nimblecas_symbolic nimblecas_ratpoly nimblecas_matrix nimblecas_complex_expressions)
 
+# ---- nimblecas.reduction_formulae : reduction formulae for integrals ----
+add_library(nimblecas_reduction_formulae ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_reduction_formulae PUBLIC
+  FILE_SET CXX_MODULES FILES src/reduction_formulae/reduction_formulae.cppm)
+target_sources(nimblecas_reduction_formulae PRIVATE src/reduction_formulae/reduction_formulae.cpp)
+target_link_libraries(nimblecas_reduction_formulae
+  PUBLIC nimblecas_core nimblecas_symbolic std_module
+  PRIVATE nimblecas_bigint nimblecas_bigrational nimblecas_simplify nimblecas_expr_operators nimblecas_tensor_algebra nimblecas_complex_expressions nimblecas_symint)
+add_executable(reduction_formulae_tests tests/reduction_formulae_tests.cpp)
+target_link_libraries(reduction_formulae_tests
+  PRIVATE nimblecas_reduction_formulae nimblecas_symbolic nimblecas_diff nimblecas_evalnum nimblecas_reader nimblecas_expr_operators nimblecas_tensor_algebra nimblecas_core nimblecas_testing std_module)
+add_test(NAME reduction_formulae_tests COMMAND reduction_formulae_tests)
+nimblecas_add_fuzz(reduction_formulae nimblecas_symbolic nimblecas_diff nimblecas_evalnum nimblecas_expr_operators nimblecas_quadrature)
+
+# ---- nimblecas.parameter_integrals : integrals with a parameter, Leibniz and Feynman ----
+add_library(nimblecas_parameter_integrals ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_parameter_integrals PUBLIC
+  FILE_SET CXX_MODULES FILES src/parameter_integrals/parameter_integrals.cppm)
+target_sources(nimblecas_parameter_integrals PRIVATE src/parameter_integrals/parameter_integrals.cpp)
+target_link_libraries(nimblecas_parameter_integrals
+  PUBLIC nimblecas_core nimblecas_ratpoly nimblecas_symbolic nimblecas_quadrature std_module
+  PRIVATE nimblecas_simplify nimblecas_expand nimblecas_diff nimblecas_evalnum nimblecas_expr_operators nimblecas_tensor_algebra nimblecas_complex_expressions nimblecas_reduction_formulae)
+add_executable(parameter_integrals_tests tests/parameter_integrals_tests.cpp)
+target_link_libraries(parameter_integrals_tests
+  PRIVATE nimblecas_parameter_integrals nimblecas_ratpoly nimblecas_symbolic nimblecas_evalnum nimblecas_reader nimblecas_quadrature nimblecas_core nimblecas_testing std_module)
+add_test(NAME parameter_integrals_tests COMMAND parameter_integrals_tests)
+nimblecas_add_fuzz(parameter_integrals nimblecas_ratpoly nimblecas_symbolic nimblecas_evalnum nimblecas_expr_operators nimblecas_quadrature)
+
+# ---- nimblecas.delay_systems : systems of delay equations, variable and state-dependent delays ----
+add_library(nimblecas_delay_systems ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_delay_systems PUBLIC
+  FILE_SET CXX_MODULES FILES src/delay_systems/delay_systems.cppm)
+target_sources(nimblecas_delay_systems PRIVATE src/delay_systems/delay_systems.cpp)
+target_link_libraries(nimblecas_delay_systems
+  PUBLIC nimblecas_core  std_module
+  PRIVATE nimblecas_quadrature)
+add_executable(delay_systems_tests tests/delay_systems_tests.cpp)
+target_link_libraries(delay_systems_tests
+  PRIVATE nimblecas_delay_systems  nimblecas_core nimblecas_testing std_module)
+add_test(NAME delay_systems_tests COMMAND delay_systems_tests)
+nimblecas_add_fuzz(delay_systems nimblecas_odesolve)
+
+# ---- nimblecas.delay_stability : characteristic roots and stability of linear delay equations ----
+add_library(nimblecas_delay_stability ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_delay_stability PUBLIC
+  FILE_SET CXX_MODULES FILES src/delay_stability/delay_stability.cppm)
+target_sources(nimblecas_delay_stability PRIVATE src/delay_stability/delay_stability.cpp)
+target_link_libraries(nimblecas_delay_stability
+  PUBLIC nimblecas_core nimblecas_eigensolve std_module
+  PRIVATE nimblecas_collocation nimblecas_contour_integrals)
+add_executable(delay_stability_tests tests/delay_stability_tests.cpp)
+target_link_libraries(delay_stability_tests
+  PRIVATE nimblecas_delay_stability nimblecas_eigensolve nimblecas_core nimblecas_testing std_module)
+add_test(NAME delay_stability_tests COMMAND delay_stability_tests)
+nimblecas_add_fuzz(delay_stability nimblecas_eigensolve)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC

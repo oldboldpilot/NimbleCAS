@@ -185,6 +185,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_ratint.cpp
   src/standard_library/bind_reader.cpp
   src/standard_library/bind_recurrence.cpp
+  src/standard_library/bind_reduction_formulae.cpp
   src/standard_library/bind_region_quadrature.cpp
   src/standard_library/bind_regression.cpp
   src/standard_library/bind_resultant.cpp
@@ -442,6 +443,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_ratint
   nimblecas_reader
   nimblecas_recurrence
+  nimblecas_reduction_formulae
   nimblecas_region_quadrature
   nimblecas_regression
   nimblecas_resultant
