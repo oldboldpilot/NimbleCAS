@@ -269,6 +269,11 @@ coupled_momenta	auto coupled_momenta(const Rational& j1, const Rational& j2) -> 
 wigner_small_d	auto wigner_small_d(const Rational& j, const Rational& m_row, const Rational& m_column, double beta) -> Result<double>	d^j_{m' m}(beta) = <j m' | exp(-i beta J_y) | j m>. j up to 200; the absolute error is below 1e-11. domain_error for an angle that is not finite.
 wigner_big_d	auto wigner_big_d(const Rational& j, const Rational& m_row, const Rational& m_column, double alpha, double beta, double gamma) -> Result<std::complex<double>>	D^j_{m' m}(alpha, beta, gamma) = exp(-i m' alpha) d^j_{m' m}(beta) exp(-i m gamma).
 lande_factor	auto lande_factor(const Rational& l, const Rational& s, const Rational& j, const Rational& g_l, const Rational& g_s) -> Result<Rational>	The factor of Lande for J = L + S: orbital and spin factors g_l and g_s. domain_error for j = 0, or when l, s, j cannot couple. Exact.)text",
+R"text(appell_functions	docs/reference/appell_functions.md	Appell's hypergeometric functions F1 to F4 of two variables, with complex parameters.
+appell_f1	auto appell_f1(std::complex<double> a, std::complex<double> b, std::complex<double> b2, std::complex<double> c, std::complex<double> x, std::complex<double> y) -> Result<std::complex<double>>	sum (a)_(m+n) (b)_m (b2)_n / ((c)_(m+n) m! n!) x^m y^n
+appell_f2	auto appell_f2(std::complex<double> a, std::complex<double> b, std::complex<double> b2, std::complex<double> c, std::complex<double> c2, std::complex<double> x, std::complex<double> y) -> Result<std::complex<double>>	sum (a)_(m+n) (b)_m (b2)_n / ((c)_m (c2)_n m! n!) x^m y^n
+appell_f3	auto appell_f3(std::complex<double> a, std::complex<double> a2, std::complex<double> b, std::complex<double> b2, std::complex<double> c, std::complex<double> x, std::complex<double> y) -> Result<std::complex<double>>	sum (a)_m (a2)_n (b)_m (b2)_n / ((c)_(m+n) m! n!) x^m y^n
+appell_f4	auto appell_f4(std::complex<double> a, std::complex<double> b, std::complex<double> c, std::complex<double> c2, std::complex<double> x, std::complex<double> y) -> Result<std::complex<double>>	sum (a)_(m+n) (b)_(m+n) / ((c)_m (c2)_n m! n!) x^m y^n)text",
 R"text(arithmetic_algorithms	docs/reference/arithmetic_algorithms.md	Fast multiplication and division, radix conversion, unusual number systems, residues, Montgomery arithmetic, addition chains.
 karatsuba_multiply	auto karatsuba_multiply(const BigInt& a, const BigInt& b) -> BigInt	Karatsuba's method: O(n^1.585).
 toom_multiply	auto toom_multiply(const BigInt& a, const BigInt& b) -> BigInt	The three-way method of Toom and Cook: O(n^1.465), with values at 0, 1, -1, 2 and infinity. In measurements one of the other two was faster at every size, so fast_multiply does not use it.
@@ -306,6 +311,41 @@ windowed_chain	auto windowed_chain(std::uint64_t n, unsigned bits) -> Result<Add
 power_tree_chain	auto power_tree_chain(std::uint64_t n) -> Result<AdditionChain>	The path to n in the power tree, which grows level by level: below the node with the path a, b, ..., m come m + a, m + b, ..., 2m, those left out that are in the tree already. Shortest for most small n; the first exception is 77. overflow for n above 2^22.
 optimal_chain	auto optimal_chain(std::uint64_t n, std::size_t budget = 20000000) -> Result<AdditionChain>	A shortest chain, by iterative deepening over all chains. Exponential time: quick for n below some hundreds. not_converged after `budget` partial chains.
 power_by_chain	template <class T, class Multiply> auto power_by_chain(const T& x, std::span<const std::uint64_t> chain, Multiply multiply) -> Result<T>	x^n for the last number n of the chain, in any system with an associative product. domain_error if it is no addition chain.)text",
+R"text(arithmetic_functions	docs/reference/arithmetic_functions.md	Functions of number theory of DLMF 27 beyond those of `nimblecas.integers`.
+jordan_totient	auto jordan_totient(std::int64_t k, const BigInt& n) -> Result<BigInt>	J_k(n), the k-tuples of numbers up to n whose common divisor with n is 1 (27.2(i)); 0 <= k <= 1000, and overflow when n^k has more than about 300000 decimal digits.
+coprime_power_sum	auto coprime_power_sum(std::int64_t k, const BigInt& n) -> Result<BigInt>	phi_k(n), the sum of the k-th powers of the numbers up to n that are prime to n (27.2(i)); 0 <= k <= 100.
+ordered_factor_count	auto ordered_factor_count(std::int64_t k, const BigInt& n) -> Result<BigInt>	d_k(n), the ways to write n as a product of k factors in order (27.2(i)); 0 <= k <= 10^6.
+mangoldt_base	auto mangoldt_base(const BigInt& n) -> Result<BigInt>	p when n is a power of the prime p, otherwise 1: the exponential of Mangoldt's Lambda(n) (27.2(i)).
+PrimeFactorCount	struct PrimeFactorCount	
+prime_factor_count	auto prime_factor_count(const BigInt& n) -> Result<PrimeFactorCount>	
+squares_representation_count	auto squares_representation_count(std::int64_t k, std::int64_t n) -> Result<BigInt>	r_k(n), the k-tuples of integers of either sign with the sum of squares n (27.13(iv)); 0 <= k <= 1000 and 0 <= n <= 10000, not_implemented above.
+ramanujan_tau	auto ramanujan_tau(std::int64_t n) -> Result<BigInt>	tau(n) (27.14(vi)); not_implemented above 10^6.
+dedekind_sum	auto dedekind_sum(const BigInt& h, const BigInt& k) -> Result<BigRational>	s(h, k) (27.14(iii)), k >= 1; h and k need not be prime to each other.)text",
+R"text(askey_scheme	docs/reference/askey_scheme.md	Exact orthogonal polynomials over the rationals: the Askey scheme and the classical and shifted families.
+shifted_chebyshev_t	auto shifted_chebyshev_t(std::int64_t n) -> Result<BigRationalPoly>	T*_n(x) = T_n(2x - 1), U*_n(x) = U_n(2x - 1) and P*_n(x) = P_n(2x - 1) (18.7(i)).
+shifted_chebyshev_u	auto shifted_chebyshev_u(std::int64_t n) -> Result<BigRationalPoly>	
+shifted_legendre	auto shifted_legendre(std::int64_t n) -> Result<BigRationalPoly>	
+exact_jacobi	auto exact_jacobi(std::int64_t n, const BigRational& alpha, const BigRational& beta) -> Result<BigRationalPoly>	P_n^(alpha, beta)(x), C_n^(lambda)(x) and L_n^(alpha)(x) (18.5(iii)).
+exact_ultraspherical	auto exact_ultraspherical(std::int64_t n, const BigRational& lambda) -> Result<BigRationalPoly>	
+exact_laguerre	auto exact_laguerre(std::int64_t n, const BigRational& alpha) -> Result<BigRationalPoly>	
+hahn_polynomial	auto hahn_polynomial(std::int64_t n, const BigRational& alpha, const BigRational& beta, std::int64_t N) -> Result<BigRationalPoly>	Q_n(x; alpha, beta, N), 0 <= n <= N (18.20.5).
+krawtchouk_polynomial	auto krawtchouk_polynomial(std::int64_t n, const BigRational& p, std::int64_t N) -> Result<BigRationalPoly>	K_n(x; p, N), 0 <= n <= N (18.20.6).
+meixner_polynomial	auto meixner_polynomial(std::int64_t n, const BigRational& beta, const BigRational& c) -> Result<BigRationalPoly>	M_n(x; beta, c) (18.20.7) and C_n(x; a) (18.20.8).
+charlier_polynomial	auto charlier_polynomial(std::int64_t n, const BigRational& a) -> Result<BigRationalPoly>	
+RationalComplex	struct RationalComplex	
+continuous_hahn_polynomial	auto continuous_hahn_polynomial(std::int64_t n, const RationalComplex& a, const RationalComplex& b) -> Result<BigRationalPoly>	p_n(x; a, b, conj(a), conj(b)) (18.20.9), which has real coefficients.
+meixner_pollaczek_polynomial	auto meixner_pollaczek_polynomial(std::int64_t n, const BigRational& lambda, const BigRational& t) -> Result<BigRationalPoly>	P_n^(lambda)(x; phi) with t = tan(phi / 2), so that cos(phi) and sin(phi) are rational (18.20.10).
+wilson_polynomial	auto wilson_polynomial(std::int64_t n, const BigRational& a, const BigRational& b, const BigRational& c, const BigRational& d) -> Result<BigRationalPoly>	W_n(y; a, b, c, d) and S_n(y; a, b, c) in y = x^2 (18.26.1, 18.26.2). They are symmetric in the parameters.
+continuous_dual_hahn_polynomial	auto continuous_dual_hahn_polynomial(std::int64_t n, const BigRational& a, const BigRational& b, const BigRational& c) -> Result<BigRationalPoly>	
+racah_polynomial	auto racah_polynomial(std::int64_t n, const BigRational& alpha, const BigRational& beta, const BigRational& gamma, const BigRational& delta) -> Result<BigRationalPoly>	R_n(y (y + gamma + delta + 1); alpha, beta, gamma, delta) (18.26.3) and R_n(y (y + gamma + delta + 1); gamma, delta, N) (18.26.4), as polynomials in the first argument. 0 <= n <= N.
+dual_hahn_polynomial	auto dual_hahn_polynomial(std::int64_t n, const BigRational& gamma, const BigRational& delta, std::int64_t N) -> Result<BigRationalPoly>	
+bessel_polynomial	auto bessel_polynomial(std::int64_t n, const BigRational& a) -> Result<BigRationalPoly>	y_n(x; a) = 2F0(-n, n + a - 1; ; -x / 2) (18.34.1).
+pollaczek_polynomial	auto pollaczek_polynomial(std::int64_t n, const BigRational& lambda, const BigRational& a, const BigRational& b, const BigRational& c) -> Result<BigRationalPoly>	P_n^(lambda)(x; a, b, c) (18.35.2): the coefficients of the recurrence have n + c for n.
+associated_jacobi	auto associated_jacobi(std::int64_t n, const BigRational& alpha, const BigRational& beta, const BigRational& c) -> Result<BigRationalPoly>	The associated polynomials of 18.30: the recurrence of the family with n + c for n, started with 0 for the order -1 and 1 for the order 0. Associated Legendre polynomials are the case alpha = beta = 0.
+associated_laguerre	auto associated_laguerre(std::int64_t n, const BigRational& alpha, const BigRational& c) -> Result<BigRationalPoly>	
+associated_hermite	auto associated_hermite(std::int64_t n, const BigRational& c) -> Result<BigRationalPoly>	
+disk_polynomial	auto disk_polynomial(std::int64_t m, std::int64_t n, const BigRational& alpha) -> Result<std::vector<BigRational>>	R_(m,n)^(alpha)(z) (18.37.1) is the sum of c_j z^(m - j) conj(z)^(n - j); the result has c_0, .., c_min(m, n).
+triangle_polynomial	auto triangle_polynomial(std::int64_t m, std::int64_t n, const BigRational& alpha, const BigRational& beta, const BigRational& gamma) -> Result<std::vector<BigRationalPoly>>	P_(m,n)^(alpha, beta, gamma)(x, y), 0 <= n <= m (18.37.7) is the sum of p_k(x) y^k; the result has p_0, .., p_n.)text",
 R"text(association_rules	docs/reference/association_rules.md	Frequent, closed and maximal item sets, and rules with confidence and lift.
 ItemSet	struct ItemSet	
 frequent_sets	auto frequent_sets(std::span<const Items> baskets, std::uint64_t least) -> Result<std::vector<ItemSet>>	All sets of one item or more that are in at least `least` baskets, small sets first and those of one size in the order of their items. domain_error for `least` 0; overflow above 2^20 baskets or 2^24 items in all of them, or if there are more than 2^18 such sets.
@@ -539,6 +579,19 @@ beta_credible_interval	auto beta_credible_interval(const BetaDistribution& d, do
 gamma_credible_interval	auto gamma_credible_interval(const GammaDistribution& d, double level) -> Result<CredibleInterval>	
 normal_credible_interval	auto normal_credible_interval(const NormalDistribution& d, double level) -> Result<CredibleInterval>	
 student_credible_interval	auto student_credible_interval(const StudentDistribution& d, double level) -> Result<CredibleInterval>	)text",
+R"text(bernoulli_polynomials	docs/reference/bernoulli_polynomials.md	Exact polynomials and numbers of Bernoulli and Euler, the generalized ones included.
+bernoulli_polynomial	auto bernoulli_polynomial(std::int64_t n) -> Result<BigRationalPoly>	B_n(x) and E_n(x) (24.2(i), (ii)). B_n = B_n(0), with B_1 = -1/2.
+euler_polynomial	auto euler_polynomial(std::int64_t n) -> Result<BigRationalPoly>	
+exact_bernoulli_number	auto exact_bernoulli_number(std::int64_t n) -> Result<BigRational>	
+generalized_bernoulli_polynomial	auto generalized_bernoulli_polynomial(std::int64_t n, std::int64_t l) -> Result<BigRationalPoly>	B_n^(l)(x) and E_n^(l)(x) for whole l of either sign, from (t / (e^t - 1))^l e^(xt) and (2 / (e^t + 1))^l e^(xt) (24.16(i)).
+generalized_euler_polynomial	auto generalized_euler_polynomial(std::int64_t n, std::int64_t l) -> Result<BigRationalPoly>	
+periodic_bernoulli	auto periodic_bernoulli(std::int64_t n, const BigRational& x) -> Result<BigRational>	The functions with B~_n(x) = B_n(x) for 0 <= x < 1 and the period 1, and E~_n(x) = E_n(x) for 0 <= x < 1 with E~_n(x + 1) = -E~_n(x) (24.2(iii)).
+periodic_euler	auto periodic_euler(std::int64_t n, const BigRational& x) -> Result<BigRational>	
+genocchi_number	auto genocchi_number(std::int64_t n) -> Result<BigInt>	G_n = 2 (1 - 2^n) B_n (24.15(i)) and T_n with tan t = sum T_n t^n / n! (24.15(ii)).
+tangent_number	auto tangent_number(std::int64_t n) -> Result<BigInt>	
+power_sum_polynomial	auto power_sum_polynomial(std::int64_t n) -> Result<BigRationalPoly>	The polynomial S with S(m) = 1^n + 2^n + .. + m^n (24.4(iii)).
+CyclotomicRational	struct CyclotomicRational	B_(n,chi) = f^(n-1) sum over a = 1 .. f of chi(a) B_n(a / f) for a character modulo f (24.16(ii)), as numerator / denominator with the denominator positive and as small as possible. A character that is not primitive is not replaced by its primitive one: chi(a) = 0 for every a that is not prime to f.
+character_bernoulli_number	auto character_bernoulli_number(std::int64_t n, const diophantine::DirichletCharacter& chi) -> Result<CyclotomicRational>	)text",
 R"text(bessel_complex_order	docs/reference/bessel_complex_order.md	Bessel functions of complex order and argument, i_n^(2), Kelvin's functions of order nu (DLMF 10).
 bessel_j_of_order	auto bessel_j_of_order(std::complex<double> nu, std::complex<double> z) -> Result<std::complex<double>>	
 bessel_y_of_order	auto bessel_y_of_order(std::complex<double> nu, std::complex<double> z) -> Result<std::complex<double>>	
@@ -2023,6 +2076,12 @@ geodesic_curvature	auto geodesic_curvature(const ParametricSurface& s, const Sur
 surface_of_revolution	auto surface_of_revolution(const Expr& radius, const Expr& height, std::string profile_parameter, std::string angle_parameter) -> Result<ParametricSurface>	(radius(u) cos v, radius(u) sin v, height(u)). domain_error when the names coincide or the profile depends on the angle.
 SurfacePoint	struct SurfacePoint	
 surface_at	auto surface_at(const ParametricSurface& s, double u, double v, const Bindings& parameters =	domain_error outside the domain or where r_u x r_v cannot be told from 0 within rounding.)text",
+R"text(diffraction_integrals	docs/reference/diffraction_integrals.md	Integrals with coalescing saddles: the canonical integrals of the cuspoid catastrophes and their relatives.
+cuspoid_integral	auto cuspoid_integral(std::span<const double> x) -> Result<std::complex<double>>	Psi_K(x) = int_-inf^inf exp(i (t^(K+2) + x_K t^K + .. + x_1 t)) dt (36.2.4), where K is the size of x.
+cuspoid_integral	auto cuspoid_integral(std::span<const double> x, double k) -> Result<std::complex<double>>	Psi_K(x; k) = sqrt(k) int exp(i k Phi_K(t; x)) dt (36.2.10).
+pearcey_integral	auto pearcey_integral(double x, double y) -> Result<std::complex<double>>	P(x, y) = Psi_2(y, x) = int exp(i (t^4 + x t^2 + y t)) dt (36.2.14).
+umbilic_integral	auto umbilic_integral(Umbilic kind, double x, double y, double z) -> Result<std::complex<double>>	Psi^(E) and Psi^(H) (36.2.5): the double integral of exp(i Phi) with Phi^(E) = s^3 - 3 s t^2 + z (s^2 + t^2) + y t + x s and Phi^(H) = s^3 + t^3 + z s t + y t + x s.
+umbilic_integral	auto umbilic_integral(Umbilic kind, double x, double y, double z, double k) -> Result<std::complex<double>>	k int int exp(i k Phi) ds dt (36.2.11).)text",
 R"text(diophantine	docs/reference/diophantine.md	Hermite form, linear systems, Pell and binary quadratic equations, sums of squares, coins, Dirichlet characters and Gauss sums, LLL.
 HermiteForm	struct HermiteForm	H = U A with U unimodular and H the row Hermite normal form: echelon, pivots positive, the entries above a pivot in [0, pivot), zero rows last. The form is unique.
 hermite_normal_form	auto hermite_normal_form(const IntegerMatrix& a) -> Result<HermiteForm>	
@@ -4609,6 +4668,18 @@ Matrix::solve	auto solve(const Matrix& b) const -> Result<Matrix>	Solve A x = b 
 Matrix::inverse	auto inverse() const -> Result<Matrix>	The multiplicative inverse (A A^{-1} = I). Requires a square, nonsingular matrix; a singular or non-square matrix yields domain_error.
 Matrix::rank	auto rank() const -> std::int64_t	The rank (number of linearly independent rows), exact for every matrix: row reduction over Q and, when an intermediate entry would overflow int64, reduction modulo enough primes that no non-zero minor can vanish modulo all of them.
 Matrix::to_string	auto to_string() const -> std::string	)text",
+R"text(matrix_argument_functions	docs/reference/matrix_argument_functions.md	Functions of a real symmetric matrix: multivariate gamma and beta, zonal polynomials, hypergeometric functions.
+multivariate_gamma	auto multivariate_gamma(int m, std::complex<double> a) -> Result<std::complex<double>>	Gamma_m(a) (35.3.4), its form with m parameters s_1, .., s_m (35.3.5), and B_m(a, b) (35.3.7). domain_error at the poles and for m < 1; not_implemented for m > 1000.
+multivariate_gamma	auto multivariate_gamma(std::span<const std::complex<double>> s) -> Result<std::complex<double>>	
+multivariate_beta	auto multivariate_beta(int m, std::complex<double> a, std::complex<double> b) -> Result<std::complex<double>>	
+partitional_shifted_factorial	auto partitional_shifted_factorial(std::complex<double> a, std::span<const int> kappa) -> Result<std::complex<double>>	[a]_kappa = prod_j (a - (j - 1) / 2)_(k_j) (35.4.1). domain_error unless k_1 >= k_2 >= .. >= 0.
+zonal_polynomial	auto zonal_polynomial(std::span<const int> kappa, std::span<const double> eigenvalues) -> Result<double>	Z_kappa(T) with sum_(|kappa| = k) Z_kappa(T) = (tr T)^k (35.4.6); 0 when kappa has more than m parts. domain_error unless k_1 >= k_2 >= .. >= 0; not_implemented for |kappa| > 400, and before for many parts.
+matrix_hypergeometric	auto matrix_hypergeometric(std::span<const double> a, std::span<const double> b, std::span<const double> eigenvalues) -> Result<double>	pFq(a; b; T) (35.8.1). domain_error for p > q + 1, for p = q + 1 unless all |t_j| < 1 (for 2F1 it is enough that all t_j < 1), and when b_i - (j - 1) / 2 is 0, -1, .. for some j <= m.
+matrix_bessel_a	auto matrix_bessel_a(double nu, std::span<const double> eigenvalues) -> Result<double>	A_nu(T) (35.5.2). domain_error where the series has poles: nu + (m + 1 - j) / 2 + 1/2 = 0, -1, .. for some j <= m.
+matrix_bessel_b	auto matrix_bessel_b(double nu, std::span<const double> eigenvalues) -> Result<double>	B_nu(T) (35.5.3) for T > 0.
+matrix_tricomi_psi	auto matrix_tricomi_psi(double a, double b, std::span<const double> eigenvalues) -> Result<double>	Psi(a; b; T) (35.6.2) for T > 0 and a > (m - 1) / 2.
+matrix_laguerre	auto matrix_laguerre(double nu, double gamma, std::span<const double> eigenvalues) -> Result<double>	L_nu^(gamma)(T) (35.6.3), and P_nu^(gamma,delta)(T) (35.7.2) for t_j < 1. domain_error at the poles of the factor in front.
+matrix_jacobi	auto matrix_jacobi(double nu, double gamma, double delta, std::span<const double> eigenvalues) -> Result<double>	)text",
 R"text(matrix_functions	docs/reference/matrix_functions.md	Exact exp(tA) and f(A) over Q in closed form; numerical exponential, logarithm, roots, sign, trigonometric and phi functions, Frechet derivative, Magnus and Baker-Campbell-Hausdorff series.
 SpectralComponent	struct SpectralComponent	The part of A on one primary component of its spectrum. With P the projector, A P = S + N where S is semisimple and N nilpotent, both polynomials in A. linear eigenvalue alpha: S = alpha P; `rotation` is zero. quadratic eigenvalues alpha +- sqrt(beta), beta not a rational square (beta < 0: a complex pair alpha +- i sqrt(-beta)): `rotation` J = S - alpha P, with J J = beta P.
 spectral_decomposition	auto spectral_decomposition(const Matrix& a) -> Result<std::vector<SpectralComponent>>	The components of a square rational matrix. The projectors sum to the identity.
@@ -4749,6 +4820,8 @@ KeplerAlgebra	struct KeplerAlgebra	The exact bracket relations of the Kepler pro
 kepler_algebra	auto kepler_algebra(const KeplerSystem& k) -> Result<KeplerAlgebra>	
 kepler_symmetry	auto kepler_symmetry(int energy_sign) -> KeplerSymmetry	The symmetry algebra on the shell H = E, from the sign of E (−1, 0, +1): so(4), e(3), so(3,1).
 to_string	auto to_string(KeplerSymmetry s) -> std::string_view	)text",
+R"text(meijer_g	docs/reference/meijer_g.md	Meijer's G-function for complex parameters and argument.
+meijer_g	auto meijer_g(int m, int n, std::span<const std::complex<double>> a, std::span<const std::complex<double>> b, std::complex<double> z) -> Result<std::complex<double>>	G^(m,n)_(p,q)(z; a; b) where p and q are the sizes of a and b, with the powers z^b of -pi < ph z <= pi. domain_error for an argument that is not finite, for z = 0, for m or n outside of 0 <= m <= q and 0 <= n <= p, and when a_k - b_j is a positive integer for some k <= n and j <= m, where the two groups of poles meet.)text",
 R"text(memo_dist	docs/reference/memo_dist.md	Content-addressed memoization for distributed execution ("distributed hash-consing"): a process-stable 128-bit `ContentKey` over canonical task bytes (deliberately NOT `std::hash`), the `DistributedMemo` interface, a sharded bounded `InProcessMemo`, and a durable append-only `FileMemo` that survives the process. Every hit is confirmed by a full-key byte comparison, so a fingerprint collision costs a lost entry and never a wrong answer.
 ContentKey	struct ContentKey	128-bit content fingerprint computed strictly from canonical byte representations. Stable across processes, architectures, and standard library implementations.
 content_key	auto content_key(std::span<const std::byte> bytes) noexcept -> ContentKey	Computes a deterministic 128-bit ContentKey over an arbitrary byte sequence: two 64-bit FNV-1a lanes with distinct offset bases, the second folding each byte XORed with 0xA5 so the lanes consume different streams. This is a FINGERPRINT, not a collision-resistant hash, and nothing here claims otherwise: two FNV-1a lanes sharing one prime are not an independent 128-bit function, and FNV is not cryptographic. It is chosen for what this module actually needs — determinism across processes, architectures, and standard libraries, at one multiply per byte. Correctness never rests on it; every hit is confirmed by a full-key byte comparison (see the exactness rule in lookup).
@@ -5498,6 +5571,30 @@ transform_index	template <typename Fn> auto transform_index(std::size_t n, Fn fn
 transform	template <typename T, typename Fn> auto transform(std::span<const T> in, Fn fn, std::size_t grain = default_grain) -> std::vector<std::invoke_result_t<Fn&, const T&>>	Order-preserving parallel map over a range: result[i] = fn(in[i]).
 forks_subtree	auto forks_subtree(std::size_t node_count) noexcept -> bool	Whether a recursion should fork the children of a subtree of this many nodes: it is large enough, and no loop above has forked yet. Loops that nest at every level of a tree are never faster than the outermost one alone, and on deep trees many times slower than the serial walk. False in builds with the MSVC debug heap, which serves one thread at a time: there a forked walk, which allocates in every step, takes about five times as long as a serial one.
 transform_index_if	template <typename Fn> auto transform_index_if(bool parallel, std::size_t n, Fn fn) -> std::vector<std::invoke_result_t<Fn&, std::size_t>>	Cost-gated order-preserving map: when `parallel` is true, each index becomes an independent task (grain 1; the backend auto-chunks); when false, it runs serially. Deterministic either way.)text",
+R"text(parametric_bvp	docs/reference/parametric_bvp.md	Boundary value problems with unknown parameters, eigenvalues and conditions at inner points.
+ParametricBvp	struct ParametricBvp	
+ParametricBvpSolution	class ParametricBvpSolution	
+ParametricBvpSolution::parameters	auto parameters() const -> std::span<const double>	
+ParametricBvpSolution::parameter_errors	auto parameter_errors() const -> std::span<const double>	How much each parameter, and any element of y at a mesh point, changed when the tolerance was made 16 times smaller. The solution is the one with the smaller tolerance, so these are cautious estimates of its errors.
+ParametricBvpSolution::error	auto error() const -> double	
+ParametricBvpSolution::at	auto at(double t) const -> Result<std::vector<double>>	y at t; domain_error outside the interval. y is continuous at the inner points.
+solve_parametric_bvp	auto solve_parametric_bvp(const ParametricBvp& problem, const BvpOptions& options) -> Result<ParametricBvpSolution>	By collocation (solve_bvp_collocation). A solution depends on the guess: an eigenvalue problem has one for every eigenvalue, and needs a condition that fixes the size of y. domain_error for points that do not ascend, numbers that are not finite and an empty system; not_converged as there, and where the two tolerances give solutions that differ by more than 1000 * tolerance * (1 + largest |y| or |parameter|).)text",
+R"text(partition_functions	docs/reference/partition_functions.md	Exact counts of combinatorial analysis: restricted partitions, plane partitions and more.
+restricted_partitions	auto restricted_partitions(PartitionRule rule, std::int64_t n) -> Result<BigInt>	
+partitions_at_most	auto partitions_at_most(std::int64_t k, std::int64_t n) -> Result<BigInt>	p_k(n): partitions into at most k parts, or into parts not above k (26.9(i)).
+partitions_in_box	auto partitions_in_box(std::int64_t k, std::int64_t m, std::int64_t n) -> Result<BigInt>	p_k(<= m, n): at most k parts, each not above m (26.9(i)).
+composition_count	auto composition_count(std::int64_t n) -> Result<BigInt>	Compositions of n into exactly k parts, c_k(n) (26.11), and all of them, c(n).
+composition_count	auto composition_count(std::int64_t n, std::int64_t k) -> Result<BigInt>	
+plane_partitions	auto plane_partitions(std::int64_t n) -> Result<BigInt>	pp(n) (26.12(ii)).
+boxed_plane_partitions	auto boxed_plane_partitions(std::int64_t r, std::int64_t s, std::int64_t t) -> Result<BigInt>	Plane partitions (26.12(i)): all inside of the box r x s x t; the symmetric ones inside of r x r x t; the cyclically symmetric and the totally symmetric ones inside of r x r x r; and the descending ones with no part above r.
+symmetric_plane_partitions	auto symmetric_plane_partitions(std::int64_t r, std::int64_t t) -> Result<BigInt>	
+cyclic_plane_partitions	auto cyclic_plane_partitions(std::int64_t r) -> Result<BigInt>	
+totally_symmetric_plane_partitions	auto totally_symmetric_plane_partitions(std::int64_t r) -> Result<BigInt>	
+descending_plane_partitions	auto descending_plane_partitions(std::int64_t r) -> Result<BigInt>	
+delannoy_number	auto delannoy_number(std::int64_t m, std::int64_t n) -> Result<BigInt>	Lattice paths (26.6(i)): D(m, n) of Delannoy, M(n) of Motzkin, N(n, k) of Narayana and r(n) of Schroeder.
+motzkin_number	auto motzkin_number(std::int64_t n) -> Result<BigInt>	
+narayana_number	auto narayana_number(std::int64_t n, std::int64_t k) -> Result<BigInt>	
+schroeder_number	auto schroeder_number(std::int64_t n) -> Result<BigInt>	)text",
 R"text(pde	docs/reference/pde.md	Linear (Cauchy–Kovalevskaya) + nonlinear (Adomian time-series) evolution PDEs + an exact 1-D Poisson/Dirichlet BVP.
 solve_evolution_pde	auto solve_evolution_pde(const SpatialOperator& l, const RationalPoly& phi, std::size_t order) -> Result<std::vector<RationalPoly>>	Solve u_t = L[u], u(x,0) = phi, returning the time-series coefficients c_0..c_order, where c_n(x) is the coefficient of t^n. c_0 = phi and c_n = L[c_{n-1}] * (1/n), so the returned vector holds order+1 RationalPolys and equals L^n[phi]/n! term by term without forming any factorial. For polynomial phi under a polynomial-preserving L the trailing c_n are the zero polynomial (the series terminates). order == 0 or an empty operator is a domain_error; any error raised by L is propagated.
 evaluate	auto evaluate(const std::vector<RationalPoly>& coeffs, const Rational& x, const Rational& t) -> Result<Rational>	Evaluate the truncated solution sum_n c_n(x) t^n exactly at the rational point (x, t), using Horner in t and exact polynomial evaluation of each c_n at x. The coefficient list must be non-empty (else domain_error); Rational overflow is propagated.
@@ -5840,6 +5937,28 @@ sum_of_angles	auto sum_of_angles(const PlaneAngle& a, const PlaneAngle& b) -> Pl
 angle_over_pi	auto angle_over_pi(const PlaneAngle& angle) -> Result<std::optional<BigRational>>	The angle divided by pi, in [0, 2), if that is rational: then it is a multiple of 1/12. Nothing is a proof that it is not rational. domain_error unless cosine^2 + sine^2 = 1.
 arccos_over_pi	auto arccos_over_pi(const RootSum& cosine) -> Result<std::optional<BigRational>>	arccos(c) / pi in [0, 1] if that is rational: a multiple of 1/12 or of 1/5, for no other angle has a cosine that is a sum of square roots. domain_error outside [-1, 1].
 angle_in_radians	auto angle_in_radians(const PlaneAngle& angle) -> Result<double>	From 0 to 2 pi, with an error of a few units in the last place. domain_error as before.)text",
+R"text(plane_maps	docs/reference/plane_maps.md	Exact maps of the plane: motions, similarities, affine and projective maps.
+PlaneMap	struct PlaneMap	(x, y) goes to (X / W, Y / W), where (X, Y, W) is the matrix, by rows, times (x, y, 1). The map is affine if the last row is (0, 0, w). Multiples are the same map (same_plane_map).
+plane_translation	auto plane_translation(const PlanePoint& step) -> PlaneMap	
+plane_rotation	auto plane_rotation(const PlanePoint& centre, const PlaneAngle& angle) -> PlaneMap	In the positive sense.
+plane_stretch	auto plane_stretch(const PlaneLine& axis, const RootSum& factor) -> Result<PlaneMap>	Moves each point to its distance from the line times the factor, on the same perpendicular: -1 is the mirror. domain_error for the factor 0 and for a line without a direction.
+plane_shear	auto plane_shear(const PlaneLine& axis, const RootSum& factor) -> Result<PlaneMap>	Moves each point along the line by its distance from it times the factor: the points where a x + b y + c > 0 in the direction (b, -a). domain_error for a line without a direction.
+plane_scaling	auto plane_scaling(const PlanePoint& centre, const RootSum& factor) -> Result<PlaneMap>	centre + factor (p - centre); domain_error for the factor 0.
+affine_plane_map	auto affine_plane_map(const std::array<PlanePoint, 3>& from, const std::array<PlanePoint, 3>& to) -> Result<PlaneMap>	The affine map with from[i] to to[i]; domain_error for three points on a line, here or there.
+projective_plane_map	auto projective_plane_map(const std::array<PlanePoint, 4>& from, const std::array<PlanePoint, 4>& to) -> Result<PlaneMap>	The projective map; domain_error where three of four points are on a line.
+plane_map_after	auto plane_map_after(const PlaneMap& f, const PlaneMap& g) -> Result<PlaneMap>	First g, then f.
+inverse_plane_map	auto inverse_plane_map(const PlaneMap& f) -> Result<PlaneMap>	
+same_plane_map	auto same_plane_map(const PlaneMap& f, const PlaneMap& g) -> Result<bool>	
+map_point	auto map_point(const PlaneMap& f, const PlanePoint& p) -> Result<PlanePoint>	domain_error for a point that goes to infinity.
+map_line	auto map_line(const PlaneMap& f, const PlaneLine& l) -> Result<PlaneLine>	domain_error for the line that goes to infinity.
+map_conic	auto map_conic(const PlaneMap& f, const PlaneConic& k) -> Result<PlaneConic>	domain_error if the quadratic part of the image is 0.
+plane_map_kind	auto plane_map_kind(const PlaneMap& f) -> Result<PlaneMapKind>	The first kind in this order that it is.
+area_factor	auto area_factor(const PlaneMap& f) -> Result<RootSum>	Areas grow by this factor, below 0 if the sense is turned; domain_error for a map that is not affine.
+PlaneMotion	struct PlaneMotion	
+plane_motion	auto plane_motion(const PlaneMap& f) -> Result<PlaneMotion>	domain_error for a map that changes distances.
+affine_fixed_point	auto affine_fixed_point(const PlaneMap& f) -> Result<PlanePoint>	The only point that an affine map leaves where it is; domain_error if there is none, or more.
+plane_cross_ratio	auto plane_cross_ratio(const PlanePoint& a, const PlanePoint& b, const PlanePoint& c, const PlanePoint& d) -> Result<RootSum>	(c - a)(d - b) / ((c - b)(d - a)) on their common line: projective maps leave it as it is. domain_error for points not on a line, for a = b, and where the divisor is 0.
+harmonic_point	auto harmonic_point(const PlanePoint& a, const PlanePoint& b, const PlanePoint& c) -> Result<PlanePoint>	The point d with the cross ratio -1: domain_error for c in the middle of a and b, where it is at infinity, and as above.)text",
 R"text(planning	docs/reference/planning.md	Classical SAS+ planning: delete-relaxation heuristics (`h_max` admissible, `h_add` sum, `h_ff` relaxed plan with preferred operators), optimal A* search, and satisficing greedy search with mandatory plan validation.
 FactPair	struct FactPair	One variable's assignment: variable index and the value it takes.
 Operator	struct Operator	One operator (an "action"). `cost` must be non-negative; unit costs are the common case and give plan length as the plan cost.
@@ -6489,6 +6608,26 @@ gauss_legendre	auto gauss_legendre(std::size_t n) -> Result<GaussRule>	Each retu
 gauss_jacobi	auto gauss_jacobi(std::size_t n, double alpha, double beta) -> Result<GaussRule>	(1 - x)^alpha (1 + x)^beta on [-1, 1], -1 < alpha, beta <= 50.
 gauss_laguerre	auto gauss_laguerre(std::size_t n, double alpha = 0.0) -> Result<GaussRule>	x^alpha exp(-x) on [0, inf), -1 < alpha <= 50.
 gauss_hermite	auto gauss_hermite(std::size_t n) -> Result<GaussRule>	)text",
+R"text(quadrics	docs/reference/quadrics.md	Exact quadrics of space: kinds, centres, axes, sections, polar planes, lines on them.
+SpaceQuadric	struct SpaceQuadric	The points with xx x^2 + yy y^2 + zz z^2 + xy x y + xz x z + yz y z + x x + y y + z z + one = 0.
+quadric_through	auto quadric_through(const std::array<SpacePoint, 9>& points) -> Result<SpaceQuadric>	domain_error unless exactly one quadric goes through them.
+quadric_of_sphere	auto quadric_of_sphere(const SpaceSphere& s) -> SpaceQuadric	
+quadric_of_planes	auto quadric_of_planes(const SpacePlane& e, const SpacePlane& f) -> SpaceQuadric	The product of the two equations.
+round_cylinder	auto round_cylinder(const SpaceLine& axis, const RootSum& squared_radius) -> Result<SpaceQuadric>	The points at the distance of this square from the axis; domain_error for a line without a direction and for a square below 0.
+round_cone	auto round_cone(const SpaceLine& axis, const RootSum& squared_cosine) -> Result<SpaceQuadric>	The lines through the origin of the axis at an angle to it with this square of the cosine, above 0 and below 1; domain_error for another one.
+quadric_value	auto quadric_value(const SpaceQuadric& q, const SpacePoint& p) -> RootSum	The left side of the equation at a point.
+quadric_kind	auto quadric_kind(const SpaceQuadric& q) -> Result<QuadricKind>	
+quadric_centre	auto quadric_centre(const SpaceQuadric& q) -> Result<SpacePoint>	Of an ellipsoid, sphere, hyperboloid, cone or point; domain_error for another one, which has no centre or more than one, and for no_real_point.
+QuadricAxis	struct QuadricAxis	
+quadric_axes	auto quadric_axes(const SpaceQuadric& q) -> Result<std::array<QuadricAxis, 3>>	Three at right angles to each other, the greatest square first. domain_error for a quadric that is not an ellipsoid, sphere or hyperboloid. They come from the eigenvalues of the quadratic part, roots of a cubic: not_implemented if none is rational, or a coefficient of the quadratic part is not.
+ellipsoid_volume_over_pi	auto ellipsoid_volume_over_pi(const SpaceQuadric& q) -> Result<RootSum>	Divided by pi; domain_error for a quadric that is not an ellipsoid or sphere.
+map_quadric	auto map_quadric(const SpaceMap& f, const SpaceQuadric& q) -> Result<SpaceQuadric>	The quadric with the images of the points. domain_error for a map without an inverse.
+line_meets_quadric	auto line_meets_quadric(const SpaceLine& l, const SpaceQuadric& q) -> Result<std::vector<SpacePoint>>	Up to two points, in the order in which one meets them along the direction of the line. domain_error for a line without a direction and for one that is part of the quadric.
+quadric_polar_plane	auto quadric_polar_plane(const SpaceQuadric& q, const SpacePoint& p) -> Result<SpacePlane>	The tangent plane for a point of the quadric. domain_error for a centre, which has none.
+quadric_pole	auto quadric_pole(const SpaceQuadric& q, const SpacePlane& e) -> Result<SpacePoint>	domain_error for a quadric that is a cone, a cylinder, planes, a line or a point, and for a plane through the centre or, for a paraboloid, along its axis.
+QuadricSection	struct QuadricSection	The conic in the plane with the points origin + s u + t v, for u and v of the same length and at right angles, in the coordinates s and t: similar to the one in space. If the quadratic part of its equation is 0, it is a line, nothing, or the whole plane. domain_error for a plane without a normal.
+quadric_section	auto quadric_section(const SpaceQuadric& q, const SpacePlane& e) -> Result<QuadricSection>	
+lines_on_quadric	auto lines_on_quadric(const SpaceQuadric& q, const SpacePoint& p) -> Result<std::vector<SpaceLine>>	The lines through a point of the quadric that are part of it, none to two. domain_error for a point that is not on it, or where there is no tangent plane, or if the whole tangent plane is part of it.)text",
 R"text(quantum	docs/reference/quantum.md	Exact non-commutative operator algebra (ROADMAP §7.15): operators, commutators/Jacobi, Dirac bra/ket, dagger adjoint, `normal_form` canonicalizer.
 Op	class Op	Op — a copy-on-write handle to an immutable operator-algebra expression. Value semantics with O(1) copies (Rule 22): the payload is logically immutable and shared through CowPtr, so an Op is cheap to pass around and safe to read across threads.
 Op::symbol	static auto symbol(std::string name) -> Op	A named non-commutative operator symbol A (not self-adjoint, not the dagger form).
@@ -6849,6 +6988,15 @@ all_roots_rational	auto all_roots_rational(std::span<const Rational> coeffs) -> 
 closed_form	auto closed_form(std::span<const Rational> coeffs, std::span<const Rational> initial) -> Result<Expr>	The explicit closed-form solution a(n) of the order-k recurrence a_n = c_0 a_{n-1} + ... + c_{k-1} a_{n-k} with the given initial conditions a_0, ..., a_{k-1} (initial[i] = a_i), returned as a symbolic Expr in the symbol "n". When the characteristic polynomial splits over Q (all_roots_rational), each distinct rational root r_i of multiplicity m_i contributes a term (c_{i,0} + c_{i,1} n + ... + c_{i,m_i-1} n^{m_i-1}) r_i^n; the k constants c_{i,j} are determined EXACTLY by solving the confluent-Vandermonde linear system whose row n (n = 0..k-1) enforces a(n) = a_n. The returned Expr is a(n) = sum over roots of those terms. `coeffs` is the recurrence coefficient list {c_0, ..., c_{k-1}} (low-order first, as in characteristic_polynomial) and `initial` must hold EXACTLY k = coeffs.size() initial conditions {a_0, ..., a_{k-1}}. Errors: * empty `coeffs`, or initial.size() != coeffs.size() -> MathError::domain_error; * characteristic polynomial does NOT split over Q (irrational / complex roots, e.g. Fibonacci x^2 - x - 1) -> MathError::not_implemented (honest: no wrong closed form is emitted — use generating_function instead); * overflow of the exact rational arithmetic, or a singular solve -> propagated.
 GeneratingFunction	struct GeneratingFunction	The ordinary generating function G(x) = sum_{n>=0} a_n x^n of the recurrence, returned in exact rational form as G(x) = numerator / denominator with denominator = Q(x) = 1 - c_0 x - c_1 x^2 - ... - c_{k-1} x^k (degree k) numerator = P(x) = sum_{m=0}^{k-1} ( a_m - sum_{j=1}^{m} c_{j-1} a_{m-j} ) x^m. Q is the reflected characteristic polynomial; P is fixed by the initial conditions so that G*Q agrees with the sequence. This is EXACT and needs no roots, so it is produced even when the characteristic polynomial does not split over Q — its advantage over the closed form (the Fibonacci GF is x / (1 - x - x^2)).
 generating_function	auto generating_function(std::span<const Rational> coeffs, std::span<const Rational> initial) -> Result<GeneratingFunction>	See GeneratingFunction. `coeffs` = {c_0, ..., c_{k-1}} (low-order first); `initial` must hold EXACTLY k = coeffs.size() initial conditions. Empty `coeffs` or a mismatched `initial` length -> MathError::domain_error; overflow of the exact rational negation / convolution is propagated.)text",
+R"text(region_quadrature	docs/reference/region_quadrature.md	Integrals over simplices, balls, spheres and boxes without a bound.
+SimplexRule	struct SimplexRule	The rule of Grundmann and Moeller for the simplex with dimension + 1 vertices: a polynomial of degree up to 2 order + 1 has the integral volume * sum of weight * value at the point with these barycentric coordinates. Some weights are negative; their absolute values add up to `magnification`, by which it can amplify rounding.
+simplex_rule	auto simplex_rule(int dimension, int order) -> Result<SimplexRule>	domain_error unless 1 <= dimension <= 20 and 0 <= order <= 10; overflow above 2^20 points.
+simplex_volume	auto simplex_volume(const IntegrationSimplex& simplex) -> Result<double>	
+integrate_simplices	auto integrate_simplices(const FieldIntegrand& f, std::span<const IntegrationSimplex> simplices, const QuadratureOptions& options) -> Result<QuadratureResult>	The integral over all simplices together, with respect to length, area or volume, by adaptive bisection of the longest edges. The integrand is never evaluated on a boundary, so it may be singular there; a singular point inside should be made a vertex. domain_error without simplices, for unequal numbers of points, or more than 10 dimensions.
+Ball	struct Ball	
+integrate_ball	auto integrate_ball(const FieldIntegrand& f, const Ball& ball, const QuadratureOptions& options) -> Result<QuadratureResult>	Over all points with |x - centre| <= radius, by integrals along rays, which may have a singularity at the centre. The error may be up to twice the tolerance.
+integrate_sphere	auto integrate_sphere(const FieldIntegrand& f, const Ball& ball, const QuadratureOptions& options) -> Result<QuadratureResult>	Over the surface |x - centre| = radius, from 2 dimensions on.
+integrate_unbounded_box	auto integrate_unbounded_box(const FieldIntegrand& f, std::span<const double> lower, std::span<const double> upper, const QuadratureOptions& options) -> Result<QuadratureResult>	domain_error unless each lower limit is below its upper one. A peak far from the finite limits, or from 0 where there are none, is easily missed.)text",
 R"text(regression	docs/reference/regression.md	Generalized linear models, analysis of variance, multiple comparisons, robust, quantile and penalized regression.
 GlmSpec	struct GlmSpec	
 GlmFit	struct GlmFit	
@@ -7644,6 +7792,35 @@ TetrahedronMeasures	struct TetrahedronMeasures
 tetrahedron_measures	auto tetrahedron_measures(const SpaceTetrahedron& t) -> Result<TetrahedronMeasures>	
 tetrahedron_insphere	auto tetrahedron_insphere(const SpaceTetrahedron& t) -> Result<SpaceSphere>	
 squared_volume_from_edges	auto squared_volume_from_edges(const std::array<RootSum, 6>& squares) -> RootSum	The square of the volume from the squares of the edges ab, ac, ad, bc, bd, cd (Cayley and Menger). Without a tetrahedron with these edges the value can have any sign.)text",
+R"text(space_maps	docs/reference/space_maps.md	Exact affine maps of space: motions with axis, mirror and angle, similarities, images of solids.
+SpaceMap	struct SpaceMap	p goes to (rows[0] . p, rows[1] . p, rows[2] . p) + shift.
+space_translation	auto space_translation(const SpacePoint& step) -> SpaceMap	
+space_rotation	auto space_rotation(const SpaceLine& axis, const PlaneAngle& angle) -> Result<SpaceMap>	In the positive sense as seen from the tip of the direction of the axis; domain_error for a line without a direction.
+space_stretch	auto space_stretch(const SpacePlane& mirror, const RootSum& factor) -> Result<SpaceMap>	Moves each point to its distance from the plane times the factor, on the same perpendicular: -1 is the mirror. domain_error for the factor 0 and for a plane without a normal.
+space_scaling	auto space_scaling(const SpacePoint& centre, const RootSum& factor) -> Result<SpaceMap>	centre + factor (p - centre): -1 is the inversion in a point. domain_error for the factor 0.
+affine_space_map	auto affine_space_map(const std::array<SpacePoint, 4>& from, const std::array<SpacePoint, 4>& to) -> Result<SpaceMap>	The map with from[i] to to[i]; domain_error for four points on a plane.
+space_map_after	auto space_map_after(const SpaceMap& f, const SpaceMap& g) -> Result<SpaceMap>	First g, then f.
+inverse_space_map	auto inverse_space_map(const SpaceMap& f) -> Result<SpaceMap>	
+map_space_point	auto map_space_point(const SpaceMap& f, const SpacePoint& p) -> Result<SpacePoint>	
+map_plane	auto map_plane(const SpaceMap& f, const SpacePlane& e) -> Result<SpacePlane>	The side 1 goes to the side 1.
+map_space_line	auto map_space_line(const SpaceMap& f, const SpaceLine& l) -> Result<SpaceLine>	
+map_sphere	auto map_sphere(const SpaceMap& f, const SpaceSphere& s) -> Result<SpaceSphere>	domain_error for a map that is not a similarity: it makes an ellipsoid.
+map_polyhedron	auto map_polyhedron(const SpaceMap& f, const Polyhedron& p) -> Result<Polyhedron>	With faces that are turned round where the map turns the sense, so that outside stays outside.
+space_map_kind	auto space_map_kind(const SpaceMap& f) -> Result<SpaceMapKind>	The first kind in this order that it is.
+volume_factor	auto volume_factor(const SpaceMap& f) -> Result<RootSum>	Volumes grow by this factor, below 0 if the sense is turned.
+SpaceMotion	struct SpaceMotion	
+space_motion	auto space_motion(const SpaceMap& f) -> Result<SpaceMotion>	domain_error for a map that changes distances.
+space_fixed_point	auto space_fixed_point(const SpaceMap& f) -> Result<SpacePoint>	The only point that stays where it is; domain_error if there is none, or more.)text",
+R"text(sparse_newton	docs/reference/sparse_newton.md	Sparse Jacobians by grouped differences, and Newton's method with them.
+banded_pattern	auto banded_pattern(std::size_t n, std::size_t below, std::size_t above) -> Result<SparsityPattern>	|i - j| at most `below` under the diagonal and at most `above` over it.
+find_pattern	auto find_pattern(const SparseField& f, std::span<const double> x, std::size_t rows) -> Result<SparsityPattern>	By n evaluations of f: element j of x is replaced by NaN, and what becomes NaN depends on it. So a dependence whose derivative is 0 at x is found too, but not one through a comparison or a branch that is not taken at x. f must not refuse NaN.
+SparseJacobian	class SparseJacobian	Columns without a common row are found from one evaluation together (Curtis, Powell, Reid): a band of width w costs w + 1 evaluations, whatever n is.
+SparseJacobian::make	static auto make(SparsityPattern pattern, std::size_t columns) -> Result<SparseJacobian>	domain_error for columns out of range or not ascending.
+SparseJacobian::groups	auto groups() const -> std::size_t	The number of evaluations for one Jacobian.
+SparseJacobian::evaluate	auto evaluate(const SparseField& f, std::span<const double> x, std::span<const double> fx, double typical) const -> Result<SparseRows>	By forward differences from fx = f(x), with steps of 1.5e-8 max(|x_j|, typical): about half of the digits are right. domain_error for sizes that do not match and values that are not finite.
+SparseNewtonOptions	struct SparseNewtonOptions	
+SparseNewtonResult	struct SparseNewtonResult	
+solve_sparse_newton	auto solve_sparse_newton(const SparseField& f, std::span<const double> start, const SparsityPattern& pattern, const SparseNewtonOptions& options) -> Result<SparseNewtonResult>	A zero of f by Newton's method, with steps halved until |f| falls. The zero depends on the start. domain_error for wrong sizes, not_converged when it runs out of iterations or ends where |f| has a minimum that is not 0, division_by_zero for a singular Jacobian.)text",
 R"text(sparse_solvers	docs/reference/sparse_solvers.md	Sparse linear systems of discretized differential equations: direct factorization, preconditioned Krylov methods, multigrid.
 MatrixEntry	struct MatrixEntry	
 assemble_rows	auto assemble_rows(std::size_t rows, std::size_t columns, std::span<const MatrixEntry> entries) -> Result<SparseRows>	Entries at the same place are added.
@@ -7674,6 +7851,10 @@ Multigrid::operator_complexity	auto operator_complexity() const -> double	The en
 Multigrid::cycle	auto cycle(std::span<const double> b) const -> Result<std::vector<double>>	One cycle from zero. domain_error when the size is wrong.
 Multigrid::preconditioner	auto preconditioner() const -> MatVec	
 solve_multigrid	auto solve_multigrid(const SparseRows& a, const Multigrid& multigrid, std::span<const double> b, double tolerance = 1e-10, std::size_t max_cycles = 100) -> Result<IterativeResult>	Cycles until the residual is at most tolerance |b|, or for max_cycles cycles at most. The result's converged flag says whether the residual met the tolerance.)text",
+R"text(sparse_stiff	docs/reference/sparse_stiff.md	Large stiff systems with sparse Jacobians, order 4, L-stable.
+SparseStiffOptions	struct SparseStiffOptions	
+SparseStiffSolution	struct SparseStiffSolution	
+solve_sparse_stiff	auto solve_sparse_stiff(const OdeRhs& f, std::span<const double> times, std::span<const double> y0, const SparsityPattern& pattern, const SparseStiffOptions& options) -> Result<SparseStiffSolution>	y' = f(t, y) from (times.front(), y0) to the last of the times, which ascend or descend: the states at all of them. By a singly diagonally implicit Runge-Kutta method of order 4 with an embedded one of order 3 (Kennedy and Carpenter, ARK4(3)6L[2]SA), L-stable. A step ends at each of the times, so many of them cost steps. Each step solves sparse systems with one matrix, which is kept as long as it serves. domain_error for times that are not in order, sizes that do not match, numbers that are not finite, and an f that has no value at the start; not_converged for a step below rounding or too many steps.)text",
 R"text(spatial_index	docs/reference/spatial_index.md	Searching for points, intervals and records by several keys at once.
 Box	struct Box	The points p with low[i] <= p[i] <= high[i]; none if some low[i] is above high[i].
 Neighbour	struct Neighbour	
@@ -9070,6 +9251,11 @@ HullWhiteLattice::j_max	auto j_max() const noexcept -> int
 build_hull_white	auto build_hull_white(const Curve& curve, double a, double sigma, double dt, int steps) -> Result<HullWhiteLattice>	Calibrate a Hull-White trinomial lattice to `curve` with mean reversion a>0, vol sigma>0, step dt>0 and `steps` steps (steps*dt must be within the curve's range). DoS guards: steps in [1, kMaxSteps], and the derived tree half-width jmax in [1, kMaxJmax] (a*dt too small explodes jmax -> domain_error). A negative branching probability from an out-of-range (a, dt) is surfaced as domain_error, never silently used.
 callable_bond_oas	auto callable_bond_oas(const HullWhiteLattice& lattice, std::span<const double> times, std::span<const double> cashflows, std::span<const double> call_times, std::span<const double> call_prices, double market_price) -> Result<double>	Option-adjusted spread of a callable bond: the constant spread `oas` (continuously compounded, added to every node's short rate) for which the lattice model price of the callable bond equals `market_price`. Since the price is strictly decreasing in the spread, the root is bracketed on [-1, 1] (±10000 bp) and found by bisection; a `market_price` unreachable within that band, or any invalid schedule, returns not_converged / the underlying domain_error. `call_times`/`call_prices` empty ⇒ the OAS of a straight bond (its Z-spread over the lattice's fitted curve). Reuses `callable_bond_price` as the model.
 times_from_dates	auto times_from_dates(const finance::Date& settlement, std::span<const finance::Date> pillars, finance::DayCount basis) -> Result<std::vector<double>>	Optional calendar bridge (reuses nimblecas.finance — no new date type). Year fractions from a settlement date to each pillar date under a day-count basis, suitable as the `times` argument to Curve::create. Dates must be strictly increasing and after settlement; anything else propagates finance's domain_error.)text",
+R"text(zeta_functions	docs/reference/zeta_functions.md	The Hurwitz zeta function and its relatives for complex arguments.
+complex_hurwitz_zeta	auto complex_hurwitz_zeta(std::complex<double> s, std::complex<double> a) -> Result<std::complex<double>>	zeta(s, a), the continuation in s of the sum of (n + a)^(-s) with principal powers (25.11.1). domain_error at s = 1 and at a = 0, -1, ..; not_implemented for Re a < -1000 and |Im a| > 1000.
+polylog_of_order	auto polylog_of_order(std::complex<double> s, std::complex<double> z) -> Result<std::complex<double>>	Li_s(z), the principal branch with the cut [1, inf), where the value is the limit from below as in nimblecas.special (25.12.10 to 25.12.13). domain_error at z = 1 for Re s <= 1. For |z| > 1 not_implemented from about Re s = 45 on when s is not a whole number, and from about 150 on when it is.
+periodic_zeta	auto periodic_zeta(double x, std::complex<double> s) -> Result<std::complex<double>>	F(x, s) = Li_s(e^(2 pi i x)) for real x (25.13.1). domain_error for an integer x and Re s <= 1.
+dirichlet_l	auto dirichlet_l(std::complex<double> s, const diophantine::DirichletCharacter& chi) -> Result<std::complex<double>>	L(s, chi) (25.15.1) for a character of any modulus, primitive or not. domain_error at s = 1 for a principal character and for values that are not those of a character; not_implemented when the modulus times |s| + 60 is above 40000.)text",
 R"text(ztransform	docs/reference/ztransform.md	Symbolic unilateral Z-transform (`z_transform`) and exact rational inverse (`inverse_ztransform`) over $\mathbb{Q}(z)$.
 z_transform	auto z_transform(const Expr& f, std::string_view n, std::string_view z) -> Result<Expr>	A power of a rational function is expanded up to degree 1000; beyond it, and for a shift of dirac or heaviside that leaves 64 bits, the answer is not_implemented.
 inverse_ztransform	auto inverse_ztransform(const Expr& F, std::string_view z, std::string_view n) -> Result<Expr>	)text",
