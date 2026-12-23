@@ -1,0 +1,83 @@
+# Discrete mathematics: what is here
+
+Which topics of discrete mathematics the library has, in the order of the chapters of the *Handbook of
+Discrete and Combinatorial Mathematics* (K. H. Rosen, editor, 2nd edition), and which are missing. Each
+row names the modules (`nimblecas.` is left out) and the functions to start from; the pages of the
+modules say more. A second table does the same for chapters 24, 26 and 27 of the
+[Digital Library of Mathematical Functions](https://dlmf.nist.gov). For algorithms in the order of
+Knuth's books see [taocp-coverage.md](taocp-coverage.md).
+
+## The chapters of the handbook
+
+| Topic | Functions | Missing |
+| :--- | :--- | :--- |
+| **1 Foundations** | | |
+| Propositional logic | `sat`: `cdcl`, `dpll`; `boolean_functions`: `algebraic_normal_form`, `prime_implicants` | |
+| Logic programs | `logic`: `solve`, `consult`, `sld_search` | |
+| Relations | `graph_algorithms`: `transitive_closure`, `transitive_reduction` | |
+| **2 Counting** | | |
+| Permutations, combinations, partitions, compositions | `combinatorial_generation`: `permutations_of`, `combinations_of`, `partitions`, `compositions`, `set_partitions`; `bigcombinatorics`: `binomial`, `multinomial`, `partition_count` | |
+| Stirling, Bell, Euler, Catalan and other numbers | `bigcombinatorics`: `stirling_first_unsigned`, `stirling_second`, `bell`, `eulerian_number`, `catalan` | |
+| Counting under a group | `permutation_group`: `cycle_index`, `count_colourings`, `count_colourings_with_content` | |
+| Moebius inversion | `integers`: `moebius`, `dirichlet_inverse` | Moebius functions of partially ordered sets |
+| Young tableaux | `tableaux`: `count_standard`, `correspondence`, `kostka_number` | |
+| **3 Sequences** | | |
+| Recurrences | `rsolve`: `solve_linear_recurrence`, `master_theorem`; `recurrence`: `closed_form` | |
+| Generating functions | `recurrence`: `generating_function`; `umbral`: `series_reversion` | Labelled and unlabelled classes given by their construction |
+| Finite differences and sums | `umbral`: `forward_delta`, `umbral_sum`; `rsolve`: `gosper` | |
+| Growth of coefficients | | Asymptotics from the singularities of a generating function |
+| **4 Number theory** | | |
+| Congruences, primes, factors | `integers`: `factor`, `primality`, `roots_mod`, `square_roots_mod`, `primitive_root`; `numbertheory`: `crt` | |
+| Diophantine equations | `diophantine`: `solve_linear`, `pell_general`, `sum_of_two_squares` | |
+| Continued fractions | `contfrac`: `convergents`, `quadratic_irrational_cf` | |
+| **5 Algebraic structures** | | |
+| Groups | `permutation_group`: `conjugacy_classes`, `composition_series`, `character_table`; `abelian_group`: `AbelianGroup` | |
+| Polynomials and finite fields | `finite_field`: `Field`, `PolynomialRing` | |
+| Lattices and Boolean algebras | `boolean_functions`: `minimal_cover` | Lattices as ordered sets |
+| **6 Linear algebra** | `matdecomp`, `bigmatrix`, `normal_forms`, `matstruct` | |
+| **7 Discrete probability** | | |
+| Distributions, chains, walks | `stochastic`: `stationary_distribution`, `gamblers_ruin_probability`; `probmethod`: `lovasz_symmetric` | |
+| Hidden Markov models | `hmm`: `viterbi`, `baum_welch` | |
+| **8 Graphs** | | |
+| Paths, circuits, connectivity, planarity, colouring, isomorphism | `graph`: `euler_walk`, `chromatic_polynomial`, `find_isomorphism`; `graph_algorithms`: `planarity`, `chordality`; `backtracking`: `hamiltonian_cycle` | Colouring of edges, sequences of degrees |
+| Hypergraphs, extremal graphs, Ramsey numbers | `probmethod`: `ramsey_lower_bound` | Turan graphs, bounds from above, the extremal theory of families of sets |
+| **9 Trees** | | |
+| Kinds of trees, counting, traversal | `combinatorial_generation`: `free_trees`, `rooted_trees`, `binary_trees`; `classic_algorithms`: `preorder`, `free_tree_isomorphism` | Codes of labelled trees |
+| Spanning trees | `graph`: `minimum_spanning_forest`, `spanning_tree_count` | |
+| **10 Networks and flows** | `graph`: `max_flow`, `min_cost_flow`, `assignment`; `graph_algorithms`: `gomory_hu_tree`, `steiner_tree` | |
+| **11 Partially ordered sets** | `combinatorial_generation`: `topological_orders` | Chains and antichains, Moebius functions, dimension, lattices, ideals |
+| **12 Combinatorial designs** | | |
+| Block designs, Latin squares | `experiment`: `balanced_incomplete_blocks`; `classic_algorithms`: `orthogonal_latin_squares` | Finite geometries, difference sets, Steiner systems, Hadamard matrices |
+| Matroids | | All of it |
+| **13 Geometry** | | |
+| Lattice points, reduction | `diophantine`: `lll_reduce`, `shortest_vector` | |
+| Computational geometry | `spatial_index`: `KdTree`, `RangeTree` | Convex hulls, closest pairs, triangulations, Voronoi diagrams |
+| **14 Coding theory** | | |
+| Compression | `classic_algorithms`: `huffman_code`; `string_search`: `burrows_wheeler` | |
+| Error-correcting codes | | Linear, cyclic, BCH, Reed-Solomon and Golay codes, bounds, decoding |
+| **15 Cryptography** | `numbertheory`: `rsa_generate`, `random_prime`; `algebraic_geometry`: `FiniteEllipticCurve`; `integers`: `discrete_log` | Sharing of secrets, exchange of keys, commitments, zero-knowledge proofs |
+| **16 Discrete optimization** | | |
+| Linear programs | `lp`: `maximize`; `ipm` | |
+| Integer programs | `search`: `knapsack_01`; `backtracking`: `branch_and_bound_best_first`, `minimum_set_cover` | Branch and cut |
+| Tours, matchings, games | `backtracking`: `travelling_salesman_held_karp`; `graph_algorithms`: `chinese_postman`, `maximum_weight_matching`; `game_search`: `minimax` | |
+| **17 Theoretical computer science** | | |
+| Automata, languages, grammars | `string_search`: `SuffixAutomaton` | Finite automata, regular expressions, context-free grammars, Turing machines |
+| Complexity | `rsolve`: `master_theorem` | Classes of problems are not something to compute |
+| **18 Information structures** | `search_structures`: `AvlTree`; `sorting`: `quick_sort`; `spatial_index` | |
+| **19 Data mining** | `multivariate`: `k_means`, `dbscan`, `hierarchical_clustering` | Association rules |
+| **20 Bioinformatics** | `search`: `edit_distance`, `longest_common_subsequence`; `string_search`: `suffix_array`; `hmm` | Alignments with scores |
+
+## DLMF 24, 26 and 27
+
+| Chapter | Functions | Missing |
+| :--- | :--- | :--- |
+| 24 Bernoulli and Euler numbers | `combinatorics`: `bernoulli`; `bigcombinatorics`: `euler_number`; `umbral`: `bernoulli_sequence`, `euler_sequence` | Generalised Bernoulli numbers |
+| 26 Combinatorial analysis | `bigcombinatorics`: `binomial`, `stirling_second`, `eulerian_number`; `combinatorial_generation`: `partitions`; `tableaux`: `count_standard` | Plane partitions, restricted partitions, lattice paths |
+| 27 Functions of number theory | `integers`: `totient`, `divisor_sigma`, `ramanujan_sum`, `prime_count`; `diophantine`: `gauss_sum`, `dirichlet_character` | |
+
+The exact number families of these chapters get a module of their own.
+
+## See also
+
+- [taocp-coverage.md](taocp-coverage.md)
+- [Documentation hub](../Index.md)
