@@ -3446,6 +3446,20 @@ add_test(NAME planar_systems_tests COMMAND planar_systems_tests)
 nimblecas_add_fuzz(planar_systems nimblecas_bigrational nimblecas_bigint nimblecas_bigratpoly
                    nimblecas_mvpoly nimblecas_roots nimblecas_odesolve nimblecas_floquet)
 
+# ---- nimblecas.centre_manifold : centre manifolds and normal forms ----
+add_library(nimblecas_centre_manifold ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_centre_manifold PUBLIC
+  FILE_SET CXX_MODULES FILES src/centre_manifold/centre_manifold.cppm)
+target_sources(nimblecas_centre_manifold PRIVATE src/centre_manifold/centre_manifold.cpp)
+target_link_libraries(nimblecas_centre_manifold
+  PUBLIC nimblecas_core nimblecas_bigrational nimblecas_mvpoly std_module
+  PRIVATE nimblecas_bigint nimblecas_floquet)
+add_executable(centre_manifold_tests tests/centre_manifold_tests.cpp)
+target_link_libraries(centre_manifold_tests
+  PRIVATE nimblecas_centre_manifold nimblecas_mvpoly nimblecas_bigrational nimblecas_core nimblecas_testing std_module)
+add_test(NAME centre_manifold_tests COMMAND centre_manifold_tests)
+nimblecas_add_fuzz(centre_manifold nimblecas_mvpoly nimblecas_bigrational)
+
 # ---- nimblecas.bifurcation : continuation and normal forms ----
 add_library(nimblecas_bifurcation ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_bifurcation PUBLIC
