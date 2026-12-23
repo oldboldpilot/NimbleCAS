@@ -265,12 +265,12 @@ auto show_string(std::string_view v) -> std::string {
     return out + '"';
 }
 
-// One case may run this long. Code without optimization and with checked iterators is several times
-// slower, and the tests run side by side.
-#ifdef NDEBUG
-constexpr std::chrono::seconds kTimeLimit{20};
-#else
+// One case may run this long. With the checked standard library of Visual C++ (_DEBUG) code is
+// several times slower, and the tests run side by side.
+#ifdef _DEBUG
 constexpr std::chrono::seconds kTimeLimit{60};
+#else
+constexpr std::chrono::seconds kTimeLimit{20};
 #endif
 
 auto Settings::from_environment(std::size_t default_iterations) -> Settings {
