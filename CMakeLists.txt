@@ -5014,6 +5014,20 @@ target_link_libraries(gauge_scales_tests
 add_test(NAME gauge_scales_tests COMMAND gauge_scales_tests)
 nimblecas_add_fuzz(gauge_scales nimblecas_bigint nimblecas_bigrational nimblecas_symbolic nimblecas_complex_expressions nimblecas_fuzz_exact)
 
+# ---- nimblecas.convex_gauge : the Minkowski gauge, support function and polar set of a convex body ----
+add_library(nimblecas_convex_gauge ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_convex_gauge PUBLIC
+  FILE_SET CXX_MODULES FILES src/convex_gauge/convex_gauge.cppm)
+target_sources(nimblecas_convex_gauge PRIVATE src/convex_gauge/convex_gauge.cpp)
+target_link_libraries(nimblecas_convex_gauge
+  PUBLIC nimblecas_core nimblecas_symbolic nimblecas_ratpoly nimblecas_matrix std_module
+  PRIVATE nimblecas_bigint nimblecas_bigrational nimblecas_lp nimblecas_expr_operators nimblecas_complex_expressions)
+add_executable(convex_gauge_tests tests/convex_gauge_tests.cpp)
+target_link_libraries(convex_gauge_tests
+  PRIVATE nimblecas_convex_gauge nimblecas_symbolic nimblecas_ratpoly nimblecas_matrix nimblecas_reader nimblecas_complex_expressions nimblecas_core nimblecas_testing std_module)
+add_test(NAME convex_gauge_tests COMMAND convex_gauge_tests)
+nimblecas_add_fuzz(convex_gauge nimblecas_symbolic nimblecas_ratpoly nimblecas_matrix nimblecas_complex_expressions)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
