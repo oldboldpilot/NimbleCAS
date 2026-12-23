@@ -1,58 +1,81 @@
 # nimblecas.operator_method
 
-Linear ODEs with constant rational coefficients, `P(D) y = f`, by the inverse operator, and
-Cauchy-Euler equations. The particular solution is found with the exponential shift and the series
-of `1/T(D)`, resonance included, and substituted back exactly before it is returned.
+**Author:** Olumuyiwa Oluwasanmi
+
+Source: `src/operator_method/operator_method.cppm` and `operator_method.cpp`
+
+Linear ordinary differential equations with constant rational coefficients, P(D) y = f, solved by the
+inverse operator, and Cauchy-Euler equations. Namespace `nimblecas`. All arithmetic is exact. Every
+solution is substituted back into the equation before it is returned.
+
+```cpp
+import nimblecas.operator_method;
+```
 
 ## Right-hand sides
 
-A finite sum of `e^(ax) (C(x) cos bx + S(x) sin bx)` with rational `a`, `b` and polynomials over
-Q: sums, products and non-negative powers of the variable, `exp`, `sin`, `cos`, `sinh`, `cosh` of
-`k x`. Phases, symbolic parameters and floating-point constants are `not_implemented`. For
-Cauchy-Euler equations (on `x > 0`) the class is sums of products of `x^a`, `log(x)` and `cos` or
-`sin` of `b log(x)`.
+A right-hand side f is an exponential polynomial: a finite sum of
+e^(a x) (C(x) cos(b x) + S(x) sin(b x)), with rational a and b, and polynomials C and S over the
+rationals. The sums, products and non-negative integer powers of rationals, of the variable, and of
+`exp`, `sin`, `cos`, `sinh` and `cosh` of k x (k rational, no constant phase) are read as such.
+Phases, symbolic parameters and floating-point constants are `not_implemented`.
+
+For Cauchy-Euler equations (on x > 0), the class is sums of products of x^a (rational a), `log(x)`,
+and `cos` or `sin` of b log(x).
 
 ## Limits
 
-- Degree of `P` at most 32; 64 terms and polynomial degree 64 in `f`.
-- The complementary solution needs factors of degree 1 or 2
-  (see [`spectral_factors`](rsolve.md)).
-- `particular_solution` refuses large numbers: `(digits of all coefficients of P, of a and of b) *
-  (order + polynomial degree)` above 200, or a coefficient of `f` above 60 digits. `annihilator` refuses a degree above 128 or large `a`, `b`.
+- Degree of P: at most 32.
+- An exponential polynomial: at most 64 terms, and polynomial degree at most 64.
+- `particular_solution`: (digits of all coefficients of P, of a and of b, together) * (order + degree of the polynomial) must be at most 200. A coefficient of the polynomial must be at most 60 digits.
+- `annihilator`: degree at most 128, and the digits of a and b times that degree at most 200.
+- The complementary solution needs factors of degree 1 or 2 (see [`spectral_factors`](rsolve.md)).
 - No initial or boundary value problems.
+
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `ExpPolyTerm` | One term e^(a x) (`cos_part` cos(b x) + `sin_part` sin(b x)), with rational `a`, and `b` >= 0 (`sin_part` is zero when b = 0). |
+| `ExpPolynomial` | A list of `ExpPolyTerm`, ordered by (a, b), with no two alike and none zero. The zero function has no terms. |
+| `LinearOdeSolution` | `particular` (a solution of P(D) y = f) and `basis` (the solutions of P(D) y = 0). The general solution is the particular one plus any linear combination of the basis, as many as the order of the equation. |
+| `BigRationalPoly` | A polynomial with exact rational coefficients: coefficient i multiplies D^i, where D is d/dx. |
 
 ## API
 
-| Name | Purpose |
+| Function | Parameters and result |
 | :--- | :--- |
-| `to_exp_polynomial`, `exp_polynomial_expr` | Between `Expr` and `ExpPolynomial`. |
-| `apply_operator` | `P(D) y`. |
-| `annihilator` | The operator of least degree that sends `f` to zero. |
-| `particular_solution` | A solution of `P(D) y = f`. |
-| `complementary_basis` | A basis of the solutions of `P(D) y = 0`. |
-| `solve_linear_ode` | Both, as expressions. |
-| `solve_cauchy_euler` | `sum c_k x^k y^(k) = f`. |
+| `to_exp_polynomial(f, variable)` | Reads the expression `f` as an `ExpPolynomial` in `variable` (x by default). Not implemented for anything outside the class. |
+| `exp_polynomial_expr(f, variable)` | The `Expr` of an `ExpPolynomial`. |
+| `apply_operator(p, y)` | The exponential polynomial P(D) y. Not implemented when the degree of P is above 32. |
+| `annihilator(f)` | The monic operator of least degree, among products of ((D - a)^2 + b^2)^k and (D - a)^k, that sends `f` to zero. It is 1 for f = 0. |
+| `particular_solution(p, f)` | A solution of P(D) y = f, by 1/P(D) with the exponential shift. Resonance is included. Domain error for P = 0. |
+| `complementary_basis(p, variable)` | A basis of the solutions of P(D) y = 0: x^j e^(r x), x^j e^((u ± sqrt(d)) x), and x^j e^(u x) cos and sin of sqrt(-d) x, as needed. Domain error for P = 0. |
+| `solve_linear_ode(p, f, variable)` | The `LinearOdeSolution`: `particular` and `basis` together. |
+| `solve_cauchy_euler(coefficients, f, variable)` | A solution of sum of coefficients[k] x^k y^(k) = f on x > 0, with the last coefficient not zero. The substitution t = log x turns it into an equation with constant coefficients. |
 
 ## Errors
 
 | Error | When |
 | :--- | :--- |
-| `domain_error` | `P = 0`, or a zero leading coefficient of a Cauchy-Euler equation. |
-| `not_implemented` | `f` outside the class, a factor of degree 3 or more, or a limit above. |
-| `overflow` | A constant of an `Expr` does not fit int64. |
+| `domain_error` | P = 0; a zero leading coefficient in a Cauchy-Euler equation. |
+| `not_implemented` | f outside the class; a factor of degree 3 or more; a degree or size limit above. |
+| `overflow` | A constant of an `Expr` does not fit in 64 bits. |
 
 ## Example
 
-`y'' + y = x^2` has the particular solution `x^2 - 2` (from `tests/operator_method_tests.cpp`):
+From the test in `tests/operator_method_tests.cpp`. The equation y'' + y = x^2 has the particular
+solution x^2 - 2. Its basis is cos x and sin x.
 
 ```cpp
 const auto p = BigRationalPoly::from_coeffs(
     {BigRational::from_int(1), BigRational::from_int(0), BigRational::from_int(1)});
 const auto s = solve_linear_ode(p, Expr::symbol("x").pow(Expr::integer(2)));
-// s->particular is x^2 - 2; s->basis is cos x, sin x.
+// s->particular is x^2 - 2; s->basis is cos x and sin x.
 ```
 
 ## See also
 
-- [`nimblecas.rsolve`](rsolve.md)
+- [`rsolve`](rsolve.md): recurrences, which are the discrete form of these equations.
+- [`odesolve`](odesolve.md): numerical integration of the same equations.
 - [Documentation hub](../Index.md)
