@@ -25,6 +25,7 @@ auto bind_bigfrobenius(Library& library) -> void;
 auto bind_bigresultant(Library& library) -> void;
 auto bind_bigsplitfield(Library& library) -> void;
 auto bind_bitcsp(Library& library) -> void;
+auto bind_blocks(Library& library) -> void;
 auto bind_bondstrat(Library& library) -> void;
 auto bind_boolean_functions(Library& library) -> void;
 auto bind_calcvar(Library& library) -> void;
@@ -198,6 +199,7 @@ auto bind_all(Library& library) -> void {
     bind_bigresultant(library);
     bind_bigsplitfield(library);
     bind_bitcsp(library);
+    bind_blocks(library);
     bind_bondstrat(library);
     bind_boolean_functions(library);
     bind_calcvar(library);

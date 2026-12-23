@@ -959,7 +959,7 @@ target_sources(nimblecas_simulation PUBLIC
 target_sources(nimblecas_simulation PRIVATE
   src/simulation/model.cpp
   src/simulation/structure.cpp
-  src/simulation/simulate.cpp
+  src/simulation/simulate.cpp src/simulation/codegen.cpp
   src/simulation/library.cpp)
 target_link_libraries(nimblecas_simulation
   PUBLIC nimblecas_linear_systems nimblecas_tape nimblecas_symbolic nimblecas_core std_module
@@ -975,6 +975,31 @@ target_link_libraries(multiphysics_tests
   PRIVATE nimblecas_multiphysics nimblecas_simulation nimblecas_symbolic nimblecas_core
           nimblecas_testing std_module)
 add_test(NAME multiphysics_tests COMMAND multiphysics_tests)
+
+add_library(nimblecas_blocks ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_blocks PUBLIC FILE_SET CXX_MODULES FILES src/blocks/blocks.cppm)
+target_sources(nimblecas_blocks PRIVATE src/blocks/blocks.cpp)
+target_link_libraries(nimblecas_blocks
+  PUBLIC nimblecas_simulation nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_reader nimblecas_evalnum nimblecas_optimize)
+
+# The generated step of one model, compiled into the test.
+add_executable(step_generator tests/step_generator.cpp)
+target_link_libraries(step_generator
+  PRIVATE nimblecas_simulation nimblecas_symbolic nimblecas_core std_module)
+add_custom_command(
+  OUTPUT ${CMAKE_BINARY_DIR}/generated/plant_step.inc
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/generated
+  COMMAND step_generator
+  WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/generated
+  DEPENDS step_generator
+  VERBATIM)
+add_executable(blocks_tests tests/blocks_tests.cpp ${CMAKE_BINARY_DIR}/generated/plant_step.inc)
+target_include_directories(blocks_tests PRIVATE ${CMAKE_BINARY_DIR}/generated tests)
+target_link_libraries(blocks_tests
+  PRIVATE nimblecas_blocks nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME blocks_tests COMMAND blocks_tests)
 
 add_library(nimblecas_fields ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_fields PUBLIC FILE_SET CXX_MODULES FILES src/fields/fields.cppm)
@@ -3847,6 +3872,7 @@ target_link_libraries(simulation_tests
 add_test(NAME simulation_tests COMMAND simulation_tests)
 nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(tape nimblecas_symbolic nimblecas_evalnum nimblecas_diff)
+nimblecas_add_fuzz(blocks nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(fields nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(multiphysics nimblecas_simulation nimblecas_symbolic)
 

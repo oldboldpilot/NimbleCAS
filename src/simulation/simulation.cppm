@@ -271,6 +271,31 @@ struct Trajectory {
 // y the named variables.
 [[nodiscard]] auto linearize(const Model& model, std::span<const std::string> inputs,
                              std::span<const std::string> outputs) -> Checked<lti::StateSpace>;
+// The same with the named states at the given values, time 0.
+[[nodiscard]] auto linearize_at(const Model& model,
+                                std::span<const std::pair<std::string, double>> point,
+                                std::span<const std::string> inputs,
+                                std::span<const std::string> outputs) -> Checked<lti::StateSpace>;
+
+struct OperatingPoint {
+    std::vector<std::pair<std::string, double>> states;
+    lti::StateSpace linear;  // about that point
+};
+
+// A rest point, x' = 0 at time 0, by Newton's method from the initial values; which one depends on
+// them. not_converged when it is not found in 50 steps, and an error when the linearisation there
+// is singular.
+[[nodiscard]] auto operating_point(const Model& model, std::span<const std::string> inputs,
+                                   std::span<const std::string> outputs)
+    -> Checked<OperatingPoint>;
+
+// C++23 source of `void <name>_rates(double time, std::span<const double, S> x,
+// std::span<double, S> dx)` and `void <name>_step(double time, double dt,
+// std::span<double, S> x)`, one classical Runge-Kutta step, with the states in the order
+// <name>_states and their start in <name>_start. Parameters are compiled in. It needs <algorithm>,
+// <array>, <cmath>, <numbers>, <span> and <string_view>, or import std. not_implemented for a
+// model with events, samplers or equations solved by iteration.
+[[nodiscard]] auto step_source(const Model& model, std::string_view name) -> Checked<std::string>;
 
 }  // namespace nimblecas::sim
 

@@ -921,15 +921,6 @@ auto series(const Trajectory& trajectory, std::string_view name) -> Result<std::
 
 namespace {
 
-auto value_of(const Expr& e, const Values& values) -> Result<double> {
-    return eval_double(e, values).and_then([](double v) -> Result<double> {
-        if (!std::isfinite(v)) {
-            return make_error<double>(MathError::undefined_value);
-        }
-        return v;
-    });
-}
-
 auto linear_about(System& s, std::span<const std::string> inputs,
                   std::span<const std::string> outputs) -> Checked<lti::StateSpace> {
     for (const auto& u : inputs) {
@@ -950,19 +941,22 @@ auto linear_about(System& s, std::span<const std::string> inputs,
     auto fz = lti::zeros(n, n);
     auto fb = lti::zeros(n, by.size());
     std::size_t row = 0;
-    Values values;
-    for (std::size_t i = 0; i < s.values.size(); ++i) {
-        values.emplace(s.solver.names[i], s.values[i]);
-    }
+    // Derivatives on the compiled form, which knows every function the simulation does.
+    tape::Builder builder(s.solver.names);
     const auto fill = [&](const Equation& equation, lti::RealMatrix& into,
                           const std::vector<std::string>& names) {
         std::size_t col = 0;
-        return each(names, [&](const std::string& name) {
-            return differentiate(equation.residual, name)
-                .and_then([&](const Expr& d) { return value_of(d, values); })
-                .transform_error(about("no derivative of an equation of " + equation.origin))
-                .transform([&](double v) { into.ref(row, col++) = v; });
-        });
+        const auto what = about("no derivative of an equation of " + equation.origin);
+        return builder.compile(equation.residual).transform_error(what).and_then(
+            [&](tape::Node residual) {
+                return each(names, [&](const std::string& name) {
+                    return builder.named(name)
+                        .and_then([&](tape::Node by) { return builder.derivative(residual, by); })
+                        .and_then([&](tape::Node d) { return builder.evaluate(d, s.values); })
+                        .transform_error(what)
+                        .transform([&](double v) { into.ref(row, col++) = v; });
+                });
+            });
     };
     return each(s.structure.system,
                 [&](const Equation& equation) {
@@ -1042,6 +1036,93 @@ auto linearize(const Model& model, std::span<const std::string> inputs,
                std::span<const std::string> outputs) -> Checked<lti::StateSpace> {
     return start(model).and_then(
         [&](System s) { return linear_about(s, inputs, outputs); });
+}
+
+auto linearize_at(const Model& model, std::span<const std::pair<std::string, double>> point,
+                  std::span<const std::string> inputs, std::span<const std::string> outputs)
+    -> Checked<lti::StateSpace> {
+    return start(model).and_then([&](System s) -> Checked<lti::StateSpace> {
+        std::vector<double> y;
+        for (const auto& name : s.structure.states) {
+            y.push_back(value_at(s, name));
+        }
+        for (const auto& [name, value] : point) {
+            const auto found = std::ranges::find(s.structure.states, name);
+            if (found == s.structure.states.end() || !std::isfinite(value)) {
+                return fail(MathError::domain_error, "not a state: " + name);
+            }
+            y.at(static_cast<std::size_t>(found - s.structure.states.begin())) = value;
+        }
+        return at(s, 0.0, y).and_then([&] { return linear_about(s, inputs, outputs); });
+    });
+}
+
+namespace {
+
+// One Newton step towards x' = 0; true when x is already there.
+auto rest_step(System& s, std::vector<double>& y) -> Checked<bool> {
+    return at(s, 0.0, y).and_then([&] {
+        return run_program(s, s.rates)
+            .transform_error(about("the rates cannot be evaluated"))
+            .and_then([&](const std::vector<double>& rates) -> Checked<bool> {
+                const auto f = std::span(rates).first(y.size());
+                const bool there = std::ranges::all_of(
+                    f, [](double v) { return std::abs(v) <= 1e-9; });
+                if (there) {
+                    return true;
+                }
+                return linear_about(s, {}, {}).and_then([&](const lti::StateSpace& local) {
+                    auto right = lti::zeros(y.size(), 1);
+                    std::size_t row = 0;
+                    for (const double v : f) {
+                        right.ref(row++, 0) = -v;
+                    }
+                    return lti::solve(local.a, right)
+                        .transform_error(about("no isolated rest point: the Jacobian is singular"))
+                        .transform([&](const lti::RealMatrix& dx) {
+                            double moved = 0.0;
+                            std::size_t i = 0;
+                            for (double& v : y) {
+                                moved = std::max(moved, std::abs(dx.at(i, 0)) / (1 + std::abs(v)));
+                                v += dx.at(i++, 0);
+                            }
+                            // Rates that stay above the bound only by rounding.
+                            return moved <= 1e-12;
+                        });
+                });
+            });
+    });
+}
+
+}  // namespace
+
+auto operating_point(const Model& model, std::span<const std::string> inputs,
+                     std::span<const std::string> outputs) -> Checked<OperatingPoint> {
+    return start(model).and_then([&](System s) -> Checked<OperatingPoint> {
+        std::vector<double> y;
+        for (const auto& name : s.structure.states) {
+            y.push_back(value_at(s, name));
+        }
+        Checked<bool> done = false;
+        for (int it = 0; it < 50 && done && !*done; ++it) {
+            done = rest_step(s, y);
+        }
+        return std::move(done).and_then([&](bool there) -> Checked<OperatingPoint> {
+            if (!there) {
+                return fail(MathError::not_converged, "no rest point found");
+            }
+            return at(s, 0.0, y)
+                .and_then([&] { return linear_about(s, inputs, outputs); })
+                .transform([&](lti::StateSpace linear) {
+                    OperatingPoint out{.states = {}, .linear = std::move(linear)};
+                    auto value = y.begin();
+                    for (const auto& name : s.structure.states) {
+                        out.states.emplace_back(name, *value++);
+                    }
+                    return out;
+                });
+        });
+    });
 }
 
 }  // namespace nimblecas::sim

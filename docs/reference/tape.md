@@ -30,6 +30,9 @@ derivative of a node and replace a node inside another.
 - `run()` returns `domain_error` as soon as an intermediate value is not finite. Constant folding
   that would give a value that is not finite is not done, so the error is raised at run time.
 - `derivative()` returns `not_implemented` through `gamma` and `lgamma`.
+- `derivative()` of `floor` is zero, with no term for the jumps at integers. Of `min` and `max` it
+  is the derivative of the argument taken; where the two arguments are equal, it is the mean of
+  their derivatives.
 - `to_cpp()` does not check for values that are not finite. The tests check only that the text has
   the function header and a call to `std::log`. The C++ it writes has not been compiled in a test.
 
@@ -39,7 +42,7 @@ All entry points are in namespace `nimblecas::tape`.
 
 | Function | Behavior |
 | :--- | :--- |
-| `Tape::compile(outputs, inputs)` | Compile the expressions in `outputs` over the named `inputs`. `pi` and `e` are known symbols. Returns a `Tape`. |
+| `Tape::compile(outputs, inputs)` | Compile the expressions in `outputs` over the named `inputs`. `pi` and `e` are known symbols. `floor`, `min` and `max` are also compiled. Returns a `Tape`. |
 | `Tape::run(in, work, out)` | Fill `out` with the outputs for the values `in`. `work` is scratch space, resized as needed. |
 | `Tape::input_count()` | Number of inputs. |
 | `Tape::output_count()` | Number of outputs. |
@@ -62,7 +65,7 @@ All entry points are in namespace `nimblecas::tape`.
 | Condition | Error |
 | :--- | :--- |
 | `compile`: a symbol that is neither an input, a bound name, `pi` nor `e` | `MathError::domain_error` |
-| `compile`: a function outside the supported names, or the wrong number of arguments (`atan2` takes two, the others one) | `MathError::domain_error` |
+| `compile`: a function outside the supported names, or the wrong number of arguments (`atan2`, `min` and `max` take two, the others one) | `MathError::domain_error` |
 | `compile`: a constant that is not finite | `MathError::domain_error` |
 | `run`: `in` or `out` has the wrong size | `MathError::domain_error` |
 | `run`: an intermediate value is not finite | `MathError::domain_error` |
