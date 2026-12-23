@@ -437,6 +437,171 @@ auto main() -> int {
                   }
                   t.expect(spread(s.energy, s.work) < 1e-7, "energy with damping");
               })
+        .test("coming to rest and resting",
+              [](TestContext& t) {
+                  // Dropped from 1 with e = 1/2, the bounces end in finite time and the ball lies.
+                  Mechanism m{.bodies = {{.name = "ball", .position = {0, 0, 1}}}};
+                  m.contacts = {{.body = 0, .restitution = 0.5}};
+                  const auto r = run(t, m, 3, 4);
+                  if (r.states.empty()) {
+                      return;
+                  }
+                  const auto& end = r.states.back().front();
+                  t.expect(std::abs(end.position[2]) < 1e-8 && std::abs(end.velocity[2]) < 1e-8,
+                           std::format("lies {} {}", end.position[2], end.velocity[2]));
+                  t.expect(spread(r.energy, r.work) < 1e-6, "energy");
+                  // Lying from the start, lifted by 2 t from below a weight of 9.81: it leaves at
+                  // T = 9.81 / 2 and is then at (t - T)^3 / 3.
+                  Mechanism lifted{.bodies = {{.name = "b"}}};
+                  lifted.contacts = {{.body = 0}};
+                  lifted.loads = {{.body = 0, .wrench = [](double at, std::span<const BodyState>) {
+                                       return Wrench{.force = {0, 0, 2 * at}};
+                                   }}};
+                  const auto up = run(t, lifted, 7, 2);
+                  if (!up.states.empty()) {
+                      const double after = 7 - 9.81 / 2;
+                      t.expect(std::abs(up.states.back().front().position[2] -
+                                        after * after * after / 3) < 1e-6,
+                               std::format("lift off {}", up.states.back().front().position[2]));
+                  }
+                  // At the lower end of a slider under gravity it stays.
+                  Mechanism slider{.bodies = {{.name = "b", .position = {0, 0, 1}}},
+                                   .joints = {{.type = JointType::prismatic, .b = 0,
+                                               .point_a = {0, 0, 1}}}};
+                  slider.limits = {{.joint = 0, .lower = -0.5, .upper = 1, .restitution = 0.2}};
+                  const auto s = run(t, slider, 3, 2);
+                  if (!s.states.empty()) {
+                      t.expect(std::abs(s.states.back().front().position[2] - 0.5) < 1e-8,
+                               "at the end of its travel");
+                  }
+              })
+        .test("sticking and sliding",
+              [](TestContext& t) {
+                  // A box on four corners with mu = 1/2 under gravity tilted by the angle a: it
+                  // holds for tan a < 1/2, else it moves with g (sin a - cos a / 2).
+                  const auto box = [](double angle, double speed) {
+                      Mechanism m{.bodies = {{.name = "box",
+                                              .inertia = diagonal(1, 1, 1),
+                                              .position = {0, 0, 0.2},
+                                              .velocity = {speed, 0, 0}}},
+                                  .gravity = {9.81 * std::sin(angle), 0,
+                                              -9.81 * std::cos(angle)}};
+                      for (const double x : {-1.0, 1.0}) {
+                          for (const double y : {-1.0, 1.0}) {
+                              m.contacts.push_back(
+                                  {.body = 0, .point = {x, y, -0.2}, .friction = 0.5});
+                          }
+                      }
+                      return m;
+                  };
+                  const auto held = run(t, box(0.4, 0), 2, 2);
+                  const auto down = run(t, box(0.6, 0), 2, 2);
+                  // On level ground from speed 3: it stops at 3 / (g / 2), after 9 / g.
+                  const auto stops = run(t, box(0, 3), 2, 2);
+                  if (held.states.empty() || down.states.empty() || stops.states.empty()) {
+                      return;
+                  }
+                  t.expect(std::abs(held.states.back().front().position[0]) < 1e-9, "holds");
+                  const double a = 9.81 * (std::sin(0.6) - 0.5 * std::cos(0.6));
+                  t.expect(std::abs(down.states.back().front().position[0] - 2 * a) < 1e-6,
+                           std::format("slides {}", down.states.back().front().position[0]));
+                  const auto& last = stops.states.back().front();
+                  t.expect(std::abs(last.position[0] - 9 / 9.81) < 1e-6 &&
+                               std::abs(last.velocity[0]) < 1e-9,
+                           std::format("stops {} {}", last.position[0], last.velocity[0]));
+                  t.expect(spread(stops.energy, stops.work) < 1e-6, "energy");
+                  // Thrown up a slope that only just holds it: it stops and stays.
+                  auto barely = box(0.5070309047132814, -1.6650626544814098);
+                  for (auto& c : barely.contacts) {
+                      c.friction = 0.5585612451191865;
+                  }
+                  const auto up = run(t, barely, 0.9, 2);
+                  if (!up.states.empty()) {
+                      t.expect(std::abs(up.states.back().front().velocity[0]) < 1e-8, "stays");
+                  }
+                  // Up a slope that does not hold it: it stops and comes back down.
+                  auto back_down = box(0.1417896614676121, -1.2710095905843684);
+                  for (auto& c : back_down.contacts) {
+                      c.friction = 0.13486402688918397;
+                  }
+                  const auto turn = run(t, back_down, 1.5, 2);
+                  if (!turn.states.empty()) {
+                      const double g = 9.81 * std::sin(0.1417896614676121);
+                      const double f = 0.13486402688918397 * 9.81 * std::cos(0.1417896614676121);
+                      const double stop = 1.2710095905843684 / (g + f);
+                      const double left = 1.5 - stop;
+                      const double want = -0.5 * 1.2710095905843684 * stop +
+                                          0.5 * (g - f) * left * left;
+                      t.expect(std::abs(turn.states.back().front().position[0] - want) < 1e-6,
+                               std::format("back {} {}", turn.states.back().front().position[0],
+                                           want));
+                  }
+              })
+        .test("a stop on a slope that all but holds",
+              [](TestContext& t) {
+                  // Boxes thrown up slopes whose friction all but holds them, or all but does
+                  // not: {angle, mu, speed, mass, half width, height, end}. The point mass:
+                  // up at g (sin + mu cos), then down at g (sin - mu cos) if that is positive.
+                  const std::array<std::array<double, 7>, 3> cases{{
+                      {0.16689533571265014, 0.4833382507558167, -1.0371437146439786,
+                       2.440757165006442, 0.5823509525096116, 0.04002413249913578,
+                       0.48558043880658647},
+                      {0.09115655499899157, 0.09063554593322898, -0.2682484277734636,
+                       1.8043532968239138, 1.2128497224922585, 0.025993080037833016,
+                       0.8105205417643544},
+                      {0.1417896614676121, 0.13486402688918397, -1.2710095905843684,
+                       0.48410517291785743, 1.0501726246191105, 0.22903567252293622,
+                       0.9},
+                  }};
+                  for (const auto& [angle, mu, speed, mass, wide, high, end] : cases) {
+                      Mechanism m{.bodies = {{.name = "box", .mass = mass, .position = {0, 0, high},
+                                              .velocity = {speed, 0, 0}}},
+                                  .gravity = {9.81 * std::sin(angle), 0, -9.81 * std::cos(angle)}};
+                      for (const double x : {-wide, wide}) {
+                          for (const double y : {-wide, wide}) {
+                              m.contacts.push_back(
+                                  {.body = 0, .point = {x, y, -high}, .friction = mu});
+                          }
+                      }
+                      const auto r = run(t, m, end, 2);
+                      if (r.states.empty()) {
+                          continue;
+                      }
+                      const double down = 9.81 * std::sin(angle);
+                      const double drag = mu * 9.81 * std::cos(angle);
+                      const double stop = std::min(end, -speed / (down + drag));
+                      const double left = end - stop;
+                      const double want = speed * stop + 0.5 * (down + drag) * stop * stop +
+                                          0.5 * std::max(0.0, down - drag) * left * left;
+                      const double got = r.states.back().front().position[0];
+                      t.expect(std::abs(got - want) < 1e-5, std::format("{} {}", got, want));
+                  }
+              })
+        .test("stiction",
+              [](TestContext& t) {
+                  // A slider with coulomb 1 pushed by t: it starts at t = 1 and is then at
+                  // (t - 1)^3 / 6. One thrown at 2 stops after 2, at 2, and stays.
+                  Mechanism m{.bodies = {{.name = "b"}},
+                              .joints = {{.type = JointType::prismatic, .b = 0}},
+                              .gravity = {0, 0, 0}};
+                  m.frictions = {{.joint = 0, .coulomb = 1, .slip = 0}};
+                  m.loads = {{.body = 0, .wrench = [](double at, std::span<const BodyState>) {
+                                  return Wrench{.force = {0, 0, at}};
+                              }}};
+                  const auto pushed = run(t, m, 3, 2);
+                  m.loads.clear();
+                  m.bodies.front().velocity = {0, 0, 2};
+                  const auto thrown = run(t, m, 5, 2);
+                  if (pushed.states.empty() || thrown.states.empty()) {
+                      return;
+                  }
+                  t.expect(std::abs(pushed.states.back().front().position[2] - 8.0 / 6) < 1e-6,
+                           std::format("breaks away {}", pushed.states.back().front().position[2]));
+                  t.expect(std::abs(thrown.states.back().front().position[2] - 2) < 1e-6 &&
+                               std::abs(thrown.states.back().front().velocity[2]) < 1e-9,
+                           std::format("sticks {}", thrown.states.back().front().position[2]));
+                  t.expect(spread(thrown.energy, thrown.work) < 1e-6, "energy");
+              })
         .test("what is not modelled is refused",
               [](TestContext& t) {
                   const auto code = [](const Mechanism& m, const MotionOptions& options = {}) {
@@ -445,7 +610,6 @@ auto main() -> int {
                   };
                   Mechanism m{.bodies = {{.name = "ball", .position = {0, 0, 1}}}};
                   m.contacts = {{.body = 0, .restitution = 0.3}};
-                  t.expect(code(m) == MathError::not_implemented, "coming to rest");
                   t.expect(code(m, {.max_impacts = 2}) == MathError::not_converged, "many");
                   Mechanism below = m;
                   below.contacts.front().offset = 2;
