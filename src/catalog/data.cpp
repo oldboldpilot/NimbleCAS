@@ -2024,7 +2024,11 @@ coulomb_h_minus	auto coulomb_h_minus(int ell, double eta, double rho) -> Result<
 coulomb_f	auto coulomb_f(double epsilon, int ell, double r) -> Result<double>	The solutions of w'' + (epsilon + 2/r - l(l+1)/r^2) w = 0 for real r: f of 33.14.4, entire in epsilon and r, and h of 33.14.7 for r != 0, at epsilon = 0 by its limit 33.20.
 coulomb_h	auto coulomb_h(double epsilon, int ell, double r) -> Result<double>	
 coulomb_s	auto coulomb_s(double epsilon, int ell, double r) -> Result<double>	s = (B/2)^(1/2) f and c = (2B)^(-1/2) h (33.14.9). domain_error where B(epsilon, l) < 0, which makes them imaginary, and for c also where B = 0: epsilon = -1/k^2 with k = 1, .., l.
-coulomb_c	auto coulomb_c(double epsilon, int ell, double r) -> Result<double>	)text",
+coulomb_c	auto coulomb_c(double epsilon, int ell, double r) -> Result<double>	
+complex_coulomb_f	auto complex_coulomb_f(std::complex<double> ell, std::complex<double> eta, std::complex<double> rho) -> Result<std::complex<double>>	F_l, G_l and H_l^+- for complex l, eta and rho (33.13): F by 33.2.4 with C_l(eta) of 33.13.1, H by 33.2.7 with the principal Whittaker function, and G = (H^+ + H^-) / 2. sigma_l is half of the difference of the continuous logarithms of Gamma(l + 1 +- i eta). F has its cut at rho < 0, H^+ at rho = -i t and H^- at rho = i t for t > 0; for Re rho > 0 H^+- = G +- i F. domain_error where l + 1 +- i eta is 0, -1, .. and at rho = 0 for G and H; not_implemented for |l| or |eta| above 1000 and |rho| above 1e5.
+complex_coulomb_g	auto complex_coulomb_g(std::complex<double> ell, std::complex<double> eta, std::complex<double> rho) -> Result<std::complex<double>>	
+complex_coulomb_h_plus	auto complex_coulomb_h_plus(std::complex<double> ell, std::complex<double> eta, std::complex<double> rho) -> Result<std::complex<double>>	
+complex_coulomb_h_minus	auto complex_coulomb_h_minus(std::complex<double> ell, std::complex<double> eta, std::complex<double> rho) -> Result<std::complex<double>>	)text",
 R"text(cryptographic_protocols	docs/reference/cryptographic_protocols.md	Key exchange, commitments, proofs of knowledge, shared secrets.
 PrimeGroup	class PrimeGroup	The powers of g modulo a prime p, of which there are q, a prime. Exponents are any integers. All functions that take elements give domain_error for a number that is not in the group.
 PrimeGroup::make	static auto make(BigInt p, BigInt q, BigInt g) -> Result<PrimeGroup>	domain_error unless p and q are primes (here: pass the test of Baillie and PSW), q divides p - 1 and g has the order q.
