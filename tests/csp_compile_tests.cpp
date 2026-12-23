@@ -307,6 +307,16 @@ auto main() -> int {
                            "the local-search output says it is incomplete");
                   t.expect(b.has_value() && b->contains("UNKNOWN"),
                            "and that a false return means unknown, not unsatisfiable");
+
+                  // On a device a search can also fail to run, which is a third outcome.
+                  for (EmitOptions o : {ex, mc}) {
+                      o.target = Target::cuda;
+                      const auto device = emit(w, o);
+                      t.expect(device.has_value() && device->contains("nc_outcome::exhausted") &&
+                                   device->contains("nc_outcome::failed") &&
+                                   device->contains("nc_kernels_ran()"),
+                               "the CUDA launcher keeps a failure apart from a finished search");
+                  }
               })
         .test("the_emitted_text_is_well_formed_for_the_language_it_targets",
               [](TestContext& t) {
@@ -333,7 +343,8 @@ auto main() -> int {
                   auto cs = emit(w, cu);
                   t.expect(cs.has_value(), "the CUDA local search emits");
                   t.expect(cs.has_value() &&
-                               cs->contains("bool " + entry_point_name(cu) + "(nc_span<long long> out)"),
+                               cs->contains("auto " + entry_point_name(cu) +
+                                            "(nc_span<long long> out) -> nc_outcome"),
                            "and defines a host launcher with exactly the promised name");
                   t.expect(cs.has_value() && cs->contains("cudaMemcpy"),
                            "which actually copies the results back");
