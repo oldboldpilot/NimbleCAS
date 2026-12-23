@@ -4966,7 +4966,7 @@ target_sources(nimblecas_coulomb_functions PUBLIC
   FILE_SET CXX_MODULES FILES src/coulomb_functions/coulomb_functions.cppm)
 target_sources(nimblecas_coulomb_functions PRIVATE src/coulomb_functions/coulomb_functions.cpp)
 target_link_libraries(nimblecas_coulomb_functions
-  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions)
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_special)
 add_executable(coulomb_functions_tests tests/coulomb_functions_tests.cpp)
 target_link_libraries(coulomb_functions_tests PRIVATE nimblecas_coulomb_functions nimblecas_testing std_module)
 add_test(NAME coulomb_functions_tests COMMAND coulomb_functions_tests)

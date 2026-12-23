@@ -40,7 +40,7 @@ reference and on `main`. **Missing** names the backlog row that will add it. "Re
 | 30 Spheroidal | λ, Ps, Qs, S⁽¹⁻⁴⁾ in the normalization of DLMF, prolate and oblate ([spheroidal_functions](spheroidal_functions.md)); λ (Flammer), S⁽¹⁾_mn, R⁽¹⁾, R⁽²⁾ | Ps, Qs of a complex argument (30.6); complex γ² |
 | 31 Heun | Hℓ and Hℓ′ for complex parameters, Hf and Hp with their eigenvalues for real ones ([heun_functions](heun_functions.md)) | Hf for the other pairs of singular points and for complex parameters; path-multiplicative solutions (31.6); the confluent equations (31.12) |
 | 32 Painlevé | P_I–P_VI as initial-value solutions on the real line, through the poles ([painleve](painleve.md)) | complex z; Bäcklund transformations (32.7); rational and other special solutions (32.8 to 32.10); the connection formulas (32.11) |
-| 33 Coulomb | F_ℓ, G_ℓ; H_ℓ^±, and f, h, s, c of attractive and repulsive fields ([coulomb_functions](coulomb_functions.md)) | complex ℓ, η, ρ (33.13) |
+| 33 Coulomb | F_ℓ, G_ℓ; H_ℓ^±, and f, h, s, c of attractive and repulsive fields; F, G, H^± for complex ℓ, η, ρ ([coulomb_functions](coulomb_functions.md)) | — |
 | 34 3j, 6j, 9j | all three, Clebsch–Gordan and Racah W, exact as ±√(rational) ([angular_momentum](angular_momentum.md)) | — |
 | 35 Matrix argument | Γ_m, B_m, zonal Z_κ, A_ν, pFq and with it ₁F₁ and ₂F₁, Laguerre and Jacobi functions; B_ν and Ψ for matrices of order 1 and 2 ([matrix_argument_functions](matrix_argument_functions.md)) | B_ν and Ψ for m > 2 |
 | 36 Coalescing saddles | Ψ_K, Ψ⁽ᴱ⁾, Ψ⁽ᴴ⁾ and the forms with k ([diffraction_integrals](diffraction_integrals.md)) | large variables, where the series do not reach |
