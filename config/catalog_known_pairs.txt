@@ -9,13 +9,9 @@ algnum.NumberField bigalgnum.BigNumberField
 algnum.NumberField finite_field.Field
 algnum.NumberField numberfield.Field
 algpoly.AlgebraicPoly bigalgpoly.BigAlgebraicPoly
-analysis.is_positive_definite matstruct.is_symmetric_positive_definite
-analysis.is_stable_lyapunov control.is_lyapunov_stable
-analysis.lyapunov_solve control.lyapunov_solve
 analysis.lyapunov_solve linear_systems.lyapunov
 analysis.matrix_norm_1 special.matrix_norm_1
 analysis.matrix_norm_1 svd.matrix_norm_2
-analysis.matrix_norm_inf semigroup.operator_norm_inf
 analysis.matrix_norm_inf special.matrix_norm_inf
 analytics.beta special.beta
 analytics.correlation transforms.correlation
@@ -27,8 +23,6 @@ analytics.mean statbase.real_mean
 analytics.mean stats.mean
 analytics.min_variance_weights portfolio.min_variance_weights
 analytics.tangency_weights portfolio.tangency_weights
-analytics.variance montecarlo.sample_variance
-analytics.variance statbase.real_variance
 analytics.variance stats.variance
 arithmetic_algorithms.fast_divmod bigint.BigInt::divmod
 arithmetic_algorithms.fast_multiply bigdecimal.BigDecimal::multiply
@@ -148,7 +142,6 @@ elliptic_functions.complex_weierstrass_zeta special.weierstrass_zeta
 elliptic_integrals.complex_carlson_rc special.carlson_rc
 elliptic_integrals.complex_carlson_rd special.carlson_rd
 elliptic_integrals.complex_carlson_rf special.carlson_rf
-elliptic_integrals.complex_carlson_rj special.carlson_rj
 elliptic_integrals.complex_elliptic_e special.elliptic_e
 elliptic_integrals.complex_elliptic_e_inc special.elliptic_e_inc
 elliptic_integrals.complex_elliptic_f special.elliptic_f
@@ -177,8 +170,6 @@ homology.multiply quantum_states.multiply
 hypergeometric_functions.complex_hypergeom_pfq special.hypergeom_pfq
 integers.moebius posets.moebius
 integers.moebius posets.moebius_from
-interpolation.poly_evaluate polynomial.Polynomial::evaluate
-interpolation.poly_evaluate spectral.evaluate_poly
 jump_calculus.levy_feynman_kac_residual stochastic_calculus.feynman_kac_residual
 kronprod.direct_sum surfaces.direct_sum
 legendre_general.legendre_q_general special.legendre_q
@@ -291,7 +282,6 @@ polyexpr.square_free_factor polynomial.Polynomial::square_free_factorization
 q_functions.basic_hypergeometric q_polynomials.exact_basic_hypergeometric
 q_functions.q_pochhammer q_polynomials.exact_q_pochhammer
 q_functions.terminating_basic_hypergeometric q_polynomials.exact_basic_hypergeometric
-qmc.rational_to_double bigrational.BigRational::to_double
 qmc.rational_to_double doubledouble.DoubleDouble::from_double
 quantum.scale bigdecimal.BigDecimal::scale
 quantum_states.add bigmatrix.BigMatrix::add
@@ -302,8 +292,6 @@ quantum_states.multiply cmatrix.ComplexMatrix::multiply
 quantum_states.multiply matrix.Matrix::multiply
 roots.evaluate bigratpoly.BigRationalPoly::evaluate
 roots.evaluate polynomial.Polynomial::evaluate
-roots.evaluate spectral.evaluate_poly
-semigroup.adjoint cmatrix.ComplexMatrix::adjoint
 semigroup.adjoint matrix_functions.ZMatrix::adjoint
 semigroup.adjoint quantum_states.StateMatrix::adjoint
 simulation.integrator symint.integrate
@@ -313,7 +301,6 @@ singularities.complex_zeros normal_forms.PolyMatrix::zero
 special.matrix_norm_1 svd.matrix_norm_2
 spectra.autocorrelation stochastic.autocorrelation
 spectra.levinson_durbin timeseries.levinson_durbin
-spectral.evaluate_poly polynomial.Polynomial::evaluate
 statbase.real_mean stats.mean
 statbase.real_transpose bigmatrix.BigMatrix::transpose
 statbase.real_transpose cmatrix.ComplexMatrix::transpose

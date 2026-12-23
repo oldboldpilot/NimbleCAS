@@ -17,7 +17,7 @@ computed-subscript 5 src/cheigen/cheigen.cppm
 computed-subscript 10 src/cmatrix/cmatrix.cppm
 computed-subscript 1 src/combinatorics/combinatorics.cppm
 computed-subscript 22 src/compsense/compsense.cppm
-computed-subscript 25 src/control/control.cppm
+computed-subscript 21 src/control/control.cppm
 computed-subscript 2 src/csp/csp.cppm
 computed-subscript 4 src/csp_compile/csp_compile.cppm
 computed-subscript 1 src/csp_dist/csp_dist.cppm
@@ -116,9 +116,9 @@ error-by-hand 2 src/adaptive/filtering.cpp
 error-by-hand 18 src/algebraic_geometry/algebraic_geometry.cpp
 error-by-hand 23 src/algnum/algnum.cppm
 error-by-hand 15 src/algpoly/algpoly.cppm
-error-by-hand 35 src/analysis/analysis.cppm
+error-by-hand 27 src/analysis/analysis.cppm
 error-by-hand 4 src/analytic_continuation/analytic_continuation.cpp
-error-by-hand 5 src/analytics/analytics.cppm
+error-by-hand 1 src/analytics/analytics.cppm
 error-by-hand 9 src/angular_momentum/angular_momentum.cpp
 error-by-hand 3 src/astro_time/ephemeris.cpp
 error-by-hand 2 src/astro_time/time.cpp
@@ -163,7 +163,7 @@ error-by-hand 12 src/connecting_orbits/connecting_orbits.cpp
 error-by-hand 1 src/constants/constants.cppm
 error-by-hand 4 src/contfrac/contfrac.cpp
 error-by-hand 3 src/contour_integrals/contour_integrals.cpp
-error-by-hand 78 src/control/control.cppm
+error-by-hand 71 src/control/control.cppm
 error-by-hand 1 src/convex_gauge/convex_gauge.cpp
 error-by-hand 4 src/csp/csp.cppm
 error-by-hand 10 src/csp_compile/csp_compile.cppm
@@ -244,7 +244,7 @@ error-by-hand 6 src/int128/int128.cppm
 error-by-hand 15 src/integers/integers.cpp
 error-by-hand 4 src/integrate/integrate.cppm
 error-by-hand 62 src/inteq/inteq.cppm
-error-by-hand 42 src/interpolation/interpolation.cppm
+error-by-hand 40 src/interpolation/interpolation.cppm
 error-by-hand 3 src/jit/jit.cppm
 error-by-hand 70 src/jordan/jordan.cppm
 error-by-hand 1 src/jump_calculus/jump_calculus.cpp
@@ -342,7 +342,7 @@ error-by-hand 4 src/plugins/sde_plugin.cpp
 error-by-hand 1 src/plugins/special_plugin.cpp
 error-by-hand 5 src/polyexpr/polyexpr.cppm
 error-by-hand 9 src/polynomial/polynomial.cppm
-error-by-hand 4 src/portfolio/portfolio.cppm
+error-by-hand 2 src/portfolio/portfolio.cppm
 error-by-hand 24 src/powerseries/powerseries.cppm
 error-by-hand 6 src/pricing/pricing.cppm
 error-by-hand 2 src/probdist/probdist.cppm
@@ -395,10 +395,10 @@ error-by-hand 4 src/special/special_families.cpp
 error-by-hand 9 src/special/special_real.cpp
 error-by-hand 7 src/spectra/estimate.cpp
 error-by-hand 10 src/spectra/time_frequency.cpp
-error-by-hand 90 src/spectral/spectral.cppm
+error-by-hand 88 src/spectral/spectral.cppm
 error-by-hand 86 src/splines/splines.cppm
 error-by-hand 57 src/splitfield/splitfield.cppm
-error-by-hand 3 src/statbase/statbase.cpp
+error-by-hand 2 src/statbase/statbase.cpp
 error-by-hand 43 src/statinfer/statinfer.cppm
 error-by-hand 1 src/stationary/stationary.cpp
 error-by-hand 5 src/statistical_mechanics/statistical_mechanics.cpp

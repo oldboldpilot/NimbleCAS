@@ -208,6 +208,8 @@ struct JacobiElliptic {
 // ---------------------------------------------------------------------------
 
 [[nodiscard]] auto normal_cdf(double x) -> Result<double>;
+// The x with normal_cdf(x) = p, to a few units in the last place; a relative error of 1e-9 for p below 1e-300.
+// domain_error unless 0 < p < 1.
 [[nodiscard]] auto normal_quantile(double p) -> Result<double>;
 [[nodiscard]] auto chi2_cdf(double k, double x) -> Result<double>;
 [[nodiscard]] auto student_t_cdf(double nu, double t) -> Result<double>;
@@ -2376,48 +2378,33 @@ auto normal_cdf(double x) -> Result<double> {
 }
 
 auto normal_quantile(double p) -> Result<double> {
-    if (!std::isfinite(p) || p <= 0.0 || p >= 1.0) {
+    if (!(p > 0.0 && p < 1.0)) {
         return make_error<double>(MathError::domain_error);
     }
-    if (p == 0.5) return 0.0;
-    // Acklam rational approximation + 2 Halley steps to full 15-digit precision
-    constexpr double a1 = -3.969683028665376e+01, a2 = 2.209460984245205e+02,
-                     a3 = -2.759285104469687e+02, a4 = 1.383577518672690e+02,
-                     a5 = -3.066479806614716e+01, a6 = 2.506628277459239e+00;
-    constexpr double b1 = -5.447609879822406e+01, b2 = 1.615858368580409e+02,
-                     b3 = -1.556989798598866e+02, b4 = 6.680131188771972e+01,
-                     b5 = -1.328068155288572e+01;
-    constexpr double c1 = -7.784894002430293e-03, c2 = -3.223964580411365e-01,
-                     c3 = -2.400758277161838e+00, c4 = -2.549732539343734e+00,
-                     c5 = 4.374664141464968e+00, c6 = 2.938163982698783e+00;
-    constexpr double d1 = 7.784695709041462e-03, d2 = 3.224671290700398e-01,
-                     d3 = 2.445134137142996e+00, d4 = 3.754408661907416e+00;
-    constexpr double p_low = 0.02425;
-    double x = 0.0;
-    if (p < p_low) {
-        const double q = std::sqrt(-2.0 * std::log(p));
-        x = (((((c1 * q + c2) * q + c3) * q + c4) * q + c5) * q + c6) /
-            ((((d1 * q + d2) * q + d3) * q + d4) * q + 1.0);
-    } else if (p <= 1.0 - p_low) {
-        const double q = p - 0.5;
-        const double r = q * q;
-        x = (((((a1 * r + a2) * r + a3) * r + a4) * r + a5) * r + a6) * q /
-            (((((b1 * r + b2) * r + b3) * r + b4) * r + b5) * r + 1.0);
-    } else {
-        const double q = std::sqrt(-2.0 * std::log(1.0 - p));
-        x = -(((((c1 * q + c2) * q + c3) * q + c4) * q + c5) * q + c6) /
-            ((((d1 * q + d2) * q + d3) * q + d4) * q + 1.0);
+    if (p > 0.5) {  // 1 - p is exact here
+        return normal_quantile(1.0 - p).transform(std::negate{});
     }
-    // 2 Halley refinements
-    for (int i = 0; i < 2; ++i) {
-        const double err = 0.5 * std::erfc(-x * (1.0 / std::numbers::sqrt2)) - p;
-        const double pdf = std::exp(-0.5 * x * x) / std::sqrt(kTwoPi);
-        const double u = err / pdf;
-        x -= u / (1.0 + 0.5 * x * u);
-    }
-    return finish_real(x);
+    // Acklam's rational approximation, to a relative error of about 1e-9.
+    const auto horner = [](std::initializer_list<double> coefficients, double x) {
+        return std::ranges::fold_left(coefficients, 0.0, [x](double sum, double a) { return sum * x + a; });
+    };
+    const double q = p < 0.02425 ? std::sqrt(-2.0 * std::log(p)) : p - 0.5;
+    const double x =
+        p < 0.02425
+            ? horner({-7.784894002430293e-03, -3.223964580411365e-01, -2.400758277161838e+00, -2.549732539343734e+00,
+                      4.374664141464968e+00, 2.938163982698783e+00}, q) /
+                  horner({7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e+00, 3.754408661907416e+00, 1.0}, q)
+            : horner({-3.969683028665376e+01, 2.209460984245205e+02, -2.759285104469687e+02, 1.383577518672690e+02,
+                      -3.066479806614716e+01, 2.506628277459239e+00}, q * q) * q /
+                  horner({-5.447609879822406e+01, 1.615858368580409e+02, -1.556989798598866e+02, 6.680131188771972e+01,
+                          -1.328068155288572e+01, 1.0}, q * q);
+    // One step of Halley's method cubes that error. Towards 1/2 the difference is that of the parts above 1/2, which
+    // are exact in p; erfc there would lose the digits of a small x.
+    const double z = x * (1.0 / std::numbers::sqrt2);
+    const double difference = p < 0.25 ? 0.5 * std::erfc(-z) - p : 0.5 * std::erf(z) - (p - 0.5);
+    const double u = difference * std::sqrt(kTwoPi) * std::exp(0.5 * x * x);
+    return finish_real(x - u / (1.0 + 0.5 * x * u));
 }
-
 auto chi2_cdf(double k, double x) -> Result<double> {
     if (!std::isfinite(k) || !std::isfinite(x) || k <= 0.0 || x < 0.0) {
         return make_error<double>(MathError::domain_error);

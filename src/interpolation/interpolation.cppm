@@ -42,13 +42,6 @@ import nimblecas.ratpoly;
 export namespace nimblecas {
 
 // ---------------------------------------------------------------------------
-// Evaluation of an exact rational polynomial (Horner over Q).
-// ---------------------------------------------------------------------------
-// p(x) evaluated exactly at a rational point. Handy for checking that an
-// interpolant passes through its nodes; fails only on overflow.
-[[nodiscard]] auto poly_evaluate(const RationalPoly& p, const Rational& x) -> Result<Rational>;
-
-// ---------------------------------------------------------------------------
 // Lagrange interpolation.
 // ---------------------------------------------------------------------------
 // The i-th Lagrange basis polynomial L_i(x) = Π_{j!=i} (x - x_j)/(x_i - x_j): the
@@ -216,23 +209,6 @@ namespace {
 }  // namespace
 
 // --- Polynomial evaluation --------------------------------------------------
-
-auto poly_evaluate(const RationalPoly& p, const Rational& x) -> Result<Rational> {
-    const std::span<const Rational> c = p.coefficients();
-    Rational acc{};  // 0/1
-    for (std::size_t k = c.size(); k-- > 0;) {  // high degree -> low (Horner)
-        auto m = acc.multiply(x);
-        if (!m) {
-            return make_error<Rational>(m.error());
-        }
-        auto a = m->add(c[k]);
-        if (!a) {
-            return make_error<Rational>(a.error());
-        }
-        acc = *a;
-    }
-    return acc;
-}
 
 // --- Lagrange ---------------------------------------------------------------
 

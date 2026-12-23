@@ -43,16 +43,6 @@ The numerical (double) paths do not overflow-check — they carry the usual
 floating-point rounding, and their `domain_error` returns guard the *shape* of
 the input (grid size, matrix conformance, mesh validity), not conditioning.
 
-## Exact utility
-
-```cpp
-[[nodiscard]] auto evaluate_poly(const RationalPoly& p, const Rational& x) -> Result<Rational>;
-```
-
-| Function | Behavior |
-| :--- | :--- |
-| `evaluate_poly` | Evaluate a `RationalPoly` at a rational point by Horner's scheme; exact over `Q`. The zero polynomial evaluates to `0`. Fails only on `Rational` overflow. |
-
 ## Exact spectral-Galerkin over `Q`
 
 All coefficient vectors are low-degree/low-mode first (`c[k]` multiplies `P_k` or

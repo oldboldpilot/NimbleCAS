@@ -355,5 +355,16 @@ auto main() -> int {
                       nimblecas::pricing::OptionSpec{}, 100.0, false, 100, 4, 1);
                   t.expect(r && r->price == 0.0, "knocked out at once");
               })
+        .test("normal_distribution_of_special",
+              [](TestContext& t) {
+                  constexpr double inf = std::numeric_limits<double>::infinity();
+                  t.expect(nimblecas::pricing::norm_cdf(inf) == 1.0 && nimblecas::pricing::norm_cdf(-inf) == 0.0 &&
+                               nimblecas::pricing::norm_cdf(0.0) == 0.5 &&
+                               std::isnan(nimblecas::pricing::norm_cdf(std::numeric_limits<double>::quiet_NaN())),
+                           "infinities, 0 and a NaN");
+                  // 1 - 2^-40: the digits of the upper tail were lost before.
+                  t.expect_that(nimblecas::pricing::inverse_norm_cdf(1.0 - 0x1p-40),
+                                [](double z) { return std::abs(z - 7.047700256664409) < 1e-14; }, "the upper tail");
+              })
         .run();
 }

@@ -402,5 +402,16 @@ auto main() -> int {
                   expect_close(t, debye(1, 0.0), 1.0, 1e-15, "D_1(0) == 1");
                   expect_close(t, debye(3, 1.0), 0.6744155640774657, 1e-12, "D_3(1)");
               })
+        .test("normal_quantile_digits",
+              [](TestContext& t) {
+                  // mpmath with 60 digits: the root of ncdf(x) - p for the double p.
+                  for (const auto& [p, x] : {std::pair{0.4999999999990905, -2.2797651350911116e-12}, std::pair{0.4999, -0.00025066283008800747}, std::pair{0.3, -0.5244005127080408}, std::pair{0.25, -0.6744897501960817}, std::pair{0.1, -1.2815515655446004}, std::pair{0.02425, -1.972961051311885}, std::pair{0.001, -3.0902323061678136}, std::pair{1e-10, -6.361340902404057}, std::pair{1e-100, -21.273453560965326}, std::pair{1e-300, -37.0470962993612}}) {
+                      t.expect_that(nimblecas::normal_quantile(p), [x](double got) { return std::abs(got - x) <= 1e-15 * std::abs(x); },
+                                    std::format("the quantile of {}", p));
+                      const double upper = 1.0 - p;
+                      t.expect(upper == 1.0 || nimblecas::normal_quantile(upper) == nimblecas::normal_quantile(1.0 - upper).transform(std::negate{}),
+                               "the halves are mirror images");
+                  }
+              })
         .run();
 }

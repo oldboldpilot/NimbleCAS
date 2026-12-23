@@ -22,6 +22,7 @@ Depends on [`core`](core.md).
 | `IPlugin` | Base interface for DI-managed plugin services (`info() -> PluginInfo`). |
 | `PluginRegistry` | Thread-safe DI container (`register_instance`, `register_factory`, `resolve`, `resolve_as<T>`, `load_plugin`, `contains`, `list_keys`, `clear`). |
 | `DynamicPlugin` | RAII handle for `.so`/`.dylib`/`.dll` plugins exporting `nimblecas_register_plugin(PluginRegistry&)`. |
+| `PluginRegistration` | A constant at namespace scope of a plugin library, one for each service: its key, and how to make it. It announces the service while the system loads the library. |
 | `global_plugin_registry()` | Process-wide `PluginRegistry` singleton. |
 
 ## Dynamic plugin handle

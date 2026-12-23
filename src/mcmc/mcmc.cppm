@@ -77,13 +77,12 @@ struct McmcResult {
                                        std::uint64_t burn_in, std::uint64_t seed,
                                        std::uint64_t chains) -> Result<std::vector<McmcResult>>;
 
-// Arithmetic mean of a chain. Self-contained (no montecarlo dependency). Returns
-// domain_error on an empty span or a value that is not finite, overflow if the sum leaves the
-// range of a double.
+// Arithmetic mean of a chain: real_mean of nimblecas.statbase. domain_error on an empty span or a value
+// that is not finite.
 [[nodiscard]] auto chain_mean(std::span<const double> chain) -> Result<double>;
 
-// Population variance of a chain (sum of squared deviations divided by n, not n − 1).
-// Self-contained. Returns domain_error on an empty span.
+// Population variance of a chain (sum of squared deviations divided by n, not n − 1): real_variance of
+// nimblecas.statbase with ddof 0. As chain_mean; overflow for a result out of range.
 [[nodiscard]] auto chain_variance(std::span<const double> chain) -> Result<double>;
 
 }  // namespace nimblecas
@@ -204,36 +203,6 @@ auto run_parallel_chains(const std::function<double(double)>& log_density, doubl
     }
 
     return results;
-}
-
-auto chain_mean(std::span<const double> chain) -> Result<double> {
-    if (chain.empty() || !finite_values(chain)) {
-        return make_error<double>(MathError::domain_error);
-    }
-    double sum = 0.0;
-    for (const double v : chain) {
-        sum += v;
-    }
-    if (!std::isfinite(sum)) {
-        return make_error<double>(MathError::overflow);
-    }
-    return sum / static_cast<double>(chain.size());
-}
-
-auto chain_variance(std::span<const double> chain) -> Result<double> {
-    // Two-pass: mean first, then the sum of squared deviations (more stable than E[x^2] -
-    // E[x]^2). Population variance divides by n, so a single point is allowed (variance 0).
-    return chain_mean(chain).and_then([&](double mean) -> Result<double> {
-        double sq = 0.0;
-        for (const double v : chain) {
-            const double d = v - mean;
-            sq += d * d;
-        }
-        if (!std::isfinite(sq)) {
-            return make_error<double>(MathError::overflow);
-        }
-        return sq / static_cast<double>(chain.size());
-    });
 }
 
 }  // namespace nimblecas

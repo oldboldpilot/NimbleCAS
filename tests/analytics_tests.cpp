@@ -141,5 +141,21 @@ auto main() -> int {
                   }
                   t.expect(monotone, "frontier returns non-decreasing");
               })
+        .test("frontier_with_a_ridge",
+              [](TestContext& t) {
+                  // Two uncorrelated assets with variances 1 and 3; with the ridge 1 they are 2 and 4: weights 2/3, 1/3.
+                  const std::vector<std::vector<double>> cov{{1.0, 0.0}, {0.0, 3.0}};
+                  const std::vector<double> mu{0.1, 0.4};
+                  t.expect_that(nimblecas::analytics::min_variance_weights(cov, 1.0),
+                                [](const auto& w) { return std::abs(w.at(0) - 2.0 / 3.0) < 1e-15 && std::abs(w.at(1) - 1.0 / 3.0) < 1e-15; },
+                                "the ridge changes the weights");
+                  t.expect_error(nimblecas::analytics::min_variance_weights(cov, -1.0), nimblecas::MathError::domain_error, "a negative ridge");
+                  // From the return (2 * 0.1 + 0.4) / 3 = 0.2 of the least variance to 0.4, all in the second asset.
+                  t.expect_that(nimblecas::analytics::efficient_frontier(cov, mu, 3, 1.0), [](const auto& points) {
+                                    return points.size() == 3 && std::abs(points.front().ret - 0.2) < 1e-15 &&
+                                           std::abs(points.back().ret - 0.4) < 1e-15 && std::abs(points.back().weights.at(1) - 1.0) < 1e-14 &&
+                                           std::abs(points.back().risk - std::sqrt(3.0)) < 1e-14;
+                                }, "a frontier of three points");
+              })
         .run();
 }

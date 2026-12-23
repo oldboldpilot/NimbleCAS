@@ -58,10 +58,12 @@ export namespace nimblecas {
 
 // ||A||_1 = max over columns j of sum_i |a_ij| (max absolute column sum). EXACT over Q.
 // Requires a non-empty matrix; a 0x0 / 0-column matrix yields domain_error.
+// This is operator_norm_1 of nimblecas.semigroup, which gives 0 for an empty matrix.
 [[nodiscard]] auto matrix_norm_1(const Matrix& a) -> Result<Rational>;
 
 // ||A||_inf = max over rows i of sum_j |a_ij| (max absolute row sum). EXACT over Q.
 // Requires a non-empty matrix; a 0-row matrix yields domain_error.
+// This is operator_norm_inf of nimblecas.semigroup, which gives 0 for an empty matrix.
 [[nodiscard]] auto matrix_norm_inf(const Matrix& a) -> Result<Rational>;
 
 // kappa_1(A) = ||A||_1 * ||A^{-1}||_1, EXACT over Q. Requires a square, nonsingular
@@ -266,9 +268,9 @@ inline constexpr std::size_t kMaxLyapunovSize = 24;
 // system is singular exactly when a product of two eigenvalues of A equals 1.
 [[nodiscard]] auto stein_solve(const Matrix& a, const Matrix& q) -> Result<Matrix>;
 
-// Test P > 0 (positive definite) via Sylvester's criterion: all n leading principal minors
-// are strictly positive, each an EXACT rational determinant. The criterion holds only for a
-// SYMMETRIC P, so anything else is domain_error.
+// Whether a SYMMETRIC P is positive definite, exact for entries of any size; domain_error for a
+// matrix that is not symmetric. nimblecas.matstruct decides it: is_symmetric_positive_definite
+// there says false instead.
 [[nodiscard]] auto is_positive_definite(const Matrix& p) -> Result<bool>;
 
 // Continuous-LTI asymptotic stability of dx/dt = A x, decided EXACTLY over Q: pick Q = I,
@@ -425,65 +427,6 @@ namespace {
 }  // namespace
 
 // --- condition number -------------------------------------------------------
-
-auto matrix_norm_1(const Matrix& a) -> Result<Rational> {
-    if (a.rows() == 0 || a.cols() == 0) {
-        return make_error<Rational>(MathError::domain_error);
-    }
-    Rational best;  // 0/1; column sums are non-negative
-    for (std::size_t j = 0; j < a.cols(); ++j) {
-        Rational sum;  // 0/1
-        for (std::size_t i = 0; i < a.rows(); ++i) {
-            auto abs = rat_abs(a.at(i, j));
-            if (!abs) {
-                return make_error<Rational>(abs.error());
-            }
-            auto next = sum.add(*abs);
-            if (!next) {
-                return make_error<Rational>(next.error());
-            }
-            sum = *next;
-        }
-        // best = max(best, sum): sum - best > 0 ?
-        auto diff = sum.subtract(best);
-        if (!diff) {
-            return make_error<Rational>(diff.error());
-        }
-        if (diff->numerator() > 0) {
-            best = sum;
-        }
-    }
-    return best;
-}
-
-auto matrix_norm_inf(const Matrix& a) -> Result<Rational> {
-    if (a.rows() == 0 || a.cols() == 0) {
-        return make_error<Rational>(MathError::domain_error);
-    }
-    Rational best;  // 0/1
-    for (std::size_t i = 0; i < a.rows(); ++i) {
-        Rational sum;  // 0/1
-        for (std::size_t j = 0; j < a.cols(); ++j) {
-            auto abs = rat_abs(a.at(i, j));
-            if (!abs) {
-                return make_error<Rational>(abs.error());
-            }
-            auto next = sum.add(*abs);
-            if (!next) {
-                return make_error<Rational>(next.error());
-            }
-            sum = *next;
-        }
-        auto diff = sum.subtract(best);
-        if (!diff) {
-            return make_error<Rational>(diff.error());
-        }
-        if (diff->numerator() > 0) {
-            best = sum;
-        }
-    }
-    return best;
-}
 
 auto condition_1(const Matrix& a) -> Result<Rational> {
     if (!a.is_square()) {
@@ -1229,41 +1172,6 @@ auto stein_solve(const Matrix& a, const Matrix& q) -> Result<Matrix> {
         return make_error<Matrix>(x.error());
     }
     return unvec(*x, n);
-}
-
-auto is_positive_definite(const Matrix& p) -> Result<bool> {
-    if (!p.is_square()) {
-        return make_error<bool>(MathError::domain_error);
-    }
-    const std::size_t n = p.rows();
-    for (std::size_t i = 0; i < n; ++i) {
-        for (std::size_t j = 0; j < i; ++j) {
-            if (!(p.at(i, j) == p.at(j, i))) {
-                return make_error<bool>(MathError::domain_error);
-            }
-        }
-    }
-    // Sylvester's criterion: every leading principal minor must be strictly positive.
-    for (std::size_t k = 1; k <= n; ++k) {
-        std::vector<std::vector<Rational>> block(k, std::vector<Rational>(k, Rational{}));
-        for (std::size_t i = 0; i < k; ++i) {
-            for (std::size_t j = 0; j < k; ++j) {
-                block[i][j] = p.at(i, j);
-            }
-        }
-        auto sub = Matrix::from_rows(std::move(block));
-        if (!sub) {
-            return make_error<bool>(sub.error());
-        }
-        auto det = sub->determinant();
-        if (!det) {
-            return make_error<bool>(det.error());
-        }
-        if (det->numerator() <= 0) {  // den > 0, so the sign is the numerator's sign
-            return false;
-        }
-    }
-    return true;
 }
 
 auto is_stable_lyapunov(const Matrix& a) -> Result<bool> {
