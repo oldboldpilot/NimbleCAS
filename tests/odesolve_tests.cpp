@@ -1038,7 +1038,7 @@ auto resonance(TestContext& t) -> void {
     };
     for (const double tolerance : {1e-3, 1e-6, 1e-8, 1e-10}) {
         const auto s = solve(pi * pi, tolerance, 1.0);
-        t.expect(!s && s == std::unexpected(MathError::not_converged), std::format("no solution at tolerance {}", tolerance));
+        t.expect(s == std::unexpected(MathError::not_converged), std::format("no solution at tolerance {}", tolerance));
     }
     for (const double square : {pi * pi - 0.1, pi * pi + 1e-3, 80.0, -400.0}) {
         const auto s = solve(square, 1e-8, 1.0);
