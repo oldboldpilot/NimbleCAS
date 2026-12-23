@@ -342,6 +342,15 @@ target_link_libraries(nimblecas_cayley_dickson
   PUBLIC nimblecas_bigrational nimblecas_quaternion nimblecas_symbolic nimblecas_core std_module
   PRIVATE nimblecas_bigint nimblecas_bigmatrix nimblecas_dense_solvers nimblecas_expand nimblecas_statbase)
 
+# ---- nimblecas.cayley_dickson_laws : laws, zero divisors and derivations of these algebras ----
+add_library(nimblecas_cayley_dickson_laws ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_cayley_dickson_laws PUBLIC
+  FILE_SET CXX_MODULES FILES src/cayley_dickson_laws/cayley_dickson_laws.cppm)
+target_sources(nimblecas_cayley_dickson_laws PRIVATE src/cayley_dickson_laws/cayley_dickson_laws.cpp)
+target_link_libraries(nimblecas_cayley_dickson_laws
+  PUBLIC nimblecas_cayley_dickson nimblecas_bigmatrix nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_integers nimblecas_padic nimblecas_pde_analysis)
+
 # ---- nimblecas.quantum : exact non-commutative operator algebra (§7.15) ----
 add_library(nimblecas_quantum ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum PUBLIC
@@ -3572,6 +3581,12 @@ target_link_libraries(cayley_dickson_tests
           nimblecas_core nimblecas_testing std_module)
 add_test(NAME cayley_dickson_tests COMMAND cayley_dickson_tests)
 
+add_executable(cayley_dickson_laws_tests tests/cayley_dickson_laws_tests.cpp)
+target_link_libraries(cayley_dickson_laws_tests
+  PRIVATE nimblecas_cayley_dickson_laws nimblecas_cayley_dickson nimblecas_bigmatrix nimblecas_bigrational nimblecas_bigint
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME cayley_dickson_laws_tests COMMAND cayley_dickson_laws_tests)
+
 add_executable(distributions_tests tests/distributions_tests.cpp)
 target_link_libraries(distributions_tests
   PRIVATE nimblecas_distributions nimblecas_rng nimblecas_core nimblecas_testing std_module)
@@ -5641,6 +5656,7 @@ add_test(NAME mcp_fuzz COMMAND mcp_fuzz)
 set_tests_properties(mcp_fuzz PROPERTIES LABELS fuzz TIMEOUT 300)
 nimblecas_add_fuzz(quaternion nimblecas_fuzz_exact)
 nimblecas_add_fuzz(hypercomplex nimblecas_fuzz_exact nimblecas_quaternion nimblecas_complex)
+nimblecas_add_fuzz(cayley_dickson_laws nimblecas_cayley_dickson nimblecas_bigmatrix nimblecas_bigrational nimblecas_bigint)
 nimblecas_add_fuzz(cayley_dickson nimblecas_fuzz_exact nimblecas_quaternion nimblecas_ratpoly nimblecas_bigrational nimblecas_bigint nimblecas_symbolic)
 nimblecas_add_fuzz(diffgeom nimblecas_tensor_algebra nimblecas_tensor nimblecas_diff
                    nimblecas_evalnum nimblecas_quadrature nimblecas_symbolic)
