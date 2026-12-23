@@ -926,8 +926,9 @@ auto main() -> int {
               })
         .test("file_memo_keeps_what_a_smaller_bound_cannot_serve",
               [](TestContext& t) {
-                  const auto path = std::filesystem::temp_directory_path() / "ncas_memo_bound.log";
-                  std::filesystem::remove(path);
+                  std::error_code ec;
+                  const auto path = std::filesystem::temp_directory_path(ec) / "ncas_memo_bound.log";
+                  std::filesystem::remove(path, ec);
                   const Payload key(3, std::byte{1});
                   const Payload value(100, std::byte{2});
                   {
@@ -944,16 +945,17 @@ auto main() -> int {
                       auto again = FileMemo::create(path);
                       t.expect(again && (*again)->size() == 1, "still there");
                   }
-                  std::filesystem::remove(path);
+                  std::filesystem::remove(path, ec);
               })
         .test("file_memo_refuses_a_file_that_is_not_a_log",
               [](TestContext& t) {
-                  const auto path = std::filesystem::temp_directory_path() / "ncas_memo_other.txt";
+                  std::error_code ec;
+                  const auto path = std::filesystem::temp_directory_path(ec) / "ncas_memo_other.txt";
                   const std::string text = "somebody's notes, long enough to look like a record";
                   std::ofstream(path, std::ios::binary) << text;
                   t.expect(!FileMemo::create(path), "refused");
-                  t.expect(std::filesystem::file_size(path) == text.size(), "left alone");
-                  std::filesystem::remove(path);
+                  t.expect(std::filesystem::file_size(path, ec) == text.size(), "left alone");
+                  std::filesystem::remove(path, ec);
               })
         .test("file_memo_bad_path_is_an_honest_error",
               [](TestContext& t) {

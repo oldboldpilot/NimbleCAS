@@ -34,10 +34,16 @@ auto fingerprint(std::int64_t code) -> ContentKey {
     return code % 6 > 3 ? ContentKey{1, 2} : content_key(key_of(code));
 }
 
+// Nothing here may throw: an escaping exception opens a dialog on Windows.
+auto temporary_directory() -> std::filesystem::path {
+    std::error_code error;
+    return std::filesystem::temp_directory_path(error);
+}
+
 class Scratch {
 public:
     explicit Scratch(std::uint64_t tag)
-        : path_(std::filesystem::temp_directory_path() /
+        : path_(temporary_directory() /
                 std::format("nimblecas_memo_fuzz_{}_{}.log",
                             std::chrono::steady_clock::now().time_since_epoch().count(), tag)) {
         remove();
@@ -150,7 +156,11 @@ auto damaged(const Codes& codes, std::size_t at, std::int64_t change, bool cut)
     }
     const std::uintmax_t where = at % length;
     if (cut) {
-        std::filesystem::resize_file(scratch.path(), where);
+        std::error_code error;
+        std::filesystem::resize_file(scratch.path(), where, error);
+        if (error) {
+            return "the log could not be cut";
+        }
     } else {
         std::fstream file(scratch.path(), std::ios::binary | std::ios::in | std::ios::out);
         file.seekg(static_cast<std::streamoff>(where));
@@ -185,7 +195,8 @@ auto foreign(const std::string& text) -> fuzz::Verdict {
     if (memo.has_value() != may_be_log) {
         return "accepted or refused wrongly";
     }
-    return may_be_log || std::filesystem::file_size(scratch.path()) == text.size()
+    std::error_code error;
+    return may_be_log || std::filesystem::file_size(scratch.path(), error) == text.size()
                ? fuzz::pass()
                : fuzz::Verdict{"the file was changed"};
 }
