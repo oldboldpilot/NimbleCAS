@@ -929,7 +929,7 @@ target_sources(nimblecas_control_design PRIVATE
   src/control_design/nonlinear.cpp
   src/control_design/ident.cpp)
 target_link_libraries(nimblecas_control_design
-  PUBLIC nimblecas_linear_systems nimblecas_symbolic nimblecas_core std_module
+  PUBLIC nimblecas_eigensolve nimblecas_symbolic nimblecas_core std_module
   PRIVATE nimblecas_bigrational nimblecas_bigratpoly nimblecas_simplify nimblecas_expand
           nimblecas_diff nimblecas_evalnum nimblecas_odesolve)
 
@@ -943,7 +943,7 @@ target_sources(nimblecas_simulation PRIVATE
   src/simulation/simulate.cpp
   src/simulation/library.cpp)
 target_link_libraries(nimblecas_simulation
-  PUBLIC nimblecas_linear_systems nimblecas_symbolic nimblecas_core std_module
+  PUBLIC nimblecas_eigensolve nimblecas_symbolic nimblecas_core std_module
   PRIVATE nimblecas_simplify nimblecas_diff nimblecas_evalnum nimblecas_graph nimblecas_odesolve)
 
 # ---- nimblecas.maxsat : weighted partial MaxSAT (core-guided, linear search, branch and bound) ----
@@ -1299,6 +1299,20 @@ add_executable(regularisation_tests tests/regularisation_tests.cpp)
 target_link_libraries(regularisation_tests
   PRIVATE nimblecas_regularisation nimblecas_testing std_module)
 add_test(NAME regularisation_tests COMMAND regularisation_tests)
+
+# ---- nimblecas.orbit_families : multiple shooting, family continuation, invariant tori, manifold connections ----
+add_library(nimblecas_orbit_families ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_orbit_families PUBLIC
+  FILE_SET CXX_MODULES FILES src/orbit_families/orbit_families.cppm)
+target_sources(nimblecas_orbit_families PRIVATE src/orbit_families/orbit_families.cpp)
+target_link_libraries(nimblecas_orbit_families
+  PUBLIC nimblecas_three_body nimblecas_bifurcation nimblecas_nlsolve nimblecas_floquet nimblecas_eigensolve nimblecas_symbolic nimblecas_odesolve nimblecas_core std_module)
+
+add_executable(orbit_families_tests tests/orbit_families_tests.cpp)
+target_link_libraries(orbit_families_tests
+  PRIVATE nimblecas_orbit_families nimblecas_testing std_module)
+add_test(NAME orbit_families_tests COMMAND orbit_families_tests)
+
 
 # ---- nimblecas.celestial : symbolic celestial mechanics / astrodynamics (composes the engine) ----
 add_library(nimblecas_celestial ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -3184,6 +3198,7 @@ nimblecas_add_fuzz(astro_time)
 nimblecas_add_fuzz(orbit_perturbations)
 nimblecas_add_fuzz(orbit_determination)
 nimblecas_add_fuzz(three_body)
+nimblecas_add_fuzz(orbit_families)
 nimblecas_add_fuzz(regularisation)
 nimblecas_add_fuzz(stationary)
 nimblecas_add_fuzz(library nimblecas_fuzz_exact)
@@ -3582,10 +3597,10 @@ nimblecas_add_fuzz(control_design nimblecas_linear_systems nimblecas_evalnum nim
 
 add_executable(simulation_tests tests/simulation_tests.cpp)
 target_link_libraries(simulation_tests
-  PRIVATE nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic nimblecas_core
+  PRIVATE nimblecas_simulation nimblecas_eigensolve nimblecas_symbolic nimblecas_core
           nimblecas_testing std_module)
 add_test(NAME simulation_tests COMMAND simulation_tests)
-nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
+nimblecas_add_fuzz(simulation nimblecas_eigensolve nimblecas_symbolic)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
