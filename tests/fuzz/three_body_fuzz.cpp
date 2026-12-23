@@ -343,6 +343,17 @@ auto main() -> int {
 
     suite.function("libration_points", libration_points, mu)
         .function("jacobi_constant", jacobi_constant, state, mu)
+        .function("cr3bp_rate", cr3bp_rate, state, mu)
+        .function("periodic_orbit",
+                  [](const State& s, double t, double m, std::size_t known) {
+                      // Now and then an orbit that does close.
+                      static const auto orbit = lyapunov_orbit(0.012150585, 1, 0.01);
+                      const bool good = known == 0 && orbit.has_value();
+                      return periodic_orbit(good ? orbit->state : s, good ? orbit->period : t, good ? 0.012150585 : m)
+                          .transform([](const PeriodicOrbit& o) { return flat(o.state); });
+                  },
+                  state, time, mu,
+                  fuzz::mapped(fuzz::integers(0, 9), [](std::int64_t v) { return static_cast<std::size_t>(v); }))
         .function("cr3bp_propagate",
                   [](const State& s, double t, double m) {
                       return cr3bp_propagate(s, t, m).transform([](const State& x) { return flat(x); });

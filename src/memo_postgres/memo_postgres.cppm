@@ -61,6 +61,11 @@ struct PgConnectionCloser {
 };
 using PgConnection = std::unique_ptr<PGconn, PgConnectionCloser>;
 
+// The most connections a pool may hold, and the longest table name: PostgreSQL cuts
+// identifiers at 63 bytes, and the longer index name made from the table adds nine.
+inline constexpr std::size_t kMaxPostgresPool = 1024;
+inline constexpr std::size_t kMaxMemoTableName = 54;
+
 // A `DistributedMemo` backed by a PostgreSQL table.
 //
 // The table is created if it does not exist, together with the unique index that makes `publish`
@@ -82,6 +87,8 @@ class PostgresMemo final : public DistributedMemo {
     // sent as a bound parameter and never interpolated at all.
     //
     // `pool_size` connections are opened; it is the ceiling on concurrent database work.
+    // domain_error for an empty conninfo, a zero pool size or value bound, a pool above
+    // kMaxPostgresPool, or a table that is no plain identifier or is over kMaxMemoTableName.
     [[nodiscard]] static auto create(std::string conninfo, std::string table = "nimblecas_memo",
                                      std::size_t pool_size = 4,
                                      std::size_t max_value_bytes = std::size_t{16} * 1024 * 1024)
@@ -313,6 +320,11 @@ auto PostgresMemo::create(std::string conninfo, std::string table, std::size_t p
     -> Result<std::unique_ptr<PostgresMemo>> {
     using Ret = std::unique_ptr<PostgresMemo>;
     if (conninfo.empty() || pool_size == 0 || max_value_bytes == 0) {
+        return make_error<Ret>(MathError::domain_error);
+    }
+    // A longer name would have both index names cut to one, leaving publish without its unique
+    // index; a wild pool size would fail to allocate.
+    if (pool_size > kMaxPostgresPool || table.size() > kMaxMemoTableName) {
         return make_error<Ret>(MathError::domain_error);
     }
     if (!is_plain_identifier(table)) {

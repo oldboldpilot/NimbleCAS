@@ -1,21 +1,12 @@
 # Modules whose exported functions are not all fuzzed yet (Code Policy Rule 76, backlog BL-010).
 # This list may only shrink. scripts/fuzz_tests.py check enforces both directions.
-analysis
-analytics
-bandsolve
-bitcsp
-bitset
 bondstrat
-cache
 calcvar
 celestial
 cheigen
 compsense
 constants
 control
-csp
-csp_compile
-csp_dist
 dae
 daenl
 dde
@@ -29,7 +20,6 @@ fft
 filter
 finance
 fixedincome
-forms
 futures
 fxstrat
 hmm
@@ -41,20 +31,14 @@ ipm
 jit
 krylov
 laplace
-latex
-lie
-logic
 logic_compile
 logic_dist
 logic_index
 logic_parser
-lp
 marketdata
 matstruct
 mcmc
 mechanics
-memo_dist
-memo_postgres
 mmstrat
 modgcd_dist
 montecarlo
@@ -87,7 +71,6 @@ probmethod
 qmc
 qrschur
 quantum
-reader
 riskextra
 rng
 sat_compile
@@ -107,11 +90,9 @@ stochastic
 svd
 svgplot
 symconst
-symint
 taskdag
 taskdag_sched
 taskdag_sgee
-vectorcalc
 wavelets
 webexport
 yieldcurve

@@ -34,6 +34,10 @@ import nimblecas.core;
 
 export namespace nimblecas {
 
+// The largest capacity a Bitset holds (128 MiB of words). A larger request is cut to it, and
+// capacity() says what was built.
+inline constexpr std::size_t kMaxBitsetCapacity = std::size_t{1} << 30;
+
 // A fixed-capacity set of bits [0, capacity) packed into 64-bit words (word w holds bits
 // 64w .. 64w+63, bit b of a word is value 1<<b). Copyable and movable; two bitsets compare
 // equal iff they have the same capacity and the same bit contents.
@@ -46,9 +50,9 @@ public:
     // A bitset able to hold indices [0, capacity), all bits initially clear. Allocates
     // ceil(capacity / 64) words. `noexcept`-adjacent: only the vector allocation can fail.
     explicit Bitset(std::size_t capacity)
-        : capacity_(capacity),
-          words_((capacity + 63) / 64, std::uint64_t{0}),
-          last_mask_(compute_last_mask(capacity)) {}
+        : capacity_(std::min(capacity, kMaxBitsetCapacity)),
+          words_((capacity_ + 63) / 64, std::uint64_t{0}),
+          last_mask_(compute_last_mask(capacity_)) {}
 
     [[nodiscard]] auto capacity() const noexcept -> std::size_t { return capacity_; }
     [[nodiscard]] auto word_count() const noexcept -> std::size_t { return words_.size(); }

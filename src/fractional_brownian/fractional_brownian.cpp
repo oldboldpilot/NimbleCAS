@@ -162,7 +162,7 @@ auto fractional_geometric_motion(const Expr& m, const Expr& s, const Expr& x0, c
     return check_names(time, path).and_then([&] { return check_hurst(hurst); }).and_then([&] {
         const Expr t = Expr::symbol(std::string{time});
         const Expr exponent = m * t + s * Expr::symbol(std::string{path});
-        return elementary_form(x0 * exponential(integral == FractionalIntegral::young ? exponent : exponent - half() * s * s * variance(hurst, t)));
+        return elementary_form(x0 * exp_of(integral == FractionalIntegral::young ? exponent : exponent - half() * s * s * variance(hurst, t)));
     });
 }
 

@@ -26,10 +26,14 @@ runs over the tearing variables only.
 ## Honesty boundary
 
 - Simulation is double precision; the tolerances bound an estimate of the error of each step.
+- `SimulationOptions::absolute` (1e-10) is in the units of each state. States much smaller than 1,
+  such as the flux of a small core, need it smaller in proportion.
 - Dummy derivatives are chosen at the start. During a run they are chosen again when the chosen
   pivots span less than half of the best that could be chosen. `Trajectory::reselections` counts
   these. A pendulum in Cartesian coordinates swinging past the horizontal is simulated this way.
-- A block with several solutions gives the one near the guess.
+- A block with several solutions gives the one near the guess, and during a run the one the
+  motion is on: the solution is followed from points already solved, in steps that move the
+  unknowns little. A jump between solutions closer than that is not noticed.
 - Events are found by `nimblecas.odesolve`, which samples the event function 8 times in each step.
   Where the samples show it turning back from zero, its extremum is searched for, so a pair of
   crossings between samples is found. A pair that leaves no trace in the samples is still missed.
@@ -39,11 +43,44 @@ runs over the tearing variables only.
   energy that left in jumps made by events and samples, such as a bounce, so far. Then
   `stored(t) - stored(0) = supplied - lost - jumped`.
 - Events that pile up, as those of a ball coming to rest, are an error that names the component.
-- Speed: on the development machine, in an unoptimised (-O0) build, a half-wave rectifier with an
-  ideal diode simulated over 8 time units with 6 events took about 780 ms when the equations were
-  walked as expression trees and about 47 ms with the compiled program.
-- This module does not write C++ code. `nimblecas.tape` can write C++ for its programs, but
-  simulation does not call that.
+- `step_source` writes C++ for a model with no events, samplers or equations solved by iteration.
+  The step is fixed and classical Runge-Kutta, so it has no error estimate, and the parameters are
+  compiled in.
+- `operating_point` stops when every rate is within 1e-9 of zero. Which rest point it finds depends
+  on the initial values.
+
+## Linearisation and generated code
+
+`linearize` gives the linear model `x' = A x + B u`, `y = C x + D u` about the initial point, with
+`u` named parameters and `y` named variables. `linearize_at` does the same with the named states
+set to given values at time 0; the other states keep their initial values. `operating_point`
+finds a rest point by Newton's method from the initial values, up to 50 steps, and returns the
+states there with the linear model about it.
+
+`step_source(model, name)` returns C++23 source, for a name that is an identifier, of
+`<name>_rates` and `<name>_step`, a classical Runge-Kutta step with a step size chosen by the
+caller. The states are in `<name>_states` and their start values in `<name>_start`. The source
+needs `<algorithm>`, `<array>`, `<cmath>`, `<numbers>`, `<span>` and `<string_view>`, or `import std`.
+
+## Types
+
+| Name | Meaning |
+|---|---|
+| `ModelError` | A `MathError` (`code`) and a `message` that names the component or pin. |
+| `Checked<T>` | `std::expected<T, ModelError>`, the result of the model functions. |
+| `Domain` | The physical domain of a pin: `electrical`, `translational`, `rotational`, `thermal`, `fluid`, `input`, `output`, `magnetic`, `pneumatic` or `chemical`. |
+| `Pin` | `name`, `domain`, and the names of its `across` and `through` variables. |
+| `Event` | `when` (an expression that crosses zero), `direction` (+1 upward, -1 downward, 0 both) and the `assign` list. |
+| `Sampler` | `period`, `offset`, the `assign` list and `stage` (0, 1 or 2; the samplers of one stage see the same values). |
+| `Component` | A component: `name`, `variables`, `parameters`, `discrete`, `equations`, `pins`, `initial`, `guesses`, `events`, `samplers`, and the energy terms `stored`, `loss` and `supply`. |
+| `Model` | `components`, `connections` ("component.pin" pairs) and `open` (pins left unconnected on purpose). |
+| `Equation` | A `residual` (an expression that equals zero) and its `origin`. |
+| `FlatModel` | The flattened model: `variables`, `equations`, and the parameters, discrete values, initial values, guesses, events, samplers and energy terms. |
+| `Block`, `Choice`, `Structure` | The analysis: blocks of equations with their unknowns and tearing variables, the choices of dummy derivatives, the differentiation counts, the `index`, the `states`, `unknowns` and the sorted `system`. |
+| `SimulationOptions` | `relative` (1e-8), `absolute` (1e-10), `samples` (101) and `max_events` (1000). |
+| `EventRecord` | The `time` and `origin` of an event. |
+| `Trajectory` | `times`, `names`, `values` (one row per time), the energy accounts `stored`, `supplied`, `lost` and `jumped`, the `reselections` count, the `events` and the `structure`. |
+| `OperatingPoint` | The `states` at the rest point and the linear model `linear` about it. |
 
 ## API
 
@@ -56,7 +93,8 @@ runs over the tearing variables only.
 | Thermal | `heat_capacitor`, `thermal_conductor`, `convection`, `radiation`, `heat_source`, `temperature_source` |
 | Fluid | `tank`, `pipe`, `pump`, `reservoir` |
 | Blocks | `source`, `gain`, `sum_block`, `product_block`, `integrator`, `function_block`, `sampled_block`, `unit_delay`, `linear_block` |
-| Use | `flatten`, `analyze`, `simulate`, `series`, `linearize` |
+| Use | `flatten`, `analyze`, `simulate`, `series` |
+| Linearisation and code | `linearize`, `linearize_at`, `operating_point`, `step_source` |
 
 ## Errors
 
@@ -68,8 +106,23 @@ the component or pin.
 | `domain_error` | a bad name or connection, an unconnected pin, an over- or underdetermined or structurally singular model, inconsistent initial values |
 | `not_converged` | Newton's method or the integration failed, or events pile up |
 | `undefined_value` | an equation has no finite value |
+| `domain_error` (`linearize_at`) | a name that is not a state, or a value that is not finite |
+| `not_converged` (`operating_point`) | no rest point found in 50 steps |
+| `domain_error` (`operating_point`) | the Jacobian at the rest point is singular: no isolated rest point |
+| `domain_error` (`step_source`) | a name that is not an identifier |
+| `not_implemented` (`step_source`) | events, samplers, or equations solved by iteration |
+
+## See also
+
+Three pages build on this one. [`nimblecas.multiphysics`](multiphysics.md) has component libraries
+for coupled physics. [`nimblecas.fields`](fields.md) has spatially distributed components.
+[`nimblecas.blocks`](blocks.md) has lookup tables, fixed-point quantisation, state machines,
+enabled and triggered subsystems, models read from text, sweeps and a local optimiser.
 
 ## Example
+
+From the test `RC and RLC circuits, energy and linearization` in `tests/simulation_tests.cpp`.
+The voltage is 5 V, and `c.v` follows 5 (1 - e^-t).
 
 ```cpp
 using namespace nimblecas::sim;

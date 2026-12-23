@@ -38,6 +38,9 @@ enum class Domain : std::uint8_t {
     fluid,          // across pressure, through volume flow
     input,          // a signal read by the component
     output,         // a signal the component sets
+    magnetic,       // across magnetomotive force, through rate of flux
+    pneumatic,      // across absolute pressure, through mass flow
+    chemical,       // across concentration, through molar flow
 };
 
 // across and through are names of variables of the component; through flows into it. A signal pin
@@ -229,6 +232,8 @@ struct Structure {
 
 // --- Simulation ----------------------------------------------------------------------------
 
+// The tolerances of the integration. `absolute` is in the units of each state: states much
+// smaller than 1, such as the flux of a small core, need it smaller in proportion.
 struct SimulationOptions {
     double relative = 1e-8;
     double absolute = 1e-10;
@@ -268,6 +273,31 @@ struct Trajectory {
 // y the named variables.
 [[nodiscard]] auto linearize(const Model& model, std::span<const std::string> inputs,
                              std::span<const std::string> outputs) -> Checked<lti::StateSpace>;
+// The same with the named states at the given values, time 0.
+[[nodiscard]] auto linearize_at(const Model& model,
+                                std::span<const std::pair<std::string, double>> point,
+                                std::span<const std::string> inputs,
+                                std::span<const std::string> outputs) -> Checked<lti::StateSpace>;
+
+struct OperatingPoint {
+    std::vector<std::pair<std::string, double>> states;
+    lti::StateSpace linear;  // about that point
+};
+
+// A rest point, x' = 0 at time 0, by Newton's method from the initial values; which one depends on
+// them. not_converged when it is not found in 50 steps, and an error when the linearisation there
+// is singular.
+[[nodiscard]] auto operating_point(const Model& model, std::span<const std::string> inputs,
+                                   std::span<const std::string> outputs)
+    -> Checked<OperatingPoint>;
+
+// C++23 source of `void <name>_rates(double time, std::span<const double, S> x,
+// std::span<double, S> dx)` and `void <name>_step(double time, double dt,
+// std::span<double, S> x)`, one classical Runge-Kutta step, with the states in the order
+// <name>_states and their start in <name>_start. Parameters are compiled in. It needs <algorithm>,
+// <array>, <cmath>, <numbers>, <span> and <string_view>, or import std. not_implemented for a
+// model with events, samplers or equations solved by iteration.
+[[nodiscard]] auto step_source(const Model& model, std::string_view name) -> Checked<std::string>;
 
 }  // namespace nimblecas::sim
 
@@ -300,6 +330,9 @@ auto rename(const Expr& e, const std::unordered_map<std::string, std::string>& n
 
 // analyze, choosing the dummy derivatives by the largest pivots at the given values if any.
 auto analyze_at(const FlatModel& flat, const std::optional<Values>& current) -> Checked<Structure>;
+// First values of the variables: the parameters, initial conditions and guesses, and what follows
+// from them by equations with one unknown left that enters linearly, as connections do.
+auto first_values(const FlatModel& flat) -> Values;
 // The product of the pivots of elimination with full pivoting: how far from dependent rows are.
 auto volume(std::vector<std::vector<double>> rows) -> double;
 
@@ -310,6 +343,7 @@ struct Stage {
     std::vector<std::size_t> assigned;
     std::vector<std::size_t> torn;
     std::string origins;
+    bool linear = false;  // in the torn unknowns: one Newton step solves it
 };
 
 struct Solver {

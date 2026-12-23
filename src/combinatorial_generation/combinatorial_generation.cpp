@@ -10,6 +10,13 @@ import nimblecas.bigcombinatorics;
 
 namespace nimblecas::generation {
 
+struct Maker {
+    template <Cursor C>
+    static auto sequence(auto&&... arguments) -> Sequence<C> {
+        return Sequence{C{std::forward<decltype(arguments)>(arguments)...}};
+    }
+};
+
 namespace {
 
 auto first_numbers(std::size_t n) -> Tuple {
@@ -19,6 +26,10 @@ auto big(std::size_t n) -> BigInt { return BigInt::from_u64(n); }
 // a * b / c, where the quotient is known to be exact and c is not 0.
 auto scaled(const BigInt& a, std::size_t b, std::size_t c) -> BigInt {
     return a.multiply(big(b)).divide(big(c)).value_or(BigInt{});
+}
+// The sequence, unless its objects have too many entries.
+auto up_to_most(std::size_t entries, auto make) -> Result<decltype(make())> {
+    return entries > kMostEntries ? make_error<decltype(make())>(MathError::overflow) : Result<decltype(make())>{make()};
 }
 auto below(const BigInt& rank, const BigInt& count) -> bool { return rank.sign() >= 0 && rank < count; }
 
@@ -72,11 +83,11 @@ auto GrayTupleCursor::advance() -> bool {
 
 auto tuples(Tuple radices) -> Sequence<TupleCursor> {
     return std::ranges::contains(radices, 0U) ? Sequence<TupleCursor>{}
-                                              : Sequence{TupleCursor{std::move(radices)}};
+                                              : Maker::sequence<TupleCursor>(std::move(radices));
 }
 auto gray_tuples(Tuple radices) -> Sequence<GrayTupleCursor> {
     return std::ranges::contains(radices, 0U) ? Sequence<GrayTupleCursor>{}
-                                              : Sequence{GrayTupleCursor{std::move(radices)}};
+                                              : Maker::sequence<GrayTupleCursor>(std::move(radices));
 }
 
 auto gray_rank(std::uint64_t code) -> std::uint64_t {
@@ -179,14 +190,16 @@ auto de_bruijn_sequence(std::size_t m, std::size_t n) -> Result<Tuple> {
     if (m == 1) {
         return Tuple{0};
     }
-    Tuple out;
-    out.reserve(length);
-    for (const Tuple& word : lyndon_words(m, n)) {
-        if (n % word.size() == 0) {
-            out.append_range(word);
+    return lyndon_words(m, n).transform([&](const Sequence<LyndonCursor>& words) {
+        Tuple out;
+        out.reserve(length);
+        for (const Tuple& word : words) {
+            if (n % word.size() == 0) {
+                out.append_range(word);
+            }
         }
-    }
-    return out;
+        return out;
+    });
 }
 
 // ---- Permutations ------------------------------------------------------------------------------
@@ -226,17 +239,19 @@ auto HeapCursor::advance() -> bool {
     return false;
 }
 
-auto permutations_of(std::size_t n) -> Sequence<ArrangementCursor> {
-    return Sequence{ArrangementCursor{first_numbers(n)}};
+auto permutations_of(std::size_t n) -> Result<Sequence<ArrangementCursor>> {
+    return up_to_most(n, [&] { return Maker::sequence<ArrangementCursor>(first_numbers(n)); });
 }
 auto multiset_permutations(Tuple items) -> Sequence<ArrangementCursor> {
     std::ranges::sort(items);
-    return Sequence{ArrangementCursor{std::move(items)}};
+    return Maker::sequence<ArrangementCursor>(std::move(items));
 }
-auto plain_changes(std::size_t n) -> Sequence<PlainChangesCursor> {
-    return Sequence{PlainChangesCursor{n}};
+auto plain_changes(std::size_t n) -> Result<Sequence<PlainChangesCursor>> {
+    return up_to_most(n, [&] { return Maker::sequence<PlainChangesCursor>(n); });
 }
-auto heap_permutations(std::size_t n) -> Sequence<HeapCursor> { return Sequence{HeapCursor{n}}; }
+auto heap_permutations(std::size_t n) -> Result<Sequence<HeapCursor>> {
+    return up_to_most(n, [&] { return Maker::sequence<HeapCursor>(n); });
+}
 
 namespace {
 
@@ -373,16 +388,23 @@ auto GrayCombinationCursor::advance() -> bool {
     return true;
 }
 
-auto combinations_of(std::size_t n, std::size_t k) -> Sequence<CombinationCursor> {
-    return k > n ? Sequence<CombinationCursor>{} : Sequence{CombinationCursor{n, k}};
+auto combinations_of(std::size_t n, std::size_t k) -> Result<Sequence<CombinationCursor>> {
+    if (k > n) {
+        return Sequence<CombinationCursor>{};
+    }
+    return up_to_most(k, [&] { return Maker::sequence<CombinationCursor>(n, k); });
 }
-auto revolving_door(std::size_t n, std::size_t k) -> Sequence<GrayCombinationCursor> {
-    return k > n ? Sequence<GrayCombinationCursor>{}
-                 : Sequence{GrayCombinationCursor{n, k, CombinationOrder::revolving_door}};
+auto revolving_door(std::size_t n, std::size_t k) -> Result<Sequence<GrayCombinationCursor>> {
+    if (k > n) {
+        return Sequence<GrayCombinationCursor>{};
+    }
+    return up_to_most(n, [&] { return Maker::sequence<GrayCombinationCursor>(n, k, CombinationOrder::revolving_door); });
 }
-auto homogeneous_combinations(std::size_t n, std::size_t k) -> Sequence<GrayCombinationCursor> {
-    return k > n ? Sequence<GrayCombinationCursor>{}
-                 : Sequence{GrayCombinationCursor{n, k, CombinationOrder::chase}};
+auto homogeneous_combinations(std::size_t n, std::size_t k) -> Result<Sequence<GrayCombinationCursor>> {
+    if (k > n) {
+        return Sequence<GrayCombinationCursor>{};
+    }
+    return up_to_most(n, [&] { return Maker::sequence<GrayCombinationCursor>(n, k, CombinationOrder::chase); });
 }
 
 namespace {
@@ -422,6 +444,9 @@ auto combination_rank(std::size_t n, const Tuple& chosen) -> Result<BigInt> {
 }
 
 auto combination_unrank(std::size_t n, std::size_t k, const BigInt& rank) -> Result<Tuple> {
+    if (n > std::size_t{1} << 20 || (k <= n && std::min(k, n - k) > std::size_t{1} << 15)) {
+        return make_error<Tuple>(MathError::overflow);
+    }
     return subsets(n, k).and_then([&](BigInt all) -> Result<Tuple> {
         if (!below(rank, all)) {
             return make_error<Tuple>(MathError::domain_error);
@@ -501,31 +526,35 @@ auto FixedPartitionCursor::advance() -> bool {
     return false;
 }
 
-auto compositions(std::size_t n) -> Sequence<CompositionCursor> {
-    return Sequence{CompositionCursor{Tuple(n, 1)}};
+auto compositions(std::size_t n) -> Result<Sequence<CompositionCursor>> {
+    return up_to_most(n, [&] { return Maker::sequence<CompositionCursor>(Tuple(n, 1)); });
 }
-auto compositions_into(std::size_t n, std::size_t k) -> Sequence<FixedCompositionCursor> {
+auto compositions_into(std::size_t n, std::size_t k) -> Result<Sequence<FixedCompositionCursor>> {
     if (k > n || (k == 0 && n > 0)) {
-        return {};
+        return Sequence<FixedCompositionCursor>{};
     }
-    Tuple first(k, 1);
-    if (k > 0) {
-        first.back() = n - k + 1;
-    }
-    return Sequence{FixedCompositionCursor{std::move(first)}};
+    return up_to_most(k, [&] {
+        Tuple first(k, 1);
+        if (k > 0) {
+            first.back() = n - k + 1;
+        }
+        return Maker::sequence<FixedCompositionCursor>(std::move(first));
+    });
 }
-auto partitions(std::size_t n) -> Sequence<PartitionCursor> {
-    return Sequence{PartitionCursor{n == 0 ? Tuple{} : Tuple{n}}};
+auto partitions(std::size_t n) -> Result<Sequence<PartitionCursor>> {
+    return up_to_most(n, [&] { return Maker::sequence<PartitionCursor>(n == 0 ? Tuple{} : Tuple{n}); });
 }
-auto partitions_into(std::size_t n, std::size_t k) -> Sequence<FixedPartitionCursor> {
+auto partitions_into(std::size_t n, std::size_t k) -> Result<Sequence<FixedPartitionCursor>> {
     if (k > n || (k == 0 && n > 0)) {
-        return {};
+        return Sequence<FixedPartitionCursor>{};
     }
-    Tuple first(k, 1);
-    if (k > 0) {
-        first.front() = n - k + 1;
-    }
-    return Sequence{FixedPartitionCursor{std::move(first)}};
+    return up_to_most(k, [&] {
+        Tuple first(k, 1);
+        if (k > 0) {
+            first.front() = n - k + 1;
+        }
+        return Maker::sequence<FixedPartitionCursor>(std::move(first));
+    });
 }
 
 auto SetPartitionCursor::advance() -> bool {
@@ -540,8 +569,8 @@ auto SetPartitionCursor::advance() -> bool {
     return false;
 }
 
-auto set_partitions(std::size_t n) -> Sequence<SetPartitionCursor> {
-    return Sequence{SetPartitionCursor{n}};
+auto set_partitions(std::size_t n) -> Result<Sequence<SetPartitionCursor>> {
+    return up_to_most(n, [&] { return Maker::sequence<SetPartitionCursor>(n); });
 }
 
 auto blocks_of(const Tuple& growth) -> Result<std::vector<Tuple>> {
@@ -581,8 +610,8 @@ auto ParenthesesCursor::advance() -> bool {
     return false;
 }
 
-auto nested_parentheses(std::size_t n) -> Sequence<ParenthesesCursor> {
-    return Sequence{ParenthesesCursor{std::string(n, '(') + std::string(n, ')')}};
+auto nested_parentheses(std::size_t n) -> Result<Sequence<ParenthesesCursor>> {
+    return up_to_most(n, [&] { return Maker::sequence<ParenthesesCursor>(std::string(n, '(') + std::string(n, ')')); });
 }
 
 namespace {
@@ -624,7 +653,7 @@ auto parentheses_rank(std::string_view text) -> Result<BigInt> {
 }
 
 auto parentheses_unrank(std::size_t n, const BigInt& rank) -> Result<std::string> {
-    if (n > std::numeric_limits<std::int32_t>::max()) {
+    if (n > std::size_t{1} << 15) {
         return make_error<std::string>(MathError::overflow);
     }
     return completions(n, n).and_then([&](const BigInt& all) -> Result<std::string> {
@@ -722,7 +751,9 @@ auto BinaryTreeCursor::advance() -> bool {
     return true;
 }
 
-auto binary_trees(std::size_t n) -> Sequence<BinaryTreeCursor> { return Sequence{BinaryTreeCursor{n}}; }
+auto binary_trees(std::size_t n) -> Result<Sequence<BinaryTreeCursor>> {
+    return up_to_most(n, [&] { return Maker::sequence<BinaryTreeCursor>(n); });
+}
 
 namespace {
 
@@ -810,11 +841,17 @@ auto FreeTreeCursor::advance() -> bool {
     return true;
 }
 
-auto rooted_trees(std::size_t n) -> Sequence<RootedTreeCursor> {
-    return n == 0 ? Sequence<RootedTreeCursor>{} : Sequence{RootedTreeCursor{n}};
+auto rooted_trees(std::size_t n) -> Result<Sequence<RootedTreeCursor>> {
+    if (n == 0) {
+        return Sequence<RootedTreeCursor>{};
+    }
+    return up_to_most(n, [&] { return Maker::sequence<RootedTreeCursor>(n); });
 }
-auto free_trees(std::size_t n) -> Sequence<FreeTreeCursor> {
-    return n == 0 ? Sequence<FreeTreeCursor>{} : Sequence{FreeTreeCursor{n}};
+auto free_trees(std::size_t n) -> Result<Sequence<FreeTreeCursor>> {
+    if (n == 0) {
+        return Sequence<FreeTreeCursor>{};
+    }
+    return up_to_most(n, [&] { return Maker::sequence<FreeTreeCursor>(n); });
 }
 
 auto parents_of(const Tuple& levels) -> Result<std::vector<std::optional<std::size_t>>> {
@@ -870,11 +907,17 @@ auto NecklaceCursor::advance() -> bool {
     }
 }
 
-auto lyndon_words(std::size_t m, std::size_t n) -> Sequence<LyndonCursor> {
-    return m == 0 || n == 0 ? Sequence<LyndonCursor>{} : Sequence{LyndonCursor{m, n}};
+auto lyndon_words(std::size_t m, std::size_t n) -> Result<Sequence<LyndonCursor>> {
+    if (m == 0 || n == 0) {
+        return Sequence<LyndonCursor>{};
+    }
+    return up_to_most(n, [&] { return Maker::sequence<LyndonCursor>(m, n); });
 }
-auto necklaces(std::size_t m, std::size_t n) -> Sequence<NecklaceCursor> {
-    return m == 0 && n > 0 ? Sequence<NecklaceCursor>{} : Sequence{NecklaceCursor{m, n}};
+auto necklaces(std::size_t m, std::size_t n) -> Result<Sequence<NecklaceCursor>> {
+    if (m == 0 && n > 0) {
+        return Sequence<NecklaceCursor>{};
+    }
+    return up_to_most(n, [&] { return Maker::sequence<NecklaceCursor>(m, n); });
 }
 
 LangfordCursor::LangfordCursor(std::size_t n) : n_(n), row_(2 * n), used_(n + 1) {}
@@ -915,11 +958,81 @@ auto LangfordCursor::advance() -> bool {
     return true;
 }
 
-auto langford_pairings(std::size_t n) -> Sequence<LangfordCursor> {
-    LangfordCursor cursor(n);
-    const bool possible = n % 4 == 0 || n % 4 == 3;
-    return possible && (n == 0 || cursor.advance()) ? Sequence{std::move(cursor)}
-                                                    : Sequence<LangfordCursor>{};
+auto langford_pairings(std::size_t n) -> Result<Sequence<LangfordCursor>> {
+    if (n % 4 == 1 || n % 4 == 2) {
+        return Sequence<LangfordCursor>{};
+    }
+    if (n > 16) {
+        return make_error<Sequence<LangfordCursor>>(MathError::overflow);
+    }
+    // The cursor starts before the first pairing.
+    const auto start = Maker::sequence<LangfordCursor>(n);
+    return start.first().and_then([&](LangfordCursor cursor) {
+        return n == 0 || cursor.advance() ? std::optional{Sequence{std::move(cursor)}} : std::nullopt;
+    }).value_or(Sequence<LangfordCursor>{});
+}
+
+// ---- Topological orders ------------------------------------------------------------------------
+
+TopologicalOrderCursor::TopologicalOrderCursor(std::size_t n, std::span<const std::pair<std::size_t, std::size_t>> relations) : after_(n), waits_for_(n) {
+    for (const auto& [a, b] : relations) {
+        after_.at(a).push_back(b);
+        ++waits_for_.at(b);
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+        if (waits_for_[i] == 0) {
+            ready_.insert(i);
+        }
+    }
+    fill();
+}
+auto TopologicalOrderCursor::take(std::size_t item) -> void {
+    ready_.erase(item);
+    order_.push_back(item);
+    for (const std::size_t next : after_.at(item)) {
+        if (--waits_for_.at(next) == 0) {
+            ready_.insert(next);
+        }
+    }
+}
+auto TopologicalOrderCursor::fill() -> void {
+    while (!ready_.empty()) {
+        take(*ready_.begin());
+    }
+}
+auto TopologicalOrderCursor::advance() -> bool {
+    // Items go back from the end until another, greater one can take the place.
+    while (!order_.empty()) {
+        const std::size_t item = order_.back();
+        order_.pop_back();
+        for (const std::size_t next : after_.at(item)) {
+            if (waits_for_.at(next)++ == 0) {
+                ready_.erase(next);
+            }
+        }
+        const auto greater = ready_.upper_bound(item);
+        const std::optional<std::size_t> other = greater == ready_.end() ? std::nullopt : std::optional{*greater};
+        ready_.insert(item);
+        if (other) {
+            take(*other);
+            fill();
+            return true;
+        }
+    }
+    return false;
+}
+
+auto topological_orders(std::size_t n, std::span<const std::pair<std::size_t, std::size_t>> relations) -> Result<Sequence<TopologicalOrderCursor>> {
+    using Orders = Sequence<TopologicalOrderCursor>;
+    if (std::max(n, relations.size()) > kMostEntries) {
+        return make_error<Orders>(MathError::overflow);
+    }
+    if (std::ranges::any_of(relations, [&](const auto& r) { return std::max(r.first, r.second) >= n; })) {
+        return make_error<Orders>(MathError::domain_error);
+    }
+    const auto start = Maker::sequence<TopologicalOrderCursor>(n, relations);
+    // A cycle leaves items over.
+    return start.first()->current().size() == n ? start : Orders{};
 }
 
 }  // namespace nimblecas::generation

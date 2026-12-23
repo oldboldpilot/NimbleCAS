@@ -116,7 +116,7 @@ struct AlgebraicJordan {
 inline constexpr std::int64_t kDefaultMaxSplittingFieldDegree = 12;
 
 // The work budget: every function here refuses a square matrix of order above kMaxJordanSize
-// with not_implemented, and the extension-field tiers refuse an order times field degree above
+// with not_implemented, and jordan_form_bignum also refuses an order times field degree above
 // kMaxFieldDimension.
 inline constexpr std::size_t kMaxJordanSize = 8;
 inline constexpr std::int64_t kMaxFieldDimension = 24;

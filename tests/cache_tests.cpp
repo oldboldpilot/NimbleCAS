@@ -21,6 +21,16 @@ auto constant_fn(const Expr& value) -> std::function<Result<Expr>()> {
 
 auto main() -> int {
     return TestSuite("nimblecas.cache")
+        .test("no_shards_and_wild_shard_counts_still_work",
+              [](TestContext& t) {
+                  for (const std::size_t shards :
+                       {std::size_t{0}, std::numeric_limits<std::size_t>::max()}) {
+                      ExprMemo memo(shards);
+                      const Expr x = Expr::symbol("x");
+                      const Expr got = memo.get_or_compute_value(x, [&] { return x; });
+                      t.expect(got.is_equivalent_to(x) && memo.size() == 1, "works");
+                  }
+              })
         .test("computes_once_for_structurally_equal_keys",
               [](TestContext& t) {
                   ExprMemo memo;

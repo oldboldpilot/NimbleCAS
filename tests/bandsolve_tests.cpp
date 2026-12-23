@@ -91,6 +91,35 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.bandsolve")
+        .test("an_intermediate_overflow_is_not_the_answer",
+              [](nimblecas::testing::TestContext& t) {
+                  // The pivot 1 - a a needs more than 64 bits; x = (1, 1) does not.
+                  constexpr std::int64_t a = 4'000'000'000;
+                  const auto r = [](std::int64_t v) { return nimblecas::Rational::from_int(v); };
+                  const std::vector<nimblecas::Rational> off{r(a)};
+                  const std::vector<nimblecas::Rational> diag{r(1), r(1)};
+                  const std::vector<nimblecas::Rational> rhs{r(a + 1), r(a + 1)};
+                  const auto x = nimblecas::solve_tridiagonal(off, diag, off, rhs);
+                  t.expect(x && *x == std::vector<nimblecas::Rational>{r(1), r(1)}, "Thomas");
+                  const auto m = nimblecas::Matrix::from_rows({{r(1), r(a)}, {r(a), r(1)}}).value();
+                  const auto b = nimblecas::Matrix::from_rows({{r(a + 1)}, {r(a + 1)}}).value();
+                  const auto one = nimblecas::Matrix::from_rows({{r(1)}, {r(1)}}).value();
+                  const auto banded = nimblecas::solve_banded(m, 1, 1, b);
+                  t.expect(banded && *banded == one, "banded");
+                  const auto batch = nimblecas::solve_tridiagonal_batch(off, diag, off, b);
+                  t.expect(batch && *batch == one, "batch");
+              })
+        .test("a_bandwidth_past_the_matrix_means_all_of_it",
+              [](nimblecas::testing::TestContext& t) {
+                  const auto r = [](std::int64_t v) { return nimblecas::Rational::from_int(v); };
+                  const auto a = nimblecas::Matrix::from_rows({{r(2), r(1)}, {r(1), r(1)}}).value();
+                  const auto b = nimblecas::Matrix::from_rows({{r(3)}, {r(2)}}).value();
+                  const auto x = nimblecas::solve_banded(
+                      a, std::numeric_limits<std::size_t>::max(),
+                      std::numeric_limits<std::size_t>::max(), b);
+                  t.expect(x && *x == nimblecas::Matrix::from_rows({{r(1)}, {r(1)}}).value(),
+                           "x = (1, 1)");
+              })
         .test("tridiagonal_known_solution",
               [](TestContext& t) {
                   // tridiag(-1, 2, -1) x = [1, 1, 1] has the exact solution [3/2, 2, 3/2]:

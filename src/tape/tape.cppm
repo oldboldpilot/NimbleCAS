@@ -19,7 +19,7 @@ using Node = std::uint32_t;
 enum class Op : std::uint8_t {
     constant, input, add, mul, divide, power, atan2,
     sin, cos, tan, asin, acos, atan, sinh, cosh, tanh, asinh, acosh, atanh,
-    exp, log, log10, log2, sqrt, abs, sign, erf, erfc, gamma, lgamma,
+    exp, log, log10, log2, sqrt, abs, sign, erf, erfc, gamma, lgamma, floor, minimum, maximum,
 };
 
 struct Instruction {
@@ -31,7 +31,8 @@ struct Instruction {
 
 class Tape {
 public:
-    // Each output of the expressions over the named inputs, "pi" and "e" being known. domain_error
+    // Each output of the expressions over the named inputs, "pi" and "e" being known, and the
+    // functions floor, min and max besides those of symbolic. domain_error
     // for an unknown symbol or function.
     [[nodiscard]] static auto compile(std::span<const Expr> outputs,
                                       std::span<const std::string> inputs) -> Result<Tape>;

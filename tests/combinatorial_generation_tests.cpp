@@ -20,17 +20,21 @@ namespace {
 using Tuples = std::vector<Tuple>;
 
 auto listed(const auto& sequence) {
-    std::vector<std::ranges::range_value_t<decltype(sequence)>> all;
-    for (const auto& object : sequence) {
-        all.push_back(object);
+    if constexpr (requires { sequence.value(); }) {
+        return listed(sequence.value());
+    } else {
+        std::vector<std::ranges::range_value_t<decltype(sequence)>> all;
+        for (const auto& object : sequence) {
+            all.push_back(object);
+        }
+        return all;
     }
-    return all;
 }
 // The numbers of objects for n = first, first + 1, ...
 auto counts(auto generate, std::size_t first, std::size_t terms) -> Tuple {
     Tuple out;
     for (std::size_t n = first; n < first + terms; ++n) {
-        out.push_back(static_cast<std::size_t>(std::ranges::distance(generate(n))));
+        out.push_back(static_cast<std::size_t>(std::ranges::distance(generate(n).value())));
     }
     return out;
 }
@@ -50,7 +54,7 @@ auto main() -> int {
               })
         .test("works with views",
               [](TestContext& t) {
-                  const auto even = permutations_of(4) | std::views::filter([](const Tuple& p) { return p.front() == 3; }) |
+                  const auto even = permutations_of(4).value() | std::views::filter([](const Tuple& p) { return p.front() == 3; }) |
                                     std::views::take(2) | std::ranges::to<Tuples>();
                   t.expect(even == Tuples{{3, 0, 1, 2}, {3, 0, 2, 1}}, "filter and take");
                   // Far too many to visit: the sequence is lazy.
@@ -75,7 +79,7 @@ auto main() -> int {
               [](TestContext& t) {
                   t.expect(listed(combinations_of(4, 2)) == Tuples{{0, 1}, {0, 2}, {0, 3}, {1, 2}, {1, 3}, {2, 3}}, "lexicographic");
                   t.expect(listed(revolving_door(4, 2)) == Tuples{{0, 1}, {1, 2}, {0, 2}, {2, 3}, {1, 3}, {0, 3}}, "revolving door");
-                  t.expect(combinations_of(2, 3).begin() == std::default_sentinel && listed(combinations_of(3, 0)) == Tuples{{}}, "none and one");
+                  t.expect(!combinations_of(2, 3)->first() && listed(combinations_of(3, 0)) == Tuples{{}}, "none and one");
                   t.expect(combination_rank(4, {1, 3}).value() == BigInt::from_i64(4) && !combination_rank(4, {3, 1}) && !combination_rank(4, {4}), "rank");
               })
         .test("sums",
@@ -109,12 +113,49 @@ auto main() -> int {
                   t.expect(listed(necklaces(2, 4)) == Tuples{{0, 0, 0, 0}, {0, 0, 0, 1}, {0, 0, 1, 1}, {0, 1, 0, 1}, {0, 1, 1, 1}, {1, 1, 1, 1}}, "four beads");
                   t.expect(counts([](std::size_t n) { return necklaces(2, n); }, 0, 11) == Tuple{1, 2, 3, 4, 6, 8, 14, 20, 36, 60, 108}, "A000031");
                   t.expect(listed(lyndon_words(2, 3)) == Tuples{{0}, {0, 0, 1}, {0, 1}, {0, 1, 1}, {1}}, "Lyndon words");
-                  t.expect(std::ranges::distance(lyndon_words(2, 10)) == 226, "2+1+2+3+6+9+18+30+56+99");
+                  t.expect(std::ranges::distance(lyndon_words(2, 10).value()) == 226, "2+1+2+3+6+9+18+30+56+99");
               })
         .test("Langford pairings",
               [](TestContext& t) {
                   t.expect(listed(langford_pairings(3)) == Tuples{{2, 3, 1, 2, 1, 3}, {3, 1, 2, 1, 3, 2}}, "three pairs");
                   t.expect(counts(langford_pairings, 0, 9) == Tuple{1, 0, 0, 2, 2, 0, 0, 52, 300}, "twice A014552");
+              })
+        .test("topological orders",
+              [](TestContext& t) {
+                  using Relations = std::vector<std::pair<std::size_t, std::size_t>>;
+                  const auto count = [](std::size_t n, const Relations& r) { return std::ranges::distance(topological_orders(n, r).value()); };
+                  t.expect(count(5, {}) == 120 && count(4, {{0, 1}, {1, 2}, {2, 3}}) == 1 && count(3, {{0, 1}, {1, 2}, {2, 0}}) == 0 && count(0, {}) == 1, "no relation, a chain, a cycle");
+                  // Rows and columns of a 3 by 3 square ascend: the 42 standard tableaux.
+                  Relations square;
+                  for (std::size_t i = 0; i < 9; ++i) {
+                      if (i % 3 < 2) {
+                          square.emplace_back(i, i + 1);
+                      }
+                      if (i < 6) {
+                          square.emplace_back(i, i + 3);
+                      }
+                  }
+                  t.expect(count(9, square) == 42, "a square");
+                  // Zigzag orders of 7 are counted by the tangent numbers.
+                  t.expect(count(7, {{0, 1}, {2, 1}, {2, 3}, {4, 3}, {4, 5}, {6, 5}}) == 272, "up and down");
+                  t.expect(!topological_orders(2, Relations{{0, 2}}), "an item outside");
+                  t.expect(!topological_orders(kMostEntries + 1, {}), "too many");
+              })
+        .test("limits",
+              [](TestContext& t) {
+                  constexpr std::size_t kHuge = std::numeric_limits<std::size_t>::max();
+                  const auto refused = [](const auto& r) { return !r && r.error_or(MathError::syntax_error) == MathError::overflow; };
+                  t.expect(refused(permutations_of(kMostEntries + 1)) && refused(plain_changes(kHuge)) && refused(heap_permutations(kHuge)) &&
+                               refused(compositions(kHuge)) && refused(partitions(kHuge)) && refused(set_partitions(kHuge)) &&
+                               refused(nested_parentheses(kHuge)) && refused(binary_trees(kHuge)) && refused(rooted_trees(kHuge)) &&
+                               refused(free_trees(kHuge)) && refused(lyndon_words(2, kHuge)) && refused(necklaces(2, kHuge)), "too long");
+                  t.expect(refused(combinations_of(kHuge, kHuge)) && refused(revolving_door(kHuge, 1)) && refused(homogeneous_combinations(kHuge, 1)) &&
+                               refused(compositions_into(kHuge, kHuge)) && refused(partitions_into(kHuge, kHuge)) && refused(langford_pairings(kHuge)), "two sizes");
+                  // Few entries can come from a large set, or have a large sum.
+                  t.expect(*(combinations_of(kHuge, 2).value() | std::views::drop(1)).begin() == Tuple{0, 2} && *compositions_into(kHuge, 2)->begin() == Tuple{1, kHuge - 1} &&
+                               *(partitions_into(kHuge, 2).value() | std::views::drop(1)).begin() == Tuple{kHuge - 2, 2}, "short lists of large numbers");
+                  t.expect(refused(combination_unrank(kHuge, 1, BigInt{})) && refused(combination_unrank(1U << 21, 1, BigInt{})) && refused(combination_unrank(1U << 20, 1U << 19, BigInt{})) &&
+                               refused(combination_rank(kHuge, {0})) && refused(parentheses_unrank(kHuge, BigInt{})), "ranks");
               })
         .run();
 }

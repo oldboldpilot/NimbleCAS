@@ -235,7 +235,7 @@ auto reduce_autonomous(const Sde& sde) -> Result<SdeReduction> {
                                 });
                             });
                         }
-                        return elementary_form(exponential(slope * big_b)).and_then([&](const Expr& u) {
+                        return elementary_form(exp_of(slope * big_b)).and_then([&](const Expr& u) {
                             return level(-(s.b * da * u)).and_then([&](const Expr& c) {
                                 return level(slope * drift + half() * slope * slope + s.b * da).transform([&](const Expr& rate) {
                                     return SdeReduction{.transform = u, .linear = {rate, c, slope, number(0)}};
@@ -260,7 +260,7 @@ auto reduce_to_additive(const Sde& sde) -> Result<SdeReduction> {
             return g ? Result<Expr>{*g} : make_error<Expr>(MathError::not_implemented);
         });
         const auto beta = growth.and_then([&](const Expr& g) { return antiderivative(g, s.t); }).and_then([](const Expr& g) {
-            return elementary_form(exponential(g));
+            return elementary_form(exp_of(g));
         });
         const auto unit = elementary_form(number(1) / s.b).and_then([&](const Expr& e) { return antiderivative(e, s.x); });
         if (!beta || !unit) {

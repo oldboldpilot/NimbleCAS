@@ -29,15 +29,20 @@ auto sum_of(const Tuple& t) -> std::size_t { return std::ranges::fold_left(t, st
 
 // The objects of a sequence, all of which must satisfy `member`, and each two neighbours `step`.
 template <class Sequence>
-auto collect(const Sequence& sequence, auto member, auto step) -> std::optional<std::vector<std::ranges::range_value_t<Sequence>>> {
-    std::vector<std::ranges::range_value_t<Sequence>> all;
-    for (const auto& object : sequence) {
-        if (!member(object) || (!all.empty() && !step(all.back(), object))) {
-            return std::nullopt;
+auto collect(const Sequence& sequence, auto member, auto step) {
+    if constexpr (requires { sequence.value(); }) {
+        return collect(sequence.value(), member, step);
+    } else {
+        using Objects = std::vector<std::ranges::range_value_t<Sequence>>;
+        Objects all;
+        for (const auto& object : sequence) {
+            if (!member(object) || (!all.empty() && !step(all.back(), object))) {
+                return std::optional<Objects>{};
+            }
+            all.push_back(object);
         }
-        all.push_back(object);
+        return std::optional{std::move(all)};
     }
-    return all;
 }
 auto distinct(auto all) -> bool {
     std::ranges::sort(all);
@@ -282,6 +287,7 @@ auto any_parentheses(const std::vector<char>& chars) -> fuzz::Verdict {
     return holds(tree.has_value() == good && parentheses_rank(text).has_value() == good && (!good || parentheses_of_tree(*tree) == text), "balance misjudged");
 }
 auto any_tree(const std::vector<i64>& left, const std::vector<i64>& right) -> fuzz::Verdict {
+    const auto size = fuzz::mixed(fuzz::Arbitrary<std::uint64_t>::make(), fuzz::mapped(fuzz::integers(0, 40), [](i64 v) { return static_cast<std::uint64_t>(v); }), 0.5);
     const auto links = [](const std::vector<i64>& v) {
         return v | std::views::transform([](i64 x) { return x < 0 ? std::nullopt : std::optional{to_size(x)}; }) |
                std::ranges::to<std::vector<std::optional<std::size_t>>>();
@@ -385,7 +391,7 @@ auto worded(i64 m, i64 n) -> fuzz::Verdict {
         }
     }
     std::ranges::sort(lyndon);
-    return holds(std::ranges::equal(necklaces(to_size(m), to_size(n)), beads) && std::ranges::equal(lyndon_words(to_size(m), to_size(n)), lyndon), "words");
+    return holds(std::ranges::equal(necklaces(to_size(m), to_size(n)).value(), beads) && std::ranges::equal(lyndon_words(to_size(m), to_size(n)).value(), lyndon), "words");
 }
 auto langford(i64 n) -> fuzz::Verdict {
     const auto all = collect(langford_pairings(to_size(n)), [&](const Tuple& row) {
@@ -410,37 +416,94 @@ auto langford(i64 n) -> fuzz::Verdict {
 
 // ---- Cursors -------------------------------------------------------------------------------------
 
-// A cursor visits what its sequence does, and a copy of it goes its own way.
-auto walks(auto cursor, const auto& sequence) -> bool {
+// The cursor of a sequence visits what the sequence does, and a copy of it goes its own way.
+auto walks(const auto& made) -> bool {
+    if (!made) {
+        return false;
+    }
+    const auto& sequence = made.value();
+    auto cursor = sequence.first();
     auto behind = cursor;
     std::size_t place = 0;
     for (const auto& object : sequence) {
-        if (place > 0 && !cursor.advance()) {
+        if (place > 0 && !cursor->advance()) {
             return false;
         }
-        if (cursor.current() != object || (place > 1 && (!behind.advance() || behind.current() == cursor.current()))) {
+        if (cursor->current() != object || (place > 1 && (!behind->advance() || behind->current() == cursor->current()))) {
             return false;
         }
         ++place;
     }
-    return !cursor.advance();
+    return !cursor || !cursor->advance();
 }
 auto cursors(i64 raw) -> fuzz::Verdict {
     const std::size_t n = to_size(raw);
-    LangfordCursor first(n);
-    return holds(walks(TupleCursor{Tuple(n, 2)}, tuples(Tuple(n, 2))) && walks(GrayTupleCursor{Tuple(n, 2)}, gray_tuples(Tuple(n, 2))) &&
-                     walks(PlainChangesCursor{n}, plain_changes(n)) && walks(HeapCursor{n}, heap_permutations(n)) &&
-                     walks(CombinationCursor{2 * n, n}, combinations_of(2 * n, n)) &&
-                     walks(GrayCombinationCursor{2 * n, n, CombinationOrder::chase}, homogeneous_combinations(2 * n, n)) &&
-                     walks(SetPartitionCursor{n}, set_partitions(n)) && walks(BinaryTreeCursor{n}, binary_trees(n)) &&
-                     walks(NecklaceCursor{2, n}, necklaces(2, n)) && walks(RootedTreeCursor{n + 1}, rooted_trees(n + 1)) &&
-                     walks(FreeTreeCursor{n + 1}, free_trees(n + 1)) && (n == 0 || walks(LyndonCursor{3, n}, lyndon_words(3, n))) &&
-                     walks(ArrangementCursor{Tuple(n, 1)}, multiset_permutations(Tuple(n, 1))) &&
-                     walks(CompositionCursor{Tuple(n, 1)}, compositions(n)) && (n == 0 || walks(PartitionCursor{{n}}, partitions(n))) &&
-                     (n == 0 || walks(FixedCompositionCursor{{1, n}}, compositions_into(n + 1, 2))) &&
-                     (n == 0 || walks(FixedPartitionCursor{{n, 1}}, partitions_into(n + 1, 2))) &&
-                     walks(ParenthesesCursor{std::string(n, '(') + std::string(n, ')')}, nested_parentheses(n)) &&
-                     (n == 0 || first.advance() == (langford_pairings(n).begin() != std::default_sentinel)), "a cursor leaves its sequence");
+    return holds(walks(std::optional{tuples(Tuple(n, 2))}) && walks(std::optional{gray_tuples(Tuple(n, 2))}) && walks(std::optional{multiset_permutations(Tuple(n, 1))}) &&
+                     walks(plain_changes(n)) && walks(heap_permutations(n)) && walks(combinations_of(2 * n, n)) && walks(homogeneous_combinations(2 * n, n)) &&
+                     walks(set_partitions(n)) && walks(binary_trees(n)) && walks(necklaces(2, n)) && walks(rooted_trees(n)) && walks(free_trees(n)) &&
+                     walks(lyndon_words(3, n)) && walks(compositions(n)) && walks(partitions(n)) && walks(compositions_into(n + 1, 2)) &&
+                     walks(partitions_into(n + 1, 2)) && walks(nested_parentheses(n)) && walks(langford_pairings(n)), "a cursor leaves its sequence");
+}
+
+// ---- Arguments of any size -------------------------------------------------------------------------
+
+// Objects of too many entries are refused, and otherwise the first ones can be made.
+auto linear_extensions(std::int64_t size, const std::vector<std::int64_t>& raw) -> fuzz::Verdict {
+    const auto n = static_cast<std::size_t>(size);
+    std::vector<std::pair<std::size_t, std::size_t>> relations;
+    for (const std::int64_t r : raw) {
+        relations.emplace_back(static_cast<std::size_t>(r / 7), static_cast<std::size_t>(r % 7));
+    }
+    const auto orders = topological_orders(n, relations);
+    if (std::ranges::any_of(relations, [&](const auto& r) { return std::max(r.first, r.second) >= n; })) {
+        return holds(!orders, "accepted an item outside");
+    }
+    // All permutations that keep the relations, in the same order.
+    std::vector<Tuple> want;
+    Tuple p = std::views::iota(std::size_t{0}, n) | std::ranges::to<Tuple>();
+    do {
+        const auto place = [&](std::size_t x) { return std::ranges::find(p, x) - p.begin(); };
+        if (std::ranges::all_of(relations, [&](const auto& r) { return place(r.first) < place(r.second); })) {
+            want.push_back(p);
+        }
+    } while (std::ranges::next_permutation(p).found);
+    return holds(std::ranges::equal(*orders, want), "not the topological orders");
+}
+auto any_size(std::uint64_t a, std::uint64_t b) -> fuzz::Verdict {
+    const auto n = static_cast<std::size_t>(a);
+    const auto k = static_cast<std::size_t>(b);
+    const auto good = [](const auto& made, std::size_t entries, bool any = true) {
+        const bool fits = entries <= kMostEntries || !any;
+        if (made.has_value() != fits || (made && made->first().has_value() != any)) {
+            return false;
+        }
+        if (made && any) {
+            auto at = made->begin();
+            for (int i = 0; i < 3 && at != std::default_sentinel; ++i) {
+                ++at;
+            }
+        }
+        return true;
+    };
+    const bool subset = k <= n;
+    const bool parts = k <= n && (k > 0 || n == 0);
+    if (!good(permutations_of(n), n) || !good(plain_changes(n), n) || !good(heap_permutations(n), n) || !good(compositions(n), n) || !good(partitions(n), n) ||
+        !good(set_partitions(n), n) || !good(nested_parentheses(n), n) || !good(binary_trees(n), n) || !good(rooted_trees(n), n, n > 0) || !good(free_trees(n), n, n > 0)) {
+        return "one size";
+    }
+    if (!good(combinations_of(n, k), k, subset) || !good(revolving_door(n, k), n, subset) || !good(homogeneous_combinations(n, k), n, subset) ||
+        !good(compositions_into(n, k), k, parts) || !good(partitions_into(n, k), k, parts) || !good(lyndon_words(k, n), n, k > 0 && n > 0) ||
+        (k > 1 && n < 64 && !good(necklaces(k, n), n))) {
+        return "two sizes";
+    }
+    // Zero is the rank of the first object.
+    const auto chosen = combination_unrank(n, std::min<std::size_t>(k, 20), BigInt{});
+    const auto text = parentheses_unrank(n % 100 + (n > kMostEntries ? n / 2 : 0), BigInt{});
+    static_cast<void>(balanced_gray_code(n > 12 ? n | 32 : n));
+    static_cast<void>(de_bruijn_sequence(k, n > 5 ? n | 32 : n));
+    static_cast<void>(combination_rank(n, {k}));
+    return holds((!chosen || combination_rank(n, *chosen) == BigInt{}) && (!text || parentheses_rank(*text) == BigInt{}) &&
+                     langford_pairings(n | 32).has_value() == (n % 4 == 1 || n % 4 == 2), "ranks");
 }
 
 }  // namespace
@@ -449,6 +512,7 @@ auto main() -> int {
     const auto n6 = fuzz::integers(0, 6);
     const auto n10 = fuzz::integers(0, 10);
     const auto items = fuzz::vectors_of(fuzz::integers(0, 3), 0, 6);
+    const auto size = fuzz::mixed(fuzz::Arbitrary<std::uint64_t>::make(), fuzz::mapped(fuzz::integers(0, 40), [](i64 v) { return static_cast<std::uint64_t>(v); }), 0.5);
     const auto links = fuzz::vectors_of(fuzz::integers(-3, 4), 0, 4);
     const auto parens = fuzz::vectors_of(fuzz::one_of(std::vector<char>{'(', ')', '(', ')', '(', ')', 'x'}), 0, 8);
     return fuzz::Suite("fuzz: nimblecas.combinatorial_generation", 60)
@@ -488,5 +552,7 @@ auto main() -> int {
         .function("necklaces", worded, fuzz::integers(0, 2), fuzz::integers(0, 8))
         .law("cursors", cursors, fuzz::integers(0, 5))
         .function("langford_pairings", langford, fuzz::integers(0, 8))
+        .function("topological_orders", linear_extensions, fuzz::integers(0, 6), fuzz::vectors_of(fuzz::mixed(fuzz::one_of(std::vector<std::int64_t>{1, 2, 3, 8, 9, 15, 23, 31}), fuzz::integers(0, 48), 0.3), 0, 5))
+        .law("any_size", any_size, size, size)
         .run();
 }

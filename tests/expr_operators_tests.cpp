@@ -25,7 +25,7 @@ auto operators(TestContext& t) -> void {
     const Expr x = e("x");
     const Expr y = e("y");
     testing::expect_values(t, (x - y) * (x + y) / -y, "y - x^2/y", "the operators");
-    testing::expect_values(t, exponential(x), "exp(x)", "exponential");
+    testing::expect_values(t, exp_of(x), "exp(x)", "exp_of");
     t.expect(exact_expr(Rational::make(-3, 4).value()) == Expr::rational(-3, 4), "-3/4");
     t.expect(exact_expr(BigRational::from_string("6/3").value()) == Expr::integer(2), "a big 2");
     t.expect(exact_expr(BigRational::from_string("100000000000000000000/3").value()) == std::unexpected(MathError::overflow),

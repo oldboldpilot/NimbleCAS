@@ -23,16 +23,17 @@ are deliberately **not** returned, because representing them exactly needs
 algebraic-number support that is out of scope here. This is an exact partial
 answer, never a numerical approximation — what is returned is provably correct,
 and what is omitted is omitted, not rounded. Following the rest of the engine,
-arithmetic is **overflow-checked** (Rule 32): any `int64` numerator or
-denominator that would wrap surfaces as `MathError::overflow` rather than
-silently corrupting a result.
+the characteristic polynomial and the eigenvalues are computed over the unbounded
+rationals in [`bigeigen`](bigeigen.md), so intermediate values never overflow.
+`MathError::overflow` is reported (Rule 32) only when a result does not fit an
+`int64` rational, rather than silently corrupting a result.
 
 ```cpp
 import nimblecas.eigen;
 ```
 
 Depends on [`core`](core.md), [`ratpoly`](ratpoly.md), [`matrix`](matrix.md),
-and [`roots`](roots.md).
+[`roots`](roots.md), and [`bigeigen`](bigeigen.md).
 
 ## Free functions
 
@@ -65,12 +66,21 @@ reject a non-square one with `MathError::domain_error`.
 - **Empty matrix.** For `n == 0`, `characteristic_polynomial` returns the
   constant `1` and `eigenvectors_for` returns an empty basis.
 
+## The work budget
+
+The bounds are those of [`bigeigen`](bigeigen.md). A square matrix of order above
+`kMaxBigEigenSize` (`24`) is `MathError::not_implemented` in all three functions.
+`characteristic_polynomial` and `rational_eigenvalues` also refuse a matrix whose
+entries take more than `kMaxBigEigenBits` (`4000`) bits in total.
+
 ## Error model
 
 | Condition | Error |
 | :--- | :--- |
 | `a` is not square (any of the three functions) | `MathError::domain_error` |
-| An `int64` numerator/denominator computation wraps during the Faddeev–LeVerrier recurrence, root search, or row reduction | `MathError::overflow` |
+| Order above `kMaxBigEigenSize` (`24`) | `MathError::not_implemented` |
+| `characteristic_polynomial` / `rational_eigenvalues`: entry bits above `kMaxBigEigenBits` (`4000`) | `MathError::not_implemented` |
+| A coefficient, eigenvalue, or eigenvector entry does not fit an `int64` rational | `MathError::overflow` |
 | Any other error raised by the underlying `Matrix` / `RationalPoly` / `roots` arithmetic | propagated unchanged |
 
 `rational_eigenvalues` runs `characteristic_polynomial` first and forwards its

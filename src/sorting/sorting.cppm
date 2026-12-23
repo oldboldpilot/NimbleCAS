@@ -576,7 +576,8 @@ auto merge_insertion_sort(R&& range, Less less = {}, Proj proj = {}) -> void {
 // ---- Sorting by distribution -----------------------------------------------------------------
 
 // Distribution counting (5.2). Stable. domain_error, and no change, when a key is negative or not
-// below `keys`.
+// below `keys`; overflow for more than kMaxKeys keys.
+inline constexpr std::size_t kMaxKeys = std::size_t{1} << 26;
 template <class R, class Key = std::identity>
     requires std::ranges::random_access_range<R> && std::ranges::sized_range<R> &&
              std::permutable<std::ranges::iterator_t<R>> &&
@@ -584,6 +585,9 @@ template <class R, class Key = std::identity>
                  std::indirect_result_t<Key&, std::ranges::iterator_t<R>>>>
 auto counting_sort(R&& range, std::size_t keys, Key key = {}) -> Result<void> {
     using D = std::ranges::range_difference_t<R>;
+    if (keys > kMaxKeys) {
+        return make_error<void>(MathError::overflow);
+    }
     std::vector<std::size_t> ends(keys);
     for (const auto& element : range) {
         const auto k = std::invoke(key, element);
@@ -965,8 +969,9 @@ struct TapeMerge {
 };
 
 // Runs on each of tapes - 1 input tapes of a perfect polyphase distribution of the given level
-// (5.4.2): 1, 0, ..., 0 at level 0. domain_error for fewer than 3 tapes; overflow when a number
-// does not fit.
+// (5.4.2): 1, 0, ..., 0 at level 0. domain_error for fewer than 3 tapes; overflow for more than
+// kMaxTapes or when a number does not fit.
+inline constexpr std::size_t kMaxTapes = 4096;
 [[nodiscard]] auto polyphase_distribution(std::size_t level, std::size_t tapes)
     -> Result<std::vector<std::uint64_t>>;
 
@@ -976,12 +981,12 @@ struct PolyphaseLayout {
     std::vector<std::size_t> dummies;
 };
 // Spreads `runs` runs and the dummies needed over tapes - 1 tapes (5.4.2). domain_error for fewer
-// than 3 tapes.
+// than 3 tapes; overflow for more than kMaxTapes tapes or 2^24 runs.
 [[nodiscard]] auto polyphase_layout(std::size_t runs, std::size_t tapes) -> Result<PolyphaseLayout>;
 
 // Polyphase merging of sorted runs on `tapes` simulated tapes (5.4.2): each phase merges from all
 // tapes but one onto that one, until the shortest is empty. Not stable. domain_error for fewer than
-// 3 tapes.
+// 3 tapes; overflow as for polyphase_layout.
 template <class T, class Less = std::ranges::less, class Proj = std::identity>
     requires Mergeable<T, Less, Proj>
 [[nodiscard]] auto polyphase_merge(const std::vector<std::vector<T>>& runs, std::size_t tapes,
@@ -1032,13 +1037,72 @@ template <class T, class Less = std::ranges::less, class Proj = std::identity>
     });
 }
 
+// The same for the cascade merge (5.4.3), in which one pass merges from all input tapes until the
+// shortest is empty, then from the others onto that one, and so on; the last tape stays as it is.
+// Better than the polyphase merge from about six tapes on. Same errors.
+[[nodiscard]] auto cascade_distribution(std::size_t level, std::size_t tapes)
+    -> Result<std::vector<std::uint64_t>>;
+[[nodiscard]] auto cascade_layout(std::size_t runs, std::size_t tapes) -> Result<PolyphaseLayout>;
+// `phases` counts the passes.
+template <class T, class Less = std::ranges::less, class Proj = std::identity>
+    requires Mergeable<T, Less, Proj>
+[[nodiscard]] auto cascade_merge(const std::vector<std::vector<T>>& runs, std::size_t tapes,
+                                 Less less = {}, Proj proj = {}) -> Result<TapeMerge<T>> {
+    return cascade_layout(runs.size(), tapes).transform([&](const PolyphaseLayout& layout) {
+        TapeMerge<T> report;
+        using Tape = std::deque<std::optional<std::vector<T>>>;  // an empty optional is a dummy run
+        std::vector<Tape> tape;  // the longest first
+        for (std::size_t i = 0; i < layout.runs.size(); ++i) {
+            tape.emplace_back(layout.dummies.at(i), std::nullopt);
+            report.dummy_runs += layout.dummies.at(i);
+            for (const std::size_t r : layout.runs[i]) {
+                tape.back().emplace_back(runs.at(r));
+            }
+        }
+        while (std::ranges::fold_left(tape, std::size_t{0}, [](std::size_t n, const Tape& t) { return n + t.size(); }) > 1) {
+            ++report.phases;
+            std::vector<Tape> written;
+            for (; !tape.empty(); tape.pop_back()) {
+                if (tape.size() == 1) {
+                    written.push_back(std::move(tape.back()));
+                    continue;
+                }
+                Tape output;
+                while (!tape.back().empty()) {
+                    std::vector<std::vector<T>> inputs;
+                    for (Tape& t : tape) {
+                        if (t.front()) {
+                            inputs.push_back(std::move(*t.front()));
+                        }
+                        t.pop_front();
+                    }
+                    if (inputs.empty()) {
+                        output.emplace_back(std::nullopt);
+                        continue;
+                    }
+                    output.emplace_back(k_way_merge(inputs, std::ref(less), std::ref(proj)));
+                    report.elements_moved += output.back()->size();
+                }
+                written.push_back(std::move(output));
+            }
+            tape = std::move(written);
+        }
+        for (Tape& t : tape) {
+            if (!t.empty() && t.front()) {
+                report.values = std::move(*t.front());
+            }
+        }
+        return report;
+    });
+}
+
 struct ExternalSortOptions {
     std::size_t memory{1024};  // elements held at once while the runs are made
     std::size_t tapes{6};
 };
 
 // Replacement selection followed by a polyphase merge, both simulated in memory. Not stable.
-// domain_error for no memory or fewer than 3 tapes.
+// domain_error for no memory or fewer than 3 tapes; overflow as for polyphase_layout.
 template <class T, class Less = std::ranges::less, class Proj = std::identity>
     requires Mergeable<T, Less, Proj>
 [[nodiscard]] auto external_sort(const std::vector<T>& values, ExternalSortOptions options,
@@ -1090,7 +1154,8 @@ struct Network {
 [[nodiscard]] auto optimal_network(std::size_t lines) -> Result<Network>;
 
 // The steps needed when comparators on different lines act together. domain_error for a comparator
-// that is not between two different lines of the network, as in the functions below.
+// that is not between two different lines of the network, overflow above kMaxLines lines, as in the
+// functions below.
 [[nodiscard]] auto network_depth(const Network& network) -> Result<std::size_t>;
 // Whether it sorts every input. By the zero-one principle the 2^n inputs of zeros and ones decide
 // it. not_implemented above kMaxZeroOneLines lines.

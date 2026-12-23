@@ -1,0 +1,345 @@
+// Fuzz tests for nimblecas.blocks (Code Policy Rule 76).
+// @author Olumuyiwa Oluwasanmi
+
+import std;
+import nimblecas.core;
+import nimblecas.symbolic;
+import nimblecas.evalnum;
+import nimblecas.simulation;
+import nimblecas.blocks;
+import nimblecas.fuzz;
+
+using namespace nimblecas;
+using namespace nimblecas::sim;
+using fuzz::Verdict;
+
+namespace {
+
+struct Random {
+    explicit Random(std::int64_t seed)
+        : engine(static_cast<std::uint64_t>(seed) * 0x9e3779b97f4a7c15ULL + 17) {}
+    auto between(double lo, double hi) -> double {
+        return lo + (hi - lo) * static_cast<double>(engine() % 1000001) / 1000000.0;
+    }
+    auto count(std::size_t lo, std::size_t hi) -> std::size_t {
+        return lo + engine() % (hi - lo + 1);
+    }
+    std::mt19937_64 engine;
+};
+
+auto num(double v) -> Expr { return Expr::real(v); }
+auto u() -> Expr { return Expr::symbol("u"); }
+
+auto value(const Expr& e, double at) -> std::optional<double> {
+    const auto v = eval_double(substitute(e, u(), num(at)), {});
+    return v ? std::optional<double>{*v} : std::nullopt;
+}
+
+// The variable at the end of a run.
+auto final_of(const Model& m, double end, const std::string& name)
+    -> std::expected<double, std::string> {
+    const auto run = simulate(m, end, {.samples = 2});
+    if (!run) {
+        return std::unexpected(run.error().message);
+    }
+    const auto v = series(*run, name);
+    if (!v || v->empty()) {
+        return std::unexpected("no variable " + name);
+    }
+    return v->back();
+}
+
+auto agrees(const std::expected<double, std::string>& got, double want, double tolerance)
+    -> Verdict {
+    if (!got) {
+        return got.error();
+    }
+    return std::abs(*got - want) <= tolerance * (1.0 + std::abs(want))
+               ? fuzz::pass()
+               : Verdict{std::format("{} instead of {}", *got, want)};
+}
+
+struct Table {
+    std::vector<double> x;
+    std::vector<double> y;
+    // Straight search, independent of the expression.
+    [[nodiscard]] auto at(double v) const -> double {
+        if (v <= x.front()) {
+            return y.front();
+        }
+        for (std::size_t k = 1; k < x.size(); ++k) {
+            if (v <= x.at(k)) {
+                const double part = (v - x.at(k - 1)) / (x.at(k) - x.at(k - 1));
+                return (1 - part) * y.at(k - 1) + part * y.at(k);
+            }
+        }
+        return y.back();
+    }
+};
+
+auto table(Random& r) -> Table {
+    Table t;
+    double x = r.between(-100, 100);
+    const std::size_t n = r.count(2, 9);
+    for (std::size_t k = 0; k < n; ++k) {
+        t.x.push_back(x);
+        t.y.push_back(r.between(-50, 50));
+        x += r.between(0.01, 20);
+    }
+    return t;
+}
+
+auto lookup_law(std::int64_t seed) -> Verdict {
+    Random r(seed);
+    const auto t = table(r);
+    const auto e = lookup(t.x, t.y, u());
+    if (!e) {
+        return "refused";
+    }
+    // Far outside too.
+    for (const double v : {r.between(-200, 300), t.x.front(), t.x.back(), 1e18, -1e18}) {
+        const auto got = value(*e, v);
+        if (!got) {
+            continue;  // evalnum does not know min and max: the simulation check below does
+        }
+        if (std::abs(*got - t.at(v)) > 1e-9) {
+            return std::format("{} instead of {} at {}", *got, t.at(v), v);
+        }
+    }
+    const double v = r.between(0, 1) < 0.3 ? 1e18 : r.between(-200, 300);
+    const auto block = lookup_block("f", t.x, t.y);
+    if (!block) {
+        return "no block";
+    }
+    const Model m{.components = {source("s", num(v)), *block},
+                  .connections = {{"s.y", "f.u"}},
+                  .open = {}};
+    return agrees(final_of(m, 1, "f.y"), t.at(v), 1e-9);
+}
+
+auto format(Random& r) -> FixedFormat {
+    return {.bits = static_cast<unsigned>(r.count(1, 24)),
+            .fraction = static_cast<int>(r.count(0, 20)) - 8,
+            .is_signed = r.count(0, 1) == 0,
+            .rounding = r.count(0, 1) == 0 ? Rounding::down : Rounding::nearest,
+            .overflow = r.count(0, 1) == 0 ? Overflow::saturate : Overflow::wrap};
+}
+
+// The same in integers.
+auto exact(double v, const FixedFormat& f) -> double {
+    const double scaled = std::ldexp(v, f.fraction);
+    auto n = static_cast<std::int64_t>(std::floor(scaled));
+    if (f.rounding == Rounding::nearest && scaled - std::floor(scaled) >= 0.5) {
+        ++n;
+    }
+    const std::int64_t span = std::int64_t{1} << f.bits;
+    const std::int64_t low = f.is_signed ? -(span / 2) : 0;
+    if (f.overflow == Overflow::saturate) {
+        n = std::clamp(n, low, low + span - 1);
+    } else {
+        n = low + (((n - low) % span) + span) % span;
+    }
+    return std::ldexp(static_cast<double>(n), -f.fraction);
+}
+
+auto quantize_law(std::int64_t seed) -> Verdict {
+    Random r(seed);
+    const auto f = format(r);
+    // Ties too.
+    const double v = r.count(0, 1) == 0
+                         ? r.between(-1e4, 1e4)
+                         : std::ldexp(static_cast<double>(r.count(0, 4000)) - 2000.0 + 0.5,
+                                      -f.fraction);
+    const auto got = quantize(v, f);
+    return got && *got == exact(v, f)
+               ? fuzz::pass()
+               : Verdict{std::format("{} with {} bits {} fraction", v, f.bits, f.fraction)};
+}
+
+auto quantizer_law(std::int64_t seed) -> Verdict {
+    Random r(seed);
+    const auto f = format(r);
+    const double v = r.between(-1e3, 1e3);
+    const auto e = quantized(u(), f);
+    const auto block = quantizer("q", f, 1);
+    if (!e || !block) {
+        return "refused";
+    }
+    const Model m{.components = {source("s", num(v)), *block},
+                  .connections = {{"s.y", "q.u"}},
+                  .open = {}};
+    return agrees(final_of(m, 0.5, "q.y"), exact(v, f), 0.0);
+}
+
+// A counter that goes round n states, one step at each upward crossing of sin(2 pi t).
+auto machine_law(std::int64_t seed) -> Verdict {
+    Random r(seed);
+    const std::size_t n = r.count(2, 6);
+    const std::size_t first = r.count(0, n - 1);
+    const std::size_t turns = r.count(1, 9);
+    Machine machine{.states = n, .initial = first, .inputs = {"v"}, .memory = {{"c", 0}},
+                    .transitions = {}};
+    for (std::size_t k = 0; k < n; ++k) {
+        machine.transitions.push_back(
+            {.from = k, .to = (k + 1) % n, .guard = Expr::symbol("v"),
+             .actions = {{"c", Expr::symbol("c").add(num(1))}}});
+    }
+    const auto c = state_machine("m", machine);
+    if (!c) {
+        return "refused";
+    }
+    const auto wave = Expr::apply("sin", {num(2 * std::numbers::pi).mul(time_symbol())});
+    const Model m{.components = {source("s", wave), *c}, .connections = {{"s.y", "m.v"}},
+                  .open = {}};
+    // Upward crossings are at 1, 2, ... (the one at 0 is the start).
+    const double end = static_cast<double>(turns) + 0.5;
+    const auto state = agrees(final_of(m, end, "m.y"), static_cast<double>((first + turns) % n), 0);
+    return state ? agrees(final_of(m, end, "m.c_out"), static_cast<double>(turns), 0) : state;
+}
+
+// x' = k while enabled, the enable being high on [on, off].
+auto enabled_law(std::int64_t seed) -> Verdict {
+    Random r(seed);
+    const double on = r.between(0.1, 2);
+    const double off = on + r.between(0.1, 2);
+    const double k = r.between(-3, 3);
+    const Subsystem ramp{.inputs = {"k"}, .states = {{"x", Expr::symbol("k"), 1.0}},
+                         .outputs = {{"y", Expr::symbol("x")}}};
+    const auto c = enabled_subsystem("e", ramp);
+    if (!c) {
+        return "refused";
+    }
+    // 1/2 + (t - on) (off - t)
+    const auto t = time_symbol();
+    const auto gate = num(0.5).add(t.add(num(-on)).mul(num(off).add(num(-1).mul(t))));
+    const Model m{.components = {source("g", gate), source("k", num(k)), *c},
+                  .connections = {{"g.y", "e.enable"}, {"k.y", "e.k"}},
+                  .open = {}};
+    return agrees(final_of(m, off + 0.5, "e.y"), 1 + k * (off - on), 1e-6);
+}
+
+// The trigger rises once, at `edge`; the output is the input there.
+auto triggered_law(std::int64_t seed) -> Verdict {
+    Random r(seed);
+    const double edge = r.between(0.1, 3);
+    const double a = r.between(-3, 3);
+    const Subsystem hold{.inputs = {"v"}, .states = {},
+                         .outputs = {{"y", num(a).mul(Expr::symbol("v"))}}};
+    const auto c = triggered_subsystem("h", hold);
+    if (!c) {
+        return "refused";
+    }
+    const Model m{
+        .components = {source("g", time_symbol().add(num(0.5 - edge))),
+                       source("v", time_symbol()), *c},
+        .connections = {{"g.y", "h.trigger"}, {"v.y", "h.v"}},
+        .open = {}};
+    return agrees(final_of(m, edge + 1, "h.y"), a * edge, 1e-7);
+}
+
+// An RC circuit from text: v(t) = e (1 - exp(-t / (R C))).
+struct Rc {
+    double e;
+    double r;
+    double c;
+    [[nodiscard]] auto text() const -> std::string {
+        return std::format(
+            "voltage_source s {}\nresistor r {}\ncapacitor c {}  # farad\nground g\n\n"
+            "connect s.p r.p\r\nconnect r.n c.p\nconnect c.n s.n\nconnect g.p s.n\n",
+            e, r, c);
+    }
+    [[nodiscard]] auto at(double t) const -> double { return e * (1 - std::exp(-t / (r * c))); }
+};
+
+auto rc(Random& r) -> Rc {
+    return {.e = r.between(-10, 10), .r = r.between(100, 5000), .c = r.between(1e-4, 2e-3)};
+}
+
+auto parse_law(std::int64_t seed) -> Verdict {
+    Random r(seed);
+    const auto circuit = rc(r);
+    const auto m = parse_model(circuit.text());
+    if (!m) {
+        return m.error().message;
+    }
+    // Damaged text is read or refused, never anything else.
+    std::string damaged = circuit.text();
+    for (std::size_t k = r.count(1, 8); k > 0; --k) {
+        damaged.at(r.count(0, damaged.size() - 1)) =
+            static_cast<char>(r.count(0, 1) == 0 ? r.count(32, 126) : r.count(0, 255));
+    }
+    const auto other = parse_model(damaged);
+    if (!other && other.error().message.empty()) {
+        return "refused without a reason";
+    }
+    return agrees(final_of(*m, 0.7, "c.v"), circuit.at(0.7), 1e-6);
+}
+
+auto sweep_law(std::int64_t seed) -> Verdict {
+    Random r(seed);
+    const auto circuit = rc(r);
+    const auto m = parse_model(circuit.text());
+    if (!m) {
+        return m.error().message;
+    }
+    const std::vector<double> values{r.between(100, 5000), r.between(100, 5000)};
+    const auto out = sweep(*m, "r.R", values, 0.5, "c.v");
+    if (!out || out->size() != 2) {
+        return "no sweep";
+    }
+    auto got = out->begin();
+    for (const double ohm : values) {
+        const auto same = agrees(*got++, Rc{circuit.e, ohm, circuit.c}.at(0.5), 1e-6);
+        if (!same) {
+            return same;
+        }
+    }
+    const auto set = with_parameter(*m, "r.R", values.front());
+    if (!set || with_parameter(*m, "r.Q", 1)) {
+        return "with_parameter";
+    }
+    return agrees(final_of(*set, 0.5, "c.v"), out->front(), 1e-9);
+}
+
+// The source that gives the wanted voltage.
+auto optimize_law(std::int64_t seed) -> Verdict {
+    Random r(seed);
+    auto circuit = rc(r);
+    const double wanted = circuit.at(0.5);
+    const auto m = parse_model(circuit.text());
+    if (!m) {
+        return m.error().message;
+    }
+    Model model = *m;
+    model.components.front() = voltage_source("s", Expr::symbol("level"));
+    model.components.front().parameters.emplace_back("level", 0.0);
+    const auto best = optimize_parameters(
+        model, {"s.level"}, {1.0}, 0.5, [&](const Trajectory& t) {
+            const auto v = series(t, "c.v");
+            return v ? std::pow(v->back() - wanted, 2) : 1e300;
+        });
+    if (!best) {
+        return best.error().message;
+    }
+    return agrees(best->x.front(), circuit.e, 1e-3);
+}
+
+}  // namespace
+
+auto main() -> int {
+    const auto seed = fuzz::integers(0, 1'000'000'000);
+    return fuzz::Suite("fuzz: nimblecas.blocks", 15)
+        .function("lookup", lookup_law, seed)
+        .function("lookup_block", lookup_law, seed)
+        .function("quantize", quantize_law, seed)
+        .function("quantized", quantizer_law, seed)
+        .function("quantizer", quantizer_law, seed)
+        .function("state_machine", machine_law, seed)
+        .function("enabled_subsystem", enabled_law, seed)
+        .function("triggered_subsystem", triggered_law, seed)
+        .function("parse_model", parse_law, seed)
+        .function("with_parameter", sweep_law, seed)
+        .function("sweep", sweep_law, seed)
+        .function("optimize_parameters", optimize_law, seed)
+        .run();
+}

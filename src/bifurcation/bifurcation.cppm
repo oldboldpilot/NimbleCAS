@@ -46,6 +46,11 @@ enum class BifurcationType : std::uint8_t {
     neimark_sacker,   // maps and orbits: a pair e^{+-i theta}
     cusp,             // a fold whose quadratic coefficient vanishes
     bogdanov_takens,  // flows: a double zero with one eigenvector
+    bautin,           // flows: a Hopf point whose first Lyapunov coefficient vanishes
+    resonance_1_1,    // maps: the strong resonances, a double multiplier 1 or -1, or e^{+-i theta}
+    resonance_1_2,    // with theta = 2 pi / 3 or pi / 2; named only, no coefficients
+    resonance_1_3,
+    resonance_1_4,
 };
 
 [[nodiscard]] auto to_string(BifurcationType type) -> std::string_view;
@@ -60,6 +65,8 @@ enum class BifurcationType : std::uint8_t {
 //   neimark_sacker   a = the real part d of the cubic coefficient, frequency = theta
 //   cusp             a = the cubic coefficient
 //   bogdanov_takens  a, b of  u' = v, v' = beta1 + beta2 u + a u^2 + b u v
+//   bautin           a = the second Lyapunov coefficient l2 = Re c2 / omega, where
+//                    z' = i omega z + c1 z |z|^2 + c2 z |z|^4 and x = z q + conj(z q) + ..., |q| = 1
 struct NormalForm {
     BifurcationType type;
     double a;
@@ -133,8 +140,8 @@ struct CodimensionTwo {
     std::vector<double> parameters;  // all of them
 };
 
-// Newton's method from a guess for a cusp or a Bogdanov-Takens point in the parameters `first` and
-// `second`.
+// Newton's method from a guess for a cusp, Bogdanov-Takens or Bautin point in the parameters
+// `first` and `second`.
 [[nodiscard]] auto locate_codimension_two(const SymbolicSystem& system, std::span<const double> x,
                                           std::span<const double> parameters, std::size_t first,
                                           std::size_t second, BifurcationType type)
@@ -167,6 +174,30 @@ struct OrbitBranch {
     std::vector<LocatedOrbitBifurcation> bifurcations;
     ContinuationStop stop;
 };
+
+// The normal form coefficients of a fold, flip or Neimark-Sacker point of a periodic orbit, from
+// the Taylor expansion to third order of its Poincare map on the hyperplane normal to the field at
+// `point`; parameters holds the value at the bifurcation. a and frequency are as for maps, in
+// orthonormal coordinates of that hyperplane. domain_error unless the orbit closes to 1e-3 and has
+// a multiplier within 1e-2 of the critical value; not_implemented for more than 6 states, or a multiplier
+// above 10^6, where the expansion means nothing.
+[[nodiscard]] auto orbit_normal_form(const SymbolicSystem& system, std::span<const double> point,
+                                     double period, std::span<const double> parameters,
+                                     std::size_t which, BifurcationType type) -> Result<NormalForm>;
+
+struct DoubledOrbit {
+    std::vector<double> point;
+    double period;
+    double parameter;
+};
+
+// At a period doubling of the orbit (point, period): an orbit of about twice the period, `amplitude`
+// away from `point` along the critical eigenvector.
+// domain_error if |amplitude| exceeds 1 + |point|.
+[[nodiscard]] auto switch_to_doubled_orbit(const SymbolicSystem& system, std::span<const double> point,
+                                           double period, std::span<const double> parameters,
+                                           std::size_t which, double amplitude)
+    -> Result<DoubledOrbit>;
 
 // Follow a periodic orbit of the flow by shooting in (point, period, parameter).
 [[nodiscard]] auto continue_periodic_orbits(const SymbolicSystem& system,

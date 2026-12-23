@@ -51,6 +51,14 @@ struct PeriodicOrbit {
     double stability_imaginary = 0.0;
 };
 
+// d/dt of position and velocity in the restricted problem. domain_error on a primary.
+[[nodiscard]] auto cr3bp_rate(const State& state, double mu) -> Result<std::array<double, 6>>;
+
+// The orbit through `state` with the given period: Jacobi constant, monodromy matrix and stability
+// indices. domain_error unless the state returns to itself within 1e-7 times the largest of 1 and
+// the stability indices.
+[[nodiscard]] auto periodic_orbit(const State& state, double period, double mu) -> Result<PeriodicOrbit>;
+
 // Which of x0 and z0 the correction holds fixed.
 enum class Held : std::uint8_t { x, z };
 // Differential correction of (x0, 0, z0, 0, vy0, 0) to an orbit symmetric about the x-z plane,

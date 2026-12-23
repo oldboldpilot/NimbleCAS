@@ -11,7 +11,8 @@ namespace nimblecas::tape {
 namespace {
 
 auto binary(Op op) -> bool {
-    return op == Op::add || op == Op::mul || op == Op::divide || op == Op::power || op == Op::atan2;
+    return op == Op::add || op == Op::mul || op == Op::divide || op == Op::power || op == Op::atan2 ||
+           op == Op::minimum || op == Op::maximum;
 }
 auto leaf(Op op) -> bool { return op == Op::constant || op == Op::input; }
 
@@ -22,6 +23,9 @@ auto apply(Op op, double a, double b) -> double {
         case Op::divide: return a / b;
         case Op::power: return std::pow(a, b);
         case Op::atan2: return std::atan2(a, b);
+        case Op::minimum: return std::min(a, b);
+        case Op::maximum: return std::max(a, b);
+        case Op::floor: return std::floor(a);
         case Op::sin: return std::sin(a);
         case Op::cos: return std::cos(a);
         case Op::tan: return std::tan(a);
@@ -53,13 +57,13 @@ auto apply(Op op, double a, double b) -> double {
 
 // The functions that are one instruction.
 auto op_of(std::string_view name) -> std::optional<Op> {
-    static constexpr std::array<std::pair<std::string_view, Op>, 23> table{{
+    static constexpr std::array<std::pair<std::string_view, Op>, 24> table{{
         {"sin", Op::sin},     {"cos", Op::cos},     {"tan", Op::tan},     {"asin", Op::asin},
         {"acos", Op::acos},   {"atan", Op::atan},   {"sinh", Op::sinh},   {"cosh", Op::cosh},
         {"tanh", Op::tanh},   {"asinh", Op::asinh}, {"acosh", Op::acosh}, {"atanh", Op::atanh},
         {"exp", Op::exp},     {"log", Op::log},     {"ln", Op::log},      {"log10", Op::log10},
         {"log2", Op::log2},   {"sqrt", Op::sqrt},   {"abs", Op::abs},     {"sign", Op::sign},
-        {"erf", Op::erf},     {"erfc", Op::erfc},   {"gamma", Op::gamma},
+        {"erf", Op::erf},     {"erfc", Op::erfc},   {"gamma", Op::gamma},  {"floor", Op::floor},
     }};
     const auto found = std::ranges::find(table, name, &std::pair<std::string_view, Op>::first);
     if (found != table.end()) {
@@ -72,6 +76,9 @@ auto cpp_call(Op op) -> std::string_view {
     switch (op) {
         case Op::power: return "std::pow";
         case Op::atan2: return "std::atan2";
+        case Op::minimum: return "std::min";
+        case Op::maximum: return "std::max";
+        case Op::floor: return "std::floor";
         case Op::sin: return "std::sin";
         case Op::cos: return "std::cos";
         case Op::tan: return "std::tan";
@@ -110,10 +117,14 @@ auto Tape::run(std::span<const double> in, std::vector<double>& work, std::span<
     auto slot = work.begin();
     for (const Instruction& i : code_) {
         double v = i.value;
-        if (i.op == Op::input) {
-            v = in[i.a];
-        } else if (i.op != Op::constant) {
-            v = apply(i.op, work[i.a], binary(i.op) ? work[i.b] : 0.0);
+        // The commonest instructions first and without a call: this loop is where a simulation
+        // spends its time.
+        switch (i.op) {
+            case Op::constant: break;
+            case Op::input: v = in[i.a]; break;
+            case Op::add: v = work[i.a] + work[i.b]; break;
+            case Op::mul: v = work[i.a] * work[i.b]; break;
+            default: v = apply(i.op, work[i.a], binary(i.op) ? work[i.b] : 0.0); break;
         }
         if (!std::isfinite(v)) {
             return make_error<void>(MathError::domain_error);
@@ -149,7 +160,11 @@ auto Tape::to_cpp(std::string_view name) const -> Result<std::string> {
             case Op::mul: value = std::format("t{} * t{}", i.a, i.b); break;
             case Op::divide: value = std::format("t{} / t{}", i.a, i.b); break;
             case Op::power:
-            case Op::atan2: value = std::format("{}(t{}, t{})", cpp_call(i.op), i.a, i.b); break;
+            case Op::atan2:
+            case Op::minimum:
+            case Op::maximum:
+                value = std::format("{}(t{}, t{})", cpp_call(i.op), i.a, i.b);
+                break;
             case Op::sign:
                 value = std::format("t{0} > 0.0 ? 1.0 : (t{0} < 0.0 ? -1.0 : 0.0)", i.a);
                 break;
@@ -301,8 +316,14 @@ auto Builder::compile(const Expr& e) -> Result<Node> {
             } else {
                 return all(node.args).and_then([&](const std::vector<Node>& args) -> Result<Node> {
                     const std::string_view name = node.name;
-                    if (args.size() == 2 && name == "atan2") {
-                        return make(Op::atan2, args[0], args[1]);
+                    if (args.size() == 2) {
+                        if (name == "atan2") {
+                            return make(Op::atan2, args[0], args[1]);
+                        }
+                        if (name == "min" || name == "max") {
+                            return make(name == "min" ? Op::minimum : Op::maximum, args[0],
+                                        args[1]);
+                        }
                     }
                     if (args.size() != 1) {
                         return make_error<Node>(MathError::domain_error);
@@ -450,6 +471,15 @@ auto Builder::derivative(Node of, Node by) -> Result<Node> {
             case Op::sqrt: out = over(dx, product(constant(2.0), n)); break;
             case Op::abs: out = times(dx, make(Op::sign, x)); break;
             case Op::sign: out = zero; break;
+            case Op::floor: out = zero; break;
+            case Op::minimum:
+            case Op::maximum: {
+                // The derivative of whichever is taken, the mean where they are equal.
+                const Node gap = i.op == Op::minimum ? minus(y, x) : minus(x, y);
+                const Node share = product(constant(0.5), sum(one, make(Op::sign, gap)));
+                out = sum(times(dx, share), times(dy, minus(one, share)));
+                break;
+            }
             case Op::erf:
             case Op::erfc: {
                 const Node bell = product(constant(2.0 * std::numbers::inv_sqrtpi),

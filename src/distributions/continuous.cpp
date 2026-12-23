@@ -259,6 +259,7 @@ class NoncentralChiSquaredLaw final : public NamedLaw {
 public:
     NoncentralChiSquaredLaw(double k, double l) : NamedLaw("noncentral_chi_squared", {k, l}), k_(k), l_(l) {}
     [[nodiscard]] auto range() const -> Range override { return {0.0, kInf}; }
+    [[nodiscard]] auto costly_tails() const -> bool override { return k_ >= 2.0; }  // a pole below 2
     [[nodiscard]] auto log_density(double x) const -> Result<double> override {
         return x == 0.0 ? at_power_end(0.5 * k_, -0.5 * l_ - ln2) : with_degrees(k_, x);
     }
@@ -324,6 +325,9 @@ public:
         return finite_result(std::exp(0.5 * order(n) * ln2 + log_gamma_ratio(a_, 0.5 * order(n))));
     }
     [[nodiscard]] auto mode() const -> Result<double> override { return std::sqrt(std::max(2.0 * a_ - 1.0, 0.0)); }
+    [[nodiscard]] auto closed_entropy() const -> std::optional<double> override {
+        return a_ < kLargeShape ? if_finite(a_ + std::lgamma(a_) - 0.5 * ln2 + (0.5 - a_) * psi(a_)) : std::nullopt;
+    }
     [[nodiscard]] auto draw(Rng& rng) const -> Result<double> override {
         return std::exp(0.5 * (draw_log_gamma(rng, a_) + ln2));
     }
@@ -339,6 +343,7 @@ class RiceLaw final : public NamedLaw {
 public:
     explicit RiceLaw(double d) : NamedLaw("rice", {d, 1.0}), d_(d), square_(2.0, d * d) {}
     [[nodiscard]] auto range() const -> Range override { return {0.0, kInf}; }
+    [[nodiscard]] auto costly_tails() const -> bool override { return true; }
     [[nodiscard]] auto log_density(double x) const -> Result<double> override {
         if (x * x == 0.0 || x > 1e150) {
             return x == 0.0 || x > 1.0 ? -kInf : std::log(x) - 0.5 * d_ * d_;
@@ -448,6 +453,7 @@ public:
         return one(upper).transform(
             [upper](double v) { return upper ? from_log_upper(v) : from_log_lower(v); });
     }
+    [[nodiscard]] auto costly_tails() const -> bool override { return true; }
     [[nodiscard]] auto moment_limit() const -> double override { return 2.0 * a_; }
     [[nodiscard]] auto raw(std::size_t n) const -> Moment override {
         double normal = 1.0;  // E[(Z + d)^n] by its recurrence
@@ -469,14 +475,20 @@ public:
 private:
     [[nodiscard]] auto over_scale(double t, const LogTerm& rest) const -> Result<double> {
         const double log_a = std::log(a_);
-        // The mass is near S = 1, or near S = d / t if t is far out on the side of d.
-        const double guess = t * d_ > 0.0 && std::abs(t) > std::abs(d_) ? std::log(d_ / t) : 0.0;
+        // The peak of the integrand solves s^2 (2 a + t^2) - d t s - 2 a = 0, up to the tail function.
+        double guess = 0.0;
+        if (std::abs(t) > 1.0) {
+            const double shift = d_ / t;
+            const double r = 2.0 * a_ / t / t;
+            const double root = std::hypot(shift, 2.0 * std::sqrt(2.0 * a_) / std::abs(t) * std::sqrt(1.0 + r));
+            const double s = shift > 0.0 ? 0.5 * (shift + root) / (1.0 + r) : 2.0 * r / (root - shift);
+            guess = s > 0.0 ? std::log(s) : 0.5 * std::log(2.0 * a_) - std::log(std::abs(t));
+        }
+        // The density of log S: a gamma term, taken relative to its value at S = 1.
+        const double at_one = ln2 + log_a + log_poisson_term(a_, a_, log_a);
         return log_peak_integral(
-            [&](double u) {
-                const double log_y = log_a + 2.0 * u;
-                return ln2 + log_a + log_poisson_term(a_, std::exp(log_y), log_y) + rest(u);
-            },
-            std::max(guess, -5.0));
+            [&](double u) { return at_one + a_ * (2.0 * u - std::expm1(2.0 * u)) + rest(u); },
+            guess);
     }
     double a_;
     double d_;
@@ -514,6 +526,13 @@ public:
     }
     [[nodiscard]] auto mode() const -> Result<double> override {
         return m_ > 2.0 ? (m_ - 2.0) / m_ * (n_ / (n_ + 2.0)) : 0.0;
+    }
+    [[nodiscard]] auto closed_entropy() const -> std::optional<double> override {
+        const double a = 0.5 * m_;
+        const double b = 0.5 * n_;
+        return a + b < kLargeShape ? if_finite(log_beta(a, b) + std::log(n_ / m_) + (1.0 - a) * psi(a) - (1.0 + b) * psi(b) +
+                                               (a + b) * psi(a + b))
+                                   : std::nullopt;
     }
     [[nodiscard]] auto draw(Rng& rng) const -> Result<double> override {
         const double x = draw_log_gamma(rng, 0.5 * m_);
@@ -859,14 +878,45 @@ public:
         }
         log_norm_ = std::log(2.0 * pi * total.total() / points);
         spread_ = deviation.total() / total.total();
+        if (k <= kSeriesLimit) {
+            // I_j(k) / I_(j - 1)(k) by the backward recurrence, then I_j(k) / (I_0(k) pi j).
+            ratios_.resize(12 + static_cast<std::size_t>(9.0 * std::sqrt(k)));
+            double next = 0.0;
+            auto j = static_cast<double>(ratios_.size());
+            for (double& r : ratios_ | std::views::reverse) {
+                next = 1.0 / (2.0 * j / k + next);
+                r = next;
+                j -= 1.0;
+            }
+            double product = 1.0 / pi;
+            for (double& r : ratios_) {
+                j += 1.0;
+                product *= r;
+                r = product / j;
+            }
+        }
     }
     [[nodiscard]] auto range() const -> Range override { return {-pi, pi}; }
+    [[nodiscard]] auto costly_tails() const -> bool override { return true; }
     [[nodiscard]] auto log_density(double z) const -> Result<double> override {
         const double s = std::sin(0.5 * z);
         return -2.0 * k_ * s * s - log_norm_;
     }
     [[nodiscard]] auto tails(double z) const -> Result<Tails> override {
         const double from = std::abs(z);
+        if (!ratios_.empty()) {
+            // P(X > from) by its Fourier series, summed by Clenshaw's recurrence.
+            const double c = 2.0 * std::cos(from);
+            double b = 0.0;
+            double before = 0.0;
+            for (const double a : ratios_ | std::views::reverse) {
+                before = std::exchange(b, a + c * b - before);
+            }
+            const double beyond = 0.5 - from / (2.0 * pi) - b * std::sin(from);
+            if (beyond > 0.01) {
+                return z < 0.0 ? from_lower(beyond) : from_upper(beyond);
+            }
+        }
         const auto relative = [&](double u) {
             return std::exp(-2.0 * k_ * std::sin(0.5 * (u - from)) * std::sin(0.5 * (u + from)));
         };
@@ -877,14 +927,6 @@ public:
                     return z < 0.0 ? swapped(far) : far;
                 });
             });
-    }
-    [[nodiscard]] auto expectation(const RealFunction& g) const -> Result<double> override {
-        const auto side = [&](double sign) {
-            return integrate_adaptive([&](double u) { return g(sign * u) * std::exp(log_density(u).value_or(-kInf)); },
-                                      0.0, pi, options(0.0, 1.0 / std::sqrt(k_)))
-                .transform([](const QuadratureResult& r) { return r.value; });
-        };
-        return side(1.0).and_then([&](double a) { return side(-1.0).transform([a](double b) { return a + b; }); });
     }
     [[nodiscard]] auto center() const -> std::optional<double> override { return 0.0; }
     [[nodiscard]] auto mode() const -> Result<double> override { return 0.0; }
@@ -901,9 +943,11 @@ private:
         }
         return o;
     }
+    static constexpr double kSeriesLimit = 200.0;
     double k_;
     double log_norm_{};
     double spread_{};
+    std::vector<double> ratios_;  // coefficients of sin(j z) in the CDF, empty for a large k
 };
 
 class KumaraswamyLaw final : public NamedLaw {
@@ -951,6 +995,7 @@ class InverseGaussianLaw final : public NamedLaw {
 public:
     explicit InverseGaussianLaw(double f) : NamedLaw("inverse_gaussian", {1.0, f}), f_(f) {}
     [[nodiscard]] auto range() const -> Range override { return {0.0, kInf}; }
+    [[nodiscard]] auto costly_tails() const -> bool override { return true; }
     [[nodiscard]] auto log_density(double x) const -> Result<double> override {
         const double z = near(x);
         return x == 0.0 || std::isinf(z * z) ? -kInf
@@ -975,9 +1020,12 @@ public:
             return combined(1.0).transform(
                 [&](double sum) { return from_log_lower(std::log(0.5 * sum) - half_square); });
         }
-        return (q - p < 0.5 ? decrease(p, q) : combined(-1.0)).transform([&](double d) {
-            return from_log_upper(std::log(0.5 * d) - half_square);
-        });
+        // q - p, which the rounding of p and q would drown for a large x.
+        const double width = std::sqrt(2.0 * f_ / x);
+        const auto log_gap = width < 0.5
+                                 ? mean_decrease(p, width).transform([&](double v) { return std::log(v) + std::log(width); })
+                                 : combined(-1.0).transform([](double v) { return std::log(v); });
+        return log_gap.transform([&](double v) { return from_log_upper(v - ln2 - half_square); });
     }
     [[nodiscard]] auto cumulant(std::size_t n) const -> Moment override {
         double c = 1.0;
@@ -1000,8 +1048,8 @@ public:
 
 private:
     [[nodiscard]] auto near(double x) const -> double { return std::sqrt(f_ / x) * (x - 1.0); }
-    // erfcx(p) - erfcx(q) for close p < q: the integral of -erfcx' = 2 / sqrt(pi) - 2 t erfcx(t).
-    [[nodiscard]] static auto decrease(double p, double q) -> Result<double> {
+    // (erfcx(p) - erfcx(p + width)) / width for a small width: the mean of -erfcx' = 2 / sqrt(pi) - 2 t erfcx(t).
+    [[nodiscard]] static auto mean_decrease(double p, double width) -> Result<double> {
         const auto slope = [](double t) {
             const double c = 2.0 / std::sqrt(pi);
             if (t > 30.0) {
@@ -1013,9 +1061,9 @@ private:
         return gauss_legendre(12).and_then([&](const GaussRule& rule) {
             Accumulator sum;
             for (const auto& [node, weight] : std::views::zip(rule.nodes, rule.weights)) {
-                sum.add(weight * slope(0.5 * (p + q) + 0.5 * (q - p) * node));
+                sum.add(0.5 * weight * slope(p + 0.5 * width * (1.0 + node)));
             }
-            return finite_result(0.5 * (q - p) * sum.total());
+            return finite_result(sum.total());
         });
     }
     double f_;

@@ -66,7 +66,7 @@ auto exponential_form(const Expr& e) -> Expr {
         }
     }
     if (!rest.empty()) {
-        factors.push_back(exponential(Expr::sum(std::move(rest))));
+        factors.push_back(exp_of(Expr::sum(std::move(rest))));
     }
     return Expr::product(std::move(factors));
 }
@@ -106,7 +106,7 @@ auto rewritten_power(const Expr& base, const Expr& exponent) -> Expr {
             return Expr::power(power->get().base, power->get().exponent * exponent);
         }
         if (const auto argument = call_of(base, "exp")) {
-            return exponential(*argument * exponent);
+            return exp_of(*argument * exponent);
         }
         return Expr::power(base, exponent);
     }
@@ -123,7 +123,7 @@ auto rewritten_power(const Expr& base, const Expr& exponent) -> Expr {
             }
         }
         if (!powers.empty()) {
-            return Expr::power(Expr::product(std::move(rest)), exponent) * exponential(Expr::sum(std::move(powers)));
+            return Expr::power(Expr::product(std::move(rest)), exponent) * exp_of(Expr::sum(std::move(powers)));
         }
     }
     return Expr::power(base, exponent);
@@ -249,8 +249,8 @@ auto collect(const Expr& e, std::span<const std::string> variables) -> Result<Po
     return make_error<PolynomialTerms>(MathError::domain_error);
 }
 
-auto merge_term(std::vector<ExponentialTerm>& terms, const ExponentialTerm& next) -> void {
-    const auto same = std::ranges::find_if(terms, [&](const ExponentialTerm& t) {
+auto merge_term(std::vector<PolynomialExponential>& terms, const PolynomialExponential& next) -> void {
+    const auto same = std::ranges::find_if(terms, [&](const PolynomialExponential& t) {
         return t.power == next.power && (t.rate == next.rate || vanishes(t.rate - next.rate));
     });
     if (same == terms.end()) {
@@ -260,8 +260,8 @@ auto merge_term(std::vector<ExponentialTerm>& terms, const ExponentialTerm& next
     }
 }
 
-auto collect_exponentials(const Expr& e, const Expr& x) -> Result<std::vector<ExponentialTerm>> {
-    using Terms = std::vector<ExponentialTerm>;
+auto collect_exponentials(const Expr& e, const Expr& x) -> Result<std::vector<PolynomialExponential>> {
+    using Terms = std::vector<PolynomialExponential>;
     const Expr zero = Expr::integer(0);
     const auto times = [](const Terms& a, const Terms& b) -> Result<Terms> {
         Terms out;
@@ -293,7 +293,7 @@ auto collect_exponentials(const Expr& e, const Expr& x) -> Result<std::vector<Ex
             if (!part) {
                 return part;
             }
-            std::ranges::for_each(*part, [&](const ExponentialTerm& t) { merge_term(out, t); });
+            std::ranges::for_each(*part, [&](const PolynomialExponential& t) { merge_term(out, t); });
         }
         return out;
     }
@@ -332,7 +332,7 @@ auto collect_exponentials(const Expr& e, const Expr& x) -> Result<std::vector<Ex
             if (!terms.empty() && terms.rbegin()->first.front() > 1) {
                 return make_error<Terms>(MathError::domain_error);
             }
-            return Terms{{.coefficient = exponential(part(0)), .power = 0, .rate = part(1)}};
+            return Terms{{.coefficient = exp_of(part(0)), .power = 0, .rate = part(1)}};
         });
     }
     return make_error<Terms>(MathError::domain_error);
@@ -353,7 +353,7 @@ auto exact_expr(const BigRational& q) -> Result<Expr> {
     return BigRationalPoly::constant(q).to_ratpoly().and_then([](const RationalPoly& p) { return exact_expr(p.coefficient(0)); });
 }
 
-auto exponential(const Expr& e) -> Expr { return Expr::apply("exp", {e}); }
+auto exp_of(const Expr& e) -> Expr { return Expr::apply("exp", {e}); }
 
 auto elementary_form(const Expr& e) -> Result<Expr> {
     return simplify(e).and_then(rewritten).and_then([](const Expr& f) { return simplify(f); });
@@ -405,15 +405,15 @@ auto polynomial_terms(const Expr& e, std::span<const std::string> variables) -> 
     });
 }
 
-auto exponential_terms(const Expr& e, std::string_view name) -> Result<std::vector<ExponentialTerm>> {
+auto exponential_terms(const Expr& e, std::string_view name) -> Result<std::vector<PolynomialExponential>> {
     return elementary_form(e)
         .and_then([&](const Expr& f) { return collect_exponentials(f, Expr::symbol(std::string{name})); })
-        .and_then([](const std::vector<ExponentialTerm>& terms) -> Result<std::vector<ExponentialTerm>> {
-            std::vector<ExponentialTerm> out;
+        .and_then([](const std::vector<PolynomialExponential>& terms) -> Result<std::vector<PolynomialExponential>> {
+            std::vector<PolynomialExponential> out;
             for (const auto& [c, n, k] : terms) {
                 const auto simple = elementary_form(c);
                 if (!simple) {
-                    return make_error<std::vector<ExponentialTerm>>(simple.error());
+                    return make_error<std::vector<PolynomialExponential>>(simple.error());
                 }
                 if (!vanishes(*simple)) {
                     out.push_back({.coefficient = *simple, .power = n, .rate = k});
@@ -426,7 +426,7 @@ auto exponential_terms(const Expr& e, std::string_view name) -> Result<std::vect
 auto gaussian_mean(const Expr& e, std::string_view name, const Expr& mean, const Expr& variance) -> Result<Expr> {
     // 0^0 is undefined for an expression, and the mean or the variance may be 0.
     const auto power_of = [](const Expr& base, std::int64_t n) { return n == 0 ? Expr::integer(1) : Expr::power(base, Expr::integer(n)); };
-    return exponential_terms(e, name).and_then([&](const std::vector<ExponentialTerm>& terms) {
+    return exponential_terms(e, name).and_then([&](const std::vector<PolynomialExponential>& terms) {
         Expr sum = Expr::integer(0);
         for (const auto& [coefficient, power, rate] : terms) {
             // E x^n exp(k x) is exp(k m + k^2 v / 2) times the n-th moment of the normal law of mean m + k v:
@@ -445,7 +445,7 @@ auto gaussian_mean(const Expr& e, std::string_view name, const Expr& mean, const
                            .divide(BigRational::from_int(2 * (static_cast<std::int64_t>(j) + 1)))
                            .value_or(BigRational{});  // the divisor is positive
             }
-            sum = sum + coefficient * exponential(rate * mean + rate * rate * variance / Expr::integer(2)) * moment;
+            sum = sum + coefficient * exp_of(rate * mean + rate * rate * variance / Expr::integer(2)) * moment;
         }
         return elementary_form(sum);
     });

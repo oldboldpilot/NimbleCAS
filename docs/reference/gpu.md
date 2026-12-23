@@ -226,6 +226,31 @@ Deterministic run-to-run.
 | A size exceeds the `int` kernel bound (`coeffs.size()` or `x.size()` > `INT_MAX`) | `MathError::overflow` |
 | Empty `x` | empty vector (nothing to evaluate) |
 
+### Devices, batches of special functions, SDE and helper types
+
+These names are exported by `nimblecas.gpu` in addition to the functions above.
+
+| Name | Parameters, result and errors |
+| :--- | :--- |
+| `multi_gpu_available()` | True when `device_count()` is above 1. |
+| `partition_across_devices(total_items, max_devices)` | Contiguous `DeviceShard`s over the devices: one host shard when there is no device, and at most `max_devices` when that is above 0. The number of shards is at most `total_items` (at least 1). Domain error when `max_devices` is negative. |
+| `is_power_of_two(v)` | True for a positive power of two; false for 0 and negative values. |
+| `index_probe_batch(clause_keys, goal_keys)` | Probes each goal key against the clause keys on the device and returns packed words per goal key. Without a device it is `gpu_error`, even for empty input. Overflow when either list is longer than `INT_MAX`. Empty `goal_keys` gives an empty result. |
+| `lambert_w0_batch(x)`, `dawson_batch(x)`, `erfi_batch(x)`, `dilog_batch(x)` | One value per element of `x`, on the device when there is one, otherwise by the scalar function. Overflow when `x` is longer than `INT_MAX`; `gpu_error` when a device call fails; domain error or overflow when the device reports a bad point (status 1 or 2). |
+| `sde_gbm_terminal_batch(x0, mu, sigma, T, steps, paths, seed, scheme)` | The terminal values of `paths` simulated paths of geometric Brownian motion on [0, T] with `steps` steps. Domain error when `steps` or `paths` is 0, when T is not positive or not finite, or when a parameter is not finite. |
+| `sde_ou_terminal_batch(x0, kappa, theta, sigma, T, steps, paths, seed, scheme)` | The same for the Ornstein-Uhlenbeck process; the same domain errors, with `kappa` and `theta` checked for finiteness. |
+| `batched_lm_curvefit(problems, opts)` | The public name of the batched Levenberg-Marquardt fit. It calls `batched_curve_fit_lm`, which has the same signature. |
+
+| Type | Meaning |
+| :--- | :--- |
+| `DeviceShard` | `device_id`, and the items `begin` up to, not including, `end`. |
+| `CgCsrResult` | `x` (the solution), `iterations`, `converged` and `residual` (the 2-norm of b - A x). |
+| `CsrSystem` | Spans `row_offsets` (length n + 1), `col_indices` and `values` (length nnz) and `b` (length n). They must outlive the call. |
+| `CurveFitProblem` | `model`, the points `t` and `y` (equal length n), and `theta0` (length m, with n at least m). |
+| `LmFitOptions` | `tol` (1e-10), `max_iter` (100), `lambda0` (1e-3), `analytic_jacobian` (true) and `fd_step` (1e-7). `with_tol`, `with_max_iter`, `with_lambda0`, `with_analytic_jacobian` and `with_fd_step` each return a copy with one field changed. |
+| `LmFitResult` | `theta` (the parameters found), `residual_norm`, `iterations` and `converged`. |
+| `SdeGpuScheme` | `euler_maruyama`, `milstein` or `weak_platen_rk2`. |
+
 ## Kernel design
 
 The device kernel (`poly_eval_kernel`) is a **grid-stride Horner loop** over
@@ -442,6 +467,21 @@ size alongside raw CPU execution time.
   and memory bandwidth attribution require profiling with Nsight tools (`nsys` / `ncu`).
 - **Device Availability**: On systems without an available CUDA GPU (`device_count() == 0`),
   a banner is displayed noting that GPU columns reflect CPU-fallback timings.
+
+## ROCm and Metal
+
+Two other GPU backends can be selected at configure time. Neither is a full port of the CUDA layer.
+
+- **ROCm** (`-DNIMBLECAS_ROCM=ON`) and **Metal** (`-DNIMBLECAS_METAL=ON`) both have kernels only
+  for `lambert_w0`, `dawson`, `erfi`, `dilog` and the SDE terminal batches.
+- In these builds `gpu::cuda_available()` is false. The other functions behave as they do with no
+  device: they take the CPU fallback where one exists, and return `MathError::gpu_error` where
+  there is no such path.
+- **Metal** computes in `float`, about six digits of precision. Its source is compiled at run time
+  from its file, so Xcode's offline Metal compiler is not needed.
+- The Metal build was compiled and run on a Mac on 2026-12-23: `tests/gpu_metal_tests.cpp`, 7 tests
+  passed.
+- The **ROCm** kernels have never been compiled with `hipcc` or run.
 
 ## Example
 

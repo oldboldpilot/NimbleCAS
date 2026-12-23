@@ -143,7 +143,7 @@ auto levy_jumps(std::vector<JumpAtom> atoms) -> Result<LevyModel> {
         if (!clean({size, rate}) || vanishes(size) || !may(size, [](double v) { return v != 0.0; }) || !may_be_positive(rate)) {
             return refused();
         }
-        exponent = exponent + rate * (exponential(size * s()) - number(1));
+        exponent = exponent + rate * (exp_of(size * s()) - number(1));
         total = total + rate;
     }
     LevyModel out = pure_jump(exponent);
@@ -156,8 +156,8 @@ auto levy_normal_jumps(const Expr& rate, const Expr& mean, const Expr& variance)
     if (!clean({rate, mean, variance}) || !may_be_positive(rate) || !may_be_positive(variance)) {
         return refused();
     }
-    LevyModel out = pure_jump(rate * (exponential(mean * s() + half() * variance * square(s())) - number(1)));
-    out.positive = rate / root(number(2) * Expr::symbol("pi") * variance) * exponential(-(square(z() - mean) / (number(2) * variance)));
+    LevyModel out = pure_jump(rate * (exp_of(mean * s() + half() * variance * square(s())) - number(1)));
+    out.positive = rate / root(number(2) * Expr::symbol("pi") * variance) * exp_of(-(square(z() - mean) / (number(2) * variance)));
     out.negative = out.positive;
     out.intensity = rate;
     return finished(std::move(out));
@@ -170,8 +170,8 @@ auto levy_double_exponential_jumps(const Expr& rate, const Expr& p, const Expr& 
     }
     const Expr q = number(1) - p;
     LevyModel out = pure_jump(rate * (p * up / (up - s()) + q * down / (down + s()) - number(1)));
-    out.positive = rate * p * up * exponential(-(up * z()));
-    out.negative = rate * q * down * exponential(down * z());
+    out.positive = rate * p * up * exp_of(-(up * z()));
+    out.negative = rate * q * down * exp_of(down * z());
     out.intensity = rate;
     out.lower = -down;
     out.upper = up;
@@ -183,7 +183,7 @@ auto levy_gamma(const Expr& a, const Expr& b) -> Result<LevyModel> {
         return refused();
     }
     LevyModel out = pure_jump(-(a * Expr::apply("ln", {number(1) - s() / b})));
-    out.positive = a * exponential(-(b * z())) / z();
+    out.positive = a * exp_of(-(b * z())) / z();
     out.upper = b;
     return finished(std::move(out));
 }
@@ -194,7 +194,7 @@ auto levy_inverse_gaussian(const Expr& d, const Expr& c) -> Result<LevyModel> {
     }
     LevyModel out = pure_jump(d * (c - root(square(c) - number(2) * s())));
     out.positive = d / root(number(2) * Expr::symbol("pi")) * Expr::power(z(), number(-3) * half()) *
-                   exponential(-(half() * square(c) * z()));
+                   exp_of(-(half() * square(c) * z()));
     out.upper = half() * square(c);
     return finished(std::move(out));
 }
@@ -207,8 +207,8 @@ auto levy_variance_gamma(const Expr& drift, const Expr& variance, const Expr& ra
     // nu(dz) = exp(lean z - fall |z|) / (rate |z|) dz.
     const Expr lean = drift / variance;
     const Expr fall = root(square(drift) + number(2) * variance / rate) / variance;
-    out.positive = exponential((lean - fall) * z()) / (rate * z());
-    out.negative = -(exponential((lean + fall) * z()) / (rate * z()));
+    out.positive = exp_of((lean - fall) * z()) / (rate * z());
+    out.negative = -(exp_of((lean + fall) * z()) / (rate * z()));
     out.lower = -lean - fall;
     out.upper = fall - lean;
     return finished(std::move(out));
@@ -241,7 +241,7 @@ auto levy_tempered_stable(const Expr& c, const Expr& alpha, const Expr& decay) -
         out.exponent = out.exponent + scale * alpha * Expr::power(decay, alpha - number(1)) * s();
         out.drift = std::nullopt;
     }
-    out.positive = c * Expr::power(z(), number(-1) - alpha) * exponential(-(decay * z()));
+    out.positive = c * Expr::power(z(), number(-1) - alpha) * exp_of(-(decay * z()));
     out.upper = decay;
     return finished(std::move(out));
 }
@@ -303,11 +303,11 @@ auto esscher_transform(const LevyModel& a, const Expr& theta) -> Result<LevyMode
     if (!clean(theta) || !inside(a, theta)) {
         return refused();
     }
-    const Expr tilt = exponential(theta * z());
+    const Expr tilt = exp_of(theta * z());
     const Expr norm = substitute(a.exponent, s(), theta);
     LevyModel out = a;
     out.exponent = substitute(a.exponent, s(), s() + theta) - norm;
-    std::ranges::for_each(out.atoms, [&](JumpAtom& atom) { atom.rate = atom.rate * exponential(theta * atom.size); });
+    std::ranges::for_each(out.atoms, [&](JumpAtom& atom) { atom.rate = atom.rate * exp_of(theta * atom.size); });
     out.positive = a.positive ? std::optional{*a.positive * tilt} : std::nullopt;
     out.negative = a.negative ? std::optional{*a.negative * tilt} : std::nullopt;
     out.drift = a.drift ? std::optional{*a.drift + a.gaussian * theta} : std::nullopt;
@@ -384,7 +384,7 @@ auto esscher_martingale_parameter(const LevyModel& a, double r) -> Result<double
 }
 
 auto jump_compensator(const LevyModel& a, const Expr& g) -> Result<Expr> {
-    return exponential_terms(g, "z").and_then([&](const std::vector<ExponentialTerm>& terms) -> Result<Expr> {
+    return exponential_terms(g, "z").and_then([&](const std::vector<PolynomialExponential>& terms) -> Result<Expr> {
         // The value at 0 and the slope there. What does not vanish at 0 needs nu(R) finite, and a slope the
         // integral of z.
         Expr at_zero = number(0);
@@ -405,7 +405,7 @@ auto jump_compensator(const LevyModel& a, const Expr& g) -> Result<Expr> {
             return make_error<Expr>(MathError::undefined_value);
         }
         // With the slope 0, any constant may stand for the linear part of the exponent: the mean is at hand.
-        const bool linear = std::ranges::any_of(terms, [](const ExponentialTerm& t) { return t.power < 2; });
+        const bool linear = std::ranges::any_of(terms, [](const PolynomialExponential& t) { return t.power < 2; });
         const auto base = !linear ? Result<Expr>{number(0)} : compensated ? exponent_derivative(a, 1, number(0)) : Result<Expr>{*a.drift};
         if (!base) {
             return base;
@@ -428,7 +428,7 @@ auto jump_compensator(const LevyModel& a, const Expr& g) -> Result<Expr> {
 // --- Stochastic exponentials -----------------------------------------------------------------
 
 auto stochastic_exponential(const Expr& continuous, const Expr& bracket, std::span<const Expr> jumps) -> Result<Expr> {
-    std::vector<Expr> factors{exponential(continuous - half() * bracket)};
+    std::vector<Expr> factors{exp_of(continuous - half() * bracket)};
     for (const Expr& jump : jumps) {
         factors.push_back(number(1) + jump);
     }
@@ -461,7 +461,7 @@ auto log_of_stochastic_exponential(const LevyModel& x) -> Result<LevyModel> {
     return with_jumps(x, -(half() * x.gaussian), [](const Expr& size) { return Expr::apply("ln", {number(1) + size}); });
 }
 auto stochastic_logarithm(const LevyModel& l) -> Result<LevyModel> {
-    return with_jumps(l, half() * l.gaussian, [](const Expr& size) { return exponential(size) - number(1); });
+    return with_jumps(l, half() * l.gaussian, [](const Expr& size) { return exp_of(size) - number(1); });
 }
 
 auto stochastic_exponential_growth(const LevyModel& x, std::size_t n) -> Result<Expr> {
@@ -540,7 +540,7 @@ auto levy_girsanov(const LevySde& sde, const Expr& brownian, const Expr& tilt) -
         return make_error<LevySde>(MathError::domain_error);
     }
     return esscher_transform(sde.driver, tilt).and_then([&](const LevyModel& driver) {
-        return jump_compensator(sde.driver, sde.jump * (exponential(tilt * z()) - number(1))).and_then([&](const Expr& moved) {
+        return jump_compensator(sde.driver, sde.jump * (exp_of(tilt * z()) - number(1))).and_then([&](const Expr& moved) {
             return elementary_form(sde.drift + sde.noise * brownian + moved).transform([&](const Expr& drift) {
                 LevySde out = sde;
                 out.drift = drift;

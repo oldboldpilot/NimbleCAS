@@ -470,7 +470,10 @@ auto is_semistandard_skew(const SkewTableau& tableau) -> bool {
     for (std::size_t r = 1; r < rows.size(); ++r) {
         const auto& upper = rows.at(r - 1);
         const std::size_t shift = inner.at(r - 1) - inner[r];  // the row starts this much earlier
-        if (rows[r].size() > upper.size() + shift) {
+        if (rows[r].size() <= shift) {
+            continue;  // the row ends before the one above begins
+        }
+        if (rows[r].size() - shift > upper.size()) {
             return false;
         }
         const auto under = rows[r] | std::views::drop(shift);
@@ -498,6 +501,13 @@ auto slide(SkewTableau tableau, std::size_t row) -> Result<SkewTableau> {
 }
 
 auto rectify(SkewTableau tableau) -> Result<Tableau> {
+    std::size_t holes = 0;
+    for (const std::size_t length : tableau.inner) {
+        if (length > kMaxCells - holes) {
+            return make_error<Tableau>(MathError::overflow);
+        }
+        holes += length;
+    }
     return require(is_semistandard_skew(tableau)).transform([&] {
         auto& [inner, rows] = tableau;
         // The last row with an inner cell always ends in a corner.

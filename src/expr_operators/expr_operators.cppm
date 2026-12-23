@@ -24,7 +24,7 @@ export namespace nimblecas {
 [[nodiscard]] auto exact_expr(const BigRational& q) -> Result<Expr>;
 
 // exp(e).
-[[nodiscard]] auto exponential(const Expr& e) -> Expr;
+[[nodiscard]] auto exp_of(const Expr& e) -> Expr;
 
 // An equal expression in which integer powers are taken into products and powers, a function and its
 // inverse cancel, exp(a + c ln u) is u^c exp(a) and ln(u exp(a)) is a + ln u. Equal for real arguments where e is defined; the
@@ -47,12 +47,12 @@ using PolynomialTerms = std::map<std::vector<std::size_t>, Expr>;
 // e as a sum of terms coefficient * x^power * exp(rate x), with coefficients and rates free of x, no two
 // terms alike and none that is 0. domain_error when e is not written in this way; not_implemented above
 // power 64 or 20000 terms.
-struct ExponentialTerm {
+struct PolynomialExponential {
     Expr coefficient;
     std::size_t power;
     Expr rate;
 };
-[[nodiscard]] auto exponential_terms(const Expr& e, std::string_view name) -> Result<std::vector<ExponentialTerm>>;
+[[nodiscard]] auto exponential_terms(const Expr& e, std::string_view name) -> Result<std::vector<PolynomialExponential>>;
 // The mean of e over a normal law of the variable `name`, for such an e. A variance is not checked for its sign.
 [[nodiscard]] auto gaussian_mean(const Expr& e, std::string_view name, const Expr& mean, const Expr& variance) -> Result<Expr>;
 

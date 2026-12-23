@@ -472,10 +472,12 @@ auto solve_conditioned(const DenseMatrix& a, std::span<const ComplexDouble> b) -
         terms.push_back(sum);
     }
     std::mt19937_64 random(a.rows());
-    for (int k = 0; k < 4; ++k) {
+    for (int k = 0; k < 8; ++k) {
         ComplexVector r;
         for (const double v : terms) {
-            r.emplace_back(random() % 2 == 0 ? v : -v);
+            // Between 1/2 and 1, so that a matrix with a pattern does not cancel equal terms exactly.
+            const double part = 0.5 + 0x1p-54 * static_cast<double>(random() >> 11);
+            r.emplace_back(random() % 2 == 0 ? part * v : -part * v);
         }
         const ComplexVector moved = lu->solve(r);
         out.amplification = finite(moved)

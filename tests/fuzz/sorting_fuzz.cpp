@@ -383,6 +383,49 @@ auto polyphase_layout(i64 runs, i64 tapes) -> fuzz::Verdict {
     }
     return holds(sum(totals) == 0, "dummies for nothing");
 }
+auto cascade(i64 count, i64 tapes, const Keys& keys) -> fuzz::Verdict {
+    const auto n = static_cast<std::size_t>(count);
+    const auto k = static_cast<std::size_t>(tapes);
+    const auto layout = sorting::cascade_layout(n, k);
+    if (tapes < 3) {
+        return holds(!layout && !sorting::cascade_merge(std::vector<Items>{}, k), "accepted too few tapes");
+    }
+    std::vector<std::uint64_t> totals;
+    Indices all;
+    for (const auto& [real, dummies] : std::views::zip(layout->runs, layout->dummies)) {
+        totals.push_back(real.size() + dummies);
+        all.insert(all.end(), real.begin(), real.end());
+    }
+    std::ranges::sort(all);
+    const auto sum = [](const auto& v) { return std::ranges::fold_left(v, std::uint64_t{0}, std::plus{}); };
+    if (!std::ranges::equal(all, std::views::iota(std::size_t{0}, n)) || (n == 0 && sum(totals) != 0)) {
+        return "runs";
+    }
+    std::size_t level = 0;
+    while (n > 0 && sum(*sorting::cascade_distribution(level, k)) < n) {
+        ++level;
+    }
+    if (n > 0 && sorting::cascade_distribution(level, k) != totals) {
+        return "not the least perfect distribution";
+    }
+    // The elements in runs of the lengths 0, 1, 2, 0, 1, ...
+    std::vector<Items> runs;
+    const Items v = items(keys);
+    std::size_t at = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+        Items run;
+        while (at < v.size() && (run.size() < i % 3 || i + 1 == n)) {
+            run.push_back(v[at++]);
+        }
+        std::ranges::stable_sort(run, {}, &Item::key);
+        runs.push_back(std::move(run));
+    }
+    const auto done = sorting::cascade_merge(runs, k, {}, &Item::key);
+    if (!done || done->phases != level || done->elements_moved > level * v.size() || done->dummy_runs + n != sum(totals)) {
+        return "passes";
+    }
+    return n == 0 ? holds(done->values.empty(), "something from nothing") : judge(v, done->values, Order::any);
+}
 auto external(const Keys& keys, i64 memory, i64 tapes) -> fuzz::Verdict {
     const Items v = items(keys);
     const auto done = sorting::external_sort(
@@ -492,6 +535,44 @@ auto bounds(i64 n) -> fuzz::Verdict {
     return holds(sum == *binary && std::abs(static_cast<double>(*lower) - lg) < 1.01, "definition");
 }
 
+// ---- Arguments of any size -----------------------------------------------------------------------
+
+auto any_size(std::uint64_t a, std::uint64_t b) -> fuzz::Verdict {
+    const auto n = static_cast<std::size_t>(a);
+    const auto k = static_cast<std::size_t>(b);
+    Keys v{3, 0, 2, 3};
+    if (sorting::counting_sort(v, n).has_value() != (n > 3 && n <= sorting::kMaxKeys)) {
+        return "counting_sort";
+    }
+    const bool tapes = k >= 3 && k <= sorting::kMaxTapes;
+    if ((!tapes && (sorting::polyphase_distribution(n, k) || sorting::polyphase_merge(std::vector<Keys>{{1}, {0}}, k) || sorting::external_sort(v, {.memory = 2, .tapes = k}))) ||
+        (tapes && n < 20 && !sorting::polyphase_distribution(n, k)) || (n < 1000 || n > std::size_t{1} << 24 ? sorting::polyphase_layout(n, k).has_value() != (tapes && n < 1000) : false)) {
+        return "tapes";
+    }
+    static_cast<void>(sorting::polyphase_distribution(n, k));
+    const bool lines = n <= sorting::kMaxLines;
+    if (sorting::network_depth({.lines = n, .comparators = {{0, k}}}).has_value() != (lines && k > 0 && k < n) || (!lines && (sorting::merge_exchange_network(n) || sorting::bitonic_network(n) || sorting::odd_even_transposition_network(n) || sorting::optimal_network(n)))) {
+        return "networks";
+    }
+    static_cast<void>(sorting::sorts_everything({.lines = n % 40, .comparators = {}}));
+    for (const auto& gaps : {sorting::halving_gaps(n), sorting::hibbard_gaps(n), sorting::pratt_gaps(n), sorting::ternary_gaps(n), sorting::sedgewick_gaps(n), sorting::ciura_gaps(n)}) {
+        if (gaps.empty() || gaps.back() != 1 || (n > 1 && gaps.front() >= n) || std::ranges::adjacent_find(gaps, std::less_equal{}) != gaps.end()) {
+            return "gaps";
+        }
+    }
+    static_cast<void>(sorting::binary_insertion_comparisons(n));
+    static_cast<void>(sorting::merge_insertion_comparisons(n > 1000 ? n | std::size_t{1} << 40 : n));
+    static_cast<void>(sorting::comparison_lower_bound(n));
+    static_cast<void>(sorting::minimum_comparisons(n));
+    Keys w{5, 1, 4};
+    std::vector<std::uint64_t> words{a, b, 0};
+    const auto bits = static_cast<int>(k % 100) - 20;
+    if (sorting::radix_sort(words, bits).has_value() != (bits >= 1 && bits <= 16) || (bits >= 1 && bits <= 16 && !std::ranges::is_sorted(words))) {
+        return "radix_sort";
+    }
+    return holds(!sorting::from_inversion_table(Indices{n}).has_value() == (n > 0) && !sorting::rearrange(w, Indices{0, n, k}).has_value() == !(std::max(n, k) == 2 && std::min(n, k) == 1), "tables");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -501,6 +582,7 @@ auto main() -> int {
     const auto any_keys = fuzz::vectors_of(fuzz::Arbitrary<i64>::make(), 0, 30);
     const auto small = fuzz::vectors_of(fuzz::integers(0, 7), 0, 8);
     const auto by_key = &Item::key;
+    const auto size = fuzz::mixed(fuzz::Arbitrary<std::uint64_t>::make(), fuzz::mapped(fuzz::integers(0, 60), [](i64 v) { return static_cast<std::uint64_t>(v); }), 0.6);
     return fuzz::Suite("fuzz: nimblecas.sorting", 600)
         .function("insertion_sort", sorts(Order::stable, [=](Items& v) { sorting::insertion_sort(v, {}, by_key); }), keys)
         .function("binary_insertion_sort", sorts(Order::stable, [=](Items& v) { sorting::binary_insertion_sort(v, {}, by_key); }), keys)
@@ -564,5 +646,9 @@ auto main() -> int {
         .function("minimum_comparisons", [](i64 n) { return sorting::minimum_comparisons(static_cast<std::uint64_t>(n)); },
                   fuzz::integers(0, 40))
         .excluded("Tracked::value", "read by every count that measure() makes")
+        .law("cascade_merge", cascade, fuzz::integers(0, 60), fuzz::integers(0, 9), fuzz::vectors_of(fuzz::integers(0, 30), 0, 50))
+        .function("cascade_distribution", cascade, fuzz::integers(0, 900), fuzz::integers(2, 6), fuzz::vectors_of(fuzz::integers(0, 3), 0, 4))
+        .function("cascade_layout", cascade, fuzz::integers(0, 300), fuzz::integers(2, 40), fuzz::vectors_of(fuzz::integers(0, 3), 0, 4))
+        .law("any_size", any_size, size, size)
         .run();
 }

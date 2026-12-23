@@ -65,6 +65,18 @@ using Indices = std::vector<std::size_t>;
 
 auto main() -> int {
     return TestSuite("nimblecas.bitcsp")
+        .test("a_constraint_of_a_variable_with_itself_reaches_the_fixpoint",
+              [](nimblecas::testing::TestContext& t) {
+                  // v needs some w with w = v - 1: 0 goes, then 1, then every value.
+                  BitCsp csp{{Bitset{3}}, {}};
+                  csp.domains.front().set_all();
+                  csp.constraints.push_back(make_bit_constraint(
+                      0, 0, 3, 3, [](int u, int v) { return v == u - 1; }));
+                  const auto got = ac3_bitset(csp);
+                  t.expect(got && !got->has_value(), "no value is left");
+                  t.expect(count_nqueens(20, false) == std::unexpected(MathError::not_implemented),
+                           "too large to count");
+              })
         .test("nqueens_counts_serial",
               [](TestContext& t) {
                   const std::pair<int, std::uint64_t> cases[] = {

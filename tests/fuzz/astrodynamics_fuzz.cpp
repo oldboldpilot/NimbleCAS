@@ -598,6 +598,37 @@ auto phasing_meets(double lead, int turns) -> fuzz::Verdict {
 
 }  // namespace
 
+// Equal speeds need no impulse, and the radius found turns the velocity by the angle asked for;
+// with unequal speeds the impulse is the difference of the periapsis speeds.
+auto powered_turns(const Vec3& a, const Vec3& b, double mu) -> fuzz::Verdict {
+    const double va = std::hypot(a[0], a[1], a[2]);
+    const double vb = std::hypot(b[0], b[1], b[2]);
+    if (!(va > 1e-2 && va < 1e2 && vb > 1e-2 && vb < 1e2 && mu > 1e-3 && mu < 1e3)) {
+        return fuzz::skip();
+    }
+    const Vec3 same{b[0] * va / vb, b[1] * va / vb, b[2] * va / vb};
+    const auto f = powered_flyby(a, same, mu);
+    if (!f || !(f->turn > 1e-4 && f->turn < 3.0)) {
+        return fuzz::skip();
+    }
+    const auto turn = turn_angle(va, f->periapsis, mu);
+    if (!turn || std::abs(*turn - f->turn) > 1e-9) {
+        return "the radius does not give the turn";
+    }
+    if (f->delta_v > 1e-9 * va) {
+        return "impulse for equal speeds";
+    }
+    const auto unequal = powered_flyby(a, b, mu);
+    if (!unequal) {
+        return "lost";
+    }
+    const double escape = 2.0 * mu / unequal->periapsis;
+    const double expected = std::abs(std::sqrt(vb * vb + escape) - std::sqrt(va * va + escape));
+    return std::abs(unequal->delta_v - expected) <= 1e-8 * (1.0 + std::sqrt(escape) + va + vb)
+               ? fuzz::pass()
+               : fuzz::Verdict{"impulse"};
+}
+
 auto main() -> int {
     fuzz::Suite suite("nimblecas.astrodynamics", 600);
     const auto es = eccentricities();
@@ -710,6 +741,27 @@ auto main() -> int {
         .function("flyby", flyby, vectors(), pos, any, vectors(), pos)
         .function("synodic_period", synodic_period, pos, pos, pos)
         .function("hohmann_phase_angle", hohmann_phase_angle, fuzz::mixed(pos, any, 0.2), fuzz::mixed(pos, any, 0.2))
+        .function("powered_flyby",
+                  [](const Vec3& a, const Vec3& b, double mu) {
+                      return powered_flyby(a, b, mu).transform(
+                          [](const PoweredFlyby& f) { return std::array{f.periapsis, f.delta_v, f.turn}; });
+                  },
+                  vectors(), vectors(), pos)
+        .function("gravity_assist_tour",
+                  [](const State& a, const State& b, const State& c, double first, double second) {
+                      const auto body = [](const State& s) {
+                          return [&s](double t) { return propagate(s, t, 1.0); };
+                      };
+                      const std::array<Encounter, 3> met{Encounter{body(a), 0.0, 0.01},
+                                                         Encounter{body(b), first, 0.01},
+                                                         Encounter{body(c), first + second, 0.01}};
+                      return gravity_assist_tour(met, 1.0).transform([](const Tour& t) {
+                          return std::array{t.departure_v_infinity, t.arrival_v_infinity};
+                      });
+                  },
+                  any_states(), any_states(), any_states(), fuzz::mixed(fuzz::reals(0.1, 10.0), any, 0.1),
+                  fuzz::mixed(fuzz::reals(0.1, 10.0), any, 0.1))
+        .law("a flyby turns by what its periapsis says", powered_turns, vectors(), vectors(), pos)
         .function("porkchop",
                   [](const State& a, const State& b, const std::vector<double>& out,
                      const std::vector<double>& in) -> Result<std::vector<double>> {

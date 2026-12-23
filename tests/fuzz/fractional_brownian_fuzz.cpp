@@ -52,7 +52,7 @@ auto wick_ito(std::int64_t p, const std::vector<std::int64_t>& c, std::int64_t k
     for (const auto& [i, v] : std::views::enumerate(c)) {
         f = f + n(v) * Expr::power(s("w"), n(i)) * (i % 2 == 0 ? s("t") : n(1));
     }
-    f = f * exponential(n(k) * s("w") / n(4));
+    f = f * exp_of(n(k) * s("w") / n(4));
     const auto d = fractional_ito_formula(f, h, FractionalIntegral::wick_ito).value();
     const auto young = fractional_ito_formula(f, h, FractionalIntegral::young).value();
     const auto mean = fractional_mean(f, h).value();

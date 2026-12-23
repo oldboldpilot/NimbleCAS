@@ -26,9 +26,9 @@ auto growth_integral(std::size_t n, const Expr& k, const Expr& tau) -> Expr {
     if (vanishes(k)) {
         return power(n + 1) / number(static_cast<std::int64_t>(n) + 1);
     }
-    Expr out = (exponential(k * tau) - number(1)) / k;
+    Expr out = (exp_of(k * tau) - number(1)) / k;
     for (std::size_t j = 1; j <= n; ++j) {
-        out = (power(j) * exponential(k * tau) - number(static_cast<std::int64_t>(j)) * out) / k;
+        out = (power(j) * exp_of(k * tau) - number(static_cast<std::int64_t>(j)) * out) / k;
     }
     return out;
 }
@@ -74,9 +74,9 @@ auto solve_linear_backward(const LinearBackward& e) -> Result<Expr> {
             return gaussian_mean(f, e.names.state, Expr::symbol(e.names.state) + (e.drift + e.b * e.noise) * after, e.noise * e.noise * after);
         };
         return mean(e.terminal, tau).and_then([&](const Expr& last) {
-            return mean(e.source, s).and_then([&](const Expr& flow) { return exponential_terms(exponential(e.a * s) * flow, elapsed); }).and_then(
-                [&](const std::vector<ExponentialTerm>& terms) {
-                    Expr sum = exponential(e.a * tau) * last;
+            return mean(e.source, s).and_then([&](const Expr& flow) { return exponential_terms(exp_of(e.a * s) * flow, elapsed); }).and_then(
+                [&](const std::vector<PolynomialExponential>& terms) {
+                    Expr sum = exp_of(e.a * tau) * last;
                     for (const auto& [coefficient, power, rate] : terms) {
                         sum = sum + coefficient * growth_integral(power, rate, tau);
                     }
@@ -94,7 +94,7 @@ auto solve_quadratic_backward(const LinearBackward& e, const Expr& gamma) -> Res
         return make_error<Expr>(MathError::undefined_value);
     }
     LinearBackward transformed = e;
-    transformed.terminal = exponential(gamma * e.terminal);
+    transformed.terminal = exp_of(gamma * e.terminal);
     return solve_linear_backward(transformed).and_then([&](const Expr& mean) {
         return elementary_form(Expr::apply("ln", {mean}) / gamma);
     });

@@ -41,6 +41,8 @@ Depends on [`core`](core.md).
 | `from_i64` | `static auto from_i64(std::int64_t v) -> BigInt` | Exact value of a signed 64-bit integer. `INT64_MIN` is handled without ever negating in signed space (that would be UB). |
 | `from_u64` | `static auto from_u64(std::uint64_t v) -> BigInt` | Exact value of an unsigned 64-bit integer. |
 | `from_string` | `static auto from_string(std::string_view s) -> Result<BigInt>` | Parse an optionally signed decimal integer. Accepts a leading `+`/`-` then one or more decimal digits; `"0"` and `"-0"` both denote zero, leading zeros are dropped. Empty input, a bare sign, or any non-digit character yields `MathError::syntax_error`. |
+| `limbs` | `auto limbs() const noexcept -> const std::vector<std::uint32_t>&` | The magnitude in base 2^32, least significant limb first, without zeros at the top. For algorithms that work on the words, such as [`nimblecas.arithmetic_algorithms`](arithmetic_algorithms.md). |
+| `from_limbs` | `static auto from_limbs(std::vector<std::uint32_t> limbs, bool negative = false) -> BigInt` | The inverse. Zeros at the top are dropped, and zero has no sign. |
 | `to_string` | `auto to_string() const -> std::string` | Canonical decimal rendering: `"-"` only for negative values, `"0"` for zero, no superfluous leading zeros. |
 
 ### Sign and predicates

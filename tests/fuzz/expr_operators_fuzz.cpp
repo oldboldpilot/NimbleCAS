@@ -79,7 +79,7 @@ auto normal_means(const std::vector<std::int64_t>& c, std::int64_t k) -> fuzz::V
     for (const auto& [i, a] : std::views::enumerate(c)) {
         f = f + Expr::integer(a) * Expr::power(x, Expr::integer(i));
     }
-    f = f * exponential(Expr::integer(k) * x / Expr::integer(4));
+    f = f * exp_of(Expr::integer(k) * x / Expr::integer(4));
     const auto curvature = differentiate(f, "x").and_then([](const Expr& d) { return differentiate(d, "x"); }).value();
     const auto mean = gaussian_mean(f, "x", m, v).value();
     return holds(testing::same_values(gaussian_mean(f, "x", m, Expr::integer(0)), substitute(f, x, m)) &&
@@ -124,7 +124,7 @@ auto exponentials(const std::vector<std::int64_t>& c, std::int64_t k) -> fuzz::V
     const Expr y = Expr::symbol("y");
     Expr p = Expr::integer(0);
     for (const std::int64_t v : c) {
-        p = p * (x + exponential(Expr::integer(k) * x + y)) + Expr::integer(v) * y;
+        p = p * (x + exp_of(Expr::integer(k) * x + y)) + Expr::integer(v) * y;
     }
     const auto terms = exponential_terms(p, "x");
     if (!terms) {
@@ -135,7 +135,7 @@ auto exponentials(const std::vector<std::int64_t>& c, std::int64_t k) -> fuzz::V
         if (!free_of(a, x) || !free_of(rate, x) || vanishes(a)) {
             return "a coefficient";
         }
-        sum = sum + a * Expr::power(x, Expr::integer(static_cast<std::int64_t>(n))) * exponential(rate * x);
+        sum = sum + a * Expr::power(x, Expr::integer(static_cast<std::int64_t>(n))) * exp_of(rate * x);
     }
     const auto refused = exponential_terms(p + Expr::apply("sin", {x}), "x");
     return holds(testing::same_values(sum, p) && !refused, "the terms do not add up");
@@ -151,7 +151,7 @@ auto main() -> int {
         .law("operator+, operator-, operator*, operator/", arithmetic, trees, trees)
         .law("exact_expr", constants, Arbitrary<Rational>::make(), Arbitrary<BigRational>::make())
         .function("exact_expr", [](const BigRational& r) { return exact_expr(r); }, Arbitrary<BigRational>::make())
-        .function("exponential", [](const Expr& e) { return holds(exponential(e) == Expr::apply("exp", {e}), "exp"); }, trees)
+        .function("exp_of", [](const Expr& e) { return holds(exp_of(e) == Expr::apply("exp", {e}), "exp"); }, trees)
         .function("elementary_form", elementary_form)
         .law("elementary_form: the value stays", keeps_values, trees)
         .function("gaussian_mean", normal_means, fuzz::vectors_of(fuzz::integers(-3, 3), 1, 6), fuzz::integers(-3, 3))

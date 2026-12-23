@@ -170,6 +170,7 @@ struct EmitOptions {
    - Emits duplicate tables with a `_host` suffix for the host launcher, because CUDA `__constant__` memory cannot be accessed directly by host pointers.
    - For `exhaustive`, threads calculate grid strides across the index space and reduce the winning index via `atomicMin`. The launcher retrieves the index and decodes it into output host memory.
    - For `min_conflicts`, each thread runs an independent walker writing into an assigned result buffer.
+   - The host launcher returns `nc_outcome`: `found` (the assignment is written to `out`), `exhausted`, or `failed`. For `exhaustive`, `exhausted` is a proof of unsatisfiability. For `min_conflicts`, `exhausted` means unknown: local search cannot prove that no solution exists. `failed` means a CUDA call failed (no device, a refused launch, a failed copy) and says nothing about the problem.
 3. **Triton (`Target::triton`):**
    - Emits Python text defining constants `<prefix>_NUM_VARS` and `<prefix>_NUM_CONSTRAINTS`.
    - Generates a `@triton.jit` kernel function that accepts an `assignments_ptr` tensor (2D layout: `n_rows × num_vars`), a `conflicts_ptr` destination tensor, `n_rows`, and a power-of-two `BLOCK` size.
@@ -194,6 +195,10 @@ and a `@triton.jit` function cannot read a global that is not a `tl.constexpr`. 
 emitted output until the script started compiling it. Where there is no Triton or no CUDA device
 the script falls back to the parse and says so, rather than reporting a pass for something it
 did not test.
+
+When a CUDA device is visible, the script also runs each CUDA host launcher three ways: on a
+problem with no solution (expects `exhausted`), with no visible device (expects `failed`), and
+with a launch that CUDA refuses (expects `failed`).
 
 ## CLI driver: `tools/csp_compile.cpp`
 

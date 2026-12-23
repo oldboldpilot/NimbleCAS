@@ -170,5 +170,12 @@ auto main() -> int {
                   t.expect(!sf.has_value() && sf == std::unexpected(MathError::not_implemented),
                            "a degree cap the input exceeds yields not_implemented");
               })
+        .test("splitting_field accepts the largest degree cap",
+              [](TestContext& t) {
+                  std::vector<RationalPoly> irr{rpoly({-2, 0, 1})};  // x^2 - 2
+                  auto sf = splitting_field(irr, std::numeric_limits<std::int64_t>::max());
+                  t.expect(sf.has_value() && sf->field.degree() == 2,
+                           "x^2 - 2 splits in a field of degree 2");
+              })
         .run();
 }

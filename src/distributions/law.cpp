@@ -275,8 +275,11 @@ auto partial_expectation(const Law& law, const RealFunction& g, bool upper, doub
             options.breakpoints.push_back(p);
         }
     }
+    // Only p = 0 can be singular. Far from it, on the scale of the range, the nodes that crowd at the
+    // ends of the double exponential rule would coincide after rounding.
+    const bool singular = to - from >= 1e-3 * to;
     const auto integral = [&] {
-        return integrate_endpoint_singular(at, from, to, options).transform([](const QuadratureResult& r) { return r.value; });
+        return (singular ? integrate_endpoint_singular(at, from, to, options) : integrate_adaptive(at, from, to, options)).transform([](const QuadratureResult& r) { return r.value; });
     };
     return integral()
         .or_else([&](MathError) {
@@ -288,11 +291,89 @@ auto partial_expectation(const Law& law, const RealFunction& g, bool upper, doub
         .transform_error([&](MathError e) { return note.prefer(e); });
 }
 
+auto density_expectation(const Law& law, const RealFunction& g) -> Result<double> {
+    const auto at = [&](double p) { return quantile_at(law, {.p = std::min(p, 1.0 - p), .upper = p > 0.5}); };
+    return at(0.25).and_then([&](double lower) {
+        return at(0.5).and_then([&](double middle) {
+            return at(0.75).and_then([&](double upper) -> Result<double> {
+                // With x = middle + width sinh(y) an algebraic tail is exponential in y.
+                const double width = upper - lower;
+                if (!(width > 0.0)) {
+                    return finite_result(g(middle));
+                }
+                const Range range = law.range();
+                const auto place = [&](double x) { return std::asinh((x - middle) / width); };
+                // An infinite range ends here where the probability beyond is 1e-120.
+                const auto end = [&](double bound, bool above) {
+                    const auto far = std::isinf(bound) ? quantile_at(law, {.p = 1e-120, .upper = above}) : Result<double>{bound};
+                    return place(far.value_or(above ? 1e300 : -1e300));
+                };
+                const double from = end(range.lower, false);
+                const double to = end(range.upper, true);
+                ErrorNote note;
+                const auto term = [&](double y) {
+                    const double x = middle + width * std::sinh(y);
+                    return note.value_of(log_density_at(law, x).transform([&](double v) {
+                        return v == -kInf ? 0.0 : g(x) * std::exp(v + std::log(width * std::cosh(y)));
+                    }));
+                };
+                const double size = (std::abs(g(lower)) + std::abs(g(middle)) + std::abs(g(upper))) / 3.0;
+                QuadratureOptions options{.absolute = 5e-13 * size, .relative = 2e-12, .max_evaluations = 5000};
+                const auto cut = [&](double y) {
+                    if (y > from && y < to) {
+                        options.breakpoints.push_back(y);
+                    }
+                };
+                for (const double y : {-64.0, -16.0, -4.0, -1.0, 0.0, 1.0, 4.0, 16.0, 64.0}) {
+                    cut(y);
+                }
+                for (const double p : law.kinks()) {
+                    cut(at(p).transform(place).value_or(from));
+                }
+                std::ranges::sort(options.breakpoints);
+                const auto integral = [&] { return integrate_adaptive(term, from, to, options); };
+                return integral()
+                    .or_else([&](MathError) {
+                        options.absolute = 2e-10 * size;
+                        options.relative = 1e-10;
+                        return integral();
+                    })
+                    .transform_error([&](MathError e) { return note.prefer(e); })
+                    .and_then([&](const QuadratureResult& r) -> Result<double> {
+                        // Unless the integrand is gone where an infinite range was cut, the mean may be infinite.
+                        const double left = std::isinf(range.lower) ? std::abs(term(from)) : 0.0;
+                        const double right = std::isinf(range.upper) ? std::abs(term(to)) : 0.0;
+                        return left + right <= 1e-13 * std::max(size, std::abs(r.value)) ? finite_result(r.value)
+                                                                                         : make_error<double>(MathError::not_converged);
+                    });
+            });
+        });
+    });
+}
+
 auto Law::left_tails(double x) const -> Result<Tails> { return tails(x); }
+
+auto Law::integrated_moment(std::size_t n, double center) const -> Result<double> {
+    const std::pair key{n, center};
+    {
+        const std::scoped_lock guard(memory_lock_);
+        if (const auto known = memory_.find(key); known != memory_.end()) {
+            return known->second;
+        }
+    }
+    const auto order = static_cast<double>(n);
+    const auto value = expectation([=](double x) { return std::pow(x - center, order); });
+    const std::scoped_lock guard(memory_lock_);
+    memory_.emplace(key, value);
+    return value;
+}
 
 auto Law::expectation(const RealFunction& g) const -> Result<double> {
     if (discrete()) {
         return lattice() ? summed_expectation(*this, g) : make_error<double>(MathError::not_implemented);
+    }
+    if (costly_tails()) {
+        return density_expectation(*this, g);
     }
     return partial_expectation(*this, g, false, 0.0, 0.5).and_then([&](double low) {
         return partial_expectation(*this, g, true, 0.0, 0.5).and_then([&](double high) { return finite_result(low + high); });
@@ -378,7 +459,7 @@ auto log_interval(const Law& law, double from, double to) -> Result<double> {
             } else {
                 difference = std::log1p(-std::min(1.0, below.lower + at.upper));
             }
-            if (law.discrete() || difference > larger - 11.0 || lower == upper || larger == -kInf) {
+            if (law.discrete() || difference >= larger - 11.0 || lower == upper || larger == -kInf) {
                 return difference;
             }
             // The two tails agree in 5 digits or more, so integrate the density instead.
@@ -409,10 +490,10 @@ auto raw_moment_of(const Law& law, std::size_t n) -> Result<double> {
                 if (const Moment m = from_cumulants(law, n, mean, n == 1 ? 0.0 : std::pow(second, 0.5 * order))) {
                     return *m;
                 }
-                return law.expectation([order](double x) { return std::pow(x, order); });
+                return law.integrated_moment(n, 0.0);
             });
         }
-        return law.expectation([order](double x) { return std::pow(x, order); });
+        return law.integrated_moment(n, 0.0);
     });
 }
 
@@ -433,7 +514,7 @@ auto central_moment_of(const Law& law, std::size_t n) -> Result<double> {
             }
             return raw_moment_of(law, 1).and_then([&](double mean) {
                 const Moment m = shifted_moment(law, n, -mean, size);
-                return m ? *m : law.expectation([=](double x) { return std::pow(x - mean, order); });
+                return m ? *m : law.integrated_moment(n, mean);
             });
         };
         // E|X - mean|^n is at least variance^(n / 2).
@@ -537,6 +618,7 @@ public:
         }
         return all;
     }
+    [[nodiscard]] auto costly_tails() const -> bool override { return base_->costly_tails(); }
     [[nodiscard]] auto expectation(const RealFunction& g) const -> Result<double> override {
         return base_->expectation([&](double z) { return g(out(z)); });
     }

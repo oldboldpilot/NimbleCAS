@@ -33,6 +33,11 @@ export namespace nimblecas::gpu {
 // Whether at least one GPU is available for computation.
 [[nodiscard]] auto available() -> bool { return device_count() > 0; }
 
+// Whether the kernels that exist for CUDA only can run. Without them their functions do what they
+// do without a device (compute on the CPU, or return gpu_error where there is no such path), also
+// on a machine with a ROCm or Metal device.
+[[nodiscard]] auto cuda_available() -> bool { return gpu_bridge::kHasEveryKernel && available(); }
+
 // Whether multiple GPUs are available for device-sharded execution.
 [[nodiscard]] auto multi_gpu_available() -> bool { return device_count() > 1; }
 
@@ -86,7 +91,7 @@ inline constexpr int kGpuFftMaxLen = 2048;
 [[nodiscard]] auto index_probe_batch(std::span<const std::uint64_t> clause_keys,
                                      std::span<const std::uint64_t> goal_keys)
     -> Result<std::vector<std::uint64_t>> {
-    if (!available()) {
+    if (!cuda_available()) {
         return make_error<std::vector<std::uint64_t>>(MathError::gpu_error);
     }
     constexpr std::size_t int_cap = static_cast<std::size_t>(std::numeric_limits<int>::max());
@@ -109,7 +114,7 @@ inline constexpr int kGpuFftMaxLen = 2048;
 // or a CUDA call fails, and MathError::overflow when a size exceeds the int kernel bound.
 [[nodiscard]] auto poly_eval(std::span<const double> coeffs, std::span<const double> x)
     -> Result<std::vector<double>> {
-    if (!available()) {
+    if (!cuda_available()) {
         return make_error<std::vector<double>>(MathError::gpu_error);
     }
     constexpr auto int_max = static_cast<std::size_t>(std::numeric_limits<int>::max());
@@ -139,7 +144,7 @@ inline constexpr int kGpuFftMaxLen = 2048;
 [[nodiscard]] auto edit_distance_batch(std::span<const int> a_flat, std::span<const int> a_off,
                                        std::span<const int> b_flat, std::span<const int> b_off)
     -> Result<std::vector<int>> {
-    if (!available()) {
+    if (!cuda_available()) {
         return make_error<std::vector<int>>(MathError::gpu_error);
     }
     // Offsets must be non-empty and of equal length: they define the same pair count for a and b.
@@ -203,7 +208,7 @@ namespace detail {
 // exceeds the int kernel bound.
 [[nodiscard]] auto bfs(std::span<const int> row_offsets, std::span<const int> col_indices,
                        int source) -> Result<std::vector<int>> {
-    if (!available()) {
+    if (!cuda_available()) {
         return make_error<std::vector<int>>(MathError::gpu_error);
     }
     if (row_offsets.empty()) {
@@ -232,7 +237,7 @@ namespace detail {
 // with MathError::gpu_error when no device is present, n exceeds the 31-wide bitmask bound, or a
 // CUDA call fails.
 [[nodiscard]] auto nqueens_count(int n) -> Result<std::uint64_t> {
-    if (!available()) {
+    if (!cuda_available()) {
         return make_error<std::uint64_t>(MathError::gpu_error);
     }
     std::uint64_t count = 0;
@@ -261,7 +266,7 @@ namespace detail {
 // the int kernel bound.
 [[nodiscard]] auto qmc_poly_integrate(std::span<const double> coeffs, std::span<const double> points)
     -> Result<double> {
-    if (!available()) {
+    if (!cuda_available()) {
         return make_error<double>(MathError::gpu_error);
     }
     if (points.empty()) {
@@ -296,7 +301,7 @@ namespace detail {
 // and MathError::overflow when the flat size exceeds the int kernel bound.
 [[nodiscard]] auto haar_dwt_batch(std::span<const double> data, int batch, int len)
     -> Result<std::vector<double>> {
-    if (!available()) {
+    if (!cuda_available()) {
         return make_error<std::vector<double>>(MathError::gpu_error);
     }
     if (batch <= 0 || len <= 0 || (len % 2) != 0) {
@@ -334,7 +339,7 @@ namespace detail {
 // dimensions; and MathError::overflow when a flattened element count exceeds the int kernel bound.
 [[nodiscard]] auto batched_matmul(std::span<const double> a, std::span<const double> b, int batch,
                                   int m, int k, int n) -> Result<std::vector<double>> {
-    if (!available()) {
+    if (!cuda_available()) {
         return make_error<std::vector<double>>(MathError::gpu_error);
     }
     if (batch <= 0 || m <= 0 || k <= 0 || n <= 0) {
@@ -387,7 +392,7 @@ namespace detail {
 // CUDA call fails; and MathError::overflow when the flat element count exceeds the int kernel bound.
 [[nodiscard]] auto fft_batch(std::span<const double> in, int batch, int n)
     -> Result<std::vector<double>> {
-    if (!available()) {
+    if (!cuda_available()) {
         return make_error<std::vector<double>>(MathError::gpu_error);
     }
     if (batch <= 0 || !is_power_of_two(n) || n > kGpuFftMaxLen) {
@@ -452,7 +457,7 @@ namespace detail {
 // The result agrees with pricing::black_scholes_price to floating-point tolerance.
 [[nodiscard]] auto black_scholes_batch(std::span<const BsOption> opts)
     -> Result<std::vector<double>> {
-    if (!available()) { return make_error<std::vector<double>>(MathError::gpu_error); }
+    if (!cuda_available()) { return make_error<std::vector<double>>(MathError::gpu_error); }
     if (opts.empty()) { return std::vector<double>{}; }
     auto pod = detail::to_bridge(opts);
     if (!pod) { return make_error<std::vector<double>>(pod.error()); }
@@ -467,7 +472,7 @@ namespace detail {
 // treated as 1. Same error model.
 [[nodiscard]] auto black_scholes_batch_graphed(std::span<const BsOption> opts, int iterations = 1)
     -> Result<std::vector<double>> {
-    if (!available()) { return make_error<std::vector<double>>(MathError::gpu_error); }
+    if (!cuda_available()) { return make_error<std::vector<double>>(MathError::gpu_error); }
     if (opts.empty()) { return std::vector<double>{}; }
     auto pod = detail::to_bridge(opts);
     if (!pod) { return make_error<std::vector<double>>(pod.error()); }
@@ -508,7 +513,7 @@ struct CgCsrResult {
 [[nodiscard]] auto cg_csr(std::span<const int> row_offsets, std::span<const int> col_indices,
                           std::span<const double> values, std::span<const double> b,
                           int max_iters = 1000, double tol = 1e-10) -> Result<CgCsrResult> {
-    if (!available()) {
+    if (!cuda_available()) {
         return make_error<CgCsrResult>(MathError::gpu_error);
     }
     if (!(tol >= 0.0) || b.empty() || row_offsets.size() != b.size() + 1 ||
@@ -576,7 +581,7 @@ using BicgstabCsrResult = CgCsrResult;
         return make_error<CgCsrResult>(MathError::domain_error);
     }
 
-    if (!available()) {
+    if (!cuda_available()) {
         const auto A = nimblecas::csr_matvec(row_offsets, col_indices, values, b.size());
         auto res = nimblecas::bicgstab(A, b, tol, static_cast<std::size_t>(max_iters));
         if (!res) {
@@ -642,7 +647,7 @@ using GmresCsrResult = CgCsrResult;
         return make_error<CgCsrResult>(MathError::domain_error);
     }
 
-    if (!available()) {
+    if (!cuda_available()) {
         const auto A = nimblecas::csr_matvec(row_offsets, col_indices, values, b.size());
         auto res = nimblecas::gmres(A, b, tol, static_cast<std::size_t>(max_iters),
                                     static_cast<std::size_t>(restart));
@@ -734,7 +739,7 @@ struct CsrSystem {
         return make_error<std::vector<CgCsrResult>>(MathError::overflow);
     }
 
-    if (!available()) {
+    if (!cuda_available()) {
         std::vector<CgCsrResult> out;
         out.reserve(systems.size());
         for (const auto& s : systems) {
@@ -853,7 +858,7 @@ inline constexpr std::uint64_t kGpuMcMaxPaths = 1'000'000'000;
         opts.size() > static_cast<std::size_t>(int_max / nseg)) {
         return make_error<std::vector<pricing::McResult>>(MathError::overflow);
     }
-    if (!available()) {
+    if (!cuda_available()) {
         // Honest CPU fallback: the authoritative reproducible CPU pricer, option by option.
         std::vector<pricing::McResult> out;
         out.reserve(opts.size());
@@ -895,7 +900,7 @@ inline constexpr std::uint64_t kGpuMcMaxPaths = 1'000'000'000;
     auto pod = detail::to_bridge(opts);
     if (!pod) { return make_error<std::vector<pricing::Greeks>>(pod.error()); }
     if (opts.empty()) { return std::vector<pricing::Greeks>{}; }
-    if (!available()) {
+    if (!cuda_available()) {
         std::vector<pricing::Greeks> out;
         out.reserve(opts.size());
         for (const auto& o : opts) {
@@ -949,7 +954,7 @@ inline constexpr std::uint64_t kGpuMcMaxPaths = 1'000'000'000;
     auto pod = detail::to_bridge(opts);
     if (!pod) { return make_error<std::vector<pricing::ExtendedGreeks>>(pod.error()); }
     if (opts.empty()) { return std::vector<pricing::ExtendedGreeks>{}; }
-    if (!available()) {
+    if (!cuda_available()) {
         std::vector<pricing::ExtendedGreeks> out;
         out.reserve(opts.size());
         for (const auto& o : opts) {
@@ -1020,7 +1025,7 @@ namespace detail {
     }
     std::vector<double> out(grid.size());
     if (grid.empty()) { return out; }
-    if (!available()) {
+    if (!cuda_available()) {
         // Exact CPU fallback: rebuild the strategy and evaluate the authoritative
         // piecewise-linear payoff_at / pnl_at point by point (reuse, not re-derivation).
         auto strat = optstrat::OptionStrategy::create();
@@ -1073,7 +1078,7 @@ namespace detail {
     }
     std::vector<double> out(grid.size());
     if (grid.empty()) { return out; }
-    if (!available()) {
+    if (!cuda_available()) {
         auto strat = futures::FuturesStrategy::create();
         for (const auto& l : legs) { std::ignore = strat.with_leg(l); }
         for (std::size_t i = 0; i < grid.size(); ++i) {
@@ -1143,7 +1148,7 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
         opts.size() > static_cast<std::size_t>(int_max / nseg)) {
         return make_error<std::vector<pricing::McResult>>(MathError::overflow);
     }
-    if (!available()) {
+    if (!cuda_available()) {
         std::vector<pricing::McResult> out;
         out.reserve(opts.size());
         for (const auto& o : opts) {
@@ -1217,7 +1222,7 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
         opts.size() > static_cast<std::size_t>(int_max / nseg)) {
         return make_error<std::vector<pricing::McResult>>(MathError::overflow);
     }
-    if (!available()) {
+    if (!cuda_available()) {
         std::vector<pricing::McResult> out;
         out.reserve(opts.size());
         for (const auto& o : opts) {
@@ -1291,7 +1296,7 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
     if (opts.size() > int_max || nseg > int_max) {
         return make_error<std::vector<pricing::McResult>>(MathError::overflow);
     }
-    if (!available()) {
+    if (!cuda_available()) {
         std::vector<pricing::McResult> out;
         out.reserve(opts.size());
         for (const auto& o : opts) {
@@ -1341,7 +1346,7 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
         return make_error<std::vector<nimblecas::BodePoint>>(MathError::overflow);
     }
     // Domain/overflow validated above (before this branch) so accept/reject never depends on device presence.
-    if (!available()) {
+    if (!cuda_available()) {
         return nimblecas::bode(tf, omegas);
     }
     std::vector<double> num_coeffs;
@@ -1397,7 +1402,7 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
         return make_error<std::vector<nimblecas::NyquistPoint>>(MathError::overflow);
     }
     // Domain/overflow validated above (before this branch) so accept/reject never depends on device presence.
-    if (!available()) {
+    if (!cuda_available()) {
         return nimblecas::nyquist(tf, omegas);
     }
     std::vector<double> num_coeffs;
@@ -1463,7 +1468,7 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
         return make_error<std::vector<double>>(MathError::overflow);
     }
     const int flen = static_cast<int>(fb.analysis_lo.size());
-    if (!available()) {
+    if (!cuda_available()) {
         std::vector<double> out(expected);
         const std::size_t half = static_cast<std::size_t>(len / 2);
         for (int b = 0; b < batch; ++b) {
@@ -1519,7 +1524,7 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
         return make_error<std::vector<double>>(MathError::overflow);
     }
     const int flen = static_cast<int>(fb.analysis_lo.size());
-    if (!available()) {
+    if (!cuda_available()) {
         std::vector<double> out(expected_out);
         const std::size_t slen = static_cast<std::size_t>(len);
         for (int b = 0; b < batch; ++b) {
@@ -1642,7 +1647,7 @@ inline constexpr std::array<GpuSobolSpec, 7> gpu_sobol_table{{
     if (N > int_max || dimension > int_max || N > int_max / dimension) {
         return make_error<double>(MathError::overflow);
     }
-    if (!available()) {
+    if (!cuda_available()) {
         return nimblecas::l2_star_discrepancy(points, dimension);
     }
     std::vector<double> flat;
@@ -1682,7 +1687,7 @@ inline constexpr std::array<GpuSobolSpec, 7> gpu_sobol_table{{
     if (count > int_max || dimension > int_max || count > int_max / dimension) {
         return make_error<std::vector<double>>(MathError::overflow);
     }
-    if (!available()) {
+    if (!cuda_available()) {
         std::vector<double> out;
         out.reserve(count * dimension);
         for (std::uint64_t i = 0; i < count; ++i) {
@@ -1723,7 +1728,7 @@ inline constexpr std::array<GpuSobolSpec, 7> gpu_sobol_table{{
     if (count > int_max || dimension > int_max || count > int_max / dimension) {
         return make_error<std::vector<double>>(MathError::overflow);
     }
-    if (!available()) {
+    if (!cuda_available()) {
         std::vector<double> out;
         out.reserve(count * dimension);
         for (std::uint64_t i = 0; i < count; ++i) {
@@ -2061,7 +2066,7 @@ inline auto lm_model_eval(FitModel model, double t, std::span<const double> thet
         total_jac += jac_k;
     }
 
-    if (!available()) {
+    if (!cuda_available()) {
         std::vector<LmFitResult> out;
         out.reserve(problems.size());
         for (const auto& p : problems) {

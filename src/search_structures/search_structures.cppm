@@ -1063,7 +1063,7 @@ private:
         root_ = nodes_.make({});
     }
     [[nodiscard]] auto leaf(std::size_t at) const -> bool { return nodes_[at].children.empty(); }
-    [[nodiscard]] auto fewest() const -> std::size_t { return (order_ + 1) / 2 - 1; }  // keys
+    [[nodiscard]] auto fewest() const -> std::size_t { return order_ / 2 + order_ % 2 - 1; }  // keys
     // The first key not less than the given one, and whether it is equal.
     [[nodiscard]] auto locate(std::size_t at, const Key& key) const -> std::pair<std::size_t, bool> {
         const auto& keys = nodes_[at].keys;
@@ -1281,13 +1281,40 @@ private:
         std::size_t equal = detail::kNil;
         std::size_t greater = detail::kNil;
     };
-    [[nodiscard]] auto insert_at(std::size_t at, std::string_view key) -> std::size_t;
-    [[nodiscard]] auto erase_at(std::size_t at, std::string_view key) -> std::size_t;
-    auto visit(std::size_t at, std::string& prefix, const auto& leave) const -> void;
+    enum class Side : std::uint8_t { less, equal, greater };
+    // The link out of a node, or the root for kNil.
+    [[nodiscard]] auto link(std::size_t at, Side side) -> std::size_t&;
+    // The keys, or those that agree with a pattern. No function recurses: a key can be long.
+    [[nodiscard]] auto keys(std::optional<std::string_view> pattern) const -> std::vector<std::string>;
     detail::Pool<Node> nodes_;
     std::size_t root_ = detail::kNil;
     std::size_t count_ = 0;
     bool empty_key_ = false;
+};
+
+// Numbers of 64 bits; every node has a key, and the bit at its depth, from the top, says where a key
+// goes on (6.3, Coffman and Eve). The path to n random keys is about lg n long, and never above 64.
+class DigitalSearchTree {
+public:
+    auto insert(std::uint64_t key) -> bool;
+    auto erase(std::uint64_t key) -> bool;
+    [[nodiscard]] auto contains(std::uint64_t key) const -> bool;
+    // Nodes looked at to find the key or to see that it is missing.
+    [[nodiscard]] auto probes(std::uint64_t key) const -> std::size_t;
+    [[nodiscard]] auto size() const -> std::size_t { return nodes_.in_use(); }
+    [[nodiscard]] auto elements() const -> std::vector<std::uint64_t>;  // sorted
+    [[nodiscard]] auto valid() const -> bool;
+
+private:
+    struct Node {
+        std::uint64_t key = 0;
+        std::array<std::size_t, 2> below{detail::kNil, detail::kNil};
+    };
+    [[nodiscard]] static auto side(std::uint64_t key, std::size_t depth) -> std::size_t {
+        return depth < 64 ? static_cast<std::size_t>(key >> (63 - depth) & 1) : 0;
+    }
+    detail::Pool<Node> nodes_;
+    std::size_t root_ = detail::kNil;
 };
 
 // ---- Hashing (6.4) ---------------------------------------------------------------------------
@@ -1385,6 +1412,122 @@ private:
 
     std::vector<std::size_t> heads_ = std::vector<std::size_t>(8, kNil);
     detail::Pool<Node> nodes_;
+    std::size_t count_ = 0;
+    Hash hash_;
+    Equal equal_;
+};
+
+// Lists inside the table: a key whose place is taken goes to the free place with the greatest number
+// and is linked to the list there, so that lists can grow together. No address leads to the upper
+// 14 per cent of the places, which keeps the lists apart for longer (Williams; Vitter). The table can
+// be full.
+template <class Key, class Hash = std::hash<Key>, class Equal = std::equal_to<Key>>
+class CoalescedHashSet {
+public:
+    auto insert(Key key) -> bool {
+        if (contains(key)) {
+            return false;
+        }
+        if (count_ == slots_.size()) {
+            const auto old = std::exchange(slots_, std::vector<Slot>(2 * slots_.size()));
+            free_ = slots_.size();
+            for (const Slot& slot : old) {
+                put(*slot.key);
+            }
+        }
+        put(std::move(key));
+        ++count_;
+        return true;
+    }
+    auto erase(const Key& key) -> bool {
+        std::size_t before = kNil;
+        std::size_t at = address(key);
+        while (at != kNil && slots_[at].key && !equal_(*slots_[at].key, key)) {
+            before = std::exchange(at, slots_[at].next);
+        }
+        if (at == kNil || !slots_[at].key) {
+            return false;
+        }
+        // The rest of the list is taken out and put in again: some of it may have come here from
+        // addresses behind this place.
+        if (before != kNil) {
+            slots_[before].next = kNil;
+        }
+        std::vector<Key> rest;
+        for (bool first = true; at != kNil; first = false) {
+            Slot slot = std::exchange(slots_[at], Slot{});
+            free_ = std::max(free_, at + 1);
+            if (!first) {
+                rest.push_back(std::move(*slot.key));
+            }
+            at = slot.next;
+        }
+        std::ranges::for_each(rest, [&](Key& k) { put(std::move(k)); });
+        --count_;
+        return true;
+    }
+    [[nodiscard]] auto contains(const Key& key) const -> bool { return look(key).second; }
+    // Slots looked at to find the key or to see that it is missing.
+    [[nodiscard]] auto probes(const Key& key) const -> std::size_t { return look(key).first; }
+    [[nodiscard]] auto size() const -> std::size_t { return count_; }
+    [[nodiscard]] auto capacity() const -> std::size_t { return slots_.size(); }
+    [[nodiscard]] auto elements() const -> std::vector<Key> {
+        std::vector<Key> out;
+        for (const Slot& slot : slots_) {
+            if (slot.key) {
+                out.push_back(*slot.key);
+            }
+        }
+        return out;
+    }
+    [[nodiscard]] auto valid() const -> bool {
+        std::vector<std::size_t> links(slots_.size());
+        for (std::size_t at = 0; at < slots_.size(); ++at) {
+            const Slot& slot = slots_[at];
+            if ((!slot.key && (slot.next != kNil || at >= free_)) || (slot.key && !contains(*slot.key)) ||
+                (slot.next != kNil && (!slots_.at(slot.next).key || ++links.at(slot.next) > 1))) {
+                return false;
+            }
+        }
+        return elements().size() == count_;
+    }
+
+private:
+    static constexpr std::size_t kNil = detail::kNil;
+    struct Slot {
+        std::optional<Key> key;
+        std::size_t next = kNil;
+    };
+    [[nodiscard]] auto address(const Key& key) const -> std::size_t {
+        return static_cast<std::size_t>(detail::scramble(hash_(key)) % (slots_.size() - slots_.size() / 7));
+    }
+    [[nodiscard]] auto look(const Key& key) const -> std::pair<std::size_t, bool> {
+        std::size_t looked = 0;
+        for (std::size_t at = address(key); at != kNil && slots_[at].key; at = slots_[at].next) {
+            ++looked;
+            if (equal_(*slots_[at].key, key)) {
+                return {looked, true};
+            }
+        }
+        return {std::max<std::size_t>(looked, 1), false};
+    }
+    // The key is not there, and a place is free. All places from free_ on are taken.
+    auto put(Key key) -> void {
+        std::size_t at = address(key);
+        if (slots_[at].key) {
+            while (slots_[at].next != kNil) {
+                at = slots_[at].next;
+            }
+            do {
+                --free_;
+            } while (slots_[free_].key);
+            at = slots_[at].next = free_;
+        }
+        slots_[at].key = std::move(key);
+    }
+
+    std::vector<Slot> slots_ = std::vector<Slot>(8);
+    std::size_t free_ = 8;
     std::size_t count_ = 0;
     Hash hash_;
     Equal equal_;
@@ -1828,10 +1971,14 @@ struct BloomPlan {
 template <class Key, class Hash = std::hash<Key>>
 class BloomFilter {
 public:
-    // domain_error unless bits and hashes are positive.
+    // domain_error unless bits and hashes are positive; overflow above 2^33 bits or 2^16 hashes.
     [[nodiscard]] static auto make(const BloomPlan& plan) -> Result<BloomFilter> {
-        return plan.bits == 0 || plan.hashes == 0 ? make_error<BloomFilter>(MathError::domain_error)
-                                                  : Result<BloomFilter>{BloomFilter(plan)};
+        if (plan.bits == 0 || plan.hashes == 0) {
+            return make_error<BloomFilter>(MathError::domain_error);
+        }
+        return plan.bits > std::uint64_t{1} << 33 || plan.hashes > std::size_t{1} << 16
+                   ? make_error<BloomFilter>(MathError::overflow)
+                   : Result<BloomFilter>{BloomFilter(plan)};
     }
     auto insert(const Key& key) -> void {
         for (const std::size_t at : positions(key)) {
@@ -1864,11 +2011,14 @@ private:
 
 // ---- Disjoint sets and sums ------------------------------------------------------------------
 
+inline constexpr std::size_t kMostElements = std::size_t{1} << 27;
+
 // The sets of a partition of 0 .. n-1, which can be united but not split: union by size with path
 // halving, close to constant time for each operation. domain_error for an element not below n.
 class DisjointSets {
 public:
-    explicit DisjointSets(std::size_t n);
+    // Each element alone. overflow above kMostElements.
+    [[nodiscard]] static auto make(std::size_t n) -> Result<DisjointSets>;
     // Elements of one set, and only they, have the same representative.
     [[nodiscard]] auto representative(std::size_t element) -> Result<std::size_t>;
     auto unite(std::size_t a, std::size_t b) -> Result<bool>;  // false: they were together
@@ -1880,6 +2030,7 @@ public:
     [[nodiscard]] auto valid() const -> bool;
 
 private:
+    explicit DisjointSets(std::size_t n);
     [[nodiscard]] auto root(std::size_t element) const -> std::size_t;
     std::vector<std::size_t> parent_;
     std::vector<std::size_t> size_;
@@ -1890,7 +2041,8 @@ private:
 // when a partial sum that it stores does not fit; domain_error for a position out of range.
 class FenwickTree {
 public:
-    explicit FenwickTree(std::size_t n) : sums_(n) {}
+    // n zeros. overflow above kMostElements.
+    [[nodiscard]] static auto make(std::size_t n) -> Result<FenwickTree>;
     [[nodiscard]] static auto from(std::span<const std::int64_t> values) -> Result<FenwickTree>;
     auto add(std::size_t at, std::int64_t change) -> Result<void>;
     [[nodiscard]] auto prefix_sum(std::size_t count) const -> Result<std::int64_t>;  // of the first
@@ -1901,6 +2053,7 @@ public:
     [[nodiscard]] auto size() const -> std::size_t { return sums_.size(); }
 
 private:
+    explicit FenwickTree(std::size_t n) : sums_(n) {}
     std::vector<std::int64_t> sums_;
 };
 

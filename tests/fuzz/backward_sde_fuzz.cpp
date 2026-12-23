@@ -36,7 +36,7 @@ auto draw(std::uint64_t seed) -> Drawn {
         for (std::int64_t i = 0; i < count; ++i) {
             const auto c = halves(-3, 3);
             const auto power = halves(0, 3);
-            sum = sum + n(c) * Expr::power(s("x"), n(power)) * exponential(n(halves(-1, 1)) * s("x") / n(2));
+            sum = sum + n(c) * Expr::power(s("x"), n(power)) * exp_of(n(halves(-1, 1)) * s("x") / n(2));
         }
         return sum;
     };

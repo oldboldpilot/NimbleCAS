@@ -56,9 +56,17 @@ struct BitCsp {
     std::vector<BitConstraint> constraints;
 };
 
+// The largest range and table size make_bit_constraint builds, and the largest board
+// count_nqueens counts.
+inline constexpr std::size_t kMaxBitConstraintRange = std::size_t{1} << 20;
+inline constexpr std::size_t kMaxBitConstraintPairs = std::size_t{1} << 24;
+inline constexpr int kMaxCountedQueens = 16;
+
 // Compiles a binary constraint on (x, y) from a predicate allowed(x_value, y_value) into the
 // two support-mask tables, given x's range size kx and y's range size ky. This is the ONLY
 // place the predicate is evaluated — O(kx * ky) once — after which propagation is pure bitwise.
+// Past kMaxBitConstraintRange or kMaxBitConstraintPairs the tables are left empty and the
+// predicate is not called; ac3_bitset refuses such a constraint with domain_error.
 [[nodiscard]] auto make_bit_constraint(std::size_t x, std::size_t y, std::size_t kx,
                                        std::size_t ky,
                                        const std::function<bool(int, int)>& allowed)
@@ -76,7 +84,8 @@ struct BitCsp {
 // `parallel` true the first row's N placements are fanned across
 // nimblecas::parallel::transform_index as independent stateless subtree counts and summed; the
 // result is IDENTICAL to the serial count for any worker count. Returns domain_error unless
-// 1 <= n <= 32 (the board mask must fit a 64-bit word with head-room for the diagonal shifts).
+// 1 <= n <= 32 (the board mask must fit a 64-bit word with head-room for the diagonal shifts),
+// and not_implemented above kMaxCountedQueens, where the search would run for minutes or longer.
 [[nodiscard]] auto count_nqueens(int n, bool parallel) -> Result<std::uint64_t>;
 
 }  // namespace nimblecas
@@ -91,6 +100,10 @@ auto make_bit_constraint(std::size_t x, std::size_t y, std::size_t kx, std::size
     BitConstraint c;
     c.x = x;
     c.y = y;
+    if (kx > kMaxBitConstraintRange || ky > kMaxBitConstraintRange ||
+        (ky != 0 && kx > kMaxBitConstraintPairs / ky)) {
+        return c;
+    }
     // support_x_given_y[v] gathers the x-values u with allowed(u, v); support_y_given_x[u]
     // gathers the y-values v with allowed(u, v). Every bit is decided here, once.
     c.support_x_given_y.assign(ky, Bitset(kx));
@@ -218,8 +231,9 @@ auto ac3_bitset(const BitCsp& csp) -> Result<std::optional<std::vector<Bitset>>>
             // must NOT be skipped, so we exclude only the same-constraint reverse (mirrors the
             // reasoning in nimblecas.csp).
             for (std::size_t k = 0; k < arcs.size(); ++k) {
+                // A constraint of a variable with itself has no reverse arc to spare.
                 const bool same_constraint_reverse =
-                    arcs[k].ci == arc.ci && arcs[k].from == arc.to;
+                    arc.from != arc.to && arcs[k].ci == arc.ci && arcs[k].from == arc.to;
                 if (arcs[k].to == arc.from && !same_constraint_reverse && queued[k] == 0) {
                     work.push_back(k);
                     queued[k] = 1;
@@ -257,6 +271,9 @@ auto ac3_bitset(const BitCsp& csp) -> Result<std::optional<std::vector<Bitset>>>
 auto count_nqueens(int n, bool parallel) -> Result<std::uint64_t> {
     if (n < 1 || n > 32) {
         return make_error<std::uint64_t>(MathError::domain_error);
+    }
+    if (n > kMaxCountedQueens) {
+        return make_error<std::uint64_t>(MathError::not_implemented);
     }
     const std::uint64_t all =
         (std::uint64_t{1} << static_cast<unsigned>(n)) - 1;  // n-bit board mask (n <= 32)

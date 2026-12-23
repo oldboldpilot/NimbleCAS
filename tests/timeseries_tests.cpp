@@ -110,6 +110,13 @@ auto main() -> int {
                                close(pacf[2], (-0.3 - 0.0625) / (1 - 0.0625)),
                            "pacf");
                   t.expect(!sample_acf(Values{2, 2, 2}, 1), "constant");
+                  // Fractions from exact sums; the level is a power of 2, so that the data are exact.
+                  Values high{3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, 9};
+                  for (double& v : high) {
+                      v += 0x1p52;
+                  }
+                  t.expect(all_close(sample_acf(high, 2).value(), {1, 0.25938743038981704, 0.17629276054097054}, 1e-14),
+                           "a level far above the variation");
                   t.expect(!levinson_durbin(Values{1, 2}), "not positive definite");
                   const auto yw = yule_walker_fit(kArma, 3).value();
                   t.expect(all_close(yw.coefficients,

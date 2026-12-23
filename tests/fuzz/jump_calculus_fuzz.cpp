@@ -55,7 +55,7 @@ auto polynomial(fuzz::Source& source) -> Expr {
 }
 auto equation(fuzz::Source& source) -> LevySde {
     const Expr z = s("z");
-    const std::vector<Expr> jumps{z, s("x") * (exponential(z) - n(1)), s("x") * z, z * z + s("x") * z};
+    const std::vector<Expr> jumps{z, s("x") * (exp_of(z) - n(1)), s("x") * z, z * z + s("x") * z};
     const auto which = fuzz::integers(0, 3).draw(source);
     const Expr drift = polynomial(source);
     const Expr noise = polynomial(source);
@@ -74,14 +74,14 @@ auto measures(std::uint64_t seed) -> fuzz::Verdict {
     }
     for (std::size_t order = 2; order <= 4; ++order) {
         // The integral of z^n exp(k z) nu(dz) is the cumulant of the transformed process.
-        const auto direct = jump_compensator(a, Expr::power(z, n(static_cast<std::int64_t>(order))) * exponential(k * z));
+        const auto direct = jump_compensator(a, Expr::power(z, n(static_cast<std::int64_t>(order))) * exp_of(k * z));
         const auto moved = levy_cumulant(*tilted, order);
         if (!direct || !moved || !same_values(*direct, order == 2 ? *moved - a.gaussian : *moved)) {
             return std::format("order {}", order);
         }
     }
     // The representation of Levy and Khinchine: kappa(k) from the mean, the variance and the measure.
-    const auto rest = jump_compensator(a, exponential(k * z) - n(1) - k * z);
+    const auto rest = jump_compensator(a, exp_of(k * z) - n(1) - k * z);
     const auto mean = levy_cumulant(a, 1);
     if (!rest || !mean || !same_values(substitute(a.exponent, s("s"), k), k * *mean + a.gaussian * k * k / n(2) + *rest)) {
         return "the formula of Levy and Khinchine";
@@ -165,7 +165,7 @@ auto change_of_measure(std::uint64_t seed) -> fuzz::Verdict {
     const auto q = levy_girsanov(sde, beta, c);
     const auto under_q = q.and_then([&](const LevySde& e) { return levy_generator(e, f); });
     const auto df = ito_levy_formula(sde, f);
-    const auto bracket = df.and_then([&](const LevyDifferential& d) { return jump_compensator(sde.driver, (exponential(c * s("z")) - n(1)) * d.jump); });
+    const auto bracket = df.and_then([&](const LevyDifferential& d) { return jump_compensator(sde.driver, (exp_of(c * s("z")) - n(1)) * d.jump); });
     return holds(under_q && bracket && same_values(*under_q, df->drift + df->noise * beta + *bracket), "the generator under the new measure");
 }
 // The formula of Yor, E(X) E(Y) = E(X + Y + [X, Y]), for paths with continuous parts u W and v W.

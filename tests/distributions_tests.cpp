@@ -32,7 +32,7 @@ auto close(TestContext& t, const Result<double>& r, double expected, double tole
 }
 template <class T>
 auto refused(TestContext& t, const Result<T>& r, MathError error, std::string_view what) -> void {
-    t.expect(!r && r.error() == error,
+    t.expect(r == std::unexpected(error),
              std::format("{}: {}", what, r ? "accepted" : to_string_view(r.error())));
 }
 
@@ -700,6 +700,15 @@ auto derived(TestContext& t) -> void {
     close(t, narrow.cdf(1.0 + 0x1p-41), 0.5, 1e-12, "a very narrow interval");
     const Distribution late = unwrap(truncated_distribution(unwrap(exponential_distribution(1.0)), 5.0, kInf));
     close(t, late.survival(6.5), std::exp(-1.5), 1e-14, "the exponential has no memory");
+    // The search for this quantile starts at 1e308, where log S(x) is so large that 11 is lost in rounding.
+    const Distribution heavy = unwrap(inverse_gaussian_distribution(1.0000132247281028, 1.000026449631099));
+    const Distribution beyond = unwrap(truncated_distribution(heavy, 7.939653229164743, kInf));
+    close(t, beyond.survival(1e300), 0.0, 1e-300, "the far tail of a truncated inverse Gaussian");
+    close(t, beyond.quantile(0.25).and_then([&](double x) { return beyond.cdf(x); }), 0.25, 1e-12, "its lower quartile");
+    // From a probability of 1/2 - 6e-9: a sliver on one side of the median.
+    const Distribution above = unwrap(truncated_distribution(unwrap(gamma_distribution(3.0000358658466166, 0.01041143794155438)),
+                                                            0.02784118515240579, 0.14501422238687686));
+    close(t, above.expectation([](double) { return 1.0; }), 1.0, 1e-12, "the mass of an interval that starts just below the median");
     const Distribution counts = unwrap(truncated_distribution(unwrap(poisson_distribution(2.0)), 0.5, kInf));
     close(t, counts.density(1.0), 2.0 / std::expm1(2.0), 1e-14, "Poisson without 0: P(1)");
     close(t, counts.mean(), 2.0 / -std::expm1(-2.0), 1e-13, "Poisson without 0: mean");
@@ -915,6 +924,34 @@ auto found_by_fuzzing(TestContext& t) -> void {
     refused(t, student_t_distribution(0.2816005864170769).and_then([](const Distribution& d) {
         return d.quantile(1e-297);
     }), MathError::overflow, "a quantile below the least double");
+    const auto round_trip = [&](const Result<Distribution>& d, double tail) {
+        close(t, d.and_then([&](const Distribution& v) {
+            return v.survival_quantile(tail).and_then([&](double x) { return v.survival(x); });
+        }), tail, 1e-10, std::format("the quantile of {} at {}", d ? d->to_string() : "a refused family", tail));
+    };
+    // An interval that starts at the median, up to rounding.
+    const auto half = gumbel_distribution(-2.0000000000016183, 0.044843973560054054).and_then([](const Distribution& d) {
+        return truncated_distribution(d, -1.983564104281636, -1.5869739821737285);
+    });
+    close(t, half.and_then([](const Distribution& d) { return d.expectation([](double) { return 1.0; }); }), 1.0, 1e-12,
+          "E[1] over the upper half of a Gumbel variable");
+    // Moments of a truncated law whose CDF is a quadrature: integrals of mpmath over the density.
+    struct Case {
+        double degrees, noncentrality, lower, upper, mean, variance, skewness;
+    };
+    for (const Case& c : {Case{0.5, -7.753286518277429, -117.41415261567786, -8.890335180149263, -33.2570937490044102,
+                               678.30368696458228, -1.377708054186304},
+                          Case{13.5, -0.0019948, -0.871, 0.535, -0.141243160230565566, 0.153203646865364298,
+                               -0.07756013031425018}}) {
+        const auto part = noncentral_t_distribution(c.degrees, c.noncentrality).and_then([&](const Distribution& d) {
+            return truncated_distribution(d, c.lower, c.upper);
+        });
+        close(t, part.and_then([](const Distribution& d) { return d.mean(); }), c.mean, 1e-12, "mean of a truncated noncentral t");
+        close(t, part.and_then([](const Distribution& d) { return d.variance(); }), c.variance, 1e-11, "its variance");
+        close(t, part.and_then([](const Distribution& d) { return d.skewness(); }), c.skewness, 1e-10, "its skewness");
+    }
+    round_trip(inverse_gaussian_distribution(2.7, 7.2), 0.1);
+    round_trip(noncentral_t_distribution(0.5, -7.0), 1e-101);
     const auto bump = noncentral_chi_squared_distribution(0.6, 68.0);  // a pole at 0 and a peak near 66
     refused(t, bump.and_then([](const Distribution& d) { return truncated_distribution(d, 40.0, 80.0); })
                    .and_then([](const Distribution& d) { return d.mode(); }),

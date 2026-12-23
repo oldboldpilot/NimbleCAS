@@ -122,7 +122,8 @@ struct EmitOptions {
     std::uint32_t noise_per_1024{200};
     std::uint64_t seed{0x9E3779B97F4A7C15ULL};
     // The prefix every emitted symbol carries, so two compiled problems can coexist in one
-    // translation unit.
+    // translation unit. It must be an identifier (a letter or _, then letters, digits or _);
+    // anything else is domain_error, since it is pasted into the source.
     std::string name_prefix{"nc_csp"};
 };
 
@@ -151,10 +152,17 @@ struct EmitOptions {
 // Reference implementations.
 // ---------------------------------------------------------------------------
 //
+// reference_exhaustive is not_implemented above kMaxReferenceSpace assignments (overflow above
+// max_search_space, as for the emitter), and reference_min_conflicts above kMaxReferenceSteps
+// walker steps (walkers * max_steps).
+//
 // These run IN THIS PROCESS the same algorithms the emitted source implements. They exist so
 // the emitted program's semantics can be checked against something executable: the compiler
 // cannot run its own output, so without these the only claim available would be "the text
 // looks right", which is not a claim at all.
+
+inline constexpr std::uint64_t kMaxReferenceSpace = 1ULL << 24U;
+inline constexpr std::uint64_t kMaxReferenceSteps = 1ULL << 24U;
 
 // The complete scan, returning the lexicographically-first satisfying assignment or
 // std::nullopt when there is none. This is what `Strategy::exhaustive` emits.
@@ -513,6 +521,15 @@ constexpr std::string_view device_buffer_text =
     return out;
 }
 
+[[nodiscard]] auto is_identifier(std::string_view s) -> bool {
+    constexpr std::string_view letters =
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_";
+    constexpr std::string_view rest =
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789";
+    return !s.empty() && letters.contains(s.front()) &&
+           s.find_first_not_of(rest) == std::string_view::npos;
+}
+
 }  // namespace
 
 auto search_space(const WireCsp& w) -> Result<std::uint64_t> {
@@ -534,7 +551,7 @@ auto is_compilable_for(const WireCsp& w, const EmitOptions& opts) -> Result<void
     if (auto ok = nimblecas::validate(w); !ok.has_value()) {
         return make_error<void>(ok.error());
     }
-    if (opts.name_prefix.empty()) {
+    if (!is_identifier(opts.name_prefix)) {
         return make_error<void>(MathError::domain_error);
     }
     if (opts.target == Target::triton) {
@@ -780,15 +797,19 @@ namespace {
         out += emit_host_domains(w, p);
         out += '\n';
         out += std::format(
-            "// Host launcher. Returns true and fills `out` with the lexicographically-first\n"
-            "// solution; false is a PROOF of unsatisfiability, the scan being exhaustive.\n"
-            "inline bool {}(nc_span<long long> out) {{\n"
+            "// Host launcher. `found` fills `out` with the lexicographically-first solution.\n"
+            "// `exhausted` is a PROOF of unsatisfiability: the whole space was scanned. `failed`\n"
+            "// is a CUDA error and says nothing about the problem.\n"
+            "[[nodiscard]] inline auto {}(nc_span<long long> out) -> nc_outcome {{\n"
             "    const unsigned long long space = {}ULL;\n"
             "    unsigned long long host_best[1] = {{~0ULL}};\n"
             "    const nc_device_buffer<unsigned long long> best(1);\n"
-            "    if (!best || !best.upload(host_best)) {{ return false; }}\n"
+            "    if (out.size() < {}ULL || !best || !best.upload(host_best)) {{\n"
+            "        return nc_outcome::failed;\n"
+            "    }}\n"
             "    {}_kernel<<<256, 256>>>(space, best.view());\n"
-            "    if (!best.download(host_best) || host_best[0] == ~0ULL) {{ return false; }}\n"
+            "    if (!nc_kernels_ran() || !best.download(host_best)) {{ return nc_outcome::failed; }}\n"
+            "    if (host_best[0] == ~0ULL) {{ return nc_outcome::exhausted; }}\n"
             "    long long a[{}];\n"
             "    unsigned long long rest = host_best[0];\n"
             "    for (long long i = {}; i >= 0; --i) {{\n"
@@ -797,9 +818,9 @@ namespace {
             "        rest /= sz;\n"
             "    }}\n"
             "    for (unsigned long long v = 0; v < {}ULL; ++v) {{ out[v] = a[v]; }}\n"
-            "    return true;\n"
+            "    return nc_outcome::found;\n"
             "}}\n",
-            entry_point_name(opts), search_space(w).value_or(0), p, n,
+            entry_point_name(opts), search_space(w).value_or(0), n, p, n,
             static_cast<std::int64_t>(n) - 1, p, p, p, n);
     } else {
         out += std::format(
@@ -857,31 +878,36 @@ namespace {
         // nowhere to be enforced -- the kernel alone leaves every successful walker equally
         // eligible.
         out += std::format(
-            "// Host launcher. Returns true and fills `out` on success. FALSE MEANS UNKNOWN:\n"
-            "// local search cannot prove that no solution exists.\n"
+            "// Host launcher. `found` fills `out`. `exhausted` means that every walker used up\n"
+            "// its steps, which is UNKNOWN: local search cannot prove that no solution exists.\n"
+            "// `failed` is a CUDA error.\n"
             "// The answer is the LOWEST-INDEXED walker that succeeded, chosen here on the\n"
             "// host, so it does not depend on which thread finished first.\n"
-            "inline bool {}(nc_span<long long> out) {{\n"
+            "[[nodiscard]] inline auto {}(nc_span<long long> out) -> nc_outcome {{\n"
             "    const unsigned long long walkers = {}ULL;\n"
             "    const unsigned long long nvars = {}ULL;\n"
             "    std::vector<int> ok(walkers, 0);\n"
             "    std::vector<long long> res(walkers * nvars, 0);\n"
             "    const nc_device_buffer<int> d_ok(ok.size());\n"
             "    const nc_device_buffer<long long> d_res(res.size());\n"
-            "    if (!d_ok || !d_res || !d_ok.upload(ok)) {{ return false; }}\n"
+            "    if (out.size() < nvars || !d_ok || !d_res || !d_ok.upload(ok)) {{\n"
+            "        return nc_outcome::failed;\n"
+            "    }}\n"
             "    const unsigned long long block = 128ULL;\n"
             "    const unsigned long long grid = (walkers + block - 1ULL) / block;\n"
             "    {}_kernel<<<(unsigned)grid, (unsigned)block>>>(d_ok.view(), d_res.view());\n"
-            "    if (!d_ok.download(ok) || !d_res.download(res)) {{ return false; }}\n"
+            "    if (!nc_kernels_ran() || !d_ok.download(ok) || !d_res.download(res)) {{\n"
+            "        return nc_outcome::failed;\n"
+            "    }}\n"
             "    for (unsigned long long wi = 0; wi < walkers; ++wi) {{\n"
             "        if (ok[wi] != 0) {{\n"
             "            for (unsigned long long v = 0; v < nvars; ++v) {{\n"
             "                out[v] = res[wi * nvars + v];\n"
             "            }}\n"
-            "            return true;\n"
+            "            return nc_outcome::found;\n"
             "        }}\n"
             "    }}\n"
-            "    return false;\n"
+            "    return nc_outcome::exhausted;\n"
             "}}\n",
             entry_point_name(opts), opts.walkers, n, entry_point_name(opts));
     }
@@ -939,7 +965,7 @@ auto emit(const WireCsp& w, const EmitOptions& opts) -> Result<std::string> {
         if (auto ok = nimblecas::validate(w); !ok.has_value()) {
             return make_error<std::string>(ok.error());
         }
-        if (opts.name_prefix.empty()) {
+        if (!is_identifier(opts.name_prefix)) {
             return make_error<std::string>(MathError::domain_error);
         }
         return emit_triton(w, opts);
@@ -985,6 +1011,9 @@ auto reference_exhaustive(const WireCsp& w) -> Result<std::optional<std::vector<
     if (*space > max_search_space) {
         return make_error<Ret>(MathError::overflow);
     }
+    if (*space > kMaxReferenceSpace) {
+        return make_error<Ret>(MathError::not_implemented);
+    }
     std::vector<std::int64_t> a;
     for (const std::uint64_t i : std::views::iota(std::uint64_t{0}, *space)) {
         decode_index(w, i, a);
@@ -1012,6 +1041,9 @@ auto reference_min_conflicts(const WireCsp& w, std::size_t walkers, std::uint64_
     }
     if (walkers == 0 || max_steps == 0 || noise_per_1024 > 1024) {
         return make_error<Ret>(MathError::domain_error);
+    }
+    if (max_steps > kMaxReferenceSteps / walkers) {
+        return make_error<Ret>(MathError::not_implemented);
     }
     const std::size_t n = w.domains.size();
     // Walkers are visited in ascending order and the first success wins, which is the same rule

@@ -13,17 +13,19 @@ import nimblecas.bigratpoly;
 import nimblecas.matrix;
 import nimblecas.bigmatrix;
 import nimblecas.library;
-import nimblecas.mvpoly;
+import nimblecas.processes;
 
 namespace nimblecas {
 }  // namespace nimblecas
 namespace nimblecas {
-static auto bind_mvpoly_0(nimblecas::Library& library) -> void {
-    library.add("mvpoly", "add_saturating", [](const std::size_t& a0, const std::size_t& a1) { return add_saturating(a0, a1); });
+static auto bind_processes_0(nimblecas::Library& library) -> void {
+    library.add("processes", "erlang_b", [](const std::int64_t& a0, const double& a1) { return erlang_b(a0, a1); });
+    library.add("processes", "erlang_c", [](const std::int64_t& a0, const double& a1) { return erlang_c(a0, a1); });
+    library.add("processes", "little_number", [](const double& a0, const double& a1) { return little_number(a0, a1); });
 }
 }  // namespace nimblecas
 namespace nimblecas {
-auto bind_mvpoly(Library& library) -> void {
-    nimblecas::bind_mvpoly_0(library);
+auto bind_processes(Library& library) -> void {
+    nimblecas::bind_processes_0(library);
 }
 }  // namespace nimblecas

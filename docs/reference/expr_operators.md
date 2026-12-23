@@ -18,12 +18,13 @@ expression as a polynomial in named variables, with the coefficients as expressi
 | `operator+`, `operator-`, `operator*`, `operator/` | the binary operation on two expressions |
 | `operator-` (unary) | the negation of an expression |
 | `exact_expr` | the constant as an expression, from a `Rational` or a `BigRational` |
-| `exponential` | exp(e) |
+| `exp_of` | exp(e) |
 | `elementary_form` | an equal expression, simplified |
 | `vanishes` | true when e is proved to be 0 wherever it is defined |
 | `constant_in` | the value of e written without `name`, when that is proved |
 | `polynomial_terms` | e as a map from exponent vectors to coefficients, zero terms left out |
 | `exponential_terms` | e as a sum of terms c x^n exp(k x), alike terms collected |
+| `gaussian_mean` | the mean of such an e over a normal law of the variable, with symbols for its mean and variance |
 
 `elementary_form` expands integer powers into products and powers, cancels a function with its inverse,
 and rewrites exp(a + c ln u) as u^c exp(a) and ln(u exp(a)) as a + ln u.
