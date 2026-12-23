@@ -3873,6 +3873,20 @@ target_link_libraries(triangle_geometry_tests
 add_test(NAME triangle_geometry_tests COMMAND triangle_geometry_tests)
 nimblecas_add_fuzz(triangle_geometry nimblecas_bigint nimblecas_bigrational nimblecas_plane_geometry nimblecas_root_sums)
 
+# ---- nimblecas.polygon_geometry : exact measures of polygons, winding, enclosing circles ----
+add_library(nimblecas_polygon_geometry ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_polygon_geometry PUBLIC
+  FILE_SET CXX_MODULES FILES src/polygon_geometry/polygon_geometry.cppm)
+target_sources(nimblecas_polygon_geometry PRIVATE src/polygon_geometry/polygon_geometry.cpp)
+target_link_libraries(nimblecas_polygon_geometry
+  PUBLIC nimblecas_plane_geometry nimblecas_root_sums nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_bigrational)
+add_executable(polygon_geometry_tests tests/polygon_geometry_tests.cpp)
+target_link_libraries(polygon_geometry_tests
+  PRIVATE nimblecas_polygon_geometry nimblecas_bigint nimblecas_bigrational nimblecas_plane_geometry nimblecas_root_sums nimblecas_core nimblecas_testing std_module)
+add_test(NAME polygon_geometry_tests COMMAND polygon_geometry_tests)
+nimblecas_add_fuzz(polygon_geometry nimblecas_bigint nimblecas_bigrational nimblecas_computational_geometry nimblecas_plane_geometry nimblecas_root_sums)
+
 # ---- nimblecas.cryptographic_protocols : exchange of keys, commitments, proofs of knowledge, shared secrets ----
 add_library(nimblecas_cryptographic_protocols ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_cryptographic_protocols PUBLIC
