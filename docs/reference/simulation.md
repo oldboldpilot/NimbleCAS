@@ -29,6 +29,8 @@ form) and lists tearing variables for the loops.
 - The energy account covers continuous motion. Energy lost in a jump made by an event, such as a
   bounce, is not in `lost`.
 - Events that pile up, as those of a ball coming to rest, are an error that names the component.
+- It is slow: equations are evaluated by walking expression trees. A half-wave rectifier of four
+  components took about 1.2 s to simulate 8 time units on the development machine.
 - There is no generation of C++ code.
 
 ## API

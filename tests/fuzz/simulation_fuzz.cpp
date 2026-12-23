@@ -168,7 +168,8 @@ auto ideal_diode_law(std::int64_t seed) -> Verdict {
                            "s", num(a).mul(Expr::apply("sin", {num(w).mul(time_symbol())}))),
                        d, resistor("r", x.between(1, 100)), ground("g")},
         .connections = {{"s.p", "d.p"}, {"d.n", "r.p"}, {"r.n", "s.n"}, {"g.p", "s.n"}}};
-    return follows(m, 8,
+    // One period and a quarter: the diode turns off and on again.
+    return follows(m, 2.5 * std::numbers::pi / w,
                    {{"r.v", [=](double t) { return std::max(0.0, a * std::sin(w * t)); }}}, 1e-6);
 }
 
