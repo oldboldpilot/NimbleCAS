@@ -143,6 +143,11 @@ auto jacobi_poly_reflects(int n, double a, double b, double x) -> fuzz::Verdict 
     }
     return agree(*p, n % 2 == 0 ? *q : -*q, 1e-9, std::max({1.0, std::abs(*p), std::abs(*q)}));
 }
+// Both parameters above -1: orthogonal polynomials, with a value at every degree.
+auto jacobi_poly_is_defined(int n, double a, double b, double x) -> fuzz::Verdict {
+    const auto p = jacobi_poly(n, a, b, x);
+    return p && std::isfinite(*p) ? jacobi_poly_reflects(n, a, b, x) : fuzz::Verdict{"refused"};
+}
 auto jacobi_poly_at_one(int n, double a, double b) -> fuzz::Verdict {
     double expected = 1.0;
     for (int k = 1; k <= n; ++k) {
@@ -387,6 +392,8 @@ auto main() -> int {
              reals(0.0, std::numbers::pi), reals(-10.0, 10.0))
         .law("jacobi_poly_reflects", jacobi_poly_reflects, small_int(0, 15), reals(-8.0, 8.0),
              reals(-8.0, 8.0), reals(-1.0, 1.0))
+        .law("jacobi_poly_is_defined", jacobi_poly_is_defined, small_int(0, 300), reals(-0.99, 3.0),
+             reals(-0.99, 3.0), reals(-1.0, 1.0))
         .law("jacobi_poly_at_one", jacobi_poly_at_one, small_int(0, 15), reals(-8.0, 8.0),
              reals(-8.0, 8.0))
         .law("chebyshev_v_is_trigonometric", chebyshev_v_is_trigonometric, small_int(0, 60),

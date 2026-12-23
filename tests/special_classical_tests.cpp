@@ -240,6 +240,13 @@ auto fuzz_regressions(TestContext& t) -> void {
     // P_2^{(-1,-1)}(x) = (x^2 - 1)/4, where the recurrence divides zero by zero.
     near(jacobi_poly(2, -1.0, -1.0, 3.0), 2.0, "Jacobi at negative integer parameters");
     near(jacobi_poly(2, -2.0, 0.0, 1.0), 0.0, "a zero of a Jacobi polynomial");
+    // By the explicit sum with 400 digits.
+    near(jacobi_poly(60, -1.2, -0.3, 0.123), 0.053828494704423864, "Jacobi, alpha + beta = -1.5");
+    near(jacobi_poly(80, -0.6, -0.6, 0.123), -0.053422974785783707, "Jacobi, ultraspherical");
+    near(jacobi_poly(200, -0.9, -0.3, 0.9), -0.020936846602409045, "Jacobi, degree 200");
+    near(jacobi_poly(40, -2.7, -0.8, 0.4), -0.0054839456014252734, "Jacobi, alpha + beta = -3.5");
+    near(jacobi_poly(1, -2.0, -2.0, 0.0), 0.0, "Jacobi, an exact zero");
+    near(jacobi_poly(1, -2.0, -2.0, 1e-20), -1e-20, "Jacobi, next to a zero");
     constexpr int kHuge = std::numeric_limits<int>::max();
     const auto refused = [&](const auto& r, std::string_view what) {
         t.expect(!r && r.error() == MathError::not_implemented, what);

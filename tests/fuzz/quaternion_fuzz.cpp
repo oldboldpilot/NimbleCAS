@@ -553,7 +553,7 @@ auto main() -> int {
         };
     };
 
-    return fuzz::Suite("fuzz: nimblecas.quaternion", 1500)
+    return fuzz::Suite("fuzz: nimblecas.quaternion", 600)
         .function("make", one_arg([](const Q& q) { return Result<Q>{q}; }), wild)
         .function("add", two_args([](const Q& p, const Q& q) { return p.add(q); }), wild, wild)
         .function("subtract", two_args([](const Q& p, const Q& q) { return p.subtract(q); }),

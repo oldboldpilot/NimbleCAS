@@ -421,6 +421,9 @@ auto oscillator_function(std::int64_t n, double x) -> Result<double> {
     if (n < 0 || n > 100000 || !std::isfinite(x)) {
         return domain<double>();
     }
+    if (std::abs(x) > 1e10) {  // exp(-x^2/2) x^n is far below the range of double for every n here
+        return 0.0;
+    }
     // psi_(k+1) = sqrt(2/(k+1)) x psi_k - sqrt(k/(k+1)) psi_(k-1), with the exponential held back.
     double before = 0.0;
     double now = 1.0;

@@ -678,11 +678,11 @@ struct CdclEngine {
     return breaks;
 }
 
-// A fresh uniformly-random full assignment drawn from the generator's stream.
 [[nodiscard]] auto has_empty_clause(const Cnf& cnf) -> bool {
     return std::ranges::any_of(cnf.clauses, [](const auto& clause) { return clause.empty(); });
 }
 
+// A fresh uniformly-random full assignment drawn from the generator's stream.
 [[nodiscard]] auto random_model(std::size_t n, Rng& rng) -> std::vector<bool> {
     std::vector<bool> model(n);
     for (std::size_t v = 0; v < n; ++v) {

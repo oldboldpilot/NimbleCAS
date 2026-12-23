@@ -23,8 +23,8 @@ from fuzz_tests import EXEMPT, ROOT, interfaces, split_parameters  # noqa: E402
 OUT = ROOT / "src" / "standard_library"
 # Modules that act outside the program, start threads or devices, or are this machinery itself.
 EXCLUDED = EXEMPT | {
-    "cache", "catalog", "core", "csp_compile", "execdoc", "gpu", "jit", "library", "logic_compile",
-    "logic_index", "marketdata", "mcp", "memo", "memo_dist", "memo_postgres", "parallel", "plugin", "sat_compile",
+    "cache", "catalog", "core", "csp_compile", "execdoc", "gpu", "graphics", "jit", "library", "logic_compile",
+    "logic_index", "marketdata", "mcp", "memo", "memo_dist", "memo_postgres", "parallel", "plot", "diagram", "plugin", "sat_compile",
     "standard_library", "wasm",
 }
 EXCLUDED_PREFIXES = ("port.", "taskdag", "plugin")
@@ -41,6 +41,10 @@ class Type:
         self.module, self.space, self.kind, self.members = module, space, kind, members
 
 
+# `using a::B;` in an exported namespace: the qualified name it introduces -> (namespace, "a::B").
+USINGS = {}
+
+
 class Scope:
     """The types by qualified name, looked up as C++ does from inside a namespace."""
 
@@ -50,7 +54,13 @@ class Scope:
     def resolve(self, kind):
         parts = self.space.split("::")
         names = ("::".join([*parts[:n], kind]) for n in range(len(parts), -1, -1))
-        return next((name for name in names if name in self.types), None)
+        for name in names:
+            if name in self.types:
+                return name
+            if name in USINGS and USINGS[name][1] != kind:
+                space, target = USINGS[name]
+                return Scope(self.types, space).resolve(target)
+        return None
 
     def __getitem__(self, name):
         return self.types[name]
@@ -117,6 +127,9 @@ def survey():
         for space, begin, end in spaces(code):
             for start, stop, block in statements(code, begin, end):
                 head = code[start:stop]
+                if using := re.fullmatch(r"\s*using\s+([\w:]+::(\w+))\s*", head):
+                    USINGS[f"{space}::{using[2]}"] = space, using[1]
+                    continue
                 kind = re.search(r"\b(enum\s+class|class|struct)\s+(\w+)[^()=]*$", head)
                 if block and kind and "template" not in head:
                     body = code[slice(*block)]
@@ -178,7 +191,7 @@ def writable(kind, types, used, inner=False):
         return writable(result[1], types, used, True)
     if kind == "void":
         return False
-    if kind in SCALARS or kind == "std::string_view":
+    if kind in SCALARS or kind in {"std::string_view", "Scene", "graphics::Scene"}:
         return True
     one = wrapped(kind, "vector|optional")
     if one:

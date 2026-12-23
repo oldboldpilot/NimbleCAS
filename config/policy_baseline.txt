@@ -17,7 +17,6 @@ c-header 2 src/gpu/gpu_special_sde_device.cuh
 c-header 2 src/gpu/gpu_special_sde_kernels.cu
 c-header 1 src/gpu/gpu_sweep_kernels.cu
 c-header 1 src/gpu/gpu_wavelet_kernels.cu
-c-header 1 src/logic_compile/runtime/simd_batch.inc
 c-header 1 src/logic_index/logic_index.cppm
 c-header 1 src/parallel/parallel.cppm
 c-header 2 src/plugin/plugin.cppm
@@ -56,7 +55,6 @@ computed-subscript 1 src/doubledouble/doubledouble.cppm
 computed-subscript 2 src/dsp/dsp.cppm
 computed-subscript 12 src/dynamics/dynamics.cppm
 computed-subscript 2 src/eigen/eigen.cppm
-computed-subscript 2 src/execdoc/execdoc.cppm
 computed-subscript 16 src/exotics/exotics.cppm
 computed-subscript 96 src/extrapolation/extrapolation.cppm
 computed-subscript 5 src/fft/fft.cppm
@@ -86,7 +84,6 @@ computed-subscript 11 src/laurent/laurent.cppm
 computed-subscript 2 src/lie/lie.cppm
 computed-subscript 1 src/limits/limits.cppm
 computed-subscript 2 src/logic/logic.cppm
-computed-subscript 51 src/logic_compile/runtime/simd_batch.inc
 computed-subscript 3 src/logic_index/logic_index.cppm
 computed-subscript 25 src/logic_parser/logic_parser.cppm
 computed-subscript 1 src/lp/lp.cppm
@@ -239,20 +236,12 @@ raw-pointer 4 src/gpu/gpu_special_sde_device.cuh
 raw-pointer 28 src/gpu/gpu_special_sde_kernels.cu
 raw-pointer 30 src/gpu/gpu_sweep_kernels.cu
 raw-pointer 53 src/gpu/gpu_wavelet_kernels.cu
-raw-pointer 243 src/logic_compile/runtime/simd_batch.inc
 raw-pointer 6 src/memo_postgres/memo_postgres.cppm
 raw-pointer 5 src/plugin/plugin.cppm
-raw-pointer 1 src/plugins/dsp_plugin.cpp
-raw-pointer 1 src/plugins/kalman_plugin.cpp
-raw-pointer 1 src/plugins/mvpoly_plugin.cpp
-raw-pointer 1 src/plugins/sched_plugin.cpp
-raw-pointer 1 src/plugins/sde_plugin.cpp
-raw-pointer 1 src/plugins/special_plugin.cpp
 raw-pointer 11 src/wasm/wasm_entry.cpp
 raw-pointer 2 src/webkernel/kernel.cpp
 raw-pointer 4 tests/modgcd_sgee_grpc_cluster_tests.cpp
 raw-pointer 1 tests/modgcd_sgee_worker.cpp
-raw-pointer 1 tests/plugin_sample_shared.cpp
 raw-pointer 4 tests/taskdag_sgee_grpc_cluster_tests.cpp
 raw-pointer 4 tests/taskdag_sgee_grpc_tests.cpp
 raw-pointer 1 tests/taskdag_sgee_grpc_worker.cpp

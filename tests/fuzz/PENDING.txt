@@ -18,7 +18,6 @@ compsense
 constants
 contfrac
 control
-core
 csp
 csp_compile
 csp_dist
@@ -30,7 +29,6 @@ dsp
 dynamics
 eigen
 evalnum
-execdoc
 exotics
 extrapolation
 factor

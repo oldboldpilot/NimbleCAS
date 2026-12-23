@@ -46,6 +46,14 @@ auto preserves_value(const Expr& u, std::int64_t i, std::int64_t j) -> fuzz::Ver
     return same_value(u, expand(u), point(i), point(j));
 }
 
+// (c x + d)^n with d = 0 or 1: every coefficient can be written, so nothing may be refused.
+auto linear_power(std::int64_t c, bool one, std::int64_t n, std::int64_t i) -> fuzz::Verdict {
+    const Expr monomial = Expr::product({Expr::integer(c), Expr::symbol("x")});
+    const Expr u = Expr::power(one ? Expr::sum({monomial, Expr::integer(1)}) : monomial, Expr::integer(n));
+    const auto v = expand(u);
+    return v ? same_value(u, v, point(i), point(0)) : fuzz::Verdict{std::format("refused {}", u.to_string())};
+}
+
 auto positive_integer(const Expr& e) -> std::optional<std::int64_t> {
     if (!std::holds_alternative<ConstantNode>(e.node().value)) {
         return std::nullopt;
@@ -259,6 +267,8 @@ auto main() -> int {
                   [](const Expr& u) { return substitute_radical(u, radicand(), "r"); }, any)
         .law("preserves_value", preserves_value, any, p, p)
         .law("preserves_value_wide", preserves_value, huge, p, p)
+        .law("linear_power", linear_power, fuzz::integers(-10'000'000'000, 10'000'000'000),
+             fuzz::one_of(std::vector{true, false}), fuzz::integers(0, 30), fuzz::integers(-4, 4))
         .law("fully_expanded", fully_expanded, any)
         .law("expand_modulo", modulo, with_root, k)
         .law("is_zero_modulo", zero_test, with_root, whole)

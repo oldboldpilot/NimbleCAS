@@ -76,6 +76,10 @@ auto finds_and_shrinks(TestContext& t) -> void {
         return values.size() < 3 ? fuzz::pass() : fuzz::Verdict{"too long"};
     }, fuzz::vectors_of(fuzz::reals(-5.0, 5.0), 0, 10)));
     t.expect(v.contains("short({0.0, 0.0, 0.0})"), v);
+    // The largest number, rounded up to fewer digits, is out of range: the shrinker must not throw.
+    const auto large = run(fuzz::Suite("s").law("large", [](double x) { return x > 1.79e308 ? fuzz::Verdict{"large"} : fuzz::pass(); },
+                                                fuzz::one_of(std::vector{std::numeric_limits<double>::max()})));
+    t.expect(large.contains("large("), large);
 }
 
 auto is_reproducible(TestContext& t) -> void {
