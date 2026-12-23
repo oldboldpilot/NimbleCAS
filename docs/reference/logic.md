@@ -89,7 +89,7 @@ programmatically:
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
-| `operator==` | `auto operator==(const Term& a, const Term& b) -> bool` | **Structural (syntactic)** equality: identical trees, with variables equal iff both `name` and `generation` match. |
+| `operator==` | `auto operator==(const Term& a, const Term& b) -> bool` | **Structural (syntactic)** equality: identical trees, with variables equal iff both `name` and `generation` match. It is `compare_terms(a, b) == 0`, and it has no depth limit. |
 | `operator!=` | `auto operator!=(const Term& a, const Term& b) -> bool` | Negation of `operator==`. |
 | `to_string` | `auto to_string(const Term& t) -> std::string` | Prolog-style rendering: atoms/integers verbatim, compounds as `f(a, b)`, and `'.'/2` spines as list syntax `[a, b]` (or `[a | Tail]` when improper). A variable prints as its name, suffixed `_<generation>` once standardised apart. |
 
@@ -151,7 +151,7 @@ note above). They are **fixed constants**, not per-call parameters.
 | `indicator_of(t)` | The indicator of a callable term; nothing for a term that is not callable. |
 | `is_builtin(name, arity)` | Whether the engine defines this predicate itself. A program may not supply clauses for it. |
 | `builtin_indicators()` | Every builtin indicator, sorted. |
-| `compare_terms(a, b)` | Three-way comparison in standard order: variables before integers, integers before atoms, atoms before compounds. Integers are compared by value, atoms by name, compounds by arity, then functor, then arguments from left to right. |
+| `compare_terms(a, b)` | Three-way comparison in standard order: variables before integers, integers before atoms, atoms before compounds. Variables are ordered by generation, then name. Integers are compared by value, atoms by name, compounds by arity, then functor, then arguments from left to right. It has no depth limit: the pairs still to compare are kept in a list rather than on the call stack, so a term of any depth is compared to its leaves. |
 
 ### The OR-parallel budget caveat
 

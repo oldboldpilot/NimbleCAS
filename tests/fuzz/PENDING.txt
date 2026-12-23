@@ -7,7 +7,6 @@ constants
 control
 dae
 daenl
-dde
 doubledouble
 dsp
 dynamics

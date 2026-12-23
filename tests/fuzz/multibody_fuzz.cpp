@@ -228,6 +228,80 @@ auto travel_law(std::int64_t type, std::int64_t seed) -> Verdict {
     return judged(work <= 1e-6, "energy not accounted for");
 }
 
+// A box on four corners under tilted gravity, thrown up or down the slope: the point mass with
+// friction on a slope, which the four corners between them must reproduce.
+auto slope_law(std::int64_t seed) -> Verdict {
+    fuzz::Source source(static_cast<std::uint64_t>(seed));
+    const double angle = 0.7 * source.unit();
+    const double mu = source.unit();
+    const double speed = 4 * source.unit() - 2;
+    const double mass = 0.2 + 3 * source.unit();
+    const double wide = 0.5 + source.unit();
+    const double high = 0.3 * source.unit();
+    const double end = 0.3 + source.unit();
+    Mechanism m{.bodies = {{.name = "box", .mass = mass, .position = {0, 0, high},
+                            .velocity = {speed, 0, 0}}},
+                .gravity = {9.81 * std::sin(angle), 0, -9.81 * std::cos(angle)}};
+    for (const double x : {-wide, wide}) {
+        for (const double y : {-wide, wide}) {
+            m.contacts.push_back({.body = 0, .point = {x, y, -high}, .friction = mu});
+        }
+    }
+    const auto r = simulate_mechanism(m, end, {.samples = 2});
+    if (!r) {
+        return "failed: " + r.error().message;
+    }
+    const double down = 9.81 * std::sin(angle);
+    const double drag = mu * 9.81 * std::cos(angle);
+    double x = 0.0;
+    double v = speed;
+    double left = end;
+    if (v != 0.0) {
+        const double a = down - (v > 0 ? drag : -drag);
+        // Time to stop, if it does.
+        const double stop = a * v < 0 ? -v / a : std::numeric_limits<double>::infinity();
+        const double t = std::min(left, stop);
+        x += v * t + 0.5 * a * t * t;
+        v += a * t;
+        left -= t;
+    }
+    if (left > 0.0 && down > drag) {
+        x += 0.5 * (down - drag) * left * left;
+    }
+    const double got = r->states.back().front().position[0];
+    if (!(std::abs(got - x) <= 1e-5 * (1 + std::abs(x)))) {
+        return std::format("slope {} {}: angle {} mu {} speed {}", got, x, angle, mu, speed);
+    }
+    return fuzz::pass();
+}
+
+// Balls of any restitution dropped from any height end lying still, having only lost energy.
+auto settle_law(std::int64_t seed) -> Verdict {
+    fuzz::Source source(static_cast<std::uint64_t>(seed));
+    const double e = 0.05 + 0.65 * source.unit();
+    const double height = 0.05 + source.unit();
+    const double up = 2 * source.unit() - 1;
+    Mechanism m{.bodies = {{.name = "ball", .position = {0, 0, height},
+                            .velocity = {0, 0, up}}}};
+    m.contacts = {{.body = 0, .restitution = e}};
+    // Fall, then the bounces, a geometric series.
+    const double first = (up + std::sqrt(up * up + 2 * 9.81 * height)) / 9.81;
+    const double speed = std::sqrt(up * up + 2 * 9.81 * height);
+    const double end = first + 2 * e * speed / 9.81 / (1 - e) + 0.2;
+    const auto r = simulate_mechanism(m, end, {.samples = 2});
+    if (!r) {
+        return "failed: " + r.error().message;
+    }
+    const auto& last = r->states.back().front();
+    if (!(std::abs(last.position[2]) <= 1e-7) || !(std::abs(last.velocity[2]) <= 1e-7) ||
+        !(std::abs(r->energy.back() - r->energy.front() - r->work.back()) <=
+          1e-5 * (1 + r->energy.front()))) {
+        return std::format("not at rest {} {}: e {} height {} up {}", last.position[2],
+                           last.velocity[2], e, height, up);
+    }
+    return fuzz::pass();
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -237,6 +311,8 @@ auto main() -> int {
         .function("simulate_mechanism", chain_law, integers(0, 5), reals(-1, 1), reals(-1, 1))
         .function("angular_momentum", momentum_law, integers(0, 1'000'000), reals(-1, 1))
         .function("simulate_mechanism", impact_law, integers(0, 1'000'000))
+        .function("simulate_mechanism", slope_law, integers(0, 1'000'000))
+        .function("simulate_mechanism", settle_law, integers(0, 1'000'000))
         .function("simulate_mechanism", travel_law, integers(0, 1), integers(0, 1'000'000))
         .run();
 }

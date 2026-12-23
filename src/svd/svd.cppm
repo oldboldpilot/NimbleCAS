@@ -52,7 +52,7 @@ struct NumericSvd {
 
 // Thin numeric SVD of the rows x cols matrix given row-major in `a` (length rows*cols),
 // by one-sided Jacobi rotation. `tol` is the largest cosine left between two columns (not
-// below 8 epsilon, which rounding leaves in any case); `max_sweeps` caps the number of
+// below 4 epsilon, which rounding leaves in any case); `max_sweeps` caps the number of
 // cyclic sweeps. A negative or NaN `tol` is domain_error.
 //
 // Deterministic: a fixed ascending pair order (p < q) each sweep, a stable descending

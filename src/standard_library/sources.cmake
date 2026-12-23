@@ -3,6 +3,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_abelian_group.cpp
   src/standard_library/bind_adaptive.cpp
   src/standard_library/bind_analysis.cpp
+  src/standard_library/bind_analytic_continuation.cpp
   src/standard_library/bind_analytics.cpp
   src/standard_library/bind_angular_momentum.cpp
   src/standard_library/bind_arithmetic_algorithms.cpp
@@ -33,8 +34,11 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_combinatorial_classes.cpp
   src/standard_library/bind_combinatorial_generation.cpp
   src/standard_library/bind_combinatorics.cpp
+  src/standard_library/bind_complex_expressions.cpp
   src/standard_library/bind_compsense.cpp
+  src/standard_library/bind_conformal_maps.cpp
   src/standard_library/bind_contfrac.cpp
+  src/standard_library/bind_contour_integrals.cpp
   src/standard_library/bind_control.cpp
   src/standard_library/bind_control_design.cpp
   src/standard_library/bind_coulomb_functions.cpp
@@ -95,6 +99,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_hyptest.cpp
   src/standard_library/bind_implicit.cpp
   src/standard_library/bind_incomplete_gamma.cpp
+  src/standard_library/bind_infinite_products.cpp
   src/standard_library/bind_integer_programming.cpp
   src/standard_library/bind_integers.cpp
   src/standard_library/bind_integrate.cpp
@@ -190,6 +195,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_simplify.cpp
   src/standard_library/bind_simulation.cpp
   src/standard_library/bind_singpert.cpp
+  src/standard_library/bind_singularities.cpp
   src/standard_library/bind_smc.cpp
   src/standard_library/bind_solve.cpp
   src/standard_library/bind_sorting.cpp
@@ -198,6 +204,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_spectral.cpp
   src/standard_library/bind_spheroidal_functions.cpp
   src/standard_library/bind_splitfield.cpp
+  src/standard_library/bind_square_roots.cpp
   src/standard_library/bind_statbase.cpp
   src/standard_library/bind_statinfer.cpp
   src/standard_library/bind_stationary.cpp
@@ -236,6 +243,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_algnum
   nimblecas_algpoly
   nimblecas_analysis
+  nimblecas_analytic_continuation
   nimblecas_analytics
   nimblecas_angular_momentum
   nimblecas_arithmetic_algorithms
@@ -268,8 +276,11 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_combinatorial_classes
   nimblecas_combinatorial_generation
   nimblecas_combinatorics
+  nimblecas_complex_expressions
   nimblecas_compsense
+  nimblecas_conformal_maps
   nimblecas_contfrac
+  nimblecas_contour_integrals
   nimblecas_control
   nimblecas_control_design
   nimblecas_coulomb_functions
@@ -330,6 +341,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_hyptest
   nimblecas_implicit
   nimblecas_incomplete_gamma
+  nimblecas_infinite_products
   nimblecas_integer_programming
   nimblecas_integers
   nimblecas_integrate
@@ -428,6 +440,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_simplify
   nimblecas_simulation
   nimblecas_singpert
+  nimblecas_singularities
   nimblecas_smc
   nimblecas_solve
   nimblecas_sorting
@@ -436,6 +449,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_spectral
   nimblecas_spheroidal_functions
   nimblecas_splitfield
+  nimblecas_square_roots
   nimblecas_statbase
   nimblecas_statinfer
   nimblecas_stationary
