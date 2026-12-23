@@ -41,13 +41,14 @@ say, so read them with a limit: `langford_pairings` can even take exponential ti
 | `binary_trees`, `tree_of_parentheses`, `parentheses_of_tree` | In the order of the strings. |
 | `rooted_trees`, `free_trees`, `parents_of` | Up to isomorphism, as levels in preorder. |
 | `lyndon_words`, `necklaces` | Lexicographic. |
+| `topological_orders` | Every order that keeps given relations; lexicographic. |
 | `langford_pairings` | Lexicographic; a row and its reversal both count. |
 
 ## Errors
 
 | Error | When |
 | :--- | :--- |
-| `domain_error` | A rank out of range; a list that does not ascend; a string that is not balanced; links, levels or a growth string of no tree or partition; `balanced_gray_code` outside 1 to 24 bits; no digits in `de_bruijn_sequence`. |
+| `domain_error` | A rank out of range; a relation of an item that does not exist; a list that does not ascend; a string that is not balanced; links, levels or a growth string of no tree or partition; `balanced_gray_code` outside 1 to 24 bits; no digits in `de_bruijn_sequence`. |
 | `overflow` | Objects of more than 2^20 entries (`kMostEntries`); more than 16 Langford pairs; a de Bruijn sequence of more than 2^26 digits; `combination_unrank` with n above 2^20 or both k and n - k above 2^15; `parentheses_unrank` above 2^15 pairs; sizes above the range of `int64`. |
 
 ## Example

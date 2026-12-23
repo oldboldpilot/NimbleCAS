@@ -3492,7 +3492,7 @@ nimblecas_add_fuzz(random_tests nimblecas_bigint)
 add_library(nimblecas_arithmetic_algorithms ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_arithmetic_algorithms PUBLIC
   FILE_SET CXX_MODULES FILES src/arithmetic_algorithms/arithmetic_algorithms.cppm)
-target_sources(nimblecas_arithmetic_algorithms PRIVATE src/arithmetic_algorithms/arithmetic_algorithms.cpp src/arithmetic_algorithms/long_arithmetic.cpp)
+target_sources(nimblecas_arithmetic_algorithms PRIVATE src/arithmetic_algorithms/arithmetic_algorithms.cpp src/arithmetic_algorithms/common_divisor.cpp src/arithmetic_algorithms/long_arithmetic.cpp)
 target_link_libraries(nimblecas_arithmetic_algorithms
   PUBLIC nimblecas_bigint nimblecas_core std_module)
 add_executable(arithmetic_algorithms_tests tests/arithmetic_algorithms_tests.cpp)
@@ -3514,6 +3514,60 @@ target_link_libraries(classic_algorithms_tests
   PRIVATE nimblecas_classic_algorithms nimblecas_core nimblecas_testing std_module)
 add_test(NAME classic_algorithms_tests COMMAND classic_algorithms_tests)
 nimblecas_add_fuzz(classic_algorithms)
+
+# ---- nimblecas.random_sampling : samples, shuffles, reservoirs, tables of aliases ----
+add_library(nimblecas_random_sampling ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_random_sampling PUBLIC
+  FILE_SET CXX_MODULES FILES src/random_sampling/random_sampling.cppm)
+target_sources(nimblecas_random_sampling PRIVATE src/random_sampling/random_sampling.cpp)
+target_link_libraries(nimblecas_random_sampling
+  PUBLIC nimblecas_rng nimblecas_core std_module)
+add_executable(random_sampling_tests tests/random_sampling_tests.cpp)
+target_link_libraries(random_sampling_tests
+  PRIVATE nimblecas_random_sampling nimblecas_rng nimblecas_core nimblecas_testing std_module)
+add_test(NAME random_sampling_tests COMMAND random_sampling_tests)
+nimblecas_add_fuzz(random_sampling nimblecas_rng)
+
+# ---- nimblecas.spatial_index : k-d trees, range trees, interval trees, grid files, inverted files ----
+add_library(nimblecas_spatial_index ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_spatial_index PUBLIC
+  FILE_SET CXX_MODULES FILES src/spatial_index/spatial_index.cppm)
+target_sources(nimblecas_spatial_index PRIVATE src/spatial_index/spatial_index.cpp)
+target_link_libraries(nimblecas_spatial_index
+  PUBLIC nimblecas_core std_module)
+add_executable(spatial_index_tests tests/spatial_index_tests.cpp)
+target_link_libraries(spatial_index_tests
+  PRIVATE nimblecas_spatial_index nimblecas_core nimblecas_testing std_module)
+add_test(NAME spatial_index_tests COMMAND spatial_index_tests)
+nimblecas_add_fuzz(spatial_index)
+
+# ---- nimblecas.table_field : small finite fields with tables ----
+add_library(nimblecas_table_field ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_table_field PUBLIC
+  FILE_SET CXX_MODULES FILES src/table_field/table_field.cppm)
+target_sources(nimblecas_table_field PRIVATE src/table_field/table_field.cpp)
+target_link_libraries(nimblecas_table_field
+  PUBLIC nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_finite_field)
+add_executable(table_field_tests tests/table_field_tests.cpp)
+target_link_libraries(table_field_tests
+  PRIVATE nimblecas_table_field nimblecas_core nimblecas_testing std_module)
+add_test(NAME table_field_tests COMMAND table_field_tests)
+nimblecas_add_fuzz(table_field nimblecas_bigint nimblecas_finite_field)
+
+# ---- nimblecas.coding_theory : error-correcting codes over small fields ----
+add_library(nimblecas_coding_theory ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_coding_theory PUBLIC
+  FILE_SET CXX_MODULES FILES src/coding_theory/coding_theory.cppm)
+target_sources(nimblecas_coding_theory PRIVATE src/coding_theory/coding_theory.cpp)
+target_link_libraries(nimblecas_coding_theory
+  PUBLIC nimblecas_bigint nimblecas_table_field nimblecas_core std_module
+  PRIVATE nimblecas_bigcombinatorics)
+add_executable(coding_theory_tests tests/coding_theory_tests.cpp)
+target_link_libraries(coding_theory_tests
+  PRIVATE nimblecas_coding_theory nimblecas_bigint nimblecas_table_field nimblecas_core nimblecas_testing std_module)
+add_test(NAME coding_theory_tests COMMAND coding_theory_tests)
+nimblecas_add_fuzz(coding_theory nimblecas_bigint nimblecas_table_field)
 
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})

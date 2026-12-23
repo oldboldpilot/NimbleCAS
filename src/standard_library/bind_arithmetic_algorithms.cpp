@@ -20,10 +20,13 @@ namespace nimblecas {
 namespace nimblecas::arithmetic {
 static auto bind_arithmetic_algorithms_0(nimblecas::Library& library) -> void {
     library.add("arithmetic_algorithms", "karatsuba_multiply", [](const BigInt& a0, const BigInt& a1) { return karatsuba_multiply(a0, a1); });
+    library.add("arithmetic_algorithms", "toom_multiply", [](const BigInt& a0, const BigInt& a1) { return toom_multiply(a0, a1); });
     library.add("arithmetic_algorithms", "transform_multiply", [](const BigInt& a0, const BigInt& a1) { return transform_multiply(a0, a1); });
     library.add("arithmetic_algorithms", "fast_multiply", [](const BigInt& a0, const BigInt& a1) { return fast_multiply(a0, a1); });
     library.add("arithmetic_algorithms", "newton_divmod", [](const BigInt& a0, const BigInt& a1) { return newton_divmod(a0, a1); });
     library.add("arithmetic_algorithms", "fast_divmod", [](const BigInt& a0, const BigInt& a1) { return fast_divmod(a0, a1); });
+    library.add("arithmetic_algorithms", "binary_gcd", [](const BigInt& a0, const BigInt& a1) { return binary_gcd(a0, a1); });
+    library.add("arithmetic_algorithms", "lehmer_gcd", [](const BigInt& a0, const BigInt& a1) { return lehmer_gcd(a0, a1); });
     library.add("arithmetic_algorithms", "from_base", [](const std::span<const std::uint32_t>& a0, const std::uint32_t& a1) { return from_base(a0, a1); });
     library.add("arithmetic_algorithms", "to_decimal", [](const BigInt& a0) { return to_decimal(a0); });
     library.add("arithmetic_algorithms", "from_decimal", [](const std::string_view& a0) { return from_decimal(a0); });

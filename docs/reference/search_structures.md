@@ -25,6 +25,8 @@ scrambled, so `std::hash` of an integer will do.
 | `BTree` | Multiway tree (6.2.4); `make(order)` with an order of at least 3. |
 | `Trie`, `PatriciaTree`, `TernarySearchTree` | Sets of byte strings (6.3): `with_prefix`, `longest_prefix_of`, `matching` with `?`. |
 | `ChainedHashSet`, `LinearProbingSet`, `DoubleHashingSet`, `RobinHoodSet`, `CuckooSet` | Hash tables (6.4); `probes` counts the slots looked at. |
+| `DigitalSearchTree` | Numbers of 64 bits, with a key in every node (6.3). |
+| `CoalescedHashSet` | Hashing with lists inside the table, which can be full (6.4). |
 | `BloomFilter` | A set without false negatives; `may_contain` may be wrong for a key never inserted. |
 | `DisjointSets` | `make(n)`, `unite`, `together`, `representative`, `set_size`, `sets`. |
 | `FenwickTree` | Prefix sums of `int64` with overflow checks; `make(n)`, `from`, `add`, `prefix_sum`, `range_sum`, `count_reaching`. |

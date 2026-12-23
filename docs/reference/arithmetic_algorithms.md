@@ -13,6 +13,7 @@ The results are those of [`BigInt`](bigint.md); only the time differs.
 | Name | Purpose |
 | :--- | :--- |
 | `karatsuba_multiply` | O(n^1.585). |
+| `toom_multiply` | The three-way method of Toom and Cook, O(n^1.465). In measurements it was at no size the fastest here, so `fast_multiply` leaves it out. |
 | `transform_multiply` | Transforms modulo three primes, O(n lg n); above 2^22 words together it hands over to Karatsuba's method. |
 | `fast_multiply` | The method that suits the size. |
 | `newton_divmod` | Newton's iteration for the reciprocal; as `BigInt::divmod`. |
@@ -34,6 +35,23 @@ several runs. Other programs were running, so only the large differences mean so
 So Karatsuba's method gains from about 64 words (600 decimal digits), the transforms from about 4000
 words, and Newton's division only from about 5000 words. `fast_multiply` and `fast_divmod` switch
 there. Below 64 words nothing is gained over `BigInt`.
+
+## Greatest common divisors
+
+| Name | Purpose |
+| :--- | :--- |
+| `binary_gcd` | Shifts and differences. |
+| `lehmer_gcd` | Euclid's algorithm on the leading 62 bits, applied to the long numbers in batches. |
+
+Both give what `BigInt::gcd` gives. Times in microseconds for two random numbers of n words, measured
+as above:
+
+| n | `BigInt::gcd` | `binary_gcd` | `lehmer_gcd` |
+| ---: | ---: | ---: | ---: |
+| 4 | 3.5 | 1.2 | 1.3 |
+| 20 | 27 | 10 | 6 |
+| 200 | 870 | 570 | 180 |
+| 1000 | 17800 | 13000 | 2200 |
 
 ## Number systems
 
@@ -61,6 +79,7 @@ there. Below 64 words nothing is gained over `BigInt`.
 | :--- | :--- |
 | `is_addition_chain` | A check. |
 | `binary_chain`, `windowed_chain` | The usual methods, by single bits or groups of bits. |
+| `power_tree_chain` | The path in the power tree; up to 260 it is longer than the shortest chain at 77, 154 and 233 only. |
 | `optimal_chain` | A shortest chain, by a search with a budget; quick below some hundreds. |
 | `power_by_chain` | A power in any system with an associative product. |
 
@@ -71,7 +90,7 @@ there. Below 64 words nothing is gained over `BigInt`.
 | `division_by_zero` | `newton_divmod` by 0. |
 | `domain_error` | A negative number where only others have a form; a base, digit, radix or modulus out of range; moduli with a common factor; an even Montgomery modulus; no addition chain; the chain for 0. |
 | `syntax_error` | `from_decimal` of a text that is no integer. |
-| `overflow` | `optimal_chain` above 2^62. |
+| `overflow` | `optimal_chain` above 2^62, `power_tree_chain` above 2^22. |
 | `not_converged` | `optimal_chain` used up its budget. |
 
 ## Example

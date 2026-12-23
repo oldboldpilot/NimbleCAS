@@ -33,6 +33,7 @@ auto bind_calcvar(Library& library) -> void;
 auto bind_celestial(Library& library) -> void;
 auto bind_chaos(Library& library) -> void;
 auto bind_classic_algorithms(Library& library) -> void;
+auto bind_coding_theory(Library& library) -> void;
 auto bind_collocation(Library& library) -> void;
 auto bind_combinatorial_generation(Library& library) -> void;
 auto bind_combinatorics(Library& library) -> void;
@@ -222,6 +223,7 @@ auto bind_all(Library& library) -> void {
     bind_celestial(library);
     bind_chaos(library);
     bind_classic_algorithms(library);
+    bind_coding_theory(library);
     bind_collocation(library);
     bind_combinatorial_generation(library);
     bind_combinatorics(library);
