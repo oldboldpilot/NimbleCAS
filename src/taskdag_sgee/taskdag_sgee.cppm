@@ -1056,9 +1056,9 @@ private:
 // before it chooses. Use `affinity_placement` for the label and `affinity_routing_tag` for the
 // routing; built from the same AffinityTable they agree by construction.
 //
-// Even both together buy AFFINITY routing, not DATA locality: nothing in the SGEE C ABI reports
-// which worker produced a result, so a child's tag cannot be derived from its parent's location.
-// See docs/technical/sgee-locality-abi.md, blocker 2.
+// Even both together buy AFFINITY routing, not DATA locality: BrokerPort::completed_by names the
+// worker that produced a result, but the executor does not yet derive a child's tag from it.
+// See docs/technical/sgee-locality-abi.md.
 [[nodiscard]] auto affinity_placement(const AffinityTable& table,
                                       SgeePlacement fallback = SgeePlacement::cpu)
     -> std::function<SgeePlacement(const TaskGraph&, TaskId)>;

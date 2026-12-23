@@ -28,10 +28,10 @@
 //   (3) real_schur — NUMERIC (double). Real Schur form A = Q·T·Qᵀ with Q orthogonal and T
 //       quasi-upper-triangular (1×1 blocks for real eigenvalues, 2×2 blocks for
 //       complex-conjugate pairs), by orthogonal (Householder) Hessenberg reduction followed
-//       by the Francis double-shift QR iteration with deflation — the same algorithm family
-//       as nimblecas.numeigen's hqr, but with the orthogonal transformations ACCUMULATED
-//       into Q (numeigen's Gaussian elmhes is eigenvalue-only and cannot yield an orthogonal
-//       Q, so an orthogonal orthes reduction is used here instead). A block that fails to
+//       by the Francis double-shift QR iteration with deflation, the orthogonal
+//       transformations accumulated into Q. The iteration is the one nimblecas.numeigen's
+//       eigenvalues_qr runs (without Q, after a cheaper reduction by elimination).
+//       A block that fails to
 //       deflate within max_iter sweeps returns MathError::not_implemented — the honest
 //       "not solved" signal, never a partial or garbage T. T's eigenvalues (read off its
 //       1×1/2×2 blocks by schur_eigenvalues) agree with nimblecas.numeigen::eigenvalues_qr.
@@ -46,7 +46,6 @@ import std;
 import nimblecas.core;
 import nimblecas.matrix;
 import nimblecas.ratpoly;
-import nimblecas.numeigen;
 
 export namespace nimblecas {
 
@@ -153,6 +152,23 @@ struct NumericSchur {
 [[nodiscard]] auto orthonormality_defect(std::span<const double> q, std::size_t rows,
                                          std::size_t cols) -> Result<double>;
 
+}  // namespace nimblecas
+
+export namespace nimblecas {
+namespace detail {
+
+// The library's one real Hessenberg QR iteration (Francis double shift), behind real_schur and
+// numeigen's eigenvalues_qr. h is an n x n upper Hessenberg matrix, row-major, finite, with
+// entries of moderate size. With v holding an n x n matrix, h ends as the quasi-triangular real
+// Schur form and the rotations are accumulated into v. With v empty only the eigenvalues are
+// wanted: the work is kept to the active block and h is left without meaning. Returns the
+// eigenvalues in the order of the diagonal; not_implemented when a block takes more than max_iter
+// sweeps.
+[[nodiscard]] auto hessenberg_qr(std::vector<double>& h, std::vector<double>& v, std::size_t n,
+                                 double tol, std::size_t max_iter)
+    -> Result<std::vector<std::complex<double>>>;
+
+}  // namespace detail
 }  // namespace nimblecas
 
 // ===========================================================================
@@ -313,9 +329,13 @@ auto hessenberg_orthes(std::vector<double>& H, std::vector<double>& V, std::ptrd
 // std::nullopt on success, or MathError::not_implemented if a deflated block fails to
 // converge within `max_iter` sweeps (honest non-convergence). `tol` is the relative
 // deflation threshold. Transcribed from EISPACK hqr2, stopped at the Schur form (the
-// eigenvector back-substitution of hqr2 is deliberately NOT performed).
+// eigenvector back-substitution of hqr2 is deliberately NOT performed). Each eigenvalue is
+// written to `values` as its block splits off. With V empty the rotations stay inside the active
+// block, which is all the eigenvalues depend on.
 [[nodiscard]] auto schur_qr(std::vector<double>& H, std::vector<double>& V, std::ptrdiff_t N,
-                            double tol, std::size_t max_iter) -> std::optional<MathError> {
+                            double tol, std::size_t max_iter,
+                            std::vector<std::complex<double>>& values) -> std::optional<MathError> {
+    const bool vectors = !V.empty();
     const auto Hx = [&](std::ptrdiff_t i, std::ptrdiff_t j) -> double& {
         return H[static_cast<std::size_t>(i * N + j)];
     };
@@ -337,6 +357,10 @@ auto hessenberg_orthes(std::vector<double>& H, std::vector<double>& V, std::ptrd
     double exshift = 0.0;      // accumulated shift folded back into the diagonal
     double p = 0.0, q = 0.0, r = 0.0, s = 0.0, z = 0.0, w = 0.0, x = 0.0, y = 0.0;
     std::size_t iter = 0;
+    values.assign(static_cast<std::size_t>(N), {});
+    const auto found = [&](std::ptrdiff_t i, double re, double im) {
+        values[static_cast<std::size_t>(i)] = {re, im};
+    };
 
     while (en >= low) {
         // Search for a negligible subdiagonal entry to deflate at (row l).
@@ -355,6 +379,7 @@ auto hessenberg_orthes(std::vector<double>& H, std::vector<double>& V, std::ptrd
         if (l == en) {
             // One real eigenvalue (1×1 block) split off.
             Hx(en, en) += exshift;
+            found(en, Hx(en, en), 0.0);
             if (en > low) {
                 Hx(en, en - 1) = 0.0;
             }
@@ -369,9 +394,12 @@ auto hessenberg_orthes(std::vector<double>& H, std::vector<double>& V, std::ptrd
             Hx(en, en) += exshift;
             Hx(en - 1, en - 1) += exshift;
             x = Hx(en, en);
-            if (q >= 0.0) {
+            const bool real_pair = q >= 0.0;  // the rotation below reuses q
+            if (real_pair) {
                 // Real pair: rotate the block to upper-triangular form (two 1×1 blocks).
                 z = (p >= 0.0) ? p + z : p - z;
+                found(en - 1, x + z, 0.0);
+                found(en, z != 0.0 ? x - w / z : x + z, 0.0);
                 x = Hx(en, en - 1);
                 s = std::fabs(x) + std::fabs(z);
                 p = x / s;
@@ -379,24 +407,28 @@ auto hessenberg_orthes(std::vector<double>& H, std::vector<double>& V, std::ptrd
                 r = std::sqrt(p * p + q * q);
                 p = p / r;
                 q = q / r;
-                for (std::ptrdiff_t j = en - 1; j < N; ++j) {  // row modification
+                for (std::ptrdiff_t j = en - 1; j <= (vectors ? high : en); ++j) {  // row modification
                     z = Hx(en - 1, j);
                     Hx(en - 1, j) = q * z + p * Hx(en, j);
                     Hx(en, j) = q * Hx(en, j) - p * z;
                 }
-                for (std::ptrdiff_t i = 0; i <= en; ++i) {  // column modification
+                for (std::ptrdiff_t i = vectors ? 0 : en - 1; i <= en; ++i) {  // column modification
                     z = Hx(i, en - 1);
                     Hx(i, en - 1) = q * z + p * Hx(i, en);
                     Hx(i, en) = q * Hx(i, en) - p * z;
                 }
-                for (std::ptrdiff_t i = low; i <= high; ++i) {  // accumulate into V
+                for (std::ptrdiff_t i = low; vectors && i <= high; ++i) {  // accumulate into V
                     z = Vx(i, en - 1);
                     Vx(i, en - 1) = q * z + p * Vx(i, en);
                     Vx(i, en) = q * Vx(i, en) - p * z;
                 }
             }
             // Complex pair (q < 0): the 2×2 block stays; its subdiagonal is preserved.
-            if (q >= 0.0) {
+            if (!real_pair) {
+                found(en - 1, x + p, -z);
+                found(en, x + p, z);
+            }
+            if (real_pair) {
                 Hx(en, en - 1) = 0.0;  // the rotation above has split the pair
             }
             if (en - 1 > low) {
@@ -416,7 +448,8 @@ auto hessenberg_orthes(std::vector<double>& H, std::vector<double>& V, std::ptrd
                 y = Hx(en - 1, en - 1);
                 w = Hx(en, en - 1) * Hx(en - 1, en);
             }
-            if (iter == 10) {  // Wilkinson exceptional shift
+            // Wilkinson exceptional shift, again every tenth sweep once the other one has had its turn.
+            if (iter == 10 || (iter > 30 && iter % 10 == 0)) {
                 exshift += x;
                 for (std::ptrdiff_t i = low; i <= en; ++i) {
                     Hx(i, i) -= x;
@@ -506,7 +539,7 @@ auto hessenberg_orthes(std::vector<double>& H, std::vector<double>& V, std::ptrd
                     z = r / s;
                     q /= p;
                     r /= p;
-                    for (std::ptrdiff_t j = k; j < N; ++j) {  // row modification
+                    for (std::ptrdiff_t j = k; j <= (vectors ? high : en); ++j) {  // row modification
                         p = Hx(k, j) + q * Hx(k + 1, j);
                         if (notlast) {
                             p += r * Hx(k + 2, j);
@@ -516,7 +549,7 @@ auto hessenberg_orthes(std::vector<double>& H, std::vector<double>& V, std::ptrd
                         Hx(k + 1, j) -= p * y;
                     }
                     const std::ptrdiff_t ihi = std::min(en, k + 3);
-                    for (std::ptrdiff_t i = 0; i <= ihi; ++i) {  // column modification
+                    for (std::ptrdiff_t i = vectors ? 0 : l; i <= ihi; ++i) {  // column modification
                         p = x * Hx(i, k) + y * Hx(i, k + 1);
                         if (notlast) {
                             p += z * Hx(i, k + 2);
@@ -525,7 +558,7 @@ auto hessenberg_orthes(std::vector<double>& H, std::vector<double>& V, std::ptrd
                         Hx(i, k) -= p;
                         Hx(i, k + 1) -= p * q;
                     }
-                    for (std::ptrdiff_t i = low; i <= high; ++i) {  // accumulate into V
+                    for (std::ptrdiff_t i = low; vectors && i <= high; ++i) {  // accumulate into V
                         p = x * Vx(i, k) + y * Vx(i, k + 1);
                         if (notlast) {
                             p += z * Vx(i, k + 2);
@@ -542,6 +575,19 @@ auto hessenberg_orthes(std::vector<double>& H, std::vector<double>& V, std::ptrd
 }
 
 }  // namespace
+
+namespace detail {
+
+auto hessenberg_qr(std::vector<double>& h, std::vector<double>& v, std::size_t n, double tol,
+                   std::size_t max_iter) -> Result<std::vector<std::complex<double>>> {
+    std::vector<std::complex<double>> values;
+    if (auto err = schur_qr(h, v, static_cast<std::ptrdiff_t>(n), tol, max_iter, values); err) {
+        return make_error<std::vector<std::complex<double>>>(*err);
+    }
+    return values;
+}
+
+}  // namespace detail
 
 // --- (1) exact orthogonal decomposition over Q -----------------------------
 
@@ -729,13 +775,14 @@ auto real_schur(std::span<const double> a, std::size_t n, double tol, std::size_
         x = std::ldexp(x, -exponent);
     }
     std::vector<double> V(n * n, 0.0);
-    const auto N = static_cast<std::ptrdiff_t>(n);
 
-    hessenberg_orthes(H, V, N);
+    hessenberg_orthes(H, V, static_cast<std::ptrdiff_t>(n));
     // Below epsilon nothing can be told from zero; beyond kMaxSchurIterations nothing improves.
     const double threshold = std::max(tol, std::numeric_limits<double>::epsilon());
-    if (auto err = schur_qr(H, V, N, threshold, std::min(max_iter, kMaxSchurIterations)); err) {
-        return make_error<NumericSchur>(*err);
+    const auto swept =
+        detail::hessenberg_qr(H, V, n, threshold, std::min(max_iter, kMaxSchurIterations));
+    if (!swept) {
+        return make_error<NumericSchur>(swept.error());
     }
     // Mathematically zero after a full sweep; the rounding left there is not part of T.
     for (std::size_t i = 2; i < n; ++i) {

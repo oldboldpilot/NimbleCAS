@@ -1,0 +1,350 @@
+// Implementation of nimblecas.spheroidal_functions.
+// @author Olumuyiwa Oluwasanmi
+
+module nimblecas.spheroidal_functions;
+
+import std;
+import nimblecas.core;
+import nimblecas.widefloat;
+import nimblecas.hypergeometric_functions;
+import nimblecas.bessel_complex_order;
+import nimblecas.wide_tridiagonal;
+import nimblecas.wide_linear_ode;
+
+namespace nimblecas {
+namespace {
+
+using Complex = std::complex<double>;
+
+constexpr int kMostDegree = 300;
+constexpr double kMostGamma2 = 1e5;
+// Bits that a sum of a few hundred terms keeps of the size of its largest term.
+constexpr std::int64_t kKept = 430;
+
+auto wide(double v) -> WideReal { return WideReal{v}; }
+auto inverted(const WideComplex& z) -> WideComplex { return WideComplex{1.0} / z; }
+auto ball(const WideReal& v, std::int64_t size) -> WideBall { return WideBall{WideComplex{v}, size - kKept}; }
+
+// c_l^2 = (l^2 - m^2) / (4 l^2 - 1), where x P_l = c_(l+1) P_(l+1) + c_l P_(l-1) for the Ferrers functions with
+// norm 1 on [-1, 1].
+auto coupling2(int l, int m) -> WideReal {
+    const double x = l;
+    return wide((x - m) * (x + m)) / wide(4.0 * x * x - 1.0);
+}
+
+// Ps = sum d_l P_l with l = first, first + 2, .., with the functions P_l of norm 1. These d_l have the size 1 for
+// the largest one; `norm` is the factor to the normalization 30.4.6.
+struct Expansion {
+    int n;
+    int m;
+    WideReal gamma2;
+    int first;
+    WideReal lambda;
+    std::vector<WideReal> d;
+    WideReal norm;
+    WideReal ratio;       // (n + m)! / (n - m)!
+    WideBall at_zero;     // Ps(0), or Ps'(0) when n - m is odd
+};
+
+auto matrix(int first, int m, const WideReal& gamma2, std::size_t rows) -> WideTridiagonal {
+    WideTridiagonal t;
+    WideReal before = coupling2(first, m);
+    std::ranges::for_each(std::views::iota(0uz, rows), [&](std::size_t i) {
+        const int l = first + 2 * static_cast<int>(i);
+        const WideReal here = coupling2(l + 1, m);
+        const WideReal next = coupling2(l + 2, m);
+        const double x = l;
+        t.diagonal.push_back(wide(x * (x + 1.0)) - gamma2 * (wide(1.0) - before - here));
+        t.above.push_back(gamma2 * wide_sqrt(here * next));
+        t.below.push_back(i == 0 ? WideReal{} : gamma2 * wide_sqrt(before * coupling2(l - 1, m)));
+        before = coupling2(l + 2, m);
+    });
+    return t;
+}
+
+// The values P_l(x) and derivatives P_l'(0), when x = 0, for l = m, m + 1, .., m + count - 1.
+struct Ferrers {
+    std::vector<WideReal> value;
+    std::vector<WideReal> slope;
+};
+auto ferrers(int m, const WideReal& x, std::size_t count) -> Ferrers {
+    WideReal square = wide(m + 0.5);
+    for (const int i : std::views::iota(1, m + 1)) {
+        square *= wide(2.0 * i - 1.0) / wide(2.0 * i);
+    }
+    const WideReal sine2 = (wide(1.0) - x) * (wide(1.0) + x);
+    WideReal power{1.0};
+    std::ranges::for_each(std::views::iota(0, m), [&](int) { power *= sine2; });
+    WideReal now = wide_sqrt(square * power);
+    if (m % 2 != 0) {
+        now = -now;
+    }
+    WideReal before;
+    WideReal slope;
+    WideReal slope_before;
+    WideReal c;
+    Ferrers out;
+    std::ranges::for_each(std::views::iota(0uz, count), [&](std::size_t i) {
+        out.value.push_back(now);
+        out.slope.push_back(slope);
+        const WideReal up = wide_sqrt(coupling2(m + static_cast<int>(i) + 1, m));
+        const WideReal next = (x * now - c * before) / up;
+        const WideReal slope_next = (now + x * slope - c * slope_before) / up;
+        before = std::exchange(now, next);
+        slope_before = std::exchange(slope, slope_next);
+        c = up;
+    });
+    return out;
+}
+
+// sum d_l v_l over the values at l = first, first + 2, ..
+auto sum_over(const std::vector<WideReal>& d, const std::vector<WideReal>& v, int skipped) -> WideBall {
+    WideReal sum;
+    std::int64_t largest = -(std::int64_t{1} << 60);
+    WideReal before;
+    auto values = v | std::views::drop(skipped);
+    auto at = values.begin();
+    for (const WideReal& c : d) {
+        const WideReal now = *at++;
+        const WideReal beside = at == values.end() ? before : *at++;
+        sum += c * now;
+        // Near a zero of P_l the error is that of its neighbours.
+        largest = std::max(largest, c.exponent() + std::max(now.exponent(), beside.exponent()));
+        before = beside;
+    }
+    return ball(sum, largest);
+}
+
+auto expansion(int n, int m, const WideReal& gamma2, std::size_t extra) -> Result<Expansion> {
+    if (m < 0 || m > n || !gamma2.defined()) {
+        return make_error<Expansion>(MathError::domain_error);
+    }
+    const double size = std::abs(gamma2.to_double());
+    if (n > kMostDegree || size > kMostGamma2) {
+        return make_error<Expansion>(MathError::not_implemented);
+    }
+    const int index = (n - m) / 2;
+    const int first = m + (n - m) % 2;
+    const auto rows = static_cast<std::size_t>(index + static_cast<int>(std::sqrt(size))) + 60 + extra;
+    return tridiagonal_limit([&](std::size_t r) { return matrix(first, m, gamma2, r); }, [&](const WideTridiagonal& t) { return tridiagonal_eigenpair(t, static_cast<std::size_t>(index)); }, rows)
+        .transform([&](WideEigenpair pair) {
+            Expansion e{n, m, gamma2, first, pair.value, std::move(pair.vector), {}, wide(1.0), {}};
+            for (const int j : std::views::iota(n - m + 1, n + m + 1)) {
+                e.ratio *= wide(j);
+            }
+            const WideReal squares = std::ranges::fold_left(e.d, WideReal{}, [](const WideReal& s, const WideReal& v) { return s + v * v; });
+            e.norm = wide_sqrt(e.ratio / (wide(n + 0.5) * squares));
+            const Ferrers zero = ferrers(m, WideReal{}, 2 * e.d.size() + 1);
+            const bool odd = (n - m) % 2 != 0;
+            e.at_zero = sum_over(e.d, odd ? zero.slope : zero.value, first - m) * ball(e.norm, e.norm.exponent());
+            // 30.4(i): the sign is (-1)^((n + m) / 2), or (-1)^((n + m - 1) / 2).
+            const bool negative = ((n + m) / 2) % 2 != 0;
+            if (e.at_zero.value().re.negative() != negative) {
+                e.norm = -e.norm;
+                e.at_zero = -e.at_zero;
+            }
+            return e;
+        });
+}
+
+// The numbers (-1)^k a_(n,k)^(-m) of 30.8, and their sum A_n^(-m) and that of (-1)^k a_(n,k)^m.
+struct Radial {
+    std::vector<WideReal> lower;
+    WideBall lower_sum;
+    WideBall upper_sum;
+};
+auto radial_coefficients(const Expansion& e) -> Radial {
+    Radial out;
+    // (l + m)! / (l - m)!
+    WideReal ratio{1.0};
+    for (const int j : std::views::iota(e.first - e.m + 1, e.first + e.m + 1)) {
+        ratio *= wide(j);
+    }
+    WideReal lower;
+    WideReal upper;
+    std::int64_t lower_size = -(std::int64_t{1} << 60);
+    std::int64_t upper_size = lower_size;
+    for (const auto& [i, d] : e.d | std::views::enumerate) {
+        const double l = e.first + 2.0 * static_cast<double>(i);
+        const WideReal b = e.norm * d * wide_sqrt(wide(l + 0.5) / ratio);
+        const WideReal a = b * ratio / e.ratio;
+        out.lower.push_back(a);
+        lower += a;
+        upper += b;
+        lower_size = std::max(lower_size, a.exponent());
+        upper_size = std::max(upper_size, b.exponent());
+        ratio *= wide((l + 1.0 + e.m) * (l + 2.0 + e.m)) / wide((l + 1.0 - e.m) * (l + 2.0 - e.m));
+    }
+    out.lower_sum = ball(lower, lower_size);
+    out.upper_sum = ball(upper, upper_size);
+    return out;
+}
+
+// A value with the size of its neighbours in the order, which bounds its error.
+struct Sized {
+    WideComplex value;
+    std::int64_t size;
+};
+
+// j_l(x), or h_l^(1)(x) and h_l^(2)(x), for l = 0 .. count - 1.
+auto spherical_j(const WideComplex& x, std::size_t count) -> Result<std::vector<Sized>> {
+    const WideBall root = ball_pow(x * WideComplex{2.0}, WideComplex{-0.5}) * ball_pow(ball_pi().value(), WideComplex{0.5});
+    const auto start = [&](std::size_t l) { return ball_bessel_j(WideComplex{static_cast<double>(l) + 0.5}, x) * root; };
+    const WideBall above = start(count);
+    const WideBall top = start(count - 1);
+    if (above.failure() || top.failure() || std::min(above.bits(), top.bits()) < kKept) {
+        return make_error<std::vector<Sized>>(MathError::not_implemented);
+    }
+    const WideComplex inverse = inverted(x);
+    WideComplex before = above.value();
+    WideComplex now = top.value();
+    std::vector<Sized> out;
+    for (const std::size_t l : std::views::iota(0uz, count) | std::views::reverse) {
+        out.push_back({now, std::max(now.exponent(), before.exponent())});
+        const WideComplex next = WideComplex{2.0 * static_cast<double>(l) + 1.0} * inverse * now - before;
+        before = std::exchange(now, next);
+    }
+    std::ranges::reverse(out);
+    return out;
+}
+auto spherical_h(const WideComplex& x, bool first, std::size_t count) -> std::vector<Sized> {
+    const WideComplex i{WideReal{}, wide(first ? 1.0 : -1.0)};
+    const WideComplex inverse = inverted(x);
+    const WideComplex wave = wide_exp(i * x) * inverse;
+    // The value for the order -1 is that for 0 times i, or -i.
+    WideComplex now = -(i * wave);
+    WideComplex before = wave;
+    std::vector<Sized> out;
+    std::ranges::for_each(std::views::iota(0uz, count), [&](std::size_t l) {
+        out.push_back({now, std::max(now.exponent(), before.exponent())});
+        const WideComplex next = WideComplex{2.0 * static_cast<double>(l) + 1.0} * inverse * now - before;
+        before = std::exchange(now, next);
+    });
+    return out;
+}
+
+// 30.11.3 and its derivative in z, for |z| >= 3, or any z for the first kind.
+auto radial_series(const Expansion& e, const Radial& r, int kind, const WideComplex& gamma, const WideComplex& z) -> Result<BallJet> {
+    const WideComplex x = gamma * z;
+    const std::size_t count = static_cast<std::size_t>(e.first) + 2 * r.lower.size() + 1;
+    const auto summed = [&](const std::vector<Sized>& f) {
+        WideComplex value;
+        WideComplex slope;
+        std::int64_t value_size = -(std::int64_t{1} << 60);
+        std::int64_t slope_size = value_size;
+        std::int64_t last = value_size;
+        const WideComplex inverse = inverted(z);
+        // f_l' = (l / x) f_l - f_(l+1).
+        auto rest = f | std::views::drop(e.first);
+        auto at = rest.begin();
+        for (const auto& [i, a] : r.lower | std::views::enumerate) {
+            const double l = e.first + 2.0 * static_cast<double>(i);
+            const Sized& here = *at++;
+            const Sized& above = *at++;
+            // `lower` has the factor (-1)^k, k = (l - n) / 2, and 30.11.3 has not.
+            const WideComplex c{(i + (e.n - e.first) / 2) % 2 == 0 ? a : -a};
+            value += c * here.value;
+            const WideComplex part = WideComplex{l} * inverse * here.value;
+            slope += c * (part - gamma * above.value);
+            last = a.exponent() + std::max(here.size, above.size);
+            value_size = std::max(value_size, last);
+            slope_size = std::max({slope_size, last + inverse.exponent() + 9, last + gamma.exponent()});
+        }
+        const std::int64_t cut = last + 4;
+        return BallJet{WideBall{value, std::max(value_size - kKept, cut)}, WideBall{slope, std::max(slope_size - kKept, cut + 9 + std::max(inverse.exponent(), gamma.exponent()))}};
+    };
+    const auto finished = [&](const BallJet& sum) {
+        // (1 - z^(-2))^(m / 2) and its logarithmic derivative m / (z (z^2 - 1)).
+        const WideComplex one{1.0};
+        const WideComplex inverse = inverted(z);
+        const WideComplex base = (one - inverse) * (one + inverse);
+        const WideBall factor = ball_pow(base, WideComplex{0.5 * e.m}) / r.lower_sum;
+        const WideComplex turn = WideComplex{static_cast<double>(e.m)} * inverted(z * (z - one) * (z + one));
+        return BallJet{factor * sum.value, factor * (sum.derivative + WideBall{turn, turn.exponent() - kKept} * sum.value)};
+    };
+    if (kind == 1) {
+        return spherical_j(x, count).transform(summed).transform(finished);
+    }
+    if (kind != 2) {
+        return finished(summed(spherical_h(x, kind == 3, count)));
+    }
+    const BallJet up = summed(spherical_h(x, true, count));
+    const BallJet down = summed(spherical_h(x, false, count));
+    const WideBall half{WideComplex{WideReal{}, wide(-0.5)}, -500};
+    return finished(BallJet{(up.value - down.value) * half, (up.derivative - down.derivative) * half});
+}
+
+// The equation multiplied by 1 - z^2.
+auto equation(const Expansion& e) -> WideLinearOde {
+    const WideReal m2 = wide(static_cast<double>(e.m) * e.m);
+    const auto c = [](const WideReal& v) { return WideComplex{v}; };
+    const WideReal zero;
+    return {
+        {c(wide(1.0)), c(zero), c(wide(-2.0)), c(zero), c(wide(1.0))},
+        {c(zero), c(wide(-2.0)), c(zero), c(wide(2.0))},
+        {c(e.lambda + e.gamma2 - m2), c(zero), c(-(e.lambda + e.gamma2.scaled(1))), c(zero), c(e.gamma2)},
+        {c(wide(1.0)), c(wide(-1.0))},
+    };
+}
+
+}  // namespace
+
+auto spheroidal_lambda(int n, int m, double gamma2) -> Result<double> {
+    return expansion(n, m, wide(gamma2), 0).and_then([](const Expansion& e) { return ball(e.lambda, std::max({e.lambda.exponent(), e.gamma2.exponent(), std::int64_t{0}}) + 20).rounded_real(); });
+}
+
+auto spheroidal_ps(int n, int m, double gamma2, double x) -> Result<double> {
+    if (!(std::abs(x) <= 1.0)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (std::abs(x) == 1.0 && m > 0 && m <= n && std::isfinite(gamma2)) {
+        return 0.0;
+    }
+    return expansion(n, m, wide(gamma2), 0).and_then([&](const Expansion& e) {
+        const Ferrers f = ferrers(m, wide(x), 2 * e.d.size() + 1);
+        return (sum_over(e.d, f.value, e.first - m) * ball(e.norm, e.norm.exponent())).rounded_real();
+    });
+}
+
+auto spheroidal_qs(int n, int m, double gamma2, double x) -> Result<double> {
+    if (!(std::abs(x) < 1.0)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    return expansion(n, m, wide(gamma2), 0).and_then([&](const Expansion& e) -> Result<double> {
+        const Radial r = radial_coefficients(e);
+        // 30.5.4 at 0, where Ps or Ps' vanishes, and Qs has the other parity.
+        const WideBall quotient = ball(e.ratio, e.ratio.exponent()) * r.lower_sum * r.upper_sum / e.at_zero;
+        const bool odd = (n - m) % 2 != 0;
+        const BallJet start = odd ? BallJet{-quotient, WideBall{0.0}} : BallJet{WideBall{0.0}, quotient};
+        if (x == 0.0) {
+            return start.value.rounded_real();
+        }
+        const double rate = 1.0 + std::sqrt(std::abs(e.lambda.to_double()) + std::abs(gamma2)) + m;
+        return ode_continued(equation(e), WideComplex{}, start, WideComplex{x}, 20.0 / rate).and_then([](const BallJet& j) { return j.value.rounded_real(); });
+    });
+}
+
+auto spheroidal_radial(int kind, int n, int m, Complex gamma, Complex z) -> Result<Complex> {
+    const auto finite = [](Complex v) { return std::isfinite(v.real()) && std::isfinite(v.imag()); };
+    const bool on_axis = gamma != Complex{} && (gamma.real() == 0.0 || gamma.imag() == 0.0);
+    if (kind < 1 || kind > 4 || !finite(gamma) || !finite(z) || !on_axis || (z.imag() == 0.0 && std::abs(z.real()) <= 1.0)) {
+        return make_error<Complex>(MathError::domain_error);
+    }
+    if (std::abs(gamma) * std::max(std::abs(z), 3.0) > 1e5) {
+        return m < 0 || m > n ? make_error<Complex>(MathError::domain_error) : make_error<Complex>(MathError::not_implemented);
+    }
+    const WideComplex g{gamma};
+    const WideComplex target{z};
+    const double length = std::abs(z);
+    const bool direct = kind == 1 || length >= 3.0;
+    return expansion(n, m, (g * g).re, kind == 1 ? 0 : 150).and_then([&](const Expansion& e) -> Result<Complex> {
+        const Radial r = radial_coefficients(e);
+        const WideComplex from = direct ? target : target * WideComplex{3.0 / length};
+        const double rate = 1.0 + std::sqrt(std::abs(e.lambda.to_double())) + std::abs(gamma) + m;
+        return radial_series(e, r, kind, g, from)
+            .and_then([&](const BallJet& start) { return direct ? Result<BallJet>{start} : ode_continued(equation(e), from, start, target, 20.0 / rate); })
+            .and_then([](const BallJet& j) { return j.value.rounded(); });
+    });
+}
+
+}  // namespace nimblecas

@@ -57,11 +57,10 @@ enum class PaymentTiming : std::uint8_t { end = 0, begin = 1 };
 // t is numerical.
 enum class DayCount : std::uint8_t {
     thirty_360,   // US (NASD) 30/360 — Excel basis 0
-    // NOTE: not Excel's basis-1 algorithm. Implemented as the exact rational actual/365.25
-    // (days*4/1461) — monotone and exact over Q, but it DIVERGES from Excel YEARFRAC(basis 1),
-    // ACT/ACT-ISDA, and ACT/ACT-ICMA in the low-order digits. Use a 30/360 or actual/365 basis
-    // when Excel bit-parity matters. (See docs/technical/finance-parity-roadmap.md.)
-    actual_actual,
+    // ISDA 2006: the days that fall in leap years over 366 plus the others over 365. This is
+    // not Excel's basis-1 average-year rule. The ICMA rule needs the coupon period as well as
+    // the two dates, so it is a function of its own: actual_actual_icma.
+    actual_actual_isda,
     actual_360,   // Excel basis 2
     actual_365,   // Excel basis 3
     thirty_360e,  // European 30E/360 — Excel basis 4
@@ -86,6 +85,14 @@ struct Date {
 // so 30/360-family and actual/360 and actual/365 are exact rationals; actual/actual is
 // rational per the ISDA/Excel act/act rule used here).
 [[nodiscard]] auto year_fraction(const Date& start, const Date& end, DayCount basis)
+    -> Result<BigRational>;
+
+// Actual/actual ICMA (ISMA rule 251) for dates within one regular coupon period: the days from
+// start to end over frequency times the days of the period. A long or short coupon is the sum of
+// its pieces, one call for each regular period it covers. domain_error unless
+// period_start <= start <= end <= period_end, the period is not empty and frequency >= 1.
+[[nodiscard]] auto actual_actual_icma(const Date& start, const Date& end, const Date& period_start,
+                                      const Date& period_end, std::int64_t frequency)
     -> Result<BigRational>;
 
 // ===========================================================================
@@ -144,8 +151,9 @@ struct Date {
     -> Result<BigRational>;
 
 // FVSCHEDULE: compound a principal through a series of period rates. Exact over Q.
+// not_implemented for more than 100000 rates, or when the exact value would pass 100000 bits.
 [[nodiscard]] auto fvschedule(const BigRational& principal, std::span<const BigRational> rates)
-    -> BigRational;
+    -> Result<BigRational>;
 
 // ===========================================================================
 // TIER B — numerical (nth roots, logs, transcendental roots). Return Result<double>.
@@ -656,13 +664,18 @@ auto year_fraction(const Date& start, const Date& end, DayCount basis) -> Result
             return rat(end.serial - start.serial, 360);
         case DayCount::actual_365:
             return rat(end.serial - start.serial, 365);
-        case DayCount::actual_actual: {
-            // ISDA-style: exact days over the average year length across the span.
-            const std::int64_t days = end.serial - start.serial;
-            // Denominator 365 or 366 by whether the interval touches a leap day; the Excel
-            // basis-1 rule is more elaborate — this uses the common act/act(ISDA) 365.25
-            // convention as a rational (days*4)/(1461) to stay exact and monotone.
-            return rat(days * 4, 1461);
+        case DayCount::actual_actual_isda: {
+            const auto length = [](int year) -> std::int64_t { return is_leap(year) ? 366 : 365; };
+            if (y1 == y2) {
+                return rat(end.serial - start.serial, length(y1));
+            }
+            // The rest of the first year, the whole years between, the start of the last.
+            const auto head = rat(to_serial(y1 + 1, 1, 1) - start.serial, length(y1));
+            const auto tail = rat(end.serial - to_serial(y2, 1, 1), length(y2));
+            if (!head || !tail) {
+                return head ? tail : head;
+            }
+            return head->add(BigRational::from_int(y2 - y1 - 1)).add(*tail);
         }
         case DayCount::thirty_360: {
             const int d1 = std::min(d1raw, 30);
@@ -681,6 +694,19 @@ auto year_fraction(const Date& start, const Date& end, DayCount basis) -> Result
         }
     }
     return make_error<BigRational>(MathError::not_implemented);
+}
+
+auto actual_actual_icma(const Date& start, const Date& end, const Date& period_start,
+                        const Date& period_end, std::int64_t frequency) -> Result<BigRational> {
+    const bool ordered = on_calendar(period_start) && on_calendar(period_end) &&
+                         period_start.serial <= start.serial && start.serial <= end.serial &&
+                         end.serial <= period_end.serial && period_start.serial < period_end.serial;
+    if (!ordered || frequency < 1) {
+        return make_error<BigRational>(MathError::domain_error);
+    }
+    return BigRational::make(BigInt::from_i64(end.serial - start.serial),
+                             BigInt::from_i64(frequency).multiply(
+                                 BigInt::from_i64(period_end.serial - period_start.serial)));
 }
 
 // --- TVM (Tier A) -----------------------------------------------------------
@@ -804,9 +830,18 @@ auto npv(const BigRational& rate, std::span<const BigRational> cashflows) -> Res
 }
 
 auto fvschedule(const BigRational& principal, std::span<const BigRational> rates)
-    -> BigRational {
+    -> Result<BigRational> {
+    if (rates.size() > static_cast<std::size_t>(kMaxPeriods)) {
+        return make_error<BigRational>(MathError::not_implemented);
+    }
     BigRational acc = principal;
-    for (const auto& r : rates) { acc = acc.multiply(q_one().add(r)); }
+    for (const auto& r : rates) {
+        const BigRational factor = q_one().add(r);
+        if (growth_bits(acc) + growth_bits(factor) > kMaxExactBits) {
+            return make_error<BigRational>(MathError::not_implemented);
+        }
+        acc = acc.multiply(factor);
+    }
     return acc;
 }
 

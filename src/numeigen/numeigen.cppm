@@ -18,19 +18,16 @@
 // MathError::not_implemented (the closest honest variant available) — it is the signal
 // "this input was not solved", never a silently truncated or fabricated spectrum.
 //
-// ALGORITHM. The matrix is first reduced to upper Hessenberg form by Gaussian elimination
-// with pivoting (EISPACK elmhes), then driven to real Schur form by the Francis
-// double-shift QR iteration with deflation (EISPACK hqr): small subdiagonal entries are
-// zeroed when |a_{l,l-1}| <= tol*(|a_{l-1,l-1}| + |a_{l,l}|), a trailing 1x1 block yields
-// a real eigenvalue, and a trailing 2x2 block yields its two eigenvalues by the quadratic
-// formula — a real pair when the discriminant is non-negative, else a complex-conjugate
-// pair. Wilkinson-style exceptional shifts are injected periodically to break cycles.
+// ALGORITHM. Symmetric matrices go to cyclic Jacobi. The rest are reduced to Hessenberg form by
+// elimination with pivoting (EISPACK elmhes) and run the Francis double-shift QR iteration of
+// nimblecas.qrschur, where a subdiagonal entry is zeroed when |a_{l,l-1}| <= tol*(|a_{l-1,l-1}| + |a_{l,l}|).
 
 export module nimblecas.numeigen;
 
 import std;
 import nimblecas.core;
 import nimblecas.ratpoly;
+import nimblecas.qrschur;
 
 export namespace nimblecas {
 
@@ -146,178 +143,6 @@ auto elmhes(std::vector<double>& H, std::ptrdiff_t N, std::ptrdiff_t S) -> void 
             }
         }
     }
-}
-
-// Francis double-shift QR on the upper-Hessenberg H (1-indexed, stride S), writing the N
-// eigenvalues into wr/wi (real and imaginary parts, 1-indexed 1..N). Returns std::nullopt
-// on success, or MathError::not_implemented if a block fails to reach the deflation
-// tolerance within `max_iter` sweeps (an honest non-convergence signal). Ported from the
-// EISPACK hqr algorithm; the deflation and shift-cutoff tests use the relative `tol`.
-[[nodiscard]] auto hqr(std::vector<double>& H, std::ptrdiff_t N, std::ptrdiff_t S,
-                       std::vector<double>& wr, std::vector<double>& wi, double tol,
-                       std::size_t max_iter) -> std::optional<MathError> {
-    const auto A = [&](std::ptrdiff_t i, std::ptrdiff_t j) -> double& { return H[i * S + j]; };
-    const auto sgn = [](double a, double b) { return b >= 0.0 ? std::fabs(a) : -std::fabs(a); };
-
-    double anorm = 0.0;
-    for (std::ptrdiff_t i = 1; i <= N; ++i) {
-        for (std::ptrdiff_t j = std::max<std::ptrdiff_t>(i - 1, 1); j <= N; ++j) {
-            anorm += std::fabs(A(i, j));
-        }
-    }
-
-    std::ptrdiff_t nn = N;  // active trailing submatrix is rows/cols 1..nn
-    double t = 0.0;         // accumulated shift restored into the eigenvalues
-    while (nn >= 1) {
-        std::size_t its = 0;
-        std::ptrdiff_t l = 0;
-        do {
-            // Search for a negligible subdiagonal entry to deflate at (row l).
-            for (l = nn; l >= 2; --l) {
-                double s = std::fabs(A(l - 1, l - 1)) + std::fabs(A(l, l));
-                if (s == 0.0) {
-                    s = anorm;
-                }
-                if (std::fabs(A(l, l - 1)) <= tol * s) {
-                    A(l, l - 1) = 0.0;
-                    break;
-                }
-            }
-            double x = A(nn, nn);
-            if (l == nn) {
-                // One real eigenvalue split off (1x1 block).
-                wr[nn] = x + t;
-                wi[nn] = 0.0;
-                --nn;
-            } else {
-                double y = A(nn - 1, nn - 1);
-                double w = A(nn, nn - 1) * A(nn - 1, nn);
-                if (l == nn - 1) {
-                    // Two eigenvalues of the trailing 2x2 block by the quadratic formula.
-                    const double p = 0.5 * (y - x);
-                    const double q = p * p + w;
-                    double z = std::sqrt(std::fabs(q));
-                    x += t;
-                    if (q >= 0.0) {  // real pair
-                        z = p + sgn(z, p);
-                        wr[nn - 1] = wr[nn] = x + z;
-                        if (z != 0.0) {
-                            wr[nn] = x - w / z;
-                        }
-                        wi[nn - 1] = wi[nn] = 0.0;
-                    } else {  // complex-conjugate pair
-                        wr[nn - 1] = wr[nn] = x + p;
-                        wi[nn] = z;
-                        wi[nn - 1] = -z;
-                    }
-                    nn -= 2;
-                } else {
-                    // No deflation yet: perform a Francis double-shift QR sweep.
-                    if (its >= max_iter) {
-                        return MathError::not_implemented;  // honest non-convergence signal
-                    }
-                    if (its != 0 && its % 10 == 0) {
-                        // Exceptional (ad-hoc Wilkinson) shift to break a cycle.
-                        t += x;
-                        for (std::ptrdiff_t i = 1; i <= nn; ++i) {
-                            A(i, i) -= x;
-                        }
-                        const double s = std::fabs(A(nn, nn - 1)) + std::fabs(A(nn - 1, nn - 2));
-                        y = x = 0.75 * s;
-                        w = -0.4375 * s * s;
-                    }
-                    ++its;
-
-                    // Locate the start row m of the bulge chase.
-                    std::ptrdiff_t m = nn - 2;
-                    double p = 0.0;
-                    double q = 0.0;
-                    double r = 0.0;
-                    double z = 0.0;
-                    for (m = nn - 2; m >= l; --m) {
-                        z = A(m, m);
-                        const double rr = x - z;
-                        const double ss = y - z;
-                        p = (rr * ss - w) / A(m + 1, m) + A(m, m + 1);
-                        q = A(m + 1, m + 1) - z - rr - ss;
-                        r = A(m + 2, m + 1);
-                        const double s = std::fabs(p) + std::fabs(q) + std::fabs(r);
-                        p /= s;
-                        q /= s;
-                        r /= s;
-                        if (m == l) {
-                            break;
-                        }
-                        const double u = std::fabs(A(m, m - 1)) * (std::fabs(q) + std::fabs(r));
-                        const double v = std::fabs(p) * (std::fabs(A(m - 1, m - 1)) + std::fabs(z) +
-                                                   std::fabs(A(m + 1, m + 1)));
-                        if (u <= tol * v) {
-                            break;
-                        }
-                    }
-                    for (std::ptrdiff_t i = m + 2; i <= nn; ++i) {
-                        A(i, i - 2) = 0.0;
-                        if (i != m + 2) {
-                            A(i, i - 3) = 0.0;
-                        }
-                    }
-                    // Chase the bulge down the subdiagonal with Householder reflections.
-                    for (std::ptrdiff_t k = m; k <= nn - 1; ++k) {
-                        if (k != m) {
-                            p = A(k, k - 1);
-                            q = A(k + 1, k - 1);
-                            r = 0.0;
-                            if (k != nn - 1) {
-                                r = A(k + 2, k - 1);
-                            }
-                            x = std::fabs(p) + std::fabs(q) + std::fabs(r);
-                            if (x != 0.0) {
-                                p /= x;
-                                q /= x;
-                                r /= x;
-                            }
-                        }
-                        const double s = sgn(std::sqrt(p * p + q * q + r * r), p);
-                        if (s != 0.0) {
-                            if (k == m) {
-                                if (l != m) {
-                                    A(k, k - 1) = -A(k, k - 1);
-                                }
-                            } else {
-                                A(k, k - 1) = -s * x;
-                            }
-                            p += s;
-                            x = p / s;
-                            y = q / s;
-                            z = r / s;
-                            q /= p;
-                            r /= p;
-                            for (std::ptrdiff_t j = k; j <= nn; ++j) {  // row transform
-                                p = A(k, j) + q * A(k + 1, j);
-                                if (k != nn - 1) {
-                                    p += r * A(k + 2, j);
-                                    A(k + 2, j) -= p * z;
-                                }
-                                A(k + 1, j) -= p * y;
-                                A(k, j) -= p * x;
-                            }
-                            std::ptrdiff_t mmin = (nn < k + 3) ? nn : k + 3;
-                            for (std::ptrdiff_t i = l; i <= mmin; ++i) {  // column transform
-                                p = x * A(i, k) + y * A(i, k + 1);
-                                if (k != nn - 1) {
-                                    p += z * A(i, k + 2);
-                                    A(i, k + 2) -= p * r;
-                                }
-                                A(i, k + 1) -= p * q;
-                                A(i, k) -= p;
-                            }
-                        }
-                    }
-                }
-            }
-        } while (l < nn - 1);
-    }
-    return std::nullopt;
 }
 
 // Eigenvalues of a real SYMMETRIC n x n matrix (0-indexed, row-major copy `M`, taken by
@@ -477,7 +302,8 @@ auto eigenvalues_qr(std::span<const double> a, std::size_t n, double tol, std::s
             break;
     }
 
-    // General (and skew-symmetric) real matrix: reduce to Hessenberg, then real-Schur QR.
+    // General (and skew-symmetric) real matrix: reduce to Hessenberg form by elimination, which
+    // is half the work of the orthogonal reduction, then the shared QR iteration without vectors.
     // Copy the row-major input into a 1-indexed padded working buffer (row/col 0 unused).
     std::vector<double> H(stride * stride, 0.0);
     for (std::ptrdiff_t i = 1; i <= N; ++i) {
@@ -487,19 +313,19 @@ auto eigenvalues_qr(std::span<const double> a, std::size_t n, double tol, std::s
     }
 
     elmhes(H, N, S);
-
-    std::vector<double> wr(stride, 0.0);
-    std::vector<double> wi(stride, 0.0);
-    if (auto err = hqr(H, N, S, wr, wi, threshold, sweeps); err) {
-        return make_error<std::vector<cd>>(*err);
+    // Below the subdiagonal elmhes leaves its multipliers, which are not part of the matrix.
+    std::vector<double> hessenberg(n * n, 0.0);
+    for (std::size_t i = 0; i < n; ++i) {
+        const std::size_t first = i == 0 ? 0 : i - 1;
+        const auto row = std::span<const double>{H}.subspan((i + 1) * stride + 1 + first, n - first);
+        std::ranges::copy(row, std::span{hessenberg}.subspan(i * n + first, n - first).begin());
     }
-
-    std::vector<cd> out;
-    out.reserve(n);
-    for (std::ptrdiff_t i = 1; i <= N; ++i) {
-        out.emplace_back(wr[static_cast<std::size_t>(i)], wi[static_cast<std::size_t>(i)]);
+    std::vector<double> none;
+    auto values = detail::hessenberg_qr(hessenberg, none, n, threshold, sweeps);
+    if (!values) {
+        return values;
     }
-    return finished(std::move(out));
+    return finished(std::move(*values));
 }
 
 auto companion_eigenvalues(const RationalPoly& p, double tol, std::size_t max_iter)

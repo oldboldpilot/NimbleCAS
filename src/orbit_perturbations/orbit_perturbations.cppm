@@ -8,6 +8,7 @@
 //   domain_error     bad input
 //   overflow         a result is not finite
 //   not_converged    a numerical integration exhausted its steps
+//   inexact          cowell, gauss_variation: a passage so close to the centre that the energy was lost
 //   undefined_value  SGP4: the model has no state at that time (decay, eccentricity out of range)
 //   any other        returned by an acceleration of the caller, which stops the integration
 

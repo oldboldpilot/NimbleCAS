@@ -1101,8 +1101,8 @@ auto is_power_of_two(int v) -> Verdict {
 
 auto main() -> int {
     if (!gpu::available()) {
-        std::println("no CUDA device");
-        return 1;
+        std::println("fuzz: nimblecas.gpu: skipped, nothing was run: no CUDA device is visible");
+        return 77;
     }
     const auto coefficients = fuzz::vectors_of(fuzz::reals(-5.0, 5.0), 0, 12);
     const auto points = fuzz::vectors_of(fuzz::reals(-2.0, 2.0), 1, 700);

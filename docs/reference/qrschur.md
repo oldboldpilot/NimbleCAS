@@ -20,9 +20,10 @@ import nimblecas.qrschur;
 ```
 
 Depends on [`core`](core.md) (`Result` / `MathError`), [`matrix`](matrix.md) (the exact
-rational `Matrix`), [`ratpoly`](ratpoly.md) (`Rational`), and
-[`numeigen`](numeigen.md) (its `eigenvalues_qr`, used to cross-check the Schur spectrum;
-the Schur iteration itself is the same Francis double-shift algorithm family). Numeric
+rational `Matrix`), and [`ratpoly`](ratpoly.md) (`Rational`). [`numeigen`](numeigen.md) builds
+on this module: its `eigenvalues_qr` and `real_schur` both run the one Francis double-shift
+QR iteration, `detail::hessenberg_qr`, defined here, and `schur_eigenvalues` agrees with
+`eigenvalues_qr`. Numeric
 results use `std::span<const double>` / `std::vector<double>` and `std::complex<double>`
 from `import std;`.
 
@@ -68,12 +69,13 @@ The numeric results are double approximations accurate to roughly machine epsilo
   from the left and accumulated into `Q` from the right, so `Q` is the full `m×m` orthonormal
   factor. The strict lower triangle of `R` is then forced to exact zero.
 - **`real_schur`** — orthogonal Householder reduction to upper Hessenberg (**orthes**,
-  accumulated into `Q` via **ortran**), then the Francis double-shift QR iteration with
-  deflation (the **hqr2** iteration, stopped at the Schur form — the eigenvector
-  back-substitution of hqr2 is **not** performed). This is the same double-shift family as
-  [`numeigen`](numeigen.md)'s `hqr`, but with the orthogonal transformations accumulated;
-  `numeigen`'s Gaussian `elmhes` is eigenvalue-only and **cannot** yield an orthogonal `Q`,
-  which is why an orthogonal reduction is used here. Wilkinson-style ad-hoc exceptional
+  accumulated into `Q` via **ortran**), then `detail::hessenberg_qr`, the Francis double-shift
+  QR iteration with deflation, which accumulates the orthogonal transformations into `Q`. It
+  is the EISPACK **hqr2** iteration, stopped at the Schur form — the eigenvector
+  back-substitution of hqr2 is **not** performed. [`numeigen`](numeigen.md)'s `eigenvalues_qr`
+  runs the same function without accumulating vectors. Its Gaussian `elmhes` reduction is
+  eigenvalue-only and **cannot** yield an orthogonal `Q`, which is why an orthogonal reduction
+  is used here. Wilkinson-style ad-hoc exceptional
   shifts break cycles. Small subdiagonals are deflated when `|aₗ,ₗ₋₁| ≤ tol·(|aₗ₋₁,ₗ₋₁| +
   |aₗ,ₗ|)`.
 

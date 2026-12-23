@@ -99,6 +99,30 @@ auto whole_space(TestContext& t) -> void {
              "linearisable");
 }
 
+auto units(TestContext& t) -> void {
+    // x' = -x + 10^6 y, y' = 0 + x y: one critical direction, of eigenvalue 0.
+    const std::vector<TaylorTerm> steep{{0, {1, 0}, -1.0}, {0, {0, 1}, 1e6}, {1, {1, 1}, 1.0}};
+    const auto a = numeric_reduction(steep, 2);
+    t.expect(a && a->kept == 1 && std::abs(a->eigenvalues.at(1) + 1.0) < 1e-9, "a large coupling");
+    // x' = -w y + x^2 + 5 x y, y' = w x + y^2 with y in units of 10^6 and time in units of 10^9.
+    const auto hopf = [](double length, double time) {
+        const std::vector<TaylorTerm> f{{0, {0, 1}, -2.0 * length * time}, {0, {2, 0}, time},
+                                        {0, {1, 1}, 5.0 * length * time}, {1, {1, 0}, 2.0 * time / length},
+                                        {1, {0, 2}, length * time}};
+        return numeric_reduction(f, 2).and_then([](const NumericReduction& r) { return hopf_coefficients(r); });
+    };
+    const auto plain = hopf(1.0, 1.0);
+    for (const auto& [length, time] : {std::pair{1e6, 1.0}, std::pair{1.0, 1e-9}, std::pair{1e-6, 1e-9}, std::pair{1e5, 1e8}}) {
+        const auto other = hopf(length, time);
+        t.expect(plain && other && std::abs(std::arg(other->front()) - std::arg(plain->front())) < 1e-9,
+                 std::format("a focus in units {} and {}", length, time));
+    }
+    // A slow stable node has no critical direction.
+    t.expect(numeric_reduction(std::vector<TaylorTerm>{{0, {1, 0}, -1e-7}, {1, {0, 1}, -2e-7}}, 2) ==
+                 std::unexpected(MathError::domain_error),
+             "a slow node");
+}
+
 auto errors(TestContext& t) -> void {
     const std::vector<std::string> xy{"x", "y"};
     const auto fails = [&](std::vector<MvPoly> f, MathError e, ReductionOptions o = {}) {
@@ -121,6 +145,7 @@ auto main() -> int {
         .test("centre manifolds", centre_manifolds)
         .test("oscillators", normal_forms_of_oscillators)
         .test("whole space", whole_space)
+        .test("units", units)
         .test("errors", errors)
         .run();
 }

@@ -130,6 +130,8 @@ auto eliminate(std::span<const Sample> samples, double term_sizes) -> Candidate 
         const auto later = std::views::zip(row, row | std::views::drop(1), samples | std::views::drop(order));
         std::vector<Quotient> next;
         for (const auto& [a, b, s] : later) {
+            // The counts double, so the gap is 1/count of `a` times a number that depends on the order only. That
+            // number cancels in the quotient of the result; its sign cannot matter.
             const double gap = 1.0 / s.count - a.inverse;
             next.push_back({a.inverse, (b.numerator - a.numerator) / gap, (b.denominator - a.denominator) / gap,
                             (b.size + a.size) / std::abs(gap)});

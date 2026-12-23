@@ -647,27 +647,123 @@ auto general_eigen(const DenseMatrix& a) -> Result<EigenSpectrum> {
 
 namespace {
 
-// x^* y / (nx ny), where nx and ny are the norms.
-auto cosine_of(std::span<const ComplexDouble> x, double nx, std::span<const ComplexDouble> y, double ny)
-    -> ComplexDouble {
-    if (nx > 1e-140 && ny > 1e-140) {
-        return dot(x, y) / nx / ny;
+auto conjugate(double x) -> double { return x; }
+auto conjugate(ComplexDouble x) -> ComplexDouble { return std::conj(x); }
+
+// The 2-norm, scaled so that neither tiny nor huge entries are lost.
+auto length(std::span<const ComplexDouble> x) -> double { return norm2(x); }
+auto length(std::span<const double> x) -> double {
+    double big = 0.0;
+    for (const double z : x) {
+        big = std::max(big, std::abs(z));
     }
-    ComplexDouble sum{};  // the products alone could underflow
-    for (const auto [a, b] : std::views::zip(x, y)) {
-        sum += std::conj(a / nx) * (b / ny);
+    if (big == 0.0 || !std::isfinite(big)) {
+        return big;
+    }
+    double sum = 0.0;
+    for (const double z : x) {
+        sum += (z / big) * (z / big);
+    }
+    return big * std::sqrt(sum);
+}
+
+// x^* y / (nx ny), where nx and ny are the norms.
+template <class T>
+auto cosine_of(std::span<const T> x, double nx, std::span<const T> y, double ny) -> T {
+    T sum{};
+    if (nx > 1e-140 && ny > 1e-140) {
+        for (const auto [a, b] : std::views::zip(x, y)) {
+            sum += conjugate(a) * b;
+        }
+        return sum / nx / ny;
+    }
+    for (const auto [a, b] : std::views::zip(x, y)) {  // the products alone could underflow
+        sum += conjugate(a / nx) * (b / ny);
     }
     return sum;
 }
 
+// The rotation that makes two columns orthogonal, from their norms and cosine: ratios only, so
+// that columns of very different or very small norms lose nothing.
+template <class T>
+struct ColumnRotation {
+    double c;
+    T s;
+    ColumnRotation(double np, T cosine, double nq) {
+        const double size = std::abs(cosine);
+        const double tau = (nq / np - np / nq) / (2.0 * size);
+        const double t = std::copysign(1.0, tau) / (std::abs(tau) + std::hypot(1.0, tau));
+        c = 1.0 / std::hypot(1.0, t);
+        s = t * c * (cosine / size);
+    }
+    auto apply(std::vector<T>& p, std::vector<T>& q) const -> void {
+        for (auto&& [x, y] : std::views::zip(p, q)) {
+            const T a = x;
+            x = c * a - conjugate(s) * y;
+            y = s * a + c * y;
+        }
+    }
+};
+
+// Rotates the columns w until they are orthogonal, gathering the rotations in v, and leaves their
+// norms in `sizes`. Every pair is judged against its own two columns only: a bound that depends on
+// the rest of the matrix would leave its small singular values wrong. False when max_sweeps sweeps
+// all found a rotation to apply.
+template <class T>
+auto orthogonalise(std::vector<std::vector<T>>& w, std::vector<std::vector<T>>& v,
+                   std::vector<double>& sizes, JacobiLimits limits) -> bool {
+    constexpr double floor = 1e-290;
+    const double orthogonal = std::max(limits.tolerance, 4.0 * kEps);
+    const std::size_t n = w.size();
+    sizes.clear();
+    for (const auto& c : w) {
+        sizes.push_back(length(std::span<const T>{c}));
+    }
+    for (std::size_t sweep = 0; sweep < limits.max_sweeps; ++sweep) {
+        bool rotated = false;
+        for (std::size_t p = 0; p < n; ++p) {
+            for (std::size_t q = p + 1; q < n; ++q) {
+                const double np = sizes[p];
+                const double nq = sizes[q];
+                if (np <= floor || nq <= floor) {
+                    continue;
+                }
+                const T cosine = cosine_of<T>(w[p], np, w[q], nq);
+                if (std::abs(cosine) <= orthogonal) {
+                    continue;
+                }
+                rotated = true;
+                const ColumnRotation<T> rotation(np, cosine, nq);
+                rotation.apply(w[p], w[q]);
+                rotation.apply(v[p], v[q]);
+                sizes[p] = length(std::span<const T>{w[p]});
+                sizes[q] = length(std::span<const T>{w[q]});
+            }
+        }
+        if (!rotated) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The columns in order of falling norm.
+auto by_size(std::span<const double> sizes) -> std::vector<std::size_t> {
+    std::vector<std::size_t> order(sizes.size());
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    std::ranges::stable_sort(order, std::greater{}, [&](std::size_t i) { return sizes[i]; });
+    return order;
+}
+
 }  // namespace
 
-auto jacobi_svd(const DenseMatrix& a) -> Result<Svd> {
-    if (a.rows() == 0 || a.cols() == 0 || !finite(a) || std::min(a.rows(), a.cols()) > kMaxDenseSize) {
+auto jacobi_svd(const DenseMatrix& a, JacobiLimits limits) -> Result<Svd> {
+    if (a.rows() == 0 || a.cols() == 0 || !finite(a) || std::min(a.rows(), a.cols()) > kMaxDenseSize ||
+        !(limits.tolerance >= 0.0)) {
         return make_error<Svd>(MathError::domain_error);
     }
     if (a.rows() < a.cols()) {
-        auto f = jacobi_svd(adjoint(a));
+        auto f = jacobi_svd(adjoint(a), limits);
         if (f) {
             std::swap(f->u, f->v);
         }
@@ -693,44 +789,11 @@ auto jacobi_svd(const DenseMatrix& a) -> Result<Svd> {
             z = {std::scalbn(z.real(), -exponent), std::scalbn(z.imag(), -exponent)};
         }
     }
-    constexpr double floor = 1e-290;
-    std::size_t sweep = 0;
-    for (bool rotated = true; rotated; ++sweep) {
-        if (sweep == 80) {
-            return make_error<Svd>(MathError::not_converged);
-        }
-        rotated = false;
-        for (std::size_t p = 0; p < n; ++p) {
-            for (std::size_t q = p + 1; q < n; ++q) {
-                const double np = norm2(w[p]);
-                const double nq = norm2(w[q]);
-                if (np <= floor || nq <= floor) {
-                    continue;
-                }
-                // The test is relative to these two columns only: a bound that depends on the rest
-                // of the matrix would leave its small singular values wrong.
-                const ComplexDouble cosine = cosine_of(w[p], np, w[q], nq);
-                if (std::abs(cosine) <= 4.0 * kEps) {
-                    continue;
-                }
-                rotated = true;
-                const Jacobi rotation = Jacobi::of_columns(np, cosine, nq);
-                for (auto&& [x, y] : std::views::zip(w[p], w[q])) {
-                    rotation.apply(x, y);
-                }
-                for (auto&& [x, y] : std::views::zip(v[p], v[q])) {
-                    rotation.apply(x, y);
-                }
-            }
-        }
-    }
     std::vector<double> sizes;
-    for (const auto& c : w) {
-        sizes.push_back(norm2(c));
+    if (!orthogonalise(w, v, sizes, limits)) {
+        return make_error<Svd>(MathError::not_converged);
     }
-    std::vector<std::size_t> order(n);
-    std::iota(order.begin(), order.end(), std::size_t{0});
-    std::ranges::stable_sort(order, std::greater{}, [&](std::size_t i) { return sizes[i]; });
+    const auto order = by_size(sizes);
     Svd out{.u = DenseMatrix(m, n), .values = {}, .v = DenseMatrix(n, n)};
     for (std::size_t j = 0; j < n; ++j) {
         const std::size_t from = order[j];
@@ -742,6 +805,73 @@ auto jacobi_svd(const DenseMatrix& a) -> Result<Svd> {
             out.v(i, j) = v[from][i];
         }
     }
+    return out;
+}
+
+auto real_jacobi_svd(std::size_t rows, std::size_t cols, std::span<const double> a, JacobiLimits limits)
+    -> Result<RealSvd> {
+    if (rows == 0 || cols == 0 || a.size() / rows != cols || a.size() % rows != 0 ||
+        !std::ranges::all_of(a, [](double x) { return std::isfinite(x); }) || !(limits.tolerance >= 0.0)) {
+        return make_error<RealSvd>(MathError::domain_error);
+    }
+    // The columns of A, or of its transpose when that has fewer.
+    const bool transposed = rows < cols;
+    const std::size_t m = transposed ? cols : rows;
+    const std::size_t n = transposed ? rows : cols;
+    double big = 0.0;
+    for (const double x : a) {
+        big = std::max(big, std::abs(x));
+    }
+    int exponent = 0;
+    static_cast<void>(std::frexp(big, &exponent));  // a zero matrix leaves 0
+    std::vector<std::vector<double>> w(n, std::vector<double>(m));
+    std::vector<std::vector<double>> v(n, std::vector<double>(n));
+    auto entry = a.begin();
+    for (std::size_t i = 0; i < rows; ++i) {
+        for (std::size_t j = 0; j < cols; ++j, ++entry) {
+            (transposed ? w[i][j] : w[j][i]) = std::ldexp(*entry, -exponent);
+        }
+    }
+    for (std::size_t j = 0; j < n; ++j) {
+        v[j][j] = 1.0;
+    }
+    std::vector<double> sizes;
+    if (!orthogonalise(w, v, sizes, limits)) {
+        return make_error<RealSvd>(MathError::not_converged);
+    }
+    const auto order = by_size(sizes);
+    std::vector<std::vector<double>> left;
+    std::vector<std::vector<double>> right;
+    RealSvd out;
+    for (const std::size_t from : order) {
+        const double value = std::ldexp(sizes[from], exponent);
+        if (!std::isfinite(value)) {
+            return make_error<RealSvd>(MathError::overflow);
+        }
+        out.values.push_back(value);
+        if (sizes[from] > 0.0) {
+            for (double& z : w[from]) {
+                z /= sizes[from];
+            }
+        }
+        left.push_back(std::move(w[from]));
+        right.push_back(std::move(v[from]));
+    }
+    if (transposed) {
+        std::swap(left, right);
+    }
+    const auto rows_of = [n](const std::vector<std::vector<double>>& columns, std::size_t height) {
+        std::vector<double> flat;
+        flat.reserve(height * n);
+        for (std::size_t i = 0; i < height; ++i) {
+            for (const auto& c : columns) {
+                flat.push_back(c[i]);
+            }
+        }
+        return flat;
+    };
+    out.u = rows_of(left, rows);
+    out.v = rows_of(right, cols);
     return out;
 }
 

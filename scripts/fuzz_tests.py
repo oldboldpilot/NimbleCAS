@@ -64,7 +64,11 @@ def exported_regions(text):
 def exports(path):
     """({function name: [signature]}, {class: {public member function}})."""
     functions, classes = {}, {}
-    for region in exported_regions(strip(path.read_text("utf-8"))):
+    # A braced default or initializer would end the declaration for the scan below.
+    text = strip(path.read_text("utf-8"))
+    while (plain := re.sub(r"=\s*[\w:<>, ]*\{[^{}]*\}", "= 0", text)) != text:
+        text = plain
+    for region in exported_regions(text):
         depth, start, owner, public = 0, 0, None, True
         for i, char in enumerate(region):
             if char not in "{};":
@@ -124,7 +128,14 @@ def missing(module, path):
     target = fuzz_file(module)
     text = target.read_text("utf-8") if target.exists() else ""
     named = set(re.findall(r'\.(?:function|excluded)(?:<[^"]*>)?\(\s*"(\w+)', text))
-    absent = [name for name in functions if name not in named]
+    # A law named after a function, `f` or `f_what`, counts when the file calls the function.
+    laws = re.findall(r'\.law(?:<[^"]*>)?\(\s*"(\w+)', text)
+    absent = [
+        name
+        for name in functions
+        if name not in named
+        and not (any(f"{law}_".startswith(f"{name}_") for law in laws) and re.search(rf"\b{name}\(", text))
+    ]
     return absent + [
         f"{owner}::{member}"
         for owner, members in sorted(classes.items())

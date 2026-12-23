@@ -25,8 +25,10 @@ export namespace nimblecas::astro {
 [[nodiscard]] auto libration_points(double mu) -> Result<std::array<Vec3, 5>>;
 // 2 Omega = x^2 + y^2 + 2 (1 - mu) / r1 + 2 mu / r2 + mu (1 - mu)
 [[nodiscard]] auto jacobi_constant(const State& state, double mu) -> Result<double>;
-[[nodiscard]] auto cr3bp_propagate(const State& state, double t, double mu) -> Result<State>;
-[[nodiscard]] auto cr3bp_transition(const State& state, double t, double mu) -> Result<Propagation>;
+// not_converged after max_steps steps: a motion that grazes a primary takes very many.
+[[nodiscard]] auto cr3bp_propagate(const State& state, double t, double mu, std::size_t max_steps = 20'000) -> Result<State>;
+[[nodiscard]] auto cr3bp_transition(const State& state, double t, double mu, std::size_t max_steps = 20'000)
+    -> Result<Propagation>;
 
 struct Segment {
     std::array<double, 2> from{};

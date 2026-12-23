@@ -70,6 +70,7 @@ them with column 69 removed.
 | `domain_error` | bad input, a wrong checksum, a point inside half the reference radius |
 | `overflow` | a result is not finite |
 | `not_converged` | the integration ran out of steps, or the periapsis altitude had not reached re-entry by `max_time` |
+| `inexact` | `cowell`, `gauss_variation`: a passage so close to the centre that the steps lost the energy; use [`propagate_ks`](regularisation.md) |
 | `undefined_value` | SGP4 has no state at that time (decay, eccentricity out of range) |
 | any other | an error returned by the caller's acceleration, which stops the integration |
 

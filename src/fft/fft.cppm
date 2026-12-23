@@ -52,6 +52,9 @@ import nimblecas.core;
 
 export namespace nimblecas {
 
+// All four refuse a NaN or infinite sample (domain_error) and report a result that leaves the
+// range of a double as overflow.
+
 // Forward discrete Fourier transform, X_k = sum_{j=0}^{n-1} x_j exp(-2*pi*i*k*j/n).
 // Power-of-two n uses iterative radix-2 Cooley-Tukey; any other n uses Bluestein's
 // chirp-z algorithm (so EVERY length works). Empty input yields an empty vector.
@@ -208,6 +211,19 @@ auto fft_radix2_inplace(std::vector<std::complex<double>>& a, bool invert) -> vo
     return out;
 }
 
+[[nodiscard]] auto finite(double v) -> bool { return std::isfinite(v); }
+[[nodiscard]] auto finite_value(const std::complex<double>& z) -> bool {
+    return std::isfinite(z.real()) && std::isfinite(z.imag());
+}
+
+[[nodiscard]] auto checked(std::vector<std::complex<double>> v)
+    -> Result<std::vector<std::complex<double>>> {
+    if (!std::ranges::all_of(v, finite_value)) {
+        return make_error<std::vector<std::complex<double>>>(MathError::overflow);
+    }
+    return v;
+}
+
 }  // namespace
 
 auto fft(std::span<const std::complex<double>> x)
@@ -216,12 +232,15 @@ auto fft(std::span<const std::complex<double>> x)
     if (n == 0) {
         return std::vector<std::complex<double>>{};
     }
+    if (!std::ranges::all_of(x, finite_value)) {
+        return make_error<std::vector<std::complex<double>>>(MathError::domain_error);
+    }
     if (is_power_of_two(n)) {
         std::vector<std::complex<double>> a(x.begin(), x.end());
         fft_radix2_inplace(a, false);
-        return a;
+        return checked(std::move(a));
     }
-    return dft_bluestein(x);
+    return dft_bluestein(x).and_then(checked);
 }
 
 auto ifft(std::span<const std::complex<double>> spectrum)
@@ -276,6 +295,9 @@ auto convolve(std::span<const double> a, std::span<const double> b)
     // padding to >= la + lb - 1 makes the cyclic FFT convolution equal the LINEAR one.
     std::vector<std::complex<double>> fa(m, std::complex<double>{0.0, 0.0});
     std::vector<std::complex<double>> fb(m, std::complex<double>{0.0, 0.0});
+    if (!std::ranges::all_of(a, finite) || !std::ranges::all_of(b, finite)) {
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
     for (std::size_t i = 0; i < la; ++i) {
         fa[i] = std::complex<double>{a[i], 0.0};
     }
@@ -286,6 +308,9 @@ auto convolve(std::span<const double> a, std::span<const double> b)
     std::vector<double> out(out_len);
     for (std::size_t i = 0; i < out_len; ++i) {
         out[i] = conv[i].real();  // inputs are real, so the result is real up to rounding
+    }
+    if (!std::ranges::all_of(out, finite)) {
+        return make_error<std::vector<double>>(MathError::overflow);
     }
     return out;
 }
