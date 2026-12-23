@@ -513,7 +513,8 @@ using Series = std::map<std::string, std::int64_t>;
     for (const auto& [u, x] : a) {
         for (const auto& [v, y] : b) {
             if (u.size() + v.size() <= degree) {
-                out[u + v] += x * y * choose(u.size() + v.size(), u.size());
+                const std::string word = u + v;
+                out[word] += x * y * choose(word.size(), u.size());
             }
         }
     }
