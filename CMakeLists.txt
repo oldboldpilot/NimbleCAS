@@ -1025,6 +1025,17 @@ target_sources(nimblecas_astro_time PRIVATE
   src/astro_time/ephemeris.cpp)
 target_link_libraries(nimblecas_astro_time PUBLIC nimblecas_astrodynamics nimblecas_core std_module)
 
+# ---- nimblecas.orbit_perturbations : perturbing forces, element rates, lifetime and SGP4 ----
+add_library(nimblecas_orbit_perturbations ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_orbit_perturbations PUBLIC
+  FILE_SET CXX_MODULES FILES src/orbit_perturbations/orbit_perturbations.cppm)
+target_sources(nimblecas_orbit_perturbations PRIVATE
+  src/orbit_perturbations/forces.cpp
+  src/orbit_perturbations/propagation.cpp
+  src/orbit_perturbations/sgp4.cpp)
+target_link_libraries(nimblecas_orbit_perturbations
+  PUBLIC nimblecas_astrodynamics nimblecas_odesolve nimblecas_core std_module)
+
 # ---- nimblecas.celestial : symbolic celestial mechanics / astrodynamics (composes the engine) ----
 add_library(nimblecas_celestial ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_celestial PUBLIC
@@ -2622,6 +2633,7 @@ nimblecas_add_fuzz(quadrature)
 nimblecas_add_fuzz(odesolve)
 nimblecas_add_fuzz(astrodynamics)
 nimblecas_add_fuzz(astro_time)
+nimblecas_add_fuzz(orbit_perturbations)
 nimblecas_add_fuzz(stationary)
 nimblecas_add_fuzz(library nimblecas_fuzz_exact)
 nimblecas_add_fuzz(catalog)
@@ -2811,6 +2823,12 @@ add_executable(astro_time_tests tests/astro_time_tests.cpp)
 target_link_libraries(astro_time_tests
   PRIVATE nimblecas_astro_time nimblecas_core nimblecas_testing std_module)
 add_test(NAME astro_time_tests COMMAND astro_time_tests)
+
+add_executable(orbit_perturbations_tests tests/orbit_perturbations_tests.cpp)
+target_link_libraries(orbit_perturbations_tests
+  PRIVATE nimblecas_orbit_perturbations nimblecas_core nimblecas_testing std_module)
+add_test(NAME orbit_perturbations_tests COMMAND orbit_perturbations_tests)
+
 add_executable(celestial_tests tests/celestial_tests.cpp)
 target_link_libraries(celestial_tests
   PRIVATE nimblecas_celestial nimblecas_latex nimblecas_mechanics nimblecas_testing std_module)

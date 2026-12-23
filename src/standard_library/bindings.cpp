@@ -79,6 +79,7 @@ auto bind_numbertheory(Library& library) -> void;
 auto bind_numeigen(Library& library) -> void;
 auto bind_numeric(Library& library) -> void;
 auto bind_odesolve(Library& library) -> void;
+auto bind_orbit_perturbations(Library& library) -> void;
 auto bind_orthopoly(Library& library) -> void;
 auto bind_pde(Library& library) -> void;
 auto bind_pdeham(Library& library) -> void;
@@ -201,6 +202,7 @@ auto bind_all(Library& library) -> void {
     bind_numeigen(library);
     bind_numeric(library);
     bind_odesolve(library);
+    bind_orbit_perturbations(library);
     bind_orthopoly(library);
     bind_pde(library);
     bind_pdeham(library);

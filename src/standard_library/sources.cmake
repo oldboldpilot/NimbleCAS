@@ -72,6 +72,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_numeigen.cpp
   src/standard_library/bind_numeric.cpp
   src/standard_library/bind_odesolve.cpp
+  src/standard_library/bind_orbit_perturbations.cpp
   src/standard_library/bind_orthopoly.cpp
   src/standard_library/bind_pde.cpp
   src/standard_library/bind_pdeham.cpp
@@ -200,6 +201,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_numeigen
   nimblecas_numeric
   nimblecas_odesolve
+  nimblecas_orbit_perturbations
   nimblecas_orthopoly
   nimblecas_pde
   nimblecas_pdeham
