@@ -193,6 +193,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_smc.cpp
   src/standard_library/bind_solve.cpp
   src/standard_library/bind_sorting.cpp
+  src/standard_library/bind_space_geometry.cpp
   src/standard_library/bind_special.cpp
   src/standard_library/bind_spectra.cpp
   src/standard_library/bind_spectral.cpp
@@ -431,6 +432,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_smc
   nimblecas_solve
   nimblecas_sorting
+  nimblecas_space_geometry
   nimblecas_special
   nimblecas_spectra
   nimblecas_spectral

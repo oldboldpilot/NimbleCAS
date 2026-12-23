@@ -27,7 +27,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | Special functions | 149 | 24 | 52 | 18 | 243 |
 | Discrete mathematics | 54 | 0 | 29 | 34 | 117 |
 | Graphs | 80 | 3 | 51 | 56 | 190 |
-| Geometry | 37 | 50 | 109 | 37 | 233 |
+| Geometry | 47 | 46 | 103 | 37 | 233 |
 | Probability and statistics | 126 | 16 | 145 | 42 | 329 |
 | Signal processing | 24 | 5 | 5 | 19 | 53 |
 | Control | 42 | 7 | 11 | 11 | 71 |
@@ -35,7 +35,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | Finance | 10 | 0 | 4 | 8 | 22 |
 | Units | 6 | 2 | 10 | 8 | 26 |
 | Visualization | 36 | 1 | 54 | 50 | 141 |
-| **All** | **996** | **253** | **706** | **501** | **2456** |
+| **All** | **1006** | **249** | **700** | **501** | **2456** |
 
 ## Numerical analysis
 
@@ -616,6 +616,8 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | AngleBisector, PerpendicularBisector, PlanarAngle, CircleThrough | [plane_geometry](plane_geometry.md): `bisector_at`, `angle_bisectors`, `perpendicular_bisector`, `angle_at`, `circle_through`, `on_one_circle` | Exact |
 | AASTriangle, ASATriangle, SASTriangle, SSSTriangle | [triangle_geometry](triangle_geometry.md): `triangle_from_two_angles`, `triangle_from_one_side`, `triangle_from_two_sides`, `triangle_from_sides`, `triangles_from_opposite_angle` | Exact |
 | PolygonAngle, Perimeter, ConvexPolygonQ, CanonicalizePolygon, WindingCount, CrossingCount | [polygon_geometry](polygon_geometry.md): `inner_angles`, `polygon_perimeter`, `is_convex_outline`, `tidy_outline`, `winding_counts` | Exact |
+| Midpoint, InfiniteLine, CollinearPoints, PositivelyOrientedPoints, NegativelyOrientedPoints, VectorAngle, Circumsphere | [plane_geometry](plane_geometry.md): `midpoint`, `line_through`, `on_one_line`, `turn_of`, `angle_at`, `circle_through`; [space_geometry](space_geometry.md): `space_point_between`, `space_line_through`, `on_one_space_line`, `six_volumes`, `cosine_between`, `sphere_through` | Exact, in the plane and in space |
+| CoplanarPoints, InfinitePlane, DihedralAngle | [space_geometry](space_geometry.md): `on_one_plane`, `plane_through`, `plane_across`, `dihedral_cosine` | Exact |
 
 | Partly | By | Missing |
 | :-- | :-- | :-- |
@@ -625,14 +627,14 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | AffineTransform, ReflectionTransform, ScalingTransform, ShearingTransform, TranslationTransform, TransformationFunction, TransformationMatrix, GeometricTransformation, Rotate, Scale, Translate, RescalingTransform | [graphics](graphics.md): `Affine` | Plane maps for figures |
 | ShortestCurveDistance | [diffgeom](diffgeom.md): `geodesic_equations` | The equations only |
 | SurfaceArea | [diffgeom](diffgeom.md): `area_element` | The integrand |
-| Midpoint, InfiniteLine, CollinearPoints, PositivelyOrientedPoints, NegativelyOrientedPoints, VectorAngle, Circumsphere | [plane_geometry](plane_geometry.md): `midpoint`, `line_through`, `on_one_line`, `turn_of`, `angle_at`, `circle_through` | Exact in the plane; not in space |
 | Triangle, TriangleCenter, TriangleConstruct, TriangleMeasurement | [triangle_geometry](triangle_geometry.md): `triangle_centre`, `triangle_circle`, `triangle_measures`, `pedal_triangle`, `euler_line` | In the plane; 17 centres; no function for a single altitude, median or cevian |
 | RegularPolygon, RegionCentroid, MomentOfInertia, RegionMoment, RegionBounds, BoundingRegion | [polygon_geometry](polygon_geometry.md): `regular_outline`, `polygon_centroid`, `second_moments`, `polygon_moment`, `plane_bounds`, `smallest_circle` | Exact for polygons and points of the plane; regular polygons of 3, 4, 6, 8, 12 and 24 corners |
+| Sphere, Tetrahedron, SolidAngle | [space_geometry](space_geometry.md): `SpaceSphere`, `sphere_meets_sphere`, `tetrahedron_measures`, `tetrahedron_insphere`, `solid_angle_at` | In space only; the solid angle of a corner with three edges |
 
 **Missing**
 
-- CoplanarPoints, InfinitePlane, HalfLine, HalfPlane, Parallelogram, DihedralAngle, SolidAngle, PolyhedronAngle, InnerPolygon, OuterPolygon, CrossingPolygon, WindingPolygon, RandomPolygon, LinearFractionalTransform (exact plane and space geometry, BL-020d)
-- Sphere, Cylinder, Cone, Cube, Cuboid, Dodecahedron, FilledTorus, Hexahedron, Icosahedron, Octahedron, Parallelepiped, Polyhedron, Prism, Pyramid, Simplex, Tetrahedron, Torus, Tube, UniformPolyhedron, InnerPolyhedron, OuterPolyhedron, AugmentedPolyhedron, BeveledPolyhedron, TruncatedPolyhedron, DualPolyhedron, ConvexPolyhedronQ, SimplePolyhedronQ, CanonicalizePolyhedron, PolyhedronDecomposition, RandomPolyhedron (solids, BL-020d)
+- HalfLine, HalfPlane, Parallelogram, PolyhedronAngle, InnerPolygon, OuterPolygon, CrossingPolygon, WindingPolygon, RandomPolygon, LinearFractionalTransform (exact plane and space geometry, BL-020d)
+- Cylinder, Cone, Cube, Cuboid, Dodecahedron, FilledTorus, Hexahedron, Icosahedron, Octahedron, Parallelepiped, Polyhedron, Prism, Pyramid, Simplex, Torus, Tube, UniformPolyhedron, InnerPolyhedron, OuterPolyhedron, AugmentedPolyhedron, BeveledPolyhedron, TruncatedPolyhedron, DualPolyhedron, ConvexPolyhedronQ, SimplePolyhedronQ, CanonicalizePolyhedron, PolyhedronDecomposition, RandomPolyhedron (solids, BL-020d)
 - CSGRegion, BooleanRegion, ParametricRegion, TransformedRegion, InverseTransformedRegion, RegionUnion, RegionIntersection, RegionDifference, RegionSymmetricDifference, RegionProduct, RegionResize, RegionBoundary, RegionConvert, RegionDilation, RegionErosion, RegionDisjoint, RegionWithin, RegionEqual, RegionCongruent, RegionSimilar, RegionDimension, RegionEmbeddingDimension, RegionNearest, RegionNearestFunction, RegionMemberFunction, RegionDistanceFunction, SignedRegionDistance, RegionFarthestDistance, RegionHausdorffDistance, RandomPoint, CanonicalizeRegion, ConstantRegionQ, BoundedRegionQ, ConvexRegionQ, SolidRegionQ, ShellRegion, SubdivisionRegion (regions as objects)
 - ArrayMesh, BoundaryDiscretizeRegion, BoundaryMesh, ConcaveHullMesh, ConnectedMeshComponents, DimensionalMeshComponents, FindMeshDefects, GradientFittedMesh, NearestMeshCells, ReconstructionMesh, Remesh, RepairMesh, SimplifyMesh, SmoothMesh (processing of meshes)
 - FindGeometricConjectures, GeometricAssertion, GeometricScene, GeometricStep, GeometricTest, GeometricSolveValues, RandomInstance (geometric theorem proving)
