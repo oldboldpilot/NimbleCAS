@@ -2221,7 +2221,7 @@ decay_network	auto decay_network(std::span<const double> amounts, std::span<cons
 decay_chain	auto decay_chain(std::span<const double> amounts, std::span<const double> rates, double t) -> Result<std::vector<double>>	The chain 1 -> 2 -> .. -> n -> out, with the given rates; a rate of 0 ends the chain.
 ShellLevel	struct ShellLevel	A level n l j: n counts from 1, and j = twice_j / 2.
 ShellLevel::name	auto name() const -> std::string	
-shell_levels	auto shell_levels() -> std::vector<ShellLevel>	The levels in the usual order of filling, 1s1/2 to 3d3/2 and 1j15/2. They hold 184 nucleons, and close at 2, 8, 20, 28, 50, 82, 126 and 184.
+shell_levels	auto shell_levels() -> std::vector<ShellLevel>	The levels in an order of filling, 1s1/2 to 3d3/2 and 1j15/2. Within a shell the order differs between nuclei; this one gives the measured spins of Pb-205, Pb-207 and Bi-209. The levels hold 184 nucleons, and close at 2, 8, 20, 28, 50, 82, 126 and 184.
 is_magic	auto is_magic(std::int64_t nucleons) -> bool	2, 8, 20, 28, 50, 82, 126, 184.
 SpinParity	struct SpinParity	
 shell_model_ground_state	auto shell_model_ground_state(std::int64_t z, std::int64_t n) -> Result<SpinParity>	The ground state in the extreme single-particle model: 0+ for even Z and N, that of the last nucleon for odd A. Known to fail for deformed nuclei and where levels cross. not_implemented for odd Z and odd N, where the model does not decide; domain_error for more than 184 of a kind.
