@@ -5320,6 +5320,19 @@ target_link_libraries(graph_polynomials_tests
   PRIVATE nimblecas_graph_polynomials nimblecas_graph nimblecas_bigint nimblecas_core nimblecas_testing std_module)
 add_test(NAME graph_polynomials_tests COMMAND graph_polynomials_tests)
 nimblecas_add_fuzz(graph_polynomials nimblecas_fuzz_graphs nimblecas_planar_graphs nimblecas_matroids nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint)
+# ---- nimblecas.graph_spectra : eigenvalues, characteristic polynomials, resistances, regularity ----
+add_library(nimblecas_graph_spectra ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph_spectra PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph_spectra/graph_spectra.cppm)
+target_sources(nimblecas_graph_spectra PRIVATE src/graph_spectra/graph_spectra.cpp)
+target_link_libraries(nimblecas_graph_spectra
+  PUBLIC nimblecas_bigint nimblecas_bigrational nimblecas_graph_operations nimblecas_graph nimblecas_core std_module
+  PRIVATE nimblecas_bigeigen nimblecas_bigmatrix nimblecas_statbase)
+add_executable(graph_spectra_tests tests/graph_spectra_tests.cpp)
+target_link_libraries(graph_spectra_tests
+  PRIVATE nimblecas_graph_spectra nimblecas_named_graphs nimblecas_graph_operations nimblecas_graph nimblecas_bigint nimblecas_bigrational nimblecas_core nimblecas_testing std_module)
+add_test(NAME graph_spectra_tests COMMAND graph_spectra_tests)
+nimblecas_add_fuzz(graph_spectra nimblecas_fuzz_graphs nimblecas_graph_operations nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint nimblecas_bigrational)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
