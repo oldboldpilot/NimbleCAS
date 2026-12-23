@@ -163,6 +163,15 @@ auto polynomial_eigen(std::span<const DenseMatrix> coefficients) -> Result<Polyn
                 best_pair.residual = error;
             }
         }
+        // Rounding leaves about 1e-16 of an eigenvalue 0, whose error is not small beside the terms
+        // z^i Ai when they vanish with z. Then 0 itself is the better answer.
+        if (std::abs(value) <= 1e-12 * gamma && !best_pair.vector.empty()) {
+            const double at_zero = backward_error(coefficients, 0.0, best_pair.vector);
+            if (at_zero < best_pair.residual) {
+                best_pair.value = 0.0;
+                best_pair.residual = at_zero;
+            }
+        }
         if (!(best_pair.residual <= 1e-8)) {
             return make_error<Out>(MathError::not_converged);
         }

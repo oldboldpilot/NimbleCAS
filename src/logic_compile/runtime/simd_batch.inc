@@ -36,7 +36,7 @@ struct nc_lane {
 };
 
 // Two's complement addition overflows exactly when the operands share a sign that the sum does not have.
-struct nc_add {
+struct nc_op_add {
     [[nodiscard]] static auto lane(std::int64_t a, std::int64_t b) noexcept -> nc_lane {
         std::int64_t out = 0;
         const bool overflow = __builtin_add_overflow(a, b, &out);
@@ -57,7 +57,7 @@ struct nc_add {
 };
 
 // A difference overflows exactly when the operands differ in sign and the difference has not the sign of a.
-struct nc_sub {
+struct nc_op_sub {
     [[nodiscard]] static auto lane(std::int64_t a, std::int64_t b) noexcept -> nc_lane {
         std::int64_t out = 0;
         const bool overflow = __builtin_sub_overflow(a, b, &out);
@@ -77,7 +77,7 @@ struct nc_sub {
     }
 };
 
-struct nc_mul {
+struct nc_op_mul {
     [[nodiscard]] static auto lane(std::int64_t a, std::int64_t b) noexcept -> nc_lane {
         std::int64_t out = 0;
         const bool overflow = __builtin_mul_overflow(a, b, &out);
@@ -110,7 +110,7 @@ struct nc_mul {
 };
 
 // Truncating division. It fails for a zero divisor and for INT64_MIN / -1.
-struct nc_quot {
+struct nc_op_quot {
     [[nodiscard]] static auto lane(std::int64_t a, std::int64_t b) noexcept -> nc_lane {
         if (b == 0 || (a == std::numeric_limits<std::int64_t>::min() && b == -1)) {
             return {0, false};
@@ -132,7 +132,7 @@ struct nc_quot {
 };
 
 template <typename Relation>
-struct nc_cmp {
+struct nc_op_cmp {
     [[nodiscard]] static auto lane(std::int64_t a, std::int64_t b) noexcept -> unsigned char {
         return Relation{}(a, b) ? 1 : 0;
     }
@@ -301,26 +301,26 @@ template <typename Op, typename... Spans>
 // On a path of the caller's choice. A path that this machine cannot run is refused (false), never replaced
 // by a narrower one, so that a test of a path or a measurement is one of that path.
 [[nodiscard]] inline auto nc_add_batch_with(nc_isa isa, nc_in a, nc_in b, nc_out out, nc_flags ok) noexcept -> bool {
-    return nc_dispatch<nc_add>(isa, a, b, out, ok);
+    return nc_dispatch<nc_op_add>(isa, a, b, out, ok);
 }
 [[nodiscard]] inline auto nc_sub_batch_with(nc_isa isa, nc_in a, nc_in b, nc_out out, nc_flags ok) noexcept -> bool {
-    return nc_dispatch<nc_sub>(isa, a, b, out, ok);
+    return nc_dispatch<nc_op_sub>(isa, a, b, out, ok);
 }
 [[nodiscard]] inline auto nc_mul_batch_with(nc_isa isa, nc_in a, nc_in b, nc_out out, nc_flags ok) noexcept -> bool {
-    return nc_dispatch<nc_mul>(isa, a, b, out, ok);
+    return nc_dispatch<nc_op_mul>(isa, a, b, out, ok);
 }
 [[nodiscard]] inline auto nc_quot_batch_with(nc_isa isa, nc_in a, nc_in b, nc_out out, nc_flags ok) noexcept -> bool {
-    return nc_dispatch<nc_quot>(isa, a, b, out, ok);
+    return nc_dispatch<nc_op_quot>(isa, a, b, out, ok);
 }
 // out[i] is 1 when the relation holds and 0 otherwise. A comparison cannot fail.
 [[nodiscard]] inline auto nc_cmp_lt_batch_with(nc_isa isa, nc_in a, nc_in b, nc_flags out) noexcept -> bool {
-    return nc_dispatch<nc_cmp<std::less<>>>(isa, a, b, out);
+    return nc_dispatch<nc_op_cmp<std::less<>>>(isa, a, b, out);
 }
 [[nodiscard]] inline auto nc_cmp_le_batch_with(nc_isa isa, nc_in a, nc_in b, nc_flags out) noexcept -> bool {
-    return nc_dispatch<nc_cmp<std::less_equal<>>>(isa, a, b, out);
+    return nc_dispatch<nc_op_cmp<std::less_equal<>>>(isa, a, b, out);
 }
 [[nodiscard]] inline auto nc_cmp_eq_batch_with(nc_isa isa, nc_in a, nc_in b, nc_flags out) noexcept -> bool {
-    return nc_dispatch<nc_cmp<std::equal_to<>>>(isa, a, b, out);
+    return nc_dispatch<nc_op_cmp<std::equal_to<>>>(isa, a, b, out);
 }
 
 // On the widest path of this machine.

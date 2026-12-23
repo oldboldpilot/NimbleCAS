@@ -322,6 +322,13 @@ auto polynomial_and_nonlinear(TestContext& t) -> void {
     c(0, 0) = -3.0;
     k(0, 0) = 2.0;
     k(1, 1) = 4.0;
+    // z^2 - 8 z = z (z - 8): the root 0 exactly, where the terms of the backward error vanish.
+    DenseMatrix minus_eight(1, 1);
+    minus_eight(0, 0) = -8.0;
+    const auto with_zero = quadratic_eigen(DenseMatrix::identity(1), minus_eight, DenseMatrix(1, 1));
+    t.expect(with_zero && with_zero->pairs.size() == 2 &&
+                 std::ranges::count(with_zero->pairs, ComplexDouble{}, &EigenPair::value) == 1,
+             "a root 0");
     const auto q = quadratic_eigen(DenseMatrix::identity(2), c, k);
     t.expect(q && q->pairs.size() == 4 && q->infinite == 0, "quadratic");
     if (q) {
