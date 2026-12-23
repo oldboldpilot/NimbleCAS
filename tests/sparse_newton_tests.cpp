@@ -118,6 +118,14 @@ auto refusals(TestContext& t) -> void {
         return {};
     };
     t.expect(!solve_sparse_newton(square, std::vector{0.7}, {{0}}, {}), "no zero");
+    // Where no step reduces |f| the search stops at once: a step taken all the same would go on for all iterations.
+    int calls = 0;
+    const auto counted = [&](In x, Out f) -> Done {
+        ++calls;
+        return square(x, f);
+    };
+    const auto stuck = solve_sparse_newton(counted, std::vector{1e-9}, {{0}}, {});
+    t.expect(error_of(stuck) == std::unexpected(MathError::not_converged) && calls < 50, std::format("stuck after {} calls", calls));
     t.expect(error_of(solve_sparse_newton(square, std::vector{kNan}, {{0}}, {})) == kBad, "NaN");
     t.expect(error_of(solve_sparse_newton(square, std::vector{1.0, 1.0}, {{0}}, {})) == kBad, "sizes");
     t.expect(error_of(solve_sparse_newton(square, std::vector{1.0}, {{0}}, {.tolerance = 0.0})) == kBad, "no tolerance");
