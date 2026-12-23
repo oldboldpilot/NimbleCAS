@@ -5631,7 +5631,7 @@ isotropic_over_qp	auto isotropic_over_qp(const std::vector<BigRational>& a, std:
 isotropic_over_r	auto isotropic_over_r(const std::vector<BigRational>& a) -> Result<bool>	
 isotropic_over_q	auto isotropic_over_q(const std::vector<BigRational>& a) -> Result<bool>	Hasse-Minkowski: isotropic over Q iff over R and over every Q_p, and only 2 and the primes dividing a numerator or denominator need a look. Those primes need a complete factorization: not_converged when it is not found.
 equivalent_over_qp	auto equivalent_over_qp(const std::vector<BigRational>& a, const std::vector<BigRational>& b, std::uint64_t p) -> Result<bool>	Equivalence over Q_p: same dimension, discriminant modulo squares and Hasse invariant.
-equivalent_over_q	auto equivalent_over_q(const std::vector<BigRational>& a, const std::vector<BigRational>& b) -> Result<bool>	Equivalence over Q: also the same signature, and the local conditions at the primes of both.)text",
+equivalent_over_q	auto equivalent_over_q(const std::vector<BigRational>& a, const std::vector<BigRational>& b) -> Result<bool>	Equivalence over Q: also the same signature, and the local conditions at the primes of both. overflow when the quotient of the discriminants has more than 2048 bits.)text",
 R"text(painleve	docs/reference/painleve.md	Painleve transcendents (DLMF 32).
 PainleveEquation	struct PainleveEquation	Equation 1 to 6. I has no parameter, II has alpha, IV has alpha and beta, and III, V and VI have all four. A parameter that the equation does not have must be 0.
 PainlevePoint	struct PainlevePoint	
