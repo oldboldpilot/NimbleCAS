@@ -42,7 +42,6 @@ jit
 kalman
 krylov
 laplace
-latex
 lie
 logic
 logic_compile

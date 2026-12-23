@@ -30,6 +30,23 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.latex")
+        .test("adjacent_numbers_and_keywords",
+              [](TestContext& t) {
+                  // LaTeX math mode ignores spaces, so "2 2^{x}" would read as 22^{x}.
+                  const auto two = nimblecas::Expr::integer(2);
+                  const auto x = nimblecas::Expr::symbol("x");
+                  t.expect(nimblecas::to_latex(nimblecas::Expr::product(
+                               {two, nimblecas::Expr::power(two, x)})) == "2 \\cdot 2^{x}",
+                           "cdot before a digit");
+                  const auto quarter = nimblecas::Expr::rational(1, 4).value();
+                  t.expect(nimblecas::to_latex(nimblecas::Expr::product({quarter, quarter})) ==
+                               "\\frac{1}{4 \\cdot 4}",
+                           "cdot in the denominator");
+                  t.expect(!nimblecas::to_cpp(nimblecas::Expr::symbol("double")), "a keyword");
+                  t.expect(nimblecas::to_cpp(nimblecas::Expr::sum({})) ==
+                               nimblecas::Result<std::string>{"0.0"},
+                           "the empty sum");
+              })
         .test("symbols_and_greek",
               [](TestContext& t) {
                   t.expect_eq(to_latex(Expr::symbol("x")), std::string("x"), "x verbatim");
