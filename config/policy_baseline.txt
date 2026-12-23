@@ -23,7 +23,7 @@ computed-subscript 5 src/cheigen/cheigen.cppm
 computed-subscript 10 src/cmatrix/cmatrix.cppm
 computed-subscript 1 src/combinatorics/combinatorics.cppm
 computed-subscript 22 src/compsense/compsense.cppm
-computed-subscript 25 src/control/control.cppm
+computed-subscript 19 src/control/control.cppm
 computed-subscript 2 src/csp/csp.cppm
 computed-subscript 4 src/csp_compile/csp_compile.cppm
 computed-subscript 1 src/csp_dist/csp_dist.cppm
@@ -168,7 +168,7 @@ error-by-hand 12 src/connecting_orbits/connecting_orbits.cpp
 error-by-hand 1 src/constants/constants.cppm
 error-by-hand 4 src/contfrac/contfrac.cpp
 error-by-hand 3 src/contour_integrals/contour_integrals.cpp
-error-by-hand 78 src/control/control.cppm
+error-by-hand 7 src/control/control.cppm
 error-by-hand 1 src/convex_gauge/convex_gauge.cpp
 error-by-hand 4 src/csp/csp.cppm
 error-by-hand 10 src/csp_compile/csp_compile.cppm
