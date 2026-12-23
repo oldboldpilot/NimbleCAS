@@ -39,12 +39,16 @@ Depends on [`core`](core.md).
 | Error | When |
 |---|---|
 | `domain_error` | A NaN limit, bad tolerances, a bad dimension, pole or Gauss parameter, or an integrand value that is not finite. |
-| `not_converged` | The tolerance was not met within the budget or within double precision. A divergent integral ends here, or as `domain_error` when its values overflow. |
+| `not_converged` | The tolerance was not met within the budget or within double precision. An integral that diverges like a power, `x^p` with `p <= -1`, ends here, or as `domain_error` when its values overflow. |
 
 ## Limits
 
 - The error is an estimate, not a bound. A peak that falls between all sample points is not seen.
   On an infinite range put a breakpoint at a peak that is far from the finite limit, or from 0.
+- Close to a strong singularity much of the integral lies nearer to the end than any double. For `x^p` on
+  [0, 1] that part is about `2^(-1022 (1 + p)) / (1 + p)`. The error includes it, so below `p = -0.96` the
+  default tolerance is refused. A larger tolerance gives an answer with a larger error.
+- A divergence slower than any power, such as `1 / (x log x)`, is not recognized at a tolerance near 1.
 - `1 / sqrt(1 - x)` on [0, 1] is refused by `integrate_endpoint_singular`: doubles near 1 are too far
   apart. Use `integrate_endpoint_distances`.
 - The cost of `integrate_box` grows quickly with the dimension. Above about 7 use
