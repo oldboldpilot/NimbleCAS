@@ -47,7 +47,8 @@ using ExpPolynomial = std::vector<ExpPolyTerm>;
     -> Result<ExpPolynomial>;
 
 // The monic operator of least degree among products of ((D-a)^2 + b^2)^k and (D-a)^k that sends
-// f to zero (1 for f = 0).
+// f to zero (1 for f = 0). not_implemented when its degree would pass 128 or the digits of a and
+// b times that degree would pass 400.
 [[nodiscard]] auto annihilator(const ExpPolynomial& f) -> Result<BigRationalPoly>;
 
 // A solution of P(D) y = f, by 1/P(D) with the exponential shift; resonance is included.

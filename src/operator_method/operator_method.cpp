@@ -641,6 +641,7 @@ auto apply_operator(const BigRationalPoly& p, const ExpPolynomial& y) -> Result<
 
 auto annihilator(const ExpPolynomial& f) -> Result<BigRationalPoly> {
     auto out = BigRationalPoly::constant(q(1));
+    std::size_t size = 0;  // digits of the constant coefficient, roughly
     for (const auto& [key, parts] : to_terms(f)) {
         const auto& [a, b] = key;
         const auto factor =
@@ -649,6 +650,10 @@ auto annihilator(const ExpPolynomial& f) -> Result<BigRationalPoly> {
                                                         a.multiply(q(-2)), q(1)});
         const auto times = std::max(parts.first.degree(), parts.second.degree()) + 1;
         if (out.degree() + times * factor.degree() > 4 * max_order) {
+            return make_error<BigRationalPoly>(MathError::not_implemented);
+        }
+        size += (digits(a) + digits(b)) * static_cast<std::size_t>(times * factor.degree());
+        if (size > max_growth) {
             return make_error<BigRationalPoly>(MathError::not_implemented);
         }
         for (std::int64_t i = 0; i < times; ++i) {
