@@ -52,6 +52,18 @@ Python extension (when the uv `.venv` is present), and runs the test suites via 
 It sources `scripts/build_common.sh`, which defines the authoritative `CANONICAL_FLAGS`
 (Code Policy Rule 50) and resolves the repo root via git.
 
+### What a change compiles again
+
+A change of an interface unit (`.cppm`) compiles every file again that imports the module, directly or
+through other modules. A change of an implementation unit (`.cpp`) compiles that file. So keep logic out of
+interfaces. `python scripts/rebuild_cost.py core simd` tells how many files a change of these modules
+reaches; with `--log build/.ninja_log` it adds up their seconds.
+
+A comment or a line break in an interface compiles that interface only: the compiler runs through
+`cmake/keep_bmi.py`, which keeps the module file when its meaning is unchanged. It needs Python 3.
+`-DNIMBLECAS_KEEP_BMI=OFF` turns it off. After such an edit, a compiler message that points into the
+interface can name a line that has moved.
+
 ### Sanitizer build
 
 ```bash

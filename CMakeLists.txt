@@ -19,6 +19,8 @@ endif()
 if(NIMBLECAS_SHARED_PLUGINS)
   set(NIMBLECAS_MODULE_LINK_TYPE SHARED)
   set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+  # A library that is linked again does not link its users again: they load the new one.
+  set(CMAKE_LINK_DEPENDS_NO_SHARED ON)
   set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
   if(APPLE)
     set(CMAKE_BUILD_RPATH "@loader_path")
@@ -27,6 +29,14 @@ if(NIMBLECAS_SHARED_PLUGINS)
   endif()
 else()
   set(NIMBLECAS_MODULE_LINK_TYPE STATIC)
+endif()
+
+# An interface unit that changes without meaning something else (a comment, a line break) keeps its
+# BMI, and what imports it is not compiled again; see cmake/keep_bmi.py.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+option(NIMBLECAS_KEEP_BMI "Keep the BMI of an interface that means the same" ON)
+if(NIMBLECAS_KEEP_BMI AND Python3_Interpreter_FOUND AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
+  set(CMAKE_CXX_COMPILER_LAUNCHER "${Python3_EXECUTABLE}" -S -E "${CMAKE_SOURCE_DIR}/cmake/keep_bmi.py")
 endif()
 
 # Emit compile_commands.json for clang-tidy / editor tooling (Code Policy Rule 34).
@@ -5950,8 +5960,9 @@ nimblecas_add_fuzz(blocks nimblecas_simulation nimblecas_linear_systems nimbleca
 nimblecas_add_fuzz(fields nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(multiphysics nimblecas_simulation nimblecas_symbolic)
 
-find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+  add_test(NAME keep_bmi_test
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/keep_bmi_test.py ${CMAKE_CXX_COMPILER})
   add_test(NAME fuzz_coverage
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/fuzz_tests.py check)
   add_test(NAME policy_check
