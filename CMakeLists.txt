@@ -944,7 +944,7 @@ target_sources(nimblecas_linear_systems PRIVATE
 target_link_libraries(nimblecas_linear_systems
   PUBLIC nimblecas_bigmatrix nimblecas_bigratpoly nimblecas_bigrational nimblecas_symbolic
          nimblecas_core std_module
-  PRIVATE nimblecas_numeigen nimblecas_simplify nimblecas_expand)
+  PRIVATE nimblecas_numeigen nimblecas_simplify nimblecas_expand nimblecas_eigensolve)
 
 # ---- nimblecas.control_design : Riccati equations, synthesis, PID, MPC, identification ----
 add_library(nimblecas_control_design ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -1677,7 +1677,7 @@ add_library(nimblecas_numeigen ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_numeigen PUBLIC
   FILE_SET CXX_MODULES FILES src/numeigen/numeigen.cppm)
 target_link_libraries(nimblecas_numeigen
-  PUBLIC nimblecas_ratpoly nimblecas_core std_module)
+  PUBLIC nimblecas_qrschur nimblecas_ratpoly nimblecas_core std_module)
 
 # ---- nimblecas.solve : exact closed-form roots (radicals ≤ quartic) + companion eigenvalues (§7.21) ----
 add_library(nimblecas_solve ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -1834,7 +1834,7 @@ add_library(nimblecas_qrschur ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_qrschur PUBLIC
   FILE_SET CXX_MODULES FILES src/qrschur/qrschur.cppm)
 target_link_libraries(nimblecas_qrschur
-  PUBLIC nimblecas_numeigen nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module)
+  PUBLIC nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module)
 
 # ---- nimblecas.cheigen : numeric eigenvalues of complex matrices (§7.2) ----
 add_library(nimblecas_cheigen ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -1906,7 +1906,8 @@ target_sources(nimblecas_svd PUBLIC
   FILE_SET CXX_MODULES FILES src/svd/svd.cppm)
 target_sources(nimblecas_svd PRIVATE src/svd/svd_norms.cpp)
 target_link_libraries(nimblecas_svd
-  PUBLIC nimblecas_eigen nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module)
+  PUBLIC nimblecas_eigensolve nimblecas_eigen nimblecas_matrix nimblecas_ratpoly nimblecas_core
+         std_module)
 
 # ---- nimblecas.taskdag : deterministic single-node task-DAG scheduler (NOT distributed) ----
 add_library(nimblecas_taskdag ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -3865,7 +3866,8 @@ target_sources(nimblecas_numeric_forms PUBLIC
   FILE_SET CXX_MODULES FILES src/numeric_forms/numeric_forms.cppm)
 target_sources(nimblecas_numeric_forms PRIVATE src/numeric_forms/numeric_forms.cpp)
 target_link_libraries(nimblecas_numeric_forms
-  PUBLIC nimblecas_matrix_functions nimblecas_core std_module)
+  PUBLIC nimblecas_matrix_functions nimblecas_core std_module
+  PRIVATE nimblecas_eigensolve)
 add_executable(numeric_forms_tests tests/numeric_forms_tests.cpp)
 target_link_libraries(numeric_forms_tests
   PRIVATE nimblecas_numeric_forms nimblecas_matrix_functions nimblecas_testing
