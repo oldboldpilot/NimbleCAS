@@ -116,7 +116,7 @@ struct AlgebraicJordan {
 inline constexpr std::int64_t kDefaultMaxSplittingFieldDegree = 12;
 
 // The work budget: every function here refuses a square matrix of order above kMaxJordanSize
-// with not_implemented, and the extension-field tiers refuse an order times field degree above
+// with not_implemented, and jordan_form_bignum also refuses an order times field degree above
 // kMaxFieldDimension.
 inline constexpr std::size_t kMaxJordanSize = 8;
 inline constexpr std::int64_t kMaxFieldDimension = 24;
@@ -612,9 +612,9 @@ template <typename S>
     return std::pair<Mat<S>, Mat<S>>{std::move(j), std::move(p)};
 }
 
-// Exact self-verification (Rule 32): confirm A*P == P*J entrywise and that P is invertible
-// (its kernel is trivial). Returns true only when BOTH hold, so a caller that gets false
-// must refuse to return a result rather than emit an unverified P.
+// Exact self-verification (Rule 32): confirm A*P == P*J entrywise and that P is invertible.
+// J is block-diagonal Jordan, as assemble builds it. Returns true only when BOTH hold, so a
+// caller that gets false must refuse to return a result rather than emit an unverified P.
 template <typename S>
 [[nodiscard]] auto verify(const Mat<S>& a, const Mat<S>& j, const Mat<S>& p, std::size_t n,
                           const S& zero, const S& one) -> Result<bool> {
@@ -637,11 +637,42 @@ template <typename S>
             }
         }
     }
-    auto ker = null_space(p, n, zero, one);
-    if (!ker) {
-        return make_error<bool>(ker.error());
+    // With A*P == P*J and J in Jordan form, P is invertible exactly when, for each eigenvalue,
+    // the first columns of its blocks (its eigenvectors) are linearly independent. That is far
+    // less work than eliminating all of P, and a simple eigenvalue needs no division at all
+    // beyond the one that normalises its vector.
+    std::vector<std::pair<S, RowSieve<S>>> eigenspaces;
+    for (std::size_t c = 0, above = 0; c < n; above = c++) {
+        if (c > 0 && !j[above][c].is_zero()) {
+            continue;  // inside a block
+        }
+        auto space = eigenspaces.begin();
+        for (; space != eigenspaces.end(); ++space) {
+            auto difference = space->first.subtract(j[c][c]);
+            if (!difference) {
+                return make_error<bool>(difference.error());
+            }
+            if (difference->is_zero()) {
+                break;
+            }
+        }
+        if (space == eigenspaces.end()) {
+            eigenspaces.emplace_back(j[c][c], RowSieve<S>{n, zero, one, {}, {}});
+            space = std::prev(eigenspaces.end());
+        }
+        Vec<S> column;
+        for (const Vec<S>& row : p) {
+            column.push_back(row[c]);
+        }
+        auto added = space->second.reduce_add(column);
+        if (!added) {
+            return make_error<bool>(added.error());
+        }
+        if (!added->first) {
+            return false;  // dependent eigenvectors: P is singular
+        }
     }
-    return ker->empty();  // trivial kernel <=> P invertible
+    return true;
 }
 
 // Compute the full set of eigenvalue groups (chains per eigenvalue) for the shifted

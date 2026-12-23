@@ -63,7 +63,7 @@ capacity** and the **same bit contents**.
 | Constructor | Signature | Behavior |
 | :--- | :--- | :--- |
 | default | `Bitset()` | A capacity-`0` bitset (no words). Present so `Bitset` is a well-behaved value type in containers (`std::vector<Bitset>`, `std::optional<Bitset>`); has no set bits. |
-| capacity | `explicit Bitset(std::size_t capacity)` | A bitset able to hold indices `[0, capacity)`, all bits initially clear. Allocates `ceil(capacity / 64)` words. Only the vector allocation can fail. |
+| capacity | `explicit Bitset(std::size_t capacity)` | A bitset able to hold indices `[0, capacity)`, all bits initially clear. Allocates `ceil(capacity / 64)` words. A capacity above `kMaxBitsetCapacity` (`std::size_t{1} << 30`, 128 MiB of words) is cut to it; `capacity()` reports the capacity actually built. Only the vector allocation can fail. |
 
 ### Capacity queries
 

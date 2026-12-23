@@ -170,6 +170,25 @@ auto exchange_is_locally_optimal(const Values& v, std::int64_t runs, std::uint64
     return fuzz::pass();
 }
 
+// Any real df: delta = 0 is Student's t in both tails, and T^2 is noncentral F.
+auto noncentral_t_with_real_df(double t, double df, double delta) -> fuzz::Verdict {
+    const auto central = noncentral_t_cdf(-std::abs(t), df, 0.0);
+    const auto student = student_t_two_sided(t, df);
+    if (!central || !student) {
+        return std::string{"no value"};
+    }
+    if (std::abs(*central - 0.5 * *student) > 1e-10 * *central) {
+        return std::format("{} against Student's {}", *central, 0.5 * *student);
+    }
+    const auto below = noncentral_t_cdf(-std::abs(t), df, delta);
+    const auto through = noncentral_t_cdf(std::abs(t), df, delta);
+    const auto f = noncentral_f_cdf(t * t, 1.0, df, delta * delta);
+    if (!below || !through || !f) {
+        return std::string{"no value"};
+    }
+    return fuzz::agree(*through - *below, *f, 1e-10, 1.0);
+}
+
 // -T is noncentral with the opposite parameter; T^2 is noncentral F; delta = 0 is Student.
 auto noncentral_identities(double t, std::int64_t df, double delta) -> fuzz::Verdict {
     const double v = static_cast<double>(df);
@@ -183,8 +202,7 @@ auto noncentral_identities(double t, std::int64_t df, double delta) -> fuzz::Ver
     if (!a || !b || !high || !low || !f || !central || !two) {
         return "refused";
     }
-    // The quadrature has a known defect of small order for one and two degrees of freedom.
-    const double tolerance = df < 3 ? 1e-7 : 1e-9;
+    const double tolerance = 1e-9;
     if (!near(*a + *b, 1.0, tolerance)) {
         return std::format("symmetry {}", *a + *b - 1.0);
     }
@@ -314,6 +332,8 @@ auto main() -> int {
         .law("latin_is_latin", latin_is_latin, fuzz::integers(1, 12), seeds)
         .law("exchange_is_locally_optimal", exchange_is_locally_optimal,
              fuzz::vectors_of(fuzz::reals(-2, 2), 6, 18), fuzz::integers(3, 7), seeds)
+        .law("noncentral_t_with_real_df", noncentral_t_with_real_df, fuzz::reals(-30, 30),
+             fuzz::magnitudes(0, 8), fuzz::reals(-12, 12))
         .law("noncentral_identities", noncentral_identities, fuzz::reals(-6, 6),
              fuzz::integers(1, 40), fuzz::reals(-4, 4))
         .law("sample_sizes_are_minimal", sample_sizes_are_minimal, fuzz::reals(0.2, 1.5),

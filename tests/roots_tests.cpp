@@ -42,6 +42,18 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.roots")
+        .test("a_sturm_chain_of_degree_45_is_quick",
+              [](TestContext& t) {
+                  // x^45 - x = x (x^44 - 1): the real roots are -1, 0 and 1.
+                  std::vector<nimblecas::Rational> c(46);
+                  c.at(1) = nimblecas::Rational::from_int(-1);
+                  c.at(45) = nimblecas::Rational::from_int(1);
+                  const auto p = nimblecas::BigRationalPoly::from_ratpoly(RationalPoly::from_coeffs(c));
+                  const auto intervals = nimblecas::isolate_real_roots(p);
+                  t.expect(intervals.has_value() && intervals->size() == 3, "three real roots");
+                  const auto exact = nimblecas::rational_roots(RationalPoly::from_coeffs(c));
+                  t.expect(exact.has_value() && exact->size() == 3, "three rational roots");
+              })
         .test("three_simple_roots",
               [](TestContext& t) {
                   // (x-1)(x-2)(x+3) = x^3 - 7x + 6

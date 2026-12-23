@@ -280,6 +280,38 @@ auto two_columns(const Values& v) -> RealMatrix {
     return m;
 }
 
+// A level added without rounding changes nothing, although it dwarfs the variation.
+auto levels_do_not_matter(const std::vector<std::int64_t>& eighths, std::int64_t exponent)
+    -> fuzz::Verdict {
+    const double level = std::ldexp(1.0, static_cast<int>(exponent));
+    Values y;
+    Values high;
+    for (const std::int64_t k : eighths) {
+        y.push_back(static_cast<double>(k) / 8.0);
+        high.push_back(y.back() + level);
+    }
+    const auto same = [](double a, double b) { return std::abs(a - b) <= 1e-12 * (1.0 + std::abs(b)); };
+    const auto r = ljung_box(y, 3);
+    const auto s = ljung_box(high, 3);
+    if (r && !(s && same(s->statistic, r->statistic))) {
+        return std::string{"Ljung-Box"};
+    }
+    const auto a = adf_test(y, 1, Deterministic::constant);
+    const auto b = adf_test(high, 1, Deterministic::constant);
+    if (a && !(b && same(b->statistic, a->statistic))) {
+        return std::string{"ADF"};
+    }
+    const auto k = kpss_test(y, Deterministic::trend, 2);
+    const auto l = kpss_test(high, Deterministic::trend, 2);
+    if (k && !(l && same(l->statistic, k->statistic))) {
+        return std::string{"KPSS"};
+    }
+    const std::vector<std::size_t> causing{1};
+    const auto f = granger_causality(two_columns(y), 1, 0, causing);
+    const auto g = granger_causality(two_columns(high), 1, 0, causing);
+    return holds(!f || (g && same(g->f, f->f)), "Granger");
+}
+
 auto var_residuals_are_orthogonal(const Values& v, std::int64_t lags) -> fuzz::Verdict {
     const auto data = two_columns(v);
     const std::size_t p = size(lags);
@@ -594,6 +626,8 @@ auto main() -> int {
              fuzz::integers(0, 2), fuzz::reals(0, 1), fuzz::reals(0, 1), fuzz::reals(0, 1))
         .law("unit_root_statistics_are_invariant", unit_root_statistics_are_invariant, longer,
              small(), fuzz::integers(0, 2))
+        .law("levels_do_not_matter", levels_do_not_matter,
+             fuzz::vectors_of(fuzz::integers(-40, 40), 16, 40), fuzz::integers(10, 48))
         .law("var_residuals_are_orthogonal", var_residuals_are_orthogonal, longer,
              fuzz::integers(1, 2))
         .law("granger_is_scale_free", granger_is_scale_free, longer, fuzz::integers(1, 2))

@@ -243,6 +243,32 @@ auto main() -> int {
                                std::unexpected(MathError::not_implemented), "2^25 inputs");
                   t.expect(!sorting::merge_exchange_network(4097), "limit");
               })
+        .test("cascade merge",
+              [](TestContext& t) {
+                  using Runs = std::vector<std::uint64_t>;
+                  t.expect(sorting::cascade_distribution(5, 6).value() == Runs{190, 175, 146, 105, 55} && sorting::cascade_distribution(2, 6).value() == Runs{5, 4, 3, 2, 1}, "six tapes");
+                  t.expect(sorting::cascade_distribution(7, 3) == sorting::polyphase_distribution(7, 3), "with three tapes it is the polyphase merge");
+                  std::vector<std::vector<int>> runs;
+                  for (int i = 0; i < 671; ++i) {
+                      runs.push_back({i * 37 % 671});
+                  }
+                  const auto done = sorting::cascade_merge(runs, 6).value();
+                  t.expect(done.phases == 5 && done.dummy_runs == 0 && std::ranges::equal(done.values, std::views::iota(0, 671)), "671 runs in five passes");
+                  t.expect(done.elements_moved < 5 * 671, "the last tape of a pass is not copied");
+                  t.expect(!sorting::cascade_layout(3, 2) && sorting::cascade_merge(runs, 5000) == std::unexpected(MathError::overflow) &&
+                               sorting::cascade_layout(std::size_t{1} << 25, 3) == std::unexpected(MathError::overflow) && !sorting::cascade_distribution(1000, 6), "refused");
+              })
+        .test("limits",
+              [](TestContext& t) {
+                  constexpr std::size_t kHuge = std::numeric_limits<std::size_t>::max();
+                  const auto refused = std::unexpected(MathError::overflow);
+                  std::vector<int> v{2, 1};
+                  t.expect(sorting::counting_sort(v, kHuge) == refused && v == std::vector<int>{2, 1}, "keys");
+                  t.expect(sorting::polyphase_distribution(1, kHuge) == refused && !sorting::polyphase_layout(1, kHuge) &&
+                               !sorting::polyphase_layout(kHuge, 3) && !sorting::external_sort(v, {.memory = 1, .tapes = kHuge}), "tapes");
+                  const sorting::Network wide{.lines = kHuge, .comparators = {{0, 1}}};
+                  t.expect(sorting::network_depth(wide) == refused && sorting::sorts_everything(wide) == refused, "lines");
+              })
         .test("inversions",
               [](TestContext& t) {
                   // 5 9 1 8 2 6 4 7 3 with table 2 3 6 4 0 2 2 1 0, counted here from 0.

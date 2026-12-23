@@ -33,6 +33,8 @@ namespace nimblecas::sorting {
 static auto bind_sorting_0(nimblecas::Library& library) -> void {
     library.add("sorting", "polyphase_distribution", [](const std::size_t& a0, const std::size_t& a1) { return polyphase_distribution(a0, a1); });
     library.add("sorting", "polyphase_layout", [](const std::size_t& a0, const std::size_t& a1) { return polyphase_layout(a0, a1); });
+    library.add("sorting", "cascade_distribution", [](const std::size_t& a0, const std::size_t& a1) { return cascade_distribution(a0, a1); });
+    library.add("sorting", "cascade_layout", [](const std::size_t& a0, const std::size_t& a1) { return cascade_layout(a0, a1); });
     library.add("sorting", "halving_gaps", [](const std::size_t& a0) { return halving_gaps(a0); });
     library.add("sorting", "hibbard_gaps", [](const std::size_t& a0) { return hibbard_gaps(a0); });
     library.add("sorting", "pratt_gaps", [](const std::size_t& a0) { return pratt_gaps(a0); });

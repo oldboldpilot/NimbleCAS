@@ -50,12 +50,25 @@ over sums — both exact identities, with a soft cap against blow-up) and then
 Powers of a *sum* are deliberately never expanded, so `(a+b)⁻¹` is never wrongly
 turned into `a⁻¹+b⁻¹`.
 
+## The work budget
+
+The symbolic cofactor expansion is bounded to dimension `5` (`max_cofactor_dim`);
+a larger metric is `MathError::not_implemented`.
+
+When the determinant of the metric is a sum, the curvature functions work over one
+common denominator: `christoffel` returns `A / (2 D)`, `riemann_tensor` and
+`ricci_tensor` return `N / (4 D^2)`, `scalar_curvature` returns `S / (4 D^3)`, and
+`einstein_tensor` returns `E / (8 D^3)`, where `D` is the determinant and `A`, `N`,
+`S`, `E` are expanded. A zero numerator is returned as `0`. A determinant with more
+than `kMaxDeterminantTerms` (`32`) terms is `MathError::not_implemented`.
+
 ## Honesty boundary
 
 - Exact symbolic throughout; `√g` and raised indices are exact `Expr`
   (`power(g, 1/2)`, `power(x, -1)`). A result that cannot be reduced to a pretty
   form is still returned as the exact (if verbose) `Expr` — never fudged.
-- `not_implemented` beyond dimension 5 (the cofactor cap).
+- `not_implemented` beyond dimension 5 (the cofactor cap), and for a determinant
+  of more than `kMaxDeterminantTerms` terms in the Christoffel and curvature functions.
 - `domain_error` for a singular metric (determinant simplifies to exact `0`, no
   inverse) and for dimension / length mismatches.
 - `overflow` for any `int64` boundary in a `Rational` step.

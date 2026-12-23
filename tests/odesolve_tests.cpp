@@ -1014,6 +1014,36 @@ auto regressions(TestContext& t) -> void {
     t.expect(tiny && tiny->final_time() == 0.0 && tiny->final_state()[0] == 1.0, "a tiny interval");
 }
 
+// y' = 1 and g = (y - 0.503)^2 - 1e-6 cross at 0.502 and 0.504 (closed form), far closer than the
+// samples of a step that covers the whole interval.
+auto close_crossings(TestContext& t) -> void {
+    const OdeRhs rhs = [](double, std::span<const double>, std::span<double> out) -> Result<void> {
+        std::ranges::fill(out, 1.0);
+        return {};
+    };
+    OdeOptions o;
+    o.events = {{.g = [](double, std::span<const double> y) -> Result<double> {
+        return (y[0] - 0.503) * (y[0] - 0.503) - 1e-6;
+    }}};
+    const std::vector<double> start{0.0};
+    const auto s = solve_ivp(rhs, 0.0, start, 1.0, o);
+    t.expect(s && s->events().size() == 2, "two events");
+    if (s && s->events().size() == 2) {
+        t.expect(std::abs(s->events()[0].t - 0.502) < 1e-10, "first");
+        t.expect(std::abs(s->events()[1].t - 0.504) < 1e-10, "second");
+    }
+    // One look in each step, without the search for a turn, does not see the pair.
+    auto coarse = o;
+    coarse.events.front().samples = 1;
+    coarse.events.front().dips = false;
+    const auto unseen = solve_ivp(rhs, 0.0, start, 1.0, coarse);
+    t.expect(unseen && unseen->events().empty(), "coarse looks");
+    o.events.front().direction = 1;
+    const auto up = solve_ivp(rhs, 0.0, start, 1.0, o);
+    t.expect(up && up->events().size() == 1 && std::abs(up->events()[0].t - 0.504) < 1e-10,
+             "upward only");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -1026,6 +1056,7 @@ auto main() -> int {
         .test("fixed step", fixed_step)
         .test("errors", errors)
         .test("events", events)
+        .test("two crossings between samples", close_crossings)
         .test("the Rosenbrock tableau", rosenbrock_tableau)
         .test("stiff methods, closed forms", stiff_closed_forms)
         .test("stiff reference values", stiff_references)

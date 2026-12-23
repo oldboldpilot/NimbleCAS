@@ -21,7 +21,9 @@
 //                            d(sum a_I dx^I) = sum_I sum_j (d a_I / d x_j) dx^j ^ dx^I.
 //   * hodge_star           — metric Hodge dual. SCOPE / HONESTY BOUNDARY (below).
 //   * interior_product     — contraction ι_V with a vector field V (degree p -> p-1).
-//   * is_closed            — decides d w == 0 (sound and total).
+//   * is_closed            — decides d w == 0 for coefficients that are rational functions
+//                            with polynomial denominators after expansion; not_implemented
+//                            where a nonzero-looking coefficient holds a function or a root.
 //   * is_exact             — sound but INTENTIONALLY PARTIAL (see below).
 //
 // HODGE-STAR SCOPE (honesty boundary): hodge_star SOUNDLY supports ONLY the Euclidean
@@ -41,7 +43,7 @@
 // cohomology, which is not decided here. is_exact therefore returns Ok(true) ONLY for
 // the identically-zero form (trivially exact) and MathError::not_implemented for every
 // nonzero form — it NEVER returns a possibly-wrong true/false. Closedness (a necessary
-// condition, sound and total) is available via is_closed.
+// condition) is available via is_closed.
 //
 // Bounds / errors: mismatched coordinate lists between two forms, an index >= n, or an
 // index-tuple whose length != the form's degree are MathError::domain_error. A degree
@@ -55,6 +57,7 @@ import std;
 import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.diff;
+import nimblecas.expand;
 import nimblecas.simplify;
 
 export namespace nimblecas {
@@ -210,12 +213,23 @@ struct Canonical {
     return sign;
 }
 
+[[nodiscard]] auto saturating_sum(std::size_t a, std::size_t b) -> std::size_t {
+    constexpr std::size_t top = std::numeric_limits<std::size_t>::max();
+    return b > top - a ? top : a + b;
+}
+
 }  // namespace
 
 auto DifferentialForm::from_components(
     std::vector<std::string> coords, std::size_t degree,
     const std::vector<std::pair<std::vector<std::size_t>, Expr>>& terms) -> Result<DifferentialForm> {
     const std::size_t n = coords.size();
+    // Two coordinates of one name would be differentiated as if they were independent.
+    std::vector<std::string_view> names(coords.begin(), coords.end());
+    std::ranges::sort(names);
+    if (std::ranges::adjacent_find(names) != names.end()) {
+        return make_error<DifferentialForm>(MathError::domain_error);
+    }
     ComponentMap accumulated;
     for (const auto& [raw_indices, coeff] : terms) {
         if (raw_indices.size() != degree) {
@@ -246,7 +260,9 @@ auto DifferentialForm::from_components(
         if (!simplified) {
             return make_error<DifferentialForm>(simplified.error());
         }
-        if (!is_zero_expr(*simplified)) {
+        // simplify does not distribute, so a coefficient can be zero without looking it.
+        const auto vanishes = is_zero_modulo(*simplified, {});
+        if (!is_zero_expr(*simplified) && !(vanishes && *vanishes)) {
             out.emplace(key, std::move(*simplified));
         }
     }
@@ -323,7 +339,8 @@ auto wedge(const DifferentialForm& a, const DifferentialForm& b) -> Result<Diffe
         return make_error<DifferentialForm>(MathError::domain_error);
     }
     const std::size_t n = a.dimension();
-    const std::size_t result_degree = a.degree() + b.degree();
+    // Only zero forms have such degrees; a wrapped sum would give one of low degree.
+    const std::size_t result_degree = saturating_sum(a.degree(), b.degree());
     if (result_degree > n) {
         return DifferentialForm::zero(a.coordinates(), result_degree);  // identically zero
     }
@@ -342,7 +359,7 @@ auto wedge(const DifferentialForm& a, const DifferentialForm& b) -> Result<Diffe
 auto exterior_derivative(const DifferentialForm& w) -> Result<DifferentialForm> {
     const std::vector<std::string>& coords = w.coordinates();
     const std::size_t n = coords.size();
-    const std::size_t result_degree = w.degree() + 1;
+    const std::size_t result_degree = saturating_sum(w.degree(), 1);
 
     std::vector<std::pair<std::vector<std::size_t>, Expr>> terms;
     for (const auto& [indices, coeff] : w.components()) {
@@ -461,6 +478,14 @@ auto is_closed(const DifferentialForm& w) -> Result<bool> {
     auto dw = exterior_derivative(w);
     if (!dw) {
         return make_error<bool>(dw.error());
+    }
+    // What is left is shown to be nonzero, or nothing is claimed: sin^2 + cos^2 - 1 is
+    // zero although no rewriting here says so.
+    for (const auto& [indices, coefficient] : dw->components()) {
+        const auto vanishes = is_zero_modulo(coefficient, {});
+        if (!vanishes) {
+            return make_error<bool>(vanishes.error());
+        }
     }
     return dw->is_zero();
 }

@@ -14,7 +14,8 @@ catalogue and vector/matrix norms (ROADMAP §7.1):
 - **DLMF 4.13**: `lambert_w(k, z)` for all integer branches $k \in \mathbb{Z}$ (complex),
   real `lambert_w0(x)` and `lambert_wm1(x)`, and `wright_omega(z)` / `wright_omega(x)`.
 - **A&S 5**: `e1`, `ei`, `en`, `li`, `si`, `ci`, `shi`, `chi`.
-- **A&S 6**: `digamma`, `polygamma`, `beta`, `gammainc_p`, `gammainc_q`, `betainc`, `pochhammer`, `barnes_g`.
+- **A&S 6**: `digamma`, `polygamma`, `beta`, `log_beta_function`, `gammainc_p`,
+  `gammainc_q`, `gammainc_tails`, `betainc`, `betainc_tails`, `betainc_ratio_tails`, `pochhammer`, `barnes_g`.
 - **A&S 7**: `erfi`, `erfcx`, `dawson`, `fresnel_c`, `fresnel_s`, `faddeeva_w(z)`, `voigt_profile`.
 - **A&S 8 / DLMF 14**: `assoc_legendre_p`, `legendre_p_gen`, `spherical_harmonic`.
 - **A&S 9–11 / DLMF 10**: `bessel_j`, `bessel_y`, `bessel_i`, `bessel_k`, `hankel_1`, `hankel_2`,
@@ -93,6 +94,24 @@ parameters. The regression tests keep a fixed subset.
 | `riemann_zeta(1.0)`, `dilog(x > 1.0)` | `MathError::domain_error` |
 | `vector_norm_p` with `p < 1` or `NaN`; matrix norms with `rows == 0`, `cols == 0`, or size mismatch | `MathError::domain_error` |
 | Intermediate or final IEEE-754 `±Inf` (e.g. `ei(800)`) | `MathError::overflow` |
+
+## Incomplete gamma and beta functions
+
+`gammainc_tails(a, x)` and `betainc_tails(a, b, x, y)` return both tails, with the smaller one computed
+directly. `gammainc_p`, `gammainc_q` and `betainc` are parts of them. For a parameter up to about 1e6
+the relative error is about 1e-12. For larger ones it grows with the conditioning of the tail in `x`:
+near the mean a relative change e of `x` changes the tail by about sqrt(a) e.
+
+`betainc_tails` takes `y = 1 - x` apart, and `betainc_ratio_tails(a, b, r, log_r)` takes
+`x = 1 / (1 + r)`. They keep the digits that `x` cannot hold when it is close to 1. This is the
+case for the t and F distributions with many degrees of freedom.
+
+`log_gamma_correction(a)` is what Stirling's formula leaves out of log gamma, and
+`deviance_term(y, mu, d)` is `y log(y / mu) - d`. A ratio of gamma functions of large arguments
+written with them does not cancel. They return NaN outside their domain, not an error.
+
+When both parameters of the beta function are above about 1e13 and `x` is near the mean, the
+result is `not_converged`.
 
 ## Limits on the degree
 

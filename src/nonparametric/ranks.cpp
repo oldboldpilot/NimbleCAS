@@ -571,11 +571,12 @@ auto spearman(std::span<const double> x, std::span<const double> y, Alternative 
     if (!two) {
         return make_error<RankTest>(two.error());
     }
-    const double upper = t >= 0.0 ? 0.5 * *two : 1.0 - 0.5 * *two;
-    const double p = alternative == Alternative::two_sided ? *two
-                     : alternative == Alternative::greater ? upper
-                                                           : 1.0 - upper;
-    return RankTest{*rho, p, false};
+    if (alternative == Alternative::two_sided) {
+        return RankTest{*rho, *two, false};
+    }
+    // The small tail lies on the side of the sign of t.
+    const bool small = (t >= 0.0) == (alternative == Alternative::greater);
+    return RankTest{*rho, small ? 0.5 * *two : 1.0 - 0.5 * *two, false};
 }
 
 auto kendall(std::span<const double> x, std::span<const double> y, Alternative alternative,

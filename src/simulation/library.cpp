@@ -199,8 +199,11 @@ auto ideal_diode(std::string name) -> Component {
     c.discrete = {{"on", 0.0}};
     // on: v = 0; off: i = 0.
     c.equations.push_back(times(s("on"), s("v")).add(times(minus(Expr::integer(1), s("on")), s("i"))));
-    c.events = {{.when = s("i"), .direction = -1, .assign = {{"on", Expr::integer(0)}}},
-                {.when = s("v"), .direction = 1, .assign = {{"on", Expr::integer(1)}}}};
+    // Each condition is identically zero in the other mode, so rounding there cannot fire it.
+    c.events = {{.when = times(s("on"), s("i")), .direction = -1,
+                 .assign = {{"on", Expr::integer(0)}}},
+                {.when = times(minus(Expr::integer(1), s("on")), s("v")), .direction = 1,
+                 .assign = {{"on", Expr::integer(1)}}}};
     return c;
 }
 

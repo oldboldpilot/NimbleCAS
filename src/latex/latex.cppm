@@ -23,8 +23,8 @@ export namespace nimblecas {
 // closed form: sums and products are fully parenthesised, integers and rationals become
 // exact-looking double literals ((p.0 / q.0)), x^(1/2) is std::sqrt, other powers std::pow,
 // and the elementary functions map to their <cmath> counterparts (ln -> std::log). Symbol
-// names must be C++ identifiers (else domain_error); a function with no <cmath> counterpart
-// is not_implemented. HONESTY: the emitted code evaluates in IEEE double -- it is a faithful
+// names must be C++ identifiers other than keywords and `std` (else domain_error); a function
+// with no <cmath> counterpart, or given the wrong number of arguments, is not_implemented. HONESTY: the emitted code evaluates in IEEE double -- it is a faithful
 // transcription of the exact expression, not an exact evaluator.
 [[nodiscard]] auto to_cpp(const Expr& u) -> Result<std::string>;
 
@@ -171,17 +171,16 @@ struct Frag {
     return std::nullopt;
 }
 
-// Concatenate numerator parts by juxtaposition, inserting \cdot only between two
-// purely-numeric parts so e.g. two integers do not fuse into one number.
-[[nodiscard]] auto join_numerator(const std::vector<std::pair<std::string, bool>>& parts)
-    -> std::string {
+// Concatenate the parts of a numerator or denominator by juxtaposition, with \cdot before a part that begins with a
+// digit: math mode ignores spaces, so `2 2^{x}` would read as 22^{x}.
+[[nodiscard]] auto join_numerator(const std::vector<std::string>& parts) -> std::string {
     std::string out;
-    for (std::size_t i = 0; i < parts.size(); ++i) {
-        if (i != 0) {
-            const bool both_numeric = parts[i - 1].second && parts[i].second;
-            out += both_numeric ? " \\cdot " : " ";
+    for (const std::string& part : parts) {
+        if (!out.empty()) {
+            const bool digit = !part.empty() && part.front() >= '0' && part.front() <= '9';
+            out += digit ? " \\cdot " : " ";
         }
-        out += parts[i].first;
+        out += part;
     }
     return out;
 }
@@ -192,7 +191,7 @@ struct Frag {
 // factors are parenthesised (they bind more loosely than a product).
 [[nodiscard]] auto render_product(const std::vector<Expr>& factors) -> Frag {
     int sign = 1;
-    std::vector<std::pair<std::string, bool>> num;  // (latex, is_numeric)
+    std::vector<std::string> num;
     std::vector<std::string> den;
     constexpr std::int64_t int64_min = std::numeric_limits<std::int64_t>::min();
 
@@ -206,7 +205,7 @@ struct Frag {
                     n = -n;
                 }
                 if (n != 1) {  // a coefficient of 1 contributes nothing
-                    num.emplace_back(std::format("{}", n), true);
+                    num.push_back(std::format("{}", n));
                 }
                 continue;
             }
@@ -217,7 +216,7 @@ struct Frag {
                     p = -p;
                 }
                 if (p != 1) {
-                    num.emplace_back(std::format("{}", p), true);
+                    num.push_back(std::format("{}", p));
                 }
                 if (q != 1) {
                     den.emplace_back(std::format("{}", q));
@@ -230,7 +229,7 @@ struct Frag {
                 sign = -sign;
                 d = -d;
             }
-            num.emplace_back(std::format("{}", d), true);
+            num.push_back(std::format("{}", d));
             continue;
         }
         if (auto np = negative_integer_power(f)) {
@@ -245,7 +244,7 @@ struct Frag {
             }
             continue;
         }
-        num.emplace_back(wrap(render(f), prec_product), false);
+        num.push_back(wrap(render(f), prec_product));
     }
 
     std::string num_str = join_numerator(num);
@@ -258,13 +257,7 @@ struct Frag {
     if (den.empty()) {
         body = num_str;
     } else {
-        std::string den_str;
-        for (std::size_t i = 0; i < den.size(); ++i) {
-            if (i != 0) {
-                den_str += ' ';
-            }
-            den_str += den[i];
-        }
+        const std::string den_str = join_numerator(den);
         body = "\\frac{" + num_str + "}{" + den_str + "}";
         prec = prec_atom;  // \frac is self-delimiting
     }
@@ -339,7 +332,9 @@ struct Frag {
             out += f.neg ? (" - " + mag) : (" + " + mag);
         }
     }
-    return {out, prec_sum, false};
+    // A sum that opens with a minus says so: inside another sum it is joined with " - ",
+    // which by associativity is the same value and avoids "+ -".
+    return {out, prec_sum, out.starts_with('-')};
 }
 
 auto render(const Expr& u) -> Frag {
@@ -380,9 +375,20 @@ namespace {
     if (s.empty() || !(std::isalpha(static_cast<unsigned char>(s.front())) || s.front() == '_')) {
         return false;
     }
+    constexpr std::string_view keywords =
+        " alignas alignof and and_eq asm auto bitand bitor bool break case catch char char8_t "
+        "char16_t char32_t class compl concept const consteval constexpr constinit const_cast "
+        "continue co_await co_return co_yield decltype default delete do double dynamic_cast "
+        "else enum explicit export extern false float for friend goto if inline int long "
+        "mutable namespace new noexcept not not_eq nullptr operator or or_eq private protected "
+        "public register reinterpret_cast requires return short signed sizeof static "
+        "static_assert static_cast struct switch template this thread_local throw true try "
+        "typedef typeid typename union unsigned using virtual void volatile wchar_t while xor "
+        "xor_eq std ";
     return std::ranges::all_of(s, [](char c) {
-        return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
-    });
+               return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+           }) &&
+           keywords.find(std::format(" {} ", s)) == std::string_view::npos;
 }
 
 [[nodiscard]] auto cmath_name(std::string_view f) -> std::optional<std::string_view> {
@@ -440,6 +446,9 @@ namespace {
                         return n.factors;
                     }
                 }();
+                if (items.empty()) {  // the empty sum and product
+                    return std::string(std::is_same_v<T, AddNode> ? "0.0" : "1.0");
+                }
                 const std::string_view op = std::is_same_v<T, AddNode> ? " + " : " * ";
                 std::string out = "(";
                 for (std::size_t i = 0; i < items.size(); ++i) {
@@ -480,7 +489,8 @@ namespace {
                 return "std::pow(" + *base + ", " + *ex + ")";
             } else if constexpr (std::is_same_v<T, FunctionNode>) {
                 const auto name = cmath_name(n.name);
-                if (!name) {
+                const std::size_t arity = n.name == "atan2" ? 2 : 1;
+                if (!name || n.args.size() != arity) {
                     return make_error<std::string>(MathError::not_implemented);
                 }
                 std::string out = std::string(*name) + "(";

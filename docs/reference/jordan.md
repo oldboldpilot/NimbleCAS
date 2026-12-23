@@ -284,11 +284,23 @@ factor at multiplicity 2, which is Tier-3 `not_implemented` for `jordan_form`
 | `jordan_form_bignum` (capped) | `auto jordan_form_bignum(const Matrix& a, std::int64_t max_field_degree) -> Result<BigAlgebraicJordan>` | As above, with a caller-chosen Tier-3 splitting-field degree cap in place of the default 12. |
 | `JordanFactorStructure` / `JordanStructure` / `jordan_structure` | see above | Tier 0. Exact-over-`Q` Segre characteristic for **any** square rational matrix; no extension field ever built. |
 
+## The work budget
+
+`kMaxJordanSize = 8` bounds the order of the matrix. A square matrix of order above
+`8` is `MathError::not_implemented` in `rational_jordan_form`, `jordan_form`,
+`jordan_form_bignum` and `jordan_structure`.
+
+`kMaxFieldDimension = 24` bounds the bignum tier: in `jordan_form_bignum`, a
+splitting field whose degree times the order `n` of the matrix is above `24` is
+`MathError::not_implemented`.
+
 ## Error model
 
 | Condition | Error |
 | :--- | :--- |
 | Non-square input to any of the three functions | `MathError::domain_error` |
+| Square matrix of order above `kMaxJordanSize` (`8`) | `MathError::not_implemented` |
+| `jordan_form_bignum`: splitting-field degree times `n` above `kMaxFieldDimension` (`24`) | `MathError::not_implemented` |
 | `rational_jordan_form`: characteristic polynomial does not split over `Q` | `MathError::domain_error` |
 | `jordan_form`: characteristic polynomial splits over `Q` (no extension needed) | `MathError::domain_error` |
 | `jordan_form`: 0×0 input (no eigenvalues, no field) | `MathError::domain_error` |

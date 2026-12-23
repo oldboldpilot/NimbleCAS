@@ -45,8 +45,12 @@ export namespace nimblecas {
 [[nodiscard]] auto integrate(const Expr& f, std::string_view var) -> Result<Expr>;
 
 // Definite integral int_a^b f dx, evaluated as F(b) - F(a) for an antiderivative F.
-// Propagates not_implemented from the indefinite step; assumes F is continuous on the
-// interval (it does not detect a pole between a and b).
+// Propagates not_implemented from the indefinite step, and is also not_implemented unless the
+// integrand is shown to stay integrable between the limits: a pole there (or a logarithm or
+// root leaving its domain) would make F(b) - F(a) a wrong number. The test is exact and needs
+// rational limits and polynomial bases with rational coefficients; an integrand that is finite
+// everywhere (no negative or fractional powers) takes any limits. An infinite limit is
+// not_implemented.
 [[nodiscard]] auto integrate_definite(const Expr& f, std::string_view var, const Expr& a,
                                       const Expr& b) -> Result<Expr>;
 
@@ -448,18 +452,6 @@ auto integrate(const Expr& f, std::string_view var) -> Result<Expr> {
         return raw;
     }
     return simplify(*raw);
-}
-
-auto integrate_definite(const Expr& f, std::string_view var, const Expr& a, const Expr& b)
-    -> Result<Expr> {
-    auto antideriv = integrate(f, var);
-    if (!antideriv) {
-        return antideriv;
-    }
-    const Expr x = Expr::symbol(std::string(var));
-    const Expr upper = substitute(*antideriv, x, b);  // F(b)
-    const Expr lower = substitute(*antideriv, x, a);  // F(a)
-    return simplify(Expr::sum({upper, neg(lower)}));
 }
 
 }  // namespace nimblecas

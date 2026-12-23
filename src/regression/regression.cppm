@@ -111,6 +111,7 @@ struct TwoWayObservation {
 // hierarchical (type II): A given B, B given A, A:B given both.
 enum class SumsOfSquares { sequential, hierarchical };
 // Two factors with interaction. Every cell must be observed and one of them more than once.
+// At least 2 levels of each factor, at most 500 cells, and more observations than cells.
 // Rows: "A", "B", "A:B", "residual".
 [[nodiscard]] auto anova_two_way(std::span<const TwoWayObservation> data, SumsOfSquares type)
     -> Result<AnovaTable>;

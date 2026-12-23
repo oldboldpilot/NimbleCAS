@@ -638,46 +638,130 @@ auto d_optimal(const RealMatrix& candidates, std::size_t runs, std::uint64_t see
     return *best;
 }
 
+namespace {
+
+// log Phi(z), also where Phi underflows.
+[[nodiscard]] auto log_normal_cdf(double z) -> double {
+    if (z > -30.0) {
+        return std::log(normal_cdf_of(z));
+    }
+    const double r = 1.0 / (z * z);
+    return -0.5 * z * z - std::log(-z) - 0.5 * std::log(2.0 * std::numbers::pi) +
+           std::log1p(-r * (1.0 - r * (3.0 - 15.0 * r)));
+}
+
+// exp(y) - 1 - y
+[[nodiscard]] auto exp_rest(double y) -> double {
+    if (std::abs(y) > 0.25) {
+        return std::expm1(y) - y;
+    }
+    double term = 0.5 * y * y;
+    double sum = 0.0;
+    for (int k = 3; k < 18; ++k) {
+        sum += term;
+        term *= y / k;
+    }
+    return sum;
+}
+
+// The place in [lo, hi] where `right`, true from some point on, begins to hold.
+[[nodiscard]] auto crossing(const std::function<bool(double)>& right, double lo, double hi)
+    -> double {
+    for (int i = 0; i < 60; ++i) {
+        const double middle = 0.5 * (lo + hi);
+        (right(middle) ? hi : lo) = middle;
+    }
+    return 0.5 * (lo + hi);
+}
+
+// P(F <= f), or P(F > f), for f > 0.
+[[nodiscard]] auto noncentral_f_tail(double f, double df1, double df2, double noncentrality,
+                                     bool upper) -> Result<double> {
+    // A Poisson(noncentrality / 2) mixture of incomplete beta functions, summed outward from
+    // the mode.
+    const double ratio = df2 / df1 / f;
+    const double log_ratio = std::log(df2) - std::log(df1) - std::log(f);
+    const double half = 0.5 * noncentrality;
+    const auto mode = static_cast<std::int64_t>(half);
+    const auto weight = [half](std::int64_t j) {
+        if (j == 0) {
+            return std::exp(-half);
+        }
+        if (half == 0.0) {
+            return 0.0;
+        }
+        const double dj = static_cast<double>(j);
+        return std::exp(-deviance_term(dj, half, dj - half) - log_gamma_correction(dj)) /
+               std::sqrt(2.0 * std::numbers::pi * dj);
+    };
+    // The lower tail falls with j, the upper one rises. Each direction stops when what is left
+    // cannot change the sum, so that small values keep their relative accuracy.
+    double total = 0.0;
+    for (const std::int64_t step : {std::int64_t{1}, std::int64_t{-1}}) {
+        const bool falls = upper == (step < 0);
+        for (std::int64_t j = step > 0 ? mode : mode - 1; j >= 0; j += step) {
+            const double w = weight(j);
+            const auto tails = betainc_ratio_tails(0.5 * df1 + static_cast<double>(j), 0.5 * df2,
+                                                   ratio, log_ratio);
+            if (!tails) {
+                return make_error<double>(tails.error());
+            }
+            const double v = upper ? tails->upper : tails->lower;
+            total += w * v;
+            const double count = step > 0 ? 1.0 + half : static_cast<double>(j);
+            if (w * count * (falls ? v : 1.0) <= 1e-17 * total && j != mode) {
+                break;
+            }
+            if (w < 1e-300 || (falls && v == 0.0)) {
+                break;
+            }
+        }
+    }
+    return std::clamp(total, 0.0, 1.0);
+}
+
+}  // namespace
+
 auto noncentral_t_cdf(double t, double df, double noncentrality) -> Result<double> {
     if (!std::isfinite(t) || !(df >= 1.0 && df <= 1e8) || !(std::abs(noncentrality) <= 1e4)) {
         return make_error<double>(MathError::domain_error);
     }
-    // P(T <= t) = E[Phi(t u - delta)] with u = sqrt(chi2_df / df), whose density is
-    // proportional to u^(df-1) exp(-df u^2 / 2). Trapezoid rule, spectrally accurate here
-    // because the integrand vanishes at both ends.
-    const double spread = 1.0 / std::sqrt(2.0 * df);
-    const double lo = std::max(0.0, 1.0 - 14.0 * spread);
-    const double hi = 1.0 + 14.0 * spread + (df < 10.0 ? 6.0 / std::sqrt(df) : 0.0);
-    const double log_constant = 0.5 * df * std::log(0.5 * df) - std::lgamma(0.5 * df) +
-                                std::log(2.0);
-    const auto integrand = [&](double u) {
-        if (u <= 0.0) {
-            return df == 1.0 ? std::exp(log_constant) * normal_cdf_of(-noncentrality) : 0.0;
-        }
-        return std::exp(log_constant + (df - 1.0) * std::log(u) - 0.5 * df * u * u) *
-               normal_cdf_of(t * u - noncentrality);
+    // P(T <= t) = E[Phi(t u - delta)] with u = sqrt(chi2_df / df). In s = log u the integrand is
+    // analytic and vanishes at both ends for every df, so that the trapezoid rule converges
+    // exponentially.
+    const double log_constant = 0.5 * std::log(df / std::numbers::pi) - log_gamma_correction(0.5 * df);
+    const auto log_integrand = [&](double s) {
+        return log_constant - 0.5 * df * exp_rest(2.0 * s) +
+               log_normal_cdf(t * std::exp(s) - noncentrality);
     };
-    // The step must resolve the normal factor, of width 1 / |t| in u.
-    const double width = std::min(spread, 1.0 / std::max(std::abs(t), 1.0));
-    const double wanted = (hi - lo) / width * 40.0;
-    if (!(wanted < 2e6)) {
-        return make_error<double>(MathError::not_implemented);
+    // It has one maximum: its slope over u, df (1 / u - u) + t phi / Phi, falls in u.
+    const auto falling = [&](double s) {
+        const double u = std::exp(s);
+        const double z = t * u - noncentrality;
+        const double hazard =
+            std::exp(-0.5 * z * z - 0.5 * std::log(2.0 * std::numbers::pi) - log_normal_cdf(z));
+        const double push = z < -1e8 ? -z : hazard;
+        return df * (1.0 / u - u) + t * push < 0.0;
+    };
+    constexpr double lowest = -720.0;
+    constexpr double highest = 12.0;
+    const double peak = crossing(falling, lowest, highest);
+    const double top = log_integrand(peak);
+    if (top < -800.0) {
+        return 0.0;
     }
-    const auto steps = static_cast<std::size_t>(std::max(wanted, 2000.0));
-    const double h = (hi - lo) / static_cast<double>(steps);
-    double total = 0.5 * (integrand(lo) + integrand(hi));
-    for (std::size_t i = 1; i < steps; ++i) {
-        total += integrand(lo + h * static_cast<double>(i));
+    const double lo = crossing([&](double s) { return log_integrand(s) > top - 45.0; }, lowest, peak);
+    const double hi = crossing([&](double s) { return log_integrand(s) < top - 45.0; }, peak, highest);
+    // The step resolves the density, of width 1 / sqrt(2 df), and the normal factor, whose
+    // argument moves by |t| u per unit of s until it is saturated.
+    const double speed = std::min(std::abs(t) * std::exp(hi), std::abs(noncentrality) + 40.0);
+    const double step = std::min({0.1, 0.5 / std::sqrt(2.0 * df), 0.5 / std::max(speed, 1.0)});
+    const auto count = static_cast<std::size_t>((hi - lo) / step) + 1;
+    double total = 0.0;
+    for (std::size_t i = 0; i <= count; ++i) {
+        total += std::exp(log_integrand(lo + step * static_cast<double>(i)) - top);
     }
-    // The integrand does not vanish smoothly at u = 0 for small df: Euler-Maclaurin's first
-    // correction there.
-    if (lo == 0.0 && df < 4.0) {
-        const double e = 1e-6;
-        const double slope0 = (-3.0 * integrand(0.0) + 4.0 * integrand(e) - integrand(2.0 * e)) /
-                              (2.0 * e);
-        total += h * slope0 / 12.0;
-    }
-    return std::clamp(total * h, 0.0, 1.0);
+    return std::clamp(std::exp(top + std::log(total * step)), 0.0, 1.0);
 }
 
 auto noncentral_f_cdf(double f, double df1, double df2, double noncentrality)
@@ -689,39 +773,7 @@ auto noncentral_f_cdf(double f, double df1, double df2, double noncentrality)
     if (f <= 0.0) {
         return 0.0;
     }
-    // A Poisson(noncentrality / 2) mixture of incomplete beta functions, summed outward from
-    // the mode.
-    const double x = df1 * f / (df1 * f + df2);
-    const double half = 0.5 * noncentrality;
-    const auto mode = static_cast<std::int64_t>(half);
-    const auto weight = [&](std::int64_t j) {
-        if (half == 0.0) {
-            return j == 0 ? 1.0 : 0.0;
-        }
-        const double dj = static_cast<double>(j);
-        return std::exp(-half + dj * std::log(half) - std::lgamma(dj + 1.0));
-    };
-    // The beta term falls with j. Each direction stops when what is left cannot change the sum,
-    // so that small values keep their relative accuracy.
-    double total = 0.0;
-    for (const std::int64_t step : {std::int64_t{1}, std::int64_t{-1}}) {
-        for (std::int64_t j = step > 0 ? mode : mode - 1; j >= 0; j += step) {
-            const double w = weight(j);
-            const auto v = betainc(0.5 * df1 + static_cast<double>(j), 0.5 * df2, x);
-            if (!v) {
-                return make_error<double>(v.error());
-            }
-            total += w * *v;
-            const double rest = step > 0 ? w * *v * (1.0 + half) : w * static_cast<double>(j);
-            if (rest <= 1e-17 * total && (step < 0 || j > mode)) {
-                break;
-            }
-            if (w < 1e-300 || (step > 0 && *v == 0.0)) {
-                break;
-            }
-        }
-    }
-    return std::clamp(total, 0.0, 1.0);
+    return noncentral_f_tail(f, df1, df2, noncentrality, false);
 }
 
 auto power_t_test(double effect, std::size_t n, double alpha, TDesign design, bool two_sided)
@@ -771,8 +823,7 @@ auto power_anova(double effect, std::size_t groups, std::size_t n, double alpha)
     if (!(noncentrality <= 1e5)) {
         return make_error<double>(MathError::not_implemented);
     }
-    return noncentral_f_cdf(*critical, df1, df2, noncentrality)
-        .transform([](double cdf) { return 1.0 - cdf; });
+    return noncentral_f_tail(*critical, df1, df2, noncentrality, true);
 }
 
 auto power_two_proportions(double p1, double p2, std::size_t n, double alpha) -> Result<double> {

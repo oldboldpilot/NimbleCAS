@@ -17,6 +17,10 @@ auto near(double a, double b, double tolerance = 1e-9) -> bool {
     return std::abs(a - b) <= tolerance * (std::abs(b) + 1.0);
 }
 
+auto holds(bool ok, std::string message) -> fuzz::Verdict {
+    return ok ? fuzz::pass() : fuzz::Verdict{std::move(message)};
+}
+
 auto same(const Result<double>& a, double b, std::string_view what) -> fuzz::Verdict {
     if (!a) {
         return fuzz::Verdict{std::format("{} refused", what)};
@@ -128,6 +132,36 @@ auto predictives_are_distributions(double a, double b, std::int64_t n) -> fuzz::
 }
 
 // The interval holds the stated mass, with equal tails.
+// The ratio of neighbouring predictive probabilities is rational in the parameters.
+auto predictive_ratios(double a, double b, std::int64_t k, std::int64_t f) -> fuzz::Verdict {
+    const double dk = static_cast<double>(k);
+    const double df = static_cast<double>(f);
+    const auto p = gamma_poisson_log_marginal({a, b}, Counts{k});
+    const auto q = gamma_poisson_log_marginal({a, b}, Counts{k + 1});
+    const auto u = beta_binomial_log_marginal({a, b}, k, k + f + 1);
+    const auto v = beta_binomial_log_marginal({a, b}, k + 1, k + f + 1);
+    if (!p || !q || !u || !v) {
+        return std::string{"no value"};
+    }
+    const double poisson = std::log((a + dk) / ((b + 1.0) * (dk + 1.0)));
+    const double binomial = std::log((df + 1.0) * (a + dk) / ((dk + 1.0) * (b + df)));
+    if (std::abs(*q - *p - poisson) > 1e-12 * (1.0 + std::abs(*p) + std::abs(*q))) {
+        return std::format("Poisson: {} against {}", *q - *p, poisson);
+    }
+    return fuzz::agree(*v - *u, binomial, 1e-12, 1.0 + std::abs(*u) + std::abs(*v));
+}
+// The posterior mean is between the prior mean and that of the data, and the pull of the prior is
+// noise / (prior variance + noise) of the distance.
+auto vague_priors_let_go(double mean, double prior, double noise, double x) -> fuzz::Verdict {
+    const auto p = normal_mean_posterior({mean, prior}, noise, Values{x});
+    if (!p) {
+        return std::string{"no value"};
+    }
+    const double pull = noise / (prior + noise) * std::abs(mean - x);
+    return holds(std::abs(p->mean - x) <= pull * (1.0 + 1e-12) + 1e-15 * std::abs(x),
+                 std::format("the mean is {}", p->mean));
+}
+
 auto intervals_cover(double a, double b, double level) -> fuzz::Verdict {
     const double tail = 0.5 * (1.0 - level);
     // Midpoint rule for the mass of a density between the ends.
@@ -266,6 +300,10 @@ auto main() -> int {
         .law("dirichlet_two_is_beta", dirichlet_two_is_beta, shape, shape, count, count)
         .law("predictives_are_distributions", predictives_are_distributions, fuzz::reals(0.5, 5),
              fuzz::reals(0.5, 5), fuzz::integers(0, 20))
+        .law("predictive_ratios", predictive_ratios, fuzz::magnitudes(-3, 7.9),
+             fuzz::magnitudes(-3, 7.9), count, count)
+        .law("vague_priors_let_go", vague_priors_let_go, fuzz::magnitudes(-3, 60),
+             fuzz::magnitudes(-20, 120), fuzz::magnitudes(-20, 20), fuzz::magnitudes(-3, 3))
         .law("intervals_cover", intervals_cover, shape, shape, fuzz::reals(0.5, 0.99))
         .run();
 }

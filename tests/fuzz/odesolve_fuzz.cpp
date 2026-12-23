@@ -337,6 +337,31 @@ auto splitting_is_reversible(OdeMethod m, double x, double v, double h) -> fuzz:
 }
 
 // The oscillator at cos(t + phase): the zeros of x - level, from the closed form.
+// y' = 1 and g = (y - centre)^2 - half^2: two crossings, however close.
+auto close_pair(OdeMethod m, double centre, double half) -> fuzz::Verdict {
+    const OdeRhs rhs = [](double, std::span<const double>, std::span<double> out) -> Result<void> {
+        std::ranges::fill(out, 1.0);
+        return {};
+    };
+    OdeOptions o;
+    o.method = m;
+    o.events = {{.g = [=](double, std::span<const double> y) -> Result<double> {
+        return (y[0] - centre) * (y[0] - centre) - half * half;
+    }}};
+    const std::vector<double> start{0.0};
+    const auto s = solve_ivp(rhs, 0.0, start, 1.5, o);  // well past both
+    if (!s) {
+        return "failed";
+    }
+    if (s->events().size() != 2) {
+        return std::format("{} events", s->events().size());
+    }
+    return std::abs(s->events()[0].t - (centre - half)) < 1e-9 &&
+                   std::abs(s->events()[1].t - (centre + half)) < 1e-9
+               ? fuzz::pass()
+               : fuzz::Verdict{"wrong times"};
+}
+
 auto event_times(OdeMethod m, double phase, double level) -> fuzz::Verdict {
     const OdeRhs f = [](double, State y, Slope d) -> Result<void> {
         d[0] = y[1];
@@ -373,6 +398,36 @@ auto event_times(OdeMethod m, double phase, double level) -> fuzz::Verdict {
         }
     }
     return fuzz::pass();
+}
+
+// g = (t - a)^k (b - t) at multiples of the step, so that the zeros are met exactly, and for even k
+// only touched at a. The other law draws zeros that no sample meets, all of them crossings.
+auto exact_zeros(std::int64_t a, std::int64_t gap_steps, std::int64_t k, std::int64_t direction) -> fuzz::Verdict {
+    constexpr double step = 0.125;
+    const double first = step * static_cast<double>(a);
+    const double second = first + step * static_cast<double>(gap_steps);
+    const OdeRhs clock = [](double, State, Slope d) -> Result<void> {
+        d[0] = 1.0;
+        return {};
+    };
+    const auto g = [=](double t) { return std::pow(t - first, static_cast<double>(k)) * (second - t); };
+    OdeOptions o{.method = OdeMethod::rk4, .initial_step = step};
+    o.events = {{.g = [&](double t, State) -> Result<double> { return g(t); }, .direction = static_cast<int>(direction)}};
+    const auto s = solve_ivp(clock, 0.0, Vector{0.0}, second + 1.0, o);
+    if (!s) {
+        return "refused";
+    }
+    Vector want;
+    const bool falls_first = k % 2 == 0;  // positive before a, else rising through it
+    if (direction == 0 || direction == (falls_first ? -1 : 1)) {
+        want.push_back(first);
+    }
+    if (direction <= 0) {
+        want.push_back(second);
+    }
+    const auto found = s->events();
+    const bool same = std::ranges::equal(found, want, [](const OdeEventRecord& e, double t) { return std::abs(e.t - t) < 1e-12; });
+    return same ? fuzz::pass() : fuzz::Verdict{std::format("{} events, {} zeros", found.size(), want.size())};
 }
 
 // A ball that bounces on the floor: the times of the impacts are a geometric series.
@@ -498,6 +553,87 @@ auto sensitivity_law(OdeMethod m, double a, double b, double y0, double t) -> fu
     return miss <= 1e-4 * size ? fuzz::pass() : says("off by", miss);
 }
 
+// y' = 1 / (1 + ((p - offset) / scale)^2) + big: the scale of p, which may be far below 1 and below
+// |p|, and the size of f are free. In the law above every scale is near 1.
+auto sensitivity_at_any_scale(double scale, double position, bool shifted, double big) -> fuzz::Verdict {
+    const double offset = shifted ? 1.0 : 0.0;
+    if ((shifted && scale < 1e-8) || (big != 0.0 && scale * 1e-9 > 1.0)) {
+        return fuzz::skip();  // the rounding of p, or of f, hides the derivative
+    }
+    const double p = offset + scale * position;
+    const double u = (p - offset) / scale;
+    const ParametricRhs f = [=](double, State, State q, Slope d) -> Result<void> {
+        const double v = (q[0] - offset) / scale;
+        d[0] = big + 1.0 / (1.0 + v * v);
+        return {};
+    };
+    const auto s = solve_sensitivities(f, 0.0, Vector{0.0}, Vector{p}, 1.0);
+    if (!s) {
+        return "refused";
+    }
+    const double want = -2.0 * u / ((1.0 + u * u) * (1.0 + u * u)) / scale;
+    const double got = s->sensitivity(1.0).value().at(0);
+    // Relative to the largest slope; f / h rounds, with h at least about 1e-5 of the scale or 6e-9.
+    const double allowed = 1e-5 / scale + 1e-7;
+    return std::abs(got - want) <= allowed ? fuzz::pass() : fuzz::Verdict{std::format("{} instead of {}", got, want)};
+}
+
+// y'' + w^2 y = 1 with y = 0 at both ends, near and at the resonance w = pi, where there is no
+// solution. The other law stops before it. An answer must be right.
+auto near_resonance(double distance, double tolerance) -> fuzz::Verdict {
+    const double square = std::numbers::pi * std::numbers::pi + distance;
+    const OdeRhs f = [square](double, State y, Slope d) -> Result<void> {
+        d[0] = y[1];
+        d[1] = 1.0 - square * y[0];
+        return {};
+    };
+    const BoundaryResidual ends = [](State a, State b, Slope r) -> Result<void> {
+        r[0] = a[0];
+        r[1] = b[0];
+        return {};
+    };
+    const auto s = solve_bvp_collocation(f, ends, 0.0, 1.0, [](double) { return Vector{0.0, 0.0}; }, {.tolerance = tolerance});
+    if (!s) {
+        // The solution is of size 1 / distance: too large for the tolerance, or for its rounding.
+        const bool close = std::abs(distance) < 1e3 * tolerance || std::abs(distance) * tolerance < 1e-11;
+        return s == std::unexpected(MathError::not_converged) && close ? fuzz::pass() : fuzz::Verdict{"refused"};
+    }
+    if (distance == 0.0) {
+        return "a problem without a solution was solved";
+    }
+    const double w = std::sqrt(square);
+    const double want = (1.0 - 1.0 / std::cos(0.5 * w)) / square;
+    const double got = s->at(0.5).value().at(0);
+    return std::abs(got - want) <= 0.5 * std::abs(want) + 1e-3 ? fuzz::pass() : fuzz::Verdict{std::format("{} instead of {}", got, want)};
+}
+
+// y' = -L (y - cos(w (t - t0))) from the closed form, for any time scale and start. The stiff law has
+// no forcing, so no derivative with respect to t.
+auto forced_decay(OdeMethod m, double length, double start, double turns, double stiffness) -> fuzz::Verdict {
+    if (length < 1e-9 * std::abs(start) * std::max(1.0, stiffness)) {
+        return fuzz::skip();  // the rounding of t, times the rate of decay, exceeds the tolerance
+    }
+    const double end = start + length;
+    const double span = end - start;
+    const double w = turns / length;
+    const double rate = stiffness / length;
+    const OdeRhs f = [=](double t, State y, Slope d) -> Result<void> {
+        d[0] = -rate * (y[0] - std::cos(w * (t - start)));
+        return {};
+    };
+    auto o = options(m, 1e-7);
+    o.max_steps = 20000;
+    const auto s = solve_ivp(f, start, Vector{0.0}, end, o);
+    if (!s) {
+        // The steps of bdf must be equal to many digits, which times far from 0 do not allow.
+        return m == bdf && length < 1e-4 * std::abs(start) ? fuzz::pass() : refusal(m, s.error());
+    }
+    const double size = rate * rate + w * w;
+    const double want = rate / size * (rate * std::cos(w * span) + w * std::sin(w * span) - rate * std::exp(-rate * span));
+    const double miss = std::abs(s->final_state()[0] - want);
+    return miss <= 1e-4 ? fuzz::pass() : says("off by", miss);
+}
+
 auto tableau_rows(OdeMethod m) -> fuzz::Verdict {
     const auto t = butcher_tableau(m);
     if (!t) {
@@ -528,6 +664,40 @@ auto rosenbrock_rows(std::int64_t row) -> fuzz::Verdict {
     }
     return std::abs(a - t.c.at(i)) < 1e-12 && std::abs(g - t.d.at(i)) < 1e-12 ? fuzz::pass()
                                                                               : says("row sum", a);
+}
+
+// An end time out of all proportion to the step budget: an error, or the end really reached with a
+// finite state. y'' = -y for the methods of bounded step, which cannot cross such a span.
+auto extreme_end(OdeMethod m, double sign, double exponent) -> fuzz::Verdict {
+    const double t1 = sign * std::pow(10.0, exponent);
+    OdeOptions options;
+    options.method = m;
+    options.max_steps = 200;
+    options.initial_step = m == rk4 || m == implicit_midpoint || m == gauss4 || m == gauss6 || splits(m) ? 0.01 : 0.0;
+    const Vector q{1.0};
+    const Vector p{0.0};
+    const Vector both{1.0, 0.0};
+    const Linear oscillator{0.0, 1.0, -1.0, 0.0};
+    const SeparableSystem separable{
+        .velocity = [](double, State v, Slope out) -> Result<void> {
+            out[0] = v[0];
+            return {};
+        },
+        .force = [](double, State x, Slope out) -> Result<void> {
+            out[0] = -x[0];
+            return {};
+        }};
+    const auto run = splits(m) ? solve_separable(separable, 0.0, q, p, t1, options)
+                               : solve_ivp(oscillator.rhs(), 0.0, both, t1, options);
+    if (!run) {
+        return fuzz::pass();
+    }
+    const bool implicit = m == radau5 || m == bdf || m == rodas4 || m == automatic;
+    if (!implicit) {
+        return "claimed to cross a span that its steps cannot";
+    }
+    return run->final_time() == t1 && std::isfinite(largest(run->final_state())) ? fuzz::pass()
+                                                                                : fuzz::Verdict{"part of a solution"};
 }
 
 }  // namespace
@@ -561,8 +731,19 @@ auto main() -> int {
         .function("solve_separable is reversible", splitting_is_reversible,
                   fuzz::one_of(std::vector{verlet, yoshida4, yoshida6, yoshida8}), entry, entry,
                   fuzz::reals(0.01, 0.3))
+        .function("solve_ivp two crossings in one step", close_pair, adaptive_methods(),
+                  fuzz::reals(0.05, 0.95), fuzz::reals(1e-6, 0.02))
         .function("solve_ivp events", event_times, adaptive_methods(), fuzz::reals(-3.0, 3.0),
                   fuzz::reals(-0.9, 0.9))
+        .law("events at exact zeros", exact_zeros, fuzz::integers(1, 20), fuzz::integers(1, 12), fuzz::integers(1, 4),
+             fuzz::integers(-1, 1))
+        .law("fast forcing at any time", forced_decay, implicit_methods(), fuzz::magnitudes(-10.0, 2.0),
+             fuzz::mixed(fuzz::reals(-1.0, 1.0), fuzz::magnitudes(0.0, 6.0, true), 0.5), fuzz::reals(0.1, 20.0),
+             fuzz::magnitudes(-1.0, 4.0))
+        .law("sensitivities at any scale", sensitivity_at_any_scale, fuzz::magnitudes(-13.0, 3.0), fuzz::reals(-3.0, 3.0),
+             fuzz::Arbitrary<bool>::make(), fuzz::one_of(std::vector{0.0, 1.0}))
+        .law("a boundary problem near resonance", near_resonance,
+             fuzz::mixed(fuzz::magnitudes(-9.0, 0.0, true), fuzz::one_of(std::vector{0.0}), 0.2), fuzz::magnitudes(-9.0, -4.0))
         .function("solve_ivp bouncing", bouncing, adaptive_methods(), fuzz::reals(0.5, 20.0),
                   fuzz::reals(0.3, 0.95))
         .function("solve_ivp with a mass matrix", algebraic, implicit_methods(), entry, entry, entry,
@@ -575,5 +756,7 @@ auto main() -> int {
                   fuzz::reals(0.2, 3.0), entry, entry, fuzz::reals(0.1, 4.0))
         .function("butcher_tableau", tableau_rows, all_methods())
         .function("rodas4_tableau", rosenbrock_rows, fuzz::integers(0, 5))
+        .law("an extreme end time", extreme_end, all_methods(), fuzz::one_of(std::vector{-1.0, 1.0}),
+             fuzz::reals(5.0, 308.25))
         .run();
 }

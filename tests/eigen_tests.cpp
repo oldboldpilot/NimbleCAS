@@ -79,6 +79,26 @@ auto verify_eigenpair(TestContext& t, const Matrix& a, const Rational& lambda,
 
 auto main() -> int {
     return TestSuite("nimblecas.eigen")
+        .test("large_eigenvalues_with_a_fitting_characteristic_polynomial",
+              [](TestContext& t) {
+                  // Triangular: the eigenvalues are the diagonal. The constant term is about
+                  // -8 * 10^18, while the trace in Faddeev-LeVerrier is three times as large.
+                  const auto I = [](std::int64_t v) { return Rational::from_int(v); };
+                  const auto a = Matrix::from_rows({{I(2'000'000), I(1), I(0)},
+                                                    {I(0), I(2'000'001), I(1)},
+                                                    {I(0), I(0), I(2'000'002)}});
+                  t.expect(a.has_value(), "the matrix");
+                  if (!a) {
+                      return;
+                  }
+                  const auto got = rational_eigenvalues(*a);
+                  t.expect(got.has_value() && got->size() == 3, "three eigenvalues");
+                  if (got && got->size() == 3) {
+                      t.expect(got->front().first == I(2'000'000) &&
+                                   got->back().first == I(2'000'002),
+                               "the diagonal");
+                  }
+              })
         .test("char_poly_diagonal_2x2",
               [&](TestContext& t) {
                   // [[2,0],[0,3]] -> (lambda-2)(lambda-3) = lambda^2 - 5*lambda + 6.
