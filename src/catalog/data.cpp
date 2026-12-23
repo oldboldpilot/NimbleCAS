@@ -774,6 +774,9 @@ stability_margins	auto stability_margins(const TransferFunction& open_loop, std:
 R"text(core	docs/reference/core.md	`MathError`/`Result`, `make_error`, `CowPtr<T>`, `cache_line_size`.
 to_string_view	constexpr auto to_string_view(MathError err) noexcept -> std::string_view	
 make_error	template <typename T> constexpr auto make_error(MathError err) -> Result<T>	Convenience factory for the error branch, keeping call sites terse and fluent.
+try_transform	template <std::ranges::input_range R, typename F> constexpr auto try_transform(R&& range, F f) -> std::expected<std::vector<typename StepResult<F, R>::value_type>, typename StepResult<F, R>::error_type>	{ f(x) for each x }, or the first error. f returns a Result.
+try_fold	template <std::ranges::input_range R, typename T, typename F> constexpr auto try_fold(R&& range, T start, F f) -> StepResult<F, R, T>	f(...f(f(start, x0), x1)..., xn), or the first error. f takes the accumulator by value and returns a Result of its type; for an empty range the result is start.
+zip_results	template <typename E, typename... Ts> constexpr auto zip_results(std::expected<Ts, E>... results) -> std::expected<std::tuple<Ts...>, E>	The values of several results as a tuple, or the error of the first that failed. The arguments have all been computed: where a later one must not run after an error, use and_then.
 CowPtr	template <typename T> class CowPtr	
 CowPtr::make	template <typename... Args> static auto make(Args&&... args) -> CowPtr	
 CowPtr::read	auto read() const noexcept -> const T&	
