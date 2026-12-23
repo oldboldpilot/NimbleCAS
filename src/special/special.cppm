@@ -439,79 +439,7 @@ inline constexpr double kInvSqrtPi = 0.56418958354775628694807945156077259;
 // Lambert W & Wright Omega helpers
 // ---------------------------------------------------------------------------
 
-[[nodiscard]] auto halley_lambert_w(std::complex<double> z, std::complex<double> w)
-    -> Result<std::complex<double>> {
-    constexpr int kMaxIter = 64;
-    for (int iter = 0; iter < kMaxIter; ++iter) {
-        const std::complex<double> ew = std::exp(w);
-        if (!is_finite_complex(ew)) {
-            return make_error<std::complex<double>>(MathError::overflow);
-        }
-        const std::complex<double> f = w * ew - z;
-        const std::complex<double> wp1 = w + 1.0;
-        const std::complex<double> t = ew * wp1;
-        const std::complex<double> denom =
-            t - ((w + 2.0) * f) / (2.0 * wp1);
-        if (denom == std::complex<double>{0.0, 0.0} || !is_finite_complex(denom)) {
-            return make_error<std::complex<double>>(MathError::not_implemented);
-        }
-        const std::complex<double> dw = f / denom;
-        w -= dw;
-        if (!is_finite_complex(w)) {
-            return make_error<std::complex<double>>(MathError::overflow);
-        }
-        const double tol = 1e-15 * std::max(1.0, std::abs(w));
-        if (std::abs(dw) <= tol) {
-            return w;
-        }
-    }
-    return make_error<std::complex<double>>(MathError::not_implemented);
-}
-
 }  // namespace
-
-auto lambert_w(std::int64_t k, std::complex<double> z) -> Result<std::complex<double>> {
-    if (!is_finite_complex(z)) {
-        return make_error<std::complex<double>>(MathError::domain_error);
-    }
-    if (z == std::complex<double>{0.0, 0.0}) {
-        if (k == 0) {
-            return std::complex<double>{0.0, 0.0};
-        }
-        return make_error<std::complex<double>>(MathError::domain_error);
-    }
-    // Exact branch point z = -1/e
-    if (std::abs(z + std::complex<double>{kInvE, 0.0}) == 0.0 && (k == 0 || k == -1)) {
-        return std::complex<double>{-1.0, 0.0};
-    }
-
-    std::complex<double> w0{};
-    const std::complex<double> ze_p1 = std::numbers::e * z + 1.0;
-    const double abs_bp = std::abs(z + kInvE);
-
-    if (k == 0 && std::abs(z) < 0.25) {
-        // Series around z = 0 for principal branch
-        const std::complex<double> z2 = z * z;
-        w0 = z - z2 + 1.5 * z2 * z - (8.0 / 3.0) * z2 * z2;
-    } else if (abs_bp < 0.25 && (k == 0 || k == -1 || (k == 1 && z.imag() < 0.0))) {
-        // Branch-point expansion at z = -1/e (Corless et al. 1996)
-        std::complex<double> p = std::sqrt(2.0 * ze_p1);
-        if (k == -1 || (k == 1 && z.imag() < 0.0)) {
-            p = -p;
-        }
-        w0 = -1.0 + p - (1.0 / 3.0) * p * p + (11.0 / 72.0) * p * p * p;
-    } else {
-        const std::complex<double> l1 =
-            std::log(z) + std::complex<double>{0.0, kTwoPi * static_cast<double>(k)};
-        if (std::abs(l1) < 0.5) {
-            w0 = z / (1.0 + z);
-        } else {
-            const std::complex<double> l2 = std::log(l1);
-            w0 = l1 - l2 + l2 / l1;
-        }
-    }
-    return halley_lambert_w(z, w0);
-}
 
 auto lambert_w0(double x) -> Result<double> {
     if (!std::isfinite(x) || x < -kInvE) {
@@ -1523,48 +1451,6 @@ auto elliptic_e(double m) -> Result<double> {
     auto rd = carlson_rd(0.0, 1.0 - m, 1.0);
     if (!rd) return rd;
     return finish_real(*rf - (m / 3.0) * (*rd));
-}
-
-auto jacobi_elliptic(double u, double m) -> Result<JacobiElliptic> {
-    if (!std::isfinite(u) || !std::isfinite(m) || m < 0.0 || m > 1.0) {
-        return make_error<JacobiElliptic>(MathError::domain_error);
-    }
-    if (m == 0.0) {
-        return JacobiElliptic{std::sin(u), std::cos(u), 1.0};
-    }
-    if (m == 1.0) {
-        const double sech = 1.0 / std::cosh(u);
-        return JacobiElliptic{std::tanh(u), sech, sech};
-    }
-    // Descending Landen / AGM transformation (A&S 16.12)
-    double a = 1.0;
-    double b = std::sqrt(1.0 - m);
-    double c = std::sqrt(m);
-    std::array<double, 32> a_arr{};
-    std::array<double, 32> c_arr{};
-    int n = 0;
-    a_arr[0] = a;
-    c_arr[0] = c;
-    while (std::abs(c) > 1e-15 * a && n < 31) {
-        const double an = 0.5 * (a + b);
-        const double bn = std::sqrt(a * b);
-        c = 0.5 * (a - b);
-        a = an;
-        b = bn;
-        ++n;
-        a_arr[static_cast<std::size_t>(n)] = a;
-        c_arr[static_cast<std::size_t>(n)] = c;
-    }
-    double phi = std::ldexp(a * u, n);
-    for (int k = n; k >= 1; --k) {
-        const double ratio = c_arr[static_cast<std::size_t>(k)] /
-                             a_arr[static_cast<std::size_t>(k)];
-        phi = 0.5 * (phi + std::asin(ratio * std::sin(phi)));
-    }
-    const double sn = std::sin(phi);
-    const double cn = std::cos(phi);
-    const double dn = std::sqrt(std::max(0.0, 1.0 - m * sn * sn));
-    return JacobiElliptic{sn, cn, dn};
 }
 
 // ---------------------------------------------------------------------------

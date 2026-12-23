@@ -1397,4 +1397,22 @@ auto oblate_radial2(SpheroidalIndex idx, double c, double xi) -> Result<double> 
     return spheroidal_radial(idx, c, xi, 1.0, 2);
 }
 
+// ---------------------------------------------------------------------------
+// Jacobian elliptic functions (DLMF 22)
+// ---------------------------------------------------------------------------
+auto jacobi_elliptic(double u, double m) -> Result<JacobiElliptic> {
+    if (!std::isfinite(u) || !std::isfinite(m) || m < 0.0 || m > 1.0) {
+        return make_error<JacobiElliptic>(MathError::domain_error);
+    }
+    if (m == 0.0) {
+        return JacobiElliptic{std::sin(u), std::cos(u), 1.0};
+    }
+    if (m == 1.0) {
+        const double sech = 1.0 / std::cosh(u);
+        return JacobiElliptic{std::tanh(u), sech, sech};
+    }
+    const Jacobi j = sncndn(u, 1.0 - m);
+    return JacobiElliptic{j.sn, j.cn, j.dn};
+}
+
 }  // namespace nimblecas

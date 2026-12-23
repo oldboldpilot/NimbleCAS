@@ -2,7 +2,7 @@
 // first implementations returned inaccurate values as successes (backlog BL-007).
 // @author Olumuyiwa Oluwasanmi
 //
-// Kelvin, Struve, incomplete elliptic, Riemann zeta, Dirichlet eta and beta, polylogarithm,
+// Lambert W, Kelvin, Struve, incomplete elliptic, Riemann zeta, Dirichlet eta and beta, polylogarithm,
 // Debye. A result that cannot be
 // certified is MathError::not_implemented, never an approximation dressed up as a value.
 
@@ -171,6 +171,85 @@ template <class Reduced, class Complete>
 }
 
 }  // namespace
+
+// ---------------------------------------------------------------------------
+// Lambert W (DLMF 4.13)
+// ---------------------------------------------------------------------------
+namespace {
+
+using Cw = std::complex<double>;
+
+// Halley's iteration on w e^w = z. No value when it breaks down or does not settle.
+[[nodiscard]] auto halley_lambert_w(Cw z, Cw w) -> std::optional<Cw> {
+    for (int iter = 0; iter < 64; ++iter) {
+        const Cw ew = std::exp(w);
+        const Cw f = w * ew - z;
+        const Cw wp1 = w + 1.0;
+        const Cw dw = f / (ew * wp1 - ((w + 2.0) * f) / (2.0 * wp1));
+        w -= dw;
+        if (!std::isfinite(w.real()) || !std::isfinite(w.imag())) {
+            return std::nullopt;
+        }
+        if (std::abs(dw) <= 1e-15 * std::max(1.0, std::abs(w))) {
+            return w;
+        }
+    }
+    return std::nullopt;
+}
+
+// Whether w lies on branch k: W_k(z) + ln W_k(z) = ln z + 2 pi i k. The two sides differ by a
+// multiple of 2 pi i on any other branch. The one exception, real W_{-1} on [-1/e, 0), is
+// handled by the caller.
+[[nodiscard]] auto on_branch(double k, Cw z, Cw w) -> bool {
+    return std::abs(w + std::log(w) - std::log(z) - Cw{0.0, 2.0 * kPiR * k}) < 1.0;
+}
+
+}  // namespace
+
+auto lambert_w(std::int64_t k, std::complex<double> z) -> Result<std::complex<double>> {
+    constexpr double kBranchPoint = -1.0 / std::numbers::e;
+    const auto failure = [](MathError e) { return make_error<Cw>(e); };
+    if (!std::isfinite(z.real()) || !std::isfinite(z.imag()) || (z == Cw{} && k != 0)) {
+        return failure(MathError::domain_error);
+    }
+    if (z == Cw{}) {
+        return Cw{};
+    }
+    // The real branches: W_0 on [-1/e, inf) and W_{-1} on [-1/e, 0).
+    const double x = z.real();
+    if (z.imag() == 0.0 && x >= kBranchPoint && (k == 0 || (k == -1 && x < 0.0))) {
+        const auto w = k == 0 ? lambert_w0(x) : lambert_wm1(x);
+        return w ? Result<Cw>{Cw{*w, 0.0}} : failure(w.error());
+    }
+    const double branch = static_cast<double>(k);
+    const Cw p = std::sqrt(2.0 * (std::numbers::e * z + 1.0));
+    const auto near_branch_point = [](Cw q) {
+        return -1.0 + q - q * q / 3.0 + (11.0 / 72.0) * q * q * q;
+    };
+    const Cw l1 = std::log(z) + Cw{0.0, 2.0 * kPiR * branch};
+    const Cw l2 = std::log(l1);
+    const Cw log1p = std::log(1.0 + z);
+    // Starting points, best first for small |z| on the principal branch; a start that leads to
+    // another branch is rejected by on_branch.
+    const std::array<Cw, 5> starts{
+        std::abs(z) < 0.25 && k == 0 ? z * (1.0 - z + 1.5 * z * z)
+                                     : near_branch_point(k == 0 ? p : -p),
+        l1 - l2 + l2 / l1,
+        log1p * (1.0 - std::log(1.0 + log1p) / (2.0 + log1p)),
+        near_branch_point(k == 0 ? p : -p),
+        l1 - l2,
+    };
+    const auto attempt = [&](Cw start) -> std::optional<Cw> {
+        const auto w = halley_lambert_w(z, start);
+        return w && on_branch(branch, z, *w) ? w : std::nullopt;
+    };
+    for (const Cw& start : starts) {
+        if (const auto w = attempt(start)) {
+            return *w;
+        }
+    }
+    return failure(MathError::not_implemented);
+}
 
 // ---------------------------------------------------------------------------
 // Kelvin functions (DLMF 10.61): ber x + i bei x = J_0(x e^{3 pi i/4}),

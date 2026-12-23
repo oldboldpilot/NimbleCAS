@@ -124,6 +124,48 @@ auto exact_values(TestContext& t) -> void {
     exact(elliptic_f(0.0, 0.5), 0.0, "F(0|m) == 0");
 }
 
+// W_k(z) on every branch: w e^w = z and the branch identity W + ln W = ln z + 2 pi i k.
+auto lambert_branches(TestContext& t) -> void {
+    using C = std::complex<double>;
+    const double tau = 2.0 * std::numbers::pi;
+    // Both returned another branch before (mpmath values).
+    const auto near = [&](const Result<C>& w, C v, std::string_view name) {
+        t.expect(w.has_value() && std::abs(*w - v) <= 1e-14 * std::abs(v), name);
+    };
+    near(lambert_w(0, {0.3, -0.003}), C{0.23675862464203318, -0.00191431779769858137}, "W_0(0.3-0.003i)");
+    near(lambert_w(0, {0.0055, -0.363}), C{0.104444589042070111, -0.309910411935215557}, "W_0(0.0055-0.363i)");
+    near(lambert_w(-1, {-0.2, 0.0}), C{-2.54264135777352633, 0.0}, "W_{-1}(-0.2)");
+    for (double k = -4.0; k <= 4.0; k += 1.0) {
+        for (double exponent = -6.0; exponent <= 6.0; exponent += 0.5) {
+            for (double angle = -3.0; angle <= 3.0; angle += 0.25) {
+                const C z = std::polar(std::pow(10.0, exponent), angle);
+                const auto w = lambert_w(static_cast<std::int64_t>(k), z);
+                if (!w) {
+                    t.expect(false, std::format("W_{}({}, {}) succeeds", k, z.real(), z.imag()));
+                    continue;
+                }
+                const double residual = std::abs(*w * std::exp(*w) - z) /
+                                        (std::abs(z) * (1.0 + std::abs(*w)));
+                const double offset =
+                    std::abs(*w + std::log(*w) - std::log(z) - C{0.0, tau * k});
+                if (residual > 1e-14 || offset > 1e-6) {
+                    t.expect(false, std::format("W_{}({}, {}): residual {}, branch offset {}", k,
+                                                z.real(), z.imag(), residual, offset));
+                }
+            }
+        }
+    }
+}
+
+auto jacobi_near_one(TestContext& t) -> void {
+    const auto j = jacobi_elliptic(17.0, 1.0 - 0x1p-46);
+    t.expect(j.has_value(), "sn, cn, dn (17 | 1 - 2^-46) succeeds");
+    if (j) {
+        t.expect(std::abs(j->cn / 3.98909388465072109e-8 - 1.0) <= 1e-13, std::format("cn {:.17g}", j->cn));
+        t.expect(std::abs(j->dn / 1.25706569904908944e-7 - 1.0) <= 1e-13, std::format("dn {:.17g}", j->dn));
+    }
+}
+
 auto refusals(TestContext& t) -> void {
     const auto refused = [&](const Result<double>& r, MathError e, std::string_view name) {
         t.expect(!r.has_value() && r.error() == e, name);
@@ -151,6 +193,8 @@ auto main() -> int {
     return TestSuite("nimblecas.special (BL-007)")
         .test("reference_values", reference_values)
         .test("exact_values", exact_values)
+        .test("lambert_branches", lambert_branches)
+        .test("jacobi_near_one", jacobi_near_one)
         .test("refusals", refusals)
         .run();
 }
