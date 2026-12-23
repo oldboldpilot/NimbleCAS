@@ -238,6 +238,38 @@ auto transformer(std::string name, double ratio) -> Component {
     return c;
 }
 
+namespace {
+
+// Two ports: `control` is the equation of the first, `output` that of the second.
+auto two_port(std::string name, double k, const Expr& control, const Expr& output) -> Component {
+    auto c = transformer(std::move(name), k);
+    c.parameters = {{"k", k}};
+    c.equations.erase(c.equations.end() - 2, c.equations.end());
+    c.equations.push_back(control);
+    c.equations.push_back(output);
+    return c;
+}
+
+}  // namespace
+
+auto voltage_controlled_voltage_source(std::string name, double gain) -> Component {
+    return two_port(std::move(name), gain, s("i1"), minus(s("v2"), times(s("k"), s("v1"))));
+}
+
+auto voltage_controlled_current_source(std::string name, double conductance) -> Component {
+    return two_port(std::move(name), conductance, s("i1"),
+                    minus(s("i2"), times(s("k"), s("v1"))));
+}
+
+auto current_controlled_voltage_source(std::string name, double resistance) -> Component {
+    return two_port(std::move(name), resistance, s("v1"),
+                    minus(s("v2"), times(s("k"), s("i1"))));
+}
+
+auto current_controlled_current_source(std::string name, double gain) -> Component {
+    return two_port(std::move(name), gain, s("v1"), minus(s("i2"), times(s("k"), s("i1"))));
+}
+
 auto op_amp(std::string name) -> Component {
     Component c;
     c.name = std::move(name);

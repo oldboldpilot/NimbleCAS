@@ -5,6 +5,7 @@ module nimblecas.blocks;
 import std;
 import nimblecas.core;
 import nimblecas.symbolic;
+import nimblecas.linear_systems;
 import nimblecas.simulation;
 import nimblecas.reader;
 import nimblecas.evalnum;
@@ -321,6 +322,126 @@ auto quantizer(std::string name, const FixedFormat& format, double period) -> Re
     return quantized(s("u"), format).transform([&](const Expr& of_u) {
         return sampled_block(std::move(name), of_u, period);
     });
+}
+
+auto discrete_block(std::string name, const lti::StateSpace& system, double offset)
+    -> Result<Component> {
+    const auto none = [](const std::vector<double>& d) {
+        return std::ranges::all_of(d, [](double v) { return v == 0.0; });
+    };
+    return lti::validate(system).and_then([&]() -> Result<Component> {
+        if (!(system.dt > 0.0) || !std::isfinite(system.dt) || system.b.cols != 1 ||
+            system.c.rows != 1 || !none(system.input_delay) || !none(system.output_delay) ||
+            !(offset >= 0.0) || !std::isfinite(offset)) {
+            return make_error<Component>(MathError::domain_error);
+        }
+        Component c;
+        c.name = std::move(name);
+        const auto u = signal_in(c, "u");
+        const auto y = signal_out(c, "y", "y");
+        c.discrete.emplace_back("out", 0.0);
+        c.equations = {minus(y, s("out"))};
+        const std::size_t n = system.a.rows;
+        const auto at = [](char kind, std::size_t i) { return std::format("{}{}", kind, i); };
+        const double d = system.d.at(0, 0);
+        Sampler turn{.period = system.dt, .offset = offset, .assign = {}, .stage = 0};
+        Sampler next{.period = system.dt, .offset = offset, .assign = {}, .stage = 2};
+        // Without feedthrough the output comes from the state that is about to be taken.
+        const auto output = [&](char kind) {
+            std::vector<Expr> terms{Expr::integer(0)};
+            for (std::size_t j = 0; j < n; ++j) {
+                terms.push_back(num(system.c.at(0, j)).mul(s(at(kind, j))));
+            }
+            if (d != 0.0) {
+                terms.push_back(num(d).mul(u));
+            }
+            return Expr::sum(std::move(terms));
+        };
+        for (std::size_t i = 0; i < n; ++i) {
+            c.discrete.emplace_back(at('x', i), 0.0);
+            c.discrete.emplace_back(at('n', i), 0.0);
+            turn.assign.emplace_back(at('x', i), s(at('n', i)));
+            std::vector<Expr> terms{num(system.b.at(i, 0)).mul(u)};
+            for (std::size_t j = 0; j < n; ++j) {
+                terms.push_back(num(system.a.at(i, j)).mul(s(at('x', j))));
+            }
+            next.assign.emplace_back(at('n', i), Expr::sum(std::move(terms)));
+        }
+        if (d == 0.0) {
+            turn.assign.emplace_back("out", output('n'));
+            c.samplers = {turn, next};
+        } else {
+            c.samplers = {turn,
+                          {.period = system.dt, .offset = offset,
+                           .assign = {{"out", output('x')}}, .stage = 1},
+                          next};
+        }
+        return c;
+    });
+}
+
+auto rate_limiter(std::string name, double rising, double falling, double time, double y0)
+    -> Result<Component> {
+    const auto positive = [](double v) { return v > 0.0 && std::isfinite(v); };
+    if (!positive(rising) || !positive(falling) || !positive(time) || !std::isfinite(y0)) {
+        return make_error<Component>(MathError::domain_error);
+    }
+    Component c;
+    c.name = std::move(name);
+    const auto u = signal_in(c, "u");
+    const auto y = signal_out(c, "y", "y");
+    const auto wanted = minus(u, y).mul(num(1.0 / time));
+    c.equations = {minus(der(y), call("max", num(-falling), call("min", num(rising), wanted)))};
+    c.initial = {{"y", y0}};
+    // The rate has a corner where a limit is met or left: the integration starts afresh there,
+    // because a step taken across it can pass the error test and be wrong.
+    c.events = {{.when = minus(wanted, num(rising)), .direction = 0, .assign = {}},
+                {.when = wanted.add(num(falling)), .direction = 0, .assign = {}}};
+    return c;
+}
+
+auto backlash(std::string name, double width, double period, double y0) -> Result<Component> {
+    if (!(width >= 0.0) || !std::isfinite(width) || !(period > 0.0) || !std::isfinite(period) ||
+        !std::isfinite(y0)) {
+        return make_error<Component>(MathError::domain_error);
+    }
+    Component c;
+    c.name = std::move(name);
+    const auto u = signal_in(c, "u");
+    const auto y = signal_out(c, "y", "y");
+    c.discrete = {{"out", y0}};
+    c.equations = {minus(y, s("out"))};
+    const auto half = num(width / 2);
+    c.samplers = {{.period = period,
+                   .offset = 0.0,
+                   .assign = {{"out", call("max", minus(u, half),
+                                           call("min", u.add(half), s("out")))}}}};
+    return c;
+}
+
+auto limited_integrator(std::string name, double low, double high, double y0)
+    -> Result<Component> {
+    if (!(low < y0 && y0 < high) || !std::isfinite(low) || !std::isfinite(high)) {
+        return make_error<Component>(MathError::domain_error);
+    }
+    Component c;
+    c.name = std::move(name);
+    const auto u = signal_in(c, "u");
+    const auto y = signal_out(c, "y", "y");
+    const auto held = s("held");  // 1 at the upper limit, -1 at the lower, else 0
+    const auto free = minus(Expr::integer(1), held.mul(held));
+    c.discrete = {{"held", 0.0}};
+    c.equations = {minus(der(y), free.mul(u))};
+    c.initial = {{"y", y0}};
+    // Each condition is constant in the modes it does not belong to. A limit holds only when u
+    // still pushes: at a release, y is on the limit and u is zero up to rounding.
+    c.events = {{.when = free.mul(call("min", minus(y, num(high)), u)), .direction = 1,
+                 .assign = {{"held", Expr::integer(1)}, {"y", num(high)}}},
+                {.when = free.mul(call("min", minus(num(low), y), num(-1).mul(u))), .direction = 1,
+                 .assign = {{"held", Expr::integer(-1)}, {"y", num(low)}}},
+                {.when = held.mul(u).add(free), .direction = -1,
+                 .assign = {{"held", Expr::integer(0)}}}};
+    return c;
 }
 
 auto chart_block(std::string name, const Chart& chart, double period, double offset)
@@ -751,13 +872,45 @@ auto optimize_parameters(const Model& model, const std::vector<std::string>& par
         };
         // Each step costs a simulation, and a search whose least cost is zero never settles by
         // the relative spread of the costs.
-        const auto found = optimize::nelder_mead(
-            objective, start, {.max_iterations = 30 * (start.size() + 1)});
+        const optimize::Options budget{.max_iterations = 30 * (start.size() + 1)};
+        const auto failed_search = [](MathError code) {
+            return std::unexpected(ModelError{.code = code, .message = "the search failed"});
+        };
+        auto found = optimize::nelder_mead(objective, start, budget);
         if (!found) {
-            return std::unexpected(ModelError{.code = found.error(),
-                                              .message = "the search failed"});
+            return failed_search(found.error());
         }
-        return Optimum{.x = found->x, .cost = found->fx, .converged = found->converged};
+        // A simplex whose corners happen to cost the same, one on each side of a minimum, has
+        // no spread and stops there. So a point that it calls settled is tried on both sides of
+        // each parameter, and where one is lower a fresh simplex goes on from it.
+        const auto lower = [&](const std::vector<double>& x,
+                               double fx) -> std::optional<std::vector<double>> {
+            std::vector<double> y = x;
+            for (double& v : y) {
+                const double held = v;
+                const double step = held != 0.0 ? 1e-3 * held : 1e-3;
+                for (const double side : {step, -step}) {
+                    v = held + side;
+                    if (objective(y) < fx - 1e-9 * std::abs(fx)) {
+                        return y;
+                    }
+                }
+                v = held;
+            }
+            return std::nullopt;
+        };
+        std::optional<std::vector<double>> on;
+        if (found->converged) {
+            on = lower(found->x, found->fx);
+        }
+        for (int again = 0; again < 3 && on; ++again) {
+            found = optimize::nelder_mead(objective, *on, budget);
+            if (!found) {
+                return failed_search(found.error());
+            }
+            on = found->converged ? lower(found->x, found->fx) : std::nullopt;
+        }
+        return Optimum{.x = found->x, .cost = found->fx, .converged = found->converged && !on};
     });
 }
 
