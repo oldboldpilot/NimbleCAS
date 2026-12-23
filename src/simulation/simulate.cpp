@@ -966,7 +966,7 @@ private:
 
     // Integrates to the next sampling instant, event or the end.
     auto integrate() -> Checked<OdeSolution> {
-        return here().and_then([&] {
+        return here().and_then([&] { return guards(leaving_); }).and_then([&] {
             set_anchor();
             return solve_segment();
         });
@@ -1055,21 +1055,40 @@ private:
         y_ = solved.final_state();
         const double before = now_;
         now_ = reached;
-        if (solved.stop_reason() != OdeStop::terminal_event) {
-            return {};
-        }
         Assigned next;
         std::vector<std::string> origins;
+        std::vector<std::size_t> hit;
+        std::vector<double> at_end;
+        const auto take = [&](std::size_t i) -> Checked<void> {
+            origins.push_back(s_.flat.event_origins.at(i));
+            out_.events.push_back({.time = reached, .origin = origins.back()});
+            return pending(s_.actions.at(i), next);
+        };
         return follow(now_, y_)
             .and_then([&] {
-                return each(solved.events(), [&](const OdeEventRecord& hit) -> Checked<void> {
-                    if (hit.event >= s_.actions.size()) {
+                if (solved.stop_reason() != OdeStop::terminal_event) {
+                    return Checked<void>{};
+                }
+                return each(solved.events(), [&](const OdeEventRecord& found) -> Checked<void> {
+                    if (found.event >= s_.actions.size()) {
                         return {};  // the choice of states, which reselect sees to
                     }
-                    origins.push_back(s_.flat.event_origins.at(hit.event));
-                    out_.events.push_back({.time = reached, .origin = origins.back()});
-                    return pending(s_.actions.at(hit.event), next);
+                    hit.push_back(found.event);
+                    return take(found.event);
                 });
+            })
+            .and_then([&] { return guards(at_end); })
+            .and_then([&] {
+                // A condition that is zero up to rounding where the segment ends, at a sampling
+                // instant for one, is taken by the solver for one that starts there in the next
+                // segment, and its crossing would be lost: it acts now.
+                return each(std::views::iota(std::size_t{0}, at_end.size()),
+                            [&](std::size_t i) -> Checked<void> {
+                                if (std::ranges::contains(hit, i) || !arrived(i, at_end.at(i))) {
+                                    return {};
+                                }
+                                return take(i);
+                            });
             })
             .and_then([&]() -> Checked<void> {
                 if (origins.empty()) {
@@ -1083,6 +1102,15 @@ private:
                 }
                 return apply(next);
             });
+    }
+
+    // Whether the condition of event i came to zero over the segment, in its direction.
+    [[nodiscard]] auto arrived(std::size_t i, double value) const -> bool {
+        constexpr double zero = 1e-12;
+        const int direction = s_.flat.events.at(i).direction;
+        const double start = leaving_.at(i);
+        return std::abs(value) <= zero && ((direction >= 0 && start < -zero) ||
+                                           (direction <= 0 && start > zero));
     }
 
     // false when the end is reached.
@@ -1111,6 +1139,7 @@ private:
     std::vector<Anchor> anchors_;
     std::vector<double> between_;  // scratch of follow
     std::vector<double> before_;
+    std::vector<double> leaving_;  // the conditions of the events where the segment starts
     std::size_t oldest_ = 0;
     double end_;
     SimulationOptions options_;

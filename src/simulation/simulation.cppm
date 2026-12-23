@@ -121,6 +121,15 @@ struct Model {
 [[nodiscard]] auto ideal_switch(std::string name, double closes_at) -> Component;
 // Pins p1 n1 p2 n2: v1 = ratio v2, ratio i1 + i2 = 0.
 [[nodiscard]] auto transformer(std::string name, double ratio) -> Component;
+// Controlled sources, pins p1 n1 (the control) and p2 n2 (the output), v = v(p) - v(n), i into p.
+// The voltage controlled ones draw no control current: v2 = gain v1, and i2 = conductance v1.
+// The current controlled ones have no control voltage: v2 = resistance i1, and i2 = gain i1.
+[[nodiscard]] auto voltage_controlled_voltage_source(std::string name, double gain) -> Component;
+[[nodiscard]] auto voltage_controlled_current_source(std::string name, double conductance)
+    -> Component;
+[[nodiscard]] auto current_controlled_voltage_source(std::string name, double resistance)
+    -> Component;
+[[nodiscard]] auto current_controlled_current_source(std::string name, double gain) -> Component;
 // Ideal op-amp, pins plus, minus, out: v(plus) = v(minus), no input current.
 [[nodiscard]] auto op_amp(std::string name) -> Component;
 // Pins p, n and the rotational flange shaft: v = r i + l i' + k phi', torque on the load k i.

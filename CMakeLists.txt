@@ -999,7 +999,8 @@ add_library(nimblecas_blocks ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_blocks PUBLIC FILE_SET CXX_MODULES FILES src/blocks/blocks.cppm)
 target_sources(nimblecas_blocks PRIVATE src/blocks/blocks.cpp)
 target_link_libraries(nimblecas_blocks
-  PUBLIC nimblecas_simulation nimblecas_symbolic nimblecas_core std_module
+  PUBLIC nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic nimblecas_core
+         std_module
   PRIVATE nimblecas_reader nimblecas_evalnum nimblecas_optimize)
 
 # The generated step of one model, compiled into the test.
