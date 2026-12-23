@@ -35,7 +35,7 @@ References: Incropera, DeWitt, Bergman and Lavine, Fundamentals of Heat and Mass
 | Transients | `lumped_response` | (T - T_fluid) / (T_0 - T_fluid) = exp(-Bi Fo), with L = volume / surface, for a body without inner differences |
 | Transients | `transient_roots` | The first `count` roots, at most 1000, of z tan z = Bi for a `plate`, z J1(z) = Bi J0(z) for a `cylinder`, or 1 - z cot z = Bi for a `sphere` |
 | Transients | `TransientResponse` | `temperature`, (T - T_fluid) / (T_0 - T_fluid) at the position, and `heat`, the part of the heat that has been exchanged of all that will be |
-| Transients | `transient_response` | Heisler's charts, by as many terms of the series as an error of about 1e-10 needs, at the position from 0, the middle, to 1. A product of plates, or of a plate and a cylinder, gives the temperatures of bars and short cylinders |
+| Transients | `transient_response` | Heisler's charts, by sqrt(35 / Fo) / pi + 2 terms of the series (no count parameter), at the position from 0, the middle, to 1. A product of plates, or of a plate and a cylinder, gives the temperatures of bars and short cylinders |
 | Transients | `heisler_response` | The first term of the series alone, Heisler's approximation |
 | Half spaces | `HalfSpace` | A half space with `conductivity` (1 by default) and `diffusivity` (1 by default), first at the uniform temperature T_0 |
 | Half spaces | `half_space_jump` | (T - T_0) / (T_surface - T_0) at depth `x` and `time`, for a surface temperature that jumps |
@@ -63,22 +63,22 @@ Errors are returned as a `MathError` in a `Result`.
 
 | Error | Where it is returned |
 |---|---|
-| `domain_error` | An argument outside the range that is stated, or a formula used where it is not valid. Examples: `lumped_response` with a Biot number above 0.1; `heisler_response` with a Fourier number below 0.2; `shape_factor` for `buried_cylinder` with c below 10 a |
+| `domain_error` | An argument outside the range that is stated, or a formula used where it is not valid. Examples: `lumped_response` with a Biot number above 0.1; `fin_performance` with a Biot number above 0.1; `heisler_response` with a Fourier number below 0.2; `shape_factor` for `buried_cylinder` with c below 10 a |
 | `not_implemented` | `transient_response` for a Fourier number below 1e-4, where the half space is the better model. `fin_performance` for a ring where sqrt(2 h / (k t)) r is above 600 at the rim and not at the base |
 
 ## Example
 
 The tests use the helper `near`, defined at the top of the anonymous namespace in `tests/heat_conduction_tests.cpp`.
 `near` checks that the relative error of `got` against `want` is within `relative`. The lines below are copied from
-the tests:
+the `steady` test:
 
 ```cpp
-auto near(TestContext& t, double got, double want, double relative, std::string_view what) -> void {
-    t.expect(std::abs(got - want) <= relative * std::abs(want), std::format("{}: {}, not {}", what, got, want));
-}
 // Example 3.5: k = 0.055, h = 5 give 11 mm.
 near(t, critical_insulation_radius(BodyShape::cylinder, 0.055, 5).value(), 0.011, 1e-14, "insulation");
 ```
+
+The check passes when the critical radius of insulation of a cylinder, for k = 0.055 and h = 5, is 0.011 m, to a
+relative error of 1e-14.
 
 ## Verification
 

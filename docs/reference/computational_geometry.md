@@ -49,6 +49,26 @@ Every decision is exact. Points are named by their place in the list.
 | `Place` | `enum class`: `outside`, `boundary`, `inside`. |
 | `LatticePoints` | `inside` and `boundary` as `std::int64_t`. Compares with `==`. |
 
+## Signatures
+
+The declarations from `src/computational_geometry/computational_geometry.cppm`, in the namespace `nimblecas::geometry`. The types are in the tables above.
+
+```cpp
+auto orientation(Point a, Point b, Point c) -> Result<int>;
+auto in_circle(Point a, Point b, Point c, Point d) -> Result<int>;
+auto segments_meet(Point a, Point b, Point c, Point d) -> Result<bool>;
+auto convex_hull(std::span<const Point> points) -> Result<std::vector<std::size_t>>;
+auto closest_pair(std::span<const Point> points) -> Result<PointPair>;
+auto farthest_pair(std::span<const Point> points) -> Result<PointPair>;
+auto delaunay_triangulation(std::span<const Point> points) -> Result<std::vector<Triangle>>;
+auto voronoi_edges(std::span<const Point> points) -> Result<std::vector<VoronoiEdge>>;
+auto is_simple_polygon(std::span<const Point> polygon) -> Result<bool>;
+auto twice_area(std::span<const Point> polygon) -> Result<std::int64_t>;
+auto locate(std::span<const Point> polygon, Point p) -> Result<Place>;
+auto triangulate_polygon(std::span<const Point> polygon) -> Result<std::vector<Triangle>>;
+auto count_lattice_points(std::span<const Point> polygon) -> Result<LatticePoints>;
+```
+
 ## Limits
 
 - Coordinates are from -2^29 to 2^29. Other points are an overflow; scale them to fit.
@@ -74,15 +94,15 @@ Every decision is exact. Points are named by their place in the list.
 
 ## Example
 
-```cpp
-import nimblecas.computational_geometry;
-using namespace nimblecas::geometry;
+These lines from `polygons` in `tests/computational_geometry_tests.cpp` use the arrow {0, 0}, {4, 4}, {0, 2}, {-4, 4}. They check that its twice area is 16, that (0, 1) is inside, that the triangles are {0, 1, 2} and {0, 2, 3}, and that Pick's counts are 3 inside and 12 on the sides.
 
-std::vector<Point> arrow{{0, 0}, {4, 4}, {0, 2}, {-4, 4}};
-auto twice = twice_area(arrow).value();           // 16
-auto where = locate(arrow, {0, 1}).value();       // Place::inside
-auto pick = count_lattice_points(arrow).value();  // inside 3, boundary 12
-auto cut = triangulate_polygon(arrow).value();    // {0, 1, 2} and {0, 2, 3}
+```cpp
+                  const Points arrow{{0, 0}, {4, 4}, {0, 2}, {-4, 4}};
+                  t.expect(is_simple_polygon(arrow) == true && twice_area(arrow) == 16 && is_simple_polygon(Points{{0, 0}, {2, 2}, {2, 0}, {0, 2}}) == false && is_simple_polygon(Points{{0, 0}, {1, 0}, {2, 0}, {0, 2}}) == false && !twice_area(Points{{0, 0}, {1, 1}}), "arrow");
+                  t.expect(locate(arrow, {0, 1}) == Place::inside && locate(arrow, {0, 3}) == Place::outside && locate(arrow, {2, 3}) == Place::boundary && locate(arrow, {-9, 0}) == Place::outside, "places");
+                  t.expect(triangulate_polygon(arrow) == std::vector<Triangle>{{0, 1, 2}, {0, 2, 3}} && !triangulate_polygon(Points{{0, 0}, {2, 2}, {2, 0}, {0, 2}}), "triangles");
+                  // Twice the area is 16, with 4 + 2 + 2 + 4 points on the sides.
+                  t.expect(count_lattice_points(arrow) == LatticePoints{.inside = 3, .boundary = 12}, "Pick");
 ```
 
 ## See also

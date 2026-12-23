@@ -65,7 +65,7 @@ Errors are returned as a `MathError` in a `Result`.
 
 | Error | Where it is returned |
 |---|---|
-| `domain_error` | An argument outside the stated range, or a state that is not admissible. Examples: `gas_riemann`, when a vacuum opens between the waves; `water_riemann`, when the bed falls dry between them; `limited_slope`, for `weno5` |
+| `domain_error` | An argument outside the stated range, or a state that is not admissible. Examples: `gas_riemann`, when a vacuum opens between the waves; `water_riemann`, when the bed falls dry between them; `limited_slope`, for `weno5`; `cell_center`, for a cell that is not there |
 | `not_implemented` | A Riemann solver that the system does not have. Example: `riemann_flux` with `hllc` for a scalar law. |
 | `not_converged` | The solution left the admissible states, or `max_steps` were not enough. Example: `solve_finite_volumes` |
 
@@ -80,6 +80,8 @@ const auto sod = gas_riemann({1, 0, 1}, {0.125, 0, 0.1}, 1.4).value();
 t.expect(!sod.left_shock && sod.right_shock, "a rarefaction and a shock");
 near(t, sod.density_left, 0.42632, 5e-6, "Toro, table 4.3");
 ```
+
+The checks pass: Sod's problem gives a rarefaction on the left and a shock on the right, with a density of 0.42632 on the left of the contact, to within 5e-6.
 
 ## Verification
 

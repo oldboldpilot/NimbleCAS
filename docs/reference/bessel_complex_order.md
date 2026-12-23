@@ -4,7 +4,7 @@
 
 Source: `src/bessel_complex_order/bessel_complex_order.cppm`
 
-Bessel functions of complex order and complex argument (DLMF chapter 10): J, Y, I, K and the two Hankel functions. It also has the spherical function i_n^(2), and Kelvin's functions of real order. Every function returns a `Result` and reports a `MathError` for an argument outside its domain. The order and the argument are complex, except for the Kelvin functions, which take real values.
+Bessel functions of complex order and complex argument (DLMF chapter 10): J, Y, I, K and the two Hankel functions. It also has the spherical function i_n^(2), and Kelvin's functions of real order. Every function in the table returns a `Result` and reports a `MathError` for an argument outside its domain. The order and the argument are complex, except for the Kelvin functions, which take real values.
 
 The values come from power series and from Tricomi's U, computed in 512-bit arithmetic with an error bound, and rounded to double at the end. Each function is the principal branch, cut along (-inf, 0]. On the cut the values are taken from above it.
 
@@ -48,17 +48,16 @@ Where the function cannot reach the bits it needs, it refuses rather than give a
 |---|---|
 | `domain_error` | an argument is not finite; or z = 0 is the singularity of the function, such as Y, K, H1 and H2 at 0; or n < 0 for i_n^(2) |
 | `overflow` | the modulus is above the range of double. Below the range the value is 0 |
-| `not_implemented` | too few bits are certain, for orders or arguments beyond some hundreds |
+| `not_implemented` | too few bits are certain, for orders or arguments beyond some hundreds; and for `spherical_bessel_i2`, n above 100 000 |
 
 ## Example
 
 From `tests/bessel_complex_order_tests.cpp`: `bessel_j_of_order({0.5, 1.0}, {2.0, -1.0})` is 2.771908252026087092 + 1.111196031617690373 i. The test checks it to a relative error of 4e-16. The same file checks that J at order 1/2 equals sin(z) / sqrt(pi) at z = 2.
 
-```cpp
-import nimblecas.core;
-import nimblecas.bessel_complex_order;
+The line from `bessel_j` in `tests/bessel_complex_order_tests.cpp`, which checks the value above:
 
-auto j = nimblecas::bessel_j_of_order({0.5, 1.0}, {2.0, -1.0});  // Result<std::complex<double>>
+```cpp
+    near(t, bessel_j_of_order({0.5, 1.0}, {2.0, -1.0}), {2.771908252026087092, 1.111196031617690373}, "bessel_j_of_order");
 ```
 
 ## Tests

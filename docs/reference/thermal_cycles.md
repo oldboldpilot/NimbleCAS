@@ -20,7 +20,7 @@ References: Cengel and Boles, Thermodynamics (8th edition), chapters 9 to 11; Cu
 | Bounds | `carnot_heat_pump` | hot / (hot - cold), for 0 < cold < hot |
 | Gas cycles | `PerfectGas` | `heat_ratio` (C_P / C_V, from 1.0001 to 10, 1.4 by default), `temperature` (at the start of the compression, 300.0 by default) and `pressure` (there, from 1e-6 to 1e12, 101325.0 by default) |
 | Gas cycles | `dual_cycle` | Compression, heating at constant volume by the pressure ratio, then at constant pressure by the volume ratio `cutoff`, expansion and cooling. Sabathe's cycle |
-| Gas cycles | `otto_cycle` | The Otto cycle, with the compression ratio and the heat `heat` absorbed at constant volume |
+| Gas cycles | `otto_cycle` | The Otto cycle, with the compression ratio and the heat `heat` absorbed at constant volume, above 0 and in J/mol |
 | Gas cycles | `diesel_cycle` | The Diesel cycle, with the compression ratio and the `cutoff` at which heat is absorbed at constant pressure |
 | Gas cycles | `BraytonOptions` | `compressor_efficiency` (isentropic), `turbine_efficiency`, `regenerator` (the effectiveness) and `stages` (of equal pressure ratio, with cooling and reheating between them) |
 | Gas cycles | `brayton_cycle` | The gas turbine cycle with the pressure ratio and `hottest`, the temperature at the turbine inlet, and the `options` |
@@ -73,18 +73,19 @@ Other errors are those of `nimblecas.thermodynamics`.
 ## Example
 
 The tests use the helper `near`, defined at the top of `tests/thermal_cycles_tests.cpp`. `near` checks that the
-value agrees with the expected one to a relative tolerance. The lines below are copied from the tests:
+value agrees with the expected one to a relative tolerance. The lines below are copied from the `gases` test:
 
 ```cpp
-auto near(TestContext& t, double got, double want, double relative, std::string_view what) -> void {
-    t.expect(std::abs(got - want) <= relative * std::abs(want), std::format("{}: {}, not {}", what, got, want));
-}
 const PerfectGas air{.heat_ratio = 1.4, .temperature = 290, .pressure = 95000};
 const auto otto = otto_cycle(air, 8, 23000).value();
 near(t, otto.performance, 1 - std::pow(8, -0.4), 1e-13, "Otto");
 near(t, otto.heat_in, 23000, 1e-13, "Otto's heat");
+near(t, otto.states.at(2).temperature, 290 * std::pow(8, 0.4) + 23000 / (2.5 * kR), 1e-13, "after the combustion");
 t.expect(otto.states.size() == 4, "four states");
 ```
+
+The checks pass: an Otto cycle with compression ratio 8 and 23000 J/mol of heat has the efficiency 1 - 8^-0.4, takes in
+the heat, and has four states.
 
 ## Verification
 

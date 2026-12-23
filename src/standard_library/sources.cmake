@@ -143,6 +143,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_pdeham.cpp
   src/standard_library/bind_pdenum.cpp
   src/standard_library/bind_pfd.cpp
+  src/standard_library/bind_physical_units.cpp
   src/standard_library/bind_planar_systems.cpp
   src/standard_library/bind_polyexpr.cpp
   src/standard_library/bind_portable_math.cpp
@@ -370,6 +371,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_pdeham
   nimblecas_pdenum
   nimblecas_pfd
+  nimblecas_physical_units
   nimblecas_planar_systems
   nimblecas_polyexpr
   nimblecas_polynomial
