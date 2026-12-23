@@ -86,7 +86,8 @@ auto measures(std::uint64_t seed) -> fuzz::Verdict {
     if (!tilted) {
         return "no Esscher transform";
     }
-    if (!atoms_agree(a) || !atoms_agree(*tilted) || !atoms_agree(levy_reflected(*tilted).value()) || !atoms_agree(levy_sum(a, *tilted).value())) {
+    if (!atoms_agree(a) || !tilted.transform(atoms_agree).value_or(false) || !tilted.and_then(levy_reflected).transform(atoms_agree).value_or(false) ||
+        !tilted.and_then([&](const LevyModel& m) { return levy_sum(a, m); }).transform(atoms_agree).value_or(false)) {
         return "the atoms are not those of the exponent";
     }
     for (std::size_t order = 2; order <= 4; ++order) {

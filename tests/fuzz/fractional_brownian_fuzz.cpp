@@ -41,9 +41,10 @@ auto near_brownian(double tenth, std::int64_t lag) -> fuzz::Verdict {
     const double h = 0.5 + shift;
     const double k = static_cast<double>(lag);
     const double slope = lag == 1 ? 2.0 * std::numbers::ln2 : (k + 1.0) * std::log1p(1.0 / k) + (k - 1.0) * std::log1p(-1.0 / k);
-    const double got = fractional_noise_covariance(h, static_cast<std::uint64_t>(lag)).value();
     const double want = (h - 0.5) * slope;
-    return holds(std::abs(got - want) <= (1e-11 + 40.0 * std::abs(h - 0.5)) * std::abs(want), std::format("{} for {}", got, want));
+    return fractional_noise_covariance(h, static_cast<std::uint64_t>(lag))
+        .transform([&](double got) { return holds(std::abs(got - want) <= (1e-11 + 40.0 * std::abs(h - 0.5)) * std::abs(want), std::format("{} for {}", got, want)); })
+        .value_or(fuzz::Verdict{"refused"});
 }
 auto symbolic_covariance(std::int64_t p, std::int64_t a, std::int64_t b) -> fuzz::Verdict {
     const Expr h = n(p) / n(8);
