@@ -37,6 +37,10 @@ there is not seen as an edge.
 | `SignalState` | `name`, `rate` (an expression: the derivative of the state) and `initial` (0). |
 | `Subsystem` | `inputs`, `states` (a list of `SignalState`) and `outputs` (pairs of a name and an expression in the inputs, states and time). |
 | `Optimum` | `x` (the best parameter values), `cost` and `converged`. |
+| `Chart` | `inputs` (input pins), `memory` (pairs of a held value's name and its start value; these are output pins) and `regions`, in the order they act. |
+| `Region` | `name` (its output pin: the number of the active state without children), `states`, `initial` (a state without parent) and `transitions`. |
+| `ChartState` | `name`, `parent` (an earlier state, or none), `initial` (for a state with children: the child entered by default), and the actions `entry`, `during` and `exit`. |
+| `ChartTransition` | `from` and `to` (state numbers), `guard` (an expression) and `actions`. |
 
 ## API
 
@@ -44,6 +48,9 @@ there is not seen as an edge.
 | :--- | :--- |
 | `lookup(points, values, x)` | An expression: piecewise linear through the pairs, held at the end values outside the range. Returns `Result<Expr>`. |
 | `lookup_block(name, points, values)` | A component with input `u` and output `y`, where y is the lookup of u. |
+| `lookup_2d(x_points, y_points, values, x, y)` | An expression: bilinear through the points (x[i], y[j]) with values[i][j], held at the edges outside. Returns `Result<Expr>`. |
+| `lookup_2d_block(name, x_points, y_points, values)` | A component with inputs `u1` (x) and `u2` (y) and output `y`. |
+| `chart_block(name, chart, period, offset)` | A component that runs the state machine `chart` every `period` from `offset`. The first run enters the initial states. Each later run lets the regions act in order, and each region takes at most one transition. Names starting with `chart_` are reserved. |
 | `quantize(v, format)` | The value that the format holds for `v`. |
 | `quantized(u, format)` | The same as an expression in `u`. The caller keeps |u 2^fraction| below 2^52 when wrapping. |
 | `quantizer(name, format, period)` | A component with input `u` and output `y`: u is quantised at every period. |
