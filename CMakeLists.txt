@@ -5276,6 +5276,18 @@ target_link_libraries(zeta_functions_tests PRIVATE nimblecas_zeta_functions nimb
 add_test(NAME zeta_functions_tests COMMAND zeta_functions_tests)
 nimblecas_add_fuzz(zeta_functions nimblecas_diophantine nimblecas_bigratpoly nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_special nimblecas_bigint nimblecas_bigrational nimblecas_bernoulli_polynomials)
 
+# ---- nimblecas.confluent_heun : confluent forms of Heun's equation (DLMF 31.12) ----
+add_library(nimblecas_confluent_heun ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_confluent_heun PUBLIC
+  FILE_SET CXX_MODULES FILES src/confluent_heun/confluent_heun.cppm)
+target_sources(nimblecas_confluent_heun PRIVATE src/confluent_heun/confluent_heun.cpp)
+target_link_libraries(nimblecas_confluent_heun
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_wide_linear_ode)
+add_executable(confluent_heun_tests tests/confluent_heun_tests.cpp)
+target_link_libraries(confluent_heun_tests PRIVATE nimblecas_confluent_heun nimblecas_hypergeometric_functions nimblecas_testing std_module)
+add_test(NAME confluent_heun_tests COMMAND confluent_heun_tests)
+nimblecas_add_fuzz(confluent_heun nimblecas_hypergeometric_functions nimblecas_special)
+
 # ---- nimblecas.quantum_states : density matrices, channels, entanglement, open systems ----
 add_library(nimblecas_quantum_states ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum_states PUBLIC
