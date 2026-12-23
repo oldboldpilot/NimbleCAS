@@ -597,6 +597,14 @@ target_sources(nimblecas_sat PRIVATE src/sat/incremental.cpp)
 target_link_libraries(nimblecas_sat
   PUBLIC nimblecas_rng nimblecas_parallel nimblecas_core std_module)
 
+# ---- nimblecas.umbral : Sheffer sequences, delta operators, Riordan arrays ----
+add_library(nimblecas_umbral ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_umbral PUBLIC
+  FILE_SET CXX_MODULES FILES src/umbral/umbral.cppm)
+target_sources(nimblecas_umbral PRIVATE src/umbral/umbral.cpp)
+target_link_libraries(nimblecas_umbral
+  PUBLIC nimblecas_bigpowerseries nimblecas_bigratpoly nimblecas_bigrational nimblecas_core std_module)
+
 # ---- nimblecas.stationary : Jacobi, Gauss-Seidel, SOR and SSOR ----
 add_library(nimblecas_stationary ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_stationary PUBLIC
@@ -2101,6 +2109,10 @@ target_link_libraries(sat_tests
   PRIVATE nimblecas_sat nimblecas_rng nimblecas_parallel nimblecas_core nimblecas_testing
           std_module)
 add_test(NAME sat_tests COMMAND sat_tests)
+add_executable(umbral_tests tests/umbral_tests.cpp)
+target_link_libraries(umbral_tests
+  PRIVATE nimblecas_umbral nimblecas_core nimblecas_testing std_module)
+add_test(NAME umbral_tests COMMAND umbral_tests)
 add_executable(stationary_tests tests/stationary_tests.cpp)
 target_link_libraries(stationary_tests
   PRIVATE nimblecas_stationary nimblecas_core nimblecas_testing std_module)
@@ -2411,6 +2423,7 @@ nimblecas_add_fuzz(sat)
 nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(quadrature)
 nimblecas_add_fuzz(stationary)
+nimblecas_add_fuzz(umbral nimblecas_fuzz_exact)
 nimblecas_add_fuzz(fractional nimblecas_fuzz_exact)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
