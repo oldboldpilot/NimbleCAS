@@ -114,7 +114,6 @@ reader
 recurrence
 riskextra
 rng
-roots
 rothstein
 sat_compile
 sat_dist

@@ -221,6 +221,7 @@ target_link_libraries(nimblecas_fft
 add_library(nimblecas_roots ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_roots PUBLIC
   FILE_SET CXX_MODULES FILES src/roots/roots.cppm)
+target_sources(nimblecas_roots PRIVATE src/roots/roots.cpp)
 target_link_libraries(nimblecas_roots
   PUBLIC nimblecas_bigratpoly nimblecas_bigrational nimblecas_bigint nimblecas_ratpoly
          nimblecas_core std_module)
@@ -2698,6 +2699,7 @@ nimblecas_add_fuzz(bigmatrix nimblecas_fuzz_exact)
 nimblecas_add_fuzz(symbolic nimblecas_fuzz_exact)
 nimblecas_add_fuzz(simplify nimblecas_fuzz_exact nimblecas_evalnum)
 nimblecas_add_fuzz(expand nimblecas_fuzz_exact)
+nimblecas_add_fuzz(roots nimblecas_fuzz_exact)
 nimblecas_add_fuzz(diff nimblecas_fuzz_exact nimblecas_evalnum)
 nimblecas_add_fuzz(powerseries nimblecas_fuzz_exact)
 nimblecas_add_fuzz(bigpowerseries nimblecas_fuzz_exact)
