@@ -1,0 +1,120 @@
+// Known answers for nimblecas.combinatorial_generation. Sources: OEIS A000041 (partitions), A000110
+// (set partitions), A000108 (trees), A000081 (rooted trees), A000055 (free trees), A000031 and
+// A001037 (binary necklaces and Lyndon words), A014552 (Langford pairings, up to reversal), and
+// short lists written out by hand.
+// @author Olumuyiwa Oluwasanmi
+
+import std;
+import nimblecas.core;
+import nimblecas.bigint;
+import nimblecas.combinatorial_generation;
+import nimblecas.testing;
+
+using namespace nimblecas;
+using namespace nimblecas::generation;
+using nimblecas::testing::TestContext;
+using nimblecas::testing::TestSuite;
+
+namespace {
+
+using Tuples = std::vector<Tuple>;
+
+auto listed(const auto& sequence) {
+    std::vector<std::ranges::range_value_t<decltype(sequence)>> all;
+    for (const auto& object : sequence) {
+        all.push_back(object);
+    }
+    return all;
+}
+// The numbers of objects for n = first, first + 1, ...
+auto counts(auto generate, std::size_t first, std::size_t terms) -> Tuple {
+    Tuple out;
+    for (std::size_t n = first; n < first + terms; ++n) {
+        out.push_back(static_cast<std::size_t>(std::ranges::distance(generate(n))));
+    }
+    return out;
+}
+
+}  // namespace
+
+auto main() -> int {
+    return TestSuite("nimblecas.combinatorial_generation")
+        .test("tuples",
+              [](TestContext& t) {
+                  t.expect(listed(tuples({2, 3})) == Tuples{{0, 0}, {0, 1}, {0, 2}, {1, 0}, {1, 1}, {1, 2}}, "lexicographic");
+                  t.expect(listed(gray_tuples({2, 3})) == Tuples{{0, 0}, {0, 1}, {0, 2}, {1, 2}, {1, 1}, {1, 0}}, "reflected");
+                  t.expect(listed(gray_tuples({1, 2, 1})) == Tuples{{0, 0, 0}, {0, 1, 0}}, "radix 1");
+                  t.expect(listed(tuples({})) == Tuples{{}} && listed(tuples({2, 0})).empty(), "empty");
+                  t.expect(gray_code(5) == 7 && gray_rank(7) == 5, "binary");
+                  t.expect(!balanced_gray_code(0) && balanced_gray_code(4)->size() == 16, "balanced");
+              })
+        .test("works with views",
+              [](TestContext& t) {
+                  const auto even = permutations_of(4) | std::views::filter([](const Tuple& p) { return p.front() == 3; }) |
+                                    std::views::take(2) | std::ranges::to<Tuples>();
+                  t.expect(even == Tuples{{3, 0, 1, 2}, {3, 0, 2, 1}}, "filter and take");
+                  // Far too many to visit: the sequence is lazy.
+                  t.expect((*tuples(Tuple(1000, 9)).begin()).size() == 1000, "lazy");
+              })
+        .test("de Bruijn",
+              [](TestContext& t) {
+                  t.expect(de_bruijn_sequence(2, 4).value() == Tuple{0, 0, 0, 0, 1, 0, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1}, "16 bits");
+                  t.expect(de_bruijn_sequence(2, 40).error() == MathError::overflow && !de_bruijn_sequence(0, 1), "refused");
+              })
+        .test("permutations",
+              [](TestContext& t) {
+                  t.expect(listed(plain_changes(3)) == Tuples{{0, 1, 2}, {0, 2, 1}, {2, 0, 1}, {2, 1, 0}, {1, 2, 0}, {1, 0, 2}}, "bells");
+                  t.expect(listed(heap_permutations(3)) == Tuples{{0, 1, 2}, {1, 0, 2}, {2, 0, 1}, {0, 2, 1}, {1, 2, 0}, {2, 1, 0}}, "Heap");
+                  t.expect(listed(multiset_permutations({2, 1, 1})) == Tuples{{1, 1, 2}, {1, 2, 1}, {2, 1, 1}}, "multiset");
+                  t.expect(counts(plain_changes, 0, 7) == Tuple{1, 1, 2, 6, 24, 120, 720}, "n!");
+                  t.expect(permutation_unrank({0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, BigInt::from_i64(999999)).value() ==
+                               Tuple{2, 7, 8, 3, 9, 1, 5, 4, 6, 0}, "Project Euler 24");
+                  t.expect(!permutation_unrank({0, 1}, BigInt::from_i64(2)) && !permutation_unrank({}, BigInt::from_i64(-1)), "no such rank");
+              })
+        .test("combinations",
+              [](TestContext& t) {
+                  t.expect(listed(combinations_of(4, 2)) == Tuples{{0, 1}, {0, 2}, {0, 3}, {1, 2}, {1, 3}, {2, 3}}, "lexicographic");
+                  t.expect(listed(revolving_door(4, 2)) == Tuples{{0, 1}, {1, 2}, {0, 2}, {2, 3}, {1, 3}, {0, 3}}, "revolving door");
+                  t.expect(combinations_of(2, 3).begin() == std::default_sentinel && listed(combinations_of(3, 0)) == Tuples{{}}, "none and one");
+                  t.expect(combination_rank(4, {1, 3}).value() == BigInt::from_i64(4) && !combination_rank(4, {3, 1}) && !combination_rank(4, {4}), "rank");
+              })
+        .test("sums",
+              [](TestContext& t) {
+                  t.expect(listed(compositions(3)) == Tuples{{1, 1, 1}, {1, 2}, {2, 1}, {3}}, "compositions");
+                  t.expect(listed(compositions_into(5, 3)) == Tuples{{1, 1, 3}, {1, 2, 2}, {1, 3, 1}, {2, 1, 2}, {2, 2, 1}, {3, 1, 1}}, "three parts");
+                  t.expect(listed(partitions(5)) == Tuples{{5}, {4, 1}, {3, 2}, {3, 1, 1}, {2, 2, 1}, {2, 1, 1, 1}, {1, 1, 1, 1, 1}}, "partitions");
+                  t.expect(listed(partitions_into(9, 3)) == Tuples{{7, 1, 1}, {6, 2, 1}, {5, 3, 1}, {4, 4, 1}, {5, 2, 2}, {4, 3, 2}, {3, 3, 3}}, "three parts");
+                  t.expect(counts(partitions, 0, 11) == Tuple{1, 1, 2, 3, 5, 7, 11, 15, 22, 30, 42}, "A000041");
+              })
+        .test("set partitions",
+              [](TestContext& t) {
+                  t.expect(listed(set_partitions(3)) == Tuples{{0, 0, 0}, {0, 0, 1}, {0, 1, 0}, {0, 1, 1}, {0, 1, 2}}, "strings");
+                  t.expect(counts(set_partitions, 0, 9) == Tuple{1, 1, 2, 5, 15, 52, 203, 877, 4140}, "A000110");
+                  t.expect(blocks_of({0, 1, 0}).value() == Tuples{{0, 2}, {1}} && !blocks_of({1}), "blocks");
+              })
+        .test("trees",
+              [](TestContext& t) {
+                  t.expect(listed(nested_parentheses(3)) == std::vector<std::string>{"((()))", "(()())", "(())()", "()(())", "()()()"}, "strings");
+                  t.expect(counts(binary_trees, 0, 9) == Tuple{1, 1, 2, 5, 14, 42, 132, 429, 1430}, "A000108");
+                  t.expect(tree_of_parentheses("(())()").value() == LinkedTree{.left = {1, {}, {}}, .right = {2, {}, {}}}, "tree");
+                  t.expect(!tree_of_parentheses(")(") && !parentheses_of_tree({.left = {0}, .right = {{}}}) &&
+                               !parentheses_rank("(") && !parentheses_unrank(3, BigInt::from_i64(5)), "refused");
+                  t.expect(counts(rooted_trees, 0, 12) == Tuple{0, 1, 1, 2, 4, 9, 20, 48, 115, 286, 719, 1842}, "A000081");
+                  t.expect(counts(free_trees, 1, 15) == Tuple{1, 1, 1, 2, 3, 6, 11, 23, 47, 106, 235, 551, 1301, 3159, 7741}, "A000055");
+                  t.expect(listed(free_trees(5)) == Tuples{{0, 1, 2, 1, 2}, {0, 1, 2, 1, 1}, {0, 1, 1, 1, 1}}, "five nodes");
+                  t.expect(parents_of({0, 1, 2, 1}).value() == std::vector<std::optional<std::size_t>>{{}, 0, 1, 0} && !parents_of({0, 2}), "parents");
+              })
+        .test("necklaces",
+              [](TestContext& t) {
+                  t.expect(listed(necklaces(2, 4)) == Tuples{{0, 0, 0, 0}, {0, 0, 0, 1}, {0, 0, 1, 1}, {0, 1, 0, 1}, {0, 1, 1, 1}, {1, 1, 1, 1}}, "four beads");
+                  t.expect(counts([](std::size_t n) { return necklaces(2, n); }, 0, 11) == Tuple{1, 2, 3, 4, 6, 8, 14, 20, 36, 60, 108}, "A000031");
+                  t.expect(listed(lyndon_words(2, 3)) == Tuples{{0}, {0, 0, 1}, {0, 1}, {0, 1, 1}, {1}}, "Lyndon words");
+                  t.expect(std::ranges::distance(lyndon_words(2, 10)) == 226, "2+1+2+3+6+9+18+30+56+99");
+              })
+        .test("Langford pairings",
+              [](TestContext& t) {
+                  t.expect(listed(langford_pairings(3)) == Tuples{{2, 3, 1, 2, 1, 3}, {3, 1, 2, 1, 3, 2}}, "three pairs");
+                  t.expect(counts(langford_pairings, 0, 9) == Tuple{1, 0, 0, 2, 2, 0, 0, 52, 300}, "twice A014552");
+              })
+        .run();
+}
