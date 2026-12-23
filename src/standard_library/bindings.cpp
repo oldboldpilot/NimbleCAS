@@ -41,6 +41,7 @@ auto bind_combinatorial_generation(Library& library) -> void;
 auto bind_combinatorics(Library& library) -> void;
 auto bind_complex_expressions(Library& library) -> void;
 auto bind_compsense(Library& library) -> void;
+auto bind_conformal_maps(Library& library) -> void;
 auto bind_contfrac(Library& library) -> void;
 auto bind_contour_integrals(Library& library) -> void;
 auto bind_control(Library& library) -> void;
@@ -271,6 +272,7 @@ auto bind_all(Library& library) -> void {
     bind_combinatorics(library);
     bind_complex_expressions(library);
     bind_compsense(library);
+    bind_conformal_maps(library);
     bind_contfrac(library);
     bind_contour_integrals(library);
     bind_control(library);

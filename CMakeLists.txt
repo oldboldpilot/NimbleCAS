@@ -4958,6 +4958,20 @@ target_link_libraries(contour_integrals_tests
 add_test(NAME contour_integrals_tests COMMAND contour_integrals_tests)
 nimblecas_add_fuzz(contour_integrals nimblecas_symbolic nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_quadrature nimblecas_complex_expressions nimblecas_evalnum nimblecas_fuzz_exact)
 
+# ---- nimblecas.conformal_maps : Moebius maps, the sphere, Joukowski, Schwarz-Christoffel ----
+add_library(nimblecas_conformal_maps ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_conformal_maps PUBLIC
+  FILE_SET CXX_MODULES FILES src/conformal_maps/conformal_maps.cppm)
+target_sources(nimblecas_conformal_maps PRIVATE src/conformal_maps/conformal_maps.cpp)
+target_link_libraries(nimblecas_conformal_maps
+  PUBLIC nimblecas_core nimblecas_ratpoly nimblecas_complex nimblecas_symbolic std_module
+  PRIVATE nimblecas_quadrature nimblecas_nlsolve nimblecas_expr_operators nimblecas_complex_expressions)
+add_executable(conformal_maps_tests tests/conformal_maps_tests.cpp)
+target_link_libraries(conformal_maps_tests
+  PRIVATE nimblecas_conformal_maps nimblecas_ratpoly nimblecas_complex nimblecas_symbolic nimblecas_reader nimblecas_complex_expressions nimblecas_core nimblecas_testing std_module)
+add_test(NAME conformal_maps_tests COMMAND conformal_maps_tests)
+nimblecas_add_fuzz(conformal_maps nimblecas_ratpoly nimblecas_complex nimblecas_symbolic nimblecas_complex_expressions)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
