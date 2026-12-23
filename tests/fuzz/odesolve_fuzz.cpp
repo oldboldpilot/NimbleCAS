@@ -337,6 +337,31 @@ auto splitting_is_reversible(OdeMethod m, double x, double v, double h) -> fuzz:
 }
 
 // The oscillator at cos(t + phase): the zeros of x - level, from the closed form.
+// y' = 1 and g = (y - centre)^2 - half^2: two crossings, however close.
+auto close_pair(OdeMethod m, double centre, double half) -> fuzz::Verdict {
+    const OdeRhs rhs = [](double, std::span<const double>, std::span<double> out) -> Result<void> {
+        std::ranges::fill(out, 1.0);
+        return {};
+    };
+    OdeOptions o;
+    o.method = m;
+    o.events = {{.g = [=](double, std::span<const double> y) -> Result<double> {
+        return (y[0] - centre) * (y[0] - centre) - half * half;
+    }}};
+    const std::vector<double> start{0.0};
+    const auto s = solve_ivp(rhs, 0.0, start, 1.5, o);  // well past both
+    if (!s) {
+        return "failed";
+    }
+    if (s->events().size() != 2) {
+        return std::format("{} events", s->events().size());
+    }
+    return std::abs(s->events()[0].t - (centre - half)) < 1e-9 &&
+                   std::abs(s->events()[1].t - (centre + half)) < 1e-9
+               ? fuzz::pass()
+               : fuzz::Verdict{"wrong times"};
+}
+
 auto event_times(OdeMethod m, double phase, double level) -> fuzz::Verdict {
     const OdeRhs f = [](double, State y, Slope d) -> Result<void> {
         d[0] = y[1];
@@ -561,6 +586,8 @@ auto main() -> int {
         .function("solve_separable is reversible", splitting_is_reversible,
                   fuzz::one_of(std::vector{verlet, yoshida4, yoshida6, yoshida8}), entry, entry,
                   fuzz::reals(0.01, 0.3))
+        .function("solve_ivp two crossings in one step", close_pair, adaptive_methods(),
+                  fuzz::reals(0.05, 0.95), fuzz::reals(1e-6, 0.02))
         .function("solve_ivp events", event_times, adaptive_methods(), fuzz::reals(-3.0, 3.0),
                   fuzz::reals(-0.9, 0.9))
         .function("solve_ivp bouncing", bouncing, adaptive_methods(), fuzz::reals(0.5, 20.0),
