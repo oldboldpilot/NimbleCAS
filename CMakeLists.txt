@@ -3442,6 +3442,25 @@ add_test(NAME operator_theory_tests COMMAND operator_theory_tests)
 nimblecas_add_fuzz(operator_theory nimblecas_fuzz_exact nimblecas_matrix_functions nimblecas_matrix nimblecas_ratpoly
                    nimblecas_symbolic nimblecas_tensor_algebra nimblecas_evalnum)
 
+# ---- nimblecas.pde_analysis : types, characteristics, reductions, Green's functions (BL-025f) ----
+add_library(nimblecas_pde_analysis ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_pde_analysis PUBLIC
+  FILE_SET CXX_MODULES FILES src/pde_analysis/pde_analysis.cppm)
+target_sources(nimblecas_pde_analysis PRIVATE
+  src/pde_analysis/equations.cpp src/pde_analysis/solutions.cpp)
+target_link_libraries(nimblecas_pde_analysis
+  PUBLIC nimblecas_operator_theory nimblecas_tensor_algebra nimblecas_bigmatrix nimblecas_bigrational nimblecas_ratpoly
+         nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_normal_forms nimblecas_odesolve nimblecas_symint nimblecas_expand nimblecas_evalnum nimblecas_reader
+          nimblecas_diff nimblecas_simplify nimblecas_bigratpoly nimblecas_bigint)
+add_executable(pde_analysis_tests tests/pde_analysis_tests.cpp)
+target_link_libraries(pde_analysis_tests
+  PRIVATE nimblecas_pde_analysis nimblecas_operator_theory nimblecas_tensor_algebra nimblecas_bigmatrix nimblecas_bigrational
+          nimblecas_ratpoly nimblecas_symbolic nimblecas_reader nimblecas_evalnum nimblecas_testing nimblecas_core std_module)
+add_test(NAME pde_analysis_tests COMMAND pde_analysis_tests)
+nimblecas_add_fuzz(pde_analysis nimblecas_fuzz_exact nimblecas_operator_theory nimblecas_tensor_algebra nimblecas_bigmatrix
+                   nimblecas_bigrational nimblecas_ratpoly nimblecas_symbolic nimblecas_reader nimblecas_evalnum)
+
 # ---- nimblecas.statistical_mechanics : ensembles, quantum gases, spin models ----
 add_library(nimblecas_statistical_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_statistical_mechanics PUBLIC
