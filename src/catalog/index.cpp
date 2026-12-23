@@ -114440,7 +114440,13 @@ Power	#power-and-sample-size	!.!/!0!1!2!3!4!5)text",
 R"text(expr_operators	Expressions	tests/expr_operators_tests.cpp tests/fuzz/expr_operators_fuzz.cpp	elementary_form gives an equal expression for real arguments where e is defined. The result may be defined at more points. vanishes is one-sided. True is a proof that e is 0. False says nothing. constant_in returns nothing when independence from name is not proved. exact_expr holds numbers that fit an expression, which means 64-bit numbers. polynomial_terms takes coefficients that may be any expressions free of the variables. It does not handle degree above 64 or more than 20000 terms.
 		!"!#!$!%!&!'!(!)!*!+)text",
 R"text(extrapolation	Numerical analysis	tests/extrapolation_tests.cpp tests/fuzz/extrapolation_fuzz.cpp	The table methods (richardson_tableau, wynn_epsilon, levin_*, theta, rho) take at most 2048 terms and euler_transform 1024. richardson_derivative takes at most 60 levels and romberg 24, since level i costs 2^i evaluations. Beyond these the answer is not_implemented. The double forms refuse a NaN or infinite argument or sample (domain_error) and report a result that leaves the range of a double as overflow.
-		!"!#!$!%!&!'!(!)!*!+!,!-!.!/!0!1!2!3!4!5!6!7!8!9!:!;!<!=)text",
+Callback and tableau types	#callback-and-tableau-types	!"!#
+Richardson extrapolation	#richardson-extrapolation	!$!%!&!'
+Richardson-accelerated derivative	#richardson-accelerated-derivative	!(!)
+Romberg integration	#romberg-integration	!*!+
+Aitken's Δ² process	#aitkens-δ²-process	!,!-
+Shanks transformation / Wynn's ε algorithm	#shanks-transformation--wynns-ε-algorithm	!.!/
+Levin, Euler, theta, rho and van Wijngaarden	#levin-euler-theta-rho-and-van-wijngaarden	!0!1!2!3!4!5!6!7!8!9!:!;!<!=)text",
 R"text(extremal_combinatorics	Combinatorics	tests/extremal_combinatorics_tests.cpp tests/fuzz/extremal_combinatorics_fuzz.cpp	A family has at most 20000 sets and 2^20 numbers in all. is_antichain, is_intersecting compare at most 5000 sets. shadow takes sets of at most 4096 numbers, with total work at most 2^26. ramsey_upper_bound takes sizes whose product is at most 2^18. find_sunflower surely finds one among more than sunflower_bound(k, petals) sets of k numbers. From fewer, it may return nullopt although a sunflower exists.
 Graphs	#graphs	!"!#!$
 Shadows	#shadows	!%!&!'!(
@@ -114827,7 +114833,11 @@ Errors and limits	#errors-and-limits	!"
 Embedding	#embedding	!#!$!%
 		!&)text",
 R"text(mechanics	Mechanics and orbits	tests/mechanics_tests.cpp	
-		!"!#!$!%!&!'!(!)!*!+!,!-!.!/!0!1!2!3!4!5!6!7)text",
+legendre_transform	#free-functions	!"
+angle_variable	#free-functions	!.
+Brackets modulo radicals and the Kepler problem	#brackets-modulo-radicals-and-the-kepler-problem	!*!0!3!5!6
+Symmetry of the Kepler problem	#symmetry-of-the-kepler-problem	!7
+		!#!$!%!&!'!(!)!+!,!-!/!1!2!4)text",
 R"text(meijer_g	Special functions	tests/meijer_g_tests.cpp tests/fuzz/meijer_g_fuzz.cpp	The results are within 4 units of the last place of the modulus of the result. This holds near the zeros too. The computation returns not_implemented where 512 bits do not reach. The interface names these cases: large abs(z) with p < q, and small abs(z) with p > q; more than three of b_1, ..., b_m that have integer differences (of a_1, ..., a_n for p > q, and for p = q with abs(z) > 1); p + q > 40.
 		!")text",
 R"text(memo_dist	Parallel and distributed computing	tests/memo_dist_tests.cpp tests/fuzz/memo_dist_fuzz.cpp	A hit is observationally identical to a miss. Every hit is confirmed by a byte-for-byte comparison of the full key, not by the fingerprint. This is the module's reason for existing in this form, and it is not negotiable (Code Policy Rule 32). ContentKey is a fingerprint, not a proof. It is two 64-bit FNV-1a lanes with distinct offset bases, the second folding each byte XORed with 0xA5. Two lanes sharing one prime are not an independent 128-bit function, and FNV is not cryptographic. No claim of collision resistance is made or relied upon. ...
@@ -114921,7 +114931,12 @@ Cross sections	#models-and-their-limits	!6!7!8!9!:!;!<)text",
 R"text(numberfield	Algebra	tests/numberfield_tests.cpp tests/fuzz/numberfield_fuzz.cpp	Degree: 1 to 8. Above 8, make returns not_implemented. Irreducibility: make tests f modulo each prime p < 200. A proper factor over Q reduces to a product of some of the factors of f mod p, so its degree is a sum of some of their degrees. When only 0 and n survive for some p, f is irreducible. When no prime below 200 settles it, f is factored over Q. That factorization can be very slow for degrees 6 to 8 when f is reducible modulo every prime below 200. cyclotomic skips the test, since cyclotomic polynomials are irreducible. ...
 		!"!#!$!%!&!'!(!)!*!+!,!-!.!/!0!1!2!3!4!5!6!7!8!9!:!;!<!=!>!?!@!A!B!C!D!E!F!G!H)text",
 R"text(numbertheory	Number theory	tests/numbertheory_tests.cpp tests/fuzz/numbertheory_fuzz.cpp	
-		!"!#!$!%!&!'!(!)!*!+!,)text",
+Extended Euclid and modular inverse	#extended-euclid-and-modular-inverse	!#
+ExtGcd — a Bezout triple	#extgcd--a-bezout-triple	!$
+Primality	#primality	!%!&
+Chinese Remainder Theorem and Jacobi symbol	#chinese-remainder-theorem-and-jacobi-symbol	!'!(
+RsaKey — a textbook RSA key	#rsakey--a-textbook-rsa-key	!*!+!,
+		!"!))text",
 R"text(numeigen	Linear algebra	tests/numeigen_tests.cpp tests/fuzz/numeigen_fuzz.cpp	Unlike eigen, the results here are NOT exact. They are double-precision approximations accurate to roughly tol, produced by an iterative floating-point algorithm. Two honest consequences: Accuracy degrades on hard inputs. A *defective* matrix (fewer eigenvectors than its dimension) or a *severely ill-conditioned* one can lose several digits in the returned eigenvalues. The returned numbers are the best the algorithm achieved, not a certified bound. Non-convergence is reported, never faked. ...
 		!"!#)text",
 R"text(numeric	Numerical analysis	tests/numeric_tests.cpp tests/fuzz/numeric_fuzz.cpp	A coefficient, starting point or bracket end that is not finite, or a tolerance that is not a finite number >= 0, is domain_error. max_iter above a million, a durand_kerner degree above 1024, or max_iter * degree^2 above 2^30 is not_implemented. bisection stops when the bracket ends are neighbouring doubles, so tol = 0 terminates.
@@ -115197,7 +115212,18 @@ Making quadrics	#making-quadrics	!#!$!%!&!'
 What kind of quadric	#what-kind-of-quadric	!(!)!*!+!,!-!.
 Points, lines and planes	#points-lines-and-planes	!/!0!1!2!3!4)text",
 R"text(quantum	Quantum and nuclear physics	tests/quantum_tests.cpp	It IS exact symbolic manipulation of an associative *-algebra generated by non-commuting symbols with exact Complex (Gaussian-rational) coefficients. Operator order is preserved; scalars are exact; the imaginary unit i in a relation such as [x,p] = i·ℏ is represented exactly (Complex::i()), never as a float. It is NOT a numerical quantum-mechanics solver. There is deliberately: no Hilbert-space representation — no wavefunctions, no L² inner-product integral; no matrix representation of operators, no eigenvalue / spectral solving; ...
-		!"!#!$!%!&!'!(!)!*!+!,!-!.!/!0!1!2!3!4!5!6!7!8!9!:!;!<!=!>!?!@!A!B!C!D!E!F!G!H!I!J!K!L!M!N!O!P!Q!R!S!T)text",
+class Op — a copy-on-write operator-algebra expression	#leaf-factories	!"!#!$!%!&!'!(!)!*!+!,!-!.!/!0!1!2
+Leaf factories	#leaf-factories	!?!@!A!I
+Compound factories (order-preserving)	#honesty-boundary--what-this-is-and-what-it-is-not	!J
+OpNode — the node variant	#queries	!;
+Free-function builders (the public algebra surface)	#free-function-builders-the-public-algebra-surface	!<!=!>
+The algebra	#the-algebra	!:!B!C!D!E!F
+Lie brackets	#lie-brackets	!G!H
+annihilation, creation, number_operator	#annihilation-creation-number_operator	!K!L!M
+normal_order — the CCR rewrite (and its exact scope)	#normal_order--the-ccr-rewrite-and-its-exact-scope	!R!S!T
+position, momentum, and the exact [x,p] = iI	#position-momentum-and-the-exact-xp--ii	!N!O!P
+expectation	#expectation	!Q
+		!3!4!5!6!7!8!9)text",
 R"text(quantum_states	Quantum and nuclear physics	tests/quantum_states_tests.cpp tests/fuzz/quantum_states_fuzz.cpp	A negativity of 0 proves separability only when da * db <= 6, for example two qubits or a qubit and a qutrit. A state is accepted as a density matrix when the largest entry of rho minus its adjoint is at most 1e-9 times the largest entry of rho, the trace is within 1e-9 of 1, and no eigenvalue is below -1e-9. Eigenvalues come from Jacobi rotations. An off-diagonal entry at most 2.5e-16 times the largest entry is left unrotated. After 60 sweeps the call fails with not_converged. Before a square root or a logarithm is taken, an eigenvalue below 1e-15 is set to 0, and a negative one too. ...
 		!"!#!$!%!&!'!(!)!*!+!,!-!.!/!0!1!2!3!4!5
 States	#limits	!6!7!8!9!:!;!<!=!>
@@ -115310,7 +115336,14 @@ R"text(scattered_interpolation	Numerical analysis	tests/scattered_interpolation_
 R"text(scorer	Special functions	tests/scorer_tests.cpp tests/fuzz/scorer_fuzz.cpp	Compared with mpmath 1.3 at 40 to 70 digits, at random points, the worst relative error of the modulus of a result is 1.5e-16. The points cover arguments with |z| up to 60. The accuracy is measured relative to the modulus of the result, so a value near zero is judged against its own size. Where the function cannot reach the bits it needs, it refuses rather than give a poor value. That happens for very large arguments near the zeros.
 		!"!#!$!%)text",
 R"text(sde	Stochastic calculus	tests/sde_tests.cpp	
-		!"!#!$!%!&!'!(!)!*!+!,!-!.!/!0!1!2!3!4)text",
+Scheme — integration-scheme selector	#scheme--integration-scheme-selector	!%!+!,
+Legacy (bool-selected) drivers	#legacy-bool-selected-drivers	!&!'
+Generic (Scheme-parameterised) drivers	#generic-scheme-parameterised-drivers	!#
+Jump-diffusion and drift-implicit (theta) additions	#jump-diffusion-and-drift-implicit-theta-additions	!/!0
+EnsembleEstimate and the jump/theta ensemble drivers	#ensembleestimate-and-the-jumptheta-ensemble-drivers	!1!2!3!4
+Ensemble parallelism over nimblecas.parallel	#ensemble-parallelism-over-nimblecasparallel	!-
+Weak order-2 Platen scheme	#weak-order-2-platen-scheme	!"!$
+		!(!)!*!.)text",
 R"text(sde_reduction	Stochastic calculus	tests/sde_reduction_tests.cpp tests/fuzz/sde_reduction_fuzz.cpp	The equation must be one-dimensional, with one Brownian motion, without jumps, and with noise. reduce_autonomous requires coefficients that do not depend on time. invert_expression handles an f in which x occurs once, below sums, products, constant powers and elementary functions. The principal branch of each inverse is taken. closed_form_solution is not available when the linear equation has no such solution, which makes X an integral over the path of W. It is also not available when the transform is not inverted, or when the branch found does not start in x0.
 		!"!#!$!%!&!'!(!))text",
 R"text(search	Algorithms and data structures	tests/search_tests.cpp	
