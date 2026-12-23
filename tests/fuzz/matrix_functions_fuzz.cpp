@@ -726,7 +726,7 @@ auto action_columns(const Entries& v) -> fuzz::Verdict {
         }
         ZMatrix difference = *alone;
         for (std::size_t i = 0; i < n; ++i) {
-            difference(i, 0) -= (*together)(i, j);
+            difference(i, 0) -= together->operator()(i, j);
         }
         if (difference.frobenius() > 1e-12 * alone->frobenius()) {
             return "a column depends on its neighbours";

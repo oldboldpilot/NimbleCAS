@@ -406,11 +406,11 @@ auto main() -> int {
         const auto one_plus = schur_parlett(d, [&](C z, std::size_t k) -> Result<C> {
             return forty(z, k).transform([k](C v) { return k == 0 ? v + 1.0 : v; });
         });
-        t.expect(one_plus && std::abs((*one_plus)(32, 32) - 2.0) < 1e-12 &&
-                     std::abs((*one_plus)(16, 16) - 1.0) < 1e-12,
+        t.expect(one_plus && std::abs(one_plus->operator()(32, 32) - 2.0) < 1e-12 &&
+                     std::abs(one_plus->operator()(16, 16) - 1.0) < 1e-12,
                  "1 + z^40");
         const auto seventh = schur_parlett(dense(2, {0.04, 1000, 0, -0.04}), power(7));
-        t.expect(seventh && std::abs((*seventh)(0, 1) - 4.096e-6) < 1e-18, "z^7");
+        t.expect(seventh && std::abs(seventh->operator()(0, 1) - 4.096e-6) < 1e-18, "z^7");
         // cos z minus its Taylor polynomial of degree 6, by the rest of the series.
         const ComplexDerivatives tail = [](C z, std::size_t k) -> Result<C> {
             C sum{};
@@ -427,8 +427,8 @@ auto main() -> int {
             return sum;
         };
         const auto rest = schur_parlett(dense(2, {0.05, 1, 0, -0.05}), tail);
-        t.expect(rest && std::abs((*rest)(0, 0) - 9.688e-16) < 1e-19 &&
-                     std::abs((*rest)(1, 1) - 9.688e-16) < 1e-19 && std::abs((*rest)(0, 1)) < 1e-25,
+        t.expect(rest && std::abs(rest->operator()(0, 0) - 9.688e-16) < 1e-19 &&
+                     std::abs(rest->operator()(1, 1) - 9.688e-16) < 1e-19 && std::abs(rest->operator()(0, 1)) < 1e-25,
                  "cosine tail");
     });
 
@@ -437,7 +437,7 @@ auto main() -> int {
         const auto y = expm_action(dense(3, {0, 0, 0, 0, 1, 0, 0, 0, -1}),
                                    *ZMatrix::from_real(3, 2, std::vector<double>{1, 0, 0, 1e-20, 0, 0}),
                                    1.0);
-        t.expect(y && std::abs((*y)(1, 1) - 1e-20 * std::numbers::e) < 1e-34, "small column");
+        t.expect(y && std::abs(y->operator()(1, 1) - 1e-20 * std::numbers::e) < 1e-34, "small column");
     });
 
     suite.test("eigenvalues on the excluded set", [](TestContext& t) {
