@@ -45,6 +45,7 @@ Fluent struct (borrow domestic / invest foreign). Fields: `notional`, `rate_borr
 | `carry_rate()` | `rate_invest − rate_borrow` (the pickup if FX is flat). |
 | `pnl_at(spot_exit)` | `(notional/spot_entry)·e^{r_invest·T}·spot_exit − notional·e^{r_borrow·T}`. |
 | `breakeven_spot()` | `spot_entry·e^{(r_borrow − r_invest)·T}` — exactly the CIP forward (uncovered interest parity). |
+| `with_notional(n)` | A copy with `notional` set to `n`. |
 
 ## Error model
 

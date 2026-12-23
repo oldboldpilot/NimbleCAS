@@ -81,7 +81,7 @@ Every function that takes an element first checks the length of the vector. A wr
 
 | Name | Parameters and result |
 | :--- | :--- |
-| `ElementaryDivisor` | `prime` (monic irreducible) and `exponent`. |
+| `ElementaryDivisor` | `prime` (monic irreducible) and `exponent`. `is_equal(other)` compares both fields. |
 | `PolynomialModule::from_relations(generators, relations)` | The module Q[x]^generators modulo the span of `relations`. Each relation is a list of `BigRationalPoly`, one per generator. |
 | `PolynomialModule::from_matrix(a)` | The module Q^n with x acting as the square matrix `a`, given by the presentation x I - a. |
 | `invariant_factors()` | The invariant factors f_1 | f_2 | ..., each monic and not constant. |

@@ -155,6 +155,13 @@ Because PostgreSQL lacks an unsigned 64-bit integer type, the 64-bit components 
 (`hi` and `lo`) are mapped to `BIGINT` using their signed two's-complement bit patterns. This
 transformation is bidirectional, lossless, and preserves indexing capabilities.
 
+## Connection handle
+
+| Name | Meaning |
+| :--- | :--- |
+| `PgConnectionCloser` | The deleter for a libpq connection: it calls `PQfinish`. |
+| `PgConnection` | `std::unique_ptr<PGconn, PgConnectionCloser>`: the owning handle, closed when it goes out of scope. |
+
 ## Error model
 
 All operations report status through `Result<T>`. Network and database faults are classified

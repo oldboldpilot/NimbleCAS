@@ -38,6 +38,12 @@ and rewrites exp(a + c ln u) as u^c exp(a) and ln(u exp(a)) as a + ln u.
 - `polynomial_terms` takes coefficients that may be any expressions free of the variables. It does not
   handle degree above 64 or more than 20000 terms.
 
+## Result type
+
+| Name | Meaning |
+| :--- | :--- |
+| `PolynomialExponential` | One term `coefficient * t^power * exp(rate * t)`, with `power` an unsigned integer. `exponential_terms(e, name)` returns a list of these. |
+
 ## Errors
 
 | Error | When |

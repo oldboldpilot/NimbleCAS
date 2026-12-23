@@ -35,6 +35,12 @@ formal: that the moments exist is not checked.
 | `zero_cumulants` | the value for which all cumulants above the order are 0; order 2 is the Gaussian closure, and order 1 replaces E[f(x)] by f(E[x]) |
 | `lognormal` | the moment of the lognormal law with the same moments of order 1 and 2; order 2 only |
 
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `LinearMoments` | `matrix` (one `ExprRow` for each row of A) and `constant` (b), for m' = A m + b. Returned by `linear_moments`. |
+
 ## Limits
 
 - The order must be from 1 to 12. More than 500 moments gives `not_implemented`.
