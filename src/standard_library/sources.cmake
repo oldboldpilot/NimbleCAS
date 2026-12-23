@@ -91,7 +91,6 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_metaheuristics.cpp
   src/standard_library/bind_mmstrat.cpp
   src/standard_library/bind_montecarlo.cpp
-  src/standard_library/bind_mvpoly.cpp
   src/standard_library/bind_nonparametric.cpp
   src/standard_library/bind_normal_forms.cpp
   src/standard_library/bind_nuclear.cpp
@@ -268,7 +267,6 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_metaheuristics
   nimblecas_mmstrat
   nimblecas_montecarlo
-  nimblecas_mvpoly
   nimblecas_nonparametric
   nimblecas_normal_forms
   nimblecas_nuclear

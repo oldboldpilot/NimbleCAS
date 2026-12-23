@@ -49,12 +49,11 @@ auto tidy(Monomial m) -> Monomial {
 // Terms from a list of codes: a coefficient, then up to two factors of the monomial.
 auto terms_of(const Codes& codes) -> std::vector<MvTerm> {
     std::vector<MvTerm> out;
-    // libc++ has no views::chunk.
-    for (std::span<const Codes::value_type> rest{codes}; !rest.empty();) {
+    for (std::span<const std::int64_t> rest{codes}; !rest.empty();) {
         const auto part = rest.first(std::min<std::size_t>(3, rest.size()));
-        const auto factors = part.subspan(1);
-        out.push_back({.mon = monomial(Codes(factors.begin(), factors.end())), .coeff = q(part.front() % 5)});
         rest = rest.subspan(part.size());
+        out.push_back({.mon = monomial(Codes(std::next(part.begin()), part.end())),
+                       .coeff = q(part.front() % 5)});
     }
     return out;
 }
@@ -193,7 +192,8 @@ auto huge(std::size_t e, std::size_t f) -> fuzz::Verdict {
     const MvPoly x = MvPoly::variable("x", e);
     const MvPoly y = MvPoly::variable("x", f);
     const MvPoly product = x * y;
-    const std::size_t want = add_saturating(e, f);
+    constexpr std::size_t top = std::numeric_limits<std::size_t>::max();
+    const std::size_t want = f > top - e ? top : e + f;  // saturating
     if (product.total_degree() != want || product.degree_in("x") != want) {
         return "the degree wrapped round";
     }
@@ -244,7 +244,6 @@ auto main() -> int {
                                       fuzz::Arbitrary<std::size_t>::make(), 0.3);
     const auto name = fuzz::one_of(std::vector<std::string>{"x", "y", "z", "w", ""});
     return fuzz::Suite("fuzz: nimblecas.mvpoly", 150)
-        .function("add_saturating", add_saturating, exponent, exponent)
         .function("exact_divide",
                   [](const Codes& a, const Codes& b) {
                       return exact_divide(polynomial(a), polynomial(b))

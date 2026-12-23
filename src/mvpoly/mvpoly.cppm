@@ -15,10 +15,7 @@ import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 
-export namespace nimblecas {
-
-// The largest exponent MvPoly::evaluate accepts.
-inline constexpr std::size_t kMaxMvExponent = 100'000;
+namespace nimblecas {
 
 // a + b, or the largest std::size_t when that does not fit. A degree that large is refused by
 // every function with a limit; wrapping round would give a small and wrong one.
@@ -28,6 +25,13 @@ inline constexpr std::size_t kMaxMvExponent = 100'000;
                ? std::numeric_limits<std::size_t>::max()
                : a + b;
 }
+
+}  // namespace nimblecas
+
+export namespace nimblecas {
+
+// The largest exponent MvPoly::evaluate accepts.
+inline constexpr std::size_t kMaxMvExponent = 100'000;
 
 // Canonical sparse monomial: sorted (var, exp) pairs with exp > 0.
 struct Monomial {

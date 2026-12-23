@@ -107,7 +107,6 @@ stochastic
 svd
 svgplot
 symconst
-symint
 taskdag
 taskdag_sched
 taskdag_sgee
