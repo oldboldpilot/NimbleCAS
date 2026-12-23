@@ -141,6 +141,30 @@ auto groups(TestContext& t) -> void {
     t.expect_error(canonical_form(built(petersen_graph()), {.node_budget = 2}), MathError::not_converged, "a small budget");
 }
 
+// The triangular graph T(8) and the three graphs of Chang have the parameters (28, 12, 6, 4); these come from T(8) by switching with
+// respect to four edges, a cycle of eight, or cycles of three and five of K8. Orders from A. E. Brouwer's page "Chang graphs".
+auto chang(TestContext& t) -> void {
+    const Graph k8 = built(complete_graph(8));
+    const Graph triangular = built(line_graph(k8));
+    const auto switched = [&](const auto& chosen) {
+        std::vector<Vertex> some;
+        for (EdgeId id = 0; id < k8.edge_count(); ++id) {
+            if (chosen(k8.edges()[id].from, k8.edges()[id].to - k8.edges()[id].from)) {
+                some.push_back(id);
+            }
+        }
+        return built(graph_operations::switched_graph(triangular, some));
+    };
+    const Graph pairs = switched([](Vertex u, std::size_t step) { return step == 1 && u % 2 == 0; });
+    const Graph ring = switched([](Vertex, std::size_t step) { return step == 1 || step == 7; });
+    const Graph rings = switched([](Vertex u, std::size_t step) { return u + step < 3 || (u >= 3 && (step == 1 || step == 4)); });
+    t.expect(order(triangular) == "40320" && order(pairs) == "384" && order(ring) == "96" && order(rings) == "360", "orders");
+    t.expect(are_different(isomorphism(triangular, pairs)) && are_different(isomorphism(pairs, ring)) && are_different(isomorphism(ring, rings)), "four different graphs");
+    const Graph k4 = built(complete_graph(4));
+    const Graph rook = built(graph_product(k4, k4, GraphProduct::cartesian));
+    t.expect(order(built(graph_operations::switched_graph(rook, std::vector<Vertex>{0, 5, 10, 15}))) == "192", "the rook's graph switched along a diagonal is Shrikhande's");
+}
+
 auto maps(TestContext& t) -> void {
     const Graph k5 = built(complete_graph(5));
     const Graph other = built(line_graph(k5).and_then(complement_graph));
@@ -202,6 +226,7 @@ auto main() -> int {
     return TestSuite("nimblecas.graph_symmetry")
         .test("numbers", numbers)
         .test("groups", groups)
+        .test("Chang", chang)
         .test("maps", maps)
         .test("transitive", transitive)
         .test("cayley", cayley)

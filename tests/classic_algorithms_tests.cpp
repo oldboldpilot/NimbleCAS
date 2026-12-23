@@ -126,7 +126,7 @@ auto main() -> int {
               [](TestContext& t) {
                   constexpr std::size_t kHuge = std::numeric_limits<std::size_t>::max();
                   const auto refused = std::unexpected(MathError::overflow);
-                  t.expect(josephus_order(kHuge, 2) == refused && josephus_survivor(kHuge, 2) == refused &&
+                  t.expect(josephus_order(kHuge, 2) == refused && josephus_survivor(std::numeric_limits<std::uint64_t>::max(), 2) == refused &&
                                josephus_survivor(1ULL << 62, 1ULL << 63) == std::unexpected(MathError::not_converged), "circle");
                   t.expect(perfect_shuffle(kHuge - 1, Shuffle::in) == refused && shuffle_order(kHuge - 1, Shuffle::in) == refused, "deck");
                   t.expect(!free_tree_isomorphism(kHuge, {{0, 1}}, {{0, 1}}) && !is_latin(Square(300000)), "nothing is set aside for what is not there");

@@ -169,6 +169,8 @@ auto bind_operator_theory(Library& library) -> void;
 auto bind_orbit_perturbations(Library& library) -> void;
 auto bind_orthopoly(Library& library) -> void;
 auto bind_padic(Library& library) -> void;
+auto bind_painleve_rational(Library& library) -> void;
+auto bind_painleve_transformations(Library& library) -> void;
 auto bind_parabolic_cylinder_w(Library& library) -> void;
 auto bind_partition_functions(Library& library) -> void;
 auto bind_pde(Library& library) -> void;
@@ -428,6 +430,8 @@ auto bind_all(Library& library) -> void {
     bind_orbit_perturbations(library);
     bind_orthopoly(library);
     bind_padic(library);
+    bind_painleve_rational(library);
+    bind_painleve_transformations(library);
     bind_parabolic_cylinder_w(library);
     bind_partition_functions(library);
     bind_pde(library);
