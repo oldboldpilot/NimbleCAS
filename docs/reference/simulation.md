@@ -35,6 +35,29 @@ variables hold between. At one instant the samplers act in stages 0, 1 and 2; th
 all see the same values. A sequential sampler acts after the others of its stage and makes its
 assignments one after another, each seeing those before.
 
+Events act on jumps as well as on the integration:
+
+- A sampled value can carry an event's `when` over zero between two sampling instants, where the
+  solver does not see it. When the samplers make that jump, the event acts at that instant, once.
+  The jump is taken from the value before the samplers' assignments to the value after them, and
+  counts as upward when it goes from zero or below to above zero, and downward when it goes from
+  zero or above to below zero, as `direction` allows. What the event's own assignments carry over
+  zero does not act.
+- A condition that reaches zero, up to 1e-12, exactly where a segment of integration ends acts at
+  that end, once, when the solver has not already found the event there. It must come from the
+  side that `direction` allows, and be beyond 1e-12 on that side at the start of the segment.
+- The generated code of `model_source` acts on sampled jumps too.
+
+## Controlled sources
+
+Four components have two ports: pins `p1` and `n1` are the control, `p2` and `n2` the output, and
+`v = v(p) - v(n)` with `i` into `p`. The number given is held as the parameter `k`.
+
+- `voltage_controlled_voltage_source(name, gain)`: the control draws no current, and `v2 = gain v1`.
+- `voltage_controlled_current_source(name, conductance)`: no control current, and `i2 = conductance v1`.
+- `current_controlled_voltage_source(name, resistance)`: no control voltage, and `v2 = resistance i1`.
+- `current_controlled_current_source(name, gain)`: no control voltage, and `i2 = gain i1`.
+
 ## Honesty boundary
 
 - Simulation is double precision; the tolerances bound an estimate of the error of each step.
@@ -120,7 +143,7 @@ occur in one call, or when a value is not finite. The source needs what `step_so
 | Group | Functions |
 |---|---|
 | Building | `der`, `time_symbol`, `include` |
-| Electrical | `resistor`, `capacitor`, `inductor`, `voltage_source`, `current_source`, `signal_voltage_source`, `voltage_sensor`, `ground`, `diode`, `ideal_diode`, `ideal_switch`, `transformer`, `op_amp`, `dc_motor` |
+| Electrical | `resistor`, `capacitor`, `inductor`, `voltage_source`, `current_source`, `signal_voltage_source`, `voltage_sensor`, `ground`, `diode`, `ideal_diode`, `ideal_switch`, `transformer`, `voltage_controlled_voltage_source`, `voltage_controlled_current_source`, `current_controlled_voltage_source`, `current_controlled_current_source`, `op_amp`, `dc_motor` |
 | Translational | `mass`, `spring`, `damper`, `fixed_point`, `force`, `friction` |
 | Rotational | `inertia`, `torsion_spring`, `torsion_damper`, `fixed_angle`, `torque`, `gear` |
 | Thermal | `heat_capacitor`, `thermal_conductor`, `convection`, `radiation`, `heat_source`, `temperature_source` |
