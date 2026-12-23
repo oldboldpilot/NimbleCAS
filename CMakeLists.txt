@@ -3442,6 +3442,11 @@ target_link_libraries(processes_tests
   PRIVATE nimblecas_processes nimblecas_distributions nimblecas_rng nimblecas_core nimblecas_testing std_module)
 add_test(NAME processes_tests COMMAND processes_tests)
 
+# ---- nimblecas.testing itself ----
+add_executable(testing_tests tests/testing_tests.cpp)
+target_link_libraries(testing_tests PRIVATE nimblecas_testing std_module)
+add_test(NAME testing_tests COMMAND testing_tests)
+
 # ---- Fuzz tests (Rule 76) ----
 add_executable(fuzz_tests tests/fuzz_tests.cpp)
 target_link_libraries(fuzz_tests
@@ -3458,6 +3463,7 @@ function(nimblecas_add_fuzz module)
   set_tests_properties(${module}_fuzz PROPERTIES LABELS fuzz TIMEOUT 300)
 endfunction()
 nimblecas_add_fuzz(core)
+nimblecas_add_fuzz(dde nimblecas_ratpoly nimblecas_powerseries)
 nimblecas_add_fuzz(special)
 
 # Domains for the exact and symbolic types, shared by the fuzz tests of the modules that use them.

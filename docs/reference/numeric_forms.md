@@ -48,7 +48,7 @@ A real input is a `ZMatrix` whose imaginary parts are zero.
 | :--- | :--- |
 | `unitarity_defect(q)` | The Frobenius norm of Q^H Q - I. It is zero for orthonormal columns. |
 | `householder_qr(a)` | The `DenseQr` of `a`, by Householder reflections. |
-| `complex_svd(a)` | The `ComplexSvd`, with min(m, n) columns, by one-sided Jacobi. |
+| `complex_svd(a)` | The `ComplexSvd`, with min(m, n) columns, by `jacobi_svd`, the one-sided Jacobi kernel of [`eigensolve`](eigensolve.md). |
 | `complex_polar(a)` | The `ComplexPolar` of a square matrix. |
 | `bidiagonal_form(a)` | The `Bidiagonal` reduction, by Householder reflections. |
 | `tridiagonal_form(a)` | The `Tridiagonal` reduction of a Hermitian matrix, by Householder reflections. |
