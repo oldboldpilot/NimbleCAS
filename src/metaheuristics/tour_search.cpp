@@ -71,19 +71,24 @@ auto improved(Prices cost, std::span<const std::size_t> start, std::uint64_t max
     return {.tour = std::move(tour), .cost = cost_now, .local_optimum = optimum};
 }
 
-// Reverses the first stretch, not containing the first city, whose reversal helps.
+// Reverses the first stretch whose reversal helps. Those that contain the first city come last: with
+// equal prices both ways, each is worth as much as the reversal of the other cities.
 auto reverse_a_stretch(Prices cost, Order& tour) -> bool {
-    for (std::size_t i = 1; i < tour.size(); ++i) {
-        const std::size_t before = tour.at(i - 1);
-        std::int64_t change = 0;  // of the edges inside the stretch, which are walked backwards
-        for (std::size_t j = i + 1; j < tour.size(); ++j) {
-            change += price(cost, tour[j], tour.at(j - 1)) - price(cost, tour.at(j - 1), tour[j]);
-            const std::size_t after = j + 1 == tour.size() ? tour.front() : tour.at(j + 1);
-            const std::int64_t ends = price(cost, before, tour[j]) + price(cost, tour[i], after) -
-                                      price(cost, before, tour[i]) - price(cost, tour[j], after);
-            if (change + ends < 0) {
-                std::ranges::reverse(std::span{tour}.subspan(i, j - i + 1));
-                return true;
+    const std::size_t n = tour.size();
+    const auto city = [&](std::size_t place) { return tour.at(place % n); };
+    for (const bool around : {false, true}) {
+        for (std::size_t i = 1; i <= n; ++i) {
+            const std::size_t end = around ? i + n - 1 : n;
+            std::int64_t change = 0;  // of the edges inside the stretch, which are walked backwards
+            for (std::size_t j = i + 1; j < end; ++j) {
+                change += price(cost, city(j), city(j - 1)) - price(cost, city(j - 1), city(j));
+                const std::int64_t ends = price(cost, city(i - 1), city(j)) + price(cost, city(i), city(j + 1)) -
+                                          price(cost, city(i - 1), city(i)) - price(cost, city(j), city(j + 1));
+                if ((j >= n) == around && change + ends < 0) {
+                    std::ranges::rotate(tour, std::next(tour.begin(), static_cast<std::ptrdiff_t>(i % n)));
+                    std::ranges::reverse(std::span{tour}.first(j - i + 1));
+                    return true;
+                }
             }
         }
     }
