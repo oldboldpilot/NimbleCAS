@@ -626,6 +626,15 @@ target_sources(nimblecas_quadrature PUBLIC
 target_sources(nimblecas_quadrature PRIVATE src/quadrature/quadrature.cpp)
 target_link_libraries(nimblecas_quadrature PUBLIC nimblecas_core std_module)
 
+# ---- nimblecas.odesolve : numerical initial and boundary value problems ----
+add_library(nimblecas_odesolve ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_odesolve PUBLIC
+  FILE_SET CXX_MODULES FILES src/odesolve/odesolve.cppm)
+target_sources(nimblecas_odesolve PRIVATE
+  src/odesolve/driver.cpp
+  src/odesolve/explicit.cpp)
+target_link_libraries(nimblecas_odesolve PUBLIC nimblecas_core std_module)
+
 # ---- nimblecas.maxsat : weighted partial MaxSAT (core-guided, linear search, branch and bound) ----
 add_library(nimblecas_maxsat ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_maxsat PUBLIC
@@ -2131,6 +2140,11 @@ add_executable(quadrature_tests tests/quadrature_tests.cpp)
 target_link_libraries(quadrature_tests
   PRIVATE nimblecas_quadrature nimblecas_core nimblecas_testing std_module)
 add_test(NAME quadrature_tests COMMAND quadrature_tests)
+
+add_executable(odesolve_tests tests/odesolve_tests.cpp)
+target_link_libraries(odesolve_tests
+  PRIVATE nimblecas_odesolve nimblecas_bigrational nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME odesolve_tests COMMAND odesolve_tests)
 add_executable(maxsat_tests tests/maxsat_tests.cpp)
 target_link_libraries(maxsat_tests
   PRIVATE nimblecas_maxsat nimblecas_core nimblecas_testing std_module)
@@ -2432,6 +2446,7 @@ nimblecas_add_fuzz(ratpoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(sat)
 nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(quadrature)
+nimblecas_add_fuzz(odesolve)
 nimblecas_add_fuzz(stationary)
 nimblecas_add_fuzz(catalog)
 nimblecas_add_fuzz(umbral nimblecas_fuzz_exact)
