@@ -1167,6 +1167,7 @@ target_link_libraries(nimblecas_vectorcalc
 add_library(nimblecas_limits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_limits PUBLIC
   FILE_SET CXX_MODULES FILES src/limits/limits.cppm)
+target_sources(nimblecas_limits PRIVATE src/limits/limits.cpp)
 target_link_libraries(nimblecas_limits
   PUBLIC nimblecas_diff nimblecas_simplify nimblecas_symbolic nimblecas_core std_module)
 
@@ -3408,6 +3409,7 @@ nimblecas_add_fuzz(series nimblecas_fuzz_exact)
 nimblecas_add_fuzz(orthopoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(pfd nimblecas_fuzz_exact)
 nimblecas_add_fuzz(solve nimblecas_fuzz_exact)
+nimblecas_add_fuzz(limits nimblecas_fuzz_exact nimblecas_symbolic)
 nimblecas_add_fuzz(modgcd nimblecas_fuzz_exact nimblecas_polynomial nimblecas_bigratpoly)
 nimblecas_add_fuzz(recurrence nimblecas_fuzz_exact nimblecas_symbolic)
 nimblecas_add_fuzz(eigen nimblecas_fuzz_exact)

@@ -44,7 +44,6 @@ krylov
 laplace
 latex
 lie
-limits
 logic
 logic_compile
 logic_dist
