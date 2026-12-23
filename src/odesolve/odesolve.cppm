@@ -188,7 +188,8 @@ private:
 
 // y and dy/dp for y' = f(t, y, p), y(t0) = y0 independent of p. The directional derivatives of f
 // are central differences at two steps, h and h / 2, extrapolated. h starts near 6e-6 max(|p_j|, 1e-3) and
-// shrinks until the two agree, so f may vary on a much smaller scale than p_j. Their error is about
+// shrinks until the two agree, so f may vary on a much smaller scale than p_j. For p_j = 0 a peak much
+// narrower than the first h, and flat beyond, is not seen: scale such a parameter. Their error is about
 // 1e-10 of the derivative, plus 1e-16 |f| / h of rounding: do not ask for more than that. The
 // tolerances apply to the sensitivities too. Events and a mass matrix are domain_error, as are
 // options.jacobian and absolute_by_component, whose sizes are those of the state alone.

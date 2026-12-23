@@ -128,7 +128,7 @@ struct ConditionedSolution {
     // b. Times 1e-16 it is the relative error of x; where that is near 1, A is singular to rounding.
     double amplification = 0.0;
 };
-// The same solution with an estimate of its condition, from four further solves with random signs. An
+// The same solution with an estimate of its condition, from eight further solves with random right sides. An
 // elimination seldom meets a pivot that is exactly zero, so this is how to recognize a singular matrix.
 [[nodiscard]] auto solve_conditioned(const DenseMatrix& a, std::span<const ComplexDouble> b)
     -> Result<ConditionedSolution>;
