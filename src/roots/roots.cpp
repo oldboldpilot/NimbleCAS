@@ -169,7 +169,7 @@ auto sturm_sequence(const BigRationalPoly& p) -> Result<std::vector<BigRationalP
     }
     std::vector<BigRationalPoly> seq{dm->quotient, dm->quotient.derivative()};
     while (!seq.back().is_zero() && seq.back().degree() > 0) {
-        auto qr = seq[seq.size() - 2].divide(seq.back());
+        auto qr = std::prev(seq.end(), 2)->divide(seq.back());
         if (!qr) {
             return make_error<std::vector<BigRationalPoly>>(qr.error());
         }

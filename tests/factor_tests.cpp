@@ -142,5 +142,24 @@ auto main() -> int {
                   const auto f = factor_over_Q(ipoly({5})).value();
                   t.expect(f.empty(), "nonzero constant factors into an empty list");
               })
+        // Shrunk from the fuzz test: the divisor search ran for minutes on large coefficients.
+        .test("large_coefficients_are_factored_at_once",
+              [](TestContext& t) {
+                  const auto r = [](std::int64_t n, std::int64_t d) {
+                      return nimblecas::Rational::make(n, d).value();
+                  };
+                  const auto p = nimblecas::RationalPoly::from_coeffs(
+                      {r(2, 3), r(-5, 1), r(-9223372036854775807, 11), r(-9, 1), r(0, 1),
+                       r(-5, 3), r(1, 4)});
+                  // Its primitive integer form has coefficients above 2^63.
+                  const auto wide = nimblecas::factor_over_Q(p);
+                  t.expect(!wide && wide.error() == MathError::overflow, "answered at once");
+                  // x^2 + 9223372036854775783: irreducible, needed 3e9 trial divisions.
+                  const auto q = nimblecas::RationalPoly::from_coeffs(
+                      {r(9223372036854775783, 1), r(0, 1), r(1, 1)});
+                  const auto f = nimblecas::factor_over_Q(q);
+                  t.expect(f.has_value() && f->size() == 1 && f->front().first.is_equal(q),
+                           "irreducible");
+              })
         .run();
 }

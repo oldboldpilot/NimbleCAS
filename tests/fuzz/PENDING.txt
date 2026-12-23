@@ -4,7 +4,6 @@ analysis
 analytics
 bandsolve
 bigeigen
-bigfactor
 bigfrobenius
 bigsplitfield
 bitcsp
@@ -16,7 +15,6 @@ celestial
 cheigen
 compsense
 constants
-contfrac
 control
 core
 csp
@@ -33,7 +31,6 @@ evalnum
 execdoc
 exotics
 extrapolation
-factor
 fft
 filter
 finance
@@ -84,7 +81,6 @@ ode
 optimize
 optstrat
 orthopoly
-pade
 parallel
 pde
 pdeham
@@ -121,7 +117,6 @@ sde
 search
 search_dist
 semigroup
-series
 simd
 singpert
 smc

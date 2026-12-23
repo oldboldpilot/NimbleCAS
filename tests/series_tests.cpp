@@ -162,5 +162,14 @@ auto main() -> int {
                   t.expect(poly.error() == nimblecas::MathError::domain_error,
                            "taylor_polynomial propagates domain_error");
               })
+        // Shrunk from the fuzz tests: the order was passed to reserve(), which threw.
+        .test("huge_order_is_refused",
+              [](TestContext& t) {
+                  const auto r = nimblecas::taylor_coefficients(
+                      nimblecas::Expr::symbol("x"), "x", nimblecas::Expr::integer(0),
+                      std::numeric_limits<std::int64_t>::max());
+                  t.expect(!r && r.error() == nimblecas::MathError::not_implemented,
+                           "refused, not thrown");
+              })
         .run();
 }
