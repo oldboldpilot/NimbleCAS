@@ -105,6 +105,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_heat_radiation.cpp
   src/standard_library/bind_homotopy.cpp
   src/standard_library/bind_hypercomplex_integers.cpp
+  src/standard_library/bind_hypercomplex_products.cpp
   src/standard_library/bind_hypergeometric_functions.cpp
   src/standard_library/bind_hyptest.cpp
   src/standard_library/bind_implicit.cpp
@@ -295,6 +296,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_chaos
   nimblecas_classic_algorithms
   nimblecas_clifford_structure
+  nimblecas_cmatrix
   nimblecas_coding_theory
   nimblecas_collocation
   nimblecas_combinatorial_classes
@@ -366,6 +368,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_heat_radiation
   nimblecas_homotopy
   nimblecas_hypercomplex_integers
+  nimblecas_hypercomplex_products
   nimblecas_hypergeometric_functions
   nimblecas_hyptest
   nimblecas_implicit

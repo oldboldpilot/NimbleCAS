@@ -291,7 +291,6 @@ polyexpr.square_free_factor polynomial.Polynomial::square_free_factorization
 q_functions.basic_hypergeometric q_polynomials.exact_basic_hypergeometric
 q_functions.q_pochhammer q_polynomials.exact_q_pochhammer
 q_functions.terminating_basic_hypergeometric q_polynomials.exact_basic_hypergeometric
-qmc.rational_to_double bigrational.BigRational::to_double
 qmc.rational_to_double doubledouble.DoubleDouble::from_double
 quantum.scale bigdecimal.BigDecimal::scale
 quantum_states.add bigmatrix.BigMatrix::add

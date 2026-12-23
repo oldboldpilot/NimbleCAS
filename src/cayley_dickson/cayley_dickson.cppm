@@ -37,6 +37,8 @@ struct BasisProduct {
     [[nodiscard]] auto operator==(const BasisProduct&) const -> bool = default;
 };
 
+// One of the algebras: complex numbers (dimension 2), quaternions (4), octonions (8), sedenions (16),
+// trigintaduonions (32), sexagintaquatronions (64) and on, and their split and generalized forms.
 class CayleyDicksonAlgebra {
 public:
     static constexpr std::size_t kMaxSteps = 12;            // dimension 4096
@@ -46,7 +48,8 @@ public:
 
     // gamma_1, ..., gamma_n. domain_error for a 0 and for more than kMaxSteps.
     [[nodiscard]] static auto make(std::vector<BigRational> gammas) -> Result<CayleyDicksonAlgebra>;
-    // Every gamma = -1: complex numbers, quaternions, octonions, sedenions, ... for 1, 2, 3, 4, ... steps.
+    // Every gamma = -1: complex numbers, quaternions, octonions, sedenions, trigintaduonions, sexagintaquatronions,
+    // ... for 1, 2, 3, 4, 5, 6, ... steps.
     [[nodiscard]] static auto standard(std::size_t steps) -> Result<CayleyDicksonAlgebra>;
     // The last gamma = +1 and the others -1: split-complex numbers, split-quaternions, split-octonions, ...
     // domain_error for 0 steps.

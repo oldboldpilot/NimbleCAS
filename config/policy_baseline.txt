@@ -317,7 +317,7 @@ error-by-hand 2 src/oscillatory/oscillatory.cpp
 error-by-hand 2 src/pade/pade.cpp
 error-by-hand 32 src/padic/padic.cpp
 error-by-hand 86 src/pde/pde.cppm
-error-by-hand 12 src/pde_analysis/equations.cpp
+error-by-hand 11 src/pde_analysis/equations.cpp
 error-by-hand 8 src/pde_analysis/solutions.cpp
 error-by-hand 7 src/pde_separation/pde_separation.cpp
 error-by-hand 15 src/pde_symmetry/pde_symmetry.cpp
@@ -355,7 +355,7 @@ error-by-hand 1 src/quadrature/quadrature.cpp
 error-by-hand 1 src/quadrics/quadrics.cpp
 error-by-hand 8 src/quantum/quantum.cppm
 error-by-hand 3 src/quantum_stochastic/quantum_stochastic.cpp
-error-by-hand 3 src/quaternion/quaternion.cpp
+error-by-hand 2 src/quaternion/quaternion.cpp
 error-by-hand 10 src/ratint/ratint.cpp
 error-by-hand 11 src/ratpoly/ratpoly.cppm
 error-by-hand 1 src/reader/reader.cppm

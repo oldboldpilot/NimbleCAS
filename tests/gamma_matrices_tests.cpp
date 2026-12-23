@@ -52,6 +52,33 @@ auto main() -> int {
                   t.expect_error(GammaMatrices::make({7, 6, 0}), MathError::domain_error, "dimension 13");
                   t.expect_error(GammaMatrices::make({2, 1, 1}), MathError::domain_error, "a null direction");
               })
+        .test("space_time",
+              [](TestContext& t) {
+                  // The matrices of the article "Gamma matrices" of Wikipedia.
+                  const auto o = z(0);
+                  const auto i = z(0, 1);
+                  const auto j = z(0, -1);
+                  const auto e = z(1);
+                  const auto m = z(-1);
+                  t.with(space_time_gammas(SpinorBasis::dirac), "Dirac", [&](const auto& g) {
+                      t.expect_eq(g[0], matrix({{e, o, o, o}, {o, e, o, o}, {o, o, m, o}, {o, o, o, m}}), "gamma^0");
+                      t.expect_eq(g[2], matrix({{o, o, o, j}, {o, o, i, o}, {o, i, o, o}, {j, o, o, o}}), "gamma^2");
+                      t.expect_eq(g[4], matrix({{o, o, e, o}, {o, o, o, e}, {e, o, o, o}, {o, e, o, o}}), "gamma^5");
+                  });
+                  t.with(space_time_gammas(SpinorBasis::weyl), "Weyl", [&](const auto& g) {
+                      t.expect_eq(g[0], matrix({{o, o, e, o}, {o, o, o, e}, {e, o, o, o}, {o, e, o, o}}), "gamma^0");
+                      t.expect_eq(g[3], matrix({{o, o, e, o}, {o, o, o, m}, {m, o, o, o}, {o, e, o, o}}), "gamma^3");
+                      t.expect_eq(g[4], matrix({{m, o, o, o}, {o, m, o, o}, {o, o, e, o}, {o, o, o, e}}), "gamma^5");
+                  });
+                  t.with(space_time_gammas(SpinorBasis::majorana), "Majorana", [&](const auto& g) {
+                      t.expect_eq(g[0], matrix({{o, o, o, j}, {o, o, i, o}, {o, j, o, o}, {i, o, o, o}}), "gamma^0");
+                      t.expect_eq(g[1], matrix({{i, o, o, o}, {o, j, o, o}, {o, o, i, o}, {o, o, o, j}}), "gamma^1");
+                      t.expect_eq(g[2], matrix({{o, o, o, i}, {o, o, j, o}, {o, j, o, o}, {i, o, o, o}}), "gamma^2");
+                      t.expect_eq(g[3], matrix({{o, j, o, o}, {j, o, o, o}, {o, o, o, j}, {o, o, j, o}}), "gamma^3");
+                      t.expect_eq(g[4], matrix({{o, j, o, o}, {i, o, o, o}, {o, o, o, i}, {o, o, j, o}}), "gamma^5");
+                  });
+                  t.expect_error(space_time_gammas(static_cast<SpinorBasis>(9)), MathError::domain_error, "no basis");
+              })
         .test("charge_conjugation",
               [](TestContext& t) {
                   // Table 1: the pairs (epsilon, eta) for the dimension modulo 8.
@@ -125,12 +152,12 @@ auto main() -> int {
                   t.expect_eq(gamma_trace({3, 0, 0}, Indices{1, 2, 3}), z(0, 2), "tr s1 s2 s3 = 2 i");
                   t.expect_error(gamma_trace(s, Indices{5}), MathError::domain_error, "index 5");
                   t.expect_error(chiral_gamma_trace({3, 0, 0}, Indices{1}), MathError::domain_error, "odd dimension");
-                  t.with(trace_pairings(2), "four factors", [&](const std::vector<SignedPairing>& p) {
+                  t.with(signed_pairings(2), "four factors", [&](const std::vector<SignedPairing>& p) {
                       // tr g_a g_b g_c g_d = 4 (g_ab g_cd - g_ac g_bd + g_ad g_bc)
                       t.expect_eq(p, std::vector<SignedPairing>{{1, {{0, 1}, {2, 3}}}, {-1, {{0, 2}, {1, 3}}}, {1, {{0, 3}, {1, 2}}}}, "three pairings");
                   });
-                  t.expect_that(trace_pairings(6), [](const auto& p) { return p.size() == 10395; }, "1 3 5 7 9 11");
-                  t.expect_error(trace_pairings(7), MathError::not_implemented, "14 factors");
+                  t.expect_that(signed_pairings(6), [](const auto& p) { return p.size() == 10395; }, "1 3 5 7 9 11");
+                  t.expect_error(signed_pairings(7), MathError::not_implemented, "14 factors");
               })
         .test("slashed_vectors",
               [](TestContext& t) {

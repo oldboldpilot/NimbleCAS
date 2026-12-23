@@ -63,6 +63,17 @@ private:
     Signature signature_;
 };
 
+// --- The four matrices of space-time -----------------------------------------------------------------
+
+// The bases of the books for the metric (+, -, -, -), by blocks of the matrices of Pauli s_k:
+//   dirac:    gamma^0 = s3 x 1, gamma^k = i s2 x s_k: gamma^0 is diagonal;
+//   weyl:     gamma^0 = s1 x 1, gamma^k = i s2 x s_k: gamma^5 = diag(-1, -1, 1, 1);
+//   majorana: gamma^0 = s1 x s2, gamma^1 = i 1 x s3, gamma^2 = -i s2 x s2, gamma^3 = -i 1 x s1: all imaginary.
+// GammaMatrices::make({1, 3, 0}) is a fourth one. They differ by a change of basis of the spinors.
+enum class SpinorBasis : std::uint8_t { dirac, weyl, majorana };
+// gamma^0, gamma^1, gamma^2, gamma^3 and gamma^5 = i gamma^0 gamma^1 gamma^2 gamma^3.
+[[nodiscard]] auto space_time_gammas(SpinorBasis basis) -> Result<std::array<ComplexMatrix, 5>>;
+
 // --- Spinors ---------------------------------------------------------------------------------------
 
 // Which conditions on a spinor of N complex numbers keep their form under Spin(p, q).
@@ -94,7 +105,7 @@ struct SignedPairing {
     std::vector<std::pair<std::size_t, std::size_t>> pairs;
     [[nodiscard]] auto operator==(const SignedPairing&) const -> bool = default;
 };
-[[nodiscard]] auto trace_pairings(std::size_t k) -> Result<std::vector<SignedPairing>>;
+[[nodiscard]] auto signed_pairings(std::size_t k) -> Result<std::vector<SignedPairing>>;
 
 // --- Fierz ----------------------------------------------------------------------------------------
 

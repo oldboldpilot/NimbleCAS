@@ -4,7 +4,11 @@
 module nimblecas.quantum_states;
 
 import std;
+import nimblecas.cmatrix;
+import nimblecas.complex;
 import nimblecas.core;
+import nimblecas.gamma_matrices;
+import nimblecas.ratpoly;
 
 namespace nimblecas {
 
@@ -789,15 +793,20 @@ auto fermion_quadratic(const StateMatrix& h) -> Out {
 // --- Dirac -------------------------------------------------------------------
 
 auto dirac_gamma(std::int64_t mu) -> Out {
-    const cd i = i_unit;
-    switch (mu) {
-        case 0: return StateMatrix::from_rows({{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, -1, 0}, {0, 0, 0, -1}});
-        case 1: return StateMatrix::from_rows({{0, 0, 0, 1}, {0, 0, 1, 0}, {0, -1, 0, 0}, {-1, 0, 0, 0}});
-        case 2: return StateMatrix::from_rows({{0, 0, 0, -i}, {0, 0, i, 0}, {0, i, 0, 0}, {-i, 0, 0, 0}});
-        case 3: return StateMatrix::from_rows({{0, 0, 1, 0}, {0, 0, 0, -1}, {-1, 0, 0, 0}, {0, 1, 0, 0}});
-        case 5: return StateMatrix::from_rows({{0, 0, 1, 0}, {0, 0, 0, 1}, {1, 0, 0, 0}, {0, 1, 0, 0}});
-        default: return domain();
+    if (mu < 0 || mu == 4 || mu > 5) {
+        return domain();
     }
+    return space_time_gammas(SpinorBasis::dirac).transform([&](const std::array<ComplexMatrix, 5>& all) {
+        const ComplexMatrix& g = all[static_cast<std::size_t>(std::min<std::int64_t>(mu, 4))];
+        StateMatrix out(g.rows());
+        for (std::size_t i = 0; i < g.rows(); ++i) {
+            for (std::size_t j = 0; j < g.cols(); ++j) {
+                // Whole numbers.
+                out.set(i, j, {static_cast<double>(g.at(i, j).real().numerator()), static_cast<double>(g.at(i, j).imag().numerator())});
+            }
+        }
+        return out;
+    });
 }
 auto dirac_spinor(double mass, const std::array<double, 3>& momentum, bool up) -> Result<std::array<cd, 4>> {
     using Spinor = std::array<cd, 4>;
