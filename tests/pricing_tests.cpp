@@ -366,5 +366,36 @@ auto main() -> int {
                   t.expect_that(nimblecas::pricing::inverse_norm_cdf(1.0 - 0x1p-40),
                                 [](double z) { return std::abs(z - 7.047700256664409) < 1e-14; }, "the upper tail");
               })
+        .test("arithmetic Asian against a recursion for its density",
+              [](TestContext& t) {
+                  // The density of log(1 + e^X8 (1 + ...)), step by step on a grid of 6001 points in Python; its
+                  // total is 1 and its mean the exact one to 1e-12.
+                  struct Known {
+                      OptionSpec spec;
+                      int steps;
+                      double price;
+                  };
+                  const OptionSpec far{.spot = 39.5, .strike = 10.0, .rate = 0.03775, .dividend_yield = 0.01, .volatility = 0.50125,
+                                       .time_to_expiry = 2.2875, .type = OptionType::put};
+                  const OptionSpec near{.spot = 100.0, .strike = 100.0, .rate = 0.05, .dividend_yield = 0.0, .volatility = 0.2,
+                                        .time_to_expiry = 1.0, .type = OptionType::call};
+                  for (const auto& [spec, steps, price] :
+                       {Known{far, 8, 0.0011969}, Known{far.with_strike(40.0).with_type(OptionType::call), 8, 7.46210}, Known{near, 12, 6.15606}}) {
+                      t.expect_that(monte_carlo_asian(spec, 1'000'000, steps, 5, true),
+                                    [price](const auto& r) { return std::abs(r.price - price) <= 4.0 * r.std_error && r.std_error < 0.06 * price; },
+                                    std::format("the price {}", price));
+                  }
+                  // Few paths pay. With a weight of 1 the control variate gave -0.0005 for the third seed, and an
+                  // error three times that of the plain estimate.
+                  for (const std::uint64_t seed : {1U, 2U, 3U, 354U}) {
+                      t.expect(nimblecas::zip_results(monte_carlo_asian(far, 20'000, 8, seed, true), monte_carlo_asian(far, 20'000, 8, seed, false))
+                                   .transform([](const auto& two) {
+                                       const auto& [controlled, plain] = two;
+                                       return controlled.price >= 0.0 && controlled.std_error <= plain.std_error;
+                                   })
+                                   .value_or(false),
+                               std::format("seed {}: not negative, no larger error", seed));
+                  }
+              })
         .run();
 }
