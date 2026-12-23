@@ -14,6 +14,7 @@ import nimblecas.bigrational;
 import nimblecas.mvpoly;
 import nimblecas.tensor_algebra;
 import nimblecas.pde_analysis;
+import nimblecas.rational_null_space;
 
 namespace nimblecas {
 namespace {

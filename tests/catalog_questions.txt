@@ -207,7 +207,7 @@ interpolate data with splines = splines.CubicSpline, splines.HermiteSpline, spli
 
 # Questions written by someone who had not seen the library, first list
 eigenvalues = cheigen.eigenvalues, linear_systems.eigenvalues, eigen.rational_eigenvalues, numeigen.eigenvalues_qr, eigensolve.general_eigen, cheigen.hermitian_eigenvalues, statbase.symmetric_eigen
-nullspace = pde_analysis.rational_null_space, eigen.eigenvectors_for
+nullspace = rational_null_space.rational_null_space, eigen.eigenvectors_for
 matrix rank = matrix.Matrix::rank, bigmatrix.BigMatrix::rank, linear_systems.rank_of
 trace = matrix.Matrix::trace
 derivatives = diff.differentiate, vectorcalc.total_derivative, vectorcalc.directional_derivative

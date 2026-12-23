@@ -353,7 +353,7 @@ target_sources(nimblecas_cayley_dickson_laws PUBLIC
 target_sources(nimblecas_cayley_dickson_laws PRIVATE src/cayley_dickson_laws/cayley_dickson_laws.cpp)
 target_link_libraries(nimblecas_cayley_dickson_laws
   PUBLIC nimblecas_cayley_dickson nimblecas_bigmatrix nimblecas_bigrational nimblecas_core std_module
-  PRIVATE nimblecas_bigint nimblecas_integers nimblecas_padic nimblecas_pde_analysis)
+  PRIVATE nimblecas_bigint nimblecas_integers nimblecas_padic nimblecas_rational_null_space)
 
 # ---- nimblecas.octonion_symmetry : Fano plane, tables and automorphisms of the octonions ----
 add_library(nimblecas_octonion_symmetry ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -4644,6 +4644,18 @@ add_test(NAME operator_theory_tests COMMAND operator_theory_tests)
 nimblecas_add_fuzz(operator_theory nimblecas_fuzz_exact nimblecas_matrix_functions nimblecas_matrix nimblecas_ratpoly
                    nimblecas_symbolic nimblecas_tensor_algebra nimblecas_evalnum)
 
+# ---- nimblecas.rational_null_space : the null space of a sparse rational matrix ----
+add_library(nimblecas_rational_null_space ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_rational_null_space PUBLIC
+  FILE_SET CXX_MODULES FILES src/rational_null_space/rational_null_space.cppm)
+target_sources(nimblecas_rational_null_space PRIVATE src/rational_null_space/rational_null_space.cpp)
+target_link_libraries(nimblecas_rational_null_space PUBLIC nimblecas_bigrational nimblecas_core std_module)
+add_executable(rational_null_space_tests tests/rational_null_space_tests.cpp)
+target_link_libraries(rational_null_space_tests
+  PRIVATE nimblecas_rational_null_space nimblecas_bigrational nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME rational_null_space_tests COMMAND rational_null_space_tests)
+nimblecas_add_fuzz(rational_null_space nimblecas_bigmatrix nimblecas_bigrational nimblecas_bigint)
+
 # ---- nimblecas.pde_analysis : types, characteristics, reductions, Green's functions (BL-025f) ----
 add_library(nimblecas_pde_analysis ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_pde_analysis PUBLIC
@@ -4653,7 +4665,7 @@ target_sources(nimblecas_pde_analysis PRIVATE
 target_link_libraries(nimblecas_pde_analysis
   PUBLIC nimblecas_operator_theory nimblecas_tensor_algebra nimblecas_bigmatrix nimblecas_bigrational nimblecas_ratpoly
          nimblecas_symbolic nimblecas_core std_module
-  PRIVATE nimblecas_normal_forms nimblecas_odesolve nimblecas_symint nimblecas_expand nimblecas_evalnum nimblecas_reader
+  PRIVATE nimblecas_rational_null_space nimblecas_normal_forms nimblecas_odesolve nimblecas_symint nimblecas_expand nimblecas_evalnum nimblecas_reader
           nimblecas_diff nimblecas_simplify nimblecas_bigratpoly nimblecas_bigint)
 add_executable(pde_analysis_tests tests/pde_analysis_tests.cpp)
 target_link_libraries(pde_analysis_tests
@@ -4670,7 +4682,7 @@ target_sources(nimblecas_pde_symmetry PUBLIC
 target_sources(nimblecas_pde_symmetry PRIVATE src/pde_symmetry/pde_symmetry.cpp)
 target_link_libraries(nimblecas_pde_symmetry
   PUBLIC nimblecas_pde_analysis nimblecas_tensor_algebra nimblecas_ratpoly nimblecas_symbolic nimblecas_core std_module
-  PRIVATE nimblecas_mvpoly nimblecas_bigrational nimblecas_bigint nimblecas_diff nimblecas_simplify)
+  PRIVATE nimblecas_rational_null_space nimblecas_mvpoly nimblecas_bigrational nimblecas_bigint nimblecas_diff nimblecas_simplify)
 add_executable(pde_symmetry_tests tests/pde_symmetry_tests.cpp)
 target_link_libraries(pde_symmetry_tests
   PRIVATE nimblecas_pde_symmetry nimblecas_pde_analysis nimblecas_tensor_algebra nimblecas_ratpoly nimblecas_symbolic
@@ -4843,7 +4855,7 @@ target_sources(nimblecas_physical_units PUBLIC
   FILE_SET CXX_MODULES FILES src/physical_units/physical_units.cppm)
 target_sources(nimblecas_physical_units PRIVATE src/physical_units/physical_units.cpp)
 target_link_libraries(nimblecas_physical_units PUBLIC nimblecas_core nimblecas_symbolic nimblecas_ratpoly nimblecas_bigint nimblecas_bigrational std_module
-  PRIVATE nimblecas_simplify nimblecas_pde_analysis)
+  PRIVATE nimblecas_simplify nimblecas_rational_null_space)
 add_executable(physical_units_tests tests/physical_units_tests.cpp)
 target_link_libraries(physical_units_tests PRIVATE nimblecas_physical_units nimblecas_reader nimblecas_testing nimblecas_symbolic nimblecas_ratpoly nimblecas_bigint nimblecas_bigrational nimblecas_core std_module)
 add_test(NAME physical_units_tests COMMAND physical_units_tests)
