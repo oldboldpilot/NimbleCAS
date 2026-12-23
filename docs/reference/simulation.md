@@ -26,10 +26,14 @@ runs over the tearing variables only.
 ## Honesty boundary
 
 - Simulation is double precision; the tolerances bound an estimate of the error of each step.
+- `SimulationOptions::absolute` (1e-10) is in the units of each state. States much smaller than 1,
+  such as the flux of a small core, need it smaller in proportion.
 - Dummy derivatives are chosen at the start. During a run they are chosen again when the chosen
   pivots span less than half of the best that could be chosen. `Trajectory::reselections` counts
   these. A pendulum in Cartesian coordinates swinging past the horizontal is simulated this way.
-- A block with several solutions gives the one near the guess.
+- A block with several solutions gives the one near the guess, and during a run the one the
+  motion is on: the solution is followed from points already solved, in steps that move the
+  unknowns little. A jump between solutions closer than that is not noticed.
 - Events are found by `nimblecas.odesolve`, which samples the event function 8 times in each step.
   Where the samples show it turning back from zero, its extremum is searched for, so a pair of
   crossings between samples is found. A pair that leaves no trace in the samples is still missed.

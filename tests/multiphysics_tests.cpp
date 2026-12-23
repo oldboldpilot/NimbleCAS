@@ -292,6 +292,81 @@ auto main() -> int {
                                  [=](double s) { return std::sin(0.5) * std::cos(w * s); }) < 1e-5,
                            "conical pendulum");
               })
+        .test("a heavy physical pendulum from the horizontal",
+              [](TestContext& t) {
+                  // T = 4 sqrt(I / (m g d)) K(sin 45), I = J + m d^2 about the pivot,
+                  // K(sin 45) = 1.8540746773013719.
+                  const double m = 0.7632950000000001;
+                  const double j = 1.9915659;
+                  const double d = 1.1536224;
+                  const double period =
+                      4 * std::sqrt((j + m * d * d) / (m * 9.81 * d)) * 1.8540746773013719;
+                  const Model model{
+                      .components = {rigid_body_2d("b", m, j, -d, 0, d, 0, 0, 9.81),
+                                     anchor_2d("o", 0, 0)},
+                      .connections = {{"o.x", "b.px"}, {"o.y", "b.py"}},
+                      .open = {}};
+                  for (const double part : {0.25, 0.5, 1.0}) {
+                      const auto a = run(t, model, part * period);
+                      const auto x = series(a, "b.x");
+                      const auto y = series(a, "b.y");
+                      t.expect(x && y &&
+                                   std::abs(x->back() - d * std::cos(2 * std::numbers::pi * part) *
+                                                            (part == 0.25 ? 0 : 1)) < 1e-5 &&
+                                   std::abs(y->back() - (part == 0.25 ? -d : 0.0)) < 1e-5,
+                               std::format("at {} periods: {} {}", part, x ? x->back() : 0.0,
+                                           y ? y->back() : 0.0));
+                      t.expect(imbalance(a, 8.6) < 1e-6,
+                               std::format("energy {}", imbalance(a, 8.6)));
+                  }
+                  // Few samples over a long run: each step of the solver may be large, and the
+                  // angle must stay on the side the motion is on.
+                  for (const std::size_t samples : {3UL, 9UL}) {
+                      for (const double end : {2.0, 3.0, 10.0}) {
+                          SimulationOptions options;
+                          options.samples = samples;
+                          const auto a = simulate(model, end, options);
+                          t.expect(a.has_value(), a ? "" : a.error().message);
+                          if (!a) {
+                              continue;
+                          }
+                          const auto y = series(*a, "b.y");
+                          t.expect(imbalance(*a, 8.6) < 1e-6 && y &&
+                                       std::ranges::all_of(*y, [](double v) { return v < 1e-6; }),
+                                   std::format("{} samples to {}: {}", samples, end,
+                                               imbalance(*a, 8.6)));
+                      }
+                  }
+              })
+        .test("a small core",
+              [](TestContext& t) {
+                  // L = n^2 / reluctance = 4e-4 H and tau = L / r = 8e-6 s; the flux is near 1e-7.
+                  const Model m{
+                      .components = {voltage_source("s", num(0.5)), resistor("r", 50),
+                                     winding("w", 20), reluctance("core", 1e6), ground("g"),
+                                     magnetic_ground("h")},
+                      .connections = {{"s.p", "r.p"}, {"r.n", "w.p"}, {"w.n", "s.n"},
+                                      {"g.p", "s.n"}, {"w.a", "core.a"}, {"w.b", "core.b"},
+                                      {"h.port", "core.b"}},
+                      .open = {}};
+                  SimulationOptions options;
+                  options.samples = 9;
+                  options.absolute = 1e-15;
+                  const auto a = simulate(m, 2.4e-5, options);
+                  t.expect(a.has_value(), a ? "" : a.error().message);
+                  if (!a) {
+                      return;
+                  }
+                  const auto i = series(*a, "r.i");
+                  t.expect(i.has_value(), "current");
+                  if (!i) {
+                      return;
+                  }
+                  auto at = a->times.begin();
+                  for (const double v : *i) {
+                      t.expect(std::abs(v - 0.01 * (1 - std::exp(-*at++ / 8e-6))) < 1e-9, "rise");
+                  }
+              })
         .test("dimensions",
               [](TestContext& t) {
                   const std::array<unsigned, 1> one{1};

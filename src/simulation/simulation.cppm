@@ -232,6 +232,8 @@ struct Structure {
 
 // --- Simulation ----------------------------------------------------------------------------
 
+// The tolerances of the integration. `absolute` is in the units of each state: states much
+// smaller than 1, such as the flux of a small core, need it smaller in proportion.
 struct SimulationOptions {
     double relative = 1e-8;
     double absolute = 1e-10;
