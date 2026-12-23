@@ -56,7 +56,7 @@ private:
         return found;
     }
 
-    void require(std::string_view token) { broken_ = !eat(token) || broken_; }
+    auto require(std::string_view token) -> void { broken_ = !eat(token) || broken_; }
 
     static auto combine(const Value& a, const Value& b, char op) -> Value {
         if (!a || !b) {

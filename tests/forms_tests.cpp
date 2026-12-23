@@ -165,6 +165,17 @@ auto main() -> int {
                   t.expect(interior_product(dxdy, {x, y}).error() == MathError::domain_error,
                            "vector field of wrong length fails");
               })
+        .test("d_of_d_vanishes_although_simplify_does_not_show_it",
+              [&](TestContext& t) {
+                  // f = x y + x y^2: the two mixed partials are (1 + 2y) written differently.
+                  const Expr f = Expr::sum(
+                      {Expr::product({x, y}),
+                       Expr::product({x, Expr::power(y, Expr::integer(2))})});
+                  const auto df =
+                      exterior_derivative(DifferentialForm::scalar(coords, f).value()).value();
+                  t.expect(exterior_derivative(df).value().is_zero(), "d d f = 0");
+                  t.expect(is_closed(df).value(), "closed");
+              })
         .test("is_closed_and_is_exact",
               [&](TestContext& t) {
                   // d(anything) is closed: d(df) = 0.
