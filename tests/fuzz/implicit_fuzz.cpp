@@ -216,23 +216,6 @@ auto lagrange_solves(const std::vector<std::int64_t>& tail, std::int64_t phi0,
     return holds(direct && direct->is_equal(*composed), composed->to_string());
 }
 
-auto reversion_inverts(const std::vector<std::int64_t>& tail, std::int64_t slope) -> fuzz::Verdict {
-    auto c = tail;
-    c.insert(c.begin(), slope);
-    const auto f = series_of(c, 0);
-    const auto g = series_reversion(f);
-    if (slope == 0) {
-        return holds(!g, "accepted a zero slope");
-    }
-    if (!g) {
-        return std::string{"refused"};
-    }
-    const auto x = BigPowerSeries::variable(f.order()).value();
-    const auto a = f.compose(*g);
-    const auto b = g->compose(f);
-    return holds(a && b && a->is_equal(x) && b->is_equal(x), g->to_string());
-}
-
 // Any expression, any point and any order.
 auto any_series(std::size_t order) -> fuzz::Domain<BigPowerSeries> {
     return {[order, c = fuzz::big_rationals(3)](fuzz::Source& s) {
@@ -298,7 +281,6 @@ auto main() -> int {
                   },
                   curves(), system_curves(), origin, orders)
         .function("lagrange_inversion", lagrange_inversion, series, series)
-        .function("series_reversion", series_reversion, series)
         .law("implicit_series_solves", series_solves, polynomials(2), point, point,
              fuzz::integers(1, 9))
         .law("implicit_derivative_matches_series", derivative_matches_series, polynomials(2), point,
@@ -307,6 +289,5 @@ auto main() -> int {
              point, point, fuzz::integers(1, 6))
         .law("lagrange_inversion_solves", lagrange_solves, tail, fuzz::integers(-3, 3), tail,
              fuzz::integers(-3, 3))
-        .law("series_reversion_inverts", reversion_inverts, tail, fuzz::integers(-3, 3))
         .run();
 }

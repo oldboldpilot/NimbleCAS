@@ -577,38 +577,4 @@ auto lagrange_inversion(const BigPowerSeries& phi, const BigPowerSeries& h)
     return BigPowerSeries::from_coeffs(std::move(out), order);
 }
 
-auto series_reversion(const BigPowerSeries& f) -> Result<BigPowerSeries> {
-    const auto order = f.order();
-    if (order < 2 || !f.coefficient(0).is_zero() || f.coefficient(1).is_zero()) {
-        return make_error<BigPowerSeries>(MathError::domain_error);
-    }
-    if (order > max_series_order) {
-        return make_error<BigPowerSeries>(MathError::not_implemented);
-    }
-    // g = x phi(g) with phi(w) = w / f(w).
-    const auto coefficients = f.coefficients();
-    if (!affordable(coefficients, order)) {
-        return make_error<BigPowerSeries>(MathError::not_implemented);
-    }
-    const auto quotient =
-        BigPowerSeries::from_coeffs({coefficients.begin() + 1, coefficients.end()}, order - 1);
-    const auto identity = BigPowerSeries::variable(order);
-    if (!quotient || !identity) {
-        return make_error<BigPowerSeries>(MathError::domain_error);
-    }
-    const auto phi = quotient->inverse();
-    if (!phi) {
-        return phi;
-    }
-    auto g = lagrange_inversion(*phi, *identity);
-    if (!g) {
-        return g;
-    }
-    const auto composed = f.compose(*g);
-    if (!composed || !composed->is_equal(*identity)) {
-        return make_error<BigPowerSeries>(MathError::undefined_value);
-    }
-    return g;
-}
-
 }  // namespace nimblecas

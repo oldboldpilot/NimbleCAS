@@ -68,8 +68,4 @@ struct ImplicitPoint {
 [[nodiscard]] auto lagrange_inversion(const BigPowerSeries& phi, const BigPowerSeries& h)
     -> Result<BigPowerSeries>;
 
-// The compositional inverse g of f, f(g(x)) = x, of the order of f (2..128). Requires f(0) = 0
-// and f'(0) != 0 (domain_error). The composition is checked before returning.
-[[nodiscard]] auto series_reversion(const BigPowerSeries& f) -> Result<BigPowerSeries>;
-
 }  // namespace nimblecas

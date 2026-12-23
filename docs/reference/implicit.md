@@ -22,7 +22,6 @@ inversion. Series coefficients are exact; each solution is substituted back befo
 | `implicit_series` | The series of `y` in powers of `x - x0`. |
 | `implicit_series_system` | The series of `u` and `v` from `f = g = 0`. |
 | `lagrange_inversion` | `H(w(x))` where `w = x phi(w)`. |
-| `series_reversion` | The compositional inverse of a series. |
 
 ## Errors
 

@@ -155,12 +155,6 @@ auto main() -> int {
                   const auto identity = BigPowerSeries::variable(6).value();
                   expect_series(t, lagrange_inversion(exponential, identity),
                                 {q(0), q(1), q(1), q(3, 2), q(8, 3), q(125, 24)}, "tree function");
-                  // Reversion of x - x^2 is the Catalan generating function.
-                  expect_series(t, series_reversion(series({q(0), q(1), q(-1), q(0), q(0), q(0)})),
-                                {q(0), q(1), q(1), q(2), q(5), q(14)}, "reversion");
-                  t.expect(series_reversion(series({q(0), q(0), q(1)})).error() ==
-                               MathError::domain_error,
-                           "f'(0) = 0");
                   t.expect(lagrange_inversion(identity, identity).error() ==
                                MathError::domain_error,
                            "phi(0) = 0");
