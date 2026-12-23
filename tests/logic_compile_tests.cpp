@@ -593,9 +593,9 @@ auto main() -> int {
                   // The erased view gives every continuation one type, so there is one body.
                   t.expect(src->contains("class nc_cont_1 {"),
                            "a continuation view with a single output argument is emitted");
-                  t.expect(src->contains("return p_between_3_cps(v_Next, v_High, nc_cont_1{"),
+                  t.expect(src->contains("return p_between_3_cps(v_Next, v_High, nc_cont_1_of{"),
                            "the recursive call goes through the erased view, not a new instantiation");
-                  t.expect(src->contains("[[nodiscard]] inline auto p_between_3_cps(nc_int a0, nc_int a1, nc_cont_1 k) -> bool {"),
+                  t.expect(src->contains("[[nodiscard]] inline auto p_between_3_cps(nc_int a0, nc_int a1, const nc_cont_1& k) -> bool {"),
                            "the body that recurses is an ordinary function, so it instantiates once");
                   t.expect(!src->contains("std::function"),
                            "the view allocates nothing, so nothing in the emitted code can throw");

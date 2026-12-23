@@ -26,9 +26,8 @@ __declspec(dllexport)
 #else
 __attribute__((visibility("default")))
 #endif
-int nimblecas_register_plugin(nimblecas::PluginRegistry* registry) {
-    if (!registry) return 1;
-    auto rc = registry->register_instance("sample.math", std::make_shared<SampleMathPlugin>());
+int nimblecas_register_plugin(nimblecas::PluginRegistry& registry) {
+    auto rc = registry.register_instance("sample.math", std::make_shared<SampleMathPlugin>());
     return rc.has_value() ? 0 : 2;
 }
 }

@@ -239,17 +239,10 @@ raw-pointer 30 src/gpu/gpu_sweep_kernels.cu
 raw-pointer 53 src/gpu/gpu_wavelet_kernels.cu
 raw-pointer 6 src/memo_postgres/memo_postgres.cppm
 raw-pointer 5 src/plugin/plugin.cppm
-raw-pointer 1 src/plugins/dsp_plugin.cpp
-raw-pointer 1 src/plugins/kalman_plugin.cpp
-raw-pointer 1 src/plugins/mvpoly_plugin.cpp
-raw-pointer 1 src/plugins/sched_plugin.cpp
-raw-pointer 1 src/plugins/sde_plugin.cpp
-raw-pointer 1 src/plugins/special_plugin.cpp
 raw-pointer 11 src/wasm/wasm_entry.cpp
 raw-pointer 2 src/webkernel/kernel.cpp
 raw-pointer 4 tests/modgcd_sgee_grpc_cluster_tests.cpp
 raw-pointer 1 tests/modgcd_sgee_worker.cpp
-raw-pointer 1 tests/plugin_sample_shared.cpp
 raw-pointer 4 tests/taskdag_sgee_grpc_cluster_tests.cpp
 raw-pointer 4 tests/taskdag_sgee_grpc_tests.cpp
 raw-pointer 1 tests/taskdag_sgee_grpc_worker.cpp

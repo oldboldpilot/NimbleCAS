@@ -1247,21 +1247,16 @@ struct CompileCtx {
 // compiled at all. Erasing the type at the recursive boundary makes every continuation the same
 // type, so one instantiation serves the whole enumeration.
 //
-// It holds a pointer to the callable and a pointer to a function that invokes it. That is a raw
-// pointer in generated code that otherwise has none, and it is inherent: type erasure IS an
-// opaque pointer plus a dispatch function. What it buys is that the view allocates nothing and
-// so cannot throw, which is the property std::function would have cost.
+// It is an interface that a continuation is passed as by reference, and an adapter that refers to
+// the callable. Neither owns or allocates anything, so a call cannot throw, as std::function could.
 [[nodiscard]] auto emit_cont_view(std::size_t m) -> std::string {
     std::string params;
     std::string args;
-    std::string types;
     for (std::size_t i = 0; i < m; ++i) {
         const std::string sep = i == 0 ? "" : ", ";
         params += std::format("{}nc_int a{}", sep, i);
         args += std::format("{}a{}", sep, i);
-        types += std::format("{}nc_int", sep);
     }
-    const std::string comma = m == 0 ? "" : ", ";
 
     std::string out;
     out += std::format(
@@ -1271,25 +1266,15 @@ struct CompileCtx {
     out += "// Every continuation has the SAME type here, which is what lets a RECURSIVE\n";
     out += "// predicate compile: a continuation type carried as a template parameter would ask\n";
     out += "// for a fresh instantiation at each level of the enumeration and never terminate.\n";
-    out += "// The view is a pointer to the callable and a pointer to a function that invokes\n";
-    out += "// it -- no allocation, and so nothing that can throw.\n";
-    out += std::format("class nc_cont_{} {{\n", m);
-    out += " public:\n";
-    out += "    template <typename F>\n";
-    out += std::format(
-        "        requires(!std::is_same_v<std::remove_cvref_t<F>, nc_cont_{}>)\n", m);
-    out += std::format("    explicit nc_cont_{}(F& f) noexcept\n", m);
-    out += "        : obj_(static_cast<void*>(std::addressof(f))),\n";
-    out += std::format(
-        "          call_([](void* o{}{}) -> bool {{ return (*static_cast<F*>(o))({}); }}) {{}}\n",
-        comma, params, args);
-    out += std::format(
-        "    [[nodiscard]] auto operator()({}) const -> bool {{ return call_(obj_{}{}); }}\n",
-        params, comma, args);
-    out += "\n private:\n";
-    out += "    void* obj_;\n";
-    out += std::format("    bool (*call_)(void*{}{});\n", comma, types);
-    out += "};\n\n";
+    out += "// It is passed by reference and allocates nothing, so it has nothing that can throw.\n";
+    out += std::format("class nc_cont_{} {{\n public:\n", m);
+    out += std::format("    [[nodiscard]] virtual auto operator()({}) const -> bool = 0;\n\n", params);
+    out += std::format(" protected:\n    ~nc_cont_{}() = default;\n}};\n\n", m);
+    out += std::format("template <typename F>\nclass nc_cont_{}_of final : public nc_cont_{} {{\n public:\n", m, m);
+    out += std::format("    explicit nc_cont_{}_of(F& f) noexcept : f_(f) {{}}\n", m);
+    out += std::format("    [[nodiscard]] auto operator()({}) const -> bool override {{ return f_({}); }}\n",
+                       params, args);
+    out += "\n private:\n    F& f_;\n};\n\n";
     return out;
 }
 
@@ -1425,7 +1410,7 @@ struct CompileCtx {
     const std::string lam = std::format("nc_k{}", temp++);
     body += std::format("{}auto {} = [&]({}) -> bool {{\n{}{}}};\n", indent, lam,
                         lambda_params, *rest, indent);
-    body += std::format("{}return {}_cps({}nc_cont_{}{{{}}});\n", indent,
+    body += std::format("{}return {}_cps({}nc_cont_{}_of{{{}}});\n", indent,
                         mangle(g.functor, g.args.size()), call_args, output_count(*callee), lam);
     return body;
 }
@@ -1445,7 +1430,7 @@ struct CompileCtx {
     }
 
     std::string out;
-    out += std::format("[[nodiscard]] inline auto {}_cps({}nc_cont_{} k) -> bool {{\n", fn,
+    out += std::format("[[nodiscard]] inline auto {}_cps({}const nc_cont_{}& k) -> bool {{\n", fn,
                        params, output_count(sig));
     out += "    bool nc_cut = false;\n";
 
@@ -1558,7 +1543,7 @@ struct CompileCtx {
                        params);
     out += std::format("    auto nc_entry = [&]({}) -> bool {{ return k({}); }};\n", k_params,
                        k_args);
-    out += std::format("    return {}_cps({}nc_cont_{}{{nc_entry}});\n}}\n", fn, arg_names,
+    out += std::format("    return {}_cps({}nc_cont_{}_of{{nc_entry}});\n}}\n", fn, arg_names,
                        output_count(sig));
     return out;
 }
@@ -2261,7 +2246,7 @@ auto compile(const Program& program, const PredicateSignature& entry,
                 }
             }
             cont_arities.insert(output_count(sig));
-            decls += std::format("[[nodiscard]] inline auto {}_cps({}nc_cont_{} k) -> bool;\n",
+            decls += std::format("[[nodiscard]] inline auto {}_cps({}const nc_cont_{}& k) -> bool;\n",
                                  mangle(sig.name, sig.arity()), params, output_count(sig));
             decls += std::format("template <class K>\n[[nodiscard]] auto {}({}K&& k) -> bool;\n",
                                  mangle(sig.name, sig.arity()), params);
