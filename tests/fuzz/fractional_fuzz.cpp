@@ -499,8 +499,8 @@ auto main() -> int {
         .law("evaluation", evaluation, sums(), orders(), fuzz::magnitudes(-2.0, 2.0))
         .law("quadrature", quadrature, sums(), orders())
         .law("exponential", exponential, arguments())
-        .law("cosine", cosine, fuzz::reals(0.0, 30.0))
-        .law("sine", sine, fuzz::reals(0.0, 30.0))
+        .law("cosine", cosine, fuzz::mixed(fuzz::reals(0.0, 30.0), fuzz::reals(30.0, 600.0), 0.4))
+        .law("sine", sine, fuzz::mixed(fuzz::reals(0.0, 30.0), fuzz::reals(30.0, 600.0), 0.4))
         .law("error_function", error_function, fuzz::reals(0.0, 25.0))
         .law("recurrence", recurrence, fuzz::Arbitrary<MittagLefflerOrder>::make(), arguments())
         .law("duplication", duplication, fuzz::Arbitrary<MittagLefflerOrder>::make(),

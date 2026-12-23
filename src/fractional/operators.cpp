@@ -18,6 +18,14 @@ auto finite_result(double v) -> Result<double> {
     return std::isfinite(v) ? Result<double>{v} : make_error<double>(MathError::overflow);
 }
 
+// Differences of nearly equal samples divided by a power of a small step can be rounding noise.
+auto drowned(double rounding, double result, std::span<const double> values) -> bool {
+    const double largest = std::abs(std::ranges::max(values, {}, [](double v) {
+        return std::abs(v);
+    }));
+    return rounding > 1e-3 * (std::abs(result) + largest);
+}
+
 auto valid(const UniformSamples& f, std::size_t at_least) -> bool {
     return f.step > 0.0 && std::isfinite(f.step) && f.values.size() >= at_least &&
            f.values.size() <= kMaxSteps + 1 &&
@@ -89,13 +97,20 @@ auto grunwald_letnikov(UniformSamples f, double alpha) -> Result<double> {
     }
     double weight = 1.0;
     double sum = 0.0;
+    double magnitude = 0.0;
     double k = 0.0;
     for (const double v : f.values | std::views::reverse) {
         sum += weight * v;
+        magnitude += std::abs(weight * v);
         k += 1.0;
         weight *= 1.0 - (alpha + 1.0) / k;
     }
-    return finite_result(sum * std::pow(f.step, -alpha));
+    const double scale = std::pow(f.step, -alpha);
+    const double rounding = std::numeric_limits<double>::epsilon() * magnitude * scale;
+    if (drowned(rounding, sum * scale, f.values)) {
+        return make_error<double>(MathError::not_converged);
+    }
+    return finite_result(sum * scale);
 }
 
 auto product_integral(UniformSamples f, double alpha) -> Result<double> {
@@ -152,7 +167,16 @@ auto caputo_l2(UniformSamples f, double alpha) -> Result<double> {
             return make_error<double>(MathError::overflow);
         }
     }
-    return product_integral(UniformSamples{second, f.step}, 2.0 - alpha);
+    const auto result = product_integral(UniformSamples{second, f.step}, 2.0 - alpha);
+    const double largest = std::abs(std::ranges::max(f.values, {}, [](double v) {
+        return std::abs(v);
+    }));
+    const double rounding =
+        4.0 * std::numeric_limits<double>::epsilon() * largest / f.step / f.step;
+    if (result && drowned(rounding, *result, f.values)) {
+        return make_error<double>(MathError::not_converged);
+    }
+    return result;
 }
 
 auto grunwald_letnikov(const std::function<double(double)>& f, double alpha, Interval interval)

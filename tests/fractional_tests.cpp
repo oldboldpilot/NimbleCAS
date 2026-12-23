@@ -53,6 +53,14 @@ auto mittag_leffler_values(TestContext& t) -> void {
           Case{1, 2, -3, -std::expm1(-3.0) / 3.0}}) {
         t.expect(close(ml(a, b, x), value, 1e-11), std::format("E({}, {}; {})", a, b, x));
     }
+    // Far from 0, where the poles of the integral representation contribute.
+    for (const auto& [a, b, x, value] :
+         {Case{1.5, 1, -1e4, -2.8209475474899629e-5}, Case{1.9, 1, -2e4, -4.5149682165334304e-6},
+          Case{1.99, 1, -1e4, -0.1048499691511828}, Case{2.5, 1, -1e6, 4.0721165621082063e33}}) {
+        t.expect(close(ml(a, b, x), value, 1e-10), std::format("E({}, {}; {})", a, b, x));
+    }
+    t.expect(close(ml(2, 1, -250000), std::cos(500.0), 1e-11), "cos 500");
+    t.expect(close(ml(2, 2, -90000), std::sin(300.0) / 300.0, 1e-11), "sin 300 / 300");
     t.expect(close(ml(1, 1, 2), std::exp(2.0)), "E11 = exp");
     t.expect(close(ml(1.0 + 1e-13, 1.0, -12.0), 6.1442123430566786e-6, 1e-11), "beside alpha = 1");
     t.expect(close(ml(2, 1, -9), std::cos(3.0)), "E21(-x^2) = cos x");
@@ -90,11 +98,11 @@ auto power_rule(TestContext& t) -> void {
     // Gamma poles and constants.
     t.expect(monomial(q(1), half).derivative(q(3, 2)).value().is_zero(), "pole");
     const auto one = monomial(q(1), q(0));
-    t.expect(one.caputo(half).value().is_zero(), "Caputo of a constant");
+    t.expect(one.caputo(half) == PowerSum{}, "Caputo of a constant");
     t.expect(close(one.derivative(half).value().evaluate(4.0),
                    1.0 / std::sqrt(4.0 * std::numbers::pi)),
              "RL derivative of a constant");
-    t.expect(sum({{q(1), q(0)}, {q(1), q(1)}}).caputo(q(3, 2)).value().is_zero(),
+    t.expect(sum({{q(1), q(0)}, {q(1), q(1)}}).caputo(q(3, 2)) == PowerSum{},
              "Caputo of a linear function");
     t.expect(fails(monomial(q(1), half).caputo(q(3, 2)), MathError::domain_error),
              "Caputo of sqrt x beyond order 1");
@@ -162,6 +170,12 @@ auto operator_reductions(TestContext& t) -> void {
     t.expect(close(grunwald_letnikov(f, 0.0), 25.0), "order 0");
     t.expect(close(product_integral(f, 1.0), 0.5 * (0.5 + 4.0 + 9.0 + 16.0 + 12.5)),
              "trapezoidal rule");
+    t.expect(fails(grunwald_letnikov([](double v) { return std::exp(v); }, 8.0, {1.0, 1000}),
+                   MathError::not_converged),
+             "rounding swamps a high order");
+    t.expect(fails(caputo_l2([](double v) { return std::exp(v); }, 1.5, {1e-4, 1000}),
+                   MathError::not_converged),
+             "rounding swamps the second differences");
     t.expect(fails(caputo_l1(f, 1.0), MathError::domain_error), "L1 order 1");
     t.expect(fails(caputo_l2(f, 2.0), MathError::domain_error), "L2 order 2");
     t.expect(fails(product_integral(UniformSamples{values, 0.0}, 0.5), MathError::domain_error),
@@ -185,6 +199,12 @@ auto linear_problems(TestContext& t) -> void {
     const auto three = linear_series(half, 3).value();
     t.expect(three.caputo(q(1, 2)) == linear_series(half, 2).value().scale(q(-1)),
              "series solves the equation");
+    auto forced = half;
+    forced.forcing = q(3);
+    t.expect(linear_series(forced, 3).value().caputo(q(1, 2)) ==
+                 linear_series(forced, 2).value().scale(q(-1)).value().add(
+                     monomial(q(3), q(0))),
+             "forced series solves the equation");
     auto bad = half;
     bad.y1 = q(1);
     t.expect(fails(linear_solution(bad, 1.0), MathError::domain_error), "y'0 for alpha <= 1");

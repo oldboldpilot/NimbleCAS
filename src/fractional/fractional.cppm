@@ -122,6 +122,8 @@ struct Interval {
 // falls at the stated rate for smooth f and is not estimated.
 // domain_error: an order outside the stated range, too few samples, a step or end that is not
 // positive, more than 10^6 steps, or a non-finite sample. overflow: a non-finite result.
+// not_converged: in grunwald_letnikov and caputo_l2, the step is so small for the order that
+// rounding error would exceed 1e-3 of the result and samples.
 
 // Grunwald-Letnikov derivative, 0 <= alpha <= 20, at least 2 samples. First order.
 [[nodiscard]] auto grunwald_letnikov(UniformSamples f, double alpha) -> Result<double>;
