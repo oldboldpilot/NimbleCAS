@@ -95,6 +95,7 @@ auto bind_fxstrat(Library& library) -> void;
 auto bind_g_expectation(Library& library) -> void;
 auto bind_galois(Library& library) -> void;
 auto bind_game_search(Library& library) -> void;
+auto bind_gauge_scales(Library& library) -> void;
 auto bind_graph(Library& library) -> void;
 auto bind_graph_algorithms(Library& library) -> void;
 auto bind_graph_realization(Library& library) -> void;
@@ -333,6 +334,7 @@ auto bind_all(Library& library) -> void {
     bind_g_expectation(library);
     bind_galois(library);
     bind_game_search(library);
+    bind_gauge_scales(library);
     bind_graph(library);
     bind_graph_algorithms(library);
     bind_graph_realization(library);

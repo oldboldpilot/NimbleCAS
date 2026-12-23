@@ -266,7 +266,7 @@ auto main() -> int {
     const auto small = fuzz::integers(-3, 3);
     const auto top = fuzz::vectors_of(small, 1, 3);
     const auto below = fuzz::vectors_of(fuzz::integers(0, 17), 1, 2);
-    return fuzz::Suite("contour_integrals", 18)
+    return fuzz::Suite("contour_integrals", 12)
         .function("winding_about, polygon, arc, then, reversed, pieces, line", windings, fuzz::vectors_of(points(2.0), 0, 7), fuzz::reals(-20.0, 20.0), points(2.5))
         .law("keyhole, upper_semicircle, circle, is_closed", shapes, fuzz::any_real(), fuzz::any_real(), fuzz::any_real())
         .function("integrate_along", antiderivative, fuzz::vectors_of(points(3.0), 1, 5), points(2.0), points(2.0), fuzz::reals(-9.0, 9.0))

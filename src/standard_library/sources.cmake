@@ -88,6 +88,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_g_expectation.cpp
   src/standard_library/bind_galois.cpp
   src/standard_library/bind_game_search.cpp
+  src/standard_library/bind_gauge_scales.cpp
   src/standard_library/bind_graph.cpp
   src/standard_library/bind_graph_algorithms.cpp
   src/standard_library/bind_graph_realization.cpp
@@ -332,6 +333,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_g_expectation
   nimblecas_galois
   nimblecas_game_search
+  nimblecas_gauge_scales
   nimblecas_graph
   nimblecas_graph_algorithms
   nimblecas_graph_realization
