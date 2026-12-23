@@ -3449,6 +3449,18 @@ target_link_libraries(wave_mechanics_tests PRIVATE nimblecas_wave_mechanics nimb
 add_test(NAME wave_mechanics_tests COMMAND wave_mechanics_tests)
 nimblecas_add_fuzz(wave_mechanics)
 
+# ---- nimblecas.widefloat : numbers of 512 bits with elementary functions and Gamma ----
+add_library(nimblecas_widefloat ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_widefloat PUBLIC
+  FILE_SET CXX_MODULES FILES src/widefloat/widefloat.cppm)
+target_sources(nimblecas_widefloat PRIVATE src/widefloat/widefloat.cpp)
+target_link_libraries(nimblecas_widefloat
+  PUBLIC nimblecas_core std_module)
+add_executable(widefloat_tests tests/widefloat_tests.cpp)
+target_link_libraries(widefloat_tests PRIVATE nimblecas_widefloat nimblecas_testing std_module)
+add_test(NAME widefloat_tests COMMAND widefloat_tests)
+nimblecas_add_fuzz(widefloat nimblecas_bigfloat)
+
 # ---- nimblecas.quantum_states : density matrices, channels, entanglement, open systems ----
 add_library(nimblecas_quantum_states ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum_states PUBLIC
