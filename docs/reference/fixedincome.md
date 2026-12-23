@@ -150,7 +150,9 @@ struct AmortizationSchedule {
 | Invalid coupon `frequency` (not 1, 2, or 4); `maturity <= settlement`; a negative `face`; a cashflow dated before settlement; an odd-period bond with `first_coupon <= issue`, `maturity < first_coupon`, `settlement < issue`, or `maturity <= last_interest`; `cfamounts` with `issue` after the first coupon | `MathError::domain_error` |
 | An out-of-domain fractional power: `(1 + y/f) <= 0` in discounting; `1 + simple·t <= 0`; `1 + rate/from_m <= 0`; `compound_rate <= −1`; `nominal_convert` with `from_m < 1` or `to_m < 1` | `MathError::domain_error` |
 | Empty / length-mismatched spans, or a span longer than `100000` entries, in `effective_duration`, `key_rate_durations`, `z_spread`, `frn_value`; `key_tenors` empty or not strictly increasing; a non-positive `bump` or `dy` | `MathError::domain_error` |
-| A non-finite discount factor `df(t)`, a non-finite intermediate price, or an amortization `principal` / `payment` that is not finite | `MathError::domain_error` |
+| A non-finite discount factor `df(t)`, or a non-finite intermediate price | `MathError::domain_error` |
+| A non-finite coupon rate, face, redemption, yield, price or amortization `principal` / `rate_per_period`; a date outside the years 1 to 9999 | `MathError::domain_error` |
+| A non-finite amortization payment, balance or cashflow amount, or an infinite price or yield | `MathError::overflow` |
 | A schedule walk exceeding `4000` coupons (absurd tenor) | `MathError::domain_error` |
 | `amortizing_schedule` with `nper < 1`, `nper > 100000`, or `rate_per_period <= −1` | `MathError::domain_error` |
 | A zero base price in `duration_from_price` / `effective_duration` / `key_rate_durations`; a zero denominator `1 + yield·(settle→maturity)` or zero dirty price in `price_mat` / `yield_mat`; `t == 0` in the simple↔compound adapters; a zero amortization denominator | `MathError::division_by_zero` |

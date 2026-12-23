@@ -7,6 +7,7 @@ import nimblecas.symbolic;
 import nimblecas.evalnum;
 import nimblecas.simulation;
 import nimblecas.blocks;
+import nimblecas.linear_systems;
 import nimblecas.tape;
 import nimblecas.fuzz;
 
@@ -549,6 +550,139 @@ auto optimize_law(std::int64_t seed) -> Verdict {
     return agrees(best->x.front(), circuit.e, 1e-3);
 }
 
+// Sine into the limited integrator, with a sampler of another period beside it that cuts the
+// integration into segments, against the clamped increments of the sine's integral. The
+// discrete block against its difference equation, and the rate limiter against its bound.
+auto limits_law(std::int64_t seed) -> Verdict {
+    Random r(seed);
+    const double w = r.between(1.0, 5.0);
+    const double high = r.between(0.05, 0.6);
+    const double low = -r.between(0.05, 0.6);
+    const double end = r.between(1.0, 4.0);
+    // Periods that put the instants where the sine or cosine vanishes, too.
+    const double period = std::numbers::pi / w / static_cast<double>(r.count(2, 9));
+    const auto integral = limited_integrator("i", low, high, 0.0);
+    if (!integral) {
+        return std::string("limited_integrator refused");
+    }
+    const auto wave = Expr::apply("cos", {Expr::real(w).mul(Expr::symbol("time"))});
+    const Model m{.components = {source("c", wave), *integral,
+                                 sampled_block("look", Expr::symbol("u"), period)},
+                  .connections = {{"c.y", "i.u"}, {"c.y", "look.u"}}, .open = {}};
+    const auto run = simulate(m, end, {.samples = 2});
+    if (!run) {
+        return run.error().message;
+    }
+    double y = 0.0;
+    constexpr int steps = 200000;
+    for (int k = 0; k < steps; ++k) {
+        const double a = end * k / steps;
+        const double b = end * (k + 1) / steps;
+        y = std::clamp(y + (std::sin(w * b) - std::sin(w * a)) / w, low, high);
+    }
+    const auto got = series(*run, "i.y");
+    if (!got || !(std::abs(got->back() - y) <= 1e-4)) {
+        return std::format("held integral {} {} w {} high {} low {} end {} period {}",
+                           got ? got->back() : 0.0, y, w, high, low, end, period);
+    }
+    return fuzz::pass();
+}
+
+auto discrete_law(std::int64_t seed) -> Verdict {
+    Random r(seed);
+    const double a = r.between(-0.9, 0.9);
+    const double b = r.between(-2.0, 2.0);
+    const double c = r.between(-2.0, 2.0);
+    const double d = r.count(0, 1) == 0 ? 0.0 : r.between(-2.0, 2.0);
+    const double dt = r.between(0.05, 0.5);
+    const auto steps = static_cast<int>(r.count(1, 12));
+    const auto f = discrete_block("f", {.a = {1, 1, {a}}, .b = {1, 1, {b}}, .c = {1, 1, {c}},
+                                        .d = {1, 1, {d}}, .dt = dt});
+    if (!f) {
+        return std::string("discrete_block refused");
+    }
+    const Model m{.components = {source("one", Expr::integer(1)), *f},
+                  .connections = {{"one.y", "f.u"}}, .open = {}};
+    const auto run = simulate(m, (steps + 0.5) * dt, {.samples = 2});
+    if (!run) {
+        return run.error().message;
+    }
+    double x = 0.0;
+    double y = 0.0;
+    for (int k = 0; k <= steps; ++k) {
+        y = c * x + d;
+        x = a * x + b;
+    }
+    const auto got = series(*run, "f.y");
+    if (!got || !(std::abs(got->back() - y) <= 1e-9 * (1 + std::abs(y)))) {
+        return std::format("difference equation {} {}", got ? got->back() : 0.0, y);
+    }
+    return fuzz::pass();
+}
+
+auto rate_law(std::int64_t seed) -> Verdict {
+    Random r(seed);
+    const double rising = r.between(0.2, 5.0);
+    const double falling = r.between(0.2, 5.0);
+    const double lag = r.between(0.02, 0.5);
+    const double target = r.between(-2.0, 2.0);
+    const double end = r.between(0.1, 2.0);
+    const auto limiter = rate_limiter("r", rising, falling, lag);
+    if (!limiter) {
+        return std::string("rate_limiter refused");
+    }
+    const Model m{.components = {source("t", Expr::real(target)), *limiter},
+                  .connections = {{"t.y", "r.u"}}, .open = {}};
+    const auto run = simulate(m, end, {.samples = 2});
+    if (!run) {
+        return run.error().message;
+    }
+    // At the limit while the distance is above speed * lag, then the lag alone.
+    const double speed = target > 0 ? rising : falling;
+    const double distance = std::abs(target);
+    const double straight = std::max(0.0, distance - speed * lag) / speed;
+    const double left = end <= straight ? distance - speed * end
+                                        : std::min(distance, speed * lag) *
+                                              std::exp(-(end - straight) / lag);
+    const double want = target - std::copysign(left, target);
+    const auto got = series(*run, "r.y");
+    if (!got || !(std::abs(got->back() - want) <= 1e-5)) {
+        return std::format("rate limited {} {}", got ? got->back() : 0.0, want);
+    }
+    return fuzz::pass();
+}
+
+// Play: the output never leaves the band about the input at the looks, and moves only when
+// pushed, so it is the clamp of the clamp.
+auto play_law(std::int64_t seed) -> Verdict {
+    Random r(seed);
+    const double width = r.between(0.0, 1.5);
+    const double w = r.between(1.0, 6.0);
+    const double period = r.between(0.05, 0.3);
+    const auto looks = static_cast<int>(r.count(1, 20));
+    const auto play = backlash("b", width, period);
+    if (!play) {
+        return std::string("backlash refused");
+    }
+    const auto wave = Expr::apply("sin", {Expr::real(w).mul(Expr::symbol("time"))});
+    const Model m{.components = {source("s", wave), *play},
+                  .connections = {{"s.y", "b.u"}}, .open = {}};
+    const auto run = simulate(m, (looks + 0.5) * period, {.samples = 2});
+    if (!run) {
+        return run.error().message;
+    }
+    double y = 0.0;
+    for (int k = 0; k <= looks; ++k) {
+        const double u = std::sin(w * period * k);
+        y = std::max(u - width / 2, std::min(u + width / 2, y));
+    }
+    const auto got = series(*run, "b.y");
+    if (!got || !(std::abs(got->back() - y) <= 1e-8)) {
+        return std::format("play {} {}", got ? got->back() : 0.0, y);
+    }
+    return fuzz::pass();
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -559,6 +693,10 @@ auto main() -> int {
         .function("lookup_2d", lookup_2d_law, seed)
         .function("lookup_2d_block", lookup_2d_law, seed)
         .function("chart_block", chart_law, seed)
+        .function("limited_integrator", limits_law, seed)
+        .function("discrete_block", discrete_law, seed)
+        .function("rate_limiter", rate_law, seed)
+        .function("backlash", play_law, seed)
         .function("quantize", quantize_law, seed)
         .function("quantized", quantizer_law, seed)
         .function("quantizer", quantizer_law, seed)

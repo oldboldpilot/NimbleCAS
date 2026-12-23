@@ -48,6 +48,13 @@ auto states() -> fuzz::Domain<State> {
 }
 auto orbits() -> fuzz::Domain<PeriodicOrbit> {
     return {.draw = [](fuzz::Source& s) {
+        // A drawn state is hardly ever on a periodic orbit, from which alone a family continues.
+        if (s.chance(0.3)) {
+            static const auto known = lyapunov_orbit(0.012150585, 1, 0.01);
+            if (known) {
+                return *known;
+            }
+        }
         PeriodicOrbit o{.state = states().draw(s), .period = hostile(s, pick(s, -1.0, 8.0))};
         for (std::size_t i = 0; i < 6; ++i) {
             for (std::size_t j = 0; j < 6; ++j) {

@@ -106,16 +106,17 @@ auto pairs_of(const Vec& flat) -> Points {
 }
 
 // Scaling the points and the radii together by a power of two changes neither dimension.
-auto scale_law(const Vec& flat) -> Verdict {
+auto scale_law(const Vec& flat, std::int64_t exponent) -> Verdict {
+    const double factor = std::ldexp(1.0, static_cast<int>(exponent));
     const Points points = pairs_of(flat);
     Points scaled = points;
     for (Vec& p : scaled) {
         for (double& v : p) {
-            v *= 4.0;
+            v *= factor;
         }
     }
     const auto a = box_counting_dimension(points, 0.125, 1.0, 4);
-    const auto b = box_counting_dimension(scaled, 0.5, 4.0, 4);
+    const auto b = box_counting_dimension(scaled, 0.125 * factor, factor, 4);
     if (!a || !b) {
         return a.has_value() == b.has_value() ? fuzz::skip() : Verdict{"one refused"};
     }
@@ -123,7 +124,7 @@ auto scale_law(const Vec& flat) -> Verdict {
         return std::format("box {} against {}", a->value, b->value);
     }
     const auto c = correlation_dimension(points, 0.125, 1.0, 4);
-    const auto d = correlation_dimension(scaled, 0.5, 4.0, 4);
+    const auto d = correlation_dimension(scaled, 0.125 * factor, factor, 4);
     if (!c || !d) {
         return c.has_value() == d.has_value() ? fuzz::skip() : Verdict{"one refused"};
     }
@@ -132,8 +133,8 @@ auto scale_law(const Vec& flat) -> Verdict {
                : Verdict{std::format("correlation {} against {}", c->value, d->value)};
 }
 
-// The 0-1 statistic is a correlation and does not see the unit of measurement.
-auto zero_one_law(double r, double x0) -> Verdict {
+// The 0-1 statistic is a correlation and does not see the unit of measurement, nor where 0 is.
+auto zero_one_law(double r, double x0, double factor, double offset) -> Verdict {
     const auto orbit = map_orbit(logistic_map(r), Vec{x0}, 400);
     if (!orbit) {
         return fuzz::skip();
@@ -142,15 +143,35 @@ auto zero_one_law(double r, double x0) -> Verdict {
     Vec twice;
     for (const Vec& p : *orbit) {
         series.push_back(p.front());
-        twice.push_back(2.0 * p.front());
+        twice.push_back(factor * (p.front() + offset));
     }
     const auto a = zero_one_test(series);
     const auto b = zero_one_test(twice);
     if (!a || !b) {
         return "refused";
     }
-    return std::abs(*a - *b) < 1e-9 && std::abs(*a) <= 1.0 + 1e-12 ? fuzz::pass()
+    return std::abs(*a - *b) < 1e-5 && std::abs(*a) <= 1.0 + 1e-12 ? fuzz::pass()
                                                                    : Verdict{std::format("{} against {}", *a, *b)};
+}
+
+// x -> S a sin(pi x / S), against the average of the exact logarithm along the same orbit.
+auto sine_of_any_size(double a, double x0, double size) -> Verdict {
+    double x = x0 * size;
+    double sum = 0.0;
+    for (int k = 0; k < 100; ++k) {
+        const double slope = std::abs(a * std::numbers::pi * std::cos(std::numbers::pi * x / size));
+        if (slope < 1e-3) {
+            return fuzz::skip();
+        }
+        sum += std::log(slope);
+        x = size * a * std::sin(std::numbers::pi * x / size);
+    }
+    const DiscreteMap sine = [a, size](std::span<const double> from, std::span<double> to) -> Result<void> {
+        to.front() = size * a * std::sin(std::numbers::pi * from.front() / size);
+        return {};
+    };
+    const auto s = map_lyapunov_spectrum(sine, Vec{x0 * size}, 100, 0);
+    return s ? fuzz::agree(s->exponents.front(), sum / 100, 1e-3, 1.0) : Verdict{std::string{to_string_view(s.error())}};
 }
 
 auto embedding_law(const Vec& series, std::int64_t dimension, std::int64_t lag) -> Verdict {
@@ -238,8 +259,11 @@ auto main() -> int {
         .law("exponents sum to log determinant", determinant_law, entry, entry, entry, entry)
         .law("a diagonal flow", diagonal_flow, fuzz::reals(-1.5, 1.5), fuzz::reals(-1.5, 1.5))
         .law("Kaplan-Yorke bounds", kaplan_law, numbers)
-        .law("dimensions are scale free", scale_law, numbers)
-        .law("the 0-1 statistic is scale free", zero_one_law, fuzz::reals(3.2, 4.0), fuzz::reals(0.05, 0.95))
+        .law("dimensions are scale free", scale_law, numbers, fuzz::integers(-900, 900))
+        .law("the 0-1 statistic is scale free", zero_one_law, fuzz::reals(3.2, 4.0), fuzz::reals(0.05, 0.95),
+             fuzz::magnitudes(-200.0, 200.0), fuzz::reals(-1e4, 1e4))
+        .law("the exponent of a sine map of any size", sine_of_any_size, fuzz::reals(0.3, 1.0), fuzz::reals(0.05, 0.95),
+             fuzz::magnitudes(-12.0, 12.0))
         .law("delay vectors", embedding_law, numbers, fuzz::integers(1, 6), fuzz::integers(1, 6))
         .run();
 }

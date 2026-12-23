@@ -11,6 +11,7 @@ export module nimblecas.blocks;
 import std;
 import nimblecas.core;
 import nimblecas.symbolic;
+import nimblecas.linear_systems;
 import nimblecas.simulation;
 
 export namespace nimblecas::sim {
@@ -56,6 +57,31 @@ struct FixedFormat {
 [[nodiscard]] auto quantized(const Expr& u, const FixedFormat& format) -> Result<Expr>;
 // Input u, output y: u quantised at every period.
 [[nodiscard]] auto quantizer(std::string name, const FixedFormat& format, double period)
+    -> Result<Component>;
+
+// --- Sampled systems and discontinuities ------------------------------------------------------
+
+// A discrete single-input single-output system (system.dt > 0, no delay) run at offset + k dt,
+// input u, output y, from a zero state: y = C x + D u held, then x becomes A x + B u. A transfer
+// function or a controller in z comes here through lti::to_state_space. Without feedthrough
+// (D = 0) the output is ready before other parts sample at the same instant; with it, another
+// part that samples y at that instant sees the value before, and so does a loop back to u.
+// domain_error for another system or an offset that is negative or not finite.
+[[nodiscard]] auto discrete_block(std::string name, const lti::StateSpace& system,
+                                  double offset = 0.0) -> Result<Component>;
+// y follows u at the rate (u - y) / time, but no faster than `rising` upward and `falling`
+// downward: a first-order lag of that time constant where the limits are not reached.
+// domain_error unless the three are positive and finite, and y0 finite.
+[[nodiscard]] auto rate_limiter(std::string name, double rising, double falling, double time,
+                                double y0 = 0.0) -> Result<Component>;
+// Play of the given width, looked at every period: y stays until u - width/2 or u + width/2
+// reaches it. Exact at the looks for an input monotone between them. domain_error unless
+// width >= 0, period > 0 and all finite.
+[[nodiscard]] auto backlash(std::string name, double width, double period, double y0 = 0.0)
+    -> Result<Component>;
+// y' = u between the limits; at a limit y is held until u turns back, located by events.
+// domain_error unless low < y0 < high, all finite.
+[[nodiscard]] auto limited_integrator(std::string name, double low, double high, double y0)
     -> Result<Component>;
 
 // --- State machines and subsystems ---------------------------------------------------------

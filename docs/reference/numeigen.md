@@ -46,17 +46,17 @@ diagonal, and triangular branches set the imaginary part to **exactly** `0.0`.
 ## Structure-aware dispatch
 
 `eigenvalues_qr` is a dispatcher, not a single algorithm. It first classifies the
-matrix (O(n²), up to a relative tolerance `tol · max|aᵢⱼ|`) into a `MatrixKind`
+matrix (O(n²), by exact equality of entries) into a `MatrixKind`
 and routes to the fastest algorithm that is **correct** for that shape. A
 mis-classification can only cost speed, never correctness — the fallback is
 always the general path.
 
-| `MatrixKind` | Detection (within `tol`) | Algorithm | Spectrum | Complexity |
+| `MatrixKind` | Detection (exact) | Algorithm | Spectrum | Complexity |
 | :--- | :--- | :--- | :--- | :--- |
-| `diagonal` | all off-diagonal ≈ 0 | read the diagonal | real | O(n) |
-| `triangular` | all sub- **or** all super-diagonal ≈ 0 | read the diagonal | real | O(n) |
-| `symmetric` | `A ≈ Aᵀ` | cyclic **Jacobi** rotations | **real** (exact-zero imag) | O(n³) per sweep |
-| `skew_symmetric` | `A ≈ −Aᵀ`, zero diagonal | general real-Schur QR | purely imaginary ± pairs (+ a 0 for odd n) | O(n³) |
+| `diagonal` | all off-diagonal entries 0 | read the diagonal | real | O(n) |
+| `triangular` | all sub- **or** all super-diagonal entries 0 | read the diagonal | real | O(n) |
+| `symmetric` | `A = Aᵀ` | cyclic **Jacobi** rotations | **real** (exact-zero imag) | O(n³) per sweep |
+| `skew_symmetric` | `A = −Aᵀ`, zero diagonal | general real-Schur QR | purely imaginary ± pairs (+ a 0 for odd n) | O(n³) |
 | `general` | none of the above | Hessenberg + **Francis** double-shift QR with 1×1/2×2 deflation | real + complex pairs | O(n³) |
 
 Notes on the branches:
@@ -92,7 +92,7 @@ returning `Result<std::vector<std::complex<double>>>`.
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
-| `eigenvalues_qr` | `auto eigenvalues_qr(std::span<const double> a, std::size_t n, double tol = 1e-12, std::size_t max_iter = 1000) -> Result<std::vector<std::complex<double>>>` | All eigenvalues of the `n×n` real matrix given **row-major** in `a` (length `n·n`), via the structure-aware dispatch above. `tol` sets the relative deflation/classification threshold; `max_iter` caps the QR sweeps per deflated block (and the Jacobi sweep count). A `0×0` matrix yields an empty vector. |
+| `eigenvalues_qr` | `auto eigenvalues_qr(std::span<const double> a, std::size_t n, double tol = 1e-12, std::size_t max_iter = 1000) -> Result<std::vector<std::complex<double>>>` | All eigenvalues of the `n×n` real matrix given **row-major** in `a` (length `n·n`), via the structure-aware dispatch above. `tol` sets the relative deflation/classification threshold; `max_iter` caps the QR sweeps per deflated block (and the Jacobi sweep count), and is cut to 10 000. A `tol` below machine epsilon counts as epsilon. A `0×0` matrix yields an empty vector. |
 | `companion_eigenvalues` | `auto companion_eigenvalues(const RationalPoly& p, double tol = 1e-12, std::size_t max_iter = 1000) -> Result<std::vector<std::complex<double>>>` | All roots of `p`, as the eigenvalues of its companion matrix. Builds the real, `double` companion matrix of the **monic-normalized** `p` (each `Rational` coefficient converted via `double(num)/double(den)`) and calls `eigenvalues_qr`. This is the numeric polynomial root finder. |
 
 The companion matrix used is the standard last-column form of the monic
@@ -111,10 +111,13 @@ non-convergence error is returned.
 | Condition | Error |
 | :--- | :--- |
 | `eigenvalues_qr`: `a.size() != n·n` | `MathError::domain_error` |
+| `eigenvalues_qr`: a non-finite entry, or a negative or NaN `tol` | `MathError::domain_error` |
+| `eigenvalues_qr`: `n` above 1000 | `MathError::not_implemented` |
+| `eigenvalues_qr`: an eigenvalue beyond a double | `MathError::overflow` |
 | `eigenvalues_qr`: index arithmetic for `n` would overflow `std::ptrdiff_t` | `MathError::overflow` |
 | `eigenvalues_qr`: a block does not converge within `max_iter` iterations | `MathError::not_implemented` (honest "not solved" signal) |
 | `companion_eigenvalues`: `p` is the zero polynomial (root set undefined) | `MathError::domain_error` |
-| `companion_eigenvalues`: `d·d` companion allocation would overflow | `MathError::overflow` |
+| `companion_eigenvalues`: `d` above 1000 | `MathError::not_implemented` |
 | `companion_eigenvalues`: `p` is a non-zero **constant** | success, **empty** vector (no roots) |
 
 A `0×0` matrix and a non-zero constant polynomial are **not** errors: both are an

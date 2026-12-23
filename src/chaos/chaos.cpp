@@ -23,6 +23,7 @@ auto dot(const Vec& a, const Vec& b) -> double { return std::inner_product(a.beg
 auto factorise(Points& vectors, Vec& sums) -> Result<void> {
     for (std::size_t i = 0; i < vectors.size(); ++i) {
         Vec& v = vectors[i];
+        const double before = std::sqrt(dot(v, v));
         for (std::size_t j = 0; j < i; ++j) {
             const double along = dot(v, vectors[j]);
             std::ranges::transform(v, vectors[j], v.begin(), [along](double a, double b) { return a - along * b; });
@@ -30,6 +31,10 @@ auto factorise(Points& vectors, Vec& sums) -> Result<void> {
         const double size = std::sqrt(dot(v, v));
         if (!(size > 0.0) || !std::isfinite(size)) {
             return make_error<void>(MathError::undefined_value);
+        }
+        // What is left after so much cancellation is the error of the difference quotients.
+        if (i > 0 && size < 1e-10 * before) {
+            return make_error<void>(MathError::not_converged);
         }
         for (double& x : v) {
             x /= size;
@@ -47,25 +52,72 @@ auto identity(std::size_t n) -> Points {
     return out;
 }
 
-// The derivative of g at x applied to v, by a central difference along v (a unit vector).
-template <class G>
-auto directional(const G& g, const Vec& x, const Vec& v) -> Result<Vec> {
-    const double h = 6e-6 * (1.0 + std::sqrt(dot(x, x)));
-    Vec high = x;
-    Vec low = x;
-    for (std::size_t i = 0; i < x.size(); ++i) {
-        high[i] += h * v[i];
-        low[i] -= h * v[i];
-    }
-    return g(high).and_then([&](Vec up) {
-        return g(low).transform([&](const Vec& down) {
-            for (std::size_t i = 0; i < up.size(); ++i) {
-                up[i] = (up[i] - down[i]) / (2.0 * h);
+// The derivative of a function applied to a unit vector v, by a central difference along v. The step suits a function that
+// varies over lengths of 1 + |x|; now and then it is compared with a shorter one, and reduced for a function that varies
+// faster.
+class Directional {
+public:
+    template <class G>
+    auto operator()(const G& g, const Vec& x, const Vec& v) -> Result<Vec> {
+        const double widest = 6e-6 * (1.0 + std::sqrt(dot(x, x)));
+        if (until_check_ > 0) {
+            --until_check_;
+            return quotient(g, x, v, widest).transform([](Quotient q) { return std::move(q.value); });
+        }
+        // Two agreements in a row: with steps far too long the quotients are noise, and may agree once by chance.
+        double share = std::min(1.0, 200.0 * share_);
+        return quotient(g, x, v, share * widest).and_then([&](Quotient wide) -> Result<Vec> {
+            std::optional<Vec> agreed;
+            for (int cut = 0; cut < 40; ++cut) {
+                auto next = quotient(g, x, v, share * widest / kCut);
+                if (!next) {
+                    return make_error<Vec>(next.error());
+                }
+                Vec change = wide.value;
+                std::ranges::transform(change, next->value, change.begin(), std::minus{});
+                const double gap = std::sqrt(dot(change, change));
+                if (gap > 1e-4 * std::sqrt(dot(wide.value, wide.value)) && gap * share * widest > 1e-10 * wide.image) {
+                    agreed.reset();
+                } else if (agreed) {
+                    until_check_ = share_ == 1.0 ? 8 : 0;
+                    return std::move(*agreed);
+                } else {
+                    agreed = std::move(wide.value);
+                    share_ = share;
+                }
+                share /= kCut;
+                wide = std::move(*next);
             }
-            return up;
+            return make_error<Vec>(MathError::not_converged);
         });
-    });
-}
+    }
+
+private:
+    static constexpr double kCut = 3.7;
+    struct Quotient {
+        Vec value;
+        double image;  // the size of g there
+    };
+    template <class G>
+    static auto quotient(const G& g, const Vec& x, const Vec& v, double h) -> Result<Quotient> {
+        Vec high = x;
+        Vec low = x;
+        for (std::size_t i = 0; i < x.size(); ++i) {
+            high[i] += h * v[i];
+            low[i] -= h * v[i];
+        }
+        return g(high).and_then([&](Vec up) {
+            return g(low).transform([&](const Vec& down) {
+                const double image = std::sqrt(std::max(dot(up, up), dot(down, down)));
+                std::ranges::transform(up, down, up.begin(), [h](double a, double b) { return (a - b) / (2.0 * h); });
+                return Quotient{std::move(up), image};
+            });
+        });
+    }
+
+    double share_ = 1.0;
+    int until_check_ = 0;
+};
 
 auto spectrum_of(const Vec& half, double half_length, const Vec& whole, double length) -> LyapunovSpectrum {
     LyapunovSpectrum out{Vec(whole.size()), 0.0};
@@ -117,8 +169,56 @@ auto usable(const Points& points, double low, double high, std::size_t count) ->
     return {};
 }
 
+// log(a / b), also where the quotient does not fit in a double. The quotient comes first because a
+// common power of two then cancels exactly.
+auto log_ratio(double a, double b) -> double {
+    const double quotient = a / b;
+    return std::isfinite(quotient) && quotient > 0.0 ? std::log(quotient) : std::log(a) - std::log(b);
+}
+
 auto radius(double low, double high, std::size_t k, std::size_t count) -> double {
-    return low * std::pow(high / low, static_cast<double>(k) / static_cast<double>(count - 1));
+    const double part = static_cast<double>(k) / static_cast<double>(count - 1);
+    const double quotient = high / low;
+    return std::isfinite(quotient) ? low * std::pow(quotient, part)
+                                   : std::clamp(std::exp(std::lerp(std::log(low), std::log(high), part)), low, high);
+}
+
+auto distance_between(const Vec& a, const Vec& b) -> double {
+    double squares = 0.0;
+    for (const auto& [x, y] : std::views::zip(a, b)) {
+        squares += (x - y) * (x - y);
+    }
+    if (squares > 1e-280 && std::isfinite(squares)) {
+        return std::sqrt(squares);
+    }
+    // The squares left the range of a double; the distance itself may not have.
+    double distance = 0.0;
+    for (const auto& [x, y] : std::views::zip(a, b)) {
+        distance = std::hypot(distance, x - y);
+    }
+    return distance;
+}
+
+// Minus the mean, in units of half the range; a constant or a non-finite series is returned as it is.
+auto standardised(std::span<const double> series) -> Vec {
+    Vec out(series.begin(), series.end());
+    if (out.empty() || !finite(out)) {
+        return out;
+    }
+    const auto [least, most] = std::ranges::minmax(out);
+    const double middle = 0.5 * least + 0.5 * most;
+    const double reach = 0.5 * most - 0.5 * least;
+    if (!(reach > 0.0)) {
+        return out;
+    }
+    for (double& v : out) {
+        v = (v - middle) / reach;
+    }
+    const double mean = std::accumulate(out.begin(), out.end(), 0.0) / static_cast<double>(out.size());
+    for (double& v : out) {
+        v -= mean;
+    }
+    return out;
 }
 
 auto median(Vec v) -> double {
@@ -156,6 +256,7 @@ auto map_lyapunov_spectrum(const DiscreteMap& f, std::span<const double> x0, std
         }
         x = std::move(*next);
     }
+    Directional directional;
     Points tangent = identity(n);
     Vec sums(n, 0.0);
     Vec half(n, 0.0);
@@ -207,6 +308,7 @@ auto flow_lyapunov_spectrum(const OdeRhs& f, std::span<const double> x0, double 
             return out;
         });
     };
+    Directional directional;
     // One Runge-Kutta step of the state and the tangent vectors together.
     const auto advance = [&](Vec& x, Points& tangent) -> Result<void> {
         const double start = now;
@@ -313,21 +415,16 @@ auto correlation_dimension(const std::vector<std::vector<double>>& points, doubl
     return usable(points, low, high, count).and_then([&]() -> Result<DimensionEstimate> {
         // Count each pair at the smallest radius that holds it.
         Vec pairs(count, 0.0);
-        const double span = std::log(high / low);
+        const double span = log_ratio(high, low);
         for (std::size_t i = 0; i < points.size(); ++i) {
             for (std::size_t j = i + 1; j < points.size(); ++j) {
-                double squares = 0.0;
-                for (std::size_t c = 0; c < points[i].size(); ++c) {
-                    const double d = points[i][c] - points[j][c];
-                    squares += d * d;
-                }
-                const double distance = std::sqrt(squares);
+                const double distance = distance_between(points[i], points[j]);
                 if (distance >= high) {
                     continue;
                 }
                 const double place = distance < low
                                          ? 0.0
-                                         : std::floor(std::log(distance / low) / span * static_cast<double>(count - 1)) + 1.0;
+                                         : std::floor(log_ratio(distance, low) / span * static_cast<double>(count - 1)) + 1.0;
                 const auto bin = static_cast<std::size_t>(std::min(place, static_cast<double>(count) - 1.0));
                 pairs[bin] += 1.0;
             }
@@ -358,6 +455,9 @@ auto box_counting_dimension(const std::vector<std::vector<double>>& points, doub
                 Vec box = p;
                 for (double& v : box) {
                     v = std::floor(v / side);
+                }
+                if (!finite(box)) {
+                    return make_error<DimensionEstimate>(MathError::overflow);
                 }
                 boxes.insert(std::move(box));
             }
@@ -391,8 +491,9 @@ auto delay_embedding(std::span<const double> series, std::size_t dimension, std:
     return out;
 }
 
-auto false_neighbour_fractions(std::span<const double> series, std::size_t max_dimension, std::size_t lag,
+auto false_neighbour_fractions(std::span<const double> values, std::size_t max_dimension, std::size_t lag,
                                double ratio) -> Result<std::vector<double>> {
+    const Vec series = standardised(values);
     using Out = std::vector<double>;
     if (max_dimension == 0 || lag == 0 || series.empty() || !finite(series) || !(ratio > 0.0)) {
         return make_error<Out>(MathError::domain_error);
@@ -440,7 +541,9 @@ auto false_neighbour_fractions(std::span<const double> series, std::size_t max_d
     return out;
 }
 
-auto zero_one_test(std::span<const double> series) -> Result<double> {
+auto zero_one_test(std::span<const double> values) -> Result<double> {
+    // The mean only adds an oscillation, but a large one, in which the rest is lost.
+    const Vec series = standardised(values);
     if (series.size() < 200 || !finite(series)) {
         return make_error<double>(MathError::domain_error);
     }
@@ -449,7 +552,6 @@ auto zero_one_test(std::span<const double> series) -> Result<double> {
     }
     const std::size_t n = series.size();
     const std::size_t lags = std::min<std::size_t>(n / 10, 500);
-    const double mean = std::accumulate(series.begin(), series.end(), 0.0) / static_cast<double>(n);
     // A constant series does not move at all.
     if (std::ranges::all_of(series, [&](double v) { return std::abs(v - series.front()) == 0.0; })) {
         return 0.0;
@@ -479,11 +581,8 @@ auto zero_one_test(std::span<const double> series) -> Result<double> {
                 const double dq = q[later] - q[i];
                 sum += dp * dp + dq * dq;
             }
-            const auto t = static_cast<double>(lag);
-            // Take away the part the mean alone would give.
-            const double oscillation = mean * mean * (1.0 - std::cos(t * c)) / (1.0 - std::cos(c));
-            time.push_back(t);
-            displacement.push_back(sum / static_cast<double>(terms) - oscillation);
+            time.push_back(static_cast<double>(lag));
+            displacement.push_back(sum / static_cast<double>(terms));
         }
         const auto count = static_cast<double>(time.size());
         const double mt = std::accumulate(time.begin(), time.end(), 0.0) / count;

@@ -104,15 +104,33 @@ mass, or in the world for `world_body`; axes likewise. `axis_b` must start paral
 
 | Function | Error | When |
 |---|---|---|
-| `simulate_mechanism` | `domain_error` | There are no bodies or more than 200, the gravity is not finite, or a body has no mass or its inertia is not symmetric positive definite. |
-| `simulate_mechanism` | `domain_error` | An orientation is not of unit length. |
-| `simulate_mechanism` | `domain_error` | A joint is between a body and itself, or has a body index out of range. |
-| `simulate_mechanism` | `domain_error` | The axes do not fit the joint type (see the joint conventions above). |
-| `simulate_mechanism` | `domain_error` | The start does not satisfy the joints, or the velocities do not. |
-| `simulate_mechanism` | `not_converged` | The integration fails. |
+| `simulate_mechanism` | `domain_error` | The end time is not positive and finite; `samples` is below 2 or above 1,000,000; a tolerance is not positive; `stabilisation` or `rest_speed` is negative or not finite. |
+| `simulate_mechanism` | `domain_error` | There are no bodies or more than 200, or the gravity is not finite. |
+| `simulate_mechanism` | `domain_error` | A body has no mass or its inertia is not symmetric positive definite; its orientation is not of unit length; or its values are not finite. |
+| `simulate_mechanism` | `domain_error` | A load has a body out of range or no function. |
+| `simulate_mechanism` | `domain_error` | A joint is between a body and itself, has a body index out of range, or has a point that is not finite. |
+| `simulate_mechanism` | `domain_error` | A joint's axis is zero or not finite, or the axes do not fit the joint type (see the joint conventions above). |
+| `simulate_mechanism` | `domain_error` | A body has no orientation. |
+| `simulate_mechanism` | `domain_error` | A bushing has a body out of range, is between a body and itself, has a point that is not finite, or has a constant that is negative or not finite. |
+| `simulate_mechanism` | `domain_error` | A limit is not on a revolute or prismatic joint; its range is empty or not finite; its range of an angle is outside [-3, 3]; or its restitution is not in `(0, 1]`. |
+| `simulate_mechanism` | `domain_error` | A joint friction is not on a revolute or prismatic joint, has a constant that is negative, or has a `slip` that is not positive. |
+| `simulate_mechanism` | `domain_error` | A contact has a body out of range, a point or offset that is not finite, a normal that is not of unit length (within 1e-9), a restitution not in `(0, 1]`, or a negative friction. |
+| `simulate_mechanism` | `domain_error` | The start does not satisfy the joints (error above 1e-8 or rate above 1e-7), or the velocities do not. |
+| `simulate_mechanism` | `domain_error` | The start is at or beyond a contact's plane, or at or beyond a limit's end. |
+| `simulate_mechanism` | `not_converged` | The integration fails, the friction of an impact does not settle, or there are more than `max_impacts` impacts. |
+| `simulate_mechanism` | `not_implemented` | The motion comes to rest on a plane or a limit, which is not modelled. |
+| `simulate_mechanism` | `not_implemented` | The impact law would give the bodies energy: friction or several contacts make Newton's restitution inconsistent. |
+| `angular_momentum` | `domain_error` | The number of states is not the number of bodies. |
+| `angular_momentum` | (the quaternion's error) | A body's orientation cannot be converted to a rotation. |
+| `angular_momentum` | `overflow` | The result is not finite. |
 
-The tests exercise two of these refusals: a body of mass 0, and a spherical joint whose two points
-are apart at the start. The others are stated by the interface only.
+The tests exercise these refusals: a body of mass 0, a spherical joint whose two points are apart at
+the start, a limit on a body with no joint, a contact whose plane is below the start, a contact with
+restitution 0 (`domain_error`); a ball that comes to rest on a plane (`not_implemented`); and two
+impacts allowed with `max_impacts = 2` (`not_converged`). A tilted rod with friction is refused in
+some throws (`not_implemented`), and no throw that is accepted gains energy beyond a relative 1e-7.
+The others are stated by
+the interface and the implementation only.
 
 ## Example
 

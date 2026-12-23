@@ -53,18 +53,30 @@ auto main() -> int {
         .test("mean-variance optima match the closed forms",
               [](TestContext& t) {
                   const std::vector<std::vector<double>> cov{{0.04, 0.0}, {0.0, 0.09}};
-                  auto w = min_variance_weights(cov, 0.0).value();
+                  const auto w_r = min_variance_weights(cov, 0.0);
+                  t.expect(w_r.has_value(), "w has a value");
+                  if (!w_r) { return; }
+                  const auto w = *w_r;
                   t.expect(close(w[0] + w[1], 1.0), "min-var weights sum to 1");
                   t.expect(close(w[0], 25.0 / (25.0 + 100.0 / 9.0), 1e-9), "min-var w0 == 0.6923");
                   const std::vector<std::vector<double>> cov2{{0.04, 0.0}, {0.0, 0.04}};
                   const std::array<double, 2> mu{0.10, 0.10};
-                  auto tw = tangency_weights(cov2, mu, 0.02, 0.0).value();
+                  const auto tw_r = tangency_weights(cov2, mu, 0.02, 0.0);
+                  t.expect(tw_r.has_value(), "tw has a value");
+                  if (!tw_r) { return; }
+                  const auto tw = *tw_r;
                   t.expect(close(tw[0], 0.5) && close(tw[1], 0.5), "tangency 50/50");
                   const std::array<double, 2> mu2{0.08, 0.12};
-                  auto pt = efficient_portfolio(cov2, mu2, 0.10, 0.0).value();
+                  const auto pt_r = efficient_portfolio(cov2, mu2, 0.10, 0.0);
+                  t.expect(pt_r.has_value(), "pt has a value");
+                  if (!pt_r) { return; }
+                  const auto pt = *pt_r;
                   t.expect(close(pt.ret, 0.10) && close(pt.weights[0] + pt.weights[1], 1.0),
                            "frontier point hits target and sums to 1");
-                  const auto ef = efficient_frontier(cov2, mu2, 5, 0.0).value();
+                  const auto ef_r = efficient_frontier(cov2, mu2, 5, 0.0);
+                  t.expect(ef_r.has_value(), "ef has a value");
+                  if (!ef_r) { return; }
+                  const auto ef = *ef_r;
                   t.expect(ef.size() == 5, "frontier has 5 points");
               })
         .test("integrated risk report",

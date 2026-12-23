@@ -40,7 +40,7 @@ reference and on `main`. **Missing** names the backlog row that will add it. "Re
 | 30 Spheroidal | λ (Flammer), S⁽¹⁾_mn, R⁽¹⁾, R⁽²⁾ | Ps, Qs in DLMF normalization, S⁽³⁾, S⁽⁴⁾ (BL-005f) |
 | 31 Heun | — | Hℓ, Hf, Hp (BL-005f) |
 | 32 Painlevé | — | P_I–P_VI as initial-value solutions with pole detection (BL-005f) |
-| 33 Coulomb | F_ℓ, G_ℓ | H_ℓ^±, f, h, s, c (attractive case) (BL-005f) |
+| 33 Coulomb | F_ℓ, G_ℓ; H_ℓ^±, and f, h, s, c of attractive and repulsive fields ([coulomb_functions](coulomb_functions.md)) | complex ℓ, η, ρ |
 | 34 3j, 6j, 9j | all three, Clebsch–Gordan and Racah W, exact as ±√(rational) ([angular_momentum](angular_momentum.md)) | — |
 | 35 Matrix argument | — | Γ_m, B_m, zonal Z_κ, A_ν, B_ν, ₁F₁, Ψ, ₂F₁, pFq (BL-005c) |
 | 36 Coalescing saddles | — | Ψ_K, Ψ⁽ᴱ⁾, Ψ⁽ᴴ⁾ (BL-005c) |

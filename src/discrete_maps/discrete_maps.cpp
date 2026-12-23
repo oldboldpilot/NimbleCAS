@@ -61,26 +61,64 @@ auto gap(const Vec& a, const Vec& b) -> double {
     return length(d);
 }
 
-// The Jacobian of one application of f at x by central differences.
+struct Quotient {
+    Vec value;
+    double image;  // the size of f there
+};
+
+auto quotient(const DiscreteMap& f, const Vec& x, std::size_t j, double h) -> Result<Quotient> {
+    Vec high = x;
+    Vec low = x;
+    high[j] += h;
+    low[j] -= h;
+    const double width = high[j] - low[j];
+    return step(f, high).and_then([&](Vec up) {
+        return step(f, low).transform([&](const Vec& down) {
+            const double image = std::max(length(up), length(down));
+            std::ranges::transform(up, down, up.begin(), [width](double a, double b) { return (a - b) / width; });
+            return Quotient{std::move(up), image};
+        });
+    });
+}
+
+// The derivative of f by x[j], by central differences. The step suits a map that varies over lengths of 1 + |x|; it is
+// reduced until two shorter ones give the same, for a map that varies faster. One alone may agree by chance.
+auto partial(const DiscreteMap& f, const Vec& x, std::size_t j) -> Result<Vec> {
+    double h = 6e-6 * (1.0 + std::abs(x[j]));
+    return quotient(f, x, j, h).and_then([&](Quotient wide) -> Result<Vec> {
+        std::optional<Vec> agreed;
+        for (int cut = 0; cut < 40; ++cut) {
+            const double shorter = h / 3.7;
+            auto next = quotient(f, x, j, shorter);
+            if (!next) {
+                return make_error<Vec>(next.error());
+            }
+            const double change = gap(wide.value, next->value);
+            if (change > 1e-6 * length(wide.value) && change * h > 1e-10 * wide.image) {
+                agreed.reset();
+            } else if (agreed) {
+                return std::move(*agreed);
+            } else {
+                agreed = std::move(wide.value);
+            }
+            h = shorter;
+            wide = std::move(*next);
+        }
+        return make_error<Vec>(MathError::not_converged);
+    });
+}
+
+// The Jacobian of one application of f at x.
 auto jacobian(const DiscreteMap& f, const Vec& x) -> Result<Rows> {
     const std::size_t n = x.size();
     Rows out(n, Vec(n, 0.0));
     for (std::size_t j = 0; j < n; ++j) {
-        const double h = 6e-6 * (1.0 + std::abs(x[j]));
-        Vec high = x;
-        Vec low = x;
-        high[j] += h;
-        low[j] -= h;
-        const auto column = step(f, high).and_then([&](const Vec& up) {
-            return step(f, low).transform([&](const Vec& down) {
-                for (std::size_t i = 0; i < n; ++i) {
-                    out[i][j] = (up[i] - down[i]) / (high[j] - low[j]);
-                }
-                return 0;
-            });
-        });
+        const auto column = partial(f, x, j);
         if (!column) {
             return make_error<Rows>(column.error());
+        }
+        for (std::size_t i = 0; i < n; ++i) {
+            out[i][j] = (*column)[i];
         }
     }
     return out;
@@ -149,6 +187,15 @@ auto solve(Rows a, Vec b) -> Result<Vec> {
 
 auto newton(const DiscreteMap& f, Vec x, std::size_t period) -> Result<Vec> {
     const std::size_t n = x.size();
+    constexpr double kEpsilon = std::numeric_limits<double>::epsilon();
+    // Small beside x is good enough. Near 0 that may be out of reach; there, small beside 1 is good enough once a
+    // step no longer halves it.
+    const auto settled = [](double now, double before, double tolerance, double size) {
+        return now <= tolerance * size || (now <= tolerance * (1.0 + size) && now > 0.5 * before);
+    };
+    double last_gap = std::numeric_limits<double>::infinity();
+    double last_step = last_gap;
+    Vec last = x;
     for (int iteration = 0; iteration < 40; ++iteration) {
         Vec r;
         bool closed = false;
@@ -157,7 +204,7 @@ auto newton(const DiscreteMap& f, Vec x, std::size_t period) -> Result<Vec> {
             std::ranges::transform(r, x, r.begin(), std::minus{});
             // Already closed to rounding: a step computed from that noise would only move away,
             // without bound where the derivative is nearly singular.
-            closed = length(r) <= 4.0 * std::numeric_limits<double>::epsilon() * (1.0 + length(x));
+            closed = settled(length(r), last_gap, 4.0 * kEpsilon, length(x));
             if (closed) {
                 return Result<Vec>{Vec(n, 0.0)};
             }
@@ -173,10 +220,16 @@ auto newton(const DiscreteMap& f, Vec x, std::size_t period) -> Result<Vec> {
             const bool closes = !r.empty() && length(r) <= 1e-12 * (1.0 + length(x));
             return closes ? Result<Vec>{x} : make_error<Vec>(correction.error());
         }
+        if (closed) {
+            return length(r) <= last_gap ? x : last;
+        }
+        last = x;
+        last_gap = length(r);
         std::ranges::transform(x, *correction, x.begin(), std::minus{});
-        if (length(*correction) <= 1e-12 * (1.0 + length(x))) {
+        if (settled(length(*correction), last_step, 1e-12, length(x))) {
             return x;
         }
+        last_step = length(*correction);
         if (!(length(x) < 1e12)) {
             break;
         }
@@ -355,15 +408,19 @@ auto find_periodic_point(const DiscreteMap& f, std::span<const double> guess, st
     }
     return newton(f, Vec(guess.begin(), guess.end()), period).and_then([&](const Vec& x) {
         return map_orbit(f, x, period).and_then([&](std::vector<Vec> orbit) -> Result<Out> {
-            const double scale = 1.0 + length(x);
+            // Distances are judged by the size of the orbit and the guess. At 1e-15 even a point at 0 is only rounding.
+            double scale = length(Vec(guess.begin(), guess.end()));
+            for (const Vec& v : orbit) {
+                scale = std::max(scale, length(v));
+            }
             const double residual = gap(orbit.back(), orbit.front());
-            if (!(residual <= 1e-6 * scale)) {
+            if (!(residual <= std::max(1e-6 * scale, 1e-15))) {
                 return make_error<Out>(MathError::not_converged);
             }
             // The least period: the first divisor that already brings the point back.
             std::size_t least = period;
             for (std::size_t d = 1; d < period; ++d) {
-                if (period % d == 0 && gap(orbit[d], orbit.front()) <= 1e-7 * scale) {
+                if (period % d == 0 && gap(orbit[d], orbit.front()) <= std::max(1e-7 * scale, 1e-15)) {
                     least = d;
                     break;
                 }
