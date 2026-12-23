@@ -82,7 +82,8 @@ def tidy(text):
 
 
 def declarations(path):
-    """(qualified name, signature, description, offset) of each exported function and class."""
+    """(qualified name, signature, description, offset) of each exported function and class. A call
+    operator has no name to search for."""
     text = path.read_text("utf-8")
     code = blank(text)
     for begin, finish in regions(code):
@@ -103,7 +104,7 @@ def declarations(path):
                 public = bool(kind) and kind[1] == "struct"
                 if owner:
                     yield owner, tidy(head), comment_above(text, first), first
-                function = re.search(r"\bauto\s+(\w+)\s*\(", head)
+                function = re.search(r"\bauto\s+(?!operator\b)(\w+)\s*\(", head)
                 if function and not owner and "using" not in head[: function.start()]:
                     yield function[1], tidy(text[first:i]), comment_above(text, first), first
             elif depth == 1 and owner:
@@ -112,7 +113,7 @@ def declarations(path):
                     public = labels[-1][1] == "public"
                     rest = head[labels[-1].end() :]
                     first = i - len(rest.lstrip())
-                member = re.search(r"\bauto\s+(\w+)\s*\(", code[first:i])
+                member = re.search(r"\bauto\s+(?!operator\b)(\w+)\s*\(", code[first:i])
                 if public and member and "friend" not in head and "delete" not in head:
                     yield f"{owner}::{member[1]}", tidy(text[first:i]), comment_above(text, first), first
             depth += {"{": 1, "}": -1}.get(char, 0)
