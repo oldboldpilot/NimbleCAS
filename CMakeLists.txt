@@ -256,6 +256,16 @@ target_link_libraries(nimblecas_rsolve
          nimblecas_core std_module
   PRIVATE nimblecas_bigfactor nimblecas_bigint)
 
+# ---- nimblecas.implicit : implicit differentiation, implicit series, Lagrange inversion ----
+add_library(nimblecas_implicit ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_implicit PUBLIC
+  FILE_SET CXX_MODULES FILES src/implicit/implicit.cppm)
+target_sources(nimblecas_implicit PRIVATE src/implicit/implicit.cpp)
+target_link_libraries(nimblecas_implicit
+  PUBLIC nimblecas_bigpowerseries nimblecas_bigrational nimblecas_symbolic nimblecas_core
+         std_module
+  PRIVATE nimblecas_diff nimblecas_simplify nimblecas_bigint)
+
 # ---- nimblecas.numeric : numeric root-finders (Newton/bisection/secant) (§7.14) ----
 add_library(nimblecas_numeric ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_numeric PUBLIC
@@ -1799,6 +1809,12 @@ target_link_libraries(rsolve_tests
           nimblecas_testing std_module)
 add_test(NAME rsolve_tests COMMAND rsolve_tests)
 
+add_executable(implicit_tests tests/implicit_tests.cpp)
+target_link_libraries(implicit_tests
+  PRIVATE nimblecas_implicit nimblecas_evalnum nimblecas_bigpowerseries nimblecas_bigrational
+          nimblecas_bigint nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+add_test(NAME implicit_tests COMMAND implicit_tests)
+
 add_executable(numeric_tests tests/numeric_tests.cpp)
 target_link_libraries(numeric_tests
   PRIVATE nimblecas_numeric nimblecas_core nimblecas_testing std_module)
@@ -2369,6 +2385,8 @@ target_link_libraries(nimblecas_fuzz_exact
          nimblecas_core std_module)
 nimblecas_add_fuzz(bigint nimblecas_fuzz_exact)
 nimblecas_add_fuzz(ratpoly nimblecas_fuzz_exact)
+nimblecas_add_fuzz(rsolve nimblecas_fuzz_exact nimblecas_evalnum nimblecas_bigmatrix
+                   nimblecas_bigratpoly nimblecas_bigrational nimblecas_bigint nimblecas_symbolic)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
