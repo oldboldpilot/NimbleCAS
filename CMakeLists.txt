@@ -350,7 +350,7 @@ target_link_libraries(nimblecas_recurrence
          nimblecas_bigmatrix nimblecas_bigratpoly nimblecas_bigrational
          nimblecas_core std_module)
 
-# ---- nimblecas.rsolve : closed forms, powering, Gosper and the master theorem (ง7.9) ----
+# ---- nimblecas.rsolve : closed forms, powering, Gosper and the master theorem (ยง7.9) ----
 add_library(nimblecas_rsolve ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_rsolve PUBLIC
   FILE_SET CXX_MODULES FILES src/rsolve/rsolve.cppm)
@@ -591,12 +591,20 @@ target_sources(nimblecas_doubledouble PUBLIC
 target_link_libraries(nimblecas_doubledouble
   PUBLIC nimblecas_simd nimblecas_core std_module)
 
+# ---- nimblecas.fixed_integer : unsigned integers of a fixed number of 64-bit words ----
+add_library(nimblecas_fixed_integer ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_fixed_integer PUBLIC
+  FILE_SET CXX_MODULES FILES src/fixed_integer/fixed_integer.cppm)
+target_link_libraries(nimblecas_fixed_integer PUBLIC std_module)
+
 # ---- nimblecas.bigint : arbitrary-precision signed integer (Knuth Algorithm D, modpow) ----
 add_library(nimblecas_bigint ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_bigint PUBLIC
   FILE_SET CXX_MODULES FILES src/bigint/bigint.cppm)
 target_sources(nimblecas_bigint PRIVATE src/bigint/bigint.cpp)
-target_link_libraries(nimblecas_bigint PUBLIC nimblecas_core std_module)
+target_link_libraries(nimblecas_bigint
+  PUBLIC nimblecas_core std_module
+  PRIVATE nimblecas_fixed_integer)
 
 # ---- nimblecas.bigfloat : arbitrary-precision software binary float on the BigInt mantissa ----
 add_library(nimblecas_bigfloat ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -4580,11 +4588,15 @@ target_sources(nimblecas_widefloat PUBLIC
   FILE_SET CXX_MODULES FILES src/widefloat/widefloat.cppm)
 target_sources(nimblecas_widefloat PRIVATE src/widefloat/widefloat.cpp)
 target_link_libraries(nimblecas_widefloat
-  PUBLIC nimblecas_core std_module)
+  PUBLIC nimblecas_fixed_integer nimblecas_core std_module)
 add_executable(widefloat_tests tests/widefloat_tests.cpp)
 target_link_libraries(widefloat_tests PRIVATE nimblecas_widefloat nimblecas_testing std_module)
 add_test(NAME widefloat_tests COMMAND widefloat_tests)
 nimblecas_add_fuzz(widefloat nimblecas_bigfloat)
+add_executable(fixed_integer_tests tests/fixed_integer_tests.cpp)
+target_link_libraries(fixed_integer_tests PRIVATE nimblecas_fixed_integer nimblecas_testing std_module)
+add_test(NAME fixed_integer_tests COMMAND fixed_integer_tests)
+nimblecas_add_fuzz(fixed_integer nimblecas_bigint)
 
 # ---- nimblecas.elliptic_integrals : complex, symmetric and Bulirsch integrals (DLMF 19) ----
 add_library(nimblecas_elliptic_integrals ${NIMBLECAS_MODULE_LINK_TYPE})
