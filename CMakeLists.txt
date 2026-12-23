@@ -4902,6 +4902,20 @@ nimblecas_add_fuzz(graph_algorithms nimblecas_graph)
 
 # ---- nimblecas.chaos : Lyapunov spectra, dimensions, embedding, 0-1 test ----
 
+# ---- nimblecas.square_roots : one form for numbers with nested square roots ----
+add_library(nimblecas_square_roots ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_square_roots PUBLIC
+  FILE_SET CXX_MODULES FILES src/square_roots/square_roots.cppm)
+target_sources(nimblecas_square_roots PRIVATE src/square_roots/square_roots.cpp)
+target_link_libraries(nimblecas_square_roots
+  PUBLIC nimblecas_core nimblecas_symbolic std_module
+  PRIVATE nimblecas_bigint nimblecas_bigrational nimblecas_root_sums nimblecas_simplify nimblecas_expand nimblecas_expr_operators)
+add_executable(square_roots_tests tests/square_roots_tests.cpp)
+target_link_libraries(square_roots_tests
+  PRIVATE nimblecas_square_roots nimblecas_symbolic nimblecas_reader nimblecas_evalnum nimblecas_core nimblecas_testing std_module)
+add_test(NAME square_roots_tests COMMAND square_roots_tests)
+nimblecas_add_fuzz(square_roots nimblecas_symbolic nimblecas_evalnum nimblecas_fuzz_exact)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC

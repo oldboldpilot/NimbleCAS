@@ -195,6 +195,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_spectra.cpp
   src/standard_library/bind_spectral.cpp
   src/standard_library/bind_splitfield.cpp
+  src/standard_library/bind_square_roots.cpp
   src/standard_library/bind_statbase.cpp
   src/standard_library/bind_statinfer.cpp
   src/standard_library/bind_stationary.cpp
@@ -430,6 +431,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_spectra
   nimblecas_spectral
   nimblecas_splitfield
+  nimblecas_square_roots
   nimblecas_statbase
   nimblecas_statinfer
   nimblecas_stationary

@@ -202,6 +202,7 @@ auto bind_special(Library& library) -> void;
 auto bind_spectra(Library& library) -> void;
 auto bind_spectral(Library& library) -> void;
 auto bind_splitfield(Library& library) -> void;
+auto bind_square_roots(Library& library) -> void;
 auto bind_statbase(Library& library) -> void;
 auto bind_statinfer(Library& library) -> void;
 auto bind_stationary(Library& library) -> void;
@@ -428,6 +429,7 @@ auto bind_all(Library& library) -> void {
     bind_spectra(library);
     bind_spectral(library);
     bind_splitfield(library);
+    bind_square_roots(library);
     bind_statbase(library);
     bind_statinfer(library);
     bind_stationary(library);
