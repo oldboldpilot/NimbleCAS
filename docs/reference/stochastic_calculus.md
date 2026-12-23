@@ -9,7 +9,7 @@ Symbolic calculus for diffusions with jumps,
     dX_i = a_i dt + sum_j b_ij dW_j + sum_k c_ik dN_k,
 
 with correlated Brownian motions, d[W_j, W_k] = rho_jk dt, and Poisson processes N_k with intensities
-that may depend on the state. Simulation is in [`stochastic`](stochastic.md) and [`sdeode`](sdeode.md).
+that may depend on the state. Simulation is in [`sde`](sde.md).
 
 ## The integral
 

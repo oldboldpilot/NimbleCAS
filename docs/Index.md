@@ -149,6 +149,9 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.hypercomplex` | [hypercomplex.md](reference/hypercomplex.md) | Dual, split-complex and multicomplex numbers, multicomplex-step derivatives, Clifford algebras Cl(p,q,r). |
 | `nimblecas.mcp` | [mcp.md](reference/mcp.md) | Model Context Protocol server: agents search the functions, read their conditions and compute. Program `nimblecas_mcp`. |
 | `nimblecas.stochastic_calculus` | [stochastic_calculus.md](reference/stochastic_calculus.md) | Symbolic stochastic calculus: Ito, Stratonovich and other integrals, generator, Fokker-Planck, Feynman-Kac, Girsanov, Lamperti, closed forms. |
+| `nimblecas.odesolve` | [odesolve.md](reference/odesolve.md) | Numerical initial and boundary value problems: explicit, stiff, DAE and symplectic solvers with dense output, events and sensitivities. |
+| `nimblecas.tensor_algebra` | [tensor_algebra.md](reference/tensor_algebra.md) | Tensor fields of any rank: algebra, curvature, covariant and Lie derivatives, changes of coordinates, three-valued zero test. |
+| `nimblecas.diffgeom` | [diffgeom.md](reference/diffgeom.md) | Differential geometry of parametrized curves and surfaces. |
 | `nimblecas.standard_library` | [standard_library.md](reference/standard_library.md) | Every function of NimbleCAS that text can call, bound automatically from the interfaces. |
 | `nimblecas.library` | [library.md](reference/library.md) | Functions called by name with run-time values: text to values, checked arguments, evaluation of calls within expressions. |
 | `nimblecas.catalog` | [catalog.md](reference/catalog.md) | Every exported function and class with its signature and description, generated from the interfaces and searchable at run time. |

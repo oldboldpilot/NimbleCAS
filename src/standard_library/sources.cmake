@@ -22,6 +22,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_dae.cpp
   src/standard_library/bind_daenl.cpp
   src/standard_library/bind_diff.cpp
+  src/standard_library/bind_diffgeom.cpp
   src/standard_library/bind_doubledouble.cpp
   src/standard_library/bind_dsp.cpp
   src/standard_library/bind_dynamics.cpp
@@ -65,6 +66,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_numbertheory.cpp
   src/standard_library/bind_numeigen.cpp
   src/standard_library/bind_numeric.cpp
+  src/standard_library/bind_odesolve.cpp
   src/standard_library/bind_orthopoly.cpp
   src/standard_library/bind_pde.cpp
   src/standard_library/bind_pdeham.cpp
@@ -108,6 +110,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_symbolic.cpp
   src/standard_library/bind_symconst.cpp
   src/standard_library/bind_symint.cpp
+  src/standard_library/bind_tensor_algebra.cpp
   src/standard_library/bind_umbral.cpp
   src/standard_library/bind_vectorcalc.cpp
   src/standard_library/bind_wavelets.cpp
@@ -142,6 +145,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_dae
   nimblecas_daenl
   nimblecas_diff
+  nimblecas_diffgeom
   nimblecas_doubledouble
   nimblecas_dsp
   nimblecas_dynamics
@@ -185,6 +189,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_numbertheory
   nimblecas_numeigen
   nimblecas_numeric
+  nimblecas_odesolve
   nimblecas_orthopoly
   nimblecas_pde
   nimblecas_pdeham
@@ -230,6 +235,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_symbolic
   nimblecas_symconst
   nimblecas_symint
+  nimblecas_tensor_algebra
   nimblecas_umbral
   nimblecas_vectorcalc
   nimblecas_wavelets

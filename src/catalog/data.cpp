@@ -761,6 +761,42 @@ solve_method_of_steps	auto solve_method_of_steps(const DdeOperator& f, const Pow
 evaluate	auto evaluate(const DdeSolution& sol, const Rational& t) -> Result<Rational>	Evaluate the piecewise solution at a rational time t in [0, num_intervals*tau]: locate the interval k = floor(t / tau) and return pieces[k] at the local s = t - k*tau (the right endpoint t = num_intervals*tau is served by the last piece at s = tau). t < 0 or t beyond the solved range is a domain_error, as is an empty solution.)text",
 R"text(diff	docs/reference/diff.md	Symbolic differentiation with an elementary + special-function derivative table.
 differentiate	auto differentiate(const Expr& u, std::string_view var) -> Result<Expr>	)text",
+R"text(diffgeom	docs/reference/diffgeom.md	Differential geometry of parametrized curves and surfaces.
+ParametricCurve	struct ParametricCurve	Two components for a plane curve, three for a space curve (domain_error otherwise).
+speed	auto speed(const ParametricCurve& c) -> Result<Expr>	
+unit_tangent	auto unit_tangent(const ParametricCurve& c) -> Result<std::vector<Expr>>	
+curvature	auto curvature(const ParametricCurve& c) -> Result<Expr>	>= 0. In the plane |x'y'' - y'x''| / speed^3.
+signed_curvature	auto signed_curvature(const ParametricCurve& c) -> Result<Expr>	Plane curves only: positive where the curve turns anticlockwise.
+principal_normal	auto principal_normal(const ParametricCurve& c) -> Result<std::vector<Expr>>	The unit normal towards the centre of curvature. domain_error where the curvature is proved 0.
+binormal	auto binormal(const ParametricCurve& c) -> Result<std::vector<Expr>>	Space curves only; domain_error where the curvature is proved 0.
+torsion	auto torsion(const ParametricCurve& c) -> Result<Expr>	
+evolute	auto evolute(const ParametricCurve& c) -> Result<std::vector<Expr>>	Plane curves only: the locus of centres of curvature. domain_error for a straight line.
+OsculatingCircle	struct OsculatingCircle	
+osculating_circle	auto osculating_circle(const ParametricCurve& c) -> Result<OsculatingCircle>	
+arc_length	auto arc_length(const ParametricCurve& c, double a, double b, const Bindings& parameters =	The integral of the speed from a to b, with numeric values for the other symbols. Errors are those of integrate_adaptive; domain_error when the speed cannot be evaluated.
+CurvePoint	struct CurvePoint	
+curve_at	auto curve_at(const ParametricCurve& c, double t, const Bindings& parameters =	The invariants at parameter value t. domain_error outside the domain or where the speed cannot be told from 0 within rounding.
+ParametricSurface	struct ParametricSurface	r(u, v) in space: two distinct parameter names and three components (domain_error otherwise).
+FirstForm	struct FirstForm	
+SecondForm	struct SecondForm	
+unit_normal	auto unit_normal(const ParametricSurface& s) -> Result<std::vector<Expr>>	The unit normal r_u x r_v / |r_u x r_v|; the signs of L, M, N and H follow it.
+first_form	auto first_form(const ParametricSurface& s) -> Result<FirstForm>	
+induced_metric	auto induced_metric(const ParametricSurface& s) -> Result<Metric>	The first form as a Metric in (u, v), for nimblecas.tensor.
+second_form	auto second_form(const ParametricSurface& s) -> Result<SecondForm>	
+area_element	auto area_element(const ParametricSurface& s) -> Result<Expr>	
+shape_operator	auto shape_operator(const ParametricSurface& s) -> Result<ExprMatrix>	The matrix of the shape operator in the basis r_u, r_v: I^-1 II.
+gaussian_curvature	auto gaussian_curvature(const ParametricSurface& s) -> Result<Expr>	
+mean_curvature	auto mean_curvature(const ParametricSurface& s) -> Result<Expr>	
+principal_curvatures	auto principal_curvatures(const ParametricSurface& s) -> Result<std::vector<Expr>>	H + sqrt(H^2 - K), H - sqrt(H^2 - K).
+theorema_egregium	auto theorema_egregium(const ParametricSurface& s) -> Result<Proof>	K from the second form against half the scalar curvature of the first form alone.
+codazzi_residuals	auto codazzi_residuals(const ParametricSurface& s) -> Result<std::vector<Expr>>	The two Codazzi-Mainardi equations as left side minus right side; both are 0.
+is_minimal	auto is_minimal(const ParametricSurface& s) -> Result<Proof>	
+SurfaceCurve	struct SurfaceCurve	A curve (u(t), v(t)) in the parameter domain; unknown functions such as u(t) are allowed.
+geodesic_equations	auto geodesic_equations(const ParametricSurface& s, const SurfaceCurve& c) -> Result<std::vector<Expr>>	u'' + Gamma^u_ij x'^i x'^j and the same for v; both are 0 on a geodesic with constant speed.
+geodesic_curvature	auto geodesic_curvature(const ParametricSurface& s, const SurfaceCurve& c) -> Result<Expr>	n . (g' x g'') / |g'|^3 for g(t) = r(u(t), v(t)). domain_error when g' is proved 0.
+surface_of_revolution	auto surface_of_revolution(const Expr& radius, const Expr& height, std::string profile_parameter, std::string angle_parameter) -> Result<ParametricSurface>	(radius(u) cos v, radius(u) sin v, height(u)). domain_error when the names coincide or the profile depends on the angle.
+SurfacePoint	struct SurfacePoint	
+surface_at	auto surface_at(const ParametricSurface& s, double u, double v, const Bindings& parameters =	domain_error outside the domain or where r_u x r_v cannot be told from 0 within rounding.)text",
 R"text(doubledouble	docs/reference/doubledouble.md	~106-bit extended-precision float via error-free transforms; SIMD-batched `dd_sum`/`dd_dot`/`dd_poly` with bit-identical scalar == SIMD.
 DoubleDouble	struct DoubleDouble	DoubleDouble — a real number as the unevaluated sum hi + lo (~106-bit). Kept an aggregate (no user-declared constructors, public members) so it can be brace-initialised as {hi, lo} and lives happily in std::array / SIMD spill buffers. The invariant |lo| <= 0.5*ulp(hi) is maintained by every operation below, which makes (hi, lo) a canonical, order-preserving pair: numeric ordering equals lexicographic ordering on (hi, lo), so the defaulted <=> / == are the correct numeric comparisons.
 DoubleDouble::from_double	static constexpr auto from_double(double d) noexcept -> DoubleDouble	The double d as the exact double-double d + 0.
@@ -2049,6 +2085,42 @@ R"text(ode	docs/reference/ode.md	Exact power-series solution of first-order ODE 
 solve_first_order_system	auto solve_first_order_system(const SystemOperator& f, const std::vector<Rational>& u0, std::size_t order) -> Result<std::vector<PowerSeries>>	Solve the autonomous first-order system u_i'(x) = f_i(u_1, ..., u_n), u_i(0) = u0[i], as exact truncated power series with `order` coefficients (terms x^0 .. x^{order-1}). n is the length of u0. Returns the n solution series in the same order as u0. Method: the graded Picard/Taylor recursion u <- u0 + integrate(f(u)) started from the constant vector u0 and run `order` passes; each pass fixes one further Taylor coefficient of every component, so the result is the exact Taylor polynomial of the solution to the requested order. Failure modes (MathError::domain_error): order == 0, empty u0, an empty operator, an f whose output length differs from n, or an f whose output series do not have order `order` (f must preserve the order). Any error raised by f or by the powerseries engine is propagated.
 solve_higher_order	auto solve_higher_order(const HigherOrderOperator& f, const std::vector<Rational>& initial, std::size_t order) -> Result<PowerSeries>	Solve the scalar k-th order IVP u^{(k)} = f(u, u', ..., u^{(k-1)}) with initial data initial = [u(0), u'(0), ..., u^{(k-1)}(0)] (so k = initial.size()), as an exact truncated power series with `order` coefficients. Reduces to the first-order system y_j' = y_{j+1} (j < k-1), y_{k-1}' = f(y) via solve_first_order_system and returns the component y_0 = u. Failure modes (MathError::domain_error): order == 0, empty `initial` (k must be >= 1), or an empty operator. Errors from f or the engine are propagated.
 evaluate	auto evaluate(const PowerSeries& s, const Rational& x) -> Result<Rational>	Exact Horner evaluation of the TRUNCATED series s at the rational point x, i.e. the value of the polynomial c_0 + c_1 x + ... + c_{N-1} x^{N-1}. This is the value of the truncated series, NOT the exact ODE solution unless the series terminates; it is provided for checking and sampling. Any overflow in the rational arithmetic is propagated.)text",
+R"text(odesolve	docs/reference/odesolve.md	Numerical initial and boundary value problems: explicit, stiff, DAE and symplectic solvers with dense output, events and sensitivities.
+OdeEvent	struct OdeEvent	An event is a zero of g(t, y) along the solution. It is located on the continuous output. A crossing is a change of g from a strictly nonzero sign to zero or to the other sign. `direction` counts in the direction of integration: +1 only from negative to positive, -1 only from positive to negative, 0 both. Where g is zero to rounding at the start, or just after an event, the sign it is leaving with (its derivative along the flow) is taken as its sign, so that the same zero is not reported twice. g is sampled 8 times in each step: two crossings between neighbouring samples are not seen. Events that follow each other within 1000 units of rounding of t, as a bouncing ball does at rest, are not_converged.
+OdeOptions	struct OdeOptions	
+OdeStatistics	struct OdeStatistics	
+OdeEventRecord	struct OdeEventRecord	
+OdeSolution	class OdeSolution	
+OdeSolution::dimension	auto dimension() const -> std::size_t	
+OdeSolution::times	auto times() const -> std::span<const double>	The ends of the accepted steps, from the start, in the order of integration. An event with a reset appears once, with the state after it.
+OdeSolution::state	auto state(std::size_t node) const -> Result<std::vector<double>>	The state at times()[node]; domain_error for another index.
+OdeSolution::final_time	auto final_time() const -> double	
+OdeSolution::final_state	auto final_state() const -> std::vector<double>	
+OdeSolution::at	auto at(double t) const -> Result<std::vector<double>>	The continuous output at any t between the start and final_time(), domain_error outside. At a node it is that node's state, so at an event with a reset it is the state after it.
+OdeSolution::statistics	auto statistics() const -> const OdeStatistics&	
+OdeSolution::stop_reason	auto stop_reason() const -> OdeStop	
+OdeSolution::events	auto events() const -> std::span<const OdeEventRecord>	
+solve_ivp	auto solve_ivp(const OdeRhs& f, double t0, std::span<const double> y0, double t1, const OdeOptions& options =	y' = f(t, y), or M y' = f(t, y), from (t0, y0) to t1, which may lie before t0.
+SeparableSystem	struct SeparableSystem	q' = velocity(t, p), p' = force(t, q): a separable Hamiltonian H = T(p) + V(q) has velocity dT/dp and force -dV/dq. The spans have the size of q.
+solve_separable	auto solve_separable(const SeparableSystem& system, double t0, std::span<const double> q0, std::span<const double> p0, double t1, const OdeOptions& options) -> Result<OdeSolution>	The state of the solution is q followed by p. options.method must be verlet, yoshida4, yoshida6 or yoshida8 (domain_error otherwise, the default included), and initial_step is required.
+SensitivitySolution	class SensitivitySolution	
+SensitivitySolution::augmented	auto augmented() const -> const OdeSolution&	The solution of the augmented system: y, then dy/dp_0, then dy/dp_1 and so on.
+SensitivitySolution::state	auto state(double t) const -> Result<std::vector<double>>	
+SensitivitySolution::sensitivity	auto sensitivity(double t) const -> Result<std::vector<double>>	dy_i/dp_j at t, row i, column j.
+solve_sensitivities	auto solve_sensitivities(const ParametricRhs& f, double t0, std::span<const double> y0, std::span<const double> parameters, double t1, const OdeOptions& options =	y and dy/dp for y' = f(t, y, p), y(t0) = y0 independent of p. The directional derivatives of f are central differences, good to about 1e-10 relative: do not ask for more than that. The tolerances apply to the sensitivities too. Events and a mass matrix are domain_error, as are options.jacobian and absolute_by_component, whose sizes are those of the state alone.
+BvpOptions	struct BvpOptions	
+BvpSolution	class BvpSolution	
+BvpSolution::mesh	auto mesh() const -> std::span<const double>	
+BvpSolution::residual	auto residual() const -> double	The largest scaled residual of the equation over the intervals.
+BvpSolution::at	auto at(double t) const -> Result<std::vector<double>>	
+solve_bvp_collocation	auto solve_bvp_collocation(const OdeRhs& f, const BoundaryResidual& boundary, double a, double b, const BvpGuess& guess, const BvpOptions& options =	Collocation with the 3-point Lobatto IIIA formula (order 4) on a mesh refined until the residual is within tolerance, from a guess, whose size at a is the size of the system. a < b. A solution of a nonlinear problem depends on the guess, and there may be others.
+solve_bvp_shooting	auto solve_bvp_shooting(const OdeRhs& f, const BoundaryResidual& boundary, double a, double b, std::span<const double> initial_guess, const BvpOptions& options =	Single shooting: Newton's method on the initial value y(a). It fails for problems whose initial value problem grows fast; use collocation for those. a != b.
+TableauEntry	struct TableauEntry	A coefficient as a quotient, so that a rational one can be checked exactly. A coefficient that is not rational, or is only known in decimals, has denominator 1.
+TableauEntry::value	auto value() const -> double	
+ButcherTableau	struct ButcherTableau	
+butcher_tableau	auto butcher_tableau(OdeMethod method) -> Result<ButcherTableau>	The tableau of dormand_prince54, dop853, rk4, implicit_midpoint, gauss4, gauss6 or radau5; domain_error for the other methods.
+RosenbrockTableau	struct RosenbrockTableau	The Rosenbrock method in the form k_i = h f(y + sum alpha_ij k_j) + h J sum gamma_ij k_j, y1 = y + sum b_i k_i, derived from the coefficients that rodas4 uses.
+rodas4_tableau	auto rodas4_tableau() -> RosenbrockTableau	)text",
 R"text(optimize	docs/reference/optimize.md	Numerical unconstrained optimization: gradient descent, Newton, BFGS/L-BFGS, CG, Nelder–Mead, Kelley implicit filtering.
 Options	struct Options	Tuning knobs. All defaults are conservative, general-purpose values.
 OptimizeResult	struct OptimizeResult	Outcome of an optimization run.
@@ -3468,6 +3540,51 @@ geodesic_coefficients	auto geodesic_coefficients(const Metric& m) -> Result<Expr
 metric_gradient	auto metric_gradient(const Metric& m, const Expr& f) -> Result<ExprVector>	Raised-index gradient grad^i f = g^{ij} d_j f.
 covariant_divergence	auto covariant_divergence(const Metric& m, const ExprVector& field) -> Result<Expr>	Covariant divergence of a contravariant field: div v = (1/sqrt(g)) d_i(sqrt(g) v^i). Requires field.size() == dim().
 laplace_beltrami	auto laplace_beltrami(const Metric& m, const Expr& f) -> Result<Expr>	Laplace-Beltrami operator: (1/sqrt(g)) d_i(sqrt(g) g^{ij} d_j f).)text",
+R"text(tensor_algebra	docs/reference/tensor_algebra.md	Tensor fields of any rank: algebra, curvature, covariant and Lie derivatives, changes of coordinates, three-valued zero test.
+to_string_view	auto to_string_view(Proof p) -> std::string_view	
+Enclosure	struct Enclosure	A value with a bound on its error: the true value lies within value +- radius.
+enclose	auto enclose(const Expr& e, const Bindings& bindings) -> Result<Enclosure>	e at a point, with a bound on the rounding error (assumes libm is within 1e-15 relative). domain_error outside the domain, or where the bound cannot separate the point from a pole or a branch point; not_implemented for a function without a bound (only + * ^ sin cos tan cot sec csc sinh cosh tanh sech exp log ln sqrt abs are covered).
+tidy	auto tidy(const Expr& e) -> Result<Expr>	An equal expression in a rational normal form over its symbols and function applications, reduced by sin^2 + cos^2 = 1, cosh^2 - sinh^2 = 1, sqrt(q)^2 = q and abs(q)^2 = q^2. Exponentials multiply, but are not related to the hyperbolic functions. Returns the input unchanged when the normal form is out of reach or not smaller, so it never loses a value. Common denominators are assumed nonzero.
+prove_zero	auto prove_zero(const Expr& e) -> Result<Proof>	Is e identically zero? yes: the normal form is 0, which proves e = 0 wherever e is defined, on every branch of its roots. no: e is certainly nonzero at one of a fixed set of sample points (free symbols, parameters included, take those values). Otherwise undecided. division_by_zero when a denominator of e is identically zero.
+prove_all_zero	auto prove_all_zero(std::span<const Expr> es) -> Result<Proof>	The same for all of them: no as soon as one is nonzero, yes only if each is proved zero.
+substitute_symbols	auto substitute_symbols(const Expr& e, std::span<const std::pair<std::string, Expr>> values) -> Expr	Replaces symbols by expressions, all at once: {x -> y, y -> x} swaps them.
+Tensor	class Tensor	
+Tensor::make	static auto make(std::vector<std::string> coords, std::vector<Position> positions, std::vector<Expr> components) -> Result<Tensor>	domain_error: no coordinates, an empty or repeated name, or components.size() other than dimension^rank. not_implemented: more than kMaxTensorRank indices, kMaxTensorDimension coordinates or kMaxTensorComponents components.
+Tensor::zero	static auto zero(std::vector<std::string> coords, std::vector<Position> positions) -> Result<Tensor>	
+Tensor::rank	auto rank() const noexcept -> std::size_t	
+Tensor::dimension	auto dimension() const noexcept -> std::size_t	
+Tensor::coords	auto coords() const noexcept -> const std::vector<std::string>&	
+Tensor::positions	auto positions() const noexcept -> const std::vector<Position>&	
+Tensor::components	auto components() const noexcept -> const std::vector<Expr>&	
+Tensor::at	auto at(std::span<const std::size_t> indices) const -> Result<Expr>	domain_error for the wrong number of indices or one out of range.
+add	auto add(const Tensor& a, const Tensor& b) -> Result<Tensor>	
+subtract	auto subtract(const Tensor& a, const Tensor& b) -> Result<Tensor>	
+scale	auto scale(const Tensor& t, const Expr& factor) -> Result<Tensor>	
+outer	auto outer(const Tensor& a, const Tensor& b) -> Result<Tensor>	Indices of a, then those of b.
+contract	auto contract(const Tensor& t, std::size_t i, std::size_t j) -> Result<Tensor>	Sums over indices i and j, which must be distinct, one upper and one lower (domain_error).
+raise_index	auto raise_index(const Tensor& t, const Metric& m, std::size_t i) -> Result<Tensor>	Raises the lower index i, or lowers the upper one, in place. domain_error for an index in the wrong position, other coordinates, or a metric that is singular or not symmetric as written.
+lower_index	auto lower_index(const Tensor& t, const Metric& m, std::size_t i) -> Result<Tensor>	
+symmetrize	auto symmetrize(const Tensor& t, std::span<const std::size_t> indices) -> Result<Tensor>	The average over all permutations of the chosen indices, signed for antisymmetrize. The indices must be distinct and in the same position (domain_error).
+antisymmetrize	auto antisymmetrize(const Tensor& t, std::span<const std::size_t> indices) -> Result<Tensor>	
+metric_tensor	auto metric_tensor(const Metric& m) -> Result<Tensor>	
+inverse_metric_tensor	auto inverse_metric_tensor(const Metric& m) -> Result<Tensor>	
+kronecker_delta	auto kronecker_delta(std::vector<std::string> coords) -> Result<Tensor>	
+levi_civita_symbol	auto levi_civita_symbol(std::vector<std::string> coords, Position position) -> Result<Tensor>	The permutation symbol (+1, -1, 0) with all indices in `position`; not a tensor.
+levi_civita_tensor	auto levi_civita_tensor(const Metric& m, Position position, DeterminantSign sign) -> Result<Tensor>	The volume form: sqrt(|det g|) symbol with lower indices, sign(det g) / sqrt(|det g|) symbol with upper ones. The caller states the sign of det g (negative for one time direction).
+christoffel_symbols	auto christoffel_symbols(const Metric& m) -> Result<Tensor>	Gamma^a_bc as an array of positions (up, down, down). It is not a tensor.
+riemann_curvature	auto riemann_curvature(const Metric& m) -> Result<Tensor>	
+ricci_curvature	auto ricci_curvature(const Metric& m) -> Result<Tensor>	
+weyl_tensor	auto weyl_tensor(const Metric& m) -> Result<Tensor>	C_abcd. domain_error below dimension 3.
+kretschmann_scalar	auto kretschmann_scalar(const Metric& m) -> Result<Expr>	
+covariant_derivative	auto covariant_derivative(const Tensor& t, const Metric& m) -> Result<Tensor>	nabla_c T: the new lower index comes first.
+lie_derivative	auto lie_derivative(const Tensor& t, std::span<const Expr> field) -> Result<Tensor>	L_X T for a contravariant field X with one component for each coordinate.
+killing_residual	auto killing_residual(const Metric& m, std::span<const Expr> field) -> Result<Tensor>	(L_X g)_ab = nabla_a X_b + nabla_b X_a.
+is_killing_field	auto is_killing_field(const Metric& m, std::span<const Expr> field) -> Result<Proof>	
+TransportPath	struct TransportPath	A curve x(t) with a vector V(t) along it; V may hold unknown functions such as V0(t).
+parallel_transport	auto parallel_transport(const Metric& m, const TransportPath& path) -> Result<std::vector<Expr>>	dV^a/dt + Gamma^a_bc(x(t)) dx^b/dt V^c, which vanish for parallel transport. domain_error also when the parameter is already a constant of the metric.
+CoordinateMap	struct CoordinateMap	
+change_coordinates	auto change_coordinates(const Tensor& t, const CoordinateMap& map) -> Result<Tensor>	The components in the new coordinates, by the Jacobian dx/dy and its inverse. domain_error when the sizes differ, a new name is repeated or is already a constant of the tensor, or the Jacobian determinant is proved zero.
+change_coordinates	auto change_coordinates(const Metric& m, const CoordinateMap& map) -> Result<Metric>	)text",
 R"text(umbral	docs/reference/umbral.md	Umbral calculus over Q: delta operators, Sheffer, Appell and basic sequences, umbral composition, connection constants, Riordan arrays.
 series_reversion	auto series_reversion(const BigPowerSeries& f) -> Result<BigPowerSeries>	The h with f(h(t)) = t, by Lagrange inversion. domain_error unless f(0) = 0, f'(0) != 0 and the order is 2 to kMaxUmbralOrder.
 derivative_delta	auto derivative_delta(std::size_t order) -> Result<BigPowerSeries>	The common delta operators as series in D. domain_error unless the order is 2 to kMaxUmbralOrder. Each has the basic sequence named.
