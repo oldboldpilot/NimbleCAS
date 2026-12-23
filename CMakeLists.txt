@@ -351,6 +351,14 @@ target_link_libraries(nimblecas_cayley_dickson_laws
   PUBLIC nimblecas_cayley_dickson nimblecas_bigmatrix nimblecas_bigrational nimblecas_core std_module
   PRIVATE nimblecas_bigint nimblecas_integers nimblecas_padic nimblecas_pde_analysis)
 
+# ---- nimblecas.octonion_symmetry : Fano plane, tables and automorphisms of the octonions ----
+add_library(nimblecas_octonion_symmetry ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_octonion_symmetry PUBLIC
+  FILE_SET CXX_MODULES FILES src/octonion_symmetry/octonion_symmetry.cppm)
+target_sources(nimblecas_octonion_symmetry PRIVATE src/octonion_symmetry/octonion_symmetry.cpp)
+target_link_libraries(nimblecas_octonion_symmetry
+  PUBLIC nimblecas_cayley_dickson_laws nimblecas_cayley_dickson nimblecas_bigmatrix nimblecas_bigrational nimblecas_core std_module)
+
 # ---- nimblecas.quantum : exact non-commutative operator algebra (§7.15) ----
 add_library(nimblecas_quantum ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum PUBLIC
@@ -3581,6 +3589,12 @@ target_link_libraries(cayley_dickson_tests
           nimblecas_core nimblecas_testing std_module)
 add_test(NAME cayley_dickson_tests COMMAND cayley_dickson_tests)
 
+add_executable(octonion_symmetry_tests tests/octonion_symmetry_tests.cpp)
+target_link_libraries(octonion_symmetry_tests
+  PRIVATE nimblecas_octonion_symmetry nimblecas_cayley_dickson_laws nimblecas_cayley_dickson nimblecas_bigmatrix nimblecas_bigrational nimblecas_bigint
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME octonion_symmetry_tests COMMAND octonion_symmetry_tests)
+
 add_executable(cayley_dickson_laws_tests tests/cayley_dickson_laws_tests.cpp)
 target_link_libraries(cayley_dickson_laws_tests
   PRIVATE nimblecas_cayley_dickson_laws nimblecas_cayley_dickson nimblecas_bigmatrix nimblecas_bigrational nimblecas_bigint
@@ -5657,6 +5671,7 @@ set_tests_properties(mcp_fuzz PROPERTIES LABELS fuzz TIMEOUT 300)
 nimblecas_add_fuzz(quaternion nimblecas_fuzz_exact)
 nimblecas_add_fuzz(hypercomplex nimblecas_fuzz_exact nimblecas_quaternion nimblecas_complex)
 nimblecas_add_fuzz(cayley_dickson_laws nimblecas_cayley_dickson nimblecas_bigmatrix nimblecas_bigrational nimblecas_bigint)
+nimblecas_add_fuzz(octonion_symmetry nimblecas_cayley_dickson_laws nimblecas_cayley_dickson nimblecas_bigmatrix nimblecas_bigrational nimblecas_bigint)
 nimblecas_add_fuzz(cayley_dickson nimblecas_fuzz_exact nimblecas_quaternion nimblecas_ratpoly nimblecas_bigrational nimblecas_bigint nimblecas_symbolic)
 nimblecas_add_fuzz(diffgeom nimblecas_tensor_algebra nimblecas_tensor nimblecas_diff
                    nimblecas_evalnum nimblecas_quadrature nimblecas_symbolic)
