@@ -5263,6 +5263,20 @@ target_link_libraries(delay_systems_tests
 add_test(NAME delay_systems_tests COMMAND delay_systems_tests)
 nimblecas_add_fuzz(delay_systems nimblecas_odesolve)
 
+# ---- nimblecas.delay_stability : characteristic roots and stability of linear delay equations ----
+add_library(nimblecas_delay_stability ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_delay_stability PUBLIC
+  FILE_SET CXX_MODULES FILES src/delay_stability/delay_stability.cppm)
+target_sources(nimblecas_delay_stability PRIVATE src/delay_stability/delay_stability.cpp)
+target_link_libraries(nimblecas_delay_stability
+  PUBLIC nimblecas_core nimblecas_eigensolve std_module
+  PRIVATE nimblecas_collocation nimblecas_contour_integrals)
+add_executable(delay_stability_tests tests/delay_stability_tests.cpp)
+target_link_libraries(delay_stability_tests
+  PRIVATE nimblecas_delay_stability nimblecas_eigensolve nimblecas_core nimblecas_testing std_module)
+add_test(NAME delay_stability_tests COMMAND delay_stability_tests)
+nimblecas_add_fuzz(delay_stability nimblecas_eigensolve)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
