@@ -36,7 +36,7 @@ computed-subscript 3 src/gpu/gpu_metal_kernels.metal
 computed-subscript 11 src/hmm/hmm.cppm
 computed-subscript 2 src/inteq/inteq.cppm
 computed-subscript 16 src/interpolation/interpolation.cppm
-computed-subscript 10 src/jordan/jordan.cppm
+computed-subscript 2 src/jordan/jordan.cpp
 computed-subscript 35 src/kalman/kalman.cppm
 computed-subscript 5 src/kronprod/kronprod.cppm
 computed-subscript 24 src/krylov/krylov.cppm
@@ -241,7 +241,6 @@ error-by-hand 4 src/integrate/integrate.cppm
 error-by-hand 62 src/inteq/inteq.cppm
 error-by-hand 40 src/interpolation/interpolation.cppm
 error-by-hand 3 src/jit/jit.cppm
-error-by-hand 67 src/jordan/jordan.cppm
 error-by-hand 1 src/jump_calculus/jump_calculus.cpp
 error-by-hand 6 src/kalman/kalman.cppm
 error-by-hand 8 src/knots/knots.cpp

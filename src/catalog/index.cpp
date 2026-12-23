@@ -116152,7 +116152,11 @@ R"text(ipm	Optimization	tests/ipm_tests.cpp tests/fuzz/ipm_fuzz.cpp	This module 
 R"text(jit	Parallel and distributed computing	tests/jit_tests.cpp tests/fuzz/jit_fuzz.cpp	Evaluates in numerical double precision. Unbound symbols, mismatched arities, or domain violations (sqrt(-1), ln(0)) return MathError::domain_error; unsupported symbolic functions return MathError::not_implemented. Compilation refuses any constant that is not finite (infinity, NaN) with MathError::undefined_value.
 		!"!#!$!%!&!'!(!)!*!+)text",
 R"text(jordan	Linear algebra	tests/jordan_tests.cpp tests/fuzz/jordan_fuzz.cpp	Unlike the Frobenius / rational canonical form (frobenius), which is always exact over Q because it never needs the eigenvalues, the Jordan form is built from the eigenvalues, so it can only be exact where the eigenvalues can be represented exactly. This module is delivered in three honest tiers (Rule 32 throughout — an exact, verified result or an honest MathError; ...
-		!"!#!$!%!&!'!(!)!*!+!,)text",
+Contrast with the Frobenius (rational canonical) form	#honesty-boundary--exact-extension-or-honest-refusal	!%!&
+Tier 1 — over Q	#tier-1--over-q	!"!$
+Tier 2 — over a quadratic extension Q(alpha)	#tier-2--over-a-quadratic-extension-qalpha	!#
+Tier 3 — the general splitting field, bounded by an exact-arithmetic envelope	#tier-3--the-general-splitting-field-bounded-by-an-exact-arithmetic-envelope	!(!)!,
+		!'!*!+)text",
 R"text(jump_calculus	Stochastic calculus	tests/jump_calculus_tests.cpp tests/fuzz/jump_calculus_fuzz.cpp	The results are formal. Existence of a solution and integrability are not checked. Parameter ranges are checked for numbers only. levy_normal_inverse_gaussian gives no density. log_of_stochastic_exponential and stochastic_logarithm return not_implemented when nu has a density or the drift is not known. levy_tempered_stable needs alpha in (0, 2) and not 1. With decay = 0 (the stable case), alpha must be below 1. A symbol alpha is taken to be below 1. levy_subordinate leaves out the strip, and its clock must have no continuous part. esscher_martingale_parameter takes a model without symbols. ...
 		!"!#
 Standard processes. domain_error for a number outside the range	#standard-processes	!$!%!&!'!(!)!*!+!,
