@@ -1270,6 +1270,23 @@ target_link_libraries(nimblecas_random_variables
   PUBLIC nimblecas_distributions nimblecas_bigrational nimblecas_symbolic nimblecas_core std_module
   PRIVATE nimblecas_quadrature nimblecas_expand nimblecas_simplify)
 
+# ---- nimblecas.processes : laws and simulated paths of stochastic processes ----
+add_library(nimblecas_processes ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_processes PUBLIC
+  FILE_SET CXX_MODULES FILES src/processes/processes.cppm)
+target_sources(nimblecas_processes PRIVATE
+  FILE_SET processes_internal TYPE CXX_MODULES FILES src/processes/tools.cppm)
+target_sources(nimblecas_processes PRIVATE
+  src/processes/counting.cpp
+  src/processes/walks.cpp
+  src/processes/diffusion.cpp
+  src/processes/gaussian.cpp
+  src/processes/queues.cpp
+  src/processes/levy.cpp)
+target_link_libraries(nimblecas_processes
+  PUBLIC nimblecas_distributions nimblecas_rng nimblecas_core std_module
+  PRIVATE nimblecas_random_variables nimblecas_quadrature nimblecas_special)
+
 # ---- nimblecas.fractional : Mittag-Leffler, fractional integrals, derivatives and IVPs ----
 add_library(nimblecas_fractional ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_fractional PUBLIC
@@ -3202,6 +3219,11 @@ target_link_libraries(random_variables_tests
           nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
 add_test(NAME random_variables_tests COMMAND random_variables_tests)
 
+add_executable(processes_tests tests/processes_tests.cpp)
+target_link_libraries(processes_tests
+  PRIVATE nimblecas_processes nimblecas_distributions nimblecas_rng nimblecas_core nimblecas_testing std_module)
+add_test(NAME processes_tests COMMAND processes_tests)
+
 # ---- Fuzz tests (Rule 76) ----
 add_executable(fuzz_tests tests/fuzz_tests.cpp)
 target_link_libraries(fuzz_tests
@@ -3242,6 +3264,7 @@ nimblecas_add_fuzz(eigensolve)
 nimblecas_add_fuzz(collocation nimblecas_eigensolve nimblecas_quadrature)
 nimblecas_add_fuzz(quadrature)
 nimblecas_add_fuzz(distributions nimblecas_quadrature nimblecas_rng)
+nimblecas_add_fuzz(processes nimblecas_distributions nimblecas_rng)
 nimblecas_add_fuzz(random_variables nimblecas_distributions nimblecas_evalnum nimblecas_bigrational nimblecas_symbolic)
 nimblecas_add_fuzz(odesolve)
 nimblecas_add_fuzz(kalman)
