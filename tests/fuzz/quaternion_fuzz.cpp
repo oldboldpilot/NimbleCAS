@@ -498,7 +498,8 @@ auto slerp_walks_the_short_arc(const Reals& a, const Reals& b, double t) -> fuzz
     const auto angle = [](const Q& x, const Q& y) {
         return 2 * std::atan2(*x.subtract(y)->norm(), *x.add(y)->norm());
     };
-    const Q near = *p->dot(*q) < 0 ? q->negate() : *q;
+    // The sign of p . q exactly: the integer parts differ from p and q by positive factors.
+    const Q near = dyadic(*p).digits.dot(dyadic(*q).digits)->sign() < 0 ? q->negate() : *q;
     const double whole = angle(*p, near);
     return holds(close(angle(*p, *mid), t * whole, 1e-7) &&
                      close(angle(*mid, near), (1 - t) * whole, 1e-7) && whole <= kPi / 2 + 1e-7,

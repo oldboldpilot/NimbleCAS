@@ -226,6 +226,24 @@ auto main() -> int {
                            "nearly parallel");
                   t.expect(close(slerp(one, qd(-1, 1e-12, 0, 0), 0.25), {1, -2.5e-13, 0, 0}),
                            "nearly opposite");
+                  // a . b = 0 exactly: b is taken as given, whatever normalizing rounds to.
+                  const double n = std::sqrt(19.0);
+                  t.expect(close(slerp(qd(3, -3, 0, 0), qd(-3, -3, 1, 0), 1.0),
+                                 {-3 / n, -3 / n, 1 / n, 0}),
+                           "orthogonal ends");
+                  t.expect(close(slerp(qd(3e-320, -3e-320, 0, 0), qd(-3e300, -3e300, 1e300, 0), 1.0),
+                                 {-3 / n, -3 / n, 1 / n, 0}),
+                           "orthogonal ends, far apart in size");
+                  // Fuzz seed 3: orthogonal again, raw and already normalized.
+                  const Q left = qd(3, -3, 0, 2);
+                  const Q right = qd(-3, -3, 2, 0);
+                  const double m = std::sqrt(22.0);
+                  const std::array<double, 4> end{-3 / m, -3 / m, 2 / m, 0};
+                  t.expect(close(slerp(left, right, 1.0), end), "orthogonal, raw");
+                  t.expect(close(slerp(*left.normalized(), *right.normalized(), 1.0), end),
+                           "orthogonal, normalized");
+                  t.expect(close(slerp(right, left, 1.0), {3 / m, -3 / m, 0, 2 / m}),
+                           "orthogonal, swapped");
                   t.expect(slerp(one, half, 1.5).error() == MathError::domain_error, "t");
                   t.expect(slerp(one, half, nan).error() == MathError::domain_error, "nan");
                   t.expect(slerp(Q{}, half, 0.5).error() == MathError::division_by_zero, "zero");

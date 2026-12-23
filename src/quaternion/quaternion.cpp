@@ -186,6 +186,34 @@ auto sum_text(const std::array<S, N>& c, const std::array<std::string_view, N>& 
     return out.empty() ? "0" : out;
 }
 
+// The sign of a . b for the components as given: rounding the four products or normalizing
+// first could turn a zero, or a nearly cancelled sum, into either sign.
+auto negative_dot(const Four& a, const Four& b) -> bool {
+    const Four u = unit_of(a);
+    const Four v = unit_of(b);
+    const double rounded = u[0] * v[0] + u[1] * v[1] + u[2] * v[2] + u[3] * v[3];
+    if (std::abs(rounded) > 1e-12) {
+        return rounded < 0.0;
+    }
+    // Each product is an integer times a power of two; add them at the lowest power.
+    constexpr int lowest = -2 * (1074 + 53);
+    BigInt sum;
+    auto other = b.begin();
+    for (const double value : a) {
+        int ea = 0;
+        int eb = 0;
+        const auto ma = static_cast<std::int64_t>(std::ldexp(std::frexp(value, &ea), 53));
+        const auto mb = static_cast<std::int64_t>(std::ldexp(std::frexp(*other++, &eb), 53));
+        if (ma != 0 && mb != 0) {
+            const int shift = ea + eb - 106 - lowest;
+            sum = sum.add(BigInt::from_i64(ma)
+                              .multiply(BigInt::from_i64(mb))
+                              .multiply(BigInt::from_u64(2).pow(static_cast<std::uint64_t>(shift))));
+        }
+    }
+    return sum.is_negative();
+}
+
 auto wrapped(double angle) -> double {
     constexpr double pi = std::numbers::pi;
     if (angle > pi) {
@@ -628,7 +656,7 @@ auto slerp(const Quaternion<double>& a, const Quaternion<double>& b, double t)
     }
     const Four p = unit_of(a.components());
     Four q = unit_of(b.components());
-    if (p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3] < 0.0) {
+    if (negative_dot(a.components(), b.components())) {
         for (double& v : q) {
             v = -v;
         }
