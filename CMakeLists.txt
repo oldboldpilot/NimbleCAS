@@ -990,7 +990,7 @@ target_link_libraries(step_generator
 add_custom_command(
   OUTPUT ${CMAKE_BINARY_DIR}/generated/plant_step.inc
   COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/generated
-  COMMAND step_generator
+  COMMAND $<TARGET_FILE:step_generator>
   WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/generated
   DEPENDS step_generator
   VERBATIM)
@@ -3872,7 +3872,7 @@ target_link_libraries(simulation_tests
 add_test(NAME simulation_tests COMMAND simulation_tests)
 nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(tape nimblecas_symbolic nimblecas_evalnum nimblecas_diff)
-nimblecas_add_fuzz(blocks nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic)
+nimblecas_add_fuzz(blocks nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic nimblecas_evalnum)
 nimblecas_add_fuzz(fields nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(multiphysics nimblecas_simulation nimblecas_symbolic)
 

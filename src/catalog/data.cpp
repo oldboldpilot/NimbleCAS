@@ -823,11 +823,11 @@ Family::not_within	auto not_within(const Family& other) const -> Result<Family>
 Family::minimal	auto minimal() const -> Family	
 Family::maximal	auto maximal() const -> Family	
 Family::hitting_sets	auto hitting_sets() const -> Family	The minimal sets that meet every set of the family.
-magic_mask	auto magic_mask(std::size_t k) -> std::uint64_t	Mask k has the bits whose position has a 0 in place k; k < 6.
+magic_mask	auto magic_mask(std::size_t k) -> std::uint64_t	Mask k has the bits whose position has a 0 in place k: all ones for k > 5.
 ruler	auto ruler(std::uint64_t x) -> int	The number of times 2 divides x, by the magic masks; 64 for 0.
 sideways_sum	auto sideways_sum(std::uint64_t x) -> int	
 reversed_bits	auto reversed_bits(std::uint64_t x) -> std::uint64_t	
-delta_swap	constexpr auto delta_swap(std::uint64_t x, std::uint64_t mask, int shift) -> std::uint64_t	Exchanges the bits at i and i + shift for every i in the mask, which must not overlap its shift.
+delta_swap	constexpr auto delta_swap(std::uint64_t x, std::uint64_t mask, int shift) -> std::uint64_t	Exchanges the bits at i and i + shift for every i in the mask, which must not overlap its shift. A shift outside 0..63 has no such pair and changes nothing.
 gathered	auto gathered(std::uint64_t x, std::uint64_t mask) -> std::uint64_t	The bits of x at the ones of the mask, moved together at the low end, and the inverse.
 scattered	auto scattered(std::uint64_t x, std::uint64_t mask) -> std::uint64_t	
 zipped	auto zipped(std::uint64_t x) -> std::uint64_t	Bit i of the low half goes to 2i, bit i of the high half to 2i + 1; and the inverse.

@@ -135,6 +135,8 @@ auto main() -> int {
               })
         .test("words",
               [](TestContext& t) {
+                  t.expect(magic_mask(5) == 0xFFFFFFFFULL && magic_mask(6) == ~0ULL && magic_mask(7) == ~0ULL, "masks");
+                  t.expect(delta_swap(5, ~0ULL, 64) == 5 && delta_swap(5, ~0ULL, -1) == 5, "no such pair");
                   t.expect(ruler(96) == 5 && ruler(0) == 64 && sideways_sum(255) == 8 && reversed_bits(1) == 1ULL << 63, "basic");
                   t.expect(gathered(0b101100, 0b110101) == 0b1010 && scattered(0b1010, 0b110101) == 0b100100, "gather");
                   t.expect(zipped(0x00000001'00000001) == 3 && unzipped(3) == 0x00000001'00000001, "zip");

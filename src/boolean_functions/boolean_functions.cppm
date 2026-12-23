@@ -250,14 +250,18 @@ private:
 
 // ---- Words of 64 bits (7.1.3) --------------------------------------------------------------------
 
-// Mask k has the bits whose position has a 0 in place k; k < 6.
+// Mask k has the bits whose position has a 0 in place k: all ones for k > 5.
 [[nodiscard]] auto magic_mask(std::size_t k) -> std::uint64_t;
 // The number of times 2 divides x, by the magic masks; 64 for 0.
 [[nodiscard]] auto ruler(std::uint64_t x) -> int;
 [[nodiscard]] auto sideways_sum(std::uint64_t x) -> int;  // the number of ones, by adding in parallel
 [[nodiscard]] auto reversed_bits(std::uint64_t x) -> std::uint64_t;
 // Exchanges the bits at i and i + shift for every i in the mask, which must not overlap its shift.
+// A shift outside 0..63 has no such pair and changes nothing.
 [[nodiscard]] constexpr auto delta_swap(std::uint64_t x, std::uint64_t mask, int shift) -> std::uint64_t {
+    if (shift < 0 || shift > 63) {
+        return x;
+    }
     const std::uint64_t y = (x ^ (x >> shift)) & mask;
     return x ^ y ^ (y << shift);
 }
