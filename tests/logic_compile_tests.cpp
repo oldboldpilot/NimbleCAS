@@ -116,7 +116,7 @@ auto main() -> int {
     return TestSuite("nimblecas.logic_compile")
         .test("names_that_differ_get_different_symbols",
               [](TestContext& t) {
-                  const auto emitted = [](const char* name) {
+                  const auto emitted = [](const std::string& name) {
                       const auto x = make_var("X");
                       const Program program{{make_compound(name, {x, x}), {}}};
                       return compile(program, {name, {ArgMode::input, ArgMode::output}},

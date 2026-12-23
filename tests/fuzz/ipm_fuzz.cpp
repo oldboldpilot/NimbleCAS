@@ -125,7 +125,7 @@ auto duality(const Ints& v, std::int64_t rows, std::int64_t cols, std::int64_t s
     }
     const auto got = solve_ipm(p.a, p.b, p.c);
     if (!got) {
-        return got.error() == MathError::not_implemented ? fuzz::skip()
+        return got == std::unexpected(MathError::not_implemented) ? fuzz::skip()
                                                         : fuzz::Verdict{"refused"};
     }
     if (got->status != IpmStatus::optimal) {
@@ -162,7 +162,7 @@ auto no_solution(const Ints& v, std::int64_t cols) -> fuzz::Verdict {
     const double b = -static_cast<double>(1 + std::abs(pick(v, 2 * n)) % 5);
     const auto got = solve_ipm({row}, {b}, c);
     if (!got) {
-        return got.error() == MathError::not_implemented ? fuzz::skip()
+        return got == std::unexpected(MathError::not_implemented) ? fuzz::skip()
                                                         : fuzz::Verdict{"refused"};
     }
     return got->status == IpmStatus::infeasible ? fuzz::pass()
