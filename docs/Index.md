@@ -295,7 +295,7 @@ integration tests — each is run and its rendered LaTeX asserted verbatim by a 
 
 | Document | What it covers |
 | :--- | :--- |
-| [Sanitizers & memory-safety](testing/sanitizers.md) | ASan/UBSan/LSan/TSan/MSan + valgrind status and how to run each. |
+| [Sanitizers & memory-safety](testing/sanitizers.md) | ASan/UBSan/LSan/TSan + valgrind status and how to run each (MemorySanitizer is not used). |
 | [Internal test framework](reference/testing.md) | The `nimblecas.testing` runner and ctest integration. |
 
 ## Module-dependency diagram

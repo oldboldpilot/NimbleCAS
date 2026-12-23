@@ -108,15 +108,31 @@ else()
 endif()
 
 # Sanitizer builds (Code Policy Rules 36 / 56). Select one via
-#   -DNIMBLECAS_SANITIZER=address|thread|memory|undefined
+#   -DNIMBLECAS_SANITIZER=address|thread|undefined
 # (empty = none). NIMBLECAS_SANITIZE=ON is a back-compat alias for "address".
 # Applied last so -O1/-g/-UNDEBUG win over the release defaults above. Linux only
 # (the Windows path uses the release flags). ASan implies LeakSanitizer.
 option(NIMBLECAS_SANITIZE "Alias for -DNIMBLECAS_SANITIZER=address" OFF)
 set(NIMBLECAS_SANITIZER "" CACHE STRING
-    "Sanitizer: address | thread | memory | undefined (empty = none)")
+    "Sanitizer: address | thread | undefined (empty = none)")
 if(NIMBLECAS_SANITIZE AND NIMBLECAS_SANITIZER STREQUAL "")
   set(NIMBLECAS_SANITIZER "address")
+endif()
+
+# MemorySanitizer is not used (Code Policy Rule 59): it needs every library in the process --
+# libc++, oneTBB, libpq, the CUDA runtime -- built with -fsanitize=memory, and against a
+# prebuilt one it reports false use-of-uninitialized-value. Refuse it by name, here and in a
+# hand-passed flag, rather than let a run produce noise that looks like findings.
+if(NIMBLECAS_SANITIZER STREQUAL "memory")
+  message(FATAL_ERROR
+    "NIMBLECAS_SANITIZER=memory is not supported: MemorySanitizer is not used in NimbleCAS "
+    "(Code Policy Rule 59) because it needs every library in the process instrumented. "
+    "Use address, thread or undefined.")
+endif()
+if(CMAKE_CXX_FLAGS MATCHES "-fsanitize=[^ ]*memory")
+  message(FATAL_ERROR
+    "-fsanitize=memory in CMAKE_CXX_FLAGS is not supported: MemorySanitizer is not used in "
+    "NimbleCAS (Code Policy Rule 59).")
 endif()
 
 if(NIMBLECAS_SANITIZER AND NOT WIN32)
@@ -127,9 +143,6 @@ if(NIMBLECAS_SANITIZER AND NOT WIN32)
   elseif(NIMBLECAS_SANITIZER STREQUAL "thread")
     add_compile_options(-fsanitize=thread)
     add_link_options(-fsanitize=thread)
-  elseif(NIMBLECAS_SANITIZER STREQUAL "memory")
-    add_compile_options(-fsanitize=memory -fsanitize-memory-track-origins=2)
-    add_link_options(-fsanitize=memory)
   elseif(NIMBLECAS_SANITIZER STREQUAL "undefined")
     add_compile_options(-fsanitize=undefined)
     add_link_options(-fsanitize=undefined)
@@ -144,11 +157,7 @@ endif()
 # templating a distro path from a version number: same-major but different-installation is a
 # real configuration, and it produces exactly the partial, one-binary-only load failure this
 # pin exists to remove.
-#
-# Skipped for MemorySanitizer, which needs an INSTRUMENTED libc++ (scripts/build_msan.sh sets
-# its own rpath to the MSan-built tree). Pinning the stock library there would be backwards and
-# would bury the run in false positives from uninstrumented library code.
-if(NOT WIN32 AND NOT NIMBLECAS_SANITIZER STREQUAL "memory")
+if(NOT WIN32)
   if(NIMBLECAS_LIBCXX_RUNTIME_DIR)
     add_link_options("-Wl,-rpath,${NIMBLECAS_LIBCXX_RUNTIME_DIR}")
   else()

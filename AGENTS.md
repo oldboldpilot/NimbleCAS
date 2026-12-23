@@ -72,7 +72,8 @@ toolchain matches. See **[docs/QUICKSTART.md](docs/QUICKSTART.md)** for full det
 # Linux/macOS — clang++-23 + libc++ + CMake >= 3.30 + Ninja
 scripts/build.sh                         # configure, build, run tests (ctest)
 NIMBLECAS_SANITIZE=ON scripts/build.sh   # + ASan/UBSan/LSan
-NIMBLECAS_SANITIZER=thread|memory scripts/build.sh   # TSan / MSan — see docs/testing/sanitizers.md
+NIMBLECAS_SANITIZER=thread|undefined scripts/build.sh   # TSan / UBSan — see docs/testing/sanitizers.md
+# MemorySanitizer is NOT used (Code Policy Rule 59): the configure refuses it.
 
 # Windows — newest installed clang + MSVC STL (run in Git Bash)
 scripts/build_win.sh
@@ -132,5 +133,5 @@ specifically:
   the technical implementation plan (a large, aspirational design document — treat it
   as directional, not as a literal spec of current behavior; the per-module reference
   docs and the code are authoritative for what's actually implemented).
-- [docs/testing/sanitizers.md](docs/testing/sanitizers.md) — ASan/UBSan/TSan/MSan status
+- [docs/testing/sanitizers.md](docs/testing/sanitizers.md) — ASan/UBSan/TSan status (MSan is not used)
   and how to run each.

@@ -6,7 +6,7 @@
 #   scripts/build.sh                              # configure, build, run tests
 #   NIMBLECAS_SANITIZE=ON scripts/build.sh        # ASan+UBSan+LSan (Rules 36/56)
 #   NIMBLECAS_SANITIZER=thread scripts/build.sh   # ThreadSanitizer
-#   NIMBLECAS_SANITIZER=memory scripts/build.sh   # MemorySanitizer
+#   (MemorySanitizer is not used -- Code Policy Rule 59; the configure refuses it.)
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/build_common.sh"
