@@ -37,20 +37,27 @@ Depends on [`core`](core.md) and [`ratpoly`](ratpoly.md).
   `rhs[i] / tab[i][entering]` over rows with a **positive** pivot entry, ties
   broken again by the smallest basic-variable index. A column with **no positive
   entry** certifies unboundedness.
-- **Exact comparisons.** Every ratio comparison keys off the sign of a numerator
-  (denominators are kept positive and canonical by `Rational`), and the
-  min-ratio test compares `a/b` against `c/d` by cross-multiplying with the
-  positive denominators — `a·d` vs `c·b` — under an overflow check, never
-  flipping a sign the way a negative denominator would.
+- **Exact comparisons.** The tableau is held in big rationals (`BigRational`).
+  Each ratio `rhs[i] / tab[i][entering]` is computed exactly, and two ratios are
+  compared by the sign of their exact difference, so ties are detected exactly.
 
-## The overflow contract
+## Budgets and the overflow contract
 
-Following the rest of the engine, arithmetic is **exact** and
-**overflow-checked** (Rule 32): every pivot divide, eliminate, and objective
-update flows through `Rational`'s checked add / subtract / multiply / divide, and
-the min-ratio cross-multiplication is guarded, so an `int64` numerator or
-denominator that would overflow surfaces as `MathError::overflow` rather than
-silently wrapping.
+The tableau is held in big rationals, so the pivots themselves do not overflow.
+Two budgets apply:
+
+- **Pivot count.** `kMaxLpPivots` is `2000`. When a pivot is needed and 2000
+  pivots have already been made, the call is `MathError::not_implemented`.
+- **Bit length.** `kMaxLpBits` is `20'000`. The pivot element and the minimum
+  ratio of each pivot are checked, and if either is longer than `kMaxLpBits` bits
+  the call is `MathError::not_implemented`. The length is estimated from the
+  decimal lengths of the numerator and denominator, so it is at least the true
+  bit count.
+
+`MathError::overflow` means that the optimum `value`, or a component of
+`solution` (the value of a basic variable), does not fit an `int64` `Rational`.
+Intermediate tableau entries may be longer than 64 bits without causing an error.
+An unbounded problem does not involve this check.
 
 ## API
 
@@ -62,6 +69,9 @@ struct LpSolution {
     Rational value;                  // objective c · x at the optimum
     std::vector<Rational> solution;  // one value per original variable
 };
+
+inline constexpr std::size_t kMaxLpPivots = 2000;   // pivots before not_implemented
+inline constexpr std::size_t kMaxLpBits = 20'000;   // bits in a pivot or minimum ratio
 
 [[nodiscard]] auto maximize(const std::vector<std::vector<Rational>>& A,
                             const std::vector<Rational>& b,
@@ -91,7 +101,9 @@ On success:
 | `b.size()` disagrees with the number of constraints `m` | `MathError::domain_error` |
 | A ragged `A` — some row's width `!= n` (`= c.size()`) | `MathError::domain_error` |
 | Any `b_i < 0` (breaks slack-basis feasibility) | `MathError::domain_error` |
-| An `int64` numerator or denominator computation in the tableau wraps | `MathError::overflow` |
+| The optimum `value`, or a component of `solution`, does not fit an `int64` `Rational` | `MathError::overflow` |
+| More than `kMaxLpPivots` (`2000`) pivots are needed | `MathError::not_implemented` |
+| The pivot element or the minimum ratio of a pivot is longer than `kMaxLpBits` (`20000`) bits | `MathError::not_implemented` |
 
 ## Worked examples
 

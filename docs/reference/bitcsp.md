@@ -89,7 +89,7 @@ match the capacity/size invariants `bitcsp_validate` enforces.
 | :--- | :--- | :--- |
 | `make_bit_constraint` | `[[nodiscard]] auto make_bit_constraint(std::size_t x, std::size_t y, std::size_t kx, std::size_t ky, const std::function<bool(int, int)>& allowed) -> BitConstraint` | Compiles a binary constraint on `(x, y)` from `allowed(x_value, y_value)` into the two support-mask tables, given `x`'s range size `kx` and `y`'s range size `ky`. This is the **only** place the predicate is evaluated — `O(kx * ky)` once — after which propagation is pure bitwise. Infallible: returns a plain `BitConstraint`. |
 | `ac3_bitset` | `[[nodiscard]] auto ac3_bitset(const BitCsp& csp) -> Result<std::optional<std::vector<Bitset>>>` | AC-3 arc consistency over the support masks. Returns the pruned per-variable `Bitset` domains, or an engaged `Result` holding `std::nullopt` when some domain is emptied (arc-inconsistent — hence unsatisfiable, but a **valid** result, not an error). Shape faults are `MathError::domain_error`. |
-| `count_nqueens` | `[[nodiscard]] auto count_nqueens(int n, bool parallel) -> Result<std::uint64_t>` | Counts solutions to the `n`-queens problem with the branchless bitmask search. With `parallel` true the first row's `n` placements are fanned across `nimblecas::parallel::transform_index` as independent stateless subtree counts and summed; the result is **identical** to the serial count for any worker count. Returns `MathError::domain_error` unless `1 <= n <= 32`. |
+| `count_nqueens` | `[[nodiscard]] auto count_nqueens(int n, bool parallel) -> Result<std::uint64_t>` | Counts solutions to the `n`-queens problem with the branchless bitmask search. With `parallel` true the first row's `n` placements are fanned across `nimblecas::parallel::transform_index` as independent stateless subtree counts and summed; the result is **identical** to the serial count for any worker count. Returns `MathError::domain_error` unless `1 <= n <= 32`, and `MathError::not_implemented` for `n` above `kMaxCountedQueens` (`16`). |
 
 ### `ac3_bitset` semantics
 
@@ -112,7 +112,20 @@ revise `y` given `x`); after a domain shrinks, every arc reading **into** that
 domain is re-queued except the same-constraint reverse arc (a value dropped
 under a constraint cannot have been the support for that same constraint's
 reverse direction — a *different* constraint on the same ordered pair is **not**
-skipped).
+skipped). A constraint whose two endpoints are the same variable has no separate
+reverse arc, so both of its arcs are re-queued when that variable's domain shrinks.
+
+## Budgets
+
+| Constant | Value | Applies to |
+| :--- | :--- | :--- |
+| `kMaxBitConstraintRange` | `1 << 20` | `make_bit_constraint`: a range `kx` or `ky` above this is not built. |
+| `kMaxBitConstraintPairs` | `1 << 24` | `make_bit_constraint`: a product `kx * ky` above this is not built. |
+| `kMaxCountedQueens` | `16` | `count_nqueens`: an `n` above this is `not_implemented`. |
+
+When `make_bit_constraint` is over a limit, the support tables are left empty and
+the predicate is not called. `ac3_bitset` refuses such a constraint with
+`MathError::domain_error`.
 
 ## Error model
 
@@ -124,6 +137,7 @@ skipped).
 | `ac3_bitset` with a support table whose size mismatches the domain it revises (`support_x_given_y.size() != ky` or `support_y_given_x.size() != kx`) | `MathError::domain_error` |
 | `ac3_bitset` with a support `Bitset` whose capacity mismatches the revised domain | `MathError::domain_error` |
 | `count_nqueens` with `n < 1` or `n > 32` | `MathError::domain_error` |
+| `count_nqueens` with `n` above `kMaxCountedQueens` (`16`) and at most `32` | `MathError::not_implemented` |
 
 An **emptied domain during AC-3 is not an error** — it is a valid
 `std::nullopt`. `make_bit_constraint` is infallible and returns a plain
