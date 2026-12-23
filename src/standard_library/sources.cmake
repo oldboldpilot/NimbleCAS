@@ -19,6 +19,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_bigsplitfield.cpp
   src/standard_library/bind_bitcsp.cpp
   src/standard_library/bind_bondstrat.cpp
+  src/standard_library/bind_boolean_functions.cpp
   src/standard_library/bind_calcvar.cpp
   src/standard_library/bind_celestial.cpp
   src/standard_library/bind_chaos.cpp
@@ -118,6 +119,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_quadrature.cpp
   src/standard_library/bind_quantum.cpp
   src/standard_library/bind_quantum_states.cpp
+  src/standard_library/bind_random_tests.cpp
   src/standard_library/bind_ratint.cpp
   src/standard_library/bind_reader.cpp
   src/standard_library/bind_recurrence.cpp
@@ -195,6 +197,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_bigsplitfield
   nimblecas_bitcsp
   nimblecas_bondstrat
+  nimblecas_boolean_functions
   nimblecas_calcvar
   nimblecas_celestial
   nimblecas_chaos
@@ -296,6 +299,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_quadrature
   nimblecas_quantum
   nimblecas_quantum_states
+  nimblecas_random_tests
   nimblecas_ratint
   nimblecas_reader
   nimblecas_recurrence
