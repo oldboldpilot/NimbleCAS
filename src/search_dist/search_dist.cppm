@@ -676,24 +676,12 @@ struct Frontier {
 // frontier by slice, so a stray node means a coordinator bug, and silently dropping it here would
 // hide that. It is dropped anyway — the shard has no adjacency for it and inventing one would be
 // worse — but the partitioning is asserted coordinator-side where it can be tested.
-[[nodiscard]] auto relax_shard(std::span<const Payload> args) -> Result<Payload> {
-    if (args.size() != 2) {
-        return make_error<Payload>(MathError::domain_error);
-    }
-    auto slice = decode_slice(args[0]);
-    if (!slice) {
-        return make_error<Payload>(slice.error());
-    }
-    auto frontier = decode_frontier(args[1]);
-    if (!frontier) {
-        return make_error<Payload>(frontier.error());
-    }
-
-    const std::uint64_t first = slice->first;
-    const std::uint64_t last = first + static_cast<std::uint64_t>(slice->adjacency.size());
+[[nodiscard]] auto relaxed(const Slice& slice, const Frontier& frontier) -> Result<Payload> {
+    const std::uint64_t first = slice.first;
+    const std::uint64_t last = first + static_cast<std::uint64_t>(slice.adjacency.size());
 
     std::vector<Proposal> proposals;
-    for (const FrontierEntry& fe : frontier->entries) {
+    for (const FrontierEntry& fe : frontier.entries) {
         if (fe.node < 0) {
             continue;
         }
@@ -701,10 +689,10 @@ struct Frontier {
         if (u < first || u >= last) {
             continue;
         }
-        const std::vector<Edge>& edges = slice->adjacency[static_cast<std::size_t>(u - first)];
+        const std::vector<Edge>& edges = slice.adjacency[static_cast<std::size_t>(u - first)];
         for (const Edge& e : edges) {
             std::int64_t nd = 0;
-            if (frontier->semiring == Semiring::min_plus) {
+            if (frontier.semiring == Semiring::min_plus) {
                 if (add_overflows(fe.distance, e.cost, nd)) {
                     return make_error<Payload>(MathError::overflow);
                 }
@@ -715,12 +703,12 @@ struct Frontier {
             }
             // Admissible-heuristic pruning. `bound` is the best goal distance the coordinator has
             // seen; a proposal that cannot beat it cannot lie on a better goal path.
-            if (frontier->bound != std::numeric_limits<std::int64_t>::max()) {
+            if (frontier.bound != std::numeric_limits<std::int64_t>::max()) {
                 std::int64_t h = 0;
                 if (e.target >= 0) {
                     const auto t = static_cast<std::uint64_t>(e.target);
-                    if (!slice->heuristic.empty() && t >= first && t < last) {
-                        h = slice->heuristic[static_cast<std::size_t>(t - first)];
+                    if (!slice.heuristic.empty() && t >= first && t < last) {
+                        h = slice.heuristic[static_cast<std::size_t>(t - first)];
                     }
                 }
                 // Compared in SCALED integers: den*(g + w*h) > den*bound becomes
@@ -736,10 +724,10 @@ struct Frontier {
                 std::int64_t term_g = 0;
                 std::int64_t term_h = 0;
                 const bool exact =
-                    !__builtin_mul_overflow(frontier->weight_den, nd, &term_g) &&
-                    !__builtin_mul_overflow(frontier->weight_num, h, &term_h) &&
+                    !__builtin_mul_overflow(frontier.weight_den, nd, &term_g) &&
+                    !__builtin_mul_overflow(frontier.weight_num, h, &term_h) &&
                     !add_overflows(term_g, term_h, lhs) &&
-                    !__builtin_mul_overflow(frontier->weight_den, frontier->bound, &rhs);
+                    !__builtin_mul_overflow(frontier.weight_den, frontier.bound, &rhs);
                 if (exact && lhs > rhs) {
                     continue;
                 }
@@ -749,6 +737,15 @@ struct Frontier {
         }
     }
     return encode_proposals(proposals);
+}
+
+[[nodiscard]] auto relax_shard(std::span<const Payload> args) -> Result<Payload> {
+    if (args.size() != 2) {
+        return make_error<Payload>(MathError::domain_error);
+    }
+    return decode_slice(args[0]).and_then([&](const Slice& slice) {
+        return decode_frontier(args[1]).and_then([&](const Frontier& frontier) { return relaxed(slice, frontier); });
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -775,27 +772,14 @@ struct Frontier {
 // Runs one tabu search over the slice's landscape. The slice for a tabu task is the WHOLE graph:
 // a local search walks wherever the landscape leads it, so restricting it to a node range would
 // change the answer rather than merely distribute it.
-[[nodiscard]] auto tabu_run(std::span<const Payload> args) -> Result<Payload> {
-    if (args.size() != 2) {
-        return make_error<Payload>(MathError::domain_error);
-    }
-    auto slice = decode_slice(args[0]);
-    if (!slice) {
-        return make_error<Payload>(slice.error());
-    }
-    auto parsed = decode_tabu_args(args[1]);
-    if (!parsed) {
-        return make_error<Payload>(parsed.error());
-    }
-    const auto [start, tenure, iters] = *parsed;
-
+[[nodiscard]] auto tabu_on(const Slice& slice, std::int64_t start, std::int64_t tenure, std::int64_t iters) -> Result<Payload> {
     // The landscape rides in the slice's heuristic field: one value per node, and the tabu entry
     // point refuses a graph without one, so an empty vector here is a corrupt payload.
-    if (slice->heuristic.size() != slice->adjacency.size()) {
+    if (slice.heuristic.size() != slice.adjacency.size()) {
         return make_error<Payload>(MathError::syntax_error);
     }
-    const std::vector<std::vector<Edge>>& adj = slice->adjacency;
-    const std::vector<std::int64_t>& land = slice->heuristic;
+    const std::vector<std::vector<Edge>>& adj = slice.adjacency;
+    const std::vector<std::int64_t>& land = slice.heuristic;
 
     const auto neighbours = [&adj](const TabuState& s) -> std::vector<TabuState> {
         std::vector<TabuState> out;
@@ -823,18 +807,28 @@ struct Frontier {
         return land[u];
     };
 
-    auto r = tabu_search(TabuState{start}, neighbours, objective, tenure, iters);
-    if (!r) {
-        return make_error<Payload>(r.error());
+    return tabu_search(TabuState{start}, neighbours, objective, tenure, iters).transform([](const auto& best) {
+        const auto& [state, value] = best;
+        Payload out;
+        put_u64(out, tabu_magic);
+        put_u64(out, static_cast<std::uint64_t>(state.size()));
+        for (const std::int64_t v : state) {
+            put_i64(out, v);
+        }
+        put_i64(out, value);
+        return out;
+    });
+}
+
+[[nodiscard]] auto tabu_run(std::span<const Payload> args) -> Result<Payload> {
+    if (args.size() != 2) {
+        return make_error<Payload>(MathError::domain_error);
     }
-    Payload out;
-    put_u64(out, tabu_magic);
-    put_u64(out, static_cast<std::uint64_t>(r->first.size()));
-    for (const std::int64_t v : r->first) {
-        put_i64(out, v);
-    }
-    put_i64(out, r->second);
-    return out;
+    return decode_slice(args[0]).and_then([&](const Slice& slice) {
+        return decode_tabu_args(args[1]).and_then(unpacked([&](std::int64_t start, std::int64_t tenure, std::int64_t iters) {
+            return tabu_on(slice, start, tenure, iters);
+        }));
+    });
 }
 
 [[nodiscard]] auto decode_tabu_result(std::span<const std::byte> bytes)
@@ -1159,41 +1153,36 @@ struct ProbeResult {
     return r;
 }
 
+namespace {
+
 // Runs one depth-limited probe. Literals are [whole-graph slice, probe arguments].
 //
 // Cycles are broken with an ON-PATH ancestor check rather than a global visited set, matching
 // `iterative_deepening_dfs`: a node reachable by two routes of different length must stay
 // reachable by the shorter one, and a global visited set would close it off after the first.
-[[nodiscard]] auto depth_limited_probe(std::span<const Payload> args) -> Result<Payload> {
-    if (args.size() != 2) {
-        return make_error<Payload>(MathError::domain_error);
-    }
-    auto slice = decode_slice(args[0]);
-    if (!slice) {
-        return make_error<Payload>(slice.error());
-    }
+[[nodiscard]] auto probed(const Slice& slice, std::span<const std::byte> bytes) -> Result<Payload> {
     std::size_t off = 0;
-    const auto magic = take_u64(args[1], off);
-    const auto root = take_i64(args[1], off);
-    const auto limit = take_i64(args[1], off);
-    const auto goal_count = take_u64(args[1], off);
+    const auto magic = take_u64(bytes, off);
+    const auto root = take_i64(bytes, off);
+    const auto limit = take_i64(bytes, off);
+    const auto goal_count = take_u64(bytes, off);
     if (!magic.has_value() || *magic != dls_magic || !root.has_value() || !limit.has_value() ||
-        !goal_count.has_value() || !count_is_sane(*goal_count, args[1].size() - off, 8)) {
+        !goal_count.has_value() || !count_is_sane(*goal_count, bytes.size() - off, 8)) {
         return make_error<Payload>(MathError::syntax_error);
     }
     std::vector<std::int64_t> goals(static_cast<std::size_t>(*goal_count));
     for (std::int64_t& slot : goals) {
-        const auto v = take_i64(args[1], off);
+        const auto v = take_i64(bytes, off);
         if (!v.has_value()) {
             return make_error<Payload>(MathError::syntax_error);
         }
         slot = *v;
     }
-    if (off != args[1].size()) {
+    if (off != bytes.size()) {
         return make_error<Payload>(MathError::syntax_error);
     }
 
-    const std::vector<std::vector<Edge>>& adj = slice->adjacency;
+    const std::vector<std::vector<Edge>>& adj = slice.adjacency;
     const auto is_goal = [&goals](std::int64_t u) -> bool {
         return std::ranges::find(goals, u) != goals.end();
     };
@@ -1249,6 +1238,15 @@ struct ProbeResult {
             Frame{.node = e.target, .depth = f.depth + 1, .next_child = 0, .entered = false});
     }
     return encode_probe(result);
+}
+
+}  // namespace
+
+[[nodiscard]] auto depth_limited_probe(std::span<const Payload> args) -> Result<Payload> {
+    if (args.size() != 2) {
+        return make_error<Payload>(MathError::domain_error);
+    }
+    return decode_slice(args[0]).and_then([&](const Slice& slice) { return probed(slice, args[1]); });
 }
 
 // ---------------------------------------------------------------------------
@@ -1346,26 +1344,21 @@ struct ProbeResult {
 // Triangle counting — one shard counts the triangles at its own nodes.
 // ---------------------------------------------------------------------------
 
+namespace {
+
 // Literals are [whole undirected graph, range payload]. The WHOLE graph travels because closing a
 // triangle at u needs the neighbourhood of u's neighbours, which live anywhere; only the nodes
 // COUNTED AT are restricted to the shard's range, and that is what makes the shards disjoint.
-[[nodiscard]] auto triangle_shard(std::span<const Payload> args) -> Result<Payload> {
-    if (args.size() != 2) {
-        return make_error<Payload>(MathError::domain_error);
-    }
-    auto slice = decode_slice(args[0]);
-    if (!slice) {
-        return make_error<Payload>(slice.error());
-    }
+[[nodiscard]] auto triangles_on(const Slice& slice, std::span<const std::byte> bytes) -> Result<Payload> {
     std::size_t off = 0;
-    const auto magic = take_u64(args[1], off);
-    const auto first64 = take_u64(args[1], off);
-    const auto count64 = take_u64(args[1], off);
+    const auto magic = take_u64(bytes, off);
+    const auto first64 = take_u64(bytes, off);
+    const auto count64 = take_u64(bytes, off);
     if (!magic.has_value() || *magic != tri_magic || !first64.has_value() ||
-        !count64.has_value() || off != args[1].size()) {
+        !count64.has_value() || off != bytes.size()) {
         return make_error<Payload>(MathError::syntax_error);
     }
-    const std::vector<std::vector<Edge>>& adj = slice->adjacency;
+    const std::vector<std::vector<Edge>>& adj = slice.adjacency;
     const auto first = static_cast<std::size_t>(*first64);
     const auto count = static_cast<std::size_t>(*count64);
     if (first > adj.size() || count > adj.size() - first) {
@@ -1406,6 +1399,15 @@ struct ProbeResult {
     return out;
 }
 
+}  // namespace
+
+[[nodiscard]] auto triangle_shard(std::span<const Payload> args) -> Result<Payload> {
+    if (args.size() != 2) {
+        return make_error<Payload>(MathError::domain_error);
+    }
+    return decode_slice(args[0]).and_then([&](const Slice& slice) { return triangles_on(slice, args[1]); });
+}
+
 // ---------------------------------------------------------------------------
 // Boruvka — one shard finds the cheapest edge leaving each component it touches.
 // ---------------------------------------------------------------------------
@@ -1427,42 +1429,37 @@ struct Candidate {
     }
 };
 
-[[nodiscard]] auto boruvka_shard(std::span<const Payload> args) -> Result<Payload> {
-    if (args.size() != 2) {
-        return make_error<Payload>(MathError::domain_error);
-    }
-    auto slice = decode_slice(args[0]);
-    if (!slice) {
-        return make_error<Payload>(slice.error());
-    }
+namespace {
+
+[[nodiscard]] auto cheapest_edges(const Slice& slice, std::span<const std::byte> bytes) -> Result<Payload> {
     std::size_t off = 0;
-    const auto magic = take_u64(args[1], off);
-    const auto n64 = take_u64(args[1], off);
+    const auto magic = take_u64(bytes, off);
+    const auto n64 = take_u64(bytes, off);
     if (!magic.has_value() || *magic != mst_magic || !n64.has_value() ||
-        !count_is_sane(*n64, args[1].size() - off, 8)) {
+        !count_is_sane(*n64, bytes.size() - off, 8)) {
         return make_error<Payload>(MathError::syntax_error);
     }
     std::vector<std::int64_t> component(static_cast<std::size_t>(*n64));
     for (std::int64_t& slot : component) {
-        const auto v = take_i64(args[1], off);
+        const auto v = take_i64(bytes, off);
         if (!v.has_value()) {
             return make_error<Payload>(MathError::syntax_error);
         }
         slot = *v;
     }
-    if (off != args[1].size()) {
+    if (off != bytes.size()) {
         return make_error<Payload>(MathError::syntax_error);
     }
 
-    const auto first = slice->first;
+    const auto first = slice.first;
     std::map<std::int64_t, Candidate> best;
-    for (const std::size_t i : std::views::iota(std::size_t{0}, slice->adjacency.size())) {
+    for (const std::size_t i : std::views::iota(std::size_t{0}, slice.adjacency.size())) {
         const auto u = static_cast<std::int64_t>(first + i);
         if (static_cast<std::size_t>(u) >= component.size()) {
             return make_error<Payload>(MathError::syntax_error);
         }
         const std::int64_t cu = component[static_cast<std::size_t>(u)];
-        for (const Edge& e : slice->adjacency[i]) {
+        for (const Edge& e : slice.adjacency[i]) {
             if (e.target < 0 || static_cast<std::size_t>(e.target) >= component.size()) {
                 return make_error<Payload>(MathError::syntax_error);
             }
@@ -1489,6 +1486,15 @@ struct Candidate {
         put_i64(out, cand.v);
     }
     return out;
+}
+
+}  // namespace
+
+[[nodiscard]] auto boruvka_shard(std::span<const Payload> args) -> Result<Payload> {
+    if (args.size() != 2) {
+        return make_error<Payload>(MathError::domain_error);
+    }
+    return decode_slice(args[0]).and_then([&](const Slice& slice) { return cheapest_edges(slice, args[1]); });
 }
 
 [[nodiscard]] auto decode_candidates(std::span<const std::byte> bytes)
@@ -1535,14 +1541,40 @@ auto register_ops(TaskRegistry& reg) -> Result<void> {
         {tri_op_id, triangle_shard},
         {mst_op_id, boruvka_shard},
     }};
-    for (const auto& [id, fn] : ops) {
-        auto r = reg.register_op(OpId{id}, fn);
-        if (!r) {
-            return r;
-        }
-    }
-    return {};
+    return try_for_each(ops, [&](const auto& op) { return reg.register_op(OpId{op.first}, op.second); });
 }
+
+namespace {
+
+[[nodiscard]] auto add_task(TaskGraph& graph, const TaskRegistry& reg, std::string_view op, std::vector<Payload> args) -> Result<void> {
+    return graph.add_named_task(reg, OpId{op}, std::move(args)).transform([](const auto&) {});
+}
+
+// Runs the graph and hands the payload of each task, in order, to consume, which returns a Result<void>.
+template <typename Consume>
+[[nodiscard]] auto run_tasks(const TaskGraph& graph, Executor& exec, const Consume& consume) -> Result<void> {
+    return exec.run(graph).and_then([&](const TaskRunResult& run) {
+        return try_for_each(run.outputs, [&](const Result<Payload>& outcome) { return outcome.and_then(consume); });
+    });
+}
+
+// What f returns for a registry with the operations of this module.
+template <typename F>
+[[nodiscard]] auto with_ops(const F& f) -> std::invoke_result_t<const F&, const TaskRegistry&> {
+    TaskRegistry reg;
+    return register_ops(reg).and_then([&] { return f(std::as_const(reg)); });
+}
+
+// The graph has to be valid and the other arguments `good`.
+[[nodiscard]] auto admitted(const WireGraph& g, bool good) -> Result<void> {
+    return validate(g).and_then([good] { return good ? Result<void>{} : make_error<void>(MathError::domain_error); });
+}
+
+[[nodiscard]] auto is_node(const WireGraph& g, std::int64_t v) -> bool {
+    return v >= 0 && static_cast<std::size_t>(v) < g.adjacency.size();
+}
+
+}  // namespace
 
 auto build_round_graph_weighted(const TaskRegistry& reg, const WireGraph& g,
                                 std::span<const FrontierEntry> frontier, std::int64_t bound,
@@ -1551,18 +1583,8 @@ auto build_round_graph_weighted(const TaskRegistry& reg, const WireGraph& g,
     if (shard_count == 0) {
         return make_error<TaskGraph>(MathError::domain_error);
     }
-    auto ok = validate(g);
-    if (!ok) {
-        return make_error<TaskGraph>(ok.error());
-    }
-
-    const std::vector<std::size_t> bounds = slice_bounds(g.adjacency.size(), shard_count);
     TaskGraph graph;
-    for (const std::size_t s : std::views::iota(std::size_t{0}, shard_count)) {
-        auto slice = encode_slice(g, bounds[s], bounds[s + 1] - bounds[s]);
-        if (!slice) {
-            return make_error<TaskGraph>(slice.error());
-        }
+    const auto add_shard = [&](std::size_t first, std::size_t last) {
         // Only the frontier nodes this shard owns are shipped to it. Partitioning here rather
         // than shard-side is what makes the split testable: a node in the wrong shard is a
         // coordinator bug, and a coordinator bug belongs in coordinator tests.
@@ -1572,18 +1594,21 @@ auto build_round_graph_weighted(const TaskRegistry& reg, const WireGraph& g,
                 continue;
             }
             const auto u = static_cast<std::size_t>(fe.node);
-            if (u >= bounds[s] && u < bounds[s + 1]) {
+            if (u >= first && u < last) {
                 mine.push_back(fe);
             }
         }
-        Payload front = encode_frontier_weighted(mine, bound, weight_num, weight_den, ring);
-        auto id = graph.add_named_task(reg, OpId{relax_op_id},
-                                       std::vector<Payload>{std::move(*slice), std::move(front)});
-        if (!id) {
-            return make_error<TaskGraph>(id.error());
-        }
-    }
-    return graph;
+        return encode_slice(g, first, last - first).and_then([&](Payload slice) {
+            Payload front = encode_frontier_weighted(mine, bound, weight_num, weight_den, ring);
+            return add_task(graph, reg, relax_op_id, {std::move(slice), std::move(front)});
+        });
+    };
+    return validate(g)
+        .and_then([&] {
+            const std::vector<std::size_t> bounds = slice_bounds(g.adjacency.size(), shard_count);
+            return try_for_each(std::views::iota(std::size_t{0}, shard_count), [&](std::size_t s) { return add_shard(bounds[s], bounds[s + 1]); });
+        })
+        .transform([&] { return std::move(graph); });
 }
 
 // The exported unweighted form: plain A* / Dijkstra rounds, the heuristic taken at face value.
@@ -1613,90 +1638,67 @@ auto run_rounds_seeded(const TaskRegistry& reg, const WireGraph& g,
     out.dist = std::move(initial);
     out.parent.assign(n, std::nullopt);
 
-    std::int64_t bound = std::numeric_limits<std::int64_t>::max();
-    if (ring == Semiring::min_plus && goal.has_value()) {
-        const auto gi = static_cast<std::size_t>(*goal);
-        if (gi < n) {
-            if (const auto& gd = out.dist[gi]; gd.has_value()) {
-                bound = *gd;
+    // The value of the goal bounds the search once it is known. Every caller validates the goal
+    // against the node count; the bounds check here does not depend on that.
+    const auto goal_bound = [&] {
+        const bool bounded = ring == Semiring::min_plus && goal.has_value() && is_node(g, *goal);
+        const auto known = bounded ? out.dist[static_cast<std::size_t>(*goal)] : std::nullopt;
+        return known.value_or(std::numeric_limits<std::int64_t>::max());
+    };
+    // Improvements are collected per node so a node that improves several times in one round
+    // enters the next frontier once, at its best distance.
+    using Improved = std::map<std::int64_t, FrontierEntry>;
+    const auto merge = [&](Improved& improved, const Proposal& p) -> Result<void> {
+        if (!is_node(g, p.target)) {
+            return make_error<void>(MathError::domain_error);
+        }
+        const auto t = static_cast<std::size_t>(p.target);
+        std::optional<std::int64_t>& d = out.dist[t];
+        // "Better" is the semiring's ordering: smaller for min_plus, larger for max_min.
+        const bool better = !d.has_value() || (ring == Semiring::min_plus
+                                                   ? p.distance < *d
+                                                   : p.distance > *d);
+        // Equal distance, lower parent id: the same tie-break `dijkstra` applies when it
+        // relaxes, so an optimal path that is unique comes out identical.
+        const auto& cur_parent = out.parent[t];
+        const bool same_but_lower_parent = d.has_value() && p.distance == *d &&
+                                           cur_parent.has_value() &&
+                                           p.parent < *cur_parent;
+        if (better || same_but_lower_parent) {
+            d = p.distance;
+            out.parent[t] = p.parent;
+            if (better) {
+                improved[p.target] = FrontierEntry{.node = p.target, .distance = p.distance};
             }
         }
-    }
+        return {};
+    };
+    const auto relax = [&](const std::vector<FrontierEntry>& now) {
+        Improved improved;
+        return build_round_graph_weighted(reg, g, now, goal_bound(), weight_num, weight_den, ring, shard_count)
+            .and_then([&](const TaskGraph& graph) {
+                return run_tasks(graph, exec, [&](const Payload& payload) {
+                    return decode_proposals(payload).and_then([&](const std::vector<Proposal>& ps) {
+                        return try_for_each(ps, [&](const Proposal& p) { return merge(improved, p); });
+                    });
+                });
+            })
+            .transform([&] { return std::ranges::to<std::vector<FrontierEntry>>(improved | std::views::values); });
+    };
 
     // One round per node is the worst case: a shortest path has at most n-1 edges, and each round
     // finalises at least one more edge of it. Exceeding the bound means the invariant broke, and
     // saying not_converged is the honest response to that.
-    for ([[maybe_unused]] const std::size_t round : std::views::iota(std::size_t{0}, n + 1)) {
-        if (frontier.empty()) {
-            return out;
-        }
-        auto graph = build_round_graph_weighted(reg, g, frontier, bound, weight_num, weight_den,
-                                                ring, shard_count);
-        if (!graph) {
-            return make_error<RoundOutcome>(graph.error());
-        }
-        auto run = exec.run(*graph);
-        if (!run) {
-            return make_error<RoundOutcome>(run.error());
-        }
-
-        std::vector<FrontierEntry> next;
-        // Improvements are collected per node so a node that improves several times in one round
-        // enters the next frontier once, at its best distance.
-        std::map<std::int64_t, FrontierEntry> improved;
-        for (const Result<Payload>& outcome : run->outputs) {
-            if (!outcome) {
-                return make_error<RoundOutcome>(outcome.error());
-            }
-            auto ps = decode_proposals(*outcome);
-            if (!ps) {
-                return make_error<RoundOutcome>(ps.error());
-            }
-            for (const Proposal& p : *ps) {
-                if (p.target < 0 || static_cast<std::size_t>(p.target) >= n) {
-                    return make_error<RoundOutcome>(MathError::domain_error);
-                }
-                const auto t = static_cast<std::size_t>(p.target);
-                std::optional<std::int64_t>& d = out.dist[t];
-                // "Better" is the semiring's ordering: smaller for min_plus, larger for max_min.
-                const bool better = !d.has_value() || (ring == Semiring::min_plus
-                                                           ? p.distance < *d
-                                                           : p.distance > *d);
-                // Equal distance, lower parent id: the same tie-break `dijkstra` applies when it
-                // relaxes, so an optimal path that is unique comes out identical.
-                const auto& cur_parent = out.parent[t];
-                const bool same_but_lower_parent = d.has_value() && p.distance == *d &&
-                                                   cur_parent.has_value() &&
-                                                   p.parent < *cur_parent;
-                if (better || same_but_lower_parent) {
-                    d = p.distance;
-                    out.parent[t] = p.parent;
-                    if (better) {
-                        improved[p.target] =
-                            FrontierEntry{.node = p.target, .distance = p.distance};
-                    }
-                }
-            }
-        }
-        if (ring == Semiring::min_plus && goal.has_value()) {
-            const auto gi = static_cast<std::size_t>(*goal);
-            // The same bounds guard its twin above carries. Every caller validates the goal
-            // against the node count, so this cannot trigger today; it is here so that the
-            // two readings of `out.dist[gi]` in this function defend themselves alike, rather
-            // than one of them depending on a precondition the other does not trust.
-            if (gi < n) {
-                if (const auto& gd = out.dist[gi]; gd.has_value()) {
-                    bound = *gd;
-                }
-            }
-        }
-        next.reserve(improved.size());
-        for (const auto& [node, fe] : improved) {
-            next.push_back(fe);
-        }
-        frontier = std::move(next);
-    }
-    return make_error<RoundOutcome>(MathError::not_converged);
+    struct Round {
+        std::vector<FrontierEntry> frontier;
+        std::size_t number;
+    };
+    return try_while(Round{std::move(frontier), 0}, [n](const Round& r) { return !r.frontier.empty() || r.number > n; },
+                     [&](const Round& r) {
+                         return r.number > n ? make_error<Round>(MathError::not_converged)
+                                             : relax(r.frontier).transform([&](std::vector<FrontierEntry> next) { return Round{std::move(next), r.number + 1}; });
+                     })
+        .transform([&](const Round&) { return std::move(out); });
 }
 
 auto run_rounds(const TaskRegistry& reg, const WireGraph& g, std::int64_t start,
@@ -1713,29 +1715,15 @@ auto run_rounds(const TaskRegistry& reg, const WireGraph& g, std::int64_t start,
 auto run_one_round(const TaskRegistry& reg, const WireGraph& g,
                    std::span<const FrontierEntry> frontier, std::size_t shard_count,
                    Executor& exec) -> Result<std::vector<Proposal>> {
-    using Ps = std::vector<Proposal>;
-    auto graph = build_round_graph_weighted(reg, g, frontier,
-                                            std::numeric_limits<std::int64_t>::max(), 1, 1,
-                                            Semiring::min_plus, shard_count);
-    if (!graph) {
-        return make_error<Ps>(graph.error());
-    }
-    auto run = exec.run(*graph);
-    if (!run) {
-        return make_error<Ps>(run.error());
-    }
-    Ps all;
-    for (const Result<Payload>& outcome : run->outputs) {
-        if (!outcome) {
-            return make_error<Ps>(outcome.error());
-        }
-        auto ps = decode_proposals(*outcome);
-        if (!ps) {
-            return make_error<Ps>(ps.error());
-        }
-        all.insert(all.end(), ps->begin(), ps->end());
-    }
-    return all;
+    std::vector<Proposal> all;
+    return build_round_graph_weighted(reg, g, frontier, std::numeric_limits<std::int64_t>::max(), 1, 1,
+                                      Semiring::min_plus, shard_count)
+        .and_then([&](const TaskGraph& graph) {
+            return run_tasks(graph, exec, [&](const Payload& payload) {
+                return decode_proposals(payload).transform([&](const std::vector<Proposal>& ps) { all.insert(all.end(), ps.begin(), ps.end()); });
+            });
+        })
+        .transform([&] { return std::move(all); });
 }
 
 // The undirected view: every edge also runs backwards, and parallel edges collapse to the
@@ -1769,26 +1757,57 @@ auto run_one_round(const TaskRegistry& reg, const WireGraph& g,
 
 }  // namespace
 
+namespace {
+
+using PathCost = std::pair<std::vector<std::int64_t>, std::int64_t>;
+
+// The route from start to goal in the outcome of the rounds, with its value; undefined_value when
+// the goal was not reached.
+[[nodiscard]] auto route_in(const RoundOutcome& rounds, std::int64_t start, std::int64_t goal) -> Result<PathCost> {
+    const std::optional<std::int64_t>& d = rounds.dist[static_cast<std::size_t>(goal)];
+    if (!d) {
+        return make_error<PathCost>(MathError::undefined_value);
+    }
+    return rebuild_path(rounds.parent, start, goal).transform([&](std::vector<std::int64_t> path) { return PathCost{std::move(path), *d}; });
+}
+
+// The simple undirected view: parallel edges once, self-loops not at all.
+[[nodiscard]] auto simple_view(const WireGraph& g) -> WireGraph {
+    WireGraph view = undirected_view(g, true);
+    for (const std::size_t u : std::views::iota(std::size_t{0}, view.adjacency.size())) {
+        std::erase_if(view.adjacency[u],
+                      [u](const Edge& e) { return e.target == static_cast<std::int64_t>(u); });
+    }
+    return view;
+}
+
+// Peels a graph: a round shows step the proposals of the present level, one per traversed edge, and
+// step returns the next level. Ends with an empty level, or after one round more than there are nodes.
+template <typename Step>
+[[nodiscard]] auto peel(const TaskRegistry& reg, const WireGraph& g, std::vector<FrontierEntry> level, std::size_t shard_count,
+                        Executor& exec, const Step& step) -> Result<void> {
+    std::size_t rounds = 0;
+    return try_while(std::move(level), [&](const auto& now) { return !now.empty() && rounds <= g.adjacency.size(); },
+                     [&](const std::vector<FrontierEntry>& now) {
+                         ++rounds;
+                         return run_one_round(reg, g, now, shard_count, exec).and_then([&](const std::vector<Proposal>& proposals) {
+                             return std::ranges::all_of(proposals, [&](const Proposal& p) { return is_node(g, p.target); })
+                                        ? Result<std::vector<FrontierEntry>>{step(proposals)}
+                                        : make_error<std::vector<FrontierEntry>>(MathError::domain_error);
+                         });
+                     })
+        .transform([](const auto&) {});
+}
+
+}  // namespace
+
 auto distributed_sssp(const WireGraph& g, std::int64_t start, std::size_t shard_count,
                       Executor& exec) -> Result<std::vector<std::optional<std::int64_t>>> {
-    using Dists = std::vector<std::optional<std::int64_t>>;
-    auto ok = validate(g);
-    if (!ok) {
-        return make_error<Dists>(ok.error());
-    }
-    if (shard_count == 0 || start < 0 || static_cast<std::size_t>(start) >= g.adjacency.size()) {
-        return make_error<Dists>(MathError::domain_error);
-    }
-    TaskRegistry reg;
-    auto reg_ok = register_ops(reg);
-    if (!reg_ok) {
-        return make_error<Dists>(reg_ok.error());
-    }
-    auto rounds = run_rounds(reg, g, start, std::nullopt, 1, 1, shard_count, exec);
-    if (!rounds) {
-        return make_error<Dists>(rounds.error());
-    }
-    return std::move(rounds->dist);
+    return admitted(g, shard_count > 0 && is_node(g, start))
+        .and_then([&] {
+            return with_ops([&](const TaskRegistry& reg) { return run_rounds(reg, g, start, std::nullopt, 1, 1, shard_count, exec); });
+        })
+        .transform([](RoundOutcome rounds) { return std::move(rounds.dist); });
 }
 
 namespace {
@@ -1796,40 +1815,17 @@ namespace {
 [[nodiscard]] auto path_from_rounds(const WireGraph& g, std::int64_t start, std::int64_t goal_node,
                                     std::size_t shard_count, Executor& exec, bool use_heuristic,
                                     std::int64_t weight_num = 1, std::int64_t weight_den = 1)
-    -> Result<std::pair<std::vector<std::int64_t>, std::int64_t>> {
-    using PathCost = std::pair<std::vector<std::int64_t>, std::int64_t>;
-    auto ok = validate(g);
-    if (!ok) {
-        return make_error<PathCost>(ok.error());
-    }
-    const std::size_t n = g.adjacency.size();
-    if (shard_count == 0 || start < 0 || static_cast<std::size_t>(start) >= n ||
-        goal_node < 0 || static_cast<std::size_t>(goal_node) >= n) {
-        return make_error<PathCost>(MathError::domain_error);
-    }
-    if (start == goal_node) {
-        return PathCost{std::vector<std::int64_t>{start}, 0};
-    }
-    TaskRegistry reg;
-    auto reg_ok = register_ops(reg);
-    if (!reg_ok) {
-        return make_error<PathCost>(reg_ok.error());
-    }
-    const std::optional<std::int64_t> goal =
-        use_heuristic ? std::optional<std::int64_t>{goal_node} : std::nullopt;
-    auto rounds = run_rounds(reg, g, start, goal, weight_num, weight_den, shard_count, exec);
-    if (!rounds) {
-        return make_error<PathCost>(rounds.error());
-    }
-    const std::optional<std::int64_t>& d = rounds->dist[static_cast<std::size_t>(goal_node)];
-    if (!d.has_value()) {
-        return make_error<PathCost>(MathError::undefined_value);
-    }
-    auto path = rebuild_path(rounds->parent, start, goal_node);
-    if (!path) {
-        return make_error<PathCost>(path.error());
-    }
-    return PathCost{std::move(*path), *d};
+    -> Result<PathCost> {
+    return admitted(g, shard_count > 0 && is_node(g, start) && is_node(g, goal_node)).and_then([&]() -> Result<PathCost> {
+        if (start == goal_node) {
+            return PathCost{std::vector<std::int64_t>{start}, 0};
+        }
+        const std::optional<std::int64_t> goal =
+            use_heuristic ? std::optional<std::int64_t>{goal_node} : std::nullopt;
+        return with_ops([&](const TaskRegistry& reg) {
+            return run_rounds(reg, g, start, goal, weight_num, weight_den, shard_count, exec);
+        }).and_then([&](const RoundOutcome& rounds) { return route_in(rounds, start, goal_node); });
+    });
 }
 
 }  // namespace
@@ -1850,73 +1846,41 @@ auto distributed_multistart_tabu(const WireGraph& g, std::span<const std::int64_
                                  std::int64_t tabu_tenure, std::int64_t max_iters, Executor& exec)
     -> Result<std::pair<TabuState, std::int64_t>> {
     using Best = std::pair<TabuState, std::int64_t>;
-    auto ok = validate(g);
-    if (!ok) {
-        return make_error<Best>(ok.error());
-    }
     const std::size_t n = g.adjacency.size();
-    if (starts.empty() || tabu_tenure < 0 || max_iters < 0 || g.landscape.size() != n) {
-        return make_error<Best>(MathError::domain_error);
-    }
-    for (const std::int64_t s : starts) {
-        if (s < 0 || static_cast<std::size_t>(s) >= n) {
-            return make_error<Best>(MathError::domain_error);
+    // One task for each start; the slice is the whole graph with the landscape.
+    const auto fan_out = [&](const TaskRegistry& reg, const Payload& slice) {
+        TaskGraph graph;
+        return try_for_each(starts, [&](std::int64_t s) {
+            Payload args;
+            put_u64(args, tabu_magic);
+            put_i64(args, s);
+            put_i64(args, tabu_tenure);
+            put_i64(args, max_iters);
+            return add_task(graph, reg, tabu_op_id, {slice, std::move(args)});
+        }).transform([&] { return std::move(graph); });
+    };
+    std::optional<Best> best;
+    // The same deterministic reduction parallel_multistart_tabu uses, so the two agree.
+    const auto keep_better = [&](Best one) {
+        const auto& [state, val] = one;
+        if (!best || val < best->second || (val == best->second && state < best->first)) {
+            best = std::move(one);
         }
-    }
-
-    TaskRegistry reg;
-    auto reg_ok = register_ops(reg);
-    if (!reg_ok) {
-        return make_error<Best>(reg_ok.error());
-    }
-
-    // The tabu op reads the landscape out of the slice's heuristic field: one payload shape, and
-    // the graph shipped whole because a local search is not confined to a node range.
-    WireGraph shipped = g;
-    shipped.heuristic = g.landscape;
-    auto slice = encode_slice(shipped, 0, n);
-    if (!slice) {
-        return make_error<Best>(slice.error());
-    }
-
-    TaskGraph graph;
-    for (const std::int64_t s : starts) {
-        Payload args;
-        put_u64(args, tabu_magic);
-        put_i64(args, s);
-        put_i64(args, tabu_tenure);
-        put_i64(args, max_iters);
-        auto id = graph.add_named_task(reg, OpId{tabu_op_id},
-                                       std::vector<Payload>{*slice, std::move(args)});
-        if (!id) {
-            return make_error<Best>(id.error());
-        }
-    }
-    auto run = exec.run(graph);
-    if (!run) {
-        return make_error<Best>(run.error());
-    }
-
-    TabuState best_state;
-    std::int64_t best_val = 0;
-    bool has_best = false;
-    for (const Result<Payload>& outcome : run->outputs) {
-        if (!outcome) {
-            return make_error<Best>(outcome.error());
-        }
-        auto one = decode_tabu_result(*outcome);
-        if (!one) {
-            return make_error<Best>(one.error());
-        }
-        const auto& [state, val] = *one;
-        // The same deterministic reduction parallel_multistart_tabu uses, so the two agree.
-        if (!has_best || val < best_val || (val == best_val && state < best_state)) {
-            has_best = true;
-            best_state = state;
-            best_val = val;
-        }
-    }
-    return Best{best_state, best_val};
+    };
+    return admitted(g, !starts.empty() && tabu_tenure >= 0 && max_iters >= 0 && g.landscape.size() == n &&
+                           std::ranges::all_of(starts, [&](std::int64_t s) { return is_node(g, s); }))
+        .and_then([&] {
+            // The tabu op reads the landscape out of the slice's heuristic field: one payload shape, and
+            // the graph shipped whole because a local search is not confined to a node range.
+            WireGraph shipped = g;
+            shipped.heuristic = g.landscape;
+            return encode_slice(shipped, 0, n);
+        })
+        .and_then([&](const Payload& slice) { return with_ops([&](const TaskRegistry& reg) { return fan_out(reg, slice); }); })
+        .and_then([&](const TaskGraph& graph) {
+            return run_tasks(graph, exec, [&](const Payload& payload) { return decode_tabu_result(payload).transform(keep_better); });
+        })
+        .transform([&] { return best.value_or(Best{}); });  // there is at least one start
 }
 
 
@@ -1941,80 +1905,50 @@ namespace {
 auto distributed_bfs(const WireGraph& g, std::int64_t start, std::span<const std::int64_t> goals,
                      std::size_t shard_count, Executor& exec) -> Result<std::vector<std::int64_t>> {
     using Path = std::vector<std::int64_t>;
-    auto ok = validate(g);
-    if (!ok) {
-        return make_error<Path>(ok.error());
-    }
-    const std::size_t n = g.adjacency.size();
-    if (shard_count == 0 || start < 0 || static_cast<std::size_t>(start) >= n || goals.empty()) {
-        return make_error<Path>(MathError::domain_error);
-    }
-    for (const std::int64_t gnode : goals) {
-        if (gnode < 0 || static_cast<std::size_t>(gnode) >= n) {
-            return make_error<Path>(MathError::domain_error);
-        }
-    }
-    if (std::ranges::find(goals, start) != goals.end()) {
-        return Path{start};
-    }
-
-    TaskRegistry reg;
-    auto reg_ok = register_ops(reg);
-    if (!reg_ok) {
-        return make_error<Path>(reg_ok.error());
-    }
-    auto rounds = run_rounds(reg, unit_weighted(g), start, std::nullopt, 1, 1, shard_count, exec);
-    if (!rounds) {
-        return make_error<Path>(rounds.error());
-    }
-
     // Fewest hops wins; among goals tied at that depth the lowest node id wins, which is a rule
     // that does not depend on which worker answered first.
-    std::optional<std::int64_t> best_goal;
-    std::int64_t best_hops = 0;
-    for (const std::int64_t gnode : goals) {
-        const std::optional<std::int64_t>& d = rounds->dist[static_cast<std::size_t>(gnode)];
-        if (!d.has_value()) {
-            continue;
+    const auto nearest = [&](const RoundOutcome& rounds) {
+        std::optional<std::pair<std::int64_t, std::int64_t>> best;  // hops, goal
+        for (const std::int64_t gnode : goals) {
+            const std::optional<std::int64_t>& d = rounds.dist[static_cast<std::size_t>(gnode)];
+            if (d && (!best || std::pair{*d, gnode} < *best)) {
+                best = {*d, gnode};
+            }
         }
-        if (!best_goal.has_value() || *d < best_hops || (*d == best_hops && gnode < *best_goal)) {
-            best_goal = gnode;
-            best_hops = *d;
-        }
-    }
-    if (!best_goal.has_value()) {
-        return make_error<Path>(MathError::undefined_value);
-    }
-    return rebuild_path(rounds->parent, start, *best_goal);
+        return best;
+    };
+    return admitted(g, shard_count > 0 && is_node(g, start) && !goals.empty() &&
+                           std::ranges::all_of(goals, [&](std::int64_t v) { return is_node(g, v); }))
+        .and_then([&]() -> Result<Path> {
+            if (std::ranges::contains(goals, start)) {
+                return Path{start};
+            }
+            return with_ops([&](const TaskRegistry& reg) {
+                return run_rounds(reg, unit_weighted(g), start, std::nullopt, 1, 1, shard_count, exec);
+            }).and_then([&](const RoundOutcome& rounds) {
+                const auto best = nearest(rounds);
+                return best ? rebuild_path(rounds.parent, start, best->second) : make_error<Path>(MathError::undefined_value);
+            });
+        });
 }
 
 auto distributed_reachable_set(const WireGraph& g, std::int64_t start, std::size_t shard_count,
                                Executor& exec) -> Result<std::vector<std::int64_t>> {
-    using Nodes = std::vector<std::int64_t>;
-    auto ok = validate(g);
-    if (!ok) {
-        return make_error<Nodes>(ok.error());
-    }
-    const std::size_t n = g.adjacency.size();
-    if (shard_count == 0 || start < 0 || static_cast<std::size_t>(start) >= n) {
-        return make_error<Nodes>(MathError::domain_error);
-    }
-    TaskRegistry reg;
-    auto reg_ok = register_ops(reg);
-    if (!reg_ok) {
-        return make_error<Nodes>(reg_ok.error());
-    }
-    auto rounds = run_rounds(reg, unit_weighted(g), start, std::nullopt, 1, 1, shard_count, exec);
-    if (!rounds) {
-        return make_error<Nodes>(rounds.error());
-    }
-    Nodes reachable;
-    for (const std::size_t v : std::views::iota(std::size_t{0}, n)) {
-        if (rounds->dist[v].has_value()) {
-            reachable.push_back(static_cast<std::int64_t>(v));
-        }
-    }
-    return reachable;
+    return admitted(g, shard_count > 0 && is_node(g, start))
+        .and_then([&] {
+            return with_ops([&](const TaskRegistry& reg) {
+                return run_rounds(reg, unit_weighted(g), start, std::nullopt, 1, 1, shard_count, exec);
+            });
+        })
+        .transform([](const RoundOutcome& rounds) {
+            std::vector<std::int64_t> reachable;
+            for (const std::size_t v : std::views::iota(std::size_t{0}, rounds.dist.size())) {
+                if (rounds.dist[v].has_value()) {
+                    reachable.push_back(static_cast<std::int64_t>(v));
+                }
+            }
+            return reachable;
+        });
 }
 
 auto distributed_iterative_deepening(const WireGraph& g, std::int64_t start,
@@ -2022,103 +1956,79 @@ auto distributed_iterative_deepening(const WireGraph& g, std::int64_t start,
                                      std::size_t shard_count, Executor& exec)
     -> Result<std::vector<std::int64_t>> {
     using Path = std::vector<std::int64_t>;
-    auto ok = validate(g);
-    if (!ok) {
-        return make_error<Path>(ok.error());
-    }
-    const std::size_t n = g.adjacency.size();
-    if (shard_count == 0 || max_depth < 0 || start < 0 ||
-        static_cast<std::size_t>(start) >= n || goals.empty()) {
-        return make_error<Path>(MathError::domain_error);
-    }
-    for (const std::int64_t gnode : goals) {
-        if (gnode < 0 || static_cast<std::size_t>(gnode) >= n) {
-            return make_error<Path>(MathError::domain_error);
-        }
-    }
-    if (std::ranges::find(goals, start) != goals.end()) {
-        return Path{start};
-    }
-
-    TaskRegistry reg;
-    auto reg_ok = register_ops(reg);
-    if (!reg_ok) {
-        return make_error<Path>(reg_ok.error());
-    }
-    auto whole = encode_slice(g, 0, n);
-    if (!whole) {
-        return make_error<Path>(whole.error());
-    }
-
-    const std::vector<Edge>& roots = g.adjacency[static_cast<std::size_t>(start)];
-    if (roots.empty()) {
-        // Nothing to fan out and `start` is not a goal, so the reachable graph is exhausted at
-        // depth 0. That is genuinely "no such goal", not "not deep enough".
-        return make_error<Path>(MathError::undefined_value);
-    }
-
-    // Depth limits grow one at a time, and the FIRST limit at which any branch reports a goal
-    // gives the fewest-hops answer -- that is the whole reason iterative deepening exists, and
-    // stopping at the first success is what preserves it.
-    for (const std::int64_t limit : std::views::iota(std::int64_t{1}, max_depth + 1)) {
+    using Found = std::optional<Path>;
+    // One task for each edge out of start, which looks `depth` further edges ahead.
+    const auto fan_out = [&](const TaskRegistry& reg, const Payload& whole, std::int64_t depth) {
         TaskGraph graph;
-        for (const Edge& e : roots) {
+        return try_for_each(g.adjacency[static_cast<std::size_t>(start)], [&](const Edge& e) {
             Payload args;
             put_u64(args, dls_magic);
             put_i64(args, e.target);
-            put_i64(args, limit - 1);
+            put_i64(args, depth);
             put_u64(args, static_cast<std::uint64_t>(goals.size()));
             for (const std::int64_t gnode : goals) {
                 put_i64(args, gnode);
             }
-            auto id = graph.add_named_task(reg, OpId{dls_op_id},
-                                           std::vector<Payload>{*whole, std::move(args)});
-            if (!id) {
-                return make_error<Path>(id.error());
-            }
-        }
-        auto run = exec.run(graph);
-        if (!run) {
-            return make_error<Path>(run.error());
-        }
-
-        std::optional<Path> best;
+            return add_task(graph, reg, dls_op_id, {whole, std::move(args)});
+        }).transform([&] { return std::move(graph); });
+    };
+    // The best route with at most depth + 1 edges; empty when there may be one further down.
+    const auto at_depth = [&](const TaskRegistry& reg, const Payload& whole, std::int64_t depth) {
+        Found best;
         bool any_cut_off = false;
-        for (const Result<Payload>& outcome : run->outputs) {
-            if (!outcome) {
-                return make_error<Path>(outcome.error());
-            }
-            auto probe = decode_probe(*outcome);
-            if (!probe) {
-                return make_error<Path>(probe.error());
-            }
-            any_cut_off = any_cut_off || probe->cut_off;
-            if (!probe->found) {
-                continue;
+        const auto collect = [&](const ProbeResult& probe) {
+            any_cut_off = any_cut_off || probe.cut_off;
+            if (!probe.found) {
+                return;
             }
             Path candidate;
             candidate.push_back(start);
-            candidate.insert(candidate.end(), probe->path.begin(), probe->path.end());
+            candidate.insert(candidate.end(), probe.path.begin(), probe.path.end());
             // Shortest wins; equal-length ties break to the lexicographically smaller path, so
             // the answer does not depend on the order the branches finished in.
-            if (!best.has_value() || candidate.size() < best->size() ||
+            if (!best || candidate.size() < best->size() ||
                 (candidate.size() == best->size() && candidate < *best)) {
                 best = std::move(candidate);
             }
-        }
-        if (best.has_value()) {
-            return std::move(*best);
-        }
-        if (!any_cut_off) {
-            // Every branch ran to exhaustion inside this limit and found nothing, so no deeper
-            // limit can find anything either.
-            return make_error<Path>(MathError::undefined_value);
-        }
-    }
-    // The budget ran out with unexplored nodes still below the limit. Saying so is the honest
-    // answer; returning the best partial path found so far would be a wrong answer wearing the
-    // shape of a right one.
-    return make_error<Path>(MathError::not_converged);
+        };
+        return fan_out(reg, whole, depth)
+            .and_then([&](const TaskGraph& graph) {
+                return run_tasks(graph, exec, [&](const Payload& payload) { return decode_probe(payload).transform(collect); });
+            })
+            .and_then([&] {
+                // Without a cut every branch ran to exhaustion inside this limit and found nothing, so no
+                // deeper limit can find anything either.
+                return best || any_cut_off ? Result<Found>{std::move(best)} : make_error<Found>(MathError::undefined_value);
+            });
+    };
+    return admitted(g, shard_count > 0 && max_depth >= 0 && is_node(g, start) && !goals.empty() &&
+                           std::ranges::all_of(goals, [&](std::int64_t v) { return is_node(g, v); }))
+        .and_then([&]() -> Result<Path> {
+            if (std::ranges::contains(goals, start)) {
+                return Path{start};
+            }
+            if (g.adjacency[static_cast<std::size_t>(start)].empty()) {
+                // Nothing to fan out and `start` is not a goal, so the reachable graph is exhausted at
+                // depth 0. That is genuinely "no such goal", not "not deep enough".
+                return make_error<Path>(MathError::undefined_value);
+            }
+            // Depth limits grow one at a time, and the FIRST limit at which any branch reports a goal
+            // gives the fewest-hops answer -- that is the whole reason iterative deepening exists, and
+            // stopping at the first success is what preserves it.
+            return encode_slice(g, 0, g.adjacency.size())
+                .and_then([&](const Payload& whole) {
+                    return with_ops([&](const TaskRegistry& reg) {
+                        return try_find_first(std::views::iota(std::int64_t{0}, max_depth),
+                                              [&](std::int64_t depth) { return at_depth(reg, whole, depth); });
+                    });
+                })
+                .and_then([](Found found) {
+                    // The budget ran out with unexplored nodes still below the limit. Saying so is the honest
+                    // answer; returning the best partial path found so far would be a wrong answer wearing the
+                    // shape of a right one.
+                    return found ? Result<Path>{*std::move(found)} : make_error<Path>(MathError::not_converged);
+                });
+        });
 }
 
 auto distributed_weighted_a_star(const WireGraph& g, std::int64_t start, std::int64_t goal_node,
@@ -2132,55 +2042,47 @@ auto distributed_weighted_a_star(const WireGraph& g, std::int64_t start, std::in
     return path_from_rounds(g, start, goal_node, shard_count, exec, true, weight_num, weight_den);
 }
 
-auto distributed_floyd_warshall(const WireGraph& g, std::size_t shard_count, Executor& exec)
-    -> Result<std::vector<std::vector<std::optional<std::int64_t>>>> {
-    using Matrix = std::vector<std::vector<std::optional<std::int64_t>>>;
-    auto ok = validate(g);
-    if (!ok) {
-        return make_error<Matrix>(ok.error());
-    }
-    const std::size_t n = g.adjacency.size();
-    if (shard_count == 0) {
-        return make_error<Matrix>(MathError::domain_error);
-    }
-    if (n == 0) {
-        return Matrix{};
-    }
+namespace {
 
-    TaskRegistry reg;
-    auto reg_ok = register_ops(reg);
-    if (!reg_ok) {
-        return make_error<Matrix>(reg_ok.error());
+// Writes a block of rows that a worker returned into the n x n matrix dist.
+[[nodiscard]] auto store_rows(std::span<const std::byte> bytes, std::size_t n, std::vector<std::int64_t>& dist) -> Result<void> {
+    std::size_t off = 0;
+    const auto magic = take_u64(bytes, off);
+    const auto first64 = take_u64(bytes, off);
+    const auto rows64 = take_u64(bytes, off);
+    if (!magic.has_value() || *magic != fw_magic || !first64.has_value() ||
+        !rows64.has_value()) {
+        return make_error<void>(MathError::syntax_error);
     }
-
-    // Row-major, `fw_absent` for "no path known yet". A self-distance is 0 whether or not the
-    // graph has a self-loop, and parallel edges collapse to the cheapest, both of which are
-    // properties of shortest paths rather than of the adjacency list.
-    std::vector<std::int64_t> dist(n * n, fw_absent);
-    for (const std::size_t i : std::views::iota(std::size_t{0}, n)) {
-        dist[i * n + i] = 0;
+    const auto first = static_cast<std::size_t>(*first64);
+    const auto rows = static_cast<std::size_t>(*rows64);
+    if (first > n || rows > n - first) {
+        return make_error<void>(MathError::syntax_error);
     }
-    for (const std::size_t u : std::views::iota(std::size_t{0}, n)) {
-        for (const Edge& e : g.adjacency[u]) {
-            const auto v = static_cast<std::size_t>(e.target);
-            std::int64_t& cur = dist[u * n + v];
-            if (cur == fw_absent || e.cost < cur) {
-                cur = e.cost;
-            }
+    for (std::int64_t& slot : std::span{dist}.subspan(first * n, rows * n)) {
+        const auto v = take_i64(bytes, off);
+        if (!v.has_value()) {
+            return make_error<void>(MathError::syntax_error);
         }
+        slot = *v;
     }
+    return off == bytes.size() ? Result<void>{} : make_error<void>(MathError::syntax_error);
+}
 
+// The rounds of Floyd-Warshall over the n x n matrix dist, one pivot at a time.
+[[nodiscard]] auto shorten_by_pivots(const TaskRegistry& reg, std::size_t n, std::vector<std::int64_t>& dist, std::size_t shard_count,
+                                     Executor& exec) -> Result<void> {
     const std::vector<std::size_t> bounds = slice_bounds(n, shard_count);
-    for (const std::size_t k : std::views::iota(std::size_t{0}, n)) {
+    return try_for_each(std::views::iota(std::size_t{0}, n), [&](std::size_t k) {
+        const auto rows_of = [&](std::size_t first, std::size_t rows) { return std::span<const std::int64_t>{dist}.subspan(first * n, rows * n); };
         Payload pivot_row;
         put_u64(pivot_row, fw_magic);
         put_u64(pivot_row, static_cast<std::uint64_t>(n));
-        for (const std::size_t c : std::views::iota(std::size_t{0}, n)) {
-            put_i64(pivot_row, dist[k * n + c]);
+        for (const std::int64_t v : rows_of(k, 1)) {
+            put_i64(pivot_row, v);
         }
-
         TaskGraph graph;
-        for (const std::size_t s : std::views::iota(std::size_t{0}, shard_count)) {
+        return try_for_each(std::views::iota(std::size_t{0}, shard_count), [&](std::size_t s) {
             const std::size_t first = bounds[s];
             const std::size_t rows = bounds[s + 1] - first;
             Payload block;
@@ -2189,514 +2091,364 @@ auto distributed_floyd_warshall(const WireGraph& g, std::size_t shard_count, Exe
             put_u64(block, static_cast<std::uint64_t>(first));
             put_u64(block, static_cast<std::uint64_t>(rows));
             put_i64(block, static_cast<std::int64_t>(k));
-            for (const std::size_t r : std::views::iota(std::size_t{0}, rows)) {
-                for (const std::size_t c : std::views::iota(std::size_t{0}, n)) {
-                    put_i64(block, dist[(first + r) * n + c]);
+            for (const std::int64_t v : rows_of(first, rows)) {
+                put_i64(block, v);
+            }
+            return add_task(graph, reg, fw_op_id, {std::move(block), pivot_row});
+        }).and_then([&] { return run_tasks(graph, exec, [&](const Payload& payload) { return store_rows(payload, n, dist); }); });
+    });
+}
+
+}  // namespace
+
+auto distributed_floyd_warshall(const WireGraph& g, std::size_t shard_count, Executor& exec)
+    -> Result<std::vector<std::vector<std::optional<std::int64_t>>>> {
+    using Matrix = std::vector<std::vector<std::optional<std::int64_t>>>;
+    const std::size_t n = g.adjacency.size();
+    return admitted(g, shard_count > 0).and_then([&]() -> Result<Matrix> {
+        if (n == 0) {
+            return Matrix{};
+        }
+        // Row-major, `fw_absent` for "no path known yet". A self-distance is 0 whether or not the
+        // graph has a self-loop, and parallel edges collapse to the cheapest, both of which are
+        // properties of shortest paths rather than of the adjacency list.
+        std::vector<std::int64_t> dist(n * n, fw_absent);
+        for (const std::size_t u : std::views::iota(std::size_t{0}, n)) {
+            const auto row = std::span{dist}.subspan(u * n, n);
+            row[u] = 0;
+            for (const Edge& e : g.adjacency[u]) {
+                std::int64_t& cur = row[static_cast<std::size_t>(e.target)];
+                if (cur == fw_absent || e.cost < cur) {
+                    cur = e.cost;
                 }
             }
-            auto id = graph.add_named_task(reg, OpId{fw_op_id},
-                                           std::vector<Payload>{std::move(block), pivot_row});
-            if (!id) {
-                return make_error<Matrix>(id.error());
-            }
         }
-
-        auto run = exec.run(graph);
-        if (!run) {
-            return make_error<Matrix>(run.error());
-        }
-        for (const Result<Payload>& outcome : run->outputs) {
-            if (!outcome) {
-                return make_error<Matrix>(outcome.error());
+        return with_ops([&](const TaskRegistry& reg) { return shorten_by_pivots(reg, n, dist, shard_count, exec); }).transform([&] {
+            Matrix out(n, std::vector<std::optional<std::int64_t>>(n, std::nullopt));
+            for (const std::size_t i : std::views::iota(std::size_t{0}, n)) {
+                const auto row = std::span{dist}.subspan(i * n, n);
+                std::ranges::transform(row, out[i].begin(), [](std::int64_t v) { return v == fw_absent ? std::nullopt : std::optional{v}; });
             }
-            std::size_t off = 0;
-            const auto magic = take_u64(*outcome, off);
-            const auto first64 = take_u64(*outcome, off);
-            const auto rows64 = take_u64(*outcome, off);
-            if (!magic.has_value() || *magic != fw_magic || !first64.has_value() ||
-                !rows64.has_value()) {
-                return make_error<Matrix>(MathError::syntax_error);
-            }
-            const auto first = static_cast<std::size_t>(*first64);
-            const auto rows = static_cast<std::size_t>(*rows64);
-            if (first > n || rows > n - first) {
-                return make_error<Matrix>(MathError::syntax_error);
-            }
-            for (const std::size_t r : std::views::iota(std::size_t{0}, rows)) {
-                for (const std::size_t c : std::views::iota(std::size_t{0}, n)) {
-                    const auto v = take_i64(*outcome, off);
-                    if (!v.has_value()) {
-                        return make_error<Matrix>(MathError::syntax_error);
-                    }
-                    dist[(first + r) * n + c] = *v;
-                }
-            }
-            if (off != outcome->size()) {
-                return make_error<Matrix>(MathError::syntax_error);
-            }
-        }
-    }
-
-    Matrix out(n, std::vector<std::optional<std::int64_t>>(n, std::nullopt));
-    for (const std::size_t i : std::views::iota(std::size_t{0}, n)) {
-        for (const std::size_t j : std::views::iota(std::size_t{0}, n)) {
-            const std::int64_t v = dist[i * n + j];
-            if (v != fw_absent) {
-                out[i][j] = v;
-            }
-        }
-    }
-    return out;
+            return out;
+        });
+    });
 }
 
 auto distributed_connected_components(const WireGraph& g, std::size_t shard_count, Executor& exec)
     -> Result<std::vector<std::int64_t>> {
     using Labels = std::vector<std::int64_t>;
-    auto ok = validate(g);
-    if (!ok) {
-        return make_error<Labels>(ok.error());
-    }
     const std::size_t n = g.adjacency.size();
-    if (shard_count == 0) {
-        return make_error<Labels>(MathError::domain_error);
-    }
-    if (n == 0) {
-        return Labels{};
-    }
-    TaskRegistry reg;
-    auto reg_ok = register_ops(reg);
-    if (!reg_ok) {
-        return make_error<Labels>(reg_ok.error());
-    }
-
-    // Zero-weighted, so a proposal carries the propagating LABEL rather than a distance: under
-    // min_plus with cost 0, relaxing u across an edge proposes exactly label(u).
-    WireGraph zero = undirected_view(g, false);
-    for (std::vector<Edge>& row : zero.adjacency) {
-        for (Edge& e : row) {
-            e.cost = 0;
+    return admitted(g, shard_count > 0).and_then([&]() -> Result<Labels> {
+        if (n == 0) {
+            return Labels{};
         }
-    }
+        // Zero-weighted, so a proposal carries the propagating LABEL rather than a distance: under
+        // min_plus with cost 0, relaxing u across an edge proposes exactly label(u).
+        WireGraph zero = undirected_view(g, false);
+        for (std::vector<Edge>& row : zero.adjacency) {
+            for (Edge& e : row) {
+                e.cost = 0;
+            }
+        }
 
-    std::vector<std::optional<std::int64_t>> initial(n);
-    std::vector<FrontierEntry> frontier;
-    frontier.reserve(n);
-    for (const std::size_t u : std::views::iota(std::size_t{0}, n)) {
-        const auto id = static_cast<std::int64_t>(u);
-        initial[u] = id;
-        frontier.push_back(FrontierEntry{.node = id, .distance = id});
-    }
-
-    auto rounds = run_rounds_seeded(reg, zero, std::move(initial), std::move(frontier),
-                                    std::nullopt, 1, 1, Semiring::min_plus, shard_count, exec);
-    if (!rounds) {
-        return make_error<Labels>(rounds.error());
-    }
-    Labels labels(n, 0);
-    for (const std::size_t u : std::views::iota(std::size_t{0}, n)) {
-        const auto& du = rounds->dist[u];
-        if (!du.has_value()) {
+        std::vector<std::optional<std::int64_t>> initial(n);
+        std::vector<FrontierEntry> frontier;
+        frontier.reserve(n);
+        for (const std::size_t u : std::views::iota(std::size_t{0}, n)) {
+            const auto id = static_cast<std::int64_t>(u);
+            initial[u] = id;
+            frontier.push_back(FrontierEntry{.node = id, .distance = id});
+        }
+        return with_ops([&](const TaskRegistry& reg) {
+            return run_rounds_seeded(reg, zero, std::move(initial), std::move(frontier),
+                                     std::nullopt, 1, 1, Semiring::min_plus, shard_count, exec);
+        }).and_then([](const RoundOutcome& rounds) {
             // Every node was seeded, so an absent label means the loop lost one.
-            return make_error<Labels>(MathError::not_converged);
-        }
-        labels[u] = *du;
-    }
-    return labels;
+            return try_transform(rounds.dist, [](const std::optional<std::int64_t>& label) {
+                return label ? Result<std::int64_t>{*label} : make_error<std::int64_t>(MathError::not_converged);
+            });
+        });
+    });
 }
 
 auto distributed_strongly_connected_components(const WireGraph& g, std::size_t shard_count,
                                                Executor& exec) -> Result<std::vector<std::int64_t>> {
-    using Labels = std::vector<std::int64_t>;
-    auto reach = distributed_floyd_warshall(g, shard_count, exec);
-    if (!reach) {
-        return make_error<Labels>(reach.error());
-    }
-    const std::size_t n = reach->size();
-    Labels labels(n, 0);
-    for (const std::size_t u : std::views::iota(std::size_t{0}, n)) {
-        std::int64_t smallest = static_cast<std::int64_t>(u);
-        for (const std::size_t v : std::views::iota(std::size_t{0}, u)) {
-            // Mutual reachability, which is the definition of the relation -- one direction alone
-            // says only that v is downstream of u.
-            if ((*reach)[u][v].has_value() && (*reach)[v][u].has_value()) {
-                smallest = static_cast<std::int64_t>(v);
-                break;  // v ascends, so the first match is the smallest
+    return distributed_floyd_warshall(g, shard_count, exec).transform([](const auto& reach) {
+        const std::size_t n = reach.size();
+        std::vector<std::int64_t> labels(n, 0);
+        for (const std::size_t u : std::views::iota(std::size_t{0}, n)) {
+            std::int64_t smallest = static_cast<std::int64_t>(u);
+            for (const std::size_t v : std::views::iota(std::size_t{0}, u)) {
+                // Mutual reachability, which is the definition of the relation -- one direction alone
+                // says only that v is downstream of u.
+                if (reach[u][v].has_value() && reach[v][u].has_value()) {
+                    smallest = static_cast<std::int64_t>(v);
+                    break;  // v ascends, so the first match is the smallest
+                }
             }
+            labels[u] = smallest;
         }
-        labels[u] = smallest;
-    }
-    return labels;
+        return labels;
+    });
 }
 
 auto distributed_topological_order(const WireGraph& g, std::size_t shard_count, Executor& exec)
     -> Result<std::vector<std::int64_t>> {
     using Order = std::vector<std::int64_t>;
-    auto ok = validate(g);
-    if (!ok) {
-        return make_error<Order>(ok.error());
-    }
     const std::size_t n = g.adjacency.size();
-    if (shard_count == 0) {
-        return make_error<Order>(MathError::domain_error);
-    }
-    if (n == 0) {
-        return Order{};
-    }
-    TaskRegistry reg;
-    auto reg_ok = register_ops(reg);
-    if (!reg_ok) {
-        return make_error<Order>(reg_ok.error());
-    }
-
-    // In-degree counts every edge, parallel ones included: two edges u -> v are two dependencies,
-    // and the rounds below emit one proposal per edge, so both sides must count the same way.
-    std::vector<std::int64_t> indegree(n, 0);
-    for (const std::vector<Edge>& row : g.adjacency) {
-        for (const Edge& e : row) {
-            ++indegree[static_cast<std::size_t>(e.target)];
+    return admitted(g, shard_count > 0).and_then([&]() -> Result<Order> {
+        if (n == 0) {
+            return Order{};
         }
-    }
-
-    Order order;
-    order.reserve(n);
-    std::vector<FrontierEntry> level;
-    for (const std::size_t u : std::views::iota(std::size_t{0}, n)) {
-        if (indegree[u] == 0) {
-            level.push_back(FrontierEntry{.node = static_cast<std::int64_t>(u), .distance = 0});
-        }
-    }
-
-    for ([[maybe_unused]] const std::size_t round : std::views::iota(std::size_t{0}, n + 1)) {
-        if (level.empty()) {
-            break;
-        }
-        for (const FrontierEntry& fe : level) {
-            order.push_back(fe.node);
-        }
-        auto proposals = run_one_round(reg, g, level, shard_count, exec);
-        if (!proposals) {
-            return make_error<Order>(proposals.error());
-        }
-        for (const Proposal& p : *proposals) {
-            if (p.target < 0 || static_cast<std::size_t>(p.target) >= n) {
-                return make_error<Order>(MathError::domain_error);
-            }
-            --indegree[static_cast<std::size_t>(p.target)];
-        }
-        std::vector<FrontierEntry> next;
-        for (const Proposal& p : *proposals) {
-            const auto t = static_cast<std::size_t>(p.target);
-            if (indegree[t] == 0) {
-                // Guard against emitting a node twice when several edges into it drop to zero in
-                // the same round: only the transition to zero enqueues, so mark it as taken.
-                indegree[t] = -1;
-                next.push_back(FrontierEntry{.node = p.target, .distance = 0});
+        // In-degree counts every edge, parallel ones included: two edges u -> v are two dependencies,
+        // and the rounds below emit one proposal per edge, so both sides must count the same way.
+        std::vector<std::int64_t> indegree(n, 0);
+        for (const std::vector<Edge>& row : g.adjacency) {
+            for (const Edge& e : row) {
+                ++indegree[static_cast<std::size_t>(e.target)];
             }
         }
-        std::ranges::sort(next, {}, &FrontierEntry::node);
-        level = std::move(next);
-    }
 
-    if (order.size() != n) {
-        // Nodes remain with a non-zero in-degree, which happens exactly when they lie on a cycle.
-        return make_error<Order>(MathError::undefined_value);
-    }
-    return order;
+        Order order;
+        order.reserve(n);
+        std::vector<FrontierEntry> level;
+        for (const std::size_t u : std::views::iota(std::size_t{0}, n)) {
+            if (indegree[u] == 0) {
+                level.push_back(FrontierEntry{.node = static_cast<std::int64_t>(u), .distance = 0});
+                order.push_back(static_cast<std::int64_t>(u));
+            }
+        }
+        const auto next_level = [&](const std::vector<Proposal>& proposals) {
+            for (const Proposal& p : proposals) {
+                --indegree[static_cast<std::size_t>(p.target)];
+            }
+            std::vector<FrontierEntry> next;
+            for (const Proposal& p : proposals) {
+                const auto t = static_cast<std::size_t>(p.target);
+                if (indegree[t] == 0) {
+                    // Guard against emitting a node twice when several edges into it drop to zero in
+                    // the same round: only the transition to zero enqueues, so mark it as taken.
+                    indegree[t] = -1;
+                    next.push_back(FrontierEntry{.node = p.target, .distance = 0});
+                }
+            }
+            std::ranges::sort(next, {}, &FrontierEntry::node);
+            for (const FrontierEntry& fe : next) {
+                order.push_back(fe.node);
+            }
+            return next;
+        };
+        return with_ops([&](const TaskRegistry& reg) { return peel(reg, g, std::move(level), shard_count, exec, next_level); })
+            .and_then([&] {
+                // Nodes that remain with a non-zero in-degree lie on a cycle or behind one.
+                return order.size() == n ? Result<Order>{std::move(order)} : make_error<Order>(MathError::undefined_value);
+            });
+    });
 }
 
 auto distributed_k_core(const WireGraph& g, std::int64_t k, std::size_t shard_count, Executor& exec)
     -> Result<std::vector<std::int64_t>> {
     using Nodes = std::vector<std::int64_t>;
-    auto ok = validate(g);
-    if (!ok) {
-        return make_error<Nodes>(ok.error());
-    }
     const std::size_t n = g.adjacency.size();
-    if (shard_count == 0 || k < 0) {
-        return make_error<Nodes>(MathError::domain_error);
-    }
-    if (n == 0) {
-        return Nodes{};
-    }
-    TaskRegistry reg;
-    auto reg_ok = register_ops(reg);
-    if (!reg_ok) {
-        return make_error<Nodes>(reg_ok.error());
-    }
-
-    // The simple undirected view: parallel edges once, self-loops not at all, which is what makes
-    // "degree at least k" mean what a reader expects.
-    WireGraph view = undirected_view(g, true);
-    for (const std::size_t u : std::views::iota(std::size_t{0}, n)) {
-        std::erase_if(view.adjacency[u],
-                      [u](const Edge& e) { return e.target == static_cast<std::int64_t>(u); });
-    }
-
-    std::vector<std::int64_t> degree(n, 0);
-    for (const std::size_t u : std::views::iota(std::size_t{0}, n)) {
-        degree[u] = static_cast<std::int64_t>(view.adjacency[u].size());
-    }
-    std::vector<bool> removed(n, false);
-
-    std::vector<FrontierEntry> wave;
-    for (const std::size_t u : std::views::iota(std::size_t{0}, n)) {
-        if (degree[u] < k) {
-            removed[u] = true;
-            wave.push_back(FrontierEntry{.node = static_cast<std::int64_t>(u), .distance = 0});
+    return admitted(g, shard_count > 0 && k >= 0).and_then([&]() -> Result<Nodes> {
+        if (n == 0) {
+            return Nodes{};
         }
-    }
-
-    for ([[maybe_unused]] const std::size_t round : std::views::iota(std::size_t{0}, n + 1)) {
-        if (wave.empty()) {
-            break;
-        }
-        auto proposals = run_one_round(reg, view, wave, shard_count, exec);
-        if (!proposals) {
-            return make_error<Nodes>(proposals.error());
-        }
-        std::vector<FrontierEntry> next;
-        for (const Proposal& p : *proposals) {
-            if (p.target < 0 || static_cast<std::size_t>(p.target) >= n) {
-                return make_error<Nodes>(MathError::domain_error);
-            }
-            const auto t = static_cast<std::size_t>(p.target);
-            if (removed[t]) {
-                continue;  // already gone; its own edges were accounted for when it went
-            }
-            --degree[t];
-            if (degree[t] < k) {
-                removed[t] = true;
-                next.push_back(FrontierEntry{.node = p.target, .distance = 0});
+        // Without parallel edges and self-loops, which is what makes "degree at least k" mean what a
+        // reader expects.
+        const WireGraph view = simple_view(g);
+        std::vector<std::int64_t> degree(n, 0);
+        std::vector<bool> removed(n, false);
+        std::vector<FrontierEntry> wave;
+        for (const std::size_t u : std::views::iota(std::size_t{0}, n)) {
+            degree[u] = static_cast<std::int64_t>(view.adjacency[u].size());
+            if (degree[u] < k) {
+                removed[u] = true;
+                wave.push_back(FrontierEntry{.node = static_cast<std::int64_t>(u), .distance = 0});
             }
         }
-        std::ranges::sort(next, {}, &FrontierEntry::node);
-        wave = std::move(next);
-    }
-
-    Nodes core;
-    for (const std::size_t u : std::views::iota(std::size_t{0}, n)) {
-        if (!removed[u]) {
-            core.push_back(static_cast<std::int64_t>(u));
-        }
-    }
-    return core;
+        const auto next_wave = [&](const std::vector<Proposal>& proposals) {
+            std::vector<FrontierEntry> next;
+            for (const Proposal& p : proposals) {
+                const auto t = static_cast<std::size_t>(p.target);
+                if (removed[t]) {
+                    continue;  // already gone; its own edges were accounted for when it went
+                }
+                --degree[t];
+                if (degree[t] < k) {
+                    removed[t] = true;
+                    next.push_back(FrontierEntry{.node = p.target, .distance = 0});
+                }
+            }
+            std::ranges::sort(next, {}, &FrontierEntry::node);
+            return next;
+        };
+        return with_ops([&](const TaskRegistry& reg) { return peel(reg, view, std::move(wave), shard_count, exec, next_wave); })
+            .transform([&] {
+                Nodes core;
+                for (const std::size_t u : std::views::iota(std::size_t{0}, n)) {
+                    if (!removed[u]) {
+                        core.push_back(static_cast<std::int64_t>(u));
+                    }
+                }
+                return core;
+            });
+    });
 }
+
+namespace {
+
+// Writes the counts that a worker returned for a range of nodes into counts.
+[[nodiscard]] auto store_counts(std::span<const std::byte> bytes, std::vector<std::int64_t>& counts) -> Result<void> {
+    std::size_t off = 0;
+    const auto magic = take_u64(bytes, off);
+    const auto first64 = take_u64(bytes, off);
+    const auto len = take_u64(bytes, off);
+    if (!magic.has_value() || *magic != tri_magic || !first64.has_value() || !len.has_value()) {
+        return make_error<void>(MathError::syntax_error);
+    }
+    const auto first = static_cast<std::size_t>(*first64);
+    const auto count = static_cast<std::size_t>(*len);
+    if (first > counts.size() || count > counts.size() - first) {
+        return make_error<void>(MathError::syntax_error);
+    }
+    for (std::int64_t& slot : std::span{counts}.subspan(first, count)) {
+        const auto v = take_i64(bytes, off);
+        if (!v.has_value()) {
+            return make_error<void>(MathError::syntax_error);
+        }
+        slot = *v;
+    }
+    return off == bytes.size() ? Result<void>{} : make_error<void>(MathError::syntax_error);
+}
+
+}  // namespace
 
 auto distributed_triangle_counts(const WireGraph& g, std::size_t shard_count, Executor& exec)
     -> Result<std::vector<std::int64_t>> {
     using Counts = std::vector<std::int64_t>;
-    auto ok = validate(g);
-    if (!ok) {
-        return make_error<Counts>(ok.error());
-    }
     const std::size_t n = g.adjacency.size();
-    if (shard_count == 0) {
-        return make_error<Counts>(MathError::domain_error);
-    }
-    if (n == 0) {
-        return Counts{};
-    }
-    TaskRegistry reg;
-    auto reg_ok = register_ops(reg);
-    if (!reg_ok) {
-        return make_error<Counts>(reg_ok.error());
-    }
-
-    WireGraph view = undirected_view(g, true);
-    for (const std::size_t u : std::views::iota(std::size_t{0}, n)) {
-        std::erase_if(view.adjacency[u],
-                      [u](const Edge& e) { return e.target == static_cast<std::int64_t>(u); });
-    }
-    auto whole = encode_slice(view, 0, n);
-    if (!whole) {
-        return make_error<Counts>(whole.error());
-    }
-
-    const std::vector<std::size_t> bounds = slice_bounds(n, shard_count);
-    TaskGraph graph;
-    for (const std::size_t s : std::views::iota(std::size_t{0}, shard_count)) {
-        Payload range;
-        put_u64(range, tri_magic);
-        put_u64(range, static_cast<std::uint64_t>(bounds[s]));
-        put_u64(range, static_cast<std::uint64_t>(bounds[s + 1] - bounds[s]));
-        auto id = graph.add_named_task(reg, OpId{tri_op_id},
-                                       std::vector<Payload>{*whole, std::move(range)});
-        if (!id) {
-            return make_error<Counts>(id.error());
+    // One task for each range of nodes, all with the whole graph.
+    const auto fan_out = [&](const TaskRegistry& reg, const Payload& whole) {
+        const std::vector<std::size_t> bounds = slice_bounds(n, shard_count);
+        TaskGraph graph;
+        return try_for_each(bounds | std::views::adjacent<2>, [&](const auto& range) {
+            const auto& [first, last] = range;
+            Payload args;
+            put_u64(args, tri_magic);
+            put_u64(args, static_cast<std::uint64_t>(first));
+            put_u64(args, static_cast<std::uint64_t>(last - first));
+            return add_task(graph, reg, tri_op_id, {whole, std::move(args)});
+        }).transform([&] { return std::move(graph); });
+    };
+    return admitted(g, shard_count > 0).and_then([&]() -> Result<Counts> {
+        if (n == 0) {
+            return Counts{};
         }
-    }
-    auto run = exec.run(graph);
-    if (!run) {
-        return make_error<Counts>(run.error());
-    }
-
-    Counts counts(n, 0);
-    for (const Result<Payload>& outcome : run->outputs) {
-        if (!outcome) {
-            return make_error<Counts>(outcome.error());
-        }
-        std::size_t off = 0;
-        const auto magic = take_u64(*outcome, off);
-        const auto first64 = take_u64(*outcome, off);
-        const auto len = take_u64(*outcome, off);
-        if (!magic.has_value() || *magic != tri_magic || !first64.has_value() || !len.has_value()) {
-            return make_error<Counts>(MathError::syntax_error);
-        }
-        const auto first = static_cast<std::size_t>(*first64);
-        const auto count = static_cast<std::size_t>(*len);
-        if (first > n || count > n - first) {
-            return make_error<Counts>(MathError::syntax_error);
-        }
-        for (const std::size_t i : std::views::iota(std::size_t{0}, count)) {
-            const auto v = take_i64(*outcome, off);
-            if (!v.has_value()) {
-                return make_error<Counts>(MathError::syntax_error);
-            }
-            counts[first + i] = *v;
-        }
-        if (off != outcome->size()) {
-            return make_error<Counts>(MathError::syntax_error);
-        }
-    }
-    return counts;
+        Counts counts(n, 0);
+        return encode_slice(simple_view(g), 0, n)
+            .and_then([&](const Payload& whole) { return with_ops([&](const TaskRegistry& reg) { return fan_out(reg, whole); }); })
+            .and_then([&](const TaskGraph& graph) {
+                return run_tasks(graph, exec, [&](const Payload& payload) { return store_counts(payload, counts); });
+            })
+            .transform([&] { return std::move(counts); });
+    });
 }
 
 auto distributed_widest_path(const WireGraph& g, std::int64_t start, std::int64_t goal_node,
                              std::size_t shard_count, Executor& exec)
     -> Result<std::pair<std::vector<std::int64_t>, std::int64_t>> {
-    using PathCost = std::pair<std::vector<std::int64_t>, std::int64_t>;
-    auto ok = validate(g);
-    if (!ok) {
-        return make_error<PathCost>(ok.error());
-    }
-    const std::size_t n = g.adjacency.size();
-    if (shard_count == 0 || start < 0 || static_cast<std::size_t>(start) >= n || goal_node < 0 ||
-        static_cast<std::size_t>(goal_node) >= n) {
-        return make_error<PathCost>(MathError::domain_error);
-    }
-    if (start == goal_node) {
-        // An empty route has no narrow edge to limit it.
-        return PathCost{std::vector<std::int64_t>{start}, std::numeric_limits<std::int64_t>::max()};
-    }
-    TaskRegistry reg;
-    auto reg_ok = register_ops(reg);
-    if (!reg_ok) {
-        return make_error<PathCost>(reg_ok.error());
-    }
-
-    std::vector<std::optional<std::int64_t>> initial(n, std::nullopt);
-    initial[static_cast<std::size_t>(start)] = std::numeric_limits<std::int64_t>::max();
-    std::vector<FrontierEntry> frontier{FrontierEntry{
-        .node = start, .distance = std::numeric_limits<std::int64_t>::max()}};
-
-    auto rounds = run_rounds_seeded(reg, g, std::move(initial), std::move(frontier), std::nullopt,
-                                    1, 1, Semiring::max_min, shard_count, exec);
-    if (!rounds) {
-        return make_error<PathCost>(rounds.error());
-    }
-    const std::optional<std::int64_t>& width = rounds->dist[static_cast<std::size_t>(goal_node)];
-    if (!width.has_value()) {
-        return make_error<PathCost>(MathError::undefined_value);
-    }
-    auto path = rebuild_path(rounds->parent, start, goal_node);
-    if (!path) {
-        return make_error<PathCost>(path.error());
-    }
-    return PathCost{std::move(*path), *width};
+    constexpr std::int64_t unlimited = std::numeric_limits<std::int64_t>::max();
+    return admitted(g, shard_count > 0 && is_node(g, start) && is_node(g, goal_node)).and_then([&]() -> Result<PathCost> {
+        if (start == goal_node) {
+            // An empty route has no narrow edge to limit it.
+            return PathCost{std::vector<std::int64_t>{start}, unlimited};
+        }
+        std::vector<std::optional<std::int64_t>> initial(g.adjacency.size(), std::nullopt);
+        initial[static_cast<std::size_t>(start)] = unlimited;
+        std::vector<FrontierEntry> frontier{FrontierEntry{.node = start, .distance = unlimited}};
+        return with_ops([&](const TaskRegistry& reg) {
+            return run_rounds_seeded(reg, g, std::move(initial), std::move(frontier), std::nullopt,
+                                     1, 1, Semiring::max_min, shard_count, exec);
+        }).and_then([&](const RoundOutcome& rounds) { return route_in(rounds, start, goal_node); });
+    });
 }
 
-auto distributed_minimum_spanning_forest(const WireGraph& g, std::size_t shard_count,
-                                         Executor& exec)
-    -> Result<std::pair<std::vector<MstEdge>, std::int64_t>> {
-    using Forest = std::pair<std::vector<MstEdge>, std::int64_t>;
-    auto ok = validate(g);
-    if (!ok) {
-        return make_error<Forest>(ok.error());
-    }
-    const std::size_t n = g.adjacency.size();
-    if (shard_count == 0) {
-        return make_error<Forest>(MathError::domain_error);
-    }
-    if (n == 0) {
-        return Forest{std::vector<MstEdge>{}, 0};
-    }
-    TaskRegistry reg;
-    auto reg_ok = register_ops(reg);
-    if (!reg_ok) {
-        return make_error<Forest>(reg_ok.error());
+namespace {
+
+// Boruvka's rounds: the components as a union-find on the coordinator. The shards only ever READ
+// the labels, so the merge stays in one place and cannot race.
+class ForestBuilder {
+public:
+    ForestBuilder(const WireGraph& view, std::size_t shard_count, Executor& exec)
+        : view_(view), exec_(exec), bounds_(slice_bounds(view.adjacency.size(), shard_count)), parent_(view.adjacency.size()) {
+        std::iota(parent_.begin(), parent_.end(), std::int64_t{0});
     }
 
-    const WireGraph view = undirected_view(g, false);
+    // Components at least halve each round, so log2(n) + 1 rounds suffice; the limit keeps a
+    // broken invariant from spinning.
+    [[nodiscard]] auto run(const TaskRegistry& reg) -> Result<void> {
+        return try_find_first(std::views::iota(std::size_t{0}, parent_.size() + 1), [&](std::size_t) {
+            return cheapest_edges_out(reg).and_then([&](const Edges& best) { return merge(best); }).transform([](bool merged) {
+                return merged ? std::nullopt : std::optional{true};
+            });
+        }).transform([](const auto&) {});
+    }
 
-    // Union-find over components, coordinator-side. The shards only ever READ the labels, so the
-    // merge stays in one place and cannot race.
-    std::vector<std::int64_t> parent(n);
-    std::iota(parent.begin(), parent.end(), std::int64_t{0});
-    const auto find = [&parent](std::int64_t x) -> std::int64_t {
-        while (parent[static_cast<std::size_t>(x)] != x) {
-            parent[static_cast<std::size_t>(x)] =
-                parent[static_cast<std::size_t>(parent[static_cast<std::size_t>(x)])];
-            x = parent[static_cast<std::size_t>(x)];
+    [[nodiscard]] auto forest() -> std::pair<std::vector<MstEdge>, std::int64_t> {
+        std::ranges::sort(chosen_, [](const MstEdge& a, const MstEdge& b) {
+            return std::tie(a.u, a.v) < std::tie(b.u, b.v);
+        });
+        return {std::move(chosen_), total_};
+    }
+
+private:
+    using Edges = std::map<std::int64_t, Candidate>;  // by component
+
+    [[nodiscard]] auto find(std::int64_t x) -> std::int64_t {
+        const auto up = [this](std::int64_t v) -> std::int64_t& { return parent_[static_cast<std::size_t>(v)]; };
+        while (up(x) != x) {
+            up(x) = up(up(x));
+            x = up(x);
         }
         return x;
-    };
+    }
 
-    std::vector<MstEdge> chosen;
-    std::int64_t total = 0;
-
-    // Components at least halve each round, so log2(n) + 1 rounds suffice; the extra guard turns a
-    // broken invariant into an error instead of a spin.
-    for ([[maybe_unused]] const std::size_t round : std::views::iota(std::size_t{0}, n + 1)) {
-        std::vector<std::int64_t> labels(n, 0);
-        for (const std::size_t u : std::views::iota(std::size_t{0}, n)) {
-            labels[u] = find(static_cast<std::int64_t>(u));
+    [[nodiscard]] auto label_payload() -> Payload {
+        Payload out;
+        put_u64(out, mst_magic);
+        put_u64(out, static_cast<std::uint64_t>(parent_.size()));
+        for (const std::size_t u : std::views::iota(std::size_t{0}, parent_.size())) {
+            put_i64(out, find(static_cast<std::int64_t>(u)));
         }
+        return out;
+    }
 
-        Payload label_payload;
-        put_u64(label_payload, mst_magic);
-        put_u64(label_payload, static_cast<std::uint64_t>(n));
-        for (const std::int64_t l : labels) {
-            put_i64(label_payload, l);
-        }
-
-        const std::vector<std::size_t> bounds = slice_bounds(n, shard_count);
+    // The cheapest edge that leaves each component; none for a complete forest.
+    [[nodiscard]] auto cheapest_edges_out(const TaskRegistry& reg) -> Result<Edges> {
+        const Payload labels = label_payload();
         TaskGraph graph;
-        for (const std::size_t s : std::views::iota(std::size_t{0}, shard_count)) {
-            auto slice = encode_slice(view, bounds[s], bounds[s + 1] - bounds[s]);
-            if (!slice) {
-                return make_error<Forest>(slice.error());
-            }
-            auto id = graph.add_named_task(
-                reg, OpId{mst_op_id}, std::vector<Payload>{std::move(*slice), label_payload});
-            if (!id) {
-                return make_error<Forest>(id.error());
-            }
-        }
-        auto run = exec.run(graph);
-        if (!run) {
-            return make_error<Forest>(run.error());
-        }
-
-        std::map<std::int64_t, Candidate> best;
-        for (const Result<Payload>& outcome : run->outputs) {
-            if (!outcome) {
-                return make_error<Forest>(outcome.error());
-            }
-            auto cands = decode_candidates(*outcome);
-            if (!cands) {
-                return make_error<Forest>(cands.error());
-            }
-            for (const Candidate& c : *cands) {
+        Edges best;
+        const auto keep_cheapest = [&](const std::vector<Candidate>& candidates) {
+            for (const Candidate& c : candidates) {
                 const auto it = best.find(c.component);
                 if (it == best.end() || c.better_than(it->second)) {
                     best[c.component] = c;
                 }
             }
-        }
-        if (best.empty()) {
-            break;  // no component has an outgoing edge: the forest is complete
-        }
+        };
+        return try_for_each(bounds_ | std::views::adjacent<2>, [&](const auto& range) {
+            const auto& [first, last] = range;
+            return encode_slice(view_, first, last - first).and_then([&](Payload slice) {
+                return add_task(graph, reg, mst_op_id, {std::move(slice), labels});
+            });
+        }).and_then([&] {
+            return run_tasks(graph, exec_, [&](const Payload& payload) { return decode_candidates(payload).transform(keep_cheapest); });
+        }).transform([&] { return std::move(best); });
+    }
 
+    // Takes the edges into the forest: whether any joined two components.
+    [[nodiscard]] auto merge(const Edges& best) -> Result<bool> {
         bool merged_any = false;
         for (const auto& [comp, cand] : best) {
             const std::int64_t ru = find(cand.u);
@@ -2704,25 +2456,39 @@ auto distributed_minimum_spanning_forest(const WireGraph& g, std::size_t shard_c
             if (ru == rv) {
                 continue;  // the other end of this edge already merged us this round
             }
-            parent[static_cast<std::size_t>(ru)] = rv;
-            std::int64_t next_total = 0;
-            if (add_overflows(total, cand.weight, next_total)) {
-                return make_error<Forest>(MathError::overflow);
+            parent_[static_cast<std::size_t>(ru)] = rv;
+            if (add_overflows(total_, cand.weight, total_)) {
+                return make_error<bool>(MathError::overflow);
             }
-            total = next_total;
-            chosen.push_back(MstEdge{.u = std::min(cand.u, cand.v),
-                                     .v = std::max(cand.u, cand.v),
-                                     .weight = cand.weight});
+            chosen_.push_back(MstEdge{.u = std::min(cand.u, cand.v),
+                                      .v = std::max(cand.u, cand.v),
+                                      .weight = cand.weight});
             merged_any = true;
         }
-        if (!merged_any) {
-            break;
-        }
+        return merged_any;
     }
 
-    std::ranges::sort(chosen, [](const MstEdge& a, const MstEdge& b) {
-        return std::tie(a.u, a.v) < std::tie(b.u, b.v);
+    const WireGraph& view_;
+    Executor& exec_;
+    std::vector<std::size_t> bounds_;
+    std::vector<std::int64_t> parent_;
+    std::vector<MstEdge> chosen_;
+    std::int64_t total_{0};
+};
+
+}  // namespace
+
+auto distributed_minimum_spanning_forest(const WireGraph& g, std::size_t shard_count,
+                                         Executor& exec)
+    -> Result<std::pair<std::vector<MstEdge>, std::int64_t>> {
+    using Forest = std::pair<std::vector<MstEdge>, std::int64_t>;
+    return admitted(g, shard_count > 0).and_then([&]() -> Result<Forest> {
+        if (g.adjacency.empty()) {
+            return Forest{};
+        }
+        const WireGraph view = undirected_view(g, false);
+        ForestBuilder builder(view, shard_count, exec);
+        return with_ops([&](const TaskRegistry& reg) { return builder.run(reg); }).transform([&] { return builder.forest(); });
     });
-    return Forest{std::move(chosen), total};
 }
 }  // namespace nimblecas::search_dist

@@ -307,6 +307,9 @@ auto main() -> int {
                   const auto ctrl = rats({0, 1, 2});  // wrong count for degree 1 (needs 2)
                   t.expect(BSpline::make(knots, ctrl, 1) == std::unexpected(MathError::domain_error),
                            "B-spline rejects a bad size relation");
+                  // Control points + degree + 1 wraps around to the number of knots.
+                  t.expect_error(BSpline::make(rats({0, 0, 1, 1}), rats({0, 1, 2, 3}), std::numeric_limits<std::size_t>::max()),
+                                 MathError::domain_error, "B-spline rejects a degree above the number of knots");
                   // NURBS weight/control mismatch.
                   const auto nk = rats({0, 0, 1, 1});
                   const auto nc = rats({0, 2});

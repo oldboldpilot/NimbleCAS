@@ -141,7 +141,7 @@ using Channel = std::vector<StateMatrix>;
 
 // --- Dirac -------------------------------------------------------------------
 
-// The matrix gamma^mu for mu = 0 .. 3 in the representation of Dirac, and gamma^5 for mu = 5, with the
+// The matrix gamma^mu of nimblecas.gamma_matrices for mu = 0 .. 3 in the representation of Dirac, and gamma^5 for mu = 5, with the
 // metric (+ - - -).
 [[nodiscard]] auto dirac_gamma(std::int64_t mu) -> Result<StateMatrix>;
 // The spinor u(p, s) with (p-slash - m) u = 0 and u-bar u = 2m, m > 0, for spin up or down along z in the

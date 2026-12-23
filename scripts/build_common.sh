@@ -47,5 +47,6 @@ CANONICAL_FLAGS=(
   "${ISA_FLAGS[@]}"
   -pthread -fstack-protector-strong -DNDEBUG
   -D_LIBCPP_ENABLE_EXPERIMENTAL -fexperimental-library
+  -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST
 )
 export CANONICAL_FLAGS

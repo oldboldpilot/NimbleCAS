@@ -120,6 +120,20 @@ else()
     -fstack-protector-strong
     -DNDEBUG)
   add_link_options(-stdlib=libc++ -fexperimental-library -pthread)
+
+  # The checks of libc++ (Code Policy Rule 73): an index outside a span, array or vector stops the
+  # program. FAST in a Release build; DEBUG, which also checks iterators and orderings, in a Debug
+  # and in every sanitizer build. NONE is only for measuring what the checks cost.
+  set(NIMBLECAS_LIBCXX_HARDENING "" CACHE STRING
+      "libc++ hardening: FAST | EXTENSIVE | DEBUG | NONE (empty = by the kind of build)")
+  if(NIMBLECAS_LIBCXX_HARDENING)
+    set(_ncas_hardening ${NIMBLECAS_LIBCXX_HARDENING})
+  elseif(NIMBLECAS_SANITIZER OR NIMBLECAS_SANITIZE)
+    set(_ncas_hardening DEBUG)
+  else()
+    set(_ncas_hardening $<IF:$<CONFIG:Debug>,DEBUG,FAST>)
+  endif()
+  add_compile_options(-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_${_ncas_hardening})
 endif()
 
 # Sanitizer builds (Code Policy Rules 36 / 56). Select one via
