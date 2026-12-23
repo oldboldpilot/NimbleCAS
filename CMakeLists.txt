@@ -266,6 +266,15 @@ target_link_libraries(nimblecas_implicit
          std_module
   PRIVATE nimblecas_diff nimblecas_simplify nimblecas_bigint)
 
+# ---- nimblecas.operator_method : inverse-operator solution of linear ODEs ----
+add_library(nimblecas_operator_method ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_operator_method PUBLIC
+  FILE_SET CXX_MODULES FILES src/operator_method/operator_method.cppm)
+target_sources(nimblecas_operator_method PRIVATE src/operator_method/operator_method.cpp)
+target_link_libraries(nimblecas_operator_method
+  PUBLIC nimblecas_bigratpoly nimblecas_bigrational nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_rsolve nimblecas_bigint)
+
 # ---- nimblecas.numeric : numeric root-finders (Newton/bisection/secant) (§7.14) ----
 add_library(nimblecas_numeric ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_numeric PUBLIC
@@ -1814,6 +1823,12 @@ target_link_libraries(implicit_tests
   PRIVATE nimblecas_implicit nimblecas_evalnum nimblecas_bigpowerseries nimblecas_bigrational
           nimblecas_bigint nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
 add_test(NAME implicit_tests COMMAND implicit_tests)
+
+add_executable(operator_method_tests tests/operator_method_tests.cpp)
+target_link_libraries(operator_method_tests
+  PRIVATE nimblecas_operator_method nimblecas_evalnum nimblecas_bigratpoly nimblecas_bigrational
+          nimblecas_bigint nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+add_test(NAME operator_method_tests COMMAND operator_method_tests)
 
 add_executable(numeric_tests tests/numeric_tests.cpp)
 target_link_libraries(numeric_tests
