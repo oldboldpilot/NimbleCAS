@@ -85,6 +85,13 @@ public:
                     return by_density(g);  // too narrow for differences of probabilities
                 }
                 const auto side = [&](bool upper, double from, double to) {
+                    if (from < to && to - from < 1e-14 * mass) {
+                        // An end at the median, up to rounding: nothing for a quadrature to resolve.
+                        return quantile_at(*base_, {.p = std::midpoint(from, to), .upper = upper}).and_then([&](double x) {
+                            const double value = g(x);
+                            return std::isfinite(value) ? Result<double>{(to - from) * value} : make_error<double>(MathError::domain_error);
+                        });
+                    }
                     return from < to ? partial_expectation(*base_, g, upper, from, to) : Result<double>{0.0};
                 };
                 return side(false, low.lower, std::min(high.lower, 0.5)).and_then([&](double below) {

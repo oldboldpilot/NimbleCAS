@@ -920,6 +920,12 @@ auto found_by_fuzzing(TestContext& t) -> void {
             return v.survival_quantile(tail).and_then([&](double x) { return v.survival(x); });
         }), tail, 1e-10, std::format("the quantile of {} at {}", d ? d->to_string() : "a refused family", tail));
     };
+    // An interval that starts at the median, up to rounding.
+    const auto half = gumbel_distribution(-2.0000000000016183, 0.044843973560054054).and_then([](const Distribution& d) {
+        return truncated_distribution(d, -1.983564104281636, -1.5869739821737285);
+    });
+    close(t, half.and_then([](const Distribution& d) { return d.expectation([](double) { return 1.0; }); }), 1.0, 1e-12,
+          "E[1] over the upper half of a Gumbel variable");
     round_trip(inverse_gaussian_distribution(2.7, 7.2), 0.1);
     round_trip(noncentral_t_distribution(0.5, -7.0), 1e-101);
     const auto bump = noncentral_chi_squared_distribution(0.6, 68.0);  // a pole at 0 and a peak near 66
