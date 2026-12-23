@@ -1063,7 +1063,7 @@ target_sources(nimblecas_simulation PUBLIC
 target_sources(nimblecas_simulation PRIVATE
   src/simulation/model.cpp
   src/simulation/structure.cpp
-  src/simulation/simulate.cpp src/simulation/codegen.cpp
+  src/simulation/simulate.cpp src/simulation/codegen.cpp src/simulation/scales.cpp
   src/simulation/library.cpp)
 target_link_libraries(nimblecas_simulation
   PUBLIC nimblecas_linear_systems nimblecas_tape nimblecas_symbolic nimblecas_core std_module

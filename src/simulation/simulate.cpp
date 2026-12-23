@@ -651,6 +651,7 @@ public:
     }
 
     auto go() -> Checked<Trajectory> {
+        inputs_ = detail::input_scales(s_.flat, end_);
         auto more = targets_exist()
                         .and_then([&] { return detail::sample_order(s_.flat, s_.structure); })
                         .transform([&](std::vector<std::size_t> order) {
@@ -1166,6 +1167,25 @@ private:
             }
             middle_ = 0.5 * (now_ + stop);
         }
+        double longest = options_.max_step;
+        const auto limit = [&longest](double step) {
+            if (step > 0.0) {
+                longest = longest > 0.0 ? std::min(longest, step) : step;
+            }
+        };
+        limit(inputs_.step);
+        for (const detail::Window& w : inputs_.windows) {
+            if (w.from > now_ + close()) {
+                stop = std::min(stop, w.from);
+            } else if (w.to > now_ + close()) {
+                stop = std::min(stop, w.to);
+                limit(w.step);
+            }
+        }
+        if (const auto next = inputs_.stops.upper_bound(now_ + close());
+            next != inputs_.stops.end()) {
+            stop = std::min(stop, *next);
+        }
         // The solver takes numerical errors; the message of the model goes round it.
         std::optional<ModelError> problem;
         const auto reported = [&problem](ModelError e) {
@@ -1194,6 +1214,7 @@ private:
         solver.relative = options_.relative;
         solver.absolute = options_.absolute;
         solver.max_steps = 1'000'000;
+        solver.max_step = longest;
         for (std::size_t i = 0; i < s_.events.size(); ++i) {
             solver.events.push_back(OdeEvent{
                 .g = [this, &there, i](double t,
@@ -1340,6 +1361,7 @@ private:
     std::vector<std::size_t> ticks_;
     std::vector<std::size_t> order_;  // of each sampler, within its stage
     std::deque<Piece> history_;
+    detail::InputScales inputs_;
     std::set<std::pair<double, int>> breaks_;  // instants to come, and how smooth they are
     double shortest_ = std::numeric_limits<double>::infinity();
     double longest_ = 0.0;
@@ -1359,7 +1381,7 @@ private:
 auto simulate(const Model& model, double end, const SimulationOptions& options)
     -> Checked<Trajectory> {
     if (!(end > 0.0) || !std::isfinite(end) || options.samples < 2 || options.samples > 1'000'000 ||
-        !(options.relative > 0.0) || !(options.absolute > 0.0)) {
+        !(options.relative > 0.0) || !(options.absolute > 0.0) || !(options.max_step >= 0.0)) {
         return fail(MathError::domain_error, "bad end time or options");
     }
     return start(model).and_then(
@@ -1369,7 +1391,7 @@ auto simulate(const Model& model, double end, const SimulationOptions& options)
 auto repeated_simulation(const Model& model, std::span<const std::string> parameters, double end,
                          const SimulationOptions& options) -> Checked<Repeated> {
     if (!(end > 0.0) || !std::isfinite(end) || options.samples < 2 || options.samples > 1'000'000 ||
-        !(options.relative > 0.0) || !(options.absolute > 0.0)) {
+        !(options.relative > 0.0) || !(options.absolute > 0.0) || !(options.max_step >= 0.0)) {
         return fail(MathError::domain_error, "bad end time or options");
     }
     return flatten(model)
