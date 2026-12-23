@@ -839,7 +839,14 @@ private:
                 due_now.push_back(i);
             }
         }
+        std::vector<double> held;  // the guards of the events before anything is sampled
         return here()
+            .and_then([&]() -> Checked<void> {
+                if (due_now.empty()) {
+                    return {};
+                }
+                return guards(held);
+            })
             .and_then([&] {
                 return each(std::views::iota(0, 3), [&](int stage) {
                     Assigned next;
@@ -868,10 +875,54 @@ private:
                         });
                 });
             })
+            .and_then([&] { return due_now.empty() ? Checked<void>{} : jumps(held); })
             .transform([&] {
                 for (const std::size_t i : due_now) {
                     ++ticks_.at(i);
                 }
+            });
+    }
+
+    auto guards(std::vector<double>& out) -> Checked<void> {
+        out.clear();
+        return each(s_.events, [&](const Program& p) -> Checked<void> {
+            return run_program(s_, p)
+                .transform_error(about("no value of an event's condition"))
+                .transform([&](const std::vector<double>& v) { out.push_back(v.front()); });
+        });
+    }
+
+    // A held value that jumps can carry the condition of an event over zero between two segments
+    // of integration, where the solver does not see it: those events act here, once. What their
+    // own assignments carry over zero does not.
+    auto jumps(const std::vector<double>& before) -> Checked<void> {
+        std::vector<double> after;
+        Assigned next;
+        std::vector<std::string> origins;
+        return guards(after)
+            .and_then([&] {
+                return each(std::views::iota(std::size_t{0}, after.size()),
+                            [&](std::size_t i) -> Checked<void> {
+                                const int direction = s_.flat.events.at(i).direction;
+                                const bool up = before.at(i) <= 0.0 && after.at(i) > 0.0;
+                                const bool down = before.at(i) >= 0.0 && after.at(i) < 0.0;
+                                if (!(direction >= 0 && up) && !(direction <= 0 && down)) {
+                                    return {};
+                                }
+                                origins.push_back(s_.flat.event_origins.at(i));
+                                out_.events.push_back({.time = now_, .origin = origins.back()});
+                                return pending(s_.actions.at(i), next);
+                            });
+            })
+            .and_then([&]() -> Checked<void> {
+                if (origins.empty()) {
+                    return {};
+                }
+                if (++events_ > options_.max_events) {
+                    return fail(MathError::not_converged,
+                                "too many events, the last of " + origins.back());
+                }
+                return apply(next);
             });
     }
 

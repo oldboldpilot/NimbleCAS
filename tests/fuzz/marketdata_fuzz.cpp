@@ -32,8 +32,8 @@ using Words = std::vector<std::string>;
 
 [[nodiscard]] auto digest(const OptionChain& c) -> std::string {
     std::string out = std::format("{} {} {}", c.underlying, c.underlying_price, c.expiration);
-    for (const auto* side : {&c.calls, &c.puts}) {
-        for (const OptionQuote& q : *side) {
+    for (const std::span<const OptionQuote> side : {std::span(c.calls), std::span(c.puts)}) {
+        for (const OptionQuote& q : side) {
             out += std::format(" {},{},{}", q.strike, q.bid, q.ask);
         }
     }
