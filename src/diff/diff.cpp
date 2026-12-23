@@ -19,6 +19,15 @@ inline constexpr bool always_false = false;
 // Subtree size at/above which a raw-derivative result is worth caching.
 inline constexpr std::size_t memo_threshold = 32;
 
+// A constant at which the function has a value and its derivative a pole.
+[[nodiscard]] auto ends_at(std::string_view name, const Expr& constant) -> bool {
+    const auto is = [&](std::int64_t value) { return constant == Expr::integer(value); };
+    if (name == "asin" || name == "acos" || name == "asec" || name == "acsc") {
+        return is(1) || is(-1);
+    }
+    return ((name == "acosh" || name == "asech") && is(1)) || (name == "sqrt" && is(0));
+}
+
 // derivative_raw memoises (hash-cons) for sizeable subtrees; derivative_node does the
 // work. var is fixed per differentiate() call, so keying the memo on the operand
 // alone is sufficient. Repeated operands (Jacobian/Hessian assembly) differentiate once.
@@ -334,6 +343,9 @@ auto derivative_node(const Expr& u, std::string_view var, ExprMemo& memo) -> Exp
                 return Expr::product({Expr::power(f, g), Expr::sum({term1, term2})});
             } else if constexpr (std::is_same_v<T, FunctionNode>) {
                 if (n.args.size() == 1) {
+                    if (ends_at(n.name, n.args.front())) {
+                        return Expr::integer(0);
+                    }
                     if (auto outer = known_function_derivative(n.name, n.args.front())) {
                         // chain rule: f'(arg) * arg'
                         return Expr::product(
@@ -367,9 +379,18 @@ auto derivative_raw(const Expr& u, std::string_view var, ExprMemo& memo) -> Expr
 }  // namespace
 
 auto differentiate(const Expr& u, std::string_view var) -> Result<Expr> {
-    // Identical subtrees are differentiated once. Only a parallel walk needs more than one shard.
-    ExprMemo memo(parallel::forks_subtree(u.size()) ? 64 : 1);
-    return simplify(derivative_raw(u, var, memo));
+    const auto derivative = [&](const Expr& e) {
+        // Identical subtrees are differentiated once. Only a parallel walk needs more than one shard.
+        ExprMemo memo(parallel::forks_subtree(e.size()) ? 64 : 1);
+        return simplify(derivative_raw(e, var, memo));
+    };
+    return derivative(u).or_else([&](MathError error) -> Result<Expr> {
+        if (error != MathError::division_by_zero) {
+            return make_error<Expr>(error);
+        }
+        // The argument of a function may be a constant in disguise, as in asin(x^-1 x).
+        return simplify(u).and_then(derivative);
+    });
 }
 
 }  // namespace nimblecas
