@@ -393,6 +393,40 @@ auto main() -> int {
                                close(m.roy.p_value, 6.356942881749247e-05),
                            "Roy");
               })
+        .test("levels_and_correlations_near_one",
+              [](TestContext& t) {
+                  // y = x + 1e-8 e with e orthogonal to x: 1 - r^2 = 1e-16 |e|^2 / (|x|^2 + ...).
+                  const auto x = RealMatrix::from_rows({{-2}, {-1}, {0}, {1}, {2}}).value();
+                  RealMatrix y = x;
+                  y.set(0, 0, -2 + 0x1p-27);
+                  y.set(1, 0, -1 - 0x1p-26);
+                  y.set(3, 0, 1 + 0x1p-26);
+                  y.set(4, 0, 2 - 0x1p-27);
+                  const auto c = canonical_correlation(x, y);
+                  t.expect(c && std::abs(c->wilks_lambda.front() / 0x1p-54 - 1.0) < 1e-7,
+                           "1 - r^2 = 2^-54");
+                  const double level = 0x1p50;
+                  const auto up = [level](std::vector<double> v) {
+                      RealMatrix m(v.size(), 1);
+                      for (std::size_t i = 0; i < v.size(); ++i) {
+                          m.set(i, 0, v.at(i) + level);
+                      }
+                      return m;
+                  };
+                  // By hand: means 3 and 5 + 1/3, pooled variance (10 + 14 / 3) / 6.
+                  const auto h = hotelling_two_sample(up({1, 2, 3, 4, 5}), up({4, 5, 7}));
+                  const double expected = 15.0 / 8.0 * (49.0 / 9.0) / ((10.0 + 14.0 / 3.0) / 6.0);
+                  t.expect(h && close(h->t_square, expected), "T^2 at a level of 2^50");
+                  const auto s = covariance_summary(up({4, 5, 7}));
+                  t.expect(s && close(s->covariance.at(0, 0), 7.0 / 3.0), "variance at that level");
+              })
+        .test("dbscan_scales",
+              [](TestContext& t) {
+                  const auto d = RealMatrix::from_rows({{0}, {1e-170}, {3e-170}, {1}}).value();
+                  t.expect(dbscan(d, 1.5e-170, 2) == std::vector<int>{0, 0, -1, -1}, "tiny eps");
+                  const auto w = RealMatrix::from_rows({{0}, {1e200}, {3e200}}).value();
+                  t.expect(dbscan(w, 1.5e200, 2) == std::vector<int>{0, 0, -1}, "huge eps");
+              })
         .test("linkages",
               [](TestContext& t) {
                   const auto x = matrix(kPoints);

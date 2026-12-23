@@ -90,6 +90,10 @@ auto main() -> int {
                   t.expect(rectify(skew).value() == Tableau{{1, 2, 4}, {3}}, "rectified");
                   t.expect(!slide(skew, 1) && !slide(skew, 2), "no inner cell there");
                   t.expect(!rectify({.inner = {1, 0}, .rows = {{3}, {1, 2}}}), "a column does not increase");
+                  constexpr std::size_t kHuge = std::numeric_limits<std::size_t>::max();
+                  const SkewTableau far{.inner = {kHuge, 0}, .rows = {{}, {7}}};
+                  t.expect(is_semistandard_skew(far) && rectify(far) == std::unexpected(MathError::overflow), "too many inner cells");
+                  t.expect(slide(far, 0).value() == SkewTableau{.inner = {kHuge - 1, 0}, .rows = {{}, {7}}}, "one of them");
                   t.expect(evacuation({{1, 3}, {2}}, 3).value() == Tableau{{1, 2}, {3}}, "evacuation");
                   t.expect(!evacuation({{1, 4}}, 3), "an entry too large");
                   constexpr Entry kTop = std::numeric_limits<Entry>::max();

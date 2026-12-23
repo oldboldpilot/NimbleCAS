@@ -63,9 +63,31 @@ export namespace nimblecas {
 [[nodiscard]] auto digamma(double x) -> Result<double>;
 [[nodiscard]] auto polygamma(int n, double x) -> Result<double>;
 [[nodiscard]] auto beta(double a, double b) -> Result<double>;
+// log B(a, b), without the difference of large log gamma functions.
+[[nodiscard]] auto log_beta_function(double a, double b) -> Result<double>;
+// log gamma(a) - [(a - 1/2) log a - a + log(2 pi) / 2] for a > 0, the error of Stirling's formula.
+// With it a ratio of gamma functions of large arguments can be written without cancellation.
+[[nodiscard]] auto log_gamma_correction(double a) -> double;
+// y log(y / mu) - d for y >= 0 and mu > 0, where d = y - mu is given apart because the caller often
+// knows it better than the difference. Accurate when y is close to mu.
+[[nodiscard]] auto deviance_term(double y, double mu, double d) -> double;
+// The regularized incomplete gamma functions P(a, x) and Q(a, x), and the incomplete beta function
+// I_x(a, b). not_converged when a parameter is too large for the terms allowed.
 [[nodiscard]] auto gammainc_p(double a, double x) -> Result<double>;
 [[nodiscard]] auto gammainc_q(double a, double x) -> Result<double>;
 [[nodiscard]] auto betainc(double a, double b, double x) -> Result<double>;
+// Both at once. The smaller one is computed directly, so that it keeps its relative accuracy.
+struct TailPair {
+    double lower;  // P(a, x) or I_x(a, b)
+    double upper;  // 1 - lower
+};
+[[nodiscard]] auto gammainc_tails(double a, double x) -> Result<TailPair>;
+// `y` is 1 - x, given apart because it can be far below the rounding of x.
+[[nodiscard]] auto betainc_tails(double a, double b, double x, double y) -> Result<TailPair>;
+// At x = 1 / (1 + r), the form in which the tails of the F and t distributions come. `log_r` is
+// log(r), and is used where r is infinite.
+[[nodiscard]] auto betainc_ratio_tails(double a, double b, double r, double log_r)
+    -> Result<TailPair>;
 [[nodiscard]] auto pochhammer(double x, int n) -> Result<double>;
 [[nodiscard]] auto barnes_g(double z) -> Result<double>;
 
@@ -911,137 +933,7 @@ auto digamma(double x) -> Result<double> {
 }
 
 auto beta(double a, double b) -> Result<double> {
-    if (!std::isfinite(a) || !std::isfinite(b) || a <= 0.0 || b <= 0.0) {
-        return make_error<double>(MathError::domain_error);
-    }
-    return finish_real(std::exp(std::lgamma(a) + std::lgamma(b) - std::lgamma(a + b)));
-}
-
-namespace {
-
-// Regularized incomplete gamma P(a, x) via power series (x < a + 1).
-auto gammainc_series(double a, double x) -> Result<double> {
-    double ap = a;
-    double del = 1.0 / a;
-    double sum = del;
-    for (int k = 1; k <= 500; ++k) {
-        ap += 1.0;
-        del *= x / ap;
-        sum += del;
-        if (std::abs(del) <= 1e-16 * std::abs(sum)) {
-            return finish_real(sum * std::exp(-x + a * std::log(x) - std::lgamma(a)));
-        }
-    }
-    return make_error<double>(MathError::not_implemented);
-}
-
-// Regularized incomplete gamma Q(a, x) via Lentz continued fraction (x >= a + 1).
-auto gammainc_cf(double a, double x) -> Result<double> {
-    constexpr double kTiny = 1e-300;
-    double b = x + 1.0 - a;
-    double c = 1.0 / kTiny;
-    double d = 1.0 / b;
-    double h = d;
-    for (int i = 1; i <= 500; ++i) {
-        const double an = -static_cast<double>(i) * (static_cast<double>(i) - a);
-        b += 2.0;
-        d = an * d + b;
-        if (std::abs(d) < kTiny) d = kTiny;
-        c = b + an / c;
-        if (std::abs(c) < kTiny) c = kTiny;
-        d = 1.0 / d;
-        const double del = d * c;
-        h *= del;
-        if (std::abs(del - 1.0) <= 1e-15) {
-            return finish_real(std::exp(-x + a * std::log(x) - std::lgamma(a)) * h);
-        }
-    }
-    return make_error<double>(MathError::not_implemented);
-}
-
-}  // namespace
-
-auto gammainc_p(double a, double x) -> Result<double> {
-    if (!std::isfinite(a) || !std::isfinite(x) || a <= 0.0 || x < 0.0) {
-        return make_error<double>(MathError::domain_error);
-    }
-    if (x == 0.0) {
-        return 0.0;
-    }
-    if (x < a + 1.0) {
-        return gammainc_series(a, x);
-    }
-    auto q = gammainc_cf(a, x);
-    if (!q) return q;
-    return 1.0 - *q;
-}
-
-auto gammainc_q(double a, double x) -> Result<double> {
-    if (!std::isfinite(a) || !std::isfinite(x) || a <= 0.0 || x < 0.0) {
-        return make_error<double>(MathError::domain_error);
-    }
-    if (x == 0.0) {
-        return 1.0;
-    }
-    if (x < a + 1.0) {
-        auto p = gammainc_series(a, x);
-        if (!p) return p;
-        return 1.0 - *p;
-    }
-    return gammainc_cf(a, x);
-}
-
-auto betainc(double a, double b, double x) -> Result<double> {
-    if (!std::isfinite(a) || !std::isfinite(b) || !std::isfinite(x) || a <= 0.0 || b <= 0.0 ||
-        x < 0.0 || x > 1.0) {
-        return make_error<double>(MathError::domain_error);
-    }
-    if (x == 0.0) return 0.0;
-    if (x == 1.0) return 1.0;
-
-    const bool flip = x > (a + 1.0) / (a + b + 2.0);
-    const double aa = flip ? b : a;
-    const double bb = flip ? a : b;
-    const double xx = flip ? (1.0 - x) : x;
-
-    // Lentz continued fraction for I_xx(aa, bb)
-    constexpr double kTiny = 1e-300;
-    const double qab = aa + bb;
-    const double qap = aa + 1.0;
-    const double qam = aa - 1.0;
-    double c = 1.0;
-    double d = 1.0 - qab * xx / qap;
-    if (std::abs(d) < kTiny) d = kTiny;
-    d = 1.0 / d;
-    double h = d;
-    for (int m = 1; m <= 500; ++m) {
-        const double m_d = static_cast<double>(m);
-        const double m2 = 2.0 * m_d;
-        // Even step
-        double num = m_d * (bb - m_d) * xx / ((qam + m2) * (aa + m2));
-        d = 1.0 + num * d;
-        if (std::abs(d) < kTiny) d = kTiny;
-        c = 1.0 + num / c;
-        if (std::abs(c) < kTiny) c = kTiny;
-        d = 1.0 / d;
-        h *= d * c;
-        // Odd step
-        num = -(aa + m_d) * (qab + m_d) * xx / ((aa + m2) * (qap + m2));
-        d = 1.0 + num * d;
-        if (std::abs(d) < kTiny) d = kTiny;
-        c = 1.0 + num / c;
-        if (std::abs(c) < kTiny) c = kTiny;
-        d = 1.0 / d;
-        const double del = d * c;
-        h *= del;
-        if (std::abs(del - 1.0) <= 1e-15) {
-            const double bt = std::exp(std::lgamma(aa + bb) - std::lgamma(aa) - std::lgamma(bb) +
-                                       aa * std::log(xx) + bb * std::log(1.0 - xx));
-            const double res = bt * h / aa;
-            return finish_real(flip ? (1.0 - res) : res);
-        }
-    }
-    return make_error<double>(MathError::not_implemented);
+    return log_beta_function(a, b).and_then([](double v) { return finish_real(std::exp(v)); });
 }
 
 auto pochhammer(double x, int n) -> Result<double> {
@@ -2533,16 +2425,13 @@ auto student_t_cdf(double nu, double t) -> Result<double> {
     if (!std::isfinite(nu) || !std::isfinite(t) || nu <= 0.0) {
         return make_error<double>(MathError::domain_error);
     }
-    if (t == 0.0) return 0.5;
-    if (std::abs(t) < 1.0) {
-        // Near the median the tail form would cancel; I_{1-x}(1/2, nu/2) is the small part.
-        const auto half = betainc(0.5, 0.5 * nu, t * t / (nu + t * t));
-        return half ? Result<double>{0.5 + std::copysign(0.5 * *half, t)} : half;
-    }
-    const double x = nu / (nu + t * t);
-    auto ib = betainc(0.5 * nu, 0.5, x);
-    if (!ib) return ib;
-    return (t > 0.0) ? (1.0 - 0.5 * (*ib)) : (0.5 * (*ib));
+    const double ratio = (t / std::sqrt(nu)) * (t / std::sqrt(nu));
+    const auto tails = betainc_ratio_tails(0.5 * nu, 0.5, ratio, 2.0 * std::log(std::abs(t)) - std::log(nu));
+    return tails.transform([t](const TailPair& p) {
+        // Near the median the outer tail would cancel; the inner part is the small one.
+        return std::abs(t) < 1.0 ? 0.5 + std::copysign(0.5 * p.upper, t)
+                                 : (t > 0.0 ? 1.0 - 0.5 * p.lower : 0.5 * p.lower);
+    });
 }
 
 auto f_dist_cdf(double d1, double d2, double x) -> Result<double> {
@@ -2551,7 +2440,9 @@ auto f_dist_cdf(double d1, double d2, double x) -> Result<double> {
         return make_error<double>(MathError::domain_error);
     }
     if (x == 0.0) return 0.0;
-    return betainc(0.5 * d1, 0.5 * d2, (d1 * x) / (d1 * x + d2));
+    return betainc_ratio_tails(0.5 * d2, 0.5 * d1, x * (d1 / d2),
+                               std::log(x) + std::log(d1) - std::log(d2))
+        .transform([](const TailPair& p) { return p.upper; });
 }
 
 // ---------------------------------------------------------------------------

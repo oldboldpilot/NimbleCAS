@@ -176,6 +176,216 @@ auto trees(TestContext& t) -> void {
     t.expect(refused(steiner_tree(karate(), many), MathError::not_implemented), "thirteen terminals");
 }
 
+auto close(double a, double b) -> bool { return std::abs(a - b) < 1e-9; }
+
+// All values in this test are from networkx.
+auto networks(TestContext& t) -> void {
+    const Graph g = karate();
+    const auto near = closeness_centrality(g).value();
+    t.expect(close(near[0], 0.568965517241) && close(near[16], 0.284482758621), "closeness");
+    const auto between = betweenness_centrality(g).value();
+    t.expect(close(between[0], 231.071428571429) && between[16] == 0.0 && close(between[32], 76.690476190476),
+             "betweenness");
+    const auto eigen = eigenvector_centrality(g).value();
+    t.expect(close(eigen[0], 0.071412728808) && close(eigen[16], 0.004748031847), "eigenvector");
+    const auto katz = katz_centrality(g, 0.1).value();
+    t.expect(close(katz[0], 4.982993566539) && close(katz[33], 5.139338796430), "Katz");
+    t.expect(refused(katz_centrality(g, 0.2), MathError::not_converged), "beyond the largest eigenvalue");
+    const Graph directed = graph(34, std::vector<Edge>(g.edges().begin(), g.edges().end()), kDirected);
+    const auto rank = page_rank(directed).value();
+    t.expect(close(rank[0], 0.015060494763) && close(rank[33], 0.259047101151), "PageRank with dead ends");
+    t.expect(close(page_rank(g).value()[33], 0.100919182333), "PageRank, undirected");
+    const auto hits = hubs_and_authorities(directed).value();
+    t.expect(close(hits.hub[0], 0.069002496453) && close(hits.authority[33], 0.208831412136), "HITS");
+
+    const auto core = core_numbers(g).value();
+    t.expect(std::ranges::count(core, std::size_t{4}) == 10 && core[11] == 1, "cores");
+    const auto triangles = triangle_counts(g).value();
+    t.expect_eq(std::ranges::fold_left(triangles, std::uint64_t{0}, std::plus<>{}), std::uint64_t{3 * 45},
+                "45 triangles");
+    const Clustering c = clustering(g).value();
+    t.expect(close(c.average, 0.570638478208) && close(c.global, 0.255681818182), "clustering");
+    t.expect(vertex_degrees(graph(2, {{0, 0}, {0, 1}})) == VertexDegrees{{3, 1}, {3, 1}}, "a loop counts twice");
+}
+
+auto communities(TestContext& t) -> void {
+    const Graph g = karate();
+    // How the club split: 1 for those who left with the officers.
+    const std::vector<std::size_t> split{0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0,
+                                         0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+    t.expect(close(modularity(g, split).value(), 0.358234714004), "modularity of the split (networkx)");
+    const auto found = louvain_communities(g).value();
+    // The best partition known has modularity 0.4198.
+    const double q = modularity(g, found.label).value();
+    t.expect(q > 0.41 && q < 0.41979, "Louvain comes close");
+    // Two complete graphs of 5 and a bridge.
+    std::vector<Edge> edges{{0, 5}};
+    for (Vertex a = 0; a < 5; ++a) {
+        for (Vertex b = a + 1; b < 5; ++b) {
+            edges.push_back({a, b});
+            edges.push_back({a + 5, b + 5});
+        }
+    }
+    const Components halves{{0, 0, 0, 0, 0, 1, 1, 1, 1, 1}, 2};
+    t.expect(louvain_communities(graph(10, edges)).value() == halves, "Louvain, two cliques");
+    t.expect(label_propagation(graph(10, edges)).value() == halves, "labels, two cliques");
+    t.expect(refused(modularity(graph(2, {}), std::vector<std::size_t>{0, 1}), MathError::domain_error), "no edges");
+}
+
+auto drawings(TestContext& t) -> void {
+    const auto k5 = planarity(complete_graph(5).value()).value();
+    t.expect(!k5.planar && k5.kuratowski.size() == 10, "K5 is its own obstruction");
+    t.expect(planarity(complete_graph(4).value())->planar, "K4");
+    const auto petersen = planarity(petersen_graph().value()).value();
+    t.expect(!petersen.planar && petersen.kuratowski.size() >= 9, "Petersen's graph");
+    const auto grid = planarity(grid_graph(200, 200).value()).value();
+    t.expect(grid.planar && grid.rotation[201].size() == 4, "a large grid, without recursion");
+    t.expect(!planarity(karate())->planar, "the karate club (networkx)");
+    // K3,3 with one edge taken away, and with it.
+    std::vector<Edge> edges;
+    for (Vertex a = 0; a < 3; ++a) {
+        for (Vertex b = 3; b < 6; ++b) {
+            edges.push_back({a, b});
+        }
+    }
+    t.expect(!planarity(graph(6, edges))->planar, "K3,3");
+    edges.pop_back();
+    t.expect(planarity(graph(6, edges))->planar, "K3,3 less an edge");
+}
+
+auto vertex_sets(TestContext& t) -> void {
+    const Graph petersen = petersen_graph().value();
+    t.expect_eq(maximum_independent_set(petersen)->vertices.size(), std::size_t{4}, "independence number 4");
+    t.expect_eq(minimum_vertex_cover(petersen)->vertices.size(), std::size_t{6}, "cover number 6");
+    t.expect_eq(minimum_dominating_set(petersen)->vertices.size(), std::size_t{3}, "domination number 3");
+    t.expect_eq(minimum_feedback_vertex_set(petersen)->vertices.size(), std::size_t{3}, "decycling number 3");
+    t.expect(maximal_cliques(petersen)->size() == 15, "the edges");
+    t.expect(maximal_cliques(karate())->size() == 36, "36 maximal cliques (networkx)");
+    t.expect_eq(maximum_independent_set(karate())->vertices.size(), std::size_t{20}, "karate (networkx)");
+    t.expect(maximum_independent_set(graph(1, {{0, 0}}))->vertices.empty(), "a loop");
+    t.expect(chordality(cycle_graph(5).value())->hole.size() == 5, "a pentagon is not chordal");
+    t.expect(chordality(complete_graph(5).value())->elimination.size() == 5, "a complete graph is");
+}
+
+auto edge_walks(TestContext& t) -> void {
+    const Graph path = graph(4, {{0, 1, 2}, {1, 2, 3}, {2, 3, 2}});
+    t.expect(maximum_weight_matching(path).value() == WeightedMatching{{0, 2}, 4}, "the two ends");
+    const Graph heavy = graph(4, {{0, 1, 2}, {1, 2, 9}, {2, 3, 2}});
+    t.expect(maximum_weight_matching(heavy).value() == WeightedMatching{{1}, 9}, "the middle is heavier");
+    t.expect(maximum_weight_matching(heavy, true).value() == WeightedMatching{{0, 2}, 4}, "but not largest");
+    t.expect(refused(maximum_weight_matching(cycle_graph(21).value()), MathError::not_implemented), "21 at once");
+
+    t.expect_eq(chinese_postman(cycle_graph(6).value())->length, 6, "a round");
+    t.expect_eq(chinese_postman(path)->length, 14, "there and back");
+    const Graph streets = graph(4, {{0, 1, 1}, {1, 2, 1}, {2, 3, 1}, {3, 0, 1}, {0, 2, 5}});
+    t.expect_eq(chinese_postman(streets)->length, 11, "the diagonal once, two sides twice");
+    const Graph crossing = graph(4, {{0, 1, 1}, {2, 3, 1}, {0, 2, 10}, {0, 3, 10}, {1, 2, 10}, {1, 3, 10}});
+    t.expect_eq(chinese_postman(crossing)->length, 44, "the two short edges twice");
+    const Graph one_way = graph(3, {{0, 1, 1}, {1, 2, 1}, {2, 0, 1}, {0, 2, 4}}, kDirected);
+    t.expect_eq(chinese_postman(one_way)->length, 8, "2 to 0 twice");
+    t.expect(refused(chinese_postman(graph(4, {{0, 1}, {2, 3}})), MathError::domain_error), "two towns");
+    t.expect(refused(chinese_postman(graph(2, {{0, 1}}, kDirected)), MathError::domain_error), "no way back");
+}
+
+auto families(TestContext& t) -> void {
+    const Graph petersen = petersen_graph().value();
+    const auto same = [](const Graph& g, const Graph& h) { return find_isomorphism(g, h).value().has_value(); };
+    t.expect(same(kneser_graph(5, 2).value(), petersen), "the Kneser graph K(5, 2) is Petersen's");
+    t.expect(same(complement_graph(line_graph(complete_graph(5).value()).value()).value(), petersen),
+             "and so is the complement of the line graph of K5");
+    t.expect(same(graph_product(path_graph(3).value(), path_graph(4).value(), GraphProduct::cartesian).value(),
+                  grid_graph(3, 4).value()),
+             "a grid is a product of paths");
+    t.expect(same(hypercube_graph(2).value(), cycle_graph(4).value()), "a square");
+    t.expect(same(circulant_graph(7, std::vector<std::size_t>{1, 2, 3}).value(), complete_graph(7).value()), "K7");
+    // The example of Pruefer codes in Wikipedia: 4445 (counting from 1) for a tree on six vertices.
+    const Graph tree = tree_from_pruefer_code(Vertices{3, 3, 3, 4}).value();
+    t.expect(tree == graph(6, {{0, 3}, {1, 3}, {2, 3}, {3, 4}, {4, 5}}), "a tree from its code");
+    t.expect(pruefer_code(tree).value() == Vertices{3, 3, 3, 4}, "and back");
+    t.expect(refused(pruefer_code(cycle_graph(4).value()), MathError::domain_error), "not a tree");
+    t.expect(refused(hypercube_graph(17), MathError::not_implemented), "too many edges");
+    t.expect(refused(random_regular_graph(5, 3, 1), MathError::domain_error), "an odd sum of degrees");
+}
+
+auto models(TestContext& t) -> void {
+    const auto edges = erdos_renyi_graph(200, 0.3, 7)->edge_count();
+    // 19900 pairs: 5970 expected, standard deviation 65.
+    t.expect(edges > 5970 - 325 && edges < 5970 + 325, "about 0.3 of the pairs");
+    // Four ends are paired in three ways, equally often; the standard deviation is 26.
+    std::map<Vertex, int> partner;
+    for (std::uint64_t seed = 0; seed < 3000; ++seed) {
+        const Graph g = configuration_model(std::vector<std::size_t>{1, 1, 1, 1}, seed).value();
+        for (const Edge& e : g.edges()) {
+            if (std::min(e.from, e.to) == 0) {
+                ++partner[std::max(e.from, e.to)];
+            }
+        }
+    }
+    t.expect(partner.size() == 3 && std::ranges::all_of(partner | std::views::values,
+                                                        [](int c) { return c > 870 && c < 1130; }),
+             "a uniform pairing");
+    // With m = 1 the fourth vertex is joined to the middle of a path of three half of the time, and
+    // the fifth then to the same vertex, which has three of six edge ends, again half of the time.
+    int middle = 0;
+    for (std::uint64_t seed = 0; seed < 3000; ++seed) {
+        const auto degree = vertex_degrees(barabasi_albert_graph(5, 1, seed).value()).out;
+        middle += std::ranges::max(degree) == 4 ? 1 : 0;
+    }
+    t.expect(middle > 750 - 119 && middle < 750 + 119, "in proportion to the degree");
+    std::size_t kept = 0;
+    const Graph ring = watts_strogatz_graph(1000, 4, 0.2, 3).value();
+    for (const Edge& e : ring.edges()) {
+        const std::size_t apart = std::max(e.from, e.to) - std::min(e.from, e.to);
+        kept += std::min(apart, 1000 - apart) <= 2 ? 1 : 0;
+    }
+    t.expect(kept > 1600 - 90 && kept < 1600 + 100, "a fifth of the edges moved");
+    // Of the graphs with every degree 2 on six vertices, 60 are hexagons and 10 pairs of triangles.
+    int apart = 0;
+    for (std::uint64_t seed = 0; seed < 1000; ++seed) {
+        apart += connected_components(random_regular_graph(6, 2, seed).value())->count == 2 ? 1 : 0;
+    }
+    t.expect(apart > 143 - 55 && apart < 143 + 55, "two triangles one time in seven");
+}
+
+auto moving(TestContext& t) -> void {
+    const Graph grid = grid_graph(30, 30).value();
+    const auto apart = [](Vertex a, Vertex b) {
+        const auto by = [](Vertex x, Vertex y) { return static_cast<std::int64_t>(std::max(x, y) - std::min(x, y)); };
+        return by(a / 30, b / 30) + by(a % 30, b % 30);
+    };
+    auto planner = RoutePlanner::make(grid, 0, 899, apart).value();
+    const auto first = planner.route().value();
+    t.expect_eq(first.length, 58, "corner to corner");
+    const auto before = planner.expansions();
+    t.expect(planner.set_weight(first.edges.at(5), std::nullopt).has_value(), "an edge is closed");
+    t.expect_eq(planner.route()->length, 58, "there is another way");
+    t.expect(planner.expansions() - before < 100, "found with little work");
+    t.expect(refused(planner.set_weight(0, 0), MathError::domain_error), "a weight of 0");
+    auto cut = RoutePlanner::make(graph(2, {{0, 1}}), 0, 1).value();
+    t.expect(cut.set_weight(0, std::nullopt).has_value() && !cut.route(), "no way left");
+    t.expect(cut.set_weight(0, 7).has_value() && cut.route()->length == 7, "open again");
+
+    // To and fro over a long edge: what the moves add up to must not overflow.
+    constexpr std::int64_t kLong = std::int64_t{1} << 60;
+    auto far = RoutePlanner::make(graph(4, {{0, 1, kLong}, {1, 2, 5}, {2, 3, 1}}), 0, 3, [](Vertex a, Vertex b) {
+                   return (a == 0) != (b == 0) ? kLong : std::int64_t{0};
+               }).value();
+    bool right = true;
+    for (std::int64_t i = 1; i < 40; ++i) {
+        right = right && far.set_weight(1, i).has_value() && far.move_to(static_cast<Vertex>(i % 2)).has_value() &&
+                far.route()->length == (i % 2 == 0 ? kLong : 0) + i + 1;
+    }
+    t.expect(right, "forty long moves");
+
+    // A wall with a gap at the bottom.
+    const std::vector<std::vector<std::uint8_t>> wall{{0, 0, 1, 0}, {0, 0, 1, 0}, {0, 0, 0, 0}};
+    const auto around = jump_point_search(wall, {0, 0}, {0, 3}).value().value();
+    t.expect(around.length == 14 + 14 + 14 + 10 && around.cells.size() == 5, "around the wall");
+    const std::vector<std::vector<std::uint8_t>> shut{{0, 1, 0}, {0, 1, 0}};
+    t.expect(!jump_point_search(shut, {0, 0}, {0, 2})->has_value(), "no way");
+    t.expect(refused(jump_point_search(shut, {0, 1}, {0, 2}), MathError::domain_error), "inside the wall");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -186,5 +396,13 @@ auto main() -> int {
         .test("cuts", cuts)
         .test("orders", orders)
         .test("trees", trees)
+        .test("networks", networks)
+        .test("communities", communities)
+        .test("drawings", drawings)
+        .test("vertex_sets", vertex_sets)
+        .test("edge_walks", edge_walks)
+        .test("families", families)
+        .test("models", models)
+        .test("moving", moving)
         .run();
 }

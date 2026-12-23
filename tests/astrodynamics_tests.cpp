@@ -475,6 +475,57 @@ auto orbit_design(TestContext& t) -> void {
 
 }  // namespace
 
+// Patched conics: the radius of an equal-speed flyby gives the turn back through turn_angle, and a
+// tour of three bodies agrees with its two Lambert legs taken one at a time.
+auto tours(TestContext& t) -> void {
+    const Vec3 in{3.0, 0.0, 0.0};
+    const Vec3 out{3.0 * std::cos(0.8), 3.0 * std::sin(0.8), 0.0};
+    const auto f = powered_flyby(in, out, 2.0);
+    t.expect(f && std::abs(f->turn - 0.8) <= 1e-12 && f->delta_v <= 1e-12 &&
+                 std::abs(*turn_angle(3.0, f->periapsis, 2.0) - 0.8) <= 1e-12,
+             "gravity assist");
+    // At periapsis rp the speeds are sqrt(v^2 + 2 mu / rp).
+    const auto g = powered_flyby(in, {4.0 * std::cos(0.8), 4.0 * std::sin(0.8), 0.0}, 2.0);
+    t.expect(g && std::abs(g->delta_v - (std::sqrt(16.0 + 4.0 / g->periapsis) -
+                                         std::sqrt(9.0 + 4.0 / g->periapsis))) <= 1e-12,
+             "powered");
+    const auto huge = powered_flyby({2.9007018750307114e+209, -0.53, 0.15}, {-0.18, 0.40, -0.41}, 1.47);
+    t.expect(!huge && huge.error_or(MathError::domain_error) == MathError::overflow,
+             "a speed whose square does not fit");
+    t.expect(!powered_flyby(in, in, 2.0) && !powered_flyby({}, out, 2.0), "no turn, no velocity");
+
+    const auto circle = [](double radius, double phase) {
+        return [radius, phase](double time) -> Result<State> {
+            const double n = std::pow(radius, -1.5);
+            const double a = phase + n * time;
+            const double v = n * radius;
+            return State{{radius * std::cos(a), radius * std::sin(a), 0.0}, {-v * std::sin(a), v * std::cos(a), 0.0}};
+        };
+    };
+    const std::array<Encounter, 3> met{Encounter{circle(1.0, 0.0), 0.0, 0.0},
+                                       Encounter{circle(1.5, 1.5), 3.0, 1e-3},
+                                       Encounter{circle(2.5, 2.5), 10.0, 0.0}};
+    const auto tour = gravity_assist_tour(met, 1.0);
+    t.expect(tour && tour->flybys.size() == 1, "tour");
+    const auto at = [&](std::size_t k) { return *met.at(k).ephemeris(met.at(k).time); };
+    const auto first = lambert(at(0).r, at(1).r, 3.0, 1.0, 0, false);
+    const auto second = lambert(at(1).r, at(2).r, 7.0, 1.0, 0, false);
+    if (tour && first && second) {
+        const Vec3 v0 = at(0).v;
+        const Vec3 leave = first->front().v1;
+        t.expect(std::abs(tour->departure_v_infinity -
+                          std::hypot(leave[0] - v0[0], leave[1] - v0[1], leave[2] - v0[2])) <= 1e-12,
+                 "departure");
+        const Vec3 body = at(1).v;
+        const Vec3 arrive = first->front().v2;
+        const Vec3 go = second->front().v1;
+        const auto flyby_at = powered_flyby({arrive[0] - body[0], arrive[1] - body[1], arrive[2] - body[2]},
+                                            {go[0] - body[0], go[1] - body[1], go[2] - body[2]}, 1e-3);
+        t.expect(flyby_at && std::abs(flyby_at->delta_v - tour->flybys.front().delta_v) <= 1e-12, "the flyby");
+    }
+    t.expect(!gravity_assist_tour(std::span{met}.first(1), 1.0), "one body is no tour");
+}
+
 auto main() -> int {
     return TestSuite("nimblecas.astrodynamics")
         .test("Kepler's equation", kepler_values)
@@ -485,6 +536,7 @@ auto main() -> int {
         .test("Lambert", lambert_values)
         .test("transfers", transfers)
         .test("porkchop", porkchop_grid)
+        .test("patched conics", tours)
         .test("relative motion", relative_motion)
         .test("ground track, shadow, visibility", mission_geometry)
         .test("orbit design", orbit_design)

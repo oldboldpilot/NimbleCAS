@@ -547,7 +547,8 @@ auto pid_transfer_law(double kp, double ki, double kd, double w) -> Verdict {
 
 auto fit_fopdt_law(std::int64_t seed) -> Verdict {
     Random r(seed);
-    const double gain = r.between(0.5, 4.0) * (r.below(2) == 0 ? 1 : -1);
+    const double size = r.between(0.5, 4.0);
+    const double gain = r.below(2) == 0 ? size : -size;
     const double time = r.between(0.5, 5.0);
     const double delay = r.between(0.0, 3.0);
     const double step = r.between(0.5, 2.0);
@@ -628,7 +629,9 @@ auto tune_ultimate_law(std::int64_t seed) -> Verdict {
 
 auto design_pid_law(std::int64_t seed) -> Verdict {
     Random r(seed);
-    const auto g = lti::make_transfer({r.between(0.2, 5)}, {r.between(0.2, 2), 2.0, 1.0}).value();
+    const double top = r.between(0.2, 5);
+    const double lead = r.between(0.2, 2);
+    const auto g = lti::make_transfer({top}, {lead, 2.0, 1.0}).value();
     const double w = r.between(0.2, 5);
     const double margin = r.between(20, 80);
     const auto kind = static_cast<PidKind>(1 + r.below(2));
@@ -656,7 +659,9 @@ auto lead_lag_law(double phase, double frequency, double magnitude) -> Verdict {
 
 auto smith_predictor_law(std::int64_t seed) -> Verdict {
     Random r(seed);
-    auto g = lti::make_transfer({r.between(0.5, 3)}, {r.between(0.5, 3), 1.0}).value();
+    const double top = r.between(0.5, 3);
+    const double lead = r.between(0.5, 3);
+    auto g = lti::make_transfer({top}, {lead, 1.0}).value();
     g.delay = r.between(0.0, 0.5);
     const auto c = pid_transfer({.kp = r.between(0.2, 3), .ki = r.between(0.0, 2)}).value();
     const auto s = smith_predictor(g, c, 6);
@@ -859,7 +864,9 @@ auto backstepping_law(std::int64_t seed) -> Verdict {
         auto g = Expr::integer(r.below(2) == 0 ? 1 : -2);
         for (std::size_t j = 0; j <= i; ++j) {
             const auto x = Expr::symbol(names.at(j));
-            f = f.add(Expr::integer(r.integer(-2, 2)).mul(x.pow(Expr::integer(r.integer(1, 2)))));
+            const auto coefficient = Expr::integer(r.integer(-2, 2));
+            const auto power = Expr::integer(r.integer(1, 2));
+            f = f.add(coefficient.mul(x.pow(power)));
         }
         s.f.push_back(f);
         s.g.push_back(g);

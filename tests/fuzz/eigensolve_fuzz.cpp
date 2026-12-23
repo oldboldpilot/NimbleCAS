@@ -352,7 +352,7 @@ auto schur_is_a_decomposition(const Case& c) -> fuzz::Verdict {
 
 // The determinant of A is the product of its eigenvalues: checked through A x = b.
 // A change of relative size 1e-9 in every entry moves the solution by no more than the
-// amplification says (four random vectors may miss the worst direction by a factor), for matrices from
+// amplification says (eight random vectors may miss the worst direction by a factor), for matrices from
 // well conditioned to singular up to `distance`.
 auto amplification_bounds_the_change(const Case& c, double distance) -> fuzz::Verdict {
     auto a = general(c);

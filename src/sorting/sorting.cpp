@@ -201,6 +201,9 @@ auto polyphase_distribution(std::size_t level, std::size_t tapes)
     if (tapes < 3) {
         return make_error<std::vector<std::uint64_t>>(MathError::domain_error);
     }
+    if (tapes > kMaxTapes) {
+        return make_error<std::vector<std::uint64_t>>(MathError::overflow);
+    }
     std::vector<std::uint64_t> runs(tapes - 1);
     runs.front() = 1;
     for (std::size_t l = 0; l < level; ++l) {
@@ -221,6 +224,9 @@ auto polyphase_distribution(std::size_t level, std::size_t tapes)
 auto polyphase_layout(std::size_t runs, std::size_t tapes) -> Result<PolyphaseLayout> {
     if (tapes < 3) {
         return make_error<PolyphaseLayout>(MathError::domain_error);
+    }
+    if (tapes > kMaxTapes || runs > std::size_t{1} << 24) {
+        return make_error<PolyphaseLayout>(MathError::overflow);
     }
     const std::size_t inputs = tapes - 1;
     PolyphaseLayout layout{.runs = std::vector<std::vector<std::size_t>>(inputs),
@@ -348,6 +354,9 @@ auto optimal_network(std::size_t lines) -> Result<Network> {
 }
 
 auto network_depth(const Network& network) -> Result<std::size_t> {
+    if (network.lines > kMaxLines) {
+        return make_error<std::size_t>(MathError::overflow);
+    }
     std::vector<std::size_t> busy(network.lines);
     std::size_t depth = 0;
     for (const auto& [low, high] : network.comparators) {

@@ -180,6 +180,47 @@ compile_and_run_cu() {
     rm -f "${exe}"
 }
 
+# What an emitted host launcher reports: found, exhausted, or failed. A launcher that calls a CUDA
+# failure `exhausted` states a proof of unsatisfiability that nobody has.
+# $1 label, $2 generated file, $3 the call, $4 expected outcome, $5 CUDA_VISIBLE_DEVICES (optional)
+check_outcome() {
+    local label="$1" gen="$2" call="$3" want="$4" exe="${WORK}/outcome.$$" got
+    if [[ -z "${CUDA_RUNS}" ]]; then
+        printf '  [SKIP] %s: no CUDA device to run it on\n' "${label}"
+        return 0
+    fi
+    cat > "${WORK}/outcome.cu" <<EOF
+#include "$(basename "${gen}")"
+int main() {
+    long long values[64] = {};
+    unsigned long long answer = 0;
+    unsigned winner = 0;
+    (void)values; (void)answer; (void)winner;
+    const nc_outcome outcome = ${call};
+    return outcome == nc_outcome::found ? 10 : outcome == nc_outcome::exhausted ? 11 : 12;
+}
+EOF
+    if ! "${NVCC}" -std=c++20 -arch="${NIMBLECAS_CUDA_ARCH:-native}" -I"$(dirname "${gen}")" \
+            "${WORK}/outcome.cu" -o "${exe}" > "${WORK}/nvcc.log" 2>&1; then
+        fail "${label}: did not compile"
+        sed -n '1,15p' "${WORK}/nvcc.log"
+        return 1
+    fi
+    CUDA_VISIBLE_DEVICES="${5-${CUDA_VISIBLE_DEVICES-0}}" "${exe}" > /dev/null 2>&1
+    case $? in
+        10) got=found ;;
+        11) got=exhausted ;;
+        12) got=failed ;;
+        *) got=crashed ;;
+    esac
+    rm -f "${exe}"
+    if [[ "${got}" != "${want}" ]]; then
+        fail "${label}: reported ${got}, expected ${want}"
+        return 1
+    fi
+    pass "${label}: ${want}"
+}
+
 # $1 label, $2 generated file
 # A Triton emission gets the same treatment as the others where the machine can give it: the
 # kernel goes through the Triton JIT and a driver checks the ANSWER against a reference.
@@ -362,9 +403,8 @@ int main() {
         return 1;
     }
     p_fib_2_batch<<<1, N>>>(d_ok.view(), d_in.view(), d_out.view());
-    if (cudaDeviceSynchronize() != cudaSuccess) {
-        std::fprintf(stderr, "the batch kernel failed: %s\n",
-                     cudaGetErrorString(cudaGetLastError()));
+    if (!nc_kernels_ran()) {
+        std::fprintf(stderr, "the batch kernel failed\n");
         return 1;
     }
     if (!d_out.download(h_out) || !d_ok.download(h_ok)) {
@@ -949,8 +989,8 @@ int main() {
         return 1;
     }
     settle_kernel<<<1, 1>>>(d_ok.view(), d_out.view());
-    if (cudaDeviceSynchronize() != cudaSuccess) {
-        std::fprintf(stderr, "the kernel failed: %s\n", cudaGetErrorString(cudaGetLastError()));
+    if (!nc_kernels_ran()) {
+        std::fprintf(stderr, "the kernel failed\n");
         return 1;
     }
     unsigned char ok[1] = {0};
@@ -1084,7 +1124,11 @@ else
 
 // The smallest satisfying assignment, which every target must agree on.
 int main() {
-    const unsigned long long got = formula_solve_cuda();
+    unsigned long long got = 0;
+    if (formula_solve_cuda(got) != nc_outcome::found) {
+        std::fprintf(stderr, "the CUDA scan found nothing\n");
+        return 1;
+    }
     const unsigned long long want = ${ANSWER}ULL;
     if (got != want) {
         std::fprintf(stderr, "the CUDA scan returned %llu, the reference says %llu\n", got, want);
@@ -1133,9 +1177,9 @@ int main() {
     }
 
     std::vector<unsigned char> model(nc_formula_nvars, 0);
-    const unsigned winner = formula_solve_cuda(64U, 100000ULL, 50U, 0x9E3779B97F4A7C15ULL,
-                                               model);
-    if (winner == 0xFFFFFFFFu) {
+    unsigned winner = 0;
+    if (formula_solve_cuda(64U, 100000ULL, 50U, 0x9E3779B97F4A7C15ULL, model, winner) !=
+        nc_outcome::found) {
         std::fprintf(stderr, "no walker succeeded on a satisfiable formula\n");
         return 1;
     }
@@ -1254,6 +1298,25 @@ else
     fail "sat_compile triton/walksat: emission refused"
 fi
 
+# The three outcomes. These four clauses over two variables have no model, so the scan must say so; the same scan on no device, or with a block size that CUDA refuses, must not.
+printf 'p cnf 2 4\n1 2 0\n-1 2 0\n1 -2 0\n-1 -2 0\n' > "${WORK}/unsat.cnf"
+for kind in exhaustive walksat; do
+    gen="${WORK}/unsat_${kind}.cu"
+    if ! "${BUILD}/sat_compile" "${WORK}/unsat.cnf" cuda formula "${kind}" > "${gen}" 2>/dev/null; then
+        fail "sat_compile cuda/${kind} outcomes: emission refused"
+        continue
+    fi
+    if [[ "${kind}" == exhaustive ]]; then
+        call="formula_solve_cuda(answer" refused="formula_solve_cuda(answer, 1, 1 << 20)"
+    else
+        call="formula_solve_cuda(8U, 100ULL, 50U, 1ULL, {}, winner"
+        refused="formula_solve_cuda(8U, 100ULL, 50U, 1ULL, {}, winner, 1 << 20)"
+    fi
+    check_outcome "sat_compile cuda/${kind}, no model" "${gen}" "${call})" exhausted
+    check_outcome "sat_compile cuda/${kind}, no device" "${gen}" "${call})" failed -1
+    check_outcome "sat_compile cuda/${kind}, launch refused" "${gen}" "${refused}" failed
+done
+
 # ---------------------------------------------------------------------------
 # nimblecas.csp_compile — n-queens.
 # ---------------------------------------------------------------------------
@@ -1332,7 +1395,7 @@ int main() {
     const long long expected[] = {$(echo "${FIRST}" | tr ' ' ',')};
     constexpr int n = static_cast<int>(sizeof(expected) / sizeof(expected[0]));
     long long got[n] = {};
-    if (!ncq_solve_exhaustive(got)) {
+    if (ncq_solve_exhaustive(got) != nc_outcome::found) {
         std::fprintf(stderr, "the emitted scan found nothing\n");
         return 1;
     }
@@ -1363,7 +1426,7 @@ if "${BUILD}/csp_compile" 6 cuda ncq minconflicts > "${gen}" 2>/dev/null; then
 int main() {
     constexpr int n = 6;
     long long got[n] = {};
-    if (!ncq_solve_min_conflicts(got)) {
+    if (ncq_solve_min_conflicts(got) != nc_outcome::found) {
         std::fprintf(stderr, "the walk found nothing on a 6-queens instance\n");
         return 1;
     }
@@ -1386,6 +1449,27 @@ EOF
 else
     fail "csp_compile cuda/minconflicts: emission refused"
 fi
+
+# Three queens have no solution. The refused launch is planted in the emitted text: a thread block
+# larger than CUDA allows.
+for kind in exhaustive minconflicts; do
+    gen="${WORK}/csp_none_${kind}.cu"
+    if ! "${BUILD}/csp_compile" 3 cuda ncq "${kind}" > "${gen}" 2>/dev/null; then
+        fail "csp_compile cuda/${kind} outcomes: emission refused"
+        continue
+    fi
+    call="ncq_solve_exhaustive(values)"
+    [[ "${kind}" == minconflicts ]] && call="ncq_solve_min_conflicts(values)"
+    check_outcome "csp_compile cuda/${kind}, no solution" "${gen}" "${call}" exhausted
+    check_outcome "csp_compile cuda/${kind}, no device" "${gen}" "${call}" failed -1
+    refused="${WORK}/csp_refused_${kind}.cu"
+    sed -E 's/_kernel<<<([^,]+), [^>]+>>>/_kernel<<<\1, 1 << 20>>>/' "${gen}" > "${refused}"
+    if cmp -s "${gen}" "${refused}"; then
+        fail "csp_compile cuda/${kind}, launch refused: no launch to change in the emitted text"
+    else
+        check_outcome "csp_compile cuda/${kind}, launch refused" "${refused}" "${call}" failed
+    fi
+done
 
 if ! "${BUILD}/csp_compile" 6 triton ncq > "${WORK}/csp_triton.py" 2>/dev/null; then
     fail "csp_compile triton: emission refused"

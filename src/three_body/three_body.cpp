@@ -399,6 +399,31 @@ auto corrected(const State& s, const Crossing& half, double mu, Held held) -> Re
 
 }  // namespace
 
+auto cr3bp_rate(const State& state, double mu) -> Result<std::array<double, 6>> {
+    if (!valid_mu(mu) || !finite_state(state)) {
+        return make_error<std::array<double, 6>>(MathError::domain_error);
+    }
+    return derivative(state, mu);
+}
+
+auto periodic_orbit(const State& state, double period, double mu) -> Result<PeriodicOrbit> {
+    if (!(period > 0.0)) {
+        return make_error<PeriodicOrbit>(MathError::domain_error);
+    }
+    return orbit_at(state, period, mu).and_then([&](const PeriodicOrbit& orbit) {
+        return cr3bp_propagate(state, period, mu).and_then([&](const State& back) -> Result<PeriodicOrbit> {
+            const double gap = std::hypot(back.r[0] - state.r[0], back.r[1] - state.r[1], back.r[2] - state.r[2]) +
+                               std::hypot(back.v[0] - state.v[0], back.v[1] - state.v[1], back.v[2] - state.v[2]);
+            const double size =
+                std::max({1.0, std::abs(orbit.stability[0]), std::abs(orbit.stability[1])});
+            if (!(gap <= 1e-7 * size)) {
+                return make_error<PeriodicOrbit>(MathError::domain_error);
+            }
+            return orbit;
+        });
+    });
+}
+
 auto correct_periodic_orbit(const State& guess, double mu, Held held) -> Result<PeriodicOrbit> {
     using Out = PeriodicOrbit;
     const bool planar = guess.r[2] == 0.0;

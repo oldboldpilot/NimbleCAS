@@ -239,7 +239,104 @@ auto periodic(TestContext& t) -> void {
         t.expect(doubling && !doubling->bifurcations.empty() && doubling->bifurcations[0].type == Type::flip &&
                      std::abs(doubling->bifurcations[0].parameter - 2.8324450279) < 1e-4,
                  "period doubling");
+        if (doubling && !doubling->bifurcations.empty()) {
+            const auto& at = doubling->bifurcations[0];
+            const auto form = orbit_normal_form(rossler, at.point, at.period, Vec{at.parameter}, 0, Type::flip);
+            t.expect(form && form->type == Type::flip && form->criticality == -1, "supercritical doubling");
+            const auto twice = switch_to_doubled_orbit(rossler, at.point, at.period, Vec{at.parameter}, 0, 0.05);
+            t.expect(twice && near(twice->period, 2 * at.period, 2e-2) && twice->parameter > at.parameter &&
+                         twice->parameter < at.parameter + 0.05,
+                     "doubled orbit");
+        }
     }
+}
+
+// A unit cycle carrying a half-twisted band: in the frame turning at half speed (u, v) obey
+// a' = p a - k a (a^2 + b^2), b' = -b - k b (a^2 + b^2). The cycle doubles at p = 0 into
+// u = e cos(t / 2), v = e sin(t / 2) at p = k e^2, and the section map is s -> -s + 2 pi k s^3.
+auto twisted(std::int64_t k) -> SymbolicSystem {
+    const Expr x = s("x");
+    const Expr y = s("y");
+    const Expr u = s("u");
+    const Expr v = s("v");
+    const Expr half = Expr::rational(1, 2).value();
+    const Expr unit = add({n(1), neg(pw(x, 2)), neg(pw(y, 2))});
+    const Expr rho = add({pw(u, 2), pw(v, 2)});
+    const Expr sum = mul({half, add({s("p"), n(1)})});
+    const Expr mean = mul({half, add({s("p"), n(-1)})});
+    return {{add({mul({x, unit}), neg(y)}), add({mul({y, unit}), x}),
+             add({mul({add({mean, mul({sum, x})}), u}), mul({add({mul({sum, y}), neg(half)}), v}),
+                  mul({n(-k), u, rho})}),
+             add({mul({add({mul({sum, y}), half}), u}), mul({add({mean, neg(mul({sum, x}))}), v}),
+                  mul({n(-k), v, rho})})},
+            {"x", "y", "u", "v"},
+            {"p"}};
+}
+
+auto exact_doubling(TestContext& t) -> void {
+    const Vec start{1, 0, 0, 0};
+    const double turn = 2 * std::numbers::pi;
+    const auto form = orbit_normal_form(twisted(1), start, turn, Vec{0}, 0, Type::flip);
+    t.expect(form && near(form->a, turn, 1e-4) && form->criticality == -1, "c = 2 pi");
+    const auto twice = switch_to_doubled_orbit(twisted(1), start, turn, Vec{0}, 0, 0.1);
+    t.expect(twice && near(twice->parameter, 0.01, 1e-6) && near(twice->period, 2 * turn, 1e-6) &&
+                 near(twice->point[2], 0.1, 1e-6),
+             "u = 0.1 cos(t / 2) at p = 0.01");
+}
+
+auto higher_order(TestContext& t) -> void {
+    // r' = r (p + q r^2 - r^4). With |q| = 1, |x|^2 = 2 |z|^2, so l1 = 2 q and l2 = -4.
+    const Expr r2 = add({pw(x(), 2), pw(y(), 2)});
+    const Expr growth = add({p(), mul({s("q"), r2}), neg(pw(r2, 2))});
+    const SymbolicSystem generalized{{add({mul({x(), growth}), neg(y())}), add({mul({y(), growth}), x()})},
+                                     {"x", "y"},
+                                     {"p", "q"}};
+    const auto found =
+        locate_codimension_two(generalized, Vec{0.02, -0.01}, Vec{0.05, 0.1}, 0, 1, Type::bautin);
+    t.expect(found && std::abs(found->parameters[0]) < 1e-7 && std::abs(found->parameters[1]) < 1e-7 &&
+                 near(found->form.a, -4.0, 1e-7) && found->form.criticality == -1,
+             "Bautin point");
+    const auto at = analyze_bifurcation(generalized, Vec{0, 0}, Vec{0, 0}, 0);
+    t.expect(at && at->type == Type::bautin && near(at->a, -4.0, 1e-9), "recognised");
+
+    // The fold of cycles of r' = r (p + r^2 - r^4) at r^2 = 1/2: P'' / 2 = 2 pi (6 r - 20 r^3) / 2 = -4 pi r.
+    const Expr cycles = add({p(), r2, neg(pw(r2, 2))});
+    const SymbolicSystem fold{{add({mul({x(), cycles}), neg(y())}), add({mul({y(), cycles}), x()})},
+                              {"x", "y"},
+                              {"p"}};
+    const double radius = std::sqrt(0.5);
+    const auto folded = orbit_normal_form(fold, Vec{radius, 0}, 2 * std::numbers::pi, Vec{-0.25}, 0, Type::fold);
+    t.expect(folded && near(std::abs(folded->a), 4 * std::numbers::pi * radius, 1e-4), "fold of cycles");
+
+    // A transverse pair with its own cubic damping: rho' = -rho^3 gives d = -4 pi.
+    const Expr unit = add({n(1), neg(r2)});
+    const Expr w = Expr::rational(3, 10).value();
+    const Expr rho = add({pw(s("u"), 2), pw(s("v"), 2)});
+    const SymbolicSystem torus{
+        {add({mul({x(), unit}), neg(y())}), add({mul({y(), unit}), x()}),
+         add({mul({p(), s("u")}), neg(mul({w, s("v")})), neg(mul({s("u"), rho}))}),
+         add({mul({w, s("u")}), mul({p(), s("v")}), neg(mul({s("v"), rho}))})},
+        {"x", "y", "u", "v"},
+        {"p"}};
+    const auto ns = orbit_normal_form(torus, Vec{1, 0, 0, 0}, 2 * std::numbers::pi, Vec{0}, 0,
+                                      Type::neimark_sacker);
+    t.expect(ns && near(ns->a, -4 * std::numbers::pi, 1e-4) && near(ns->frequency, 0.6 * std::numbers::pi, 1e-6) &&
+                 ns->criticality == -1,
+             "torus coefficient");
+
+    // Strong resonances of x -> A x.
+    const auto resonance = [&](std::int64_t a, std::int64_t b, std::int64_t c, std::int64_t d) {
+        const SymbolicSystem map{{add({mul({n(a), x()}), mul({n(b), y()}), pw(x(), 2), mul({p(), x()})}),
+                                  add({mul({n(c), x()}), mul({n(d), y()})})},
+                                 {"x", "y"},
+                                 {"p"}};
+        const auto form = analyze_bifurcation(map, Vec{0, 0}, Vec{0}, 0, SystemKind::map);
+        return form ? std::string{to_string(form->type)} : std::string{to_string_view(form.error())};
+    };
+    t.expect(resonance(1, 1, 0, 1) == "1:1 resonance", "1:1");
+    t.expect(resonance(-1, 1, 0, -1) == "1:2 resonance", "1:2");
+    t.expect(resonance(0, -1, 1, -1) == "1:3 resonance", "1:3");
+    t.expect(resonance(0, -1, 1, 0) == "1:4 resonance", "1:4");
 }
 
 auto errors(TestContext& t) -> void {
@@ -259,6 +356,8 @@ auto main() -> int {
         .test("continuation and switching", continuation)
         .test("codimension two", codimension_two)
         .test("periodic orbits", periodic)
+        .test("higher order", higher_order)
+        .test("exact doubling", exact_doubling)
         .test("errors", errors)
         .run();
 }

@@ -137,6 +137,28 @@ using Values = std::vector<double>;
     return means;
 }
 
+// Mean deviation from `means`, which are rounded.
+[[nodiscard]] auto mean_deviations(const RealMatrix& data, std::span<const double> means) -> Values {
+    const double n = static_cast<double>(data.rows());
+    Values out(data.cols(), 0.0);
+    for (std::size_t i = 0; i < data.rows(); ++i) {
+        for (std::size_t j = 0; j < data.cols(); ++j) {
+            out[j] += (data.at(i, j) - means[j]) / n;
+        }
+    }
+    return out;
+}
+
+// The rows less one common row. A large level would cost the digits of the differences of means.
+[[nodiscard]] auto measured_from(const RealMatrix& data, std::span<const double> origin)
+    -> RealMatrix {
+    RealMatrix out = data;
+    for (std::size_t i = 0; i < out.rows(); ++i) {
+        std::ranges::transform(data.row(i), origin, out.row(i).begin(), std::minus{});
+    }
+    return out;
+}
+
 [[nodiscard]] auto scaled(RealMatrix m, double factor) -> RealMatrix {
     for (std::size_t i = 0; i < m.rows(); ++i) {
         for (double& v : m.row(i)) {
@@ -157,6 +179,13 @@ auto covariance_summary(const RealMatrix& data, std::size_t ddof) -> Result<Cova
     out.means = column_means(data);
     out.covariance =
         scaled(sum_of_products(data, out.means), 1.0 / static_cast<double>(n - ddof));
+    const Values rest = mean_deviations(data, out.means);
+    const double weight = static_cast<double>(n) / static_cast<double>(n - ddof);
+    for (std::size_t i = 0; i < rest.size(); ++i) {
+        for (std::size_t j = 0; j < rest.size(); ++j) {
+            out.covariance.set(i, j, out.covariance.at(i, j) - weight * rest[i] * rest[j]);
+        }
+    }
     if (!out.covariance.finite()) {
         return make_error<CovarianceSummary>(MathError::overflow);
     }
@@ -420,6 +449,34 @@ auto factor_analysis(const RealMatrix& data, std::size_t factors, bool rotate)
     return out;
 }
 
+namespace {
+
+// The centred combination of the columns, with norm 1.
+[[nodiscard]] auto unit_variate(const RealMatrix& data, std::span<const double> means,
+                                std::span<const double> weights) -> Values {
+    Values out;
+    for (std::size_t i = 0; i < data.rows(); ++i) {
+        double total = 0.0;
+        for (const auto& [value, mean, weight] : std::views::zip(data.row(i), means, weights)) {
+            total += (value - mean) * weight;
+        }
+        out.push_back(total);
+    }
+    const double centre =
+        std::accumulate(out.begin(), out.end(), 0.0) / static_cast<double>(out.size());
+    double norm = 0.0;
+    for (double& v : out) {
+        v -= centre;
+        norm = std::hypot(norm, v);
+    }
+    for (double& v : out) {
+        v /= norm;
+    }
+    return out;
+}
+
+}  // namespace
+
 auto canonical_correlation(const RealMatrix& x, const RealMatrix& y)
     -> Result<CanonicalCorrelation> {
     using Out = CanonicalCorrelation;
@@ -497,13 +554,31 @@ auto canonical_correlation(const RealMatrix& x, const RealMatrix& y)
     }
     out.x_weights = backward(*lx, x_smaller ? e->vectors : other);
     out.y_weights = backward(*ly, x_smaller ? other : e->vectors);
+    // The variates themselves tell how far a correlation is from 1.
+    Values unexplained;
+    for (std::size_t j = 0; j < m; ++j) {
+        const Values u = unit_variate(x, std::span(s->means).first(p), out.x_weights.column(j));
+        const Values v = unit_variate(y, std::span(s->means).subspan(p), out.y_weights.column(j));
+        double square = 0.0;
+        for (const auto& [a, b] : std::views::zip(u, v)) {
+            square += (a - b) * (a - b);
+        }
+        // Below this the distance is rounding.
+        if (!(square > 1e-26)) {
+            return make_error<Out>(MathError::undefined_value);
+        }
+        // |u - v|^2 = 2 (1 - r)
+        if (square < 0.1) {
+            out.correlations[j] = 1.0 - 0.5 * square;
+            unexplained.push_back(square * (1.0 - 0.25 * square));
+        } else {
+            unexplained.push_back(1.0 - out.correlations[j] * out.correlations[j]);
+        }
+    }
     for (std::size_t j = 0; j < m; ++j) {
         double lambda = 1.0;
         for (std::size_t i = j; i < m; ++i) {
-            lambda *= 1.0 - out.correlations[i] * out.correlations[i];
-        }
-        if (!(lambda > 0.0)) {
-            return make_error<Out>(MathError::undefined_value);
+            lambda *= unexplained[i];
         }
         const double a = static_cast<double>(p - j);
         const double b = static_cast<double>(q - j);
@@ -673,12 +748,15 @@ auto hotelling_one_sample(const RealMatrix& data, std::span<const double> mean)
     return hotelling(n * dot(d, *solved), static_cast<double>(d.size()), n - 1.0);
 }
 
-auto hotelling_two_sample(const RealMatrix& x, const RealMatrix& y) -> Result<HotellingResult> {
-    const std::size_t p = x.cols();
-    if (p == 0 || y.cols() != p || x.rows() < 1 || y.rows() < 1 ||
-        x.rows() + y.rows() <= p + 1 || !x.finite() || !y.finite()) {
+auto hotelling_two_sample(const RealMatrix& first, const RealMatrix& second)
+    -> Result<HotellingResult> {
+    const std::size_t p = first.cols();
+    if (p == 0 || second.cols() != p || first.rows() < 1 || second.rows() < 1 ||
+        first.rows() + second.rows() <= p + 1 || !first.finite() || !second.finite()) {
         return make_error<HotellingResult>(MathError::domain_error);
     }
+    const RealMatrix x = measured_from(first, first.row(0));
+    const RealMatrix y = measured_from(second, first.row(0));
     const Values mx = column_means(x);
     const Values my = column_means(y);
     const RealMatrix sx = sum_of_products(x, mx);
@@ -700,11 +778,18 @@ auto hotelling_two_sample(const RealMatrix& x, const RealMatrix& y) -> Result<Ho
     return hotelling(n * m / (n + m) * dot(d, *solved), static_cast<double>(p), n + m - 2.0);
 }
 
-auto manova(const std::vector<RealMatrix>& groups) -> Result<ManovaResult> {
+auto manova(const std::vector<RealMatrix>& samples) -> Result<ManovaResult> {
     using Out = ManovaResult;
     const auto bad = [] { return make_error<Out>(MathError::domain_error); };
-    if (groups.size() < 2 || groups.front().cols() == 0) {
+    if (samples.size() < 2 || samples.front().cols() == 0 || samples.front().rows() == 0) {
         return bad();
+    }
+    std::vector<RealMatrix> groups;
+    for (const auto& g : samples) {
+        if (g.cols() != samples.front().cols()) {
+            return bad();
+        }
+        groups.push_back(measured_from(g, samples.front().row(0)));
     }
     const std::size_t p = groups.front().cols();
     std::size_t n = 0;

@@ -50,13 +50,12 @@ factors, is the job of an irreducible factorizer, not this module.
 
 ## The overflow contract
 
-Following the rest of the engine, every stage is **exact** and
-**overflow-checked** (Rule 32): all arithmetic runs through the underlying
-`Q[x]` operations, so an `int64` numerator or denominator that would overflow
-surfaces as `MathError::overflow` rather than silently wrapping. A zero
-denominator is `MathError::division_by_zero`. Because `Q` is a field, every
-polynomial division taken along the way is exact and the failure modes are
-exactly those two — the same contract as [`ratpoly`](ratpoly.md).
+Every stage is **exact**. The work runs over the unbounded rationals, so no
+intermediate value can overflow. `MathError::overflow` therefore means that a
+coefficient of the returned result does not fit an `int64` rational (Rule 32). A
+zero denominator is `MathError::division_by_zero`. Inputs whose numerator or
+denominator degree exceeds `kMaxPartialFractionDegree` (`64`) are refused with
+`MathError::not_implemented`.
 
 ## The three-stage pipeline
 
@@ -106,6 +105,10 @@ there are exactly `e_i` digits (the final quotient is zero), and each remainder
                                      const RationalPoly& denominator)
     -> Result<PartialFraction>;
 
+[[nodiscard]] auto square_free_partial_fractions(const RationalPoly& numerator,
+                                                 const RationalPoly& denominator)
+    -> Result<SquareFreePartialFraction>;
+
 [[nodiscard]] auto to_string(const PartialFraction& pf, std::string_view var = "x")
     -> std::string;
 ```
@@ -126,6 +129,20 @@ struct PartialFraction {
     RationalPoly polynomial_part;            // P(x); zero when A/B is proper
     std::vector<PartialFractionTerm> terms;  // the proper part, per prime power
 };
+
+// One square-free tower numerator / base^exponent: base monic and square-free,
+// exponent >= 1, and deg numerator < exponent * deg base.
+struct SquareFreeTerm {
+    RationalPoly base;        // b_i — a monic, square-free base
+    std::int64_t exponent;    // e_i >= 1 — the multiplicity of b_i in the denominator
+    RationalPoly numerator;   // N_i — deg < e_i * deg b_i
+};
+
+// A(x)/B(x) = polynomial_part + sum_i numerator_i / base_i^{exponent_i}.
+struct SquareFreePartialFraction {
+    RationalPoly polynomial_part;
+    std::vector<SquareFreeTerm> towers;  // one per pairwise-coprime prime power
+};
 ```
 
 ### `square_free_factorization(f)`
@@ -133,8 +150,10 @@ struct PartialFraction {
 Square-free factorization of `f` over `Q` via Yun's algorithm. Returns pairs
 `(a_i, i)` with each `a_i` **monic**, square-free, of degree `>= 1`, the `a_i`
 pairwise coprime, and `leading_coefficient(f) * prod_i a_i^i == f`. A zero or
-constant `f` has no positive-degree factors and yields an **empty** list. Fails
-`MathError::overflow` on an `int64` coefficient limit.
+constant `f` has no positive-degree factors and yields an **empty** list. A degree
+above `kMaxPartialFractionDegree` (`64`) is `MathError::not_implemented`; a
+coefficient of a returned factor that does not fit an `int64` rational is
+`MathError::overflow`.
 
 ### `partial_fractions(numerator, denominator)`
 
@@ -143,12 +162,28 @@ Runs the full three-stage pipeline and returns a `PartialFraction`. Error model:
 | Condition | Error |
 | :--- | :--- |
 | `denominator` is the zero polynomial | `MathError::division_by_zero` |
-| an `int64` coefficient computation wraps | `MathError::overflow` |
+| numerator or denominator degree above `kMaxPartialFractionDegree` (`64`) | `MathError::not_implemented` |
+| a coefficient of the returned decomposition does not fit an `int64` rational | `MathError::overflow` |
 
 The input need not be reduced: a common factor between numerator and denominator
 decomposes correctly (e.g. `x/x^2` yields `1/x`). A constant denominator gives a
 purely polynomial result (`terms` empty). The `polynomial_part` is zero exactly
 when `A/B` is proper.
+
+### `square_free_partial_fractions(numerator, denominator)`
+
+The square-free stage of `partial_fractions`, returned without the expansion into
+individual powers. The polynomial part is the same as `partial_fractions`'s. The
+proper part is grouped by square-free factor: `towers` holds one `SquareFreeTerm`
+per distinct multiplicity, and each tower's numerator `N_i` is kept over the whole
+power `base^exponent` (`N_i / base^exponent`) instead of being split into
+`C_{i,j} / base^j`. For `1/(x^2 (x - 1))` there are two towers, with bases `x` and
+`x - 1` and exponents `2` and `1`.
+
+Error model: a zero `denominator` is `MathError::division_by_zero`; a numerator or
+denominator degree above `kMaxPartialFractionDegree` (`64`) is
+`MathError::not_implemented`; a coefficient of the polynomial part, or of a tower's
+base or numerator, that does not fit an `int64` rational is `MathError::overflow`.
 
 ### `to_string(pf, var = "x")`
 

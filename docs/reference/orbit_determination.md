@@ -28,8 +28,11 @@ import nimblecas.orbit_determination;   // namespace nimblecas::astro
 
 - No perturbations, light time, aberration or refraction.
 - An angles-only answer is a two-body orbit that reproduces the three directions to 1e-12 rad. Three
-  directions can fit more than one orbit, and the observer's own orbit is often one of them.
-- Three positions must be within one revolution and given in time order.
+  directions can fit more than one orbit, so `gauss_angles` and `laplace_angles` return every one
+  they find, and the caller must choose.
+- Three positions must be less than one revolution apart. Given out of time order, they yield the
+  velocity of the reverse motion, not an error.
+- Laplace's method takes derivatives of the direction, so its arc must be short.
 - The covariance is for the sigmas given; it is not rescaled by the residuals.
 - A filter's prediction is as linear as its step is short; the process noise is the caller's.
 
@@ -37,7 +40,7 @@ import nimblecas.orbit_determination;   // namespace nimblecas::astro
 
 | Error | Meaning |
 | :--- | :--- |
-| `domain_error` | bad input, coplanar lines of sight, vectors out of a plane, a singular normal matrix |
+| `domain_error` | bad input, coplanar lines of sight, collinear positions, vectors out of a plane, a singular normal matrix |
 | `not_implemented` | Gibbs below 1 degree, Herrick-Gibbs below 1e-6 radian or above 5 degrees |
 | `not_converged` | no refinement or fit settled |
 | `overflow` | a result is not finite |

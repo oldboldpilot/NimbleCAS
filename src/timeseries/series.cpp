@@ -25,6 +25,15 @@ using Values = std::vector<double>;
     return std::accumulate(x.begin(), x.end(), 0.0) / static_cast<double>(x.size());
 }
 
+// y less its first value. A large level would cost the digits of the variation in what follows.
+[[nodiscard]] auto from_first(std::span<const double> y) -> Values {
+    Values out;
+    for (const double v : y) {
+        out.push_back(v - y.front());
+    }
+    return out;
+}
+
 [[nodiscard]] auto constant(std::span<const double> x) -> bool {
     return std::ranges::adjacent_find(x, std::ranges::not_equal_to{}) == x.end();
 }
@@ -35,8 +44,8 @@ auto sample_autocovariance(std::span<const double> x, std::size_t max_lag) -> Re
     if (x.empty() || max_lag >= x.size() || !finite_all(x)) {
         return make_error<Values>(MathError::domain_error);
     }
-    const double mean = constant(x) ? x.front() : mean_of(x);
-    Values d(x.begin(), x.end());
+    Values d = from_first(x);
+    const double mean = mean_of(d);
     for (double& v : d) {
         v -= mean;
     }
@@ -304,6 +313,8 @@ auto adf_test(std::span<const double> y, std::size_t lags, Deterministic terms)
     }
     const std::size_t rows = y.size() - 1 - lags;
     const std::size_t columns = fixed + 1 + lags;
+    // With a constant term the statistic does not depend on the level.
+    const Values level = fixed >= 1 ? from_first(y) : Values(y.begin(), y.end());
     RealMatrix x(rows, columns);
     Values change(rows);
     for (std::size_t r = 0; r < rows; ++r) {
@@ -316,7 +327,7 @@ auto adf_test(std::span<const double> y, std::size_t lags, Deterministic terms)
         if (fixed == 2) {
             x.set(r, c++, static_cast<double>(t));
         }
-        x.set(r, c++, item(y, t - 1));
+        x.set(r, c++, item(level, t - 1));
         for (std::size_t i = 1; i <= lags; ++i) {
             x.set(r, c++, item(y, t - i) - item(y, t - i - 1));
         }
@@ -357,14 +368,15 @@ auto adf_test(std::span<const double> y, std::size_t lags, Deterministic terms)
     return out;
 }
 
-auto kpss_test(std::span<const double> y, Deterministic terms, std::optional<std::size_t> lags)
+auto kpss_test(std::span<const double> series, Deterministic terms, std::optional<std::size_t> lags)
     -> Result<UnitRootTest> {
-    const std::size_t n = y.size();
+    const std::size_t n = series.size();
     const std::size_t l = lags.value_or(static_cast<std::size_t>(
         std::floor(4.0 * std::pow(static_cast<double>(n) / 100.0, 0.25))));
-    if (terms == Deterministic::none || n < 4 || l >= n || !finite_all(y)) {
+    if (terms == Deterministic::none || n < 4 || l >= n || !finite_all(series)) {
         return make_error<UnitRootTest>(MathError::domain_error);
     }
+    const Values y = from_first(series);
     const bool trend = terms == Deterministic::trend;
     const double mean = mean_of(y);
     const double middle = static_cast<double>(n - 1) / 2.0;
@@ -594,10 +606,15 @@ auto granger_causality(const RealMatrix& data, std::size_t lags, std::size_t cau
             return bad;
         }
     }
-    const Values y = tail_of(data, lags, caused);
-    const RealMatrix full = var_design(data, lags, {});
+    // The intercept takes up the level of each column.
+    RealMatrix moved = data;
+    for (std::size_t i = 0; i < data.rows(); ++i) {
+        std::ranges::transform(data.row(i), data.row(0), moved.row(i).begin(), std::minus{});
+    }
+    const Values y = tail_of(moved, lags, caused);
+    const RealMatrix full = var_design(moved, lags, {});
     const auto with = householder_least_squares(full, y);
-    const auto without = householder_least_squares(var_design(data, lags, causing), y);
+    const auto without = householder_least_squares(var_design(moved, lags, causing), y);
     if (!with || !without) {
         return make_error<GrangerTest>(with ? without.error() : with.error());
     }
