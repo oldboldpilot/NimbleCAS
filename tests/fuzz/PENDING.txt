@@ -41,7 +41,6 @@ jit
 kalman
 krylov
 laplace
-lie
 logic
 logic_compile
 logic_dist
@@ -108,7 +107,6 @@ symconst
 taskdag
 taskdag_sched
 taskdag_sgee
-vectorcalc
 wavelets
 webexport
 yieldcurve

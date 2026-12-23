@@ -2695,7 +2695,7 @@ Library::revision	auto revision() const noexcept -> std::uint64_t	Changes whenev
 R	template <class R> struct ResultConversion	
 T	template <class T> struct ResultConversion<Result<T>>	)text",
 R"text(lie	docs/reference/lie.md	Matrix Lie algebras: bracket, structure constants, Killing form, exponential map, truncated Lie transforms/series.
-lie_bracket	auto lie_bracket(const Matrix& a, const Matrix& b) -> Result<Matrix>	The Lie bracket [A,B] = A*B - B*A. A and B must be square and of the same order, else domain_error. The result is exact over Q; overflow in an entry is propagated. This is also the adjoint action ad_A(B): ad_A(B) = [A,B].
+lie_bracket	auto lie_bracket(const Matrix& a, const Matrix& b) -> Result<Matrix>	The Lie bracket [A,B] = A*B - B*A. A and B must be square and of the same order, else domain_error. The result is exact over Q; only an entry of the result that does not fit 64 bits is overflow. This is also the adjoint action ad_A(B): ad_A(B) = [A,B].
 StructureConstants	class StructureConstants	StructureConstants — the tensor c^k_ij with [X_i,X_j] = Sum_k c^k_ij X_k. dimension() is the number of basis elements n; the constants are indexed i,j,k in [0,n). Antisymmetry c^k_ij = -c^k_ji holds by construction of the bracket.
 StructureConstants::dimension	auto dimension() const noexcept -> std::size_t	
 StructureConstants::at	auto at(std::size_t i, std::size_t j, std::size_t k) const -> const Rational&	c^k_ij : the coefficient of X_k in the expansion of [X_i, X_j]. Indices asserted in-range (callers hold i,j,k below dimension()).

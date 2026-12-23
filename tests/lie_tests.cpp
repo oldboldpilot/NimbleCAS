@@ -52,6 +52,21 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.lie")
+        .test("results_that_fit_are_not_overflow",
+              [](TestContext& t) {
+                  // [aE, aE + I] = 0 although a*a does not fit 64 bits.
+                  constexpr std::int64_t a = 4'000'000'000;
+                  const Matrix e = mat({{0, a}, {0, 0}});
+                  const Matrix g = mat({{1, a}, {0, 1}});
+                  const auto zero = lie_bracket(e, g);
+                  t.expect(zero && *zero == mat({{0, 0}, {0, 0}}), "bracket");
+                  // ad_E^3 = 0, so every order past 2 gives the same finite series.
+                  const Matrix n = mat({{0, 1}, {0, 0}});
+                  const Matrix f = mat({{0, 0}, {1, 0}});
+                  const auto series = adjoint_action_series(
+                      n, f, std::numeric_limits<std::int64_t>::max());
+                  t.expect(series && *series == mat({{1, -1}, {1, -1}}), "series");
+              })
         .test("bracket_basic_and_domain",
               [](TestContext& t) {
                   // [A,A] = 0 for any square A.
