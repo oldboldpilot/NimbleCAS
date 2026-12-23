@@ -1718,7 +1718,7 @@ SmithPredictor	struct SmithPredictor	Smith predictor for a plant model g exp(-de
 smith_predictor	auto smith_predictor(const TransferFunction& plant, const TransferFunction& c, std::size_t pade_order = 6) -> Result<SmithPredictor>	
 QuadraticProgram	struct QuadraticProgram	minimize x'hx/2 + f'x subject to g x <= bound and e x = value. h symmetric positive semidefinite. Empty matrices mean no constraints.
 QpSolution	struct QpSolution	
-solve_qp	auto solve_qp(const QuadraticProgram& program) -> Result<QpSolution>	Primal-dual interior point. A solution is returned only if the optimality conditions hold to 1e-7; infeasible and unbounded programs are not_converged.
+solve_qp	auto solve_qp(const QuadraticProgram& program) -> Result<QpSolution>	Primal-dual interior point in units in which the data are of size one, then the constraints found active held with equality. A solution is returned only if the optimality conditions hold to 1e-7, each row and component against the size of its own terms; infeasible and unbounded programs are not_converged, and so is a program that rounding keeps from that accuracy.
 Limits	struct Limits	
 MpcProblem	struct MpcProblem	
 MpcStep	struct MpcStep	
