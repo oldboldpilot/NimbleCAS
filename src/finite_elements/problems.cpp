@@ -860,6 +860,28 @@ auto solve_elasticity(const FeSpace& space, const ElasticityProblem& problem) ->
 
 // --- Error estimation --------------------------------------------------------------------------------
 
+namespace {
+
+// A coefficient taken linear on a cell, by its values at the vertices. They follow from points halfway between the centroid and the
+// vertices, so that a coefficient may jump from one cell to the next.
+auto linear_on(const SimplexMesh& mesh, const Cell& cell, const FeScalar& f) -> Barycentric {
+    const std::size_t corners = mesh.dimension + 1;
+    Barycentric inside{};
+    for (std::size_t i = 0; double& slot : inside | std::views::take(corners)) {
+        Barycentric at{};
+        std::ranges::fill(at | std::views::take(corners), 0.5 / static_cast<double>(corners));
+        at.at(i++) += 0.5;
+        slot = value_of(f, place(mesh, cell, at), 1);
+    }
+    const double mean = std::ranges::fold_left(inside, 0.0, std::plus{}) / static_cast<double>(corners);
+    std::ranges::for_each(inside | std::views::take(corners), [&](double& v) { v = 2 * v - mean; });
+    return inside;
+}
+// The value of a linear function with these values at the vertices.
+auto linear_value(const Barycentric& at_vertices, const Barycentric& at) -> double { return std::transform_reduce(at.begin(), at.end(), at_vertices.begin(), 0.0); }
+
+}  // namespace
+
 auto estimate_error(const FeSpace& space, const EllipticProblem& problem, std::span<const double> u) -> Result<Vector> {
     if (!good_space(space) || u.size() != space.nodes.size() || !finite(u)) {
         return domain<Vector>();
@@ -872,11 +894,15 @@ auto estimate_error(const FeSpace& space, const EllipticProblem& problem, std::s
         return domain<Vector>();
     }
     std::vector<CellShape> shapes;
-    Vector diffusion;
+    std::vector<Barycentric> diffusion;
     Vector squares;
     for (const auto& [cell, nodes] : std::views::zip(mesh.cells, space.cell_nodes)) {
         shapes.push_back(cell_shape(mesh, cell));
-        diffusion.push_back(value_of(problem.diffusion, centroid(mesh, cell), 1));
+        diffusion.push_back(linear_on(mesh, cell, problem.diffusion));
+        FePoint diffusion_slope{};
+        for (const auto& [v, slope] : std::views::zip(diffusion.back(), shapes.back().slopes) | std::views::take(mesh.dimension + 1)) {
+            add_scaled(diffusion_slope, v, slope);
+        }
         double laplacian = 0;
         for (const auto& [i, v] : std::views::zip(nodes, shape_laplacians(space, shapes.back()))) {
             laplacian += u[i] * v;
@@ -885,7 +911,7 @@ auto estimate_error(const FeSpace& space, const EllipticProblem& problem, std::s
         for (const auto& [at, part] : *rule) {
             const FePoint x = place(mesh, cell, at);
             const FieldValue here = combine(nodes, shape_values(space, shapes.back(), at), u);
-            const double residual = value_of(problem.source, x, 0) + diffusion.back() * laplacian - dot(value_of(problem.velocity, x), here.slope) -
+            const double residual = value_of(problem.source, x, 0) + linear_value(diffusion.back(), at) * laplacian + dot(diffusion_slope, here.slope) - dot(value_of(problem.velocity, x), here.slope) -
                                     value_of(problem.reaction, x, 0) * here.value;
             sum += part * shapes.back().measure * residual * residual;
         }
@@ -904,7 +930,7 @@ auto estimate_error(const FeSpace& space, const EllipticProblem& problem, std::s
                 const Barycentric at = lift(mesh, mesh.cells[c], key, on_facet);
                 const FieldValue here = combine(space.cell_nodes[c], shape_values(space, shapes[c], at), u);
                 const FePoint& inward = shapes[c].slopes.at(opposite);
-                jump -= diffusion[c] * dot(here.slope, inward) / std::sqrt(dot(inward, inward));
+                jump -= linear_value(diffusion[c], at) * dot(here.slope, inward) / std::sqrt(dot(inward, inward));
                 if (cells.size() == 1) {
                     const FePoint x = place(mesh, mesh.cells[c], at);
                     jump += value_of(problem.robin, x, 0) * here.value - value_of(problem.flux, x, 0);
@@ -946,27 +972,29 @@ auto solve_adaptively(SimplexMesh mesh, const EllipticProblem& problem, const Ad
         return domain<AdaptiveSolution>();
     }
     AdaptiveSolution out;
-    while (true) {
-        auto space = make_space(mesh, options.degree);
-        auto u = space.and_then([&](const FeSpace& s) { return solve_elliptic(s, problem); });
-        const auto indicators = u.and_then([&](const Vector& v) { return estimate_error(*space, problem, v); });
-        if (!indicators) {
-            return make_error<AdaptiveSolution>(indicators.error());
-        }
-        const double estimate = std::sqrt(std::transform_reduce(indicators->begin(), indicators->end(), 0.0, std::plus{}, [](double v) { return v * v; }));
-        out.space = std::move(*space);
-        out.u = std::move(*u);
-        out.history.emplace_back(out.space.nodes.size(), estimate);
-        out.converged = estimate <= options.tolerance;
-        if (out.converged || out.space.nodes.size() > options.max_nodes) {
-            return out;
-        }
-        auto finer = mark_cells(*indicators, options.theta).and_then([&](const std::vector<std::size_t>& marked) { return bisect_cells(mesh, marked); });
-        if (!finer) {
-            return make_error<AdaptiveSolution>(finer.error());
-        }
-        mesh = std::move(finer->mesh);
+    Result<bool> goes_on = true;
+    while (goes_on.value_or(false)) {
+        goes_on = make_space(mesh, options.degree).and_then([&](FeSpace space) {
+            return solve_elliptic(space, problem).and_then([&](Vector u) {
+                return estimate_error(space, problem, u).and_then([&](const Vector& indicators) -> Result<bool> {
+                    // The squares alone could overflow.
+                    const double estimate = std::ranges::fold_left(indicators, 0.0, [](double sum, double v) { return std::hypot(sum, v); });
+                    out.space = std::move(space);
+                    out.u = std::move(u);
+                    out.history.emplace_back(out.space.nodes.size(), estimate);
+                    out.converged = estimate <= options.tolerance;
+                    if (out.converged || out.space.nodes.size() > options.max_nodes) {
+                        return false;
+                    }
+                    return mark_cells(indicators, options.theta).and_then([&](const std::vector<std::size_t>& marked) { return bisect_cells(mesh, marked); }).transform([&](RefinedMesh finer) {
+                        mesh = std::move(finer.mesh);
+                        return true;
+                    });
+                });
+            });
+        });
     }
+    return goes_on.transform([&](bool) { return std::move(out); });
 }
 
 }  // namespace nimblecas
