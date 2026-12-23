@@ -1398,6 +1398,20 @@ namespace {
     return t;
 }
 
+// The tableau that `run` makes of the samples of f; a sample that is not finite is a point outside
+// the domain of f, not a result that is too large.
+template <typename Run>
+[[nodiscard]] auto on_finite_samples(const RealFunction& f, const Run& run) -> Result<DoubleTableau> {
+    bool all = true;
+    const RealFunction watched = [&](double x) {
+        const double y = f(x);
+        all = all && std::isfinite(y);
+        return y;
+    };
+    auto made = run(watched);
+    return all ? std::move(made).and_then([](auto v) { return in_range(std::move(v)); }) : make_error<DoubleTableau>(MathError::domain_error);
+}
+
 }  // namespace
 
 auto richardson_step(double a_h, double a_hr, double r, double p) -> Result<double> {
@@ -1421,14 +1435,14 @@ auto richardson_derivative(const RealFunction& f, double x, double h0, std::size
     if (!(f && finite({x, h0}))) {
         return make_error<DoubleTableau>(MathError::domain_error);
     }
-    return richardson_derivative_on_doubles(f, x, h0, levels).and_then([](auto v) { return in_range(std::move(v)); });
+    return on_finite_samples(f, [&](const RealFunction& g) { return richardson_derivative_on_doubles(g, x, h0, levels); });
 }
 
 auto romberg(const RealFunction& f, double a, double b, std::size_t levels) -> Result<DoubleTableau> {
     if (!(f && finite({a, b}))) {
         return make_error<DoubleTableau>(MathError::domain_error);
     }
-    return romberg_on_doubles(f, a, b, levels).and_then([](auto v) { return in_range(std::move(v)); });
+    return on_finite_samples(f, [&](const RealFunction& g) { return romberg_on_doubles(g, a, b, levels); });
 }
 
 auto aitken(std::span<const double> x) -> Result<std::vector<double>> {

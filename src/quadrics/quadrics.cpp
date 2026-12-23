@@ -32,7 +32,7 @@ auto plus(const SpacePoint& p, const SpacePoint& q) -> SpacePoint { return {.x =
 auto minus(const SpacePoint& p, const SpacePoint& q) -> SpacePoint { return {.x = p.x - q.x, .y = p.y - q.y, .z = p.z - q.z}; }
 auto times(const SpacePoint& p, const RootSum& s) -> SpacePoint { return {.x = p.x * s, .y = p.y * s, .z = p.z * s}; }
 auto none(const SpacePoint& p) -> bool { return p == SpacePoint{}; }
-auto apply(const Rows& m, const SpacePoint& p) -> SpacePoint { return {.x = space_dot(m[0], p), .y = space_dot(m[1], p), .z = space_dot(m[2], p)}; }
+auto mapped(const Rows& m, const SpacePoint& p) -> SpacePoint { return {.x = space_dot(m[0], p), .y = space_dot(m[1], p), .z = space_dot(m[2], p)}; }
 auto determinant(const Rows& m) -> RootSum { return space_dot(m[0], space_cross(m[1], m[2])); }
 auto scalar(const RootSum& s) -> Rows { return {{{.x = s, .y = {}, .z = {}}, {.x = {}, .y = s, .z = {}}, {.x = {}, .y = {}, .z = s}}}; }
 
@@ -51,12 +51,12 @@ auto quadric_of(const Form& f) -> SpaceQuadric {
 // Of a symmetric matrix.
 auto adjugate(const Rows& m) -> Rows { return {{space_cross(m[1], m[2]), space_cross(m[2], m[0]), space_cross(m[0], m[1])}}; }
 auto trace(const Rows& m) -> RootSum { return m[0].x + m[1].y + m[2].z; }
-auto whole_determinant(const Form& f) -> RootSum { return f.c * determinant(f.m) - space_dot(f.l, apply(adjugate(f.m), f.l)); }
+auto whole_determinant(const Form& f) -> RootSum { return f.c * determinant(f.m) - space_dot(f.l, mapped(adjugate(f.m), f.l)); }
 auto checked(const SpaceQuadric& q) -> Result<Form> {
     const Form f = form_of(q);
     return none(f.m[0]) && none(f.m[1]) && none(f.m[2]) ? outside_domain<Form>() : Result<Form>{f};
 }
-auto gradient(const Form& f, const SpacePoint& p) -> SpacePoint { return plus(apply(f.m, p), f.l); }
+auto gradient(const Form& f, const SpacePoint& p) -> SpacePoint { return plus(mapped(f.m, p), f.l); }
 auto value(const Form& f, const SpacePoint& p) -> RootSum { return space_dot(plus(gradient(f, p), f.l), p) + f.c; }
 
 // The numbers of positive and negative eigenvalues of a symmetric matrix, from the elementary symmetric
@@ -92,7 +92,7 @@ auto kind_of(const Form& f) -> QuadricKind {
     Inertia small = inertia_of(std::array{first, second, third});
     // With the last row and column too; l adds -|l|^2 to the minors of 2 rows and l . m l - |l|^2 s1 to
     // those of 3.
-    Inertia large = inertia_of(std::array{first + c, second + c * first - length, third + c * second - length * first + space_dot(l, apply(f.m, l)), whole_determinant(f)});
+    Inertia large = inertia_of(std::array{first + c, second + c * first - length, third + c * second - length * first + space_dot(l, mapped(f.m, l)), whole_determinant(f)});
     if (small.below > small.above) {
         std::swap(small.above, small.below);
         std::swap(large.above, large.below);
@@ -176,9 +176,9 @@ auto eigenvectors(const Rows& m, const RootSum& eigenvalue) -> Points {
 
 // origin + s u + t v put into the equation.
 auto restricted(const Form& f, const SpacePoint& origin, const SpacePoint& u, const SpacePoint& v) -> PlaneConic {
-    const SpacePoint mu = apply(f.m, u);
+    const SpacePoint mu = mapped(f.m, u);
     const SpacePoint g = gradient(f, origin);
-    return {.a = part(space_dot(mu, u), 1, 2), .b = space_dot(mu, v), .c = part(space_dot(apply(f.m, v), v), 1, 2), .d = space_dot(g, u), .e = space_dot(g, v), .f = part(value(f, origin), 1, 2)};
+    return {.a = part(space_dot(mu, u), 1, 2), .b = space_dot(mu, v), .c = part(space_dot(mapped(f.m, v), v), 1, 2), .d = space_dot(g, u), .e = space_dot(g, v), .f = part(value(f, origin), 1, 2)};
 }
 
 // The solution of nine equations for ten numbers, up to a factor; domain_error if there are more.
@@ -225,7 +225,7 @@ auto round_about(const SpaceLine& axis, const RootSum& size, const RootSum& rest
     const SpacePoint& u = axis.direction;
     const Rows whole = scalar(size);
     const Rows m{{minus(whole[0], times(u, u.x)), minus(whole[1], times(u, u.y)), minus(whole[2], times(u, u.z))}};
-    const SpacePoint back = apply(m, axis.origin);
+    const SpacePoint back = mapped(m, axis.origin);
     return quadric_of({.m = m, .l = times(back, number(-1)), .c = space_dot(back, axis.origin) - rest});
 }
 
@@ -271,7 +271,7 @@ auto quadric_kind(const SpaceQuadric& q) -> Result<QuadricKind> { return checked
 auto quadric_centre(const SpaceQuadric& q) -> Result<SpacePoint> {
     return checked(q).and_then([](const Form& f) {
         const RootSum d = determinant(f.m);
-        return d.is_zero() || kind_of(f) == QuadricKind::no_real_point ? outside_domain<SpacePoint>() : d.reciprocal().transform([&](const RootSum& r) { return times(apply(adjugate(f.m), f.l), -r); });
+        return d.is_zero() || kind_of(f) == QuadricKind::no_real_point ? outside_domain<SpacePoint>() : d.reciprocal().transform([&](const RootSum& r) { return times(mapped(adjugate(f.m), f.l), -r); });
     });
 }
 auto quadric_axes(const SpaceQuadric& q) -> Result<std::array<QuadricAxis, 3>> {
@@ -324,8 +324,8 @@ auto map_quadric(const SpaceMap& f, const SpaceQuadric& q) -> Result<SpaceQuadri
         return inverse_space_map(f).transform([&](const SpaceMap& back) {
             const auto& [x, y, z] = back.rows;
             const Rows columns{{{.x = x.x, .y = y.x, .z = z.x}, {.x = x.y, .y = y.y, .z = z.y}, {.x = x.z, .y = y.z, .z = z.z}}};
-            const Rows m{{apply(columns, apply(form.m, columns[0])), apply(columns, apply(form.m, columns[1])), apply(columns, apply(form.m, columns[2]))}};
-            return quadric_of({.m = m, .l = apply(columns, gradient(form, back.shift)), .c = value(form, back.shift)});
+            const Rows m{{mapped(columns, mapped(form.m, columns[0])), mapped(columns, mapped(form.m, columns[1])), mapped(columns, mapped(form.m, columns[2]))}};
+            return quadric_of({.m = m, .l = mapped(columns, gradient(form, back.shift)), .c = value(form, back.shift)});
         });
     });
 }
@@ -339,7 +339,7 @@ auto line_meets_quadric(const SpaceLine& l, const SpaceQuadric& q) -> Result<std
             return outside_domain<Points>();
         }
         // square t^2 + 2 half t + rest = 0
-        const RootSum square = space_dot(apply(f.m, u), u);
+        const RootSum square = space_dot(mapped(f.m, u), u);
         const RootSum half = space_dot(gradient(f, l.origin), u);
         const RootSum rest = value(f, l.origin);
         const auto at = [&](const RootSum& t) { return plus(l.origin, times(u, t)); };
@@ -374,13 +374,13 @@ auto quadric_pole(const SpaceQuadric& q, const SpacePlane& e) -> Result<SpacePoi
         const RootSum whole = whole_determinant(f);
         const RootSum det = determinant(f.m);
         const Rows a = adjugate(f.m);
-        const SpacePoint an = apply(a, e.normal);
+        const SpacePoint an = mapped(a, e.normal);
         const RootSum below = space_dot(f.l, an) - det * e.d;
         if (whole.is_zero() || none(e.normal) || below.is_zero()) {
             return outside_domain<SpacePoint>();
         }
         if (!det.is_zero()) {
-            return (det * below).reciprocal().transform([&](const RootSum& r) { return times(plus(times(an, -whole), times(apply(a, f.l), -below)), r); });
+            return (det * below).reciprocal().transform([&](const RootSum& r) { return times(plus(times(an, -whole), times(mapped(a, f.l), -below)), r); });
         }
         // A paraboloid: two independent equations of the first three, and the last.
         return (-whole).divide(below).and_then([&](const RootSum& s) {
