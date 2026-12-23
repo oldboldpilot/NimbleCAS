@@ -5221,6 +5221,20 @@ target_link_libraries(convex_gauge_tests
 add_test(NAME convex_gauge_tests COMMAND convex_gauge_tests)
 nimblecas_add_fuzz(convex_gauge nimblecas_symbolic nimblecas_ratpoly nimblecas_matrix nimblecas_complex_expressions)
 
+# ---- nimblecas.reduction_formulae : reduction formulae for integrals ----
+add_library(nimblecas_reduction_formulae ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_reduction_formulae PUBLIC
+  FILE_SET CXX_MODULES FILES src/reduction_formulae/reduction_formulae.cppm)
+target_sources(nimblecas_reduction_formulae PRIVATE src/reduction_formulae/reduction_formulae.cpp)
+target_link_libraries(nimblecas_reduction_formulae
+  PUBLIC nimblecas_core nimblecas_symbolic std_module
+  PRIVATE nimblecas_bigint nimblecas_bigrational nimblecas_simplify nimblecas_expr_operators nimblecas_tensor_algebra nimblecas_complex_expressions nimblecas_symint)
+add_executable(reduction_formulae_tests tests/reduction_formulae_tests.cpp)
+target_link_libraries(reduction_formulae_tests
+  PRIVATE nimblecas_reduction_formulae nimblecas_symbolic nimblecas_diff nimblecas_evalnum nimblecas_reader nimblecas_expr_operators nimblecas_tensor_algebra nimblecas_core nimblecas_testing std_module)
+add_test(NAME reduction_formulae_tests COMMAND reduction_formulae_tests)
+nimblecas_add_fuzz(reduction_formulae nimblecas_symbolic nimblecas_diff nimblecas_evalnum nimblecas_expr_operators nimblecas_quadrature)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC

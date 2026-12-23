@@ -184,6 +184,7 @@ auto bind_random_variables(Library& library) -> void;
 auto bind_ratint(Library& library) -> void;
 auto bind_reader(Library& library) -> void;
 auto bind_recurrence(Library& library) -> void;
+auto bind_reduction_formulae(Library& library) -> void;
 auto bind_regression(Library& library) -> void;
 auto bind_resultant(Library& library) -> void;
 auto bind_riemann_theta(Library& library) -> void;
@@ -423,6 +424,7 @@ auto bind_all(Library& library) -> void {
     bind_ratint(library);
     bind_reader(library);
     bind_recurrence(library);
+    bind_reduction_formulae(library);
     bind_regression(library);
     bind_resultant(library);
     bind_riemann_theta(library);
