@@ -6,7 +6,6 @@ compsense
 control
 dae
 exotics
-extrapolation
 filter
 hmm
 hyptest
