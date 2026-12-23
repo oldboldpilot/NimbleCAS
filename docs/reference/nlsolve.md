@@ -223,11 +223,19 @@ Runs a solver from many starting points. The result is the same for any number o
 
 | Name | Meaning |
 | :--- | :--- |
+| `Solver` | The adaptor type `std::function<Result<SolveResult>(const ResidualFn&, std::span<const double>, const Options&)>`. Bind any square-system solver above to it. |
 | `default_solver()` | The solver used when none is given: `newton`. |
 | `MultistartResult` | `result` (a `SolveResult`), `start_index` (the global index of the winning start) and `valid` (false when the subset gave no candidate). |
 | `parallel_multistart(F, starts, opts, solver, grain)` | Runs `solver` from every start, in parallel. Returns the converged root of smallest residual, ties to the lowest start index; if nothing converged, the smallest-residual iterate seen. Domain error only when no start gave a value, for example when `starts` is empty. |
 | `multistart_shard(F, starts, shard_index, num_shards, opts, solver)` | Runs the starts whose index i satisfies i modulo `num_shards` equal to `shard_index`. Returns this shard's best as a `MultistartResult`. An invalid result when `num_shards` is 0, `shard_index` is not below `num_shards`, or the shard gave no candidate. Stateless, for distribution across workers. |
 | `reduce_multistart(shard_results)` | The driver's reduction over the `MultistartResult`s of the shards. It uses the same order as `parallel_multistart`, so the answer is the same as one sweep over all the starts. Domain error when no shard gave a candidate. |
+
+```cpp
+[[nodiscard]] inline auto default_solver() -> const Solver&;
+[[nodiscard]] auto parallel_multistart(const ResidualFn& F, std::span<const std::vector<double>> starts, const Options& opts = {}, const Solver& solver = default_solver(), std::size_t grain = 1) -> Result<SolveResult>;
+[[nodiscard]] auto multistart_shard(const ResidualFn& F, std::span<const std::vector<double>> starts, std::size_t shard_index, std::size_t num_shards, const Options& opts = {}, const Solver& solver = default_solver()) -> MultistartResult;
+[[nodiscard]] auto reduce_multistart(std::span<const MultistartResult> shard_results) -> Result<SolveResult>;
+```
 
 ## Error model
 
@@ -255,93 +263,22 @@ mid-iteration breakdown (a `converged == false` result), not an error — only t
 
 ## Worked examples
 
-Mirroring `tests/nlsolve_tests.cpp` (numeric, local convergence; value
-comparisons checked to `< 1e-6`):
+Copied from the `newton_scalar_sqrt2` test in `tests/nlsolve_tests.cpp`; value
+comparisons are checked to `< 1e-6`:
 
 ```cpp
 import nimblecas.nlsolve;
 namespace nl = nimblecas::nlsolve;
 
-// F(x) = [x^2 - 2], root sqrt(2); analytic 1x1 Jacobian [2x].
-auto sq_minus_two     = [](std::span<const double> x) -> std::vector<double> {
-    return {x[0] * x[0] - 2.0};
-};
-auto sq_minus_two_jac = [](std::span<const double> x) -> std::vector<double> {
-    return {2.0 * x[0]};
-};
 const std::array<double, 1> x0{1.5};
-
-// Newton with an analytic Jacobian, and the finite-difference variant.
-nl::newton(sq_minus_two, sq_minus_two_jac, x0).value().x[0];  // ~ 1.41421356 (sqrt 2)
-nl::newton(sq_minus_two, x0).value().x[0];                    // ~ 1.41421356 (FD Jacobian)
-
-// 2x2 system F = [x0^2 + x1^2 - 2, x0 - x1]; root (1, 1).
-auto system2     = [](std::span<const double> x) -> std::vector<double> {
-    return {x[0] * x[0] + x[1] * x[1] - 2.0, x[0] - x[1]};
-};
-auto system2_jac = [](std::span<const double> x) -> std::vector<double> {
-    return {2.0 * x[0], 2.0 * x[1], 1.0, -1.0};  // row-major 2x2
-};
-const std::array<double, 2> s0{1.5, 1.2};
-
-nl::newton(system2, system2_jac, s0).value().x;                       // (1, 1)
-nl::broyden(system2, s0).value().x;                                   // (1, 1) good Broyden
-nl::broyden(system2, s0, {}, nl::BroydenVariant::bad).value().x;      // (1, 1) bad Broyden
-nl::chord(system2, system2_jac, s0).value().x;                        // (1, 1) linear
-nl::shamanskii(system2, system2_jac, s0, 2).value().x;                // (1, 1) refresh every 2
-nl::newton_krylov(system2, s0).value().x;                             // (1, 1) matrix-free JFNK
-
-// Armijo globalisation: atan(x) from x0 = 10 diverges undamped, converges damped.
-auto atan_res = [](std::span<const double> x) -> std::vector<double> { return {std::atan(x[0])}; };
-auto atan_jac = [](std::span<const double> x) -> std::vector<double> {
-    return {1.0 / (1.0 + x[0] * x[0])};
-};
-const std::array<double, 1> far{10.0};
-
-nl::Options plain;  plain.line_search = false;  plain.max_iter = 50;
-nl::newton(atan_res, atan_jac, far, plain).value().converged;  // false (undamped diverges)
-
-nl::Options damped; damped.max_iter = 100;                     // line_search on by default
-nl::newton(atan_res, atan_jac, far, damped).value().x[0];      // ~ 0 (Armijo saves it)
-
-// Anderson acceleration of the linear fixed point g(x) = cos(x) -> Dottie number.
-auto cos_map = [](std::span<const double> x) -> std::vector<double> { return {std::cos(x[0])}; };
-const std::array<double, 1> z0{0.0};
-auto a = nl::anderson(cos_map, z0, 3).value();
-a.x[0];          // ~ 0.7390851 (cos(x) = x); a.iterations well under Picard's ~58
-
-// Levenberg-Marquardt over-determined fit: y = a exp(b t), recover (a, b) = (2, 0.5).
-const std::array<double, 5> ts{0.0, 0.5, 1.0, 1.5, 2.0};
-std::array<double, 5> ys{};
-for (std::size_t i = 0; i < ts.size(); ++i) ys[i] = 2.0 * std::exp(0.5 * ts[i]);
-auto resid = [ts, ys](std::span<const double> p) -> std::vector<double> {
-    std::vector<double> r(ts.size());
-    for (std::size_t i = 0; i < ts.size(); ++i) r[i] = p[0] * std::exp(p[1] * ts[i]) - ys[i];
-    return r;
-};
-const std::array<double, 2> p0{1.0, 1.0};
-nl::Options lm; lm.tol = 1e-12; lm.max_iter = 200;
-nl::levenberg_marquardt(resid, p0, lm).value().x;  // ~ (2, 0.5)
-
-// Finite-difference Jacobian agrees with the analytic one to ~1e-4.
-const std::array<double, 2> xj{1.3, 0.7};
-nl::finite_difference_jacobian(system2, xj).value();  // ~ {2.6, 1.4, 1, -1}
-
-// Capped iterations are a valid non-converged result, not an error.
-nl::Options cap; cap.tol = 1e-15; cap.max_iter = 1;
-auto capped = nl::newton(sq_minus_two, sq_minus_two_jac, x0, cap).value();
-capped.converged;   // false
-capped.iterations;  // 1  (used exactly the budget)
-
-// The domain-error boundary.
-const std::array<double, 1> inf{std::numeric_limits<double>::infinity()};
-nl::newton(sq_minus_two, inf).error();               // MathError::domain_error (non-finite x0)
-std::span<const double> empty{};
-nl::newton(sq_minus_two, empty).error();             // MathError::domain_error (empty system)
-auto wrong_dim = [](std::span<const double> x) -> std::vector<double> { return {x[0], x[0]}; };
-nl::newton(wrong_dim, x0).error();                   // MathError::domain_error (dim mismatch)
-nl::finite_difference_jacobian(sq_minus_two, inf).error();  // MathError::domain_error
+auto r = nl::newton(scalar_sq_minus_two, scalar_sq_minus_two_jac, x0);
+t.expect(r.has_value(), "newton returns a result");
+t.expect(r.has_value() && r->converged, "converged on x^2 - 2");
+t.expect(r.has_value() && close(r->x[0], root2), "root == sqrt(2)");
+t.expect(r.has_value() && r->residual_norm < 1e-6, "||F|| ~ 0");
 ```
+
+These lines solve x² − 2 = 0 from 1.5 and check that the root is √2 with a residual near zero.
 
 ## See also
 

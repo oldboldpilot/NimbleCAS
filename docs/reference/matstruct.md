@@ -122,92 +122,16 @@ error — a bad shape or partition maps to `false`.
 
 ```cpp
 import nimblecas.matstruct;
-import nimblecas.matrix;
-import nimblecas.ratpoly;
-using namespace nimblecas;
 
-auto ri  = [](std::int64_t v) { return Rational::from_int(v); };
-auto mat = [](std::vector<std::vector<Rational>> r) {
-    return Matrix::from_rows(std::move(r)).value();
-};
-
-// --- Structured builders ------------------------------------------------------
-
-// diagonal(1, 2, 3) is the 3x3 diag matrix; off-diagonal entries are exact 0.
-auto d = diagonal({ri(1), ri(2), ri(3)}).value();       // [[1,0,0],[0,2,0],[0,0,3]]
-diagonal({}).value();                                    // the 0x0 matrix
-
-// block_diagonal: determinant is the product of the block determinants.
-//   det[[1,2],[3,4]] = -2, det[[2]] = 2, det[[1,1],[0,3]] = 3  =>  -12.
-auto blk = block_diagonal({mat({{ri(1), ri(2)}, {ri(3), ri(4)}}),
-                           mat({{ri(2)}}),
-                           mat({{ri(1), ri(1)}, {ri(0), ri(3)}})}).value();
-blk.determinant().value();                               // -12   (5x5 block-diagonal)
-is_block_diagonal(blk, {2, 1, 2});                       // true
-
-// block_upper_triangular: diagonal blocks D0 (2x2), D1 (1x1) with an
-// off-diagonal (0,1) block U (2x1). Below the block-diagonal is zero.
-auto but = block_upper_triangular({{mat({{ri(1), ri(2)}, {ri(3), ri(4)}}),  // D0
-                                     mat({{ri(5)}, {ri(6)}})},               // U01
-                                    {mat({{ri(7)}})}}).value();              // D1
-but.is_equal(mat({{ri(1), ri(2), ri(5)},
-                  {ri(3), ri(4), ri(6)},
-                  {ri(0), ri(0), ri(7)}}));              // true
-but.determinant().value();                               // -14  (= det(D0)*det(D1))
-// A mismatched off-diagonal block (wrong column count) is rejected.
-block_upper_triangular({{mat({{ri(1), ri(2)}, {ri(3), ri(4)}}),
-                         mat({{ri(5), ri(9)}, {ri(6), ri(9)}})},
-                        {mat({{ri(7)}})}}).error();       // MathError::domain_error
-
-// --- Exact LDL^T --------------------------------------------------------------
-
-// A = [[4,2,0],[2,5,2],[0,2,3]] is SPD. Pivots are (4, 4, 2), L is unit
-// lower-triangular, and L*D*L^T reconstructs A exactly.
-const auto a = mat({{ri(4), ri(2), ri(0)},
-                    {ri(2), ri(5), ri(2)},
-                    {ri(0), ri(2), ri(3)}});
-auto ldlt = ldlt_decompose(a).value();
-ldlt.d.at(0, 0);                                         // 4
-ldlt.d.at(1, 1);                                         // 4
-ldlt.d.at(2, 2);                                         // 2
-auto lt  = ldlt.l.transpose().value();
-auto ld  = ldlt.l.multiply(ldlt.d).value();
-ld.multiply(lt).value().is_equal(a);                     // true  (L*D*L^T == A)
-
-// LDL^T declines non-symmetric, zero-pivot, and non-square inputs.
-ldlt_decompose(mat({{ri(1), ri(2)}, {ri(3), ri(4)}})).error();  // domain_error (non-symmetric)
-ldlt_decompose(mat({{ri(0), ri(1)}, {ri(1), ri(0)}})).error();  // domain_error (zero pivot)
-
-// --- Exact positive-definiteness ---------------------------------------------
-
-is_symmetric_positive_definite(mat({{ri(2), ri(1)}, {ri(1), ri(2)}}));  // true  (pivots 2, 3/2)
-is_symmetric_positive_definite(mat({{ri(1), ri(2)}, {ri(2), ri(1)}}));  // false (indefinite, det -3)
-is_symmetric_positive_definite(mat({{ri(1), ri(2)}, {ri(3), ri(4)}}));  // false (non-symmetric)
-
-// --- Exact Cholesky (perfect-square pivots only) -----------------------------
-
-// A = [[4,2],[2,5]]: pivots D0 = 4, D1 = 4 are perfect squares, so
-// G = L*diag(2,2) = [[2,0],[1,2]] is exact and G*G^T == A.
-auto g  = cholesky_exact(mat({{ri(4), ri(2)}, {ri(2), ri(5)}})).value();
-g.is_equal(mat({{ri(2), ri(0)}, {ri(1), ri(2)}}));       // true
-g.multiply(g.transpose().value()).value()
- .is_equal(mat({{ri(4), ri(2)}, {ri(2), ri(5)}}));       // true  (G*G^T == A)
-
-// A = [[2,1],[1,2]] is SPD but D0 = 2 is not a perfect square: sqrt(2) is
-// irrational, so no EXACT rational Cholesky exists — the exact path refuses.
-cholesky_exact(mat({{ri(2), ri(1)}, {ri(1), ri(2)}})).error();  // domain_error
-
-// --- Rational Hessenberg similarity ------------------------------------------
-
-// A dense 4x4 reduces to upper-Hessenberg by rational similarity: H = N*A*N^-1
-// is similar to A, so it shares A's characteristic polynomial (checked with
-// nimblecas.eigen::characteristic_polynomial).
-const auto h = hessenberg_form(mat({{ri(4), ri(1), ri(2), ri(3)},
-                                    {ri(1), ri(3), ri(5), ri(1)},
-                                    {ri(2), ri(5), ri(6), ri(2)},
-                                    {ri(7), ri(1), ri(4), ri(5)}})).value();
-// is_upper_hessenberg(h) == true; characteristic_polynomial(h) == characteristic_polynomial(A).
+const Matrix a = mat({{4, 2}, {2, 5}});
+auto g = cholesky_exact(a);
+t.expect(g.has_value(), "exact Cholesky exists (perfect-square pivots)");
+t.expect(g->at(0, 0) == ri(2) && g->at(0, 1).is_zero() &&
+             g->at(1, 0) == ri(1) && g->at(1, 1) == ri(2),
+         "G == [[2,0],[1,2]]");
 ```
+
+These lines build the exact Cholesky factor of `[[4,2],[2,5]]` and check that it is `[[2,0],[1,2]]`.
 
 ## See also
 
@@ -222,4 +146,3 @@ const auto h = hessenberg_form(mat({{ri(4), ri(1), ri(2), ri(3)},
 - [`nimblecas.ratpoly`](ratpoly.md) — the exact `Rational` field the entries
   live in.
 - [Documentation hub](../Index.md)
-```

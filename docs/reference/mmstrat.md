@@ -18,7 +18,7 @@ root-finding, no series. The day-count basis (360 vs 365) is an **explicit param
 never hidden**, because the bank-discount vs bond-equivalent distinction is exactly where
 money-market quoting bugs live. A non-physical input (non-positive face/price/basis, a non-finite value, an
 empty or mismatched strip) returns `domain_error`; a zeroed denominator returns
-`division_by_zero`. Nothing throws.
+`division_by_zero`; a result too large for a double returns `overflow`. Nothing throws.
 
 ```cpp
 import nimblecas.mmstrat;
@@ -44,14 +44,12 @@ Depends only on [`core`](core.md). Namespace `nimblecas::mmstrat`.
 import nimblecas.mmstrat;
 using namespace nimblecas::mmstrat;
 
-repo_interest(1'000'000.0, 0.05, 30.0).value();      // 4166.67  (actual/360)
-discount_price(100.0, 0.05, 90.0).value();           // 98.75    (90-day bill @5%)
-discount_rate_from_price(100.0, 98.75, 90.0).value();// 0.05     (round trip)
-bond_equivalent_yield(0.05, 90.0).value();           // 18.25/355.5
-
-// Effective compounded rate of a two-period 4%/5% deposit strip.
-deposit_strip_effective_rate(std::array{0.04, 0.05}, std::array{0.5, 0.5}).value();  // 0.0455
+t.expect(close(discount_price(100.0, 0.05, 90.0).value(), 98.75, 1e-9), "discount price");
+t.expect(close(discount_rate_from_price(100.0, 98.75, 90.0).value(), 0.05, 1e-12),
+         "recover the 5% discount rate");
 ```
+
+These lines price a 90-day bill at a 5% discount at 98.75 and recover the 5% rate from that price.
 
 ## See also
 

@@ -49,7 +49,7 @@ or via a named builder.
 | :--- | :--- | :--- |
 | `add_call` / `add_put` | `auto add_call(double strike, double quantity, double premium) -> OptionStrategy&` | Append a signed option leg. |
 | `add_underlying` | `auto add_underlying(double quantity, double entry_price) -> OptionStrategy&` | Append a linear underlying leg. |
-| `with_leg` / `legs` / `size` | — | Append a `StrategyLeg`; the legs; the count. |
+| `with_leg` / `legs` / `size` | `auto with_leg(const StrategyLeg& leg) -> OptionStrategy&`; `auto legs() const noexcept -> std::span<const StrategyLeg>`; `auto size() const noexcept -> std::size_t` | Append a `StrategyLeg`; the legs; the count. |
 | `payoff_at` | `auto payoff_at(double s) const noexcept -> double` | Gross terminal value `Σ q·terminal_value(s)` (payoff diagram, no premium). |
 | `net_premium` | `auto net_premium() const noexcept -> double` | `Σ cost` (>0 debit, <0 credit). |
 | `pnl_at` | `auto pnl_at(double s) const noexcept -> double` | `payoff_at(s) − net_premium`. |
@@ -66,7 +66,9 @@ Each leg has these members, besides its fields:
 ## Named builders
 
 Every option quantity is per `lots` (default 1); premiums are the per-unit prices
-transacted.
+transacted. Each builder takes its strikes and premiums in the order shown in
+`src/optstrat/optstrat.cppm`, and returns an `OptionStrategy`. The builders do not
+return errors.
 
 | Builder | Structure |
 | :--- | :--- |
@@ -90,43 +92,25 @@ transacted.
 
 `aggregate_greeks` propagates a leg's `pricing::black_scholes_greeks` error (e.g.
 `domain_error` on a non-physical `market`). `payoff_at`, `net_premium`, `pnl_at`, and
-`analytics` are total on finite inputs. A leg with a non-finite strike, quantity or premium makes `net_premium`, `max_profit` and `max_loss` NaN and leaves no breakevens. In `aggregate_greeks`, a non-finite or non-positive spot, or a non-finite Greek, is `domain_error`. **Unbounded profit/loss is reported as unbounded,
+`analytics` are total on finite inputs. A leg with a non-finite strike, quantity or premium makes the analytics' `net_premium`, `max_profit` and `max_loss` NaN and leaves no breakevens. In `aggregate_greeks`, a non-finite or non-positive spot, or a non-finite Greek, is `domain_error`. **Unbounded profit/loss is reported as unbounded,
 never as a finite number.**
 
 ## Worked examples
 
 ```cpp
-import nimblecas.core;
-import nimblecas.pricing;
 import nimblecas.optstrat;
-using namespace nimblecas;
 using namespace nimblecas::optstrat;
 
-// Bull call spread: long 100 call @5, short 110 call @2 -> net debit 3.
-const auto bcs = bull_call_spread(100, 5, 110, 2);
-const auto a = bcs.analytics();
-a.net_premium;   // 3   (debit)
-a.max_profit;    // 7   (width − debit)
-a.max_loss;      // −3  (−debit)
-a.breakevens;    // { 103 }
-
-// Long straddle: unbounded upside, two breakevens.
-const auto st = long_straddle(100, 5, 4).analytics();
-st.unbounded_profit;   // true
-st.max_loss;           // −9
-st.breakevens;         // { 91, 109 }
-
-// Iron condor: net credit, capped both ways.
-const auto ic = iron_condor(90, 1, 95, 3, 105, 3, 110, 1).analytics();
-ic.net_premium;   // −4  (credit)
-ic.max_profit;    // 4
-ic.max_loss;      // −1
-
-// Aggregate Greeks against a market template (reuses pricing's Black-Scholes).
-const auto mkt = OptionSpec{}.with_spot(100).with_strike(100).with_rate(0.05)
-                     .with_volatility(0.2).with_expiry(1.0);
-long_straddle(100, 10.45, 5.57).aggregate_greeks(mkt).value().delta;   // ≈ 0.2737
+// Long 100 call @5, short 110 call @2. Net debit 3.
+const auto s = bull_call_spread(100.0, 5.0, 110.0, 2.0);
+const auto a = s.analytics();
+t.expect(close(a.net_premium, 3.0, 1e-9), "net debit == 3");
+t.expect(close(a.max_profit, 7.0, 1e-9), "max profit == width − debit == 7");
+t.expect(close(a.max_loss, -3.0, 1e-9), "max loss == −debit == −3");
+t.expect(a.breakevens.size() == 1 && has_be(a, 103.0), "breakeven == 103");
 ```
+
+The bull call spread test checks a net debit of 3, a maximum profit of 7, a maximum loss of 3 and one breakeven at 103.
 
 ## See also
 
