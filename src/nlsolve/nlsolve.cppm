@@ -47,7 +47,7 @@ export module nimblecas.nlsolve;
 
 import std;
 import nimblecas.core;
-import nimblecas.parallel;  // deterministic fork-join runtime (PPL/TBB/serial)
+import nimblecas.parallel;  // deterministic fork-join runtime (TBB/standard library/serial)
 
 // ===========================================================================
 // Public types.
@@ -1245,7 +1245,7 @@ using detail::Vec;
 //     domain_error.
 //   * The reduction is DETERMINISTIC. Candidates are ordered by a fixed TOTAL order —
 //     (converged desc, residual_norm asc, then lowest GLOBAL start index) — so the answer
-//     is bit-identical regardless of thread count, backend (ppl/tbb/serial), or how the
+//     is bit-identical regardless of thread count, backend (tbb/std/serial), or how the
 //     starts are partitioned across distributed shards. It equals the serial sweep over
 //     the same starts, and reducing per-shard results equals the single-process sweep
 //     (partition independence), because the winner is the global optimum of that total

@@ -1,12 +1,6 @@
 # Violations of config/cpp_details.txt that predate scripts/policy_check.py.
 # The counts may only shrink: fix a file, then run policy_check.py --shrink.
-c-header 1 src/doubledouble/doubledouble.cppm
-c-header 1 src/logic_index/logic_index.cppm
-c-header 1 src/parallel/parallel.cppm
 c-header 2 src/plugin/plugin.cppm
-c-header 1 src/pricing/pricing.cppm
-c-header 1 src/rng/rng.cppm
-c-header 1 src/simd/simd.cppm
 computed-subscript 4 src/algpoly/algpoly.cppm
 computed-subscript 3 src/analysis/analysis.cppm
 computed-subscript 4 src/analytics/analytics.cppm
@@ -340,7 +334,7 @@ error-by-hand 6 src/planning/planning.cppm
 error-by-hand 22 src/planning_dist/planning_dist.cppm
 error-by-hand 6 src/plate_fields/plate_fields.cpp
 error-by-hand 2 src/plot/surface.cpp
-error-by-hand 3 src/plugin/plugin.cppm
+error-by-hand 2 src/plugin/plugin.cppm
 error-by-hand 2 src/plugins/dsp_plugin.cpp
 error-by-hand 2 src/plugins/kalman_plugin.cpp
 error-by-hand 1 src/plugins/mvpoly_plugin.cpp
@@ -465,17 +459,8 @@ error-by-hand 1 tests/fuzz/orbit_determination_fuzz.cpp
 error-by-hand 1 tests/fuzz/pde_symmetry_fuzz.cpp
 error-by-hand 6 tests/fuzz/planar_systems_fuzz.cpp
 error-by-hand 2 tests/modgcd_sgee_ops.h
-extern-c 1 src/plugins/dsp_plugin.cpp
-extern-c 1 src/plugins/kalman_plugin.cpp
-extern-c 1 src/plugins/mvpoly_plugin.cpp
-extern-c 1 src/plugins/sched_plugin.cpp
-extern-c 1 src/plugins/sde_plugin.cpp
-extern-c 1 src/plugins/special_plugin.cpp
-extern-c 1 tests/plugin_sample_shared.cpp
 raw-pointer 1 src/gpu/gpu_metal.mm
 raw-pointer 13 src/gpu/gpu_metal_kernels.metal
-raw-pointer 1 src/memo_postgres/memo_postgres.cppm
-raw-pointer 5 src/plugin/plugin.cppm
 unchecked-value 124 examples/finance_showcase.cpp
 unchecked-value 1 src/bigmatrix/bigmatrix.cppm
 unchecked-value 4 src/bigsplitfield/bigsplitfield.cppm
