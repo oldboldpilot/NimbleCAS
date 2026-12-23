@@ -3785,6 +3785,66 @@ target_link_libraries(diffraction_integrals_tests PRIVATE nimblecas_diffraction_
 add_test(NAME diffraction_integrals_tests COMMAND diffraction_integrals_tests)
 nimblecas_add_fuzz(diffraction_integrals nimblecas_widefloat nimblecas_hypergeometric_functions)
 
+# ---- nimblecas.askey_scheme : the polynomials of the Askey scheme over the rationals ----
+add_library(nimblecas_askey_scheme ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_askey_scheme PUBLIC
+  FILE_SET CXX_MODULES FILES src/askey_scheme/askey_scheme.cppm)
+target_sources(nimblecas_askey_scheme PRIVATE src/askey_scheme/askey_scheme.cpp)
+target_link_libraries(nimblecas_askey_scheme
+  PUBLIC nimblecas_core nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly std_module)
+add_executable(askey_scheme_tests tests/askey_scheme_tests.cpp)
+target_link_libraries(askey_scheme_tests PRIVATE nimblecas_askey_scheme nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_testing std_module)
+add_test(NAME askey_scheme_tests COMMAND askey_scheme_tests)
+nimblecas_add_fuzz(askey_scheme nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_bigcombinatorics)
+
+# ---- nimblecas.bernoulli_polynomials : polynomials of Bernoulli and Euler ----
+add_library(nimblecas_bernoulli_polynomials ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_bernoulli_polynomials PUBLIC
+  FILE_SET CXX_MODULES FILES src/bernoulli_polynomials/bernoulli_polynomials.cppm)
+target_sources(nimblecas_bernoulli_polynomials PRIVATE src/bernoulli_polynomials/bernoulli_polynomials.cpp)
+target_link_libraries(nimblecas_bernoulli_polynomials
+  PUBLIC nimblecas_core nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_diophantine std_module PRIVATE nimblecas_bigpowerseries)
+add_executable(bernoulli_polynomials_tests tests/bernoulli_polynomials_tests.cpp)
+target_link_libraries(bernoulli_polynomials_tests PRIVATE nimblecas_bernoulli_polynomials nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_diophantine nimblecas_testing std_module)
+add_test(NAME bernoulli_polynomials_tests COMMAND bernoulli_polynomials_tests)
+nimblecas_add_fuzz(bernoulli_polynomials nimblecas_bigint nimblecas_bigpowerseries nimblecas_bigrational nimblecas_bigratpoly nimblecas_diophantine nimblecas_umbral nimblecas_bigcombinatorics)
+
+# ---- nimblecas.arithmetic_functions : more functions of number theory ----
+add_library(nimblecas_arithmetic_functions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_arithmetic_functions PUBLIC
+  FILE_SET CXX_MODULES FILES src/arithmetic_functions/arithmetic_functions.cppm)
+target_sources(nimblecas_arithmetic_functions PRIVATE src/arithmetic_functions/arithmetic_functions.cpp)
+target_link_libraries(nimblecas_arithmetic_functions
+  PUBLIC nimblecas_core nimblecas_bigint nimblecas_bigrational std_module PRIVATE nimblecas_bigratpoly nimblecas_integers nimblecas_bernoulli_polynomials)
+add_executable(arithmetic_functions_tests tests/arithmetic_functions_tests.cpp)
+target_link_libraries(arithmetic_functions_tests PRIVATE nimblecas_arithmetic_functions nimblecas_bigint nimblecas_bigrational nimblecas_testing std_module)
+add_test(NAME arithmetic_functions_tests COMMAND arithmetic_functions_tests)
+nimblecas_add_fuzz(arithmetic_functions nimblecas_bigint nimblecas_bigrational nimblecas_integers nimblecas_diophantine)
+
+# ---- nimblecas.partition_functions : counts of partitions and lattice paths ----
+add_library(nimblecas_partition_functions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_partition_functions PUBLIC
+  FILE_SET CXX_MODULES FILES src/partition_functions/partition_functions.cppm)
+target_sources(nimblecas_partition_functions PRIVATE src/partition_functions/partition_functions.cpp)
+target_link_libraries(nimblecas_partition_functions
+  PUBLIC nimblecas_core nimblecas_bigint std_module PRIVATE nimblecas_bigcombinatorics)
+add_executable(partition_functions_tests tests/partition_functions_tests.cpp)
+target_link_libraries(partition_functions_tests PRIVATE nimblecas_partition_functions nimblecas_bigint nimblecas_testing std_module)
+add_test(NAME partition_functions_tests COMMAND partition_functions_tests)
+nimblecas_add_fuzz(partition_functions nimblecas_bigint nimblecas_bigcombinatorics nimblecas_q_polynomials nimblecas_bigrational nimblecas_bigratpoly)
+
+# ---- nimblecas.zeta_functions : zeta functions of complex arguments ----
+add_library(nimblecas_zeta_functions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_zeta_functions PUBLIC
+  FILE_SET CXX_MODULES FILES src/zeta_functions/zeta_functions.cppm)
+target_sources(nimblecas_zeta_functions PRIVATE src/zeta_functions/zeta_functions.cpp)
+target_link_libraries(nimblecas_zeta_functions
+  PUBLIC nimblecas_core nimblecas_diophantine std_module PRIVATE nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_bernoulli_polynomials nimblecas_widefloat nimblecas_hypergeometric_functions)
+add_executable(zeta_functions_tests tests/zeta_functions_tests.cpp)
+target_link_libraries(zeta_functions_tests PRIVATE nimblecas_zeta_functions nimblecas_diophantine nimblecas_testing std_module)
+add_test(NAME zeta_functions_tests COMMAND zeta_functions_tests)
+nimblecas_add_fuzz(zeta_functions nimblecas_diophantine nimblecas_bigratpoly nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_special nimblecas_bigint nimblecas_bigrational nimblecas_bernoulli_polynomials)
+
 # ---- nimblecas.quantum_states : density matrices, channels, entanglement, open systems ----
 add_library(nimblecas_quantum_states ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum_states PUBLIC
