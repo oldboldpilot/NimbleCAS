@@ -20163,17 +20163,16 @@ width	!!2!-1
 work	!!2)text",
 R"text(core	!"!#!$!%!&!'!(!)!*!+!,!-!.!/!0!1!2!3!4!5!6
 32	!1/
-abov	!45
 absent	!1*
 access	!1*
 accessor	!!-
 accumul	!!-!'7
 across	!!-
 add	!!-
-address	!1*!45!67
+address	!1*!47!67
 after	!!>!&7!)6!*8
 again	!!5!(?
-against	!!-!45
+against	!!-!47
 alia	!!5!.0!1*
 alignment	!!5
 aliv	!26
@@ -20182,7 +20181,7 @@ also	!!=
 altern	!!5!1;!26
 alway	!1*
 another	!!-
-answer	!!-!45
+answer	!!-!47
 apart	!!-
 api	!!B
 apply	!!:!$7!'3
@@ -20218,19 +20217,18 @@ cannot	!!-!1*
 canon	!!-
 cast	!!-
 chain	!!5!+E
-char	!!5!6=
-character	!!-
+char	!!5!5<!6=
+character	!!-!5<
 cheap	!!-
 check	!1*
-clang	!4.!5-
 class	!!B
-cod	!!5!56
+cod	!!5!5G
 codeba	!!-
 com	!!-
 combin	!!-!)0
 compil	!!-
 compo	!!5
-concurrent	!!C!,0!/2!45
+concurrent	!!C!,0!/2!47
 condit	!!-!&3
 const	!!T!*>!.0!1*
 constant	!!B
@@ -20240,7 +20238,7 @@ context	!!-
 convenienc	!#=
 converg	!!:
 convert	!!5!)5!*7
-copy	!!P!,0!/B!1*!26!45
+copy	!!P!,0!/B!1*!26!47
 cor	!!c
 core	!!\
 count	!!>!0U!67
@@ -20255,15 +20253,13 @@ cvref	!(+
 data	!!5
 dcl	!!-
 decid	!&7
-declar	!!-!4+
+declar	!!-
 default	!1*
 delet	!!-!3.
 deliber	!!-
 depend	!!-
-deprec	!45
 dereferenc	!1*
 detach	!!5!/@
-diagnost	!4.!5-
 did	!!-
 distinct	!!-!,0
 distribut	!!:
@@ -20278,7 +20274,7 @@ early	!!-
 ec	!!-
 effect	!!5!%F
 either	!!-
-el	!!-!45
+el	!!-!47
 element	!!G!$2!%7!&7
 empty	!!A!&7!'7!.0!/-
 end	!!5!%:!(3!+A
@@ -20286,11 +20282,11 @@ enforc	!!-
 engag	!1*
 enum	!!=
 enumer	!!5!"8
-environment	!!E!4\
+environment	!!E!4]
 environmentvariable	!4I
 err	!!-!".!#.
 errc	!!-
-error	!!c!".!#_!$A!%:!&7!'7!(3!)=!+6!1/
+error	!!c!".!#_!$A!%:!&7!'7!(3!)=!+6!1/!5<
 ever	!1*
 exact	!!-
 exampl	!!E
@@ -20319,23 +20315,21 @@ format	!!5!6E
 four	!!-!17!27!37!46
 fre	!1/
 get	!2Z!3Z
-getenv	!4;
+getenv	!47
 getref	!2I!3I
 gpu	!!5
 guarant	!!-
 guard	!1/
 hand	!!-!.0
 handl	!!J!,0!-5!.0!/@!06
-header	!45
 helper	!!\!#7!$2!'3!)0!17!27!37!46
-her	!1*!45
+her	!1*!47
 hold	!!E!(3!+6!13!26!6C
 honest	!1*
 hot	!!-
 hub	!!-
 human	!!-
 if	!!>!/@!1*
-ignor	!4+
 immutabil	!!-
 immutabl	!!5!,0!.0
 implement	!!5
@@ -20382,14 +20376,12 @@ mod	!!5
 model	!!H
 modul	!!-
 monad	!!-
-msvc	!45
 multip	!!-
 multipl	!!-
 must	!!5!)6
 mut	!!5!/-
 mutabl	!!-!/@
-nam	!!5!4+
-named	!45
+nam	!!5!4/
 nb	!!-
 neg	!!-
 never	!!>!1*
@@ -20399,13 +20391,13 @@ no	!!:!13!67
 nod	!!-!65
 noexcept	!!C
 non	!!B!1*
-not	!!N!)6!,0!1*!4;
+not	!!N!)6!,0!1*!4=
 noth	!!-!&=
 now	!!-!/-
-nowher	!45
+nowher	!47
 null	!13
-nullopt	!!5!1*!26!45
-number	!5Z!6Z
+nullopt	!!5!1*!26!47
+number	!5_!6Z
 object	!!-!/-
 observ	!!-
 obtain	!!-
@@ -20430,7 +20422,7 @@ own	!!:
 owned	!/9
 ownership	!1*
 owning	!!-!-5
-par	!!H!5Z!6Z
+par	!!H!5^!6Z
 parameter	!!-
 parsednumber	!5I
 parsenumber	!6I
@@ -20443,8 +20435,6 @@ plac	!!5!-5!26
 plain	!!-
 pointer	!!H!.0!/-!1:
 polic	!!-
-pop	!5-
-pragma	!4.!5-
 pred	!!:!(=
 presenc	!1*
 priv	!!-!/-
@@ -20452,16 +20442,15 @@ procedur	!!-
 program	!!=
 ptr	!!]!,Z!-W!.U!/U!0R!1;
 purpo	!!-
-push	!4+
 r0	!!-
 r1	!!-
-rac	!!-!.0!/-!45
+rac	!!-!.0!/-
 raii	!1*
 railwa	!!B
 rang	!!N!$;!%/!&<!'H
 raw	!!-!1/
 reach	!(3
-read	!!J!(3!,0!.`!/-!26!67
+read	!!J!(3!,0!.`!/-!26!5<!67
 readabl	!!-
 reader	!!-
 real	!1*
@@ -20480,7 +20469,7 @@ result	!)^
 round	!!5
 rul	!!5!13
 run	!!C!%J!'3!)6
-saf	!!5!,0!45
+saf	!!5!,0!47
 safet	!!=
 sam	!!>!26
 satisf	!!-!&3
@@ -20490,8 +20479,8 @@ see	!!=
 semant	!!-
 separ	!!5!)5!*7
 serv	!"S
-set	!!-!45
-setenv	!!-!45
+set	!!-!47
+setenv	!!-!47
 sever	!!-!)?!*8
 shar	!!G!,0!/@!06!1*
 signatur	!!-
@@ -20507,7 +20496,7 @@ src	!!:
 start	!!:!'B
 stat	!!C!(K
 stay	!1*
-std	!!U!&7!18!26!45!6=
+std	!!U!&7!18!26!47!6=
 step	!!H!$:!%9!&*!'9!(K!*8
 stop	!!G!$2!%2!'3
 stor	!!5!+C
@@ -20526,7 +20515,7 @@ tak	!!:!'B!(3
 target	!!>!+D
 temporar	!!-!26
 ter	!!-!#=
-test	!!:!45
+test	!!:!47
 text	!!:!"8!6=
 their	!!-
 them	!!-!/-
@@ -20571,16 +20560,15 @@ up	!!-
 use	!0U
 usecount	!0I
 valid	!26
-variabl	!!:!4\
+variabl	!!:!4]
 variant	!!H!13!26
 vector	!!-
 view	!!>!"U!.0!67
 visit	!!:!&7
 void	!!5!%:!+6
 wa	!(3
-wdeprec	!4+
 wer	!!-!)0
-when	!!I!&7!+6!1*!26!45
+when	!!I!&7!+6!1*!26!47
 wher	!!5!)6
 whil	!!:!(\!26
 why	!!=
@@ -114162,7 +114150,9 @@ Linear program (self-contained two-phase dense simplex)	#section-d--risk--portfo
 Box-constrained mean-variance optimisation (active-set QP)	#section-d--risk--portfolio	!-!.!/
 CVaR-minimising portfolio (Rockafellar-Uryasev LP)	#error-model	!0!1!2!3!4!5!6!7!8!9!:!;)text",
 R"text(rng	Probability and statistics	tests/rng_tests.cpp	This module is numerical, not exact. Unlike complex or ratpoly, an rng draw is a raw 64-bit word (or an IEEE-754 double / int64 derived from it), never a Rational. Three honesty boundaries follow from that: The 64-bit fold is not injective. counter_u64 runs the full 128-bit Threefry bijection but returns the fold x0 ^ x1, so distinct counters can collide at the birthday rate (~2³² draws). It is a Monte Carlo substrate — do not rely on it for collision-free unique IDs. uniform_int carries modulo bias. ...
-		!"!#!$!%!&!'!(!)!*!+!,!-!.!/!0!1)text",
+Free functions — the stateless core	#free-functions--the-stateless-core	!"!#!%!&!'
+Batch draws	#batch-draws	!$
+		!(!)!*!+!,!-!.!/!0!1)text",
 R"text(root_sums	Numerical analysis	tests/root_sums_tests.cpp tests/fuzz/root_sums_fuzz.cpp	Coefficients are rational. Radicands are whole numbers. make refuses a negative radicand. reciprocal, divide and root work with at most 6 independent roots. More is an overflow. root() takes at most 64 steps. If it does not decide within them, it returns not_implemented. enclosure takes at most 16384 bits. approximate() has a relative error below 2^-52, where the result is not subnormal. It returns 0 for a value below the range of double. A value above that range is an overflow. A radicand can keep the square of a prime above 1000. Then two equal values can print differently. ...
 		!"!#!$!%!&!'!(!)!*!+!,!-!.!/!0!1!2!3!4!5!6)text",
 R"text(roots	Numerical analysis	tests/roots_tests.cpp tests/fuzz/roots_fuzz.cpp	Only rational roots are returned. Irrational and complex roots — radical / Cardano (cubic) / Ferrari (quartic) closed forms, and a symbolic RootOf for the unsolvable-in-radicals case — are a planned extension and are not produced here. A polynomial such as x^2 + 1 (complex roots) or x^2 - 2 (irrational roots) therefore reports no roots — an empty vector, not an error.
@@ -114232,7 +114222,9 @@ R"text(sequence_alignment	Algorithms and data structures	tests/sequence_alignmen
 R"text(series	Calculus	tests/series_tests.cpp tests/fuzz/series_fuzz.cpp	
 		!"!#)text",
 R"text(simd	Parallel and distributed computing	tests/simd_tests.cpp	
-		!"!#!$!%!&!'!(!)!*)text",
+enum class Isa : std::uint8_t	#enum-class-isa--stduint8_t	!"
+Kernels	#kernels	!$!%!&!'!(!)!*
+		!#)text",
 R"text(simplify	Expressions	tests/simplify_tests.cpp tests/fuzz/simplify_fuzz.cpp	
 		!")text",
 R"text(simulation	Simulation	tests/simulation_tests.cpp tests/fuzz/simulation_fuzz.cpp	Simulation is double precision; the tolerances bound an estimate of the error of each step. Where an equation has no finite value at a step the solver tries, the step is shortened and tried again. The error undefined_value comes only when a smaller step does not help, and at once for a fixed step. SimulationOptions::absolute (1e-10) is in the units of each state. States much smaller than 1, such as the flux of a small core, need it smaller in proportion. Dummy derivatives are chosen at the start. ...

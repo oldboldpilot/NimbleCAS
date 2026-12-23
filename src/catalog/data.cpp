@@ -765,14 +765,14 @@ BigInt::from_u64	static auto from_u64(std::uint64_t v) -> BigInt
 BigInt::from_string	static auto from_string(std::string_view s) -> Result<BigInt>	Parse an optionally signed decimal integer. Accepts a leading '+'/'-', then one or more decimal digits ("0" and "-0" both denote zero). Empty input or any non-digit character yields MathError::syntax_error.
 BigInt::limbs	auto limbs() const -> std::vector<std::uint32_t>	The magnitude in base 2^32, least significant limb first and without zeros at the top: for algorithms outside this class that work on the words. from_limbs is the inverse; it accepts zeros at the top, and gives 0 for no limbs whatever the sign.
 BigInt::from_limbs	static auto from_limbs(std::vector<std::uint32_t> limbs, bool negative = false) -> BigInt	
-BigInt::to_u64	auto to_u64() const noexcept -> std::optional<std::uint64_t>	The value as a machine integer, or nothing if it does not fit.
+BigInt::to_u64	constexpr auto to_u64() const noexcept -> std::optional<std::uint64_t>	The value as a machine integer, or nothing if it does not fit.
 BigInt::to_i64	auto to_i64() const noexcept -> std::optional<std::int64_t>	
 BigInt::to_string	auto to_string() const -> std::string	Canonical decimal rendering: "-" only for negative values, "0" for zero, and no superfluous leading zeros.
-BigInt::is_zero	auto is_zero() const noexcept -> bool	
-BigInt::is_negative	auto is_negative() const noexcept -> bool	
-BigInt::sign	auto sign() const noexcept -> int	
-BigInt::abs	auto abs() const -> BigInt	
-BigInt::negate	auto negate() const -> BigInt	
+BigInt::is_zero	constexpr auto is_zero() const noexcept -> bool	
+BigInt::is_negative	constexpr auto is_negative() const noexcept -> bool	
+BigInt::sign	constexpr auto sign() const noexcept -> int	
+BigInt::abs	constexpr auto abs() const -> BigInt	
+BigInt::negate	constexpr auto negate() const -> BigInt	
 BigInt::add	auto add(const BigInt& o) const -> BigInt	
 BigInt::subtract	auto subtract(const BigInt& o) const -> BigInt	
 BigInt::multiply	auto multiply(const BigInt& o) const -> BigInt	
@@ -788,11 +788,11 @@ BigMatrix::from_rows	static auto from_rows(std::vector<std::vector<BigRational>>
 BigMatrix::identity	static auto identity(std::size_t n) -> BigMatrix	The n x n identity (1 on the diagonal, 0 elsewhere). identity(0) is the 0x0 matrix.
 BigMatrix::zero	static auto zero(std::size_t rows, std::size_t cols) -> BigMatrix	The rows x cols all-zero matrix.
 BigMatrix::from_matrix	static auto from_matrix(const Matrix& a) -> Result<BigMatrix>	PROMOTE an int64-Rational Matrix into the unbounded tier, mapping each entry a.at(i, j) to BigRational::make(from_i64(num), from_i64(den)). A Rational is always canonical (den >= 1), so the promotion never fails; the Result surface is uniform.
-BigMatrix::rows	auto rows() const noexcept -> std::size_t	
-BigMatrix::cols	auto cols() const noexcept -> std::size_t	
-BigMatrix::is_square	auto is_square() const noexcept -> bool	
-BigMatrix::at	auto at(std::size_t i, std::size_t j) const -> const BigRational&	Entry (i, j). Asserted in-range: callers hold indices below rows()/cols().
-BigMatrix::is_equal	auto is_equal(const BigMatrix& o) const noexcept -> bool	
+BigMatrix::rows	constexpr auto rows() const noexcept -> std::size_t	
+BigMatrix::cols	constexpr auto cols() const noexcept -> std::size_t	
+BigMatrix::is_square	constexpr auto is_square() const noexcept -> bool	
+BigMatrix::at	constexpr auto at(std::size_t i, std::size_t j) const -> const BigRational&	Entry (i, j). Asserted in-range: callers hold indices below rows()/cols().
+BigMatrix::is_equal	constexpr auto is_equal(const BigMatrix& o) const noexcept -> bool	
 BigMatrix::add	auto add(const BigMatrix& o) const -> Result<BigMatrix>	Entrywise sum / difference; dimensions must match, else domain_error.
 BigMatrix::subtract	auto subtract(const BigMatrix& o) const -> Result<BigMatrix>	
 BigMatrix::scale	auto scale(const BigRational& s) const -> Result<BigMatrix>	Multiply every entry by a scalar. Never fails, but returns Result for a uniform surface.
@@ -831,11 +831,11 @@ BigRational::from_bigint	static auto from_bigint(const BigInt& n) -> BigRational
 BigRational::from_int	static auto from_int(std::int64_t v) -> BigRational	
 BigRational::make	static auto make(BigInt num, BigInt den) -> Result<BigRational>	Construct num/den in canonical form. A zero denominator yields MathError::division_by_zero; otherwise the fraction is reduced and its sign normalised onto the numerator.
 BigRational::from_string	static auto from_string(std::string_view s) -> Result<BigRational>	Parse "num/den" or a bare integer "num". Each side follows BigInt::from_string (optional leading sign, then decimal digits). A malformed side yields MathError::syntax_error; a denominator of zero yields MathError::division_by_zero.
-BigRational::numerator	auto numerator() const noexcept -> const BigInt&	
-BigRational::denominator	auto denominator() const noexcept -> const BigInt&	
-BigRational::is_zero	auto is_zero() const noexcept -> bool	
-BigRational::is_integer	auto is_integer() const -> bool	
-BigRational::sign	auto sign() const noexcept -> int	Sign of the value: -1, 0, or +1. Since den_ > 0, it is exactly the sign of num_.
+BigRational::numerator	constexpr auto numerator() const noexcept -> const BigInt&	
+BigRational::denominator	constexpr auto denominator() const noexcept -> const BigInt&	
+BigRational::is_zero	constexpr auto is_zero() const noexcept -> bool	
+BigRational::is_integer	constexpr auto is_integer() const -> bool	
+BigRational::sign	constexpr auto sign() const noexcept -> int	Sign of the value: -1, 0, or +1. Since den_ > 0, it is exactly the sign of num_.
 BigRational::to_string	auto to_string() const -> std::string	"num/den", or just "num" when the value is integral (den_ == 1).
 BigRational::to_double	auto to_double() const -> double	APPROXIMATE conversion to double (the only lossy operation on this type): the nearest double to num_/den_ for in-range magnitudes, +/-inf when the integer part exceeds the double range. Never use it where exactness matters.
 BigRational::add	auto add(const BigRational& o) const -> BigRational	
@@ -850,13 +850,13 @@ BigRationalPoly	class BigRationalPoly	BigRationalPoly — dense univariate polyn
 BigRationalPoly::from_coeffs	static auto from_coeffs(std::vector<BigRational> coeffs) -> BigRationalPoly	Coefficients are trimmed on construction; a trailing zero BigRational is dropped.
 BigRationalPoly::constant	static auto constant(const BigRational& c) -> BigRationalPoly	
 BigRationalPoly::monomial	static auto monomial(const BigRational& coeff, std::size_t degree) -> BigRationalPoly	
-BigRationalPoly::zero	static auto zero() -> BigRationalPoly	
+BigRationalPoly::zero	static constexpr auto zero() -> BigRationalPoly	
 BigRationalPoly::from_ratpoly	static auto from_ratpoly(const RationalPoly& p) -> BigRationalPoly	Lift an int64 RationalPoly into the bignum tier. Each int64 Rational coefficient is already canonical (den > 0, reduced), so the widening is exact and cannot fail.
-BigRationalPoly::is_zero	auto is_zero() const noexcept -> bool	
-BigRationalPoly::degree	auto degree() const noexcept -> std::int64_t	
-BigRationalPoly::coefficient	auto coefficient(std::size_t i) const -> BigRational	
-BigRationalPoly::leading_coefficient	auto leading_coefficient() const -> BigRational	
-BigRationalPoly::coefficients	auto coefficients() const noexcept -> std::span<const BigRational>	
+BigRationalPoly::is_zero	constexpr auto is_zero() const noexcept -> bool	
+BigRationalPoly::degree	constexpr auto degree() const noexcept -> std::int64_t	
+BigRationalPoly::coefficient	constexpr auto coefficient(std::size_t i) const -> BigRational	
+BigRationalPoly::leading_coefficient	constexpr auto leading_coefficient() const -> BigRational	
+BigRationalPoly::coefficients	constexpr auto coefficients() const noexcept -> std::span<const BigRational>	
 BigRationalPoly::add	auto add(const BigRationalPoly& o) const -> BigRationalPoly	
 BigRationalPoly::subtract	auto subtract(const BigRationalPoly& o) const -> BigRationalPoly	
 BigRationalPoly::multiply	auto multiply(const BigRationalPoly& o) const -> BigRationalPoly	
@@ -868,7 +868,7 @@ BigRationalPoly::monic	auto monic() const -> Result<BigRationalPoly>	Divide the 
 BigRationalPoly::divide	auto divide(const BigRationalPoly& divisor) const -> Result<BigRatPolyDivMod>	Euclidean division: (quotient, remainder) with *this == quotient * divisor + remainder and deg(remainder) < deg(divisor). Over the field this is always exact; the only failure is a zero divisor.
 BigRationalPoly::gcd	auto gcd(const BigRationalPoly& o) const -> Result<BigRationalPoly>	Monic greatest common divisor via the Euclidean algorithm (gcd(0,0) == 0).
 BigRationalPoly::to_ratpoly	auto to_ratpoly() const -> Result<RationalPoly>	Narrow back down to the int64 RationalPoly tier. Fails with MathError::overflow when any coefficient's numerator or denominator no longer fits an int64.
-BigRationalPoly::is_equal	auto is_equal(const BigRationalPoly& o) const -> bool	
+BigRationalPoly::is_equal	constexpr auto is_equal(const BigRationalPoly& o) const -> bool	
 BigRationalPoly::to_string	auto to_string(std::string_view var = "x") const -> std::string	
 BigRatPolyDivMod	struct BigRatPolyDivMod	)text",
 R"text(bigresultant	docs/reference/bigresultant.md	Resultant & discriminant over `BigRational` via the Euclidean PRS — the overflow-free field-norm substrate for the bignum Trager path.
@@ -2015,8 +2015,8 @@ CowPtr::use_count	auto use_count() const noexcept -> long
 as	template <typename T, typename... Ts> auto as(const std::variant<Ts...>& v) -> std::optional<std::unique_ptr<const T>>	Variant alternative access (Rules 3/4/32). Pointer-free, exception-free counterpart to std::get_if. When the variant currently holds a T, returns the alternative wrapped in a std::unique_ptr<const T>; otherwise returns std::nullopt. The presence guard is std::optional — "maybe absent" is the honest meaning of a variant peek, so MathError stays reserved for real failures (a wrong alternative is not an error). Memory is RAII (Rule 4): unique_ptr is the default smart pointer — exclusive, caller-local ownership, no atomic refcount, no sharing. No raw pointer is ever formed: an aliasing pointer would require the address-of the alternative (a raw-pointer expression), so the alternative is copied into the unique_ptr instead. The engaged optional always holds a non-null pointer (make_unique never returns null), so a caller that took the `has_value()` branch may dereference **result without a null check. std::get cannot throw here — it is guarded by holds_alternative and thus unreachable on the wrong alternative (Rule 32).
 get_ref	template <typename T, typename... Ts> constexpr auto get_ref(const std::variant<Ts...>& v) noexcept -> std::optional<std::reference_wrapper<const T>>	The same peek without a copy, for reading in place: the alternative when the variant holds a T, otherwise std::nullopt. The reference is valid while v is alive and unchanged, so a temporary is rejected.
 get_ref	template <typename T, typename... Ts> auto get_ref(const std::variant<Ts...>&&) = delete	
-environment_variable	#pragma clang diagnostic push #pragma clang diagnostic ignored "-Wdeprecated-declarations" inline auto environment_variable(const std::string& name) -> std::optional<std::string>	The value of an environment variable, nullopt when it is not set. std::getenv answers with an address, which is tested and copied here and nowhere else. Not safe against a concurrent setenv. The MSVC headers deprecate getenv for the race named above.
-ParsedNumber	#pragma clang diagnostic pop struct ParsedNumber	
+environment_variable	auto environment_variable(const std::string& name) -> std::optional<std::string>	The value of an environment variable, nullopt when it is not set. std::getenv answers with an address, which is tested and copied here and nowhere else. Not safe against a concurrent setenv.
+ParsedNumber	struct ParsedNumber	The result of parse_number: from_chars' error code and the number of characters it read.
 parse_number	template <typename T, typename... Format> auto parse_number(std::string_view text, T& out, Format... format) noexcept -> ParsedNumber	std::from_chars over a string_view. It reports how far it read as a count, so callers hold no address into the text. `format` is an integer base or a std::chars_format.)text",
 R"text(coulomb_functions	docs/reference/coulomb_functions.md	Coulomb functions H, f, h, s and c, repulsive and attractive (DLMF 33).
 coulomb_h_plus	auto coulomb_h_plus(int ell, double eta, double rho) -> Result<std::complex<double>>	H_l^+(eta, rho) = G_l + i F_l and H_l^- = G_l - i F_l (33.2.7, 33.2.11), rho > 0.
@@ -4976,11 +4976,11 @@ Matrix	class Matrix	Matrix — a dense rows_ x cols_ grid of exact Rational entr
 Matrix::from_rows	static auto from_rows(std::vector<std::vector<Rational>> rows) -> Result<Matrix>	Build from a list of rows. Every row must have the same length, otherwise the matrix is ragged and construction fails with domain_error. An empty list yields the 0x0 matrix; a list of empty rows yields an r x 0 matrix.
 Matrix::identity	static auto identity(std::size_t n) -> Matrix	The n x n identity (1 on the diagonal, 0 elsewhere). identity(0) is the 0x0 matrix.
 Matrix::zero	static auto zero(std::size_t rows, std::size_t cols) -> Matrix	The rows x cols all-zero matrix.
-Matrix::rows	auto rows() const noexcept -> std::size_t	
-Matrix::cols	auto cols() const noexcept -> std::size_t	
-Matrix::is_square	auto is_square() const noexcept -> bool	
-Matrix::at	auto at(std::size_t i, std::size_t j) const -> const Rational&	Entry (i, j). Asserted in-range: callers hold indices below rows()/cols().
-Matrix::is_equal	auto is_equal(const Matrix& o) const noexcept -> bool	
+Matrix::rows	constexpr auto rows() const noexcept -> std::size_t	
+Matrix::cols	constexpr auto cols() const noexcept -> std::size_t	
+Matrix::is_square	constexpr auto is_square() const noexcept -> bool	
+Matrix::at	constexpr auto at(std::size_t i, std::size_t j) const -> const Rational&	Entry (i, j). Asserted in-range: callers hold indices below rows()/cols().
+Matrix::is_equal	constexpr auto is_equal(const Matrix& o) const noexcept -> bool	
 Matrix::add	auto add(const Matrix& o) const -> Result<Matrix>	Entrywise sum / difference; dimensions must match, else domain_error.
 Matrix::subtract	auto subtract(const Matrix& o) const -> Result<Matrix>	
 Matrix::scale	auto scale(const Rational& s) const -> Result<Matrix>	Multiply every entry by a scalar.
@@ -6542,11 +6542,11 @@ R"text(polynomial	docs/reference/polynomial.md	Dense univariate `int64` polynomi
 Polynomial	class Polynomial	
 Polynomial::constant	static auto constant(std::int64_t c) -> Polynomial	c (degree 0), or coeff * x^degree.
 Polynomial::monomial	static auto monomial(std::int64_t coeff, std::size_t degree) -> Polynomial	
-Polynomial::is_zero	auto is_zero() const noexcept -> bool	
-Polynomial::degree	auto degree() const noexcept -> std::int64_t	Degree of the polynomial; -1 for the zero polynomial (conventional).
-Polynomial::coefficient	auto coefficient(std::size_t i) const noexcept -> std::int64_t	Coefficient of x^i (0 beyond the stored degree).
-Polynomial::leading_coefficient	auto leading_coefficient() const noexcept -> std::int64_t	
-Polynomial::coefficients	auto coefficients() const noexcept -> std::span<const std::int64_t>	
+Polynomial::is_zero	constexpr auto is_zero() const noexcept -> bool	
+Polynomial::degree	constexpr auto degree() const noexcept -> std::int64_t	Degree of the polynomial; -1 for the zero polynomial (conventional).
+Polynomial::coefficient	constexpr auto coefficient(std::size_t i) const noexcept -> std::int64_t	Coefficient of x^i (0 beyond the stored degree).
+Polynomial::leading_coefficient	constexpr auto leading_coefficient() const noexcept -> std::int64_t	
+Polynomial::coefficients	constexpr auto coefficients() const noexcept -> std::span<const std::int64_t>	
 Polynomial::add	auto add(const Polynomial& other) const -> Result<Polynomial>	Ring operations (overflow-checked, exact).
 Polynomial::subtract	auto subtract(const Polynomial& other) const -> Result<Polynomial>	
 Polynomial::scale	auto scale(std::int64_t s) const -> Result<Polynomial>	
@@ -6563,7 +6563,7 @@ Polynomial::evaluate_batch	auto evaluate_batch(std::span<const float> xs) const 
 Polynomial::evaluate_batch_into	auto evaluate_batch_into(std::span<const float> xs, std::span<float> out) const -> bool	Allocation-free batch evaluation: writes p(xs[i]) into out[i] for each i < xs.size(), returning false (a no-op) when out is smaller than xs. This is the fast path — evaluate_batch() is a thin wrapper that allocates the result. Profiling (perf) shows the returning form is dominated by the per-call output allocation on large sweeps; reusing one caller buffer across calls removes that cost, leaving only the SIMD Horner and DRAM bandwidth. PRECONDITION: `xs` and `out` must NOT overlap. The vectorised Horner seeds `out` with the leading coefficient before it reads `xs`, so aliasing the two buffers would clobber the inputs. (evaluate_batch() always passes a fresh, disjoint buffer.)
 Polynomial::evaluate_batch_parallel_into	auto evaluate_batch_parallel_into(std::span<const float> xs, std::span<float> out, std::size_t grain = default_batch_grain) const -> bool	Parallel batch evaluation — shards [0, xs.size()) across the fork-join runtime (nimblecas.parallel; TBB on Linux/macOS, the standard library on Windows) and evaluates each shard with the serial SIMD Horner (evaluate_batch_into) on its own disjoint slice. perf on a Xeon Gold 6152 (AVX-512) shows evaluate_batch_into is memory-LATENCY bound at one thread (IPC 0.31, ~56% of cycles stalled on L3 misses), so spreading shards across cores hides that latency: cpu_bench measures ~17-19x on that 88-thread dual-socket box at 50M elements (default grain, ~46 GB/s aggregate — the memory-bandwidth ceiling); the exact factor is hardware-dependent. The result is BIT-IDENTICAL to evaluate_batch_into — the shards partition the same indices and each runs the identical Horner; no reduction or reordering. PRECONDITION (as evaluate_batch_into): `xs` and `out` must NOT overlap. `grain` is the minimum shard size; below `grain` items this runs serially (returns identically). Returns false (a no-op) when out is smaller than xs. Prefer the serial path for small n.
 Polynomial::evaluate_batch_parallel	auto evaluate_batch_parallel(std::span<const float> xs, std::size_t grain = default_batch_grain) const -> std::vector<float>	Allocating convenience wrapper over evaluate_batch_parallel_into (mirrors evaluate_batch).
-Polynomial::is_equal	auto is_equal(const Polynomial& other) const noexcept -> bool	
+Polynomial::is_equal	constexpr auto is_equal(const Polynomial& other) const noexcept -> bool	
 Polynomial::to_string	auto to_string(std::string_view var = "x") const -> std::string	)text",
 R"text(portable_math	docs/reference/portable_math.md	Elementary functions in double precision that give the same bits on every platform, for reproducible randomized searches.
 portable_log	auto portable_log(double x) -> Result<double>	The natural logarithm, with a relative error below 1e-15. domain_error unless x is positive and finite.
@@ -7402,10 +7402,10 @@ R"text(ratpoly	docs/reference/ratpoly.md	Exact `Rational` and dense polynomials 
 Rational	class Rational	Rational — an exact fraction num/den in lowest terms with den > 0. The canonical form (den > 0, gcd(|num|, den) == 1, zero represented as 0/1) makes equality a field-wise compare and keeps intermediate magnitudes as small as int64 allows. Every arithmetic operation is overflow-checked and returns Result.
 Rational::make	static auto make(std::int64_t num, std::int64_t den) -> Result<Rational>	Construct num/den in canonical form. Fails with division_by_zero (den == 0) or overflow (an int64 boundary such as INT64_MIN that cannot be sign-normalised).
 Rational::from_int	static auto from_int(std::int64_t v) -> Rational	
-Rational::numerator	auto numerator() const noexcept -> std::int64_t	
-Rational::denominator	auto denominator() const noexcept -> std::int64_t	
-Rational::is_zero	auto is_zero() const noexcept -> bool	
-Rational::is_integer	auto is_integer() const noexcept -> bool	
+Rational::numerator	constexpr auto numerator() const noexcept -> std::int64_t	
+Rational::denominator	constexpr auto denominator() const noexcept -> std::int64_t	
+Rational::is_zero	constexpr auto is_zero() const noexcept -> bool	
+Rational::is_integer	constexpr auto is_integer() const noexcept -> bool	
 Rational::add	auto add(const Rational& o) const -> Result<Rational>	
 Rational::subtract	auto subtract(const Rational& o) const -> Result<Rational>	
 Rational::multiply	auto multiply(const Rational& o) const -> Result<Rational>	
@@ -7417,11 +7417,11 @@ RationalPoly::from_coeffs	static auto from_coeffs(std::vector<Rational> coeffs) 
 RationalPoly::from_polynomial	static auto from_polynomial(const Polynomial& p) -> RationalPoly	Lift an integer polynomial into Q[x] (each coefficient over denominator 1).
 RationalPoly::constant	static auto constant(const Rational& c) -> RationalPoly	
 RationalPoly::monomial	static auto monomial(const Rational& coeff, std::size_t degree) -> RationalPoly	
-RationalPoly::is_zero	auto is_zero() const noexcept -> bool	
-RationalPoly::degree	auto degree() const noexcept -> std::int64_t	
-RationalPoly::coefficient	auto coefficient(std::size_t i) const -> Rational	
-RationalPoly::leading_coefficient	auto leading_coefficient() const -> Rational	
-RationalPoly::coefficients	auto coefficients() const noexcept -> std::span<const Rational>	
+RationalPoly::is_zero	constexpr auto is_zero() const noexcept -> bool	
+RationalPoly::degree	constexpr auto degree() const noexcept -> std::int64_t	
+RationalPoly::coefficient	constexpr auto coefficient(std::size_t i) const -> Rational	
+RationalPoly::leading_coefficient	constexpr auto leading_coefficient() const -> Rational	
+RationalPoly::coefficients	constexpr auto coefficients() const noexcept -> std::span<const Rational>	
 RationalPoly::add	auto add(const RationalPoly& o) const -> Result<RationalPoly>	
 RationalPoly::subtract	auto subtract(const RationalPoly& o) const -> Result<RationalPoly>	
 RationalPoly::scale	auto scale(const Rational& s) const -> Result<RationalPoly>	
@@ -7431,7 +7431,7 @@ RationalPoly::divide	auto divide(const RationalPoly& divisor) const -> Result<Ra
 RationalPoly::gcd	auto gcd(const RationalPoly& o) const -> Result<RationalPoly>	Monic greatest common divisor via the Euclidean algorithm (gcd(0,0) == 0).
 RationalPoly::derivative	auto derivative() const -> Result<RationalPoly>	Formal derivative d/dx.
 RationalPoly::to_polynomial	auto to_polynomial() const -> Result<Polynomial>	Convert back to an integer polynomial when every coefficient is integral; fails with domain_error otherwise.
-RationalPoly::is_equal	auto is_equal(const RationalPoly& o) const noexcept -> bool	
+RationalPoly::is_equal	constexpr auto is_equal(const RationalPoly& o) const noexcept -> bool	
 RationalPoly::to_string	auto to_string(std::string_view var = "x") const -> std::string	
 RationalDivMod	struct RationalDivMod	)text",
 R"text(reader	docs/reference/reader.md	Text → `Expr` parser (the eval surface): precedence-climbing, exact-only (rationals never reals), round-trips `to_string`; malformed input → honest `MathError::syntax_error`.
@@ -7551,8 +7551,8 @@ Rng::split	auto split(std::uint64_t index) const noexcept -> Rng	Returns an inde
 Rng::next_unit	auto next_unit() noexcept -> double	Distribution methods: each consumes one raw draw from this stream.
 Rng::next_double	auto next_double(double lo, double hi) -> Result<double>	
 Rng::next_int	auto next_int(std::int64_t lo, std::int64_t hi) -> Result<std::int64_t>	
-Rng::key	auto key() const noexcept -> std::uint64_t	Observers (useful for reproducibility checks and checkpointing).
-Rng::counter	auto counter() const noexcept -> std::uint64_t	)text",
+Rng::key	constexpr auto key() const noexcept -> std::uint64_t	Observers (useful for reproducibility checks and checkpointing).
+Rng::counter	constexpr auto counter() const noexcept -> std::uint64_t	)text",
 R"text(root_sums	docs/reference/root_sums.md	Exact sums of square roots with rational coefficients: an ordered field.
 RootTerm	struct RootTerm	
 RootSum	class RootSum	
@@ -9027,7 +9027,7 @@ R"text(taskdag	docs/reference/taskdag.md	Deterministic single-node task-DAG sche
 TaskRegistry	class TaskRegistry	Registry mapping versioned OpId strings to executable TaskFn bodies. The coordinator and worker processes populate an identical registry at startup.
 TaskRegistry::register_op	auto register_op(OpId id, TaskFn fn) -> Result<void>	Registers `fn` under `id`. Fails with domain_error if `id` violates the OpId grammar (<domain>.<op>/v<N>, ASCII, <= 256 bytes) or is already registered.
 TaskRegistry::find	auto find(std::string_view id) const noexcept -> std::optional<std::reference_wrapper<const TaskFn>>	Lookup. nullopt if absent; the reference stays valid as long as the registry does.
-TaskRegistry::size	auto size() const noexcept -> std::size_t	Number of registered operations.
+TaskRegistry::size	constexpr auto size() const noexcept -> std::size_t	Number of registered operations.
 TaskRegistry::fingerprint	auto fingerprint() const noexcept -> std::uint64_t	FNV-1a fingerprint over sorted OpIds, each followed by '\0'.
 TaskId	struct TaskId	Opaque handle to a task within the TaskGraph that issued it. TaskId order == issuance order == a valid topological order (a task can only depend on already-issued ids).
 CostHint	struct CostHint	Recorded cost estimate for a task, in seconds, e.g. from a prior profiling run. Neither executor SCHEDULES with it — both are plain level-synchronous wavefront schedulers, and a future cost-aware scheduler (critical-path ordering, load balancing across a distributed backend) would read it via TaskGraph::hint(id). It is not unused, though: the SGEE coordinator sums mean_seconds to derive a default run deadline when none is configured. A hint is therefore advisory about TIME, never about RESULTS — a wrong or absent estimate can only affect how long the run is willing to wait, never what it computes.
@@ -9035,14 +9035,14 @@ TaskGraph	class TaskGraph	Builds a dependency graph of pure computation tasks. I
 TaskGraph::add_task	auto add_task(TaskFn fn, std::span<const TaskId> deps = {}, CostHint hint = {}) -> Result<TaskId>	Appends a new task depending on `deps` (parents' outputs are passed to `fn` in this exact order) with an optional cost hint, returning the new task's TaskId. Fails with domain_error, WITHOUT adding the task, if any entry of `deps` references a TaskId unknown to this graph — i.e. dep.value >= size() at the time of this call (it names a task not yet issued, or one from a different graph).
 TaskGraph::add_named_task	auto add_named_task(const TaskRegistry& reg, OpId op, std::span<const TaskId> deps = {}, CostHint hint = {}) -> Result<TaskId>	Appends a new task whose TaskFn body is copied from `reg` for `op`. Fails with domain_error (adding nothing) if `op` is not in `reg` or any entry of `deps` is unknown.
 TaskGraph::add_named_task	auto add_named_task(const TaskRegistry& reg, OpId op, std::vector<Payload> literals, std::span<const TaskId> deps = {}, CostHint hint = {}) -> Result<TaskId>	Appends a new named task with bound literal arguments. Fails with domain_error (adding nothing) if `op` is not in `reg` or any entry of `deps` is unknown.
-TaskGraph::size	auto size() const noexcept -> std::size_t	Number of tasks issued so far.
-TaskGraph::deps	auto deps(TaskId id) const noexcept -> std::span<const TaskId>	This task's dependencies, in the exact order given to add_task.
-TaskGraph::literals	auto literals(TaskId id) const noexcept -> std::span<const Payload>	Bound literal arguments for this task (empty for tasks added without literals).
-TaskGraph::depth	auto depth(TaskId id) const noexcept -> std::size_t	This task's wavefront level: 0 for a task with no dependencies, else 1 + max(parent depth).
-TaskGraph::hint	auto hint(TaskId id) const noexcept -> const CostHint&	The cost hint recorded at add_task.
-TaskGraph::op_id	auto op_id(TaskId id) const noexcept -> std::string_view	The op_id recorded at add_named_task, or empty for a plain add_task closure.
-TaskGraph::num_levels	auto num_levels() const noexcept -> std::size_t	Number of distinct depths present (0 for an empty graph).
-TaskGraph::level	auto level(std::size_t d) const noexcept -> std::span<const TaskId>	Every TaskId at the given depth, in ascending TaskId (== issuance) order.
+TaskGraph::size	constexpr auto size() const noexcept -> std::size_t	Number of tasks issued so far.
+TaskGraph::deps	constexpr auto deps(TaskId id) const noexcept -> std::span<const TaskId>	This task's dependencies, in the exact order given to add_task.
+TaskGraph::literals	constexpr auto literals(TaskId id) const noexcept -> std::span<const Payload>	Bound literal arguments for this task (empty for tasks added without literals).
+TaskGraph::depth	constexpr auto depth(TaskId id) const noexcept -> std::size_t	This task's wavefront level: 0 for a task with no dependencies, else 1 + max(parent depth).
+TaskGraph::hint	constexpr auto hint(TaskId id) const noexcept -> const CostHint&	The cost hint recorded at add_task.
+TaskGraph::op_id	constexpr auto op_id(TaskId id) const noexcept -> std::string_view	The op_id recorded at add_named_task, or empty for a plain add_task closure.
+TaskGraph::num_levels	constexpr auto num_levels() const noexcept -> std::size_t	Number of distinct depths present (0 for an empty graph).
+TaskGraph::level	constexpr auto level(std::size_t d) const noexcept -> std::span<const TaskId>	Every TaskId at the given depth, in ascending TaskId (== issuance) order.
 TaskGraph::invoke	auto invoke(TaskId id, std::span<const Payload> args) const -> Result<Payload>	Invokes this task's TaskFn with the given parent outputs. Safe to call concurrently for distinct `id`s, since TaskFn is required to be pure (see TaskFn's doc comment).
 TaskRunResult	struct TaskRunResult	Result of running a TaskGraph to completion.
 Executor	class Executor	Pluggable execution backend for a TaskGraph. Every Executor must honour the determinism contract documented at the top of this module: for a given TaskGraph, `run` must return outputs bit-identical to every other Executor's, because a TaskFn's result depends only on its own parents' payloads.

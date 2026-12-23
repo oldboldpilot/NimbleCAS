@@ -51,12 +51,12 @@ public:
     [[nodiscard]] static auto from_string(std::string_view s) -> Result<BigRational>;
 
     // --- Accessors ---------------------------------------------------------
-    [[nodiscard]] auto numerator() const noexcept -> const BigInt& { return num_; }
-    [[nodiscard]] auto denominator() const noexcept -> const BigInt& { return den_; }
-    [[nodiscard]] auto is_zero() const noexcept -> bool { return num_.is_zero(); }
-    [[nodiscard]] auto is_integer() const -> bool { return den_ == BigInt::from_u64(1); }
+    [[nodiscard]] constexpr auto numerator() const noexcept -> const BigInt& { return num_; }
+    [[nodiscard]] constexpr auto denominator() const noexcept -> const BigInt& { return den_; }
+    [[nodiscard]] constexpr auto is_zero() const noexcept -> bool { return num_.is_zero(); }
+    [[nodiscard]] constexpr auto is_integer() const -> bool { return den_ == BigInt::from_u64(1); }
     // Sign of the value: -1, 0, or +1. Since den_ > 0, it is exactly the sign of num_.
-    [[nodiscard]] auto sign() const noexcept -> int { return num_.sign(); }
+    [[nodiscard]] constexpr auto sign() const noexcept -> int { return num_.sign(); }
     // "num/den", or just "num" when the value is integral (den_ == 1).
     [[nodiscard]] auto to_string() const -> std::string;
     // APPROXIMATE conversion to double (the only lossy operation on this type): the
@@ -83,17 +83,17 @@ public:
     // Compare a/b against c/d by cross-multiplying with the POSITIVE denominators: with
     // b, d > 0 the sign of a*d - c*b is the sign of the true difference, so no direction
     // flip is ever needed and the ordering is total.
-    [[nodiscard]] auto operator<=>(const BigRational& o) const -> std::strong_ordering {
+    [[nodiscard]] constexpr auto operator<=>(const BigRational& o) const -> std::strong_ordering {
         return den_ == o.den_ ? num_ <=> o.num_ : num_.multiply(o.den_) <=> o.num_.multiply(den_);
     }
     // Canonical form (reduced, den_ > 0) makes equality a plain field-wise compare.
-    [[nodiscard]] auto operator==(const BigRational& o) const -> bool {
+    [[nodiscard]] constexpr auto operator==(const BigRational& o) const -> bool {
         return num_ == o.num_ && den_ == o.den_;
     }
 
 private:
     // Raw constructor: assumes num/den already satisfy the class invariants.
-    BigRational(BigInt num, BigInt den) : num_(std::move(num)), den_(std::move(den)) {}
+    constexpr BigRational(BigInt num, BigInt den) : num_(std::move(num)), den_(std::move(den)) {}
 
     // *this + o, or - o if negative.
     [[nodiscard]] auto sum(const BigRational& o, bool negative) const -> BigRational;

@@ -48,20 +48,20 @@ public:
     // The rows x cols all-zero matrix.
     [[nodiscard]] static auto zero(std::size_t rows, std::size_t cols) -> Matrix;
 
-    [[nodiscard]] auto rows() const noexcept -> std::size_t { return rows_; }
-    [[nodiscard]] auto cols() const noexcept -> std::size_t { return cols_; }
-    [[nodiscard]] auto is_square() const noexcept -> bool { return rows_ == cols_; }
+    [[nodiscard]] constexpr auto rows() const noexcept -> std::size_t { return rows_; }
+    [[nodiscard]] constexpr auto cols() const noexcept -> std::size_t { return cols_; }
+    [[nodiscard]] constexpr auto is_square() const noexcept -> bool { return rows_ == cols_; }
 
     // Entry (i, j). Asserted in-range: callers hold indices below rows()/cols().
-    [[nodiscard]] auto at(std::size_t i, std::size_t j) const -> const Rational& {
+    [[nodiscard]] constexpr auto at(std::size_t i, std::size_t j) const -> const Rational& {
         assert(i < rows_ && j < cols_ && "Matrix::at out of range");
         return data_[i * cols_ + j];
     }
 
-    [[nodiscard]] auto operator==(const Matrix& o) const noexcept -> bool {
+    [[nodiscard]] constexpr auto operator==(const Matrix& o) const noexcept -> bool {
         return rows_ == o.rows_ && cols_ == o.cols_ && data_ == o.data_;
     }
-    [[nodiscard]] auto is_equal(const Matrix& o) const noexcept -> bool { return *this == o; }
+    [[nodiscard]] constexpr auto is_equal(const Matrix& o) const noexcept -> bool { return *this == o; }
 
     // --- arithmetic (all Result; dimension / overflow errors propagate) ---
 
@@ -106,7 +106,7 @@ public:
     [[nodiscard]] auto to_string() const -> std::string;
 
 private:
-    Matrix(std::size_t rows, std::size_t cols, std::vector<Rational> data)
+    constexpr Matrix(std::size_t rows, std::size_t cols, std::vector<Rational> data)
         : rows_(rows), cols_(cols), data_(std::move(data)) {}
 
     std::size_t rows_{0};

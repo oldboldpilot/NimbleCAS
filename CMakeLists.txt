@@ -47,6 +47,7 @@ include(NimblecasPlugin)  # loosely-coupled DI ports & SHARED plugin helpers
 add_library(nimblecas_core ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_core PUBLIC
   FILE_SET CXX_MODULES FILES src/core/core.cppm)
+target_sources(nimblecas_core PRIVATE src/core/core.cpp)
 target_link_libraries(nimblecas_core PUBLIC std_module)
 
 # ---- nimblecas.plugin : DI container & dynamic shared-library plugin loader ----
@@ -97,6 +98,7 @@ target_link_libraries(nimblecas_fastjson PUBLIC std_module)
 add_library(nimblecas_parallel ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_parallel PUBLIC
   FILE_SET CXX_MODULES FILES src/parallel/parallel.cppm)
+target_sources(nimblecas_parallel PRIVATE src/parallel/parallel.cpp)
 target_link_libraries(nimblecas_parallel PUBLIC std_module)
 if(NOT WIN32)
   # Intel oneTBB backend on Linux/macOS (Windows uses the standard library).
@@ -134,12 +136,14 @@ target_link_libraries(nimblecas_simplify
 add_library(nimblecas_simd ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_simd PUBLIC
   FILE_SET CXX_MODULES FILES src/simd/simd.cppm)
+target_sources(nimblecas_simd PRIVATE src/simd/simd.cpp)
 target_link_libraries(nimblecas_simd PUBLIC std_module)
 
 # ---- nimblecas.polynomial : dense univariate polynomial arithmetic (SIMD eval) ----
 add_library(nimblecas_polynomial ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_polynomial PUBLIC
   FILE_SET CXX_MODULES FILES src/polynomial/polynomial.cppm)
+target_sources(nimblecas_polynomial PRIVATE src/polynomial/polynomial.cpp)
 target_link_libraries(nimblecas_polynomial PUBLIC nimblecas_simd nimblecas_parallel nimblecas_core std_module)
 
 # ---- nimblecas.polyexpr : Expr <-> Polynomial bridge ----
@@ -153,6 +157,7 @@ target_link_libraries(nimblecas_polyexpr
 add_library(nimblecas_ratpoly ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_ratpoly PUBLIC
   FILE_SET CXX_MODULES FILES src/ratpoly/ratpoly.cppm)
+target_sources(nimblecas_ratpoly PRIVATE src/ratpoly/ratpoly.cpp)
 target_link_libraries(nimblecas_ratpoly
   PUBLIC nimblecas_polynomial nimblecas_core std_module)
 
@@ -494,6 +499,7 @@ target_link_libraries(nimblecas_compsense
 add_library(nimblecas_rng ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_rng PUBLIC
   FILE_SET CXX_MODULES FILES src/rng/rng.cppm)
+target_sources(nimblecas_rng PRIVATE src/rng/rng.cpp)
 target_link_libraries(nimblecas_rng
   PUBLIC nimblecas_core std_module)
 
@@ -794,6 +800,7 @@ target_link_libraries(nimblecas_bigpowerseries
 add_library(nimblecas_bigratpoly ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_bigratpoly PUBLIC
   FILE_SET CXX_MODULES FILES src/bigratpoly/bigratpoly.cppm)
+target_sources(nimblecas_bigratpoly PRIVATE src/bigratpoly/bigratpoly.cpp)
 target_link_libraries(nimblecas_bigratpoly
   PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_ratpoly nimblecas_core std_module)
 
@@ -830,6 +837,7 @@ target_link_libraries(nimblecas_bigfactor
 add_library(nimblecas_bigmatrix ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_bigmatrix PUBLIC
   FILE_SET CXX_MODULES FILES src/bigmatrix/bigmatrix.cppm)
+target_sources(nimblecas_bigmatrix PRIVATE src/bigmatrix/bigmatrix.cpp)
 target_link_libraries(nimblecas_bigmatrix
   PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_matrix nimblecas_ratpoly
          nimblecas_core std_module)
@@ -2091,6 +2099,7 @@ target_link_libraries(nimblecas_svd
 add_library(nimblecas_taskdag ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_taskdag PUBLIC
   FILE_SET CXX_MODULES FILES src/taskdag/taskdag.cppm)
+target_sources(nimblecas_taskdag PRIVATE src/taskdag/taskdag.cpp)
 target_link_libraries(nimblecas_taskdag
   PUBLIC nimblecas_parallel nimblecas_core std_module)
 
