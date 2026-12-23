@@ -324,6 +324,9 @@ public:
         return finite_result(std::exp(0.5 * order(n) * ln2 + log_gamma_ratio(a_, 0.5 * order(n))));
     }
     [[nodiscard]] auto mode() const -> Result<double> override { return std::sqrt(std::max(2.0 * a_ - 1.0, 0.0)); }
+    [[nodiscard]] auto closed_entropy() const -> std::optional<double> override {
+        return a_ < kLargeShape ? if_finite(a_ + std::lgamma(a_) - 0.5 * ln2 + (0.5 - a_) * psi(a_)) : std::nullopt;
+    }
     [[nodiscard]] auto draw(Rng& rng) const -> Result<double> override {
         return std::exp(0.5 * (draw_log_gamma(rng, a_) + ln2));
     }
@@ -469,14 +472,21 @@ public:
 private:
     [[nodiscard]] auto over_scale(double t, const LogTerm& rest) const -> Result<double> {
         const double log_a = std::log(a_);
-        // The mass is near S = 1, or near S = d / t if t is far out on the side of d.
-        const double guess = t * d_ > 0.0 && std::abs(t) > std::abs(d_) ? std::log(d_ / t) : 0.0;
+        // The peak of the integrand solves s^2 (2 a + t^2) - d t s - 2 a = 0, up to the tail function.
+        double guess = 0.0;
+        if (std::abs(t) > 1.0) {
+            const double shift = d_ / t;
+            const double r = 2.0 * a_ / t / t;
+            const double root = std::hypot(shift, 2.0 * std::sqrt(2.0 * a_) / std::abs(t) * std::sqrt(1.0 + r));
+            const double s = shift > 0.0 ? 0.5 * (shift + root) / (1.0 + r) : 2.0 * r / (root - shift);
+            guess = s > 0.0 ? std::log(s) : 0.5 * std::log(2.0 * a_) - std::log(std::abs(t));
+        }
         return log_peak_integral(
             [&](double u) {
                 const double log_y = log_a + 2.0 * u;
                 return ln2 + log_a + log_poisson_term(a_, std::exp(log_y), log_y) + rest(u);
             },
-            std::max(guess, -5.0));
+            guess);
     }
     double a_;
     double d_;
@@ -514,6 +524,13 @@ public:
     }
     [[nodiscard]] auto mode() const -> Result<double> override {
         return m_ > 2.0 ? (m_ - 2.0) / m_ * (n_ / (n_ + 2.0)) : 0.0;
+    }
+    [[nodiscard]] auto closed_entropy() const -> std::optional<double> override {
+        const double a = 0.5 * m_;
+        const double b = 0.5 * n_;
+        return a + b < kLargeShape ? if_finite(log_beta(a, b) + std::log(n_ / m_) + (1.0 - a) * psi(a) - (1.0 + b) * psi(b) +
+                                               (a + b) * psi(a + b))
+                                   : std::nullopt;
     }
     [[nodiscard]] auto draw(Rng& rng) const -> Result<double> override {
         const double x = draw_log_gamma(rng, 0.5 * m_);
@@ -975,9 +992,12 @@ public:
             return combined(1.0).transform(
                 [&](double sum) { return from_log_lower(std::log(0.5 * sum) - half_square); });
         }
-        return (q - p < 0.5 ? decrease(p, q) : combined(-1.0)).transform([&](double d) {
-            return from_log_upper(std::log(0.5 * d) - half_square);
-        });
+        // q - p, which the rounding of p and q would drown for a large x.
+        const double width = std::sqrt(2.0 * f_ / x);
+        const auto log_gap = width < 0.5
+                                 ? mean_decrease(p, width).transform([&](double v) { return std::log(v) + std::log(width); })
+                                 : combined(-1.0).transform([](double v) { return std::log(v); });
+        return log_gap.transform([&](double v) { return from_log_upper(v - ln2 - half_square); });
     }
     [[nodiscard]] auto cumulant(std::size_t n) const -> Moment override {
         double c = 1.0;
@@ -1000,8 +1020,8 @@ public:
 
 private:
     [[nodiscard]] auto near(double x) const -> double { return std::sqrt(f_ / x) * (x - 1.0); }
-    // erfcx(p) - erfcx(q) for close p < q: the integral of -erfcx' = 2 / sqrt(pi) - 2 t erfcx(t).
-    [[nodiscard]] static auto decrease(double p, double q) -> Result<double> {
+    // (erfcx(p) - erfcx(p + width)) / width for a small width: the mean of -erfcx' = 2 / sqrt(pi) - 2 t erfcx(t).
+    [[nodiscard]] static auto mean_decrease(double p, double width) -> Result<double> {
         const auto slope = [](double t) {
             const double c = 2.0 / std::sqrt(pi);
             if (t > 30.0) {
@@ -1013,9 +1033,9 @@ private:
         return gauss_legendre(12).and_then([&](const GaussRule& rule) {
             Accumulator sum;
             for (const auto& [node, weight] : std::views::zip(rule.nodes, rule.weights)) {
-                sum.add(weight * slope(0.5 * (p + q) + 0.5 * (q - p) * node));
+                sum.add(0.5 * weight * slope(p + 0.5 * width * (1.0 + node)));
             }
-            return finite_result(0.5 * (q - p) * sum.total());
+            return finite_result(sum.total());
         });
     }
     double f_;

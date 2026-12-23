@@ -208,8 +208,12 @@ auto limits_of_the_cdf(const Distribution& d) -> Verdict {
 
 auto quantile_inverts(const Distribution& d, double p, bool upper) -> Verdict {
     const auto x = upper ? d.survival_quantile(p) : d.quantile(p);
-    if (!x || p == 0.0 || p == 1.0) {
+    if (p == 0.0 || p == 1.0) {
         return fuzz::skip();
+    }
+    if (!x) {
+        // The parameters are ordinary, so only a quantile beyond the doubles may be refused.
+        return x == std::unexpected(MathError::overflow) ? fuzz::skip() : Verdict{"the quantile was refused"};
     }
     if (d.is_discrete()) {
         // The least point: it satisfies the condition, and nothing to its left does.
@@ -295,6 +299,9 @@ auto moments_match_expectations(const Distribution& d) -> Verdict {
         return fuzz::skip();
     }
     const double m = *mean;
+    if (!d.expectation([](double x) { return x; }) || !d.expectation([=](double x) { return (x - m) * (x - m); })) {
+        return "an expectation was refused";
+    }
     if (auto v = compared(agree(d.expectation([](double x) { return x; }), m, 1e-8, sd))) {
         return "mean: " + *v;
     }
@@ -320,7 +327,7 @@ auto moments_match_expectations(const Distribution& d) -> Verdict {
 
 auto entropy_is_an_expectation(const Distribution& d) -> Verdict {
     const auto numeric = d.expectation([&](double x) { return -d.log_density(x).value_or(-kInf); });
-    return agree(d.entropy(), numeric, 1e-7, 1.0);
+    return d.entropy() ? agree(d.entropy(), numeric, 1e-7, 1.0) : Verdict{"the entropy was refused"};
 }
 
 auto mode_is_the_top(const Distribution& d, double p) -> Verdict {
