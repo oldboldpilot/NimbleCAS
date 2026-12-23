@@ -62,6 +62,9 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_filter.cpp
   src/standard_library/bind_filters.cpp
   src/standard_library/bind_finance.cpp
+  src/standard_library/bind_finite_differences.cpp
+  src/standard_library/bind_finite_elements.cpp
+  src/standard_library/bind_finite_volumes.cpp
   src/standard_library/bind_fixedincome.cpp
   src/standard_library/bind_floquet.cpp
   src/standard_library/bind_fractals.cpp
@@ -117,6 +120,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_padic.cpp
   src/standard_library/bind_pde.cpp
   src/standard_library/bind_pde_analysis.cpp
+  src/standard_library/bind_pde_separation.cpp
   src/standard_library/bind_pdeham.cpp
   src/standard_library/bind_pdenum.cpp
   src/standard_library/bind_pfd.cpp
@@ -178,6 +182,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_symint.cpp
   src/standard_library/bind_tableaux.cpp
   src/standard_library/bind_tensor_algebra.cpp
+  src/standard_library/bind_thermodynamics.cpp
   src/standard_library/bind_thermofluid.cpp
   src/standard_library/bind_theta_functions.cpp
   src/standard_library/bind_three_body.cpp
@@ -259,6 +264,9 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_filter
   nimblecas_filters
   nimblecas_finance
+  nimblecas_finite_differences
+  nimblecas_finite_elements
+  nimblecas_finite_volumes
   nimblecas_fixedincome
   nimblecas_floquet
   nimblecas_fractals
@@ -314,6 +322,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_padic
   nimblecas_pde
   nimblecas_pde_analysis
+  nimblecas_pde_separation
   nimblecas_pdeham
   nimblecas_pdenum
   nimblecas_pfd
@@ -378,6 +387,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_symint
   nimblecas_tableaux
   nimblecas_tensor_algebra
+  nimblecas_thermodynamics
   nimblecas_thermofluid
   nimblecas_theta_functions
   nimblecas_three_body
