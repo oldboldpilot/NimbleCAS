@@ -7,6 +7,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_angular_momentum.cpp
   src/standard_library/bind_astro_time.cpp
   src/standard_library/bind_astrodynamics.cpp
+  src/standard_library/bind_backtracking.cpp
   src/standard_library/bind_bandsolve.cpp
   src/standard_library/bind_bayes.cpp
   src/standard_library/bind_bifurcation.cpp
@@ -55,6 +56,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_futures.cpp
   src/standard_library/bind_fxstrat.cpp
   src/standard_library/bind_galois.cpp
+  src/standard_library/bind_game_search.cpp
   src/standard_library/bind_graph.cpp
   src/standard_library/bind_homotopy.cpp
   src/standard_library/bind_hyptest.cpp
@@ -101,6 +103,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_pfd.cpp
   src/standard_library/bind_planar_systems.cpp
   src/standard_library/bind_polyexpr.cpp
+  src/standard_library/bind_portable_math.cpp
   src/standard_library/bind_portfolio.cpp
   src/standard_library/bind_pricing.cpp
   src/standard_library/bind_probdist.cpp
@@ -168,6 +171,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_angular_momentum
   nimblecas_astro_time
   nimblecas_astrodynamics
+  nimblecas_backtracking
   nimblecas_bandsolve
   nimblecas_bayes
   nimblecas_bifurcation
@@ -218,6 +222,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_futures
   nimblecas_fxstrat
   nimblecas_galois
+  nimblecas_game_search
   nimblecas_graph
   nimblecas_homotopy
   nimblecas_hyptest
@@ -265,6 +270,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_planar_systems
   nimblecas_polyexpr
   nimblecas_polynomial
+  nimblecas_portable_math
   nimblecas_portfolio
   nimblecas_powerseries
   nimblecas_pricing
