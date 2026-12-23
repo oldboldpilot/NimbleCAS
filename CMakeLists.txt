@@ -3423,6 +3423,25 @@ target_link_libraries(nuclear_tests PRIVATE nimblecas_nuclear nimblecas_testing 
 add_test(NAME nuclear_tests COMMAND nuclear_tests)
 nimblecas_add_fuzz(nuclear)
 
+# ---- nimblecas.operator_theory : generation theorems, product formulae, Fredholm index (BL-025g) ----
+add_library(nimblecas_operator_theory ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_operator_theory PUBLIC
+  FILE_SET CXX_MODULES FILES src/operator_theory/operator_theory.cppm)
+target_sources(nimblecas_operator_theory PRIVATE
+  src/operator_theory/exact.cpp src/operator_theory/numerical.cpp)
+target_link_libraries(nimblecas_operator_theory
+  PUBLIC nimblecas_tensor_algebra nimblecas_matrix_functions nimblecas_matrix nimblecas_ratpoly nimblecas_symbolic
+         nimblecas_core std_module
+  PRIVATE nimblecas_semigroup nimblecas_linear_systems nimblecas_roots nimblecas_bigratpoly nimblecas_bigrational
+          nimblecas_bigint nimblecas_quadrature nimblecas_reader nimblecas_diff nimblecas_simplify)
+add_executable(operator_theory_tests tests/operator_theory_tests.cpp)
+target_link_libraries(operator_theory_tests
+  PRIVATE nimblecas_operator_theory nimblecas_matrix_functions nimblecas_matrix nimblecas_ratpoly nimblecas_symbolic
+          nimblecas_tensor_algebra nimblecas_evalnum nimblecas_testing nimblecas_core std_module)
+add_test(NAME operator_theory_tests COMMAND operator_theory_tests)
+nimblecas_add_fuzz(operator_theory nimblecas_fuzz_exact nimblecas_matrix_functions nimblecas_matrix nimblecas_ratpoly
+                   nimblecas_symbolic nimblecas_tensor_algebra nimblecas_evalnum)
+
 # ---- nimblecas.statistical_mechanics : ensembles, quantum gases, spin models ----
 add_library(nimblecas_statistical_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_statistical_mechanics PUBLIC
