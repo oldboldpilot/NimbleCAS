@@ -54,6 +54,23 @@ Answers are exact. A search that runs out of steps reports it in its result, not
 | `Packing` | `bins` | Items of each bin, ascending; bins ordered by first item. |
 | | `is_optimal` | `false` if the steps ran out. |
 
+## Signatures
+
+The declarations from `src/integer_programming/integer_programming.cppm`, in the namespace `nimblecas::integer_programming`. The types are in the tables above.
+
+```cpp
+auto maximize_integer(const IntegerProgram& program, SearchLimits limits = {}) -> Result<IntegerSolution>;
+auto maximize_relaxation(const IntegerProgram& program, SearchLimits limits = {}) -> Result<IntegerSolution>;
+auto bounded_knapsack(std::span<const std::int64_t> weights, std::span<const std::int64_t> values, std::span<const std::uint64_t> copies, std::int64_t capacity) -> Result<Load>;
+auto unbounded_knapsack(std::span<const std::int64_t> weights, std::span<const std::int64_t> values, std::int64_t capacity) -> Result<Load>;
+auto knapsack_by_halves(std::span<const std::int64_t> weights, std::span<const std::int64_t> values, std::int64_t capacity) -> Result<Load>;
+auto subset_with_sum(std::span<const std::int64_t> numbers, std::int64_t target) -> Result<std::optional<std::vector<std::size_t>>>;
+auto pack_bins(std::span<const std::int64_t> sizes, std::int64_t capacity, std::uint64_t steps = 1000000) -> Result<Packing>;
+auto fewest_bins_bound(std::span<const std::int64_t> sizes, std::int64_t capacity) -> Result<std::size_t>;
+auto fewest_coins(std::span<const std::int64_t> coins, std::int64_t amount) -> Result<std::optional<std::vector<std::uint64_t>>>;
+auto largest_unpayable(std::span<const std::int64_t> coins) -> Result<std::int64_t>;
+```
+
 ## Limits
 
 - Results are exact: simplex uses rational numbers of any length.
@@ -82,11 +99,11 @@ Answers are exact. A search that runs out of steps reports it in its result, not
 
 ## Example
 
+These two lines from `branch and cut` in `tests/integer_programming_tests.cpp` give the integer answer x = 4, y = 0 with value 20; the relaxation is x = 3, y = 3/2 with value 21.
+
 ```cpp
-// Integers: x = 4, y = 0, value 20. Relaxation: x = 3, y = 3/2, value 21.
-const IntegerProgram p{.rows = {{6, 4}, {1, 2}}, .bounds = {24, 6},
-                       .objective = {5, 4}, .continuous = {}};
-const IntegerSolution best = maximize_integer(p).value();
+                  const IntegerProgram p{.rows = {{6, 4}, {1, 2}}, .bounds = {24, 6}, .objective = {5, 4}, .continuous = {}};
+                  t.expect(solve(p).outcome == Outcome::optimal && solve(p).x == std::vector{q(4), q(0)} && solve(p).value == q(20), "integers");
 ```
 
 ## See also
