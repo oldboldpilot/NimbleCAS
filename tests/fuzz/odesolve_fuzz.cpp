@@ -585,8 +585,8 @@ auto near_resonance(double distance, double tolerance) -> fuzz::Verdict {
 // y' = -L (y - cos(w (t - t0))) from the closed form, for any time scale and start. The stiff law has
 // no forcing, so no derivative with respect to t.
 auto forced_decay(OdeMethod m, double length, double start, double turns, double stiffness) -> fuzz::Verdict {
-    if (length < 1e-9 * std::abs(start)) {
-        return fuzz::skip();  // the resolution of t
+    if (length < 1e-9 * std::abs(start) * std::max(1.0, stiffness)) {
+        return fuzz::skip();  // the rounding of t, times the rate of decay, exceeds the tolerance
     }
     const double end = start + length;
     const double span = end - start;
