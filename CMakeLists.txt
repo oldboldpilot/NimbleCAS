@@ -2929,6 +2929,18 @@ add_executable(quantum_states_tests tests/quantum_states_tests.cpp)
 target_link_libraries(quantum_states_tests PRIVATE nimblecas_quantum_states nimblecas_testing std_module)
 add_test(NAME quantum_states_tests COMMAND quantum_states_tests)
 nimblecas_add_fuzz(quantum_states)
+# ---- nimblecas.floquet : periodic linear systems, Hill, Mathieu, periodic orbits ----
+add_library(nimblecas_floquet ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_floquet PUBLIC
+  FILE_SET CXX_MODULES FILES src/floquet/floquet.cppm)
+target_sources(nimblecas_floquet PRIVATE src/floquet/floquet.cpp)
+target_link_libraries(nimblecas_floquet
+  PUBLIC nimblecas_core nimblecas_odesolve std_module PRIVATE nimblecas_numeigen nimblecas_special)
+add_executable(floquet_tests tests/floquet_tests.cpp)
+target_link_libraries(floquet_tests
+  PRIVATE nimblecas_floquet nimblecas_odesolve nimblecas_special nimblecas_core nimblecas_testing std_module)
+add_test(NAME floquet_tests COMMAND floquet_tests)
+nimblecas_add_fuzz(floquet nimblecas_odesolve nimblecas_special)
 
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})

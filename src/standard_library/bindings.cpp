@@ -47,6 +47,7 @@ auto bind_fft(Library& library) -> void;
 auto bind_filter(Library& library) -> void;
 auto bind_finance(Library& library) -> void;
 auto bind_fixedincome(Library& library) -> void;
+auto bind_floquet(Library& library) -> void;
 auto bind_frobenius(Library& library) -> void;
 auto bind_futures(Library& library) -> void;
 auto bind_fxstrat(Library& library) -> void;
@@ -180,6 +181,7 @@ auto bind_all(Library& library) -> void {
     bind_filter(library);
     bind_finance(library);
     bind_fixedincome(library);
+    bind_floquet(library);
     bind_frobenius(library);
     bind_futures(library);
     bind_fxstrat(library);
