@@ -32,7 +32,6 @@ qmc
 quantum
 riskextra
 rng
-sat_compile
 sat_dist
 sde
 search
