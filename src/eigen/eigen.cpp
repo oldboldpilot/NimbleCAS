@@ -62,36 +62,21 @@ using Rows = std::vector<std::vector<BigRational>>;
 
 }  // namespace
 
-auto characteristic_polynomial(const Matrix& a) -> Result<RationalPoly> {
-    auto wide = BigMatrix::from_matrix(a);
-    if (!wide) {
-        return make_error<RationalPoly>(wide.error());
-    }
-    return characteristic_polynomial(*wide).and_then([](std::vector<BigRational> c) {
-        return BigRationalPoly::from_coeffs(std::move(c)).to_ratpoly();
-    });
+auto characteristic_polynomial_int64(const Matrix& a) -> Result<RationalPoly> {
+    return BigMatrix::from_matrix(a)
+        .and_then([](const BigMatrix& wide) { return characteristic_polynomial(wide); })
+        .and_then([](std::vector<BigRational> c) { return BigRationalPoly::from_coeffs(std::move(c)).to_ratpoly(); });
 }
 
-auto rational_eigenvalues(const Matrix& a)
+auto rational_eigenvalues_int64(const Matrix& a)
     -> Result<std::vector<std::pair<Rational, std::int64_t>>> {
-    using Out = std::vector<std::pair<Rational, std::int64_t>>;
-    auto wide = BigMatrix::from_matrix(a);
-    if (!wide) {
-        return make_error<Out>(wide.error());
-    }
-    auto found = rational_eigenvalues(*wide);
-    if (!found) {
-        return make_error<Out>(found.error());
-    }
-    Out out;
-    for (const auto& [value, multiplicity] : *found) {
-        auto small = narrow(value);
-        if (!small) {
-            return make_error<Out>(small.error());
-        }
-        out.emplace_back(*small, multiplicity);
-    }
-    return out;
+    return BigMatrix::from_matrix(a)
+        .and_then([](const BigMatrix& wide) { return rational_eigenvalues(wide); })
+        .and_then([](const std::vector<std::pair<BigRational, std::int64_t>>& found) {
+            return try_transform(found, [](const std::pair<BigRational, std::int64_t>& one) {
+                return narrow(one.first).transform([&](const Rational& value) { return std::pair{value, one.second}; });
+            });
+        });
 }
 
 auto eigenvectors_for(const Matrix& a, const Rational& eigenvalue)

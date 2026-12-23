@@ -5,12 +5,12 @@
 // eigenvalues (those eigenvalues that happen to be rational), and a basis for the
 // eigenspace of a given rational eigenvalue.
 //
-// characteristic_polynomial uses the Faddeev-LeVerrier algorithm, which needs only
+// characteristic_polynomial_int64 uses the Faddeev-LeVerrier algorithm, which needs only
 // Matrix multiply/scale/trace/add over Rational -- no symbolic matrix entries and no
 // symbolic determinant of (lambda*I - A). It produces the monic polynomial
 // p(lambda) = det(lambda*I - A) of degree n, with coefficients c_0..c_n (c_n = 1).
 //
-// rational_eigenvalues returns only the RATIONAL roots of that polynomial together with
+// rational_eigenvalues_int64 returns only the RATIONAL roots of that polynomial together with
 // their multiplicities. Irrational or complex eigenvalues are deliberately NOT returned:
 // representing them exactly needs algebraic-number support, which is out of scope. This
 // is an honest exact slice of the spectrum, not an approximation.
@@ -35,13 +35,13 @@ export namespace nimblecas {
 // domain_error). Computed by nimblecas.bigeigen over the unbounded rationals, so overflow means
 // that a coefficient does not fit; bigeigen's work budget applies. For the 0x0 matrix the empty product convention gives the constant
 // polynomial 1. Any overflow/undefined error from the underlying arithmetic is propagated.
-[[nodiscard]] auto characteristic_polynomial(const Matrix& a) -> Result<RationalPoly>;
+[[nodiscard]] auto characteristic_polynomial_int64(const Matrix& a) -> Result<RationalPoly>;
 
 // The rational eigenvalues of A: the rational roots of the characteristic polynomial,
 // each paired with its algebraic multiplicity (root, multiplicity). Eigenvalues that are
 // irrational or complex are NOT included -- exact algebraic numbers are out of scope, so
 // this returns only the rational portion of the spectrum. Requires a square matrix.
-[[nodiscard]] auto rational_eigenvalues(const Matrix& a)
+[[nodiscard]] auto rational_eigenvalues_int64(const Matrix& a)
     -> Result<std::vector<std::pair<Rational, std::int64_t>>>;
 
 // A basis for the eigenspace of A belonging to `eigenvalue`: a basis for the null space

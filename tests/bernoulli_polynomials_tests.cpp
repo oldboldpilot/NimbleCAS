@@ -38,8 +38,8 @@ auto polynomials(TestContext& t) -> void {
     check(t, power_sum_polynomial(0), {"0", "1"}, "the sum of m ones");
 }
 auto numbers(TestContext& t) -> void {
-    t.expect(exact_bernoulli_number(60) == r("-1215233140483755572040304994079820246041491/56786730"), "B_60");
-    t.expect(exact_bernoulli_number(1) == r("-1/2") && exact_bernoulli_number(9) == r("0"), "B_1 and B_9");
+    t.expect(bernoulli_number(60) == r("-1215233140483755572040304994079820246041491/56786730"), "B_60");
+    t.expect(bernoulli_number(1) == r("-1/2") && bernoulli_number(9) == r("0"), "B_1 and B_9");
     const auto list = [](auto f) { return std::views::iota(0, 10) | std::views::transform([&](int n) { return f(n).value_or(BigInt::from_i64(-999)).to_string(); }) | std::ranges::to<std::vector>(); };
     t.expect(list(genocchi_number) == std::vector<std::string>{"0", "1", "-1", "0", "1", "0", "-3", "0", "17", "0"}, "Genocchi numbers");
     t.expect(list(tangent_number) == std::vector<std::string>{"0", "1", "0", "2", "0", "16", "0", "272", "0", "7936"}, "tangent numbers");

@@ -63,6 +63,12 @@ declaration is near one of another module and the pair is neither in `config/cat
 (pairs from before the gate; the list only gets shorter) nor, with a reason, in
 `config/catalog_meant_pairs.txt`.
 
+## Names
+
+The plain name of a function is always the exact version without a limit. A version whose result has to fit
+into 64 bits has the suffix `_int64`: `binomial` and `binomial_int64`. `python scripts/catalog.py check` fails
+when two modules declare the same name with the same parameters.
+
 ## Limits
 
 - Two functions that compute the same under names that have nothing in common are found by what they

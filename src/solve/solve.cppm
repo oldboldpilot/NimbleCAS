@@ -454,7 +454,7 @@ auto solve_poly(const RationalPoly& p, double tol, std::size_t max_iter)
     // dispatch on the whole remainder so a result is still produced.
     TRY(consts, make_consts());
     std::vector<std::pair<RationalPoly, std::int64_t>> factors;
-    auto factored = factor_over_Q(work);
+    auto factored = factor_over_Q_int64(work);
     if (factored) {
         factors = std::move(*factored);
     } else if (factored.error() == MathError::not_implemented) {

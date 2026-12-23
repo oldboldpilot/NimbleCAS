@@ -220,8 +220,8 @@ auto is_eigenspace(const Grid& a, const BigRational& value,
 }
 
 auto any_matrix(const Matrix& a, const Rational& guess) -> fuzz::Verdict {
-    const auto p = characteristic_polynomial(a);
-    const auto values = rational_eigenvalues(a);
+    const auto p = characteristic_polynomial_int64(a);
+    const auto values = rational_eigenvalues_int64(a);
     const auto space = eigenvectors_for(a, guess);
     if (!a.is_square()) {
         return holds(!p && !values && !space && p == std::unexpected(MathError::domain_error), "not square");
@@ -257,7 +257,7 @@ auto any_matrix(const Matrix& a, const Rational& guess) -> fuzz::Verdict {
 auto planted(const std::vector<std::int64_t>& diagonal, const std::vector<std::int64_t>& above,
              const std::vector<std::int64_t>& moves) -> fuzz::Verdict {
     const Matrix a = matrix_of(planted_matrix(diagonal, above, moves));
-    const auto got = rational_eigenvalues(a);
+    const auto got = rational_eigenvalues_int64(a);
     if (!got) {
         return std::format("refused {}", a.to_string());
     }
@@ -277,14 +277,14 @@ auto main() -> int {
     const auto matrices = fuzz::mixed(square, fuzz::Arbitrary<Matrix>::make(), 0.3);
     const auto guesses = fuzz::mixed(fuzz::small_rationals(5), fuzz::rationals(), 0.2);
     return fuzz::Suite("fuzz: nimblecas.eigen", 100)
-        .function("characteristic_polynomial",
+        .function("characteristic_polynomial_int64",
                   [](const Matrix& a) {
-                      return characteristic_polynomial(a).transform(
+                      return characteristic_polynomial_int64(a).transform(
                           [](const RationalPoly& p) { return p.to_string(); });
                   },
                   matrices)
-        .function("rational_eigenvalues",
-                  [](const Matrix& a) { return rational_eigenvalues(a); }, matrices)
+        .function("rational_eigenvalues_int64",
+                  [](const Matrix& a) { return rational_eigenvalues_int64(a); }, matrices)
         .function("eigenvectors_for",
                   [](const Matrix& a, const Rational& v) { return eigenvectors_for(a, v); },
                   matrices, guesses)

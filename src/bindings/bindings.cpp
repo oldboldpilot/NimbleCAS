@@ -17,14 +17,14 @@
 //                 NumericQr, NumericSchur, SeriesCF (read-only fields).
 //   Symbolic    : free_of, substitute, simplify, differentiate, polynomial_gcd,
 //                 square_free_factor, expand, integrate, integrate_definite.
-//   Polynomial  : solve_poly, factor_over_Q, companion_eigenvalues, eigenvalues_qr.
+//   Polynomial  : solve_poly, factor_over_Q_int64, companion_eigenvalues, eigenvalues_qr.
 //   Linear alg. : kronecker_product / _sum, direct_sum, hadamard_product, vec, unvec,
 //                 exact_orthogonal_qr, numeric_qr, real_schur, schur_eigenvalues,
 //                 hermitian_eigenvalues, complex_eigenvalues.
 //   Number thy. : from_rational, convergents, reconstruct, quadratic_irrational_cf,
 //                 viskovatov (SeriesCF), and the Laurent series (from_rational_function,
 //                 valuation, residue, principal/regular part).
-//   Canonical   : invariant_factors, minimal_polynomial, companion_matrix,
+//   Canonical   : invariant_factors_int64, minimal_polynomial_int64, companion_matrix,
 //                 rational_canonical_form (Frobenius form, exact over Q).
 //   Dynamics    : is_perfect_square, classify_phase_portrait (PhasePortrait + PhaseType /
 //                 Stability enums), classify_linear_stability (StabilityClassification +
@@ -744,8 +744,8 @@ NB_MODULE(nimblecas_ext, m) {
         "All roots of p as a list of Root (exact radicals for factors of degree <= 4; "
         "numeric companion-matrix eigenvalues, exact=False, for irreducible degree >= 5).");
     m.def(
-        "factor_over_Q",
-        [](const RationalPoly& p) { return unwrap(nimblecas::factor_over_Q(p)); }, nb::arg("p"),
+        "factor_over_Q_int64",
+        [](const RationalPoly& p) { return unwrap(nimblecas::factor_over_Q_int64(p)); }, nb::arg("p"),
         "Factor p into irreducibles over Q: a list of (irreducible RationalPoly, multiplicity).");
     m.def(
         "companion_eigenvalues",
@@ -1163,13 +1163,13 @@ NB_MODULE(nimblecas_ext, m) {
     // Frobenius / rational canonical form over Q (frobenius). Exact: never needs
     // eigenvalues, stays entirely inside Q[x] via the Smith normal form of x*I - A.
     // =======================================================================
-    m.def("invariant_factors",
-          [](const Matrix& a) { return unwrap(nimblecas::invariant_factors(a)); }, nb::arg("a"),
+    m.def("invariant_factors_int64",
+          [](const Matrix& a) { return unwrap(nimblecas::invariant_factors_int64(a)); }, nb::arg("a"),
           "The invariant factors f_1 | f_2 | ... | f_k of a square Matrix A: a list of monic "
           "RationalPoly, each dividing the next, whose product is the characteristic polynomial "
           "and whose last is the minimal polynomial. Exact over Q. Raises on a non-square A.");
-    m.def("minimal_polynomial",
-          [](const Matrix& a) { return unwrap(nimblecas::minimal_polynomial(a)); }, nb::arg("a"),
+    m.def("minimal_polynomial_int64",
+          [](const Matrix& a) { return unwrap(nimblecas::minimal_polynomial_int64(a)); }, nb::arg("a"),
           "The minimal polynomial of A (its largest invariant factor) as a monic RationalPoly; "
           "the 0x0 matrix yields the constant 1. Raises on a non-square A.");
     m.def("companion_matrix",
@@ -1837,8 +1837,8 @@ NB_MODULE(nimblecas_ext, m) {
     // unbound PowerSeries).
 
     // =======================================================================
-    // Splitting fields over a number field (splitfield). Only splitting_field is
-    // bound: factor_over_field / roots_in_field / adjoin_root take an unbound
+    // Splitting fields over a number field (splitfield). Only splitting_field_int64 is
+    // bound: factor_over_field_int64 / roots_in_field_int64 / adjoin_root_int64 take an unbound
     // AlgebraicPoly, so they are skipped.
     // =======================================================================
     // SplittingField: the splitting field of a batch of Q-irreducibles, plus each
@@ -1848,16 +1848,16 @@ NB_MODULE(nimblecas_ext, m) {
         .def_ro("roots", &SplittingField::roots,
                 "A list of (RationalPoly, list[AlgebraicNumber]) pairs: each input polynomial "
                 "with its full set of roots in `field`, in the input order.");
-    m.def("splitting_field",
+    m.def("splitting_field_int64",
           [](const std::vector<RationalPoly>& irreducibles, std::int64_t max_degree) {
-              return unwrap(nimblecas::splitting_field(
+              return unwrap(nimblecas::splitting_field_int64(
                   std::span<const RationalPoly>(irreducibles), max_degree));
           },
           nb::arg("irreducibles"), nb::arg("max_degree"),
           "The splitting field of `irreducibles` (each assumed Q-irreducible) with every "
           "polynomial's roots (SplittingField). Refuses (not_implemented) a field of degree "
           "exceeding max_degree at any point.");
-    // NOTE: factor_over_field / roots_in_field / adjoin_root not bound (take unbound
+    // NOTE: factor_over_field_int64 / roots_in_field_int64 / adjoin_root_int64 not bound (take unbound
     // AlgebraicPoly).
 
     // =======================================================================

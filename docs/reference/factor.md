@@ -5,7 +5,7 @@
 Source: `src/factor/factor.cppm`
 
 Exact **factorization of a polynomial over the rationals `Q[x]` into irreducibles**
-(ROADMAP §7.21). Given `p` in `Q[x]`, `factor_over_Q` returns the irreducible
+(ROADMAP §7.21). Given `p` in `Q[x]`, `factor_over_Q_int64` returns the irreducible
 factors of `p` with their multiplicities, using **Yun's square-free
 factorization** followed by **Zassenhaus' algorithm** on each square-free factor.
 The work is done by [`bigfactor`](bigfactor.md) on unbounded integers, and the
@@ -17,6 +17,8 @@ import nimblecas.factor;
 
 Depends on [`core`](core.md), [`polynomial`](polynomial.md),
 [`ratpoly`](ratpoly.md) and [`bigfactor`](bigfactor.md).
+
+The suffix `_int64` marks a result that has to fit into 64 bits. Earlier the name had no suffix: `factor_over_Q`. This name is now the function without a limit in [`bigfactor`](bigfactor.md).
 
 ## Why this module exists
 
@@ -33,7 +35,7 @@ example `(x^2 - 2)(x^3 - 2) = x^5 - 2x^3 - 2x^2 + 4`. It has no rational root to
 peel and is already square-free, yet it is not irreducible: it is a quadratic
 times a cubic, each solvable by radicals. Root-finding needs that split so a
 downstream solver can dispatch each factor to its closed form instead of falling
-back to numerics. `factor_over_Q` performs it.
+back to numerics. `factor_over_Q_int64` performs it.
 
 ## The pipeline
 
@@ -70,14 +72,14 @@ prim( LCM(denominators of p) · p )
 
 i.e. `p` up to a **nonzero rational constant**. The rational constant is the
 content and leading rational scale that were folded out in steps 1–2; it is not
-returned. So `factor_over_Q(2·p)`, `factor_over_Q(p)` and `factor_over_Q(p/3)`
+returned. So `factor_over_Q_int64(2·p)`, `factor_over_Q_int64(p)` and `factor_over_Q_int64(p/3)`
 all give the **same** factors. Multiplicities come entirely from the square-free
 stage; distinct square-free factors are pairwise coprime, so an irreducible never
 appears in more than one of them.
 
 ## The honesty boundary
 
-`factor_over_Q` is **exact and complete over `Q`**: for any input it can process
+`factor_over_Q_int64` is **exact and complete over `Q`**: for any input it can process
 within budget, it returns a *fully* irreducible factorization — never a
 plausible-but-wrong or partially-factored result (Rule 32).
 
@@ -101,13 +103,13 @@ exact arithmetic is unbounded, so the factorization itself never produces
 ## API
 
 ```cpp
-[[nodiscard]] auto factor_over_Q(const RationalPoly& p)
+[[nodiscard]] auto factor_over_Q_int64(const RationalPoly& p)
     -> Result<std::vector<std::pair<RationalPoly, std::int64_t>>>;
 ```
 
 | Function | Description |
 | :--- | :--- |
-| `factor_over_Q(p)` | Irreducible factors of `p` over `Q`, each paired with its multiplicity (`>= 1`), in no particular order. Each factor is primitive, content-normalised with a positive leading coefficient, and irreducible over `Q`. The product of `factor^multiplicity` equals `prim(LCM(denominators)·p)` (see [Normalization](#normalization-convention)). |
+| `factor_over_Q_int64(p)` | Irreducible factors of `p` over `Q`, each paired with its multiplicity (`>= 1`), in no particular order. Each factor is primitive, content-normalised with a positive leading coefficient, and irreducible over `Q`. The product of `factor^multiplicity` equals `prim(LCM(denominators)·p)` (see [Normalization](#normalization-convention)). |
 
 ## Error model
 
@@ -132,7 +134,7 @@ import nimblecas.ratpoly;
 using namespace nimblecas;
 
 // (x^2 - 2)(x^3 - 2) = x^5 - 2x^3 - 2x^2 + 4      coeffs {4, 0, -2, -2, 0, 1}
-factor_over_Q(/* x^5 - 2x^3 - 2x^2 + 4 */).value();
+factor_over_Q_int64(/* x^5 - 2x^3 - 2x^2 + 4 */).value();
 //   -> { (x^2 - 2, 1), (x^3 - 2, 1) }
 //      no rational roots, yet it splits into a quadratic and a cubic —
 //      each then solvable by radicals.
@@ -141,14 +143,14 @@ factor_over_Q(/* x^5 - 2x^3 - 2x^2 + 4 */).value();
 More cases from `tests/factor_tests.cpp`:
 
 ```cpp
-factor_over_Q(/* x^2 - 1 */).value();        // { (x - 1, 1), (x + 1, 1) }
-factor_over_Q(/* x^2 - 2 */).value();        // { (x^2 - 2, 1) }        irreducible
-factor_over_Q(/* x^3 - 3x + 2 */).value();   // { (x - 1, 2), (x + 2, 1) }
-factor_over_Q(/* x^4 + 1 */).value();        // { (x^4 + 1, 1) }        irreducible
-factor_over_Q(/* x^4 - 1 */).value();        // { (x-1,1), (x+1,1), (x^2+1,1) }
+factor_over_Q_int64(/* x^2 - 1 */).value();        // { (x - 1, 1), (x + 1, 1) }
+factor_over_Q_int64(/* x^2 - 2 */).value();        // { (x^2 - 2, 1) }        irreducible
+factor_over_Q_int64(/* x^3 - 3x + 2 */).value();   // { (x - 1, 2), (x + 2, 1) }
+factor_over_Q_int64(/* x^4 + 1 */).value();        // { (x^4 + 1, 1) }        irreducible
+factor_over_Q_int64(/* x^4 - 1 */).value();        // { (x-1,1), (x+1,1), (x^2+1,1) }
 
-factor_over_Q(RationalPoly{}).error();       // MathError::domain_error (zero poly)
-factor_over_Q(/* 5 */).value();              // { }  nonzero constant: no factors
+factor_over_Q_int64(RationalPoly{}).error();       // MathError::domain_error (zero poly)
+factor_over_Q_int64(/* 5 */).value();              // { }  nonzero constant: no factors
 ```
 
 ## See also

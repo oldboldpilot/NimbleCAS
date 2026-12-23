@@ -29,7 +29,7 @@ A `NumberField` exists **only** for a monic irreducible `m`; this is not a
 documented assumption but a checked invariant. `NumberField::create` normalises
 `m` to monic (dividing by its leading coefficient — same ideal, same field) and
 then **verifies irreducibility** by calling
-[`factor_over_Q`](factor.md): `m` is accepted iff its factorization is a single
+[`factor_over_Q_int64`](factor.md): `m` is accepted iff its factorization is a single
 irreducible factor of multiplicity 1. A reducible `m` (e.g. `x^2 - 1 =
 (x-1)(x+1)`), a perfect power (e.g. `(x-1)^2`), a nonzero constant, or the zero
 polynomial all yield `MathError::domain_error`. Because reducibility is rejected
@@ -52,7 +52,7 @@ that would overflow surfaces as `MathError::overflow` rather than wrapping.
 | binary op on elements of **different** fields | `domain_error` |
 | `pow` with a negative exponent | `domain_error` |
 | `int64` overflow in the exact arithmetic | `overflow` |
-| irreducibility search exceeds `factor_over_Q`'s budget | `not_implemented` (propagated) |
+| irreducibility search exceeds `factor_over_Q_int64`'s budget | `not_implemented` (propagated) |
 
 ## `NumberField` — `Q(alpha) = Q[x]/(m(x))`
 

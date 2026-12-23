@@ -73,6 +73,9 @@ import nimblecas.bigrational;
 import nimblecas.bigratpoly;
 import nimblecas.bigalgnum;
 import nimblecas.bigsplitfield;
+import nimblecas.bigmatrix;
+import nimblecas.bigeigen;
+import nimblecas.bigfactor;
 
 export namespace nimblecas {
 
@@ -169,9 +172,8 @@ struct BigAlgebraicJordan {
 //     is needed — use rational_jordan_form);
 //   * not_implemented — the bignum splitting field would exceed `max_field_degree` at some
 //     point, or one of bigsplitfield's own internal budgets (Trager's shift search, the
-//     primitive-element search, factor_over_Q's budget) is exceeded;
-//   * overflow — ONLY from the int64 characteristic_polynomial / factor_over_Q pre-pass, never
-//     from the splitting-field construction itself (that is the ceiling this tier removes).
+//     primitive-element search, factor_over_Q_int64's budget) is exceeded;
+// No step overflows: the characteristic polynomial and its factors are exact numbers of any size too.
 [[nodiscard]] auto jordan_form_bignum(const Matrix& a) -> Result<BigAlgebraicJordan>;
 [[nodiscard]] auto jordan_form_bignum(const Matrix& a, std::int64_t max_field_degree)
     -> Result<BigAlgebraicJordan>;
@@ -189,7 +191,7 @@ struct BigAlgebraicJordan {
 // descending, summing to e_i.
 struct JordanFactorStructure {
     RationalPoly factor;   // the irreducible factor m_i(x), as returned by
-                            // factor_over_Q (a primitive integer polynomial lifted
+                            // factor_over_Q_int64 (a primitive integer polynomial lifted
                             // into Q[x]; not necessarily monic)
     std::int64_t degree;      // d_i = deg(m_i) -- the number of conjugate roots
     std::int64_t multiplicity;  // e_i -- the multiplicity of m_i in the char poly
@@ -200,7 +202,7 @@ struct JordanFactorStructure {
 // irreducible factor of the characteristic polynomial, in canonical order (factor
 // degree ascending, then coefficient-lexicographic -- comparing coefficient(d),
 // coefficient(d-1), ..., coefficient(0) in that order -- among equal-degree factors).
-// Deterministic regardless of factor_over_Q's unordered return order.
+// Deterministic regardless of factor_over_Q_int64's unordered return order.
 struct JordanStructure {
     std::vector<JordanFactorStructure> factors;
 };
@@ -214,7 +216,7 @@ struct JordanStructure {
 // extension, so the block-size partition shared by an irreducible factor's conjugate
 // roots is computable entirely over Q from the ranks of powers of m_i(A).
 //
-// ALGORITHM. p = characteristic_polynomial(A); factor p over Q via factor_over_Q into
+// ALGORITHM. p = characteristic_polynomial_int64(A); factor p over Q via factor_over_Q_int64 into
 // (m_i, e_i) pairs. For each factor of degree d_i: with M = m_i(A) (Horner
 // evaluation over the Matrix ring), nu_k = (n - rank(M^k)) / d_i is the total
 // dimension -- shared out evenly over the d_i conjugate roots -- of the generalized
@@ -231,8 +233,8 @@ struct JordanStructure {
 //     symmetric case).
 //   * overflow -- an int64 numerator/denominator overflow in the exact arithmetic
 //     (e.g. matrix powers of m_i(A) growing large on big inputs).
-//   * whatever error characteristic_polynomial / factor_over_Q propagate (e.g.
-//     not_implemented if factor_over_Q's Kronecker search exceeds its internal
+//   * whatever error characteristic_polynomial_int64 / factor_over_Q_int64 propagate (e.g.
+//     not_implemented if factor_over_Q_int64's Kronecker search exceeds its internal
 //     divisor-tuple budget).
 [[nodiscard]] auto jordan_structure(const Matrix& a) -> Result<JordanStructure>;
 
@@ -714,13 +716,13 @@ template <typename S>
 // factor): compute_groups' jordan_chains(N = A - lambda*I) recovers that eigenvalue's ENTIRE
 // generalized eigenspace (however many Jordan blocks, summing to the full multiplicity) from
 // the nullity growth of N, N^2, ... in ONE call, so listing the same eigenvalue twice would
-// double-count its blocks. `factors` is factor_over_Q(charpoly)'s own result; splitting_field
+// double-count its blocks. `factors` is factor_over_Q_int64(charpoly)'s own result; splitting_field
 // reports each non-linear factor's roots back in the SAME order they were submitted in.
 // Fails with:
 //   * whatever error splitting_field propagates -- most notably MathError::not_implemented
 //     when the splitting field's degree would exceed max_field_degree at any point, or any
 //     of splitting_field's own internal budgets (Trager's shift search, the primitive-
-//     element search, factor_over_Q's own budget) is exceeded. This is the honest Tier 3
+//     element search, factor_over_Q_int64's own budget) is exceeded. This is the honest Tier 3
 //     boundary: jordan_structure remains the exact-over-Q fallback.
 //   * domain_error -- the unreachable self-verification guard (Rule 32), symmetric with the
 //     other tiers.
@@ -728,7 +730,7 @@ template <typename S>
     const Matrix& a, const RationalPoly& charpoly,
     const std::vector<std::pair<RationalPoly, std::int64_t>>& factors, std::size_t n,
     std::int64_t max_field_degree) -> Result<AlgebraicJordan> {
-    // Collect the non-linear irreducible factors (degree >= 2), monic, in factor_over_Q's
+    // Collect the non-linear irreducible factors (degree >= 2), monic, in factor_over_Q_int64's
     // own order; splitting_field reports roots back in this same order (per its contract).
     // Only the DISTINCT factors matter here -- multiplicity plays no role in which
     // eigenvalues get listed (see the function comment above).
@@ -745,7 +747,7 @@ template <typename S>
         }
     }
 
-    auto split = splitting_field(nonlinear, max_field_degree);
+    auto split = splitting_field_int64(nonlinear, max_field_degree);
     if (!split) {
         // Honest propagation (Rule 32): a not_implemented / overflow here is NOT fabricated
         // into a plausible-looking answer. jordan_structure remains the exact-over-Q
@@ -822,7 +824,7 @@ auto rational_jordan_form(const Matrix& a) -> Result<RationalJordan> {
     if (a.is_square() && a.rows() > kMaxJordanSize) {
         return make_error<RationalJordan>(MathError::not_implemented);
     }
-    auto charpoly = characteristic_polynomial(a);
+    auto charpoly = characteristic_polynomial_int64(a);
     if (!charpoly) {
         return make_error<RationalJordan>(charpoly.error());
     }
@@ -906,11 +908,11 @@ auto jordan_form(const Matrix& a, std::int64_t max_field_degree) -> Result<Algeb
     if (a.is_square() && a.rows() > kMaxJordanSize) {
         return make_error<AlgebraicJordan>(MathError::not_implemented);
     }
-    auto charpoly = characteristic_polynomial(a);
+    auto charpoly = characteristic_polynomial_int64(a);
     if (!charpoly) {
         return make_error<AlgebraicJordan>(charpoly.error());
     }
-    auto factors = factor_over_Q(*charpoly);
+    auto factors = factor_over_Q_int64(*charpoly);
     if (!factors) {
         return make_error<AlgebraicJordan>(factors.error());
     }
@@ -1037,19 +1039,15 @@ auto jordan_form_bignum(const Matrix& a, std::int64_t max_field_degree)
     if (a.is_square() && a.rows() > kMaxJordanSize) {
         return make_error<BigAlgebraicJordan>(MathError::not_implemented);
     }
-    // Char poly and its Q-factorization on the INT64 tier: their coefficients are small
-    // (bounded by A's entries), so overflow does not strike here -- it strikes only later,
-    // inside the splitting-field arithmetic, which is exactly what this bignum tier removes.
-    auto charpoly = characteristic_polynomial(a);
-    if (!charpoly) {
-        return make_error<BigAlgebraicJordan>(charpoly.error());
-    }
-    auto factors = factor_over_Q(*charpoly);
+    // The irreducible factors of the characteristic polynomial over Q.
+    const auto factors = BigMatrix::from_matrix(a)
+                             .and_then([](const BigMatrix& big) { return characteristic_polynomial(big); })
+                             .and_then([](std::vector<BigRational> c) { return factor_over_Q(BigRationalPoly::from_coeffs(std::move(c))); });
     if (!factors) {
         return make_error<BigAlgebraicJordan>(factors.error());
     }
 
-    // The non-linear irreducible factors (degree >= 2), monic, lifted to BigRationalPoly.
+    // The non-linear irreducible factors (degree >= 2), monic.
     // No non-linear factor => the char poly splits over Q and no extension is needed.
     std::vector<BigRationalPoly> nonlinear;
     for (const auto& [f, mult] : *factors) {
@@ -1059,7 +1057,7 @@ auto jordan_form_bignum(const Matrix& a, std::int64_t max_field_degree)
             if (!fm) {
                 return make_error<BigAlgebraicJordan>(fm.error());
             }
-            nonlinear.push_back(BigRationalPoly::from_ratpoly(*fm));
+            nonlinear.push_back(std::move(*fm));
         }
     }
     if (nonlinear.empty()) {
@@ -1097,19 +1095,16 @@ auto jordan_form_bignum(const Matrix& a, std::int64_t max_field_degree)
     // non-linear factor's harvested roots (already IN `field`) -- each listed exactly once,
     // exactly as splitting_field_jordan_form does (compute_groups recovers each eigenvalue's
     // ENTIRE generalized eigenspace from the nullity growth of N = A - lambda*I in one call).
-    std::vector<BigAlgebraicNumber> eigenvalues;
-    auto roots = rational_roots(*charpoly);
-    if (!roots) {
-        return make_error<BigAlgebraicJordan>(roots.error());
-    }
-    for (const auto& [r, mult] : *roots) {
-        (void)mult;
-        auto br = to_big(r);
-        if (!br) {
-            return make_error<BigAlgebraicJordan>(br.error());
+    std::vector<BigRational> rational;
+    for (const auto& [f, mult] : *factors) {
+        if (f.degree() == 1) {
+            rational.push_back(f.coefficient(0).negate().divide(f.coefficient(1)).value_or(BigRational{}));  // not by zero
         }
-        eigenvalues.push_back(field.from_bigrational(*br));
     }
+    std::ranges::sort(rational);
+    std::vector<BigAlgebraicNumber> eigenvalues =
+        rational | std::views::transform([&field](const BigRational& r) { return field.from_bigrational(r); }) |
+        std::ranges::to<std::vector>();
     for (const auto& [factor_poly, harvested] : split->roots) {
         (void)factor_poly;
         for (const BigAlgebraicNumber& root : harvested) {
@@ -1221,11 +1216,11 @@ auto jordan_structure(const Matrix& a) -> Result<JordanStructure> {
     if (a.is_square() && a.rows() > kMaxJordanSize) {
         return make_error<JordanStructure>(MathError::not_implemented);
     }
-    auto charpoly = characteristic_polynomial(a);
+    auto charpoly = characteristic_polynomial_int64(a);
     if (!charpoly) {
         return make_error<JordanStructure>(charpoly.error());
     }
-    auto factors = factor_over_Q(*charpoly);
+    auto factors = factor_over_Q_int64(*charpoly);
     if (!factors) {
         return make_error<JordanStructure>(factors.error());
     }
