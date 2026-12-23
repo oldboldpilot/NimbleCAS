@@ -59,6 +59,7 @@ private:
 
 // The words in one or both, in both, only in the first, in exactly one. Over the alphabets of both
 // together; a word with a symbol that one automaton does not know is not accepted by it.
+// overflow when the product automaton would have more than 65536 states. are_equivalent is built on combine.
 [[nodiscard]] auto combine(const Dfa& a, const Dfa& b, SetOperation operation) -> Result<Dfa>;
 [[nodiscard]] auto are_equivalent(const Dfa& a, const Dfa& b) -> Result<bool>;
 

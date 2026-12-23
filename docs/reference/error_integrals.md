@@ -26,7 +26,7 @@ This module gives the complex Fresnel integral F, and the auxiliary functions f 
 
 ## Limits and accuracy
 
-Compared with mpmath 1.3 at 40 to 70 digits, at random points, the values agree well. The points include arguments with |z| up to 26, orders n up to 151, and values of t from 1e-6 to 1e6 for the Voigt functions. The worst relative error of the modulus of a result is 1.5e-16.
+Compared with mpmath 1.3 at 40 to 70 digits, at random points, the values agree well. The points include arguments with |z| up to 26, orders n up to 151, and values of t from 1e-6 to 1e6 for the Voigt functions. The worst relative error of the modulus of a result is 1.5e-16 (measurement conditions not stated).
 
 The accuracy is measured relative to the modulus of the result, so a result that is close to zero is judged against its own size.
 
@@ -42,15 +42,13 @@ Where the function cannot reach the bits it needs, it refuses rather than give a
 
 ## Example
 
-From `tests/error_integrals_tests.cpp`: `repeated_erfc(-1, {0.5, 0.0})` is 0.8787825789354447941. The test checks it to a relative error of 4e-16. The same file checks that `repeated_erfc(1, 0.0)` is 1 / sqrt(pi).
+From `tests/error_integrals_tests.cpp`, in `erfc_integrals`:
 
 ```cpp
-import nimblecas.core;
-import nimblecas.error_integrals;
-
-auto e = nimblecas::repeated_erfc(-1, {0.5, 0.0});  // Result<std::complex<double>>
-auto u = nimblecas::voigt_u(0.5, 1.0);              // Result<double>
+    near(t, repeated_erfc(-1, {0.5, 0.0}), 0.8787825789354447941, "repeated_erfc");
 ```
+
+The value that comes out is 0.8787825789354447941, to a relative error of 4e-16.
 
 ## Tests
 

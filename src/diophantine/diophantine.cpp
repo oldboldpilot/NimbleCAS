@@ -32,12 +32,7 @@ auto floor_divide(const BigInt& a, const BigInt& b) -> BigInt {
     return !r.is_zero() && r.sign() != b.sign() ? q - one() : q;
 }
 auto square_root(const BigInt& n) -> BigInt { return integers::integer_root(n, 2).value().root; }
-auto to_u64(const BigInt& n) -> uint64_t {
-    const std::string text = n.to_string();
-    uint64_t value = 0;
-    std::from_chars(std::to_address(text.begin()), std::to_address(text.end()), value);
-    return value;
-}
+auto to_u64(const BigInt& n) -> uint64_t { return n.to_u64().value_or(0); }
 template <class T>
 auto fail(MathError e) -> Result<T> {
     return make_error<T>(e);
@@ -1046,10 +1041,15 @@ auto HyperbolicFamilies::at(std::size_t seed, std::int64_t n) const -> Result<In
     if (n > 1000 || n < -1000) {
         return fail<IntegerPoint>(MathError::overflow);
     }
-    const IntegerPoint step = n < 0 ? IntegerPoint{unit.x, unit.y.negate()} : unit;
+    IntegerPoint square = n < 0 ? IntegerPoint{unit.x, unit.y.negate()} : unit;
     IntegerPoint p = seeds[seed];
-    for (std::int64_t i = 0; i < std::abs(n); ++i) {
-        p = times_unit(discriminant, p, step);
+    for (std::int64_t left = std::abs(n); left > 0; left /= 2) {
+        if (left % 2 == 1) {
+            p = times_unit(discriminant, p, square);
+        }
+        if (left > 1) {
+            square = times_unit(discriminant, square, square);
+        }
     }
     const auto y = (p.x - shift).divide(discriminant);
     if (!y) {

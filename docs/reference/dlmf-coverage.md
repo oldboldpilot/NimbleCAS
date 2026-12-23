@@ -16,12 +16,12 @@ reference and on `main`. **Missing** names the backlog row that will add it. "Re
 | 6 Exp. integrals | Ei, E₁, li, Si, Ci, Shi, Chi, real; Ein, si, Cin, f, g, complex ([incomplete_gamma](incomplete_gamma.md)) | — |
 | 7 Error functions | erf, erfc (std), erfi, erfcx, w(z), Dawson, C, S, Voigt profile; complex erf, erfc; Fresnel F, f, g, Goodwin–Staton G, iⁿerfc, complex, Voigt U(x,t), V(x,t) ([error_integrals](error_integrals.md)) | — |
 | 8 Incomplete Γ, B | P, Q, I_x, E_n (integer n); inverses of P and I_x; γ(a,z), Γ(a,z), γ\*, B_x, E_p, si/ci/Si/Ci(a,z), complex parameters and arguments ([incomplete_gamma](incomplete_gamma.md)) | — |
-| 9 Airy | Ai, Bi, Ai′, Bi′, real; complex Ai, Bi | Scorer Gi, Hi (BL-005b) |
-| 10 Bessel | J, Y, I, K, H⁽¹⁾, H⁽²⁾, j_n, y_n, order-0 Kelvin, real; i_n⁽¹⁾, k_n, h_n; complex J, Y, I, K, H; Bessel integrals | i_n⁽²⁾, Kelvin functions of order ν (BL-005b) |
-| 11 Struve | **H**_ν, **L**_ν; Anger **J**_ν, Weber **E**_ν | **K**_ν, **M**_ν, Lommel s, S, associated Anger–Weber **A**_ν (BL-005b) |
-| 12 Parabolic cylinder | U; V, D_ν | Ū, W (BL-005b) |
+| 9 Airy | Ai, Bi, Ai′, Bi′, real; complex Ai, Bi; Scorer Gi, Hi and derivatives, complex ([scorer](scorer.md)) | — |
+| 10 Bessel | J, Y, I, K, H⁽¹⁾, H⁽²⁾, j_n, y_n, order-0 Kelvin, real; i_n⁽¹⁾, k_n, h_n; complex J, Y, I, K, H; Bessel integrals; complex order, i_n⁽²⁾, Kelvin functions of order ν ([bessel_complex_order](bessel_complex_order.md)) | — |
+| 11 Struve | **H**_ν, **L**_ν; Anger **J**_ν, Weber **E**_ν; **K**_ν, **M**_ν, Lommel s, S, **A**_ν, complex ([struve_lommel](struve_lommel.md)) | — |
+| 12 Parabolic cylinder | U; V, D_ν; Ū, W, W′ ([parabolic_cylinder_w](parabolic_cylinder_w.md)) | — |
 | 13 Confluent | M, U; Whittaker M, W; complex M; Olver's **M** and U with complex parameters ([hypergeometric_functions](hypergeometric_functions.md)) | — |
-| 14 Legendre | P_l^m, P_ν, Y_l^m; Q_l, Q_l^m | general P_ν^μ, Q_ν^μ (both cuts), conical/Mehler (BL-005b) |
+| 14 Legendre | P_l^m, P_ν, Y_l^m; Q_l, Q_l^m; P_ν^μ, Q_ν^μ, Olver's **Q**, both cuts, complex degree and order, conical ([legendre_general](legendre_general.md)) | — |
 | 15 Hypergeometric | ₂F₁; complex ₂F₁; Olver's **F** with complex parameters ([hypergeometric_functions](hypergeometric_functions.md)) | — |
 | 16 Generalized hyp. | pFq; with complex parameters where the series converges ([hypergeometric_functions](hypergeometric_functions.md)) | continuation of ₚ₊₁Fₚ to \|z\| > 0.95 with complex parameters; Appell F₁–F₄, Meijer G (BL-005c) |
 | 17 q-hypergeometric | (a;q)_n, (a;q)_∞, rφs with its continuation, rψs, q-Appell Φ⁽¹⁾–Φ⁽⁴⁾, e_q, E_q, sin_q, cos_q, Sin_q, Cos_q ([q_functions](q_functions.md)); terminating sums, q-Stirling and q-Euler numbers, exact ([q_polynomials](q_polynomials.md)) | Φ⁽²⁾–Φ⁽⁴⁾ for \|x\|, \|y\| near 1; \|q\| = 1 |
@@ -29,12 +29,12 @@ reference and on `main`. **Missing** names the backlog row that will add it. "Re
 | 19 Elliptic integrals | K, E, Π, F, E(φ), Π(φ), R_C, R_F, R_D, R_J, AGM; D, D(φ), R_G, R_{−a}, Bulirsch cel, el1, el2, el3; complex K, E, Π, F, E(φ), R_C, R_F, R_D, R_J, R_G ([elliptic_integrals](elliptic_integrals.md)) | — |
 | 20 Theta | θ₁–θ₄, real, and with derivatives for complex z and q or τ; Neville's θ_s, θ_c, θ_d, θ_n ([theta_functions](theta_functions.md)) | — |
 | 21 Multidim. theta | Riemann θ(**z**\|**Ω**) with characteristics, and its scaled form, up to g = 6 ([riemann_theta](riemann_theta.md)) | Ω too thin for 200000 lattice points; g = 5, 6 not checked |
-| 22 Jacobian elliptic | sn, cn, dn and the nine subsidiary functions, real, and complex argument and modulus; am (real), ℰ, Z ([elliptic_functions](elliptic_functions.md)) | am of a complex argument |
+| 22 Jacobian elliptic | sn, cn, dn and the nine subsidiary functions (`jacobi_elliptic_ratio` in `special`, real; `complex_jacobi_ratio` in `elliptic_functions`, complex argument and modulus); am (real), ℰ, Z ([elliptic_functions](elliptic_functions.md)) | am of a complex argument |
 | 23 Weierstrass, modular | ℘, ℘′, ζ, σ, real, and complex for any lattice; lattice, roots and invariants ([elliptic_functions](elliptic_functions.md)); λ(τ), J(τ), η(τ) ([modular_functions](modular_functions.md)) | — |
-| 24 Bernoulli, Euler | B_n, E_n (numbers, exact) | B_n(x), E_n(x), generalized and periodic forms, exact (BL-005d) |
+| 24 Bernoulli, Euler | B_n, E_n (numbers, exact); B_n(x), E_n(x), exact ([umbral](umbral.md)) | generalized and periodic forms, exact (BL-005d) |
 | 25 Zeta | ζ(s), ζ(s,a), Li₂, Li_s (integer s), η, β, Clausen, real; complex ζ, Li_s; Lerch Φ; Fermi–Dirac, Bose–Einstein | Dirichlet L(s,χ) (BL-005d) |
-| 26 Combinatorial | binomial, multinomial, Eulerian, Bell, Catalan, p(n), s(n,k), S(n,k), exact | p_k(n), pp(n), Gaussian polynomial (BL-005d) |
-| 27 Number theory | gcd, Jacobi symbol, primality | φ, J_k, σ_α, d_k, μ, λ, Λ, ω/ν, r_k, π(x), Ramanujan c_k(n) and τ(n), Dirichlet characters, Gauss sums (BL-005d) |
+| 26 Combinatorial | binomial, multinomial, Eulerian, Bell, Catalan, p(n), s(n,k), S(n,k), exact; Gaussian polynomial ([q_polynomials](q_polynomials.md)) | p_k(n), pp(n) (BL-005d) |
+| 27 Number theory | gcd, Jacobi symbol, primality; φ, μ, λ, σ_k (integer k ≤ 64), c_q(n); Dirichlet characters and Gauss sums (modulus ≤ 5000) ([integers](integers.md), [diophantine](diophantine.md)) | J_k, σ_α (non-integer α), d_k, Λ, ω/ν, r_k, π(x), τ(n) (BL-005d) |
 | 28 Mathieu | a_n, b_n, ce_n, se_n, Mc⁽¹⁾, Ms⁽¹⁾ | ce_ν, se_ν, me_ν, λ_ν, fe_n, ge_n, Ce…Me, M_ν⁽ʲ⁾, Mc/Ms⁽²⁻⁴⁾, Ie, Io, Ke, Ko, joining factors (BL-005f) |
 | 29 Lamé | — | eigenvalues, Ec, Es, Lamé polynomials (BL-005f) |
 | 30 Spheroidal | λ (Flammer), S⁽¹⁾_mn, R⁽¹⁾, R⁽²⁾ | Ps, Qs in DLMF normalization, S⁽³⁾, S⁽⁴⁾ (BL-005f) |

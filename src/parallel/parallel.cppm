@@ -43,7 +43,8 @@ inline constexpr std::size_t default_grain = 256;
 
 // Runs `body` over a partition of disjoint sub-ranges [begin, end) covering [0, n),
 // in parallel (work-stealing) when n >= grain, else serially. Per-index work must be
-// independent; the union of the ranges is exactly [0, n).
+// independent; the union of the ranges is exactly [0, n). A task must not throw: where the
+// backend is built with another C++ runtime an exception that leaves a task ends the program.
 auto for_ranges(std::size_t n, std::size_t grain,
                 const std::function<void(std::size_t, std::size_t)>& body) -> void;
 
@@ -64,7 +65,8 @@ auto invoke2(const std::function<void()>& f, const std::function<void()>& g) -> 
 // Deterministic (result depends only on fn, not on scheduling). Serial below grain.
 // PRECONDITION: fn must be safe to invoke concurrently for distinct indices — i.e.
 // stateless or synchronising internally. In NimbleCAS this holds because the tree is
-// immutable (CowPtr), so fn only reads shared subexpressions and produces new ones.
+// immutable (CowPtr), so fn only reads shared subexpressions and produces new ones. fn must not
+// throw, as said at for_ranges.
 template <typename Fn>
 [[nodiscard]] auto transform_index(std::size_t n, Fn fn, std::size_t grain = default_grain)
     -> std::vector<std::invoke_result_t<Fn&, std::size_t>> {
@@ -72,10 +74,8 @@ template <typename Fn>
     // optional slots so R need not be default-constructible (Expr is not); each index
     // writes its own disjoint slot, so concurrent fills never race.
     std::vector<std::optional<R>> slots(n);
-    // for_ranges is BLOCKING and its ranges cover exactly [0, n): once it returns
-    // normally every slot is filled. If any fn(i) throws, the backend rethrows and
-    // this frame unwinds (slots destroyed via RAII) before the move-out loop below —
-    // so a partially-filled slots vector is never observed here.
+    // for_ranges is BLOCKING and its ranges cover exactly [0, n): once it returns every slot is
+    // filled.
     for_ranges(n, grain, [&](std::size_t begin, std::size_t end) {
         for (std::size_t i = begin; i < end; ++i) {
             slots[i].emplace(fn(i));

@@ -10,6 +10,7 @@ import nimblecas.evalnum;
 import nimblecas.odesolve;
 import nimblecas.centre_manifold;
 import nimblecas.floquet;
+import nimblecas.tape;
 
 namespace nimblecas {
 namespace {
@@ -221,6 +222,10 @@ struct Model {
     std::vector<Expr> third;      // n n n n
     std::vector<Expr> mixed;      // n n: d jacobian / d parameter
     std::vector<Expr> by_pp;      // n
+    // The field, and the field followed by the Jacobian, over the state and then the parameters.
+    // Empty when an expression has a function that no program knows.
+    std::shared_ptr<const tape::Tape> field = {};
+    std::shared_ptr<const tape::Tape> field_and_jacobian = {};
 
     [[nodiscard]] auto bindings(const Vec& x, const Vec& p) const -> Values {
         Values values;
@@ -252,6 +257,23 @@ auto derivatives(const std::vector<Expr>& of, const std::vector<std::string>& by
     return out;
 }
 
+// Adds the programs, which an integration evaluates some hundred times as fast as the trees.
+auto with_programs(Model m) -> Model {
+    std::vector<std::string> inputs = m.system.state;
+    inputs.append_range(m.system.parameters);
+    std::vector<Expr> outputs = m.system.equations;
+    outputs.append_range(m.jacobian);
+    // Only both together: the Jacobian keeps an unknown derivative, the sign of a function that is
+    // not to be integrated.
+    if (auto both = tape::Tape::compile(outputs, inputs)) {
+        if (auto field = tape::Tape::compile(m.system.equations, inputs)) {
+            m.field = std::make_shared<const tape::Tape>(*std::move(field));
+            m.field_and_jacobian = std::make_shared<const tape::Tape>(*std::move(both));
+        }
+    }
+    return m;
+}
+
 auto build(const SymbolicSystem& system, std::size_t which, SystemKind kind, std::size_t x_size,
            std::size_t p_size) -> Result<Model> {
     const std::size_t n = system.state.size();
@@ -271,7 +293,7 @@ auto build(const SymbolicSystem& system, std::size_t which, SystemKind kind, std
         })
         .transform([&](std::vector<Expr> d) {
             m.by_p = std::move(d);
-            return std::move(m);
+            return with_programs(std::move(m));
         });
 }
 
@@ -1338,25 +1360,68 @@ auto locate_codimension_two(const SymbolicSystem& system, std::span<const double
 namespace {
 
 // The field and its Jacobian at fixed parameters.
-auto compiled(const Model& m, const Vec& p) -> std::pair<OdeRhs, OdeJacobian> {
-    const auto shared = std::make_shared<const Model>(m);
-    const auto values = std::make_shared<Values>(m.bindings(Vec(m.n, 0.0), p));
-    const auto at = [shared, values](std::span<const double> y, const std::vector<Expr>& expressions,
-                                     std::span<double> out) -> Result<void> {
-        for (std::size_t i = 0; i < shared->n; ++i) {
+class FixedField {
+public:
+    FixedField(const Model& m, const Vec& p) : model_(m), values_(m.bindings(Vec(m.n, 0.0), p)), input_(m.n, 0.0) {
+        input_.append_range(p);
+    }
+
+    [[nodiscard]] auto slope(std::span<const double> y, std::span<double> out) -> Result<void> {
+        return move_to(y).and_then([&] { return run(model_.field, out).or_else([&](MathError) {
+            return walk(model_.system.equations, out);
+        }); });
+    }
+    [[nodiscard]] auto jacobian(std::span<const double> y, std::span<double> out) -> Result<void> {
+        Vec slope(model_.n);
+        return slope_and_jacobian(y, slope, out);
+    }
+    [[nodiscard]] auto slope_and_jacobian(std::span<const double> y, std::span<double> slope, std::span<double> jacobian)
+        -> Result<void> {
+        both_.resize(slope.size() + jacobian.size());
+        return move_to(y).and_then([&] {
+            return run(model_.field_and_jacobian, both_)
+                .transform([&] {
+                    std::ranges::copy(std::span<const double>{both_}.first(slope.size()), slope.begin());
+                    std::ranges::copy(std::span<const double>{both_}.subspan(slope.size()), jacobian.begin());
+                })
+                .or_else([&](MathError) {
+                    return walk(model_.system.equations, slope).and_then([&] { return walk(model_.jacobian, jacobian); });
+                });
+        });
+    }
+
+private:
+    [[nodiscard]] auto move_to(std::span<const double> y) -> Result<void> {
+        for (std::size_t i = 0; i < model_.n; ++i) {
             if (!(std::abs(y[i]) < kEscape)) {
                 return make_error<void>(MathError::overflow);
             }
-            (*values)[shared->system.state[i]] = y[i];
+            input_[i] = y[i];
         }
-        return evaluate(expressions, *values).transform([out](const Vec& v) { std::ranges::copy(v, out.begin()); });
-    };
-    return {[shared, at](double, std::span<const double> y, std::span<double> out) {
-                return at(y, shared->system.equations, out);
-            },
-            [shared, at](double, std::span<const double> y, std::span<double> out) {
-                return at(y, shared->jacobian, out);
-            }};
+        return {};
+    }
+    [[nodiscard]] auto run(const std::shared_ptr<const tape::Tape>& program, std::span<double> out) -> Result<void> {
+        return program ? program->run(input_, work_, out) : make_error<void>(MathError::not_implemented);
+    }
+    // The trees themselves: where there is no program, and for the error where one fails.
+    [[nodiscard]] auto walk(const std::vector<Expr>& expressions, std::span<double> out) -> Result<void> {
+        for (std::size_t i = 0; i < model_.n; ++i) {
+            values_[model_.system.state[i]] = input_[i];
+        }
+        return evaluate(expressions, values_).transform([out](const Vec& v) { std::ranges::copy(v, out.begin()); });
+    }
+
+    Model model_;
+    Values values_;
+    Vec input_;
+    Vec work_;
+    Vec both_;
+};
+
+auto compiled(const Model& m, const Vec& p) -> std::pair<OdeRhs, OdeJacobian> {
+    const auto field = std::make_shared<FixedField>(m, p);
+    return {[field](double, std::span<const double> y, std::span<double> out) { return field->slope(y, out); },
+            [field](double, std::span<const double> y, std::span<double> out) { return field->jacobian(y, out); }};
 }
 
 struct Flowed {
@@ -1366,7 +1431,7 @@ struct Flowed {
 
 auto flow_of(const Model& m, const Vec& p, const Vec& x, double period) -> Result<Flowed> {
     const std::size_t n = m.n;
-    const auto [rhs, jacobian] = compiled(m, p);
+    FixedField field(m, p);
     Vec y0 = x;
     for (std::size_t i = 0; i < n; ++i) {
         for (std::size_t j = 0; j < n; ++j) {
@@ -1374,23 +1439,22 @@ auto flow_of(const Model& m, const Vec& p, const Vec& x, double period) -> Resul
         }
     }
     Vec j(n * n);
-    const OdeRhs augmented = [&, rhs, jacobian](double t, std::span<const double> y,
-                                                std::span<double> d) -> Result<void> {
-        return rhs(t, y.first(n), d.first(n))
-            .and_then([&] { return jacobian(t, y.first(n), j); })
-            .transform([&] {
-                for (std::size_t i = 0; i < n; ++i) {
-                    auto out = d.subspan(n + i * n, n);
-                    std::ranges::fill(out, 0.0);
-                    for (std::size_t k = 0; k < n; ++k) {
-                        const double jik = std::span<const double>{j}.subspan(i * n).subspan(k).front();
-                        std::ranges::transform(out, y.subspan(n + k * n, n), out.begin(),
-                                               [jik](double s, double v) { return s + jik * v; });
+    const OdeRhs augmented = [&](double, std::span<const double> y, std::span<double> d) -> Result<void> {
+        return field.slope_and_jacobian(y.first(n), d.first(n), j).transform([&] {
+            for (std::size_t i = 0; i < n; ++i) {
+                const auto row = std::span<const double>{j}.subspan(i * n, n);
+                const auto out = d.subspan(n + i * n, n);
+                std::ranges::fill(out, 0.0);
+                for (std::size_t k = 0; k < n; ++k) {
+                    const auto v = y.subspan(n + k * n, n);
+                    for (std::size_t c = 0; c < n; ++c) {
+                        out[c] += row[k] * v[c];
                     }
                 }
-            });
+            }
+        });
     };
-    const OdeOptions options{.method = OdeMethod::dop853, .relative = 1e-11, .absolute = 1e-13, .max_steps = kOrbitSteps};
+    const OdeOptions options{.method = OdeMethod::dop853, .relative = 1e-11, .absolute = 1e-13, .max_steps = kOrbitSteps, .continuous = false};
     return solve_ivp(augmented, 0.0, y0, period, options).and_then([n](const OdeSolution& solution) -> Result<Flowed> {
         const auto end = solution.final_state();
         if (!all_finite(end)) {
@@ -1752,7 +1816,7 @@ auto poincare_terms(const Model& m, const Vec& p, const Vec& point, double perio
         });
     };
     const OdeOptions options{.method = OdeMethod::dop853, .relative = 1e-11, .absolute = 1e-12,
-                             .max_steps = kOrbitSteps};
+                             .max_steps = kOrbitSteps, .continuous = false};
     const auto run = solve_ivp(rhs, 0.0, y0, period, options);
     if (!run) {
         return make_error<Out>(run.error());

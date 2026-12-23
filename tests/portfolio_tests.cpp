@@ -83,5 +83,24 @@ auto main() -> int {
                            "Sharpe and parametric VaR are finite");
                   t.expect(rep->confidence == 0.95, "confidence recorded");
               })
+        .test("weights_need_a_minimum_to_exist",
+              [](TestContext& t) {
+                  using Grid = std::vector<std::vector<double>>;
+                  const auto refused = std::unexpected(nimblecas::MathError::domain_error);
+                  const Grid saddle{{1.0, 2.0}, {2.0, 1.0}};
+                  t.expect(min_variance_weights(saddle) == refused, "indefinite covariance");
+                  const Grid twice{{0.1, 0.3}, {0.3, 0.9}};  // the second asset is the first
+                  t.expect(min_variance_weights(twice) == refused, "singular to rounding");
+                  const Grid plain{{1.0, 0.0}, {0.0, 1.0}};
+                  const std::vector<double> mu{0.01, 0.03};
+                  t.expect(tangency_weights(plain, mu, 0.05) == refused,
+                           "no ratio is largest when cash beats the minimum variance");
+                  const std::vector<double> same{0.02, 0.02};
+                  t.expect(efficient_portfolio(plain, same, 0.05) == refused,
+                           "equal means reach no other return");
+                  t.expect(efficient_frontier(plain, mu, 2'000'000'000) ==
+                               std::unexpected(nimblecas::MathError::not_implemented),
+                           "too many points");
+              })
         .run();
 }

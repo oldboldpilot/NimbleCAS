@@ -15,7 +15,7 @@ dL dA^+ = dA^+, dA dL = dA and dL dL = dL.
 ## The model
 
 `QuantumDifferential` is the sum of F_ab dN_ab. Its `coefficients` are a square block of square complex matrices of
-one size, with n + 1 rows. The first row and column belong to the time.
+one size, with n + 1 rows. The first row and column belong to the time. The type is `OperatorBlock`, a vector of rows of `ComplexMatrix`.
 
 `OpenSystem` holds the `scattering` S, a block of n rows of operators that is unitary as one matrix; the `coupling`
 L, one operator for each channel; and the `hamiltonian` H, with H = H^+. The channels may be none.
@@ -57,9 +57,35 @@ F_00 = -iH - 1/2 sum of L_i^+ L_i.
 `heisenberg_generator` is the generator of the mean in the vacuum: d/dt E j_t(X) = E j_t(G(X)). It is the one of
 Lindblad. It does not depend on the scattering.
 
+## Signatures
+
+Declarations as in `src/quantum_stochastic/quantum_stochastic.cppm`, without their comments.
+
+```cpp
+struct QuantumDifferential {
+    OperatorBlock coefficients;
+};
+struct OpenSystem {
+    OperatorBlock scattering;
+    std::vector<ComplexMatrix> coupling;
+    ComplexMatrix hamiltonian;
+};
+Result<QuantumDifferential> quantum_ito_product(const QuantumDifferential& f, const QuantumDifferential& g);
+Result<QuantumDifferential> quantum_adjoint(const QuantumDifferential& f);
+Result<QuantumDifferential> isometry_defect(const QuantumDifferential& f);
+Result<QuantumDifferential> coisometry_defect(const QuantumDifferential& f);
+Result<bool> is_unitary_equation(const QuantumDifferential& f);
+Result<QuantumDifferential> unitary_equation(const OpenSystem& system);
+Result<OpenSystem> open_system(const QuantumDifferential& f);
+Result<OpenSystem> series_connection(const OpenSystem& first, const OpenSystem& second);
+Result<QuantumDifferential> quantum_flow(const QuantumDifferential& f, const ComplexMatrix& x);
+Result<ComplexMatrix> heisenberg_generator(const OpenSystem& system, const ComplexMatrix& x);
+Result<ComplexMatrix> master_equation(const OpenSystem& system, const ComplexMatrix& state);
+```
+
 ## Limits
 
-- Entries are rationals of 64 bits, so results may be overflow.
+- Entries are rationals of 64 bits, so results may overflow.
 - The operators of a system must be of one size, and the channels may be none.
 
 ## Errors
@@ -73,13 +99,18 @@ Lindblad. It does not depend on the scattering.
 
 ## Example
 
-From `tests/quantum_stochastic_tests.cpp`: a two-level atom that decays into the field at rate 1. Its Hamiltonian is
-diag(3, 0) and its coupling is L = [[0, 0], [1, 0]]. The helper `atom()` builds it:
+From `tests/quantum_stochastic_tests.cpp`, in `systems`: the equation of a two-level atom that decays into the field at
+rate 1. Its Hamiltonian is diag(3, 0) and its coupling is L = [[0, 0], [1, 0]]. The helpers `c`, `m` and `atom` build the
+numbers, the matrices and the system. (Indentation is removed.)
 
 ```cpp
-// atom(): scattering {{identity(2)}}, coupling {m({{0, 0}, {1, 0}})}, hamiltonian m({{3, 0}, {0, 0}})
+auto c(std::int64_t re, std::int64_t im = 0, std::int64_t d = 1) -> Complex { return Complex::make(Rational::make(re, d).value(), Rational::make(im, d).value()); }
+auto m(std::vector<std::vector<Complex>> rows) -> ComplexMatrix { return ComplexMatrix::from_rows(std::move(rows)).value(); }
+auto atom() -> OpenSystem {
+    return {.scattering = {{ComplexMatrix::identity(2)}}, .coupling = {m({{c(0), c(0)}, {c(1), c(0)}})}, .hamiltonian = m({{c(3), c(0)}, {c(0), c(0)}})};
+}
 const auto f = unitary_equation(atom()).value();
-t.expect(f.coefficients.front().front() == m({{c(-1, -6, 2), c(0)}, {c(0), c(0)}}) &&
-             f.coefficients.at(1).at(1) == ComplexMatrix::zero(2, 2), "the equation");
-// f_00 is diag(-1/2 - 3i, 0)
+t.expect(f.coefficients.front().front() == m({{c(-1, -6, 2), c(0)}, {c(0), c(0)}}) && f.coefficients.at(1).at(1) == ComplexMatrix::zero(2, 2), "the equation");
 ```
+
+The check passes: f_00 is diag(-1/2 - 3i, 0), and F_11 is the zero matrix.

@@ -543,12 +543,16 @@ auto wedged(const Masks& first, const Masks& second) -> fuzz::Verdict {
         return "refused";
     }
     for (const std::uint32_t p : {0U, 2U}) {
+        const auto of_a = betti(chains(a), p);
+        const auto of_b = betti(chains(b), p);
+        const auto of_w = betti(chains(*w), p);
+        const auto of_u = betti(chains(*u), p);
         for (int d = 0; d <= 3; ++d) {
-            const std::size_t sum = at(reduced_betti(a, p), d) + at(reduced_betti(b, p), d);
-            if (at(reduced_betti(*w, p), d) != sum) {
+            const std::size_t sum = at(of_a, d) + at(of_b, d);
+            if (at(of_w, d) != sum - (d == 0 ? 1 : 0)) {  // one component fewer
                 return "wedge";
             }
-            if (at(betti(chains(*u), p), d) != at(betti(chains(a), p), d) + at(betti(chains(b), p), d)) {
+            if (at(of_u, d) != sum) {
                 return "disjoint union";
             }
         }
@@ -589,24 +593,31 @@ auto multiplied(const Masks& first, const Masks& second) -> fuzz::Verdict {
     if (!p) {
         return "refused";
     }
-    const auto tensor = tensor_product(chains(a), chains(b));
+    const auto of_a = chains(a);
+    const auto of_b = chains(b);
+    const auto tensor = tensor_product(of_a, of_b);
     if (p->size() > 400 || !tensor) {
         return fuzz::skip();
     }
     const auto c = chains(*p);
-    if (euler_characteristic(c) != euler_characteristic(chains(a)) * euler_characteristic(chains(b))) {
+    if (euler_characteristic(c) != euler_characteristic(of_a) * euler_characteristic(of_b)) {
         return "Euler characteristic of a product";
     }
+    const auto betti_a = betti(of_a, 2);
+    const auto betti_b = betti(of_b, 2);
+    const auto betti_c = betti(c, 2);
     for (int n = 0; n <= c.top(); ++n) {
-        if (shape(homology(c, n)) != shape(homology(*tensor, n))) {
+        const auto direct = shape(homology(c, n));
+        const auto expected = shape(homology(*tensor, n));
+        if (direct != expected) {
             return std::format("H_{}: the triangulated product has {}, the tensor complex {}", n,
-                               shape(homology(c, n)), shape(homology(*tensor, n)));
+                               direct, expected);
         }
         std::size_t sum = 0;
         for (int i = 0; i <= n; ++i) {
-            sum += at(betti(chains(a), 2), i) * at(betti(chains(b), 2), n - i);
+            sum += at(betti_a, i) * at(betti_b, n - i);
         }
-        if (at(betti(c, 2), n) != sum) {
+        if (at(betti_c, n) != sum) {
             return "Kuenneth";
         }
     }

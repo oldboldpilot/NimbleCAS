@@ -59,7 +59,7 @@ private:
 // different lengths or a number that is not below the order of the field.
 [[nodiscard]] auto linear_matroid(gf::TableField field, std::vector<std::vector<std::uint32_t>> vectors) -> Result<Matroid>;
 // Independent: the elements can be given different sets among those they are in. domain_error for an
-// element that is not below n; overflow above 1024 sets.
+// element that is not below n; overflow above 1024 elements or above 1024 sets.
 [[nodiscard]] auto transversal_matroid(std::size_t n, std::vector<Elements> sets) -> Result<Matroid>;
 // At most limit[i] elements of block i. domain_error unless every element is in exactly one block, or
 // for different numbers of blocks and limits.

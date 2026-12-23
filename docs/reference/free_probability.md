@@ -55,6 +55,26 @@ as a map from index pairs to rationals, and `drift`, a rational polynomial.
 `free_ito_formula` gives dp(X) = sum of c_ij X^i dS X^j + drift(X) dt. The drift is the sum of p_n (n - 1 - j) m_j
 X^(n - 2 - j) over j, with the moments m_j of X at that time. This holds because dS a dS = trace(a) dt.
 
+## Signatures
+
+Declarations as in `src/free_probability/free_probability.cppm`, without their comments.
+
+```cpp
+Result<std::vector<SetPartition>> noncrossing_partitions(std::size_t n);
+Result<SetPartition> kreweras_complement(const SetPartition& partition);
+Result<MomentList> free_cumulants(std::span<const BigRational> moments);
+Result<MomentList> moments_from_free_cumulants(std::span<const BigRational> cumulants);
+Result<BigPowerSeries> r_transform(std::span<const BigRational> moments);
+Result<MomentList> free_s_transform(std::span<const BigRational> moments);
+Result<MomentList> moments_from_free_s_transform(std::span<const BigRational> coefficients);
+Result<MomentList> semicircle_moments(const BigRational& mean, const BigRational& variance, std::size_t n);
+Result<MomentList> free_poisson_moments(const BigRational& rate, const BigRational& jump, std::size_t n);
+Result<MomentList> free_additive_convolution(std::span<const BigRational> a, std::span<const BigRational> b);
+Result<MomentList> free_multiplicative_convolution(std::span<const BigRational> a, std::span<const BigRational> b);
+Result<MomentList> free_convolution_power(std::span<const BigRational> moments, const BigRational& t);
+Result<FreeIto> free_ito_formula(const BigRationalPoly& p, std::span<const BigRational> moments);
+```
+
 ## Limits
 
 - `not_implemented` for more than 64 moments, and for a polynomial of degree above 64.
@@ -79,12 +99,12 @@ X^(n - 2 - j) over j, with the moments m_j of X at that time. This holds because
 
 ## Example
 
-From `tests/free_probability_tests.cpp`: the free additive convolution of two copies of the law with moments
-0, 1, 0, 1, 0, 1, 0, 1 gives the moments of the sum. The helper `list` builds a `MomentList` from integers.
+From `tests/free_probability_tests.cpp`, in `convolutions`: the free additive convolution of two copies of the law
+with moments 0, 1, 0, 1, 0, 1, 0, 1 gives the moments of the sum. The helper `list` builds a `MomentList` from integers.
 
 ```cpp
 const auto coin = list({0, 1, 0, 1, 0, 1, 0, 1});
-t.expect(free_additive_convolution(coin, coin) == list({0, 2, 0, 6, 0, 20, 0, 70}),
-         "two free coins: the arcsine law, C(2 n, n)");
-// the moments are 0, 2, 0, 6, 0, 20, 0, 70
+t.expect(free_additive_convolution(coin, coin) == list({0, 2, 0, 6, 0, 20, 0, 70}), "two free coins: the arcsine law, C(2 n, n)");
 ```
+
+The moments that come out are 0, 2, 0, 6, 0, 20, 0, 70, which are the moments of the arcsine law. (Indentation is removed.)

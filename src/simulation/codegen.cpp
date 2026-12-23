@@ -213,7 +213,7 @@ auto samplers_of(Hybrid& h, std::string& periods) -> Checked<std::string> {
         } else {
             parts.push_back(sampler.assign);
         }
-        const std::size_t stage = std::min<std::size_t>(sampler.stage, 2);
+        const std::size_t stage = sampler.stage;  // flattening refuses above 2
         for (const auto& list : parts) {
             const auto each_name = std::format("{}_{}", function, part++);
             if (auto done = assignment(h, list, each_name); !done) {
@@ -327,10 +327,22 @@ auto model_text(Hybrid& h, const std::vector<std::size_t>& states,
             "    for (std::size_t i = 0; i < {1}; ++i) {{\n"
             "        due[i] = {0}_next_sample(m, i) <= m.time + slack;\n"
             "        any = any || due[i];\n    }}\n    if (!any) {{\n        return;\n    }}\n"
+            // A held value that jumps can carry a condition over zero: those events act here.
+            "    std::array<double, {3}> before{{}};\n    {0}_conditions(m.v, before);\n"
             "    auto next = m.v;\n{2}"
+            "    std::array<double, {3}> after{{}};\n    {0}_conditions(m.v, after);\n"
+            "    std::array<bool, {3}> hit{{}};\n"
+            "    for (std::size_t i = 0; i < {3}; ++i) {{\n"
+            "        const bool up = before[i] <= 0.0 && after[i] > 0.0;\n"
+            "        const bool down = before[i] >= 0.0 && after[i] < 0.0;\n"
+            "        hit[i] = ({0}_directions[i] >= 0 && up) || ({0}_directions[i] <= 0 && down);\n"
+            "    }}\n"
+            "    if (std::ranges::find(hit, true) != hit.end()) {{\n"
+            "        const auto at = m.v;\n        static_cast<void>(at);\n        next = m.v;\n{4}"
+            "        m.v = next;\n        {0}_solve(m.v);\n    }}\n"
             "    for (std::size_t i = 0; i < {1}; ++i) {{\n        if (due[i]) {{\n"
             "            ++m.ticks[i];\n        }}\n    }}\n}}\n",
-            name, samplers, *samples);
+            name, samplers, *samples, events, *actions);
     }
     const std::string sample = samplers != 0 ? name + "_sample(m, slack);\n" : "\n";
     const std::string limit =

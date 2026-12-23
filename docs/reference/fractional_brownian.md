@@ -47,6 +47,7 @@ B have a sum above 1. For rougher paths the sums have another meaning or no limi
 | `fractional_geometric_motion` | the solution of dX = m X dt + s X dB, X_0 = x0 |
 
 `FractionalIntegral` selects the integral: `wick_ito` or `young`. `FractionalDifferential` holds `drift` and `noise`.
+The symbols for time and path default to `t` and `w`.
 
 For the integral of Wick and Ito, the drift of f(t, B_t) is f_t + H t^(2H - 1) f_ww and the noise is f_w. For the
 integral of Young, with H > 1/2, the drift is f_t.
@@ -76,10 +77,12 @@ and Ito.
 
 ## Example
 
-From `tests/fractional_brownian_tests.cpp`: the Wick-Ito formula for f(t, B) = B^2 with H = 3/4.
+From the `calculus` test in `tests/fractional_brownian_tests.cpp`: the Wick-Ito formula for f(t, B) = B^2 with H = 3/4.
 
 ```cpp
 const auto square = fractional_ito_formula(e("w^2"), e("3/4"), FractionalIntegral::wick_ito).value();
 expect_values(t, square.drift, "3/2*t^(1/2)", "B^2 = 2 int B dB + t^(3/2)");
 expect_values(t, square.noise, "2*w", "its noise");
 ```
+
+For B^2 with H = 3/4, the drift comes out as 3/2 t^(1/2) and the noise as 2B.

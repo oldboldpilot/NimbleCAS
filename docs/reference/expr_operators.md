@@ -29,6 +29,27 @@ expression as a polynomial in named variables, with the coefficients as expressi
 `elementary_form` expands integer powers into products and powers, cancels a function with its inverse,
 and rewrites exp(a + c ln u) as u^c exp(a) and ln(u exp(a)) as a + ln u.
 
+## Signatures
+
+Declarations as in `src/expr_operators/expr_operators.cppm`, without their comments.
+
+```cpp
+Expr operator+(const Expr& a, const Expr& b);
+Expr operator-(const Expr& a, const Expr& b);
+Expr operator*(const Expr& a, const Expr& b);
+Expr operator/(const Expr& a, const Expr& b);
+Expr operator-(const Expr& a);
+Result<Expr> exact_expr(const Rational& q);
+Result<Expr> exact_expr(const BigRational& q);
+Expr exp_of(const Expr& e);
+Result<Expr> elementary_form(const Expr& e);
+bool vanishes(const Expr& e);
+std::optional<Expr> constant_in(const Expr& e, std::string_view name);
+Result<PolynomialTerms> polynomial_terms(const Expr& e, std::span<const std::string> variables);
+Result<std::vector<PolynomialExponential>> exponential_terms(const Expr& e, std::string_view name);
+Result<Expr> gaussian_mean(const Expr& e, std::string_view name, const Expr& mean, const Expr& variance);
+```
+
 ## Limits
 
 - `elementary_form` gives an equal expression for real arguments where e is defined. The result may be
@@ -43,6 +64,7 @@ and rewrites exp(a + c ln u) as u^c exp(a) and ln(u exp(a)) as a + ln u.
 
 | Name | Meaning |
 | :--- | :--- |
+| `PolynomialTerms` | `std::map<std::vector<std::size_t>, Expr>`: the exponents of the variables, in their order, to the coefficient. |
 | `PolynomialExponential` | One term `coefficient * x^power * exp(rate * x)`, for the variable `x` named in the call, with `power` an unsigned integer. `exponential_terms(e, name)` returns a list of these. |
 
 ## Errors
@@ -55,22 +77,17 @@ and rewrites exp(a + c ln u) as u^c exp(a) and ln(u exp(a)) as a + ln u.
 
 ## Example
 
-From `tests/expr_operators_tests.cpp`: `(x - y) * (x + y) / -y` has the same value as `y - x^2/y`.
-
-For the variables `x` and `y`, `polynomial_terms` of `(x + a*y)^2 - x^2 + sin(a)` has three terms. The
-term in `x^2` cancels. The coefficient of `x*y` is `2*a`, that of `y^2` is `a^2`, and the constant term
-is `sin(a)`.
-
-Copied from `tests/expr_operators_tests.cpp`. The helper `e` parses text into an `Expr`:
+From `tests/expr_operators_tests.cpp`, in the `polynomials` test. The helper `e` parses text into an `Expr`. (Indentation is removed.)
 
 ```cpp
 auto e(std::string_view text) -> Expr { return parse(text).value(); }
 
-const auto terms = exponential_terms(e("(x + exp(a*x + b))^2 - x^2 + exp(-2*x)*sin(a)"), "x").value();
-// terms.size() == 3: the x^2 terms cancel
-auto r = exponential_terms(e("exp(x^2)"), "x");
-// r == std::unexpected(MathError::domain_error)
+const std::vector<std::string> xy{"x", "y"};
+const auto p = polynomial_terms(e("(x + a*y)^2 - x^2 + sin(a)"), xy).value();
+t.expect(p.size() == 3 && !p.contains({2, 0}), "three terms, x^2 cancels");
+testing::expect_values(t, p.at({1, 1}), "2*a", "x y");
+testing::expect_values(t, p.at({0, 2}), "a^2", "y^2");
+testing::expect_values(t, p.at({0, 0}), "sin(a)", "constant");
 ```
 
-The first call gives three terms, because the x^2 terms cancel. The square in the exponent of `exp(x^2)` is a domain error.
-
+The polynomial has three terms: the x^2 term cancels, and the coefficients of x y, y^2 and the constant term are 2*a, a^2 and sin(a).

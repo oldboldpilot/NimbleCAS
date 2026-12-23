@@ -30,6 +30,9 @@ import nimblecas.core;
 
 export namespace nimblecas {
 
+// More points or samples than this is not_implemented.
+inline constexpr std::size_t kMaxPlotPoints = 100'000;
+
 // Rendering options for a single plot. Defaults give a 640x480 canvas with a 40px
 // margin, a black stroke, axes drawn, and no title. `title` (if non-empty) is
 // XML-escaped before emission.
@@ -80,11 +83,15 @@ struct Mapper {
     double xmin, xmax, ymin, ymax;
     double width, height, margin;
 
+    // Halved before the differences, which over the whole range of a double would overflow.
+    [[nodiscard]] static auto fraction(double v, double lo, double hi) -> double {
+        return (0.5 * v - 0.5 * lo) / (0.5 * hi - 0.5 * lo);
+    }
     [[nodiscard]] auto px(double x) const -> double {
-        return margin + (x - xmin) / (xmax - xmin) * (width - 2.0 * margin);
+        return margin + fraction(x, xmin, xmax) * (width - 2.0 * margin);
     }
     [[nodiscard]] auto py(double y) const -> double {
-        return (height - margin) - (y - ymin) / (ymax - ymin) * (height - 2.0 * margin);
+        return (height - margin) - fraction(y, ymin, ymax) * (height - 2.0 * margin);
     }
 };
 
@@ -113,10 +120,13 @@ struct Mapper {
 // value, so the data point lands at the centre of its axis (a flat line renders at
 // mid-height). The pad scales with magnitude so large flat values still separate.
 auto pad_if_degenerate(double& lo, double& hi) -> void {
-    if (lo == hi) {
-        const double pad = (lo == 0.0) ? 1.0 : std::abs(lo) * 0.5;
-        lo -= pad;
-        hi += pad;
+    // A range narrower than two denormals halves to nothing and is as flat as a point.
+    if (0.5 * hi - 0.5 * lo == 0.0) {
+        const double half = std::abs(lo) * 0.5;
+        const double pad = half > std::numeric_limits<double>::min() ? half : 1.0;
+        constexpr double most = std::numeric_limits<double>::max();
+        lo = std::max(lo - pad, -most);
+        hi = std::min(hi + pad, most);
     }
 }
 
@@ -130,10 +140,13 @@ auto pad_if_degenerate(double& lo, double& hi) -> void {
     if (xs.empty()) {
         return make_error<Mapper>(MathError::domain_error);  // nothing to plot
     }
+    if (xs.size() > kMaxPlotPoints) {
+        return make_error<Mapper>(MathError::not_implemented);
+    }
     if (opt.width <= 0 || opt.height <= 0) {
         return make_error<Mapper>(MathError::domain_error);  // non-positive canvas
     }
-    if (opt.margin < 0 || 2 * opt.margin >= opt.width || 2 * opt.margin >= opt.height) {
+    if (opt.margin < 0 || opt.margin > (opt.width - 1) / 2 || opt.margin > (opt.height - 1) / 2) {
         return make_error<Mapper>(MathError::domain_error);  // negative margin or no plot area
     }
     // Reject non-finite input outright: a NaN/inf coordinate would defeat the range scan
@@ -244,7 +257,10 @@ auto plot_function(const std::function<double(double)>& f, double xmin, double x
     if (samples < 2) {
         return make_error<std::string>(MathError::domain_error);  // need an interval
     }
-    if (xmin >= xmax) {
+    if (static_cast<std::size_t>(samples) > kMaxPlotPoints) {
+        return make_error<std::string>(MathError::not_implemented);
+    }
+    if (!std::isfinite(xmin) || !std::isfinite(xmax) || xmin >= xmax) {
         return make_error<std::string>(MathError::domain_error);  // empty/inverted domain
     }
 
@@ -253,10 +269,12 @@ auto plot_function(const std::function<double(double)>& f, double xmin, double x
     xs.reserve(static_cast<std::size_t>(samples));
     ys.reserve(static_cast<std::size_t>(samples));
 
-    const double step = (xmax - xmin) / static_cast<double>(samples - 1);
+    const auto last = static_cast<double>(samples - 1);
     for (int i = 0; i < samples; ++i) {
         // Anchor the final sample exactly at xmax to avoid step-accumulation drift.
-        const double x = (i == samples - 1) ? xmax : xmin + static_cast<double>(i) * step;
+        // A weighted mean of the ends, which stays in range where their difference does not.
+        const double t = static_cast<double>(i) / last;
+        const double x = (i == samples - 1) ? xmax : xmin * (1.0 - t) + xmax * t;
         const double y = f(x);
         if (std::isfinite(y)) {  // drop NaN / ±inf (e.g. 1/x at x == 0)
             xs.push_back(x);

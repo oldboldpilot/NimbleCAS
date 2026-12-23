@@ -157,6 +157,77 @@ auto momentum_law(std::int64_t seed, double angle) -> Verdict {
                   "momentum did not turn");
 }
 
+// A random body thrown at the ground: an impact does not add energy, and what it takes is all
+// that is lost.
+auto impact_law(std::int64_t seed) -> Verdict {
+    fuzz::Source source(static_cast<std::uint64_t>(seed));
+    RigidBody b = body_of(source);
+    const double e = 0.1 + 0.9 * source.unit();
+    const double mu = source.unit();
+    const double along = 6 * source.unit() - 3;
+    const std::array<double, 3> point{source.unit() - 0.5, source.unit() - 0.5,
+                                      source.unit() - 0.5};
+    b.position = {0, 0, 1.5};
+    b.velocity = {along, 0, -4};
+    Mechanism m{.bodies = {b}, .gravity = {0, 0, 0}};
+    m.contacts = {{.body = 0, .point = point, .restitution = e, .friction = mu}};
+    const auto r = simulate_mechanism(m, 0.6, {.samples = 7});
+    if (!r) {
+        return judged(r.error().code == MathError::not_implemented,
+                      "failed: " + r.error().message);
+    }
+    double before = r->energy.front();
+    auto work = r->work.begin();
+    for (const double now : r->energy) {
+        if (!(now <= before + 1e-7 * (1 + before)) ||
+            !(std::abs(now - *work++ - r->energy.front()) <= 1e-6 * (1 + before))) {
+            return Verdict{"energy rose or is not accounted for"};
+        }
+        before = now;
+    }
+    for (const auto& hit : r->impacts) {
+        if (!(hit.impulse >= 0.0) || !(hit.friction <= mu * hit.impulse + 1e-9)) {
+            return Verdict{"a pulling impulse or too much friction"};
+        }
+    }
+    return fuzz::pass();
+}
+
+// A turning or sliding joint stays within its travel, whatever rubs it.
+auto travel_law(std::int64_t type, std::int64_t seed) -> Verdict {
+    fuzz::Source source(static_cast<std::uint64_t>(seed));
+    const double speed = 4 * source.unit() - 2;
+    const double lower = -0.2 - source.unit();
+    const double upper = 0.2 + source.unit();
+    const double e = 0.2 + 0.8 * source.unit();
+    const double coulomb = 0.2 * source.unit();
+    const bool turning = type == 0;
+    Mechanism m{.bodies = {{.name = "b"}}, .gravity = {0, 0, 0}};
+    (turning ? m.bodies.front().angular_velocity : m.bodies.front().velocity) = {0, 0, speed};
+    m.joints = {{.type = turning ? JointType::revolute : JointType::prismatic, .b = 0}};
+    m.limits = {{.joint = 0, .lower = lower, .upper = upper, .restitution = e}};
+    m.frictions = {{.joint = 0, .coulomb = coulomb, .viscous = 0.1}};
+    const auto r = simulate_mechanism(m, 3.0, {.samples = 31});
+    if (!r) {
+        return judged(r.error().code == MathError::not_implemented,
+                      "failed: " + r.error().message);
+    }
+    for (const auto& states : r->states) {
+        const auto& state = states.front();
+        const double at = turning ? 2 * std::atan2(state.orientation[3], state.orientation[0])
+                                  : state.position[2];
+        if (!(at >= lower - 1e-6 && at <= upper + 1e-6)) {
+            return Verdict{"outside the travel"};
+        }
+    }
+    double work = 0.0;
+    auto w = r->work.begin();
+    for (const double now : r->energy) {
+        work = std::max(work, std::abs(now - r->energy.front() - *w++));
+    }
+    return judged(work <= 1e-6, "energy not accounted for");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -165,5 +236,7 @@ auto main() -> int {
         .function("simulate_mechanism", free_law, integers(0, 1'000'000))
         .function("simulate_mechanism", chain_law, integers(0, 5), reals(-1, 1), reals(-1, 1))
         .function("angular_momentum", momentum_law, integers(0, 1'000'000), reals(-1, 1))
+        .function("simulate_mechanism", impact_law, integers(0, 1'000'000))
+        .function("simulate_mechanism", travel_law, integers(0, 1), integers(0, 1'000'000))
         .run();
 }

@@ -123,8 +123,10 @@ auto part(View a, std::size_t at, std::size_t count) -> BigInt {
 auto exact(const BigInt& n, std::int64_t d) -> BigInt { return n.divide(BigInt::from_i64(d)).value_or(BigInt{}); }
 
 auto toom(const BigInt& x, const BigInt& y) -> BigInt {
-    View a = x.limbs();
-    View b = y.limbs();
+    const Limbs first = x.limbs();
+    const Limbs second = y.limbs();
+    View a = first;
+    View b = second;
     if (a.size() < b.size()) {
         std::swap(a, b);
     }
@@ -335,7 +337,8 @@ auto newton_divmod(const BigInt& a, const BigInt& b) -> Result<std::pair<BigInt,
     const BigInt divisor = b.abs();
     const BigInt inverse = reciprocal(divisor);
     // Long division with n words as one digit.
-    const View words = a.limbs();
+    const Limbs all = a.limbs();
+    const View words = all;
     BigInt rest;
     Limbs quotient;
     for (std::size_t block = (words.size() + n - 1) / n; block-- > 0;) {

@@ -34,12 +34,19 @@ import nimblecas.ratpoly;
 
 export namespace nimblecas {
 
+// Sizes beyond these are refused or cut: the work grows with the cube of the dimension.
+inline constexpr std::size_t kMaxNumeigenSize = 1000;
+inline constexpr std::size_t kMaxNumeigenIterations = 10'000;
+
 // All eigenvalues of the n x n real matrix given row-major in `a` (length n*n), computed
 // numerically by the QR algorithm. Returned as std::complex<double>; real eigenvalues have
 // (near-)zero imaginary part. `tol` sets the relative subdiagonal deflation threshold and
 // `max_iter` caps the QR sweeps allowed per deflated block. A 0x0 matrix yields an empty
 // vector. Fails with domain_error when a.size() != n*n, overflow when the index arithmetic
 // for n would wrap, and not_implemented when a block does not converge within max_iter.
+// A non-finite entry or a negative or NaN tol is domain_error; a tol below epsilon counts as
+// epsilon; more than kMaxNumeigenSize rows are not_implemented and max_iter is cut to
+// kMaxNumeigenIterations; an eigenvalue beyond a double is overflow.
 [[nodiscard]] auto eigenvalues_qr(std::span<const double> a, std::size_t n,
                                   double tol = 1e-12, std::size_t max_iter = 1000)
     -> Result<std::vector<std::complex<double>>>;
@@ -67,45 +74,23 @@ namespace {
 // matrix) is a future extension, not handled here.
 enum class MatrixKind : std::uint8_t { diagonal, triangular, symmetric, skew_symmetric, general };
 
-// Classify `a` (n x n, row-major) up to a relative tolerance. Detection is order-sensitive:
-// diagonal is a special triangular, and both are checked before symmetry, so a diagonal
-// matrix never reports "symmetric". An entry is treated as zero when its magnitude is
-// <= tol * (largest magnitude entry). When no structure is detected the honest fallback is
-// `general`, which is always correct (merely slower) — a mis-detection can only cost speed,
-// never correctness, and the symmetric/skew tests below never fire on a non-symmetric input.
-[[nodiscard]] auto classify(std::span<const double> a, std::size_t n, double tol) -> MatrixKind {
-    double scale = 0.0;
-    for (const double v : a) {
-        scale = std::max(scale, std::fabs(v));
-    }
-    if (scale == 0.0) {
-        return MatrixKind::diagonal;  // the zero matrix
-    }
-    const double eps = tol * scale;
-    bool lower_zero = true;  // all entries strictly below the diagonal are ~0 (upper tri)
-    bool upper_zero = true;  // all entries strictly above the diagonal are ~0 (lower tri)
-    bool sym = true;         // a_ij ~ a_ji
-    bool skew = true;        // a_ij ~ -a_ji and diagonal ~0
+// Classify `a` (n x n, row-major). Diagonal is a special triangular, and both are checked
+// before symmetry, so a diagonal matrix never reports "symmetric". The shortcuts hold for
+// exact structure only: an entry that is small beside the largest one can still decide every
+// eigenvalue. `general` is always correct, merely slower.
+[[nodiscard]] auto classify(std::span<const double> a, std::size_t n) -> MatrixKind {
+    bool lower_zero = true;  // all entries strictly below the diagonal are 0
+    bool upper_zero = true;  // all entries strictly above the diagonal are 0
+    bool sym = true;         // a_ij == a_ji
+    bool skew = true;        // a_ij == -a_ji, which forces a zero diagonal
     for (std::size_t i = 0; i < n; ++i) {
         for (std::size_t j = 0; j < n; ++j) {
             const double aij = a[i * n + j];
-            if (i < j && std::fabs(aij) > eps) {
-                upper_zero = false;
-            }
-            if (i > j && std::fabs(aij) > eps) {
-                lower_zero = false;
-            }
-            if (i != j) {
-                const double aji = a[j * n + i];
-                if (std::fabs(aij - aji) > eps) {
-                    sym = false;
-                }
-                if (std::fabs(aij + aji) > eps) {
-                    skew = false;
-                }
-            } else if (std::fabs(aij) > eps) {
-                skew = false;  // a skew-symmetric matrix has a zero diagonal
-            }
+            const double aji = a[j * n + i];
+            upper_zero = upper_zero && (i >= j || aij == 0.0);
+            lower_zero = lower_zero && (i <= j || aij == 0.0);
+            sym = sym && aij == aji;
+            skew = skew && aij == -aji;
         }
     }
     if (upper_zero && lower_zero) {
@@ -426,11 +411,43 @@ auto eigenvalues_qr(std::span<const double> a, std::size_t n, double tol, std::s
         return make_error<std::vector<cd>>(MathError::domain_error);
     }
 
+    if (!(tol >= 0.0) ||
+        !std::ranges::all_of(a, [](double x) { return std::isfinite(x); })) {
+        return make_error<std::vector<cd>>(MathError::domain_error);
+    }
+    if (n > kMaxNumeigenSize) {
+        return make_error<std::vector<cd>>(MathError::not_implemented);
+    }
+    // Below epsilon nothing can be told from zero; beyond the cap nothing improves.
+    const double threshold = std::max(tol, std::numeric_limits<double>::epsilon());
+    const std::size_t sweeps = std::min(max_iter, kMaxNumeigenIterations);
+    // Work near 1 and scale the eigenvalues back, so that entries near the ends of the range
+    // of a double neither overflow nor vanish on the way.
+    double largest = 0.0;
+    for (const double x : a) {
+        largest = std::max(largest, std::fabs(x));
+    }
+    int exponent = 0;
+    static_cast<void>(std::frexp(largest, &exponent));
+    std::vector<double> scaled(a.begin(), a.end());
+    for (double& x : scaled) {
+        x = std::ldexp(x, -exponent);
+    }
+    const auto finished = [exponent](std::vector<cd> values) -> Result<std::vector<cd>> {
+        for (cd& z : values) {
+            z = {std::ldexp(z.real(), exponent), std::ldexp(z.imag(), exponent)};
+            if (!std::isfinite(z.real()) || !std::isfinite(z.imag())) {
+                return make_error<std::vector<cd>>(MathError::overflow);
+            }
+        }
+        return values;
+    };
+
     const auto N = static_cast<std::ptrdiff_t>(n);
     const auto S = static_cast<std::ptrdiff_t>(stride);
 
     // Structure-aware dispatch: pick the fastest algorithm that is correct for this shape.
-    switch (classify(a, n, tol)) {
+    switch (classify(a, n)) {
         case MatrixKind::diagonal:
         case MatrixKind::triangular: {
             // Eigenvalues of a (block-free) triangular matrix are its diagonal entries,
@@ -438,15 +455,14 @@ auto eigenvalues_qr(std::span<const double> a, std::size_t n, double tol, std::s
             std::vector<cd> out;
             out.reserve(n);
             for (std::size_t i = 0; i < n; ++i) {
-                out.emplace_back(a[i * n + i], 0.0);
+                out.emplace_back(scaled[i * n + i], 0.0);
             }
-            return out;
+            return finished(std::move(out));
         }
         case MatrixKind::symmetric: {
             // Symmetric => all eigenvalues real; solve by cyclic Jacobi (accurate, real).
             std::vector<double> eig(n, 0.0);
-            std::vector<double> copy(a.begin(), a.end());
-            if (auto err = jacobi_symmetric(std::move(copy), N, eig, tol, max_iter); err) {
+            if (auto err = jacobi_symmetric(scaled, N, eig, threshold, sweeps); err) {
                 return make_error<std::vector<cd>>(*err);
             }
             std::vector<cd> out;
@@ -454,7 +470,7 @@ auto eigenvalues_qr(std::span<const double> a, std::size_t n, double tol, std::s
             for (double e : eig) {
                 out.emplace_back(e, 0.0);
             }
-            return out;
+            return finished(std::move(out));
         }
         case MatrixKind::skew_symmetric:  // purely imaginary +/- pairs; the general path's
         case MatrixKind::general:         // 2x2 blocks already yield them correctly.
@@ -466,7 +482,7 @@ auto eigenvalues_qr(std::span<const double> a, std::size_t n, double tol, std::s
     std::vector<double> H(stride * stride, 0.0);
     for (std::ptrdiff_t i = 1; i <= N; ++i) {
         for (std::ptrdiff_t j = 1; j <= N; ++j) {
-            H[i * S + j] = a[static_cast<std::size_t>((i - 1) * N + (j - 1))];
+            H[i * S + j] = scaled[static_cast<std::size_t>((i - 1) * N + (j - 1))];
         }
     }
 
@@ -474,7 +490,7 @@ auto eigenvalues_qr(std::span<const double> a, std::size_t n, double tol, std::s
 
     std::vector<double> wr(stride, 0.0);
     std::vector<double> wi(stride, 0.0);
-    if (auto err = hqr(H, N, S, wr, wi, tol, max_iter); err) {
+    if (auto err = hqr(H, N, S, wr, wi, threshold, sweeps); err) {
         return make_error<std::vector<cd>>(*err);
     }
 
@@ -483,7 +499,7 @@ auto eigenvalues_qr(std::span<const double> a, std::size_t n, double tol, std::s
     for (std::ptrdiff_t i = 1; i <= N; ++i) {
         out.emplace_back(wr[static_cast<std::size_t>(i)], wi[static_cast<std::size_t>(i)]);
     }
-    return out;
+    return finished(std::move(out));
 }
 
 auto companion_eigenvalues(const RationalPoly& p, double tol, std::size_t max_iter)
@@ -497,8 +513,8 @@ auto companion_eigenvalues(const RationalPoly& p, double tol, std::size_t max_it
         return std::vector<cd>{};  // a non-zero constant polynomial has no roots
     }
     const auto d = static_cast<std::size_t>(deg);
-    if (d > std::numeric_limits<std::size_t>::max() / d) {  // guard d*d allocation
-        return make_error<std::vector<cd>>(MathError::overflow);
+    if (d > kMaxNumeigenSize) {  // before the d x d matrix is built
+        return make_error<std::vector<cd>>(MathError::not_implemented);
     }
 
     // Monic normalization: divide through by the (non-zero) leading coefficient.

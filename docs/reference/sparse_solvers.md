@@ -54,7 +54,8 @@ row for each column. The iterations come from `nimblecas.krylov`, and this modul
 - `MultigridOptions::before` is from 1 to 10, and `recursion` is 1 for V cycles or 2 for W cycles.
 - `Multigrid::algebraic` is for scalar equations of second order.
 - `Multigrid::make` takes prolongations that match the sizes of the matrix.
-- `solve_multigrid` stops after `max_cycles`, which defaults to 100, whether or not it has converged.
+- `solve_multigrid` stops after `max_cycles`, which defaults to 100, whether or not it has converged; the result's
+  `converged` flag says which.
 
 ## Errors
 
@@ -76,6 +77,8 @@ two values agree to a stated absolute tolerance. The calls below are copied from
 const auto swap = assemble_rows(2, 2, std::array{MatrixEntry{0, 1, 2}, MatrixEntry{1, 0, 4}}).value();
 t.expect(solve_sparse(swap, std::array{2.0, 4.0}).value() == std::vector{1.0, 1.0}, "pivoting");
 ```
+
+The 2 by 2 matrix with no nonzero on the diagonal is solved with pivoting, and the solution comes out as (1, 1).
 
 ## Verification
 

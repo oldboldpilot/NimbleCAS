@@ -13,14 +13,13 @@ computed-subscript 4 src/analytics/analytics.cppm
 computed-subscript 16 src/bandsolve/bandsolve.cppm
 computed-subscript 4 src/bigalgpoly/bigalgpoly.cppm
 computed-subscript 11 src/bigcombinatorics/bigcombinatorics.cppm
-computed-subscript 20 src/bigint/bigint.cppm
 computed-subscript 39 src/bigmatrix/bigmatrix.cppm
 computed-subscript 6 src/bigpowerseries/bigpowerseries.cppm
 computed-subscript 3 src/bigratpoly/bigratpoly.cppm
 computed-subscript 1 src/bigsplitfield/bigsplitfield.cppm
 computed-subscript 1 src/cache/cache.cppm
 computed-subscript 1 src/celestial/celestial.cppm
-computed-subscript 17 src/cheigen/cheigen.cppm
+computed-subscript 5 src/cheigen/cheigen.cppm
 computed-subscript 10 src/cmatrix/cmatrix.cppm
 computed-subscript 1 src/combinatorics/combinatorics.cppm
 computed-subscript 22 src/compsense/compsense.cppm

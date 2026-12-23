@@ -71,7 +71,7 @@ struct Quote {
     // Mid price when a two-sided market is present, else the last trade. Never invents
     // a side: if only one of bid/ask is positive it falls back to `last`.
     [[nodiscard]] auto mid() const noexcept -> double {
-        return (bid > 0.0 && ask > 0.0) ? 0.5 * (bid + ask) : last;
+        return (bid > 0.0 && ask > 0.0) ? 0.5 * bid + 0.5 * ask : last;
     }
     // Bid/ask spread when two-sided, else 0.
     [[nodiscard]] auto spread() const noexcept -> double {
@@ -100,7 +100,8 @@ struct BarSeries {
 
     [[nodiscard]] auto size() const noexcept -> std::size_t { return bars.size(); }
     [[nodiscard]] auto empty() const noexcept -> bool { return bars.empty(); }
-    // Close-to-close simple returns of consecutive bars (size == bars-1; empty if <2).
+    // Close-to-close simple returns of consecutive bars (size == bars-1; empty if <2). The
+    // return from a close of zero is NaN.
     [[nodiscard]] auto close_returns() const -> std::vector<double>;
 };
 
@@ -143,13 +144,12 @@ struct RateQuote {
 // ---------------------------------------------------------------------------
 // Days from the Unix epoch (1970-01-01) to the given proleptic-Gregorian date, by
 // Howard Hinnant's exact integer algorithm. `days_from_civil(1970,1,1) == 0`. No
-// validation beyond the algorithm's domain; callers pass calendar-valid y/m/d.
+// validation; for a month of 1..12, a day of that month and a year within a few million of 0.
 [[nodiscard]] auto days_from_civil(std::int64_t y, unsigned m, unsigned d) noexcept -> std::int64_t;
 
-// Parse an ISO-8601 / RFC-3339 instant into epoch seconds. Accepts "YYYY-MM-DD" (time
-// taken as 00:00:00 UTC) and "YYYY-MM-DDThh:mm:ss[.frac][Z]" (any trailing zone suffix
-// after the seconds is ignored — quotes are normalised to UTC upstream). A string that
-// does not match either shape -> domain_error, never a fabricated time.
+// Parse an ISO-8601 / RFC-3339 instant into epoch seconds: "YYYY-MM-DD" (00:00:00 UTC) or
+// "YYYY-MM-DDThh:mm:ss[.frac]" followed by nothing, Z or an offset +hh:mm / -hh:mm, which
+// is applied. Anything else, and a date that does not exist, is domain_error.
 [[nodiscard]] auto epoch_seconds_from_iso(std::string_view s) -> Result<std::int64_t>;
 
 // ---------------------------------------------------------------------------
@@ -254,17 +254,25 @@ using JsonRef = std::reference_wrapper<const json_value>;
 
 // Scalar extractors — each fails (domain_error) on the wrong JSON type rather than
 // coercing, so a string where a number was expected is caught, not silently zeroed.
+[[nodiscard]] auto finite(double v) -> Result<double> {
+    if (!std::isfinite(v)) { return make_error<double>(MathError::domain_error); }
+    return v;
+}
+
 [[nodiscard]] auto as_num(const json_value& v) -> Result<double> {
     if (!v.is_number()) { return make_error<double>(MathError::domain_error); }
-    return v.as_float64();
+    return finite(v.as_float64());
 }
 [[nodiscard]] auto as_str(const json_value& v) -> Result<std::string> {
     if (!v.is_string()) { return make_error<std::string>(MathError::domain_error); }
     return std::string{v.as_string()};
 }
+// Epoch seconds. The library's own integer conversion throws on a number out of range.
 [[nodiscard]] auto as_i64(const json_value& v) -> Result<std::int64_t> {
     if (!v.is_number()) { return make_error<std::int64_t>(MathError::domain_error); }
-    return v.as_int64();
+    const double d = v.as_float64();
+    if (!(d > -9.2e18 && d < 9.2e18)) { return make_error<std::int64_t>(MathError::domain_error); }
+    return static_cast<std::int64_t>(d);
 }
 
 // Parse a decimal string (Alpha Vantage quotes numbers as JSON strings) to double via
@@ -275,12 +283,12 @@ using JsonRef = std::reference_wrapper<const json_value>;
     double out{};
     const auto [ec, used] = parse_number(s, out);
     if (ec != std::errc{} || used != s.size()) { return make_error<double>(MathError::domain_error); }
-    return out;
+    return finite(out);
 }
 
 // A JSON field that may be a number OR a numeric string (providers are inconsistent).
 [[nodiscard]] auto as_num_flex(const json_value& v) -> Result<double> {
-    if (v.is_number()) { return v.as_float64(); }
+    if (v.is_number()) { return finite(v.as_float64()); }
     if (v.is_string()) { return num_from_str(v.as_string()); }
     return make_error<double>(MathError::domain_error);
 }
@@ -308,30 +316,54 @@ auto days_from_civil(std::int64_t y, unsigned m, unsigned d) noexcept -> std::in
 }
 
 auto epoch_seconds_from_iso(std::string_view s) -> Result<std::int64_t> {
-    // Require at least "YYYY-MM-DD".
-    if (s.size() < 10 || s[4] != '-' || s[7] != '-') {
-        return make_error<std::int64_t>(MathError::domain_error);
-    }
-    const auto digits = [](std::string_view d, std::int64_t& out) -> bool {
-        const auto [ec, used] = parse_number(d, out);
-        return ec == std::errc{} && used == d.size();
-    };
-    std::int64_t y{}, mo{}, da{};
-    if (!digits(s.substr(0, 4), y) || !digits(s.substr(5, 2), mo) || !digits(s.substr(8, 2), da)) {
-        return make_error<std::int64_t>(MathError::domain_error);
-    }
-    if (mo < 1 || mo > 12 || da < 1 || da > 31) { return make_error<std::int64_t>(MathError::domain_error); }
-    std::int64_t secs = days_from_civil(y, static_cast<unsigned>(mo), static_cast<unsigned>(da)) * 86400;
-    // Optional "Thh:mm:ss" (any zone suffix after seconds is ignored — UTC assumed).
-    if (s.size() >= 19 && (s[10] == 'T' || s[10] == ' ') && s[13] == ':' && s[16] == ':') {
-        std::int64_t hh{}, mm{}, ss{};
-        if (!digits(s.substr(11, 2), hh) || !digits(s.substr(14, 2), mm) || !digits(s.substr(17, 2), ss)) {
-            return make_error<std::int64_t>(MathError::domain_error);
+    const auto bad = [] { return make_error<std::int64_t>(MathError::domain_error); };
+    // Digits only: a sign is a number to a parser but not a field of a date.
+    const auto field = [&s](std::size_t from, std::size_t count) -> std::optional<std::int64_t> {
+        if (from + count > s.size()) { return std::nullopt; }
+        std::int64_t out = 0;
+        for (const char c : s.substr(from, count)) {
+            if (c < '0' || c > '9') { return std::nullopt; }
+            out = out * 10 + (c - '0');
         }
-        if (hh > 23 || mm > 59 || ss > 60) { return make_error<std::int64_t>(MathError::domain_error); }
-        secs += hh * 3600 + mm * 60 + ss;
+        return out;
+    };
+    const auto is = [&s](std::size_t at, char c) { return at < s.size() && s.substr(at, 1).front() == c; };
+
+    const auto y = field(0, 4);
+    const auto mo = field(5, 2);
+    const auto da = field(8, 2);
+    if (!y || !mo || !da || !is(4, '-') || !is(7, '-') || *mo < 1 || *mo > 12) { return bad(); }
+    const std::chrono::year_month_day date{std::chrono::year{static_cast<int>(*y)},
+                                           std::chrono::month{static_cast<unsigned>(*mo)},
+                                           std::chrono::day{static_cast<unsigned>(*da)}};
+    if (!date.ok()) { return bad(); }  // there is no 30 February
+    std::int64_t secs = days_from_civil(*y, static_cast<unsigned>(*mo), static_cast<unsigned>(*da)) * 86400;
+    if (s.size() == 10) { return secs; }
+
+    const auto hh = field(11, 2);
+    const auto mm = field(14, 2);
+    const auto ss = field(17, 2);
+    if (!(is(10, 'T') || is(10, ' ')) || !hh || !mm || !ss || !is(13, ':') || !is(16, ':') ||
+        *hh > 23 || *mm > 59 || *ss > 60) {
+        return bad();
     }
-    return secs;
+    secs += *hh * 3600 + *mm * 60 + *ss;
+    std::size_t at = 19;
+    if (is(at, '.')) {  // a fraction of a second, which whole seconds drop
+        ++at;
+        if (!field(at, 1)) { return bad(); }
+        while (field(at, 1)) { ++at; }
+    }
+    if (at == s.size() || (is(at, 'Z') && at + 1 == s.size())) { return secs; }
+    // A zone offset is how far the written time is ahead of UTC.
+    const auto oh = field(at + 1, 2);
+    const auto om = field(at + 4, 2);
+    if (!(is(at, '+') || is(at, '-')) || !oh || !om || !is(at + 3, ':') || at + 6 != s.size() ||
+        *oh > 23 || *om > 59) {
+        return bad();
+    }
+    const std::int64_t offset = *oh * 3600 + *om * 60;
+    return is(at, '+') ? secs - offset : secs + offset;
 }
 
 auto BarSeries::close_returns() const -> std::vector<double> {
@@ -340,7 +372,9 @@ auto BarSeries::close_returns() const -> std::vector<double> {
     r.reserve(bars.size() - 1);
     for (std::size_t i = 1; i < bars.size(); ++i) {
         const double prev = bars[i - 1].close;
-        r.push_back(prev != 0.0 ? bars[i].close / prev - 1.0 : 0.0);
+        // There is no return from a price of zero, and zero would say the price did not move.
+        r.push_back(prev != 0.0 ? bars[i].close / prev - 1.0
+                                : std::numeric_limits<double>::quiet_NaN());
     }
     return r;
 }
@@ -373,7 +407,11 @@ auto yahoo::parse_quote(std::string_view json) -> Result<Quote> {
     q.low = opt_num(m, "regularMarketDayLow", 0.0).value_or(0.0);
     q.volume = opt_num(m, "regularMarketVolume", 0.0).value_or(0.0);
     if (auto c = child(m, "currency"); c && c->get().is_string()) { q.currency = std::string{c->get().as_string()}; }
-    if (auto t = child(m, "regularMarketTime"); t && t->get().is_number()) { q.timestamp = t->get().as_int64(); }
+    if (auto t = child(m, "regularMarketTime"); t && t->get().is_number()) {
+        const auto at = as_i64(*t);
+        if (!at) { return make_error<Quote>(at.error()); }
+        q.timestamp = *at;
+    }
     return q;
 }
 
@@ -414,13 +452,22 @@ auto yahoo::parse_chart(std::string_view json) -> Result<BarSeries> {
         // non-numeric open as a gap and skip it, so a wrong-typed open never becomes a
         // garbage bar (honesty — never coerce a non-number through as_float64).
         const json_value& oe = opens->get()[i];
-        if (te.is_null() || !oe.is_number()) { continue; }
+        if (te.is_null() || !oe.is_number() || !highs->get()[i].is_number() ||
+            !lows->get()[i].is_number() || !closes->get()[i].is_number()) {
+            continue;  // a bar with a price missing is a gap, not a price of zero
+        }
         Bar b{};
-        b.timestamp = te.is_number() ? te.as_int64() : 0;
+        const auto at = as_i64(te);
+        if (!at) { return make_error<BarSeries>(at.error()); }
+        b.timestamp = *at;
         b.open = oe.as_float64();
-        b.high = highs->get()[i].is_number() ? highs->get()[i].as_float64() : 0.0;
-        b.low = lows->get()[i].is_number() ? lows->get()[i].as_float64() : 0.0;
-        b.close = closes->get()[i].is_number() ? closes->get()[i].as_float64() : 0.0;
+        b.high = highs->get()[i].as_float64();
+        b.low = lows->get()[i].as_float64();
+        b.close = closes->get()[i].as_float64();
+        if (!std::isfinite(b.open) || !std::isfinite(b.high) || !std::isfinite(b.low) ||
+            !std::isfinite(b.close)) {
+            return make_error<BarSeries>(MathError::domain_error);
+        }
         b.volume = (have_vol && vols->get()[i].is_number()) ? vols->get()[i].as_float64() : 0.0;
         out.bars.push_back(b);
     }
@@ -442,7 +489,11 @@ namespace {
     q.implied_volatility = opt_num(o, "impliedVolatility", 0.0).value_or(0.0);
     q.volume = opt_num(o, "volume", 0.0).value_or(0.0);
     q.open_interest = opt_num(o, "openInterest", 0.0).value_or(0.0);
-    if (auto e = child(o, "expiration"); e && e->get().is_number()) { q.expiration = e->get().as_int64(); }
+    if (auto e = child(o, "expiration"); e && e->get().is_number()) {
+        const auto at = as_i64(*e);
+        if (!at) { return make_error<OptionQuote>(at.error()); }
+        q.expiration = *at;
+    }
     return q;
 }
 }  // namespace
@@ -460,12 +511,18 @@ auto yahoo::parse_option_chain(std::string_view json) -> Result<OptionChain> {
     if (auto u = child(r, "underlyingSymbol"); u && u->get().is_string()) { chain.underlying = std::string{u->get().as_string()}; }
     if (auto qp = child(r, "quote").and_then([](const json_value& v) { return child(v, "regularMarketPrice"); });
         qp && qp->get().is_number()) {
-        chain.underlying_price = qp->get().as_float64();
+        const auto price = as_num(*qp);
+        if (!price) { return make_error<OptionChain>(price.error()); }
+        chain.underlying_price = *price;
     }
     auto opts0 = child(r, "options").and_then([](const json_value& v) { return elem(v, 0); });
     if (!opts0) { return make_error<OptionChain>(opts0.error()); }
     const json_value& o0 = *opts0;
-    if (auto e = child(o0, "expirationDate"); e && e->get().is_number()) { chain.expiration = e->get().as_int64(); }
+    if (auto e = child(o0, "expirationDate"); e && e->get().is_number()) {
+        const auto at = as_i64(*e);
+        if (!at) { return make_error<OptionChain>(at.error()); }
+        chain.expiration = *at;
+    }
     const auto decode_leg = [&](std::string_view key, OptionRight right, std::vector<OptionQuote>& into) -> Result<void> {
         auto arr = child(o0, key);
         if (!arr) { return {}; }  // a side may legitimately be absent

@@ -123,7 +123,8 @@ private:
     std::size_t size_ = 0;
     double complexity_ = 1.0;
 };
-// Cycles until the residual is at most tolerance |b|.
+// Cycles until the residual is at most tolerance |b|, or for max_cycles cycles at most. The result's
+// converged flag says whether the residual met the tolerance.
 [[nodiscard]] auto solve_multigrid(const SparseRows& a, const Multigrid& multigrid, std::span<const double> b, double tolerance = 1e-10,
                                    std::size_t max_cycles = 100) -> Result<IterativeResult>;
 

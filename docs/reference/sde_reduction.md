@@ -27,6 +27,8 @@ reaches a point where the transform or a coefficient is singular. In a transform
 dY = (drift_slope Y + drift_level) dt + (noise_slope Y + noise_level) dW. None of the four depends on
 the state. They may depend on time.
 
+`SdeReduction` holds `transform`, the Y = U(t, x) of a reduction, and `linear`, the `LinearSde` for Y.
+
 ## Limits
 
 - The equation must be one-dimensional, with one Brownian motion, without jumps, and with noise.

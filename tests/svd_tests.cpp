@@ -287,6 +287,20 @@ auto main() -> int {
                   t.expect(ep.n == 0 && ep.u.empty() && ep.p.empty(),
                            "0x0 polar => empty decomposition");
               })
+        .test("rank_deficient_noise_converges",
+              [](TestContext& t) {
+                  // Columns that shrink into the range where their squares underflow.
+                  std::vector<double> ones(64, 1.0);
+                  const auto a = nimblecas::svd(ones, 8, 8);
+                  t.expect(a && std::abs(a->singular_values.front() - 8.0) < 1e-12,
+                           "all ones has one singular value, 8");
+                  std::vector<double> tiny{1.0, 1e-200, 1.0, 2e-200};
+                  const auto b = nimblecas::svd(tiny, 2, 2);
+                  t.expect(b && std::abs(b->singular_values.front() - std::sqrt(2.0)) < 1e-12 &&
+                               b->singular_values.back() > 0.0 &&
+                               b->singular_values.back() < 1e-199,
+                           "a column of 1e-200 beside one of 1");
+              })
         .test("svd_based_matrix_norms",
               [](TestContext& t) {
                   const auto near = [&t](const nimblecas::Result<double>& r, double expected,

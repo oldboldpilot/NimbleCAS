@@ -429,6 +429,40 @@ namespace {
 // untrusted TVM inputs (fv/pv/pmt/effect all route a caller int64 into pow). 100k periods
 // (>8000 years monthly) is beyond any real use; larger is refused, not allocated.
 inline constexpr std::int64_t kMaxPeriods = 100'000;
+// The largest exact value that is built, in bits; larger ones take too long to reduce.
+inline constexpr std::int64_t kMaxExactBits = 100'000;
+
+[[nodiscard]] auto bits_above_one(const BigInt& n) -> std::int64_t {
+    const auto& limbs = n.limbs();
+    if (limbs.empty()) {
+        return 0;
+    }
+    return static_cast<std::int64_t>(32 * (limbs.size() - 1)) + std::bit_width(limbs.back()) - 1;
+}
+
+// How much each further power of x adds to its size; 0 for 0, 1 and -1.
+[[nodiscard]] auto growth_bits(const BigRational& x) -> std::int64_t {
+    return bits_above_one(x.numerator()) + bits_above_one(x.denominator());
+}
+
+[[nodiscard]] auto too_long(const BigRational& x, std::int64_t times) -> bool {
+    const std::int64_t each = growth_bits(x);
+    return each > 0 && (times > kMaxExactBits / each || times < -(kMaxExactBits / each));
+}
+
+[[nodiscard]] auto all_finite(std::initializer_list<double> values) -> bool {
+    return std::ranges::all_of(values, [](double v) { return std::isfinite(v); });
+}
+
+[[nodiscard]] auto finite_result(double value) -> Result<double> {
+    if (std::isnan(value)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (std::isinf(value)) {
+        return make_error<double>(MathError::overflow);
+    }
+    return value;
+}
 
 // (1+r)^n for integer n with |n| <= kMaxPeriods, exact. Only the MAGNITUDE is bounded (a DoS
 // guard, not a mathematical limit): BigRational::pow handles negative n exactly — the
@@ -436,7 +470,9 @@ inline constexpr std::int64_t kMaxPeriods = 100'000;
 // pow(|n|) is prevented from materializing an ~|n|-digit rational from one attacker int.
 [[nodiscard]] auto growth(const BigRational& rate, std::int64_t n) -> Result<BigRational> {
     if (n < -kMaxPeriods || n > kMaxPeriods) { return make_error<BigRational>(MathError::domain_error); }
-    return q_one().add(rate).pow(n);
+    const BigRational base = q_one().add(rate);
+    if (too_long(base, n)) { return make_error<BigRational>(MathError::not_implemented); }
+    return base.pow(n);
 }
 
 // Annuity accumulation factor ((1+r)^n - 1)/r for r != 0, or its limit n for r == 0. Exact.
@@ -523,20 +559,19 @@ template <typename F>
 [[nodiscard]] auto bracket_and_solve(F&& f, double guess) -> Result<double> {
     const double f0 = f(guess);
     if (!std::isfinite(f0)) { return make_error<double>(MathError::domain_error); }
-    if (std::abs(f0) < 1e-12) { return guess; }
-    // Expand a symmetric-ish bracket outward (rates live in roughly (-1, +inf)).
-    double lo = guess;
-    double hi = guess;
-    double flo = f0;
-    double fhi = f0;
+    if (f0 == 0.0) { return guess; }
     for (int i = 0; i < 128; ++i) {
         const double step = 1e-4 * std::exp2(static_cast<double>(i) * 0.5);
-        lo = std::max(guess - step, -0.999999999);
-        hi = guess + step;
-        flo = f(lo);
-        fhi = f(hi);
-        if (std::isfinite(flo) && std::isfinite(fhi) && (flo > 0.0) != (fhi > 0.0)) {
-            return brent(f, lo, hi, 1e-12, 200);
+        const double lo = std::max(guess - step, -0.999999999);
+        const double hi = guess + step;
+        // Each side on its own: a value that overflows near -1 must not hide a root above.
+        const double flo = f(lo);
+        if (std::isfinite(flo) && (flo > 0.0) != (f0 > 0.0)) {
+            return brent(f, lo, guess, 1e-15, 200);
+        }
+        const double fhi = f(hi);
+        if (std::isfinite(fhi) && (fhi > 0.0) != (f0 > 0.0)) {
+            return brent(f, guess, hi, 1e-15, 200);
         }
     }
     return make_error<double>(MathError::not_converged);
@@ -564,6 +599,11 @@ template <typename F>
     for (int mm = 1; mm < m; ++mm) { days += days_in_month(y, mm); }
     days += d;  // serial(1900-01-01) = 1
     return days;
+}
+
+// Whether a serial lies in the years 1 to 9999, which is what Date::of produces.
+[[nodiscard]] auto on_calendar(const Date& d) -> bool {
+    return d.serial >= to_serial(1, 1, 1) && d.serial <= to_serial(9999, 12, 31);
 }
 
 }  // namespace
@@ -605,7 +645,7 @@ auto Date::ymd() const -> std::tuple<int, int, int> {
 }
 
 auto year_fraction(const Date& start, const Date& end, DayCount basis) -> Result<BigRational> {
-    if (end.serial < start.serial) { return make_error<BigRational>(MathError::domain_error); }
+    if (!on_calendar(start) || !on_calendar(end) || end.serial < start.serial) { return make_error<BigRational>(MathError::domain_error); }
     const auto [y1, m1, d1raw] = start.ymd();
     const auto [y2, m2, d2raw] = end.ymd();
     const auto rat = [](std::int64_t num, std::int64_t den) -> Result<BigRational> {
@@ -713,16 +753,12 @@ auto ppmt(const BigRational& rate, std::int64_t per, std::int64_t nper, const Bi
 
 auto cumipmt(const BigRational& rate, std::int64_t nper, const BigRational& pv_,
              std::int64_t start, std::int64_t end, PaymentTiming timing) -> Result<BigRational> {
-    if (start < 1 || end < start || end > nper) {
-        return make_error<BigRational>(MathError::domain_error);
-    }
-    BigRational acc = BigRational::from_int(0);
-    for (std::int64_t p = start; p <= end; ++p) {
-        auto i = ipmt(rate, p, nper, pv_, BigRational::from_int(0), timing);
-        if (!i) { return i; }
-        acc = acc.add(*i);
-    }
-    return acc;
+    const auto principal = cumprinc(rate, nper, pv_, start, end, timing);
+    if (!principal) { return principal; }
+    return pmt(rate, nper, pv_, BigRational::from_int(0), timing)
+        .transform([&](const BigRational& payment) {
+            return payment.multiply(q_int(end - start + 1)).subtract(*principal);
+        });
 }
 
 auto cumprinc(const BigRational& rate, std::int64_t nper, const BigRational& pv_,
@@ -730,13 +766,22 @@ auto cumprinc(const BigRational& rate, std::int64_t nper, const BigRational& pv_
     if (start < 1 || end < start || end > nper) {
         return make_error<BigRational>(MathError::domain_error);
     }
-    BigRational acc = BigRational::from_int(0);
-    for (std::int64_t p = start; p <= end; ++p) {
-        auto pp = ppmt(rate, p, nper, pv_, BigRational::from_int(0), timing);
-        if (!pp) { return pp; }
-        acc = acc.add(*pp);
-    }
-    return acc;
+    const BigRational zero = BigRational::from_int(0);
+    const auto payment = pmt(rate, nper, pv_, zero, timing);
+    if (!payment) { return payment; }
+    // Each period's principal is the difference of two successive balances, so the sum over
+    // a range is the difference of its two ends. Paid in advance, the balances lag by one
+    // period and the first payment is all principal.
+    const bool advance = timing == PaymentTiming::begin;
+    const bool from_first = advance && start == 1;
+    const std::int64_t before = from_first ? 0 : (advance ? start - 2 : start - 1);
+    const std::int64_t after = advance ? end - 1 : end;
+    const auto first = fv(rate, before, *payment, pv_, timing);
+    if (!first) { return first; }
+    const auto last = fv(rate, after, *payment, pv_, timing);
+    if (!last) { return last; }
+    const BigRational paid = first->subtract(*last);
+    return from_first ? paid.add(*payment) : paid;
 }
 
 // --- Cashflow (Tier A exact + Tier B numerical) -----------------------------
@@ -744,6 +789,9 @@ auto cumprinc(const BigRational& rate, std::int64_t nper, const BigRational& pv_
 auto npv(const BigRational& rate, std::span<const BigRational> cashflows) -> Result<BigRational> {
     const BigRational base = q_one().add(rate);
     if (base.is_zero()) { return make_error<BigRational>(MathError::division_by_zero); }
+    if (too_long(base, static_cast<std::int64_t>(cashflows.size()))) {
+        return make_error<BigRational>(MathError::not_implemented);
+    }
     BigRational acc = BigRational::from_int(0);
     for (std::size_t i = 0; i < cashflows.size(); ++i) {
         auto disc_pow = base.pow(static_cast<std::int64_t>(i) + 1);  // discount at period i+1
@@ -764,10 +812,12 @@ auto fvschedule(const BigRational& principal, std::span<const BigRational> rates
 
 auto nper(double rate, double pmt_, double pv_, double fv_, PaymentTiming timing)
     -> Result<double> {
-    if (rate <= -1.0) { return make_error<double>(MathError::domain_error); }  // log(1+rate) undefined
+    if (!all_finite({rate, pmt_, pv_, fv_}) || rate <= -1.0) {
+        return make_error<double>(MathError::domain_error);  // log(1+rate) undefined
+    }
     if (rate == 0.0) {
         if (pmt_ == 0.0) { return make_error<double>(MathError::division_by_zero); }
-        return -(pv_ + fv_) / pmt_;
+        return finite_result(-(pv_ + fv_) / pmt_);
     }
     const double t = timing == PaymentTiming::begin ? 1.0 : 0.0;
     const double adj = pmt_ * (1.0 + rate * t);
@@ -778,12 +828,21 @@ auto nper(double rate, double pmt_, double pv_, double fv_, PaymentTiming timing
     // The logarithm requires a positive argument; num and den may share a sign (e.g. a pure
     // lump-sum growth, pmt == 0), so test the RATIO, not each term.
     if (!(ratio > 0.0)) { return make_error<double>(MathError::domain_error); }
-    return std::log(ratio) / std::log(1.0 + rate);
+    return finite_result(std::log(ratio) / std::log1p(rate));
 }
 
 auto rate(std::int64_t nper_, double pmt_, double pv_, double fv_, PaymentTiming timing,
           double guess) -> Result<double> {
+    // With no periods, or nothing paid at all, every rate is a root.
+    if (nper_ < 1 || !all_finite({pmt_, pv_, fv_, guess}) || guess <= -1.0 ||
+        (pmt_ == 0.0 && pv_ == 0.0 && fv_ == 0.0)) {
+        return make_error<double>(MathError::domain_error);
+    }
     const double t = timing == PaymentTiming::begin ? 1.0 : 0.0;
+    // One payment in advance that equals the loan leaves no interest to find.
+    if (nper_ == 1 && timing == PaymentTiming::begin && fv_ == 0.0 && pv_ + pmt_ == 0.0) {
+        return make_error<double>(MathError::domain_error);
+    }
     const auto n = static_cast<double>(nper_);
     const auto f = [=](double r) -> double {
         if (r == 0.0) { return pv_ + pmt_ * n + fv_; }
@@ -794,7 +853,10 @@ auto rate(std::int64_t nper_, double pmt_, double pv_, double fv_, PaymentTiming
 }
 
 auto irr(std::span<const double> values, double guess) -> Result<double> {
-    if (values.size() < 2) { return make_error<double>(MathError::domain_error); }
+    if (values.size() < 2 || !std::isfinite(guess) || guess <= -1.0 ||
+        std::ranges::all_of(values, [](double v) { return v == 0.0; })) {
+        return make_error<double>(MathError::domain_error);
+    }
     const auto f = [=](double r) -> double {
         const double base = 1.0 + r;
         double acc = 0.0;
@@ -807,7 +869,8 @@ auto irr(std::span<const double> values, double guess) -> Result<double> {
 
 auto xnpv(double rate_, std::span<const double> values, std::span<const Date> dates)
     -> Result<double> {
-    if (values.size() != dates.size() || values.empty() || rate_ <= -1.0) {
+    if (values.size() != dates.size() || values.empty() || !std::isfinite(rate_) || rate_ <= -1.0 ||
+        !std::ranges::all_of(dates, on_calendar)) {
         return make_error<double>(MathError::domain_error);  // (1+rate)^t undefined for rate<=-1
     }
     const double d0 = static_cast<double>(dates[0].serial);
@@ -816,12 +879,13 @@ auto xnpv(double rate_, std::span<const double> values, std::span<const Date> da
         const double t = (static_cast<double>(dates[i].serial) - d0) / 365.0;
         acc += values[i] / std::pow(1.0 + rate_, t);
     }
-    return acc;
+    return finite_result(acc);
 }
 
 auto xirr(std::span<const double> values, std::span<const Date> dates, double guess)
     -> Result<double> {
-    if (values.size() != dates.size() || values.size() < 2) {
+    if (values.size() != dates.size() || values.size() < 2 || !std::isfinite(guess) ||
+        guess <= -1.0 || std::ranges::all_of(values, [](double v) { return v == 0.0; })) {
         return make_error<double>(MathError::domain_error);
     }
     const auto f = [=](double r) -> double {
@@ -834,7 +898,11 @@ auto xirr(std::span<const double> values, std::span<const Date> dates, double gu
 auto mirr(std::span<const double> values, double finance_rate, double reinvest_rate)
     -> Result<double> {
     const std::size_t n = values.size();
-    if (n < 2) { return make_error<double>(MathError::domain_error); }
+    if (n < 2 || !all_finite({finance_rate, reinvest_rate}) || finance_rate <= -1.0 ||
+        reinvest_rate <= -1.0 ||
+        !std::ranges::all_of(values, [](double v) { return std::isfinite(v); })) {
+        return make_error<double>(MathError::domain_error);
+    }
     double pv_neg = 0.0;   // present value of outflows at the finance rate
     double fv_pos = 0.0;   // future value of inflows at the reinvest rate
     for (std::size_t i = 0; i < n; ++i) {
@@ -848,7 +916,7 @@ auto mirr(std::span<const double> values, double finance_rate, double reinvest_r
     if (pv_neg == 0.0 || fv_pos == 0.0) { return make_error<double>(MathError::division_by_zero); }
     const double ratio = -fv_pos / pv_neg;
     if (ratio <= 0.0) { return make_error<double>(MathError::domain_error); }
-    return std::pow(ratio, 1.0 / static_cast<double>(n - 1)) - 1.0;
+    return finite_result(std::pow(ratio, 1.0 / static_cast<double>(n - 1)) - 1.0);
 }
 
 // --- Rate conversion --------------------------------------------------------
@@ -861,30 +929,35 @@ auto effect(const BigRational& nominal_rate, std::int64_t npery) -> Result<BigRa
     // (1 + nominal/npery)^npery - 1, exact (integer power).
     auto per = nominal_rate.divide(q_int(npery));
     if (!per) { return per; }
-    auto g = q_one().add(*per).pow(npery);
+    const BigRational base = q_one().add(*per);
+    if (too_long(base, npery)) { return make_error<BigRational>(MathError::not_implemented); }
+    auto g = base.pow(npery);
     if (!g) { return g; }
     return g->subtract(q_one());
 }
 
 auto nominal(double effect_rate, std::int64_t npery) -> Result<double> {
-    if (npery < 1) { return make_error<double>(MathError::domain_error); }
+    if (npery < 1 || !std::isfinite(effect_rate)) {
+        return make_error<double>(MathError::domain_error);
+    }
     if (effect_rate <= -1.0) { return make_error<double>(MathError::domain_error); }
     const auto m = static_cast<double>(npery);
-    return m * (std::pow(1.0 + effect_rate, 1.0 / m) - 1.0);
+    return finite_result(m * std::expm1(std::log1p(effect_rate) / m));
 }
 
 auto rri(double nper_, double pv_, double fv_) -> Result<double> {
+    if (!all_finite({nper_, pv_, fv_})) { return make_error<double>(MathError::domain_error); }
     if (nper_ == 0.0 || pv_ == 0.0) { return make_error<double>(MathError::division_by_zero); }
     const double ratio = fv_ / pv_;
     if (ratio <= 0.0) { return make_error<double>(MathError::domain_error); }
-    return std::pow(ratio, 1.0 / nper_) - 1.0;
+    return finite_result(std::pow(ratio, 1.0 / nper_) - 1.0);
 }
 
 auto pduration(double rate_, double pv_, double fv_) -> Result<double> {
-    if (rate_ <= 0.0 || pv_ <= 0.0 || fv_ <= 0.0) {
+    if (!all_finite({rate_, pv_, fv_}) || rate_ <= 0.0 || pv_ <= 0.0 || fv_ <= 0.0) {
         return make_error<double>(MathError::domain_error);
     }
-    return (std::log(fv_) - std::log(pv_)) / std::log(1.0 + rate_);
+    return finite_result((std::log(fv_) - std::log(pv_)) / std::log1p(rate_));
 }
 
 // --- Depreciation -----------------------------------------------------------
@@ -903,7 +976,7 @@ auto syd(const BigRational& cost, const BigRational& salvage, std::int64_t life,
     const BigRational num = cost.subtract(salvage)
                                 .multiply(q_int(life - per + 1))
                                 .multiply(q_int(2));
-    return num.divide(q_int(life).multiply(q_int(life + 1)));
+    return num.divide(q_int(life).multiply(q_int(life).add(q_one())));
 }
 
 auto ddb(const BigRational& cost, const BigRational& salvage, std::int64_t life,
@@ -914,6 +987,9 @@ auto ddb(const BigRational& cost, const BigRational& salvage, std::int64_t life,
     }
     auto per_rate = factor.divide(q_int(life));  // factor/life
     if (!per_rate) { return per_rate; }
+    if (too_long(q_one().subtract(*per_rate), per)) {
+        return make_error<BigRational>(MathError::not_implemented);
+    }
     BigRational book = cost;
     BigRational dep = BigRational::from_int(0);
     for (std::int64_t p = 1; p <= per; ++p) {
@@ -935,6 +1011,9 @@ auto vdb(const BigRational& cost, const BigRational& salvage, std::int64_t life,
     }
     auto per_rate = factor.divide(q_int(life));
     if (!per_rate) { return per_rate; }
+    if (too_long(q_one().subtract(*per_rate), end_period)) {
+        return make_error<BigRational>(MathError::not_implemented);
+    }
     // Roll the book value forward period by period, summing depreciation in [start,end).
     BigRational book = cost;
     BigRational total = BigRational::from_int(0);
@@ -962,7 +1041,7 @@ auto vdb(const BigRational& cost, const BigRational& salvage, std::int64_t life,
 
 auto db(double cost, double salvage, std::int64_t life, std::int64_t period, std::int64_t month)
     -> Result<double> {
-    if (cost <= 0.0 || life <= 0 || life > kMaxPeriods || period < 1 || period > life + 1 ||
+    if (!all_finite({cost, salvage}) || cost <= 0.0 || salvage < 0.0 || life <= 0 || life > kMaxPeriods || period < 1 || period > life + 1 ||
         month < 1 || month > 12) {
         return make_error<double>(MathError::domain_error);
     }
@@ -974,7 +1053,7 @@ auto db(double cost, double salvage, std::int64_t life, std::int64_t period, std
     const double m = static_cast<double>(month);
     // First (partial) year, then full years, then a partial final year — Excel's schedule.
     const double dep = cost * rate3 * m / 12.0;
-    if (period == 1) { return dep; }
+    if (period == 1) { return finite_result(dep); }
     double total = dep;
     double result = 0.0;
     for (std::int64_t p = 2; p <= period; ++p) {
@@ -982,7 +1061,7 @@ auto db(double cost, double salvage, std::int64_t life, std::int64_t period, std
         if (p == life + 1) { result = (cost - total) * rate3 * (12.0 - m) / 12.0; }
         total += result;
     }
-    return result;
+    return finite_result(result);
 }
 
 // --- Dollar fractions -------------------------------------------------------
@@ -1063,6 +1142,9 @@ auto bond_price(const Date& settlement, const Date& maturity, double coupon_rate
     const double f = static_cast<double>(frequency);
     const double coupon = 100.0 * coupon_rate / f;
     const double y = yield / f;
+    if (!all_finite({coupon_rate, yield, redemption}) || !(1.0 + y > 0.0)) {
+        return make_error<double>(MathError::domain_error);
+    }
     const int n = static_cast<int>(std::ceil(periods - 1e-9));
     // Discount each coupon at its (fractional) period offset, plus redemption at maturity.
     double price = 0.0;
@@ -1074,7 +1156,7 @@ auto bond_price(const Date& settlement, const Date& maturity, double coupon_rate
     price += redemption / std::pow(1.0 + y, t_final);
     // Subtract accrued interest for the clean price.
     const double accrued = coupon * (1.0 - frac);
-    return price - accrued;
+    return finite_result(price - accrued);
 }
 
 auto bond_yield(const Date& settlement, const Date& maturity, double coupon_rate,
@@ -1095,6 +1177,9 @@ auto bond_duration(const Date& settlement, const Date& maturity, double coupon_r
     const double f = static_cast<double>(frequency);
     const double coupon = 100.0 * coupon_rate / f;
     const double y = yield / f;
+    if (!all_finite({coupon_rate, yield}) || !(1.0 + y > 0.0)) {
+        return make_error<double>(MathError::domain_error);
+    }
     const int n = static_cast<int>(std::ceil(periods - 1e-9));
     double weighted = 0.0;
     double pvsum = 0.0;
@@ -1106,7 +1191,7 @@ auto bond_duration(const Date& settlement, const Date& maturity, double coupon_r
         pvsum += pvcf;
     }
     if (pvsum == 0.0) { return make_error<double>(MathError::division_by_zero); }
-    return weighted / pvsum;  // Macaulay duration in years
+    return finite_result(weighted / pvsum);  // Macaulay duration in years
 }
 
 auto bond_mduration(const Date& settlement, const Date& maturity, double coupon_rate,
@@ -1123,7 +1208,7 @@ auto disc(const Date& settlement, const Date& maturity, double price, double red
     if (!yf) { return make_error<double>(yf.error()); }
     const double t = yf->to_double();
     if (t == 0.0 || redemption == 0.0) { return make_error<double>(MathError::division_by_zero); }
-    return (redemption - price) / redemption / t;
+    return finite_result((redemption - price) / redemption / t);
 }
 
 auto intrate(const Date& settlement, const Date& maturity, double investment, double redemption,
@@ -1132,7 +1217,7 @@ auto intrate(const Date& settlement, const Date& maturity, double investment, do
     if (!yf) { return make_error<double>(yf.error()); }
     const double t = yf->to_double();
     if (t == 0.0 || investment == 0.0) { return make_error<double>(MathError::division_by_zero); }
-    return (redemption - investment) / investment / t;
+    return finite_result((redemption - investment) / investment / t);
 }
 
 auto received(const Date& settlement, const Date& maturity, double investment, double discount,
@@ -1142,7 +1227,8 @@ auto received(const Date& settlement, const Date& maturity, double investment, d
     const double t = yf->to_double();
     const double den = 1.0 - discount * t;
     if (den == 0.0) { return make_error<double>(MathError::division_by_zero); }
-    return investment / den;
+    if (den < 0.0) { return make_error<double>(MathError::domain_error); }  // discounts past zero
+    return finite_result(investment / den);
 }
 
 // --- Additional TVM & annuity variants (exact) ------------------------------
@@ -1170,6 +1256,7 @@ auto growing_annuity_pv(const BigRational& rate, const BigRational& growth, std:
     // C1/(r-g) * (1 - ((1+g)/(1+r))^n).
     auto ratio = one_plus_g.divide(one_plus_r);
     if (!ratio) { return ratio; }
+    if (too_long(*ratio, nper)) { return make_error<BigRational>(MathError::not_implemented); }
     auto ratio_n = ratio->pow(nper);
     if (!ratio_n) { return ratio_n; }
     const BigRational bracket = q_one().subtract(*ratio_n);
@@ -1204,8 +1291,8 @@ namespace {
 }  // namespace
 
 auto coupon_num(const Date& settlement, const Date& maturity, int frequency) -> Result<std::int64_t> {
-    if ((frequency != 1 && frequency != 2 && frequency != 4) ||
-        maturity.serial <= settlement.serial) {
+    if ((frequency != 1 && frequency != 2 && frequency != 4) || !on_calendar(settlement) ||
+        !on_calendar(maturity) || maturity.serial <= settlement.serial) {
         return make_error<std::int64_t>(MathError::domain_error);
     }
     const int step = 12 / frequency;
@@ -1232,7 +1319,7 @@ auto accrued_interest(const Date& last_coupon, const Date& settlement, double co
     auto yf = year_fraction(last_coupon, settlement, basis);
     if (!yf) { return make_error<double>(yf.error()); }
     // Accrue at the annual coupon rate over the elapsed year fraction.
-    return par * coupon_rate * yf->to_double();
+    return finite_result(par * coupon_rate * yf->to_double());
 }
 
 auto bond_convexity(const Date& settlement, const Date& maturity, double coupon_rate, double yield,
@@ -1250,6 +1337,9 @@ auto bond_convexity(const Date& settlement, const Date& maturity, double coupon_
     const int n = static_cast<int>(std::ceil(periods - 1e-9));
     const double coupon = 100.0 * coupon_rate / f;
     const double y = yield / f;
+    if (!all_finite({coupon_rate, yield}) || !(1.0 + y > 0.0)) {
+        return make_error<double>(MathError::domain_error);
+    }
     double price = 0.0;
     double conv = 0.0;
     for (int k = 1; k <= n; ++k) {
@@ -1261,14 +1351,14 @@ auto bond_convexity(const Date& settlement, const Date& maturity, double coupon_
     }
     if (price == 0.0) { return make_error<double>(MathError::division_by_zero); }
     // Convexity in years^2: divide by (1+y)^2 and the frequency squared.
-    return conv / (price * std::pow(1.0 + y, 2.0) * f * f);
+    return finite_result(conv / (price * std::pow(1.0 + y, 2.0) * f * f));
 }
 
 auto price_disc(const Date& settlement, const Date& maturity, double discount_rate,
                 double redemption, DayCount basis) -> Result<double> {
     auto yf = year_fraction(settlement, maturity, basis);
     if (!yf) { return make_error<double>(yf.error()); }
-    return redemption * (1.0 - discount_rate * yf->to_double());
+    return finite_result(redemption * (1.0 - discount_rate * yf->to_double()));
 }
 
 auto yield_disc(const Date& settlement, const Date& maturity, double price, double redemption,
@@ -1277,33 +1367,33 @@ auto yield_disc(const Date& settlement, const Date& maturity, double price, doub
     if (!yf) { return make_error<double>(yf.error()); }
     const double t = yf->to_double();
     if (t == 0.0 || price == 0.0) { return make_error<double>(MathError::division_by_zero); }
-    return (redemption - price) / price / t;
+    return finite_result((redemption - price) / price / t);
 }
 
 auto tbill_price(const Date& settlement, const Date& maturity, double discount_rate)
     -> Result<double> {
     const double dsm = static_cast<double>(maturity.serial - settlement.serial);
-    if (dsm <= 0.0 || dsm > 366.0) { return make_error<double>(MathError::domain_error); }
-    return 100.0 * (1.0 - discount_rate * dsm / 360.0);  // actual/360 discount basis
+    if (!on_calendar(settlement) || !on_calendar(maturity) || dsm <= 0.0 || dsm > 366.0) { return make_error<double>(MathError::domain_error); }
+    return finite_result(100.0 * (1.0 - discount_rate * dsm / 360.0));  // actual/360 discount
 }
 
 auto tbill_yield(const Date& settlement, const Date& maturity, double price) -> Result<double> {
     const double dsm = static_cast<double>(maturity.serial - settlement.serial);
-    if (dsm <= 0.0 || dsm > 366.0 || price <= 0.0) {
+    if (!on_calendar(settlement) || !on_calendar(maturity) || dsm <= 0.0 || dsm > 366.0 || price <= 0.0) {
         return make_error<double>(MathError::domain_error);
     }
-    return (100.0 - price) / price * 360.0 / dsm;
+    return finite_result((100.0 - price) / price * 360.0 / dsm);
 }
 
 auto tbill_eq(const Date& settlement, const Date& maturity, double discount_rate) -> Result<double> {
     const double dsm = static_cast<double>(maturity.serial - settlement.serial);
-    if (dsm <= 0.0 || dsm > 366.0) { return make_error<double>(MathError::domain_error); }
+    if (!on_calendar(settlement) || !on_calendar(maturity) || dsm <= 0.0 || dsm > 366.0) { return make_error<double>(MathError::domain_error); }
     // Bond-equivalent yield. Excel's exact form is piecewise (>182 days uses a quadratic);
     // this uses the ≤182-day simple form, which diverges from Excel for longer bills — a
     // documented convention divergence (see docs/reference/finance.md).
     const double den = 360.0 - discount_rate * dsm;
     if (den == 0.0) { return make_error<double>(MathError::division_by_zero); }
-    return 365.0 * discount_rate / den;
+    return finite_result(365.0 * discount_rate / den);
 }
 
 // --- Swaps (numerical, discount-factor based) -------------------------------
@@ -1319,7 +1409,7 @@ auto interest_rate_swap_value(double notional, double fixed_rate, std::span<cons
     for (std::size_t i = 0; i < n; ++i) {
         value += discount_factors[i] * accruals[i] * (forward_rates[i] - fixed_rate);
     }
-    return notional * value;  // payer swap (pay fixed, receive floating)
+    return finite_result(notional * value);  // payer swap (pay fixed, receive floating)
 }
 
 auto swap_par_rate(std::span<const double> accruals, std::span<const double> discount_factors,
@@ -1335,12 +1425,12 @@ auto swap_par_rate(std::span<const double> accruals, std::span<const double> dis
         annuity += discount_factors[i] * accruals[i];
     }
     if (annuity == 0.0) { return make_error<double>(MathError::division_by_zero); }
-    return float_pv / annuity;
+    return finite_result(float_pv / annuity);
 }
 
 auto currency_swap_value(double domestic_leg_pv, double foreign_leg_pv, double fx_spot)
     -> Result<double> {
-    return domestic_leg_pv - fx_spot * foreign_leg_pv;
+    return finite_result(domestic_leg_pv - fx_spot * foreign_leg_pv);
 }
 
 // --- Fluent layer -----------------------------------------------------------
@@ -1361,6 +1451,9 @@ auto CashflowSchedule::net_present_value(const BigRational& rate_) const -> Resu
     // Discount flow i by i periods (flow 0 undiscounted) — the IRR/NPV-at-time-0 convention.
     const BigRational base = q_one().add(rate_);
     if (base.is_zero()) { return make_error<BigRational>(MathError::division_by_zero); }
+    if (too_long(base, static_cast<std::int64_t>(amounts_.size()))) {
+        return make_error<BigRational>(MathError::not_implemented);
+    }
     BigRational acc = BigRational::from_int(0);
     for (std::size_t i = 0; i < amounts_.size(); ++i) {
         auto disc_pow = base.pow(static_cast<std::int64_t>(i));

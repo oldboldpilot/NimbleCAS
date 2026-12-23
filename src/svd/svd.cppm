@@ -50,14 +50,15 @@ struct NumericSvd {
 };
 
 // Thin numeric SVD of the rows x cols matrix given row-major in `a` (length rows*cols),
-// by one-sided Jacobi rotation. `tol` is the relative off-diagonal convergence threshold
-// for the Gram-matrix inner products; `max_sweeps` caps the number of cyclic sweeps.
+// by one-sided Jacobi rotation. `tol` is the largest cosine left between two columns (not
+// below 8 epsilon, which rounding leaves in any case); `max_sweeps` caps the number of
+// cyclic sweeps. A negative or NaN `tol` is domain_error.
 //
 // Deterministic: a fixed ascending pair order (p < q) each sweep, a stable descending
 // sort of the singular values (with U/V columns carried along under the same
 // permutation), and a fixed sign convention (see below) eliminate the usual sign/order
-// nondeterminism of Jacobi-family SVD. A singular value at or below a relative cutoff of
-// the largest one is treated as (numerically) zero; its U column is still completed to a
+// nondeterminism of Jacobi-family SVD. A singular value that is zero (or has underflowed
+// against the largest entry) has no left vector of its own; its U column is completed to a
 // unit vector orthogonal to every other accepted U column by deterministic Gram-Schmidt
 // against the standard basis e0, e1, ... in index order (never left as 0, never NaN).
 // Every column's sign is then fixed by requiring its largest-magnitude entry (lowest
@@ -94,6 +95,7 @@ struct NumericPolar {
 // domain_error when a.size() != n*n (including any attempt to feed a non-square shape
 // through this square-only entry point), propagates svd's overflow / not_converged.
 // A 0x0 input yields an empty decomposition.
+// Overflow also when an entry of P is beyond a double.
 [[nodiscard]] auto polar(std::span<const double> a, std::size_t n, double tol = 1e-12,
                          std::size_t max_sweeps = 60) -> Result<NumericPolar>;
 
@@ -103,12 +105,13 @@ struct NumericPolar {
 
 // Frobenius residual ||U*diag(sigma)*V^T - A||_F of a NumericSvd against the original
 // row-major A (length d.rows*d.cols). domain_error on any size mismatch, overflow when
-// the index arithmetic would wrap.
+// the index arithmetic would wrap. Overflow also when the residual is not a finite double.
 [[nodiscard]] auto svd_residual(const NumericSvd& d, std::span<const double> a)
     -> Result<double>;
 
 // Frobenius residual ||U*P - A||_F of a NumericPolar against the original row-major A
 // (length d.n*d.n). domain_error on any size mismatch.
+// Overflow when the residual is not a finite double.
 [[nodiscard]] auto polar_residual(const NumericPolar& d, std::span<const double> a)
     -> Result<double>;
 
@@ -186,6 +189,17 @@ namespace {
     return lhs < rhs;
 }
 
+[[nodiscard]] auto finite_norm(double v) -> Result<double> {
+    if (!std::isfinite(v)) {
+        return make_error<double>(MathError::overflow);
+    }
+    return v;
+}
+
+// The data are scaled to a largest entry near 1, so a column this short is nothing but
+// underflow.
+constexpr double kNothing = 1e-290;
+
 // One-sided Jacobi SVD core: rotates the m x n (m >= n) row-major working copy `B` and
 // accumulates the rotations into the n x n row-major `V` (which must enter as the
 // identity) until every column pair (p, q), p < q, has |<b_p,b_q>| <= tol*||b_p||*||b_q||
@@ -200,34 +214,40 @@ namespace {
     const auto Bx = [&](std::size_t i, std::size_t j) -> double& { return B[i * n + j]; };
     const auto Vx = [&](std::size_t i, std::size_t j) -> double& { return V[i * n + j]; };
 
+    // Rounding leaves a cosine of a few epsilon, whatever tolerance was asked for.
+    const double orthogonal = std::max(tol, 8.0 * std::numeric_limits<double>::epsilon());
+
     for (std::size_t sweep = 0; sweep < max_sweeps; ++sweep) {
         bool rotated = false;
         for (std::size_t p = 0; p + 1 < n; ++p) {
             for (std::size_t q = p + 1; q < n; ++q) {
-                double alpha = 0.0, beta = 0.0, gamma = 0.0;  // ||b_p||^2, ||b_q||^2, <b_p,b_q>
+                // Norms and the cosine between the columns, not their sums of squares: the
+                // columns of a rank-deficient matrix shrink to where squares underflow, and a
+                // rotation computed from denormals never settles.
+                double np = 0.0;
+                double nq = 0.0;
                 for (std::size_t i = 0; i < m; ++i) {
-                    const double bip = Bx(i, p);
-                    const double biq = Bx(i, q);
-                    alpha += bip * bip;
-                    beta += biq * biq;
-                    gamma += bip * biq;
+                    np = std::hypot(np, Bx(i, p));
+                    nq = std::hypot(nq, Bx(i, q));
                 }
-                if (alpha == 0.0 || beta == 0.0) {
-                    continue;  // a zero column carries no rotation information; skip 0/0
+                if (np <= kNothing || nq <= kNothing) {
+                    continue;
                 }
-                // sqrt(alpha) * sqrt(beta), not sqrt(alpha * beta): the product of two squared
-                // norms leaves the double range long before either factor does, and an
-                // infinite threshold would call every pair orthogonal.
-                if (std::fabs(gamma) <= tol * std::sqrt(alpha) * std::sqrt(beta)) {
-                    continue;  // already orthogonal (to tolerance)
+                double cosine = 0.0;
+                for (std::size_t i = 0; i < m; ++i) {
+                    cosine += (Bx(i, p) / np) * (Bx(i, q) / nq);
+                }
+                if (std::fabs(cosine) <= orthogonal) {
+                    continue;
+                }
+                const double theta = (nq / np - np / nq) / (2.0 * cosine);
+                const double t = std::copysign(1.0, theta) /
+                                 (std::fabs(theta) + std::hypot(theta, 1.0));
+                if (t == 0.0) {
+                    continue;
                 }
                 rotated = true;
-                // Rotation angle that zeros <b_p,b_q>: t = tan(phi) is the smaller root of
-                // t^2 + 2*theta*t - 1 = 0 with theta = (beta - alpha) / (2*gamma).
-                const double theta = (beta - alpha) / (2.0 * gamma);
-                const double sign_theta = (theta >= 0.0) ? 1.0 : -1.0;
-                const double t = sign_theta / (std::fabs(theta) + std::sqrt(theta * theta + 1.0));
-                const double c = 1.0 / std::sqrt(t * t + 1.0);
+                const double c = 1.0 / std::hypot(t, 1.0);
                 const double s = t * c;
                 for (std::size_t i = 0; i < m; ++i) {
                     const double bip = Bx(i, p);
@@ -263,19 +283,13 @@ auto fill_sigma_and_u(const std::vector<double>& B, std::size_t m, std::size_t n
                       std::vector<double>& sigma, std::vector<double>& U) -> void {
     sigma.assign(n, 0.0);
     for (std::size_t j = 0; j < n; ++j) {
-        double acc = 0.0;
         for (std::size_t i = 0; i < m; ++i) {
-            const double v = B[i * n + j];
-            acc += v * v;
+            sigma[j] = std::hypot(sigma[j], B[i * n + j]);
         }
-        sigma[j] = std::sqrt(acc);
     }
-    double sigma_max = 0.0;
-    for (const double s : sigma) {
-        sigma_max = std::max(sigma_max, s);
-    }
-    const double cutoff = sigma_max * std::numeric_limits<double>::epsilon() *
-                          static_cast<double>(std::max<std::size_t>(m, 1)) * 10.0;
+    // Every longer column was made orthogonal to the others relative to its own length, so it
+    // gives its own left vector; the rest are completed from the basis.
+    constexpr double cutoff = kNothing;
 
     U.assign(m * n, 0.0);
     std::vector<std::vector<double>> accepted;  // orthonormal U columns found so far
@@ -407,7 +421,7 @@ auto svd(std::span<const double> a, std::size_t rows, std::size_t cols, double t
     if (a.size() != rows * cols) {
         return make_error<RetType>(MathError::domain_error);
     }
-    if (!std::ranges::all_of(a, [](double x) { return std::isfinite(x); })) {
+    if (!std::ranges::all_of(a, [](double x) { return std::isfinite(x); }) || !(tol >= 0.0)) {
         return make_error<RetType>(MathError::domain_error);
     }
     if (rows == 0 || cols == 0) {
@@ -531,8 +545,12 @@ auto polar(std::span<const double> a, std::size_t n, double tol, std::size_t max
     std::vector<double> psym(n * n);
     for (std::size_t i = 0; i < n; ++i) {
         for (std::size_t j = 0; j < n; ++j) {
-            psym[i * n + j] = 0.5 * (pp[i * n + j] + pp[j * n + i]);
+            psym[i * n + j] = 0.5 * pp[i * n + j] + 0.5 * pp[j * n + i];
         }
+    }
+    // P can exceed the range of a double when A itself does not.
+    if (!std::ranges::all_of(psym, [](double x) { return std::isfinite(x); })) {
+        return make_error<RetType>(MathError::overflow);
     }
     return NumericPolar{n, std::move(up), std::move(psym)};
 }
@@ -559,10 +577,10 @@ auto svd_residual(const NumericSvd& d, std::span<const double> a) -> Result<doub
                 sum += d.u[i * k + t] * d.singular_values[t] * d.v[j * k + t];
             }
             const double e = sum - a[i * cols + j];
-            acc += e * e;
+            acc = std::hypot(acc, e);
         }
     }
-    return std::sqrt(acc);
+    return finite_norm(acc);
 }
 
 auto polar_residual(const NumericPolar& d, std::span<const double> a) -> Result<double> {
@@ -579,10 +597,10 @@ auto polar_residual(const NumericPolar& d, std::span<const double> a) -> Result<
                 sum += d.u[i * n + t] * d.p[t * n + j];
             }
             const double e = sum - a[i * n + j];
-            acc += e * e;
+            acc = std::hypot(acc, e);
         }
     }
-    return std::sqrt(acc);
+    return finite_norm(acc);
 }
 
 auto gram_matrix(const Matrix& a) -> Result<Matrix> {

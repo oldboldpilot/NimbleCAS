@@ -9,7 +9,7 @@
 // The arithmetic has 512 bits, and every operation carries a bound for its error. A value of which fewer
 // than 56 bits are certain is refused, so the relative error of a modulus is a few units of 2^-53, near
 // zeros and at integer parameters too, for the arguments as given. A value that
-// is smaller than its error is 0 when that error is below 2^-200.
+// is smaller than its error is 0 when that error is below 2^-400.
 //
 // domain_error: an argument that is not finite, or a singularity. overflow: the modulus is above the range
 // of double; below it the value is 0. not_implemented: too many terms, or too few certain bits: that
@@ -30,8 +30,9 @@ export namespace nimblecas {
 // Re(c - a - b) > 0 or the series ends.
 [[nodiscard]] auto olver_f(std::complex<double> a, std::complex<double> b, std::complex<double> c, std::complex<double> z)
     -> Result<std::complex<double>>;
-// pFq(a; b; z) for p <= q, or p = q + 1 and |z| <= 0.95, or when an a_j is 0, -1, ..: the series 16.2.1. For
-// one more a_j than that a series that does not end is a domain_error.
+// pFq(a; b; z) for p <= q, or p = q + 1 and |z| <= 0.95, or when an a_j is 0, -1, ..: the series 16.2.1.
+// For p = q + 1 otherwise, not_implemented. For p > q + 1 with no a_j that is 0, -1, .., domain_error. A b_j that
+// is 0, -1, .. is domain_error unless an a_j ends no later.
 [[nodiscard]] auto complex_hypergeom_pfq(std::span<const std::complex<double>> a, std::span<const std::complex<double>> b,
                                          std::complex<double> z) -> Result<std::complex<double>>;
 

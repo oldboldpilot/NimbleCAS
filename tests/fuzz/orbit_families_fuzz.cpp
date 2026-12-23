@@ -182,11 +182,17 @@ auto main() -> int {
         .function("manifold_connection",
                   [](const PeriodicOrbit& a, const PeriodicOrbit& b, double offset, std::size_t count,
                      std::size_t meeting) {
-                      // A join takes seconds: now and then only, the pair that has one.
-                      const bool good = meeting == 0 && joined().size() == 2;
-                      return manifold_connection(good ? joined()[0] : a, good ? joined()[1] : b, kMu,
-                                                 good ? 1e-4 : offset, SectionAxis::x, 1.0 - kMu, good ? 3 : std::min<std::size_t>(count, 1))
-                          .transform([](const ManifoldConnection& c) { return c.delta_v; });
+                      // A join takes seconds, and every draw would ask for the same one: it is made once.
+                      static const auto join = [] {
+                          return joined().size() == 2
+                                     ? manifold_connection(joined()[0], joined()[1], kMu, 1e-4, SectionAxis::x, 1.0 - kMu, 3)
+                                     : Result<ManifoldConnection>{std::unexpected(MathError::not_converged)};
+                      }();
+                      const bool good = meeting == 0;
+                      const auto found = good ? join
+                                              : manifold_connection(a, b, kMu, offset, SectionAxis::x, 1.0 - kMu,
+                                                                    std::min<std::size_t>(count, 1));
+                      return found.transform([](const ManifoldConnection& c) { return c.delta_v; });
                   },
                   orbits(), orbits(), scalars(-1e-4, 1e-4), small_count(0, 2), small_count(0, 19))
         .law("shooting recovers a disturbed orbit", shooting_recovers, which(), fuzz::reals(-1e-6, 1e-6),
