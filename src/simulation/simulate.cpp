@@ -610,6 +610,30 @@ private:
         }
         y_.push_back(supplied);
         y_.push_back(lost);
+        set_anchor();
+    }
+
+    // Forgets the solved points but the present one, where s_.values are solved: the branch of a
+    // solution is followed from the points kept here.
+    auto set_anchor() -> void {
+        anchors_.clear();
+        anchors_.push_back({.time = now_,
+                            .state = std::vector<double>(y_.begin(), y_.end() - 2),
+                            .values = s_.values});
+        oldest_ = 0;
+    }
+
+    // Keeps a point reached from another, so that the next one need not be followed from afar.
+    auto keep(double t, std::span<const double> state) -> void {
+        Anchor point{.time = t,
+                     .state = std::vector<double>(state.begin(), state.begin() + states()),
+                     .values = s_.values};
+        if (anchors_.size() < 8) {
+            anchors_.push_back(std::move(point));
+        } else {
+            anchors_.at(oldest_) = std::move(point);
+            oldest_ = (oldest_ + 1) % anchors_.size();
+        }
     }
 
     auto targets_exist() const -> Checked<void> {
@@ -631,6 +655,59 @@ private:
 
     auto close() const -> double { return 1e-12 * end_; }
 
+    // Whether no torn unknown moved far from where it was.
+    auto near_to(const std::vector<double>& before) const -> bool {
+        return std::ranges::all_of(s_.solver.stages, [&](const detail::Stage& stage) {
+            return std::ranges::all_of(stage.torn, [&](std::size_t slot) {
+                const double was = before.at(slot);
+                return std::abs(s_.values.at(slot) - was) <= 0.1 * (1.0 + std::abs(was));
+            });
+        });
+    }
+
+    // The solution at (t, state) on the branch the segment is on. Where the equations have
+    // several solutions, Newton's method started far away, or at whatever was solved last, can
+    // land on another one, so it starts at the kept point nearest in time and takes the way from
+    // there in steps that move the unknowns little.
+    auto follow(double t, std::span<const double> state) -> Checked<void> {
+        const bool iterates = std::ranges::any_of(
+            s_.solver.stages, [](const detail::Stage& stage) { return !stage.torn.empty(); });
+        if (!iterates) {
+            return at(s_, t, state.first(states()));
+        }
+        const Anchor from = *std::ranges::min_element(
+            anchors_, {}, [t](const Anchor& a) { return std::abs(a.time - t); });
+        s_.values = from.values;
+        constexpr double finest = 1.0 / 4096.0;
+        double done = 0.0;
+        double step = 1.0;
+        std::vector<double> between(states());
+        std::vector<double> before;
+        while (done < 1.0) {
+            const double to = std::min(1.0, done + step);
+            auto held = from.state.begin();
+            auto wanted = state.begin();
+            for (double& v : between) {
+                v = *held + to * (*wanted - *held);
+                ++held;
+                ++wanted;
+            }
+            before = s_.values;
+            auto solved = at(s_, from.time + to * (t - from.time), between);
+            if (solved && (step <= finest || near_to(before))) {
+                done = to;
+                step *= 2.0;
+            } else if (step <= finest) {
+                return solved;
+            } else {
+                s_.values = before;
+                step *= 0.5;
+            }
+        }
+        keep(t, state);
+        return {};
+    }
+
     auto tick_time(std::size_t i) const -> double {
         const auto& sampler = s_.flat.samplers.at(i);
         return sampler.offset + static_cast<double>(ticks_.at(i)) * sampler.period;
@@ -649,7 +726,7 @@ private:
     }
 
     auto record(double t) -> Checked<void> {
-        return at(s_, t, std::span(y_).first(states())).transform([&] {
+        return follow(t, y_).transform([&] {
             std::vector<double> row;
             for (const auto& name : out_.names) {
                 row.push_back(value_at(s_, name));
@@ -688,6 +765,7 @@ private:
             }
         }
         return here().transform([&] {
+            set_anchor();
             const double change = before - energy();
             if (std::isfinite(change)) {
                 jumped_ += change;
@@ -764,6 +842,13 @@ private:
 
     // Integrates to the next sampling instant, event or the end.
     auto integrate() -> Checked<OdeSolution> {
+        return here().and_then([&] {
+            set_anchor();
+            return solve_segment();
+        });
+    }
+
+    auto solve_segment() -> Checked<OdeSolution> {
         double stop = end_;
         for (std::size_t i = 0; i < ticks_.size(); ++i) {
             stop = std::min(stop, tick_time(i));
@@ -775,7 +860,7 @@ private:
             return e.code;
         };
         const auto there = [this, &reported](double t, std::span<const double> state) {
-            return at(s_, t, state.first(states())).transform_error(reported);
+            return follow(t, state).transform_error(reported);
         };
         const OdeRhs rhs = [&](double t, std::span<const double> state,
                                std::span<double> rate) -> Result<void> {
@@ -841,7 +926,7 @@ private:
         }
         Assigned next;
         std::vector<std::string> origins;
-        return here()
+        return follow(now_, y_)
             .and_then([&] {
                 return each(solved.events(), [&](const OdeEventRecord& hit) -> Checked<void> {
                     if (hit.event >= s_.actions.size()) {
@@ -881,7 +966,16 @@ private:
         });
     }
 
+    // A point of the current segment of integration with its solution.
+    struct Anchor {
+        double time = 0.0;
+        std::vector<double> state;
+        std::vector<double> values;
+    };
+
     System s_;
+    std::vector<Anchor> anchors_;
+    std::size_t oldest_ = 0;
     double end_;
     SimulationOptions options_;
     std::vector<std::size_t> ticks_;

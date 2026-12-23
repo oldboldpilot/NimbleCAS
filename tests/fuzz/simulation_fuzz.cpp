@@ -188,7 +188,8 @@ auto switch_law(std::int64_t seed) -> Verdict {
 auto transformer_law(std::int64_t seed) -> Verdict {
     Random x(seed);
     const double v = x.between(-10, 10);
-    const double n = x.between(0.2, 5) * (x.below(2) == 0 ? 1 : -1);
+    const double size = x.between(0.2, 5);
+    const double n = x.below(2) == 0 ? size : -size;
     const double r = x.between(1, 100);
     const Model m{.components = {voltage_source("s", num(v)), transformer("t", n), resistor("r", r),
                                  ground("g"), ground("h")},
@@ -287,7 +288,8 @@ auto friction_law(std::int64_t seed) -> Verdict {
 
 auto gear_law(std::int64_t seed) -> Verdict {
     Random x(seed);
-    const double n = x.between(0.2, 5) * (x.below(2) == 0 ? 1 : -1);
+    const double size = x.between(0.2, 5);
+    const double n = x.below(2) == 0 ? size : -size;
     const double j1 = x.between(0.5, 3);
     const double j2 = x.between(0.5, 3);
     const double tau = x.between(-3, 3);
@@ -389,7 +391,9 @@ auto counts(double period, double step) -> Verdict {
 
 auto sampled_law(std::int64_t seed) -> Verdict {
     Random x(seed);
-    if (auto v = counts(x.between(0.1, 2), x.between(-3, 3))) {
+    const double step = x.between(0.1, 2);
+    const double start = x.between(-3, 3);
+    if (auto v = counts(step, start)) {
         return v;
     }
     const double period = x.between(0.1, 0.7);
