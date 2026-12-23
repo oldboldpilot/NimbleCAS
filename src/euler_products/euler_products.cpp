@@ -120,8 +120,9 @@ auto log_one_minus(const std::vector<double>& series) -> std::vector<double> {
     std::vector<double> out(n);  // out = log P, P[0] = 1
     for (std::size_t k = 1; k < n; ++k) {
         double sum = poly[k] * static_cast<double>(k);
+        auto from = poly.begin() + static_cast<std::ptrdiff_t>(k);
         for (std::size_t j = 1; j < k; ++j) {
-            sum -= static_cast<double>(j) * out[j] * poly[k - j];
+            sum -= static_cast<double>(j) * out[j] * *--from;
         }
         out[k] = sum / static_cast<double>(k);
     }
