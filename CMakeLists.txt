@@ -4198,6 +4198,66 @@ target_link_libraries(error_integrals_tests PRIVATE nimblecas_error_integrals ni
 add_test(NAME error_integrals_tests COMMAND error_integrals_tests)
 nimblecas_add_fuzz(error_integrals)
 
+# ---- nimblecas.bessel_complex_order : Bessel functions of complex order, Kelvin functions of order nu (DLMF 10) ----
+add_library(nimblecas_bessel_complex_order ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_bessel_complex_order PUBLIC
+  FILE_SET CXX_MODULES FILES src/bessel_complex_order/bessel_complex_order.cppm)
+target_sources(nimblecas_bessel_complex_order PRIVATE src/bessel_complex_order/bessel_complex_order.cpp)
+target_link_libraries(nimblecas_bessel_complex_order
+  PUBLIC nimblecas_core nimblecas_widefloat nimblecas_hypergeometric_functions std_module)
+add_executable(bessel_complex_order_tests tests/bessel_complex_order_tests.cpp)
+target_link_libraries(bessel_complex_order_tests PRIVATE nimblecas_bessel_complex_order nimblecas_testing std_module)
+add_test(NAME bessel_complex_order_tests COMMAND bessel_complex_order_tests)
+nimblecas_add_fuzz(bessel_complex_order)
+
+# ---- nimblecas.struve_lommel : Struve K and M, Lommel, associated Anger-Weber functions (DLMF 11) ----
+add_library(nimblecas_struve_lommel ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_struve_lommel PUBLIC
+  FILE_SET CXX_MODULES FILES src/struve_lommel/struve_lommel.cppm)
+target_sources(nimblecas_struve_lommel PRIVATE src/struve_lommel/struve_lommel.cpp)
+target_link_libraries(nimblecas_struve_lommel
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_bessel_complex_order)
+add_executable(struve_lommel_tests tests/struve_lommel_tests.cpp)
+target_link_libraries(struve_lommel_tests PRIVATE nimblecas_struve_lommel nimblecas_testing std_module)
+add_test(NAME struve_lommel_tests COMMAND struve_lommel_tests)
+nimblecas_add_fuzz(struve_lommel)
+
+# ---- nimblecas.scorer : Scorer's functions (DLMF 9.12) ----
+add_library(nimblecas_scorer ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_scorer PUBLIC
+  FILE_SET CXX_MODULES FILES src/scorer/scorer.cppm)
+target_sources(nimblecas_scorer PRIVATE src/scorer/scorer.cpp)
+target_link_libraries(nimblecas_scorer
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions)
+add_executable(scorer_tests tests/scorer_tests.cpp)
+target_link_libraries(scorer_tests PRIVATE nimblecas_scorer nimblecas_testing std_module)
+add_test(NAME scorer_tests COMMAND scorer_tests)
+nimblecas_add_fuzz(scorer)
+
+# ---- nimblecas.parabolic_cylinder_w : parabolic cylinder functions W and U-bar (DLMF 12) ----
+add_library(nimblecas_parabolic_cylinder_w ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_parabolic_cylinder_w PUBLIC
+  FILE_SET CXX_MODULES FILES src/parabolic_cylinder_w/parabolic_cylinder_w.cppm)
+target_sources(nimblecas_parabolic_cylinder_w PRIVATE src/parabolic_cylinder_w/parabolic_cylinder_w.cpp)
+target_link_libraries(nimblecas_parabolic_cylinder_w
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions)
+add_executable(parabolic_cylinder_w_tests tests/parabolic_cylinder_w_tests.cpp)
+target_link_libraries(parabolic_cylinder_w_tests PRIVATE nimblecas_parabolic_cylinder_w nimblecas_testing std_module)
+add_test(NAME parabolic_cylinder_w_tests COMMAND parabolic_cylinder_w_tests)
+nimblecas_add_fuzz(parabolic_cylinder_w)
+
+# ---- nimblecas.legendre_general : Legendre functions of general degree and order (DLMF 14) ----
+add_library(nimblecas_legendre_general ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_legendre_general PUBLIC
+  FILE_SET CXX_MODULES FILES src/legendre_general/legendre_general.cppm)
+target_sources(nimblecas_legendre_general PRIVATE src/legendre_general/legendre_general.cpp)
+target_link_libraries(nimblecas_legendre_general
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions)
+add_executable(legendre_general_tests tests/legendre_general_tests.cpp)
+target_link_libraries(legendre_general_tests PRIVATE nimblecas_legendre_general nimblecas_testing std_module)
+add_test(NAME legendre_general_tests COMMAND legendre_general_tests)
+nimblecas_add_fuzz(legendre_general)
+
 # ---- nimblecas.quantum_states : density matrices, channels, entanglement, open systems ----
 add_library(nimblecas_quantum_states ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum_states PUBLIC

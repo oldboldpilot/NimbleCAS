@@ -11,6 +11,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_backtracking.cpp
   src/standard_library/bind_bandsolve.cpp
   src/standard_library/bind_bayes.cpp
+  src/standard_library/bind_bessel_complex_order.cpp
   src/standard_library/bind_bifurcation.cpp
   src/standard_library/bind_bigcombinatorics.cpp
   src/standard_library/bind_bigeigen.cpp
@@ -93,6 +94,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_krylov.cpp
   src/standard_library/bind_laplace.cpp
   src/standard_library/bind_latex.cpp
+  src/standard_library/bind_legendre_general.cpp
   src/standard_library/bind_lie.cpp
   src/standard_library/bind_limits.cpp
   src/standard_library/bind_linear_systems.cpp
@@ -123,6 +125,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_orbit_perturbations.cpp
   src/standard_library/bind_orthopoly.cpp
   src/standard_library/bind_padic.cpp
+  src/standard_library/bind_parabolic_cylinder_w.cpp
   src/standard_library/bind_pde.cpp
   src/standard_library/bind_pde_analysis.cpp
   src/standard_library/bind_pde_separation.cpp
@@ -157,6 +160,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_roots.cpp
   src/standard_library/bind_rothstein.cpp
   src/standard_library/bind_rsolve.cpp
+  src/standard_library/bind_scorer.cpp
   src/standard_library/bind_sde.cpp
   src/standard_library/bind_sde_reduction.cpp
   src/standard_library/bind_search.cpp
@@ -182,6 +186,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_stochastic.cpp
   src/standard_library/bind_stochastic_calculus.cpp
   src/standard_library/bind_string_search.cpp
+  src/standard_library/bind_struve_lommel.cpp
   src/standard_library/bind_survival.cpp
   src/standard_library/bind_svd.cpp
   src/standard_library/bind_symbolic.cpp
@@ -217,6 +222,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_backtracking
   nimblecas_bandsolve
   nimblecas_bayes
+  nimblecas_bessel_complex_order
   nimblecas_bifurcation
   nimblecas_bigalgnum
   nimblecas_bigcombinatorics
@@ -301,6 +307,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_krylov
   nimblecas_laplace
   nimblecas_latex
+  nimblecas_legendre_general
   nimblecas_lie
   nimblecas_limits
   nimblecas_linear_systems
@@ -331,6 +338,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_orbit_perturbations
   nimblecas_orthopoly
   nimblecas_padic
+  nimblecas_parabolic_cylinder_w
   nimblecas_pde
   nimblecas_pde_analysis
   nimblecas_pde_separation
@@ -367,6 +375,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_roots
   nimblecas_rothstein
   nimblecas_rsolve
+  nimblecas_scorer
   nimblecas_sde
   nimblecas_sde_reduction
   nimblecas_search
@@ -392,6 +401,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_stochastic
   nimblecas_stochastic_calculus
   nimblecas_string_search
+  nimblecas_struve_lommel
   nimblecas_surfaces
   nimblecas_survival
   nimblecas_svd

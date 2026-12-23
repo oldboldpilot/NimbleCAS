@@ -6,7 +6,7 @@
 // fewer than 60 bits are certain is refused; the relative error of the modulus is a few units of
 // 2^-53 for the arguments as given. A parameter such as q^(-n) is usually not a double, so a series
 // that should end does not end exactly: terminating_basic_hypergeometric takes n instead, and gives 0
-// when its terms cancel to less than an error of below 2^-200.
+// when its terms cancel to less than an error of below 2^-400.
 //
 // domain_error: an argument that is not finite, a pole hit exactly, or a series that has no value.
 // overflow: the modulus is above the range of double; below the range the value is 0.
