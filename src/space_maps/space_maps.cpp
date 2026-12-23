@@ -28,18 +28,18 @@ auto times(const SpacePoint& p, const RootSum& s) -> SpacePoint { return {.x = p
 auto none(const SpacePoint& p) -> bool { return p == SpacePoint{}; }
 auto unit(std::size_t axis) -> SpacePoint { return {.x = number(axis == 0 ? 1 : 0), .y = number(axis == 1 ? 1 : 0), .z = number(axis == 2 ? 1 : 0)}; }
 
-auto apply(const Rows& m, const SpacePoint& p) -> SpacePoint { return {.x = space_dot(m[0], p), .y = space_dot(m[1], p), .z = space_dot(m[2], p)}; }
+auto mapped(const Rows& m, const SpacePoint& p) -> SpacePoint { return {.x = space_dot(m[0], p), .y = space_dot(m[1], p), .z = space_dot(m[2], p)}; }
 auto turned(const Rows& m) -> Rows { return {{{.x = m[0].x, .y = m[1].x, .z = m[2].x}, {.x = m[0].y, .y = m[1].y, .z = m[2].y}, {.x = m[0].z, .y = m[1].z, .z = m[2].z}}}; }
 auto product(const Rows& m, const Rows& n) -> Rows {
     const Rows columns = turned(n);
-    return turned({{apply(m, columns[0]), apply(m, columns[1]), apply(m, columns[2])}});
+    return turned({{mapped(m, columns[0]), mapped(m, columns[1]), mapped(m, columns[2])}});
 }
 auto determinant(const Rows& m) -> RootSum { return space_dot(m[0], space_cross(m[1], m[2])); }
 // Its product with m is the determinant times 1.
 auto adjugate(const Rows& m) -> Rows { return turned({{space_cross(m[1], m[2]), space_cross(m[2], m[0]), space_cross(m[0], m[1])}}); }
 auto scaled(const Rows& m, const RootSum& s) -> Rows { return {{times(m[0], s), times(m[1], s), times(m[2], s)}}; }
 // The map with these rows and a point that stays.
-auto about(const Rows& m, const SpacePoint& centre) -> SpaceMap { return {.rows = m, .shift = minus(centre, apply(m, centre))}; }
+auto about(const Rows& m, const SpacePoint& centre) -> SpaceMap { return {.rows = m, .shift = minus(centre, mapped(m, centre))}; }
 auto checked(const SpaceMap& f) -> Result<SpaceMap> { return determinant(f.rows).is_zero() ? outside_domain<SpaceMap>() : Result<SpaceMap>{f}; }
 
 // The square of the factor of lengths, if it is the same for all.
@@ -147,17 +147,17 @@ auto affine_space_map(const std::array<SpacePoint, 4>& from, const std::array<Sp
     }
     return whole.reciprocal().transform([&](const RootSum& r) {
         const Rows m = scaled(product(target, adjugate(source)), r);
-        return SpaceMap{.rows = m, .shift = minus(to[0], apply(m, from[0]))};
+        return SpaceMap{.rows = m, .shift = minus(to[0], mapped(m, from[0]))};
     });
 }
 auto space_map_after(const SpaceMap& f, const SpaceMap& g) -> Result<SpaceMap> {
-    return checked({.rows = product(f.rows, g.rows), .shift = plus(apply(f.rows, g.shift), f.shift)});
+    return checked({.rows = product(f.rows, g.rows), .shift = plus(mapped(f.rows, g.shift), f.shift)});
 }
 auto inverse_space_map(const SpaceMap& f) -> Result<SpaceMap> {
     return checked(f).and_then([](const SpaceMap& g) {
         return determinant(g.rows).reciprocal().transform([&](const RootSum& r) {
             const Rows back = scaled(adjugate(g.rows), r);
-            return SpaceMap{.rows = back, .shift = times(apply(back, g.shift), number(-1))};
+            return SpaceMap{.rows = back, .shift = times(mapped(back, g.shift), number(-1))};
         });
     });
 }
@@ -165,7 +165,7 @@ auto inverse_space_map(const SpaceMap& f) -> Result<SpaceMap> {
 // ---- Using them --------------------------------------------------------------------------------
 
 auto map_space_point(const SpaceMap& f, const SpacePoint& p) -> Result<SpacePoint> {
-    return checked(f).transform([&](const SpaceMap& g) { return plus(apply(g.rows, p), g.shift); });
+    return checked(f).transform([&](const SpaceMap& g) { return plus(mapped(g.rows, p), g.shift); });
 }
 auto map_plane(const SpaceMap& f, const SpacePlane& e) -> Result<SpacePlane> {
     return checked(f).and_then([&](const SpaceMap& g) {
@@ -175,13 +175,13 @@ auto map_plane(const SpaceMap& f, const SpacePlane& e) -> Result<SpacePlane> {
         // The normal goes by the turned inverse; the factor |det| keeps the side.
         const RootSum whole = determinant(g.rows);
         const RootSum sense = number(whole.sign());
-        const SpacePoint normal = times(apply(turned(adjugate(g.rows)), e.normal), sense);
+        const SpacePoint normal = times(mapped(turned(adjugate(g.rows)), e.normal), sense);
         return Result<SpacePlane>{SpacePlane{.normal = normal, .d = e.d * whole * sense - space_dot(normal, g.shift)}};
     });
 }
 auto map_space_line(const SpaceMap& f, const SpaceLine& l) -> Result<SpaceLine> {
     return checked(f).and_then([&](const SpaceMap& g) {
-        return none(l.direction) ? outside_domain<SpaceLine>() : Result<SpaceLine>{SpaceLine{.origin = plus(apply(g.rows, l.origin), g.shift), .direction = apply(g.rows, l.direction)}};
+        return none(l.direction) ? outside_domain<SpaceLine>() : Result<SpaceLine>{SpaceLine{.origin = plus(mapped(g.rows, l.origin), g.shift), .direction = mapped(g.rows, l.direction)}};
     });
 }
 auto map_sphere(const SpaceMap& f, const SpaceSphere& s) -> Result<SpaceSphere> {
@@ -195,7 +195,7 @@ auto map_polyhedron(const SpaceMap& f, const Polyhedron& p) -> Result<Polyhedron
         return polyhedron_edges(p).transform([&](const std::vector<PolyhedronEdge>&) {
             Polyhedron image = p;
             for (SpacePoint& c : image.corners) {
-                c = plus(apply(g.rows, c), g.shift);
+                c = plus(mapped(g.rows, c), g.shift);
             }
             if (determinant(g.rows).sign() < 0) {
                 for (auto& face : image.faces) {
@@ -268,7 +268,7 @@ auto space_fixed_point(const SpaceMap& f) -> Result<SpacePoint> {
     return checked(f).and_then([](const SpaceMap& g) {
         const Rows rest{{minus(unit(0), g.rows[0]), minus(unit(1), g.rows[1]), minus(unit(2), g.rows[2])}};
         const RootSum whole = determinant(rest);
-        return whole.is_zero() ? outside_domain<SpacePoint>() : whole.reciprocal().transform([&](const RootSum& r) { return times(apply(adjugate(rest), g.shift), r); });
+        return whole.is_zero() ? outside_domain<SpacePoint>() : whole.reciprocal().transform([&](const RootSum& r) { return times(mapped(adjugate(rest), g.shift), r); });
     });
 }
 
