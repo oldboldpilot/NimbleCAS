@@ -4,8 +4,9 @@
 #
 # Usage: scripts/verify-generated.sh [build-dir]
 #
-# WHY THIS EXISTS. Three modules emit source: nimblecas.logic_compile (Prolog),
-# nimblecas.sat_compile (CNF) and nimblecas.csp_compile (finite-domain CSPs). Their test suites
+# WHY THIS EXISTS. Four modules emit source: nimblecas.logic_compile (Prolog),
+# nimblecas.sat_compile (CNF), nimblecas.csp_compile (finite-domain CSPs) and nimblecas.jit (the
+# kernels of an expression). Their test suites
 # check the emitted TEXT -- that it contains the promised entry points, that it says which
 # guarantee it carries -- and a string match cannot tell whether the text is a program. Nothing
 # had ever run a compiler over it, and that gap hid real defects: emitted 128-bit CUDA that had
@@ -14,6 +15,9 @@
 # So this script is the missing half of those suites. It is not run by ctest: it needs clang++-23
 # with libc++, and nvcc and a GPU for the CUDA half, none of which a test binary should assume.
 # Run it after touching an emitter.
+#
+# NIMBLECAS_TRITON_PYTHON names the python that has Triton, if python3 does not; and
+# NIMBLECAS_FUZZ_SEED changes the random expressions of the jit part.
 #
 # Exit status is 0 only if every variant compiled, and every one that could be run agreed with
 # the reference answer the emitting tool printed.
@@ -300,21 +304,22 @@ PY="$(command -v python3 2>/dev/null || true)"
 # Compiling a Triton kernel needs Triton, and running one needs a device. Both, or the emitted
 # kernels fall back to a parse.
 TRITON_PY=""
-if [[ -n "${PY}" ]] && "${PY}" - <<'PROBE' >/dev/null 2>&1
+candidate="${NIMBLECAS_TRITON_PYTHON:-${PY}}"
+if [[ -n "${candidate}" ]] && "${candidate}" - <<'PROBE' >/dev/null 2>&1
 import sys
 import torch
 import triton  # noqa: F401
 sys.exit(0 if torch.cuda.is_available() else 1)
 PROBE
 then
-    TRITON_PY="${PY}"
-    echo "verify-generated: triton $("${PY}" -c 'import triton; print(triton.__version__)')"
+    TRITON_PY="${candidate}"
+    echo "verify-generated: triton $("${candidate}" -c 'import triton; print(triton.__version__)')"
 fi
 
 # ---------------------------------------------------------------------------
 # The emitting tools.
 # ---------------------------------------------------------------------------
-for tool in prolog_compile sat_compile csp_compile; do
+for tool in prolog_compile sat_compile csp_compile jit_cases; do
     if [[ ! -x "${BUILD}/${tool}" ]]; then
         echo "verify-generated: building ${tool}" >&2
         if ! ninja -C "${BUILD}" "${tool}" >/dev/null 2>&1; then
@@ -1541,6 +1546,21 @@ if rows.index(reference) not in kernel_says:
     raise SystemExit(1)
 EOF
     check_triton "csp_compile triton" "${WORK}/csp_triton.py" "${WORK}/csp_tri_driver.py"
+fi
+
+# ---------------------------------------------------------------------------
+# nimblecas.jit — random expressions, at points that include the edges of the domains. The emitted
+# programs hold the CPU evaluation and an allowance for each value, NaN where there is none.
+# ---------------------------------------------------------------------------
+note "jit"
+
+seed="${NIMBLECAS_FUZZ_SEED:-20261223}"
+mkdir -p "${WORK}/jit"
+if "${BUILD}/jit_cases" "${seed}" 100 "${WORK}/jit"; then
+    compile_and_run_cu "jit cuda, seed ${seed}" "${WORK}/jit/jit_cases.cu" "${WORK}/jit/jit_cases.cu"
+    check_triton "jit triton, seed ${seed}" "${WORK}/jit/jit_cases.py" "${WORK}/jit/jit_cases.py"
+else
+    fail "jit: emission refused"
 fi
 
 # ---------------------------------------------------------------------------

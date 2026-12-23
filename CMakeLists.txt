@@ -5673,6 +5673,7 @@ target_link_libraries(simulation_tests
           nimblecas_testing std_module)
 add_test(NAME simulation_tests COMMAND simulation_tests)
 nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
+nimblecas_add_fuzz(jit nimblecas_symbolic nimblecas_evalnum)
 nimblecas_add_fuzz(tape nimblecas_symbolic nimblecas_evalnum nimblecas_diff)
 nimblecas_add_fuzz(plate_fields nimblecas_plate_fields nimblecas_simulation nimblecas_finite_elements nimblecas_symbolic)
 nimblecas_add_fuzz(modelica nimblecas_modelica nimblecas_simulation)
@@ -6230,4 +6231,7 @@ target_link_libraries(sat_compile
 add_executable(csp_compile tools/csp_compile.cpp)
 target_link_libraries(csp_compile
   PRIVATE nimblecas_csp_compile nimblecas_csp nimblecas_parallel nimblecas_core std_module)
+
+add_executable(jit_cases tools/jit_cases.cpp)
+target_link_libraries(jit_cases PRIVATE nimblecas_jit nimblecas_symbolic nimblecas_core std_module)
 
