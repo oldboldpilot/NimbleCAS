@@ -37,6 +37,11 @@
 // zero -> division_by_zero; sqrt of a negative value -> domain_error; a malformed string
 // -> syntax_error; a non-positive precision -> domain_error; an exponent that would
 // overflow std::int64_t -> overflow.
+//
+// SIZE BOUNDS, also MathError::overflow: divide and sqrt to more than 2^20 bits, add and
+// subtract of values whose exponents differ by more than 2^20, and from_string with a decimal
+// exponent (after the fraction digits) beyond 2^18 in magnitude. to_string returns no error:
+// its cost grows with the exponent, which the caller must keep moderate.
 
 module;
 #include <cassert>
@@ -199,21 +204,26 @@ namespace {
 
 // --- bit length, powers of two/five/ten, and shifts (all local to BigFloat) -----------
 
-// Number of significant bits of |x| (0 for x == 0). Doubling scan: O(bits) big multiplies.
+// Number of significant bits of |x| (0 for x == 0): a binary search over the powers
+// 2^(2^i), so the number of big operations is logarithmic in the answer.
 [[nodiscard]] auto bit_length(const BigInt& x) -> std::int64_t {
-    const BigInt v = x.abs();
+    BigInt v = x.abs();
     if (v.is_zero()) {
         return 0;
     }
+    std::vector<BigInt> powers;
+    for (BigInt p = bi_two(); bi_cmp(p, v) != std::strong_ordering::greater; p = p.multiply(p)) {
+        powers.push_back(p);
+    }
     std::int64_t k = 0;
-    BigInt p = bi_one();  // invariant: p == 2^k and p <= v
-    for (;;) {
-        BigInt twice = p.multiply(bi_two());  // 2^(k+1)
-        if (bi_cmp(twice, v) == std::strong_ordering::greater) {
-            break;  // 2^(k+1) > v  =>  2^k <= v < 2^(k+1)
+    std::int64_t step = std::int64_t{1} << static_cast<std::int64_t>(powers.size());
+    for (const BigInt& p : powers | std::views::reverse) {
+        step /= 2;
+        if (bi_cmp(p, v) != std::strong_ordering::greater) {
+            auto dm = v.divmod(p);
+            v = dm ? dm->first : bi_zero();
+            k += step;
         }
-        p = std::move(twice);
-        ++k;
     }
     return k + 1;
 }
@@ -282,6 +292,12 @@ namespace {
 // remainder feeds the sticky bit, so a single guard bit suffices for correct rounding;
 // two are kept for headroom.
 constexpr std::int64_t guard_bits = 2;
+
+// The largest precision divide and sqrt work to, and the widest gap between exponents add
+// aligns: past these the shifted mantissa would take minutes or all of memory.
+constexpr std::int64_t kMaxBits = std::int64_t{1} << 20;
+// The largest decimal exponent from_string forms a power of five for.
+constexpr std::int64_t kMaxDecimalExponent = std::int64_t{1} << 18;
 
 }  // namespace
 
@@ -476,7 +492,7 @@ auto BigFloat::from_string(std::string_view text, std::int64_t prec) -> Result<B
         return BigFloat{bi_zero(), 0, prec};
     }
     std::int64_t p = 0;
-    if (sub_ov(decimal_exp, frac_len, p)) {
+    if (sub_ov(decimal_exp, frac_len, p) || p > kMaxDecimalExponent || p < -kMaxDecimalExponent) {
         return make_error<BigFloat>(MathError::overflow);
     }
     if (p >= 0) {
@@ -484,12 +500,11 @@ auto BigFloat::from_string(std::string_view text, std::int64_t prec) -> Result<B
         const BigInt scaled = n_int.multiply(pow5(static_cast<std::uint64_t>(p)));
         return normalize(scaled, p, prec, false);
     }
-    // p < 0: value = n_int / 5^k * 2^p with k = -p; a rounded binary division.
-    std::int64_t k = 0;
-    if (sub_ov(0, p, k)) {  // guards p == INT64_MIN
+    // p < 0: value = n_int / 5^-p * 2^p; a rounded binary division.
+    if (prec > kMaxBits) {
         return make_error<BigFloat>(MathError::overflow);
     }
-    return ratio(n_int, pow5(static_cast<std::uint64_t>(k)), p, prec);
+    return ratio(n_int, pow5(static_cast<std::uint64_t>(-p)), p, prec);
 }
 
 auto BigFloat::with_precision(std::int64_t prec) const -> Result<BigFloat> {
@@ -508,43 +523,32 @@ auto BigFloat::to_double() const -> double {
     const bool neg = mant_.is_negative();
     const BigInt mag = mant_.abs();
     const std::int64_t b = bit_length(mag);
-    const std::int64_t s = b > 53 ? b - 53 : 0;  // shift off all but the top <= 53 bits
-    BigInt top;
-    if (s == 0) {
-        top = mag;  // already <= 53 bits: exact, nothing to round
-    } else {
-        // Round the discarded low s bits to NEAREST, ties to even (the "nearest double"
-        // contract) rather than truncating toward zero.
+    const double infinity = std::numeric_limits<double>::infinity();
+    // 2^(top_bit - 1) <= |value| < 2^top_bit. Formed in 128 bits: exp_ can be any int64.
+    const __int128 top_bit = static_cast<__int128>(exp_) + b;
+    if (top_bit > 1100) {
+        return neg ? -infinity : infinity;
+    }
+    if (top_bit < -1100) {
+        return neg ? -0.0 : 0.0;
+    }
+    // Drop down to 53 bits, or further where the double is subnormal (its unit is 2^-1074),
+    // rounding once: to nearest, ties to even.
+    const std::int64_t s = std::max({b - 53, -1074 - exp_, std::int64_t{0}});
+    BigInt top = mag;
+    if (s > 0) {
         auto dm = mag.divmod(pow2(static_cast<std::uint64_t>(s)));
         top = dm ? dm->first : bi_zero();
         const BigInt rem = dm ? dm->second : bi_zero();
-        const BigInt half = pow2(static_cast<std::uint64_t>(s - 1));
-        const auto cmp = rem <=> half;
-        bool round_up = cmp > 0;
-        if (cmp == 0) {  // exact halfway: round to even (up iff the kept value is odd)
-            auto parity = top.divmod(BigInt::from_i64(2));
-            round_up = parity && !parity->second.is_zero();
-        }
-        if (round_up) {
-            top = top.add(BigInt::from_i64(1));  // may carry to 2^53, still an exact double
+        const auto cmp = bi_cmp(rem, pow2(static_cast<std::uint64_t>(s - 1)));
+        if (cmp == std::strong_ordering::greater ||
+            (cmp == std::strong_ordering::equal && bi_is_odd(top))) {
+            top = top.add(bi_one());  // may carry to 2^53, still an exact double
         }
     }
-    const auto ti = bigint_to_i64(top);           // <= 2^53 -> always fits i64 and double
-    double value = ti ? static_cast<double>(*ti) : 0.0;
-
-    std::int64_t expo = 0;
-    if (add_ov(exp_, s, expo)) {
-        value = std::numeric_limits<double>::infinity();
-        return neg ? -value : value;
-    }
-    constexpr std::int64_t clamp = 1U << 20U;  // ldexp takes int; clamp far past double's range
-    if (expo > clamp) {
-        value = std::numeric_limits<double>::infinity();
-    } else if (expo < -clamp) {
-        value = 0.0;
-    } else {
-        value = std::ldexp(value, static_cast<int>(expo));
-    }
+    const auto ti = bigint_to_i64(top);  // <= 2^53
+    const double value = std::ldexp(ti ? static_cast<double>(*ti) : 0.0,
+                                    static_cast<int>(exp_ + s));
     return neg ? -value : value;
 }
 
@@ -606,6 +610,12 @@ auto BigFloat::add(const BigFloat& o, std::int64_t prec) const -> Result<BigFloa
     }
     // Align to the smaller exponent (an exact shift), add, then round once.
     const std::int64_t low = std::min(exp_, o.exp_);
+    const std::int64_t high = std::max(exp_, o.exp_);
+    // Unsigned, so that the true gap is formed however far apart the two lie.
+    if (static_cast<std::uint64_t>(high) - static_cast<std::uint64_t>(low) >
+        static_cast<std::uint64_t>(kMaxBits)) {
+        return make_error<BigFloat>(MathError::overflow);
+    }
     const BigInt a = shift_left(mant_, exp_ - low);
     const BigInt b = shift_left(o.mant_, o.exp_ - low);
     return normalize(a.add(b), low, prec, false);
@@ -639,6 +649,9 @@ auto BigFloat::divide(const BigFloat& o, std::int64_t prec) const -> Result<BigF
     if (is_zero()) {
         return BigFloat{bi_zero(), 0, prec};
     }
+    if (prec > kMaxBits) {
+        return make_error<BigFloat>(MathError::overflow);
+    }
     std::int64_t bias = 0;
     if (sub_ov(exp_, o.exp_, bias)) {  // (m/o.m) * 2^(exp_ - o.exp_)
         return make_error<BigFloat>(MathError::overflow);
@@ -659,6 +672,9 @@ auto BigFloat::sqrt(std::int64_t prec) const -> Result<BigFloat> {
     // sqrt(mag * 2^exp_) = sqrt(mag * 2^shift) * 2^((exp_ - shift)/2). Choose an even
     // (exp_ - shift) and enough shift that the radicand has ~2*(prec+guard) bits, so its
     // integer square root carries > prec bits; the isqrt remainder is the sticky bit.
+    if (prec > kMaxBits) {
+        return make_error<BigFloat>(MathError::overflow);
+    }
     const BigInt mag = mant_.abs();
     const std::int64_t bm = bit_length(mag);
     const std::int64_t want = 2 * (prec + guard_bits);
@@ -682,7 +698,18 @@ auto BigFloat::sqrt(std::int64_t prec) const -> Result<BigFloat> {
 // --- comparison -----------------------------------------------------------------------
 
 auto BigFloat::operator<=>(const BigFloat& o) const -> std::strong_ordering {
-    // Align both mantissas to a common exponent (exact shifts) and compare signed integers.
+    // The signs, then the positions of the leading bits, decide without shifting anything by
+    // the gap between the exponents. Only values with equal positions are aligned, and then
+    // the gap is no wider than a mantissa.
+    if (sign() != o.sign() || sign() == 0) {
+        return sign() <=> o.sign();
+    }
+    const __int128 mine = static_cast<__int128>(exp_) + bit_length(mant_);
+    const __int128 theirs = static_cast<__int128>(o.exp_) + bit_length(o.mant_);
+    if (mine != theirs) {
+        return (mine > theirs) == (sign() > 0) ? std::strong_ordering::greater
+                                               : std::strong_ordering::less;
+    }
     const std::int64_t low = std::min(exp_, o.exp_);
     const BigInt a = shift_left(mant_, exp_ - low);
     const BigInt b = shift_left(o.mant_, o.exp_ - low);

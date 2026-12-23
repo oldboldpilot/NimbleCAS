@@ -416,5 +416,16 @@ auto main() -> int {
                   t.expect(matches_i64(stirling_first_unsigned(7, 3), stirling_first(7, 3)),
                            "stirling_first_unsigned(7, 3) matches int64 stirling_first(7, 3)");
               })
+        .test("arguments_that_cannot_be_computed",
+              [](TestContext& t) {
+                  const auto huge = std::int64_t{1} << 40;
+                  t.expect(nimblecas::double_factorial(huge).error() == nimblecas::MathError::overflow,
+                           "refused, not run");
+                  const auto f = nimblecas::falling_factorial(
+                      std::numeric_limits<std::int64_t>::min(), 2);
+                  // (-2^63)(-2^63 - 1) = 2^126 + 2^63
+                  t.expect(f && f->to_string() == "85070591730234615875067023894796828672",
+                           "the second factor lies outside int64");
+              })
         .run();
 }

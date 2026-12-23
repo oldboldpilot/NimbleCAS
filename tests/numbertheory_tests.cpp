@@ -288,5 +288,10 @@ auto main() -> int {
                   t.expect(!e.has_value() && e.error() == MathError::domain_error,
                            "rsa_generate(8) is a domain error");
               })
+        .test("a_key_size_that_cannot_be_searched",
+              [](TestContext& t) {
+                  const auto key = nimblecas::rsa_generate(std::uint64_t{1} << 40U, 1);
+                  t.expect(!key && key.error() == nimblecas::MathError::overflow, "refused");
+              })
         .run();
 }

@@ -101,7 +101,8 @@ public:
     [[nodiscard]] auto cross_rate(std::string_view base, std::string_view quote) const
         -> Result<BigRational>;
 
-    // Convert an amount into `to_code`, quantized to `scale` minor units under `mode`.
+    // Convert an amount into `to_code`, quantized to `scale` minor units under `mode`. A
+    // scale beyond 10^6 in magnitude is an overflow.
     [[nodiscard]] auto convert(const Money& amount, std::string_view to_code, std::int32_t scale,
                                Rounding mode) const -> Result<Money>;
 
@@ -193,6 +194,10 @@ auto RateTable::convert(const Money& amount, std::string_view to_code, std::int3
                         Rounding mode) const -> Result<Money> {
     auto rate = cross_rate(amount.code(), to_code);
     if (!rate) { return make_error<Money>(rate.error()); }
+    // A scale of magnitude S costs a 10^S integer (the bound BigDecimal's parser applies).
+    if (scale > 1'000'000 || scale < -1'000'000) {
+        return make_error<Money>(MathError::overflow);
+    }
     const BigRational converted = amount.amount().to_bigrational().multiply(*rate);
     return Money::of(BigDecimal::from_bigrational(converted, scale, mode), std::string{to_code});
 }

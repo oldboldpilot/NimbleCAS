@@ -157,5 +157,18 @@ auto main() -> int {
                   t.expect(generalized_harmonic(2, 0).error() == MathError::domain_error,
                            "r < 1 is a domain error");
               })
+        .test("values_that_fit_near_a_large_n",
+              [](TestContext& t) {
+                  // C(100, 2) by hand: a partition into 99 blocks merges one pair.
+                  const auto s = nimblecas::stirling_second(100, 99);
+                  const auto c = nimblecas::stirling_first(100, 99);
+                  t.expect(s && *s == 4950 && c && *c == 4950, "S(100, 99) = c(100, 99) = 4950");
+                  const auto h = nimblecas::generalized_harmonic(
+                      1, std::numeric_limits<std::int64_t>::max());
+                  t.expect(h && *h == nimblecas::Rational::from_int(1), "1^r is 1");
+                  t.expect(nimblecas::bernoulli(std::numeric_limits<std::int64_t>::max())
+                               .has_value(),
+                           "an odd Bernoulli number is 0");
+              })
         .run();
 }

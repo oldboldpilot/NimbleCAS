@@ -7,11 +7,8 @@ analytics
 bandsolve
 bigalgnum
 bigalgpoly
-bigcombinatorics
-bigdecimal
 bigeigen
 bigfactor
-bigfloat
 bigfrobenius
 bigresultant
 bigsplitfield
@@ -22,7 +19,6 @@ cache
 calcvar
 celestial
 cheigen
-combinatorics
 compsense
 constants
 contfrac
@@ -31,7 +27,6 @@ core
 csp
 csp_compile
 csp_dist
-currency
 dae
 daenl
 dde
@@ -55,7 +50,6 @@ fxstrat
 gpu
 hmm
 hyptest
-int128
 integrate
 inteq
 interpolation
@@ -89,7 +83,6 @@ modgcd_dist
 montecarlo
 mvpoly
 nlsolve
-numbertheory
 numeigen
 numeric
 ode

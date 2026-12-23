@@ -93,6 +93,54 @@ namespace {
     return __builtin_mul_overflow(a, b, &out);
 }
 
+// From this n on, S(n, k) and c(n, k) with 1 < k < n - 1 are past int64: both are log-concave
+// in k, so they are at least the smaller of their values at k = 2 (2^(n-1) - 1) and at
+// k = n - 2 (about n^4 / 8). The threshold also bounds the work of the recurrence.
+constexpr std::int64_t kStirlingLimit = std::int64_t{1} << 17;
+
+// The recurrence T(i, j) = T(i-1, j-1) + weight(i, j) T(i-1, j), for 0 <= k <= n. Only the
+// entries T(n, k) is built from are formed: j >= k - (n - i). None of them exceeds T(n, k),
+// so an overflow here means the answer itself does not fit.
+template <class Weight>
+[[nodiscard]] auto banded(std::int64_t n, std::int64_t k, Weight weight) -> Result<std::int64_t> {
+    std::vector<std::int64_t> row(static_cast<std::size_t>(k) + 1, 0);
+    row.front() = 1;  // T(0, 0)
+    for (std::int64_t i = 1; i <= n; ++i) {
+        const std::int64_t bottom = std::max<std::int64_t>(1, k - (n - i));
+        for (std::int64_t j = std::min(i, k); j >= bottom; --j) {
+            const auto here = row.begin() + static_cast<std::ptrdiff_t>(j);
+            const std::int64_t left = *std::prev(here);
+            std::int64_t term = 0;
+            if (mul_ov(weight(i, j), *here, term) || add_ov(term, left, *here)) {
+                return make_error<std::int64_t>(MathError::overflow);
+            }
+        }
+        row.front() = 0;  // T(i, 0) = 0 for i >= 1
+    }
+    return row.back();
+}
+
+// The cases of either kind that need no recurrence, or none that could be run.
+[[nodiscard]] auto stirling_shortcut(std::int64_t n, std::int64_t k)
+    -> std::optional<Result<std::int64_t>> {
+    if (n < 0 || k < 0) {
+        return make_error<std::int64_t>(MathError::domain_error);
+    }
+    if (k > n) {
+        return Result<std::int64_t>{0};
+    }
+    if (k == n) {
+        return Result<std::int64_t>{1};
+    }
+    if (k == 0) {
+        return Result<std::int64_t>{0};
+    }
+    if (k == n - 1) {
+        return binomial(n, 2);
+    }
+    return std::nullopt;
+}
+
 }  // namespace
 
 auto factorial(std::int64_t n) -> Result<std::int64_t> {
@@ -193,58 +241,39 @@ auto fibonacci(std::int64_t n) -> Result<std::int64_t> {
 }
 
 auto stirling_second(std::int64_t n, std::int64_t k) -> Result<std::int64_t> {
-    if (n < 0 || k < 0) {
-        return make_error<std::int64_t>(MathError::domain_error);
+    if (const auto known = stirling_shortcut(n, k)) {
+        return *known;
     }
-    if (k > n) {
-        return std::int64_t{0};
+    if (k == 1) {
+        return std::int64_t{1};
     }
-    // Recurrence S(i, j) = j * S(i-1, j) + S(i-1, j-1) over a single row updated in
-    // descending j so each read sees the previous row's value.
-    std::vector<std::int64_t> dp(static_cast<std::size_t>(k) + 1, 0);
-    dp[0] = 1;  // S(0, 0) = 1
-    for (std::int64_t i = 1; i <= n; ++i) {
-        const std::int64_t top = std::min(i, k);
-        for (std::int64_t j = top; j >= 1; --j) {
-            const auto u = static_cast<std::size_t>(j);
-            std::int64_t term = 0;
-            if (mul_ov(j, dp[u], term) || add_ov(term, dp[u - 1], dp[u])) {
-                return make_error<std::int64_t>(MathError::overflow);
-            }
-        }
-        dp[0] = 0;  // S(i, 0) = 0 for i >= 1
+    if (n >= kStirlingLimit) {
+        return make_error<std::int64_t>(MathError::overflow);
     }
-    return dp[static_cast<std::size_t>(k)];
+    return banded(n, k, [](std::int64_t, std::int64_t j) { return j; });
 }
 
 auto stirling_first(std::int64_t n, std::int64_t k) -> Result<std::int64_t> {
-    if (n < 0 || k < 0) {
-        return make_error<std::int64_t>(MathError::domain_error);
+    if (const auto known = stirling_shortcut(n, k)) {
+        return *known;
     }
-    if (k > n) {
-        return std::int64_t{0};
+    if (n >= kStirlingLimit) {
+        return make_error<std::int64_t>(MathError::overflow);  // c(n, 1) = (n-1)!
     }
-    // Unsigned recurrence c(i, j) = c(i-1, j-1) + (i-1) * c(i-1, j), same descending-j
-    // single-row update as above.
-    std::vector<std::int64_t> dp(static_cast<std::size_t>(k) + 1, 0);
-    dp[0] = 1;  // c(0, 0) = 1
-    for (std::int64_t i = 1; i <= n; ++i) {
-        const std::int64_t top = std::min(i, k);
-        for (std::int64_t j = top; j >= 1; --j) {
-            const auto u = static_cast<std::size_t>(j);
-            std::int64_t term = 0;
-            if (mul_ov(i - 1, dp[u], term) || add_ov(term, dp[u - 1], dp[u])) {
-                return make_error<std::int64_t>(MathError::overflow);
-            }
-        }
-        dp[0] = 0;  // c(i, 0) = 0 for i >= 1
-    }
-    return dp[static_cast<std::size_t>(k)];
+    return banded(n, k, [](std::int64_t i, std::int64_t) { return i - 1; });
 }
 
 auto bernoulli(std::int64_t n) -> Result<Rational> {
     if (n < 0) {
         return make_error<Rational>(MathError::domain_error);
+    }
+    // Past 100 the odd ones are 0 and |B_2m| is far beyond int64; the table below would only
+    // be allocated to say so.
+    if (n > 100) {
+        if (n % 2 != 0) {
+            return Rational{};
+        }
+        return make_error<Rational>(MathError::overflow);
     }
     // Akiyama-Tanigawa: seed row a[m] = 1/(m+1), then repeatedly apply
     // a[m] <- (m+1) * (a[m] - a[m+1]); the final a[0] is B_n. The row is shrunk one
@@ -310,7 +339,8 @@ auto generalized_harmonic(std::int64_t n, std::int64_t r) -> Result<Rational> {
     Rational sum{};  // 0/1
     for (std::int64_t k = 1; k <= n; ++k) {
         std::int64_t denom = 1;
-        for (std::int64_t j = 0; j < r; ++j) {
+        // 1^r is 1 whatever r is; any other k overflows within 63 steps.
+        for (std::int64_t j = 0; k > 1 && j < r; ++j) {
             if (mul_ov(denom, k, denom)) {
                 return make_error<Rational>(MathError::overflow);
             }

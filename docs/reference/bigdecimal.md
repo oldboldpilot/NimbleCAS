@@ -74,6 +74,13 @@ caller's back.
 | `ceiling` | Toward +∞. |
 | `floor` | Toward −∞. |
 
+## Scale bound
+
+A scale of magnitude `S` costs a `10^S` integer. `from_string`, `multiply`, `pow` and `divide`
+refuse `|S| > 10^6` with `MathError::overflow`. The total operations (`from_bigint`,
+`from_i64`, `quantize`, `from_bigrational`, `add`, comparison, `to_string`) return no error, so
+keeping their scales within that bound is the caller's precondition.
+
 ## `BigDecimal` — a scaled base-10 number, `unscaled · 10^(-scale)`
 
 A **positive** scale means fractional digits (`150` at scale `2` is `1.50`); a
@@ -95,7 +102,7 @@ default-constructed value is the canonical zero, `0` at scale `0`.
 
 | Method | Signature | Behavior |
 | :--- | :--- | :--- |
-| `from_string` | `static auto from_string(std::string_view text) -> Result<BigDecimal>` | Parse an exact decimal literal: optional sign, digits, optional `.`, optional `e`/`E` signed exponent. Scale is `(fraction digits) − (exponent)`, so `"1.50"` → `(150, 2)` and `"1.5e3"` → `(15, −2)`. Malformed input → `syntax_error`; a scale that will not fit `int32` → `overflow`. |
+| `from_string` | `static auto from_string(std::string_view text) -> Result<BigDecimal>` | Parse an exact decimal literal: optional sign, digits, optional `.`, optional `e`/`E` signed exponent. Scale is `(fraction digits) − (exponent)`, so `"1.50"` → `(150, 2)` and `"1.5e3"` → `(15, −2)`. Malformed input → `syntax_error`; a scale beyond `10^6` in magnitude → `overflow`. |
 | `from_double` | `static auto from_double(double d, std::int32_t scale, Rounding mode) -> Result<BigDecimal>` | Take the double's **exact** dyadic value, then round it to `scale` under `mode`. Deliberately has **no scale-free overload**, so Java's `new BigDecimal(0.1)` binary-artifact trap is unrepresentable. `NaN`/`inf` → `domain_error`. |
 | `from_bigrational` | `static auto from_bigrational(const BigRational& r, std::int32_t scale, Rounding mode) -> BigDecimal` | Quantize an exact rational onto `scale` under `mode` (total but for scale overflow) — the reverse of `to_bigrational()`. |
 | `from_bigrational_exact` | `static auto from_bigrational_exact(const BigRational& r) -> Result<BigDecimal>` | Exact rational → decimal **without rounding**: succeeds iff the reduced denominator is `2^a · 5^b` (the quotient terminates in base 10); otherwise `inexact`. |
@@ -119,8 +126,8 @@ default-constructed value is the canonical zero, `0` at scale `0`.
 | :--- | :--- | :--- |
 | `add` | `auto add(const BigDecimal& o) const -> BigDecimal` | Align to `max(scale, o.scale)` by a power-of-ten shift, then add. **Infallible.** |
 | `subtract` | `auto subtract(const BigDecimal& o) const -> BigDecimal` | `this − o` (via `add(o.negate())`). **Infallible.** |
-| `multiply` | `auto multiply(const BigDecimal& o) const -> Result<BigDecimal>` | `unscaled · o.unscaled` at `scale + o.scale`. Exact; fails `overflow` only if the summed scale exceeds `int32`. |
-| `pow` | `auto pow(std::int64_t exp) const -> Result<BigDecimal>` | Non-negative integer power, exact. `exp < 0` → `domain_error` (an exact reciprocal power belongs in `BigRational`). Scale overflow → `overflow`. |
+| `multiply` | `auto multiply(const BigDecimal& o) const -> Result<BigDecimal>` | `unscaled · o.unscaled` at `scale + o.scale`. Exact; `overflow` if the summed scale exceeds `10^6` in magnitude. |
+| `pow` | `auto pow(std::int64_t exp) const -> Result<BigDecimal>` | Non-negative integer power, exact. `exp < 0` → `domain_error` (an exact reciprocal power belongs in `BigRational`). `overflow` if the result scale exceeds `10^6` in magnitude, or for a base other than `-1, 0, 1` with `exp > 2^24`. |
 
 ### Division and rounding
 

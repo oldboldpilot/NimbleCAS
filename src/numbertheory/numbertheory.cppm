@@ -105,7 +105,7 @@ struct RsaKey {
 
 // Generate a demonstration RSA key of roughly `bits` modulus size from two random primes
 // (each about bits/2 bits) drawn deterministically from `seed`. Returns domain_error if
-// bits is too small to admit two distinct multi-bit primes (bits < 16). NOT secure key
+// bits is too small to admit two distinct multi-bit primes (bits < 16), overflow above 2^16. NOT secure key
 // generation — no strong-prime tests, no padding, no side-channel hardening.
 [[nodiscard]] auto rsa_generate(std::uint64_t bits, std::uint64_t seed) -> Result<RsaKey>;
 
@@ -464,6 +464,9 @@ namespace {
 auto rsa_generate(std::uint64_t bits, std::uint64_t seed) -> Result<RsaKey> {
     if (bits < 16) {
         return make_error<RsaKey>(MathError::domain_error);  // too small for two distinct primes
+    }
+    if (bits > (std::uint64_t{1} << 16U)) {
+        return make_error<RsaKey>(MathError::overflow);  // no search this size would finish
     }
     const Rng rng = Rng::seeded(seed);
     const std::uint64_t pbits = bits / 2;

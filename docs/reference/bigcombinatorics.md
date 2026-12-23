@@ -4,17 +4,13 @@
 
 Source: `src/bigcombinatorics/bigcombinatorics.cppm`
 
-The **unbounded, overflow-free** counterpart of
-[`nimblecas.combinatorics`](combinatorics.md). Every count is carried in a
-`BigInt` (see `nimblecas.bigint`), which allocates as many limbs as the exact
-answer needs, so **none of these routines can overflow**. Where the `int64`
-module reports `MathError::overflow` the instant an exact answer would leave the
-representable range — `factorial` past `20!`, `fibonacci` past `F(92)`,
-`catalan` from `n = 36` — the functions here simply keep counting. The trade-off
-is honest and deliberate: the `int64` module is faster (native machine words),
-this one is unbounded (arbitrary precision). A negative argument or an
-out-of-range `k` is still a `MathError::domain_error`, matching the `int64`
-module function-for-function; there is simply **no overflow error to return**.
+The `BigInt` counterpart of [`nimblecas.combinatorics`](combinatorics.md): where the `int64`
+module reports `MathError::overflow` (`factorial` past `20!`, `fibonacci` past `F(92)`,
+`catalan` from `n = 36`), the functions here keep counting. A negative argument or an
+out-of-range `k` is a `MathError::domain_error`, as there.
+
+A result that could not be computed in any reasonable memory is a `MathError::overflow`; see
+the limits under the error model.
 
 Scope is confined to the **integer-valued** sequences. Rational-valued
 sequences such as the Bernoulli numbers are deliberately absent — they need a
@@ -49,7 +45,7 @@ Every function is a free function in `namespace nimblecas` returning
 | Function | Signature | Meaning & domain |
 | :--- | :--- | :--- |
 | `factorial` | `[[nodiscard]] auto factorial(std::int64_t n) -> Result<BigInt>` | `n!` as the iterative product `1·2·…·n` (`0! = 1`). `domain_error` for `n < 0`. No overflow ceiling: `25!` and `50!` are exact here, whereas `21!` already overflows `int64`. |
-| `catalan` | `[[nodiscard]] auto catalan(std::int64_t n) -> Result<BigInt>` | The `n`-th Catalan number `C_n = C(2n, n)/(n+1)`, exact. `domain_error` for `n < 0` **or** when `2n`/`n+1` would overflow the `int64` argument. Keeps counting where the `int64` `catalan` overflows at `n = 36`. |
+| `catalan` | `[[nodiscard]] auto catalan(std::int64_t n) -> Result<BigInt>` | The `n`-th Catalan number `C_n = C(2n, n)/(n+1)`, exact. `domain_error` for `n < 0`. Keeps counting where the `int64` `catalan` overflows at `n = 36`. |
 | `double_factorial` | `[[nodiscard]] auto double_factorial(std::int64_t n) -> Result<BigInt>` | `n!! = n(n-2)(n-4)…` down to `1` (odd) or `2` (even), with the empty-product convention `(-1)!! = 0!! = 1`. Requires `n >= -1`, else `domain_error`. |
 | `fibonacci` | `[[nodiscard]] auto fibonacci(std::int64_t n) -> Result<BigInt>` | The `n`-th Fibonacci number (`F_0 = 0`, `F_1 = 1`) via the **fast-doubling** identities `F(2k) = F(k)(2F(k+1) - F(k))` and `F(2k+1) = F(k+1)² + F(k)²` — `O(log n)` `BigInt` multiplies, not `O(n)` additions. `domain_error` for `n < 0`. `F(93)` and beyond (which overflow `int64`) are exact here. |
 | `lucas` | `[[nodiscard]] auto lucas(std::int64_t n) -> Result<BigInt>` | The `n`-th Lucas number (`L_0 = 2`, `L_1 = 1`, `L_n = L_{n-1} + L_{n-2}`), iterative. `domain_error` for `n < 0`. Unbounded. |
@@ -75,10 +71,8 @@ Every function is a free function in `namespace nimblecas` returning
 | :--- | :--- | :--- |
 | `multinomial` | `[[nodiscard]] auto multinomial(std::span<const std::int64_t> ks) -> Result<BigInt>` | The multinomial coefficient `(Σ k_i)! / ∏(k_i!)` — the number of distinct orderings of a multiset with the given multiplicities. All `k_i` must be `>= 0`, else `domain_error`. An **empty span yields `1`** (the empty product). Each factorial division is exact. |
 
-`multinomial` sums the multiplicities into an `int64` accumulator: if that sum
-`Σ k_i` would itself overflow `int64`, the call returns `domain_error` (the sum
-must be representable to name `(Σ k_i)!`). The individual `BigInt` factorials it
-then forms are, as everywhere in this module, unbounded.
+`multinomial` sums the multiplicities into an `int64` accumulator; a sum past `int64` or past
+the step limit is an `overflow`.
 
 ## Error model
 
@@ -89,8 +83,10 @@ then forms are, as everywhere in this module, unbounded.
 | `k < 0` (either index) on `stirling_second` / `stirling_first_unsigned` / `eulerian_number` | `MathError::domain_error` |
 | `double_factorial` with `n < -1` | `MathError::domain_error` |
 | `multinomial` with any `k_i < 0` | `MathError::domain_error` |
-| `catalan` argument overflow (`2n`/`n+1` leaves `int64`) | `MathError::domain_error` |
-| `multinomial` when `Σ k_i` overflows `int64` | `MathError::domain_error` |
+| `factorial`, `catalan`, `double_factorial`, `lucas`, `subfactorial`, `partition_count` with `n > 2^20` | `MathError::overflow` |
+| `binomial` with `min(k, n-k) > 2^20`; `falling_factorial` / `rising_factorial` with `k > 2^20` and no zero factor; `multinomial` with `Σ k_i > 2^20` | `MathError::overflow` |
+| `fibonacci` with `n > 2^26` | `MathError::overflow` |
+| `bell`, even-index `euler_number`, both Stirling kinds and `eulerian_number` with `n > 2^13`, outside their trivial entries (`k = 0`, `k >= n`) | `MathError::overflow` |
 | Exactness invariant violated (a would-be inexact interleaved division) | `MathError::undefined_value` — cannot arise in a correct build |
 
 Note the differences from the `int64` module: `binomial` returns `0` (not an
