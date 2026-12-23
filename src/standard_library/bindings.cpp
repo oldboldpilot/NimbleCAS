@@ -92,6 +92,7 @@ auto bind_matstruct(Library& library) -> void;
 auto bind_maxsat(Library& library) -> void;
 auto bind_mcmc(Library& library) -> void;
 auto bind_mechanics(Library& library) -> void;
+auto bind_metaheuristics(Library& library) -> void;
 auto bind_mmstrat(Library& library) -> void;
 auto bind_montecarlo(Library& library) -> void;
 auto bind_nonparametric(Library& library) -> void;
@@ -258,6 +259,7 @@ auto bind_all(Library& library) -> void {
     bind_maxsat(library);
     bind_mcmc(library);
     bind_mechanics(library);
+    bind_metaheuristics(library);
     bind_mmstrat(library);
     bind_montecarlo(library);
     bind_nonparametric(library);

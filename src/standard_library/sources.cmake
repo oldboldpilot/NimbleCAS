@@ -85,6 +85,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_maxsat.cpp
   src/standard_library/bind_mcmc.cpp
   src/standard_library/bind_mechanics.cpp
+  src/standard_library/bind_metaheuristics.cpp
   src/standard_library/bind_mmstrat.cpp
   src/standard_library/bind_montecarlo.cpp
   src/standard_library/bind_nonparametric.cpp
@@ -257,6 +258,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_maxsat
   nimblecas_mcmc
   nimblecas_mechanics
+  nimblecas_metaheuristics
   nimblecas_mmstrat
   nimblecas_montecarlo
   nimblecas_nonparametric
