@@ -59,6 +59,20 @@ auto main() -> int {
                   // A residue field of degree 3 is beyond the real rendering here: not_implemented.
                   t.expect(risch_integrate(p("1/(x^3 - 2)"), "x") == std::unexpected(MathError::not_implemented), "degree-3 residue refused");
               })
+        .test("algebraic_square_root_of_a_quadratic",
+              [](TestContext& t) {
+                  // int 1/sqrt(x^2 + 1) dx = asinh(x), rendered as the real logarithm.
+                  t.expect(differentiates_back(risch_integrate(p("1/sqrt(x^2 + 1)"), "x"), "1/sqrt(x^2 + 1)"), "1/sqrt(x^2+1)");
+                  // int x/sqrt(x^2 + 1) dx = sqrt(x^2 + 1).
+                  const auto b = risch_integrate(p("x/sqrt(x^2 + 1)"), "x");
+                  t.expect(same_values(b, p("sqrt(x^2 + 1)")) && differentiates_back(b, "x/sqrt(x^2 + 1)"), "x/sqrt(x^2+1)");
+                  // int sqrt(x^2 + 1) dx (the +1/2 power), and a general numerator and radicand.
+                  t.expect(differentiates_back(risch_integrate(p("sqrt(x^2 + 1)"), "x"), "sqrt(x^2 + 1)"), "sqrt(x^2+1)");
+                  t.expect(differentiates_back(risch_integrate(p("x^2/sqrt(x^2 - 1)"), "x"), "x^2/sqrt(x^2 - 1)"), "x^2/sqrt(x^2-1)");
+                  t.expect(differentiates_back(risch_integrate(p("1/sqrt(x^2 + x + 1)"), "x"), "1/sqrt(x^2 + x + 1)"), "1/sqrt(x^2+x+1)");
+                  // int 1/sqrt(1 - x^2) dx = asin(x): the a < 0 case whose radical matches.
+                  t.expect(differentiates_back(risch_integrate(p("1/sqrt(1 - x^2)"), "x"), "1/sqrt(1 - x^2)"), "1/sqrt(1-x^2)");
+              })
         .test("exponential_elementary",
               [](TestContext& t) {
                   // int x e^x dx = (x - 1) e^x.

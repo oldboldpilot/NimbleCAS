@@ -165,6 +165,30 @@ auto law_rational_quadratic(const Codes& num_codes, std::int64_t a, std::int64_t
     return holds(differentiates_to(*got, f), "the derivative is not the integrand");
 }
 
+// int P(x) * (x^2 + c)^(half/2) dx with half = +-1 and c any small integer: the radicand has a > 0, so
+// the real logarithm form always applies -- a refusal is a defect, a wrong rendering fails to
+// differentiate back. This exercises the Euler square-root-of-a-quadratic path.
+auto law_algebraic(const Codes& num_codes, std::int64_t c, std::int64_t pick) -> fuzz::Verdict {
+    const Expr x = Expr::symbol("x");
+    const Expr q = Expr::sum({Expr::power(x, Expr::integer(2)), Expr::integer(c)});  // x^2 + c, leading a = 1 > 0
+    std::vector<Expr> terms;
+    std::size_t i = 0;
+    for (const std::int64_t v : num_codes | std::views::take(3)) {
+        if (v % 5 - 2 != 0) {
+            terms.push_back(Expr::product({Expr::integer(v % 5 - 2), Expr::power(x, Expr::integer(static_cast<std::int64_t>(i)))}));
+        }
+        ++i;
+    }
+    const Expr num = terms.empty() ? Expr::integer(1) : Expr::sum(std::move(terms));
+    const std::int64_t half = pick % 2 == 0 ? 1 : -1;  // sqrt(q) or 1/sqrt(q)
+    const Expr f = Expr::product({num, Expr::power(Expr::apply("sqrt", {q}), Expr::integer(half))});
+    const auto got = risch_integrate(f, "x");
+    if (!got) {
+        return "a P(x) * (x^2 + c)^(+-1/2) integrand was refused";
+    }
+    return holds(differentiates_to(*got, f), "the derivative is not the integrand");
+}
+
 // A named special-function integrand, so those branches are exercised.
 auto law_special(std::int64_t a, std::int64_t which) -> fuzz::Verdict {
     const std::int64_t slope = 1 + (a % 4 + 4) % 4;
@@ -201,6 +225,7 @@ auto main() -> int {
         .function("special_functions", law_special, small, small)
         .function("rational", law_rational, codes(), codes())
         .function("numerator", law_rational_quadratic, codes(), small, small, small)
+        .function("algebraic", law_algebraic, codes(), small, small)
         .function("solve_rde", law_rde, codes(), codes())
         .run();
 }
