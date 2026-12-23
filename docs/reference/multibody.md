@@ -71,7 +71,7 @@ the two below. The interface lists no error conditions for `angular_momentum`.
 
 | Function | Error | When |
 |---|---|---|
-| `simulate_mechanism` | `domain_error` | There are no bodies or more than 200, or a body has no mass or its inertia is not symmetric positive definite. |
+| `simulate_mechanism` | `domain_error` | There are no bodies or more than 200, the gravity is not finite, or a body has no mass or its inertia is not symmetric positive definite. |
 | `simulate_mechanism` | `domain_error` | An orientation is not of unit length. |
 | `simulate_mechanism` | `domain_error` | A joint is between a body and itself, or has a body index out of range. |
 | `simulate_mechanism` | `domain_error` | The axes do not fit the joint type (see the joint conventions above). |
@@ -83,19 +83,20 @@ are apart at the start. The others are stated by the interface only.
 
 ## Example
 
-From the torque-free symmetric top test. The test's `run` helper calls
-`simulate_mechanism(m, end, {.samples = samples})` and returns the `Motion`, or an empty one on
-failure. `diagonal(2, 2, 3)` is the test helper that returns `{{{2, 0, 0}, {0, 2, 0}, {0, 0, 3}}}`.
+From the torque-free symmetric top test in `tests/multibody_tests.cpp` (the test named `torque-free symmetric top`). The test's `run` helper calls `simulate_mechanism(m, end, {.samples = samples})` and
+returns the `Motion`, or an empty one on failure. `diagonal(2, 2, 3)` is the test helper that returns
+`{{{2, 0, 0}, {0, 2, 0}, {0, 0, 3}}}`. The test checks the body-frame angular velocity at t = 4 against
+`(0.4 cos 10, 0.4 sin 10, 5)`.
 
 ```cpp
-using namespace nimblecas;
-using namespace nimblecas::sim;
-const Mechanism m{.bodies = {{.name = "top", .inertia = diagonal(2, 2, 3),
-                              .angular_velocity = {0.4, 0, 5}}},
-                  .joints = {}, .loads = {}, .gravity = {0, 0, 0}};
-const auto r = run(t, m, 4, 9);
-const auto& last = r.states.back().front();  // at t = 4
+                  const Mechanism m{.bodies = {{.name = "top", .inertia = diagonal(2, 2, 3),
+                                                .angular_velocity = {0.4, 0, 5}}},
+                                    .joints = {}, .loads = {}, .gravity = {0, 0, 0}};
+                  const auto r = run(t, m, 4, 9);
+                  const auto& last = r.states.back().front();
 ```
+
+The last state is the body state at t = 4.
 
 ## Known answers
 

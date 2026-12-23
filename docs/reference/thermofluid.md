@@ -219,43 +219,37 @@ All refusals in this module are `domain_error`. The module reports no other erro
 
 ## Example
 
-The example is the rigid adiabatic tank test. The test helpers are `part`, which unwraps a
-`Result<Component>`, and `pipe_to`, which connects all pins of a gas connection. `run` calls
-`simulate(model, end, {.samples = 11})` and returns the trajectory.
+The example is the test `charging a rigid adiabatic tank` in `tests/thermofluid_tests.cpp`. The helpers
+`part`, `pipe_to` and `air` are defined in that file (lines 19 to 61), and `run` calls
+`simulate(model, end, {.samples = 11})`. The test lines are:
 
 ```cpp
-template <class T>
-auto part(TestContext& t, Result<T> made) -> T {
-    t.expect(made.has_value(), "component");
-    return made ? std::move(*made) : T{};
-}
-
-auto pipe_to(Model& m, const std::string& one, const std::string& two) -> void {
-    m.connections.emplace_back(one, two);
-    m.connections.emplace_back(one + "_h", two + "_h");
-}
-
-auto air() -> std::vector<GasSpecies> {
-    return {gas_species("air").value_or(GasSpecies{})};
-}
-
-// Inside the test body:
-const auto gas = air();
-const std::array<double, 1> y{1};
-const double p1 = 1e5;
-const double t1 = 300;
-const double p2 = 5e5;
-const double ts = 320;
-Model m;
-m.components = {
-    part(t, thermal_gas_reservoir("supply", gas, p2, ts, y)),
-    part(t, thermal_gas_restriction("valve", gas, 2e-6)),
-    part(t, thermal_gas_volume("tank", gas, 0.1, p1, t1, y))};
-pipe_to(m, "supply.port", "valve.a");
-pipe_to(m, "valve.b", "tank.port");
-m.open = {"tank.wall"};
-const auto r = run(t, m, 40);
+                  // First law: T2 = g Ts / (1 + (p1 / p2) (g Ts / T1 - 1)).
+                  const auto gas = air();
+                  const std::array<double, 1> y{1};
+                  const double p1 = 1e5;
+                  const double t1 = 300;
+                  const double p2 = 5e5;
+                  const double ts = 320;
+                  Model m;
+                  m.components = {
+                      part(t, thermal_gas_reservoir("supply", gas, p2, ts, y)),
+                      part(t, thermal_gas_restriction("valve", gas, 2e-6)),
+                      part(t, thermal_gas_volume("tank", gas, 0.1, p1, t1, y))};
+                  pipe_to(m, "supply.port", "valve.a");
+                  pipe_to(m, "valve.b", "tank.port");
+                  m.open = {"tank.wall"};
+                  const auto r = run(t, m, 40);
+                  const double g = heat_capacity_ratio(gas.front()).value_or(0);
+                  const double want = g * ts / (1 + p1 / p2 * (g * ts / t1 - 1));
+                  t.expect(close(r.last("tank.port_x"), p2, 1e-3),
+                           std::format("p {}", r.last("tank.port_x")));
+                  t.expect(close(r.last("tank.temperature"), want, 1e-3),
+                           std::format("{} {}", r.last("tank.temperature"), want));
 ```
+
+The test checks that the final tank pressure is 5 bar, and that the final temperature matches the
+first-law value, each within a relative 1e-3.
 
 ## Known answers
 
