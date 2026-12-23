@@ -5130,7 +5130,7 @@ target_link_libraries(nimblecas_lame_functions
 add_executable(lame_functions_tests tests/lame_functions_tests.cpp)
 target_link_libraries(lame_functions_tests PRIVATE nimblecas_lame_functions nimblecas_testing std_module)
 add_test(NAME lame_functions_tests COMMAND lame_functions_tests)
-nimblecas_add_fuzz(lame_functions nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_special)
+nimblecas_add_fuzz(lame_functions nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_special nimblecas_elliptic_functions)
 
 # ---- nimblecas.heun_functions : Heun functions (DLMF 31) ----
 add_library(nimblecas_heun_functions ${NIMBLECAS_MODULE_LINK_TYPE})
