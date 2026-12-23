@@ -40,7 +40,7 @@ import nimblecas.algebraic_geometry;
 | :--- | :--- |
 | `PlanePoint` | A point (`x`, `y`) with rational coordinates. |
 | `ProjectivePoint` | A point (`x` : `y` : `z`), scaled so that the last nonzero coordinate is 1. |
-| `SingularPoints` | `ideal` (the equation with its partial derivatives, as given to the solver), `finite` (false when a component repeats, so there are infinitely many singular points), `distinct` (the number of distinct singular points over the algebraic closure, when finite) and `rational` (every rational one, when finite). Returned by `singular_points` and `projective_singular_points`. |
+| `SingularPoints<Point>` | Over the point type `Point` (`PlanePoint` or `ProjectivePoint`). `ideal` (the equation with its partial derivatives, as given to the solver), `finite` (false when a component repeats, so there are infinitely many singular points), `distinct` (the number of distinct singular points over the algebraic closure, when finite) and `rational` (every rational one, when finite). Returned by `singular_points` and `projective_singular_points`. |
 | `LocalCurveData` | `multiplicity` (0 when the point is not on the curve) and `tangent_cone` (the lowest nonzero homogeneous part of f at the point, in x and y; its zeros are the tangent lines). |
 | `Intersection` | A rational `point` (a `ProjectivePoint`) and its `multiplicity`. |
 | `FpPoint` | A point of a curve over F_p: `infinity` (true for the point at infinity), and otherwise `x` and `y`. `FpPoint::at(x, y)` builds an affine point. |

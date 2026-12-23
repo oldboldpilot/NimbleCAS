@@ -24,6 +24,21 @@ import nimblecas.orbit_perturbations;   // namespace nimblecas::astro
 | `decay_rates`, `orbital_lifetime` | orbit-averaged drag and time to re-entry |
 | `parse_tle`, `sgp4_initialize`, `sgp4` | two-line elements and SGP4/SDP4 |
 
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `GravityField` | `mu`, `radius`, and the fully normalized coefficients `c[n][m]` and `s[n][m]` for 0 <= m <= n. Degree-0 terms are ignored; `mu` is the central term. Built by `zonal_field` or taken from a geodetic model. |
+| `Atmosphere` | `reference_density`, `reference_altitude`, `scale_height`, `body_radius` (altitude is |r| minus this) and `rotation_rate` (about z; the air turns with the body). |
+| `Radiation` | `pressure`, `unit_distance`, `body_radius` and `sun_radius`, for `solar_pressure`. |
+| `Integration` | `tolerance` (the relative local error of a step, from 1e-14 to 1e-2; default 1e-12) and `max_steps` (default 100000). |
+| `KeplerElements` | `a`, `e`, `i`, `raan`, `argp` and `mean_anomaly`. |
+| `DecayRates` | `a` and `e`: the orbit-averaged rates of the semi-major axis and eccentricity from drag. |
+| `Tle` | The fields of a two-line element set: `number`, `epoch_year`, `epoch_day` (1.0 is 1 January, 0 h UTC), `ndot` and `nddot` (as printed, rev/day^2 and rev/day^3), `bstar` (1 / Earth radii), the angles in radians (`inclination`, `raan`, `eccentricity`, `argp`, `mean_anomaly`), and `mean_motion` (radians per minute, the Kozai mean motion). |
+| `Sgp4Gravity` | `wgs72_old`, `wgs72` or `wgs84`: the gravity constants used by SGP4. |
+| `Sgp4Mode` | `improved`, or `afspc` to reproduce the operational code where it differs. |
+| `Sgp4` | An initialized satellite: a shared record and `deep_space` (true for a deep-space orbit). Made by `sgp4_initialize`. |
+
 ## Limits
 
 - `gauss_variation` uses equinoctial elements, singular at an inclination of pi.
