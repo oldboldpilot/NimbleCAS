@@ -2464,6 +2464,21 @@ iron_condor	auto iron_condor(double k1, double p1, double k2, double p2, double 
 box_spread	auto box_spread(double lo_strike, double lo_call_prem, double lo_put_prem, double hi_strike, double hi_call_prem, double hi_put_prem, double lots = 1.0) -> OptionStrategy	Box spread: bull call spread + bear put spread on the same strikes (a synthetic fixed payoff = strike width; arbitrage/financing structure).
 risk_reversal	auto risk_reversal(double put_strike, double put_premium, double call_strike, double call_premium, double lots = 1.0) -> OptionStrategy	Risk reversal: long call + short put (synthetic long; often near-zero cost).
 ratio_call_spread	auto ratio_call_spread(double lo_strike, double lo_premium, double hi_strike, double hi_premium, double ratio = 2.0, double lots = 1.0) -> OptionStrategy	Ratio call spread: long 1 lo call, short `ratio` hi calls (per lot).)text",
+R"text(orbit_determination	docs/reference/orbit_determination.md	Gibbs, Herrick-Gibbs, Gauss, Laplace and double-r orbit determination, batch least squares with covariance, and extended and unscented filtering of an orbit.
+gibbs	auto gibbs(const Vec3& r1, const Vec3& r2, const Vec3& r3, double mu, double tolerance) -> Result<Vec3>	Gibbs: exact for any spacing, refused below 1 degree where it loses its digits.
+herrick_gibbs	auto herrick_gibbs(const Vec3& r1, const Vec3& r2, const Vec3& r3, double t1, double t2, double t3, double mu, double tolerance) -> Result<Vec3>	Herrick-Gibbs: a Taylor series in the times, refused above 5 degrees and below 1e-6 radian.
+Sighting	struct Sighting	
+line_of_sight_direction	auto line_of_sight_direction(double right_ascension, double declination) -> Result<Vec3>	right ascension and declination to a direction.
+gauss_angles	auto gauss_angles(const std::array<Sighting, 3>& sightings, double mu) -> Result<std::vector<State>>	Gauss: the roots of the eighth-degree polynomial in the middle radius.
+laplace_angles	auto laplace_angles(const std::array<Sighting, 3>& sightings, double mu) -> Result<std::vector<State>>	Laplace: derivatives of the direction from the three observations, so the arc must be short.
+double_r	auto double_r(const std::array<Sighting, 3>& sightings, double range1, double range3, double mu, bool retrograde) -> Result<State>	Double r: Newton on the distances at the first and last times, joined by Lambert's problem (less than one revolution), from the guesses given.
+Observation	struct Observation	
+predicted_observation	auto predicted_observation(const State& state, const Observation& observation) -> Result<std::array<double, 2>>	What an observation of `state` would read (value, value2); value2 is 0 except for directions.
+Fit	struct Fit	
+batch_least_squares	auto batch_least_squares(std::span<const Observation> observations, const State& initial, double epoch, double mu, int max_iterations) -> Result<Fit>	Gauss-Newton with step halving from `initial` at `epoch`, at most `max_iterations`.
+orbit_estimate	auto orbit_estimate(const State& state, const Matrix6& covariance) -> Result<kalman::KalmanState>	
+orbit_predict	auto orbit_predict(const kalman::KalmanState& estimate, double dt, double mu, const Matrix6& q, Filter filter) -> Result<kalman::KalmanState>	
+orbit_update	auto orbit_update(const kalman::KalmanState& estimate, const Observation& observation, Filter filter) -> Result<kalman::KalmanUpdateResult>	)text",
 R"text(orbit_perturbations	docs/reference/orbit_perturbations.md	Spherical-harmonic gravity, third bodies, drag, radiation pressure and relativity; Cowell, Encke and Gauss propagation, Lagrange's equations, mean elements, orbital lifetime and SGP4 checked against its published verification set.
 GravityField	struct GravityField	Fully normalized coefficients, c[n][m] and s[n][m] for 0 <= m <= n, as geodetic models publish them. Terms of degree 0 are ignored: mu is the central term. Degree at most 360.
 zonal_field	auto zonal_field(double mu, double radius, std::span<const double> j) -> Result<GravityField>	The field of the unnormalized zonal coefficients J2, J3, ... in that order.
