@@ -14,26 +14,18 @@ import nimblecas.matrix;
 import nimblecas.bigmatrix;
 import nimblecas.library;
 import nimblecas.expr_operators;
-import nimblecas.matrix_functions;
 
 namespace nimblecas {
 template <>
-struct Conversion<nimblecas::ExpKind> {
-    static constexpr std::string_view name = "one of plain, cosine, sine, as text";
-    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::ExpKind>>({{"plain", nimblecas::ExpKind::plain}, {"cosine", nimblecas::ExpKind::cosine}, {"sine", nimblecas::ExpKind::sine}});
-    static inline auto from(const Value& v) -> std::optional<nimblecas::ExpKind> { return enumerator_from(v, table); }
-    static inline auto to(nimblecas::ExpKind x) -> Value { return enumerator_to(x, table); }
-};
-template <>
-struct Conversion<nimblecas::ExponentialTerm> {
-    static inline auto to(const nimblecas::ExponentialTerm& x) -> Value { return Value{Record{Field{"alpha", Conversion<std::remove_cvref_t<decltype(x.alpha)>>::to(x.alpha)}, Field{"beta", Conversion<std::remove_cvref_t<decltype(x.beta)>>::to(x.beta)}, Field{"kind", Conversion<std::remove_cvref_t<decltype(x.kind)>>::to(x.kind)}, Field{"power", Conversion<std::remove_cvref_t<decltype(x.power)>>::to(x.power)}, Field{"coefficient", Conversion<std::remove_cvref_t<decltype(x.coefficient)>>::to(x.coefficient)}}}; }
+struct Conversion<nimblecas::PolynomialExponential> {
+    static inline auto to(const nimblecas::PolynomialExponential& x) -> Value { return Value{Record{Field{"coefficient", Conversion<std::remove_cvref_t<decltype(x.coefficient)>>::to(x.coefficient)}, Field{"power", Conversion<std::remove_cvref_t<decltype(x.power)>>::to(x.power)}, Field{"rate", Conversion<std::remove_cvref_t<decltype(x.rate)>>::to(x.rate)}}}; }
 };
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_expr_operators_0(nimblecas::Library& library) -> void {
     library.add("expr_operators", "exact_expr", [](const Rational& a0) { return exact_expr(a0); });
     library.add("expr_operators", "exact_expr", [](const BigRational& a0) { return exact_expr(a0); });
-    library.add("expr_operators", "exponential", [](const Expr& a0) { return exponential(a0); });
+    library.add("expr_operators", "exp_of", [](const Expr& a0) { return exp_of(a0); });
     library.add("expr_operators", "elementary_form", [](const Expr& a0) { return elementary_form(a0); });
     library.add("expr_operators", "vanishes", [](const Expr& a0) { return vanishes(a0); });
     library.add("expr_operators", "constant_in", [](const Expr& a0, const std::string_view& a1) { return constant_in(a0, a1); });

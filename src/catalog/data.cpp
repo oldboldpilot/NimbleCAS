@@ -2101,13 +2101,13 @@ sample_size_two_proportions	auto sample_size_two_proportions(double p1, double p
 R"text(expr_operators	docs/reference/expr_operators.md	Arithmetic operators for expressions and common questions about them.
 exact_expr	auto exact_expr(const Rational& q) -> Result<Expr>	The constant. overflow when it does not fit an expression, which holds 64-bit numbers.
 exact_expr	auto exact_expr(const BigRational& q) -> Result<Expr>	
-exponential	auto exponential(const Expr& e) -> Expr	exp(e).
+exp_of	auto exp_of(const Expr& e) -> Expr	exp(e).
 elementary_form	auto elementary_form(const Expr& e) -> Result<Expr>	An equal expression in which integer powers are taken into products and powers, a function and its inverse cancel, exp(a + c ln u) is u^c exp(a) and ln(u exp(a)) is a + ln u. Equal for real arguments where e is defined; the result may be defined at more points. Simplified.
 vanishes	auto vanishes(const Expr& e) -> bool	True when e is proved to be 0 wherever it is defined. False says nothing.
 constant_in	auto constant_in(const Expr& e, std::string_view name) -> std::optional<Expr>	The value of an expression that does not depend on `name`, written without it. Nothing when that is not proved.
 polynomial_terms	auto polynomial_terms(const Expr& e, std::span<const std::string> variables) -> Result<PolynomialTerms>	
-ExponentialTerm	struct ExponentialTerm	e as a sum of terms coefficient * x^power * exp(rate x), with coefficients and rates free of x, no two terms alike and none that is 0. domain_error when e is not written in this way; not_implemented above power 64 or 20000 terms.
-exponential_terms	auto exponential_terms(const Expr& e, std::string_view name) -> Result<std::vector<ExponentialTerm>>	)text",
+PolynomialExponential	struct PolynomialExponential	e as a sum of terms coefficient * x^power * exp(rate x), with coefficients and rates free of x, no two terms alike and none that is 0. domain_error when e is not written in this way; not_implemented above power 64 or 20000 terms.
+exponential_terms	auto exponential_terms(const Expr& e, std::string_view name) -> Result<std::vector<PolynomialExponential>>	)text",
 R"text(extrapolation	docs/reference/extrapolation.md	Sequence acceleration: Richardson, Romberg, Aitken Δ², Wynn ε — exact over `Q` for rational data, else numerical.
 RationalTableau	struct RationalTableau	Extrapolation tableaux (lower-triangular). table[i] has length i+1; column j is the j-th extrapolation level and `best` is the fully-extrapolated corner table[n-1][n-1].
 DoubleTableau	struct DoubleTableau	
