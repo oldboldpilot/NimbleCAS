@@ -831,15 +831,14 @@ auto splitting_field(std::span<const RationalPoly> irreducibles, std::int64_t ma
         }
     }
 
-    // Bounded outer loop: each adjunction at least doubles [L:Q] (deg g >= 2), so at most
-    // O(log2(max_degree)) extensions are ever needed. This cap is a defensive circuit
-    // breaker, not the honesty gate itself -- that gate is the max_degree check below.
-    const std::int64_t iteration_cap =
-        std::max<std::int64_t>(max_degree, 1) + static_cast<std::int64_t>(m) + 8;
+    // Each adjunction at least doubles [L:Q] (deg g >= 2) and the degree is an int64_t, so there
+    // are at most 63 of them whatever max_degree is. This cap is a defensive circuit breaker; the
+    // honesty gate is the max_degree check below.
+    constexpr int kMaxAdjunctions = 63;
 
     std::vector<std::vector<AlgebraicPoly>> per_factor(m);  // refreshed every pass
-    for (std::int64_t iter = 0;; ++iter) {
-        if (iter > iteration_cap) {
+    for (int adjunctions = 0;; ++adjunctions) {
+        if (adjunctions > kMaxAdjunctions) {
             return make_error<SplittingField>(MathError::not_implemented);
         }
         std::optional<AlgebraicPoly> pending_nonlinear;
