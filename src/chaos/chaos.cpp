@@ -117,8 +117,34 @@ auto usable(const Points& points, double low, double high, std::size_t count) ->
     return {};
 }
 
+// log(a / b), also where the quotient does not fit in a double. The quotient comes first because a
+// common power of two then cancels exactly.
+auto log_ratio(double a, double b) -> double {
+    const double quotient = a / b;
+    return std::isfinite(quotient) && quotient > 0.0 ? std::log(quotient) : std::log(a) - std::log(b);
+}
+
 auto radius(double low, double high, std::size_t k, std::size_t count) -> double {
-    return low * std::pow(high / low, static_cast<double>(k) / static_cast<double>(count - 1));
+    const double part = static_cast<double>(k) / static_cast<double>(count - 1);
+    const double quotient = high / low;
+    return std::isfinite(quotient) ? low * std::pow(quotient, part)
+                                   : std::clamp(std::exp(std::lerp(std::log(low), std::log(high), part)), low, high);
+}
+
+auto distance_between(const Vec& a, const Vec& b) -> double {
+    double squares = 0.0;
+    for (const auto& [x, y] : std::views::zip(a, b)) {
+        squares += (x - y) * (x - y);
+    }
+    if (squares > 1e-280 && std::isfinite(squares)) {
+        return std::sqrt(squares);
+    }
+    // The squares left the range of a double; the distance itself may not have.
+    double distance = 0.0;
+    for (const auto& [x, y] : std::views::zip(a, b)) {
+        distance = std::hypot(distance, x - y);
+    }
+    return distance;
 }
 
 auto median(Vec v) -> double {
@@ -313,21 +339,16 @@ auto correlation_dimension(const std::vector<std::vector<double>>& points, doubl
     return usable(points, low, high, count).and_then([&]() -> Result<DimensionEstimate> {
         // Count each pair at the smallest radius that holds it.
         Vec pairs(count, 0.0);
-        const double span = std::log(high / low);
+        const double span = log_ratio(high, low);
         for (std::size_t i = 0; i < points.size(); ++i) {
             for (std::size_t j = i + 1; j < points.size(); ++j) {
-                double squares = 0.0;
-                for (std::size_t c = 0; c < points[i].size(); ++c) {
-                    const double d = points[i][c] - points[j][c];
-                    squares += d * d;
-                }
-                const double distance = std::sqrt(squares);
+                const double distance = distance_between(points[i], points[j]);
                 if (distance >= high) {
                     continue;
                 }
                 const double place = distance < low
                                          ? 0.0
-                                         : std::floor(std::log(distance / low) / span * static_cast<double>(count - 1)) + 1.0;
+                                         : std::floor(log_ratio(distance, low) / span * static_cast<double>(count - 1)) + 1.0;
                 const auto bin = static_cast<std::size_t>(std::min(place, static_cast<double>(count) - 1.0));
                 pairs[bin] += 1.0;
             }
@@ -358,6 +379,9 @@ auto box_counting_dimension(const std::vector<std::vector<double>>& points, doub
                 Vec box = p;
                 for (double& v : box) {
                     v = std::floor(v / side);
+                }
+                if (!finite(box)) {
+                    return make_error<DimensionEstimate>(MathError::overflow);
                 }
                 boxes.insert(std::move(box));
             }
