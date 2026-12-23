@@ -189,6 +189,10 @@ inline constexpr int kGpuFftMaxLen = 2048;
 }
 
 namespace detail {
+[[nodiscard]] inline auto all_finite(std::span<const double> values) -> bool {
+    return std::ranges::all_of(values, [](double v) { return std::isfinite(v); });
+}
+
 // Whether every row lies inside `col_indices` and every column index is in [0, n): a kernel that
 // walks the rows then stays inside its arrays.
 [[nodiscard]] inline auto csr_in_bounds(std::span<const int> row_offsets,
@@ -431,6 +435,21 @@ struct BsOption {
     bool is_call{true};
 };
 
+// As the CPU pricers: an estimate that does not fit a double is an overflow, not a price.
+[[nodiscard]] inline auto to_results(std::span<const gpu_bridge::McEstimate> estimates,
+                                     std::uint64_t paths)
+    -> Result<std::vector<pricing::McResult>> {
+    std::vector<pricing::McResult> out;
+    out.reserve(estimates.size());
+    for (const auto& e : estimates) {
+        if (!std::isfinite(e.price) || !std::isfinite(e.std_error)) {
+            return make_error<std::vector<pricing::McResult>>(MathError::overflow);
+        }
+        out.push_back(pricing::McResult{e.price, e.std_error, paths});
+    }
+    return out;
+}
+
 namespace detail {
 // Validate the physical domain (matching pricing's black_scholes_greeks guards) and repack
 // the ergonomic BsOption span into the POD bridge array. A non-physical option ->
@@ -519,8 +538,8 @@ struct CgCsrResult {
     if (!cuda_available()) {
         return make_error<CgCsrResult>(MathError::gpu_error);
     }
-    if (!(tol >= 0.0) || b.empty() || row_offsets.size() != b.size() + 1 ||
-        col_indices.size() != values.size()) {
+    if (!(tol >= 0.0) || !std::isfinite(tol) || !detail::all_finite(b) || b.empty() ||
+        row_offsets.size() != b.size() + 1 || col_indices.size() != values.size()) {
         return make_error<CgCsrResult>(MathError::domain_error);
     }
     constexpr auto int_max = static_cast<std::size_t>(std::numeric_limits<int>::max());
@@ -566,7 +585,8 @@ using BicgstabCsrResult = CgCsrResult;
 [[nodiscard]] auto bicgstab_csr(std::span<const int> row_offsets, std::span<const int> col_indices,
                                 std::span<const double> values, std::span<const double> b,
                                 int max_iters = 1000, double tol = 1e-10) -> Result<CgCsrResult> {
-    if (max_iters < 0 || !(tol >= 0.0) || b.empty() || row_offsets.size() != b.size() + 1 ||
+    if (max_iters < 0 || !(tol >= 0.0) || !std::isfinite(tol) || !detail::all_finite(b) ||
+        b.empty() || row_offsets.size() != b.size() + 1 ||
         col_indices.size() != values.size()) {
         return make_error<CgCsrResult>(MathError::domain_error);
     }
@@ -632,7 +652,8 @@ using GmresCsrResult = CgCsrResult;
                              std::span<const double> values, std::span<const double> b,
                              int max_iters = 1000, double tol = 1e-10, int restart = 30)
     -> Result<CgCsrResult> {
-    if (max_iters < 0 || restart < 1 || !(tol >= 0.0) || b.empty() ||
+    if (max_iters < 0 || restart < 1 || !(tol >= 0.0) || !std::isfinite(tol) ||
+        !detail::all_finite(b) || b.empty() ||
         row_offsets.size() != b.size() + 1 || col_indices.size() != values.size()) {
         return make_error<CgCsrResult>(MathError::domain_error);
     }
@@ -703,7 +724,7 @@ struct CsrSystem {
     // Reject invalid parameters unconditionally (matching the scalar solvers), before the
     // empty-span shortcut. `!(tol >= 0.0)` also rejects NaN — a negative/NaN tol would make the
     // per-system stop threshold negative, defeating every convergence test.
-    if (max_iters < 0 || !(tol >= 0.0)) {
+    if (max_iters < 0 || !(tol >= 0.0) || !std::isfinite(tol)) {
         return make_error<std::vector<CgCsrResult>>(MathError::domain_error);
     }
     if (systems.empty()) {
@@ -719,7 +740,7 @@ struct CsrSystem {
     std::size_t total_nnz = 0;
 
     for (const auto& s : systems) {
-        if (s.b.empty() || s.row_offsets.size() != s.b.size() + 1 ||
+        if (!detail::all_finite(s.b) || s.b.empty() || s.row_offsets.size() != s.b.size() + 1 ||
             s.col_indices.size() != s.values.size()) {
             return make_error<std::vector<CgCsrResult>>(MathError::domain_error);
         }
@@ -881,10 +902,7 @@ inline constexpr std::uint64_t kGpuMcMaxPaths = 1'000'000'000;
     std::vector<gpu_bridge::McEstimate> est(opts.size());
     const int rc = gpu_bridge::mc_european_batch(*pod, paths, seed, est);
     if (rc != 0) { return make_error<std::vector<pricing::McResult>>(MathError::gpu_error); }
-    std::vector<pricing::McResult> out;
-    out.reserve(est.size());
-    for (const auto& e : est) { out.push_back(pricing::McResult{e.price, e.std_error, paths}); }
-    return out;
+    return detail::to_results(est, paths);
 }
 
 // Batch analytic Black-Scholes-Merton Greeks on the device — the batch mirror of
@@ -1181,10 +1199,7 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
     std::vector<gpu_bridge::McEstimate> est(opts.size());
     const int rc = gpu_bridge::mc_asian_batch(*pod, steps, paths, seed, est);
     if (rc != 0) { return make_error<std::vector<pricing::McResult>>(MathError::gpu_error); }
-    std::vector<pricing::McResult> out;
-    out.reserve(est.size());
-    for (const auto& e : est) { out.push_back(pricing::McResult{e.price, e.std_error, paths}); }
-    return out;
+    return detail::to_results(est, paths);
 }
 
 // Price a batch of single-barrier options by GPU Monte Carlo path simulation, returning one
@@ -1216,7 +1231,8 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
                                            bool knock_in, std::uint64_t paths, int steps,
                                            std::uint64_t seed)
     -> Result<std::vector<pricing::McResult>> {
-    if (paths == 0 || steps < 1 || steps > kGpuMcMaxSteps || barrier <= 0.0 ||
+    if (paths == 0 || steps < 1 || steps > kGpuMcMaxSteps || !std::isfinite(barrier) ||
+        barrier <= 0.0 ||
         paths > kGpuMcMaxPathSteps / static_cast<std::uint64_t>(steps)) {
         return make_error<std::vector<pricing::McResult>>(MathError::domain_error);
     }
@@ -1255,10 +1271,7 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
     std::vector<gpu_bridge::McEstimate> est(opts.size());
     const int rc = gpu_bridge::mc_barrier_batch(*pod, barrier, knock_in, steps, paths, seed, est);
     if (rc != 0) { return make_error<std::vector<pricing::McResult>>(MathError::gpu_error); }
-    std::vector<pricing::McResult> out;
-    out.reserve(est.size());
-    for (const auto& e : est) { out.push_back(pricing::McResult{e.price, e.std_error, paths}); }
-    return out;
+    return detail::to_results(est, paths);
 }
 
 // ---------------------------------------------------------------------------
@@ -1275,14 +1288,14 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
 // normal z is bit-identical in Acklam's central ~95% region, with <=1 ULP differences in the ~5%
 // tail (device libm log vs simd::log_one); forward grid S agrees to ~1e-6 relative. However, the
 // American PRICE matches the CPU oracle only to ~1e-3 relative because (a) the 3x3 normal-equations
-// regression on basis {1, s, s^2} is ill-conditioned and summation-order-sensitive, so regression
+// regression on basis {1, s/K, (s/K)^2} is ill-conditioned and summation-order-sensitive, so regression
 // coefficients differ beyond ULP level, and (b) exercise decisions (ex > cont) are exact threshold
 // checks, so paths near the boundary can flip decisions between GPU and CPU, altering whole-path
 // cashflows. The GPU calculation is itself 100% deterministic (pure function of inputs).
 // CPU fallback (no device): pricing::longstaff_schwartz_american(spec, paths, steps, seed) per option.
 //
 // Fails with MathError::domain_error when paths < 4, steps < 1, steps > kGpuMcMaxSteps,
-// paths > kMaxCells / (steps + 1) [kMaxCells = 500,000,000], or an option is non-physical
+// paths > kMaxCells / (steps + 1) [kMaxCells = 50,000,000], or an option is non-physical
 // (spot <= 0, volatility <= 0 [strict <=], time <= 0; strike <= 0 is rejected by shared batch POD);
 // MathError::overflow when opts.size() or ceil(paths/kGpuMcSegPaths) exceeds int bounds;
 // MathError::gpu_error when a device is present but a CUDA call fails.
@@ -1290,7 +1303,7 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
                                                      std::uint64_t paths, int steps,
                                                      std::uint64_t seed)
     -> Result<std::vector<pricing::McResult>> {
-    constexpr std::uint64_t kMaxCells = 500'000'000;
+    constexpr std::uint64_t kMaxCells = 50'000'000;  // the CPU pricer's limit
     if (paths < 4 || steps < 1 || steps > kGpuMcMaxSteps ||
         paths > kMaxCells / (static_cast<std::uint64_t>(steps) + 1)) {
         return make_error<std::vector<pricing::McResult>>(MathError::domain_error);
@@ -1329,10 +1342,7 @@ inline constexpr std::uint64_t kGpuMcMaxPathSteps = 1'000'000'000;
     std::vector<gpu_bridge::McEstimate> est(opts.size());
     const int rc = gpu_bridge::lsm_american_batch(*pod, steps, paths, seed, est);
     if (rc != 0) { return make_error<std::vector<pricing::McResult>>(MathError::gpu_error); }
-    std::vector<pricing::McResult> out;
-    out.reserve(est.size());
-    for (const auto& e : est) { out.push_back(pricing::McResult{e.price, e.std_error, paths}); }
-    return out;
+    return detail::to_results(est, paths);
 }
 
 // Frequency-response Bode sweep H(iω) over an angular frequency grid ω (rad/s).

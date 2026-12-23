@@ -11,7 +11,8 @@ using namespace nimblecas::gpu_dev;
 using Vector3 = cuda::std::array<double, 3>;
 using Matrix3 = cuda::std::array<Vector3, 3>;
 
-// The normal equations of the regression of the continuation value on {1, s, s^2}.
+// The normal equations of the regression of the continuation value on {1, m, m^2} with
+// m = s / strike, so that their conditioning does not depend on the unit of money.
 struct Moments {
     double m0, m1, m2, m3, m4;  // sums of the powers of s
     double b0, b1, b2;          // sums of y s^k
@@ -59,15 +60,16 @@ __global__ void lsm_moments_kernel(PathOption o, DeviceView<const double> prices
             const double s = prices[p];
             if (exercise_value(o.is_call, o.strike, s) > 0.0) {
                 const double y = cash[p];
-                const double s2 = s * s;
+                const double x = s / o.strike;
+                const double x2 = x * x;
                 m.m0 += 1.0;
-                m.m1 += s;
-                m.m2 += s2;
-                m.m3 += s2 * s;
-                m.m4 += s2 * s2;
+                m.m1 += x;
+                m.m2 += x2;
+                m.m3 += x2 * x;
+                m.m4 += x2 * x2;
                 m.b0 += y;
-                m.b1 += s * y;
-                m.b2 += s2 * y;
+                m.b1 += x * y;
+                m.b2 += x2 * y;
             }
         }
         partials[segment] = m;
@@ -81,7 +83,8 @@ __global__ void lsm_exercise_kernel(PathOption o, double beta0, double beta1, do
         const double s = prices[p];
         const double exercise = exercise_value(o.is_call, o.strike, s);
         if (exercise > 0.0) {
-            const double continuation = beta0 + beta1 * s + beta2 * (s * s);
+            const double x = s / o.strike;
+            const double continuation = beta0 + beta1 * x + beta2 * (x * x);
             if (exercise > continuation) {
                 cash[p] = exercise;
             }
@@ -140,7 +143,7 @@ auto lsm_american_batch(HostView<const BsOption> options, int steps, std::uint64
     if (options.empty()) {
         return 0;
     }
-    constexpr std::uint64_t max_cells = 500000000;
+    constexpr std::uint64_t max_cells = 50000000;
     if (paths < 4 || steps < 1 || steps > 100000 ||
         paths > max_cells / (static_cast<std::uint64_t>(steps) + 1) ||
         cuda::std::any_of(options.begin(), options.end(), [](const BsOption& o) {
