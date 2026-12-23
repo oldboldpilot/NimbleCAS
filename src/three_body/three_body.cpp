@@ -18,10 +18,6 @@ auto finite3(const Vec3& v) -> bool { return std::ranges::all_of(v, [](double x)
 auto finite_state(const State& s) -> bool { return finite3(s.r) && finite3(s.v); }
 auto valid_mu(double mu) -> bool { return mu > 0.0 && mu <= 0.5; }
 
-// Over some 1600 revolutions of the primaries no digit of a sensitive orbit survives, and dop853
-// was seen to run without end at 1e308.
-constexpr double kLongest = 1e4;
-
 using Values = std::span<const double>;
 
 struct Distances {
@@ -277,9 +273,6 @@ auto cr3bp_propagate(const State& state, double t, double mu) -> Result<State> {
     if (!valid_mu(mu) || !finite_state(state) || !finite(t)) {
         return make_error<State>(MathError::domain_error);
     }
-    if (std::abs(t) > kLongest) {
-        return make_error<State>(MathError::not_implemented);
-    }
     if (t == 0.0) {
         return state;
     }
@@ -289,9 +282,6 @@ auto cr3bp_propagate(const State& state, double t, double mu) -> Result<State> {
 auto cr3bp_transition(const State& state, double t, double mu) -> Result<Propagation> {
     if (!valid_mu(mu) || !finite_state(state) || !finite(t)) {
         return make_error<Propagation>(MathError::domain_error);
-    }
-    if (std::abs(t) > kLongest) {
-        return make_error<Propagation>(MathError::not_implemented);
     }
     const auto y0 = augmented(state);
     if (t == 0.0) {
@@ -834,9 +824,6 @@ auto hill_jacobi_constant(const State& state) -> Result<double> {
 auto hill_propagate(const State& state, double t) -> Result<State> {
     if (!finite_state(state) || !finite(t)) {
         return make_error<State>(MathError::domain_error);
-    }
-    if (std::abs(t) > kLongest) {
-        return make_error<State>(MathError::not_implemented);
     }
     if (t == 0.0) {
         return state;

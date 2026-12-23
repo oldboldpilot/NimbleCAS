@@ -48,7 +48,7 @@ linearly stable when both are real and at most 1 in magnitude.
 | `domain_error` | bad input, a point on a primary, coincident bodies, no unstable direction |
 | `not_converged` | a correction or an integration did not finish |
 | `overflow` | a result is not finite |
-| `not_implemented` | a propagation longer than 1e4 time units, a Lyapunov amplitude beyond half the distance to the nearer primary |
+| `not_implemented` | a Lyapunov amplitude beyond half the distance to the nearer primary |
 
 ## Example
 

@@ -9,7 +9,6 @@
 //   domain_error     bad input, a point on a primary, or an orbit without the property asked for
 //   not_converged    a correction or an integration did not finish
 //   overflow         a result is not finite
-//   not_implemented  a propagation longer than 1e4 time units
 
 export module nimblecas.three_body;
 

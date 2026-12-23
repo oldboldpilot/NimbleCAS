@@ -3,7 +3,8 @@
 //
 // HONESTY: State estimation is NUMERICAL (double precision). Dimension mismatches,
 // non-finite inputs, or singular/non-SPD innovation or state covariances return
-// MathError::domain_error cleanly on the Result<T> railway (Rule 32).
+// MathError::domain_error cleanly on the Result<T> railway (Rule 32). A step whose state,
+// covariance, innovation or log likelihood does not fit in a double gives MathError::overflow.
 
 export module nimblecas.kalman;
 
@@ -123,6 +124,22 @@ void symmetrize(std::vector<double>& M, std::size_t n) noexcept {
     }
 }
 
+// Finite input can still overflow in a product, so every result is checked on the way out.
+[[nodiscard]] auto finite_result(KalmanState s) -> Result<KalmanState> {
+    if (!all_finite(s.x) || !all_finite(s.P)) {
+        return make_error<KalmanState>(MathError::overflow);
+    }
+    return s;
+}
+
+[[nodiscard]] auto finite_result(KalmanUpdateResult u) -> Result<KalmanUpdateResult> {
+    if (!all_finite(u.state.x) || !all_finite(u.state.P) || !all_finite(u.innovation) || !all_finite(u.S) ||
+        !std::isfinite(u.log_likelihood)) {
+        return make_error<KalmanUpdateResult>(MathError::overflow);
+    }
+    return u;
+}
+
 // Lower-triangular Cholesky L such that L * L^T == A (symmetric positive definite).
 [[nodiscard]] auto cholesky(std::span<const double> A, std::size_t n) -> Result<std::vector<double>> {
     if (A.size() != n * n || !all_finite(A)) {
@@ -212,7 +229,7 @@ auto kalman_predict(
     for (std::size_t i = 0; i < n * n; ++i) P_next[i] += Q[i];
     symmetrize(P_next, n);
 
-    return KalmanState{std::move(x_next), std::move(P_next), n};
+    return finite_result(KalmanState{std::move(x_next), std::move(P_next), n});
 }
 
 auto kalman_update(
@@ -271,12 +288,12 @@ auto kalman_update(
     }
     const double ll = -0.5 * (static_cast<double>(m) * std::log(2.0 * std::numbers::pi) + log_det + quad);
 
-    return KalmanUpdateResult{
+    return finite_result(KalmanUpdateResult{
         .state = KalmanState{std::move(x_post), std::move(P_post), n},
         .innovation = std::move(innov),
         .S = std::move(S),
         .log_likelihood = ll,
-    };
+    });
 }
 
 auto ekf_predict(
@@ -298,7 +315,7 @@ auto ekf_predict(
     auto P_next = matmul(FP, n, n, FT, n);
     for (std::size_t i = 0; i < n * n; ++i) P_next[i] += Q[i];
     symmetrize(P_next, n);
-    return KalmanState{std::move(x_next), std::move(P_next), n};
+    return finite_result(KalmanState{std::move(x_next), std::move(P_next), n});
 }
 
 auto ekf_update(
@@ -357,12 +374,12 @@ auto ekf_update(
     }
     const double ll = -0.5 * (static_cast<double>(m) * std::log(2.0 * std::numbers::pi) + log_det + quad);
 
-    return KalmanUpdateResult{
+    return finite_result(KalmanUpdateResult{
         .state = KalmanState{std::move(x_post), std::move(P_post), n},
         .innovation = std::move(innov),
         .S = std::move(S),
         .log_likelihood = ll,
-    };
+    });
 }
 
 namespace {
@@ -446,7 +463,7 @@ auto ukf_predict(
         }
     }
     symmetrize(P_next, n);
-    return KalmanState{std::move(x_mean), std::move(P_next), n};
+    return finite_result(KalmanState{std::move(x_mean), std::move(P_next), n});
 }
 
 auto ukf_update(
@@ -520,12 +537,12 @@ auto ukf_update(
     }
     const double ll = -0.5 * (static_cast<double>(m) * std::log(2.0 * std::numbers::pi) + log_det + quad);
 
-    return KalmanUpdateResult{
+    return finite_result(KalmanUpdateResult{
         .state = KalmanState{std::move(x_post), std::move(P_post), n},
         .innovation = std::move(innov),
         .S = std::move(S),
         .log_likelihood = ll,
-    };
+    });
 }
 
 }  // namespace nimblecas::kalman

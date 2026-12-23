@@ -988,6 +988,39 @@ auto sensitivities(TestContext& t) -> void {
 
 // Cases found by the fuzz tests.
 auto regressions(TestContext& t) -> void {
+    // The restricted three-body problem asked for t = -DBL_MAX: the step budget ends it.
+    {
+        const double mu = 1.6596604069625974e-06;
+        const OdeRhs f = [mu](double, std::span<const double> y, std::span<double> d) -> Result<void> {
+            const double x1 = y[0] + mu;
+            const double x2 = y[0] - 1.0 + mu;
+            const double r1 = std::hypot(x1, y[1], y[2]);
+            const double r2 = std::hypot(x2, y[1], y[2]);
+            const double k1 = (1.0 - mu) / (r1 * r1 * r1);
+            const double k2 = mu / (r2 * r2 * r2);
+            d[0] = y[3];
+            d[1] = y[4];
+            d[2] = y[5];
+            d[3] = 2.0 * y[4] + y[0] - k1 * x1 - k2 * x2;
+            d[4] = -2.0 * y[3] + y[1] - (k1 + k2) * y[1];
+            d[5] = -(k1 + k2) * y[2];
+            return {};
+        };
+        const std::array<double, 6> y0{0.9678211377143062,  0.31394569295988917, -0.5040748904657936,
+                                       -0.5945098153052988, 0.804123715194619,   -0.5329731061478755};
+        const auto run = solve_ivp(f, 0.0, y0, -std::numeric_limits<double>::max(),
+                                   {.method = OdeMethod::dop853, .relative = 1e-13, .absolute = 1e-13,
+                                    .max_steps = 20'000});
+        t.expect(!run && run.error_or(MathError::domain_error) == MathError::not_converged, "out of steps");
+        // A constant crosses any span: the step grows by tenfold.
+        const OdeRhs still = [](double, std::span<const double>, std::span<double> d) -> Result<void> {
+            d[0] = 0.0;
+            return {};
+        };
+        const auto far = solve_ivp(still, 0.0, std::array{3.0}, 1e300);
+        t.expect(far && far->final_time() == 1e300 && far->final_state()[0] == 3.0, "constant to 1e300");
+    }
+
     // Newton corrections that are rounding noise were taken for divergence: radau5 refused a
     // constant solution, and bdf crawled.
     struct Case {
