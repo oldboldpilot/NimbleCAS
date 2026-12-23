@@ -22,7 +22,7 @@ Row i of the product with x is `below_i x_(i-1) + diagonal_i x_i + above_i x_(i+
 
 The products `above_i below_(i+1)` must not be negative for `tridiagonal_count_below` and `tridiagonal_eigenpair`. Such a matrix has only real eigenvalues. `tridiagonal_refined` accepts products of any sign.
 
-`tridiagonal_limit` doubles the size until the last components of the eigenvector are below 2^-420 of the largest. The size never exceeds `kMostRows`. A vector that does not decay gives no limit, and the function reports `not_implemented`.
+`tridiagonal_limit` doubles the size until the last two components of the eigenvector are below 2^-420 of the largest. An error from `find` is returned unchanged. The size never exceeds `kMostRows`. A vector that does not decay gives no limit, and the function reports `not_implemented`.
 
 ## Errors
 
@@ -33,7 +33,7 @@ The products `above_i below_(i+1)` must not be negative for `tridiagonal_count_b
 
 ## Example
 
-From the `infinite` test in `tests/wide_tridiagonal_tests.cpp`. The helper `constant(n, below, diagonal, above)` at the top of that file fills the three vectors with one value.
+Adapted from the `infinite` test in `tests/wide_tridiagonal_tests.cpp`. The test's helper `constant(n, below, diagonal, above)` fills the three vectors with one value. The block leaves out the test's other checks.
 
 ```cpp
 const auto make = [](std::size_t n) {
@@ -54,5 +54,5 @@ The `value(0)` result is a_0(1) = -0.45513860410741354823, and the test expects 
 
 ## Tests
 
-- `tests/wide_tridiagonal_tests.cpp`: matrices with known eigenvalues, Mathieu limits against mpmath at 50 digits, a vector that does not decay, eigenvalue counts, a matrix with uncoupled rows, and the refusals.
-- `tests/fuzz/wide_tridiagonal_fuzz.cpp`: on random matrices, the eigenpair residuals, the counts, the trace, the variational bounds, the refined residuals, and the independence from the starting size.
+- `tests/wide_tridiagonal_tests.cpp`: matrices with known eigenvalues and eigenvectors, including a matrix that is not symmetrizable; Mathieu limits, with reference values from mpmath at 50 digits; a vector that does not decay, which has no limit; eigenvalue counts, including a matrix with zero couplings that the test calls triangular; and the refusals.
+- `tests/fuzz/wide_tridiagonal_fuzz.cpp`: on random matrices, the eigenpair residuals, the counts, the trace, the variational bounds, the refined residuals, and the independence from the starting size. Each residual is compared with the size of the largest entry of the matrix.
