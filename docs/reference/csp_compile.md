@@ -263,6 +263,8 @@ The limits are the exported constants `kMaxReferenceSpace` and `kMaxReferenceSte
 
 ## Worked examples
 
+### Exhaustive scan settles unsatisfiability
+
 The check expects the 3-pigeon, 2-hole problem to have no solution, with all 8 assignments examined by the exhaustive scan.
 
 ```cpp
@@ -279,6 +281,91 @@ The check expects the 3-pigeon, 2-hole problem to have no solution, with all 8 a
                   t.expect(space.has_value() && *space == 8,
                            "2 x 2 x 2 = 8 assignments, all of them examined");
               })
+```
+
+### Local search with pairwise constraints (8-queens)
+
+To provide an effective gradient for local search, mutual row distinction is formulated as pairwise
+`not_equal` constraints rather than a monolithic `all_different`:
+
+```cpp
+import std;
+import nimblecas.core;
+import nimblecas.csp;
+import nimblecas.csp_compile;
+
+using namespace nimblecas;
+using namespace nimblecas::csp_compile;
+
+auto range_domain = [](std::int64_t k) {
+    std::vector<std::int64_t> d;
+    for (std::int64_t v = 0; v < k; ++v) d.push_back(v);
+    return d;
+};
+
+// Pairwise 8-queens
+WireCsp queens_8;
+for (std::size_t i = 0; i < 8; ++i) {
+    queens_8.domains.push_back(range_domain(8));
+}
+for (std::size_t i = 0; i < 8; ++i) {
+    for (std::size_t j = i + 1; j < 8; ++j) {
+        // Pairwise row difference gives local search a decreasing conflict gradient
+        queens_8.constraints.push_back(WireConstraint{
+            .kind = ConstraintKind::not_equal, .scope = {i, j}, .params = {}});
+        // Diagonal constraints
+        queens_8.constraints.push_back(WireConstraint{
+            .kind = ConstraintKind::abs_diff_ne,
+            .scope = {i, j},
+            .params = {static_cast<std::int64_t>(j - i)}});
+    }
+}
+
+EmitOptions cuda_opts;
+cuda_opts.target = Target::cuda;
+cuda_opts.strategy = Strategy::min_conflicts;
+cuda_opts.walkers = 128;
+cuda_opts.max_steps = 10000;
+cuda_opts.name_prefix = "queens8";
+
+auto cuda_code = emit(queens_8, cuda_opts);
+if (cuda_code) {
+    // Generates `__global__ void queens8_kernel(...)`
+}
+
+// Run the reference min-conflicts walk in-process
+auto sol = reference_min_conflicts(queens_8, /*walkers=*/8, /*max_steps=*/20000,
+                                   /*noise_per_1024=*/200, /*seed=*/0x1234ULL);
+if (sol && sol->has_value()) {
+    auto c = conflict_count(queens_8, std::span<const std::int64_t>(**sol));
+    // c.value() == 0, confirming the assignment satisfies all constraints
+}
+```
+
+### Emitting a Triton batch scorer
+
+```cpp
+import std;
+import nimblecas.core;
+import nimblecas.csp;
+import nimblecas.csp_compile;
+
+using namespace nimblecas;
+using namespace nimblecas::csp_compile;
+
+WireCsp csp;
+// ... populate csp ...
+
+EmitOptions opts;
+opts.target = Target::triton;
+opts.name_prefix = "benchmark";
+
+auto triton_src = emit(csp, opts);
+if (triton_src) {
+    // Emits Python source defining:
+    // def benchmark_conflict_kernel(assignments_ptr, conflicts_ptr, n_rows, BLOCK: tl.constexpr):
+    // Computes conflict counts for a 2D batch of candidate assignments
+}
 ```
 
 ## See also

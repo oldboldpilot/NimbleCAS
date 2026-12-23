@@ -52,8 +52,8 @@ selected on the **exact** matrix (the first two use the embedding):
   entirely. `iM` is Hermitian when `M` is skew-Hermitian
   (`(iM)† = −i M† = −i(−M) = iM`), so the Hermitian path applied to `iM` yields
   its real eigenvalues `μₖ`, and `M`'s eigenvalues are the purely imaginary
-  `λₖ = −i·μₖ` (real part **exactly `0.0`**). E.g. `diag(i, −i)` maps to the
-  Hermitian `diag(1, −1)`, giving `μ = {1, −1}` and `λ = {−i, i}`.
+  `λₖ = −i·μₖ` (real part **exactly `0.0`**). E.g. `diag(i, −i)` gives
+  `iM = diag(−1, 1)`, so `μ = {−1, 1}` and `λ = {i, −i}`.
 - **General `M`** (neither of the above; includes unitary and normal) — the
   complex Schur decomposition `M = U T U*` is computed, and the eigenvalues are
   the diagonal of `T`. The embedding is not used on this path.
@@ -112,7 +112,8 @@ matrix yields an empty vector.
 | `m` is non-square | `MathError::domain_error` |
 | `hermitian_eigenvalues`: `m` is not Hermitian | `MathError::domain_error` |
 | A negative or NaN `tol` | `MathError::domain_error` |
-| More than 2000 rows (`kMaxDenseSize`, from `eigensolve`) | `MathError::not_implemented` |
+| General route: more than 2000 rows (`kMaxDenseSize`, from `eigensolve`) | `MathError::not_implemented` |
+| Hermitian or skew-Hermitian route: more than 500 rows (the `2n` embedding exceeds `numeigen`'s 1000-row cap) | `MathError::not_implemented` |
 | a deflation block (Hermitian or skew-Hermitian route) does not converge within `max_iter` | `MathError::not_implemented` (honest "not solved") |
 | the general route's Schur decomposition does not converge | `MathError::not_converged` |
 | index arithmetic for the `2n×2n` embedding would overflow `std::size_t` | `MathError::overflow` |
@@ -146,6 +147,40 @@ The check expects the Hermitian matrix `[[2, i], [-i, 2]]` to have the real eige
                                "Hermitian => imaginary part exactly zero");
                   }
               })
+```
+
+The plain calls below cover the skew-Hermitian, general, conjugate-pair and non-Hermitian cases. The check above covers the Hermitian case.
+
+```cpp
+import std;
+import nimblecas.ratpoly;
+import nimblecas.complex;
+import nimblecas.cmatrix;
+import nimblecas.cheigen;
+using namespace nimblecas;
+
+auto cx = [](std::int64_t re, std::int64_t im) {
+    return Complex::make(Rational::from_int(re), Rational::from_int(im));
+};
+
+// skew-Hermitian diag(i, -i): purely imaginary CONJUGATE pair {i, -i}, real part exactly 0.
+// Recovered exactly via the iM-Hermitian reduction (iM = diag(-1, 1)).
+const auto S = ComplexMatrix::from_rows({{cx(0, 1), cx(0, 0)},
+                                         {cx(0, 0), cx(0, -1)}}).value();
+const auto se = eigenvalues(S).value();              // {i, -i}
+
+// General upper-triangular [[1+i, 5], [0, 2-3i]]: eigenvalues are the diagonal {1+i, 2-3i}.
+const auto G = ComplexMatrix::from_rows({{cx(1, 1), cx(5, 0)},
+                                         {cx(0, 0), cx(2, -3)}}).value();
+const auto ge = eigenvalues(G).value();              // {1+i, 2-3i}
+
+// A real matrix with a complex-conjugate spectrum goes through the complex Schur form.
+const auto R = ComplexMatrix::from_rows({{cx(1, 0), cx(-2, 0)},
+                                         {cx(2, 0), cx(1, 0)}}).value();  // spectrum {1 ± 2i}
+eigenvalues(R).value();                              // {1 + 2i, 1 - 2i}, in some order
+
+// Asking for the real Hermitian spectrum of a non-Hermitian matrix is a category error.
+hermitian_eigenvalues(G).error();                    // MathError::domain_error
 ```
 
 ## See also
