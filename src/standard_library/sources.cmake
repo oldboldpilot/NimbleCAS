@@ -157,6 +157,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_planar_systems.cpp
   src/standard_library/bind_plane_geometry.cpp
   src/standard_library/bind_polyexpr.cpp
+  src/standard_library/bind_polyhedra.cpp
   src/standard_library/bind_portable_math.cpp
   src/standard_library/bind_portfolio.cpp
   src/standard_library/bind_pricing.cpp
@@ -199,6 +200,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_smc.cpp
   src/standard_library/bind_solve.cpp
   src/standard_library/bind_sorting.cpp
+  src/standard_library/bind_space_geometry.cpp
   src/standard_library/bind_special.cpp
   src/standard_library/bind_spectra.cpp
   src/standard_library/bind_spectral.cpp
@@ -399,6 +401,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_planar_systems
   nimblecas_plane_geometry
   nimblecas_polyexpr
+  nimblecas_polyhedra
   nimblecas_polynomial
   nimblecas_portable_math
   nimblecas_portfolio
@@ -444,6 +447,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_smc
   nimblecas_solve
   nimblecas_sorting
+  nimblecas_space_geometry
   nimblecas_special
   nimblecas_spectra
   nimblecas_spectral
