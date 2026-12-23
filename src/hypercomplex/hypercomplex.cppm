@@ -224,7 +224,7 @@ using MulticomplexFunction =
 // domain_error for an empty or too long wrt, a variable out of range, a step outside (0, 1] or
 // with step^n below 2^-900, or an f that returns another order. not_implemented when the carried
 // coefficient step^n * derivative is subnormal, or is 0 while step^n times the value of f is
-// below 2^-1022.
+// below 2^-1022. A result of 0 otherwise means that |derivative| is below 2^-1074 / step^n.
 [[nodiscard]] auto multicomplex_derivative(const MulticomplexFunction& f,
                                            const std::vector<double>& point,
                                            const std::vector<std::size_t>& wrt,
