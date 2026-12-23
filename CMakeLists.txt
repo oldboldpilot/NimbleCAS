@@ -485,6 +485,15 @@ target_link_libraries(nimblecas_diophantine
   PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_core std_module
   PRIVATE nimblecas_integers nimblecas_numbertheory)
 
+# ---- nimblecas.padic : p-adic numbers with precision, Hensel lifting, Hilbert symbols, quadratic forms ----
+add_library(nimblecas_padic ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_padic PUBLIC
+  FILE_SET CXX_MODULES FILES src/padic/padic.cppm)
+target_sources(nimblecas_padic PRIVATE src/padic/padic.cpp)
+target_link_libraries(nimblecas_padic
+  PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_core std_module
+  PRIVATE nimblecas_integers nimblecas_numbertheory nimblecas_bigratpoly)
+
 # ---- nimblecas.constants : arbitrary-precision math constants (pi, e, gamma, ...) on BigFloat ----
 add_library(nimblecas_constants ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_constants PUBLIC
@@ -2134,6 +2143,12 @@ target_link_libraries(diophantine_tests
           nimblecas_testing std_module)
 add_test(NAME diophantine_tests COMMAND diophantine_tests)
 
+add_executable(padic_tests tests/padic_tests.cpp)
+target_link_libraries(padic_tests
+  PRIVATE nimblecas_padic nimblecas_bigrational nimblecas_bigint nimblecas_core
+          nimblecas_testing std_module)
+add_test(NAME padic_tests COMMAND padic_tests)
+
 add_executable(bigfloat_tests tests/bigfloat_tests.cpp)
 target_link_libraries(bigfloat_tests
   PRIVATE nimblecas_bigfloat nimblecas_bigint nimblecas_core nimblecas_testing std_module)
@@ -2499,6 +2514,7 @@ nimblecas_add_fuzz(fractional nimblecas_fuzz_exact)
 nimblecas_add_fuzz(graph nimblecas_bigint)
 nimblecas_add_fuzz(integers nimblecas_fuzz_exact)
 nimblecas_add_fuzz(diophantine nimblecas_fuzz_exact)
+nimblecas_add_fuzz(padic nimblecas_fuzz_exact)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
