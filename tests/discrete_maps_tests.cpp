@@ -59,6 +59,30 @@ auto periodic(TestContext& t) -> void {
     t.expect(determinant && *determinant == std::vector<int>({1, -1, -1, 0}), "determinant");
 }
 
+auto units(TestContext& t) -> void {
+    // x -> 3.2 x (1 - x / S): the 2-cycle is S (4.2 +- sqrt(0.84)) / 6.4, with multiplier 0.16.
+    const double low = (4.2 - std::sqrt(0.84)) / 6.4;
+    for (const double size : {1.0, 1e-8, 1e-12, 1e12}) {
+        const DiscreteMap f = [size](std::span<const double> x, std::span<double> out) -> Result<void> {
+            out.front() = 3.2 * x.front() * (1.0 - x.front() / size);
+            return {};
+        };
+        const auto two = find_periodic_point(f, Vec{0.5 * size}, 2);
+        t.expect(two && two->orbit.size() == 2 && std::abs(two->orbit[0][0] / size - low) < 1e-12 &&
+                     std::abs(two->multipliers[0].real() - 0.16) < 1e-6 && two->stability == MapStability::attracting,
+                 std::format("a 2-cycle of size {}", size));
+        const DiscreteMap sine = [size](std::span<const double> x, std::span<double> out) -> Result<void> {
+            out.front() = 0.9 * size * std::sin(std::numbers::pi * x.front() / size);
+            return {};
+        };
+        // The fixed point of 0.9 sin(pi x), and 0.9 pi cos(pi x) there (mpmath).
+        const auto one = find_periodic_point(sine, Vec{0.6 * size}, 1);
+        t.expect(one && std::abs(one->orbit[0][0] / size - 0.7104167292817497) < 1e-12 &&
+                     std::abs(one->multipliers[0].real() + 1.7358772649089133) < 1e-5,
+                 std::format("a sine map of size {}", size));
+    }
+}
+
 auto rotation(TestContext& t) -> void {
     const auto rigid = rotation_number([](double x) { return x + 0.3; }, 0.1, 1000);
     t.expect(rigid && std::abs(rigid->value - 0.3) < 1e-12 && rigid->error_bound == 0.001, "rigid rotation");
@@ -114,6 +138,7 @@ auto main() -> int {
     return TestSuite("nimblecas.discrete_maps")
         .test("orbits", orbits)
         .test("periodic points", periodic)
+        .test("units", units)
         .test("rotation number", rotation)
         .test("Sharkovskii", order)
         .test("shifts", shifts)

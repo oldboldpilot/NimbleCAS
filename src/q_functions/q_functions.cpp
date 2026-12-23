@@ -47,13 +47,13 @@ struct Total {
     }
     // Whether later terms of this size do not matter.
     [[nodiscard]] auto negligible(const WideComplex& term) const -> bool { return term.is_zero() || term.exponent() < largest - kStop; }
-    // For a finite sum, one that is less than its own error of below 2^-200 is 0.
+    // For a finite sum, one that is less than its own error of below 2^-400 is 0.
     [[nodiscard]] auto value(bool finite_sum = false) const -> Value {
         if (!sum.defined()) {
             return fail(MathError::overflow);
         }
         const std::int64_t error = largest - WideReal::kBits + 20;
-        if (finite_sum && sum.exponent() <= error && error < -200) {
+        if (finite_sum && sum.exponent() <= error && error < -400) {
             return WideComplex{};
         }
         return sum.is_zero() || sum.exponent() > error + kCertain ? Value{sum} : fail(MathError::not_implemented);

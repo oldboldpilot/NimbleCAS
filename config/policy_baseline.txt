@@ -19,7 +19,7 @@ computed-subscript 3 src/bigratpoly/bigratpoly.cppm
 computed-subscript 1 src/bigsplitfield/bigsplitfield.cppm
 computed-subscript 1 src/cache/cache.cppm
 computed-subscript 1 src/celestial/celestial.cppm
-computed-subscript 17 src/cheigen/cheigen.cppm
+computed-subscript 5 src/cheigen/cheigen.cppm
 computed-subscript 10 src/cmatrix/cmatrix.cppm
 computed-subscript 1 src/combinatorics/combinatorics.cppm
 computed-subscript 22 src/compsense/compsense.cppm
@@ -58,7 +58,7 @@ computed-subscript 28 src/matstruct/matstruct.cppm
 computed-subscript 3 src/memo_dist/memo_dist.cppm
 computed-subscript 7 src/modgcd/modgcd.cppm
 computed-subscript 42 src/nlsolve/nlsolve.cppm
-computed-subscript 14 src/numeigen/numeigen.cppm
+computed-subscript 9 src/numeigen/numeigen.cppm
 computed-subscript 2 src/numeric/numeric.cppm
 computed-subscript 1 src/ode/ode.cppm
 computed-subscript 31 src/optimize/optimize.cppm
@@ -90,7 +90,7 @@ computed-subscript 60 src/splines/splines.cppm
 computed-subscript 1 src/splitfield/splitfield.cppm
 computed-subscript 7 src/stats/stats.cppm
 computed-subscript 27 src/stochastic/stochastic.cppm
-computed-subscript 34 src/svd/svd.cppm
+computed-subscript 24 src/svd/svd.cppm
 computed-subscript 6 src/taskdag_sgee/taskdag_sgee.cppm
 computed-subscript 60 src/wavelets/wavelets.cppm
 computed-subscript 14 src/yieldcurve/yieldcurve.cppm

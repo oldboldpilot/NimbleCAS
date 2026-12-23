@@ -1,0 +1,160 @@
+// Fuzz tests for nimblecas.heat_convection (Code Policy Rule 76).
+// @author Olumuyiwa Oluwasanmi
+
+import std;
+import nimblecas.core;
+import nimblecas.heat_convection;
+import nimblecas.fuzz;
+
+using namespace nimblecas;
+
+namespace {
+
+auto holds(bool condition, std::string_view what) -> fuzz::Verdict { return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}}; }
+auto near(double a, double b, double relative) -> bool { return std::abs(a - b) <= relative * std::max(std::abs(a), std::abs(b)); }
+auto real(fuzz::Source& s, double least, double greatest) -> double { return least + (greatest - least) * static_cast<double>(s.below(100001)) / 100000; }
+
+auto correlations(std::int64_t i, double u, double v) -> fuzz::Verdict {
+    const auto kind = static_cast<FlowCorrelation>(i);
+    const auto range = correlation_range(kind);
+    if (!range) {
+        return holds(i > 17 && !nusselt_number(kind, {1e5, 1}), "a range");
+    }
+    // Between the bounds, on a logarithmic scale.
+    const auto inside = [](const std::array<double, 2>& r, double part) {
+        const double lo = std::max(r.front(), 1e-3);
+        return std::clamp(lo * std::pow(r.back() / lo, part), r.front(), r.back());
+    };
+    const double flow = inside(range->flow, u);
+    const double prandtl = inside(range->prandtl, v);
+    if (kind == FlowCorrelation::cylinder_crossflow && flow * prandtl < 0.2) {
+        return holds(!nusselt_number(kind, {flow, prandtl}), "slow");
+    }
+    const auto nu = nusselt_number(kind, {flow, prandtl});
+    const auto more = nusselt_number(kind, {std::min(flow * 1.1, range->flow.back()), prandtl});
+    if (!nu || !(*nu > 0) || !more || (*more < *nu && !(kind == FlowCorrelation::natural_hot_top && flow <= 1e7))) {
+        return "a number that grows with the flow";
+    }
+    const bool viscous = range->viscosity_ratio.back() > 1;
+    return holds(!nusselt_number(kind, {range->flow.back() * 1.01, prandtl}) && !nusselt_number(kind, {flow, range->prandtl.back() * 1.01}) && (range->flow.front() == 0 || !nusselt_number(kind, {range->flow.front() * 0.99, prandtl})) &&
+                     (range->least_length_ratio == 0 || !nusselt_number(kind, {flow, prandtl, range->least_length_ratio * 0.99})) && nusselt_number(kind, {flow, prandtl, 100, 1.5}).has_value() == viscous,
+                 "the bounds");
+}
+auto friction(double re, double roughness) -> fuzz::Verdict {
+    const auto f = tube_friction(re, roughness);
+    if (re > 2300 && re < 4000) {
+        return holds(!f, "between the flows");
+    }
+    if (!f) {
+        return !std::isfinite(re) || re > 1e8 ? fuzz::pass() : "no factor";
+    }
+    if (re <= 2300) {
+        return holds(near(*f * re, 64, 1e-14), "laminar");
+    }
+    const double x = 1 / std::sqrt(*f);
+    // Haaland's explicit formula is within 2 percent or so.
+    const double haaland = -1.8 * std::log10(std::pow(roughness / 3.7, 1.11) + 6.9 / re);
+    return holds(near(x, -2 * std::log10(roughness / 3.7 + 2.51 * x / re), 1e-12) && near(x, haaland, 0.02), "Colebrook");
+}
+auto numbers(double a, double b, double c) -> fuzz::Verdict {
+    return holds(near(reynolds_number(a, b, c).value() * c, a * b, 1e-14) && near(rayleigh_number(a, b, c, 2 * a, b, c).value(), 8 * a * a * a * a, 1e-13) && near(film_coefficient(a, b, c).value() * c, a * b, 1e-14) &&
+                     !reynolds_number(-a, b, c) && !film_coefficient(a, b, 0) && !rayleigh_number(a, b, -c, a, b, c),
+                 "a number");
+}
+
+auto effectiveness(std::int64_t i, double ntu, double ratio, std::int64_t shells) -> fuzz::Verdict {
+    const auto kind = static_cast<ExchangerKind>(i);
+    const int n = static_cast<int>(shells);
+    const double e = exchanger_effectiveness(kind, ntu, ratio, n).value();
+    const double counter = exchanger_effectiveness(ExchangerKind::counter_flow, ntu, ratio).value();
+    const double parallel = exchanger_effectiveness(ExchangerKind::parallel_flow, ntu, ratio).value();
+    // Counter flow is the best and parallel flow the worst.
+    if (e > counter * (1 + 1e-12) || e < parallel * (1 - 1e-12)) {
+        return std::format("{} is not between {} and {}", e, parallel, counter);
+    }
+    const auto back = exchanger_ntu(kind, e, ratio, n);
+    if (e < 0.999 && (!back || !near(exchanger_effectiveness(kind, *back, ratio, n).value(), e, 1e-12) || (exchanger_effectiveness(kind, ntu * 1.01, ratio, n).value() > e * (1 + 1e-6) && !near(*back, ntu, 1e-6)))) {
+        return "the inverse";
+    }
+    if (ntu < 1e-3 || e > 0.9999) {
+        return fuzz::pass();
+    }
+    const double f = log_mean_correction(kind, ntu, ratio, n).value();
+    if (!(f > 0) || f > 1 + 1e-9) {
+        return "the correction";
+    }
+    // The heat from the mean difference, with outlets from the effectiveness: hot is the smaller stream.
+    const auto r = rate_exchanger(kind, ntu * 100 * ratio + 1e-9, {100 * ratio + 1e-12, 90}, {100, 10}, n).value();
+    const double mean = log_mean_difference(r.hot_outlet - 10, 90 - r.cold_outlet).value_or(0);
+    return holds(ratio < 0.01 || near(r.heat, f * ntu * 100 * ratio * mean, 1e-5), "the mean difference");
+}
+auto limits(double ntu, double ratio) -> fuzz::Verdict {
+    using enum ExchangerKind;
+    // Many shells come near to counter flow, and with a boiling fluid all are the same.
+    const double many = exchanger_effectiveness(shell_and_tube, ntu, ratio, 100).value();
+    const bool boiling = std::ranges::all_of(std::views::iota(0, 6), [&](int i) {
+        return near(exchanger_effectiveness(static_cast<ExchangerKind>(i), ntu, 0).value(), 1 - std::exp(-ntu), 1e-12) && near(exchanger_effectiveness(static_cast<ExchangerKind>(i), ntu, 1e-6).value(), 1 - std::exp(-ntu), 1e-4);
+    });
+    // Around the ratio 1 the formulas change.
+    const bool smooth = near(exchanger_effectiveness(shell_and_tube, ntu, 1 - 1e-9, 3).value(), exchanger_effectiveness(shell_and_tube, ntu, 1, 3).value(), 1e-7) &&
+                        near(exchanger_effectiveness(counter_flow, ntu, 1 - 1e-9).value(), ntu / (1 + ntu), 1e-7);
+    return holds(near(many, exchanger_effectiveness(counter_flow, ntu, ratio).value(), 3e-3) && boiling && smooth, "a limit");
+}
+auto ratings(std::uint64_t seed) -> fuzz::Verdict {
+    fuzz::Source s(seed);
+    const auto kind = static_cast<ExchangerKind>(s.below(6));
+    const FluidStream hot{.capacity_rate = real(s, 10, 1000), .inlet = real(s, 50, 200)};
+    const FluidStream cold{.capacity_rate = real(s, 10, 1000), .inlet = real(s, 0, 49)};
+    const double ua = real(s, 1, 2000);
+    const auto r = rate_exchanger(kind, ua, hot, cold);
+    if (!r || !near(r->heat, hot.capacity_rate * (hot.inlet - r->hot_outlet), 1e-9) || !near(r->heat, cold.capacity_rate * (r->cold_outlet - cold.inlet), 1e-9) || r->hot_outlet < cold.inlet - 1e-9 || r->cold_outlet > hot.inlet + 1e-9) {
+        return "the balance";
+    }
+    // The inverse is found where the effectiveness still rises.
+    if (exchanger_effectiveness(kind, 2 * r->ntu, r->ratio).value() < r->effectiveness * (1 + 1e-9)) {
+        return fuzz::skip();
+    }
+    const double again = required_conductance(kind, r->heat, hot, cold).value_or(0);
+    const double heat = rate_exchanger(kind, again, hot, cold)->heat;
+    return holds(near(heat, r->heat, 1e-10), "the conductance");
+}
+auto means(double a, double b) -> fuzz::Verdict {
+    const double m = log_mean_difference(a, b).value();
+    return holds(m <= (a + b) / 2 * (1 + 1e-14) && m >= std::sqrt(a * b) * (1 - 1e-14) && near(m, log_mean_difference(b, a).value(), 1e-13) && near(log_mean_difference(a, a * (1 + 1e-5)).value(), a * (1 + 0.5e-5), 2e-11), "a mean");
+}
+auto hostile(double a, double b, double c, std::int64_t i) -> fuzz::Verdict {
+    const auto fine = [](const Result<double>& r) { return !r || std::isfinite(*r); };
+    const auto kind = static_cast<ExchangerKind>(i % 8);
+    const int n = static_cast<int>(i) - 2;
+    const auto r = rate_exchanger(kind, a, {b, c}, {c, a}, n);
+    return holds(fine(reynolds_number(a, b, c)) && fine(rayleigh_number(a, b, c, a, b, c)) && fine(film_coefficient(a, b, c)) && fine(nusselt_number(static_cast<FlowCorrelation>(i), {a, b, c, a})) && fine(tube_friction(a, b)) &&
+                     fine(exchanger_effectiveness(kind, a, b, n)) && fine(exchanger_effectiveness(kind, std::abs(a), 0.5)) && fine(exchanger_ntu(kind, a, b, n)) && fine(log_mean_difference(a, b)) && fine(log_mean_correction(kind, a, 0.5, n)) &&
+                     (!r || std::isfinite(r->heat)) && fine(required_conductance(kind, a, {b, c}, {c, a}, n)),
+                 "a value that is not finite");
+}
+
+}  // namespace
+
+auto main() -> int {
+    const auto seeds = fuzz::Arbitrary<std::uint64_t>::make();
+    const auto any = fuzz::Arbitrary<double>::make();
+    using fuzz::integers;
+    using fuzz::reals;
+    const auto size = reals(0.01, 10);
+    return fuzz::Suite("fuzz: nimblecas.heat_convection")
+        .function("correlation_range", correlations, integers(0, 19), reals(0, 1), reals(0, 1))
+        .function("nusselt_number", correlations, integers(0, 19), reals(0, 1), reals(0, 1))
+        .function("tube_friction", friction, fuzz::magnitudes(1, 1e8), reals(0, 0.05))
+        .function("reynolds_number", numbers, size, size, size)
+        .function("rayleigh_number", numbers, size, size, size)
+        .function("film_coefficient", numbers, size, size, size)
+        .function("exchanger_effectiveness", effectiveness, integers(0, 5), reals(0, 8), reals(0, 1), integers(1, 5))
+        .function("exchanger_ntu", effectiveness, integers(0, 5), reals(0, 8), reals(0, 1), integers(1, 5))
+        .function("log_mean_correction", effectiveness, integers(0, 5), reals(0, 8), reals(0, 1), integers(1, 5))
+        .function("rate_exchanger", ratings, seeds)
+        .function("required_conductance", ratings, seeds)
+        .function("log_mean_difference", means, size, size)
+        .law("limits of the effectiveness", limits, reals(0.01, 6), reals(0.01, 1))
+        .law("any argument", hostile, any, any, any, integers(0, 20))
+        .run();
+}

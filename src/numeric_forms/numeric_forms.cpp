@@ -6,6 +6,7 @@ module nimblecas.numeric_forms;
 import std;
 import nimblecas.core;
 import nimblecas.matrix_functions;
+import nimblecas.eigensolve;
 
 namespace nimblecas {
 namespace {
@@ -168,74 +169,31 @@ struct Reflector {
 
 // --- One-sided Jacobi ---------------------------------------------------------------
 
+// The library's one Jacobi kernel, with the columns of u completed to an orthonormal set.
 [[nodiscard]] auto tall_svd(const ZMatrix& a) -> Result<ComplexSvd> {
     const std::size_t n = a.cols;
-    ZMatrix w = a;
-    ZMatrix v = ZMatrix::identity(n);
     const double floor = kEps * a.frobenius();
-    bool done = false;
-    for (int sweep = 0; sweep < 80 && !done; ++sweep) {
-        done = true;
-        for (std::size_t p = 0; p < n; ++p) {
-            for (std::size_t q = p + 1; q < n; ++q) {
-                const double np = column_norm(w, p);
-                const double nq = column_norm(w, q);
-                if (np <= floor || nq <= floor) {
-                    continue;
-                }
-                // The cosine of the angle between the columns.
-                C dot{};
-                for (std::size_t i = 0; i < w.rows; ++i) {
-                    dot += std::conj(w(i, p) / np) * (w(i, q) / nq);
-                }
-                const double r = std::abs(dot);
-                if (r <= 4.0 * kEps) {
-                    continue;
-                }
-                done = false;
-                const C phase = dot / r;
-                const double theta = (nq / np - np / nq) / (2.0 * r);
-                const double t =
-                    std::copysign(1.0, theta) / (std::abs(theta) + std::hypot(theta, 1.0));
-                const double c = 1.0 / std::hypot(t, 1.0);
-                const double s = c * t;
-                const auto rotate = [&](ZMatrix& m) {
-                    for (std::size_t i = 0; i < m.rows; ++i) {
-                        const C x = m(i, p);
-                        const C y = m(i, q) * std::conj(phase);
-                        m(i, p) = c * x - s * y;
-                        m(i, q) = s * x + c * y;
-                    }
-                };
-                rotate(w);
-                rotate(v);
-            }
+    DenseMatrix dense(a.rows, n);
+    for (std::size_t i = 0; i < a.rows; ++i) {
+        for (std::size_t j = 0; j < n; ++j) {
+            dense(i, j) = a(i, j);
         }
     }
-    if (!done) {
-        return make_error<ComplexSvd>(MathError::not_converged);
+    const auto f = jacobi_svd(dense);
+    if (!f) {
+        return make_error<ComplexSvd>(f.error());
     }
-    std::vector<double> norms;
-    for (std::size_t j = 0; j < n; ++j) {
-        norms.push_back(column_norm(w, j));
-    }
-    std::vector<std::size_t> order(n);
-    std::ranges::iota(order, std::size_t{0});
-    std::ranges::stable_sort(order, std::greater<>{}, [&](std::size_t j) { return norms.at(j); });
     ZMatrix u = ZMatrix::zero(a.rows, n);
     ZMatrix vs = ZMatrix::zero(n, n);
-    std::vector<double> values;
+    std::vector<double> values = f->values;
     for (std::size_t j = 0; j < n; ++j) {
-        const std::size_t from = order.at(j);
-        const double s = norms.at(from);
-        values.push_back(s);
         for (std::size_t i = 0; i < n; ++i) {
-            vs(i, j) = v(i, from);
+            vs(i, j) = f->v(i, j);
         }
         // Columns at rounding level carry no direction; the completion supplies one.
-        if (s > floor) {
+        if (values.at(j) > floor) {
             for (std::size_t i = 0; i < a.rows; ++i) {
-                u(i, j) = w(i, from) / s;
+                u(i, j) = f->u(i, j);
             }
         }
     }

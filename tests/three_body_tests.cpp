@@ -90,6 +90,9 @@ auto periodic_orbits(TestContext& t) -> void {
             const double grown = one ? std::hypot(one->r[0] - l1->state.r[0], one->r[1] - l1->state.r[1]) : 0.0;
             t.expect(close(grown / 1e-6, lambda, 0.05 * lambda), "grows by the multiplier");
         }
+        t.expect(manifold_states(*l1, kMu, Manifold::unstable, std::numeric_limits<double>::max(), 1) ==
+                     std::unexpected(MathError::overflow),
+                 "an offset that leaves the range of a double");
         const auto stable = manifold_states(*l1, kMu, Manifold::stable, 1e-6, 1);
         t.expect(stable.has_value(), "stable manifold");
         if (stable) {

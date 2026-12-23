@@ -261,13 +261,26 @@ auto main() -> int {
                                "det(M - lambda*I) ~ 0 for each returned eigenvalue");
                   }
               })
-        .test("conjugate_closed_spectrum_is_not_implemented",
+        .test("a_row_that_vanishes_at_an_eigenvalue",
+              [](TestContext& t) {
+                  // [[1, i], [0, i]]: at i the second row of lambda I - M is zero.
+                  const auto c = [](std::int64_t re, std::int64_t im) {
+                      return nimblecas::Complex::make(nimblecas::Rational::from_int(re),
+                                                      nimblecas::Rational::from_int(im));
+                  };
+                  const auto m = nimblecas::ComplexMatrix::from_rows(
+                      {{c(1, 0), c(0, 1)}, {c(0, 0), c(0, 1)}});
+                  const auto e = m ? nimblecas::eigenvalues(*m)
+                                   : nimblecas::Result<std::vector<std::complex<double>>>{};
+                  t.expect(e && e->size() == 2 &&
+                               std::abs(e->at(0) + e->at(1) - std::complex<double>{1.0, 1.0}) <
+                                   1e-12,
+                           "1 and i, not 1 twice");
+              })
+        .test("a_conjugate_closed_spectrum_is_found",
               [&](TestContext& t) {
-                  // The real matrix [[1,-2],[2,1]] (as a ComplexMatrix) has the complex-conjugate
-                  // spectrum {1+2i, 1-2i}. Its real embedding R shares its spectrum with matrices
-                  // that are NOT M's conjugate, so M is unrecoverable from R alone. Rule 32: the
-                  // general path must return an honest not_implemented, never a wrong multiset
-                  // such as {1+2i, 1+2i}. (Real matrices belong to numeigen::eigenvalues_qr.)
+                  // [[1,-2],[2,1]] has the conjugate pair 1 +- 2i, which the real embedding alone
+                  // cannot tell from 1 + 2i twice.
                   const auto m = mat({{cx(1, 0), cx(-2, 0)}, {cx(2, 0), cx(1, 0)}});
                   // Not Hermitian and not skew-Hermitian => it takes the general path.
                   auto herm = m.is_hermitian();
@@ -275,9 +288,12 @@ auto main() -> int {
                   t.expect(herm.has_value() && !*herm, "[[1,-2],[2,1]] is not Hermitian");
                   t.expect(skew.has_value() && !*skew, "[[1,-2],[2,1]] is not skew-Hermitian");
                   auto e = eigenvalues(m);
-                  t.expect(!e.has_value(), "conjugate-closed spectrum is not fabricated");
-                  t.expect(!e && e == std::unexpected(MathError::not_implemented),
-                           "conjugate-closed spectrum surfaces as not_implemented");
+                  t.expect(e && e->size() == 2 &&
+                               std::abs(e->at(0) + e->at(1) - std::complex<double>{2.0, 0.0}) <
+                                   1e-12 &&
+                               std::abs(e->at(0) * e->at(1) - std::complex<double>{5.0, 0.0}) <
+                                   1e-12,
+                           "1 + 2i and 1 - 2i");
               })
         .test("non_square_is_domain_error",
               [&](TestContext& t) {

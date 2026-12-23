@@ -8,7 +8,8 @@ The confluent hypergeometric functions of Kummer and Tricomi, the Gauss hypergeo
 general hypergeometric series pFq (DLMF chapters 13, 15 and 16.2). The parameters and the argument are
 complex. The first three are given in the regularised forms of Olver, which are entire in the parameters,
 so the functions can be used at integer and half-integer parameters without special cases. Every function
-returns a `Result` and reports a `MathError` for an argument outside its stated domain.
+returns a `Result` and reports a `MathError` for an argument outside its stated domain, except the `ball_*`
+functions and the `WideBall` members, which are described below.
 
 The values are computed in 512-bit arithmetic with a bound on the error carried along each step. The
 result is rounded to double only at the end. If too few of the bits are certain, the function refuses
@@ -26,7 +27,8 @@ starts at a later term, with no division by zero.
 
 For `complex_hypergeom_pfq`, the series is summed when there are at most as many upper parameters as lower
 ones, or one more when |z| is at most 0.95, or when some upper parameter is a non-positive integer and so
-ends the series. With two or more extra upper parameters and no series that ends, the call is a
+ends the series. With one extra upper parameter, no series that ends and |z| above 0.95, the call is
+`not_implemented`. With two or more extra upper parameters and no series that ends, the call is a
 `domain_error`. A lower parameter that is a non-positive integer is a `domain_error` unless an upper
 parameter ends the series earlier.
 
@@ -54,6 +56,14 @@ formula that is 0 / 0 at a point, by averaging its values at two points very clo
 | `WideBall::widened(error)` | The same value with the error bound raised to at least `error` (an exponent in powers of two), plus one step. An exact value stays exact unless `error` is also exact. |
 | `WideBall::scaled(n)` | The value multiplied by 2^n. The error bound moves with it. |
 | `WideBall::rounded_real()` | `Result<double>`: the real part of the value, rounded. |
+| `WideBall::rounded()` | `Result<std::complex<double>>`: the value, rounded. |
+| `WideBall::value()` | The stored 512-bit complex value. |
+| `WideBall::error()` | The error exponent: the true value differs from the stored value by less than 2^error. |
+| `WideBall::exponent()` | The exponent of the stored value. |
+| `WideBall::bits()` | The certain bits; none after a failure. |
+| `WideBall::failure()` | The `MathError` carried by the value, such as an overflow, or nothing. |
+| `WideBall` constructors | From a `WideComplex` with an optional error, from a `double`, or from a `MathError`. |
+| `+`, `-`, `*`, `/`, unary `-` | Arithmetic on balls. `/` is `domain_error` for an exact 0. |
 | `ball_pi()` | A `WideBall` for pi. |
 | `ball_sin_pi(z)` | A `WideBall` for sin(pi z). |
 | `ball_real(z)`, `ball_imag(z)` | The real or imaginary part of a `WideBall`, as a `WideBall`. |
@@ -76,6 +86,9 @@ with |z| up to 900. The worst relative error of the modulus of a result is 1.5e-
 The accuracy is measured relative to the modulus of the result, so a result that is close to zero is
 judged against its own size.
 
+A value with fewer than 56 certain bits is refused. A value that is smaller than its error is 0 when that
+error is below 2^-200.
+
 Where the function cannot reach the bits it needs, it refuses rather than give a poor value. That happens
 for very large parameters or arguments, beyond a few hundreds in most directions, and for values that are
 cancelled almost completely by their terms.
@@ -90,15 +103,14 @@ cancelled almost completely by their terms.
 
 ## Example
 
-From `tests/hypergeometric_functions_tests.cpp`: `olver_m(0.5, 1.25, 2.0)` is
-3.059480829552447235. The test checks it to a relative error of 4e-16.
+From `tests/hypergeometric_functions_tests.cpp` (function `kummer`): the test checks `olver_m(0.5, 1.25, 2.0)`
+against 3.059480829552447235 to a relative error of 4e-16 of the modulus.
 
 ```cpp
-import nimblecas.core;
-import nimblecas.hypergeometric_functions;
-
-auto m = nimblecas::olver_m({0.5, 0.0}, {1.25, 0.0}, {2.0, 0.0});  // Result<std::complex<double>>
+near(t, olver_m({0.5, 0.0}, {1.25, 0.0}, {2.0, 0.0}), 3.059480829552447235, "olver_m");
 ```
+
+The value is 3.059480829552447235.
 
 ## Tests
 

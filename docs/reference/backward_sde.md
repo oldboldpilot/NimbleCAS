@@ -58,6 +58,9 @@ polynomials in X.
 
 - The standard errors of `solve_backward_regression` measure the noise of the simulation only. The bias of the time
   step, of order 1 / steps, and the bias of the regression are not in them.
+- `BackwardGrid` takes `steps` from 1 to 10000, `points` from 5 to 100000, and `width` from 1 to 100.
+- `BackwardRegression` takes `paths` from 50 to 10^6, `batches` from 2 to 1000, `steps` from 1 to 1000, and `degree`
+  from 0 to 10.
 - `solve_backward_grid` returns `not_implemented` for steps * points above 10^7.
 - `solve_backward_regression` returns `not_implemented` for paths * steps * batches above 10^8.
 - `solve_linear_backward` takes a rate of growth in the time that is not proved to be 0 as different from 0.
@@ -79,11 +82,12 @@ polynomials in X.
 
 ## Example
 
-From `tests/backward_sde_tests.cpp`: a square of a Brownian motion, with interest at the rate a.
+From the `linear` test in `tests/backward_sde_tests.cpp`: a square of a Brownian motion, with interest at the rate a.
 
 ```cpp
-const LinearBackward square{.drift = e("0"), .noise = e("1"), .a = e("a"), .b = e("0"), .source = e("0"),
-                            .terminal = e("x^2"), .horizon = e("T")};
+// E W_T^2 = x^2 + T - t, discounted at rate a: the value is exp(a(T - t)) times that. No running payment (source 0).
+const LinearBackward square{.drift = e("0"), .noise = e("1"), .a = e("a"), .b = e("0"), .source = e("0"), .terminal = e("x^2"), .horizon = e("T")};
 expect_values(t, solve_linear_backward(square), "exp(a*(T - t))*(x^2 + T - t)", "a square");
-// E W_T^2 = x^2 + T - t, with interest
 ```
+
+The solution comes out as exp(a (T - t)) (x^2 + T - t).

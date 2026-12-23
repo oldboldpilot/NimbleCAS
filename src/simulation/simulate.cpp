@@ -338,12 +338,12 @@ auto prepare(const FlatModel& flat, const Structure& s) -> Checked<Solver> {
         .transform([&] { return std::move(a.out); });
 }
 
-auto solve(const Solver& solver, std::vector<double>& values, std::vector<double>& work)
+auto solve(const Solver& solver, std::vector<double>& values, std::vector<double>& work, int limit)
     -> Checked<void> {
     std::vector<double> out;
     return each(solver.stages, [&](const Stage& stage) -> Checked<void> {
         Checked<bool> done = stage.torn.empty();
-        for (int it = 0; it < 200 && done && !*done; ++it) {
+        for (int it = 0; it < limit && done && !*done; ++it) {
             done = newton(stage, values, work, out);
             if (stage.linear && done) {
                 done = true;
@@ -554,13 +554,13 @@ auto start(const Model& model) -> Checked<System> {
 }
 
 // Sets time and states, and solves for the rest.
-auto at(System& s, double t, std::span<const double> y) -> Checked<void> {
+auto at(System& s, double t, std::span<const double> y, int limit = 200) -> Checked<void> {
     s.values.front() = t;
     auto value = y.begin();
     for (const std::size_t slot : s.state_slots) {
         s.values[slot] = *value++;
     }
-    return detail::solve(s.solver, s.values, s.work);
+    return detail::solve(s.solver, s.values, s.work, limit);
 }
 
 auto run_program(System& s, const Program& p) -> Result<std::vector<double>> {
@@ -714,7 +714,7 @@ private:
     // several solutions, Newton's method started far away, or at whatever was solved last, can
     // land on another one, so it starts at the kept point nearest in time and takes the way from
     // there in steps that move the unknowns little.
-    auto follow(double t, std::span<const double> state) -> Checked<void> {
+    auto follow(double t, std::span<const double> state, bool trial = false) -> Checked<void> {
         const bool iterates = std::ranges::any_of(
             s_.solver.stages, [](const detail::Stage& stage) { return !stage.torn.empty(); });
         if (!iterates) {
@@ -725,6 +725,12 @@ private:
             anchors_, {}, [t](const Anchor& a) { return std::abs(a.time - t); });
         s_.values = from.values;
         constexpr double finest = 1.0 / 4096.0;
+        // A trial state of the solver can be very far from any it will accept, and walking there
+        // can cost any amount of work: that walk is given up after this many solves, and the
+        // solver shortens its step. A short piece of it that needs many Newton steps is better
+        // halved. A state that is kept is walked to however far it is.
+        int solves = 256;
+        constexpr int trial_limit = 50;
         double done = 0.0;
         double step = 1.0;
         auto& between = between_;
@@ -740,7 +746,12 @@ private:
                 ++wanted;
             }
             before = s_.values;
-            auto solved = at(s_, from.time + to * (t - from.time), between);
+            auto solved = at(s_, from.time + to * (t - from.time), between,
+                             !trial || step <= finest ? 200 : trial_limit);
+            if (trial && --solves == 0 && !(solved && to == 1.0)) {
+                return fail(MathError::not_converged,
+                            "the equations do not lead from the solved point to the state");
+            }
             if (solved && (step <= finest || near_to(before))) {
                 done = to;
                 step *= 2.0;
@@ -828,7 +839,14 @@ private:
                 due_now.push_back(i);
             }
         }
+        std::vector<double> held;  // the guards of the events before anything is sampled
         return here()
+            .and_then([&]() -> Checked<void> {
+                if (due_now.empty()) {
+                    return {};
+                }
+                return guards(held);
+            })
             .and_then([&] {
                 return each(std::views::iota(0, 3), [&](int stage) {
                     Assigned next;
@@ -857,10 +875,54 @@ private:
                         });
                 });
             })
+            .and_then([&] { return due_now.empty() ? Checked<void>{} : jumps(held); })
             .transform([&] {
                 for (const std::size_t i : due_now) {
                     ++ticks_.at(i);
                 }
+            });
+    }
+
+    auto guards(std::vector<double>& out) -> Checked<void> {
+        out.clear();
+        return each(s_.events, [&](const Program& p) -> Checked<void> {
+            return run_program(s_, p)
+                .transform_error(about("no value of an event's condition"))
+                .transform([&](const std::vector<double>& v) { out.push_back(v.front()); });
+        });
+    }
+
+    // A held value that jumps can carry the condition of an event over zero between two segments
+    // of integration, where the solver does not see it: those events act here, once. What their
+    // own assignments carry over zero does not.
+    auto jumps(const std::vector<double>& before) -> Checked<void> {
+        std::vector<double> after;
+        Assigned next;
+        std::vector<std::string> origins;
+        return guards(after)
+            .and_then([&] {
+                return each(std::views::iota(std::size_t{0}, after.size()),
+                            [&](std::size_t i) -> Checked<void> {
+                                const int direction = s_.flat.events.at(i).direction;
+                                const bool up = before.at(i) <= 0.0 && after.at(i) > 0.0;
+                                const bool down = before.at(i) >= 0.0 && after.at(i) < 0.0;
+                                if (!(direction >= 0 && up) && !(direction <= 0 && down)) {
+                                    return {};
+                                }
+                                origins.push_back(s_.flat.event_origins.at(i));
+                                out_.events.push_back({.time = now_, .origin = origins.back()});
+                                return pending(s_.actions.at(i), next);
+                            });
+            })
+            .and_then([&]() -> Checked<void> {
+                if (origins.empty()) {
+                    return {};
+                }
+                if (++events_ > options_.max_events) {
+                    return fail(MathError::not_converged,
+                                "too many events, the last of " + origins.back());
+                }
+                return apply(next);
             });
     }
 
@@ -904,7 +966,7 @@ private:
 
     // Integrates to the next sampling instant, event or the end.
     auto integrate() -> Checked<OdeSolution> {
-        return here().and_then([&] {
+        return here().and_then([&] { return guards(leaving_); }).and_then([&] {
             set_anchor();
             return solve_segment();
         });
@@ -924,11 +986,14 @@ private:
         const auto there = [this, &reported](double t, std::span<const double> state) {
             return follow(t, state).transform_error(reported);
         };
+        const auto tried = [this, &reported](double t, std::span<const double> state) {
+            return follow(t, state, true).transform_error(reported);
+        };
         const OdeRhs rhs = [&](double t, std::span<const double> state,
                                std::span<double> rate) -> Result<void> {
             // Where the model is not defined the rates are not numbers: the solver then tries a
             // smaller step. An error returned to it would end the integration.
-            return there(t, state)
+            return tried(t, state)
                 .and_then([&] { return s_.rates.tape.run(s_.values, s_.work, rate); })
                 .or_else([rate](MathError) -> Result<void> {
                     std::ranges::fill(rate, std::numeric_limits<double>::quiet_NaN());
@@ -990,21 +1055,40 @@ private:
         y_ = solved.final_state();
         const double before = now_;
         now_ = reached;
-        if (solved.stop_reason() != OdeStop::terminal_event) {
-            return {};
-        }
         Assigned next;
         std::vector<std::string> origins;
+        std::vector<std::size_t> hit;
+        std::vector<double> at_end;
+        const auto take = [&](std::size_t i) -> Checked<void> {
+            origins.push_back(s_.flat.event_origins.at(i));
+            out_.events.push_back({.time = reached, .origin = origins.back()});
+            return pending(s_.actions.at(i), next);
+        };
         return follow(now_, y_)
             .and_then([&] {
-                return each(solved.events(), [&](const OdeEventRecord& hit) -> Checked<void> {
-                    if (hit.event >= s_.actions.size()) {
+                if (solved.stop_reason() != OdeStop::terminal_event) {
+                    return Checked<void>{};
+                }
+                return each(solved.events(), [&](const OdeEventRecord& found) -> Checked<void> {
+                    if (found.event >= s_.actions.size()) {
                         return {};  // the choice of states, which reselect sees to
                     }
-                    origins.push_back(s_.flat.event_origins.at(hit.event));
-                    out_.events.push_back({.time = reached, .origin = origins.back()});
-                    return pending(s_.actions.at(hit.event), next);
+                    hit.push_back(found.event);
+                    return take(found.event);
                 });
+            })
+            .and_then([&] { return guards(at_end); })
+            .and_then([&] {
+                // A condition that is zero up to rounding where the segment ends, at a sampling
+                // instant for one, is taken by the solver for one that starts there in the next
+                // segment, and its crossing would be lost: it acts now.
+                return each(std::views::iota(std::size_t{0}, at_end.size()),
+                            [&](std::size_t i) -> Checked<void> {
+                                if (std::ranges::contains(hit, i) || !arrived(i, at_end.at(i))) {
+                                    return {};
+                                }
+                                return take(i);
+                            });
             })
             .and_then([&]() -> Checked<void> {
                 if (origins.empty()) {
@@ -1018,6 +1102,15 @@ private:
                 }
                 return apply(next);
             });
+    }
+
+    // Whether the condition of event i came to zero over the segment, in its direction.
+    [[nodiscard]] auto arrived(std::size_t i, double value) const -> bool {
+        constexpr double zero = 1e-12;
+        const int direction = s_.flat.events.at(i).direction;
+        const double start = leaving_.at(i);
+        return std::abs(value) <= zero && ((direction >= 0 && start < -zero) ||
+                                           (direction <= 0 && start > zero));
     }
 
     // false when the end is reached.
@@ -1046,6 +1139,7 @@ private:
     std::vector<Anchor> anchors_;
     std::vector<double> between_;  // scratch of follow
     std::vector<double> before_;
+    std::vector<double> leaving_;  // the conditions of the events where the segment starts
     std::size_t oldest_ = 0;
     double end_;
     SimulationOptions options_;

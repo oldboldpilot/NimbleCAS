@@ -113,18 +113,21 @@ auto main() -> int {
                   t.expect(days_from_civil(2000, 1, 1) == 10957, "2000-01-01 == 10957 days");
                   t.expect(days_from_civil(2024, 7, 18) == 19922, "2024-07-18 == 19922 days");
                   // 2024-07-18T00:00:00Z == 19922 * 86400.
-                  t.expect(epoch_seconds_from_iso("2024-07-18").value() == 1721260800,
+                  t.expect(epoch_seconds_from_iso("2024-07-18") == 1721260800,
                            "date-only ISO -> midnight epoch");
-                  t.expect(epoch_seconds_from_iso("2024-07-18T20:00:00Z").value() == 1721332800,
+                  t.expect(epoch_seconds_from_iso("2024-07-18T20:00:00Z") == 1721332800,
                            "RFC-3339 with time -> epoch + seconds");
-                  t.expect(epoch_seconds_from_iso("1970-01-01T00:00:01Z").value() == 1,
+                  t.expect(epoch_seconds_from_iso("1970-01-01T00:00:01Z") == 1,
                            "one second past epoch");
                   t.expect(!epoch_seconds_from_iso("not-a-date").has_value(),
                            "garbage -> error, not a fabricated time");
               })
         .test("Yahoo parse_quote maps meta block",
               [](TestContext& t) {
-                  const auto q = yahoo::parse_quote(kYahooQuote).value();
+                  const auto q_r = yahoo::parse_quote(kYahooQuote);
+                  t.expect(q_r.has_value(), "q has a value");
+                  if (!q_r) { return; }
+                  const auto q = *q_r;
                   t.expect(q.symbol == "AAPL", "symbol");
                   t.expect(close(q.last, 227.52, 1e-9), "regularMarketPrice -> last");
                   t.expect(close(q.previous_close, 225.01, 1e-9), "previousClose");
@@ -136,7 +139,10 @@ auto main() -> int {
               })
         .test("Yahoo parse_chart builds OHLCV series and skips null gaps",
               [](TestContext& t) {
-                  const auto s = yahoo::parse_chart(kYahooChart).value();
+                  const auto s_r = yahoo::parse_chart(kYahooChart);
+                  t.expect(s_r.has_value(), "s has a value");
+                  if (!s_r) { return; }
+                  const auto s = *s_r;
                   t.expect(s.symbol == "AAPL", "series symbol");
                   t.expect(s.size() == 2, "3 timestamps, 1 null gap skipped -> 2 bars");
                   t.expect(s.bars[0].timestamp == 1721001600, "first bar time");
@@ -149,7 +155,10 @@ auto main() -> int {
               })
         .test("Yahoo parse_option_chain splits calls and puts",
               [](TestContext& t) {
-                  const auto ch = yahoo::parse_option_chain(kYahooOptions).value();
+                  const auto ch_r = yahoo::parse_option_chain(kYahooOptions);
+                  t.expect(ch_r.has_value(), "ch has a value");
+                  if (!ch_r) { return; }
+                  const auto ch = *ch_r;
                   t.expect(ch.underlying == "AAPL", "underlying");
                   t.expect(close(ch.underlying_price, 227.52, 1e-9), "underlying price");
                   t.expect(ch.expiration == 1726704000, "expiry epoch");
@@ -163,7 +172,10 @@ auto main() -> int {
               })
         .test("Alpha Vantage global quote parses string-valued fields",
               [](TestContext& t) {
-                  const auto q = alpha_vantage::parse_global_quote(kAvQuote).value();
+                  const auto q_r = alpha_vantage::parse_global_quote(kAvQuote);
+                  t.expect(q_r.has_value(), "q has a value");
+                  if (!q_r) { return; }
+                  const auto q = *q_r;
                   t.expect(q.symbol == "IBM", "symbol");
                   t.expect(close(q.last, 186.75, 1e-9), "05. price string -> double");
                   t.expect(close(q.open, 185.0, 1e-9) && close(q.high, 187.5, 1e-9), "open/high");
@@ -173,7 +185,10 @@ auto main() -> int {
               })
         .test("Alpha Vantage daily series sorts newest-first input ascending",
               [](TestContext& t) {
-                  const auto s = alpha_vantage::parse_time_series_daily(kAvDaily).value();
+                  const auto s_r = alpha_vantage::parse_time_series_daily(kAvDaily);
+                  t.expect(s_r.has_value(), "s has a value");
+                  if (!s_r) { return; }
+                  const auto s = *s_r;
                   t.expect(s.symbol == "IBM", "symbol from meta");
                   t.expect(s.size() == 2, "two bars");
                   t.expect(s.bars[0].timestamp < s.bars[1].timestamp, "sorted ascending");
@@ -182,7 +197,10 @@ auto main() -> int {
               })
         .test("Alpaca latest quote takes two-sided mid as last",
               [](TestContext& t) {
-                  const auto q = alpaca::parse_latest_quote(kAlpacaQuote).value();
+                  const auto q_r = alpaca::parse_latest_quote(kAlpacaQuote);
+                  t.expect(q_r.has_value(), "q has a value");
+                  if (!q_r) { return; }
+                  const auto q = *q_r;
                   t.expect(q.symbol == "AAPL", "symbol");
                   t.expect(close(q.bid, 227.50, 1e-9) && close(q.ask, 227.54, 1e-9), "bid/ask");
                   t.expect(close(q.last, 227.52, 1e-9), "last == mid of bp/ap");
@@ -191,7 +209,10 @@ auto main() -> int {
               })
         .test("Alpaca bars parse compact o/h/l/c/v keys",
               [](TestContext& t) {
-                  const auto s = alpaca::parse_bars(kAlpacaBars).value();
+                  const auto s_r = alpaca::parse_bars(kAlpacaBars);
+                  t.expect(s_r.has_value(), "s has a value");
+                  if (!s_r) { return; }
+                  const auto s = *s_r;
                   t.expect(s.symbol == "AAPL" && s.size() == 2, "symbol + two bars");
                   t.expect(close(s.bars[0].open, 183.0, 1e-9), "first open");
                   t.expect(close(s.bars[1].close, 186.75, 1e-9), "second close");
@@ -213,11 +234,17 @@ auto main() -> int {
         .test("fluent Feed dispatches by provider and stamps asset class",
               [](TestContext& t) {
                   const auto feed = Feed::from(DataProvider::yahoo).as_asset_class(AssetClass::equity);
-                  const auto q = feed.quote(kYahooQuote).value();
+                  const auto q_r = feed.quote(kYahooQuote);
+                  t.expect(q_r.has_value(), "q has a value");
+                  if (!q_r) { return; }
+                  const auto q = *q_r;
                   t.expect(q.symbol == "AAPL" && q.asset_class == AssetClass::equity,
                            "Yahoo feed quote stamped equity");
                   // The SAME feed instance is reused for a chain (composability).
-                  const auto ch = feed.option_chain(kYahooOptions).value();
+                  const auto ch_r = feed.option_chain(kYahooOptions);
+                  t.expect(ch_r.has_value(), "ch has a value");
+                  if (!ch_r) { return; }
+                  const auto ch = *ch_r;
                   t.expect(ch.calls.size() == 1, "reused feed decodes option chain");
                   // A non-Yahoo provider's option_chain is honestly not_implemented.
                   const auto av = Feed::from(DataProvider::alpha_vantage);
@@ -225,8 +252,25 @@ auto main() -> int {
                   t.expect(!none && none == std::unexpected(MathError::not_implemented),
                            "AV option_chain -> not_implemented");
                   // Provider-dispatched bars via the free function.
-                  const auto bars = parse_bars(DataProvider::alpaca, kAlpacaBars).value();
+                  const auto bars_r = parse_bars(DataProvider::alpaca, kAlpacaBars);
+                  t.expect(bars_r.has_value(), "bars has a value");
+                  if (!bars_r) { return; }
+                  const auto bars = *bars_r;
                   t.expect(bars.size() == 2, "dispatched Alpaca bars");
+              })
+        .test("numbers_the_library_would_throw_on",
+              [](TestContext& t) {
+                  const auto r = yahoo::parse_quote(
+                      R"j({"chart":{"result":[{"meta":{"symbol":"A","regularMarketPrice":1,"regularMarketTime":1e300}}]}})j");
+                  t.expect(!r, "a time beyond 64 bits");
+              })
+        .test("dates_that_do_not_exist_and_zones",
+              [](TestContext& t) {
+                  t.expect(!epoch_seconds_from_iso("2023-02-29"), "not a leap year");
+                  t.expect(!epoch_seconds_from_iso("2024-07-18T-1:00:00Z"), "a signed hour");
+                  t.expect(!epoch_seconds_from_iso("2024-07-18junk"), "text after the date");
+                  const auto east = epoch_seconds_from_iso("2024-07-18T20:00:00+05:30");
+                  t.expect(east && *east == 1721332800 - 19800, "an offset is applied");
               })
         .run();
 }

@@ -85,6 +85,24 @@ auto logistic_cycles(double r, std::int64_t period) -> Verdict {
     return fuzz::pass();
 }
 
+// The 2-cycle of r x (1 - x / S), with multiplier 4 + 2 r - r^2, for S of any size.
+auto two_cycle_of_any_size(double r, double size) -> Verdict {
+    const DiscreteMap f = [r, size](std::span<const double> x, std::span<double> out) -> Result<void> {
+        out.front() = r * x.front() * (1.0 - x.front() / size);
+        return {};
+    };
+    const double low = (r + 1.0 - std::sqrt((r + 1.0) * (r - 3.0))) / (2.0 * r);
+    const auto found = find_periodic_point(f, Vec{1.001 * low * size}, 2);
+    if (!found) {
+        return std::string{to_string_view(found.error())};
+    }
+    if (found->orbit.size() != 2 || std::abs(found->orbit[0][0] / size - low) > 1e-9 ||
+        std::abs(found->multipliers[0].real() - (4.0 + 2.0 * r - r * r)) > 1e-5) {
+        return std::format("{} points, {} multiplier {}", found->orbit.size(), found->orbit[0][0], found->multipliers[0].real());
+    }
+    return fuzz::pass();
+}
+
 auto rigid(double alpha, double x0, std::int64_t count) -> Verdict {
     const auto found = rotation_number([alpha](double x) { return x + alpha; }, x0, static_cast<std::size_t>(count));
     if (!found) {
@@ -173,6 +191,7 @@ auto main() -> int {
         .function("subshift_entropy",
                   [](const Word& w, std::int64_t n) {
                       std::vector<std::uint32_t> a(w.begin(), w.end());
+                      a.resize(std::min(a.size(), static_cast<std::size_t>(n * n)));
                       return count(subshift_entropy(a, static_cast<std::size_t>(n)));
                   },
                   words, fuzz::integers(0, 4))
@@ -205,6 +224,8 @@ auto main() -> int {
         .law("Newton's identities of the zeta function", newton_identities, words)
         .law("traces stay below the entropy bound", entropy_from_traces, words)
         .law("the fixed point of the logistic map", logistic_cycles, fuzz::reals(1.2, 3.8), fuzz::integers(1, 6))
+        .law("the 2-cycle of a logistic map of any size", two_cycle_of_any_size, fuzz::reals(3.1, 4.0),
+             fuzz::magnitudes(-12.0, 12.0))
         .law("rigid rotations", rigid, fuzz::reals(-3, 3), fuzz::reals(-5, 5), fuzz::integers(1, 500))
         .law("Sharkovskii's order is a total order", total_order, fuzz::integers(1, 200), fuzz::integers(1, 200),
              fuzz::integers(1, 200))

@@ -74,7 +74,7 @@ The numeric results are double approximations accurate to roughly machine epsilo
   [`numeigen`](numeigen.md)'s `hqr`, but with the orthogonal transformations accumulated;
   `numeigen`'s Gaussian `elmhes` is eigenvalue-only and **cannot** yield an orthogonal `Q`,
   which is why an orthogonal reduction is used here. Wilkinson-style ad-hoc exceptional
-  shifts break cycles. Small subdiagonals are deflated when `|aₗ,ₗ₋₁| < tol·(|aₗ₋₁,ₗ₋₁| +
+  shifts break cycles. Small subdiagonals are deflated when `|aₗ,ₗ₋₁| ≤ tol·(|aₗ₋₁,ₗ₋₁| +
   |aₗ,ₗ|)`.
 
 ## API
@@ -85,7 +85,7 @@ All entry points are free functions in `namespace nimblecas`, `[[nodiscard]]`.
 | :--- | :--- | :--- |
 | `exact_orthogonal_qr` | `auto exact_orthogonal_qr(const Matrix& a) -> Result<ExactOrthogonalQr>` | Exact Gram-Schmidt `A = Q·R` over ℚ. `q` is `m×n` with `QᵀQ` diagonal; `r` is `n×n` upper-triangular unit-diagonal; `Q·R == A` exactly. |
 | `numeric_qr` | `auto numeric_qr(std::span<const double> a, std::size_t rows, std::size_t cols) -> Result<NumericQr>` | Householder QR of the `m×n` row-major real `a`. `q` is `m×m` orthonormal, `r` is `m×n` upper-triangular, `Q·R ≈ A`. |
-| `real_schur` | `auto real_schur(std::span<const double> a, std::size_t n, double tol = 1e-12, std::size_t max_iter = 1000) -> Result<NumericSchur>` | Real Schur form `A = Q·T·Qᵀ` of the `n×n` row-major real `a`. `q` orthogonal, `t` quasi-upper-triangular. |
+| `real_schur` | `auto real_schur(std::span<const double> a, std::size_t n, double tol = 1e-12, std::size_t max_iter = 1000) -> Result<NumericSchur>` | Real Schur form `A = Q·T·Qᵀ` of the `n×n` row-major real `a`. `q` orthogonal, `t` quasi-upper-triangular. A `tol` below machine epsilon counts as epsilon, and a `max_iter` above 10 000 counts as 10 000. |
 | `schur_eigenvalues` | `auto schur_eigenvalues(const NumericSchur& s, double tol = 1e-9) -> Result<std::vector<std::complex<double>>>` | Eigenvalues read off `T`'s 1×1 / 2×2 blocks. Agrees with `numeigen::eigenvalues_qr`. |
 | `qr_residual` | `auto qr_residual(const NumericQr& d, std::span<const double> a) -> Result<double>` | Frobenius residual `‖Q·R − A‖_F`. |
 | `schur_residual` | `auto schur_residual(const NumericSchur& s, std::span<const double> a) -> Result<double>` | Frobenius residual `‖Q·T·Qᵀ − A‖_F`. |
@@ -112,7 +112,11 @@ struct NumericSchur { std::size_t n;
 | `exact_orthogonal_qr`: `int64` entry arithmetic overflows | `MathError::overflow` |
 | `numeric_qr` / `real_schur`: `a.size()` ≠ product of the dimensions | `MathError::domain_error` |
 | `numeric_qr` / `real_schur`: the dimension product would wrap `std::size_t` | `MathError::overflow` |
+| `numeric_qr`: a non-finite entry; `schur_eigenvalues`, `real_schur`: a non-finite entry or a negative or NaN `tol` | `MathError::domain_error` |
+| `numeric_qr`: more than 2000 rows; `real_schur`: more than 1000 rows | `MathError::not_implemented` |
 | `real_schur`: a block does not converge within `max_iter` sweeps | `MathError::not_implemented` (honest "not solved") |
+| An entry of `R` or `T`, or an eigenvalue, beyond a double | `MathError::overflow` |
+| A residual or the orthonormality defect that is not a finite double | `MathError::overflow` |
 | `schur_eigenvalues` / residual helpers: struct/span size mismatch | `MathError::domain_error` |
 
 A `0×0` matrix is **not** an error on any path: it is an empty decomposition.

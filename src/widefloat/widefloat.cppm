@@ -118,7 +118,7 @@ struct WideComplex {
 [[nodiscard]] auto wide_sqrt(const WideReal& x) -> WideReal;  // undefined for x < 0
 [[nodiscard]] auto wide_exp(const WideReal& x) -> WideReal;
 [[nodiscard]] auto wide_log(const WideReal& x) -> WideReal;  // undefined for x <= 0
-[[nodiscard]] auto wide_pow(const WideReal& x, const WideReal& y) -> WideReal;  // x > 0
+[[nodiscard]] auto wide_pow(const WideReal& x, const WideReal& y) -> WideReal;  // x > 0; for x <= 0 the result is undefined (defined() is false), with no error
 // Relative error below 2^-480, near the zeros too.
 [[nodiscard]] auto wide_sinh(const WideReal& x) -> WideReal;
 [[nodiscard]] auto wide_cosh(const WideReal& x) -> WideReal;

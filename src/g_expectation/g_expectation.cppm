@@ -27,7 +27,7 @@ enum class Curvature : std::uint8_t { linear, convex, concave, mixed };
 // The sign of the second derivative on the whole line, decided exactly.
 [[nodiscard]] auto curvature(const BigRationalPoly& p) -> Result<Curvature>;
 // E p(X) for a G-normal X. It is the mean for the normal law with the upper variance when p is convex, and with the lower
-// one when p is concave. not_implemented for another p, for which solve_g_heat gives a number.
+// one when p is concave. not_implemented when p is mixed (its second derivative changes sign) and lower != upper.
 [[nodiscard]] auto g_normal_mean(const BigRationalPoly& p, const BigRational& lower, const BigRational& upper) -> Result<BigRational>;
 // The largest and the smallest probability of X > c. undefined_value for a lower bound 0, where the largest is 1 for every
 // c < 0 and jumps there.

@@ -41,6 +41,10 @@ auto last(const Trajectory& t, const std::string& name) -> double {
     return v.empty() ? std::numeric_limits<double>::quiet_NaN() : v.back();
 }
 
+auto minus_half() -> Expr {
+    return Expr::symbol("level").add(Expr::real(-0.5));
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -185,6 +189,136 @@ auto main() -> int {
                   // Samples at 0, 0.5, 1: 0, 0.15 -> 0.125, 0.3 -> 0.3125.
                   const auto got = column(a, "q.y");
                   t.expect(got == std::vector<double>{0.0, 0.0, 0.125, 0.3125}, "held");
+              })
+        .test("a guard that jumps",
+              [](TestContext& t) {
+                  // The held value of time, sampled every 0.3, passes 0.5 by a jump at t = 0.6:
+                  // the machine goes over there.
+                  const Machine machine{.states = 2, .inputs = {"level"},
+                                        .transitions = {{0, 1, minus_half(), {}}}};
+                  const auto chart = state_machine("m", machine);
+                  t.expect(chart.has_value(), "machine");
+                  if (!chart) {
+                      return;
+                  }
+                  Model model;
+                  model.components = {sampled_block("held", u(), 0.3),
+                                      source("clock", Expr::symbol("time")), *chart};
+                  model.connections = {{"clock.y", "held.u"}, {"held.y", "m.level"}};
+                  const auto r = run(t, model, 1.0);
+                  t.expect(last(r, "m.state") == 1.0, "state after the jump");
+              })
+        .test("sampled systems",
+              [](TestContext& t) {
+                  // y(k) = 0.5 y(k-1) + u(k-1) with u = 1: y(k) = 2 (1 - 2^-k), and with
+                  // feedthrough, y + u, one more.
+                  for (const double d : {0.0, 1.0}) {
+                      const auto f = discrete_block("f", {.a = {1, 1, {0.5}}, .b = {1, 1, {1}},
+                                                          .c = {1, 1, {1}}, .d = {1, 1, {d}},
+                                                          .dt = 0.5});
+                      t.expect(f.has_value(), "builds");
+                      if (!f) {
+                          return;
+                      }
+                      const Model m{.components = {source("one", num(1)), *f},
+                                    .connections = {{"one.y", "f.u"}}, .open = {}};
+                      const auto r = run(t, m, 2.25, 10);
+                      t.expect(std::abs(last(r, "f.y") - (2 * (1 - 1.0 / 16) + d)) < 1e-12,
+                               std::format("value {}", last(r, "f.y")));
+                  }
+                  const auto continuous = discrete_block(
+                      "f", {.a = {1, 1, {0}}, .b = {1, 1, {1}}, .c = {1, 1, {1}},
+                            .d = {1, 1, {0}}});
+                  t.expect(!continuous && continuous == std::unexpected(MathError::domain_error),
+                           "continuous refused");
+              })
+        .test("discontinuities",
+              [](TestContext& t) {
+                  // Towards 1 from 0 at no more than 2 a second, then a lag of 0.1 s: the limit
+                  // holds while (1 - y) / 0.1 > 2, to y = 0.8 at t = 0.4.
+                  const auto rate = rate_limiter("r", 2, 2, 0.1);
+                  // The integral of cos, held at 0.5 from asin 0.5 to pi/2, then sin t - 0.5
+                  // until it reaches -0.5 (sin t = 0), held to 3 pi/2, then sin t + 0.5.
+                  const auto held = limited_integrator("i", -0.5, 0.5, 0);
+                  // Play 1 around sin 4t looked at often: at t = pi/8 u = 1, y = 0.5; at
+                  // 3 pi/8 u = -1, y = -0.5; at pi/2 u = 0 from below, y still -0.5.
+                  const auto play = backlash("b", 1, std::numbers::pi / 800);
+                  t.expect(rate.has_value() && held.has_value() && play.has_value(), "build");
+                  if (!rate || !held || !play) {
+                      return;
+                  }
+                  const auto time = Expr::symbol("time");
+                  const Model m{
+                      .components = {source("one", num(1)), *rate,
+                                     source("c", Expr::apply("cos", {time})), *held,
+                                     source("s", Expr::apply("sin", {num(4).mul(time)})), *play},
+                      .connections = {{"one.y", "r.u"}, {"c.y", "i.u"}, {"s.y", "b.u"}},
+                      .open = {}};
+                  const auto a = run(t, m, 0.4, 2);
+                  t.expect(std::abs(last(a, "r.y") - 0.8) < 1e-6, "rate limit");
+                  const auto b = run(t, m, 2, 2);
+                  t.expect(std::abs(last(b, "i.y") - (std::sin(2.0) - 0.5)) < 1e-6,
+                           std::format("upper {}", last(b, "i.y")));
+                  t.expect(std::abs(last(b, "r.y") - (1 - 0.2 * std::exp(-16.0))) < 1e-6,
+                           "lag");
+                  const auto c = run(t, m, 6, 2);
+                  t.expect(std::abs(last(c, "i.y") - (std::sin(6.0) + 0.5)) < 1e-6,
+                           std::format("lower {}", last(c, "i.y")));
+                  const auto d = run(t, m, std::numbers::pi / 2, 2);
+                  t.expect(std::abs(last(d, "b.y") + 0.5) < 1e-3,
+                           std::format("play {}", last(d, "b.y")));
+                  const auto on_limit = limited_integrator("i", 0, 1, 0);
+                  t.expect(!on_limit && on_limit == std::unexpected(MathError::domain_error),
+                           "start on a limit");
+              })
+        .test("controlled sources",
+              [](TestContext& t) {
+                  // A source of 2 V controls each of the four, each into 10 ohm; the current
+                  // controlled ones take the 2 / 4 A of a 4 ohm resistor in series.
+                  Model m;
+                  m.components = {voltage_source("s", num(2)), ground("g"), resistor("in", 4),
+                                  voltage_controlled_voltage_source("e", 3),
+                                  voltage_controlled_current_source("gm", 0.25),
+                                  current_controlled_voltage_source("h", 6),
+                                  current_controlled_current_source("f", 5),
+                                  resistor("re", 10), resistor("rg", 10), resistor("rh", 10),
+                                  resistor("rf", 10)};
+                  m.connections = {{"s.n", "g.p"},     {"s.p", "e.p1"},    {"e.n1", "g.p"},
+                                   {"s.p", "gm.p1"},   {"gm.n1", "g.p"},   {"s.p", "in.p"},
+                                   {"in.n", "h.p1"},   {"h.n1", "f.p1"},   {"f.n1", "g.p"},
+                                   {"e.p2", "re.p"},   {"re.n", "g.p"},    {"e.n2", "g.p"},
+                                   {"gm.p2", "rg.p"},  {"rg.n", "g.p"},    {"gm.n2", "g.p"},
+                                   {"h.p2", "rh.p"},   {"rh.n", "g.p"},    {"h.n2", "g.p"},
+                                   {"f.p2", "rf.p"},   {"rf.n", "g.p"},    {"f.n2", "g.p"}};
+                  const auto r = run(t, m, 1, 2);
+                  // e: 6 V. gm: 0.5 A into p2 comes out of the resistor: -5 V. h: 3 V.
+                  // f: 2.5 A likewise: -25 V.
+                  t.expect(std::abs(last(r, "re.v") - 6) < 1e-12, "vcvs");
+                  t.expect(std::abs(last(r, "rg.v") + 5) < 1e-12, "vccs");
+                  t.expect(std::abs(last(r, "rh.v") - 3) < 1e-12, "ccvs");
+                  t.expect(std::abs(last(r, "rf.v") + 25) < 1e-12, "cccs");
+              })
+        .test("a simplex astride a minimum",
+              [](TestContext& t) {
+                  // v(0.5) of an RC circuit charged from the level: the least cost, zero, is at
+                  // the level that gave the wanted voltage. A first simplex from 1 stops with
+                  // two corners of equal cost on each side of it.
+                  const double e = 9.75;
+                  const double tau = 1831.6796 * 0.0009560906;
+                  const double wanted = e * -std::expm1(-0.5 / tau);
+                  Model m;
+                  m.components = {voltage_source("s", Expr::symbol("level")), ground("g"),
+                                  resistor("r", 1831.6796), capacitor("c", 0.0009560906)};
+                  m.components.front().parameters.emplace_back("level", 0.0);
+                  m.connections = {{"s.p", "r.p"}, {"r.n", "c.p"}, {"c.n", "g.p"},
+                                   {"s.n", "g.p"}};
+                  const auto best = optimize_parameters(
+                      m, {"s.level"}, {1.0}, 0.5, [&](const Trajectory& run_of) {
+                          return std::pow(last(run_of, "c.v") - wanted, 2);
+                      });
+                  t.expect(best.has_value(), "searched");
+                  t.expect(best && std::abs(best->x.front() - e) < 1e-3,
+                           std::format("level {}", best ? best->x.front() : 0.0));
               })
         .test("state machine",
               [](TestContext& t) {
@@ -369,7 +503,7 @@ auto main() -> int {
                   for (const double time : reference.times) {
                       t.expect(time == 0 || hybrid_advance(m, time - m.time), "advance");
                       for (const std::string name : {"ball.h", "ball.w", "room.temp", "ctl.heater",
-                                                     "ctl.switches", "copy.held", "late.out"}) {
+                                                     "ctl.switches", "copy.held", "late.out", "m.state"}) {
                           const auto values = column(reference, name);
                           const double want = row < values.size() ? values.at(row) : 0;
                           t.expect(std::abs(at(name) - want) < 2e-5,
@@ -378,6 +512,7 @@ auto main() -> int {
                       ++row;
                   }
                   t.expect(at("ctl.switches") >= 2, "switched");
+                  t.expect(at("m.state") == 1.0, "the event at a jump");
                   t.expect(!model_source(event_model(), "a b").has_value(), "name");
               })
         .test("generated step against the simulation",

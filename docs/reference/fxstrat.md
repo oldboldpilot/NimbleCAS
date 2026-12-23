@@ -31,7 +31,7 @@ Depends on [`core`](core.md) and [`pricing`](pricing.md). Namespace `nimblecas::
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
 | `garman_kohlhagen` | `auto garman_kohlhagen(bool is_call, double spot, double strike, double rate_domestic, double rate_foreign, double vol, double time) -> Result<double>` | FX option price = Black-Scholes with `q := rate_foreign`. Non-physical spec → `domain_error`. |
-| `cip_forward` | `auto cip_forward(double spot, double rate_domestic, double rate_foreign, double time) -> Result<double>` | `S·e^{(r_d − r_f)·T}`. `spot <= 0` or `time < 0` → `domain_error`. |
+| `cip_forward` | `auto cip_forward(double spot, double rate_domestic, double rate_foreign, double time) -> Result<double>` | `S·e^{(r_d − r_f)·T}`. `spot <= 0`, `time < 0` or a non-finite input → `domain_error`. |
 | `forward_points` | `auto forward_points(double spot, double rate_domestic, double rate_foreign, double time) -> Result<double>` | CIP forward − spot. |
 | `covered_interest_arbitrage` | `auto covered_interest_arbitrage(double spot, double forward_market, double rate_domestic, double rate_foreign, double time) -> Result<double>` | `forward_market − CIP forward` (per unit foreign); non-zero beyond costs is an arbitrage. |
 
@@ -52,7 +52,7 @@ Fluent struct (borrow domestic / invest foreign). Fields: `notional`, `rate_borr
 | Condition | Error |
 | :--- | :--- |
 | `garman_kohlhagen` with a non-physical spec | `MathError::domain_error` (from pricing) |
-| `cip_forward` / `forward_points` / `covered_interest_arbitrage` with `spot <= 0` or `time < 0` | `MathError::domain_error` |
+| `cip_forward` / `forward_points` / `covered_interest_arbitrage` with `spot <= 0`, `time < 0` or a non-finite input | `MathError::domain_error` |
 
 ## Worked example
 

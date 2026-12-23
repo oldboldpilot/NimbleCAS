@@ -545,6 +545,55 @@ auto batched_cg_csr(const std::vector<System>& batch) -> Verdict {
     return pass();
 }
 
+// A right-hand side at the edge of the range of a double: its norm, taken as it stands, is 0 or
+// infinite. Brought back to size, device and CPU solve it like any other.
+auto extreme_right_sides(const System& s, double scale) -> Verdict {
+    System far = s;
+    for (double& v : far.b) {
+        v *= scale;
+    }
+    const auto check = [&](const Result<gpu::CgCsrResult>& device,
+                           const Result<IterativeResult>& cpu) -> Verdict {
+        if (!device) {
+            return failed(device);
+        }
+        if (!cpu) {
+            return "the CPU refused what the device solved";
+        }
+        gpu::CgCsrResult near_device = *device;
+        IterativeResult near_cpu = *cpu;
+        for (double& v : near_device.x) {
+            v /= scale;
+        }
+        for (double& v : near_cpu.x) {
+            v /= scale;
+        }
+        near_device.residual /= scale;
+        near_cpu.residual /= scale;
+        return solves(s, near_device, near_cpu);
+    };
+    if (auto verdict = check(gpu::cg_csr(far.rows, far.cols, far.values, far.b), cg_on_cpu(far))) {
+        return verdict;
+    }
+    const auto stabilised =
+        on_cpu(far, [](const auto& a, const Vector& b) { return bicgstab(a, b); });
+    if (auto verdict =
+            check(gpu::bicgstab_csr(far.rows, far.cols, far.values, far.b), stabilised)) {
+        return verdict;
+    }
+    const auto restarted =
+        on_cpu(far, [](const auto& a, const Vector& b) { return gmres(a, b, 1e-10, 1000, 30); });
+    if (auto verdict = check(gpu::gmres_csr(far.rows, far.cols, far.values, far.b), restarted)) {
+        return verdict;
+    }
+    const std::vector<gpu::CsrSystem> views{{far.rows, far.cols, far.values, far.b}};
+    const auto batch = gpu::batched_cg_csr(views);
+    if (!batch || batch->size() != 1) {
+        return "the batch failed";
+    }
+    return check(batch->front(), cg_on_cpu(far));
+}
+
 // --- Finance ------------------------------------------------------------------
 
 struct Option : gpu::BsOption {
@@ -1052,8 +1101,8 @@ auto is_power_of_two(int v) -> Verdict {
 
 auto main() -> int {
     if (!gpu::available()) {
-        std::println("no CUDA device");
-        return 1;
+        std::println("fuzz: nimblecas.gpu: skipped, nothing was run: no CUDA device is visible");
+        return 77;
     }
     const auto coefficients = fuzz::vectors_of(fuzz::reals(-5.0, 5.0), 0, 12);
     const auto points = fuzz::vectors_of(fuzz::reals(-2.0, 2.0), 1, 700);
@@ -1083,6 +1132,8 @@ auto main() -> int {
         .function("bicgstab_csr", bicgstab_csr, systems(false))
         .function("gmres_csr", gmres_csr, systems(false), whole(5, 50))
         .function("batched_cg_csr", batched_cg_csr, fuzz::vectors_of(systems(true), 1, 6))
+        .law("extreme_right_sides", extreme_right_sides, systems(true),
+             fuzz::one_of(std::vector{1e-200, 1e200}))
         .function("black_scholes_batch", black_scholes_batch, portfolios(300))
         .function("black_scholes_batch_graphed", black_scholes_batch_graphed, portfolios(300),
                   whole(-1, 3))

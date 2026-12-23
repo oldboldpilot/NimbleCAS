@@ -700,6 +700,9 @@ auto manifold_states(const PeriodicOrbit& orbit, double mu, Manifold which, doub
             s.r.at(i) += offset / length * carried.at(i);
             s.v.at(i) += offset / length * carried.at(rate);
         }
+        if (!finite_state(s)) {
+            return make_error<State>(MathError::overflow);
+        }
         return s;
     };
     // From one phase to the next, so that the work grows with the count and not with its square.

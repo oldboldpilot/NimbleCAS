@@ -75,8 +75,12 @@ auto damage_law(std::int64_t seed) -> Verdict {
         "connector Pin Real v; flow Real i; end Pin;\n"
         "model R parameter Real R = 2; Pin p, n; equation p.v - n.v = R*p.i; p.i + n.i = 0; end R;\n"
         "model T parameter Real k = 1; R a(R = k), b; Real x(start = 1, fixed = true);\n"
-        "equation der(x) = -k*x; connect(a.p, b.n); /* c */ end T;\n";
-    const std::string_view letters = "()=;,.+-*/^\"ab1 [x\n{";
+        "equation der(x) = -k*x; connect(a.p, b.n); /* c */ end T;\n"
+        "record S Real q(start = 1); end S; function f input Real a; output Real y; algorithm "
+        "y := a; end f;\n"
+        "model U parameter Real n[2] = {2, 3}; S s; Real z[n[1]](each start = 0); equation "
+        "s.q = f(1); for i in 1:n[1] loop z[i] = s.q + i; end for; end U;\n";
+    const std::string_view letters = "()=;,.+-*/^\"ab1 [x\n{}]:sfi";
     for (auto changes = engine() % 4 + 1; changes > 0; --changes) {
         const auto at = static_cast<std::size_t>(engine() % text.size());
         const auto how = engine() % 3;
@@ -99,6 +103,34 @@ auto damage_law(std::int64_t seed) -> Verdict {
     return fuzz::pass();
 }
 
+// A function of one argument is the expression in its place, and a loop over an array is what is
+// written out.
+auto function_law(std::int64_t seed) -> Verdict {
+    std::mt19937_64 engine(static_cast<std::uint64_t>(seed));
+    const Written e = expression(engine, 1.0, 1);
+    const auto n = static_cast<int>(engine() % 5 + 1);
+    const std::string source = std::format(
+        "function twice input Real a; output Real y; algorithm y := a + a; end twice;\n"
+        "model M Real x[{0}]; equation x[1] = {1}; for i in 1:{0} - 1 loop\n"
+        "x[i + 1] = twice(x[i]) - x[i] + i; end for; end M;",
+        std::max(n, 2), e.text);
+    const auto model = import_modelica(source);
+    if (!model) {
+        return model.error().message + " for " + source;
+    }
+    const auto run = simulate(*model, 1.0, {.samples = 2});
+    if (!run) {
+        return run.error().message + " for " + source;
+    }
+    const int size = std::max(n, 2);
+    const auto last = series(*run, std::format("M.x[{}]", size));
+    const double want = e.value + size * (size - 1) / 2.0;
+    if (!last || !(std::abs(last->back() - want) <= 1e-8 * (1 + std::abs(want)))) {
+        return "wrong value of " + source;
+    }
+    return fuzz::pass();
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -106,5 +138,6 @@ auto main() -> int {
     return fuzz::Suite("fuzz: nimblecas.modelica", 200)
         .function("import_modelica", expression_law, seed)
         .function("import_modelica", damage_law, seed)
+        .function("import_modelica", function_law, seed)
         .run();
 }

@@ -18,21 +18,22 @@
 // MathError::not_implemented (the closest honest variant available) — it is the signal
 // "this input was not solved", never a silently truncated or fabricated spectrum.
 //
-// ALGORITHM. The matrix is first reduced to upper Hessenberg form by Gaussian elimination
-// with pivoting (EISPACK elmhes), then driven to real Schur form by the Francis
-// double-shift QR iteration with deflation (EISPACK hqr): small subdiagonal entries are
-// zeroed when |a_{l,l-1}| <= tol*(|a_{l-1,l-1}| + |a_{l,l}|), a trailing 1x1 block yields
-// a real eigenvalue, and a trailing 2x2 block yields its two eigenvalues by the quadratic
-// formula — a real pair when the discriminant is non-negative, else a complex-conjugate
-// pair. Wilkinson-style exceptional shifts are injected periodically to break cycles.
+// ALGORITHM. Symmetric matrices go to cyclic Jacobi. The rest are reduced to Hessenberg form by
+// elimination with pivoting (EISPACK elmhes) and run the Francis double-shift QR iteration of
+// nimblecas.qrschur, where a subdiagonal entry is zeroed when |a_{l,l-1}| <= tol*(|a_{l-1,l-1}| + |a_{l,l}|).
 
 export module nimblecas.numeigen;
 
 import std;
 import nimblecas.core;
 import nimblecas.ratpoly;
+import nimblecas.qrschur;
 
 export namespace nimblecas {
+
+// Sizes beyond these are refused or cut: the work grows with the cube of the dimension.
+inline constexpr std::size_t kMaxNumeigenSize = 1000;
+inline constexpr std::size_t kMaxNumeigenIterations = 10'000;
 
 // All eigenvalues of the n x n real matrix given row-major in `a` (length n*n), computed
 // numerically by the QR algorithm. Returned as std::complex<double>; real eigenvalues have
@@ -40,6 +41,9 @@ export namespace nimblecas {
 // `max_iter` caps the QR sweeps allowed per deflated block. A 0x0 matrix yields an empty
 // vector. Fails with domain_error when a.size() != n*n, overflow when the index arithmetic
 // for n would wrap, and not_implemented when a block does not converge within max_iter.
+// A non-finite entry or a negative or NaN tol is domain_error; a tol below epsilon counts as
+// epsilon; more than kMaxNumeigenSize rows are not_implemented and max_iter is cut to
+// kMaxNumeigenIterations; an eigenvalue beyond a double is overflow.
 [[nodiscard]] auto eigenvalues_qr(std::span<const double> a, std::size_t n,
                                   double tol = 1e-12, std::size_t max_iter = 1000)
     -> Result<std::vector<std::complex<double>>>;
@@ -67,45 +71,23 @@ namespace {
 // matrix) is a future extension, not handled here.
 enum class MatrixKind : std::uint8_t { diagonal, triangular, symmetric, skew_symmetric, general };
 
-// Classify `a` (n x n, row-major) up to a relative tolerance. Detection is order-sensitive:
-// diagonal is a special triangular, and both are checked before symmetry, so a diagonal
-// matrix never reports "symmetric". An entry is treated as zero when its magnitude is
-// <= tol * (largest magnitude entry). When no structure is detected the honest fallback is
-// `general`, which is always correct (merely slower) — a mis-detection can only cost speed,
-// never correctness, and the symmetric/skew tests below never fire on a non-symmetric input.
-[[nodiscard]] auto classify(std::span<const double> a, std::size_t n, double tol) -> MatrixKind {
-    double scale = 0.0;
-    for (const double v : a) {
-        scale = std::max(scale, std::fabs(v));
-    }
-    if (scale == 0.0) {
-        return MatrixKind::diagonal;  // the zero matrix
-    }
-    const double eps = tol * scale;
-    bool lower_zero = true;  // all entries strictly below the diagonal are ~0 (upper tri)
-    bool upper_zero = true;  // all entries strictly above the diagonal are ~0 (lower tri)
-    bool sym = true;         // a_ij ~ a_ji
-    bool skew = true;        // a_ij ~ -a_ji and diagonal ~0
+// Classify `a` (n x n, row-major). Diagonal is a special triangular, and both are checked
+// before symmetry, so a diagonal matrix never reports "symmetric". The shortcuts hold for
+// exact structure only: an entry that is small beside the largest one can still decide every
+// eigenvalue. `general` is always correct, merely slower.
+[[nodiscard]] auto classify(std::span<const double> a, std::size_t n) -> MatrixKind {
+    bool lower_zero = true;  // all entries strictly below the diagonal are 0
+    bool upper_zero = true;  // all entries strictly above the diagonal are 0
+    bool sym = true;         // a_ij == a_ji
+    bool skew = true;        // a_ij == -a_ji, which forces a zero diagonal
     for (std::size_t i = 0; i < n; ++i) {
         for (std::size_t j = 0; j < n; ++j) {
             const double aij = a[i * n + j];
-            if (i < j && std::fabs(aij) > eps) {
-                upper_zero = false;
-            }
-            if (i > j && std::fabs(aij) > eps) {
-                lower_zero = false;
-            }
-            if (i != j) {
-                const double aji = a[j * n + i];
-                if (std::fabs(aij - aji) > eps) {
-                    sym = false;
-                }
-                if (std::fabs(aij + aji) > eps) {
-                    skew = false;
-                }
-            } else if (std::fabs(aij) > eps) {
-                skew = false;  // a skew-symmetric matrix has a zero diagonal
-            }
+            const double aji = a[j * n + i];
+            upper_zero = upper_zero && (i >= j || aij == 0.0);
+            lower_zero = lower_zero && (i <= j || aij == 0.0);
+            sym = sym && aij == aji;
+            skew = skew && aij == -aji;
         }
     }
     if (upper_zero && lower_zero) {
@@ -161,178 +143,6 @@ auto elmhes(std::vector<double>& H, std::ptrdiff_t N, std::ptrdiff_t S) -> void 
             }
         }
     }
-}
-
-// Francis double-shift QR on the upper-Hessenberg H (1-indexed, stride S), writing the N
-// eigenvalues into wr/wi (real and imaginary parts, 1-indexed 1..N). Returns std::nullopt
-// on success, or MathError::not_implemented if a block fails to reach the deflation
-// tolerance within `max_iter` sweeps (an honest non-convergence signal). Ported from the
-// EISPACK hqr algorithm; the deflation and shift-cutoff tests use the relative `tol`.
-[[nodiscard]] auto hqr(std::vector<double>& H, std::ptrdiff_t N, std::ptrdiff_t S,
-                       std::vector<double>& wr, std::vector<double>& wi, double tol,
-                       std::size_t max_iter) -> std::optional<MathError> {
-    const auto A = [&](std::ptrdiff_t i, std::ptrdiff_t j) -> double& { return H[i * S + j]; };
-    const auto sgn = [](double a, double b) { return b >= 0.0 ? std::fabs(a) : -std::fabs(a); };
-
-    double anorm = 0.0;
-    for (std::ptrdiff_t i = 1; i <= N; ++i) {
-        for (std::ptrdiff_t j = std::max<std::ptrdiff_t>(i - 1, 1); j <= N; ++j) {
-            anorm += std::fabs(A(i, j));
-        }
-    }
-
-    std::ptrdiff_t nn = N;  // active trailing submatrix is rows/cols 1..nn
-    double t = 0.0;         // accumulated shift restored into the eigenvalues
-    while (nn >= 1) {
-        std::size_t its = 0;
-        std::ptrdiff_t l = 0;
-        do {
-            // Search for a negligible subdiagonal entry to deflate at (row l).
-            for (l = nn; l >= 2; --l) {
-                double s = std::fabs(A(l - 1, l - 1)) + std::fabs(A(l, l));
-                if (s == 0.0) {
-                    s = anorm;
-                }
-                if (std::fabs(A(l, l - 1)) <= tol * s) {
-                    A(l, l - 1) = 0.0;
-                    break;
-                }
-            }
-            double x = A(nn, nn);
-            if (l == nn) {
-                // One real eigenvalue split off (1x1 block).
-                wr[nn] = x + t;
-                wi[nn] = 0.0;
-                --nn;
-            } else {
-                double y = A(nn - 1, nn - 1);
-                double w = A(nn, nn - 1) * A(nn - 1, nn);
-                if (l == nn - 1) {
-                    // Two eigenvalues of the trailing 2x2 block by the quadratic formula.
-                    const double p = 0.5 * (y - x);
-                    const double q = p * p + w;
-                    double z = std::sqrt(std::fabs(q));
-                    x += t;
-                    if (q >= 0.0) {  // real pair
-                        z = p + sgn(z, p);
-                        wr[nn - 1] = wr[nn] = x + z;
-                        if (z != 0.0) {
-                            wr[nn] = x - w / z;
-                        }
-                        wi[nn - 1] = wi[nn] = 0.0;
-                    } else {  // complex-conjugate pair
-                        wr[nn - 1] = wr[nn] = x + p;
-                        wi[nn] = z;
-                        wi[nn - 1] = -z;
-                    }
-                    nn -= 2;
-                } else {
-                    // No deflation yet: perform a Francis double-shift QR sweep.
-                    if (its >= max_iter) {
-                        return MathError::not_implemented;  // honest non-convergence signal
-                    }
-                    if (its != 0 && its % 10 == 0) {
-                        // Exceptional (ad-hoc Wilkinson) shift to break a cycle.
-                        t += x;
-                        for (std::ptrdiff_t i = 1; i <= nn; ++i) {
-                            A(i, i) -= x;
-                        }
-                        const double s = std::fabs(A(nn, nn - 1)) + std::fabs(A(nn - 1, nn - 2));
-                        y = x = 0.75 * s;
-                        w = -0.4375 * s * s;
-                    }
-                    ++its;
-
-                    // Locate the start row m of the bulge chase.
-                    std::ptrdiff_t m = nn - 2;
-                    double p = 0.0;
-                    double q = 0.0;
-                    double r = 0.0;
-                    double z = 0.0;
-                    for (m = nn - 2; m >= l; --m) {
-                        z = A(m, m);
-                        const double rr = x - z;
-                        const double ss = y - z;
-                        p = (rr * ss - w) / A(m + 1, m) + A(m, m + 1);
-                        q = A(m + 1, m + 1) - z - rr - ss;
-                        r = A(m + 2, m + 1);
-                        const double s = std::fabs(p) + std::fabs(q) + std::fabs(r);
-                        p /= s;
-                        q /= s;
-                        r /= s;
-                        if (m == l) {
-                            break;
-                        }
-                        const double u = std::fabs(A(m, m - 1)) * (std::fabs(q) + std::fabs(r));
-                        const double v = std::fabs(p) * (std::fabs(A(m - 1, m - 1)) + std::fabs(z) +
-                                                   std::fabs(A(m + 1, m + 1)));
-                        if (u <= tol * v) {
-                            break;
-                        }
-                    }
-                    for (std::ptrdiff_t i = m + 2; i <= nn; ++i) {
-                        A(i, i - 2) = 0.0;
-                        if (i != m + 2) {
-                            A(i, i - 3) = 0.0;
-                        }
-                    }
-                    // Chase the bulge down the subdiagonal with Householder reflections.
-                    for (std::ptrdiff_t k = m; k <= nn - 1; ++k) {
-                        if (k != m) {
-                            p = A(k, k - 1);
-                            q = A(k + 1, k - 1);
-                            r = 0.0;
-                            if (k != nn - 1) {
-                                r = A(k + 2, k - 1);
-                            }
-                            x = std::fabs(p) + std::fabs(q) + std::fabs(r);
-                            if (x != 0.0) {
-                                p /= x;
-                                q /= x;
-                                r /= x;
-                            }
-                        }
-                        const double s = sgn(std::sqrt(p * p + q * q + r * r), p);
-                        if (s != 0.0) {
-                            if (k == m) {
-                                if (l != m) {
-                                    A(k, k - 1) = -A(k, k - 1);
-                                }
-                            } else {
-                                A(k, k - 1) = -s * x;
-                            }
-                            p += s;
-                            x = p / s;
-                            y = q / s;
-                            z = r / s;
-                            q /= p;
-                            r /= p;
-                            for (std::ptrdiff_t j = k; j <= nn; ++j) {  // row transform
-                                p = A(k, j) + q * A(k + 1, j);
-                                if (k != nn - 1) {
-                                    p += r * A(k + 2, j);
-                                    A(k + 2, j) -= p * z;
-                                }
-                                A(k + 1, j) -= p * y;
-                                A(k, j) -= p * x;
-                            }
-                            std::ptrdiff_t mmin = (nn < k + 3) ? nn : k + 3;
-                            for (std::ptrdiff_t i = l; i <= mmin; ++i) {  // column transform
-                                p = x * A(i, k) + y * A(i, k + 1);
-                                if (k != nn - 1) {
-                                    p += z * A(i, k + 2);
-                                    A(i, k + 2) -= p * r;
-                                }
-                                A(i, k + 1) -= p * q;
-                                A(i, k) -= p;
-                            }
-                        }
-                    }
-                }
-            }
-        } while (l < nn - 1);
-    }
-    return std::nullopt;
 }
 
 // Eigenvalues of a real SYMMETRIC n x n matrix (0-indexed, row-major copy `M`, taken by
@@ -426,11 +236,43 @@ auto eigenvalues_qr(std::span<const double> a, std::size_t n, double tol, std::s
         return make_error<std::vector<cd>>(MathError::domain_error);
     }
 
+    if (!(tol >= 0.0) ||
+        !std::ranges::all_of(a, [](double x) { return std::isfinite(x); })) {
+        return make_error<std::vector<cd>>(MathError::domain_error);
+    }
+    if (n > kMaxNumeigenSize) {
+        return make_error<std::vector<cd>>(MathError::not_implemented);
+    }
+    // Below epsilon nothing can be told from zero; beyond the cap nothing improves.
+    const double threshold = std::max(tol, std::numeric_limits<double>::epsilon());
+    const std::size_t sweeps = std::min(max_iter, kMaxNumeigenIterations);
+    // Work near 1 and scale the eigenvalues back, so that entries near the ends of the range
+    // of a double neither overflow nor vanish on the way.
+    double largest = 0.0;
+    for (const double x : a) {
+        largest = std::max(largest, std::fabs(x));
+    }
+    int exponent = 0;
+    static_cast<void>(std::frexp(largest, &exponent));
+    std::vector<double> scaled(a.begin(), a.end());
+    for (double& x : scaled) {
+        x = std::ldexp(x, -exponent);
+    }
+    const auto finished = [exponent](std::vector<cd> values) -> Result<std::vector<cd>> {
+        for (cd& z : values) {
+            z = {std::ldexp(z.real(), exponent), std::ldexp(z.imag(), exponent)};
+            if (!std::isfinite(z.real()) || !std::isfinite(z.imag())) {
+                return make_error<std::vector<cd>>(MathError::overflow);
+            }
+        }
+        return values;
+    };
+
     const auto N = static_cast<std::ptrdiff_t>(n);
     const auto S = static_cast<std::ptrdiff_t>(stride);
 
     // Structure-aware dispatch: pick the fastest algorithm that is correct for this shape.
-    switch (classify(a, n, tol)) {
+    switch (classify(a, n)) {
         case MatrixKind::diagonal:
         case MatrixKind::triangular: {
             // Eigenvalues of a (block-free) triangular matrix are its diagonal entries,
@@ -438,15 +280,14 @@ auto eigenvalues_qr(std::span<const double> a, std::size_t n, double tol, std::s
             std::vector<cd> out;
             out.reserve(n);
             for (std::size_t i = 0; i < n; ++i) {
-                out.emplace_back(a[i * n + i], 0.0);
+                out.emplace_back(scaled[i * n + i], 0.0);
             }
-            return out;
+            return finished(std::move(out));
         }
         case MatrixKind::symmetric: {
             // Symmetric => all eigenvalues real; solve by cyclic Jacobi (accurate, real).
             std::vector<double> eig(n, 0.0);
-            std::vector<double> copy(a.begin(), a.end());
-            if (auto err = jacobi_symmetric(std::move(copy), N, eig, tol, max_iter); err) {
+            if (auto err = jacobi_symmetric(scaled, N, eig, threshold, sweeps); err) {
                 return make_error<std::vector<cd>>(*err);
             }
             std::vector<cd> out;
@@ -454,36 +295,37 @@ auto eigenvalues_qr(std::span<const double> a, std::size_t n, double tol, std::s
             for (double e : eig) {
                 out.emplace_back(e, 0.0);
             }
-            return out;
+            return finished(std::move(out));
         }
         case MatrixKind::skew_symmetric:  // purely imaginary +/- pairs; the general path's
         case MatrixKind::general:         // 2x2 blocks already yield them correctly.
             break;
     }
 
-    // General (and skew-symmetric) real matrix: reduce to Hessenberg, then real-Schur QR.
+    // General (and skew-symmetric) real matrix: reduce to Hessenberg form by elimination, which
+    // is half the work of the orthogonal reduction, then the shared QR iteration without vectors.
     // Copy the row-major input into a 1-indexed padded working buffer (row/col 0 unused).
     std::vector<double> H(stride * stride, 0.0);
     for (std::ptrdiff_t i = 1; i <= N; ++i) {
         for (std::ptrdiff_t j = 1; j <= N; ++j) {
-            H[i * S + j] = a[static_cast<std::size_t>((i - 1) * N + (j - 1))];
+            H[i * S + j] = scaled[static_cast<std::size_t>((i - 1) * N + (j - 1))];
         }
     }
 
     elmhes(H, N, S);
-
-    std::vector<double> wr(stride, 0.0);
-    std::vector<double> wi(stride, 0.0);
-    if (auto err = hqr(H, N, S, wr, wi, tol, max_iter); err) {
-        return make_error<std::vector<cd>>(*err);
+    // Below the subdiagonal elmhes leaves its multipliers, which are not part of the matrix.
+    std::vector<double> hessenberg(n * n, 0.0);
+    for (std::size_t i = 0; i < n; ++i) {
+        const std::size_t first = i == 0 ? 0 : i - 1;
+        const auto row = std::span<const double>{H}.subspan((i + 1) * stride + 1 + first, n - first);
+        std::ranges::copy(row, std::span{hessenberg}.subspan(i * n + first, n - first).begin());
     }
-
-    std::vector<cd> out;
-    out.reserve(n);
-    for (std::ptrdiff_t i = 1; i <= N; ++i) {
-        out.emplace_back(wr[static_cast<std::size_t>(i)], wi[static_cast<std::size_t>(i)]);
+    std::vector<double> none;
+    auto values = detail::hessenberg_qr(hessenberg, none, n, threshold, sweeps);
+    if (!values) {
+        return values;
     }
-    return out;
+    return finished(std::move(*values));
 }
 
 auto companion_eigenvalues(const RationalPoly& p, double tol, std::size_t max_iter)
@@ -497,8 +339,8 @@ auto companion_eigenvalues(const RationalPoly& p, double tol, std::size_t max_it
         return std::vector<cd>{};  // a non-zero constant polynomial has no roots
     }
     const auto d = static_cast<std::size_t>(deg);
-    if (d > std::numeric_limits<std::size_t>::max() / d) {  // guard d*d allocation
-        return make_error<std::vector<cd>>(MathError::overflow);
+    if (d > kMaxNumeigenSize) {  // before the d x d matrix is built
+        return make_error<std::vector<cd>>(MathError::not_implemented);
     }
 
     // Monic normalization: divide through by the (non-zero) leading coefficient.

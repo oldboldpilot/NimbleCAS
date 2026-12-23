@@ -21,6 +21,7 @@ The parser is textual. It proves that a test names a function, not that the test
 
 import re
 import sys
+from functools import cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -30,6 +31,7 @@ PENDING = FUZZ / "PENDING.txt"
 EXEMPT = {"testing", "fuzz"}
 
 
+@cache
 def interfaces():
     """Module name (without the nimblecas. prefix) -> interface file."""
     found = {}

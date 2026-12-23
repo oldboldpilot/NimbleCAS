@@ -356,7 +356,7 @@ std::string cuda_source = compile(program, entry, cuda_opts).value();
 ```
 
 The kernel takes one `nc_span` (`cuda::std::span`) for the success flags and one for each argument.
-The file also defines `nc_device_buffer<T>`, which owns such memory on the device:
+The file also defines `nc_device_buffer<T>`, which owns such memory on the device. Read `ok` only once the launch is known to have run: when the launch or the kernel failed, `ok` was never written.
 
 ```cpp
 const nc_device_buffer<nc_int> in(rows);

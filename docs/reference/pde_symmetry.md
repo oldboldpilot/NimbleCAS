@@ -59,8 +59,12 @@ from the tests:
 const Pde line = pde("u_xx", {"x"});
 const PointSymmetry rotation{.variables = {e("-u")}, .unknown = e("x")};
 t.expect(same(prolongation_coefficient(line, rotation, {1}).value(), "1 + u_x^2"), "u_x");
-t.expect(is_lie_symmetry(pde(kHeat), field("4*t*x", "4*t^2", "-(x^2 + 2*t)*u")) == Proof::yes, "projective");
+t.expect(same(prolongation_coefficient(line, rotation, {2}).value(), "3*u_x*u_xx"), "u_xx");
+t.expect(is_lie_symmetry(line, rotation) == Proof::yes, "straight lines stay straight");
 ```
+
+The rotation of the (x, u) plane is a symmetry of u_xx = 0. Its first prolongation coefficient is 1 + u_x^2, its second
+is 3 u_x u_xx, and `is_lie_symmetry` returns `yes`.
 
 ## Verification
 

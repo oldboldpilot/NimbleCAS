@@ -92,6 +92,11 @@ gives the expected value of a polynomial whose coefficients may be symbols too.
 
 - The tests check the CDF and the survival function of a combination to 1e-9 absolute. No accuracy is
   promised for the density.
+- `conditional_probability` and `conditional_expectation` work with logarithms where the probabilities
+  underflow, so a condition such as `X >= 1000` on an exponential variable still gives its probability.
+- `JointDensity` is accurate to about a relative 1e-10 for a density, a probability or a value under a
+  condition, however improbable the condition is. Its expected values are accurate to about
+  1e-10 sqrt(E[g^2]). The interface comment states both.
 - `JointDensity` integrates over a rectangle. It checks that the total is 1, so a narrow peak that it
   cannot see is refused: give a breakpoint near it.
 - A product or a ratio with an atom at 0 times a continuous variable is `not_implemented`. A ratio by a variable with an atom at 0 is `domain_error`.

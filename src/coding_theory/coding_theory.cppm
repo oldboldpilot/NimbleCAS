@@ -31,8 +31,9 @@ struct Decoded {
 
 class LinearCode {
 public:
-    // The code of the given length that these words span; none of them spans the code {0}.
-    // domain_error for length 0; overflow for a length above 4096 or more than 2^20 entries.
+    // The code of the given length that these words span. The list may be empty, giving the code {0}.
+    // domain_error for length 0 or a word that does not fit the field and the length; overflow for a length above
+    // 4096 or when the words hold more than 2^20 entries in all.
     [[nodiscard]] static auto make(gf::TableField field, std::size_t length, std::vector<Word> spanning) -> Result<LinearCode>;
     [[nodiscard]] auto field() const -> const gf::TableField& { return field_; }
     [[nodiscard]] auto length() const -> std::size_t { return length_; }

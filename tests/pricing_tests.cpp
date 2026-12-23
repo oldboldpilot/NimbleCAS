@@ -35,71 +35,128 @@ auto main() -> int {
               [](TestContext& t) {
                   const auto call = atm();
                   const auto put = atm().with_type(OptionType::put);
-                  const double c = black_scholes_price(call).value();
-                  const double p = black_scholes_price(put).value();
+                  const auto c_r = black_scholes_price(call);
+                  t.expect(c_r.has_value(), "c has a value");
+                  if (!c_r) { return; }
+                  const auto c = *c_r;
+                  const auto p_r = black_scholes_price(put);
+                  t.expect(p_r.has_value(), "p has a value");
+                  if (!p_r) { return; }
+                  const auto p = *p_r;
                   t.expect(close(c, 10.450583572, 1e-6), "ATM 1y call == 10.4506");
                   // Put-call parity: C - P == S e^{-qT} - K e^{-rT}.
                   const double parity = 100.0 - 100.0 * std::exp(-0.05);
                   t.expect(close(c - p, parity, 1e-9), "put-call parity holds");
                   // Delta of the call == N(d1) == N(0.35) == 0.63683.
-                  t.expect(close(black_scholes_greeks(call).value().delta, 0.636831, 1e-5),
+                  t.expect(close(black_scholes_greeks(call).value_or(nimblecas::pricing::Greeks{.delta = std::numeric_limits<double>::quiet_NaN()}).delta, 0.636831, 1e-5),
                            "call delta == 0.6368");
                   // norm_cdf / inverse sanity.
                   t.expect(close(norm_cdf(0.0), 0.5, 1e-12), "Phi(0) == 0.5");
-                  t.expect(close(inverse_norm_cdf(0.5).value(), 0.0, 1e-9), "Phi^-1(0.5) == 0");
+                  t.expect(close(inverse_norm_cdf(0.5).value_or(std::numeric_limits<double>::quiet_NaN()), 0.0, 1e-9), "Phi^-1(0.5) == 0");
                   t.expect(close(norm_cdf(1.959963985), 0.975, 1e-6), "Phi(1.96) == 0.975");
               })
         .test("trinomial tree converges to Black-Scholes; American >= European",
               [](TestContext& t) {
                   const auto call = atm();
-                  const double bs = black_scholes_price(call).value();
-                  const double tri = trinomial_price(call, 400, Exercise::european).value();
+                  const auto bs_r = black_scholes_price(call);
+                  t.expect(bs_r.has_value(), "bs has a value");
+                  if (!bs_r) { return; }
+                  const auto bs = *bs_r;
+                  const auto tri_r = trinomial_price(call, 400, Exercise::european);
+                  t.expect(tri_r.has_value(), "tri has a value");
+                  if (!tri_r) { return; }
+                  const auto tri = *tri_r;
                   t.expect(close(tri, bs, 0.02), "trinomial European call ~ BS");
                   // No dividend: American call == European call.
-                  const double amc = trinomial_price(call, 400, Exercise::american).value();
+                  const auto amc_r = trinomial_price(call, 400, Exercise::american);
+                  t.expect(amc_r.has_value(), "amc has a value");
+                  if (!amc_r) { return; }
+                  const auto amc = *amc_r;
                   t.expect(close(amc, bs, 0.02), "American call (no div) == European call");
                   // American put has early-exercise premium: >= European put.
                   const auto put = atm().with_type(OptionType::put);
-                  const double eup = trinomial_price(put, 400, Exercise::european).value();
-                  const double amp = trinomial_price(put, 400, Exercise::american).value();
+                  const auto eup_r = trinomial_price(put, 400, Exercise::european);
+                  t.expect(eup_r.has_value(), "eup has a value");
+                  if (!eup_r) { return; }
+                  const auto eup = *eup_r;
+                  const auto amp_r = trinomial_price(put, 400, Exercise::american);
+                  t.expect(amp_r.has_value(), "amp has a value");
+                  if (!amp_r) { return; }
+                  const auto amp = *amp_r;
                   t.expect(amp >= eup - 1e-6, "American put >= European put");
               })
         .test("geometric Asian reduces to Black-Scholes at one averaging date",
               [](TestContext& t) {
                   const auto call = atm();
-                  const double bs = black_scholes_price(call).value();
-                  const double geo1 = geometric_asian_price(call, 1).value();
+                  const auto bs_r = black_scholes_price(call);
+                  t.expect(bs_r.has_value(), "bs has a value");
+                  if (!bs_r) { return; }
+                  const auto bs = *bs_r;
+                  const auto geo1_r = geometric_asian_price(call, 1);
+                  t.expect(geo1_r.has_value(), "geo1 has a value");
+                  if (!geo1_r) { return; }
+                  const auto geo1 = *geo1_r;
                   t.expect(close(geo1, bs, 1e-9), "geometric Asian (n=1) == BS exactly");
                   // Averaging lowers effective volatility, so a multi-date geometric Asian call
                   // is worth strictly less than the vanilla.
-                  const double geo50 = geometric_asian_price(call, 50).value();
+                  const auto geo50_r = geometric_asian_price(call, 50);
+                  t.expect(geo50_r.has_value(), "geo50 has a value");
+                  if (!geo50_r) { return; }
+                  const auto geo50 = *geo50_r;
                   t.expect(geo50 < bs, "geometric Asian (n=50) < vanilla");
               })
         .test("Monte Carlo: accuracy, reproducibility, control-variate variance reduction",
               [](TestContext& t) {
                   const auto call = atm();
-                  const double bs = black_scholes_price(call).value();
-                  const auto mc = monte_carlo_european(call, 200000, 12345).value();
+                  const auto bs_r = black_scholes_price(call);
+                  t.expect(bs_r.has_value(), "bs has a value");
+                  if (!bs_r) { return; }
+                  const auto bs = *bs_r;
+                  const auto mc_r = monte_carlo_european(call, 200000, 12345);
+                  t.expect(mc_r.has_value(), "mc has a value");
+                  if (!mc_r) { return; }
+                  const auto mc = *mc_r;
                   t.expect(std::abs(mc.price - bs) < 4.0 * mc.std_error + 1e-9,
                            "European MC within 4 standard errors of BS");
                   // Bit-reproducible: identical seed -> identical price.
-                  const auto mc2 = monte_carlo_european(call, 200000, 12345).value();
+                  const auto mc2_r = monte_carlo_european(call, 200000, 12345);
+                  t.expect(mc2_r.has_value(), "mc2 has a value");
+                  if (!mc2_r) { return; }
+                  const auto mc2 = *mc2_r;
                   t.expect(mc.price == mc2.price, "MC is bit-reproducible under a fixed seed");
                   // Control variate shrinks the standard error vs. plain MC on the Asian.
-                  const auto cv = monte_carlo_asian(call, 50000, 20, 999, true).value();
-                  const auto plain = monte_carlo_asian(call, 50000, 20, 999, false).value();
+                  const auto cv_r = monte_carlo_asian(call, 50000, 20, 999, true);
+                  t.expect(cv_r.has_value(), "cv has a value");
+                  if (!cv_r) { return; }
+                  const auto cv = *cv_r;
+                  const auto plain_r = monte_carlo_asian(call, 50000, 20, 999, false);
+                  t.expect(plain_r.has_value(), "plain has a value");
+                  if (!plain_r) { return; }
+                  const auto plain = *plain_r;
                   t.expect(cv.std_error < plain.std_error, "geometric CV reduces MC std error");
                   t.expect(cv.price > 0.0 && cv.price < bs, "arithmetic Asian call < vanilla");
               })
         .test("Parallel European MC: deterministic and agrees with the serial pricer",
               [](TestContext& t) {
                   const auto call = atm();
-                  const double bs = black_scholes_price(call).value();
-                  const auto ser = monte_carlo_european(call, 500000, 2024).value();
-                  const auto par = monte_carlo_european_parallel(call, 500000, 2024).value();
+                  const auto bs_r = black_scholes_price(call);
+                  t.expect(bs_r.has_value(), "bs has a value");
+                  if (!bs_r) { return; }
+                  const auto bs = *bs_r;
+                  const auto ser_r = monte_carlo_european(call, 500000, 2024);
+                  t.expect(ser_r.has_value(), "ser has a value");
+                  if (!ser_r) { return; }
+                  const auto ser = *ser_r;
+                  const auto par_r = monte_carlo_european_parallel(call, 500000, 2024);
+                  t.expect(par_r.has_value(), "par has a value");
+                  if (!par_r) { return; }
+                  const auto par = *par_r;
                   // Deterministic: repeated calls are bit-identical (a FIXED block decomposition,
                   // combined in index order, so the result is independent of thread count).
-                  const auto par2 = monte_carlo_european_parallel(call, 500000, 2024).value();
+                  const auto par2_r = monte_carlo_european_parallel(call, 500000, 2024);
+                  t.expect(par2_r.has_value(), "par2 has a value");
+                  if (!par2_r) { return; }
+                  const auto par2 = *par2_r;
                   t.expect(par.price == par2.price && par.std_error == par2.std_error,
                            "parallel MC is deterministic (bit-identical across calls)");
                   // Numerically equal to the serial running sum — the only difference is FP
@@ -117,8 +174,14 @@ auto main() -> int {
         .test("Longstaff-Schwartz American MC is a sensible lower bound",
               [](TestContext& t) {
                   const auto put = atm().with_type(OptionType::put);
-                  const double eup = black_scholes_price(put).value();
-                  const auto lsm = longstaff_schwartz_american(put, 40000, 40, 777).value();
+                  const auto eup_r = black_scholes_price(put);
+                  t.expect(eup_r.has_value(), "eup has a value");
+                  if (!eup_r) { return; }
+                  const auto eup = *eup_r;
+                  const auto lsm_r = longstaff_schwartz_american(put, 40000, 40, 777);
+                  t.expect(lsm_r.has_value(), "lsm has a value");
+                  if (!lsm_r) { return; }
+                  const auto lsm = *lsm_r;
                   t.expect(std::isfinite(lsm.price), "LSM price is finite");
                   // American put is worth at least the European put (allow MC noise).
                   t.expect(lsm.price > eup - 0.15, "LSM American put >= European put (within noise)");
@@ -129,18 +192,27 @@ auto main() -> int {
                   const auto call = atm();
                   const auto put = atm().with_type(OptionType::put);
                   const auto straddle = Portfolio::create().add(call, 1.0).add(put, 1.0);
-                  const double c = black_scholes_price(call).value();
-                  const double p = black_scholes_price(put).value();
-                  t.expect(close(straddle.value().value(), c + p, 1e-9), "straddle value == C + P");
+                  const auto c_r = black_scholes_price(call);
+                  t.expect(c_r.has_value(), "c has a value");
+                  if (!c_r) { return; }
+                  const auto c = *c_r;
+                  const auto p_r = black_scholes_price(put);
+                  t.expect(p_r.has_value(), "p has a value");
+                  if (!p_r) { return; }
+                  const auto p = *p_r;
+                  t.expect(close(straddle.value().value_or(std::numeric_limits<double>::quiet_NaN()), c + p, 1e-9), "straddle value == C + P");
                   // A long straddle is delta-light near ATM (call delta + put delta ~ small).
-                  t.expect(std::abs(straddle.greeks().value().delta) < 0.3, "straddle ~ delta-neutral");
+                  t.expect(std::abs(straddle.greeks().value_or(nimblecas::pricing::Greeks{.delta = std::numeric_limits<double>::quiet_NaN()}).delta) < 0.3, "straddle ~ delta-neutral");
                   // Payoff at expiry: |S - K|.
                   t.expect(close(straddle.payoff_at(120.0), 20.0, 1e-12), "straddle payoff at 120 == 20");
               })
         .test("extended Greeks match finite differences",
               [](TestContext& t) {
                   const auto s = atm();
-                  const auto eg = black_scholes_extended_greeks(s).value();
+                  const auto eg_r = black_scholes_extended_greeks(s);
+                  t.expect(eg_r.has_value(), "eg has a value");
+                  if (!eg_r) { return; }
+                  const auto eg = *eg_r;
                   const double h = 1e-4;
                   // vanna == d delta / d vol.
                   const double dd_dvol =
@@ -193,21 +265,36 @@ auto main() -> int {
                   // Black-76 on the forward F = S e^{(r-q)T} equals Black-Scholes (q=0).
                   const auto s = atm();
                   const double fwd = s.spot * std::exp(s.rate * s.time_to_expiry);
-                  const double b76 = black76_price(true, fwd, s.strike, s.rate, s.volatility,
-                                                   s.time_to_expiry).value();
-                  t.expect(close(b76, black_scholes_price(s).value(), 1e-9),
+                  const auto b76_r = black76_price(true, fwd, s.strike, s.rate, s.volatility,
+                                                   s.time_to_expiry);
+                  t.expect(b76_r.has_value(), "b76 has a value");
+                  if (!b76_r) { return; }
+                  const auto b76 = *b76_r;
+                  t.expect(close(b76, black_scholes_price(s).value_or(std::numeric_limits<double>::quiet_NaN()), 1e-9),
                            "Black-76(F) == Black-Scholes");
                   // Vanilla call == asset-or-nothing - K * cash-or-nothing(1).
-                  const double aon = digital_asset_or_nothing(s).value();
-                  const double con = digital_cash_or_nothing(s, 1.0).value();
-                  t.expect(close(black_scholes_price(s).value(), aon - s.strike * con, 1e-9),
+                  const auto aon_r = digital_asset_or_nothing(s);
+                  t.expect(aon_r.has_value(), "aon has a value");
+                  if (!aon_r) { return; }
+                  const auto aon = *aon_r;
+                  const auto con_r = digital_cash_or_nothing(s, 1.0);
+                  t.expect(con_r.has_value(), "con has a value");
+                  if (!con_r) { return; }
+                  const auto con = *con_r;
+                  t.expect(close(black_scholes_price(s).value_or(std::numeric_limits<double>::quiet_NaN()), aon - s.strike * con, 1e-9),
                            "call == AON - K*CON");
                   // Option P&L at expiry: long ATM call, S_T = 120, premium 10 -> profit 10.
                   t.expect(close(option_pnl_at_expiry(s, 10.0, 120.0), 10.0, 1e-12), "call P&L == 10");
                   // Barrier in/out parity: knock-in + knock-out == vanilla (same path engine).
-                  const auto in = barrier_option_mc(s, 90.0, true, 100000, 50, 2024).value();
-                  const auto out = barrier_option_mc(s, 90.0, false, 100000, 50, 2024).value();
-                  t.expect(std::abs((in.price + out.price) - black_scholes_price(s).value()) < 0.3,
+                  const auto in_r = barrier_option_mc(s, 90.0, true, 100000, 50, 2024);
+                  t.expect(in_r.has_value(), "in has a value");
+                  if (!in_r) { return; }
+                  const auto in = *in_r;
+                  const auto out_r = barrier_option_mc(s, 90.0, false, 100000, 50, 2024);
+                  t.expect(out_r.has_value(), "out has a value");
+                  if (!out_r) { return; }
+                  const auto out = *out_r;
+                  t.expect(std::abs((in.price + out.price) - black_scholes_price(s).value_or(std::numeric_limits<double>::quiet_NaN())) < 0.3,
                            "barrier in + out == vanilla (within MC error)");
                   t.expect(out.price <= black_scholes_price(s).value() + 1e-9,
                            "knock-out <= vanilla");
@@ -232,6 +319,41 @@ auto main() -> int {
                            "terminal density is SVG");
                   const auto curve = price_vs_spot_svg(atm(), 50.0, 150.0, 64, opt);
                   t.expect(curve.has_value(), "price-vs-spot curve renders");
+              })
+        .test("sensitivities_of_a_certain_payoff",
+              [](TestContext& t) {
+                  // No volatility left and in the money: S e^{-qT} - K e^{-rT}, differentiated.
+                  const auto spec = nimblecas::pricing::OptionSpec{}
+                                        .with_spot(120.0)
+                                        .with_strike(100.0)
+                                        .with_rate(0.05)
+                                        .with_volatility(0.0)
+                                        .with_expiry(2.0);
+                  const auto g = nimblecas::pricing::black_scholes_greeks(spec);
+                  const double cash = 100.0 * std::exp(-0.1);
+                  t.expect(g && std::abs(g->rho - 2.0 * cash) < 1e-12 &&
+                               std::abs(g->theta + 0.05 * cash) < 1e-12,
+                           "rho and theta are not zero");
+                  const auto kink =
+                      nimblecas::pricing::black_scholes_greeks(spec.with_rate(0.0).with_spot(100.0));
+                  t.expect(kink == std::unexpected(nimblecas::MathError::domain_error),
+                           "no derivative at the kink");
+                  const auto nothing = nimblecas::pricing::black_scholes_price(
+                      spec.with_rate(0.0).with_spot(100.0));
+                  t.expect(nothing && *nothing == 0.0, "but a price");
+              })
+        .test("a_price_that_names_no_volatility",
+              [](TestContext& t) {
+                  const auto deep = nimblecas::pricing::OptionSpec{}.with_strike(1.0);
+                  const auto v = nimblecas::pricing::implied_volatility(deep, 99.0);
+                  t.expect(v == std::unexpected(nimblecas::MathError::not_converged),
+                           "every small volatility gives 99");
+              })
+        .test("a_barrier_at_the_spot_is_already_touched",
+              [](TestContext& t) {
+                  const auto r = nimblecas::pricing::barrier_option_mc(
+                      nimblecas::pricing::OptionSpec{}, 100.0, false, 100, 4, 1);
+                  t.expect(r && r->price == 0.0, "knocked out at once");
               })
         .run();
 }
