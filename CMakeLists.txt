@@ -885,6 +885,21 @@ target_sources(nimblecas_special PRIVATE
 target_link_libraries(nimblecas_special
   PUBLIC nimblecas_core std_module)
 
+# ---- nimblecas.fractional : Mittag-Leffler, fractional integrals, derivatives and IVPs ----
+add_library(nimblecas_fractional ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_fractional PUBLIC
+  FILE_SET CXX_MODULES FILES src/fractional/fractional.cppm)
+target_sources(nimblecas_fractional PRIVATE
+  FILE_SET fractional_internal TYPE CXX_MODULES FILES src/fractional/gamma.cppm)
+target_sources(nimblecas_fractional PRIVATE
+  src/fractional/gamma.cpp
+  src/fractional/mittag_leffler.cpp
+  src/fractional/power_sum.cpp
+  src/fractional/operators.cpp)
+target_link_libraries(nimblecas_fractional
+  PUBLIC nimblecas_ratpoly nimblecas_core std_module
+  PRIVATE nimblecas_doubledouble)
+
 # ---- nimblecas.celestial : symbolic celestial mechanics / astrodynamics (composes the engine) ----
 add_library(nimblecas_celestial ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_celestial PUBLIC
@@ -2359,6 +2374,11 @@ target_link_libraries(special_classical_tests
   PRIVATE nimblecas_special nimblecas_core nimblecas_testing std_module)
 add_test(NAME special_classical_tests COMMAND special_classical_tests)
 
+add_executable(fractional_tests tests/fractional_tests.cpp)
+target_link_libraries(fractional_tests
+  PRIVATE nimblecas_fractional nimblecas_core nimblecas_testing std_module)
+add_test(NAME fractional_tests COMMAND fractional_tests)
+
 # ---- Fuzz tests (Rule 76) ----
 add_executable(fuzz_tests tests/fuzz_tests.cpp)
 target_link_libraries(fuzz_tests
@@ -2391,6 +2411,7 @@ nimblecas_add_fuzz(sat)
 nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(quadrature)
 nimblecas_add_fuzz(stationary)
+nimblecas_add_fuzz(fractional nimblecas_fuzz_exact)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
