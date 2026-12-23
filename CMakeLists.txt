@@ -2508,6 +2508,28 @@ add_executable(standard_library_tests tests/standard_library_tests.cpp)
 target_link_libraries(standard_library_tests PRIVATE nimblecas_standard_library nimblecas_testing std_module)
 add_test(NAME standard_library_tests COMMAND standard_library_tests)
 nimblecas_add_fuzz(standard_library nimblecas_fuzz_exact)
+
+# ---- nimblecas.mcp : Model Context Protocol server, and its program ----
+add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_mcp_server PUBLIC
+  FILE_SET CXX_MODULES FILES src/mcp/mcp.cppm)
+target_sources(nimblecas_mcp_server PRIVATE src/mcp/mcp.cpp)
+target_link_libraries(nimblecas_mcp_server
+  PUBLIC nimblecas_library std_module
+  PRIVATE nimblecas_fastjson nimblecas_catalog nimblecas_execdoc nimblecas_symbolic nimblecas_bigrational
+          nimblecas_core)
+add_executable(nimblecas_mcp tools/nimblecas_mcp.cpp)
+target_link_libraries(nimblecas_mcp PRIVATE nimblecas_mcp_server nimblecas_standard_library std_module)
+add_executable(mcp_tests tests/mcp_tests.cpp)
+target_link_libraries(mcp_tests
+  PRIVATE nimblecas_mcp_server nimblecas_standard_library nimblecas_fastjson nimblecas_testing std_module)
+add_test(NAME mcp_tests COMMAND mcp_tests)
+add_executable(mcp_fuzz tests/fuzz/mcp_fuzz.cpp)
+target_link_libraries(mcp_fuzz
+  PRIVATE nimblecas_mcp_server nimblecas_library nimblecas_catalog nimblecas_bigint nimblecas_fastjson
+          nimblecas_fuzz nimblecas_fuzz_exact nimblecas_core std_module)
+add_test(NAME mcp_fuzz COMMAND mcp_fuzz)
+set_tests_properties(mcp_fuzz PROPERTIES LABELS fuzz TIMEOUT 300)
 nimblecas_add_fuzz(quaternion nimblecas_fuzz_exact)
 nimblecas_add_fuzz(hypercomplex nimblecas_fuzz_exact nimblecas_quaternion nimblecas_complex)
 
