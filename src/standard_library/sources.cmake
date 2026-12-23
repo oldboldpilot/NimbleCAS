@@ -126,6 +126,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_rsolve.cpp
   src/standard_library/bind_sde.cpp
   src/standard_library/bind_search.cpp
+  src/standard_library/bind_search_structures.cpp
   src/standard_library/bind_semigroup.cpp
   src/standard_library/bind_series.cpp
   src/standard_library/bind_simd.cpp
@@ -146,6 +147,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_stats.cpp
   src/standard_library/bind_stochastic.cpp
   src/standard_library/bind_stochastic_calculus.cpp
+  src/standard_library/bind_string_search.cpp
   src/standard_library/bind_survival.cpp
   src/standard_library/bind_svd.cpp
   src/standard_library/bind_symbolic.cpp
@@ -298,6 +300,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_rsolve
   nimblecas_sde
   nimblecas_search
+  nimblecas_search_structures
   nimblecas_semigroup
   nimblecas_series
   nimblecas_simd
@@ -318,6 +321,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_stats
   nimblecas_stochastic
   nimblecas_stochastic_calculus
+  nimblecas_string_search
   nimblecas_surfaces
   nimblecas_survival
   nimblecas_svd

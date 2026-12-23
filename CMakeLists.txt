@@ -3236,6 +3236,32 @@ target_link_libraries(tableaux_tests
 add_test(NAME tableaux_tests COMMAND tableaux_tests)
 nimblecas_add_fuzz(tableaux nimblecas_bigint)
 
+# ---- nimblecas.search_structures : ordered search, balanced trees, tries, hashing, priority queues ----
+add_library(nimblecas_search_structures ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_search_structures PUBLIC
+  FILE_SET CXX_MODULES FILES src/search_structures/search_structures.cppm)
+target_sources(nimblecas_search_structures PRIVATE src/search_structures/search_structures.cpp)
+target_link_libraries(nimblecas_search_structures
+  PUBLIC nimblecas_core std_module)
+add_executable(search_structures_tests tests/search_structures_tests.cpp)
+target_link_libraries(search_structures_tests
+  PRIVATE nimblecas_search_structures nimblecas_core nimblecas_testing std_module)
+add_test(NAME search_structures_tests COMMAND search_structures_tests)
+nimblecas_add_fuzz(search_structures)
+
+# ---- nimblecas.string_search : matching, suffix arrays and automata, palindromes, approximate search ----
+add_library(nimblecas_string_search ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_string_search PUBLIC
+  FILE_SET CXX_MODULES FILES src/string_search/string_search.cppm)
+target_sources(nimblecas_string_search PRIVATE src/string_search/string_search.cpp)
+target_link_libraries(nimblecas_string_search
+  PUBLIC nimblecas_core std_module)
+add_executable(string_search_tests tests/string_search_tests.cpp)
+target_link_libraries(string_search_tests
+  PRIVATE nimblecas_string_search nimblecas_core nimblecas_testing std_module)
+add_test(NAME string_search_tests COMMAND string_search_tests)
+nimblecas_add_fuzz(string_search nimblecas_search)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC
