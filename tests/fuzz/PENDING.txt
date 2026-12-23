@@ -38,7 +38,6 @@ currency
 dae
 daenl
 dde
-diff
 doubledouble
 dsp
 dynamics
@@ -46,7 +45,6 @@ eigen
 evalnum
 execdoc
 exotics
-expand
 extrapolation
 factor
 fft
@@ -145,7 +143,6 @@ search_dist
 semigroup
 series
 simd
-simplify
 singpert
 smc
 solve
@@ -157,7 +154,6 @@ stats
 stochastic
 svd
 svgplot
-symbolic
 symconst
 symint
 taskdag

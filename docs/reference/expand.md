@@ -64,8 +64,13 @@ unexpanded-but-exact answer:
 | rational / real (e.g. `(x+1)^(1/2)`) | left intact |
 | literal integer `> 64` (over cap) | left intact |
 
-A power whose base is **not a sum** (e.g. `(x*y)^3`) is also left for `simplify`
-— `expand` distributes powers of *sums*, not powers of products.
+A power of a **product** with a literal exponent up to the cap is written as the
+product of the powers, `(x*y)^3 = x^3*y^3`, so that like monomials are collected:
+`expand((x*y)^2 - x^2*y^2)` is `0`.
+
+Simplification can bring back something to multiply out (an exponent `4 - 1`
+becomes `3`; `(x+1)^(1/2) * (x+1)^(1/2)` becomes `x + 1`), so `expand` repeats
+until the result is stable, at most 8 times.
 
 ## Blow-up guard
 

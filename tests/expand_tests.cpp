@@ -271,5 +271,21 @@ auto main() -> int {
                   t.expect(is_zero_modulo(u, none) == nimblecas::Result<bool>{true},
                            "polynomial denominator cleared");
               })
+        .test("powers_of_products_collect",
+              [&](TestContext& t) {
+                  // (x y)^2 and x^2 y^2 are one monomial (by hand).
+                  const auto y = Expr::symbol("y");
+                  const Expr u = Expr::sum(
+                      {ipow(Expr::product({x, y}), 2), scaled(-1, {ipow(x, 2), ipow(y, 2)})});
+                  expands_to(t, u, Expr::integer(0), "(xy)^2 - x^2 y^2");
+              })
+        .test("what_simplification_brings_back_is_expanded",
+              [&](TestContext& t) {
+                  // (x+1)^(4-1) is a cube once the exponent is folded.
+                  const Expr u = x.add(one).pow(Expr::sum({Expr::integer(4), Expr::integer(-1)}));
+                  expands_to(t, u,
+                             Expr::sum({ipow(x, 3), scaled(3, {ipow(x, 2)}), scaled(3, {x}), one}),
+                             "(x+1)^(4-1)");
+              })
         .run();
 }
