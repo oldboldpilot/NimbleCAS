@@ -31,3 +31,4 @@ knots.determinant * the determinant of a knot, an invariant, not that of a matri
 control.*bode* linear_systems.bode exact transfer functions at any frequencies, against numbers with delay, continuous phase and errors
 expand.expand rewrite.expand_complex one distributes products over sums; the other gives the real and imaginary parts
 quantities.quantity_of blocks.quantizer a number with its unit, not a component that rounds a signal
+multiple_gamma.*barnes_g special.barnes_g the Barnes G function of a complex argument; special.barnes_g is the real one in double, kept for other code
