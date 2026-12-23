@@ -184,6 +184,31 @@ auto accumulate_term(MultiPoly& p, const Monomial& m, const BigRational& c) -> v
 }
 
 // p with each variable replaced by a series; all series have the same order.
+// BigPowerSeries::multiply, skipping zero coefficients: the series here are mostly sparse (x is
+// x0 + t), and an exact zero times anything still costs a reduction.
+[[nodiscard]] auto product(const BigPowerSeries& a, const BigPowerSeries& b)
+    -> Result<BigPowerSeries> {
+    const auto order = a.order();
+    std::vector<BigRational> out(order);
+    std::ptrdiff_t shift = 0;
+    for (const auto& left : a.coefficients()) {
+        if (!left.is_zero()) {
+            auto target = std::next(out.begin(), shift);
+            for (const auto& right : b.coefficients()) {
+                if (target == out.end()) {
+                    break;
+                }
+                if (!right.is_zero()) {
+                    *target = target->add(left.multiply(right));
+                }
+                ++target;
+            }
+        }
+        ++shift;
+    }
+    return BigPowerSeries::from_coeffs(std::move(out), order);
+}
+
 [[nodiscard]] auto at_series(const MultiPoly& p, std::span<const BigPowerSeries> values)
     -> Result<BigPowerSeries> {
     const auto order = values.front().order();
@@ -199,14 +224,14 @@ auto accumulate_term(MultiPoly& p, const Monomial& m, const BigRational& c) -> v
         auto cache = powers.begin();
         for (const auto e : m) {
             while (cache->size() <= e) {
-                auto next = cache->back().multiply(*value);
+                auto next = product(cache->back(), *value);
                 if (!next) {
                     return next;
                 }
                 cache->push_back(std::move(*next));
             }
             if (e != 0 && term) {
-                term = term->multiply(cache->at(e));
+                term = product(*term, cache->at(e));
             }
             ++value;
             ++cache;

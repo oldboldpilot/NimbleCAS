@@ -122,6 +122,15 @@ auto main() -> int {
                                MathError::not_implemented,
                            "expression budget");
               })
+        .test("sparse_high_order",
+              [&](TestContext& t) {
+                  // 4 x^2 y^2 + 5 y = 0 through the origin is the line y = 0.
+                  const auto f = Expr::sum({num(4).mul(sq(x)).mul(sq(y)), num(5).mul(y)});
+                  const auto s = implicit_series(f, "x", "y", q(0), q(0), 64);
+                  t.expect(s && std::ranges::all_of(s->coefficients(),
+                                                    [](const auto& c) { return c.is_zero(); }),
+                           "zero branch");
+              })
         .test("system",
               [&](TestContext& t) {
                   // u + v = 2 + x and u - v = x^2: u = 1 + x/2 + x^2/2, v = 1 + x/2 - x^2/2.
