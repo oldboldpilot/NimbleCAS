@@ -147,10 +147,10 @@ public:
         return leaving_[v];
     }
     [[nodiscard]] auto arc(std::size_t i) const -> const Residual& { return arcs_[i]; }
-    [[nodiscard]] auto tail(std::size_t i) const -> Vertex { return arcs_[i ^ 1U].to; }
+    [[nodiscard]] auto tail(std::size_t i) const -> Vertex { return arcs_.at(i ^ 1U).to; }
     auto push(std::size_t i, std::uint64_t amount) -> void {
         arcs_[i].capacity -= amount;
-        arcs_[i ^ 1U].capacity += amount;
+        arcs_.at(i ^ 1U).capacity += amount;
     }
 
     // Breadth-first distances from `source` along arcs with capacity left.

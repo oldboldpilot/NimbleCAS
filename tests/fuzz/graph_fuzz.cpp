@@ -293,7 +293,7 @@ auto chromatic_by_subsets(const Graph& g) -> std::size_t {
     for (std::size_t mask = 1; mask < all; ++mask) {
         for (std::size_t part = mask; part != 0; part = (part - 1) & mask) {
             if (independent[part]) {
-                fewest[mask] = std::min(fewest[mask], fewest[mask & ~part] + 1);
+                fewest[mask] = std::min(fewest[mask], fewest.at(mask & ~part) + 1);
             }
         }
     }
@@ -310,7 +310,7 @@ auto largest_matching(const Graph& g) -> std::size_t {
         for (const Edge& e : g.edges()) {
             const std::size_t other = e.from == low ? e.to : e.from;
             if (e.from != e.to && (e.from == low || e.to == low) && ((rest >> other) & 1U) != 0) {
-                best[mask] = std::max(best[mask], 1 + best[rest & ~(std::size_t{1} << other)]);
+                best[mask] = std::max(best[mask], 1 + best.at(rest & ~(std::size_t{1} << other)));
             }
         }
     }
