@@ -639,7 +639,7 @@ auto odesolve_detail::make_explicit(System& system, OdeMethod method) -> std::un
                                              std::shared_ptr<double>{});
 }
 
-auto odesolve_detail::make_probed(System& system) -> ExplicitProbe {
+auto odesolve_detail::make_probed_explicit(System& system) -> Probed {
     auto stiffness = std::make_shared<Stiffness>();
     auto next = std::make_shared<double>(0.0);
     return {std::make_unique<ExplicitStepper>(system, method_of(OdeMethod::dormand_prince54), stiffness, next),

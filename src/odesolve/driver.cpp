@@ -192,20 +192,25 @@ auto interpolating(std::span<const double> nodes, const Dense<double>& values) -
     Dense<double> d = values;
     for (std::size_t level = 1; level < count; ++level) {
         for (std::size_t i = count - 1; i >= level; --i) {
-            const double width = nodes[i] - nodes[i - level];
+            const std::size_t before = i - level;
+            const double width = nodes[i] - nodes[before];
+            const std::size_t above = i - 1;
             auto row = d.row(i);
-            std::ranges::transform(row, d.row(i - 1), row.begin(),
+            std::ranges::transform(row, d.row(above), row.begin(),
                                    [width](double a, double b) { return (a - b) / width; });
         }
     }
     Dense<double> p(count, n);
     for (std::size_t k = count; k-- > 0;) {
         // p = p * (s - nodes[k]) + d[k]
+        const auto constant = d.row(k);
         for (std::size_t power = count; power-- > 0;) {
-            for (std::size_t i = 0; i < n; ++i) {
-                const double lower = power > 0 ? p[power - 1, i] : d[k, i];
-                p[power, i] = lower - nodes[k] * p[power, i];
-            }
+            const std::size_t below = power == 0 ? 0 : power - 1;
+            const std::span<const double> lower = power == 0 ? constant : std::span<const double>{p.row(below)};
+            const double node = nodes[k];
+            auto row = p.row(power);
+            std::ranges::transform(lower, row, row.begin(),
+                                   [node](double a, double b) { return a - node * b; });
         }
     }
     return p;
@@ -623,6 +628,9 @@ auto solve_ivp(const OdeRhs& f, double t0, std::span<const double> y0, double t1
         case dormand_prince54:
         case dop853:
         case rk4: stepper = odesolve_detail::make_explicit(system, m); break;
+        case radau5: stepper = odesolve_detail::make_radau(system); break;
+        case bdf: stepper = odesolve_detail::make_bdf(system); break;
+        case rodas4: stepper = odesolve_detail::make_rodas(system); break;
         default: return make_error<OdeSolution>(MathError::not_implemented);
     }
     return odesolve_detail::integrate(system, *stepper, t0, y0, t1);

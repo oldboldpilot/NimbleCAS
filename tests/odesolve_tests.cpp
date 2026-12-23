@@ -526,6 +526,241 @@ auto events(TestContext& t) -> void {
     refused(t, solve_ivp(decay, 0.0, std::vector{1.0}, 1.0, o), MathError::undefined_value, "an event that is NaN");
 }
 
+// --- Stiff problems ----------------------------------------------------------
+
+auto rosenbrock_tableau(TestContext& t) -> void {
+    const RosenbrockTableau r = rodas4_tableau();
+    const std::size_t s = r.stages;
+    const double g = r.gamma;
+    const auto alpha = [&](std::size_t i, std::size_t j) { return r.alpha.at(i * s + j); };
+    const auto beta = [&](std::size_t i, std::size_t j) {
+        return i == j ? 0.0 : r.alpha.at(i * s + j) + r.gammas.at(i * s + j);
+    };
+    std::vector<double> a(s, 0.0);
+    std::vector<double> bp(s, 0.0);
+    for (std::size_t i = 0; i < s; ++i) {
+        double d = 0.0;
+        for (std::size_t j = 0; j < s; ++j) {
+            a.at(i) += alpha(i, j);
+            bp.at(i) += beta(i, j);
+            d += r.gammas.at(i * s + j);
+        }
+        t.expect(std::abs(a.at(i) - r.c.at(i)) < 1e-12, std::format("rodas: c_{} is the row sum", i));
+        t.expect(std::abs(d - r.d.at(i)) < 1e-12, std::format("rodas: d_{} is the row sum", i));
+    }
+    // The order conditions of Hairer and Wanner, II, Table IV.7.1.
+    const auto conditions = [&](const std::vector<double>& b) {
+        std::array<double, 8> c{};
+        for (std::size_t i = 0; i < s; ++i) {
+            c[0] += b.at(i);
+            c[1] += b.at(i) * bp.at(i);
+            c[2] += b.at(i) * a.at(i) * a.at(i);
+            c[4] += b.at(i) * a.at(i) * a.at(i) * a.at(i);
+            for (std::size_t j = 0; j < s; ++j) {
+                c[3] += b.at(i) * beta(i, j) * bp.at(j);
+                c[5] += b.at(i) * a.at(i) * alpha(i, j) * bp.at(j);
+                c[6] += b.at(i) * beta(i, j) * a.at(j) * a.at(j);
+                for (std::size_t k = 0; k < s; ++k) {
+                    c[7] += b.at(i) * beta(i, j) * beta(j, k) * bp.at(k);
+                }
+            }
+        }
+        const std::array<double, 8> want{1.0,
+                                         0.5 - g,
+                                         1.0 / 3.0,
+                                         1.0 / 6.0 - g + g * g,
+                                         0.25,
+                                         0.125 - g / 3.0,
+                                         1.0 / 12.0 - g / 3.0,
+                                         1.0 / 24.0 - g / 2.0 + 1.5 * g * g - g * g * g};
+        std::array<double, 8> miss{};
+        std::ranges::transform(c, want, miss.begin(), [](double x, double y) { return std::abs(x - y); });
+        return miss;
+    };
+    for (const double miss : conditions(r.b)) {
+        t.expect(miss < 1e-12, std::format("rodas4 order 4: {}", miss));
+    }
+    const auto low = conditions(r.b_embedded);
+    for (std::size_t i = 0; i < 4; ++i) {
+        t.expect(low.at(i) < 1e-12, std::format("rodas4 embedded order 3: {}", low.at(i)));
+    }
+    t.expect(std::ranges::max(low) > 1e-4, "the embedded method is not of order 4");
+}
+
+constexpr std::array kStiff{OdeMethod::radau5, OdeMethod::bdf, OdeMethod::rodas4};
+
+auto stiff_closed_forms(TestContext& t) -> void {
+    closed_forms(t, OdeMethod::radau5, 3e-8);
+    closed_forms(t, OdeMethod::bdf, 3e-7);
+    closed_forms(t, OdeMethod::rodas4, 3e-8);
+    // y' = -1e6 (y - cos t) - sin t has the solution cos t from y(0) = 1.
+    for (const OdeMethod m : kStiff) {
+        const auto f = [](double x, State y, Slope d) -> Result<void> {
+            d[0] = -1e6 * (y[0] - std::cos(x)) - std::sin(x);
+            return {};
+        };
+        const auto s = solve_ivp(f, 0.0, std::vector{1.0}, 10.0, options(m, 1e-8, 1e-10));
+        t.expect(s && std::abs(s->final_state().at(0) - std::cos(10.0)) < 1e-7 && s->statistics().steps < 1000,
+                 std::format("Prothero-Robinson, method {}: {} steps", static_cast<int>(m),
+                             s ? s->statistics().steps : 0));
+    }
+}
+
+auto relative_gap(std::span<const double> got, std::span<const double> want) -> double {
+    double worst = 0.0;
+    for (std::size_t i = 0; i < got.size(); ++i) {
+        worst = std::max(worst, std::abs(got[i] - want[i]) / std::abs(want[i]));
+    }
+    return worst;
+}
+
+auto van_der_pol(double, State y, Slope d) -> Result<void> {
+    d[0] = y[1];
+    d[1] = 1000.0 * (1.0 - y[0] * y[0]) * y[1] - y[0];
+    return {};
+}
+auto robertson(double, State y, Slope d) -> Result<void> {
+    d[0] = -0.04 * y[0] + 1e4 * y[1] * y[2];
+    d[2] = 3e7 * y[1] * y[1];
+    d[1] = -d[0] - d[2];
+    return {};
+}
+// HIRES (Hairer and Wanner II, IV.10).
+auto hires(double, State y, Slope d) -> Result<void> {
+    d[0] = -1.71 * y[0] + 0.43 * y[1] + 8.32 * y[2] + 0.0007;
+    d[1] = 1.71 * y[0] - 8.75 * y[1];
+    d[2] = -10.03 * y[2] + 0.43 * y[3] + 0.035 * y[4];
+    d[3] = 8.32 * y[1] + 1.71 * y[2] - 1.12 * y[3];
+    d[4] = -1.745 * y[4] + 0.43 * y[5] + 0.43 * y[6];
+    d[5] = -280.0 * y[5] * y[7] + 0.69 * y[3] + 1.71 * y[4] - 0.43 * y[5] + 0.69 * y[6];
+    d[6] = 280.0 * y[5] * y[7] - 1.81 * y[6];
+    d[7] = -d[6];
+    return {};
+}
+// Reference values: the IVP test set of Mazzia and Magherini (problems rober, vdpol, hires after
+// Hairer and Wanner II), each also obtained from SciPy's Radau at a relative tolerance of 1e-12.
+const std::vector<double> kRobertson40{0.7158270687194, 9.185534764558e-6, 0.2841637457458};
+const std::vector<double> kRobertson1e11{2.083340149701e-8, 8.333360770335e-14, 0.9999999791665};
+const std::vector<double> kVanDerPol3000{-1.510606936744, 1.178380000731e-3};
+const std::vector<double> kHires{7.371312573325668e-4, 1.442485726316185e-4, 5.888729740967575e-5,
+                                 1.175651343283149e-3, 2.386356198831331e-3, 6.238968252742796e-3,
+                                 2.849998395185769e-3, 2.850001604814231e-3};
+
+auto stiff_references(TestContext& t) -> void {
+    for (const OdeMethod m : kStiff) {
+        const auto check = [&](const OdeRhs& f, std::vector<double> y0, double end, const std::vector<double>& want,
+                               double relative, double absolute, double allowed, std::string_view what) {
+            const auto s = solve_ivp(f, 0.0, y0, end, options(m, relative, absolute));
+            const double miss = s ? relative_gap(s->final_state(), want) : kInf;
+            t.expect(miss < allowed, std::format("{}, method {}: relative error {} {}", what, static_cast<int>(m),
+                                                 miss, s ? "" : to_string_view(s.error())));
+        };
+        check(robertson, {1.0, 0.0, 0.0}, 40.0, kRobertson40, 1e-9, 1e-14, 1e-6, "Robertson");
+        check(robertson, {1.0, 0.0, 0.0}, 1e11, kRobertson1e11, 1e-9, 1e-17, 1e-4, "Robertson to 1e11");
+        check(van_der_pol, {2.0, 0.0}, 3000.0, kVanDerPol3000, 1e-9, 1e-11, 1e-4, "Van der Pol");
+        check(hires, {1.0, 0, 0, 0, 0, 0, 0, 0.0057}, 321.8122, kHires, 1e-9, 1e-13, 1e-5, "HIRES");
+    }
+}
+
+auto jacobians(TestContext& t) -> void {
+    const auto jacobian = [](double, State y, Slope j) -> Result<void> {
+        const std::array<double, 9> values{-0.04, 1e4 * y[2], 1e4 * y[1],
+                                           0.04,  -1e4 * y[2] - 6e7 * y[1], -1e4 * y[1],
+                                           0.0,   6e7 * y[1], 0.0};
+        std::ranges::copy(values, j.begin());
+        return {};
+    };
+    for (const OdeMethod m : kStiff) {
+        OdeOptions o = options(m, 1e-8, 1e-14);
+        const auto without = solve_ivp(robertson, 0.0, std::vector{1.0, 0.0, 0.0}, 40.0, o);
+        o.jacobian = jacobian;
+        const auto with = solve_ivp(robertson, 0.0, std::vector{1.0, 0.0, 0.0}, 40.0, o);
+        t.expect(with && without && relative_gap(with->final_state(), kRobertson40) < 1e-5,
+                 "with the exact Jacobian");
+        if (with && without) {
+            t.expect(with->statistics().evaluations < without->statistics().evaluations, "fewer evaluations");
+            t.expect(with->statistics().jacobians > 0 && with->statistics().factorizations > 0, "counted");
+            t.expect(m == OdeMethod::rodas4 || with->statistics().factorizations < with->statistics().steps,
+                     "factorizations are reused");
+        }
+    }
+    OdeOptions o = options(OdeMethod::radau5);
+    o.jacobian = [](double, State, Slope) -> Result<void> { return std::unexpected(MathError::gpu_error); };
+    refused(t, solve_ivp(decay, 0.0, std::vector{1.0}, 1.0, o), MathError::gpu_error, "the Jacobian's error");
+}
+
+auto algebraic_systems(TestContext& t) -> void {
+    for (const OdeMethod m : kStiff) {
+        const auto name = std::format("method {}", static_cast<int>(m));
+        // y' = -y, 0 = z - y^2.
+        OdeOptions o = options(m, 1e-9, 1e-11);
+        o.mass = {1.0, 0.0, 0.0, 0.0};
+        const auto f = [](double, State y, Slope d) -> Result<void> {
+            d[0] = -y[0];
+            d[1] = y[1] - y[0] * y[0];
+            return {};
+        };
+        const auto s = solve_ivp(f, 0.0, std::vector{1.0, 1.0}, 2.0, o);
+        t.expect(s && gap(s->final_state(), std::vector{std::exp(-2.0), std::exp(-4.0)}) < 1e-7,
+                 name + ": a semi-explicit system");
+        refused(t, solve_ivp(f, 0.0, std::vector{1.0, 0.5}, 2.0, o), MathError::domain_error,
+                name + ": inconsistent initial values");
+        // Robertson with the conservation law in place of the third equation.
+        o = options(m, 1e-9, 1e-14);
+        o.mass = {1.0, 0, 0, 0, 1.0, 0, 0, 0, 0};
+        const auto dae = [](double, State y, Slope d) -> Result<void> {
+            d[0] = -0.04 * y[0] + 1e4 * y[1] * y[2];
+            d[1] = -d[0] - 3e7 * y[1] * y[1];
+            d[2] = y[0] + y[1] + y[2] - 1.0;
+            return {};
+        };
+        const auto r = solve_ivp(dae, 0.0, std::vector{1.0, 0.0, 0.0}, 40.0, o);
+        t.expect(r && relative_gap(r->final_state(), kRobertson40) < 1e-5,
+                 std::format("{}: Robertson as a DAE {}", name, r ? "" : to_string_view(r.error())));
+        // The same with a mass matrix that is not diagonal: (u + z)' = -u, 2 (u + z)' = -2 u + (z - t).
+        // The second less twice the first is 0 = z - t, so u' = -u - 1.
+        o = options(m, 1e-9, 1e-11);
+        o.mass = {1.0, 1.0, 2.0, 2.0};
+        const auto skew = [](double x, State y, Slope d) -> Result<void> {
+            d[0] = -y[0];
+            d[1] = -2.0 * y[0] + (y[1] - x);
+            return {};
+        };
+        const auto k = solve_ivp(skew, 0.0, std::vector{1.0, 0.0}, 1.5, o);
+        t.expect(k && gap(k->final_state(), std::vector{2.0 * std::exp(-1.5) - 1.0, 1.5}) < 1e-7,
+                 std::format("{}: a full mass matrix {}", name, k ? "" : to_string_view(k.error())));
+        // x' = y, 0 = x - sin t is of index 2.
+        o.mass = {1.0, 0.0, 0.0, 0.0};
+        const auto high = [](double x, State y, Slope d) -> Result<void> {
+            d[0] = y[1];
+            d[1] = y[0] - std::sin(x);
+            return {};
+        };
+        refused(t, solve_ivp(high, 0.0, std::vector{0.0, 1.0}, 1.0, o), MathError::not_implemented,
+                name + ": index 2");
+        // A nonsingular mass matrix: 2 y' = -y.
+        o.mass = {2.0};
+        const auto half = solve_ivp(decay, 0.0, std::vector{1.0}, 2.0, o);
+        t.expect(half && std::abs(half->final_state().at(0) - std::exp(-1.0)) < 1e-7, name + ": 2 y' = -y");
+    }
+}
+
+auto stiff_events(TestContext& t) -> void {
+    const auto position = [](double, State y) -> Result<double> { return y[0]; };
+    for (const OdeMethod m : kStiff) {
+        OdeOptions o = options(m);
+        o.events = {{.g = position}};
+        const auto s = solve_ivp(oscillator, 0.0, std::vector{1.0, 0.0}, 10.0, o);
+        t.expect(s && s->events().size() == 3, "three zeros");
+        if (s && s->events().size() == 3) {
+            for (std::size_t i = 0; i < 3; ++i) {
+                t.expect(std::abs(s->events()[i].t - (static_cast<double>(i) + 0.5) * pi) < 1e-6,
+                         std::format("method {}: zero {} at {}", static_cast<int>(m), i, s->events()[i].t));
+            }
+        }
+    }
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -538,5 +773,11 @@ auto main() -> int {
         .test("fixed step", fixed_step)
         .test("errors", errors)
         .test("events", events)
+        .test("the Rosenbrock tableau", rosenbrock_tableau)
+        .test("stiff methods, closed forms", stiff_closed_forms)
+        .test("stiff reference values", stiff_references)
+        .test("Jacobians", jacobians)
+        .test("differential-algebraic systems", algebraic_systems)
+        .test("events with stiff methods", stiff_events)
         .run();
 }

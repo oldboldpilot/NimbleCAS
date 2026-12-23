@@ -460,17 +460,23 @@ public:
     -> std::unique_ptr<Stepper>;
 [[nodiscard]] auto make_automatic(System& system) -> std::unique_ptr<Stepper>;
 
-// What a method needs to know of an ordinary Runge-Kutta tableau to step with it.
+// For the choice between methods: after each step, h times an estimate (dormand_prince54) or a bound
+// (radau5) of the largest eigenvalue of the Jacobian.
 struct Stiffness {
-    double step_times_eigenvalue = 0.0;  // estimate from the last two stages of dormand_prince54
+    double step_times_eigenvalue = 0.0;
 };
-// dormand_prince54 with that estimate after each step.
-struct ExplicitProbe {
+struct Probed {
     std::unique_ptr<Stepper> stepper;
     std::shared_ptr<const Stiffness> stiffness;
-    std::shared_ptr<double> next_step;  // read after a step, written before a start
+    std::shared_ptr<double> next_step;  // written after a step, and taken at a start if positive
 };
-[[nodiscard]] auto make_probed(System& system) -> ExplicitProbe;
+[[nodiscard]] auto make_probed_explicit(System& system) -> Probed;
+[[nodiscard]] auto make_probed_radau(System& system) -> Probed;
+
+// y' at (t, y): f itself, or for M y' = f the slope of the solution, after checking that y satisfies
+// the algebraic equations to within tolerance.
+[[nodiscard]] auto initial_slope(System& system, double t, std::span<const double> y, double direction)
+    -> Result<Vector>;
 
 // Runs a stepper over the interval, with the events.
 [[nodiscard]] auto integrate(System& system, Stepper& stepper, double t0, std::span<const double> y0,
