@@ -14,7 +14,6 @@ computed-subscript 3 src/bigratpoly/bigratpoly.cpp
 computed-subscript 1 src/bigsplitfield/bigsplitfield.cppm
 computed-subscript 1 src/cache/cache.cppm
 computed-subscript 1 src/celestial/celestial.cpp
-computed-subscript 5 src/cheigen/cheigen.cppm
 computed-subscript 10 src/cmatrix/cmatrix.cppm
 computed-subscript 1 src/combinatorics/combinatorics.cppm
 computed-subscript 22 src/compsense/compsense.cppm
@@ -135,7 +134,7 @@ error-by-hand 13 src/bigalgnum/bigalgnum.cppm
 error-by-hand 15 src/bigalgpoly/bigalgpoly.cppm
 error-by-hand 1 src/bigcombinatorics/bigcombinatorics.cppm
 error-by-hand 2 src/bigdecimal/bigdecimal.cppm
-error-by-hand 11 src/bigeigen/bigeigen.cpp
+error-by-hand 3 src/bigeigen/bigeigen.cpp
 error-by-hand 4 src/bigfactor/bigfactor.cpp
 error-by-hand 6 src/bigfrobenius/bigfrobenius.cppm
 error-by-hand 2 src/bigint/bigint.cpp
@@ -150,7 +149,7 @@ error-by-hand 19 src/calcvar/calcvar.cppm
 error-by-hand 4 src/centre_manifold/centre_manifold.cpp
 error-by-hand 2 src/certified_roots/certified_roots.cpp
 error-by-hand 10 src/chaos/chaos.cpp
-error-by-hand 9 src/cheigen/cheigen.cppm
+error-by-hand 6 src/cheigen/cheigen.cppm
 error-by-hand 15 src/cmatrix/cmatrix.cppm
 error-by-hand 10 src/collocation/bases.cpp
 error-by-hand 16 src/collocation/collocation.cpp
@@ -510,7 +509,7 @@ unchecked-value 11 tests/factor_tests.cpp
 unchecked-value 74 tests/feature_algebra_tests.cpp
 unchecked-value 71 tests/feature_applied_linalg_tests.cpp
 unchecked-value 2 tests/feature_applied_numerics_tests.cpp
-unchecked-value 113 tests/feature_arithmetic_tests.cpp
+unchecked-value 112 tests/feature_arithmetic_tests.cpp
 unchecked-value 21 tests/feature_diffeq_tests.cpp
 unchecked-value 87 tests/feature_linalg_tests.cpp
 unchecked-value 10 tests/feature_numprob_tests.cpp

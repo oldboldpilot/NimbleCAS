@@ -63,7 +63,7 @@ The **rational canonical form is exact over `Q`** — its single invariant facto
 is `x^2 + 1` and `RCF = [[0,-1],[1,0]]` — because it never names the eigenvalues.
 The **Jordan form of the same matrix is `diag(i, -i)`**, which *does* name them,
 so it is only exact once we move into `Q(i)`. That is precisely why `jordan_form`
-constructs an extension field and `rational_canonical_form` never has to: the
+constructs an extension field and `rational_canonical_form_int64` never has to: the
 finer, eigenvalue-resolved Jordan form pays for its resolution with a field
 extension.
 

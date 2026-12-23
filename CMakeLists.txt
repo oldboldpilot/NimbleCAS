@@ -209,7 +209,7 @@ target_sources(nimblecas_collocation PRIVATE
   src/collocation/collocation.cpp src/collocation/bases.cpp)
 target_link_libraries(nimblecas_collocation
   PUBLIC nimblecas_eigensolve nimblecas_quadrature nimblecas_core std_module
-  PRIVATE nimblecas_fft)
+  PRIVATE nimblecas_spectral nimblecas_fft)
 
 # ---- nimblecas.stats : descriptive statistics & covariance matrix (§7.7) ----
 add_library(nimblecas_stats ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -297,7 +297,7 @@ target_sources(nimblecas_spectra PRIVATE
   src/spectra/time_frequency.cpp)
 target_link_libraries(nimblecas_spectra
   PUBLIC nimblecas_core std_module
-  PRIVATE nimblecas_transforms nimblecas_filters nimblecas_numeigen)
+  PRIVATE nimblecas_timeseries nimblecas_transforms nimblecas_filters nimblecas_numeigen)
 
 # ---- nimblecas.adaptive : adaptive filters, Wiener, smoothing, detection, modulation ----
 add_library(nimblecas_adaptive ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -2129,7 +2129,7 @@ add_library(nimblecas_cheigen ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_cheigen PUBLIC
   FILE_SET CXX_MODULES FILES src/cheigen/cheigen.cppm)
 target_link_libraries(nimblecas_cheigen
-  PUBLIC nimblecas_cmatrix nimblecas_complex nimblecas_numeigen nimblecas_ratpoly
+  PUBLIC nimblecas_cmatrix nimblecas_complex nimblecas_ratpoly
          nimblecas_core std_module
   PRIVATE nimblecas_eigensolve)
 
@@ -4491,7 +4491,7 @@ target_sources(nimblecas_matrix_functions PRIVATE
 target_link_libraries(nimblecas_matrix_functions
   PUBLIC nimblecas_matrix nimblecas_ratpoly nimblecas_symbolic nimblecas_bigrational
          nimblecas_core std_module
-  PRIVATE nimblecas_simplify nimblecas_eigen nimblecas_bigratpoly
+  PRIVATE nimblecas_eigensolve nimblecas_simplify nimblecas_eigen nimblecas_bigratpoly
           nimblecas_bigint)
 add_executable(matrix_functions_tests tests/matrix_functions_tests.cpp)
 target_link_libraries(matrix_functions_tests
@@ -5489,7 +5489,7 @@ target_sources(nimblecas_quantum_states PUBLIC
   FILE_SET CXX_MODULES FILES src/quantum_states/quantum_states.cppm)
 target_sources(nimblecas_quantum_states PRIVATE src/quantum_states/quantum_states.cpp)
 target_link_libraries(nimblecas_quantum_states PUBLIC nimblecas_core std_module
-  PRIVATE nimblecas_gamma_matrices nimblecas_cmatrix nimblecas_complex nimblecas_ratpoly)
+  PRIVATE nimblecas_eigensolve nimblecas_gamma_matrices nimblecas_cmatrix nimblecas_complex nimblecas_ratpoly)
 add_executable(quantum_states_tests tests/quantum_states_tests.cpp)
 target_link_libraries(quantum_states_tests PRIVATE nimblecas_quantum_states nimblecas_testing std_module)
 add_test(NAME quantum_states_tests COMMAND quantum_states_tests)
@@ -5890,7 +5890,7 @@ target_sources(nimblecas_graph_algorithms PRIVATE
   src/graph_algorithms/networks.cpp)
 target_link_libraries(nimblecas_graph_algorithms
   PUBLIC nimblecas_graph nimblecas_core std_module
-  PRIVATE nimblecas_backtracking nimblecas_search nimblecas_rng)
+  PRIVATE nimblecas_graph_realization nimblecas_backtracking nimblecas_search nimblecas_rng)
 add_executable(graph_algorithms_tests tests/graph_algorithms_tests.cpp)
 target_link_libraries(graph_algorithms_tests
   PRIVATE nimblecas_graph_algorithms nimblecas_graph nimblecas_core nimblecas_testing std_module)
