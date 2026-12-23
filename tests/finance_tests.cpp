@@ -177,5 +177,40 @@ auto main() -> int {
                                    exact, 2, nimblecas::Rounding::half_even).to_bigrational().to_double(),
                            "money == quantized exact FV");
               })
+        .test("exact_values_too_long_to_build_are_refused",
+              [](TestContext& t) {
+                  const auto rate_ = BigRational::from_int(1).divide(BigRational::from_int(240));
+                  const auto one = BigRational::from_int(1);
+                  const auto far = rate_ ? fv(*rate_, 100'000, one, one)
+                                         : nimblecas::Result<BigRational>{one};
+                  t.expect(far == std::unexpected(nimblecas::MathError::not_implemented),
+                           "a power of hundreds of thousands of bits");
+                  t.expect(rate_ && cumipmt(*rate_, 360, BigRational::from_int(200'000), 1, 360)
+                                        .has_value(),
+                           "thirty years of monthly interest at once");
+              })
+        .test("questions_without_an_answer",
+              [](TestContext& t) {
+                  const std::vector<double> nothing{0.0, 0.0};
+                  t.expect(irr(nothing) == std::unexpected(nimblecas::MathError::domain_error),
+                           "every rate is a root of no cash flows");
+                  t.expect(rate(1, -5.0, 5.0, 0.0, PaymentTiming::begin) ==
+                               std::unexpected(nimblecas::MathError::domain_error),
+                           "a loan repaid at once has no rate");
+                  const std::vector<double> small{-1e-20, 1.1e-20};
+                  const auto r = irr(small, 0.5);
+                  t.expect(r && std::abs(*r - 0.1) < 1e-9, "tiny cash flows have the same rate");
+                  const std::vector<double> halved{-91052.0, 44716.0};
+                  const std::vector<Date> days{Date{40000}, Date{40013}};
+                  const auto x = xirr(halved, days);  // (44716/91052)^(365/13) - 1
+                  const double left = std::pow(44716.0 / 91052.0, 365.0 / 13.0);
+                  t.expect(x && std::abs((1.0 + *x) / left - 1.0) < 1e-6,
+                           "a rate close to -1 keeps its figures");
+                  const Date far{std::numeric_limits<std::int64_t>::max()};
+                  const Date near_{std::numeric_limits<std::int64_t>::min()};
+                  t.expect(year_fraction(near_, far, DayCount::actual_365) ==
+                               std::unexpected(nimblecas::MathError::domain_error),
+                           "serials outside the calendar");
+              })
         .run();
 }

@@ -1,6 +1,5 @@
 # Modules whose exported functions are not all fuzzed yet (Code Policy Rule 76, backlog BL-010).
 # This list may only shrink. scripts/fuzz_tests.py check enforces both directions.
-bondstrat
 calcvar
 celestial
 compsense
@@ -17,10 +16,7 @@ exotics
 extrapolation
 fft
 filter
-finance
 fixedincome
-futures
-fxstrat
 hmm
 hyptest
 integrate
@@ -28,16 +24,13 @@ inteq
 interpolation
 jit
 laplace
-marketdata
 mcmc
 mechanics
-mmstrat
 modgcd_dist
 montecarlo
 numeric
 ode
 optimize
-optstrat
 parallel
 pde
 pdeham
@@ -54,8 +47,6 @@ port.mvpoly
 port.sched
 port.sde
 port.special
-portfolio
-pricing
 probdist
 probmethod
 qmc
@@ -76,7 +67,6 @@ splines
 statinfer
 stats
 stochastic
-svgplot
 symconst
 taskdag
 taskdag_sched
