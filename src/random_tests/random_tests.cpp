@@ -195,7 +195,7 @@ auto spectral_test(const BigInt& m, const BigInt& a, std::size_t most) -> Result
 // ---- Chi-squared tests ---------------------------------------------------------------------------
 
 auto pearson_test(std::span<const std::size_t> counts, std::span<const double> probabilities) -> Result<TestResult> {
-    const auto n = static_cast<double>(std::ranges::fold_left(counts, std::size_t{0}, std::plus{}));
+    const double n = std::ranges::fold_left(counts, 0.0, [](double sum, std::size_t c) { return sum + static_cast<double>(c); });
     const double sum = std::ranges::fold_left(probabilities, 0.0, std::plus{});
     if (counts.size() != probabilities.size() || counts.size() < 2 || !(std::abs(sum - 1) < 1e-9) ||
         !std::ranges::all_of(probabilities, [&](double p) { return n * p >= 5 * (1 - 1e-12); })) {
@@ -295,13 +295,25 @@ auto gap_test(std::span<const double> units, double low, double high, std::size_
     return pearson_test(counts, probabilities);
 }
 
-auto poker_probabilities(std::uint64_t d, std::size_t k) -> std::vector<double> {
+namespace {
+
+constexpr std::size_t kMostSteps = std::size_t{1} << 28;
+
+}  // namespace
+
+auto poker_probabilities(std::uint64_t d, std::size_t k) -> Result<std::vector<double>> {
+    if (d == 0) {
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
     // Digit by digit: r different ones so far, and the next is one of them or not.
     const auto most = static_cast<std::size_t>(std::min<std::uint64_t>(d, k));
+    if (most > 0 && k > kMostSteps / most) {
+        return make_error<std::vector<double>>(MathError::overflow);
+    }
     std::vector<double> chance(most + 1);
     chance.front() = 1;
     const auto all = static_cast<double>(d);
-    for (std::size_t i = 0; i < k && d > 0; ++i) {
+    for (std::size_t i = 0; i < k; ++i) {
         for (std::size_t r = most; r > 0; --r) {
             chance[r] = chance[r] * static_cast<double>(r) / all + chance.at(r - 1) * (all - static_cast<double>(r - 1)) / all;
         }
@@ -314,19 +326,23 @@ auto poker_test(std::span<const std::uint64_t> digits, std::uint64_t d, std::siz
     if (d == 0 || k == 0 || k > digits.size() || !are_digits(digits, d)) {
         return refuse();
     }
-    const auto chance = poker_probabilities(d, k);
-    std::vector<std::size_t> counts(chance.size());
-    for (std::size_t g = 0; g < digits.size() / k; ++g) {
-        std::vector<std::uint64_t> hand(digits.subspan(g * k, k).begin(), digits.subspan(g * k, k).end());
-        std::ranges::sort(hand);
-        ++counts.at(static_cast<std::size_t>(std::ranges::unique(hand).begin() - hand.begin()));
-    }
-    return pooled_test(counts, chance);
+    return poker_probabilities(d, k).and_then([&](const std::vector<double>& chance) {
+        std::vector<std::size_t> counts(chance.size());
+        for (std::size_t g = 0; g < digits.size() / k; ++g) {
+            std::vector<std::uint64_t> hand(digits.subspan(g * k, k).begin(), digits.subspan(g * k, k).end());
+            std::ranges::sort(hand);
+            ++counts.at(static_cast<std::size_t>(std::ranges::unique(hand).begin() - hand.begin()));
+        }
+        return pooled_test(counts, chance);
+    });
 }
 
 auto coupon_probabilities(std::uint64_t d, std::size_t most) -> Result<std::vector<double>> {
     if (d == 0 || d >= most) {
         return make_error<std::vector<double>>(MathError::domain_error);
+    }
+    if (most > kMostSteps / d) {
+        return make_error<std::vector<double>>(MathError::overflow);
     }
     const auto all = static_cast<double>(d);
     std::vector<double> chance;
@@ -474,6 +490,9 @@ auto collision_probabilities(std::uint64_t m, std::size_t n) -> Result<std::vect
     if (m == 0) {
         return make_error<std::vector<double>>(MathError::domain_error);
     }
+    if (n > std::size_t{1} << 22) {
+        return make_error<std::vector<double>>(MathError::overflow);
+    }
     // Entry c after i values: i - c cells are taken. Far from the middle the chances are too small
     // to matter, and only a window is worked on.
     std::vector<double> chance(std::max<std::size_t>(n, 1));
@@ -501,9 +520,6 @@ auto collision_probabilities(std::uint64_t m, std::size_t n) -> Result<std::vect
 auto collision_test(std::span<const std::uint64_t> cells, std::uint64_t m) -> Result<CollisionResult> {
     if (cells.empty() || !are_digits(cells, m)) {
         return make_error<CollisionResult>(MathError::domain_error);
-    }
-    if (cells.size() > std::size_t{1} << 22) {
-        return make_error<CollisionResult>(MathError::overflow);
     }
     std::vector<std::uint64_t> sorted(cells.begin(), cells.end());
     std::ranges::sort(sorted);
@@ -549,6 +565,9 @@ auto serial_correlation(std::span<const double> values, std::size_t lag) -> Resu
         mean += v / n;
     }
     const double scale = std::ranges::max(values | std::views::transform([&](double v) { return std::abs(v - mean); }));
+    if (!std::isfinite(scale)) {
+        return make_error<CorrelationResult>(MathError::overflow);
+    }
     if (scale == 0 || std::ranges::min(values) == std::ranges::max(values)) {
         return make_error<CorrelationResult>(MathError::undefined_value);
     }

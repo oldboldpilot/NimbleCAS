@@ -119,7 +119,7 @@ public:
         return choose(side(f, false), side(g, false), side(h, false)).and_then([&](std::size_t low) {
             return choose(side(f, true), side(g, true), side(h, true)).and_then([&](std::size_t high) -> Result<std::size_t> {
                 const std::size_t at = make(level, low, high);
-                if (store_.size() > Bdd::kMostNodes) {
+                if (std::max(store_.size(), memo_.size()) > Bdd::kMostNodes) {
                     return make_error<std::size_t>(MathError::overflow);
                 }
                 memo_.emplace(Triple{f, g, h}, at);
@@ -177,12 +177,18 @@ auto exchanged(const Bdd& f, std::size_t level) -> Bdd {
 Bdd::Bdd(std::vector<std::size_t> order, std::vector<DiagramNode> nodes, std::size_t root)
     : order_(std::move(order)), nodes_(std::move(nodes)), root_(root) {}
 
-auto Bdd::constant(std::size_t variables, bool value) -> Bdd {
+auto Bdd::constant(std::size_t variables, bool value) -> Result<Bdd> {
+    if (variables > kMostVariables) {
+        return make_error<Bdd>(MathError::overflow);
+    }
     return BddBuilder(natural_order(variables)).finish(value ? 1 : 0);
 }
 auto Bdd::variable(std::size_t variables, std::size_t i) -> Result<Bdd> {
     if (i >= variables) {
         return make_error<Bdd>(MathError::domain_error);
+    }
+    if (variables > kMostVariables) {
+        return make_error<Bdd>(MathError::overflow);
     }
     BddBuilder builder(natural_order(variables));
     const std::size_t root = builder.make(i, 0, 1);
@@ -437,7 +443,10 @@ public:
         }
         return place.at(f.root_);
     }
-    [[nodiscard]] auto finish(std::size_t root) const -> Family {
+    [[nodiscard]] auto finish(std::size_t root) const -> Result<Family> {
+        if (full()) {
+            return make_error<Family>(MathError::overflow);
+        }
         auto [nodes, at] = store_.extract(root);
         return Family{elements_, std::move(nodes), at};
     }
@@ -563,6 +572,9 @@ private:
         if (const auto known = memo_.find(key); known != memo_.end()) {
             return known->second;
         }
+        if (full()) {  // the result is not used
+            return 0;
+        }
         const DiagramNode a = store_[f];
         const DiagramNode b = store_[g];
         const std::size_t v = std::min(a.variable, b.variable);
@@ -572,6 +584,8 @@ private:
         memo_.emplace(key, out);
         return out;
     }
+
+    [[nodiscard]] auto full() const -> bool { return std::max(store_.size(), memo_.size()) > Family::kMostNodes; }
 
     std::size_t elements_;
     NodeStore store_;
@@ -591,7 +605,7 @@ auto of_two(const Family& f, const Family& g, auto operation) -> Result<Family> 
     const std::size_t root = operation(builder, a, b);
     return builder.finish(root);
 }
-auto of_one(const Family& f, auto operation) -> Family {
+auto of_one(const Family& f, auto operation) -> Result<Family> {
     FamilyBuilder builder(f.elements());
     const std::size_t root = operation(builder, builder.copy(f));
     return builder.finish(root);
@@ -599,8 +613,13 @@ auto of_one(const Family& f, auto operation) -> Family {
 
 }  // namespace
 
-auto Family::none(std::size_t elements) -> Family { return FamilyBuilder(elements).finish(0); }
-auto Family::all_subsets(std::size_t elements) -> Family {
+auto Family::none(std::size_t elements) -> Result<Family> {
+    return elements > kMostElements ? make_error<Family>(MathError::overflow) : FamilyBuilder(elements).finish(0);
+}
+auto Family::all_subsets(std::size_t elements) -> Result<Family> {
+    if (elements > kMostElements) {
+        return make_error<Family>(MathError::overflow);
+    }
     FamilyBuilder builder(elements);
     std::size_t root = 1;
     for (std::size_t v = elements; v-- > 0;) {
@@ -609,6 +628,9 @@ auto Family::all_subsets(std::size_t elements) -> Family {
     return builder.finish(root);
 }
 auto Family::from_sets(std::size_t elements, std::span<const ElementSet> sets) -> Result<Family> {
+    if (elements > kMostElements) {
+        return make_error<Family>(MathError::overflow);
+    }
     FamilyBuilder builder(elements);
     std::vector<std::size_t> roots;
     for (ElementSet set : sets) {
@@ -689,13 +711,13 @@ auto Family::not_containing(const Family& other) const -> Result<Family> {
 auto Family::not_within(const Family& other) const -> Result<Family> {
     return of_two(*this, other, [](FamilyBuilder& b, std::size_t f, std::size_t g) { return b.not_below(f, g); });
 }
-auto Family::minimal() const -> Family {
+auto Family::minimal() const -> Result<Family> {
     return of_one(*this, [](FamilyBuilder& b, std::size_t f) { return b.least(f); });
 }
-auto Family::maximal() const -> Family {
+auto Family::maximal() const -> Result<Family> {
     return of_one(*this, [](FamilyBuilder& b, std::size_t f) { return b.greatest(f); });
 }
-auto Family::hitting_sets() const -> Family {
+auto Family::hitting_sets() const -> Result<Family> {
     return of_one(*this, [](FamilyBuilder& b, std::size_t f) { return b.hit(f); });
 }
 

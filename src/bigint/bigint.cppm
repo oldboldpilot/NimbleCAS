@@ -42,6 +42,14 @@ public:
     // non-digit character yields MathError::syntax_error.
     [[nodiscard]] static auto from_string(std::string_view s) -> Result<BigInt>;
 
+    // The magnitude in base 2^32, least significant limb first and without zeros at the top: for
+    // algorithms outside this class that work on the words. from_limbs is the inverse; it accepts
+    // zeros at the top, and gives 0 for no limbs whatever the sign.
+    [[nodiscard]] auto limbs() const noexcept -> const std::vector<std::uint32_t>& { return mag_; }
+    [[nodiscard]] static auto from_limbs(std::vector<std::uint32_t> limbs, bool negative = false) -> BigInt {
+        return from_mag(std::move(limbs), negative);
+    }
+
     // Canonical decimal rendering: "-" only for negative values, "0" for zero, and no
     // superfluous leading zeros.
     [[nodiscard]] auto to_string() const -> std::string;

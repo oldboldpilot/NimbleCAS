@@ -102,7 +102,7 @@ auto main() -> int {
                   const auto f = Bdd::from_table(TruthTable::parse("00010111").value());
                   t.expect(f.size() == 4 && f.count_solutions() == BigInt::from_i64(4), "median");
                   // x0 x1 | x2 x3 | x4 x5
-                  auto sum = Bdd::constant(6, false);
+                  auto sum = Bdd::constant(6, false).value();
                   for (const std::size_t i : {0U, 2U, 4U}) {
                       const auto pair = Bdd::apply(Operation::both, Bdd::variable(6, i).value(), Bdd::variable(6, i + 1).value()).value();
                       sum = Bdd::apply(Operation::either, sum, pair).value();
@@ -113,25 +113,50 @@ auto main() -> int {
                   t.expect_eq(bad.sifted().size(), 6U, "sifting finds a good one");
                   t.expect(!Bdd::apply(Operation::both, sum, bad) && !sum.reordered(Counts{0, 1}), "orders differ");
                   // No two neighbours on a cycle of 12.
-                  auto free = Bdd::constant(12, true);
+                  auto free = Bdd::constant(12, true).value();
                   for (std::size_t i = 0; i < 12; ++i) {
                       free = Bdd::apply(Operation::both, free, Bdd::apply(Operation::nand, Bdd::variable(12, i).value(), Bdd::variable(12, (i + 1) % 12).value()).value()).value();
                   }
                   t.expect(free.count_solutions() == BigInt::from_i64(322), "Lucas number 12");
                   const auto best = free.best_solution(std::vector<std::int64_t>{5, 10, 5, 1, 1, 1, 1, 1, 1, 1, 1, 1}).value().value();
                   t.expect(best.at(1) && std::ranges::count(best, true) == 6, "10 and five ones");
-                  t.expect(Bdd::constant(100, true).count_solutions() == BigInt::from_i64(2).pow(100), "2^100");
+                  t.expect(Bdd::constant(100, true)->count_solutions() == BigInt::from_i64(2).pow(100), "2^100");
               })
         .test("families of sets",
               [](TestContext& t) {
                   const auto edges = Family::from_sets(3, std::vector<ElementSet>{{0, 1}, {1, 2}, {0, 2}}).value();
                   t.expect(edges.hitting_sets() == edges, "vertex covers of a triangle");
-                  t.expect(Family::all_subsets(3).without(edges)->maximal().sets().value() == std::vector<ElementSet>{{0, 1, 2}}, "maximal");
+                  t.expect(Family::all_subsets(3)->without(edges)->maximal()->sets().value() == std::vector<ElementSet>{{0, 1, 2}}, "maximal");
                   t.expect(edges.joined(edges)->sets().value() == std::vector<ElementSet>{{0, 1}, {0, 1, 2}, {0, 2}, {1, 2}}, "join");
                   t.expect(edges.divided(Family::from_sets(3, std::vector<ElementSet>{{0}}).value())->sets().value() ==
                                std::vector<ElementSet>{{1}, {2}}, "quotient");
-                  t.expect(Family::all_subsets(70).count() == BigInt::from_i64(2).pow(70) && Family::all_subsets(70).sets() == std::unexpected(MathError::overflow), "2^70");
-                  t.expect(!edges.divided(Family::none(3)) && !edges.united(Family::none(4)) && !Family::from_sets(1, std::vector<ElementSet>{{1}}), "refused");
+                  t.expect(Family::all_subsets(70)->count() == BigInt::from_i64(2).pow(70) && Family::all_subsets(70)->sets() == std::unexpected(MathError::overflow), "2^70");
+                  t.expect(!edges.divided(Family::none(3).value()) && !edges.united(Family::none(4).value()) && !Family::from_sets(1, std::vector<ElementSet>{{1}}), "refused");
+              })
+        .test("limits",
+              [](TestContext& t) {
+                  auto f = TruthTable::make(2).value();
+                  t.expect(!f.at(4) && !f.set(4, true) && f.set(3, true) && f.at(3) && f.count() == 1, "a point outside");
+                  constexpr std::size_t kMost = Bdd::kMostVariables;
+                  const auto refused = std::unexpected(MathError::overflow);
+                  t.expect(Bdd::constant(kMost + 1, true) == refused && Bdd::variable(kMost + 1, 0) == refused && Family::none(kMost + 1) == refused &&
+                               Family::all_subsets(kMost + 1) == refused && Family::from_sets(kMost + 1, {}) == refused &&
+                               least_model((std::size_t{1} << 22) + 1, {}) == refused, "too many variables");
+                  // The recursion goes through every level.
+                  std::array<Bdd, 2> half{Bdd::constant(kMost, true).value(), Bdd::constant(kMost, true).value()};
+                  for (std::size_t i = kMost; i-- > 0;) {
+                      half.at(i % 2) = Bdd::apply(Operation::both, Bdd::variable(kMost, i).value(), half.at(i % 2)).value();
+                  }
+                  const auto all = Bdd::apply(Operation::both, half.front(), half.back()).value();
+                  t.expect(all.size() == kMost && all.count_solutions() == BigInt::from_i64(1), "deep");
+                  const auto subsets = Family::all_subsets(kMost).value();
+                  t.expect(subsets.met(subsets) == subsets && subsets.minimal()->size() == 0 && subsets.maximal()->size() == kMost, "deep families");
+                  // A set that meets {i, i + 40} for each i has a choice for each: 2^40 in this order.
+                  std::vector<ElementSet> pairs;
+                  for (std::size_t i = 0; i < 40; ++i) {
+                      pairs.push_back({i, i + 40});
+                  }
+                  t.expect(Family::from_sets(80, pairs)->hitting_sets() == refused, "too many nodes");
               })
         .test("words",
               [](TestContext& t) {

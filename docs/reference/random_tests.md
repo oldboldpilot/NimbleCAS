@@ -17,7 +17,7 @@ use [`nimblecas.rng`](rng.md).
 | `LaggedFibonacci` | Two lags with sum, difference, product or exclusive or, modulo 2^bits. |
 | `SubtractWithBorrow` | Marsaglia and Zaman. |
 | `CombinedCongruential` | The difference of two congruential generators. |
-| `Shuffled` | Any generator through the table of Bays and Durham. |
+| `Shuffled` | Any generator through the table of Bays and Durham; `make(source, entries)`. |
 
 ## Theory
 
@@ -58,7 +58,7 @@ distributions behind three of them.
 | :--- | :--- |
 | `domain_error` | Parameters or values outside the ranges stated; too few values. |
 | `undefined_value` | `serial_correlation` of equal values. |
-| `overflow` | More than 2^22 values in `collision_test`. |
+| `overflow` | More than 2^27 numbers or table entries; more than 2^22 values in `collision_test`; probabilities that take more than 2^28 steps; differences in `serial_correlation` that do not fit. |
 
 ## Example
 

@@ -5,6 +5,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_analysis.cpp
   src/standard_library/bind_analytics.cpp
   src/standard_library/bind_angular_momentum.cpp
+  src/standard_library/bind_arithmetic_algorithms.cpp
   src/standard_library/bind_astro_time.cpp
   src/standard_library/bind_astrodynamics.cpp
   src/standard_library/bind_backtracking.cpp
@@ -24,6 +25,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_calcvar.cpp
   src/standard_library/bind_celestial.cpp
   src/standard_library/bind_chaos.cpp
+  src/standard_library/bind_classic_algorithms.cpp
   src/standard_library/bind_collocation.cpp
   src/standard_library/bind_combinatorial_generation.cpp
   src/standard_library/bind_combinatorics.cpp
@@ -185,6 +187,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_analysis
   nimblecas_analytics
   nimblecas_angular_momentum
+  nimblecas_arithmetic_algorithms
   nimblecas_astro_time
   nimblecas_astrodynamics
   nimblecas_backtracking
@@ -206,6 +209,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_calcvar
   nimblecas_celestial
   nimblecas_chaos
+  nimblecas_classic_algorithms
   nimblecas_collocation
   nimblecas_combinatorial_generation
   nimblecas_combinatorics

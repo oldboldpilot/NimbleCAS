@@ -55,7 +55,7 @@ count the method, and do no input or output.
 | Error | When |
 | :--- | :--- |
 | `domain_error` | Gaps that do not end in 1 or contain 0; a key outside its range; a digit size outside 1 to 16; a rank not below n; too few elements; no memory; fewer than 3 tapes; not a permutation or an inversion table; a comparator outside the network, or a range of another length. The range is unchanged. |
-| `overflow` | A count that does not fit, or an argument above the limits. |
+| `overflow` | A count that does not fit; more than 2^26 keys in `counting_sort`, 4096 lines of a network, 4096 tapes or 2^24 runs. |
 | `not_implemented` | `optimal_network` above 10 lines, `sorts_everything` above 24, `minimum_comparisons` above 22. |
 
 ## Example
