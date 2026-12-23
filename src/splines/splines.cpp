@@ -582,13 +582,14 @@ auto BezierCurve::to_power_basis() const -> Result<RationalPoly> {
 
 auto BezierCurve::from_power_basis(const RationalPoly& p, std::size_t degree)
     -> Result<BezierCurve> {
-    if (p.degree() > static_cast<std::int64_t>(degree)) {
+    if (std::cmp_greater(p.degree(), degree) || degree > kMaxBezierDegree) {
         return make_error<BezierCurve>(MathError::domain_error);
     }
     const std::size_t n = degree;
+    const std::size_t terms = p.coefficients().size();
     return try_transform(std::views::iota(0UZ, n + 1), [&](std::size_t i) {
-        // b_i = sum_{j=0}^{i} (C(i,j)/C(n,j)) c_j; C(n,j) != 0 for j <= n.
-        return try_fold(std::views::iota(0UZ, i + 1), rat_zero(),
+        // b_i = sum_{j=0}^{i} (C(i,j)/C(n,j)) c_j; C(n,j) != 0 for j <= n, and c_j = 0 above the degree of p.
+        return try_fold(std::views::iota(0UZ, std::min(i + 1, terms)), rat_zero(),
                         [&](const Rational& sum, std::size_t j) { return sum + binomial(i, j) / binomial(n, j) * p.coefficient(j); });
     }).transform([](std::vector<Rational> b) { return BezierCurve{std::move(b)}; });
 }

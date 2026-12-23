@@ -164,6 +164,8 @@ private:
 // ---------------------------------------------------------------------------
 // Bezier curves (scalar / 1-D control values), Bernstein basis over Q.
 // ---------------------------------------------------------------------------
+inline constexpr std::size_t kMaxBezierDegree = 1'000'000;
+
 class BezierCurve {
 public:
     // Build from control points b_0..b_n (n = degree). At least one control point is
@@ -189,7 +191,7 @@ public:
     [[nodiscard]] auto to_power_basis() const -> Result<RationalPoly>;
 
     // The degree-`degree` Bezier whose power-basis polynomial is `p` (deg(p) <= degree).
-    // Inverse of to_power_basis(); fails with domain_error if deg(p) > degree.
+    // Inverse of to_power_basis(); fails with domain_error if deg(p) > degree or degree > kMaxBezierDegree.
     [[nodiscard]] static auto from_power_basis(const RationalPoly& p, std::size_t degree)
         -> Result<BezierCurve>;
 
