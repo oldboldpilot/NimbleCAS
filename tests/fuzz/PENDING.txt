@@ -32,7 +32,6 @@ jit
 krylov
 laplace
 logic_compile
-logic_dist
 marketdata
 matstruct
 mcmc
