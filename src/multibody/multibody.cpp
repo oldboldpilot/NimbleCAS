@@ -1227,7 +1227,11 @@ auto at_rest_friction(const Built& built, double t, const std::vector<BodyState>
     if (resting_points.empty()) {
         return {};
     }
+    // Projected gradient steps from a point carried on along the last move (FISTA), which starts
+    // afresh when that turns against the step. h.given is the point carried on.
     const double step = 1.0 / reach;
+    std::vector<Vector3> last(resting_points.size());  // the forces of the step before
+    double pace = 1.0;
     bool settled = false;
     for (int it = 0; it < 4000 && !settled; ++it) {
         const auto found = accelerate(built, t, states, modes);
@@ -1235,6 +1239,9 @@ auto at_rest_friction(const Built& built, double t, const std::vector<BodyState>
             return failed(found.error(), "no accelerations for points at rest");
         }
         double moved = 0.0;
+        double against = 0.0;
+        std::vector<Vector3> now;
+        auto before = last.begin();
         for (const std::size_t i : resting_points) {
             Hold& h = modes.holds.at(i);
             const Contact& c = built.mechanism.contacts.at(h.what.index);
@@ -1248,9 +1255,20 @@ auto at_rest_friction(const Built& built, double t, const std::vector<BodyState>
                 next = (most / length(next)) * next;
             }
             moved = std::max(moved, length(next - *h.given));
-            h.given = next;
+            against += dot(*h.given - next, next - *before++);
+            now.push_back(next);
         }
         settled = moved <= 1e-13 * scale;
+        const double faster =
+            against > 0.0 ? 1.0 : 0.5 * (1.0 + std::sqrt(1.0 + 4.0 * pace * pace));
+        const double carry = settled || against > 0.0 ? 0.0 : (pace - 1.0) / faster;
+        pace = faster;
+        auto force = now.begin();
+        auto old = last.begin();
+        for (const std::size_t i : resting_points) {
+            modes.holds.at(i).given = *force + carry * (*force - *old);
+            *old++ = *force++;
+        }
     }
     if (!settled) {
         return failed(MathError::not_implemented,
