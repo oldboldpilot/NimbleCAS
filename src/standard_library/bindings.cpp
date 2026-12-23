@@ -109,6 +109,7 @@ auto bind_heat_conduction(Library& library) -> void;
 auto bind_heat_convection(Library& library) -> void;
 auto bind_heat_radiation(Library& library) -> void;
 auto bind_homotopy(Library& library) -> void;
+auto bind_hypercomplex_integers(Library& library) -> void;
 auto bind_hypergeometric_functions(Library& library) -> void;
 auto bind_hyptest(Library& library) -> void;
 auto bind_implicit(Library& library) -> void;
@@ -361,6 +362,7 @@ auto bind_all(Library& library) -> void {
     bind_heat_convection(library);
     bind_heat_radiation(library);
     bind_homotopy(library);
+    bind_hypercomplex_integers(library);
     bind_hypergeometric_functions(library);
     bind_hyptest(library);
     bind_implicit(library);
