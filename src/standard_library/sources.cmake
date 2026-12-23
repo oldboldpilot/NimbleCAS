@@ -64,12 +64,14 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_lp.cpp
   src/standard_library/bind_matdecomp.cpp
   src/standard_library/bind_matexp.cpp
+  src/standard_library/bind_matrix_functions.cpp
   src/standard_library/bind_matstruct.cpp
   src/standard_library/bind_maxsat.cpp
   src/standard_library/bind_mcmc.cpp
   src/standard_library/bind_mechanics.cpp
   src/standard_library/bind_mmstrat.cpp
   src/standard_library/bind_montecarlo.cpp
+  src/standard_library/bind_normal_forms.cpp
   src/standard_library/bind_nuclear.cpp
   src/standard_library/bind_numbertheory.cpp
   src/standard_library/bind_numeigen.cpp
@@ -201,12 +203,14 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_lp
   nimblecas_matdecomp
   nimblecas_matexp
+  nimblecas_matrix_functions
   nimblecas_matstruct
   nimblecas_maxsat
   nimblecas_mcmc
   nimblecas_mechanics
   nimblecas_mmstrat
   nimblecas_montecarlo
+  nimblecas_normal_forms
   nimblecas_nuclear
   nimblecas_numbertheory
   nimblecas_numeigen

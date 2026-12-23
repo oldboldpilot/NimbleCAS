@@ -2800,6 +2800,44 @@ nimblecas_add_fuzz(permutation_group nimblecas_bigint)
 nimblecas_add_fuzz(diophantine nimblecas_fuzz_exact)
 nimblecas_add_fuzz(padic nimblecas_fuzz_exact nimblecas_integers)
 
+# ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
+add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_matrix_functions PUBLIC
+  FILE_SET CXX_MODULES FILES src/matrix_functions/matrix_functions.cppm)
+target_sources(nimblecas_matrix_functions PRIVATE
+  src/matrix_functions/matrix_functions.cpp src/matrix_functions/numeric.cpp)
+target_link_libraries(nimblecas_matrix_functions
+  PUBLIC nimblecas_matrix nimblecas_ratpoly nimblecas_symbolic nimblecas_bigrational
+         nimblecas_core std_module
+  PRIVATE nimblecas_simplify nimblecas_eigen nimblecas_bigratpoly
+          nimblecas_bigint)
+add_executable(matrix_functions_tests tests/matrix_functions_tests.cpp)
+target_link_libraries(matrix_functions_tests
+  PRIVATE nimblecas_matrix_functions nimblecas_matexp nimblecas_evalnum nimblecas_testing
+          nimblecas_matrix nimblecas_ratpoly nimblecas_symbolic nimblecas_bigrational
+          nimblecas_bigint nimblecas_core std_module)
+add_test(NAME matrix_functions_tests COMMAND matrix_functions_tests)
+nimblecas_add_fuzz(matrix_functions nimblecas_fuzz_exact nimblecas_matexp nimblecas_matrix
+                   nimblecas_ratpoly nimblecas_bigrational nimblecas_symbolic)
+
+# ---- nimblecas.normal_forms : exact canonical forms over Q and Q[x] (BL-035b) ----
+add_library(nimblecas_normal_forms ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_normal_forms PUBLIC
+  FILE_SET CXX_MODULES FILES src/normal_forms/normal_forms.cppm)
+target_sources(nimblecas_normal_forms PRIVATE src/normal_forms/normal_forms.cpp)
+target_link_libraries(nimblecas_normal_forms
+  PUBLIC nimblecas_matrix nimblecas_bigmatrix nimblecas_bigrational nimblecas_bigratpoly
+         nimblecas_core std_module
+  PRIVATE nimblecas_ratpoly nimblecas_bigint nimblecas_bigfactor nimblecas_jordan)
+add_executable(normal_forms_tests tests/normal_forms_tests.cpp)
+target_link_libraries(normal_forms_tests
+  PRIVATE nimblecas_normal_forms nimblecas_testing nimblecas_matrix nimblecas_bigmatrix
+          nimblecas_bigrational nimblecas_bigratpoly nimblecas_ratpoly nimblecas_bigint
+          nimblecas_core std_module)
+add_test(NAME normal_forms_tests COMMAND normal_forms_tests)
+nimblecas_add_fuzz(normal_forms nimblecas_fuzz_exact nimblecas_matrix nimblecas_bigmatrix
+                   nimblecas_bigrational nimblecas_bigratpoly nimblecas_ratpoly nimblecas_bigint)
+
 # ---- nimblecas.standard_library : every function that text can call, bound from the interfaces ----
 include(src/standard_library/sources.cmake)
 add_library(nimblecas_standard_library ${NIMBLECAS_MODULE_LINK_TYPE})
