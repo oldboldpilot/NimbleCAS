@@ -722,25 +722,24 @@ namespace {
 // mirror-completed contour ω : -∞ → +∞ is the conjugates in reverse followed by the positive-ω
 // points; the signed angle swept about the -1 point is accumulated along it. The
 // counter-clockwise winding number is (total angle)/2π; Nyquist counts CLOCKWISE encirclements,
-// so N = -winding_ccw.
-[[nodiscard]] auto clockwise_encirclements(const std::vector<NyquistPoint>& trace) -> std::int64_t {
-    std::vector<std::complex<double>> contour;
-    contour.reserve(2 * trace.size());
-    for (std::size_t i = trace.size(); i-- > 0;) {
-        contour.emplace_back(trace[i].re, -trace[i].im);  // ω < 0: conjugate
+// so N = -winding_ccw. It is undefined where the trace passes through -1 (a closed-loop pole on the axis) or is
+// not finite (an open-loop pole on the axis).
+[[nodiscard]] auto clockwise_encirclements(const std::vector<NyquistPoint>& trace) -> Result<std::int64_t> {
+    std::vector<std::complex<double>> from_center;  // the contour as seen from -1
+    from_center.reserve(2 * trace.size());
+    for (const NyquistPoint& pt : trace | std::views::reverse) {
+        from_center.emplace_back(pt.re + 1.0, -pt.im);  // ω < 0: conjugate
     }
     for (const NyquistPoint& pt : trace) {
-        contour.emplace_back(pt.re, pt.im);  // ω > 0
+        from_center.emplace_back(pt.re + 1.0, pt.im);  // ω > 0
+    }
+    const auto has_angle = [](const std::complex<double>& v) { return std::isfinite(v.real()) && std::isfinite(v.imag()) && v != 0.0; };
+    if (!std::ranges::all_of(from_center, has_angle)) {
+        return make_error<std::int64_t>(MathError::undefined_value);
     }
 
     double swept = 0.0;
-    const std::complex<double> center{-1.0, 0.0};
-    for (std::size_t i = 0; i + 1 < contour.size(); ++i) {
-        const std::complex<double> v0 = contour[i] - center;
-        const std::complex<double> v1 = contour[i + 1] - center;
-        if (v0 == std::complex<double>{0.0, 0.0} || v1 == std::complex<double>{0.0, 0.0}) {
-            continue;  // curve passes through -1: encirclement count is ill-defined here
-        }
+    for (const auto& [v0, v1] : from_center | std::views::adjacent<2>) {
         swept += std::arg(v1 / v0);  // signed angle increment in (-π, π]
     }
     const double winding_ccw = swept / (2.0 * std::numbers::pi);
@@ -754,7 +753,7 @@ auto nyquist_criterion(const TransferFunction& open_loop, std::span<const double
     if (omegas.empty()) {
         return make_error<NyquistResult>(MathError::domain_error);
     }
-    return open_loop.poles().transform([&](const RootReport& pls) {
+    return zip_results(open_loop.poles(), clockwise_encirclements(nyquist(open_loop, omegas))).transform(unpacked([](const RootReport& pls, std::int64_t n_clockwise) {
         // P: open-loop RHP poles, counted from the rational poles (exact when fully extracted).
         std::int64_t p_count = 0;
         for (const auto& [value, mult] : pls.rational) {
@@ -762,7 +761,6 @@ auto nyquist_criterion(const TransferFunction& open_loop, std::span<const double
                 p_count += mult;
             }
         }
-        const std::int64_t n_clockwise = clockwise_encirclements(nyquist(open_loop, omegas));
         NyquistResult result;
         result.encirclements = n_clockwise;
         result.open_loop_rhp_poles = p_count;
@@ -770,7 +768,7 @@ auto nyquist_criterion(const TransferFunction& open_loop, std::span<const double
         result.closed_loop_stable = (result.closed_loop_rhp_poles == 0);
         result.p_exact = pls.fully_extracted();
         return result;
-    });
+    }));
 }
 
 // --- gain & phase margins ----------------------------------------------------

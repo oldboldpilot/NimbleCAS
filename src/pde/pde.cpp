@@ -366,7 +366,6 @@ auto solve_poisson_robin_1d(const RationalPoly& f, const Rational& a, const Rati
     return integrate_poly(f).and_then([&](const RationalPoly& slope) {              // p'
         return integrate_poly(slope).and_then([&](const RationalPoly& particular) {  // p with p'' = f
             return zip_results(eval_poly(particular, a), eval_poly(particular, b), eval_poly(slope, a), eval_poly(slope, b))
-                .transform_error([](MathError) { return MathError::domain_error; })
                 .and_then(unpacked(constants))
                 .and_then(unpacked([&](const Rational& c1, const Rational& c0) {
                     return particular.add(RationalPoly::monomial(c1, 1)) + RationalPoly::constant(c0);
