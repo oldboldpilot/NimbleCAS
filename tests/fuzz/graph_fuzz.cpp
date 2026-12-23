@@ -973,19 +973,53 @@ auto maps_onto(const Graph& g, const Graph& h, std::span<const Vertex> m) -> boo
     return image == target;
 }
 
+// Whether some bijection maps g onto h: all of them are tried, vertex by vertex, and those that begin
+// alike are left together at the first pair of vertices whose numbers of edges differ.
+auto some_bijection(const Graph& g, const Graph& h) -> bool {
+    const std::size_t n = g.vertex_count();
+    const auto counts = [n](const Graph& graph) {
+        std::vector<std::vector<int>> out(n, std::vector<int>(n, 0));
+        for (const Edge& e : graph.edges()) {
+            ++out[e.from][e.to];
+            if (!graph.is_directed() && e.from != e.to) {
+                ++out[e.to][e.from];
+            }
+        }
+        return out;
+    };
+    const auto a = counts(g);
+    const auto b = counts(h);
+    std::vector<Vertex> image;
+    const auto extend = [&](const auto& self) -> bool {
+        const std::size_t v = image.size();
+        if (v == n) {
+            return true;
+        }
+        for (Vertex w = 0; w < n; ++w) {
+            if (std::ranges::contains(image, w) || a[v][v] != b[w][w]) {
+                continue;
+            }
+            const bool fits = std::ranges::all_of(std::views::iota(std::size_t{0}, v), [&](std::size_t u) {
+                return a[u][v] == b[image[u]][w] && a[v][u] == b[w][image[u]];
+            });
+            if (fits) {
+                image.push_back(w);
+                if (self(self)) {
+                    return true;
+                }
+                image.pop_back();
+            }
+        }
+        return false;
+    };
+    return extend(extend);
+}
 auto isomorphic(const Graph& g, const Graph& h) -> fuzz::Verdict {
     const auto found = find_isomorphism(g, h);
     if (g.is_directed() != h.is_directed()) {
         return holds(!found, "compared a directed graph with an undirected one");
     }
-    bool exists = false;
-    if (g.vertex_count() == h.vertex_count()) {
-        std::vector<Vertex> m(g.vertex_count());
-        std::iota(m.begin(), m.end(), Vertex{0});
-        do {
-            exists = exists || maps_onto(g, h, m);
-        } while (std::ranges::next_permutation(m).found);
-    }
+    const bool exists = g.vertex_count() == h.vertex_count() && some_bijection(g, h);
     if (!found || found->has_value() != exists) {
         return "existence differs from trying every bijection";
     }
