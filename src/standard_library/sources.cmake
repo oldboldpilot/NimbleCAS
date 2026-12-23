@@ -108,10 +108,12 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_numeric.cpp
   src/standard_library/bind_odesolve.cpp
   src/standard_library/bind_operator_method.cpp
+  src/standard_library/bind_operator_theory.cpp
   src/standard_library/bind_orbit_perturbations.cpp
   src/standard_library/bind_orthopoly.cpp
   src/standard_library/bind_padic.cpp
   src/standard_library/bind_pde.cpp
+  src/standard_library/bind_pde_analysis.cpp
   src/standard_library/bind_pdeham.cpp
   src/standard_library/bind_pdenum.cpp
   src/standard_library/bind_pfd.cpp
@@ -298,10 +300,12 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_numeric
   nimblecas_odesolve
   nimblecas_operator_method
+  nimblecas_operator_theory
   nimblecas_orbit_perturbations
   nimblecas_orthopoly
   nimblecas_padic
   nimblecas_pde
+  nimblecas_pde_analysis
   nimblecas_pdeham
   nimblecas_pdenum
   nimblecas_pfd
