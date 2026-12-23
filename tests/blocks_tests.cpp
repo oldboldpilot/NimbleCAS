@@ -41,6 +41,10 @@ auto last(const Trajectory& t, const std::string& name) -> double {
     return v.empty() ? std::numeric_limits<double>::quiet_NaN() : v.back();
 }
 
+auto minus_half() -> Expr {
+    return Expr::symbol("level").add(Expr::real(-0.5));
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -185,6 +189,24 @@ auto main() -> int {
                   // Samples at 0, 0.5, 1: 0, 0.15 -> 0.125, 0.3 -> 0.3125.
                   const auto got = column(a, "q.y");
                   t.expect(got == std::vector<double>{0.0, 0.0, 0.125, 0.3125}, "held");
+              })
+        .test("a guard that jumps",
+              [](TestContext& t) {
+                  // The held value of time, sampled every 0.3, passes 0.5 by a jump at t = 0.6:
+                  // the machine goes over there.
+                  const Machine machine{.states = 2, .inputs = {"level"},
+                                        .transitions = {{0, 1, minus_half(), {}}}};
+                  const auto chart = state_machine("m", machine);
+                  t.expect(chart.has_value(), "machine");
+                  if (!chart) {
+                      return;
+                  }
+                  Model model;
+                  model.components = {sampled_block("held", u(), 0.3),
+                                      source("clock", Expr::symbol("time")), *chart};
+                  model.connections = {{"clock.y", "held.u"}, {"held.y", "m.level"}};
+                  const auto r = run(t, model, 1.0);
+                  t.expect(last(r, "m.state") == 1.0, "state after the jump");
               })
         .test("state machine",
               [](TestContext& t) {
@@ -369,7 +391,7 @@ auto main() -> int {
                   for (const double time : reference.times) {
                       t.expect(time == 0 || hybrid_advance(m, time - m.time), "advance");
                       for (const std::string name : {"ball.h", "ball.w", "room.temp", "ctl.heater",
-                                                     "ctl.switches", "copy.held", "late.out"}) {
+                                                     "ctl.switches", "copy.held", "late.out", "m.state"}) {
                           const auto values = column(reference, name);
                           const double want = row < values.size() ? values.at(row) : 0;
                           t.expect(std::abs(at(name) - want) < 2e-5,
@@ -378,6 +400,7 @@ auto main() -> int {
                       ++row;
                   }
                   t.expect(at("ctl.switches") >= 2, "switched");
+                  t.expect(at("m.state") == 1.0, "the event at a jump");
                   t.expect(!model_source(event_model(), "a b").has_value(), "name");
               })
         .test("generated step against the simulation",

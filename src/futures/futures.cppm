@@ -242,19 +242,31 @@ private:
 // ===========================================================================
 namespace nimblecas::futures {
 
+namespace {
+[[nodiscard]] auto finite_result(double value) -> Result<double> {
+    if (std::isnan(value)) { return make_error<double>(MathError::domain_error); }
+    if (std::isinf(value)) { return make_error<double>(MathError::overflow); }
+    return value;
+}
+}  // namespace
+
 auto forward_price(const FuturesSpec& spec) -> Result<double> {
-    if (spec.spot <= 0.0 || spec.time_to_expiry < 0.0) {
+    if (!(spec.spot > 0.0) || !(spec.time_to_expiry >= 0.0) || !std::isfinite(spec.spot) ||
+        !std::isfinite(spec.time_to_expiry) || !std::isfinite(spec.carry_rate())) {
         return make_error<double>(MathError::domain_error);
     }
-    return spec.spot * std::exp(spec.carry_rate() * spec.time_to_expiry);
+    return finite_result(spec.spot * std::exp(spec.carry_rate() * spec.time_to_expiry));
 }
 
 auto futures_price(const FuturesSpec& spec) -> Result<double> { return forward_price(spec); }
 
 auto forward_price_discrete_income(double spot, double pv_income, double rate, double time)
     -> Result<double> {
-    if (time < 0.0 || (spot - pv_income) <= 0.0) { return make_error<double>(MathError::domain_error); }
-    return (spot - pv_income) * std::exp(rate * time);
+    if (!(time >= 0.0) || !(spot - pv_income > 0.0) || !std::isfinite(spot - pv_income) ||
+        !std::isfinite(rate) || !std::isfinite(time)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    return finite_result((spot - pv_income) * std::exp(rate * time));
 }
 
 auto basis(double spot, double futures) noexcept -> double { return spot - futures; }
@@ -266,21 +278,25 @@ auto market_state(double spot, double futures) noexcept -> MarketState {
 }
 
 auto implied_cost_of_carry(double spot, double futures, double time) -> Result<double> {
-    if (spot <= 0.0 || futures <= 0.0 || time <= 0.0) { return make_error<double>(MathError::domain_error); }
-    return std::log(futures / spot) / time;
+    if (!(spot > 0.0) || !(futures > 0.0) || !(time > 0.0) || !std::isfinite(spot) ||
+        !std::isfinite(futures) || !std::isfinite(time)) {
+        return make_error<double>(MathError::domain_error);
+    }
+    // A difference of logarithms: the quotient of two prices can overflow where this cannot.
+    return finite_result((std::log(futures) - std::log(spot)) / time);
 }
 
 auto implied_convenience_yield(const FuturesSpec& spec, double market_futures) -> Result<double> {
     // From F = S·e^{(r − q + u − y)T}: y = r − q + u − ln(F/S)/T.
     auto b = implied_cost_of_carry(spec.spot, market_futures, spec.time_to_expiry);
     if (!b) { return make_error<double>(b.error()); }
-    return spec.rate - spec.dividend_yield + spec.storage_cost - *b;
+    return finite_result(spec.rate - spec.dividend_yield + spec.storage_cost - *b);
 }
 
 auto forward_contract_value(const FuturesSpec& spec, double delivery_price) -> Result<double> {
     auto f = forward_price(spec);
     if (!f) { return make_error<double>(f.error()); }
-    return (*f - delivery_price) * std::exp(-spec.rate * spec.time_to_expiry);
+    return finite_result((*f - delivery_price) * std::exp(-spec.rate * spec.time_to_expiry));
 }
 
 auto mark_to_market_pnl(double entry_price, double current_price, double contract_size,
@@ -302,7 +318,7 @@ auto FuturesStrategy::pnl_at(std::span<const double> settlement_prices) const ->
     if (settlement_prices.size() != legs_.size()) { return make_error<double>(MathError::domain_error); }
     double total = 0.0;
     for (std::size_t i = 0; i < legs_.size(); ++i) { total += legs_[i].pnl_at(settlement_prices[i]); }
-    return total;
+    return finite_result(total);
 }
 
 auto FuturesStrategy::pnl_at_uniform(double p) const noexcept -> double {
@@ -332,6 +348,12 @@ auto FuturesStrategy::profile() const -> StrategyProfile {
     // the max profit and max loss, and there is no single breakeven price.
     double intercept = 0.0;  // P&L at p == 0
     for (const auto& leg : legs_) { intercept += leg.quantity * leg.contract_size * (0.0 - leg.entry_price); }
+    // 0.1 + 0.2 - 0.3 contracts is matched: what is left of the sum is rounding.
+    double gross = 0.0;
+    for (const auto& leg : legs_) { gross += std::abs(leg.quantity * leg.contract_size); }
+    const double rounding = 4.0 * static_cast<double>(legs_.size()) *
+                            std::numeric_limits<double>::epsilon() * gross;
+    if (std::abs(prof.net_quantity) <= rounding) { prof.net_quantity = 0.0; }
     if (prof.net_quantity != 0.0) {
         prof.unbounded_profit = true;
         prof.unbounded_loss = true;

@@ -62,6 +62,7 @@ It returns numbers only. No function returns a verdict that a system is or is no
 | --- | --- |
 | `domain_error` | bad input, too little data, or radii at which there is nothing to count |
 | `undefined_value` | the orbit, or a tangent vector, stopped being finite or vanished |
+| `not_converged` | one direction contracts 10^10 times more than another between two renormalisations: central differences do not have that many digits |
 | `not_implemented` | a size beyond the stated limits (for example more than 8 states, 10^6 iterations, 10^7 steps, or `max_chaos_points` points) |
 
 ## Example

@@ -40,6 +40,26 @@ list of different numbers in any order.
 | `Family` | `std::vector<Set>`. |
 | `Sunflower` | `petals` (places in the family) and `kernel`. Compares with `==`. |
 
+## Signatures
+
+The declarations from `src/extremal_combinatorics/extremal_combinatorics.cppm`, in the namespace `nimblecas::extremal_combinatorics`. The types are in the tables above.
+
+```cpp
+auto turan_graph(std::size_t n, std::size_t r) -> Result<Graph>;
+auto turan_number(std::uint64_t n, std::uint64_t r) -> Result<BigInt>;
+auto ramsey_upper_bound(std::span<const std::size_t> sizes) -> Result<BigInt>;
+auto binomial_cascade(std::uint64_t m, std::uint64_t k) -> Result<std::vector<std::uint64_t>>;
+auto least_shadow(std::uint64_t m, std::uint64_t k) -> Result<BigInt>;
+auto compressed_family(std::uint64_t m, std::uint64_t k) -> Result<Family>;
+auto shadow(const Family& family) -> Result<Family>;
+auto is_antichain(const Family& family) -> Result<bool>;
+auto lubell_sum(const Family& family, std::size_t n) -> Result<BigRational>;
+auto is_intersecting(const Family& family) -> Result<bool>;
+auto largest_intersecting(std::uint64_t n, std::uint64_t k) -> Result<BigInt>;
+auto find_sunflower(const Family& family, std::size_t petals) -> Result<std::optional<Sunflower>>;
+auto sunflower_bound(std::uint64_t k, std::uint64_t petals) -> Result<BigInt>;
+```
+
 ## Limits
 
 - A family has at most 20000 sets and 2^20 numbers in all.
@@ -72,12 +92,11 @@ list of different numbers in any order.
 
 ## Example
 
+The first line below is from `graphs` and the second from `shadows` in `tests/extremal_combinatorics_tests.cpp`. They check that `ramsey_upper_bound({3, 4})` is 9 and that `least_shadow(28, 3)` is 20.
+
 ```cpp
-using namespace nimblecas;
-auto n = extremal_combinatorics::ramsey_upper_bound(std::vector<std::size_t>{3, 4}).value();
-// n is 9.
-auto s = extremal_combinatorics::least_shadow(28, 3).value();
-// s is 20.
+                  t.expect(r({3, 3}) == big(6) && r({3, 4}) == big(9) && r({5, 3}) == big(14) && r({4, 4}) == big(18) && r({3, 3, 3}) == big(17) && r({2, 7}) == big(7) && r({1, 9}) == big(1) && r({5}) == big(5) && r({3, 2, 3}) == big(6), "Ramsey");
+                  t.expect(binomial_cascade(28, 3) == Numbers{6, 4, 2} && least_shadow(28, 3) == big(20) && binomial_cascade(20, 3) == Numbers{6} && least_shadow(20, 3) == big(15) && binomial_cascade(0, 3)->empty(), "28 sets");
 ```
 
 ## See also

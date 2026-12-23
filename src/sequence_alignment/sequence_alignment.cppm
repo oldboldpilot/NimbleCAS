@@ -20,7 +20,8 @@ public:
     // of gaps; overflow if any number is above 2^20 or below -2^20.
     [[nodiscard]] static auto simple(std::int64_t match, std::int64_t mismatch, std::int64_t gap_open, std::int64_t gap_extend) -> Result<Scoring>;
     // The table of scores of the letters, a row for each. domain_error if a letter is twice in
-    // `letters` or is '-', if a cost is negative, or if the table has not a row and a column for each letter or is not symmetric.
+    // `letters` or is '-', if there are more than 255 letters, if a cost is negative, or if the table has not a row and a column
+    // for each letter or is not symmetric.
     [[nodiscard]] static auto table(std::string_view letters, const std::vector<std::vector<std::int64_t>>& scores, std::int64_t gap_open, std::int64_t gap_extend) -> Result<Scoring>;
     // domain_error for a letter that is not in the table.
     [[nodiscard]] auto pair(char a, char b) const -> Result<std::int64_t>;
@@ -60,7 +61,8 @@ struct Alignment {
 // The score alone, in the space of one text: for products up to 2^32.
 [[nodiscard]] auto alignment_score(std::string_view a, std::string_view b, const Scoring& scoring, Ends ends = Ends::global) -> Result<std::int64_t>;
 // The score of two rows with gaps, as written. domain_error if they have not the same length, for two
-// gaps in one column, or a byte without scores. A gap in one row right after one in the other is new.
+// gaps in one column, or a byte without scores. overflow for rows of 2^32 bytes or more. A gap in one row right after one in
+// the other is new.
 [[nodiscard]] auto score_of_rows(std::string_view first, std::string_view second, const Scoring& scoring) -> Result<std::int64_t>;
 
 // Many texts below each other: the first text with the largest sum of scores to all others is the

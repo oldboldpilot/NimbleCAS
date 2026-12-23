@@ -4,7 +4,7 @@
 
 Source: `src/legendre_general/legendre_general.cppm`
 
-The Ferrers functions P and Q, the associated Legendre functions P, Q and the bold Q of general degree and order (DLMF chapter 14.3), and the conical functions (DLMF 14.20). The degree and the order are complex. Every function returns a `Result` and reports a `MathError` for an argument outside its domain.
+The Ferrers functions P and Q, the associated Legendre functions P, Q and the bold Q of general degree and order (DLMF chapter 14.3), and the conical functions (DLMF 14.20). The degree and the order are complex. The Ferrers functions take a real x. Every function returns a `Result` and reports a `MathError` for an argument outside its domain.
 
 The values come from Olver's hypergeometric function, computed in 512-bit arithmetic with an error bound, and rounded to double at the end. The Ferrers functions have the phase of DLMF. For integer order, P_l^m therefore has the factor (-1)^m.
 
@@ -38,7 +38,7 @@ Where the function cannot reach the bits it needs, it refuses rather than give a
 
 | Error | When |
 |---|---|
-| `domain_error` | an argument is not finite or is outside its domain; a pole, such as nu + mu = -1, -2, ... for the Q functions; or a point on the cut for the associated functions |
+| `domain_error` | an argument is not finite or is outside its domain; a pole, such as nu + mu = -1, -2, ... for the Q functions; a point on the cut for the associated functions; or x = 1 for `conical_p` with mu < 0 other than -1, -2, ... |
 | `overflow` | the modulus is above the range of double. Below the range the value is 0 |
 | `not_implemented` | too few bits are certain, for degrees or orders beyond some hundreds |
 
@@ -46,11 +46,10 @@ Where the function cannot reach the bits it needs, it refuses rather than give a
 
 From `tests/legendre_general_tests.cpp`: `legendre_p_general({0.5, 0.0}, {0.25, 0.0}, {1.5, 0.0})` is 1.228092104091833788. The test checks it to a relative error of 4e-16. The same file checks that `ferrers_p(2.0, 0.0, 0.5)` is exactly -0.125, which is P_2(0.5) = (3 x^2 - 1) / 2.
 
-```cpp
-import nimblecas.core;
-import nimblecas.legendre_general;
+The line from `associated` in `tests/legendre_general_tests.cpp`, which checks the first value above:
 
-auto p = nimblecas::legendre_p_general({0.5, 0.0}, {0.25, 0.0}, {1.5, 0.0});  // Result<std::complex<double>>
+```cpp
+    near(t, legendre_p_general({0.5, 0.0}, {0.25, 0.0}, {1.5, 0.0}), 1.228092104091833788, "legendre_p_general");
 ```
 
 ## Tests

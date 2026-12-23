@@ -29,12 +29,14 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_classic_algorithms.cpp
   src/standard_library/bind_coding_theory.cpp
   src/standard_library/bind_collocation.cpp
+  src/standard_library/bind_combinatorial_classes.cpp
   src/standard_library/bind_combinatorial_generation.cpp
   src/standard_library/bind_combinatorics.cpp
   src/standard_library/bind_compsense.cpp
   src/standard_library/bind_contfrac.cpp
   src/standard_library/bind_control.cpp
   src/standard_library/bind_control_design.cpp
+  src/standard_library/bind_coulomb_functions.cpp
   src/standard_library/bind_cryptographic_protocols.cpp
   src/standard_library/bind_csp.cpp
   src/standard_library/bind_currency.cpp
@@ -114,6 +116,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_manifold_sde.cpp
   src/standard_library/bind_matdecomp.cpp
   src/standard_library/bind_matexp.cpp
+  src/standard_library/bind_mathieu_functions.cpp
   src/standard_library/bind_matrix_functions.cpp
   src/standard_library/bind_matstruct.cpp
   src/standard_library/bind_maxsat.cpp
@@ -143,6 +146,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_pdeham.cpp
   src/standard_library/bind_pdenum.cpp
   src/standard_library/bind_pfd.cpp
+  src/standard_library/bind_physical_units.cpp
   src/standard_library/bind_planar_systems.cpp
   src/standard_library/bind_polyexpr.cpp
   src/standard_library/bind_portable_math.cpp
@@ -256,12 +260,14 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_classic_algorithms
   nimblecas_coding_theory
   nimblecas_collocation
+  nimblecas_combinatorial_classes
   nimblecas_combinatorial_generation
   nimblecas_combinatorics
   nimblecas_compsense
   nimblecas_contfrac
   nimblecas_control
   nimblecas_control_design
+  nimblecas_coulomb_functions
   nimblecas_cryptographic_protocols
   nimblecas_csp
   nimblecas_currency
@@ -341,6 +347,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_manifold_sde
   nimblecas_matdecomp
   nimblecas_matexp
+  nimblecas_mathieu_functions
   nimblecas_matrix_functions
   nimblecas_matstruct
   nimblecas_maxsat
@@ -370,6 +377,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_pdeham
   nimblecas_pdenum
   nimblecas_pfd
+  nimblecas_physical_units
   nimblecas_planar_systems
   nimblecas_polyexpr
   nimblecas_polynomial

@@ -662,6 +662,17 @@ auto main() -> int {
                   // T==0 degenerate: price is the intrinsic 10, delta is the limit e^{-q*0} = 1.
                   t.expect(near((*got)[6].price, 10.0) && near((*got)[6].delta, 1.0),
                            "T==0 ITM call collapses to intrinsic 10 with limit delta 1");
+                  t.expect(near((*got)[6].theta, -4.5) && near((*got)[6].rho, 0.0),
+                           "its limit theta is q S - r K = -4.5");
+                  const double inf = std::numeric_limits<double>::infinity();
+                  for (const gpu::BsOption& o :
+                       {gpu::BsOption{100.0, 100.0, 0.05, 0.0, 0.2, 0.0, true},
+                        gpu::BsOption{100.0, 90.0, inf, 0.0, 0.2, 1.0, true}}) {
+                      t.expect(gpu::black_scholes_greeks_batch(std::array{o})
+                                       .transform([](const auto& batch) { return batch.size(); }) ==
+                                   std::unexpected(MathError::domain_error),
+                               "no limit at the strike, no infinite rate");
+                  }
               })
         .test("black_scholes_extended_greeks_batch matches the CPU extended set",
               [](TestContext& t) {
@@ -951,6 +962,10 @@ auto main() -> int {
                   const std::vector<gpu::BsOption> opts = {
                       gpu::BsOption{100.0, 100.0, 0.05, 0.0, 0.2, 1.0, true}};
 
+                  const gpu::BsOption at_barrier{100.0, 100.0, 0.05, 0.0, 0.2, 1.0, true};
+                  t.expect(gpu::barrier_option_mc_batch(std::array{at_barrier}, 100.0, false, 1000, 10, 42)
+                                   .transform([](const auto& batch) { return batch.front().price; }) == 0.0,
+                           "a barrier at the spot is touched from the start");
                   auto r_paths = gpu::barrier_option_mc_batch(opts, 90.0, false, 0, 10, 42);
                   t.expect(!r_paths.has_value() && r_paths == std::unexpected(MathError::domain_error), "paths == 0 yields domain_error");
 
