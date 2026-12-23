@@ -313,6 +313,11 @@ auto box_problem(double x0, double x1, double y0, double y1) -> std::optional<Ma
     return good ? std::nullopt : std::optional{MathError::domain_error};
 }
 
+template <class... Fs>
+struct Cases : Fs... {
+    using Fs::operator()...;
+};
+
 // What the layers need of the axes. Positive values only count on a logarithmic axis.
 class Planner {
 public:
@@ -506,8 +511,57 @@ public:
         return surface(l.grid);
     }
     auto operator()(const FieldLayer& l) -> std::optional<MathError> {
+        if (const auto bad = box_problem(l.x0, l.x1, l.y0, l.y1)) {
+            return bad;
+        }
+        if (!l.u || !l.v) {
+            return MathError::domain_error;
+        }
         box(l.x0, l.x1, l.y0, l.y1);
-        return box_problem(l.x0, l.x1, l.y0, l.y1);
+        for (int j = 0; l.color_by && j <= 30; ++j) {
+            for (int i = 0; i <= 40; ++i) {
+                plan.z.take(l.color_by(std::lerp(l.x0, l.x1, i / 40.0), std::lerp(l.y0, l.y1, j / 30.0)), ScaleKind::linear);
+            }
+        }
+        return std::nullopt;
+    }
+    auto operator()(const ShapeLayer& l) -> std::optional<MathError> {
+        if (l.shapes.size() > kMaxData) {
+            return MathError::not_implemented;
+        }
+        bool good = true;
+        const auto take = [&](double u, double v) {
+            good = good && usable(u) && usable(v) && (options_.x_scale != ScaleKind::logarithmic || u > 0.0) &&
+                   (options_.y_scale != ScaleKind::logarithmic || v > 0.0);
+            x(u);
+            y(v);
+        };
+        for (const DataShape& shape : l.shapes) {
+            std::visit(Cases{[&](const DataPolygon& p) {
+                                 good = good && !p.at.empty();
+                                 std::ranges::for_each(p.at, [&](Point c) { take(c.x, c.y); });
+                             },
+                             [&](const DataDisc& d) {
+                                 good = good && d.radius >= 0.0 && d.radius <= 1e4;
+                                 take(d.at.x, d.at.y);
+                             },
+                             [&](const DataText& w) { take(w.at.x, w.at.y); },
+                             [&](const DataImage& p) {
+                                 good = good && p.x0 < p.x1 && p.y0 < p.y1 && !logarithmic() && p.columns > 0 && p.rows > 0 &&
+                                        p.columns <= graphics::kMaxImagePixels / p.rows && p.pixels.size() == p.columns * p.rows;
+                                 take(p.x0, p.y0);
+                                 take(p.x1, p.y1);
+                             }},
+                       shape);
+        }
+        if (l.values) {
+            good = good && std::ranges::all_of(*l.values, usable);
+            std::ranges::for_each(*l.values, [&](double z) { plan.z.take(z, ScaleKind::linear); });
+        }
+        plan.tight_x = plan.tight_x || l.tight;
+        plan.tight_y = plan.tight_y || l.tight;
+        plan.legend.insert(plan.legend.end(), l.legend.begin(), l.legend.end());
+        return good ? std::nullopt : std::optional{MathError::domain_error};
     }
     auto operator()(const DomainLayer& l) -> std::optional<MathError> {
         box(l.x0, l.x1, l.y0, l.y1);
@@ -886,38 +940,41 @@ public:
         canvas_.draw(std::move(path));
     }
     auto operator()(const FieldLayer& l) -> void {
-        const Color color = series_color(0);
+        const Color color = l.color.value_or(series_color(0));
         if (l.stream) {
             streams(l, color);
         } else {
             arrows(l, color);
         }
     }
+    auto operator()(const ShapeLayer& l) -> void {
+        for (const DataShape& shape : l.shapes) {
+            std::visit(Cases{[&](const DataPolygon& p) {
+                                 std::vector<Point> points;
+                                 for (const Point& c : p.at) {
+                                     points.push_back(canvas_.at(c.x, c.y).value_or(Point{}));
+                                 }
+                                 canvas_.draw(Polygon{.points = std::move(points), .style = p.style, .closed = p.closed});
+                             },
+                             [&](const DataDisc& d) {
+                                 canvas_.draw(Circle{canvas_.at(d.at.x, d.at.y).value_or(Point{}), d.radius, d.style});
+                             },
+                             [](const DataText&) {},  // above the frame, by render()
+                             [&](const DataImage& p) {
+                                 const Point a = canvas_.at(p.x0, p.y1).value_or(Point{});
+                                 const Point b = canvas_.at(p.x1, p.y0).value_or(Point{});
+                                 if (b.x > a.x && b.y > a.y) {
+                                     canvas_.draw(graphics::Image{{a.x, a.y, b.x - a.x, b.y - a.y}, p.columns, p.rows, p.pixels});
+                                 }
+                             }},
+                       shape);
+        }
+    }
     auto operator()(const DomainLayer& l) -> void {
         const auto columns = static_cast<std::size_t>(std::clamp(canvas_.area.width, 2.0, 360.0));
         const auto rows = static_cast<std::size_t>(std::clamp(canvas_.area.height, 2.0, 360.0));
-        picture(l.x0, l.x1, l.y0, l.y1, columns, rows, [&](double u, double v, std::size_t, std::size_t) {
-            const std::complex<double> w = l.f({u, v});
-            const double size = std::hypot(w.real(), w.imag());
-            if (!usable(w.real()) || !usable(w.imag()) || !usable(size)) {
-                return Color{128, 128, 128, 255};
-            }
-            const double turn = std::atan2(w.imag(), w.real()) / (2.0 * std::numbers::pi);
-            const Color hue = colormap("hsv", turn - std::floor(turn)).value_or(Color{});
-            // Bands of the modulus: brightness rises through each doubling; zeros are dark and
-            // large values pale.
-            double light = 0.0;
-            if (size > 0.0) {
-                const double octave = std::log2(size);
-                light = 0.82 + 0.18 * (octave - std::floor(octave));
-                light *= std::min(1.0, 0.35 + size);
-            }
-            const double pale = std::clamp(std::log2(size + 1.0) / 40.0, 0.0, 0.8);
-            const auto mix = [&](std::uint8_t c) {
-                return static_cast<std::uint8_t>(std::clamp((c + (255.0 - c) * pale) * light + 0.50003, 0.0, 255.0));
-            };
-            return Color{mix(hue.r), mix(hue.g), mix(hue.b), 255};
-        });
+        picture(l.x0, l.x1, l.y0, l.y1, columns, rows,
+                [&](double u, double v, std::size_t, std::size_t) { return domain_color(l.f({u, v})); });
     }
     auto operator()(const Note& l) -> void {
         if (const auto p = canvas_.at(l.x, l.y)) {
@@ -931,12 +988,19 @@ private:
     ColorBar bar_;
     std::size_t series_{0};
 
+    [[nodiscard]] auto data_at(Point p) const -> Point {
+        return {canvas_.x.value((p.x - canvas_.x.from) / (canvas_.x.to - canvas_.x.from)),
+                canvas_.y.value((p.y - canvas_.y.from) / (canvas_.y.to - canvas_.y.from))};
+    }
+    [[nodiscard]] auto field_color(const FieldLayer& l, Point p, Color plain) const -> Color {
+        const Point q = data_at(p);
+        return l.color_by ? map_color(l.color_by(q.x, q.y)) : plain;
+    }
     // The direction of the field at a point of the plot area, in pixels, of length 1.
     [[nodiscard]] auto heading(const FieldLayer& l, Point p) const -> std::optional<Point> {
-        const double u = canvas_.x.value((p.x - canvas_.x.from) / (canvas_.x.to - canvas_.x.from));
-        const double v = canvas_.y.value((p.y - canvas_.y.from) / (canvas_.y.to - canvas_.y.from));
-        const double a = l.u(u, v);
-        const double b = l.v(u, v);
+        const Point q = data_at(p);
+        const double a = l.u(q.x, q.y);
+        const double b = l.v(q.x, q.y);
         const double dx = a / (canvas_.x.hi - canvas_.x.lo) * canvas_.area.width;
         const double dy = -b / (canvas_.y.hi - canvas_.y.lo) * canvas_.area.height;
         const double length = std::hypot(dx, dy);
@@ -969,9 +1033,8 @@ private:
                 if (!d) {
                     continue;
                 }
-                const double u = canvas_.x.value((p.x - canvas_.x.from) / (canvas_.x.to - canvas_.x.from));
-                const double v = canvas_.y.value((p.y - canvas_.y.from) / (canvas_.y.to - canvas_.y.from));
-                const double size = std::hypot(l.u(u, v), l.v(u, v));
+                const Point q = data_at(p);
+                const double size = std::hypot(l.u(q.x, q.y), l.v(q.x, q.y));
                 if (usable(size)) {
                     largest = std::max(largest, size);
                     all.push_back({p, *d, size});
@@ -983,8 +1046,9 @@ private:
             const double length = cell * (0.35 + 0.6 * std::sqrt(a.size / largest));
             const Point tail{a.at.x - a.d.x * length / 2, a.at.y - a.d.y * length / 2};
             const Point tip{a.at.x + a.d.x * length / 2, a.at.y + a.d.y * length / 2};
-            canvas_.draw(Line{tail, tip, Style::stroked(color, 1.2)});
-            head(tip, a.d, std::min(5.0, length * 0.45), color);
+            const Color here = field_color(l, a.at, color);
+            canvas_.draw(Line{tail, tip, Style::stroked(here, 1.2)});
+            head(tip, a.d, std::min(5.0, length * 0.45), here);
         }
     }
     // Lines of the direction field from a grid of seeds, kept apart by an occupancy grid.
@@ -1042,9 +1106,19 @@ private:
             const std::size_t middle = path.size() / 2;
             const Point tip = path[middle];
             const auto d = heading(l, tip);
-            canvas_.polyline(std::move(path), Style::stroked(color, 1.2));
+            const Color at_tip = field_color(l, tip, color);
+            if (l.color_by) {
+                // Each piece of four steps in the colour of its first point.
+                for (std::size_t k = 0; k + 1 < path.size(); k += 4) {
+                    const auto piece = std::span{path}.subspan(k, std::min<std::size_t>(5, path.size() - k));
+                    canvas_.polyline({piece.begin(), piece.end()},
+                                     Style::stroked(field_color(l, piece.front(), color), 1.5));
+                }
+            } else {
+                canvas_.polyline(std::move(path), Style::stroked(color, 1.2));
+            }
             if (d) {
-                head(tip, *d, 6.0, color);
+                head(tip, *d, 6.0, at_tip);
             }
         }
     }
@@ -1090,6 +1164,11 @@ auto check_page(const Options& o) -> bool {
     return o.width >= 80.0 && o.width <= 4096.0 && o.height >= 60.0 && o.height <= 4096.0;
 }
 
+// Ticks of the caller: at usable places, not too many.
+auto check_ticks(const std::vector<Tick>& ticks) -> bool {
+    return ticks.size() <= 2000 && std::ranges::all_of(ticks, [](const Tick& t) { return usable(t.value); });
+}
+
 auto new_page(const Options& o) -> Scene {
     Scene out{.width = o.width, .height = o.height, .background = theme(o.dark).background, .title = o.title,
               .elements = {}};
@@ -1106,6 +1185,31 @@ auto new_page(const Options& o) -> Scene {
 auto theme(bool dark) -> Theme {
     return dark ? Theme{{24, 24, 27, 255}, {228, 228, 231, 255}, {63, 63, 70, 255}}
                 : Theme{{255, 255, 255, 255}, {39, 39, 42, 255}, {228, 228, 231, 255}};
+}
+
+auto blank_page(const Options& options) -> Result<Scene> {
+    return check_page(options) ? Result<Scene>{new_page(options)} : make_error<Scene>(MathError::domain_error);
+}
+
+auto domain_color(std::complex<double> w) -> Color {
+    const double size = std::hypot(w.real(), w.imag());
+    if (!usable(w.real()) || !usable(w.imag()) || !usable(size)) {
+        return {128, 128, 128, 255};
+    }
+    const double turn = std::atan2(w.imag(), w.real()) / (2.0 * std::numbers::pi);
+    const Color hue = colormap("hsv", turn - std::floor(turn)).value_or(Color{});
+    // Bands of the modulus: brightness rises through each doubling; zeros are dark and large values pale.
+    double light = 0.0;
+    if (size > 0.0) {
+        const double octave = std::log2(size);
+        light = 0.82 + 0.18 * (octave - std::floor(octave));
+        light *= std::min(1.0, 0.35 + size);
+    }
+    const double pale = std::clamp(std::log2(size + 1.0) / 40.0, 0.0, 0.8);
+    const auto mix = [&](std::uint8_t c) {
+        return static_cast<std::uint8_t>(std::clamp((c + (255.0 - c) * pale) * light + 0.50003, 0.0, 255.0));
+    };
+    return {mix(hue.r), mix(hue.g), mix(hue.b), 255};
 }
 
 auto put_label(Scene& scene, Text text) -> void {
@@ -1263,6 +1367,14 @@ auto Plot::streamlines(Field u, Field v, double x0, double x1, double y0, double
     layers_.emplace_back(FieldLayer{std::move(u), std::move(v), x0, x1, y0, y1, true});
     return *this;
 }
+auto Plot::field(FieldLayer layer) -> Plot& {
+    layers_.emplace_back(std::move(layer));
+    return *this;
+}
+auto Plot::shapes(ShapeLayer layer) -> Plot& {
+    layers_.emplace_back(std::move(layer));
+    return *this;
+}
 auto Plot::domain_colouring(ComplexFunction f, double x0, double x1, double y0, double y1) -> Plot& {
     layers_.emplace_back(DomainLayer{std::move(f), x0, x1, y0, y1});
     return *this;
@@ -1274,7 +1386,9 @@ auto Plot::annotate(double x, double y, std::string text) -> Plot& {
 
 auto Plot::render() const -> Result<Scene> {
     const Options& o = options_;
-    if (!check_page(o) || !colormap(o.colormap, 0.0)) {
+    const bool linear = o.x_scale == ScaleKind::linear && o.y_scale == ScaleKind::linear;
+    if (!check_page(o) || !colormap(o.colormap, 0.0) || !check_ticks(o.x_ticks) || !check_ticks(o.y_ticks) ||
+        (o.true_shape && !linear)) {
         return make_error<Scene>(MathError::domain_error);
     }
     if (layers_.size() > kMaxLayers) {
@@ -1319,19 +1433,22 @@ auto Plot::render() const -> Result<Scene> {
         bar = ColorBar{lo, hi};
     }
 
-    const double top = kPad + (o.title.empty() ? 0.0 : 22.0);
-    const double bottom = o.height - kPad - 16.0 - (o.x_label.empty() ? 0.0 : 18.0);
+    double top = kPad + (o.title.empty() ? 0.0 : 22.0);
+    double bottom = o.height - kPad - (o.axes ? 16.0 : 0.0) - (o.x_label.empty() ? 0.0 : 18.0);
     if (bottom - top < 30.0) {
         return make_error<Scene>(MathError::domain_error);
     }
     // The y ticks, and with them the limits, decide the width of the left margin.
     const auto y_target = static_cast<std::size_t>(std::clamp((bottom - top) / 45.0, 2.0, 10.0));
-    std::vector<Tick> y_ticks = plan.tight_y ? ticks_inside(canvas.y, y_target) : ticks_of(canvas.y, y_target);
-    if (!plan.tight_y && o.y_scale != ScaleKind::date && y_ticks.size() >= 2) {
+    std::vector<Tick> y_ticks = !o.y_ticks.empty() ? o.y_ticks
+                                : plan.tight_y     ? ticks_inside(canvas.y, y_target)
+                                                   : ticks_of(canvas.y, y_target);
+    if (!plan.tight_y && o.y_ticks.empty() && o.y_scale != ScaleKind::date && y_ticks.size() >= 2) {
         canvas.y.lo = o.y_min ? canvas.y.lo : std::min(canvas.y.lo, y_ticks.front().value);
         canvas.y.hi = o.y_max ? canvas.y.hi : std::max(canvas.y.hi, y_ticks.back().value);
     }
-    const double left = kPad + (o.y_label.empty() ? 0.0 : 18.0) + std::min(widest(y_ticks), o.width * 0.25) + 8.0;
+    double left = kPad + (o.y_label.empty() ? 0.0 : 18.0) +
+                  (o.axes ? std::min(widest(y_ticks), o.width * 0.25) + 8.0 : 0.0);
 
     std::vector<Tick> z_ticks;
     double bar_width = 0.0;
@@ -1340,7 +1457,7 @@ auto Plot::render() const -> Result<Scene> {
         bar_width = color_bar_width(z_ticks, o.width);
     }
     const double side = legend_width(plan.legend, o.width);
-    const double right = o.width - kPad - side - bar_width - (side + bar_width > 0.0 ? 0.0 : 8.0);
+    double right = o.width - kPad - side - bar_width - (side + bar_width > 0.0 ? 0.0 : 8.0);
     if (right - left < 30.0) {
         return make_error<Scene>(MathError::domain_error);
     }
@@ -1351,8 +1468,10 @@ auto Plot::render() const -> Result<Scene> {
     canvas.y.from = bottom;
     canvas.y.to = top;
 
-    std::vector<Tick> x_ticks;
-    if (!plan.categories.empty()) {
+    std::vector<Tick> x_ticks = o.x_ticks;
+    if (!x_ticks.empty()) {
+        // As the caller wants them.
+    } else if (!plan.categories.empty()) {
         double k = 1.0;
         for (const std::string& name : plan.categories) {
             x_ticks.push_back({k, name});
@@ -1367,6 +1486,30 @@ auto Plot::render() const -> Result<Scene> {
         }
     }
 
+    if (o.true_shape) {
+        // The longer side of the area is cut down.
+        const double unit = std::min((right - left) / (canvas.x.hi - canvas.x.lo), (bottom - top) / (canvas.y.hi - canvas.y.lo));
+        const double spare_x = std::max(right - left - unit * (canvas.x.hi - canvas.x.lo), 0.0);
+        const double spare_y = std::max(bottom - top - unit * (canvas.y.hi - canvas.y.lo), 0.0);
+        if (right - left - spare_x < 10.0 || bottom - top - spare_y < 10.0) {
+            return make_error<Scene>(MathError::domain_error);
+        }
+        left += 0.5 * spare_x;
+        right -= 0.5 * spare_x;
+        top += 0.5 * spare_y;
+        bottom -= 0.5 * spare_y;
+        canvas.area = {left, top, right - left, bottom - top};
+        canvas.data.clip = canvas.area;
+        canvas.x.from = left;
+        canvas.x.to = right;
+        canvas.y.from = bottom;
+        canvas.y.to = top;
+    }
+
+    // Those of the caller may come in any order.
+    std::ranges::stable_sort(x_ticks, {}, &Tick::value);
+    std::ranges::stable_sort(y_ticks, {}, &Tick::value);
+
     Scene& scene = canvas.scene;
     const Theme& colors = canvas.colors;
     const auto inside = [](const Axis& a, double v) {
@@ -1376,17 +1519,16 @@ auto Plot::render() const -> Result<Scene> {
     // Vertical grid lines and labels; labels that would meet are left out.
     double used = -1e9;
     for (const Tick& t : x_ticks) {
-        if (!inside(canvas.x, t.value)) {
+        if (!o.axes || !inside(canvas.x, t.value)) {
             continue;
         }
         const double x = canvas.x.pixel(t.value);
-        if (o.grid && plan.categories.empty()) {
+        if (o.grid && plan.categories.empty() && o.x_ticks.empty()) {
             scene.add(Line{{x, top}, {x, bottom}, Style::stroked(colors.faint, 1.0)});
         }
         scene.add(Line{{x, bottom}, {x, bottom + 4}, Style::stroked(colors.ink, 1.0)});
-        const double band = plan.categories.empty()
-                                ? o.width / 3.0
-                                : std::max(36.0, (right - left) / static_cast<double>(plan.categories.size()) - 6.0);
+        const std::size_t named = plan.categories.empty() ? o.x_ticks.size() : plan.categories.size();
+        const double band = named == 0 ? o.width / 3.0 : std::max(36.0, (right - left) / static_cast<double>(named) - 6.0);
         const std::string name = graphics::fit_text(t.label, kSize, band);
         const double half = graphics::text_width(name, kSize) / 2.0;
         const double centre = std::clamp(x, half + 1.0, std::max(half + 1.0, o.width - half - 1.0));
@@ -1397,11 +1539,11 @@ auto Plot::render() const -> Result<Scene> {
     }
     double last = 1e9;
     for (const Tick& t : y_ticks) {
-        if (!inside(canvas.y, t.value)) {
+        if (!o.axes || !inside(canvas.y, t.value)) {
             continue;
         }
         const double y = canvas.y.pixel(t.value);
-        if (o.grid) {
+        if (o.grid && o.y_ticks.empty()) {
             scene.add(Line{{left, y}, {right, y}, Style::stroked(colors.faint, 1.0)});
         }
         scene.add(Line{{left - 4, y}, {left, y}, Style::stroked(colors.ink, 1.0)});
@@ -1420,9 +1562,22 @@ auto Plot::render() const -> Result<Scene> {
         return make_error<Scene>(MathError::not_implemented);
     }
     scene.add(std::move(canvas.data));
-    scene.add(Polygon{.points = {{left, top}, {right, top}, {right, bottom}, {left, bottom}},
-                      .style = Style::stroked(colors.ink, 1.0)});
+    if (o.axes) {
+        scene.add(Polygon{.points = {{left, top}, {right, top}, {right, bottom}, {left, bottom}},
+                          .style = Style::stroked(colors.ink, 1.0)});
+    }
     for (const Layer& layer : layers_) {
+        if (const auto shapes = get_ref<ShapeLayer>(layer)) {
+            for (const DataShape& shape : shapes->get().shapes) {
+                const auto words = get_ref<DataText>(shape);
+                if (words && inside(canvas.x, words->get().at.x) && inside(canvas.y, words->get().at.y)) {
+                    const DataText& w = words->get();
+                    const Point p = canvas.at(w.at.x, w.at.y).value_or(Point{});
+                    put_label(scene, {.at = {p.x + w.shift.x, p.y + w.shift.y}, .text = w.text, .size = w.size,
+                                      .color = w.color.value_or(colors.ink), .anchor = w.anchor, .angle = w.angle});
+                }
+            }
+        }
         if (const auto note = get_ref<Note>(layer)) {
             const auto p = canvas.at(note->get().x, note->get().y);
             if (p && inside(canvas.x, note->get().x) && inside(canvas.y, note->get().y)) {
@@ -1434,7 +1589,7 @@ auto Plot::render() const -> Result<Scene> {
         }
     }
     if (!o.x_label.empty()) {
-        label(scene, 0.5 * (left + right), o.height - kPad - 2.0, o.x_label, 12.0, colors.ink, Anchor::middle);
+        label(scene, 0.5 * (left + right), std::min(bottom + 32.0, o.height - kPad - 2.0), o.x_label, 12.0, colors.ink, Anchor::middle);
     }
     if (!o.y_label.empty()) {
         label(scene, kPad + 10.0, 0.5 * (top + bottom),
@@ -1532,63 +1687,75 @@ auto polar_plot(const Function& r, double t0, double t1, const Options& o) -> Re
         const double typical = *std::next(sizes.rbegin(), static_cast<std::ptrdiff_t>(sizes.size() / 20));
         reach = typical > 0.0 && sizes.back() > 8.0 * typical ? 2.0 * typical : sizes.back();
     }
-    const auto ticks = linear_ticks(0.0, std::clamp(reach, 1e-280, 1e280), 5);
-    if (!ticks) {
-        return make_error<Scene>(MathError::domain_error);
+    return polar_page(std::clamp(reach, 1e-280, 1e280), o).and_then([&](PolarPage page) -> Result<Scene> {
+        const PlanePoint at = [&](double angle) -> std::optional<Point> {
+            const double v = r(angle);
+            if (!usable(v)) {
+                return std::nullopt;
+            }
+            const Point p = page.at(angle, v);
+            return std::isfinite(p.x) && std::isfinite(p.y) ? std::optional{p} : std::nullopt;
+        };
+        const double radius = page.radius;
+        CurveSampler sampler(at, 0.1 * radius);
+        sampler.run(t0, t1);
+        if (sampler.pieces.size() > kMaxPieces) {
+            return make_error<Scene>(MathError::not_implemented);
+        }
+        Group data;
+        data.clip = Rect{page.centre.x - radius - 2, page.centre.y - radius - 2, 2 * radius + 4, 2 * radius + 4};
+        for (auto& piece : sampler.pieces) {
+            if (piece.size() > 1) {
+                data.elements.push_back(
+                    {Polygon{.points = std::move(piece), .style = Style::stroked(series_color(0), 1.8), .closed = false}});
+            }
+        }
+        page.scene.add(std::move(data));
+        return std::move(page.scene);
+    });
+}
+
+auto PolarPage::at(double angle, double r) const -> Point {
+    const double length = std::clamp(r / outer, -1e4, 1e4) * radius;
+    return {centre.x + length * std::cos(angle), centre.y - length * std::sin(angle)};
+}
+
+auto polar_page(double reach, const Options& o) -> Result<PolarPage> {
+    if (!check_page(o) || !(reach > 0.0 && reach <= 1e280)) {
+        return make_error<PolarPage>(MathError::domain_error);
     }
-    const double outer = ticks->back().value;
-    const Theme colors = theme(o.dark);
-    Scene scene = new_page(o);
     const double top = kPad + (o.title.empty() ? 0.0 : 22.0);
     const double radius = std::min(o.width - 2 * kPad - 60.0, o.height - top - kPad - 36.0) / 2.0;
     if (radius < 15.0) {
-        return make_error<Scene>(MathError::domain_error);
+        return make_error<PolarPage>(MathError::domain_error);
     }
     const Point centre{o.width / 2.0, top + (o.height - top - kPad) / 2.0};
-    for (int k = 0; k < 12; ++k) {
-        const double a = k * std::numbers::pi / 6.0;
-        const Point end{centre.x + radius * std::cos(a), centre.y - radius * std::sin(a)};
-        scene.add(Line{centre, end, Style::stroked(colors.faint, 1.0)});
-        label(scene, centre.x + (radius + 16.0) * std::cos(a), centre.y - (radius + 14.0) * std::sin(a) + 4.0,
-              std::format("{}\u00B0", 30 * k), kSize, colors.ink, Anchor::middle);
-    }
-    double used = 0.0;
-    for (const Tick& t : *ticks) {
-        const double at = radius * t.value / outer;
-        if (at <= 0.0) {
-            continue;
+    return linear_ticks(0.0, reach, 5).transform([&](const std::vector<Tick>& ticks) {
+        const Theme colors = theme(o.dark);
+        PolarPage page{new_page(o), centre, radius, ticks.back().value};
+        Scene& scene = page.scene;
+        for (int k = 0; k < 12; ++k) {
+            const double a = k * std::numbers::pi / 6.0;
+            const Point end{centre.x + radius * std::cos(a), centre.y - radius * std::sin(a)};
+            scene.add(Line{centre, end, Style::stroked(colors.faint, 1.0)});
+            label(scene, centre.x + (radius + 16.0) * std::cos(a), centre.y - (radius + 14.0) * std::sin(a) + 4.0,
+                  std::format("{}\u00B0", 30 * k), kSize, colors.ink, Anchor::middle);
         }
-        scene.add(Circle{centre, at, Style::stroked(colors.faint, 1.0)});
-        if (at - used > 24.0) {
-            label(scene, centre.x + at * 0.9659, centre.y + at * 0.2588 + 12.0, t.label, 9.0, colors.ink,
-                  Anchor::middle);
-            used = at;
+        double used = 0.0;
+        for (const Tick& t : ticks) {
+            const double at = radius * t.value / page.outer;
+            if (at <= 0.0) {
+                continue;
+            }
+            scene.add(Circle{centre, at, Style::stroked(colors.faint, 1.0)});
+            if (at - used > 24.0) {
+                label(scene, centre.x + at * 0.9659, centre.y + at * 0.2588 + 12.0, t.label, 9.0, colors.ink,
+                      Anchor::middle);
+                used = at;
+            }
         }
-    }
-    const PlanePoint at = [&](double angle) -> std::optional<Point> {
-        const double v = r(angle);
-        if (!usable(v)) {
-            return std::nullopt;
-        }
-        const double length = std::clamp(v / outer, -1e4, 1e4) * radius;
-        const Point p{centre.x + length * std::cos(angle), centre.y - length * std::sin(angle)};
-        return std::isfinite(p.x) && std::isfinite(p.y) ? std::optional{p} : std::nullopt;
-    };
-    CurveSampler sampler(at, 0.1 * radius);
-    sampler.run(t0, t1);
-    if (sampler.pieces.size() > kMaxPieces) {
-        return make_error<Scene>(MathError::not_implemented);
-    }
-    Group data;
-    data.clip = Rect{centre.x - radius - 2, centre.y - radius - 2, 2 * radius + 4, 2 * radius + 4};
-    for (auto& piece : sampler.pieces) {
-        if (piece.size() > 1) {
-            data.elements.push_back(
-                {Polygon{.points = std::move(piece), .style = Style::stroked(series_color(0), 1.8), .closed = false}});
-        }
-    }
-    scene.add(std::move(data));
-    return scene;
+        return page;
+    });
 }
 
 auto plot_grid(std::span<const Scene> scenes, std::size_t columns) -> Result<Scene> {

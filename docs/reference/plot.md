@@ -38,11 +38,15 @@ in space are in [`nimblecas.space_plot`](space_plot.md). A `Grid` is a table of 
 | `SampleOptions` | `initial` (intervals, 2 to 5000, default 200), `depth` (halvings of one interval, at most 16, default 9) and `exclusions` (points never joined across, at most 1000). |
 | `Grid` | A table with the range `x0`..`x1`, `y0`..`y1`, the `columns` and `rows` of points, and `values` read row by row from `y0`. Its methods `at(column, row)`, `x(column)` and `y(row)` read it. |
 | `Segment` | Two points, the ends of one line piece of a contour. |
-| `Options` | The page `width` and `height` (default 640 by 480), `title`, `x_label`, `y_label`, `x_scale`, `y_scale`, optional limits `x_min`, `x_max`, `y_min`, `y_max`, `dark`, `grid` (default true), and `colormap` (default `viridis`). |
+| `Options` | The page `width` and `height` (default 640 by 480), `title`, `x_label`, `y_label`, `x_scale`, `y_scale`, optional limits `x_min`, `x_max`, `y_min`, `y_max`, `dark`, `grid` (default true), `colormap` (default `viridis`), `x_ticks`, `y_ticks` (none: chosen from the range, or the names of the bars; those given here have no grid lines), `axes` (false: neither frame nor ticks nor grid, default true), `true_shape` (false: default; true: a unit is equally long on both axes, which must then be linear). |
 | `Mark` | The shape of a series: `line`, `scatter`, `area`, `stem` or `step`. |
 | `XyLayer`, `BarLayer`, `HistogramLayer`, `SpreadLayer`, `ErrorLayer` | Layers of data: points, bars, a histogram, box or violin plots, error bars. |
 | `FunctionLayer`, `CurveLayer`, `ImplicitLayer`, `RegionLayer` | Layers of functions: a graph, a parametric curve, an implicit curve, a region. |
 | `HeatLayer`, `ContourLayer`, `FieldLayer`, `DomainLayer` | Layers of grids and fields: a heat map, contours, vector or stream fields, domain colouring. |
+| `FieldLayer` | Fields `u` and `v`, range `x0`, `x1`, `y0`, `y1`, `stream` (stream lines or arrows), optional `color`, `color_by` (what the colour map shows; none: one colour). |
+| `DataPolygon`, `DataDisc`, `DataText`, `DataImage` | Shapes at places in the coordinates of the data: a polygon or line, a disc, a text, an image on linear axes. Sizes, widths and shifts are in pixels. |
+| `DataShape` | A variant of `DataPolygon`, `DataDisc`, `DataText` or `DataImage`. |
+| `ShapeLayer` | A list of `shapes`, drawn in their order, with texts above all layers; the entries of the `legend`, optional `values` (the range of a colour bar), `tight` (the axes end where the shapes do). For charts that have no layer here. |
 | `Note` | A text note at `(x, y)`. |
 | `Layer` | A variant of the layer types above. |
 | `Plot` | Collects layers and renders them. |
@@ -63,10 +67,15 @@ in space are in [`nimblecas.space_plot`](space_plot.md). A `Grid` is a table of 
 | `Plot::vector_field(u, v, x0, x1, y0, y1)` | Arrows of the field `(u, v)` on a rectangle. |
 | `Plot::streamlines(u, v, x0, x1, y0, y1)` | Curves that follow the field `(u, v)`. |
 | `Plot::domain_colouring(f, x0, x1, y0, y1)` | Colours each point of the rectangle by the complex value of `f` there. |
+| `Plot::field(layer)` | A field layer with optional colour, or colours for values of `color_by`. |
+| `Plot::shapes(layer)` | A shape layer for custom drawing. |
 | `Plot::annotate(x, y, text)` | A text note at `(x, y)`. |
 | `Plot::render()` | The `Scene` of the plot, or an error. |
 | `pie_chart(values, names, options)` | A pie chart. Slices run clockwise from the top, with percentages and a legend. |
 | `polar_plot(r, t0, t1, options)` | The curve `r = f(theta)` for `theta` from `t0` to `t1`. A negative `r` points the other way. |
+| `blank_page(options)` | An empty page with its title. domain_error for a side outside of 80 to 4096, or 60 to 4096 in height. |
+| `PolarPage` | A circular grid: `scene`, `centre` (point), `radius` (of the rim in pixels), `outer` (the value at the rim, a round number at least `reach`). Method: `at(angle, r)` returns where a point projects to on the page. |
+| `polar_page(reach, options)` | A circular grid with angles on a page. The angle turns counterclockwise from the right. domain_error unless 0 < reach <= 1e280, and for a page that is too small. |
 | `Theme` | A colour scheme: `background`, `ink` and `faint` colours. |
 | `theme(dark)` | A theme for a dark or light background. |
 | `put_label(scene, text)` | Adds a label to a scene, cut to fit the page. |
@@ -82,6 +91,7 @@ in space are in [`nimblecas.space_plot`](space_plot.md). A `Grid` is a table of 
 | `log_ticks(lo, hi, target)` | Powers of ten covering `[lo, hi]`, thinned to about `target` (2 to 100). Within less than one decade the ticks are the positive linear ones. Refused unless `lo < hi` and both lie in [1e-300, 1e300]. |
 | `date_ticks(lo, hi, target)` | Calendar ticks inside `[lo, hi]` for values in days since 1970-01-01: years, months, days, hours or minutes. Refused for a span under one minute, or for dates outside the years -9999 to 9999. |
 | `colormap(name, t)` | The colour at `t` (clamped to 0 to 1) of the named map: `viridis`, `magma`, `inferno`, `plasma`, `rdbu` (diverging), `gray` or `hsv` (cyclic). |
+| `domain_color(value)` | The colour for domain colouring: hue for the argument, brightness rising through each doubling of the modulus, dark near 0 and pale for large values; grey for what is not finite. |
 | `series_color(index)` | The colour of the series with that index, from the Okabe-Ito palette, repeating. |
 | `histogram_bins(values, rule, bins)` | Bins of equal width from the least to the greatest finite value. Each bin holds its lower edge; the last also its upper. |
 | `box_stats(values)` | Quartiles by linear interpolation between order statistics, and the outliers. |
@@ -119,6 +129,8 @@ const auto pole = sample_function([](double x) { return 1.0 / x; }, -1, 1);
 
 ## See also
 
+- [`nimblecas.charts`](charts.md)
+- [`nimblecas.field_plots`](field_plots.md)
 - [`nimblecas.space_plot`](space_plot.md)
 - [`nimblecas.graphics`](graphics.md)
 - [Documentation hub](../Index.md)

@@ -1866,6 +1866,36 @@ target_link_libraries(space_plot_tests
           nimblecas_testing std_module)
 add_test(NAME space_plot_tests COMMAND space_plot_tests)
 
+# ---- nimblecas.charts : charts of data, samples, times and words ----
+add_library(nimblecas_charts ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_charts PUBLIC
+  FILE_SET CXX_MODULES FILES src/charts/charts.cppm)
+target_sources(nimblecas_charts PRIVATE
+  src/charts/parts.cpp src/charts/bars.cpp src/charts/shapes.cpp src/charts/statistics.cpp src/charts/time.cpp
+  src/charts/words.cpp)
+target_link_libraries(nimblecas_charts
+  PUBLIC nimblecas_plot nimblecas_graphics nimblecas_multivariate nimblecas_core std_module
+  PRIVATE nimblecas_dense_solvers nimblecas_statbase nimblecas_nonparametric nimblecas_special nimblecas_spectra)
+add_executable(charts_tests tests/charts_tests.cpp)
+target_link_libraries(charts_tests
+  PRIVATE nimblecas_charts nimblecas_plot nimblecas_graphics nimblecas_multivariate nimblecas_statbase nimblecas_render_checks
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME charts_tests COMMAND charts_tests)
+
+# ---- nimblecas.field_plots : vector fields of the plane and functions of a complex variable ----
+add_library(nimblecas_field_plots ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_field_plots PUBLIC
+  FILE_SET CXX_MODULES FILES src/field_plots/field_plots.cppm)
+target_sources(nimblecas_field_plots PRIVATE src/field_plots/fields.cpp src/field_plots/complex.cpp)
+target_link_libraries(nimblecas_field_plots
+  PUBLIC nimblecas_plot nimblecas_graphics nimblecas_core std_module
+  PRIVATE nimblecas_rng nimblecas_fractals nimblecas_planar_systems)
+add_executable(field_plots_tests tests/field_plots_tests.cpp)
+target_link_libraries(field_plots_tests
+  PRIVATE nimblecas_field_plots nimblecas_plot nimblecas_graphics nimblecas_render_checks nimblecas_core nimblecas_testing
+          std_module)
+add_test(NAME field_plots_tests COMMAND field_plots_tests)
+
 # ---- nimblecas.diagram : graphs, figures and charts of relations as graphics scenes ----
 add_library(nimblecas_diagram ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_diagram PUBLIC
@@ -3917,6 +3947,12 @@ add_test(NAME fuzz_tests COMMAND fuzz_tests)
 
 # nimblecas_add_fuzz(<module> [extra libraries...]): the target <module>_fuzz from
 # tests/fuzz/<module>_fuzz.cpp. The timeout turns a hang into a failure.
+add_library(nimblecas_scene_fuzz STATIC)
+target_sources(nimblecas_scene_fuzz PUBLIC FILE_SET CXX_MODULES FILES tests/support/scene_fuzz.cppm)
+target_sources(nimblecas_scene_fuzz PRIVATE tests/support/scene_fuzz.cpp)
+target_link_libraries(nimblecas_scene_fuzz
+  PUBLIC nimblecas_fuzz nimblecas_plot nimblecas_graphics nimblecas_render_checks nimblecas_core std_module)
+
 function(nimblecas_add_fuzz module)
   add_executable(${module}_fuzz tests/fuzz/${module}_fuzz.cpp)
   target_link_libraries(${module}_fuzz
@@ -4571,10 +4607,12 @@ add_test(NAME normal_forms_tests COMMAND normal_forms_tests)
 nimblecas_add_fuzz(normal_forms nimblecas_fuzz_exact nimblecas_matrix nimblecas_bigmatrix
                    nimblecas_bigrational nimblecas_bigratpoly nimblecas_ratpoly nimblecas_bigint)
 nimblecas_add_fuzz(graphics nimblecas_render_checks)
-nimblecas_add_fuzz(plot nimblecas_graphics nimblecas_render_checks)
+nimblecas_add_fuzz(plot nimblecas_graphics nimblecas_scene_fuzz)
 nimblecas_add_fuzz(space_plot nimblecas_plot nimblecas_graphics nimblecas_polyhedra nimblecas_render_checks)
+nimblecas_add_fuzz(charts nimblecas_plot nimblecas_graphics nimblecas_multivariate nimblecas_scene_fuzz)
+nimblecas_add_fuzz(field_plots nimblecas_plot nimblecas_graphics nimblecas_scene_fuzz)
 nimblecas_add_fuzz(draw nimblecas_graphics nimblecas_matrix nimblecas_symbolic nimblecas_render_checks)
-nimblecas_add_fuzz(diagram nimblecas_graphics nimblecas_graph nimblecas_symbolic nimblecas_render_checks)
+nimblecas_add_fuzz(diagram nimblecas_graphics nimblecas_graph nimblecas_symbolic nimblecas_scene_fuzz)
 
 # ---- nimblecas.numeric_forms : unitary and symplectic factorizations in double (BL-035b) ----
 add_library(nimblecas_numeric_forms ${NIMBLECAS_MODULE_LINK_TYPE})
