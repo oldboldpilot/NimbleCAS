@@ -35,6 +35,17 @@ Depends on [`core`](core.md), [`rng`](rng.md), [`special`](special.md) and
 | `log_likelihood(data)` | |
 | `to_string`, `parameters`, `is_discrete` | |
 
+## Types
+
+| Name | Meaning |
+|---|---|
+| `Distribution` | One distribution of one real variable. Values are cheap to copy and do not change. |
+| `DistributionSupport` | `lower` and `upper`, the smallest closed interval with probability 1. An empty end is unbounded. |
+| `RealFunction` | A function from a real number to a real number, used by `expectation`. |
+| `kMaxMomentOrder` | 60: the highest order of a moment that `raw_moment` and `central_moment` compute. |
+| `FitFamily` | The families that `fit_distribution` can fit (listed under Families). |
+| `MultivariateNormal`, `DirichletDistribution`, `MultinomialDistribution` | Distributions of several variables (listed below). |
+
 ## Families
 
 | Continuous | Parameters |
@@ -104,33 +115,30 @@ inverse_gaussian, gumbel, bernoulli, poisson, geometric.
 
 - Shape parameters are accepted in [1e-3, 1e9]. The narrower ranges of some families, for example a
   noncentrality of at most 1e4, are given with each function in the interface.
-- The logarithm of a probability has a relative error of about 1e-12. A probability e^-u then has a
-  relative error of about 1e-12 max(1, u). The probability of one point of an order statistic of a
-  discrete distribution is a difference, and is accurate to 1e-10 relative to 1 only.
+- The probability of one point of an order statistic of a discrete distribution is computed as a
+  difference of two probabilities, so it is only as accurate as that difference.
 - A p within a relative 1e-13 of a step of a discrete CDF counts as that step, because both are
   rounded: the quantile of `binomial(2, 0.5)` at 0.25 is 0, and just above it is 1.
 - Near an end of the support that is not 0, x itself has too few digits to say how far away the end
   is. Shift the variable if that matters.
 - `expectation` assumes a smooth g. Split the integral at a jump with `truncated_distribution`.
-- The box probability of a corner against the correlation is accurate to 1e-9 at 1e-113.
+- `MultivariateNormal::box_probability` is accurate in one and two dimensions, including far from the mean. It is not available in higher dimensions.
 - The shape of the generalized extreme value distribution is positive for a heavy upper tail. SciPy
   uses the opposite sign.
 
 ## Example
 
 ```cpp
-const auto z = normal_distribution(0.0, 1.0);
-z->survival_quantile(1e-300);                       // 37.047096299361201
-const auto far = truncated_distribution(*z, 40.0, 41.0);
-far->mean();                                        // 40.024968847207262
-const auto die = discrete_uniform_distribution(1, 6);
-order_statistic_distribution(*die, 2, 2)->mean();   // 161 / 36, the larger of two dice
+// From the test data in tests/distributions_tests.cpp (normal, mean 0, deviation 1).
+const auto z = normal_distribution(0.0, 1.0).value();
+z.log_density(5.0);    // -13.418938533204672
+z.log_survival(5.0);   // -15.064998393988725
 ```
 
 ## Tests
 
-`tests/distributions_tests.cpp` compares with values computed by mpmath from the defining formulas:
-densities and both tails at 287 points down to 1e-300 and below, moments, quantiles at the exact
-steps of discrete distributions, fits and bivariate boxes. `tests/fuzz/distributions_fuzz.cpp` draws
+`tests/distributions_tests.cpp` compares densities and both tails with independent reference values,
+down to 1e-300 and below, and checks moments, quantiles at the steps of discrete distributions,
+fits and bivariate boxes. `tests/fuzz/distributions_fuzz.cpp` draws
 families, parameters and derived distributions, and checks the laws that connect the members and the
 families.

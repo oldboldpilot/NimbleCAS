@@ -18,6 +18,10 @@ using nimblecas::testing::TestSuite;
 
 namespace {
 [[nodiscard]] auto close(double a, double b, double tol = 1e-9) -> bool { return std::abs(a - b) < tol; }
+// NaN for an error, so that a comparison with it fails and is reported.
+[[nodiscard]] auto ok(const nimblecas::Result<double>& r) -> double {
+    return r.value_or(std::numeric_limits<double>::quiet_NaN());
+}
 }  // namespace
 
 auto main() -> int {
@@ -25,49 +29,49 @@ auto main() -> int {
         .test("returns and summary statistics",
               [](TestContext& t) {
                   const std::array<double, 3> px{100.0, 110.0, 121.0};
-                  auto r = simple_returns(px).value();
+                  const auto r = simple_returns(px).value_or(std::vector<double>{});
                   t.expect(r.size() == 2 && close(r[0], 0.10) && close(r[1], 0.10),
                            "simple returns of 100,110,121 == [0.1,0.1]");
                   const std::array<double, 3> x{1.0, 2.0, 3.0};
-                  t.expect(close(mean(x).value(), 2.0), "mean == 2");
-                  t.expect(close(variance(x).value(), 1.0), "sample variance == 1");
-                  t.expect(close(stddev(x).value(), 1.0), "sample std == 1");
+                  t.expect(close(ok(mean(x)), 2.0), "mean == 2");
+                  t.expect(close(ok(variance(x)), 1.0), "sample variance == 1");
+                  t.expect(close(ok(stddev(x)), 1.0), "sample std == 1");
                   const std::array<double, 3> y{3.0, 2.0, 1.0};
-                  t.expect(close(covariance(x, y).value(), -1.0), "cov(asc,desc) == -1");
-                  t.expect(close(correlation(x, y).value(), -1.0), "corr(asc,desc) == -1");
-                  t.expect(close(correlation(x, x).value(), 1.0), "corr(x,x) == 1");
+                  t.expect(close(ok(covariance(x, y)), -1.0), "cov(asc,desc) == -1");
+                  t.expect(close(ok(correlation(x, y)), -1.0), "corr(asc,desc) == -1");
+                  t.expect(close(ok(correlation(x, x)), 1.0), "corr(x,x) == 1");
               })
         .test("performance ratios",
               [](TestContext& t) {
                   const std::array<double, 3> ret{0.01, 0.02, 0.03};
                   // mean 0.02, sample std 0.01 -> Sharpe (rf 0) == 2.
-                  t.expect(close(sharpe_ratio(ret, 0.0).value(), 2.0), "Sharpe == 2");
+                  t.expect(close(ok(sharpe_ratio(ret, 0.0)), 2.0), "Sharpe == 2");
                   // Annualising by 4 scales by sqrt(4) == 2 -> 4.
-                  t.expect(close(sharpe_ratio(ret, 0.0, Annualisation{4.0}).value(), 4.0),
+                  t.expect(close(ok(sharpe_ratio(ret, 0.0, Annualisation{4.0})), 4.0),
                            "annualised Sharpe == 4");
                   const std::array<double, 3> mkt{0.01, 0.02, 0.03};
-                  t.expect(close(beta(ret, mkt).value(), 1.0), "beta(x,x) == 1");
-                  t.expect(close(alpha(ret, mkt, 0.005).value(), 0.0, 1e-12),
+                  t.expect(close(ok(beta(ret, mkt)), 1.0), "beta(x,x) == 1");
+                  t.expect(close(ok(alpha(ret, mkt, 0.005)), 0.0, 1e-12),
                            "alpha(x,x) == 0");
               })
         .test("drawdown and value-at-risk",
               [](TestContext& t) {
                   const std::array<double, 4> eq{100.0, 120.0, 90.0, 110.0};
-                  t.expect(close(max_drawdown(eq).value(), 0.25), "max drawdown == 25%");
+                  t.expect(close(ok(max_drawdown(eq)), 0.25), "max drawdown == 25%");
                   const std::array<double, 5> ret{-0.05, -0.02, 0.0, 0.01, 0.03};
-                  t.expect(close(value_at_risk_historical(ret, 0.95).value(), 0.05),
+                  t.expect(close(ok(value_at_risk_historical(ret, 0.95)), 0.05),
                            "hist VaR95 == 0.05 (worst return)");
-                  t.expect(close(conditional_var_historical(ret, 0.95).value(), 0.05),
+                  t.expect(close(ok(conditional_var_historical(ret, 0.95)), 0.05),
                            "hist CVaR95 == 0.05");
                   // Gaussian VaR at 95% of a standard normal is the 1.6449 quantile.
-                  t.expect(close(value_at_risk_gaussian(0.0, 1.0, 0.95).value(), 1.6448536, 1e-5),
+                  t.expect(close(ok(value_at_risk_gaussian(0.0, 1.0, 0.95)), 1.6448536, 1e-5),
                            "Gaussian VaR95 == 1.6449");
                   // Regression (M2): CVaR >= VaR by construction (shared tail cutoff). On a
                   // 10-point series at 90%, cutoff = ceil(0.1*10) = 1 -> VaR = worst loss.
                   const std::array<double, 10> r10{-0.08, -0.05, -0.03, -0.01, 0.0,
                                                    0.01, 0.02, 0.02, 0.03, 0.05};
-                  const double v = value_at_risk_historical(r10, 0.90).value();
-                  const double cv = conditional_var_historical(r10, 0.90).value();
+                  const double v = ok(value_at_risk_historical(r10, 0.90));
+                  const double cv = ok(conditional_var_historical(r10, 0.90));
                   t.expect(close(v, 0.08) && close(cv, 0.08), "10-pt VaR90/CVaR90 == 0.08");
                   t.expect(cv >= v - 1e-12, "CVaR >= VaR (consistent tail)");
               })
@@ -75,7 +79,7 @@ auto main() -> int {
               [](TestContext& t) {
                   // Diagonal covariance: min-variance weights are proportional to 1/variance.
                   const std::vector<std::vector<double>> cov{{0.04, 0.0}, {0.0, 0.09}};
-                  auto w = min_variance_weights(cov).value();
+                  const auto w = min_variance_weights(cov).value_or(std::vector<double>(2, 0.0));
                   const double sum = w[0] + w[1];
                   t.expect(close(sum, 1.0), "min-var weights sum to 1");
                   // 1/0.04 : 1/0.09 == 25 : 11.111 -> 0.6923, 0.3077.
@@ -83,17 +87,18 @@ auto main() -> int {
                   // Equal variances + equal means -> tangency splits 50/50.
                   const std::vector<std::vector<double>> cov2{{0.04, 0.0}, {0.0, 0.04}};
                   const std::array<double, 2> mu{0.10, 0.10};
-                  auto tw = tangency_weights(cov2, mu, 0.02).value();
+                  const auto tw = tangency_weights(cov2, mu, 0.02).value_or(std::vector<double>(2, 0.0));
                   t.expect(close(tw[0], 0.5) && close(tw[1], 0.5), "tangency 50/50");
                   // portfolio variance of a 50/50 diagonal book == 0.02.
                   const std::array<double, 2> half{0.5, 0.5};
-                  t.expect(close(portfolio_variance(half, cov2).value(), 0.02),
+                  t.expect(close(ok(portfolio_variance(half, cov2)), 0.02),
                            "portfolio variance == 0.02");
                   // A frontier point achieves its target return and sums to 1. (Distinct means
                   // are required — equal means make the frontier determinant degenerate, which
                   // efficient_portfolio honestly reports as an error rather than guessing.)
                   const std::array<double, 2> mu2{0.08, 0.12};
-                  auto pt = efficient_portfolio(cov2, mu2, 0.10).value();
+                  const auto pt = efficient_portfolio(cov2, mu2, 0.10)
+                                      .value_or(nimblecas::analytics::FrontierPoint{{0.0, 0.0}});
                   t.expect(close(pt.ret, 0.10), "frontier point return == target");
                   t.expect(close(pt.weights[0] + pt.weights[1], 1.0), "frontier weights sum to 1");
                   // Equal means -> degenerate frontier -> honest error, not a bogus portfolio.
@@ -103,11 +108,32 @@ auto main() -> int {
                   const std::vector<std::vector<double>> bad{{0.0, 0.0}, {0.0, 0.0}};
                   t.expect(!min_variance_weights(bad).has_value(), "singular cov -> error");
               })
+        .test("no number where there is none",
+              [](TestContext& t) {
+                  using nimblecas::MathError;
+                  const std::array<double, 3> flat{0.1, 0.1, 0.1};
+                  t.expect(sharpe_ratio(flat, 0.0) ==
+                               std::unexpected(MathError::division_by_zero),
+                           "a constant series has no Sharpe ratio");
+                  // ceil((1 - 0.95) * 20) is 1, though 20 * (1 - 0.95) rounds above 1.
+                  std::vector<double> twenty(20, 0.01);
+                  twenty.front() = -0.5;
+                  t.expect(close(ok(conditional_var_historical(twenty, 0.95)), 0.5),
+                           "the worst of twenty");
+                  const std::vector<std::vector<double>> cov{{0.04, 0.0}, {0.0, 0.04}};
+                  const std::array<double, 2> mu{0.01, 0.02};
+                  t.expect(tangency_weights(cov, mu, 0.10) ==
+                               std::unexpected(MathError::domain_error),
+                           "no tangency portfolio above the minimum-variance return");
+                  const std::array<double, 2> huge{1e308, 1e308};
+                  t.expect(close(ok(mean(huge)) / 1e308, 1.0), "a mean whose sum overflows");
+              })
         .test("efficient frontier is monotone in return",
               [](TestContext& t) {
                   const std::vector<std::vector<double>> cov{{0.04, 0.01}, {0.01, 0.09}};
                   const std::array<double, 2> mu{0.08, 0.12};
-                  auto ef = efficient_frontier(cov, mu, 5).value();
+                  const auto ef = efficient_frontier(cov, mu, 5)
+                                      .value_or(std::vector<nimblecas::analytics::FrontierPoint>{});
                   t.expect(ef.size() == 5, "frontier has 5 points");
                   bool monotone = true;
                   for (std::size_t i = 1; i < ef.size(); ++i) {

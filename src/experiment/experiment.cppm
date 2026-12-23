@@ -83,6 +83,8 @@ struct OptimalDesign {
 
 // --- Power -----------------------------------------------------------------------------
 
+// not_implemented when the integration would need 2e6 steps or more; the value is not returned
+// approximately.
 [[nodiscard]] auto noncentral_t_cdf(double t, double df, double noncentrality) -> Result<double>;
 [[nodiscard]] auto noncentral_f_cdf(double f, double df1, double df2, double noncentrality)
     -> Result<double>;

@@ -79,6 +79,8 @@ struct ArModel {
 // Burg's method: stable, and better on short records.
 [[nodiscard]] auto burg(std::span<const double> x, std::size_t order) -> Result<ArModel>;
 // Least squares on the forward prediction errors, order <= 64. May be unstable.
+// Also not_implemented when order > 64 or x has more than 2^16 samples; the same for
+// modified_covariance.
 [[nodiscard]] auto covariance_method(std::span<const double> x, std::size_t order) -> Result<ArModel>;
 // Least squares on forward and backward errors together.
 [[nodiscard]] auto modified_covariance(std::span<const double> x, std::size_t order)
@@ -90,7 +92,8 @@ struct ArModel {
 // --- Subspace methods ----------------------------------------------------------
 // For `sinusoids` real sinusoids in noise, from the forward-backward covariance matrix of size
 // `order`: 2 sinusoids < order <= 64 and x longer than order. not_converged when the signal
-// subspace does not stand out.
+// subspace does not stand out. not_implemented for order > 64 or more than 2^16 samples, which
+// the subspace methods (music, root_music, esprit) share.
 
 // 1 / |projection of the steering vector on the noise subspace|^2; a pseudospectrum, not a power.
 [[nodiscard]] auto music(std::span<const double> x, std::size_t order, std::size_t sinusoids,
@@ -103,6 +106,7 @@ struct ArModel {
 [[nodiscard]] auto esprit(std::span<const double> x, std::size_t order, std::size_t sinusoids,
                           double rate) -> Result<std::vector<double>>;
 // Capon's minimum variance estimate order / (rate a^H R^-1 a); R must be positive definite.
+// Also not_implemented for order > 64 or more than 2^16 samples.
 [[nodiscard]] auto capon(std::span<const double> x, std::size_t order,
                          std::span<const double> frequencies, double rate)
     -> Result<std::vector<double>>;

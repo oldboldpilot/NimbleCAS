@@ -4,8 +4,8 @@
 
 Source: `src/library/library.cppm`, `src/library/library.cpp`
 
-Functions called by name, with values known only at run time. It connects text (a document, a request
-from an agent) to the typed functions of the other modules.
+Functions called by name, with values that are known only at run time. A document or a request from
+an agent gives text, and the library turns that text into typed calls of the other modules.
 
 ```cpp
 import nimblecas.library;
@@ -13,48 +13,81 @@ import nimblecas.library;
 
 ## Values
 
-A `Value` is nothing, true or false, an exact number, a floating-point number, a complex number, text,
-an expression, a `List`, a `Record` of named fields or a `Graphic` (a shared
-[`graphics::Scene`](graphics.md), which is written as `graphic(640x480)` and does not read back).
+A `Value` is one of: nothing; true or false; an exact number; a floating-point number; a complex
+number; text; an expression (`Expr`); a `List` (a list of values); a `Record` (a list of named
+`Field` values); or a `Graphic` (a shared [`graphics::Scene`](graphics.md), written as `graphic(640x480)`,
+which does not read back as text).
 
-`parse_value` reads `12`, `-1.5`, `2e-3`, `7/3`, `true`, `"text"`, `[1, [2, x]]` and expressions such as
-`x^2 + 1`. Every number in text is exact and has no size limit. `Value::to_string` writes the same form.
-A bare symbol is accepted where text is needed.
+`parse_value` reads `12`, `-1.5`, `2e-3`, `7/3`, `true`, `"text"`, `[1, [2, x]]` and expressions such
+as `x^2 + 1`. A number written in text is exact, and it has no size limit. `Value::to_string` writes
+the same form. A bare symbol is accepted where text is needed.
 
-## Library
+## API
 
-| Member | Meaning |
-|---|---|
-| `add(module, name, callable)` | registers a function; the argument checks come from its signature |
-| `call(name, values)` | calls `name` or `module.name` |
-| `evaluate(text)` | reads text and replaces each call by its result |
-| `evaluate(text, names)` | the same, with names bound to values |
-| `revision()` | changes whenever a function is added |
-| `functions()`, `contains(name)` | what is registered |
+| Name | Purpose |
+| :--- | :--- |
+| `Value` | One value. Built from any of the types above. |
+| `Value::get<T>()` | The stored `T`, or nothing when the value holds another type. |
+| `Value::storage()` | The variant that holds the value. |
+| `Value::to_string()` | The text of the value, in the form `parse_value` reads back. Nothing, a complex number, a record, a graphic, an infinite or an undefined number do not read back. A binary floating-point number is written as the exact decimal it prints as. |
+| `Value::kind()` | The kind as a word, such as `number` or `list`. |
+| `Value::operator==` | Equal when the kinds and the contents are equal. |
+| `List`, `Record`, `Field` | A list of values; a list of named fields (`name`, `value`). |
+| `Graphic` | A shared, unchangeable `graphics::Scene`. Two graphics are equal when their scenes are equal. |
+| `CallError` | An error: its `code` (a `MathError`), a `message` for a reader, and `unfit`. |
+| `CallResult<T>` | `std::expected<T, CallError>`. |
+| `parse_value(text)` | Reads one value from text. Refused for text that is not a value, and for lists nested deeper than 64. |
+| `to_value(BigRational)`, `exact_number(value)`, `as_double(value)`, `as_expression(value)` | Converts a value to a rational, a number, or an expression. Each gives nothing when the value does not fit. |
+| `Conversion<T>` | How a `T` is read from a `Value` (`from`), made into a `Value` (`to`), and named to a reader (`name`). There are conversions for `bool`, `double`, the integer types, `BigInt`, `Rational` (within 64 bits), `BigRational`, `std::complex<double>`, `std::string`, `std::string_view` (output only), `Expr`, `Value`, `RationalPoly`, `BigRationalPoly`, `Matrix`, `BigMatrix`, `graphics::Scene`, `std::vector<T>`, `std::array<T, N>` (output only), `std::optional<T>` (output only), `std::pair`, and `std::tuple` (output only). |
+| `Owner<T>`, `OwnerOf<T>` | The type that owns an argument: `std::span<const T>` is owned as `std::vector<T>`, and `std::string_view` as `std::string`. |
+| `Argument<T>` | A concept: `T` is a parameter with a conversion. |
+| `LibraryFunction` | One registered function: `module_name`, `name`, the `parameters` (what each argument must be), and `invoke`. |
+| `Library::add(module, name, function)` | Registers a function. Its parameter and result types must have a conversion. A name may be registered more than once. |
+| `Library::functions()` | The registered functions. |
+| `Library::contains(name)` | True when a call finds this name. |
+| `Library::call(name, arguments)` | Calls `name` or `module.name` with a list of values. |
+| `Library::evaluate(text)` | Reads text such as `gamma(5) / 2` and replaces each call by its result. |
+| `Library::evaluate(text, names)` | The same, with names bound to values. `Library::Names` is a map from name to value. |
+| `Library::revision()` | A number that changes whenever a function is added. Zero for a library without functions. Two libraries never share a revision, except copies. |
+| `ResultConversion<R>` | How a function's result is made into a `Value`. A `Result<T>` result is converted, and its error is passed on. |
+
+A parameter or a result needs a `Conversion`. A result type can also be `std::optional`, `std::pair`,
+`std::tuple`, `std::array` or `Result<T>`, and a parameter of `std::span<const T>` or `std::vector<T>` takes a list.
+
+## Errors
+
+| Error | When |
+| :--- | :--- |
+| `domain_error` with `unfit` true | No function has the name, or the arguments do not fit any form of it: the number of arguments is wrong, or an argument has the wrong kind. The message says what is wrong, for example `half: argument 1 must be a real number, not text`. |
+| `domain_error` with `unfit` false | The function ran and returned an error. The message is the error text of that function, for example `trace: domain error`. |
+| `domain_error` | The name is in several modules and is written short. The message lists the full names. |
+| `syntax_error` | Text that is not a value or an expression; a text longer than 20000 characters; lists nested deeper than 64; expressions nested too deeply; a decimal exponent of more than 10000 in size, such as `1e99999`. |
+| `overflow` | A result larger than 64 bits is used inside an expression. |
+
+Other rules:
+
+- An exact number is accepted for a `double` parameter. A floating-point number is refused for an
+  exact parameter. It is never turned into an exact value.
+- When several modules have the same name, a short call such as `shared(1)` is refused. A full name
+  such as `one.shared(1)` works.
+- A call whose arguments do not fit, such as `gamma(x)` with a symbol `x`, stays as it is when it is part of
+  an expression, so `half(x)` is left as a symbolic call.
+
+## Example
+
+This is the test `calls` in `tests/library_tests.cpp`. The library has the function `half`, which takes
+a double. Its argument is exact:
 
 ```cpp
 Library library;
-library.add("special", "gamma", [](double x) { return gamma(x); });
-library.evaluate("gamma(5) / 2");      // 12
-library.evaluate("gamma(\"five\")");   // gamma: argument 1 must be a real number, not text
+library.add("demo", "half", [](double x) { return x / 2; });
+const auto value = library.evaluate("half(5)");   // value->to_string() is "2.5"
+const auto bad = library.evaluate("half(\"a\")");  // "half: argument 1 must be a real number, not text"
 ```
 
-A parameter or result type needs a `Conversion`. Those present: `bool`, the integer types, `double`,
-`std::complex<double>`, `std::string`, `BigInt`, `Rational`, `BigRational`, `Expr`, `RationalPoly`,
-`BigRationalPoly` (coefficients, constant term first), `Matrix`, `BigMatrix` (rows), `Value`,
-`graphics::Scene`, and
-`std::vector` or `std::span<const T>` of these; as results also `std::optional`, `std::pair`,
-`std::tuple`, `std::array` and `Result<T>`.
+## See also
 
-## Errors and limits
-
-- A `CallError` has a `MathError`, a message for a reader, and `unfit`: true when no function ran,
-  because none has the name or the arguments do not fit.
-- An exact number is accepted for a `double` parameter. A floating-point number is refused for an
-  exact parameter: it is never turned into an exact value.
-- When several modules have a name, the short name is refused and the message lists the full names.
-  Full names work only as the outermost call or as an item of a list or of another call, not within
-  arithmetic.
-- `Expr` holds 64-bit numbers. A larger result cannot take part in arithmetic; `overflow` is returned.
-- Nesting is limited to 64 lists, an expression to 20,000 characters, and a decimal exponent to 10,000.
-- The library does not limit the time or memory of the functions it calls.
+- [`nimblecas.execdoc`](execdoc.md), which runs cells of documents through a library
+- [`nimblecas.standard_library`](standard_library.md), the library of all the modules
+- [`nimblecas.graphics`](graphics.md)
+- [Documentation hub](../Index.md)

@@ -26,6 +26,39 @@ Controller and observer design on the models of `nimblecas.linear_systems`. Name
 - `feedback_linearization` and `sliding_mode` do not examine the zero dynamics. The laws hold where
   the decoupling term is not zero.
 
+## Limits from the code
+
+- `solve_qp` and `mpc`: at most 600 variables plus equality constraints and 2000 inequality constraints. `mpc` takes a horizon of at most 200 steps, and at most 500 inputs over the horizon.
+- `arx`, `armax`: at most 20 numerator and denominator terms (10 noise terms for `armax`), and a delay of at most 1000.
+- `subspace_identify`: at most 20000 samples.
+- `mu_bounds`: at most 20 rows.
+
+## Types
+
+| Name | Meaning |
+|---|---|
+| `RiccatiSolution` | `x` (the solution), `gain` (u = -gain x stabilizes), `closed_loop_poles` and `residual` (relative). |
+| `Placement` | `gain` and `eigenvector_condition` (smaller is less sensitive). |
+| `KalmanGain` | `gain` and the error `covariance`. |
+| `GeneralizedPlant` | The matrices `a`, `b1`, `b2`, `c1`, `c2`, `d12` and `d21` of x' = A x + B1 w + B2 u, z = C1 x + D12 u, y = C2 x + D21 w. |
+| `Synthesis` | The `controller` (u = K y), the `closed_loop` (from w to z), the `norm` and the level `gamma`. |
+| `Pid` | `kp`, `ki`, `kd` and the derivative filter time constant `tf`. |
+| `Fopdt` | First order plus dead time: `gain`, `time` and `delay`. |
+| `TuningRule`, `PidKind`, `UltimateRule` | The tuning rules and controller shapes (`p`, `pi`, `pid`). |
+| `SmithPredictor` | The `controller` and the `nominal` response. |
+| `QuadraticProgram` | `h`, `f`, `g`, `bound`, `e` and `value`: minimize x'hx/2 + f'x with g x <= bound and e x = value. |
+| `QpSolution` | `x`, the multipliers, `objective` and `kkt_residual`. |
+| `Limits` | `lower` and `upper` bounds (infinite entries mean no bound). |
+| `MpcProblem`, `MpcStep` | The predictive control problem (`model`, weights `q` and `r`, `terminal`, `horizon`, input, state and rate limits) and its first move, with the predicted `inputs`, `states` and `cost`. |
+| `AffineSystem`, `RelativeDegree`, `SlidingMode`, `StrictFeedback`, `Backstepping` | Symbolic nonlinear models and their designs. |
+| `Mrac`, `MracResult` | The adaptive design (`a`, `b`, `am`, `bm`, `q`, and the adaptation rates) and its simulation. |
+| `LimitCycle` | `amplitude` and `frequency`. |
+| `Popov` | `satisfied` and the multiplier `multiplier`. |
+| `MuBounds` | `lower` and `upper`. |
+| `GainSchedule` | `points` (increasing) and `gains`. |
+| `PolynomialModel` | The ARX or ARMAX model: `a`, `b`, `c` and `residual_variance`. |
+| `SubspaceModel` | `system` (discrete, up to a change of coordinates) and the `singular_values`. |
+
 ## API
 
 | Group | Functions |

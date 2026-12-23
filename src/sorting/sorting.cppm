@@ -1037,6 +1037,65 @@ template <class T, class Less = std::ranges::less, class Proj = std::identity>
     });
 }
 
+// The same for the cascade merge (5.4.3), in which one pass merges from all input tapes until the
+// shortest is empty, then from the others onto that one, and so on; the last tape stays as it is.
+// Better than the polyphase merge from about six tapes on. Same errors.
+[[nodiscard]] auto cascade_distribution(std::size_t level, std::size_t tapes)
+    -> Result<std::vector<std::uint64_t>>;
+[[nodiscard]] auto cascade_layout(std::size_t runs, std::size_t tapes) -> Result<PolyphaseLayout>;
+// `phases` counts the passes.
+template <class T, class Less = std::ranges::less, class Proj = std::identity>
+    requires Mergeable<T, Less, Proj>
+[[nodiscard]] auto cascade_merge(const std::vector<std::vector<T>>& runs, std::size_t tapes,
+                                 Less less = {}, Proj proj = {}) -> Result<TapeMerge<T>> {
+    return cascade_layout(runs.size(), tapes).transform([&](const PolyphaseLayout& layout) {
+        TapeMerge<T> report;
+        using Tape = std::deque<std::optional<std::vector<T>>>;  // an empty optional is a dummy run
+        std::vector<Tape> tape;  // the longest first
+        for (std::size_t i = 0; i < layout.runs.size(); ++i) {
+            tape.emplace_back(layout.dummies.at(i), std::nullopt);
+            report.dummy_runs += layout.dummies.at(i);
+            for (const std::size_t r : layout.runs[i]) {
+                tape.back().emplace_back(runs.at(r));
+            }
+        }
+        while (std::ranges::fold_left(tape, std::size_t{0}, [](std::size_t n, const Tape& t) { return n + t.size(); }) > 1) {
+            ++report.phases;
+            std::vector<Tape> written;
+            for (; !tape.empty(); tape.pop_back()) {
+                if (tape.size() == 1) {
+                    written.push_back(std::move(tape.back()));
+                    continue;
+                }
+                Tape output;
+                while (!tape.back().empty()) {
+                    std::vector<std::vector<T>> inputs;
+                    for (Tape& t : tape) {
+                        if (t.front()) {
+                            inputs.push_back(std::move(*t.front()));
+                        }
+                        t.pop_front();
+                    }
+                    if (inputs.empty()) {
+                        output.emplace_back(std::nullopt);
+                        continue;
+                    }
+                    output.emplace_back(k_way_merge(inputs, std::ref(less), std::ref(proj)));
+                    report.elements_moved += output.back()->size();
+                }
+                written.push_back(std::move(output));
+            }
+            tape = std::move(written);
+        }
+        for (Tape& t : tape) {
+            if (!t.empty() && t.front()) {
+                report.values = std::move(*t.front());
+            }
+        }
+        return report;
+    });
+}
+
 struct ExternalSortOptions {
     std::size_t memory{1024};  // elements held at once while the runs are made
     std::size_t tapes{6};
