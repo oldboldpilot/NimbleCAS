@@ -237,9 +237,9 @@ auto simulation(double s, double k, double r, double v, double t, std::int64_t t
 
 auto books(double a, double b, double qa, double qb, double at) -> fuzz::Verdict {
     const OptionSpec x = market(100.0, a, 20.0, 0.0, 30.0, 40.0, 0);
-    const OptionSpec y = market(100.0, b, 20.0, 0.0, 30.0, 40.0, 1);
+    const OptionSpec y = market(100.0, b, 20.0, 0.0, 30.0, 40.0, 1);  // the builder adds to itself
     Portfolio book = Portfolio::create();
-    book.add(x, qa).with(Position{y, qb});
+    std::ignore = book.add(x, qa).with(Position{y, qb});  // both add to the book
     const auto value = book.value();
     const auto greeks = book.greeks();
     const auto p = black_scholes_greeks(x);
@@ -410,7 +410,7 @@ auto main() -> int {
         .function("portfolio_pnl_svg",
                   [from](const auto& t, double a, double b, std::int64_t n) {
                       Portfolio book = Portfolio::create();
-                      book.add(from(t), 1.0);
+                      std::ignore = book.add(from(t), 1.0);  // the builder adds to itself
                       return portfolio_pnl_svg(book, a, b, static_cast<int>(n), PlotOptions{});
                   },
                   specs, any, any, counts)
