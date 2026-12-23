@@ -155,6 +155,7 @@ auto bind_mixtures(Library& library) -> void;
 auto bind_mmstrat(Library& library) -> void;
 auto bind_modular_functions(Library& library) -> void;
 auto bind_montecarlo(Library& library) -> void;
+auto bind_named_graphs(Library& library) -> void;
 auto bind_nonparametric(Library& library) -> void;
 auto bind_normal_forms(Library& library) -> void;
 auto bind_nuclear(Library& library) -> void;
@@ -412,6 +413,7 @@ auto bind_all(Library& library) -> void {
     bind_mmstrat(library);
     bind_modular_functions(library);
     bind_montecarlo(library);
+    bind_named_graphs(library);
     bind_nonparametric(library);
     bind_normal_forms(library);
     bind_nuclear(library);
