@@ -245,6 +245,7 @@ Numerical methods & solvers:
 | `nimblecas.spectral` | [spectral.md](reference/spectral.md) | Spectral methods: exact Legendre/Chebyshev Galerkin + coefficient differentiation; numerical collocation/Fourier; DG/SEM. |
 | `nimblecas.fft` | [fft.md](reference/fft.md) | Numeric O(n log n) FFT (§7.3): radix-2 Cooley–Tukey + Bluestein chirp-z for arbitrary lengths, inverse FFT, and FFT-based convolution — the numeric transform companion to the exact `spectral` tooling. |
 | `nimblecas.dsp` | [dsp.md](reference/dsp.md) | DSP filter design & filtering (numerical): windowed FIR, bilinear Butterworth/Chebyshev-I IIR biquads, Direct Form II filtering, `freqz`. |
+| `nimblecas.transforms` | [transforms.md](reference/transforms.md) | Any-length and n-dimensional DFT, DCT/DST I-IV, Hartley, chirp-z, Goertzel, sliding and non-uniform DFT, analytic signal, fractional Fourier, NTT and exact convolution, Walsh-Hadamard, correlation (numerical except NTT). |
 | `nimblecas.ztransform` | [ztransform.md](reference/ztransform.md) | Symbolic unilateral Z-transform (`z_transform`) and exact rational inverse (`inverse_ztransform`) over $\mathbb{Q}(z)$. |
 | `nimblecas.kalman` | [kalman.md](reference/kalman.md) | State estimation (numerical): Linear Kalman Filter (Joseph form), Extended Kalman Filter (EKF), and Unscented Kalman Filter (UKF). |
 

@@ -118,6 +118,7 @@ auto bind_symbolic(Library& library) -> void;
 auto bind_symconst(Library& library) -> void;
 auto bind_symint(Library& library) -> void;
 auto bind_tensor_algebra(Library& library) -> void;
+auto bind_transforms(Library& library) -> void;
 auto bind_umbral(Library& library) -> void;
 auto bind_vectorcalc(Library& library) -> void;
 auto bind_wavelets(Library& library) -> void;
@@ -235,6 +236,7 @@ auto bind_all(Library& library) -> void {
     bind_symconst(library);
     bind_symint(library);
     bind_tensor_algebra(library);
+    bind_transforms(library);
     bind_umbral(library);
     bind_vectorcalc(library);
     bind_wavelets(library);

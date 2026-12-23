@@ -216,6 +216,15 @@ target_sources(nimblecas_fft PUBLIC
 target_link_libraries(nimblecas_fft
   PUBLIC nimblecas_core std_module)
 
+# ---- nimblecas.transforms : any-length and n-d DFT, DCT/DST, chirp-z, NTT, FrFT, NUFFT ----
+add_library(nimblecas_transforms ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_transforms PUBLIC
+  FILE_SET CXX_MODULES FILES src/transforms/transforms.cppm)
+target_sources(nimblecas_transforms PRIVATE src/transforms/transforms.cpp)
+target_link_libraries(nimblecas_transforms
+  PUBLIC nimblecas_core std_module
+  PRIVATE nimblecas_fft)
+
 # ---- nimblecas.roots : rational-root finding over Q[x] (§7.21) ----
 add_library(nimblecas_roots ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_roots PUBLIC
@@ -1869,6 +1878,11 @@ target_link_libraries(spectral_tests
           nimblecas_polynomial nimblecas_core nimblecas_testing std_module)
 add_test(NAME spectral_tests COMMAND spectral_tests)
 
+add_executable(transforms_tests tests/transforms_tests.cpp)
+target_link_libraries(transforms_tests
+  PRIVATE nimblecas_transforms nimblecas_core nimblecas_testing std_module)
+add_test(NAME transforms_tests COMMAND transforms_tests)
+
 add_executable(fft_tests tests/fft_tests.cpp)
 target_link_libraries(fft_tests
   PRIVATE nimblecas_fft nimblecas_core nimblecas_testing std_module)
@@ -2535,6 +2549,7 @@ target_link_libraries(nimblecas_fuzz_exact
 nimblecas_add_fuzz(bigint nimblecas_fuzz_exact)
 nimblecas_add_fuzz(ratpoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(sat)
+nimblecas_add_fuzz(transforms nimblecas_bigint nimblecas_fft)
 nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(quadrature)
 nimblecas_add_fuzz(odesolve)
