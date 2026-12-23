@@ -39,7 +39,8 @@ Depends on [`core`](core.md), [`symbolic`](symbolic.md) and [`contour_integrals`
 - `continue_along(f, z, path)` returns `Result<Continuation>`: the value of `f` along the `Contour`
   `path`, starting from its principal value.
 - `cut_crossings(f, z, path)` returns `Result<std::vector<CutCrossing>>`: the points of `path` where
-  the principal value of `f` jumps. Jumps below `1e-9` of the value are left out.
+  the principal value of `f` jumps. Jumps below `1e-9` of the value are left out. Two crossings
+  nearer to each other than 1/32768 of a piece of the path can be missed.
 - `continue_roots(p, z, w, path)` returns `Result<RootPaths>`: where the roots of `p` in `w` go
   along `path`.
 - `root_permutation(p, z, w, loop)` returns `Result<std::vector<std::size_t>>`: for a closed `loop`,
@@ -88,13 +89,15 @@ const auto split = algebraic_monodromy(parse("w^2 - z^2").value(), "z", "w");
 
 `tests/analytic_continuation_tests.cpp` checks continuation of `ln`, `sqrt`, `atanh`, `asin` and
 `z^i` against their values, the poles met on a path, and the refusals. It checks the cut crossings
-of `ln` and `sqrt`, and that jumps which cancel are left out. For curves, it checks the
+of `ln` and `sqrt`, those of `ln(ln(z))`, three that are close together, and that jumps which cancel
+are left out. Paths from a cut and from large arguments start with the value of `eval_complex`. For curves, it checks the
 permutations of simple covers and the genus of hyperelliptic curves, of the curves of Fermat, of
 Klein's quartic and of rational curves. It also checks the branch points of `w^5 - w = z`.
 
 `tests/fuzz/analytic_continuation_fuzz.cpp` checks that `ln`, `atan`, `asin` and the other inverse
 functions are continued as inverses along random polygons. It checks that the change of `ln`
-along a loop is `2 pi i` times the winding number, and that the jumps add up to the same. It
+along a loop is `2 pi i` times the winding number, and that the jumps add up to the same. The
+crossings of `ln(z^n - 1)` near 0 and of `ln(ln(z))` on circles are counted from the geometry. It
 checks the shift of roots of `w^n = (z - a)^k (z - b)` round a small and a large circle. It checks
 the genus of cyclic covers `w^n = c prod (z - a_j)^m_j` against the cover formula. It checks that
 the loops of a monodromy multiply to the loop at infinity.
