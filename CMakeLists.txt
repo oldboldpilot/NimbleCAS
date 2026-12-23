@@ -4310,6 +4310,8 @@ if(Python3_Interpreter_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/policy_check.py)
   add_test(NAME module_links_check
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/module_links.py)
+  add_test(NAME reference_pages_check
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/reference_pages.py)
   add_test(NAME catalog_check
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/catalog.py check)
   add_test(NAME bindings_check
