@@ -994,6 +994,18 @@ target_link_libraries(blocks_tests
           nimblecas_core nimblecas_testing std_module)
 add_test(NAME blocks_tests COMMAND blocks_tests)
 
+add_library(nimblecas_multibody ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_multibody PUBLIC FILE_SET CXX_MODULES FILES src/multibody/multibody.cppm)
+target_sources(nimblecas_multibody PRIVATE src/multibody/multibody.cpp)
+target_link_libraries(nimblecas_multibody
+  PUBLIC nimblecas_quaternion nimblecas_simulation nimblecas_core std_module
+  PRIVATE nimblecas_odesolve)
+add_executable(multibody_tests tests/multibody_tests.cpp)
+target_link_libraries(multibody_tests
+  PRIVATE nimblecas_multibody nimblecas_quaternion nimblecas_special nimblecas_core
+          nimblecas_testing std_module)
+add_test(NAME multibody_tests COMMAND multibody_tests)
+
 add_library(nimblecas_fields ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_fields PUBLIC FILE_SET CXX_MODULES FILES src/fields/fields.cppm)
 target_sources(nimblecas_fields PRIVATE src/fields/fields.cpp)
@@ -3767,6 +3779,7 @@ target_link_libraries(simulation_tests
 add_test(NAME simulation_tests COMMAND simulation_tests)
 nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(tape nimblecas_symbolic nimblecas_evalnum nimblecas_diff)
+nimblecas_add_fuzz(multibody nimblecas_multibody nimblecas_simulation nimblecas_quaternion)
 nimblecas_add_fuzz(blocks nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic nimblecas_evalnum)
 nimblecas_add_fuzz(fields nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(multiphysics nimblecas_simulation nimblecas_symbolic)
