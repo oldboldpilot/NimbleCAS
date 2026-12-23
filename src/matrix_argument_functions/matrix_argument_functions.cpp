@@ -337,6 +337,11 @@ auto summed(const Reals& a, const Reals& b, std::size_t parts, int most, Polynom
     double settled = 2.0;
     std::ranges::for_each(a, [&](const WideReal& v) { settled = std::max(settled, std::abs(v.to_double())); });
     std::ranges::for_each(b, [&](const WideReal& v) { settled = std::max(settled, std::abs(v.to_double())); });
+    // The sum ends with four small degrees above `settled`, or where a parameter -n stops it.
+    const bool stops = std::ranges::any_of(a, [](const WideReal& v) { const double x = v.to_double(); return x <= 0.0 && x == std::trunc(x); });
+    if (!stops && std::floor(settled) + 4.0 > static_cast<double>(most)) {
+        return WideBall{MathError::not_implemented};
+    }
     Factors above{a, parts};
     Factors below{b, parts};
     Normalization normalization;
