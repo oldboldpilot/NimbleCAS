@@ -68,9 +68,9 @@ auto main() -> int {
                   const std::string server = "host=127.0.0.1 port=1 connect_timeout=2";
                   const auto pool = PostgresMemo::create(server, "memo",
                                                          std::numeric_limits<std::size_t>::max());
-                  t.expect(!pool && pool.error() == MathError::domain_error, "pool");
+                  t.expect(pool == std::unexpected(MathError::domain_error), "pool");
                   const auto name = PostgresMemo::create(server, std::string(60, 'a'));
-                  t.expect(!name && name.error() == MathError::domain_error, "table name");
+                  t.expect(name == std::unexpected(MathError::domain_error), "table name");
               })
         .test("a_table_name_that_is_not_a_plain_identifier_is_refused",
               [](TestContext& t) {

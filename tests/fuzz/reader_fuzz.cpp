@@ -104,7 +104,7 @@ auto reads(const std::vector<std::int64_t>& program, std::int64_t x) -> fuzz::Ve
     const auto got = parse(w.text);
     if (!got) {
         // Dividing by the literal 0, and a fraction outside 64 bits, are honest errors.
-        return got.error() == MathError::division_by_zero || got.error() == MathError::overflow
+        return got == std::unexpected(MathError::division_by_zero) || got == std::unexpected(MathError::overflow)
                    ? fuzz::skip()
                    : fuzz::Verdict{std::format("refused {}: {}", w.text,
                                                to_string_view(got.error()))};
@@ -123,7 +123,7 @@ auto prints(const Expr& e) -> fuzz::Verdict {
     const std::string text = e.to_string();
     const auto got = parse(text);
     if (!got) {
-        return got.error() == MathError::division_by_zero || got.error() == MathError::overflow
+        return got == std::unexpected(MathError::division_by_zero) || got == std::unexpected(MathError::overflow)
                    ? fuzz::skip()
                    : fuzz::Verdict{std::format("refused {}", text)};
     }
@@ -150,7 +150,7 @@ auto long_text(const std::string& op, std::size_t count, const std::string& wrap
     }
     const auto got = parse(text);
     if (!got) {
-        return got.error() == MathError::syntax_error && op == "^"
+        return got == std::unexpected(MathError::syntax_error) && op == "^"
                    ? fuzz::pass()
                    : fuzz::Verdict{std::format("{} times {}: refused", count, op)};
     }

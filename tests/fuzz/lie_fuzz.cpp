@@ -103,7 +103,7 @@ auto coordinates(std::int64_t u, std::int64_t v, std::int64_t shear,
     basis = {*e, *standard.at(1).add(*h), *f};
     const auto c = structure_constants(basis);
     if (!c) {
-        return c.error() == MathError::overflow
+        return c == std::unexpected(MathError::overflow)
                    ? fuzz::skip()
                    : fuzz::Verdict{std::format("sl2 refused: {}", to_string_view(c.error()))};
     }
@@ -174,7 +174,7 @@ auto series(std::int64_t a, const Matrix& f, const Rational& t, std::int64_t ord
     const Matrix l = mat({{0, a}, {0, 0}});
     const auto got = lie_series(l, f, t, order);
     if (order < 0) {
-        return !got && got.error() == MathError::domain_error ? fuzz::pass()
+        return got == std::unexpected(MathError::domain_error) ? fuzz::pass()
                                                               : fuzz::Verdict{"order"};
     }
     const auto at = t.multiply(I(a));
@@ -196,7 +196,7 @@ auto series(std::int64_t a, const Matrix& f, const Rational& t, std::int64_t ord
         return fuzz::skip();
     }
     if (!got) {
-        return got.error() == MathError::overflow ? fuzz::skip()
+        return got == std::unexpected(MathError::overflow) ? fuzz::skip()
                                                   : fuzz::Verdict{"a nilpotent series refused"};
     }
     return *got == *want ? fuzz::pass() : fuzz::Verdict{"exp(tL) f exp(-tL)"};

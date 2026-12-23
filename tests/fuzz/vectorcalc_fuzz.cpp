@@ -204,7 +204,7 @@ auto lengths(std::size_t n, std::size_t m) -> fuzz::Verdict {
     const ExprVector field(n, Expr::symbol("x"));
     const std::vector<std::string> vars(m, "x");
     const auto refused = [](const auto& r) {
-        return !r && r.error() == MathError::domain_error;
+        return r == std::unexpected(MathError::domain_error);
     };
     const auto ok = [&](const auto& r, bool fits) { return fits ? r.has_value() : refused(r); };
     return ok(divergence(field, vars), n == m) && ok(curl(field, vars), n == 3 && m == 3) &&

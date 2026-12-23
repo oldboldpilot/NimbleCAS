@@ -185,8 +185,8 @@ auto derivative(const std::vector<std::int64_t>& codes, std::int64_t scale, doub
     const Integrand in = integrand(codes, scale);
     const auto primitive = integrate(in.f, "x");
     if (!primitive) {
-        return primitive.error() == MathError::not_implemented ||
-                       primitive.error() == MathError::overflow
+        return primitive == std::unexpected(MathError::not_implemented) ||
+                       primitive == std::unexpected(MathError::overflow)
                    ? fuzz::skip()
                    : fuzz::Verdict{std::format("{} for {}", to_string_view(primitive.error()),
                                                in.f.to_string())};
