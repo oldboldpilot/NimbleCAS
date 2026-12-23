@@ -189,6 +189,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_simplify.cpp
   src/standard_library/bind_simulation.cpp
   src/standard_library/bind_singpert.cpp
+  src/standard_library/bind_singularities.cpp
   src/standard_library/bind_smc.cpp
   src/standard_library/bind_solve.cpp
   src/standard_library/bind_sorting.cpp
@@ -426,6 +427,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_simplify
   nimblecas_simulation
   nimblecas_singpert
+  nimblecas_singularities
   nimblecas_smc
   nimblecas_solve
   nimblecas_sorting

@@ -4930,6 +4930,20 @@ target_link_libraries(complex_expressions_tests
 add_test(NAME complex_expressions_tests COMMAND complex_expressions_tests)
 nimblecas_add_fuzz(complex_expressions nimblecas_symbolic nimblecas_tensor_algebra nimblecas_evalnum nimblecas_expr_operators nimblecas_fuzz_exact)
 
+# ---- nimblecas.singularities : poles, residues, Laurent coefficients and zeros of expressions ----
+add_library(nimblecas_singularities ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_singularities PUBLIC
+  FILE_SET CXX_MODULES FILES src/singularities/singularities.cppm)
+target_sources(nimblecas_singularities PRIVATE src/singularities/singularities.cpp)
+target_link_libraries(nimblecas_singularities
+  PUBLIC nimblecas_core nimblecas_symbolic std_module
+  PRIVATE nimblecas_ratpoly nimblecas_simplify nimblecas_expand nimblecas_solve nimblecas_expr_operators nimblecas_tensor_algebra nimblecas_complex_expressions)
+add_executable(singularities_tests tests/singularities_tests.cpp)
+target_link_libraries(singularities_tests
+  PRIVATE nimblecas_singularities nimblecas_symbolic nimblecas_reader nimblecas_expr_operators nimblecas_complex_expressions nimblecas_core nimblecas_testing std_module)
+add_test(NAME singularities_tests COMMAND singularities_tests)
+nimblecas_add_fuzz(singularities nimblecas_symbolic nimblecas_complex_expressions nimblecas_fuzz_exact)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
