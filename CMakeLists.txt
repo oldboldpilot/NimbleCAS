@@ -4916,6 +4916,20 @@ target_link_libraries(square_roots_tests
 add_test(NAME square_roots_tests COMMAND square_roots_tests)
 nimblecas_add_fuzz(square_roots nimblecas_symbolic nimblecas_evalnum nimblecas_fuzz_exact)
 
+# ---- nimblecas.complex_expressions : values, parts and the Cauchy-Riemann test of complex expressions ----
+add_library(nimblecas_complex_expressions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_complex_expressions PUBLIC
+  FILE_SET CXX_MODULES FILES src/complex_expressions/complex_expressions.cppm)
+target_sources(nimblecas_complex_expressions PRIVATE src/complex_expressions/complex_expressions.cpp)
+target_link_libraries(nimblecas_complex_expressions
+  PUBLIC nimblecas_core nimblecas_symbolic nimblecas_tensor_algebra std_module
+  PRIVATE nimblecas_bigrational nimblecas_ratpoly nimblecas_simplify nimblecas_expand nimblecas_diff nimblecas_symint nimblecas_evalnum nimblecas_expr_operators nimblecas_special nimblecas_square_roots)
+add_executable(complex_expressions_tests tests/complex_expressions_tests.cpp)
+target_link_libraries(complex_expressions_tests
+  PRIVATE nimblecas_complex_expressions nimblecas_symbolic nimblecas_tensor_algebra nimblecas_reader nimblecas_evalnum nimblecas_expr_operators nimblecas_core nimblecas_testing std_module)
+add_test(NAME complex_expressions_tests COMMAND complex_expressions_tests)
+nimblecas_add_fuzz(complex_expressions nimblecas_symbolic nimblecas_tensor_algebra nimblecas_evalnum nimblecas_expr_operators nimblecas_fuzz_exact)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC

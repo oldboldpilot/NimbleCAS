@@ -32,6 +32,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_combinatorial_classes.cpp
   src/standard_library/bind_combinatorial_generation.cpp
   src/standard_library/bind_combinatorics.cpp
+  src/standard_library/bind_complex_expressions.cpp
   src/standard_library/bind_compsense.cpp
   src/standard_library/bind_contfrac.cpp
   src/standard_library/bind_control.cpp
@@ -265,6 +266,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_combinatorial_classes
   nimblecas_combinatorial_generation
   nimblecas_combinatorics
+  nimblecas_complex_expressions
   nimblecas_compsense
   nimblecas_contfrac
   nimblecas_control

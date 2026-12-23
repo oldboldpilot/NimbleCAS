@@ -39,6 +39,7 @@ auto bind_collocation(Library& library) -> void;
 auto bind_combinatorial_classes(Library& library) -> void;
 auto bind_combinatorial_generation(Library& library) -> void;
 auto bind_combinatorics(Library& library) -> void;
+auto bind_complex_expressions(Library& library) -> void;
 auto bind_compsense(Library& library) -> void;
 auto bind_contfrac(Library& library) -> void;
 auto bind_control(Library& library) -> void;
@@ -266,6 +267,7 @@ auto bind_all(Library& library) -> void {
     bind_combinatorial_classes(library);
     bind_combinatorial_generation(library);
     bind_combinatorics(library);
+    bind_complex_expressions(library);
     bind_compsense(library);
     bind_contfrac(library);
     bind_control(library);
