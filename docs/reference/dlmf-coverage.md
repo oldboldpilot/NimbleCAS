@@ -6,8 +6,8 @@ list of each chapter is its "Special Notation" section (§*n*.1), read on 2026-1
 (methods) define no special functions.
 
 A function counts as covered only when it is implemented, tested against an independent
-reference and on `main`. **In progress** means declared in `nimblecas.special` with its body still
-being written (backlog BL-002a–c). **Missing** names the backlog row that will add it. "Real" /
+reference and on `main`. **In progress** means implemented and tested on `feat/special-complete`
+but not yet on `main` (backlog BL-002a–c). **Missing** names the backlog row that will add it. "Real" /
 "complex" is the argument type; orders and parameters are real throughout.
 
 | Ch. | Covered | In progress | Missing |

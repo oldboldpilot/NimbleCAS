@@ -2,7 +2,11 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/special/special.cppm`
+Source: `src/special/special.cppm` (interface) and the implementation units
+`special_real.cpp`, `special_families.cpp`, `special_complex.cpp`, `special_classical.cpp`.
+
+Coverage against the authoritative list, NIST DLMF 1.2.9, is in
+[dlmf-coverage.md](dlmf-coverage.md).
 
 Numerical implementations of the Abramowitz & Stegun / NIST DLMF special-function
 catalogue and vector/matrix norms (ROADMAP §7.1):
@@ -26,6 +30,24 @@ catalogue and vector/matrix norms (ROADMAP §7.1):
 - **A&S 23**: `dirichlet_eta`, `dirichlet_beta`, `riemann_zeta`, `hurwitz_zeta`, `dilog`, `polylog`, `clausen_2`.
 - **A&S 26**: `normal_cdf`, `normal_quantile`, `chi2_cdf`, `student_t_cdf`, `f_dist_cdf`.
 - **A&S 27**: `debye`.
+- **DLMF 14 (second kind)**: `legendre_q`, `assoc_legendre_q`.
+- **DLMF 10 (more)**: `sph_bessel_i`, `sph_bessel_k`, `sph_hankel_1`, `sph_hankel_2`; integrals
+  `bessel_j_integral`, `bessel_y0_integral`, `bessel_i0_integral`, `bessel_k0_integral`,
+  `bessel_j0_complement_integral`.
+- **DLMF 11–13 (more)**: `anger_j`, `weber_e`, `whittaker_m`, `whittaker_w`,
+  `parabolic_cylinder_v`, `parabolic_cylinder_d`.
+- **DLMF 16, 22, 25 (more)**: `hypergeom_pfq`, `jacobi_elliptic_ratio` (the nine Glaisher
+  ratios), `lerch_phi`, `fermi_dirac`, `bose_einstein`.
+- **DLMF 23, 28, 30, 33**: `weierstrass_p`, `weierstrass_p_prime`, `weierstrass_zeta`,
+  `weierstrass_sigma`; `mathieu_a`, `mathieu_b`, `mathieu_ce`, `mathieu_se`, `mathieu_mc1`,
+  `mathieu_ms1`; `prolate_*` and `oblate_*` (`cv`, `angular`, `radial1`, `radial2`);
+  `coulomb_wave`.
+- **A&S 26–27 (more)**: `gammainc_p_inverse`, `betainc_inverse`, `chi2_quantile`,
+  `student_t_quantile`, `f_dist_quantile`; `einstein`, `sievert`, `abramowitz_f`.
+- **Complex argument**: `complex_gamma`, `complex_log_gamma`, `complex_digamma`, `complex_zeta`,
+  `complex_polylog`, `complex_erf`, `complex_erfc`, `complex_bessel_j` / `_y` / `_i` / `_k`,
+  `complex_hankel_1` / `_2`, `complex_airy_ai` / `_bi`, `complex_hypergeom_1f1` / `_2f1`, and
+  `complex_acot` / `_asec` / `_acsc` / `_acoth` / `_asech` / `_acsch`.
 - **Norms**: `vector_norm_p` ($1 \le p \le \infty$), `complex_vector_norm_p`,
   `matrix_frobenius_norm`, `matrix_norm_1`, `matrix_norm_inf`.
 
@@ -41,6 +63,22 @@ Every result in `nimblecas.special` is **numerical** (`double` or `std::complex<
 All poles, domain violations, non-finite inputs, and overflows return an honest `MathError`
 (`domain_error`, `overflow`, or `not_implemented`) on the `Result<T>` railway — nothing throws
 and nothing returns a silent `NaN`.
+
+`not_implemented` marks an input outside the region where the accuracy has been verified, or one
+where the evaluation cancelled too far to certify. It says nothing about whether the function is
+defined there. A few regions worth knowing:
+
+- `oblate_angular` with `m = n = 0` is refused from about `c = 10`.
+- The complex Bessel functions need `|nu| <= 50`; `complex_zeta` needs `|Im s| <= 200`.
+- Next to a zero of a function the result is accurate relative to the function's local size, not
+  to the tiny value itself.
+
+`assoc_legendre_p` omits the Condon–Shortley phase: it is `(-1)^m` times the Ferrers function of
+DLMF 14.3.1. `spherical_harmonic` applies its own phase.
+
+The accuracy was measured, not proved: each function was compared with mpmath (or another
+independent reference) at random generic, integer, half-integer, near-integer and boundary
+parameters. The regression tests keep a fixed subset.
 
 ## Error model
 
