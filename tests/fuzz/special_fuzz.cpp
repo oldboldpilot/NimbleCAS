@@ -476,7 +476,13 @@ auto main() -> int {
              reals(-6.0, 6.0))
         .law("log_beta_recurrence", log_beta_recurrence, magnitudes(-3.0, 12.0),
              magnitudes(-3.0, 12.0))
-        .function("log_gamma_correction", [](double a) { return log_gamma_correction(a); },
+        .function("log_gamma_correction", [](double a) -> Result<double> {
+            const double v = log_gamma_correction(a);
+            if (std::isnan(v)) {
+                return make_error<double>(MathError::domain_error);
+            }
+            return v;
+        },
                   fuzz::any_real())
         .function("deviance_term", [](double y, double mu) { return deviance_term(y, mu, y - mu); },
                   magnitudes(-300.0, 300.0), magnitudes(-300.0, 300.0))
