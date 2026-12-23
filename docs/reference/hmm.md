@@ -38,6 +38,21 @@ list of symbol indices in `[0, M)`.
   alternative to `forward`: `double` `α̂` rescaled to sum `1` each step, returning
   `log P(O)` as the sum of log scaling constants.
 
+## Types and model members
+
+| Name | Meaning |
+| :--- | :--- |
+| `HiddenMarkovModel::make(initial, transition, emission)` | Builds and validates a model. `initial` is pi (length N >= 1), `transition` is A (N x N), `emission` is B (N x M, M >= 1). Domain error on a dimension mismatch or a value that is not a probability. |
+| `HiddenMarkovModel::num_states()`, `num_symbols()` | N, the number of hidden states, and M, the number of observation symbols. |
+| `ForwardTable` | `alpha[t][i]` = P(o_0 .. o_t, X_t = i), exact; and `likelihood` = P(O). |
+| `Posteriors` | `gamma[t][i]` = P(X_t = i given O), a T by N table; `xi[t][i][j]` = P(X_t = i, X_{t+1} = j given O), for t = 0 to T - 2. Exact. |
+| `ViterbiPath` | `states`, the most likely hidden path (length T), and `probability`, its exact joint probability with O. Ties go to the smallest index. |
+| `ScaledForward` | `alpha_hat[t]`, the forward vector at time t rescaled to sum to 1, and `log_likelihood` = log P(O). Numerical. |
+| `BaumWelchResult` | `model` (the re-estimated model) and `likelihoods` (one per iteration, non-decreasing, exact; `max_iterations` + 1 values). |
+| `observation_likelihood(model, obs)` | P(O given the model), exact. The same as the likelihood of `forward`. |
+| `path_probability(model, states, obs)` | The exact joint probability of a state path and an observation sequence: pi(s_0) B(s_0, o_0) times the product over t of A(s_{t-1}, s_t) B(s_t, o_t). Domain error on a length mismatch, an empty sequence, or an out-of-range state or symbol index. |
+| `log_likelihood(model, obs)` | log P(O given the model), by the scaled forward. Numerical, in double. Same failure contract as `forward_scaled`. |
+
 ## Honesty boundary
 
 - The exact algorithms (`forward`, `backward`, `posteriors`, `viterbi`) are exact

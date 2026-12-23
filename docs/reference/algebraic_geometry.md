@@ -34,6 +34,19 @@ import nimblecas.algebraic_geometry;
 | `EllipticCurve` | General and short Weierstrass form: `discriminant`, `j_invariant`, `contains`, `negate`, `add`, `multiply`, `torsion_order`, `to_short_form`, `to_short_point`, `from_short_point`. |
 | `FiniteEllipticCurve` | Over $\mathbb{F}_p$: `contains`, `negate`, `add`, `multiply`, `count`, `points`. |
 
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `PlanePoint` | A point (`x`, `y`) with rational coordinates. |
+| `ProjectivePoint` | A point (`x` : `y` : `z`), scaled so that the last nonzero coordinate is 1. |
+| `SingularPoints` | `ideal` (the equation with its partial derivatives, as given to the solver), `finite` (false when a component repeats, so there are infinitely many singular points), `distinct` (the number of distinct singular points over the algebraic closure, when finite) and `rational` (every rational one, when finite). Returned by `singular_points` and `projective_singular_points`. |
+| `LocalCurveData` | `multiplicity` (0 when the point is not on the curve) and `tangent_cone` (the lowest nonzero homogeneous part of f at the point, in x and y; its zeros are the tangent lines). |
+| `Intersection` | A rational `point` (a `ProjectivePoint`) and its `multiplicity`. |
+| `FpPoint` | A point of a curve over F_p: `infinity` (true for the point at infinity), and otherwise `x` and `y`. `FpPoint::at(x, y)` builds an affine point. |
+| `EllipticCurve::make(a1, a2, a3, a4, a6)` | A curve over Q in general Weierstrass form. A zero discriminant is a domain error. `coefficients()` returns a1, a2, a3, a4, a6. |
+| `FiniteEllipticCurve::make(p, a1, a2, a3, a4, a6)` | A curve over F_p; the coefficients are reduced modulo p. A composite p, or p below 2, and a curve singular modulo p, are domain errors. `prime()` returns p. |
+
 ## Errors
 
 | `MathError` | When |
