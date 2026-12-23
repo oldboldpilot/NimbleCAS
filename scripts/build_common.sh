@@ -37,10 +37,14 @@ export NIMBLECAS_CLANG_TIDY="${NIMBLECAS_CLANG_TIDY:-clang-tidy-23}"
 # assumes a vendored libc++ tree. Phase 1 builds on the fixed server against the system
 # libc++-23 via -stdlib=libc++. Vendoring external/libcxx-v1 is a follow-up required
 # before multi-host / cloud builds (Rule 51 rationale: differing cloud LLVM versions).
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) ISA_FLAGS=(-mcpu=apple-m1) ;;
+  *-aarch64)    ISA_FLAGS=(-march=armv8-a) ;;
+  *)            ISA_FLAGS=(-march=x86-64-v3 -mtune=generic -mavx -mavx2 -mfma) ;;
+esac
 CANONICAL_FLAGS=(
   -std=c++23 -stdlib=libc++ -fPIC -O3
-  -march=x86-64-v3 -mtune=generic
-  -mavx -mavx2 -mfma
+  "${ISA_FLAGS[@]}"
   -pthread -fstack-protector-strong -DNDEBUG
   -D_LIBCPP_ENABLE_EXPERIMENTAL -fexperimental-library
 )

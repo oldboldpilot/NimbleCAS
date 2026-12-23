@@ -78,6 +78,19 @@ auto small_int(int lo, int hi) -> fuzz::Domain<int> {
     return fuzz::mapped(fuzz::integers(lo, hi), [](std::int64_t v) { return static_cast<int>(v); });
 }
 
+// Mostly `domain`, which reaches values, and sometimes anything the type can hold.
+template <class T>
+auto or_any(fuzz::Domain<T> domain) -> fuzz::Domain<T> {
+    return fuzz::mixed(std::move(domain), fuzz::Arbitrary<T>::make(), 0.15);
+}
+
+auto spheroidal_indices() -> fuzz::Domain<SpheroidalIndex> {
+    return {.draw = [](fuzz::Source& s) {
+        const auto m = static_cast<int>(s.below(6));
+        return SpheroidalIndex{.m = m, .n = m + static_cast<int>(s.below(8))};
+    }};
+}
+
 // --- Laws: identities between independent computations -----------------------
 
 // w is continuous up to the real axis, where it is Dawson's integral; |w'| < 2 there.
@@ -259,7 +272,8 @@ auto main() -> int {
         .function("elliptic_e_inc", static_cast<auto (*)(double, double) -> Result<double>>(&elliptic_e_inc))
         .function("elliptic_pi", static_cast<auto (*)(double, double) -> Result<double>>(&elliptic_pi))
         .function("elliptic_pi_inc", static_cast<auto (*)(double, double, double) -> Result<double>>(&elliptic_pi_inc))
-        .function("jacobi_theta", static_cast<auto (*)(int, double, double) -> Result<double>>(&jacobi_theta))
+        .function("jacobi_theta", static_cast<auto (*)(int, double, double) -> Result<double>>(&jacobi_theta),
+                  or_any(small_int(1, 4)), or_any(reals(-10.0, 10.0)), or_any(reals(-1.0, 1.0)))
         .function("jacobi_elliptic", static_cast<auto (*)(double, double) -> Result<JacobiElliptic>>(&jacobi_elliptic))
         .function("parabolic_cylinder_u", static_cast<auto (*)(double, double) -> Result<double>>(&parabolic_cylinder_u))
         .function("jacobi_poly", static_cast<auto (*)(int, double, double, double) -> Result<double>>(&jacobi_poly))
@@ -328,12 +342,18 @@ auto main() -> int {
         .function("mathieu_ms1", static_cast<auto (*)(int, double, double) -> Result<double>>(&mathieu_ms1))
         .function("prolate_cv", static_cast<auto (*)(SpheroidalIndex, double) -> Result<double>>(&prolate_cv))
         .function("oblate_cv", static_cast<auto (*)(SpheroidalIndex, double) -> Result<double>>(&oblate_cv))
-        .function("prolate_angular", static_cast<auto (*)(SpheroidalIndex, double, double) -> Result<double>>(&prolate_angular))
-        .function("oblate_angular", static_cast<auto (*)(SpheroidalIndex, double, double) -> Result<double>>(&oblate_angular))
-        .function("prolate_radial1", static_cast<auto (*)(SpheroidalIndex, double, double) -> Result<double>>(&prolate_radial1))
-        .function("prolate_radial2", static_cast<auto (*)(SpheroidalIndex, double, double) -> Result<double>>(&prolate_radial2))
-        .function("oblate_radial1", static_cast<auto (*)(SpheroidalIndex, double, double) -> Result<double>>(&oblate_radial1))
-        .function("oblate_radial2", static_cast<auto (*)(SpheroidalIndex, double, double) -> Result<double>>(&oblate_radial2))
+        .function("prolate_angular", static_cast<auto (*)(SpheroidalIndex, double, double) -> Result<double>>(&prolate_angular),
+                  spheroidal_indices(), or_any(reals(0.0, 20.0)), or_any(reals(-1.0, 1.0)))
+        .function("oblate_angular", static_cast<auto (*)(SpheroidalIndex, double, double) -> Result<double>>(&oblate_angular),
+                  spheroidal_indices(), or_any(reals(0.0, 20.0)), or_any(reals(-1.0, 1.0)))
+        .function("prolate_radial1", static_cast<auto (*)(SpheroidalIndex, double, double) -> Result<double>>(&prolate_radial1),
+                  spheroidal_indices(), or_any(reals(0.0, 20.0)), or_any(reals(1.0, 8.0)))
+        .function("prolate_radial2", static_cast<auto (*)(SpheroidalIndex, double, double) -> Result<double>>(&prolate_radial2),
+                  spheroidal_indices(), or_any(reals(0.0, 20.0)), or_any(reals(1.0, 8.0)))
+        .function("oblate_radial1", static_cast<auto (*)(SpheroidalIndex, double, double) -> Result<double>>(&oblate_radial1),
+                  spheroidal_indices(), or_any(reals(0.0, 20.0)), or_any(reals(0.0, 8.0)))
+        .function("oblate_radial2", static_cast<auto (*)(SpheroidalIndex, double, double) -> Result<double>>(&oblate_radial2),
+                  spheroidal_indices(), or_any(reals(0.0, 20.0)), or_any(reals(0.0, 8.0)))
         .function("complex_gamma", static_cast<auto (*)(std::complex<double>) -> Result<std::complex<double>>>(&complex_gamma))
         .function("complex_log_gamma", static_cast<auto (*)(std::complex<double>) -> Result<std::complex<double>>>(&complex_log_gamma))
         .function("complex_digamma", static_cast<auto (*)(std::complex<double>) -> Result<std::complex<double>>>(&complex_digamma))

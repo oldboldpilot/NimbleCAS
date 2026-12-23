@@ -15,7 +15,9 @@
 // entropy seeding — identical seeds always reproduce identical results.
 
 module;
+#if defined(__x86_64__)
 #include <immintrin.h>  // AVX-512 intrinsics for the vectorised counter core (GMF include).
+#endif
 
 export module nimblecas.rng;
 

@@ -93,14 +93,24 @@ if(WIN32)
   add_link_options(-Wl,/STACK:8388608)
 else()
   # clang + vendored/system libc++ on Linux/macOS.
+  # The instruction-set baseline follows the target. 64-bit ARM has FMA and NEON in its
+  # baseline; Apple's is the M1, the oldest Apple Silicon Mac.
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
+    if(APPLE)
+      set(_ncas_isa -mcpu=apple-m1)
+    else()
+      set(_ncas_isa -march=armv8-a)
+    endif()
+  else()
+    set(_ncas_isa -march=x86-64-v3 -mtune=generic -mavx -mavx2 -mfma)
+  endif()
   add_compile_options(
     -stdlib=libc++
     -fexperimental-library
     -D_LIBCPP_ENABLE_EXPERIMENTAL
     -fPIC
     -O3
-    -march=x86-64-v3 -mtune=generic
-    -mavx -mavx2 -mfma
+    ${_ncas_isa}
     -pthread
     -fstack-protector-strong
     -DNDEBUG)
@@ -160,6 +170,10 @@ endif()
 if(NOT WIN32)
   if(NIMBLECAS_LIBCXX_RUNTIME_DIR)
     add_link_options("-Wl,-rpath,${NIMBLECAS_LIBCXX_RUNTIME_DIR}")
+    if(APPLE)
+      # Without this the link takes the SDK's older libc++, not the one std.cppm came from.
+      add_link_options("-L${NIMBLECAS_LIBCXX_RUNTIME_DIR}")
+    endif()
   else()
     # Say it out loud. A guard against loading the wrong libc++ that silently does not apply is
     # worse than no guard, because the build looks identical either way.

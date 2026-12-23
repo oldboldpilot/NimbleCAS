@@ -41,7 +41,9 @@
 //                                                    — the dd add/mul/div/sqrt algorithms.
 
 module;
+#if defined(__x86_64__) || defined(_M_X64)
 #include <immintrin.h>
+#endif
 
 export module nimblecas.doubledouble;
 
@@ -174,6 +176,8 @@ namespace {
 // True when the CPU has hardware FMA; selects the two_prod strategy (see two_prod).
 #if !defined(__EMSCRIPTEN__) && (defined(__x86_64__) || defined(_M_X64))
 const bool g_has_fma = (__builtin_cpu_supports("fma") != 0);
+#elif defined(__ARM_FEATURE_FMA)
+const bool g_has_fma = true;  // part of the AArch64 baseline
 #else
 const bool g_has_fma = false;
 #endif

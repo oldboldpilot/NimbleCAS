@@ -538,6 +538,10 @@ auto wright_omega(std::complex<double> z) -> Result<std::complex<double>> {
         const std::complex<double> l1 = std::log(z);
         w = z - l1 + l1 / z;
     } else {
+        // Beyond this the imaginary part does not determine its residue modulo 2 pi.
+        if (std::abs(z.imag()) > 1e15) {
+            return make_error<std::complex<double>>(MathError::not_implemented);
+        }
         const auto k = static_cast<std::int64_t>(std::ceil((z.imag() - kPi) / kTwoPi));
         auto wk = lambert_w(k, std::exp(z));
         if (!wk) {
@@ -691,7 +695,7 @@ auto en(int n, double x) -> Result<double> {
         double d = 1.0 / b;
         double h = d;
         for (int i = 1; i <= 500; ++i) {
-            const double a = -static_cast<double>(i) * static_cast<double>(nm1 + i);
+            const double a = -static_cast<double>(i) * (static_cast<double>(nm1) + static_cast<double>(i));
             b += 2.0;
             d = 1.0 / (a * d + b);
             c = b + a / c;
@@ -1073,6 +1077,11 @@ auto dawson(double x) -> Result<double> {
             if (std::abs(term) <= 1e-16) break;
         }
         return finish_real(x * sum);
+    }
+    if (ax > 50.0) {
+        // The asymptotic series, DLMF 7.12.1; the first omitted term is below 1e-15 of the value.
+        const double y = 0.5 / (ax * ax);
+        return finish_real(0.5 / x * (1.0 + y * (1.0 + 3.0 * y * (1.0 + 5.0 * y * (1.0 + 7.0 * y)))));
     }
     // Rybicki (1989) sampling formula, h = 0.2, N = 18 (15-digit accurate everywhere)
     constexpr double h = 0.2;
@@ -1695,7 +1704,7 @@ auto bessel_jy_pos(double nu, double x) -> Result<BesselJY> {
         return make_error<BesselJY>(MathError::not_implemented);
     }
     const int nl = (x < kXMin) ? static_cast<int>(nu + 0.5)
-                               : std::max(0, static_cast<int>(nu - x + 1.5));
+                               : static_cast<int>(std::max(0.0, nu - x + 1.5));
     const double xmu = nu - static_cast<double>(nl);
     const double xmu2 = xmu * xmu;
     const double xi = 1.0 / x;
@@ -2017,8 +2026,7 @@ auto bessel_j(double nu, double x) -> Result<double> {
         }
         auto r = bessel_j(nu, -x);
         if (!r) return r;
-        const auto n = static_cast<long long>(nu);
-        return (n % 2 != 0) ? -(*r) : *r;
+        return std::fmod(nu, 2.0) != 0.0 ? -(*r) : *r;
     }
     if (nu < 0.0 && nu == std::floor(nu)) {
         const auto r = bessel_j(-nu, x);
@@ -2070,8 +2078,7 @@ auto bessel_i(double nu, double x) -> Result<double> {
         if (nu != std::floor(nu)) return make_error<double>(MathError::domain_error);
         auto r = bessel_i(nu, -x);
         if (!r) return r;
-        const auto n = static_cast<long long>(nu);
-        return (n % 2 != 0) ? -(*r) : *r;
+        return std::fmod(nu, 2.0) != 0.0 ? -(*r) : *r;
     }
     if (nu < 0.0 && nu == std::floor(nu)) {
         return bessel_i(-nu, x);
