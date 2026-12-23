@@ -241,6 +241,7 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.graph_measures` | [graph_measures.md](reference/graph_measures.md) | Measures of networks: distances, centralities, mixing, similarity of vertices, communities and cohesive groups. |
 | `nimblecas.graph_enumeration` | [graph_enumeration.md](reference/graph_enumeration.md) | Lists of the routes, cycles and spanning trees of a graph; numbers of Euler circuits and arborescences. |
 | `nimblecas.hypergraphs` | [hypergraphs.md](reference/hypergraphs.md) | Hypergraphs: duals, traces, transversals, packings, acyclicity, colourings, canonical forms. |
+| `nimblecas.graph_classes` | [graph_classes.md](reference/graph_classes.md) | Recognition of classes of graphs, each with a certificate, and problems that are easy in them. |
 | `nimblecas.search` | [search.md](reference/search.md) | Graph/tree search (BFS, DFS, IDDFS, Dijkstra, A*, IDA*, weighted A*, greedy, beam, bidirectional, tabu) + dynamic programming (edit-distance/LCS/knapsack) in recursive, iterative, and parallel forms. |
 | `nimblecas.backtracking` | [backtracking.md](reference/backtracking.md) | Exhaustive search with pruning and budgets, branch and bound, exact cover, and the classical problems they solve. |
 | `nimblecas.metaheuristics` | [metaheuristics.md](reference/metaheuristics.md) | Randomized and local search: annealing, evolution, swarms, CMA-ES, tours by 2-opt, Or-opt and ants. |

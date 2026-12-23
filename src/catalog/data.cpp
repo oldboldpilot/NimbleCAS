@@ -3636,6 +3636,18 @@ RoutePlanner::expansions	auto expansions() const noexcept -> std::uint64_t	How m
 GridCell	struct GridCell	
 GridRoute	struct GridRoute	
 jump_point_search	auto jump_point_search(std::span<const std::vector<std::uint8_t>> blocked, GridCell from, GridCell to) -> Result<std::optional<GridRoute>>	A shortest route over the cells that are 0, with steps in eight directions, diagonal ones also between blocked corners, by jump point search (Harabor and Grastien). nullopt if there is none. domain_error for rows of different length or an end that is blocked or outside; not_implemented above 2^24 cells.)text",
+R"text(graph_classes	docs/reference/graph_classes.md	Recognition of classes of graphs, each with a certificate, and problems that are easy in them.
+transitive_orientation	auto transitive_orientation(const Graph& g) -> Result<std::optional<Graph>>	A direction for each edge such that u -> v and v -> w only happen with u -> w (Gallai; the method of Golumbic): the graph shows which elements of a partial order are comparable. One edge for each pair that is joined, ascending. nullopt if there is none.
+PermutationModel	struct PermutationModel	Vertex v has the place[v]; named_graphs::permutation_graph(order) is the graph with these places as names: two vertices are joined if their places and the entries there are in opposite orders.
+permutation_model	auto permutation_model(const Graph& g) -> Result<std::optional<PermutationModel>>	nullopt if there is none, that is unless the graph and its complement both have a transitive orientation (Pnueli, Lempel and Even).
+interval_model	auto interval_model(const Graph& g) -> Result<std::optional<std::vector<std::pair<std::int64_t, std::int64_t>>>>	A closed interval for each vertex such that two of them meet exactly if the vertices are joined; the ends are places in a row of the maximal cliques. nullopt if there is none, that is unless the graph is chordal and its complement has a transitive orientation (Gilmore and Hoffman).
+SplitModel	struct SplitModel	A clique and a set of vertices without edges between them that together have every vertex. The clique is a greatest one. Both ascend.
+split_model	auto split_model(const Graph& g) -> Result<std::optional<SplitModel>>	nullopt if there is none (Hammer and Simeone).
+ThresholdModel	struct ThresholdModel	The vertices one after the other, each joined to all before it or to none: named_graphs::threshold_graph(joined) with vertex order[i] in place i. The first one counts as not joined.
+threshold_model	auto threshold_model(const Graph& g) -> Result<std::optional<ThresholdModel>>	nullopt if there is none (Chvatal and Hammer).
+odd_hole	auto odd_hole(const Graph& g, std::uint64_t node_budget = kDefaultNodeBudget) -> Result<std::optional<std::vector<Vertex>>>	Five or more vertices, an odd number, that are a cycle with no other edges between them, in its order; nullopt if there are none. not_converged when more than `node_budget` paths have been looked at.
+Perfection	struct Perfection	Whether in every induced subgraph as many colours are enough as the greatest clique has vertices: exactly if neither the graph nor its complement has an odd hole (Chudnovsky, Robertson, Seymour and Thomas).
+perfection	auto perfection(const Graph& g, std::uint64_t node_budget = kDefaultNodeBudget) -> Result<Perfection>	)text",
 R"text(graph_connectivity	docs/reference/graph_connectivity.md	Disjoint routes, separators, blocks, edge-connected components, ears and strong orientations of graphs.
 GraphPath	struct GraphPath	
 DisjointRoutes	struct DisjointRoutes	
