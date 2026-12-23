@@ -144,8 +144,9 @@ struct Date {
     -> Result<BigRational>;
 
 // FVSCHEDULE: compound a principal through a series of period rates. Exact over Q.
+// not_implemented for more than 100000 rates, or when the exact value would pass 100000 bits.
 [[nodiscard]] auto fvschedule(const BigRational& principal, std::span<const BigRational> rates)
-    -> BigRational;
+    -> Result<BigRational>;
 
 // ===========================================================================
 // TIER B — numerical (nth roots, logs, transcendental roots). Return Result<double>.
@@ -804,9 +805,18 @@ auto npv(const BigRational& rate, std::span<const BigRational> cashflows) -> Res
 }
 
 auto fvschedule(const BigRational& principal, std::span<const BigRational> rates)
-    -> BigRational {
+    -> Result<BigRational> {
+    if (rates.size() > static_cast<std::size_t>(kMaxPeriods)) {
+        return make_error<BigRational>(MathError::not_implemented);
+    }
     BigRational acc = principal;
-    for (const auto& r : rates) { acc = acc.multiply(q_one().add(r)); }
+    for (const auto& r : rates) {
+        const BigRational factor = q_one().add(r);
+        if (growth_bits(acc) + growth_bits(factor) > kMaxExactBits) {
+            return make_error<BigRational>(MathError::not_implemented);
+        }
+        acc = acc.multiply(factor);
+    }
     return acc;
 }
 

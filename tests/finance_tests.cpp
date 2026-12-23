@@ -95,6 +95,12 @@ auto main() -> int {
                   const std::array<BigRational, 2> rates{q("1/10"), q("1/5")};
                   // 100 * 1.1 * 1.2 == 132.
                   t.expect(fvschedule(qi(100), rates) == qi(132), "FVSCHEDULE == 132");
+                  const std::vector<BigRational> many(200, q("1000000000000/7"));
+                  const std::vector<BigRational> endless(100001, qi(0));
+                  const auto big = fvschedule(qi(1), std::vector<BigRational>(4000, q("1000000000000/7")));
+                  t.expect(fvschedule(qi(1), many).has_value(), "a long exact value is built");
+                  t.expect(big == std::unexpected(nimblecas::MathError::not_implemented), "past the bit limit");
+                  t.expect(!fvschedule(qi(1), endless), "past the rate count");
               })
         .test("depreciation exact",
               [](TestContext& t) {

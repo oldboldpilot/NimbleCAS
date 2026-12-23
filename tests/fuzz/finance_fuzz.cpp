@@ -513,7 +513,7 @@ auto main() -> int {
                   tenths, flows)
         .function("fvschedule",
                   [](std::int64_t p, const std::vector<std::int64_t>& v) {
-                      return fvschedule(q(p), exacts(v)).to_string();
+                      return text(fvschedule(q(p), exacts(v)));
                   },
                   rationals, flows)
         .function("nper",
