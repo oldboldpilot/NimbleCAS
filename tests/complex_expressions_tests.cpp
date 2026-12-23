@@ -72,7 +72,12 @@ auto values(TestContext& t) -> void {
         {"atanh", {1.0, 1e-170}, {196.06630649477387, 0.7853981633974483}},
         {"atanh", {-3.0, 1e160}, {0.0, 1.5707963267948966}},
         {"atan", {1e9, 0.0}, {1.5707963257948967, 0.0}},
-        {"atan", {1e-9, -1e200}, {1.5707963267948966, 0.0}}};
+        {"atan", {1e-9, -1e200}, {1.5707963267948966, 0.0}},
+        {"tan", {1.5707963268948966, 3.3333333333333335e-11}, {-9000003812.999168, 3000002859.7503233}},
+        {"cot", {1.5707963268948966, 3.3333333333333335e-11}, {-9.999994704169715e-11, -3.3333333333333335e-11}},
+        {"tanh", {1e-8, 1.57079633012823}, {90000000.04036883, -29999999.946174897}},
+        {"coth", {-1e-13, -1.5707963267949299}, {-1e-13, -3.324545839879733e-14}},
+        {"tanh", {-350.0, 1.0}, {-1.0, 0.0}}};
     for (const auto& [name, at, want] : sizes) {
         t.expect(std::abs(value(name + "(z)", at) - want) <= 1e-15 * std::abs(want), std::format("{} at {} {}", name, at.real(), at.imag()));
     }
@@ -105,6 +110,9 @@ auto constants(TestContext& t) -> void {
              "atanh 2, from above");
     t.expect(form("sqrt(a)") == std::unexpected(MathError::not_implemented), "the sign of a is not known");
     t.expect(form("1/(i^2 + 1)") == std::unexpected(MathError::division_by_zero), "1/0");
+    for (const std::string_view pole : {"csch(0)", "coth(i - i)", "cot(pi)", "csc(2*pi)", "tan(pi/2)", "sec(3*pi/2)", "gamma(-1)"}) {
+        t.expect(form(pole) == std::unexpected(MathError::division_by_zero), std::string(pole));
+    }
     t.expect(form("(i^2 + 1)^0") == std::unexpected(MathError::undefined_value), "0^0");
     t.expect(prove_complex_zero(read("(1 + i)^4 + 4")) == Proof::yes, "(1 + i)^4 = -4");
     t.expect(prove_complex_zero(read("(a + i)^2 - a^2 - 2*i*a + 1")) == Proof::yes, "with a parameter");

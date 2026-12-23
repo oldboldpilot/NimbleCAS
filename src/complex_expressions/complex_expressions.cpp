@@ -78,6 +78,16 @@ auto atanh_of(Value a) -> Value {
     const double re = h < 1e-100 ? 0.5 * std::log(2.0 / h) : 0.25 * std::log1p(4.0 * x / h / h);
     return {std::copysign(re, a.real()), 0.5 * std::atan2(y, 0.5 * ((1.0 - x) * (1.0 + x) - y * y))};
 }
+// The hyperbolic tangent, also near its poles, where cosh(2x) + cos(2y) has lost its digits.
+auto tanh_of(Value a) -> Value {
+    if (std::abs(a.real()) > 300.0) {
+        return {std::copysign(1.0, a.real()), 0.0};
+    }
+    const double t = std::tan(a.imag());
+    const double s = std::sinh(a.real());
+    const double d = 1.0 + (1.0 + t * t) * s * s;
+    return {(1.0 + t * t) * std::cosh(a.real()) * s / d, t / d};
+}
 // f(i a) / i. The cuts on the imaginary axis are those of f, and approached from the right.
 auto turned(const std::invocable<Value> auto& f, Value a) -> Value {
     const Value w = f(on_principal_side({-a.imag(), a.real()}));
@@ -89,14 +99,14 @@ auto functions() -> const std::map<std::string, Function, std::less<>>& {
     static const std::map<std::string, Function, std::less<>> table{
         {"sin", [](Value a) { return std::sin(a); }},
         {"cos", [](Value a) { return std::cos(a); }},
-        {"tan", [](Value a) { return std::tan(a); }},
-        {"cot", [](Value a) { return 1.0 / std::tan(a); }},
+        {"tan", [](Value a) { return turned(tanh_of, a); }},
+        {"cot", [](Value a) { return 1.0 / turned(tanh_of, a); }},
         {"sec", [](Value a) { return 1.0 / std::cos(a); }},
         {"csc", [](Value a) { return 1.0 / std::sin(a); }},
         {"sinh", [](Value a) { return std::sinh(a); }},
         {"cosh", [](Value a) { return std::cosh(a); }},
-        {"tanh", [](Value a) { return std::tanh(a); }},
-        {"coth", [](Value a) { return 1.0 / std::tanh(a); }},
+        {"tanh", tanh_of},
+        {"coth", [](Value a) { return 1.0 / tanh_of(a); }},
         {"sech", [](Value a) { return 1.0 / std::cosh(a); }},
         {"csch", [](Value a) { return 1.0 / std::sinh(a); }},
         {"asin", asin_of},
@@ -621,13 +631,24 @@ auto arcsine(const Parts& a) -> Result<Parts> {
         .and_then(times_minus_i);
 }
 
+// Whether a real function has a pole at a, as far as the exact values show it.
+auto pole_at(const std::string& name, const Expr& a) -> bool {
+    static const std::map<std::string, std::string, std::less<>> divided_by{
+        {"tan", "cos"}, {"sec", "cos"}, {"cot", "sin"}, {"csc", "sin"}, {"coth", "sinh"}, {"csch", "sinh"}};
+    if (name == "gamma" || name == "digamma") {
+        return whole_number(a).value_or(1) <= 0;
+    }
+    const auto below = divided_by.find(name);
+    return below != divided_by.end() && real_function(below->second, a) == num(0);
+}
+
 auto function_parts(const std::string& name, const Parts& a) -> Result<Parts> {
     static const std::set<std::string, std::less<>> real_on_reals{
         "sin", "cos", "tan", "cot", "sec", "csc", "sinh", "cosh", "tanh", "coth", "sech", "csch",
         "atan", "asinh", "gamma", "erf", "erfc", "digamma"};
     const bool real = a.im == num(0);
     if (real && real_on_reals.contains(name)) {
-        return parts(real_function(name, a.re), num(0));
+        return pole_at(name, a.re) ? make_error<Parts>(MathError::division_by_zero) : parts(real_function(name, a.re), num(0));
     }
     if (name == "conj") {
         return parts(a.re, -a.im);
