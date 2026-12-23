@@ -39,7 +39,6 @@ inteq
 interpolation
 ipm
 jit
-kalman
 krylov
 laplace
 latex
