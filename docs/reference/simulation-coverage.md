@@ -78,7 +78,7 @@ one half at equality; that is recorded as approx.
 | PID | written: `Pid` or `design_pid`, then `pid_transfer`, then `linear_block` |
 | PID with anti-windup | missing |
 | Lead-lag | written: `lead_lag`, then `linear_block` |
-| Transport delay | approx: `pade(delay, order)`, `to_state_space`, `linear_block`. `linear_block` refuses a delay, so the exact delay is missing |
+| Transport delay | `transport_delay` (exact; not linearized, no generated code). `pade` with `linear_block` where a linear model is needed |
 | Variable transport delay | missing |
 
 ### Discrete
@@ -486,7 +486,7 @@ one half at equality; that is recorded as approx.
 
 ## Most useful missing
 
-1. Exact transport delay and variable delay. `linear_block` refuses a delay; `pade` only approximates it.
+1. Variable transport delay.
 2. Discrete-time blocks with several inputs or outputs, and first-order hold. `discrete_block` takes one input and one output.
 3. Vector signals: mux, demux, bus, selector. Every signal is one scalar.
 4. Random and noise sources (random number, white noise). `nimblecas.rng` exists but no source uses it.

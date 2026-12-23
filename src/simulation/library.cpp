@@ -489,6 +489,13 @@ auto unit_delay(std::string name, double period, double y0) -> Component {
     return c;
 }
 
+auto transport_delay(std::string name, double tau, double history) -> Component {
+    auto c = with_input(block(std::move(name)), "u");
+    c.equations = {minus(s("y"), s("late"))};
+    c.delays = {{.variable = "late", .input = s("u"), .tau = tau, .history = history}};
+    return c;
+}
+
 auto linear_block(std::string name, const lti::StateSpace& system) -> Result<Component> {
     const auto none = [](const std::vector<double>& d) {
         return std::ranges::all_of(d, [](double v) { return v == 0.0; });
