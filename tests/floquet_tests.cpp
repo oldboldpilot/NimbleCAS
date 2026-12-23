@@ -300,6 +300,32 @@ auto periodic_orbits(TestContext& t) -> void {
     t.expect(!rest, "an equilibrium is not an orbit");
 }
 
+// Multipliers from 1.7e5 down to 2.4e-3. The reference is a 22-digit integration with Richardson
+// extrapolation and the principal logarithm of M.
+auto spread_complex_form(TestContext& t) -> void {
+    const PeriodicCoefficient a = [](double s, std::span<double> out) -> Result<void> {
+        const double w = std::sin(2.0 * pi * s / 3.0);
+        const std::array values{2.0, 0.0, -2.0, 0.0, 2.0 + w, 2.0, -2.0, 2.0, w};
+        std::ranges::copy(values, out.begin());
+        return {};
+    };
+    const auto m = monodromy(a, 3, 3.0);
+    const auto f = m ? complex_floquet_factorisation(*m) : make_error<ComplexFloquetFactorisation>(m.error());
+    const auto p = f.and_then([](const auto& form) { return form.periodic_factor(2.7); });
+    t.expect(p.has_value(), "P(2.7)");
+    if (!p) {
+        return;
+    }
+    constexpr std::array expected{1.0346366024379,   -0.049372746802808, -0.059404961108069,
+                                  0.014738923708344, 1.0735478744209,    -0.028870498057819,
+                                  0.059762775719498, 0.029908858153279,  1.0754334227405};
+    double off = 0.0;
+    for (const auto& [got, want] : std::views::zip(*p, expected)) {
+        off = std::max(off, std::abs(got - want));
+    }
+    t.expect(off < 1e-6, std::format("P(2.7) off by {}", off));
+}
+
 auto fundamental_and_complex_form(TestContext& t) -> void {
     // A = [[0, 1], [0, 0]] t-independent: Phi(t, t0) = [[1, t - t0], [0, 1]].
     const auto shear = constant_system({0, 1, 0, 0});
@@ -397,6 +423,7 @@ auto main() -> int {
         .test("characteristic values", characteristic_values)
         .test("periodic orbits", periodic_orbits)
         .test("fundamental matrix and complex form", fundamental_and_complex_form)
+        .test("complex form with multipliers far apart", spread_complex_form)
         .test("Hamiltonian spectrum", hamiltonian)
         .test("variational equation", variational)
         .test("errors", errors)
