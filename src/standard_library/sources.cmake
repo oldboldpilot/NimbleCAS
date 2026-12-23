@@ -99,6 +99,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_gauge_scales.cpp
   src/standard_library/bind_graph.cpp
   src/standard_library/bind_graph_algorithms.cpp
+  src/standard_library/bind_graph_operations.cpp
   src/standard_library/bind_graph_realization.cpp
   src/standard_library/bind_heat_conduction.cpp
   src/standard_library/bind_heat_convection.cpp
@@ -360,6 +361,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_gauge_scales
   nimblecas_graph
   nimblecas_graph_algorithms
+  nimblecas_graph_operations
   nimblecas_graph_realization
   nimblecas_heat_conduction
   nimblecas_heat_convection

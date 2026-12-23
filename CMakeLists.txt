@@ -5362,6 +5362,31 @@ target_link_libraries(planar_graphs_tests
   PRIVATE nimblecas_planar_graphs nimblecas_graph_algorithms nimblecas_graph nimblecas_core nimblecas_testing std_module)
 add_test(NAME planar_graphs_tests COMMAND planar_graphs_tests)
 nimblecas_add_fuzz(planar_graphs nimblecas_fuzz_graphs nimblecas_graph_algorithms nimblecas_graph)
+# ---- nimblecas.graph_operations : graphs made from graphs ----
+add_library(nimblecas_graph_operations ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph_operations PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph_operations/graph_operations.cppm)
+target_sources(nimblecas_graph_operations PRIVATE src/graph_operations/graph_operations.cpp)
+target_link_libraries(nimblecas_graph_operations
+  PUBLIC nimblecas_graph nimblecas_core std_module
+  PRIVATE nimblecas_graph_algorithms)
+add_executable(graph_operations_tests tests/graph_operations_tests.cpp)
+target_link_libraries(graph_operations_tests
+  PRIVATE nimblecas_graph_operations nimblecas_graph_algorithms nimblecas_graph nimblecas_core nimblecas_testing std_module)
+add_test(NAME graph_operations_tests COMMAND graph_operations_tests)
+nimblecas_add_fuzz(graph_operations nimblecas_fuzz_graphs nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint)
+# ---- nimblecas.graph_symmetry : canonical forms, isomorphisms, automorphism groups ----
+add_library(nimblecas_graph_symmetry ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph_symmetry PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph_symmetry/graph_symmetry.cppm)
+target_sources(nimblecas_graph_symmetry PRIVATE src/graph_symmetry/graph_symmetry.cpp)
+target_link_libraries(nimblecas_graph_symmetry
+  PUBLIC nimblecas_permutation_group nimblecas_graph nimblecas_bigint nimblecas_core std_module)
+add_executable(graph_symmetry_tests tests/graph_symmetry_tests.cpp)
+target_link_libraries(graph_symmetry_tests
+  PRIVATE nimblecas_graph_symmetry nimblecas_permutation_group nimblecas_graph_operations nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME graph_symmetry_tests COMMAND graph_symmetry_tests)
+nimblecas_add_fuzz(graph_symmetry nimblecas_fuzz_graphs nimblecas_permutation_group nimblecas_graph_operations nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC

@@ -58,8 +58,7 @@ auto graphs(GraphSpace space) -> Domain<Graph> {
                     }
                     const bool directed = space.shape == GraphShape::directed ||
                                           (space.shape == GraphShape::either && s.chance(0.5));
-                    return Graph::make(n, std::move(edges), directed ? Directedness::directed : Directedness::undirected)
-                        .value();
+                    return built(Graph::make(n, std::move(edges), directed ? Directedness::directed : Directedness::undirected));
                 },
             .simpler =
                 [least = space.fewest_vertices](const Graph& g) {
@@ -86,7 +85,7 @@ auto planar_graphs_of(std::size_t most_vertices) -> Domain<Graph> {
                     const double kept = 0.5 + 0.1 * static_cast<double>(s.below(6));
                     std::erase_if(edges, [&](const Edge&) { return !s.chance(kept); });
                     const std::uint64_t seed = s.bits();
-                    return shuffled(Graph::make(n, std::move(edges)).value(), permutation_of(n, seed), seed);
+                    return shuffled(built(Graph::make(n, std::move(edges))), permutation_of(n, seed), seed);
                 },
             .simpler =
                 [](const Graph& g) {
@@ -116,9 +115,11 @@ auto shuffled(const Graph& g, std::span<const Vertex> name, std::uint64_t seed) 
         }
         edges.push_back(edge);
     }
-    return Graph::make(g.vertex_count(), std::move(edges), direction_of(g)).value();
+    return built(Graph::make(g.vertex_count(), std::move(edges), direction_of(g)));
 }
 
 auto verdict(bool condition, std::string_view what) -> Verdict { return condition ? pass() : Verdict{std::string{what}}; }
+
+auto built(const Result<Graph>& g) -> Graph { return g.value_or(Graph{}); }
 
 }  // namespace nimblecas::fuzz

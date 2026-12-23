@@ -106,6 +106,7 @@ auto bind_gamma_matrices(Library& library) -> void;
 auto bind_gauge_scales(Library& library) -> void;
 auto bind_graph(Library& library) -> void;
 auto bind_graph_algorithms(Library& library) -> void;
+auto bind_graph_operations(Library& library) -> void;
 auto bind_graph_realization(Library& library) -> void;
 auto bind_heat_conduction(Library& library) -> void;
 auto bind_heat_convection(Library& library) -> void;
@@ -361,6 +362,7 @@ auto bind_all(Library& library) -> void {
     bind_gauge_scales(library);
     bind_graph(library);
     bind_graph_algorithms(library);
+    bind_graph_operations(library);
     bind_graph_realization(library);
     bind_heat_conduction(library);
     bind_heat_convection(library);
