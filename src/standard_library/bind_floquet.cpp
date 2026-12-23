@@ -28,6 +28,21 @@ struct Conversion<nimblecas::FloquetVerdict> {
     static inline auto to(const nimblecas::FloquetVerdict& x) -> Value { return Value{Record{Field{"stability", Conversion<std::remove_cvref_t<decltype(x.stability)>>::to(x.stability)}, Field{"spectral_radius", Conversion<std::remove_cvref_t<decltype(x.spectral_radius)>>::to(x.spectral_radius)}, Field{"inside", Conversion<std::remove_cvref_t<decltype(x.inside)>>::to(x.inside)}, Field{"outside", Conversion<std::remove_cvref_t<decltype(x.outside)>>::to(x.outside)}, Field{"circle_separated", Conversion<std::remove_cvref_t<decltype(x.circle_separated)>>::to(x.circle_separated)}}}; }
 };
 template <>
+struct Conversion<nimblecas::HamiltonianMultiplier> {
+    static inline auto to(const nimblecas::HamiltonianMultiplier& x) -> Value { return Value{Record{Field{"value", Conversion<std::remove_cvref_t<decltype(x.value)>>::to(x.value)}, Field{"krein_signature", Conversion<std::remove_cvref_t<decltype(x.krein_signature)>>::to(x.krein_signature)}, Field{"on_circle", Conversion<std::remove_cvref_t<decltype(x.on_circle)>>::to(x.on_circle)}}}; }
+};
+template <>
+struct Conversion<nimblecas::HamiltonianStability> {
+    static constexpr std::string_view name = "one of strongly_stable, unstable, undecided, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::HamiltonianStability>>({{"strongly_stable", nimblecas::HamiltonianStability::strongly_stable}, {"unstable", nimblecas::HamiltonianStability::unstable}, {"undecided", nimblecas::HamiltonianStability::undecided}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::HamiltonianStability> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::HamiltonianStability x) -> Value { return enumerator_to(x, table); }
+};
+template <>
+struct Conversion<nimblecas::HamiltonianSpectrum> {
+    static inline auto to(const nimblecas::HamiltonianSpectrum& x) -> Value { return Value{Record{Field{"multipliers", Conversion<std::remove_cvref_t<decltype(x.multipliers)>>::to(x.multipliers)}, Field{"reciprocal_defect", Conversion<std::remove_cvref_t<decltype(x.reciprocal_defect)>>::to(x.reciprocal_defect)}, Field{"stability", Conversion<std::remove_cvref_t<decltype(x.stability)>>::to(x.stability)}}}; }
+};
+template <>
 struct Conversion<nimblecas::HillDeterminant> {
     static inline auto to(const nimblecas::HillDeterminant& x) -> Value { return Value{Record{Field{"discriminant", Conversion<std::remove_cvref_t<decltype(x.discriminant)>>::to(x.discriminant)}, Field{"error_estimate", Conversion<std::remove_cvref_t<decltype(x.error_estimate)>>::to(x.error_estimate)}}}; }
 };
@@ -68,6 +83,7 @@ static auto bind_floquet_0(nimblecas::Library& library) -> void {
     library.add("floquet", "floquet_multipliers", [](const std::span<const double>& a0, const std::size_t& a1) { return floquet_multipliers(a0, a1); });
     library.add("floquet", "floquet_exponents", [](const std::span<const std::complex<double>>& a0, const double& a1) { return floquet_exponents(a0, a1); });
     library.add("floquet", "floquet_stability", [](const std::span<const double>& a0, const std::size_t& a1, const double& a2) { return floquet_stability(a0, a1, a2); });
+    library.add("floquet", "hamiltonian_spectrum", [](const std::span<const double>& a0, const std::size_t& a1, const double& a2) { return hamiltonian_spectrum(a0, a1, a2); });
     library.add("floquet", "hill_determinant", [](const double& a0, const std::span<const double>& a1, const std::size_t& a2) { return hill_determinant(a0, a1, a2); });
     library.add("floquet", "hill_determinant", [](const double& a0, const std::span<const double>& a1) { return hill_determinant(a0, a1); });
     library.add("floquet", "hill_characteristic_values", [](const std::span<const double>& a0, const std::size_t& a1) { return hill_characteristic_values(a0, a1); });

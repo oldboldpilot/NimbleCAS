@@ -3329,6 +3329,22 @@ foreach(module statbase regression nonparametric multivariate timeseries surviva
   nimblecas_add_fuzz(${module} nimblecas_statbase)
 endforeach()
 
+# ---- nimblecas.planar_systems : planar autonomous systems ----
+add_library(nimblecas_planar_systems ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_planar_systems PUBLIC
+  FILE_SET CXX_MODULES FILES src/planar_systems/planar_systems.cppm)
+target_sources(nimblecas_planar_systems PRIVATE src/planar_systems/planar_systems.cpp)
+target_link_libraries(nimblecas_planar_systems
+  PUBLIC nimblecas_core nimblecas_bigrational nimblecas_bigratpoly nimblecas_mvpoly nimblecas_roots
+         nimblecas_odesolve nimblecas_floquet std_module
+  PRIVATE nimblecas_bigint)
+add_executable(planar_systems_tests tests/planar_systems_tests.cpp)
+target_link_libraries(planar_systems_tests
+  PRIVATE nimblecas_planar_systems nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME planar_systems_tests COMMAND planar_systems_tests)
+nimblecas_add_fuzz(planar_systems nimblecas_bigrational nimblecas_bigint nimblecas_bigratpoly
+                   nimblecas_mvpoly nimblecas_roots nimblecas_odesolve nimblecas_floquet)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC

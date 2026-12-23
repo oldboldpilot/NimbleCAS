@@ -105,6 +105,7 @@ auto bind_pde(Library& library) -> void;
 auto bind_pdeham(Library& library) -> void;
 auto bind_pdenum(Library& library) -> void;
 auto bind_pfd(Library& library) -> void;
+auto bind_planar_systems(Library& library) -> void;
 auto bind_polyexpr(Library& library) -> void;
 auto bind_portfolio(Library& library) -> void;
 auto bind_pricing(Library& library) -> void;
@@ -260,6 +261,7 @@ auto bind_all(Library& library) -> void {
     bind_pdeham(library);
     bind_pdenum(library);
     bind_pfd(library);
+    bind_planar_systems(library);
     bind_polyexpr(library);
     bind_portfolio(library);
     bind_pricing(library);

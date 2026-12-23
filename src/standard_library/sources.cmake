@@ -98,6 +98,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_pdeham.cpp
   src/standard_library/bind_pdenum.cpp
   src/standard_library/bind_pfd.cpp
+  src/standard_library/bind_planar_systems.cpp
   src/standard_library/bind_polyexpr.cpp
   src/standard_library/bind_portfolio.cpp
   src/standard_library/bind_pricing.cpp
@@ -259,6 +260,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_pdeham
   nimblecas_pdenum
   nimblecas_pfd
+  nimblecas_planar_systems
   nimblecas_polyexpr
   nimblecas_polynomial
   nimblecas_portfolio
