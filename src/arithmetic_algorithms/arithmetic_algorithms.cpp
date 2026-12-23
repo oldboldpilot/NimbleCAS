@@ -303,6 +303,36 @@ auto windowed_chain(std::uint64_t n, unsigned bits) -> Result<AdditionChain> {
     return chain | std::ranges::to<AdditionChain>();
 }
 
+auto power_tree_chain(std::uint64_t n) -> Result<AdditionChain> {
+    if (n == 0 || n > std::uint64_t{1} << 22) {
+        return make_error<AdditionChain>(n == 0 ? MathError::domain_error : MathError::overflow);
+    }
+    // Numbers above n have only greater ones below them and are left out.
+    std::vector<std::uint64_t> above(n + 1);
+    above[1] = 1;
+    const auto path = [&](std::uint64_t at) {
+        AdditionChain chain{at};
+        for (; at != 1; chain.push_back(at)) {
+            at = above[at];
+        }
+        std::ranges::reverse(chain);
+        return chain;
+    };
+    for (AdditionChain level{1}; above[n] == 0;) {
+        AdditionChain next;
+        for (const std::uint64_t node : level) {
+            for (const std::uint64_t step : path(node)) {
+                if (const std::uint64_t sum = node + step; sum <= n && above[sum] == 0) {
+                    above[sum] = node;
+                    next.push_back(sum);
+                }
+            }
+        }
+        level = std::move(next);
+    }
+    return path(n);
+}
+
 namespace {
 
 class ChainSearch {

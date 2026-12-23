@@ -3423,7 +3423,7 @@ nimblecas_add_fuzz(random_tests nimblecas_bigint)
 add_library(nimblecas_arithmetic_algorithms ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_arithmetic_algorithms PUBLIC
   FILE_SET CXX_MODULES FILES src/arithmetic_algorithms/arithmetic_algorithms.cppm)
-target_sources(nimblecas_arithmetic_algorithms PRIVATE src/arithmetic_algorithms/arithmetic_algorithms.cpp src/arithmetic_algorithms/long_arithmetic.cpp)
+target_sources(nimblecas_arithmetic_algorithms PRIVATE src/arithmetic_algorithms/arithmetic_algorithms.cpp src/arithmetic_algorithms/common_divisor.cpp src/arithmetic_algorithms/long_arithmetic.cpp)
 target_link_libraries(nimblecas_arithmetic_algorithms
   PUBLIC nimblecas_bigint nimblecas_core std_module)
 add_executable(arithmetic_algorithms_tests tests/arithmetic_algorithms_tests.cpp)
