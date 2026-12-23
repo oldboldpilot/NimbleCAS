@@ -1003,6 +1003,15 @@ target_link_libraries(nimblecas_sparse_stiff
   PUBLIC nimblecas_odesolve nimblecas_sparse_newton nimblecas_stationary nimblecas_core std_module
   PRIVATE nimblecas_sparse_solvers)
 
+# ---- nimblecas.conic_programming : linear, second-order cone and semidefinite programs ----
+add_library(nimblecas_conic_programming ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_conic_programming PUBLIC
+  FILE_SET CXX_MODULES FILES src/conic_programming/conic_programming.cppm)
+target_sources(nimblecas_conic_programming PRIVATE src/conic_programming/conic_programming.cpp)
+target_link_libraries(nimblecas_conic_programming
+  PUBLIC nimblecas_statbase nimblecas_core std_module
+  PRIVATE nimblecas_svd)
+
 # ---- nimblecas.odesolve : numerical initial and boundary value problems ----
 add_library(nimblecas_odesolve ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_odesolve PUBLIC
@@ -3179,6 +3188,11 @@ target_link_libraries(quadrature_tests
   PRIVATE nimblecas_quadrature nimblecas_core nimblecas_testing std_module)
 add_test(NAME quadrature_tests COMMAND quadrature_tests)
 
+add_executable(conic_programming_tests tests/conic_programming_tests.cpp)
+target_link_libraries(conic_programming_tests
+  PRIVATE nimblecas_conic_programming nimblecas_statbase nimblecas_core nimblecas_testing std_module)
+add_test(NAME conic_programming_tests COMMAND conic_programming_tests)
+
 add_executable(sparse_stiff_tests tests/sparse_stiff_tests.cpp)
 target_link_libraries(sparse_stiff_tests
   PRIVATE nimblecas_sparse_stiff nimblecas_odesolve nimblecas_sparse_newton nimblecas_stationary nimblecas_core nimblecas_testing std_module)
@@ -3627,6 +3641,7 @@ nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(eigensolve)
 nimblecas_add_fuzz(collocation nimblecas_eigensolve nimblecas_quadrature)
 nimblecas_add_fuzz(quadrature)
+nimblecas_add_fuzz(conic_programming nimblecas_statbase nimblecas_lp nimblecas_ratpoly)
 nimblecas_add_fuzz(sparse_stiff nimblecas_odesolve nimblecas_sparse_newton nimblecas_stationary)
 nimblecas_add_fuzz(sparse_newton nimblecas_stationary)
 nimblecas_add_fuzz(parametric_bvp nimblecas_odesolve)
