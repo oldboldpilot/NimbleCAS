@@ -41,7 +41,7 @@ private:
 };
 
 template <typename From, typename To>
-auto copy(From from, To to, hipMemcpyKind kind) -> hipError_t {
+auto copy_bytes(From from, To to, hipMemcpyKind kind) -> hipError_t {
     return hipMemcpy(to.data(), from.data(), from.size_bytes(), kind);
 }
 
@@ -80,7 +80,7 @@ auto evaluate(Function function, HostView<const double> x, HostView<double> valu
             return static_cast<int>(error);
         }
     }
-    hipError_t error = copy(x, dev_x.view(), hipMemcpyHostToDevice);
+    hipError_t error = copy_bytes(x, dev_x.view(), hipMemcpyHostToDevice);
     if (error == hipSuccess) {
         const auto blocks = static_cast<unsigned int>((x.size() + kBlockSize - 1) / kBlockSize);
         hipLaunchKernelGGL(special_hip_kernel<Function>, dim3(blocks), dim3(kBlockSize), 0, 0,
@@ -89,10 +89,10 @@ auto evaluate(Function function, HostView<const double> x, HostView<double> valu
         error = finish_kernel();
     }
     if (error == hipSuccess) {
-        error = copy(dev_values.view(), values, hipMemcpyDeviceToHost);
+        error = copy_bytes(dev_values.view(), values, hipMemcpyDeviceToHost);
     }
     if (error == hipSuccess) {
-        error = copy(dev_status.view(), status, hipMemcpyDeviceToHost);
+        error = copy_bytes(dev_status.view(), status, hipMemcpyDeviceToHost);
     }
     return static_cast<int>(error);
 }
@@ -135,7 +135,7 @@ auto sde_terminal_batch(const SdeProblem& problem, HostView<double> terminals) -
                        dev_terminals.view());
     hipError_t error = finish_kernel();
     if (error == hipSuccess) {
-        error = copy(dev_terminals.view(), terminals, hipMemcpyDeviceToHost);
+        error = copy_bytes(dev_terminals.view(), terminals, hipMemcpyDeviceToHost);
     }
     return static_cast<int>(error);
 }
