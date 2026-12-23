@@ -321,6 +321,9 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.heat_convection` | [heat_convection.md](reference/heat_convection.md) | Nusselt correlations with their ranges, tube friction, heat exchangers. |
 | `nimblecas.heat_radiation` | [heat_radiation.md](reference/heat_radiation.md) | Blackbodies, view factors, exchange between diffuse gray surfaces. |
 | `nimblecas.physical_units` | [physical_units.md](reference/physical_units.md) | Exact conversion of units, dimensions of expressions, the theorem of Buckingham. |
+| `nimblecas.units` | [units.md](reference/units.md) | 401 units with exact sizes, prefixes, units of the user, reading and printing, mixed units, Buckingham's theorem. |
+| `nimblecas.quantities` | [quantities.md](reference/quantities.md) | Exact numbers with units: arithmetic, functions of quantities, systems of units, simplification, dimensionless groups. |
+| `nimblecas.level_units` | [level_units.md](reference/level_units.md) | Decibels with their references, neper, pH, magnitudes, musical intervals, sums of sources. |
 | `nimblecas.homology` | [homology.md](reference/homology.md) | Exact Smith normal form; chain, simplicial and cubical complexes; homology and cohomology over Z, Q and Z/p; cup product. |
 | `nimblecas.persistence` | [persistence.md](reference/persistence.md) | Filtrations, persistent homology and barcodes, diagram distances, discrete Morse theory, simplicial maps and degrees. |
 | `nimblecas.knots` | [knots.md](reference/knots.md) | Planar diagrams and braids; Jones, Alexander and HOMFLY-PT polynomials, signature, Seifert matrix, knot group. |
