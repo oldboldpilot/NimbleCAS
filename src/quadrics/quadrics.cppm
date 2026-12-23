@@ -75,8 +75,8 @@ struct QuadricAxis {
     RootSum squared_semi_axis;  // below 0 on an axis that does not meet a hyperboloid
 };
 // Three at right angles to each other, the greatest square first. domain_error for a quadric that is not
-// an ellipsoid, sphere or hyperboloid. The squares are roots of a cubic: not_implemented if none of them
-// is rational, or a coefficient of the quadratic part is not.
+// an ellipsoid, sphere or hyperboloid. They come from the eigenvalues of the quadratic part,
+// roots of a cubic: not_implemented if none is rational, or a coefficient of the quadratic part is not.
 [[nodiscard]] auto quadric_axes(const SpaceQuadric& q) -> Result<std::array<QuadricAxis, 3>>;
 // Divided by pi; domain_error for a quadric that is not an ellipsoid or sphere.
 [[nodiscard]] auto ellipsoid_volume_over_pi(const SpaceQuadric& q) -> Result<RootSum>;
@@ -85,16 +85,17 @@ struct QuadricAxis {
 
 // ---- Points, lines and planes ------------------------------------------------------------------
 
-// Up to two points, in the direction of the line. domain_error for a line that is part of the quadric.
+// Up to two points, in the order in which one meets them along the direction of the line. domain_error
+// for a line without a direction and for one that is part of the quadric.
 [[nodiscard]] auto line_meets_quadric(const SpaceLine& l, const SpaceQuadric& q) -> Result<std::vector<SpacePoint>>;
-// The tangent plane for a point of the quadric. domain_error where it is not a plane, as for the centre.
+// The tangent plane for a point of the quadric. domain_error for a centre, which has none.
 [[nodiscard]] auto quadric_polar_plane(const SpaceQuadric& q, const SpacePoint& p) -> Result<SpacePlane>;
 // domain_error for a quadric that is a cone, a cylinder, planes, a line or a point, and for a plane
 // through the centre or, for a paraboloid, along its axis.
 [[nodiscard]] auto quadric_pole(const SpaceQuadric& q, const SpacePlane& e) -> Result<SpacePoint>;
 // The conic in the plane with the points origin + s u + t v, for u and v of the same length and at right
 // angles, in the coordinates s and t: similar to the one in space. If the quadratic part of its
-// equation is 0, it is a line, nothing, or the whole plane.
+// equation is 0, it is a line, nothing, or the whole plane. domain_error for a plane without a normal.
 struct QuadricSection {
     SpacePoint origin;
     SpacePoint u;
@@ -103,7 +104,7 @@ struct QuadricSection {
 };
 [[nodiscard]] auto quadric_section(const SpaceQuadric& q, const SpacePlane& e) -> Result<QuadricSection>;
 // The lines through a point of the quadric that are part of it, none to two. domain_error for a point
-// that is not on it, or where there is no tangent plane, and for a quadric that contains this plane.
+// that is not on it, or where there is no tangent plane, or if the whole tangent plane is part of it.
 [[nodiscard]] auto lines_on_quadric(const SpaceQuadric& q, const SpacePoint& p) -> Result<std::vector<SpaceLine>>;
 
 }  // namespace nimblecas::geometry

@@ -39,8 +39,8 @@ The functions are in `nimblecas::geometry`.
 
 | Name | Purpose |
 | :--- | :--- |
-| `line_meets_quadric` | The points where a line meets a quadric, up to two, in the direction of the line. `Result<std::vector<SpacePoint>>`. |
-| `quadric_polar_plane` | The tangent plane at a point of a quadric. `Result<SpacePlane>`. |
+| `line_meets_quadric` | The points where a line meets a quadric, up to two, in their order along the direction of the line. `Result<std::vector<SpacePoint>>`. |
+| `quadric_polar_plane` | The polar plane of a point; for a point of the quadric it is the tangent plane. `Result<SpacePlane>`. |
 | `quadric_pole` | The pole of a plane with respect to a quadric. `Result<SpacePoint>`. |
 | `quadric_section` | The conic that a plane cuts from a quadric, as a `QuadricSection`. `Result<QuadricSection>`. |
 | `lines_on_quadric` | The lines through a point of a quadric that are part of it, none to two. `Result<std::vector<SpaceLine>>`. |
@@ -56,12 +56,12 @@ The values of `QuadricKind`:
 - `elliptic_paraboloid`: an elliptic paraboloid.
 - `hyperbolic_paraboloid`: a hyperbolic paraboloid.
 - `cone`: a cone.
-- `elliptic_cylinder`: an elliptic cylinder. It is also a round one.
+- `elliptic_cylinder`: an elliptic cylinder, or a round one.
 - `hyperbolic_cylinder`: a hyperbolic cylinder.
 - `parabolic_cylinder`: a parabolic cylinder.
 - `crossing_planes`: two planes that cross.
 - `parallel_planes`: two parallel planes.
-- `double_plane`: a double plane.
+- `double_plane`: one plane, counted twice.
 - `line`: a line. Two planes that are not real cross there.
 - `point`: a point. A cone that is not real has its apex there.
 - `no_real_point`: no real point lies on the quadric.
@@ -139,10 +139,10 @@ struct QuadricSection {
 - Every function of a quadric that can fail gives a `domain_error` if the quadratic part is 0.
 - A result that needs the root of a number with roots is `not_implemented` when that root is no sum of roots.
 - A result with more than 6 independent roots is an `overflow`.
-- `quadric_axes` gives the squares as roots of a cubic. It is `not_implemented` if none of them is rational, or if a coefficient of the quadratic part is not rational.
+- `quadric_axes` takes the squares from the eigenvalues of the quadratic part, which are roots of a cubic. It is `not_implemented` if none of the eigenvalues is rational, or if a coefficient of the quadratic part is not rational.
 - `quadric_axes` gives three axes at right angles to each other, the greatest square first.
 - A `QuadricAxis` has a `squared_semi_axis` below 0 on an axis that does not meet a hyperboloid.
-- `line_meets_quadric` gives up to two points, in the direction of the line.
+- `line_meets_quadric` gives up to two points, in their order along the direction of the line.
 - `round_cone` needs a square of the cosine above 0 and below 1.
 - `quadric_section` gives a `QuadricSection`. If the quadratic part of the conic's equation is 0, the conic is a line, nothing, or the whole plane.
 - `map_quadric` needs a map with an inverse.
@@ -154,22 +154,23 @@ struct QuadricSection {
 | `domain_error` | Every function of a quadric that can fail: the quadratic part is 0. |
 | `domain_error` | `quadric_through`: the nine points do not have exactly one quadric through them. |
 | `domain_error` | `round_cylinder`: the line has no direction, or the squared radius is below 0. |
-| `domain_error` | `round_cone`: the square of the cosine is not above 0 and below 1. |
+| `domain_error` | `round_cone`: the line has no direction, or the square of the cosine is not above 0 and below 1. |
 | `domain_error` | `quadric_centre`: the quadric is not an ellipsoid, sphere, hyperboloid, cone or point, or it is `no_real_point`. |
 | `domain_error` | `quadric_axes`: the quadric is not an ellipsoid, sphere or hyperboloid. |
 | `domain_error` | `ellipsoid_volume_over_pi`: the quadric is not an ellipsoid or sphere. |
 | `domain_error` | `map_quadric`: the map has no inverse. |
-| `domain_error` | `line_meets_quadric`: the line is part of the quadric. |
-| `domain_error` | `quadric_polar_plane`: the result is not a plane, as for the centre. |
+| `domain_error` | `line_meets_quadric`: the line has no direction, or it is part of the quadric. |
+| `domain_error` | `quadric_polar_plane`: the point is a centre of the quadric. |
+| `domain_error` | `quadric_section`: the plane has no normal. |
 | `domain_error` | `quadric_pole`: the quadric is a cone, a cylinder, planes, a line or a point; or the plane goes through the centre, or, for a paraboloid, runs along its axis. |
-| `domain_error` | `lines_on_quadric`: the point is not on the quadric, or there is no tangent plane there; or the quadric contains this plane. |
-| `not_implemented` | `quadric_axes`: none of the squares is rational, or a coefficient of the quadratic part is not. |
+| `domain_error` | `lines_on_quadric`: the point is not on the quadric, or there is no tangent plane there; or the whole tangent plane is part of the quadric. |
+| `not_implemented` | `quadric_axes`: no eigenvalue of the quadratic part is rational, or a coefficient of the quadratic part is not. |
 | `not_implemented` | Only where a result needs the root of a number with roots, and that root is no sum of roots. |
 | `overflow` | Only for coefficients with roots: more than 6 independent roots. |
 
 ## Example
 
-These lines from `tests/quadrics_tests.cpp` make a round cylinder and a round cone. They check the kinds of both, some points on them, and that a cylinder with no direction and a cone with square of the cosine 1 are refused.
+These lines from `tests/quadrics_tests.cpp` make a round cylinder and a round cone. They check the kinds of both, some points on them, and that a cylinder about a line with no direction and a cone with square of the cosine 1 are refused.
 
 ```cpp
                   const SpaceQuadric tube = round_cylinder({.origin = at(1, 1, 0), .direction = at(0, 0, 2)}, z(4)).value();
