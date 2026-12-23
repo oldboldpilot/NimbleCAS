@@ -163,7 +163,7 @@ auto renamed(const Graph& g, bool weights, std::int64_t bits, std::int64_t seed)
     for (Vertex v = 0; v < options.colours.size(); ++v) {
         moved.colours[name[v]] = options.colours[v];
     }
-    return checked([&](const CanonicalForm& a, const CanonicalForm& b, const Symmetries& s, const Symmetries& s_of_h, const BigInt& order) -> fuzz::Verdict {
+    return checked([&](const CanonicalForm& a, const CanonicalForm& b, const Symmetries& s, const Symmetries& s_of_h, const BigInt& order, const std::optional<Vertices>& map_to_h) -> fuzz::Verdict {
         if (a.graph != b.graph || a.colours != b.colours) {
             return "two forms of one graph";
         }
@@ -173,9 +173,13 @@ auto renamed(const Graph& g, bool weights, std::int64_t bits, std::int64_t seed)
         if (s_of_h.order != s.order || order != s.order) {
             return "the order of the group";
         }
+        // Two random graphs are hardly ever isomorphic, so the map is tested here.
+        if (!map_to_h || !keeps(options.colours, moved.colours, *map_to_h) || listed(g, *map_to_h, weights) != listed(h, identity(n), weights)) {
+            return "no isomorphism to the renamed graph";
+        }
         const auto target = listed(g, identity(n), weights);
         return verdict(std::ranges::all_of(s.generators, [&](const Vertices& map) { return keeps(options.colours, options.colours, map) && listed(g, map, weights) == target; }), "a generator is no automorphism");
-    }, canonical_form(g, options), canonical_form(h, moved), automorphisms(g, options), automorphisms(h, moved), group_order(g, options));
+    }, canonical_form(g, options), canonical_form(h, moved), automorphisms(g, options), automorphisms(h, moved), group_order(g, options), isomorphism(g, h, options, moved.colours));
 }
 
 auto moved_about(const Graph& g) -> fuzz::Verdict {
