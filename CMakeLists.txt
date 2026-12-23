@@ -593,8 +593,17 @@ target_link_libraries(nimblecas_bitcsp
 add_library(nimblecas_sat ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_sat PUBLIC
   FILE_SET CXX_MODULES FILES src/sat/sat.cppm)
+target_sources(nimblecas_sat PRIVATE src/sat/incremental.cpp)
 target_link_libraries(nimblecas_sat
   PUBLIC nimblecas_rng nimblecas_parallel nimblecas_core std_module)
+
+# ---- nimblecas.maxsat : weighted partial MaxSAT (core-guided, linear search, branch and bound) ----
+add_library(nimblecas_maxsat ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_maxsat PUBLIC
+  FILE_SET CXX_MODULES FILES src/maxsat/maxsat.cppm)
+target_sources(nimblecas_maxsat PRIVATE src/maxsat/maxsat.cpp)
+target_link_libraries(nimblecas_maxsat
+  PUBLIC nimblecas_sat nimblecas_core std_module)
 
 # ---- nimblecas.logic : logic programming — unification + SLD resolution (OR-parallel) ----
 add_library(nimblecas_logic ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -2063,6 +2072,10 @@ target_link_libraries(sat_tests
   PRIVATE nimblecas_sat nimblecas_rng nimblecas_parallel nimblecas_core nimblecas_testing
           std_module)
 add_test(NAME sat_tests COMMAND sat_tests)
+add_executable(maxsat_tests tests/maxsat_tests.cpp)
+target_link_libraries(maxsat_tests
+  PRIVATE nimblecas_maxsat nimblecas_core nimblecas_testing std_module)
+add_test(NAME maxsat_tests COMMAND maxsat_tests)
 
 add_executable(search_tests tests/search_tests.cpp)
 target_link_libraries(search_tests
@@ -2352,6 +2365,8 @@ target_link_libraries(nimblecas_fuzz_exact
          nimblecas_core std_module)
 nimblecas_add_fuzz(bigint nimblecas_fuzz_exact)
 nimblecas_add_fuzz(ratpoly nimblecas_fuzz_exact)
+nimblecas_add_fuzz(sat)
+nimblecas_add_fuzz(maxsat)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)

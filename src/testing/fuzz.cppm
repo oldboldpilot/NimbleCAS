@@ -236,6 +236,8 @@ template <class T>
             out += (out.size() > 1 ? ", " : "") + show(e);
         }
         return out + "}";
+    } else if constexpr (std::formattable<T, char>) {
+        return std::format("{}", v);
     } else {
         return "<value>";
     }
@@ -288,6 +290,11 @@ public:
     template <class F, class... Ds>
         requires(sizeof...(Ds) > 0 && std::is_class_v<F>)
     auto function(std::string name, F f, Ds... domains) -> Suite& {
+        // A check of the function against a reference, which already returns the verdict.
+        if constexpr (std::same_as<std::invoke_result_t<const F&, const typename Ds::Value&...>,
+                                   Verdict>) {
+            return law(std::move(name), std::move(f), std::move(domains)...);
+        }
         auto property = [f](Tally& tally, const auto&... args) -> Verdict {
             const auto first = f(args...);
             if constexpr (requires { first.has_value(); first.error(); }) {

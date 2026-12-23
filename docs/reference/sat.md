@@ -242,6 +242,29 @@ solve_portfolio(small_sat, 1, 0).error();         // domain_error (workers == 0)
 solve_shard(small_sat, 3, 3, 1).error();          // domain_error (shard_index >= num_shards)
 ```
 
+## `IncrementalSat`
+
+A complete CDCL solver for a formula that grows between calls. It has watched literals, an
+activity order, saved phases and restarts, and keeps what it learns. Use it for repeated
+questions about related formulas; [`nimblecas.maxsat`](maxsat.md) is built on it.
+
+| Member | Meaning |
+|---|---|
+| `IncrementalSat(num_vars)` | An empty formula over that many variables. |
+| `num_vars()` | The number of variables. |
+| `new_variable()` | Adds a variable and returns its positive literal. |
+| `add_clause(clause)` | Adds a clause for all later calls. `domain_error` for an invalid literal. |
+| `solve(assumptions, max_conflicts)` | An `AssumptionResult`: verdict, model, core and conflicts spent. |
+
+The assumptions hold for one call. When they cannot all hold, `core` lists some that clash, not
+necessarily a smallest set. An empty core means that the clauses alone are unsatisfiable. The
+object is not thread-safe.
+
+## Known limit of `solve_portfolio`
+
+It waits for every worker, and an answer of worker 0, which is DPLL, always takes precedence. It
+therefore never answers sooner than `dpll`. For a hard formula call `cdcl` or `IncrementalSat`.
+
 ## See also
 
 - [`nimblecas.csp`](csp.md) — the sibling finite-domain constraint-satisfaction

@@ -52,6 +52,10 @@ auto catches_planted_defects(TestContext& t) -> void {
         t.expect(r.contains(reason), std::format("{}: {}", reason, r));
     };
     caught(fuzz::Suite("s").function("leaks_nan", leaks_nan), "non-finite value as a success");
+    caught(fuzz::Suite("s").function(
+               "checked", [](double) { return fuzz::Verdict{"differs from the reference"}; },
+               fuzz::any_real()),
+           "differs from the reference");
     caught(fuzz::Suite("s").function("hides_infinity", hides_infinity), "non-finite");
     caught(fuzz::Suite("s").function("throws", throws), "threw");
     caught(fuzz::Suite("s").function("always_refuses", always_refuses), "reached a value");

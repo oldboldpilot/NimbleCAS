@@ -141,7 +141,6 @@ riskextra
 rng
 roots
 rothstein
-sat
 sat_compile
 sat_dist
 sde
