@@ -150,6 +150,10 @@ auto main() -> int {
                  "characteristic (2, 1)");
         t.expect(w && w->form == rows({{3, 0, 1}, {0, 3, 0}, {0, 0, 3}}), "form");
         t.expect(w && *a.multiply(w->transform) == *w->transform.multiply(w->form), "A P = P W");
+        // Found by fuzzing: the eigenvalue search did not return on this.
+        const auto huge = *Matrix::from_rows(
+            {{*Rational::make(3, std::numeric_limits<std::int64_t>::max())}});
+        t.expect_eq(weyr_form(huge).error(), MathError::not_implemented, "huge denominator");
     });
 
     suite.test("equivalence", [](TestContext& t) {
@@ -250,6 +254,31 @@ auto main() -> int {
                  "reducible");
         t.expect_eq(nonnegative_frobenius_form(big({{-1}})).error(), MathError::domain_error,
                     "negative entry");
+    });
+
+    suite.test("irreducible over Q but not modulo any prime", [](TestContext& t) {
+        // Found by fuzzing: det(A - x A^T) is palindromic, 15x^4+96x^3+562x^2+96x+15.
+        const std::vector<std::int64_t> v{0, -2, -2, 3, -2, 0, 1, 2, 2, -1, -2, -3, -3, -2, -2, 0};
+        std::vector<std::vector<BigRational>> g(4);
+        std::vector<std::vector<BigRational>> h(4);
+        for (std::size_t i = 0; i < v.size(); ++i) {
+            g.at(i / 4).push_back(BigRational::from_int(v.at(i)));
+            h.at(i % 4).push_back(BigRational::from_int(v.at(i)));
+        }
+        const auto k = kronecker_form(*BigMatrix::from_rows(g), *BigMatrix::from_rows(h));
+        t.expect(k && k->finite_divisors.size() == 1 && k->finite_divisors.at(0).degree() == 4,
+                 "one quartic divisor");
+    });
+
+    suite.test("reducible quartics still split", [](TestContext& t) {
+        // Companion matrix of (x^2 + 2)(x^2 + 3).
+        const std::vector<std::int64_t> v{0, 0, 0, -6, 1, 0, 0, 0, 0, 1, 0, -5, 0, 0, 1, 0};
+        std::vector<std::vector<BigRational>> g(4);
+        for (std::size_t i = 0; i < v.size(); ++i) {
+            g.at(i / 4).push_back(BigRational::from_int(v.at(i)));
+        }
+        const auto f = primary_rational_form(*BigMatrix::from_rows(g));
+        t.expect(f && f->blocks.size() == 2 && f->blocks.at(0).degree() == 2, "two quadratics");
     });
 
     return suite.run();
