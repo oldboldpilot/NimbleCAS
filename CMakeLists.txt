@@ -3533,6 +3533,13 @@ target_link_libraries(nimblecas_fuzz_exact
   PUBLIC nimblecas_fuzz nimblecas_bigmatrix nimblecas_matrix nimblecas_bigratpoly nimblecas_ratpoly
          nimblecas_polynomial nimblecas_bigrational nimblecas_bigint nimblecas_symbolic
          nimblecas_core std_module)
+# Domains for graphs, shared by the fuzz tests of the graph modules.
+add_library(nimblecas_fuzz_graphs STATIC)
+target_sources(nimblecas_fuzz_graphs PUBLIC
+  FILE_SET CXX_MODULES FILES tests/fuzz/graphs.cppm)
+target_sources(nimblecas_fuzz_graphs PRIVATE tests/fuzz/graphs.cpp)
+target_link_libraries(nimblecas_fuzz_graphs
+  PUBLIC nimblecas_fuzz nimblecas_graph nimblecas_core std_module)
 nimblecas_add_fuzz(bigint nimblecas_fuzz_exact)
 nimblecas_add_fuzz(ratpoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(sat)
@@ -4936,6 +4943,19 @@ target_link_libraries(bifurcation_tests
 add_test(NAME bifurcation_tests COMMAND bifurcation_tests)
 nimblecas_add_fuzz(bifurcation nimblecas_floquet nimblecas_symbolic)
 
+# ---- nimblecas.planar_graphs : faces, duals and straight-line drawings ----
+add_library(nimblecas_planar_graphs ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_planar_graphs PUBLIC
+  FILE_SET CXX_MODULES FILES src/planar_graphs/planar_graphs.cppm)
+target_sources(nimblecas_planar_graphs PRIVATE src/planar_graphs/planar_graphs.cpp)
+target_link_libraries(nimblecas_planar_graphs
+  PUBLIC nimblecas_graph nimblecas_core std_module
+  PRIVATE nimblecas_graph_algorithms nimblecas_sparse_solvers nimblecas_stationary)
+add_executable(planar_graphs_tests tests/planar_graphs_tests.cpp)
+target_link_libraries(planar_graphs_tests
+  PRIVATE nimblecas_planar_graphs nimblecas_graph_algorithms nimblecas_graph nimblecas_core nimblecas_testing std_module)
+add_test(NAME planar_graphs_tests COMMAND planar_graphs_tests)
+nimblecas_add_fuzz(planar_graphs nimblecas_fuzz_graphs nimblecas_graph_algorithms nimblecas_graph)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
