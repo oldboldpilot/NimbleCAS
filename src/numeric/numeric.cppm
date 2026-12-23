@@ -14,6 +14,22 @@ export module nimblecas.numeric;
 import std;
 import nimblecas.core;
 
+// Not exported: the limits and the argument check the finders share.
+namespace nimblecas::numeric {
+
+inline constexpr int max_root_iterations = 1'000'000;
+inline constexpr std::size_t max_root_degree = 1024;
+inline constexpr std::uint64_t max_root_work = std::uint64_t{1} << 30U;
+
+[[nodiscard]] auto valid_search(std::span<const double> c, double tol,
+                                std::initializer_list<double> points) noexcept -> bool {
+    const auto finite = [](double v) { return std::isfinite(v); };
+    return !c.empty() && finite(tol) && tol >= 0.0 && std::ranges::all_of(c, finite) &&
+           std::ranges::all_of(points, finite);
+}
+
+}  // namespace nimblecas::numeric
+
 export namespace nimblecas::numeric {
 
 // ---------------------------------------------------------------------------
@@ -52,17 +68,6 @@ export namespace nimblecas::numeric {
 // A coefficient or starting point that is not finite, or a tolerance that is not a
 // finite number >= 0, is domain_error.
 // ---------------------------------------------------------------------------
-
-inline constexpr int max_root_iterations = 1'000'000;
-inline constexpr std::size_t max_root_degree = 1024;
-inline constexpr std::uint64_t max_root_work = std::uint64_t{1} << 30U;
-
-[[nodiscard]] auto valid_search(std::span<const double> c, double tol,
-                                std::initializer_list<double> points) noexcept -> bool {
-    const auto finite = [](double v) { return std::isfinite(v); };
-    return !c.empty() && finite(tol) && tol >= 0.0 && std::ranges::all_of(c, finite) &&
-           std::ranges::all_of(points, finite);
-}
 
 // Newton-Raphson: x_{n+1} = x_n - p(x_n) / p'(x_n). Converges when |p(x)| <= tol
 // or the step magnitude falls below tol.
