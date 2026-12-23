@@ -75,8 +75,9 @@ the line.
 
 ### Optimisation
 
-`optimize_parameters` searches a local minimum, not a global one. A parameter value at which the
-simulation fails counts as infinitely costly. The start must work, so a mistake is reported and not
+`optimize_parameters` searches a local minimum, not a global one. It takes at most 60 (parameters + 1)
+steps. `Optimum::converged` says whether the costs had settled by then; it is false, for example, when
+the least cost is zero. A parameter value at which the simulation fails counts as infinitely costly. The start must work, so a mistake is reported and not
 searched around.
 
 ## Errors

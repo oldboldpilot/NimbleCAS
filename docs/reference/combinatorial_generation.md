@@ -116,6 +116,7 @@ cursor at the first object if there is one.
 | Function | Takes and returns |
 | :--- | :--- |
 | `lyndon_words(m, n)` | The words of length 1 to n over the letters 0 ... m-1 that are less than all their proper suffixes, in lexicographic order (Duval). |
+| `topological_orders(n, relations)` | Every order of 0 ... n-1 in which `a` comes before `b` for each relation (a, b), in lexicographic order; none when the relations have a cycle. Overflow for more than 2^20 items or relations. |
 | `necklaces(m, n)` | The words of length n over m letters that are least among their rotations, in lexicographic order. |
 | `langford_pairings(n)` | The rows of 1, 1, ..., n, n with k numbers between the two copies of k, in lexicographic order. A row and its reversal both count. The answer is empty at once unless n is 0 or 3 modulo 4. |
 
@@ -123,7 +124,7 @@ cursor at the first object if there is one.
 
 | Error | When |
 | :--- | :--- |
-| `domain_error` | A rank out of range; a list that does not ascend or is not below n; a string that is not balanced; links, levels or a growth string that describe no tree or partition; `balanced_gray_code` outside 1 to 24 bits; m or n of zero in `de_bruijn_sequence`. |
+| `domain_error` | A rank out of range; a relation of an item that is not below n; a list that does not ascend or is not below n; a string that is not balanced; links, levels or a growth string that describe no tree or partition; `balanced_gray_code` outside 1 to 24 bits; m or n of zero in `de_bruijn_sequence`. |
 | `overflow` | An object of more than 2^20 entries; more than 16 Langford pairs; a de Bruijn sequence of more than 2^26 digits; `combination_unrank` with n above 2^20, or with both k and n - k above 2^15; `parentheses_unrank` above 2^15 pairs; a combination rank for n of 2^63 or more. |
 
 ## Example

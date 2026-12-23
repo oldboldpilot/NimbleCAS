@@ -27,6 +27,7 @@ Depends on [`core`](core.md) and [`special`](special.md).
 - IEEE double arithmetic. Each function returns a finite result or a `MathError`.
 - Parameters: `a`, `b`, `shape`, `rate` (where positive), `kappa` and a Student `df` are at most 1e8. A variance is at most 1e200. A location or mean has absolute value at most 1e100. A Student `scale` is at most 1e100 for an interval.
 - Counts are from 0 to 1e8 each. A data set has at most 1e7 values, each with absolute value at most 1e100.
+- The beta credible interval finds each end from its own tail, so a level close to 1 keeps its digits.
 - Larger parameters lose all digits in differences of log-gamma values, so the limits above are where the module stops.
 
 ## API

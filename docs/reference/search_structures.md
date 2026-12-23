@@ -46,6 +46,7 @@ import nimblecas.search_structures;
 | `QueueHandle` | Names one node of a queue that supports `decrease`. Good only while the element is in the queue. |
 | `AvlTree<Key>`, `RedBlackTree<Key>`, `SplayTree<Key>`, `Treap<Key>`, `SkipList<Key>`, `BTree<Key>` | Ordered sets. `Less` defaults to `std::less`. |
 | `Trie`, `PatriciaTree`, `TernarySearchTree` | Sets of byte strings (`std::string_view` keys). |
+| `DigitalSearchTree` | A set of 64-bit numbers with a key in every node (6.3): `insert`, `erase`, `contains`, `probes` (nodes looked at), `size`, `elements` (sorted), `valid`. The path to n random keys is about lg n long, and never above 64. |
 | `ChainedHashSet<Key>`, `LinearProbingSet<Key>`, `DoubleHashingSet<Key>`, `RobinHoodSet<Key>`, `CuckooSet<Key>` | Hash sets. `Hash` defaults to `std::hash`. |
 | `BloomFilter<Key>` | A set that may report a key that was never inserted. |
 | `DisjointSets` | A partition of 0 to n - 1. |
@@ -95,6 +96,7 @@ Each function takes a sorted range, a value, and an optional `less`. It returns 
 | :--- | :--- |
 | `ChainedHashSet<Key>` | `insert`, `erase`, `contains`, `size`, `elements`, `longest_chain`, `valid`. |
 | `LinearProbingSet<Key>`, `DoubleHashingSet<Key>`, `RobinHoodSet<Key>` | The set operations, `probes(key)` (the number of slots looked at), `capacity`, `valid`. |
+| `CoalescedHashSet<Key>` | Hashing with lists inside the table (6.4), which can be full: the set operations and `probes`, `capacity`, `valid`. A key whose place is taken goes to the free place with the greatest number, and no address leads to the upper 14 per cent of the places. |
 | `CuckooSet<Key>` | `insert`, `erase`, `contains`, `size`, `elements`, `capacity`, `valid`. `insert` returns a `Result<bool>` and fails with `not_converged`, leaving the set unchanged. |
 
 ### Bloom filter

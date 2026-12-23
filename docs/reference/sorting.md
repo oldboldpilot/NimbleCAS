@@ -114,6 +114,9 @@ Each returns a vector, descending, ending in 1, with no gap of n or more except 
 | `polyphase_layout(runs, tapes)` | Spreads `runs` runs and the dummies needed over `tapes` - 1 tapes. `Result<PolyphaseLayout>`. Domain error for fewer than 3 tapes. | |
 | `polyphase_merge(runs, tapes, less, proj)` | Merges sorted runs on `tapes` simulated tapes (5.4.2): each phase merges from all tapes but one onto that one, until the shortest is empty. Returns `TapeMerge`. | no |
 | `external_sort(values, options, less, proj)` | `replacement_selection` with `options.memory`, then `polyphase_merge` with `options.tapes`. Returns `TapeMerge`. | no |
+| `cascade_distribution(level, tapes)` | Runs on each input tape of the cascade merge at `level` (5.4.3). Same errors as `polyphase_distribution`. | |
+| `cascade_layout(runs, tapes)` | The layout of runs and dummies for the cascade merge over `tapes` - 1 tapes. `Result<PolyphaseLayout>`. Same errors as `polyphase_layout`. | |
+| `cascade_merge(runs, tapes, less, proj)` | Merges sorted runs by the cascade merge: one pass merges from all input tapes until the shortest is empty, then from the others onto that one, and so on. Better than the polyphase merge from about six tapes on. Returns `TapeMerge`. | |
 
 ### Networks
 
