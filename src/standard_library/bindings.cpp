@@ -96,6 +96,7 @@ auto bind_qmc(Library& library) -> void;
 auto bind_qrschur(Library& library) -> void;
 auto bind_quadrature(Library& library) -> void;
 auto bind_quantum(Library& library) -> void;
+auto bind_quantum_states(Library& library) -> void;
 auto bind_ratint(Library& library) -> void;
 auto bind_reader(Library& library) -> void;
 auto bind_recurrence(Library& library) -> void;
@@ -223,6 +224,7 @@ auto bind_all(Library& library) -> void {
     bind_qrschur(library);
     bind_quadrature(library);
     bind_quantum(library);
+    bind_quantum_states(library);
     bind_ratint(library);
     bind_reader(library);
     bind_recurrence(library);

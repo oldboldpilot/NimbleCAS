@@ -3148,6 +3148,58 @@ expectation	auto expectation(const Op& state_ket, const Op& op) -> Op	Symbolic e
 unitary	auto unitary(std::string name) -> Op	A named symbolic unitary U (opaque) with the exact defining property U†U = UU† = I.
 unitary_from	auto unitary_from(const Op& hamiltonian) -> Op	The time-evolution operator U(θ) = exp(−iθH), represented OPAQUELY as a named unitary tagged by H (no exponential expansion): U†U reduces to I under normal_order, and NOTHING more is claimed. Equal Hamiltonians (equal renderings) yield the same U.
 normal_order	auto normal_order(const Op& a) -> Result<Op>	Normal-ordering rewrite. Distributes/folds exactly like normal_form, then applies the EXACT bosonic CCR a·a† → a†·a + I on the single mode `a` (moving every a† left of every a) and cancels adjacent named-unitary inverse pairs U·U† → I and U†·U → I. Terminating and confluent on that subalgebra; every other atom (other symbols, kets, bras) is opaque and is neither reordered nor contracted. Returns MathError::overflow if a coefficient overflows int64.)text",
+R"text(quantum_states	docs/reference/quantum_states.md	Quantum states of finite dimension: density matrices, entropies, channels, entanglement measures, Lindblad evolution, fermions and bosons on modes, Dirac matrices and relativistic hydrogen.
+StateMatrix	class StateMatrix	A square complex matrix by rows.
+StateMatrix::from_rows	static auto from_rows(const std::vector<std::vector<Scalar>>& rows) -> Result<StateMatrix>	domain_error unless there are n rows of n finite numbers.
+StateMatrix::identity	static auto identity(std::size_t dimension) -> StateMatrix	
+StateMatrix::outer	static auto outer(std::span<const Scalar> a, std::span<const Scalar> b) -> Result<StateMatrix>	|a><b|, for vectors of the same length.
+StateMatrix::dimension	auto dimension() const noexcept -> std::size_t	
+StateMatrix::row	auto row(std::size_t i) const -> std::span<const Scalar>	
+StateMatrix::row	auto row(std::size_t i) -> std::span<Scalar>	
+StateMatrix::at	auto at(std::size_t i, std::size_t j) const -> Scalar	An entry. An index outside the matrix is a defect of the caller, which the hardened library stops.
+StateMatrix::set	auto set(std::size_t i, std::size_t j, Scalar value) -> void	
+StateMatrix::trace	auto trace() const -> Scalar	
+StateMatrix::adjoint	auto adjoint() const -> StateMatrix	
+StateMatrix::scaled	auto scaled(Scalar factor) const -> StateMatrix	
+StateMatrix::size	auto size() const -> double	The largest absolute value of an entry.
+add	auto add(const StateMatrix& a, const StateMatrix& b) -> Result<StateMatrix>	The sum, product and tensor product.
+multiply	auto multiply(const StateMatrix& a, const StateMatrix& b) -> Result<StateMatrix>	
+tensor_product	auto tensor_product(const StateMatrix& a, const StateMatrix& b) -> Result<StateMatrix>	
+state_commutator	auto state_commutator(const StateMatrix& a, const StateMatrix& b) -> Result<StateMatrix>	a b - b a.
+HermitianSpectrum	struct HermitianSpectrum	The eigenvalues of a Hermitian matrix in increasing order, with orthonormal eigenvectors as the columns of `vectors`.
+hermitian_spectrum	auto hermitian_spectrum(const StateMatrix& a) -> Result<HermitianSpectrum>	
+hermitian_function	auto hermitian_function(const StateMatrix& a, const std::function<std::complex<double>(double)>& f) -> Result<StateMatrix>	f(A) for a Hermitian matrix. domain_error where f is not finite at an eigenvalue.
+is_density_matrix	auto is_density_matrix(const StateMatrix& rho) -> bool	Hermitian, with trace 1 and no eigenvalue below -1e-9.
+pure_state	auto pure_state(std::span<const std::complex<double>> psi) -> Result<StateMatrix>	|psi><psi| / <psi|psi>.
+thermal_state	auto thermal_state(const StateMatrix& hamiltonian, double temperature) -> Result<StateMatrix>	exp(-H / T) / Z, T > 0.
+expectation	auto expectation(const StateMatrix& rho, const StateMatrix& a) -> Result<std::complex<double>>	tr(rho A).
+purity	auto purity(const StateMatrix& rho) -> Result<double>	
+von_neumann_entropy	auto von_neumann_entropy(const StateMatrix& rho) -> Result<double>	
+relative_entropy	auto relative_entropy(const StateMatrix& rho, const StateMatrix& sigma) -> Result<double>	tr rho (log rho - log sigma). domain_error where it is infinite.
+fidelity	auto fidelity(const StateMatrix& rho, const StateMatrix& sigma) -> Result<double>	(tr sqrt(sqrt(rho) sigma sqrt(rho)))^2, and half of the trace norm of the difference.
+trace_distance	auto trace_distance(const StateMatrix& rho, const StateMatrix& sigma) -> Result<double>	
+partial_trace	auto partial_trace(const StateMatrix& rho, std::size_t da, std::size_t db, bool keep_first) -> Result<StateMatrix>	The state of the first (keep_first) or of the second part.
+partial_transpose	auto partial_transpose(const StateMatrix& rho, std::size_t da, std::size_t db) -> Result<StateMatrix>	The transpose in the second part.
+negativity	auto negativity(const StateMatrix& rho, std::size_t da, std::size_t db) -> Result<double>	The sum of the absolute values of the negative eigenvalues of the partial transpose. Above 0 the state is entangled; 0 proves that it is not only for da * db <= 6.
+mutual_information	auto mutual_information(const StateMatrix& rho, std::size_t da, std::size_t db) -> Result<double>	S(A) + S(B) - S(AB).
+concurrence	auto concurrence(const StateMatrix& rho) -> Result<double>	Wootters: for two qubits.
+entanglement_of_formation	auto entanglement_of_formation(const StateMatrix& rho) -> Result<double>	
+schmidt_coefficients	auto schmidt_coefficients(std::span<const std::complex<double>> psi, std::size_t da, std::size_t db) -> Result<std::vector<double>>	The coefficients of Schmidt of a vector, in decreasing order.
+apply_channel	auto apply_channel(const Channel& kraus, const StateMatrix& rho) -> Result<StateMatrix>	
+depolarizing_channel	auto depolarizing_channel(double p) -> Result<Channel>	For one qubit, with a probability p in [0, 1]: rho -> (1 - p) rho + p / 2; loss of the excited state |1> with probability p; loss of the coherence, the factor sqrt(1 - p).
+amplitude_damping_channel	auto amplitude_damping_channel(double p) -> Result<Channel>	
+phase_damping_channel	auto phase_damping_channel(double p) -> Result<Channel>	
+choi_matrix	auto choi_matrix(const Channel& kraus) -> Result<StateMatrix>	sum_ij |i><j| (x) channel(|i><j|): positive exactly for a completely positive map.
+evolve_state	auto evolve_state(const StateMatrix& hamiltonian, const StateMatrix& rho, double time) -> Result<StateMatrix>	exp(-i H t) rho exp(i H t).
+lindblad_generator	auto lindblad_generator(const StateMatrix& hamiltonian, std::span<const StateMatrix> jumps, const StateMatrix& rho) -> Result<StateMatrix>	-i [H, rho] + sum (L rho L+ - (L+ L rho + rho L+ L) / 2), the generator of Gorini, Kossakowski, Sudarshan and Lindblad.
+lindblad_evolve	auto lindblad_evolve(const StateMatrix& hamiltonian, std::span<const StateMatrix> jumps, const StateMatrix& rho, double time) -> Result<StateMatrix>	The state after time >= 0, by the series of the exponential on short steps; the result is a density matrix, up to 1e-10. not_converged where that takes more than 1e6 steps.
+lindblad_steady_state	auto lindblad_steady_state(const StateMatrix& hamiltonian, std::span<const StateMatrix> jumps) -> Result<StateMatrix>	The state with generator 0. domain_error where there is more than one. Dimension at most 16.
+fermion_annihilation	auto fermion_annihilation(std::int64_t modes, std::int64_t k) -> Result<StateMatrix>	The annihilation operator of mode k in 0 .. modes - 1 of fermions, by Jordan and Wigner, on the 2^modes states numbered by their occupations (mode 0 is the highest bit). At most 9 modes.
+boson_annihilation	auto boson_annihilation(std::int64_t levels) -> Result<StateMatrix>	The annihilation operator of one boson mode on the states with 0 .. levels - 1 quanta. The relation [a, a+] = 1 fails in the last state only.
+fermion_quadratic	auto fermion_quadratic(const StateMatrix& h) -> Result<StateMatrix>	sum_ij h_ij c+_i c_j for Hermitian h: the operator on the states of the fermions.
+dirac_gamma	auto dirac_gamma(std::int64_t mu) -> Result<StateMatrix>	The matrix gamma^mu for mu = 0 .. 3 in the representation of Dirac, and gamma^5 for mu = 5, with the metric (+ - - -).
+dirac_spinor	auto dirac_spinor(double mass, const std::array<double, 3>& momentum, bool up) -> Result<std::array<std::complex<double>, 4>>	The spinor u(p, s) with (p-slash - m) u = 0 and u-bar u = 2m, m > 0, for spin up or down along z in the rest frame.
+dirac_hydrogen_level	auto dirac_hydrogen_level(double z, std::int64_t n, std::int64_t k, double alpha = 7.2973525643e-3) -> Result<double>	The energy without the rest energy of an electron at a point charge Z, in units of m c^2, for n >= 1 and j = k - 1/2 with k = 1 .. n; Z alpha < k.)text",
 R"text(quaternion	docs/reference/quaternion.md	Quaternions (exact and double), rotations, Euler angles, spherical interpolation; exact octonions.
 AxisAngle	struct AxisAngle	A unit axis and an angle in [0, pi].
 EulerAngles	struct EulerAngles	Intrinsic z-y'-x'' angles in radians: q = q_z(yaw) q_y(pitch) q_x(roll). to_euler returns yaw and roll in (-pi, pi] and pitch in [-pi/2, pi/2]. At pitch = +-pi/2 only yaw -+ roll is determined: then roll is 0 and gimbal_lock is set.

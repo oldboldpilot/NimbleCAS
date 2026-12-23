@@ -2803,6 +2803,17 @@ target_link_libraries(wave_mechanics_tests PRIVATE nimblecas_wave_mechanics nimb
 add_test(NAME wave_mechanics_tests COMMAND wave_mechanics_tests)
 nimblecas_add_fuzz(wave_mechanics)
 
+# ---- nimblecas.quantum_states : density matrices, channels, entanglement, open systems ----
+add_library(nimblecas_quantum_states ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_quantum_states PUBLIC
+  FILE_SET CXX_MODULES FILES src/quantum_states/quantum_states.cppm)
+target_sources(nimblecas_quantum_states PRIVATE src/quantum_states/quantum_states.cpp)
+target_link_libraries(nimblecas_quantum_states PUBLIC nimblecas_core std_module)
+add_executable(quantum_states_tests tests/quantum_states_tests.cpp)
+target_link_libraries(quantum_states_tests PRIVATE nimblecas_quantum_states nimblecas_testing std_module)
+add_test(NAME quantum_states_tests COMMAND quantum_states_tests)
+nimblecas_add_fuzz(quantum_states)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
