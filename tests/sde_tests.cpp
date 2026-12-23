@@ -642,7 +642,7 @@ auto main() -> int {
               [](TestContext& t) {
                   // Wrap merton_jumps' impulse in a counting shim and check the average total
                   // jump count per path against its own Poisson standard error sqrt(lambda T /
-                  // paths). simulate_terminal_jump fans paths out across the TBB/PPL layer, so
+                  // paths). simulate_terminal_jump fans paths out across the fork-join layer, so
                   // the shim counter is std::atomic (an internally-synchronising callback, which
                   // the transform_index concurrency contract permits).
                   const double lambda = 3.0;

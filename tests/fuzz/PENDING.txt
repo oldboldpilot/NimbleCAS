@@ -9,9 +9,7 @@ exotics
 filter
 hyptest
 inteq
-jit
 mechanics
-montecarlo
 optimize
 parallel
 pde
@@ -45,7 +43,6 @@ statinfer
 stochastic
 symconst
 taskdag
-taskdag_sched
 taskdag_sgee
 wavelets
 webexport

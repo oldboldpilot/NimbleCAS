@@ -51,12 +51,15 @@ public:
     [[nodiscard]] auto eval_batch(std::span<const std::span<const double>> var_columns) const
         -> Result<std::vector<double>>;
 
-    // Partitioned multi-worker batch evaluation (bit-identical to eval_batch).
+    // eval_batch in at most num_workers parts, bit-identical to it, on no more threads than the
+    // machine can run at once.
     [[nodiscard]] auto eval_batch_partitioned(
         std::span<const std::span<const double>> var_columns, std::size_t num_workers) const
         -> Result<std::vector<double>>;
 
-    // Ahead-of-time CUDA and Triton kernel emission from the Flat Polish bytecode.
+    // The source of a CUDA kernel, or of a Triton kernel for CUDA, that evaluates the program at
+    // many points. It writes NaN exactly where eval refuses. domain_error unless the name is an
+    // identifier free in C++, CUDA and Python.
     [[nodiscard]] auto to_cuda_source(std::string_view kernel_name = "nimblecas_jit_eval") const
         -> Result<std::string>;
     [[nodiscard]] auto to_triton_source(std::string_view kernel_name = "nimblecas_jit_eval") const
@@ -96,6 +99,7 @@ namespace {
         } else {
             return make_error<void>(MathError::not_implemented);
         }
+        if (!std::isfinite(val)) return make_error<void>(MathError::undefined_value);
         const auto idx = static_cast<std::uint32_t>(constants.size());
         constants.push_back(val);
         code.push_back(PolishInstr{PolishOp::push_const, idx});
@@ -298,7 +302,9 @@ auto FlatPolishProgram::eval_batch_partitioned(
     }
     if (n == 0) return std::vector<double>{};
 
-    const std::size_t workers = std::min(num_workers, n);
+    // The result does not depend on the number of parts.
+    const std::size_t threads = std::max<std::size_t>(std::thread::hardware_concurrency(), 1);
+    const std::size_t workers = std::min({num_workers, n, threads});
     std::vector<double> out(n, 0.0);
     std::vector<std::optional<MathError>> errors(workers);
 
@@ -360,13 +366,44 @@ auto stack_depth(std::span<const PolishInstr> code) -> std::size_t {
     return deepest;
 }
 
+// Words that a kernel cannot be called: those of C++, those of Python, and names that the emitted
+// source or its headers use.
+constexpr std::array<std::string_view, 147> kTaken{
+    "alignas", "alignof", "and", "and_eq", "asm", "auto", "bitand", "bitor", "bool", "break", "case",
+    "catch", "char", "char16_t", "char32_t", "char8_t", "class", "co_await", "co_return", "co_yield",
+    "compl", "concept", "const", "const_cast", "consteval", "constexpr", "constinit", "continue",
+    "decltype", "default", "delete", "do", "double", "dynamic_cast", "else", "enum", "explicit",
+    "export", "extern", "false", "float", "for", "friend", "goto", "if", "inline", "int", "long",
+    "mutable", "namespace", "new", "noexcept", "not", "not_eq", "nullptr", "operator", "or", "or_eq",
+    "private", "protected", "public", "register", "reinterpret_cast", "requires", "return", "short",
+    "signed", "sizeof", "static", "static_assert", "static_cast", "struct", "switch", "template",
+    "this", "thread_local", "throw", "true", "try", "typedef", "typeid", "typename", "union",
+    "unsigned", "using", "virtual", "void", "volatile", "wchar_t", "while", "xor", "xor_eq",
+    "False", "None", "True", "as", "assert", "async", "await", "def", "del", "elif", "except",
+    "finally", "from", "global", "import", "in", "is", "lambda", "nonlocal", "pass", "raise", "with",
+    "yield",
+    "main", "std", "cuda", "size_t", "blockIdx", "blockDim", "threadIdx", "gridDim", "dim3",
+    "vars", "out", "sin", "cos", "tan", "exp", "log", "sqrt", "fabs", "sinh", "cosh", "tanh", "pow",
+    "isfinite", "triton", "tl", "libdevice", "abs", "malloc", "free", "exit", "time", "signal"};
+
+auto usable_name(std::string_view name) -> bool {
+    const auto capital = [](char c) { return c >= 'A' && c <= 'Z'; };
+    const auto letter = [&](char c) { return (c >= 'a' && c <= 'z') || capital(c) || c == '_'; };
+    const auto digit = [](char c) { return c >= '0' && c <= '9'; };
+    return !name.empty() && letter(name.front()) &&
+           std::ranges::all_of(name, [&](char c) { return letter(c) || digit(c); }) &&
+           // Reserved for the implementation.
+           !name.contains("__") && !(name.size() > 1 && name.front() == '_' && capital(name.at(1))) &&
+           !std::ranges::contains(kTaken, name);
+}
+
 }  // namespace
 
 auto FlatPolishProgram::to_cuda_source(std::string_view kernel_name) const -> Result<std::string> {
-    if (kernel_name.empty()) return make_error<std::string>(MathError::domain_error);
+    if (!usable_name(kernel_name) || code_.empty()) return make_error<std::string>(MathError::domain_error);
     std::string s;
     s += "#include <cstddef>\n#include <cuda/std/span>\n\n";
-    s += "// out[i] = f(vars[0][i], vars[1][i], ...), one thread for each i.\n";
+    s += "// out[i] = f(vars[0][i], vars[1][i], ...), one thread for each i; NaN where f has no value.\n";
     s += "__global__ void ";
     s += kernel_name;
     s += "(cuda::std::span<const cuda::std::span<const double>> vars,\n"
@@ -374,11 +411,15 @@ auto FlatPolishProgram::to_cuda_source(std::string_view kernel_name) const -> Re
     s += "    const std::size_t idx = static_cast<std::size_t>(blockIdx.x) * blockDim.x + "
          "threadIdx.x;\n";
     s += "    if (idx >= out.size()) return;\n";
-    s += std::format("    double sp[{}];\n    int top = 0;\n", stack_depth(code_));
+    // NaN alone does not carry a refusal to the end: pow(NaN, 0) is 1 and exp(-inf) is 0.
+    s += std::format("    double sp[{}];\n    int top = 0;\n    bool ok = true;\n", stack_depth(code_));
+    const auto call = [&](std::string_view fn) {
+        s += std::format("    sp[top - 1] = {}(sp[top - 1]);\n", fn);
+    };
     for (const auto& instr : code_) {
         switch (instr.op) {
             case PolishOp::push_const:
-                s += std::format("    sp[top++] = {:.17g};\n", constants_[instr.operand]);
+                s += std::format("    sp[top++] = {:.17e};\n", constants_[instr.operand]);
                 break;
             case PolishOp::load_var:
                 s += std::format("    sp[top++] = vars[{}][idx];\n", instr.operand);
@@ -392,26 +433,35 @@ auto FlatPolishProgram::to_cuda_source(std::string_view kernel_name) const -> Re
             case PolishOp::pow:
                 s += "    { double b = sp[--top]; sp[top - 1] = pow(sp[top - 1], b); }\n";
                 break;
-            case PolishOp::fn_sin: s += "    sp[top - 1] = sin(sp[top - 1]);\n"; break;
-            case PolishOp::fn_cos: s += "    sp[top - 1] = cos(sp[top - 1]);\n"; break;
-            case PolishOp::fn_tan: s += "    sp[top - 1] = tan(sp[top - 1]);\n"; break;
-            case PolishOp::fn_exp: s += "    sp[top - 1] = exp(sp[top - 1]);\n"; break;
-            case PolishOp::fn_ln:  s += "    sp[top - 1] = log(sp[top - 1]);\n"; break;
-            case PolishOp::fn_sqrt: s += "    sp[top - 1] = sqrt(sp[top - 1]);\n"; break;
-            case PolishOp::fn_abs: s += "    sp[top - 1] = fabs(sp[top - 1]);\n"; break;
-            case PolishOp::fn_sinh: s += "    sp[top - 1] = sinh(sp[top - 1]);\n"; break;
-            case PolishOp::fn_cosh: s += "    sp[top - 1] = cosh(sp[top - 1]);\n"; break;
-            case PolishOp::fn_tanh: s += "    sp[top - 1] = tanh(sp[top - 1]);\n"; break;
+            case PolishOp::fn_sin: call("sin"); break;
+            case PolishOp::fn_cos: call("cos"); break;
+            case PolishOp::fn_tan: call("tan"); break;
+            case PolishOp::fn_exp: call("exp"); break;
+            case PolishOp::fn_ln:
+                s += "    ok = ok && !(sp[top - 1] <= 0.0);\n";
+                call("log");
+                break;
+            case PolishOp::fn_sqrt:
+                s += "    ok = ok && !(sp[top - 1] < 0.0);\n";
+                call("sqrt");
+                break;
+            case PolishOp::fn_abs: call("fabs"); break;
+            case PolishOp::fn_sinh: call("sinh"); break;
+            case PolishOp::fn_cosh: call("cosh"); break;
+            case PolishOp::fn_tanh: call("tanh"); break;
         }
     }
-    s += "    out[idx] = sp[0];\n}\n";
+    s += "    out[idx] = ok && isfinite(sp[0]) ? sp[0] : __builtin_nan(\"\");\n}\n";
     return s;
 }
 
 auto FlatPolishProgram::to_triton_source(std::string_view kernel_name) const -> Result<std::string> {
-    if (kernel_name.empty()) return make_error<std::string>(MathError::domain_error);
+    if (!usable_name(kernel_name) || code_.empty()) return make_error<std::string>(MathError::domain_error);
     std::string s;
-    s += "import triton\nimport triton.language as tl\n\n";
+    s += "import triton\nimport triton.language as tl\n";
+    // triton.language itself has no pow, tan, sinh, cosh or tanh.
+    s += "from triton.language.extra import libdevice\n\n";
+    s += "# out[i] = f(v0[i], v1[i], ...) over tensors of torch.float64; NaN where f has no value.\n";
     s += "@triton.jit\ndef ";
     s += kernel_name;
     s += "(";
@@ -419,69 +469,65 @@ auto FlatPolishProgram::to_triton_source(std::string_view kernel_name) const -> 
         s += std::format("v{}_ptr, ", i);
     }
     s += "out_ptr, n_elements, BLOCK_SIZE: tl.constexpr):\n";
-    s += "    pid = tl.program_id(0)\n";
+    s += "    pid = tl.program_id(0).to(tl.int64)\n";
     s += "    offs = pid * BLOCK_SIZE + tl.arange(0, BLOCK_SIZE)\n";
     s += "    mask = offs < n_elements\n";
+    s += "    ok = tl.full([BLOCK_SIZE], True, tl.int1)\n";
     std::vector<std::string> stack;
-    std::size_t tmp_id = 0;
+    std::size_t next = 0;
+    // Gives the value a new name and puts that on the stack.
+    const auto push = [&](std::string_view value) {
+        auto name = std::format("t{}", next++);
+        s += std::format("    {} = {}\n", name, value);
+        stack.push_back(std::move(name));
+    };
+    const auto pop = [&] {
+        auto name = std::move(stack.back());
+        stack.pop_back();
+        return name;
+    };
+    const auto call = [&](std::string_view fn) { push(std::format("{}({})", fn, pop())); };
     for (const auto& instr : code_) {
         switch (instr.op) {
-            case PolishOp::push_const: {
-                auto name = std::format("t{}", tmp_id++);
-                s += std::format("    {} = tl.full([BLOCK_SIZE], {:.17g}, tl.float64)\n",
-                                 name, constants_[instr.operand]);
-                stack.push_back(std::move(name));
+            case PolishOp::push_const:
+                push(std::format("tl.full([BLOCK_SIZE], {:.17e}, tl.float64)", constants_[instr.operand]));
                 break;
-            }
-            case PolishOp::load_var: {
-                auto name = std::format("t{}", tmp_id++);
-                s += std::format("    {} = tl.load(v{}_ptr + offs, mask=mask, other=0.0)\n",
-                                 name, instr.operand);
-                stack.push_back(std::move(name));
+            case PolishOp::load_var:
+                push(std::format("tl.load(v{}_ptr + offs, mask=mask, other=0.0)", instr.operand));
                 break;
-            }
             case PolishOp::add:
-            case PolishOp::mul:
+            case PolishOp::mul: {
+                const auto b = pop();
+                const auto a = pop();
+                push(std::format("{} {} {}", a, instr.op == PolishOp::add ? '+' : '*', b));
+                break;
+            }
             case PolishOp::pow: {
-                auto b = std::move(stack.back()); stack.pop_back();
-                auto a = std::move(stack.back()); stack.pop_back();
-                auto name = std::format("t{}", tmp_id++);
-                if (instr.op == PolishOp::add) {
-                    s += std::format("    {} = {} + {}\n", name, a, b);
-                } else if (instr.op == PolishOp::mul) {
-                    s += std::format("    {} = {} * {}\n", name, a, b);
-                } else {
-                    s += std::format("    {} = tl.math.pow({}, {})\n", name, a, b);
-                }
-                stack.push_back(std::move(name));
+                const auto b = pop();
+                const auto a = pop();
+                push(std::format("libdevice.pow({}, {})", a, b));
                 break;
             }
-            default: {
-                auto a = std::move(stack.back()); stack.pop_back();
-                auto name = std::format("t{}", tmp_id++);
-                std::string fn = "tl.sin";
-                switch (instr.op) {
-                    case PolishOp::fn_sin: fn = "tl.sin"; break;
-                    case PolishOp::fn_cos: fn = "tl.cos"; break;
-                    case PolishOp::fn_tan: fn = "tl.math.tan"; break;
-                    case PolishOp::fn_exp: fn = "tl.exp"; break;
-                    case PolishOp::fn_ln: fn = "tl.log"; break;
-                    case PolishOp::fn_sqrt: fn = "tl.sqrt"; break;
-                    case PolishOp::fn_abs: fn = "tl.abs"; break;
-                    case PolishOp::fn_sinh: fn = "tl.math.sinh"; break;
-                    case PolishOp::fn_cosh: fn = "tl.math.cosh"; break;
-                    case PolishOp::fn_tanh: fn = "tl.math.tanh"; break;
-                    default: break;
-                }
-                s += std::format("    {} = {}({})\n", name, fn, a);
-                stack.push_back(std::move(name));
+            case PolishOp::fn_sin: call("libdevice.sin"); break;
+            case PolishOp::fn_cos: call("libdevice.cos"); break;
+            case PolishOp::fn_tan: call("libdevice.tan"); break;
+            case PolishOp::fn_exp: call("libdevice.exp"); break;
+            case PolishOp::fn_ln:
+                s += std::format("    ok = ok & ~({} <= 0.0)\n", stack.back());
+                call("libdevice.log");
                 break;
-            }
+            case PolishOp::fn_sqrt:
+                s += std::format("    ok = ok & ~({} < 0.0)\n", stack.back());
+                call("libdevice.sqrt");
+                break;
+            case PolishOp::fn_abs: call("tl.abs"); break;
+            case PolishOp::fn_sinh: call("libdevice.sinh"); break;
+            case PolishOp::fn_cosh: call("libdevice.cosh"); break;
+            case PolishOp::fn_tanh: call("libdevice.tanh"); break;
         }
     }
-    if (!stack.empty()) {
-        s += std::format("    tl.store(out_ptr + offs, {}, mask=mask)\n", stack.back());
-    }
+    s += std::format("    ok = ok & (tl.abs({}) <= {:.17e})\n", stack.back(), std::numeric_limits<double>::max());
+    s += std::format("    tl.store(out_ptr + offs, tl.where(ok, {}, float(\"nan\")), mask=mask)\n", stack.back());
     return s;
 }
 

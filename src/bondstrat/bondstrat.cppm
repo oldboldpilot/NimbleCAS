@@ -54,7 +54,7 @@ export namespace nimblecas::bondstrat {
 // Total carry-and-roll-down return over a horizon, as a fraction of the entry price:
 //   (price_rolled − price_now + coupon_income) / price_now.
 // `price_rolled` is the bond's price after time passes and it rolls down a static curve.
-// price_now <= 0 -> domain_error.
+// price_now <= 0 -> domain_error. This is holding_period_return of nimblecas.mmstrat.
 [[nodiscard]] auto carry_roll_return(double price_now, double price_rolled, double coupon_income)
     -> Result<double>;
 
@@ -124,14 +124,6 @@ auto butterfly_weights(double dur_lo, double dur_body, double dur_hi)
         return make_error<std::array<double, 2>>(MathError::domain_error);
     }
     return std::array<double, 2>{1.0 - w_hi, w_hi};
-}
-
-auto carry_roll_return(double price_now, double price_rolled, double coupon_income)
-    -> Result<double> {
-    if (!(price_now > 0.0) || !all_finite({price_now, price_rolled, coupon_income})) {
-        return make_error<double>(MathError::domain_error);
-    }
-    return finite_result((price_rolled - price_now + coupon_income) / price_now);
 }
 
 auto duration_convexity_pnl(double modified_duration, double convexity, double dy) noexcept

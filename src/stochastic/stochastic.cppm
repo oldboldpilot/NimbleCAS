@@ -178,6 +178,7 @@ struct AbsorbingChain {
 // with domain_error when Q is not square, or when s I - Q is singular (s is an eigenvalue
 // of Q -- the resolvent has a pole there). This is the numeric resolvent at a point; the
 // fully symbolic (s I - Q)^{-1} as a matrix of rational functions of s is not formed here.
+// This is resolvent(Q, s) of nimblecas.semigroup.
 [[nodiscard]] auto markov_resolvent(const Matrix& q, const Rational& s) -> Result<Matrix>;
 
 // The EXACT ruin probability of a simple biased random walk on the states {0, 1, ..., n}
@@ -864,21 +865,6 @@ auto absorbing_analysis(const Matrix& p) -> Result<AbsorbingChain> {
     out.fundamental = std::move(*nmat);
     out.absorption_probabilities = std::move(*bmat);
     return out;
-}
-
-auto markov_resolvent(const Matrix& q, const Rational& s) -> Result<Matrix> {
-    if (!q.is_square()) {
-        return make_error<Matrix>(MathError::domain_error);
-    }
-    auto si = Matrix::identity(q.rows()).scale(s);  // s I
-    if (!si) {
-        return si;
-    }
-    auto m = si->subtract(q);  // s I - Q
-    if (!m) {
-        return m;
-    }
-    return m->inverse();  // s an eigenvalue of Q => singular => domain_error
 }
 
 namespace {

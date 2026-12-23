@@ -14,6 +14,7 @@ using Complex = std::complex<double>;
 using Value = Result<WideComplex>;
 constexpr int kMostTerms = 300'000;
 constexpr std::int64_t kStop = WideReal::kBits + 16;
+constexpr double kNearOne = 1e-4;  // 1 - q from which Gamma_q is computed from Gamma
 constexpr std::int64_t kCertain = 60;  // bits that a value must have
 
 auto number(double v) -> WideComplex { return WideComplex{v}; }
@@ -150,8 +151,61 @@ auto gamma_domain(Complex z, double q) -> std::optional<MathError> {
     if (!finite(z) || !(q > 0.0) || !(q < 1.0)) {
         return MathError::domain_error;
     }
-    return 1.0 - q < 1e-5 || std::abs(z) > 1e6 ? std::optional{MathError::not_implemented} : std::nullopt;
+    // Near q = 1 the expansion in powers of t = -log q needs a small |z| t.
+    return std::abs(z) > 1e6 || (1.0 - q < kNearOne && (1.0 + std::abs(z)) * (1.0 - q) > 2.0) ? std::optional{MathError::not_implemented} : std::nullopt;
 }
+
+// B_0, B_1, .., B_n.
+auto bernoulli_numbers(std::size_t n) -> std::vector<WideReal> {
+    std::vector<WideReal> b{WideReal{1.0}};
+    for (std::size_t m = 1; m <= n; ++m) {
+        // sum_(k <= m) C(m + 1, k) B_k = 0
+        WideReal sum;
+        WideReal binomial{1.0};
+        for (const auto& [k, v] : b | std::views::enumerate) {
+            sum += binomial * v;
+            binomial = binomial * WideReal{static_cast<double>(m + 1) - static_cast<double>(k)} / WideReal{static_cast<double>(k) + 1.0};
+        }
+        b.push_back(m > 1 && m % 2 != 0 ? WideReal{} : -(sum / WideReal{static_cast<double>(m) + 1.0}));
+    }
+    return b;
+}
+
+// log(Gamma_q(z) / Gamma(z)) = (1 - z) log((1 - q) / t) - t (z^2 - z) / 4
+//     + sum_(k > 0) B_(2k) t^(2k) (B_(2k+1)(z) - B_(2k+1)) / (2k (2k)! (2k + 1)),
+// from the logarithm of 1 - q^(n+z) in powers of t (n + z), summed over n with the values zeta(-j, z). The series is
+// asymptotic, with terms that begin to grow at 2k = 4 pi^2 / t.
+auto gamma_quotient(const WideComplex& z, double q) -> Value {
+    constexpr std::size_t kMostPowers = 240;
+    static const std::vector<WideReal> b = bernoulli_numbers(kMostPowers + 1);
+    const WideReal t = -wide_log(WideReal{q});
+    Total total;
+    total.add((one() - z) * WideComplex{wide_log((WideReal{1.0} - WideReal{q}) / t)});
+    total.add(-((z * z - z) * WideComplex{t.scaled(-2)}));
+    WideReal factor{1.0};  // t^(2k) / (2k)!
+    std::int64_t before = 0;
+    for (std::size_t n = 2; n <= kMostPowers; n += 2) {
+        const auto even = static_cast<double>(n);
+        factor = factor * t * t / WideReal{even * (even - 1.0)};
+        // B_(n+1)(z) - B_(n+1) = sum_(j <= n) C(n + 1, j) B_j z^(n + 1 - j)
+        WideComplex value;
+        WideReal binomial{1.0};
+        for (const auto& [j, v] : b | std::views::take(n + 1) | std::views::enumerate) {
+            value = value * z + WideComplex{binomial * v};
+            binomial = binomial * WideReal{even + 1.0 - static_cast<double>(j)} / WideReal{static_cast<double>(j) + 1.0};
+        }
+        const std::size_t index = n;
+        const WideComplex term = value * z * WideComplex{b[index] * factor / WideReal{even * (even + 1.0)}};
+        total.add(term);
+        const std::int64_t size = term.is_zero() ? -1000 : term.exponent();
+        if (std::max(size, before) < -200) {
+            return wide_exp(total.sum);
+        }
+        before = size;
+    }
+    return fail(MathError::not_implemented);
+}
+
 // (q^z; q)_infinity, exactly 0 at z = 0, -1, ..
 auto gamma_product(const WideComplex& z, const WideComplex& q) -> Value {
     if (z.im.is_zero() && !(WideReal{} < z.re) && (z.re - z.re.nearest_integer()).is_zero()) {
@@ -168,6 +222,10 @@ auto q_gamma(Complex z, double q) -> Result<Complex> {
     }
     const WideComplex base = number(q);
     const WideComplex w{z};
+    if (1.0 - q < kNearOne) {
+        const WideComplex inverse = wide_reciprocal_gamma(w);
+        return narrowed(inverse.is_zero() ? fail(MathError::domain_error) : gamma_quotient(w, q).transform([&](const WideComplex& v) { return v / inverse; }));
+    }
     return narrowed(divided(infinite_product(base, base), gamma_product(w, base)).transform([&](const WideComplex& v) {
         return v * wide_exp((one() - w) * wide_log(one() - base));
     }));
@@ -180,6 +238,15 @@ auto q_beta(Complex a, Complex b, double q) -> Result<Complex> {
     const WideComplex base = number(q);
     const WideComplex x{a};
     const WideComplex y{b};
+    if (1.0 - q < kNearOne) {
+        if (const auto error = gamma_domain(a + b, q)) {
+            return make_error<Complex>(*error);
+        }
+        const WideComplex under = wide_reciprocal_gamma(x) * wide_reciprocal_gamma(y);
+        return narrowed(under.is_zero() ? fail(MathError::domain_error) : zip_results(gamma_quotient(x, q), gamma_quotient(y, q), gamma_quotient(x + y, q)).transform([&](const auto& v) {
+            return std::get<0>(v) * std::get<1>(v) / std::get<2>(v) * wide_reciprocal_gamma(x + y) / under;
+        }));
+    }
     const Value top = infinite_product(base, base).and_then([&](const WideComplex& p) {
         return gamma_product(x + y, base).transform([&](const WideComplex& s) { return p * s * (one() - base); });
     });
@@ -187,6 +254,40 @@ auto q_beta(Complex a, Complex b, double q) -> Result<Complex> {
         return gamma_product(y, base).transform([&](const WideComplex& s) { return p * s; });
     });
     return narrowed(divided(top, bottom));
+}
+
+auto q_bernoulli(std::int64_t n, Complex x, double q) -> Result<Complex> {
+    if (n < 0 || !finite(x) || !(q > 0.0) || !std::isfinite(q)) {
+        return make_error<Complex>(MathError::domain_error);
+    }
+    if (n > 1000) {
+        return make_error<Complex>(MathError::not_implemented);
+    }
+    const WideComplex base = number(q);
+    if (q == 1.0) {
+        // B_n(x)
+        const auto b = bernoulli_numbers(static_cast<std::size_t>(n));
+        Total total;
+        WideComplex power = one();
+        WideReal binomial{1.0};
+        for (const auto& [k, v] : b | std::views::reverse | std::views::enumerate) {
+            total.add(power * WideComplex{binomial * v});
+            power *= WideComplex{x};
+            binomial = binomial * WideReal{static_cast<double>(n - k)} / WideReal{static_cast<double>(k) + 1.0};
+        }
+        return narrowed(total.value(true));
+    }
+    const WideComplex step = wide_exp(WideComplex{x} * wide_log(base));
+    Total total;
+    WideComplex term = one();   // (-1)^r C(n, r) q^(rx)
+    WideComplex power = base;  // q^(r + 1)
+    for (std::int64_t r = 0; r <= n; ++r) {
+        const auto k = static_cast<double>(r) + 1.0;
+        total.add(term * number(k) / (one() - power));
+        term *= -(step * number(static_cast<double>(n - r)) / number(k));
+        power *= base;
+    }
+    return narrowed(total.value().transform([&](const WideComplex& v) { return v * wide_power(one() - base, 1 - n); }));
 }
 
 // --- Exponential and trigonometric functions ------------------------------------------
@@ -583,7 +684,7 @@ private:
     WideComplex power_;
 };
 
-auto double_sum(Double d, const WideComplex& q, const WideComplex& x, const WideComplex& y) -> Value {
+auto by_diagonals(Double d, const WideComplex& q, const WideComplex& x, const WideComplex& y) -> Value {
     // (q; q)_m and (q; q)_n.
     d.row.bottom.push_back(q);
     d.column.bottom.push_back(q);
@@ -633,6 +734,144 @@ auto double_sum(Double d, const WideComplex& q, const WideComplex& x, const Wide
     }
     // The part left out.
     return total.sum.is_zero() || total.sum.exponent() > total.largest - kBelow + kCertain + 20 ? total.value() : fail(MathError::not_implemented);
+}
+
+// The value to 300 bits.
+auto precise(const Series& s, const WideComplex& z) -> Value {
+    constexpr std::int64_t kPrecise = 300;
+    if (z.exponent() < -2) {
+        return summed(s, z);
+    }
+    return zip_results(continued(s, z, 1), continued(s, z, 5)).and_then([](const auto& v) {
+        const auto& [f, g] = v;
+        const WideComplex d = f - g;
+        return d.is_zero() || d.exponent() < g.exponent() - kPrecise ? Value{g} : fail(MathError::not_implemented);
+    });
+}
+
+// The same sum for |x| or |y| near 1. The factor in N = m + n is D(N) = D(inf) e(q^N) with a power series e, so that
+//     sum_(N >= J) = D(inf) sum_k e_k (row(x q^k) column(y q^k) - sum_(N < J) q^(kN) S_N),
+// where S_N is the sum over m + n = N without D, and row and column are single series, which are known up to |x| = 1.
+// J makes the upper parameters times q^J small.
+auto by_expansion(const Double& d, const WideComplex& q, const WideComplex& x, const WideComplex& y) -> Value {
+    if (q.is_zero()) {
+        // Every shifted factorial from the first on is 1 - a.
+        const auto quotient = [](const Quotient& f) { return divided(product_of(f.top, one()), product_of(f.bottom, one())); };
+        return zip_results(quotient(d.row), quotient(d.column), quotient(d.diagonal)).transform([&](const auto& v) {
+            const WideComplex right = std::get<0>(v) * x / (one() - x);
+            const WideComplex up = std::get<1>(v) * y / (one() - y);
+            return one() + std::get<2>(v) * (right + up + right * up);
+        });
+    }
+    std::int64_t upper = -1000;
+    for (const WideComplex& v : d.diagonal.top) {
+        upper = v.is_zero() ? upper : std::max(upper, v.exponent());
+    }
+    const double fall = -std::log2(wide_abs(q).to_double());
+    const double wanted = upper < -999 ? 0.0 : std::ceil(std::max(static_cast<double>(upper) + 12.0, 0.0) / fall);
+    const auto first = static_cast<std::size_t>(std::min(wanted, 700.0));
+    if (upper > -999 && static_cast<double>(upper) - fall * static_cast<double>(first) > -2.0) {
+        return fail(MathError::not_implemented);
+    }
+    Quotient row = d.row;
+    Quotient column = d.column;
+    row.bottom.push_back(q);
+    column.bottom.push_back(q);
+    Factors rows(row, q, x);
+    Factors columns(column, q, y);
+    Factors diagonal(d.diagonal, q, one());
+    Total total;
+    std::vector<WideComplex> anti;
+    for (std::size_t whole = 0; whole < first; ++whole) {
+        WideComplex sum;
+        for (std::size_t m = 0; m <= whole; ++m) {
+            const std::size_t n = whole - m;
+            const auto p = rows.at(m);
+            const auto r = columns.at(n);
+            if (!p || !r) {
+                return fail(MathError::domain_error);
+            }
+            sum += *p * *r;
+        }
+        const auto common = diagonal.at(whole);
+        if (!common) {
+            return fail(MathError::domain_error);
+        }
+        total.add(sum * *common);
+        anti.push_back(sum);
+    }
+    WideComplex limit = one();
+    for (const WideComplex& v : d.diagonal.top) {
+        const Value p = infinite_product(v, q);
+        if (!p) {
+            return p;
+        }
+        limit *= *p;
+    }
+    for (const WideComplex& v : d.diagonal.bottom) {
+        const Value p = infinite_product(v, q);
+        if (!p) {
+            return p;
+        }
+        if (p->is_zero()) {
+            return fail(MathError::domain_error);
+        }
+        limit /= *p;
+    }
+    // e(u) prod (1 - top u) = prod (1 - bottom u) e(qu)
+    std::vector<WideComplex> over = in_shift(d.diagonal.top);
+    std::vector<WideComplex> under = in_shift(d.diagonal.bottom);
+    const std::size_t order = std::max(over.size(), under.size());
+    over.resize(order);
+    under.resize(order);
+    std::deque<WideComplex> recent{one()};  // e_k, e_(k-1), ..
+    std::vector<WideComplex> powers(anti.size(), one());  // q^(kN)
+    std::vector<WideComplex> steps;
+    WideComplex step = one();
+    std::ranges::for_each(anti, [&](const auto&) {
+        steps.push_back(step);
+        step *= q;
+    });
+    WideComplex shift = one();  // q^k
+    int small = 0;
+    for (int k = 0; k < 2000; ++k) {
+        const auto both = zip_results(precise({d.row.top, d.row.bottom, q}, x * shift), precise({d.column.top, d.column.bottom, q}, y * shift));
+        if (!both) {
+            return make_error<WideComplex>(both.error());
+        }
+        const WideComplex product = std::get<0>(*both) * std::get<1>(*both);
+        WideComplex rest = product;
+        for (auto&& [s, p, by] : std::views::zip(anti, powers, steps)) {
+            rest -= s * p;
+            p *= by;
+        }
+        const WideComplex factor = limit * recent.front();
+        total.add(factor * rest);
+        // The products are right to 300 bits: the total is refused when what cancels comes near to that.
+        const WideComplex whole = factor * product;
+        total.largest = std::max(total.largest, whole.is_zero() ? total.largest : whole.exponent() - 192);
+        small = factor.is_zero() || (factor * rest).exponent() < total.largest - 160 ? small + 1 : 0;
+        if (small > 3 && whole.exponent() < total.largest + 100) {
+            return total.sum.is_zero() || total.sum.exponent() > total.largest - 150 + kCertain + 20 ? total.value() : fail(MathError::not_implemented);
+        }
+        shift *= q;
+        WideComplex next;
+        for (const auto& [i, a, b, e] : std::views::zip(std::views::iota(1), over | std::views::drop(1), under | std::views::drop(1), recent)) {
+            next += (b * wide_power(q, k + 1 - i) - a) * e;
+        }
+        recent.push_front(next / (one() - shift));
+        if (recent.size() >= order) {
+            recent.resize(std::max<std::size_t>(order - 1, 1));
+        }
+    }
+    return fail(MathError::not_implemented);
+}
+
+auto double_sum(const Double& d, const WideComplex& q, const WideComplex& x, const WideComplex& y) -> Value {
+    // The diagonals need about 150 / log2(1 / max(|x|, |y|)) terms in each direction.
+    const bool near_one = WideReal{0.36} < x.norm() || WideReal{0.36} < y.norm();
+    const auto computed = [&](bool expansion) { return expansion ? by_expansion(d, q, x, y) : by_diagonals(d, q, x, y); };
+    return computed(near_one).or_else([&](MathError e) { return e == MathError::not_implemented ? computed(!near_one) : fail(e); });
 }
 
 }  // namespace

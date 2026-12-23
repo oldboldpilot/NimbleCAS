@@ -194,13 +194,10 @@ auto AbelianGroup::coordinates(const Vector& x) const -> Result<Vector> {
     }
     const Vector y = row_times(x, v_, generators_);
     Vector out(y.begin() + static_cast<std::ptrdiff_t>(units_), y.end());
-    for (auto&& [c, d] : std::views::zip(out, torsion_)) {
-        c = c.mod(d).value();
-        if (c.is_negative()) {
-            c = c.add(d);
-        }
-    }
-    return out;
+    return try_for_each(std::views::zip(out, torsion_), [](auto&& item) {
+        auto& [c, d] = item;
+        return c.mod(d).transform([&](const BigInt& r) { c = r.is_negative() ? r.add(d) : r; });
+    }).transform([&] { return std::move(out); });
 }
 
 auto AbelianGroup::element(const Vector& coordinates) const -> Result<Vector> {
@@ -225,17 +222,17 @@ auto AbelianGroup::equal(const Vector& x, const Vector& y) const -> Result<bool>
 }
 
 auto AbelianGroup::element_order(const Vector& x) const -> Result<std::optional<BigInt>> {
-    return coordinates(x).transform([this](const Vector& y) -> std::optional<BigInt> {
+    return coordinates(x).and_then([this](const Vector& y) -> Result<std::optional<BigInt>> {
         if (std::ranges::any_of(y | std::views::drop(torsion_.size()),
                                 [](const BigInt& c) { return !c.is_zero(); })) {
             return std::nullopt;
         }
-        BigInt order = one();
-        for (auto&& [c, d] : std::views::zip(y, torsion_)) {
-            const BigInt part = d.divide(BigInt::gcd(c, d)).value();
-            order = order.multiply(part).divide(BigInt::gcd(order, part)).value();
-        }
-        return order;
+        return try_fold(std::views::zip(y, torsion_), one(), [](const BigInt& order, const auto& item) {
+            const auto& [c, d] = item;
+            return d.divide(BigInt::gcd(c, d)).and_then([&](const BigInt& part) {
+                return order.multiply(part).divide(BigInt::gcd(order, part));
+            });
+        });
     });
 }
 
@@ -317,27 +314,24 @@ auto Homomorphism::preimage(const Vector& y) const -> Result<std::optional<Vecto
     // z d = y v and c = z u.
     const auto m = stacked(images_, target_.relations());
     return smith(m, target_.generators())
-        .transform([&](const topology::SmithForm& form) -> std::optional<Vector> {
+        .and_then([&](const topology::SmithForm& form) {
+            using Division = std::pair<BigInt, BigInt>;  // quotient and remainder
             const Vector right = row_times(y, form.v.data, target_.generators());
-            Vector z(m.size());
-            auto value = right.begin();
-            auto solution = z.begin();
-            for (const BigInt& d : form.invariant_factors) {
-                const auto [q, r] = value->divmod(d).value();
-                if (!r.is_zero()) {
+            return try_transform(std::views::zip(form.invariant_factors, right), [](const auto& item) {
+                const auto& [d, value] = item;
+                return value.divmod(d);
+            }).transform([&](const std::vector<Division>& parts) -> std::optional<Vector> {
+                const auto nonzero = [](const BigInt& c) { return !c.is_zero(); };
+                if (std::ranges::any_of(parts, nonzero, &Division::second) ||
+                    std::ranges::any_of(right | std::views::drop(parts.size()), nonzero)) {
                     return std::nullopt;
                 }
-                *solution = q;
-                ++value;
-                ++solution;
-            }
-            if (std::ranges::any_of(value, right.end(),
-                                    [](const BigInt& c) { return !c.is_zero(); })) {
-                return std::nullopt;
-            }
-            Vector c = row_times(z, form.u.data, m.size());
-            c.resize(source_.generators());
-            return c;
+                Vector z(m.size());
+                std::ranges::transform(parts, z.begin(), &Division::first);
+                Vector c = row_times(z, form.u.data, m.size());
+                c.resize(source_.generators());
+                return c;
+            });
         });
 }
 
@@ -410,48 +404,72 @@ auto bring_pivot(PolyRows& m, std::size_t t) -> bool {
     return true;
 }
 
-// The nonzero diagonal of the Smith form over Q[x], monic.
-auto smith_diagonal(PolyRows m, std::size_t columns) -> std::vector<BigRationalPoly> {
-    std::vector<BigRationalPoly> diagonal;
-    for (std::size_t t = 0; t < std::min(m.size(), columns); ++t) {
-        while (true) {
-            if (!bring_pivot(m, t)) {
-                return diagonal;
-            }
-            // A monic pivot keeps the coefficients from growing.
-            const BigRational scale = m[t][t].leading_coefficient().reciprocal().value();
-            for (auto& entry : m[t]) {
-                entry = entry.scale(scale);
-            }
-            bool clean = true;
-            for (std::size_t i = t + 1; i < m.size(); ++i) {
-                subtract_row(m, i, t, m[i][t].divide(m[t][t]).value().quotient);
-                clean = clean && m[i][t].is_zero();
-            }
-            for (std::size_t j = t + 1; j < columns; ++j) {
-                subtract_column(m, j, t, m[t][j].divide(m[t][t]).value().quotient);
-                clean = clean && m[t][j].is_zero();
-            }
-            if (!clean) {
-                continue;  // a remainder of smaller degree is the next pivot
-            }
-            // The pivot must divide the rest; if not, bring an offender into its row.
-            std::optional<std::size_t> offender;
-            for (std::size_t i = t + 1; i < m.size() && !offender; ++i) {
-                if (std::ranges::any_of(m[i] | std::views::drop(t + 1), [&](const auto& entry) {
-                        return !entry.divide(m[t][t]).value().remainder.is_zero();
-                    })) {
-                    offender = i;
-                }
-            }
-            if (!offender) {
-                break;
-            }
-            subtract_row(m, t, *offender, BigRationalPoly::constant(BigRational::from_int(-1)));
+// One elimination of the row and the column of the nonzero pivot at (t, t): whether that finished
+// them and the pivot divides the rest.
+auto eliminate(PolyRows& m, std::size_t t, std::size_t columns) -> Result<bool> {
+    const auto by_pivot = [&](const BigRationalPoly& entry) { return entry.divide(m[t][t]); };
+    const auto make_monic = [&](const BigRational& scale) {
+        for (auto& entry : m[t]) {
+            entry = entry.scale(scale);
         }
-        diagonal.push_back(m[t][t]);
-    }
-    return diagonal;
+    };
+    const auto clear_row = [&](bool clean, std::size_t i) {
+        return by_pivot(m[i][t]).transform([&](const auto& division) {
+            subtract_row(m, i, t, division.quotient);
+            return clean && m[i][t].is_zero();
+        });
+    };
+    const auto clear_column = [&](bool clean, std::size_t j) {
+        return by_pivot(m[t][j]).transform([&](const auto& division) {
+            subtract_column(m, j, t, division.quotient);
+            return clean && m[t][j].is_zero();
+        });
+    };
+    // The row number if the pivot leaves a remainder in row i.
+    const auto offends = [&](std::size_t i) {
+        return try_find_first(m[i] | std::views::drop(t + 1), [&](const BigRationalPoly& entry) {
+            return by_pivot(entry).transform([&](const auto& division) {
+                return division.remainder.is_zero() ? std::nullopt : std::optional{i};
+            });
+        });
+    };
+    // A monic pivot keeps the coefficients from growing.
+    return m[t][t].leading_coefficient().reciprocal().transform(make_monic)
+        .and_then([&] { return try_fold(std::views::iota(t + 1, m.size()), true, clear_row); })
+        .and_then([&](bool clean) { return try_fold(std::views::iota(t + 1, columns), clean, clear_column); })
+        .and_then([&](bool clean) -> Result<bool> {
+            if (!clean) {
+                return false;  // a remainder of smaller degree is the next pivot
+            }
+            return try_find_first(std::views::iota(t + 1, m.size()), offends).transform([&](const std::optional<std::size_t>& offender) {
+                if (offender) {  // bring it into the row of the pivot
+                    subtract_row(m, t, *offender, BigRationalPoly::constant(BigRational::from_int(-1)));
+                }
+                return !offender;
+            });
+        });
+}
+
+// The nonzero diagonal of the Smith form over Q[x], monic.
+auto smith_diagonal(PolyRows m, std::size_t columns) -> Result<std::vector<BigRationalPoly>> {
+    struct Progress {
+        std::size_t t;  // the pivots before t are final
+        bool zero;      // and nothing but zeros is left
+    };
+    return try_while(Progress{0, false}, [&](const Progress& p) { return !p.zero && p.t < std::min(m.size(), columns); },
+                     [&](const Progress& p) -> Result<Progress> {
+                         if (!bring_pivot(m, p.t)) {
+                             return Progress{p.t, true};
+                         }
+                         return eliminate(m, p.t, columns).transform([&](bool done) { return Progress{done ? p.t + 1 : p.t, false}; });
+                     })
+        .transform([&](const Progress& p) {
+            std::vector<BigRationalPoly> diagonal;
+            for (std::size_t i = 0; i < p.t; ++i) {
+                diagonal.push_back(m[i][i]);
+            }
+            return diagonal;
+        });
 }
 
 }  // namespace
@@ -472,15 +490,16 @@ auto PolynomialModule::from_relations(std::size_t generators,
             return make_error<PolynomialModule>(MathError::not_implemented);
         }
     }
-    const auto diagonal = smith_diagonal(relations, generators);
-    PolynomialModule module;
-    module.rank_ = generators - diagonal.size();
-    for (const auto& d : diagonal) {
-        if (d.degree() > 0) {
-            module.factors_.push_back(d);
+    return smith_diagonal(relations, generators).transform([&](const std::vector<BigRationalPoly>& diagonal) {
+        PolynomialModule module;
+        module.rank_ = generators - diagonal.size();
+        for (const auto& d : diagonal) {
+            if (d.degree() > 0) {
+                module.factors_.push_back(d);
+            }
         }
-    }
-    return module;
+        return module;
+    });
 }
 
 auto PolynomialModule::from_matrix(const BigMatrix& a) -> Result<PolynomialModule> {
@@ -528,13 +547,13 @@ auto PolynomialModule::annihilator() const -> BigRationalPoly {
 namespace {
 
 auto divisors_of(const BigRationalPoly& f) -> Result<std::vector<ElementaryDivisor>> {
-    return factor_over_Q(f).transform([](const auto& parts) {
-        std::vector<ElementaryDivisor> out;
-        for (const auto& [prime, multiplicity] : parts) {
-            // An irreducible factor is not 0, so it has a monic form.
-            out.push_back({prime.monic().value(), static_cast<std::size_t>(multiplicity)});
-        }
-        return out;
+    return factor_over_Q(f).and_then([](const auto& parts) {
+        return try_transform(parts, [](const auto& part) {
+            const auto& [prime, multiplicity] = part;
+            return prime.monic().transform([&](BigRationalPoly p) {
+                return ElementaryDivisor{std::move(p), static_cast<std::size_t>(multiplicity)};
+            });
+        });
     });
 }
 

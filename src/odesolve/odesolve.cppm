@@ -372,6 +372,11 @@ public:
         }
         return Lu{std::move(a), std::move(pivots)};
     }
+    // The same, with this error for a matrix that has no factorization.
+    [[nodiscard]] static auto factor_or(Dense<T> a, MathError error) -> Result<Lu> {
+        auto lu = factor(std::move(a));
+        return lu ? Result<Lu>{*std::move(lu)} : make_error<Lu>(error);
+    }
 
     auto solve(std::span<T> b) const -> void {
         const std::size_t n = lu_.rows();
@@ -475,12 +480,36 @@ public:
     [[nodiscard]] virtual auto step() -> Result<Segment> = 0;
 };
 
+// The end of the next step from t towards `end`, and its length.
+struct Target {
+    double t1;
+    double size;
+};
+// h within the limits; undefined_value instead of not_converged for a step that has become too
+// small after a value that was not finite (`broken`).
+[[nodiscard]] auto target(const System& system, double t, double end, double h, bool broken) -> Result<Target>;
+
+// What the attempts at one step have met so far.
+struct Trial {
+    bool rejected = false;
+    bool broken = false;  // the last rejection was a value that was not finite
+    int failures = 0;     // rejections for the size of the error
+};
+
+// Repeats try_step, a Result<std::optional<T>>, until it gives a value.
+template <typename T, typename Step>
+[[nodiscard]] auto until_found(const Step& try_step) -> Result<T> {
+    return try_while(std::optional<T>{}, [](const std::optional<T>& x) { return !x.has_value(); },
+                     [&](std::optional<T>) -> Result<std::optional<T>> { return try_step(); })
+        .transform([](std::optional<T> x) { return *std::move(x); });
+}
+
 [[nodiscard]] auto make_explicit(System& system, OdeMethod method) -> std::unique_ptr<Stepper>;
 [[nodiscard]] auto make_radau(System& system) -> std::unique_ptr<Stepper>;
 [[nodiscard]] auto make_bdf(System& system) -> std::unique_ptr<Stepper>;
 [[nodiscard]] auto make_rodas(System& system) -> std::unique_ptr<Stepper>;
 [[nodiscard]] auto make_adams(System& system) -> std::unique_ptr<Stepper>;
-[[nodiscard]] auto make_collocation(System& system, OdeMethod method) -> std::unique_ptr<Stepper>;
+[[nodiscard]] auto make_collocation(System& system, OdeMethod method) -> Result<std::unique_ptr<Stepper>>;
 [[nodiscard]] auto make_composition(System& system, const SeparableSystem& separable, OdeMethod method)
     -> std::unique_ptr<Stepper>;
 [[nodiscard]] auto make_automatic(System& system) -> std::unique_ptr<Stepper>;

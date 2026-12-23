@@ -69,6 +69,12 @@ auto exchange(TestContext& t) -> void {
     // Two pairs that do not see each other, one without a temperature.
     const std::array<RadiatingSurface, 4> apart{{{.area = 1, .temperature = 400}, {.area = 1}, {.area = 1}, {.area = 1}}};
     t.expect(solve_enclosure(apart, {{0, 1, 0, 0}, {1, 0, 0, 0}, {0, 0, 0, 1}, {0, 0, 1, 0}}) == std::unexpected(MathError::division_by_zero), "apart");
+    // The last two surfaces see the hot one through a hole: with a share of 1e-9 they take its temperature, and with 1e-14
+    // rounding decides about them.
+    const std::array<RadiatingSurface, 3> hidden{{{.area = 1, .temperature = 400}, {.area = 1}, {.area = 1}}};
+    const auto behind = [&](double hole) { return solve_enclosure(hidden, {{1 - hole, hole, 0}, {hole, 0, 1 - hole}, {0, 1 - hole, hole}}); };
+    t.expect_that(behind(1e-9), [](const auto& s) { return std::abs(s.back().temperature - 400) < 1e-4; }, "through a hole");
+    t.expect_error(behind(1e-14), MathError::division_by_zero, "a hole that is too small");
 }
 
 }  // namespace

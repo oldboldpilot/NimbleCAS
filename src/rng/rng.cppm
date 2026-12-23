@@ -14,11 +14,6 @@
 // subtask its own independent stream. There is no global mutable state and no time /
 // entropy seeding — identical seeds always reproduce identical results.
 
-module;
-#if defined(__x86_64__)
-#include <immintrin.h>  // AVX-512 intrinsics for the vectorised counter core (GMF include).
-#endif
-
 export module nimblecas.rng;
 
 import std;
@@ -29,8 +24,14 @@ export namespace nimblecas {
 // SplitMix64 finalizer: a pure, invertible bit-mixing function that turns a sequentially
 // incremented state into a well-distributed 64-bit value. Used both directly (to expand
 // a seed into a key) and as a mixing primitive inside the counter core. Pure — no error
-// channel.
-[[nodiscard]] auto splitmix64(std::uint64_t x) noexcept -> std::uint64_t;
+// channel. Here with its body, because hash tables and filters call it in their inner loops and
+// at compile time.
+[[nodiscard]] constexpr auto splitmix64(std::uint64_t x) noexcept -> std::uint64_t {
+    x += 0x9E3779B97F4A7C15ULL;
+    x = (x ^ (x >> 30U)) * 0xBF58476D1CE4E5B9ULL;
+    x = (x ^ (x >> 27U)) * 0x94D049BB133111EBULL;
+    return x ^ (x >> 31U);
+}
 
 // The parallelisable primitive. Deterministically maps (key, counter) -> a
 // well-distributed 64-bit value via a Threefry-2x64 keyed bijection (20 rounds), so
@@ -166,44 +167,33 @@ struct ThreefryKeys {
 // is reached only after __builtin_cpu_supports("avx512f") confirms the ISA at run time. Every
 // operation is a per-lane mod-2^64 add / xor / rotate — identical semantics to the scalar
 // core — so each lane's output equals counter_u64(key, block_base + lane) bit-for-bit.
-__attribute__((target("avx512f"))) auto counter_u64_batch_avx512(
+using Words8 = std::uint64_t __attribute__((vector_size(64)));
+
+[[gnu::target("avx512f")]] auto counter_u64_batch_avx512(
     const ThreefryKeys& kk, std::uint64_t base, std::span<std::uint64_t> out) noexcept -> void {
-    const std::size_t blocks = out.size() / 8U;
-    const __m512i lane_id = _mm512_setr_epi64(0, 1, 2, 3, 4, 5, 6, 7);
-    const __m512i k0 = _mm512_set1_epi64(static_cast<long long>(kk.k[0]));
-    const __m512i k1v = _mm512_set1_epi64(static_cast<long long>(kk.k[1]));
-    for (std::size_t b = 0; b < blocks; ++b) {
-        const std::uint64_t block_base = base + b * 8ULL;
-        const __m512i ctr =
-            _mm512_add_epi64(_mm512_set1_epi64(static_cast<long long>(block_base)), lane_id);
-        __m512i x0 = _mm512_add_epi64(ctr, k0);
-        __m512i x1 = k1v;
+    constexpr Words8 lane_id{0, 1, 2, 3, 4, 5, 6, 7};
+    for (std::size_t b = 0; b < out.size() / 8U; ++b) {
+        const std::uint64_t first = base + b * 8U;
+        Words8 x0 = first + lane_id + kk.k[0];
+        Words8 x1 = kk.k[1] + Words8{};
         for (unsigned r = 0; r < 20U; ++r) {
-            x0 = _mm512_add_epi64(x0, x1);
-            x1 = _mm512_rolv_epi64(
-                x1, _mm512_set1_epi64(static_cast<long long>(threefry_rot[r % 8U])));
-            x1 = _mm512_xor_si512(x1, x0);
+            const std::uint64_t turn = threefry_rot[r % 8U];
+            x0 += x1;
+            x1 = __builtin_elementwise_fshl(x1, x1, turn + Words8{});  // rotates left
+            x1 ^= x0;
             if ((r + 1U) % 4U == 0U) {
                 const unsigned s = (r + 1U) / 4U;  // key-injection index 1..5
-                x0 = _mm512_add_epi64(x0, _mm512_set1_epi64(static_cast<long long>(kk.k[s % 3U])));
-                const std::uint64_t inject = kk.k[(s + 1U) % 3U] + s;  // wraps by design
-                x1 = _mm512_add_epi64(x1, _mm512_set1_epi64(static_cast<long long>(inject)));
+                x0 += kk.k[s % 3U];
+                x1 += kk.k[(s + 1U) % 3U] + s;  // wraps by design
             }
         }
-        _mm512_storeu_si512(out.subspan(b * 8ULL).data(), _mm512_xor_si512(x0, x1));
+        std::ranges::copy(__builtin_bit_cast(std::array<std::uint64_t, 8>, x0 ^ x1),
+                          out.subspan(b * 8ULL).first<8>().begin());
     }
 }
 #endif
 
 }  // namespace
-
-auto splitmix64(std::uint64_t x) noexcept -> std::uint64_t {
-    x += 0x9E3779B97F4A7C15ULL;
-    std::uint64_t z = x;
-    z = (z ^ (z >> 30U)) * 0xBF58476D1CE4E5B9ULL;
-    z = (z ^ (z >> 27U)) * 0x94D049BB133111EBULL;
-    return z ^ (z >> 31U);
-}
 
 auto counter_u64(std::uint64_t key, std::uint64_t counter) noexcept -> std::uint64_t {
     // Threefry-2x64-20: a keyed bijection over a 128-bit block. We only expose a single

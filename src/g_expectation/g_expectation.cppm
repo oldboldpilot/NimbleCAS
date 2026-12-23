@@ -39,7 +39,8 @@ struct ProbabilityRange {
 
 struct GHeatValue {
     double value;
-    double difference;  // to the finer of the two grids that were combined: an estimate of the error, not a bound
+    double difference;  // to the finer of the two grids that were combined: an estimate of the error, not a bound. It can be far
+                        // too small when f has a kink, whose place between the points decides the error
 };
 // u(t, x) for the G-heat equation from f, by an explicit monotone scheme on x +- width deviations, with `points` places and
 // with twice as many, and one step of extrapolation. Beyond the ends f is continued by lines; f should not grow faster than

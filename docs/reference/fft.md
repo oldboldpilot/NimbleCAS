@@ -63,7 +63,7 @@ not an error: it yields an empty vector.
 | `fft` | Forward DFT, `X_k = sum_j x_j exp(-2*pi*i*k*j/n)`. Radix-2 for power-of-two `n`, Bluestein otherwise. Empty input → empty. |
 | `ifft` | Inverse DFT, `x_j = (1/n) sum_k X_k exp(+2*pi*i*k*j/n)`, via `conj . fft . conj / n`. Round-trips `fft` to `~1e-10`. Empty input → empty. |
 | `fft_real` | Real-input convenience: embeds real samples as complex numbers with zero imaginary part and forwards to `fft`. Any length. Empty input → empty. |
-| `convolve` | **Linear** convolution of two real sequences, `(a * b)_k = sum_j a_j b_{k-j}`, returning a length-`la + lb - 1` real vector. Either input empty → empty. |
+| `convolve` | **Linear** convolution of two real sequences, `(a * b)_k = sum_j a_j b_{k-j}`, returning a length-`la + lb - 1` real vector. Either input empty → empty. When one input has at most 32 entries the sums are formed directly: exact for integers. |
 
 ## Error model
 

@@ -181,11 +181,11 @@ deterministic fork–join layer with a backend chosen at compile time:
 
 | Platform | Backend |
 | :--- | :--- |
-| Windows | Microsoft PPL (Concurrency Runtime) |
+| Windows | `std::for_each` with `std::execution::par` |
 | Linux/macOS (with oneTBB headers) | Intel oneTBB |
 | otherwise | serial fallback (identical results) |
 
-The TBB/PPL headers live in the global module fragment and are invisible to
+The TBB headers live in the global module fragment and are invisible to
 importers; all runtime calls are confined to the concrete functions
 `for_ranges` / `invoke2`. The exported combinators — `transform_index`,
 `transform`, and the cost-gated `transform_index_if` — are thin `std`-only

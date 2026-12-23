@@ -26,9 +26,6 @@
 
 module;
 #include <cassert>
-#if defined(__x86_64__) || defined(__i386__)
-#include <immintrin.h>  // AVX-512 batched inverse-normal transform (normal_fill hot path)
-#endif
 
 export module nimblecas.pricing;
 
@@ -91,6 +88,7 @@ struct McResult {
 
 // --- Standard-normal helpers (exposed: useful to callers and to plotting) ---
 [[nodiscard]] auto norm_pdf(double x) -> double;
+// normal_cdf and normal_quantile of nimblecas.special; norm_cdf also takes infinities (0 and 1), and gives a NaN for one.
 [[nodiscard]] auto norm_cdf(double x) -> double;
 [[nodiscard]] auto inverse_norm_cdf(double p) -> Result<double>;
 
@@ -301,52 +299,6 @@ constexpr double kInvSqrt2Pi = 0.3989422804014327;
 
 auto norm_pdf(double x) -> double { return kInvSqrt2Pi * std::exp(-0.5 * x * x); }
 
-auto norm_cdf(double x) -> double {
-    // Correctly-rounded via the C library erfc (available through import std): more accurate
-    // than a rational approximation, especially in the tails.
-    return 0.5 * std::erfc(-x / kSqrt2);
-}
-
-auto inverse_norm_cdf(double p) -> Result<double> {
-    if (!(p > 0.0 && p < 1.0)) { return make_error<double>(MathError::domain_error); }
-    // Acklam's rational approximation, then one Halley refinement against erfc for ~machine
-    // accuracy across the whole (0,1) range.
-    static constexpr std::array<double, 6> a{
-        -3.969683028665376e+01, 2.209460984245205e+02, -2.759285104469687e+02,
-        1.383577518672690e+02, -3.066479806614716e+01, 2.506628277459239e+00};
-    static constexpr std::array<double, 5> b{
-        -5.447609879822406e+01, 1.615858368580409e+02, -1.556989798598866e+02,
-        6.680131188771972e+01, -1.328068155288572e+01};
-    static constexpr std::array<double, 6> c{
-        -7.784894002430293e-03, -3.223964580411365e-01, -2.400758277161838e+00,
-        -2.549732539343734e+00, 4.374664141464968e+00, 2.938163982698783e+00};
-    static constexpr std::array<double, 4> d{
-        7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e+00,
-        3.754408661907416e+00};
-    constexpr double p_low = 0.02425;
-    constexpr double p_high = 1.0 - p_low;
-    double x = 0.0;
-    if (p < p_low) {
-        const double q = std::sqrt(-2.0 * std::log(p));
-        x = (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) /
-            ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1.0);
-    } else if (p <= p_high) {
-        const double q = p - 0.5;
-        const double r = q * q;
-        x = (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q /
-            (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1.0);
-    } else {
-        const double q = std::sqrt(-2.0 * std::log(1.0 - p));
-        x = -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) /
-             ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1.0);
-    }
-    // Halley step: e = Phi(x) - p, u = e / phi(x); x -= u/(1 + x*u/2).
-    const double e = norm_cdf(x) - p;
-    const double u = e / norm_pdf(x);
-    x -= u / (1.0 + 0.5 * x * u);
-    return x;
-}
-
 namespace {
 // Acklam's rational inverse-normal WITHOUT the Halley refinement — ~1.15e-9 relative error,
 // which is ~six orders of magnitude below Monte Carlo sampling error, so the erfc+exp of the
@@ -366,7 +318,7 @@ inline constexpr std::array<double, 4> kAckD{7.784695709041462e-03, 3.2246712907
 inline constexpr double kAckPlow = 0.02425;
 
 // Central-region rational R(p) for p in [plow, 1-plow]. Explicit std::fma so it is bit-identical
-// to the AVX-512 _mm512_fmadd path in normal_transform_avx512 regardless of -ffp-contract (Rule 55).
+// to the fused AVX-512 path in normal_transform_avx512 regardless of -ffp-contract (Rule 55).
 [[nodiscard]] auto acklam_central(double p) -> double {
     const double q = p - 0.5;
     const double r = q * q;
@@ -433,7 +385,7 @@ auto normal_at(std::uint64_t key, std::uint64_t index) -> double {
 // --- Batched bits -> standard-normal transform, dynamically dispatched (Rule 29) ---
 // out[i] = bits_to_normal(bits[i]) for every i. The scalar path is the reference and portable
 // fallback; the AVX-512 path vectorises Acklam's CENTRAL region (~95 % of draws: a branchless
-// rational, evaluated with _mm512_fmadd to match the explicit-fma scalar central bit-for-bit) and
+// rational, evaluated with a fused multiply-add to match the explicit-fma scalar central bit-for-bit) and
 // handles the ~5 % tail lanes (which need a log/sqrt) by DEFERRING them into a bounded buffer that
 // is flushed through the vectorised simd::log_into — so even the tail log is 8-wide, not scalar
 // libm. Every ISA path is BIT-IDENTICAL to the per-index scalar bits_to_normal (verified in
@@ -445,14 +397,18 @@ auto normal_transform_scalar(std::span<const std::uint64_t> bits, std::span<doub
     }
 }
 #if defined(__x86_64__) || defined(__i386__)
+using Doubles8 = double __attribute__((vector_size(64)));
+using Words8 = std::uint64_t __attribute__((vector_size(64)));
+
+// The same value in every lane.
+[[gnu::target("avx512f"), gnu::always_inline]] inline auto all8(double x) noexcept -> Doubles8 {
+    return x - Doubles8{};
+}
+
 [[gnu::target("avx512f,avx512dq")]] auto normal_transform_avx512(std::span<const std::uint64_t> bits,
                                                                  std::span<double> out) noexcept
     -> void {
     const std::size_t n = out.size();
-    const __m512d scale = _mm512_set1_pd(1.0 / 9007199254740992.0);  // 1 / 2^53
-    const __m512d lo = _mm512_set1_pd(1e-15);
-    const __m512d hi = _mm512_set1_pd(1.0 - 1e-15);
-    const __m512d half = _mm512_set1_pd(0.5);
     // Deferred tail-log buffer. The ~5 % of lanes outside [plow, 1-plow] each need a log/sqrt;
     // instead of a per-lane scalar libm log we collect their tail p-values and flush them through
     // the vectorised simd::log_into in bounded batches, then finish the cheap tail rational scalar.
@@ -480,28 +436,31 @@ auto normal_transform_scalar(std::span<const std::uint64_t> bits, std::span<doub
     };
     std::size_t i = 0;
     for (; i + 8 <= n; i += 8) {
-        const __m512i b = _mm512_loadu_si512(bits.subspan(i).data());
-        __m512d u = _mm512_mul_pd(_mm512_cvtepu64_pd(_mm512_srli_epi64(b, 11)), scale);
-        u = _mm512_min_pd(_mm512_max_pd(u, lo), hi);  // clamp to (0,1) endpoints
-        const __m512d q = _mm512_sub_pd(u, half);
-        const __m512d r = _mm512_mul_pd(q, q);
-        __m512d num = _mm512_set1_pd(kAckA[0]);
-        num = _mm512_fmadd_pd(num, r, _mm512_set1_pd(kAckA[1]));
-        num = _mm512_fmadd_pd(num, r, _mm512_set1_pd(kAckA[2]));
-        num = _mm512_fmadd_pd(num, r, _mm512_set1_pd(kAckA[3]));
-        num = _mm512_fmadd_pd(num, r, _mm512_set1_pd(kAckA[4]));
-        num = _mm512_fmadd_pd(num, r, _mm512_set1_pd(kAckA[5]));
-        num = _mm512_mul_pd(num, q);
-        __m512d den = _mm512_set1_pd(kAckB[0]);
-        den = _mm512_fmadd_pd(den, r, _mm512_set1_pd(kAckB[1]));
-        den = _mm512_fmadd_pd(den, r, _mm512_set1_pd(kAckB[2]));
-        den = _mm512_fmadd_pd(den, r, _mm512_set1_pd(kAckB[3]));
-        den = _mm512_fmadd_pd(den, r, _mm512_set1_pd(kAckB[4]));
-        den = _mm512_fmadd_pd(den, r, _mm512_set1_pd(1.0));
-        _mm512_storeu_pd(out.subspan(i).data(), _mm512_div_pd(num, den));  // central value for all 8 lanes
+        std::array<std::uint64_t, 8> draws;
+        std::ranges::copy(bits.subspan(i).first<8>(), draws.begin());
+        Doubles8 u = __builtin_convertvector(__builtin_bit_cast(Words8, draws) >> 11U, Doubles8) *
+                     (1.0 / 9007199254740992.0);  // 1 / 2^53
+        u = u < 1e-15 ? all8(1e-15) : u;          // clamp to (0,1) endpoints
+        u = u > 1.0 - 1e-15 ? all8(1.0 - 1e-15) : u;
+        const Doubles8 q = u - 0.5;
+        const Doubles8 r = q * q;
+        Doubles8 num = all8(kAckA[0]);
+        num = __builtin_elementwise_fma(num, r, all8(kAckA[1]));
+        num = __builtin_elementwise_fma(num, r, all8(kAckA[2]));
+        num = __builtin_elementwise_fma(num, r, all8(kAckA[3]));
+        num = __builtin_elementwise_fma(num, r, all8(kAckA[4]));
+        num = __builtin_elementwise_fma(num, r, all8(kAckA[5]));
+        num *= q;
+        Doubles8 den = all8(kAckB[0]);
+        den = __builtin_elementwise_fma(den, r, all8(kAckB[1]));
+        den = __builtin_elementwise_fma(den, r, all8(kAckB[2]));
+        den = __builtin_elementwise_fma(den, r, all8(kAckB[3]));
+        den = __builtin_elementwise_fma(den, r, all8(kAckB[4]));
+        den = __builtin_elementwise_fma(den, r, all8(1.0));
+        // The central value for all 8 lanes.
+        std::ranges::copy(__builtin_bit_cast(std::array<double, 8>, num / den), out.subspan(i).first<8>().begin());
         // Defer the rare tail lanes (u outside [kAckPlow, 1-kAckPlow]); flush overwrites them.
-        alignas(64) std::array<double, 8> ub;
-        _mm512_store_pd(ub.data(), u);
+        const auto ub = __builtin_bit_cast(std::array<double, 8>, u);
         std::size_t slot = i;
         for (const double lane : ub) {
             if (lane < kAckPlow || lane > 1.0 - kAckPlow) {
@@ -590,16 +549,16 @@ namespace {
     const double pdf_d1 = norm_pdf(d1);
     if (call) {
         g.price = S * disc_q * Nd1 - K * disc_r * Nd2;
-        g.delta = disc_q * norm_cdf(d1);
-        g.rho = K * T * disc_r * norm_cdf(d2);
+        g.delta = disc_q * Nd1;
+        g.rho = K * T * disc_r * Nd2;
         g.theta = -S * disc_q * pdf_d1 * sig / (2.0 * sqrtT)
-                  - r * K * disc_r * norm_cdf(d2) + q * S * disc_q * norm_cdf(d1);
+                  - r * K * disc_r * Nd2 + q * S * disc_q * Nd1;
     } else {
         g.price = K * disc_r * Nd2 - S * disc_q * Nd1;
-        g.delta = -disc_q * norm_cdf(-d1);
-        g.rho = -K * T * disc_r * norm_cdf(-d2);
+        g.delta = -disc_q * Nd1;
+        g.rho = -K * T * disc_r * Nd2;
         g.theta = -S * disc_q * pdf_d1 * sig / (2.0 * sqrtT)
-                  + r * K * disc_r * norm_cdf(-d2) - q * S * disc_q * norm_cdf(-d1);
+                  + r * K * disc_r * Nd2 - q * S * disc_q * Nd1;
     }
     g.gamma = disc_q * pdf_d1 / (S * sig * sqrtT);
     g.vega = S * disc_q * pdf_d1 * sqrtT;

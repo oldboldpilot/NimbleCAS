@@ -26,7 +26,7 @@ Answers are exact. A search that runs out of steps reports it in its result, not
 | `pack_bins` | As few bins as possible: best fit, then a search. |
 | `fewest_bins_bound` | A lower bound on the number of bins. |
 | `fewest_coins` | The fewest coins that give the amount, or `nullopt`. |
-| `largest_unpayable` | The largest amount the coins cannot give; `-1` if they give all. |
+| `largest_unpayable` | The largest amount the coins cannot give; `-1` if they give all. This is `frobenius_number` of [`diophantine`](diophantine.md). |
 
 `IntegerProgram` maximizes `objective * x` with `rows * x <= bounds` and `x >= 0`.
 

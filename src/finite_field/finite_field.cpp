@@ -288,13 +288,18 @@ auto to_u64(const BigInt& v) -> u64 {
     return r;
 }
 
+// Division for divisors that are not 0 by the course of the computation. It is total: a = q b + r
+// holds for b = 0 too, with the quotient 0 and the remainder a.
+auto quotient(const BigInt& a, const BigInt& b) -> BigInt { return a.divide(b).value_or(BigInt{}); }
+auto divided(const BigInt& a, const BigInt& b) -> std::pair<BigInt, BigInt> { return a.divmod(b).value_or(std::pair{BigInt{}, a}); }
+
 auto ExtensionOps::pow(Element a, const BigInt& e) const -> Element {
     // e >= 0: take it 32 bits at a time, lowest first.
     const BigInt radix = big(u64{1} << 32U);
     BigInt rest = e;
     Element r = one();
     while (!rest.is_zero()) {
-        const auto [q, low] = rest.divmod(radix).value();
+        const auto [q, low] = divided(rest, radix);
         r = mul(r, pow(a, to_u64(low)));
         rest = q;
         if (!rest.is_zero()) {
@@ -330,7 +335,7 @@ auto unit_group_factors(u64 p, std::size_t n) -> Result<std::map<BigInt, std::ui
         BigInt value = big(p).pow(d).subtract(big(1));
         for (const auto& [e, phi] : cyclotomic) {
             if (d % e == 0) {
-                value = value.divide(phi).value();
+                value = quotient(value, phi);
             }
         }
         cyclotomic.emplace(d, value);
@@ -356,7 +361,7 @@ auto order_of(const ExtensionOps& ops, const Element& a,
     BigInt order = big(ops.base.p).pow(ops.length()).subtract(big(1));
     for (const auto& [prime, exponent] : primes) {
         for (std::uint32_t i = 0; i < exponent; ++i) {
-            const BigInt smaller = order.divide(prime).value();
+            const BigInt smaller = quotient(order, prime);
             if (ops.pow(a, smaller) != ops.one()) {
                 break;
             }
@@ -622,7 +627,7 @@ auto Field::from_index(const BigInt& i) const -> Result<Element> {
     BigInt rest = i;
     Element r = zero();
     for (u64& c : r) {
-        const auto [q, digit] = rest.divmod(big(p_)).value();
+        const auto [q, digit] = divided(rest, big(p_));
         c = to_u64(digit);
         rest = q;
     }
@@ -797,7 +802,7 @@ auto Field::primitive_element() const -> Result<Element> {
             break;
         }
         if (std::ranges::all_of(*primes, [&](const auto& prime) {
-                return ops.pow(*a, group.divide(prime.first).value()) != ops.one();
+                return ops.pow(*a, quotient(group, prime.first)) != ops.one();
             })) {
             return *a;
         }
@@ -829,7 +834,7 @@ auto Field::discrete_log(const Element& base, const Element& a) const
     for (const auto& [prime, exponent] : *primes) {
         std::uint32_t e = 0;
         BigInt power = big(1);
-        while (e < exponent && order.mod(power.multiply(prime)).value().is_zero()) {
+        while (e < exponent && divided(order, power.multiply(prime)).second.is_zero()) {
             power = power.multiply(prime);
             ++e;
         }
@@ -839,15 +844,15 @@ auto Field::discrete_log(const Element& base, const Element& a) const
         if (prime > big(kMaxSubgroup)) {
             return make_error<std::optional<BigInt>>(MathError::not_converged);
         }
-        const BigInt cofactor = order.divide(power).value();
+        const BigInt cofactor = quotient(order, power);
         const Element g = ops.pow(base, cofactor);
         const Element h = ops.pow(a, cofactor);
-        const Element gamma = ops.pow(g, power.divide(prime).value());
+        const Element gamma = ops.pow(g, quotient(power, prime));
         BigInt x;
         BigInt digit = big(1);
         for (std::uint32_t k = 0; k < e; ++k) {
             const Element rest = ops.mul(ops.inv(ops.pow(g, x)), h);
-            const Element target = ops.pow(rest, power.divide(digit.multiply(prime)).value());
+            const Element target = ops.pow(rest, quotient(power, digit.multiply(prime)));
             x = x.add(digit.multiply(big(baby_giant(ops, gamma, target, to_u64(prime)))));
             digit = digit.multiply(prime);
         }
@@ -857,11 +862,7 @@ auto Field::discrete_log(const Element& base, const Element& a) const
     if (moduli.empty()) {
         return Answer{BigInt{}};
     }
-    const auto x = nimblecas::crt(residues, moduli);
-    if (!x) {
-        return std::unexpected(x.error());
-    }
-    return Answer{x->mod(order).value()};
+    return nimblecas::crt(residues, moduli).and_then([&](const BigInt& x) { return x.mod(order); }).transform([](BigInt x) { return std::optional{std::move(x)}; });
 }
 
 // ---- PolynomialRing ---------------------------------------------------------------------------
@@ -973,7 +974,7 @@ auto PolynomialRing::power_mod(const FieldPoly& f, const BigInt& e, const FieldP
     FieldPoly square = remainder(ops, *a, *m);
     FieldPoly r = remainder(ops, FieldPoly{ops.one()}, *m);
     for (BigInt rest = e; !rest.is_zero();) {
-        const auto [q, low] = rest.divmod(radix).value();
+        const auto [q, low] = divided(rest, radix);
         r = times_mod(ops, r, power_small(ops, square, to_u64(low), *m), *m);
         rest = q;
         if (!rest.is_zero()) {

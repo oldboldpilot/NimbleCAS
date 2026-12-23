@@ -25,7 +25,9 @@ export namespace nimblecas {
 // Monte Carlo estimate of the definite integral ∫_a^b f(x) dx = (b − a) · mean(f(U)),
 // with U drawn uniformly on [a, b]. Returns domain_error if `f` is empty, b < a, either bound
 // is not finite, or samples == 0 (b == a is allowed and integrates to 0); overflow if the
-// finite bounds are so far apart that b − a is not finite.
+// finite bounds are so far apart that b − a is not finite; not_implemented if samples exceeds
+// kMaxMontecarloSamples (2^40: the work grows linearly with it, with no way to refine the
+// estimate further without more samples, and a run past this is no longer a sensible ask).
 //
 // REPRODUCIBILITY: a key is derived from `seed` via splitmix64, then sample i uses
 // x_i = a + uniform_unit(counter_u64(key, i)) · (b − a). Every sample is a pure function
@@ -40,10 +42,14 @@ export namespace nimblecas {
 // Samples per block of the fixed decomposition shared by the serial and parallel
 // estimators. Part of the RESULT, not a tuning knob: changing it changes `integrate`'s
 // low-order bits (never `estimate_pi`'s, whose integer hit count is grouping-free).
+// The most samples a single call takes before refusing: the cost is linear in this, with no
+// shortcut, so a caller asking for more is asking for unbounded work.
+inline constexpr std::uint64_t kMaxMontecarloSamples = std::uint64_t{1} << 40U;
+
 inline constexpr std::uint64_t montecarlo_block = std::uint64_t{1} << 16U;
 
 // `integrate`, with the blocks evaluated concurrently on the `parallel` runtime (TBB on
-// Linux/macOS, PPL on Windows). Returns exactly what `integrate` returns for the same
+// Linux/macOS, the standard library on Windows). Returns exactly what `integrate` returns for the same
 // arguments — bit-identical, independent of thread count and scheduling — and the same
 // domain errors. PRECONDITIONS: `f` is invoked concurrently from several threads, so it must
 // be safe to call concurrently (a pure function is; one mutating captured state is not). And
@@ -58,7 +64,8 @@ inline constexpr std::uint64_t montecarlo_block = std::uint64_t{1} << 16U;
 // per sample — counter_u64(key, 2i) and counter_u64(key, 2i+1) — count the darts with
 // x² + y² < 1 (inside the unit quarter circle), and return 4 · hits / samples. Like
 // `integrate`, each sample is a pure function of its index, so the estimate is
-// partition-independent. Returns domain_error if samples == 0 or samples > 2^63 (sample i
+// partition-independent. Returns domain_error if samples == 0; not_implemented above
+// kMaxMontecarloSamples (sample i
 // reads counters 2i and 2i+1, which would wrap and replay earlier darts beyond that).
 [[nodiscard]] auto estimate_pi(std::uint64_t samples, std::uint64_t seed) -> Result<double>;
 
@@ -78,19 +85,19 @@ inline constexpr std::uint64_t montecarlo_block = std::uint64_t{1} << 16U;
 // however many were accepted (possibly fewer than `want`, possibly empty). It therefore
 // always terminates and can never spin forever, even for a pathological pdf/m_bound. The
 // returned vector holds only accepted x values, each in [a, b]. Returns domain_error if
-// `pdf` is empty, b < a, a bound is not finite, m_bound is not a positive number (≤ 0 or
-// NaN), want == 0, or max_trials == 0; overflow if b − a is not finite.
+// `pdf` is empty, b < a, a bound is not finite, m_bound is not a finite positive number (≤ 0,
+// NaN or infinite), want == 0, or max_trials == 0; overflow if b − a is not finite;
+// not_implemented if `max_trials` exceeds kMaxMontecarloSamples (so the guaranteed
+// termination above is also a bounded one; `want` alone is harmless since the loop
+// still costs at most max_trials proposals).
 [[nodiscard]] auto rejection_sample(const std::function<double(double)>& pdf, double a, double b,
                                     double m_bound, std::uint64_t want, std::uint64_t seed,
                                     std::uint64_t max_trials) -> Result<std::vector<double>>;
 
-// Arithmetic mean of a sample. Returns domain_error on an empty span.
+// The mean and the variance of a sample: real_mean and real_variance of nimblecas.statbase. The variance is the
+// unbiased one, for at least 2 points, or with sample == false that of a population. domain_error for too few points
+// and for a value that is not finite; overflow for a result out of range.
 [[nodiscard]] auto sample_mean(std::span<const double> data) -> Result<double>;
-
-// Variance of a sample. With sample == true the unbiased estimator with Bessel's (n − 1)
-// correction is used and at least 2 points are required (fewer → domain_error). With
-// sample == false the population variance (divide by n) is returned and a single point is
-// allowed. An empty span is always a domain_error.
 [[nodiscard]] auto sample_variance(std::span<const double> data, bool sample = true)
     -> Result<double>;
 
@@ -181,6 +188,9 @@ auto integrate_impl(const std::function<double(double)>& f, double a, double b,
     if (!f || !std::isfinite(a) || !std::isfinite(b) || b < a || samples == 0) {
         return make_error<double>(MathError::domain_error);
     }
+    if (samples > kMaxMontecarloSamples) {
+        return make_error<double>(MathError::not_implemented);
+    }
     const double width = b - a;
     if (!std::isfinite(width)) {  // e.g. [-1e308, 1e308]; same verdict as rng::uniform_double
         return make_error<double>(MathError::overflow);
@@ -189,13 +199,20 @@ auto integrate_impl(const std::function<double(double)>& f, double a, double b,
     const double sum = sum_blocks(samples, parallel, 0.0, [&](std::uint64_t blk) {
         return integrate_block(f, key, a, width, samples, blk);
     });
-    return width * (sum / static_cast<double>(samples));
+    const double result = width * (sum / static_cast<double>(samples));
+    if (!std::isfinite(result)) {  // a huge width times a huge f, e.g. [-1e300, 0] and f(x) = x
+        return make_error<double>(MathError::overflow);
+    }
+    return result;
 }
 
 auto estimate_pi_impl(std::uint64_t samples, std::uint64_t seed, bool parallel)
     -> Result<double> {
-    if (samples == 0 || samples > (std::uint64_t{1} << 63U)) {
+    if (samples == 0) {
         return make_error<double>(MathError::domain_error);
+    }
+    if (samples > kMaxMontecarloSamples) {
+        return make_error<double>(MathError::not_implemented);
     }
     const std::uint64_t key = splitmix64(seed);
     const std::uint64_t hits = sum_blocks(samples, parallel, std::uint64_t{0},
@@ -228,8 +245,14 @@ auto rejection_sample(const std::function<double(double)>& pdf, double a, double
     -> Result<std::vector<double>> {
     // Negated comparison on m_bound so a NaN ceiling fails it, as NaN bounds fail isfinite.
     if (!pdf || !std::isfinite(a) || !std::isfinite(b) || b < a || !(m_bound > 0.0) ||
-        want == 0 || max_trials == 0) {
+        !std::isfinite(m_bound) || want == 0 || max_trials == 0) {
         return make_error<std::vector<double>>(MathError::domain_error);
+    }
+    // An infinite max_trials would be an unbounded loop whenever the acceptance rate is not
+    // exactly 1; the actual work is bounded by max_trials (not want, which the trial budget
+    // alone may leave far short of), so only max_trials is capped.
+    if (max_trials > kMaxMontecarloSamples) {
+        return make_error<std::vector<double>>(MathError::not_implemented);
     }
     const double width = b - a;
     if (!std::isfinite(width)) {
@@ -257,41 +280,6 @@ auto rejection_sample(const std::function<double(double)>& pdf, double a, double
     }
 
     return accepted;
-}
-
-auto sample_mean(std::span<const double> data) -> Result<double> {
-    if (data.empty()) {
-        return make_error<double>(MathError::domain_error);
-    }
-    double sum = 0.0;
-    for (const double v : data) {
-        sum += v;
-    }
-    return sum / static_cast<double>(data.size());
-}
-
-auto sample_variance(std::span<const double> data, bool sample) -> Result<double> {
-    const std::size_t n = data.size();
-    if (n == 0 || (sample && n < 2)) {
-        return make_error<double>(MathError::domain_error);
-    }
-
-    // Two-pass computation: mean first, then the sum of squared deviations, which is more
-    // numerically stable than the naïve E[x²] − E[x]² form.
-    double sum = 0.0;
-    for (const double v : data) {
-        sum += v;
-    }
-    const double mean = sum / static_cast<double>(n);
-
-    double sq = 0.0;
-    for (const double v : data) {
-        const double d = v - mean;
-        sq += d * d;
-    }
-
-    const double denom = sample ? static_cast<double>(n - 1) : static_cast<double>(n);
-    return sq / denom;
 }
 
 }  // namespace nimblecas

@@ -167,7 +167,7 @@ auto peel(const Expr& f, const Expr& x, const Expr& value) -> Result<Expr> {
         for (const Expr& e : terms) {
             rest = free_of(e, x) ? rest - e : rest;
         }
-        return peel(*inner, x, rest);
+        return inner == terms.end() ? make_error<Expr>(MathError::not_implemented) : peel(*inner, x, rest);
     }
     if (const auto product = get_ref<MulNode>(f.node().value)) {
         const auto& factors = product->get().factors;
@@ -176,7 +176,7 @@ auto peel(const Expr& f, const Expr& x, const Expr& value) -> Result<Expr> {
         for (const Expr& e : factors) {
             rest = free_of(e, x) ? rest / e : rest;
         }
-        return peel(*inner, x, rest);
+        return inner == factors.end() ? make_error<Expr>(MathError::not_implemented) : peel(*inner, x, rest);
     }
     if (const auto power = get_ref<PowerNode>(f.node().value)) {
         const auto& [base, exponent] = power->get();

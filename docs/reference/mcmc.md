@@ -104,8 +104,8 @@ executor hand each chain to its own worker with no coordination.
 
 | Function | Behavior |
 | :--- | :--- |
-| `chain_mean` | Arithmetic mean of a chain. Self-contained (no `montecarlo` dependency). Fails `domain_error` on an empty span. |
-| `chain_variance` | **Population** variance — sum of squared deviations divided by `n`, **not** `n − 1`. Two-pass (mean first, then squared deviations) for stability. A single point is allowed (variance `0`). Fails `domain_error` on an empty span. |
+| `chain_mean` | Arithmetic mean of a chain: `real_mean` of [`statbase`](statbase.md). `domain_error` on an empty span or a value that is not finite. |
+| `chain_variance` | **Population** variance: the squared deviations divided by `n`, **not** `n − 1`. `real_variance` of [`statbase`](statbase.md) with `ddof` 0. A single point is allowed (0). |
 
 ## Error model
 

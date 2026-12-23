@@ -210,7 +210,8 @@ struct TaskOutcome {
         args.push_back(lit);
     }
     for (const TaskId d : task_deps) {
-        args.push_back(outputs[d.value].value());
+        // Every dependency holds a value here: the task was not poisoned.
+        std::ignore = outputs[d.value].transform([&](const Payload& p) { args.push_back(p); });
     }
 
     const auto t0 = std::chrono::steady_clock::now();

@@ -28,7 +28,7 @@ Linux/macOS-only (`NOT WIN32`).
 
 The key to mixing two toolchains cleanly is that the `.cu` never goes through
 CMake's CUDA language. It is compiled by **`nvcc` independently** — a custom
-command runs `nvcc -O3 -std=c++20 -arch=native -Xcompiler -fPIC -lib` to produce
+command runs `nvcc -O3 -std=c++23 -arch=native -Xcompiler -fPIC -lib` to produce
 a static archive (`libnimblecas_gpu_kernels.a`) — so the global clang/libc++
 canonical flags (which `nvcc` cannot parse) never reach it. The kernels are then
 reached through the typed functions of `gpu_bridge.h` (namespace `nimblecas::gpu_bridge`):
@@ -501,7 +501,8 @@ Two other GPU backends can be selected at configure time. Neither is a full port
   device: they take the CPU fallback where one exists, and return `MathError::gpu_error` where
   there is no such path.
 - **Metal** computes in `float`, about six digits of precision. Its source is compiled at run time
-  from its file, so Xcode's offline Metal compiler is not needed.
+  from its file, so Xcode's offline Metal compiler is not needed. The kernels take buffer textures, which know
+  their length; work of more than 2^26 elements is divided into pieces.
 - The Metal build was compiled and run on a Mac on 2026-12-23: `tests/gpu_metal_tests.cpp`, 7 tests
   passed.
 - The **ROCm** kernels have never been compiled with `hipcc` or run.

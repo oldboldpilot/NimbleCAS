@@ -31,7 +31,7 @@ Prausnitz and O'Connell, The Properties of Gases and Liquids (5th edition); Mich
 | Cubic equations | `CubicMixture` | `components` (`CubicFluid`s) and `interaction`, the k_ij, symmetric with 0 on the diagonal and below 1; an empty table stands for 0. Of one model: a = sum x_i x_j sqrt(a_i a_j) (1 - k_ij), b = sum x_i b_i |
 | Cubic equations | `MixtureProperties` | `volume`, `compressibility` and `log_fugacity`, the logs of the fugacity coefficients |
 | Cubic equations | `mixture_properties` | The properties of composition `x` at a temperature and a pressure, in `phase` (`stable` by default) |
-| Cubic equations | `flash` (cubic mixture) | The split of feed `z` at a temperature and a pressure, by Michelsen's iteration |
+| Cubic equations | `flash` (cubic mixture) | The split of feed `z` at a temperature and a pressure, by Michelsen's iteration from a light, a heavy and nearly pure trials. Of several splits the one with the least Gibbs energy. Three phases are not looked for; near a critical point or three phases a feed can be misjudged as one phase |
 | Chemical equilibrium | `log_equilibrium_constant` | log K = -dG / (R T), for a Gibbs energy change `gibbs_energy` at `temperature` |
 | Chemical equilibrium | `van_t_hoff` | log K at `temperature`, from `log_constant` at `temperature0`, by van 't Hoff's equation for a constant `reaction_heat` |
 | Chemical equilibrium | `ReactionState` | The `extent` and the `moles` of each species |

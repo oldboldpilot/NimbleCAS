@@ -31,32 +31,41 @@ public:
 
     [[nodiscard]] auto start(double t, std::span<const double> y, double t_end) -> Result<void> override {
         y_.assign(y.begin(), y.end());
-        const auto grid = Grid::over(t, t_end, system_.options.initial_step);
-        if (!grid) {
-            return std::unexpected(grid.error());
-        }
-        grid_ = *grid;
-        return {};
+        return Grid::over(t, t_end, system_.options.initial_step).transform(assign_to(grid_));
     }
 
     [[nodiscard]] auto step() -> Result<Segment> override {
-        if (auto ok = system_.attempt(); !ok) {
-            return std::unexpected(ok.error());
-        }
         const std::size_t n = system_.n;
         const std::size_t s = tableau_.stages;
         const double t = grid_.node(grid_.taken);
         const double t1 = grid_.node(grid_.taken + 1);
         const double h = t1 - t;
         Vector f0(n);
-        if (auto ok = system_.rhs_at(t, y_, f0); !ok) {
-            return std::unexpected(ok.error());
-        }
-        const auto j = system_.jacobian(t, y_, f0);
-        if (!j) {
-            return std::unexpected(j.error());
-        }
-        // I - h (a x J)
+        Dense<double> z(s, n);  // the stages minus y
+        Dense<double> f(s, n);
+        return system_.attempt()
+            .and_then([&] { return system_.rhs_at(t, y_, f0); })
+            .and_then([&] { return system_.jacobian(t, y_, f0); })
+            .and_then([&](const Dense<double>& j) {
+                ++system_.statistics.factorizations;
+                return Lu<double>::factor_or(newton_matrix(j, h), MathError::not_converged);
+            })
+            .and_then([&](const Lu<double>& lu) {
+                for (std::size_t i = 0; i < s; ++i) {
+                    const double c = h * tableau_.c.at(i).value();
+                    std::ranges::transform(f0, z.row(i).begin(), [c](double v) { return c * v; });
+                }
+                return solve_stages(lu, t, h, z, f);
+            })
+            .and_then([&] { return slopes(t, h, z, f); })
+            .and_then([&] { return finish(t, t1, f); });
+    }
+
+private:
+    // I - h (a x J)
+    [[nodiscard]] auto newton_matrix(const Dense<double>& j, double h) const -> Dense<double> {
+        const std::size_t n = system_.n;
+        const std::size_t s = tableau_.stages;
         Dense<double> m(s * n, s * n);
         for (std::size_t i = 0; i < s; ++i) {
             for (std::size_t k = 0; k < s; ++k) {
@@ -64,7 +73,7 @@ public:
                 const std::size_t first = k * n;
                 for (std::size_t r = 0; r < n; ++r) {
                     const std::size_t at = i * n + r;
-                    std::ranges::transform((*j).row(r), m.row(at).subspan(first, n).begin(),
+                    std::ranges::transform(j.row(r), m.row(at).subspan(first, n).begin(),
                                            [a](double v) { return -a * v; });
                 }
             }
@@ -72,58 +81,64 @@ public:
         for (std::size_t i = 0; i < s * n; ++i) {
             m[i, i] += 1.0;
         }
-        const auto lu = Lu<double>::factor(std::move(m));
-        ++system_.statistics.factorizations;
-        if (!lu) {
-            return make_error<Segment>(MathError::not_converged);
-        }
-        Dense<double> z(s, n);  // the stages minus y
+        return m;
+    }
+
+    // One simplified Newton correction of the stages z, whose slopes are f: its relative size.
+    [[nodiscard]] auto correct(const Lu<double>& lu, double h, Dense<double>& z, const Dense<double>& f) const -> double {
+        const std::size_t n = system_.n;
+        const std::size_t s = tableau_.stages;
+        Vector residual(s * n, 0.0);
         for (std::size_t i = 0; i < s; ++i) {
-            const double c = h * tableau_.c.at(i).value();
-            std::ranges::transform(f0, z.row(i).begin(), [c](double v) { return c * v; });
-        }
-        Dense<double> f(s, n);
-        double before = std::numeric_limits<double>::infinity();
-        for (int iteration = 0;; ++iteration) {
-            if (auto ok = slopes(t, h, z, f); !ok) {
-                return std::unexpected(ok.error());
+            const auto part = std::span<double>{residual}.subspan(i * n, n);
+            std::ranges::transform(z.row(i), part.begin(), std::negate{});
+            for (std::size_t k = 0; k < s; ++k) {
+                const double a = h * tableau_.a.at(i * s + k).value();
+                std::ranges::transform(part, f.row(k), part.begin(),
+                                       [a](double r, double v) { return r + a * v; });
             }
-            Vector residual(s * n, 0.0);
-            for (std::size_t i = 0; i < s; ++i) {
-                const auto part = std::span<double>{residual}.subspan(i * n, n);
-                std::ranges::transform(z.row(i), part.begin(), std::negate{});
-                for (std::size_t k = 0; k < s; ++k) {
-                    const double a = h * tableau_.a.at(i * s + k).value();
-                    std::ranges::transform(part, f.row(k), part.begin(),
-                                           [a](double r, double v) { return r + a * v; });
+        }
+        lu.solve(residual);
+        double change = 0.0;
+        for (std::size_t i = 0; i < s; ++i) {
+            const auto part = std::span<const double>{residual}.subspan(i * n, n);
+            auto row = z.row(i);
+            std::ranges::transform(row, part, row.begin(), std::plus{});
+            for (std::size_t r = 0; r < n; ++r) {
+                const double scale = std::max(std::abs(y_[r]) + std::abs(row[r]), system_.absolute(r));
+                change = std::max(change, std::abs(part[r]) / scale);
+            }
+        }
+        return change;
+    }
+
+    [[nodiscard]] auto solve_stages(const Lu<double>& lu, double t, double h, Dense<double>& z, Dense<double>& f) -> Result<void> {
+        struct Newton {
+            int iteration = 0;
+            double before = std::numeric_limits<double>::infinity();
+            bool done = false;
+        };
+        return try_while(Newton{}, [](const Newton& x) { return !x.done; }, [&](const Newton& x) {
+            return slopes(t, h, z, f).and_then([&]() -> Result<Newton> {
+                const double change = correct(lu, h, z, f);
+                // To the level of rounding, where the correction stops falling.
+                if (change <= 8.0 * kRound || (change < 1e-10 && change >= x.before)) {
+                    return Newton{x.iteration, change, true};
                 }
-            }
-            lu->solve(residual);
-            double change = 0.0;
-            for (std::size_t i = 0; i < s; ++i) {
-                const auto part = std::span<const double>{residual}.subspan(i * n, n);
-                auto row = z.row(i);
-                std::ranges::transform(row, part, row.begin(), std::plus{});
-                for (std::size_t r = 0; r < n; ++r) {
-                    const double scale = std::max(std::abs(y_[r]) + std::abs(row[r]), system_.absolute(r));
-                    change = std::max(change, std::abs(part[r]) / scale);
+                if (x.iteration == kMaxNewton || !std::isfinite(change)) {
+                    return make_error<Newton>(MathError::not_converged);
                 }
-            }
-            // To the level of rounding, where the correction stops falling.
-            if (change <= 8.0 * kRound || (change < 1e-10 && change >= before)) {
-                break;
-            }
-            if (iteration == kMaxNewton || !std::isfinite(change)) {
-                return make_error<Segment>(MathError::not_converged);
-            }
-            before = change;
-        }
-        if (auto ok = slopes(t, h, z, f); !ok) {
-            return std::unexpected(ok.error());
-        }
-        Segment segment{.t0 = t, .t1 = t1, .y1 = y_, .polynomial = Dense<double>(tableau_.degree + 1, n)};
+                return Newton{x.iteration + 1, change, false};
+            });
+        }).transform([](const Newton&) {});
+    }
+
+    // The step from t to t1 with the slopes f of the stages.
+    [[nodiscard]] auto finish(double t, double t1, const Dense<double>& f) -> Result<Segment> {
+        const double h = t1 - t;
+        Segment segment{.t0 = t, .t1 = t1, .y1 = y_, .polynomial = Dense<double>(tableau_.degree + 1, system_.n)};
         std::ranges::copy(y_, segment.polynomial.row(0).begin());
-        for (std::size_t i = 0; i < s; ++i) {
+        for (std::size_t i = 0; i < tableau_.stages; ++i) {
             const double b = h * tableau_.b.at(i).value();
             std::ranges::transform(segment.y1, f.row(i), segment.y1.begin(),
                                    [b](double y, double v) { return y + b * v; });
@@ -143,16 +158,12 @@ public:
         return segment;
     }
 
-private:
     [[nodiscard]] auto slopes(double t, double h, const Dense<double>& z, Dense<double>& f) -> Result<void> {
         Vector moved(system_.n);
-        for (std::size_t i = 0; i < tableau_.stages; ++i) {
+        return try_for_each(std::views::iota(0UZ, tableau_.stages), [&](std::size_t i) {
             std::ranges::transform(y_, z.row(i), moved.begin(), std::plus{});
-            if (auto ok = system_.rhs_at(t + tableau_.c.at(i).value() * h, moved, f.row(i)); !ok) {
-                return ok;
-            }
-        }
-        return {};
+            return system_.rhs_at(t + tableau_.c.at(i).value() * h, moved, f.row(i));
+        });
     }
 
     System& system_;
@@ -198,23 +209,15 @@ public:
         const std::size_t half = y.size() / 2;
         q_.assign(y.begin(), y.begin() + static_cast<std::ptrdiff_t>(half));
         p_.assign(y.begin() + static_cast<std::ptrdiff_t>(half), y.end());
-        const auto grid = Grid::over(t, t_end, system_.options.initial_step);
-        if (!grid) {
-            return std::unexpected(grid.error());
-        }
-        grid_ = *grid;
         force_.assign(half, 0.0);
         velocity_.assign(half, 0.0);
-        if (auto ok = call(separable_.force, t, q_, force_); !ok) {
-            return ok;
-        }
-        return call(separable_.velocity, t, p_, velocity_);
+        return Grid::over(t, t_end, system_.options.initial_step)
+            .transform(assign_to(grid_))
+            .and_then([&] { return call(separable_.force, t, q_, force_); })
+            .and_then([&] { return call(separable_.velocity, t, p_, velocity_); });
     }
 
     [[nodiscard]] auto step() -> Result<Segment> override {
-        if (auto ok = system_.attempt(); !ok) {
-            return std::unexpected(ok.error());
-        }
         const double t = grid_.node(grid_.taken);
         const double t1 = grid_.node(grid_.taken + 1);
         const double h = t1 - t;
@@ -222,29 +225,29 @@ public:
         const Vector f0 = joined(velocity_, force_);
         double now = t;
         Vector v(q_.size());
-        for (double w : weights_) {
-            const double part = w * h;
+        const auto verlet = [&](double weight) {
+            const double part = weight * h;
             kick(0.5 * part);
-            if (auto ok = call(separable_.velocity, now + 0.5 * part, p_, v); !ok) {
-                return std::unexpected(ok.error());
-            }
-            std::ranges::transform(q_, v, q_.begin(), [part](double q, double x) { return q + part * x; });
-            now += part;
-            if (auto ok = call(separable_.force, now, q_, force_); !ok) {
-                return std::unexpected(ok.error());
-            }
-            kick(0.5 * part);
-        }
-        if (auto ok = call(separable_.velocity, t1, p_, velocity_); !ok) {
-            return std::unexpected(ok.error());
-        }
-        const Vector y1 = joined(q_, p_);
-        if (!odesolve_detail::all_finite(y1)) {
-            return make_error<Segment>(MathError::undefined_value);
-        }
-        ++grid_.taken;
-        ++system_.statistics.steps;
-        return odesolve_detail::hermite(t, t1, y0, y1, f0, joined(velocity_, force_));
+            return call(separable_.velocity, now + 0.5 * part, p_, v)
+                .and_then([&] {
+                    std::ranges::transform(q_, v, q_.begin(), [part](double q, double x) { return q + part * x; });
+                    now += part;
+                    return call(separable_.force, now, q_, force_);
+                })
+                .transform([&] { kick(0.5 * part); });
+        };
+        return system_.attempt()
+            .and_then([&] { return try_for_each(weights_, verlet); })
+            .and_then([&] { return call(separable_.velocity, t1, p_, velocity_); })
+            .and_then([&]() -> Result<Segment> {
+                const Vector y1 = joined(q_, p_);
+                if (!odesolve_detail::all_finite(y1)) {
+                    return make_error<Segment>(MathError::undefined_value);
+                }
+                ++grid_.taken;
+                ++system_.statistics.steps;
+                return odesolve_detail::hermite(t, t1, y0, y1, f0, joined(velocity_, force_));
+            });
     }
 
 private:
@@ -257,13 +260,9 @@ private:
         -> Result<void> {
         ++system_.statistics.evaluations;
         std::ranges::fill(out, 0.0);
-        if (auto ok = f(t, x, out); !ok) {
-            return ok;
-        }
-        if (!odesolve_detail::all_finite(out)) {
-            return std::unexpected(MathError::undefined_value);
-        }
-        return {};
+        return f(t, x, out).and_then([&] {
+            return odesolve_detail::all_finite(out) ? Result<void>{} : make_error<void>(MathError::undefined_value);
+        });
     }
     auto kick(double h) -> void {
         std::ranges::transform(p_, force_, p_.begin(), [h](double p, double f) { return p + h * f; });
@@ -302,38 +301,39 @@ public:
 
     [[nodiscard]] auto step() -> Result<Segment> override {
         const Probed& active = stiff_ ? implicit_ : explicit_;
-        auto segment = active.stepper->step();
-        if (!segment || segment->t1 == end_) {
-            return segment;
-        }
-        const double measure = active.stiffness->step_times_eigenvalue;
-        bool change = false;
-        if (!stiff_) {
-            if (measure > 3.25) {
-                calm_ = 0;
-                change = ++count_ >= 15;
-            } else if (count_ > 0 && ++calm_ >= 6) {
-                count_ = 0;
+        return active.stepper->step().and_then([&](Segment segment) -> Result<Segment> {
+            if (segment.t1 == end_ || !leaves(active.stiffness->step_times_eigenvalue)) {
+                return segment;
             }
-        } else {
-            count_ = measure < 1.0 ? count_ + 1 : 0;
-            change = count_ >= 20;
-        }
-        if (change) {
             const Probed& other = stiff_ ? explicit_ : implicit_;
             *other.next_step = *active.next_step;
-            if (auto ok = other.stepper->start(segment->t1, segment->y1, end_); !ok) {
-                return std::unexpected(ok.error());
-            }
-            stiff_ = !stiff_;
-            count_ = 0;
-            calm_ = 0;
-            ++system_.statistics.method_switches;
-        }
-        return segment;
+            return other.stepper->start(segment.t1, segment.y1, end_).transform([&] {
+                stiff_ = !stiff_;
+                count_ = 0;
+                calm_ = 0;
+                ++system_.statistics.method_switches;
+                return std::move(segment);
+            });
+        });
     }
 
 private:
+    // Counts a step with this h times the largest eigenvalue: whether to change the method now.
+    [[nodiscard]] auto leaves(double measure) -> bool {
+        if (stiff_) {
+            count_ = measure < 1.0 ? count_ + 1 : 0;
+            return count_ >= 20;
+        }
+        if (measure > 3.25) {
+            calm_ = 0;
+            return ++count_ >= 15;
+        }
+        if (count_ > 0 && ++calm_ >= 6) {
+            count_ = 0;
+        }
+        return false;
+    }
+
     System& system_;
     Probed explicit_;
     Probed implicit_;
@@ -345,8 +345,10 @@ private:
 
 }  // namespace
 
-auto odesolve_detail::make_collocation(System& system, OdeMethod method) -> std::unique_ptr<Stepper> {
-    return std::make_unique<Collocation>(system, *butcher_tableau(method));
+auto odesolve_detail::make_collocation(System& system, OdeMethod method) -> Result<std::unique_ptr<Stepper>> {
+    return butcher_tableau(method).transform([&](ButcherTableau tableau) -> std::unique_ptr<Stepper> {
+        return std::make_unique<Collocation>(system, std::move(tableau));
+    });
 }
 auto odesolve_detail::make_composition(System& system, const SeparableSystem& separable, OdeMethod method)
     -> std::unique_ptr<Stepper> {

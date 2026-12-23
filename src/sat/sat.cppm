@@ -771,6 +771,15 @@ auto cdcl(const Cnf& cnf, std::uint64_t max_conflicts) -> Result<SatResult> {
     }
 }
 
+namespace {
+
+// Uniform in [0, size), size > 0.
+[[nodiscard]] auto random_index(Rng& rng, std::size_t size) -> std::size_t {
+    return static_cast<std::size_t>(rng.next_int(0, static_cast<std::int64_t>(size) - 1).value_or(0));
+}
+
+}  // namespace
+
 auto walksat(const Cnf& cnf, std::uint64_t max_flips, double noise, std::uint64_t seed)
     -> Result<SatResult> {
     if (!is_wellformed(cnf)) {
@@ -795,16 +804,13 @@ auto walksat(const Cnf& cnf, std::uint64_t max_flips, double noise, std::uint64_
         }
 
         // Pick a random unsatisfied clause.
-        const std::size_t pick = unsat[static_cast<std::size_t>(
-            rng.next_int(0, static_cast<std::int64_t>(unsat.size()) - 1).value())];
+        const std::size_t pick = unsat[random_index(rng, unsat.size())];
         const auto& clause = cnf.clauses[pick];
 
         std::size_t flip_var = 0;
         if (rng.next_unit() < noise) {
             // Noise step: flip a uniformly random variable from the clause.
-            const std::size_t k = static_cast<std::size_t>(
-                rng.next_int(0, static_cast<std::int64_t>(clause.size()) - 1).value());
-            flip_var = lit_var(clause[k]);
+            flip_var = lit_var(clause[random_index(rng, clause.size())]);
         } else {
             // Greedy step: flip the variable of least break-count (ties by clause order).
             std::size_t best_break = std::numeric_limits<std::size_t>::max();

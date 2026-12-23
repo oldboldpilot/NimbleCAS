@@ -76,6 +76,7 @@ auto refusals(TestContext& t) -> void {
     t.expect(matrix_hypergeometric(std::array{1.0, 1.0}, none, two) == domain && matrix_hypergeometric(none, std::array{nan}, two) == domain, "p > q + 1");
     t.expect(matrix_bessel_a(-1.0, two) == domain && matrix_bessel_b(1.0, std::array{1.0, -1.0}) == domain && matrix_tricomi_psi(0.5, 1.0, two) == domain, "A, B and Psi");
     t.expect(matrix_bessel_b(1.0, std::array{1.0, 1.0, 1.0}) == missing && matrix_tricomi_psi(2.0, 1.0, std::array{1.0, 1.0, 1.0}) == missing, "m = 3");
+    t.expect(matrix_bessel_a(-17.25, std::array{-1.4e196, 1.375}) == missing && matrix_bessel_a(1.0, std::array{1e196, 2.0, 3.0}) == missing, "terms that do not fall");
     t.expect(matrix_laguerre(1.0, -1.5, two) == domain && matrix_jacobi(1.0, -1.5, 1.0, std::array{0.0, 0.5}) == domain, "L and P");
 }
 

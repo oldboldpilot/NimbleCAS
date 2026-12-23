@@ -14,16 +14,9 @@ export module nimblecas.filter;
 
 import std;
 import nimblecas.core;
+import nimblecas.rng;
 
 export namespace nimblecas {
-
-// 64-bit SplitMix mixing function (bijective on uint64_t).
-[[nodiscard]] constexpr auto filter_mix64(std::uint64_t x) noexcept -> std::uint64_t {
-    x += 0x9e3779b97f4a7c15ULL;
-    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
-    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
-    return x ^ (x >> 31);
-}
 
 // Stable 64-bit FNV-1a + SplitMix64 hash for function/symbol names.
 [[nodiscard]] constexpr auto hash_string_64(std::string_view sv) noexcept -> std::uint64_t {
@@ -32,7 +25,7 @@ export namespace nimblecas {
         h ^= static_cast<std::uint64_t>(c);
         h *= 1099511628211ULL;
     }
-    return filter_mix64(h);
+    return splitmix64(h);
 }
 
 template <typename FingerprintT>
@@ -80,7 +73,7 @@ private:
     }
 
     [[nodiscard]] static auto fingerprint(std::uint64_t hash) noexcept -> FingerprintT {
-        const std::uint64_t mixed = filter_mix64(hash ^ 0xa0761d6478bd642fULL);
+        const std::uint64_t mixed = splitmix64(hash ^ 0xa0761d6478bd642fULL);
         return static_cast<FingerprintT>(mixed);
     }
 
@@ -101,7 +94,7 @@ auto BinaryFuseFilter<FingerprintT>::contains(std::uint64_t key) const noexcept 
     if (key_count_ == 0 || fingerprints_.empty()) {
         return false;
     }
-    const std::uint64_t h = filter_mix64(key ^ seed_);
+    const std::uint64_t h = splitmix64(key ^ seed_);
     const auto [h0, h1, h2] = slots_for(h);
     const FingerprintT f = fingerprint(h);
     const FingerprintT xored = static_cast<FingerprintT>(
@@ -151,12 +144,12 @@ auto BinaryFuseFilter<FingerprintT>::build(std::span<const std::uint64_t> keys)
     std::vector<std::uint8_t> reverse_h(n, 0U);
 
     for (std::uint64_t attempt = 0; attempt < 64; ++attempt) {
-        out.seed_ = filter_mix64(0x517cc1b727220a95ULL + attempt);
+        out.seed_ = splitmix64(0x517cc1b727220a95ULL + attempt);
         std::ranges::fill(xor2, 0ULL);
         std::ranges::fill(count, 0U);
 
         for (const std::uint64_t k : uniq) {
-            const std::uint64_t h = filter_mix64(k ^ out.seed_);
+            const std::uint64_t h = splitmix64(k ^ out.seed_);
             const auto [h0, h1, h2] = out.slots_for(h);
             xor2[h0] ^= h;
             xor2[h1] ^= h;
