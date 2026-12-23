@@ -3,13 +3,9 @@
 calcvar
 celestial
 compsense
-constants
 control
 dae
 daenl
-doubledouble
-dsp
-dynamics
 evalnum
 exotics
 extrapolation

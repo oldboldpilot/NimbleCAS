@@ -115,6 +115,7 @@ an empty solution (or `tau ≤ 0`) are all `MathError::domain_error`.
 | Condition | Error |
 | :--- | :--- |
 | `solve_method_of_steps` with empty `f`, `order == 0`, `num_intervals == 0`, or `tau ≤ 0` | `MathError::domain_error` |
+| `solve_method_of_steps` with `num_intervals > 100000` or `num_intervals · order³ > 2²⁴` | `MathError::not_implemented` |
 | An operator returns a series whose `order()` differs from the working `order` | `MathError::domain_error` |
 | `evaluate` on an empty solution, or with `tau ≤ 0` | `MathError::domain_error` |
 | `evaluate` with `t < 0` (before the range) or `t` strictly beyond `num_intervals·tau` | `MathError::domain_error` |

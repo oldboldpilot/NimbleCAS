@@ -77,14 +77,14 @@ and return plain values; divide / sqrt are railway-typed (Rule 32) and return
 | `add` | `auto add(const DoubleDouble& o) const noexcept -> DoubleDouble` | Accurate `dd + dd` (Hida/Li/Bailey `ieee_add`). |
 | `subtract` | `auto subtract(const DoubleDouble& o) const noexcept -> DoubleDouble` | `dd - dd`. |
 | `multiply` | `auto multiply(const DoubleDouble& o) const noexcept -> DoubleDouble` | `dd * dd`; the sub-resolution `a.lo·b.lo` cross term is dropped. |
-| `divide` | `auto divide(const DoubleDouble& o) const -> Result<DoubleDouble>` | Faithful ~106-bit quotient (three long-division correction steps). Fails `division_by_zero` when `o` is exactly zero. |
-| `sqrt` | `auto sqrt() const -> Result<DoubleDouble>` | ~106-bit square root via one Newton step on `1/sqrt`. Fails `domain_error` for a negative operand; `sqrt(0) == 0`. The real square root of a negative belongs to the complex layer, not here. |
+| `divide` | `auto divide(const DoubleDouble& o) const -> Result<DoubleDouble>` | Faithful ~106-bit quotient (three long-division correction steps). Fails `division_by_zero` when `o` is exactly zero, `domain_error` for a NaN or infinite operand, `overflow` when the quotient or a step towards it leaves the range of a double. |
+| `sqrt` | `auto sqrt() const -> Result<DoubleDouble>` | ~106-bit square root via one Newton step on `1/sqrt`. Fails `domain_error` for a negative, NaN or infinite operand; `sqrt(0) == 0`. The real square root of a negative belongs to the complex layer, not here. |
 
 ### Rendering
 
 | Method | Signature | Behavior |
 | :--- | :--- | :--- |
-| `to_string` | `auto to_string(int precision = 31) const -> std::string` | Decimal string with enough significant digits to expose the extra precision — e.g. the double-double `1/3` shows ~31 threes, not a double's ~16. Emits scientific form (`d.dddde±NN`); `"nan"` / `"inf"` / `"-inf"` for non-finite `hi`, `"0"` for zero. `precision` is clamped to at least 1. |
+| `to_string` | `auto to_string(int precision = 31) const -> std::string` | Decimal string with enough significant digits to expose the extra precision — e.g. the double-double `1/3` shows ~31 threes, not a double's ~16. Emits scientific form (`d.dddde±NN`); `"nan"` / `"inf"` / `"-inf"` for non-finite `hi`, `"0"` for zero. `precision` is clamped to [1, 100]. |
 
 ## Error-free transforms (EFTs)
 
@@ -133,8 +133,10 @@ Only `divide` and `sqrt` are fallible; everything else is total.
 | :--- | :--- |
 | `divide` by an exactly-zero double-double (`o.is_zero()`) | `MathError::division_by_zero` |
 | `sqrt` of a negative operand (`hi < 0`, or `hi == 0 && lo < 0`) | `MathError::domain_error` |
+| `divide` or `sqrt` of a NaN or infinite operand | `MathError::domain_error` |
+| `divide` whose quotient, or a step towards it, leaves the range of a double | `MathError::overflow` |
 
-`sqrt(0)` returns `0` (not an error). There is **no overflow error**: the
+`sqrt(0)` returns `0` (not an error). Apart from `divide` there is no overflow error: the
 exponent range is `binary64`'s, so an out-of-range magnitude follows IEEE
 semantics (`±inf`, `nan`) rather than the railway — `to_string` renders those as
 `"inf"` / `"-inf"` / `"nan"`. `add` / `subtract` / `multiply` / `negate` /
