@@ -243,6 +243,30 @@ auto inertias(std::uint64_t seed, std::int64_t n) -> fuzz::Verdict {
                  "Sylvester's law of inertia");
 }
 
+// Zero diagonals: hyperbolic planes in a shuffled basis, one positive and one negative each.
+auto planes(std::uint64_t seed, std::int64_t pairs, std::int64_t spare) -> fuzz::Verdict {
+    fuzz::Source source(seed);
+    const auto count = static_cast<std::size_t>(pairs);
+    const std::size_t size = 2 * count + static_cast<std::size_t>(spare);
+    std::vector<std::size_t> order(size);
+    std::ranges::iota(order, std::size_t{0});
+    for (std::size_t i = size; i > 1; --i) {
+        std::swap(order.at(i - 1), order.at(source.below(i)));
+    }
+    IntMatrix form = IntMatrix::zero(size, size);
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::int64_t v = (source.chance(0.5) ? 1 : -1) *
+                               (1 + static_cast<std::int64_t>(source.below(3)));
+        const std::size_t x = order.at(2 * i);
+        const std::size_t y = order.at(2 * i + 1);
+        form.data.at(x).at(y) = big(v);
+        form.data.at(y).at(x) = big(v);
+    }
+    const auto found = inertia(form);
+    return holds(found && *found == Inertia{count, count, size - 2 * count},
+                 "inertia of hyperbolic planes");
+}
+
 // --- Planted homology --------------------------------------------------------
 
 struct Planted {
@@ -909,6 +933,7 @@ auto main() -> int {
         .function("from_rows", rows_of, seeds, integers(0, 3))
         .function("determinant", determinants, seeds, integers(0, 5))
         .function("inertia", inertias, seeds, integers(0, 6))
+        .law("hyperbolic_planes", planes, seeds, integers(1, 3), integers(0, 2))
         .function("homology", planted, seeds)
         .function("class_of", classes, masks, integers(-1, 4), yes, seeds)
         .function("class_of_mod", planted_classes, seeds, integers(0, 3), yes)
