@@ -55,3 +55,5 @@ Status: `open` · `in progress` · `done (<commit>)` · `deferred (owner, <date>
 | BL-014c | Multicomplex numbers (bicomplex and higher), dual and split-complex numbers, Clifford algebras; multicomplex-step and dual-number differentiation as their first use | open | - |
 | BL-014d | Gauge functions: asymptotic scales and order comparison (epsilon^n, log epsilon, exp(-1/epsilon)) for perturbation expansions, and the Minkowski gauge functional of a convex set | open | "Gauge functions" has more than one meaning; these two are assumed. |
 | BL-015 | "use the latest version of fastjson" (2026-12-22) | in progress | Submodule moved from f482131 to 19b0774 on branch `feat/fuzz`. |
+| BL-016 | "add maxsat solvers fuzz test them" (2026-12-22) | in progress | New module `nimblecas.maxsat`: weighted partial MaxSAT, exact, fuzzed against exhaustive search. |
+| BL-017 | "implement anything you think was left out" (2026-12-22) | in progress | Applies to the open rows of BL-012, BL-013 and BL-014. |

@@ -13,7 +13,6 @@ bigeigen
 bigfactor
 bigfloat
 bigfrobenius
-bigint
 bigmatrix
 bigpowerseries
 bigrational
@@ -135,7 +134,6 @@ qmc
 qrschur
 quantum
 ratint
-ratpoly
 reader
 recurrence
 resultant

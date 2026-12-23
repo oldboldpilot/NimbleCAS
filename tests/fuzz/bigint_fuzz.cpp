@@ -1,0 +1,140 @@
+// Fuzz tests for nimblecas.bigint (Code Policy Rule 76).
+// @author Olumuyiwa Oluwasanmi
+//
+// BigInt has no reference to compare with, so each operation is pinned by the ring axioms, by
+// its inverse, and by arithmetic modulo a prime, which a wrong carry cannot satisfy by accident.
+
+import std;
+import nimblecas.core;
+import nimblecas.bigint;
+import nimblecas.fuzz;
+import nimblecas.fuzz_exact;
+
+using namespace nimblecas;
+
+namespace {
+
+auto holds(bool condition, std::string_view what) -> fuzz::Verdict {
+    return condition ? fuzz::pass() : fuzz::Verdict{std::string{what}};
+}
+
+auto big(std::int64_t v) -> BigInt { return BigInt::from_i64(v); }
+
+// v modulo a 31-bit prime, from the decimal digits: independent of BigInt's division.
+constexpr std::uint64_t kPrime = 2147483647;
+auto residue(const BigInt& v) -> std::uint64_t {
+    std::uint64_t r = 0;
+    for (const char c : v.abs().to_string()) {
+        r = (r * 10 + static_cast<std::uint64_t>(c - '0')) % kPrime;
+    }
+    return v.is_negative() && r != 0 ? kPrime - r : r;
+}
+
+auto ring_axioms(const BigInt& a, const BigInt& b, const BigInt& c) -> fuzz::Verdict {
+    if (a.add(b) != b.add(a) || a.multiply(b) != b.multiply(a)) {
+        return "not commutative";
+    }
+    if (a.multiply(b.add(c)) != a.multiply(b).add(a.multiply(c))) {
+        return "not distributive";
+    }
+    return holds(a.subtract(b).add(b) == a && a.add(a.negate()).is_zero(), "not invertible");
+}
+auto agrees_modulo_a_prime(const BigInt& a, const BigInt& b) -> fuzz::Verdict {
+    const std::uint64_t x = residue(a);
+    const std::uint64_t y = residue(b);
+    if (residue(a.add(b)) != (x + y) % kPrime) {
+        return "sum";
+    }
+    if (residue(a.subtract(b)) != (x + kPrime - y) % kPrime) {
+        return "difference";
+    }
+    return holds(residue(a.multiply(b)) == x * y % kPrime, "product");
+}
+auto division(const BigInt& a, const BigInt& b) -> fuzz::Verdict {
+    const auto both = a.divmod(b);
+    const auto q = a.divide(b);
+    const auto r = a.mod(b);
+    if (b.is_zero()) {
+        return holds(!both && !q && !r && both.error() == MathError::division_by_zero &&
+                         q.error() == both.error() && r.error() == both.error(),
+                     "division by zero is not refused");
+    }
+    if (!both || !q || !r) {
+        return "refused a nonzero divisor";
+    }
+    if (*q != both->first || *r != both->second) {
+        return "divide and mod differ from divmod";
+    }
+    return holds(q->multiply(b).add(*r) == a && r->abs() < b.abs() &&
+                     (r->is_zero() || r->sign() == a.sign()),
+                 "a != q b + r with |r| < |b| and the sign of a");
+}
+auto exact_division(const BigInt& a, const BigInt& b) -> fuzz::Verdict {
+    const auto q = a.multiply(b).divide(b);
+    return b.is_zero() ? fuzz::skip() : holds(q && *q == a, "(a b) / b != a");
+}
+auto text_round_trip(const BigInt& a) -> fuzz::Verdict {
+    const auto back = BigInt::from_string(a.to_string());
+    return holds(back && *back == a, "from_string(to_string(a)) != a");
+}
+auto machine_integers(std::int64_t s) -> fuzz::Verdict {
+    const auto u = static_cast<std::uint64_t>(s);
+    return holds(BigInt::from_i64(s).to_string() == std::to_string(s) &&
+                     BigInt::from_u64(u).to_string() == std::to_string(u),
+                 "a machine integer changed");
+}
+auto order(const BigInt& a, const BigInt& b) -> fuzz::Verdict {
+    const int s = a.subtract(b).sign();
+    return holds((a < b) == (s < 0) && (a == b) == (s == 0) && a.is_zero() == (a.sign() == 0) &&
+                     a.is_negative() == (a.sign() < 0) && a.abs().sign() == std::abs(a.sign()),
+                 "order, sign and subtraction disagree");
+}
+auto powers(const BigInt& a, std::int64_t m, std::int64_t n) -> fuzz::Verdict {
+    const auto p = a.pow(static_cast<std::uint64_t>(m));
+    const auto q = a.pow(static_cast<std::uint64_t>(n));
+    return holds(p.multiply(q) == a.pow(static_cast<std::uint64_t>(m + n)), "a^m a^n != a^(m+n)");
+}
+auto greatest_common_divisor(const BigInt& a, const BigInt& b, const BigInt& c) -> fuzz::Verdict {
+    const auto g = BigInt::gcd(a, b);
+    if (g.is_zero()) {
+        return holds(a.is_zero() && b.is_zero(), "gcd is 0");
+    }
+    if (g.is_negative() || !a.mod(g)->is_zero() || !b.mod(g)->is_zero()) {
+        return "gcd does not divide";
+    }
+    // gcd(a c, b c) = |c| gcd(a, b): it is the greatest, not only a common divisor.
+    return holds(BigInt::gcd(a.multiply(c), b.multiply(c)) == g.multiply(c.abs()), "not greatest");
+}
+auto modular_power(const BigInt& a, std::int64_t e, const BigInt& m) -> fuzz::Verdict {
+    const auto r = a.modpow(big(e), m);
+    if (e < 0 || m.sign() <= 0) {
+        return holds(!r && r.error() == MathError::domain_error, "accepted a bad argument");
+    }
+    if (!r) {
+        return "refused";
+    }
+    const auto plain = a.pow(static_cast<std::uint64_t>(e)).subtract(*r).mod(m);
+    return holds(!r->is_negative() && *r < m && plain && plain->is_zero(), "a^e mod m");
+}
+
+}  // namespace
+
+auto main() -> int {
+    using fuzz::Arbitrary;
+    const auto any = Arbitrary<BigInt>::make();
+    const auto wide = fuzz::big_integers(400);
+    return fuzz::Suite("fuzz: nimblecas.bigint", 1500)
+        .function("from_string", [](const std::string& s) { return BigInt::from_string(s); },
+                  fuzz::any_string(12))
+        .law("ring_axioms", ring_axioms, any, any, any)
+        .law("agrees_modulo_a_prime", agrees_modulo_a_prime, wide, wide)
+        .law("division", division, wide, any)
+        .law("exact_division", exact_division, wide, wide)
+        .law("text_round_trip", text_round_trip, wide)
+        .law("machine_integers", machine_integers, Arbitrary<std::int64_t>::make())
+        .law("order", order, any, any)
+        .law("powers", powers, any, fuzz::integers(0, 20), fuzz::integers(0, 20))
+        .law("greatest_common_divisor", greatest_common_divisor, any, any, any)
+        .law("modular_power", modular_power, any, fuzz::integers(-2, 30), any)
+        .run();
+}

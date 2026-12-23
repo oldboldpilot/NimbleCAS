@@ -2350,6 +2350,8 @@ target_link_libraries(nimblecas_fuzz_exact
   PUBLIC nimblecas_fuzz nimblecas_bigmatrix nimblecas_matrix nimblecas_bigratpoly nimblecas_ratpoly
          nimblecas_polynomial nimblecas_bigrational nimblecas_bigint nimblecas_symbolic
          nimblecas_core std_module)
+nimblecas_add_fuzz(bigint nimblecas_fuzz_exact)
+nimblecas_add_fuzz(ratpoly nimblecas_fuzz_exact)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
