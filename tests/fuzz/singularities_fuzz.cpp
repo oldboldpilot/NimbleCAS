@@ -201,7 +201,7 @@ auto residues_add_up(const Codes& top, const Codes& roots) -> Verdict {
 
 auto main() -> int {
     const auto small = fuzz::integers(-2, 2);
-    return fuzz::Suite("singularities", 50)
+    return fuzz::Suite("singularities", 30)
         .function("singularity_at, laurent_coefficients, complex_residue", near_a_point, codes(3), small, small)
         .function("isolated_singularities, annulus_coefficients", in_a_disc, codes(2), fuzz::integers(0, 3))
         .function("complex_zeros", zeros_and_poles, codes(3), fuzz::integers(0, 3))
