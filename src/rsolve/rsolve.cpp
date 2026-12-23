@@ -330,8 +330,8 @@ using Rows = std::vector<std::vector<BigRational>>;
         for (auto& v : *next) {
             v = v.multiply(inverse);
         }
-        for (auto row = rows.begin(); row != rows.end(); ++row) {
-            if (row == next || (*row)[column].is_zero()) {
+        for (auto row = std::next(next); row != rows.end(); ++row) {
+            if ((*row)[column].is_zero()) {
                 continue;
             }
             const auto factor = (*row)[column];
@@ -347,10 +347,16 @@ using Rows = std::vector<std::vector<BigRational>>;
         return std::nullopt;
     }
     std::vector<BigRational> solution(unknowns);
-    auto row = rows.begin();
-    for (const auto column : pivots) {
-        solution[column] = row->back();
-        ++row;
+    auto row = next;
+    for (const auto column : pivots | std::views::reverse) {
+        --row;
+        auto value = row->back();
+        for (std::size_t j = column + 1; j < unknowns; ++j) {
+            if (!solution[j].is_zero()) {
+                value = value.subtract((*row)[j].multiply(solution[j]));
+            }
+        }
+        solution[column] = std::move(value);
     }
     return solution;
 }
@@ -1340,16 +1346,21 @@ auto gosper(const BigRationalPoly& num, const BigRationalPoly& den) -> Result<Go
     for (const auto& column : columns) {
         height = std::max(height, column.coefficients().size());
     }
+    // Highest degree and highest unknown first: the system is then close to triangular, so the
+    // elimination creates little fill.
     Rows rows;
-    for (std::size_t degree = 0; degree < height; ++degree) {
+    for (std::size_t degree = height; degree-- > 0;) {
         std::vector<BigRational> row;
-        for (const auto& column : columns) {
+        for (const auto& column : columns | std::views::reverse) {
             row.push_back(column.coefficient(degree));
         }
         row.push_back(c.coefficient(degree));
         rows.push_back(std::move(row));
     }
-    const auto x = solve_rows(std::move(rows), columns.size());
+    auto x = solve_rows(std::move(rows), columns.size());
+    if (x) {
+        std::ranges::reverse(*x);
+    }
     if (!x) {
         return GosperResult{};
     }

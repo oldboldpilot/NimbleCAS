@@ -275,6 +275,13 @@ auto main() -> int {
                   ratio_is(t, poly({1, 0, 1}).multiply(poly({-1, -2})),
                            poly({5, 3, 1}).multiply(poly({1, -2})), poly({0, 3, 1, 1}),
                            poly({1, -2}), "cancelling leading terms");
+                  // y = (4n/3 - 4) / (-3n/2 - 4) gives a solution of degree about 50.
+                  const auto ratio = gosper(
+                      BigRationalPoly::from_coeffs({q(-8), q(-1, 6)})
+                          .multiply(BigRationalPoly::from_coeffs({q(-11, 2), q(-3, 2)})),
+                      BigRationalPoly::from_coeffs({q(-8, 3), q(4, 3)})
+                          .multiply(BigRationalPoly::from_coeffs({q(-4), q(-3, 2)})));
+                  t.expect(ratio && ratio->summable, "high degree");
                   // n!, 1/n and 1/n! have no hypergeometric antidifference.
                   const auto factorial = gosper(poly({1, 1}), poly({1}));
                   t.expect(factorial && !factorial->summable, "n!");
