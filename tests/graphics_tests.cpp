@@ -165,5 +165,19 @@ auto main() -> int {
                   t.expect(tikz && !checks::tikz_problem(*tikz), "TikZ braces");
                   t.expect(to_png(light, 2.0) == png && sample(kWhite, kBlack) == light, "same input, same bytes");
               })
+        .test("raised_and_lowered_digits_are_drawn",
+              [](TestContext& t) {
+                  const auto picture = [](std::string what) {
+                      graphics::Scene s{.width = 40, .height = 40, .background = graphics::kWhite, .title = {},
+                                        .elements = {}};
+                      s.add(graphics::Text{.at = {10, 30}, .text = std::move(what), .size = 24.0});
+                      return graphics::to_png(s).value_or("");
+                  };
+                  // U+2082 and U+00B2, against the plain digit and the sign for an unknown character.
+                  t.expect(picture("\xe2\x82\x82") != picture("2") && picture("\xc2\xb2") != picture("2") &&
+                               picture("\xe2\x82\x82") != picture("\xc2\xb2") &&
+                               picture("\xe2\x82\x82") != picture("\xe2\x98\x83"),
+                           "a lowered and a raised two");
+              })
         .run();
 }

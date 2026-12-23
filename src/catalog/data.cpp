@@ -759,6 +759,35 @@ DdeSolution	struct DdeSolution	The piecewise solution: pieces[k] is the solution
 evaluate_series	auto evaluate_series(const PowerSeries& series, const Rational& s) -> Result<Rational>	Exact truncated value of a power series at a rational point: sum_{i} c_i * s^i over the retained coefficients, by Horner over Q. Never fails on the series itself (only on a Rational overflow along the way).
 solve_method_of_steps	auto solve_method_of_steps(const DdeOperator& f, const PowerSeries& history_on_first_interval, Rational tau, std::size_t num_intervals, std::size_t order) -> Result<DdeSolution>	Solve u'(t) = f(t, u(t), u(t - tau)) on [0, num_intervals*tau] by the method of steps, returning one order-`order` PowerSeries per interval in local coordinates. `history_on_first_interval` is the history already expressed in interval 0's local frame (history_local(s) = history(s - tau) for s in [0, tau]); it is normalised to the working `order`. domain_error if tau <= 0, order == 0, or num_intervals == 0; any powerseries or Rational error raised while solving is propagated.
 evaluate	auto evaluate(const DdeSolution& sol, const Rational& t) -> Result<Rational>	Evaluate the piecewise solution at a rational time t in [0, num_intervals*tau]: locate the interval k = floor(t / tau) and return pieces[k] at the local s = t - k*tau (the right endpoint t = num_intervals*tau is served by the last piece at s = tau). t < 0 or t beyond the solved range is a domain_error, as is an empty solution.)text",
+R"text(diagram	docs/reference/diagram.md	Graph drawing under five layouts, expression trees, state machines, commutative, block, Feynman and circuit diagrams, Venn, Gantt, tree map and Sankey; DOT and Mermaid export.
+Node	struct Node	
+Edge	struct Edge	
+Network	struct Network	
+Placement	struct Placement	Where everything goes, in pixels from the top left.
+Options	struct Options	
+place	auto place(const Network& network, Layout layout) -> Result<Placement>	layered: Sugiyama's steps (cycles reversed, longest-path layers, dummy vertices, barycentre ordering). force: Fruchterman-Reingold from a fixed start, then spread until nothing overlaps. tree: the Reingold-Tilford tidy tree; domain_error unless the edges form a forest. circular and grid: in node order. domain_error for an edge to a missing node; not_implemented over the limits.
+draw	auto draw(const Network& network, Layout layout = Layout::layered, const Options& options =	The drawing. A drawing larger than 4096 pixels is scaled down to fit.
+network_of	auto network_of(const Graph& g) -> Result<Network>	The vertices 0 .. n-1 as circles; weights as labels where some weight is not 1.
+expression_tree	auto expression_tree(const Expr& e) -> Result<Network>	The tree of an expression, children in order. not_implemented over kMaxNodes nodes.
+to_dot	auto to_dot(const Network& network) -> Result<std::string>	
+to_mermaid	auto to_mermaid(const Network& network) -> Result<std::string>	
+Transition	struct Transition	
+state_machine	auto state_machine(std::span<const std::string> states, std::span<const Transition> transitions, std::size_t start, std::span<const std::size_t> accepting, const Options& options =	States as circles, accepting ones doubled, an arrow into the start state.
+Object	struct Object	
+commutative_diagram	auto commutative_diagram(std::span<const Object> objects, std::span<const Edge> arrows, const Options& options =	Objects on a lattice (at most 12 by 12, one to a place), arrows between distinct objects.
+Block	struct Block	
+Wire	struct Wire	
+block_diagram	auto block_diagram(std::span<const Block> blocks, std::span<const Wire> wires, const Options& options =	Blocks in columns along the signal; feedback and long wires run below the blocks. At most 100 blocks, 16 ports a side and 300 wires.
+Line	struct Line	
+feynman_diagram	auto feynman_diagram(std::span<const graphics::Point> vertices, std::span<const Line> lines, const Options& options =	Vertices at given positions (x right, y up, in any unit) joined by particle lines.
+Part	struct Part	
+circuit_diagram	auto circuit_diagram(std::span<const Part> parts, const Options& options =	Parts between grid points, a dot where three or more ends meet. domain_error for a part of length 0 other than ground.
+venn	auto venn(std::span<const std::string> names, std::span<const std::string> regions, const Options& options =	Two or three sets. regions holds the text of each part, indexed by membership bits minus one (A = 1, B = 2, C = 4): 3 texts for two sets, 7 for three. Areas are not to scale.
+Task	struct Task	
+gantt	auto gantt(std::span<const Task> tasks, const Options& options =	
+treemap	auto treemap(std::span<const double> values, std::span<const std::string> names, const Options& options =	The squarified tree map: areas in proportion to the values, which must not be negative.
+Flow	struct Flow	
+sankey	auto sankey(std::span<const std::string> names, std::span<const Flow> flows, const Options& options =	Flows with widths in proportion to their values. domain_error when they form a cycle.)text",
 R"text(diff	docs/reference/diff.md	Symbolic differentiation with an elementary + special-function derivative table.
 differentiate	auto differentiate(const Expr& u, std::string_view var) -> Result<Expr>	)text",
 R"text(doubledouble	docs/reference/doubledouble.md	~106-bit extended-precision float via error-free transforms; SIMD-batched `dd_sum`/`dd_dot`/`dd_poly` with bit-identical scalar == SIMD.

@@ -24,7 +24,7 @@ OUT = ROOT / "src" / "standard_library"
 # Modules that act outside the program, start threads or devices, or are this machinery itself.
 EXCLUDED = EXEMPT | {
     "cache", "catalog", "core", "csp_compile", "execdoc", "gpu", "graphics", "jit", "library", "logic_compile",
-    "logic_index", "marketdata", "mcp", "memo", "memo_dist", "memo_postgres", "parallel", "plot", "plugin", "sat_compile",
+    "logic_index", "marketdata", "mcp", "memo", "memo_dist", "memo_postgres", "parallel", "plot", "diagram", "plugin", "sat_compile",
     "standard_library", "wasm",
 }
 EXCLUDED_PREFIXES = ("port.", "taskdag", "plugin")

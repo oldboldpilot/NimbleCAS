@@ -296,7 +296,20 @@ auto draw_text(Canvas& canvas, const TextItem& item, double scale) -> void {
     std::vector<Loop> outline;
     for (const char32_t c : item.text) {
         const double advance = advance_width(c) * size / 1000.0;
-        const std::string_view strokes = glyph_strokes(c);
+        // Raised and lowered digits are the digit, smaller and off the line.
+        char32_t drawn = c;
+        double shrink = 1.0;
+        double shift = 0.0;
+        if (c >= 0x2080 && c <= 0x2089) {
+            drawn = U'0' + (c - 0x2080);
+            shrink = 0.65;
+            shift = 0.16 * size;
+        } else if (c == 0x2070 || (c >= 0x2074 && c <= 0x2079) || c == 0xB9 || c == 0xB2 || c == 0xB3) {
+            drawn = c == 0xB9 ? U'1' : c == 0xB2 ? U'2' : c == 0xB3 ? U'3' : U'0' + (c - 0x2070);
+            shrink = 0.65;
+            shift = -0.33 * size;
+        }
+        const std::string_view strokes = glyph_strokes(drawn);
         int widest = 0;
         bool is_x = true;
         for (const char digit : strokes) {
@@ -318,7 +331,7 @@ auto draw_text(Canvas& canvas, const TextItem& item, double scale) -> void {
                     continue;
                 }
                 const double u = pen + (widest == 0 ? advance / 2.0 : advance * (0.12 + 0.7 * *x / widest));
-                const double v = -(digit - '0' - 2) * size * 0.718 / 6.0;
+                const double v = -(digit - '0' - 2) * size * shrink * 0.718 / 6.0 + shift;
                 line.push_back({origin.x + u * cosine - v * sine, origin.y + u * sine + v * cosine});
                 x.reset();
             }

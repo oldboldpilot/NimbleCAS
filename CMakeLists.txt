@@ -1001,6 +1001,19 @@ target_link_libraries(plot_tests
   PRIVATE nimblecas_plot nimblecas_render_checks nimblecas_core nimblecas_testing std_module)
 add_test(NAME plot_tests COMMAND plot_tests)
 
+# ---- nimblecas.diagram : graphs, figures and charts of relations as graphics scenes ----
+add_library(nimblecas_diagram ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_diagram PUBLIC
+  FILE_SET CXX_MODULES FILES src/diagram/diagram.cppm)
+target_sources(nimblecas_diagram PRIVATE
+  src/diagram/layout.cpp src/diagram/figures.cpp)
+target_link_libraries(nimblecas_diagram
+  PUBLIC nimblecas_graphics nimblecas_graph nimblecas_symbolic nimblecas_core std_module)
+add_executable(diagram_tests tests/diagram_tests.cpp)
+target_link_libraries(diagram_tests
+  PRIVATE nimblecas_diagram nimblecas_render_checks nimblecas_core nimblecas_testing std_module)
+add_test(NAME diagram_tests COMMAND diagram_tests)
+
 # ---- nimblecas.svgplot : in-core standalone SVG-string plotter (visualization) ----
 add_library(nimblecas_svgplot ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_svgplot PUBLIC
@@ -2524,6 +2537,7 @@ nimblecas_add_fuzz(fractional nimblecas_fuzz_exact)
 nimblecas_add_fuzz(graph nimblecas_bigint)
 nimblecas_add_fuzz(graphics nimblecas_render_checks)
 nimblecas_add_fuzz(plot nimblecas_graphics nimblecas_render_checks)
+nimblecas_add_fuzz(diagram nimblecas_graphics nimblecas_graph nimblecas_symbolic nimblecas_render_checks)
 
 # ---- nimblecas.standard_library : every function that text can call, bound from the interfaces ----
 include(src/standard_library/sources.cmake)
