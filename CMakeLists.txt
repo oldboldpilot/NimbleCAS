@@ -207,9 +207,11 @@ target_link_libraries(nimblecas_stats
 add_library(nimblecas_stochastic ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_stochastic PUBLIC
   FILE_SET CXX_MODULES FILES src/stochastic/stochastic.cppm)
+target_sources(nimblecas_stochastic PRIVATE src/stochastic/stochastic.cpp)
 target_link_libraries(nimblecas_stochastic
   PUBLIC nimblecas_stats nimblecas_matrix nimblecas_roots nimblecas_ratpoly
-         nimblecas_polynomial nimblecas_core std_module)
+         nimblecas_polynomial nimblecas_core std_module
+  PRIVATE nimblecas_semigroup)
 
 # ---- nimblecas.hmm : discrete hidden Markov models, exact over Q ----
 add_library(nimblecas_hmm ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -513,8 +515,10 @@ target_link_libraries(nimblecas_sde
 add_library(nimblecas_montecarlo ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_montecarlo PUBLIC
   FILE_SET CXX_MODULES FILES src/montecarlo/montecarlo.cppm)
+target_sources(nimblecas_montecarlo PRIVATE src/montecarlo/montecarlo.cpp)
 target_link_libraries(nimblecas_montecarlo
-  PUBLIC nimblecas_parallel nimblecas_rng nimblecas_core std_module)
+  PUBLIC nimblecas_parallel nimblecas_rng nimblecas_core std_module
+  PRIVATE nimblecas_statbase)
 
 # ---- nimblecas.qmc : quasi-Monte Carlo low-discrepancy sequences & adaptive integration (§7.8) ----
 add_library(nimblecas_qmc ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -542,10 +546,11 @@ target_link_libraries(nimblecas_dynamics
 add_library(nimblecas_analysis ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_analysis PUBLIC
   FILE_SET CXX_MODULES FILES src/analysis/analysis.cppm)
+target_sources(nimblecas_analysis PRIVATE src/analysis/analysis.cpp)
 target_link_libraries(nimblecas_analysis
   PUBLIC nimblecas_dynamics nimblecas_eigen nimblecas_matrix nimblecas_ratpoly
          nimblecas_polynomial nimblecas_core std_module
-  PRIVATE nimblecas_eigensolve)
+  PRIVATE nimblecas_matstruct nimblecas_matdecomp nimblecas_semigroup nimblecas_eigensolve)
 
 # ---- nimblecas.semigroup : operator theory & C0-semigroups (finite-dim realization) ----
 add_library(nimblecas_semigroup ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -559,9 +564,11 @@ target_link_libraries(nimblecas_semigroup
 add_library(nimblecas_control ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_control PUBLIC
   FILE_SET CXX_MODULES FILES src/control/control.cppm)
+target_sources(nimblecas_control PRIVATE src/control/control.cpp)
 target_link_libraries(nimblecas_control
   PUBLIC nimblecas_dynamics nimblecas_roots nimblecas_complex nimblecas_matrix
-         nimblecas_ratpoly nimblecas_polynomial nimblecas_parallel nimblecas_core std_module)
+         nimblecas_ratpoly nimblecas_polynomial nimblecas_parallel nimblecas_core std_module
+  PRIVATE nimblecas_analysis)
 
 # ---- nimblecas.pade : [m/n] Pade approximants for resummation (§7.4/7.5) ----
 add_library(nimblecas_pade ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -593,8 +600,10 @@ target_link_libraries(nimblecas_lie
 add_library(nimblecas_mcmc ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcmc PUBLIC
   FILE_SET CXX_MODULES FILES src/mcmc/mcmc.cppm)
+target_sources(nimblecas_mcmc PRIVATE src/mcmc/mcmc.cpp)
 target_link_libraries(nimblecas_mcmc
-  PUBLIC nimblecas_rng nimblecas_core std_module)
+  PUBLIC nimblecas_rng nimblecas_core std_module
+  PRIVATE nimblecas_statbase)
 
 # ---- nimblecas.matdecomp : exact LU decomposition + structure predicates (§7.2) ----
 add_library(nimblecas_matdecomp ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -2152,7 +2161,7 @@ add_library(nimblecas_filter ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_filter PUBLIC
   FILE_SET CXX_MODULES FILES src/filter/filter.cppm)
 target_link_libraries(nimblecas_filter
-  PUBLIC nimblecas_core std_module)
+  PUBLIC nimblecas_rng nimblecas_core std_module)
 
 # ---- nimblecas.mvpoly : sparse multivariate polynomials over Q[x_1,...,x_n] & multivariate GCD ----
 add_library(nimblecas_mvpoly ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -2279,8 +2288,10 @@ target_link_libraries(nimblecas_currency
 add_library(nimblecas_pricing ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_pricing PUBLIC
   FILE_SET CXX_MODULES FILES src/pricing/pricing.cppm)
+target_sources(nimblecas_pricing PRIVATE src/pricing/normal.cpp)
 target_link_libraries(nimblecas_pricing
-  PUBLIC nimblecas_svgplot nimblecas_rng nimblecas_parallel nimblecas_simd nimblecas_core std_module)
+  PUBLIC nimblecas_svgplot nimblecas_rng nimblecas_parallel nimblecas_simd nimblecas_core std_module
+  PRIVATE nimblecas_special)
 
 # ---- nimblecas.marketdata : provider-agnostic quote ingestion (Yahoo/Alpha Vantage/Alpaca) ----
 add_library(nimblecas_marketdata ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -2314,8 +2325,10 @@ target_link_libraries(nimblecas_fxstrat
 add_library(nimblecas_bondstrat ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_bondstrat PUBLIC
   FILE_SET CXX_MODULES FILES src/bondstrat/bondstrat.cppm)
+target_sources(nimblecas_bondstrat PRIVATE src/bondstrat/bondstrat.cpp)
 target_link_libraries(nimblecas_bondstrat
-  PUBLIC nimblecas_core std_module)
+  PUBLIC nimblecas_core std_module
+  PRIVATE nimblecas_mmstrat)
 
 # ---- nimblecas.mmstrat : money-market strategies (repo, discount, deposit strips) ----
 add_library(nimblecas_mmstrat ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -2328,13 +2341,16 @@ target_link_libraries(nimblecas_mmstrat
 add_library(nimblecas_analytics ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_analytics PUBLIC
   FILE_SET CXX_MODULES FILES src/analytics/analytics.cppm)
+target_sources(nimblecas_analytics PRIVATE src/analytics/analytics.cpp)
 target_link_libraries(nimblecas_analytics
-  PUBLIC nimblecas_core std_module)
+  PUBLIC nimblecas_core std_module
+  PRIVATE nimblecas_statbase nimblecas_special)
 
 # ---- nimblecas.portfolio : integrated risk report + ridge-regularized LU mean-variance ----
 add_library(nimblecas_portfolio ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_portfolio PUBLIC
   FILE_SET CXX_MODULES FILES src/portfolio/portfolio.cppm)
+target_sources(nimblecas_portfolio PRIVATE src/portfolio/portfolio.cpp)
 target_link_libraries(nimblecas_portfolio
   PUBLIC nimblecas_analytics nimblecas_core std_module)
 
@@ -2793,7 +2809,7 @@ add_test(NAME orthopoly_tests COMMAND orthopoly_tests)
 
 add_executable(spectral_tests tests/spectral_tests.cpp)
 target_link_libraries(spectral_tests
-  PRIVATE nimblecas_spectral nimblecas_orthopoly nimblecas_matrix nimblecas_ratpoly
+  PRIVATE nimblecas_roots nimblecas_spectral nimblecas_orthopoly nimblecas_matrix nimblecas_ratpoly
           nimblecas_polynomial nimblecas_core nimblecas_testing std_module)
 add_test(NAME spectral_tests COMMAND spectral_tests)
 
@@ -2979,7 +2995,7 @@ add_test(NAME matstruct_tests COMMAND matstruct_tests)
 
 add_executable(interpolation_tests tests/interpolation_tests.cpp)
 target_link_libraries(interpolation_tests
-  PRIVATE nimblecas_interpolation nimblecas_ratpoly nimblecas_polynomial nimblecas_core
+  PRIVATE nimblecas_roots nimblecas_interpolation nimblecas_ratpoly nimblecas_polynomial nimblecas_core
           nimblecas_testing std_module)
 add_test(NAME interpolation_tests COMMAND interpolation_tests)
 
@@ -3709,7 +3725,7 @@ nimblecas_add_fuzz(taskdag_sched nimblecas_taskdag nimblecas_parallel)
 nimblecas_add_fuzz(sat_compile nimblecas_sat)
 nimblecas_add_fuzz(modgcd_dist nimblecas_polynomial nimblecas_bigint nimblecas_numbertheory nimblecas_taskdag nimblecas_modgcd)
 nimblecas_add_fuzz(hmm nimblecas_ratpoly nimblecas_matrix)
-nimblecas_add_fuzz(interpolation nimblecas_ratpoly)
+nimblecas_add_fuzz(interpolation nimblecas_ratpoly nimblecas_roots)
 nimblecas_add_fuzz(extrapolation nimblecas_ratpoly)
 nimblecas_add_fuzz(stats nimblecas_ratpoly nimblecas_matrix)
 nimblecas_add_fuzz(numeric)
@@ -3834,7 +3850,7 @@ target_sources(nimblecas_search_structures PUBLIC
   FILE_SET CXX_MODULES FILES src/search_structures/search_structures.cppm)
 target_sources(nimblecas_search_structures PRIVATE src/search_structures/search_structures.cpp)
 target_link_libraries(nimblecas_search_structures
-  PUBLIC nimblecas_core std_module)
+  PUBLIC nimblecas_rng nimblecas_core std_module)
 add_executable(search_structures_tests tests/search_structures_tests.cpp)
 target_link_libraries(search_structures_tests
   PRIVATE nimblecas_search_structures nimblecas_core nimblecas_testing std_module)
@@ -4037,7 +4053,8 @@ target_sources(nimblecas_integer_programming PUBLIC
   FILE_SET CXX_MODULES FILES src/integer_programming/integer_programming.cppm)
 target_sources(nimblecas_integer_programming PRIVATE src/integer_programming/integer_programming.cpp)
 target_link_libraries(nimblecas_integer_programming
-  PUBLIC nimblecas_bigint nimblecas_bigrational nimblecas_core std_module)
+  PUBLIC nimblecas_bigint nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_diophantine)
 add_executable(integer_programming_tests tests/integer_programming_tests.cpp)
 target_link_libraries(integer_programming_tests
   PRIVATE nimblecas_integer_programming nimblecas_bigint nimblecas_bigrational nimblecas_core nimblecas_testing std_module)

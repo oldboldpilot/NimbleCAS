@@ -122,28 +122,8 @@ template <class Range>
 }  // namespace
 
 auto matched_filter(std::span<const double> x, std::span<const double> pattern) -> Result<RVector> {
-    if (auto bad = admit(x)) {
-        return make_error<RVector>(*bad);
-    }
-    if (auto bad = admit(pattern)) {
-        return make_error<RVector>(*bad);
-    }
-    if (pattern.size() > (std::size_t{1} << 26U) / x.size()) {
-        return make_error<RVector>(MathError::not_implemented);
-    }
-    const std::size_t m = pattern.size();
-    RVector out(x.size() + m - 1, 0.0);
-    for (std::size_t i = 0; i < x.size(); ++i) {
-        for (std::size_t k = 0; k < m; ++k) {
-            out.at(i + m - 1 - k) += pattern[k] * x[i];
-        }
-    }
-    if (!std::ranges::all_of(out, [](double v) { return std::isfinite(v); })) {
-        return make_error<RVector>(MathError::overflow);
-    }
-    return out;
+    return transforms::correlation(x, pattern);
 }
-
 auto neyman_pearson(double false_alarm, double signal_energy, double sigma) -> Result<Detector> {
     if (!(false_alarm > 0.0 && false_alarm < 1.0) || !positive(signal_energy) || !positive(sigma)) {
         return make_error<Detector>(MathError::domain_error);

@@ -57,10 +57,6 @@ export namespace nimblecas {
 //  Small exact utility.
 // ===========================================================================
 
-// Evaluate a RationalPoly p at a rational point x by Horner's scheme; exact over Q.
-// The zero polynomial evaluates to 0. Fails only on Rational overflow.
-[[nodiscard]] auto evaluate_poly(const RationalPoly& p, const Rational& x) -> Result<Rational>;
-
 // ===========================================================================
 //  EXACT spectral-Galerkin over Q.
 // ===========================================================================
@@ -394,26 +390,6 @@ namespace {
 }  // namespace
 
 // --- exact utility ----------------------------------------------------------
-
-auto evaluate_poly(const RationalPoly& p, const Rational& x) -> Result<Rational> {
-    const std::int64_t d = p.degree();
-    if (d < 0) {
-        return Rational{};  // zero polynomial
-    }
-    Rational acc = p.coefficient(static_cast<std::size_t>(d));
-    for (std::int64_t i = d - 1; i >= 0; --i) {
-        auto scaled = acc.multiply(x);
-        if (!scaled) {
-            return make_error<Rational>(scaled.error());
-        }
-        auto sum = scaled->add(p.coefficient(static_cast<std::size_t>(i)));
-        if (!sum) {
-            return make_error<Rational>(sum.error());
-        }
-        acc = *sum;
-    }
-    return acc;
-}
 
 // --- exact spectral-Galerkin ------------------------------------------------
 

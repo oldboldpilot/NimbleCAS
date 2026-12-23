@@ -68,6 +68,9 @@ struct LeastSquaresFit {
 
 // The lower-triangular L with L L' = a. `a` must be square, symmetric and positive definite.
 [[nodiscard]] auto spd_cholesky(const RealMatrix& a) -> Result<RealMatrix>;
+// The x with L L' x = b, for an L of spd_cholesky: for several b with one matrix.
+[[nodiscard]] auto cholesky_solve(const RealMatrix& factor, std::span<const double> b)
+    -> Result<std::vector<double>>;
 [[nodiscard]] auto spd_solve(const RealMatrix& a, std::span<const double> b)
     -> Result<std::vector<double>>;
 [[nodiscard]] auto spd_inverse(const RealMatrix& a) -> Result<RealMatrix>;
@@ -82,7 +85,8 @@ struct SymmetricEigen {
 
 // Neumaier summation. domain_error for an empty or non-finite sample (all of these).
 [[nodiscard]] auto real_mean(std::span<const double> x) -> Result<double>;
-// Sum of squared deviations from the mean divided by n - ddof; needs n > ddof.
+// Sum of squared deviations from the mean divided by n - ddof; needs n > ddof. Exactly 0 for equal
+// numbers.
 [[nodiscard]] auto real_variance(std::span<const double> x, std::size_t ddof = 1)
     -> Result<double>;
 [[nodiscard]] auto sample_median(std::span<const double> x) -> Result<double>;

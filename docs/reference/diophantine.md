@@ -18,7 +18,7 @@ exact arithmetic. Everything is in the namespace `nimblecas::diophantine`.
 | Binary quadratic coefficients | absolute value 10^4 |
 | Sums of squares | n < 10^40 |
 | Primitive Pythagorean triples | hypotenuse 10^6 |
-| Coin problem | 100 coins, smallest 10^6, largest 10^12 |
+| Coin problem | 1000 coins, smallest 2^20, largest 2^40 |
 | Cyclotomic order and character modulus | 5000 |
 | LLL basis | 30 vectors in dimension 30; `shortest_vector` 10 vectors, 10^6 nodes |
 

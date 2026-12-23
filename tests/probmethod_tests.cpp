@@ -197,5 +197,15 @@ auto main() -> int {
                   t.expect(nimblecas::ramsey_certifies(-1, 3) == std::unexpected(MathError::domain_error),
                            "n < 0 => domain_error");
               })
+        .test("ramsey_bound_is_quick",
+              [](TestContext& t) {
+                  // Python integers: the largest n with math.comb(n, k) < 2 ** (k * (k - 1) // 2 - 1).
+                  for (const auto& [k, n] : {std::pair<std::int64_t, std::int64_t>{2, 1}, std::pair<std::int64_t, std::int64_t>{3, 3}, std::pair<std::int64_t, std::int64_t>{5, 11}, std::pair<std::int64_t, std::int64_t>{10, 100}, std::pair<std::int64_t, std::int64_t>{20, 5817}, std::pair<std::int64_t, std::int64_t>{50, 455906532}, std::pair<std::int64_t, std::int64_t>{100, 30038242701209537}, std::pair<std::int64_t, std::int64_t>{116, 8894771947328385485}}) {
+                      t.expect_that(nimblecas::ramsey_lower_bound(k), [n](const auto& bound) { return bound.largest_n == n; },
+                                    std::format("k = {}", k));
+                  }
+                  t.expect_error(nimblecas::ramsey_lower_bound(117), MathError::overflow, "the bound is above 2^63");
+                  t.expect_error(nimblecas::ramsey_certifies(10, 1'000'000'000), MathError::overflow, "a threshold of 5e17 bits");
+              })
         .run();
 }

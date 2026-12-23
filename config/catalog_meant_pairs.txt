@@ -3,7 +3,8 @@
 #     module.name module.name reason
 #
 # A `*` stands for any text. The reason says why both are needed. A pair that is not meant is not
-# entered here: one of the two goes.
+# entered here: one of the two goes, or becomes a call of the other. A comment that says so, with the name of
+# the function and nimblecas.<module>, is enough: the pair needs no entry then.
 
 gpu.* * the CUDA version, for batches
 *_dist.* * the distributed version, over an executor

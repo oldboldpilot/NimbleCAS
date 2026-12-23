@@ -4,12 +4,9 @@
 
 Source: `src/portfolio/portfolio.cppm`
 
-Integrated portfolio analytics layered on [`analytics`](analytics.md): a **one-call risk
-report** and a **robust mean-variance optimizer**. Where `analytics` gives the primitives
-(ratios, VaR, a Cholesky frontier that refuses a non-positive-definite matrix), this module
-aggregates them and adds a Markowitz optimizer that stays well-posed on ill-conditioned or
-singular sample covariance via **diagonal ridge regularization** (`Σ + λI`) solved with an
-**LU-with-partial-pivoting** solver.
+A one-call risk report over [`analytics`](analytics.md), an LU solver with a ridge, and the mean-variance
+functions of `analytics` under the names of this module. A **ridge** (`Σ + λI`) makes an ill-conditioned or
+singular sample covariance usable.
 
 ```cpp
 import nimblecas.portfolio;
@@ -33,14 +30,16 @@ a non-finite matrix or `rhs` entry, or a non-finite solution.
 | `RiskReport` | struct: `sharpe, sortino, treynor, jensen_alpha, beta, max_drawdown, var_historical, cvar_historical, var_parametric, cvar_parametric, confidence` | The full one-shot scorecard. |
 | `analyze` | `auto analyze(std::span<const double> returns, std::span<const double> market, double risk_free_per_period = 0.0, double confidence = 0.95, analytics::Annualisation annualisation = {}) -> Result<RiskReport>` | Computes all ten measures. The drawdown equity curve is reconstructed by compounding the returns from 1.0. Mismatched/short series → `domain_error`. |
 
-## Robust mean-variance optimization
+## Mean-variance optimization
+
+All but `lu_solve_ridge` are one-line calls of the functions of the same name in [`analytics`](analytics.md).
 
 | Symbol | Signature | Notes |
 |---|---|---|
-| `lu_solve_ridge` | `auto lu_solve_ridge(std::span<const std::vector<double>> matrix, std::span<const double> rhs, double ridge_lambda) -> std::optional<std::vector<double>>` | Solves `(Σ + λI) x = rhs` by LU with partial pivoting. The reusable numerical core. |
+| `lu_solve_ridge` | `auto lu_solve_ridge(std::span<const std::vector<double>> matrix, std::span<const double> rhs, double ridge_lambda) -> std::optional<std::vector<double>>` | Solves `(Σ + λI) x = rhs` by LU with partial pivoting. The matrix need not be positive definite. |
 | `min_variance_weights` | `auto min_variance_weights(std::span<const std::vector<double>> cov, double ridge_lambda = 0.0) -> Result<std::vector<double>>` | GMV weights `(Σ+λI)⁻¹1 / (1ᵀ(Σ+λI)⁻¹1)`, fully invested. |
 | `tangency_weights` | `auto tangency_weights(std::span<const std::vector<double>> cov, std::span<const double> mean_returns, double risk_free, double ridge_lambda = 0.0) -> Result<std::vector<double>>` | Max-Sharpe weights `(Σ+λI)⁻¹(μ−rf)` normalised to sum 1. |
-| `efficient_portfolio` | `auto efficient_portfolio(std::span<const std::vector<double>> cov, std::span<const double> mean_returns, double target_return, double ridge_lambda = 0.0) -> Result<FrontierPoint>` | Min-variance portfolio at a target return via the A/B/C/D two-fund closed form. |
+| `efficient_portfolio` | `auto efficient_portfolio(std::span<const std::vector<double>> cov, std::span<const double> mean_returns, double target_return, double ridge_lambda = 0.0) -> Result<FrontierPoint>` | Min-variance portfolio at a target return. |
 | `efficient_frontier` | `auto efficient_frontier(std::span<const std::vector<double>> cov, std::span<const double> mean_returns, int points, double ridge_lambda = 0.0) -> Result<std::vector<FrontierPoint>>` | `points` frontier samples (at least 2) between the GMV return and the largest single-asset mean. |
 
 `FrontierPoint` = `{ std::vector<double> weights; double risk; double ret; }`.
@@ -49,12 +48,13 @@ a non-finite matrix or `rhs` entry, or a non-finite solution.
 
 | Error | When |
 |---|---|
-| `domain_error` | non-square, empty or non-symmetric covariance, more than 1000 assets, or one that is not positive definite once `ridge_lambda` is added; dimension mismatch; `confidence ∉ (0,1)`; fewer than 2 frontier points, or an empty mean-return vector, in `efficient_frontier`; a non-positive normaliser (`tangency_weights` with `risk_free` at or above the minimum-variance return); a degenerate (D≈0) frontier; a non-finite `ridge_lambda`, `risk_free` or `target_return`; or a propagated primitive failure. |
-| `not_implemented` | more than 10 000 frontier points in `efficient_frontier`. |
+| `domain_error` | non-square, empty or non-symmetric covariance, or one that is not positive definite once `ridge_lambda` is added; dimension mismatch; `confidence ∉ (0,1)`; fewer than 2 frontier points, or an empty mean-return vector, in `efficient_frontier`; a non-positive normaliser (`tangency_weights` with `risk_free` at or above the minimum-variance return); a degenerate (D≈0) frontier; a non-finite `ridge_lambda`, `risk_free` or `target_return`; or a propagated primitive failure. |
+| `not_implemented` | more than 4096 assets, or more than 100000 frontier points in `efficient_frontier`. |
 | `overflow` | a frontier point whose variance or weights are not finite. |
-| `division_by_zero` | a weight normaliser that is zero to rounding, or a zero-volatility/zero-beta ratio denominator inside `analyze`. |
+| `division_by_zero` | a zero-volatility/zero-beta ratio denominator inside `analyze`. |
 
-The limits are the exported constants `kMaxAssets` (1000) and `kMaxFrontierPoints` (10000).
+The optimizers are those of [`nimblecas.analytics`](analytics.md), with its limits: 4096 assets and `kMaxFrontierPoints`
+(100000) points, `not_implemented` above. `lu_solve_ridge` solves at most `kMaxAssets` (1000) equations.
 
 ## Worked example
 

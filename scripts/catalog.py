@@ -40,7 +40,7 @@ ANSWERED = 0.95  # the least share of those questions that must be answered
 # More questions on which both searches must agree: odd words, no words, and many.
 ODD = ["", "the of", "a", "zqxjkv", "HTTPServer2x getXYZ_abC3", "nullspace of matricies", "Hôpital's rule", "interp", "x" * 300,
        "eigenvaule", "number theory", " ".join(["matrix of the root"] * 20), "covarience matrx estmation", "2f1", "SVD", "!?",
-       "constellaiton", "Triangleeasures", "intrepolation", "!".join("abcdefgh"), "a1b2 c3", "x86 AVX512 simd"]
+       "constellaiton", "Raditaion of a black body", "Triangleeasures", "intrepolation", "!".join("abcdefgh"), "a1b2 c3", "x86 AVX512 simd"]
 TOKEN = r'//[^\n]*|/\*.*?\*/|R"(?P<mark>\w*)\((?:.|\n)*?\)(?P=mark)"|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])\''
 
 TEMPLATE = re.compile(r"\btemplate\s*<(?:[^<>]|<(?:[^<>]|<[^<>]*>)*>)*>")
@@ -77,7 +77,8 @@ def comment_above(text, start):
 
 
 def tidy(text):
-    text = " ".join(re.sub(r"\[\[nodiscard\]\]", "", text).split())
+    """A declaration on one line, without comments and attributes."""
+    text = " ".join(re.sub(r"//[^\n]*|\[\[nodiscard\]\]", "", text).split())
     return text.replace("( ", "(").replace(" )", ")")
 
 

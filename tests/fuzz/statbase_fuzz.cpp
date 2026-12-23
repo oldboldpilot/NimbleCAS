@@ -258,6 +258,8 @@ auto main() -> int {
         .function("spd_cholesky", [](const Drawn& d) {
             return spd_cholesky(d.matrix()).has_value();
         }, drawn(wild(), 3, 3))
+        .function("cholesky_solve", [](const Drawn& d, Values b) { return spd_cholesky(d.matrix()).and_then([&b](const RealMatrix& l) { return cholesky_solve(l, b); }); },
+                  drawn(wild(), 3, 3), samples())
         .function("spd_solve", [](const Drawn& d, Values b) { return spd_solve(d.matrix(), b); },
                   drawn(wild(), 3, 3), samples())
         .function("spd_inverse", [](const Drawn& d) { return spd_inverse(d.matrix()).has_value(); },

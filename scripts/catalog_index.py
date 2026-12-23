@@ -304,8 +304,19 @@ class Index:
     def known(self, word):
         return word in self.postings
 
-    def neighbours(self, word):
-        """Words of the index for one that is not in it: it begins them, or a typing error away."""
+    def repaired(self, raw):
+        """Stems of the index that belong to a whole word one typing error away from `raw`, for an error in
+        the ending, which the stem has lost or kept in part: "raditaion"."""
+        letters = "abcdefghijklmnopqrstuvwxyz"
+        cuts = [(raw[:at], raw[at:]) for at in range(len(raw) + 1)]
+        tried = [a + b[1] + b[0] + b[2:] for a, b in cuts if len(b) > 1] + [a + b[1:] for a, b in cuts if b]
+        tried += [a + c + b[1:] for a, b in cuts if b for c in letters] + [a + c + b for a, b in cuts for c in letters]
+        found = {s for s in map(stem, tried) if self.known(s)}
+        return sorted(found, key=lambda w: (-len(self.postings[w][0]), w))[:4]
+
+    def neighbours(self, word, raw=""):
+        """Words of the index for one that is not in it: it begins them, or a typing error away. `raw` is the
+        word before it was reduced to its stem."""
         if len(word) > 40:
             return []
         if len(word) >= 3:
@@ -322,6 +333,8 @@ class Index:
             ]
             if close:
                 return sorted(close, key=lambda w: (-uses(w), w))[:4]
+        if 6 <= len(raw) <= 40 and (close := self.repaired(raw)):
+            return close
         if len(word) < 7:
             return []
         # The error may be in the ending, which a correct word has lost: "constellaiton" and "constell".
@@ -344,12 +357,13 @@ class Index:
 
     def segments(self, query):
         """The question as parts, each a list of (phrase, weight in hundredths) that mean the same."""
-        asked = list(stems(query))[:32]
+        asked = words(query)[:32]
         parts, at = [], 0
         longest = max(map(len, synonyms()))
         fixed = []
-        for word in [part for word in asked for part in self.split(word)]:
-            close = [] if self.known(word) or (word,) in synonyms() else self.neighbours(word)
+        pieces = [(self.split(stem(raw)), raw) for raw in asked]
+        for word, raw in [(part, raw if len(parts_) == 1 else "") for parts_, raw in pieces for part in parts_]:
+            close = [] if self.known(word) or (word,) in synonyms() else self.neighbours(word, raw)
             fixed.append((word, close))
         # A typing error is corrected before phrases are looked up, when there is one correction.
         plain = [close[0] if close else word for word, close in fixed]
