@@ -141,6 +141,8 @@ The runtime and numeric chain (`core → simd → polynomial → {polyexpr, ratp
 | `nimblecas.roots` | [roots.md](reference/roots.md) | Rational roots of a polynomial over `Q[x]` with multiplicity, via the rational root theorem plus deflation (the exact/closed-form layer beneath `solve`). |
 | `nimblecas.scalar_root` | [scalar_root.md](reference/scalar_root.md) | A zero of a continuous function between two points where its signs differ. |
 | `nimblecas.numerical_limits` | [numerical_limits.md](reference/numerical_limits.md) | Infinite sums and products, limits and derivatives of functions given as code. |
+| `nimblecas.oscillatory` | [oscillatory.md](reference/oscillatory.md) | Integrals of oscillating functions, whose cost does not grow with the frequency. |
+| `nimblecas.interval_arithmetic` | [interval_arithmetic.md](reference/interval_arithmetic.md) | Intervals of real numbers with outward rounding, and derivatives over them. |
 | `nimblecas.factor` | [factor.md](reference/factor.md) | Exact factorization of a polynomial over `Q` into irreducibles (§7.17): Yun square-free factorization then Kronecker's algorithm; feeds `solve` so reducible high-degree polynomials split into radical-solvable pieces. |
 | `nimblecas.solve` | [solve.md](reference/solve.md) | Analytical equation solving (§7.21): exact closed-form roots by radicals for degree ≤ 4 (linear/quadratic/Cardano/Ferrari) after rational-root peeling and `factor` factorization over `Q`; only genuinely irreducible degree ≥ 5 factors resolve to companion-matrix eigenvalues via `numeigen`, each root tagged exact vs numeric. |
 | `nimblecas.recurrence` | [recurrence.md](reference/recurrence.md) | Linear homogeneous constant-coefficient recurrences: characteristic polynomial over `Q[x]` and its rational roots via `roots` (rational-root case; irrational e.g. Fibonacci deferred). |
@@ -357,6 +359,8 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.extremal_combinatorics` | [extremal_combinatorics.md](reference/extremal_combinatorics.md) | Extremal combinatorics: Turan and Ramsey numbers, Kruskal-Katona, sunflowers. |
 | `nimblecas.graph_realization` | [graph_realization.md](reference/graph_realization.md) | Graphs with given degrees, codes of labelled trees, edge colouring. |
 | `nimblecas.computational_geometry` | [computational_geometry.md](reference/computational_geometry.md) | Plane geometry with integer points: hulls, closest pairs, triangulations, Voronoi diagrams. |
+| `nimblecas.root_sums` | [root_sums.md](reference/root_sums.md) | Exact sums of square roots with rational coefficients: an ordered field. |
+| `nimblecas.plane_geometry` | [plane_geometry.md](reference/plane_geometry.md) | Exact points, lines, segments, circles and angles with coordinates in Q and roots. |
 | `nimblecas.combinatorial_classes` | [combinatorial_classes.md](reference/combinatorial_classes.md) | How many objects of each size there are, from the way they are built. |
 | `nimblecas.sequence_alignment` | [sequence_alignment.md](reference/sequence_alignment.md) | Alignments with scores: global, local, affine gaps, several sequences. |
 | `nimblecas.association_rules` | [association_rules.md](reference/association_rules.md) | Frequent, closed and maximal item sets, and rules with confidence and lift. |

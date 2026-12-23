@@ -164,6 +164,11 @@ auto sets(double a, double b, double c, double d, double point) -> fuzz::Verdict
     const auto common = common_part(x, y);
     const auto united = disjoint_union({x, y});
     const bool sorted = united.size() == 1 || united.front().upper() < united.back().lower();
+    // An interval lies strictly inside another when it reaches neither end; no member exceeds the magnitude.
+    const bool inside = y.contains_inside(x) == (y.lower() < x.lower() && x.upper() < y.upper());
+    if (!inside || (x.contains(point) && std::abs(point) > x.magnitude())) {
+        return "inside or magnitude";
+    }
     const bool right = both == (common && common->contains(point)) && (!any || joined(x, y).contains(point)) && sorted &&
                        any == std::ranges::any_of(united, [&](const auto& part) { return part.contains(point); });
     return right ? fuzz::pass() : fuzz::Verdict{"membership"};
@@ -198,5 +203,16 @@ auto main() -> int {
         .law("jets", mean_value, reals(-2.0, 2.0), reals(-2.0, 2.0), reals(0.0, 0.5), reals(0.0, 0.5))
         .law("sets", sets, reals(-3.0, 3.0), reals(-3.0, 3.0), reals(-3.0, 3.0), reals(-3.0, 3.0), reals(-3.0, 3.0))
         .law("contract", contract, any_real(), any_real(), any_real(), integers(std::numeric_limits<int>::min(), std::numeric_limits<int>::max()))
+        .excluded("enclose_square", "laws jets and contract")
+        .excluded("enclose_power", "law of this name")
+        .excluded("enclose_sqrt", "laws jets and contract")
+        .excluded("enclose_exp", "laws elementary and jets")
+        .excluded("enclose_log", "laws elementary and jets")
+        .excluded("enclose_sin", "laws elementary and jets")
+        .excluded("enclose_cos", "laws elementary and jets")
+        .excluded("enclose_atan", "laws elementary and jets")
+        .excluded("common_part", "laws sets and jets")
+        .excluded("joined", "laws sets and contract")
+        .excluded("disjoint_union", "law sets")
         .run();
 }
