@@ -181,7 +181,7 @@ constexpr std::array<std::uint64_t, 13> kDeterministicBases = {
 // The proven deterministic bound for kDeterministicBases: n strictly below this value is
 // prime iff it passes every base in the set (3'317'044'064'679'887'385'961'981).
 [[nodiscard]] auto deterministic_bound() -> BigInt {
-    return BigInt::from_string("3317044064679887385961981").value();
+    return BigInt::from_i64(3317044064679) * BigInt::from_i64(1000000000000) + BigInt::from_i64(887385961981);
 }
 
 // Number of extra random-base rounds run above the deterministic bound. Composite escape

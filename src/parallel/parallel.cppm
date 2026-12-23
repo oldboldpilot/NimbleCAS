@@ -2,12 +2,12 @@
 // docs/architecture/parallel-tree-computation.md).
 // @author Olumuyiwa Oluwasanmi
 //
-// A thin, deterministic fork-join layer over Intel oneTBB (Linux/macOS) and Microsoft
-// PPL (Windows), with a serial fallback below a grain-size cutoff. Because NimbleCAS
+// A thin, deterministic fork-join layer over Intel oneTBB (Linux/macOS) and the
+// parallel algorithms of the standard library (Windows), with a serial fallback below a grain-size cutoff. Because NimbleCAS
 // expressions are immutable (CowPtr), independent subtrees can be transformed
 // concurrently with no locking; these combinators express that safely.
 //
-// Module note: the TBB/PPL headers live in the global module fragment and are NOT
+// Module note: the TBB headers live in the global module fragment and are NOT
 // visible to importers, so all runtime calls are confined to the concrete, non-template
 // functions (for_ranges / invoke2). The exported generic combinators are thin templates
 // that call those — they reference only `std` and the concrete functions, both visible
@@ -15,13 +15,12 @@
 
 module;
 #include <cassert>  // assert (unavailable via `import std`)
-// Backend selection (Code Policy: PPL on Windows, TBB elsewhere):
-//   Windows      -> Microsoft PPL (Concurrency Runtime, part of the MSVC STL runtime)
+// Backend selection:
+//   Windows      -> std::for_each with std::execution::par, which runs on the system's thread pool
 //   Linux/macOS  -> Intel oneTBB   (when its headers are available)
 //   otherwise    -> serial fallback (identical results, no parallelism)
 #if defined(_WIN32)
-#  include <ppl.h>
-#  define NIMBLECAS_PARALLEL_BACKEND_PPL 1
+#  define NIMBLECAS_PARALLEL_BACKEND_STD 1
 #elif __has_include(<tbb/parallel_for.h>)
 #  include <tbb/blocked_range.h>
 #  include <tbb/parallel_for.h>
@@ -58,7 +57,7 @@ auto invoke2(const std::function<void()>& f, const std::function<void()>& g) -> 
 // Worker threads available to the runtime (informational; >= 1).
 [[nodiscard]] auto max_concurrency() noexcept -> unsigned;
 
-// Name of the active backend: "ppl" (Windows), "tbb" (Linux/macOS), or "serial".
+// Name of the active backend: "std" (Windows), "tbb" (Linux/macOS), or "serial".
 [[nodiscard]] auto backend() noexcept -> std::string_view;
 
 // Order-preserving parallel map by index: result[i] = fn(i) for i in [0, n).
@@ -123,7 +122,7 @@ template <typename Fn>
 }  // namespace nimblecas::parallel
 
 // ===========================================================================
-// Implementation (TBB/PPL confined here, where the global-fragment headers are visible).
+// Implementation (TBB confined here, where the global-fragment headers are visible).
 // ===========================================================================
 namespace nimblecas::parallel {
 namespace {
@@ -164,12 +163,18 @@ auto for_ranges(std::size_t n, std::size_t grain,
         body(0, n);
         return;
     }
-#if defined(NIMBLECAS_PARALLEL_BACKEND_PPL)
-    const std::size_t block_count = (n + grain - 1) / grain;
-    concurrency::parallel_for(std::size_t{0}, block_count, [&](std::size_t block) {
+#if defined(NIMBLECAS_PARALLEL_BACKEND_STD)
+    // The algorithm wants iterators that can be copied and read again, which those of iota are not
+    // by the older of the two definitions. More blocks than this would only cost memory.
+    constexpr std::size_t kMostBlocks = 65'536;
+    const std::size_t length = std::max({grain, std::size_t{1}, (n - 1) / kMostBlocks + 1});
+    std::vector<std::size_t> starts((n - 1) / length + 1);
+    std::ranges::generate(starts, [next = std::size_t{0}, length]() mutable {
+        return std::exchange(next, next + length);
+    });
+    std::for_each(std::execution::par, starts.begin(), starts.end(), [&](std::size_t begin) {
         const TaskScope scope;
-        const std::size_t begin = block * grain;
-        body(begin, std::min(n, begin + grain));
+        body(begin, std::min(n, begin + length));
     });
 #elif defined(NIMBLECAS_PARALLEL_BACKEND_TBB)
     tbb::parallel_for(tbb::blocked_range<std::size_t>(0, n, grain),
@@ -183,8 +188,9 @@ auto for_ranges(std::size_t n, std::size_t grain,
 }
 
 auto invoke2(const std::function<void()>& f, const std::function<void()>& g) -> void {
-#if defined(NIMBLECAS_PARALLEL_BACKEND_PPL)
-    concurrency::parallel_invoke(f, g);
+#if defined(NIMBLECAS_PARALLEL_BACKEND_STD)
+    const std::array tasks{std::cref(f), std::cref(g)};
+    std::for_each(std::execution::par, tasks.begin(), tasks.end(), [](const auto& task) { task(); });
 #elif defined(NIMBLECAS_PARALLEL_BACKEND_TBB)
     tbb::parallel_invoke(f, g);
 #else
@@ -194,8 +200,8 @@ auto invoke2(const std::function<void()>& f, const std::function<void()>& g) -> 
 }
 
 auto backend() noexcept -> std::string_view {
-#if defined(NIMBLECAS_PARALLEL_BACKEND_PPL)
-    return "ppl";
+#if defined(NIMBLECAS_PARALLEL_BACKEND_STD)
+    return "std";
 #elif defined(NIMBLECAS_PARALLEL_BACKEND_TBB)
     return "tbb";
 #else

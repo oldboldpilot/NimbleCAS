@@ -275,19 +275,6 @@ __global__ void black_scholes_kernel(DeviceView<const BsOption> options,
     }
 }
 
-struct DestroyStream {
-    auto operator()(auto handle) const -> void { cudaStreamDestroy(handle); }
-};
-struct DestroyGraph {
-    auto operator()(auto handle) const -> void { cudaGraphDestroy(handle); }
-};
-struct DestroyGraphExec {
-    auto operator()(auto handle) const -> void { cudaGraphExecDestroy(handle); }
-};
-// Owns a handle that a runtime call has created.
-template <typename Handle, typename Destroy>
-using Owned = std::unique_ptr<cuda::std::remove_pointer_t<Handle>, Destroy>;
-
 }  // namespace
 
 namespace nimblecas::gpu_bridge {
@@ -536,32 +523,29 @@ auto black_scholes_batch_graphed(HostView<const BsOption> options, HostView<doub
     const auto dev_options = run.upload(options);
     const auto dev_prices = run.allocate<double>(options.size());
 
-    cudaStream_t stream{};
-    cudaGraph_t graph{};
-    cudaGraphExec_t exec{};
+    auto stream = owner_of<CUstream_st>(cudaStreamDestroy);
+    auto graph = owner_of<CUgraph_st>(cudaGraphDestroy);
+    auto exec = owner_of<CUgraphExec_st>(cudaGraphExecDestroy);
     if (run.ok()) {
-        run.check(cudaStreamCreate(&stream));
+        run.check(cudaStreamCreate(std::out_ptr(stream)));
     }
-    const Owned<cudaStream_t, DestroyStream> owned_stream{stream};
     if (run.ok()) {
-        run.check(cudaStreamBeginCapture(stream, cudaStreamCaptureModeGlobal));
+        run.check(cudaStreamBeginCapture(stream.get(), cudaStreamCaptureModeGlobal));
     }
     if (run.ok()) {
         // A capture that has begun must also end, whatever the launch returned.
-        black_scholes_kernel<<<blocks, kThreads, 0, stream>>>(dev_options.view(),
+        black_scholes_kernel<<<blocks, kThreads, 0, stream.get()>>>(dev_options.view(),
                                                               dev_prices.view());
-        run.check(cudaStreamEndCapture(stream, &graph));
+        run.check(cudaStreamEndCapture(stream.get(), std::out_ptr(graph)));
     }
-    const Owned<cudaGraph_t, DestroyGraph> owned_graph{graph};
     if (run.ok()) {
-        run.check(cudaGraphInstantiate(&exec, graph, 0));
+        run.check(cudaGraphInstantiate(std::out_ptr(exec), graph.get(), 0));
     }
-    const Owned<cudaGraphExec_t, DestroyGraphExec> owned_exec{exec};
     for (int i = 0; run.ok() && i < cuda::std::max(iterations, 1); ++i) {
-        run.check(cudaGraphLaunch(exec, stream));
+        run.check(cudaGraphLaunch(exec.get(), stream.get()));
     }
     if (run.ok()) {
-        run.check(cudaStreamSynchronize(stream));
+        run.check(cudaStreamSynchronize(stream.get()));
     }
     run.download(dev_prices, prices);
     return run.status();

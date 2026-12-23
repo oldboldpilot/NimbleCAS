@@ -16,9 +16,9 @@ auto main() -> int {
                   std::println("  parallel backend: {}, worker threads: {}", np::backend(),
                                np::max_concurrency());
                   t.expect(np::max_concurrency() >= 1, "at least one worker");
-                  t.expect(np::backend() == "tbb" || np::backend() == "ppl" ||
+                  t.expect(np::backend() == "tbb" || np::backend() == "std" ||
                                np::backend() == "serial",
-                           "backend is one of tbb/ppl/serial");
+                           "backend is one of tbb/std/serial");
               })
         .test("transform_index_is_order_preserving_and_correct",
               [](TestContext& t) {

@@ -17,21 +17,25 @@ using std::uint64_t;
 
 auto big(std::int64_t v) -> BigInt { return BigInt::from_i64(v); }
 auto one() -> BigInt { return big(1); }
-auto quotient(const BigInt& a, const BigInt& b) -> BigInt { return a.divide(b).value(); }
-auto divides(const BigInt& d, const BigInt& n) -> bool {
-    return d.is_zero() ? n.is_zero() : n.mod(d).value().is_zero();
-}
+// Division for divisors that are not 0 by the course of the computation. It is total: a = q b + r
+// holds for b = 0 too, with the quotient 0 and the remainder a.
+auto quotient(const BigInt& a, const BigInt& b) -> BigInt { return a.divide(b).value_or(BigInt{}); }
+auto remainder(const BigInt& a, const BigInt& b) -> BigInt { return a.mod(b).value_or(a); }
+auto divides(const BigInt& d, const BigInt& n) -> bool { return remainder(n, d).is_zero(); }
 // In [0, |m|), m != 0.
 auto reduce(const BigInt& a, const BigInt& m) -> BigInt {
-    BigInt r = a.mod(m).value();
+    BigInt r = remainder(a, m);
     return r.is_negative() ? r.add(m.abs()) : r;
 }
 // floor(a / b), b != 0.
 auto floor_divide(const BigInt& a, const BigInt& b) -> BigInt {
-    const auto [q, r] = a.divmod(b).value();
+    const auto [q, r] = a.divmod(b).value_or(std::pair{BigInt{}, a});
     return !r.is_zero() && r.sign() != b.sign() ? q - one() : q;
 }
-auto square_root(const BigInt& n) -> BigInt { return integers::integer_root(n, 2).value().root; }
+// The integer part, 0 <= n < 2^2048.
+auto square_root(const BigInt& n) -> BigInt {
+    return integers::integer_root(n, 2).transform([](const integers::IntegerRoot& r) { return r.root; }).value_or(BigInt{});
+}
 auto to_u64(const BigInt& n) -> uint64_t { return n.to_u64().value_or(0); }
 template <class T>
 auto fail(MathError e) -> Result<T> {
@@ -520,14 +524,14 @@ auto prime_as_two_squares(const BigInt& p) -> std::array<BigInt, 2> {
     for (std::int64_t z = 2;; ++z) {
         const auto symbol = jacobi_symbol(big(z), p);
         if (symbol && *symbol == -1) {
-            i = big(z).modpow(quotient(p - one(), big(4)), p).value();
+            i = big(z).modpow(quotient(p - one(), big(4)), p).value_or(BigInt{});  // p > 0
             break;
         }
     }
     BigInt r = p;
     BigInt s = i;
     while (s * s > p) {
-        r = std::exchange(s, r.mod(s).value());
+        r = std::exchange(s, remainder(r, s));
     }
     return {s, square_root(p - s * s)};
 }
@@ -557,7 +561,7 @@ auto two_squares(const BigInt& n, const integers::Budget& budget)
             for (std::uint32_t i = 0; i < e; ++i) {
                 compose(one(), one());
             }
-        } else if (p.mod(big(4)).value() == one()) {
+        } else if (remainder(p, big(4)) == one()) {
             const auto [u, v] = prime_as_two_squares(p);
             for (std::uint32_t i = 0; i < e; ++i) {
                 compose(u, v);
@@ -586,7 +590,7 @@ auto power_of_four(BigInt n) -> std::pair<std::uint32_t, BigInt> {
 auto three_squares(const BigInt& n) -> Result<std::optional<std::array<BigInt, 3>>> {
     using Answer = Result<std::optional<std::array<BigInt, 3>>>;
     const auto [a, m] = power_of_four(n);
-    if (m.mod(big(8)).value() == big(7)) {
+    if (remainder(m, big(8)) == big(7)) {
         return Answer{std::nullopt};
     }
     // Rabin and Shallit: m - z^2 is a prime of the form 4k + 1 for about one z in log m, and a
@@ -598,12 +602,12 @@ auto three_squares(const BigInt& n) -> Result<std::optional<std::array<BigInt, 3
         std::optional<std::array<BigInt, 2>> parts;
         if (rest.is_zero()) {
             parts = std::array<BigInt, 2>{};
-        } else if (rest.mod(four).value() == one() &&
+        } else if (remainder(rest, four) == one() &&
                    integers::passes_baillie_psw(rest).value_or(false)) {
             parts = prime_as_two_squares(rest);
-        } else if (rest.mod(big(8)).value() == big(2) &&
+        } else if (remainder(rest, big(8)) == big(2) &&
                    integers::passes_baillie_psw(quotient(rest, big(2))).value_or(false) &&
-                   quotient(rest, big(2)).mod(four).value() == one()) {
+                   remainder(quotient(rest, big(2)), four) == one()) {
             // 2 p = (a + b)^2 + (a - b)^2 when p = a^2 + b^2.
             const auto [u, v] = prime_as_two_squares(quotient(rest, big(2)));
             parts = std::array<BigInt, 2>{(v - u).abs(), u + v};
@@ -773,8 +777,9 @@ struct Factor {
 };
 
 // Generators of the unit group modulo q, each trivial on the other prime powers.
-auto unit_generators(std::uint64_t q) -> std::vector<Factor> {
-    std::vector<Factor> out;
+auto unit_generators(std::uint64_t q) -> Result<std::vector<Factor>> {
+    using Factors = std::vector<Factor>;
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> parts;  // a prime and its power in q
     std::uint64_t rest = q;
     for (std::uint64_t p = 2; rest > 1; ++p) {
         std::uint64_t part = 1;
@@ -782,9 +787,12 @@ auto unit_generators(std::uint64_t q) -> std::vector<Factor> {
             rest /= p;
             part *= p;
         }
-        if (part == 1) {
-            continue;
+        if (part > 1) {
+            parts.emplace_back(p, part);
         }
+    }
+    return try_fold(parts, Factors{}, [&](Factors out, const auto& item) -> Result<Factors> {
+        const auto [p, part] = item;
         const auto lift = [&](std::uint64_t g) {
             for (std::uint64_t x = g % part; x < q; x += part) {
                 if (x % (q / part) == 1 % (q / part)) {
@@ -800,12 +808,16 @@ auto unit_generators(std::uint64_t q) -> std::vector<Factor> {
             if (part >= 8) {
                 out.push_back({part, lift(5), part / 4});
             }
-        } else {
-            const auto g = integers::primitive_root(BigInt::from_u64(part));
-            out.push_back({part, lift(to_u64(g.value().value())), part / p * (p - 1)});
+            return out;
         }
-    }
-    return out;
+        return integers::primitive_root(BigInt::from_u64(part)).and_then([&](const std::optional<BigInt>& g) -> Result<Factors> {
+            if (!g) {
+                return fail<Factors>(MathError::undefined_value);  // a power of an odd prime has one
+            }
+            out.push_back({part, lift(to_u64(*g)), part / p * (p - 1)});
+            return std::move(out);
+        });
+    });
 }
 
 auto check_character(const DirichletCharacter& chi) -> Result<void> {
@@ -819,23 +831,25 @@ auto check_character(const DirichletCharacter& chi) -> Result<void> {
             return make_error<void>(MathError::domain_error);
         }
     }
-    // Multiplicative on the generators.
-    for (const Factor& g : unit_generators(chi.modulus)) {
-        for (std::uint64_t a = 0; a < chi.modulus; ++a) {
-            const std::uint64_t product = a * g.generator % chi.modulus;
-            if (chi.exponents[a] &&
-                chi.exponents[product] !=
-                    std::optional{(*chi.exponents[a] + *chi.exponents[g.generator]) %
-                                  chi.root_order}) {
-                return make_error<void>(MathError::domain_error);
+    return unit_generators(chi.modulus).and_then([&](const std::vector<Factor>& generators) -> Result<void> {
+        // Multiplicative on the generators.
+        for (const Factor& g : generators) {
+            for (std::uint64_t a = 0; a < chi.modulus; ++a) {
+                const std::uint64_t product = a * g.generator % chi.modulus;
+                if (chi.exponents[a] &&
+                    chi.exponents[product] !=
+                        std::optional{(*chi.exponents[a] + *chi.exponents[g.generator]) %
+                                      chi.root_order}) {
+                    return make_error<void>(MathError::domain_error);
+                }
             }
         }
-    }
-    const std::uint64_t unit = 1 % chi.modulus;
-    if (chi.exponents[unit] != std::optional<std::uint64_t>{0}) {
-        return make_error<void>(MathError::domain_error);
-    }
-    return {};
+        const std::uint64_t unit = 1 % chi.modulus;
+        if (chi.exponents[unit] != std::optional<std::uint64_t>{0}) {
+            return make_error<void>(MathError::domain_error);
+        }
+        return {};
+    });
 }
 
 // ---- lattices --------------------------------------------------------------------------------
@@ -856,28 +870,28 @@ struct Orthogonal {
     std::vector<Rat> norm;             // |b*_i|^2
 };
 
-// nullopt when the rows are dependent.
-auto orthogonalize(const IntegerMatrix& b) -> std::optional<Orthogonal> {
+// domain_error when the rows are dependent.
+auto orthogonalize(const IntegerMatrix& b) -> Result<Orthogonal> {
     const std::size_t n = b.size();
     Orthogonal o{std::vector(n, std::vector<Rat>(n)), std::vector<Rat>(n)};
-    for (std::size_t i = 0; i < n; ++i) {
-        for (std::size_t j = 0; j < i; ++j) {
-            Rat s = rat(dot(b[i], b[j]));
-            for (std::size_t k = 0; k < j; ++k) {
-                s = s.subtract(o.mu[j][k].multiply(o.mu[i][k]).multiply(o.norm[k]));
-            }
-            o.mu[i][j] = s.divide(o.norm[j]).value();
+    const auto coefficient = [&](std::size_t i, std::size_t j) {
+        Rat s = rat(dot(b[i], b[j]));
+        for (std::size_t k = 0; k < j; ++k) {
+            s = s.subtract(o.mu[j][k].multiply(o.mu[i][k]).multiply(o.norm[k]));
         }
+        return s.divide(o.norm[j]);
+    };
+    const auto square = [&](std::size_t i) {
         Rat s = rat(dot(b[i], b[i]));
         for (std::size_t k = 0; k < i; ++k) {
             s = s.subtract(o.mu[i][k].multiply(o.mu[i][k]).multiply(o.norm[k]));
         }
-        if (s.is_zero()) {
-            return std::nullopt;
-        }
-        o.norm[i] = s;
-    }
-    return o;
+        return s.is_zero() ? fail<Rat>(MathError::domain_error) : Result<Rat>{s};
+    };
+    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t i) {
+        return try_for_each(std::views::iota(0UZ, i), [&](std::size_t j) { return coefficient(i, j).transform(assign_to(o.mu[i][j])); })
+            .and_then([&] { return square(i).transform(assign_to(o.norm[i])); });
+    }).transform([&] { return std::move(o); });
 }
 
 // The nearest integer, halves upwards.
@@ -886,23 +900,12 @@ auto nearest(const Rat& v) -> BigInt {
     return floor_divide(v.numerator() * two + v.denominator(), v.denominator() * two);
 }
 
-auto reduce_basis(IntegerMatrix b, const Rat& delta) -> Result<IntegerMatrix> {
-    if (auto ok = matrix_fits(b, 30); !ok) {
-        return std::unexpected(ok.error());
-    }
-    const Rat quarter = Rat::make(one(), big(4)).value();
-    if (!(delta > quarter) || delta > Rat::from_int(1)) {
-        return fail<IntegerMatrix>(MathError::domain_error);
-    }
-    auto state = orthogonalize(b);
-    if (!state) {
-        return fail<IntegerMatrix>(MathError::domain_error);
-    }
-    auto& [mu, norm] = *state;
+// The LLL reduction of b, with its orthogonalization, which is kept up to date.
+auto reduce_with(IntegerMatrix b, Orthogonal state, const Rat& delta) -> Result<IntegerMatrix> {
+    auto& [mu, norm] = state;
     const std::size_t n = b.size();
-    const Rat half = Rat::make(one(), big(2)).value();
     const auto size_reduce = [&](std::size_t k, std::size_t l) {
-        if (mu[k][l].multiply(mu[k][l]) <= half.multiply(half)) {
+        if (mu[k][l].multiply(mu[k][l]).multiply(Rat::from_int(4)) <= Rat::from_int(1)) {
             return;
         }
         const BigInt q = nearest(mu[k][l]);
@@ -912,40 +915,56 @@ auto reduce_basis(IntegerMatrix b, const Rat& delta) -> Result<IntegerMatrix> {
             mu[k][i] = mu[k][i].subtract(rat(q).multiply(mu[l][i]));
         }
     };
-    std::size_t k = 1;
-    for (std::size_t steps = 0; k < n; ++steps) {
-        if (steps > 200000) {
-            return fail<IntegerMatrix>(MathError::not_converged);
+    // Exchange b_k and b_(k-1) and update the orthogonalization (Cohen, 2.6.3).
+    const auto exchange = [&](std::size_t k, const Rat& m, const Rat& swapped, const Rat& ratio) {
+        const std::size_t p = k - 1;
+        const Rat fresh = m.multiply(ratio);
+        norm[k] = norm[k].multiply(ratio);
+        norm[p] = swapped;
+        std::swap(b[k], b[p]);
+        for (std::size_t j = 0; j < p; ++j) {
+            std::swap(mu[k][j], mu[p][j]);
         }
+        mu[k][p] = fresh;
+        for (std::size_t i = k + 1; i < n; ++i) {
+            const Rat t = mu[i][k];
+            mu[i][k] = mu[i][p].subtract(m.multiply(t));
+            mu[i][p] = t.add(fresh.multiply(mu[i][k]));
+        }
+    };
+    struct Step {
+        std::size_t k;
+        std::size_t count;
+    };
+    return try_while(Step{1, 0}, [n](const Step& s) { return s.k < n; }, [&](Step s) -> Result<Step> {
+        if (s.count > 200000) {
+            return fail<Step>(MathError::not_converged);
+        }
+        const std::size_t k = s.k;
         const std::size_t p = k - 1;
         size_reduce(k, p);
         const Rat m = mu[k][p];
         const Rat swapped = norm[k].add(m.multiply(m).multiply(norm[p]));
         if (swapped < delta.multiply(norm[p])) {
-            // Exchange b_k and b_(k-1) and update the orthogonalization (Cohen, 2.6.3).
-            const Rat ratio = norm[p].divide(swapped).value();
-            const Rat fresh = m.multiply(ratio);
-            norm[k] = norm[k].multiply(ratio);
-            norm[p] = swapped;
-            std::swap(b[k], b[p]);
-            for (std::size_t j = 0; j < p; ++j) {
-                std::swap(mu[k][j], mu[p][j]);
-            }
-            mu[k][p] = fresh;
-            for (std::size_t i = k + 1; i < n; ++i) {
-                const Rat t = mu[i][k];
-                mu[i][k] = mu[i][p].subtract(m.multiply(t));
-                mu[i][p] = t.add(fresh.multiply(mu[i][k]));
-            }
-            k = std::max<std::size_t>(1, p);
-        } else {
-            for (std::size_t l = p; l-- > 0;) {
-                size_reduce(k, l);
-            }
-            ++k;
+            return norm[p].divide(swapped).transform([&](const Rat& ratio) {
+                exchange(k, m, swapped, ratio);
+                return Step{std::max<std::size_t>(1, p), s.count + 1};
+            });
         }
-    }
-    return b;
+        for (std::size_t l = p; l-- > 0;) {
+            size_reduce(k, l);
+        }
+        return Step{k + 1, s.count + 1};
+    }).transform([&](const Step&) { return std::move(b); });
+}
+
+auto reduce_basis(const IntegerMatrix& b, const Rat& delta) -> Result<IntegerMatrix> {
+    return matrix_fits(b, 30).and_then([&]() -> Result<IntegerMatrix> {
+        if (!(delta.multiply(Rat::from_int(4)) > Rat::from_int(1)) || delta > Rat::from_int(1)) {
+            return fail<IntegerMatrix>(MathError::domain_error);
+        }
+        return orthogonalize(b).and_then([&](Orthogonal state) { return reduce_with(b, std::move(state), delta); });
+    });
 }
 
 }  // namespace
@@ -1105,7 +1124,7 @@ auto sum_of_four_squares(const BigInt& n) -> Result<std::array<BigInt, 4>> {
     }
     // Three squares suffice except for 4^a (8 b + 7), where (2^a)^2 is set aside first.
     const auto [a, m] = power_of_four(n);
-    const BigInt extra = m.mod(big(8)).value() == big(7) ? big(2).pow(a) : BigInt{};
+    const BigInt extra = remainder(m, big(8)) == big(7) ? big(2).pow(a) : BigInt{};
     const auto three = three_squares(n - extra * extra);
     if (!three || !*three) {
         return fail<std::array<BigInt, 4>>(MathError::not_converged);
@@ -1128,7 +1147,7 @@ auto two_squares_count(const BigInt& n) -> Result<BigInt> {
     }
     BigInt count = big(4);
     for (const auto& [p, e, proved] : f->primes) {
-        const BigInt r = p.mod(big(4)).value();
+        const BigInt r = remainder(p, big(4));
         if (r == one()) {
             count = count * big(e + 1);
         } else if (r == big(3) && e % 2 == 1) {
@@ -1315,14 +1334,9 @@ auto cyclotomic_conjugate(const CyclotomicInteger& a) -> Result<CyclotomicIntege
     return reduce_cyclotomic(a.order, std::move(mirrored));
 }
 
-auto dirichlet_character(std::uint64_t q, std::uint64_t index) -> Result<DirichletCharacter> {
-    if (q == 0) {
-        return fail<DirichletCharacter>(MathError::domain_error);
-    }
-    if (q > kMaxOrder) {
-        return fail<DirichletCharacter>(MathError::overflow);
-    }
-    const auto generators = unit_generators(q);
+namespace {
+
+auto character_of(std::uint64_t q, std::uint64_t index, const std::vector<Factor>& generators) -> Result<DirichletCharacter> {
     std::uint64_t count = 1;
     std::uint64_t exponent = 1;
     for (const Factor& g : generators) {
@@ -1356,6 +1370,18 @@ auto dirichlet_character(std::uint64_t q, std::uint64_t index) -> Result<Dirichl
         chi.exponents[x] = e;
     }
     return chi;
+}
+
+}  // namespace
+
+auto dirichlet_character(std::uint64_t q, std::uint64_t index) -> Result<DirichletCharacter> {
+    if (q == 0) {
+        return fail<DirichletCharacter>(MathError::domain_error);
+    }
+    if (q > kMaxOrder) {
+        return fail<DirichletCharacter>(MathError::overflow);
+    }
+    return unit_generators(q).and_then([&](const std::vector<Factor>& generators) { return character_of(q, index, generators); });
 }
 
 auto character_value(const DirichletCharacter& chi, const BigInt& n)
@@ -1425,48 +1451,33 @@ auto lll_reduce(const IntegerMatrix& basis, const BigRational& delta) -> Result<
 }
 
 auto lll_reduce(const IntegerMatrix& basis) -> Result<IntegerMatrix> {
-    return reduce_basis(basis, Rat::make(big(3), big(4)).value());
+    return Rat::make(big(3), big(4)).and_then([&](const Rat& delta) { return reduce_basis(basis, delta); });
 }
 
 auto is_lll_reduced(const IntegerMatrix& basis, const BigRational& delta) -> Result<bool> {
-    if (auto ok = matrix_fits(basis, 30); !ok) {
-        return std::unexpected(ok.error());
-    }
-    const auto state = orthogonalize(basis);
-    if (!state) {
-        return fail<bool>(MathError::domain_error);
-    }
-    const auto& [mu, norm] = *state;
-    const Rat quarter = Rat::make(one(), big(4)).value();
-    for (std::size_t k = 1; k < basis.size(); ++k) {
-        for (std::size_t j = 0; j < k; ++j) {
-            if (mu[k][j].multiply(mu[k][j]) > quarter) {
+    return matrix_fits(basis, 30).and_then([&] { return orthogonalize(basis); }).transform([&](const Orthogonal& state) {
+        const auto& [mu, norm] = state;
+        for (std::size_t k = 1; k < basis.size(); ++k) {
+            for (std::size_t j = 0; j < k; ++j) {
+                if (mu[k][j].multiply(mu[k][j]).multiply(Rat::from_int(4)) > Rat::from_int(1)) {
+                    return false;
+                }
+            }
+            const std::size_t p = k - 1;
+            const Rat m = mu[k][p];
+            if (norm[k] < delta.subtract(m.multiply(m)).multiply(norm[p])) {
                 return false;
             }
         }
-        const std::size_t p = k - 1;
-        const Rat m = mu[k][p];
-        if (norm[k] < delta.subtract(m.multiply(m)).multiply(norm[p])) {
-            return false;
-        }
-    }
-    return true;
+        return true;
+    });
 }
 
-auto shortest_vector(const IntegerMatrix& basis) -> Result<std::vector<BigInt>> {
-    if (auto ok = matrix_fits(basis, 30); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (basis.size() > 10) {
-        return fail<std::vector<BigInt>>(MathError::overflow);
-    }
-    const auto reduced = lll_reduce(basis);
-    if (!reduced) {
-        return std::unexpected(reduced.error());
-    }
-    const IntegerMatrix& b = *reduced;
-    const auto state = orthogonalize(b);
-    const auto& [mu, norm] = state.value();
+namespace {
+
+// The shortest vector of the lattice with the reduced basis b.
+auto shortest_combination(const IntegerMatrix& b, const Orthogonal& state) -> Result<std::vector<BigInt>> {
+    const auto& [mu, norm] = state;
     const std::size_t n = b.size();
     std::vector<BigInt> best = b.front();
     Rat bound = rat(dot(best, best));
@@ -1518,6 +1529,19 @@ auto shortest_vector(const IntegerMatrix& basis) -> Result<std::vector<BigInt>> 
         return fail<std::vector<BigInt>>(MathError::not_converged);
     }
     return best;
+}
+
+}  // namespace
+
+auto shortest_vector(const IntegerMatrix& basis) -> Result<std::vector<BigInt>> {
+    return matrix_fits(basis, 30).and_then([&]() -> Result<std::vector<BigInt>> {
+        if (basis.size() > 10) {
+            return fail<std::vector<BigInt>>(MathError::overflow);
+        }
+        return lll_reduce(basis).and_then([](const IntegerMatrix& b) {
+            return orthogonalize(b).and_then([&](const Orthogonal& state) { return shortest_combination(b, state); });
+        });
+    });
 }
 
 }  // namespace nimblecas::diophantine

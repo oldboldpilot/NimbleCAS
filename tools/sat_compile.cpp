@@ -118,6 +118,13 @@ namespace {
     return std::nullopt;
 }
 
+// The number that the text begins with, 0 where there is none.
+[[nodiscard]] auto number_after(std::string_view arg, std::size_t skip) -> std::uint64_t {
+    std::uint64_t value = 0;
+    static_cast<void>(nimblecas::parse_number(arg.substr(skip), value));
+    return value;
+}
+
 }  // namespace
 
 auto main(int argc, char** argv) -> int {
@@ -162,11 +169,11 @@ auto main(int argc, char** argv) -> int {
         } else if (const auto vr = variant_of(a); vr.has_value()) {
             opts.variant = *vr;
         } else if (a.starts_with("walkers=")) {
-            opts.walkers = static_cast<std::uint32_t>(std::strtoul(std::string(a.substr(8)).c_str(), nullptr, 10));
+            opts.walkers = static_cast<std::uint32_t>(number_after(a, 8));
         } else if (a.starts_with("flips=")) {
-            opts.max_flips = std::strtoull(std::string(a.substr(6)).c_str(), nullptr, 10);
+            opts.max_flips = number_after(a, 6);
         } else if (a.starts_with("noise=")) {
-            opts.noise_percent = static_cast<std::uint32_t>(std::strtoul(std::string(a.substr(6)).c_str(), nullptr, 10));
+            opts.noise_percent = static_cast<std::uint32_t>(number_after(a, 6));
         }
     }
 

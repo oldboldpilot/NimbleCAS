@@ -34,7 +34,7 @@ import std;
 import nimblecas.core;
 import nimblecas.ratpoly;   // Rational — exact reduced int64 fraction
 import nimblecas.rng;       // counter-based RNG for RQMC randomization
-import nimblecas.parallel;  // deterministic, order-preserving fork-join runtime (TBB/PPL/serial)
+import nimblecas.parallel;  // deterministic, order-preserving fork-join runtime (TBB/standard library/serial)
 
 export namespace nimblecas {
 

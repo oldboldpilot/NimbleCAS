@@ -67,12 +67,9 @@ inline constexpr std::uint64_t k_spin_init = 1ULL;
     if (args.empty()) {
         return make_error<Payload>(MathError::syntax_error);
     }
-    auto rounds_res = decode_u64_payload(args[0]);
-    if (!rounds_res.has_value()) {
-        return make_error<Payload>(rounds_res.error());
-    }
-    const std::uint64_t residue = spin_kernel(*rounds_res);
-    return make_u64_payload(residue);
+    return decode_u64_payload(args.front()).transform([](std::uint64_t rounds) {
+        return make_u64_payload(spin_kernel(rounds));
+    });
 }
 
 [[nodiscard]] auto register_benchmark_ops(TaskRegistry& reg) -> Result<void> {
@@ -150,17 +147,15 @@ struct TaskSpec {
                                           std::span<const TaskSpec> specs)
     -> Result<TaskGraph> {
     TaskGraph g;
+    Result<void> added;
     for (const auto& ts : specs) {
-        auto lit = make_u64_payload(ts.rounds);
-        auto id_res = g.add_named_task(reg, "nimblecas.bench.spin/v1",
-                                       std::vector<Payload>{std::move(lit)},
-                                       /*deps=*/{},
-                                       ts.hint);
-        if (!id_res.has_value()) {
-            return make_error<TaskGraph>(id_res.error());
-        }
+        added = added.and_then([&] {
+            return g.add_named_task(reg, "nimblecas.bench.spin/v1",
+                                    std::vector<Payload>{make_u64_payload(ts.rounds)}, /*deps=*/{}, ts.hint)
+                .transform([](const auto&) {});
+        });
     }
-    return g;
+    return added.transform([&] { return std::move(g); });
 }
 
 [[nodiscard]] auto make_skew_last_specs(const Calibration& cal) -> std::vector<TaskSpec> {
@@ -222,11 +217,9 @@ struct TaskSpec {
         return 0.0;
     }
     std::ranges::sort(vals);
-    const std::size_t n = vals.size();
-    if (n % 2 == 1) {
-        return vals[n / 2];
-    }
-    return 0.5 * (vals[n / 2 - 1] + vals[n / 2]);
+    const std::size_t above = vals.size() / 2;
+    const std::size_t below = (vals.size() - 1) / 2;
+    return 0.5 * (vals.at(below) + vals.at(above));
 }
 
 [[nodiscard]] auto compute_iqr(std::vector<double> vals) -> double {
@@ -279,6 +272,14 @@ struct RunConfig {
     bool is_ordered{false};
 };
 
+// How long the run took, if it succeeds.
+[[nodiscard]] auto seconds_of(const auto& run) -> Result<double> {
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto res = run();
+    const std::chrono::duration<double> took = std::chrono::steady_clock::now() - t0;
+    return res.transform([&](const auto&) { return took.count(); });
+}
+
 [[nodiscard]] auto run_single_makespan(const TaskRegistry& reg,
                                        const TaskGraph& g,
                                        const RunConfig& cfg)
@@ -296,37 +297,22 @@ struct RunConfig {
         }
         SgeeDistributedExecutor exec(exec_cfg, port, results);
         const auto t0 = std::chrono::steady_clock::now();
-        auto res = exec.run(g);
-        const auto t1 = std::chrono::steady_clock::now();
-        if (!res.has_value()) {
-            return make_error<double>(res.error());
-        }
-        if (res->executed != g.size()) {
-            return make_error<double>(MathError::distributed_error);
-        }
-        return std::chrono::duration<double>(t1 - t0).count();
+        const auto res = exec.run(g);
+        const std::chrono::duration<double> took = std::chrono::steady_clock::now() - t0;
+        return res.and_then([&](const auto& run) {
+            return run.executed == g.size() ? Result<double>{took.count()}
+                                            : make_error<double>(MathError::distributed_error);
+        });
     }
 
     if (cfg.is_ordered) {
         auto exec = cost_ordered_local_executor(
             std::nullopt, ScheduleParams{.risk_lambda = cfg.risk_lambda}, /*grain=*/1);
-        const auto t0 = std::chrono::steady_clock::now();
-        auto res = exec->run(g);
-        const auto t1 = std::chrono::steady_clock::now();
-        if (!res.has_value()) {
-            return make_error<double>(res.error());
-        }
-        return std::chrono::duration<double>(t1 - t0).count();
+        return seconds_of([&] { return exec->run(g); });
     }
 
     auto exec = local_parallel_executor();
-    const auto t0 = std::chrono::steady_clock::now();
-    auto res = exec->run(g);
-    const auto t1 = std::chrono::steady_clock::now();
-    if (!res.has_value()) {
-        return make_error<double>(res.error());
-    }
-    return std::chrono::duration<double>(t1 - t0).count();
+    return seconds_of([&] { return exec->run(g); });
 }
 
 struct RepetitionRecord {
@@ -368,12 +354,16 @@ struct SeriesResult {
                                           std::size_t reps,
                                           std::vector<RepetitionRecord>& raw_records)
     -> Result<SeriesResult> {
+    // One run of each kind, in this order.
+    const auto pair = [&] {
+        return run_single_makespan(reg, g, base_cfg).and_then([&](double base) {
+            return run_single_makespan(reg, g, ord_cfg).transform([&](double ord) { return std::pair{base, ord}; });
+        });
+    };
+    Result<void> done;
     // 1. Warmup phase (discarded)
     for (std::size_t w = 0; w < warmups; ++w) {
-        auto w_base = run_single_makespan(reg, g, base_cfg);
-        auto w_ord = run_single_makespan(reg, g, ord_cfg);
-        if (!w_base.has_value()) { return make_error<SeriesResult>(w_base.error()); }
-        if (!w_ord.has_value()) { return make_error<SeriesResult>(w_ord.error()); }
+        done = done.and_then([&] { return pair().transform([](const auto&) {}); });
     }
 
     // 2. Interleaved measurement phase (A/B/A/B)
@@ -388,15 +378,7 @@ struct SeriesResult {
     std::size_t losses = 0;
     std::size_t ties = 0;
 
-    for (std::size_t r = 0; r < reps; ++r) {
-        auto t_base_res = run_single_makespan(reg, g, base_cfg);
-        if (!t_base_res.has_value()) { return make_error<SeriesResult>(t_base_res.error()); }
-        const double t_base = *t_base_res;
-
-        auto t_ord_res = run_single_makespan(reg, g, ord_cfg);
-        if (!t_ord_res.has_value()) { return make_error<SeriesResult>(t_ord_res.error()); }
-        const double t_ord = *t_ord_res;
-
+    const auto record = [&](std::size_t r, double t_base, double t_ord) {
         const double ratio = (t_base > 0.0) ? (t_ord / t_base) : 1.0;
         base_times.push_back(t_base);
         ord_times.push_back(t_ord);
@@ -418,6 +400,11 @@ struct SeriesResult {
             .base_seconds = t_base,
             .ord_seconds = t_ord,
             .ratio = ratio});
+    };
+    for (std::size_t r = 0; r < reps; ++r) {
+        done = done.and_then([&] {
+            return pair().transform([&](const auto& times) { record(r, times.first, times.second); });
+        });
     }
 
     const double base_med = compute_median(base_times);
@@ -441,7 +428,7 @@ struct SeriesResult {
         verdict = "INCONCLUSIVE";
     }
 
-    return SeriesResult{
+    return done.transform([&] { return SeriesResult{
         .workload = std::move(workload_name),
         .config_name = std::move(config_name),
         .policy_name = std::move(policy_name),
@@ -456,7 +443,7 @@ struct SeriesResult {
         .wins = wins,
         .losses = losses,
         .ties = ties,
-        .verdict = std::move(verdict)};
+        .verdict = std::move(verdict)}; });
 }
 
 // ===========================================================================
@@ -469,25 +456,20 @@ struct SeriesResult {
     CostTable table;
     TaskGraph g;
     constexpr std::size_t sample_n = 10;
+    Result<void> added;
     for (std::size_t i = 0; i < sample_n; ++i) {
-        auto lit = make_u64_payload(cal.rounds_per_unit);
-        auto id_res = g.add_named_task(reg, "nimblecas.bench.spin/v1",
-                                       std::vector<Payload>{std::move(lit)});
-        if (!id_res.has_value()) {
-            return make_error<CostTable>(id_res.error());
-        }
+        added = added.and_then([&] {
+            return g.add_named_task(reg, "nimblecas.bench.spin/v1",
+                                    std::vector<Payload>{make_u64_payload(cal.rounds_per_unit)})
+                .transform([](const auto&) {});
+        });
     }
 
-    auto exec = serial_executor();
-    auto run_res = exec->run(g);
-    if (!run_res.has_value()) {
-        return make_error<CostTable>(run_res.error());
-    }
-
+    return added.and_then([&] { return serial_executor()->run(g); }).transform([&](const auto& run) {
     std::vector<double> timings;
     timings.reserve(g.size());
     for (std::size_t i = 0; i < g.size(); ++i) {
-        timings.push_back(run_res->measured_seconds[i]);
+        timings.push_back(run.measured_seconds[i]);
     }
 
     const double median = compute_median(timings);
@@ -500,6 +482,7 @@ struct SeriesResult {
         .variance = variance};
 
     return table;
+    });
 }
 
 // ===========================================================================
@@ -507,13 +490,10 @@ struct SeriesResult {
 // ===========================================================================
 
 [[nodiscard]] auto get_host_identifier() -> std::string {
-    const char* h = std::getenv("HOSTNAME");
-    if (h != nullptr && std::strlen(h) > 0) {
-        return std::string(h);
-    }
-    const char* c = std::getenv("COMPUTERNAME");
-    if (c != nullptr && std::strlen(c) > 0) {
-        return std::string(c);
+    for (const std::string name : {"HOSTNAME", "COMPUTERNAME"}) {
+        if (const auto host = nimblecas::environment_variable(name); host && !host->empty()) {
+            return *host;
+        }
     }
     return "unknown_host";
 }
@@ -522,11 +502,7 @@ struct SeriesResult {
 #ifdef NIMBLECAS_GIT_COMMIT
     return std::string(NIMBLECAS_GIT_COMMIT);
 #else
-    const char* g = std::getenv("GIT_COMMIT");
-    if (g != nullptr && std::strlen(g) > 0) {
-        return std::string(g);
-    }
-    return "HEAD";
+    return nimblecas::environment_variable("GIT_COMMIT").value_or("HEAD");
 #endif
 }
 
@@ -543,22 +519,22 @@ struct CliOptions {
     bool show_help{false};
 };
 
-[[nodiscard]] auto parse_cli(int argc, char* const* argv) -> Result<CliOptions> {
+[[nodiscard]] auto parse_cli(std::span<const std::string> args) -> Result<CliOptions> {
     CliOptions opts;
-    for (int i = 1; i < argc; ++i) {
-        const std::string_view arg = argv[i];
+    for (std::size_t i = 1; i < args.size(); ++i) {
+        const std::string_view arg = args[i];
         if (arg == "--help" || arg == "-h") {
             opts.show_help = true;
             return opts;
         }
-        if (arg == "--reps" && i + 1 < argc) {
-            opts.reps = static_cast<std::size_t>(std::stoul(argv[++i]));
-        } else if (arg == "--warmups" && i + 1 < argc) {
-            opts.warmups = static_cast<std::size_t>(std::stoul(argv[++i]));
-        } else if (arg == "--target-heavy-ms" && i + 1 < argc) {
-            opts.target_heavy_seconds = std::stod(argv[++i]) / 1000.0;
-        } else if (arg == "--csv" && i + 1 < argc) {
-            opts.csv_output_path = argv[++i];
+        if (arg == "--reps" && i + 1 < args.size()) {
+            opts.reps = static_cast<std::size_t>(std::stoul(args[++i]));
+        } else if (arg == "--warmups" && i + 1 < args.size()) {
+            opts.warmups = static_cast<std::size_t>(std::stoul(args[++i]));
+        } else if (arg == "--target-heavy-ms" && i + 1 < args.size()) {
+            opts.target_heavy_seconds = std::stod(args[++i]) / 1000.0;
+        } else if (arg == "--csv" && i + 1 < args.size()) {
+            opts.csv_output_path = args[++i];
         } else if (arg == "--calibrate-cost-table") {
             opts.run_cost_table_calibration = true;
         } else {
@@ -569,7 +545,7 @@ struct CliOptions {
     return opts;
 }
 
-void print_help(const char* prog) {
+auto print_help(std::string_view prog) -> void {
     std::cout << "Usage: " << prog << " [OPTIONS]\n\n"
               << "Options:\n"
               << "  --reps <N>              Number of measured repetitions (default: 30, min: 30)\n"
@@ -582,15 +558,16 @@ void print_help(const char* prog) {
 
 }  // namespace
 
-auto main(int argc, char* const* argv) -> int {
-    auto cli_res = parse_cli(argc, argv);
+auto main(int argc, char** argv) -> int {
+    const std::vector<std::string> args(argv, argv + argc);
+    auto cli_res = parse_cli(args);
     if (!cli_res.has_value()) {
-        print_help(argv[0]);
+        print_help(args.front());
         return 1;
     }
     const CliOptions& opts = *cli_res;
     if (opts.show_help) {
-        print_help(argv[0]);
+        print_help(args.front());
         return 0;
     }
 

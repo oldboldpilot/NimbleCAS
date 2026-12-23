@@ -21,19 +21,23 @@ constexpr std::size_t kMaxFormSize = 30;
 auto big(std::int64_t v) -> BigInt { return BigInt::from_i64(v); }
 auto bigu(std::uint64_t v) -> BigInt { return BigInt::from_u64(v); }
 auto one() -> BigInt { return big(1); }
-auto quotient(const BigInt& a, const BigInt& b) -> BigInt { return a.divide(b).value(); }
-auto divides(const BigInt& d, const BigInt& n) -> bool { return n.mod(d).value().is_zero(); }
+// Division for divisors that are not 0 by the course of the computation. It is total: a = q b + r
+// holds for b = 0 too, with the quotient 0 and the remainder a.
+auto quotient(const BigInt& a, const BigInt& b) -> BigInt { return a.divide(b).value_or(BigInt{}); }
+auto remainder(const BigInt& a, const BigInt& b) -> BigInt { return a.mod(b).value_or(a); }
+auto divides(const BigInt& d, const BigInt& n) -> bool { return remainder(n, d).is_zero(); }
 // In [0, m), m > 0.
 auto reduce(const BigInt& a, const BigInt& m) -> BigInt {
-    BigInt r = a.mod(m).value();
+    BigInt r = remainder(a, m);
     return r.is_negative() ? r.add(m) : r;
 }
 auto power_of(std::uint64_t p, std::uint64_t k) -> BigInt { return bigu(p).pow(k); }
 auto mulmod(const BigInt& a, const BigInt& b, const BigInt& m) -> BigInt {
     return reduce(a.multiply(b), m);
 }
-auto invert(const BigInt& a, const BigInt& m) -> BigInt {
-    return mod_inverse(reduce(a, m), m).value();
+// a / b modulo m; domain_error unless b is a unit.
+auto divmod_unit(const BigInt& a, const BigInt& b, const BigInt& m) -> Result<BigInt> {
+    return mod_inverse(reduce(b, m), m).transform([&](const BigInt& inverse) { return mulmod(a, inverse, m); });
 }
 auto limit() -> const BigInt& {
     static const BigInt bound = big(2).pow(2048);
@@ -155,9 +159,8 @@ auto Padic::digits() const -> std::vector<std::uint64_t> {
     const BigInt prime = bigu(prime_);
     BigInt rest = unit_;
     for (std::uint64_t i = 0; i < precision_; ++i) {
-        const auto [q, r] = rest.divmod(prime).value();
-        out.push_back(r.to_u64().value_or(0));
-        rest = q;
+        out.push_back(remainder(rest, prime).to_u64().value_or(0));
+        rest = quotient(rest, prime);
     }
     return out;
 }
@@ -248,8 +251,9 @@ auto Padic::inverse() const -> Result<Padic> {
     if (zero_) {
         return fail<Padic>(MathError::division_by_zero);
     }
-    return from_parts(prime_, -valuation_, invert(unit_, power_of(prime_, precision_)),
-                      precision_);
+    return divmod_unit(one(), unit_, power_of(prime_, precision_)).and_then([&](const BigInt& u) {
+        return from_parts(prime_, -valuation_, u, precision_);
+    });
 }
 
 auto Padic::divide(const Padic& o) const -> Result<Padic> {
@@ -275,9 +279,9 @@ auto Padic::pow(std::int64_t exponent) const -> Result<Padic> {
         valuation_ < -kMaxValuation / std::max<std::int64_t>(exponent, 1)) {
         return fail<Padic>(MathError::overflow);
     }
-    return from_parts(prime_, valuation_ * exponent,
-                      unit_.modpow(big(exponent), power_of(prime_, precision_)).value(),
-                      precision_);
+    return unit_.modpow(big(exponent), power_of(prime_, precision_)).and_then([&](const BigInt& u) {
+        return from_parts(prime_, valuation_ * exponent, u, precision_);
+    });
 }
 
 auto Padic::congruent(const Padic& o) const -> Result<bool> {
@@ -349,16 +353,19 @@ auto check_polynomial(const Poly& f) -> Result<void> {
 }
 
 // The root of f modulo p^n that is r0 modulo p, f'(r0) a unit: Newton's iteration, doubling.
-auto newton(const Poly& f, std::uint64_t p, BigInt r, std::uint64_t n) -> BigInt {
+auto newton(const Poly& f, std::uint64_t p, BigInt r, std::uint64_t n) -> Result<BigInt> {
+    struct Root {
+        BigInt r;
+        std::uint64_t have;  // r is a root modulo p^have
+    };
     const Poly df = derivative(f);
-    std::uint64_t have = 1;
-    while (have < n) {
-        have = std::min(2 * have, n);
+    return try_while(Root{std::move(r), 1}, [n](const Root& x) { return x.have < n; }, [&](const Root& x) {
+        const std::uint64_t have = std::min(2 * x.have, n);
         const BigInt m = power_of(p, have);
-        const BigInt step = mulmod(evaluate(f, r, m), invert(evaluate(df, r, m), m), m);
-        r = reduce(r.subtract(step), m);
-    }
-    return r;
+        return divmod_unit(evaluate(f, x.r, m), evaluate(df, x.r, m), m).transform([&](const BigInt& step) {
+            return Root{reduce(x.r.subtract(step), m), have};
+        });
+    }).transform([](Root x) { return std::move(x.r); });
 }
 
 struct Context {
@@ -434,8 +441,12 @@ auto collect(Context& ctx, const Poly& f, const BigInt& base, std::uint64_t shif
         if (!evaluate(dg, residue, prime).is_zero()) {
             // A simple root: it is determined by Newton's iteration from here on.
             const std::uint64_t rest = ctx.precision - shift;
-            const BigInt y = newton(g, p, residue, rest);
-            ctx.roots.push_back(base.add(y.multiply(power_of(p, shift))));
+            const auto found = newton(g, p, residue, rest).transform([&](const BigInt& y) {
+                ctx.roots.push_back(base.add(y.multiply(power_of(p, shift))));
+            });
+            if (!found) {
+                return found;
+            }
             continue;
         }
         if (shift + 1 >= ctx.precision) {
@@ -526,7 +537,7 @@ auto hensel_lift(const std::vector<BigInt>& f, std::uint64_t p, const BigInt& r0
     if (!evaluate(f, r, prime).is_zero() || evaluate(derivative(f), r, prime).is_zero()) {
         return fail<Padic>(MathError::domain_error);
     }
-    return Padic::from_parts(p, 0, newton(f, p, r, precision), precision);
+    return newton(f, p, r, precision).and_then([&](const BigInt& root) { return Padic::from_parts(p, 0, root, precision); });
 }
 
 auto padic_roots(const std::vector<BigInt>& f, std::uint64_t p, std::uint64_t precision)
@@ -592,9 +603,9 @@ auto padic_roots(const std::vector<BigInt>& f, std::uint64_t p, std::uint64_t pr
 
 namespace {
 
-// The unit part as an integer, and the digits it has.
+// The unit part as an integer, and the digits it has. Empty when u is not a square.
 auto lift_unit_square_root(const BigInt& u, std::uint64_t p, std::uint64_t n)
-    -> std::optional<BigInt> {
+    -> Result<std::optional<BigInt>> {
     if (p == 2) {
         // u = 1 mod 8: lift r bit by bit, r^2 = u mod 2^k, adding 2^(k-1) when bit k is wrong.
         if (reduce(u, big(8)) != one()) {
@@ -608,16 +619,13 @@ auto lift_unit_square_root(const BigInt& u, std::uint64_t p, std::uint64_t n)
         }
         return r;
     }
-    const auto symbol = jacobi_symbol(reduce(u, bigu(p)), bigu(p));
-    if (!symbol || *symbol != 1) {
-        return std::nullopt;
-    }
-    const auto roots = integers::square_roots_mod(u, bigu(p));
-    if (!roots || roots->empty()) {
-        return std::nullopt;
-    }
-    const std::vector<BigInt> poly{u.negate(), BigInt{}, one()};
-    return newton(poly, p, roots->front(), n);
+    return integers::square_roots_mod(u, bigu(p)).and_then([&](const std::vector<BigInt>& roots) -> Result<std::optional<BigInt>> {
+        if (roots.empty()) {
+            return std::nullopt;
+        }
+        const std::vector<BigInt> poly{u.negate(), BigInt{}, one()};
+        return newton(poly, p, roots.front(), n);
+    });
 }
 
 }  // namespace
@@ -637,14 +645,15 @@ auto square_root(const Padic& x) -> Result<std::optional<Padic>> {
     if (p == 2 && n < 3) {
         return fail<std::optional<Padic>>(MathError::not_converged);
     }
-    const auto root = lift_unit_square_root(x.unit(), p, n);
-    if (!root) {
-        return Answer{std::nullopt};
-    }
-    // For p = 2 the square is known to n digits but the root only to n - 1.
-    const std::uint64_t digits = p == 2 ? n - 1 : n;
-    return Padic::from_parts(p, *x.valuation() / 2, *root, digits)
-        .transform([](Padic z) { return std::optional{std::move(z)}; });
+    return lift_unit_square_root(x.unit(), p, n).and_then([&](const std::optional<BigInt>& root) {
+        if (!root) {
+            return Answer{std::nullopt};
+        }
+        // For p = 2 the square is known to n digits but the root only to n - 1.
+        const std::uint64_t digits = p == 2 ? n - 1 : n;
+        return Padic::from_parts(p, *x.valuation() / 2, *root, digits)
+            .transform([](Padic z) { return std::optional{std::move(z)}; });
+    });
 }
 
 auto teichmuller(const Padic& x) -> Result<Padic> {
@@ -654,7 +663,7 @@ auto teichmuller(const Padic& x) -> Result<Padic> {
     const std::uint64_t p = x.prime();
     const std::uint64_t n = x.relative_precision();
     const BigInt exponent = power_of(p, n - 1);
-    return Padic::from_parts(p, 0, x.unit().modpow(exponent, power_of(p, n)).value(), n);
+    return x.unit().modpow(exponent, power_of(p, n)).and_then([&](const BigInt& u) { return Padic::from_parts(p, 0, u, n); });
 }
 
 namespace {
@@ -705,37 +714,34 @@ auto exp(const Padic& x) -> Result<Padic> {
     const std::uint64_t extra = factorial_valuation(terms, p) + 1;
     const BigInt modulus = power_of(p, precision + extra);
     // sum of x^k / k!, with the p-part of k! divided out of x^k exactly.
-    BigInt sum = one();
-    BigInt term = one();  // x^k / (k! with its p part removed), modulo p^(precision + extra)
-    std::uint64_t lost = 0;
-    BigInt prime = bigu(p);
+    struct Partial {
+        BigInt sum = one();
+        BigInt term = one();  // x^k / (k! with its p part removed), modulo p^(precision + extra)
+        std::uint64_t lost = 0;
+    };
+    const BigInt prime = bigu(p);
     const BigInt x_int = value;
-    for (std::uint64_t i = 1; i <= terms; ++i) {
+    const std::uint64_t known = precision;
+    return try_fold(std::views::iota(std::uint64_t{1}, terms + 1), Partial{}, [&](Partial s, std::uint64_t i) {
         BigInt factor = bigu(i);
         std::uint64_t v = 0;
         while (divides(prime, factor)) {
             factor = quotient(factor, prime);
             ++v;
         }
-        term = mulmod(term.multiply(x_int), invert(factor, modulus), modulus);
-        lost += v;
-        // x^i has valuation >= i w >= lost, so dividing by p^lost is exact.
-        const BigInt scaled = quotient(term, power_of(p, lost));
-        sum = reduce(sum.add(scaled), power_of(p, precision));
-    }
-    return Padic::from_parts(p, 0, sum, precision);
+        return divmod_unit(s.term.multiply(x_int), factor, modulus).transform([&](BigInt term) {
+            const std::uint64_t lost = s.lost + v;
+            // x^i has valuation >= i w >= lost, so dividing by p^lost is exact.
+            const BigInt scaled = quotient(term, power_of(p, lost));
+            return Partial{reduce(s.sum.add(scaled), power_of(p, known)), std::move(term), lost};
+        });
+    }).and_then([&](const Partial& s) { return Padic::from_parts(p, 0, s.sum, known); });
 }
 
-auto log(const Padic& x) -> Result<Padic> {
-    const std::uint64_t p = x.prime();
-    if (x.is_zero() || *x.valuation() != 0) {
-        return fail<Padic>(MathError::domain_error);
-    }
-    const std::uint64_t n = x.relative_precision();
-    const BigInt modulus = power_of(p, n);
-    // y = x^(p-1) lies in 1 + p Z_p; log x = log y / (p - 1), and for p = 2 y = x.
-    const BigInt y = p == 2 ? x.unit() : x.unit().modpow(bigu(p - 1), modulus).value();
-    const BigInt t = reduce(y.subtract(one()), modulus);
+namespace {
+
+// log(1 + t) for t = 0 modulo p, divided by p - 1 for an odd p, to n digits (n - 1 for p = 2).
+auto log_near_one(const BigInt& t, std::uint64_t p, std::uint64_t n) -> Result<Padic> {
     if (t.is_zero()) {
         return Padic::zero(p, static_cast<std::int64_t>(n));
     }
@@ -758,23 +764,35 @@ auto log(const Padic& x) -> Result<Padic> {
         ++extra;
     }
     const BigInt wide = power_of(p, n + extra);
-    BigInt sum;
     BigInt power = one();
-    for (std::uint64_t k = 1; k < last; ++k) {
+    return try_fold(std::views::iota(std::uint64_t{1}, last), BigInt{}, [&](const BigInt& sum, std::uint64_t k) {
         power = mulmod(power, t, wide);
-        const std::uint64_t v = valuation_of(k);
-        const BigInt kk = quotient(bigu(k), power_of(p, v));
-        const BigInt term = mulmod(quotient(power, power_of(p, v)), invert(kk, wide), wide);
-        sum = k % 2 == 1 ? sum.add(term) : sum.subtract(term);
+        const BigInt divided = power_of(p, valuation_of(k));
+        return divmod_unit(quotient(power, divided), quotient(bigu(k), divided), wide).transform([&](const BigInt& term) {
+            return k % 2 == 1 ? sum.add(term) : sum.subtract(term);
+        });
+    }).and_then([&](const BigInt& sum) {
+        return divmod_unit(reduce(sum, wide), p == 2 ? one() : bigu(p - 1), wide);
+    }).and_then([&](const BigInt& result) {
+        // For p = 2 the logarithm is not an isometry on 1 + 2 Z_2: one digit is lost.
+        const std::uint64_t digits = p == 2 ? n - 1 : n;
+        return digits == 0 ? Padic::zero(p, 0) : Padic::from_parts(p, 0, reduce(result, power_of(p, digits)), digits);
+    });
+}
+
+}  // namespace
+
+auto log(const Padic& x) -> Result<Padic> {
+    const std::uint64_t p = x.prime();
+    if (x.is_zero() || *x.valuation() != 0) {
+        return fail<Padic>(MathError::domain_error);
     }
-    const BigInt divisor = p == 2 ? one() : bigu(p - 1);
-    const BigInt result = mulmod(reduce(sum, wide), invert(divisor, wide), wide);
-    // For p = 2 the logarithm is not an isometry on 1 + 2 Z_2: one digit is lost.
-    const std::uint64_t digits = p == 2 ? n - 1 : n;
-    if (digits == 0) {
-        return Padic::zero(p, 0);
-    }
-    return Padic::from_parts(p, 0, reduce(result, power_of(p, digits)), digits);
+    const std::uint64_t n = x.relative_precision();
+    const BigInt modulus = power_of(p, n);
+    // y = x^(p-1) lies in 1 + p Z_p; log x = log y / (p - 1), and for p = 2 y = x.
+    return (p == 2 ? Result<BigInt>{x.unit()} : x.unit().modpow(bigu(p - 1), modulus)).and_then([&](const BigInt& y) {
+        return log_near_one(reduce(y.subtract(one()), modulus), p, n);
+    });
 }
 
 // ---- Hilbert symbols and quadratic forms ------------------------------------------------------
@@ -1038,8 +1056,9 @@ auto equivalent_over_qp(const std::vector<BigRational>& a, const std::vector<Big
     if (a.size() != b.size()) {
         return false;
     }
-    const BigRational ratio = product_of(a).divide(product_of(b)).value();
-    return square_class_in_qp(integer_class(ratio), p) && hasse(a, p) == hasse(b, p);
+    return product_of(a).divide(product_of(b)).transform([&](const BigRational& ratio) {
+        return square_class_in_qp(integer_class(ratio), p) && hasse(a, p) == hasse(b, p);
+    });
 }
 
 auto equivalent_over_q(const std::vector<BigRational>& a, const std::vector<BigRational>& b)
@@ -1053,20 +1072,16 @@ auto equivalent_over_q(const std::vector<BigRational>& a, const std::vector<BigR
     if (a.size() != b.size() || form_signature(a) != form_signature(b)) {
         return false;
     }
-    const auto primes = bad_primes({a, b});
-    if (!primes) {
-        return std::unexpected(primes.error());
-    }
-    const BigRational ratio = product_of(a).divide(product_of(b)).value();
-    if (ratio.numerator().sign() <= 0) {
-        return false;
-    }
-    // The discriminants agree modulo squares at every prime when their ratio is a rational square.
-    const auto root = integers::integer_root(integer_class(ratio), 2);
-    if (!root || !root->exact) {
-        return false;
-    }
-    return std::ranges::all_of(*primes, [&](std::uint64_t p) { return hasse(a, p) == hasse(b, p); });
+    return zip_results(bad_primes({a, b}), product_of(a).divide(product_of(b)))
+        .and_then(unpacked([&](const std::vector<std::uint64_t>& primes, const BigRational& ratio) -> Result<bool> {
+            if (ratio.numerator().sign() <= 0) {
+                return false;
+            }
+            // The discriminants agree modulo squares at every prime when their ratio is a rational square.
+            return integers::integer_root(integer_class(ratio), 2).transform([&](const integers::IntegerRoot& root) {
+                return root.exact && std::ranges::all_of(primes, [&](std::uint64_t p) { return hasse(a, p) == hasse(b, p); });
+            });
+        }));
 }
 
 }  // namespace nimblecas::padic

@@ -35,7 +35,7 @@ auto step_round(std::size_t& place, std::size_t size) -> std::size_t {
 auto as_double(const BigInt& x) -> double {
     const std::string digits = x.to_string();
     double value = 0;
-    std::from_chars(std::to_address(digits.begin()), std::to_address(digits.end()), value);
+    static_cast<void>(parse_number(digits, value));
     return value;
 }
 auto refuse() -> Result<TestResult> { return make_error<TestResult>(MathError::domain_error); }
