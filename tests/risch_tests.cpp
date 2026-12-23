@@ -39,6 +39,26 @@ auto main() -> int {
                   t.expect(same_values(risch_integrate(p("x^2 + 1"), "x"), p("x^3/3 + x")), "x^2 + 1");
                   t.expect(differentiates_back(risch_integrate(p("1/(x^2 + 1)"), "x"), "1/(x^2 + 1)"), "1/(x^2 + 1)");
               })
+        .test("rational_logarithmic_part",
+              [](TestContext& t) {
+                  // Rational residues: 1/(x^2-1) splits into linear logs.
+                  const auto a = risch_integrate(p("1/(x^2 - 1)"), "x");
+                  t.expect(differentiates_back(a, "1/(x^2 - 1)"), "1/(x^2-1)");
+                  // A complex quadratic residue: the Rioboo real form uses arctan. 1/(x^2+1) = atan(x).
+                  const auto b = risch_integrate(p("1/(x^2 + 1)"), "x");
+                  t.expect(same_values(b, p("atan(x)")) && differentiates_back(b, "1/(x^2 + 1)"), "atan");
+                  // 1/(x^2+x+1): a shifted complex quadratic (Rioboo log/arctan).
+                  const auto c = risch_integrate(p("1/(x^2 + x + 1)"), "x");
+                  t.expect(differentiates_back(c, "1/(x^2 + x + 1)"), "1/(x^2+x+1)");
+                  // A real (irrational) quadratic residue, rendered with sqrt: 1/(x^2-2).
+                  const auto d = risch_integrate(p("1/(x^2 - 2)"), "x");
+                  t.expect(differentiates_back(d, "1/(x^2 - 2)"), "1/(x^2-2)");
+                  // Mixed: one rational pole and one complex quadratic.
+                  const auto e = risch_integrate(p("1/((x - 1)*(x^2 + 1))"), "x");
+                  t.expect(differentiates_back(e, "1/((x - 1)*(x^2 + 1))"), "1/((x-1)(x^2+1))");
+                  // A residue field of degree 3 is beyond the real rendering here: not_implemented.
+                  t.expect(risch_integrate(p("1/(x^3 - 2)"), "x") == std::unexpected(MathError::not_implemented), "degree-3 residue refused");
+              })
         .test("exponential_elementary",
               [](TestContext& t) {
                   // int x e^x dx = (x - 1) e^x.

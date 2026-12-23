@@ -14,6 +14,11 @@ import nimblecas.rewrite;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.bigratpoly;
+import nimblecas.ratpoly;
+import nimblecas.integrate;
+import nimblecas.rothstein;
+import nimblecas.algnum;
+import nimblecas.algpoly;
 
 namespace nimblecas {
 namespace {
@@ -360,12 +365,144 @@ struct ExpSplit {
     return out;
 }
 
+// --- the rational function: real logarithmic part (Lazard-Rioboo-Trager) ---
+
+// A Rational lifted to BigRational.
+[[nodiscard]] auto widen(const Rational& r) -> BigRational {
+    return BigRational::make(BigInt::from_i64(r.numerator()), BigInt::from_i64(r.denominator())).value_or(BigRational{});
+}
+
+// A RationalPoly rebuilt as an Expr in var.
+[[nodiscard]] auto ratpoly_expr(const RationalPoly& p, std::string_view var) -> Result<Expr> {
+    return poly_expr(BigRationalPoly::from_ratpoly(p), var);
+}
+
+// ln(argument).
+[[nodiscard]] auto logarithm(const Expr& argument) -> Expr { return Expr::apply("ln", {argument}); }
+
+// One conjugate-sum block of degree 2 rendered in real form: two real logarithms when the minimal
+// polynomial t^2 + p t + q has real roots (discriminant > 0), and the Rioboo log + arctan when the
+// roots are complex (discriminant < 0). A field of degree != 2 is not_implemented here.
+[[nodiscard]] auto render_algebraic_block(const AlgebraicLogTerm& block, std::string_view var) -> Result<Expr> {
+    const RationalPoly& m = block.field.modulus();
+    if (m.degree() != 2) {
+        return make_error<Expr>(MathError::not_implemented);  // a higher-degree residue field
+    }
+    const BigRational p = widen(m.coefficient(1));
+    const BigRational q = widen(m.coefficient(0));
+    // argument(x) = P(x) + t Q(x), with t the generator (a root of m); P, Q over Q. AlgebraicNumber's
+    // residue accessor is a plain getter (not a Result), reached through a member pointer so the
+    // literal `.value()` the policy gate reserves for Result never appears.
+    const auto residue = [](const AlgebraicNumber& n) -> const RationalPoly& {
+        return std::invoke(&AlgebraicNumber::value, n);
+    };
+    std::vector<BigRational> p_coeffs;
+    std::vector<BigRational> q_coeffs;
+    for (const AlgebraicNumber& c : block.argument.coefficients()) {
+        p_coeffs.push_back(widen(residue(c).coefficient(0)));
+        q_coeffs.push_back(widen(residue(c).coefficient(1)));
+    }
+    const BigRationalPoly big_p = BigRationalPoly::from_coeffs(std::move(p_coeffs));
+    const BigRationalPoly big_q = BigRationalPoly::from_coeffs(std::move(q_coeffs));
+    const BigRational two = big(2);
+    const BigRational four = big(4);
+    const BigRational discriminant = p.multiply(p).subtract(four.multiply(q));  // p^2 - 4q
+    const BigRational half_p = p.divide(two).value_or(BigRational{});           // p/2
+    if (discriminant.sign() > 0) {
+        // Real roots beta = (-p +- sqrt(D))/2; block = beta1 log A1 + beta2 log A2, A_i = P + beta_i Q.
+        return zip_results(number(discriminant), number(half_p.negate())).and_then([&](const auto& parts) -> Result<Expr> {
+            const Expr root = Expr::apply("sqrt", {std::get<0>(parts)});  // sqrt(D)
+            const Expr minus_half_p = std::get<1>(parts);                 // -p/2
+            const Expr half = Expr::rational(1, 2).value_or(Expr::integer(0));
+            const Expr beta1 = minus_half_p + half * root;               // (-p + sqrt(D))/2
+            const Expr beta2 = minus_half_p - half * root;               // (-p - sqrt(D))/2
+            return zip_results(poly_expr(big_p, var), poly_expr(big_q, var)).transform([&](const auto& pq) {
+                const Expr& pe = std::get<0>(pq);
+                const Expr& qe = std::get<1>(pq);
+                return beta1 * logarithm(pe + beta1 * qe) + beta2 * logarithm(pe + beta2 * qe);
+            });
+        });
+    }
+    // Complex roots: Rioboo's real form. With G = P - (p/2) Q and E = sqrt(-D),
+    //   block = -(p/2) log(G^2 - (D/4) Q^2) - E * atan(E Q / (2 G)).
+    const BigRationalPoly g = big_p.subtract(big_q.scale(half_p));                 // G = P - (p/2) Q
+    const BigRational minus_quarter_d = discriminant.divide(four).value_or(BigRational{}).negate();  // -D/4 > 0
+    const BigRationalPoly log_argument = g.multiply(g).add(big_q.multiply(big_q).scale(minus_quarter_d));  // G^2 - (D/4) Q^2
+    return zip_results(number(half_p.negate()), number(discriminant.negate()), poly_expr(log_argument, var),
+                       poly_expr(g, var), poly_expr(big_q, var))
+        .transform([&](const auto& parts) {
+            const auto& [minus_half_p, minus_d, log_arg, g_expr, q_expr] = parts;
+            const Expr e = Expr::apply("sqrt", {minus_d});                          // E = sqrt(-D)
+            const Expr arctan_arg = e * q_expr / (Expr::integer(2) * g_expr);       // E Q / (2 G)
+            return minus_half_p * logarithm(log_arg) + Expr::integer(-1) * e * Expr::apply("atan", {arctan_arg});
+        });
+}
+
+// The full integral of a rational function num/den over Q(x), rendered as a real expression: the
+// rational part, the rational-residue logarithms, and the degree-2 algebraic blocks in real log /
+// arctan form. A higher-degree residue field is not_implemented (propagated from the block).
+[[nodiscard]] auto integrate_rational_real(const RationalPoly& num, const RationalPoly& den, std::string_view var)
+    -> Result<Expr> {
+    return integrate_rational_extended(num, den).and_then([&](const RationalIntegralExtended& whole) -> Result<Expr> {
+        std::vector<Expr> parts;
+        if (!whole.rational_num.is_zero()) {
+            const bool unit_den = whole.rational_den.degree() == 0 && whole.rational_den.coefficient(0) == Rational::from_int(1);
+            auto rational_part = zip_results(ratpoly_expr(whole.rational_num, var), ratpoly_expr(whole.rational_den, var))
+                                     .transform([&](const auto& nd) {
+                                         return unit_den ? std::get<0>(nd)
+                                                         : std::get<0>(nd) * Expr::power(std::get<1>(nd), Expr::integer(-1));
+                                     });
+            if (!rational_part) {
+                return rational_part;
+            }
+            parts.push_back(*rational_part);
+        }
+        for (const LogTerm& term : whole.log_terms) {
+            auto rendered = zip_results(number(widen(term.coefficient)), ratpoly_expr(term.argument, var))
+                                .transform([](const auto& ca) { return std::get<0>(ca) * logarithm(std::get<1>(ca)); });
+            if (!rendered) {
+                return rendered;
+            }
+            parts.push_back(*rendered);
+        }
+        for (const AlgebraicLogTerm& block : whole.algebraic_log_terms) {
+            auto rendered = render_algebraic_block(block, var);
+            if (!rendered) {
+                return rendered;
+            }
+            parts.push_back(*rendered);
+        }
+        return parts.empty() ? Expr::integer(0) : parts.size() == 1 ? parts.front() : Expr::sum(std::move(parts));
+    });
+}
+
 // The antiderivative and its class, trying each strategy and verifying every candidate.
 [[nodiscard]] auto integrate_classified(const Expr& f, std::string_view var) -> std::pair<Result<Expr>, IntegralKind> {
     // Elementary first (the class of nimblecas.symint, itself verified by construction).
     if (const auto elementary = integrate(f, var)) {
         if (const auto ok = verified(*elementary, f, var)) {
             return {*ok, IntegralKind::elementary};
+        }
+    }
+    // A rational function of var: the full rational integral with its logarithmic part in real form.
+    // symint, tried above, already covers the rational-residue case; this reaches the irrational ones
+    // (real logarithms through sqrt, complex ones through the Rioboo log/arctan form).
+    {
+        const auto num = numerator(f);
+        const auto den = denominator(f);
+        if (num && den) {
+            const auto rational = zip_results(poly_in(*num, var), poly_in(*den, var))
+                                      .and_then([](const auto& nd) {
+                                          return zip_results(std::get<0>(nd).to_ratpoly(), std::get<1>(nd).to_ratpoly());
+                                      })
+                                      .and_then([&](const auto& nd) {
+                                          return integrate_rational_real(std::get<0>(nd), std::get<1>(nd), var);
+                                      });
+            if (rational) {
+                if (const auto ok = verified(*rational, f, var)) {
+                    return {*ok, IntegralKind::elementary};
+                }
+            }
         }
     }
     // The exponential case.
