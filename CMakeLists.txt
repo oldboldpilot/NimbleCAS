@@ -3624,6 +3624,17 @@ target_link_libraries(heat_convection_tests PRIVATE nimblecas_heat_convection ni
 add_test(NAME heat_convection_tests COMMAND heat_convection_tests)
 nimblecas_add_fuzz(heat_convection)
 
+# ---- nimblecas.heat_radiation : blackbodies, view factors and enclosures (BL-025c) ----
+add_library(nimblecas_heat_radiation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_heat_radiation PUBLIC
+  FILE_SET CXX_MODULES FILES src/heat_radiation/heat_radiation.cppm)
+target_sources(nimblecas_heat_radiation PRIVATE src/heat_radiation/heat_radiation.cpp)
+target_link_libraries(nimblecas_heat_radiation PUBLIC nimblecas_core std_module PRIVATE nimblecas_special nimblecas_eigensolve)
+add_executable(heat_radiation_tests tests/heat_radiation_tests.cpp)
+target_link_libraries(heat_radiation_tests PRIVATE nimblecas_heat_radiation nimblecas_testing nimblecas_core std_module)
+add_test(NAME heat_radiation_tests COMMAND heat_radiation_tests)
+nimblecas_add_fuzz(heat_radiation)
+
 # ---- nimblecas.statistical_mechanics : ensembles, quantum gases, spin models ----
 add_library(nimblecas_statistical_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_statistical_mechanics PUBLIC
