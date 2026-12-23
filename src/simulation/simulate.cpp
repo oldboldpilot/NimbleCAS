@@ -338,12 +338,12 @@ auto prepare(const FlatModel& flat, const Structure& s) -> Checked<Solver> {
         .transform([&] { return std::move(a.out); });
 }
 
-auto solve(const Solver& solver, std::vector<double>& values, std::vector<double>& work)
+auto solve(const Solver& solver, std::vector<double>& values, std::vector<double>& work, int limit)
     -> Checked<void> {
     std::vector<double> out;
     return each(solver.stages, [&](const Stage& stage) -> Checked<void> {
         Checked<bool> done = stage.torn.empty();
-        for (int it = 0; it < 200 && done && !*done; ++it) {
+        for (int it = 0; it < limit && done && !*done; ++it) {
             done = newton(stage, values, work, out);
             if (stage.linear && done) {
                 done = true;
@@ -554,13 +554,13 @@ auto start(const Model& model) -> Checked<System> {
 }
 
 // Sets time and states, and solves for the rest.
-auto at(System& s, double t, std::span<const double> y) -> Checked<void> {
+auto at(System& s, double t, std::span<const double> y, int limit = 200) -> Checked<void> {
     s.values.front() = t;
     auto value = y.begin();
     for (const std::size_t slot : s.state_slots) {
         s.values[slot] = *value++;
     }
-    return detail::solve(s.solver, s.values, s.work);
+    return detail::solve(s.solver, s.values, s.work, limit);
 }
 
 auto run_program(System& s, const Program& p) -> Result<std::vector<double>> {
@@ -725,6 +725,11 @@ private:
             anchors_, {}, [t](const Anchor& a) { return std::abs(a.time - t); });
         s_.values = from.values;
         constexpr double finest = 1.0 / 4096.0;
+        // A state tried by the solver can be very far from any it will accept, and walking there
+        // can cost any amount of work, so the walk is given up after this many solves and the
+        // solver shortens its step. A short piece that needs many Newton steps is better halved.
+        int solves = 256;
+        constexpr int newton_limit = 50;
         double done = 0.0;
         double step = 1.0;
         auto& between = between_;
@@ -740,7 +745,12 @@ private:
                 ++wanted;
             }
             before = s_.values;
-            auto solved = at(s_, from.time + to * (t - from.time), between);
+            auto solved = at(s_, from.time + to * (t - from.time), between,
+                             step <= finest ? 200 : newton_limit);
+            if (--solves == 0 && !(solved && to == 1.0)) {
+                return fail(MathError::not_converged,
+                            "the equations do not lead from the solved point to the state");
+            }
             if (solved && (step <= finest || near_to(before))) {
                 done = to;
                 step *= 2.0;
