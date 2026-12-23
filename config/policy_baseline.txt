@@ -460,8 +460,6 @@ error-by-hand 1 tests/fuzz/orbit_determination_fuzz.cpp
 error-by-hand 1 tests/fuzz/pde_symmetry_fuzz.cpp
 error-by-hand 6 tests/fuzz/planar_systems_fuzz.cpp
 error-by-hand 2 tests/modgcd_sgee_ops.h
-raw-pointer 1 src/gpu/gpu_metal.mm
-raw-pointer 13 src/gpu/gpu_metal_kernels.metal
 unchecked-value 124 examples/finance_showcase.cpp
 unchecked-value 9 src/abelian_group/abelian_group.cpp
 unchecked-value 1 src/bigmatrix/bigmatrix.cppm

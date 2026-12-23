@@ -1,5 +1,7 @@
 // Apple Metal compute kernels for nimblecas.special and nimblecas.sde.
 // @author Olumuyiwa Oluwasanmi
+//
+// Arrays are buffer textures, which know their length: a write past the end is dropped.
 #include <metal_stdlib>
 using namespace metal;
 
@@ -46,29 +48,42 @@ inline auto standard_normal_mtl(uint64_t key, uint64_t step) -> float {
     return sqrt(-2.0f * log(u1)) * cos(6.2831853071795864f * u2);
 }
 
-kernel void lambert_w0_kernel(device const float* x [[buffer(0)]],
-                              device float* out [[buffer(1)]],
-                              device int* status [[buffer(2)]],
-                              uint gid [[thread_position_in_grid]]) {
+// What a function gives for one argument. status: 0, 1 outside the domain, 2 without a finite value.
+struct Answer {
+    float value;
+    int status;
+};
+
+using Input = texture_buffer<float, access::read>;
+using Values = texture_buffer<float, access::write>;
+using Statuses = texture_buffer<int, access::write>;
+
+inline auto give(Answer a, Values out, Statuses status, uint gid) -> void {
+    out.write(float4(a.value), gid);
+    status.write(int4(a.status), gid);
+}
+
+inline auto lambert_w0_mtl(float x) -> Answer {
     const float inv_e = 0.36787944117f;
-    float xv = x[gid];
-    if (!isfinite(xv) || xv < -inv_e) {
-        out[gid] = 0.0f;
-        status[gid] = 1;
-        return;
+    if (!isfinite(x) || x < -inv_e) {
+        return {0.0f, 1};
     }
-    if (xv == 0.0f) { out[gid] = 0.0f; status[gid] = 0; return; }
-    float w = (xv < 1.5f) ? (xv / (1.0f + xv)) : (log(xv) - log(log(xv)));
+    if (x == 0.0f) return {0.0f, 0};
+    float w = (x < 1.5f) ? (x / (1.0f + x)) : (log(x) - log(log(x)));
     for (int iter = 0; iter < 32; ++iter) {
         float ew = exp(w);
-        float f = w * ew - xv;
+        float f = w * ew - x;
         float wp1 = w + 1.0f;
         float dw = f / (ew * wp1 - ((w + 2.0f) * f) / (2.0f * wp1));
         w -= dw;
         if (abs(dw) <= 1e-6f * max(1.0f, abs(w))) break;
     }
-    out[gid] = w;
-    status[gid] = isfinite(w) ? 0 : 2;
+    return {w, isfinite(w) ? 0 : 2};
+}
+
+kernel void lambert_w0_kernel(Input x [[texture(0)]], Values out [[texture(1)]], Statuses status [[texture(2)]],
+                       uint gid [[thread_position_in_grid]]) {
+    give(lambert_w0_mtl(x.read(gid).x), out, status, gid);
 }
 
 // Dawson's integral of a finite x.
@@ -105,24 +120,17 @@ inline auto dawson_mtl(float x) -> float {
     return sign * 0.5641895835f * exp(-xp * xp) * sum;
 }
 
-kernel void dawson_kernel(device const float* x [[buffer(0)]],
-                          device float* out [[buffer(1)]],
-                          device int* status [[buffer(2)]],
+kernel void dawson_kernel(Input x [[texture(0)]], Values out [[texture(1)]], Statuses status [[texture(2)]],
                           uint gid [[thread_position_in_grid]]) {
-    const float xv = x[gid];
-    status[gid] = isfinite(xv) ? 0 : 1;
-    out[gid] = isfinite(xv) ? dawson_mtl(xv) : 0.0f;
+    const float v = x.read(gid).x;
+    give(isfinite(v) ? Answer{dawson_mtl(v), 0} : Answer{0.0f, 1}, out, status, gid);
 }
 
-kernel void erfi_kernel(device const float* x [[buffer(0)]],
-                        device float* out [[buffer(1)]],
-                        device int* status [[buffer(2)]],
-                        uint gid [[thread_position_in_grid]]) {
-    float xv = x[gid];
-    if (!isfinite(xv)) { out[gid] = 0.0f; status[gid] = 1; return; }
+inline auto erfi_mtl(float x) -> Answer {
+    if (!isfinite(x)) return {0.0f, 1};
     float res;
-    if (abs(xv) <= 1.0f) {
-        float x2 = xv * xv, sum = xv, term = xv;
+    if (abs(x) <= 1.0f) {
+        float x2 = x * x, sum = x, term = x;
         for (int k = 1; k <= 12; ++k) {
             term *= x2 / float(k);
             sum += term / float(2 * k + 1);
@@ -130,11 +138,15 @@ kernel void erfi_kernel(device const float* x [[buffer(0)]],
         res = 1.1283791671f * sum;
     } else {
         // exp(x^2) without the rounding of x^2: the square of a multiple of 1/16 is exact.
-        const float near = round(xv * 16.0f) / 16.0f;
-        res = 1.1283791671f * exp(near * near) * exp((xv - near) * (xv + near)) * dawson_mtl(xv);
+        const float near = round(x * 16.0f) / 16.0f;
+        res = 1.1283791671f * exp(near * near) * exp((x - near) * (x + near)) * dawson_mtl(x);
     }
-    out[gid] = res;
-    status[gid] = isfinite(res) ? 0 : 2;
+    return {res, isfinite(res) ? 0 : 2};
+}
+
+kernel void erfi_kernel(Input x [[texture(0)]], Values out [[texture(1)]], Statuses status [[texture(2)]],
+                       uint gid [[thread_position_in_grid]]) {
+    give(erfi_mtl(x.read(gid).x), out, status, gid);
 }
 
 inline auto dilog_series_mtl(float t) -> float {
@@ -146,24 +158,23 @@ inline auto dilog_series_mtl(float t) -> float {
     return sum;
 }
 
-kernel void dilog_kernel(device const float* x [[buffer(0)]],
-                         device float* out [[buffer(1)]],
-                         device int* status [[buffer(2)]],
-                         uint gid [[thread_position_in_grid]]) {
+inline auto dilog_mtl(float x) -> Answer {
     const float pi2 = 9.8696044011f;
-    float xv = x[gid];
-    if (!isfinite(xv) || xv > 1.0f) { out[gid] = 0.0f; status[gid] = 1; return; }
-    status[gid] = 0;
-    if (xv == 0.0f) { out[gid] = 0.0f; return; }
-    if (xv == 1.0f) { out[gid] = pi2 / 6.0f; return; }
-    if (xv > 0.5f) { out[gid] = pi2 / 6.0f - log(xv) * log(1.0f - xv) - dilog_series_mtl(1.0f - xv); return; }
-    if (xv < -0.5f) {
-        float u = xv / (xv - 1.0f);
-        float ln1mx = log(1.0f - xv);
-        out[gid] = -dilog_series_mtl(u) - 0.5f * ln1mx * ln1mx;
-        return;
+    if (!isfinite(x) || x > 1.0f) return {0.0f, 1};
+    if (x == 0.0f) return {0.0f, 0};
+    if (x == 1.0f) return {pi2 / 6.0f, 0};
+    if (x > 0.5f) return {pi2 / 6.0f - log(x) * log(1.0f - x) - dilog_series_mtl(1.0f - x), 0};
+    if (x < -0.5f) {
+        float u = x / (x - 1.0f);
+        float ln1mx = log(1.0f - x);
+        return {-dilog_series_mtl(u) - 0.5f * ln1mx * ln1mx, 0};
     }
-    out[gid] = dilog_series_mtl(xv);
+    return {dilog_series_mtl(x), 0};
+}
+
+kernel void dilog_kernel(Input x [[texture(0)]], Values out [[texture(1)]], Statuses status [[texture(2)]],
+                       uint gid [[thread_position_in_grid]]) {
+    give(dilog_mtl(x.read(gid).x), out, status, gid);
 }
 
 struct SdeParams {
@@ -176,14 +187,14 @@ struct SdeParams {
     float T;
     uint64_t steps;
     uint64_t seed;
+    uint64_t first;  // the number of the first path
 };
 
 kernel void sde_terminal_kernel(constant SdeParams& params [[buffer(0)]],
-                                device float* out_terminals [[buffer(1)]],
+                                Values out_terminals [[texture(0)]],
                                 uint gid [[thread_position_in_grid]]) {
-    uint64_t path_seed = (params.scheme == 2)
-                             ? (params.seed ^ uint64_t(gid))
-                             : splitmix64_mtl(params.seed ^ uint64_t(gid));
+    const uint64_t path = params.first + gid;
+    uint64_t path_seed = (params.scheme == 2) ? (params.seed ^ path) : splitmix64_mtl(params.seed ^ path);
     uint64_t key = splitmix64_mtl(path_seed);
     float dt = params.T / float(params.steps);
     float sqrt_dt = sqrt(dt);
@@ -209,5 +220,5 @@ kernel void sde_terminal_kernel(constant SdeParams& params [[buffer(0)]],
                 0.25f * (b_plus - b_minus) * (dw * dw - dt) / sqrt_dt;
         }
     }
-    out_terminals[gid] = x;
+    out_terminals.write(float4(x), gid);
 }
