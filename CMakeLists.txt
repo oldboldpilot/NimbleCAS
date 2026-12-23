@@ -605,6 +605,14 @@ target_sources(nimblecas_homology PRIVATE src/homology/homology.cpp)
 target_link_libraries(nimblecas_homology PUBLIC nimblecas_bigint nimblecas_core std_module)
 target_link_libraries(nimblecas_homology PRIVATE nimblecas_bigrational)
 
+# ---- nimblecas.persistence : persistent homology, diagram distances, Morse theory, simplicial maps ----
+add_library(nimblecas_persistence ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_persistence PUBLIC
+  FILE_SET CXX_MODULES FILES src/persistence/persistence.cppm)
+target_sources(nimblecas_persistence PRIVATE src/persistence/persistence.cpp)
+target_link_libraries(nimblecas_persistence
+  PUBLIC nimblecas_homology nimblecas_bigrational nimblecas_bigint nimblecas_core std_module)
+
 # ---- nimblecas.stationary : Jacobi, Gauss-Seidel, SOR and SSOR ----
 add_library(nimblecas_stationary ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_stationary PUBLIC
@@ -2098,6 +2106,11 @@ add_executable(homology_tests tests/homology_tests.cpp)
 target_link_libraries(homology_tests
   PRIVATE nimblecas_homology nimblecas_bigint nimblecas_core nimblecas_testing std_module)
 add_test(NAME homology_tests COMMAND homology_tests)
+add_executable(persistence_tests tests/persistence_tests.cpp)
+target_link_libraries(persistence_tests
+  PRIVATE nimblecas_persistence nimblecas_homology nimblecas_bigrational nimblecas_bigint nimblecas_core
+          nimblecas_testing std_module)
+add_test(NAME persistence_tests COMMAND persistence_tests)
 add_executable(stationary_tests tests/stationary_tests.cpp)
 target_link_libraries(stationary_tests
   PRIVATE nimblecas_stationary nimblecas_core nimblecas_testing std_module)
@@ -2404,6 +2417,7 @@ nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(quadrature)
 nimblecas_add_fuzz(stationary)
 nimblecas_add_fuzz(homology nimblecas_bigint)
+nimblecas_add_fuzz(persistence nimblecas_homology nimblecas_bigrational nimblecas_bigint)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
