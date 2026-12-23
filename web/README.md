@@ -26,10 +26,9 @@ served build that adds the live WASM CAS.
 ## In-browser CAS engine (WebAssembly)
 
 Beyond the viewer, the **real exact engine** runs in the browser via WebAssembly — not
-just the freestanding numeric kernel. `nimblecas.js` + `nimblecas.wasm` (~397 KB) are the
-symbolic core **plus** the numeric/linear-algebra chain — `core, parallel, simd,
-polynomial, ratpoly, matrix, roots, numeric, matdecomp, bandsolve, eigen, symbolic,
-cache, simplify, diff, latex, reader` — compiled with Emscripten (see
+just the freestanding numeric kernel. `nimblecas.js` + `nimblecas.wasm` (~434 KB) are the
+symbolic core **plus** the exact linear-algebra chain — `core, parallel, simd,
+polynomial, ratpoly, matrix, symbolic, cache, simplify, latex, reader, evalnum` — compiled with Emscripten (see
 [`docs/architecture/wasm-build.md`](../docs/architecture/wasm-build.md); rebuild with
 [`scripts/build-wasm-slice.sh`](../scripts/build-wasm-slice.sh)).
 
@@ -37,24 +36,22 @@ cache, simplify, diff, latex, reader` — compiled with Emscripten (see
   expression → it is parsed, simplified, and rendered as LaTeX (MathJax). Because it
   fetches `nimblecas.wasm`, serve it over `http(s)://` (e.g. `python -m http.server`),
   not `file://`.
-- **API:** three C exports:
-  - `nimblecas_eval_latex(const char*) -> const char*` — text → parse → simplify →
+- **API:** three functions, registered with embind:
+  - `nimblecas_eval_latex(text) -> string` — text → parse → simplify →
     LaTeX, exact over ℚ. `2/4 + 1/4` yields `\frac{3}{4}`, not a float.
-  - `nimblecas_matrix_det_latex(const char*) -> const char*` — `"a,b;c,d"` (semicolon
+  - `nimblecas_matrix_det_latex(text) -> string` — `"a,b;c,d"` (semicolon
     rows, comma cells) → the exact determinant → LaTeX, exercising the linear-algebra
     chain (`matrix → ratpoly → polynomial → simd`). `1,2;3,4` yields `-2`;
     `1/2,1;1,1` yields `-\frac{1}{2}`.
-  - `nimblecas_sample_function_json(const char* expr, double x0, double x1, int n) ->
-    const char*` — sample `y = f(x)` at `n` points evenly spanning `[x0, x1]`, each
+  - `nimblecas_sample_function_json(expr, x0, x1, n) -> string` — sample `y = f(x)` at `n` points evenly spanning `[x0, x1]`, each
     evaluated through the exact engine's numeric evaluator (`evalnum`: exact ℚ collapsed
     to an IEEE double only at the leaves), returning `{"points":[[x,y],...]}` — the
     `points` array a `PlotSpec` series consumes. The independent variable is `"x"`. A
     sample that cannot be evaluated (unbound symbol, domain error, non-finite) is
     **omitted, never fabricated**; a parse failure, `n < 1`, a non-finite range, or a
-    function with no finite sample returns `{"error":"…"}`. Call via
-    `Module.ccall('nimblecas_sample_function_json', 'string', ['string','number','number','number'], [expr, x0, x1, n])`.
+    function with no finite sample returns `{"error":"…"}`.
 
-  Call the string endpoints as `Module.ccall('<name>', 'string', ['string'], [arg])`. All
+  Call them as methods of the module, `Module.nimblecas_eval_latex(text)`. All
   are total — a parse/eval failure or a non-square/non-numeric matrix returns a LaTeX
   `\text{…}` marker (or a JSON `{"error":…}` for the sampler) rather than throwing or
   guessing.
@@ -160,27 +157,18 @@ and plots it through the active renderer.
 exporting:
 
 - `memory` — a `WebAssembly.Memory`
-- `poly_eval(ptr: i32, n: i32, x: f64) -> f64` — Horner evaluation of `n`
-  little-endian `f64` coefficients `c0..c_{n-1}` (so `p(x) = Σ c_k·x^k`) located
-  at byte offset `ptr` in `memory`.
+- `coeff_buffer() -> i32` — the byte offset in `memory` of the coefficient buffer.
+- `poly_eval_buffer(n: i32, x: f64) -> f64` — Horner evaluation of the first `n`
+  little-endian `f64` coefficients `c0..c_{n-1}` in that buffer (so `p(x) = Σ c_k·x^k`).
 
-The viewer writes the coefficients into `memory` at byte offset `1024`, then
-calls `poly_eval` per sample. If `kernel.wasm` is absent, lacks these exports,
+The viewer writes the coefficients into `memory` at `coeff_buffer()`, then
+calls `poly_eval_buffer` per sample. If `kernel.wasm` is absent, lacks these exports,
 or fails to instantiate (e.g. wrong MIME under `file://`), the **identical**
 polynomial is evaluated in plain JavaScript instead. A tag shows whether the
 WASM kernel or the JS kernel produced the samples.
 
-Example freestanding C compiled to WASM that satisfies the contract:
-
-```c
-// clang --target=wasm32 -nostdlib -Wl,--no-entry -Wl,--export-all \
-//   -o kernel.wasm kernel.c
-double poly_eval(const double* c, int n, double x) {
-    double acc = 0.0;
-    for (int k = n - 1; k >= 0; --k) acc = acc * x + c[k];
-    return acc;
-}
-```
+The kernel in this repository is [`src/webkernel/kernel.cpp`](../src/webkernel/kernel.cpp); see
+[`docs/reference/webkernel.md`](../docs/reference/webkernel.md).
 
 ## Browser-compatibility caveats
 

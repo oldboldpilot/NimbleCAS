@@ -1,18 +1,12 @@
 #!/usr/bin/env bash
-# Build the NimbleCAS "full-CAS to WASM" slice: the exact symbolic core (core, symbolic,
-# cache, simplify, diff, latex, reader) PLUS the numeric / linear-algebra chain (simd,
-# polynomial, ratpoly, matrix, roots, numeric, matdecomp, bandsolve, eigen) and the numeric
-# evaluator (evalnum), compiled with Emscripten and exposed to the browser via the tiny C ABI
-# in src/wasm/wasm_entry.cpp: text -> parse -> simplify -> LaTeX; a matrix-determinant endpoint
-# exercising the linear-algebra chain; and a function-sampling endpoint
-# (nimblecas_sample_function_json: y = f(x) over [x0,x1] -> JSON plot points via evalnum).
+# Build the CAS that runs in the browser: src/wasm/wasm_entry.cpp and the modules that it imports,
+# compiled with Emscripten to nimblecas.js and nimblecas.wasm (copy both to web/).
 #
-# Uses the proven two-phase C++23-module recipe from docs/architecture/wasm-build.md rather
-# than CMake's module scanning under emscripten (which is not yet reliable). Excludes gpu
-# (CUDA) and the Python bindings; nimblecas.parallel auto-selects its serial backend on wasm
-# (no TBB headers), and nimblecas.simd auto-selects its scalar-only backend on wasm (no x86
-# intrinsics -- see the portability note at the top of src/simd/simd.cppm). Run on the build
-# server (mgpu), or any host with emsdk installed -- the script finds it.
+#   scripts/build-wasm-slice.sh [repository] [output directory]
+#
+# The two-phase module recipe is in docs/architecture/wasm-build.md; CMake's module scanning does
+# not work under emscripten yet. On wasm nimblecas.parallel selects its serial backend and
+# nimblecas.simd its scalar one.
 #
 # @author Olumuyiwa Oluwasanmi
 set -euo pipefail
@@ -51,93 +45,72 @@ if [[ ! -f std.pcm ]]; then
 fi
 em++ "${F[@]}" -fmodule-file=std=std.pcm -c std.pcm -o std.o
 
-# 2. Compute exact topological order and per-module transitive dependencies of all
-#    WASM-compatible CAS modules (excluding only OS/hardware/external-runtime modules).
-readarray -t MOD_LINES < <(python3 - "$REPO/src" <<'PY'
+# 2. The modules that the entry unit reaches, in dependency order, one line each:
+#    name:every module it needs:its implementation units.
+PLAN="$(python3 - "$REPO/src" <<'PY'
 import pathlib, re, sys
 src = pathlib.Path(sys.argv[1])
-mods = {}
-for p in sorted(src.glob("*/*.cppm")):
-    if p.parent.name != p.stem:
-        continue
-    txt = p.read_text(encoding="utf-8", errors="ignore")
-    deps = re.findall(r"^import\s+nimblecas\.([a-zA-Z0-9_]+)\s*;", txt, re.M)
-    mods[p.parent.name] = [d for d in deps if d != p.parent.name]
-exclude = {"gpu", "bindings", "plugin", "plugins", "ports", "wasm", "memo_postgres", "taskdag_sgee", "testing", "webkernel", "marketdata"}
-changed = True
-while changed:
-    changed = False
-    for m, ds in list(mods.items()):
-        if m not in exclude and any(d in exclude for d in ds):
-            exclude.add(m)
-            changed = True
-order, visited = [], set()
-def visit(m):
-    if m in visited or m in exclude or m not in mods:
+def imports(path):
+    text = path.read_text(encoding="utf-8")
+    return re.findall(r"^(?:export\s+)?import\s+nimblecas\.(\w+)\s*;", text, re.M)
+needs = {}
+def visit(module):
+    if module in needs:
         return
-    visited.add(m)
-    for d in mods[m]:
+    units = sorted((src / module).glob("*.cpp"))
+    direct = [d for f in [src / module / f"{module}.cppm", *units] for d in imports(f)]
+    needs[module] = None  # a cycle would be a compiler error in any case
+    closure = []
+    for d in direct:
         visit(d)
-    order.append(m)
-for m in sorted(mods):
-    visit(m)
-tdeps = {}
-def get_tdeps(m):
-    if m in tdeps:
-        return tdeps[m]
-    s = []
-    seen = set()
-    for d in mods[m]:
-        for td in get_tdeps(d) + [d]:
-            if td not in seen:
-                seen.add(td)
-                s.append(td)
-    tdeps[m] = s
-    return s
-for m in order:
-    print(f"{m}:{','.join(get_tdeps(m))}")
+        closure += [*(needs[d] or []), d]
+    needs[module] = list(dict.fromkeys(closure))
+    print(module, ",".join(needs[module]), ",".join(u.name for u in units), sep=":")
+for module in imports(src / "wasm" / "wasm_entry.cpp"):
+    visit(module)
 PY
-)
+)"
+readarray -t MOD_LINES <<< "$PLAN"
 echo "[wasm] compiling ${#MOD_LINES[@]} CAS modules"
 MF_ALL=(-fmodule-file=std=std.pcm)
 OBJS=(std.o)
 for line in "${MOD_LINES[@]}"; do
-  m="${line%%:*}"
-  deps_csv="${line#*:}"
-  if [[ ! -f "$m.pcm" || ! -f "$m.o" || "$REPO/src/$m/$m.cppm" -nt "$m.pcm" ]]; then
-    echo "[wasm] module $m"
-    MF=(-fmodule-file=std=std.pcm)
-    if [[ -n "$deps_csv" ]]; then
-      IFS=',' read -ra DEPS <<< "$deps_csv"
-      for d in "${DEPS[@]}"; do
-        MF+=(-fmodule-file="nimblecas.$d=$d.pcm")
-      done
-    fi
-    em++ "${F[@]}" "${MF[@]}" --precompile -x c++-module "$REPO/src/$m/$m.cppm" -o "$m.pcm"
-    em++ "${F[@]}" "${MF[@]}" -fmodule-file="nimblecas.$m=$m.pcm" -c "$m.pcm" -o "$m.o"
-  fi
-  MF_ALL+=(-fmodule-file="nimblecas.$m=$m.pcm")
+  IFS=':' read -r m deps_csv units_csv <<< "$line"
+  IFS=',' read -ra DEPS <<< "$deps_csv"
+  IFS=',' read -ra UNITS <<< "$units_csv"
+  MF=(-fmodule-file=std=std.pcm)
+  for d in "${DEPS[@]}"; do
+    MF+=(-fmodule-file="nimblecas.$d=$d.pcm")
+  done
+  echo "[wasm] module $m"
+  em++ "${F[@]}" "${MF[@]}" --precompile -x c++-module "$REPO/src/$m/$m.cppm" -o "$m.pcm"
+  MF+=(-fmodule-file="nimblecas.$m=$m.pcm")
+  em++ "${F[@]}" "${MF[@]}" -c "$m.pcm" -o "$m.o"
   OBJS+=("$m.o")
+  for u in "${UNITS[@]}"; do
+    em++ "${F[@]}" "${MF[@]}" -c "$REPO/src/$m/$u" -o "$m.${u%.cpp}.impl.o"
+    OBJS+=("$m.${u%.cpp}.impl.o")
+  done
+  MF_ALL+=(-fmodule-file="nimblecas.$m=$m.pcm")
 done
 
-# 3. The entry TU (imports the modules, exposes the C ABI).
+# 3. The entry TU (imports the modules, registers its functions).
 echo "[wasm] entry wasm_entry.cpp"
 em++ "${F[@]}" "${MF_ALL[@]}" -c "$REPO/src/wasm/wasm_entry.cpp" -o wasm_entry.o
 OBJS+=(wasm_entry.o)
 
-# 4. Link to an ES6 module nimblecas.js + nimblecas.wasm with the eval ABI exported.
+# 4. Link to an ES6 module nimblecas.js + nimblecas.wasm with the functions that embind registers.
 #    EXPORT_ES6 makes it a real browser-importable module (`import NimbleCAS from
 #    './nimblecas.js'`), which the ES-module web front-end (web/app.js) needs; it also
 #    locates the .wasm via import.meta.url when served.
 echo "[wasm] link nimblecas.js / nimblecas.wasm"
 # A FIXED heap (no ALLOW_MEMORY_GROWTH) is deliberate: with growth the WebAssembly.Memory
-# buffer is reallocated mid-call, detaching the JS-side view that ccall's string marshaling
-# reads ("TextDecoder ... ArrayBuffer detached"). A generous fixed 256 MB never reallocates,
-# so the string ABI is robust; it is plenty for REPL-scale symbolic expressions.
+# buffer is reallocated mid-call, detaching the JS-side view from which the strings are
+# read ("TextDecoder ... ArrayBuffer detached"). A generous fixed 256 MB never reallocates;
+# it is plenty for REPL-scale symbolic expressions.
 em++ "${F[@]}" "${OBJS[@]}" -o nimblecas.js \
   -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=NimbleCAS \
   -sINITIAL_MEMORY=268435456 -sALLOW_MEMORY_GROWTH=0 \
-  -sEXPORTED_FUNCTIONS=_nimblecas_eval_latex,_nimblecas_matrix_det_latex,_nimblecas_sample_function_json,_malloc,_free \
-  -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,stringToUTF8,lengthBytesUTF8
+  -lembind
 
 echo "[wasm] built: $OUT/nimblecas.js  $OUT/nimblecas.wasm"

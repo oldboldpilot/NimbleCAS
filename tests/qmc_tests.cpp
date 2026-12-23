@@ -453,6 +453,18 @@ auto main() -> int {
                                bad == std::unexpected(nimblecas::MathError::domain_error),
                            "l2 discrepancy(dimension 0) yields domain_error");
               })
+        .test("l2_discrepancy_of_many_points_keeps_its_digits",
+              [](TestContext& t) {
+                  // The midpoints (i + 1/2) / N have the squared discrepancy 1 / (12 N^2).
+                  constexpr int count = 1500;
+                  std::vector<std::vector<double>> midpoints;
+                  for (int i = 0; i < count; ++i) {
+                      midpoints.push_back({(i + 0.5) / count});
+                  }
+                  const auto d = l2_star_discrepancy(midpoints, 1);
+                  t.expect(d && std::abs(*d * *d - 1.0 / (12.0 * count * count)) < 1e-14,
+                           "the square is right to 1e-14");
+              })
         .test("integrate_domain_errors",
               [](TestContext& t) {
                   const auto f = [](std::span<const double> x) { return x[0]; };
