@@ -104,7 +104,7 @@ Status: `open` · `in progress` · `done (<commit>)` · `deferred (owner, <date>
 | BL-013o | (BL-013) Moving averages and medians, peak finding | open | - |
 | BL-013p | (BL-013) Calculus: Fourier series and symbolic Fourier, Mellin and Hankel transforms, piecewise and generalized functions, Gruntz limits, Puiseux series, Zeilberger and symbolic products | open | - |
 | BL-013q | (BL-013) Probability and statistics: random matrices, spatial statistics, reliability, further tests, robust statistics | open | - |
-| BL-013r | (BL-013) Expressions: together, cancel and collect, Risch integration, cylindrical decomposition and quantifier elimination | open | - |
+| BL-013r | (BL-013) Expressions: together, cancel and collect, Risch integration, cylindrical decomposition and quantifier elimination | in progress | Done: `rewrite` (together, cancel, apart, collect, expansions, completing the square, simplification under assumptions), `mvresultant`, `risch` for one exponential and the named special functions. Left: the general Risch algorithm, cylindrical decomposition. |
 | BL-013s | (BL-013) Graphs: operations and subgraph isomorphism | done | Done: `graph_operations`, `graph_symmetry`. Also `subgraphs`, `named_graphs`, `graph_polynomials`, `graph_spectra`, `graph_widths`. Also `hypergraphs`. |
 | BL-013t | (BL-013) Visualization: plots and charts in space | open | - |
 | BL-013u | (BL-013) A quantity with its unit, mixed units, units defined by the user | done | Done: `units`, `quantities`, `level_units`; `physical_units` reads the same table. |
