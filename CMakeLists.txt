@@ -4007,7 +4007,7 @@ target_sources(nimblecas_connecting_orbits PUBLIC
 target_sources(nimblecas_connecting_orbits PRIVATE src/connecting_orbits/connecting_orbits.cpp)
 target_link_libraries(nimblecas_connecting_orbits
   PUBLIC nimblecas_core nimblecas_bifurcation std_module
-  PRIVATE nimblecas_symbolic nimblecas_diff nimblecas_evalnum nimblecas_odesolve)
+  PRIVATE nimblecas_tape nimblecas_symbolic nimblecas_diff nimblecas_evalnum nimblecas_odesolve)
 add_executable(connecting_orbits_tests tests/connecting_orbits_tests.cpp)
 target_link_libraries(connecting_orbits_tests
   PRIVATE nimblecas_connecting_orbits nimblecas_bifurcation nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
