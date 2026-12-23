@@ -209,6 +209,15 @@ auto tails_agree(double t, double df) -> fuzz::Verdict {
     }
     return fuzz::agree(normal_two_sided(t), chi_square_sf(t * t, 1.0), 1e-10);
 }
+// The t and F distributions with many degrees of freedom are nearly normal and chi squared. The
+// first correction is a polynomial of degree 4 in t over df.
+auto many_degrees_are_normal(double t, double df) -> fuzz::Verdict {
+    const double tolerance = (1.0 + std::pow(t, 4)) / df + 1e-11;
+    if (auto v = fuzz::agree(student_t_two_sided(t, df), normal_two_sided(t), tolerance)) {
+        return v;
+    }
+    return fuzz::agree(f_sf(t * t, 3.0, df), chi_square_sf(3.0 * t * t, 3.0), 9.0 * tolerance);
+}
 
 }  // namespace
 
@@ -275,6 +284,8 @@ auto main() -> int {
         .function("student_t_two_sided", student_t_two_sided, any_real(), any_real())
         .function("chi_square_sf", chi_square_sf, any_real(), any_real())
         .function("f_sf", f_sf, any_real(), any_real(), any_real())
+        .law("many_degrees_are_normal", many_degrees_are_normal, fuzz::reals(0.01, 20.0),
+             fuzz::magnitudes(6.0, 200.0))
         .law("tails_agree", tails_agree, fuzz::magnitudes(-3.0, 1.2),
              fuzz::mapped(fuzz::integers(1, 60), [](std::int64_t v) { return double(v); }))
         .run();

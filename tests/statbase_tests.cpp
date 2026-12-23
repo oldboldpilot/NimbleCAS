@@ -113,6 +113,16 @@ auto main() -> int {
                            "small t tail below sqrt df");
                   t.expect(relative(chi_square_sf(100.0, 2.0), std::exp(-50.0), 1e-12), "chi^2");
                   t.expect(relative(f_sf(9.0, 2.0, 2.0), 0.1, 1e-13), "F");
+                  // mpmath, integrals of the densities.
+                  t.expect(relative(student_t_two_sided(0.5, 1e14), 0.61707507745197493, 1e-13) &&
+                               relative(student_t_two_sided(5.0, 1e10), 5.7330315342206475e-7, 1e-12),
+                           "t with many degrees of freedom");
+                  t.expect(relative(student_t_two_sided(1e160, 1.0), 6.366197723675813e-161, 1e-13) &&
+                               relative(student_t_two_sided(1e200, 0.01), 0.0097052657151174, 1e-12),
+                           "t whose square overflows");
+                  t.expect(relative(f_sf(3.0, 2.0, 1e14), std::exp(-3.0), 1e-12), "F, df2 = 1e14");
+                  t.expect(relative(chi_square_sf(20000.0, 20000.0), 0.49867019166004480, 1e-13),
+                           "chi^2 at a mean of 20000");
               })
         .run();
 }

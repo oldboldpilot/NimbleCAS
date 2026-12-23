@@ -29,7 +29,7 @@ symmetric.
 | `spd_cholesky`, `spd_solve`, `spd_inverse`, `spd_log_determinant` | Symmetric positive definite matrices. |
 | `symmetric_eigen(a)` | Eigenvalues in decreasing order and orthonormal eigenvectors (Jacobi). |
 | `real_mean`, `real_variance`, `sample_median`, `average_ranks` | Sample summaries; tied values share a rank. |
-| `normal_two_sided`, `student_t_two_sided`, `chi_square_sf`, `f_sf` | Tail probabilities, computed without the complement of a number near 1. |
+| `normal_two_sided`, `student_t_two_sided`, `chi_square_sf`, `f_sf` | Tail probabilities, computed without the complement of a number near 1, for any positive degrees of freedom. |
 
 ## Errors
 
@@ -37,7 +37,7 @@ symmetric.
 | :--- | :--- |
 | `domain_error` | Non-finite input, mismatched shapes, rank deficiency, not positive definite, empty sample, non-positive degrees of freedom. |
 | `overflow` | A finite input without a finite result. |
-| `not_converged` | The Jacobi sweeps did not finish. |
+| `not_converged` | The Jacobi sweeps did not finish, or both degrees of freedom of an F are above about 1e13. |
 
 ## Example
 
