@@ -54,6 +54,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_latex.cpp
   src/standard_library/bind_lie.cpp
   src/standard_library/bind_limits.cpp
+  src/standard_library/bind_linear_systems.cpp
   src/standard_library/bind_logic.cpp
   src/standard_library/bind_logic_parser.cpp
   src/standard_library/bind_lp.cpp
@@ -180,6 +181,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_latex
   nimblecas_lie
   nimblecas_limits
+  nimblecas_linear_systems
   nimblecas_logic
   nimblecas_logic_parser
   nimblecas_lp

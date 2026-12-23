@@ -1842,6 +1842,117 @@ adjoint_action_series	auto adjoint_action_series(const Matrix& l, const Matrix& 
 R"text(limits	docs/reference/limits.md	Symbolic limits over `diff` + `simplify`: continuity substitution, iterated L'Hôpital for `0/0`, rational functions at `±∞`; a narrow decidable class — anything undecidable returns an honest `MathError`.
 limit	auto limit(const Expr& f, std::string_view var, const Expr& point, LimitDirection dir = LimitDirection::both) -> Result<Expr>	Limit of f as var -> point (a finite constant, or an infinity marker which is forwarded to limit_at_infinity). Returns the exact limit value, or an honest MathError for anything outside the decidable class documented above.
 limit_at_infinity	auto limit_at_infinity(const Expr& f, std::string_view var, bool positive = true) -> Result<Expr>	Limit of f as var -> +infinity (positive == true) or -infinity (positive == false). Handles rational functions in `var` exactly; other forms return not_implemented.)text",
+R"text(linear_systems	docs/reference/linear_systems.md	Linear time-invariant systems: state-space, transfer and zero-pole-gain models, interconnection, poles and zeros, frequency and time responses, margins, norms, discretization and model reduction.
+RealMatrix	struct RealMatrix	A dense matrix, row by row. values.size() == rows * cols.
+RealMatrix::at	auto at(std::size_t i, std::size_t j) const -> double	
+RealMatrix::ref	auto ref(std::size_t i, std::size_t j) -> double&	
+zeros	auto zeros(std::size_t rows, std::size_t cols) -> RealMatrix	
+identity	auto identity(std::size_t n) -> RealMatrix	
+from_rows	auto from_rows(const std::vector<std::vector<double>>& rows) -> Result<RealMatrix>	domain_error for rows of different lengths.
+multiply	auto multiply(const RealMatrix& a, const RealMatrix& b) -> Result<RealMatrix>	
+add	auto add(const RealMatrix& a, const RealMatrix& b, double factor = 1.0) -> Result<RealMatrix>	a + factor * b.
+transpose	auto transpose(const RealMatrix& a) -> Result<RealMatrix>	domain_error unless values.size() == rows * cols.
+solve	auto solve(const RealMatrix& a, const RealMatrix& b) -> Result<RealMatrix>	x with a x = b, by LU with partial pivoting; domain_error if a is singular to working precision.
+expm	auto expm(const RealMatrix& a) -> Result<RealMatrix>	exp(a), by the Pade approximant of degree 13 with scaling and squaring.
+eigenvalues	auto eigenvalues(const RealMatrix& a) -> Result<std::vector<Complex>>	
+SingularValues	struct SingularValues	a = u diag(s) v' with k = min(rows, cols) singular values, decreasing. Columns of u (of v when a has fewer rows than columns) that belong to a value of exactly 0 are zero. By one-sided Jacobi: nimblecas::svd does not converge on some rank-deficient matrices that arise here.
+thin_svd	auto thin_svd(const RealMatrix& a) -> Result<SingularValues>	
+RankDecision	struct RankDecision	How a rank was decided: a direction counts if its pivot exceeds `threshold`.
+rank_of	auto rank_of(const RealMatrix& a, double tolerance = 1e-10) -> Result<RankDecision>	Rank by Householder QR with column pivoting; a pivot counts if above tolerance * max(1, |a|_F).
+StateSpace	struct StateSpace	
+TransferFunction	struct TransferFunction	
+ZeroPoleGain	struct ZeroPoleGain	
+TransferMatrix	struct TransferMatrix	
+make_state_space	auto make_state_space(RealMatrix a, RealMatrix b, RealMatrix c, RealMatrix d, double dt = 0.0) -> Result<StateSpace>	Checked constructors. Trailing zero coefficients are dropped; den must not be zero.
+make_transfer	auto make_transfer(Poly num, Poly den, double dt = 0.0, double delay = 0.0) -> Result<TransferFunction>	
+validate	auto validate(const StateSpace& system) -> Result<void>	
+to_state_space	auto to_state_space(const TransferFunction& g) -> Result<StateSpace>	Controllable canonical form. domain_error for an improper function.
+to_state_space	auto to_state_space(const TransferMatrix& g) -> Result<StateSpace>	One block of states per input, over the product of that column's denominators, then reduced to a minimal realization. Delays must agree by rows plus columns: else not_implemented.
+to_transfer	auto to_transfer(const StateSpace& system) -> Result<TransferMatrix>	From det(sI - A + b c) - det(sI - A). Accuracy is that of the eigenvalues: it degrades for large or defective A.
+to_transfer	auto to_transfer(const ZeroPoleGain& g) -> Result<TransferFunction>	
+to_zpk	auto to_zpk(const TransferFunction& g) -> Result<ZeroPoleGain>	
+series	auto series(const StateSpace& first, const StateSpace& second) -> Result<StateSpace>	u -> first -> second -> y. A delay between the two is not_implemented for state space.
+series	auto series(const TransferFunction& first, const TransferFunction& second) -> Result<TransferFunction>	
+parallel	auto parallel(const StateSpace& left, const StateSpace& right) -> Result<StateSpace>	Sum of the outputs. The delays must be equal (not_implemented).
+parallel	auto parallel(const TransferFunction& left, const TransferFunction& right) -> Result<TransferFunction>	
+feedback	auto feedback(const StateSpace& forward, const StateSpace& back, int sign = -1) -> Result<StateSpace>	u = r + sign * back(y), y = forward(u). sign is -1 or +1. A delay in the loop is not_implemented (use pade or absorb_delays); an algebraic loop without solution is domain_error.
+feedback	auto feedback(const TransferFunction& forward, const TransferFunction& back, int sign = -1) -> Result<TransferFunction>	
+pade	auto pade(double delay, std::size_t order) -> Result<TransferFunction>	The (order, order) Pade approximant of exp(-s delay), order 1 to 10.
+absorb_delays	auto absorb_delays(const StateSpace& system, std::size_t pade_order = 5) -> Result<StateSpace>	A system without delays. Continuous: Pade of the given order. Discrete: added states, exact; each delay must be a whole number of steps (domain_error).
+controllability_matrix	auto controllability_matrix(const StateSpace& system) -> Result<RealMatrix>	[B, AB, ..., A^(n-1) B] and [C; CA; ...]. For display and small systems: ranks should be taken with controllability(), which does not form these powers.
+observability_matrix	auto observability_matrix(const StateSpace& system) -> Result<RealMatrix>	
+controllability	auto controllability(const StateSpace& system, double tolerance = 1e-9) -> Result<RankDecision>	Dimension of the controllable (observable) subspace by the orthogonal staircase.
+observability	auto observability(const StateSpace& system, double tolerance = 1e-9) -> Result<RankDecision>	
+KalmanDecomposition	struct KalmanDecomposition	x = t z with z ordered: controllable and observable, controllable only, observable only, neither. `system` is the model in z.
+kalman_decomposition	auto kalman_decomposition(const StateSpace& system, double tolerance = 1e-9) -> Result<KalmanDecomposition>	
+MinimalRealization	struct MinimalRealization	
+minimal_realization	auto minimal_realization(const StateSpace& system, double tolerance = 1e-9) -> Result<MinimalRealization>	
+Balanced	struct Balanced	Diagonal scaling x = diag(scaling) z, by powers of 2 (exact), that evens the norms of rows and columns.
+balance	auto balance(const StateSpace& system) -> Result<Balanced>	
+poles	auto poles(const StateSpace& system) -> Result<std::vector<Complex>>	
+poles	auto poles(const TransferFunction& g) -> Result<std::vector<Complex>>	
+zeros	auto zeros(const TransferFunction& g) -> Result<std::vector<Complex>>	
+zeros	auto zeros(const StateSpace& system, double tolerance = 1e-9) -> Result<std::vector<Complex>>	Invariant zeros, by the reduction of Emami-Naeini and Van Dooren.
+evaluate	auto evaluate(const TransferFunction& g, Complex s) -> Result<Complex>	g at the point s (z in discrete time), delay included.
+frequency_response	auto frequency_response(const StateSpace& system, double omega) -> Result<std::vector<Complex>>	C (sI - A)^-1 B + D with s = i omega, or z = exp(i omega dt), delays included.
+BodePoint	struct BodePoint	
+bode	auto bode(const TransferFunction& g, std::span<const double> omegas) -> Result<std::vector<BodePoint>>	Frequencies increasing. The branch of the phase comes from the poles and zeros, so it does not depend on how far apart the frequencies are; a pole or zero on the path makes it jump by 180.
+NicholsPoint	struct NicholsPoint	
+nichols	auto nichols(const TransferFunction& g, std::span<const double> omegas) -> Result<std::vector<NicholsPoint>>	
+NyquistData	struct NyquistData	The image of the Nyquist contour under the open loop g, and the count for negative unit feedback: closed_loop_unstable = encirclements (clockwise, about -1) + open_loop_unstable. The contour passes to the right of poles on the imaginary axis (outside the unit circle in discrete time). g must be proper; a curve through -1 is domain_error. Continuous time, or discrete without delay.
+nyquist	auto nyquist(const TransferFunction& g) -> Result<NyquistData>	
+PhaseCrossover	struct PhaseCrossover	
+GainCrossover	struct GainCrossover	
+Margins	struct Margins	For negative unit feedback around g. Crossovers are found by sampling and bisection between 1e-6 and 1e6 rad per unit time, around the poles and zeros (up to pi / dt in discrete time): a pair closer than the sampling, or a tangency, is not seen. A direct term that can put a pole on the boundary appears as a phase crossover at infinite frequency.
+margins	auto margins(const TransferFunction& g) -> Result<Margins>	
+BreakawayPoint	struct BreakawayPoint	
+RootLocus	struct RootLocus	
+root_locus	auto root_locus(const TransferFunction& g, std::span<const double> gains) -> Result<RootLocus>	Roots of den + k num for the gains k >= 0, increasing. g without delay, proper. Branches are matched to the nearest; where two branches meet, which leaves which way is a convention.
+Response	struct Response	Continuous time: times increasing from 0 or later. Discrete time: times must be multiples of dt.
+step_response	auto step_response(const StateSpace& system, std::span<const double> times) -> Result<Response>	Column i * inputs + j: output i for a unit step, impulse or ramp at input j. Exact to rounding through the matrix exponential. impulse_response of a system with D != 0 is domain_error.
+impulse_response	auto impulse_response(const StateSpace& system, std::span<const double> times) -> Result<Response>	
+ramp_response	auto ramp_response(const StateSpace& system, std::span<const double> times) -> Result<Response>	
+simulate	auto simulate(const StateSpace& system, const RealMatrix& u, double step, std::span<const double> x0 =	Response to samples u (one row for each time, a column for each input) spaced `step` apart, from the state x0 (empty: zero). Exact for the held or linearly interpolated input. Delays must be whole numbers of steps (not_implemented).
+StepInfo	struct StepInfo	
+step_info	auto step_info(std::span<const double> times, std::span<const double> values, double final_value) -> Result<StepInfo>	Measures of the samples, linearly interpolated, against a nonzero final value.
+dc_gain	auto dc_gain(const StateSpace& system) -> Result<RealMatrix>	
+sylvester	auto sylvester(const RealMatrix& a, const RealMatrix& b, const RealMatrix& c) -> Result<RealMatrix>	By the Kronecker product, for at most 1600 unknowns (not_implemented beyond). domain_error when there is no unique solution. a x + x b = c
+lyapunov	auto lyapunov(const RealMatrix& a, const RealMatrix& q) -> Result<RealMatrix>	a x + x a' + q = 0
+discrete_lyapunov	auto discrete_lyapunov(const RealMatrix& a, const RealMatrix& q) -> Result<RealMatrix>	a x a' - x + q = 0
+Gramians	struct Gramians	
+gramians	auto gramians(const StateSpace& system) -> Result<Gramians>	domain_error unless asymptotically stable.
+hankel_singular_values	auto hankel_singular_values(const StateSpace& system) -> Result<std::vector<double>>	
+h2_norm	auto h2_norm(const StateSpace& system) -> Result<double>	domain_error if unstable, or continuous with D != 0 (the norm is infinite).
+HinfNorm	struct HinfNorm	
+hinf_norm	auto hinf_norm(const StateSpace& system, double tolerance = 1e-8) -> Result<HinfNorm>	The two-level method of Bruinsma and Steinbuch: the norm is within a factor 1 + tolerance of the value returned, as far as the eigenvalues of the Hamiltonian resolve. domain_error if unstable.
+c2d	auto c2d(const StateSpace& system, double dt, Discretization method, double prewarp = 0.0) -> Result<StateSpace>	`prewarp` is the frequency that Tustin maps exactly, or 0. Delays are kept as they are.
+c2d	auto c2d(const TransferFunction& g, double dt, Discretization method, double prewarp = 0.0) -> Result<TransferFunction>	Matched: poles and finite zeros by exp(s dt), all but one of the zeros at infinity to z = -1, the gain matched at frequency 0.
+d2c	auto d2c(const StateSpace& system, double prewarp = 0.0) -> Result<StateSpace>	Inverse Tustin. domain_error for a pole at z = -1.
+Reduction	struct Reduction	
+balanced_truncation	auto balanced_truncation(const StateSpace& system, std::size_t order) -> Result<Reduction>	Stable systems. Hankel singular values below 1e-7 of the largest cannot be told from zero and their states are dropped; `order` is at most the number of the others, and between different ones (domain_error). The bound is twice the sum of the removed values.
+singular_perturbation	auto singular_perturbation(const StateSpace& system, std::size_t order) -> Result<Reduction>	The same, holding the removed states at their steady state: exact gain at frequency 0.
+hankel_reduction	auto hankel_reduction(const StateSpace& system, std::size_t order) -> Result<Reduction>	Optimal Hankel norm approximation (Glover) of a continuous single-input single-output system: the Hankel norm of the difference is hankel[order], and the H-infinity bound, with the constant term chosen here, is 2 (hankel[order] + ...). The next singular value must be simple.
+moments	auto moments(const StateSpace& system, std::size_t count) -> Result<std::vector<double>>	C A^-(k+1) B for k below count, single input and output: the moments at frequency 0.
+moment_matching	auto moment_matching(const StateSpace& system, std::size_t order) -> Result<StateSpace>	Projection on the Krylov space of A^-1 B: matches D and the first `order` moments. The result need not be stable. Single input and output, continuous.
+ExactStateSpace	struct ExactStateSpace	
+ExactTransfer	struct ExactTransfer	
+to_double	auto to_double(const ExactStateSpace& system) -> Result<StateSpace>	
+to_double	auto to_double(const ExactTransfer& g) -> Result<TransferFunction>	
+reduce	auto reduce(const ExactTransfer& g) -> Result<ExactTransfer>	Cancels the common factor and makes den monic.
+series	auto series(const ExactTransfer& first, const ExactTransfer& second) -> Result<ExactTransfer>	
+parallel	auto parallel(const ExactTransfer& left, const ExactTransfer& right) -> Result<ExactTransfer>	
+feedback	auto feedback(const ExactTransfer& forward, const ExactTransfer& back, int sign = -1) -> Result<ExactTransfer>	
+to_state_space	auto to_state_space(const ExactTransfer& g) -> Result<ExactStateSpace>	
+to_transfer	auto to_transfer(const ExactStateSpace& system, std::size_t output = 0, std::size_t input = 0) -> Result<ExactTransfer>	Output `output` from input `input`, not reduced: den is det(sI - A).
+controllability_rank	auto controllability_rank(const ExactStateSpace& system) -> Result<std::size_t>	
+observability_rank	auto observability_rank(const ExactStateSpace& system) -> Result<std::size_t>	
+minimal_realization	auto minimal_realization(const ExactStateSpace& system) -> Result<ExactStateSpace>	
+RootDistribution	struct RootDistribution	Roots counted with multiplicity on each side. Exact: a Sturm sequence, so no special cases.
+root_distribution	auto root_distribution(const BigRationalPoly& p) -> Result<RootDistribution>	The Routh-Hurwitz question. domain_error for the zero polynomial.
+unit_circle_distribution	auto unit_circle_distribution(const BigRationalPoly& p) -> Result<RootDistribution>	The Schur-Cohn-Jury question, through z = (1 + w) / (1 - w).
+RouthTable	struct RouthTable	
+routh_table	auto routh_table(std::span<const Expr> coefficients) -> Result<RouthTable>	Coefficients in ascending powers; they may contain parameters. A pivot that simplifies to zero is undefined_value: use root_distribution for numbers. A pivot that is zero but does not simplify to it gives a table that cannot be evaluated there.
+jury_table	auto jury_table(std::span<const Expr> coefficients) -> Result<RouthTable>	The table of (1 - w)^n p((1 + w) / (1 - w)): stable in the unit disc.)text",
 R"text(logic	docs/reference/logic.md	Logic programming: unification + SLD resolution + OR-parallel search under a depth/step budget (semi-decidable), plus negation as failure (`\+`) that reports floundering and budget-truncated negation as errors rather than answering unsoundly.
 Term	class Term	Term — a copy-on-write handle to an immutable first-order term node.
 Term::node	auto node() const -> const TermNode&	
@@ -2221,7 +2332,7 @@ decay_network	auto decay_network(std::span<const double> amounts, std::span<cons
 decay_chain	auto decay_chain(std::span<const double> amounts, std::span<const double> rates, double t) -> Result<std::vector<double>>	The chain 1 -> 2 -> .. -> n -> out, with the given rates; a rate of 0 ends the chain.
 ShellLevel	struct ShellLevel	A level n l j: n counts from 1, and j = twice_j / 2.
 ShellLevel::name	auto name() const -> std::string	
-shell_levels	auto shell_levels() -> std::vector<ShellLevel>	The levels in the usual order of filling, 1s1/2 to 3d3/2 and 1j15/2. They hold 184 nucleons, and close at 2, 8, 20, 28, 50, 82, 126 and 184.
+shell_levels	auto shell_levels() -> std::vector<ShellLevel>	The levels in an order of filling, 1s1/2 to 3d3/2 and 1j15/2. Within a shell the order differs between nuclei; this one gives the measured spins of Pb-205, Pb-207 and Bi-209. The levels hold 184 nucleons, and close at 2, 8, 20, 28, 50, 82, 126 and 184.
 is_magic	auto is_magic(std::int64_t nucleons) -> bool	2, 8, 20, 28, 50, 82, 126, 184.
 SpinParity	struct SpinParity	
 shell_model_ground_state	auto shell_model_ground_state(std::int64_t z, std::int64_t n) -> Result<SpinParity>	The ground state in the extreme single-particle model: 0+ for even Z and N, that of the last nucleon for odd A. Known to fail for deformed nuclei and where levels cross. not_implemented for odd Z and odd N, where the model does not decide; domain_error for more than 184 of a kind.

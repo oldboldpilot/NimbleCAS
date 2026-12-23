@@ -61,6 +61,7 @@ auto bind_laplace(Library& library) -> void;
 auto bind_latex(Library& library) -> void;
 auto bind_lie(Library& library) -> void;
 auto bind_limits(Library& library) -> void;
+auto bind_linear_systems(Library& library) -> void;
 auto bind_logic(Library& library) -> void;
 auto bind_logic_parser(Library& library) -> void;
 auto bind_lp(Library& library) -> void;
@@ -181,6 +182,7 @@ auto bind_all(Library& library) -> void {
     bind_latex(library);
     bind_lie(library);
     bind_limits(library);
+    bind_linear_systems(library);
     bind_logic(library);
     bind_logic_parser(library);
     bind_lp(library);

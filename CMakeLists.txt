@@ -717,6 +717,21 @@ target_sources(nimblecas_odesolve PRIVATE
   src/odesolve/bvp.cpp)
 target_link_libraries(nimblecas_odesolve PUBLIC nimblecas_core std_module)
 
+# ---- nimblecas.linear_systems : state-space, transfer-function and zero-pole-gain models ----
+add_library(nimblecas_linear_systems ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_linear_systems PUBLIC
+  FILE_SET CXX_MODULES FILES src/linear_systems/linear_systems.cppm)
+target_sources(nimblecas_linear_systems PRIVATE
+  src/linear_systems/kernel.cpp
+  src/linear_systems/models.cpp
+  src/linear_systems/frequency.cpp
+  src/linear_systems/response.cpp
+  src/linear_systems/exact.cpp)
+target_link_libraries(nimblecas_linear_systems
+  PUBLIC nimblecas_bigmatrix nimblecas_bigratpoly nimblecas_bigrational nimblecas_symbolic
+         nimblecas_core std_module
+  PRIVATE nimblecas_numeigen nimblecas_simplify nimblecas_expand)
+
 # ---- nimblecas.maxsat : weighted partial MaxSAT (core-guided, linear search, branch and bound) ----
 add_library(nimblecas_maxsat ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_maxsat PUBLIC
@@ -2722,6 +2737,14 @@ nimblecas_add_fuzz(homotopy nimblecas_homology nimblecas_surfaces nimblecas_bigr
 nimblecas_add_fuzz(surfaces nimblecas_homology nimblecas_knots nimblecas_bigint)
 nimblecas_add_fuzz(knots nimblecas_homology nimblecas_bigint)
 nimblecas_add_fuzz(persistence nimblecas_homology nimblecas_bigrational nimblecas_bigint)
+
+add_executable(linear_systems_tests tests/linear_systems_tests.cpp)
+target_link_libraries(linear_systems_tests
+  PRIVATE nimblecas_linear_systems nimblecas_evalnum nimblecas_bigrational nimblecas_bigratpoly
+          nimblecas_bigmatrix nimblecas_symbolic nimblecas_testing nimblecas_core std_module)
+add_test(NAME linear_systems_tests COMMAND linear_systems_tests)
+nimblecas_add_fuzz(linear_systems nimblecas_evalnum nimblecas_bigrational nimblecas_bigratpoly
+                   nimblecas_bigmatrix nimblecas_symbolic)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)

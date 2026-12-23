@@ -1,0 +1,81 @@
+# nimblecas.linear_systems
+
+Linear time-invariant systems: state-space, transfer-function and zero-pole-gain models,
+continuous and discrete, with several inputs and outputs and with delays. Namespace
+`nimblecas::lti`.
+
+`nimblecas.control` holds single-input single-output transfer functions over 64-bit rationals. This
+module has its own types, adds double precision models and uses rationals of any size for the
+exact ones.
+
+## Conventions
+
+- Polynomials are coefficient lists in **ascending** powers: `{2, 3, 1}` is `2 + 3s + s^2`.
+- `dt == 0` is continuous time. A delay is in units of time, also in discrete time.
+- `TransferMatrix.entries` and `frequency_response` go row by row: output `i` from input `j`.
+- Column `i * inputs + j` of a step, impulse or ramp response is output `i` for input `j`.
+- Feedback is `u = r + sign * back(y)`; `sign` is -1 unless stated.
+
+## Honesty boundary
+
+- `ExactStateSpace`, `ExactTransfer`, `root_distribution` and `unit_circle_distribution` are exact.
+  Everything else is double precision.
+- Ranks are decisions against a threshold, which `RankDecision`, `KalmanDecomposition` and
+  `MinimalRealization` report. The default is 1e-9 of the size of `A`, `B` or `C`.
+- `to_transfer` of a state-space model goes through eigenvalues. It loses accuracy for large or
+  defective `A`.
+- Multiple roots are only as accurate as a companion matrix allows: a triple root to about 1e-5.
+- Hankel singular values below 1e-7 of the largest cannot be told from zero.
+- `margins` samples between 1e-6 and 1e6 rad per unit time and bisects. Two crossovers closer than
+  the samples, or a tangency, are not seen.
+- `nyquist` treats a pole within `1e-6 (1 + |p|)` of the boundary as on it. A curve through -1,
+  or nearer to it than 1e-8 relative, is `domain_error`.
+- `root_locus` matches branches to the nearest point; which branch leaves a breakaway point which
+  way is a convention.
+- `hinf_norm` is a gain the system attains. That no larger one exists rests on the computed
+  eigenvalues of a Hamiltonian matrix.
+- Delays: state-space `series` with a delay between the two systems, and any feedback around a
+  delay, are `not_implemented`. Use `pade` or `absorb_delays`.
+- Not implemented: inverse zero-order hold, matched discretization of state-space models, Hankel
+  reduction of discrete or multivariable systems, descriptor systems.
+
+## API
+
+| Group | Functions |
+|---|---|
+| Matrices | `zeros(rows, cols)`, `identity`, `from_rows`, `multiply`, `add`, `transpose`, `solve`, `expm`, `eigenvalues`, `thin_svd`, `rank_of` |
+| Models | `make_state_space`, `make_transfer`, `validate`, `to_state_space`, `to_transfer`, `to_zpk` |
+| Interconnection | `series`, `parallel`, `feedback`, `pade`, `absorb_delays` |
+| Structure | `controllability_matrix`, `observability_matrix`, `controllability`, `observability`, `kalman_decomposition`, `minimal_realization`, `balance` |
+| Poles and zeros | `poles`, `zeros` (of a transfer function, or the invariant zeros of a state-space model) |
+| Frequency | `evaluate`, `frequency_response`, `bode`, `nichols`, `nyquist`, `margins`, `root_locus` |
+| Time | `step_response`, `impulse_response`, `ramp_response`, `simulate`, `step_info`, `dc_gain` |
+| Equations and norms | `sylvester`, `lyapunov`, `discrete_lyapunov`, `gramians`, `hankel_singular_values`, `h2_norm`, `hinf_norm` |
+| Sampling | `c2d` (zero-order hold, first-order hold, Tustin with prewarping, matched), `d2c` (Tustin) |
+| Reduction | `balanced_truncation`, `singular_perturbation`, `hankel_reduction`, `moments`, `moment_matching` |
+| Exact | `to_double`, `reduce`, `series`, `parallel`, `feedback`, `to_state_space`, `to_transfer`, `controllability_rank`, `observability_rank`, `minimal_realization`, `root_distribution`, `unit_circle_distribution` |
+| Symbolic | `routh_table`, `jury_table` |
+
+## Errors
+
+| Error | When |
+|---|---|
+| `domain_error` | bad shapes or values, mixed time steps, a singular or unstable case in which the quantity does not exist |
+| `undefined_value` | a pole at the point asked for |
+| `not_converged` | an eigenvalue or other iteration did not converge |
+| `not_implemented` | the cases listed above, matrix equations over 1600 unknowns |
+| `overflow` | a result that does not fit a double |
+
+## Example
+
+```cpp
+using namespace nimblecas::lti;
+const auto plant = make_transfer({4}, {0, 2, 3, 1}).value();   // 4 / (s (s+1) (s+2))
+const auto m = margins(plant).value();
+// m.closed_loop_stable, *m.gain_margin == 1.5, *m.phase_margin_deg == 11.42...
+
+const auto k = nimblecas::Expr::symbol("k");
+const std::vector<nimblecas::Expr> c{k, nimblecas::Expr::integer(2), nimblecas::Expr::integer(3),
+                                     nimblecas::Expr::integer(1)};
+const auto table = routh_table(c).value();   // stable where the first column keeps one sign: 0 < k < 6
+```
