@@ -5009,7 +5009,7 @@ Bidiagonal	struct Bidiagonal	A = u b v^H with u, v unitary and b real, nonnegati
 bidiagonal_form	auto bidiagonal_form(const ZMatrix& a) -> Result<Bidiagonal>	
 Tridiagonal	struct Tridiagonal	A = q t q^H for Hermitian A, with t real, symmetric and tridiagonal, its off-diagonal entries nonnegative (Householder reflections).
 tridiagonal_form	auto tridiagonal_form(const ZMatrix& a) -> Result<Tridiagonal>	
-GeneralizedSchur	struct GeneralizedSchur	The generalized Schur form of a regular pencil: a = q s z^H and b = q t z^H with q, z unitary and s, t upper triangular. The eigenvalues of A x = lambda B x are s(i,i) / t(i,i), infinite where t(i,i) is 0. Computed from the Schur form of (A - sigma B)^-1 B for a well conditioned shift sigma, not by the QZ iteration; the triangular shape is checked and a failure is not_converged. A singular pencil is domain_error.
+GeneralizedSchur	struct GeneralizedSchur	The generalized Schur form of a regular pencil: a = q s z^H and b = q t z^H with q, z unitary and s, t upper triangular. The eigenvalues of A x = lambda B x are s(i,i) / t(i,i), infinite where t(i,i) is 0. Computed from the Schur form of (A - sigma B)^-1 B for a well conditioned shift sigma, not by the QZ iteration: what is left below the diagonals is set to 0 if it is at most 1e-9 of the norm of its matrix, usually about 1e-15, and is not_converged otherwise. A singular pencil is domain_error.
 generalized_schur	auto generalized_schur(const ZMatrix& a, const ZMatrix& b) -> Result<GeneralizedSchur>	
 ThinCs	struct ThinCs	The thin CS decomposition of a matrix with orthonormal columns, split after row m1: top = u1 diag(c) v^H, bottom = u2 diag(s) v^H, c^2 + s^2 = 1, c descending. Both blocks must have at least as many rows as there are columns (else not_implemented).
 cs_decomposition	auto cs_decomposition(const ZMatrix& q, std::size_t m1) -> Result<ThinCs>	
@@ -5021,7 +5021,7 @@ Takagi	struct Takagi	a = u diag(values) u^T for complex symmetric a (a^T = a), u
 takagi_factorization	auto takagi_factorization(const ZMatrix& a) -> Result<Takagi>	
 SkewSchur	struct SkewSchur	The real Schur form of a real skew-symmetric matrix: a = q t q^T with q real orthogonal and t = diag([[0, f], [-f, 0]], ..., 0, ...), one block for each frequency f > 0, descending.
 real_skew_schur	auto real_skew_schur(const ZMatrix& a) -> Result<SkewSchur>	
-Williamson	struct Williamson	Williamson's normal form of a real symmetric positive definite matrix of order 2n: S^T a S = diag(nu, nu), S^T J S = J, J = [[0, I], [-I, 0]]. nu are the symplectic eigenvalues, ascending. A matrix that is not positive definite beyond rounding is domain_error.
+Williamson	struct Williamson	Williamson's normal form of a real symmetric positive definite matrix of order 2n: S^T a S = diag(nu, nu), S^T J S = J, J = [[0, I], [-I, 0]]. nu are the symplectic eigenvalues, ascending, with a relative error of about the condition number of a times 1e-16. A matrix that is not positive definite beyond rounding is domain_error.
 williamson_form	auto williamson_form(const ZMatrix& a) -> Result<Williamson>	)text",
 R"text(numerical_limits	docs/reference/numerical_limits.md	Infinite sums and products, limits and derivatives of functions given as code.
 LimitOptions	struct LimitOptions	
