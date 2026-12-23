@@ -200,6 +200,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_resultant.cpp
   src/standard_library/bind_rewrite.cpp
   src/standard_library/bind_riemann_theta.cpp
+  src/standard_library/bind_risch.cpp
   src/standard_library/bind_riskextra.cpp
   src/standard_library/bind_rng.cpp
   src/standard_library/bind_roots.cpp
@@ -469,6 +470,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_resultant
   nimblecas_rewrite
   nimblecas_riemann_theta
+  nimblecas_risch
   nimblecas_riskextra
   nimblecas_rng
   nimblecas_root_sums
