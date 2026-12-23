@@ -52,6 +52,21 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.matexp")
+        .test("an_unlimited_series_of_a_nilpotent_matrix_ends",
+              [](TestContext& t) {
+                  const auto I = [](std::int64_t v) { return Rational::from_int(v); };
+                  const auto n = Matrix::from_rows({{I(0), I(1)}, {I(0), I(0)}});
+                  const auto want = Matrix::from_rows({{I(1), I(1)}, {I(0), I(1)}});
+                  t.expect(n.has_value() && want.has_value(), "the matrices");
+                  if (!n || !want) {
+                      return;
+                  }
+                  const auto got = matrix_exp_taylor(*n, std::numeric_limits<std::int64_t>::max());
+                  t.expect(got.has_value() && *got == *want, "I + N");
+                  const auto huge = matrix_exp_pade(*n, std::numeric_limits<std::size_t>::max());
+                  t.expect(!huge && huge.error() == MathError::not_implemented,
+                           "a huge degree is refused");
+              })
         .test("exp_zero_is_identity_taylor",
               [](TestContext& t) {
                   // e^0 = I exactly (only the k=0 term survives; the rest are powers of 0).

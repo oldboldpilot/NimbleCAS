@@ -82,6 +82,28 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.rothstein")
+        .test("logarithmic_derivative_with_large_roots",
+              [](TestContext& t) {
+                  // The integral of D'/D is log D.
+                  const auto P = [](std::initializer_list<std::int64_t> c) {
+                      std::vector<nimblecas::Rational> out;
+                      for (const std::int64_t v : c) {
+                          out.push_back(nimblecas::Rational::from_int(v));
+                      }
+                      return nimblecas::RationalPoly::from_coeffs(std::move(out));
+                  };
+                  constexpr std::int64_t a = 3'000'000'000;
+                  const auto d = P({a * (a + 1), -(2 * a + 1), 1});
+                  const auto got = log_part(d.derivative().value(), d);
+                  t.expect(got.has_value(), "the answer fits");
+                  if (!got) {
+                      return;
+                  }
+                  t.expect(got->terms.size() == 1 &&
+                               got->terms.front().coefficient == Rational::from_int(1) &&
+                               got->terms.front().argument.is_equal(d),
+                           "1 log D");
+              })
         .test("two_rational_residues",
               [](TestContext& t) {
                   // int 1/(x^2 - 1) dx = (1/2) log(x - 1) - (1/2) log(x + 1).

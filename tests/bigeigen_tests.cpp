@@ -83,6 +83,23 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.bigeigen")
+        .test("large_eigenvalues_are_found_without_listing_divisors",
+              [](TestContext& t) {
+                  constexpr std::int64_t p = 1'000'000'000'039;
+                  constexpr std::int64_t q = 1'000'000'000'061;
+                  const auto a = BigMatrix::from_rows(
+                      {{BigRational::from_int(p), BigRational::from_int(0)},
+                       {BigRational::from_int(0), BigRational::from_int(q)}});
+                  t.expect(a.has_value(), "the matrix");
+                  if (!a) {
+                      return;
+                  }
+                  const auto got = nimblecas::rational_eigenvalues(*a);
+                  t.expect(got.has_value() && got->size() == 2 &&
+                               got->front().first == BigRational::from_int(p) &&
+                               got->back().first == BigRational::from_int(q),
+                           "the diagonal");
+              })
         .test("charpoly_diagonal_2_3_5",
               [](TestContext& t) {
                   // det(xI - diag(2,3,5)) = (x-2)(x-3)(x-5) = x^3 - 10x^2 + 31x - 30.

@@ -55,6 +55,30 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.ratint")
+        .test("large_repeated_poles",
+              [](TestContext& t) {
+                  // With u = x - a: 1/(u^2 (u-1)^2) = 2/u + 1/u^2 - 2/(u-1) + 1/(u-1)^2.
+                  const auto P = [](std::initializer_list<std::int64_t> c) {
+                      std::vector<nimblecas::Rational> out;
+                      for (const std::int64_t v : c) {
+                          out.push_back(nimblecas::Rational::from_int(v));
+                      }
+                      return nimblecas::RationalPoly::from_coeffs(std::move(out));
+                  };
+                  constexpr std::int64_t a = 40'000;
+                  constexpr std::int64_t b = a + 1;
+                  const auto d = P({a * b, -(a + b), 1});
+                  const auto got = hermite_reduce(P({1}), d.multiply(d).value());
+                  t.expect(got.has_value(), "the answer fits");
+                  if (!got) {
+                      return;
+                  }
+                  t.expect(got->rational_num.is_equal(P({a + b, -2})) &&
+                               got->rational_den.is_equal(d),
+                           "rational part");
+                  t.expect(got->integrand_num.is_equal(P({-2})) && got->integrand_den.is_equal(d),
+                           "remaining integrand");
+              })
         .test("pure_rational_double_pole",
               [](TestContext& t) {
                   // int 1/(x-1)^2 dx = -1/(x-1); no logarithmic part.

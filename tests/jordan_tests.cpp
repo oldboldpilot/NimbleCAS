@@ -217,6 +217,11 @@ using BigAlgMat = std::vector<std::vector<BigAlgebraicNumber>>;
 auto main() -> int {
     return TestSuite("nimblecas.jordan")
         // ---------------------------------------------------------------- Tier 1 ----
+        .test("order_above_the_budget_is_refused",
+              [](TestContext& t) {
+                  const auto got = nimblecas::rational_jordan_form(Matrix::identity(9));
+                  t.expect(!got && got.error() == MathError::not_implemented, "order 9");
+              })
         .test("already_jordan_2x2_block",
               [](TestContext& t) {
                   // A = [[2,1],[0,2]] is a single 2x2 Jordan block (eigenvalue 2, defective).

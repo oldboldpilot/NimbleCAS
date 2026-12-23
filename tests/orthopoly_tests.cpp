@@ -29,6 +29,28 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.orthopoly")
+        .test("large_orders_whose_coefficients_fit",
+              [](TestContext& t) {
+                  // Leading coefficient of P_n is C(2n, n) / 2^n, and P_30(0) = -C(30, 15) / 2^30.
+                  const auto p = nimblecas::legendre(30);
+                  t.expect(p.has_value(), "P_30 fits");
+                  if (p) {
+                      t.expect(p->leading_coefficient() ==
+                                   Rational::make(7391536347803839, 67108864).value(),
+                               "leading coefficient of P_30");
+                      t.expect(p->coefficient(0) == Rational::make(-9694845, 67108864).value(),
+                               "P_30(0)");
+                  }
+                  // L_n(x) = 1 - n x + ... + (-x)^n / n!.
+                  const auto l = nimblecas::laguerre(20);
+                  t.expect(l.has_value(), "L_20 fits");
+                  if (l) {
+                      t.expect(l->coefficient(1) == Rational::from_int(-20), "-20 x");
+                      t.expect(l->leading_coefficient() ==
+                                   Rational::make(1, 2432902008176640000).value(),
+                               "1 / 20!");
+                  }
+              })
         .test("chebyshev_first_kind",
               [](TestContext& t) {
                   // T_0 = 1
