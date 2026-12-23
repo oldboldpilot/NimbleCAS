@@ -53,6 +53,35 @@ list of symbol indices in `[0, M)`.
 | `path_probability(model, states, obs)` | The exact joint probability of a state path and an observation sequence: pi(s_0) B(s_0, o_0) times the product over t of A(s_{t-1}, s_t) B(s_t, o_t). Domain error on a length mismatch, an empty sequence, or an out-of-range state or symbol index. |
 | `log_likelihood(model, obs)` | log P(O given the model), by the scaled forward. Numerical, in double. Same failure contract as `forward_scaled`. |
 
+## Example
+
+Copied from `tests/hmm_tests.cpp`, test `forward_likelihood_exact`, with the helpers it uses:
+
+```cpp
+[[nodiscard]] auto rat(std::int64_t n, std::int64_t d) -> Rational {
+    return Rational::make(n, d).value();
+}
+[[nodiscard]] auto mat(std::vector<std::vector<Rational>> rows) -> Matrix {
+    return Matrix::from_rows(std::move(rows)).value();
+}
+[[nodiscard]] auto build_model() -> HiddenMarkovModel {
+    std::vector<Rational> pi{rat(1, 2), rat(1, 2)};
+    const auto a = mat({{rat(7, 10), rat(3, 10)}, {rat(2, 5), rat(3, 5)}});
+    const auto b = mat({{rat(9, 10), rat(1, 10)}, {rat(1, 5), rat(4, 5)}});
+    return HiddenMarkovModel::make(std::move(pi), a, b).value();
+}
+
+const auto model = build_model();
+const std::vector<std::size_t> obs{0, 1, 0};
+const std::span<const std::size_t> o{obs};
+const auto fwd = nimblecas::forward(model, o).value();
+// fwd.likelihood == rat(159, 1600)
+const auto lik = nimblecas::observation_likelihood(model, o).value();
+// lik == rat(159, 1600)
+```
+
+The model has pi = [1/2, 1/2], A = [[7/10, 3/10], [2/5, 3/5]] and B = [[9/10, 1/10], [1/5, 4/5]]. For the observations 0, 1, 0 the exact likelihood is 159/1600, and both calls give it.
+
 ## Honesty boundary
 
 - The exact algorithms (`forward`, `backward`, `posteriors`, `viterbi`) are exact
