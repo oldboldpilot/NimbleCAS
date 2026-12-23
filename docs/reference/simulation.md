@@ -62,6 +62,18 @@ Four components have two ports: pins `p1` and `n1` are the control, `p2` and `n2
 - `current_controlled_voltage_source(name, resistance)`: no control voltage, and `v2 = resistance i1`.
 - `current_controlled_current_source(name, gain)`: no control voltage, and `i2 = gain i1`.
 
+## Vector signals
+
+A vector signal is several scalar signals. `matrix_gain(name, k)` is a static map `y = K u` with
+inputs `u1`, `u2`, ... and outputs `y1`, `y2`, ... (`u` and `y` where there is one), with 1 to 64
+rows and columns; it does the work of a multiplexer, a selector or a sum of vector signals. `bus(from,
+to, width)` returns the connections `from1` to `to1`, ..., `fromN` to `toN` for `N = width`, to add
+to a model's connections. Nothing in `bus` checks that the pins exist; `flatten` does.
+
+`linear_block(name, system)` takes the same form: `x' = A x + B u` and `y = C x + D u` from a zero
+state, with inputs `u1`, ... and outputs `y1`, ... (or `u` and `y` where there is one), and 1 to 64 of
+each. It needs a model without delay and with `dt = 0`.
+
 ## Transport delays
 
 `transport_delay(name, tau, history)` is a component with input `u` and output `y`, where
@@ -164,7 +176,8 @@ occur in one call, or when a value is not finite. The source needs what `step_so
 | Rotational | `inertia`, `torsion_spring`, `torsion_damper`, `fixed_angle`, `torque`, `gear` |
 | Thermal | `heat_capacitor`, `thermal_conductor`, `convection`, `radiation`, `heat_source`, `temperature_source` |
 | Fluid | `tank`, `pipe`, `pump`, `reservoir` |
-| Blocks | `source`, `gain`, `sum_block`, `product_block`, `integrator`, `function_block`, `sampled_block`, `unit_delay`, `transport_delay`, `linear_block` |
+| Blocks | `source`, `gain`, `sum_block`, `product_block`, `integrator`, `function_block`, `sampled_block`, `unit_delay`, `transport_delay`, `linear_block`, `matrix_gain` |
+| Vector signals | `bus` |
 | Use | `flatten`, `analyze`, `simulate`, `series` |
 | Linearisation and code | `linearize`, `linearize_at`, `operating_point`, `step_source`, `model_source` |
 
@@ -185,6 +198,8 @@ the component or pin.
 | `domain_error` (`model_source`) | a name that is not an identifier |
 | `not_implemented` (`step_source`) | events, samplers, or equations solved by iteration |
 | `not_implemented` (`model_source`) | equations solved by iteration |
+| `domain_error` (`linear_block`) | a model with a delay or `dt` not zero, or without 1 to 64 inputs and outputs |
+| `domain_error` (`matrix_gain`) | an empty matrix, an entry that is not finite, or more than 64 rows or columns |
 
 ## See also
 

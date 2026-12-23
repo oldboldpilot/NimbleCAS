@@ -328,6 +328,110 @@ auto main() -> int {
                   t.expect(!refused && refused.error().message.contains("a, b"),
                            refused ? "accepted" : refused.error().message);
               })
+        .test("reset, anti-windup and vector signals",
+              [](TestContext& t) {
+                  // Ramp at rate 1 limited to 2, reset to 0.5 and again far beyond the limit.
+                  const auto ramp = reset_integrator("r", 0.0, -1.0, 2.0);
+                  t.expect(ramp.has_value(), "builds");
+                  if (!ramp) {
+                      return;
+                  }
+                  const auto time = Expr::symbol("time");
+                  const auto at = [&](double from) {
+                      return Expr::apply("max", {num(0), Expr::apply("sign", {time.add(
+                                                             num(-from))})});
+                  };
+                  const Model m{.components = {*ramp, source("u", num(1)),
+                                               source("go", at(1.0).add(at(2.5).mul(num(-1)))
+                                                                .add(at(4.0))),
+                                               source("to", num(0.5).add(at(3.0).mul(num(9))))},
+                                .connections = {{"u.y", "r.u"}, {"go.y", "r.reset"},
+                                                {"to.y", "r.to"}},
+                                .open = {}};
+                  const auto r = simulate(m, 5.0, {.relative = 1e-9, .samples = 11});
+                  t.expect(r.has_value(), r ? "" : r.error().message);
+                  if (!r) {
+                      return;
+                  }
+                  const auto y = series(*r, "r.y");
+                  // 0 to 1, reset to .5 at 1, up to 2 at 2.5 and held, reset at 4 to the limit.
+                  const std::array<double, 11> want{0, .5, .5, 1, 1.5, 2, 2, 2, 2, 2, 2};
+                  t.expect(y.has_value(), "series");
+                  if (y) {
+                      auto expected = want.begin();
+                      auto when = r->times.begin();
+                      for (const double v : *y) {
+                          if (std::abs(*when - 1.0) > 1e-9) {
+                              t.expect(std::abs(v - *expected) < 1e-6,
+                                       std::format("y({}) = {}", *when, v));
+                          }
+                          ++when;
+                          ++expected;
+                      }
+                  }
+                  // A PI controller held at 1 on a constant error 1: with tracking T the integral
+                  // settles at high - kp e + ki e T, and leaves the limit as soon as e turns.
+                  const auto pid = anti_windup_pid(
+                      "c", {.kp = 0.5, .ki = 2.0, .low = -1.0, .high = 1.0, .tracking = 0.1});
+                  t.expect(pid.has_value(), "pid");
+                  if (!pid) {
+                      return;
+                  }
+                  const Model held{.components = {*pid, source("e", num(1))},
+                                   .connections = {{"e.y", "c.u"}},
+                                   .open = {}};
+                  const auto q = simulate(held, 5.0, {.relative = 1e-9, .samples = 3});
+                  t.expect(q.has_value(), q ? "" : q.error().message);
+                  if (!q) {
+                      return;
+                  }
+                  const auto i = series(*q, "c.i");
+                  const auto out = series(*q, "c.y");
+                  t.expect(i && out && std::abs(i->back() - (1 - 0.5 + 2 * 0.1)) < 1e-7 &&
+                               std::abs(out->back() - 1.0) < 1e-12,
+                           i ? std::format("{}", i->back()) : "none");
+                  // A rotation as a two-state system in vector form, read through a matrix gain.
+                  const auto turn = linear_block(
+                      "o", {.a = {2, 2, {0, 1, -1, 0}}, .b = {2, 2, {1, 0, 0, 1}},
+                            .c = {2, 2, {1, 0, 0, 1}}, .d = {2, 2, {0, 0, 0, 0}}});
+                  const auto pick = matrix_gain("k", {1, 2, {3, 4}});
+                  t.expect(turn && pick, "vector parts");
+                  if (!turn || !pick) {
+                      return;
+                  }
+                  Model v{.components = {*turn, *pick, source("a", num(1)), source("b", num(0))},
+                          .connections = bus("o.y", "k.u", 2),
+                          .open = {}};
+                  v.connections.emplace_back("a.y", "o.u1");
+                  v.connections.emplace_back("b.y", "o.u2");
+                  const auto w = simulate(v, 2.0, {.relative = 1e-10, .samples = 3});
+                  t.expect(w.has_value(), w ? "" : w.error().message);
+                  if (w) {
+                      const auto k = series(*w, "k.y");
+                      // x1 = sin t, x2 = cos t - 1.
+                      const double want_k = 3 * std::sin(2.0) + 4 * (std::cos(2.0) - 1);
+                      t.expect(k && std::abs(k->back() - want_k) < 1e-7, "matrix gain");
+                  }
+                  // Two outputs, each with feedthrough from one input only: the second may feed
+                  // the first input back.
+                  const auto two = discrete_block(
+                      "d", {.a = {0, 0, {}}, .b = {0, 2, {}}, .c = {2, 0, {}},
+                            .d = {2, 2, {0, 2, 3, 0}}, .dt = 0.5});
+                  t.expect(two.has_value(), "two by two");
+                  if (!two) {
+                      return;
+                  }
+                  // y1 = 2 u2, y2 = 3 u1, with u1 = y1 would be a loop through u2 = 1 only.
+                  const Model chain{.components = {*two, source("one", num(1))},
+                                    .connections = {{"one.y", "d.u2"}, {"d.y1", "d.u1"}},
+                                    .open = {}};
+                  const auto c = simulate(chain, 1.2, {.samples = 2});
+                  t.expect(c.has_value(), c ? "" : c.error().message);
+                  if (c) {
+                      const auto y2 = series(*c, "d.y2");
+                      t.expect(y2 && std::abs(y2->back() - 6.0) < 1e-12, "in turn");
+                  }
+              })
         .test("a simplex astride a minimum",
               [](TestContext& t) {
                   // v(0.5) of an RC circuit charged from the level: the least cost, zero, is at

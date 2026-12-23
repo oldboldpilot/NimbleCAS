@@ -206,7 +206,17 @@ struct Model {
 // is generated for it. tau that is not positive and finite is refused by flatten.
 [[nodiscard]] auto transport_delay(std::string name, double tau, double history = 0.0)
     -> Component;
-// A continuous single-input single-output model. domain_error unless it is proper, without delay.
+// The static map y = K u: inputs u1.. and outputs y1.. (u and y where there is one). It does the
+// work of a multiplexer, a selector or a sum of vector signals. domain_error for an empty matrix,
+// an entry that is not finite or more than 64 rows or columns.
+[[nodiscard]] auto matrix_gain(std::string name, const lti::RealMatrix& k) -> Result<Component>;
+// The connections of a vector signal: from1 to to1, ..., fromN to toN. A vector signal is that
+// many scalar ones; nothing checks here that the pins exist, flatten does.
+[[nodiscard]] auto bus(std::string_view from, std::string_view to, std::size_t width)
+    -> std::vector<std::pair<std::string, std::string>>;
+// A continuous model from a zero state, x' = A x + B u, y = C x + D u, with inputs u1.. and
+// outputs y1.., or u and y where there is one. domain_error unless it is a model without delay
+// and dt = 0, with 1 to 64 inputs and outputs.
 [[nodiscard]] auto linear_block(std::string name, const lti::StateSpace& system)
     -> Result<Component>;
 

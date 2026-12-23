@@ -2,7 +2,7 @@
 
 **Scope:** the block library and the physical-domain elements of `nimblecas.simulation` and the
 modules that add to it (`blocks`, `multiphysics`, `thermofluid`, `multibody`, `fields`,
-`plate_fields`). Read on 2026-12-23 at commit `58a976d`, from the exported declarations and from
+`plate_fields`). Read on 2026-12-23 at commit `58a976d` and brought up to date for later additions of this branch, from the exported declarations and from
 the code that evaluates expressions (`src/tape/tape.cpp`, `src/reader/reader.cppm`).
 
 **Status terms.**
@@ -69,14 +69,14 @@ one half at equality; that is recorded as approx.
 | :-- | :--- |
 | Integrator | `integrator` |
 | Integrator with limits | `limited_integrator`: y' = u between the limits, held at a limit until u turns back |
-| Integrator with reset | by hand: an `Event` that assigns `y` |
+| Integrator with reset | `reset_integrator`, with or without limits |
 | Derivative (ideal) | missing: improper, refused by the transfer-function forms |
 | Derivative (filtered) | written: `pid_transfer` with `kp = 0`, `ki = 0`, `kd`, `tf` gives `kd s / (1 + tf s)`, then `linear_block` |
 | Transfer function | written: `make_transfer`, `to_state_space`, `linear_block` |
 | Zero-pole-gain | written: `from_roots` for the polynomials, `make_transfer`, `linear_block`; `to_zpk` reads them back |
-| State-space | `linear_block` (with `make_state_space`) |
+| State-space | `linear_block` (with `make_state_space`), up to 64 inputs and outputs |
 | PID | written: `Pid` or `design_pid`, then `pid_transfer`, then `linear_block` |
-| PID with anti-windup | missing |
+| PID with anti-windup | `anti_windup_pid` (back calculation, the meeting of a limit located) |
 | Lead-lag | written: `lead_lag`, then `linear_block` |
 | Transport delay | `transport_delay` (exact; not linearized, no generated code). `pade` with `linear_block` where a linear model is needed |
 | Variable transport delay | missing |
@@ -90,9 +90,9 @@ one half at equality; that is recorded as approx.
 | First-order hold | missing |
 | Discrete-time integrator | by hand: a `Sampler` that assigns `y := y + T u` to a discrete variable |
 | Discrete derivative | written: `unit_delay`, `sum_block` (`u` and minus the delayed `u`), `gain` `1/T` |
-| Discrete transfer function | `discrete_block` with `lti::to_state_space` of a `make_transfer` with `dt > 0`: single input, single output, no delay. By hand for FIR (a chain of `unit_delay`) and for IIR (`Sampler`) |
+| Discrete transfer function | `discrete_block` with `lti::to_state_space` of a `make_transfer` with `dt > 0`, no delay |
 | Discrete PID | `discrete_block` with `lti::to_state_space` of a PID transfer function in z, from `make_transfer` with `dt > 0` (`pid_transfer` is continuous only) |
-| Discrete state-space | `discrete_block` (single input, single output, no delay); by hand with `Sampler` for more signals |
+| Discrete state-space | `discrete_block`, up to 64 inputs and outputs, no delay |
 | Rate transition | written: each `sampled_block`, `unit_delay` and `Sampler` has its own period and offset (`blocks.cppm`, header note) |
 
 ### Discontinuities
@@ -162,10 +162,10 @@ one half at equality; that is recorded as approx.
 | Switch (`u1` if `u2 >= t`, else `u3`) | approx: by hand, `u1 (1 + sign(u2 - t)) / 2 + u3 (1 - sign(u2 - t)) / 2`. At equality both get one half |
 | Manual switch | written: the switch expression with a constant control |
 | Multiport switch | missing |
-| Mux | missing: signals are scalar, so there is no vector |
-| Demux | missing |
-| Bus creator, bus selector | missing |
-| Index vector, selector | missing |
+| Mux | `matrix_gain` with `bus`: a vector signal is that many scalar ones |
+| Demux | `matrix_gain` with `bus` |
+| Bus creator, bus selector | written: `bus` makes the connections of numbered signals; named buses are missing |
+| Index vector, selector | a constant selection is a `matrix_gain`; a selection by a signal is missing |
 | Reshape, concatenate | missing |
 | Merge | missing |
 
@@ -487,16 +487,15 @@ one half at equality; that is recorded as approx.
 ## Most useful missing
 
 1. Variable transport delay.
-2. Discrete-time blocks with several inputs or outputs, and first-order hold. `discrete_block` takes one input and one output.
-3. Vector signals: mux, demux, bus, selector. Every signal is one scalar.
+2. First-order hold.
+3. A selector driven by a signal, and vector forms of the nonlinear blocks.
 4. Random and noise sources (random number, white noise). `nimblecas.rng` exists but no source uses it.
 5. Reusable discontinuity parts: rotational Coulomb friction, hit crossing, stop. Each is currently by hand.
 6. The common semiconductors (BJT, MOSFET, Zener).
 7. End stops and stiction for translational and rotational parts, and planetary and belt drives.
 8. Valves (check, relief, directional), a pneumatic cylinder, turbulent pipe friction.
-9. Integrator reset, and PID anti-windup.
-10. Lookup tables: n-D, linear extrapolation, cubic interpolation.
-11. Scope and display, and a stop condition for `simulate`.
-12. Condensation in gas and moist-air networks, and phase change in heat exchangers.
-13. AC machines and power electronics.
-14. 3-D conduction and elasticity, and the wave and flow fields.
+9. Lookup tables: n-D, linear extrapolation, cubic interpolation.
+10. Scope and display, and a stop condition for `simulate`.
+11. Condensation in gas and moist-air networks, and phase change in heat exchangers.
+12. AC machines and power electronics.
+13. 3-D conduction and elasticity, and the wave and flow fields.
