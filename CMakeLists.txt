@@ -3737,6 +3737,54 @@ target_link_libraries(painleve_tests PRIVATE nimblecas_painleve nimblecas_testin
 add_test(NAME painleve_tests COMMAND painleve_tests)
 nimblecas_add_fuzz(painleve nimblecas_widefloat nimblecas_hypergeometric_functions)
 
+# ---- nimblecas.appell_functions : Appell's functions F1 to F4 (DLMF 16.13) ----
+add_library(nimblecas_appell_functions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_appell_functions PUBLIC
+  FILE_SET CXX_MODULES FILES src/appell_functions/appell_functions.cppm)
+target_sources(nimblecas_appell_functions PRIVATE src/appell_functions/appell_functions.cpp)
+target_link_libraries(nimblecas_appell_functions
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions)
+add_executable(appell_functions_tests tests/appell_functions_tests.cpp)
+target_link_libraries(appell_functions_tests PRIVATE nimblecas_appell_functions nimblecas_testing std_module)
+add_test(NAME appell_functions_tests COMMAND appell_functions_tests)
+nimblecas_add_fuzz(appell_functions nimblecas_widefloat nimblecas_hypergeometric_functions)
+
+# ---- nimblecas.meijer_g : Meijer's G-function (DLMF 16.17) ----
+add_library(nimblecas_meijer_g ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_meijer_g PUBLIC
+  FILE_SET CXX_MODULES FILES src/meijer_g/meijer_g.cppm)
+target_sources(nimblecas_meijer_g PRIVATE src/meijer_g/meijer_g.cpp)
+target_link_libraries(nimblecas_meijer_g
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions)
+add_executable(meijer_g_tests tests/meijer_g_tests.cpp)
+target_link_libraries(meijer_g_tests PRIVATE nimblecas_meijer_g nimblecas_testing std_module)
+add_test(NAME meijer_g_tests COMMAND meijer_g_tests)
+nimblecas_add_fuzz(meijer_g nimblecas_widefloat nimblecas_hypergeometric_functions)
+
+# ---- nimblecas.matrix_argument_functions : functions of matrix argument (DLMF 35) ----
+add_library(nimblecas_matrix_argument_functions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_matrix_argument_functions PUBLIC
+  FILE_SET CXX_MODULES FILES src/matrix_argument_functions/matrix_argument_functions.cppm)
+target_sources(nimblecas_matrix_argument_functions PRIVATE src/matrix_argument_functions/matrix_argument_functions.cpp)
+target_link_libraries(nimblecas_matrix_argument_functions
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_bessel_complex_order)
+add_executable(matrix_argument_functions_tests tests/matrix_argument_functions_tests.cpp)
+target_link_libraries(matrix_argument_functions_tests PRIVATE nimblecas_matrix_argument_functions nimblecas_testing std_module)
+add_test(NAME matrix_argument_functions_tests COMMAND matrix_argument_functions_tests)
+nimblecas_add_fuzz(matrix_argument_functions nimblecas_widefloat nimblecas_hypergeometric_functions)
+
+# ---- nimblecas.diffraction_integrals : integrals with coalescing saddles (DLMF 36) ----
+add_library(nimblecas_diffraction_integrals ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_diffraction_integrals PUBLIC
+  FILE_SET CXX_MODULES FILES src/diffraction_integrals/diffraction_integrals.cppm)
+target_sources(nimblecas_diffraction_integrals PRIVATE src/diffraction_integrals/diffraction_integrals.cpp)
+target_link_libraries(nimblecas_diffraction_integrals
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions)
+add_executable(diffraction_integrals_tests tests/diffraction_integrals_tests.cpp)
+target_link_libraries(diffraction_integrals_tests PRIVATE nimblecas_diffraction_integrals nimblecas_testing std_module)
+add_test(NAME diffraction_integrals_tests COMMAND diffraction_integrals_tests)
+nimblecas_add_fuzz(diffraction_integrals nimblecas_widefloat nimblecas_hypergeometric_functions)
+
 # ---- nimblecas.quantum_states : density matrices, channels, entanglement, open systems ----
 add_library(nimblecas_quantum_states ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum_states PUBLIC

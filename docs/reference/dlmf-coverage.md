@@ -23,7 +23,7 @@ reference and on `main`. **Missing** names the backlog row that will add it. "Re
 | 13 Confluent | M, U; Whittaker M, W; complex M; Olver's **M** and U with complex parameters ([hypergeometric_functions](hypergeometric_functions.md)) | — |
 | 14 Legendre | P_l^m, P_ν, Y_l^m; Q_l, Q_l^m; P_ν^μ, Q_ν^μ, Olver's **Q**, both cuts, complex degree and order, conical ([legendre_general](legendre_general.md)) | — |
 | 15 Hypergeometric | ₂F₁; complex ₂F₁; Olver's **F** with complex parameters ([hypergeometric_functions](hypergeometric_functions.md)) | — |
-| 16 Generalized hyp. | pFq; with complex parameters where the series converges ([hypergeometric_functions](hypergeometric_functions.md)) | continuation of ₚ₊₁Fₚ to \|z\| > 0.95 with complex parameters; Appell F₁–F₄, Meijer G (BL-005c) |
+| 16 Generalized hyp. | pFq; with complex parameters where the series converges ([hypergeometric_functions](hypergeometric_functions.md)); Appell F₁–F₄ ([appell_functions](appell_functions.md)); Meijer G ([meijer_g](meijer_g.md)) | continuation of ₚ₊₁Fₚ to \|z\| > 0.95 with complex parameters |
 | 17 q-hypergeometric | (a;q)_n, (a;q)_∞, rφs with its continuation, rψs, q-Appell Φ⁽¹⁾–Φ⁽⁴⁾, e_q, E_q, sin_q, cos_q, Sin_q, Cos_q ([q_functions](q_functions.md)); terminating sums, q-Stirling and q-Euler numbers, exact ([q_polynomials](q_polynomials.md)) | Φ⁽²⁾–Φ⁽⁴⁾ for \|x\|, \|y\| near 1; \|q\| = 1 |
 | 18 Orthogonal polynomials | Jacobi, Gegenbauer, Chebyshev T/U/V/W, Legendre, Laguerre, Hermite H/He (V, W use the current DLMF convention, interchanged in 1.0.28); the q-Hahn and Askey–Wilson classes, exact ([q_polynomials](q_polynomials.md)) | shifted T\*, U\*, P\*; Hahn and Wilson classes; Bessel, Pollaczek, associated; disk, triangle (BL-005d) |
 | 19 Elliptic integrals | K, E, Π, F, E(φ), Π(φ), R_C, R_F, R_D, R_J, AGM; D, D(φ), R_G, R_{−a}, Bulirsch cel, el1, el2, el3; complex K, E, Π, F, E(φ), R_C, R_F, R_D, R_J, R_G ([elliptic_integrals](elliptic_integrals.md)) | — |
@@ -42,8 +42,8 @@ reference and on `main`. **Missing** names the backlog row that will add it. "Re
 | 32 Painlevé | P_I–P_VI as initial-value solutions on the real line, through the poles ([painleve](painleve.md)) | complex z; the connection formulas of 32.11 |
 | 33 Coulomb | F_ℓ, G_ℓ; H_ℓ^±, and f, h, s, c of attractive and repulsive fields ([coulomb_functions](coulomb_functions.md)) | complex ℓ, η, ρ |
 | 34 3j, 6j, 9j | all three, Clebsch–Gordan and Racah W, exact as ±√(rational) ([angular_momentum](angular_momentum.md)) | — |
-| 35 Matrix argument | — | Γ_m, B_m, zonal Z_κ, A_ν, B_ν, ₁F₁, Ψ, ₂F₁, pFq (BL-005c) |
-| 36 Coalescing saddles | — | Ψ_K, Ψ⁽ᴱ⁾, Ψ⁽ᴴ⁾ (BL-005c) |
+| 35 Matrix argument | Γ_m, B_m, zonal Z_κ, A_ν, pFq and with it ₁F₁ and ₂F₁, Laguerre and Jacobi functions; B_ν and Ψ for matrices of order 1 and 2 ([matrix_argument_functions](matrix_argument_functions.md)) | B_ν and Ψ for m > 2 |
+| 36 Coalescing saddles | Ψ_K, Ψ⁽ᴱ⁾, Ψ⁽ᴴ⁾ and the forms with k ([diffraction_integrals](diffraction_integrals.md)) | large variables, where the series do not reach |
 
 Beyond the DLMF, `nimblecas.special` keeps the A&S chapter 26–27 functions the DLMF does not
 tabulate (χ², t and F distributions and quantiles; Debye, Einstein, Sievert and
