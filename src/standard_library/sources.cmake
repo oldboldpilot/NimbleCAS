@@ -58,6 +58,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_finance.cpp
   src/standard_library/bind_fixedincome.cpp
   src/standard_library/bind_floquet.cpp
+  src/standard_library/bind_fractals.cpp
   src/standard_library/bind_frobenius.cpp
   src/standard_library/bind_futures.cpp
   src/standard_library/bind_fxstrat.cpp
@@ -238,6 +239,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_finance
   nimblecas_fixedincome
   nimblecas_floquet
+  nimblecas_fractals
   nimblecas_frobenius
   nimblecas_futures
   nimblecas_fxstrat

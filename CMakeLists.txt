@@ -3624,13 +3624,92 @@ target_sources(nimblecas_bifurcation PUBLIC
 target_sources(nimblecas_bifurcation PRIVATE src/bifurcation/bifurcation.cpp)
 target_link_libraries(nimblecas_bifurcation
   PUBLIC nimblecas_core nimblecas_symbolic nimblecas_floquet std_module
-  PRIVATE nimblecas_diff nimblecas_evalnum nimblecas_odesolve)
+  PRIVATE nimblecas_diff nimblecas_evalnum nimblecas_odesolve nimblecas_centre_manifold)
 add_executable(bifurcation_tests tests/bifurcation_tests.cpp)
 target_link_libraries(bifurcation_tests
   PRIVATE nimblecas_bifurcation nimblecas_floquet nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
 add_test(NAME bifurcation_tests COMMAND bifurcation_tests)
 nimblecas_add_fuzz(bifurcation nimblecas_floquet nimblecas_symbolic)
 
+# ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
+add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_connecting_orbits PUBLIC
+  FILE_SET CXX_MODULES FILES src/connecting_orbits/connecting_orbits.cppm)
+target_sources(nimblecas_connecting_orbits PRIVATE src/connecting_orbits/connecting_orbits.cpp)
+target_link_libraries(nimblecas_connecting_orbits
+  PUBLIC nimblecas_core nimblecas_bifurcation std_module
+  PRIVATE nimblecas_symbolic nimblecas_diff nimblecas_evalnum nimblecas_odesolve)
+add_executable(connecting_orbits_tests tests/connecting_orbits_tests.cpp)
+target_link_libraries(connecting_orbits_tests
+  PRIVATE nimblecas_connecting_orbits nimblecas_bifurcation nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+add_test(NAME connecting_orbits_tests COMMAND connecting_orbits_tests)
+nimblecas_add_fuzz(connecting_orbits nimblecas_bifurcation nimblecas_symbolic)
+
+# ---- nimblecas.discrete_maps : maps and symbolic dynamics ----
+add_library(nimblecas_discrete_maps ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_discrete_maps PUBLIC
+  FILE_SET CXX_MODULES FILES src/discrete_maps/discrete_maps.cppm)
+target_sources(nimblecas_discrete_maps PRIVATE src/discrete_maps/discrete_maps.cpp)
+target_link_libraries(nimblecas_discrete_maps
+  PUBLIC nimblecas_core nimblecas_bigint std_module
+  PRIVATE nimblecas_floquet)
+add_executable(discrete_maps_tests tests/discrete_maps_tests.cpp)
+target_link_libraries(discrete_maps_tests
+  PRIVATE nimblecas_discrete_maps nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME discrete_maps_tests COMMAND discrete_maps_tests)
+nimblecas_add_fuzz(discrete_maps nimblecas_bigint)
+
+# ---- nimblecas.chaos : Lyapunov spectra, dimensions, embedding, 0-1 test ----
+add_library(nimblecas_chaos ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_chaos PUBLIC
+  FILE_SET CXX_MODULES FILES src/chaos/chaos.cppm)
+target_sources(nimblecas_chaos PRIVATE src/chaos/chaos.cpp)
+target_link_libraries(nimblecas_chaos
+  PUBLIC nimblecas_core nimblecas_odesolve nimblecas_discrete_maps std_module)
+add_executable(chaos_tests tests/chaos_tests.cpp)
+target_link_libraries(chaos_tests
+  PRIVATE nimblecas_chaos nimblecas_discrete_maps nimblecas_odesolve nimblecas_core nimblecas_testing std_module)
+add_test(NAME chaos_tests COMMAND chaos_tests)
+nimblecas_add_fuzz(chaos nimblecas_discrete_maps nimblecas_odesolve)
+
+# ---- nimblecas.fractals : IFS dimension, Mandelbrot and Julia membership ----
+add_library(nimblecas_fractals ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_fractals PUBLIC
+  FILE_SET CXX_MODULES FILES src/fractals/fractals.cppm)
+target_sources(nimblecas_fractals PRIVATE src/fractals/fractals.cpp)
+target_link_libraries(nimblecas_fractals
+  PUBLIC nimblecas_core nimblecas_planar_systems std_module)
+add_executable(fractals_tests tests/fractals_tests.cpp)
+target_link_libraries(fractals_tests
+  PRIVATE nimblecas_fractals nimblecas_planar_systems nimblecas_core nimblecas_testing std_module)
+add_test(NAME fractals_tests COMMAND fractals_tests)
+nimblecas_add_fuzz(fractals nimblecas_planar_systems)
+
+# ---- nimblecas.hamiltonian_systems : symplectic integrators and Melnikov function ----
+add_library(nimblecas_hamiltonian_systems ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_hamiltonian_systems PUBLIC
+  FILE_SET CXX_MODULES FILES src/hamiltonian_systems/hamiltonian_systems.cppm)
+target_sources(nimblecas_hamiltonian_systems PRIVATE src/hamiltonian_systems/hamiltonian_systems.cpp)
+target_link_libraries(nimblecas_hamiltonian_systems
+  PUBLIC nimblecas_core nimblecas_odesolve std_module)
+add_executable(hamiltonian_systems_tests tests/hamiltonian_systems_tests.cpp)
+target_link_libraries(hamiltonian_systems_tests
+  PRIVATE nimblecas_hamiltonian_systems nimblecas_odesolve nimblecas_core nimblecas_testing std_module)
+add_test(NAME hamiltonian_systems_tests COMMAND hamiltonian_systems_tests)
+nimblecas_add_fuzz(hamiltonian_systems nimblecas_odesolve)
+
+# ---- nimblecas.conley_morse : Morse decomposition on a box grid ----
+add_library(nimblecas_conley_morse ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_conley_morse PUBLIC
+  FILE_SET CXX_MODULES FILES src/conley_morse/conley_morse.cppm)
+target_sources(nimblecas_conley_morse PRIVATE src/conley_morse/conley_morse.cpp)
+target_link_libraries(nimblecas_conley_morse
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_graph)
+add_executable(conley_morse_tests tests/conley_morse_tests.cpp)
+target_link_libraries(conley_morse_tests
+  PRIVATE nimblecas_conley_morse nimblecas_core nimblecas_testing std_module)
+add_test(NAME conley_morse_tests COMMAND conley_morse_tests)
+nimblecas_add_fuzz(conley_morse )
 # ---- nimblecas.portable_math : log, exp and variates with the same bits on every platform ----
 add_library(nimblecas_portable_math ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_portable_math PUBLIC
