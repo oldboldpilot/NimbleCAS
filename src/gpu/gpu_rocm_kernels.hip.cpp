@@ -1,108 +1,143 @@
 // ROCm / HIP backend for nimblecas.special and nimblecas.sde (compiled by hipcc).
 // @author Olumuyiwa Oluwasanmi
 #include <hip/hip_runtime.h>
-#include <stdint.h>
+
+#include <memory>
+#include <span>
 
 #include "gpu_bridge.h"
 #include "gpu_special_sde_device.cuh"
 
 namespace {
 
+using namespace nimblecas::gpu_bridge;
+using namespace nimblecas::gpu_dev;
+
 constexpr int kBlockSize = 256;
 
-template <int Op>
-__global__ void special_hip_kernel(const double* x, int n, double* out, int* status) {
-    const int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx >= n) return;
-    int st = 0;
-    double res = 0.0;
-    if constexpr (Op == 0) res = nimblecas::gpu_dev::lambert_w0_dev(x[idx], &st);
-    if constexpr (Op == 1) res = nimblecas::gpu_dev::dawson_dev(x[idx], &st);
-    if constexpr (Op == 2) res = nimblecas::gpu_dev::erfi_dev(x[idx], &st);
-    if constexpr (Op == 3) res = nimblecas::gpu_dev::dilog_dev(x[idx], &st);
-    out[idx] = res;
-    status[idx] = st;
-}
+struct FreeDevice {
+    auto operator()(auto owned) const -> void { hipFree(owned); }
+};
 
-__global__ void sde_hip_kernel(int model, int scheme, double x0, double p1, double p2, double p3,
-                               double T, uint64_t steps, uint64_t paths, uint64_t seed,
-                               double* out) {
-    const uint64_t idx =
-        static_cast<uint64_t>(blockIdx.x) * static_cast<uint64_t>(blockDim.x) + threadIdx.x;
-    if (idx >= paths) return;
-    out[idx] = nimblecas::gpu_dev::sde_terminal_dev(model, scheme, x0, p1, p2, p3, T, steps, seed,
-                                                    idx);
-}
-
-template <int Op>
-int run_special_hip(const double* x, int n, double* out, int* out_status) {
-    if (n <= 0) return 0;
-    double* d_x = nullptr;
-    double* d_out = nullptr;
-    int* d_st = nullptr;
-    const size_t bytes_d = static_cast<size_t>(n) * sizeof(double);
-    const size_t bytes_i = static_cast<size_t>(n) * sizeof(int);
-    hipError_t err = hipMalloc(&d_x, bytes_d);
-    if (err != hipSuccess) return static_cast<int>(err);
-    err = hipMalloc(&d_out, bytes_d);
-    if (err != hipSuccess) { hipFree(d_x); return static_cast<int>(err); }
-    err = hipMalloc(&d_st, bytes_i);
-    if (err != hipSuccess) { hipFree(d_x); hipFree(d_out); return static_cast<int>(err); }
-    err = hipMemcpy(d_x, x, bytes_d, hipMemcpyHostToDevice);
-    if (err == hipSuccess) {
-        const int blocks = (n + kBlockSize - 1) / kBlockSize;
-        hipLaunchKernelGGL(special_hip_kernel<Op>, dim3(blocks), dim3(kBlockSize), 0, 0,
-                           d_x, n, d_out, d_st);
-        err = hipGetLastError();
-        if (err == hipSuccess) err = hipDeviceSynchronize();
-        if (err == hipSuccess) err = hipMemcpy(out, d_out, bytes_d, hipMemcpyDeviceToHost);
-        if (err == hipSuccess) err = hipMemcpy(out_status, d_st, bytes_i, hipMemcpyDeviceToHost);
+// Device memory, freed on every path. The elements are not initialized.
+template <typename T>
+class HipBuffer {
+public:
+    explicit HipBuffer(std::size_t count) {
+        auto address = owned_.release();
+        status_ = hipMalloc(&address, count * sizeof(T));
+        if (status_ == hipSuccess) {
+            owned_.reset(address);
+            size_ = count;
+        }
     }
-    hipFree(d_x);
-    hipFree(d_out);
-    hipFree(d_st);
-    return static_cast<int>(err);
+    [[nodiscard]] auto status() const -> hipError_t { return status_; }
+    [[nodiscard]] auto view() const -> std::span<T> { return {owned_.get(), size_}; }
+
+private:
+    std::unique_ptr<T[], FreeDevice> owned_;
+    std::size_t size_ = 0;
+    hipError_t status_ = hipSuccess;
+};
+
+template <typename From, typename To>
+auto copy(From from, To to, hipMemcpyKind kind) -> hipError_t {
+    return hipMemcpy(to.data(), from.data(), from.size_bytes(), kind);
+}
+
+template <typename Function>
+__global__ void special_hip_kernel(Function function, std::span<const double> x,
+                                   std::span<double> values, std::span<int> status) {
+    const std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i < x.size()) {
+        values[i] = function(x[i], status[i]);
+    }
+}
+
+__global__ void sde_hip_kernel(SdeProblem problem, std::span<double> terminals) {
+    const std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i < terminals.size()) {
+        terminals[i] = sde_terminal(problem, i);
+    }
+}
+
+auto finish_kernel() -> hipError_t {
+    const hipError_t launched = hipGetLastError();
+    return launched == hipSuccess ? hipDeviceSynchronize() : launched;
+}
+
+template <typename Function>
+auto evaluate(Function function, HostView<const double> x, HostView<double> values,
+              HostView<int> status) -> int {
+    if (x.empty()) {
+        return 0;
+    }
+    const HipBuffer<double> dev_x{x.size()};
+    const HipBuffer<double> dev_values{x.size()};
+    const HipBuffer<int> dev_status{x.size()};
+    for (const hipError_t error : {dev_x.status(), dev_values.status(), dev_status.status()}) {
+        if (error != hipSuccess) {
+            return static_cast<int>(error);
+        }
+    }
+    hipError_t error = copy(x, dev_x.view(), hipMemcpyHostToDevice);
+    if (error == hipSuccess) {
+        const auto blocks = static_cast<unsigned int>((x.size() + kBlockSize - 1) / kBlockSize);
+        hipLaunchKernelGGL(special_hip_kernel<Function>, dim3(blocks), dim3(kBlockSize), 0, 0,
+                           function, std::span<const double>{dev_x.view()}, dev_values.view(),
+                           dev_status.view());
+        error = finish_kernel();
+    }
+    if (error == hipSuccess) {
+        error = copy(dev_values.view(), values, hipMemcpyDeviceToHost);
+    }
+    if (error == hipSuccess) {
+        error = copy(dev_status.view(), status, hipMemcpyDeviceToHost);
+    }
+    return static_cast<int>(error);
 }
 
 }  // namespace
 
-extern "C" {
+namespace nimblecas::gpu_bridge {
 
-int nimblecas_gpu_device_count(void) {
+auto device_count() -> int {
     int count = 0;
-    if (hipGetDeviceCount(&count) != hipSuccess) return 0;
-    return count;
+    return hipGetDeviceCount(&count) == hipSuccess ? count : 0;
 }
 
-int nimblecas_gpu_lambert_w0_batch(const double* x, int n, double* out, int* out_status) {
-    return run_special_hip<0>(x, n, out, out_status);
+auto lambert_w0_batch(HostView<const double> x, HostView<double> values, HostView<int> status)
+    -> int {
+    return evaluate(LambertW0{}, x, values, status);
 }
-int nimblecas_gpu_dawson_batch(const double* x, int n, double* out, int* out_status) {
-    return run_special_hip<1>(x, n, out, out_status);
+auto dawson_batch(HostView<const double> x, HostView<double> values, HostView<int> status)
+    -> int {
+    return evaluate(Dawson{}, x, values, status);
 }
-int nimblecas_gpu_erfi_batch(const double* x, int n, double* out, int* out_status) {
-    return run_special_hip<2>(x, n, out, out_status);
+auto erfi_batch(HostView<const double> x, HostView<double> values, HostView<int> status) -> int {
+    return evaluate(Erfi{}, x, values, status);
 }
-int nimblecas_gpu_dilog_batch(const double* x, int n, double* out, int* out_status) {
-    return run_special_hip<3>(x, n, out, out_status);
-}
-
-int nimblecas_gpu_sde_terminal_batch(int model, int scheme, double x0, double p1, double p2,
-                                     double p3, double T, uint64_t steps, uint64_t paths,
-                                     uint64_t seed, double* out_terminals) {
-    if (paths == 0) return 0;
-    double* d_out = nullptr;
-    const size_t bytes = static_cast<size_t>(paths) * sizeof(double);
-    hipError_t err = hipMalloc(&d_out, bytes);
-    if (err != hipSuccess) return static_cast<int>(err);
-    const unsigned int blocks = static_cast<unsigned int>((paths + kBlockSize - 1) / kBlockSize);
-    hipLaunchKernelGGL(sde_hip_kernel, dim3(blocks), dim3(kBlockSize), 0, 0,
-                       model, scheme, x0, p1, p2, p3, T, steps, paths, seed, d_out);
-    err = hipGetLastError();
-    if (err == hipSuccess) err = hipDeviceSynchronize();
-    if (err == hipSuccess) err = hipMemcpy(out_terminals, d_out, bytes, hipMemcpyDeviceToHost);
-    hipFree(d_out);
-    return static_cast<int>(err);
+auto dilog_batch(HostView<const double> x, HostView<double> values, HostView<int> status) -> int {
+    return evaluate(Dilog{}, x, values, status);
 }
 
-}  // extern "C"
+auto sde_terminal_batch(const SdeProblem& problem, HostView<double> terminals) -> int {
+    if (terminals.empty()) {
+        return 0;
+    }
+    const HipBuffer<double> dev_terminals{terminals.size()};
+    if (dev_terminals.status() != hipSuccess) {
+        return static_cast<int>(dev_terminals.status());
+    }
+    const auto blocks =
+        static_cast<unsigned int>((terminals.size() + kBlockSize - 1) / kBlockSize);
+    hipLaunchKernelGGL(sde_hip_kernel, dim3(blocks), dim3(kBlockSize), 0, 0, problem,
+                       dev_terminals.view());
+    hipError_t error = finish_kernel();
+    if (error == hipSuccess) {
+        error = copy(dev_terminals.view(), terminals, hipMemcpyDeviceToHost);
+    }
+    return static_cast<int>(error);
+}
+
+}  // namespace nimblecas::gpu_bridge

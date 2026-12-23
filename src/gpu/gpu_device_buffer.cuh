@@ -7,8 +7,7 @@
 #ifndef NIMBLECAS_GPU_DEVICE_BUFFER_CUH
 #define NIMBLECAS_GPU_DEVICE_BUFFER_CUH
 
-#include <cuda_runtime.h>
-
+// nvcc includes the CUDA runtime header itself at the top of every .cu file.
 #include <cuda/std/algorithm>
 #include <cuda/std/array>
 #include <cuda/std/limits>
@@ -126,8 +125,8 @@ public:
         transfer(host, buffer.view(), cudaMemcpyHostToDevice);
         return buffer;
     }
-    // Uploads convert(s) for every s, through a block on the stack: this code must not allocate
-    // host memory that can throw.
+    // Uploads convert(s) for every s. The converted elements pass through a block on the stack,
+    // because this code must not make a host allocation that can throw.
     template <typename T, typename S, typename Convert>
     [[nodiscard]] auto upload_converted(HostView<const S> source, Convert convert) -> Buffer<T> {
         auto buffer = allocate<T>(source.size());
@@ -144,6 +143,17 @@ public:
     template <typename T>
     auto download(const Buffer<T>& from, HostView<T> to) -> void {
         transfer(from.view(), to, cudaMemcpyDeviceToHost);
+    }
+    template <typename T, typename D, typename Convert>
+    auto download_converted(const Buffer<T>& from, HostView<D> to, Convert convert) -> void {
+        cuda::std::array<T, 256> chunk;
+        for (std::size_t at = 0; ok() && at < to.size(); at += chunk.size()) {
+            const auto part = HostView<T>{chunk}.first(cuda::std::min(chunk.size(), to.size() - at));
+            transfer(from.view().subspan(at, part.size()), part, cudaMemcpyDeviceToHost);
+            if (ok()) {
+                cuda::std::transform(part.begin(), part.end(), to.subspan(at).begin(), convert);
+            }
+        }
     }
     // The first element, or T{} after an error.
     template <typename T>
@@ -230,8 +240,9 @@ __device__ inline auto tree_sum(T (&cells)[kThreads], T mine) -> T {
     cells[tid] = mine;
     __syncthreads();
     for (int half = kThreads / 2; half > 0; half /= 2) {
+        const int partner = tid + half;
         if (tid < half) {
-            cells[tid] += cells[tid + half];
+            cells[tid] += cells[partner];
         }
         __syncthreads();
     }
@@ -251,18 +262,21 @@ __device__ inline auto block_dot(DeviceView<const double> a, DeviceView<const do
     return tree_sum(cells, mine);
 }
 
-// The sum of the partial sums that the blocks of another kernel left. Launch it with one block.
+// sums[b] = the sum of group b of `partials`, which holds equal groups, one for each sum. Launch
+// it with one block for each group.
 template <typename T>
-__global__ void sum_kernel(DeviceView<const T> partials, DeviceView<T> sum) {
+__global__ void sum_kernel(DeviceView<const T> partials, DeviceView<T> sums) {
     __shared__ T cells[kThreads];
+    const std::size_t group_size = partials.size() / sums.size();
+    const auto group = partials.subspan(blockIdx.x * group_size, group_size);
     T mine{};
-    const int count = static_cast<int>(partials.size());
+    const int count = static_cast<int>(group_size);
     for (int i = static_cast<int>(threadIdx.x); i < count; i += kThreads) {
-        mine += partials[i];
+        mine += group[i];
     }
     const T total = tree_sum(cells, mine);
     if (threadIdx.x == 0) {
-        sum.front() = total;
+        sums[blockIdx.x] = total;
     }
 }
 

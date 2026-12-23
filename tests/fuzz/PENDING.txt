@@ -42,7 +42,6 @@ forms
 frobenius
 futures
 fxstrat
-gpu
 hmm
 hyptest
 integrate
