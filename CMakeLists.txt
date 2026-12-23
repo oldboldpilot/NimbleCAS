@@ -3399,6 +3399,107 @@ add_test(NAME stochastic_calculus_tests COMMAND stochastic_calculus_tests)
 nimblecas_add_fuzz(stochastic_calculus nimblecas_symbolic nimblecas_ratpoly nimblecas_diff nimblecas_evalnum
                    nimblecas_fuzz_exact)
 
+# Comparison of expressions by their values, for tests.
+add_library(nimblecas_expr_points STATIC)
+target_sources(nimblecas_expr_points PUBLIC
+  FILE_SET CXX_MODULES FILES tests/expr_points.cppm)
+target_link_libraries(nimblecas_expr_points
+  PUBLIC nimblecas_core nimblecas_symbolic std_module
+  PUBLIC nimblecas_reader nimblecas_evalnum nimblecas_testing)
+
+# ---- nimblecas.expr_operators : arithmetic operators and questions for expressions ----
+add_library(nimblecas_expr_operators ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_expr_operators PUBLIC
+  FILE_SET CXX_MODULES FILES src/expr_operators/expr_operators.cppm)
+target_sources(nimblecas_expr_operators PRIVATE src/expr_operators/expr_operators.cpp)
+target_link_libraries(nimblecas_expr_operators
+  PUBLIC nimblecas_core nimblecas_ratpoly nimblecas_bigrational nimblecas_symbolic std_module
+  PRIVATE nimblecas_bigratpoly nimblecas_simplify nimblecas_expand nimblecas_diff nimblecas_tensor_algebra)
+add_executable(expr_operators_tests tests/expr_operators_tests.cpp)
+target_link_libraries(expr_operators_tests
+  PRIVATE nimblecas_expr_operators nimblecas_expr_points nimblecas_bigint nimblecas_bigrational nimblecas_ratpoly nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+add_test(NAME expr_operators_tests COMMAND expr_operators_tests)
+nimblecas_add_fuzz(expr_operators nimblecas_expr_points nimblecas_fuzz_exact nimblecas_symbolic
+                   nimblecas_bigint nimblecas_evalnum nimblecas_bigrational nimblecas_ratpoly)
+
+# ---- nimblecas.moment_equations : moments of stochastic differential equations ----
+add_library(nimblecas_moment_equations ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_moment_equations PUBLIC
+  FILE_SET CXX_MODULES FILES src/moment_equations/moment_equations.cppm)
+target_sources(nimblecas_moment_equations PRIVATE src/moment_equations/moment_equations.cpp)
+target_link_libraries(nimblecas_moment_equations
+  PUBLIC nimblecas_core nimblecas_symbolic nimblecas_stochastic_calculus std_module
+  PRIVATE nimblecas_bigrational nimblecas_mvpoly nimblecas_simplify nimblecas_expand nimblecas_combinatorics
+          nimblecas_expr_operators)
+add_executable(moment_equations_tests tests/moment_equations_tests.cpp)
+target_link_libraries(moment_equations_tests
+  PRIVATE nimblecas_moment_equations nimblecas_expr_operators nimblecas_expr_points nimblecas_stochastic_calculus
+          nimblecas_ratpoly nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+add_test(NAME moment_equations_tests COMMAND moment_equations_tests)
+nimblecas_add_fuzz(moment_equations nimblecas_stochastic_calculus nimblecas_simplify nimblecas_expr_operators nimblecas_expr_points
+                   nimblecas_diff nimblecas_symbolic nimblecas_ratpoly nimblecas_fuzz_exact)
+
+# ---- nimblecas.sde_reduction : equations that a change of variable makes linear ----
+add_library(nimblecas_sde_reduction ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_sde_reduction PUBLIC
+  FILE_SET CXX_MODULES FILES src/sde_reduction/sde_reduction.cppm)
+target_sources(nimblecas_sde_reduction PRIVATE src/sde_reduction/sde_reduction.cpp)
+target_link_libraries(nimblecas_sde_reduction
+  PUBLIC nimblecas_core nimblecas_symbolic nimblecas_stochastic_calculus std_module
+  PRIVATE nimblecas_ratpoly nimblecas_simplify nimblecas_diff nimblecas_symint
+          nimblecas_tensor_algebra nimblecas_expr_operators)
+add_executable(sde_reduction_tests tests/sde_reduction_tests.cpp)
+target_link_libraries(sde_reduction_tests
+  PRIVATE nimblecas_sde_reduction nimblecas_expr_operators nimblecas_expr_points nimblecas_stochastic_calculus
+          nimblecas_ratpoly nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+add_test(NAME sde_reduction_tests COMMAND sde_reduction_tests)
+nimblecas_add_fuzz(sde_reduction nimblecas_stochastic_calculus nimblecas_expr_operators nimblecas_expr_points
+                   nimblecas_diff nimblecas_symbolic nimblecas_ratpoly nimblecas_fuzz_exact)
+
+# ---- nimblecas.jump_calculus : Levy processes and equations with jumps ----
+add_library(nimblecas_jump_calculus ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_jump_calculus PUBLIC
+  FILE_SET CXX_MODULES FILES src/jump_calculus/jump_calculus.cppm)
+target_sources(nimblecas_jump_calculus PRIVATE src/jump_calculus/jump_calculus.cpp src/jump_calculus/stable_draws.cpp)
+target_link_libraries(nimblecas_jump_calculus
+  PUBLIC nimblecas_core nimblecas_rng nimblecas_symbolic std_module
+  PRIVATE nimblecas_simplify nimblecas_diff nimblecas_evalnum nimblecas_expr_operators)
+add_executable(jump_calculus_tests tests/jump_calculus_tests.cpp)
+target_link_libraries(jump_calculus_tests
+  PRIVATE nimblecas_jump_calculus nimblecas_expr_operators nimblecas_expr_points nimblecas_reader nimblecas_evalnum nimblecas_rng
+          nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+add_test(NAME jump_calculus_tests COMMAND jump_calculus_tests)
+nimblecas_add_fuzz(jump_calculus nimblecas_expr_operators nimblecas_expr_points nimblecas_rng nimblecas_diff nimblecas_symbolic
+                   nimblecas_evalnum nimblecas_fuzz_exact)
+
+# ---- nimblecas.malliavin : Wiener chaos and the Malliavin calculus, exact ----
+add_library(nimblecas_malliavin ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_malliavin PUBLIC
+  FILE_SET CXX_MODULES FILES src/malliavin/malliavin.cppm)
+target_sources(nimblecas_malliavin PRIVATE src/malliavin/malliavin.cpp)
+target_link_libraries(nimblecas_malliavin PUBLIC nimblecas_core nimblecas_bigrational std_module)
+add_executable(malliavin_tests tests/malliavin_tests.cpp)
+target_link_libraries(malliavin_tests
+  PRIVATE nimblecas_malliavin nimblecas_bigrational nimblecas_core nimblecas_testing std_module)
+add_test(NAME malliavin_tests COMMAND malliavin_tests)
+nimblecas_add_fuzz(malliavin nimblecas_bigrational)
+
+# ---- nimblecas.rough_paths : signatures, log-signatures and rough differential equations ----
+add_library(nimblecas_rough_paths ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_rough_paths PUBLIC
+  FILE_SET CXX_MODULES FILES src/rough_paths/rough_paths.cppm)
+target_sources(nimblecas_rough_paths PRIVATE src/rough_paths/rough_paths.cpp)
+target_link_libraries(nimblecas_rough_paths
+  PUBLIC nimblecas_core nimblecas_bigmatrix nimblecas_bigrational nimblecas_symbolic std_module
+  PRIVATE nimblecas_combinatorial_generation nimblecas_diff nimblecas_evalnum nimblecas_expr_operators
+          nimblecas_odesolve)
+add_executable(rough_paths_tests tests/rough_paths_tests.cpp)
+target_link_libraries(rough_paths_tests
+  PRIVATE nimblecas_rough_paths nimblecas_bigmatrix nimblecas_bigrational nimblecas_expr_points nimblecas_reader
+          nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+add_test(NAME rough_paths_tests COMMAND rough_paths_tests)
+nimblecas_add_fuzz(rough_paths nimblecas_bigmatrix nimblecas_bigrational nimblecas_symbolic)
+
 # ---- nimblecas.angular_momentum : 3j, 6j and 9j symbols, rotation matrices ----
 add_library(nimblecas_angular_momentum ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_angular_momentum PUBLIC
