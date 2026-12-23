@@ -246,6 +246,16 @@ target_link_libraries(nimblecas_recurrence
   PUBLIC nimblecas_symbolic nimblecas_matrix nimblecas_roots nimblecas_ratpoly
          nimblecas_core std_module)
 
+# ---- nimblecas.rsolve : closed forms, powering, Gosper and the master theorem (ง7.9) ----
+add_library(nimblecas_rsolve ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_rsolve PUBLIC
+  FILE_SET CXX_MODULES FILES src/rsolve/rsolve.cppm)
+target_sources(nimblecas_rsolve PRIVATE src/rsolve/rsolve.cpp)
+target_link_libraries(nimblecas_rsolve
+  PUBLIC nimblecas_bigmatrix nimblecas_bigratpoly nimblecas_bigrational nimblecas_symbolic
+         nimblecas_core std_module
+  PRIVATE nimblecas_bigfactor nimblecas_bigint)
+
 # ---- nimblecas.numeric : numeric root-finders (Newton/bisection/secant) (ยง7.14) ----
 add_library(nimblecas_numeric ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_numeric PUBLIC
@@ -1781,6 +1791,13 @@ target_link_libraries(recurrence_tests
           nimblecas_roots nimblecas_ratpoly nimblecas_polynomial
           nimblecas_core nimblecas_testing std_module)
 add_test(NAME recurrence_tests COMMAND recurrence_tests)
+
+add_executable(rsolve_tests tests/rsolve_tests.cpp)
+target_link_libraries(rsolve_tests
+  PRIVATE nimblecas_rsolve nimblecas_evalnum nimblecas_bigmatrix nimblecas_bigratpoly
+          nimblecas_bigrational nimblecas_bigint nimblecas_symbolic nimblecas_core
+          nimblecas_testing std_module)
+add_test(NAME rsolve_tests COMMAND rsolve_tests)
 
 add_executable(numeric_tests tests/numeric_tests.cpp)
 target_link_libraries(numeric_tests
