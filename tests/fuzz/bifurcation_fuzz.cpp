@@ -123,6 +123,10 @@ auto hopf_against_guckenheimer(const std::vector<std::int64_t>& c, std::int64_t 
     }
     // The formula holds for either sense of rotation; the frequency in l1 is positive.
     const double expected = 2 * a / std::abs(static_cast<double>(w));
+    // Where l1 vanishes the point is named by the second coefficient instead.
+    if (expected == 0.0 && found->type == Type::bautin) {
+        return fuzz::pass();
+    }
     if (found->type != Type::hopf || !close(found->a, expected, 1e-8)) {
         return std::format("l1 {} against {}", found->a, expected);
     }
@@ -317,6 +321,67 @@ auto critical_system(const std::vector<std::int64_t>& c, std::int64_t kind) -> S
     return {{add(std::move(first)), add(std::move(second))}, {"x", "y"}, {"p"}};
 }
 
+// A unit cycle carrying a half-twisted band: in the frame turning at half speed (u, v) obey
+// a' = p a - k a (a^2 + b^2), b' = -b - k b (a^2 + b^2). The cycle doubles at p = 0 into
+// u = e cos(t / 2), v = e sin(t / 2) at p = k e^2, and the section map is s -> -s + 2 pi k s^3.
+auto twisted(std::int64_t k) -> SymbolicSystem {
+    const Expr x = s("x");
+    const Expr y = s("y");
+    const Expr u = s("u");
+    const Expr v = s("v");
+    const Expr half = Expr::rational(1, 2).value();
+    const Expr unit = add({n(1), neg(pw(x, 2)), neg(pw(y, 2))});
+    const Expr rho = add({pw(u, 2), pw(v, 2)});
+    const Expr sum = mul({half, add({s("p"), n(1)})});
+    const Expr mean = mul({half, add({s("p"), n(-1)})});
+    return {{add({mul({x, unit}), neg(y)}), add({mul({y, unit}), x}),
+             add({mul({add({mean, mul({sum, x})}), u}), mul({add({mul({sum, y}), neg(half)}), v}),
+                  mul({n(-k), u, rho})}),
+             add({mul({add({mul({sum, y}), half}), u}), mul({add({mean, neg(mul({sum, x}))}), v}),
+                  mul({n(-k), v, rho})})},
+            {"x", "y", "u", "v"},
+            {"p"}};
+}
+
+// r' = r (p - p0 + q r^2 + c r^4) has l1 = 2 q and l2 = 4 c with |q| = 1.
+auto generalized_hopf(std::int64_t c, std::int64_t p0, std::int64_t w) -> Verdict {
+    if (c == 0 || w == 0) {
+        return fuzz::skip();
+    }
+    const Expr x = s("x");
+    const Expr y = s("y");
+    const Expr r2 = add({pw(x, 2), pw(y, 2)});
+    const Expr growth = add({minus(s("p"), p0), mul({n(c), pw(r2, 2)})});
+    const SymbolicSystem f{{add({mul({x, growth}), mul({n(-w), y})}), add({mul({y, growth}), mul({n(w), x})})},
+                           {"x", "y"},
+                           {"p"}};
+    const auto found = analyze_bifurcation(f, Vec{0, 0}, Vec{static_cast<double>(p0)}, 0);
+    if (!found) {
+        return std::string{to_string_view(found.error())};
+    }
+    const double expected = 4.0 * static_cast<double>(c) / std::abs(static_cast<double>(w));
+    if (found->type != Type::bautin || !close(found->a, expected, 1e-8)) {
+        return std::format("{} {} against {}", to_string(found->type), found->a, expected);
+    }
+    return fuzz::pass();
+}
+
+// The doubling of the twisted band, for either criticality and any amplitude.
+auto exact_doubling(std::int64_t k, double amplitude) -> Verdict {
+    if (k == 0) {
+        return fuzz::skip();
+    }
+    const double turn = 2 * std::numbers::pi;
+    const auto twice = switch_to_doubled_orbit(twisted(k), Vec{1, 0, 0, 0}, turn, Vec{0}, 0, amplitude);
+    if (!twice) {
+        return std::string{to_string_view(twice.error())};
+    }
+    const double expected = static_cast<double>(k) * amplitude * amplitude;
+    return std::abs(twice->parameter - expected) < 1e-6 && close(twice->period, 2 * turn, 1e-6)
+               ? fuzz::pass()
+               : Verdict{std::format("p = {} period {}", twice->parameter, twice->period)};
+}
+
 template <class T>
 auto count(const Result<T>& r) -> Result<std::size_t> {
     if (!r) {
@@ -336,7 +401,7 @@ auto main() -> int {
     return fuzz::Suite("fuzz: nimblecas.bifurcation", 30)
         .function("to_string",
                   [](std::int64_t t) { return std::string{to_string(static_cast<BifurcationType>(t))}; },
-                  fuzz::integers(0, 8))
+                  fuzz::integers(0, 13))
         .function("analyze_bifurcation",
                   [](const std::vector<std::int64_t>& v, std::int64_t kind, const Vec& x, double p, std::int64_t which) {
                       return count(analyze_bifurcation(critical_system(v, kind), x, Vec{p}, static_cast<std::size_t>(which)));
@@ -371,6 +436,22 @@ auto main() -> int {
                                                             {.min_step = 0.04, .max_points = 2}));
                   },
                   c, fuzz::reals(0.05, 0.4), fuzz::mixed(fuzz::reals(6.0, 6.6), fuzz::any_real(), 0.1))
+        .function("orbit_normal_form",
+                  [](std::int64_t k, double p, std::int64_t type) {
+                      return count(orbit_normal_form(twisted(k), Vec{1, 0, 0, 0}, 2 * std::numbers::pi, Vec{p}, 0,
+                                                     static_cast<BifurcationType>(type)));
+                  },
+                  kinds, fuzz::mixed(fuzz::one_of(std::vector<double>{0.0}), fuzz::any_real(), 0.2),
+                  // Most types are refused before the costly expansion; 5 is the flip that is there.
+                  fuzz::one_of(std::vector<std::int64_t>{5, 0, 1, 2, 3, 6}))
+        .function("switch_to_doubled_orbit",
+                  [](std::int64_t k, double amplitude) {
+                      return count(switch_to_doubled_orbit(twisted(k), Vec{1, 0, 0, 0}, 2 * std::numbers::pi,
+                                                           Vec{0}, 0, amplitude));
+                  },
+                  kinds, fuzz::mixed(fuzz::reals(-0.2, 0.2), fuzz::any_real(), 0.1))
+        .law("second Lyapunov coefficient", generalized_hopf, small, small, small)
+        .law("the exact period doubling", exact_doubling, fuzz::integers(-2, 2), fuzz::reals(0.02, 0.15))
         .law("fold, transcritical and pitchfork after a change of coordinates", steady_forms, fuzz::integers(0, 2),
              small, small, fuzz::integers(-2, 2), fuzz::integers(-2, 2))
         .law("Hopf: frequency and criticality", hopf_forms, small, small, small, fuzz::integers(-2, 2))

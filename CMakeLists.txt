@@ -3301,7 +3301,7 @@ target_sources(nimblecas_bifurcation PUBLIC
 target_sources(nimblecas_bifurcation PRIVATE src/bifurcation/bifurcation.cpp)
 target_link_libraries(nimblecas_bifurcation
   PUBLIC nimblecas_core nimblecas_symbolic nimblecas_floquet std_module
-  PRIVATE nimblecas_diff nimblecas_evalnum nimblecas_odesolve)
+  PRIVATE nimblecas_diff nimblecas_evalnum nimblecas_odesolve nimblecas_centre_manifold)
 add_executable(bifurcation_tests tests/bifurcation_tests.cpp)
 target_link_libraries(bifurcation_tests
   PRIVATE nimblecas_bifurcation nimblecas_floquet nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
