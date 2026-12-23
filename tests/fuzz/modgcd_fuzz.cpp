@@ -182,14 +182,14 @@ auto round_trips(const Coefficients& a, const Coefficients& b, std::uint64_t p,
 auto canonical(const Coefficients& a, std::size_t at, std::uint8_t value, std::size_t cut)
     -> fuzz::Verdict {
     const auto x = polynomial(a);
-    const auto same = [](Bytes left, Bytes right) {
-        for (Bytes* bytes : {&left, &right}) {
-            if (bytes->size() >= 8) {
-                std::ranges::fill(*bytes | std::views::drop(6) | std::views::take(2),
-                                  std::byte{});
-            }
+    const auto unreserved = [](Bytes bytes) {
+        if (bytes.size() >= 8) {
+            std::ranges::fill(bytes | std::views::drop(6) | std::views::take(2), std::byte{});
         }
-        return left == right;
+        return bytes;
+    };
+    const auto same = [&](const Bytes& left, const Bytes& right) {
+        return unreserved(left) == unreserved(right);
     };
     const auto one = encode_polynomial(x);
     const auto request = encode_image_request(
