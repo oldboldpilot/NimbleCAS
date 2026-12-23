@@ -272,11 +272,13 @@ using Coefficients = std::vector<Expr>;
 
 [[nodiscard]] auto poly_add(const Coefficients& a, const Coefficients& b) -> Result<Coefficients> {
     std::vector<std::vector<Expr>> groups(std::max(a.size(), b.size()));
-    for (const Coefficients* side : {&a, &b}) {
-        for (auto&& [group, c] : std::views::zip(groups, *side)) {
+    const auto gather = [&](const Coefficients& side) {
+        for (auto&& [group, c] : std::views::zip(groups, side)) {
             group.push_back(c);
         }
-    }
+    };
+    gather(a);
+    gather(b);
     return collected(std::move(groups));
 }
 
