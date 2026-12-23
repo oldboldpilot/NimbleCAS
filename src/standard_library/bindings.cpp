@@ -7,6 +7,7 @@ import std;
 import nimblecas.library;
 
 namespace nimblecas {
+auto bind_adaptive(Library& library) -> void;
 auto bind_analysis(Library& library) -> void;
 auto bind_analytics(Library& library) -> void;
 auto bind_bandsolve(Library& library) -> void;
@@ -127,6 +128,7 @@ auto bind_wavelets(Library& library) -> void;
 auto bind_yieldcurve(Library& library) -> void;
 auto bind_ztransform(Library& library) -> void;
 auto bind_all(Library& library) -> void {
+    bind_adaptive(library);
     bind_analysis(library);
     bind_analytics(library);
     bind_bandsolve(library);
