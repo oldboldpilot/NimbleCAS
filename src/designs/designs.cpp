@@ -371,7 +371,8 @@ auto difference_count(std::uint64_t v, std::span<const std::uint64_t> set) -> Re
     for (const std::uint64_t a : set) {
         for (const std::uint64_t b : set) {
             if (a != b) {
-                ++count.at(a > b ? a - b : a + (v - b));
+                const std::uint64_t difference = a > b ? a - b : a + (v - b);
+                ++count[difference];
             }
         }
     }
