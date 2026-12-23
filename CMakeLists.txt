@@ -2796,6 +2796,20 @@ add_test(NAME planar_systems_tests COMMAND planar_systems_tests)
 nimblecas_add_fuzz(planar_systems nimblecas_bigrational nimblecas_bigint nimblecas_bigratpoly
                    nimblecas_mvpoly nimblecas_roots nimblecas_odesolve nimblecas_floquet)
 
+# ---- nimblecas.bifurcation : continuation and normal forms ----
+add_library(nimblecas_bifurcation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_bifurcation PUBLIC
+  FILE_SET CXX_MODULES FILES src/bifurcation/bifurcation.cppm)
+target_sources(nimblecas_bifurcation PRIVATE src/bifurcation/bifurcation.cpp)
+target_link_libraries(nimblecas_bifurcation
+  PUBLIC nimblecas_core nimblecas_symbolic nimblecas_floquet std_module
+  PRIVATE nimblecas_diff nimblecas_evalnum nimblecas_odesolve)
+add_executable(bifurcation_tests tests/bifurcation_tests.cpp)
+target_link_libraries(bifurcation_tests
+  PRIVATE nimblecas_bifurcation nimblecas_floquet nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+add_test(NAME bifurcation_tests COMMAND bifurcation_tests)
+nimblecas_add_fuzz(bifurcation nimblecas_floquet nimblecas_symbolic)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
