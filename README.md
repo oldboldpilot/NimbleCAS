@@ -4,7 +4,7 @@ A computer algebra system in **C++23**. It does exact symbolic and rational arit
 numerical methods that are labelled as numerical. It runs on a parallel runtime (oneTBB or PPL),
 uses runtime-dispatched SIMD, and has an optional CUDA path.
 
-**Start here: [docs/Index.md](docs/Index.md)** — the documentation hub. It lists every module with
+**Start here: [docs/Index.md](docs/Index.md)**, the documentation hub. It lists every module with
 its reference page and a one-line summary. [docs/guides/](docs/guides/) has a page for each task
 area: which module solves which problem. See [docs/PRD.md](docs/PRD.md) for the product scope and
 [docs/ROADMAP.md](docs/ROADMAP.md) for the implementation plan.
@@ -170,7 +170,7 @@ complete list.
 
 Expressions are **immutable trees** shared through a copy-on-write pointer
 (`CowPtr<T>`, backed by `shared_ptr`), so copies are O(1) refcount bumps and are safe
-to read concurrently — the foundation for later parallel evaluation. Nodes are a
+to read concurrently, the foundation for later parallel evaluation. Nodes are a
 type-safe `std::variant` (no inheritance) to stay small and cache-friendly.
 
 The engine is one C++23 **module per concern**, with explicit dependency edges. The
@@ -205,14 +205,14 @@ matrix  combinatorics  orthopoly   (ratpoly consumers)
 testing  (stands alone)
 ```
 
-Errors use **railway-oriented programming** — fallible operations return
+Errors use **railway-oriented programming**: fallible operations return
 `Result<T> = std::expected<T, MathError>` rather than throwing (e.g. a zero
 denominator, `0^0`, or integer overflow surfaces as a `MathError`). The Python layer
 translates a `MathError` into an exception at the boundary.
 
 `import std` is provided by compiling the standard library's std module source as an
-ordinary module-library target (`cmake/StdModule.cmake`) — libc++'s `std.cppm` on
-Linux, the MSVC toolset's `std.ixx` on Windows — which keeps module dependencies
+ordinary module-library target (`cmake/StdModule.cmake`): libc++'s `std.cppm` on
+Linux, the MSVC toolset's `std.ixx` on Windows. This keeps module dependencies
 explicit and reproducible without CMake's version-locked experimental `import std`.
 
 ## Building
@@ -220,11 +220,11 @@ explicit and reproducible without CMake's version-locked experimental `import st
 NimbleCAS is cross-platform C++23 and builds under clang with two standard libraries:
 
 ```bash
-# Linux/macOS — clang++-23 + libc++ + CMake >= 3.30 + Ninja
+# Linux/macOS: clang++-23 + libc++ + CMake >= 3.30 + Ninja
 scripts/build.sh                         # configure, build, run tests
 NIMBLECAS_SANITIZE=ON scripts/build.sh   # ASan + UBSan + LSan build
 
-# Windows — newest installed clang + MSVC STL (run in Git Bash)
+# Windows: newest installed clang + MSVC STL (run in Git Bash)
 scripts/build_win.sh
 ```
 
