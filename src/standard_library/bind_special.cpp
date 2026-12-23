@@ -31,6 +31,10 @@ struct Conversion<nimblecas::JacobiRatio> {
     static inline auto from(const Value& v) -> std::optional<nimblecas::JacobiRatio> { return enumerator_from(v, table); }
     static inline auto to(nimblecas::JacobiRatio x) -> Value { return enumerator_to(x, table); }
 };
+template <>
+struct Conversion<nimblecas::TailPair> {
+    static inline auto to(const nimblecas::TailPair& x) -> Value { return Value{Record{Field{"lower", Conversion<std::remove_cvref_t<decltype(x.lower)>>::to(x.lower)}, Field{"upper", Conversion<std::remove_cvref_t<decltype(x.upper)>>::to(x.upper)}}}; }
+};
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_special_0(nimblecas::Library& library) -> void {
@@ -50,9 +54,13 @@ static auto bind_special_0(nimblecas::Library& library) -> void {
     library.add("special", "digamma", [](const double& a0) { return digamma(a0); });
     library.add("special", "polygamma", [](const int& a0, const double& a1) { return polygamma(a0, a1); });
     library.add("special", "beta", [](const double& a0, const double& a1) { return beta(a0, a1); });
+    library.add("special", "log_beta_function", [](const double& a0, const double& a1) { return log_beta_function(a0, a1); });
     library.add("special", "gammainc_p", [](const double& a0, const double& a1) { return gammainc_p(a0, a1); });
     library.add("special", "gammainc_q", [](const double& a0, const double& a1) { return gammainc_q(a0, a1); });
     library.add("special", "betainc", [](const double& a0, const double& a1, const double& a2) { return betainc(a0, a1, a2); });
+    library.add("special", "gammainc_tails", [](const double& a0, const double& a1) { return gammainc_tails(a0, a1); });
+    library.add("special", "betainc_tails", [](const double& a0, const double& a1, const double& a2, const double& a3) { return betainc_tails(a0, a1, a2, a3); });
+    library.add("special", "betainc_ratio_tails", [](const double& a0, const double& a1, const double& a2, const double& a3) { return betainc_ratio_tails(a0, a1, a2, a3); });
     library.add("special", "pochhammer", [](const double& a0, const int& a1) { return pochhammer(a0, a1); });
     library.add("special", "barnes_g", [](const double& a0) { return barnes_g(a0); });
     library.add("special", "erfi", [](const double& a0) { return erfi(a0); });

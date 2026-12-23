@@ -5802,9 +5802,14 @@ chi	auto chi(double x) -> Result<double>
 digamma	auto digamma(double x) -> Result<double>	
 polygamma	auto polygamma(int n, double x) -> Result<double>	
 beta	auto beta(double a, double b) -> Result<double>	
-gammainc_p	auto gammainc_p(double a, double x) -> Result<double>	
+log_beta_function	auto log_beta_function(double a, double b) -> Result<double>	log B(a, b), without the difference of large log gamma functions.
+gammainc_p	auto gammainc_p(double a, double x) -> Result<double>	The regularized incomplete gamma functions P(a, x) and Q(a, x), and the incomplete beta function I_x(a, b). not_converged when a parameter is too large for the terms allowed.
 gammainc_q	auto gammainc_q(double a, double x) -> Result<double>	
 betainc	auto betainc(double a, double b, double x) -> Result<double>	
+TailPair	struct TailPair	Both at once. The smaller one is computed directly, so that it keeps its relative accuracy.
+gammainc_tails	auto gammainc_tails(double a, double x) -> Result<TailPair>	
+betainc_tails	auto betainc_tails(double a, double b, double x, double y) -> Result<TailPair>	`y` is 1 - x, given apart because it can be far below the rounding of x.
+betainc_ratio_tails	auto betainc_ratio_tails(double a, double b, double r, double log_r) -> Result<TailPair>	At x = 1 / (1 + r), the form in which the tails of the F and t distributions come. `log_r` is log(r), and is used where r is infinite.
 pochhammer	auto pochhammer(double x, int n) -> Result<double>	
 barnes_g	auto barnes_g(double z) -> Result<double>	
 erfi	auto erfi(double x) -> Result<double>	

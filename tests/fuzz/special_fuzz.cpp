@@ -196,6 +196,45 @@ auto gammainc_sums_to_one(double a, double x) -> fuzz::Verdict {
     const auto q = gammainc_q(a, x);
     return p && q ? agree(*p + *q, 1.0, 1e-13) : fuzz::skip();
 }
+// DLMF 8.8.6: Q(a + 1, x) - Q(a, x) = x^a e^-x / Gamma(a + 1), at z deviations from the mean.
+auto gammainc_recurrence(double a, double z) -> fuzz::Verdict {
+    const double x = a + z * std::sqrt(a);
+    if (!(x > 0.0)) {
+        return fuzz::skip();
+    }
+    const auto low = gammainc_tails(a, x);
+    const auto high = gammainc_tails(a + 1.0, x);
+    if (!low || !high) {
+        return std::string{"no value"};
+    }
+    const double term = std::exp(a * std::log(x) - x - std::lgamma(a + 1.0));
+    const double rounding = 1e-15 * a * std::log(a + 3.0) * term;
+    return agree(high->upper, low->upper + term, 1e-14 * (1.0 + std::sqrt(a)) + rounding, 1.0);
+}
+// DLMF 8.17.20: I_x(a, b) - I_x(a + 1, b) = x^a y^b / (a B(a, b)).
+auto betainc_recurrence(double a, double b, double z) -> fuzz::Verdict {
+    const double s = a + b;
+    const double r = b / a * std::exp(z * std::sqrt(s / (a * b)));
+    const auto low = betainc_ratio_tails(a, b, r, std::log(r));
+    const auto high = betainc_ratio_tails(a + 1.0, b, r, std::log(r));
+    const auto scale = log_beta_function(a, b);
+    if (!low || !high || !scale) {
+        return std::string{"no value"};
+    }
+    const double term = std::exp(-a * std::log1p(r) - b * std::log1p(1.0 / r) - *scale) / a;
+    const double rounding = 1e-15 * (1.0 + a * std::log1p(r) + b * std::log1p(1.0 / r)) * term;
+    return agree(low->lower, high->lower + term, 1e-13 + 3e-14 * std::sqrt(std::min(a, b)) + rounding,
+                 1.0);
+}
+// DLMF 5.12.1 with B(a, b + 1) = B(a, b) b / (a + b).
+auto log_beta_recurrence(double a, double b) -> fuzz::Verdict {
+    const auto here = log_beta_function(a, b);
+    const auto next = log_beta_function(a, b + 1.0);
+    if (!here || !next) {
+        return std::string{"no value"};
+    }
+    return agree(*next, *here - std::log1p(a / b), 1e-14, 1.0 + std::abs(*here));
+}
 // DLMF 19.7.1, Legendre's relation.
 auto legendre_relation(double m) -> fuzz::Verdict {
     const auto k = elliptic_k(m);
@@ -405,6 +444,22 @@ auto main() -> int {
         .law("lambert_inverts", lambert_inverts, magnitudes(-10.0, 10.0))
         .law("gammainc_sums_to_one", gammainc_sums_to_one, magnitudes(-3.0, 3.0),
              magnitudes(-3.0, 3.0))
+        .function("gammainc_tails", [](double a, double x) {
+            return gammainc_tails(a, x).transform([](const TailPair& t) { return t.upper; });
+        }, fuzz::any_real(), fuzz::any_real())
+        .function("betainc_tails", [](double a, double b, double x) {
+            return betainc_tails(a, b, x, 1.0 - x).transform([](const TailPair& t) { return t.upper; });
+        }, fuzz::any_real(), fuzz::any_real(), reals(-0.1, 1.1))
+        .function("betainc_ratio_tails", [](double a, double b, double r) {
+            return betainc_ratio_tails(a, b, r, std::log(r)).transform(
+                [](const TailPair& t) { return t.lower; });
+        }, fuzz::any_real(), fuzz::any_real(), fuzz::any_real())
+        .function("log_beta_function", log_beta_function)
+        .law("gammainc_recurrence", gammainc_recurrence, magnitudes(-2.0, 9.0), reals(-6.0, 6.0))
+        .law("betainc_recurrence", betainc_recurrence, magnitudes(-2.0, 9.0), magnitudes(-2.0, 9.0),
+             reals(-6.0, 6.0))
+        .law("log_beta_recurrence", log_beta_recurrence, magnitudes(-3.0, 12.0),
+             magnitudes(-3.0, 12.0))
         .law("legendre_relation", legendre_relation, reals(0.0, 1.0))
         .run();
 }

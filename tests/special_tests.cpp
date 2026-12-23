@@ -135,6 +135,24 @@ auto main() -> int {
                                *betainc(2.3, 3.7, 0.65) + *betainc(3.7, 2.3, 0.35),
                                1.0, 1e-13, "I_x(a,b) + I_{1-x}(b,a) == 1");
                   expect_close(t, pochhammer(3.0, 4), 360.0, 1e-12, "(3)_4 == 360");
+                  // References from mpmath at 40 digits.
+                  const auto near = [&t](const Result<double>& v, double expected, double tolerance,
+                                         std::string_view what) {
+                      t.expect(v && std::abs(*v / expected - 1.0) < tolerance, what);
+                  };
+                  near(gammainc_q(1e4, 1e4), 0.49867019166004480, 1e-13, "Q at its mean");
+                  near(gammainc_q(1e8, 1.0003e8), 1.3510801016019577e-3, 1e-11, "Q, a = 1e8");
+                  near(gammainc_p(81856435799.98668, 81854996071.07599), 2.4245818193957e-7, 1e-10,
+                       "P, a = 8e10, five deviations below the mean");
+                  near(gammainc_q(1e-10, 0.1), 1.8229239583260838e-10, 1e-13, "Q, tiny a");
+                  near(betainc_ratio_tails(5e11, 500.0, 2e-9, std::log(2e-9))
+                           .transform([](const TailPair& p) { return p.lower; }),
+                       4.143679633574067673e-69, 1e-12, "I_x(5e11, 500) beside x = 1");
+                  near(student_t_cdf(1e14, -0.5), 0.5 * 0.61707507745197493, 1e-13,
+                       "t with 1e14 degrees of freedom");
+                  near(f_dist_cdf(3.0, 0.01, 1e308), 1.0 - 0.02811533079986406, 1e-13, "F far out");
+                  near(beta(1e8, 2.0), 1.0 / (1e8 * (1e8 + 1.0)), 1e-14, "B(1e8, 2)");
+                  near(log_beta_function(1e9, 2e9), -1909542514.1244002865, 1e-14, "log B(1e9, 2e9)");
               })
         .test("error_function_family_as7",
               [](TestContext& t) {
