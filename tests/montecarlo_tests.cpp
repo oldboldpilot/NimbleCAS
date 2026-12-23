@@ -241,8 +241,10 @@ auto main() -> int {
                   t.expect(r.has_value() && *r == expected,
                            "estimate_pi matches a hand count over counters 2i, 2i+1");
                   auto over = estimate_pi_parallel((std::uint64_t{1} << 63U) + 1, 1);
-                  t.expect(!over.has_value() && over == std::unexpected(nimblecas::MathError::domain_error),
-                           "estimate_pi beyond 2^63 samples is a domain_error, not a wrapped replay");
+                  t.expect(!over.has_value() &&
+                               over == std::unexpected(nimblecas::MathError::not_implemented),
+                           "estimate_pi beyond the sample cap is not_implemented, not a wrapped "
+                           "replay");
               })
         .test("guards_reject_empty_functions_and_non_finite_input",
               [](TestContext& t) {
