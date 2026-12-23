@@ -40,7 +40,6 @@ logic_compile
 logic_dist
 logic_index
 logic_parser
-lp
 marketdata
 matstruct
 mcmc

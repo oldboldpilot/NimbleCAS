@@ -401,8 +401,10 @@ target_link_libraries(nimblecas_extrapolation
 add_library(nimblecas_lp ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_lp PUBLIC
   FILE_SET CXX_MODULES FILES src/lp/lp.cppm)
+target_sources(nimblecas_lp PRIVATE src/lp/lp.cpp)
 target_link_libraries(nimblecas_lp
-  PUBLIC nimblecas_ratpoly nimblecas_core std_module)
+  PUBLIC nimblecas_ratpoly nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly)
 
 # ---- nimblecas.compsense : compressed sensing / sparse recovery (exact BP via LP dual) ----
 add_library(nimblecas_compsense ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -3654,6 +3656,7 @@ nimblecas_add_fuzz(bitset)
 nimblecas_add_fuzz(cache nimblecas_fuzz_exact nimblecas_symbolic)
 nimblecas_add_fuzz(bitcsp nimblecas_bitset)
 nimblecas_add_fuzz(csp nimblecas_bigint)
+nimblecas_add_fuzz(lp nimblecas_fuzz_exact nimblecas_bigrational nimblecas_bigratpoly)
 nimblecas_add_fuzz(memo_dist nimblecas_taskdag nimblecas_parallel)
 nimblecas_add_fuzz(vectorcalc nimblecas_fuzz_exact nimblecas_symbolic nimblecas_bigrational)
 nimblecas_add_fuzz(lie nimblecas_fuzz_exact nimblecas_matrix nimblecas_bigrational nimblecas_bigratpoly)
