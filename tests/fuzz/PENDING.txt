@@ -3,7 +3,6 @@
 analysis
 analytics
 bandsolve
-bigeigen
 bitcsp
 bitset
 bondstrat
@@ -24,7 +23,6 @@ dde
 doubledouble
 dsp
 dynamics
-eigen
 evalnum
 execdoc
 exotics
@@ -45,7 +43,6 @@ interpolation
 ipm
 jit
 kalman
-kronprod
 krylov
 laplace
 latex
@@ -58,8 +55,6 @@ logic_index
 logic_parser
 lp
 marketdata
-matdecomp
-matexp
 matstruct
 mcmc
 mechanics
