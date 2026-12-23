@@ -324,9 +324,10 @@ enum class GraphProduct : std::uint8_t { cartesian, tensor, strong, lexicographi
 [[nodiscard]] auto circulant_graph(std::size_t n, std::span<const std::size_t> offsets) -> Result<Graph>;
 
 // The tree on code.size() + 2 vertices with that Pruefer code: every labelled tree has exactly
-// one. domain_error for an entry that is not a vertex.
+// one. domain_error for an entry that is not a vertex. The tree_from_code of nimblecas.graph_realization.
 [[nodiscard]] auto tree_from_pruefer_code(std::span<const Vertex> code) -> Result<Graph>;
-// domain_error unless g is an undirected tree of at least two vertices.
+// domain_error unless g is an undirected tree of at least two vertices. The tree_code of
+// nimblecas.graph_realization, which also accepts a single vertex.
 [[nodiscard]] auto pruefer_code(const Graph& g) -> Result<std::vector<Vertex>>;
 
 // Random graphs, the same for a seed on every platform.

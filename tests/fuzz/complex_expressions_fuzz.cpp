@@ -123,6 +123,25 @@ auto inverse_functions(C z) -> Verdict {
     return fuzz::pass();
 }
 
+// tan and tanh as quotients, at any distance from their zeros and poles.
+auto tangents(std::int64_t quarter, C far, double lg) -> Verdict {
+    const C d = far * std::pow(10.0, lg);
+    const C x = static_cast<double>(quarter) * std::numbers::pi / 2 + d;
+    const C y{d.real(), static_cast<double>(quarter) * std::numbers::pi / 2 + d.imag()};
+    const std::vector<std::tuple<std::string, C, C>> cases{
+        {"tan", x, std::sin(x) / std::cos(x)},
+        {"cot", x, std::cos(x) / std::sin(x)},
+        {"tanh", y, std::sinh(y) / std::cosh(y)},
+        {"coth", y, std::cosh(y) / std::sinh(y)}};
+    for (const auto& [name, at, want] : cases) {
+        const auto v = eval_complex(Expr::apply(name, {kZ}), {{"z", at}});
+        if (!v.transform([&](C w) { return std::abs(w - want) <= 1e-13 * std::abs(want); }).value_or(false)) {
+            return name + " is wrong";
+        }
+    }
+    return fuzz::pass();
+}
+
 auto values_match(const Codes& c, C z) -> Verdict {
     const Built b = build(c, z, true);
     if (!tame(b.value)) {
@@ -229,6 +248,7 @@ auto main() -> int {
     return fuzz::Suite("complex_expressions", 60)
         .function("eval_complex", values_match, codes(6), points())
         .law("eval_complex of inverse functions", inverse_functions, wide_points())
+        .law("eval_complex of tangents", tangents, fuzz::integers(-9, 9), points(), fuzz::reals(-13.0, 0.0))
         .function("complex_parts", parts_match, codes(4), points())
         .law("cartesian_form, prove_complex_zero", constant_form, codes(3), small, small)
         .function("is_holomorphic, cauchy_riemann, is_harmonic, harmonic_conjugate, holomorphic_completion", holomorphic,

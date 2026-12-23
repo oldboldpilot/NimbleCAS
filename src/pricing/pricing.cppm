@@ -77,7 +77,8 @@ struct Greeks {
     double rho{0.0};
 };
 
-// A Monte Carlo estimate with its sampling error and the antithetic/CV method used.
+// A Monte Carlo estimate with its sampling error and the antithetic/CV method used. The error is an
+// estimate from the same paths: where only a few of them pay, it is often too small.
 struct McResult {
     double price{0.0};
     double std_error{0.0};
@@ -174,7 +175,9 @@ struct ExtendedGreeks {
 [[nodiscard]] auto monte_carlo_european_parallel(const OptionSpec& spec, std::uint64_t paths,
                                                  std::uint64_t seed) -> Result<McResult>;
 // Arithmetic-average Asian option via MC, using the geometric-average price as a CONTROL
-// VARIATE (exact closed form below) — a large variance reduction. `steps` averaging dates.
+// VARIATE (exact closed form below), with the weight that is best for the sample: a large variance
+// reduction near the money, and never a larger error than without. `steps` averaging dates. The price is
+// not negative.
 [[nodiscard]] auto monte_carlo_asian(const OptionSpec& spec, std::uint64_t paths, int steps,
                                      std::uint64_t seed, bool control_variate = true)
     -> Result<McResult>;
@@ -1036,12 +1039,6 @@ auto monte_carlo_asian(const OptionSpec& spec, std::uint64_t paths, int steps, s
     const double vol_sqrtdt = spec.volatility * std::sqrt(dt);
     const double disc = std::exp(-spec.rate * spec.time_to_expiry);
     const std::uint64_t key = splitmix64(seed);
-    double geo_closed = 0.0;
-    if (control_variate) {
-        auto g = geometric_asian_price(spec, steps);
-        if (!g) { return make_error<McResult>(g.error()); }
-        geo_closed = *g;
-    }
     const std::size_t nsteps = static_cast<std::size_t>(steps);
     const double log_spot = std::log(spec.spot);  // spot > 0 (guarded); constant across paths
     std::vector<double> z(nsteps);   // normals, then reused in place as the per-step log-returns
@@ -1049,6 +1046,9 @@ auto monte_carlo_asian(const OptionSpec& spec, std::uint64_t paths, int steps, s
     std::vector<std::uint64_t> zbits(nsteps);
     double sum = 0.0;
     double sum_sq = 0.0;
+    double geo_sum = 0.0;  // of the payoffs of the geometric average, their squares, and the products of both payoffs
+    double geo_sq = 0.0;
+    double both = 0.0;
     for (std::uint64_t i = 0; i < paths; ++i) {
         normal_fill(key, i * static_cast<std::uint64_t>(steps), z, zbits);
         // Log-return g[step] = drift + vol_sqrtdt*z[step]; batch its exp 8-wide (simd::exp_into).
@@ -1075,10 +1075,11 @@ auto monte_carlo_asian(const OptionSpec& spec, std::uint64_t paths, int steps, s
                                                       : std::max(spec.strike - arith_avg, 0.0);
         payoff *= disc;
         if (control_variate) {
-            double geo_payoff = spec.type == OptionType::call ? std::max(geo_avg - spec.strike, 0.0)
-                                                              : std::max(spec.strike - geo_avg, 0.0);
-            geo_payoff *= disc;
-            payoff += geo_closed - geo_payoff;  // CV with beta = 1 (geometric is highly correlated)
+            const double geo_payoff = disc * (spec.type == OptionType::call ? std::max(geo_avg - spec.strike, 0.0)
+                                                                            : std::max(spec.strike - geo_avg, 0.0));
+            geo_sum += geo_payoff;
+            geo_sq += geo_payoff * geo_payoff;
+            both += geo_payoff * payoff;
         }
         sum += payoff;
         sum_sq += payoff * payoff;
@@ -1086,7 +1087,20 @@ auto monte_carlo_asian(const OptionSpec& spec, std::uint64_t paths, int steps, s
     const double n = static_cast<double>(paths);
     const double mean = sum / n;
     const double var = std::max((sum_sq - n * mean * mean) / std::max(n - 1.0, 1.0), 0.0);
-    return finite_mc(mean, var / n, paths);
+    if (!control_variate) {
+        return finite_mc(mean, var / n, paths);
+    }
+    return geometric_asian_price(spec, steps).and_then([&](double geometric) {
+        // The weight with the least variance in this sample (Glasserman, Monte Carlo Methods in Financial
+        // Engineering, 4.1). A weight of 1 is worse than no control variate where few paths pay: there the two
+        // payoffs are far from equal. Its bias is of the order 1/n, far below the error.
+        const double geo_mean = geo_sum / n;
+        const double geo_var = std::max((geo_sq - n * geo_mean * geo_mean) / std::max(n - 1.0, 1.0), 0.0);
+        const double cov = (both - n * mean * geo_mean) / std::max(n - 1.0, 1.0);
+        const double weight = geo_var > 0.0 ? cov / geo_var : 0.0;
+        // No price is negative: moving an estimate to 0 only brings it nearer.
+        return finite_mc(std::max(mean + weight * (geometric - geo_mean), 0.0), std::max(var - weight * cov, 0.0) / n, paths);
+    });
 }
 
 auto longstaff_schwartz_american(const OptionSpec& spec, std::uint64_t paths, int steps,

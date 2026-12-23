@@ -6,6 +6,7 @@ module nimblecas.graph_algorithms;
 import std;
 import nimblecas.core;
 import nimblecas.graph;
+import nimblecas.graph_realization;
 import nimblecas.rng;
 
 namespace nimblecas {
@@ -184,65 +185,10 @@ auto circulant_graph(std::size_t n, std::span<const std::size_t> offsets) -> Res
         });
 }
 
-auto tree_from_pruefer_code(std::span<const Vertex> code) -> Result<Graph> {
-    const std::size_t n = code.size() + 2;
-    return require(n <= Graph::kMaxVertices, MathError::not_implemented)
-        .and_then([&] { return require(std::ranges::all_of(code, [n](Vertex v) { return v < n; })); })
-        .and_then([&] {
-            std::vector<std::size_t> times(n, 0);
-            for (const Vertex v : code) {
-                ++times[v];
-            }
-            std::set<Vertex> leaves;
-            for (Vertex v = 0; v < n; ++v) {
-                if (times[v] == 0) {
-                    leaves.insert(v);
-                }
-            }
-            std::vector<Edge> edges;
-            for (const Vertex v : code) {
-                edges.push_back({*leaves.begin(), v});
-                leaves.erase(leaves.begin());
-                if (--times[v] == 0) {
-                    leaves.insert(v);
-                }
-            }
-            edges.push_back({*leaves.begin(), *leaves.rbegin()});
-            return Graph::make(n, std::move(edges));
-        });
-}
+auto tree_from_pruefer_code(std::span<const Vertex> code) -> Result<Graph> { return graph_realization::tree_from_code(code); }
 
 auto pruefer_code(const Graph& g) -> Result<std::vector<Vertex>> {
-    const std::size_t n = g.vertex_count();
-    return require(n >= 2 && g.edge_count() + 1 == n)
-        .and_then([&] { return require_undirected(g); })
-        .and_then([&] { return connected_components(g); })
-        .and_then([&](const Components& c) { return require(c.count == 1); })
-        .transform([&] {
-            std::vector<std::set<Vertex>> at(n);
-            for (const Edge& e : g.edges()) {
-                at[e.from].insert(e.to);
-                at[e.to].insert(e.from);
-            }
-            std::set<Vertex> leaves;
-            for (Vertex v = 0; v < n; ++v) {
-                if (at[v].size() == 1) {
-                    leaves.insert(v);
-                }
-            }
-            std::vector<Vertex> code;
-            while (code.size() + 2 < n) {
-                const Vertex leaf = *leaves.begin();
-                leaves.erase(leaves.begin());
-                const Vertex up = *at[leaf].begin();
-                code.push_back(up);
-                at[up].erase(leaf);
-                if (at[up].size() == 1) {
-                    leaves.insert(up);
-                }
-            }
-            return code;
-        });
+    return require(g.vertex_count() >= 2).and_then([&] { return graph_realization::tree_code(g); });
 }
 
 auto erdos_renyi_graph(std::size_t n, double p, std::uint64_t seed) -> Result<Graph> {

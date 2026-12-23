@@ -15,8 +15,8 @@ export namespace nimblecas::transforms {
 
 // --- Fourier -----------------------------------------------------------------
 
-// X_k = sum_j x_j exp(-2 pi i jk / n). Not normalized. Mixed radix for the prime factors up to
-// 31 and Bluestein (nimblecas.fft) for a larger one, so every length is O(n log n).
+// X_k = sum_j x_j exp(-2 pi i jk / n). Not normalized. The transform is
+// fft of nimblecas.fft, with a limit on the length; every length is O(n log n).
 [[nodiscard]] auto dft(std::span<const std::complex<double>> x)
     -> Result<std::vector<std::complex<double>>>;
 // x_j = (1/n) sum_k X_k exp(+2 pi i jk / n).

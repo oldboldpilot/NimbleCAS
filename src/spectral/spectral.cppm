@@ -143,7 +143,8 @@ export namespace nimblecas {
 // The n x n Fourier differentiation matrix on the equispaced periodic grid (EVEN n):
 // D_jk = 0.5 * (-1)^(j-k) * cot(pi (j-k) / n) for j != k, and D_jj = 0. Requires n even
 // and n >= 2 (odd n has a different closed form and is rejected with domain_error).
-// NUMERICAL (double).
+// not_implemented above n = 8192. NUMERICAL (double).
+// Other orders and odd n: fourier_derivative_matrix of nimblecas.collocation.
 [[nodiscard]] auto fourier_differentiation_matrix(std::size_t n)
     -> Result<std::vector<std::vector<double>>>;
 
