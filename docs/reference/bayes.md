@@ -20,7 +20,10 @@ Depends on [`core`](core.md) and [`special`](special.md).
 - Gamma distributions are parameterized by shape and rate.
 - `normal_mean_posterior` and `normal_mean_log_marginal` take the observation variance as known.
 - Only the conjugate pairs in the API table are provided.
-- Credible intervals are equal tailed.
+- Credible intervals are equal tailed. Each end is found from its own tail, so that a level close to
+  1 keeps its accuracy.
+- Shape parameters and pseudo-counts are at most 1e8, else `domain_error`. The marginal likelihoods
+  keep about 12 digits up to there.
 
 ## API
 
