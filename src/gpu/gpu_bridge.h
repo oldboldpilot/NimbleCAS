@@ -33,6 +33,14 @@ template <typename T>
 using HostView = std::span<T>;
 #endif
 
+// ROCm and Metal have the kernels of the last section only: special functions and stochastic
+// differential equations.
+#ifdef NIMBLECAS_GPU_CUDA
+inline constexpr bool kHasEveryKernel = true;
+#else
+inline constexpr bool kHasEveryKernel = false;
+#endif
+
 // Number of devices (0 if there is none or the runtime is unavailable).
 [[nodiscard]] auto device_count() -> int;
 

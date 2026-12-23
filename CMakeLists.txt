@@ -4032,7 +4032,9 @@ if(NIMBLECAS_ROCM AND NOT WIN32 AND NOT NIMBLECAS_CUDA)
     COMMENT "hipcc: building ROCm/HIP GPU kernels")
   add_custom_target(nimblecas_rocm_kernels DEPENDS "${_rocm_obj}")
   add_library(nimblecas_gpu ${NIMBLECAS_MODULE_LINK_TYPE})
-  target_sources(nimblecas_gpu PUBLIC FILE_SET CXX_MODULES FILES src/gpu/gpu.cppm)
+  target_sources(nimblecas_gpu
+    PUBLIC FILE_SET CXX_MODULES FILES src/gpu/gpu.cppm
+    PRIVATE src/gpu/gpu_cuda_only.cpp)
   target_include_directories(nimblecas_gpu PRIVATE "${CMAKE_SOURCE_DIR}/src/gpu")
   add_dependencies(nimblecas_gpu nimblecas_rocm_kernels)
   target_link_libraries(nimblecas_gpu
@@ -4046,7 +4048,7 @@ if(NIMBLECAS_METAL AND APPLE AND NOT NIMBLECAS_CUDA)
   add_library(nimblecas_gpu ${NIMBLECAS_MODULE_LINK_TYPE})
   target_sources(nimblecas_gpu
     PUBLIC FILE_SET CXX_MODULES FILES src/gpu/gpu.cppm
-    PRIVATE src/gpu/gpu_metal.mm)
+    PRIVATE src/gpu/gpu_metal.mm src/gpu/gpu_cuda_only.cpp)
   target_include_directories(nimblecas_gpu PRIVATE "${CMAKE_SOURCE_DIR}/src/gpu")
   target_compile_definitions(nimblecas_gpu PRIVATE
     NIMBLECAS_METAL_KERNEL_PATH="${CMAKE_SOURCE_DIR}/src/gpu/gpu_metal_kernels.metal")
@@ -4055,6 +4057,12 @@ if(NIMBLECAS_METAL AND APPLE AND NOT NIMBLECAS_CUDA)
            nimblecas_control nimblecas_wavelets nimblecas_qmc nimblecas_nlsolve
            nimblecas_special nimblecas_sde std_module
            "-framework Metal" "-framework Foundation")
+  add_executable(gpu_metal_tests tests/gpu_metal_tests.cpp)
+  target_link_libraries(gpu_metal_tests
+    PRIVATE nimblecas_gpu nimblecas_sde nimblecas_special nimblecas_core nimblecas_testing
+            std_module)
+  add_test(NAME gpu_metal_tests COMMAND gpu_metal_tests)
+  set_tests_properties(gpu_metal_tests PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 # ---- Python bindings (nanobind, ROADMAP 10) — opt-in via -DNIMBLECAS_PYTHON=ON ----
