@@ -21,3 +21,4 @@ graph_polynomials.chromatic_polynomial graph.chromatic_polynomial exact, for gra
 zeta_functions.complex_lerch_phi special.lerch_phi complex arguments
 elliptic_integrals.complex_* special.elliptic_* complex arguments
 clifford_structure.QuaternionMatrix::* * entries that do not commute, so no other matrix type can hold them
+graph_widths.decomposition_of integers.factor bags of vertices of a graph, not the primes of a number
