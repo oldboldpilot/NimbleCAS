@@ -18,7 +18,6 @@ compsense
 constants
 contfrac
 control
-core
 csp
 csp_compile
 csp_dist
