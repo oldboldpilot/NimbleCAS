@@ -986,6 +986,34 @@ auto sensitivities(TestContext& t) -> void {
     t.expect(!solve_sensitivities(f, 0.0, std::vector{2.0}, {}, 1.0), "no parameters");
 }
 
+// Cases found by the fuzz tests.
+auto regressions(TestContext& t) -> void {
+    // Newton corrections that are rounding noise were taken for divergence: radau5 refused a
+    // constant solution, and bdf crawled.
+    struct Case {
+        double a, b, c, d, t;
+    };
+    for (const Case k : {Case{0.0, 0.0, 1.9, 0.8, 1.0},
+                         Case{0.0, -1.7182569316988935e-06, 2.9028055892875587e-09, 3.0, 0.3400676333996904}}) {
+        for (const OdeMethod m : kStiff) {
+            OdeOptions o = options(m, 1e-8, 1e-10);
+            o.mass = {1.0, 0.0, 0.0, 0.0};
+            const auto s = solve_ivp(
+                [k](double, State y, Slope d) -> Result<void> {
+                    d[0] = k.a * y[0] + k.b * y[1];
+                    d[1] = k.c * y[0] + k.d * y[1];
+                    return {};
+                },
+                0.0, std::vector{1.0, -k.c / k.d}, k.t, o);
+            t.expect(s && std::abs(s->final_state()[0] - 1.0) < 1e-7 && s->statistics().steps < 200,
+                     std::format("method {}: an almost constant solution", static_cast<int>(m)));
+        }
+    }
+    // An interval shorter than the square root of the smallest double.
+    const auto tiny = solve_ivp(decay, 5e-186, std::vector{1.0}, 0.0);
+    t.expect(tiny && tiny->final_time() == 0.0 && tiny->final_state()[0] == 1.0, "a tiny interval");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -1009,5 +1037,6 @@ auto main() -> int {
         .test("geometric methods", geometric)
         .test("boundary value problems", boundary_values)
         .test("sensitivities", sensitivities)
+        .test("regressions", regressions)
         .run();
 }

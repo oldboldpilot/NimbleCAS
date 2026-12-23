@@ -524,13 +524,15 @@ private:
                 sum += e * e;
             }
             const double norm = std::sqrt(sum / 3.0);
+            // A correction this small is rounding, and its rate of decrease means nothing.
+            const bool negligible = norm <= 1e-2 * tolerance;
             std::optional<double> rate;
             if (before) {
                 rate = norm / *before;
-                out.rate = *rate;
+                out.rate = negligible ? 0.0 : *rate;
             }
             if (!std::isfinite(norm) ||
-                (rate && (*rate >= 1.0 ||
+                (!negligible && rate && (*rate >= 1.0 ||
                           std::pow(*rate, kRadauIterations - k) / (1.0 - *rate) * norm > tolerance))) {
                 return out;
             }
@@ -538,7 +540,7 @@ private:
                 std::ranges::transform(w.at(i), dw.at(i), w.at(i).begin(), std::plus{});
             }
             z = combine(kT, w);
-            if (norm == 0.0 || (rate && *rate / (1.0 - *rate) * norm < tolerance)) {
+            if (negligible || (rate && *rate / (1.0 - *rate) * norm < tolerance)) {
                 out.converged = true;
                 return out;
             }
@@ -773,18 +775,19 @@ private:
             mass_.apply<double>(sum, -1.0, dy);
             lu_->solve(dy);
             const double norm = system_.error_norm(dy, predicted, predicted);
+            const bool negligible = norm <= 1e-2 * tolerance;
             std::optional<double> rate;
             if (before) {
                 rate = norm / *before;
             }
             if (!std::isfinite(norm) ||
-                (rate && (*rate >= 1.0 ||
+                (!negligible && rate && (*rate >= 1.0 ||
                           std::pow(*rate, kBdfIterations - k) / (1.0 - *rate) * norm > tolerance))) {
                 return out;
             }
             std::ranges::transform(out.y, dy, out.y.begin(), std::plus{});
             std::ranges::transform(out.correction, dy, out.correction.begin(), std::plus{});
-            if (norm == 0.0 || (rate && *rate / (1.0 - *rate) * norm < tolerance)) {
+            if (negligible || (rate && *rate / (1.0 - *rate) * norm < tolerance)) {
                 out.converged = true;
                 return out;
             }
