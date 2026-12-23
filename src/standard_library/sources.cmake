@@ -13,6 +13,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_bondstrat.cpp
   src/standard_library/bind_calcvar.cpp
   src/standard_library/bind_celestial.cpp
+  src/standard_library/bind_collocation.cpp
   src/standard_library/bind_combinatorics.cpp
   src/standard_library/bind_compsense.cpp
   src/standard_library/bind_contfrac.cpp
@@ -137,6 +138,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_bondstrat
   nimblecas_calcvar
   nimblecas_celestial
+  nimblecas_collocation
   nimblecas_combinatorics
   nimblecas_compsense
   nimblecas_contfrac
