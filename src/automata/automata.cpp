@@ -498,7 +498,7 @@ auto to_regular_expression(const Dfa& a) -> Result<std::optional<std::string>> {
     ways[n].at(least.start()) = Expression{};
     for (std::size_t s = 0; s < n; ++s) {
         if (least.is_accepting(s)) {
-            ways[s][n + 1] = Expression{};
+            ways[s].at(n + 1) = Expression{};
         }
         for (const char c : least.alphabet()) {
             const std::string text = std::string_view{"|*+?().\\"}.contains(c) ? std::string{'\\', c} : std::string(1, c);
@@ -520,7 +520,7 @@ auto to_regular_expression(const Dfa& a) -> Result<std::optional<std::string>> {
             }
         }
     }
-    return ways[n][n + 1].transform([](const Expression& e) { return e.text; });
+    return ways[n].at(n + 1).transform([](const Expression& e) { return e.text; });
 }
 
 // ---- Context-free grammars ---------------------------------------------------------------------

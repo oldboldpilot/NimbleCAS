@@ -180,6 +180,26 @@ auto limit(Complex a) -> fuzz::Verdict {
     return cancels({ball_limit([&](const WideComplex& d) { return (ball_exp(wide(a) * d) - WideBall{1.0}) / WideBall{d}; }), WideBall{-wide(a)}}, "the limit");
 }
 
+// A value rounds to itself while enough of its bits are certain, and is refused when few are.
+auto rounding(Complex z, std::int64_t certain) -> fuzz::Verdict {
+    const WideBall exact{wide(z)};
+    const WideBall failed{MathError::overflow};
+    if (exact.bits() < 400 || exact.rounded() != z || exact.rounded_real() != z.real() || failed.bits() != 0 ||
+        failed.rounded() != std::unexpected(MathError::overflow) ||
+        failed.rounded_real() != std::unexpected(MathError::overflow)) {
+        return "an exact value or a failure";
+    }
+    if (z == Complex{}) {
+        return "";
+    }
+    const WideBall known = exact.widened(exact.exponent() - certain);
+    if (known.bits() != certain) {
+        return "the number of certain bits";
+    }
+    const auto r = known.rounded();
+    return (certain >= 100 && r != z) || (certain <= 10 && r.has_value()) ? "rounding" : "";
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -215,6 +235,9 @@ auto main() -> int {
         .function("ball_pi", gamma, near)
         .function("ball_real", parts, near, near)
         .function("ball_imag", parts, near, near)
+        .function("WideBall::bits", rounding, near, fuzz::integers(1, 300))
+        .function("WideBall::rounded", rounding, near, fuzz::integers(1, 300))
+        .function("WideBall::rounded_real", rounding, near, fuzz::integers(1, 300))
         .function("ball_limit", limit, z)
         .run();
 }
