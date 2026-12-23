@@ -2942,6 +2942,36 @@ target_link_libraries(floquet_tests
 add_test(NAME floquet_tests COMMAND floquet_tests)
 nimblecas_add_fuzz(floquet nimblecas_odesolve nimblecas_special)
 
+# ---- nimblecas.portable_math : log, exp and variates with the same bits on every platform ----
+add_library(nimblecas_portable_math ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_portable_math PUBLIC
+  FILE_SET CXX_MODULES FILES src/portable_math/portable_math.cppm)
+target_sources(nimblecas_portable_math PRIVATE src/portable_math/portable_math.cpp)
+target_link_libraries(nimblecas_portable_math PUBLIC nimblecas_rng nimblecas_core std_module)
+add_executable(portable_math_tests tests/portable_math_tests.cpp)
+target_link_libraries(portable_math_tests
+  PRIVATE nimblecas_portable_math nimblecas_rng nimblecas_core nimblecas_testing std_module)
+add_test(NAME portable_math_tests COMMAND portable_math_tests)
+nimblecas_add_fuzz(portable_math nimblecas_rng)
+
+# ---- nimblecas.game_search : minimax to Monte Carlo trees, bandits, nimbers ----
+add_library(nimblecas_game_search ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_game_search PUBLIC
+  FILE_SET CXX_MODULES FILES src/game_search/game_search.cppm)
+target_sources(nimblecas_game_search PRIVATE
+  src/game_search/game_search.cpp
+  src/game_search/game_montecarlo.cpp
+  src/game_search/game_impartial.cpp)
+target_link_libraries(nimblecas_game_search
+  PUBLIC nimblecas_rng nimblecas_bigmatrix nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_portable_math nimblecas_bigint)
+add_executable(game_search_tests tests/game_search_tests.cpp)
+target_link_libraries(game_search_tests
+  PRIVATE nimblecas_game_search nimblecas_rng nimblecas_bigmatrix nimblecas_bigrational nimblecas_core
+          nimblecas_testing std_module)
+add_test(NAME game_search_tests COMMAND game_search_tests)
+nimblecas_add_fuzz(game_search nimblecas_rng nimblecas_bigmatrix nimblecas_bigrational)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
