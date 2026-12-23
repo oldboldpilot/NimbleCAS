@@ -69,8 +69,9 @@ Refused with error code `domain_error`, because the text is wrong in the subset:
 - `model A Real x; equation x = 1; end B;`: an end name that does not match.
 - an empty source, and a source with an unterminated comment (`model A /* x`).
 
-A source nested 5000 parentheses deep is refused with `not_implemented` at line 1. The tests do not
-state a limit for nesting.
+Expressions nested more than 200 levels deep are refused with `not_implemented` (the limit is `kMaxDepth`
+in `src/modelica/modelica.cpp`). The test nests 5000 parentheses and checks that the source is refused at
+line 1.
 
 ## API
 
@@ -100,16 +101,14 @@ for the line where the problem was found.
 
 ## Example
 
-From the `connectors and connect` test. A resistor and a capacitor charged by a source, with `R C`
-equal to 1 and the source at 5. The `final_of` helper of the test imports the source, simulates it to
-time 2, and returns the last value of `cap.v`.
+From the `connectors and connect` test in `tests/modelica_tests.cpp`. A resistor and a capacitor charged by a
+source, with `R C` equal to 1 and the source at 5. The `final_of` helper of the test imports the source,
+simulates it to time 2, and returns the last value of `cap.v`. The test checks `cap.v` against
+`5 (1 - exp(-2))` within 1e-6.
 
 ```cpp
-using namespace nimblecas::sim;
-const auto model = import_modelica(kCircuit);      // kCircuit: the RC source of the test
-const auto run = simulate(*model, 2);
-const auto values = series(*run, "cap.v");
-const double v = values->back();                   // v at t = 2
+const double v = final_of(t, kCircuit, 2, "cap.v");
+t.expect(std::abs(v - 5 * (1 - std::exp(-2.0))) < 1e-6, std::format("{}", v));
 ```
 
 The source of `kCircuit` defines the connectors `Pin`, the models `Resistor`, `Capacitor`, `Source`

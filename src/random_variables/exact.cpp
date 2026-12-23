@@ -33,10 +33,21 @@ auto add_to(std::map<BigRational, BigRational>& table, const BigRational& x, con
         at->second = at->second.add(p);
     }
 }
-// log(1 + x) for the double nearest to a rational number, without a loss near 0.
-auto log_of(const BigRational& ratio) -> double {
-    const double excess = ratio.subtract(kOne).to_double();
-    return std::abs(excess) < 0.5 ? std::log1p(excess) : std::log(ratio.to_double());
+// (1 + e) log(1 + e) - e, which is not negative, without a loss near 0.
+auto divergence_term(double e) -> double {
+    if (e > 1e300) {
+        return 0.0;  // because p / q <= 1 / p, this p is below 1e-300
+    }
+    if (std::abs(e) > 0.1) {
+        return e <= -1.0 ? 1.0 : (1.0 + e) * std::log1p(e) - e;
+    }
+    double sum = 0.0;
+    double power = e * e;
+    for (int k = 2; k < 20; ++k) {
+        sum += power / (k * (k - 1));
+        power *= -e;
+    }
+    return sum;
 }
 
 }  // namespace
@@ -264,19 +275,20 @@ auto ExactJoint::is_independent() const -> bool {
     });
 }
 auto ExactJoint::mutual_information() const -> double {
+    // With p = q (1 + e) for the product q of the marginal probabilities, the sum of p log(p / q) is that of
+    // q ((1 + e) log(1 + e) - e), because p and q have the same total. No term of it is negative.
     const auto columns = marginal_y();
     double sum = 0.0;
     for (const auto& [x, row] : rows()) {
         const BigRational across = total(row);
         for (const auto& [y, p] : std::views::zip(ys_, row)) {
-            if (!p.is_zero()) {
-                const BigRational down = columns.probability([&](const BigRational& v) { return v == y; });
-                // Both marginal probabilities are at least p > 0.
-                sum += p.to_double() * p.divide(across.multiply(down)).transform(log_of).value_or(0.0);
-            }
+            const BigRational product = across.multiply(columns.probability([&](const BigRational& v) { return v == y; }));
+            // A product of 0 means a row or a column without probability.
+            sum += product.to_double() *
+                   p.subtract(product).divide(product).transform([](const BigRational& e) { return divergence_term(e.to_double()); }).value_or(0.0);
         }
     }
-    return std::max(sum, 0.0);
+    return sum;
 }
 
 auto ExactJoint::explained_variance_y() const -> BigRational {

@@ -59,24 +59,29 @@ run, measured once and not repeated, so the timings are indicative only.
 | Problem | Relative, absolute tolerance | Correct digits | Seconds |
 | :--- | :--- | ---: | ---: |
 | HIRES | 1e-04, 1e-08 | 5.9 | 0.003 |
-| HIRES | 1e-07, 1e-11 | 8.2 | 0.031 |
-| HIRES | 1e-10, 1e-14 | 10.4 | 0.117 |
-| OREGO | 1e-04, 1e-08 | 4.7 | 0.009 |
-| OREGO | 1e-07, 1e-11 | 8.2 | 0.037 |
-| OREGO | 1e-10, 1e-14 | 12.1 | 0.101 |
-| VDPOL | 1e-04, 1e-08 | 5.9 | 0.003 |
-| VDPOL | 1e-07, 1e-11 | 9.3 | 0.020 |
-| VDPOL | 1e-10, 1e-14 | 12.8 | 0.080 |
-| ROBER | 1e-04, 1e-12 | 5.1 | 0.001 |
-| ROBER | 1e-07, 1e-15 | 8.9 | 0.006 |
-| ROBER | 1e-10, 1e-18 | 12.1 | 0.170 |
-| Transistor amplifier | 1e-04, 1e-08 | 3.0 | 1.120 |
-| Transistor amplifier | 1e-07, 1e-11 | 6.0 | 0.207 |
-| Transistor amplifier | 1e-10, 1e-14 | 9.4 | 0.439 |
+| HIRES | 1e-07, 1e-11 | 8.2 | 0.019 |
+| HIRES | 1e-10, 1e-14 | 10.4 | 0.255 |
+| OREGO | 1e-04, 1e-08 | 4.7 | 0.004 |
+| OREGO | 1e-07, 1e-11 | 8.2 | 0.027 |
+| OREGO | 1e-10, 1e-14 | 12.1 | 0.149 |
+| VDPOL | 1e-04, 1e-08 | 5.9 | 0.007 |
+| VDPOL | 1e-07, 1e-11 | 9.3 | 0.015 |
+| VDPOL | 1e-10, 1e-14 | 12.8 | 0.111 |
+| ROBER | 1e-04, 1e-12 | 5.1 | 0.002 |
+| ROBER | 1e-07, 1e-15 | 8.9 | 0.016 |
+| ROBER | 1e-10, 1e-18 | 12.1 | 0.288 |
+| Transistor amplifier | 1e-04, 1e-08 | 3.2 | 0.500 |
+| Transistor amplifier | 1e-07, 1e-11 | 6.0 | 0.172 |
+| Transistor amplifier | 1e-10, 1e-14 | 9.4 | 0.609 |
 
-In a Debug build on Windows, the same program took up to 25 s for the transistor amplifier at the
-loosest tolerance. That is also the slowest case in the Release run above. The cause of its
-slowness has not been investigated.
+The timings are single runs. Repeated runs have differed by up to a factor of about three.
+
+The cause of the transistor amplifier's slowness at the loosest tolerance was found. Before the
+repair it took 1.1 s in Release and 25 s in Debug. The explicit method tried trial states far
+from the solution (voltages of hundreds of volts), and for each one the simulator walked there,
+solving the algebraic equations thousands of times: 1.2 million Newton steps for 4085 evaluations
+of the right-hand side. The walk to a trial state is now given up after 256 solves, and the solver
+shortens its step.
 
 ## How to run
 

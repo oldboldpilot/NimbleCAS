@@ -11,7 +11,26 @@ namespace nimblecas {
 namespace odesolve_detail {
 
 auto all_finite(std::span<const double> values) -> bool {
-    return std::ranges::all_of(values, [](double v) { return std::isfinite(v); });
+    for (const double v : values) {
+        if (!std::isfinite(v)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+auto add_scaled(std::span<double> y, double weight, std::span<const double> k) -> void {
+    const std::size_t n = y.size();
+    for (std::size_t i = 0; i < n; ++i) {
+        y[i] += weight * k[i];
+    }
+}
+
+auto scale_and_add(std::span<double> y, double s, std::span<const double> c) -> void {
+    const std::size_t n = y.size();
+    for (std::size_t i = 0; i < n; ++i) {
+        y[i] = y[i] * s + c[i];
+    }
 }
 
 auto System::rhs(double t, std::span<const double> y, std::span<double> out) -> Result<bool> {
@@ -177,8 +196,7 @@ auto Grid::over(double t0, double t1, double h) -> Result<Grid> {
 auto evaluate(const Dense<double>& polynomial, double s, std::span<double> out) -> void {
     std::ranges::fill(out, 0.0);
     for (std::size_t k = polynomial.rows(); k-- > 0;) {
-        std::ranges::transform(out, polynomial.row(k), out.begin(),
-                               [s](double v, double c) { return v * s + c; });
+        scale_and_add(out, s, polynomial.row(k));
     }
 }
 
@@ -230,7 +248,9 @@ auto interpolating(std::span<const double> nodes, const Dense<double>& values) -
 
 struct Recorder {
     OdeSolution solution;
-    Recorder(double t0, std::span<const double> y0) {
+    bool continuous;
+    // continuous: the polynomials are kept, for at().
+    Recorder(double t0, std::span<const double> y0, bool continuous_) : continuous(continuous_) {
         solution.dimension_ = y0.size();
         solution.times_.push_back(t0);
         solution.states_.assign(y0.begin(), y0.end());
@@ -244,7 +264,7 @@ struct Recorder {
             return;
         }
         // Re-expand the polynomial about `from`: s = from + (to - from) u.
-        const std::size_t degree = segment.polynomial.rows();
+        const std::size_t degree = continuous ? segment.polynomial.rows() : 0;
         const std::size_t n = segment.polynomial.cols();
         std::vector<double> c(degree * n);
         for (std::size_t k = 0; k < degree; ++k) {
@@ -254,15 +274,15 @@ struct Recorder {
         if (from != 0.0) {
             for (std::size_t pass = 0; pass + 1 < degree; ++pass) {
                 for (std::size_t k = degree - 1; k-- > pass;) {
-                    auto low = row(k);
-                    std::ranges::transform(low, row(k + 1), low.begin(),
-                                           [from](double a, double b) { return a + from * b; });
+                    add_scaled(row(k), from, row(k + 1));
                 }
             }
         }
-        double power = 1.0;
-        for (std::size_t k = 0; k < degree; ++k, power *= to - from) {
-            std::ranges::for_each(row(k), [power](double& v) { v *= power; });
+        if (to - from != 1.0) {
+            double power = 1.0;
+            for (std::size_t k = 0; k < degree; ++k, power *= to - from) {
+                std::ranges::for_each(row(k), [power](double& v) { v *= power; });
+            }
         }
         solution.times_.push_back(t);
         solution.states_.insert(solution.states_.end(), y.begin(), y.end());
@@ -304,7 +324,7 @@ struct Outcome {
 class Events {
 public:
     Events(System& system, const std::vector<OdeEvent>& events)
-        : system_(system), events_(events), watches_(events.size()) {}
+        : system_(system), events_(events), watches_(events.size()), sampled_(system.n) {}
 
     [[nodiscard]] auto value(std::size_t index, double t, std::span<const double> y) const
         -> Result<double> {
@@ -428,9 +448,8 @@ private:
         return s >= 1.0 ? segment.t1 : segment.t0 + s * (segment.t1 - segment.t0);
     }
     [[nodiscard]] auto sample(std::size_t i, const Segment& segment, double s) const -> Result<double> {
-        Vector y(system_.n);
-        at(segment, s, y);
-        return value(i, time(segment, s), y);
+        at(segment, s, sampled_);
+        return value(i, time(segment, s), sampled_);
     }
 
     // The signs at a start: g itself, or where that is zero, the way it is leaving.
@@ -612,13 +631,14 @@ private:
     System& system_;
     const std::vector<OdeEvent>& events_;
     std::vector<Watch> watches_;
+    mutable Vector sampled_;  // the state that sample() asks about
 };
 
 }  // namespace
 
 auto integrate(System& system, Stepper& stepper, double t0, std::span<const double> y0, double t1)
     -> Result<OdeSolution> {
-    Recorder record(t0, y0);
+    Recorder record(t0, y0, system.options.continuous);
     if (t0 == t1) {
         return record.finish(system.statistics, OdeStop::end_reached);
     }
@@ -698,10 +718,12 @@ auto OdeSolution::at(double t) const -> Result<std::vector<double>> {
     const std::size_t step = node - 1;
     const double s = (t - times_.at(step)) / widths_.at(step);
     const std::span<const double> c{polynomials_.at(step)};
+    if (c.empty()) {  // solved without continuous output
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
     std::vector<double> out(dimension_, 0.0);
     for (std::size_t k = c.size() / dimension_; k-- > 0;) {
-        std::ranges::transform(out, c.subspan(k * dimension_, dimension_), out.begin(),
-                               [s](double v, double a) { return v * s + a; });
+        odesolve_detail::scale_and_add(out, s, c.subspan(k * dimension_, dimension_));
     }
     return out;
 }

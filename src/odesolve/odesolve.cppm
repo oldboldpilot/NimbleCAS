@@ -91,6 +91,10 @@ struct OdeOptions {
     std::vector<double> mass = {};
     std::vector<OdeEvent> events = {};
     std::size_t max_events = 1000;
+    // false: at() is asked for only at nodes, and answers domain_error between them. The Runge-Kutta
+    // methods then skip the work of the continuous output, a quarter of the evaluations of dop853.
+    // The nodes and states are the same. With events the output is formed, to locate them, but not kept.
+    bool continuous = true;
 };
 
 struct OdeStatistics {
@@ -402,6 +406,12 @@ using Vector = std::vector<double>;
 
 [[nodiscard]] auto all_finite(std::span<const double> values) -> bool;
 
+// y = y + weight k. A plain loop: this is where an integration spends its time, and in a build
+// without optimization the algorithms of <algorithm> take several times as long.
+auto add_scaled(std::span<double> y, double weight, std::span<const double> k) -> void;
+// y = y s + c.
+auto scale_and_add(std::span<double> y, double s, std::span<const double> c) -> void;
+
 // The problem as the steppers see it, with the counts and the limits.
 struct System {
     const OdeRhs& f;
@@ -424,6 +434,8 @@ struct System {
     // not_converged if h is below min_step or cannot move t.
     [[nodiscard]] auto resolve(double t, double h) const -> Result<void>;
     [[nodiscard]] auto absolute(std::size_t i) const -> double;
+    // Whether the steps come with a polynomial.
+    [[nodiscard]] auto continuous() const -> bool { return options.continuous || !options.events.empty(); }
     // The root mean square of error_i / (absolute_i + relative * max(|y0_i|, |y1_i|)).
     [[nodiscard]] auto error_norm(std::span<const double> error, std::span<const double> y0,
                                   std::span<const double> y1) const -> double;
@@ -438,7 +450,7 @@ struct Segment {
     double t0 = 0.0;
     double t1 = 0.0;
     Vector y1;
-    Dense<double> polynomial;  // a row of n for each power of s
+    Dense<double> polynomial;  // a row of n for each power of s; empty without continuous output
 };
 
 // The cubic with these values and derivatives at the ends.

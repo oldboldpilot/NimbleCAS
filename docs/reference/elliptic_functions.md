@@ -43,7 +43,7 @@ arithmetic-geometric mean gives the principal K, and so tau, for a parameter m.
 Measured against mpmath 1.3 at 40 digits or more, the worst relative error of the modulus is 1.5e-16.
 The points are 60 to 150 for each function, and 15 for `jacobi_epsilon` and `jacobi_zeta`.
 
-For `lattice_from_invariants`, the round trip to the invariants agrees to 3e-15.
+For `lattice_from_invariants`, the round trip to the invariants agrees to 3e-15 (measurement conditions not stated).
 
 Each function is not_implemented for an argument above about 1e18 times the period. It is also
 not_implemented for a parameter so close to 0, 1 or infinity, or a lattice so thin, that Im tau is
@@ -59,19 +59,14 @@ outside 1e-15 .. 1e15.
 
 ## Example
 
-From `tests/elliptic_functions_tests.cpp`: the sn of `complex_jacobi_elliptic({0.75, 0.5}, {0.5, 0.0})`
-is 0.751366280076449579 + 0.3346986165236812438 i. The test checks each part to a relative error of
-4e-16. The Weierstrass value `complex_weierstrass_p({0.75, -0.25}, {{1.0, 0.5}, {-0.25, 1.5}})` is
-1.146063365197106315 + 0.8951599694798620273 i, with the same tolerance.
+From `tests/elliptic_functions_tests.cpp` (line 32, the sn part of `complex_jacobi_elliptic`, and line 74,
+`complex_weierstrass_p`): the tests check sn of `complex_jacobi_elliptic({0.75, 0.5}, {0.5, 0.0})` against
+0.751366280076449579 + 0.3346986165236812438 i, and `complex_weierstrass_p({0.75, -0.25}, {{1.0, 0.5}, {-0.25, 1.5}})`
+against 1.146063365197106315 + 0.8951599694798620273 i, each to a relative error of 4e-16.
 
 ```cpp
-import std;
-import nimblecas.core;
-import nimblecas.elliptic_functions;
-
-// sn = 0.751366280076449579 + 0.3346986165236812438 i
-auto jacobi = nimblecas::complex_jacobi_elliptic({0.75, 0.5}, {0.5, 0.0});  // Result<ComplexJacobi>
-
-// 1.146063365197106315 + 0.8951599694798620273 i
-auto wp = nimblecas::complex_weierstrass_p({0.75, -0.25}, {{1.0, 0.5}, {-0.25, 1.5}});  // Result<std::complex<double>>
+near(t, part(complex_jacobi_elliptic({0.75, 0.5}, {0.5, 0.0}), [](const auto& v) { return v.sn; }), {0.751366280076449579, 0.3346986165236812438}, "complex_jacobi_elliptic");
+near(t, complex_weierstrass_p({0.75, -0.25}, {{1.0, 0.5}, {-0.25, 1.5}}), {1.146063365197106315, 0.8951599694798620273}, "complex_weierstrass_p");
 ```
+
+The sn is 0.751366280076449579 + 0.3346986165236812438 i, and wp is 1.146063365197106315 + 0.8951599694798620273 i.

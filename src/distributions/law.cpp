@@ -271,7 +271,9 @@ auto partial_expectation(const Law& law, const RealFunction& g, bool upper, doub
     QuadratureOptions options{.absolute = 5e-13 * size, .relative = 2e-12, .max_evaluations = 1000};
     for (const double k : law.kinks()) {
         const double p = upper ? 1.0 - k : k;
-        if (p > from && p < to) {
+        // A kink within rounding of an end would leave a panel with no doubles in it.
+        const double margin = 1e-14 * (to - from);
+        if (p - from > margin && to - p > margin) {
             options.breakpoints.push_back(p);
         }
     }
@@ -524,6 +526,50 @@ auto central_moment_of(const Law& law, std::size_t n) -> Result<double> {
     });
 }
 
+namespace {
+
+// E[((X - mean) / deviation)^n], also where the moments themselves leave the range of a double.
+auto standardized_moment(const Law& law, std::size_t n, double variance) -> Result<double> {
+    if (!(variance > 0.0)) {
+        return make_error<double>(MathError::undefined_value);
+    }
+    const double deviation = std::sqrt(variance);
+    if (deviation > 1e-70 && deviation < 1e70) {
+        return central_moment_of(law, n).and_then([&](double m) {
+            return finite_result(n == 3 ? m / variance / deviation : m / variance / variance);
+        });
+    }
+    return check_order(law, n).and_then([&](double order) {
+        return raw_moment_of(law, 1).and_then([&](double mean) {
+            return law.expectation([=](double x) { return std::pow((x - mean) / deviation, order); });
+        });
+    });
+}
+
+}  // namespace
+
+auto skewness_of(const Law& law) -> Result<double> {
+    if (const auto standard = law.standard()) {
+        return skewness_of(*standard->law).transform([&](double g) { return standard->mirrored ? 0.0 - g : g; });
+    }
+    return central_moment_of(law, 2).and_then([&](double v) { return standardized_moment(law, 3, v); });
+}
+
+auto excess_kurtosis_of(const Law& law) -> Result<double> {
+    if (law.moment_limit() <= 4.0) {
+        return make_error<double>(MathError::undefined_value);
+    }
+    if (const auto standard = law.standard()) {
+        return excess_kurtosis_of(*standard->law);
+    }
+    return central_moment_of(law, 2).and_then([&](double v) -> Result<double> {
+        if (const Moment fourth = v > 0.0 ? law.cumulant(4) : Moment{}) {
+            return fourth->and_then([=](double c) { return finite_result(c / v / v); });
+        }
+        return standardized_moment(law, 4, v).transform([](double m) { return m - 3.0; });
+    });
+}
+
 auto entropy_of(const Law& law) -> Result<double> {
     if (const auto closed = law.closed_entropy()) {
         return *closed;
@@ -624,6 +670,18 @@ public:
     }
     [[nodiscard]] auto draw(Rng& rng) const -> Result<double> override {
         return base_->draw(rng).transform([this](double z) { return out(z); }).and_then(finite_result);
+    }
+    [[nodiscard]] auto standard() const -> std::optional<Standard> override {
+        return Standard{base_, scale_ < 0.0};
+    }
+    // Only where the base has a law of its own for it.
+    [[nodiscard]] auto ordered(double k, double n) const -> std::optional<Result<LawPtr>> override {
+        const auto inner = base_->ordered(scale_ > 0.0 ? k : n - k + 1.0, n);
+        return inner.transform([&](const Result<LawPtr>& law) {
+            return law.transform([&](const LawPtr& z) {
+                return located(std::format("order_statistic({}, {}, {})", text_, k, n), {}, z, location_, scale_);
+            });
+        });
     }
     [[nodiscard]] auto affine(double a, double b) const -> std::optional<Result<LawPtr>> override {
         const double location = a * location_ + b;
@@ -735,27 +793,8 @@ auto Distribution::variance() const -> Result<double> { return central_moment_of
 auto Distribution::standard_deviation() const -> Result<double> {
     return variance().transform([](double v) { return std::sqrt(v); });
 }
-auto Distribution::skewness() const -> Result<double> {
-    return central_moment(3).and_then([&](double third) {
-        return variance().and_then([=](double v) {
-            return v > 0.0 ? finite_result(third / v / std::sqrt(v)) : make_error<double>(MathError::undefined_value);
-        });
-    });
-}
-auto Distribution::excess_kurtosis() const -> Result<double> {
-    if (law_->moment_limit() <= 4.0) {
-        return make_error<double>(MathError::undefined_value);
-    }
-    return variance().and_then([&](double v) -> Result<double> {
-        if (!(v > 0.0)) {
-            return make_error<double>(MathError::undefined_value);
-        }
-        if (const Moment fourth = law_->cumulant(4)) {
-            return fourth->and_then([=](double c) { return finite_result(c / v / v); });
-        }
-        return central_moment(4).and_then([=](double m) { return finite_result(m / v / v - 3.0); });
-    });
-}
+auto Distribution::skewness() const -> Result<double> { return skewness_of(*law_); }
+auto Distribution::excess_kurtosis() const -> Result<double> { return excess_kurtosis_of(*law_); }
 auto Distribution::kurtosis() const -> Result<double> {
     return excess_kurtosis().transform([](double k) { return 3.0 + k; });
 }

@@ -2,8 +2,8 @@
 // functions, sums and integrals of a single peak, and a root finder.
 // @author Olumuyiwa Oluwasanmi
 //
-// nimblecas.special has the incomplete gamma and beta functions too, but it returns 1 minus the small
-// tail on one side, underflows below 1e-308, and stops at 500 terms, which large parameters exceed.
+// The incomplete gamma and beta functions are those of nimblecas.special. It has no logarithms of them, so
+// the tails below 1e-290 are computed here.
 
 module nimblecas.distributions;
 
@@ -22,32 +22,19 @@ constexpr double kNegligible = 42.0;  // e^-42 is far below the rounding of a su
 
 auto away_from_zero(double v) -> double { return std::abs(v) < 1e-300 ? 1e-300 : v; }
 
-// log gamma(a + 1) - log(sqrt(2 pi a) (a / e)^a), the error of Stirling's formula.
-auto stirling_error(double a) -> double {
-    if (a < 15.0) {
-        return std::lgamma(a + 1.0) - (a + 0.5) * std::log(a) + a - kLogRoot2Pi;
-    }
-    const double r = 1.0 / (a * a);
-    return (1.0 / 12.0 - r * (1.0 / 360.0 - r * (1.0 / 1260.0 - r * (1.0 / 1680.0 - r / 1188.0)))) / a;
+// a log(a / m) + m - a, where d = a - m is known better than the difference of the rounded numbers, and
+// log m also where m underflows.
+auto deviance(double a, double m, double log_m, double d) -> double {
+    return std::abs(d) >= 0.1 * (a + m) ? a * (std::log(a) - log_m) - d : deviance_term(a, m, d);
 }
 
-// a log(a / m) + m - a, where d = a - m is known better than the difference of the rounded numbers.
-auto deviance(double a, double m, double log_m, double d) -> double {
-    if (std::abs(d) >= 0.1 * (a + m)) {
-        return a * (std::log(a) - log_m) - d;
+// The tails from nimblecas.special, unless the smaller one is so small that only its logarithm is left.
+auto from_pair(const Result<TailPair>& pair) -> std::optional<Tails> {
+    constexpr double kSmallest = 1e-290;
+    if (!pair || !(std::min(pair->lower, pair->upper) > kSmallest)) {
+        return std::nullopt;
     }
-    const double v = d / (a + m);
-    double sum = d * v;
-    double power = 2.0 * a * v;
-    for (int j = 3; j < 100; j += 2) {
-        power *= v * v;
-        const double next = sum + power / j;
-        if (next == sum) {
-            break;
-        }
-        sum = next;
-    }
-    return sum;
+    return pair->lower < pair->upper ? from_lower(pair->lower) : from_upper(pair->upper);
 }
 
 // Order-preserving map of the doubles to integers: neighbours differ by 1.
@@ -91,27 +78,23 @@ auto from_lower(double p) -> Tails {
     return {v, 1.0 - v, std::log(v), std::log1p(-v)};
 }
 auto from_upper(double q) -> Tails { return swapped(from_lower(q)); }
-auto from_log_hazard(double log_h) -> Tails {
-    const double h = std::exp(log_h);
+auto from_log_hazard(double log_h) -> Tails { return from_hazard(std::exp(log_h), log_h); }
+auto from_hazard(double h, double log_h) -> Tails {
     // For tiny h the lower tail is h itself, which may be below the smallest double.
     return {-std::expm1(-h), std::exp(-h), h < 1e-8 ? log_h - 0.5 * h : log1m_exp(-h), -h};
 }
 auto swapped(const Tails& t) -> Tails { return {t.upper, t.lower, t.log_upper, t.log_lower}; }
 
 auto log_beta(double a, double b) -> double {
-    const double n = a + b;
-    // a log(a / n) + b log(b / n), with each logarithm taken near 1 where it is small.
-    const auto part = [n](double u, double v) { return u > v ? -u * std::log1p(v / u) : u * std::log(u / n); };
-    return stirling_error(a) + stirling_error(b) - stirling_error(n) + part(a, b) + part(b, a) +
-           kLogRoot2Pi - 0.5 * (std::log(a) + std::log(b) - std::log(n));
+    return log_beta_function(a, b).value_or(std::numeric_limits<double>::quiet_NaN());
 }
 auto log_gamma_ratio(double a, double n) -> double {
-    return stirling_error(a + n) - stirling_error(a) + (a - 0.5) * std::log1p(n / a) + n * std::log(a + n) - n;
+    return log_gamma_correction(a + n) - log_gamma_correction(a) + (a - 0.5) * std::log1p(n / a) + n * std::log(a + n) - n;
 }
 
 auto log_poisson_term(double a, double x, double log_x) -> double {
     return a == 0.0 ? -x
-                    : -stirling_error(a) - deviance(a, x, log_x, a - x) - kLogRoot2Pi - 0.5 * std::log(a);
+                    : -log_gamma_correction(a) - deviance(a, x, log_x, a - x) - kLogRoot2Pi - 0.5 * std::log(a);
 }
 
 auto log_binomial_term(double a, double b, const UnitPoint& at) -> double {
@@ -121,12 +104,15 @@ auto log_binomial_term(double a, double b, const UnitPoint& at) -> double {
     const double n = a + b;
     const double log_n = std::log(n);
     const double d = a * at.y - b * at.x;
-    return stirling_error(n) - stirling_error(a) - stirling_error(b) -
+    return log_gamma_correction(n) - log_gamma_correction(a) - log_gamma_correction(b) -
            deviance(a, n * at.x, log_n + at.log_x, d) - deviance(b, n * at.y, log_n + at.log_y, -d) -
            kLogRoot2Pi + 0.5 * (log_n - std::log(a) - std::log(b));
 }
 
 auto gamma_tails(double a, double x, double log_x) -> Result<Tails> {
+    if (const auto known = from_pair(gammainc_tails(a, x))) {
+        return *known;
+    }
     const double front = log_poisson_term(a, x, log_x);
     if (x < a + 1.0) {
         double term = 1.0;
@@ -183,6 +169,9 @@ auto beta_fraction(double a, double b, double x) -> Result<double> {
 }
 
 auto beta_tails(double a, double b, const UnitPoint& at) -> Result<Tails> {
+    if (const auto known = from_pair(betainc_tails(a, b, at.x, at.y))) {
+        return *known;
+    }
     if (at.x > (a + 1.0) / (a + b + 2.0)) {
         // The fraction converges fast for the other tail.
         return beta_tails(b, a, {.x = at.y, .y = at.x, .log_x = at.log_y, .log_y = at.log_x}).transform(swapped);

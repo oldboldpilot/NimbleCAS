@@ -291,6 +291,16 @@ auto lennard_jones_virial(double temperature) -> Result<double> {
 
 // --- Spins -------------------------------------------------------------------
 
+namespace {
+
+// The product of the eigenvalues over e^2K is 1 - e^(-4K), here over e^(2 size), which is at least e^(-4K). For a small K
+// the difference of the two exponentials would have no digits, and at 0 perhaps the wrong sign.
+auto scaled_product(double k, double size) -> double {
+    return k > 0 ? -std::expm1(-4 * k) * std::exp(-2 * size) : std::expm1(4 * k) * std::exp(-4 * k - 2 * size);
+}
+
+}  // namespace
+
 auto ising_chain(double coupling, double field, double temperature) -> Result<IsingChain> {
     if (!hot(temperature) || !std::isfinite(coupling) || !std::isfinite(field)) {
         return domain<IsingChain>();
@@ -312,8 +322,7 @@ auto ising_chain(double coupling, double field, double temperature) -> Result<Is
     // -d ln(lambda) / d beta, with d r / d K = -2 q^2 / r.
     const double by_k = 1 - (r == 0.0 ? 0.0 : 2 * q * (q / r) / (c + r));
     const double energy = -coupling * by_k - std::abs(field) * m;
-    // The product of the eigenvalues over e^2K is 1 - e^(-4K).
-    const double product = std::exp(-2 * size) - q * q;
+    const double product = scaled_product(k, size);
     const double ratio = std::abs(product) / square(c + r);
     const double length = k == 0.0 ? 0.0 : ratio >= 1 ? std::numeric_limits<double>::infinity() : -1 / std::log(ratio);
     return IsingChain{.free_energy = -temperature * log_top, .energy = energy, .magnetization = field < 0 ? -m : m,
@@ -332,10 +341,10 @@ auto ising_ring_log_partition(double coupling, double field, double temperature,
         const double q = std::exp(-2 * k - size);
         // The smaller eigenvalue over the greater, with its sign, from the product.
         const double top = c + std::hypot(s, q);
-        const double ratio = (std::exp(-2 * size) - q * q) / square(top);
+        const double ratio = scaled_product(k, size) / square(top);
         const auto count = static_cast<double>(n);
         // For an odd ring of an antiferromagnet the powers nearly cancel: ratio = -(1 - 2c / top).
-        const double rest = ratio < 0 && n % 2 != 0 ? std::log(-std::expm1(count * std::log1p(-2 * c / top)))
+        const double rest = ratio < 0 && n % 2 != 0 ? std::log(-std::expm1(count * std::log1p(-std::min(1.0, 2 * c / top))))
                                                     : std::log1p(std::pow(std::abs(ratio), count));
         return count * (-chain.free_energy / temperature) + rest;
     }).and_then([](double v) { return std::isfinite(v) ? Result<double>{v} : make_error<double>(MathError::overflow); });

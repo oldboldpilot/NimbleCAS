@@ -18,12 +18,19 @@ using std::numbers::egamma;
 using std::numbers::ln2;
 using std::numbers::pi;
 
-constexpr double kLargeShape = 1e3;  // from here closed entropies cancel
 
 auto undefined() -> Result<double> { return make_error<double>(MathError::undefined_value); }
 auto order(std::size_t n) -> double { return static_cast<double>(n); }
 auto factorial(std::size_t n) -> double { return std::tgamma(order(n) + 1.0); }
 auto psi(double x) -> double { return digamma(x).value_or(std::numeric_limits<double>::quiet_NaN()); }
+// log x - psi(x), which the closed entropies need for large x without the cancellation.
+auto log_minus_psi(double x) -> double {
+    if (x < 15.0) {
+        return std::log(x) - psi(x);
+    }
+    const double r = 1.0 / (x * x);
+    return 0.5 / x + r * (1.0 / 12.0 - r * (1.0 / 120.0 - r * (1.0 / 252.0 - r * (1.0 / 240.0 - r / 132.0))));
+}
 // An entropy computed with a function that may have failed is left to the quadrature.
 auto if_finite(double v) -> std::optional<double> { return std::isfinite(v) ? std::optional{v} : std::nullopt; }
 
@@ -94,6 +101,9 @@ public:
                      : from_shape_numbers(n, v * w * std::exp(2.0 * m_), (w + 2.0) * std::sqrt(v), excess);
     }
     [[nodiscard]] auto mode() const -> Result<double> override { return std::exp(m_ - s_ * s_); }
+    [[nodiscard]] auto standard() const -> std::optional<Standard> override {
+        return m_ == 0.0 ? std::nullopt : std::optional{Standard{std::make_shared<LognormalLaw>(0.0, s_), false}};
+    }
     [[nodiscard]] auto closed_entropy() const -> std::optional<double> override {
         return m_ + 0.5 + kLogRoot2Pi + std::log(s_);
     }
@@ -122,6 +132,9 @@ public:
     [[nodiscard]] auto center() const -> std::optional<double> override { return 0.5; }
     [[nodiscard]] auto mode() const -> Result<double> override { return undefined(); }
     [[nodiscard]] auto closed_entropy() const -> std::optional<double> override { return 0.0; }
+    [[nodiscard]] auto ordered(double k, double n) const -> std::optional<Result<LawPtr>> override {
+        return beta_law(k, n - k + 1.0);
+    }
 };
 
 class ExponentialLaw final : public NamedLaw {
@@ -129,7 +142,7 @@ public:
     using NamedLaw::NamedLaw;
     [[nodiscard]] auto range() const -> Range override { return {0.0, kInf}; }
     [[nodiscard]] auto log_density(double x) const -> Result<double> override { return -x; }
-    [[nodiscard]] auto tails(double x) const -> Result<Tails> override { return from_log_hazard(std::log(x)); }
+    [[nodiscard]] auto tails(double x) const -> Result<Tails> override { return from_hazard(x, std::log(x)); }
     [[nodiscard]] auto closed_quantile(const Level& level) const -> std::optional<Result<double>> override {
         return -level.log_upper();
     }
@@ -156,7 +169,7 @@ public:
     }
     [[nodiscard]] auto mode() const -> Result<double> override { return std::max(a_ - 1.0, 0.0); }
     [[nodiscard]] auto closed_entropy() const -> std::optional<double> override {
-        return a_ < kLargeShape ? if_finite(a_ + std::lgamma(a_) + (1.0 - a_) * psi(a_)) : std::nullopt;
+        return if_finite(0.5 * std::log(a_) + kLogRoot2Pi + log_gamma_correction(a_) + (a_ - 1.0) * log_minus_psi(a_));
     }
     [[nodiscard]] auto draw(Rng& rng) const -> Result<double> override { return std::exp(draw_log_gamma(rng, a_)); }
 
@@ -190,7 +203,7 @@ public:
     }
     [[nodiscard]] auto mode() const -> Result<double> override { return 1.0 / (a_ + 1.0); }
     [[nodiscard]] auto closed_entropy() const -> std::optional<double> override {
-        return a_ < kLargeShape ? if_finite(a_ + std::lgamma(a_) - (1.0 + a_) * psi(a_)) : std::nullopt;
+        return if_finite(-1.5 * std::log(a_) + kLogRoot2Pi + log_gamma_correction(a_) + (a_ + 1.0) * log_minus_psi(a_));
     }
     [[nodiscard]] auto draw(Rng& rng) const -> Result<double> override { return std::exp(-draw_log_gamma(rng, a_)); }
 
@@ -240,9 +253,9 @@ public:
     }
     [[nodiscard]] auto closed_entropy() const -> std::optional<double> override {
         const double s = a_ + b_;
-        return s < kLargeShape
-                   ? if_finite(log_beta(a_, b_) - (a_ - 1.0) * psi(a_) - (b_ - 1.0) * psi(b_) + (s - 2.0) * psi(s))
-                   : std::nullopt;
+        return if_finite(0.5 * (std::log(a_ / s) + std::log(b_ / s) - std::log(s)) + kLogRoot2Pi +
+                         log_gamma_correction(a_) + log_gamma_correction(b_) - log_gamma_correction(s) +
+                         (a_ - 1.0) * log_minus_psi(a_) + (b_ - 1.0) * log_minus_psi(b_) - (s - 2.0) * log_minus_psi(s));
     }
     [[nodiscard]] auto draw(Rng& rng) const -> Result<double> override {
         const double x = draw_log_gamma(rng, a_);
@@ -326,7 +339,7 @@ public:
     }
     [[nodiscard]] auto mode() const -> Result<double> override { return std::sqrt(std::max(2.0 * a_ - 1.0, 0.0)); }
     [[nodiscard]] auto closed_entropy() const -> std::optional<double> override {
-        return a_ < kLargeShape ? if_finite(a_ + std::lgamma(a_) - 0.5 * ln2 + (0.5 - a_) * psi(a_)) : std::nullopt;
+        return if_finite(kLogRoot2Pi - 0.5 * ln2 + log_gamma_correction(a_) + (a_ - 0.5) * log_minus_psi(a_));
     }
     [[nodiscard]] auto draw(Rng& rng) const -> Result<double> override {
         return std::exp(0.5 * (draw_log_gamma(rng, a_) + ln2));
@@ -418,8 +431,9 @@ public:
     [[nodiscard]] auto mode() const -> Result<double> override { return 0.0; }
     [[nodiscard]] auto closed_entropy() const -> std::optional<double> override {
         const double a = 0.5 * v_;
-        return v_ < kLargeShape ? if_finite((a + 0.5) * (psi(a + 0.5) - psi(a)) + 0.5 * std::log(v_) + log_beta(a, 0.5))
-                                : std::nullopt;
+        const double b = a + 0.5;
+        return if_finite(0.5 * std::log1p(0.5 / a) + kLogRoot2Pi + 0.5 + b * (log_minus_psi(a) - log_minus_psi(b)) +
+                         log_gamma_correction(a) - log_gamma_correction(b));
     }
     [[nodiscard]] auto draw(Rng& rng) const -> Result<double> override {
         const double z = draw_normal(rng);
@@ -530,9 +544,10 @@ public:
     [[nodiscard]] auto closed_entropy() const -> std::optional<double> override {
         const double a = 0.5 * m_;
         const double b = 0.5 * n_;
-        return a + b < kLargeShape ? if_finite(log_beta(a, b) + std::log(n_ / m_) + (1.0 - a) * psi(a) - (1.0 + b) * psi(b) +
-                                               (a + b) * psi(a + b))
-                                   : std::nullopt;
+        const double s = a + b;
+        return if_finite(0.5 * std::log(1.0 / a + 1.0 / b) + kLogRoot2Pi + log_gamma_correction(a) + log_gamma_correction(b) -
+                         log_gamma_correction(s) + (a - 1.0) * log_minus_psi(a) + (b + 1.0) * log_minus_psi(b) -
+                         s * log_minus_psi(s));
     }
     [[nodiscard]] auto draw(Rng& rng) const -> Result<double> override {
         const double x = draw_log_gamma(rng, 0.5 * m_);
@@ -556,7 +571,7 @@ public:
         const double log_x = std::log(x);
         return x == 0.0 ? at_power_end(k_, 0.0) : std::log(k_) + (k_ - 1.0) * log_x - std::exp(k_ * log_x);
     }
-    [[nodiscard]] auto tails(double x) const -> Result<Tails> override { return from_log_hazard(k_ * std::log(x)); }
+    [[nodiscard]] auto tails(double x) const -> Result<Tails> override { return from_hazard(std::pow(x, k_), k_ * std::log(x)); }
     [[nodiscard]] auto closed_quantile(const Level& level) const -> std::optional<Result<double>> override {
         return std::exp(std::log(-level.log_upper()) / k_);
     }
@@ -602,7 +617,7 @@ public:
         return x == 0.0 || log_t > 700.0 ? -kInf : std::log(a_) + log_t - std::log(x) - std::exp(log_t);
     }
     [[nodiscard]] auto tails(double x) const -> Result<Tails> override {
-        return swapped(from_log_hazard(-a_ * std::log(x)));
+        return swapped(from_hazard(std::pow(x, -a_), -a_ * std::log(x)));
     }
     [[nodiscard]] auto closed_quantile(const Level& level) const -> std::optional<Result<double>> override {
         return std::exp(-std::log(-level.log_lower()) / a_);
@@ -674,7 +689,7 @@ public:
     [[nodiscard]] auto tails(double z) const -> Result<Tails> override {
         // log(1 + s z) / s is z when s z is too small to matter, or to be a double.
         const double hazard = std::abs(s_ * z) < 1e-17 ? z : std::log1p(s_ * z) / s_;
-        return from_log_hazard(std::log(hazard));
+        return from_hazard(hazard, std::log(hazard));
     }
     [[nodiscard]] auto closed_quantile(const Level& level) const -> std::optional<Result<double>> override {
         return std::expm1(-s_ * level.log_upper()) / s_;
@@ -710,7 +725,7 @@ public:
         return std::log(a_) - (a_ + 1.0) * std::log(x);
     }
     [[nodiscard]] auto tails(double x) const -> Result<Tails> override {
-        return from_log_hazard(std::log(a_) + std::log(std::log(x)));
+        return from_hazard(a_ * std::log(x), std::log(a_) + std::log(std::log(x)));
     }
     [[nodiscard]] auto closed_quantile(const Level& level) const -> std::optional<Result<double>> override {
         return std::exp(-level.log_upper() / a_);
@@ -964,7 +979,8 @@ public:
     [[nodiscard]] auto tails(double x) const -> Result<Tails> override {
         const double u = a_ * std::log(x);
         // -log(1 - x^a) is x^a when that is tiny.
-        return from_log_hazard(std::log(b_) + (u < -40.0 ? u : std::log(-log1m_exp(u))));
+        const double one = u < -40.0 ? std::exp(u) : -log1m_exp(u);
+        return from_hazard(b_ * one, std::log(b_) + (u < -40.0 ? u : std::log(one)));
     }
     [[nodiscard]] auto closed_quantile(const Level& level) const -> std::optional<Result<double>> override {
         return std::exp(log1m_exp(level.log_upper() / b_) / a_);

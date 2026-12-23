@@ -338,12 +338,12 @@ auto prepare(const FlatModel& flat, const Structure& s) -> Checked<Solver> {
         .transform([&] { return std::move(a.out); });
 }
 
-auto solve(const Solver& solver, std::vector<double>& values, std::vector<double>& work)
+auto solve(const Solver& solver, std::vector<double>& values, std::vector<double>& work, int limit)
     -> Checked<void> {
     std::vector<double> out;
     return each(solver.stages, [&](const Stage& stage) -> Checked<void> {
         Checked<bool> done = stage.torn.empty();
-        for (int it = 0; it < 200 && done && !*done; ++it) {
+        for (int it = 0; it < limit && done && !*done; ++it) {
             done = newton(stage, values, work, out);
             if (stage.linear && done) {
                 done = true;
@@ -554,13 +554,13 @@ auto start(const Model& model) -> Checked<System> {
 }
 
 // Sets time and states, and solves for the rest.
-auto at(System& s, double t, std::span<const double> y) -> Checked<void> {
+auto at(System& s, double t, std::span<const double> y, int limit = 200) -> Checked<void> {
     s.values.front() = t;
     auto value = y.begin();
     for (const std::size_t slot : s.state_slots) {
         s.values[slot] = *value++;
     }
-    return detail::solve(s.solver, s.values, s.work);
+    return detail::solve(s.solver, s.values, s.work, limit);
 }
 
 auto run_program(System& s, const Program& p) -> Result<std::vector<double>> {
@@ -714,7 +714,7 @@ private:
     // several solutions, Newton's method started far away, or at whatever was solved last, can
     // land on another one, so it starts at the kept point nearest in time and takes the way from
     // there in steps that move the unknowns little.
-    auto follow(double t, std::span<const double> state) -> Checked<void> {
+    auto follow(double t, std::span<const double> state, bool trial = false) -> Checked<void> {
         const bool iterates = std::ranges::any_of(
             s_.solver.stages, [](const detail::Stage& stage) { return !stage.torn.empty(); });
         if (!iterates) {
@@ -725,6 +725,12 @@ private:
             anchors_, {}, [t](const Anchor& a) { return std::abs(a.time - t); });
         s_.values = from.values;
         constexpr double finest = 1.0 / 4096.0;
+        // A trial state of the solver can be very far from any it will accept, and walking there
+        // can cost any amount of work: that walk is given up after this many solves, and the
+        // solver shortens its step. A short piece of it that needs many Newton steps is better
+        // halved. A state that is kept is walked to however far it is.
+        int solves = 256;
+        constexpr int trial_limit = 50;
         double done = 0.0;
         double step = 1.0;
         auto& between = between_;
@@ -740,7 +746,12 @@ private:
                 ++wanted;
             }
             before = s_.values;
-            auto solved = at(s_, from.time + to * (t - from.time), between);
+            auto solved = at(s_, from.time + to * (t - from.time), between,
+                             !trial || step <= finest ? 200 : trial_limit);
+            if (trial && --solves == 0 && !(solved && to == 1.0)) {
+                return fail(MathError::not_converged,
+                            "the equations do not lead from the solved point to the state");
+            }
             if (solved && (step <= finest || near_to(before))) {
                 done = to;
                 step *= 2.0;
@@ -924,11 +935,14 @@ private:
         const auto there = [this, &reported](double t, std::span<const double> state) {
             return follow(t, state).transform_error(reported);
         };
+        const auto tried = [this, &reported](double t, std::span<const double> state) {
+            return follow(t, state, true).transform_error(reported);
+        };
         const OdeRhs rhs = [&](double t, std::span<const double> state,
                                std::span<double> rate) -> Result<void> {
             // Where the model is not defined the rates are not numbers: the solver then tries a
             // smaller step. An error returned to it would end the integration.
-            return there(t, state)
+            return tried(t, state)
                 .and_then([&] { return s_.rates.tape.run(s_.values, s_.work, rate); })
                 .or_else([rate](MathError) -> Result<void> {
                     std::ranges::fill(rate, std::numeric_limits<double>::quiet_NaN());

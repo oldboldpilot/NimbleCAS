@@ -35,14 +35,11 @@ Each function is not_implemented when |tau| is above 1e15 or Im tau is below 1e-
 
 ## Example
 
-From `tests/modular_functions_tests.cpp`: `modular_lambda({0.3, 0.8})` is
-0.7660028750453566524 + 0.4097863252796356457 i. The test checks it to a relative error of 4e-16.
+From `tests/modular_functions_tests.cpp` (function `table`): the test checks `modular_lambda({0.3, 0.8})`
+against 0.7660028750453566524 + 0.4097863252796356457 i to a relative error of 4e-16 of the modulus.
 
 ```cpp
-import std;
-import nimblecas.core;
-import nimblecas.modular_functions;
-
-// 0.7660028750453566524 + 0.4097863252796356457 i
-auto lambda = nimblecas::modular_lambda({0.3, 0.8});  // Result<std::complex<double>>
+near(t, modular_lambda({0.3, 0.8}), {0.7660028750453566524, 0.4097863252796356457}, "modular_lambda");
 ```
+
+The value is 0.7660028750453566524 + 0.4097863252796356457 i.

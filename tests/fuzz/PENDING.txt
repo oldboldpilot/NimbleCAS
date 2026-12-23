@@ -3,7 +3,6 @@
 bondstrat
 calcvar
 celestial
-cheigen
 compsense
 constants
 control
@@ -28,16 +27,13 @@ integrate
 inteq
 interpolation
 jit
-krylov
 laplace
 marketdata
-matstruct
 mcmc
 mechanics
 mmstrat
 modgcd_dist
 montecarlo
-numeigen
 numeric
 ode
 optimize
@@ -63,7 +59,6 @@ pricing
 probdist
 probmethod
 qmc
-qrschur
 quantum
 riskextra
 rng
@@ -81,7 +76,6 @@ splines
 statinfer
 stats
 stochastic
-svd
 svgplot
 symconst
 taskdag

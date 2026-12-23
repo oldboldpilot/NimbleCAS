@@ -16,12 +16,12 @@ reference and on `main`. **Missing** names the backlog row that will add it. "Re
 | 6 Exp. integrals | Ei, E₁, li, Si, Ci, Shi, Chi, real; Ein, si, Cin, f, g, complex ([incomplete_gamma](incomplete_gamma.md)) | — |
 | 7 Error functions | erf, erfc (std), erfi, erfcx, w(z), Dawson, C, S, Voigt profile; complex erf, erfc; Fresnel F, f, g, Goodwin–Staton G, iⁿerfc, complex, Voigt U(x,t), V(x,t) ([error_integrals](error_integrals.md)) | — |
 | 8 Incomplete Γ, B | P, Q, I_x, E_n (integer n); inverses of P and I_x; γ(a,z), Γ(a,z), γ\*, B_x, E_p, si/ci/Si/Ci(a,z), complex parameters and arguments ([incomplete_gamma](incomplete_gamma.md)) | — |
-| 9 Airy | Ai, Bi, Ai′, Bi′, real; complex Ai, Bi | Scorer Gi, Hi (BL-005b) |
-| 10 Bessel | J, Y, I, K, H⁽¹⁾, H⁽²⁾, j_n, y_n, order-0 Kelvin, real; i_n⁽¹⁾, k_n, h_n; complex J, Y, I, K, H; Bessel integrals | i_n⁽²⁾, Kelvin functions of order ν (BL-005b) |
-| 11 Struve | **H**_ν, **L**_ν; Anger **J**_ν, Weber **E**_ν | **K**_ν, **M**_ν, Lommel s, S, associated Anger–Weber **A**_ν (BL-005b) |
-| 12 Parabolic cylinder | U; V, D_ν | Ū, W (BL-005b) |
+| 9 Airy | Ai, Bi, Ai′, Bi′, real; complex Ai, Bi; Scorer Gi, Hi and derivatives, complex ([scorer](scorer.md)) | — |
+| 10 Bessel | J, Y, I, K, H⁽¹⁾, H⁽²⁾, j_n, y_n, order-0 Kelvin, real; i_n⁽¹⁾, k_n, h_n; complex J, Y, I, K, H; Bessel integrals; complex order, i_n⁽²⁾, Kelvin functions of order ν ([bessel_complex_order](bessel_complex_order.md)) | — |
+| 11 Struve | **H**_ν, **L**_ν; Anger **J**_ν, Weber **E**_ν; **K**_ν, **M**_ν, Lommel s, S, **A**_ν, complex ([struve_lommel](struve_lommel.md)) | — |
+| 12 Parabolic cylinder | U; V, D_ν; Ū, W, W′ ([parabolic_cylinder_w](parabolic_cylinder_w.md)) | — |
 | 13 Confluent | M, U; Whittaker M, W; complex M; Olver's **M** and U with complex parameters ([hypergeometric_functions](hypergeometric_functions.md)) | — |
-| 14 Legendre | P_l^m, P_ν, Y_l^m; Q_l, Q_l^m | general P_ν^μ, Q_ν^μ (both cuts), conical/Mehler (BL-005b) |
+| 14 Legendre | P_l^m, P_ν, Y_l^m; Q_l, Q_l^m; P_ν^μ, Q_ν^μ, Olver's **Q**, both cuts, complex degree and order, conical ([legendre_general](legendre_general.md)) | — |
 | 15 Hypergeometric | ₂F₁; complex ₂F₁; Olver's **F** with complex parameters ([hypergeometric_functions](hypergeometric_functions.md)) | — |
 | 16 Generalized hyp. | pFq; with complex parameters where the series converges ([hypergeometric_functions](hypergeometric_functions.md)) | continuation of ₚ₊₁Fₚ to \|z\| > 0.95 with complex parameters; Appell F₁–F₄, Meijer G (BL-005c) |
 | 17 q-hypergeometric | (a;q)_n, (a;q)_∞, rφs with its continuation, rψs, q-Appell Φ⁽¹⁾–Φ⁽⁴⁾, e_q, E_q, sin_q, cos_q, Sin_q, Cos_q ([q_functions](q_functions.md)); terminating sums, q-Stirling and q-Euler numbers, exact ([q_polynomials](q_polynomials.md)) | Φ⁽²⁾–Φ⁽⁴⁾ for \|x\|, \|y\| near 1; \|q\| = 1 |

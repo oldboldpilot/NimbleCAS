@@ -62,7 +62,8 @@ struct Event {
 };
 
 // At offset + k period the assignments are made to discrete variables, which hold between. At one
-// instant the samplers act in stages 0, 1 and 2; those of one stage all see the same values. A
+// instant the samplers act in stages 0, 1 and 2 (any other is a domain_error); those of one stage
+// all see the same values. A
 // sequential sampler acts after the others of its stage and makes its assignments one after
 // another, each seeing those before.
 struct Sampler {
@@ -369,7 +370,8 @@ struct Solver {
 // Newton's method runs over tearing variables only.
 auto prepare(const FlatModel& flat, const Structure& s) -> Checked<Solver>;
 // Solves for the unknowns in `values`, one per slot.
-auto solve(const Solver& solver, std::vector<double>& values, std::vector<double>& work)
-    -> Checked<void>;
+// At most `limit` Newton steps in each stage.
+auto solve(const Solver& solver, std::vector<double>& values, std::vector<double>& work,
+           int limit = 200) -> Checked<void>;
 
 }  // namespace nimblecas::sim::detail

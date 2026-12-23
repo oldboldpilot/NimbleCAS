@@ -215,6 +215,47 @@ auto main() -> int {
                                std::unexpected(MathError::domain_error),
                            "empty system -> domain_error");
               })
+        .test("right_sides_at_the_ends_of_the_range",
+              [](TestContext& t) {
+                  const std::vector<double> m{4.0, 1.0, 1.0, 3.0};
+                  for (const double unit : {1e200, 1e-200}) {
+                      const std::vector<double> b{5.0 * unit, 4.0 * unit};  // x = (1, 1)
+                      const auto r = nimblecas::cg(nimblecas::dense_matvec(m, 2), b);
+                      t.expect(r && r->converged && std::abs(r->x.at(0) / unit - 1.0) < 1e-9 &&
+                                   std::abs(r->x.at(1) / unit - 1.0) < 1e-9,
+                               "cg at an extreme size");
+                  }
+              })
+        .test("huge_counts_and_operators_that_cannot_be_built",
+              [](TestContext& t) {
+                  const std::vector<double> m{4.0, 1.0, 1.0, 3.0};
+                  const std::vector<double> b{5.0, 4.0};
+                  constexpr auto huge = std::numeric_limits<std::size_t>::max();
+                  const auto g = nimblecas::gmres(nimblecas::dense_matvec(m, 2), b, 1e-10, huge,
+                                                  huge);
+                  t.expect(g && g->converged, "a restart of SIZE_MAX is cut to the dimension");
+                  const auto wrong = nimblecas::cg(nimblecas::dense_matvec(m, 3), b);
+                  t.expect(wrong == std::unexpected(nimblecas::MathError::domain_error),
+                           "a matrix that is not n x n");
+                  const std::vector<int> offsets{0, 1};
+                  const std::vector<int> columns{7};
+                  const std::vector<double> one{1.0};
+                  const auto ritz = nimblecas::lanczos_ritz(
+                      nimblecas::csr_matvec(offsets, columns, one, 1), one, 1);
+                  t.expect(ritz == std::unexpected(nimblecas::MathError::overflow),
+                           "a column out of range gives no Ritz value");
+              })
+        .test("the_identity_has_one_ritz_value",
+              [](TestContext& t) {
+                  const std::vector<double> m{1.0, 0.0, 0.0, 1.0};
+                  const std::vector<double> start{1.0, 2.0};
+                  const auto r = nimblecas::lanczos_ritz(nimblecas::dense_matvec(m, 2), start, 2);
+                  const auto h =
+                      nimblecas::arnoldi_hessenberg(nimblecas::dense_matvec(m, 2), start, 2);
+                  t.expect(r && r->size() == 1 && std::abs(r->front() - 1.0) < 1e-12,
+                           "no value from a direction that is rounding");
+                  t.expect(h && h->dim == 1, "the same for Arnoldi");
+              })
         .test("csr_matvec_matches_dense_reference",
               [](TestContext& t) {
                   // A = [[1,2,0],[0,3,4],[5,0,6]] (deliberately non-symmetric).

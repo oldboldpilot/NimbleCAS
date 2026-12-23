@@ -272,14 +272,8 @@ struct Atom {
 };
 
 [[nodiscard]] auto to_i64(const BigInt& v) -> Result<std::int64_t> {
-    const std::string text = v.to_string();
-    std::int64_t out = 0;
-    const auto [end, ec] = std::from_chars(std::to_address(text.begin()),
-                                           std::to_address(text.end()), out);
-    if (ec != std::errc{}) {
-        return make_error<std::int64_t>(MathError::overflow);
-    }
-    return out;
+    const auto word = v.to_i64();
+    return word ? Result<std::int64_t>{*word} : make_error<std::int64_t>(MathError::overflow);
 }
 
 [[nodiscard]] auto rational_of(std::int64_t num, std::int64_t den) -> Result<BigRational> {

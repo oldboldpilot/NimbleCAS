@@ -78,7 +78,7 @@ and `IntegroDifferential` are the results of the formulas below.
 
 | Function | Result |
 |---|---|
-| `draw_stable` | one draw of the stable law, by Chambers, Mallows and Stuck |
+| `draw_stable` | one draw of the stable law, by Chambers, Mallows and Stuck, for 0 < alpha <= 2 and \|beta\| <= 1 |
 | `draw_tempered_stable` | the increment of the tempered stable law over time t, by rejection from the stable law |
 
 ## Limits
@@ -90,6 +90,9 @@ and `IntegroDifferential` are the results of the formulas below.
 - `levy_tempered_stable` needs alpha in (0, 2) and not 1. With decay = 0 (the stable case), alpha must be below 1.
   A symbol alpha is taken to be below 1.
 - `levy_subordinate` leaves out the strip, and its clock must have no continuous part.
+- `esscher_martingale_parameter` takes a model without symbols. It returns `undefined_value` when no theta is found
+  within 1e6.
+- `log_of_stochastic_exponential` returns `domain_error` for a jump of -1 or below.
 - `draw_tempered_stable` returns `not_implemented` for a time that takes more than 3e5 steps of the rejection method.
 
 ## Jump types
@@ -110,13 +113,15 @@ and `IntegroDifferential` are the results of the formulas below.
 
 ## Example
 
-From `tests/jump_calculus_tests.cpp`: the Merton jump diffusion dS = m S dt + h S dW + S (exp(z) - 1) dN~ is written
-with the variable `x`, and the formula of Ito and Levy is applied to ln(x).
+From `tests/jump_calculus_tests.cpp`, in the `equations` test: the Merton jump diffusion dS = m S dt + h S dW + S (exp(z) - 1) dN~
+is written with the variable `x`, and the formula of Ito and Levy is applied to ln(x).
 
 ```cpp
 const LevySde merton{.variable = "x", .drift = e("m*x"), .noise = e("h*x"), .jump = e("x*(exp(z) - 1)"),
                      .driver = levy_normal_jumps(e("l"), e("q"), e("v")).value()};
 const auto log = ito_levy_formula(merton, e("ln(x)")).value();
-// log.drift is  m - h^2/2 + l*(q - exp(q + v/2) + 1)
-// log.jump  is  z
+expect_values(t, log.drift, "m - h^2/2 + l*(q - exp(q + v/2) + 1)", "the logarithm, drift");
+expect_values(t, log.jump, "z", "the logarithm, jumps");
 ```
+
+The drift of ln(x) comes out as m - h^2/2 + l*(q - exp(q + v/2) + 1), and its jump as z.

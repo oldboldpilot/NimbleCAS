@@ -87,10 +87,13 @@ and the greedy algorithm. Elements are `0` to `n-1`; results are ascending lists
 
 ## Example
 
+From `tests/matroids_tests.cpp`, in the `other kinds` test:
+
 ```cpp
-auto m = uniform_matroid(2, 4).value();         // at most 2 of 4 elements are independent
-auto r = m.rank_of(Elements{3, 0, 1}).value();  // r == 2
+t.expect(uniform_matroid(2, 4)->rank_of(Elements{3, 0, 1}) == 2U && !uniform_matroid(3, 2) && bases(uniform_matroid(2, 4).value())->size() == 6, "uniform");
 ```
+
+The rank of {3, 0, 1} in the uniform matroid of rank 2 on 4 elements is 2, and the matroid has 6 bases.
 
 ## See also
 

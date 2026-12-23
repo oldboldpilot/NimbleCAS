@@ -43,6 +43,10 @@ auto heat(TestContext& t) -> void {
     // The largest probability of X > 0 is s / (s + r) for the deviations s = 1 and r = 1/2.
     const auto tail = g_normal_tail(0.0, range).value();
     t.expect(std::abs(tail.largest - 2.0 / 3) < 1e-15 && std::abs(tail.smallest - 1.0 / 3) < 1e-15, "a tail");
+    // One variance: both are the normal probability. A far tail: 2/3 erfc(20 / sqrt 2) / 2 with the deviation 1/2.
+    const auto one = g_normal_tail(1.0, {.lower = 2.0, .upper = 2.0}).value();
+    t.expect(one.smallest == one.largest, "one variance");
+    t.expect(std::abs(g_normal_tail(10.0, range)->smallest / (std::erfc(20.0 / std::numbers::sqrt2) / 3.0) - 1.0) < 1e-12, "a small probability");
     t.expect(g_function(2.0, range) == 1.0 && g_function(-2.0, range) == -0.25, "G");
     t.expect(!g_function(1.0, {.lower = 2.0, .upper = 1.0}) && !g_normal_tail(0.0, {.lower = 0.0, .upper = 1.0}) && !solve_g_heat({}, range, 1.0, 0.0, {}) && !solve_g_heat([](double x) { return x; }, range, 1.0, 0.0, {.points = 1003}), "arguments");
 }

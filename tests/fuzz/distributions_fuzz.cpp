@@ -7,6 +7,7 @@ import nimblecas.distributions;
 import nimblecas.fuzz;
 import nimblecas.quadrature;
 import nimblecas.rng;
+import nimblecas.special;
 
 using namespace nimblecas;
 
@@ -427,7 +428,7 @@ auto truncation_is_conditioning(const Distribution& d, double p, double q) -> Ve
 // The number of variables that are at most x is binomial, so the CDFs of the order statistics add to n F(x).
 auto order_statistics_add_up(const Distribution& d, double p, int n) -> Verdict {
     const auto x = d.quantile(p);
-    if (!x) {
+    if (!x || d.density(*x) == std::unexpected(MathError::undefined_value)) {  // at a pole
         return fuzz::skip();
     }
     double sum = 0.0;
@@ -446,6 +447,53 @@ auto order_statistics_add_up(const Distribution& d, double p, int n) -> Verdict 
         return "cdf: " + *v;
     }
     return agree(masses, d.density(*x).transform([n](double f) { return n * f; }), 1e-10, d.is_discrete() ? 1.0 * n : 0.0);
+}
+
+// Skewness and kurtosis have no scale.
+auto shape_has_no_scale(double a, double scale, int which) -> Verdict {
+    const auto at = [&](double s) -> Made {
+        switch (which) {
+            case 0: return weibull_distribution(a, s);
+            case 1: return gamma_distribution(a, s);
+            case 2: return frechet_distribution(4.5 + a, s, 0.0);
+            case 3: return rice_distribution(std::min(a, 50.0) * s, s);
+            case 4: return laplace_distribution(0.0, s);
+            case 5: return lognormal_distribution(std::log(s), std::min(a, 2.0));
+            default: return triangular_distribution(0.0, s * a / 100.0, s);
+        }
+    };
+    const auto one = at(1.0);
+    const auto far = at(scale);
+    if (auto v = compared(agree(far.and_then(&Distribution::skewness), one.and_then(&Distribution::skewness), 1e-11, 1.0))) {
+        return "skewness: " + *v;
+    }
+    return agree(far.and_then(&Distribution::excess_kurtosis), one.and_then(&Distribution::excess_kurtosis), 1e-11, 1.0);
+}
+
+// For independent gamma variables X and Y the pair (X / (X + Y), X + Y) has the entropy of (X, Y) less E[log(X + Y)].
+auto entropy_of_a_share(double a, double b) -> Verdict {
+    const auto gamma = [](double s) { return gamma_distribution(s, 1.0).and_then(&Distribution::entropy); };
+    const auto sum = gamma(a).and_then([&](double x) {
+        return gamma(b).and_then([&](double y) {
+            return gamma(a + b).and_then([&](double z) {
+                return digamma(a + b).transform([&](double e) { return x + y - z - e; });
+            });
+        });
+    });
+    return agree(beta_distribution(a, b).and_then(&Distribution::entropy), sum, 1e-13, 30.0 + 1.0 / std::min(a, b));
+}
+
+// P(K > k) = P(fewer than r successes in k + r trials), by its r terms.
+auto rare_successes(int r, double p, double expected) -> Verdict {
+    const double k = std::floor(expected / p);
+    const double n = k + r;
+    double term = std::exp(n * std::log1p(-p));
+    double sum = 0.0;
+    for (int j = 0; j < r; ++j) {
+        sum += term;
+        term *= (n - j) / (j + 1.0) * p / (1.0 - p);
+    }
+    return agree(negative_binomial_distribution(r, p).and_then([&](const Distribution& d) { return d.survival(k); }), sum, 1e-12);
 }
 
 auto mixture_is_linear(const Distribution& a, const Distribution& b, double w, double p) -> Verdict {
@@ -900,6 +948,9 @@ auto main() -> int {
         .law("reflection", reflection, distributions(), inner())
         .law("truncation_is_conditioning", truncation_is_conditioning, distributions(), inner(), inner())
         .law("order_statistics_add_up", order_statistics_add_up, distributions(), inner(), small(1, 6))
+        .law("shape_has_no_scale", shape_has_no_scale, magnitudes(-0.5, 1.9), magnitudes(-250.0, 250.0), small(0, 6))
+        .law("entropy_of_a_share", entropy_of_a_share, magnitudes(-2.9, 8.6), magnitudes(-2.9, 8.6))
+        .law("rare_successes", rare_successes, small(1, 6), magnitudes(-11.0, -1.0), magnitudes(-2.0, 2.0))
         .law("mixture_is_linear", mixture_is_linear, continuous(), continuous(), reals(0.01, 0.99), inner())
         .law("gamma_recurrence", gamma_recurrence, magnitudes(-2.5, 3.0), magnitudes(-3.0, 3.0))
         .law("beta_recurrence", beta_recurrence, magnitudes(-2.5, 2.0), magnitudes(-2.5, 2.0), reals(0.001, 0.999))

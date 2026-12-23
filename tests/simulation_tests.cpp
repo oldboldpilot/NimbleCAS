@@ -436,6 +436,34 @@ auto main() -> int {
                                          1e-12 * (std::exp(v->front() / 0.025) - 1)) < 1e-12,
                            "diode");
               })
+        .test("options out of range are refused, not adjusted",
+              [](TestContext& t) {
+                  const auto with = [](std::uint8_t stage, int direction) {
+                      Component c;
+                      c.name = "m";
+                      c.variables = {"y"};
+                      c.discrete = {{"d", 0.0}};
+                      c.equations = {der(Expr::symbol("y")).add(num(-1))};
+                      c.initial = {{"y", 0.0}};
+                      c.samplers.push_back(
+                          {.period = 1.0, .offset = 0.5, .assign = {{"d", num(7)}}, .stage = stage});
+                      c.events.push_back({.when = Expr::symbol("y").add(num(-10)),
+                                          .direction = direction,
+                                          .assign = {}});
+                      return Model{.components = {c}, .connections = {}, .open = {}};
+                  };
+                  const auto last = simulate(with(2, -1), 1);
+                  const auto d = last ? series(*last, "m.d") : make_error<std::vector<double>>(
+                                                                   MathError::domain_error);
+                  t.expect(d && d->back() == 7, "stage 2 acts");
+                  for (const auto& bad : {with(3, 0), with(255, 0), with(1, 2), with(1, -2)}) {
+                      const auto run = simulate(bad, 1);
+                      t.expect(!run && run.error().code == MathError::domain_error, "simulate");
+                      const auto source = model_source(bad, "m");
+                      t.expect(!source && source.error().code == MathError::domain_error,
+                               "model_source");
+                  }
+              })
         .test("a trial step outside the domain",
               [](TestContext& t) {
                   // y' = -k (y - 1) goes from 0 to 1 and z' = sqrt(top - y) has a value all

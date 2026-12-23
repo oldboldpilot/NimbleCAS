@@ -204,8 +204,11 @@ auto shifts(double depth, std::int64_t l, double k, double outer) -> fuzz::Verdi
     if (l > 0) {
         return fuzz::pass();
     }
-    const double inside = std::sqrt(k * k + 2 * depth);
-    const double want = std::atan2(k * std::sin(inside), inside * std::cos(inside)) - k;
+    // The wave number inside is imaginary where a barrier is higher than the energy.
+    const double q = std::sqrt(std::abs(k * k + 2 * depth));
+    const bool under = k * k + 2 * depth < 0;
+    const double sine = q == 0 ? 1.0 : (under ? std::sinh(q) : std::sin(q)) / q;
+    const double want = std::atan2(k * sine, under ? std::cosh(q) : std::cos(q)) - k;
     const auto hard = phase_shift(v, 0, k, 1 + outer, 1);
     return holds(std::abs(std::remainder(*near_edge - want, pi)) < 1e-7 && hard && std::abs(std::remainder(*hard + k, pi)) < 1e-7,
                  show(*near_edge, want));

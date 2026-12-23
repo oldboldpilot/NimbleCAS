@@ -34,8 +34,8 @@
 //     rational spectral pipeline (e.g. characteristic_polynomial) needs.
 //
 //   * is_symmetric_positive_definite decides positive-definiteness EXACTLY through the sign
-//     of the LDL^T pivots (A symmetric and every D_ii > 0). No eigenvalue estimation, no
-//     tolerance.
+//     of the LDL^T pivots (A symmetric and every D_ii > 0), over big rationals. No
+//     eigenvalue estimation, no tolerance.
 //
 //   * A block-diagonal (or block-upper-triangular) matrix has determinant equal to the
 //     product of its diagonal blocks' determinants — exact, and directly verifiable via
@@ -51,10 +51,15 @@ export module nimblecas.matstruct;
 import std;
 import nimblecas.core;
 import nimblecas.ratpoly;
+import nimblecas.bigint;
+import nimblecas.bigrational;
 import nimblecas.matrix;
 import nimblecas.matdecomp;  // reuse is_symmetric et al. (no duplicated predicates)
 
 export namespace nimblecas {
+
+// The largest number of rows or columns the builders assemble; beyond it, not_implemented.
+inline constexpr std::size_t kMaxStructDim = 4096;
 
 // ---------------------------------------------------------------------------
 // LdltDecomposition — the result of ldlt_decompose: A = L * D * L^T.
@@ -108,12 +113,10 @@ struct LdltDecomposition {
 [[nodiscard]] auto is_block_upper_triangular(const Matrix& a,
                                              const std::vector<std::size_t>& block_sizes) -> bool;
 
-// Is A symmetric positive definite? Decided EXACTLY: A must be symmetric and the exact
-// LDL^T factorization must exist with every pivot D_ii > 0. A non-symmetric matrix, a zero
-// pivot (indefinite/semidefinite/singular), or a negative pivot yields false. If an
-// intermediate rational operation overflows int64 the result is conservatively false (the
-// matrix could not be certified positive definite within the int64 rational tier — the
-// bigrational tier lifts that ceiling).
+// Is A symmetric positive definite? Decided EXACTLY: A must be symmetric and every pivot of
+// its elimination positive, computed over big rationals so that no entry size changes the
+// answer. A non-symmetric matrix, a zero pivot (semidefinite or singular) or a negative pivot
+// yields false.
 [[nodiscard]] auto is_symmetric_positive_definite(const Matrix& a) -> bool;
 
 // --- exact symmetric factorizations ----------------------------------------
@@ -240,6 +243,9 @@ namespace {
 
 auto diagonal(const std::vector<Rational>& entries) -> Result<Matrix> {
     const std::size_t n = entries.size();
+    if (n > kMaxStructDim) {
+        return make_error<Matrix>(MathError::not_implemented);
+    }
     std::vector<Rational> buf(n * n);  // Rational{} default is 0/1
     for (std::size_t i = 0; i < n; ++i) {
         buf[i * n + i] = entries[i];
@@ -258,6 +264,9 @@ auto block_diagonal(const std::vector<Matrix>& blocks) -> Result<Matrix> {
         }
         total_rows = *tr;
         total_cols = *tc;
+    }
+    if (total_rows > kMaxStructDim || total_cols > kMaxStructDim) {
+        return make_error<Matrix>(MathError::not_implemented);
     }
     if (total_rows == 0 && total_cols == 0) {
         return Matrix{};  // 0x0
@@ -302,6 +311,9 @@ auto block_upper_triangular(const std::vector<std::vector<Matrix>>& block_rows) 
             return make_error<Matrix>(MathError::overflow);
         }
         total = *t;
+    }
+    if (total > kMaxStructDim) {
+        return make_error<Matrix>(MathError::not_implemented);
     }
     std::vector<std::size_t> offset(k);
     std::size_t acc = 0;
@@ -372,21 +384,41 @@ auto is_block_upper_triangular(const Matrix& a, const std::vector<std::size_t>& 
 }
 
 auto is_symmetric_positive_definite(const Matrix& a) -> bool {
-    auto ldlt = ldlt_decompose(a);  // fails on non-symmetric, zero pivot, or overflow
-    if (!ldlt) {
+    if (!a.is_square() || !is_symmetric(a)) {
         return false;
     }
+    // Elimination over big rationals: the pivots grow past 64 bits on small matrices, and an
+    // overflow must not read as "not positive definite".
     const std::size_t n = a.rows();
+    std::vector<std::vector<BigRational>> m(n);
     for (std::size_t i = 0; i < n; ++i) {
-        // A Rational is positive iff its numerator is (denominator is always > 0).
-        if (ldlt->d.at(i, i).numerator() <= 0) {
+        for (std::size_t j = 0; j < n; ++j) {
+            const Rational& r = a.at(i, j);
+            // A Rational's denominator is positive, so the quotient exists.
+            const auto x = BigRational::make(BigInt::from_i64(r.numerator()),
+                                             BigInt::from_i64(r.denominator()));
+            if (!x) {
+                return false;
+            }
+            m.at(i).push_back(*x);
+        }
+    }
+    for (std::size_t k = 0; k < n; ++k) {
+        if (m.at(k).at(k).sign() <= 0) {
             return false;
+        }
+        for (std::size_t i = k + 1; i < n; ++i) {
+            const auto factor = m.at(i).at(k).divide(m.at(k).at(k));
+            if (!factor) {
+                return false;
+            }
+            for (std::size_t j = k + 1; j < n; ++j) {
+                m.at(i).at(j) = m.at(i).at(j).subtract(factor->multiply(m.at(k).at(j)));
+            }
         }
     }
     return true;
 }
-
-// --- exact LDL^T -------------------------------------------------------------
 
 auto ldlt_decompose(const Matrix& a) -> Result<LdltDecomposition> {
     if (!a.is_square()) {

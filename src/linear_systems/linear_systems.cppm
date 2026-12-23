@@ -63,8 +63,8 @@ struct RealMatrix {
 [[nodiscard]] auto eigenvalues(const RealMatrix& a) -> Result<std::vector<Complex>>;
 
 // a = u diag(s) v' with k = min(rows, cols) singular values, decreasing. Columns of u (of v when a
-// has fewer rows than columns) that belong to a value of exactly 0 are zero. By one-sided Jacobi:
-// nimblecas::svd does not converge on some rank-deficient matrices that arise here.
+// has fewer rows than columns) that belong to a value of exactly 0 are zero, where nimblecas::svd
+// completes them to a basis. By one-sided Jacobi.
 struct SingularValues {
     RealMatrix u, v;
     std::vector<double> s;

@@ -156,16 +156,13 @@ namespace {
 
 }  // namespace
 
-auto exact_value(const Expr& e, const BigRational& x, const BigRational& y)
+auto exact_value(const Expr& e, const std::function<std::optional<BigRational>(const std::string&)>& value_of)
     -> std::optional<BigRational> {
     const auto value = std::visit(
         [&](const auto& n) -> std::optional<BigRational> {
             using Node = std::remove_cvref_t<decltype(n)>;
             if constexpr (std::same_as<Node, SymbolNode>) {
-                if (n.name == "x") {
-                    return x;
-                }
-                return n.name == "y" ? std::optional{y} : std::nullopt;
+                return value_of(n.name);
             } else if constexpr (std::same_as<Node, ConstantNode>) {
                 if (const auto i = as<std::int64_t>(n.value)) {
                     return BigRational::from_int(**i);
@@ -187,7 +184,7 @@ auto exact_value(const Expr& e, const BigRational& x, const BigRational& y)
                 }();
                 auto out = BigRational::from_int(sum ? 0 : 1);
                 for (const Expr& operand : operands) {
-                    const auto v = exact_value(operand, x, y);
+                    const auto v = exact_value(operand, value_of);
                     if (!v) {
                         return std::nullopt;
                     }
@@ -198,14 +195,14 @@ auto exact_value(const Expr& e, const BigRational& x, const BigRational& y)
                 }
                 return out;
             } else if constexpr (std::same_as<Node, PowerNode>) {
-                const auto base = exact_value(n.base, x, y);
-                const auto exponent = exact_value(n.exponent, x, y);
+                const auto base = exact_value(n.base, value_of);
+                const auto exponent = exact_value(n.exponent, value_of);
                 return base && exponent ? raised(*base, *exponent) : std::nullopt;
             } else {
                 auto out = BigRational::from_int(
                     static_cast<std::int64_t>(std::hash<std::string>{}(n.name) % 97) + 2);
                 for (const Expr& operand : n.args) {
-                    const auto v = exact_value(operand, x, y);
+                    const auto v = exact_value(operand, value_of);
                     if (!v) {
                         return std::nullopt;
                     }
@@ -217,6 +214,13 @@ auto exact_value(const Expr& e, const BigRational& x, const BigRational& y)
         },
         e.node().value);
     return value && moderate(*value) ? value : std::nullopt;
+}
+
+auto exact_value(const Expr& e, const BigRational& x, const BigRational& y)
+    -> std::optional<BigRational> {
+    return exact_value(e, [&](const std::string& name) {
+        return name == "x" ? std::optional{x} : name == "y" ? std::optional{y} : std::nullopt;
+    });
 }
 
 auto coefficients() -> Domain<std::int64_t> {

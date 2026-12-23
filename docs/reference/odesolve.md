@@ -30,6 +30,9 @@ Hamiltonian systems, of two-point boundary value problems, and forward sensitivi
   pair that leaves no such trace in the samples is not seen.
 - `OdeEvent::samples` (1 to 8) and `OdeEvent::dips` lower that for an event that moves slowly:
   fewer looks at `g` cost less and can miss more crossings.
+- `OdeOptions::continuous = false` skips the continuous output where only the nodes are read: the
+  nodes, states and events are the same, and `at()` between the nodes gives `domain_error`. `dop853`
+  then needs three evaluations fewer in each step.
 - The continuous output has a lower order than some of the steps: 4 for `dormand_prince54`, 7 for
   `dop853`, 3 for `rk4`, `radau5`, `rodas4` and the splitting methods, the number of stages for
   `implicit_midpoint`, `gauss4` and `gauss6`, the current order for `bdf` and one more for `adams`.

@@ -55,7 +55,7 @@ struct FractionalDifferential {
                                           std::string_view path = "w") -> Result<FractionalDifferential>;
 // E f(t, B_t) for an f that is a sum of terms c w^n exp(k w), with c and k free of w. domain_error for another f.
 [[nodiscard]] auto fractional_mean(const Expr& f, const Expr& hurst, std::string_view time = "t", std::string_view path = "w") -> Result<Expr>;
-// The solution of dX = m X dt + s X dB, X_0 = x0: x0 exp(m t + s B_t), with - s^2 t^2H / 2 in the exponent for the
+// The solution of dX = m X dt + s X dB, X_0 = x0: x0 exp(m t + s B_t), with - s^2 t^(2H) / 2 in the exponent for the
 // integral of Wick and Ito.
 [[nodiscard]] auto fractional_geometric_motion(const Expr& m, const Expr& s, const Expr& x0, const Expr& hurst, FractionalIntegral integral,
                                                std::string_view time = "t", std::string_view path = "w") -> Result<Expr>;
