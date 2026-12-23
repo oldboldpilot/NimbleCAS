@@ -47,7 +47,7 @@ Knuth's books see [taocp-coverage.md](taocp-coverage.md).
 | **10 Networks and flows** | `graph`: `max_flow`, `min_cost_flow`, `assignment`; `graph_algorithms`: `gomory_hu_tree`, `steiner_tree` | |
 | **11 Partially ordered sets** | `posets`: `chain_decomposition`, `realizer`, `zeta_polynomial`, `count_linear_extensions`; `combinatorial_generation`: `topological_orders` | |
 | **12 Combinatorial designs** | | |
-| Block designs, Latin squares | `experiment`: `balanced_incomplete_blocks`; `classic_algorithms`: `orthogonal_latin_squares` | Finite geometries, difference sets, Steiner systems, Hadamard matrices |
+| Block designs, Latin squares | `experiment`: `balanced_incomplete_blocks`; `classic_algorithms`: `orthogonal_latin_squares`; `designs`: `projective_geometry`, `singer_difference_set`, `steiner_triple_system`, `hadamard_matrix` | |
 | Matroids | | All of it |
 | **13 Geometry** | | |
 | Lattice points, reduction | `diophantine`: `lll_reduce`, `shortest_vector` | |

@@ -3514,6 +3514,20 @@ target_link_libraries(posets_tests
 add_test(NAME posets_tests COMMAND posets_tests)
 nimblecas_add_fuzz(posets nimblecas_bigint nimblecas_bigrational)
 
+# ---- nimblecas.designs : block designs, finite geometries, difference sets, Hadamard matrices ----
+add_library(nimblecas_designs ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_designs PUBLIC
+  FILE_SET CXX_MODULES FILES src/designs/designs.cppm)
+target_sources(nimblecas_designs PRIVATE src/designs/designs.cpp)
+target_link_libraries(nimblecas_designs
+  PUBLIC nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_integers nimblecas_table_field)
+add_executable(designs_tests tests/designs_tests.cpp)
+target_link_libraries(designs_tests
+  PRIVATE nimblecas_designs nimblecas_coding_theory nimblecas_core nimblecas_testing std_module)
+add_test(NAME designs_tests COMMAND designs_tests)
+nimblecas_add_fuzz(designs nimblecas_table_field)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC

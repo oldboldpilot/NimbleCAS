@@ -38,6 +38,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_currency.cpp
   src/standard_library/bind_dae.cpp
   src/standard_library/bind_daenl.cpp
+  src/standard_library/bind_designs.cpp
   src/standard_library/bind_diff.cpp
   src/standard_library/bind_diffgeom.cpp
   src/standard_library/bind_diophantine.cpp
@@ -221,6 +222,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_currency
   nimblecas_dae
   nimblecas_daenl
+  nimblecas_designs
   nimblecas_diff
   nimblecas_diffgeom
   nimblecas_diophantine
