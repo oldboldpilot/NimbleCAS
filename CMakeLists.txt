@@ -5547,6 +5547,20 @@ target_link_libraries(delay_stability_tests
 add_test(NAME delay_stability_tests COMMAND delay_stability_tests)
 nimblecas_add_fuzz(delay_stability nimblecas_eigensolve)
 
+# ---- nimblecas.decomposition_methods : Adomian decomposition and homotopy methods for systems and boundary values ----
+add_library(nimblecas_decomposition_methods ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_decomposition_methods PUBLIC
+  FILE_SET CXX_MODULES FILES src/decomposition_methods/decomposition_methods.cppm)
+target_sources(nimblecas_decomposition_methods PRIVATE src/decomposition_methods/decomposition_methods.cpp)
+target_link_libraries(nimblecas_decomposition_methods
+  PUBLIC nimblecas_core nimblecas_bigrational nimblecas_bigratpoly nimblecas_symbolic std_module
+  PRIVATE nimblecas_bigint nimblecas_bigmatrix nimblecas_diff nimblecas_evalnum nimblecas_expand nimblecas_expr_operators nimblecas_integers nimblecas_simplify)
+add_executable(decomposition_methods_tests tests/decomposition_methods_tests.cpp)
+target_link_libraries(decomposition_methods_tests
+  PRIVATE nimblecas_decomposition_methods nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_symbolic nimblecas_reader nimblecas_expand nimblecas_core nimblecas_testing std_module)
+add_test(NAME decomposition_methods_tests COMMAND decomposition_methods_tests)
+nimblecas_add_fuzz(decomposition_methods nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_symbolic nimblecas_evalnum nimblecas_expr_operators)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
