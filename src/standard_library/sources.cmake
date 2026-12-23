@@ -21,6 +21,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_bondstrat.cpp
   src/standard_library/bind_calcvar.cpp
   src/standard_library/bind_celestial.cpp
+  src/standard_library/bind_chaos.cpp
   src/standard_library/bind_collocation.cpp
   src/standard_library/bind_combinatorial_generation.cpp
   src/standard_library/bind_combinatorics.cpp
@@ -35,6 +36,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_diff.cpp
   src/standard_library/bind_diffgeom.cpp
   src/standard_library/bind_diophantine.cpp
+  src/standard_library/bind_discrete_maps.cpp
   src/standard_library/bind_distributions.cpp
   src/standard_library/bind_doubledouble.cpp
   src/standard_library/bind_draw.cpp
@@ -196,6 +198,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_bondstrat
   nimblecas_calcvar
   nimblecas_celestial
+  nimblecas_chaos
   nimblecas_collocation
   nimblecas_combinatorial_generation
   nimblecas_combinatorics
@@ -210,6 +213,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_diff
   nimblecas_diffgeom
   nimblecas_diophantine
+  nimblecas_discrete_maps
   nimblecas_distributions
   nimblecas_doubledouble
   nimblecas_draw

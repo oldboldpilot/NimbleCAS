@@ -3605,6 +3605,46 @@ target_link_libraries(graph_algorithms_tests
   PRIVATE nimblecas_graph_algorithms nimblecas_graph nimblecas_core nimblecas_testing std_module)
 add_test(NAME graph_algorithms_tests COMMAND graph_algorithms_tests)
 nimblecas_add_fuzz(graph_algorithms nimblecas_graph)
+# ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
+add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_connecting_orbits PUBLIC
+  FILE_SET CXX_MODULES FILES src/connecting_orbits/connecting_orbits.cppm)
+target_sources(nimblecas_connecting_orbits PRIVATE src/connecting_orbits/connecting_orbits.cpp)
+target_link_libraries(nimblecas_connecting_orbits
+  PUBLIC nimblecas_core nimblecas_bifurcation std_module
+  PRIVATE nimblecas_symbolic nimblecas_diff nimblecas_evalnum nimblecas_odesolve)
+add_executable(connecting_orbits_tests tests/connecting_orbits_tests.cpp)
+target_link_libraries(connecting_orbits_tests
+  PRIVATE nimblecas_connecting_orbits nimblecas_bifurcation nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+add_test(NAME connecting_orbits_tests COMMAND connecting_orbits_tests)
+nimblecas_add_fuzz(connecting_orbits nimblecas_bifurcation nimblecas_symbolic)
+
+# ---- nimblecas.discrete_maps : maps and symbolic dynamics ----
+add_library(nimblecas_discrete_maps ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_discrete_maps PUBLIC
+  FILE_SET CXX_MODULES FILES src/discrete_maps/discrete_maps.cppm)
+target_sources(nimblecas_discrete_maps PRIVATE src/discrete_maps/discrete_maps.cpp)
+target_link_libraries(nimblecas_discrete_maps
+  PUBLIC nimblecas_core nimblecas_bigint std_module
+  PRIVATE nimblecas_floquet)
+add_executable(discrete_maps_tests tests/discrete_maps_tests.cpp)
+target_link_libraries(discrete_maps_tests
+  PRIVATE nimblecas_discrete_maps nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME discrete_maps_tests COMMAND discrete_maps_tests)
+nimblecas_add_fuzz(discrete_maps nimblecas_bigint)
+
+# ---- nimblecas.chaos : Lyapunov spectra, dimensions, embedding, 0-1 test ----
+add_library(nimblecas_chaos ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_chaos PUBLIC
+  FILE_SET CXX_MODULES FILES src/chaos/chaos.cppm)
+target_sources(nimblecas_chaos PRIVATE src/chaos/chaos.cpp)
+target_link_libraries(nimblecas_chaos
+  PUBLIC nimblecas_core nimblecas_odesolve nimblecas_discrete_maps std_module)
+add_executable(chaos_tests tests/chaos_tests.cpp)
+target_link_libraries(chaos_tests
+  PRIVATE nimblecas_chaos nimblecas_discrete_maps nimblecas_odesolve nimblecas_core nimblecas_testing std_module)
+add_test(NAME chaos_tests COMMAND chaos_tests)
+nimblecas_add_fuzz(chaos nimblecas_discrete_maps nimblecas_odesolve)
 
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
