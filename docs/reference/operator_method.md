@@ -64,14 +64,34 @@ and `cos` or `sin` of b log(x).
 
 ## Example
 
-From the test in `tests/operator_method_tests.cpp`. The equation y'' + y = x^2 has the particular
-solution x^2 - 2. Its basis is cos x and sin x.
+From the test `polynomial_right_hand_side` in `tests/operator_method_tests.cpp`. The equation
+y'' + y = x^2 has the particular solution x^2 - 2. The test checks the value of the solution at
+several points, against x^2 - 2.
 
 ```cpp
-const auto p = BigRationalPoly::from_coeffs(
-    {BigRational::from_int(1), BigRational::from_int(0), BigRational::from_int(1)});
-const auto s = solve_linear_ode(p, Expr::symbol("x").pow(Expr::integer(2)));
-// s->particular is x^2 - 2; s->basis is cos x and sin x.
+import nimblecas.operator_method;
+import nimblecas.bigint;
+import nimblecas.bigrational;
+import nimblecas.bigratpoly;
+import nimblecas.evalnum;
+import nimblecas.symbolic;
+using namespace nimblecas;
+
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational {
+    return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value();
+}
+auto poly(std::initializer_list<std::int64_t> low_first) -> BigRationalPoly {
+    std::vector<BigRational> c;
+    for (const auto v : low_first) {
+        c.push_back(q(v));
+    }
+    return BigRationalPoly::from_coeffs(std::move(c));
+}
+auto num(std::int64_t v) -> Expr { return Expr::integer(v); }
+auto x() -> Expr { return Expr::symbol("x"); }
+
+const auto s = solve_linear_ode(poly({1, 0, 1}), x().pow(num(2)));
+const auto at_one = eval_double(s->particular, "x", 1.0);  // x^2 - 2 at x = 1, that is -1
 ```
 
 ## See also

@@ -49,14 +49,29 @@ import nimblecas.implicit;
 
 ## Example
 
-The Catalan numbers, from the test in `tests/implicit_tests.cpp`. The equation y = 1 + x y^2
-through (0, 1) gives the series 1, 1, 2, 5, 14, 42, 132, 429.
+The Catalan numbers, from the test `series` in `tests/implicit_tests.cpp`. The equation
+y = 1 + x y^2 through (0, 1) gives the coefficients 1, 1, 2, 5, 14, 42, 132, 429.
 
 ```cpp
-const auto x = Expr::symbol("x");
-const auto y = Expr::symbol("y");
-const auto f = Expr::sum({y, Expr::integer(-1), Expr::integer(-1).mul(x.mul(y.pow(Expr::integer(2))))});
-const auto s = implicit_series(f, "x", "y", BigRational::from_int(0), BigRational::from_int(1), 8);
+import nimblecas.implicit;
+import nimblecas.bigint;
+import nimblecas.bigrational;
+import nimblecas.symbolic;
+using namespace nimblecas;
+
+auto q(std::int64_t n, std::int64_t d = 1) -> BigRational {
+    return BigRational::make(BigInt::from_i64(n), BigInt::from_i64(d)).value();
+}
+auto num(std::int64_t v) -> Expr { return Expr::integer(v); }
+auto sym(std::string name) -> Expr { return Expr::symbol(std::move(name)); }
+auto sq(const Expr& e) -> Expr { return e.pow(num(2)); }
+auto neg(const Expr& e) -> Expr { return num(-1).mul(e); }
+
+const auto x = sym("x");
+const auto y = sym("y");
+const auto catalan = Expr::sum({y, num(-1), neg(x.mul(sq(y)))});
+const auto s = implicit_series(catalan, "x", "y", q(0), q(1), 8);
+// s->is_equal(series {1, 1, 2, 5, 14, 42, 132, 429}), as the test checks it.
 ```
 
 ## See also
