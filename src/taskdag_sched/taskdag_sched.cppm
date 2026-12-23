@@ -69,6 +69,9 @@ enum class Affinity : std::uint8_t {
 // Frozen table mapping OpId strings to target device affinity.
 using AffinityTable = std::map<OpId, Affinity, std::less<>>;
 
+// An optional cost table, borrowed: the table must outlive whatever holds this.
+using CostTableRef = std::optional<std::reference_wrapper<const CostTable>>;
+
 // Sanitizes a CostHint to prevent non-finite/hostile values from violating strict weak ordering.
 // - Non-finite or non-positive mean_seconds (<= 0.0) -> unknown ({0.0, 0.0}).
 // - Finite positive mean clamped to [1e-9, 1e9] seconds.
@@ -82,14 +85,14 @@ using AffinityTable = std::map<OpId, Affinity, std::less<>>;
 // 3. Unknown (0.0).
 // Returns a finite non-negative cost: 0.0 if unknown, else mean + lambda * sqrt(variance).
 [[nodiscard]] auto effective_cost(const CostHint& task_hint, std::string_view op,
-                                  const CostTable* table, const ScheduleParams& params) noexcept
+                                  CostTableRef table, const ScheduleParams& params) noexcept
     -> double;
 
 // Computes the deterministic execution order for a wavefront level of tasks.
 // Sorts by (effective_cost descending, TaskId ascending).
 // Strict no-op (preserves original level order) if all tasks are hint-free / unknown.
 [[nodiscard]] auto level_order(const TaskGraph& g, std::span<const TaskId> level,
-                               const CostTable* table, const ScheduleParams& params)
+                               CostTableRef table, const ScheduleParams& params)
     -> std::vector<TaskId>;
 
 // Deterministic mapping from Affinity enum to SGEE wire placement tag:
@@ -103,7 +106,7 @@ using AffinityTable = std::map<OpId, Affinity, std::less<>>;
 // Wavefront local executor that orders independent tasks within each level by effective cost
 // before fanning out across nimblecas.parallel::transform_index.
 // Produces outputs bit-identical to serial_executor().
-[[nodiscard]] auto cost_ordered_local_executor(const CostTable* table = nullptr,
+[[nodiscard]] auto cost_ordered_local_executor(CostTableRef table = std::nullopt,
                                                ScheduleParams params = {},
                                                std::size_t grain = 1) -> std::unique_ptr<Executor>;
 
@@ -142,8 +145,8 @@ struct HeteroSchedulePlan {
 
 [[nodiscard]] auto schedule_heterogeneous(
     const TaskGraph& g,
-    const AffinityTable* affinity_table = nullptr,
-    const HeteroCostTable* cost_table = nullptr,
+    std::optional<std::reference_wrapper<const AffinityTable>> affinity_table = std::nullopt,
+    std::optional<std::reference_wrapper<const HeteroCostTable>> cost_table = std::nullopt,
     std::int64_t remote_rtt_us = 500) -> Result<HeteroSchedulePlan>;
 
 }  // namespace nimblecas
@@ -229,7 +232,7 @@ struct TaskOutcome {
 
 class CostOrderedLocalExecutor final : public Executor {
 public:
-    explicit CostOrderedLocalExecutor(const CostTable* table, ScheduleParams params,
+    explicit CostOrderedLocalExecutor(CostTableRef table, ScheduleParams params,
                                       std::size_t grain)
         : table_(table), sched_(params), grain_(grain == 0 ? 1 : grain) {}
 
@@ -269,7 +272,7 @@ public:
     }
 
 private:
-    const CostTable* table_{nullptr};
+    CostTableRef table_;
     ScheduleParams sched_{};
     std::size_t grain_{1};
 };
@@ -288,15 +291,15 @@ auto sanitize(const CostHint& hint) noexcept -> CostHint {
     return CostHint{.mean_seconds = mean, .variance = var};
 }
 
-auto effective_cost(const CostHint& task_hint, std::string_view op, const CostTable* table,
+auto effective_cost(const CostHint& task_hint, std::string_view op, CostTableRef table,
                     const ScheduleParams& params) noexcept -> double {
     const CostHint s_task = sanitize(task_hint);
     CostHint selected_hint = s_task;
 
     // Tier 2: If per-task hint is unknown, check CostTable by non-empty OpId.
-    if (selected_hint.mean_seconds <= 0.0 && table != nullptr && !op.empty()) {
-        const auto it = table->find(op);
-        if (it != table->end()) {
+    if (selected_hint.mean_seconds <= 0.0 && table && !op.empty()) {
+        const auto it = table->get().find(op);
+        if (it != table->get().end()) {
             selected_hint = sanitize(it->second);
         }
     }
@@ -318,7 +321,7 @@ auto effective_cost(const CostHint& task_hint, std::string_view op, const CostTa
     return c;
 }
 
-auto level_order(const TaskGraph& g, std::span<const TaskId> level, const CostTable* table,
+auto level_order(const TaskGraph& g, std::span<const TaskId> level, CostTableRef table,
                  const ScheduleParams& params) -> std::vector<TaskId> {
     if (level.empty()) {
         return {};
@@ -368,7 +371,7 @@ auto to_placement(Affinity a) noexcept -> std::uint8_t {
     return 1;
 }
 
-auto cost_ordered_local_executor(const CostTable* table, ScheduleParams params,
+auto cost_ordered_local_executor(CostTableRef table, ScheduleParams params,
                                  std::size_t grain) -> std::unique_ptr<Executor> {
     return std::make_unique<taskdag_sched_detail::CostOrderedLocalExecutor>(table, params, grain);
 }
@@ -386,8 +389,8 @@ auto select_hetero_device(std::int64_t cpu_finish,
 
 auto schedule_heterogeneous(
     const TaskGraph& g,
-    const AffinityTable* affinity_table,
-    const HeteroCostTable* cost_table,
+    std::optional<std::reference_wrapper<const AffinityTable>> affinity_table,
+    std::optional<std::reference_wrapper<const HeteroCostTable>> cost_table,
     std::int64_t remote_rtt_us) -> Result<HeteroSchedulePlan> {
     if (remote_rtt_us < 0) {
         return make_error<HeteroSchedulePlan>(MathError::domain_error);
@@ -408,8 +411,9 @@ auto schedule_heterogeneous(
             }
 
             HeteroDeviceCost dc{};
-            if (cost_table != nullptr && !g.op_id(id).empty()) {
-                if (const auto it = cost_table->find(g.op_id(id)); it != cost_table->end()) {
+            if (cost_table && !g.op_id(id).empty()) {
+                const HeteroCostTable& table = cost_table->get();
+                if (const auto it = table.find(g.op_id(id)); it != table.end()) {
                     dc = it->second;
                 }
             }
@@ -418,8 +422,9 @@ auto schedule_heterogeneous(
             const std::int64_t r_us = std::max<std::int64_t>(1, dc.remote_us) + remote_rtt_us;
 
             Affinity aff = Affinity::hybrid;
-            if (affinity_table != nullptr && !g.op_id(id).empty()) {
-                if (const auto it = affinity_table->find(g.op_id(id)); it != affinity_table->end()) {
+            if (affinity_table && !g.op_id(id).empty()) {
+                const AffinityTable& table = affinity_table->get();
+                if (const auto it = table.find(g.op_id(id)); it != table.end()) {
                     aff = it->second;
                 }
             }

@@ -173,6 +173,21 @@ template <typename T, typename... Ts>
 template <typename T, typename... Ts>
 auto get_ref(const std::variant<Ts...>&&) = delete;
 
+// The value of an environment variable, nullopt when it is not set. std::getenv answers with an
+// address, which is tested and copied here and nowhere else. Not safe against a concurrent
+// setenv.
+// The MSVC headers deprecate getenv for the race named above.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+[[nodiscard]] inline auto environment_variable(const std::string& name)
+    -> std::optional<std::string> {
+    if (!std::getenv(name.c_str())) {
+        return std::nullopt;
+    }
+    return std::string{std::getenv(name.c_str())};
+}
+#pragma clang diagnostic pop
+
 // The result of parse_number: from_chars' error code and the number of characters it read.
 struct ParsedNumber {
     std::errc ec{};

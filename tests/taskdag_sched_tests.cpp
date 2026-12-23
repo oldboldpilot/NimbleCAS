@@ -123,49 +123,49 @@ auto main() -> int {
                   // Tier 1: per-task hint takes precedence when known.
                   const CostHint task_hint{10.0, 4.0};
                   const double cost_t1_l0 = nimblecas::effective_cost(
-                      task_hint, "test.add/v1", &table, ScheduleParams{.risk_lambda = 0.0});
+                      task_hint, "test.add/v1", table, ScheduleParams{.risk_lambda = 0.0});
                   t.expect(cost_t1_l0 == 10.0, "Tier 1: task hint overrides table entry (mean 10.0)");
 
                   // Variance risk margin: mean + lambda * sqrt(variance) = 10.0 + 1.5 * 2.0 = 13.0
                   const double cost_t1_l15 = nimblecas::effective_cost(
-                      task_hint, "test.add/v1", &table, ScheduleParams{.risk_lambda = 1.5});
+                      task_hint, "test.add/v1", table, ScheduleParams{.risk_lambda = 1.5});
                   t.expect(cost_t1_l15 == 13.0, "Tier 1: risk margin 10.0 + 1.5*2.0 == 13.0");
 
                   // Tier 2: unknown task hint falls back to CostTable by OpId.
                   const CostHint unk_hint{0.0, 0.0};
                   const double cost_t2_l0 = nimblecas::effective_cost(
-                      unk_hint, "test.add/v1", &table, ScheduleParams{.risk_lambda = 0.0});
+                      unk_hint, "test.add/v1", table, ScheduleParams{.risk_lambda = 0.0});
                   t.expect(cost_t2_l0 == 20.0, "Tier 2: unknown task hint uses CostTable mean 20.0");
 
                   // Tier 2 with risk margin: 20.0 + 2.0 * sqrt(9.0) = 20.0 + 6.0 = 26.0
                   const double cost_t2_l2 = nimblecas::effective_cost(
-                      unk_hint, "test.add/v1", &table, ScheduleParams{.risk_lambda = 2.0});
+                      unk_hint, "test.add/v1", table, ScheduleParams{.risk_lambda = 2.0});
                   t.expect(cost_t2_l2 == 26.0, "Tier 2: table risk margin 20.0 + 2.0*3.0 == 26.0");
 
                   // Hostile task hint sanitized to unknown also falls back to CostTable.
                   const CostHint hostile_hint{-5.0, 0.0};
                   const double cost_t2_hostile = nimblecas::effective_cost(
-                      hostile_hint, "test.add/v1", &table, ScheduleParams{.risk_lambda = 0.0});
+                      hostile_hint, "test.add/v1", table, ScheduleParams{.risk_lambda = 0.0});
                   t.expect(cost_t2_hostile == 20.0, "Tier 2: hostile task hint sanitized and uses table");
 
                   // Tier 3: unknown task hint and missing from CostTable -> 0.0.
                   const double cost_t3_missing = nimblecas::effective_cost(
-                      unk_hint, "test.unknown/v1", &table, ScheduleParams{.risk_lambda = 1.0});
+                      unk_hint, "test.unknown/v1", table, ScheduleParams{.risk_lambda = 1.0});
                   t.expect(cost_t3_missing == 0.0, "Tier 3: missing table entry -> 0.0");
 
-                  // Tier 3: nullptr table -> 0.0.
+                  // Tier 3: no table -> 0.0.
                   const double cost_t3_notable = nimblecas::effective_cost(
-                      unk_hint, "test.add/v1", nullptr, ScheduleParams{.risk_lambda = 1.0});
-                  t.expect(cost_t3_notable == 0.0, "Tier 3: nullptr table -> 0.0");
+                      unk_hint, "test.add/v1", std::nullopt, ScheduleParams{.risk_lambda = 1.0});
+                  t.expect(cost_t3_notable == 0.0, "Tier 3: no table -> 0.0");
 
                   // Closure task (empty op_id) never consults table.
                   const double cost_t3_closure = nimblecas::effective_cost(
-                      unk_hint, "", &table, ScheduleParams{.risk_lambda = 1.0});
+                      unk_hint, "", table, ScheduleParams{.risk_lambda = 1.0});
                   t.expect(cost_t3_closure == 0.0, "Tier 3: closure task with empty op_id -> 0.0");
 
                   // Hostile lambda is sanitized to 0.0.
                   const double cost_hostile_lambda = nimblecas::effective_cost(
-                      task_hint, "test.add/v1", &table,
+                      task_hint, "test.add/v1", table,
                       ScheduleParams{.risk_lambda = std::numeric_limits<double>::quiet_NaN()});
                   t.expect(cost_hostile_lambda == 10.0, "NaN risk_lambda sanitized to 0.0");
               })
@@ -194,13 +194,13 @@ auto main() -> int {
                   const ScheduleParams params{};
 
                   // Run twice on the same graph:
-                  const auto order_1a = nimblecas::level_order(g1, raw_level1, nullptr, params);
-                  const auto order_1b = nimblecas::level_order(g1, raw_level1, nullptr, params);
+                  const auto order_1a = nimblecas::level_order(g1, raw_level1, std::nullopt, params);
+                  const auto order_1b = nimblecas::level_order(g1, raw_level1, std::nullopt, params);
 
                   // Run once on a freshly rebuilt identical graph:
                   const TaskGraph g2 = build_t1_graph();
                   const auto raw_level2 = g2.level(0);
-                  const auto order_2 = nimblecas::level_order(g2, raw_level2, nullptr, params);
+                  const auto order_2 = nimblecas::level_order(g2, raw_level2, std::nullopt, params);
 
                   const std::vector<TaskId> expected{TaskId{1}, TaskId{3}, TaskId{2}, TaskId{0}, TaskId{4}};
 
@@ -233,19 +233,19 @@ auto main() -> int {
 
                   // Case A (lambda = 0):
                   const auto order_a = nimblecas::level_order(
-                      g, level, nullptr, ScheduleParams{.risk_lambda = 0.0});
+                      g, level, std::nullopt, ScheduleParams{.risk_lambda = 0.0});
                   const std::vector<TaskId> expected_a{TaskId{4}, TaskId{0}, TaskId{2}, TaskId{3}, TaskId{1}};
                   t.expect(order_a == expected_a, "T4 lambda=0: order matches [4, 0, 2, 3, 1]");
 
                   // Case B (lambda = 1):
                   const auto order_b = nimblecas::level_order(
-                      g, level, nullptr, ScheduleParams{.risk_lambda = 1.0});
+                      g, level, std::nullopt, ScheduleParams{.risk_lambda = 1.0});
                   const std::vector<TaskId> expected_b{TaskId{4}, TaskId{0}, TaskId{2}, TaskId{3}, TaskId{1}};
                   t.expect(order_b == expected_b, "T4 lambda=1: id0/id2 tie at 7 resolved to 0 < 2 -> [4, 0, 2, 3, 1]");
 
                   // Case C (lambda = 2):
                   const auto order_c = nimblecas::level_order(
-                      g, level, nullptr, ScheduleParams{.risk_lambda = 2.0});
+                      g, level, std::nullopt, ScheduleParams{.risk_lambda = 2.0});
                   const std::vector<TaskId> expected_c{TaskId{2}, TaskId{4}, TaskId{0}, TaskId{3}, TaskId{1}};
                   t.expect(order_c == expected_c, "T4 lambda=2: id2 cost 10 exceeds id4 cost 9 -> [2, 4, 0, 3, 1]");
               })
@@ -273,8 +273,8 @@ auto main() -> int {
                   const auto level = g.level(0);
                   const ScheduleParams params{};
 
-                  const auto order1 = nimblecas::level_order(g, level, nullptr, params);
-                  const auto order2 = nimblecas::level_order(g, level, nullptr, params);
+                  const auto order1 = nimblecas::level_order(g, level, std::nullopt, params);
+                  const auto order2 = nimblecas::level_order(g, level, std::nullopt, params);
 
                   const std::vector<TaskId> expected{TaskId{4}, TaskId{0}, TaskId{1}, TaskId{2}, TaskId{3}};
 
@@ -294,22 +294,22 @@ auto main() -> int {
 
                   const auto level = g.level(0);
 
-                  // With nullptr CostTable:
+                  // With no CostTable:
                   const auto order_notable = nimblecas::level_order(
-                      g, level, nullptr, ScheduleParams{});
-                  t.expect(order_notable == expected, "hint-free with nullptr table -> strict no-op");
+                      g, level, std::nullopt, ScheduleParams{});
+                  t.expect(order_notable == expected, "hint-free with no table -> strict no-op");
 
                   // With empty CostTable:
                   const CostTable empty_table;
                   const auto order_empty = nimblecas::level_order(
-                      g, level, &empty_table, ScheduleParams{});
+                      g, level, empty_table, ScheduleParams{});
                   t.expect(order_empty == expected, "hint-free with empty table -> strict no-op");
 
                   // With CostTable containing unrelated ops:
                   CostTable unrelated_table;
                   unrelated_table["other.op/v1"] = CostHint{100.0, 0.0};
                   const auto order_unrelated = nimblecas::level_order(
-                      g, level, &unrelated_table, ScheduleParams{});
+                      g, level, unrelated_table, ScheduleParams{});
                   t.expect(order_unrelated == expected, "hint-free with unrelated table -> strict no-op");
               })
         .test("bit_identity_to_serial_executor_and_error_poisoning",
@@ -376,9 +376,9 @@ auto main() -> int {
 
                   const auto ser_exec = nimblecas::serial_executor();
                   const auto ord_exec1 = nimblecas::cost_ordered_local_executor(
-                      nullptr, ScheduleParams{.risk_lambda = 0.0}, /*grain=*/1);
+                      std::nullopt, ScheduleParams{.risk_lambda = 0.0}, /*grain=*/1);
                   const auto ord_exec2 = nimblecas::cost_ordered_local_executor(
-                      nullptr, ScheduleParams{.risk_lambda = 1.0}, /*grain=*/2);
+                      std::nullopt, ScheduleParams{.risk_lambda = 1.0}, /*grain=*/2);
 
                   t.expect(ord_exec1->name() == "cost_ordered_local", "executor name is cost_ordered_local");
 
@@ -477,7 +477,7 @@ auto main() -> int {
                   costs["gpu.kernel/v1"] = HeteroDeviceCost{.cpu_us = 500, .gpu_us = 40, .remote_us = 50};
                   costs["hybrid.heavy/v1"] = HeteroDeviceCost{.cpu_us = 2000, .gpu_us = 2000, .remote_us = 50};
 
-                  auto plan = schedule_heterogeneous(g, &aff, &costs, /*remote_rtt_us=*/100);
+                  auto plan = schedule_heterogeneous(g, aff, costs, /*remote_rtt_us=*/100);
                   t.expect(plan.has_value() && plan->entries.size() == 3, "plan has 3 entries");
                   if (!plan) return;
                   t.expect(plan->entries[0].device == HeteroDevice::cpu, "cpu_only pinned to cpu");

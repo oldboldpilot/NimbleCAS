@@ -244,7 +244,7 @@ raw-pointer 21 src/logic_compile/logic_compile.cppm
 raw-pointer 243 src/logic_compile/runtime/simd_batch.inc
 raw-pointer 4 src/logic_index/logic_index.cppm
 raw-pointer 4 src/memo_dist/memo_dist.cppm
-raw-pointer 43 src/memo_postgres/memo_postgres.cppm
+raw-pointer 6 src/memo_postgres/memo_postgres.cppm
 raw-pointer 5 src/plugin/plugin.cppm
 raw-pointer 1 src/plugins/dsp_plugin.cpp
 raw-pointer 1 src/plugins/kalman_plugin.cpp
@@ -252,13 +252,6 @@ raw-pointer 1 src/plugins/mvpoly_plugin.cpp
 raw-pointer 1 src/plugins/sched_plugin.cpp
 raw-pointer 1 src/plugins/sde_plugin.cpp
 raw-pointer 1 src/plugins/special_plugin.cpp
-raw-pointer 4 src/taskdag/taskdag.cppm
-raw-pointer 19 src/taskdag_sched/taskdag_sched.cppm
-raw-pointer 2 src/taskdag_sgee/sgee_backend_broker.cpp
-raw-pointer 3 src/taskdag_sgee/sgee_backend_grpc.cpp
-raw-pointer 1 src/taskdag_sgee/sgee_backend_stub.cpp
-raw-pointer 1 src/taskdag_sgee/sgee_grpc_backend_stub.cpp
-raw-pointer 28 src/taskdag_sgee/taskdag_sgee.cppm
 raw-pointer 11 src/wasm/wasm_entry.cpp
 raw-pointer 2 src/webkernel/kernel.cpp
 raw-pointer 9 tests/bigcombinatorics_tests.cpp
@@ -270,14 +263,10 @@ raw-pointer 2 tests/gpu_tests.cpp
 raw-pointer 1 tests/int128_tests.cpp
 raw-pointer 8 tests/jordan_tests.cpp
 raw-pointer 2 tests/logic_dist_tests.cpp
-raw-pointer 2 tests/memo_postgres_tests.cpp
 raw-pointer 23 tests/modgcd_sgee_grpc_cluster_tests.cpp
 raw-pointer 6 tests/modgcd_sgee_worker.cpp
 raw-pointer 1 tests/plugin_sample_shared.cpp
 raw-pointer 1 tests/sde_tests.cpp
-raw-pointer 12 tests/taskdag_sched_tests.cpp
 raw-pointer 24 tests/taskdag_sgee_grpc_cluster_tests.cpp
 raw-pointer 20 tests/taskdag_sgee_grpc_tests.cpp
 raw-pointer 6 tests/taskdag_sgee_grpc_worker.cpp
-raw-pointer 4 tests/taskdag_sgee_memo_tests.cpp
-raw-pointer 8 tests/taskdag_sgee_tests.cpp

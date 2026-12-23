@@ -301,7 +301,7 @@ class FakeBrokerPort final : public BrokerPort {
 public:
     using ClockFn = std::function<std::uint64_t()>;
 
-    explicit FakeBrokerPort(ClockFn clock = nullptr)
+    explicit FakeBrokerPort(ClockFn clock = {})
         : clock_(clock ? std::move(clock) : [this] { return current_time_ms_.load(); }) {}
 
     // current_time_ms_ is atomic so the default clock lambda can read it lock-free from any thread
@@ -563,7 +563,7 @@ private:
         return true;
     }
 
-    ClockFn clock_{nullptr};
+    ClockFn clock_;
     std::atomic<std::uint64_t> current_time_ms_{0};
     mutable std::mutex mutex_;
     std::uint64_t next_qid_{0};
@@ -626,7 +626,7 @@ public:
     [[nodiscard]] auto now_ms() const -> std::uint64_t override;
 
 private:
-    std::unique_ptr<sgee::task_queue::TaskBroker> broker_{nullptr};
+    std::unique_ptr<sgee::task_queue::TaskBroker> broker_;
     mutable std::mutex mutex_;
 };
 
@@ -656,7 +656,7 @@ struct SgeeGrpcExecutorOptions {
 struct GrpcEndpointRing {
     struct Node {
         std::string endpoint;
-        std::shared_ptr<sgee::task_queue::grpc_client::TaskQueueClient> client{nullptr};
+        std::shared_ptr<sgee::task_queue::grpc_client::TaskQueueClient> client{};
     };
     std::vector<Node> nodes{};
     std::atomic<std::size_t> active_index{0};
@@ -750,7 +750,7 @@ private:
         std::uint64_t term{0};
         std::uint64_t index{0};
     };
-    std::shared_ptr<GrpcEndpointRing> ring_{nullptr};
+    std::shared_ptr<GrpcEndpointRing> ring_;
     mutable std::mutex mutex_;
     // qid -> the wire token triple for the lease THIS port took (see the class comment).
     std::unordered_map<std::uint64_t, TokenTriple> leases_{};
@@ -797,7 +797,7 @@ public:
     }
 
 private:
-    std::shared_ptr<GrpcEndpointRing> ring_{nullptr};
+    std::shared_ptr<GrpcEndpointRing> ring_;
     bool consume_on_get_{true};
     mutable std::mutex mutex_;
 };
@@ -841,7 +841,8 @@ auto run_worker_pump(BrokerPort& port, const TaskRegistry& reg, ResultChannel& r
 // ---------------------------------------------------------------------------
 struct SgeeExecutorConfig {
     std::filesystem::path wal_dir;
-    const TaskRegistry* registry{nullptr};
+    // Borrowed: the registry, cost table and memo must outlive the executor.
+    std::optional<std::reference_wrapper<const TaskRegistry>> registry;
     std::uint64_t visibility_timeout_ms{30'000};
     std::uint32_t max_attempts{3};
     std::size_t num_workers{1};
@@ -865,7 +866,7 @@ struct SgeeExecutorConfig {
 
     bool cost_ordering{false};
     ScheduleParams schedule_params{};
-    const CostTable* cost_table{nullptr};
+    CostTableRef cost_table;
 
     // ── Content-addressed memoization (ROADMAP §6.2 item 2) ──────────────────────────
     // Both default OFF, so an executor configured as before behaves exactly as before.
@@ -891,7 +892,7 @@ struct SgeeExecutorConfig {
     //
     // Neither can fail a run. A memo lookup or publish that reports failure, and an entry that
     // will not decode, are all treated as misses.
-    DistributedMemo* memo{nullptr};
+    std::optional<std::reference_wrapper<DistributedMemo>> memo;
     bool dedup_identical_tasks{false};
 
     auto with_wal_dir(std::filesystem::path p) -> SgeeExecutorConfig& {
@@ -900,12 +901,12 @@ struct SgeeExecutorConfig {
     }
 
     auto with_registry(const TaskRegistry& r) -> SgeeExecutorConfig& {
-        registry = &r;
+        registry = r;
         return *this;
     }
 
     auto with_memo(DistributedMemo& m) -> SgeeExecutorConfig& {
-        memo = &m;
+        memo = m;
         return *this;
     }
 
@@ -966,7 +967,7 @@ struct SgeeExecutorConfig {
         return *this;
     }
 
-    auto with_cost_table(const CostTable* t) -> SgeeExecutorConfig& {
+    auto with_cost_table(CostTableRef t) -> SgeeExecutorConfig& {
         cost_table = t;
         return *this;
     }
@@ -977,12 +978,12 @@ struct SgeeExecutorConfig {
 //
 // `port`/`channel` are the non-owning views run() actually uses; `owned_*` keep
 // per-run instances alive (a borrowed transport -- e.g. a test's FakeBrokerPort that
-// must outlive the run for inspection -- leaves them null). `wal_path` empty means
-// "nothing on disk to reap" (every Fake-backed transport). Raw view pointers stay
+// must outlive the run for inspection -- leaves them empty). `wal_path` empty means
+// "nothing on disk to reap" (every Fake-backed transport). The views stay
 // valid across a move because moving a unique_ptr never relocates the pointee.
 struct RunTransport {
-    BrokerPort* port{nullptr};
-    ResultChannel* channel{nullptr};
+    std::optional<std::reference_wrapper<BrokerPort>> port;
+    std::optional<std::reference_wrapper<ResultChannel>> channel;
     std::unique_ptr<BrokerPort> owned_port;
     std::unique_ptr<ResultChannel> owned_channel;
     std::filesystem::path wal_path;
@@ -1003,7 +1004,7 @@ public:
     SgeeDistributedExecutor(SgeeExecutorConfig cfg, BrokerPort& port, ResultChannel& results)
         : cfg_(std::move(cfg)),
           make_transport_([&port, &results] -> Result<RunTransport> {
-              return RunTransport{.port = &port, .channel = &results};
+              return RunTransport{.port = port, .channel = results};
           }) {}
 
     // Per-run-transport ctor: `make_transport` is called at the top of every run(); the
@@ -1674,8 +1675,8 @@ auto run_worker_pump(BrokerPort& port, const TaskRegistry& reg, ResultChannel& r
             continue;
         }
 
-        const TaskFn* fn = reg.find(env.op_id);
-        if (fn == nullptr) {
+        const auto fn = reg.find(env.op_id);
+        if (!fn) {
             const sgee_bridge::ResultEnvelope err_env{
                 .status = sgee_bridge::ResultEnvelope::Status::bridge_error,
                 .math_err = MathError::division_by_zero,
@@ -1691,7 +1692,7 @@ auto run_worker_pump(BrokerPort& port, const TaskRegistry& reg, ResultChannel& r
         }
 
         const auto t0 = std::chrono::steady_clock::now();
-        auto r = (*fn)(std::span<const Payload>(env.args));
+        auto r = fn->get()(std::span<const Payload>(env.args));
         const auto t1 = std::chrono::steady_clock::now();
         const double seconds = std::chrono::duration<double>(t1 - t0).count();
 
@@ -1723,7 +1724,7 @@ auto run_worker_pump(BrokerPort& port, const TaskRegistry& reg, ResultChannel& r
 }
 
 auto SgeeDistributedExecutor::run(const TaskGraph& g) -> Result<TaskRunResult> {
-    if (cfg_.registry == nullptr) {
+    if (!cfg_.registry) {
         return make_error<TaskRunResult>(MathError::domain_error);
     }
     const std::size_t n = g.size();
@@ -1738,7 +1739,7 @@ auto SgeeDistributedExecutor::run(const TaskGraph& g) -> Result<TaskRunResult> {
         if (op.empty()) {
             return make_error<TaskRunResult>(MathError::not_implemented);
         }
-        if (cfg_.registry->find(op) == nullptr) {
+        if (!cfg_.registry->get().find(op)) {
             return make_error<TaskRunResult>(MathError::domain_error);
         }
     }
@@ -1768,11 +1769,11 @@ auto SgeeDistributedExecutor::run(const TaskGraph& g) -> Result<TaskRunResult> {
         return make_error<TaskRunResult>(transport_res.error());
     }
     RunTransport transport = std::move(*transport_res);
-    if (transport.port == nullptr || transport.channel == nullptr) {
+    if (!transport.port || !transport.channel) {
         return make_error<TaskRunResult>(MathError::distributed_error);
     }
-    BrokerPort& port = *transport.port;
-    ResultChannel& results = *transport.channel;
+    BrokerPort& port = transport.port->get();
+    ResultChannel& results = transport.channel->get();
 
     // RAII teardown; declaration order is load-bearing. `reaper` is declared FIRST so
     // it is destroyed LAST: the pump threads (joined by PumpGuard) hold BrokerPort&/
@@ -1786,7 +1787,7 @@ auto SgeeDistributedExecutor::run(const TaskGraph& g) -> Result<TaskRunResult> {
             // Only an OWNED transport (a per-run factory) has a WAL to reap; a borrowed
             // transport (owned_port == null) must never have its caller's file removed,
             // even if a contract-violating factory left wal_path non-empty. Latch before reset.
-            const bool owned = tr.owned_port != nullptr;
+            const bool owned = static_cast<bool>(tr.owned_port);
             tr.owned_port.reset();      // closes the broker => releases the WAL file
             tr.owned_channel.reset();
             if (succeeded && owned && !tr.wal_path.empty()) {
@@ -1819,7 +1820,7 @@ auto SgeeDistributedExecutor::run(const TaskGraph& g) -> Result<TaskRunResult> {
             pumps.threads.emplace_back(
                 [&port, &results, reg = cfg_.registry, pump_cfg,
                  token = pumps.stop.get_token()] {
-                    run_worker_pump(port, *reg, results, pump_cfg, token);
+                    run_worker_pump(port, reg->get(), results, pump_cfg, token);
                 });
         }
     }
@@ -1928,7 +1929,7 @@ auto SgeeDistributedExecutor::run(const TaskGraph& g) -> Result<TaskRunResult> {
             }
 
             const sgee_bridge::TaskEnvelope env{
-                .registry_fp = cfg_.registry->fingerprint(),
+                .registry_fp = cfg_.registry->get().fingerprint(),
                 .op_id = std::string(g.op_id(id)),
                 .args = std::move(args)
             };
@@ -1948,7 +1949,7 @@ auto SgeeDistributedExecutor::run(const TaskGraph& g) -> Result<TaskRunResult> {
             // existing default-configured run -- which is meant to behave exactly as before in
             // cost, not only in output -- to produce a value nothing would read.
             const bool content_addressing_on =
-                cfg_.dedup_identical_tasks || cfg_.memo != nullptr;
+                cfg_.dedup_identical_tasks || cfg_.memo.has_value();
             const ContentKey key =
                 content_addressing_on ? content_key(*enc_res) : ContentKey{};
 
@@ -1973,13 +1974,13 @@ auto SgeeDistributedExecutor::run(const TaskGraph& g) -> Result<TaskRunResult> {
                 }
             }
 
-            if (cfg_.memo != nullptr) {
+            if (cfg_.memo) {
                 // A memo that reports its own failure is treated as a miss, exactly like a
                 // corrupt entry below: turning ON a CACHE must never turn a run that would
                 // have succeeded into one that fails. A network-backed table having a bad
                 // moment would otherwise abort a whole distributed run, and a bad write by
                 // another process into a shared table would abort every run after it.
-                auto hit_res = cfg_.memo->lookup(key, *enc_res);
+                auto hit_res = cfg_.memo->get().lookup(key, *enc_res);
 
                 // An entry that will not decode, or that carries a status that is never
                 // published (only ok and math_error are -- see is_memoizable_status), means the
@@ -2118,13 +2119,13 @@ auto SgeeDistributedExecutor::run(const TaskGraph& g) -> Result<TaskRunResult> {
                     // and refuses bridge_error, which reports the state of the cluster at one
                     // moment rather than a property of the input. Caching that would make one
                     // transient fault permanent for every future lookup of these bytes.
-                    if (cfg_.memo != nullptr &&
+                    if (cfg_.memo &&
                         is_memoizable_status(static_cast<int>(res_env.status))) {
                         const ContentKey pub_key = content_key(info.encoded_payload);
                         // Discarded deliberately. Publishing is an optimisation for some LATER
                         // run; a table that refuses the write must not throw away results this
                         // run has already collected.
-                        (void)cfg_.memo->publish(pub_key, info.encoded_payload, res_bytes);
+                        (void)cfg_.memo->get().publish(pub_key, info.encoded_payload, res_bytes);
                     }
 
                     if (res_env.status == sgee_bridge::ResultEnvelope::Status::ok) {

@@ -138,17 +138,13 @@ struct DiamondIds { TaskId a, b, c, d, probe; };
 // Builds a Payload from raw bytes with the length given EXPLICITLY, so an embedded NUL survives
 // into the payload instead of terminating it. The filtered lease matches bytes, not C strings,
 // and a helper that stopped at the first NUL would quietly make that untestable.
-[[nodiscard]] auto raw_bytes(const char* s, std::size_t n) -> Payload {
+[[nodiscard]] auto raw_bytes(std::string_view s) -> Payload {
     Payload p;
-    p.reserve(n);
-    for (std::size_t i = 0; i < n; ++i) {
-        p.push_back(static_cast<std::byte>(static_cast<unsigned char>(s[i])));
+    p.reserve(s.size());
+    for (const char c : s) {
+        p.push_back(static_cast<std::byte>(static_cast<unsigned char>(c)));
     }
     return p;
-}
-
-[[nodiscard]] auto raw_bytes(std::string_view s) -> Payload {
-    return raw_bytes(s.data(), s.size());
 }
 
 // Loads a port with the given payloads in order, so two ports can be given identical contents
@@ -195,7 +191,7 @@ auto main() -> int {
                            "magic bytes match NCDT in LE");
                   t.expect(static_cast<std::uint8_t>(enc_small[4]) == 1, "version == 1");
                   t.expect(static_cast<std::uint8_t>(enc_small[16]) == 6, "op_len == 6");
-                  t.expect(std::string_view(reinterpret_cast<const char*>(enc_small.data() + 20), 6) == "a.b/v1",
+                  t.expect(std::ranges::equal(std::span(enc_small).subspan(20, 6), raw_bytes("a.b/v1")),
                            "op_id bytes match");
               })
         .test("result_envelope_codec_roundtrip",
@@ -289,8 +285,8 @@ auto main() -> int {
                   t.expect(!reg.register_op("nimblecas.eval/v1", [](auto) -> Result<Payload> { return encode_i64(1); }).has_value(),
                            "duplicate registration fails loudly with domain_error");
 
-                  t.expect(reg.find("nimblecas.eval/v1") != nullptr, "registered op lookup succeeds");
-                  t.expect(reg.find("absent/v1") == nullptr, "absent op lookup returns nullptr");
+                  t.expect(reg.find("nimblecas.eval/v1").has_value(), "registered op lookup succeeds");
+                  t.expect(!reg.find("absent/v1").has_value(), "absent op lookup returns nullopt");
 
                   // Fingerprint determinism and order-independence
                   TaskRegistry regA;
@@ -763,9 +759,9 @@ auto main() -> int {
 
                   // Execute attempt 1, publish the result, then CRASH before complete().
                   const auto env1 = decode_task(l1.payload).value();
-                  const TaskFn* fn1 = reg.find(env1.op_id);
-                  t.expect(fn1 != nullptr, "doomed worker resolves the op");
-                  const auto r1 = (*fn1)(std::span<const Payload>(env1.args));
+                  const auto fn1 = reg.find(env1.op_id);
+                  t.expect(fn1.has_value(), "doomed worker resolves the op");
+                  const auto r1 = fn1->get()(std::span<const Payload>(env1.args));
                   const auto renv1 = encode_result(ResultEnvelope{
                       .status = ResultEnvelope::Status::ok, .math_err = MathError::division_by_zero,
                       .seconds = 0.0, .bytes = r1.value()}).value();
@@ -929,8 +925,8 @@ auto main() -> int {
               [](TestContext& t) {
                   std::binary_semaphore sem{0};
                   TaskRegistry reg;
-                  (void)reg.register_op("test.block/v1", [sem = &sem](auto) -> Result<Payload> {
-                      sem->acquire(); return encode_i64(9); });
+                  (void)reg.register_op("test.block/v1", [&sem](auto) -> Result<Payload> {
+                      sem.acquire(); return encode_i64(9); });
 
                   FakeBrokerPort port;  // clock at 0
                   InMemoryResultChannel results;
@@ -1564,10 +1560,10 @@ auto main() -> int {
                            "empty filter matches even an empty payload");
 
                   // The property a strstr-shaped implementation silently loses.
-                  const auto with_nul = raw_bytes("tag\0gpu0", 8);
-                  t.expect(payload_matches_filter(with_nul, raw_bytes("\0gpu0", 5)),
+                  const auto with_nul = raw_bytes(std::string_view("tag\0gpu0", 8));
+                  t.expect(payload_matches_filter(with_nul, raw_bytes(std::string_view("\0gpu0", 5))),
                            "a filter SPANNING an embedded NUL matches — bytes, not C strings");
-                  t.expect(!payload_matches_filter(with_nul, raw_bytes("tag\0cpu", 7)),
+                  t.expect(!payload_matches_filter(with_nul, raw_bytes(std::string_view("tag\0cpu", 7))),
                            "and a non-match spanning a NUL is still correctly rejected");
               })
 
@@ -1680,9 +1676,9 @@ auto main() -> int {
                   // Task envelopes are binary. A filter implemented over C strings would truncate
                   // both sides at the first NUL and match the wrong task — or none.
                   FakeBrokerPort port;
-                  load_queue(port, {raw_bytes("op\0node-a", 9), raw_bytes("op\0node-b", 9)});
+                  load_queue(port, {raw_bytes(std::string_view("op\0node-a", 9)), raw_bytes(std::string_view("op\0node-b", 9))});
 
-                  const auto got = port.lease_filtered(1, 1000, raw_bytes("\0node-b", 7));
+                  const auto got = port.lease_filtered(1, 1000, raw_bytes(std::string_view("\0node-b", 7)));
                   t.expect(got.has_value() && got->has_value(), "the NUL-spanning filter matches");
                   t.expect(got.has_value() && got->has_value() && (*got)->qid == 2,
                            "and selects qid 2, not the byte-prefix-identical qid 1");

@@ -55,6 +55,13 @@ import nimblecas.taskdag;
 
 export namespace nimblecas {
 
+// Closes a libpq connection. The parameter is libpq's own handle, which unique_ptr passes to its
+// deleter.
+struct PgConnectionCloser {
+    auto operator()(PGconn* connection) const noexcept -> void { PQfinish(connection); }
+};
+using PgConnection = std::unique_ptr<PGconn, PgConnectionCloser>;
+
 // A `DistributedMemo` backed by a PostgreSQL table.
 //
 // The table is created if it does not exist, together with the unique index that makes `publish`
@@ -127,8 +134,7 @@ class PostgresMemo final : public DistributedMemo {
 
     mutable std::mutex mutex_;
     std::condition_variable available_;
-    std::vector<PGconn*> free_;
-    std::vector<PGconn*> owned_;
+    std::vector<PgConnection> free_;  // the idle connections; a Lease holds each of the others
 
     mutable std::atomic<std::uint64_t> hits_{0};
     mutable std::atomic<std::uint64_t> misses_{0};
@@ -146,62 +152,89 @@ namespace nimblecas {
 
 class PostgresMemo::Lease {
   public:
-    Lease(PostgresMemo* owner, PGconn* conn) : owner_(owner), conn_(conn) {}
+    Lease(PostgresMemo& owner, PgConnection connection)
+        : owner_(owner), connection_(std::move(connection)) {}
     // Returning a connection to the pool must not throw: this is a destructor, and an escaping
-    // exception here terminates the process. `free_` is reserved to the pool's full capacity at
-    // construction and can never hold more connections than that, so this push_back writes into
-    // memory that already exists and cannot allocate.
-    // `free_` is reserved to the pool size at construction and can never hold more connections
-    // than that, so the push_back below writes into memory that already exists: it cannot
-    // allocate and cannot reach the length check the analyser is following. The diagnostic is
-    // attached to the destructor, so the suppression belongs on the line before it.
+    // exception here terminates the process. `free_` is reserved to the pool size at construction
+    // and can never hold more connections than that, so the push_back below writes into memory
+    // that already exists: it cannot allocate and cannot reach the length check the analyser is
+    // following. The diagnostic is attached to the destructor, so the suppression belongs on the
+    // line before it.
     // NOLINTNEXTLINE(bugprone-exception-escape)
     ~Lease() {
-        if (owner_ != nullptr && conn_ != nullptr) {
+        if (connection_) {  // empty after a move
             {
-                const std::lock_guard<std::mutex> lock(owner_->mutex_);
-                owner_->free_.push_back(conn_);
+                const std::lock_guard<std::mutex> lock(owner_.get().mutex_);
+                owner_.get().free_.push_back(std::move(connection_));
             }
-            owner_->available_.notify_one();
+            owner_.get().available_.notify_one();
         }
     }
     Lease(const Lease&) = delete;
     auto operator=(const Lease&) -> Lease& = delete;
-    Lease(Lease&& other) noexcept : owner_(other.owner_), conn_(other.conn_) {
-        other.owner_ = nullptr;
-        other.conn_ = nullptr;
-    }
+    Lease(Lease&&) noexcept = default;
     auto operator=(Lease&&) -> Lease& = delete;
 
-    [[nodiscard]] auto get() const noexcept -> PGconn* { return conn_; }
+    [[nodiscard]] auto connection() const noexcept -> const PgConnection& { return connection_; }
 
   private:
-    PostgresMemo* owner_{nullptr};
-    PGconn* conn_{nullptr};
+    std::reference_wrapper<PostgresMemo> owner_;
+    PgConnection connection_;
 };
 
 namespace {
 
 // A libpq result, always cleared. PGresult is a C allocation and every early return below would
 // otherwise leak it.
-class ResultGuard {
-  public:
-    explicit ResultGuard(PGresult* r) noexcept : r_(r) {}
-    ~ResultGuard() {
-        if (r_ != nullptr) {
-            PQclear(r_);
-        }
-    }
-    ResultGuard(const ResultGuard&) = delete;
-    auto operator=(const ResultGuard&) -> ResultGuard& = delete;
-    ResultGuard(ResultGuard&&) = delete;
-    auto operator=(ResultGuard&&) -> ResultGuard& = delete;
-
-    [[nodiscard]] auto get() const noexcept -> PGresult* { return r_; }
-
-  private:
-    PGresult* r_{nullptr};
+struct PgResultClearer {
+    auto operator()(PGresult* result) const noexcept -> void { PQclear(result); }
 };
+using PgResult = std::unique_ptr<PGresult, PgResultClearer>;
+
+// libpq describes every value as char, text or binary.
+[[nodiscard]] auto as_chars(std::span<const std::byte> bytes) noexcept -> std::string_view {
+    return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+}
+
+[[nodiscard]] auto execute(const PgConnection& connection, const std::string& sql) -> PgResult {
+    return PgResult{PQexec(connection.get(), sql.c_str())};
+}
+
+// Runs `sql` with bound parameters. A text parameter (format 0) must view a std::string, whose
+// terminator libpq reads. PQexecParams takes an array of addresses, built here and nowhere else.
+template <std::size_t N>
+[[nodiscard]] auto execute_bound(const PgConnection& connection, const std::string& sql,
+                                 const std::array<std::string_view, N>& parameters,
+                                 const std::array<int, N>& formats, int result_format)
+    -> PgResult {
+    std::array<const char*, N> values{};
+    std::array<int, N> lengths{};
+    // An empty view may hold no address, and libpq reads a null one as SQL NULL.
+    std::ranges::transform(parameters, values.begin(), [](std::string_view parameter) {
+        return parameter.empty() ? "" : parameter.data();
+    });
+    std::ranges::transform(parameters, lengths.begin(), [](std::string_view parameter) {
+        return static_cast<int>(parameter.size());
+    });
+    return PgResult{PQexecParams(connection.get(), sql.c_str(), static_cast<int>(N), nullptr,
+                                 values.data(), lengths.data(), formats.data(), result_format)};
+}
+
+// The bytes of one field, valid while `result` lives; nullopt outside the result, which is where
+// libpq has no value to give.
+[[nodiscard]] auto field(const PgResult& result, int row, int column)
+    -> std::optional<std::string_view> {
+    if (row < 0 || row >= PQntuples(result.get()) || column < 0 ||
+        column >= PQnfields(result.get())) {
+        return std::nullopt;
+    }
+    const int length = PQgetlength(result.get(), row, column);
+    if (length < 0) {
+        return std::nullopt;
+    }
+    return std::string_view{PQgetvalue(result.get(), row, column),
+                            static_cast<std::size_t>(length)};
+}
 
 // libpq takes every parameter length as a plain `int`, so a span longer than INT_MAX cannot be
 // described to it at all: the cast would truncate, and a truncation that lands negative makes
@@ -241,18 +274,12 @@ auto PostgresMemo::is_plain_identifier(std::string_view table) noexcept -> bool 
 PostgresMemo::PostgresMemo(std::string conninfo, std::string table, std::size_t max_value_bytes)
     : conninfo_(std::move(conninfo)), table_(std::move(table)), max_value_bytes_(max_value_bytes) {}
 
-PostgresMemo::~PostgresMemo() {
-    for (PGconn* c : owned_) {
-        if (c != nullptr) {
-            PQfinish(c);
-        }
-    }
-}
+PostgresMemo::~PostgresMemo() = default;
 
 auto PostgresMemo::acquire() -> Lease {
     std::unique_lock<std::mutex> lock(mutex_);
     available_.wait(lock, [this] { return !free_.empty(); });
-    PGconn* c = free_.back();
+    PgConnection connection = std::move(free_.back());
     free_.pop_back();
     lock.unlock();
     // A connection can die between leases -- the server restarts, an idle timeout fires, a
@@ -262,10 +289,10 @@ auto PostgresMemo::acquire() -> Lease {
     // into permanent loss of 1/pool_size of the capacity. PQreset reuses the stored parameters,
     // so a failure here simply leaves the connection bad and the caller gets an honest
     // transport error from the query it was about to run.
-    if (PQstatus(c) != CONNECTION_OK) {
-        PQreset(c);
+    if (PQstatus(connection.get()) != CONNECTION_OK) {
+        PQreset(connection.get());
     }
-    return Lease{this, c};
+    return Lease{*this, std::move(connection)};
 }
 
 auto PostgresMemo::create(std::string conninfo, std::string table, std::size_t pool_size,
@@ -288,21 +315,15 @@ auto PostgresMemo::create(std::string conninfo, std::string table, std::size_t p
     // Lease destructor returns a connection by pushing here, and a destructor that allocates is
     // a destructor that can terminate the process.
     memo->free_.reserve(pool_size);
-    memo->owned_.reserve(pool_size);
 
     for ([[maybe_unused]] const auto i : std::views::iota(std::size_t{0}, pool_size)) {
-        PGconn* c = PQconnectdb(memo->conninfo_.c_str());
-        if (c == nullptr) {
+        PgConnection connection{PQconnectdb(memo->conninfo_.c_str())};
+        // Connections already opened are closed when `memo` goes out of scope, so a partial pool
+        // never leaks.
+        if (!connection || PQstatus(connection.get()) != CONNECTION_OK) {
             return make_error<Ret>(MathError::distributed_error);
         }
-        if (PQstatus(c) != CONNECTION_OK) {
-            PQfinish(c);
-            // Connections already opened are closed by the destructor when `memo` goes out of
-            // scope, so a partial pool never leaks.
-            return make_error<Ret>(MathError::distributed_error);
-        }
-        memo->owned_.push_back(c);
-        memo->free_.push_back(c);
+        memo->free_.push_back(std::move(connection));
     }
 
     // The schema. The unique index is what makes `publish` idempotent: it is on the fingerprint
@@ -327,15 +348,15 @@ auto PostgresMemo::create(std::string conninfo, std::string table, std::size_t p
         "CREATE UNIQUE INDEX IF NOT EXISTS {}_uniq_idx ON {} (key_hi, key_lo, md5(full_key));",
         memo->table_, memo->table_, memo->table_, memo->table_, memo->table_);
 
+    const auto succeeded = [](const PgResult& result) {
+        return result && PQresultStatus(result.get()) == PGRES_COMMAND_OK;
+    };
     {
-        const ResultGuard res(PQexec(memo->owned_.front(), ddl.c_str()));
-        if (res.get() != nullptr && PQresultStatus(res.get()) == PGRES_COMMAND_OK) {
-            return memo;
+        const Lease lease = memo->acquire();
+        if (!succeeded(execute(lease.connection(), ddl)) &&
+            !succeeded(execute(lease.connection(), ddl))) {
+            return make_error<Ret>(MathError::distributed_error);
         }
-    }
-    const ResultGuard retry(PQexec(memo->owned_.front(), ddl.c_str()));
-    if (retry.get() == nullptr || PQresultStatus(retry.get()) != PGRES_COMMAND_OK) {
-        return make_error<Ret>(MathError::distributed_error);
     }
     return memo;
 }
@@ -363,13 +384,9 @@ auto PostgresMemo::lookup(const ContentKey& key, std::span<const std::byte> full
     const std::string sql =
         std::format("SELECT full_key, value FROM {} WHERE key_hi = $1 AND key_lo = $2", table_);
 
-    const std::array<const char*, 2> values{hi.c_str(), lo.c_str()};
-    const std::array<int, 2> lengths{0, 0};
-    const std::array<int, 2> formats{0, 0};
-
-    const ResultGuard res(PQexecParams(lease.get(), sql.c_str(), 2, nullptr, values.data(),
-                                       lengths.data(), formats.data(), 1 /* binary results */));
-    if (res.get() == nullptr || PQresultStatus(res.get()) != PGRES_TUPLES_OK) {
+    const PgResult res = execute_bound<2>(lease.connection(), sql, {hi, lo}, {0, 0},
+                                          1 /* binary results */);
+    if (!res || PQresultStatus(res.get()) != PGRES_TUPLES_OK) {
         // A failed query is NOT a miss. Reporting it as one would let a run continue and quietly
         // recompute everything while looking healthy.
         return make_error<Ret>(MathError::distributed_error);
@@ -377,29 +394,21 @@ auto PostgresMemo::lookup(const ContentKey& key, std::span<const std::byte> full
     const int rows = PQntuples(res.get());
     bool saw_fingerprint = false;
     for (const int r : std::views::iota(0, rows)) {
-        const int key_len = PQgetlength(res.get(), r, 0);
-        const char* key_data = PQgetvalue(res.get(), r, 0);
-        if (key_data == nullptr || key_len < 0) {
+        const auto stored_key = field(res, r, 0);
+        if (!stored_key) {
             return make_error<Ret>(MathError::distributed_error);
         }
         saw_fingerprint = true;
-        if (static_cast<std::size_t>(key_len) != full_key.size() ||
-            (full_key.size() != 0 &&
-             std::memcmp(key_data, full_key.data(), full_key.size()) != 0)) {
+        if (*stored_key != as_chars(full_key)) {
             continue;  // the fingerprint collided; this row is somebody else's
         }
-        const int len = PQgetlength(res.get(), r, 1);
-        const char* data = PQgetvalue(res.get(), r, 1);
-        if (data == nullptr || len < 0) {
+        const auto stored_value = field(res, r, 1);
+        if (!stored_value) {
             return make_error<Ret>(MathError::distributed_error);
         }
-        Payload out;
-        out.resize(static_cast<std::size_t>(len));
-        if (len > 0) {
-            std::memcpy(out.data(), data, static_cast<std::size_t>(len));
-        }
+        const auto bytes = std::as_bytes(std::span(*stored_value));
         hits_.fetch_add(1, std::memory_order_relaxed);
-        return Ret{std::move(out)};
+        return Ret{Payload(bytes.begin(), bytes.end())};
     }
     // Nothing matched. If rows existed under this fingerprint, every one of them belonged to a
     // different key -- which is the collision case, and it is still a MISS.
@@ -427,17 +436,10 @@ auto PostgresMemo::publish(const ContentKey& key, std::span<const std::byte> ful
         "ON CONFLICT DO NOTHING",
         table_);
 
-    const std::array<const char*, 4> values{
-        hi.c_str(), lo.c_str(),
-        full_key.empty() ? "" : reinterpret_cast<const char*>(full_key.data()),
-        value.empty() ? "" : reinterpret_cast<const char*>(value.data())};
-    const std::array<int, 4> lengths{0, 0, static_cast<int>(full_key.size()),
-                                     static_cast<int>(value.size())};
-    const std::array<int, 4> formats{0, 0, 1, 1};
-
-    const ResultGuard res(PQexecParams(lease.get(), sql.c_str(), 4, nullptr, values.data(),
-                                       lengths.data(), formats.data(), 0));
-    if (res.get() == nullptr || PQresultStatus(res.get()) != PGRES_COMMAND_OK) {
+    const PgResult res = execute_bound<4>(lease.connection(), sql,
+                                          {hi, lo, as_chars(full_key), as_chars(value)},
+                                          {0, 0, 1, 1}, 0);
+    if (!res || PQresultStatus(res.get()) != PGRES_COMMAND_OK) {
         return make_error<void>(MathError::distributed_error);
     }
     // A row that was not inserted means an entry for this fingerprint AND this full key already
@@ -460,24 +462,22 @@ auto PostgresMemo::stats() const -> MemoStats {
 auto PostgresMemo::row_count() -> Result<std::uint64_t> {
     const auto lease = acquire();
     const std::string sql = std::format("SELECT count(*) FROM {}", table_);
-    const ResultGuard res(PQexec(lease.get(), sql.c_str()));
-    if (res.get() == nullptr || PQresultStatus(res.get()) != PGRES_TUPLES_OK ||
-        PQntuples(res.get()) != 1) {
+    const PgResult res = execute(lease.connection(), sql);
+    if (!res || PQresultStatus(res.get()) != PGRES_TUPLES_OK || PQntuples(res.get()) != 1) {
         return make_error<std::uint64_t>(MathError::distributed_error);
     }
-    const char* text = PQgetvalue(res.get(), 0, 0);
-    if (text == nullptr) {
+    const auto text = field(res, 0, 0);
+    if (!text) {
         return make_error<std::uint64_t>(MathError::distributed_error);
     }
     std::uint64_t out = 0;
-    const std::string_view sv(text);
-    const auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), out);
+    const auto [ec, used] = parse_number(*text, out);
     // The standard defines from_chars success as a VALUE-INITIALISED error code, and std::errc
     // has no zero-valued enumerator to name, so testing for it must construct one. That is the
     // correct idiom rather than an accidental default-initialised enum.
     // NOLINTNEXTLINE(bugprone-invalid-enum-default-initialization)
     const bool parsed_ok = ec == std::errc{};
-    if (!parsed_ok || ptr != sv.data() + sv.size()) {
+    if (!parsed_ok || used != text->size()) {
         return make_error<std::uint64_t>(MathError::distributed_error);
     }
     return out;
@@ -486,8 +486,8 @@ auto PostgresMemo::row_count() -> Result<std::uint64_t> {
 auto PostgresMemo::clear() -> Result<void> {
     const auto lease = acquire();
     const std::string sql = std::format("DELETE FROM {}", table_);
-    const ResultGuard res(PQexec(lease.get(), sql.c_str()));
-    if (res.get() == nullptr || PQresultStatus(res.get()) != PGRES_COMMAND_OK) {
+    const PgResult res = execute(lease.connection(), sql);
+    if (!res || PQresultStatus(res.get()) != PGRES_COMMAND_OK) {
         return make_error<void>(MathError::distributed_error);
     }
     return {};

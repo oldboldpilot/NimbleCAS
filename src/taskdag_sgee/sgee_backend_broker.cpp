@@ -70,7 +70,7 @@ SgeeBrokerPort::SgeeBrokerPort(const std::filesystem::path& wal_path,
 
 auto SgeeBrokerPort::is_open() const noexcept -> bool {
     const std::lock_guard lock(mutex_);
-    return broker_ != nullptr;
+    return static_cast<bool>(broker_);
 }
 
 auto SgeeBrokerPort::enqueue(std::span<const std::byte> payload,
@@ -218,7 +218,7 @@ namespace {
 }  // namespace
 
 auto sgee_distributed_executor(SgeeExecutorConfig cfg) -> Result<std::unique_ptr<Executor>> {
-    if (cfg.registry == nullptr || cfg.wal_dir.empty() || cfg.num_workers == 0 ||
+    if (!cfg.registry || cfg.wal_dir.empty() || cfg.num_workers == 0 ||
         cfg.max_attempts == 0 || cfg.visibility_timeout_ms == 0) {
         return make_error<std::unique_ptr<Executor>>(MathError::domain_error);
     }
@@ -238,9 +238,9 @@ auto sgee_distributed_executor(SgeeExecutorConfig cfg) -> Result<std::unique_ptr
             }
             RunTransport tr;
             tr.owned_port = std::move(port);
-            tr.port = tr.owned_port.get();
+            tr.port = *tr.owned_port;
             tr.owned_channel = std::make_unique<InMemoryResultChannel>();
-            tr.channel = tr.owned_channel.get();
+            tr.channel = *tr.owned_channel;
             tr.wal_path = wal_path;
             return tr;
         };
