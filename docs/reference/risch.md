@@ -4,7 +4,7 @@
 
 Source: `src/risch/risch.cppm` · Tests: `tests/risch_tests.cpp`
 
-Transcendental elementary integration and special-function antiderivatives. The module handles the elementary class through delegation to `nimblecas.symint`, the exponential case via the polynomial Risch differential equation, and named special-function antiderivatives. Every returned antiderivative is verified by differentiation.
+Transcendental elementary integration and special-function antiderivatives. The module handles the elementary class through delegation to `nimblecas.symint`, rational functions over Q with their logarithmic part in real (Rioboo) form, the exponential case via the polynomial Risch differential equation, and named special-function antiderivatives. Every returned antiderivative is verified by differentiation.
 
 ```cpp
 import nimblecas.risch;
@@ -21,7 +21,9 @@ Depends on [`core`](core.md) and [`symbolic`](symbolic.md) in its interface, and
 The module integrates within the following classes:
 
 - **Elementary**: The class of `nimblecas.symint` (linearity, the power rule, elementary functions of a linear argument, and rational functions over Q via Hermite reduction and Rothstein–Trager) is tried first.
-- **The exponential case**: Integrands of the form $\int p(x) e^{q(x)} dx$ where $p$ is a rational function and $q$ is a polynomial, solved through the polynomial Risch differential equation `solve_rde`. When $q$ is linear or the differential equation has a polynomial solution the antiderivative is elementary; when $q$ is quadratic and it does not, the answer is an error function (erf for a negative leading coefficient, erfi for a positive one); a higher-degree $q$ with no polynomial solution is nonelementary.
+- **Rational functions over Q** in full: the rational part by Hermite reduction and the logarithmic part by Rothstein–Trager, rendered as a real expression. Rational residues give `c*ln(...)`; a real quadratic residue factor gives two logarithms with a `sqrt` coefficient; a complex quadratic residue factor gives the Lazard–Rioboo–Trager real form, a logarithm of a real polynomial plus a `sqrt`-scaled `atan`. A residue field of degree 3 or more is `not_implemented`.
+- **The exponential case**: Integrands of the form $\int p(x) e^{q(x)} dx$ where $p$ is a rational function and $q$ is a polynomial, solved through the polynomial Risch differential equation `solve_rde`. When $q$ is linear or the differential equation has a polynomial solution the antiderivative is elementary; when $q$ is quadratic and it does not, the answer is an error function (erf for a negative leading coefficient, erfi for a positive one); a higher-degree $q$ with no polynomial solution has no elementary antiderivative (`nonelementary`, unless a special-function form is found).
+- **Algebraic integrands with the square root of a quadratic** (Euler), $\int P(x)\, q(x)^{\pm 1/2}\, dx$ for $P$ a polynomial and $q$ a quadratic: reduced to $R(x)\sqrt q + \kappa \int 1/\sqrt q\,dx$, the base integral rendered as a real logarithm (asinh/acosh) when the leading coefficient is positive and as an arcsine when it is negative. The arcsine case verifies only when its radical matches $\sqrt q$ (for example $\int 1/\sqrt{1-x^2}\,dx = \operatorname{asin}(x)$); a scaled radical such as $1/\sqrt{2-x^2}$ the symbolic zero test cannot recombine, so it is `not_implemented`.
 - **Named special-function antiderivatives**, each recognised by its integrand and verified:
   - The exponential integral Ei: $\int \frac{e^{ax+b}}{x-r} dx$
   - The logarithmic integral li: $\int \frac{1}{\ln(ax+b)} dx$
@@ -43,7 +45,7 @@ The module integrates within the following classes:
 | :--- | :--- |
 | `elementary` | An elementary antiderivative was found and verified by differentiation. |
 | `special_function` | No elementary antiderivative exists, but one using erf, erfi, Ei, li, Si, Ci, Shi, Chi, or dilog was found and verified. |
-| `nonelementary` | The integrand is proved to have no antiderivative among the elementary and special-function classes supported by this module (e.g., $\int e^{x^3} dx$ has no such antiderivative). |
+| `nonelementary` | Proved (Liouville, via the polynomial Risch differential equation) to have no *elementary* antiderivative, and no special-function form was found either. $\int e^{x^3} dx$ is `nonelementary`; $\int e^{x^2} dx$ is `special_function` because the erfi form is found, even though it too is non-elementary. |
 | `unknown` | The integrand is outside the scope of this module; neither built nor refuted. |
 
 ## Error model
