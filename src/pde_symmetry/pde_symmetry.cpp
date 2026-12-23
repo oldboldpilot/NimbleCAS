@@ -14,6 +14,7 @@ import nimblecas.bigrational;
 import nimblecas.mvpoly;
 import nimblecas.tensor_algebra;
 import nimblecas.pde_analysis;
+import nimblecas.rational_null_space;
 
 namespace nimblecas {
 namespace {
@@ -240,8 +241,8 @@ auto on_solutions(const MvPoly& p, const Solved& s) -> MvPoly {
     return out;
 }
 
-// All monomials of total degree <= degree; nullopt when there are more than the limit.
-auto monomials(const std::vector<std::string>& names, std::size_t degree, std::size_t limit) -> std::optional<std::vector<MvPoly>> {
+// All monomials of total degree <= degree; more of them than the limit are an error.
+auto monomials(const std::vector<std::string>& names, std::size_t degree, std::size_t limit) -> Result<std::vector<MvPoly>> {
     std::vector<MvPoly> out{MvPoly::one()};
     for (const std::string& name : names) {
         const std::vector<MvPoly> before = out;
@@ -252,7 +253,7 @@ auto monomials(const std::vector<std::string>& names, std::size_t degree, std::s
                 }
             }
             if (out.size() > limit) {
-                return std::nullopt;
+                return domain<std::vector<MvPoly>>();
             }
         }
     }
@@ -506,6 +507,57 @@ auto determining_equations(const Pde& pde) -> Result<std::vector<Expr>> {
     });
 }
 
+namespace {
+
+// What a field has to satisfy, for each field with one component that is one of the monomials.
+auto symmetry_conditions(const Pde& pde, const MvPoly& f, const Solved& s, const std::vector<MvPoly>& powers) -> std::vector<MvPoly> {
+    const std::size_t n = pde.variables.size();
+    std::vector<MvPoly> out;
+    for (std::size_t i = 0; i <= n; ++i) {
+        for (const MvPoly& m : powers) {
+            PolyField x{.variables = std::vector<MvPoly>(n)};
+            (i < n ? x.variables.at(i) : x.unknown) = m;
+            out.push_back(on_solutions(prolonged(pde, f, x), s));
+        }
+    }
+    return out;
+}
+// The field whose components have the coefficients c, one block after the other.
+auto symmetry_of(std::span<const BigRational> c, const std::vector<MvPoly>& powers) -> Result<PointSymmetry> {
+    std::vector<MvPoly> parts;
+    for (; !c.empty(); c = c.subspan(powers.size())) {
+        parts.push_back(combine(c.first(powers.size()), powers));
+    }
+    return to_exprs(parts).transform([](std::vector<Expr> components) {
+        PointSymmetry x{.variables = std::move(components)};
+        x.unknown = x.variables.back();
+        x.variables.pop_back();
+        return x;
+    });
+}
+// The variables and the derivatives up to an order, without the one that the equation determines.
+auto jet_names(const Pde& pde, std::size_t order, const std::string& without) -> std::vector<std::string> {
+    std::vector<DerivativeOrders> jets{DerivativeOrders(pde.variables.size(), 0)};
+    for (std::size_t i = 0; i < pde.variables.size(); ++i) {
+        const auto before = jets;
+        for (const DerivativeOrders& o : before) {
+            for (std::size_t k = 1; k + total(o) <= order; ++k) {
+                jets.push_back(o);
+                jets.back().at(i) = k;
+            }
+        }
+    }
+    std::vector<std::string> names = pde.variables;
+    for (const DerivativeOrders& o : jets) {
+        if (auto name = symbol_name(pde, o); name != without) {
+            names.push_back(std::move(name));
+        }
+    }
+    return names;
+}
+
+}  // namespace
+
 auto lie_point_symmetries(const Pde& pde, std::size_t degree) -> Result<std::vector<PointSymmetry>> {
     using Out = std::vector<PointSymmetry>;
     if (!valid(pde) || degree > 4) {
@@ -513,38 +565,14 @@ auto lie_point_symmetries(const Pde& pde, std::size_t degree) -> Result<std::vec
     }
     std::vector<std::string> names = pde.variables;
     names.push_back(pde.unknown);
-    const auto powers = monomials(names, degree, 2000);
-    const auto f = search_poly(pde);
-    const auto s = f.and_then([&](const MvPoly& p) { return solve_leading(pde, p); });
-    if (!s || !powers) {
-        return s ? domain<Out>() : make_error<Out>(s.error());
-    }
-    const std::size_t n = pde.variables.size();
-    std::vector<MvPoly> conditions;
-    for (std::size_t i = 0; i <= n; ++i) {
-        for (const MvPoly& m : *powers) {
-            PolyField x{.variables = std::vector<MvPoly>(n)};
-            (i < n ? x.variables.at(i) : x.unknown) = m;
-            conditions.push_back(on_solutions(prolonged(pde, *f, x), *s));
-        }
-    }
-    return relations(conditions).and_then([&](const auto& basis) -> Result<Out> {
-        Out out;
-        for (const auto& c : basis) {
-            std::vector<MvPoly> parts;
-            for (std::span<const BigRational> rest{c}; !rest.empty(); rest = rest.subspan(powers->size())) {
-                parts.push_back(combine(rest.first(powers->size()), *powers));
-            }
-            auto coefficients = to_exprs(parts);
-            if (!coefficients) {
-                return make_error<Out>(coefficients.error());
-            }
-            PointSymmetry x{.variables = std::move(*coefficients)};
-            x.unknown = x.variables.back();
-            x.variables.pop_back();
-            out.push_back(std::move(x));
-        }
-        return out;
+    return search_poly(pde).and_then([&](const MvPoly& f) {
+        return solve_leading(pde, f).and_then([&](const Solved& s) {
+            return monomials(names, degree, 2000).and_then([&](const std::vector<MvPoly>& powers) {
+                return relations(symmetry_conditions(pde, f, s, powers)).and_then([&](const auto& basis) {
+                    return try_transform(basis, [&](const auto& c) { return symmetry_of(c, powers); });
+                });
+            });
+        });
     });
 }
 
@@ -584,62 +612,63 @@ auto lie_bracket(const Pde& pde, const PointSymmetry& x, const PointSymmetry& y)
     return out;
 }
 
+namespace {
+
+// One polynomial for a field, its components marked by powers of a symbol that no expression can hold.
+auto pack(const Pde& pde, const PointSymmetry& x) -> Result<MvPoly> {
+    if (!valid(pde, x)) {
+        return domain<MvPoly>();
+    }
+    return to_field(x).transform([](const PolyField& p) {
+        MvPoly out = p.unknown;
+        for (std::size_t i = 1; const MvPoly& xi : p.variables) {
+            out = out + xi * MvPoly::variable("#", i++);
+        }
+        return out;
+    });
+}
+// The coefficients of p in the independent basis, which is changed for a moment only.
+auto coordinates(std::vector<MvPoly>& basis, const MvPoly& p) -> Result<std::vector<Rational>> {
+    // p is the only free column, so its coefficient in the relation is 1.
+    basis.push_back(-p);
+    const auto found = relations(basis);
+    basis.pop_back();
+    return found.and_then([](const auto& list) -> Result<std::vector<Rational>> {
+        if (list.empty()) {
+            return domain<std::vector<Rational>>();
+        }
+        return try_transform(list.front() | std::views::take(list.front().size() - 1), [](const BigRational& c) { return to_rational(c); });
+    });
+}
+auto negated(std::span<const Rational> v) -> Result<std::vector<Rational>> {
+    return try_transform(v, [](const Rational& r) { return r.negate(); });
+}
+
+}  // namespace
+
 auto symmetry_algebra(const Pde& pde, std::span<const PointSymmetry> basis) -> Result<StructureTable> {
     if (basis.size() > 200) {
         return domain<StructureTable>();
     }
-    // One polynomial for a field, its components marked by powers of a symbol that no expression can hold.
-    const auto pack = [&](const PointSymmetry& x) -> Result<MvPoly> {
-        if (!valid(pde, x)) {
-            return domain<MvPoly>();
-        }
-        return to_field(x).transform([](const PolyField& p) {
-            MvPoly out = p.unknown;
-            for (std::size_t i = 1; const MvPoly& xi : p.variables) {
-                out = out + xi * MvPoly::variable("#", i++);
-            }
-            return out;
-        });
-    };
-    std::vector<MvPoly> packed;
-    for (const PointSymmetry& x : basis) {
-        auto p = pack(x);
-        if (!p) {
-            return make_error<StructureTable>(p.error());
-        }
-        packed.push_back(std::move(*p));
-    }
-    const auto dependent = relations(packed);
-    if (!dependent || !dependent->empty()) {
-        return dependent ? domain<StructureTable>() : make_error<StructureTable>(dependent.error());
-    }
+    const auto packed_field = [&](const PointSymmetry& x) { return pack(pde, x); };
     const std::size_t n = basis.size();
-    StructureTable out(n, std::vector<std::vector<Rational>>(n, std::vector<Rational>(n)));
-    for (std::size_t i = 0; i < n; ++i) {
-        for (std::size_t j = 0; j < i; ++j) {
-            const auto bracket = lie_bracket(pde, basis[i], basis[j]).and_then(pack);
-            if (!bracket) {
-                return make_error<StructureTable>(bracket.error());
-            }
-            // The bracket is the only free column, so its coefficient in the relation is 1.
-            packed.push_back(-*bracket);
-            const auto found = relations(packed);
-            packed.pop_back();
-            if (!found || found->empty()) {
-                return found ? domain<StructureTable>() : make_error<StructureTable>(found.error());
-            }
-            for (std::size_t k = 0; k < n; ++k) {
-                const auto c = to_rational(found->front().at(k));
-                const auto opposite = c.and_then([](const Rational& r) { return r.negate(); });
-                if (!opposite) {
-                    return make_error<StructureTable>(opposite.error());
-                }
-                out.at(i).at(j).at(k) = *c;
-                out.at(j).at(i).at(k) = *opposite;
-            }
-        }
-    }
-    return out;
+    return try_transform(basis, packed_field).and_then([&](std::vector<MvPoly> packed) {
+        StructureTable out(n, std::vector<std::vector<Rational>>(n, std::vector<Rational>(n)));
+        const auto fill = [&](std::size_t i, std::size_t j) {
+            return lie_bracket(pde, basis[i], basis[j])
+                .and_then(packed_field)
+                .and_then([&](const MvPoly& bracket) { return coordinates(packed, bracket).transform(assign_to(out.at(i).at(j))); })
+                .and_then([&] { return negated(out.at(i).at(j)).transform(assign_to(out.at(j).at(i))); });
+        };
+        return relations(packed)
+            .and_then([](const auto& dependent) { return dependent.empty() ? Result<void>{} : domain<void>(); })
+            .and_then([&] {
+                return try_for_each(std::views::iota(std::size_t{0}, n), [&](std::size_t i) {
+                    return try_for_each(std::views::iota(std::size_t{0}, i), [&](std::size_t j) { return fill(i, j); });
+                });
+            })
+            .transform([&] { return std::move(out); });
+    });
 }
 
 // --- Conservation laws ---------------------------------------------------------------------
@@ -681,43 +710,16 @@ auto conservation_laws(const Pde& pde, std::size_t degree, std::size_t order) ->
     if (!valid(pde) || degree > 4 || order > 4) {
         return domain<Out>();
     }
-    const auto f = search_poly(pde);
-    const auto leading = f.and_then([&](const MvPoly& p) { return solve_leading(pde, p); });
-    if (!leading) {
-        return make_error<Out>(leading.error());
-    }
-    std::vector<DerivativeOrders> jets{DerivativeOrders(pde.variables.size(), 0)};
-    for (std::size_t i = 0; i < pde.variables.size(); ++i) {
-        const auto before = jets;
-        for (const DerivativeOrders& o : before) {
-            for (std::size_t k = 1; k + total(o) <= order; ++k) {
-                jets.push_back(o);
-                jets.back().at(i) = k;
-            }
-        }
-    }
-    std::vector<std::string> names = pde.variables;
-    for (const DerivativeOrders& o : jets) {
-        if (auto name = symbol_name(pde, o); name != leading->name) {
-            names.push_back(std::move(name));
-        }
-    }
-    const auto powers = monomials(names, degree, 2000);
-    if (!powers) {
-        return domain<Out>();
-    }
-    std::vector<MvPoly> conditions;
-    std::ranges::transform(*powers, std::back_inserter(conditions), [&](const MvPoly& m) { return euler(pde, m * *f); });
-    return relations(conditions).and_then([&](const auto& basis) -> Result<Out> {
-        Out out;
-        for (const auto& c : basis) {
-            auto found = law(pde, combine(c, *powers), *f);
-            if (!found) {
-                return make_error<Out>(found.error());
-            }
-            out.push_back(std::move(*found));
-        }
-        return out;
+    return search_poly(pde).and_then([&](const MvPoly& f) {
+        return solve_leading(pde, f).and_then([&](const Solved& leading) {
+            return monomials(jet_names(pde, order, leading.name), degree, 2000).and_then([&](const std::vector<MvPoly>& powers) {
+                std::vector<MvPoly> conditions;
+                std::ranges::transform(powers, std::back_inserter(conditions), [&](const MvPoly& m) { return euler(pde, m * f); });
+                return relations(conditions).and_then([&](const auto& basis) {
+                    return try_transform(basis, [&](const auto& c) { return law(pde, combine(c, powers), f); });
+                });
+            });
+        });
     });
 }
 

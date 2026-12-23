@@ -54,25 +54,29 @@ auto separate_variables(const Pde& pde) -> Result<SeparatedEquations> {
     }
     std::vector<SeparableTerm> terms;
     std::vector<Expr> rest{checked->equation};
-    for (const DerivativeOrders& orders : derivatives_in(*checked, checked->equation)) {
-        const auto name = derivative_symbol(*checked, orders);
-        const auto c = name.and_then([&](const Expr& s) { return differentiate(checked->equation, s.to_string()); }).and_then(tidy);
-        if (!c) {
-            return make_error<Out>(c.error());
+    const auto add_term = [&](const DerivativeOrders& orders, const Expr& name, const Expr& c) -> Result<void> {
+        if (!derivatives_in(*checked, c).empty()) {
+            return unsupported<void>();
         }
-        if (!derivatives_in(*checked, *c).empty()) {
-            return unsupported<Out>();
-        }
-        rest.push_back(negative(product(*c, *name)));
+        rest.push_back(negative(product(c, name)));
         // A coefficient that is a sum, such as x^2 + y^2, separates term by term.
-        const auto flat = expand(*c);
+        const auto flat = expand(c);
         if (flat && std::holds_alternative<AddNode>(flat->node().value)) {
             for (const Expr& part : std::get<AddNode>(flat->node().value).terms) {
                 terms.push_back({.coefficient = part, .orders = orders});
             }
         } else {
-            terms.push_back({.coefficient = *c, .orders = orders});
+            terms.push_back({.coefficient = c, .orders = orders});
         }
+        return {};
+    };
+    const auto added = try_for_each(derivatives_in(*checked, checked->equation), [&](const DerivativeOrders& orders) {
+        return derivative_symbol(*checked, orders).and_then([&](const Expr& name) {
+            return differentiate(checked->equation, name.to_string()).and_then(tidy).and_then([&](const Expr& slope) { return add_term(orders, name, slope); });
+        });
+    });
+    if (!added) {
+        return make_error<Out>(added.error());
     }
     if (!proved(Expr::sum(std::move(rest)))) {  // not linear and homogeneous
         return unsupported<Out>();
@@ -489,14 +493,15 @@ auto evaluate_modes(const EigenSeries& series, std::span<const double> x) -> Res
         } else {
             const double radius = std::get<DiskDomain>(series.domain).radius;
             const auto& [m, k, sine] = mode.index;
-            const auto shape = disk_mode(radius, m, k);
             const double r = std::hypot(x.front(), x.back());
-            const auto j = shape.and_then([&](const DiskMode& s) { return bessel_j(static_cast<double>(m), s.zero * r / radius); });
-            if (!j) {
-                return j;
-            }
             const double angle = static_cast<double>(m) * std::atan2(x.back(), x.front());
-            value = shape->scale * *j * (sine == 1 ? std::sin(angle) : std::cos(angle));
+            const auto wave = disk_mode(radius, m, k).and_then([&](const DiskMode& s) {
+                return bessel_j(static_cast<double>(m), s.zero * r / radius).transform([&](double j) { return s.scale * j * (sine == 1 ? std::sin(angle) : std::cos(angle)); });
+            });
+            if (!wave) {
+                return wave;
+            }
+            value = *wave;
         }
         sum += mode.coefficient * value;
     }

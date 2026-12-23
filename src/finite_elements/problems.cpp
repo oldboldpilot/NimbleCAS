@@ -487,91 +487,156 @@ auto image(const SparseRows& a, const Vector& x) -> Vector {
     return out;
 }
 
+// The end of a time step: its equation and the values that are given there.
+struct StepEnd {
+    FeSystem system;
+    Fixed fixed;
+};
+auto as_domain_error(MathError) -> MathError { return MathError::domain_error; }
+// All failures of the assembly are errors of the problem that was given.
+auto assemble_step(const FeSpace& space, const EllipticProblem& problem) -> Result<FeSystem> {
+    return assemble_elliptic(space, problem).transform_error(as_domain_error);
+}
+auto step_end(const FeSpace& space, const EllipticProblem& problem) -> Result<StepEnd> {
+    return assemble_step(space, problem).and_then([&](FeSystem system) {
+        return fixed_values(space, problem.dirichlet).transform([&](Fixed fixed) { return StepEnd{.system = std::move(system), .fixed = std::move(fixed)}; });
+    });
+}
+auto each_of(const Vector& v, const std::function<double(double)>& f) -> Vector {
+    Vector out;
+    std::ranges::transform(v, std::back_inserter(out), f);
+    return out;
+}
+auto largest(const Vector& v) -> double {
+    return std::ranges::fold_left(v, 0.0, [](double m, double x) { return std::max(m, std::abs(x)); });
+}
+
+// The equation linear u - weight M R(u) = known of a step with the reaction R.
+struct ReactionStep {
+    const ParabolicProblem& problem;
+    const SparseRows& mass;
+    const SparseRows& linear;
+    const Vector& known;
+    const Fixed& fixed;
+    double weight = 0.0;
+};
+struct NewtonState {
+    Vector u;
+    int rounds = 0;
+    bool settled = false;
+};
+auto newton_step(const ReactionStep& s, const Fixed& still, NewtonState now) -> Result<NewtonState> {
+    Vector residual = s.known;
+    put(residual, -1, image(s.linear, now.u));
+    put(residual, s.weight, image(s.mass, each_of(now.u, s.problem.rate)));
+    const Vector slopes = each_of(now.u, s.problem.rate_slope);
+    if (!finite(residual) || !finite(slopes)) {
+        return domain<NewtonState>();
+    }
+    SparseRows scaled = s.mass;
+    for (auto& row : scaled.rows) {
+        std::ranges::for_each(row, [&](auto& e) { e.value *= slopes[e.column]; });
+    }
+    return add_rows(1, s.linear, -s.weight, scaled, now.u.size())
+        .and_then([&](const SparseRows& jacobian) {
+            const SparseRows matrix = eliminate(jacobian, residual, still);
+            return solve_system(matrix, residual, false);
+        })
+        .transform([&](const Vector& change) {
+            put(now.u, 1, change);
+            const bool settled = largest(change) <= 1e-11 * (1 + largest(now.u));
+            return NewtonState{.u = std::move(now.u), .rounds = now.rounds + 1, .settled = settled};
+        });
+}
+auto solve_reaction(const ReactionStep& s, Vector start) -> Result<Vector> {
+    for (const auto& [slot, value] : std::views::zip(start, s.fixed)) {
+        slot = value.value_or(slot);
+    }
+    Fixed still(start.size());
+    std::ranges::transform(s.fixed, still.begin(), [](const auto& v) { return v ? std::optional{0.0} : std::nullopt; });
+    return try_while(NewtonState{.u = std::move(start)}, [](const NewtonState& n) { return n.rounds < 30 && !n.settled; },
+                     [&](NewtonState n) { return newton_step(s, still, std::move(n)); })
+        .and_then([](NewtonState n) { return n.settled ? Result<Vector>{std::move(n.u)} : make_error<Vector>(MathError::not_converged); });
+}
+
+struct ParabolicState {
+    Vector u;
+    FeSystem before;
+};
+// (M + theta dt K1) u1 - theta dt M R(u1) = known
+auto parabolic_step(const ParabolicProblem& problem, const SparseRows& mass, double theta, double dt, bool symmetric, const ParabolicState& from, const StepEnd& end)
+    -> Result<Vector> {
+    Vector known = image(mass, from.u);
+    put(known, -(1 - theta) * dt, image(from.before.matrix, from.u));
+    put(known, (1 - theta) * dt, from.before.load);
+    put(known, theta * dt, end.system.load);
+    if (problem.rate) {
+        put(known, (1 - theta) * dt, image(mass, each_of(from.u, problem.rate)));
+    }
+    if (!finite(known)) {
+        return domain<Vector>();
+    }
+    return add_rows(1, mass, theta * dt, end.system.matrix, from.u.size()).transform_error(as_domain_error).and_then([&](const SparseRows& linear) {
+        if (problem.rate) {
+            return solve_reaction({.problem = problem, .mass = mass, .linear = linear, .known = known, .fixed = end.fixed, .weight = theta * dt}, from.u);
+        }
+        const SparseRows matrix = eliminate(linear, known, end.fixed);
+        return solve_system(matrix, known, symmetric);
+    });
+}
+
+struct WaveMarch {
+    WaveState state;
+    FeSystem before;
+};
+// u1 = u0 + dt/2 (v0 + v1) and M (v1 - v0) = dt/2 (f0 + f1 - K0 u0 - K1 u1), v1 eliminated.
+auto wave_step(const SparseRows& mass, double dt, const WaveMarch& from, const StepEnd& end) -> Result<Vector> {
+    const Vector& u = from.state.displacement;
+    Vector moved = u;
+    put(moved, dt, from.state.velocity);
+    Vector known = image(mass, moved);
+    put(known, dt * dt / 4, from.before.load);
+    put(known, dt * dt / 4, end.system.load);
+    put(known, -dt * dt / 4, image(from.before.matrix, u));
+    return add_rows(1, mass, dt * dt / 4, end.system.matrix, u.size()).and_then([&](const SparseRows& a) {
+        const SparseRows matrix = eliminate(a, known, end.fixed);
+        return solve_system(matrix, known, true);
+    });
+}
+auto steps_of(const TimeStepping& time) { return std::views::iota(std::size_t{1}, time.steps + 1); }
+
 }  // namespace
 
 auto solve_parabolic(const FeSpace& space, const ParabolicProblem& problem, const FeScalar& initial, const TimeStepping& time) -> Result<Vector> {
     if (!good_time(time) || !problem.at || !problem.rate != !problem.rate_slope) {
         return domain<Vector>();
     }
-    const auto mass = assemble_mass(space);
-    auto u = mass.and_then([&](const SparseRows&) { return interpolate_nodes(space, initial); });
-    if (!u) {
-        return u;
-    }
-    const std::size_t n = space.nodes.size();
-    EllipticProblem now = problem.at(time.start);
-    auto before = assemble_elliptic(space, now);
-    for (std::size_t k = 1; k <= time.steps; ++k) {
+    const auto step = [&](const SparseRows& mass, const ParabolicState& now, std::size_t k) -> Result<ParabolicState> {
         const double dt = moment(time, k) - moment(time, k - 1);
-        now = problem.at(moment(time, k));
-        // The time derivative is missing from the residual that streamline upwinding weights.
-        auto after = now.streamline ? domain<FeSystem>() : assemble_elliptic(space, now);
-        const auto fixed = fixed_values(space, now.dirichlet);
-        if (!before || !after || !fixed) {
-            return domain<Vector>();
+        const EllipticProblem next = problem.at(moment(time, k));
+        if (next.streamline) {  // the time derivative is missing from the residual that streamline upwinding weights
+            return domain<ParabolicState>();
         }
-        const auto rates = [&](const Vector& v, const std::function<double(double)>& f) {
-            Vector out;
-            std::ranges::transform(v, std::back_inserter(out), f);
-            return out;
-        };
-        // (M + theta dt K1) u1 - theta dt M R(u1) = known
-        Vector known = image(*mass, *u);
-        put(known, -(1 - time.theta) * dt, image(before->matrix, *u));
-        put(known, (1 - time.theta) * dt, before->load);
-        put(known, time.theta * dt, after->load);
-        if (problem.rate) {
-            put(known, (1 - time.theta) * dt, image(*mass, rates(*u, problem.rate)));
-        }
-        const auto linear = add_rows(1, *mass, time.theta * dt, after->matrix, n);
-        if (!linear || !finite(known)) {
-            return domain<Vector>();
-        }
-        if (!problem.rate) {
-            const SparseRows matrix = eliminate(*linear, known, *fixed);
-            u = solve_system(matrix, known, !now.velocity);
-            if (!u) {
-                return u;
-            }
-        } else {
-            Vector next = *u;
-            for (const auto& [slot, value] : std::views::zip(next, *fixed)) {
-                slot = value.value_or(slot);
-            }
-            Fixed still(n);
-            std::ranges::transform(*fixed, still.begin(), [](const auto& v) { return v ? std::optional{0.0} : std::nullopt; });
-            bool settled = false;
-            for (int round = 0; round < 30 && !settled; ++round) {
-                Vector residual = known;
-                put(residual, -1, image(*linear, next));
-                put(residual, time.theta * dt, image(*mass, rates(next, problem.rate)));
-                const Vector slopes = rates(next, problem.rate_slope);
-                if (!finite(residual) || !finite(slopes)) {
-                    return domain<Vector>();
-                }
-                SparseRows scaled = *mass;
-                for (auto& row : scaled.rows) {
-                    std::ranges::for_each(row, [&](auto& e) { e.value *= slopes[e.column]; });
-                }
-                const auto step = add_rows(1, *linear, -time.theta * dt, scaled, n).and_then([&](const SparseRows& jacobian) {
-                    const SparseRows matrix = eliminate(jacobian, residual, still);
-                    return solve_system(matrix, residual, false);
-                });
-                if (!step) {
-                    return step;
-                }
-                put(next, 1, *step);
-                const auto size = [](const Vector& v) { return std::ranges::fold_left(v, 0.0, [](double m, double x) { return std::max(m, std::abs(x)); }); };
-                settled = size(*step) <= 1e-11 * (1 + size(next));
-            }
-            if (!settled) {
-                return make_error<Vector>(MathError::not_converged);
-            }
-            u = std::move(next);
-        }
-        before = std::move(after);
-    }
-    return u;
+        return step_end(space, next).and_then([&](StepEnd end) {
+            return parabolic_step(problem, mass, time.theta, dt, !next.velocity, now, end).transform([&](Vector u) {
+                return ParabolicState{.u = std::move(u), .before = std::move(end.system)};
+            });
+        });
+    };
+    const auto start = [&]() -> Result<ParabolicState> {
+        ParabolicState out;
+        return interpolate_nodes(space, initial)
+            .transform(assign_to(out.u))
+            .and_then([&] { return assemble_step(space, problem.at(time.start)).transform(assign_to(out.before)); })
+            .transform([&] { return std::move(out); });
+    };
+    return assemble_mass(space).and_then([&](const SparseRows& mass) {
+        return start()
+            .and_then([&](ParabolicState first) {
+                return try_fold(steps_of(time), std::move(first), [&](const ParabolicState& now, std::size_t k) { return step(mass, now, k); });
+            })
+            .transform([](ParabolicState end) { return std::move(end.u); });
+    });
 }
 
 auto solve_wave(const FeSpace& space, const std::function<EllipticProblem(double t)>& at, const FeScalar& displacement, const FeScalar& velocity,
@@ -579,43 +644,36 @@ auto solve_wave(const FeSpace& space, const std::function<EllipticProblem(double
     if (!good_time(time) || !at) {
         return domain<WaveState>();
     }
-    const auto mass = assemble_mass(space);
-    auto u = mass.and_then([&](const SparseRows&) { return interpolate_nodes(space, displacement); });
-    auto v = mass.and_then([&](const SparseRows&) { return interpolate_nodes(space, velocity); });
-    if (!u || !v) {
-        return domain<WaveState>();
-    }
-    EllipticProblem now = at(time.start);
-    auto before = assemble_elliptic(space, now);
-    for (std::size_t k = 1; k <= time.steps; ++k) {
+    const auto step = [&](const SparseRows& mass, WaveMarch now, std::size_t k) -> Result<WaveMarch> {
         const double dt = moment(time, k) - moment(time, k - 1);
-        now = at(moment(time, k));
-        auto after = now.velocity ? domain<FeSystem>() : assemble_elliptic(space, now);
-        const auto fixed = fixed_values(space, now.dirichlet);
-        if (!before || !after || !fixed) {
-            return domain<WaveState>();
+        const EllipticProblem next = at(moment(time, k));
+        if (next.velocity) {
+            return domain<WaveMarch>();
         }
-        // u1 = u0 + dt/2 (v0 + v1) and M (v1 - v0) = dt/2 (f0 + f1 - K0 u0 - K1 u1), v1 eliminated.
-        Vector moved = *u;
-        put(moved, dt, *v);
-        Vector known = image(*mass, moved);
-        put(known, dt * dt / 4, before->load);
-        put(known, dt * dt / 4, after->load);
-        put(known, -dt * dt / 4, image(before->matrix, *u));
-        const auto next = add_rows(1, *mass, dt * dt / 4, after->matrix, space.nodes.size()).and_then([&](const SparseRows& a) {
-            const SparseRows matrix = eliminate(a, known, *fixed);
-            return solve_system(matrix, known, true);
+        return step_end(space, next).and_then([&](StepEnd end) {
+            return wave_step(mass, dt, now, end).transform([&](Vector u) {
+                for (const auto& [rate, new_u, old_u] : std::views::zip(now.state.velocity, u, now.state.displacement)) {
+                    rate = 2 * (new_u - old_u) / dt - rate;
+                }
+                return WaveMarch{.state = {.displacement = std::move(u), .velocity = std::move(now.state.velocity)}, .before = std::move(end.system)};
+            });
         });
-        if (!next) {
-            return make_error<WaveState>(next.error());
-        }
-        for (const auto& [rate, new_u, old_u] : std::views::zip(*v, *next, *u)) {
-            rate = 2 * (new_u - old_u) / dt - rate;
-        }
-        u = *next;
-        before = std::move(after);
-    }
-    return finite(*v) ? Result<WaveState>{{.displacement = std::move(*u), .velocity = std::move(*v)}} : domain<WaveState>();
+    };
+    const auto start = [&]() -> Result<WaveMarch> {
+        WaveMarch out;
+        return interpolate_nodes(space, displacement)
+            .transform(assign_to(out.state.displacement))
+            .and_then([&] { return interpolate_nodes(space, velocity).transform(assign_to(out.state.velocity)); })
+            .and_then([&] { return assemble_step(space, at(time.start)).transform(assign_to(out.before)); })
+            .transform([&] { return std::move(out); });
+    };
+    return assemble_mass(space).transform_error(as_domain_error).and_then([&](const SparseRows& mass) {
+        return start()
+            .and_then([&](WaveMarch first) {
+                return try_fold(steps_of(time), std::move(first), [&](WaveMarch now, std::size_t k) { return step(mass, std::move(now), k); });
+            })
+            .and_then([](WaveMarch end) { return finite(end.state.velocity) ? Result<WaveState>{std::move(end.state)} : domain<WaveState>(); });
+    });
 }
 
 // --- Systems -------------------------------------------------------------------------------------
@@ -860,6 +918,28 @@ auto solve_elasticity(const FeSpace& space, const ElasticityProblem& problem) ->
 
 // --- Error estimation --------------------------------------------------------------------------------
 
+namespace {
+
+// A coefficient taken linear on a cell, by its values at the vertices. They follow from points halfway between the centroid and the
+// vertices, so that a coefficient may jump from one cell to the next.
+auto linear_on(const SimplexMesh& mesh, const Cell& cell, const FeScalar& f) -> Barycentric {
+    const std::size_t corners = mesh.dimension + 1;
+    Barycentric inside{};
+    for (std::size_t i = 0; double& slot : inside | std::views::take(corners)) {
+        Barycentric at{};
+        std::ranges::fill(at | std::views::take(corners), 0.5 / static_cast<double>(corners));
+        at.at(i++) += 0.5;
+        slot = value_of(f, place(mesh, cell, at), 1);
+    }
+    const double mean = std::ranges::fold_left(inside, 0.0, std::plus{}) / static_cast<double>(corners);
+    std::ranges::for_each(inside | std::views::take(corners), [&](double& v) { v = 2 * v - mean; });
+    return inside;
+}
+// The value of a linear function with these values at the vertices.
+auto linear_value(const Barycentric& at_vertices, const Barycentric& at) -> double { return std::transform_reduce(at.begin(), at.end(), at_vertices.begin(), 0.0); }
+
+}  // namespace
+
 auto estimate_error(const FeSpace& space, const EllipticProblem& problem, std::span<const double> u) -> Result<Vector> {
     if (!good_space(space) || u.size() != space.nodes.size() || !finite(u)) {
         return domain<Vector>();
@@ -872,11 +952,15 @@ auto estimate_error(const FeSpace& space, const EllipticProblem& problem, std::s
         return domain<Vector>();
     }
     std::vector<CellShape> shapes;
-    Vector diffusion;
+    std::vector<Barycentric> diffusion;
     Vector squares;
     for (const auto& [cell, nodes] : std::views::zip(mesh.cells, space.cell_nodes)) {
         shapes.push_back(cell_shape(mesh, cell));
-        diffusion.push_back(value_of(problem.diffusion, centroid(mesh, cell), 1));
+        diffusion.push_back(linear_on(mesh, cell, problem.diffusion));
+        FePoint diffusion_slope{};
+        for (const auto& [v, slope] : std::views::zip(diffusion.back(), shapes.back().slopes) | std::views::take(mesh.dimension + 1)) {
+            add_scaled(diffusion_slope, v, slope);
+        }
         double laplacian = 0;
         for (const auto& [i, v] : std::views::zip(nodes, shape_laplacians(space, shapes.back()))) {
             laplacian += u[i] * v;
@@ -885,7 +969,7 @@ auto estimate_error(const FeSpace& space, const EllipticProblem& problem, std::s
         for (const auto& [at, part] : *rule) {
             const FePoint x = place(mesh, cell, at);
             const FieldValue here = combine(nodes, shape_values(space, shapes.back(), at), u);
-            const double residual = value_of(problem.source, x, 0) + diffusion.back() * laplacian - dot(value_of(problem.velocity, x), here.slope) -
+            const double residual = value_of(problem.source, x, 0) + linear_value(diffusion.back(), at) * laplacian + dot(diffusion_slope, here.slope) - dot(value_of(problem.velocity, x), here.slope) -
                                     value_of(problem.reaction, x, 0) * here.value;
             sum += part * shapes.back().measure * residual * residual;
         }
@@ -904,7 +988,7 @@ auto estimate_error(const FeSpace& space, const EllipticProblem& problem, std::s
                 const Barycentric at = lift(mesh, mesh.cells[c], key, on_facet);
                 const FieldValue here = combine(space.cell_nodes[c], shape_values(space, shapes[c], at), u);
                 const FePoint& inward = shapes[c].slopes.at(opposite);
-                jump -= diffusion[c] * dot(here.slope, inward) / std::sqrt(dot(inward, inward));
+                jump -= linear_value(diffusion[c], at) * dot(here.slope, inward) / std::sqrt(dot(inward, inward));
                 if (cells.size() == 1) {
                     const FePoint x = place(mesh, mesh.cells[c], at);
                     jump += value_of(problem.robin, x, 0) * here.value - value_of(problem.flux, x, 0);
@@ -941,32 +1025,47 @@ auto mark_cells(std::span<const double> indicators, double theta) -> Result<std:
     return order;
 }
 
+namespace {
+
+struct AdaptiveRun {
+    SimplexMesh mesh;
+    AdaptiveSolution out;
+    bool done = false;
+};
+// Solves on the mesh and refines it, unless the estimate or the size of the space ends the run.
+auto adaptive_round(const EllipticProblem& problem, const AdaptiveOptions& options, AdaptiveRun run) -> Result<AdaptiveRun> {
+    AdaptiveSolution& out = run.out;
+    return make_space(run.mesh, options.degree)
+        .transform(assign_to(out.space))
+        .and_then([&] { return solve_elliptic(out.space, problem).transform(assign_to(out.u)); })
+        .and_then([&] { return estimate_error(out.space, problem, out.u); })
+        .and_then([&](const std::vector<double>& indicators) -> Result<AdaptiveRun> {
+            // The squares alone could overflow.
+            const double estimate = std::ranges::fold_left(indicators, 0.0, [](double sum, double v) { return std::hypot(sum, v); });
+            out.history.emplace_back(out.space.nodes.size(), estimate);
+            out.converged = estimate <= options.tolerance;
+            run.done = out.converged || out.space.nodes.size() > options.max_nodes;
+            if (run.done) {
+                return std::move(run);
+            }
+            return mark_cells(indicators, options.theta)
+                .and_then([&](const std::vector<std::size_t>& marked) { return bisect_cells(run.mesh, marked); })
+                .transform([&](auto finer) {
+                    run.mesh = std::move(finer.mesh);
+                    return std::move(run);
+                });
+        });
+}
+
+}  // namespace
+
 auto solve_adaptively(SimplexMesh mesh, const EllipticProblem& problem, const AdaptiveOptions& options) -> Result<AdaptiveSolution> {
     if (!(options.theta > 0 && options.theta <= 1) || !(options.tolerance >= 0) || options.max_nodes > 1'000'000) {
         return domain<AdaptiveSolution>();
     }
-    AdaptiveSolution out;
-    while (true) {
-        auto space = make_space(mesh, options.degree);
-        auto u = space.and_then([&](const FeSpace& s) { return solve_elliptic(s, problem); });
-        const auto indicators = u.and_then([&](const Vector& v) { return estimate_error(*space, problem, v); });
-        if (!indicators) {
-            return make_error<AdaptiveSolution>(indicators.error());
-        }
-        const double estimate = std::sqrt(std::transform_reduce(indicators->begin(), indicators->end(), 0.0, std::plus{}, [](double v) { return v * v; }));
-        out.space = std::move(*space);
-        out.u = std::move(*u);
-        out.history.emplace_back(out.space.nodes.size(), estimate);
-        out.converged = estimate <= options.tolerance;
-        if (out.converged || out.space.nodes.size() > options.max_nodes) {
-            return out;
-        }
-        auto finer = mark_cells(*indicators, options.theta).and_then([&](const std::vector<std::size_t>& marked) { return bisect_cells(mesh, marked); });
-        if (!finer) {
-            return make_error<AdaptiveSolution>(finer.error());
-        }
-        mesh = std::move(finer->mesh);
-    }
+    return try_while(AdaptiveRun{.mesh = std::move(mesh)}, [](const AdaptiveRun& r) { return !r.done; },
+                     [&](AdaptiveRun r) { return adaptive_round(problem, options, std::move(r)); })
+        .transform([](AdaptiveRun r) { return std::move(r.out); });
 }
 
 }  // namespace nimblecas

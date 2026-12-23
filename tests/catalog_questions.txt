@@ -207,7 +207,7 @@ interpolate data with splines = splines.CubicSpline, splines.HermiteSpline, spli
 
 # Questions written by someone who had not seen the library, first list
 eigenvalues = cheigen.eigenvalues, linear_systems.eigenvalues, eigen.rational_eigenvalues, numeigen.eigenvalues_qr, eigensolve.general_eigen, cheigen.hermitian_eigenvalues, statbase.symmetric_eigen
-nullspace = pde_analysis.rational_null_space, eigen.eigenvectors_for
+nullspace = rational_null_space.rational_null_space, eigen.eigenvectors_for
 matrix rank = matrix.Matrix::rank, bigmatrix.BigMatrix::rank, linear_systems.rank_of
 trace = matrix.Matrix::trace
 derivatives = diff.differentiate, vectorcalc.total_derivative, vectorcalc.directional_derivative
@@ -310,3 +310,13 @@ strange attractor = chaos.correlation_dimension, chaos.box_counting_dimension, f
 condition number = analysis.condition_1, analysis.condition_inf, analysis.condition_2_estimate, dense_solvers.RealLu::condition
 nearest neigbor = spatial_index.KdTree::nearest, spatial_index.KdTree
 compound poisson = processes.CompoundPoisson, processes.CompoundPoisson::make, processes.LevyProcess::compound_poisson
+
+# Hypercomplex numbers and Clifford algebras
+trigintaduonions = cayley_dickson.CayleyDicksonAlgebra, cayley_dickson.CayleyDicksonAlgebra::standard, cayley_dickson.CayleyDickson
+sexagintaquatronions = cayley_dickson.CayleyDicksonAlgebra, cayley_dickson.CayleyDicksonAlgebra::standard, cayley_dickson.CayleyDickson
+sedenions = cayley_dickson.CayleyDicksonAlgebra, cayley_dickson.CayleyDicksonAlgebra::standard, cayley_dickson.CayleyDickson, octonion_symmetry.zero_product_from_triple
+multiply octonions = quaternion.Octonion::multiply, cayley_dickson.CayleyDickson::multiply
+geometric algebra = clifford_algebra.CliffordAlgebra, clifford_algebra.CliffordAlgebra::make, hypercomplex.Multivector, clifford_structure.clifford_type
+fano plane = octonion_symmetry.fano_planes
+zero divisors of the sedenions = cayley_dickson_laws.basis_zero_products, octonion_symmetry.zero_product_from_triple, cayley_dickson_laws.ZeroProduct
+dirac gamma matrices = gamma_matrices.GammaMatrices, gamma_matrices.space_time_gammas, gamma_matrices.GammaMatrices::gamma, quantum_states.dirac_gamma

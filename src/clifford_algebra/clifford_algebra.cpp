@@ -6,10 +6,13 @@ module nimblecas.clifford_algebra;
 import std;
 import nimblecas.core;
 import nimblecas.bigint;
+import nimblecas.bigmatrix;
 import nimblecas.bigrational;
 import nimblecas.dense_solvers;
 import nimblecas.expand;
 import nimblecas.hypercomplex;
+import nimblecas.hypercomplex_products;
+import nimblecas.normal_forms;
 import nimblecas.statbase;
 import nimblecas.symbolic;
 
@@ -82,14 +85,8 @@ auto coefficient_text(const Expr& a) -> std::string {
 auto grade_of(std::size_t mask) -> std::size_t { return static_cast<std::size_t>(std::popcount(mask)); }
 auto bit(std::size_t k) -> std::size_t { return std::size_t{1} << k; }
 
-// Whether the generators of a followed by those of b take an odd number of exchanges to come into order.
-auto odd_order(std::size_t a, std::size_t b) -> bool {
-    int exchanges = 0;
-    for (a >>= 1; a != 0; a >>= 1) {
-        exchanges += std::popcount(a & b);
-    }
-    return exchanges % 2 == 1;
-}
+// Masks have at most 12 bits.
+auto odd_order(std::size_t a, std::size_t b) -> bool { return odd_blade_order(static_cast<std::uint32_t>(a), static_cast<std::uint32_t>(b)); }
 
 auto blade_name(std::size_t mask, std::size_t generators) -> std::string {
     std::string list;
@@ -199,85 +196,49 @@ auto contraction(const Metric<S>& g, const Values<S>& a, const Values<S>& b, con
     return plus(contraction(g, p->rest, b, zero), lower(g[p->k], contraction(g, p->factor, b, zero), zero));
 }
 
-// The product of blades with a sign, summed over the pairs that `factor` does not turn to nothing.
+// The products of the pairs of blades taken, for generators with the squares g_kk that anticommute.
 template <class S>
-auto product_by_blades(const Values<S>& a, const Values<S>& b, const S& zero, const auto& factor) -> Values<S> {
-    Values<S> out(a.size(), zero);
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        if (vanishes(a[i])) {
-            continue;
-        }
-        for (std::size_t j = 0; j < b.size(); ++j) {
-            if (vanishes(b[j])) {
-                continue;
-            }
-            const std::optional<S> f = factor(i & j);
-            if (f) {
-                S& to = out[i ^ j];
-                to = sum_of(to, signed_by(odd_order(i, j), product_of(*f, product_of(a[i], b[j]))));
-            }
-        }
+auto product_by_blades(const CliffordAlgebra& algebra, const Values<S>& a, const Values<S>& b, BladePairs pairs, const S& zero) -> Result<Values<S>> {
+    std::vector<BigRational> squares;
+    for (std::size_t k = 0; k < algebra.generators(); ++k) {
+        // The outer product does not depend on them.
+        squares.push_back(pairs == BladePairs::disjoint ? BigRational{} : algebra.form()[k][k]);
     }
-    return out;
-}
-
-template <class S>
-auto geometric_product(const CliffordAlgebra& algebra, const Values<S>& a, const Values<S>& b, const S& zero) -> Result<Values<S>> {
-    return zip_results(metric_of<S>(algebra), number<S>(whole(1))).transform([&](const auto& parts) {
-        const auto& [g, one] = parts;
-        if (!algebra.is_diagonal()) {
-            return product_by_vectors(g, a, b, zero);
-        }
-        // The products of the squares of the generators in each set, nothing for 0.
-        std::vector<std::optional<S>> squares{one};
-        for (std::size_t k = 0; k < g.size(); ++k) {
-            const std::size_t half = squares.size();
-            for (std::size_t m = 0; m < half; ++m) {
-                squares.push_back(squares[m] && !vanishes(g[k][k]) ? std::optional<S>{product_of(*squares[m], g[k][k])} : std::nullopt);
+    Values<S> out(a.size(), zero);
+    if constexpr (std::same_as<S, BigRational>) {
+        const auto terms = [](const Values<S>& v) {
+            BladeTerms t;
+            for (std::uint32_t m = 0; m < v.size(); ++m) {
+                if (!v[m].is_zero()) {
+                    t.emplace_hint(t.end(), m, v[m]);
+                }
             }
-        }
-        return product_by_blades(a, b, zero, [&](std::size_t common) { return squares[common]; });
-    });
-}
-
-// A congruent diagonal form, by symmetric elimination.
-auto diagonalized(Form g) -> std::vector<BigRational> {
-    const std::size_t n = g.size();
-    std::vector<BigRational> out;
-    for (std::size_t k = 0; k < n; ++k) {
-        // Bring a square that is not 0 to place k, as e_i or as e_i + e_j.
-        std::size_t i = k;
-        while (i < n && g[i][i].is_zero()) {
-            ++i;
-        }
-        if (i < n) {
-            std::ranges::swap(g[i], g[k]);
-            std::ranges::for_each(g, [&](std::vector<BigRational>& row) { std::ranges::swap(row[i], row[k]); });
-        } else {
-            for (std::size_t p = k; p < n && g[k][k].is_zero(); ++p) {
-                for (std::size_t q = p + 1; q < n && g[k][k].is_zero(); ++q) {
-                    if (!g[p][q].is_zero()) {
-                        std::ranges::swap(g[p], g[k]);
-                        std::ranges::for_each(g, [&](std::vector<BigRational>& row) { std::ranges::swap(row[p], row[k]); });
-                        std::ranges::transform(g[k], g[q], g[k].begin(), [](const BigRational& a, const BigRational& b) { return a.add(b); });
-                        std::ranges::for_each(g, [&](std::vector<BigRational>& row) { row[k] = row[k].add(row[q]); });
+            return t;
+        };
+        return blade_product(squares, terms(a), terms(b), pairs).transform([&](const BladeTerms& t) {
+            for (const auto& [m, v] : t) {
+                out[m] = v;
+            }
+            return out;
+        });
+    } else {
+        const auto times_rational = [](const BigRational& x, const BigRational& y) { return x.multiply(y); };
+        return try_transform(subset_products<BigRational>(squares, whole(1), times_rational), number<S>).transform([&](const Values<S>& factors) {
+            for (std::uint32_t i = 0; i < a.size(); ++i) {
+                if (vanishes(a[i])) {
+                    continue;
+                }
+                for (std::uint32_t j = 0; j < b.size(); ++j) {
+                    const S& factor = factors[i & j];
+                    if (!vanishes(b[j]) && !vanishes(factor) && takes_blades(pairs, i, j)) {
+                        S& to = out[i ^ j];
+                        to = sum_of(to, signed_by(odd_blade_order(i, j), product_of(factor, product_of(a[i], b[j]))));
                     }
                 }
             }
-        }
-        const BigRational square = g[k][k];
-        out.push_back(square);
-        if (square.is_zero()) {
-            continue;  // the rest is 0
-        }
-        for (std::size_t p = k + 1; p < n; ++p) {
-            const BigRational factor = g[p][k].divide(square).value_or(BigRational{});
-            for (std::size_t q = k + 1; q < n; ++q) {
-                g[p][q] = g[p][q].subtract(factor.multiply(g[k][q]));
-            }
-        }
+            return out;
+        });
     }
-    return out;
 }
 
 }  // namespace
@@ -322,16 +283,15 @@ auto CliffordAlgebra::from_form(Form g) -> Result<CliffordAlgebra> {
 }
 
 auto CliffordAlgebra::signature() const -> Signature {
-    Signature s;
-    for (const BigRational& square : diagonalized(form_)) {
-        ++(square.sign() > 0 ? s.p : (square.sign() < 0 ? s.q : s.r));
-    }
-    return s;
+    // The form is symmetric, so this is an error only for the empty matrix.
+    return BigMatrix::from_rows(form_)
+        .and_then(congruence_diagonalization)
+        .transform([](const CongruenceDiagonal& d) { return Signature{d.positive, d.negative, d.zero}; })
+        .value_or(Signature{});
 }
 
 auto CliffordAlgebra::determinant() const -> BigRational {
-    // The steps of the elimination have determinant 1 or -1, and those enter twice.
-    return std::ranges::fold_left(diagonalized(form_), whole(1), [](const BigRational& d, const BigRational& s) { return d.multiply(s); });
+    return BigMatrix::from_rows(form_).and_then([](const BigMatrix& g) { return g.determinant(); }).value_or(whole(1));
 }
 
 // --- CliffordElement --------------------------------------------------------------------------------
@@ -483,7 +443,9 @@ auto CliffordElement<S>::multiply(const CliffordElement& o) const -> Result<Clif
     if (algebra_ != o.algebra_) {
         return make_error<CliffordElement>(MathError::domain_error);
     }
-    return geometric_product(algebra_, c_, o.c_, zero_scalar()).and_then([&](std::vector<S> c) { return finished(algebra_, std::move(c)); });
+    const auto product = algebra_.is_diagonal() ? product_by_blades(algebra_, c_, o.c_, BladePairs::all, zero_scalar())
+                                                : metric_of<S>(algebra_).transform([&](const Metric<S>& g) { return product_by_vectors(g, c_, o.c_, zero_scalar()); });
+    return product.and_then([&](const std::vector<S>& c) { return finished(algebra_, c); });
 }
 
 template <CliffordScalar S>
@@ -491,10 +453,7 @@ auto CliffordElement<S>::outer(const CliffordElement& o) const -> Result<Cliffor
     if (algebra_ != o.algebra_) {
         return make_error<CliffordElement>(MathError::domain_error);
     }
-    return number<S>(whole(1)).and_then([&](const S& one) {
-        return finished(algebra_, product_by_blades(c_, o.c_, zero_scalar(),
-                                                    [&](std::size_t common) { return common == 0 ? std::optional<S>{one} : std::nullopt; }));
-    });
+    return product_by_blades(algebra_, c_, o.c_, BladePairs::disjoint, zero_scalar()).and_then([&](const std::vector<S>& c) { return finished(algebra_, c); });
 }
 
 template <CliffordScalar S>
@@ -502,7 +461,9 @@ auto CliffordElement<S>::left_contraction(const CliffordElement& o) const -> Res
     if (algebra_ != o.algebra_) {
         return make_error<CliffordElement>(MathError::domain_error);
     }
-    return metric_of<S>(algebra_).and_then([&](const Metric<S>& g) { return finished(algebra_, contraction(g, c_, o.c_, zero_scalar())); });
+    const auto product = algebra_.is_diagonal() ? product_by_blades(algebra_, c_, o.c_, BladePairs::contained, zero_scalar())
+                                                : metric_of<S>(algebra_).transform([&](const Metric<S>& g) { return contraction(g, c_, o.c_, zero_scalar()); });
+    return product.and_then([&](const std::vector<S>& c) { return finished(algebra_, c); });
 }
 
 template <CliffordScalar S>

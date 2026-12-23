@@ -154,17 +154,19 @@ using Doubles4 = double __attribute__((vector_size(32)));  // the operand type o
 using Keys8 = std::uint64_t __attribute__((vector_size(64)));
 using Bits8 = bool __attribute__((ext_vector_type(8)));
 
-// Keys as one vector. A bit_cast of their values compiles to the unaligned load.
+// Keys as one vector. A bit_cast of their values compiles to the unaligned load. They go by iterator,
+// which is not checked: with a check in every step a probe takes 1.4 times as long. The loops stop
+// while a whole vector is left.
 [[gnu::target("avx2"), gnu::always_inline]] inline auto load_keys4(
     std::span<const std::uint64_t> keys, std::size_t first) noexcept -> Keys4 {
     std::array<std::uint64_t, 4> lanes;
-    std::ranges::copy(keys.subspan(first).first<4>(), lanes.begin());
+    std::copy_n(keys.begin() + static_cast<std::ptrdiff_t>(first), 4, lanes.begin());
     return __builtin_bit_cast(Keys4, lanes);
 }
 [[gnu::target("avx512f"), gnu::always_inline]] inline auto load_keys8(
     std::span<const std::uint64_t> keys, std::size_t first) noexcept -> Keys8 {
     std::array<std::uint64_t, 8> lanes;
-    std::ranges::copy(keys.subspan(first).first<8>(), lanes.begin());
+    std::copy_n(keys.begin() + static_cast<std::ptrdiff_t>(first), 8, lanes.begin());
     return __builtin_bit_cast(Keys8, lanes);
 }
 
