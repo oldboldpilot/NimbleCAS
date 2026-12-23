@@ -506,6 +506,32 @@ target_link_libraries(nimblecas_multiple_gamma
   PUBLIC  nimblecas_core std_module
   PRIVATE nimblecas_special)
 
+# ---- nimblecas.euler_products : Euler products over the primes through zeta and beta values: the prime zeta function and classical constants ----
+add_library(nimblecas_euler_products ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_euler_products PUBLIC
+  FILE_SET CXX_MODULES FILES src/euler_products/euler_products.cppm)
+target_sources(nimblecas_euler_products PRIVATE src/euler_products/euler_products.cpp)
+target_link_libraries(nimblecas_euler_products
+  PUBLIC  nimblecas_core std_module
+  PRIVATE nimblecas_special)
+
+# ---- nimblecas.mittag_leffler : Mittag-Leffler expansions: cot, csc, tan, sec, digamma and given principal parts ----
+add_library(nimblecas_mittag_leffler ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_mittag_leffler PUBLIC
+  FILE_SET CXX_MODULES FILES src/mittag_leffler/mittag_leffler.cppm)
+target_sources(nimblecas_mittag_leffler PRIVATE src/mittag_leffler/mittag_leffler.cpp)
+target_link_libraries(nimblecas_mittag_leffler
+  PUBLIC  nimblecas_core std_module)
+
+# ---- nimblecas.blaschke_maps : finite Blaschke products as maps of the disc, and Nevanlinna-Pick interpolation ----
+add_library(nimblecas_blaschke_maps ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_blaschke_maps PUBLIC
+  FILE_SET CXX_MODULES FILES src/blaschke_maps/blaschke_maps.cppm)
+target_sources(nimblecas_blaschke_maps PRIVATE src/blaschke_maps/blaschke_maps.cpp)
+target_link_libraries(nimblecas_blaschke_maps
+  PUBLIC  nimblecas_core std_module
+  PRIVATE nimblecas_certified_roots)
+
 # ---- nimblecas.quantum : exact non-commutative operator algebra (§7.15) ----
 add_library(nimblecas_quantum ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum PUBLIC
@@ -3794,6 +3820,24 @@ target_link_libraries(cayley_dickson_tests
           nimblecas_core nimblecas_testing std_module)
 add_test(NAME cayley_dickson_tests COMMAND cayley_dickson_tests)
 
+add_executable(blaschke_maps_tests tests/blaschke_maps_tests.cpp)
+target_link_libraries(blaschke_maps_tests
+  PRIVATE nimblecas_blaschke_maps 
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME blaschke_maps_tests COMMAND blaschke_maps_tests)
+
+add_executable(mittag_leffler_tests tests/mittag_leffler_tests.cpp)
+target_link_libraries(mittag_leffler_tests
+  PRIVATE nimblecas_mittag_leffler 
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME mittag_leffler_tests COMMAND mittag_leffler_tests)
+
+add_executable(euler_products_tests tests/euler_products_tests.cpp)
+target_link_libraries(euler_products_tests
+  PRIVATE nimblecas_euler_products nimblecas_special
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME euler_products_tests COMMAND euler_products_tests)
+
 add_executable(multiple_gamma_tests tests/multiple_gamma_tests.cpp)
 target_link_libraries(multiple_gamma_tests
   PRIVATE nimblecas_multiple_gamma nimblecas_special
@@ -6195,6 +6239,9 @@ nimblecas_add_fuzz(weyl_algebra nimblecas_bigrational nimblecas_bigint)
 nimblecas_add_fuzz(eta_quotients nimblecas_bigint nimblecas_bigrational nimblecas_integers nimblecas_q_products)
 nimblecas_add_fuzz(q_products nimblecas_bigint)
 nimblecas_add_fuzz(multiple_gamma nimblecas_special)
+nimblecas_add_fuzz(euler_products nimblecas_special)
+nimblecas_add_fuzz(mittag_leffler )
+nimblecas_add_fuzz(blaschke_maps )
 nimblecas_add_fuzz(cayley_dickson nimblecas_fuzz_exact nimblecas_quaternion nimblecas_ratpoly nimblecas_bigrational nimblecas_bigint nimblecas_symbolic)
 nimblecas_add_fuzz(diffgeom nimblecas_tensor_algebra nimblecas_tensor nimblecas_diff
                    nimblecas_evalnum nimblecas_quadrature nimblecas_symbolic)
