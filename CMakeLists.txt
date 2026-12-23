@@ -3647,6 +3647,20 @@ target_link_libraries(combinatorial_classes_tests
 add_test(NAME combinatorial_classes_tests COMMAND combinatorial_classes_tests)
 nimblecas_add_fuzz(combinatorial_classes nimblecas_bigint)
 
+# ---- nimblecas.association_rules : items that are often together, and rules from them ----
+add_library(nimblecas_association_rules ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_association_rules PUBLIC
+  FILE_SET CXX_MODULES FILES src/association_rules/association_rules.cppm)
+target_sources(nimblecas_association_rules PRIVATE src/association_rules/association_rules.cpp)
+target_link_libraries(nimblecas_association_rules
+  PUBLIC nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_bigint)
+add_executable(association_rules_tests tests/association_rules_tests.cpp)
+target_link_libraries(association_rules_tests
+  PRIVATE nimblecas_association_rules nimblecas_bigint nimblecas_bigrational nimblecas_core nimblecas_testing std_module)
+add_test(NAME association_rules_tests COMMAND association_rules_tests)
+nimblecas_add_fuzz(association_rules nimblecas_bigint nimblecas_bigrational)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC
