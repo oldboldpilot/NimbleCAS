@@ -994,6 +994,15 @@ target_link_libraries(nimblecas_sparse_newton
   PUBLIC nimblecas_stationary nimblecas_core std_module
   PRIVATE nimblecas_sparse_solvers)
 
+# ---- nimblecas.sparse_stiff : large stiff systems with sparse Jacobians ----
+add_library(nimblecas_sparse_stiff ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_sparse_stiff PUBLIC
+  FILE_SET CXX_MODULES FILES src/sparse_stiff/sparse_stiff.cppm)
+target_sources(nimblecas_sparse_stiff PRIVATE src/sparse_stiff/sparse_stiff.cpp)
+target_link_libraries(nimblecas_sparse_stiff
+  PUBLIC nimblecas_odesolve nimblecas_sparse_newton nimblecas_stationary nimblecas_core std_module
+  PRIVATE nimblecas_sparse_solvers)
+
 # ---- nimblecas.odesolve : numerical initial and boundary value problems ----
 add_library(nimblecas_odesolve ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_odesolve PUBLIC
@@ -3157,6 +3166,11 @@ target_link_libraries(quadrature_tests
   PRIVATE nimblecas_quadrature nimblecas_core nimblecas_testing std_module)
 add_test(NAME quadrature_tests COMMAND quadrature_tests)
 
+add_executable(sparse_stiff_tests tests/sparse_stiff_tests.cpp)
+target_link_libraries(sparse_stiff_tests
+  PRIVATE nimblecas_sparse_stiff nimblecas_odesolve nimblecas_sparse_newton nimblecas_stationary nimblecas_core nimblecas_testing std_module)
+add_test(NAME sparse_stiff_tests COMMAND sparse_stiff_tests)
+
 add_executable(sparse_newton_tests tests/sparse_newton_tests.cpp)
 target_link_libraries(sparse_newton_tests
   PRIVATE nimblecas_sparse_newton nimblecas_stationary nimblecas_core nimblecas_testing std_module)
@@ -3562,6 +3576,7 @@ nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(eigensolve)
 nimblecas_add_fuzz(collocation nimblecas_eigensolve nimblecas_quadrature)
 nimblecas_add_fuzz(quadrature)
+nimblecas_add_fuzz(sparse_stiff nimblecas_odesolve nimblecas_sparse_newton nimblecas_stationary)
 nimblecas_add_fuzz(sparse_newton nimblecas_stationary)
 nimblecas_add_fuzz(parametric_bvp nimblecas_odesolve)
 nimblecas_add_fuzz(region_quadrature nimblecas_quadrature)
