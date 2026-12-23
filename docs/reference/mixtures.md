@@ -77,19 +77,16 @@ Errors are returned as a `MathError` in a `Result`.
 ## Example
 
 The tests use the helper `near` and the alias `Values`, defined at the top of `tests/mixtures_tests.cpp`. `near`
-checks that the sizes agree and that each entry is within the tolerance. The lines below are copied from the tests:
+checks that the sizes agree and that each entry is within the tolerance. The lines below are copied from the `low pressure` test:
 
 ```cpp
-using Values = std::vector<double>;
-auto near(TestContext& t, const Values& got, const Values& want, double tolerance, std::string_view what) -> void {
-    const bool good = got.size() == want.size() && std::ranges::equal(got, want, [&](double a, double b) { return std::abs(a - b) <= tolerance; });
-    t.expect(good, std::format("{}: {}", what, got));
-}
 // Smith, Van Ness and Abbott, example 10.1: acetonitrile and nitromethane at 75 C, 83.21 and 41.98 kPa.
 const Values saturation{83.21, 41.98};
 const auto bubble = bubble_pressure({}, Values{0.6, 0.4}, saturation).value();
 near(t, {bubble.pressure, bubble.vapour.front()}, {66.72, 0.7483}, 5e-3, "bubble");
 ```
+
+The check passes when the bubble pressure is 66.72 kPa and the first vapour fraction is 0.7483, each to within 5e-3.
 
 ## Verification
 

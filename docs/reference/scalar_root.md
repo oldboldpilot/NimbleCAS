@@ -33,15 +33,17 @@ Errors are returned as a `MathError` in a `Result`.
 
 ## Example
 
-The tests wrap `f` to count its calls. The calls below, with the wrapper, are copied from
+The tests wrap `f` to count its calls. The lines below, with the wrapper, are copied from the `zeros` test in
 `tests/scalar_root_tests.cpp`:
 
 ```cpp
 int calls = 0;
 const auto counted = [&](auto f) { return [&calls, f](double x) -> Result<double> { ++calls; return f(x); }; };
 t.expect(std::abs(bracketed_zero(counted([](double x) { return std::cos(x) - x; }), 0, 1).value() - 0.73908513321516064) < 3e-16, "cos x = x");
-t.expect(bracketed_zero([](double x) -> Result<double> { return x; }, 1, 2) == std::unexpected(MathError::domain_error), "the same sign");
+t.expect(calls < 14, "interpolation");
 ```
+
+The checks pass: the root of cos x = x on [0, 1] is 0.73908513321516064 to within 3e-16, found with fewer than 14 calls of `f`.
 
 ## Verification
 
