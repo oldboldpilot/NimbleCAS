@@ -60,6 +60,10 @@ NIMBLECAS_SANITIZE=ON scripts/build.sh
 
 Adds AddressSanitizer + UndefinedBehaviorSanitizer + LeakSanitizer (Rules 36/56).
 
+### libc++ Hardening
+
+On Linux and macOS every translation unit and the std module are compiled with the checks of libc++ (Code Policy Rule 73): an index outside a span, array or vector stops the program with an illegal-instruction signal instead of reading foreign memory. The mode is FAST in a Release build, and DEBUG in a Debug build and in every sanitizer build. `-DNIMBLECAS_LIBCXX_HARDENING=NONE` exists only to measure the cost; do not ship such a build. Measured on 2026-12-23 on a Xeon 654: the ten slowest test programs take 1.9 percent more processor time together, 4.2 percent at most. A hot loop that a check slows measurably is rewritten to use iterators inside one checked range, not compiled without checks.
+
 ## Layout
 
 | Path | Contents |

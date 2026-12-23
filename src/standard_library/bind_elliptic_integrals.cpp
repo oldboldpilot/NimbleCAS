@@ -16,6 +16,13 @@ import nimblecas.library;
 import nimblecas.elliptic_integrals;
 
 namespace nimblecas {
+template <>
+struct Conversion<nimblecas::JacobiInverse> {
+    static constexpr std::string_view name = "one of sn, cn, dn, ns, nc, nd, sc, sd, cd, cs, ds, dc, as text";
+    static constexpr auto table = std::to_array<std::pair<std::string_view, nimblecas::JacobiInverse>>({{"sn", nimblecas::JacobiInverse::sn}, {"cn", nimblecas::JacobiInverse::cn}, {"dn", nimblecas::JacobiInverse::dn}, {"ns", nimblecas::JacobiInverse::ns}, {"nc", nimblecas::JacobiInverse::nc}, {"nd", nimblecas::JacobiInverse::nd}, {"sc", nimblecas::JacobiInverse::sc}, {"sd", nimblecas::JacobiInverse::sd}, {"cd", nimblecas::JacobiInverse::cd}, {"cs", nimblecas::JacobiInverse::cs}, {"ds", nimblecas::JacobiInverse::ds}, {"dc", nimblecas::JacobiInverse::dc}});
+    static inline auto from(const Value& v) -> std::optional<nimblecas::JacobiInverse> { return enumerator_from(v, table); }
+    static inline auto to(nimblecas::JacobiInverse x) -> Value { return enumerator_to(x, table); }
+};
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_elliptic_integrals_0(nimblecas::Library& library) -> void {
@@ -30,13 +37,18 @@ static auto bind_elliptic_integrals_0(nimblecas::Library& library) -> void {
     library.add("elliptic_integrals", "elliptic_d_inc", [](const double& a0, const double& a1) { return elliptic_d_inc(a0, a1); });
     library.add("elliptic_integrals", "complex_elliptic_k", [](const std::complex<double>& a0) { return complex_elliptic_k(a0); });
     library.add("elliptic_integrals", "complex_elliptic_e", [](const std::complex<double>& a0) { return complex_elliptic_e(a0); });
+    library.add("elliptic_integrals", "complex_elliptic_d", [](const std::complex<double>& a0) { return complex_elliptic_d(a0); });
     library.add("elliptic_integrals", "complex_elliptic_pi", [](const std::complex<double>& a0, const std::complex<double>& a1) { return complex_elliptic_pi(a0, a1); });
     library.add("elliptic_integrals", "complex_elliptic_f", [](const std::complex<double>& a0, const std::complex<double>& a1) { return complex_elliptic_f(a0, a1); });
     library.add("elliptic_integrals", "complex_elliptic_e_inc", [](const std::complex<double>& a0, const std::complex<double>& a1) { return complex_elliptic_e_inc(a0, a1); });
+    library.add("elliptic_integrals", "complex_elliptic_d_inc", [](const std::complex<double>& a0, const std::complex<double>& a1) { return complex_elliptic_d_inc(a0, a1); });
+    library.add("elliptic_integrals", "complex_elliptic_pi_inc", [](const std::complex<double>& a0, const std::complex<double>& a1, const std::complex<double>& a2) { return complex_elliptic_pi_inc(a0, a1, a2); });
     library.add("elliptic_integrals", "bulirsch_cel", [](const double& a0, const double& a1, const double& a2, const double& a3) { return bulirsch_cel(a0, a1, a2, a3); });
     library.add("elliptic_integrals", "bulirsch_el1", [](const double& a0, const double& a1) { return bulirsch_el1(a0, a1); });
     library.add("elliptic_integrals", "bulirsch_el2", [](const double& a0, const double& a1, const double& a2, const double& a3) { return bulirsch_el2(a0, a1, a2, a3); });
     library.add("elliptic_integrals", "bulirsch_el3", [](const double& a0, const double& a1, const double& a2) { return bulirsch_el3(a0, a1, a2); });
+    library.add("elliptic_integrals", "inverse_jacobi", [](const JacobiInverse& a0, const double& a1, const double& a2) { return inverse_jacobi(a0, a1, a2); });
+    library.add("elliptic_integrals", "complex_inverse_jacobi", [](const JacobiInverse& a0, const std::complex<double>& a1, const std::complex<double>& a2) { return complex_inverse_jacobi(a0, a1, a2); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

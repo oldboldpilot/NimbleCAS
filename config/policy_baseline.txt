@@ -17,7 +17,7 @@ computed-subscript 5 src/cheigen/cheigen.cppm
 computed-subscript 10 src/cmatrix/cmatrix.cppm
 computed-subscript 1 src/combinatorics/combinatorics.cppm
 computed-subscript 22 src/compsense/compsense.cppm
-computed-subscript 19 src/control/control.cppm
+computed-subscript 15 src/control/control.cppm
 computed-subscript 2 src/csp/csp.cppm
 computed-subscript 4 src/csp_compile/csp_compile.cppm
 computed-subscript 1 src/csp_dist/csp_dist.cppm
@@ -79,7 +79,7 @@ computed-subscript 17 src/search/search.cppm
 computed-subscript 7 src/search_dist/search_dist.cppm
 computed-subscript 2 src/semigroup/semigroup.cppm
 computed-subscript 2 src/special/special.cppm
-computed-subscript 6 src/spectral/spectral.cppm
+computed-subscript 6 src/spectral/spectral.cpp
 computed-subscript 21 src/splines/splines.cppm
 computed-subscript 1 src/splitfield/splitfield.cppm
 computed-subscript 7 src/stats/stats.cppm
@@ -116,9 +116,9 @@ error-by-hand 2 src/adaptive/filtering.cpp
 error-by-hand 18 src/algebraic_geometry/algebraic_geometry.cpp
 error-by-hand 23 src/algnum/algnum.cppm
 error-by-hand 15 src/algpoly/algpoly.cppm
-error-by-hand 35 src/analysis/analysis.cppm
+error-by-hand 27 src/analysis/analysis.cppm
 error-by-hand 4 src/analytic_continuation/analytic_continuation.cpp
-error-by-hand 5 src/analytics/analytics.cppm
+error-by-hand 1 src/analytics/analytics.cppm
 error-by-hand 9 src/angular_momentum/angular_momentum.cpp
 error-by-hand 3 src/astro_time/ephemeris.cpp
 error-by-hand 2 src/astro_time/time.cpp
@@ -162,7 +162,6 @@ error-by-hand 12 src/connecting_orbits/connecting_orbits.cpp
 error-by-hand 1 src/constants/constants.cppm
 error-by-hand 4 src/contfrac/contfrac.cpp
 error-by-hand 3 src/contour_integrals/contour_integrals.cpp
-error-by-hand 7 src/control/control.cppm
 error-by-hand 1 src/convex_gauge/convex_gauge.cpp
 error-by-hand 4 src/csp/csp.cppm
 error-by-hand 10 src/csp_compile/csp_compile.cppm
@@ -241,7 +240,7 @@ error-by-hand 6 src/int128/int128.cppm
 error-by-hand 15 src/integers/integers.cpp
 error-by-hand 4 src/integrate/integrate.cppm
 error-by-hand 62 src/inteq/inteq.cppm
-error-by-hand 42 src/interpolation/interpolation.cppm
+error-by-hand 40 src/interpolation/interpolation.cppm
 error-by-hand 3 src/jit/jit.cppm
 error-by-hand 70 src/jordan/jordan.cppm
 error-by-hand 1 src/jump_calculus/jump_calculus.cpp
@@ -275,7 +274,7 @@ error-by-hand 26 src/mechanics/mechanics.cppm
 error-by-hand 6 src/metaheuristics/candidate_search.cpp
 error-by-hand 5 src/metaheuristics/real_search.cpp
 error-by-hand 2 src/metaheuristics/tour_search.cpp
-error-by-hand 6 src/mixtures/mixtures.cpp
+error-by-hand 4 src/mixtures/mixtures.cpp
 error-by-hand 32 src/modelica/modelica.cpp
 error-by-hand 12 src/modgcd/modgcd.cppm
 error-by-hand 11 src/modgcd_dist/modgcd_dist.cppm
@@ -306,7 +305,7 @@ error-by-hand 1 src/orthopoly/orthopoly.cpp
 error-by-hand 2 src/oscillatory/oscillatory.cpp
 error-by-hand 2 src/pade/pade.cpp
 error-by-hand 32 src/padic/padic.cpp
-error-by-hand 12 src/pde_analysis/equations.cpp
+error-by-hand 11 src/pde_analysis/equations.cpp
 error-by-hand 7 src/pde_analysis/solutions.cpp
 error-by-hand 7 src/pde_separation/pde_separation.cpp
 error-by-hand 9 src/pde_symmetry/pde_symmetry.cpp
@@ -330,11 +329,11 @@ error-by-hand 4 src/plugins/sde_plugin.cpp
 error-by-hand 1 src/plugins/special_plugin.cpp
 error-by-hand 5 src/polyexpr/polyexpr.cppm
 error-by-hand 9 src/polynomial/polynomial.cppm
-error-by-hand 4 src/portfolio/portfolio.cppm
+error-by-hand 2 src/portfolio/portfolio.cppm
 error-by-hand 24 src/powerseries/powerseries.cppm
 error-by-hand 6 src/pricing/pricing.cppm
 error-by-hand 2 src/probdist/probdist.cppm
-error-by-hand 11 src/probmethod/probmethod.cppm
+error-by-hand 9 src/probmethod/probmethod.cppm
 error-by-hand 1 src/q_functions/q_functions.cpp
 error-by-hand 2 src/q_polynomials/q_polynomials.cpp
 error-by-hand 41 src/qmc/qmc.cppm
@@ -343,7 +342,7 @@ error-by-hand 1 src/quadrature/quadrature.cpp
 error-by-hand 1 src/quadrics/quadrics.cpp
 error-by-hand 8 src/quantum/quantum.cppm
 error-by-hand 3 src/quantum_stochastic/quantum_stochastic.cpp
-error-by-hand 3 src/quaternion/quaternion.cpp
+error-by-hand 2 src/quaternion/quaternion.cpp
 error-by-hand 10 src/ratint/ratint.cpp
 error-by-hand 11 src/ratpoly/ratpoly.cppm
 error-by-hand 1 src/reader/reader.cppm
@@ -381,9 +380,8 @@ error-by-hand 4 src/special/special_families.cpp
 error-by-hand 9 src/special/special_real.cpp
 error-by-hand 7 src/spectra/estimate.cpp
 error-by-hand 10 src/spectra/time_frequency.cpp
-error-by-hand 2 src/spectral/spectral.cppm
 error-by-hand 57 src/splitfield/splitfield.cppm
-error-by-hand 3 src/statbase/statbase.cpp
+error-by-hand 2 src/statbase/statbase.cpp
 error-by-hand 43 src/statinfer/statinfer.cppm
 error-by-hand 1 src/stationary/stationary.cpp
 error-by-hand 5 src/statistical_mechanics/statistical_mechanics.cpp
@@ -591,7 +589,6 @@ unchecked-value 6 tests/fuzz/game_search_fuzz.cpp
 unchecked-value 1 tests/fuzz/gauge_scales_fuzz.cpp
 unchecked-value 32 tests/fuzz/graph_algorithms_fuzz.cpp
 unchecked-value 8 tests/fuzz/graph_fuzz.cpp
-unchecked-value 3 tests/fuzz/graphs.cpp
 unchecked-value 30 tests/fuzz/heat_conduction_fuzz.cpp
 unchecked-value 21 tests/fuzz/heat_convection_fuzz.cpp
 unchecked-value 28 tests/fuzz/heat_radiation_fuzz.cpp

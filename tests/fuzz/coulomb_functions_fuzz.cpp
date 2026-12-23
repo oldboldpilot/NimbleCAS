@@ -48,6 +48,26 @@ auto waves(std::int64_t order, double eta, double rho) -> fuzz::Verdict {
                        : std::abs(product.imag() - 1.0 / r(l)) < 1e-14 * std::abs(product) ? fuzz::pass() : fuzz::Verdict{"the cross product"};
     return both(recurrence, both(cross, value(coulomb_h_minus(l, eta, rho)) == std::conj(h(l)) ? fuzz::pass() : fuzz::skip()));
 }
+// H^+ - H^- = 2 i F and H^+ + H^- = 2 G for Re rho > 0, the square of the cross product 33.2.14, which is l^2 / (l^2 + eta^2)
+// for every branch of C_l, and the functions of real arguments.
+auto complex_waves(Complex l, Complex eta, Complex rho) -> fuzz::Verdict {
+    const auto all = [&](Complex order) { return zip_results(complex_coulomb_f(order, eta, rho), complex_coulomb_g(order, eta, rho), complex_coulomb_h_plus(order, eta, rho), complex_coulomb_h_minus(order, eta, rho)); };
+    return zip_results(all(l), all(l - 1.0)).transform([&](const auto& v) {
+        const auto& [here, below] = v;
+        const auto& [f, g, plus, minus] = here;
+        const auto& [f1, g1, plus1, minus1] = below;
+        const Complex i{0.0, 1.0};
+        const auto difference = both(cancels({plus, -minus, -2.0 * i * f}, 1e-14, "2 i F"), cancels({plus, minus, -2.0 * g}, 1e-14, "2 G"));
+        const Complex cross = f1 * g - f * g1;
+        const double size = std::abs(f1 * g) + std::abs(f * g1);
+        const Complex norm = l * l + eta * eta;
+        // The square loses the digits that the cross product loses.
+        const auto product = size > 1e3 * std::abs(cross) || std::abs(norm) < 1e-3 || std::abs(l) < 1e-3 ? fuzz::skip() : cancels({cross * cross * norm, -(l * l)}, 1e-9, "the cross product");
+        const bool real = l.imag() == 0.0 && l.real() >= 0.0 && l.real() == std::round(l.real()) && eta.imag() == 0.0 && rho.imag() == 0.0;
+        const auto known = real ? cancels({plus, -value(coulomb_h_plus(static_cast<int>(l.real()), eta.real(), rho.real()))}, 1e-15, "real arguments") : fuzz::skip();
+        return both(both(difference, product), known);
+    }).value_or(fuzz::skip());
+}
 // The recurrences 33.17 and the Wronskian 2 / pi of h and f without derivatives.
 auto threshold(double epsilon, std::int64_t order, double r) -> fuzz::Verdict {
     if (r == 0.0) {
@@ -89,9 +109,15 @@ auto main() -> int {
     const auto r = fuzz::mixed(grid(2000), grid(64), 0.3);
     const auto wild = fuzz::mixed(r, fuzz::any_real(), 0.5);
     const auto small_order = fuzz::integers(-2, 40);
+    const auto loose = fuzz::mixed(order, any, 0.3);
     return fuzz::Suite("fuzz: nimblecas.coulomb_functions", 60)
         .function("coulomb_h_plus", waves, ell, grid(1000), rho)
         .function("coulomb_h_minus", waves, ell, grid(1000), rho)
+        .function("complex_coulomb_h_plus", complex_waves, fuzz::mixed(fuzz::complex_of(grid(400), grid(200)), fuzz::complex_of(fuzz::mapped(ell, [](std::int64_t n) { return static_cast<double>(n); }), zero), 0.2), fuzz::mixed(fuzz::complex_of(grid(200), grid(200)), fuzz::complex_of(grid(200), zero), 0.3), fuzz::mixed(fuzz::complex_of(rho, grid(500)), fuzz::complex_of(rho, zero), 0.3))
+        .function("complex_coulomb_f", complex_coulomb_f, loose, loose, loose)
+        .function("complex_coulomb_g", complex_coulomb_g, loose, loose, loose)
+        .function("complex_coulomb_h_plus", complex_coulomb_h_plus, loose, loose, loose)
+        .function("complex_coulomb_h_minus", complex_coulomb_h_minus, loose, loose, loose)
         .function("coulomb_f", threshold, energy, ell, r)
         .function("coulomb_h", threshold, energy, ell, r)
         .function("coulomb_s", normalized, energy, small_order, r)

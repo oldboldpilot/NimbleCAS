@@ -130,7 +130,7 @@ struct PythagoreanParameters {
     -> Result<std::optional<PythagoreanParameters>>;
 
 // ---- The coin problem -------------------------------------------------------------------------
-// Positive coins, at most 100 of them, the smallest at most 10^6 and the largest at most 10^12.
+// Positive coins, at most 1000 of them, the smallest at most 2^20 and the largest at most 2^40 (overflow).
 // The Frobenius number and the gap count need gcd(coins) = 1 (domain_error otherwise).
 
 // The largest integer that is not a non-negative combination; -1 when 1 is a coin.

@@ -14,6 +14,7 @@ import nimblecas.reader;
 import nimblecas.ratpoly;
 import nimblecas.bigint;
 import nimblecas.bigrational;
+import nimblecas.rational_null_space;
 import nimblecas.bigratpoly;
 import nimblecas.tensor_algebra;
 import nimblecas.operator_theory;

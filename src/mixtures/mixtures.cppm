@@ -87,8 +87,10 @@ struct MixtureProperties {
     std::vector<double> log_fugacity;  // of the fugacity coefficients
 };
 [[nodiscard]] auto mixture_properties(const CubicMixture& mixture, std::span<const double> x, double temperature, double pressure, FluidPhase phase = FluidPhase::stable) -> Result<MixtureProperties>;
-// The feed is one phase when Michelsen's iteration finds no better one from a light and from a heavy trial, which is strong
-// evidence and not a proof. Then both compositions are z, and vapour_fraction is 1 for v > 3.5 b and otherwise 0, which above
+// The feed is one phase when Michelsen's iteration finds no better one from a light trial, a heavy one and one near each pure
+// component. That is strong evidence and not a proof: near a critical point, and where three phases are close, about one in a
+// thousand feeds is misjudged. Of several splits the one with the least Gibbs energy is given; three phases are not looked for.
+// For one phase both compositions are z, and vapour_fraction is 1 for v > 3.5 b and otherwise 0, which above
 // the critical point is a mere convention. The fugacities of two
 // phases agree to about 1e-9 of their size.
 [[nodiscard]] auto flash(const CubicMixture& mixture, std::span<const double> z, double temperature, double pressure) -> Result<PhaseSplit>;

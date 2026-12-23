@@ -73,6 +73,30 @@ auto special_values(TestContext& t) -> void {
     t.expect(coulomb_s(-1.0, 1, 2.0) == 0.0 && coulomb_c(-1.0, 1, 2.0) == std::unexpected(MathError::domain_error), "B = 0");
 }
 
+// 33.13, by loggamma, 1F1 and Whittaker's W of mpmath with 50 digits.
+auto complex_waves(TestContext& t) -> void {
+    near(t, complex_coulomb_f(0.5, 1.5, 3.0), {0.6320617340147572848, 3.717576669969412649e-52}, "complex_coulomb_f");
+    near(t, complex_coulomb_g(0.5, 1.5, 3.0), {1.476735436990227541, 0.0}, "complex_coulomb_g");
+    near(t, complex_coulomb_h_plus(0.5, 1.5, 3.0), {1.476735436990227541, 0.6320617340147572848}, "complex_coulomb_h_plus");
+    near(t, complex_coulomb_h_minus(0.5, 1.5, 3.0), {1.476735436990227541, -0.6320617340147572848}, "complex_coulomb_h_minus");
+    near(t, complex_coulomb_f({1.25, 0.75}, {-0.5, 1.0}, {2.0, 1.0}), {1.247908846988478874, -0.2095939751394599518}, "complex_coulomb_f");
+    near(t, complex_coulomb_g({1.25, 0.75}, {-0.5, 1.0}, {2.0, 1.0}), {0.5517877321850150036, 0.9713115083340992747}, "complex_coulomb_g");
+    near(t, complex_coulomb_h_plus({1.25, 0.75}, {-0.5, 1.0}, {2.0, 1.0}), {0.7613817073244749554, 2.219220355322578149}, "complex_coulomb_h_plus");
+    near(t, complex_coulomb_h_minus({1.25, 0.75}, {-0.5, 1.0}, {2.0, 1.0}), {0.3421937570455550518, -0.2765973386543795993}, "complex_coulomb_h_minus");
+    near(t, complex_coulomb_f({-2.5, 1.0}, {3.0, -2.0}, {6.0, -4.0}), {0.6580832506458884561, -0.03463575919960363408}, "complex_coulomb_f");
+    near(t, complex_coulomb_g({-2.5, 1.0}, {3.0, -2.0}, {6.0, -4.0}), {1.839496199703246919, -0.2531182909328006053}, "complex_coulomb_g");
+    near(t, complex_coulomb_h_plus({-2.5, 1.0}, {3.0, -2.0}, {6.0, -4.0}), {1.874131958902850554, 0.4049649597130878509}, "complex_coulomb_h_plus");
+    near(t, complex_coulomb_h_minus({-2.5, 1.0}, {3.0, -2.0}, {6.0, -4.0}), {1.804860440503643285, -0.9112015415786890614}, "complex_coulomb_h_minus");
+    near(t, complex_coulomb_f({4.0, 2.0}, {0.25, -3.0}, {-3.0, 2.0}), {-0.02285617131001986844, -0.03701371902864925117}, "complex_coulomb_f");
+    near(t, complex_coulomb_g({4.0, 2.0}, {0.25, -3.0}, {-3.0, 2.0}), {-1.798897136267457702, -2.207522199127102277}, "complex_coulomb_g");
+    near(t, complex_coulomb_h_plus({4.0, 2.0}, {0.25, -3.0}, {-3.0, 2.0}), {-3.241675651356663237, -4.63492642488360472}, "complex_coulomb_h_plus");
+    near(t, complex_coulomb_h_minus({4.0, 2.0}, {0.25, -3.0}, {-3.0, 2.0}), {-0.3561186211782521668, 0.2198820266294001656}, "complex_coulomb_h_minus");
+    const auto domain = std::unexpected(MathError::domain_error);
+    const auto large = std::unexpected(MathError::not_implemented);
+    t.expect(complex_coulomb_f(-1.0, 0.0, 1.0) == domain && complex_coulomb_g({0.0, 1.0}, {1.0, 0.0}, 0.0) == domain && complex_coulomb_h_plus({0.0, 1.0}, {-1.0, 1.0}, 1.0) == domain, "poles");
+    t.expect(complex_coulomb_f(2000.0, 0.0, 1.0) == large && complex_coulomb_f(0.0, 0.0, 1e6) == large && complex_coulomb_f(0.5, 1.0, 0.0) == std::complex<double>{}, "large arguments, and F at 0");
+}
+
 auto refusals(TestContext& t) -> void {
     const auto domain = std::unexpected(MathError::domain_error);
     const auto missing = std::unexpected(MathError::not_implemented);
@@ -91,6 +115,7 @@ auto main() -> int {
         .test("f and s", regular)
         .test("h and c", irregular)
         .test("special values", special_values)
+        .test("complex arguments", complex_waves)
         .test("refusals", refusals)
         .run();
 }

@@ -139,9 +139,9 @@ public:
         return word;
     }
 
-    // The stems of a text or a name, split at underscores, capitals and everything that is not an
+    // The words of a text or a name in small letters, split at underscores, capitals and everything that is not an
     // ASCII letter or digit.
-    [[nodiscard]] auto stems(std::string_view text) const -> Phrase {
+    [[nodiscard]] static auto parts(std::string_view text) -> Phrase {
         Phrase out;
         const auto length = [&text](auto is) {
             return static_cast<std::size_t>(std::ranges::find_if_not(text, is) - text.begin());
@@ -162,12 +162,19 @@ public:
                 text.remove_prefix(1);
                 continue;
             }
-            out.push_back(stem(text.substr(0, size) | std::views::transform([](char c) {
-                                   return is_upper(c) ? static_cast<char>(c + ('a' - 'A')) : c;
-                               }) |
-                               std::ranges::to<std::string>()));
+            out.push_back(text.substr(0, size) | std::views::transform([](char c) {
+                              return is_upper(c) ? static_cast<char>(c + ('a' - 'A')) : c;
+                          }) |
+                          std::ranges::to<std::string>());
             text.remove_prefix(size);
         }
+        return out;
+    }
+
+    // Their stems.
+    [[nodiscard]] auto stems(std::string_view text) const -> Phrase {
+        Phrase out = parts(text);
+        std::ranges::transform(out, out.begin(), [this](std::string& word) { return stem(std::move(word)); });
         return out;
     }
 
@@ -483,8 +490,46 @@ private:
         return out;
     }
 
-    // Words of the index for one that is not in it: it begins them, or they are a typing error away.
-    [[nodiscard]] auto neighbours(const std::string& word) const -> Phrase {
+    // Stems of the index that belong to a whole word one typing error away from `raw`, for an error in the
+    // ending, which the stem has lost or kept in part: "raditaion".
+    [[nodiscard]] auto repaired(const std::string& raw) const -> Phrase {
+        std::map<std::string, std::ptrdiff_t> found;  // with the number of its uses
+        const auto attempt = [&](std::string word) {
+            auto stem = words().stem(std::move(word));
+            if (const auto at = find(stem)) {
+                found.emplace(std::move(stem), std::ranges::ssize(posts(terms_.at(*at).declarations)));
+            }
+        };
+        constexpr std::string_view letters = "abcdefghijklmnopqrstuvwxyz";
+        for (std::size_t at = 0; at <= raw.size(); ++at) {
+            const auto before = raw.substr(0, at);
+            const auto after = raw.substr(at);
+            if (after.size() > 1) {
+                std::string exchanged = after;
+                std::ranges::swap(exchanged.at(0), exchanged.at(1));
+                attempt(before + exchanged);
+            }
+            if (!after.empty()) {
+                attempt(before + after.substr(1));
+            }
+            for (const char c : letters) {
+                attempt(before + c + after);
+                if (!after.empty()) {
+                    attempt(before + c + after.substr(1));
+                }
+            }
+        }
+        std::vector<std::pair<std::ptrdiff_t, std::string>> ordered;
+        for (const auto& [stem, uses] : found) {
+            ordered.emplace_back(-uses, stem);
+        }
+        std::ranges::sort(ordered);
+        return ordered | std::views::take(4) | std::views::values | std::ranges::to<Phrase>();
+    }
+
+    // Words of the index for one that is not in it: it begins them, or they are a typing error away. `raw`
+    // is the word before it was reduced to its stem.
+    [[nodiscard]] auto neighbours(const std::string& word, const std::string& raw) const -> Phrase {
         if (word.size() > 40) {
             return {};
         }
@@ -515,8 +560,16 @@ private:
         }
         const auto uses = [this](const Term& t) { return std::ranges::ssize(posts(t.declarations)); };
         std::ranges::sort(found, {}, [&uses](const Term& t) { return std::pair{-uses(t), t.word}; });
-        if (!found.empty() || word.size() < 7) {
+        if (!found.empty()) {
             return texts(found);
+        }
+        if (raw.size() >= 6 && raw.size() <= 40) {
+            if (auto close = repaired(raw); !close.empty()) {
+                return close;
+            }
+        }
+        if (word.size() < 7) {
+            return {};
         }
         // The error may be in the ending, which a correct word has lost: "constellaiton" and "constell".
         for (const Term& term : terms_) {
@@ -542,9 +595,11 @@ private:
         // A typing error is corrected before phrases are looked up.
         Phrase plain;
         std::vector<Phrase> corrections;
-        for (const auto& asked : words().stems(query.substr(0, 1000)) | std::views::take(kMaxWords)) {
-            for (const auto& word : split(asked)) {
-                auto close = find(word) || words().synonyms({word}) ? Phrase{} : neighbours(word);
+        for (const auto& asked : Words::parts(query.substr(0, 1000)) | std::views::take(kMaxWords)) {
+            const auto pieces = split(words().stem(asked));
+            for (const auto& word : pieces) {
+                auto close = find(word) || words().synonyms({word}) ? Phrase{}
+                                                                    : neighbours(word, pieces.size() == 1 ? asked : std::string{});
                 plain.push_back(close.empty() ? word : close.front());
                 corrections.push_back(std::move(close));
             }

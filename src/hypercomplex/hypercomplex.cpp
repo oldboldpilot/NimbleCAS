@@ -7,6 +7,7 @@ import std;
 import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
+import nimblecas.hypercomplex_products;
 
 namespace nimblecas {
 namespace {
@@ -967,25 +968,6 @@ auto full_mask(Signature s) -> std::uint32_t {
     return static_cast<std::uint32_t>((std::uint64_t{1} << dimension_of(s)) - 1);
 }
 
-// The sign of sorting the factors of blade a followed by those of blade b.
-auto reorder_sign(std::uint32_t a, std::uint32_t b) -> int {
-    int swaps = 0;
-    for (a >>= 1U; a != 0; a >>= 1U) {
-        swaps += std::popcount(a & b);
-    }
-    return swaps % 2 == 0 ? 1 : -1;
-}
-
-// The product of the squares of the generators in `common`: 1, -1 or 0.
-auto metric_sign(Signature s, std::uint32_t common) -> int {
-    const std::uint64_t above_p = ~((std::uint64_t{1} << s.p) - 1);
-    const std::uint64_t above_q = ~((std::uint64_t{1} << (s.p + s.q)) - 1);
-    if ((common & above_q) != 0) {
-        return 0;
-    }
-    return std::popcount(common & above_p) % 2 == 0 ? 1 : -1;
-}
-
 auto accumulate(Multivector::Terms& terms, std::uint32_t mask, const BigRational& v) -> void {
     if (v.is_zero()) {
         return;
@@ -999,24 +981,17 @@ auto accumulate(Multivector::Terms& terms, std::uint32_t mask, const BigRational
     }
 }
 
-// The bilinear extension of a product of blades; `keep` selects the pairs that contribute.
-template <class Keep>
-auto bilinear(Signature s, const Multivector::Terms& a, const Multivector::Terms& b, Keep keep)
-    -> Result<Multivector> {
-    if (a.size() * b.size() > kMaxPairs) {
-        return make_error<Multivector>(MathError::not_implemented);
-    }
-    Multivector::Terms out;
-    for (const auto& [ma, va] : a) {
-        for (const auto& [mb, vb] : b) {
-            const int sign = keep(ma, mb) ? reorder_sign(ma, mb) * metric_sign(s, ma & mb) : 0;
-            if (sign != 0) {
-                const BigRational v = va.multiply(vb);
-                accumulate(out, ma ^ mb, sign > 0 ? v : v.negate());
-            }
-        }
-    }
-    return Multivector::make(s, std::move(out));
+// The squares of the generators.
+auto squares_of(Signature s) -> std::vector<BigRational> {
+    std::vector<BigRational> out(dimension_of(s));
+    std::ranges::fill(out | std::views::take(s.p), BigRational::from_int(1));
+    std::ranges::fill(out | std::views::drop(s.p) | std::views::take(s.q), BigRational::from_int(-1));
+    return out;
+}
+
+auto product(Signature s, const Multivector::Terms& a, const Multivector::Terms& b, BladePairs pairs) -> Result<Multivector> {
+    return a.size() * b.size() > kMaxPairs ? make_error<Multivector>(MathError::not_implemented)
+                                           : blade_product(squares_of(s), a, b, pairs).and_then([&](Multivector::Terms t) { return Multivector::make(s, std::move(t)); });
 }
 
 // Negates the terms whose grade k has `odd(k)`.
@@ -1083,24 +1058,21 @@ auto Multivector::geometric(const Multivector& o) const -> Result<Multivector> {
     if (signature_ != o.signature_) {
         return make_error<Multivector>(MathError::domain_error);
     }
-    return bilinear(signature_, terms_, o.terms_,
-                    [](std::uint32_t, std::uint32_t) { return true; });
+    return product(signature_, terms_, o.terms_, BladePairs::all);
 }
 
 auto Multivector::outer(const Multivector& o) const -> Result<Multivector> {
     if (signature_ != o.signature_) {
         return make_error<Multivector>(MathError::domain_error);
     }
-    return bilinear(signature_, terms_, o.terms_,
-                    [](std::uint32_t a, std::uint32_t b) { return (a & b) == 0; });
+    return product(signature_, terms_, o.terms_, BladePairs::disjoint);
 }
 
 auto Multivector::inner(const Multivector& o) const -> Result<Multivector> {
     if (signature_ != o.signature_) {
         return make_error<Multivector>(MathError::domain_error);
     }
-    return bilinear(signature_, terms_, o.terms_,
-                    [](std::uint32_t a, std::uint32_t b) { return (a & ~b) == 0; });
+    return product(signature_, terms_, o.terms_, BladePairs::contained);
 }
 
 auto Multivector::scale(const BigRational& s) const -> Multivector {
@@ -1142,7 +1114,7 @@ auto Multivector::complement() const -> Multivector {
     Terms out;
     for (const auto& [mask, v] : terms_) {
         const std::uint32_t rest = full & ~mask;
-        out.emplace(rest, reorder_sign(mask, rest) > 0 ? v : v.negate());
+        out.emplace(rest, odd_blade_order(mask, rest) ? v.negate() : v);
     }
     return Multivector{signature_, std::move(out)};
 }

@@ -194,6 +194,28 @@ auto patch(std::uint64_t seed) -> fuzz::Verdict {
     const double square = std::pow(fe_error(space, *found, zero, still)->l2, 2) - std::pow(fe_error(space, less, zero, still)->l2, 2);
     return holds(close(integral, (square + measure) / 2, 1e-9), "the mass matrix");
 }
+// A diffusion that is linear: for a polynomial of the space with this source nothing is left for the estimator.
+auto variable_diffusion(std::uint64_t seed) -> fuzz::Verdict {
+    fuzz::Source s(seed);
+    const std::size_t d = 2 + s.below(2);
+    const std::size_t degree = 1 + s.below(2);
+    const auto u = random_polynomial(s, d, degree);
+    const FePoint slope{real(s) / 8, real(s) / 8, d == 3 ? real(s) / 8 : 0};
+    const auto a = [=](const FePoint& x) { return 3 + std::transform_reduce(slope.begin(), slope.end(), x.begin(), 0.0); };
+    const auto source = [=](const FePoint& x) {
+        const auto g = u.gradient(x);
+        return -a(x) * 2 * std::get<4>(u.c) - std::transform_reduce(slope.begin(), slope.end(), g.begin(), 0.0);
+    };
+    const EllipticProblem problem{.diffusion = a, .source = source, .dirichlet = [=](const FePoint& x) { return std::optional{u(x)}; }};
+    return make_space(random_mesh(s, d, d == 2 ? 3 : 1).mesh, degree)
+        .and_then([&](const FeSpace& space) {
+            std::vector<double> values;
+            std::ranges::transform(space.nodes, std::back_inserter(values), u);
+            return estimate_error(space, problem, values);
+        })
+        .transform([](const std::vector<double>& e) { return holds(std::ranges::max(e) < 1e-7, std::format("an estimate of {}", std::ranges::max(e))); })
+        .value_or(fuzz::Verdict{"refused"});
+}
 // Fluxes: with the exact flux on the side y = 0, which the shear keeps, nothing changes. Its corners are fixed, since
 // their other sides would need another flux.
 auto fluxes(std::uint64_t seed) -> fuzz::Verdict {
@@ -371,6 +393,7 @@ auto main() -> int {
         .function("solve_stokes", systems, seeds)
         .function("solve_elasticity", systems, seeds)
         .function("estimate_error", fluxes, seeds)
+        .law("estimate_error with a variable diffusion", variable_diffusion, seeds)
         .function("mark_cells", adaptivity, seeds)
         .function("solve_adaptively", adaptivity, seeds)
         .law("any argument", hostile, fuzz::Arbitrary<double>::make(), integers(-1, 3))

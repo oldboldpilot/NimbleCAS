@@ -1,0 +1,603 @@
+// The implementation of nimblecas.spectral.
+// @author Olumuyiwa Oluwasanmi
+
+module nimblecas.spectral;
+
+import std;
+import nimblecas.core;
+import nimblecas.ratpoly;
+import nimblecas.orthopoly;
+import nimblecas.matrix;
+
+namespace nimblecas {
+namespace {
+
+// --- exact rational helpers -------------------------------------------------
+
+// integral_{-1}^{1} p(x) dx, exact. integral x^i = 2/(i+1) for even i, 0 for odd i.
+[[nodiscard]] auto integrate_unit(const RationalPoly& p) -> Result<Rational> {
+    const auto coeffs = p.coefficients();
+    // Odd powers integrate to 0 over the symmetric interval.
+    return try_fold(std::views::iota(0UZ, (coeffs.size() + 1) / 2), Rational{}, [&](const Rational& acc, std::size_t half) {
+        const std::size_t i = 2 * half;
+        return acc + coeffs[i] * Rational::make(2, static_cast<std::int64_t>(i) + 1);
+    });
+}
+
+// The reduced Chebyshev-weight moment W(x^n) = integral_{-1}^{1} x^n / sqrt(1-x^2) dx / pi.
+// W = 0 for odd n; for n = 2m, W = prod_{i=1}^{m} (2i-1)/(2i) (= C(2m,m)/4^m). Exact.
+[[nodiscard]] auto weighted_moment(std::size_t n) -> Result<Rational> {
+    if (n % 2 != 0) {
+        return Rational{};  // 0
+    }
+    return try_fold(std::views::iota(1UZ, n / 2 + 1), Rational::from_int(1), [](const Rational& acc, std::size_t i) {
+        return acc * Rational::make(static_cast<std::int64_t>(2 * i - 1), static_cast<std::int64_t>(2 * i));
+    });
+}
+
+// integral_{-1}^{1} p(x) / sqrt(1-x^2) dx, with the shared pi factor divided out. Exact.
+[[nodiscard]] auto weighted_integrate(const RationalPoly& p) -> Result<Rational> {
+    const auto coeffs = p.coefficients();
+    return try_fold(std::views::iota(0UZ, coeffs.size()), Rational{}, [&](const Rational& acc, std::size_t i) {
+        return weighted_moment(i).and_then([&](const Rational& w) { return w.is_zero() ? Result<Rational>{acc} : acc + coeffs[i].multiply(w); });
+    });
+}
+
+// f(alpha + beta*x) as an exact RationalPoly, via Horner over polynomial arithmetic.
+[[nodiscard]] auto compose_affine(const RationalPoly& f, const Rational& alpha,
+                                  const Rational& beta) -> Result<RationalPoly> {
+    const auto coeffs = f.coefficients();
+    if (coeffs.empty()) {
+        return RationalPoly{};  // f == 0
+    }
+    // y = alpha + beta*x (trimmed automatically by from_coeffs).
+    const RationalPoly y = RationalPoly::from_coeffs(std::vector<Rational>{alpha, beta});
+    return try_fold(coeffs.first(coeffs.size() - 1) | std::views::reverse, RationalPoly::constant(coeffs.back()),
+                    [&](const RationalPoly& acc, const Rational& c) { return acc.multiply(y) + RationalPoly::constant(c); });
+}
+
+// Trim trailing zero Rationals so a coefficient vector is canonical.
+[[nodiscard]] auto trim_rationals(std::vector<Rational> c) -> std::vector<Rational> {
+    while (!c.empty() && c.back().is_zero()) {
+        c.pop_back();
+    }
+    return c;
+}
+
+// --- numeric (double) helpers ----------------------------------------------
+
+// Dense Gaussian elimination with partial pivoting: solve A x = b (A is n x n row-major as
+// a vector of rows). Fails with domain_error on a (near-)singular pivot. NUMERICAL.
+[[nodiscard]] auto solve_dense(std::vector<std::vector<double>> a, std::vector<double> b)
+    -> Result<std::vector<double>> {
+    const std::size_t n = a.size();
+    for (const auto& row : a) {
+        if (row.size() != n) {
+            return make_error<std::vector<double>>(MathError::domain_error);
+        }
+    }
+    if (b.size() != n) {
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
+    for (std::size_t col = 0; col < n; ++col) {
+        // Partial pivot: largest magnitude at or below the diagonal.
+        std::size_t pivot = col;
+        double best = std::abs(a[col][col]);
+        for (std::size_t r = col + 1; r < n; ++r) {
+            const double v = std::abs(a[r][col]);
+            if (v > best) {
+                best = v;
+                pivot = r;
+            }
+        }
+        if (best < 1e-14) {
+            return make_error<std::vector<double>>(MathError::domain_error);  // singular
+        }
+        if (pivot != col) {
+            std::swap(a[col], a[pivot]);
+            std::swap(b[col], b[pivot]);
+        }
+        const double diag = a[col][col];
+        for (std::size_t r = col + 1; r < n; ++r) {
+            const double factor = a[r][col] / diag;
+            if (factor == 0.0) {
+                continue;
+            }
+            for (std::size_t j = col; j < n; ++j) {
+                a[r][j] = std::fma(-factor, a[col][j], a[r][j]);
+            }
+            b[r] = std::fma(-factor, b[col], b[r]);
+        }
+    }
+    // Back substitution.
+    std::vector<double> x(n, 0.0);
+    for (std::size_t i = n; i-- > 0;) {
+        double acc = b[i];
+        for (std::size_t j = i + 1; j < n; ++j) {
+            acc = std::fma(-a[i][j], x[j], acc);
+        }
+        x[i] = acc / a[i][i];
+    }
+    return x;
+}
+
+// C = A * B for two dense row-major matrices. Assumes conforming dimensions (caller-checked).
+[[nodiscard]] auto matmul(const std::vector<std::vector<double>>& lhs,
+                          const std::vector<std::vector<double>>& rhs)
+    -> std::vector<std::vector<double>> {
+    const std::size_t m = lhs.size();
+    const std::size_t k = rhs.size();
+    const std::size_t n = (k == 0) ? 0 : rhs[0].size();
+    std::vector<std::vector<double>> out(m, std::vector<double>(n, 0.0));
+    for (std::size_t i = 0; i < m; ++i) {
+        for (std::size_t p = 0; p < k; ++p) {
+            const double lip = lhs[i][p];
+            for (std::size_t j = 0; j < n; ++j) {
+                out[i][j] = std::fma(lip, rhs[p][j], out[i][j]);
+            }
+        }
+    }
+    return out;
+}
+
+// Forward discrete Fourier transform (unnormalised): X_k = sum_j x_j exp(-2*pi*i*k*j/N).
+[[nodiscard]] auto dft_forward(std::span<const std::complex<double>> x)
+    -> std::vector<std::complex<double>> {
+    const std::size_t n = x.size();
+    const double twopi = 2.0 * std::numbers::pi;
+    std::vector<std::complex<double>> out(n);
+    for (std::size_t k = 0; k < n; ++k) {
+        std::complex<double> acc{0.0, 0.0};
+        for (std::size_t j = 0; j < n; ++j) {
+            const double angle = -twopi * (static_cast<double>(k) * static_cast<double>(j)) /
+                                 static_cast<double>(n);
+            acc += x[j] * std::complex<double>(std::cos(angle), std::sin(angle));
+        }
+        out[k] = acc;
+    }
+    return out;
+}
+
+// Inverse discrete Fourier transform: x_j = (1/N) sum_k X_k exp(2*pi*i*k*j/N).
+[[nodiscard]] auto dft_inverse(std::span<const std::complex<double>> x)
+    -> std::vector<std::complex<double>> {
+    const std::size_t n = x.size();
+    const double twopi = 2.0 * std::numbers::pi;
+    std::vector<std::complex<double>> out(n);
+    for (std::size_t j = 0; j < n; ++j) {
+        std::complex<double> acc{0.0, 0.0};
+        for (std::size_t k = 0; k < n; ++k) {
+            const double angle = twopi * (static_cast<double>(k) * static_cast<double>(j)) /
+                                 static_cast<double>(n);
+            acc += x[k] * std::complex<double>(std::cos(angle), std::sin(angle));
+        }
+        out[j] = acc / static_cast<double>(n);
+    }
+    return out;
+}
+
+// Signed wavenumber for DFT index k on N points: k for k <= N/2, else k - N.
+[[nodiscard]] auto signed_wavenumber(std::size_t k, std::size_t n) -> long long {
+    const long long kk = static_cast<long long>(k);
+    const long long nn = static_cast<long long>(n);
+    return (kk <= nn / 2) ? kk : kk - nn;
+}
+
+}  // namespace
+
+// --- exact utility ----------------------------------------------------------
+
+// --- exact spectral-Galerkin ------------------------------------------------
+
+namespace {
+
+// The coefficients c_k = <f, q_k> / <q_k, q_k> of f in the orthogonal polynomials q_k = family(k),
+// for the inner product integrate(u v). <q_k, q_k> is never zero.
+template <typename Family, typename Integrate>
+[[nodiscard]] auto orthogonal_coefficients(const RationalPoly& f, const Family& family, const Integrate& integrate)
+    -> Result<std::vector<Rational>> {
+    return try_transform(std::views::iota(std::int64_t{0}, f.degree() < 0 ? 0 : f.degree() + 1), [&](std::int64_t k) {
+        return family(k).and_then([&](const RationalPoly& q) {
+            return f.multiply(q).and_then(integrate) / q.multiply(q).and_then(integrate);
+        });
+    });
+}
+
+// The sum of c_k family(k).
+template <typename Family>
+[[nodiscard]] auto orthogonal_sum(std::span<const Rational> coeffs, const Family& family) -> Result<RationalPoly> {
+    return try_fold(std::views::iota(0UZ, coeffs.size()), RationalPoly{}, [&](RationalPoly acc, std::size_t k) -> Result<RationalPoly> {
+        if (coeffs[k].is_zero()) {
+            return acc;
+        }
+        return acc + family(static_cast<std::int64_t>(k)).and_then([&](const RationalPoly& q) { return q.scale(coeffs[k]); });
+    });
+}
+
+}  // namespace
+
+auto legendre_coefficients(const RationalPoly& f) -> Result<std::vector<Rational>> {
+    return orthogonal_coefficients(f, legendre, integrate_unit);
+}
+
+auto legendre_from_coefficients(std::span<const Rational> coeffs) -> Result<RationalPoly> {
+    return orthogonal_sum(coeffs, legendre);
+}
+
+auto chebyshev_coefficients(const RationalPoly& f) -> Result<std::vector<Rational>> {
+    return orthogonal_coefficients(f, chebyshev_t, weighted_integrate);
+}
+
+auto chebyshev_from_coefficients(std::span<const Rational> coeffs) -> Result<RationalPoly> {
+    return orthogonal_sum(coeffs, chebyshev_t);
+}
+
+auto legendre_differentiate_coefficients(std::span<const Rational> coeffs)
+    -> Result<std::vector<Rational>> {
+    const std::size_t n = coeffs.size();
+    // b_k = (2k + 1) times the sum of the c_p with p > k and p + k odd.
+    return try_transform(std::views::iota(0UZ, n < 2 ? 0 : n - 1), [&](std::size_t k) {
+        return try_fold(std::views::iota(0UZ, (n - k) / 2), Rational{}, [&](const Rational& sum, std::size_t pair) {
+            const std::size_t p = k + 1 + 2 * pair;
+            return sum.add(coeffs[p]);
+        }) * Rational::from_int(2 * static_cast<std::int64_t>(k) + 1);
+    }).transform(trim_rationals);
+}
+
+auto chebyshev_differentiate_coefficients(std::span<const Rational> coeffs)
+    -> Result<std::vector<Rational>> {
+    const std::size_t n = coeffs.size();
+    // b_k = (2 / c_k) times the sum of the p c_p with p > k and p + k odd, with c_0 = 2 and c_k = 1.
+    return try_transform(std::views::iota(0UZ, n < 2 ? 0 : n - 1), [&](std::size_t k) {
+        return try_fold(std::views::iota(0UZ, (n - k) / 2), Rational{}, [&](const Rational& sum, std::size_t pair) {
+            const std::size_t p = k + 1 + 2 * pair;
+            return sum + coeffs[p].multiply(Rational::from_int(static_cast<std::int64_t>(p)));
+        }) * Rational::from_int(k == 0 ? 1 : 2);
+    }).transform(trim_rationals);
+}
+
+auto galerkin_poisson(const RationalPoly& f) -> Result<RationalPoly> {
+    const std::int64_t d = f.degree();
+    if (d < 0) {
+        return RationalPoly{};  // f == 0 => u == 0
+    }
+    // The homogeneous-Dirichlet basis phi_k = P_k - P_{k+2}, k = 0..d.
+    const auto basis = try_transform(std::views::iota(std::int64_t{0}, d + 1), [](std::int64_t k) { return legendre(k) - legendre(k + 2); });
+    const auto derivatives = [](const std::vector<RationalPoly>& phi) {
+        return try_transform(phi, [](const RationalPoly& p) { return p.derivative(); });
+    };
+    const auto inner = [](const RationalPoly& u, const RationalPoly& v) { return u.multiply(v).and_then(integrate_unit); };
+    return basis.and_then([&](const std::vector<RationalPoly>& phi) {
+        // The exact stiffness matrix S and load vector F.
+        const auto stiffness = derivatives(phi).and_then([&](const std::vector<RationalPoly>& dphi) {
+            return try_transform(dphi, [&](const RationalPoly& u) { return try_transform(dphi, [&](const RationalPoly& v) { return inner(u, v); }); });
+        }).and_then([](std::vector<std::vector<Rational>> rows) { return Matrix::from_rows(std::move(rows)); });
+        const auto load = try_transform(phi, [&](const RationalPoly& v) {
+            return inner(f, v).transform([](const Rational& entry) { return std::vector<Rational>{entry}; });
+        }).and_then([](std::vector<std::vector<Rational>> rows) { return Matrix::from_rows(std::move(rows)); });
+        return stiffness.and_then([&](const Matrix& smat) {
+            return load.and_then([&](const Matrix& fmat) { return smat.solve(fmat); });  // exact rational solve; SPD, never singular
+        }).and_then([&](const Matrix& sol) {
+            // u = sum_k u_k phi_k.
+            return try_fold(std::views::iota(0UZ, phi.size()), RationalPoly{},
+                            [&](const RationalPoly& u, std::size_t k) { return u + phi[k].scale(sol.at(k, 0)); });
+        });
+    });
+}
+
+// --- numerical Chebyshev collocation ---------------------------------------
+
+auto chebyshev_gauss_lobatto_nodes(std::size_t n) -> Result<std::vector<double>> {
+    if (n < 1) {
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
+    std::vector<double> nodes(n + 1);
+    for (std::size_t j = 0; j <= n; ++j) {
+        nodes[j] = std::cos(std::numbers::pi * static_cast<double>(j) / static_cast<double>(n));
+    }
+    return nodes;
+}
+
+auto chebyshev_differentiation_matrix(std::size_t n) -> Result<std::vector<std::vector<double>>> {
+    return chebyshev_gauss_lobatto_nodes(n).transform([n](const std::vector<double>& x) {
+        const std::size_t m = n + 1;
+        // c_i = (2 if i is 0 or n, else 1) * (-1)^i.
+        std::vector<double> c(m);
+        for (std::size_t i = 0; i < m; ++i) {
+            const double edge = (i == 0 || i == n) ? 2.0 : 1.0;
+            const double sign = (i % 2 == 0) ? 1.0 : -1.0;
+            c[i] = edge * sign;
+        }
+        std::vector<std::vector<double>> d(m, std::vector<double>(m, 0.0));
+        for (std::size_t i = 0; i < m; ++i) {
+            for (std::size_t j = 0; j < m; ++j) {
+                if (i != j) {
+                    d[i][j] = (c[i] / c[j]) / (x[i] - x[j]);
+                }
+            }
+        }
+        // Diagonal by the negative-sum trick (row sums of a derivative operator vanish).
+        for (std::size_t i = 0; i < m; ++i) {
+            double s = 0.0;
+            for (std::size_t j = 0; j < m; ++j) {
+                if (j != i) {
+                    s += d[i][j];
+                }
+            }
+            d[i][i] = -s;
+        }
+        return d;
+    });
+}
+
+auto apply_dense_matrix(const std::vector<std::vector<double>>& a, std::span<const double> v)
+    -> Result<std::vector<double>> {
+    std::vector<double> out(a.size(), 0.0);
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (a[i].size() != v.size()) {
+            return make_error<std::vector<double>>(MathError::domain_error);
+        }
+        double acc = 0.0;
+        for (std::size_t j = 0; j < v.size(); ++j) {
+            acc = std::fma(a[i][j], v[j], acc);
+        }
+        out[i] = acc;
+    }
+    return out;
+}
+
+auto chebyshev_collocation_poisson(const std::function<double(double)>& f, std::size_t n)
+    -> Result<std::vector<double>> {
+    if (n < 2) {
+        return make_error<std::vector<double>>(MathError::domain_error);  // need interior nodes
+    }
+    const std::size_t inner = n - 1;
+    const auto interior_solution = [&](const std::vector<double>& nodes, const std::vector<std::vector<double>>& dmat) {
+        const auto d2 = matmul(dmat, dmat);  // second-derivative operator
+        // Reduce to the interior nodes 1..n-1 and impose -u'' = f there (u = 0 at boundaries).
+        std::vector<std::vector<double>> a(inner, std::vector<double>(inner, 0.0));
+        std::vector<double> rhs(inner, 0.0);
+        for (std::size_t i = 0; i < inner; ++i) {
+            for (std::size_t j = 0; j < inner; ++j) {
+                a[i][j] = -d2[i + 1][j + 1];
+            }
+            rhs[i] = f(nodes[i + 1]);
+        }
+        return solve_dense(std::move(a), std::move(rhs));
+    };
+    return zip_results(chebyshev_gauss_lobatto_nodes(n), chebyshev_differentiation_matrix(n))
+        .and_then(unpacked(interior_solution))
+        .transform([n](const std::vector<double>& xin) {
+            std::vector<double> u(n + 1, 0.0);  // boundary entries stay 0
+            std::ranges::copy(xin, u.begin() + 1);
+            return u;
+        });
+}
+
+// --- numerical Fourier ------------------------------------------------------
+
+auto fourier_grid(std::size_t n) -> Result<std::vector<double>> {
+    if (n < 1) {
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
+    std::vector<double> x(n);
+    const double twopi = 2.0 * std::numbers::pi;
+    for (std::size_t j = 0; j < n; ++j) {
+        x[j] = twopi * static_cast<double>(j) / static_cast<double>(n);
+    }
+    return x;
+}
+
+auto fourier_differentiation_matrix(std::size_t n) -> Result<std::vector<std::vector<double>>> {
+    if (n < 2 || n % 2 != 0) {
+        return make_error<std::vector<std::vector<double>>>(MathError::domain_error);
+    }
+    std::vector<std::vector<double>> d(n, std::vector<double>(n, 0.0));
+    for (std::size_t j = 0; j < n; ++j) {
+        for (std::size_t k = 0; k < n; ++k) {
+            if (j == k) {
+                continue;  // D_jj = 0
+            }
+            const long long diff = static_cast<long long>(j) - static_cast<long long>(k);
+            const double sign = (diff % 2 == 0) ? 1.0 : -1.0;
+            const double theta = std::numbers::pi * static_cast<double>(diff) /
+                                 static_cast<double>(n);
+            d[j][k] = 0.5 * sign * (std::cos(theta) / std::sin(theta));  // 0.5 (-1)^(j-k) cot
+        }
+    }
+    return d;
+}
+
+auto fourier_spectral_derivative(std::span<const double> samples) -> Result<std::vector<double>> {
+    const std::size_t n = samples.size();
+    if (n < 2) {
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
+    std::vector<std::complex<double>> u(n);
+    for (std::size_t j = 0; j < n; ++j) {
+        u[j] = std::complex<double>(samples[j], 0.0);
+    }
+    auto uhat = dft_forward(u);
+    for (std::size_t k = 0; k < n; ++k) {
+        long long m = signed_wavenumber(k, n);
+        if (n % 2 == 0 && k == n / 2) {
+            m = 0;  // Nyquist mode carries no odd-derivative information; zero it
+        }
+        uhat[k] *= std::complex<double>(0.0, static_cast<double>(m));
+    }
+    auto v = dft_inverse(uhat);
+    std::vector<double> out(n);
+    for (std::size_t j = 0; j < n; ++j) {
+        out[j] = v[j].real();
+    }
+    return out;
+}
+
+auto fourier_periodic_solve(std::span<const double> f_samples) -> Result<std::vector<double>> {
+    const std::size_t n = f_samples.size();
+    if (n < 2) {
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
+    std::vector<std::complex<double>> f(n);
+    for (std::size_t j = 0; j < n; ++j) {
+        f[j] = std::complex<double>(f_samples[j], 0.0);
+    }
+    auto fhat = dft_forward(f);
+    for (std::size_t k = 0; k < n; ++k) {
+        const long long m = signed_wavenumber(k, n);
+        const double denom = 1.0 + static_cast<double>(m) * static_cast<double>(m);  // 1 + k'^2
+        fhat[k] /= denom;
+    }
+    auto u = dft_inverse(fhat);
+    std::vector<double> out(n);
+    for (std::size_t j = 0; j < n; ++j) {
+        out[j] = u[j].real();
+    }
+    return out;
+}
+
+// --- analogues: spectral element (C^0) -------------------------------------
+
+namespace {
+
+// Validate a rational mesh: at least two nodes, strictly increasing. Returns the element
+// count M (= size - 1) on success.
+[[nodiscard]] auto validate_mesh(std::span<const Rational> mesh) -> Result<std::size_t> {
+    if (mesh.size() < 2) {
+        return make_error<std::size_t>(MathError::domain_error);
+    }
+    return try_for_each(mesh | std::views::adjacent<2>, [](const auto& pair) {
+        const auto& [lo, hi] = pair;
+        return hi.subtract(lo).and_then([](const Rational& h) {
+            // The denominator is always positive in canonical form; not strictly increasing is an error.
+            return h.numerator() > 0 ? Result<void>{} : make_error<void>(MathError::domain_error);
+        });
+    }).transform([&] { return mesh.size() - 1; });
+}
+
+// Affine map data for element [z_e, z_{e+1}]: x = alpha + beta*xi, xi in [-1, 1].
+struct AffineMap {
+    Rational alpha;  // midpoint (z_e + z_{e+1}) / 2
+    Rational beta;   // half-length (z_{e+1} - z_e) / 2
+};
+
+[[nodiscard]] auto element_map(const Rational& lo, const Rational& hi) -> Result<AffineMap> {
+    const Rational two = Rational::from_int(2);
+    return zip_results(lo.add(hi) / two, hi.subtract(lo) / two).transform(unpacked([](const Rational& alpha, const Rational& beta) {
+        return AffineMap{.alpha = alpha, .beta = beta};
+    }));
+}
+
+}  // namespace
+
+auto spectral_element_legendre(const RationalPoly& f, std::span<const Rational> mesh)
+    -> Result<std::vector<std::vector<Rational>>> {
+    return validate_mesh(mesh).and_then([&](std::size_t elements) {
+        return try_transform(std::views::iota(0UZ, elements), [&](std::size_t e) {
+            // Restrict f to this element in the reference coordinate: g(xi) = f(alpha + beta*xi).
+            return element_map(mesh[e], mesh[e + 1])
+                .and_then([&](const AffineMap& map) { return compose_affine(f, map.alpha, map.beta); })
+                .and_then(legendre_coefficients);
+        });
+    });
+}
+
+auto spectral_element_reconstruct(const std::vector<std::vector<Rational>>& elem_coeffs,
+                                  std::span<const Rational> mesh)
+    -> Result<std::vector<RationalPoly>> {
+    const auto on_element = [&](std::size_t e) {
+        return element_map(mesh[e], mesh[e + 1]).and_then([&](const AffineMap& map) {
+            // Reference polynomial g(xi) = sum_k coeffs[k] P_k(xi).
+            return legendre_from_coefficients(elem_coeffs[e]).and_then([&](const RationalPoly& gref) {
+                // Invert xi = (x - alpha) / beta = (-alpha/beta) + (1/beta) x, then g(xi(x)).
+                return zip_results(Rational::from_int(1).divide(map.beta), map.alpha.negate() / map.beta)
+                    .and_then(unpacked([&](const Rational& inv_beta, const Rational& a2) { return compose_affine(gref, a2, inv_beta); }));
+            });
+        });
+    };
+    return validate_mesh(mesh).and_then([&](std::size_t elements) {
+        return elem_coeffs.size() == elements ? try_transform(std::views::iota(0UZ, elements), on_element)
+                                              : make_error<std::vector<RationalPoly>>(MathError::domain_error);
+    });
+}
+
+// --- analogues: discontinuous Galerkin -------------------------------------
+
+namespace {
+
+// S_{nm} = integral_{-1}^{1} P_m(xi) P_n'(xi) dxi for n, m < p (exact rationals).
+[[nodiscard]] auto derivative_products(std::size_t p) -> Result<std::vector<std::vector<Rational>>> {
+    return try_transform(std::views::iota(std::int64_t{0}, static_cast<std::int64_t>(p)), legendre)
+        .and_then([](const std::vector<RationalPoly>& leg) {
+            return try_transform(leg, [](const RationalPoly& q) { return q.derivative(); }).and_then([&](const std::vector<RationalPoly>& legd) {
+                return try_transform(legd, [&](const RationalPoly& dq) {
+                    return try_transform(leg, [&](const RationalPoly& q) { return dq.multiply(q).and_then(integrate_unit); });
+                });
+            });
+        });
+}
+
+}  // namespace
+
+auto dg_advection_rhs(const std::vector<std::vector<Rational>>& state,
+                      std::span<const Rational> mesh, const Rational& a, const Rational& inflow)
+    -> Result<std::vector<std::vector<Rational>>> {
+    using Rows = std::vector<std::vector<Rational>>;
+    const std::size_t elements = state.size();
+    if (elements == 0 || mesh.size() != elements + 1) {
+        return make_error<Rows>(MathError::domain_error);
+    }
+    const std::size_t p = state[0].size();
+    if (p == 0) {
+        return make_error<Rows>(MathError::domain_error);
+    }
+    for (const auto& coeffs : state) {
+        if (coeffs.size() != p) {
+            return make_error<Rows>(MathError::domain_error);
+        }
+    }
+    // The flux a u_e(xi = +1), which is a times the sum of the coefficients since P_m(1) = 1.
+    const auto flux_out = [&](std::size_t e) {
+        return a * try_fold(state[e], Rational{}, [](const Rational& acc, const Rational& v) { return acc.add(v); });
+    };
+    // dU_n/dt = R_n * (2n+1) / h for each n, with the upwind fluxes fr and fl (a > 0).
+    const auto rates = [&](const std::vector<Rational>& u, const Rows& smat, const Rational& h, const Rational& fr, const Rational& fl) {
+        return try_transform(std::views::iota(0UZ, p), [&](std::size_t nn) {
+            // Volume term: a * sum_m U_m S_{nm}.
+            const auto volume = a * try_fold(std::views::iota(0UZ, p), Rational{}, [&](const Rational& sum, std::size_t mm) {
+                return sum + u[mm].multiply(smat[nn][mm]);
+            });
+            // Flux term: F_R P_n(1) - F_L P_n(-1) = F_R - F_L * (-1)^n.
+            const auto flux = fr - fl.multiply(Rational::from_int(nn % 2 == 0 ? 1 : -1));
+            return (volume - flux) * Rational::from_int(2 * static_cast<std::int64_t>(nn) + 1) / h;
+        });
+    };
+    return derivative_products(p).and_then([&](const Rows& smat) {
+        return try_transform(std::views::iota(0UZ, elements), [&](std::size_t e) {
+            return mesh[e + 1].subtract(mesh[e]).and_then([&](const Rational& h) -> Result<std::vector<Rational>> {
+                if (h.numerator() <= 0) {
+                    return make_error<std::vector<Rational>>(MathError::domain_error);
+                }
+                // F_R = a * u_e(+1); F_L = a * u_{e-1}(+1), inflow at e == 0.
+                return zip_results(flux_out(e), e == 0 ? a.multiply(inflow) : flux_out(e - 1))
+                    .and_then(unpacked([&](const Rational& fr, const Rational& fl) { return rates(state[e], smat, h, fr, fl); }));
+            });
+        });
+    });
+}
+
+auto dg_advection_step(const std::vector<std::vector<Rational>>& state,
+                       std::span<const Rational> mesh, const Rational& a, const Rational& inflow,
+                       const Rational& dt) -> Result<std::vector<std::vector<Rational>>> {
+    return dg_advection_rhs(state, mesh, a, inflow).and_then([&](const std::vector<std::vector<Rational>>& rhs) {
+        return try_transform(std::views::zip(state, rhs), [&](const auto& element) {
+            const auto& [values, rates] = element;
+            return try_transform(std::views::zip(values, rates), [&](const auto& entry) {
+                const auto& [u, rate] = entry;
+                return u + dt.multiply(rate);
+            });
+        });
+    });
+}
+
+}  // namespace nimblecas

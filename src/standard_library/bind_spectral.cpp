@@ -19,7 +19,6 @@ namespace nimblecas {
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_spectral_0(nimblecas::Library& library) -> void {
-    library.add("spectral", "evaluate_poly", [](const RationalPoly& a0, const Rational& a1) { return evaluate_poly(a0, a1); });
     library.add("spectral", "legendre_coefficients", [](const RationalPoly& a0) { return legendre_coefficients(a0); });
     library.add("spectral", "legendre_from_coefficients", [](const std::span<const Rational>& a0) { return legendre_from_coefficients(a0); });
     library.add("spectral", "chebyshev_coefficients", [](const RationalPoly& a0) { return chebyshev_coefficients(a0); });

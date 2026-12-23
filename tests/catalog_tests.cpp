@@ -58,7 +58,7 @@ auto meaning(TestContext& t) -> void {
     finds("number of combinations n choose k", "bigcombinatorics.binomial", "a synonym");
     finds("how do I colour a graph", "graph.optimal_colouring", "words that say little");
     finds("determinent", "bigeigen.determinant", "a typing error");
-    finds("nullspace", "pde_analysis.rational_null_space", "two words written as one");
+    finds("nullspace", "rational_null_space.rational_null_space", "two words written as one");
     finds("number theory", "numbertheory.crt", "one word written as two");
     finds("eigen values of a matrix", "cheigen.eigenvalues", "the same");
     // Partial matches are ranked, not refused.

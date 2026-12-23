@@ -178,9 +178,9 @@ has none, so `R(k,k) > n`. `ramsey_certifies(n, k)` returns whether this holds f
 given `(n, k)`; `ramsey_lower_bound(k)` returns the **largest** such `n`. Both use
 exact BigInt binomials (from [`bigcombinatorics`](bigcombinatorics.md)) and the
 exact BigInt `2^{C(k,2)−1}`, so they never overflow. Both require `k ≥ 2`
-(`domain_error` otherwise), and `ramsey_certifies` requires `n ≥ 0`. The
-`ramsey_lower_bound` search cost grows with `k` (the certified `n` grows roughly
-exponentially in `k`).
+(`domain_error` otherwise), and `ramsey_certifies` requires `n ≥ 0`. `ramsey_lower_bound`
+finds `n` by bisection, with about 64 binomials, and returns `overflow` for `k > 116`, where `n` is not below 2^63.
+`ramsey_certifies` returns `overflow` for `k > 11585`.
 
 Worked values (hand-verified): for `k = 3`, threshold `2^{C(3,2)-1} = 2^2 = 4`, and
 since `C(3,3) = 1 < 4` but `C(4,3) = 4` is not, `largest_n = 3` (so `R(3,3) > 3`).

@@ -62,8 +62,6 @@ the results are classical: they are valid where their expression is smooth. The 
 | Named solutions | `ExactSolution` | Eleven named solutions: `heat_gaussian`, `heat_step`, `heat_half_line`, `burgers_shock`, `kdv_soliton`, `kdv_two_solitons`, `mkdv_soliton`, `fisher_front`, `sine_gordon_kink`, `liouville` and `porous_medium` |
 | Named solutions | `NamedSolution` | The equation and the exact solution |
 | Named solutions | `exact_solution` | The named solution, substituted and proved before it is returned. `not_implemented` when the proof fails |
-| Linear algebra | `SparseRow` | A row of a matrix, as a map from column index to exact rational value |
-| Linear algebra | `rational_null_space` | A basis of the vectors x with the sum of value times x_column zero for every row. `domain_error` for a column index not below `columns`, or for more than 5000 columns |
 
 ## Limits
 
@@ -89,7 +87,7 @@ function's comment gives its exact conditions.
 
 | Error | Where it is returned |
 |---|---|
-| `domain_error` | `make_pde` (no variables, more than 6, names not distinct letters, `e` or `pi`, order above 8); `derivative_symbol`; `pde_residual`; `verify_implicit_solution` (an equation that is not valid); `principal_part` (order not 2); `characteristic_slopes` (not two variables); `characteristic_system` (not first order); `trace_characteristic` (see the table); `complete_integral` (not first order); `solve_transport`; `conservation_law_solution`; `breaking_time`; `evolution_symbol` (not two variables); `dalembert_solution`; `travelling_wave_reduction`; `scaling_symmetries` (no derivative); `similarity_reduction`; `fundamental_solution` (dimension outside 1 to 3); `laplace_green_function` (dimension outside 2 to 3); `rational_null_space` |
+| `domain_error` | `make_pde` (no variables, more than 6, names not distinct letters, `e` or `pi`, order above 8); `derivative_symbol`; `pde_residual`; `verify_implicit_solution` (an equation that is not valid); `principal_part` (order not 2); `characteristic_slopes` (not two variables); `characteristic_system` (not first order); `trace_characteristic` (see the table); `complete_integral` (not first order); `solve_transport`; `conservation_law_solution`; `breaking_time`; `evolution_symbol` (not two variables); `dalembert_solution`; `travelling_wave_reduction`; `scaling_symmetries` (no derivative); `similarity_reduction`; `fundamental_solution` (dimension outside 1 to 3); `laplace_green_function` (dimension outside 2 to 3) |
 | `not_implemented` | `classify_pde` (a value that is not rational); `jet_derivative` (total order above 16); `evolution_symbol` (variable coefficients); `dalembert_solution`; `scaling_symmetries`; `complete_integral`; `solve_transport`; `conservation_law_solution`; `exact_solution` (proof fails) |
 
 ## Example

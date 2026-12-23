@@ -934,6 +934,9 @@ auto jacobi_poly(int n, double alpha, double beta_p, double x) -> Result<double>
         // (alpha + 1) + (alpha + beta + 2)(x - 1)/2 = ((alpha - beta) + (alpha + beta + 2) x)/2.
         return finish(0.5 * std::fma(ab + 2.0, x, alpha - beta_p));
     }
+    if (x == 0.0 && alpha == beta_p && n % 2 != 0) {
+        return 0.0;  // odd in x (DLMF 18.6.1); no sum shows a digit of an exact zero
+    }
     // With a parameter below -1, or both close to it, the recurrence divides by numbers close to 0 and
     // its terms cancel. In double-double it is still good to 13 digits, unless it differs from the one
     // in double by more than the value itself: that has lost 16 digits. Then the explicit sum is left.

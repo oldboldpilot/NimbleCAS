@@ -9,6 +9,7 @@ import nimblecas.core;
 import nimblecas.ratpoly;
 import nimblecas.interpolation;
 import nimblecas.fuzz;
+import nimblecas.roots;
 
 using namespace nimblecas;
 
@@ -79,7 +80,7 @@ auto recovers(const Ints& raw, const Ints& coefficients, std::int64_t x) -> fuzz
     if (!lagrange || !newton || !lagrange->is_equal(truth) || !newton->is_equal(truth)) {
         return "lagrange or newton polynomial";
     }
-    if (!is(poly_evaluate(*lagrange, point), want) || !is(neville_evaluate(n, y, point), want)) {
+    if (!is(evaluate(*lagrange, point), want) || !is(neville_evaluate(n, y, point), want)) {
         return "evaluation or neville";
     }
     const auto basis = lagrange_basis_polynomials(n);
@@ -92,7 +93,7 @@ auto recovers(const Ints& raw, const Ints& coefficients, std::int64_t x) -> fuzz
             return "one basis polynomial differs";
         }
         for (std::size_t j = 0; j < n.size(); ++j) {
-            if (!is(poly_evaluate(basis->at(i), n.at(j)), i == j ? 1 : 0)) {
+            if (!is(evaluate(basis->at(i), n.at(j)), i == j ? 1 : 0)) {
                 return "basis is not a delta at the nodes";
             }
         }
@@ -153,12 +154,6 @@ auto main() -> int {
     };
 
     return fuzz::Suite("fuzz: nimblecas.interpolation", 400)
-        .function("poly_evaluate",
-                  [text](const Rats& c, std::int64_t x) {
-                      return text(poly_evaluate(RationalPoly::from_coeffs(c),
-                                                Rational::from_int(x)));
-                  },
-                  data, entry)
         .function("lagrange_basis",
                   [degree](const Rats& n, std::size_t i) { return degree(lagrange_basis(n, i)); },
                   data, indices)

@@ -7,6 +7,7 @@ import std;
 import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
+import nimblecas.diophantine;
 
 namespace nimblecas::integer_programming {
 
@@ -721,36 +722,11 @@ auto fewest_coins(std::span<const i64> coins, i64 amount) -> Result<std::optiona
     }
     return Out{std::move(out)};
 }
+
 auto largest_unpayable(std::span<const i64> coins) -> Result<i64> {
-    if (coins.size() > 1000 || std::ranges::any_of(coins, [](i64 c) { return c > i64{1} << 40; })) {
-        return make_error<i64>(MathError::overflow);
-    }
-    if (std::ranges::any_of(coins, [](i64 c) { return c < 1; }) || std::ranges::fold_left(coins, i64{0}, [](i64 a, i64 b) { return std::gcd(a, b); }) != 1) {
-        return make_error<i64>(MathError::domain_error);
-    }
-    const i64 least = std::ranges::min(coins);
-    if (least > i64{1} << 20) {
-        return make_error<i64>(MathError::overflow);
-    }
-    // For each remainder by the least coin the least amount that can be paid: each further coin goes
-    // twice round every circle of remainders that it makes (Boecker and Liptak).
-    const auto n = static_cast<std::size_t>(least);
-    std::vector<i64> first(n, kMost);
-    first[0] = 0;
-    for (const i64 c : coins) {
-        const auto step = static_cast<std::size_t>(c % least);
-        const auto circles = static_cast<std::size_t>(std::gcd(c, least));
-        for (std::size_t start = 0; step != 0 && start < circles; ++start) {
-            std::size_t at = start;
-            i64 now = kMost;
-            for (std::size_t k = 0; k < 2 * (n / circles); ++k) {
-                now = std::min(now == kMost ? kMost : now + c, first[at]);
-                first[at] = now;
-                at = (at + step) % n;
-            }
-        }
-    }
-    return std::ranges::max(first) - least;
+    return std::ranges::any_of(coins, [](i64 c) { return c < 1; })
+               ? make_error<i64>(MathError::domain_error)
+               : diophantine::frobenius_number({std::from_range, coins | std::views::transform([](i64 c) { return static_cast<std::uint64_t>(c); })});
 }
 
 }  // namespace nimblecas::integer_programming
