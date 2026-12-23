@@ -48,9 +48,8 @@ __declspec(dllexport)
 #else
 __attribute__((visibility("default")))
 #endif
-int nimblecas_register_plugin(nimblecas::PluginRegistry* registry) {
-    if (!registry) return 1;
-    auto rc = registry->register_instance(
+int nimblecas_register_plugin(nimblecas::PluginRegistry& registry) {
+    auto rc = registry.register_instance(
         std::string(nimblecas::ports::kMvPolyPluginKey),
         std::make_shared<MvPolyPlugin>());
     return rc.has_value() ? 0 : 2;

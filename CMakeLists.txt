@@ -2156,6 +2156,12 @@ target_link_libraries(logic_compile_tests
           nimblecas_core nimblecas_testing std_module)
 add_test(NAME logic_compile_tests COMMAND logic_compile_tests)
 
+# The SIMD runtime that the emitted C++ includes, compiled as that C++ compiles it.
+add_executable(simd_batch_tests tests/simd_batch_tests.cpp)
+target_include_directories(simd_batch_tests PRIVATE src/logic_compile/runtime)
+target_link_libraries(simd_batch_tests PRIVATE nimblecas_testing std_module)
+add_test(NAME simd_batch_tests COMMAND simd_batch_tests)
+
 add_executable(doubledouble_tests tests/doubledouble_tests.cpp)
 target_link_libraries(doubledouble_tests
   PRIVATE nimblecas_doubledouble nimblecas_simd nimblecas_core nimblecas_testing std_module)
