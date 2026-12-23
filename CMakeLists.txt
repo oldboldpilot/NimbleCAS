@@ -2109,7 +2109,7 @@ add_library(nimblecas_filter ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_filter PUBLIC
   FILE_SET CXX_MODULES FILES src/filter/filter.cppm)
 target_link_libraries(nimblecas_filter
-  PUBLIC nimblecas_core std_module)
+  PUBLIC nimblecas_rng nimblecas_core std_module)
 
 # ---- nimblecas.mvpoly : sparse multivariate polynomials over Q[x_1,...,x_n] & multivariate GCD ----
 add_library(nimblecas_mvpoly ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -3762,7 +3762,7 @@ target_sources(nimblecas_search_structures PUBLIC
   FILE_SET CXX_MODULES FILES src/search_structures/search_structures.cppm)
 target_sources(nimblecas_search_structures PRIVATE src/search_structures/search_structures.cpp)
 target_link_libraries(nimblecas_search_structures
-  PUBLIC nimblecas_core std_module)
+  PUBLIC nimblecas_rng nimblecas_core std_module)
 add_executable(search_structures_tests tests/search_structures_tests.cpp)
 target_link_libraries(search_structures_tests
   PRIVATE nimblecas_search_structures nimblecas_core nimblecas_testing std_module)
@@ -3965,7 +3965,8 @@ target_sources(nimblecas_integer_programming PUBLIC
   FILE_SET CXX_MODULES FILES src/integer_programming/integer_programming.cppm)
 target_sources(nimblecas_integer_programming PRIVATE src/integer_programming/integer_programming.cpp)
 target_link_libraries(nimblecas_integer_programming
-  PUBLIC nimblecas_bigint nimblecas_bigrational nimblecas_core std_module)
+  PUBLIC nimblecas_bigint nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_diophantine)
 add_executable(integer_programming_tests tests/integer_programming_tests.cpp)
 target_link_libraries(integer_programming_tests
   PRIVATE nimblecas_integer_programming nimblecas_bigint nimblecas_bigrational nimblecas_core nimblecas_testing std_module)

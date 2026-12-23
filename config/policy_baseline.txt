@@ -346,7 +346,7 @@ error-by-hand 2 src/portfolio/portfolio.cppm
 error-by-hand 24 src/powerseries/powerseries.cppm
 error-by-hand 6 src/pricing/pricing.cppm
 error-by-hand 2 src/probdist/probdist.cppm
-error-by-hand 11 src/probmethod/probmethod.cppm
+error-by-hand 9 src/probmethod/probmethod.cppm
 error-by-hand 1 src/q_functions/q_functions.cpp
 error-by-hand 2 src/q_polynomials/q_polynomials.cpp
 error-by-hand 41 src/qmc/qmc.cppm

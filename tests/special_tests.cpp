@@ -368,6 +368,7 @@ auto main() -> int {
                                1e-13, "U(-1/2, x) == exp(-x^2/4)");
 
                   const double x = 0.7;
+                  t.expect(jacobi_poly(23, -0.99, -0.99, 0.0) == 0.0, "an odd polynomial at 0");
                   expect_close(t, jacobi_poly(2, 0.0, 0.0, x), 0.5 * (3.0 * x * x - 1.0), 1e-14,
                                "P_2^(0,0)");
                   expect_close(t, gegenbauer_poly(2, 1.0, x), 4.0 * x * x - 1.0, 1e-14, "C_2^(1)");
