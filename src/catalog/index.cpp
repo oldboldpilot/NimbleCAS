@@ -116938,7 +116938,13 @@ Spins	#types	!2!3!4!5!6!7!8!9)text",
 R"text(stats	Probability and statistics	tests/stats_tests.cpp tests/fuzz/stats_fuzz.cpp	Several textbook descriptive statistics are irrational — a standard deviation, a Pearson correlation r, a coefficient of variation, or a standardised skewness all take a square (or odd) root of a rational. A root of a rational is almost never rational, so returning one would force a double and break the exact-ℚ contract. ...
 		!"!#!$!%!&!'!(!)!*!+!,!-!.!/!0!1!2!3)text",
 R"text(stochastic	Stochastic calculus	tests/stochastic_tests.cpp	S(f) is the Fourier transform of the autocovariance (Wiener–Khinchin). This is the one place the mathematics leaves Q, so these routines are numerical (double) and return a sampled PowerSpectrum over the one-sided grid [0, 1/2]. Function: Behavior to_doubles: Convert exact rational values to double (num/den) — the point at which exact analysis hands off to the numerical spectral routines. power_spectral_density (double): S(f) = R(0) + 2 Σ_{τ=1}^m R(τ) cos(2π f τ), sampled at num_points frequencies on the one-sided grid f_k = (1/2) k / (num_points − 1). Numerical. ...
-		!"!#!$!%!&!'!(!)!*!+!,!-!.!/!0!1!2!3!4!5!6!7!8!9!:!;!<!=!>!?!@!A!B!C!D)text",
+Discrete-time finite-state Markov chains (exact over Q)	#discrete-time-finite-state-markov-chains-exact-over-q	!"!#!$!%!&!'!(!)
+Continuous-time Markov chains (exact over Q)	#continuous-time-markov-chains-exact-over-q	!*!+
+Absorbing chains, random walks, resolvent, birth–death (exact over Q)	#absorbing-chains-random-walks-resolvent-birthdeath-exact-over-q	!-!.!/!0!1
+Wide-sense-stationary (WSS) sample analysis	#wide-sense-stationary-wss-sample-analysis	!2!3!4!5!6!7
+AR / MA / ARMA processes (autocorrelation & autocovariance exact over Q)	#ar--ma--arma-processes-autocorrelation--autocovariance-exact-over-q	!8!9!:!;!<
+ARIMA differencing & partial autocorrelation (exact over Q)	#arima-differencing--partial-autocorrelation-exact-over-q	!=!>!?
+		!,!@!A!B!C!D)text",
 R"text(stochastic_calculus	Stochastic calculus	tests/stochastic_calculus_tests.cpp tests/fuzz/stochastic_calculus_fuzz.cpp	The results are formal. Existence of a solution, integrability, and that a local martingale is a martingale, are not checked. fokker_planck returns not_implemented with jumps. lamperti_transform and stationary_density need an integral that symint can find. Otherwise they return not_implemented. martingale_test proves local symbolically. no rests on a floating-point value that is clearly not 0. ...
 		!"!#!$!%!&!'!(!)!*!+!,!-!.
 One dimension	#functions	!/!0!1!2!3!4!5)text",

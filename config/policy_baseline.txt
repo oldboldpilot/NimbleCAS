@@ -83,7 +83,7 @@ computed-subscript 20 src/splines/splines.cpp
 computed-subscript 1 src/splines/splines.cppm
 computed-subscript 1 src/splitfield/splitfield.cppm
 computed-subscript 7 src/stats/stats.cpp
-computed-subscript 27 src/stochastic/stochastic.cppm
+computed-subscript 2 src/stochastic/stochastic.cpp
 computed-subscript 24 src/svd/svd.cppm
 computed-subscript 6 src/taskdag_sgee/taskdag_sgee.cppm
 computed-subscript 60 src/wavelets/wavelets.cppm
@@ -384,7 +384,6 @@ error-by-hand 43 src/statinfer/statinfer.cppm
 error-by-hand 1 src/stationary/stationary.cpp
 error-by-hand 5 src/statistical_mechanics/statistical_mechanics.cpp
 error-by-hand 29 src/stats/stats.cpp
-error-by-hand 63 src/stochastic/stochastic.cppm
 error-by-hand 20 src/stochastic_calculus/stochastic_calculus.cpp
 error-by-hand 12 src/surfaces/surfaces.cpp
 error-by-hand 2 src/survival/survival.cpp
