@@ -94,3 +94,7 @@ assert(!bad);
 - [`nimblecas.polynomial`](polynomial.md) — the dense polynomial engine.
 - [`nimblecas.symbolic`](symbolic.md) — the `Expr` model.
 - [Documentation hub](../Index.md)
+
+## Limits
+
+A power that expands beyond degree 10000 is `not_implemented`.

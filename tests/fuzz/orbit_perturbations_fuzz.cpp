@@ -127,15 +127,16 @@ auto tles() -> fuzz::Domain<Tle> {
         return t;
     }};
 }
-auto printable() -> fuzz::Domain<std::string> {
-    return {.draw = [](fuzz::Source& s) {
+// The first or second line of a set, mostly the one asked for, often damaged.
+auto printable(bool second) -> fuzz::Domain<std::string> {
+    return {.draw = [second](fuzz::Source& s) {
         constexpr std::string_view base1 = "1 00005U 58002B   00179.78495062  .00000023  00000-0  28098-4 0  4753";
         std::string out{base1};
-        if (s.chance(0.5)) {
+        if (second != s.chance(0.1)) {
             out = "2 00005  34.2682 348.7242 1859667 331.7664  19.3264 10.82419157413667";
         }
         constexpr std::string_view alphabet = " .+-0123456789AXz";
-        for (std::uint64_t k = s.below(4); k > 0; --k) {
+        for (std::uint64_t k = s.chance(0.5) ? 0 : s.below(4); k > 0; --k) {
             out.at(s.below(out.size())) = alphabet.at(s.below(alphabet.size()));
         }
         if (s.chance(0.1)) {
@@ -241,6 +242,28 @@ auto three_formulations(const State& start, double span) -> fuzz::Verdict {
     return std::abs(energy(*a) - energy(start)) <= 1e-8 && std::abs(spin(*a) - spin(start)) <= 1e-4
                ? fuzz::pass()
                : fuzz::Verdict{"energy or momentum drifts"};
+}
+
+// A fall with little angular momentum passes the centre closely: the right answer or a refusal.
+auto close_passages(const Vec3& r, const Vec3& v, double speed, double span) -> fuzz::Verdict {
+    const double distance = length(r);
+    if (!(distance > 1e-3) || !(distance < 1e3) || !(length(v) > 1e-3) || !(length(v) < 1e3)) {
+        return fuzz::skip();
+    }
+    const double a = 1.0 / distance;
+    const double b = speed / length(v);
+    const State start{{a * r[0], a * r[1], a * r[2]}, {b * v[0], b * v[1], b * v[2]}};
+    const auto exact = propagate(start, span, 1.0);
+    if (!exact || length(exact->r) < 0.1) {
+        return fuzz::skip();
+    }
+    const Acceleration none = [](double, const State&) -> Result<Vec3> { return Vec3{}; };
+    for (const auto& end : {cowell(start, 0.0, span, 1.0, none, {}), gauss_variation(start, 0.0, span, 1.0, none, {})}) {
+        if (end && gap(end->r, exact->r) > 1e-5) {
+            return std::format("off by {}", gap(end->r, exact->r));
+        }
+    }
+    return fuzz::pass();
 }
 
 // Far from the disturbing body its pull is the tide mu (3 (r.n) n - r) / d^3.
@@ -364,7 +387,8 @@ auto main() -> int {
         .function("drag", drag, states_, scalars(-1e-6, 1e-4), airs())
         .function("solar_pressure",
                   [](const Vec3& r, const Vec3& sun, double c, double p) {
-                      return solar_pressure(r, sun, c, {p, 1.5e8, kRadius, 695700.0});
+                      // The sun beyond its own radius.
+                      return solar_pressure(r, {1e4 * sun[0], 1e4 * sun[1], 1e4 * sun[2]}, c, {p, 1.5e8, kRadius, 695700.0});
                   },
                   vectors(), vectors(), scalars(-0.1, 1.0), scalars(-1e-6, 1e-5))
         .function("relativity", relativity, states_, scalars(-1.0, 1e6), scalars(-1.0, 3e5))
@@ -418,7 +442,7 @@ auto main() -> int {
                   [](const std::string& a, const std::string& b) {
                       return parse_tle(a, b).transform([](const Tle& t) { return flat(t); });
                   },
-                  printable(), printable())
+                  printable(false), printable(true))
         .function("sgp4_initialize",
                   [](const Tle& t) {
                       return sgp4_initialize(t, Sgp4Gravity::wgs84, Sgp4Mode::improved)
@@ -437,6 +461,8 @@ auto main() -> int {
     suite.law("gradient_of_potential", gradient_of_potential, fields(), vectors(), height)
         .law("rotation_about_axis", rotation_about_axis, vectors(), fuzz::reals(-7.0, 7.0))
         .law("three_formulations", three_formulations, orbits(), fuzz::reals(-6000.0, 6000.0))
+        .law("close_passages", close_passages, vectors(), vectors(), fuzz::magnitudes(-9.0, -1.0),
+             fuzz::reals(-9.0, 9.0))
         .law("third_body_is_a_tide", third_body_is_a_tide, vectors(), vectors())
         .law("third_body_is_the_difference", third_body_is_the_difference, vectors(), vectors(),
              fuzz::reals(0.1, 10.0))

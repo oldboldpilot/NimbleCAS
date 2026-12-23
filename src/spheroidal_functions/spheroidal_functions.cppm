@@ -1,0 +1,35 @@
+// Spheroidal wave functions in the normalization of DLMF 30, for the equation
+//   ((1 - z^2) w')' + (lambda + gamma^2 (1 - z^2) - m^2 / (1 - z^2)) w = 0
+// with integers 0 <= m <= n and real gamma^2: positive for the prolate and negative for the oblate case. nimblecas.special
+// has these functions in the normalization of Flammer, but not Qs, S^(3) and S^(4).
+//
+// Accuracy: within 4 units of the last place of the modulus of the result, near the zeros too. not_implemented for
+// n > 300, |gamma^2| > 1e5 and |gamma z| > 1e5, and where 512 bits do not reach: the functions span e^(2 |gamma|),
+// so that this happens from |gamma| near 100 on for some arguments.
+//
+// Errors: domain_error for an argument that is not finite, unless 0 <= m <= n, and outside of the domains below;
+// overflow above the range of double.
+// @author Olumuyiwa Oluwasanmi
+
+export module nimblecas.spheroidal_functions;
+
+import std;
+import nimblecas.core;
+
+export namespace nimblecas {
+
+// The eigenvalue lambda_n^m(gamma^2), with lambda_n^m(0) = n (n + 1).
+[[nodiscard]] auto spheroidal_lambda(int n, int m, double gamma2) -> Result<double>;
+
+// Ps_n^m(x, gamma^2) for -1 <= x <= 1 and Qs_n^m(x, gamma^2) for -1 < x < 1, which are the Ferrers functions
+// P_n^m(x) and Q_n^m(x) at gamma = 0.
+[[nodiscard]] auto spheroidal_ps(int n, int m, double gamma2, double x) -> Result<double>;
+[[nodiscard]] auto spheroidal_qs(int n, int m, double gamma2, double x) -> Result<double>;
+
+// The radial functions S_n^(m(kind))(z, gamma) of 30.11, kind = 1 to 4, for gamma real or imaginary but not 0, and
+// z not in [-1, 1], where the factor (1 - 1 / z^2)^(m/2) has its cut. For large z they behave as the spherical Bessel
+// functions j_n, y_n, h_n^(1), h_n^(2) of gamma z. The oblate functions of a real variable x have z = i x and
+// gamma = -i c.
+[[nodiscard]] auto spheroidal_radial(int kind, int n, int m, std::complex<double> gamma, std::complex<double> z) -> Result<std::complex<double>>;
+
+}  // namespace nimblecas

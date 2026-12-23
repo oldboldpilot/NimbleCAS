@@ -1584,6 +1584,23 @@ auto main() -> int {
           t.expect(bound((*r3)[0], "Order") == "=", "Order bound to atom '='");
           t.expect(apply_substitution((*r3)[0], make_var("Order")) == make_atom("="), "Order is atom '='");
       })
+.test("terms_deeper_than_ten_thousand_are_told_apart",
+      [](TestContext& t) {
+          // Nested in the first argument, so no loop along the last one can reach the leaf.
+          const auto nested = [](std::string_view leaf) {
+              Term term = make_atom(std::string{leaf});
+              for (int i = 0; i < 12000; ++i) {
+                  term = make_compound("f", {std::move(term), make_atom("end")});
+              }
+              return term;
+          };
+          const Term low = nested("a");
+          const Term high = nested("b");
+          t.expect(compare_terms(low, high) < 0, "the deepest leaf decides the order");
+          t.expect(compare_terms(high, low) > 0, "and the other way round");
+          t.expect(low != high, "they are not equal");
+          t.expect(low == nested("a"), "equal terms built apart are equal");
+      })
 .test("direct_compare_terms_checks_order_ranks_and_compound_arity",
       [](TestContext& t) {
           t.expect(compare_terms(make_int(1), make_atom("a")) < 0,

@@ -30,6 +30,8 @@ import nimblecas.pfd;
 
 export namespace nimblecas {
 
+// A power of a rational function is expanded up to degree 1000; beyond it, and for a shift of
+// dirac or heaviside that leaves 64 bits, the answer is not_implemented.
 [[nodiscard]] auto z_transform(const Expr& f, std::string_view n, std::string_view z)
     -> Result<Expr>;
 
@@ -86,8 +88,9 @@ namespace {
         for (const Expr& term : (*add)->terms) {
             if (!saw_n && term.is_equivalent_to(n)) {
                 saw_n = true;
-            } else if (auto v = zt_integer_value(term)) {
-                c += *v;
+            } else if (auto v = zt_integer_value(term);
+                       v && !__builtin_add_overflow(c, *v, &c)) {
+                continue;
             } else {
                 return std::nullopt;
             }
@@ -103,7 +106,9 @@ namespace {
 
     if (fn.name == "dirac" || fn.name == "heaviside") {
         auto c = zt_shift(fn.args.front(), n);
-        if (!c || *c > 0) return make_error<Expr>(MathError::not_implemented);
+        if (!c || *c > 0 || *c == std::numeric_limits<std::int64_t>::min()) {
+            return make_error<Expr>(MathError::not_implemented);
+        }
         const std::int64_t k = -(*c);  // arg is n - k with k >= 0
         if (fn.name == "dirac") {
             return (k == 0) ? Expr::integer(1) : Expr::power(z, Expr::integer(-k));
@@ -244,6 +249,9 @@ namespace {
     return acc;
 }
 
+// The highest degree a ratio is expanded to.
+constexpr std::int64_t kZtMaxDegree = 1000;
+
 struct ZtRatio {
     RationalPoly num;
     RationalPoly den;
@@ -285,6 +293,9 @@ struct ZtRatio {
             if (!sum) return make_error<ZtRatio>(sum.error());
             acc.num = std::move(*sum);
             acc.den = std::move(*bd);
+            if (std::max(acc.num.degree(), acc.den.degree()) > kZtMaxDegree) {
+                return make_error<ZtRatio>(MathError::not_implemented);
+            }
         }
         return acc;
     }
@@ -299,6 +310,9 @@ struct ZtRatio {
             if (!nn || !dd) return make_error<ZtRatio>(MathError::overflow);
             acc.num = std::move(*nn);
             acc.den = std::move(*dd);
+            if (std::max(acc.num.degree(), acc.den.degree()) > kZtMaxDegree) {
+                return make_error<ZtRatio>(MathError::not_implemented);
+            }
         }
         return acc;
     }
@@ -309,6 +323,11 @@ struct ZtRatio {
         auto base = zt_extract_ratio((*pwr)->base, var);
         if (!base) return base;
         if (*k == 0) return ZtRatio{.num = one, .den = one};
+        const std::int64_t degree =
+            std::max({base->num.degree(), base->den.degree(), std::int64_t{1}});
+        if (*k > kZtMaxDegree / degree || *k < -(kZtMaxDegree / degree)) {
+            return make_error<ZtRatio>(MathError::not_implemented);
+        }
         if (*k > 0) {
             auto np = zt_poly_pow(base->num, *k);
             auto dp = zt_poly_pow(base->den, *k);
@@ -429,10 +448,9 @@ struct ZtRatio {
         if (!r1_sum || !r2_diff) return make_error<Expr>(MathError::overflow);
         auto r1 = r1_sum->multiply(*half);
         auto r2 = r2_diff->multiply(*half);
+        if (!r1 || !r2) return make_error<Expr>(MathError::overflow);
         auto diff = r1->subtract(*r2);
-        if (!r1 || !r2 || !diff || diff->is_zero()) {
-            return make_error<Expr>(MathError::not_implemented);
-        }
+        if (!diff || diff->is_zero()) return make_error<Expr>(MathError::not_implemented);
         // (k1*z + k0) / ((z - r1)(z - r2)) = A/(z - r1) + B/(z - r2)
         auto num_r1 = k1_res->multiply(*r1);
         auto num_r2 = k1_res->multiply(*r2);

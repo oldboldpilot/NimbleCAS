@@ -292,5 +292,27 @@ auto main() -> int {
                   t.expect(!bad_span && bad_span == std::unexpected(MathError::domain_error),
                            "t1 <= t0 => domain_error");
               })
+        .test("huge_requests_are_refused_and_huge_powers_are_cheap",
+              [](TestContext& t) {
+                  const DaeSystem ode{.residuals = {Expr::sum({sym("xp"), sym("x")})},
+                                      .vars = {"x"},
+                                      .ders = {"xp"}};
+                  const auto refused = std::unexpected(MathError::not_implemented);
+                  t.expect(analyze_structure(ode, 9) == refused, "max_index 9");
+                  const std::vector<double> one{1.0};
+                  t.expect(solve_nonlinear_dae(ode, one, one, 0.0, 1.0,
+                                               std::numeric_limits<std::uint64_t>::max()) ==
+                               refused,
+                           "too many steps");
+                  // y = x^p with x = 1 is 1 for every p.
+                  const auto huge = std::numeric_limits<std::int64_t>::max();
+                  const auto got = solve_semiexplicit_nonlinear_series(
+                      {Expr::integer(0)},
+                      {Expr::sum({sym("y"), Expr::product({Expr::integer(-1),
+                                  Expr::power(sym("x"), Expr::integer(huge))})})},
+                      {"x"}, {"y"}, "t", {Rational::from_int(1)}, {Rational::from_int(1)}, 3);
+                  t.expect(got && got->y.at(0).coefficient(0) == Rational::from_int(1),
+                           "x^INT64_MAX at x = 1");
+              })
         .run();
 }

@@ -56,6 +56,100 @@ auto rename(const Expr& e, const std::unordered_map<std::string, std::string>& n
     return out;
 }
 
+auto sample_order(const FlatModel& flat, const Structure& structure)
+    -> Checked<std::vector<std::size_t>> {
+    std::set<std::string> discrete;
+    for (const auto& [name, value] : flat.discrete) {
+        discrete.insert(name);
+    }
+    // The discrete variables that each unknown of the equations follows from at one instant.
+    std::unordered_map<std::string, std::set<std::string>> follows;
+    for (const Block& block : structure.blocks) {
+        std::set<std::string> read;
+        for (const std::size_t equation : block.equations) {
+            symbols(structure.system.at(equation).residual, read);
+        }
+        std::set<std::string> from;
+        for (const std::string& name : read) {
+            if (discrete.contains(name)) {
+                from.insert(name);
+            } else if (const auto found = follows.find(name); found != follows.end()) {
+                from.insert(found->second.begin(), found->second.end());
+            }
+        }
+        for (const std::string& unknown : block.unknowns) {
+            follows[unknown] = from;
+        }
+    }
+    const std::size_t n = flat.samplers.size();
+    std::vector<std::set<std::string>> reads(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        std::set<std::string> named;
+        for (const auto& [target, value] : flat.samplers.at(i).assign) {
+            symbols(value, named);
+        }
+        for (const std::string& name : named) {
+            if (const auto found = follows.find(name); found != follows.end()) {
+                reads.at(i).insert(found->second.begin(), found->second.end());
+            }
+        }
+    }
+    const auto may_meet = [](const Sampler& a, const Sampler& b) {
+        if (a.period != b.period) {
+            return true;
+        }
+        const double apart = std::fmod(std::abs(a.offset - b.offset), a.period);
+        return std::min(apart, a.period - apart) <= 1e-9 * a.period;
+    };
+    std::vector<std::vector<std::size_t>> after(n);  // the samplers whose values each one reads
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = 0; j < n; ++j) {
+            const Sampler& one = flat.samplers.at(i);
+            const Sampler& other = flat.samplers.at(j);
+            if (one.stage == other.stage && may_meet(one, other) &&
+                std::ranges::any_of(other.assign, [&](const auto& a) {
+                    return reads.at(i).contains(a.first);
+                })) {
+                after.at(i).push_back(j);
+            }
+        }
+    }
+    std::vector<std::size_t> level(n, 0);
+    std::vector<char> placed(n, 0);
+    for (std::size_t left = n; left > 0;) {
+        const std::size_t before = left;
+        for (std::size_t i = 0; i < n; ++i) {
+            if (placed.at(i) != 0 ||
+                !std::ranges::all_of(after.at(i),
+                                     [&](std::size_t j) { return placed.at(j) != 0; })) {
+                continue;
+            }
+            for (const std::size_t j : after.at(i)) {
+                level.at(i) = std::max(level.at(i), level.at(j) + 1);
+            }
+            placed.at(i) = 1;
+            --left;
+        }
+        if (left == before) {
+            std::set<std::string> parts;
+            for (std::size_t i = 0; i < n; ++i) {
+                if (placed.at(i) == 0) {
+                    for (const auto& [target, value] : flat.samplers.at(i).assign) {
+                        parts.insert(target.substr(0, target.find('.')));
+                    }
+                }
+            }
+            std::string named;
+            for (const std::string& part : parts) {
+                named += (named.empty() ? "" : ", ") + part;
+            }
+            return fail(MathError::domain_error,
+                        "an algebraic loop between sampled parts, among: " + named);
+        }
+    }
+    return level;
+}
+
 }  // namespace detail
 
 namespace {
@@ -105,7 +199,15 @@ auto declare(Gathered& g, const Component& c, Names& renamed) -> Checked<void> {
                                 [&] { g.flat.variables.push_back(renamed.at(v)); });
                         })
         .and_then([&] { return detail::each(c.parameters, valued(g.flat.parameters)); })
-        .and_then([&] { return detail::each(c.discrete, valued(g.flat.discrete)); });
+        .and_then([&] { return detail::each(c.discrete, valued(g.flat.discrete)); })
+        .and_then([&] {
+            return detail::each(c.delays, [&](const Delay& d) -> Checked<void> {
+                if (!(d.tau > 0.0) || !std::isfinite(d.tau)) {
+                    return fail(MathError::domain_error, c.name + ": a delay is not positive");
+                }
+                return valued(g.flat.discrete)({d.variable, d.history});
+            });
+        });
 }
 
 // Every symbol used is declared, and sampled targets are discrete.
@@ -139,6 +241,9 @@ auto check(const Component& c, const Names& renamed) -> Checked<void> {
             return {};
         });
     };
+    for (const auto& delay : c.delays) {
+        all.push_back(delay.input);
+    }
     return detail::each(c.samplers, sampled).and_then([&] {
         return detail::each(all, [&](const Expr& e) -> Checked<void> {
             std::set<std::string> used;
@@ -163,6 +268,11 @@ auto move_in(FlatModel& flat, const Component& c, const Names& renamed) -> void 
     flat.stored = flat.stored.add(moved(c.stored));
     flat.loss = flat.loss.add(moved(c.loss));
     flat.supply = flat.supply.add(moved(c.supply));
+    for (auto delay : c.delays) {
+        delay.variable = full(delay.variable);
+        delay.input = moved(delay.input);
+        flat.delays.push_back(std::move(delay));
+    }
     for (auto event : c.events) {
         event.when = moved(event.when);
         for (auto& [target, value] : event.assign) {

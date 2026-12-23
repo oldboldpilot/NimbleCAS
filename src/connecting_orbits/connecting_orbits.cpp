@@ -71,6 +71,7 @@ auto solve(Matrix a, Matrix b) -> Result<Matrix> {
     return b;
 }
 
+// The system in the variables x_i / scale_i, which are of size 1, so that the tolerances fit any units.
 struct Field {
     SymbolicSystem system;
     std::size_t which;
@@ -80,12 +81,13 @@ struct Field {
     // an integration evaluates them many thousands of times. Nothing where the tape lacks a
     // function; then the expressions are evaluated.
     std::optional<tape::Tape> program;
+    Vec scale;
 
     [[nodiscard]] auto bindings(std::span<const double> x, const Vec& p) const
         -> std::unordered_map<std::string, double> {
         std::unordered_map<std::string, double> values;
         for (std::size_t i = 0; i < x.size(); ++i) {
-            values[system.state[i]] = x[i];
+            values[system.state[i]] = x[i] * scale[i];
         }
         for (std::size_t i = 0; i < p.size(); ++i) {
             values[system.parameters[i]] = p[i];
@@ -107,18 +109,50 @@ struct Field {
         return out;
     }
     [[nodiscard]] auto rate(std::span<const double> x, const Vec& p) const -> Result<Vec> {
-        return values(system.equations, x, p);
+        return scaled(values(system.equations, x, p));
+    }
+    [[nodiscard]] auto scaled(Result<Vec> rates) const -> Result<Vec> {
+        return std::move(rates).transform([this](Vec r) {
+            std::ranges::transform(r, scale, r.begin(), std::divides{});
+            return r;
+        });
+    }
+    [[nodiscard]] auto into(const Vec& x) const -> Vec {
+        Vec out = x;
+        std::ranges::transform(out, scale, out.begin(), std::divides{});
+        return out;
+    }
+    [[nodiscard]] auto out_of(const Vec& x) const -> Vec {
+        Vec out = x;
+        std::ranges::transform(out, scale, out.begin(), std::multiplies{});
+        return out;
     }
     [[nodiscard]] auto linear(std::span<const double> x, const Vec& p) const -> Result<Matrix> {
-        return values(jacobian, x, p).transform([n = x.size()](const Vec& flat) {
+        return values(jacobian, x, p).transform([&](const Vec& flat) {
             Matrix a;
-            for (auto it = flat.begin(); it != flat.end(); it += static_cast<std::ptrdiff_t>(n)) {
-                a.emplace_back(it, it + static_cast<std::ptrdiff_t>(n));
+            auto entry = flat.begin();
+            for (const double row : scale) {
+                Vec& to = a.emplace_back();
+                for (const double column : scale) {
+                    to.push_back(*entry++ * (column / row));
+                }
             }
             return a;
         });
     }
 };
+
+// Powers of two near the largest values given.
+auto scales(std::size_t n, const std::vector<Vec>& states) -> Vec {
+    Vec out(n, 0.0);
+    for (const Vec& x : states) {
+        std::ranges::transform(out, x, out.begin(), [](double a, double b) { return std::max(a, std::abs(b)); });
+    }
+    for (double& v : out) {
+        v = v > 0.0 ? std::exp2(std::round(std::log2(v))) : 1.0;
+    }
+    return out;
+}
 
 auto compiled(const Field& f) -> std::optional<tape::Tape> {
     std::vector<Expr> outputs = f.system.equations;
@@ -130,8 +164,8 @@ auto compiled(const Field& f) -> std::optional<tape::Tape> {
     return program ? std::optional{std::move(*program)} : std::nullopt;
 }
 
-auto make_field(const SymbolicSystem& system, std::size_t which) -> Result<Field> {
-    Field out{system, which, {}, {}, {}};
+auto make_field(const SymbolicSystem& system, std::size_t which, Vec scale) -> Result<Field> {
+    Field out{system, which, {}, {}, {}, std::move(scale)};
     for (const Expr& e : system.equations) {
         for (const std::string& name : system.state) {
             const auto d = differentiate(e, name);
@@ -264,17 +298,19 @@ auto run(const Field& f, const Vec& p, const Vec& x, double time, bool sensitivi
         }
     }
     const std::size_t row = n + 1;
-    // Rates, then (unless there is no need) the matrix by rows and the derivative by the parameter.
+    // Rates, then (unless there is no need) the matrix by rows and the derivative by the parameter, first in
+    // the units of the caller, then divided by the scales.
     Vec in = x;
     in.append_range(p);
     Vec work;
+    Vec a(n);
     Vec values(f.program ? f.program->output_count() : 0);
     const auto evaluate = [&](std::span<const double> state) -> Result<void> {
         if (f.program) {
-            std::ranges::copy(state, in.begin());
+            std::ranges::transform(state, f.scale, in.begin(), std::multiplies{});
             return f.program->run(in, work, values);
         }
-        return f.rate(state, p).and_then([&](Vec all) -> Result<void> {
+        return f.values(f.system.equations, state, p).and_then([&](Vec all) -> Result<void> {
             if (sensitivities) {
                 for (const auto& list : {std::cref(f.jacobian), std::cref(f.by_parameter)}) {
                     const auto more = f.values(list, state, p);
@@ -295,16 +331,17 @@ auto run(const Field& f, const Vec& p, const Vec& x, double time, bool sensitivi
         }
         return evaluate(state).transform([&] {
             const std::span<const double> all{values};
-            std::ranges::copy(all.first(n), out.begin());
+            std::ranges::transform(all.first(n), f.scale, out.begin(), std::divides{});
             if (!sensitivities) {
                 return;
             }
             const auto matrix = all.subspan(n, n * n);
             const auto forcing = all.subspan(n + n * n, n);
             for (std::size_t i = 0; i < n; ++i) {
-                const auto a = matrix.subspan(i * n, n);
+                std::ranges::transform(matrix.subspan(i * n, n), f.scale, a.begin(),
+                                       [unit = f.scale[i]](double v, double column) { return v * (column / unit); });
                 for (std::size_t j = 0; j <= n; ++j) {
-                    double sum = j == n ? forcing[i] : 0.0;
+                    double sum = j == n ? forcing[i] / f.scale[i] : 0.0;
                     for (std::size_t k = 0; k < n; ++k) {
                         sum += a[k] * y.subspan(n + k * row).subspan(j).front();
                     }
@@ -353,6 +390,17 @@ auto newton(const Field& f, const ConnectionGuess& guess, Vec p) -> Result<Solve
         return make_error<Solved>(direction.error());
     }
     std::size_t steps = 0;
+    // The change of the parameter that moves the points by their own size within a segment, from its
+    // effect on the rates: a flow that contracts would hide it.
+    double influence = 0.0;
+    for (const Vec& x : guess.points) {
+        const auto effect = f.scaled(f.values(f.by_parameter, x, p));
+        if (!effect) {
+            return make_error<Solved>(effect.error());
+        }
+        influence = std::max(influence, step_time * length(*effect));
+    }
+    const double unit = influence > 0.0 && std::isfinite(1.0 / influence) ? 1.0 / influence : 1.0;
     for (int iteration = 0; iteration < 25; ++iteration) {
         p[f.which] = s.parameter;
         const auto start = equilibrium(f, s.start, p);
@@ -377,7 +425,7 @@ auto newton(const Field& f, const ConnectionGuess& guess, Vec p) -> Result<Solve
             return make_error<Solved>(MathError::domain_error);
         }
         // The equilibria move with the parameter.
-        const double h = 1e-6 * (1.0 + std::abs(s.parameter));
+        const double h = 1e-6 * (unit + std::abs(s.parameter));
         Vec moved = p;
         moved[f.which] += h;
         const auto start_moved = equilibrium(f, s.start, moved);
@@ -433,8 +481,8 @@ auto newton(const Field& f, const ConnectionGuess& guess, Vec p) -> Result<Solve
         if (!step) {
             return make_error<Solved>(step.error());
         }
-        double size = 0.0;
-        for (const Vec& v : *step) {
+        double size = std::abs(step->back()[0]) / unit;
+        for (const Vec& v : *step | std::views::take(last_column)) {
             size = std::max(size, std::abs(v[0]));
         }
         // Far from the solution a full step can throw the points anywhere.
@@ -447,7 +495,14 @@ auto newton(const Field& f, const ConnectionGuess& guess, Vec p) -> Result<Solve
         }
         s.parameter -= damping * (*step)[last_column][0];
         if (size <= 1e-9) {
-            return s;
+            // Staying at the equilibrium also satisfies the equations, for any parameter.
+            const auto at_rest = [&](const Vec& x) {
+                Vec d = x;
+                std::ranges::transform(d, s.start, d.begin(), std::minus{});
+                return length(d) < 1e-6;
+            };
+            return std::ranges::all_of(s.points, at_rest) ? make_error<Solved>(MathError::not_converged)
+                                                          : Result<Solved>{std::move(s)};
         }
         if (!(size < 1e6)) {
             break;
@@ -476,8 +531,15 @@ auto find_connecting_orbit(const SymbolicSystem& system, const ConnectionGuess& 
         return make_error<Out>(MathError::not_implemented);
     }
     const Vec p(parameters.begin(), parameters.end());
-    return make_field(system, which).and_then([&](const Field& f) {
-        return newton(f, guess, p).and_then([&](const Solved& full) {
+    auto states = guess.points;
+    states.push_back(guess.start);
+    states.push_back(guess.end);
+    return make_field(system, which, scales(n, states)).and_then([&](const Field& f) {
+        ConnectionGuess first{{}, guess.time, f.into(guess.start), f.into(guess.end)};
+        for (const Vec& x : guess.points) {
+            first.points.push_back(f.into(x));
+        }
+        return newton(f, first, p).and_then([&](const Solved& full) {
             // Again without the two end segments.
             const auto segments = static_cast<double>(guess.points.size() - 1);
             const ConnectionGuess shorter{{full.points.begin() + 1, full.points.end() - 1},
@@ -487,16 +549,20 @@ auto find_connecting_orbit(const SymbolicSystem& system, const ConnectionGuess& 
             Vec q = p;
             q[which] = full.parameter;
             return newton(f, shorter, q).transform([&](const Solved& cut) {
-                const auto distance = [](const Vec& a, const Vec& b) {
+                const auto distance = [&f](const Vec& a, const Vec& b) {
                     Vec d = a;
                     std::ranges::transform(d, b, d.begin(), std::minus{});
-                    return length(d);
+                    return length(f.out_of(d));
                 };
-                return Out{full.points,
+                std::vector<Vec> points;
+                for (const Vec& x : full.points) {
+                    points.push_back(f.out_of(x));
+                }
+                return Out{std::move(points),
                            guess.time,
                            full.parameter,
-                           full.start,
-                           full.end,
+                           f.out_of(full.start),
+                           f.out_of(full.end),
                            distance(full.points.front(), full.start),
                            distance(full.points.back(), full.end),
                            std::abs(full.parameter - cut.parameter)};
@@ -519,16 +585,33 @@ auto homoclinic_guess_from_orbit(const SymbolicSystem& system, std::span<const d
         return make_error<Out>(MathError::not_implemented);
     }
     const Vec p(parameters.begin(), parameters.end());
-    Field f{system, 0, {}, {}, {}};
+    const Vec given(point.begin(), point.end());
+    const Vec rest(equilibrium_point.begin(), equilibrium_point.end());
+    Field f{system, 0, {}, {}, {}, Vec(n, 1.0)};
     f.program = compiled(f);
+    const auto rate = f.rate(given, p);
+    if (!rate) {
+        return make_error<Out>(rate.error());
+    }
+    // A coordinate that is 0 in both points takes the size it reaches in a part of the period.
+    Vec sizes = *rate;
+    for (std::size_t i = 0; i < n; ++i) {
+        const double known = std::max(std::abs(given[i]), std::abs(rest[i]));
+        sizes[i] = known > 0.0 ? known : sizes[i] * (period / 16.0);
+    }
+    f.scale = scales(n, {sizes});
+    if (!finite(f.scale)) {
+        return make_error<Out>(MathError::overflow);
+    }
+    const Vec target = f.into(rest);
     const auto away = [&](const Vec& x) {
         Vec d = x;
-        std::ranges::transform(d, equilibrium_point, d.begin(), std::minus{});
+        std::ranges::transform(d, target, d.begin(), std::minus{});
         return length(d);
     };
     // Where on the orbit is it closest to the equilibrium?
     const double fine = period / 256.0;
-    Vec x(point.begin(), point.end());
+    Vec x = f.into(given);
     Vec closest = x;
     for (int k = 0; k < 256; ++k) {
         const auto next = run(f, p, x, fine, false);
@@ -540,14 +623,16 @@ auto homoclinic_guess_from_orbit(const SymbolicSystem& system, std::span<const d
             closest = x;
         }
     }
-    Out out{{closest}, period, Vec(equilibrium_point.begin(), equilibrium_point.end()),
-            Vec(equilibrium_point.begin(), equilibrium_point.end())};
+    Out out{{closest}, period, rest, rest};
     for (std::size_t k = 0; k < segments; ++k) {
         const auto next = run(f, p, out.points.back(), period / static_cast<double>(segments), false);
         if (!next) {
             return make_error<Out>(next.error());
         }
         out.points.push_back(next->end);
+    }
+    for (Vec& at : out.points) {
+        at = f.out_of(at);
     }
     return out;
 }

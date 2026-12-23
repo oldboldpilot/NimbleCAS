@@ -272,6 +272,31 @@ auto jacobi_constant(const State& state, double mu) -> Result<double> {
     return out;
 }
 
+namespace {
+
+// `end`, unless its integral differs from that of the start: a passage close to a primary lost the orbit.
+// `size` gives the sum of the magnitudes of the terms; large ones at one end would hide the loss.
+auto kept(const State& start, const State& end, auto&& integral, auto&& size) -> Result<State> {
+    const auto before = integral(start);
+    const auto after = integral(end);
+    if (!before || !after) {
+        return make_error<State>(!before ? before.error() : after.error());
+    }
+    const auto [smaller, larger] = std::minmax({size(start), size(end)});
+    if (!(std::abs(*after - *before) <= 1e-9 * smaller + 1e-13 * larger)) {
+        return make_error<State>(MathError::inexact);
+    }
+    return end;
+}
+auto kept_restricted(const State& start, const State& end, double mu) -> Result<State> {
+    return kept(start, end, [mu](const State& s) { return jacobi_constant(s, mu); },
+                [mu](const State& s) {
+                    return twice_omega(s.r, mu) + s.v[0] * s.v[0] + s.v[1] * s.v[1] + s.v[2] * s.v[2];
+                });
+}
+
+}  // namespace
+
 auto cr3bp_propagate(const State& state, double t, double mu, std::size_t max_steps) -> Result<State> {
     if (!valid_mu(mu) || !finite_state(state) || !finite(t)) {
         return make_error<State>(MathError::domain_error);
@@ -279,7 +304,9 @@ auto cr3bp_propagate(const State& state, double t, double mu, std::size_t max_st
     if (t == 0.0) {
         return state;
     }
-    return advance(rhs(mu), state, t, max_steps);
+    return advance(rhs(mu), state, t, max_steps).and_then([&](const State& end) {
+        return kept_restricted(state, end, mu);
+    });
 }
 
 auto cr3bp_transition(const State& state, double t, double mu, std::size_t max_steps) -> Result<Propagation> {
@@ -290,12 +317,14 @@ auto cr3bp_transition(const State& state, double t, double mu, std::size_t max_s
     if (t == 0.0) {
         return Propagation{state, matrix_of(y0)};
     }
-    return solve_ivp(rhs(mu), 0.0, y0, t, options(max_steps)).and_then([](const OdeSolution& run) -> Result<Propagation> {
+    return solve_ivp(rhs(mu), 0.0, y0, t, options(max_steps)).and_then([&](const OdeSolution& run) -> Result<Propagation> {
         const auto y = run.final_state();
         if (!std::ranges::all_of(y, [](double v) { return std::isfinite(v); })) {
             return make_error<Propagation>(MathError::overflow);
         }
-        return Propagation{state_of(y), matrix_of(y)};
+        return kept_restricted(state, state_of(y), mu).transform([&](const State& end) {
+            return Propagation{end, matrix_of(y)};
+        });
     });
 }
 
@@ -406,7 +435,12 @@ auto cr3bp_rate(const State& state, double mu) -> Result<std::array<double, 6>> 
     if (!valid_mu(mu) || !finite_state(state)) {
         return make_error<std::array<double, 6>>(MathError::domain_error);
     }
-    return derivative(state, mu);
+    return derivative(state, mu).and_then([](const std::array<double, 6>& rate) -> Result<std::array<double, 6>> {
+        if (!std::ranges::all_of(rate, [](double v) { return std::isfinite(v); })) {
+            return make_error<std::array<double, 6>>(MathError::overflow);
+        }
+        return rate;
+    });
 }
 
 auto periodic_orbit(const State& state, double period, double mu) -> Result<PeriodicOrbit> {
@@ -878,7 +912,12 @@ auto hill_propagate(const State& state, double t) -> Result<State> {
         out[5] = -y[2] - k * y[2];
         return {};
     };
-    return advance(f, state, t);
+    return advance(f, state, t).and_then([&](const State& end) {
+        return kept(state, end, hill_jacobi_constant, [](const State& s) {
+            return 3.0 * s.r[0] * s.r[0] + s.r[2] * s.r[2] + 2.0 / std::hypot(s.r[0], s.r[1], s.r[2]) +
+                   s.v[0] * s.v[0] + s.v[1] * s.v[1] + s.v[2] * s.v[2];
+        });
+    });
 }
 
 auto edelbaum_delta_v(double v0, double v1, double inclination_change) -> Result<double> {

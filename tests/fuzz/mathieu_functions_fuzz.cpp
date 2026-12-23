@@ -28,7 +28,11 @@ auto cancels(std::initializer_list<Complex> terms, double tolerance, std::string
     }
     return std::abs(sum) <= tolerance * scale ? fuzz::pass() : fuzz::Verdict{std::format("{}: {} for terms of {}", what, std::abs(sum), scale)};
 }
-auto both(const fuzz::Verdict& a, const fuzz::Verdict& b) -> fuzz::Verdict { return a && !a->empty() ? a : b; }
+// The first of two verdicts that is a failure; one that passes counts before one that had nothing to compare.
+auto both(const fuzz::Verdict& a, const fuzz::Verdict& b) -> fuzz::Verdict {
+    const auto skipped = fuzz::skip();
+    return a && a != skipped ? a : b && b != skipped ? b : a ? b : a;
+}
 [[maybe_unused]] auto reciprocal_gamma(Complex z) -> Complex { return value(ball_reciprocal_gamma(WideComplex{z}).rounded()); }
 // z^a with the values from above on the cut.
 [[maybe_unused]] auto power(Complex z, Complex a) -> Complex { return value(ball_pow(WideComplex{z}, WideComplex{a}).rounded()); }
@@ -58,7 +62,8 @@ auto floquet(double nu, double q, double x) -> fuzz::Verdict {
     }
     const auto me = [&](double order, double y) { return value(mathieu_me(order, q, y)); };
     const double loss = 1e-14 * (1.0 + std::abs(nu) + std::sqrt(std::abs(q)));
-    const double size = std::abs(me(nu, x)) + std::abs(me(nu, -x));
+    // Also at x - pi / 2, where me can be much larger than at x.
+    const double size = std::abs(me(nu, x)) + std::abs(me(nu, -x)) + std::abs(me(nu, x - 0.5 * kPi));
     const auto near = [&](Complex a, Complex b, std::string_view what) { return std::isnan(std::abs(a - b)) ? fuzz::skip() : std::abs(a - b) <= loss * size ? fuzz::pass() : fuzz::Verdict{std::string{what}}; };
     const auto shift = near(me(nu, x + kPi), turn(nu) * me(nu, x), "the pseudoperiod");
     const auto mirror = near(me(-nu, x), me(nu, -x), "-nu");

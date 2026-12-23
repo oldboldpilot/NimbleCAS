@@ -132,7 +132,8 @@ struct OrderEstimate {
 // Roots from the companion matrix; not_converged when they do not reproduce the coefficients.
 [[nodiscard]] auto transfer_to_zpk(const TransferFunction& f) -> Result<Zpk>;
 // Poles paired with the nearest zeros, the sharpest pair last. Needs no more zeros than poles.
-// At most 256 poles.
+// At most 256 poles. The coefficients are doubles: with a pole at the distance d from z = 1 the response near
+// that point keeps about 1e-16 / d^2 of relative accuracy.
 [[nodiscard]] auto zpk_to_sections(const Zpk& f) -> Result<std::vector<Section>>;
 [[nodiscard]] auto sections_to_zpk(std::span<const Section> sections) -> Result<Zpk>;
 // The controllable canonical form; a[0] != 0.
@@ -196,7 +197,8 @@ struct Filtered {
 [[nodiscard]] auto steady_state(std::span<const Section> sections)
     -> Result<std::vector<std::array<double, 2>>>;
 // Forward and backward with odd extension at both ends (scipy sosfiltfilt): zero phase, the
-// magnitude squared. x must be longer than the extension, 3 (2 sections + 1) samples.
+// magnitude squared. x must be longer than the extension, 3 (2 sections + 1 - m) samples, m the smaller of the
+// numbers of sections with b2 = 0 and with a2 = 0.
 [[nodiscard]] auto filter_forward_backward(std::span<const Section> sections,
                                            std::span<const double> x) -> Result<std::vector<double>>;
 // y[n] = (sum b[k] x[n-k] - sum_{k>0} a[k] y[n-k]) / a[0], from rest.

@@ -28,10 +28,10 @@
 //   (3) real_schur — NUMERIC (double). Real Schur form A = Q·T·Qᵀ with Q orthogonal and T
 //       quasi-upper-triangular (1×1 blocks for real eigenvalues, 2×2 blocks for
 //       complex-conjugate pairs), by orthogonal (Householder) Hessenberg reduction followed
-//       by the Francis double-shift QR iteration with deflation — the same algorithm family
-//       as nimblecas.numeigen's hqr, but with the orthogonal transformations ACCUMULATED
-//       into Q (numeigen's Gaussian elmhes is eigenvalue-only and cannot yield an orthogonal
-//       Q, so an orthogonal orthes reduction is used here instead). A block that fails to
+//       by the Francis double-shift QR iteration with deflation, the orthogonal
+//       transformations accumulated into Q. The iteration is the one nimblecas.numeigen's
+//       eigenvalues_qr runs (without Q, after a cheaper reduction by elimination).
+//       A block that fails to
 //       deflate within max_iter sweeps returns MathError::not_implemented — the honest
 //       "not solved" signal, never a partial or garbage T. T's eigenvalues (read off its
 //       1×1/2×2 blocks by schur_eigenvalues) agree with nimblecas.numeigen::eigenvalues_qr.

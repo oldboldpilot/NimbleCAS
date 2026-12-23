@@ -156,3 +156,8 @@ auto u = nimblecas::ham_reaction_diffusion(
 // The same PDE at ħ = -1 reproduces the forward Taylor series x + x^2 t + x^3 t^2
 // (== nimblecas.pde reaction_diffusion_quadratic with ν = 0), i.e. x/(1 - x t) to O(t^3).
 ```
+
+## Limits
+
+An `order` above 16, or more than 9 reaction coefficients (a degree above 8), is
+`not_implemented`.

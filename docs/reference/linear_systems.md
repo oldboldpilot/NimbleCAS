@@ -89,6 +89,11 @@ The `RealMatrix` member `ref(i, j)` returns a reference to entry (i, j), for wri
 | Exact | `to_double`, `reduce`, `series`, `parallel`, `feedback`, `to_state_space`, `to_transfer`, `controllability_rank`, `observability_rank`, `minimal_realization`, `root_distribution`, `unit_circle_distribution` |
 | Symbolic | `routh_table`, `jury_table` |
 
+`thin_svd(a)` returns the `SingularValues` of a real matrix, computed by the one-sided Jacobi kernel
+`real_jacobi_svd` of [`eigensolve`](eigensolve.md). The columns of `u` (of `v` when `a` has fewer rows
+than columns) that belong to a singular value of exactly 0 are returned as zero. Unlike
+[`svd`](svd.md), they are not completed to a basis, and the signs are not fixed.
+
 ## Errors
 
 | Error | When |
