@@ -9,7 +9,7 @@ import nimblecas.ratpoly;
 import nimblecas.bigint;
 import nimblecas.bigrational;
 import nimblecas.simplify;
-import nimblecas.pde_analysis;
+import nimblecas.rational_null_space;
 
 namespace nimblecas {
 namespace {

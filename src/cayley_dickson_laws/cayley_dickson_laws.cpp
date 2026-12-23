@@ -11,7 +11,7 @@ import nimblecas.bigrational;
 import nimblecas.cayley_dickson;
 import nimblecas.integers;
 import nimblecas.padic;
-import nimblecas.pde_analysis;
+import nimblecas.rational_null_space;
 
 namespace nimblecas {
 namespace {
