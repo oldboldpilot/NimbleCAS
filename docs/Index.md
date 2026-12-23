@@ -276,6 +276,7 @@ Tooling, front-end & integration:
 
 | Module | Reference | Summary |
 | :--- | :--- | :--- |
+| `nimblecas.fuzz` | [fuzz.md](reference/fuzz.md) | Internal fuzz tester: argument domains, contract checks from a signature, laws, shrinking. |
 | `nimblecas.testing` | [testing.md](reference/testing.md) | Internal, dependency-free test framework (`TestSuite`/`TestContext`) wired to ctest. |
 | `nimblecas.webexport` | [webexport.md](reference/webexport.md) | JSON export bridge — serializes plot data + documents to the contract the `web/` front-end renders (the JSON analogue of `svgplot`). |
 | `nimblecas.execdoc` | [execdoc.md](reference/execdoc.md) | Executable document engine (§7.13): runs ` ```nimblecas ` cells over `reader`+`simplify`+`diff`, incremental cache, HTML/MathJax render — a data bridge, honest exact results with captured cell errors. |
@@ -297,6 +298,7 @@ integration tests — each is run and its rendered LaTeX asserted verbatim by a 
 | Document | What it covers |
 | :--- | :--- |
 | [Sanitizers & memory-safety](testing/sanitizers.md) | ASan/UBSan/LSan/TSan + valgrind status and how to run each (MemorySanitizer is not used). |
+| [Fuzz testing](testing/fuzzing.md) | `nimblecas.fuzz`: writing, generating and running fuzz tests; the coverage gate (Rule 76). |
 | [Internal test framework](reference/testing.md) | The `nimblecas.testing` runner and ctest integration. |
 
 ## Module-dependency diagram

@@ -259,6 +259,11 @@ struct Jacobi {
 
 // Bulirsch's descending Landen scheme, driven by the complementary parameter m1 = 1 - m.
 [[nodiscard]] auto sncndn(double u, double m1) -> Jacobi {
+    // The leading terms of DLMF 22.10.4-22.10.6 are exact to rounding here, and cot(u) below
+    // would overflow for the smallest u.
+    if (u * u * std::max(1.0, std::abs(m1)) < 1e-18) {
+        return Jacobi{u, 1.0, 1.0};
+    }
     double a = 1.0;
     double emc = m1;
     double c = 1.0;

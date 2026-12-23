@@ -958,6 +958,13 @@ target_sources(nimblecas_testing PUBLIC
   FILE_SET CXX_MODULES FILES src/testing/testing.cppm)
 target_link_libraries(nimblecas_testing PUBLIC std_module)
 
+# ---- nimblecas.fuzz : internal fuzz tester (Rule 76) ----
+add_library(nimblecas_fuzz STATIC)
+target_sources(nimblecas_fuzz PUBLIC
+  FILE_SET CXX_MODULES FILES src/testing/fuzz.cppm)
+target_sources(nimblecas_fuzz PRIVATE src/testing/fuzz.cpp)
+target_link_libraries(nimblecas_fuzz PUBLIC nimblecas_testing nimblecas_core std_module)
+
 # ---- nimblecas.numeigen : numeric all-eigenvalue solver (structure-aware QR/Jacobi) (§7.2) ----
 add_library(nimblecas_numeigen ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_numeigen PUBLIC
@@ -2316,6 +2323,29 @@ add_executable(special_classical_tests tests/special_classical_tests.cpp)
 target_link_libraries(special_classical_tests
   PRIVATE nimblecas_special nimblecas_core nimblecas_testing std_module)
 add_test(NAME special_classical_tests COMMAND special_classical_tests)
+
+# ---- Fuzz tests (Rule 76) ----
+add_executable(fuzz_tests tests/fuzz_tests.cpp)
+target_link_libraries(fuzz_tests
+  PRIVATE nimblecas_fuzz nimblecas_testing nimblecas_core std_module)
+add_test(NAME fuzz_tests COMMAND fuzz_tests)
+
+# nimblecas_add_fuzz(<module> [extra libraries...]): the target <module>_fuzz from
+# tests/fuzz/<module>_fuzz.cpp. The timeout turns a hang into a failure.
+function(nimblecas_add_fuzz module)
+  add_executable(${module}_fuzz tests/fuzz/${module}_fuzz.cpp)
+  target_link_libraries(${module}_fuzz
+    PRIVATE nimblecas_${module} nimblecas_fuzz nimblecas_core std_module ${ARGN})
+  add_test(NAME ${module}_fuzz COMMAND ${module}_fuzz)
+  set_tests_properties(${module}_fuzz PROPERTIES LABELS fuzz TIMEOUT 300)
+endfunction()
+nimblecas_add_fuzz(special)
+
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME fuzz_coverage
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/fuzz_tests.py check)
+endif()
 
 add_library(plugin_sample_shared SHARED tests/plugin_sample_shared.cpp)
 target_link_libraries(plugin_sample_shared

@@ -87,6 +87,11 @@ feature or bugfix should ship with a test in `tests/`, following the existing fi
 conventions (`nimblecas.testing::TestSuite`/`TestContext`, hand-verified exact expected
 values — not vague tolerance checks — wherever the math is exact).
 
+Every exported function also has a **fuzz test** in `tests/fuzz/` (Code Policy Rule 76), written
+with the internal `nimblecas.fuzz`. Start with `python scripts/fuzz_tests.py generate <module>`;
+the ctest `fuzz_coverage` fails when a function has none. See
+[docs/testing/fuzzing.md](docs/testing/fuzzing.md).
+
 ## Documentation conventions
 
 - Every module `src/<name>/<name>.cppm` has a matching `docs/reference/<name>.md`:

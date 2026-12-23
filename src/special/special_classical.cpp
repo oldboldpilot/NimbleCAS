@@ -700,4 +700,224 @@ auto jacobi_theta(int index, double z, double q) -> Result<double> {
     return finish(q < 0.0432 ? theta_fourier(index, z, q) : theta_gaussian(index, z, q));
 }
 
+// ---------------------------------------------------------------------------
+// Faddeeva function (DLMF 7.2.3)
+// ---------------------------------------------------------------------------
+
+auto faddeeva_w(std::complex<double> z) -> Result<std::complex<double>> {
+    using Complex = std::complex<double>;
+    constexpr double kInvRootPi = std::numbers::inv_sqrtpi;
+    if (!std::isfinite(z.real()) || !std::isfinite(z.imag())) {
+        return make_error<Complex>(MathError::domain_error);
+    }
+    if (z.imag() < 0.0) {
+        const auto reflected = faddeeva_w(-z);
+        if (!reflected) return reflected;
+        const Complex w = 2.0 * std::exp(-z * z) - *reflected;
+        if (!std::isfinite(w.real()) || !std::isfinite(w.imag())) {
+            return make_error<Complex>(MathError::overflow);
+        }
+        return w;
+    }
+    if (z.imag() == 0.0) {
+        const auto d = dawson(z.real());
+        if (!d) return make_error<Complex>(d.error());
+        return Complex{std::exp(-z.real() * z.real()), 2.0 * kInvRootPi * *d};
+    }
+    if (std::abs(z) >= 7.0 || z.imag() >= 2.0) {
+        // Lentz's method for (i / sqrt(pi)) / (z - (1/2)/(z - 1/(z - (3/2)/(z - ...)))).
+        Complex previous{1e300, 0.0};
+        Complex d = 1.0 / z;
+        Complex h = d;
+        for (int n = 1; n <= 100; ++n) {
+            const double a = -0.5 * static_cast<double>(n);
+            d = 1.0 / (a * d + z);
+            previous = z + a / previous;
+            const Complex step = previous * d;
+            h *= step;
+            if (std::abs(step - 1.0) <= 1e-15) {
+                return Complex{0.0, kInvRootPi} * h;
+            }
+        }
+        return make_error<Complex>(MathError::not_implemented);
+    }
+    // The trapezoidal rule with the residue of its pole added back (Matta and Reichel). Close to
+    // a node the sum and the residue are both huge and cancel, so of the grids with nodes k h and
+    // (k + 1/2) h the one whose nodes are farther from z is used.
+    constexpr double kStep = 0.45;
+    const double cell = z.real() / kStep;
+    const bool shifted = std::abs(cell - std::nearbyint(cell)) < 0.25;
+    const Complex z2 = z * z;
+    Complex sum{0.0, 0.0};
+    for (int k = -20; k <= 20; ++k) {
+        const double t = (static_cast<double>(k) + (shifted ? 0.5 : 0.0)) * kStep;
+        sum += std::exp(-t * t) / (z2 - t * t);
+    }
+    const Complex turn = std::exp(Complex{0.0, -2.0 * kPiR / kStep} * z);
+    const Complex residue = 2.0 * std::exp(-z2) / (shifted ? 1.0 + turn : 1.0 - turn);
+    return Complex{0.0, kStep / kPiR} * z * sum + residue;
+}
+
+// ---------------------------------------------------------------------------
+// Associated Legendre functions and spherical harmonics (DLMF 14.7, 14.30)
+// ---------------------------------------------------------------------------
+
+namespace {
+
+constexpr int kMaxDegree = 10'000'000;  // a larger degree would take seconds: not_implemented
+
+// value * 2^exponent: the start of the recurrence in the degree underflows, or overflows, long
+// before its end does.
+struct Scaled {
+    double value;
+    long long exponent;
+
+    auto normalize() -> void {
+        if (value != 0.0 && (std::abs(value) < 0x1p-300 || std::abs(value) > 0x1p300)) {
+            int shift = 0;
+            value = std::frexp(value, &shift);
+            exponent += shift;
+        }
+    }
+    [[nodiscard]] auto unscaled() const -> double {
+        return std::ldexp(value, static_cast<int>(std::clamp(exponent, -5000LL, 5000LL)));
+    }
+};
+
+// P_l^m without the Condon-Shortley phase at x = cos(theta), s = |sin(theta)|, 0 <= m <= l.
+[[nodiscard]] auto scaled_legendre(int l, int m, double x, double s) -> Scaled {
+    Scaled start{1.0, 0};
+    for (int i = 1; i <= m; ++i) {
+        start.value *= static_cast<double>(2 * i - 1) * s;
+        start.normalize();
+    }
+    double below = 0.0;
+    Scaled current = start;
+    for (int k = m + 1; k <= l; ++k) {
+        const double next = (x * static_cast<double>(2 * k - 1) * current.value -
+                             static_cast<double>(k + m - 1) * below) /
+                            static_cast<double>(k - m);
+        below = current.value;
+        current.value = next;
+        if (const double size = std::max(std::abs(next), std::abs(below));
+            size > 0x1p300 || (size < 0x1p-300 && size > 0.0)) {
+            const int shift = std::ilogb(size);
+            below = std::ldexp(below, -shift);
+            current.value = std::ldexp(current.value, -shift);
+            current.exponent += shift;
+        }
+    }
+    return current;
+}
+
+}  // namespace
+
+auto assoc_legendre_p(int l, int m, double x) -> Result<double> {
+    if (l < 0 || m < 0 || m > l || !std::isfinite(x) || std::abs(x) > 1.0) {
+        return fail(MathError::domain_error);
+    }
+    if (l > kMaxDegree) {
+        return fail(MathError::not_implemented);
+    }
+    return finish(scaled_legendre(l, m, x, std::sqrt((1.0 - x) * (1.0 + x))).unscaled());
+}
+
+auto spherical_harmonic(int l, int m, double theta, double phi)
+    -> Result<std::complex<double>> {
+    using Complex = std::complex<double>;
+    // m > l and m < -l, written so that no value of m overflows.
+    if (l < 0 || m > l || m < -l || !std::isfinite(theta) || !std::isfinite(phi)) {
+        return make_error<Complex>(MathError::domain_error);
+    }
+    if (l > kMaxDegree) {
+        return make_error<Complex>(MathError::not_implemented);
+    }
+    const int order = std::abs(m);
+    Scaled p = scaled_legendre(l, order, std::cos(theta), std::abs(std::sin(theta)));
+    // sqrt((l - m)! / (l + m)!), one factor at a time.
+    for (int i = l - order + 1; i <= l + order; ++i) {
+        p.value /= std::sqrt(static_cast<double>(i));
+        p.normalize();
+    }
+    p.value *= std::sqrt(static_cast<double>(2 * l + 1) / (4.0 * kPiR));
+    // The phase (-1)^m for m >= 0; Y_{l,-m} = (-1)^m conj(Y_{l,m}).
+    const double size = (m >= 0 && order % 2 == 1) ? -p.unscaled() : p.unscaled();
+    // m phi without rounding, as a sum of two doubles.
+    const double turn = static_cast<double>(m) * phi;
+    const double rest = std::fma(static_cast<double>(m), phi, -turn);
+    if (!std::isfinite(turn)) {
+        return make_error<Complex>(MathError::overflow);
+    }
+    return size * std::polar(1.0, turn) * std::polar(1.0, rest);
+}
+
+// ---------------------------------------------------------------------------
+// Jacobi polynomials (DLMF 18.5.8, 18.9.2)
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// binomial(a, k) y^k for k = 0..n.
+[[nodiscard]] auto binomial_terms(Dd a, Dd y, int n) -> std::vector<Dd> {
+    std::vector<Dd> terms{Dd{1.0, 0.0}};
+    terms.reserve(static_cast<std::size_t>(n) + 1);
+    for (int k = 0; k < n; ++k) {
+        terms.push_back(terms.back() * (a - Dd{static_cast<double>(k), 0.0}) * y /
+                        Dd{static_cast<double>(k) + 1.0, 0.0});
+    }
+    return terms;
+}
+
+// The explicit sum, which has no division that a parameter can make zero.
+[[nodiscard]] auto jacobi_sum(int n, double alpha, double beta_p, double x) -> Result<double> {
+    const Dd half{0.5, 0.0};
+    const auto degree = static_cast<double>(n);
+    const auto up = binomial_terms(dd::two_sum(degree, alpha), dd::two_sum(x, 1.0) * half, n);
+    const auto down = binomial_terms(dd::two_sum(degree, beta_p), dd::two_sum(x, -1.0) * half, n);
+    Dd sum{0.0, 0.0};
+    double largest = 0.0;
+    for (const auto& [u, d] : std::views::zip(up | std::views::reverse, down)) {
+        const Dd term = u * d;
+        sum = sum + term;
+        largest = std::max(largest, std::abs(term.hi));
+    }
+    if (!std::isfinite(sum.hi) || !std::isfinite(largest)) {
+        return fail(MathError::overflow);
+    }
+    if (largest * (degree + 1.0) * dd::kDdUnit > 1e-13 * std::abs(sum.hi)) {
+        return fail(MathError::not_implemented);
+    }
+    return sum.hi;
+}
+
+}  // namespace
+
+auto jacobi_poly(int n, double alpha, double beta_p, double x) -> Result<double> {
+    if (n < 0 || !std::isfinite(alpha) || !std::isfinite(beta_p) || !std::isfinite(x)) {
+        return fail(MathError::domain_error);
+    }
+    if (n == 0) return 1.0;
+    const double ab = alpha + beta_p;
+    // The recurrence divides by k + ab + 1 and 2k + ab, which vanish or nearly vanish here.
+    if (ab < -1.0) {
+        return n <= 2000 ? jacobi_sum(n, alpha, beta_p, x) : fail(MathError::not_implemented);
+    }
+    if (n > kMaxDegree) {
+        return fail(MathError::not_implemented);
+    }
+    double p0 = 1.0;
+    double p1 = 0.5 * (alpha - beta_p + (ab + 2.0) * x);
+    for (int k = 1; k < n && std::isfinite(p1); ++k) {
+        const double kd = static_cast<double>(k);
+        const double c1 = 2.0 * (kd + 1.0) * (kd + ab + 1.0) * (2.0 * kd + ab);
+        const double c2 = (2.0 * kd + ab + 1.0) * (alpha - beta_p) * ab;
+        const double c3 = (2.0 * kd + ab) * (2.0 * kd + ab + 1.0) * (2.0 * kd + ab + 2.0);
+        const double c4 = 2.0 * (kd + alpha) * (kd + beta_p) * (2.0 * kd + ab + 2.0);
+        const double p2 = ((c2 + c3 * x) * p1 - c4 * p0) / c1;
+        p0 = p1;
+        p1 = p2;
+    }
+    return finish(p1);
+}
+
 }  // namespace nimblecas

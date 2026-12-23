@@ -221,6 +221,33 @@ auto refusals(TestContext& t) -> void {
     refused(debye(0, 1.0), MathError::domain_error, "debye order 0");
 }
 
+// The shrunk cases of the first fuzz run (Rule 76). References: mpmath, 60 digits.
+auto fuzz_regressions(TestContext& t) -> void {
+    const auto near = [&](Result<double> r, double expected, std::string_view what) {
+        t.expect(r && std::abs(*r - expected) <= 1e-14 * std::abs(expected), what);
+    };
+    const auto w = faddeeva_w({0.0, 2e-13});
+    t.expect(w && std::abs(*w - 1.0) < 1e-12, "w next to a quadrature node");
+    near(fresnel_c(5e233), 0.5, "C at a huge argument");
+    near(fresnel_s(-5e233), -0.5, "S at a huge argument");
+    near(agm(9e307, 9e307), 9e307, "agm near the largest double");
+    near(agm(1e-200, 1e-200), 1e-200, "agm of tiny values");
+    const auto j = jacobi_elliptic(5e-324, 0.5);
+    t.expect(j && j->sn == 5e-324 && j->cn == 1.0 && j->dn == 1.0, "sn of the smallest double");
+    // P_2^{(-1,-1)}(x) = (x^2 - 1)/4, where the recurrence divides zero by zero.
+    near(jacobi_poly(2, -1.0, -1.0, 3.0), 2.0, "Jacobi at negative integer parameters");
+    near(jacobi_poly(2, -2.0, 0.0, 1.0), 0.0, "a zero of a Jacobi polynomial");
+    constexpr int kHuge = std::numeric_limits<int>::max();
+    const auto refused = [&](const auto& r, std::string_view what) {
+        t.expect(!r && r.error() == MathError::not_implemented, what);
+    };
+    refused(assoc_legendre_p(kHuge, 28, 0.1), "Legendre of a huge degree");
+    refused(spherical_harmonic(kHuge, 21, 1.0, 1.0), "spherical harmonic of a huge degree");
+    refused(sph_bessel_j(kHuge, 6.0), "spherical Bessel of a huge order");
+    refused(chebyshev_v(kHuge, 0.5), "Chebyshev V of a huge degree");
+    refused(gen_laguerre_poly(kHuge, 1.0, 0.5), "Laguerre of a huge degree");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -231,5 +258,6 @@ auto main() -> int {
         .test("lambert_branches", lambert_branches)
         .test("jacobi_near_one", jacobi_near_one)
         .test("refusals", refusals)
+        .test("fuzz_regressions", fuzz_regressions)
         .run();
 }
