@@ -495,15 +495,9 @@ auto value_at(const System& s, const std::string& name) -> double {
 }
 
 auto initialise(System out) -> Checked<System> {
-    const auto put = [&](const std::vector<std::pair<std::string, double>>& list) {
-        for (const auto& [k, v] : list) {
-            set(out, k, v);
-        }
-    };
-    put(out.flat.parameters);
-    put(out.flat.discrete);
-    put(out.flat.guesses);
-    put(out.flat.initial);
+    for (const auto& [k, v] : detail::first_values(out.flat)) {
+        set(out, k, v);
+    }
     return detail::solve(out.solver, out.values, out.work)
         .and_then([&] {
             return each(out.flat.initial, [&](const auto& condition) -> Checked<void> {

@@ -38,6 +38,9 @@ enum class Domain : std::uint8_t {
     fluid,          // across pressure, through volume flow
     input,          // a signal read by the component
     output,         // a signal the component sets
+    magnetic,       // across magnetomotive force, through rate of flux
+    pneumatic,      // across absolute pressure, through mass flow
+    chemical,       // across concentration, through molar flow
 };
 
 // across and through are names of variables of the component; through flows into it. A signal pin
@@ -300,6 +303,9 @@ auto rename(const Expr& e, const std::unordered_map<std::string, std::string>& n
 
 // analyze, choosing the dummy derivatives by the largest pivots at the given values if any.
 auto analyze_at(const FlatModel& flat, const std::optional<Values>& current) -> Checked<Structure>;
+// First values of the variables: the parameters, initial conditions and guesses, and what follows
+// from them by equations with one unknown left that enters linearly, as connections do.
+auto first_values(const FlatModel& flat) -> Values;
 // The product of the pivots of elimination with full pivoting: how far from dependent rows are.
 auto volume(std::vector<std::vector<double>> rows) -> double;
 
