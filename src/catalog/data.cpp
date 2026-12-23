@@ -209,6 +209,102 @@ coupled_momenta	auto coupled_momenta(const Rational& j1, const Rational& j2) -> 
 wigner_small_d	auto wigner_small_d(const Rational& j, const Rational& m_row, const Rational& m_column, double beta) -> Result<double>	d^j_{m' m}(beta) = <j m' | exp(-i beta J_y) | j m>. j up to 200; the absolute error is below 1e-11. domain_error for an angle that is not finite.
 wigner_big_d	auto wigner_big_d(const Rational& j, const Rational& m_row, const Rational& m_column, double alpha, double beta, double gamma) -> Result<std::complex<double>>	D^j_{m' m}(alpha, beta, gamma) = exp(-i m' alpha) d^j_{m' m}(beta) exp(-i m gamma).
 lande_factor	auto lande_factor(const Rational& l, const Rational& s, const Rational& j, const Rational& g_l, const Rational& g_s) -> Result<Rational>	The factor of Lande for J = L + S: orbital and spin factors g_l and g_s. domain_error for j = 0, or when l, s, j cannot couple. Exact.)text",
+R"text(astro_time	docs/reference/astro_time.md	Time scales (UTC with leap seconds, TAI, TT, TDB, UT1) and Julian dates, IAU 2006/2000B Earth orientation, sidereal time, geodetic, topocentric, ecliptic and galactic coordinates, low-precision ephemerides of the Sun, Moon and planets.
+JulianDate	struct JulianDate	A Julian date in two parts, whose sum is the date, so that a time of day keeps its digits.
+CalendarTime	struct CalendarTime	
+julian_date	auto julian_date(const CalendarTime& time, CalendarKind kind) -> Result<JulianDate>	Proleptic in both calendars; years -4712 to 100000. The result is the Julian date of 0h (ending in .5) and the fraction of the day since then.
+calendar_from_julian	auto calendar_from_julian(const JulianDate& date, CalendarKind kind) -> Result<CalendarTime>	The second is that of the date to rounding: about 1e-11 s of the fraction of the day.
+add_seconds	auto add_seconds(const JulianDate& date, double seconds) -> Result<JulianDate>	
+seconds_between	auto seconds_between(const JulianDate& earlier, const JulianDate& later) -> Result<double>	later - earlier, in seconds of the same uniform scale.
+delta_at	auto delta_at(int year, int month, int day) -> Result<int>	TAI - UTC in whole seconds on a UTC day of the Gregorian calendar. The table runs from 1972-01-01 to 2027-06-28, the day to which the source vouches that it is complete (IERS Bulletin C 72, July 2026); outside it the result is not_implemented. Before 1972 UTC ran at a different rate, which is not modelled.
+utc_to_tai	auto utc_to_tai(const CalendarTime& utc) -> Result<JulianDate>	The second may reach 61 only in the last minute of a day that ends with a leap second.
+tai_to_utc	auto tai_to_utc(const JulianDate& tai) -> Result<CalendarTime>	
+tai_to_tt	auto tai_to_tt(const JulianDate& tai) -> Result<JulianDate>	
+tt_to_tai	auto tt_to_tai(const JulianDate& tt) -> Result<JulianDate>	
+tt_to_tdb	auto tt_to_tdb(const JulianDate& tt) -> Result<JulianDate>	TDB at the geocentre by the seven terms of USNO Circular 179, equation 2.6: within about 10 microseconds from 1600 to 2200, not_implemented outside.
+tdb_to_tt	auto tdb_to_tt(const JulianDate& tdb) -> Result<JulianDate>	
+utc_to_ut1	auto utc_to_ut1(const CalendarTime& utc, double dut1) -> Result<JulianDate>	UT1 from UTC and the published UT1 - UTC in seconds, |dut1| <= 1.
+earth_rotation_angle	auto earth_rotation_angle(const JulianDate& ut1) -> Result<double>	
+mean_sidereal_time	auto mean_sidereal_time(const JulianDate& ut1, const JulianDate& tt) -> Result<double>	
+apparent_sidereal_time	auto apparent_sidereal_time(const JulianDate& ut1, const JulianDate& tt) -> Result<double>	Mean sidereal time plus dpsi cos(eps) and the two largest complementary terms.
+mean_obliquity	auto mean_obliquity(const JulianDate& tt) -> Result<double>	
+Nutation	struct Nutation	
+nutation	auto nutation(const JulianDate& tt) -> Result<Nutation>	
+bias_precession_matrix	auto bias_precession_matrix(const JulianDate& tt) -> Result<Matrix3>	Rotations are matrices to apply to column vectors. GCRS to the mean equator and equinox of date (frame bias included).
+precession_nutation_matrix	auto precession_nutation_matrix(const JulianDate& tt) -> Result<Matrix3>	GCRS to the true equator and equinox of date.
+polar_motion_matrix	auto polar_motion_matrix(double xp, double yp, const JulianDate& tt) -> Result<Matrix3>	xp, yp are the coordinates of the pole in radians (|.| <= 1e-4).
+terrestrial_matrix	auto terrestrial_matrix(const JulianDate& tt, const JulianDate& ut1, double xp, double yp) -> Result<Matrix3>	GCRS to ITRS: polar motion, apparent sidereal time, precession and nutation.
+rotate_vector	auto rotate_vector(const Matrix3& m, const Vec3& v) -> Result<Vec3>	
+rotate_back	auto rotate_back(const Matrix3& m, const Vec3& v) -> Result<Vec3>	
+Ellipsoid	struct Ellipsoid	
+wgs84	auto wgs84() -> Ellipsoid	
+grs80	auto grs80() -> Ellipsoid	
+Geodetic	struct Geodetic	
+geocentric_from_geodetic	auto geocentric_from_geodetic(const Geodetic& place, const Ellipsoid& shape) -> Result<Vec3>	
+geodetic_from_geocentric	auto geodetic_from_geocentric(const Vec3& position, const Ellipsoid& shape) -> Result<Geodetic>	Points nearer the centre than half the equatorial radius are domain_error.
+Horizontal	struct Horizontal	
+look_angles	auto look_angles(const Geodetic& station, const Vec3& target, const Ellipsoid& shape) -> Result<Horizontal>	The direction of an Earth-fixed target from a station, without refraction or aberration.
+Spherical	struct Spherical	
+spherical_from_vector	auto spherical_from_vector(const Vec3& v) -> Result<Spherical>	
+vector_from_spherical	auto vector_from_spherical(const Spherical& s) -> Result<Vec3>	
+ecliptic_from_equatorial	auto ecliptic_from_equatorial(const Vec3& equatorial, double obliquity) -> Result<Vec3>	Rotation about the x axis by the obliquity (mean_obliquity of the date of the equator used).
+equatorial_from_ecliptic	auto equatorial_from_ecliptic(const Vec3& ecliptic, double obliquity) -> Result<Vec3>	
+galactic_from_icrs	auto galactic_from_icrs(const Vec3& icrs) -> Result<Vec3>	Galactic axes (IAU 1958, on the ICRS as in the Hipparcos catalogue).
+icrs_from_galactic	auto icrs_from_galactic(const Vec3& galactic) -> Result<Vec3>	
+planet_state	auto planet_state(Planet planet, const JulianDate& tdb) -> Result<State>	Heliocentric state from the mean elements of Simon et al. (1994), years 1000 to 3000. The errors stated by ERFA plan94.c range from a few arcseconds (inner planets) to about 80 (Saturn); the reference page has the table.
+sun_position	auto sun_position(const JulianDate& tdb) -> Result<Vec3>	The geocentric Sun, taken as minus the barycentre: the Earth stands up to 4700 km (6.5 arcsec) from it, which is not corrected.
+moon_position	auto moon_position(const JulianDate& tt) -> Result<Vec3>	The geocentric Moon from Meeus's truncation of ELP 2000-82 (ERFA moon98.c), 1950 to 2100: RMS 2.9 arcsec and 6.1 km, at worst 18.3 arcsec and 31.7 km against ELP/MPP02.)text",
+R"text(astrodynamics	docs/reference/astrodynamics.md	Numerical two-body astrodynamics: Kepler's equation for every eccentricity, element sets, universal-variable propagation with its transition matrix, Lambert's problem with multiple revolutions, impulsive transfers, porkchop grids, flybys, relative motion, shadow, visibility, orbit design and Walker constellations.
+State	struct State	
+eccentric_from_mean	auto eccentric_from_mean(double mean, double e) -> Result<double>	The eccentric anomaly of a mean anomaly. For e < 1 the winding of M is kept (E - M is at most e) and |M| above 1e15 is domain_error, because the angle is no longer resolved.
+mean_from_eccentric	auto mean_from_eccentric(double eccentric, double e) -> Result<double>	
+true_from_eccentric	auto true_from_eccentric(double eccentric, double e) -> Result<double>	For e < 1 the winding is kept. For e >= 1, nu lies in (-pi, pi) inside the asymptotes.
+eccentric_from_true	auto eccentric_from_true(double nu, double e) -> Result<double>	domain_error for e >= 1 when nu is on or beyond an asymptote (1 + e cos nu <= 0).
+true_from_mean	auto true_from_mean(double mean, double e) -> Result<double>	
+mean_from_true	auto mean_from_true(double nu, double e) -> Result<double>	
+Stumpff	struct Stumpff	
+stumpff	auto stumpff(double z) -> Result<Stumpff>	c_k(z) = sum over n of (-z)^n / (2n + k)!. overflow for z below about -5e5.
+ClassicalElements	struct ClassicalElements	Classical elements with the semi-latus rectum p in place of a, so that parabolas are included. Singular orbits: when the orbit is equatorial (the angle of the angular momentum from +-z is at most 1e-12) raan = 0 and argp is measured from the x axis in the sense of the motion; when it is circular (e <= 1e-12) argp = 0 and nu is measured from the ascending node, or from the x axis when also equatorial. i lies in [0, pi]; raan, argp and nu in (-pi, pi].
+state_from_classical	auto state_from_classical(const ClassicalElements& elements, double mu) -> Result<State>	
+classical_from_state	auto classical_from_state(const State& state, double mu) -> Result<ClassicalElements>	
+EquinoctialElements	struct EquinoctialElements	Modified equinoctial elements: f = e cos(argp + raan), g = e sin(argp + raan), h = tan(i/2) cos raan, k = tan(i/2) sin raan, l = raan + argp + nu. Regular for circular and equatorial orbits. Singular at i = pi: domain_error within 1e-7 rad of it.
+state_from_equinoctial	auto state_from_equinoctial(const EquinoctialElements& elements, double mu) -> Result<State>	
+equinoctial_from_state	auto equinoctial_from_state(const State& state, double mu) -> Result<EquinoctialElements>	
+DelaunayElements	struct DelaunayElements	Delaunay variables of an elliptic orbit: the angles l = mean anomaly, g = argp, h = raan and the actions L = sqrt(mu a), G = L sqrt(1 - e^2), H = G cos i. The singular conventions are those of the classical elements. Open orbits are domain_error.
+delaunay_from_classical	auto delaunay_from_classical(const ClassicalElements& elements, double mu) -> Result<DelaunayElements>	
+classical_from_delaunay	auto classical_from_delaunay(const DelaunayElements& elements, double mu) -> Result<ClassicalElements>	
+propagate	auto propagate(const State& state, double dt, double mu) -> Result<State>	The two-body state dt later (or earlier), by the universal anomaly reckoned from periapsis, for every conic. An elliptic orbit is reduced by whole periods; the error of the phase grows in proportion to their number, and more than 1e12 of them is domain_error.
+Propagation	struct Propagation	
+propagate_with_transition	auto propagate_with_transition(const State& state, double dt, double mu) -> Result<Propagation>	
+LambertSolution	struct LambertSolution	
+lambert	auto lambert(const Vec3& r1, const Vec3& r2, double tof, double mu, int max_revolutions, bool retrograde) -> Result<std::vector<LambertSolution>>	All the orbits from r1 to r2 in the time tof with at most max_revolutions complete turns (0..1000), by Izzo's formulation with bisection. The motion is prograde (h_z >= 0) unless retrograde; when the transfer plane contains the z axis, prograde is the short way. domain_error when the two positions are within 1e-8 rad of parallel or opposite, where the plane of the transfer is not determined, and for tof <= 0.
+Transfer	struct Transfer	
+hohmann	auto hohmann(double r1, double r2, double mu) -> Result<Transfer>	Between circular coplanar orbits of radii r1 and r2.
+bielliptic	auto bielliptic(double r1, double r2, double rb, double mu) -> Result<Transfer>	Through the apoapsis radius rb, which must be at least max(r1, r2).
+combined_maneuver	auto combined_maneuver(double v1, double v2, double angle) -> Result<double>	The impulse that turns a velocity of magnitude v1 into one of magnitude v2 at `angle` to it.
+plane_change	auto plane_change(double v, double angle) -> Result<double>	
+phasing	auto phasing(double r, double lead, int revolutions, double mu) -> Result<Transfer>	Phasing on a circular orbit of radius r: a target ahead by `lead` radians (negative: behind) is met after `revolutions` (>= 1) turns of an ellipse tangent at r. first and second are the equal impulses that enter and leave it.
+sphere_of_influence	auto sphere_of_influence(double a, double body_mu, double central_mu) -> Result<double>	Laplace's sphere of influence a (body_mu / central_mu)^(2/5).
+hyperbolic_impulse	auto hyperbolic_impulse(double v_infinity, double r, double e, double mu) -> Result<double>	The impulse at periapsis of radius r that joins a circular or elliptic parking orbit of eccentricity e to a hyperbola of excess speed v_infinity: departure or capture.
+turn_angle	auto turn_angle(double v_infinity, double rp, double mu) -> Result<double>	The turn of the excess velocity in a flyby of periapsis radius rp: 2 asin(1 / (1 + rp v^2/mu)).
+flyby	auto flyby(const Vec3& v_in, double rp, double b_angle, const Vec3& pole, double mu) -> Result<Vec3>	The outgoing excess velocity. b_angle turns the plane of the flyby about the incoming asymptote: at 0 the velocity is bent towards the reference direction `pole` x v_in, at pi/2 about it. domain_error when v_in is zero or parallel to pole.
+synodic_period	auto synodic_period(double r1, double r2, double mu) -> Result<double>	The time between like configurations of two circular orbits: 2 pi / |n1 - n2|.
+hohmann_phase_angle	auto hohmann_phase_angle(double r1, double r2) -> Result<double>	The angle by which the target on radius r2 must lead at departure from r1 for a Hohmann transfer.
+PorkchopPoint	struct PorkchopPoint	
+porkchop	auto porkchop(const Ephemeris& from, const Ephemeris& to, std::span<const double> departures, std::span<const double> arrivals, double mu) -> Result<std::vector<PorkchopPoint>>	Single-revolution prograde Lambert transfers over every pair of the two lists, departures in the outer loop. At most 250000 pairs.
+clohessy_wiltshire	auto clohessy_wiltshire(double n, double t) -> Result<Matrix6>	The Clohessy-Wiltshire solution about a circular orbit of mean motion n.
+relative_transition	auto relative_transition(const State& chief, double t, double mu) -> Result<Matrix6>	The linear relative motion about a Keplerian chief of any eccentricity (the solution of the Tschauner-Hempel equations), formed from the two-body transition matrix.
+SubPoint	struct SubPoint	
+sub_point	auto sub_point(const Vec3& r, double rotation) -> Result<SubPoint>	The point of a spherical body under r, when the body has turned by `rotation` radians about z since its prime meridian lay on the x axis.
+shadow_fraction	auto shadow_fraction(const Vec3& satellite, const Vec3& sun, double body_radius, double sun_radius) -> Result<double>	The fraction of the disc of the sun that a spherical body hides from a satellite: 0 in sunlight, 1 in the umbra, between them in the penumbra or an annular shadow. Positions are from the centre of the body. domain_error inside the body or the sun, when the two overlap, and when either disc is smaller than 1e-12 rad, which is below what the directions resolve.
+line_of_sight	auto line_of_sight(const Vec3& a, const Vec3& b, double radius) -> Result<bool>	Whether the segment between two points misses a sphere of the given radius about the origin.
+coverage_angle	auto coverage_angle(double altitude, double elevation, double body_radius) -> Result<double>	The half angle at the centre of a spherical body of the cap that sees a satellite at `altitude` at least `elevation` above the horizon (0 <= elevation < pi/2).
+SecularRates	struct SecularRates	
+j2_secular_rates	auto j2_secular_rates(double a, double e, double i, double mu, double j2, double body_radius) -> Result<SecularRates>	First-order averaged J2 rates of an elliptic orbit.
+sun_synchronous_inclination	auto sun_synchronous_inclination(double a, double e, double node_rate, double mu, double j2, double body_radius) -> Result<double>	The inclination at which the node turns at `node_rate` (the mean rate of the sun for a sun-synchronous orbit). domain_error when no inclination does.
+repeat_ground_track	auto repeat_ground_track(int revolutions, int days, double e, double i, double rotation_rate, double mu, double j2, double body_radius) -> Result<double>	The semi-major axis whose ground track repeats after `revolutions` nodal periods in `days` nodal days: revolutions * (rotation - d raan/dt) = days * (d argp/dt + dM/dt), with first-order J2.
+WalkerSlot	struct WalkerSlot	
+walker	auto walker(int total, int planes, int phasing, bool star) -> Result<std::vector<WalkerSlot>>	Walker's delta pattern i: total/planes/phasing (the star pattern spreads the planes over pi instead of 2 pi). planes divides total, 0 <= phasing < planes, total <= 100000.)text",
 R"text(bandsolve	docs/reference/bandsolve.md	Thomas + banded-LU direct solvers for tridiagonal/banded systems + parallel multi-RHS batch.
 solve_tridiagonal	auto solve_tridiagonal(std::span<const Rational> sub, std::span<const Rational> diag, std::span<const Rational> super, std::span<const Rational> rhs) -> Result<std::vector<Rational>>	Solve a tridiagonal system A*x = rhs by the Thomas algorithm, exactly over Q. For an n x n tridiagonal A: `diag` holds the n diagonal entries b_1..b_n, `sub` holds the n-1 subdiagonal entries a_2..a_n (a_i = A(i, i-1)), `super` holds the n-1 superdiagonal entries c_1..c_{n-1} (c_i = A(i, i+1)), and `rhs` holds the n right-hand-side entries. n is taken from diag.size(); if it is 0, or sub/super do not have exactly n-1 entries, or rhs does not have n entries, the call fails with domain_error. Forward elimination then back-substitution are carried out in exact Rational arithmetic. The algorithm assumes diagonal dominance (no pivoting): if the original leading diagonal entry or any pivot produced by elimination is zero the system is singular or needs pivoting we do not do, and the call fails with domain_error. Any Rational-op overflow is propagated as MathError::overflow.
 solve_banded	auto solve_banded(const Matrix& a, std::size_t lower_bw, std::size_t upper_bw, const Matrix& b) -> Result<Matrix>	Solve a banded system A*x = b with band-restricted LU (Doolittle elimination without pivoting), exactly over Q. `a` must be square (n x n) and `b` an n x 1 column, else domain_error. `lower_bw` and `upper_bw` are the sub- and super-diagonal bandwidths: entries of `a` outside the band (|i - j| beyond the respective bandwidth) are assumed zero and never touched, so the elimination stays inside the band and no fill-in escapes it. Like Thomas this is pivoting-free and assumes nonzero pivots; a zero pivot (original or produced by elimination) yields domain_error. Returns the n x 1 solution column. Rational-op overflow propagates as overflow.
@@ -3052,6 +3148,50 @@ iron_condor	auto iron_condor(double k1, double p1, double k2, double p2, double 
 box_spread	auto box_spread(double lo_strike, double lo_call_prem, double lo_put_prem, double hi_strike, double hi_call_prem, double hi_put_prem, double lots = 1.0) -> OptionStrategy	Box spread: bull call spread + bear put spread on the same strikes (a synthetic fixed payoff = strike width; arbitrage/financing structure).
 risk_reversal	auto risk_reversal(double put_strike, double put_premium, double call_strike, double call_premium, double lots = 1.0) -> OptionStrategy	Risk reversal: long call + short put (synthetic long; often near-zero cost).
 ratio_call_spread	auto ratio_call_spread(double lo_strike, double lo_premium, double hi_strike, double hi_premium, double ratio = 2.0, double lots = 1.0) -> OptionStrategy	Ratio call spread: long 1 lo call, short `ratio` hi calls (per lot).)text",
+R"text(orbit_determination	docs/reference/orbit_determination.md	Gibbs, Herrick-Gibbs, Gauss, Laplace and double-r orbit determination, batch least squares with covariance, and extended and unscented filtering of an orbit.
+gibbs	auto gibbs(const Vec3& r1, const Vec3& r2, const Vec3& r3, double mu, double tolerance) -> Result<Vec3>	Gibbs: exact for any spacing, refused below 1 degree where it loses its digits.
+herrick_gibbs	auto herrick_gibbs(const Vec3& r1, const Vec3& r2, const Vec3& r3, double t1, double t2, double t3, double mu, double tolerance) -> Result<Vec3>	Herrick-Gibbs: a Taylor series in the times, refused above 5 degrees and below 1e-6 radian.
+Sighting	struct Sighting	
+line_of_sight_direction	auto line_of_sight_direction(double right_ascension, double declination) -> Result<Vec3>	right ascension and declination to a direction.
+gauss_angles	auto gauss_angles(const std::array<Sighting, 3>& sightings, double mu) -> Result<std::vector<State>>	Gauss: the roots of the eighth-degree polynomial in the middle radius.
+laplace_angles	auto laplace_angles(const std::array<Sighting, 3>& sightings, double mu) -> Result<std::vector<State>>	Laplace: derivatives of the direction from the three observations, so the arc must be short.
+double_r	auto double_r(const std::array<Sighting, 3>& sightings, double range1, double range3, double mu, bool retrograde) -> Result<State>	Double r: Newton on the distances at the first and last times, joined by Lambert's problem (less than one revolution), from the guesses given.
+Observation	struct Observation	
+predicted_observation	auto predicted_observation(const State& state, const Observation& observation) -> Result<std::array<double, 2>>	What an observation of `state` would read (value, value2); value2 is 0 except for directions.
+Fit	struct Fit	
+batch_least_squares	auto batch_least_squares(std::span<const Observation> observations, const State& initial, double epoch, double mu, int max_iterations) -> Result<Fit>	Gauss-Newton with step halving from `initial` at `epoch`, at most `max_iterations`.
+orbit_estimate	auto orbit_estimate(const State& state, const Matrix6& covariance) -> Result<kalman::KalmanState>	
+orbit_predict	auto orbit_predict(const kalman::KalmanState& estimate, double dt, double mu, const Matrix6& q, Filter filter) -> Result<kalman::KalmanState>	
+orbit_update	auto orbit_update(const kalman::KalmanState& estimate, const Observation& observation, Filter filter) -> Result<kalman::KalmanUpdateResult>	)text",
+R"text(orbit_perturbations	docs/reference/orbit_perturbations.md	Spherical-harmonic gravity, third bodies, drag, radiation pressure and relativity; Cowell, Encke and Gauss propagation, Lagrange's equations, mean elements, orbital lifetime and SGP4 checked against its published verification set.
+GravityField	struct GravityField	Fully normalized coefficients, c[n][m] and s[n][m] for 0 <= m <= n, as geodetic models publish them. Terms of degree 0 are ignored: mu is the central term. Degree at most 360.
+zonal_field	auto zonal_field(double mu, double radius, std::span<const double> j) -> Result<GravityField>	The field of the unnormalized zonal coefficients J2, J3, ... in that order.
+harmonic_acceleration	auto harmonic_acceleration(const GravityField& field, const Vec3& r) -> Result<Vec3>	r is in the frame fixed in the body, z along its axis. Points nearer the centre than half the reference radius are domain_error.
+harmonic_potential	auto harmonic_potential(const GravityField& field, const Vec3& r) -> Result<double>	
+third_body	auto third_body(const Vec3& r, const Vec3& body, double body_mu) -> Result<Vec3>	A body at `body` (from the central one), its direct pull minus its pull on the central body, without cancellation when it is far (Battin).
+Atmosphere	struct Atmosphere	density = reference_density exp(-(altitude - reference_altitude) / scale_height)
+air_density	auto air_density(const Atmosphere& air, double altitude) -> Result<double>	
+drag	auto drag(const State& state, double ballistic, const Atmosphere& air) -> Result<Vec3>	ballistic = Cd A / m.
+Radiation	struct Radiation	Radiation pressure away from the sun, scaled by the inverse square of the distance from it and by the lit fraction of its disc (shadow_fraction). coefficient = Cr A / m, pressure is that at `unit_distance` (1 au).
+solar_pressure	auto solar_pressure(const Vec3& r, const Vec3& sun, double coefficient, const Radiation& radiation) -> Result<Vec3>	
+relativity	auto relativity(const State& state, double mu, double light_speed) -> Result<Vec3>	The Schwarzschild term of general relativity (IERS Conventions 10.12 with beta = gamma = 1).
+local_components	auto local_components(const State& state, const Vec3& acceleration) -> Result<Vec3>	Radial, transverse (in the plane, towards the motion) and normal components.
+Integration	struct Integration	
+cowell	auto cowell(const State& state, double t0, double t1, double mu, const Acceleration& disturbing, const Integration& how) -> Result<State>	Three formulations of the same motion, integrated by dop853 from time t0 to t1. Cowell: the whole acceleration.
+encke	auto encke(const State& state, double t0, double t1, double mu, const Acceleration& disturbing, const Integration& how) -> Result<State>	Encke: the difference from a two-body orbit, renewed when it passes 1 per cent of the radius.
+gauss_variation	auto gauss_variation(const State& state, double t0, double t1, double mu, const Acceleration& disturbing, const Integration& how) -> Result<State>	Gauss: the variation of the modified equinoctial elements. Singular at i = pi.
+gauss_rates	auto gauss_rates(const EquinoctialElements& elements, const Vec3& local, double mu) -> Result<EquinoctialElements>	The rates of the modified equinoctial elements under an acceleration (radial, transverse, normal), two-body motion included in the rate of l.
+KeplerElements	struct KeplerElements	
+lagrange_rates	auto lagrange_rates(const KeplerElements& elements, const KeplerElements& gradient, double mu) -> Result<KeplerElements>	Lagrange's planetary equations. `gradient` holds the partial derivative of the disturbing function (V with acceleration +grad V) by each element, in the same members. 0 < e < 1 and sin i != 0.
+averaged_elements	auto averaged_elements(const State& state, double mu, const Acceleration& disturbing, int samples, const Integration& how) -> Result<EquinoctialElements>	Mean elements by numerical averaging: p, f, g, h, k averaged over one osculating period centred on the state, at `samples` (8..4096) equal times; l is the mean of l - n t, at the epoch. This is a definition of its own, not Brouwer's nor SGP4's.
+DecayRates	struct DecayRates	
+decay_rates	auto decay_rates(double a, double e, double mu, double ballistic, const Atmosphere& air) -> Result<DecayRates>	Drag averaged over an orbit, the air at rest, by quadrature in the eccentric anomaly. a e may be at most 1000 scale heights.
+orbital_lifetime	auto orbital_lifetime(double a, double e, double mu, double ballistic, const Atmosphere& air, double reentry_altitude, double max_time) -> Result<double>	The time until the periapsis altitude falls to `reentry_altitude`, from the averaged rates. The accuracy is that of the density model. not_converged when it has not happened by max_time.
+Tle	struct Tle	
+parse_tle	auto parse_tle(std::string_view line1, std::string_view line2) -> Result<Tle>	The two lines, each of at least 68 columns; a checksum in column 69 must be right.
+Sgp4	struct Sgp4	
+sgp4_initialize	auto sgp4_initialize(const Tle& elements, Sgp4Gravity gravity, Sgp4Mode mode) -> Result<Sgp4>	
+sgp4	auto sgp4(const Sgp4& satellite, double minutes) -> Result<State>	The state `minutes` after the epoch, in km and km/s, in the true equator, mean equinox frame of SGP4 (TEME). |minutes| <= 5.3e7.)text",
 R"text(orthopoly	docs/reference/orthopoly.md	Classical orthogonal polynomials over `Q[x]` (Chebyshev T/U, Legendre, Laguerre, physicists'/probabilists' Hermite) via their three-term recurrences.
 chebyshev_t	auto chebyshev_t(std::int64_t n) -> Result<RationalPoly>	Chebyshev polynomials of the first kind: T_0 = 1, T_1 = x, T_{k+1} = 2x*T_k - T_{k-1}.
 chebyshev_u	auto chebyshev_u(std::int64_t n) -> Result<RationalPoly>	Chebyshev polynomials of the second kind: U_0 = 1, U_1 = 2x, U_{k+1} = 2x*U_k - U_{k-1}.

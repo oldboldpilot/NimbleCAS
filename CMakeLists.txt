@@ -1154,6 +1154,45 @@ target_link_libraries(nimblecas_fractional
   PUBLIC nimblecas_ratpoly nimblecas_core std_module
   PRIVATE nimblecas_doubledouble)
 
+# ---- nimblecas.astrodynamics : numerical two-body astrodynamics and mission geometry ----
+add_library(nimblecas_astrodynamics ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_astrodynamics PUBLIC
+  FILE_SET CXX_MODULES FILES src/astrodynamics/astrodynamics.cppm)
+target_sources(nimblecas_astrodynamics PRIVATE
+  src/astrodynamics/kepler.cpp
+  src/astrodynamics/mission.cpp)
+target_link_libraries(nimblecas_astrodynamics PUBLIC nimblecas_core std_module)
+
+# ---- nimblecas.astro_time : time scales, frames and low-precision ephemerides ----
+add_library(nimblecas_astro_time ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_astro_time PUBLIC
+  FILE_SET CXX_MODULES FILES src/astro_time/astro_time.cppm)
+target_sources(nimblecas_astro_time PRIVATE
+  src/astro_time/data.cpp
+  src/astro_time/time.cpp
+  src/astro_time/ephemeris.cpp)
+target_link_libraries(nimblecas_astro_time PUBLIC nimblecas_astrodynamics nimblecas_core std_module)
+
+# ---- nimblecas.orbit_perturbations : perturbing forces, element rates, lifetime and SGP4 ----
+add_library(nimblecas_orbit_perturbations ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_orbit_perturbations PUBLIC
+  FILE_SET CXX_MODULES FILES src/orbit_perturbations/orbit_perturbations.cppm)
+target_sources(nimblecas_orbit_perturbations PRIVATE
+  src/orbit_perturbations/forces.cpp
+  src/orbit_perturbations/propagation.cpp
+  src/orbit_perturbations/sgp4.cpp)
+target_link_libraries(nimblecas_orbit_perturbations
+  PUBLIC nimblecas_astrodynamics nimblecas_odesolve nimblecas_core std_module)
+
+# ---- nimblecas.orbit_determination : initial orbits, least squares and filtering ----
+add_library(nimblecas_orbit_determination ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_orbit_determination PUBLIC
+  FILE_SET CXX_MODULES FILES src/orbit_determination/orbit_determination.cppm)
+target_sources(nimblecas_orbit_determination PRIVATE
+  src/orbit_determination/orbit_determination.cpp)
+target_link_libraries(nimblecas_orbit_determination
+  PUBLIC nimblecas_astrodynamics nimblecas_kalman nimblecas_core std_module)
+
 # ---- nimblecas.celestial : symbolic celestial mechanics / astrodynamics (composes the engine) ----
 add_library(nimblecas_celestial ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_celestial PUBLIC
@@ -3011,6 +3050,10 @@ nimblecas_add_fuzz(eigensolve)
 nimblecas_add_fuzz(collocation nimblecas_eigensolve nimblecas_quadrature)
 nimblecas_add_fuzz(quadrature)
 nimblecas_add_fuzz(odesolve)
+nimblecas_add_fuzz(astrodynamics)
+nimblecas_add_fuzz(astro_time)
+nimblecas_add_fuzz(orbit_perturbations)
+nimblecas_add_fuzz(orbit_determination)
 nimblecas_add_fuzz(stationary)
 nimblecas_add_fuzz(library nimblecas_fuzz_exact)
 nimblecas_add_fuzz(execdoc nimblecas_bigint nimblecas_library nimblecas_standard_library nimblecas_symbolic)
@@ -3306,6 +3349,25 @@ target_compile_definitions(plugin_tests PRIVATE
   NIMBLECAS_MVPOLY_PLUGIN_PATH="$<TARGET_FILE:nimblecas_mvpoly_plugin>"
   NIMBLECAS_SCHED_PLUGIN_PATH="$<TARGET_FILE:nimblecas_sched_plugin>")
 add_test(NAME plugin_tests COMMAND plugin_tests)
+
+add_executable(astrodynamics_tests tests/astrodynamics_tests.cpp)
+target_link_libraries(astrodynamics_tests
+  PRIVATE nimblecas_astrodynamics nimblecas_odesolve nimblecas_core nimblecas_testing std_module)
+add_test(NAME astrodynamics_tests COMMAND astrodynamics_tests)
+add_executable(astro_time_tests tests/astro_time_tests.cpp)
+target_link_libraries(astro_time_tests
+  PRIVATE nimblecas_astro_time nimblecas_core nimblecas_testing std_module)
+add_test(NAME astro_time_tests COMMAND astro_time_tests)
+
+add_executable(orbit_perturbations_tests tests/orbit_perturbations_tests.cpp)
+target_link_libraries(orbit_perturbations_tests
+  PRIVATE nimblecas_orbit_perturbations nimblecas_core nimblecas_testing std_module)
+add_test(NAME orbit_perturbations_tests COMMAND orbit_perturbations_tests)
+
+add_executable(orbit_determination_tests tests/orbit_determination_tests.cpp)
+target_link_libraries(orbit_determination_tests
+  PRIVATE nimblecas_orbit_determination nimblecas_core nimblecas_testing std_module)
+add_test(NAME orbit_determination_tests COMMAND orbit_determination_tests)
 
 add_executable(celestial_tests tests/celestial_tests.cpp)
 target_link_libraries(celestial_tests

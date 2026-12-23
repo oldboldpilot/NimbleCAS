@@ -4,6 +4,8 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_analysis.cpp
   src/standard_library/bind_analytics.cpp
   src/standard_library/bind_angular_momentum.cpp
+  src/standard_library/bind_astro_time.cpp
+  src/standard_library/bind_astrodynamics.cpp
   src/standard_library/bind_bandsolve.cpp
   src/standard_library/bind_bayes.cpp
   src/standard_library/bind_bigcombinatorics.cpp
@@ -85,6 +87,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_numeric.cpp
   src/standard_library/bind_odesolve.cpp
   src/standard_library/bind_operator_method.cpp
+  src/standard_library/bind_orbit_perturbations.cpp
   src/standard_library/bind_orthopoly.cpp
   src/standard_library/bind_padic.cpp
   src/standard_library/bind_pde.cpp
@@ -155,6 +158,8 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_analysis
   nimblecas_analytics
   nimblecas_angular_momentum
+  nimblecas_astro_time
+  nimblecas_astrodynamics
   nimblecas_bandsolve
   nimblecas_bayes
   nimblecas_bigalgnum
@@ -238,6 +243,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_numeric
   nimblecas_odesolve
   nimblecas_operator_method
+  nimblecas_orbit_perturbations
   nimblecas_orthopoly
   nimblecas_padic
   nimblecas_pde
