@@ -305,7 +305,7 @@ public:
     }
 
 private:
-    void normalise() {
+    auto normalise() -> void {
         if (terms_.empty()) return;
         std::ranges::sort(terms_, [](const MvTerm& a, const MvTerm& b) {
             return Monomial::grevlex_greater(a.mon, b.mon);

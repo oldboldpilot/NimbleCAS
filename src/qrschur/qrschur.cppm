@@ -180,7 +180,7 @@ namespace {
 // Householder reduction of H to upper Hessenberg (orthes), accumulating the orthogonal
 // similarity into V (ortran). On entry V is ignored; on exit V is orthogonal and
 // A0 = V·H·Vᵀ where A0 was H's entry value. A no-op transform for N < 3.
-void hessenberg_orthes(std::vector<double>& H, std::vector<double>& V, std::ptrdiff_t N) {
+auto hessenberg_orthes(std::vector<double>& H, std::vector<double>& V, std::ptrdiff_t N) -> void {
     const std::ptrdiff_t low = 0;
     const std::ptrdiff_t high = N - 1;
     std::vector<double> ort(static_cast<std::size_t>(N), 0.0);

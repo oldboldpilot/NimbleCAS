@@ -126,7 +126,7 @@ enum class MatrixKind : std::uint8_t { diagonal, triangular, symmetric, skew_sym
 // Reduce the 1-indexed N x N matrix stored in H (row stride S = N+1, entries H[i*S+j] for
 // i,j in 1..N) to upper Hessenberg form in place by Gaussian elimination with partial
 // pivoting (EISPACK elmhes). A no-op for N < 3.
-void elmhes(std::vector<double>& H, std::ptrdiff_t N, std::ptrdiff_t S) {
+auto elmhes(std::vector<double>& H, std::ptrdiff_t N, std::ptrdiff_t S) -> void {
     const auto A = [&](std::ptrdiff_t i, std::ptrdiff_t j) -> double& { return H[i * S + j]; };
     for (std::ptrdiff_t m = 2; m < N; ++m) {
         double x = 0.0;

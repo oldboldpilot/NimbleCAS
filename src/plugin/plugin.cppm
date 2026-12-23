@@ -83,7 +83,7 @@ private:
     explicit DynamicPlugin(std::filesystem::path path, NativeLibrary handle) noexcept
         : path_(std::move(path)), handle_(std::move(handle)) {}
 
-    void release() noexcept;
+    auto release() noexcept -> void;
 
     std::filesystem::path path_;
     NativeLibrary handle_;
@@ -282,7 +282,7 @@ auto global_plugin_registry() -> PluginRegistry& {
     return instance;
 }
 
-void DynamicPlugin::release() noexcept {
+auto DynamicPlugin::release() noexcept -> void {
     if (owner_ && !owner_alive_.expired()) {
         for (const auto& key : registered_keys_) {
             owner_->get().unregister(key);
