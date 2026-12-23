@@ -57,6 +57,12 @@ import nimblecas.matrix;    // Matrix (exact dense linear algebra over Q)
 // ===========================================================================
 export namespace nimblecas {
 
+// Limits on stored vectors and on work. A power basis longer than kMaxKrylovDim is
+// not_implemented; max_iter and restart are cut to the other two; a Hessenberg matrix is
+// not_implemented beyond kMaxKrylovDim.
+inline constexpr std::size_t kMaxKrylovDim = 1000;
+inline constexpr std::size_t kMaxKrylovIterations = 100'000;
+
 // --- EXACT: Conjugate Gradient result carrying the step count -----------------
 // solution is the exact n x 1 Rational solution vector; steps is the number of CG
 // iterations actually performed (guaranteed <= n for an SPD system).
@@ -276,6 +282,59 @@ using RVec = std::vector<Rational>;
 
 // --- double helpers for the numerical solvers ---------------------------------
 
+// The share of |A v| that rounding alone leaves after orthogonalising in n dimensions.
+[[nodiscard]] auto negligible(std::size_t n) -> double {
+    return 64.0 * std::numeric_limits<double>::epsilon() * static_cast<double>(n);
+}
+
+[[nodiscard]] auto no_operator() -> MatVec {
+    return [](std::span<const double>, std::span<double> y) {
+        std::ranges::fill(y, std::numeric_limits<double>::quiet_NaN());
+    };
+}
+
+// The solvers work on b divided by a power of 2, so that squared norms neither overflow nor
+// vanish; the operator is linear, so x and the residual scale back.
+template <class Solve>
+[[nodiscard]] auto scaled_solve(const MatVec& A, std::span<const double> b, double tol,
+                                Solve solve) -> Result<IterativeResult> {
+    double largest = 0.0;
+    for (const double v : b) {
+        if (!std::isfinite(v)) {
+            return make_error<IterativeResult>(MathError::domain_error);
+        }
+        largest = std::max(largest, std::fabs(v));
+    }
+    if (b.empty() || !A || !(tol >= 0.0) || !std::isfinite(tol)) {
+        return make_error<IterativeResult>(MathError::domain_error);
+    }
+    int exponent = 0;
+    static_cast<void>(std::frexp(largest, &exponent));
+    std::vector<double> scaled(b.begin(), b.end());
+    for (double& v : scaled) {
+        v = std::ldexp(v, -exponent);
+    }
+    Result<IterativeResult> out = solve(std::span<const double>{scaled});
+    if (!out) {
+        return out;
+    }
+    bool not_a_number = std::isnan(out->residual);
+    out->residual = std::ldexp(out->residual, exponent);
+    bool too_large = std::isinf(out->residual);
+    for (double& v : out->x) {
+        not_a_number = not_a_number || std::isnan(v);
+        v = std::ldexp(v, exponent);
+        too_large = too_large || std::isinf(v);
+    }
+    if (not_a_number) {
+        return make_error<IterativeResult>(MathError::domain_error);
+    }
+    if (too_large) {
+        return make_error<IterativeResult>(MathError::overflow);
+    }
+    return out;
+}
+
 [[nodiscard]] auto ddot(std::span<const double> a, std::span<const double> b) noexcept -> double {
     double s = 0.0;
     for (std::size_t i = 0; i < a.size(); ++i) {
@@ -360,6 +419,325 @@ using RVec = std::vector<Rational>;
         } while (m != l);
     }
     return {};
+}
+
+[[nodiscard]] auto gmres_scaled(const MatVec& A, std::span<const double> b, double tol,
+                                std::size_t max_iter, std::size_t restart) -> Result<IterativeResult> {
+    const std::size_t n = b.size();
+    max_iter = std::min(max_iter, kMaxKrylovIterations);
+    // A Krylov space has at most n dimensions, and each one stores a vector.
+    restart = std::clamp<std::size_t>(restart == 0 ? n : restart, 1,
+                                      std::min(n, kMaxKrylovDim));
+    const double bnorm = dnorm(b);
+    const double stop = tol * (bnorm > 0.0 ? bnorm : 1.0);
+
+    std::vector<double> x(n, 0.0);
+    std::vector<double> cs(restart, 0.0);
+    std::vector<double> sn(restart, 0.0);
+    std::vector<double> g(restart + 1, 0.0);
+    std::vector<std::vector<double>> V;
+    std::size_t iter = 0;
+    bool converged = false;
+
+    while (iter < max_iter && !converged) {
+        std::vector<double> r(n, 0.0);
+        A(x, r);
+        for (std::size_t i = 0; i < n; ++i) {
+            r[i] = b[i] - r[i];
+        }
+        const double beta = dnorm(r);
+        if (beta <= stop) {
+            converged = true;
+            break;
+        }
+        V.clear();
+        V.emplace_back(n, 0.0);
+        for (std::size_t i = 0; i < n; ++i) {
+            V[0][i] = r[i] / beta;
+        }
+        std::ranges::fill(g, 0.0);
+        g[0] = beta;
+
+        std::vector<std::vector<double>> Hc;  // Hc[j] is column j, length j+2
+        for (std::size_t j = 0; j < restart && iter < max_iter; ++j) {
+            std::vector<double> w(n, 0.0);
+            A(V[j], w);
+            std::vector<double> hcol(j + 2, 0.0);
+            for (std::size_t i = 0; i <= j; ++i) {
+                const double hij = ddot(w, V[i]);
+                hcol[i] = hij;
+                for (std::size_t t = 0; t < n; ++t) {
+                    w[t] -= hij * V[i][t];
+                }
+            }
+            const double hnext = dnorm(w);
+            hcol[j + 1] = hnext;
+            if (hnext > 0.0) {
+                std::vector<double> vnext(n, 0.0);
+                for (std::size_t t = 0; t < n; ++t) {
+                    vnext[t] = w[t] / hnext;
+                }
+                V.push_back(std::move(vnext));
+            } else {
+                V.emplace_back(n, 0.0);  // lucky breakdown; this vector is unused
+            }
+            // Apply the previously accumulated Givens rotations to the new column.
+            for (std::size_t i = 0; i < j; ++i) {
+                const double tmp = cs[i] * hcol[i] + sn[i] * hcol[i + 1];
+                hcol[i + 1] = -sn[i] * hcol[i] + cs[i] * hcol[i + 1];
+                hcol[i] = tmp;
+            }
+            // Compute and apply the rotation that annihilates the subdiagonal entry.
+            const double denom = std::hypot(hcol[j], hcol[j + 1]);
+            if (denom == 0.0) {
+                cs[j] = 1.0;
+                sn[j] = 0.0;
+            } else {
+                cs[j] = hcol[j] / denom;
+                sn[j] = hcol[j + 1] / denom;
+            }
+            const double gtmp = cs[j] * g[j];
+            g[j + 1] = -sn[j] * g[j];
+            g[j] = gtmp;
+            hcol[j] = cs[j] * hcol[j] + sn[j] * hcol[j + 1];
+            hcol[j + 1] = 0.0;
+            Hc.push_back(std::move(hcol));
+            ++iter;
+            if (std::fabs(g[j + 1]) <= stop) {
+                converged = true;
+                break;
+            }
+        }
+
+        // Back-substitute the upper-triangular least-squares system H y = g.
+        const std::size_t kk = Hc.size();
+        std::vector<double> y(kk, 0.0);
+        for (std::size_t ii = kk; ii-- > 0;) {
+            double sum = g[ii];
+            for (std::size_t c = ii + 1; c < kk; ++c) {
+                sum -= Hc[c][ii] * y[c];
+            }
+            const double diag = Hc[ii][ii];
+            y[ii] = (diag != 0.0) ? sum / diag : 0.0;
+        }
+        for (std::size_t c = 0; c < kk; ++c) {
+            for (std::size_t t = 0; t < n; ++t) {
+                x[t] += y[c] * V[c][t];
+            }
+        }
+        if (kk == 0) {
+            break;  // safety: made no progress this cycle
+        }
+    }
+
+    const double tr = residual_norm(A, b, x);
+    return IterativeResult{std::move(x), iter, tr, tr <= stop};
+}
+
+[[nodiscard]] auto minres_scaled(const MatVec& A, std::span<const double> b, double tol,
+                                std::size_t max_iter) -> Result<IterativeResult> {
+    const std::size_t n = b.size();
+    max_iter = std::min(max_iter, kMaxKrylovIterations);
+    std::vector<double> x(n, 0.0);
+    std::vector<double> r1(b.begin(), b.end());  // r1 = b - A x_0 = b
+    std::vector<double> y = r1;                   // unpreconditioned: y = r1
+    const double beta1 = std::sqrt(ddot(r1, y));
+    const double bnorm = beta1;
+    const double stop = tol * (bnorm > 0.0 ? bnorm : 1.0);
+    if (beta1 == 0.0) {
+        return IterativeResult{std::move(x), 0, 0.0, true};
+    }
+
+    double oldb = 0.0;
+    double beta = beta1;
+    double dbar = 0.0;
+    double epsln = 0.0;
+    double phibar = beta1;
+    double cs = -1.0;
+    double sn = 0.0;
+    std::vector<double> w(n, 0.0);
+    std::vector<double> w1(n, 0.0);
+    std::vector<double> w2(n, 0.0);
+    std::vector<double> r2 = r1;
+    std::vector<double> v(n, 0.0);
+
+    std::size_t iter = 0;
+    while (iter < max_iter) {
+        ++iter;
+        const double s = 1.0 / beta;
+        for (std::size_t i = 0; i < n; ++i) {
+            v[i] = s * y[i];
+        }
+        A(v, y);  // y = A v
+        if (iter >= 2) {
+            const double coef = beta / oldb;
+            for (std::size_t i = 0; i < n; ++i) {
+                y[i] -= coef * r1[i];
+            }
+        }
+        const double alfa = ddot(v, y);
+        const double coef2 = alfa / beta;
+        for (std::size_t i = 0; i < n; ++i) {
+            y[i] -= coef2 * r2[i];
+        }
+        r1 = r2;
+        r2 = y;
+        oldb = beta;
+        beta = std::sqrt(ddot(r2, r2));
+
+        const double oldeps = epsln;
+        const double delta = cs * dbar + sn * alfa;
+        const double gbar = sn * dbar - cs * alfa;
+        epsln = sn * beta;
+        dbar = -cs * beta;
+
+        double gamma = std::sqrt(gbar * gbar + beta * beta);
+        gamma = std::max(gamma, 1e-300);
+        cs = gbar / gamma;
+        sn = beta / gamma;
+        const double phi = cs * phibar;
+        phibar = sn * phibar;
+
+        const double invg = 1.0 / gamma;
+        w1 = w2;
+        w2 = w;
+        for (std::size_t i = 0; i < n; ++i) {
+            w[i] = (v[i] - oldeps * w1[i] - delta * w2[i]) * invg;
+        }
+        for (std::size_t i = 0; i < n; ++i) {
+            x[i] += phi * w[i];
+        }
+        if (phibar <= stop) {
+            break;
+        }
+        if (beta == 0.0) {
+            break;  // exact invariant subspace
+        }
+    }
+
+    const double tr = residual_norm(A, b, x);
+    return IterativeResult{std::move(x), iter, tr, tr <= stop};
+}
+
+[[nodiscard]] auto cg_scaled(const MatVec& A, std::span<const double> b, double tol,
+                                std::size_t max_iter) -> Result<IterativeResult> {
+    const std::size_t n = b.size();
+    max_iter = std::min(max_iter, kMaxKrylovIterations);
+    const double bnorm = dnorm(b);
+    const double stop = tol * (bnorm > 0.0 ? bnorm : 1.0);
+
+    std::vector<double> x(n, 0.0);              // x_0 = 0
+    std::vector<double> r(b.begin(), b.end());  // r_0 = b - A x_0 = b
+    std::vector<double> p = r;                  // p_0 = r_0
+    double rtr = ddot(r, r);
+
+    std::size_t iter = 0;
+    if (std::sqrt(rtr) > stop) {
+        std::vector<double> ap(n, 0.0);
+        while (iter < max_iter) {
+            ++iter;
+            A(p, ap);
+            const double pap = ddot(p, ap);
+            if (std::fabs(pap) <= 1e-300) {
+                break;  // breakdown: p^T A p collapsed (A is not SPD along this direction)
+            }
+            const double alpha = rtr / pap;
+            for (std::size_t i = 0; i < n; ++i) {
+                x[i] += alpha * p[i];
+            }
+            for (std::size_t i = 0; i < n; ++i) {
+                r[i] -= alpha * ap[i];
+            }
+            const double rtr_new = ddot(r, r);
+            if (std::sqrt(rtr_new) <= stop) {
+                rtr = rtr_new;
+                break;
+            }
+            const double beta = rtr_new / rtr;
+            for (std::size_t i = 0; i < n; ++i) {
+                p[i] = r[i] + beta * p[i];
+            }
+            rtr = rtr_new;
+        }
+    }
+
+    const double tr = residual_norm(A, b, x);
+    return IterativeResult{std::move(x), iter, tr, tr <= stop};
+}
+
+[[nodiscard]] auto bicgstab_scaled(const MatVec& A, std::span<const double> b, double tol,
+                                std::size_t max_iter) -> Result<IterativeResult> {
+    const std::size_t n = b.size();
+    max_iter = std::min(max_iter, kMaxKrylovIterations);
+    std::vector<double> x(n, 0.0);
+    std::vector<double> r(b.begin(), b.end());  // r = b - A x_0 = b
+    const std::vector<double> rhat = r;         // fixed shadow residual r0_hat
+    const double bnorm = dnorm(b);
+    const double stop = tol * (bnorm > 0.0 ? bnorm : 1.0);
+    constexpr double tiny = 1e-300;
+
+    if (dnorm(r) <= stop) {
+        const double tr0 = residual_norm(A, b, x);
+        return IterativeResult{std::move(x), 0, tr0, true};
+    }
+
+    double rho_old = 1.0;
+    double alpha = 1.0;
+    double omega = 1.0;
+    std::vector<double> v(n, 0.0);
+    std::vector<double> p(n, 0.0);
+    std::vector<double> s(n, 0.0);
+    std::vector<double> t(n, 0.0);
+
+    std::size_t iter = 0;
+    while (iter < max_iter) {
+        ++iter;
+        const double rho = ddot(rhat, r);
+        if (std::fabs(rho) <= tiny) {
+            break;  // breakdown
+        }
+        const double beta = (rho / rho_old) * (alpha / omega);
+        for (std::size_t i = 0; i < n; ++i) {
+            p[i] = r[i] + beta * (p[i] - omega * v[i]);
+        }
+        A(p, v);
+        const double rhatv = ddot(rhat, v);
+        if (std::fabs(rhatv) <= tiny) {
+            break;  // breakdown
+        }
+        alpha = rho / rhatv;
+        for (std::size_t i = 0; i < n; ++i) {
+            s[i] = r[i] - alpha * v[i];
+        }
+        if (dnorm(s) <= stop) {
+            for (std::size_t i = 0; i < n; ++i) {
+                x[i] += alpha * p[i];
+            }
+            break;
+        }
+        A(s, t);
+        const double tt = ddot(t, t);
+        if (tt <= tiny) {
+            break;  // breakdown
+        }
+        omega = ddot(t, s) / tt;
+        for (std::size_t i = 0; i < n; ++i) {
+            x[i] += alpha * p[i] + omega * s[i];
+        }
+        for (std::size_t i = 0; i < n; ++i) {
+            r[i] = s[i] - omega * t[i];
+        }
+        rho_old = rho;
+        if (dnorm(r) <= stop) {
+            break;
+        }
+        if (std::fabs(omega) <= tiny) {
+            break;  // breakdown
+        }
+    }
+
+    const double tr = residual_norm(A, b, x);
+    return IterativeResult{std::move(x), iter, tr, tr <= stop};
 }
 
 }  // namespace
@@ -514,6 +892,9 @@ export namespace nimblecas {
         return make_error<std::vector<std::vector<Rational>>>(MathError::domain_error);
     }
     std::vector<std::vector<Rational>> basis;
+    if (m > kMaxKrylovDim) {
+        return make_error<std::vector<std::vector<Rational>>>(MathError::not_implemented);
+    }
     basis.reserve(m);
     if (m == 0) {
         return basis;
@@ -605,8 +986,15 @@ export namespace nimblecas {
 // Wraps an n x n row-major dense buffer as a MatVec. The buffer is COPIED into the
 // returned closure so it stays valid independently of the caller's storage.
 [[nodiscard]] auto dense_matvec(std::span<const double> mat, std::size_t n) -> MatVec {
+    if (n == 0 ? !mat.empty() : mat.size() / n != n || mat.size() % n != 0) {
+        return no_operator();
+    }
     std::vector<double> a(mat.begin(), mat.end());
     return [a = std::move(a), n](std::span<const double> x, std::span<double> y) {
+        if (x.size() < n || y.size() != n) {
+            std::ranges::fill(y, std::numeric_limits<double>::quiet_NaN());
+            return;
+        }
         for (std::size_t i = 0; i < n; ++i) {
             double acc = 0.0;
             for (std::size_t j = 0; j < n; ++j) {
@@ -628,10 +1016,9 @@ export namespace nimblecas {
 // construction, not on every matvec call, so the returned closure stays a plain
 // Theta(nnz) sparse apply like dense_matvec is a plain Theta(n^2) dense apply.
 // Malformed input is never clamped or partially applied (that would silently answer
-// a different, wrong system) — csr_matvec instead returns a safe MatVec that leaves
-// y == 0, since this factory (matching dense_matvec's shape) returns a bare MatVec
-// rather than Result<MatVec> and so has no channel to report the error at the point
-// of misuse. The three arrays are COPIED into the returned closure.
+// a different, wrong system): csr_matvec, like dense_matvec when mat does not hold n x n
+// entries, instead returns an operator that answers NaN, which the solvers report as
+// domain_error and the Ritz routines as overflow.
 [[nodiscard]] auto csr_matvec(std::span<const int> row_offsets, std::span<const int> col_indices,
                               std::span<const double> values, std::size_t n) -> MatVec {
     bool ok = row_offsets.size() == n + 1;
@@ -659,7 +1046,7 @@ export namespace nimblecas {
         }
     }
     if (!ok) {
-        return [](std::span<const double>, std::span<double> y) { std::ranges::fill(y, 0.0); };
+        return no_operator();
     }
 
     std::vector<int> ro(row_offsets.begin(), row_offsets.end());
@@ -667,6 +1054,10 @@ export namespace nimblecas {
     std::vector<double> va(values.begin(), values.end());
     return [ro = std::move(ro), ci = std::move(ci), va = std::move(va),
             n](std::span<const double> x, std::span<double> y) {
+        if (x.size() < n || y.size() != n) {
+            std::ranges::fill(y, std::numeric_limits<double>::quiet_NaN());
+            return;
+        }
         for (std::size_t i = 0; i < n; ++i) {
             double acc = 0.0;
             const int lo = ro[i];
@@ -685,124 +1076,15 @@ export namespace nimblecas {
 // ---------------------------------------------------------------------------
 // General (possibly non-symmetric) systems. tol is RELATIVE to ||b||. Returns
 // converged == false (not an error) when the iteration budget is exhausted; a
-// domain_error is reserved for an empty system.
+// domain_error is reserved for an empty system, a non-finite b or tol, a negative tol, an
+// empty operator or one that answers NaN; overflow for an x or residual beyond a double. The
+// same holds for minres, cg and bicgstab.
 [[nodiscard]] auto gmres(const MatVec& A, std::span<const double> b, double tol = 1e-10,
                          std::size_t max_iter = 1000, std::size_t restart = 30)
     -> Result<IterativeResult> {
-    const std::size_t n = b.size();
-    if (n == 0) {
-        return make_error<IterativeResult>(MathError::domain_error);
-    }
-    if (restart == 0) {
-        restart = std::min<std::size_t>(n, max_iter == 0 ? n : max_iter);
-    }
-    if (restart == 0) {
-        restart = 1;
-    }
-    const double bnorm = dnorm(b);
-    const double stop = tol * (bnorm > 0.0 ? bnorm : 1.0);
-
-    std::vector<double> x(n, 0.0);
-    std::vector<double> cs(restart, 0.0);
-    std::vector<double> sn(restart, 0.0);
-    std::vector<double> g(restart + 1, 0.0);
-    std::vector<std::vector<double>> V;
-    std::size_t iter = 0;
-    bool converged = false;
-
-    while (iter < max_iter && !converged) {
-        std::vector<double> r(n, 0.0);
-        A(x, r);
-        for (std::size_t i = 0; i < n; ++i) {
-            r[i] = b[i] - r[i];
-        }
-        const double beta = dnorm(r);
-        if (beta <= stop) {
-            converged = true;
-            break;
-        }
-        V.clear();
-        V.emplace_back(n, 0.0);
-        for (std::size_t i = 0; i < n; ++i) {
-            V[0][i] = r[i] / beta;
-        }
-        std::ranges::fill(g, 0.0);
-        g[0] = beta;
-
-        std::vector<std::vector<double>> Hc;  // Hc[j] is column j, length j+2
-        for (std::size_t j = 0; j < restart && iter < max_iter; ++j) {
-            std::vector<double> w(n, 0.0);
-            A(V[j], w);
-            std::vector<double> hcol(j + 2, 0.0);
-            for (std::size_t i = 0; i <= j; ++i) {
-                const double hij = ddot(w, V[i]);
-                hcol[i] = hij;
-                for (std::size_t t = 0; t < n; ++t) {
-                    w[t] -= hij * V[i][t];
-                }
-            }
-            const double hnext = dnorm(w);
-            hcol[j + 1] = hnext;
-            if (hnext > 0.0) {
-                std::vector<double> vnext(n, 0.0);
-                for (std::size_t t = 0; t < n; ++t) {
-                    vnext[t] = w[t] / hnext;
-                }
-                V.push_back(std::move(vnext));
-            } else {
-                V.emplace_back(n, 0.0);  // lucky breakdown; this vector is unused
-            }
-            // Apply the previously accumulated Givens rotations to the new column.
-            for (std::size_t i = 0; i < j; ++i) {
-                const double tmp = cs[i] * hcol[i] + sn[i] * hcol[i + 1];
-                hcol[i + 1] = -sn[i] * hcol[i] + cs[i] * hcol[i + 1];
-                hcol[i] = tmp;
-            }
-            // Compute and apply the rotation that annihilates the subdiagonal entry.
-            const double denom = std::hypot(hcol[j], hcol[j + 1]);
-            if (denom == 0.0) {
-                cs[j] = 1.0;
-                sn[j] = 0.0;
-            } else {
-                cs[j] = hcol[j] / denom;
-                sn[j] = hcol[j + 1] / denom;
-            }
-            const double gtmp = cs[j] * g[j];
-            g[j + 1] = -sn[j] * g[j];
-            g[j] = gtmp;
-            hcol[j] = cs[j] * hcol[j] + sn[j] * hcol[j + 1];
-            hcol[j + 1] = 0.0;
-            Hc.push_back(std::move(hcol));
-            ++iter;
-            if (std::fabs(g[j + 1]) <= stop) {
-                converged = true;
-                break;
-            }
-        }
-
-        // Back-substitute the upper-triangular least-squares system H y = g.
-        const std::size_t kk = Hc.size();
-        std::vector<double> y(kk, 0.0);
-        for (std::size_t ii = kk; ii-- > 0;) {
-            double sum = g[ii];
-            for (std::size_t c = ii + 1; c < kk; ++c) {
-                sum -= Hc[c][ii] * y[c];
-            }
-            const double diag = Hc[ii][ii];
-            y[ii] = (diag != 0.0) ? sum / diag : 0.0;
-        }
-        for (std::size_t c = 0; c < kk; ++c) {
-            for (std::size_t t = 0; t < n; ++t) {
-                x[t] += y[c] * V[c][t];
-            }
-        }
-        if (kk == 0) {
-            break;  // safety: made no progress this cycle
-        }
-    }
-
-    const double tr = residual_norm(A, b, x);
-    return IterativeResult{std::move(x), iter, tr, tr <= stop};
+    return scaled_solve(A, b, tol, [&](std::span<const double> right) {
+        return gmres_scaled(A, right, tol, max_iter, restart);
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -811,89 +1093,9 @@ export namespace nimblecas {
 // Paige-Saunders MINRES. tol is RELATIVE to ||b||. Out of iterations => converged==false.
 [[nodiscard]] auto minres(const MatVec& A, std::span<const double> b, double tol = 1e-10,
                           std::size_t max_iter = 1000) -> Result<IterativeResult> {
-    const std::size_t n = b.size();
-    if (n == 0) {
-        return make_error<IterativeResult>(MathError::domain_error);
-    }
-    std::vector<double> x(n, 0.0);
-    std::vector<double> r1(b.begin(), b.end());  // r1 = b - A x_0 = b
-    std::vector<double> y = r1;                   // unpreconditioned: y = r1
-    const double beta1 = std::sqrt(ddot(r1, y));
-    const double bnorm = beta1;
-    const double stop = tol * (bnorm > 0.0 ? bnorm : 1.0);
-    if (beta1 == 0.0) {
-        return IterativeResult{std::move(x), 0, 0.0, true};
-    }
-
-    double oldb = 0.0;
-    double beta = beta1;
-    double dbar = 0.0;
-    double epsln = 0.0;
-    double phibar = beta1;
-    double cs = -1.0;
-    double sn = 0.0;
-    std::vector<double> w(n, 0.0);
-    std::vector<double> w1(n, 0.0);
-    std::vector<double> w2(n, 0.0);
-    std::vector<double> r2 = r1;
-    std::vector<double> v(n, 0.0);
-
-    std::size_t iter = 0;
-    while (iter < max_iter) {
-        ++iter;
-        const double s = 1.0 / beta;
-        for (std::size_t i = 0; i < n; ++i) {
-            v[i] = s * y[i];
-        }
-        A(v, y);  // y = A v
-        if (iter >= 2) {
-            const double coef = beta / oldb;
-            for (std::size_t i = 0; i < n; ++i) {
-                y[i] -= coef * r1[i];
-            }
-        }
-        const double alfa = ddot(v, y);
-        const double coef2 = alfa / beta;
-        for (std::size_t i = 0; i < n; ++i) {
-            y[i] -= coef2 * r2[i];
-        }
-        r1 = r2;
-        r2 = y;
-        oldb = beta;
-        beta = std::sqrt(ddot(r2, r2));
-
-        const double oldeps = epsln;
-        const double delta = cs * dbar + sn * alfa;
-        const double gbar = sn * dbar - cs * alfa;
-        epsln = sn * beta;
-        dbar = -cs * beta;
-
-        double gamma = std::sqrt(gbar * gbar + beta * beta);
-        gamma = std::max(gamma, 1e-300);
-        cs = gbar / gamma;
-        sn = beta / gamma;
-        const double phi = cs * phibar;
-        phibar = sn * phibar;
-
-        const double invg = 1.0 / gamma;
-        w1 = w2;
-        w2 = w;
-        for (std::size_t i = 0; i < n; ++i) {
-            w[i] = (v[i] - oldeps * w1[i] - delta * w2[i]) * invg;
-        }
-        for (std::size_t i = 0; i < n; ++i) {
-            x[i] += phi * w[i];
-        }
-        if (phibar <= stop) {
-            break;
-        }
-        if (beta == 0.0) {
-            break;  // exact invariant subspace
-        }
-    }
-
-    const double tr = residual_norm(A, b, x);
-    return IterativeResult{std::move(x), iter, tr, tr <= stop};
+    return scaled_solve(A, b, tol, [&](std::span<const double> right) {
+        return minres_scaled(A, right, tol, max_iter);
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -910,50 +1112,9 @@ export namespace nimblecas {
 // true residual genuinely satisfies the tolerance.
 [[nodiscard]] auto cg(const MatVec& A, std::span<const double> b, double tol = 1e-10,
                       std::size_t max_iter = 1000) -> Result<IterativeResult> {
-    const std::size_t n = b.size();
-    if (n == 0) {
-        return make_error<IterativeResult>(MathError::domain_error);
-    }
-    const double bnorm = dnorm(b);
-    const double stop = tol * (bnorm > 0.0 ? bnorm : 1.0);
-
-    std::vector<double> x(n, 0.0);              // x_0 = 0
-    std::vector<double> r(b.begin(), b.end());  // r_0 = b - A x_0 = b
-    std::vector<double> p = r;                  // p_0 = r_0
-    double rtr = ddot(r, r);
-
-    std::size_t iter = 0;
-    if (std::sqrt(rtr) > stop) {
-        std::vector<double> ap(n, 0.0);
-        while (iter < max_iter) {
-            ++iter;
-            A(p, ap);
-            const double pap = ddot(p, ap);
-            if (std::fabs(pap) <= 1e-300) {
-                break;  // breakdown: p^T A p collapsed (A is not SPD along this direction)
-            }
-            const double alpha = rtr / pap;
-            for (std::size_t i = 0; i < n; ++i) {
-                x[i] += alpha * p[i];
-            }
-            for (std::size_t i = 0; i < n; ++i) {
-                r[i] -= alpha * ap[i];
-            }
-            const double rtr_new = ddot(r, r);
-            if (std::sqrt(rtr_new) <= stop) {
-                rtr = rtr_new;
-                break;
-            }
-            const double beta = rtr_new / rtr;
-            for (std::size_t i = 0; i < n; ++i) {
-                p[i] = r[i] + beta * p[i];
-            }
-            rtr = rtr_new;
-        }
-    }
-
-    const double tr = residual_norm(A, b, x);
-    return IterativeResult{std::move(x), iter, tr, tr <= stop};
+    return scaled_solve(A, b, tol, [&](std::span<const double> right) {
+        return cg_scaled(A, right, tol, max_iter);
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -963,143 +1124,9 @@ export namespace nimblecas {
 // iteration and is reported as converged == false, not as an error.
 [[nodiscard]] auto bicgstab(const MatVec& A, std::span<const double> b, double tol = 1e-10,
                             std::size_t max_iter = 1000) -> Result<IterativeResult> {
-    const std::size_t n = b.size();
-    if (n == 0) {
-        return make_error<IterativeResult>(MathError::domain_error);
-    }
-    std::vector<double> x(n, 0.0);
-    std::vector<double> r(b.begin(), b.end());  // r = b - A x_0 = b
-    const std::vector<double> rhat = r;         // fixed shadow residual r0_hat
-    const double bnorm = dnorm(b);
-    const double stop = tol * (bnorm > 0.0 ? bnorm : 1.0);
-    constexpr double tiny = 1e-300;
-
-    if (dnorm(r) <= stop) {
-        const double tr0 = residual_norm(A, b, x);
-        return IterativeResult{std::move(x), 0, tr0, true};
-    }
-
-    double rho_old = 1.0;
-    double alpha = 1.0;
-    double omega = 1.0;
-    std::vector<double> v(n, 0.0);
-    std::vector<double> p(n, 0.0);
-    std::vector<double> s(n, 0.0);
-    std::vector<double> t(n, 0.0);
-
-    std::size_t iter = 0;
-    while (iter < max_iter) {
-        ++iter;
-        const double rho = ddot(rhat, r);
-        if (std::fabs(rho) <= tiny) {
-            break;  // breakdown
-        }
-        const double beta = (rho / rho_old) * (alpha / omega);
-        for (std::size_t i = 0; i < n; ++i) {
-            p[i] = r[i] + beta * (p[i] - omega * v[i]);
-        }
-        A(p, v);
-        const double rhatv = ddot(rhat, v);
-        if (std::fabs(rhatv) <= tiny) {
-            break;  // breakdown
-        }
-        alpha = rho / rhatv;
-        for (std::size_t i = 0; i < n; ++i) {
-            s[i] = r[i] - alpha * v[i];
-        }
-        if (dnorm(s) <= stop) {
-            for (std::size_t i = 0; i < n; ++i) {
-                x[i] += alpha * p[i];
-            }
-            break;
-        }
-        A(s, t);
-        const double tt = ddot(t, t);
-        if (tt <= tiny) {
-            break;  // breakdown
-        }
-        omega = ddot(t, s) / tt;
-        for (std::size_t i = 0; i < n; ++i) {
-            x[i] += alpha * p[i] + omega * s[i];
-        }
-        for (std::size_t i = 0; i < n; ++i) {
-            r[i] = s[i] - omega * t[i];
-        }
-        rho_old = rho;
-        if (dnorm(r) <= stop) {
-            break;
-        }
-        if (std::fabs(omega) <= tiny) {
-            break;  // breakdown
-        }
-    }
-
-    const double tr = residual_norm(A, b, x);
-    return IterativeResult{std::move(x), iter, tr, tr <= stop};
-}
-
-// ---------------------------------------------------------------------------
-//  NUMERICAL over doubles — Lanczos Ritz-value estimation (symmetric A).
-// ---------------------------------------------------------------------------
-// Runs min(m, n) steps of the classical NORMALISED Lanczos on a symmetric operator and
-// returns the eigenvalues of the resulting tridiagonal matrix — the Ritz values, sorted
-// ascending. These are APPROXIMATIONS of a subset of A's spectrum (extreme eigenvalues
-// emerge first), NOT exact eigenvalues. Fails with domain_error on an empty system or a
-// zero starting vector, and not_implemented if the tridiagonal QL iteration stalls.
-[[nodiscard]] auto lanczos_ritz(const MatVec& A, std::span<const double> v0, std::size_t m)
-    -> Result<std::vector<double>> {
-    const std::size_t n = v0.size();
-    if (n == 0 || m == 0) {
-        return make_error<std::vector<double>>(MathError::domain_error);
-    }
-    const std::size_t mm = std::min(m, n);
-    const double nv = dnorm(v0);
-    if (nv == 0.0) {
-        return make_error<std::vector<double>>(MathError::domain_error);
-    }
-    std::vector<double> vprev(n, 0.0);
-    std::vector<double> v(n, 0.0);
-    std::vector<double> w(n, 0.0);
-    for (std::size_t i = 0; i < n; ++i) {
-        v[i] = v0[i] / nv;
-    }
-    std::vector<double> alpha;
-    std::vector<double> off;  // off[j] links alpha[j] and alpha[j+1]
-    alpha.reserve(mm);
-    double betaj = 0.0;
-    for (std::size_t j = 0; j < mm; ++j) {
-        A(v, w);  // w = A v
-        const double a = ddot(v, w);
-        alpha.push_back(a);
-        for (std::size_t i = 0; i < n; ++i) {
-            w[i] -= a * v[i] + betaj * vprev[i];
-        }
-        const double bnext = dnorm(w);
-        if (bnext <= 1e-300) {
-            break;  // invariant subspace reached
-        }
-        if (j + 1 < mm) {
-            vprev = v;
-            for (std::size_t i = 0; i < n; ++i) {
-                v[i] = w[i] / bnext;
-            }
-            off.push_back(bnext);
-            betaj = bnext;
-        }
-    }
-
-    const std::size_t k = alpha.size();
-    std::vector<double> d = alpha;
-    std::vector<double> e(k, 0.0);
-    for (std::size_t i = 0; i + 1 < k; ++i) {
-        e[i] = off[i];
-    }
-    auto st = tqli_eigenvalues(d, e);
-    if (!st) {
-        return make_error<std::vector<double>>(st.error());
-    }
-    std::ranges::sort(d);
-    return d;
+    return scaled_solve(A, b, tol, [&](std::span<const double> right) {
+        return bicgstab_scaled(A, right, tol, max_iter);
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -1115,7 +1142,19 @@ export namespace nimblecas {
         return make_error<DoubleHessenberg>(MathError::domain_error);
     }
     const std::size_t mm = std::min(m, n);
-    const double nv = dnorm(v0);
+    if (mm > kMaxKrylovDim) {
+        return make_error<DoubleHessenberg>(MathError::not_implemented);
+    }
+    // hypot, so that the length of a very long or very short v0 is right.
+    double nv = 0.0;
+    bool finite = static_cast<bool>(A);
+    for (const double v : v0) {
+        finite = finite && std::isfinite(v);
+        nv = std::hypot(nv, v);
+    }
+    if (!finite || !std::isfinite(nv)) {
+        return make_error<DoubleHessenberg>(MathError::domain_error);
+    }
     if (nv == 0.0) {
         return make_error<DoubleHessenberg>(MathError::domain_error);
     }
@@ -1131,19 +1170,23 @@ export namespace nimblecas {
         dim = j + 1;
         std::vector<double> w(n, 0.0);
         A(V[j], w);
-        for (std::size_t i = 0; i <= j; ++i) {
-            const double hij = ddot(w, V[i]);
-            H[i * mm + j] = hij;
-            for (std::size_t t = 0; t < n; ++t) {
-                w[t] -= hij * V[i][t];
+        const double image = dnorm(w);
+        // Twice: after one pass a nearly dependent vector is not yet orthogonal.
+        for (int pass = 0; pass < 2; ++pass) {
+            for (std::size_t i = 0; i <= j; ++i) {
+                const double hij = ddot(w, V[i]);
+                H[i * mm + j] += hij;
+                for (std::size_t t = 0; t < n; ++t) {
+                    w[t] -= hij * V[i][t];
+                }
             }
         }
         const double hnext = dnorm(w);
         if (j + 1 < mm) {
-            H[(j + 1) * mm + j] = hnext;
-            if (hnext <= 1e-300) {
-                break;  // invariant subspace
+            if (hnext <= negligible(n) * image) {
+                break;  // invariant subspace: what is left is rounding
             }
+            H[(j + 1) * mm + j] = hnext;
             std::vector<double> vn(n, 0.0);
             for (std::size_t t = 0; t < n; ++t) {
                 vn[t] = w[t] / hnext;
@@ -1155,6 +1198,9 @@ export namespace nimblecas {
     // Repack the valid leading dim x dim block into a contiguous buffer so the returned
     // {h, dim} honors its documented "dim x dim row-major" contract (a consumer indexing
     // h[i*dim + j] must not read foreign-row entries).
+    if (!std::ranges::all_of(H, [](double v) { return std::isfinite(v); })) {
+        return make_error<DoubleHessenberg>(MathError::overflow);  // or a NaN from A
+    }
     if (dim < mm) {
         std::vector<double> Hc(dim * dim, 0.0);
         for (std::size_t i = 0; i < dim; ++i) {
@@ -1165,6 +1211,40 @@ export namespace nimblecas {
         return DoubleHessenberg{std::move(Hc), dim};
     }
     return DoubleHessenberg{std::move(H), dim};
+}
+
+// ---------------------------------------------------------------------------
+//  NUMERICAL over doubles — Lanczos Ritz-value estimation (symmetric A).
+// ---------------------------------------------------------------------------
+// Runs min(m, n) steps of the classical NORMALISED Lanczos on a symmetric operator and
+// returns the eigenvalues of the resulting tridiagonal matrix — the Ritz values, sorted
+// ascending. These are APPROXIMATIONS of a subset of A's spectrum (extreme eigenvalues
+// emerge first), NOT exact eigenvalues. Fails with domain_error on an empty system or a
+// zero starting vector, and not_implemented if the tridiagonal QL iteration stalls.
+[[nodiscard]] auto lanczos_ritz(const MatVec& A, std::span<const double> v0, std::size_t m)
+    -> Result<std::vector<double>> {
+    // For a symmetric A the Arnoldi process is the Lanczos process with every earlier
+    // direction taken out again, which keeps a converged value from appearing twice. The
+    // diagonal and subdiagonal of H are the tridiagonal matrix.
+    const auto h = arnoldi_hessenberg(A, v0, m);
+    if (!h) {
+        return make_error<std::vector<double>>(h.error());
+    }
+    const std::size_t k = h->dim;
+    std::vector<double> d(k, 0.0);
+    std::vector<double> e(k, 0.0);
+    for (std::size_t i = 0; i < k; ++i) {
+        d[i] = std::span{h->h}.subspan(i * k + i).front();
+        if (i + 1 < k) {
+            e[i] = std::span{h->h}.subspan((i + 1) * k + i).front();
+        }
+    }
+    auto st = tqli_eigenvalues(d, e);
+    if (!st) {
+        return make_error<std::vector<double>>(st.error());
+    }
+    std::ranges::sort(d);
+    return d;
 }
 
 }  // export namespace nimblecas

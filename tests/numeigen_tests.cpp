@@ -308,6 +308,26 @@ auto main() -> int {
                                "det(A - lambda*I) ~ 0 for each returned eigenvalue");
                   }
               })
+        .test("a_small_entry_below_a_large_one_is_not_zero",
+              [](TestContext& t) {
+                  // [[1, 1e12], [1e-1, 1]] has 1 +- sqrt(1e11), not 1 twice.
+                  const std::vector<double> a{1.0, 1e12, 0.1, 1.0};
+                  const auto e = nimblecas::eigenvalues_qr(a, 2);
+                  t.expect(e && e->size() == 2 &&
+                               std::abs(std::abs(e->front().real() - 1.0) - std::sqrt(1e11)) <
+                                   1e-6,
+                           "the pair is spread");
+              })
+        .test("entries_at_the_ends_of_the_range",
+              [](TestContext& t) {
+                  for (const double unit : {1e300, 1e-300}) {
+                      const std::vector<double> a{0.0, unit, -unit, 0.0};
+                      const auto e = nimblecas::eigenvalues_qr(a, 2);
+                      t.expect(e && e->size() == 2 &&
+                                   std::abs(std::abs(e->front().imag()) / unit - 1.0) < 1e-12,
+                               "a pure imaginary pair at any size");
+                  }
+              })
         .test("nonconvergence_within_cap_is_not_implemented",
               [&](TestContext& t) {
                   // The Rule-32 honesty claim: a block that fails to reach tolerance within
