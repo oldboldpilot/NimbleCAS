@@ -161,10 +161,50 @@ namespace {
     return out;
 }
 
+// A suite that leaves out, by name, the cases that need a device when none is visible.
+class DeviceSuite {
+public:
+    explicit DeviceSuite(std::string name) : suite_(std::move(name)) {}
+
+    // A case that needs a device.
+    auto test(std::string name, TestSuite::TestFn fn) -> DeviceSuite& {
+        if (device_) {
+            suite_.test(std::move(name), std::move(fn));
+        } else {
+            skipped_.push_back(std::move(name));
+        }
+        return *this;
+    }
+
+    // A case that also has a meaning without a device: it checks the CPU path or the refusal there.
+    auto test_anywhere(std::string name, TestSuite::TestFn fn) -> DeviceSuite& {
+        suite_.test(std::move(name), std::move(fn));
+        return *this;
+    }
+
+    // 77, which CTest reports as skipped, when the cases that ran pass but others were left out.
+    [[nodiscard]] auto run() const -> int {
+        const int status = suite_.run();
+        if (skipped_.empty()) {
+            return status;
+        }
+        for (const std::string& name : skipped_) {
+            std::println("  [SKIP] {}", name);
+        }
+        std::println("nimblecas.gpu: {} cases skipped: no CUDA device is visible", skipped_.size());
+        return status == 0 ? 77 : status;
+    }
+
+private:
+    bool device_{gpu::cuda_available()};
+    TestSuite suite_;
+    std::vector<std::string> skipped_;
+};
+
 }  // namespace
 
 auto main() -> int {
-    return TestSuite("nimblecas.gpu")
+    return DeviceSuite("nimblecas.gpu")
         .test("device_available",
               [](TestContext& t) {
                   t.expect(gpu::device_count() >= 1, "at least one CUDA device is present");
@@ -297,7 +337,7 @@ auto main() -> int {
                   t.expect(gpu::nqueens_count(10).value() == 724ull,
                            "10-queens has 724 solutions");
               })
-        .test("qmc_poly_integrate_matches_cpu_mean",
+        .test_anywhere("qmc_poly_integrate_matches_cpu_mean",
               [](TestContext& t) {
                   // Integrand p(x) = 1 + 2x + 3x^2, whose exact integral over [0,1] is 3. Sample
                   // it at midpoints of a fine grid (a stand-in for a low-discrepancy point set).
@@ -332,7 +372,7 @@ auto main() -> int {
                                "CUDA-disabled path returns the documented gpu_error");
                   }
               })
-        .test("haar_dwt_batch_matches_cpu",
+        .test_anywhere("haar_dwt_batch_matches_cpu",
               [](TestContext& t) {
                   // Two length-8 signal blocks laid out row-major.
                   const int batch = 2;
@@ -371,7 +411,7 @@ auto main() -> int {
                                "CUDA-disabled path returns the documented gpu_error");
                   }
               })
-        .test("batched_matmul_matches_cpu",
+        .test_anywhere("batched_matmul_matches_cpu",
               [](TestContext& t) {
                   // Three independent problems of uniform shape (m x k) * (k x n), packed as one
                   // batch: A blocks are 2x3, B blocks are 3x2, so each product C_b is 2x2.
@@ -417,7 +457,7 @@ auto main() -> int {
                                "CUDA-disabled path returns the documented gpu_error");
                   }
               })
-        .test("fft_batch_matches_cpu_dft",
+        .test_anywhere("fft_batch_matches_cpu_dft",
               [](TestContext& t) {
                   // Two length-4 signals, interleaved (re, im) per sample:
                   //   signal 0 = unit impulse [1,0,0,0]  -> DFT is all ones  [1,1,1,1]
@@ -508,7 +548,7 @@ auto main() -> int {
                                "CUDA-disabled path returns the documented gpu_error");
                   }
               })
-        .test("black_scholes_batch mirrors the CPU closed form; CUDA-graph replay agrees",
+        .test_anywhere("black_scholes_batch mirrors the CPU closed form; CUDA-graph replay agrees",
               [](TestContext& t) {
                   // A small option grid: calls and puts over a spot sweep at K=100, r=5%,
                   // vol=20%, T=1 (so the S=100 call is the textbook 10.4506).
@@ -545,7 +585,7 @@ auto main() -> int {
                                "CUDA-disabled path returns gpu_error");
                   }
               })
-        .test("cg_csr_solves_small_spd_system",
+        .test_anywhere("cg_csr_solves_small_spd_system",
               [](TestContext& t) {
                   // SPD A = [[4,1],[1,3]], b = [1,2] in CSR. The exact solution is
                   //   x = A^{-1} b = [1/11, 7/11] ~= [0.0909090909, 0.6363636364]
@@ -576,7 +616,7 @@ auto main() -> int {
                                "CUDA-disabled path returns the documented gpu_error");
                   }
               })
-        .test("monte_carlo_european_batch mirrors the CPU counter-based MC",
+        .test_anywhere("monte_carlo_european_batch mirrors the CPU counter-based MC",
               [](TestContext& t) {
                   namespace pr = nimblecas::pricing;
                   // Three contracts sharing r=5%, vol=20%, T=1: ATM call, OTM call, ITM put.
@@ -625,7 +665,7 @@ auto main() -> int {
                   t.expect(!br.has_value() && br == std::unexpected(MathError::domain_error),
                            "non-physical spot -> domain_error");
               })
-        .test("black_scholes_greeks_batch matches the CPU closed form field by field",
+        .test_anywhere("black_scholes_greeks_batch matches the CPU closed form field by field",
               [](TestContext& t) {
                   namespace pr = nimblecas::pricing;
                   std::vector<gpu::BsOption> opts;
@@ -663,7 +703,7 @@ auto main() -> int {
                   t.expect(near((*got)[6].price, 10.0) && near((*got)[6].delta, 1.0),
                            "T==0 ITM call collapses to intrinsic 10 with limit delta 1");
               })
-        .test("black_scholes_extended_greeks_batch matches the CPU extended set",
+        .test_anywhere("black_scholes_extended_greeks_batch matches the CPU extended set",
               [](TestContext& t) {
                   namespace pr = nimblecas::pricing;
                   std::vector<gpu::BsOption> opts = {
@@ -701,7 +741,7 @@ auto main() -> int {
                   t.expect(!br.has_value() && br == std::unexpected(MathError::domain_error),
                            "T == 0 -> domain_error for the extended set");
               })
-        .test("strategy_pnl_grid equals the exact piecewise-linear CPU oracle",
+        .test_anywhere("strategy_pnl_grid equals the exact piecewise-linear CPU oracle",
               [](TestContext& t) {
                   namespace os = nimblecas::optstrat;
                   // Bull call spread 95/105, premiums 6.5/2.5 -> net debit 4. Exact P&L:
@@ -729,7 +769,7 @@ auto main() -> int {
                                .value().empty(),
                            "empty grid yields an empty sweep");
               })
-        .test("strategy grids handle underlying legs and multi-leg books",
+        .test_anywhere("strategy grids handle underlying legs and multi-leg books",
               [](TestContext& t) {
                   namespace os = nimblecas::optstrat;
                   // Covered call: long underlying at 100, short 105 call at 3. Exact P&L:
@@ -759,7 +799,7 @@ auto main() -> int {
                   }
                   t.expect(all, "iron-condor sweep equals the exact piecewise-linear oracle");
               })
-        .test("strategy sweep is bit-exact vs the CPU oracle on non-representable products",
+        .test_anywhere("strategy sweep is bit-exact vs the CPU oracle on non-representable products",
               [](TestContext& t) {
                   namespace os = nimblecas::optstrat;
                   // Deliberately "ugly" book: quantities/strikes/premiums whose products are
@@ -790,7 +830,7 @@ auto main() -> int {
                   }
                   t.expect(exact, "GPU sweep is bit-for-bit identical to the CPU oracle (exact ==)");
               })
-        .test("futures_pnl_grid mirrors FuturesStrategy::pnl_at_uniform",
+        .test_anywhere("futures_pnl_grid mirrors FuturesStrategy::pnl_at_uniform",
               [](TestContext& t) {
                   namespace fu = nimblecas::futures;
                   // Outright: long 2 contracts, size 50, entry 100 -> P&L = 100*(s - 100) exactly.
@@ -820,7 +860,7 @@ auto main() -> int {
                   t.expect(zs.has_value() && (*zs)[0] == 0.0 && (*zs)[3] == 0.0,
                            "empty book sweeps to exactly zero");
               })
-        .test("monte_carlo_asian_batch mirrors the CPU Asian MC",
+        .test_anywhere("monte_carlo_asian_batch mirrors the CPU Asian MC",
               [](TestContext& t) {
                   namespace pr = nimblecas::pricing;
                   // Batch of >1 options sharing stream: ATM call, OTM call, ITM put.
@@ -870,7 +910,7 @@ auto main() -> int {
                   t.expect(!br.has_value() && br == std::unexpected(MathError::domain_error),
                            "non-physical spot -> domain_error");
               })
-        .test("barrier_option_mc_batch mirrors CPU barrier_option_mc",
+        .test_anywhere("barrier_option_mc_batch mirrors CPU barrier_option_mc",
               [](TestContext& t) {
                   namespace pr = nimblecas::pricing;
                   // Non-grazing barriers: spot 100 with barrier 80 (down) and 120 (up), 0.8x/1.2x.
@@ -922,7 +962,7 @@ auto main() -> int {
                       }
                   }
               })
-        .test("barrier_option_mc_batch determinism and batching",
+        .test_anywhere("barrier_option_mc_batch determinism and batching",
               [](TestContext& t) {
                   // Batch of > 1 options sharing the stream.
                   const std::vector<gpu::BsOption> opts = {
@@ -946,7 +986,7 @@ auto main() -> int {
                                "option 1 deterministic across runs");
                   }
               })
-        .test("barrier_option_mc_batch domain guards",
+        .test_anywhere("barrier_option_mc_batch domain guards",
               [](TestContext& t) {
                   const std::vector<gpu::BsOption> opts = {
                       gpu::BsOption{100.0, 100.0, 0.05, 0.0, 0.2, 1.0, true}};
@@ -966,7 +1006,7 @@ auto main() -> int {
                   auto r_time = gpu::barrier_option_mc_batch(bad_time, 90.0, false, 1000, 10, 42);
                   t.expect(!r_time.has_value() && r_time == std::unexpected(MathError::domain_error), "time <= 0 yields domain_error");
               })
-        .test("longstaff_schwartz_american_batch pricing and invariants",
+        .test_anywhere("longstaff_schwartz_american_batch pricing and invariants",
               [](TestContext& t) {
                   namespace pr = nimblecas::pricing;
 
@@ -1126,7 +1166,7 @@ auto main() -> int {
                                "std_error finite and >= 0 even when the intrinsic lower bound wins");
                   }
               })
-        .test("bode_sweep / nyquist_sweep mirror control::bode/nyquist",
+        .test_anywhere("bode_sweep / nyquist_sweep mirror control::bode/nyquist",
               [](TestContext& t) {
                   // Build a 2nd-order TransferFunction G(s) = 10 / (s^2 + 2s + 10)
                   const auto num_p = nimblecas::RationalPoly::from_coeffs(
@@ -1251,7 +1291,7 @@ auto main() -> int {
                       t.expect(gpu::device_count() > 0, "device count > 0 when available()");
                   }
               })
-        .test("dwt_batch and swt_batch mirror wavelets::dwt and wavelets::swt",
+        .test_anywhere("dwt_batch and swt_batch mirror wavelets::dwt and wavelets::swt",
               [](TestContext& t) {
                   namespace wv = nimblecas::wavelets;
                   // Daubechies-4 / db2 filter bank from built-in factory
@@ -1360,7 +1400,7 @@ auto main() -> int {
                   t.expect(!bad_fb.has_value() && bad_fb == std::unexpected(MathError::domain_error),
                            "empty FilterBank yields domain_error");
               })
-        .test("qmc GPU: discrepancy + sobol/halton batch",
+        .test_anywhere("qmc GPU: discrepancy + sobol/halton batch",
               [](TestContext& t) {
                   namespace qmc = nimblecas;
                   const std::size_t count = 100;
@@ -1442,7 +1482,7 @@ auto main() -> int {
                   t.expect(!empty_pts.has_value() && empty_pts == std::unexpected(MathError::domain_error),
                            "empty point set -> domain_error");
               })
-        .test("bicgstab_csr solves a non-symmetric CSR system",
+        .test_anywhere("bicgstab_csr solves a non-symmetric CSR system",
               [](TestContext& t) {
                   // Non-symmetric upwinded convection-diffusion sparse system on a 1D grid of size n = 32.
                   // Tridiagonal: A[i,i] = 4.0, A[i, i-1] = -1.5 (sub), A[i, i+1] = -0.5 (super).
@@ -1740,7 +1780,7 @@ auto main() -> int {
                       t.expect(all_conv, "all 32 systems converged with small residual");
                   }
               })
-        .test("gmres_csr solves a non-symmetric CSR system",
+        .test_anywhere("gmres_csr solves a non-symmetric CSR system",
               [](nimblecas::testing::TestContext& t) {
                   using namespace nimblecas;
 
@@ -2459,7 +2499,7 @@ auto main() -> int {
                       t.expect(bfs(bad, diagonal), "bfs: row offsets outside the arrays");
                   }
               })
-        .test("gpu_dawson_of_a_large_argument_is_one_over_twice_it",
+        .test_anywhere("gpu_dawson_of_a_large_argument_is_one_over_twice_it",
               [](TestContext& t) {
                   const std::vector<double> x{1e3, -1.304927266077045e288, 1e300};
                   const auto r = gpu::dawson_batch(x);
@@ -2468,7 +2508,7 @@ auto main() -> int {
                       t.expect(std::abs(2.0 * xi * value - 1.0) < 1e-6, "F(x) ~ 1/(2x)");
                   }
               })
-        .test("gpu_sweep_at_a_pole_on_the_axis_is_infinite_as_on_the_cpu",
+        .test_anywhere("gpu_sweep_at_a_pole_on_the_axis_is_infinite_as_on_the_cpu",
               [](TestContext& t) {
                   using nimblecas::Rational;
                   using nimblecas::RationalPoly;
