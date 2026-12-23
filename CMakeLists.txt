@@ -3541,6 +3541,19 @@ target_link_libraries(automata_tests
 add_test(NAME automata_tests COMMAND automata_tests)
 nimblecas_add_fuzz(automata nimblecas_bigint)
 
+# ---- nimblecas.matroids : independence in vectors and graphs, the greedy algorithm, intersection ----
+add_library(nimblecas_matroids ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_matroids PUBLIC
+  FILE_SET CXX_MODULES FILES src/matroids/matroids.cppm)
+target_sources(nimblecas_matroids PRIVATE src/matroids/matroids.cpp)
+target_link_libraries(nimblecas_matroids
+  PUBLIC nimblecas_bigint nimblecas_table_field nimblecas_core std_module)
+add_executable(matroids_tests tests/matroids_tests.cpp)
+target_link_libraries(matroids_tests
+  PRIVATE nimblecas_matroids nimblecas_bigint nimblecas_table_field nimblecas_core nimblecas_testing std_module)
+add_test(NAME matroids_tests COMMAND matroids_tests)
+nimblecas_add_fuzz(matroids nimblecas_bigint nimblecas_table_field)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC
