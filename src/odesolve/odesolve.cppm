@@ -157,8 +157,8 @@ struct SeparableSystem {
     OdeRhs force;
 };
 
-// The state of the solution is q followed by p. The method is verlet (default when another one is
-// named by the default options), yoshida4, 6 or 8; initial_step is required.
+// The state of the solution is q followed by p. options.method must be verlet, yoshida4, yoshida6
+// or yoshida8 (domain_error otherwise, the default included), and initial_step is required.
 [[nodiscard]] auto solve_separable(const SeparableSystem& system, double t0,
                                    std::span<const double> q0, std::span<const double> p0,
                                    double t1, const OdeOptions& options) -> Result<OdeSolution>;

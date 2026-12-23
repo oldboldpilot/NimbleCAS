@@ -761,6 +761,231 @@ auto stiff_events(TestContext& t) -> void {
     }
 }
 
+// --- The automatic choice, Adams and the geometric methods -------------------
+
+auto automatic(TestContext& t) -> void {
+    closed_forms(t, OdeMethod::automatic, 3e-9);
+    const auto easy = solve_ivp(oscillator, 0.0, std::vector{1.0, 0.0}, 20.0, options(OdeMethod::automatic, 1e-6, 1e-9));
+    t.expect(easy && easy->statistics().method_switches == 0 && easy->statistics().jacobians == 0,
+             "the oscillator is not stiff");
+    const auto s = solve_ivp(van_der_pol, 0.0, std::vector{2.0, 0.0}, 3000.0, options(OdeMethod::automatic, 1e-8, 1e-10));
+    t.expect(s && relative_gap(s->final_state(), kVanDerPol3000) < 1e-3, "Van der Pol");
+    // Stiff stretches and fast transitions: it must change back and forth, and stay cheap.
+    t.expect(s && s->statistics().method_switches >= 2 && s->statistics().steps < 20'000,
+             std::format("{} switches, {} steps", s ? s->statistics().method_switches : 0,
+                         s ? s->statistics().steps : 0));
+    const auto r = solve_ivp(robertson, 0.0, std::vector{1.0, 0.0, 0.0}, 40.0, options(OdeMethod::automatic, 1e-8, 1e-13));
+    t.expect(r && relative_gap(r->final_state(), kRobertson40) < 1e-5 && r->statistics().method_switches >= 1,
+             "Robertson");
+}
+
+auto adams_method(TestContext& t) -> void {
+    closed_forms(t, OdeMethod::adams, 1e-7);
+    const auto s = solve_ivp(oscillator, 0.0, std::vector{1.0, 0.0}, 20.0, options(OdeMethod::adams, 1e-10, 1e-12));
+    // A high order is reached: an order 2 method would need some 100 000 steps.
+    t.expect(s && s->statistics().steps < 1500, std::format("{} steps", s ? s->statistics().steps : 0));
+    t.expect(s && s->statistics().evaluations < 3 * (s->statistics().steps + s->statistics().rejected) + 10,
+             "two evaluations a step");
+}
+
+// The observed order of a fixed step method on the Kepler problem.
+auto observed_order(const std::function<Result<OdeSolution>(double)>& run, std::span<const double> exact, double h)
+    -> double {
+    const auto coarse = run(h);
+    const auto fine = run(h / 2.0);
+    return coarse && fine ? std::log2(gap(coarse->final_state(), exact) / gap(fine->final_state(), exact)) : kNan;
+}
+
+const SeparableSystem kKeplerSplit{
+    .velocity = [](double, State p, Slope d) -> Result<void> {
+        std::ranges::copy(p, d.begin());
+        return {};
+    },
+    .force = [](double, State q, Slope d) -> Result<void> {
+        const double r3 = std::pow(q[0] * q[0] + q[1] * q[1], 1.5);
+        d[0] = -q[0] / r3;
+        d[1] = -q[1] / r3;
+        return {};
+    }};
+
+auto kepler_split(OdeMethod m, double e, double end, double h) -> Result<OdeSolution> {
+    const auto y = kepler_start(e);
+    const std::span<const double> all{y};
+    return solve_separable(kKeplerSplit, 0.0, all.first(2), all.subspan(2), end,
+                           {.method = m, .initial_step = h, .max_steps = 1'000'000});
+}
+
+auto energy(std::span<const double> y) -> double {
+    return 0.5 * (y[2] * y[2] + y[3] * y[3]) - 1.0 / std::hypot(y[0], y[1]);
+}
+auto momentum(std::span<const double> y) -> double { return y[0] * y[3] - y[1] * y[2]; }
+
+auto geometric(TestContext& t) -> void {
+    using enum OdeMethod;
+    const auto exact = kepler_exact(0.3, 5.0);
+    struct Case {
+        OdeMethod method;
+        double order;
+        double h;
+    };
+    for (const Case c : {Case{verlet, 2, 0.02}, Case{yoshida4, 4, 0.05}, Case{yoshida6, 6, 0.1},
+                         Case{yoshida8, 8, 0.2}}) {
+        const double order =
+            observed_order([&](double h) { return kepler_split(c.method, 0.3, 5.0, h); }, exact, c.h);
+        t.expect(std::abs(order - c.order) < 0.6,
+                 std::format("method {}: observed order {}", static_cast<int>(c.method), order));
+        // Over 100 revolutions the energy does not drift, and the momentum, a quadratic
+        // invariant that splitting keeps, stays at rounding.
+        const auto s = kepler_split(c.method, 0.3, 200.0 * pi, 0.05);
+        if (!s) {
+            t.expect(false, "a long run");
+            continue;
+        }
+        double early = 0.0;
+        double late = 0.0;
+        double spin = 0.0;
+        const auto y0 = kepler_start(0.3);
+        for (std::size_t i = 0; i < s->times().size(); ++i) {
+            const auto y = s->state(i).value();
+            const double miss = std::abs(energy(y) - energy(y0));
+            (i < s->times().size() / 10 ? early : late) = std::max(i < s->times().size() / 10 ? early : late, miss);
+            spin = std::max(spin, std::abs(momentum(y) - momentum(y0)));
+        }
+        t.expect(late < 1.5 * early + 1e-11, std::format("no drift: {} then {}", early, late));
+        t.expect(spin < 1e-10, std::format("angular momentum off by {}", spin));
+    }
+    for (const Case c : {Case{implicit_midpoint, 2, 0.02}, Case{gauss4, 4, 0.05}, Case{gauss6, 6, 0.2}}) {
+        const auto run = [&](double h) {
+            return solve_ivp(kepler, 0.0, kepler_start(0.3), 5.0, {.method = c.method, .initial_step = h});
+        };
+        const double order = observed_order(run, exact, c.h);
+        t.expect(std::abs(order - c.order) < 0.6,
+                 std::format("method {}: observed order {}", static_cast<int>(c.method), order));
+        // Every quadratic invariant is kept: the momentum of Kepler, the radius of the oscillator.
+        const auto s = solve_ivp(oscillator, 0.0, std::vector{1.0, 0.0}, 500.0, {.method = c.method, .initial_step = 0.5});
+        const auto k = solve_ivp(kepler, 0.0, kepler_start(0.3), 100.0, {.method = c.method, .initial_step = 0.1});
+        t.expect(s && std::abs(std::hypot(s->final_state()[0], s->final_state()[1]) - 1.0) < 1e-12,
+                 "the radius of the oscillator");
+        t.expect(k && std::abs(momentum(k->final_state()) - momentum(kepler_start(0.3))) < 1e-12,
+                 "the angular momentum");
+        const auto mid = s ? s->at(250.25) : Result<std::vector<double>>{std::vector<double>{}};
+        t.expect(s && mid && std::abs(mid->at(0) - std::cos(250.25)) < 30.0, "continuous output exists");
+    }
+    // One midpoint step of y' = -y is (1 - h/2) / (1 + h/2).
+    const auto one = solve_ivp(decay, 0.0, std::vector{1.0}, 1.0, {.method = implicit_midpoint, .initial_step = 1.0});
+    t.expect(one && std::abs(one->final_state()[0] - 1.0 / 3.0) < 1e-15, "a midpoint step");
+    refused(t, solve_separable(kKeplerSplit, 0.0, std::vector{1.0, 0.0}, std::vector{0.0, 1.0}, 1.0, {.initial_step = 0.1}),
+            MathError::domain_error, "a method that is not symplectic splitting");
+    refused(t, kepler_split(verlet, 0.3, 1.0, 0.0), MathError::domain_error, "no step");
+}
+
+// --- Boundary value problems and sensitivities -------------------------------
+
+auto boundary_values(TestContext& t) -> void {
+    // y'' = -y, y(0) = 0, y(pi/2) = 2: y = 2 sin x.
+    const BoundaryResidual ends = [](State a, State b, Slope r) -> Result<void> {
+        r[0] = a[0];
+        r[1] = b[0] - 2.0;
+        return {};
+    };
+    // Bratu: y'' + exp(y) = 0, y(0) = y(1) = 0. The lower solution is
+    // y = -2 log(cosh((x - 1/2) u / 2) / cosh(u / 4)) with u = sqrt(2) cosh(u / 4).
+    const OdeRhs bratu = [](double, State y, Slope d) -> Result<void> {
+        d[0] = y[1];
+        d[1] = -std::exp(y[0]);
+        return {};
+    };
+    const BoundaryResidual zero = [](State a, State b, Slope r) -> Result<void> {
+        r[0] = a[0];
+        r[1] = b[0];
+        return {};
+    };
+    double u = 1.0;
+    for (int i = 0; i < 100; ++i) {
+        u = std::sqrt(2.0) * std::cosh(u / 4.0);
+    }
+    const auto exact = [u](double x) { return -2.0 * std::log(std::cosh((x - 0.5) * u / 2.0) / std::cosh(u / 4.0)); };
+    // eps y'' = y, y(0) = 1, y(1) = 0: a boundary layer of width sqrt(eps).
+    const OdeRhs layer = [](double, State y, Slope d) -> Result<void> {
+        d[0] = y[1];
+        d[1] = y[0] / 1e-4;
+        return {};
+    };
+    const BoundaryResidual step_down = [](State a, State b, Slope r) -> Result<void> {
+        r[0] = a[0] - 1.0;
+        r[1] = b[0];
+        return {};
+    };
+    const BvpGuess flat = [](double) { return std::vector{0.0, 0.0}; };
+    const BvpOptions fine{.tolerance = 1e-8};
+
+    const auto sine = solve_bvp_collocation(oscillator, ends, 0.0, pi / 2.0, flat, fine);
+    const auto lower = solve_bvp_collocation(bratu, zero, 0.0, 1.0, flat, fine);
+    const auto thin = solve_bvp_collocation(layer, step_down, 0.0, 1.0, flat, {.tolerance = 1e-6});
+    t.expect(sine.has_value() && lower.has_value() && thin.has_value(), "collocation solves");
+    for (int i = 0; i <= 50; ++i) {
+        const double x = i / 50.0;
+        if (sine) {
+            t.expect(std::abs(sine->at(x).value()[0] - 2.0 * std::sin(x)) < 1e-7, "2 sin x");
+        }
+        if (lower) {
+            t.expect(std::abs(lower->at(x).value()[0] - exact(x)) < 1e-7, std::format("Bratu at {}", x));
+        }
+        if (thin) {
+            const double want = std::sinh((1.0 - x) * 100.0) / std::sinh(100.0);
+            t.expect(std::abs(thin->at(x).value()[0] - want) < 1e-5, std::format("the layer at {}", x));
+        }
+    }
+    if (thin) {
+        const auto mesh = thin->mesh();
+        const std::size_t last = mesh.size() - 1;
+        const std::size_t before = last - 1;
+        t.expect(mesh[1] - mesh[0] < 0.25 * (mesh[last] - mesh[before]), "the mesh is finer in the layer");
+    }
+    t.expect(sine && sine->residual() <= 1e-8 && !sine->at(2.0), "the residual, and outside");
+
+    const auto shot = solve_bvp_shooting(oscillator, ends, 0.0, pi / 2.0, std::vector{0.0, 0.0}, fine);
+    t.expect(shot && std::abs(shot->state(0).value()[1] - 2.0) < 1e-7, "shooting finds y'(0) = 2");
+    const auto shot2 = solve_bvp_shooting(bratu, zero, 0.0, 1.0, std::vector{0.0, 0.0}, fine);
+    t.expect(shot2 && std::abs(shot2->at(0.5).value()[0] - exact(0.5)) < 1e-7, "shooting Bratu");
+
+    // Bratu with lambda = 4 has no solution.
+    const OdeRhs none = [](double, State y, Slope d) -> Result<void> {
+        d[0] = y[1];
+        d[1] = -4.0 * std::exp(y[0]);
+        return {};
+    };
+    const auto no = solve_bvp_collocation(none, zero, 0.0, 1.0, flat);
+    t.expect(!no && no.error() == MathError::not_converged, "no solution is not_converged");
+    t.expect(!solve_bvp_shooting(none, zero, 0.0, 1.0, std::vector{0.0, 0.0}), "and so by shooting");
+    t.expect(!solve_bvp_collocation(oscillator, ends, 1.0, 0.0, flat), "a must be below b");
+}
+
+auto sensitivities(TestContext& t) -> void {
+    // y' = -p0 y + p1, y(0) = 2: y = p1/p0 + (2 - p1/p0) exp(-p0 t).
+    const ParametricRhs f = [](double, State y, State p, Slope d) -> Result<void> {
+        d[0] = -p[0] * y[0] + p[1];
+        return {};
+    };
+    const std::vector<double> p{0.7, 1.4};
+    for (const OdeMethod m : {OdeMethod::dop853, OdeMethod::radau5, OdeMethod::bdf}) {
+        const auto s = solve_sensitivities(f, 0.0, std::vector{2.0}, p, 3.0, options(m, 1e-9, 1e-11));
+        t.expect(s.has_value(), "solves");
+        if (!s) {
+            continue;
+        }
+        const double x = 3.0;
+        const double decayed = std::exp(-0.7 * x);
+        const double by_rate = -1.4 / (0.7 * 0.7) * (1.0 - decayed) - x * (2.0 - 2.0) * decayed;
+        const double by_source = (1.0 - decayed) / 0.7;
+        const auto j = s->sensitivity(x).value();
+        t.expect(std::abs(s->state(x).value()[0] - 2.0) < 1e-7, "y stays at 2");
+        t.expect(j.size() == 2 && std::abs(j[0] - by_rate) < 1e-6 && std::abs(j[1] - by_source) < 1e-6,
+                 std::format("dy/dp = {}, {}", j[0], j[1]));
+    }
+    t.expect(!solve_sensitivities(f, 0.0, std::vector{2.0}, {}, 1.0), "no parameters");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -779,5 +1004,10 @@ auto main() -> int {
         .test("Jacobians", jacobians)
         .test("differential-algebraic systems", algebraic_systems)
         .test("events with stiff methods", stiff_events)
+        .test("the automatic choice", automatic)
+        .test("Adams-Bashforth-Moulton", adams_method)
+        .test("geometric methods", geometric)
+        .test("boundary value problems", boundary_values)
+        .test("sensitivities", sensitivities)
         .run();
 }

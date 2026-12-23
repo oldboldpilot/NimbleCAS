@@ -633,7 +633,10 @@ target_sources(nimblecas_odesolve PUBLIC
 target_sources(nimblecas_odesolve PRIVATE
   src/odesolve/driver.cpp
   src/odesolve/explicit.cpp
-  src/odesolve/stiff.cpp)
+  src/odesolve/stiff.cpp
+  src/odesolve/geometric.cpp
+  src/odesolve/adams.cpp
+  src/odesolve/bvp.cpp)
 target_link_libraries(nimblecas_odesolve PUBLIC nimblecas_core std_module)
 
 # ---- nimblecas.maxsat : weighted partial MaxSAT (core-guided, linear search, branch and bound) ----

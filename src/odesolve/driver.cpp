@@ -623,6 +623,9 @@ auto solve_ivp(const OdeRhs& f, double t0, std::span<const double> y0, double t1
         return make_error<OdeSolution>(MathError::domain_error);
     }
     odesolve_detail::System system{.f = f, .options = options, .n = y0.size()};
+    if (m == automatic && !options.mass.empty()) {
+        return make_error<OdeSolution>(MathError::domain_error);
+    }
     std::unique_ptr<odesolve_detail::Stepper> stepper;
     switch (m) {
         case dormand_prince54:
@@ -631,8 +634,38 @@ auto solve_ivp(const OdeRhs& f, double t0, std::span<const double> y0, double t1
         case radau5: stepper = odesolve_detail::make_radau(system); break;
         case bdf: stepper = odesolve_detail::make_bdf(system); break;
         case rodas4: stepper = odesolve_detail::make_rodas(system); break;
-        default: return make_error<OdeSolution>(MathError::not_implemented);
+        case adams: stepper = odesolve_detail::make_adams(system); break;
+        case implicit_midpoint:
+        case gauss4:
+        case gauss6: stepper = odesolve_detail::make_collocation(system, m); break;
+        case automatic: stepper = odesolve_detail::make_automatic(system); break;
+        default: return make_error<OdeSolution>(MathError::domain_error);
     }
+    return odesolve_detail::integrate(system, *stepper, t0, y0, t1);
+}
+
+auto solve_separable(const SeparableSystem& separable, double t0, std::span<const double> q0,
+                     std::span<const double> p0, double t1, const OdeOptions& options)
+    -> Result<OdeSolution> {
+    using enum OdeMethod;
+    const OdeMethod m = options.method;
+    std::vector<double> y0(q0.begin(), q0.end());
+    y0.insert(y0.end(), p0.begin(), p0.end());
+    if (!separable.velocity || !separable.force || q0.size() != p0.size() || !valid(options, y0, t0, t1) ||
+        (m != verlet && m != yoshida4 && m != yoshida6 && m != yoshida8)) {
+        return make_error<OdeSolution>(MathError::domain_error);
+    }
+    const std::size_t half = q0.size();
+    // The whole system, for the event functions' slope and the differencing of nothing else.
+    const OdeRhs whole = [&separable, half](double t, std::span<const double> y, std::span<double> d)
+        -> Result<void> {
+        if (auto ok = separable.velocity(t, y.subspan(half), d.first(half)); !ok) {
+            return ok;
+        }
+        return separable.force(t, y.first(half), d.subspan(half));
+    };
+    odesolve_detail::System system{.f = whole, .options = options, .n = y0.size()};
+    const auto stepper = odesolve_detail::make_composition(system, separable, m);
     return odesolve_detail::integrate(system, *stepper, t0, y0, t1);
 }
 
