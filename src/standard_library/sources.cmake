@@ -162,6 +162,8 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_orbit_perturbations.cpp
   src/standard_library/bind_orthopoly.cpp
   src/standard_library/bind_padic.cpp
+  src/standard_library/bind_painleve_rational.cpp
+  src/standard_library/bind_painleve_transformations.cpp
   src/standard_library/bind_parabolic_cylinder_w.cpp
   src/standard_library/bind_partition_functions.cpp
   src/standard_library/bind_pde.cpp
@@ -428,6 +430,8 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_orbit_perturbations
   nimblecas_orthopoly
   nimblecas_padic
+  nimblecas_painleve_rational
+  nimblecas_painleve_transformations
   nimblecas_parabolic_cylinder_w
   nimblecas_partition_functions
   nimblecas_pde
