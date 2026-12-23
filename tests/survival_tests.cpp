@@ -128,6 +128,11 @@ auto main() -> int {
                   t.expect(!fit_cox(Values{1, 2}, std::vector<int>{1, 1},
                                     RealMatrix::from_rows({{1}, {1}}).value()),
                            "constant covariate");
+                  // mpmath: the largest predictors leave the risk set first.
+                  const auto wide = cox_log_likelihood(
+                      Values{1, 2, 3, 4, 5, 6}, std::vector<int>(6, 1),
+                      RealMatrix::from_rows({{900}, {800}, {0}, {-5}, {3}, {1}}).value(), Values{1.0});
+                  t.expect(wide && close(*wide, -11.424280494045327, 1e-12), "predictors 900 apart");
               })
         .test("parametric",
               [](TestContext& t) {

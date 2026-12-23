@@ -449,6 +449,36 @@ auto table_domain() -> fuzz::Domain<CountTable> {
     return fuzz::vectors_of(fuzz::vectors_of(cell, 3, 3), 1, 3);
 }
 
+// Turning y over exchanges the two tails, small ones too.
+auto spearman_reflects(const Values& x, const Values& y, double slope) -> fuzz::Verdict {
+    const auto n = static_cast<std::ptrdiff_t>(std::min(x.size(), y.size()));
+    const Values a(x.begin(), x.begin() + n);
+    Values b(y.begin(), y.begin() + n);
+    std::ranges::transform(a, b, b.begin(), [slope](double u, double v) { return slope * u + v; });
+    const auto less = spearman(a, b, Alternative::less, PValueMethod::asymptotic);
+    for (double& v : b) {
+        v = -v;
+    }
+    const auto greater = spearman(a, b, Alternative::greater, PValueMethod::asymptotic);
+    if (!less || !greater) {
+        return fuzz::skip();
+    }
+    return fuzz::agree(less->p_value, greater->p_value, 1e-9);
+}
+// A permutation p-value does not depend on the unit of the data.
+auto permutation_has_no_unit(const Values& x, const Values& y, std::int64_t a, std::int64_t exponent)
+    -> fuzz::Verdict {
+    const auto scaled = [exponent](Values v) {
+        for (double& e : v) {
+            e = std::ldexp(e, static_cast<int>(exponent));
+        }
+        return v;
+    };
+    const auto one = permutation_test(x, y, mean_difference, alternative(a), 300);
+    const auto two = permutation_test(scaled(x), scaled(y), mean_difference, alternative(a), 300);
+    return holds(one && two && one->p_value == two->p_value, "the p-value changes with the unit");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -560,6 +590,10 @@ auto main() -> int {
             return p ? Result<double>{p->p_value} : make_error<double>(p.error());
         }, sample(wild(), 0, 5), sample(wild(), 0, 5), alternatives(), fuzz::integers(0, 300),
            fuzz::integers(0, 100))
+        .law("permutation_has_no_unit", permutation_has_no_unit, sample(fuzz::reals(-4, 4), 1, 5),
+             sample(fuzz::reals(-4, 4), 1, 5), alternatives(), fuzz::integers(-900, 900))
+        .law("spearman_reflects", spearman_reflects, sample(fuzz::reals(-4, 4), 3, 40),
+             sample(fuzz::reals(-4, 4), 3, 40), fuzz::reals(-20, 20))
         .function("bootstrap_interval", [](const Values& x, std::int64_t m, double confidence) {
             const auto b = bootstrap_interval(
                 x, [](std::span<const double> v) { return real_mean(v).value_or(0.0); }, 3,

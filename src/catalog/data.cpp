@@ -4015,7 +4015,7 @@ multistart_shard	auto multistart_shard(const ResidualFn& F, std::span<const std:
 reduce_multistart	auto reduce_multistart(std::span<const MultistartResult> shard_results) -> Result<SolveResult>	Driver-side reduction over shard results, using the SAME deterministic total order as the single-process sweep. Because shards partition the starts (disjoint global indices) and each shard reports its own best, folding the shard bests reproduces the global best exactly — the sweep is partition-independent. Returns domain_error when no shard yielded a candidate.)text",
 R"text(nonparametric	docs/reference/nonparametric.md	Rank tests, goodness of fit, exact tests, resampling, kernel density.
 RankTest	struct RankTest	
-mann_whitney	auto mann_whitney(std::span<const double> x, std::span<const double> y, Alternative alternative = Alternative::two_sided, PValueMethod method = PValueMethod::automatic) -> Result<RankTest>	Mann-Whitney U of the first sample (the number of pairs with x > y, ties counting half). Exact: the permutation distribution of the midranks, so ties are allowed; needs |x| |y| <= 2500. Asymptotic: normal with tie and continuity corrections. A two-sided p is twice the smaller tail, at most 1.
+mann_whitney	auto mann_whitney(std::span<const double> x, std::span<const double> y, Alternative alternative = Alternative::two_sided, PValueMethod method = PValueMethod::automatic) -> Result<RankTest>	Mann-Whitney U of the first sample (the number of pairs with x > y, ties counting half). Exact: the permutation distribution of the midranks, so ties are allowed; needs |x| |y| <= 2500 and |x| + |y| <= 600. Asymptotic: normal with tie and continuity corrections. A two-sided p is twice the smaller tail, at most 1.
 wilcoxon_signed_rank	auto wilcoxon_signed_rank(std::span<const double> x, Alternative alternative = Alternative::two_sided, PValueMethod method = PValueMethod::automatic) -> Result<RankTest>	Wilcoxon signed rank test of the differences x (paired differences, or observations minus the hypothesized median). Zero differences are dropped. The statistic is W+, the rank sum of the positive ones. Exact up to 500 non-zero differences.
 sign_test	auto sign_test(std::span<const double> x, Alternative alternative = Alternative::two_sided) -> Result<RankTest>	Exact binomial sign test of the median of x being zero; the statistic is the number of positive values; zeros are dropped.
 kruskal_wallis	auto kruskal_wallis(const std::vector<std::vector<double>>& groups, PValueMethod method = PValueMethod::automatic) -> Result<RankTest>	H with the tie correction. Exact (all assignments of the ranks to groups, at most 2e6 of them) or chi-square with k - 1 degrees of freedom. Always one-sided: large H.
@@ -4034,7 +4034,7 @@ mcnemar	auto mcnemar(std::int64_t b, std::int64_t c, PValueMethod method = PValu
 cochran_q	auto cochran_q(const std::vector<std::vector<int>>& outcomes) -> Result<RankTest>	Cochran's Q for a subjects x treatments table of 0 and 1; chi-square p.
 mean_difference	auto mean_difference(std::span<const double> x, std::span<const double> y) -> double	
 PermutationResult	struct PermutationResult	
-permutation_test	auto permutation_test(std::span<const double> x, std::span<const double> y, const TwoSampleStatistic& statistic, Alternative alternative = Alternative::two_sided, std::size_t resamples = 9999, std::uint64_t seed = 0) -> Result<PermutationResult>	Two-sample permutation test. All C(n, |x|) relabellings if there are at most `resamples`, else `resamples` random ones with p = (1 + count) / (1 + resamples). Two-sided counts |statistic| >= |observed|, so the statistic should be centred on zero.
+permutation_test	auto permutation_test(std::span<const double> x, std::span<const double> y, const TwoSampleStatistic& statistic, Alternative alternative = Alternative::two_sided, std::size_t resamples = 9999, std::uint64_t seed = 0) -> Result<PermutationResult>	Two-sample permutation test. All C(n, |x|) relabellings if there are at most `resamples`, else `resamples` random ones with p = (1 + count) / (1 + resamples). Two-sided counts |statistic| >= |observed|, so the statistic should be centred on zero. Values within 1e-12 of the largest statistic count as equal.
 BootstrapInterval	struct BootstrapInterval	
 bootstrap_interval	auto bootstrap_interval(std::span<const double> x, const Statistic& statistic, std::uint64_t seed, double confidence = 0.95, BootstrapMethod method = BootstrapMethod::bca, std::size_t resamples = 9999) -> Result<BootstrapInterval>	Quantiles of the resampled statistics interpolate linearly (Hyndman-Fan type 7). At least 2 observations and 100 resamples, at most 1e6. bca is undefined_value when every resample falls on one side of the estimate.
 kernel_bandwidth	auto kernel_bandwidth(std::span<const double> x, BandwidthRule rule) -> Result<double>	
@@ -6118,9 +6118,16 @@ chi	auto chi(double x) -> Result<double>
 digamma	auto digamma(double x) -> Result<double>	
 polygamma	auto polygamma(int n, double x) -> Result<double>	
 beta	auto beta(double a, double b) -> Result<double>	
-gammainc_p	auto gammainc_p(double a, double x) -> Result<double>	
+log_beta_function	auto log_beta_function(double a, double b) -> Result<double>	log B(a, b), without the difference of large log gamma functions.
+log_gamma_correction	auto log_gamma_correction(double a) -> double	log gamma(a) - [(a - 1/2) log a - a + log(2 pi) / 2] for a > 0, the error of Stirling's formula. With it a ratio of gamma functions of large arguments can be written without cancellation.
+deviance_term	auto deviance_term(double y, double mu, double d) -> double	y log(y / mu) - d for y >= 0 and mu > 0, where d = y - mu is given apart because the caller often knows it better than the difference. Accurate when y is close to mu.
+gammainc_p	auto gammainc_p(double a, double x) -> Result<double>	The regularized incomplete gamma functions P(a, x) and Q(a, x), and the incomplete beta function I_x(a, b). not_converged when a parameter is too large for the terms allowed.
 gammainc_q	auto gammainc_q(double a, double x) -> Result<double>	
 betainc	auto betainc(double a, double b, double x) -> Result<double>	
+TailPair	struct TailPair	Both at once. The smaller one is computed directly, so that it keeps its relative accuracy.
+gammainc_tails	auto gammainc_tails(double a, double x) -> Result<TailPair>	
+betainc_tails	auto betainc_tails(double a, double b, double x, double y) -> Result<TailPair>	`y` is 1 - x, given apart because it can be far below the rounding of x.
+betainc_ratio_tails	auto betainc_ratio_tails(double a, double b, double r, double log_r) -> Result<TailPair>	At x = 1 / (1 + r), the form in which the tails of the F and t distributions come. `log_r` is log(r), and is used where r is infinite.
 pochhammer	auto pochhammer(double x, int n) -> Result<double>	
 barnes_g	auto barnes_g(double z) -> Result<double>	
 erfi	auto erfi(double x) -> Result<double>	

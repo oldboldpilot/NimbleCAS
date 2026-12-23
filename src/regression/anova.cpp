@@ -125,14 +125,22 @@ template <class F>
 // E[inner(d S)] with S = sqrt(chi^2_df / df), integrated in log S. `d` places the lower end.
 template <class F>
 [[nodiscard]] auto studentize(double d, double df, F inner) -> double {
-    if (std::isinf(df) || df > 1e7) {
+    // The tail differs from that of the normal distribution by a relative d^4 / df at most, and d is
+    // below 80 where the tail is not 0.
+    if (df > 1e18) {
         return inner(d);
     }
     // The density of log S, up to a constant that the same quadrature supplies.
-    const auto log_density = [df](double u) { return 0.5 * df * (2.0 * u - std::expm1(2.0 * u)); };
+    const auto log_density = [df](double u) {
+        return std::abs(u) < 1e-3 ? -df * u * u * (1.0 + u * (2.0 / 3.0 + u * (1.0 / 3.0 + u * 2.0 / 15.0)))
+                                  : 0.5 * df * (2.0 * u - std::expm1(2.0 * u));
+    };
     const double spread = 1.0 / std::sqrt(df);
     const double centre = -0.5 * std::log1p(d * d / (2.0 * df));
-    const double lo = centre - std::max(45.0 / df, 12.0 * spread);
+    double lo = centre - std::max(45.0 / df, 12.0 * spread);
+    if (df > 1e4) {
+        lo = std::max(lo, -40.0 * spread);  // the density is 0 in double precision below
+    }
     double hi = 4.0 * spread;
     while (log_density(hi) > -45.0) {
         hi += spread;
