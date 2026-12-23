@@ -19,7 +19,8 @@ constexpr std::size_t max_derivative_order = 8;
 constexpr std::size_t max_nodes = 1500;
 constexpr std::uint32_t max_total_degree = 64;
 constexpr std::size_t max_terms = 4000;
-constexpr std::size_t max_work = 12000;  // digits of the data * order^2
+constexpr std::size_t max_work = 12000;         // digits of the data * order^2
+constexpr std::size_t max_system_factor = 3;    // two equations cost this much more
 
 // ---- polynomials in several variables -------------------------------------------------------
 
@@ -367,18 +368,19 @@ auto accumulate_term(MultiPoly& p, const Monomial& m, const BigRational& c) -> v
 
 // The coefficients of a series solution grow like (digits of the data) * order, and it takes
 // about order^3 operations on them.
-[[nodiscard]] auto affordable(std::span<const BigRational> data, std::size_t order) -> bool {
+[[nodiscard]] auto affordable(std::span<const BigRational> data, std::size_t order,
+                              std::size_t limit = max_work) -> bool {
     auto denominator = BigInt::from_i64(1);
     std::size_t numerator = 0;
     for (const auto& c : data) {
         const auto& d = c.denominator();
         denominator = denominator.multiply(d.divide(BigInt::gcd(denominator, d)).value_or(d));
         numerator = std::max(numerator, c.numerator().to_string().size());
-        if (denominator.to_string().size() > max_work) {
+        if (denominator.to_string().size() > limit) {
             return false;
         }
     }
-    return (denominator.to_string().size() + numerator) * order * order <= max_work;
+    return (denominator.to_string().size() + numerator) * order * order <= limit;
 }
 
 [[nodiscard]] auto all_coefficients(std::span<const MultiPoly> equations,
@@ -495,7 +497,8 @@ auto implicit_series_system(const ImplicitSystem& system, const ImplicitPoint& a
     }
     const std::array equations{*f, *g};
     const std::array start{at.u, at.v};
-    if (!affordable(all_coefficients(equations, std::array{at.x, at.u, at.v}), order)) {
+    if (!affordable(all_coefficients(equations, std::array{at.x, at.u, at.v}), order,
+                    max_work / max_system_factor)) {
         return make_error<SeriesPair>(MathError::not_implemented);
     }
     const auto solution = newton(equations, at.x, start, order);

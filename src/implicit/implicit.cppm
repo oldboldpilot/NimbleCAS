@@ -4,7 +4,8 @@
 //
 // Every series function is not_implemented when (digits of the common denominator of the data +
 // digits of its longest numerator) * order^2 is above 12000, because the exact numbers would
-// make the call run for very long.
+// make the call run for very long. For a system the limit is
+// 4000.
 //
 // Series coefficients are exact (BigRational). F must be a polynomial with exact coefficients
 // for the series functions; anything else is not_implemented. A singular point, where the

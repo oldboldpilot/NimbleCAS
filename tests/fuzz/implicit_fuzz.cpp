@@ -274,6 +274,9 @@ auto main() -> int {
     const auto expr = fuzz::expressions(3);
     const auto value = fuzz::big_rationals(4);
     const auto origin = fuzz::mixed(fuzz::one_of(std::vector{BigRational{}}), value, 0.2);
+    // Small orders, and now and then one at the limits.
+    const auto orders = fuzz::mixed(fuzz::integers(-1, 16), fuzz::integers(17, 140), 0.1);
+    const auto series = fuzz::mixed(any_series(12), any_series(40), 0.1);
     const auto tail = fuzz::vectors_of(fuzz::integers(-5, 5), 0, 8);
     return fuzz::Suite("fuzz: nimblecas.implicit", 200)
         .function("implicit_derivative",
@@ -286,16 +289,16 @@ auto main() -> int {
                       return implicit_series(f, "x", "y", x0, BigRational{},
                                              static_cast<std::size_t>(order));
                   },
-                  curves(), origin, fuzz::integers(-1, 140))
+                  curves(), origin, orders)
         .function("implicit_series_system",
                   [](const Expr& f, const Expr& g, const BigRational& x0, std::int64_t order) {
                       return implicit_series_system({f, g, "x", "y", "z"},
                                                     {x0, BigRational{}, BigRational{}},
                                                     static_cast<std::size_t>(order));
                   },
-                  curves(), system_curves(), origin, fuzz::integers(-1, 40))
-        .function("lagrange_inversion", lagrange_inversion, any_series(40), any_series(40))
-        .function("series_reversion", series_reversion, any_series(40))
+                  curves(), system_curves(), origin, orders)
+        .function("lagrange_inversion", lagrange_inversion, series, series)
+        .function("series_reversion", series_reversion, series)
         .law("implicit_series_solves", series_solves, polynomials(2), point, point,
              fuzz::integers(1, 9))
         .law("implicit_derivative_matches_series", derivative_matches_series, polynomials(2), point,

@@ -8,7 +8,7 @@ inversion. Series coefficients are exact; each solution is substituted back befo
 
 - Series functions need polynomials with exact coefficients (total degree at most 64).
 - Series order at most 128, and `(digits of the common denominator of the data + digits of the
-  longest numerator) * order^2` at most 12000.
+  longest numerator) * order^2` at most 12000 (4000 for a system).
 - Derivative order 1 to 8, and an expression of at most 1500 nodes. `implicit_derivative` accepts
   any function `nimblecas.diff` differentiates; its result holds where `F_y != 0`.
 - Singular points (`F_y = 0`, or a singular Jacobian) are refused; Puiseux expansions are not
