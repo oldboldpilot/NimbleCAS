@@ -193,6 +193,12 @@ struct KeplerAlgebra {
 namespace nimblecas {
 namespace {
 
+// n / d as one number. For d = 0, which no caller asks for, it stays the quotient n * d^-1.
+[[nodiscard]] auto fraction(std::int64_t n, std::int64_t d) -> Expr {
+    auto q = Expr::rational(n, d);
+    return q ? *std::move(q) : Expr::product({Expr::integer(n), Expr::power(Expr::integer(d), Expr::integer(-1))});
+}
+
 // --- small symbolic construction helpers -----------------------------------
 
 [[nodiscard]] auto neg(const Expr& a) -> Expr {
@@ -360,7 +366,7 @@ auto legendre_transform(const Expr& lagrangian, const Coordinates& coords)
     for (const std::string& v : coords.qdot) {
         c = substitute(c, Expr::symbol(v), Expr::integer(0));
     }
-    const Expr half = Expr::rational(1, 2).value();
+    const Expr half = fraction(1, 2);
     std::vector<Expr> h_terms;
     h_terms.reserve(n + 1);
     for (std::size_t i = 0; i < n; ++i) {
@@ -492,7 +498,7 @@ namespace {
     // c = H|_{p=0}; b = ∂H/∂p|_{p=0}; a = (1/2) ∂²H/∂p².
     const Expr c = substitute(H, p, Expr::integer(0));
     const Expr b = substitute(*dH, p, Expr::integer(0));
-    auto a = simplify(Expr::product({Expr::rational(1, 2).value(), *d2H}));
+    auto a = simplify(Expr::product({fraction(1, 2), *d2H}));
     if (!a) {
         return a;
     }
@@ -644,8 +650,8 @@ auto kepler_system(const Coordinates& coords, const Expr& mu) -> Result<KeplerSy
     if (!radicand) {
         return make_error<KeplerSystem>(radicand.error());
     }
-    const Expr inv_r = Expr::power(*radicand, Expr::rational(-1, 2).value());
-    auto H = simplify(Expr::sum({Expr::product({Expr::rational(1, 2).value(),
+    const Expr inv_r = Expr::power(*radicand, fraction(-1, 2));
+    auto H = simplify(Expr::sum({Expr::product({fraction(1, 2),
                                                 Expr::sum({square(p[0]), square(p[1]),
                                                            square(p[2])})}),
                                  neg(Expr::product({mu, inv_r}))}));

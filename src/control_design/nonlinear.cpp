@@ -17,6 +17,12 @@ namespace nimblecas::design {
 
 namespace {
 
+// n / d as one number. For d = 0, which no caller asks for, it stays the quotient n * d^-1.
+auto fraction(std::int64_t n, std::int64_t d) -> Expr {
+    auto q = Expr::rational(n, d);
+    return q ? *std::move(q) : Expr::product({Expr::integer(n), Expr::power(Expr::integer(d), Expr::integer(-1))});
+}
+
 using namespace detail;
 
 template <class T>
@@ -196,7 +202,7 @@ auto backstepping(const StrictFeedback& system, std::span<const double> gains)
         if (!alpha) {
             return fail<Backstepping>(alpha.error());
         }
-        squares.push_back(Expr::rational(1, 2).value().mul(z.pow(Expr::integer(2))));
+        squares.push_back(fraction(1, 2).mul(z.pow(Expr::integer(2))));
         out.z.push_back(std::move(z));
         out.virtual_inputs.push_back(*alpha);
     }

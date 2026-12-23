@@ -66,10 +66,50 @@ auto legendre_complex(TestContext& t) -> void {
     near(t, complex_elliptic_e(1.0), {1.0, 0.0}, "complex_elliptic_e");
     near(t, complex_elliptic_pi(Complex{0.5, 0.5}, Complex{-2.0, 1.0}), {1.195918251548969118, 0.5576134678613241582}, "complex_elliptic_pi");
     near(t, complex_elliptic_pi(3.0, 0.5), {-0.1929882084901393292, 0.0}, "complex_elliptic_pi");
+    // By quadrature of the defining integrals along the path.
+    near(t, complex_elliptic_pi(Complex{2.0, 1.0}, 0.5), {0.420978022430699928, 1.462149465259566695}, "Pi, Re n > 1");
+    near(t, complex_elliptic_pi(Complex{3.0, -2.0}, Complex{4.0, 1.0}), {1.546541641685453816, -0.6161434720321482033}, "Pi, Re m > 1");
+    t.expect(complex_elliptic_pi(2.0, 0.0) == Complex{}, "the principal value for m = 0");
+    near(t, complex_elliptic_d(0.5), 1.006861592507392893, "complex_elliptic_d");
+    near(t, complex_elliptic_d(Complex{2.0, 1.0}), {0.4624050500012716342, 0.6328781124463993939}, "complex_elliptic_d");
+    near(t, complex_elliptic_d(3.0), {0.175284481701696375, -0.7281460475820670618}, "complex_elliptic_d on the cut, from below");
+    near(t, complex_elliptic_d_inc(Complex{0.5, 0.75}, Complex{-1.0, 0.5}), {-0.1938154331431120646, 0.1203005810136023645}, "complex_elliptic_d_inc");
+    near(t, complex_elliptic_pi_inc(Complex{0.5, 0.75}, Complex{2.0, 1.0}, Complex{-1.0, 0.5}), {0.2882775916770791695, 0.5471186134742635301}, "complex_elliptic_pi_inc");
+    near(t, complex_elliptic_pi_inc(Complex{-1.25, 1.5}, Complex{-1.0, 2.0}, Complex{0.5, -1.0}), {-1.009532110424796111, 0.09758991311213364477}, "complex_elliptic_pi_inc");
+    near(t, complex_elliptic_pi_inc(Complex{0.75, -0.5}, 0.5, 0.25), {0.7061280440081736608, -0.6548452780638694051}, "complex_elliptic_pi_inc");
+    near(t, complex_elliptic_pi_inc(1.25, 2.0, 0.5), 0.1665849739306631933, "complex_elliptic_pi_inc, principal value");
     near(t, complex_elliptic_f(Complex{0.75, 1.5}, Complex{0.25, -2.0}), {-0.1998775574576710282, 1.221366239387242813}, "complex_elliptic_f");
     near(t, complex_elliptic_f(Complex{5.0, -0.5}, Complex{0.25, -2.0}), {3.682059685195776585, -1.677051073454249763}, "complex_elliptic_f");
     near(t, complex_elliptic_e_inc(Complex{0.75, 1.5}, Complex{0.25, -2.0}), {2.02313548041585141, 0.1467434004963707201}, "complex_elliptic_e_inc");
     near(t, complex_elliptic_e_inc(Complex{5.0, -0.5}, Complex{0.25, -2.0}), {5.845500490040840847, 1.775497424291669635}, "complex_elliptic_e_inc");
+}
+// By quadrature of 22.15.12 to 22.15.23.
+auto inverse_functions(TestContext& t) -> void {
+    near(t, inverse_jacobi(JacobiInverse::sn, 0.5, 0.25), 0.5294286270519058177, "arcsn");
+    near(t, inverse_jacobi(JacobiInverse::cn, 0.5, 0.25), 1.089550670051885402, "arccn");
+    near(t, inverse_jacobi(JacobiInverse::dn, 0.9375, 0.25), 0.7876781594040547649, "arcdn");
+    near(t, inverse_jacobi(JacobiInverse::cd, 0.5, 0.25), 1.156321727760690217, "arccd");
+    near(t, inverse_jacobi(JacobiInverse::sd, 0.75, 0.25), 0.7970472253705041676, "arcsd");
+    near(t, inverse_jacobi(JacobiInverse::nd, 1.125, 0.25), 1.214034387269042039, "arcnd");
+    near(t, inverse_jacobi(JacobiInverse::dc, 1.5, 0.25), 0.940663976099642809, "arcdc");
+    near(t, inverse_jacobi(JacobiInverse::nc, 1.5, 0.25), 0.8641186851032779114, "arcnc");
+    near(t, inverse_jacobi(JacobiInverse::sc, 1.5, 0.25), 1.018412015574369296, "arcsc");
+    near(t, inverse_jacobi(JacobiInverse::ns, 1.5, 0.25), 0.7450863787129532257, "arcns");
+    near(t, inverse_jacobi(JacobiInverse::ds, 1.5, 0.25), 0.6974963126847653491, "arcds");
+    near(t, inverse_jacobi(JacobiInverse::cs, 1.5, 0.25), 0.5961996847607106336, "arccs");
+    // 2 K - arccn(1/2) and 2 K - arccs(3/2)
+    near(t, inverse_jacobi(JacobiInverse::cn, -0.5, 0.25), 2.281950039573306684, "arccn beyond K");
+    near(t, inverse_jacobi(JacobiInverse::cs, -1.5, 0.25), 2.775301024864481452, "arccs beyond K");
+    near(t, complex_inverse_jacobi(JacobiInverse::sn, {0.5, 1.5}, {-1.0, 0.5}), {0.5933709503128454747, 1.019112728338715735}, "arcsn");
+    near(t, complex_inverse_jacobi(JacobiInverse::cn, {0.5, 1.5}, {-1.0, 0.5}), {1.284028772725221085, -0.6900204425551773115}, "arccn");
+    const auto k = complex_elliptic_k(0.5).transform([](Complex v) { return v.real(); });
+    t.expect(inverse_jacobi(JacobiInverse::sn, 1.0, 0.5) == k && inverse_jacobi(JacobiInverse::cs, 0.0, 0.5) == k && inverse_jacobi(JacobiInverse::dc, -1e300, 0.5) == k && inverse_jacobi(JacobiInverse::cn, 1.0, 0.5) == 0.0, "K and 0");
+    near(t, inverse_jacobi(JacobiInverse::sn, 0.5, 0.0), std::asin(0.5), "m = 0");
+    near(t, inverse_jacobi(JacobiInverse::sn, 0.5, 1.0), std::atanh(0.5), "m = 1");
+    const auto domain = std::unexpected(MathError::domain_error);
+    t.expect(inverse_jacobi(JacobiInverse::sn, 1.5, 0.5) == domain && inverse_jacobi(JacobiInverse::nc, 0.5, 0.5) == domain && inverse_jacobi(JacobiInverse::dn, 0.5, 0.5) == domain && inverse_jacobi(JacobiInverse::dn, -0.875, 0.5) == domain, "no real inverse");
+    t.expect(inverse_jacobi(JacobiInverse::sn, 1.0, 1.0) == domain && inverse_jacobi(JacobiInverse::cn, -0.5, 1.0) == domain && inverse_jacobi(JacobiInverse::dn, 1.0, 0.0) == domain && inverse_jacobi(JacobiInverse::cd, 0.5, 1.0) == domain, "infinite, and not defined");
+    t.expect(complex_inverse_jacobi(JacobiInverse::sn, 2.0, 0.5) == std::unexpected(MathError::not_implemented) && complex_inverse_jacobi(static_cast<JacobiInverse>(40), 0.5, 0.5) == domain, "on a cut, and no function");
 }
 auto bulirsch(TestContext& t) -> void {
     near(t, bulirsch_cel(0.1, 4.1, 1.2, 1.1), 1.546444269401795692, "bulirsch_cel");
@@ -89,15 +129,20 @@ auto refusals(TestContext& t) -> void {
              "R_F: two zeros, the cut, infinity");
     t.expect(complex_carlson_rc(1.0, 0.0) == domain && complex_carlson_rc(Complex{1.0, 1.0}, -1.0) == domain, "R_C");
     t.expect(complex_carlson_rd(1.0, 2.0, 0.0) == domain && complex_carlson_rj(1.0, 2.0, 3.0, 0.0) == domain, "a pole");
-    t.expect(complex_carlson_rj(Complex{-1.0, 1.0}, 2.0, 3.0, 1.0) == open, "R_J outside the proved region");
+    near(t, complex_carlson_rj(Complex{-1.0, 1.0}, 2.0, 3.0, 1.0), {0.4747254195185629949, -0.4008899943587270427}, "R_J by its definition");
+    near(t, complex_carlson_rj(Complex{-1.0, 1.0}, Complex{-2.0, -0.5}, Complex{0.5, 2.0}, Complex{-1.5, -0.25}), {0.03049767582467288125, 2.583171619775697219}, "R_J by its definition");
+    near(t, complex_carlson_rj(Complex{-2.0, -0.05}, 1.0, 2.0, -1.0), {0.8889393419195674897, 0.3650244517392892508}, "R_J, a singular point next to the detour");
+    t.expect(complex_carlson_rj(Complex{-0.5, 1.5}, 2.0, 1.0, 1.0) == complex_carlson_rd(Complex{-0.5, 1.5}, 2.0, 1.0) && complex_elliptic_pi_inc(Complex{0.0, 1.0}, 0.0, Complex{-1.0, 1.0}) == complex_elliptic_f(Complex{0.0, 1.0}, Complex{-1.0, 1.0}), "p equal to an argument");
+    near(t, complex_carlson_rj(0.0, Complex{-1.0, -2.0}, Complex{-3.0, 0.5}, -2.0), {0.06674297178185320619, 0.3977827057671466736}, "R_J, principal value");
     t.expect(carlson_rg(-1.0, 2.0, 3.0) == domain, "R_G");
     t.expect(carlson_r(1.0, std::array{1.0}, std::array{1.0}) == domain && carlson_r(1.0, std::array{2.0}, std::array{-1.0}) == domain &&
                  carlson_r(1.0, std::span<const double>{}, std::span<const double>{}) == domain,
              "R_{-a}: a' = 0, z < 0, no arguments");
     t.expect(carlson_r(1e-3, std::array{2.0}, std::array{1.0}) == open, "R_{-a} for a small a");
     t.expect(elliptic_d(1.0) == domain && elliptic_d_inc(2.0, 1.5) == domain && elliptic_d_inc(1.0, 4.0) == domain, "D");
-    t.expect(complex_elliptic_k(1.0) == domain && complex_elliptic_pi(1.0, 0.5) == domain && complex_elliptic_pi(Complex{2.0, 1.0}, 0.5) == open,
-             "K and Pi");
+    t.expect(complex_elliptic_k(1.0) == domain && complex_elliptic_pi(1.0, 0.5) == domain && complex_elliptic_d(1.0) == domain && complex_elliptic_pi(Complex{1e300, 1e300}, 0.5) == open,
+             "K, D and Pi");
+    t.expect(complex_elliptic_pi_inc(std::numbers::pi / 2.0, 2.0, Complex{0.5, 0.5}) == open && complex_elliptic_pi_inc(4.0, 1.0, 0.5) == domain && complex_elliptic_pi_inc(0.0, 2.0, 0.5) == Complex{}, "the incomplete Pi");
     t.expect(complex_elliptic_f(1.0, 4.0) == open && complex_elliptic_f(Complex{0.0, 400.0}, 0.5) == open, "F");
     t.expect(bulirsch_cel(0.0, 1.0, 1.0, 1.0) == domain && bulirsch_cel(1.0, 0.0, 1.0, 1.0) == domain && bulirsch_el3(2.0, 0.5, -0.25) == domain,
              "Bulirsch");
@@ -114,6 +159,7 @@ auto main() -> int {
         .test("R_G and R_{-a}", real_symmetric)
         .test("D", legendre)
         .test("complex Legendre integrals", legendre_complex)
+        .test("inverse functions of Jacobi", inverse_functions)
         .test("Bulirsch", bulirsch)
         .test("refusals", refusals)
         .run();

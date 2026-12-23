@@ -570,15 +570,10 @@ auto range(std::span<const Rational> data) -> Result<Rational> {
 }
 
 auto iqr(std::span<const Rational> data) -> Result<Rational> {
-    auto q1 = quantile(data, Rational::make(1, 4).value());
-    if (!q1) {
-        return q1;
-    }
-    auto q3 = quantile(data, Rational::make(3, 4).value());
-    if (!q3) {
-        return q3;
-    }
-    return q3->subtract(*q1);
+    const auto at = [&](std::int64_t quarters) {
+        return Rational::make(quarters, 4).and_then([&](const Rational& p) { return quantile(data, p); });
+    };
+    return at(1).and_then([&](const Rational& q1) { return at(3) - q1; });
 }
 
 auto modes(std::span<const Rational> data) -> Result<std::vector<Rational>> {

@@ -640,41 +640,40 @@ auto check_coins(const std::vector<std::uint64_t>& coins) -> Result<void> {
     if (coins.empty() || std::ranges::contains(coins, std::uint64_t{0})) {
         return make_error<void>(MathError::domain_error);
     }
-    if (coins.size() > 100 || std::ranges::min(coins) > 1000000 ||
-        std::ranges::max(coins) > 1000000000000ULL) {
+    if (coins.size() > 1000 || std::ranges::min(coins) > 1ULL << 20U || std::ranges::max(coins) > 1ULL << 40U) {
         return make_error<void>(MathError::overflow);
     }
     return {};
 }
 
-// Dijkstra over the residues modulo the smallest coin.
+// Boecker and Liptak: each coin goes twice round every circle of residues that it makes.
 auto residues(const std::vector<std::uint64_t>& coins) -> Residues {
     constexpr auto none = std::numeric_limits<std::uint64_t>::max();
     const std::uint64_t base = std::ranges::min(coins);
     Residues r{base, std::vector<std::uint64_t>(base, none), std::vector<std::size_t>(base)};
-    using Entry = std::pair<std::uint64_t, std::uint64_t>;
-    std::priority_queue<Entry, std::vector<Entry>, std::greater<>> queue;
     r.least[0] = 0;
-    queue.emplace(0, 0);
-    while (!queue.empty()) {
-        const auto [value, at] = queue.top();
-        queue.pop();
-        if (value != r.least[at]) {
-            continue;
+    for (std::size_t i = 0; i < coins.size(); ++i) {
+        const std::uint64_t coin = coins[i];
+        const std::uint64_t step = coin % base;
+        if (r.least[step] <= coin) {
+            continue;  // the coins before give this amount too
         }
-        for (std::size_t i = 0; i < coins.size(); ++i) {
-            const std::uint64_t next = value + coins[i];
-            const std::uint64_t slot = next % base;
-            if (next < r.least[slot]) {
-                r.least[slot] = next;
-                r.last[slot] = i;
-                queue.emplace(next, slot);
+        const std::uint64_t circles = std::gcd(coin, base);
+        for (std::uint64_t start = 0; start < circles; ++start) {
+            std::uint64_t at = start;
+            std::uint64_t value = none;
+            for (std::uint64_t k = 0; k < 2 * (base / circles); ++k) {
+                if (value != none && value + coin < r.least[at]) {
+                    r.least[at] = value + coin;
+                    r.last[at] = i;
+                }
+                value = r.least[at];
+                at = at + step < base ? at + step : at + step - base;
             }
         }
     }
     return r;
 }
-
 auto coprime_coins(const std::vector<std::uint64_t>& coins) -> Result<Residues> {
     if (auto ok = check_coins(coins); !ok) {
         return std::unexpected(ok.error());

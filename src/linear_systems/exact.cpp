@@ -33,7 +33,9 @@ auto build(std::size_t rows, std::size_t cols, const Element& f) -> BigMatrix {
             out.at(i).at(j) = f(i, j);
         }
     }
-    return BigMatrix::from_rows(std::move(out)).value();
+    // The rows have one length, so there is always a matrix.
+    auto m = BigMatrix::from_rows(std::move(out));
+    return m ? *std::move(m) : BigMatrix::zero(rows, cols);
 }
 
 auto shaped(const ExactStateSpace& s) -> bool {
@@ -41,8 +43,6 @@ auto shaped(const ExactStateSpace& s) -> bool {
     return s.a.cols() == n && s.b.rows() == n && s.c.cols() == n && s.d.rows() == s.c.rows() &&
            s.d.cols() == s.b.cols() && s.dt.sign() >= 0;
 }
-
-auto times(const BigMatrix& a, const BigMatrix& b) -> BigMatrix { return a.multiply(b).value(); }
 
 auto valid(const ExactTransfer& g) -> bool { return !g.den.is_zero() && g.dt.sign() >= 0; }
 
@@ -55,16 +55,15 @@ auto checked(BigRationalPoly num, BigRationalPoly den, const BigRational& dt)
 }
 
 // The columns of the Krylov matrix [b, a b, ..., a^(n-1) b].
-auto krylov(const BigMatrix& a, const BigMatrix& b) -> std::vector<BigMatrix> {
+auto krylov(const BigMatrix& a, const BigMatrix& b) -> Result<std::vector<BigMatrix>> {
     std::vector<BigMatrix> out;
     auto power = b;
-    for (std::size_t k = 0; k < a.rows(); ++k) {
+    return try_for_each(std::views::iota(0UZ, a.rows()), [&](std::size_t) {
         for (std::size_t j = 0; j < b.cols(); ++j) {
             out.push_back(build(a.rows(), 1, [&](std::size_t i, std::size_t) { return power.at(i, j); }));
         }
-        power = times(a, power);
-    }
-    return out;
+        return a.multiply(power).transform(assign_to(power));
+    }).transform([&] { return std::move(out); });
 }
 
 // A largest independent set of the columns.
@@ -86,37 +85,42 @@ auto basis_of(const std::vector<BigMatrix>& columns, std::size_t rows) -> BigMat
     return joined();
 }
 
-// Restricts the system to the reachable subspace.
-auto reachable_part(const ExactStateSpace& s) -> Result<ExactStateSpace> {
-    const auto v = basis_of(krylov(s.a, s.b), s.a.rows());
-    const std::size_t r = v.cols();
-    if (r == s.a.rows()) {
-        return s;
-    }
+// The system on the invariant subspace that the independent columns of v span.
+auto restricted(const ExactStateSpace& s, const BigMatrix& v) -> Result<ExactStateSpace> {
     auto out = s;
-    if (r == 0) {
+    if (v.cols() == 0) {
         out.a = BigMatrix::zero(0, 0);
         out.b = BigMatrix::zero(0, s.b.cols());
         out.c = BigMatrix::zero(s.c.rows(), 0);
         return out;
     }
     // v x = y has an exact solution here, so the normal equations give it.
-    const auto vt = v.transpose().value();
-    const auto gram = times(vt, v);
-    const auto a = gram.solve(times(vt, times(s.a, v)));
-    const auto b = gram.solve(times(vt, s.b));
-    if (!a || !b) {
-        return fail<ExactStateSpace>(a ? b.error() : a.error());
-    }
-    out.a = *a;
-    out.b = *b;
-    out.c = times(s.c, v);
-    return out;
+    const auto vt = v.transpose();
+    const auto gram = vt * v;
+    const auto solved = [&](const Result<BigMatrix>& y) {
+        return gram.and_then([&](const BigMatrix& g) { return y.and_then([&](const BigMatrix& right) { return g.solve(right); }); });
+    };
+    return zip_results(solved(vt * s.a.multiply(v)), solved(vt * s.b), s.c.multiply(v)).transform(unpacked([&](BigMatrix a, BigMatrix b, BigMatrix c) {
+        out.a = std::move(a);
+        out.b = std::move(b);
+        out.c = std::move(c);
+        return std::move(out);
+    }));
 }
 
-auto dual(const ExactStateSpace& s) -> ExactStateSpace {
-    return {.a = s.a.transpose().value(), .b = s.c.transpose().value(),
-            .c = s.b.transpose().value(), .d = s.d.transpose().value(), .dt = s.dt};
+// Restricts the system to the reachable subspace.
+auto reachable_part(const ExactStateSpace& s) -> Result<ExactStateSpace> {
+    return krylov(s.a, s.b).and_then([&](const std::vector<BigMatrix>& columns) {
+        const auto v = basis_of(columns, s.a.rows());
+        return v.cols() == s.a.rows() ? Result<ExactStateSpace>{s} : restricted(s, v);
+    });
+}
+
+auto dual(const ExactStateSpace& s) -> Result<ExactStateSpace> {
+    return zip_results(s.a.transpose(), s.c.transpose(), s.b.transpose(), s.d.transpose())
+        .transform(unpacked([&](BigMatrix a, BigMatrix b, BigMatrix c, BigMatrix d) {
+            return ExactStateSpace{.a = std::move(a), .b = std::move(b), .c = std::move(c), .d = std::move(d), .dt = s.dt};
+        }));
 }
 
 // --- Root counting ------------------------------------------------------------
@@ -138,36 +142,76 @@ auto changes(const std::vector<int>& signs) -> int {
     return count;
 }
 
-auto sturm(BigRationalPoly first, BigRationalPoly second) -> std::vector<BigRationalPoly> {
+auto sturm(BigRationalPoly first, BigRationalPoly second) -> Result<std::vector<BigRationalPoly>> {
     std::vector<BigRationalPoly> chain{std::move(first)};
-    while (!second.is_zero()) {
-        chain.push_back(std::move(second));
+    const auto unfinished = [](const BigRationalPoly& p) { return !p.is_zero(); };
+    return try_while(std::move(second), unfinished, [&](BigRationalPoly p) {
+        chain.push_back(std::move(p));
         const auto& a = chain.at(chain.size() - 2);
-        second = a.divide(chain.back()).value().remainder.negate();
-    }
-    return chain;
+        return a.divide(chain.back()).transform([](const auto& division) { return division.remainder.negate(); });
+    }).transform([&](const BigRationalPoly&) { return std::move(chain); });
 }
 
 // The Cauchy index of second / first over the whole line, deg second < deg first.
-auto cauchy_index(const BigRationalPoly& first, const BigRationalPoly& second) -> int {
-    std::vector<int> low;
-    std::vector<int> high;
-    for (const auto& p : sturm(first, second)) {
-        low.push_back(sign_at_end(p, true));
-        high.push_back(sign_at_end(p, false));
-    }
-    return changes(low) - changes(high);
+auto cauchy_index(const BigRationalPoly& first, const BigRationalPoly& second) -> Result<int> {
+    return sturm(first, second).transform([](const std::vector<BigRationalPoly>& chain) {
+        std::vector<int> low;
+        std::vector<int> high;
+        for (const auto& p : chain) {
+            low.push_back(sign_at_end(p, true));
+            high.push_back(sign_at_end(p, false));
+        }
+        return changes(low) - changes(high);
+    });
 }
 
 // Distinct roots of p below 0; p(0) != 0.
-auto negative_roots(const BigRationalPoly& p) -> int {
-    std::vector<int> low;
-    std::vector<int> at_zero;
-    for (const auto& q : sturm(p, p.derivative())) {
-        low.push_back(sign_at_end(q, true));
-        at_zero.push_back(q.coefficient(0).sign());
+auto negative_roots(const BigRationalPoly& p) -> Result<int> {
+    return sturm(p, p.derivative()).transform([](const std::vector<BigRationalPoly>& chain) {
+        std::vector<int> low;
+        std::vector<int> at_zero;
+        for (const auto& q : chain) {
+            low.push_back(sign_at_end(q, true));
+            at_zero.push_back(q.coefficient(0).sign());
+        }
+        return changes(low) - changes(at_zero);
+    });
+}
+
+// The roots of q, none of them on the imaginary axis, on its two sides.
+auto off_axis_distribution(const BigRationalPoly& q) -> Result<RootDistribution> {
+    // q(i w) = real(w) + i imaginary(w).
+    const auto n = static_cast<std::size_t>(q.degree());
+    std::vector<BigRational> real(n + 1);
+    std::vector<BigRational> imaginary(n + 1);
+    for (std::size_t k = 0; k <= n; ++k) {
+        const auto c = k % 4 < 2 ? q.coefficient(k) : q.coefficient(k).negate();
+        (k % 2 == 0 ? real : imaginary).at(k) = c;
     }
-    return changes(low) - changes(at_zero);
+    const auto r = BigRationalPoly::from_coeffs(std::move(real));
+    const auto i = BigRationalPoly::from_coeffs(std::move(imaginary));
+    const auto left_minus_right = n == 0       ? Result<int>{0}
+                                  : n % 2 == 0 ? cauchy_index(r, i).transform(std::negate{})
+                                               : cauchy_index(i, r);
+    return left_minus_right.transform([n](int difference) {
+        RootDistribution out;
+        out.stable = static_cast<std::size_t>((static_cast<int>(n) + difference) / 2);
+        out.unstable = n - out.stable;
+        return out;
+    });
+}
+
+// The negative roots of e with their multiplicities.
+auto negative_roots_counted(const BigRationalPoly& e) -> Result<std::size_t> {
+    struct Count {
+        BigRationalPoly rest;
+        std::size_t roots;
+    };
+    return try_while(Count{e, 0}, [](const Count& c) { return c.rest.degree() > 0; }, [](const Count& c) {
+        return zip_results(negative_roots(c.rest), c.rest.gcd(c.rest.derivative())).transform(unpacked([&](int distinct, BigRationalPoly repeated) {
+            return Count{std::move(repeated), c.roots + static_cast<std::size_t>(distinct)};
+        }));
+    }).transform([](const Count& c) { return c.roots; });
 }
 
 // Coefficients (1 + w)^k (1 - w)^(n - k).
@@ -323,57 +367,53 @@ auto to_transfer(const ExactStateSpace& s, std::size_t output, std::size_t input
     auto v = build(n, 1, [&](std::size_t i, std::size_t) { return s.b.at(i, input); });
     const auto column = v;
     auto m = BigMatrix::identity(n);
-    for (std::size_t k = 1; k <= n; ++k) {
+    return try_for_each(std::views::iota(1UZ, n + 1), [&](std::size_t k) {
         // v = M_k b and num gets c M_k b at the power n - k.
         BigRational value;
         for (std::size_t j = 0; j < n; ++j) {
             value = value.add(s.c.at(output, j).multiply(v.at(j, 0)));
         }
         num.at(n - k) = value;
-        const auto am = times(s.a, m);
-        BigRational trace;
-        for (std::size_t i = 0; i < n; ++i) {
-            trace = trace.add(am.at(i, i));
-        }
-        const auto c = trace.negate().divide(BigRational::from_int(static_cast<std::int64_t>(k)));
-        den.at(n - k) = c.value();
-        m = build(n, n, [&](std::size_t i, std::size_t j) {
-            return i == j ? am.at(i, j).add(den.at(n - k)) : am.at(i, j);
+        return s.a.multiply(m).and_then([&](const BigMatrix& am) {
+            BigRational trace;
+            for (std::size_t i = 0; i < n; ++i) {
+                trace = trace.add(am.at(i, i));
+            }
+            return trace.negate().divide(BigRational::from_int(static_cast<std::int64_t>(k))).and_then([&](const BigRational& c) {
+                den.at(n - k) = c;
+                m = build(n, n, [&](std::size_t i, std::size_t j) { return i == j ? am.at(i, j).add(c) : am.at(i, j); });
+                return m.multiply(column).transform(assign_to(v));
+            });
         });
-        v = times(m, column);
-    }
-    const auto d = s.d.at(output, input);
-    for (std::size_t k = 0; k <= n; ++k) {
-        num.at(k) = num.at(k).add(d.multiply(den.at(k)));
-    }
-    return checked(BigRationalPoly::from_coeffs(std::move(num)),
-                   BigRationalPoly::from_coeffs(std::move(den)), s.dt);
+    }).and_then([&] {
+        const auto d = s.d.at(output, input);
+        for (std::size_t k = 0; k <= n; ++k) {
+            num.at(k) = num.at(k).add(d.multiply(den.at(k)));
+        }
+        return checked(BigRationalPoly::from_coeffs(std::move(num)),
+                       BigRationalPoly::from_coeffs(std::move(den)), s.dt);
+    });
 }
 
 auto controllability_rank(const ExactStateSpace& s) -> Result<std::size_t> {
     if (!shaped(s)) {
         return fail<std::size_t>();
     }
-    return basis_of(krylov(s.a, s.b), s.a.rows()).cols();
+    return krylov(s.a, s.b).transform([&](const std::vector<BigMatrix>& columns) { return basis_of(columns, s.a.rows()).cols(); });
 }
 
 auto observability_rank(const ExactStateSpace& s) -> Result<std::size_t> {
     if (!shaped(s)) {
         return fail<std::size_t>();
     }
-    return controllability_rank(dual(s));
+    return dual(s).and_then(controllability_rank);
 }
 
 auto minimal_realization(const ExactStateSpace& s) -> Result<ExactStateSpace> {
     if (!shaped(s)) {
         return fail<ExactStateSpace>();
     }
-    const auto first = reachable_part(s);
-    if (!first) {
-        return first;
-    }
-    const auto second = reachable_part(dual(*first));
-    return second ? Result<ExactStateSpace>{dual(*second)} : second;
+    return reachable_part(s).and_then(dual).and_then(reachable_part).and_then(dual);
 }
 
 auto root_distribution(const BigRationalPoly& given) -> Result<RootDistribution> {
@@ -390,51 +430,26 @@ auto root_distribution(const BigRationalPoly& given) -> Result<RootDistribution>
     for (std::size_t k = 1; k < flipped.size(); k += 2) {
         flipped.at(k) = flipped.at(k).negate();
     }
-    const auto h = p.gcd(BigRationalPoly::from_coeffs(std::move(flipped)));
-    if (!h) {
-        return fail<RootDistribution>(h.error());
-    }
-    const auto quotient = p.divide(*h);
-    if (!quotient) {
-        return fail<RootDistribution>(quotient.error());
-    }
-    const auto& q = quotient->quotient;
-    RootDistribution out{.marginal = at_origin};
-    // q(i w) = real(w) + i imaginary(w).
-    const auto n = static_cast<std::size_t>(q.degree());
-    std::vector<BigRational> real(n + 1);
-    std::vector<BigRational> imaginary(n + 1);
-    for (std::size_t k = 0; k <= n; ++k) {
-        const auto c = k % 4 < 2 ? q.coefficient(k) : q.coefficient(k).negate();
-        (k % 2 == 0 ? real : imaginary).at(k) = c;
-    }
-    const auto r = BigRationalPoly::from_coeffs(std::move(real));
-    const auto i = BigRationalPoly::from_coeffs(std::move(imaginary));
-    const int left_minus_right = n == 0       ? 0
-                                 : n % 2 == 0 ? -cauchy_index(r, i)
-                                              : cauchy_index(i, r);
-    out.stable = static_cast<std::size_t>((static_cast<int>(n) + left_minus_right) / 2);
-    out.unstable = n - out.stable;
-    // h(s) = e(s^2): a negative root of e is a pair on the axis, any other a pair split by it.
-    std::vector<BigRational> even;
-    for (std::size_t k = 0; k < h->coefficients().size(); k += 2) {
-        even.push_back(h->coefficient(k));
-    }
-    auto e = BigRationalPoly::from_coeffs(std::move(even));
-    const auto pairs = static_cast<std::size_t>(e.degree());
-    std::size_t on_axis = 0;
-    while (e.degree() > 0) {
-        on_axis += static_cast<std::size_t>(negative_roots(e));
-        const auto repeated = e.gcd(e.derivative());
-        if (!repeated) {
-            return fail<RootDistribution>(repeated.error());
+    return p.gcd(BigRationalPoly::from_coeffs(std::move(flipped))).and_then([&](const BigRationalPoly& h) {
+        // h(s) = e(s^2): a negative root of e is a pair on the axis, any other a pair split by it.
+        std::vector<BigRational> even;
+        for (std::size_t k = 0; k < h.coefficients().size(); k += 2) {
+            even.push_back(h.coefficient(k));
         }
-        e = *repeated;
-    }
-    out.marginal += 2 * on_axis;
-    out.stable += pairs - on_axis;
-    out.unstable += pairs - on_axis;
-    return out;
+        const auto e = BigRationalPoly::from_coeffs(std::move(even));
+        const auto pairs = static_cast<std::size_t>(e.degree());
+        return p.divide(h)
+            .and_then([](const auto& division) { return off_axis_distribution(division.quotient); })
+            .and_then([&](const RootDistribution& others) {
+                return negative_roots_counted(e).transform([&](std::size_t on_axis) {
+                    RootDistribution out = others;
+                    out.marginal = at_origin + 2 * on_axis;
+                    out.stable += pairs - on_axis;
+                    out.unstable += pairs - on_axis;
+                    return out;
+                });
+            });
+    });
 }
 
 auto unit_circle_distribution(const BigRationalPoly& p) -> Result<RootDistribution> {

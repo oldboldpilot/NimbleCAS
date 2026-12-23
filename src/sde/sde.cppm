@@ -779,12 +779,7 @@ auto terminal_moments(const std::function<double(double)>& a,
                       const std::function<double(double)>& b_prime, double x0, double T,
                       std::uint64_t steps, std::uint64_t paths, std::uint64_t seed,
                       bool use_milstein) -> Result<std::pair<double, double>> {
-    auto terminals = simulate_terminal(a, b, b_prime, x0, T, steps,
-                                       paths, seed, use_milstein);
-    if (!terminals) {
-        return make_error<std::pair<double, double>>(terminals.error());
-    }
-    return compute_moments(terminals.value());
+    return simulate_terminal(a, b, b_prime, x0, T, steps, paths, seed, use_milstein).transform(compute_moments);
 }
 
 // --- Additional single-path integrators (all derivative-free) ---
@@ -848,12 +843,7 @@ auto terminal_moments_scheme(const std::function<double(double)>& a,
                              const std::function<double(double)>& b_prime, double x0, double T,
                              std::uint64_t steps, std::uint64_t paths, std::uint64_t seed,
                              Scheme scheme) -> Result<std::pair<double, double>> {
-    auto terminals = simulate_terminal_scheme(a, b, b_prime, x0, T,
-                                              steps, paths, seed, scheme);
-    if (!terminals) {
-        return make_error<std::pair<double, double>>(terminals.error());
-    }
-    return compute_moments(terminals.value());
+    return simulate_terminal_scheme(a, b, b_prime, x0, T, steps, paths, seed, scheme).transform(compute_moments);
 }
 
 // --- Jump-diffusion and drift-implicit (theta) additions ---

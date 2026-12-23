@@ -21,6 +21,7 @@ namespace nimblecas {
 static auto bind_zeta_functions_0(nimblecas::Library& library) -> void {
     library.add("zeta_functions", "complex_hurwitz_zeta", [](const std::complex<double>& a0, const std::complex<double>& a1) { return complex_hurwitz_zeta(a0, a1); });
     library.add("zeta_functions", "polylog_of_order", [](const std::complex<double>& a0, const std::complex<double>& a1) { return polylog_of_order(a0, a1); });
+    library.add("zeta_functions", "complex_lerch_phi", [](const std::complex<double>& a0, const std::complex<double>& a1, const std::complex<double>& a2) { return complex_lerch_phi(a0, a1, a2); });
     library.add("zeta_functions", "periodic_zeta", [](const double& a0, const std::complex<double>& a1) { return periodic_zeta(a0, a1); });
 }
 }  // namespace nimblecas

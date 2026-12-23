@@ -16,6 +16,8 @@ using odesolve_detail::Dense;
 using odesolve_detail::Segment;
 using odesolve_detail::Stepper;
 using odesolve_detail::System;
+using odesolve_detail::Target;
+using odesolve_detail::Trial;
 using odesolve_detail::Vector;
 
 constexpr std::size_t kMaxOrder = 8;  // of the predictor; the corrector is one higher
@@ -34,95 +36,76 @@ public:
         end_ = t_end;
         y_.assign(y.begin(), y.end());
         Vector f(system_.n);
-        if (auto ok = system_.rhs_at(t, y_, f); !ok) {
-            return ok;
-        }
-        const auto h = system_.first_step(t, y_, f, 1, t_end);
-        if (!h) {
-            return std::unexpected(h.error());
-        }
-        h_ = *h;
-        history_.assign(1, Past{t, std::move(f)});
-        order_ = 1;
-        steady_ = 0;
-        return {};
+        return system_.rhs_at(t, y_, f)
+            .and_then([&] { return system_.first_step(t, y_, f, 1, t_end); })
+            .transform([&](double h) {
+                h_ = h;
+                history_.assign(1, Past{t, std::move(f)});
+                order_ = 1;
+                steady_ = 0;
+            });
     }
 
     [[nodiscard]] auto step() -> Result<Segment> override {
-        const std::size_t n = system_.n;
-        const double direction = end_ >= t_ ? 1.0 : -1.0;
-        int failures = 0;
-        bool broken = false;
-        while (true) {
-            if (auto ok = system_.attempt(); !ok) {
-                return std::unexpected(ok.error());
-            }
-            const double size = system_.limit(h_);
-            const bool last = size * 1.01 >= std::abs(end_ - t_);
-            if (!last) {
-                if (auto ok = system_.resolve(t_, size); !ok) {
-                    return std::unexpected(broken ? MathError::undefined_value : ok.error());
-                }
-            }
-            const double t1 = last ? end_ : t_ + direction * size;
-            const double h = t1 - t_;
-            const Vector predicted = advance(integral(h, order_, std::nullopt), 1.0);
-            Vector slope(n);
-            bool finite = odesolve_detail::all_finite(predicted);
-            if (finite) {
-                const auto ok = system_.rhs(t1, predicted, slope);
-                if (!ok) {
-                    return std::unexpected(ok.error());
-                }
-                finite = *ok;
-            }
-            Segment segment{.t0 = t_, .t1 = t1, .y1 = {}, .polynomial = {}};
-            double error = 0.0;
-            if (finite) {
-                segment.polynomial = integral(h, order_, slope);
-                segment.y1 = advance(segment.polynomial, 1.0);
-                error = difference(segment.y1, advance(integral(h, order_ - 1, slope), 1.0));
-            }
-            Vector f1(n);
-            if (finite && std::isfinite(error) && error <= 1.0) {
-                const auto ok = system_.rhs(t1, segment.y1, f1);
-                if (!ok) {
-                    return std::unexpected(ok.error());
-                }
-                finite = *ok;
-            }
-            if (!finite || !std::isfinite(error)) {
-                ++system_.statistics.rejected;
-                h_ = 0.25 * std::abs(h);
-                order_ = 1;
-                steady_ = 0;
-                broken = true;
-                continue;
-            }
-            if (error > 1.0) {
-                ++system_.statistics.rejected;
-                const double q = static_cast<double>(order_);
-                h_ = std::abs(h) * std::clamp(0.9 * std::pow(error, -1.0 / (q + 1.0)), 0.2, 0.9);
-                if (++failures >= 2) {
-                    order_ = failures >= 3 ? 1 : std::max<std::size_t>(1, order_ - 1);
-                    steady_ = 0;
-                }
-                broken = false;
-                continue;
-            }
-            choose(h, segment.y1, slope, error, failures > 0);
-            history_.insert(history_.begin(), Past{t1, std::move(f1)});
-            if (history_.size() > kMaxOrder + 1) {
-                history_.pop_back();
-            }
-            t_ = t1;
-            y_ = segment.y1;
-            ++system_.statistics.steps;
-            return segment;
-        }
+        Trial trial;
+        return odesolve_detail::until_found<Segment>([&] {
+            return system_.attempt()
+                .and_then([&] { return odesolve_detail::target(system_, t_, end_, h_, trial.broken); })
+                .and_then([&](const Target& next) { return try_step(next.t1, trial); });
+        });
     }
 
 private:
+    // The step to t1, or nothing when it is rejected; h_ and order_ are then what to try next.
+    [[nodiscard]] auto try_step(double t1, Trial& trial) -> Result<std::optional<Segment>> {
+        const std::size_t n = system_.n;
+        const double h = t1 - t_;
+        const Vector predicted = advance(integral(h, order_, std::nullopt), 1.0);
+        Vector slope(n);
+        Vector f1(n);
+        Segment segment{.t0 = t_, .t1 = t1, .y1 = {}, .polynomial = {}};
+        double error = 0.0;
+        return (odesolve_detail::all_finite(predicted) ? system_.rhs(t1, predicted, slope) : Result<bool>{false})
+            .and_then([&](bool finite) {
+                if (finite) {
+                    segment.polynomial = integral(h, order_, slope);
+                    segment.y1 = advance(segment.polynomial, 1.0);
+                    error = difference(segment.y1, advance(integral(h, order_ - 1, slope), 1.0));
+                }
+                return finite && std::isfinite(error) && error <= 1.0 ? system_.rhs(t1, segment.y1, f1) : Result<bool>{finite};
+            })
+            .transform([&](bool finite) -> std::optional<Segment> {
+                if (!finite || !std::isfinite(error)) {
+                    ++system_.statistics.rejected;
+                    h_ = 0.25 * std::abs(h);
+                    order_ = 1;
+                    steady_ = 0;
+                    trial.broken = true;
+                    return std::nullopt;
+                }
+                if (error > 1.0) {
+                    ++system_.statistics.rejected;
+                    const double q = static_cast<double>(order_);
+                    h_ = std::abs(h) * std::clamp(0.9 * std::pow(error, -1.0 / (q + 1.0)), 0.2, 0.9);
+                    if (++trial.failures >= 2) {
+                        order_ = trial.failures >= 3 ? 1 : std::max<std::size_t>(1, order_ - 1);
+                        steady_ = 0;
+                    }
+                    trial.broken = false;
+                    return std::nullopt;
+                }
+                choose(h, segment.y1, slope, error, trial.failures > 0);
+                history_.insert(history_.begin(), Past{t1, std::move(f1)});
+                if (history_.size() > kMaxOrder + 1) {
+                    history_.pop_back();
+                }
+                t_ = t1;
+                y_ = segment.y1;
+                ++system_.statistics.steps;
+                return std::move(segment);
+            });
+    }
+
     // y + h times the integral from 0 to s of the polynomial through the last `count` slopes and,
     // if given, the one at the end of the step, as a polynomial in s.
     [[nodiscard]] auto integral(double h, std::size_t count, const std::optional<Vector>& end) const

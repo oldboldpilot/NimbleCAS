@@ -29,6 +29,7 @@ UNSAID = 0.4  # the text of two declarations without comments counts as this par
 # Words of names that say how something is done or given, and not what.
 MANNER = frozenset(stems("make create exact real complex numeric numerical big fast to from of with is as in on for "
                          "parallel batch distributed shard number function general simple all one two 1d 2d 3d nd"))
+LISTED = 0.60  # the known pairs were listed from here on, so that no small change of a score brings one over NEAR
 NEAR = 0.66  # from here on two declarations are taken for the same until someone says otherwise
 STRUCT = re.compile(r"(?:template <.*> )?struct ")
 KNOWN = ROOT / "config" / "catalog_known_pairs.txt"
@@ -111,7 +112,7 @@ class Compared:
     """A declaration as this module sees it."""
 
     def __init__(self, module, name, signature, description):
-        self.module, self.name, self.signature = module, name, signature
+        self.module, self.name, self.signature, self.description = module, name, signature, description
         words = [meaning(w) for w in stems(name.split("::")[-1])]
         self.words = frozenset(w for w in words if w not in MANNER) or frozenset(words)
         said = {meaning(w) for w in stems(description)}
@@ -243,16 +244,32 @@ def meant_pairs():
     return out
 
 
+def refers(a, b):
+    """Whether the comment of a names b and its module: "This is resolvent(Q, s) of nimblecas.semigroup."."""
+    return bool(re.search(rf"\b{b.name.split('::')[-1]}\b", a.description)) and bool(
+        re.search(rf"\bnimblecas\.{re.escape(b.module)}\b", a.description))
+
+
 def is_meant(a, b, meant):
     return any(fnmatch(a, x) and fnmatch(b, y) or fnmatch(b, x) and fnmatch(a, y) for x, y, _ in meant)
 
 
-def unexplained(modules):
-    """([(score, a, b)] near and neither known nor meant, [known pairs that are near no more])."""
+def unexplained(modules, least=NEAR):
+    """([(score, a, b)] near and neither known nor meant, [known pairs that are to go]). A pair stays known as long
+    as both names exist and nothing explains it: how rare a word is depends on the whole library, so that
+    scores move by a hundredth or two without a change in the pair."""
     known, meant = known_pairs(), meant_pairs()
-    near = Similarity(compared(modules)).pairs()
-    names = {(a.full, b.full) for _, a, b in near}
-    return (
-        [item for item in near if (item[1].full, item[2].full) not in known and not is_meant(item[1].full, item[2].full, meant)],
-        sorted(known - names),
-    )
+    everything = compared(modules)
+    named = {d.full: d for d in everything}
+
+    def explained(a, b):
+        return is_meant(a.full, b.full, meant) or refers(a, b) or refers(b, a)
+
+    new = [
+        (score, a, b) for score, a, b in Similarity(everything).pairs(least)
+        if (a.full, b.full) not in known and not explained(a, b)
+    ]
+    gone = [
+        (a, b) for a, b in known if a not in named or b not in named or explained(named[a], named[b])
+    ]
+    return new, sorted(gone)

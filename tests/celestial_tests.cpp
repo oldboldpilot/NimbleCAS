@@ -113,6 +113,8 @@ auto main() -> int {
               })
         .test("equation_of_centre_and_radius_series",
               [&](TestContext& t) {
+                  t.expect_that(cel::equation_of_centre_series(0), [](const auto& s) { return s.terms().empty(); },
+                                "nu - M through e^0 has no term");
                   auto nu = cel::equation_of_centre_series(5);
                   t.expect(nu.has_value(), "equation of the centre builds");
                   if (nu) {

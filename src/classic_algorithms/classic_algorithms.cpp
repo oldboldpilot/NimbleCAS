@@ -224,7 +224,8 @@ auto BuddyPool::allocate(std::size_t size) -> Result<Block> {
     if (k >= free_.size()) {
         return make_error<Block>(MathError::overflow);
     }
-    const std::size_t start = free_[k].extract(free_[k].begin()).value();
+    const std::size_t start = *free_[k].begin();
+    free_[k].erase(free_[k].begin());
     while (k > order) {  // keep the lower half, free the upper one
         --k;
         free_[k].insert(start + (std::size_t{1} << k));

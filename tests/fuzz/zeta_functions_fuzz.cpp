@@ -100,6 +100,33 @@ auto periodic(std::int64_t numerator, Complex s, std::int64_t k) -> fuzz::Verdic
     const Complex both_sides = value(periodic_zeta(x, real_order)) + value(periodic_zeta(-x, real_order));
     return both(moved ? fuzz::pass() : fuzz::Verdict{"the period"}, near(both_sides, want, 1e-14, "Fourier"));
 }
+// One law of three, as a value takes up to a tenth of a second: a step in a, the polylogarithm, and the even and odd terms.
+auto lerch(std::int64_t law, Complex z, Complex s, Complex a) -> fuzz::Verdict {
+    if (z == Complex{} || (a.imag() == 0.0 && a.real() <= 1.0 && 2.0 * a.real() == std::round(2.0 * a.real()))) {
+        return fuzz::skip();
+    }
+    const auto phi = [&](Complex x, Complex shift) { return complex_lerch_phi(x, s, shift); };
+    const auto first = std::exp(-s * std::log(a));
+    const auto agrees = [](Complex got, Complex want, double size, std::string_view what) { return near(got, want, 1e-13 * size, what); };
+    if (law == 0) {
+        return zip_results(phi(z, a), phi(z, a + 1.0)).transform([&](const auto& v) {
+            const Complex rest = z * std::get<1>(v);
+            return agrees(std::get<0>(v), first + rest, (1.0 + std::abs(s)) * std::abs(first) + std::abs(rest), "25.14.4");
+        }).value_or(fuzz::skip());
+    }
+    if (law == 1) {
+        return zip_results(phi(z, 1.0), polylog_of_order(s, z)).transform([&](const auto& v) { return agrees(z * std::get<0>(v), std::get<1>(v), std::abs(std::get<1>(v)), "Li_s"); }).value_or(fuzz::skip());
+    }
+    // The square of z is on the same side of the cut for |ph z| < pi / 2.
+    if (z.real() <= 0.0 || z.imag() == 0.0) {
+        return fuzz::skip();
+    }
+    return zip_results(phi(z, a), phi(z * z, a / 2.0), phi(z * z, (a + 1.0) / 2.0)).transform([&](const auto& v) {
+        const auto& [whole, even, odd] = v;
+        const Complex scale = std::pow(Complex{2.0}, -s);
+        return agrees(whole, scale * (even + z * odd), (1.0 + std::abs(s)) * std::abs(scale) * (std::abs(even) + std::abs(z * odd)), "the even and odd terms");
+    }).value_or(fuzz::skip());
+}
 // The sum over all characters is phi(f) f^(-s) zeta(s, 1 / f).
 auto all_characters(std::int64_t modulus, Complex s) -> fuzz::Verdict {
     const auto f = static_cast<std::uint64_t>(modulus);
@@ -160,6 +187,8 @@ auto main() -> int {
         .function("dirichlet_l", all_characters, fuzz::integers(1, 10), near_order)
         .function("dirichlet_l", functional, fuzz::integers(3, 12), fuzz::integers(1, 9), near_order)
         .function("complex_hurwitz_zeta", complex_hurwitz_zeta, wild, wild)
+        .function("complex_lerch_phi", lerch, fuzz::integers(0, 2), fuzz::complex_of(grid(200), grid(200)), fuzz::mixed(fuzz::complex_of(grid(400), grid(400)), whole, 0.3), a)
+        .function("complex_lerch_phi", complex_lerch_phi, wild, wild, wild)
         .function("polylog_of_order", polylog_of_order, wild, wild)
         .function("periodic_zeta", periodic_zeta, fuzz::any_real(), wild)
         .function("dirichlet_l", [](Complex order, std::int64_t f, const std::vector<std::int64_t>& e) {

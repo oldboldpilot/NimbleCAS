@@ -79,7 +79,8 @@ export namespace nimblecas {
 // >= la + lb - 1 (so the cyclic FFT convolution equals the linear one after truncation),
 // multiplies in the frequency domain, inverts, and takes the real part. If either input
 // is empty the result is empty. NUMERICAL (double): accurate to ~1e-10 for reasonable
-// sizes. Fails only with MathError::domain_error on internal-length overflow.
+// sizes. When one of them has at most 32 entries the sums are formed directly: exact for integers whose
+// sums stay below 2^53. Fails only with MathError::domain_error on internal-length overflow.
 [[nodiscard]] auto convolve(std::span<const double> a, std::span<const double> b)
     -> Result<std::vector<double>>;
 
@@ -95,6 +96,8 @@ namespace {
 [[nodiscard]] auto is_power_of_two(std::size_t n) -> bool {
     return n != 0 && (n & (n - 1)) == 0;
 }
+
+constexpr std::size_t kDirectConvolution = 32;
 
 // Smallest power of two >= n (at least 1). Returns MathError::overflow if no power of two
 // representable in std::size_t is large enough (the shift would wrap past the top bit).
@@ -286,6 +289,20 @@ auto convolve(std::span<const double> a, std::span<const double> b)
         return std::vector<double>{};  // convolution with an empty sequence is empty
     }
     const std::size_t out_len = la + lb - 1;
+    if (std::min(la, lb) <= kDirectConvolution) {
+        // Fewer operations than the transforms, and no rounding for integers.
+        if (!std::ranges::all_of(a, finite) || !std::ranges::all_of(b, finite)) {
+            return make_error<std::vector<double>>(MathError::domain_error);
+        }
+        std::vector<double> sums(out_len);
+        const auto [longer, shorter] = la < lb ? std::pair{b, a} : std::pair{a, b};
+        for (std::size_t i = 0; i < shorter.size(); ++i) {
+            const auto part = std::span{sums}.subspan(i, longer.size());
+            std::ranges::transform(part, longer, part.begin(), [x = shorter[i]](double sum, double y) { return sum + x * y; });
+        }
+        return std::ranges::all_of(sums, finite) ? Result<std::vector<double>>{std::move(sums)}
+                                                 : make_error<std::vector<double>>(MathError::overflow);
+    }
     auto m_res = next_power_of_two(out_len);
     if (!m_res) {
         return make_error<std::vector<double>>(m_res.error());
