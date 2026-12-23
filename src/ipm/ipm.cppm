@@ -355,6 +355,15 @@ struct StartPoint {
     if (!(by > 0.0) || !std::isfinite(by)) {
         return false;
     }
+    // b . y must be more than what is left when its terms cancel: with dependent rows y
+    // grows along a direction where A^T y and b . y are both zero but for rounding.
+    double size = 0.0;
+    for (std::size_t i = 0; i < b.size(); ++i) {
+        size += std::abs(b[i] * y[i]);
+    }
+    if (by <= 1e-8 * size) {
+        return false;
+    }
     double worst = 0.0;
     for (const double v : matt_vec(A, n, y)) {
         worst = std::max(worst, v);
@@ -368,7 +377,12 @@ struct StartPoint {
                                   double a_max) -> bool {
     const double cx = dot(c, x);
     const double c_max = inf_norm(c);
-    if (!(cx < 0.0) || !std::isfinite(cx)) {
+    double size = 0.0;
+    for (std::size_t i = 0; i < c.size(); ++i) {
+        size += std::abs(c[i] * x[i]);
+    }
+    // As above: a cost that is all cancellation is not a falling one.
+    if (!(cx < -1e-8 * size) || !std::isfinite(cx)) {
         return false;
     }
     return inf_norm(mat_vec(A, x)) / (a_max == 0.0 ? 1.0 : a_max) <= kCertify * (-cx / c_max);
