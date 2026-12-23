@@ -59,7 +59,6 @@ memo_postgres
 mmstrat
 modgcd_dist
 montecarlo
-mvpoly
 nlsolve
 numeigen
 numeric

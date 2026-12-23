@@ -4,7 +4,9 @@
 //
 // HONESTY: Every operation is exact over Q[x_1, ..., x_n] backed by BigRational.
 // Nothing truncates or rounds. Division returns MathError::division_by_zero on
-// zero divisor and MathError::domain_error when the divisor does not divide evenly.
+// zero divisor and MathError::domain_error when the divisor does not divide evenly. The
+// arithmetic operators and pow return polynomials, whose size grows with the inputs; the
+// functions that return a Result have the limits declared with them.
 
 export module nimblecas.mvpoly;
 
@@ -15,6 +17,18 @@ import nimblecas.bigrational;
 
 export namespace nimblecas {
 
+// The largest exponent MvPoly::evaluate accepts.
+inline constexpr std::size_t kMaxMvExponent = 100'000;
+
+// a + b, or the largest std::size_t when that does not fit. A degree that large is refused by
+// every function with a limit; wrapping round would give a small and wrong one.
+[[nodiscard]] constexpr auto add_saturating(std::size_t a, std::size_t b) noexcept
+    -> std::size_t {
+    return b > std::numeric_limits<std::size_t>::max() - a
+               ? std::numeric_limits<std::size_t>::max()
+               : a + b;
+}
+
 // Canonical sparse monomial: sorted (var, exp) pairs with exp > 0.
 struct Monomial {
     std::vector<std::pair<std::string, std::size_t>> powers;
@@ -23,7 +37,7 @@ struct Monomial {
 
     [[nodiscard]] auto total_degree() const noexcept -> std::size_t {
         std::size_t d = 0;
-        for (const auto& [_, e] : powers) d += e;
+        for (const auto& [_, e] : powers) d = add_saturating(d, e);
         return d;
     }
 
@@ -43,7 +57,8 @@ struct Monomial {
             } else if (other.powers[j].first < powers[i].first) {
                 res.powers.push_back(other.powers[j++]);
             } else {
-                res.powers.emplace_back(powers[i].first, powers[i].second + other.powers[j].second);
+                res.powers.emplace_back(powers[i].first,
+                                        add_saturating(powers[i].second, other.powers[j].second));
                 ++i;
                 ++j;
             }
@@ -266,6 +281,9 @@ public:
                 if (it == env.end()) {
                     return make_error<BigRational>(MathError::domain_error);
                 }
+                if (e > kMaxMvExponent) {
+                    return make_error<BigRational>(MathError::not_implemented);
+                }
                 auto p = it->second.pow(static_cast<std::int64_t>(e));
                 if (!p) return make_error<BigRational>(p.error());
                 term_val = term_val.multiply(*p);
@@ -288,7 +306,7 @@ public:
             }
             out.push_back(MvTerm{
                 std::move(m),
-                t.coeff.multiply(BigRational::from_int(static_cast<std::int64_t>(e)))});
+                t.coeff.multiply(BigRational::from_bigint(BigInt::from_u64(e)))});
         }
         return from_terms(std::move(out));
     }
@@ -305,8 +323,24 @@ public:
     }
 
 private:
+    // Variables in order, each once, with a positive exponent.
+    static void canonicalise(Monomial& m) {
+        std::ranges::sort(m.powers, {}, [](const auto& power) { return power.first; });
+        std::vector<std::pair<std::string, std::size_t>> out;
+        for (auto& [name, e] : m.powers) {
+            if (e == 0) continue;
+            if (!out.empty() && out.back().first == name) {
+                out.back().second = add_saturating(out.back().second, e);
+            } else {
+                out.emplace_back(std::move(name), e);
+            }
+        }
+        m.powers = std::move(out);
+    }
+
     void normalise() {
         if (terms_.empty()) return;
+        for (MvTerm& t : terms_) canonicalise(t.mon);
         std::ranges::sort(terms_, [](const MvTerm& a, const MvTerm& b) {
             return Monomial::grevlex_greater(a.mon, b.mon);
         });
@@ -327,219 +361,22 @@ private:
     std::vector<MvTerm> terms_;
 };
 
-// Exact division in Q[x_1, ..., x_n]: returns q such that a == b * q,
-// or division_by_zero if b == 0, or domain_error if b does not divide a evenly.
-[[nodiscard]] auto exact_divide(const MvPoly& a, const MvPoly& b) -> Result<MvPoly> {
-    if (b.is_zero()) {
-        return make_error<MvPoly>(MathError::division_by_zero);
-    }
-    if (a.is_zero()) {
-        return MvPoly::zero();
-    }
+// The limits of the functions that return a Result; past them they are not_implemented.
+inline constexpr std::size_t kMaxMvGcdDegree = 128;        // total degree of each mvgcd input
+inline constexpr std::size_t kMaxMvDivisionWork = 4'000'000;  // terms touched by a division
+inline constexpr std::size_t kMaxMvGcdWork = 4'000'000;    // term products of one mvgcd
 
-    MvPoly rem = a;
-    std::vector<MvTerm> quot_terms;
-    const Monomial& lt_b = b.leading_monomial();
-    const BigRational& lc_b = b.leading_coeff();
-    auto inv_lc_b = lc_b.reciprocal();
-    if (!inv_lc_b) {
-        return make_error<MvPoly>(inv_lc_b.error());
-    }
+// Exact division in Q[x_1, ..., x_n]: returns q such that a == b * q, or division_by_zero if
+// b == 0, domain_error if b does not divide a evenly, or not_implemented when the division
+// would exceed kMaxMvDivisionWork.
+[[nodiscard]] auto exact_divide(const MvPoly& a, const MvPoly& b) -> Result<MvPoly>;
 
-    // Bounded by term/degree reduction; guard against non-terminating bad input.
-    const std::size_t max_steps = (a.total_degree() + 1) * (a.terms().size() + 8) * 16 + 64;
-    for (std::size_t step = 0; step < max_steps && !rem.is_zero(); ++step) {
-        const Monomial& lt_r = rem.leading_monomial();
-        auto qm = lt_r.divide_exact(lt_b);
-        if (!qm) {
-            return make_error<MvPoly>(MathError::domain_error);
-        }
-        const BigRational qc = rem.leading_coeff().multiply(*inv_lc_b);
-        MvPoly sub_poly = MvPoly::from_terms({MvTerm{*qm, qc}});
-        quot_terms.push_back(MvTerm{std::move(*qm), qc});
-        rem = rem - (sub_poly * b);
-    }
+// Whether exact_divide(a, b) succeeds: false also when it is beyond the work limit.
+[[nodiscard]] auto divides(const MvPoly& a, const MvPoly& b) -> bool;
 
-    if (!rem.is_zero()) {
-        return make_error<MvPoly>(MathError::domain_error);
-    }
-    return MvPoly::from_terms(std::move(quot_terms));
-}
-
-[[nodiscard]] auto divides(const MvPoly& a, const MvPoly& b) -> bool {
-    return exact_divide(a, b).has_value();
-}
-
-namespace detail {
-
-[[nodiscard]] auto make_int_primitive(const MvPoly& p) -> MvPoly {
-    if (p.is_zero()) return MvPoly::zero();
-    BigInt lcm_den = BigInt::from_u64(1);
-    for (const auto& t : p.terms()) {
-        const BigInt& d = t.coeff.denominator();
-        const BigInt g_den = BigInt::gcd(lcm_den, d);
-        if (auto q = lcm_den.divide(g_den)) {
-            lcm_den = q->multiply(d);
-        }
-    }
-    std::vector<BigInt> int_coeffs;
-    int_coeffs.reserve(p.terms().size());
-    BigInt g = BigInt::from_u64(0);
-    for (const auto& t : p.terms()) {
-        auto q = t.coeff.multiply(BigRational::from_bigint(lcm_den)).numerator();
-        g = BigInt::gcd(g, q.abs());
-        int_coeffs.push_back(std::move(q));
-    }
-    if (g.is_zero()) return MvPoly::zero();
-    std::vector<MvTerm> out;
-    out.reserve(p.terms().size());
-    for (std::size_t i = 0; i < p.terms().size(); ++i) {
-        auto div = int_coeffs[i].divmod(g);
-        if (!div) return p;
-        out.push_back(MvTerm{p.terms()[i].mon, BigRational::from_bigint(div->first)});
-    }
-    auto res = MvPoly::from_terms(std::move(out));
-    if (!res.is_zero() && res.leading_coeff().sign() < 0) {
-        res = -res;
-    }
-    return res;
-}
-
-// Split polynomial as univariate in `var`: coeffs[d] is in Z[vars \ {var}].
-[[nodiscard]] auto coeffs_in_var(const MvPoly& p, std::string_view var) -> std::vector<MvPoly> {
-    const std::size_t deg = p.degree_in(var);
-    std::vector<std::vector<MvTerm>> buckets(deg + 1);
-    for (const auto& t : p.terms()) {
-        const std::size_t d = t.mon.degree_in(var);
-        buckets[d].push_back(MvTerm{t.mon.without_var(var), t.coeff});
-    }
-    std::vector<MvPoly> out(deg + 1);
-    for (std::size_t i = 0; i <= deg; ++i) {
-        out[i] = MvPoly::from_terms(std::move(buckets[i]));
-    }
-    return out;
-}
-
-[[nodiscard]] auto mvgcd_impl(const MvPoly& a_in, const MvPoly& b_in) -> Result<MvPoly>;
-
-[[nodiscard]] auto content_in_var(const MvPoly& p, std::string_view var) -> Result<MvPoly> {
-    auto cs = coeffs_in_var(p, var);
-    MvPoly c = MvPoly::zero();
-    for (const auto& ci : cs) {
-        if (ci.is_zero()) continue;
-        if (c.is_zero()) {
-            c = make_int_primitive(ci);
-        } else {
-            auto g = mvgcd_impl(c, ci);
-            if (!g) return make_error<MvPoly>(g.error());
-            c = *g;
-        }
-        if (c.is_constant()) {
-            return MvPoly::one();
-        }
-    }
-    return c.is_zero() ? MvPoly::one() : c;
-}
-
-[[nodiscard]] auto pseudo_rem_var(const MvPoly& a, const MvPoly& b, std::string_view var)
-    -> MvPoly {
-    if (a.is_zero() || b.is_zero()) return MvPoly::zero();
-    const std::size_t db = b.degree_in(var);
-    auto b_cs = coeffs_in_var(b, var);
-    const MvPoly& lcb = b_cs[db];
-
-    MvPoly r = a;
-    while (!r.is_zero() && r.degree_in(var) >= db) {
-        const std::size_t dr = r.degree_in(var);
-        auto r_cs = coeffs_in_var(r, var);
-        const MvPoly& lcr = r_cs[dr];
-        const std::size_t shift = dr - db;
-        MvPoly term = lcr * MvPoly::variable(std::string(var), shift);
-        r = (r * lcb) - (term * b);
-    }
-    return r;
-}
-
-[[nodiscard]] auto mvgcd_impl(const MvPoly& a_in, const MvPoly& b_in) -> Result<MvPoly> {
-    if (a_in.is_zero() && b_in.is_zero()) return MvPoly::zero();
-    if (a_in.is_zero()) return make_int_primitive(b_in);
-    if (b_in.is_zero()) return make_int_primitive(a_in);
-
-    MvPoly a = make_int_primitive(a_in);
-    MvPoly b = make_int_primitive(b_in);
-
-    auto vars_a = a.variables();
-    auto vars_b = b.variables();
-    if (vars_a.empty() || vars_b.empty()) {
-        return MvPoly::one();
-    }
-
-    // Pick a shared variable if one exists; otherwise GCD of coprime variable sets is 1.
-    std::string pivot;
-    for (const auto& va : vars_a) {
-        if (std::ranges::binary_search(vars_b, va)) {
-            pivot = va;
-            break;
-        }
-    }
-    if (pivot.empty()) {
-        return MvPoly::one();
-    }
-
-    auto ca = content_in_var(a, pivot);
-    auto cb = content_in_var(b, pivot);
-    if (!ca || !cb) return make_error<MvPoly>(MathError::domain_error);
-
-    auto common_c = mvgcd_impl(*ca, *cb);
-    if (!common_c) return make_error<MvPoly>(common_c.error());
-
-    auto ppa = exact_divide(a, *ca);
-    auto ppb = exact_divide(b, *cb);
-    if (!ppa || !ppb) return make_error<MvPoly>(MathError::domain_error);
-
-    MvPoly u = make_int_primitive(*ppa);
-    MvPoly v = make_int_primitive(*ppb);
-    if (u.degree_in(pivot) < v.degree_in(pivot)) {
-        std::swap(u, v);
-    }
-
-    while (!v.is_zero()) {
-        if (v.degree_in(pivot) == 0) {
-            u = MvPoly::one();
-            break;
-        }
-        MvPoly r = pseudo_rem_var(u, v, pivot);
-        if (r.is_zero()) {
-            u = v;
-            break;
-        }
-        auto cr = content_in_var(r, pivot);
-        if (!cr) return make_error<MvPoly>(cr.error());
-        auto ppr = exact_divide(r, *cr);
-        if (!ppr) return make_error<MvPoly>(ppr.error());
-        u = std::move(v);
-        v = make_int_primitive(*ppr);
-    }
-
-    return make_int_primitive((*common_c) * u);
-}
-
-}  // namespace detail
-
-// Exact monic GCD of two multivariate polynomials in Q[x_1, ..., x_n].
-// Verified by exact division of both inputs.
-[[nodiscard]] auto mvgcd(const MvPoly& a, const MvPoly& b) -> Result<MvPoly> {
-    if (a.is_zero() && b.is_zero()) return MvPoly::zero();
-    if (a.is_zero()) return b.monic();
-    if (b.is_zero()) return a.monic();
-
-    auto g = detail::mvgcd_impl(a, b);
-    if (!g) return make_error<MvPoly>(g.error());
-    MvPoly monic_g = g->monic();
-    if (!divides(a, monic_g) || !divides(b, monic_g)) {
-        return make_error<MvPoly>(MathError::domain_error);
-    }
-    return monic_g;
-}
+// Exact monic GCD of two multivariate polynomials in Q[x_1, ..., x_n], verified by exact
+// division of both inputs. A zero input gives the other one made monic. Inputs of total
+// degree above kMaxMvGcdDegree, or a computation beyond kMaxMvGcdWork, are not_implemented.
+[[nodiscard]] auto mvgcd(const MvPoly& a, const MvPoly& b) -> Result<MvPoly>;
 
 }  // namespace nimblecas

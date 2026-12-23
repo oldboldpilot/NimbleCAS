@@ -3221,6 +3221,7 @@ silhouette	auto silhouette(const RealMatrix& data, std::span<const int> labels) 
 Scaling	struct Scaling	
 classical_scaling	auto classical_scaling(const RealMatrix& distances, std::size_t dimensions) -> Result<Scaling>	Classical (Torgerson) scaling of a symmetric distance matrix with zero diagonal. domain_error when fewer than `dimensions` eigenvalues are positive.)text",
 R"text(mvpoly	docs/reference/mvpoly.md	Sparse multivariate polynomials over $\mathbb{Q}[x_1,\dots,x_n]$ (`MvPoly`), exact division, and recursive Primitive PRS `mvgcd`.
+add_saturating	constexpr auto add_saturating(std::size_t a, std::size_t b) noexcept -> std::size_t	a + b, or the largest std::size_t when that does not fit. A degree that large is refused by every function with a limit; wrapping round would give a small and wrong one.
 Monomial	struct Monomial	Canonical sparse monomial: sorted (var, exp) pairs with exp > 0.
 Monomial::is_one	auto is_one() const noexcept -> bool	
 Monomial::total_degree	auto total_degree() const noexcept -> std::size_t	
@@ -3251,9 +3252,9 @@ MvPoly::pow	auto pow(std::size_t n) const -> MvPoly
 MvPoly::monic	auto monic() const -> MvPoly	
 MvPoly::evaluate	auto evaluate(const std::unordered_map<std::string, BigRational>& env) const -> Result<BigRational>	
 MvPoly::partial_derivative	auto partial_derivative(std::string_view var) const -> MvPoly	
-exact_divide	auto exact_divide(const MvPoly& a, const MvPoly& b) -> Result<MvPoly>	Exact division in Q[x_1, ..., x_n]: returns q such that a == b * q, or division_by_zero if b == 0, or domain_error if b does not divide a evenly.
-divides	auto divides(const MvPoly& a, const MvPoly& b) -> bool	
-mvgcd	auto mvgcd(const MvPoly& a, const MvPoly& b) -> Result<MvPoly>	Exact monic GCD of two multivariate polynomials in Q[x_1, ..., x_n]. Verified by exact division of both inputs.)text",
+exact_divide	auto exact_divide(const MvPoly& a, const MvPoly& b) -> Result<MvPoly>	Exact division in Q[x_1, ..., x_n]: returns q such that a == b * q, or division_by_zero if b == 0, domain_error if b does not divide a evenly, or not_implemented when the division would exceed kMaxMvDivisionWork.
+divides	auto divides(const MvPoly& a, const MvPoly& b) -> bool	Whether exact_divide(a, b) succeeds: false also when it is beyond the work limit.
+mvgcd	auto mvgcd(const MvPoly& a, const MvPoly& b) -> Result<MvPoly>	Exact monic GCD of two multivariate polynomials in Q[x_1, ..., x_n], verified by exact division of both inputs. A zero input gives the other one made monic. Inputs of total degree above kMaxMvGcdDegree, or a computation beyond kMaxMvGcdWork, are not_implemented.)text",
 R"text(nlsolve	docs/reference/nlsolve.md	Kelley iterative solvers for `F(x)=0`: Newton/Broyden/Newton–Krylov(JFNK)/Anderson/Levenberg–Marquardt (numerical).
 SolveResult	struct SolveResult	Outcome of a solve. `x` is the best iterate found (always populated on a non-error return, even when converged == false). `residual_norm` is ||F(x)||_2 at that iterate.
 Options	struct Options	Shared tuning knobs. Sensible defaults are provided; the globalisation (Armijo line search) is ON by default because plain Newton is not globally convergent.
