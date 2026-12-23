@@ -62,7 +62,7 @@ Depends on [`core`](core.md), [`rng`](rng.md) (`splitmix64`, `counter_u64`,
 | :--- | :--- |
 | `OptionType` | `enum class { call, put }`. |
 | `Exercise` | `enum class { european, american, bermudan }`. |
-| `OptionSpec` | Immutable option contract + market state, built fluently via a `with_*` chain. Fields: `spot` (S, default 100), `strike` (K, 100), `rate` (r, continuously compounded, 0), `dividend_yield` (q, 0), `volatility` (σ annualised, 0.2), `time_to_expiry` (T years, 1.0), `type` (call). `payoff(s)` returns the intrinsic. Every `with_spot/strike/rate/dividend/volatility/expiry/type` returns a modified copy. |
+| `OptionSpec` | Immutable option contract + market state, built fluently via a `with_*` chain. Fields: `spot` (S, default 100), `strike` (K, 100), `rate` (r, continuously compounded, 0), `dividend_yield` (q, 0), `volatility` (σ annualised, 0.2), `time_to_expiry` (T years, 1.0), `type` (call). `payoff(s)` returns the intrinsic. Each of `with_spot`, `with_strike`, `with_rate`, `with_dividend`, `with_volatility`, `with_expiry` and `with_type` returns a modified copy. |
 | `Greeks` | `price`, `delta`, `gamma`, `vega`, `theta` (per-year), `rho` (all per unit change; divide vega/rho by 100 for per-percent). |
 | `ExtendedGreeks` | `vanna`, `charm`, `vomma` (= volga), `veta`, `speed`, `zomma`, `color`, `lambda` (elasticity), `dual_delta`, `dual_gamma`, `epsilon` (= psi, ∂price/∂dividend), `vera` (∂rho/∂vol), `ultima` (∂vomma/∂vol). |
 | `McResult` | A Monte Carlo estimate: `price`, `std_error`, `paths`; `confidence_half_width()` returns `1.96 · std_error`. |
@@ -95,7 +95,7 @@ Depends on [`core`](core.md), [`rng`](rng.md) (`splitmix64`, `counter_u64`,
 | :--- | :--- | :--- |
 | `black76_price` | `auto black76_price(bool is_call, double forward, double strike, double rate, double volatility, double time) -> Result<double>` | Option on a forward/futures price `F`: `e^{−rT}[F·N(d1) − K·N(d2)]` for a call. `forward <= 0`, `strike <= 0`, `time < 0`, or `volatility < 0` → `domain_error`. |
 | `digital_cash_or_nothing` | `auto digital_cash_or_nothing(const OptionSpec& spec, double cash) -> Result<double>` | Pays `cash` if in the money. Strict-positive `S`/`K`/`T`/`σ` required. |
-| `digital_asset_or_nothing` | `auto digital_asset_or_nothing(const OptionSpec& spec) -> Result<double>` | Pays the underlying if in the money. |
+| `digital_asset_or_nothing` | `auto digital_asset_or_nothing(const OptionSpec& spec) -> Result<double>` | Pays the underlying if in the money. Strict-positive `S`/`K`/`T`/`σ` required → `domain_error`. |
 | `barrier_option_mc` | `auto barrier_option_mc(const OptionSpec& spec, double barrier, bool knock_in, std::uint64_t paths, int steps, std::uint64_t seed) -> Result<McResult>` | Single-barrier option by reproducible MC with discrete monitoring at `steps` dates. **Statistical**: carries MC error and discrete-monitoring bias (documented). In/out parity `in + out == vanilla` holds up to MC error. `paths == 0`, `steps < 1`, `barrier <= 0`, or a bad spec → `domain_error`. |
 
 ## Trinomial lattice (Kamrad-Ritchken)
@@ -109,7 +109,7 @@ Depends on [`core`](core.md), [`rng`](rng.md) (`splitmix64`, `counter_u64`,
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
 | `monte_carlo_european` | `auto monte_carlo_european(const OptionSpec& spec, std::uint64_t paths, std::uint64_t seed) -> Result<McResult>` | European MC with antithetic variates (each index `i` produces the pair `±z`). Bit-reproducible under a fixed seed. `paths == 0` or a bad spec → `domain_error`. |
-| `monte_carlo_european_parallel` | `auto monte_carlo_european_parallel(const OptionSpec& spec, std::uint64_t paths, std::uint64_t seed) -> Result<McResult>` | The parallel counterpart: identical model and draw stream, but paths are priced in a **fixed block decomposition** across the fork-join runtime ([`parallel`](parallel.md)) and the block partials combined in index order. **Deterministic** — the result depends only on `(spec, paths, seed)`, never on thread count or scheduling (asserted bit-identical across calls). It equals `monte_carlo_european` to **FP tolerance** (`\|Δprice\| ≈ 1.7e-12`, i.e. non-associativity of the sum, far below the MC standard error), *not* bit-for-bit. A `perf` pass (Xeon Gold 6152) showed European MC is **compute/transcendental-bound** (IPC 2.09, ~25 % in scalar libm `log`+`exp`, RNG core already AVX-512), so it scales near-linearly with cores. Both pricers share `price_euro_block`, whose two GBM exponentials per path are batched through the deterministic [`simd::exp_into`](simd.md) (~1.38× on the serial pricer alone); `mc_bench` then measures the parallel pricer at **~1.02 B paths/s (≈26× the serial)** on that 88-thread box. Same guards as the serial pricer. |
+| `monte_carlo_european_parallel` | `auto monte_carlo_european_parallel(const OptionSpec& spec, std::uint64_t paths, std::uint64_t seed) -> Result<McResult>` | The parallel counterpart: identical model and draw stream, but paths are priced in a **fixed block decomposition** across the fork-join runtime ([`parallel`](parallel.md)) and the block partials combined in index order. **Deterministic** — the result depends only on `(spec, paths, seed)`, never on thread count or scheduling (asserted bit-identical across calls). It equals `monte_carlo_european` to **FP tolerance** (`\|Δprice\| ≈ 1.7e-12` (measurement conditions not stated), i.e. non-associativity of the sum, far below the MC standard error), *not* bit-for-bit. A `perf` pass (Xeon Gold 6152) showed European MC is **compute/transcendental-bound** (IPC 2.09, ~25 % in scalar libm `log`+`exp`, RNG core already AVX-512), so it scales near-linearly with cores. Both pricers share `price_euro_block`, whose two GBM exponentials per path are batched through the deterministic [`simd::exp_into`](simd.md) (~1.38× on the serial pricer alone; measurement conditions not stated); `mc_bench` then measures the parallel pricer at **~1.02 B paths/s (≈26× the serial)** on that 88-thread box. Same guards as the serial pricer. |
 | `geometric_asian_price` | `auto geometric_asian_price(const OptionSpec& spec, int steps) -> Result<double>` | **Closed form** for the discrete geometric-average Asian — the control-variate expectation and a validation oracle. At `steps == 1` it reduces **exactly** to Black-Scholes. `steps < 1` or a bad spec → `domain_error`. |
 | `monte_carlo_asian` | `auto monte_carlo_asian(const OptionSpec& spec, std::uint64_t paths, int steps, std::uint64_t seed, bool control_variate = true) -> Result<McResult>` | Arithmetic-average Asian by MC, using the geometric closed form as a control variate (a large variance reduction) when `control_variate`. `paths == 0` / `steps < 1` / bad spec → `domain_error`. |
 | `longstaff_schwartz_american` | `auto longstaff_schwartz_american(const OptionSpec& spec, std::uint64_t paths, int steps, std::uint64_t seed) -> Result<McResult>` | American exercise by least-squares MC (polynomial basis `{1, S, S²}`); floored at the immediate-exercise value. `paths < 4`, `steps < 1`, or a bad spec → `domain_error`. |
@@ -121,7 +121,7 @@ Pricing and Greeks are the linear combination of the legs.
 
 | Method | Signature | Behavior |
 | :--- | :--- | :--- |
-| `add` / `with` | `auto add(const OptionSpec& spec, double quantity) -> Portfolio&` | Append a signed leg. |
+| `add` / `with` | `auto add(const OptionSpec& spec, double quantity) -> Portfolio&`; `auto with(const Position& p) -> Portfolio&` | Append a signed leg. |
 | `legs` | `auto legs() const noexcept -> std::span<const Position>` | The positions. |
 | `value` | `auto value() const -> Result<double>` | Aggregate Black-Scholes value. Propagates a leg's `domain_error`. |
 | `greeks` | `auto greeks() const -> Result<Greeks>` | Aggregate (quantity-weighted) Greeks. |
@@ -160,57 +160,14 @@ exact**; MC results always carry `std_error`.
 ## Worked examples
 
 ```cpp
-import nimblecas.core;
 import nimblecas.pricing;
-import nimblecas.svgplot;
-using namespace nimblecas;
-using namespace nimblecas::pricing;
 
-// The canonical ATM one-year option: S=K=100, r=5%, sigma=20%, T=1.
-const auto call = OptionSpec{}.with_spot(100).with_strike(100).with_rate(0.05)
-                      .with_volatility(0.2).with_expiry(1.0);
-const auto put  = call.with_type(OptionType::put);
-
-// Black-Scholes value and delta match the textbook oracle.
-black_scholes_price(call).value();                 // ≈ 10.4506
-black_scholes_greeks(call).value().delta;          // ≈ 0.6368  (== N(d1))
-norm_cdf(0.0);                                      // 0.5
-
-// Put-call parity: C - P == S - K*e^{-r}.
-const double c = black_scholes_price(call).value();
-const double p = black_scholes_price(put).value();
-// c - p ≈ 100 - 100*exp(-0.05)
-
-// The trinomial tree converges to BS; American call (no dividend) == European.
-trinomial_price(call, 400, Exercise::european).value();   // ≈ BS
-trinomial_price(call, 400, Exercise::american).value();   // ≈ BS
-
-// Geometric Asian reduces EXACTLY to Black-Scholes at one averaging date.
-geometric_asian_price(call, 1).value() == c;              // true (to machine precision)
-geometric_asian_price(call, 50).value() < c;              // averaging lowers value
-
-// Monte Carlo: estimate + standard error, bit-reproducible under a fixed seed.
-const auto mc  = monte_carlo_european(call, 200000, 12345).value();  // mc.price ≈ BS
-const auto mc2 = monte_carlo_european(call, 200000, 12345).value();
-mc.price == mc2.price;                                    // true (reproducible)
-// The geometric control variate shrinks the Asian MC standard error:
-monte_carlo_asian(call, 50000, 20, 999, true).value().std_error
-    < monte_carlo_asian(call, 50000, 20, 999, false).value().std_error;   // true
-
-// Composable Portfolio: a long straddle.
-auto straddle = Portfolio::create().add(call, 1.0).add(put, 1.0);
-straddle.value().value();                                 // ≈ c + p
-straddle.payoff_at(120.0);                                // 20  (|S - K|)
-
-// Black-76 on the forward equals Black-Scholes; vanilla call == AON - K*CON.
-const double fwd = call.spot * std::exp(call.rate * call.time_to_expiry);
-black76_price(true, fwd, call.strike, call.rate, call.volatility,
-              call.time_to_expiry).value();               // ≈ c
-
-// Plotting yields an SVG string.
-PlotOptions opt{}; opt.title = "payoff";
-auto svg = payoff_diagram_svg(call, 50.0, 150.0, 64, opt);   // svg->find("<svg") != npos
+const auto deep = nimblecas::pricing::OptionSpec{}.with_strike(1.0);
+const auto v = nimblecas::pricing::implied_volatility(deep, 99.0);
+t.expect(v == std::unexpected(nimblecas::MathError::not_converged), "every small volatility gives 99");
 ```
+
+The lines ask for the implied volatility of a deep in-the-money call priced at 99, and the result is `not_converged` because the price does not depend on the volatility.
 
 ## See also
 

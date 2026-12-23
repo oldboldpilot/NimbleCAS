@@ -22,8 +22,7 @@ Everything lives in namespace `nimblecas::fixedincome`, all entry points are fre
 
 Imports [`nimblecas.core`](core.md) (`Result` / `MathError` / `make_error`) and
 [`nimblecas.finance`](finance.md). It reuses `finance::Date`, `finance::DayCount`, and
-`finance::year_fraction` for the calendar and day-count arithmetic, and `finance::bond_price` /
-`finance::bond_mduration` (via the sensitivity functions in group A). Numeric interfaces use
+`finance::year_fraction` for the calendar and day-count arithmetic, and `finance::bond_price` (via the sensitivity functions in group A). Numeric interfaces use
 `std::span<const double>`, `std::vector<double>`, `std::function<double(double)>`, and
 `std::optional<finance::Date>` from `import std;`.
 
@@ -148,74 +147,55 @@ struct AmortizationSchedule {
 | Condition | Error |
 | :--- | :--- |
 | Invalid coupon `frequency` (not 1, 2, or 4); `maturity <= settlement`; a negative `face`; a cashflow dated before settlement; an odd-period bond with `first_coupon <= issue`, `maturity < first_coupon`, `settlement < issue`, or `maturity <= last_interest`; `cfamounts` with `issue` after the first coupon | `MathError::domain_error` |
-| An out-of-domain fractional power: `(1 + y/f) <= 0` in discounting; `1 + simple·t <= 0`; `1 + rate/from_m <= 0`; `compound_rate <= −1`; `nominal_convert` with `from_m < 1` or `to_m < 1` | `MathError::domain_error` |
+| An out-of-domain fractional power: `(1 + y/f) <= 0` in discounting; `1 + yield·(settle→maturity) <= 0` in `price_mat`; `1 + simple·t <= 0`; `1 + rate/from_m <= 0`; `compound_rate <= −1`; `nominal_convert` with `from_m < 1` or `to_m < 1` | `MathError::domain_error` |
 | Empty / length-mismatched spans, or a span longer than `100000` entries, in `effective_duration`, `key_rate_durations`, `z_spread`, `frn_value`; `key_tenors` empty or not strictly increasing; a non-positive `bump` or `dy` | `MathError::domain_error` |
 | A non-finite discount factor `df(t)`, or a non-finite intermediate price | `MathError::domain_error` |
 | A non-finite coupon rate, face, redemption, yield, price or amortization `principal` / `rate_per_period`; a date outside the years 1 to 9999 | `MathError::domain_error` |
 | A non-finite amortization payment, balance or cashflow amount, or an infinite price or yield | `MathError::overflow` |
 | A schedule walk exceeding `4000` coupons (absurd tenor) | `MathError::domain_error` |
 | `amortizing_schedule` with `nper < 1`, `nper > 100000`, or `rate_per_period <= −1` | `MathError::domain_error` |
-| A zero base price in `duration_from_price` / `effective_duration` / `key_rate_durations`; a zero denominator `1 + yield·(settle→maturity)` or zero dirty price in `price_mat` / `yield_mat`; `t == 0` in the simple↔compound adapters; a zero amortization denominator | `MathError::division_by_zero` |
+| A zero base price in `duration_from_price` / `effective_duration` / `key_rate_durations`; a zero dirty price in `yield_mat`; a zero `settle→maturity` year fraction in `yield_mat`; `t == 0` in the simple↔compound adapters | `MathError::division_by_zero` |
 | A yield / spread inversion (`odd_first_yield`, `odd_last_yield`, `z_spread`) whose objective cannot be bracketed within the bounded search | `MathError::not_converged` |
 | Any error propagated from `finance::year_fraction` or `finance::bond_price` | as returned by `finance` |
 
 ## Worked examples
 
+Exact lines from the test `par bond, DV01/PV01 and effective duration match modified duration` in `tests/fixedincome_tests.cpp`:
+
 ```cpp
-import std;
-import nimblecas.core;
-import nimblecas.finance;
-import nimblecas.fixedincome;
-using namespace nimblecas;
-using namespace nimblecas::fixedincome;
-
-const auto settle   = finance::Date::of(2025, 1, 15).value();
-const auto maturity = finance::Date::of(2030, 1, 15).value();
-
-// (A) Sensitivities of a 5%-coupon semiannual bond yielding 6%, per 100 face.
-dv01(settle, maturity, 0.05, 0.06, 100.0, 2, finance::DayCount::thirty_360).value();   // > 0
-pv01(settle, maturity, 0.05, 0.06, 100.0, 2, finance::DayCount::thirty_360).value();   // ≈ dv01
-duration_from_price(settle, maturity, 0.05, 0.06, 100.0, 2,
-                    finance::DayCount::thirty_360).value();                             // years
-
-// Curve-based effective and key-rate durations. The tents partition unity, so the key-rate
-// durations sum to the effective duration.
-const std::vector<double> times{1.0, 2.0, 3.0};
-const std::vector<double> flows{5.0, 5.0, 105.0};
-auto df = [](double t) { return std::exp(-0.04 * t); };   // flat 4% continuous curve
-effective_duration(times, flows, df).value();
-const std::vector<double> tenors{1.0, 3.0};
-auto krd = key_rate_durations(times, flows, df, tenors).value();   // krd[0] + krd[1] ≈ eff. dur.
-
-// (B) Dated cashflows with a prorated odd first coupon (issue precedes the first period).
-const auto issue = finance::Date::of(2025, 2, 1).value();
-auto cf = cfamounts(settle, maturity, 0.05, 2, finance::DayCount::actual_actual,
-                    100.0, -1.0, issue).value();          // cf.amounts.back() includes redemption
-
-// (C) Coupon-date day counts obey coup_days_bs + coup_days_nc == coup_days (exact integers).
-const auto b = finance::DayCount::actual_actual;
-auto bs = coup_days_bs(settle, maturity, 2, b).value();
-auto nc = coup_days_nc(settle, maturity, 2, b).value();
-auto dd = coup_days(settle,   maturity, 2, b).value();
-// bs + nc == dd.
-
-// (E) Maturity-paying security: yield_mat inverts price_mat.
-auto pm = price_mat(settle, maturity, issue, 0.05, 0.06, b).value();
-yield_mat(settle, maturity, issue, 0.05, pm, b).value();  // ≈ 0.06
-
-// (F) Z-spread of a bond already repriced by its own curve is ~0.
-auto tgt = 0.0;
-for (std::size_t i = 0; i < times.size(); ++i) { tgt += flows[i] * df(times[i]); }
-z_spread(times, flows, df, tgt).value();                  // ≈ 0
-
-// (G) Nominal-rate compounding conversion round-trips.
-auto semi = annual_to_semiannual_nominal(0.10).value();
-semiannual_to_annual_nominal(semi).value();               // ≈ 0.10
-
-// (H) A fully-amortizing loan closes exactly: closing balance == 0.
-auto sched = amortizing_schedule(1000.0, 0.01, 12).value();
-sched.balance.back();                                     // == 0.0
+                  const auto s = D(2020, 1, 1);
+                  const auto m = D(2030, 1, 1);
+                  const double c = 0.05;
+                  // Par bond: coupon == yield priced on a coupon date == 100.
+                  const auto price_r = fin::bond_price(s, m, c, c, 100.0, 2, fin::DayCount::thirty_360);
+                  t.expect(price_r.has_value(), "price has a value");
+                  if (!price_r) { return; }
+                  const auto price = *price_r;
+                  t.expect(close(price, 100.0, 1e-9), "par bond prices at 100");
+                  const auto mdur_r = fin::bond_mduration(s, m, c, c, 2, fin::DayCount::thirty_360);
+                  t.expect(mdur_r.has_value(), "mdur has a value");
+                  if (!mdur_r) { return; }
+                  const auto mdur = *mdur_r;
+                  const auto dv_r = fi::dv01(s, m, c, c, 100.0, 2, fin::DayCount::thirty_360);
+                  t.expect(dv_r.has_value(), "dv has a value");
+                  if (!dv_r) { return; }
+                  const auto dv = *dv_r;
+                  const auto pv_r = fi::pv01(s, m, c, c, 100.0, 2, fin::DayCount::thirty_360);
+                  t.expect(pv_r.has_value(), "pv has a value");
+                  if (!pv_r) { return; }
+                  const auto pv = *pv_r;
+                  // DV01/PV01 ≈ modified_duration * price * 1e-4.
+                  t.expect(close(dv, mdur * price * 1e-4, 5e-4), "DV01 ~ mdur*price*1e-4");
+                  t.expect(close(pv, mdur * price * 1e-4, 5e-4), "PV01 ~ mdur*price*1e-4");
+                  t.expect(dv > 0.0, "DV01 positive for an ordinary bond");
+                  const auto eff_r = fi::duration_from_price(s, m, c, c, 100.0, 2, fin::DayCount::thirty_360);
+                  t.expect(eff_r.has_value(), "eff has a value");
+                  if (!eff_r) { return; }
+                  const auto eff = *eff_r;
+                  t.expect(close(eff, mdur, 1e-3), "effective duration ~ modified duration");
 ```
+
+The test passes when DV01 and PV01 are each within `5e-4` of modified duration times price times `1e-4`, and DV01 is positive.
 
 ## See also
 
