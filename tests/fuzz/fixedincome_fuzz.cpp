@@ -27,7 +27,7 @@ using Doubles = std::vector<double>;
 }
 
 [[nodiscard]] auto basis_of(std::int64_t b) -> DayCount {
-    constexpr std::array<DayCount, 5> all{DayCount::thirty_360, DayCount::actual_actual,
+    constexpr std::array<DayCount, 5> all{DayCount::thirty_360, DayCount::actual_actual_isda,
                                           DayCount::actual_360, DayCount::actual_365,
                                           DayCount::thirty_360e};
     return all.at(static_cast<std::size_t>(b));

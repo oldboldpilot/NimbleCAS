@@ -59,6 +59,7 @@ auto rounding(TestContext& t) -> void {
     t.expect((tenth * 3.0).contains(RealEnclosure{0.3}) && tenth.lower() < 0.1 && tenth.upper() > 0.1, "0.1");
     const auto lost = RealEnclosure{1e-200} * 1e-200;
     t.expect(lost.lower() < 0.0 || lost.upper() > 0.0, "underflow keeps the product inside");
+    t.expect(enclose_square(1e-200).lower() == 0.0 && enclose_sqrt(enclose_square(1e-200)).is_finite(), "a square is not negative");
     t.expect((RealEnclosure{1e200} * 1e200).lower() < kInf, "overflow keeps the product inside");
 
     tight(t, enclose_exp(1.0), 2.718281828459045235, "exp 1");

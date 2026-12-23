@@ -2445,9 +2445,8 @@ auto main() -> int {
                     }
                 }
             }
-
-            // 10. Fallback-oracle equality (CPU-only path test when !available())
-            if (!gpu::available()) {
+        })
+        .test_anywhere("a_logistic_fit_agrees_with_the_cpu_solver", [](TestContext& t) {
                 std::vector<double> t_pts = {0.0, 0.5, 1.0, 1.5, 2.0};
                 std::vector<double> th_true = {3.0, 1.5, 0.5};
                 std::vector<double> y_pts(5);
@@ -2457,9 +2456,9 @@ auto main() -> int {
                 std::vector<double> th0 = {2.5, 1.2, 0.4};
                 gpu::CurveFitProblem p{.model = gpu::FitModel::logistic, .t = t_pts, .y = y_pts, .theta0 = th0};
 
-                auto fallback_res = gpu::batched_curve_fit_lm(std::span<const gpu::CurveFitProblem>{&p, 1});
-                t.expect(fallback_res.has_value(), "CPU fallback returns value");
-                if (fallback_res) {
+                auto fit = gpu::batched_curve_fit_lm(std::span<const gpu::CurveFitProblem>{&p, 1});
+                t.expect(fit.has_value(), "the fit returns a value");
+                if (fit) {
                     const nlsolve::ResidualFn F = [&p](std::span<const double> th) -> std::vector<double> {
                         std::vector<double> r(p.t.size());
                         for (std::size_t i = 0; i < p.t.size(); ++i) {
@@ -2482,11 +2481,12 @@ auto main() -> int {
                     auto oracle_res = nlsolve::levenberg_marquardt(F, J, p.theta0, o, 1e-3);
                     t.expect(oracle_res.has_value(), "CPU oracle returns value");
                     if (oracle_res) {
-                        t.expect((*fallback_res)[0].theta == oracle_res->x, "CPU fallback theta equals oracle bit-for-bit");
-                        t.expect((*fallback_res)[0].residual_norm == oracle_res->residual_norm, "CPU fallback residual equals oracle bit-for-bit");
+                        t.expect(std::ranges::equal((*fit)[0].theta, oracle_res->x,
+                                                     [](double u, double v) { return std::abs(u - v) <= 1e-6; }),
+                                 "the same parameters as the CPU solver");
+                        t.expect(std::abs((*fit)[0].residual_norm - oracle_res->residual_norm) <= 1e-6, "the same residual");
                     }
                 }
-            }
         })
         .test("gpu_csr_that_reaches_outside_its_arrays_is_refused",
               [](TestContext& t) {

@@ -35,7 +35,7 @@
 // finance::bond_price bit-for-bit on a 30/360 basis. For actual/actual and actual/365 it is the
 // consistent "true-yield" convention rather than Excel's actual/actual-in-period street count,
 // and will diverge from Excel's ODDFPRICE/ODDLPRICE in the low-order digits (same class of
-// divergence finance already documents for DayCount::actual_actual).
+// divergence finance already documents for DayCount::actual_actual_isda).
 
 module;
 #include <cassert>

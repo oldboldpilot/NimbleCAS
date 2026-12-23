@@ -25,6 +25,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_boolean_functions.cpp
   src/standard_library/bind_calcvar.cpp
   src/standard_library/bind_celestial.cpp
+  src/standard_library/bind_certified_roots.cpp
   src/standard_library/bind_chaos.cpp
   src/standard_library/bind_classic_algorithms.cpp
   src/standard_library/bind_coding_theory.cpp
@@ -104,6 +105,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_jump_calculus.cpp
   src/standard_library/bind_kronprod.cpp
   src/standard_library/bind_krylov.cpp
+  src/standard_library/bind_lame_functions.cpp
   src/standard_library/bind_laplace.cpp
   src/standard_library/bind_latex.cpp
   src/standard_library/bind_legendre_general.cpp
@@ -194,6 +196,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_special.cpp
   src/standard_library/bind_spectra.cpp
   src/standard_library/bind_spectral.cpp
+  src/standard_library/bind_spheroidal_functions.cpp
   src/standard_library/bind_splitfield.cpp
   src/standard_library/bind_statbase.cpp
   src/standard_library/bind_statinfer.cpp
@@ -257,6 +260,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_boolean_functions
   nimblecas_calcvar
   nimblecas_celestial
+  nimblecas_certified_roots
   nimblecas_chaos
   nimblecas_classic_algorithms
   nimblecas_coding_theory
@@ -336,6 +340,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_jump_calculus
   nimblecas_kronprod
   nimblecas_krylov
+  nimblecas_lame_functions
   nimblecas_laplace
   nimblecas_latex
   nimblecas_legendre_general
@@ -429,6 +434,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_special
   nimblecas_spectra
   nimblecas_spectral
+  nimblecas_spheroidal_functions
   nimblecas_splitfield
   nimblecas_statbase
   nimblecas_statinfer

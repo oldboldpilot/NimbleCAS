@@ -50,9 +50,9 @@ The discounting exponent for a cashflow at date `D` is
 `year_fraction(settlement, D, basis) * frequency` — the **uniform-period** convention. For the
 30/360 family this is identical to the street/SIA grid (each period is exactly 180 / 90 days), so
 `odd_first_price` / `odd_last_price` with a **regular** stub reproduce `finance::bond_price`
-bit-for-bit on a 30/360 basis. For `actual_actual` and `actual_365` it is instead the consistent
+bit-for-bit on a 30/360 basis. For `actual_actual_isda` and `actual_365` it is instead the consistent
 **true-yield** convention rather than a per-period street count, and diverges in the low-order
-digits — the same class of divergence `finance` already documents for `DayCount::actual_actual`.
+digits — the same class of divergence `finance` already documents for `DayCount::actual_actual_isda`.
 
 ## API
 
@@ -189,11 +189,11 @@ auto krd = key_rate_durations(times, flows, df, tenors).value();   // krd[0] + k
 
 // (B) Dated cashflows with a prorated odd first coupon (issue precedes the first period).
 const auto issue = finance::Date::of(2025, 2, 1).value();
-auto cf = cfamounts(settle, maturity, 0.05, 2, finance::DayCount::actual_actual,
+auto cf = cfamounts(settle, maturity, 0.05, 2, finance::DayCount::actual_actual_isda,
                     100.0, -1.0, issue).value();          // cf.amounts.back() includes redemption
 
 // (C) Coupon-date day counts obey coup_days_bs + coup_days_nc == coup_days (exact integers).
-const auto b = finance::DayCount::actual_actual;
+const auto b = finance::DayCount::actual_actual_isda;
 auto bs = coup_days_bs(settle, maturity, 2, b).value();
 auto nc = coup_days_nc(settle, maturity, 2, b).value();
 auto dd = coup_days(settle,   maturity, 2, b).value();
