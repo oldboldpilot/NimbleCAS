@@ -10,19 +10,6 @@
 // (c) Q3: mTLS negative security leg: client presenting no client certificate is rejected at the transport
 //     layer with MathError::distributed_error upon attempting RPCs.
 
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <netinet/in.h>
-#include <signal.h>
-#include <spawn.h>
-#include <sys/socket.h>
-#include <sys/wait.h>
-#include <unistd.h>
-
-#include <csignal>
-#include <cstdlib>
-#include <cstring>
-
 import std;
 import nimblecas.core;
 import nimblecas.polynomial;
@@ -31,6 +18,7 @@ import nimblecas.modgcd_dist;
 import nimblecas.taskdag;
 import nimblecas.taskdag_sgee;
 import nimblecas.testing;
+import nimblecas.process_checks;
 
 #include "modgcd_sgee_ops.h"
 
@@ -56,317 +44,9 @@ using nimblecas::register_modgcd_ops;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
 
+namespace checks = nimblecas::checks;
+
 namespace {
-
-// The socket calls take the generic address type; this is the one place it is produced.
-[[nodiscard]] auto generic_address(sockaddr_in6& addr) -> sockaddr& {
-    return reinterpret_cast<sockaddr&>(addr);
-}
-
-[[nodiscard]] auto pick_free_ports(std::size_t n) -> std::vector<int> {
-    std::vector<int> fds;
-    std::vector<int> ports;
-    for (std::size_t i = 0; i < n; ++i) {
-        const int fd = ::socket(AF_INET6, SOCK_STREAM, 0);
-        if (fd < 0) {
-            break;
-        }
-        int on = 1;
-        ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
-        sockaddr_in6 addr{};
-        addr.sin6_family = AF_INET6;
-        addr.sin6_addr = in6addr_loopback;
-        addr.sin6_port = 0;
-        if (::bind(fd, &generic_address(addr), sizeof(addr)) != 0) {
-            ::close(fd);
-            break;
-        }
-        socklen_t len = sizeof(addr);
-        if (::getsockname(fd, &generic_address(addr), &len) != 0) {
-            ::close(fd);
-            break;
-        }
-        ports.push_back(ntohs(addr.sin6_port));
-        fds.push_back(fd);
-    }
-    for (const int fd : fds) {
-        ::close(fd);
-    }
-    return ports;
-}
-
-[[nodiscard]] auto http_get(int port, std::string_view path) -> std::string {
-    const int fd = ::socket(AF_INET6, SOCK_STREAM, 0);
-    if (fd < 0) {
-        return {};
-    }
-    sockaddr_in6 addr{};
-    addr.sin6_family = AF_INET6;
-    addr.sin6_addr = in6addr_loopback;
-    addr.sin6_port = htons(static_cast<std::uint16_t>(port));
-    if (::connect(fd, &generic_address(addr), sizeof(addr)) != 0) {
-        ::close(fd);
-        return {};
-    }
-    const std::string req =
-        std::format("GET {} HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n", path);
-    if (::write(fd, req.data(), req.size()) < 0) {
-        ::close(fd);
-        return {};
-    }
-    std::string resp;
-    std::array<char, 4096> buf{};
-    for (;;) {
-        const auto got = ::read(fd, buf.data(), buf.size());
-        if (got <= 0) {
-            break;
-        }
-        resp.append(buf.data(), static_cast<std::size_t>(got));
-    }
-    ::close(fd);
-    return resp;
-}
-
-struct NodeStatus {
-    bool ok{false};
-    bool is_leader{false};
-    std::uint64_t current_term{0};
-};
-
-[[nodiscard]] auto get_node_status(int health_port) -> NodeStatus {
-    const auto body = http_get(health_port, "/statusz");
-    if (body.empty()) {
-        return NodeStatus{.ok = false};
-    }
-    NodeStatus st{.ok = true};
-    st.is_leader = (body.find("\"is_leader\": true") != std::string::npos);
-    const auto term_pos = body.find("\"current_term\":");
-    if (term_pos != std::string::npos) {
-        const auto val_start = body.find_first_of("0123456789", term_pos + 15);
-        if (val_start != std::string::npos) {
-            const auto val_end = body.find_first_not_of("0123456789", val_start);
-            const auto term_str = body.substr(
-                val_start, val_end == std::string::npos ? std::string::npos : val_end - val_start);
-            (void)nimblecas::parse_number(term_str, st.current_term, 10);
-        }
-    }
-    return st;
-}
-
-struct LeaderInfo {
-    int node_index{-1};
-    std::uint64_t term{0};
-    int health_port{0};
-};
-
-[[nodiscard]] auto poll_leader(const std::vector<int>& health_ports,
-                               const std::vector<pid_t>& pids) -> std::pair<int, LeaderInfo> {
-    int count = 0;
-    LeaderInfo info;
-    for (std::size_t i = 0; i < health_ports.size(); ++i) {
-        if (pids[i] <= 0) {
-            continue;
-        }
-        auto st = get_node_status(health_ports[i]);
-        if (st.ok && st.is_leader) {
-            count++;
-            info.node_index = static_cast<int>(i);
-            info.term = st.current_term;
-            info.health_port = health_ports[i];
-        }
-    }
-    return {count, info};
-}
-
-[[nodiscard]] auto await_stable_leader(const std::vector<int>& health_ports,
-                                       const std::vector<pid_t>& pids,
-                                       std::chrono::milliseconds budget) -> std::optional<LeaderInfo> {
-    const auto deadline = std::chrono::steady_clock::now() + budget;
-    while (std::chrono::steady_clock::now() < deadline) {
-        auto [count, info] = poll_leader(health_ports, pids);
-        if (count == 1) {
-            return info;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    }
-    return std::nullopt;
-}
-
-struct SpawnEnv {
-    std::vector<std::string> storage;
-    std::vector<char*> ptrs;
-};
-
-[[nodiscard]] auto make_env(const std::vector<std::string>& overrides) -> SpawnEnv {
-    SpawnEnv env;
-    // Linux only: the file holds the environment this process started with, NUL-separated.
-    std::ifstream current("/proc/self/environ", std::ios::binary);
-    for (std::string entry; std::getline(current, entry, '\0');) {
-        if (entry.starts_with("SGEE_") || entry.starts_with("PORT=")) {
-            continue;
-        }
-        env.storage.push_back(entry);
-    }
-    for (const auto& o : overrides) {
-        env.storage.push_back(o);
-    }
-    env.ptrs.resize(env.storage.size() + 1);  // the last entry stays null
-    std::ranges::transform(env.storage, env.ptrs.begin(), [](std::string& s) { return s.data(); });
-    return env;
-}
-
-[[nodiscard]] auto spawn_logged(const std::string& path, const std::vector<std::string>& argv,
-                                SpawnEnv& env, const std::string& log_path) -> pid_t {
-    std::vector<std::string> args_storage{path};
-    args_storage.insert(args_storage.end(), argv.begin(), argv.end());
-    std::vector<char*> args(args_storage.size() + 1);  // the last entry stays null
-    std::ranges::transform(args_storage, args.begin(), [](std::string& s) { return s.data(); });
-
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_addopen(&fa, 1, log_path.c_str(),
-                                     O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    posix_spawn_file_actions_adddup2(&fa, 1, 2);
-
-    pid_t pid = -1;
-    const int rc = ::posix_spawn(&pid, path.c_str(), &fa, nullptr, args.data(), env.ptrs.data());
-    posix_spawn_file_actions_destroy(&fa);
-    return (rc == 0) ? pid : -1;
-}
-
-auto stop_process(pid_t pid, std::chrono::milliseconds grace = std::chrono::seconds(10)) -> int {
-    if (pid <= 0) {
-        return -1;
-    }
-    ::kill(pid, SIGTERM);
-    const auto deadline = std::chrono::steady_clock::now() + grace;
-    int status = 0;
-    for (;;) {
-        const pid_t r = ::waitpid(pid, &status, WNOHANG);
-        if (r == pid) {
-            return status;
-        }
-        if (std::chrono::steady_clock::now() >= deadline) {
-            ::kill(pid, SIGKILL);
-            ::waitpid(pid, &status, 0);
-            return status;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    }
-}
-
-[[nodiscard]] auto read_file(const std::string& path) -> std::string {
-    std::ifstream f(path, std::ios::binary);
-    if (!f) {
-        return {};
-    }
-    std::ostringstream ss;
-    ss << f.rdbuf();
-    return ss.str();
-}
-
-struct Certs {
-    std::filesystem::path dir;
-    std::string ca_crt;
-    std::string ca_key;
-    std::string node_crt;
-    std::string node_key;
-    std::string client_crt;
-    std::string client_key;
-};
-
-[[nodiscard]] auto generate_test_certs(const std::filesystem::path& dir,
-                                       const std::string& script_path) -> std::optional<Certs> {
-    std::error_code ec;
-    std::filesystem::create_directories(dir, ec);
-
-    std::string cmd = std::format("bash \"{}\" \"{}\"", script_path, dir.string());
-    const int rc = std::system(cmd.c_str());
-    if (rc != 0) {
-        return std::nullopt;
-    }
-
-    Certs certs;
-    certs.dir = dir;
-    certs.ca_crt = (dir / "ca.crt").string();
-    certs.ca_key = (dir / "ca.key").string();
-    certs.node_crt = (dir / "node.crt").string();
-    certs.node_key = (dir / "node.key").string();
-    certs.client_crt = (dir / "client.crt").string();
-    certs.client_key = (dir / "client.key").string();
-
-    if (!std::filesystem::exists(certs.ca_crt) ||
-        !std::filesystem::exists(certs.node_crt) ||
-        !std::filesystem::exists(certs.node_key) ||
-        !std::filesystem::exists(certs.client_crt) ||
-        !std::filesystem::exists(certs.client_key)) {
-        return std::nullopt;
-    }
-    return certs;
-}
-
-struct ClusterNode {
-    pid_t pid{-1};
-    int cport{0};
-    int qport{0};
-    int hport{0};
-    std::filesystem::path data_dir;
-};
-
-struct Cluster3Node {
-    std::string node_path;
-    std::string worker_path;
-    std::filesystem::path base_dir;
-    std::vector<ClusterNode> nodes;
-    std::vector<pid_t> workers;
-
-    ~Cluster3Node() {
-        for (auto it = workers.rbegin(); it != workers.rend(); ++it) {
-            stop_process(*it);
-        }
-        for (auto& n : nodes) {
-            stop_process(n.pid);
-        }
-        std::error_code ec;
-        std::filesystem::remove_all(base_dir, ec);
-    }
-
-    [[nodiscard]] auto endpoint(std::size_t i) const -> std::string {
-        return std::format("[::1]:{}", nodes[i].qport);
-    }
-
-    [[nodiscard]] auto endpoints() const -> std::vector<std::string> {
-        std::vector<std::string> eps;
-        for (const auto& n : nodes) {
-            eps.push_back(std::format("[::1]:{}", n.qport));
-        }
-        return eps;
-    }
-
-    [[nodiscard]] auto hports() const -> std::vector<int> {
-        std::vector<int> hp;
-        for (const auto& n : nodes) {
-            hp.push_back(n.hport);
-        }
-        return hp;
-    }
-
-    [[nodiscard]] auto pids() const -> std::vector<pid_t> {
-        std::vector<pid_t> p;
-        for (const auto& n : nodes) {
-            p.push_back(n.pid);
-        }
-        return p;
-    }
-
-    [[nodiscard]] auto node_log(std::size_t i) const -> std::string {
-        return (nodes[i].data_dir / "node.log").string();
-    }
-
-    [[nodiscard]] auto worker_log(std::size_t i) const -> std::string {
-        return (base_dir / std::format("worker{}.log", i + 1)).string();
-    }
-};
 
 }  // namespace
 
@@ -402,9 +82,8 @@ auto main() -> int {
     }
 
     // Verify openssl availability by generating throwaway test certs
-    const auto probe_dir = std::filesystem::temp_directory_path() /
-                           std::format("nc-modgcd-cluster-probe-{}", static_cast<long>(::getpid()));
-    const auto probe_certs = generate_test_certs(probe_dir, cert_script_path);
+    const auto probe_dir = checks::unique_directory("nc-modgcd-cluster-probe");
+    const auto probe_certs = checks::generate_test_certs(probe_dir, cert_script_path);
     std::error_code ec;
     std::filesystem::remove_all(probe_dir, ec);
     if (!probe_certs) {
@@ -416,21 +95,17 @@ auto main() -> int {
         .test("q1_modular_gcd_across_3_node_mtls_quorum_bit_identical_to_inproc",
               [&](TestContext& t) {
                   // --- (Q1) HEADLINE: 3-NODE QUORUM MODULAR GCD OVER mTLS -----------------------
-                  const auto ports = pick_free_ports(9);
+                  const auto ports = checks::free_ports(9);
                   t.expect(ports.size() == 9, "picked 9 free loopback ports");
                   if (ports.size() != 9) {
                       return;
                   }
 
-                  Cluster3Node cluster;
-                  cluster.node_path = node_path;
-                  cluster.worker_path = worker_path;
-                  cluster.base_dir =
-                      std::filesystem::temp_directory_path() /
-                      std::format("nc-modgcd-cluster-q1-{}", static_cast<long>(::getpid()));
+                  checks::Cluster cluster;
+                  cluster.base_dir = checks::unique_directory("nc-modgcd-cluster-q1");
                   std::filesystem::create_directories(cluster.base_dir, ec);
 
-                  const auto certs_opt = generate_test_certs(cluster.base_dir / "certs", cert_script_path);
+                  const auto certs_opt = checks::generate_test_certs(cluster.base_dir / "certs", cert_script_path);
                   t.expect(certs_opt.has_value(), "test certificates generated");
                   if (!certs_opt) {
                       return;
@@ -438,7 +113,7 @@ auto main() -> int {
                   const auto& certs = *certs_opt;
 
                   for (std::size_t i = 0; i < 3; ++i) {
-                      ClusterNode n;
+                      checks::ClusterNode n;
                       n.cport = ports[i * 3 + 0];
                       n.qport = ports[i * 3 + 1];
                       n.hport = ports[i * 3 + 2];
@@ -452,7 +127,7 @@ auto main() -> int {
                       cluster.nodes[0].cport, cluster.nodes[1].cport, cluster.nodes[2].cport);
 
                   for (std::size_t i = 0; i < 3; ++i) {
-                      auto env_vars = make_env({
+                      const std::vector<std::string> env_vars{
                           std::format("SGEE_NODE_ID={}", i + 1),
                           std::format("SGEE_PEERS={}", peers),
                           std::format("SGEE_CONSENSUS_PORT={}", cluster.nodes[i].cport),
@@ -466,21 +141,22 @@ auto main() -> int {
                           std::format("SGEE_TLS_CA_CERT={}", certs.ca_crt),
                           std::format("SGEE_TLS_CERT={}", certs.node_crt),
                           std::format("SGEE_TLS_KEY={}", certs.node_key),
-                      });
-                      cluster.nodes[i].pid =
-                          spawn_logged(node_path, {}, env_vars, cluster.node_log(i));
-                      t.expect(cluster.nodes[i].pid > 0, std::format("node {} spawned", i + 1));
-                      if (cluster.nodes[i].pid <= 0) {
+                      };
+                      cluster.nodes[i].process =
+                          checks::Process::start(node_path, {}, env_vars, cluster.node_log(i))
+                              .value_or(checks::Process{});
+                      t.expect(cluster.nodes[i].process.started(), std::format("node {} spawned", i + 1));
+                      if (!cluster.nodes[i].process.started()) {
                           return;
                       }
                   }
 
                   const auto leader_opt =
-                      await_stable_leader(cluster.hports(), cluster.pids(), std::chrono::seconds(20));
+                      cluster.await_leader(std::chrono::seconds(20));
                   t.expect(leader_opt.has_value(), "cluster elected leader within 20s");
                   if (!leader_opt) {
                       for (std::size_t i = 0; i < 3; ++i) {
-                          std::println("--- node{} log ---\n{}", i, read_file(cluster.node_log(i)));
+                          std::println("--- node{} log ---\n{}", i, checks::read_file(cluster.node_log(i)));
                       }
                       return;
                   }
@@ -489,7 +165,7 @@ auto main() -> int {
                   std::size_t q1_leaders = 0;
                   std::size_t q1_followers = 0;
                   for (std::size_t i = 0; i < 3; ++i) {
-                      const auto st = get_node_status(cluster.nodes[i].hport);
+                      const auto st = checks::node_status(cluster.nodes[i].hport);
                       t.expect(st.ok, std::format("node {} is healthy", i + 1));
                       if (st.ok) {
                           t.expect(st.current_term == leader_opt->term,
@@ -520,14 +196,14 @@ auto main() -> int {
                       "--cert", certs.client_crt,
                       "--key", certs.client_key,
                   };
-                  auto w_env1 = make_env({});
-                  auto w_env2 = make_env({});
                   cluster.workers.push_back(
-                      spawn_logged(worker_path, worker1_args, w_env1, cluster.worker_log(0)));
+                      checks::Process::start(worker_path, worker1_args, {}, cluster.worker_log(0))
+                          .value_or(checks::Process{}));
                   cluster.workers.push_back(
-                      spawn_logged(worker_path, worker2_args, w_env2, cluster.worker_log(1)));
-                  t.expect(cluster.workers[0] > 0 && cluster.workers[1] > 0, "two modgcd workers spawned");
-                  if (cluster.workers[0] <= 0 || cluster.workers[1] <= 0) {
+                      checks::Process::start(worker_path, worker2_args, {}, cluster.worker_log(1))
+                          .value_or(checks::Process{}));
+                  t.expect(cluster.workers[0].started() && cluster.workers[1].started(), "two modgcd workers spawned");
+                  if (!cluster.workers[0].started() || !cluster.workers[1].started()) {
                       return;
                   }
 
@@ -575,10 +251,10 @@ auto main() -> int {
                   t.expect(dist_gcd.has_value(), "distributed modular_gcd_with completes without transport abort");
                   if (!dist_gcd.has_value()) {
                       for (std::size_t i = 0; i < 3; ++i) {
-                          std::println("--- node{} log ---\n{}", i, read_file(cluster.node_log(i)));
+                          std::println("--- node{} log ---\n{}", i, checks::read_file(cluster.node_log(i)));
                       }
-                      std::println("--- worker1 log ---\n{}", read_file(cluster.worker_log(0)));
-                      std::println("--- worker2 log ---\n{}", read_file(cluster.worker_log(1)));
+                      std::println("--- worker1 log ---\n{}", checks::read_file(cluster.worker_log(0)));
+                      std::println("--- worker2 log ---\n{}", checks::read_file(cluster.worker_log(1)));
                       return;
                   }
 
@@ -610,36 +286,28 @@ auto main() -> int {
 
                   // Clean teardown and worker log checks
                   for (std::size_t i = 0; i < cluster.workers.size(); ++i) {
-                      const int st = stop_process(cluster.workers[i]);
-                      cluster.workers[i] = -1;
-                      t.expect(st >= 0 && WIFEXITED(st) && WEXITSTATUS(st) == 0,
+                      t.expect(cluster.workers[i].stop() == 0,
                                std::format("worker {} exited cleanly (status 0)", i + 1));
-                      const auto w_log = read_file(cluster.worker_log(i));
+                      const auto w_log = checks::read_file(cluster.worker_log(i));
                       t.expect(w_log.find(std::format("worker {}: clean stop", i + 1)) != std::string::npos,
                                std::format("worker {} completed pump and logged clean stop", i + 1));
                   }
                   for (std::size_t i = 0; i < cluster.nodes.size(); ++i) {
-                      const int st = stop_process(cluster.nodes[i].pid);
-                      cluster.nodes[i].pid = -1;
-                      t.expect(st >= 0 && WIFEXITED(st) && WEXITSTATUS(st) == 0,
+                      t.expect(cluster.nodes[i].process.stop() == 0,
                                std::format("node {} exited cleanly (status 0)", i + 1));
                   }
               })
         .test("q2_leader_failover_during_images_retains_bit_identity_with_failover_rotations",
               [&](TestContext& t) {
                   // --- (Q2) LEADER FAILOVER MID-ROUND DURING IMAGE COMPUTATION -------------------
-                  const auto ports = pick_free_ports(9);
+                  const auto ports = checks::free_ports(9);
                   t.expect(ports.size() == 9, "picked 9 free loopback ports");
                   if (ports.size() != 9) {
                       return;
                   }
 
-                  Cluster3Node cluster;
-                  cluster.node_path = node_path;
-                  cluster.worker_path = worker_path;
-                  cluster.base_dir =
-                      std::filesystem::temp_directory_path() /
-                      std::format("nc-modgcd-cluster-q2-{}", static_cast<long>(::getpid()));
+                  checks::Cluster cluster;
+                  cluster.base_dir = checks::unique_directory("nc-modgcd-cluster-q2");
                   std::filesystem::create_directories(cluster.base_dir, ec);
 
                   const auto gate_path = cluster.base_dir / "gate.lock";
@@ -649,7 +317,7 @@ auto main() -> int {
                   std::filesystem::remove(gate_path, ec);
                   std::filesystem::remove(gate_entered_path, ec);
 
-                  const auto certs_opt = generate_test_certs(cluster.base_dir / "certs", cert_script_path);
+                  const auto certs_opt = checks::generate_test_certs(cluster.base_dir / "certs", cert_script_path);
                   t.expect(certs_opt.has_value(), "test certificates generated");
                   if (!certs_opt) {
                       return;
@@ -657,7 +325,7 @@ auto main() -> int {
                   const auto& certs = *certs_opt;
 
                   for (std::size_t i = 0; i < 3; ++i) {
-                      ClusterNode n;
+                      checks::ClusterNode n;
                       n.cport = ports[i * 3 + 0];
                       n.qport = ports[i * 3 + 1];
                       n.hport = ports[i * 3 + 2];
@@ -671,7 +339,7 @@ auto main() -> int {
                       cluster.nodes[0].cport, cluster.nodes[1].cport, cluster.nodes[2].cport);
 
                   for (std::size_t i = 0; i < 3; ++i) {
-                      auto env_vars = make_env({
+                      const std::vector<std::string> env_vars{
                           std::format("SGEE_NODE_ID={}", i + 1),
                           std::format("SGEE_PEERS={}", peers),
                           std::format("SGEE_CONSENSUS_PORT={}", cluster.nodes[i].cport),
@@ -685,17 +353,18 @@ auto main() -> int {
                           std::format("SGEE_TLS_CA_CERT={}", certs.ca_crt),
                           std::format("SGEE_TLS_CERT={}", certs.node_crt),
                           std::format("SGEE_TLS_KEY={}", certs.node_key),
-                      });
-                      cluster.nodes[i].pid =
-                          spawn_logged(node_path, {}, env_vars, cluster.node_log(i));
-                      t.expect(cluster.nodes[i].pid > 0, std::format("node {} spawned", i + 1));
-                      if (cluster.nodes[i].pid <= 0) {
+                      };
+                      cluster.nodes[i].process =
+                          checks::Process::start(node_path, {}, env_vars, cluster.node_log(i))
+                              .value_or(checks::Process{});
+                      t.expect(cluster.nodes[i].process.started(), std::format("node {} spawned", i + 1));
+                      if (!cluster.nodes[i].process.started()) {
                           return;
                       }
                   }
 
                   const auto initial_leader_opt =
-                      await_stable_leader(cluster.hports(), cluster.pids(), std::chrono::seconds(20));
+                      cluster.await_leader(std::chrono::seconds(20));
                   t.expect(initial_leader_opt.has_value(), "cluster formed and elected initial leader");
                   if (!initial_leader_opt) {
                       return;
@@ -722,14 +391,14 @@ auto main() -> int {
                       "--cert", certs.client_crt,
                       "--key", certs.client_key,
                   };
-                  auto w_env1 = make_env({});
-                  auto w_env2 = make_env({});
                   cluster.workers.push_back(
-                      spawn_logged(worker_path, worker1_args, w_env1, cluster.worker_log(0)));
+                      checks::Process::start(worker_path, worker1_args, {}, cluster.worker_log(0))
+                          .value_or(checks::Process{}));
                   cluster.workers.push_back(
-                      spawn_logged(worker_path, worker2_args, w_env2, cluster.worker_log(1)));
-                  t.expect(cluster.workers[0] > 0 && cluster.workers[1] > 0, "two modgcd workers spawned");
-                  if (cluster.workers[0] <= 0 || cluster.workers[1] <= 0) {
+                      checks::Process::start(worker_path, worker2_args, {}, cluster.worker_log(1))
+                          .value_or(checks::Process{}));
+                  t.expect(cluster.workers[0].started() && cluster.workers[1].started(), "two modgcd workers spawned");
+                  if (!cluster.workers[0].started() || !cluster.workers[1].started()) {
                       return;
                   }
 
@@ -795,7 +464,7 @@ auto main() -> int {
                   }
 
                   // Identify current leader
-                  auto [curr_count, curr_leader] = poll_leader(cluster.hports(), cluster.pids());
+                  auto [curr_count, curr_leader] = cluster.poll_leader();
                   t.expect(curr_count == 1, "exactly one leader identified before kill");
                   if (curr_count != 1) {
                       {
@@ -821,9 +490,9 @@ auto main() -> int {
                   const auto rotations_before = (*port_res)->failover_rotations();
 
                   // SIGKILL the leader
-                  const pid_t victim_pid = cluster.nodes[victim_idx].pid;
-                  t.expect(victim_pid > 0, "victim node pid is valid");
-                  if (victim_pid <= 0) {
+                  auto& victim = cluster.nodes[victim_idx].process;
+                  t.expect(victim.started(), "the victim node runs");
+                  if (!victim.started()) {
                       {
                           std::ofstream f(gate_path);
                           f << "release\n";
@@ -831,17 +500,14 @@ auto main() -> int {
                       runner.join();
                       return;
                   }
-                  ::kill(victim_pid, SIGKILL);
-                  int kill_st = 0;
-                  ::waitpid(victim_pid, &kill_st, 0);
-                  cluster.nodes[victim_idx].pid = -1;
+                  victim.kill();
 
                   // Wait for a survivor to report is_leader with a HIGHER term
                   bool new_leader_elected = false;
-                  LeaderInfo new_leader{};
+                  checks::LeaderInfo new_leader{};
                   const auto election_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
                   while (std::chrono::steady_clock::now() < election_deadline) {
-                      auto [count, info] = poll_leader(cluster.hports(), cluster.pids());
+                      auto [count, info] = cluster.poll_leader();
                       if (count == 1 && info.node_index != victim_idx && info.term > victim_term) {
                           new_leader_elected = true;
                           new_leader = info;
@@ -865,10 +531,10 @@ auto main() -> int {
                   if (!dist_gcd.has_value()) {
                       std::println("FAILOVER MODGCD ERROR: {}", static_cast<int>(dist_gcd.error()));
                       for (std::size_t i = 0; i < 3; ++i) {
-                          std::println("--- node{} log ---\n{}", i, read_file(cluster.node_log(i)));
+                          std::println("--- node{} log ---\n{}", i, checks::read_file(cluster.node_log(i)));
                       }
-                      std::println("--- worker1 log ---\n{}", read_file(cluster.worker_log(0)));
-                      std::println("--- worker2 log ---\n{}", read_file(cluster.worker_log(1)));
+                      std::println("--- worker1 log ---\n{}", checks::read_file(cluster.worker_log(0)));
+                      std::println("--- worker2 log ---\n{}", checks::read_file(cluster.worker_log(1)));
                       return;
                   }
 
@@ -895,16 +561,12 @@ auto main() -> int {
 
                   // Clean teardown of survivor nodes and workers
                   for (auto& w : cluster.workers) {
-                      const int st = stop_process(w);
-                      w = -1;
-                      t.expect(st >= 0 && WIFEXITED(st) && WEXITSTATUS(st) == 0,
+                      t.expect(w.stop() == 0,
                                "worker exited cleanly (status 0)");
                   }
                   for (std::size_t i = 0; i < cluster.nodes.size(); ++i) {
-                      if (cluster.nodes[i].pid > 0) {
-                          const int st = stop_process(cluster.nodes[i].pid);
-                          cluster.nodes[i].pid = -1;
-                          t.expect(st >= 0 && WIFEXITED(st) && WEXITSTATUS(st) == 0,
+                      if (cluster.nodes[i].process.started()) {
+                          t.expect(cluster.nodes[i].process.stop() == 0,
                                    std::format("survivor node {} exited cleanly (status 0)", i + 1));
                       }
                   }
@@ -912,21 +574,17 @@ auto main() -> int {
         .test("q3_mtls_rejection_unauthenticated_client_fails_with_distributed_error",
               [&](TestContext& t) {
                   // --- (Q3) mTLS NEGATIVE REJECTION LEG ------------------------------------------
-                  const auto ports = pick_free_ports(9);
+                  const auto ports = checks::free_ports(9);
                   t.expect(ports.size() == 9, "picked 9 free loopback ports");
                   if (ports.size() != 9) {
                       return;
                   }
 
-                  Cluster3Node cluster;
-                  cluster.node_path = node_path;
-                  cluster.worker_path = worker_path;
-                  cluster.base_dir =
-                      std::filesystem::temp_directory_path() /
-                      std::format("nc-modgcd-cluster-q3-{}", static_cast<long>(::getpid()));
+                  checks::Cluster cluster;
+                  cluster.base_dir = checks::unique_directory("nc-modgcd-cluster-q3");
                   std::filesystem::create_directories(cluster.base_dir, ec);
 
-                  const auto certs_opt = generate_test_certs(cluster.base_dir / "certs", cert_script_path);
+                  const auto certs_opt = checks::generate_test_certs(cluster.base_dir / "certs", cert_script_path);
                   t.expect(certs_opt.has_value(), "test certificates generated");
                   if (!certs_opt) {
                       return;
@@ -934,7 +592,7 @@ auto main() -> int {
                   const auto& certs = *certs_opt;
 
                   for (std::size_t i = 0; i < 3; ++i) {
-                      ClusterNode n;
+                      checks::ClusterNode n;
                       n.cport = ports[i * 3 + 0];
                       n.qport = ports[i * 3 + 1];
                       n.hport = ports[i * 3 + 2];
@@ -948,7 +606,7 @@ auto main() -> int {
                       cluster.nodes[0].cport, cluster.nodes[1].cport, cluster.nodes[2].cport);
 
                   for (std::size_t i = 0; i < 3; ++i) {
-                      auto env_vars = make_env({
+                      const std::vector<std::string> env_vars{
                           std::format("SGEE_NODE_ID={}", i + 1),
                           std::format("SGEE_PEERS={}", peers),
                           std::format("SGEE_CONSENSUS_PORT={}", cluster.nodes[i].cport),
@@ -962,17 +620,18 @@ auto main() -> int {
                           std::format("SGEE_TLS_CA_CERT={}", certs.ca_crt),
                           std::format("SGEE_TLS_CERT={}", certs.node_crt),
                           std::format("SGEE_TLS_KEY={}", certs.node_key),
-                      });
-                      cluster.nodes[i].pid =
-                          spawn_logged(node_path, {}, env_vars, cluster.node_log(i));
-                      t.expect(cluster.nodes[i].pid > 0, std::format("node {} spawned", i + 1));
-                      if (cluster.nodes[i].pid <= 0) {
+                      };
+                      cluster.nodes[i].process =
+                          checks::Process::start(node_path, {}, env_vars, cluster.node_log(i))
+                              .value_or(checks::Process{});
+                      t.expect(cluster.nodes[i].process.started(), std::format("node {} spawned", i + 1));
+                      if (!cluster.nodes[i].process.started()) {
                           return;
                       }
                   }
 
                   const auto leader_opt =
-                      await_stable_leader(cluster.hports(), cluster.pids(), std::chrono::seconds(20));
+                      cluster.await_leader(std::chrono::seconds(20));
                   t.expect(leader_opt.has_value(), "cluster elected leader within 20s");
                   if (!leader_opt) {
                       return;
@@ -1034,10 +693,8 @@ auto main() -> int {
 
                   // Clean teardown
                   for (std::size_t i = 0; i < cluster.nodes.size(); ++i) {
-                      if (cluster.nodes[i].pid > 0) {
-                          const int st = stop_process(cluster.nodes[i].pid);
-                          cluster.nodes[i].pid = -1;
-                          t.expect(st >= 0 && WIFEXITED(st) && WEXITSTATUS(st) == 0,
+                      if (cluster.nodes[i].process.started()) {
+                          t.expect(cluster.nodes[i].process.stop() == 0,
                                    std::format("node {} exited cleanly (status 0)", i + 1));
                       }
                   }

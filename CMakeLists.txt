@@ -2222,15 +2222,22 @@ add_test(NAME taskdag_sgee_memo_tests COMMAND taskdag_sgee_memo_tests)
 # spawns a real sgee_queue_node (path from the NIMBLECAS_SGEE_QUEUE_NODE env var) and two worker
 # processes; it honestly skips (CTest 77) when that env var is unset.
 if(NIMBLECAS_SGEE_GRPC)
+  # Child processes, ports and queue nodes, shared by the cluster tests and their workers.
+  add_library(nimblecas_process_checks STATIC)
+  target_sources(nimblecas_process_checks
+    PUBLIC FILE_SET CXX_MODULES FILES tests/support/process_checks.cppm
+    PRIVATE tests/support/process_checks.cpp)
+  target_link_libraries(nimblecas_process_checks PUBLIC nimblecas_core std_module)
+
   add_executable(taskdag_sgee_grpc_worker tests/taskdag_sgee_grpc_worker.cpp)
   target_link_libraries(taskdag_sgee_grpc_worker
-    PRIVATE nimblecas_taskdag_sgee nimblecas_taskdag nimblecas_core std_module)
+    PRIVATE nimblecas_process_checks nimblecas_taskdag_sgee nimblecas_taskdag nimblecas_core std_module)
   set_target_properties(taskdag_sgee_grpc_worker PROPERTIES
     BUILD_RPATH "${NIMBLECAS_SGEE_GRPC_LIB_DIR}")
 
   add_executable(taskdag_sgee_grpc_tests tests/taskdag_sgee_grpc_tests.cpp)
   target_link_libraries(taskdag_sgee_grpc_tests
-    PRIVATE nimblecas_taskdag_sgee nimblecas_taskdag nimblecas_core nimblecas_testing std_module)
+    PRIVATE nimblecas_process_checks nimblecas_taskdag_sgee nimblecas_taskdag nimblecas_core nimblecas_testing std_module)
   set_target_properties(taskdag_sgee_grpc_tests PROPERTIES
     BUILD_RPATH "${NIMBLECAS_SGEE_GRPC_LIB_DIR}")
   add_dependencies(taskdag_sgee_grpc_tests taskdag_sgee_grpc_worker)
@@ -2241,7 +2248,7 @@ if(NIMBLECAS_SGEE_GRPC)
 
   add_executable(taskdag_sgee_grpc_cluster_tests tests/taskdag_sgee_grpc_cluster_tests.cpp)
   target_link_libraries(taskdag_sgee_grpc_cluster_tests
-    PRIVATE nimblecas_taskdag_sgee nimblecas_taskdag nimblecas_core nimblecas_testing std_module)
+    PRIVATE nimblecas_process_checks nimblecas_taskdag_sgee nimblecas_taskdag nimblecas_core nimblecas_testing std_module)
   set_target_properties(taskdag_sgee_grpc_cluster_tests PROPERTIES
     BUILD_RPATH "${NIMBLECAS_SGEE_GRPC_LIB_DIR}")
   add_dependencies(taskdag_sgee_grpc_cluster_tests taskdag_sgee_grpc_worker)
@@ -2253,14 +2260,14 @@ if(NIMBLECAS_SGEE_GRPC)
 
   add_executable(modgcd_sgee_worker tests/modgcd_sgee_worker.cpp)
   target_link_libraries(modgcd_sgee_worker
-    PRIVATE nimblecas_modgcd_dist nimblecas_taskdag_sgee nimblecas_taskdag nimblecas_modgcd
+    PRIVATE nimblecas_process_checks nimblecas_modgcd_dist nimblecas_taskdag_sgee nimblecas_taskdag nimblecas_modgcd
             nimblecas_polynomial nimblecas_numbertheory nimblecas_bigint nimblecas_core std_module)
   set_target_properties(modgcd_sgee_worker PROPERTIES
     BUILD_RPATH "${NIMBLECAS_SGEE_GRPC_LIB_DIR}")
 
   add_executable(modgcd_sgee_grpc_cluster_tests tests/modgcd_sgee_grpc_cluster_tests.cpp)
   target_link_libraries(modgcd_sgee_grpc_cluster_tests
-    PRIVATE nimblecas_modgcd_dist nimblecas_modgcd nimblecas_polynomial nimblecas_numbertheory nimblecas_bigint
+    PRIVATE nimblecas_process_checks nimblecas_modgcd_dist nimblecas_modgcd nimblecas_polynomial nimblecas_numbertheory nimblecas_bigint
             nimblecas_taskdag_sgee nimblecas_taskdag nimblecas_core nimblecas_testing std_module)
   set_target_properties(modgcd_sgee_grpc_cluster_tests PROPERTIES
     BUILD_RPATH "${NIMBLECAS_SGEE_GRPC_LIB_DIR}")

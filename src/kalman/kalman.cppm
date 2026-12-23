@@ -114,7 +114,7 @@ namespace {
     return T;
 }
 
-void symmetrize(std::vector<double>& M, std::size_t n) noexcept {
+auto symmetrize(std::vector<double>& M, std::size_t n) noexcept -> void {
     for (std::size_t i = 0; i < n; ++i) {
         for (std::size_t j = i + 1; j < n; ++j) {
             const double avg = 0.5 * (M[i * n + j] + M[j * n + i]);

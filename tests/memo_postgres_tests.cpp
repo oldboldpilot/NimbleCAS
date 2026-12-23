@@ -196,6 +196,34 @@ auto main() -> int {
                            "and the second reads its own, under the same fingerprint");
                   t.expect((*memo)->clear().has_value(), "the table clears");
               })
+        .test("live_every_byte_value_and_an_empty_value_survive",
+              [](TestContext& t) {
+                  const auto d = dsn();
+                  if (!d.has_value()) {
+                      t.expect(true, "SKIPPED: set NIMBLECAS_POSTGRES_DSN to run the live tests");
+                      return;
+                  }
+                  auto memo = PostgresMemo::create(*d, scratch_table(), 1);
+                  t.expect(memo.has_value(), "the memo connects");
+                  if (!memo) {
+                      return;
+                  }
+                  std::vector<std::byte> all;
+                  for (int b = 0; b < 256; ++b) {
+                      all.push_back(static_cast<std::byte>(b));
+                  }
+                  t.expect((*memo)->publish(content_key(all), all, all).has_value(),
+                           "bytes 0 to 255 publish as key and as value");
+                  const auto back = (*memo)->lookup(content_key(all), all);
+                  t.expect(back && *back && **back == all, "and come back unchanged");
+
+                  const auto key = bytes_of("empty");
+                  t.expect((*memo)->publish(content_key(key), key, {}).has_value(),
+                           "an empty value publishes");
+                  const auto empty = (*memo)->lookup(content_key(key), key);
+                  t.expect(empty && *empty && (*empty)->empty(), "and is a hit with no bytes");
+                  t.expect((*memo)->clear().has_value(), "the table clears");
+              })
         .test("live_publishing_twice_is_idempotent_and_keeps_the_first_value",
               [](TestContext& t) {
                   // Two workers racing on the same task both publish. That must not be an error,
