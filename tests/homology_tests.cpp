@@ -55,6 +55,28 @@ auto smith(TestContext& t) -> void {
     t.expect(!multiply(IntMatrix::zero(2, 3), IntMatrix::zero(2, 3)), "shapes");
     t.expect(!smith_normal_form(IntMatrix{2, 2, {}}), "missing rows");
 }
+auto forms(TestContext& t) -> void {
+    // The E8 form is even, unimodular and positive definite; the hyperbolic plane has signature 0.
+    const auto e8 = IntMatrix::from_rows({{2, 1, 0, 0, 0, 0, 0, 0},
+                                          {1, 2, 1, 0, 0, 0, 0, 0},
+                                          {0, 1, 2, 1, 0, 0, 0, 0},
+                                          {0, 0, 1, 2, 1, 0, 0, 0},
+                                          {0, 0, 0, 1, 2, 1, 0, 1},
+                                          {0, 0, 0, 0, 1, 2, 1, 0},
+                                          {0, 0, 0, 0, 0, 1, 2, 0},
+                                          {0, 0, 0, 0, 1, 0, 0, 2}},
+                                         8);
+    t.expect(e8 && determinant(*e8) == Result<BigInt>{big(1)}, "det E8 = 1");
+    t.expect(e8 && inertia(*e8) == Result<Inertia>{Inertia{8, 0, 0}}, "E8 is positive definite");
+    const auto h = IntMatrix::from_rows({{0, 1}, {1, 0}}, 2);
+    t.expect(h && inertia(*h) == Result<Inertia>{Inertia{1, 1, 0}}, "hyperbolic plane");
+    t.expect(h && determinant(*h) == Result<BigInt>{big(-1)}, "det H");
+    t.expect(inertia(IntMatrix::zero(2, 2)) == Result<Inertia>{Inertia{0, 0, 2}}, "zero form");
+    t.expect(determinant(IntMatrix::zero(0, 0)) == Result<BigInt>{big(1)}, "empty determinant");
+    t.expect(!determinant(IntMatrix::zero(1, 2)), "not square");
+    const auto skew = IntMatrix::from_rows({{0, 1}, {0, 0}}, 2);
+    t.expect(skew && !inertia(*skew), "not symmetric");
+}
 auto surfaces(TestContext& t) -> void {
     t.expect_eq(groups(sphere(0)), std::string{"Z^2"}, "S^0");
     t.expect_eq(groups(circle(5)), std::string{"Z, Z"}, "circle");
@@ -235,6 +257,7 @@ auto cells(TestContext& t) -> void {
 auto main() -> int {
     return TestSuite("nimblecas.homology")
         .test("Smith normal form", smith)
+        .test("determinant and signature", forms)
         .test("spheres and surfaces", surfaces)
         .test("pseudomanifolds", manifolds)
         .test("cup products", cup)

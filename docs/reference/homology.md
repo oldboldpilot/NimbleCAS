@@ -26,6 +26,7 @@ using namespace nimblecas::topology;
 | Name | Result |
 | :--- | :--- |
 | `smith_normal_form(a)` | `u a v = d` with `u`, `v`, their inverses, the rank and the invariant factors. |
+| `determinant(a)`, `inertia(a)` | Of a square matrix; positive, negative and zero eigenvalues of a symmetric one. |
 | `ChainComplex::make(cells, boundaries)` | A chain complex, refused when a boundary squared is not 0. A CW complex is given this way. |
 | `homology(c, k)`, `cohomology(c, k)` | The group over Z: orders (torsion first, 0 for Z), representatives, `rank()`, `torsion()`, `to_string()`. |
 | `class_of(group, cycle)` | The coefficients of a (co)cycle on the generators. |

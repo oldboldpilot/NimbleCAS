@@ -603,6 +603,7 @@ target_sources(nimblecas_homology PUBLIC
   FILE_SET CXX_MODULES FILES src/homology/homology.cppm)
 target_sources(nimblecas_homology PRIVATE src/homology/homology.cpp)
 target_link_libraries(nimblecas_homology PUBLIC nimblecas_bigint nimblecas_core std_module)
+target_link_libraries(nimblecas_homology PRIVATE nimblecas_bigrational)
 
 # ---- nimblecas.stationary : Jacobi, Gauss-Seidel, SOR and SSOR ----
 add_library(nimblecas_stationary ${NIMBLECAS_MODULE_LINK_TYPE})

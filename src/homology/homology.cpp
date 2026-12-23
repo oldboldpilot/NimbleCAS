@@ -6,6 +6,7 @@ module nimblecas.homology;
 import std;
 import nimblecas.core;
 import nimblecas.bigint;
+import nimblecas.bigrational;
 
 namespace nimblecas::topology {
 namespace {
@@ -547,6 +548,106 @@ auto smith_normal_form(const IntMatrix& a) -> Result<SmithForm> {
         return make_error<SmithForm>(MathError::domain_error);
     }
     return Elimination(a, true, true).run();
+}
+
+auto determinant(const IntMatrix& a) -> Result<BigInt> {
+    if (a.rows != a.cols || too_large(a)) {
+        return make_error<BigInt>(a.rows != a.cols ? MathError::domain_error
+                                                   : MathError::not_implemented);
+    }
+    std::vector<Chain> m = a.data;
+    BigInt previous = number(1);
+    int sign = 1;
+    for (std::size_t k = 0; k < a.rows; ++k) {
+        std::size_t found = k;
+        while (found < a.rows && m[found][k].is_zero()) {
+            ++found;
+        }
+        if (found == a.rows) {
+            return BigInt{};
+        }
+        if (found != k) {
+            std::swap(m[k], m[found]);
+            sign = -sign;
+        }
+        // Bareiss: the division is exact.
+        for (std::size_t i = k + 1; i < a.rows; ++i) {
+            for (std::size_t j = k + 1; j < a.cols; ++j) {
+                m[i][j] = (m[i][j] * m[k][k] - m[i][k] * m[k][j]).divide(previous).value_or(BigInt{});
+            }
+        }
+        previous = m[k][k];
+    }
+    return sign > 0 ? previous : previous.negate();
+}
+
+auto Inertia::signature() const -> std::int64_t {
+    return static_cast<std::int64_t>(positive) - static_cast<std::int64_t>(negative);
+}
+
+auto inertia(const IntMatrix& a) -> Result<Inertia> {
+    if (too_large(a)) {
+        return make_error<Inertia>(MathError::not_implemented);
+    }
+    if (a.rows != a.cols || a != a.transposed()) {
+        return make_error<Inertia>(MathError::domain_error);
+    }
+    const std::size_t n = a.rows;
+    std::vector<std::vector<BigRational>> m(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        for (const BigInt& v : a.data[i]) {
+            m[i].push_back(BigRational::from_bigint(v));
+        }
+    }
+    Inertia out;
+    std::vector<bool> used(n, false);
+    // Congruences: take a nonzero diagonal entry as pivot, or make one from an off-diagonal one.
+    while (true) {
+        std::optional<std::size_t> pivot;
+        for (std::size_t i = 0; i < n && !pivot; ++i) {
+            if (!used[i] && !m[i][i].is_zero()) {
+                pivot = i;
+            }
+        }
+        if (!pivot) {
+            std::optional<std::pair<std::size_t, std::size_t>> pair;
+            for (std::size_t i = 0; i < n && !pair; ++i) {
+                for (std::size_t j = 0; j < n && !pair; ++j) {
+                    if (!used[i] && !used[j] && !m[i][j].is_zero()) {
+                        pair = {i, j};
+                    }
+                }
+            }
+            if (!pair) {
+                break;
+            }
+            // e_i := e_i + e_j gives the entry 2 m_ij at (i, i), the diagonal being zero.
+            const auto [i, j] = *pair;
+            for (std::size_t c = 0; c < n; ++c) {
+                m[i][c] = m[i][c].add(m[j][c]);
+            }
+            for (std::size_t r = 0; r < n; ++r) {
+                m[r][i] = m[r][i].add(m[r][j]);
+            }
+            pivot = i;
+        }
+        const std::size_t k = *pivot;
+        used[k] = true;
+        ++(m[k][k].sign() > 0 ? out.positive : out.negative);
+        for (std::size_t i = 0; i < n; ++i) {
+            if (used[i] || m[i][k].is_zero()) {
+                continue;
+            }
+            const BigRational factor = m[i][k].divide(m[k][k]).value_or(BigRational{});
+            for (std::size_t j = 0; j < n; ++j) {
+                if (!used[j]) {
+                    m[i][j] = m[i][j].subtract(factor.multiply(m[k][j]));
+                }
+            }
+        }
+    }
+    out.zero = n - out.positive - out.negative;
+    return out;
 }
 
 // --- Chain complexes ---------------------------------------------------------

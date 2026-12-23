@@ -210,6 +210,39 @@ auto rows_of(std::uint64_t seed, std::int64_t n) -> fuzz::Verdict {
     return holds(m.has_value() == even, "accepted ragged rows, or refused good ones");
 }
 
+// The determinant against expansion along a row, and the inertia of p^T d p against that of d.
+auto determinants(std::uint64_t seed, std::int64_t n) -> fuzz::Verdict {
+    const auto size = static_cast<std::size_t>(n);
+    const auto a = draw_matrix(seed, {size, size}, 9);
+    const auto d = determinant(a);
+    return holds(d && *d == determinant(a.data), "determinant");
+}
+auto inertias(std::uint64_t seed, std::int64_t n) -> fuzz::Verdict {
+    fuzz::Source source(seed);
+    const auto size = static_cast<std::size_t>(n);
+    IntMatrix form = IntMatrix::zero(size, size);
+    Inertia expected;
+    for (std::size_t i = 0; i < size; ++i) {
+        const std::int64_t v = static_cast<std::int64_t>(source.below(5)) - 2;
+        form.data[i][i] = big(v);
+        ++(v > 0 ? expected.positive : v < 0 ? expected.negative : expected.zero);
+    }
+    // Unimodular changes of basis keep the inertia and hide the diagonal.
+    for (int step = 0; step < 12 && size > 1; ++step) {
+        const std::size_t i = source.below(size);
+        const std::size_t j = (i + 1 + source.below(size - 1)) % size;
+        IntMatrix p = IntMatrix::identity(size);
+        p.data[i][j] = big(source.chance(0.5) ? 1 : -1);
+        const auto left = multiply(p.transposed(), form);
+        form = left ? multiply(*left, p).value_or(form) : form;
+    }
+    const auto found = inertia(form);
+    return holds(found && *found == expected &&
+                     found->signature() == static_cast<std::int64_t>(expected.positive) -
+                                               static_cast<std::int64_t>(expected.negative),
+                 "Sylvester's law of inertia");
+}
+
 // --- Planted homology --------------------------------------------------------
 
 struct Planted {
@@ -874,6 +907,8 @@ auto main() -> int {
         .function("smith_normal_form", smith, seeds, integers(0, 5), integers(0, 5), integers(0, 9))
         .function("multiply", matrix_operations, seeds, integers(0, 4), integers(1, 4), integers(0, 4))
         .function("from_rows", rows_of, seeds, integers(0, 3))
+        .function("determinant", determinants, seeds, integers(0, 5))
+        .function("inertia", inertias, seeds, integers(0, 6))
         .function("homology", planted, seeds)
         .function("class_of", classes, masks, integers(-1, 4), yes, seeds)
         .function("class_of_mod", planted_classes, seeds, integers(0, 3), yes)

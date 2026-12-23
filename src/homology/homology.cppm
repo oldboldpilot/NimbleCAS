@@ -55,6 +55,20 @@ struct SmithForm {
 };
 [[nodiscard]] auto smith_normal_form(const IntMatrix& a) -> Result<SmithForm>;
 
+// The determinant of a square matrix, by fraction-free elimination. domain_error when not square.
+[[nodiscard]] auto determinant(const IntMatrix& a) -> Result<BigInt>;
+
+// The numbers of positive, negative and zero eigenvalues of a symmetric matrix (Sylvester).
+struct Inertia {
+    std::size_t positive{};
+    std::size_t negative{};
+    std::size_t zero{};
+    [[nodiscard]] auto signature() const -> std::int64_t;
+    [[nodiscard]] auto operator==(const Inertia&) const -> bool = default;
+};
+// domain_error when the matrix is not symmetric.
+[[nodiscard]] auto inertia(const IntMatrix& a) -> Result<Inertia>;
+
 // A finite chain complex of free abelian groups: cells[k] generators in degree k, and
 // boundaries[k - 1] the matrix of d_k : C_k -> C_{k-1}, cells[k - 1] by cells[k].
 class ChainComplex {
