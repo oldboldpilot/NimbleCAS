@@ -91,7 +91,8 @@ fi
 # returns a 512-bit vector, and clang notes that doing so without -mavx512f changes the calling
 # convention. That is a warning about mixing translation units built with different flags; every
 # caller here is in the same file and the note is not actionable from inside an emitter.
-CXXFLAGS=(-std=c++23 -stdlib=libc++ -Wall -Wextra -Werror -Wno-psabi -O1)
+CXXFLAGS=(-std=c++23 -stdlib=libc++ -Wall -Wextra -Werror -Wno-psabi -O1
+          -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG)
 
 # Link and RUN against the libc++ that owns that std.cppm, not whichever one the loader finds
 # first. A host with a distro libc++ alongside a versioned LLVM will otherwise compile against
