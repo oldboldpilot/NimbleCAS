@@ -266,7 +266,6 @@ matrix.Matrix statbase.RealMatrix
 matrix_functions.complex_schur numeric_forms.generalized_schur
 matrix_functions.hermitian_eigen quantum_states.hermitian_spectrum
 matstruct.cholesky_exact statbase.spd_cholesky
-montecarlo.sample_mean stats.mean
 multiphysics.spring_2d simulation.spring
 nlsolve.multistart_shard optimize.multistart
 nlsolve.multistart_shard optimize.multistart_shard
