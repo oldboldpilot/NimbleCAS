@@ -237,6 +237,42 @@ auto self(std::int64_t table, std::int64_t extra) -> fuzz::Verdict {
                : fuzz::Verdict{"not arc consistent"};
 }
 
+// With a small budget a search gives the true answer or says it has not converged.
+auto budgeted(const Codes& codes, std::size_t variables, std::uint64_t nodes) -> fuzz::Verdict {
+    const WireCsp w = problem(codes, variables);
+    const auto csp = as_csp(w);
+    if (!csp) {
+        return "refused";
+    }
+    const std::vector<Values> all = solutions(w);
+    const auto honest = [&](const Result<std::optional<Values>>& got) {
+        return got ? got->has_value() == !all.empty() && (all.empty() || **got == all.front())
+                   : got == std::unexpected(MathError::not_converged);
+    };
+    const auto count = solution_count(*csp, 0, nodes);
+    const bool counted =
+        count ? *count == all.size() : count == std::unexpected(MathError::not_converged);
+    return honest(backtracking_search(*csp, nodes)) &&
+                   honest(backtracking_search_fc(*csp, nodes)) &&
+                   honest(parallel_search(*csp, nodes)) && counted
+               ? fuzz::pass()
+               : fuzz::Verdict{"a wrong answer on a spent budget"};
+}
+
+// A domain that is not a strictly increasing list is refused by every entry point.
+auto domains(const Values& domain) -> fuzz::Verdict {
+    const bool good = !domain.empty() && std::ranges::adjacent_find(
+                                             domain, std::ranges::greater_equal{}) == domain.end();
+    const WireCsp w{{domain}, {}};
+    const Csp csp{{domain}, {}, {}};
+    return validate(w).has_value() == good && ac3(csp).has_value() == good &&
+                   backtracking_search(csp).has_value() == good &&
+                   solution_count(csp, 0).has_value() == good &&
+                   parallel_search(csp).has_value() == good
+               ? fuzz::pass()
+               : fuzz::Verdict{"domain check"};
+}
+
 // The prefixes partition the problem.
 auto partition(const Codes& codes, std::size_t variables, std::size_t fixed) -> fuzz::Verdict {
     const WireCsp w = problem(codes, variables);
@@ -333,16 +369,21 @@ auto main() -> int {
                   [](const Codes& c) { return as_csp(problem(c, 3)).and_then(ac3); }, codes)
         .function("backtracking_search",
                   [](const Codes& c) {
-                      return as_csp(problem(c, 3)).and_then(backtracking_search);
+                      return as_csp(problem(c, 3)).and_then(
+                          [](const Csp& csp) { return backtracking_search(csp); });
                   },
                   codes)
         .function("backtracking_search_fc",
                   [](const Codes& c) {
-                      return as_csp(problem(c, 3)).and_then(backtracking_search_fc);
+                      return as_csp(problem(c, 3)).and_then(
+                          [](const Csp& csp) { return backtracking_search_fc(csp); });
                   },
                   codes)
         .function("parallel_search",
-                  [](const Codes& c) { return as_csp(problem(c, 3)).and_then(parallel_search); },
+                  [](const Codes& c) {
+                      return as_csp(problem(c, 3)).and_then(
+                          [](const Csp& csp) { return parallel_search(csp); });
+                  },
                   codes)
         .function("solution_count",
                   [](const Codes& c, std::uint64_t cap) {
@@ -371,6 +412,10 @@ auto main() -> int {
                   },
                   kind, kind)
         .law("solvers", solvers, codes, variables, limit)
+        .law("budgeted", budgeted, codes, variables,
+             fuzz::mapped(fuzz::integers(0, 60),
+                          [](std::int64_t v) { return static_cast<std::uint64_t>(v); }))
+        .law("domains", domains, fuzz::vectors_of(fuzz::integers(-2, 2), 0, 3))
         .law("self", self, table, table)
         .law("partition", partition, codes, variables, fixed)
         .law("extremes", extremes, kind, pair, params)
