@@ -5,6 +5,7 @@ module nimblecas.search_dist;
 
 import std;
 import nimblecas.core;
+import nimblecas.byte_stream;
 import nimblecas.search;
 import nimblecas.taskdag;
 
@@ -26,59 +27,14 @@ constexpr std::uint64_t mst_magic = 0x4e43535f4d535431ULL;       // "NCS_MST1"
 // of presence flags, and it cannot collide with a real value.
 constexpr std::int64_t fw_absent = -1;
 
-// ---------------------------------------------------------------------------
-// Little-endian scalar framing.
-// ---------------------------------------------------------------------------
-
-auto put_u64(std::vector<std::byte>& out, std::uint64_t v) -> void {
-    for (const unsigned int shift : std::views::iota(0U, 8U) | std::views::transform([](unsigned int i) { return 8U * i; })) {
-        out.push_back(static_cast<std::byte>((v >> shift) & 0xffULL));
-    }
-}
-
-auto put_i64(std::vector<std::byte>& out, std::int64_t v) -> void {
-    put_u64(out, static_cast<std::uint64_t>(v));
-}
-
-// Reads a u64 at `offset`, advancing it. Returns nullopt when the span is too short, which is how
-// every truncated payload is caught rather than read past the end.
-[[nodiscard]] auto take_u64(std::span<const std::byte> bytes, std::size_t& offset)
-    -> std::optional<std::uint64_t> {
-    if (offset + 8 > bytes.size()) {
-        return std::nullopt;
-    }
-    std::uint64_t v = 0;
-    for (const std::size_t i : std::views::iota(std::size_t{0}, std::size_t{8})) {
-        const auto byte = std::to_integer<unsigned char>(bytes[offset + i]);
-        v |= static_cast<std::uint64_t>(byte) << (8U * i);
-    }
-    offset += 8;
-    return v;
-}
-
-[[nodiscard]] auto take_i64(std::span<const std::byte> bytes, std::size_t& offset)
-    -> std::optional<std::int64_t> {
-    const auto v = take_u64(bytes, offset);
-    if (!v.has_value()) {
-        return std::nullopt;
-    }
-    return static_cast<std::int64_t>(*v);
+[[nodiscard]] auto is_node(const WireGraph& g, std::int64_t v) -> bool {
+    return v >= 0 && std::cmp_less(v, g.adjacency.size());
 }
 
 // Checked addition of a path cost. `true` on overflow, matching the convention in
 // nimblecas.search so the two modules read the same way.
 [[nodiscard]] auto add_overflows(std::int64_t a, std::int64_t b, std::int64_t& out) noexcept -> bool {
     return __builtin_add_overflow(a, b, &out);
-}
-
-// A size that must fit in std::size_t once it comes off the wire. A corrupt length field is a
-// syntax error, never an allocation attempt.
-[[nodiscard]] auto count_is_sane(std::uint64_t n, std::size_t remaining_bytes,
-                                 std::size_t bytes_per_item) -> bool {
-    if (bytes_per_item == 0) {
-        return false;
-    }
-    return n <= remaining_bytes / bytes_per_item;
 }
 
 // ---------------------------------------------------------------------------
@@ -94,58 +50,33 @@ struct Slice {
     std::vector<std::int64_t> heuristic;  // empty == uniformly zero
 };
 
+// A payload comes from another process. What a slice says about the graph is checked here once, so that
+// every operation may use a target as an index.
 [[nodiscard]] auto decode_slice(std::span<const std::byte> bytes) -> Result<Slice> {
-    std::size_t off = 0;
-    const auto magic = take_u64(bytes, off);
-    if (!magic.has_value() || *magic != slice_magic) {
-        return make_error<Slice>(MathError::syntax_error);
-    }
-    const auto total = take_u64(bytes, off);
-    const auto first = take_u64(bytes, off);
-    const auto count = take_u64(bytes, off);
-    if (!total.has_value() || !first.has_value() || !count.has_value()) {
-        return make_error<Slice>(MathError::syntax_error);
-    }
-    // Each node contributes at least its degree field.
-    if (!count_is_sane(*count, bytes.size() - off, 8)) {
-        return make_error<Slice>(MathError::syntax_error);
-    }
-
+    ByteReader in{bytes, slice_magic};
     Slice s;
-    s.node_count = *total;
-    s.first = *first;
-    s.adjacency.resize(static_cast<std::size_t>(*count));
+    s.node_count = in.u64();
+    s.first = in.u64();
+    s.adjacency.resize(in.count(8));  // each node has at least the number of its edges
+    in.require(std::in_range<std::int64_t>(s.node_count) && s.first <= s.node_count && s.adjacency.size() <= s.node_count - s.first);
     for (std::vector<Edge>& row : s.adjacency) {
-        const auto deg = take_u64(bytes, off);
-        if (!deg.has_value() || !count_is_sane(*deg, bytes.size() - off, 16)) {
-            return make_error<Slice>(MathError::syntax_error);
-        }
-        row.resize(static_cast<std::size_t>(*deg));
+        row.resize(in.count(16));
         for (Edge& e : row) {
-            const auto tgt = take_i64(bytes, off);
-            const auto cst = take_i64(bytes, off);
-            if (!tgt.has_value() || !cst.has_value()) {
-                return make_error<Slice>(MathError::syntax_error);
-            }
-            e = Edge{.target = *tgt, .cost = *cst};
+            e.target = in.i64();
+            e.cost = in.i64();
+            in.require(std::cmp_greater_equal(e.target, 0) && std::cmp_less(e.target, s.node_count) && e.cost >= 0);
         }
     }
-    const auto hlen = take_u64(bytes, off);
-    if (!hlen.has_value() || !count_is_sane(*hlen, bytes.size() - off, 8)) {
-        return make_error<Slice>(MathError::syntax_error);
-    }
-    s.heuristic.resize(static_cast<std::size_t>(*hlen));
-    for (std::int64_t& slot : s.heuristic) {
-        const auto h = take_i64(bytes, off);
-        if (!h.has_value()) {
-            return make_error<Slice>(MathError::syntax_error);
-        }
-        slot = *h;
-    }
-    if (off != bytes.size()) {
-        return make_error<Slice>(MathError::syntax_error);
-    }
-    return s;
+    s.heuristic = in.i64s();
+    in.require(s.heuristic.empty() || s.heuristic.size() == s.adjacency.size());
+    return in.finish(std::move(s));
+}
+
+// The slice of an operation that needs the whole graph.
+[[nodiscard]] auto decode_graph(std::span<const std::byte> bytes) -> Result<Slice> {
+    return decode_slice(bytes).and_then([](Slice s) {
+        return s.first == 0 && s.adjacency.size() == s.node_count ? Result<Slice>{std::move(s)} : make_error<Slice>(MathError::syntax_error);
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -164,52 +95,29 @@ struct Frontier {
 };
 
 [[nodiscard]] auto decode_frontier(std::span<const std::byte> bytes) -> Result<Frontier> {
-    std::size_t off = 0;
-    const auto magic = take_u64(bytes, off);
-    if (!magic.has_value() || *magic != frontier_magic) {
-        return make_error<Frontier>(MathError::syntax_error);
-    }
-    const auto bound = take_i64(bytes, off);
-    const auto wnum = take_i64(bytes, off);
-    const auto wden = take_i64(bytes, off);
-    const auto ring = take_u64(bytes, off);
-    const auto n = take_u64(bytes, off);
-    if (!bound.has_value() || !wnum.has_value() || !wden.has_value() || !ring.has_value() ||
-        !n.has_value() || *ring > 1 || !count_is_sane(*n, bytes.size() - off, 16)) {
-        return make_error<Frontier>(MathError::syntax_error);
-    }
-    if (*wden <= 0 || *wnum < *wden) {
-        return make_error<Frontier>(MathError::syntax_error);
-    }
+    ByteReader in{bytes, frontier_magic};
     Frontier f;
-    f.bound = *bound;
-    f.weight_num = *wnum;
-    f.weight_den = *wden;
-    f.semiring = *ring == 0 ? Semiring::min_plus : Semiring::max_min;
-    f.entries.resize(static_cast<std::size_t>(*n));
+    f.bound = in.i64();
+    f.weight_num = in.i64();
+    f.weight_den = in.i64();
+    const std::uint64_t ring = in.u64();
+    in.require(ring <= 1 && f.weight_den > 0 && f.weight_num >= f.weight_den);
+    f.semiring = ring == 0 ? Semiring::min_plus : Semiring::max_min;
+    f.entries.resize(in.count(16));
     for (FrontierEntry& fe : f.entries) {
-        const auto node = take_i64(bytes, off);
-        const auto dist = take_i64(bytes, off);
-        if (!node.has_value() || !dist.has_value()) {
-            return make_error<Frontier>(MathError::syntax_error);
-        }
-        fe = FrontierEntry{.node = *node, .distance = *dist};
+        fe.node = in.i64();
+        fe.distance = in.i64();
     }
-    if (off != bytes.size()) {
-        return make_error<Frontier>(MathError::syntax_error);
-    }
-    return f;
+    return in.finish(std::move(f));
 }
 
 [[nodiscard]] auto encode_proposals(std::span<const Proposal> ps) -> Payload {
     Payload out;
     out.reserve(16 + ps.size() * 24);
-    put_u64(out, proposal_magic);
-    put_u64(out, static_cast<std::uint64_t>(ps.size()));
+    append_u64(out, proposal_magic);
+    append_u64(out, ps.size());
     for (const Proposal& p : ps) {
-        put_i64(out, p.target);
-        put_i64(out, p.distance);
-        put_i64(out, p.parent);
+        append_i64s(out, std::array{p.target, p.distance, p.parent});
     }
     return out;
 }
@@ -218,6 +126,36 @@ struct Frontier {
 // The relax operation — this is what a worker runs.
 // ---------------------------------------------------------------------------
 
+// The place of node v in the slice, if it is there.
+[[nodiscard]] auto place_in(const Slice& slice, std::int64_t v) -> std::optional<std::size_t> {
+    const std::uint64_t place = static_cast<std::uint64_t>(v) - slice.first;  // below 0 it wraps around to a large one
+    return v >= 0 && place < slice.adjacency.size() ? std::optional{static_cast<std::size_t>(place)} : std::nullopt;
+}
+
+// Admissible-heuristic pruning. The bound is the best goal distance the coordinator has seen; a proposal
+// that cannot beat it cannot lie on a better goal path.
+//
+// Compared in SCALED integers: den*(g + w*h) > den*bound becomes den*g + num*h > den*bound, with no
+// division and no floating point, so the pruning decision is exact and identical on every machine. If any
+// of those products overflows, the proposal is KEPT. Pruning is an optimisation and never pruning is
+// always correct, so an arithmetic edge case costs time rather than answers -- the one direction in which
+// it is safe to be wrong.
+[[nodiscard]] auto cannot_improve(const Slice& slice, const Frontier& frontier, std::int64_t target, std::int64_t distance) -> bool {
+    if (frontier.bound == std::numeric_limits<std::int64_t>::max()) {
+        return false;
+    }
+    const auto place = slice.heuristic.empty() ? std::nullopt : place_in(slice, target);
+    const std::int64_t h = place ? slice.heuristic[*place] : 0;
+    std::int64_t lhs = 0;
+    std::int64_t rhs = 0;
+    std::int64_t term_g = 0;
+    std::int64_t term_h = 0;
+    const bool exact = !__builtin_mul_overflow(frontier.weight_den, distance, &term_g) &&
+                       !__builtin_mul_overflow(frontier.weight_num, h, &term_h) && !add_overflows(term_g, term_h, lhs) &&
+                       !__builtin_mul_overflow(frontier.weight_den, frontier.bound, &rhs);
+    return exact && lhs > rhs;
+}
+
 // Relaxes every out-edge of every frontier node that falls in this shard's slice.
 //
 // Nodes outside the slice are IGNORED rather than rejected: the coordinator partitions the
@@ -225,20 +163,13 @@ struct Frontier {
 // hide that. It is dropped anyway — the shard has no adjacency for it and inventing one would be
 // worse — but the partitioning is asserted coordinator-side where it can be tested.
 [[nodiscard]] auto relaxed(const Slice& slice, const Frontier& frontier) -> Result<Payload> {
-    const std::uint64_t first = slice.first;
-    const std::uint64_t last = first + static_cast<std::uint64_t>(slice.adjacency.size());
-
     std::vector<Proposal> proposals;
     for (const FrontierEntry& fe : frontier.entries) {
-        if (fe.node < 0) {
+        const auto place = place_in(slice, fe.node);
+        if (!place) {
             continue;
         }
-        const auto u = static_cast<std::uint64_t>(fe.node);
-        if (u < first || u >= last) {
-            continue;
-        }
-        const std::vector<Edge>& edges = slice.adjacency[static_cast<std::size_t>(u - first)];
-        for (const Edge& e : edges) {
+        for (const Edge& e : slice.adjacency[*place]) {
             std::int64_t nd = 0;
             if (frontier.semiring == Semiring::min_plus) {
                 if (add_overflows(fe.distance, e.cost, nd)) {
@@ -249,39 +180,9 @@ struct Frontier {
                 // only ever narrow it. Nothing is summed, so nothing can overflow.
                 nd = std::min(fe.distance, e.cost);
             }
-            // Admissible-heuristic pruning. `bound` is the best goal distance the coordinator has
-            // seen; a proposal that cannot beat it cannot lie on a better goal path.
-            if (frontier.bound != std::numeric_limits<std::int64_t>::max()) {
-                std::int64_t h = 0;
-                if (e.target >= 0) {
-                    const auto t = static_cast<std::uint64_t>(e.target);
-                    if (!slice.heuristic.empty() && t >= first && t < last) {
-                        h = slice.heuristic[static_cast<std::size_t>(t - first)];
-                    }
-                }
-                // Compared in SCALED integers: den*(g + w*h) > den*bound becomes
-                // den*g + num*h > den*bound, with no division and no floating point, so the
-                // pruning decision is exact and identical on every machine.
-                //
-                // If any of those products overflows, the proposal is KEPT. Pruning is an
-                // optimisation and never pruning is always correct, so an arithmetic edge case
-                // costs time rather than answers -- the one direction in which it is safe to be
-                // wrong.
-                std::int64_t lhs = 0;
-                std::int64_t rhs = 0;
-                std::int64_t term_g = 0;
-                std::int64_t term_h = 0;
-                const bool exact =
-                    !__builtin_mul_overflow(frontier.weight_den, nd, &term_g) &&
-                    !__builtin_mul_overflow(frontier.weight_num, h, &term_h) &&
-                    !add_overflows(term_g, term_h, lhs) &&
-                    !__builtin_mul_overflow(frontier.weight_den, frontier.bound, &rhs);
-                if (exact && lhs > rhs) {
-                    continue;
-                }
+            if (!cannot_improve(slice, frontier, e.target, nd)) {
+                proposals.push_back(Proposal{.target = e.target, .distance = nd, .parent = fe.node});
             }
-            proposals.push_back(
-                Proposal{.target = e.target, .distance = nd, .parent = fe.node});
         }
     }
     return encode_proposals(proposals);
@@ -300,70 +201,43 @@ struct Frontier {
 // The tabu operation.
 // ---------------------------------------------------------------------------
 
-[[nodiscard]] auto decode_tabu_args(std::span<const std::byte> bytes)
-    -> Result<std::tuple<std::int64_t, std::int64_t, std::int64_t>> {
-    using Args = std::tuple<std::int64_t, std::int64_t, std::int64_t>;
-    std::size_t off = 0;
-    const auto magic = take_u64(bytes, off);
-    if (!magic.has_value() || *magic != tabu_magic) {
-        return make_error<Args>(MathError::syntax_error);
-    }
-    const auto start = take_i64(bytes, off);
-    const auto tenure = take_i64(bytes, off);
-    const auto iters = take_i64(bytes, off);
-    if (!start.has_value() || !tenure.has_value() || !iters.has_value() || off != bytes.size()) {
-        return make_error<Args>(MathError::syntax_error);
-    }
-    return Args{*start, *tenure, *iters};
+struct TabuArgs {
+    std::int64_t start{0};
+    std::int64_t tenure{0};
+    std::int64_t iterations{0};
+};
+[[nodiscard]] auto decode_tabu_args(std::span<const std::byte> bytes, std::uint64_t node_count) -> Result<TabuArgs> {
+    ByteReader in{bytes, tabu_magic};
+    TabuArgs args;
+    args.start = in.i64();
+    args.tenure = in.i64();
+    args.iterations = in.i64();
+    in.require(args.start >= 0 && std::cmp_less(args.start, node_count) && args.tenure >= 0 && args.iterations >= 0);
+    return in.finish(args);
 }
 
 // Runs one tabu search over the slice's landscape. The slice for a tabu task is the WHOLE graph:
 // a local search walks wherever the landscape leads it, so restricting it to a node range would
 // change the answer rather than merely distribute it.
-[[nodiscard]] auto tabu_on(const Slice& slice, std::int64_t start, std::int64_t tenure, std::int64_t iters) -> Result<Payload> {
+[[nodiscard]] auto tabu_on(const Slice& slice, const TabuArgs& args) -> Result<Payload> {
     // The landscape rides in the slice's heuristic field: one value per node, and the tabu entry
     // point refuses a graph without one, so an empty vector here is a corrupt payload.
     if (slice.heuristic.size() != slice.adjacency.size()) {
         return make_error<Payload>(MathError::syntax_error);
     }
-    const std::vector<std::vector<Edge>>& adj = slice.adjacency;
-    const std::vector<std::int64_t>& land = slice.heuristic;
-
-    const auto neighbours = [&adj](const TabuState& s) -> std::vector<TabuState> {
-        std::vector<TabuState> out;
-        if (s.size() != 1 || s[0] < 0) {
-            return out;
-        }
-        const auto u = static_cast<std::size_t>(s[0]);
-        if (u >= adj.size()) {
-            return out;
-        }
-        out.reserve(adj[u].size());
-        for (const Edge& e : adj[u]) {
-            out.push_back(TabuState{e.target});
-        }
-        return out;
+    // Every state is one node of the graph: the start and the targets were checked.
+    const auto node = [](const TabuState& s) { return static_cast<std::size_t>(s.front()); };
+    const auto neighbours = [&](const TabuState& s) {
+        return slice.adjacency[node(s)] | std::views::transform([](const Edge& e) { return TabuState{e.target}; }) | std::ranges::to<std::vector>();
     };
-    const auto objective = [&land](const TabuState& s) -> std::int64_t {
-        if (s.size() != 1 || s[0] < 0) {
-            return std::numeric_limits<std::int64_t>::max();
-        }
-        const auto u = static_cast<std::size_t>(s[0]);
-        if (u >= land.size()) {
-            return std::numeric_limits<std::int64_t>::max();
-        }
-        return land[u];
-    };
-
-    return tabu_search(TabuState{start}, neighbours, objective, tenure, iters).transform([](const auto& best) {
+    const auto objective = [&](const TabuState& s) { return slice.heuristic[node(s)]; };
+    return tabu_search(TabuState{args.start}, neighbours, objective, args.tenure, args.iterations).transform([](const auto& best) {
         const auto& [state, value] = best;
         Payload out;
-        put_u64(out, tabu_magic);
-        put_u64(out, static_cast<std::uint64_t>(state.size()));
-        for (const std::int64_t v : state) {
-            put_i64(out, v);
-        }
-        put_i64(out, value);
+        append_u64(out, tabu_magic);
+        append_u64(out, state.size());
+        append_i64s(out, state);
+        append_i64(out, value);
         return out;
     });
 }
@@ -372,59 +246,33 @@ struct Frontier {
     if (args.size() != 2) {
         return make_error<Payload>(MathError::domain_error);
     }
-    return decode_slice(args[0]).and_then([&](const Slice& slice) {
-        return decode_tabu_args(args[1]).and_then(unpacked([&](std::int64_t start, std::int64_t tenure, std::int64_t iters) {
-            return tabu_on(slice, start, tenure, iters);
-        }));
+    return decode_graph(args[0]).and_then([&](const Slice& graph) {
+        return decode_tabu_args(args[1], graph.node_count).and_then([&](const TabuArgs& run) { return tabu_on(graph, run); });
     });
 }
 
-[[nodiscard]] auto decode_tabu_result(std::span<const std::byte> bytes)
+[[nodiscard]] auto decode_tabu_result(std::span<const std::byte> bytes, const WireGraph& g)
     -> Result<std::pair<TabuState, std::int64_t>> {
-    using Best = std::pair<TabuState, std::int64_t>;
-    std::size_t off = 0;
-    const auto magic = take_u64(bytes, off);
-    if (!magic.has_value() || *magic != tabu_magic) {
-        return make_error<Best>(MathError::syntax_error);
-    }
-    const auto n = take_u64(bytes, off);
-    if (!n.has_value() || !count_is_sane(*n, bytes.size() - off, 8)) {
-        return make_error<Best>(MathError::syntax_error);
-    }
-    TabuState state(static_cast<std::size_t>(*n));
-    for (std::int64_t& slot : state) {
-        const auto v = take_i64(bytes, off);
-        if (!v.has_value()) {
-            return make_error<Best>(MathError::syntax_error);
-        }
-        slot = *v;
-    }
-    const auto val = take_i64(bytes, off);
-    if (!val.has_value() || off != bytes.size()) {
-        return make_error<Best>(MathError::syntax_error);
-    }
-    return Best{std::move(state), *val};
+    ByteReader in{bytes, tabu_magic};
+    TabuState state = in.i64s();
+    const std::int64_t value = in.i64();
+    in.require(state.size() == 1 && is_node(g, state.front()));
+    return in.finish(std::pair{std::move(state), value});
 }
 
 // ---------------------------------------------------------------------------
 // Coordinator helpers.
 // ---------------------------------------------------------------------------
 
-// Slice boundaries: `shard_count` contiguous ranges over `n` nodes, the first `n % shard_count`
-// of them one node longer. Returns start offsets with a trailing sentinel, so slice i is
-// [bounds[i], bounds[i+1]).
+// Slice boundaries: contiguous ranges over `n` nodes, the first of them one node longer where it does not
+// divide evenly. More shards than nodes would only add empty ones, so there are at most n of them, and one for
+// an empty graph. Returns start offsets with a trailing sentinel, so slice i is [bounds[i], bounds[i+1]).
 [[nodiscard]] auto slice_bounds(std::size_t n, std::size_t shard_count) -> std::vector<std::size_t> {
-    std::vector<std::size_t> bounds;
-    bounds.reserve(shard_count + 1);
-    const std::size_t base = n / shard_count;
-    const std::size_t extra = n % shard_count;
-    std::size_t at = 0;
-    for (const std::size_t i : std::views::iota(std::size_t{0}, shard_count)) {
-        bounds.push_back(at);
-        at += base + (i < extra ? 1 : 0);
-    }
-    bounds.push_back(at);
-    return bounds;
+    const std::size_t shards = std::min(shard_count, std::max(n, std::size_t{1}));
+    const std::size_t base = n / shards;
+    const std::size_t extra = n % shards;
+    return std::views::iota(std::size_t{0}, shards + 1) | std::views::transform([=](std::size_t i) { return i * base + std::min(i, extra); }) |
+           std::ranges::to<std::vector>();
 }
 
 // Reconstructs start -> goal from a parent table. `parent[goal]` must be set unless goal == start.
@@ -433,8 +281,8 @@ struct Frontier {
     -> Result<std::vector<std::int64_t>> {
     std::vector<std::int64_t> rev;
     std::int64_t at = goal;
-    // The parent chain is strictly decreasing in distance, so it cannot cycle; the node-count
-    // bound is a guard against a corrupt table rather than an expected outcome.
+    // The rounds give no node itself as an ancestor; the bound is a guard against a table made
+    // from corrupt payloads rather than an expected outcome.
     for ([[maybe_unused]] const std::size_t hop : std::views::iota(std::size_t{0}, parent.size() + 1)) {
         rev.push_back(at);
         if (at == start) {
@@ -568,27 +416,21 @@ auto encode_slice(const WireGraph& g, std::size_t first, std::size_t count) -> R
         return make_error<Payload>(MathError::domain_error);
     }
     Payload out;
-    put_u64(out, slice_magic);
-    put_u64(out, static_cast<std::uint64_t>(g.adjacency.size()));
-    put_u64(out, static_cast<std::uint64_t>(first));
-    put_u64(out, static_cast<std::uint64_t>(count));
+    append_u64(out, slice_magic);
+    append_u64(out, g.adjacency.size());
+    append_u64(out, first);
+    append_u64(out, count);
     for (const std::vector<Edge>& edges :
          g.adjacency | std::views::drop(first) | std::views::take(count)) {
-        put_u64(out, static_cast<std::uint64_t>(edges.size()));
+        append_u64(out, edges.size());
         for (const Edge& e : edges) {
-            put_i64(out, e.target);
-            put_i64(out, e.cost);
+            append_i64(out, e.target);
+            append_i64(out, e.cost);
         }
     }
-    if (g.heuristic.empty()) {
-        put_u64(out, 0);
-    } else {
-        put_u64(out, static_cast<std::uint64_t>(count));
-        for (const std::int64_t h :
-             g.heuristic | std::views::drop(first) | std::views::take(count)) {
-            put_i64(out, h);
-        }
-    }
+    const auto heuristic = g.heuristic | std::views::drop(first) | std::views::take(count);
+    append_u64(out, heuristic.size());
+    append_i64s(out, heuristic);
     return out;
 }
 
@@ -599,15 +441,13 @@ auto encode_frontier_weighted(std::span<const FrontierEntry> frontier, std::int6
                               Semiring ring = Semiring::min_plus) -> Payload {
     Payload out;
     out.reserve(48 + frontier.size() * 16);
-    put_u64(out, frontier_magic);
-    put_i64(out, bound);
-    put_i64(out, weight_num);
-    put_i64(out, weight_den);
-    put_u64(out, ring == Semiring::min_plus ? 0ULL : 1ULL);
-    put_u64(out, static_cast<std::uint64_t>(frontier.size()));
+    append_u64(out, frontier_magic);
+    append_i64s(out, std::array{bound, weight_num, weight_den});
+    append_u64(out, ring == Semiring::min_plus ? 0ULL : 1ULL);
+    append_u64(out, frontier.size());
     for (const FrontierEntry& fe : frontier) {
-        put_i64(out, fe.node);
-        put_i64(out, fe.distance);
+        append_i64(out, fe.node);
+        append_i64(out, fe.distance);
     }
     return out;
 }
@@ -618,30 +458,14 @@ auto encode_frontier(std::span<const FrontierEntry> frontier, std::int64_t bound
 }
 
 auto decode_proposals(std::span<const std::byte> bytes) -> Result<std::vector<Proposal>> {
-    using Ps = std::vector<Proposal>;
-    std::size_t off = 0;
-    const auto magic = take_u64(bytes, off);
-    if (!magic.has_value() || *magic != proposal_magic) {
-        return make_error<Ps>(MathError::syntax_error);
+    ByteReader in{bytes, proposal_magic};
+    std::vector<Proposal> ps(in.count(24));
+    for (Proposal& p : ps) {
+        p.target = in.i64();
+        p.distance = in.i64();
+        p.parent = in.i64();
     }
-    const auto n = take_u64(bytes, off);
-    if (!n.has_value() || !count_is_sane(*n, bytes.size() - off, 24)) {
-        return make_error<Ps>(MathError::syntax_error);
-    }
-    Ps ps(static_cast<std::size_t>(*n));
-    for (Proposal& slot : ps) {
-        const auto t = take_i64(bytes, off);
-        const auto d = take_i64(bytes, off);
-        const auto p = take_i64(bytes, off);
-        if (!t.has_value() || !d.has_value() || !p.has_value()) {
-            return make_error<Ps>(MathError::syntax_error);
-        }
-        slot = Proposal{.target = *t, .distance = *d, .parent = *p};
-    }
-    if (off != bytes.size()) {
-        return make_error<Ps>(MathError::syntax_error);
-    }
-    return ps;
+    return in.finish(std::move(ps));
 }
 
 // ---------------------------------------------------------------------------
@@ -661,44 +485,22 @@ struct ProbeResult {
 
 [[nodiscard]] auto encode_probe(const ProbeResult& r) -> Payload {
     Payload out;
-    put_u64(out, dls_magic);
-    put_u64(out, r.found ? 1ULL : 0ULL);
-    put_u64(out, r.cut_off ? 1ULL : 0ULL);
-    put_u64(out, static_cast<std::uint64_t>(r.path.size()));
-    for (const std::int64_t v : r.path) {
-        put_i64(out, v);
-    }
+    append_u64(out, dls_magic);
+    append_u64(out, r.found ? 1ULL : 0ULL);
+    append_u64(out, r.cut_off ? 1ULL : 0ULL);
+    append_u64(out, r.path.size());
+    append_i64s(out, r.path);
     return out;
 }
 
-[[nodiscard]] auto decode_probe(std::span<const std::byte> bytes) -> Result<ProbeResult> {
-    std::size_t off = 0;
-    const auto magic = take_u64(bytes, off);
-    if (!magic.has_value() || *magic != dls_magic) {
-        return make_error<ProbeResult>(MathError::syntax_error);
-    }
-    const auto found = take_u64(bytes, off);
-    const auto cut = take_u64(bytes, off);
-    const auto n = take_u64(bytes, off);
-    if (!found.has_value() || !cut.has_value() || !n.has_value() ||
-        !count_is_sane(*n, bytes.size() - off, 8)) {
-        return make_error<ProbeResult>(MathError::syntax_error);
-    }
+[[nodiscard]] auto decode_probe(std::span<const std::byte> bytes, const WireGraph& g) -> Result<ProbeResult> {
+    ByteReader in{bytes, dls_magic};
     ProbeResult r;
-    r.found = *found != 0;
-    r.cut_off = *cut != 0;
-    r.path.resize(static_cast<std::size_t>(*n));
-    for (std::int64_t& slot : r.path) {
-        const auto v = take_i64(bytes, off);
-        if (!v.has_value()) {
-            return make_error<ProbeResult>(MathError::syntax_error);
-        }
-        slot = *v;
-    }
-    if (off != bytes.size()) {
-        return make_error<ProbeResult>(MathError::syntax_error);
-    }
-    return r;
+    r.found = in.u64() != 0;
+    r.cut_off = in.u64() != 0;
+    r.path = in.i64s();
+    in.require(r.found != r.path.empty() && std::ranges::all_of(r.path, [&](std::int64_t v) { return is_node(g, v); }));
+    return in.finish(std::move(r));
 }
 
 namespace {
@@ -708,84 +510,70 @@ namespace {
 // Cycles are broken with an ON-PATH ancestor check rather than a global visited set, matching
 // `iterative_deepening_dfs`: a node reachable by two routes of different length must stay
 // reachable by the shorter one, and a global visited set would close it off after the first.
-[[nodiscard]] auto probed(const Slice& slice, std::span<const std::byte> bytes) -> Result<Payload> {
-    std::size_t off = 0;
-    const auto magic = take_u64(bytes, off);
-    const auto root = take_i64(bytes, off);
-    const auto limit = take_i64(bytes, off);
-    const auto goal_count = take_u64(bytes, off);
-    if (!magic.has_value() || *magic != dls_magic || !root.has_value() || !limit.has_value() ||
-        !goal_count.has_value() || !count_is_sane(*goal_count, bytes.size() - off, 8)) {
-        return make_error<Payload>(MathError::syntax_error);
-    }
-    std::vector<std::int64_t> goals(static_cast<std::size_t>(*goal_count));
-    for (std::int64_t& slot : goals) {
-        const auto v = take_i64(bytes, off);
-        if (!v.has_value()) {
-            return make_error<Payload>(MathError::syntax_error);
-        }
-        slot = *v;
-    }
-    if (off != bytes.size()) {
-        return make_error<Payload>(MathError::syntax_error);
-    }
+struct ProbeArgs {
+    std::int64_t root{0};
+    std::int64_t limit{0};
+    std::vector<std::int64_t> goals;
+};
+[[nodiscard]] auto decode_probe_args(std::span<const std::byte> bytes, std::uint64_t node_count) -> Result<ProbeArgs> {
+    ByteReader in{bytes, dls_magic};
+    ProbeArgs args;
+    args.root = in.i64();
+    args.limit = in.i64();
+    args.goals = in.i64s();
+    in.require(args.root >= 0 && std::cmp_less(args.root, node_count));
+    return in.finish(std::move(args));
+}
 
-    const std::vector<std::vector<Edge>>& adj = slice.adjacency;
-    const auto is_goal = [&goals](std::int64_t u) -> bool {
-        return std::ranges::find(goals, u) != goals.end();
-    };
+[[nodiscard]] auto probed(const Slice& slice, const ProbeArgs& args) -> ProbeResult {
+    // The edges out of a node, which is in the graph: the root and the targets were checked.
+    const auto edges_of = [&](std::int64_t u) { return std::span{slice.adjacency[static_cast<std::size_t>(u)]}; };
 
     ProbeResult result;
     std::vector<std::int64_t> on_path;
 
     // Explicit stack rather than recursion: the probe limit is caller-supplied, and a deep limit
-    // must not become a stack overflow inside a worker process.
+    // must not become a stack overflow inside a worker process. A frame is entered when it is made.
     struct Frame {
-        std::int64_t node{0};
         std::int64_t depth{0};
-        std::size_t next_child{0};
-        bool entered{false};
+        std::span<const Edge> rest;  // the edges not followed yet
     };
     std::vector<Frame> stack;
-    stack.push_back(Frame{.node = *root, .depth = 0, .next_child = 0, .entered = false});
-
-    while (!stack.empty()) {
-        Frame& f = stack.back();
-        if (!f.entered) {
-            f.entered = true;
-            if (is_goal(f.node)) {
-                result.found = true;
-                result.path = std::move(on_path);
-                result.path.push_back(f.node);
-                return encode_probe(result);
-            }
-            if (f.depth >= *limit) {
-                // Successors exist that we are not allowed to look at, so "not found" here is
-                // provisional and the coordinator has to be told so.
-                if (f.node >= 0 && static_cast<std::size_t>(f.node) < adj.size() &&
-                    !adj[static_cast<std::size_t>(f.node)].empty()) {
-                    result.cut_off = true;
-                }
-                stack.pop_back();
-                continue;
-            }
-            on_path.push_back(f.node);
+    // Whether u is a goal. If not, its edges are next, or are cut off.
+    const auto enter = [&](std::int64_t u, std::int64_t depth) {
+        if (std::ranges::contains(args.goals, u)) {
+            on_path.push_back(u);
+            return true;
         }
-        if (f.node < 0 || static_cast<std::size_t>(f.node) >= adj.size() ||
-            f.next_child >= adj[static_cast<std::size_t>(f.node)].size()) {
+        if (depth >= args.limit) {
+            // Successors exist that we are not allowed to look at, so "not found" here is
+            // provisional and the coordinator has to be told so.
+            result.cut_off = result.cut_off || !edges_of(u).empty();
+            return false;
+        }
+        on_path.push_back(u);
+        stack.push_back({.depth = depth, .rest = edges_of(u)});
+        return false;
+    };
+
+    bool found = enter(args.root, 0);
+    while (!found && !stack.empty()) {
+        Frame& f = stack.back();
+        if (f.rest.empty()) {
             on_path.pop_back();
             stack.pop_back();
             continue;
         }
-        const Edge& e = adj[static_cast<std::size_t>(f.node)][f.next_child];
-        ++f.next_child;
-        if (std::ranges::find(on_path, e.target) != on_path.end()) {
-            continue;  // an ancestor: following it could only lengthen the path
-        }
-        stack.push_back(
-            Frame{.node = e.target, .depth = f.depth + 1, .next_child = 0, .entered = false});
+        const std::int64_t next = f.rest.front().target;
+        f.rest = f.rest.subspan(1);
+        // An ancestor could only lengthen the path.
+        found = !std::ranges::contains(on_path, next) && enter(next, f.depth + 1);
     }
-    return encode_probe(result);
+    result.found = found;
+    if (found) {
+        result.path = std::move(on_path);
+    }
+    return result;
 }
 
 }  // namespace
@@ -794,7 +582,9 @@ namespace {
     if (args.size() != 2) {
         return make_error<Payload>(MathError::domain_error);
     }
-    return decode_slice(args[0]).and_then([&](const Slice& slice) { return probed(slice, args[1]); });
+    return decode_graph(args[0]).and_then([&](const Slice& graph) {
+        return decode_probe_args(args[1], graph.node_count).transform([&](const ProbeArgs& probe) { return encode_probe(probed(graph, probe)); });
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -803,89 +593,78 @@ namespace {
 
 // Literals are [block payload, pivot row payload]. The block carries the rows this shard owns;
 // the pivot row is row k, which every shard needs and none owns exclusively.
-[[nodiscard]] auto floyd_block(std::span<const Payload> args) -> Result<Payload> {
-    if (args.size() != 2) {
-        return make_error<Payload>(MathError::domain_error);
-    }
-    std::size_t off = 0;
-    const auto magic = take_u64(args[0], off);
-    const auto n64 = take_u64(args[0], off);
-    const auto first = take_u64(args[0], off);
-    const auto rows64 = take_u64(args[0], off);
-    const auto pivot = take_i64(args[0], off);
-    if (!magic.has_value() || *magic != fw_magic || !n64.has_value() || !first.has_value() ||
-        !rows64.has_value() || !pivot.has_value()) {
-        return make_error<Payload>(MathError::syntax_error);
-    }
-    const auto n = static_cast<std::size_t>(*n64);
-    const auto rows = static_cast<std::size_t>(*rows64);
-    if (n == 0 || rows > n || !count_is_sane(*rows64, args[0].size() - off, n * 8)) {
-        return make_error<Payload>(MathError::syntax_error);
-    }
-    std::vector<std::int64_t> block(rows * n);
-    for (std::int64_t& slot : block) {
-        const auto v = take_i64(args[0], off);
-        if (!v.has_value()) {
-            return make_error<Payload>(MathError::syntax_error);
-        }
-        slot = *v;
-    }
-    if (off != args[0].size()) {
-        return make_error<Payload>(MathError::syntax_error);
-    }
+namespace {
 
-    std::size_t poff = 0;
-    const auto pmagic = take_u64(args[1], poff);
-    const auto plen = take_u64(args[1], poff);
-    if (!pmagic.has_value() || *pmagic != fw_magic || !plen.has_value() ||
-        static_cast<std::size_t>(*plen) != n) {
-        return make_error<Payload>(MathError::syntax_error);
+// Rows of the distance matrix, one after the other, and the pivot row.
+struct FloydBlock {
+    std::uint64_t first{0};
+    std::size_t rows{0};
+    std::size_t pivot{0};
+    std::vector<std::int64_t> pivot_row;
+    std::vector<std::int64_t> entries;
+};
+[[nodiscard]] auto decode_block(std::span<const std::byte> bytes, std::vector<std::int64_t> pivot_row) -> Result<FloydBlock> {
+    const std::size_t n = pivot_row.size();
+    FloydBlock block{.pivot_row = std::move(pivot_row)};
+    ByteReader in{bytes, fw_magic};
+    in.require(in.u64() == n && n > 0);
+    block.first = in.u64();
+    block.rows = in.count(8 * n);  // n numbers were read, so 8 n is no more than there are bytes
+    const std::uint64_t pivot = in.u64();
+    in.require(pivot < n && block.first <= n && block.rows <= n - block.first);
+    block.pivot = static_cast<std::size_t>(pivot);
+    if (in.good()) {
+        block.entries.resize(block.rows * n);
+        in.read(block.entries);
     }
-    std::vector<std::int64_t> pivot_row(n);
-    for (std::int64_t& slot : pivot_row) {
-        const auto v = take_i64(args[1], poff);
-        if (!v.has_value()) {
-            return make_error<Payload>(MathError::syntax_error);
-        }
-        slot = *v;
-    }
-    if (poff != args[1].size()) {
-        return make_error<Payload>(MathError::syntax_error);
-    }
+    return in.finish(std::move(block));
+}
 
-    const auto k = static_cast<std::size_t>(*pivot);
-    if (k >= n) {
-        return make_error<Payload>(MathError::syntax_error);
-    }
-    for (const std::size_t r : std::views::iota(std::size_t{0}, rows)) {
-        const std::int64_t to_pivot = block[r * n + k];
+// Shortens the entries by the way over the pivot.
+[[nodiscard]] auto shortened(FloydBlock block) -> Result<FloydBlock> {
+    const std::size_t n = block.pivot_row.size();
+    for (const std::size_t r : std::views::iota(std::size_t{0}, block.rows)) {
+        const auto row = std::span{block.entries}.subspan(r * n, n);
+        const std::int64_t to_pivot = row[block.pivot];
         if (to_pivot == fw_absent) {
             continue;  // this row cannot reach the pivot, so the pivot cannot shorten it
         }
-        for (const std::size_t c : std::views::iota(std::size_t{0}, n)) {
-            const std::int64_t from_pivot = pivot_row[c];
+        for (const auto& [entry, from_pivot] : std::views::zip(row, block.pivot_row)) {
             if (from_pivot == fw_absent) {
                 continue;
             }
             std::int64_t through = 0;
             if (add_overflows(to_pivot, from_pivot, through)) {
-                return make_error<Payload>(MathError::overflow);
+                return make_error<FloydBlock>(MathError::overflow);
             }
-            std::int64_t& cur = block[r * n + c];
-            if (cur == fw_absent || through < cur) {
-                cur = through;
+            if (entry == fw_absent || through < entry) {
+                entry = through;
             }
         }
     }
+    return block;
+}
 
-    Payload out;
-    put_u64(out, fw_magic);
-    put_u64(out, *first);
-    put_u64(out, static_cast<std::uint64_t>(rows));
-    for (const std::int64_t v : block) {
-        put_i64(out, v);
+}  // namespace
+
+[[nodiscard]] auto floyd_block(std::span<const Payload> args) -> Result<Payload> {
+    if (args.size() != 2) {
+        return make_error<Payload>(MathError::domain_error);
     }
-    return out;
+    ByteReader pivot{args[1], fw_magic};
+    std::vector<std::int64_t> pivot_row = pivot.i64s();
+    return pivot.finish(std::move(pivot_row))
+        .and_then([&](std::vector<std::int64_t> row) { return decode_block(args[0], std::move(row)); })
+        .and_then(shortened)
+        .transform([](const FloydBlock& block) {
+            Payload out;
+            out.reserve(24 + 8 * block.entries.size());
+            append_u64(out, fw_magic);
+            append_u64(out, block.first);
+            append_u64(out, block.rows);
+            append_i64s(out, block.entries);
+            return out;
+        });
 }
 
 // ---------------------------------------------------------------------------
@@ -897,54 +676,48 @@ namespace {
 // Literals are [whole undirected graph, range payload]. The WHOLE graph travels because closing a
 // triangle at u needs the neighbourhood of u's neighbours, which live anywhere; only the nodes
 // COUNTED AT are restricted to the shard's range, and that is what makes the shards disjoint.
-[[nodiscard]] auto triangles_on(const Slice& slice, std::span<const std::byte> bytes) -> Result<Payload> {
-    std::size_t off = 0;
-    const auto magic = take_u64(bytes, off);
-    const auto first64 = take_u64(bytes, off);
-    const auto count64 = take_u64(bytes, off);
-    if (!magic.has_value() || *magic != tri_magic || !first64.has_value() ||
-        !count64.has_value() || off != bytes.size()) {
-        return make_error<Payload>(MathError::syntax_error);
-    }
-    const std::vector<std::vector<Edge>>& adj = slice.adjacency;
-    const auto first = static_cast<std::size_t>(*first64);
-    const auto count = static_cast<std::size_t>(*count64);
-    if (first > adj.size() || count > adj.size() - first) {
-        return make_error<Payload>(MathError::syntax_error);
-    }
+struct NodeRange {
+    std::size_t first{0};
+    std::size_t count{0};
+};
+// A range of the n nodes.
+[[nodiscard]] auto take_range(ByteReader& in, std::size_t n) -> NodeRange {
+    const std::uint64_t first = in.u64();
+    const std::uint64_t count = in.u64();
+    in.require(first <= n && count <= n - first);
+    return in.good() ? NodeRange{.first = static_cast<std::size_t>(first), .count = static_cast<std::size_t>(count)} : NodeRange{};
+}
 
-    // The adjacency arrives sorted by target (the undirected view is built from an ordered map),
-    // so membership is a binary search rather than a scan.
-    const auto adjacent = [&adj](std::size_t a, std::int64_t b) -> bool {
-        return std::ranges::binary_search(adj[a], b, {}, &Edge::target);
-    };
-
-    std::vector<std::int64_t> counts(count, 0);
-    for (const std::size_t i : std::views::iota(std::size_t{0}, count)) {
-        const std::size_t u = first + i;
-        const std::vector<Edge>& nbrs = adj[u];
-        for (const std::size_t a : std::views::iota(std::size_t{0}, nbrs.size())) {
-            for (const std::size_t b : std::views::iota(a + 1, nbrs.size())) {
-                const std::int64_t v = nbrs[a].target;
-                const std::int64_t w = nbrs[b].target;
-                if (v == static_cast<std::int64_t>(u) || w == static_cast<std::int64_t>(u)) {
-                    continue;  // a self-loop closes nothing
-                }
-                if (adjacent(static_cast<std::size_t>(v), w)) {
-                    ++counts[i];
-                }
-            }
+// The triangles at u. The adjacency arrives sorted by target (the undirected view is built from an ordered
+// map), so membership is a binary search rather than a scan. A self-loop closes nothing.
+[[nodiscard]] auto triangles_at(const Slice& graph, std::size_t u) -> std::int64_t {
+    const auto itself = [u](std::int64_t v) { return std::cmp_equal(v, u); };
+    std::int64_t count = 0;
+    for (std::span<const Edge> rest{graph.adjacency[u]}; !rest.empty();) {
+        const std::int64_t v = rest.front().target;
+        rest = rest.subspan(1);
+        if (itself(v)) {
+            continue;
         }
+        const std::span<const Edge> beyond{graph.adjacency[static_cast<std::size_t>(v)]};
+        count += std::ranges::count_if(rest, [&](const Edge& e) { return !itself(e.target) && std::ranges::binary_search(beyond, e.target, {}, &Edge::target); });
     }
+    return count;
+}
 
-    Payload out;
-    put_u64(out, tri_magic);
-    put_u64(out, *first64);
-    put_u64(out, static_cast<std::uint64_t>(counts.size()));
-    for (const std::int64_t c : counts) {
-        put_i64(out, c);
-    }
-    return out;
+[[nodiscard]] auto triangles_on(const Slice& graph, std::span<const std::byte> bytes) -> Result<Payload> {
+    ByteReader in{bytes, tri_magic};
+    const NodeRange range = take_range(in, graph.adjacency.size());
+    return in.finish(range).transform([&](const NodeRange& mine) {
+        Payload out;
+        append_u64(out, tri_magic);
+        append_u64(out, mine.first);
+        append_u64(out, mine.count);
+        for (const std::size_t u : std::views::iota(mine.first, mine.first + mine.count)) {
+            append_i64(out, triangles_at(graph, u));
+        }
+        return out;
+    });
 }
 
 }  // namespace
@@ -953,7 +726,7 @@ namespace {
     if (args.size() != 2) {
         return make_error<Payload>(MathError::domain_error);
     }
-    return decode_slice(args[0]).and_then([&](const Slice& slice) { return triangles_on(slice, args[1]); });
+    return decode_graph(args[0]).and_then([&](const Slice& graph) { return triangles_on(graph, args[1]); });
 }
 
 // ---------------------------------------------------------------------------
@@ -979,61 +752,38 @@ struct Candidate {
 
 namespace {
 
+// Keeps the better edge of each component.
+auto keep_better(std::map<std::int64_t, Candidate>& best, const Candidate& c) -> void {
+    const auto [at, added] = best.try_emplace(c.component, c);
+    if (!added && c.better_than(at->second)) {
+        at->second = c;
+    }
+}
+
 [[nodiscard]] auto cheapest_edges(const Slice& slice, std::span<const std::byte> bytes) -> Result<Payload> {
-    std::size_t off = 0;
-    const auto magic = take_u64(bytes, off);
-    const auto n64 = take_u64(bytes, off);
-    if (!magic.has_value() || *magic != mst_magic || !n64.has_value() ||
-        !count_is_sane(*n64, bytes.size() - off, 8)) {
-        return make_error<Payload>(MathError::syntax_error);
-    }
-    std::vector<std::int64_t> component(static_cast<std::size_t>(*n64));
-    for (std::int64_t& slot : component) {
-        const auto v = take_i64(bytes, off);
-        if (!v.has_value()) {
-            return make_error<Payload>(MathError::syntax_error);
-        }
-        slot = *v;
-    }
-    if (off != bytes.size()) {
-        return make_error<Payload>(MathError::syntax_error);
-    }
-
-    const auto first = slice.first;
-    std::map<std::int64_t, Candidate> best;
-    for (const std::size_t i : std::views::iota(std::size_t{0}, slice.adjacency.size())) {
-        const auto u = static_cast<std::int64_t>(first + i);
-        if (static_cast<std::size_t>(u) >= component.size()) {
-            return make_error<Payload>(MathError::syntax_error);
-        }
-        const std::int64_t cu = component[static_cast<std::size_t>(u)];
-        for (const Edge& e : slice.adjacency[i]) {
-            if (e.target < 0 || static_cast<std::size_t>(e.target) >= component.size()) {
-                return make_error<Payload>(MathError::syntax_error);
+    ByteReader in{bytes, mst_magic};
+    std::vector<std::int64_t> labels = in.i64s();
+    in.require(labels.size() == slice.node_count);
+    return in.finish(std::move(labels)).transform([&](const std::vector<std::int64_t>& component) {
+        std::map<std::int64_t, Candidate> best;
+        const auto own = std::span{component}.subspan(static_cast<std::size_t>(slice.first), slice.adjacency.size());
+        for (auto u = static_cast<std::int64_t>(slice.first); const auto& [cu, edges] : std::views::zip(own, slice.adjacency)) {
+            for (const Edge& e : edges) {
+                if (cu == component[static_cast<std::size_t>(e.target)]) {
+                    continue;  // inside the component: taking it would close a cycle
+                }
+                keep_better(best, {.component = cu, .weight = e.cost, .u = u, .v = e.target});
             }
-            const std::int64_t cv = component[static_cast<std::size_t>(e.target)];
-            if (cu == cv) {
-                continue;  // inside the component: taking it would close a cycle
-            }
-            const Candidate cand{
-                .component = cu, .weight = e.cost, .u = u, .v = e.target};
-            const auto it = best.find(cu);
-            if (it == best.end() || cand.better_than(it->second)) {
-                best[cu] = cand;
-            }
+            ++u;
         }
-    }
-
-    Payload out;
-    put_u64(out, mst_magic);
-    put_u64(out, static_cast<std::uint64_t>(best.size()));
-    for (const auto& [comp, cand] : best) {
-        put_i64(out, cand.component);
-        put_i64(out, cand.weight);
-        put_i64(out, cand.u);
-        put_i64(out, cand.v);
-    }
-    return out;
+        Payload out;
+        append_u64(out, mst_magic);
+        append_u64(out, best.size());
+        for (const Candidate& c : best | std::views::values) {
+            append_i64s(out, std::array{c.component, c.weight, c.u, c.v});
+        }
+        return out;
+    });
 }
 
 }  // namespace
@@ -1045,33 +795,17 @@ namespace {
     return decode_slice(args[0]).and_then([&](const Slice& slice) { return cheapest_edges(slice, args[1]); });
 }
 
-[[nodiscard]] auto decode_candidates(std::span<const std::byte> bytes)
-    -> Result<std::vector<Candidate>> {
-    using Cs = std::vector<Candidate>;
-    std::size_t off = 0;
-    const auto magic = take_u64(bytes, off);
-    if (!magic.has_value() || *magic != mst_magic) {
-        return make_error<Cs>(MathError::syntax_error);
-    }
-    const auto n = take_u64(bytes, off);
-    if (!n.has_value() || !count_is_sane(*n, bytes.size() - off, 32)) {
-        return make_error<Cs>(MathError::syntax_error);
-    }
-    Cs cs(static_cast<std::size_t>(*n));
+[[nodiscard]] auto decode_candidates(std::span<const std::byte> bytes, const WireGraph& g) -> Result<std::vector<Candidate>> {
+    ByteReader in{bytes, mst_magic};
+    std::vector<Candidate> cs(in.count(32));
     for (Candidate& c : cs) {
-        const auto comp = take_i64(bytes, off);
-        const auto w = take_i64(bytes, off);
-        const auto u = take_i64(bytes, off);
-        const auto v = take_i64(bytes, off);
-        if (!comp.has_value() || !w.has_value() || !u.has_value() || !v.has_value()) {
-            return make_error<Cs>(MathError::syntax_error);
-        }
-        c = Candidate{.component = *comp, .weight = *w, .u = *u, .v = *v};
+        c.component = in.i64();
+        c.weight = in.i64();
+        c.u = in.i64();
+        c.v = in.i64();
+        in.require(is_node(g, c.u) && is_node(g, c.v));
     }
-    if (off != bytes.size()) {
-        return make_error<Cs>(MathError::syntax_error);
-    }
-    return cs;
+    return in.finish(std::move(cs));
 }
 
 // ---------------------------------------------------------------------------
@@ -1118,10 +852,6 @@ template <typename F>
     return validate(g).and_then([good] { return good ? Result<void>{} : make_error<void>(MathError::domain_error); });
 }
 
-[[nodiscard]] auto is_node(const WireGraph& g, std::int64_t v) -> bool {
-    return v >= 0 && static_cast<std::size_t>(v) < g.adjacency.size();
-}
-
 }  // namespace
 
 auto build_round_graph_weighted(const TaskRegistry& reg, const WireGraph& g,
@@ -1154,7 +884,7 @@ auto build_round_graph_weighted(const TaskRegistry& reg, const WireGraph& g,
     return validate(g)
         .and_then([&] {
             const std::vector<std::size_t> bounds = slice_bounds(g.adjacency.size(), shard_count);
-            return try_for_each(std::views::iota(std::size_t{0}, shard_count), [&](std::size_t s) { return add_shard(bounds[s], bounds[s + 1]); });
+            return try_for_each(bounds | std::views::adjacent<2>, [&](const auto& range) { return add_shard(std::get<0>(range), std::get<1>(range)); });
         })
         .transform([&] { return std::move(graph); });
 }
@@ -1197,21 +927,23 @@ auto run_rounds_seeded(const TaskRegistry& reg, const WireGraph& g,
     // enters the next frontier once, at its best distance.
     using Improved = std::map<std::int64_t, FrontierEntry>;
     const auto merge = [&](Improved& improved, const Proposal& p) -> Result<void> {
-        if (!is_node(g, p.target)) {
-            return make_error<void>(MathError::domain_error);
+        if (!is_node(g, p.target) || !is_node(g, p.parent)) {
+            return make_error<void>(MathError::syntax_error);
         }
         const auto t = static_cast<std::size_t>(p.target);
         std::optional<std::int64_t>& d = out.dist[t];
         // "Better" is the semiring's ordering: smaller for min_plus, larger for max_min.
-        const bool better = !d.has_value() || (ring == Semiring::min_plus
-                                                   ? p.distance < *d
-                                                   : p.distance > *d);
+        const auto beats = [&](const std::optional<std::int64_t>& x, const std::optional<std::int64_t>& y) {
+            return x && (!y || (ring == Semiring::min_plus ? *x < *y : *x > *y));
+        };
+        const bool better = beats(p.distance, d);
         // Equal distance, lower parent id: the same tie-break `dijkstra` applies when it
-        // relaxes, so an optimal path that is unique comes out identical.
+        // relaxes, so an optimal path that is unique comes out identical. Like there, only a parent
+        // that is itself strictly better takes part: nodes of equal value on a cycle could otherwise
+        // become each other's parents, and the route would never come back to the start.
         const auto& cur_parent = out.parent[t];
-        const bool same_but_lower_parent = d.has_value() && p.distance == *d &&
-                                           cur_parent.has_value() &&
-                                           p.parent < *cur_parent;
+        const bool same_but_lower_parent = d == p.distance && cur_parent && p.parent < *cur_parent &&
+                                           beats(out.dist[static_cast<std::size_t>(p.parent)], d);
         if (better || same_but_lower_parent) {
             d = p.distance;
             out.parent[t] = p.parent;
@@ -1341,7 +1073,7 @@ template <typename Step>
                          return run_one_round(reg, g, now, shard_count, exec).and_then([&](const std::vector<Proposal>& proposals) {
                              return std::ranges::all_of(proposals, [&](const Proposal& p) { return is_node(g, p.target); })
                                         ? Result<std::vector<FrontierEntry>>{step(proposals)}
-                                        : make_error<std::vector<FrontierEntry>>(MathError::domain_error);
+                                        : make_error<std::vector<FrontierEntry>>(MathError::syntax_error);
                          });
                      })
         .transform([](const auto&) {});
@@ -1400,16 +1132,16 @@ auto distributed_multistart_tabu(const WireGraph& g, std::span<const std::int64_
         TaskGraph graph;
         return try_for_each(starts, [&](std::int64_t s) {
             Payload args;
-            put_u64(args, tabu_magic);
-            put_i64(args, s);
-            put_i64(args, tabu_tenure);
-            put_i64(args, max_iters);
+            append_u64(args, tabu_magic);
+            append_i64(args, s);
+            append_i64(args, tabu_tenure);
+            append_i64(args, max_iters);
             return add_task(graph, reg, tabu_op_id, {slice, std::move(args)});
         }).transform([&] { return std::move(graph); });
     };
     std::optional<Best> best;
     // The same deterministic reduction parallel_multistart_tabu uses, so the two agree.
-    const auto keep_better = [&](Best one) {
+    const auto keep_lower = [&](Best one) {
         const auto& [state, val] = one;
         if (!best || val < best->second || (val == best->second && state < best->first)) {
             best = std::move(one);
@@ -1426,7 +1158,7 @@ auto distributed_multistart_tabu(const WireGraph& g, std::span<const std::int64_
         })
         .and_then([&](const Payload& slice) { return with_ops([&](const TaskRegistry& reg) { return fan_out(reg, slice); }); })
         .and_then([&](const TaskGraph& graph) {
-            return run_tasks(graph, exec, [&](const Payload& payload) { return decode_tabu_result(payload).transform(keep_better); });
+            return run_tasks(graph, exec, [&](const Payload& payload) { return decode_tabu_result(payload, g).transform(keep_lower); });
         })
         .transform([&] { return best.value_or(Best{}); });  // there is at least one start
 }
@@ -1509,13 +1241,11 @@ auto distributed_iterative_deepening(const WireGraph& g, std::int64_t start,
         TaskGraph graph;
         return try_for_each(g.adjacency[static_cast<std::size_t>(start)], [&](const Edge& e) {
             Payload args;
-            put_u64(args, dls_magic);
-            put_i64(args, e.target);
-            put_i64(args, depth);
-            put_u64(args, static_cast<std::uint64_t>(goals.size()));
-            for (const std::int64_t gnode : goals) {
-                put_i64(args, gnode);
-            }
+            append_u64(args, dls_magic);
+            append_i64(args, e.target);
+            append_i64(args, depth);
+            append_u64(args, goals.size());
+            append_i64s(args, goals);
             return add_task(graph, reg, dls_op_id, {whole, std::move(args)});
         }).transform([&] { return std::move(graph); });
     };
@@ -1540,7 +1270,7 @@ auto distributed_iterative_deepening(const WireGraph& g, std::int64_t start,
         };
         return fan_out(reg, whole, depth)
             .and_then([&](const TaskGraph& graph) {
-                return run_tasks(graph, exec, [&](const Payload& payload) { return decode_probe(payload).transform(collect); });
+                return run_tasks(graph, exec, [&](const Payload& payload) { return decode_probe(payload, g).transform(collect); });
             })
             .and_then([&] {
                 // Without a cut every branch ran to exhaustion inside this limit and found nothing, so no
@@ -1593,27 +1323,10 @@ namespace {
 
 // Writes a block of rows that a worker returned into the n x n matrix dist.
 [[nodiscard]] auto store_rows(std::span<const std::byte> bytes, std::size_t n, std::vector<std::int64_t>& dist) -> Result<void> {
-    std::size_t off = 0;
-    const auto magic = take_u64(bytes, off);
-    const auto first64 = take_u64(bytes, off);
-    const auto rows64 = take_u64(bytes, off);
-    if (!magic.has_value() || *magic != fw_magic || !first64.has_value() ||
-        !rows64.has_value()) {
-        return make_error<void>(MathError::syntax_error);
-    }
-    const auto first = static_cast<std::size_t>(*first64);
-    const auto rows = static_cast<std::size_t>(*rows64);
-    if (first > n || rows > n - first) {
-        return make_error<void>(MathError::syntax_error);
-    }
-    for (std::int64_t& slot : std::span{dist}.subspan(first * n, rows * n)) {
-        const auto v = take_i64(bytes, off);
-        if (!v.has_value()) {
-            return make_error<void>(MathError::syntax_error);
-        }
-        slot = *v;
-    }
-    return off == bytes.size() ? Result<void>{} : make_error<void>(MathError::syntax_error);
+    ByteReader in{bytes, fw_magic};
+    const NodeRange rows = take_range(in, n);
+    in.read(std::span{dist}.subspan(rows.first * n, rows.count * n));
+    return in.finish(rows).transform([](const auto&) {});
 }
 
 // The rounds of Floyd-Warshall over the n x n matrix dist, one pivot at a time.
@@ -1623,24 +1336,21 @@ namespace {
     return try_for_each(std::views::iota(std::size_t{0}, n), [&](std::size_t k) {
         const auto rows_of = [&](std::size_t first, std::size_t rows) { return std::span<const std::int64_t>{dist}.subspan(first * n, rows * n); };
         Payload pivot_row;
-        put_u64(pivot_row, fw_magic);
-        put_u64(pivot_row, static_cast<std::uint64_t>(n));
-        for (const std::int64_t v : rows_of(k, 1)) {
-            put_i64(pivot_row, v);
-        }
+        append_u64(pivot_row, fw_magic);
+        append_u64(pivot_row, n);
+        append_i64s(pivot_row, rows_of(k, 1));
         TaskGraph graph;
-        return try_for_each(std::views::iota(std::size_t{0}, shard_count), [&](std::size_t s) {
-            const std::size_t first = bounds[s];
-            const std::size_t rows = bounds[s + 1] - first;
+        return try_for_each(bounds | std::views::adjacent<2>, [&](const auto& range) {
+            const auto& [first, last] = range;
+            const std::size_t rows = last - first;
             Payload block;
-            put_u64(block, fw_magic);
-            put_u64(block, static_cast<std::uint64_t>(n));
-            put_u64(block, static_cast<std::uint64_t>(first));
-            put_u64(block, static_cast<std::uint64_t>(rows));
-            put_i64(block, static_cast<std::int64_t>(k));
-            for (const std::int64_t v : rows_of(first, rows)) {
-                put_i64(block, v);
-            }
+            block.reserve(40 + 8 * rows * n);
+            append_u64(block, fw_magic);
+            append_u64(block, n);
+            append_u64(block, first);
+            append_u64(block, rows);
+            append_i64(block, static_cast<std::int64_t>(k));
+            append_i64s(block, rows_of(first, rows));
             return add_task(graph, reg, fw_op_id, {std::move(block), pivot_row});
         }).and_then([&] { return run_tasks(graph, exec, [&](const Payload& payload) { return store_rows(payload, n, dist); }); });
     });
@@ -1847,26 +1557,10 @@ namespace {
 
 // Writes the counts that a worker returned for a range of nodes into counts.
 [[nodiscard]] auto store_counts(std::span<const std::byte> bytes, std::vector<std::int64_t>& counts) -> Result<void> {
-    std::size_t off = 0;
-    const auto magic = take_u64(bytes, off);
-    const auto first64 = take_u64(bytes, off);
-    const auto len = take_u64(bytes, off);
-    if (!magic.has_value() || *magic != tri_magic || !first64.has_value() || !len.has_value()) {
-        return make_error<void>(MathError::syntax_error);
-    }
-    const auto first = static_cast<std::size_t>(*first64);
-    const auto count = static_cast<std::size_t>(*len);
-    if (first > counts.size() || count > counts.size() - first) {
-        return make_error<void>(MathError::syntax_error);
-    }
-    for (std::int64_t& slot : std::span{counts}.subspan(first, count)) {
-        const auto v = take_i64(bytes, off);
-        if (!v.has_value()) {
-            return make_error<void>(MathError::syntax_error);
-        }
-        slot = *v;
-    }
-    return off == bytes.size() ? Result<void>{} : make_error<void>(MathError::syntax_error);
+    ByteReader in{bytes, tri_magic};
+    const NodeRange range = take_range(in, counts.size());
+    in.read(std::span{counts}.subspan(range.first, range.count));
+    return in.finish(range).transform([](const auto&) {});
 }
 
 }  // namespace
@@ -1882,9 +1576,9 @@ auto distributed_triangle_counts(const WireGraph& g, std::size_t shard_count, Ex
         return try_for_each(bounds | std::views::adjacent<2>, [&](const auto& range) {
             const auto& [first, last] = range;
             Payload args;
-            put_u64(args, tri_magic);
-            put_u64(args, static_cast<std::uint64_t>(first));
-            put_u64(args, static_cast<std::uint64_t>(last - first));
+            append_u64(args, tri_magic);
+            append_u64(args, first);
+            append_u64(args, last - first);
             return add_task(graph, reg, tri_op_id, {whole, std::move(args)});
         }).transform([&] { return std::move(graph); });
     };
@@ -1963,10 +1657,10 @@ private:
 
     [[nodiscard]] auto label_payload() -> Payload {
         Payload out;
-        put_u64(out, mst_magic);
-        put_u64(out, static_cast<std::uint64_t>(parent_.size()));
+        append_u64(out, mst_magic);
+        append_u64(out, parent_.size());
         for (const std::size_t u : std::views::iota(std::size_t{0}, parent_.size())) {
-            put_i64(out, find(static_cast<std::int64_t>(u)));
+            append_i64(out, find(static_cast<std::int64_t>(u)));
         }
         return out;
     }
@@ -1977,12 +1671,7 @@ private:
         TaskGraph graph;
         Edges best;
         const auto keep_cheapest = [&](const std::vector<Candidate>& candidates) {
-            for (const Candidate& c : candidates) {
-                const auto it = best.find(c.component);
-                if (it == best.end() || c.better_than(it->second)) {
-                    best[c.component] = c;
-                }
-            }
+            std::ranges::for_each(candidates, [&](const Candidate& c) { keep_better(best, c); });
         };
         return try_for_each(bounds_ | std::views::adjacent<2>, [&](const auto& range) {
             const auto& [first, last] = range;
@@ -1990,7 +1679,7 @@ private:
                 return add_task(graph, reg, mst_op_id, {std::move(slice), labels});
             });
         }).and_then([&] {
-            return run_tasks(graph, exec_, [&](const Payload& payload) { return decode_candidates(payload).transform(keep_cheapest); });
+            return run_tasks(graph, exec_, [&](const Payload& payload) { return decode_candidates(payload, view_).transform(keep_cheapest); });
         }).transform([&] { return std::move(best); });
     }
 

@@ -35,6 +35,7 @@ auto bind_bitcsp(Library& library) -> void;
 auto bind_blocks(Library& library) -> void;
 auto bind_bondstrat(Library& library) -> void;
 auto bind_boolean_functions(Library& library) -> void;
+auto bind_byte_stream(Library& library) -> void;
 auto bind_calcvar(Library& library) -> void;
 auto bind_celestial(Library& library) -> void;
 auto bind_certified_roots(Library& library) -> void;
@@ -296,6 +297,7 @@ auto bind_all(Library& library) -> void {
     bind_blocks(library);
     bind_bondstrat(library);
     bind_boolean_functions(library);
+    bind_byte_stream(library);
     bind_calcvar(library);
     bind_celestial(library);
     bind_certified_roots(library);

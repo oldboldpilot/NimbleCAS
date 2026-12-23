@@ -37,11 +37,11 @@ auto main() -> int {
         .test("shifts",
               [](TestContext& t) {
                   const Three x = three(1, 2, 3);
-                  t.expect(x << 0 == x && x >> 0 == x, "by 0");
-                  t.expect(x << 64 == three(0, 1, 2) && x >> 64 == three(2, 3, 0), "by a word");
-                  t.expect(x << 191 == three(0, 0, std::uint64_t{1} << 63), "to the highest bit");
+                  t.expect((x << 0) == x && (x >> 0) == x, "by 0");
+                  t.expect((x << 64) == three(0, 1, 2) && (x >> 64) == three(2, 3, 0), "by a word");
+                  t.expect((x << 191) == three(0, 0, std::uint64_t{1} << 63), "to the highest bit");
                   t.expect((x << 192).is_zero() && (x >> 192).is_zero() && (x << 1000).is_zero(), "by all bits and more");
-                  t.expect(x >> 129 == Three{1}, "by 129");
+                  t.expect((x >> 129) == Three{1}, "by 129");
               })
         .test("order_and_zeros",
               [](TestContext& t) {

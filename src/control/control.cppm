@@ -379,7 +379,7 @@ struct NyquistResult {
 // (ascending; strictly positive). The encirclement count N is a NUMERICAL winding number of
 // the full mirror-completed contour about -1; P is counted from L.poles() (exact for
 // rational poles). Fails with domain_error on an empty grid or when L's poles cannot be
-// obtained. NOTE: an open-loop integrator (pole at the origin) is not represented by a
+// obtained, and with undefined_value when a grid point is a pole of L or L is -1 there. NOTE: an open-loop integrator (pole at the origin) is not represented by a
 // finite grid and is outside this numerical routine's scope.
 [[nodiscard]] auto nyquist_criterion(const TransferFunction& open_loop,
                                      std::span<const double> omegas) -> Result<NyquistResult>;
