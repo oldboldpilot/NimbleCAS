@@ -46,6 +46,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_graph.cpp
   src/standard_library/bind_homotopy.cpp
   src/standard_library/bind_hyptest.cpp
+  src/standard_library/bind_implicit.cpp
   src/standard_library/bind_integers.cpp
   src/standard_library/bind_integrate.cpp
   src/standard_library/bind_inteq.cpp
@@ -74,6 +75,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_numeigen.cpp
   src/standard_library/bind_numeric.cpp
   src/standard_library/bind_odesolve.cpp
+  src/standard_library/bind_operator_method.cpp
   src/standard_library/bind_orthopoly.cpp
   src/standard_library/bind_padic.cpp
   src/standard_library/bind_pde.cpp
@@ -98,6 +100,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_rng.cpp
   src/standard_library/bind_roots.cpp
   src/standard_library/bind_rothstein.cpp
+  src/standard_library/bind_rsolve.cpp
   src/standard_library/bind_sde.cpp
   src/standard_library/bind_search.cpp
   src/standard_library/bind_semigroup.cpp
@@ -180,6 +183,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_graph
   nimblecas_homotopy
   nimblecas_hyptest
+  nimblecas_implicit
   nimblecas_integers
   nimblecas_integrate
   nimblecas_inteq
@@ -208,6 +212,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_numeigen
   nimblecas_numeric
   nimblecas_odesolve
+  nimblecas_operator_method
   nimblecas_orthopoly
   nimblecas_padic
   nimblecas_pde
@@ -234,6 +239,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_rng
   nimblecas_roots
   nimblecas_rothstein
+  nimblecas_rsolve
   nimblecas_sde
   nimblecas_search
   nimblecas_semigroup

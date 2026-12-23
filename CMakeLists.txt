@@ -281,6 +281,35 @@ target_link_libraries(nimblecas_recurrence
   PUBLIC nimblecas_symbolic nimblecas_matrix nimblecas_roots nimblecas_ratpoly
          nimblecas_core std_module)
 
+# ---- nimblecas.rsolve : closed forms, powering, Gosper and the master theorem (ง7.9) ----
+add_library(nimblecas_rsolve ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_rsolve PUBLIC
+  FILE_SET CXX_MODULES FILES src/rsolve/rsolve.cppm)
+target_sources(nimblecas_rsolve PRIVATE src/rsolve/rsolve.cpp)
+target_link_libraries(nimblecas_rsolve
+  PUBLIC nimblecas_bigmatrix nimblecas_bigratpoly nimblecas_bigrational nimblecas_symbolic
+         nimblecas_core std_module
+  PRIVATE nimblecas_bigint)
+
+# ---- nimblecas.implicit : implicit differentiation, implicit series, Lagrange inversion ----
+add_library(nimblecas_implicit ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_implicit PUBLIC
+  FILE_SET CXX_MODULES FILES src/implicit/implicit.cppm)
+target_sources(nimblecas_implicit PRIVATE src/implicit/implicit.cpp)
+target_link_libraries(nimblecas_implicit
+  PUBLIC nimblecas_bigpowerseries nimblecas_bigrational nimblecas_symbolic nimblecas_core
+         std_module
+  PRIVATE nimblecas_diff nimblecas_simplify nimblecas_bigint)
+
+# ---- nimblecas.operator_method : inverse-operator solution of linear ODEs ----
+add_library(nimblecas_operator_method ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_operator_method PUBLIC
+  FILE_SET CXX_MODULES FILES src/operator_method/operator_method.cppm)
+target_sources(nimblecas_operator_method PRIVATE src/operator_method/operator_method.cpp)
+target_link_libraries(nimblecas_operator_method
+  PUBLIC nimblecas_bigratpoly nimblecas_bigrational nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_rsolve nimblecas_bigint)
+
 # ---- nimblecas.numeric : numeric root-finders (Newton/bisection/secant) (ยง7.14) ----
 add_library(nimblecas_numeric ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_numeric PUBLIC
@@ -2022,6 +2051,25 @@ target_link_libraries(recurrence_tests
           nimblecas_core nimblecas_testing std_module)
 add_test(NAME recurrence_tests COMMAND recurrence_tests)
 
+add_executable(rsolve_tests tests/rsolve_tests.cpp)
+target_link_libraries(rsolve_tests
+  PRIVATE nimblecas_rsolve nimblecas_evalnum nimblecas_bigmatrix nimblecas_bigratpoly
+          nimblecas_bigrational nimblecas_bigint nimblecas_symbolic nimblecas_core
+          nimblecas_testing std_module)
+add_test(NAME rsolve_tests COMMAND rsolve_tests)
+
+add_executable(implicit_tests tests/implicit_tests.cpp)
+target_link_libraries(implicit_tests
+  PRIVATE nimblecas_implicit nimblecas_evalnum nimblecas_bigpowerseries nimblecas_bigrational
+          nimblecas_bigint nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+add_test(NAME implicit_tests COMMAND implicit_tests)
+
+add_executable(operator_method_tests tests/operator_method_tests.cpp)
+target_link_libraries(operator_method_tests
+  PRIVATE nimblecas_operator_method nimblecas_evalnum nimblecas_bigratpoly nimblecas_bigrational
+          nimblecas_bigint nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+add_test(NAME operator_method_tests COMMAND operator_method_tests)
+
 add_executable(numeric_tests tests/numeric_tests.cpp)
 target_link_libraries(numeric_tests
   PRIVATE nimblecas_numeric nimblecas_core nimblecas_testing std_module)
@@ -2877,6 +2925,13 @@ nimblecas_add_fuzz(groebner nimblecas_mvpoly nimblecas_resultant nimblecas_ratpo
                    nimblecas_bigmatrix nimblecas_bigratpoly nimblecas_bigrational nimblecas_bigint)
 nimblecas_add_fuzz(algebraic_geometry nimblecas_groebner nimblecas_mvpoly nimblecas_bigrational
                    nimblecas_bigint)
+nimblecas_add_fuzz(implicit nimblecas_fuzz_exact nimblecas_evalnum nimblecas_bigpowerseries nimblecas_bigrational
+                   nimblecas_bigint nimblecas_symbolic)
+nimblecas_add_fuzz(operator_method nimblecas_fuzz_exact nimblecas_diff nimblecas_simplify nimblecas_evalnum
+                   nimblecas_bigratpoly nimblecas_bigrational nimblecas_bigint
+                   nimblecas_symbolic)
+nimblecas_add_fuzz(rsolve nimblecas_fuzz_exact nimblecas_evalnum nimblecas_bigmatrix
+                   nimblecas_bigratpoly nimblecas_bigrational nimblecas_bigint nimblecas_symbolic)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
