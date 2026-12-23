@@ -109,6 +109,8 @@ public:
     [[nodiscard]] auto pnl_at(double s) const noexcept -> double { return payoff_at(s) - net_premium(); }
 
     // The exact expiry-P&L profile (piecewise-linear analysis on the strikes).
+    // A leg with a non-finite strike, quantity or premium makes the figures NaN and leaves no
+    // breakevens.
     [[nodiscard]] auto analytics() const -> StrategyAnalytics;
 
     // Aggregate Black-Scholes Greeks against a market template `market` (its rate / vol /
@@ -229,6 +231,14 @@ auto OptionStrategy::net_premium() const noexcept -> double {
 auto OptionStrategy::analytics() const -> StrategyAnalytics {
     StrategyAnalytics a{};
     a.net_premium = net_premium();
+    const bool usable = std::ranges::all_of(legs_, [](const StrategyLeg& leg) {
+        return std::isfinite(leg.strike) && std::isfinite(leg.quantity) &&
+               std::isfinite(leg.premium);
+    });
+    if (!usable) {
+        a.net_premium = a.max_profit = a.max_loss = std::numeric_limits<double>::quiet_NaN();
+        return a;
+    }
 
     // Collect the distinct option strikes — the only kinks of the piecewise-linear P&L.
     std::vector<double> knots;
@@ -259,41 +269,53 @@ auto OptionStrategy::analytics() const -> StrategyAnalytics {
     ys.reserve(xs.size());
     for (const double x : xs) { ys.push_back(pnl_at(x)); }
 
-    constexpr double kEps = 1e-12;
+    // What counts as zero is relative to the sizes that were added: a lot count and a money
+    // amount have units of their own.
+    double lots = 0.0;
+    double money = 0.0;
+    for (const auto& leg : legs_) {
+        lots += std::abs(leg.quantity);
+        money += std::abs(leg.quantity) * (std::abs(leg.strike) + std::abs(leg.premium));
+    }
+    const double slope_noise = 1e-12 * lots;
+    const double value_noise = 1e-12 * money;
     // Extrema: attained at abscissae, plus ±infinity along the right ray by its slope sign.
     a.max_profit = *std::ranges::max_element(ys);
     a.max_loss = *std::ranges::min_element(ys);
-    if (right_slope > kEps) { a.unbounded_profit = true; }
-    else if (right_slope < -kEps) { a.unbounded_loss = true; }
+    if (right_slope > slope_noise) { a.unbounded_profit = true; }
+    else if (right_slope < -slope_noise) { a.unbounded_loss = true; }
     // (No unbounded LEFT side: s is floored at 0, and ys[0] == pnl_at(0) captures it.)
 
     // Breakevens: exact roots of the piecewise-linear P&L.
     const auto push_be = [&](double s) {
-        if (std::ranges::none_of(a.breakevens, [&](double e) { return std::abs(e - s) < 1e-9; })) {
+        if (std::ranges::none_of(a.breakevens, [&](double e) { return std::abs(e - s) <= 1e-9 * std::max(std::abs(e), std::abs(s)); })) {
             a.breakevens.push_back(s);
         }
     };
     for (std::size_t i = 0; i + 1 < xs.size(); ++i) {
         const double y0 = ys[i];
         const double y1 = ys[i + 1];
-        if (std::abs(y0) < kEps) { push_be(xs[i]); }
-        if (y0 * y1 < 0.0) {  // strict sign change -> interior root
+        if (std::abs(y0) <= value_noise) { push_be(xs[i]); }
+        if ((y0 < -value_noise && y1 > value_noise) || (y0 > value_noise && y1 < -value_noise)) {  // strict sign change -> interior root
             push_be(xs[i] + (xs[i + 1] - xs[i]) * (-y0) / (y1 - y0));
         }
     }
     // Last abscissa itself, and the right ray beyond it.
     const double xr = xs.back();
     const double yr = ys.back();
-    if (std::abs(yr) < kEps) { push_be(xr); }
-    if (std::abs(right_slope) > kEps) {
+    if (std::abs(yr) <= value_noise) { push_be(xr); }
+    if (std::abs(right_slope) > slope_noise) {
         const double root = xr - yr / right_slope;      // pnl(xr) + slope*(s-xr) == 0
-        if (root > xr + 1e-9) { push_be(root); }
+        if (root > xr && std::abs(yr) > value_noise) { push_be(root); }
     }
     std::ranges::sort(a.breakevens);
     return a;
 }
 
 auto OptionStrategy::aggregate_greeks(const OptionSpec& market) const -> Result<Greeks> {
+    if (!std::isfinite(market.spot) || !(market.spot > 0.0)) {
+        return make_error<Greeks>(MathError::domain_error);
+    }
     Greeks agg{};
     for (const auto& leg : legs_) {
         if (leg.kind == LegKind::underlying) {
@@ -311,6 +333,9 @@ auto OptionStrategy::aggregate_greeks(const OptionSpec& market) const -> Result<
         agg.vega  += leg.quantity * g->vega;
         agg.theta += leg.quantity * g->theta;
         agg.rho   += leg.quantity * g->rho;
+    }
+    for (const double v : {agg.price, agg.delta, agg.gamma, agg.vega, agg.theta, agg.rho}) {
+        if (!std::isfinite(v)) { return make_error<Greeks>(MathError::domain_error); }
     }
     return agg;
 }

@@ -31,6 +31,10 @@ import nimblecas.analytics;
 
 export namespace nimblecas::portfolio {
 
+// Beyond these, not_implemented or no solution.
+inline constexpr std::size_t kMaxAssets = 1000;
+inline constexpr std::size_t kMaxFrontierPoints = 10000;
+
 // The integrated risk report. Ratios are per-period unless an Annualisation is supplied;
 // VaR/CVaR are positive loss fractions at the requested confidence.
 struct RiskReport {
@@ -66,11 +70,16 @@ struct RiskReport {
                                   std::span<const double> rhs, double ridge_lambda)
     -> std::optional<std::vector<double>>;
 
+// The weight functions want a symmetric covariance that is positive definite once the ridge
+// (0 or more) is added, and give domain_error otherwise.
+//
 // Global minimum-variance weights of the ridge-regularized covariance:
 //   w = (Sigma+lambda*I)^{-1} 1 / (1' (Sigma+lambda*I)^{-1} 1), fully invested (sum 1).
 [[nodiscard]] auto min_variance_weights(std::span<const std::vector<double>> cov,
                                         double ridge_lambda = 0.0) -> Result<std::vector<double>>;
 // Tangency (max-Sharpe) weights: (Sigma+lambda*I)^{-1}(mu - rf) normalised to sum 1.
+// domain_error when the risk-free rate is at or above the return of the minimum variance
+// portfolio, where no portfolio has the largest ratio.
 [[nodiscard]] auto tangency_weights(std::span<const std::vector<double>> cov,
                                     std::span<const double> mean_returns, double risk_free,
                                     double ridge_lambda = 0.0) -> Result<std::vector<double>>;
@@ -108,11 +117,6 @@ namespace {
 }
 
 // Dot product / vector sum helpers.
-[[nodiscard]] auto vsum(std::span<const double> v) -> double {
-    double s = 0.0;
-    for (const double x : v) { s += x; }
-    return s;
-}
 [[nodiscard]] auto vdot(std::span<const double> a, std::span<const double> b) -> double {
     double s = 0.0;
     for (std::size_t i = 0; i < a.size(); ++i) { s += a[i] * b[i]; }
@@ -120,6 +124,56 @@ namespace {
 }
 
 // The frontier's A/B/C/D scalars from two ridge LU solves (Sigma^{-1}1 and Sigma^{-1}mu).
+// Square, symmetric to rounding, and with the ridge added positive definite: what makes the
+// weights a minimum of the variance and not some other stationary point.
+[[nodiscard]] auto is_covariance(std::span<const std::vector<double>> cov, double ridge) -> bool {
+    if (!is_square_nonempty(cov) || cov.size() > kMaxAssets || !(ridge >= 0.0) ||
+        !std::isfinite(ridge)) {
+        return false;
+    }
+    const std::size_t n = cov.size();
+    std::vector<std::vector<double>> l(n, std::vector<double>(n, 0.0));
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = 0; j <= i; ++j) {
+            const double below = cov.subspan(i).front().at(j);
+            const double above = cov.subspan(j).front().at(i);
+            if (!std::isfinite(below) || !std::isfinite(above) ||
+                std::abs(below - above) > 1e-12 * (std::abs(below) + std::abs(above))) {
+                return false;
+            }
+            double rest = below + (i == j ? ridge : 0.0);
+            for (std::size_t k = 0; k < j; ++k) { rest -= l.at(i).at(k) * l.at(j).at(k); }
+            if (i == j) {
+                const double diagonal = below + ridge;
+                if (!(rest > 8.0 * static_cast<double>(n) *
+                                 std::numeric_limits<double>::epsilon() * diagonal)) {
+                    return false;
+                }
+                l.at(i).at(i) = std::sqrt(rest);
+            } else {
+                l.at(i).at(j) = rest / l.at(j).at(j);
+            }
+        }
+    }
+    return true;
+}
+
+// Weights z / sum(z). The sum must be positive beyond the rounding of its terms.
+[[nodiscard]] auto normalised(std::vector<double> z) -> Result<std::vector<double>> {
+    double total = 0.0;
+    double scale = 0.0;
+    for (const double v : z) {
+        total += v;
+        scale += std::abs(v);
+    }
+    if (std::abs(total) <= 1e-12 * scale) {
+        return make_error<std::vector<double>>(MathError::division_by_zero);
+    }
+    if (!(total > 0.0)) { return make_error<std::vector<double>>(MathError::domain_error); }
+    for (double& w : z) { w /= total; }
+    return z;
+}
+
 struct FrontierScalars {
     std::vector<double> si_one;  // (Sigma+lambda I)^{-1} 1
     std::vector<double> si_mu;   // (Sigma+lambda I)^{-1} mu
@@ -162,8 +216,7 @@ auto lu_solve_ridge(std::span<const std::vector<double>> matrix, std::span<const
     // O(n^3) solve + O(n^2) allocation: bound the dimension so a caller-supplied n cannot turn
     // an optimizer call into an OOM / minutes-long hang. 4096 keeps a dense solve well under a
     // second and the working matrix under ~130 MB.
-    constexpr std::size_t kMaxDim = 4096;
-    if (n > kMaxDim) { return std::nullopt; }
+    if (n > kMaxAssets || !std::isfinite(ridge_lambda)) { return std::nullopt; }
     // Build the regularized working copy A = Sigma + lambda*I and the rhs, rejecting any
     // non-finite entry: NaN defeats the `< 1e-300` pivot test below (NaN compares false), so an
     // un-rejected NaN would flow through elimination into a silently-NaN weight vector —
@@ -184,15 +237,27 @@ auto lu_solve_ridge(std::span<const std::vector<double>> matrix, std::span<const
         if (!std::isfinite(v)) { return std::nullopt; }
     }
     std::vector<double> b(rhs.begin(), rhs.end());
-    // Gaussian elimination with PARTIAL PIVOTING (row interchange on the largest pivot).
+    // A pivot that is only the rounding left of its own row means the matrix is singular.
+    std::vector<double> size;
+    size.reserve(n);
+    for (const auto& row : a) {
+        double largest = 0.0;
+        for (const double v : row) { largest = std::max(largest, std::abs(v)); }
+        size.push_back(largest);
+    }
+    const double floor = 8.0 * static_cast<double>(n) * std::numeric_limits<double>::epsilon();
     for (std::size_t k = 0; k < n; ++k) {
         std::size_t piv = k;
         double best = std::abs(a[k][k]);
         for (std::size_t i = k + 1; i < n; ++i) {
             if (std::abs(a[i][k]) > best) { best = std::abs(a[i][k]); piv = i; }
         }
-        if (best < 1e-300) { return std::nullopt; }  // singular even after regularization
-        if (piv != k) { std::swap(a[k], a[piv]); std::swap(b[k], b[piv]); }
+        if (piv != k) {
+            std::swap(a[k], a[piv]);
+            std::swap(b[k], b[piv]);
+            std::swap(size.at(k), size.at(piv));
+        }
+        if (!(best > floor * size.at(k))) { return std::nullopt; }
         for (std::size_t i = k + 1; i < n; ++i) {
             const double f = a[i][k] / a[k][k];
             if (f == 0.0) { continue; }
@@ -206,6 +271,7 @@ auto lu_solve_ridge(std::span<const std::vector<double>> matrix, std::span<const
         double s = b[ii];
         for (std::size_t j = ii + 1; j < n; ++j) { s -= a[ii][j] * x[j]; }
         x[ii] = s / a[ii][ii];
+        if (!std::isfinite(x[ii])) { return std::nullopt; }
     }
     return x;
 }
@@ -259,20 +325,20 @@ auto analyze(std::span<const double> returns, std::span<const double> market,
 
 auto min_variance_weights(std::span<const std::vector<double>> cov, double ridge_lambda)
     -> Result<std::vector<double>> {
-    if (!is_square_nonempty(cov)) { return make_error<std::vector<double>>(MathError::domain_error); }
+    if (!is_covariance(cov, ridge_lambda)) {
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
     const std::size_t n = cov.size();
     const std::vector<double> ones(n, 1.0);
     auto z = lu_solve_ridge(cov, ones, ridge_lambda);
     if (!z) { return make_error<std::vector<double>>(MathError::domain_error); }
-    const double denom = vsum(*z);
-    if (denom == 0.0) { return make_error<std::vector<double>>(MathError::division_by_zero); }
-    for (double& w : *z) { w /= denom; }
-    return *z;
+    return normalised(std::move(*z));
 }
 
 auto tangency_weights(std::span<const std::vector<double>> cov, std::span<const double> mean_returns,
                       double risk_free, double ridge_lambda) -> Result<std::vector<double>> {
-    if (!is_square_nonempty(cov) || mean_returns.size() != cov.size()) {
+    if (!is_covariance(cov, ridge_lambda) || mean_returns.size() != cov.size() ||
+        !std::isfinite(risk_free)) {
         return make_error<std::vector<double>>(MathError::domain_error);
     }
     const std::size_t n = cov.size();
@@ -280,27 +346,33 @@ auto tangency_weights(std::span<const std::vector<double>> cov, std::span<const 
     for (std::size_t i = 0; i < n; ++i) { excess[i] = mean_returns[i] - risk_free; }
     auto z = lu_solve_ridge(cov, excess, ridge_lambda);
     if (!z) { return make_error<std::vector<double>>(MathError::domain_error); }
-    const double denom = vsum(*z);
-    if (denom == 0.0) { return make_error<std::vector<double>>(MathError::division_by_zero); }
-    for (double& w : *z) { w /= denom; }
-    return *z;
+    return normalised(std::move(*z));
 }
 
 auto efficient_portfolio(std::span<const std::vector<double>> cov, std::span<const double> mean_returns,
                          double target_return, double ridge_lambda) -> Result<FrontierPoint> {
-    if (!is_square_nonempty(cov) || mean_returns.size() != cov.size()) {
+    if (!is_covariance(cov, ridge_lambda) || mean_returns.size() != cov.size() ||
+        !std::isfinite(target_return)) {
         return make_error<FrontierPoint>(MathError::domain_error);
     }
     const std::vector<double> mu(mean_returns.begin(), mean_returns.end());
     auto fs = frontier_scalars(cov, mu, ridge_lambda);
     if (!fs) { return make_error<FrontierPoint>(MathError::domain_error); }
-    if (std::abs(fs->D) < 1e-18) { return make_error<FrontierPoint>(MathError::domain_error); }
+    // D is B C - A^2, which is zero when every mean is the same: then there is one portfolio
+    // and no frontier to move along.
+    if (!(fs->D > 1e-12 * fs->B * fs->C)) {
+        return make_error<FrontierPoint>(MathError::domain_error);
+    }
     const double lam = (fs->C * target_return - fs->A) / fs->D;
     const double gam = (fs->B - fs->A * target_return) / fs->D;
     const std::size_t n = cov.size();
     std::vector<double> w(n);
     for (std::size_t i = 0; i < n; ++i) { w[i] = lam * fs->si_mu[i] + gam * fs->si_one[i]; }
     const double var = std::max(portfolio_variance(w, cov), 0.0);
+    if (!std::isfinite(var) ||
+        !std::ranges::all_of(w, [](double v) { return std::isfinite(v); })) {
+        return make_error<FrontierPoint>(MathError::overflow);
+    }
     return FrontierPoint{std::move(w), std::sqrt(var), target_return};
 }
 
@@ -309,11 +381,18 @@ auto efficient_frontier(std::span<const std::vector<double>> cov, std::span<cons
     if (points < 2 || mean_returns.empty()) {
         return make_error<std::vector<FrontierPoint>>(MathError::domain_error);
     }
+    if (static_cast<std::size_t>(points) > kMaxFrontierPoints) {
+        return make_error<std::vector<FrontierPoint>>(MathError::not_implemented);
+    }
+    if (mean_returns.size() != cov.size()) {
+        return make_error<std::vector<FrontierPoint>>(MathError::domain_error);
+    }
     auto gmv = min_variance_weights(cov, ridge_lambda);
     if (!gmv) { return make_error<std::vector<FrontierPoint>>(gmv.error()); }
     double lo = 0.0;
     for (std::size_t i = 0; i < gmv->size(); ++i) { lo += (*gmv)[i] * mean_returns[i]; }
-    const double hi = *std::ranges::max_element(mean_returns);
+    // Short positions can give the minimum variance portfolio a return above every asset's.
+    const double hi = std::max(lo, *std::ranges::max_element(mean_returns));
     std::vector<FrontierPoint> frontier;
     frontier.reserve(static_cast<std::size_t>(points));
     for (int i = 0; i < points; ++i) {
