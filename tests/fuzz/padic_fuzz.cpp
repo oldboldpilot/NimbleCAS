@@ -87,7 +87,7 @@ auto inverses(i64 pi, i64 v, i64 u, i64 n, i64 e) -> fuzz::Verdict {
     const auto one = Padic::from_integer(p, big(1), static_cast<u64>(n));
     const auto inverse = a->inverse();
     if (a->is_zero()) {
-        return holds(!inverse && inverse.error() == MathError::division_by_zero &&
+        return holds(!inverse && inverse == std::unexpected(MathError::division_by_zero) &&
                          !a->divide(*one) .has_value() == false,
                      "the inverse of zero");
     }
@@ -112,7 +112,7 @@ auto rationals(i64 pi, i64 num, i64 den, i64 n) -> fuzz::Verdict {
     const u64 p = prime_at(pi);
     const auto x = Padic::from_rational(p, big(num), big(den), static_cast<u64>(n));
     if (den == 0) {
-        return holds(!x && x.error() == MathError::division_by_zero, "1/0");
+        return holds(!x && x == std::unexpected(MathError::division_by_zero), "1/0");
     }
     const auto d = Padic::from_integer(p, big(den), static_cast<u64>(n));
     const auto m = Padic::from_integer(p, big(num), static_cast<u64>(n));
@@ -184,7 +184,7 @@ auto roots_of_products(i64 pi, i64 a, i64 b, i64 d, i64 c, i64 shape) -> fuzz::V
     }
     const auto roots = padic_roots(f, p, 8);
     if (!roots) {
-        return roots.error() == MathError::not_converged || roots.error() == MathError::domain_error
+        return roots == std::unexpected(MathError::not_converged) || roots == std::unexpected(MathError::domain_error)
                    ? fuzz::skip()
                    : fuzz::Verdict{"refused"};
     }
@@ -226,7 +226,7 @@ auto hensel(i64 pi, i64 c0, i64 c1, i64 c2, i64 c3, i64 r) -> fuzz::Verdict {
     const std::vector<BigInt> df{big(c1), big(2 * c2), big(3 * c3)};
     const bool simple = at(f, big(r)).is_zero() && !at(df, big(r)).is_zero();
     if (!simple) {
-        return holds(!x && x.error() == MathError::domain_error, "lifted a non-simple root");
+        return holds(!x && x == std::unexpected(MathError::domain_error), "lifted a non-simple root");
     }
     if (!x) {
         return fuzz::skip();  // the zero polynomial
@@ -245,7 +245,7 @@ auto square_roots(i64 pi, i64 v, i64 u, i64 n) -> fuzz::Verdict {
     const u64 p = prime_at(pi);
     const auto r = square_root(*x);
     if (!r) {
-        return r.error() == MathError::not_converged && p == 2 ? fuzz::skip()
+        return r == std::unexpected(MathError::not_converged) && p == 2 ? fuzz::skip()
                                                                : fuzz::Verdict{"refused"};
     }
     // Euler's criterion on the unit, and u = 1 mod 8 for p = 2.
@@ -281,7 +281,7 @@ auto teichmuller_laws(i64 pi, i64 u, i64 w, i64 n) -> fuzz::Verdict {
     const auto ta = teichmuller(*a);
     const auto tb = teichmuller(*b);
     if (a->is_zero() || *a->valuation() != 0) {
-        return holds(!ta && ta.error() == MathError::domain_error, "a non-unit");
+        return holds(!ta && ta == std::unexpected(MathError::domain_error), "a non-unit");
     }
     if (!ta) {
         return "refused a unit";
@@ -332,7 +332,7 @@ auto logarithms(i64 pi, i64 u, i64 w, i64 n) -> fuzz::Verdict {
     }
     const auto la = log(*a);
     if (a->is_zero() || *a->valuation() != 0) {
-        return holds(!la && la.error() == MathError::domain_error, "log of a non-unit");
+        return holds(!la && la == std::unexpected(MathError::domain_error), "log of a non-unit");
     }
     if (!la || b->is_zero() || *b->valuation() != 0) {
         return la ? fuzz::pass() : fuzz::Verdict{"refused a unit"};
@@ -468,7 +468,7 @@ auto global_isotropy(const std::vector<i64>& c) -> fuzz::Verdict {
     const auto a = form_from(c);
     const auto iso = isotropic_over_q(a);
     if (!iso) {
-        return iso.error() == MathError::not_converged ? fuzz::skip() : fuzz::Verdict{"refused"};
+        return iso == std::unexpected(MathError::not_converged) ? fuzz::skip() : fuzz::Verdict{"refused"};
     }
     // A small integral zero proves isotropy.
     const std::size_t n = c.size();

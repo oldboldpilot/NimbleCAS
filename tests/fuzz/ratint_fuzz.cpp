@@ -25,10 +25,10 @@ auto big(const RationalPoly& p) -> BigRationalPoly { return BigRationalPoly::fro
 auto checked(const RationalPoly& a, const RationalPoly& b) -> fuzz::Verdict {
     const auto got = hermite_reduce(a, b);
     if (b.is_zero()) {
-        return holds(!got && got.error() == MathError::division_by_zero, "zero denominator");
+        return holds(!got && got == std::unexpected(MathError::division_by_zero), "zero denominator");
     }
     if (!got) {
-        return holds(got.error() == MathError::overflow, "unexpected error");
+        return holds(got == std::unexpected(MathError::overflow), "unexpected error");
     }
     const auto gn = big(got->rational_num);
     const auto gd = big(got->rational_den);

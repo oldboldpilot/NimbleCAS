@@ -88,7 +88,7 @@ auto jumps(TestContext& t) -> void {
     sde.jumps = {{.size = {e("c*x")}, .intensity = e("l")}};
     same(t, generator(sde, e("x^2")), "(2*m + s^2 + l*((1 + c)^2 - 1))*x^2", "Merton");
     same(t, ito_formula(sde, e("ln(x)")).value().jumps.front(), "ln(x + c*x) - ln(x)", "jump of the logarithm");
-    t.expect(fokker_planck(sde, e("x")).error() == MathError::not_implemented, "no adjoint with jumps");
+    t.expect(fokker_planck(sde, e("x")) == std::unexpected(MathError::not_implemented), "no adjoint with jumps");
     // x and y exchange places: the variables must move together.
     const Sde swap{.variables = {"x", "y"}, .drift = {e("0"), e("0")}, .noise = {{e("0")}, {e("0")}},
                    .jumps = {{.size = {e("y - x"), e("x - y")}, .intensity = e("1")}}};

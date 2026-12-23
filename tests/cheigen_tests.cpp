@@ -276,7 +276,7 @@ auto main() -> int {
                   t.expect(skew.has_value() && !*skew, "[[1,-2],[2,1]] is not skew-Hermitian");
                   auto e = eigenvalues(m);
                   t.expect(!e.has_value(), "conjugate-closed spectrum is not fabricated");
-                  t.expect(!e && e.error() == MathError::not_implemented,
+                  t.expect(!e && e == std::unexpected(MathError::not_implemented),
                            "conjugate-closed spectrum surfaces as not_implemented");
               })
         .test("non_square_is_domain_error",
@@ -286,9 +286,9 @@ auto main() -> int {
                                       {cx(0, -1), cx(3, 0), cx(1, 1)}});
                   auto e = eigenvalues(m);
                   t.expect(!e.has_value(), "eigenvalues(2x3) rejected");
-                  t.expect(!e && e.error() == MathError::domain_error, "domain_error reported");
+                  t.expect(!e && e == std::unexpected(MathError::domain_error), "domain_error reported");
                   auto h = hermitian_eigenvalues(m);
-                  t.expect(!h && h.error() == MathError::domain_error,
+                  t.expect(!h && h == std::unexpected(MathError::domain_error),
                            "hermitian_eigenvalues(2x3) also domain_error");
               })
         .test("hermitian_eigenvalues_rejects_non_hermitian",
@@ -298,7 +298,7 @@ auto main() -> int {
                   const auto m = mat({{cx(1, 1), cx(5, 0)}, {cx(0, 0), cx(2, -3)}});
                   auto h = hermitian_eigenvalues(m);
                   t.expect(!h.has_value(), "non-Hermitian input rejected");
-                  t.expect(!h && h.error() == MathError::domain_error, "domain_error reported");
+                  t.expect(!h && h == std::unexpected(MathError::domain_error), "domain_error reported");
               })
         .test("empty_matrix_has_no_eigenvalues",
               [&](TestContext& t) {

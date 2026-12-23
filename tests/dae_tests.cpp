@@ -184,7 +184,7 @@ auto main() -> int {
                       mat({{ri(1)}}), mat({{ri(0)}}), mat({{ri(1)}}), mat({{ri(0)}}),
                       {ser({ri(0)}, order)}, {ser({ri(0)}, order)}, {ri(0)}, order);
                   t.expect(!sol.has_value(), "singular D is rejected");
-                  t.expect(sol.error() == nimblecas::MathError::domain_error,
+                  t.expect(sol == std::unexpected(nimblecas::MathError::domain_error),
                            "singular D yields domain_error (higher index)");
               })
         .test("dimension_mismatch_is_domain_error",
@@ -199,7 +199,7 @@ auto main() -> int {
                       mat({{ri(1)}}),                  // D: 1 x 1
                       {ser({ri(0)}, order)}, {ser({ri(0)}, order)}, {ri(0)}, order);
                   t.expect(!sol.has_value(), "shape mismatch is rejected");
-                  t.expect(sol.error() == nimblecas::MathError::domain_error,
+                  t.expect(sol == std::unexpected(nimblecas::MathError::domain_error),
                            "shape mismatch yields domain_error");
               })
         .test("order_zero_is_domain_error",
@@ -209,7 +209,7 @@ auto main() -> int {
                       mat({{ri(1)}}), mat({{ri(0)}}), mat({{ri(1)}}), mat({{ri(-1)}}),
                       {ser({ri(0)}, 1)}, {ser({ri(0)}, 1)}, {ri(1)}, 0);
                   t.expect(!sol.has_value(), "order 0 is rejected");
-                  t.expect(sol.error() == nimblecas::MathError::domain_error,
+                  t.expect(sol == std::unexpected(nimblecas::MathError::domain_error),
                            "order 0 yields domain_error");
               })
         .test("index2_nilpotent_closed_form",
@@ -251,7 +251,7 @@ auto main() -> int {
                   auto rej = solve_linear_dae(E, A, f, {ri(0), ri(0)}, order,
                                               ConsistencyPolicy::require);
                   t.expect(!rej.has_value() &&
-                               rej.error() == nimblecas::MathError::domain_error,
+                               rej == std::unexpected(nimblecas::MathError::domain_error),
                            "require rejects inconsistent x0 with domain_error");
 
                   // project repairs an inconsistent x0 and yields the same exact trajectory.
@@ -399,7 +399,7 @@ auto main() -> int {
                                 "y = 1/(1-t)^2");
                   auto bad = nimblecas::solve_nonlinear_index1_dae(
                       f, g, mat({{ri(-1)}}), {ri(1)}, {ri(2)}, order);
-                  t.expect(!bad.has_value() && bad.error() == nimblecas::MathError::domain_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(nimblecas::MathError::domain_error),
                            "inconsistent (x0,y0) rejected with domain_error");
               })
         .test("nonlinear_index2_hessenberg_dae_exact",

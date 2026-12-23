@@ -55,19 +55,19 @@ auto main() -> int {
         .test("order_zero_factories_are_domain_errors",
               [&](TestContext& t) {
                   auto a = PowerSeries::from_coeffs({ri(1)}, 0);
-                  t.expect(!a.has_value() && a.error() == MathError::domain_error,
+                  t.expect(!a.has_value() && a == std::unexpected(MathError::domain_error),
                            "from_coeffs order 0 -> domain_error");
                   auto b = PowerSeries::constant(ri(1), 0);
-                  t.expect(!b.has_value() && b.error() == MathError::domain_error,
+                  t.expect(!b.has_value() && b == std::unexpected(MathError::domain_error),
                            "constant order 0 -> domain_error");
                   auto c = PowerSeries::variable(0);
-                  t.expect(!c.has_value() && c.error() == MathError::domain_error,
+                  t.expect(!c.has_value() && c == std::unexpected(MathError::domain_error),
                            "variable order 0 -> domain_error");
                   auto d = PowerSeries::zero(0);
-                  t.expect(!d.has_value() && d.error() == MathError::domain_error,
+                  t.expect(!d.has_value() && d == std::unexpected(MathError::domain_error),
                            "zero order 0 -> domain_error");
                   auto e = PowerSeries::one(0);
-                  t.expect(!e.has_value() && e.error() == MathError::domain_error,
+                  t.expect(!e.has_value() && e == std::unexpected(MathError::domain_error),
                            "one order 0 -> domain_error");
               })
         .test("from_coeffs_pads_and_truncates",
@@ -106,7 +106,7 @@ auto main() -> int {
                   auto b = series(t, {1, 1, 1}, 3, "order3");
                   auto product = a.multiply(b);
                   t.expect(!product.has_value() &&
-                               product.error() == MathError::domain_error,
+                               product == std::unexpected(MathError::domain_error),
                            "mismatched orders -> domain_error");
               })
         .test("inverse_geometric_series",
@@ -127,7 +127,7 @@ auto main() -> int {
                   // c_0 == 0 -> no multiplicative inverse.
                   auto s = series(t, {0, 1, 0}, 3, "x");
                   auto inv = s.inverse();
-                  t.expect(!inv.has_value() && inv.error() == MathError::domain_error,
+                  t.expect(!inv.has_value() && inv == std::unexpected(MathError::domain_error),
                            "inverse with c_0 = 0 -> domain_error");
               })
         .test("divide_matches_multiply_by_inverse",
@@ -214,7 +214,7 @@ auto main() -> int {
               [&](TestContext& t) {
                   auto s = series(t, {1, 1, 0}, 3, "1+x");
                   auto e = s.exp();
-                  t.expect(!e.has_value() && e.error() == MathError::domain_error,
+                  t.expect(!e.has_value() && e == std::unexpected(MathError::domain_error),
                            "exp with c_0 != 0 -> domain_error");
               })
         .test("log_of_one_plus_x",
@@ -235,7 +235,7 @@ auto main() -> int {
               [&](TestContext& t) {
                   auto s = series(t, {2, 1, 0}, 3, "2+x");
                   auto l = s.log();
-                  t.expect(!l.has_value() && l.error() == MathError::domain_error,
+                  t.expect(!l.has_value() && l == std::unexpected(MathError::domain_error),
                            "log with c_0 != 1 -> domain_error");
               })
         .test("exp_log_identity",
@@ -276,7 +276,7 @@ auto main() -> int {
                   auto f = series(t, {1, 1, 1}, 3, "f");
                   auto g = series(t, {1, 1, 0}, 3, "g_with_const");
                   auto comp = f.compose(g);
-                  t.expect(!comp.has_value() && comp.error() == MathError::domain_error,
+                  t.expect(!comp.has_value() && comp == std::unexpected(MathError::domain_error),
                            "compose with g_0 != 0 -> domain_error");
               })
         .test("compose_mismatched_order_is_domain_error",
@@ -284,13 +284,13 @@ auto main() -> int {
                   auto f = series(t, {1, 1}, 2, "f");
                   auto g = series(t, {0, 1, 0}, 3, "g");
                   auto comp = f.compose(g);
-                  t.expect(!comp.has_value() && comp.error() == MathError::domain_error,
+                  t.expect(!comp.has_value() && comp == std::unexpected(MathError::domain_error),
                            "compose mismatched orders -> domain_error");
               })
         .test("an_order_that_cannot_be_held",
               [](TestContext& t) {
                   const auto huge = std::size_t{1} << 40;
-                  t.expect(nimblecas::PowerSeries::zero(huge).error() == nimblecas::MathError::overflow,
+                  t.expect(nimblecas::PowerSeries::zero(huge) == std::unexpected(nimblecas::MathError::overflow),
                            "refused, not thrown");
               })
         .run();

@@ -58,11 +58,11 @@ auto main() -> int {
                            "exact_divide recovers cofactor");
 
                   auto bad = exact_divide(f + MvPoly::one(), x + y + z);
-                  t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                            "non-divisible returns domain_error");
 
                   auto div0 = exact_divide(f, MvPoly::zero());
-                  t.expect(!div0.has_value() && div0.error() == MathError::division_by_zero,
+                  t.expect(!div0.has_value() && div0 == std::unexpected(MathError::division_by_zero),
                            "divide by zero returns division_by_zero");
               })
         .test("multivariate_gcd_2_and_3_variables",

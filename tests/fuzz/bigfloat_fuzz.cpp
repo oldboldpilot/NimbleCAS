@@ -111,7 +111,7 @@ auto arithmetic(const BigFloat& a, const BigFloat& b, std::int64_t prec) -> fuzz
     }
     const auto quotient = a.divide(b, prec);
     if (b.is_zero()) {
-        return holds(!quotient && quotient.error() == MathError::division_by_zero,
+        return holds(!quotient && quotient == std::unexpected(MathError::division_by_zero),
                      "divided by zero");
     }
     return is(quotient, *x.divide(y), prec, "divide");
@@ -123,7 +123,7 @@ auto root(const BigFloat& a, std::int64_t prec) -> fuzz::Verdict {
     const auto v = value(a);
     const auto r = a.sqrt(prec);
     if (v.sign() < 0) {
-        return holds(!r && r.error() == MathError::domain_error, "root of a negative number");
+        return holds(!r && r == std::unexpected(MathError::domain_error), "root of a negative number");
     }
     if (!r || v.is_zero()) {
         return holds(r && r->is_zero(), "root of zero, or refused");
@@ -158,7 +158,7 @@ auto construction(std::int64_t i, const BigInt& n, double d, std::int64_t prec)
     }
     const auto r = BigFloat::from_double(d, prec);
     if (!std::isfinite(d)) {
-        return holds(!r && r.error() == MathError::domain_error, "a non-finite double");
+        return holds(!r && r == std::unexpected(MathError::domain_error), "a non-finite double");
     }
     int exponent = 0;
     const double fraction = std::frexp(d, &exponent);
@@ -241,7 +241,7 @@ auto reductions(const BigFloat& a, const BigFloat& b, const BigFloat& c, std::in
     const auto empty = bigfloat_sum(none, prec);
     return first_of({is(bigfloat_sum(u, prec), sum, prec, "bigfloat_sum"),
                      is(bigfloat_dot(u, v, prec), dot, prec, "bigfloat_dot"),
-                     holds(!mismatched && mismatched.error() == MathError::domain_error && empty &&
+                     holds(!mismatched && mismatched == std::unexpected(MathError::domain_error) && empty &&
                                empty->is_zero(),
                            "empty or mismatched")});
 }
@@ -284,20 +284,20 @@ auto parsing(const std::string& text, std::int64_t prec) -> fuzz::Verdict {
     good = good && rest.empty();
     const auto r = BigFloat::from_string(text, prec);
     if (!good) {
-        return holds(!r && (r.error() == MathError::syntax_error ||
-                            r.error() == MathError::overflow),
+        return holds(!r && (r == std::unexpected(MathError::syntax_error) ||
+                            r == std::unexpected(MathError::overflow)),
                      "accepted a malformed number");
     }
     auto e = exponent.empty() ? BigInt{} : *BigInt::from_string(exponent);
     const auto p = (down ? e.negate() : e).subtract(BigInt::from_i64(places));
     const auto n = *BigInt::from_string(digits);
     if (!n.is_zero() && BigInt::from_i64(400) < p.abs()) {
-        const bool refused = !r && r.error() == MathError::overflow;
+        const bool refused = !r && r == std::unexpected(MathError::overflow);
         return holds(BigInt::from_i64(1 << 18) < p.abs() ? refused : r.has_value(),
                      "a large decimal exponent");
     }
     if (n.is_zero()) {
-        return holds(r ? r->is_zero() : r.error() == MathError::overflow, "zero");
+        return holds(r ? r->is_zero() : r == std::unexpected(MathError::overflow), "zero");
     }
     const auto magnitude = BigRational::from_bigint(n).multiply(
         *integer(10).pow(std::stoll(p.to_string())));
@@ -311,7 +311,7 @@ auto extremes(std::int64_t doublings, std::int64_t prec) -> fuzz::Verdict {
     for (std::int64_t i = 0; i < doublings; ++i) {
         const auto next = big.multiply(big, 8);
         if (!next) {
-            return holds(next.error() == MathError::overflow && i >= 62, "squaring");
+            return holds(next == std::unexpected(MathError::overflow) && i >= 62, "squaring");
         }
         big = *next;
     }

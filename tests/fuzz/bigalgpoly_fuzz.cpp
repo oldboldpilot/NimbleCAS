@@ -156,8 +156,8 @@ auto division(std::int64_t pick, const std::vector<std::int64_t>& a,
     const auto r = p.divide(q);
     const auto monic = q.monic();
     if (q.is_zero()) {
-        return holds(!r && !monic && r.error() == MathError::division_by_zero &&
-                         monic.error() == MathError::division_by_zero,
+        return holds(!r && !monic && r == std::unexpected(MathError::division_by_zero) &&
+                         monic == std::unexpected(MathError::division_by_zero),
                      "divided by zero");
     }
     if (!monic) {

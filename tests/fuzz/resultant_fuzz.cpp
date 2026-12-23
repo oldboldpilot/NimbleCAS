@@ -84,7 +84,7 @@ auto sylvester(const V& a, const V& b) -> BigRational {
 
 auto is(const Result<Coeff>& r, const BigRational& truth, bool small) -> fuzz::Verdict {
     if (!r) {
-        return !small && r.error() == MathError::overflow ? fuzz::skip()
+        return !small && r == std::unexpected(MathError::overflow) ? fuzz::skip()
                          : fuzz::Verdict{std::format("refused: {}", to_string_view(r.error()))};
     }
     return holds(widen(*r) == truth,

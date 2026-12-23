@@ -205,10 +205,10 @@ auto any_matrix(const Matrix& m) -> fuzz::Verdict {
     }
     const auto got = invariant_factors(*wide);
     if (!m.is_square()) {
-        return holds(!got && got.error() == MathError::domain_error, "not square");
+        return holds(!got && got == std::unexpected(MathError::domain_error), "not square");
     }
     if (!got) {
-        return holds(got.error() == MathError::not_implemented, "unexpected error");
+        return holds(got == std::unexpected(MathError::not_implemented), "unexpected error");
     }
     Grid a(m.rows(), std::vector<BigRational>(m.rows()));
     for (std::size_t i = 0; i < m.rows(); ++i) {

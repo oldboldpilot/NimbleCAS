@@ -3177,6 +3177,33 @@ nimblecas_add_fuzz(numberfield nimblecas_finite_field nimblecas_bigrational nimb
 nimblecas_add_fuzz(diophantine nimblecas_fuzz_exact)
 nimblecas_add_fuzz(padic nimblecas_fuzz_exact nimblecas_integers)
 
+# ---- nimblecas.sorting : internal and external sorting, selection, merging, networks ----
+add_library(nimblecas_sorting ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_sorting PUBLIC
+  FILE_SET CXX_MODULES FILES src/sorting/sorting.cppm)
+target_sources(nimblecas_sorting PRIVATE src/sorting/sorting.cpp)
+target_link_libraries(nimblecas_sorting
+  PUBLIC nimblecas_core std_module
+  PRIVATE nimblecas_bigint)
+add_executable(sorting_tests tests/sorting_tests.cpp)
+target_link_libraries(sorting_tests
+  PRIVATE nimblecas_sorting nimblecas_core nimblecas_testing std_module)
+add_test(NAME sorting_tests COMMAND sorting_tests)
+nimblecas_add_fuzz(sorting)
+
+# ---- nimblecas.tableaux : Young tableaux, hook lengths, Robinson-Schensted-Knuth, jeu de taquin ----
+add_library(nimblecas_tableaux ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_tableaux PUBLIC
+  FILE_SET CXX_MODULES FILES src/tableaux/tableaux.cppm)
+target_sources(nimblecas_tableaux PRIVATE src/tableaux/tableaux.cpp)
+target_link_libraries(nimblecas_tableaux
+  PUBLIC nimblecas_bigint nimblecas_core std_module)
+add_executable(tableaux_tests tests/tableaux_tests.cpp)
+target_link_libraries(tableaux_tests
+  PRIVATE nimblecas_tableaux nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME tableaux_tests COMMAND tableaux_tests)
+nimblecas_add_fuzz(tableaux nimblecas_bigint)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC
@@ -3360,6 +3387,65 @@ target_link_libraries(planar_systems_tests
 add_test(NAME planar_systems_tests COMMAND planar_systems_tests)
 nimblecas_add_fuzz(planar_systems nimblecas_bigrational nimblecas_bigint nimblecas_bigratpoly
                    nimblecas_mvpoly nimblecas_roots nimblecas_odesolve nimblecas_floquet)
+
+# ---- nimblecas.bifurcation : continuation and normal forms ----
+add_library(nimblecas_bifurcation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_bifurcation PUBLIC
+  FILE_SET CXX_MODULES FILES src/bifurcation/bifurcation.cppm)
+target_sources(nimblecas_bifurcation PRIVATE src/bifurcation/bifurcation.cpp)
+target_link_libraries(nimblecas_bifurcation
+  PUBLIC nimblecas_core nimblecas_symbolic nimblecas_floquet std_module
+  PRIVATE nimblecas_diff nimblecas_evalnum nimblecas_odesolve)
+add_executable(bifurcation_tests tests/bifurcation_tests.cpp)
+target_link_libraries(bifurcation_tests
+  PRIVATE nimblecas_bifurcation nimblecas_floquet nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+add_test(NAME bifurcation_tests COMMAND bifurcation_tests)
+nimblecas_add_fuzz(bifurcation nimblecas_floquet nimblecas_symbolic)
+
+# ---- nimblecas.portable_math : log, exp and variates with the same bits on every platform ----
+add_library(nimblecas_portable_math ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_portable_math PUBLIC
+  FILE_SET CXX_MODULES FILES src/portable_math/portable_math.cppm)
+target_sources(nimblecas_portable_math PRIVATE src/portable_math/portable_math.cpp)
+target_link_libraries(nimblecas_portable_math PUBLIC nimblecas_rng nimblecas_core std_module)
+add_executable(portable_math_tests tests/portable_math_tests.cpp)
+target_link_libraries(portable_math_tests
+  PRIVATE nimblecas_portable_math nimblecas_rng nimblecas_core nimblecas_testing std_module)
+add_test(NAME portable_math_tests COMMAND portable_math_tests)
+nimblecas_add_fuzz(portable_math nimblecas_rng)
+
+# ---- nimblecas.game_search : minimax to Monte Carlo trees, bandits, nimbers ----
+add_library(nimblecas_game_search ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_game_search PUBLIC
+  FILE_SET CXX_MODULES FILES src/game_search/game_search.cppm)
+target_sources(nimblecas_game_search PRIVATE
+  src/game_search/game_search.cpp
+  src/game_search/game_montecarlo.cpp
+  src/game_search/game_impartial.cpp)
+target_link_libraries(nimblecas_game_search
+  PUBLIC nimblecas_rng nimblecas_bigmatrix nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_portable_math nimblecas_bigint)
+add_executable(game_search_tests tests/game_search_tests.cpp)
+target_link_libraries(game_search_tests
+  PRIVATE nimblecas_game_search nimblecas_rng nimblecas_bigmatrix nimblecas_bigrational nimblecas_core
+          nimblecas_testing std_module)
+add_test(NAME game_search_tests COMMAND game_search_tests)
+nimblecas_add_fuzz(game_search nimblecas_rng nimblecas_bigmatrix nimblecas_bigrational)
+
+# ---- nimblecas.backtracking : pruned search, branch and bound, exact cover, tours ----
+add_library(nimblecas_backtracking ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_backtracking PUBLIC
+  FILE_SET CXX_MODULES FILES src/backtracking/backtracking.cppm)
+target_sources(nimblecas_backtracking PRIVATE
+  src/backtracking/backtracking.cpp
+  src/backtracking/exact_cover.cpp
+  src/backtracking/tours.cpp)
+target_link_libraries(nimblecas_backtracking PUBLIC nimblecas_graph nimblecas_core std_module)
+add_executable(backtracking_tests tests/backtracking_tests.cpp)
+target_link_libraries(backtracking_tests
+  PRIVATE nimblecas_backtracking nimblecas_graph nimblecas_core nimblecas_testing std_module)
+add_test(NAME backtracking_tests COMMAND backtracking_tests)
+nimblecas_add_fuzz(backtracking nimblecas_graph)
 
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})

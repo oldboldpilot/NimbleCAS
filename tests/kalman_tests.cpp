@@ -77,7 +77,7 @@ auto main() -> int {
                   KalmanState s{.x = {0.0}, .P = {0.0}, .dim = 1};
                   const std::vector<double> z1{1.0}, H1{1.0}, R0{0.0};
                   auto bad = kalman_update(s, z1, H1, R0);
-                  t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                            "singular S -> domain_error");
               })
         .run();

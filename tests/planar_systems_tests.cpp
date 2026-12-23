@@ -77,15 +77,15 @@ auto equilibria(TestContext& t) -> void {
     t.expect(types({-x(3), -y()}) == std::vector<Type>{Type::stable_node}, "cubic node");
     t.expect(types({x(3), y()}) == std::vector<Type>{Type::unstable_node}, "cubic source");
     // Centre manifold y = x^2: the reduced equation is u' = u y - u^3 = 0 + higher terms.
-    t.expect(planar_equilibria({x() * y() - x(3), -y() + x(2)}).error() == MathError::not_implemented,
+    t.expect(planar_equilibria({x() * y() - x(3), -y() + x(2)}) == std::unexpected(MathError::not_implemented),
              "a parabola of rest points");
     t.expect(types({x() * y(), -y() + x(2)}) == std::vector<Type>{Type::saddle}, "u' = u^3, v attracting");
     t.expect(types({y(), x(2)}) == std::vector<Type>{Type::degenerate}, "nilpotent");
     const auto perko = planar_equilibria({x(2) + y(2) - k(1), k(5) * (x() * y() - k(1))});
     t.expect(perko && perko->empty(), "no equilibria");
-    t.expect(planar_equilibria({x() * (y() - k(1)), y() - k(1)}).error() == MathError::not_implemented,
+    t.expect(planar_equilibria({x() * (y() - k(1)), y() - k(1)}) == std::unexpected(MathError::not_implemented),
              "a line y = 1");
-    t.expect(planar_equilibria({x() * y(), x()}).error() == MathError::not_implemented, "a line x = 0");
+    t.expect(planar_equilibria({x() * y(), x()}) == std::unexpected(MathError::not_implemented), "a line x = 0");
 }
 
 auto weak_foci(TestContext& t) -> void {
@@ -255,8 +255,8 @@ auto numerical(TestContext& t) -> void {
 }
 
 auto errors(TestContext& t) -> void {
-    t.expect(planar_equilibria({MvPoly::variable("z"), y()}).error() == MathError::domain_error, "variable");
-    t.expect(planar_equilibria({x(9), y()}).error() == MathError::not_implemented, "degree");
+    t.expect(planar_equilibria({MvPoly::variable("z"), y()}) == std::unexpected(MathError::domain_error), "variable");
+    t.expect(planar_equilibria({x(9), y()}) == std::unexpected(MathError::not_implemented), "degree");
     t.expect(!regular_polygon({}, q(0), 5), "radius");
     t.expect(!dulac_test(van_der_pol(), k(1), {q(1), q(0), q(0), q(1)}), "rectangle");
 }

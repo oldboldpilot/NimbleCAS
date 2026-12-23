@@ -205,15 +205,15 @@ auto main() -> int {
                   }
                   // Q(cbrt 11): the search finds no generator, so the class number is left open.
                   const auto two = Field::make(ints({-11, 0, 0, 1})).value().class_group();
-                  t.expect(!two && two.error() == MathError::not_converged, "h = 2 stays open");
+                  t.expect(!two && two == std::unexpected(MathError::not_converged), "h = 2 stays open");
               })
         .test("errors",
               [](TestContext& t) {
-                  t.expect(Field::make(ints({1, 2})).error() == MathError::domain_error, "monic");
-                  t.expect(Field::make(ints({4, 0, 0, 0, 1})).error() == MathError::domain_error,
+                  t.expect(Field::make(ints({1, 2})) == std::unexpected(MathError::domain_error), "monic");
+                  t.expect(Field::make(ints({4, 0, 0, 0, 1})) == std::unexpected(MathError::domain_error),
                            "reducible");
-                  t.expect(Field::quadratic(n64(9)).error() == MathError::domain_error, "square");
-                  t.expect(Field::cyclotomic(11).error() == MathError::not_implemented,
+                  t.expect(Field::quadratic(n64(9)) == std::unexpected(MathError::domain_error), "square");
+                  t.expect(Field::cyclotomic(11) == std::unexpected(MathError::not_implemented),
                            "degree 10");
                   const auto k = Field::quadratic(n64(-5)).value();
                   t.expect(!k.fundamental_unit(), "imaginary");

@@ -57,8 +57,8 @@ auto main() -> int {
                   t.expect(tiny.divide(tiny).value() == rat(1, 1), "(1/15!) / (1/15!) = 1");
                   // overflow is reported, not wrapped
                   const std::int64_t big = std::numeric_limits<std::int64_t>::max();
-                  t.expect(Rational::make(big, 1).value().multiply(Rational::from_int(2)).error() ==
-                               MathError::overflow,
+                  t.expect(Rational::make(big, 1).value().multiply(Rational::from_int(2)) ==
+                               std::unexpected(MathError::overflow),
                            "int64 overflow in multiply is reported");
               })
         .test("division_with_remainder",
@@ -116,7 +116,7 @@ auto main() -> int {
 
                   // a genuinely fractional polynomial cannot convert back to Z[x]
                   const auto frac = RationalPoly::from_coeffs({rat(1, 2)});
-                  t.expect(frac.to_polynomial().error() == MathError::domain_error,
+                  t.expect(frac.to_polynomial() == std::unexpected(MathError::domain_error),
                            "1/2 is not an integer polynomial");
               })
         .run();

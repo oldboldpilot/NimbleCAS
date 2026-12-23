@@ -91,7 +91,7 @@ auto main() -> int {
         .test("degenerate_inputs",
               [](TestContext& t) {
                   // zero polynomial: every value is a root -> domain_error
-                  t.expect(rational_roots(RationalPoly{}).error() == MathError::domain_error,
+                  t.expect(rational_roots(RationalPoly{}) == std::unexpected(MathError::domain_error),
                            "zero polynomial is a domain error");
                   // nonzero constant: no roots
                   const auto roots = rational_roots(ipoly({5})).value();
@@ -136,10 +136,10 @@ auto main() -> int {
                   t.expect(none.has_value() && none->empty(), "x^2 + 1 has no real roots");
                   // Degenerate inputs are domain errors.
                   t.expect(nimblecas::sturm_sequence(BigRationalPoly::from_ratpoly(ipoly({5})))
-                                   .error() == MathError::domain_error,
+                                    == std::unexpected(MathError::domain_error),
                            "a constant has no Sturm sequence");
-                  t.expect(nimblecas::count_real_roots(p, bq(1), bq(1)).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::count_real_roots(p, bq(1), bq(1)) ==
+                               std::unexpected(MathError::domain_error),
                            "an empty interval is a domain error");
               })
         // Shrunk from the fuzz test: the divisor search never ended on a coefficient of 2^63,

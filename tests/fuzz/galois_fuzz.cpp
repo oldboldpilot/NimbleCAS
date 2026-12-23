@@ -103,7 +103,7 @@ auto judged(const std::vector<BigInt>& f) -> fuzz::Verdict {
     const auto g = galois_group(rational(f));
     if (!g) {
         const auto irreducible = is_irreducible(rational(f));
-        return g.error() == MathError::domain_error && irreducible == false
+        return g == std::unexpected(MathError::domain_error) && irreducible == false
                    ? fuzz::skip()
                    : fuzz::Verdict{std::format("refused: {}", to_string_view(g.error()))};
     }

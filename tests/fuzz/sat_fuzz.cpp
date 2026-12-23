@@ -101,7 +101,7 @@ auto searched(const Cnf& cnf, const Result<SatResult>& r) -> fuzz::Verdict {
 auto walks(const Cnf& cnf, std::int64_t flips, double noise, std::uint64_t seed) -> fuzz::Verdict {
     const auto r = walksat(cnf, static_cast<std::uint64_t>(flips), noise, seed);
     return noise >= 0.0 && noise <= 1.0 ? searched(cnf, r)
-                                        : holds(!r && r.error() == MathError::domain_error, "noise");
+                                        : holds(!r && r == std::unexpected(MathError::domain_error), "noise");
 }
 auto climbs(const Cnf& cnf, std::int64_t flips, std::uint64_t seed) -> fuzz::Verdict {
     return searched(cnf, gsat(cnf, static_cast<std::uint64_t>(flips), 3, seed));

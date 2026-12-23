@@ -284,23 +284,23 @@ auto main() -> int {
               [](TestContext& t) {
                   // Non-square P -> stationary_distribution domain_error.
                   const auto rect = mat({{rat(1, 2), rat(1, 4), rat(1, 4)}});
-                  t.expect(nimblecas::stationary_distribution(rect).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::stationary_distribution(rect) ==
+                               std::unexpected(MathError::domain_error),
                            "non-square P is domain_error");
                   // Non-stochastic square P -> domain_error.
                   const auto bad = mat({{rat(1, 2), rat(1, 4)}, {rat(1, 2), rat(1, 2)}});
-                  t.expect(nimblecas::stationary_distribution(bad).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::stationary_distribution(bad) ==
+                               std::unexpected(MathError::domain_error),
                            "non-stochastic P is domain_error");
                   // Too-short record: lag >= N.
                   const auto x = ints({1, 2});
-                  t.expect(nimblecas::autocovariance_at(std::span<const Rational>{x}, 2, true).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::autocovariance_at(std::span<const Rational>{x}, 2, true) ==
+                               std::unexpected(MathError::domain_error),
                            "lag >= N is domain_error");
                   // is_wss on a too-short record.
                   const auto tiny = ints({1, 2});
-                  t.expect(nimblecas::is_wss(std::span<const Rational>{tiny}, 1).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::is_wss(std::span<const Rational>{tiny}, 1) ==
+                               std::unexpected(MathError::domain_error),
                            "is_wss with max_lag too large is domain_error");
               })
         .test("absorbing_chain_fundamental_exact",
@@ -331,7 +331,7 @@ auto main() -> int {
                            "absorption probabilities == [[1], [1]]");
                   // A chain with no absorbing state is not an absorbing chain.
                   const auto noabs = mat({{rat(3, 4), rat(1, 4)}, {rat(1, 2), rat(1, 2)}});
-                  t.expect(nimblecas::absorbing_analysis(noabs).error() == MathError::domain_error,
+                  t.expect(nimblecas::absorbing_analysis(noabs) == std::unexpected(MathError::domain_error),
                            "no absorbing state is domain_error");
               })
         .test("resolvent_exact_at_rational_s",
@@ -343,7 +343,7 @@ auto main() -> int {
                   t.expect(rv.at(0, 0) == rat(3, 4) && rv.at(0, 1) == rat(1, 4), "resolvent row 0");
                   t.expect(rv.at(1, 0) == rat(1, 2) && rv.at(1, 1) == rat(1, 2), "resolvent row 1");
                   // s = 0 is an eigenvalue of a generator (rows sum to 0) -> singular.
-                  t.expect(nimblecas::markov_resolvent(q, Rational{}).error() == MathError::domain_error,
+                  t.expect(nimblecas::markov_resolvent(q, Rational{}) == std::unexpected(MathError::domain_error),
                            "s at an eigenvalue is domain_error");
               })
         .test("gamblers_ruin_symmetric_exact",
@@ -380,11 +380,11 @@ auto main() -> int {
                                Rational::from_int(1),
                            "biased duration(2, 1, 2/3) == 1");
                   // p outside (0, 1) is a domain_error.
-                  t.expect(nimblecas::gamblers_ruin_probability(4, 1, Rational{}).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::gamblers_ruin_probability(4, 1, Rational{}) ==
+                               std::unexpected(MathError::domain_error),
                            "p = 0 is domain_error");
-                  t.expect(nimblecas::gamblers_ruin_probability(4, 1, Rational::from_int(1)).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::gamblers_ruin_probability(4, 1, Rational::from_int(1)) ==
+                               std::unexpected(MathError::domain_error),
                            "p = 1 is domain_error");
               })
         .test("birth_death_stationary_exact",
@@ -404,7 +404,7 @@ auto main() -> int {
                   const auto badrate = std::vector<Rational>{rat(-1, 1), Rational::from_int(1)};
                   t.expect(nimblecas::birth_death_stationary(std::span<const Rational>{badrate},
                                                              std::span<const Rational>{death})
-                                   .error() == MathError::domain_error,
+                                    == std::unexpected(MathError::domain_error),
                            "negative rate is domain_error");
               })
         .test("arima_differencing_exact",
@@ -432,8 +432,8 @@ auto main() -> int {
                                    .value();
                   t.expect(back2 == x, "integrate(nabla^2 x, {x_0, (nabla x)_0}) == x");
                   // Differencing past the record length is a domain_error.
-                  t.expect(nimblecas::difference(std::span<const Rational>{x}, 5).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::difference(std::span<const Rational>{x}, 5) ==
+                               std::unexpected(MathError::domain_error),
                            "d > N is domain_error");
               })
         .test("pacf_durbin_levinson_ar1_exact",
@@ -457,7 +457,7 @@ auto main() -> int {
                   // A constant series (gamma(0) = 0) is a division_by_zero.
                   const auto zeros = ints({0, 0});
                   t.expect(nimblecas::partial_autocorrelation(std::span<const Rational>{zeros})
-                                   .error() == MathError::division_by_zero,
+                                    == std::unexpected(MathError::division_by_zero),
                            "gamma(0) = 0 is division_by_zero");
               })
         .run();

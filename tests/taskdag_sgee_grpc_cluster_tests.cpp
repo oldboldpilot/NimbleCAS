@@ -1138,7 +1138,7 @@ auto main() -> int {
                   t.expect(!enqueue_res.has_value(),
                            "RPC without client certificate is rejected by mTLS cluster");
                   if (!enqueue_res.has_value()) {
-                      t.expect(enqueue_res.error() == MathError::distributed_error,
+                      t.expect(enqueue_res == std::unexpected(MathError::distributed_error),
                                "rejection surfaces as transport failure (MathError::distributed_error)");
                   }
 
@@ -1166,7 +1166,7 @@ auto main() -> int {
                       t.expect(!dist.has_value(),
                                "distributed run without client certificate fails against mTLS cluster");
                       if (!dist.has_value()) {
-                          t.expect(dist.error() == MathError::distributed_error,
+                          t.expect(dist == std::unexpected(MathError::distributed_error),
                                    "unauthenticated distributed run aborts with MathError::distributed_error");
                       }
                   }

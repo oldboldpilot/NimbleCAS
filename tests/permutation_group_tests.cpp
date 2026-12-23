@@ -91,7 +91,7 @@ auto main() -> int {
                   t.expect(!Permutation::make({1, 2}), "out of range");
                   t.expect(!Permutation::from_cycles(3, {{0, 1}, {1, 2}}), "overlap");
                   t.expect(!a.then(perm(3, {})), "degrees");
-                  t.expect(Permutation::identity(5000).error() == MathError::overflow, "size");
+                  t.expect(Permutation::identity(5000) == std::unexpected(MathError::overflow), "size");
               })
         .test("orders",
               [](TestContext& t) {
@@ -146,7 +146,7 @@ auto main() -> int {
                   t.expect(!s3.word(perm(4, {})), "not in the group");
                   t.expect(s3.elements()->size() == 6, "elements");
                   t.expect(s3.contains(s3.random_element(1)), "random");
-                  t.expect(symmetric_group(9)->elements().error() == MathError::not_implemented,
+                  t.expect(symmetric_group(9)->elements() == std::unexpected(MathError::not_implemented),
                            "too large to list");
                   t.expect(!Group::make(3, {perm(4, {})}), "wrong degree");
               })
@@ -223,11 +223,11 @@ auto main() -> int {
                                       std::vector<std::int64_t>{1, 11, 11, 16, 16, 45, 54, 55, 55,
                                                                 55, 66, 99, 120, 144, 176},
                            "M12");
-                  t.expect(mathieu_group(22)->character_table().error() ==
-                               MathError::not_implemented,
+                  t.expect(mathieu_group(22)->character_table() ==
+                               std::unexpected(MathError::not_implemented),
                            "too large");
-                  t.expect(cyclic_group(101)->character_table().error() ==
-                               MathError::not_implemented,
+                  t.expect(cyclic_group(101)->character_table() ==
+                               std::unexpected(MathError::not_implemented),
                            "too many classes");
                   t.expect(!approximate({1}, 0) && !approximate({1}, 5), "bad value");
               })
@@ -261,8 +261,8 @@ auto main() -> int {
                                                                      {{{2, 2}}, 1},
                                                                      {{{4, 1}}, 2}},
                            "Z(C4)");
-                  t.expect(cyclic_group(3)->count_colourings(1000001).error() ==
-                               MathError::overflow,
+                  t.expect(cyclic_group(3)->count_colourings(1000001) ==
+                               std::unexpected(MathError::overflow),
                            "colours");
               })
         .run();

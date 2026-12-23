@@ -152,7 +152,7 @@ auto manifolds(TestContext& t) -> void {
 
     const auto e8 = form_invariants(e8_form());
     t.expect(e8 && e8->even && e8->unimodular && e8->signature == 8 && e8->definite(), "E8");
-    t.expect(classify_form(e8_form()).error() == MathError::not_implemented, "definite");
+    t.expect(classify_form(e8_form()) == std::unexpected(MathError::not_implemented), "definite");
     const auto h = hyperbolic_form();
     t.expect(classify_form(h) == Result<std::string>{"1 H"}, "S^2 x S^2");
     // The K3 surface: 2(-E8) + 3H (rank 22, signature -16).

@@ -62,12 +62,12 @@ auto main() -> int {
         .test("richardson_step_domain_errors",
               [&](TestContext& t) {
                   auto bad_r = nx::richardson_step(ri(8), rat(23, 4), 1, 2);  // r < 2
-                  t.expect(!bad_r && bad_r.error() == MathError::domain_error, "r < 2 -> domain_error");
+                  t.expect(!bad_r && bad_r == std::unexpected(MathError::domain_error), "r < 2 -> domain_error");
                   auto bad_p = nx::richardson_step(ri(8), rat(23, 4), 2, 0);  // p < 1
-                  t.expect(!bad_p && bad_p.error() == MathError::domain_error, "p < 1 -> domain_error");
+                  t.expect(!bad_p && bad_p == std::unexpected(MathError::domain_error), "p < 1 -> domain_error");
                   const std::span<const Rational> empty{};
                   auto e = nx::richardson_tableau(empty, 2, 2);
-                  t.expect(!e && e.error() == MathError::domain_error, "empty seq -> domain_error");
+                  t.expect(!e && e == std::unexpected(MathError::domain_error), "empty seq -> domain_error");
               })
 
         // ---- Romberg: EXACT over Q on rational integrand ∫_0^1 x^2 dx = 1/3 ----
@@ -92,7 +92,7 @@ auto main() -> int {
               [&](TestContext& t) {
                   const auto f = [](double x) -> double { return x; };
                   auto tab = nx::romberg(f, 1.0, 0.0, 3);  // b < a
-                  t.expect(!tab && tab.error() == MathError::domain_error, "b < a -> domain_error");
+                  t.expect(!tab && tab == std::unexpected(MathError::domain_error), "b < a -> domain_error");
               })
 
         // ---- Aitken Δ²: accelerate geometric partial sums to the exact limit ----
@@ -108,13 +108,13 @@ auto main() -> int {
               [&](TestContext& t) {
                   const std::array<Rational, 3> x{ri(2), ri(2), ri(2)};  // Δ² = 0
                   auto acc = nx::aitken(std::span<const Rational>{x});
-                  t.expect(!acc && acc.error() == MathError::domain_error, "Δ² = 0 -> domain_error");
+                  t.expect(!acc && acc == std::unexpected(MathError::domain_error), "Δ² = 0 -> domain_error");
               })
         .test("aitken_too_short",
               [&](TestContext& t) {
                   const std::array<Rational, 2> x{ri(1), ri(2)};
                   auto acc = nx::aitken(std::span<const Rational>{x});
-                  t.expect(!acc && acc.error() == MathError::domain_error, "< 3 terms -> domain_error");
+                  t.expect(!acc && acc == std::unexpected(MathError::domain_error), "< 3 terms -> domain_error");
               })
 
         // ---- Wynn epsilon (Shanks): sum a rational partial-sum sequence exactly ----
@@ -135,14 +135,14 @@ auto main() -> int {
               [&](TestContext& t) {
                   const std::array<Rational, 3> s{ri(1), ri(1), ri(1)};  // constant -> ε diff 0
                   auto best = nx::wynn_epsilon(std::span<const Rational>{s});
-                  t.expect(!best && best.error() == MathError::domain_error,
+                  t.expect(!best && best == std::unexpected(MathError::domain_error),
                            "ε difference 0 -> domain_error");
               })
         .test("wynn_epsilon_too_short",
               [&](TestContext& t) {
                   const std::array<Rational, 2> s{ri(1), rat(3, 2)};
                   auto best = nx::wynn_epsilon(std::span<const Rational>{s});
-                  t.expect(!best && best.error() == MathError::domain_error, "< 3 terms -> domain_error");
+                  t.expect(!best && best == std::unexpected(MathError::domain_error), "< 3 terms -> domain_error");
               })
 
         // ---- Richardson-accelerated derivative ----
@@ -196,16 +196,16 @@ auto main() -> int {
               [&](TestContext& t) {
                   const std::array<Rational, 1> one{ri(1)};
                   auto tshort = nx::levin_t(std::span<const Rational>{one});
-                  t.expect(!tshort && tshort.error() == MathError::domain_error,
+                  t.expect(!tshort && tshort == std::unexpected(MathError::domain_error),
                            "levin_t on 1 term -> domain_error");
                   const std::array<Rational, 2> two{ri(1), rat(3, 2)};
                   auto vshort = nx::levin_v(std::span<const Rational>{two});
-                  t.expect(!vshort && vshort.error() == MathError::domain_error,
+                  t.expect(!vshort && vshort == std::unexpected(MathError::domain_error),
                            "levin_v needs >= 3 terms -> domain_error");
                   // A constant sequence gives ω_1 = Δs = 0 -> zero remainder estimate.
                   const std::array<Rational, 3> c{ri(5), ri(5), ri(5)};
                   auto tzero = nx::levin_t(std::span<const Rational>{c});
-                  t.expect(!tzero && tzero.error() == MathError::domain_error,
+                  t.expect(!tzero && tzero == std::unexpected(MathError::domain_error),
                            "levin_t zero remainder -> domain_error");
               })
 
@@ -223,7 +223,7 @@ auto main() -> int {
               [&](TestContext& t) {
                   const std::span<const Rational> empty{};
                   auto e = nx::euler_transform(empty);
-                  t.expect(!e && e.error() == MathError::domain_error, "empty -> domain_error");
+                  t.expect(!e && e == std::unexpected(MathError::domain_error), "empty -> domain_error");
               })
 
         // ---- Theta algorithm: θ_2 on a rational sequence, hand-checked ----
@@ -239,10 +239,10 @@ auto main() -> int {
               [&](TestContext& t) {
                   const std::array<Rational, 3> shortseq{ri(1), rat(3, 2), rat(7, 4)};
                   auto ts = nx::theta(std::span<const Rational>{shortseq});
-                  t.expect(!ts && ts.error() == MathError::domain_error, "< 4 terms -> domain_error");
+                  t.expect(!ts && ts == std::unexpected(MathError::domain_error), "< 4 terms -> domain_error");
                   const std::array<Rational, 4> constseq{ri(2), ri(2), ri(2), ri(2)};
                   auto tc = nx::theta(std::span<const Rational>{constseq});
-                  t.expect(!tc && tc.error() == MathError::domain_error,
+                  t.expect(!tc && tc == std::unexpected(MathError::domain_error),
                            "constant (stall at column 1) -> domain_error");
               })
 
@@ -259,10 +259,10 @@ auto main() -> int {
               [&](TestContext& t) {
                   const std::array<Rational, 2> shortseq{ri(0), rat(1, 2)};
                   auto rs = nx::rho(std::span<const Rational>{shortseq});
-                  t.expect(!rs && rs.error() == MathError::domain_error, "< 3 terms -> domain_error");
+                  t.expect(!rs && rs == std::unexpected(MathError::domain_error), "< 3 terms -> domain_error");
                   const std::array<Rational, 3> constseq{ri(7), ri(7), ri(7)};
                   auto rc = nx::rho(std::span<const Rational>{constseq});
-                  t.expect(!rc && rc.error() == MathError::domain_error,
+                  t.expect(!rc && rc == std::unexpected(MathError::domain_error),
                            "constant (stall at column 1) -> domain_error");
               })
 
@@ -295,7 +295,7 @@ auto main() -> int {
               [&](TestContext& t) {
                   const std::span<const Rational> empty{};
                   auto b = nx::van_wijngaarden(empty);
-                  t.expect(!b && b.error() == MathError::domain_error, "empty -> domain_error");
+                  t.expect(!b && b == std::unexpected(MathError::domain_error), "empty -> domain_error");
               })
         .run();
 }

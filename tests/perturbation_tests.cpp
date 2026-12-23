@@ -227,17 +227,17 @@ auto main() -> int {
               [](TestContext& t) {
                   auto bad_order = adm_solve(f_identity(), ri(1), 0);
                   t.expect(!bad_order.has_value(), "order 0 is rejected");
-                  t.expect(bad_order.error() == nimblecas::MathError::domain_error,
+                  t.expect(bad_order == std::unexpected(nimblecas::MathError::domain_error),
                            "order 0 yields domain_error");
 
                   auto empty = adomian_polynomials(f_square(), {});
                   t.expect(!empty.has_value(), "empty component list is rejected");
-                  t.expect(empty.error() == nimblecas::MathError::domain_error,
+                  t.expect(empty == std::unexpected(nimblecas::MathError::domain_error),
                            "empty components yield domain_error");
 
                   auto bad_ham = ham_solve(f_identity(), ri(1), ri(-1), 0);
                   t.expect(!bad_ham.has_value(), "ham order 0 is rejected");
-                  t.expect(bad_ham.error() == nimblecas::MathError::domain_error,
+                  t.expect(bad_ham == std::unexpected(nimblecas::MathError::domain_error),
                            "ham order 0 yields domain_error");
               })
         .run();

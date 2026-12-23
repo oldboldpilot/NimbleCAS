@@ -198,27 +198,27 @@ auto main() -> int {
                   auto bad_step = metropolis_hastings(standard_normal_log, 0.0, 0.0, 100, 10,
                                                       1);
                   t.expect(!bad_step.has_value() &&
-                               bad_step.error() == MathError::domain_error,
+                               bad_step == std::unexpected(MathError::domain_error),
                            "step <= 0 => domain_error");
 
                   auto no_samples = metropolis_hastings(standard_normal_log, 0.0, 1.0, 0, 10,
                                                         1);
                   t.expect(!no_samples.has_value() &&
-                               no_samples.error() == MathError::domain_error,
+                               no_samples == std::unexpected(MathError::domain_error),
                            "samples == 0 => domain_error");
 
                   auto no_chains =
                       run_parallel_chains(standard_normal_log, 0.0, 1.0, 100, 10, 1, 0);
                   t.expect(!no_chains.has_value() &&
-                               no_chains.error() == MathError::domain_error,
+                               no_chains == std::unexpected(MathError::domain_error),
                            "chains == 0 => domain_error");
 
                   std::vector<double> empty;
                   auto em = chain_mean(empty);
                   auto ev = chain_variance(empty);
-                  t.expect(!em.has_value() && em.error() == MathError::domain_error,
+                  t.expect(!em.has_value() && em == std::unexpected(MathError::domain_error),
                            "chain_mean on empty => domain_error");
-                  t.expect(!ev.has_value() && ev.error() == MathError::domain_error,
+                  t.expect(!ev.has_value() && ev == std::unexpected(MathError::domain_error),
                            "chain_variance on empty => domain_error");
               })
         .run();

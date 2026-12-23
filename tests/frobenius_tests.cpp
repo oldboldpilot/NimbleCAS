@@ -75,10 +75,10 @@ auto main() -> int {
                   const auto c2 = nimblecas::companion_matrix(poly({3, 0, 3})).value();
                   t.expect(c2.is_equal(c), "non-monic 3x^2+3 gives the same companion as x^2+1");
                   // A constant polynomial has no companion.
-                  t.expect(nimblecas::companion_matrix(poly({7})).error() == MathError::domain_error,
+                  t.expect(nimblecas::companion_matrix(poly({7})) == std::unexpected(MathError::domain_error),
                            "constant polynomial => domain_error");
-                  t.expect(nimblecas::companion_matrix(RationalPoly{}).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::companion_matrix(RationalPoly{}) ==
+                               std::unexpected(MathError::domain_error),
                            "zero polynomial => domain_error");
               })
         .test("diagonal_repeated_eigenvalue_invariant_factors",
@@ -241,12 +241,12 @@ auto main() -> int {
         .test("non_square_is_domain_error",
               [](TestContext& t) {
                   const auto rect = mat({{ri(1), ri(2), ri(3)}, {ri(4), ri(5), ri(6)}});
-                  t.expect(nimblecas::invariant_factors(rect).error() == MathError::domain_error,
+                  t.expect(nimblecas::invariant_factors(rect) == std::unexpected(MathError::domain_error),
                            "invariant_factors of a 2x3 => domain_error");
-                  t.expect(nimblecas::minimal_polynomial(rect).error() == MathError::domain_error,
+                  t.expect(nimblecas::minimal_polynomial(rect) == std::unexpected(MathError::domain_error),
                            "minimal_polynomial of a 2x3 => domain_error");
-                  t.expect(nimblecas::rational_canonical_form(rect).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::rational_canonical_form(rect) ==
+                               std::unexpected(MathError::domain_error),
                            "rational_canonical_form of a 2x3 => domain_error");
               })
         .run();
