@@ -32,11 +32,13 @@ using Words = std::vector<std::string>;
 
 [[nodiscard]] auto digest(const OptionChain& c) -> std::string {
     std::string out = std::format("{} {} {}", c.underlying, c.underlying_price, c.expiration);
-    for (const auto* side : {&c.calls, &c.puts}) {
-        for (const OptionQuote& q : *side) {
+    const auto add = [&out](const std::vector<OptionQuote>& side) {
+        for (const OptionQuote& q : side) {
             out += std::format(" {},{},{}", q.strike, q.bid, q.ask);
         }
-    }
+    };
+    add(c.calls);
+    add(c.puts);
     return out;
 }
 

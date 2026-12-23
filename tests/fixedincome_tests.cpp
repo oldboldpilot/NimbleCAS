@@ -230,5 +230,24 @@ auto main() -> int {
                   const auto ok = fi::price_mat(s, m, iss, 0.06, 0.05, fin::DayCount::thirty_360);
                   t.expect(ok.has_value() && ok.value() > 0.0, "price_mat(normal yield) prices > 0");
               })
+        .test("a_long_loan_at_a_high_rate_keeps_its_balance",
+              [](TestContext& t) {
+                  // Halfway through, the balance of an annuity is principal * (1 - v^50) / (1 - v^100)
+                  // with v = 1/1.5, which is 1000 to within 2e-6.
+                  const auto s = nimblecas::fixedincome::amortizing_schedule(1000.0, 0.5, 100);
+                  t.expect(s && std::abs(s->balance.at(49) - 1000.0) < 1e-5, "balance at 50");
+                  t.expect(s && s->balance.back() == 0.0, "repaid");
+              })
+        .test("values_that_are_not_numbers_are_refused",
+              [](TestContext& t) {
+                  using nimblecas::finance::Date;
+                  const auto d = nimblecas::fixedincome::duration_from_price(
+                      Date{45'000}, Date{46'000}, 1e-300, 1e-300, 1e-300, 2,
+                      nimblecas::finance::DayCount::actual_365, 1e-300);
+                  t.expect(!d, "0 / 0 is not a duration");
+                  const auto c = nimblecas::fixedincome::coup_pcd(
+                      Date{0}, Date{std::numeric_limits<std::int64_t>::max()}, 2);
+                  t.expect(!c, "a serial off the calendar");
+              })
         .run();
 }

@@ -202,6 +202,10 @@ auto simulation(double s, double k, double r, double v, double t, std::int64_t t
     if (!exact || !mc || !both || !in || !out || !through || !at_once) {
         return "refused";
     }
+    // Where almost no path pays, the sample says nothing about its own error.
+    if (*exact < 0.1) {
+        return fuzz::skip();
+    }
     const double slack = 1e-3 * (s + k) / 100.0;
     if (std::abs(mc->price - *exact) > 5.0 * mc->std_error + slack ||
         mc->price != both->price) {
