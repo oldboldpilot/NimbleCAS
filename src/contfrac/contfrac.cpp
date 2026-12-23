@@ -98,7 +98,9 @@ auto convergents(std::span<const std::int64_t> coeffs) -> Result<std::vector<Rat
         }
         p2 = std::exchange(p1, static_cast<std::int64_t>(p));
         q2 = std::exchange(q1, static_cast<std::int64_t>(q));
-        auto value = Rational::make(p1, q1);  // q_k == 0 only for a non-canonical list
+        // make refuses -2^63 / 1, which is an integer like any other.
+        auto value = q1 == 1 ? Result<Rational>{Rational::from_int(p1)}
+                             : Rational::make(p1, q1);  // q_k == 0 only for a non-canonical list
         if (!value) {
             return make_error<Out>(value.error());
         }

@@ -71,8 +71,7 @@ auto value(const Expr& e) -> std::optional<Complex> {
 }
 
 // Product of (x - z) times the leading coefficient, against p.
-auto satisfies(const RationalPoly& p) -> fuzz::Verdict {
-    const auto roots = solve_poly(p);
+auto rebuilds(const RationalPoly& p, const Result<std::vector<Root>>& roots) -> fuzz::Verdict {
     if (!roots) {
         if (p.is_zero()) {
             return roots.error() == MathError::domain_error ? fuzz::pass()
@@ -119,6 +118,8 @@ auto satisfies(const RationalPoly& p) -> fuzz::Verdict {
     return fuzz::pass();
 }
 
+auto satisfies(const RationalPoly& p) -> fuzz::Verdict { return rebuilds(p, solve_poly(p)); }
+
 // Products of factors of degree 1 to 4 (and 5), repeats included.
 auto composed(const std::vector<std::int64_t>& picks, const Rational& lead) -> fuzz::Verdict {
     const auto poly = [](std::initializer_list<std::int64_t> c) {
@@ -148,7 +149,7 @@ auto composed(const std::vector<std::int64_t>& picks, const Rational& lead) -> f
     if (!roots) {
         return std::format("refused {}: {}", p->to_string(), to_string_view(roots.error()));
     }
-    return satisfies(*p);
+    return rebuilds(*p, roots);
 }
 
 auto settings(const RationalPoly& p, double tol, std::size_t max_iter) -> Result<std::size_t> {
