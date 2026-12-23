@@ -5288,6 +5288,30 @@ target_link_libraries(confluent_heun_tests PRIVATE nimblecas_confluent_heun nimb
 add_test(NAME confluent_heun_tests COMMAND confluent_heun_tests)
 nimblecas_add_fuzz(confluent_heun nimblecas_hypergeometric_functions nimblecas_special)
 
+# ---- nimblecas.painleve_rational : rational solutions of Painleve equations (DLMF 32.8) ----
+add_library(nimblecas_painleve_rational ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_painleve_rational PUBLIC
+  FILE_SET CXX_MODULES FILES src/painleve_rational/painleve_rational.cppm)
+target_sources(nimblecas_painleve_rational PRIVATE src/painleve_rational/painleve_rational.cpp)
+target_link_libraries(nimblecas_painleve_rational
+  PUBLIC nimblecas_core nimblecas_bigrational nimblecas_bigratpoly std_module PRIVATE nimblecas_bigint)
+add_executable(painleve_rational_tests tests/painleve_rational_tests.cpp)
+target_link_libraries(painleve_rational_tests PRIVATE nimblecas_painleve_rational nimblecas_bigrational nimblecas_bigratpoly nimblecas_testing std_module)
+add_test(NAME painleve_rational_tests COMMAND painleve_rational_tests)
+nimblecas_add_fuzz(painleve_rational nimblecas_bigrational nimblecas_bigratpoly)
+
+# ---- nimblecas.painleve_transformations : symmetries and Baecklund transformations of Painleve equations (DLMF 32.7) ----
+add_library(nimblecas_painleve_transformations ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_painleve_transformations PUBLIC
+  FILE_SET CXX_MODULES FILES src/painleve_transformations/painleve_transformations.cppm)
+target_sources(nimblecas_painleve_transformations PRIVATE src/painleve_transformations/painleve_transformations.cpp)
+target_link_libraries(nimblecas_painleve_transformations
+  PUBLIC nimblecas_core nimblecas_painleve std_module PRIVATE nimblecas_widefloat)
+add_executable(painleve_transformations_tests tests/painleve_transformations_tests.cpp)
+target_link_libraries(painleve_transformations_tests PRIVATE nimblecas_painleve_transformations nimblecas_painleve nimblecas_testing std_module)
+add_test(NAME painleve_transformations_tests COMMAND painleve_transformations_tests)
+nimblecas_add_fuzz(painleve_transformations nimblecas_painleve)
+
 # ---- nimblecas.quantum_states : density matrices, channels, entanglement, open systems ----
 add_library(nimblecas_quantum_states ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum_states PUBLIC
