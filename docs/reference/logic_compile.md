@@ -39,7 +39,7 @@ import nimblecas.logic_compile;
 Depends on [`core`](core.md) (`Result`, `MathError`) and [`logic`](logic.md)
 (`Program`, `Clause`, `Term`).
 
-`to_string_view` gives the name of a `Target` or of a `Width` as text, such as `cpp` or `triton`.
+`to_string_view(Target t)` and `to_string_view(Width w)` are `constexpr` and `noexcept`. Each returns the name as a `std::string_view`, such as `cpp` or `triton`, and cannot fail.
 
 ## Compilation targets, widths, and styles
 
@@ -292,6 +292,54 @@ did not test.
 
 ## Worked examples
 
+### Compiling a recursive factorial predicate
+
+```cpp
+import nimblecas.logic_compile;
+import nimblecas.logic_parser;
+import nimblecas.logic;
+import nimblecas.core;
+
+using namespace nimblecas;
+using namespace nimblecas::logic_compile;
+
+// 1. Parse a tail-recursive factorial program
+const std::string pl_source = R"(
+    fact_acc(0, Acc, Acc).
+    fact_acc(N, Acc, Result) :-
+        N > 0,
+        N1 is N - 1,
+        Acc1 is Acc * N,
+        fact_acc(N1, Acc1, Result).
+
+    fact(N, Result) :- fact_acc(N, 1, Result).
+)";
+
+auto program = logic_parser::parse_program(pl_source).value();
+
+// 2. Define predicate signature: fact(+N, -Result)
+PredicateSignature entry{
+    .name = "fact",
+    .modes = {ArgMode::input, ArgMode::output}
+};
+
+// 3. Verify compilability before generating code
+auto check = is_compilable(program, entry, Target::cpp);
+if (check.has_value()) {
+    // 4. Compile to C++23 with tail-call optimisation
+    CompileOptions opts{
+        .target = Target::cpp,
+        .width = Width::bits64,
+        .style = Style::deterministic,
+        .tail_call_optimise = true,
+        .emit_batch = false
+    };
+
+    std::string cpp_source = compile(program, entry, opts).value();
+    // cpp_source contains generated C++ functions with while-loop tail recursion
+}
+```
+
 ### Compiling a tail-recursive predicate
 
 Exact lines from the test `tail_call_optimisation_rewrites_self_tail_recursion_into_a_while_loop` in `tests/logic_compile_tests.cpp`:
@@ -331,6 +379,21 @@ The test passes when the emitted C++ for `fact_acc` wraps its clauses in a `for 
 
 The kernel takes one `nc_span` (`cuda::std::span`) for the success flags and one for each argument.
 
+Usage, compiling the same program for CUDA (`program` and `entry` as above):
+
+```cpp
+// Target CUDA for parallel execution across a batch
+CompileOptions cuda_opts{
+    .target = Target::cuda,
+    .width = Width::bits64,
+    .style = Style::deterministic,
+    .tail_call_optimise = true
+};
+
+std::string cuda_source = compile(program, entry, cuda_opts).value();
+// cuda_source contains a __device__ function and a __global__ batch kernel
+```
+
 Exact lines from the test `cuda_64bit_emission_emits_device_functions_and_global_batch_kernel` in `tests/logic_compile_tests.cpp`:
 
 ```cpp
@@ -367,6 +430,17 @@ Exact lines from the test `cuda_64bit_emission_emits_device_functions_and_global
 The test passes when the emitted CUDA source has `__device__` helpers and predicate, and a `__global__` batch kernel that writes `ok[i]` for each lane.
 
 The emitted file also defines `nc_device_buffer<T>`, which owns device memory and converts to `false` when the allocation fails. Read `ok` only after `nc_kernels_ran()` returns true: when the launch or the kernel failed, `ok` was never written.
+
+Host side, with `fact/2` compiled for CUDA (the kernel is `p_fact_2_batch`):
+
+```cpp
+const nc_device_buffer<nc_int> in(rows);
+const nc_device_buffer<nc_int> out(rows);
+const nc_device_buffer<unsigned char> ok(rows);
+if (in && out && ok && in.upload(host_in)) {
+    p_fact_2_batch<<<blocks, threads>>>(ok.view(), in.view(), out.view());
+}
+```
 
 ## See also
 

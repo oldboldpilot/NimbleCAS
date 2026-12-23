@@ -142,6 +142,32 @@ t.expect(epoch_seconds_from_iso("2024-07-18T20:00:00Z") == 1721332800, "RFC-3339
 
 These lines check that 2024-07-18 is day 19922 and that its midnight UTC epoch is 1721260800.
 
+The block below decodes a Yahoo chart body and shows the normalised quote. Each comment gives the expected value.
+
+```cpp
+import nimblecas.core;
+import nimblecas.marketdata;
+using namespace nimblecas;
+using namespace nimblecas::marketdata;
+
+// A Yahoo chart body (as returned by /v8/finance/chart/AAPL).
+constexpr std::string_view body = R"({"chart":{"result":[{"meta":{
+    "symbol":"AAPL","currency":"USD","regularMarketPrice":227.52,
+    "regularMarketTime":1721260800}}]}})";
+
+// Direct adapter, or the fluent Feed — same result.
+const auto q1 = yahoo::parse_quote(body).value();            // q1.last == 227.52
+const auto feed = Feed::from(DataProvider::yahoo).as_asset_class(AssetClass::equity);
+const auto q2 = feed.quote(body).value();                    // q2.asset_class == equity
+
+// The normalised quote flows straight into pricing as the spot:
+//   auto spec = pricing::OptionSpec{}.with_spot(q2.last).with_strike(230)...
+
+// Honesty: a missing price is an error, not a zero quote.
+yahoo::parse_quote(R"({"chart":{"result":[{"meta":{"symbol":"X"}}]}})")
+    .error();                                                // MathError::domain_error
+```
+
 ## See also
 
 - [`nimblecas.pricing`](pricing.md) — the derivatives-pricing engine that consumes a

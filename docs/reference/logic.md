@@ -55,7 +55,7 @@ and produce new ones; no handle is ever mutated).
 | `TermNode` | `struct TermNode { std::variant<VarNode, AtomNode, IntNode, CompoundNode> value; }` | The tagged node the handle wraps. |
 | `VarNode` | `struct { std::string name; std::uint64_t generation; }` | A logic variable identified by **name plus rename generation** (see below). |
 | `AtomNode` | `struct { std::string name; }` | A symbolic constant, e.g. `tom` or the list terminator `[]`. |
-| `IntNode` | `struct { std::int64_t value; }` | An integer constant (compared, never arithmetic'd). |
+| `IntNode` | `struct { std::int64_t value; }` | An integer constant. `is/2` and the comparisons compute on it with checked operations. |
 | `CompoundNode` | `struct { std::string functor; std::vector<Term> args; }` | A functor over argument terms, e.g. `parent(tom, bob)`. |
 
 A logic variable's identity is its **name plus a rename `generation`**.
@@ -132,34 +132,35 @@ note above). They are **fixed constants**, not per-call parameters.
 
 ### Database, machine, and term helpers
 
-| Name | Meaning |
-| :--- | :--- |
-| `solve_in(db, goals, max_solutions)` | As `solve`, but against a `Database` the caller owns, so updates made by `assert` and `retract` stay in `db`. |
-| `solve_clause_branch(program, goals, clause_index, max_solutions)` | The solutions that begin with one clause of the first goal's predicate, by clause index. Used by the OR-parallel solver. |
-| `Database` | An indexed, mutable clause store. Clauses are bucketed by predicate indicator and, within a predicate, by the principal functor of the first head argument. |
-| `Database::with_clause(c)` | A copy with `c` added last. The receiver is unchanged. |
-| `Database::assertz(c)`, `Database::asserta(c)` | Adds `c` as the last, or the first, clause of its predicate. Domain error when the head of `c` is not a permitted predicate, such as a builtin. |
-| `Database::from(program)` | A database over `program`, keeping program order. |
-| `Database::clauses()`, `Database::size()` | The live clauses in clause order, and how many are live. |
-| `Database::is_defined(indicator)` | Whether any clause is defined for the indicator, such as `parent/2`. Tells an undefined predicate from one with no matching clause. |
-| `Machine` | Owns a `Database`, so that the updates of one query are seen by the next. |
-| `Machine::create()` | An empty machine. |
-| `Machine::from(program)` | A machine whose database holds `program`. |
-| `Machine::solve(goals, max_solutions)`, `Machine::solve_first(goals)` | As `solve` and `solve_first`, against the machine's database; updates persist to the next query. |
-| `Machine::database()` | The machine's database, read-only. |
-| `Machine::with_clause(c)` | A copy with `c` added last. |
-| `Machine::consult(program)` | Adds every clause of `program` in order. Stops at the first clause that is refused. |
-| `is_var`, `is_atom`, `is_int`, `is_compound`, `is_cons`, `is_nil` | Kind tests on a `Term`. A cons cell is a `'.'/2` compound that encodes a list. |
-| `is_callable(t)` | Whether `t` can be a goal or a clause head: an atom or a compound. A variable or integer is not. |
-| `var_of`, `atom_of`, `int_of`, `compound_of` | The node of a term of that kind. Check the kind first. |
-| `key_of(t)` | The identity (`VarKey`) of a variable term. Precondition: `is_var(t)`. |
-| `indicator(name, arity)` | The predicate indicator, `name/arity`. The clause index is keyed by it. |
-| `indicator_of(t)` | The indicator of a callable term; nothing for a term that is not callable. |
-| `naf_functor` | `std::string_view` constant `"\\+"`, the reserved functor of negation. |
-| `is_builtin(name, arity)` | Whether the engine defines this predicate itself. A program may not supply clauses for it. |
-| `builtin_indicators()` | Every builtin indicator, sorted. |
-| `compare_terms(a, b)` | Three-way comparison in standard order: variables before integers, integers before atoms, atoms before compounds. Variables are ordered by generation, then name. Integers are compared by value, atoms by name, compounds by arity, then functor, then arguments from left to right. It has no depth limit: the pairs still to compare are kept in a list rather than on the call stack, so a term of any depth is compared to its leaves. |
+Only the rows whose signature returns a `Result` can fail. The behavior column gives their errors.
 
+| Name | Signature | Behavior |
+| :--- | :--- | :--- |
+| `solve_in` | `auto solve_in(Database& db, const std::vector<Term>& goals, std::uint64_t max_solutions) -> Result<std::vector<Substitution>>` | As `solve`, but against a `Database` the caller owns, so updates made by `assert` and `retract` stay in `db`. A malformed program or query is `domain_error`. |
+| `solve_clause_branch` | `auto solve_clause_branch(const Program& program, const std::vector<Term>& goals, std::size_t clause_index, std::uint64_t max_solutions) -> Result<std::vector<Substitution>>` | The solutions that begin with one clause of the first goal's predicate, by clause index. Used by the OR-parallel solver. A `clause_index` out of range, or for another predicate, gives an empty list. A malformed program, query or empty goal list is `domain_error`. |
+| `Database` | class | An indexed, mutable clause store. Clauses are bucketed by predicate indicator and, within a predicate, by the principal functor of the first head argument. |
+| `Database::from` | `static auto from(Program p) -> Database` | A database over `p`, keeping program order. |
+| `Database::with_clause` | `auto with_clause(Clause c) const -> Database` | A copy with `c` added last. The receiver is unchanged. |
+| `Database::assertz`, `Database::asserta` | `auto assertz(Clause c) -> Result<void>`; `auto asserta(Clause c) -> Result<void>` | Adds `c` as the last, or the first, clause of its predicate. `domain_error` when the head of `c` is not a permitted predicate, such as a builtin. |
+| `Database::clauses` | `auto clauses() const -> Program` | The live clauses, in clause order. |
+| `Database::size` | `auto size() const -> std::size_t` | How many clauses are live. |
+| `Database::is_defined` | `auto is_defined(std::string_view ind) const -> bool` | Whether any clause is defined for the indicator, such as `parent/2`. Tells an undefined predicate from one with no matching clause. |
+| `Machine` | class | Owns a `Database`, so that the updates of one query are seen by the next. |
+| `Machine::create` | `static auto create() -> Machine` | An empty machine. |
+| `Machine::from` | `static auto from(Program p) -> Machine` | A machine whose database holds `p`. |
+| `Machine::solve`, `Machine::solve_first` | `auto solve(const std::vector<Term>& goals, std::uint64_t max_solutions) -> Result<std::vector<Substitution>>`; `auto solve_first(const std::vector<Term>& goals) -> Result<std::optional<Substitution>>` | As `solve` and `solve_first`, against the machine's database. Updates persist to the next query. |
+| `Machine::database` | `auto database() const -> const Database&` | The machine's database, read-only. |
+| `Machine::with_clause` | `auto with_clause(Clause c) const -> Machine` | A copy with `c` added last. |
+| `Machine::consult` | `auto consult(Program p) -> Result<void>` | Adds every clause of `p` in order. Stops at the first clause that is refused, with its `domain_error`. |
+| `is_var`, `is_atom`, `is_int`, `is_compound`, `is_cons`, `is_nil`, `is_callable` | `auto is_var(const Term& t) -> bool` (the same shape for each) | Kind tests on a `Term`. A cons cell is a `'.'/2` compound that encodes a list. `is_callable` is true for an atom or a compound only. |
+| `var_of`, `atom_of`, `int_of`, `compound_of` | `auto var_of(const Term& t) -> const VarNode&` (the same shape for each) | The node of a term of that kind. Check the kind first. |
+| `key_of` | `auto key_of(const Term& t) -> VarKey` | The identity of a variable term. Precondition: `is_var(t)`. |
+| `indicator` | `auto indicator(std::string_view name, std::size_t arity) -> std::string` | The predicate indicator, `name/arity`. The clause index is keyed by it. |
+| `indicator_of` | `auto indicator_of(const Term& t) -> std::optional<std::string>` | The indicator of a callable term. `nullopt` for a term that is not callable. |
+| `naf_functor` | `inline constexpr std::string_view naf_functor = "\\+";` | The reserved functor of negation. |
+| `is_builtin` | `auto is_builtin(std::string_view name, std::size_t arity) -> bool` | Whether the engine defines this predicate itself. A program may not supply clauses for it. |
+| `builtin_indicators` | `auto builtin_indicators() -> std::vector<std::string>` | Every builtin indicator, sorted. |
+| `compare_terms` | `auto compare_terms(const Term& a, const Term& b) -> int` | Three-way comparison in standard order: variables before integers, integers before atoms, atoms before compounds. Variables are ordered by generation, then name. Integers are compared by value, atoms by name, compounds by arity, then functor, then arguments from left to right. It has no depth limit: the pairs still to compare are kept in a list rather than on the call stack, so a term of any depth is compared to its leaves. |
 ### The OR-parallel budget caveat
 
 `solve_or_parallel` gives each branch its **own** step/depth budget rather than a
@@ -316,10 +317,96 @@ disagree on exactly the bounded queries meant to be the easy case.
 | The sub-search for a negated goal is **truncated by a budget** without finding a witness | `MathError::not_converged` — "not finished" is never reported as "not provable" |
 
 Arithmetic (`is/2` and the comparisons) reports `MathError::overflow` for an integer result that does not fit, `MathError::division_by_zero` for a zero divisor, `MathError::inexact` for a non-exact `/`, and `MathError::domain_error` for an unbound or unknown operand. Float functions are `MathError::not_implemented`.
+
 `unify`'s `Result` is presently always the value branch; the wrapper is reserved
 for future genuinely-fallible variants.
 
 ## Worked examples
+
+Usage, a family database and a list program:
+
+```cpp
+import nimblecas.logic;
+using namespace nimblecas;
+
+// --- A family database: parent/2 facts, grandparent/2 and recursive ancestor/2 rules. ---
+Program p;
+p.push_back(Clause{make_compound("parent", {make_atom("tom"), make_atom("bob")}), {}});
+p.push_back(Clause{make_compound("parent", {make_atom("bob"), make_atom("ann")}), {}});
+p.push_back(Clause{make_compound("parent", {make_atom("bob"), make_atom("pat")}), {}});
+
+const Term x = make_var("X"), y = make_var("Y"), z = make_var("Z");
+// grandparent(X, Z) :- parent(X, Y), parent(Y, Z).
+p.push_back(Clause{make_compound("grandparent", {x, z}),
+                   {make_compound("parent", {x, y}), make_compound("parent", {y, z})}});
+// ancestor(X, Y) :- parent(X, Y).
+p.push_back(Clause{make_compound("ancestor", {x, y}), {make_compound("parent", {x, y})}});
+// ancestor(X, Y) :- parent(X, Z), ancestor(Z, Y).
+p.push_back(Clause{make_compound("ancestor", {x, y}),
+                   {make_compound("parent", {x, z}), make_compound("ancestor", {z, y})}});
+
+const Term w = make_var("W");
+
+// grandparent(tom, W): two solutions, enumerated in program order — ann then pat.
+auto gp = solve(p, {make_compound("grandparent", {make_atom("tom"), w})}, 0).value();
+apply_substitution(gp[0], w) == make_atom("ann");   // first  W = ann
+apply_substitution(gp[1], w) == make_atom("pat");   // second W = pat
+
+// ancestor(tom, W): three solutions within budget — bob, ann, pat.
+auto anc = solve(p, {make_compound("ancestor", {make_atom("tom"), w})}, 0).value();
+anc.size() == 3;
+
+// max_solutions caps enumeration; the single answer is the first found (bob).
+auto one = solve(p, {make_compound("ancestor", {make_atom("tom"), w})}, 1).value();
+apply_substitution(one[0], w) == make_atom("bob");
+
+// A query with no solutions is an EMPTY vector, never an error (bob has no grandchildren).
+auto none = solve(p, {make_compound("grandparent", {make_atom("bob"), w})}, 0).value();
+none.empty();
+
+// solve_first: the first answer, or nullopt when there is none.
+solve_first(p, {make_compound("grandparent", {make_atom("tom"), w})}).value().has_value();  // ann
+solve_first(p, {make_compound("grandparent", {make_atom("bob"), w})}).value().has_value() == false;
+
+// OR-parallel is byte-for-byte identical to serial within budget.
+auto serial   = solve(p, {make_compound("ancestor", {make_atom("tom"), w})}, 0).value();
+auto parallel = solve_or_parallel(p, {make_compound("ancestor", {make_atom("tom"), w})}, 0).value();
+serial == parallel;
+
+// --- Unification with occurs-check. ---
+// X = f(X) is rejected: a VALUE branch whose optional is empty — NOT a MathError.
+auto occ = unify(x, make_compound("f", {x}), {});
+occ.has_value() && !occ->has_value();                     // value branch, nullopt inside
+
+// f(X, b) unifies with f(a, Y) => X = a, Y = b.
+auto u = unify(make_compound("f", {x, make_atom("b")}),
+               make_compound("f", {make_atom("a"), y}), {}).value().value();
+apply_substitution(u, x) == make_atom("a");
+apply_substitution(u, y) == make_atom("b");
+
+// An atom and an integer never unify (distinct constant kinds): value branch, nullopt.
+unify(make_atom("1"), make_int(1), {}).value().has_value() == false;
+
+// --- Lists: append([], L, L). append([H|T], L, [H|R]) :- append(T, L, R). ---
+Program ap;
+const Term h = make_var("H"), t = make_var("T"), l = make_var("L"), r = make_var("R");
+ap.push_back(Clause{make_compound("append", {make_nil(), l, l}), {}});
+ap.push_back(Clause{make_compound("append", {make_compound(".", {h, t}), l,
+                                             make_compound(".", {h, r})}),
+                    {make_compound("append", {t, l, r})}});
+// append([1], [2], R) => R = [1, 2].
+auto sols = solve(ap, {make_compound("append",
+                       {make_list({make_int(1)}), make_list({make_int(2)}), r})}, 0).value();
+apply_substitution(sols[0], r) == make_list({make_int(1), make_int(2)});
+to_string(make_list({make_int(1), make_int(2)})) == "[1, 2]";   // list pretty-printing
+
+// --- Malformed inputs are domain_errors. ---
+solve(p, {make_int(5)}, 0).error()   == MathError::domain_error;  // integer goal
+solve(p, {make_var("G")}, 0).error() == MathError::domain_error;  // variable goal
+Program bad;
+bad.push_back(Clause{make_var("X"), {}});                          // variable clause head
+solve(bad, {make_atom("q")}, 0).error() == MathError::domain_error;
+```
 
 Exact lines from the test `grandparent_enumerates_ann_then_pat` in `tests/logic_tests.cpp`:
 
