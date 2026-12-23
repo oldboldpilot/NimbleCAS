@@ -16,15 +16,15 @@ auto characteristic_polynomial(std::span<const Rational> coeffs) -> Result<Ratio
     const std::size_t k = coeffs.size();
     // Build x^k - c_0 x^{k-1} - ... - c_{k-1} low-order first: the x^k term is monic (1),
     // and the coefficient of x^(k-1-i) is -c_i, i.e. coeff[k-1-i] = -coeffs[i].
-    std::vector<Rational> out(k + 1);
-    out[k] = Rational::from_int(1);
-    for (std::size_t i = 0; i < k; ++i) {
-        auto neg = coeffs[i].negate();
+    std::vector<Rational> out;
+    for (const Rational& c : coeffs | std::views::reverse) {
+        auto neg = c.negate();
         if (!neg) {
             return make_error<RationalPoly>(neg.error());
         }
-        out[k - 1 - i] = *neg;
+        out.push_back(*neg);
     }
+    out.push_back(Rational::from_int(1));
     return RationalPoly::from_coeffs(std::move(out));
 }
 
@@ -208,14 +208,13 @@ auto generating_function(std::span<const Rational> coeffs, std::span<const Ratio
 
     // Denominator Q(x) = 1 - c_0 x - c_1 x^2 - ... - c_{k-1} x^k (low-order first):
     // q[0] = 1 and q[j] = -c_{j-1} for j = 1..k.
-    std::vector<Rational> q(k + 1);
-    q[0] = Rational::from_int(1);
-    for (std::size_t j = 1; j <= k; ++j) {
-        auto neg = coeffs[j - 1].negate();
+    std::vector<Rational> q{Rational::from_int(1)};
+    for (const Rational& c : coeffs) {
+        auto neg = c.negate();
         if (!neg) {
             return make_error<GeneratingFunction>(neg.error());
         }
-        q[j] = *neg;
+        q.push_back(*neg);
     }
 
     // Numerator P(x) = sum_{m=0}^{k-1} p_m x^m with p_m = a_m - sum_{j=1}^{m} c_{j-1} a_{m-j}
