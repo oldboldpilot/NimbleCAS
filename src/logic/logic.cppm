@@ -538,33 +538,8 @@ auto is_ground(const Term& t) -> bool {
     return true;  // atoms and integers
 }
 
-auto operator==(const Term& a, const Term& b) -> bool {
-    if (a.node().value.index() != b.node().value.index()) {
-        return false;
-    }
-    if (is_var(a)) {
-        const VarNode& x = var_of(a);
-        const VarNode& y = var_of(b);
-        return x.name == y.name && x.generation == y.generation;
-    }
-    if (is_atom(a)) {
-        return atom_of(a).name == atom_of(b).name;
-    }
-    if (is_int(a)) {
-        return int_of(a).value == int_of(b).value;
-    }
-    const CompoundNode& x = compound_of(a);
-    const CompoundNode& y = compound_of(b);
-    if (x.functor != y.functor || x.args.size() != y.args.size()) {
-        return false;
-    }
-    for (std::size_t i = 0; i < x.args.size(); ++i) {
-        if (!(x.args[i] == y.args[i])) {
-            return false;
-        }
-    }
-    return true;
-}
+// Equality is "neither comes first" in the standard order, so the two cannot disagree.
+auto operator==(const Term& a, const Term& b) -> bool { return compare_terms(a, b) == 0; }
 
 auto operator!=(const Term& a, const Term& b) -> bool { return !(a == b); }
 
@@ -1006,75 +981,73 @@ struct Canonicaliser {
     return 0;
 }
 
-[[nodiscard]] auto ord_compare_terms_impl(Term a, Term b, std::size_t depth) -> int {
-    while (true) {
-        // The depth cap serves purely as a defensive backstop for deeply nested non-tail structures,
-        // biasing toward 0 at the bottom to guarantee termination without stack overflow.
-        if (depth >= 10000) {
+// The order of two terms as far as their roots decide it; compounds with the same arity and
+// functor give 0 here and are told apart by their arguments.
+[[nodiscard]] auto ord_compare_roots(const Term& a, const Term& b) -> int {
+    const int rank_a = ord_kind_rank(a);
+    const int rank_b = ord_kind_rank(b);
+    if (rank_a != rank_b) {
+        return rank_a < rank_b ? -1 : 1;
+    }
+    switch (rank_a) {
+        case 0: {
+            const auto& va = var_of(a);
+            const auto& vb = var_of(b);
+            if (va.generation != vb.generation) {
+                return va.generation < vb.generation ? -1 : 1;
+            }
+            return ord_compare_strings(va.name, vb.name);
+        }
+        case 1: {
+            const auto val_a = int_of(a).value;
+            const auto val_b = int_of(b).value;
+            if (val_a != val_b) {
+                return val_a < val_b ? -1 : 1;
+            }
             return 0;
         }
-
-        const int rank_a = ord_kind_rank(a);
-        const int rank_b = ord_kind_rank(b);
-        if (rank_a != rank_b) {
-            return rank_a < rank_b ? -1 : 1;
+        case 2:
+            return ord_compare_strings(atom_of(a).name, atom_of(b).name);
+        case 3: {
+            const auto& ca = compound_of(a);
+            const auto& cb = compound_of(b);
+            if (ca.args.size() != cb.args.size()) {
+                return ca.args.size() < cb.args.size() ? -1 : 1;
+            }
+            return ord_compare_strings(ca.functor, cb.functor);
         }
-
-        switch (rank_a) {
-            case 0: {
-                const auto& va = var_of(a);
-                const auto& vb = var_of(b);
-                if (va.generation != vb.generation) {
-                    return va.generation < vb.generation ? -1 : 1;
-                }
-                return ord_compare_strings(va.name, vb.name);
-            }
-            case 1: {
-                const auto val_a = int_of(a).value;
-                const auto val_b = int_of(b).value;
-                if (val_a != val_b) {
-                    return val_a < val_b ? -1 : 1;
-                }
-                return 0;
-            }
-            case 2: {
-                return ord_compare_strings(atom_of(a).name, atom_of(b).name);
-            }
-            case 3: {
-                const auto& ca = compound_of(a);
-                const auto& cb = compound_of(b);
-                const auto arity_a = ca.args.size();
-                const auto arity_b = cb.args.size();
-                if (arity_a != arity_b) {
-                    return arity_a < arity_b ? -1 : 1;
-                }
-                const int name_cmp = ord_compare_strings(ca.functor, cb.functor);
-                if (name_cmp != 0) {
-                    return name_cmp;
-                }
-                for (std::size_t i = 0; i + 1 < arity_a; ++i) {
-                    const int c = ord_compare_terms_impl(ca.args[i], cb.args[i], depth + 1);
-                    if (c != 0) {
-                        return c;
-                    }
-                }
-                // Prolog list spines and right-branching trees can grow to millions of cells.
-                // Re-binding to the final argument and continuing the loop provides tail-call
-                // elimination, guaranteeing O(1) recursion depth along spines without hitting the depth cap.
-                Term next_a = ca.args.back();
-                Term next_b = cb.args.back();
-                a = std::move(next_a);
-                b = std::move(next_b);
-                break;
-            }
-            default:
-                return 0;
-        }
+        default:
+            return 0;
     }
 }
 
+// The pairs still to compare are kept in a list, not on the call stack, so a term of any depth
+// is compared to its leaves.
 [[nodiscard]] auto compare_terms(const Term& a, const Term& b) -> int {
-    return ord_compare_terms_impl(a, b, 0);
+    using Pair = std::pair<std::reference_wrapper<const Term>, std::reference_wrapper<const Term>>;
+    std::vector<Pair> todo;
+    Pair next{a, b};
+    while (true) {
+        const Term& x = next.first;
+        const Term& y = next.second;
+        if (const int c = ord_compare_roots(x, y); c != 0) {
+            return c;
+        }
+        if (is_compound(x)) {
+            // Pushed last first, so that the first argument is compared first.
+            const auto& xs = compound_of(x).args;
+            const auto& ys = compound_of(y).args;
+            // Not views::zip: it crashes clang 23 in the modules that import this one.
+            for (std::size_t i = xs.size(); i > 0; --i) {
+                todo.emplace_back(xs.at(i - 1), ys.at(i - 1));
+            }
+        }
+        if (todo.empty()) {
+            return 0;
+        }
+        next = todo.back();
+        todo.pop_back();
+    }
 }
 
 [[nodiscard]] auto list_to_vector(const Term& t) -> std::optional<std::vector<Term>> {
