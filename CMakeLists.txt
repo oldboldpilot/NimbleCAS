@@ -1843,12 +1843,28 @@ add_library(nimblecas_plot ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_plot PUBLIC
   FILE_SET CXX_MODULES FILES src/plot/plot.cppm)
 target_sources(nimblecas_plot PRIVATE
-  src/plot/scale.cpp src/plot/sample.cpp src/plot/render.cpp src/plot/surface.cpp)
+  src/plot/scale.cpp src/plot/sample.cpp src/plot/render.cpp)
 target_link_libraries(nimblecas_plot PUBLIC nimblecas_graphics nimblecas_core std_module)
 add_executable(plot_tests tests/plot_tests.cpp)
 target_link_libraries(plot_tests
   PRIVATE nimblecas_plot nimblecas_render_checks nimblecas_core nimblecas_testing std_module)
 add_test(NAME plot_tests COMMAND plot_tests)
+
+# ---- nimblecas.space_plot : plots and charts in space, with hidden surfaces ----
+add_library(nimblecas_space_plot ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_space_plot PUBLIC
+  FILE_SET CXX_MODULES FILES src/space_plot/space_plot.cppm)
+target_sources(nimblecas_space_plot PRIVATE
+  src/space_plot/mesh.cpp src/space_plot/layers.cpp src/space_plot/charts.cpp src/space_plot/picture.cpp
+  src/space_plot/visibility.cpp src/space_plot/paint.cpp)
+target_link_libraries(nimblecas_space_plot
+  PUBLIC nimblecas_plot nimblecas_graphics nimblecas_polyhedra nimblecas_core std_module
+  PRIVATE nimblecas_computational_geometry nimblecas_root_sums nimblecas_dense_solvers nimblecas_statbase)
+add_executable(space_plot_tests tests/space_plot_tests.cpp)
+target_link_libraries(space_plot_tests
+  PRIVATE nimblecas_space_plot nimblecas_plot nimblecas_graphics nimblecas_polyhedra nimblecas_render_checks nimblecas_core
+          nimblecas_testing std_module)
+add_test(NAME space_plot_tests COMMAND space_plot_tests)
 
 # ---- nimblecas.diagram : graphs, figures and charts of relations as graphics scenes ----
 add_library(nimblecas_diagram ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -1870,7 +1886,7 @@ target_sources(nimblecas_draw PUBLIC
 target_sources(nimblecas_draw PRIVATE src/draw/draw.cpp)
 target_link_libraries(nimblecas_draw
   PUBLIC nimblecas_graphics nimblecas_matrix nimblecas_symbolic nimblecas_core std_module
-  PRIVATE nimblecas_plot nimblecas_diagram nimblecas_evalnum nimblecas_ratpoly)
+  PRIVATE nimblecas_plot nimblecas_space_plot nimblecas_diagram nimblecas_evalnum nimblecas_ratpoly)
 add_executable(draw_tests tests/draw_tests.cpp)
 target_link_libraries(draw_tests
   PRIVATE nimblecas_draw nimblecas_render_checks nimblecas_reader nimblecas_matrix nimblecas_core nimblecas_testing std_module)
@@ -4556,6 +4572,7 @@ nimblecas_add_fuzz(normal_forms nimblecas_fuzz_exact nimblecas_matrix nimblecas_
                    nimblecas_bigrational nimblecas_bigratpoly nimblecas_ratpoly nimblecas_bigint)
 nimblecas_add_fuzz(graphics nimblecas_render_checks)
 nimblecas_add_fuzz(plot nimblecas_graphics nimblecas_render_checks)
+nimblecas_add_fuzz(space_plot nimblecas_plot nimblecas_graphics nimblecas_polyhedra nimblecas_render_checks)
 nimblecas_add_fuzz(draw nimblecas_graphics nimblecas_matrix nimblecas_symbolic nimblecas_render_checks)
 nimblecas_add_fuzz(diagram nimblecas_graphics nimblecas_graph nimblecas_symbolic nimblecas_render_checks)
 

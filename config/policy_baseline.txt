@@ -318,7 +318,6 @@ error-by-hand 4 src/plane_regions/plane_regions.cpp
 error-by-hand 6 src/planning/planning.cppm
 error-by-hand 22 src/planning_dist/planning_dist.cppm
 error-by-hand 6 src/plate_fields/plate_fields.cpp
-error-by-hand 2 src/plot/surface.cpp
 error-by-hand 2 src/plugin/plugin.cppm
 error-by-hand 2 src/plugins/dsp_plugin.cpp
 error-by-hand 2 src/plugins/kalman_plugin.cpp
