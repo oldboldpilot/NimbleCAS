@@ -1499,6 +1499,10 @@ auto replanned(const Graph& g, bool grid, std::int64_t seed) -> fuzz::Verdict {
         }
         const auto fresh = shortest_route(Graph::make(n, open, direction(g)).value(), from, to).value();
         const auto kept = planner->route();
+        const std::uint64_t work = planner->expansions();
+        if (planner->route() != kept || planner->expansions() != work) {
+            return "asking again without a change was work";
+        }
         if (kept.has_value() != fresh.has_value()) {
             return "found where there is none, or missed";
         }
