@@ -485,6 +485,15 @@ auto main() -> int {
                   // hybrid.heavy starts at max(100, 40)=100; remote finishes at 100+50+100=250 < 2100
                   t.expect(plan->entries[2].device == HeteroDevice::remote, "hybrid chooses fastest remote");
                   t.expect(plan->makespan_us == 250, "makespan == 250 us");
+
+                  constexpr std::int64_t longest = std::numeric_limits<std::int64_t>::max();
+                  t.expect_that(schedule_heterogeneous(g, aff, costs, longest),
+                                [](const auto& far) {
+                                    return far.makespan_us == 2100 && far.entries.back().device == HeteroDevice::cpu;
+                                },
+                                "nothing goes to a worker that is out of reach");
+                  costs["cpu.prep/v1"].cpu_us = longest;
+                  t.expect_error(schedule_heterogeneous(g, aff, costs), MathError::overflow, "a time that does not fit");
               })
         .run();
 }

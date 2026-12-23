@@ -140,6 +140,7 @@ struct HeteroSchedulePlan {
                                         std::int64_t gpu_finish,
                                         std::int64_t remote_finish) noexcept -> HeteroDevice;
 
+// domain_error for a negative round trip; overflow when a time of the plan has more than 64 bits.
 [[nodiscard]] auto schedule_heterogeneous(
     const TaskGraph& g,
     std::optional<std::reference_wrapper<const AffinityTable>> affinity_table = std::nullopt,
