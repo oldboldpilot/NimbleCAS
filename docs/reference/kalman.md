@@ -18,7 +18,9 @@ Depends on [`core`](core.md).
 
 All routines are **numerical (`double`)**. Dimension mismatches, non-finite inputs, or
 singular / non-positive-definite covariances return `MathError::domain_error` cleanly on
-`Result<T>`.
+`Result<T>`. A step whose result state, covariance, innovation or log likelihood does not fit in a double
+returns `MathError::overflow`. Every result is checked on the way out, so finite inputs can still
+overflow in a product.
 
 ## API
 

@@ -1400,6 +1400,32 @@ target_link_libraries(regularisation_tests
   PRIVATE nimblecas_regularisation nimblecas_testing std_module)
 add_test(NAME regularisation_tests COMMAND regularisation_tests)
 
+# ---- nimblecas.orbit_families : multiple shooting, family continuation, invariant tori, manifold connections ----
+add_library(nimblecas_orbit_families ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_orbit_families PUBLIC
+  FILE_SET CXX_MODULES FILES src/orbit_families/orbit_families.cppm)
+target_sources(nimblecas_orbit_families PRIVATE src/orbit_families/orbit_families.cpp)
+target_link_libraries(nimblecas_orbit_families
+  PUBLIC nimblecas_three_body nimblecas_bifurcation nimblecas_nlsolve nimblecas_floquet nimblecas_eigensolve nimblecas_symbolic nimblecas_odesolve nimblecas_core std_module)
+
+add_executable(orbit_families_tests tests/orbit_families_tests.cpp)
+target_link_libraries(orbit_families_tests
+  PRIVATE nimblecas_orbit_families nimblecas_testing std_module)
+add_test(NAME orbit_families_tests COMMAND orbit_families_tests)
+
+# ---- nimblecas.low_thrust : Q-law and minimum-energy collocation ----
+add_library(nimblecas_low_thrust ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_low_thrust PUBLIC
+  FILE_SET CXX_MODULES FILES src/low_thrust/low_thrust.cppm)
+target_sources(nimblecas_low_thrust PRIVATE src/low_thrust/low_thrust.cpp)
+target_link_libraries(nimblecas_low_thrust
+  PUBLIC nimblecas_astrodynamics nimblecas_odesolve nimblecas_collocation nimblecas_quadrature nimblecas_eigensolve nimblecas_core std_module)
+
+add_executable(low_thrust_tests tests/low_thrust_tests.cpp)
+target_link_libraries(low_thrust_tests
+  PRIVATE nimblecas_low_thrust nimblecas_testing std_module)
+add_test(NAME low_thrust_tests COMMAND low_thrust_tests)
+
 # ---- nimblecas.celestial : symbolic celestial mechanics / astrodynamics (composes the engine) ----
 add_library(nimblecas_celestial ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_celestial PUBLIC
@@ -3307,6 +3333,8 @@ nimblecas_add_fuzz(astro_time)
 nimblecas_add_fuzz(orbit_perturbations)
 nimblecas_add_fuzz(orbit_determination)
 nimblecas_add_fuzz(three_body)
+nimblecas_add_fuzz(low_thrust)
+nimblecas_add_fuzz(orbit_families)
 nimblecas_add_fuzz(regularisation)
 nimblecas_add_fuzz(stationary)
 nimblecas_add_fuzz(library nimblecas_fuzz_exact)

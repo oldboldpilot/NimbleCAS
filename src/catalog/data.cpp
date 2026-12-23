@@ -341,6 +341,11 @@ synodic_period	auto synodic_period(double r1, double r2, double mu) -> Result<do
 hohmann_phase_angle	auto hohmann_phase_angle(double r1, double r2) -> Result<double>	The angle by which the target on radius r2 must lead at departure from r1 for a Hohmann transfer.
 PorkchopPoint	struct PorkchopPoint	
 porkchop	auto porkchop(const Ephemeris& from, const Ephemeris& to, std::span<const double> departures, std::span<const double> arrivals, double mu) -> Result<std::vector<PorkchopPoint>>	Single-revolution prograde Lambert transfers over every pair of the two lists, departures in the outer loop. At most 250000 pairs.
+PoweredFlyby	struct PoweredFlyby	A flyby with one tangential impulse at periapsis, between the excess velocities `v_in` and `v_out` relative to the body: the periapsis radius at which the two hyperbolas turn the one into the other, and the impulse there (zero for equal speeds). domain_error for a zero velocity and for parallel ones, where no finite radius gives no turn.
+powered_flyby	auto powered_flyby(const Vec3& v_in, const Vec3& v_out, double mu) -> Result<PoweredFlyby>	
+Encounter	struct Encounter	A tour by patched conics: single-revolution prograde Lambert legs between the bodies met at the given times (2 to 100, increasing), a powered flyby at each body between the first and the last. The periapsis radii are not checked against the bodies' sizes; compare them yourself.
+Tour	struct Tour	
+gravity_assist_tour	auto gravity_assist_tour(std::span<const Encounter> encounters, double central_mu) -> Result<Tour>	
 clohessy_wiltshire	auto clohessy_wiltshire(double n, double t) -> Result<Matrix6>	The Clohessy-Wiltshire solution about a circular orbit of mean motion n.
 relative_transition	auto relative_transition(const State& chief, double t, double mu) -> Result<Matrix6>	The linear relative motion about a Keplerian chief of any eccentricity (the solution of the Tschauner-Hempel equations), formed from the two-body transition matrix.
 SubPoint	struct SubPoint	
@@ -3457,6 +3462,15 @@ to_source	auto to_source(const Clause& c, const OperatorTable& ops) -> std::stri
 to_source	auto to_source(const Clause& c) -> std::string	
 atom_needs_quotes	auto atom_needs_quotes(std::string_view name) -> bool	Whether `name` can be written without quotes and read back as the same atom.
 quote_atom	auto quote_atom(std::string_view name) -> std::string	`name` as an atom literal: bare when it can be, single-quoted and escaped otherwise.)text",
+R"text(low_thrust	docs/reference/low_thrust.md	Low-thrust transfers: Q-law feedback and minimum-energy control by collocation
+ElementTargets	struct ElementTargets	The elements to reach; those left empty are free. a > 0, 0 <= e < 1, angles in radians. A target raan or argp needs an orbit inclined, and a target argp one eccentric, all the way.
+QLawOptions	struct QLawOptions	
+q_law_direction	auto q_law_direction(const State& state, const ElementTargets& targets, double mu, const std::array<double, 5>& weights =	The unit thrust of the law in radial, transverse and normal components. Each element's largest rate over the orbit is taken from 360 true anomalies. domain_error at the target itself.
+LowThrustArrival	struct LowThrustArrival	
+q_law_transfer	auto q_law_transfer(const State& start, const ElementTargets& targets, double acceleration, double mu, const QLawOptions& options) -> Result<LowThrustArrival>	Constant thrust acceleration steered by the law until every targeted element is within tolerance.
+TranscriptionOptions	struct TranscriptionOptions	
+ControlSolution	struct ControlSolution	
+minimum_energy_control	auto minimum_energy_control(const ControlDynamics& f, std::span<const double> x0, std::span<const double> x1, double duration, std::size_t controls, const TranscriptionOptions& options =	The control of least (1/2) integral |u|^2 dt that takes x0 to x1 in the time `duration`, with no bounds on u or x. `guess` gives the states at a time in [0, duration]; empty for a straight line. Sequential quadratic steps with the constraint curvature left out. At most 2000 unknowns.)text",
 R"text(lp	docs/reference/lp.md	Exact-rational linear programming via single-phase Simplex: `maximize(A, b, c)` for `max c·x s.t. A x <= b, x >= 0` (`b >= 0`), Bland's rule anti-cycling, exact optimum / unbounded detection.
 LpSolution	struct LpSolution	The result of a solved LP. `solution` carries one value per *original* variable (slacks are internal and dropped) and is empty when the problem is unbounded, in which case `value` is left at its default 0/1 and is not meaningful.
 maximize	auto maximize(const std::vector<std::vector<Rational>>& A, const std::vector<Rational>& b, const std::vector<Rational>& c) -> Result<LpSolution>	Maximise c . x over { x : A x <= b, x >= 0 } with A an m x n matrix (m constraints, n variables), b of length m with every b_i >= 0, and c of length n. Domain errors (MathError::domain_error): a ragged A (some row's width != n), a b or c whose length disagrees with the derived dimensions, or any b_i < 0. Overflow in the exact rational tableau propagates as MathError::overflow.)text",
@@ -4172,6 +4186,19 @@ batch_least_squares	auto batch_least_squares(std::span<const Observation> observ
 orbit_estimate	auto orbit_estimate(const State& state, const Matrix6& covariance) -> Result<kalman::KalmanState>	
 orbit_predict	auto orbit_predict(const kalman::KalmanState& estimate, double dt, double mu, const Matrix6& q, Filter filter) -> Result<kalman::KalmanState>	
 orbit_update	auto orbit_update(const kalman::KalmanState& estimate, const Observation& observation, Filter filter) -> Result<kalman::KalmanUpdateResult>	)text",
+R"text(orbit_families	docs/reference/orbit_families.md	Multiple shooting, continuation of periodic families with bifurcations, invariant tori and manifold connections in the restricted three-body problem
+correct_orbit	auto correct_orbit(const State& guess, double period, double mu, std::size_t arcs = 4, std::optional<double> jacobi = std::nullopt) -> Result<PeriodicOrbit>	Multiple shooting from a guess of a state and a period (at most 20), in `arcs` equal times (1 to 20). The orbit found is the one near the guess; with `jacobi` set, the one of that Jacobi constant, else one of the family through the guess. No symmetry is assumed.
+FamilyEvent	struct FamilyEvent	
+OrbitFamily	struct OrbitFamily	
+FamilyOptions	struct FamilyOptions	
+continue_orbit_family	auto continue_orbit_family(const PeriodicOrbit& orbit, double mu, const FamilyOptions& options =	Pseudo-arclength continuation (nimblecas.bifurcation) of the family through `orbit`. Events are seen from the sign of a test function at consecutive members, so two of one kind within a step are missed. Stops early, with the members reached, where the continuation cannot go on. domain_error unless `orbit` closes (periodic_orbit). Single shooting on a symbolic form of the equations: seconds for each member, and many for a very unstable orbit.
+InvariantTorus	struct InvariantTorus	An invariant circle of the time-`period` map: the trace of a torus. Lissajous orbits are the tori about planar or vertical orbits, quasi-halo orbits those about halo orbits.
+quasi_periodic_orbit	auto quasi_periodic_orbit(const PeriodicOrbit& orbit, double mu, double amplitude, std::size_t nodes = 15) -> Result<InvariantTorus>	The torus of size `amplitude` (the root mean square departure from the orbit's start along the centre eigenvector, above 0 and at most 0.2) about an orbit with a pair of multipliers on the unit circle, at the orbit's Jacobi constant, from `nodes` points (odd, 5 to 41). domain_error when the orbit does not close or has no such pair; not_converged when the nodes do not resolve it.
+torus_state	auto torus_state(const InvariantTorus& torus, double angle) -> Result<State>	The point of the circle at any angle, by trigonometric interpolation.
+SectionPoint	struct SectionPoint	
+manifold_section	auto manifold_section(const PeriodicOrbit& orbit, double mu, Manifold which, double offset, std::size_t count, SectionAxis axis, double value) -> Result<std::vector<SectionPoint>>	The manifold of an unstable orbit where it first meets x = value or y = value, from `count` phases; departures that do not arrive within 20 time units are left out.
+ManifoldConnection	struct ManifoldConnection	
+manifold_connection	auto manifold_connection(const PeriodicOrbit& from, const PeriodicOrbit& to, double mu, double offset, SectionAxis axis, double value, std::size_t count = 40) -> Result<ManifoldConnection>	The cheapest of the joins found on the section: the closest pairs of the two sets of `count` phases, with both phases then adjusted until the positions meet. not_converged when no pair can be made to meet.)text",
 R"text(orbit_perturbations	docs/reference/orbit_perturbations.md	Spherical-harmonic gravity, third bodies, drag, radiation pressure and relativity; Cowell, Encke and Gauss propagation, Lagrange's equations, mean elements, orbital lifetime and SGP4 checked against its published verification set.
 GravityField	struct GravityField	Fully normalized coefficients, c[n][m] and s[n][m] for 0 <= m <= n, as geodetic models publish them. Terms of degree 0 are ignored: mu is the central term. Degree at most 360.
 zonal_field	auto zonal_field(double mu, double radius, std::span<const double> j) -> Result<GravityField>	The field of the unnormalized zonal coefficients J2, J3, ... in that order.
@@ -6644,6 +6671,8 @@ cr3bp_transition	auto cr3bp_transition(const State& state, double t, double mu) 
 Segment	struct Segment	
 zero_velocity_curve	auto zero_velocity_curve(double mu, double jacobi, double extent, int cells) -> Result<std::vector<Segment>>	The curve 2 Omega = jacobi in the plane z = 0 over [-extent, extent]^2, by marching squares on a grid of `cells` (2..2000) squares a side. Features smaller than a cell can be missed.
 PeriodicOrbit	struct PeriodicOrbit	
+cr3bp_rate	auto cr3bp_rate(const State& state, double mu) -> Result<std::array<double, 6>>	d/dt of position and velocity in the restricted problem. domain_error on a primary.
+periodic_orbit	auto periodic_orbit(const State& state, double period, double mu) -> Result<PeriodicOrbit>	The orbit through `state` with the given period: Jacobi constant, monodromy matrix and stability indices. domain_error unless the state returns to itself within 1e-7 times the largest of 1 and the stability indices.
 correct_periodic_orbit	auto correct_periodic_orbit(const State& guess, double mu, Held held) -> Result<PeriodicOrbit>	Differential correction of (x0, 0, z0, 0, vy0, 0) to an orbit symmetric about the x-z plane, closing at its first return to the plane. A planar guess (z = 0) stays planar (Held::x only).
 lyapunov_orbit	auto lyapunov_orbit(double mu, int point, double amplitude) -> Result<PeriodicOrbit>	The planar Lyapunov orbit about L1, L2 or L3 (point 1, 2, 3) that starts `amplitude` towards negative x from the point, by continuation from the linear motion. not_implemented beyond half the distance from the point to the nearer primary.
 halo_orbit	auto halo_orbit(double mu, int point, double height) -> Result<PeriodicOrbit>	The halo orbit about L1 or L2 with z0 = `height` (negative: southern), continued from where the family branches off the Lyapunov orbits. Refused when the family turns before reaching it.
