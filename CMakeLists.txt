@@ -3308,6 +3308,20 @@ target_link_libraries(bifurcation_tests
 add_test(NAME bifurcation_tests COMMAND bifurcation_tests)
 nimblecas_add_fuzz(bifurcation nimblecas_floquet nimblecas_symbolic)
 
+# ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
+add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_connecting_orbits PUBLIC
+  FILE_SET CXX_MODULES FILES src/connecting_orbits/connecting_orbits.cppm)
+target_sources(nimblecas_connecting_orbits PRIVATE src/connecting_orbits/connecting_orbits.cpp)
+target_link_libraries(nimblecas_connecting_orbits
+  PUBLIC nimblecas_core nimblecas_bifurcation std_module
+  PRIVATE nimblecas_symbolic nimblecas_diff nimblecas_evalnum nimblecas_odesolve)
+add_executable(connecting_orbits_tests tests/connecting_orbits_tests.cpp)
+target_link_libraries(connecting_orbits_tests
+  PRIVATE nimblecas_connecting_orbits nimblecas_bifurcation nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+add_test(NAME connecting_orbits_tests COMMAND connecting_orbits_tests)
+nimblecas_add_fuzz(connecting_orbits nimblecas_bifurcation nimblecas_symbolic)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
