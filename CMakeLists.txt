@@ -918,6 +918,22 @@ target_link_libraries(nimblecas_numerical_limits
   PUBLIC nimblecas_core std_module
   PRIVATE nimblecas_extrapolation)
 
+# ---- nimblecas.oscillatory : adaptive Levin collocation, Fourier and Hankel integrals ----
+add_library(nimblecas_oscillatory ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_oscillatory PUBLIC
+  FILE_SET CXX_MODULES FILES src/oscillatory/oscillatory.cppm)
+target_sources(nimblecas_oscillatory PRIVATE src/oscillatory/oscillatory.cpp)
+target_link_libraries(nimblecas_oscillatory
+  PUBLIC nimblecas_quadrature nimblecas_core std_module
+  PRIVATE nimblecas_matrix_functions nimblecas_numerical_limits nimblecas_special)
+
+# ---- nimblecas.interval_arithmetic : intervals with outward rounding, and derivatives over them ----
+add_library(nimblecas_interval_arithmetic ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_interval_arithmetic PUBLIC
+  FILE_SET CXX_MODULES FILES src/interval_arithmetic/interval_arithmetic.cppm)
+target_sources(nimblecas_interval_arithmetic PRIVATE src/interval_arithmetic/interval_arithmetic.cpp)
+target_link_libraries(nimblecas_interval_arithmetic PUBLIC nimblecas_core std_module)
+
 # ---- nimblecas.odesolve : numerical initial and boundary value problems ----
 add_library(nimblecas_odesolve ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_odesolve PUBLIC
@@ -3086,6 +3102,16 @@ target_link_libraries(numerical_limits_tests
   PRIVATE nimblecas_numerical_limits nimblecas_core nimblecas_testing std_module)
 add_test(NAME numerical_limits_tests COMMAND numerical_limits_tests)
 
+add_executable(oscillatory_tests tests/oscillatory_tests.cpp)
+target_link_libraries(oscillatory_tests
+  PRIVATE nimblecas_oscillatory nimblecas_quadrature nimblecas_core nimblecas_testing std_module)
+add_test(NAME oscillatory_tests COMMAND oscillatory_tests)
+
+add_executable(interval_arithmetic_tests tests/interval_arithmetic_tests.cpp)
+target_link_libraries(interval_arithmetic_tests
+  PRIVATE nimblecas_interval_arithmetic nimblecas_core nimblecas_testing std_module)
+add_test(NAME interval_arithmetic_tests COMMAND interval_arithmetic_tests)
+
 add_executable(odesolve_tests tests/odesolve_tests.cpp)
 target_link_libraries(odesolve_tests
   PRIVATE nimblecas_odesolve nimblecas_bigrational nimblecas_bigint nimblecas_core nimblecas_testing std_module)
@@ -3442,6 +3468,8 @@ nimblecas_add_fuzz(eigensolve)
 nimblecas_add_fuzz(collocation nimblecas_eigensolve nimblecas_quadrature)
 nimblecas_add_fuzz(quadrature)
 nimblecas_add_fuzz(numerical_limits)
+nimblecas_add_fuzz(oscillatory nimblecas_quadrature)
+nimblecas_add_fuzz(interval_arithmetic nimblecas_bigfloat nimblecas_doubledouble)
 nimblecas_add_fuzz(distributions nimblecas_quadrature nimblecas_rng nimblecas_special)
 nimblecas_add_fuzz(processes nimblecas_distributions nimblecas_rng)
 nimblecas_add_fuzz(random_variables nimblecas_distributions nimblecas_evalnum nimblecas_bigrational nimblecas_symbolic)
