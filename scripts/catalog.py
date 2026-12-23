@@ -164,4 +164,5 @@ def main(arguments):
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")  # a Windows console may use a code page
     sys.exit(main(sys.argv[1:]))
