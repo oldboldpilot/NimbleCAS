@@ -642,8 +642,8 @@ template <typename S>
     // less work than eliminating all of P, and a simple eigenvalue needs no division at all
     // beyond the one that normalises its vector.
     std::vector<std::pair<S, RowSieve<S>>> eigenspaces;
-    for (std::size_t c = 0; c < n; ++c) {
-        if (c > 0 && !j[c - 1][c].is_zero()) {
+    for (std::size_t c = 0, above = 0; c < n; above = c++) {
+        if (c > 0 && !j[above][c].is_zero()) {
             continue;  // inside a block
         }
         auto space = eigenspaces.begin();
