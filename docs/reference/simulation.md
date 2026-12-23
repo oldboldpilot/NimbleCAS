@@ -23,6 +23,18 @@ that an equation gives by assignment alone, such as a coefficient fixed by param
 rather than solved for. An assignment also removes an alias. Newton's method, with step halving,
 runs over the tearing variables only.
 
+## Events and samplers
+
+An `Event` has a `when` expression, a `direction` (+1 upward, -1 downward, 0 both) and
+assignments. When `when` crosses zero in that direction, the assignments are made at once, each
+value computed before any is stored. A target is a discrete variable or a state.
+
+A `Sampler` has a `period`, an `offset`, assignments to discrete variables, a `stage` (default 1)
+and `sequential` (default false). At offset + k period the assignments are made, and the
+discrete variables hold between. At one instant the samplers act in stages 0, 1 and 2; those of
+one stage all see the same values. A sequential sampler acts after the others of its stage and
+makes its assignments one after another, each seeing those before.
+
 ## Honesty boundary
 
 - Simulation is double precision; the tolerances bound an estimate of the error of each step.
@@ -94,7 +106,8 @@ needs `<algorithm>`, `<array>`, `<cmath>`, `<numbers>`, `<span>` and `<string_vi
 | Fluid | `tank`, `pipe`, `pump`, `reservoir` |
 | Blocks | `source`, `gain`, `sum_block`, `product_block`, `integrator`, `function_block`, `sampled_block`, `unit_delay`, `linear_block` |
 | Use | `flatten`, `analyze`, `simulate`, `series` |
-| Linearisation and code | `linearize`, `linearize_at`, `operating_point`, `step_source` |
+| Linearisation and code | `linearize`, `linearize_at`, `operating_point`, `step_source`, `model_source` |
+| Events and samplers | `Event`, `Sampler` (fields `stage`, `sequential`) |
 
 ## Errors
 
@@ -111,6 +124,7 @@ the component or pin.
 | `domain_error` (`operating_point`) | the Jacobian at the rest point is singular: no isolated rest point |
 | `domain_error` (`step_source`) | a name that is not an identifier |
 | `not_implemented` (`step_source`) | events, samplers, or equations solved by iteration |
+| `not_implemented` (`model_source`) | equations solved by iteration |
 
 ## See also
 

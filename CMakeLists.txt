@@ -991,15 +991,17 @@ target_link_libraries(nimblecas_blocks
 # The generated step of one model, compiled into the test.
 add_executable(step_generator tests/step_generator.cpp)
 target_link_libraries(step_generator
-  PRIVATE nimblecas_simulation nimblecas_symbolic nimblecas_core std_module)
+  PRIVATE nimblecas_blocks nimblecas_simulation nimblecas_symbolic nimblecas_core std_module)
 add_custom_command(
   OUTPUT ${CMAKE_BINARY_DIR}/generated/plant_step.inc
+         ${CMAKE_BINARY_DIR}/generated/plant_hybrid.inc
   COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/generated
   COMMAND $<TARGET_FILE:step_generator>
   WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/generated
   DEPENDS step_generator
   VERBATIM)
-add_executable(blocks_tests tests/blocks_tests.cpp ${CMAKE_BINARY_DIR}/generated/plant_step.inc)
+add_executable(blocks_tests tests/blocks_tests.cpp ${CMAKE_BINARY_DIR}/generated/plant_step.inc
+                            ${CMAKE_BINARY_DIR}/generated/plant_hybrid.inc)
 target_include_directories(blocks_tests PRIVATE ${CMAKE_BINARY_DIR}/generated tests)
 target_link_libraries(blocks_tests
   PRIVATE nimblecas_blocks nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic
@@ -1017,6 +1019,28 @@ target_link_libraries(multibody_tests
   PRIVATE nimblecas_multibody nimblecas_quaternion nimblecas_special nimblecas_core
           nimblecas_testing std_module)
 add_test(NAME multibody_tests COMMAND multibody_tests)
+
+add_library(nimblecas_thermofluid ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_thermofluid PUBLIC FILE_SET CXX_MODULES FILES src/thermofluid/thermofluid.cppm)
+target_sources(nimblecas_thermofluid PRIVATE src/thermofluid/thermofluid.cpp)
+target_link_libraries(nimblecas_thermofluid
+  PUBLIC nimblecas_simulation nimblecas_symbolic nimblecas_core std_module)
+add_executable(thermofluid_tests tests/thermofluid_tests.cpp)
+target_link_libraries(thermofluid_tests
+  PRIVATE nimblecas_thermofluid nimblecas_multiphysics nimblecas_simulation nimblecas_symbolic
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME thermofluid_tests COMMAND thermofluid_tests)
+
+add_library(nimblecas_modelica ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_modelica PUBLIC FILE_SET CXX_MODULES FILES src/modelica/modelica.cppm)
+target_sources(nimblecas_modelica PRIVATE src/modelica/modelica.cpp)
+target_link_libraries(nimblecas_modelica
+  PUBLIC nimblecas_simulation nimblecas_core std_module
+  PRIVATE nimblecas_symbolic nimblecas_evalnum)
+add_executable(modelica_tests tests/modelica_tests.cpp)
+target_link_libraries(modelica_tests
+  PRIVATE nimblecas_modelica nimblecas_simulation nimblecas_core nimblecas_testing std_module)
+add_test(NAME modelica_tests COMMAND modelica_tests)
 
 add_library(nimblecas_fields ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_fields PUBLIC FILE_SET CXX_MODULES FILES src/fields/fields.cppm)
@@ -2222,6 +2246,11 @@ add_test(NAME riskextra_tests COMMAND riskextra_tests)
 # Throughput micro-benchmark: scalar counter_u64 vs the AVX-512 batched RNG core.
 add_executable(rng_bench examples/rng_bench.cpp)
 target_link_libraries(rng_bench PRIVATE nimblecas_rng nimblecas_core std_module)
+
+# Published stiff test problems through nimblecas.simulation (docs/reference/simulation_benchmarks.md).
+add_executable(simulation_bench examples/simulation_bench.cpp)
+target_link_libraries(simulation_bench
+  PRIVATE nimblecas_simulation nimblecas_symbolic nimblecas_core std_module)
 
 # Comprehensive worked-examples showcase across the full financial stack (buildable + runnable).
 add_executable(finance_showcase examples/finance_showcase.cpp)
@@ -4441,8 +4470,10 @@ target_link_libraries(simulation_tests
 add_test(NAME simulation_tests COMMAND simulation_tests)
 nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(tape nimblecas_symbolic nimblecas_evalnum nimblecas_diff)
+nimblecas_add_fuzz(modelica nimblecas_modelica nimblecas_simulation)
+nimblecas_add_fuzz(thermofluid nimblecas_thermofluid nimblecas_simulation)
 nimblecas_add_fuzz(multibody nimblecas_multibody nimblecas_simulation nimblecas_quaternion)
-nimblecas_add_fuzz(blocks nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic nimblecas_evalnum)
+nimblecas_add_fuzz(blocks nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic nimblecas_evalnum nimblecas_tape)
 nimblecas_add_fuzz(fields nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(multiphysics nimblecas_simulation nimblecas_symbolic)
 

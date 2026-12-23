@@ -102,6 +102,26 @@ const auto table = lookup_block("f", {0, 1, 3}, {2, 4, 0});
 // f.y is 2, 2, 2, 3, 4, 3, 2, 1, 0, 0, 0.
 ```
 
+### Two-dimensional table example
+
+From `tests/blocks_tests.cpp`, "two-dimensional lookup table". The table holds
+f = 1 + 2x + 3y + xy on the grid x in {0, 1, 4}, y in {-1, 2}, which is bilinear, so the table gives
+f back inside the grid. With x = time and y = 3 - time, the test checks the output at each sample
+against the formula with x and y clamped to the grid.
+
+```cpp
+const std::vector<double> xs{0, 1, 4};
+const std::vector<double> ys{-1, 2};
+std::vector<std::vector<double>> values;  // values[i][j] = f(xs[i], ys[j])
+for (const double x : xs) {
+    values.emplace_back();
+    for (const double y : ys) {
+        values.back().push_back(1 + 2 * x + 3 * y + x * y);
+    }
+}
+const auto block = lookup_2d_block("f", xs, ys, values);  // inputs u1 (x), u2 (y); output y
+```
+
 ## See also
 
 - [`simulation`](simulation.md): the model, flattening and simulation these parts join.
