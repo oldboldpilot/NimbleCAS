@@ -351,6 +351,48 @@ auto schur_is_a_decomposition(const Case& c) -> fuzz::Verdict {
 }
 
 // The determinant of A is the product of its eigenvalues: checked through A x = b.
+// A change of relative size 1e-9 in every entry moves the solution by no more than the
+// amplification says (four random vectors may miss the worst direction by a factor), for matrices from
+// well conditioned to singular up to `distance`.
+auto amplification_bounds_the_change(const Case& c, double distance) -> fuzz::Verdict {
+    auto a = general(c);
+    const ComplexVector b(c.n, 1.0);
+    // The last row becomes the sum of the others, but for a part `distance`.
+    for (std::size_t j = 0; j < c.n; ++j) {
+        ComplexDouble sum = distance * a(c.n - 1, j);
+        for (std::size_t i = 0; i + 1 < c.n; ++i) {
+            sum += a(i, j);
+        }
+        a(c.n - 1, j) = sum;
+    }
+    const auto s = solve_conditioned(a, b);
+    if (!s) {
+        return fuzz::skip();
+    }
+    std::mt19937_64 random(c.n);
+    for (std::size_t i = 0; i < c.n; ++i) {
+        for (ComplexDouble& z : a.row(i)) {
+            z *= random() % 2 == 0 ? 1.0 + 1e-9 : 1.0 - 1e-9;
+        }
+    }
+    const auto moved = solve_linear(a, b);
+    if (!moved) {
+        return fuzz::skip();
+    }
+    double change = 0.0;
+    double size = 0.0;
+    for (const auto [before, after] : std::views::zip(s->x, *moved)) {
+        change = std::max(change, std::abs(after - before));
+        size = std::max(size, std::abs(before));
+    }
+    if (s->amplification > 1e8) {
+        return fuzz::pass();  // the change is not small: nothing is promised
+    }
+    return change <= 1e-9 * 200.0 * s->amplification * size
+               ? fuzz::pass()
+               : fuzz::Verdict{std::format("changed by {} of {}, amplification {}", change, size, s->amplification)};
+}
+
 auto solves_and_determinant(const Case& c) -> fuzz::Verdict {
     const auto a = general(c);
     ComplexVector b(c.n, 1.0);
@@ -961,6 +1003,9 @@ auto main() -> int {
         }, raw)
         .function("dense_problem", [](const Raw& r) { return dense_problem(r.a).has_value(); }, raw)
         .function("solve_linear", [](const Raw& r) { return solve_linear(r.a, r.x); }, raw)
+        .function("solve_conditioned", [](const Raw& r) {
+            return solve_conditioned(r.a, r.x).transform([](const ConditionedSolution& s) { return s.x; });
+        }, raw)
         .function("jacobi_eigen", [](const Raw& r) { return jacobi_eigen(r.a); }, raw)
         .function("schur_decomposition", [](const Raw& r) { return schur_decomposition(r.a).has_value(); }, raw)
         .function("general_eigen", [](const Raw& r) { return general_eigen(r.a); }, raw)
@@ -1026,6 +1071,7 @@ auto main() -> int {
         .law("jacobi_recovers_the_spectrum", jacobi_recovers, cases(1, 14))
         .law("tridiagonal_methods_agree", tridiagonal_methods_agree, cases(1, 45))
         .law("schur_is_a_decomposition", schur_is_a_decomposition, cases(1, 14))
+        .law("amplification_bounds_the_change", amplification_bounds_the_change, cases(2, 10), fuzz::magnitudes(-14.0, 0.0))
         .law("solve_linear_solves", solves_and_determinant, cases(1, 10))
         .law("svd_reconstructs", svd_reconstructs, cases(1, 10))
         .law("svd_is_accurate_at_every_scale", svd_is_accurate_at_every_scale, fuzz::Arbitrary<std::uint64_t>::make(),

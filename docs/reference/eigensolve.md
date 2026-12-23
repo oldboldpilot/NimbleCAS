@@ -32,6 +32,7 @@ matrix this needs `mass_solve`).
 | Function | Purpose |
 |---|---|
 | `multiply`, `as_operator`, `real_map`, `dense_problem`, `solve_linear` | build operators and problems |
+| `solve_conditioned` | a linear system with an estimate of its condition |
 | `jacobi_eigen` | all pairs of a Hermitian matrix by Jacobi rotations |
 | `schur_decomposition`, `general_eigen` | complex Schur form and all pairs of any square matrix |
 | `jacobi_svd` | singular value decomposition by one-sided Jacobi |
@@ -60,7 +61,7 @@ matrix this needs `mass_solve`).
 | `undefined_value` | `inertia_below` at a shift within rounding of an eigenvalue. |
 | `not_implemented` | Jacobi-Davidson for a non-Hermitian pencil; contour problems too large for the block Hankel matrices. |
 | `overflow` | Entries too large for the dense kernels. |
-| `division_by_zero` | `solve_linear` with a zero pivot. |
+| `division_by_zero` | `solve_linear`, `solve_conditioned` with a zero pivot. A singular matrix seldom gives one: see the amplification of `solve_conditioned`. |
 
 ## Limits
 

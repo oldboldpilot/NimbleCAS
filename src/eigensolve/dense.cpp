@@ -446,6 +446,45 @@ auto solve_linear(const DenseMatrix& a, std::span<const ComplexDouble> b) -> Res
     return finite(x) ? Result<ComplexVector>{std::move(x)} : make_error<ComplexVector>(MathError::overflow);
 }
 
+auto solve_conditioned(const DenseMatrix& a, std::span<const ComplexDouble> b) -> Result<ConditionedSolution> {
+    if (!square(a) || b.size() != a.rows() || !finite(b)) {
+        return make_error<ConditionedSolution>(MathError::domain_error);
+    }
+    const auto lu = Lu::factor(a, false);
+    if (!lu) {
+        return make_error<ConditionedSolution>(lu.error());
+    }
+    ConditionedSolution out{.x = lu->solve(b)};
+    if (!finite(out.x)) {
+        return make_error<ConditionedSolution>(MathError::overflow);
+    }
+    const auto largest = [](const ComplexVector& v) {
+        return std::ranges::max(v | std::views::transform([](ComplexDouble z) { return std::abs(z); }));
+    };
+    // The terms of each equation, |A| |x| + |b|. For x = 0 those of a vector of ones.
+    const double size = largest(out.x);
+    std::vector<double> terms;
+    for (std::size_t i = 0; i < a.rows(); ++i) {
+        double sum = std::abs(b[i]);
+        for (const auto [entry, v] : std::views::zip(a.row(i), out.x)) {
+            sum += std::abs(entry) * (size > 0.0 ? std::abs(v) : 1.0);
+        }
+        terms.push_back(sum);
+    }
+    std::mt19937_64 random(a.rows());
+    for (int k = 0; k < 4; ++k) {
+        ComplexVector r;
+        for (const double v : terms) {
+            r.emplace_back(random() % 2 == 0 ? v : -v);
+        }
+        const ComplexVector moved = lu->solve(r);
+        out.amplification = finite(moved)
+                                ? std::max(out.amplification, largest(moved) / (size > 0.0 ? size : 1.0))
+                                : std::numeric_limits<double>::infinity();
+    }
+    return out;
+}
+
 namespace {
 
 // The pair (value, x) of the dense matrix a, with its residual.
