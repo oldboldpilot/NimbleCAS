@@ -88,10 +88,15 @@ auto main() -> int {
                   t.expect_eq(relation({{r(1), third}, {r(1), eta({{1, 24}})}}), false, "different weights");
                   t.expect_eq(relation({}), true, "no terms");
                   t.expect_eq(relation({{r(3), third}}), false, "one term");
-                  // The theta function (weight 1/2, character -4) and eta(z)^... of weight 1/2 with trivial character cannot cancel: different characters.
+                  // (theta_3^4 - theta_4^4)^3 = 4096 q^3 + ..: not 0, but its first three coefficients are.
+                  const auto mixed = [&](std::int64_t a, std::int64_t b) {
+                      return zip_results(third.pow(a), fourth.pow(b)).and_then([](const auto& p) { return std::get<0>(p).multiply(std::get<1>(p)); }).value_or(EtaQuotient{});
+                  };
+                  t.expect_eq(relation({{r(1), mixed(3, 0)}, {r(-3), mixed(2, 1)}, {r(3), mixed(1, 2)}, {r(-1), mixed(0, 3)}}), false, "a sum that starts with q^3");
+                  t.expect_eq(relation({{r(1), mixed(3, 0)}, {r(-3), mixed(2, 1)}, {r(3), mixed(1, 2)}, {r(-1), mixed(0, 3)}, {r(-4096), second.pow(3).value_or(EtaQuotient{})}}), true, "and what it is");
                   const auto theta = eta({{1, -2}, {2, 5}, {4, -2}});
                   const auto half = eta({{1, 1}});
-                  t.expect_eq(relation({{r(1), theta}, {r(-1), half}}), false, "same weight, different character");
+                  t.expect_eq(relation({{r(1), theta}, {r(-1), half}}), false, "theta and eta");
               })
         .test("lists",
               [](TestContext& t) {
