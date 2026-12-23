@@ -47,10 +47,14 @@ auto agreement(const Ints& a, const Ints& b, std::int64_t scale_a, std::int64_t 
     Ints sa = a;
     Ints sb = b;
     for (std::int64_t& v : sa) {
-        v *= scale_a;
+        if (__builtin_mul_overflow(v, scale_a, &v)) {
+            return fuzz::skip();
+        }
     }
     for (std::int64_t& v : sb) {
-        v *= scale_b;
+        if (__builtin_mul_overflow(v, scale_b, &v)) {
+            return fuzz::skip();
+        }
     }
     const Polynomial pa = make_poly(sa);
     const Polynomial pb = make_poly(sb);
