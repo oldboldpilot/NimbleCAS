@@ -5,7 +5,6 @@ analytics
 bandsolve
 bigeigen
 bigfrobenius
-bigsplitfield
 bitcsp
 bitset
 bondstrat
@@ -118,7 +117,6 @@ singpert
 smc
 spectral
 splines
-splitfield
 statinfer
 stats
 stochastic
