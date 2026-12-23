@@ -42,7 +42,7 @@ auto transform(const Doubles& v) -> fuzz::Verdict {
                                                  static_cast<double>(k * j % n) /
                                                  static_cast<double>(n));
         }
-        if (std::abs(sum - got->at(k)) > 1e-10 * size) {
+        if (std::abs(sum - got->at(k)) > 1e-14 * size) {
             return std::format("term {} of {} differs from the sum", k, n);
         }
     }
@@ -51,7 +51,7 @@ auto transform(const Doubles& v) -> fuzz::Verdict {
         return "no inverse";
     }
     for (std::size_t j = 0; j < n; ++j) {
-        if (std::abs(back->at(j) - x.at(j)) > 1e-10 * size) {
+        if (std::abs(back->at(j) - x.at(j)) > 1e-14 * size) {
             return "the inverse does not give the signal back";
         }
     }
@@ -88,7 +88,7 @@ auto convolution(const Doubles& a, const Doubles& b) -> fuzz::Verdict {
         return "length";
     }
     for (std::size_t k = 0; k < direct.size(); ++k) {
-        if (std::abs(direct.at(k) - got->at(k)) > 1e-10 * size) {
+        if (std::abs(direct.at(k) - got->at(k)) > 1e-14 * size) {
             return std::format("term {} differs", k);
         }
     }
@@ -115,7 +115,7 @@ auto main() -> int {
         .function("convolve",
                   [](const Doubles& a, const Doubles& b) { return convolve(a, b); }, samples,
                   samples)
-        .law("transform", transform, fuzz::vectors_of(small, 0, 80))
+        .law("transform", transform, fuzz::vectors_of(small, 0, 300))
         .law("convolution", convolution, fuzz::vectors_of(small, 0, 30),
              fuzz::vectors_of(small, 0, 30))
         .run();

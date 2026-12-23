@@ -21,8 +21,8 @@ auto small_enough(bool condition) -> Result<void> { return require(condition, Ma
 
 constexpr std::size_t kMost = Graph::kMaxVertices;
 
-// The product and the sum, or 2^40 if they are larger.
-constexpr std::size_t kHuge = std::size_t{1} << 40;
+// The product and the sum, or 2^30 if they are larger.
+constexpr std::size_t kHuge = std::size_t{1} << 30;
 auto times(std::size_t a, std::size_t b) -> std::size_t { return a != 0 && b > kHuge / a ? kHuge : a * b; }
 auto plus(std::size_t a, std::size_t b) -> std::size_t { return std::min(std::min(a, kHuge) + std::min(b, kHuge), kHuge); }
 auto power(std::size_t base, std::size_t k) -> std::size_t {

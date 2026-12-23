@@ -57,6 +57,7 @@ struct HermitianSpectrum {
     std::vector<double> values;
     StateMatrix vectors;
 };
+// The jacobi_eigen of nimblecas.eigensolve.
 [[nodiscard]] auto hermitian_spectrum(const StateMatrix& a) -> Result<HermitianSpectrum>;
 // f(A) for a Hermitian matrix. domain_error where f is not finite at an eigenvalue.
 [[nodiscard]] auto hermitian_function(const StateMatrix& a, const std::function<std::complex<double>(double)>& f)

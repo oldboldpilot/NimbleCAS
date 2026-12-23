@@ -26,7 +26,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | Number theory | 62 | 7 | 19 | 31 | 119 |
 | Special functions | 149 | 24 | 52 | 18 | 243 |
 | Discrete mathematics | 54 | 0 | 29 | 34 | 117 |
-| Graphs | 80 | 3 | 51 | 56 | 190 |
+| Graphs | 125 | 2 | 7 | 56 | 190 |
 | Geometry | 76 | 50 | 70 | 37 | 233 |
 | Probability and statistics | 126 | 16 | 145 | 42 | 329 |
 | Signal processing | 24 | 5 | 5 | 19 | 53 |
@@ -35,7 +35,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | Finance | 10 | 0 | 4 | 8 | 22 |
 | Units | 6 | 2 | 10 | 8 | 26 |
 | Visualization | 36 | 1 | 54 | 50 | 141 |
-| **All** | **1043** | **240** | **672** | **501** | **2456** |
+| **All** | **1090** | **250** | **615** | **501** | **2456** |
 
 ## Numerical analysis
 
@@ -339,7 +339,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | CholeskyDecomposition, LDLDecomposition, LUDecomposition | [matstruct](matstruct.md): `cholesky_exact`, `ldlt_decompose`; [matdecomp](matdecomp.md): `lu_decompose`; [statbase](statbase.md): `spd_cholesky`; [dense_solvers](dense_solvers.md): `RealLu`, `SymmetricFactors`; [sparse_solvers](sparse_solvers.md): `SparseLu` |  |
 | HermiteDecomposition, HermiteReduce, SmithDecomposition, SmithReduce, LatticeReduce | [diophantine](diophantine.md): `hermite_normal_form`, `lll_reduce`; [homology](homology.md): `smith_normal_form` |  |
 | PolynomialHermiteDecomposition, PolynomialHermiteReduce, PolynomialSmithDecomposition, PolynomialSmithReduce, PopovDecomposition | [normal_forms](normal_forms.md): `polynomial_hermite_form`, `polynomial_smith_form`, `popov_form` |  |
-| FrobeniusDecomposition, FrobeniusReduce, JordanDecomposition, JordanReduce, CompanionMatrix | [frobenius](frobenius.md): `rational_canonical_form`, `companion_matrix`; [normal_forms](normal_forms.md): `similarity_transform`; [jordan](jordan.md): `jordan_form`, `rational_jordan_form` |  |
+| FrobeniusDecomposition, FrobeniusReduce, JordanDecomposition, JordanReduce, CompanionMatrix | [frobenius](frobenius.md): `rational_canonical_form_int64`, `companion_matrix`; [normal_forms](normal_forms.md): `similarity_transform`; [jordan](jordan.md): `jordan_form`, `rational_jordan_form` |  |
 | HessenbergDecomposition, SchurDecomposition, OrderedSchurDecomposition, PolarDecomposition | [matstruct](matstruct.md): `hessenberg_form`; [qrschur](qrschur.md): `real_schur`; [numeric_forms](numeric_forms.md): `generalized_schur`, `complex_polar`; [matrix_functions](matrix_functions.md): `reorder_schur`; [svd](svd.md): `polar` |  |
 | Eigenvalues, Eigenvectors, Eigensystem, EigenvalueDecomposition | [eigensolve](eigensolve.md): `general_eigen`, `krylov_schur`, `lobpcg`; [statbase](statbase.md): `symmetric_eigen`; [bigeigen](bigeigen.md): `rational_eigenvalues`; [eigen](eigen.md): `eigenvectors_for`; [matrix_functions](matrix_functions.md): `hermitian_eigen` |  |
 | SingularValueList | [svd](svd.md): `svd`, `exact_singular_value_squares`; [eigensolve](eigensolve.md): `golub_kahan_svd` |  |
@@ -584,17 +584,25 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | EdgeConnectivity | [graph_algorithms](graph_algorithms.md): `global_minimum_cut` |  |
 | FindIndependentEdgeSet, FindEdgeCover, FindVertexCover, FindPostmanTour | [graph](graph.md): `maximum_matching`; [graph_algorithms](graph_algorithms.md): `maximum_weight_matching`, `minimum_vertex_cover`, `chinese_postman` | The edge cover follows from the matching |
 | KCoreComponents | [graph_algorithms](graph_algorithms.md): `core_numbers` |  |
+| FlowPolynomial | [graph_polynomials](graph_polynomials.md): `flow_polynomial` |  |
+| BuckyballGraph, ButterflyGraph, CompleteKaryTree, DeBruijnGraph, HararyGraph, KnightTourGraph, StarGraph, WheelGraph | [named_graphs](named_graphs.md): `named_graph`, `butterfly_graph`, `complete_tree`, `de_bruijn_graph`, `harary_graph`, `chess_graph`, `star_graph`, `wheel_graph` |  |
+| GraphUnion, Subgraph, NeighborhoodGraph, VertexAdd, VertexDelete, EdgeAdd, RelationGraph | [graph_operations](graph_operations.md): `graph_union`, `induced_subgraph`, `edge_subgraph`, `neighbourhood_graph`, `extended_graph`, `without_vertices`, `relation_graph` |  |
+| IncidenceMatrix, WeightedAdjacencyMatrix | [graph_operations](graph_operations.md): `incidence_matrix`, `adjacency_matrix` |  |
+| EdgeBetweennessCentrality, EccentricityCentrality, LinkRankCentrality, RadialityCentrality, StatusCentrality | [graph_measures](graph_measures.md): `edge_betweenness`, `distance_summary`, `link_rank`, `radiality_centrality` | The eccentricity and the sum of the distances, not their reciprocals |
+| GraphAssortativity, GraphReciprocity, MeanDegreeConnectivity, MeanNeighborDegree | [graph_measures](graph_measures.md): `assortativity`, `degree_assortativity`, `reciprocity`, `degree_connectivity`, `mean_neighbour_degrees` |  |
+| VertexCorrelationSimilarity, VertexCosineSimilarity, VertexDiceSimilarity, VertexJaccardSimilarity | [graph_measures](graph_measures.md): `vertex_similarity` |  |
+| FindKClan, FindKClique, FindKClub, FindKPlex, LuccioSamiComponents, LambdaComponents | [graph_measures](graph_measures.md): `cohesive_groups`, `closed_groups`; [graph_connectivity](graph_connectivity.md): `edge_connected_components` |  |
+| VertexConnectivity | [graph_connectivity](graph_connectivity.md): `vertex_connectivity` |  |
+| FindSubgraphIsomorphism, FindIsomorphicSubgraph, IsomorphicSubgraphQ | [subgraphs](subgraphs.md): `find_embedding`, `embeddings`, `copy_count` |  |
+| GraphAutomorphismGroup, CanonicalGraph, EdgeTransitiveGraphQ, VertexTransitiveGraphQ | [graph_symmetry](graph_symmetry.md): `automorphism_group`, `canonical_form`, `transitivity` |  |
 
 | Partly | By | Missing |
 | :-- | :-- | :-- |
-| FlowPolynomial | [matroids](matroids.md): `tutte_polynomial` | As an evaluation by the caller |
 | NExpectation, NProbability | [distributions](distributions.md): `Distribution::expectation`, `Distribution::cdf`; [random_variables](random_variables.md): `event_probability` | One variable |
 
 **Missing**
 
-- BuckyballGraph, ButterflyGraph, CompleteKaryTree, DeBruijnGraph, HararyGraph, KnightTourGraph, StarGraph, WheelGraph (other named graphs)
-- GraphUnion, Subgraph, NeighborhoodGraph, VertexAdd, VertexDelete, EdgeAdd, RelationGraph, NearestNeighborGraph (no operations on graphs besides complement, line graph and products)
-- IncidenceMatrix, WeightedAdjacencyMatrix, EdgeBetweennessCentrality, EccentricityCentrality, LinkRankCentrality, RadialityCentrality, StatusCentrality, GraphAssortativity, GraphReciprocity, GraphLinkEfficiency, GraphHub, MeanDegreeConnectivity, MeanNeighborDegree, VertexCapacity, FindSubgraphIsomorphism, FindIsomorphicSubgraph, IsomorphicSubgraphQ, GraphAutomorphismGroup, CanonicalGraph, EdgeTransitiveGraphQ, VertexTransitiveGraphQ, GraphPropertyDistribution, GraphPlot3D, LayeredGraphPlot3D, VertexConnectivity, LambdaComponents, LuccioSamiComponents, FindKClan, FindKClique, FindKClub, FindKPlex, VertexCorrelationSimilarity, VertexCosineSimilarity, VertexDiceSimilarity, VertexJaccardSimilarity
+- NearestNeighborGraph, GraphLinkEfficiency, GraphHub, VertexCapacity, GraphPropertyDistribution, GraphPlot3D, LayeredGraphPlot3D
 
 **Outside the scope**
 

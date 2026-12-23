@@ -215,13 +215,29 @@ auto simulation(double s, double k, double r, double v, double t, std::int64_t t
         at_once->price != 0.0) {
         return "in plus out is not the option";
     }
-    const auto average = monte_carlo_asian(o, paths, 8, key, true);
-    const auto plain = monte_carlo_asian(o, paths, 8, key, false);
-    const auto geometric = geometric_asian_price(o, 8);
-    if (!average || !plain || !geometric ||
-        std::abs(average->price - plain->price) > 5.0 * plain->std_error + slack ||
-        (type == 0 && average->price < *geometric - 5.0 * average->std_error - slack)) {
-        return "average price option";
+    const auto asian =
+        zip_results(monte_carlo_asian(o, paths, 8, key, true), monte_carlo_asian(o, paths, 8, key, false), geometric_asian_price(o, 8))
+            .transform(unpacked([&](const McResult& average, const McResult& raw, double geometric) -> std::string {
+                // These hold for every sample, whatever its errors are worth.
+                if (average.price < 0.0 || average.std_error > raw.std_error * (1.0 + 1e-9)) {
+                    return std::format("the control variate gives {} +- {} for {} +- {}", average.price, average.std_error, raw.price,
+                                       raw.std_error);
+                }
+                // Where few paths pay, the sample says nothing about its own error. The price of the European
+                // option does not tell: the average seldom goes so far.
+                if (std::min(raw.price, geometric) < 0.1) {
+                    return {};
+                }
+                const double room = 5.0 * average.std_error + slack;
+                const bool ordered = type == 0 ? average.price >= geometric - room : average.price <= geometric + room;
+                return ordered && std::abs(average.price - raw.price) <= 5.0 * raw.std_error + slack
+                           ? std::string{}
+                           : std::format("average {} +- {}, without control variate {} +- {}, geometric {}", average.price,
+                                         average.std_error, raw.price, raw.std_error, geometric);
+            }))
+            .value_or("refused");
+    if (!asian.empty()) {
+        return asian;
     }
     const auto early = longstaff_schwartz_american(o, paths, 25, key);
     const auto american = trinomial_price(o, 200, Exercise::american);

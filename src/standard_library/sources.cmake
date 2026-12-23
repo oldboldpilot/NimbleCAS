@@ -28,6 +28,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_blocks.cpp
   src/standard_library/bind_bondstrat.cpp
   src/standard_library/bind_boolean_functions.cpp
+  src/standard_library/bind_byte_stream.cpp
   src/standard_library/bind_calcvar.cpp
   src/standard_library/bind_celestial.cpp
   src/standard_library/bind_certified_roots.cpp
@@ -162,6 +163,8 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_orbit_perturbations.cpp
   src/standard_library/bind_orthopoly.cpp
   src/standard_library/bind_padic.cpp
+  src/standard_library/bind_painleve_rational.cpp
+  src/standard_library/bind_painleve_transformations.cpp
   src/standard_library/bind_parabolic_cylinder_w.cpp
   src/standard_library/bind_partition_functions.cpp
   src/standard_library/bind_pde.cpp
@@ -198,6 +201,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_region_quadrature.cpp
   src/standard_library/bind_regression.cpp
   src/standard_library/bind_resultant.cpp
+  src/standard_library/bind_rewrite.cpp
   src/standard_library/bind_riemann_theta.cpp
   src/standard_library/bind_riskextra.cpp
   src/standard_library/bind_rng.cpp
@@ -293,6 +297,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_blocks
   nimblecas_bondstrat
   nimblecas_boolean_functions
+  nimblecas_byte_stream
   nimblecas_calcvar
   nimblecas_celestial
   nimblecas_certified_roots
@@ -428,6 +433,8 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_orbit_perturbations
   nimblecas_orthopoly
   nimblecas_padic
+  nimblecas_painleve_rational
+  nimblecas_painleve_transformations
   nimblecas_parabolic_cylinder_w
   nimblecas_partition_functions
   nimblecas_pde
@@ -466,6 +473,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_region_quadrature
   nimblecas_regression
   nimblecas_resultant
+  nimblecas_rewrite
   nimblecas_riemann_theta
   nimblecas_riskextra
   nimblecas_rng

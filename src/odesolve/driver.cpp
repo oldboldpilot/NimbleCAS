@@ -5,33 +5,11 @@ module nimblecas.odesolve;
 
 import std;
 import nimblecas.core;
+import :steppers;
 
 namespace nimblecas {
 
 namespace odesolve_detail {
-
-auto all_finite(std::span<const double> values) -> bool {
-    for (const double v : values) {
-        if (!std::isfinite(v)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-auto add_scaled(std::span<double> y, double weight, std::span<const double> k) -> void {
-    const std::size_t n = y.size();
-    for (std::size_t i = 0; i < n; ++i) {
-        y[i] += weight * k[i];
-    }
-}
-
-auto scale_and_add(std::span<double> y, double s, std::span<const double> c) -> void {
-    const std::size_t n = y.size();
-    for (std::size_t i = 0; i < n; ++i) {
-        y[i] = y[i] * s + c[i];
-    }
-}
 
 auto System::rhs(double t, std::span<const double> y, std::span<double> out) -> Result<bool> {
     ++statistics.evaluations;
@@ -66,8 +44,8 @@ auto System::jacobian(double t, std::span<const double> y, std::span<const doubl
         moved[c] = y[c] + step;
         const double exact = moved[c] - y[c];
         return rhs_at(t, moved, out).transform([&] {
-            for (std::size_t r = 0; r < n; ++r) {
-                j[r, c] = (out[r] - f0[r]) / exact;
+            for (std::size_t r = 0; const auto& [after, before] : std::views::zip(out, f0)) {
+                j[r++, c] = (after - before) / exact;
             }
             moved[c] = y[c];
         });
@@ -118,10 +96,18 @@ auto System::absolute(std::size_t i) const -> double {
 auto System::error_norm(std::span<const double> error, std::span<const double> y0,
                         std::span<const double> y1) const -> double {
     double sum = 0.0;
-    for (std::size_t i = 0; i < error.size(); ++i) {
-        const double scale = absolute(i) + options.relative * std::max(std::abs(y0[i]), std::abs(y1[i]));
-        const double e = error[i] / scale;
-        sum += e * e;
+    const auto add = [&](double e, double a, double b, double least) {
+        const double part = e / (least + options.relative * std::max(std::abs(a), std::abs(b)));
+        sum += part * part;
+    };
+    if (options.absolute_by_component.empty()) {
+        for (const auto& [e, a, b] : std::views::zip(error, y0, y1)) {
+            add(e, a, b, options.absolute);
+        }
+    } else {
+        for (const auto& [e, a, b, least] : std::views::zip(error, y0, y1, options.absolute_by_component)) {
+            add(e, a, b, least);
+        }
     }
     return std::sqrt(sum / static_cast<double>(error.size()));
 }
@@ -200,12 +186,13 @@ auto hermite(double t0, double t1, std::span<const double> y0, std::span<const d
     const std::size_t n = y0.size();
     const double h = t1 - t0;
     Segment s{.t0 = t0, .t1 = t1, .y1 = Vector(y1.begin(), y1.end()), .polynomial = Dense<double>(4, n)};
-    for (std::size_t i = 0; i < n; ++i) {
-        const double rise = y1[i] - y0[i];
-        s.polynomial[0, i] = y0[i];
-        s.polynomial[1, i] = h * f0[i];
-        s.polynomial[2, i] = 3.0 * rise - h * (2.0 * f0[i] + f1[i]);
-        s.polynomial[3, i] = -2.0 * rise + h * (f0[i] + f1[i]);
+    Dense<double>& p = s.polynomial;
+    std::ranges::copy(y0, p.row(0).begin());
+    std::ranges::transform(f0, p.row(1).begin(), [h](double f) { return h * f; });
+    for (const auto& [square, cube, a, b, fa, fb] : std::views::zip(p.row(2), p.row(3), y0, y1, f0, f1)) {
+        const double rise = b - a;
+        square = 3.0 * rise - h * (2.0 * fa + fb);
+        cube = -2.0 * rise + h * (fa + fb);
     }
     return s;
 }
@@ -220,22 +207,18 @@ auto interpolating(std::span<const double> nodes, const Dense<double>& values) -
             const std::size_t before = i - level;
             const double width = nodes[i] - nodes[before];
             const std::size_t above = i - 1;
-            auto row = d.row(i);
-            std::ranges::transform(row, d.row(above), row.begin(),
-                                   [width](double a, double b) { return (a - b) / width; });
+            update<double>(d.row(i), d.row(above), [width](double a, double b) { return (a - b) / width; });
         }
     }
     Dense<double> p(count, n);
     for (std::size_t k = count; k-- > 0;) {
-        // p = p * (s - nodes[k]) + d[k]
+        // p = p * (s - nodes[k]) + d[k], which is of degree count - 1 - k
         const auto constant = d.row(k);
-        for (std::size_t power = count; power-- > 0;) {
+        for (std::size_t power = count - k; power-- > 0;) {
             const std::size_t below = power == 0 ? 0 : power - 1;
             const std::span<const double> lower = power == 0 ? constant : std::span<const double>{p.row(below)};
             const double node = nodes[k];
-            auto row = p.row(power);
-            std::ranges::transform(lower, row, row.begin(),
-                                   [node](double a, double b) { return a - node * b; });
+            update<double>(p.row(power), lower, [node](double b, double a) { return a - node * b; });
         }
     }
     return p;

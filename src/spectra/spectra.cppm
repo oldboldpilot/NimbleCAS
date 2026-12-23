@@ -71,7 +71,8 @@ struct ArModel {
     std::vector<double> reflection;    // empty for the covariance methods
 };
 // The Toeplitz system of the autocorrelation r[0 .. order]. domain_error when r is not a
-// positive definite sequence. order <= 512.
+// positive definite sequence. order <= 512. The recursion is levinson_durbin of nimblecas.timeseries, whose
+// coefficients have the other sign.
 [[nodiscard]] auto levinson_durbin(std::span<const double> r) -> Result<ArModel>;
 // levinson_durbin of the biased autocorrelation: the autocorrelation method of linear
 // prediction. The model is stable.

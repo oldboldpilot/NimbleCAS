@@ -17,7 +17,7 @@ numerical, and the module says so.
 | LU decomposition | `matdecomp` | `lu_decompose` |
 | Singular values, numerical | `svd` | `svd` |
 | Jordan form with the transforming matrix | `jordan` | `jordan_form` |
-| Rational canonical form and minimal polynomial | `frobenius` | `rational_canonical_form`, `minimal_polynomial_int64`; without the limit of 64 bits: `minimal_polynomial` of `bigfrobenius` |
+| Rational canonical form and minimal polynomial | `frobenius` | `rational_canonical_form_int64`, `minimal_polynomial_int64`; without the limit of 64 bits: `minimal_polynomial` of `bigfrobenius` |
 | Iterative solve of a large sparse system | `krylov` | `cg` and the other iterative solvers |
 | Stationary iteration (Jacobi, Gauss-Seidel, SOR) | `stationary` | `jacobi_iteration`, `gauss_seidel`, `sor`, `ssor` |
 | Matrix exponential | `matexp` | `matrix_exp` |

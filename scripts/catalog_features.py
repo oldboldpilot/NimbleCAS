@@ -11,7 +11,7 @@ tests/. The area comes from words: see [areas] and [corrections] in config/catal
 import re
 from collections import Counter
 
-from catalog_index import BASE, FIRST, page_text, sections, stems
+from catalog_index import page_text, sections, stems
 from fuzz_tests import ROOT
 
 SECTION = re.compile(r"^// ?[-=]{2,} ?([^\n]*?[A-Za-z][^\n]*?) ?[-=]{2,} *$", re.M)
@@ -135,28 +135,20 @@ def anchor(page, names):
     return best
 
 
-def digits(place):
-    return chr(FIRST + place // BASE) + chr(FIRST + place % BASE)
-
-
 def feature_records(modules, index, offsets, interfaces):
-    """[the lines of the record of each module]: module, area, tests, limits; then for each feature its
-    title, the anchor in the page and the places of its declarations. The feature with an empty title is
-    the module itself."""
-    area, out = areas(index), []
+    """Module name -> (area, tests, limits, [(title, anchor)] of its features, [the number of the feature] of each
+    declaration). The feature with an empty title is the module itself."""
+    area, out = areas(index), {}
     for module, (head, *entries) in modules.items():
         _, page, summary = head.split("\t")
         names = [entry.split("\t")[0] for entry in entries]
         text = page_text(page)
         groups = sectioned(interfaces[module], offsets[module]) or headed(text, names) or {"": list(range(1, len(names) + 1))}
-        lines = [f"{module}\t{area[module]}\t{tests(module)}\t{limits(page)}"]
-        for title, places in groups.items():
+        titles, numbers = [], [0] * len(names)
+        for number, (title, places) in enumerate(groups.items()):
             told = {names[n - 1].split("::")[-1] for n in places}
-            where = anchor(text, told) if title else ""
-            lines.append(f"{unmarked(title)}\t{where}\t{''.join(map(digits, places))}")
-        out.append(lines)
+            titles.append((unmarked(title), anchor(text, told) if title else ""))
+            for n in places:
+                numbers[n - 1] = number
+        out[module] = area[module], tests(module), limits(page), titles, numbers
     return out
-
-
-def statistics(records):
-    return Counter(lines[0].split("\t")[1] for lines in records), sum(len(lines) - 1 for lines in records)

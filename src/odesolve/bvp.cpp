@@ -5,6 +5,7 @@ module nimblecas.odesolve;
 
 import std;
 import nimblecas.core;
+import :steppers;
 
 namespace nimblecas {
 
@@ -87,15 +88,14 @@ public:
         const auto simpson = [&](std::size_t i) {
             const std::size_t next = i + 1;
             const double h = mesh.t[next] - mesh.t[i];
-            for (std::size_t r = 0; r < n; ++r) {
-                e.middle[i][r] = 0.5 * (mesh.y[i][r] + mesh.y[next][r]) +
-                                 0.125 * h * (e.slope[i][r] - e.slope[next][r]);
+            for (const auto& [middle, y0, y1, f0, f1] : std::views::zip(e.middle[i], mesh.y[i], mesh.y[next], e.slope[i], e.slope[next])) {
+                middle = 0.5 * (y0 + y1) + 0.125 * h * (f0 - f1);
             }
             return system_.rhs_at(mesh.t[i] + 0.5 * h, e.middle[i], e.centre[i]).transform([&, i, next, h] {
-                for (std::size_t r = 0; r < n; ++r) {
-                    e.residual[i][r] = (mesh.y[next][r] - mesh.y[i][r]) / h -
-                                       (e.slope[i][r] + 4.0 * e.centre[i][r] + e.slope[next][r]) / 6.0;
-                    e.size = std::max(e.size, std::abs(e.residual[i][r]) / (1.0 + std::abs(e.centre[i][r])));
+                for (const auto& [residual, y0, y1, f0, f, f1] :
+                     std::views::zip(e.residual[i], mesh.y[i], mesh.y[next], e.slope[i], e.centre[i], e.slope[next])) {
+                    residual = (y1 - y0) / h - (f0 + 4.0 * f + f1) / 6.0;
+                    e.size = std::max(e.size, std::abs(residual) / (1.0 + std::abs(f)));
                 }
             });
         };
@@ -185,9 +185,7 @@ public:
         };
         return try_find_first(std::views::iota(0, 3), [&](int) {
             for (std::size_t i = 0; i < intervals; ++i) {
-                for (std::size_t r = 0; r < n; ++r) {
-                    moved.residual[i][r] = level * (1.0 + std::abs(e.centre[i][r])) * pattern[i][r];
-                }
+                std::ranges::transform(e.centre[i], pattern[i], moved.residual[i].begin(), [level](double f, double x) { return level * (1.0 + std::abs(f)) * x; });
             }
             return correction(mesh, moved).transform(large);
         }).transform([](const std::optional<bool>& found) { return found.has_value(); });
@@ -342,13 +340,14 @@ private:
             for (std::size_t r = n; r-- > 0;) {
                 const auto row = rows.row(r);
                 double value = row.back();
-                for (std::size_t c = 0; c < n; ++c) {
+                for (std::size_t c = 0; const auto& [own, x, ahead, y, end, z] :
+                                        std::views::zip(row.first(n), delta[i], row.subspan(n, n), delta[next], row.subspan(2 * n, n), last)) {
                     if (next != intervals) {
-                        value -= row.subspan(n, n)[c] * delta[next][c];
+                        value -= ahead * y;
                     }
-                    value -= row.subspan(2 * n, n)[c] * last[c];
-                    if (c > r) {
-                        value -= row[c] * delta[i][c];
+                    value -= end * z;
+                    if (c++ > r) {
+                        value -= own * x;
                     }
                 }
                 delta[i][r] = value / row[r];
@@ -377,8 +376,7 @@ private:
             for (std::size_t i = k + 1; i < work.rows(); ++i) {
                 const double factor = work[i, k] / work[k, k];
                 if (factor != 0.0) {
-                    std::ranges::transform(work.row(i), work.row(k), work.row(i).begin(),
-                                           [factor](double x, double u) { return x - factor * u; });
+                    odesolve_detail::update<double>(work.row(i), work.row(k), [factor](double x, double u) { return x - factor * u; });
                 }
             }
         }
@@ -394,11 +392,11 @@ auto cubic(double s, double h, std::span<const double> y0, std::span<const doubl
            std::span<const double> f0, std::span<const double> f1, Vector& y, Vector& slope) -> void {
     const double s2 = s * s;
     const double s3 = s2 * s;
-    for (std::size_t r = 0; r < y0.size(); ++r) {
-        y[r] = (1.0 - 3.0 * s2 + 2.0 * s3) * y0[r] + (3.0 * s2 - 2.0 * s3) * y1[r] +
-               h * ((s - 2.0 * s2 + s3) * f0[r] + (s3 - s2) * f1[r]);
-        slope[r] = 6.0 * (s - s2) * (y1[r] - y0[r]) / h + (1.0 - 4.0 * s + 3.0 * s2) * f0[r] +
-                   (3.0 * s2 - 2.0 * s) * f1[r];
+    for (const auto& [value, rate, a, b, fa, fb] : std::views::zip(y, slope, y0, y1, f0, f1)) {
+        value = (1.0 - 3.0 * s2 + 2.0 * s3) * a + (3.0 * s2 - 2.0 * s3) * b +
+                h * ((s - 2.0 * s2 + s3) * fa + (s3 - s2) * fb);
+        rate = 6.0 * (s - s2) * (b - a) / h + (1.0 - 4.0 * s + 3.0 * s2) * fa +
+               (3.0 * s2 - 2.0 * s) * fb;
     }
 }
 

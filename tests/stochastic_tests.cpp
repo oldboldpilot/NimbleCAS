@@ -407,6 +407,20 @@ auto main() -> int {
                                     == std::unexpected(MathError::domain_error),
                            "negative rate is domain_error");
               })
+        .test("too_many_lags_are_refused_before_any_memory_is_taken",
+              [](TestContext& t) {
+                  constexpr std::size_t most = std::numeric_limits<std::size_t>::max();
+                  const std::vector<Rational> x{Rational::from_int(1), Rational::from_int(2), Rational::from_int(4)};
+                  for (const std::size_t lag : {std::size_t{3}, most - 1, most}) {
+                      t.expect_error(nimblecas::autocovariance(x, lag, true), MathError::domain_error, "no pair is so far apart");
+                      t.expect_error(nimblecas::cross_covariance(x, x, lag, true), MathError::domain_error, "nor in two samples");
+                  }
+                  for (const std::size_t lag : {nimblecas::kMaxLag + 1, most}) {
+                      t.expect_error(nimblecas::yule_walker_autocorrelation(x, lag), MathError::domain_error, "the lags of an AR process");
+                      t.expect_error(nimblecas::ma_autocovariance(x, x.front(), lag), MathError::domain_error, "the lags of an MA process");
+                      t.expect_error(nimblecas::arma_spectral_density({}, x, 1.0, lag), MathError::domain_error, "the frequencies");
+                  }
+              })
         .test("arima_differencing_exact",
               [](TestContext& t) {
                   // nabla^1 {1,4,9,16} == {3,5,7}.

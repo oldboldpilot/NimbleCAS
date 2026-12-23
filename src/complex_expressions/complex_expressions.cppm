@@ -3,7 +3,9 @@
 // @author Olumuyiwa Oluwasanmi
 //
 // In an expression here the symbol i is the imaginary unit, and pi and e are the constants. Every
-// multivalued function takes its principal value, with the argument in (-pi, pi]. The one-argument
+// multivalued function takes its principal value, with the argument in (-pi, pi]. On the cuts, asin,
+// acos and atanh have their limits from above, atan and asinh those from the right: asin(2) has the
+// imaginary part ln(2 + sqrt(3)), where other programs give the opposite sign. The one-argument
 // functions conj, re, im, arg and abs are understood besides the elementary ones.
 //
 // The symbolic results hold wherever they are defined. Off the principal cut the argument of
@@ -33,7 +35,8 @@ struct ComplexParts {
 // The parts of e with the symbol z replaced by x + i y. Every other symbol stands for a real number.
 // not_implemented where the sign of a real quantity decides the branch and is not known: sqrt(a) or
 // ln(a) for a real symbol a, asin(a); a function of a complex argument that is not elementary; and an
-// expression above about 2500 nodes. domain_error when z is empty, i, or one of x and y.
+// expression above about 2500 nodes. division_by_zero at a pole. domain_error when z is empty, i, or one
+// of x and y.
 [[nodiscard]] auto complex_parts(const Expr& e, std::string_view z, std::string_view x, std::string_view y)
     -> Result<ComplexParts>;
 // The same for an expression whose symbols are all real.
