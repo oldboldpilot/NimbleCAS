@@ -117,6 +117,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_symconst.cpp
   src/standard_library/bind_symint.cpp
   src/standard_library/bind_tensor_algebra.cpp
+  src/standard_library/bind_three_body.cpp
   src/standard_library/bind_umbral.cpp
   src/standard_library/bind_vectorcalc.cpp
   src/standard_library/bind_wavelets.cpp
@@ -249,6 +250,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_symconst
   nimblecas_symint
   nimblecas_tensor_algebra
+  nimblecas_three_body
   nimblecas_umbral
   nimblecas_vectorcalc
   nimblecas_wavelets

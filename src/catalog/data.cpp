@@ -3958,6 +3958,29 @@ parallel_transport	auto parallel_transport(const Metric& m, const TransportPath&
 CoordinateMap	struct CoordinateMap	
 change_coordinates	auto change_coordinates(const Tensor& t, const CoordinateMap& map) -> Result<Tensor>	The components in the new coordinates, by the Jacobian dx/dy and its inverse. domain_error when the sizes differ, a new name is repeated or is already a constant of the tensor, or the Jacobian determinant is proved zero.
 change_coordinates	auto change_coordinates(const Metric& m, const CoordinateMap& map) -> Result<Metric>	)text",
+R"text(three_body	docs/reference/three_body.md	The restricted three-body problem: libration points, zero-velocity curves, Lyapunov and halo orbits, stability indices and manifolds; symplectic N bodies, Hill's problem and Edelbaum's estimate.
+libration_points	auto libration_points(double mu) -> Result<std::array<Vec3, 5>>	L1 (between the primaries), L2 (beyond the smaller), L3 (beyond the larger), L4 (y > 0), L5.
+jacobi_constant	auto jacobi_constant(const State& state, double mu) -> Result<double>	2 Omega = x^2 + y^2 + 2 (1 - mu) / r1 + 2 mu / r2 + mu (1 - mu)
+cr3bp_propagate	auto cr3bp_propagate(const State& state, double t, double mu) -> Result<State>	
+cr3bp_transition	auto cr3bp_transition(const State& state, double t, double mu) -> Result<Propagation>	
+Segment	struct Segment	
+zero_velocity_curve	auto zero_velocity_curve(double mu, double jacobi, double extent, int cells) -> Result<std::vector<Segment>>	The curve 2 Omega = jacobi in the plane z = 0 over [-extent, extent]^2, by marching squares on a grid of `cells` (2..2000) squares a side. Features smaller than a cell can be missed.
+PeriodicOrbit	struct PeriodicOrbit	
+correct_periodic_orbit	auto correct_periodic_orbit(const State& guess, double mu, Held held) -> Result<PeriodicOrbit>	Differential correction of (x0, 0, z0, 0, vy0, 0) to an orbit symmetric about the x-z plane, closing at its first return to the plane. A planar guess (z = 0) stays planar (Held::x only).
+lyapunov_orbit	auto lyapunov_orbit(double mu, int point, double amplitude) -> Result<PeriodicOrbit>	The planar Lyapunov orbit about L1, L2 or L3 (point 1, 2, 3) that starts `amplitude` towards negative x from the point, by continuation from the linear motion. not_implemented beyond half the distance from the point to the nearer primary.
+halo_orbit	auto halo_orbit(double mu, int point, double height) -> Result<PeriodicOrbit>	The halo orbit about L1 or L2 with z0 = `height` (negative: southern), continued from where the family branches off the Lyapunov orbits. Refused when the family turns before reaching it.
+continue_family	auto continue_family(const PeriodicOrbit& orbit, double mu, Held held, double step, int count) -> Result<std::vector<PeriodicOrbit>>	Natural continuation: count further members, the held coordinate advanced by `step` each.
+linear_libration_state	auto linear_libration_state(double mu, int point, double ax, double az, double phase_xy, double phase_z) -> Result<State>	The linear motion about a collinear point: in-plane amplitude ax (along x), out-of-plane az, with phases. A Lissajous path when the two frequencies differ; it is the linearisation only and is not corrected.
+manifold_states	auto manifold_states(const PeriodicOrbit& orbit, double mu, Manifold which, double offset, int count) -> Result<std::vector<State>>	`count` states displaced by `offset` (in position, either sign) from the orbit along the eigenvector of the largest real multiplier, equally spaced in time. Propagate them forwards for the unstable manifold and backwards for the stable one. domain_error when no multiplier exceeds 1.001 in magnitude.
+Body	struct Body	
+nbody_integrate	auto nbody_integrate(std::span<const Body> bodies, double gravitation, double t, std::size_t steps) -> Result<std::vector<Body>>	Yoshida's sixth-order symplectic method with `steps` equal steps to time t. At least 2 bodies, at most 64. There is no regularisation: a close approach needs more steps and a collision fails.
+Invariants	struct Invariants	
+nbody_invariants	auto nbody_invariants(std::span<const Body> bodies, double gravitation) -> Result<Invariants>	
+Choreography	struct Choreography	The figure-eight choreography of three equal masses (G = m = 1) and its period.
+figure_eight	auto figure_eight() -> Choreography	
+hill_jacobi_constant	auto hill_jacobi_constant(const State& state) -> Result<double>	
+hill_propagate	auto hill_propagate(const State& state, double t) -> Result<State>	
+edelbaum_delta_v	auto edelbaum_delta_v(double v0, double v1, double inclination_change) -> Result<double>	Edelbaum's velocity change between circular orbits of speeds v0 and v1 with an inclination change (radians, at most 2) by continuous low thrust.)text",
 R"text(umbral	docs/reference/umbral.md	Umbral calculus over Q: delta operators, Sheffer, Appell and basic sequences, umbral composition, connection constants, Riordan arrays.
 series_reversion	auto series_reversion(const BigPowerSeries& f) -> Result<BigPowerSeries>	The h with f(h(t)) = t, by Lagrange inversion. domain_error unless f(0) = 0, f'(0) != 0 and the order is 2 to kMaxUmbralOrder.
 derivative_delta	auto derivative_delta(std::size_t order) -> Result<BigPowerSeries>	The common delta operators as series in D. domain_error unless the order is 2 to kMaxUmbralOrder. Each has the basic sequence named.
