@@ -45,6 +45,16 @@ using namespace nimblecas::topology;
 | `linking_matrix(link, framings)`, `surgery_homology(matrix)` | Integral surgery on a framed link. |
 | `form_invariants`, `classify_form`, `e8_form`, `hyperbolic_form`, `direct_sum` | Integral symmetric bilinear forms. |
 
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `SurfaceType` | `orientable`, `genus` (handles when orientable, crosscaps when not), `euler_characteristic`, and `to_string()` (for example "torus"). Returned by `classify_surface` and `classify_edge_word`. |
+| `Presentation` | `generators` (numbered 1 to `generators`) and `relators` (words; a negative letter is an inverse). |
+| `AbelianGroup` | `rank`, and `torsion` (invariant factors, each dividing the next). `is_trivial()` is true for rank 0 with no torsion. `to_string()` gives the form. Returned by `abelianization`. |
+| `EdgePathGroup` | `presentation`, `generator_edges` (edge i goes with generator i + 1, lower vertex first) and `tree` (a spanning tree of the 1-skeleton). Returned by `edge_path_group`. |
+| `FormInvariants` | `rank` (the size of the matrix), `positive`, `negative`, `signature`, `even` (every x.x is even), `unimodular`, `determinant`, and `definite()`. Returned by `form_invariants`. Domain error when the matrix is not symmetric. |
+
 ## Errors
 
 | Error | When |

@@ -217,6 +217,18 @@ root. The first overload uses a finite-difference Jacobian; the second uses your
 analytic `J`. An under-determined system (`m < n`) is rejected up front with
 `domain_error`.
 
+## Multistart
+
+Runs a solver from many starting points. The result is the same for any number of threads.
+
+| Name | Meaning |
+| :--- | :--- |
+| `default_solver()` | The solver used when none is given: `newton`. |
+| `MultistartResult` | `result` (a `SolveResult`), `start_index` (the global index of the winning start) and `valid` (false when the subset gave no candidate). |
+| `parallel_multistart(F, starts, opts, solver, grain)` | Runs `solver` from every start, in parallel. Returns the converged root of smallest residual, ties to the lowest start index; if nothing converged, the smallest-residual iterate seen. Domain error only when no start gave a value, for example when `starts` is empty. |
+| `multistart_shard(F, starts, shard_index, num_shards, opts, solver)` | Runs the starts whose index i satisfies i modulo `num_shards` equal to `shard_index`. Returns this shard's best as a `MultistartResult`. An invalid result when `num_shards` is 0, `shard_index` is not below `num_shards`, or the shard gave no candidate. Stateless, for distribution across workers. |
+| `reduce_multistart(shard_results)` | The driver's reduction over the `MultistartResult`s of the shards. It uses the same order as `parallel_multistart`, so the answer is the same as one sweep over all the starts. Domain error when no shard gave a candidate. |
+
 ## Error model
 
 The failure policy distinguishes a **bad problem** (an error) from **failure to
