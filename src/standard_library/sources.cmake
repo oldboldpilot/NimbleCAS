@@ -103,6 +103,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_stationary.cpp
   src/standard_library/bind_stats.cpp
   src/standard_library/bind_stochastic.cpp
+  src/standard_library/bind_stochastic_calculus.cpp
   src/standard_library/bind_svd.cpp
   src/standard_library/bind_symbolic.cpp
   src/standard_library/bind_symconst.cpp
@@ -224,6 +225,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_stationary
   nimblecas_stats
   nimblecas_stochastic
+  nimblecas_stochastic_calculus
   nimblecas_svd
   nimblecas_symbolic
   nimblecas_symconst

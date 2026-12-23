@@ -110,6 +110,7 @@ auto bind_statinfer(Library& library) -> void;
 auto bind_stationary(Library& library) -> void;
 auto bind_stats(Library& library) -> void;
 auto bind_stochastic(Library& library) -> void;
+auto bind_stochastic_calculus(Library& library) -> void;
 auto bind_svd(Library& library) -> void;
 auto bind_symbolic(Library& library) -> void;
 auto bind_symconst(Library& library) -> void;
@@ -223,6 +224,7 @@ auto bind_all(Library& library) -> void {
     bind_stationary(library);
     bind_stats(library);
     bind_stochastic(library);
+    bind_stochastic_calculus(library);
     bind_svd(library);
     bind_symbolic(library);
     bind_symconst(library);

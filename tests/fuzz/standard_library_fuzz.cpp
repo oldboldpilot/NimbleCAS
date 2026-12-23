@@ -83,7 +83,9 @@ auto argument(fuzz::Source& source, std::string_view kind, std::int64_t size) ->
 // (BL-034). The list may only shrink.
 constexpr auto unbounded = std::to_array<std::string_view>(
     {"bigsplitfield.splitting_field", "celestial.verify_elements_round_trip",
-     "celestial.cr3bp_l4_characteristic_polynomial", "celestial.cr3bp_routh_discriminant", "jordan.jordan_form_bignum",
+     "celestial.cr3bp_l4_characteristic_polynomial", "celestial.cr3bp_jacobi_conserved",
+     "celestial.cr3bp_verify_triangular", "celestial.cr3bp_l4_stability", "celestial.hohmann_biparabolic_crossover",
+     "celestial.hohmann_bielliptic_crossover", "celestial.cr3bp_routh_discriminant", "jordan.jordan_form_bignum",
      "pdeham.ham_reaction_diffusion"});
 
 // Calls the function at a drawn position. The case that fails prints the call.

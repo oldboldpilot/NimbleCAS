@@ -2509,6 +2509,22 @@ target_link_libraries(standard_library_tests PRIVATE nimblecas_standard_library 
 add_test(NAME standard_library_tests COMMAND standard_library_tests)
 nimblecas_add_fuzz(standard_library nimblecas_fuzz_exact)
 
+# ---- nimblecas.stochastic_calculus : symbolic calculus of Ito and Stratonovich ----
+add_library(nimblecas_stochastic_calculus ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_stochastic_calculus PUBLIC
+  FILE_SET CXX_MODULES FILES src/stochastic_calculus/stochastic_calculus.cppm)
+target_sources(nimblecas_stochastic_calculus PRIVATE src/stochastic_calculus/stochastic_calculus.cpp)
+target_link_libraries(nimblecas_stochastic_calculus
+  PUBLIC nimblecas_core nimblecas_ratpoly nimblecas_symbolic std_module
+  PRIVATE nimblecas_simplify nimblecas_expand nimblecas_diff nimblecas_symint nimblecas_evalnum)
+add_executable(stochastic_calculus_tests tests/stochastic_calculus_tests.cpp)
+target_link_libraries(stochastic_calculus_tests
+  PRIVATE nimblecas_stochastic_calculus nimblecas_reader nimblecas_diff nimblecas_evalnum
+          nimblecas_testing std_module)
+add_test(NAME stochastic_calculus_tests COMMAND stochastic_calculus_tests)
+nimblecas_add_fuzz(stochastic_calculus nimblecas_symbolic nimblecas_ratpoly nimblecas_diff nimblecas_evalnum
+                   nimblecas_fuzz_exact)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
