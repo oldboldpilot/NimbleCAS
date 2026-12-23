@@ -81,7 +81,7 @@ auto main() -> int {
                   // base < 2 is a domain error.
                   auto bad = van_der_corput_rational(3, 1);
                   t.expect(!bad.has_value() &&
-                               bad.error() == nimblecas::MathError::domain_error,
+                               bad == std::unexpected(nimblecas::MathError::domain_error),
                            "van_der_corput_rational(base<2) yields domain_error");
               })
         .test("halton_first_points_exact",
@@ -102,7 +102,7 @@ auto main() -> int {
 
                   auto bad = halton_point_rational(1, 0);
                   t.expect(!bad.has_value() &&
-                               bad.error() == nimblecas::MathError::domain_error,
+                               bad == std::unexpected(nimblecas::MathError::domain_error),
                            "halton_point_rational(dimension 0) yields domain_error");
               })
         .test("hammersley_first_coordinate_is_index_over_n",
@@ -116,7 +116,7 @@ auto main() -> int {
                   }
                   auto bad = hammersley_point_rational(1, 0, 2);
                   t.expect(!bad.has_value() &&
-                               bad.error() == nimblecas::MathError::domain_error,
+                               bad == std::unexpected(nimblecas::MathError::domain_error),
                            "hammersley(total_n 0) yields domain_error");
               })
         .test("sobol_points_are_dyadic_exact",
@@ -142,7 +142,7 @@ auto main() -> int {
                   // Dimension beyond the built-in direction table is an honest domain error.
                   auto too_big = sobol_point_rational(1, 9);
                   t.expect(!too_big.has_value() &&
-                               too_big.error() == nimblecas::MathError::domain_error,
+                               too_big == std::unexpected(nimblecas::MathError::domain_error),
                            "sobol dimension > 8 yields domain_error");
               })
         .test("lattice_points_are_exact_fractions",
@@ -161,7 +161,7 @@ auto main() -> int {
                   }
                   auto bad = lattice_point_rational(0, 0, z);
                   t.expect(!bad.has_value() &&
-                               bad.error() == nimblecas::MathError::domain_error,
+                               bad == std::unexpected(nimblecas::MathError::domain_error),
                            "lattice(total_n 0) yields domain_error");
               })
         .test("qmc_integrate_constant_is_exactly_one",
@@ -287,7 +287,7 @@ auto main() -> int {
                   auto bad = rqmc_integrate([](std::span<const double> x) { return x[0]; }, 1, 10,
                                             1, 1);
                   t.expect(!bad.has_value() &&
-                               bad.error() == nimblecas::MathError::domain_error,
+                               bad == std::unexpected(nimblecas::MathError::domain_error),
                            "rqmc(replications<2) yields domain_error");
               })
         .test("parallel_qmc_integrate_matches_serial_bit_for_bit",
@@ -311,10 +311,10 @@ auto main() -> int {
                   }
                   // Domain errors mirror the serial version.
                   auto d0 = parallel_qmc_integrate(f, 0, 100);
-                  t.expect(!d0.has_value() && d0.error() == nimblecas::MathError::domain_error,
+                  t.expect(!d0.has_value() && d0 == std::unexpected(nimblecas::MathError::domain_error),
                            "parallel_qmc_integrate(dimension 0) yields domain_error");
                   auto n0 = parallel_qmc_integrate(f, 2, 0);
-                  t.expect(!n0.has_value() && n0.error() == nimblecas::MathError::domain_error,
+                  t.expect(!n0.has_value() && n0 == std::unexpected(nimblecas::MathError::domain_error),
                            "parallel_qmc_integrate(N 0) yields domain_error");
               })
         .test("parallel_rqmc_integrate_matches_serial_bit_for_bit",
@@ -342,7 +342,7 @@ auto main() -> int {
                   }
                   auto bad = parallel_rqmc_integrate(f, 1, 10, 1, 1);
                   t.expect(!bad.has_value() &&
-                               bad.error() == nimblecas::MathError::domain_error,
+                               bad == std::unexpected(nimblecas::MathError::domain_error),
                            "parallel_rqmc_integrate(replications<2) yields domain_error");
               })
         .test("rqmc_shard_reduction_is_partition_independent",
@@ -392,12 +392,12 @@ auto main() -> int {
                   // Domain errors: shard_index >= num_shards, and an empty shard span.
                   auto bad_shard = rqmc_shard(f, 2, N, reps, 4, 4, seed);
                   t.expect(!bad_shard.has_value() &&
-                               bad_shard.error() == nimblecas::MathError::domain_error,
+                               bad_shard == std::unexpected(nimblecas::MathError::domain_error),
                            "rqmc_shard(shard_index >= num_shards) yields domain_error");
                   std::vector<RqmcShardResult> empty;
                   auto bad_reduce = rqmc_reduce_shards(std::span<const RqmcShardResult>{empty});
                   t.expect(!bad_reduce.has_value() &&
-                               bad_reduce.error() == nimblecas::MathError::domain_error,
+                               bad_reduce == std::unexpected(nimblecas::MathError::domain_error),
                            "rqmc_reduce_shards(empty) yields domain_error");
               })
         .test("adaptive_qmc_refines_to_budget_or_tolerance",
@@ -418,11 +418,11 @@ auto main() -> int {
                   // Domain errors.
                   auto bad_tol = adaptive_qmc(f, 1, -1.0, 1000, 4, 1);
                   t.expect(!bad_tol.has_value() &&
-                               bad_tol.error() == nimblecas::MathError::domain_error,
+                               bad_tol == std::unexpected(nimblecas::MathError::domain_error),
                            "adaptive_qmc(tol<0) yields domain_error");
                   auto bad_budget = adaptive_qmc(f, 1, 1e-3, 0, 4, 1);
                   t.expect(!bad_budget.has_value() &&
-                               bad_budget.error() == nimblecas::MathError::domain_error,
+                               bad_budget == std::unexpected(nimblecas::MathError::domain_error),
                            "adaptive_qmc(max_points 0) yields domain_error");
               })
         .test("l2_discrepancy_matches_hand_value",
@@ -450,7 +450,7 @@ auto main() -> int {
                   // Empty set / dimension 0 are domain errors.
                   auto bad = l2_star_discrepancy_squared_exact(pts, 0);
                   t.expect(!bad.has_value() &&
-                               bad.error() == nimblecas::MathError::domain_error,
+                               bad == std::unexpected(nimblecas::MathError::domain_error),
                            "l2 discrepancy(dimension 0) yields domain_error");
               })
         .test("l2_discrepancy_of_many_points_keeps_its_digits",
@@ -469,10 +469,10 @@ auto main() -> int {
               [](TestContext& t) {
                   const auto f = [](std::span<const double> x) { return x[0]; };
                   auto d0 = qmc_integrate(f, 0, 100);
-                  t.expect(!d0.has_value() && d0.error() == nimblecas::MathError::domain_error,
+                  t.expect(!d0.has_value() && d0 == std::unexpected(nimblecas::MathError::domain_error),
                            "qmc_integrate(dimension 0) yields domain_error");
                   auto n0 = qmc_integrate(f, 1, 0);
-                  t.expect(!n0.has_value() && n0.error() == nimblecas::MathError::domain_error,
+                  t.expect(!n0.has_value() && n0 == std::unexpected(nimblecas::MathError::domain_error),
                            "qmc_integrate(N 0) yields domain_error");
               })
         .run();

@@ -149,24 +149,24 @@ auto main() -> int {
 
                   // b length disagreeing with the number of constraints m.
                   auto r1 = solve_ipm(A, std::vector<double>{4}, c);
-                  t.expect(!r1.has_value() && r1.error() == MathError::domain_error,
+                  t.expect(!r1.has_value() && r1 == std::unexpected(MathError::domain_error),
                            "b length mismatch is a domain error");
 
                   // Ragged A: the second row's width != n = c.size().
                   const std::vector<std::vector<double>> A_ragged{{1, 1, 1, 0}, {1, 2}};
                   auto r2 = solve_ipm(A_ragged, std::vector<double>{4, 5}, c);
-                  t.expect(!r2.has_value() && r2.error() == MathError::domain_error,
+                  t.expect(!r2.has_value() && r2 == std::unexpected(MathError::domain_error),
                            "ragged A is a domain error");
 
                   // Empty problem (m == 0).
                   auto r3 = solve_ipm({}, {}, c);
-                  t.expect(!r3.has_value() && r3.error() == MathError::domain_error,
+                  t.expect(!r3.has_value() && r3 == std::unexpected(MathError::domain_error),
                            "empty A is a domain error");
 
                   // Non-finite datum.
                   const std::vector<double> b_nan{std::numeric_limits<double>::quiet_NaN(), 5};
                   auto r4 = solve_ipm(A, b_nan, c);
-                  t.expect(!r4.has_value() && r4.error() == MathError::domain_error,
+                  t.expect(!r4.has_value() && r4 == std::unexpected(MathError::domain_error),
                            "non-finite b is a domain error");
               })
         .run();

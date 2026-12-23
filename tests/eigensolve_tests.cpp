@@ -273,7 +273,7 @@ auto vector_methods(TestContext& t) -> void {
     swap(0, 0) = 1.0;
     swap(1, 1) = -1.0;
     const auto stuck = power_iteration(*dense_problem(swap), {.max_iterations = 100});
-    t.expect(!stuck && stuck.error() == MathError::not_converged, "equal moduli");
+    t.expect(!stuck && stuck == std::unexpected(MathError::not_converged), "equal moduli");
 
     // Operators without a matrix.
     EigenProblem free{.size = 50, .apply = real_map([](std::span<const double> x) {
@@ -304,7 +304,7 @@ auto refusals(TestContext& t) -> void {
     // A non-symmetric operator declared symmetric.
     EigenProblem lie{.size = 20, .apply = as_operator(grcar(20)), .hermitian = true};
     const auto r = lanczos(lie, 2);
-    t.expect(!r && r.error() == MathError::domain_error, "false symmetry is detected");
+    t.expect(!r && r == std::unexpected(MathError::domain_error), "false symmetry is detected");
     EigenProblem broken{.size = 5, .apply = [](std::span<const ComplexDouble>) { return ComplexVector(5, 1.0 / 0.0); }};
     t.expect(!krylov_schur(broken, 1), "a non-finite operator");
     const auto one = dense_problem(laplacian(1));
@@ -312,7 +312,7 @@ auto refusals(TestContext& t) -> void {
     t.expect(!krylov_schur(*one, 2), "more eigenvalues than rows");
     // A shift on an eigenvalue has no inertia.
     const auto at = inertia_below(DenseMatrix::identity(4), 1.0);
-    t.expect(!at && at.error() == MathError::undefined_value, "inertia at an eigenvalue");
+    t.expect(!at && at == std::unexpected(MathError::undefined_value), "inertia at an eigenvalue");
 }
 
 auto polynomial_and_nonlinear(TestContext& t) -> void {

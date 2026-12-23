@@ -429,6 +429,32 @@ auto mathieu_region_matches_discriminant(double a, double q) -> Verdict {
     return fuzz::pass();
 }
 
+// Next to the poles a = k^2 the two ways still agree within their own estimates.
+auto determinant_next_to_poles(std::int64_t k, double exponent, double side, double t) -> Verdict {
+    const double a = static_cast<double>(k * k) + (side < 0 ? -1.0 : 1.0) * std::pow(10.0, -exponent);
+    const std::vector<double> theta{t};
+    const auto h = hill_determinant(a, theta);
+    const auto d = hill_discriminant([&](double x) -> Result<double> { return a + 2 * t * std::cos(2 * x); }, pi);
+    if (!h || !d) {
+        return fuzz::skip();
+    }
+    if (std::abs(h->discriminant - d->discriminant) > 3 * (h->error_estimate + d->error_estimate) + 2e-10) {
+        return std::format("a = {}: {} against {} with {} and {}", a, h->discriminant, d->discriminant,
+                           h->error_estimate, d->error_estimate);
+    }
+    return fuzz::pass();
+}
+
+// Every point of the stated range has a region.
+auto region_in_stated_range(double q, double share) -> Verdict {
+    const double a = std::lerp(-2.0 * std::abs(q), 1500.0, share);
+    const auto region = mathieu_region(a, q);
+    if (!region) {
+        return std::format("a = {}, q = {}: {}", a, q, to_string_view(region.error()));
+    }
+    return fuzz::pass();
+}
+
 auto determinant_matches_integration(double a, const Values& theta) -> Verdict {
     const auto h = hill_determinant(a, theta);
     const auto d = hill_discriminant(
@@ -728,6 +754,10 @@ auto main() -> int {
                   fuzz::any_real(), fuzz::any_real())
         // ComplexFloquetFactorisation::exponent_matrix, ComplexFloquetFactorisation::residual,
         // ComplexFloquetFactorisation::periodic_factor
+        .law("Hill determinant next to its poles", determinant_next_to_poles, fuzz::integers(0, 6),
+             fuzz::reals(1.5, 5.9), fuzz::reals(-1, 1), fuzz::reals(-1.5, 1.5))
+        .law("a region everywhere in the stated range", region_in_stated_range, fuzz::reals(-400, 400),
+             fuzz::reals(0, 1))
         .law("the fundamental matrices compose", fundamental_composes, matrices(1.5), matrices(1.5),
              fuzz::reals(-2, 2), fuzz::reals(-2, 2), fuzz::reals(-2, 2))
         .law("complex normal form", complex_form, matrices(2), matrices(1.5), periods(), fuzz::reals(0, 1))

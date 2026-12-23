@@ -501,7 +501,7 @@ auto main() -> int {
 
                   t.expect_eq(res1.executed, std::size_t{2}, "both tasks executed in run 1");
                   t.expect(!res1.outputs[t_err.value].has_value() &&
-                           res1.outputs[t_err.value].error() == MathError::division_by_zero,
+                           res1.outputs[t_err.value] == std::unexpected(MathError::division_by_zero),
                            "t_err produced division_by_zero in run 1");
                   t.expect(res1.outputs[t_ok.value].has_value() &&
                            decode_i64(res1.outputs[t_ok.value].value()) == 5,
@@ -519,7 +519,7 @@ auto main() -> int {
                            "run 2 outputs are BIT-IDENTICAL to run 1 (including cached math_error)");
                   t.expect_eq(res2.executed, std::size_t{0}, "run 2 executed count is 0");
                   t.expect(!res2.outputs[t_err.value].has_value() &&
-                           res2.outputs[t_err.value].error() == MathError::division_by_zero,
+                           res2.outputs[t_err.value] == std::unexpected(MathError::division_by_zero),
                            "t_err error reproduced identically in slot 0");
                   t.expect_eq(memo.stats().hits, std::uint64_t{2}, "2 memo hits recorded on run 2");
 
@@ -613,22 +613,22 @@ auto main() -> int {
 
                   // Exact error assertions
                   t.expect(!res_dedup.outputs[b_fail.value].has_value() &&
-                           res_dedup.outputs[b_fail.value].error() == MathError::domain_error,
+                           res_dedup.outputs[b_fail.value] == std::unexpected(MathError::domain_error),
                            "b_fail produced domain_error");
                   t.expect(!res_dedup.outputs[b_fail_dup.value].has_value() &&
-                           res_dedup.outputs[b_fail_dup.value].error() == MathError::domain_error,
+                           res_dedup.outputs[b_fail_dup.value] == std::unexpected(MathError::domain_error),
                            "b_fail_dup produced domain_error");
                   t.expect(!res_dedup.outputs[c_poison1.value].has_value() &&
-                           res_dedup.outputs[c_poison1.value].error() == MathError::domain_error,
+                           res_dedup.outputs[c_poison1.value] == std::unexpected(MathError::domain_error),
                            "c_poison1 poisoned with domain_error");
                   t.expect(!res_dedup.outputs[c_poison2.value].has_value() &&
-                           res_dedup.outputs[c_poison2.value].error() == MathError::domain_error,
+                           res_dedup.outputs[c_poison2.value] == std::unexpected(MathError::domain_error),
                            "c_poison2 poisoned with domain_error");
                   t.expect(!res_dedup.outputs[c_poison3.value].has_value() &&
-                           res_dedup.outputs[c_poison3.value].error() == MathError::domain_error,
+                           res_dedup.outputs[c_poison3.value] == std::unexpected(MathError::domain_error),
                            "c_poison3 poisoned with domain_error");
                   t.expect(!res_dedup.outputs[f_poison.value].has_value() &&
-                           res_dedup.outputs[f_poison.value].error() == MathError::domain_error,
+                           res_dedup.outputs[f_poison.value] == std::unexpected(MathError::domain_error),
                            "f_poison transitively poisoned with domain_error");
 
                   // Independent branch ran and succeeded
@@ -1123,7 +1123,7 @@ auto main() -> int {
                   pump.request_stop();
                   pump.join();
 
-                  t.expect(!res1.has_value() && res1.error() == MathError::distributed_error,
+                  t.expect(!res1.has_value() && res1 == std::unexpected(MathError::distributed_error),
                            "run 1 aborts with distributed_error on bridge_error");
                   t.expect(port1.state(1).has_value() && *port1.state(1) == nimblecas::BrokerPort::QState::completed,
                            "worker completed task with bridge_error");

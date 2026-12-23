@@ -157,7 +157,7 @@ auto main() -> int {
                       nimblecas::baum_welch(model, std::span<const std::vector<std::size_t>>{seqs}, 1);
                   if (!res) {
                       // Honest int64 ceiling: the exact ratios overflowed. Documented limit.
-                      t.expect(res.error() == MathError::overflow,
+                      t.expect(res == std::unexpected(MathError::overflow),
                                "Baum-Welch honestly reports int64 overflow when denominators blow up");
                       return;
                   }
@@ -191,15 +191,15 @@ auto main() -> int {
                   const std::vector<Rational> pi{rat(1, 2), rat(1, 2)};
                   const auto bad_a = mat({{rat(1, 2), rat(1, 4)}, {rat(1, 2), rat(1, 2)}});
                   const auto good_b = mat({{rat(9, 10), rat(1, 10)}, {rat(1, 5), rat(4, 5)}});
-                  t.expect(HiddenMarkovModel::make(pi, bad_a, good_b).error() ==
-                               MathError::domain_error,
+                  t.expect(HiddenMarkovModel::make(pi, bad_a, good_b) ==
+                               std::unexpected(MathError::domain_error),
                            "non-stochastic A is domain_error");
                   // Dimension mismatch: pi length 2 but A is 3x3.
                   const auto a3 = Matrix::identity(3);
                   const auto b3 = mat({{Rational::from_int(1)},
                                        {Rational::from_int(1)},
                                        {Rational::from_int(1)}});
-                  t.expect(HiddenMarkovModel::make(pi, a3, b3).error() == MathError::domain_error,
+                  t.expect(HiddenMarkovModel::make(pi, a3, b3) == std::unexpected(MathError::domain_error),
                            "dimension mismatch is domain_error");
                   // Impossible observation: symbol 1 can never be emitted -> P(O) = 0.
                   const auto a2 = mat({{rat(1, 2), rat(1, 2)}, {rat(1, 2), rat(1, 2)}});
@@ -207,19 +207,19 @@ auto main() -> int {
                                           {Rational::from_int(1), Rational{}}});
                   const auto imposs = HiddenMarkovModel::make(pi, a2, b_deg).value();
                   const std::vector<std::size_t> o1{1};
-                  t.expect(nimblecas::posteriors(imposs, std::span<const std::size_t>{o1}).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::posteriors(imposs, std::span<const std::size_t>{o1}) ==
+                               std::unexpected(MathError::domain_error),
                            "P(O) = 0 posteriors is domain_error");
                   // Symbol index out of range (M = 2, symbol 2).
                   const auto model = build_model();
                   const std::vector<std::size_t> oob{2};
-                  t.expect(nimblecas::forward(model, std::span<const std::size_t>{oob}).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::forward(model, std::span<const std::size_t>{oob}) ==
+                               std::unexpected(MathError::domain_error),
                            "out-of-range symbol is domain_error");
                   // Empty observation sequence.
                   const std::vector<std::size_t> empty;
-                  t.expect(nimblecas::forward(model, std::span<const std::size_t>{empty}).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::forward(model, std::span<const std::size_t>{empty}) ==
+                               std::unexpected(MathError::domain_error),
                            "empty observation is domain_error");
               })
         .run();

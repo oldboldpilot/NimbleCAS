@@ -236,8 +236,8 @@ auto main() -> int {
         .test("errors_and_exact_division",
               [](TestContext& t) {
                   // Zero denominator is a division-by-zero error.
-                  t.expect(partial_fractions(ipoly({1}), RationalPoly{}).error() ==
-                               MathError::division_by_zero,
+                  t.expect(partial_fractions(ipoly({1}), RationalPoly{}) ==
+                               std::unexpected(MathError::division_by_zero),
                            "zero denominator fails");
                   // A/B with B a constant is purely polynomial: (2x)/2 = x.
                   const auto pf = partial_fractions(ipoly({0, 2}), ipoly({2})).value();

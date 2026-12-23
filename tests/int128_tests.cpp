@@ -56,23 +56,23 @@ auto main() -> int {
                   t.expect_eq(int128_to_string(i128("007")), std::string("7"), "leading zeros parse");
 
                   // Malformed input is syntax_error, not a wrapped or partial value.
-                  t.expect(int128_from_string("").error() == MathError::syntax_error, "empty is syntax_error");
-                  t.expect(int128_from_string("-").error() == MathError::syntax_error, "lone sign is syntax_error");
-                  t.expect(int128_from_string("12a").error() == MathError::syntax_error, "trailing garbage is syntax_error");
-                  t.expect(int128_from_string("1.5").error() == MathError::syntax_error, "decimal point is syntax_error");
-                  t.expect(int128_from_string(" 3").error() == MathError::syntax_error, "leading space is syntax_error");
+                  t.expect(int128_from_string("") == std::unexpected(MathError::syntax_error), "empty is syntax_error");
+                  t.expect(int128_from_string("-") == std::unexpected(MathError::syntax_error), "lone sign is syntax_error");
+                  t.expect(int128_from_string("12a") == std::unexpected(MathError::syntax_error), "trailing garbage is syntax_error");
+                  t.expect(int128_from_string("1.5") == std::unexpected(MathError::syntax_error), "decimal point is syntax_error");
+                  t.expect(int128_from_string(" 3") == std::unexpected(MathError::syntax_error), "leading space is syntax_error");
               })
         .test("int128_parse_overflow",
               [](TestContext& t) {
                   // One past each boundary must report overflow rather than wrap.
-                  t.expect(int128_from_string("170141183460469231731687303715884105728").error() ==
-                               MathError::overflow,
+                  t.expect(int128_from_string("170141183460469231731687303715884105728") ==
+                               std::unexpected(MathError::overflow),
                            "INT128_MAX + 1 overflows");
-                  t.expect(int128_from_string("-170141183460469231731687303715884105729").error() ==
-                               MathError::overflow,
+                  t.expect(int128_from_string("-170141183460469231731687303715884105729") ==
+                               std::unexpected(MathError::overflow),
                            "INT128_MIN - 1 overflows");
-                  t.expect(int128_from_string("999999999999999999999999999999999999999999").error() ==
-                               MathError::overflow,
+                  t.expect(int128_from_string("999999999999999999999999999999999999999999") ==
+                               std::unexpected(MathError::overflow),
                            "a 42-digit value overflows");
               })
         .test("checked_arithmetic_boundary",
@@ -86,9 +86,9 @@ auto main() -> int {
 
                   // A product that does not fit: MAX * 2 overflows the 128-bit ceiling.
                   const Int128 mx = i128(kMax);
-                  t.expect(checked_mul(mx, 2).error() == MathError::overflow, "MAX * 2 overflows");
-                  t.expect(checked_add(mx, 1).error() == MathError::overflow, "MAX + 1 overflows");
-                  t.expect(checked_sub(i128(kMin), 1).error() == MathError::overflow, "MIN - 1 overflows");
+                  t.expect(checked_mul(mx, 2) == std::unexpected(MathError::overflow), "MAX * 2 overflows");
+                  t.expect(checked_add(mx, 1) == std::unexpected(MathError::overflow), "MAX + 1 overflows");
+                  t.expect(checked_sub(i128(kMin), 1) == std::unexpected(MathError::overflow), "MIN - 1 overflows");
 
                   // Non-overflowing checked ops return the exact value.
                   t.expect_eq(checked_add(e18, e18).value(), i128("2000000000000000000"), "10^18 + 10^18 = 2*10^18");
@@ -102,7 +102,7 @@ auto main() -> int {
                   t.expect(Rational128::from_int(7).is_integer(), "7 is integral");
                   t.expect(r128(2, -4).denominator() > 0, "denominator kept positive");
                   t.expect(!Rational128::make(1, 0).has_value(), "1/0 is division_by_zero");
-                  t.expect(Rational128::make(1, 0).error() == MathError::division_by_zero, "1/0 error is division_by_zero");
+                  t.expect(Rational128::make(1, 0) == std::unexpected(MathError::division_by_zero), "1/0 error is division_by_zero");
               })
         .test("rational128_exact_beyond_int64",
               [](TestContext& t) {
@@ -142,18 +142,18 @@ auto main() -> int {
               })
         .test("rational128_error_paths",
               [](TestContext& t) {
-                  t.expect(r128(1, 2).divide(Rational128{}).error() == MathError::division_by_zero,
+                  t.expect(r128(1, 2).divide(Rational128{}) == std::unexpected(MathError::division_by_zero),
                            "divide by zero fails");
-                  t.expect(Rational128{}.reciprocal().error() == MathError::division_by_zero,
+                  t.expect(Rational128{}.reciprocal() == std::unexpected(MathError::division_by_zero),
                            "reciprocal of zero fails");
 
                   // Overflow past 128 bits is reported, not wrapped: MAX * 2.
                   auto max_rat = r128(i128(kMax), 1);
-                  t.expect(max_rat.multiply(Rational128::from_int(2)).error() == MathError::overflow,
+                  t.expect(max_rat.multiply(Rational128::from_int(2)) == std::unexpected(MathError::overflow),
                            "128-bit overflow in multiply is reported");
                   // Adding fractions whose common denominator overflows also surfaces overflow.
                   auto big = r128(i128(kMax), i128("1000000000000000000"));
-                  t.expect(big.add(big).error() == MathError::overflow,
+                  t.expect(big.add(big) == std::unexpected(MathError::overflow),
                            "overflow in the cross-multiplied denominator is reported");
               })
         .test("rational128_int128_min_boundary_guards",
@@ -162,10 +162,10 @@ auto main() -> int {
                   // or denominator (negating/normalising it would overflow) rather than risk UB.
                   // These regression-lock the guards the review verified.
                   auto n_min = Rational128::make(i128(kMin), 1);
-                  t.expect(!n_min.has_value() && n_min.error() == MathError::overflow,
+                  t.expect(!n_min.has_value() && n_min == std::unexpected(MathError::overflow),
                            "make(INT128_MIN, 1) rejected as overflow (no UB)");
                   auto d_min = Rational128::make(1, i128(kMin));
-                  t.expect(!d_min.has_value() && d_min.error() == MathError::overflow,
+                  t.expect(!d_min.has_value() && d_min == std::unexpected(MathError::overflow),
                            "make(1, INT128_MIN) rejected as overflow (no UB)");
                   // A value one above the minimum is fine, and INT128_MAX as a numerator works.
                   const auto ok = Rational128::make(i128("-170141183460469231731687303715884105727"), 1);

@@ -76,7 +76,7 @@ auto main() -> int {
                   // dimension mismatch is a domain error.
                   const DifferentialForm other =
                       DifferentialForm::basis(Coords{"x", "y"}, {0}, I(1)).value();
-                  t.expect(wedge(a, other).error() == MathError::domain_error,
+                  t.expect(wedge(a, other) == std::unexpected(MathError::domain_error),
                            "wedge of forms over different coordinates fails");
               })
         .test("wedge_degree_overflow_is_zero",
@@ -145,11 +145,11 @@ auto main() -> int {
                   // A non-identity (here, scaled) metric is honestly rejected.
                   std::vector<std::vector<Expr>> scaled = euclid;
                   scaled[0][0] = I(2);
-                  t.expect(hodge_star(dx, scaled).error() == MathError::not_implemented,
+                  t.expect(hodge_star(dx, scaled) == std::unexpected(MathError::not_implemented),
                            "non-Euclidean metric returns not_implemented, never a wrong dual");
                   // Wrong-sized metric is a domain error.
                   const std::vector<std::vector<Expr>> small{{I(1), I(0)}, {I(0), I(1)}};
-                  t.expect(hodge_star(dx, small).error() == MathError::domain_error,
+                  t.expect(hodge_star(dx, small) == std::unexpected(MathError::domain_error),
                            "metric of wrong dimension fails");
               })
         .test("interior_product",
@@ -162,7 +162,7 @@ auto main() -> int {
                            "dx component is -y");
                   t.expect(iv.component({1}).value() == x, "dy component is x");
                   // Wrong-length vector field is a domain error.
-                  t.expect(interior_product(dxdy, {x, y}).error() == MathError::domain_error,
+                  t.expect(interior_product(dxdy, {x, y}) == std::unexpected(MathError::domain_error),
                            "vector field of wrong length fails");
               })
         .test("is_closed_and_is_exact",
@@ -178,7 +178,7 @@ auto main() -> int {
                   // is_exact is sound-but-partial: true only for the zero form.
                   const DifferentialForm zero1 = DifferentialForm::zero(coords, 1);
                   t.expect(is_exact(zero1).value(), "the zero form is exact");
-                  t.expect(is_exact(w_open).error() == MathError::not_implemented,
+                  t.expect(is_exact(w_open) == std::unexpected(MathError::not_implemented),
                            "general exactness is honestly not decided");
               })
         .test("component_canonicalization_and_bounds",
@@ -188,9 +188,9 @@ auto main() -> int {
                   t.expect(w.component({1, 0}).value() == S(Expr::product({I(-1), x})),
                            "component(1,0) = -x (antisymmetry)");
                   t.expect(w.component({0, 0}).value() == I(0), "repeated index gives 0");
-                  t.expect(w.component({0, 3}).error() == MathError::domain_error,
+                  t.expect(w.component({0, 3}) == std::unexpected(MathError::domain_error),
                            "index out of range is a domain error");
-                  t.expect(w.component({0}).error() == MathError::domain_error,
+                  t.expect(w.component({0}) == std::unexpected(MathError::domain_error),
                            "wrong-length index tuple is a domain error");
               })
         .run();

@@ -168,7 +168,7 @@ auto main() -> int {
                   const double nan = std::numeric_limits<double>::quiet_NaN();
                   auto r = plot_function([nan](double) { return nan; }, 0.0, 1.0, 4, tiny());
                   t.expect(!r.has_value(), "all-non-finite samples fail");
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "reported as domain_error");
               })
         .test("title_is_xml_escaped",
@@ -194,7 +194,7 @@ auto main() -> int {
                   std::vector<double> ys{0.0, 1.0};
                   auto r = plot_line(xs, ys, tiny());
                   t.expect(!r.has_value(), "mismatched xs/ys lengths fail");
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "length mismatch -> domain_error");
               })
         .test("domain_error_empty_data",
@@ -203,7 +203,7 @@ auto main() -> int {
                   std::vector<double> ys{};
                   auto r = plot_line(xs, ys, tiny());
                   t.expect(!r.has_value(), "empty data fails");
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "empty data -> domain_error");
               })
         .test("domain_error_non_positive_dimensions",
@@ -213,12 +213,12 @@ auto main() -> int {
                   PlotOptions w0 = tiny();
                   w0.width = 0;
                   auto r0 = plot_line(xs, ys, w0);
-                  t.expect(!r0.has_value() && r0.error() == MathError::domain_error,
+                  t.expect(!r0.has_value() && r0 == std::unexpected(MathError::domain_error),
                            "width <= 0 -> domain_error");
                   PlotOptions h0 = tiny();
                   h0.height = -5;
                   auto r1 = plot_line(xs, ys, h0);
-                  t.expect(!r1.has_value() && r1.error() == MathError::domain_error,
+                  t.expect(!r1.has_value() && r1 == std::unexpected(MathError::domain_error),
                            "height <= 0 -> domain_error");
               })
         .test("domain_error_margin_leaves_no_plot_area",
@@ -228,7 +228,7 @@ auto main() -> int {
                   PlotOptions o = tiny();
                   o.margin = 60;  // 2*60 >= 100 -> no inner rectangle
                   auto r = plot_line(xs, ys, o);
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "oversized margin -> domain_error");
               })
         .test("domain_error_non_finite_direct_input",
@@ -240,12 +240,12 @@ auto main() -> int {
                   std::vector<double> xs{0.0, nan};
                   std::vector<double> ys{0.0, 1.0};
                   auto r = plot_line(xs, ys, tiny());
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "non-finite x in plot_line -> domain_error");
                   std::vector<double> ys2{0.0, inf};
                   std::vector<double> xs2{0.0, 1.0};
                   auto r2 = plot_scatter(xs2, ys2, tiny());
-                  t.expect(!r2.has_value() && r2.error() == MathError::domain_error,
+                  t.expect(!r2.has_value() && r2 == std::unexpected(MathError::domain_error),
                            "non-finite y in plot_scatter -> domain_error");
               })
         .test("domain_error_negative_margin",
@@ -255,16 +255,16 @@ auto main() -> int {
                   PlotOptions o = tiny();
                   o.margin = -5;  // negative margin would push points off-canvas
                   auto r = plot_line(xs, ys, o);
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "negative margin -> domain_error");
               })
         .test("domain_error_function_bad_samples_and_domain",
               [](TestContext& t) {
                   auto few = plot_function([](double x) { return x; }, 0.0, 1.0, 1, tiny());
-                  t.expect(!few.has_value() && few.error() == MathError::domain_error,
+                  t.expect(!few.has_value() && few == std::unexpected(MathError::domain_error),
                            "samples < 2 -> domain_error");
                   auto inv = plot_function([](double x) { return x; }, 1.0, 1.0, 5, tiny());
-                  t.expect(!inv.has_value() && inv.error() == MathError::domain_error,
+                  t.expect(!inv.has_value() && inv == std::unexpected(MathError::domain_error),
                            "xmin >= xmax -> domain_error");
               })
         .run();

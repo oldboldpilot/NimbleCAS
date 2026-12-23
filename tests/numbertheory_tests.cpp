@@ -110,13 +110,13 @@ auto main() -> int {
 
                   // Non-coprime and non-positive modulus are domain errors.
                   auto e1 = mod_inverse(bi("4"), bi("6"));  // gcd(4, 6) == 2
-                  t.expect(!e1.has_value() && e1.error() == MathError::domain_error,
+                  t.expect(!e1.has_value() && e1 == std::unexpected(MathError::domain_error),
                            "non-coprime inverse is a domain error");
                   auto e2 = mod_inverse(bi("3"), bi("0"));
-                  t.expect(!e2.has_value() && e2.error() == MathError::domain_error,
+                  t.expect(!e2.has_value() && e2 == std::unexpected(MathError::domain_error),
                            "modulus 0 is a domain error");
                   auto e3 = mod_inverse(bi("3"), bi("-11"));
-                  t.expect(!e3.has_value() && e3.error() == MathError::domain_error,
+                  t.expect(!e3.has_value() && e3 == std::unexpected(MathError::domain_error),
                            "negative modulus is a domain error");
               })
         .test("is_probable_prime_true",
@@ -210,16 +210,16 @@ auto main() -> int {
 
                   // Failure modes.
                   auto e1 = crt({bi("2"), bi("3")}, {bi("4"), bi("6")});  // gcd(4,6) == 2
-                  t.expect(!e1.has_value() && e1.error() == MathError::domain_error,
+                  t.expect(!e1.has_value() && e1 == std::unexpected(MathError::domain_error),
                            "non-coprime moduli is a domain error");
                   auto e2 = crt({bi("2")}, {bi("3"), bi("5")});  // length mismatch
-                  t.expect(!e2.has_value() && e2.error() == MathError::domain_error,
+                  t.expect(!e2.has_value() && e2 == std::unexpected(MathError::domain_error),
                            "length mismatch is a domain error");
                   auto e3 = crt({}, {});  // empty
-                  t.expect(!e3.has_value() && e3.error() == MathError::domain_error,
+                  t.expect(!e3.has_value() && e3 == std::unexpected(MathError::domain_error),
                            "empty input is a domain error");
                   auto e4 = crt({bi("2")}, {bi("0")});  // modulus < 1
-                  t.expect(!e4.has_value() && e4.error() == MathError::domain_error,
+                  t.expect(!e4.has_value() && e4 == std::unexpected(MathError::domain_error),
                            "modulus < 1 is a domain error");
               })
         .test("jacobi_symbol",
@@ -245,13 +245,13 @@ auto main() -> int {
 
                   // Even or non-positive n is a domain error.
                   auto e1 = jacobi_symbol(bi("3"), bi("4"));
-                  t.expect(!e1.has_value() && e1.error() == MathError::domain_error,
+                  t.expect(!e1.has_value() && e1 == std::unexpected(MathError::domain_error),
                            "even modulus is a domain error");
                   auto e2 = jacobi_symbol(bi("3"), bi("-5"));
-                  t.expect(!e2.has_value() && e2.error() == MathError::domain_error,
+                  t.expect(!e2.has_value() && e2 == std::unexpected(MathError::domain_error),
                            "negative modulus is a domain error");
                   auto e3 = jacobi_symbol(bi("3"), bi("0"));
-                  t.expect(!e3.has_value() && e3.error() == MathError::domain_error,
+                  t.expect(!e3.has_value() && e3 == std::unexpected(MathError::domain_error),
                            "zero modulus is a domain error");
               })
         .test("rsa_roundtrip",
@@ -285,13 +285,13 @@ auto main() -> int {
 
                   // Too-small key size is a domain error.
                   auto e = rsa_generate(8, 1);
-                  t.expect(!e.has_value() && e.error() == MathError::domain_error,
+                  t.expect(!e.has_value() && e == std::unexpected(MathError::domain_error),
                            "rsa_generate(8) is a domain error");
               })
         .test("a_key_size_that_cannot_be_searched",
               [](TestContext& t) {
                   const auto key = nimblecas::rsa_generate(std::uint64_t{1} << 40U, 1);
-                  t.expect(!key && key.error() == nimblecas::MathError::overflow, "refused");
+                  t.expect(!key && key == std::unexpected(nimblecas::MathError::overflow), "refused");
               })
         .test("strong_pseudoprime_to_twelve_bases",
               [](TestContext& t) {

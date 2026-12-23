@@ -218,30 +218,30 @@ auto main() -> int {
         .test("error_and_boundary_cases",
               [&](TestContext& t) {
                   // Non-square component matrix is a domain error.
-                  t.expect(make_metric({"x", "y"}, {{I(1), I(0)}}).error() ==
-                               MathError::domain_error,
+                  t.expect(make_metric({"x", "y"}, {{I(1), I(0)}}) ==
+                               std::unexpected(MathError::domain_error),
                            "non-square metric rejected");
 
                   // Singular metric (det = 0) has no inverse.
                   const auto singular = make_metric({"u", "v"}, {{I(1), I(1)}, {I(1), I(1)}}).value();
-                  t.expect(inverse_metric(singular).error() == MathError::domain_error,
+                  t.expect(inverse_metric(singular) == std::unexpected(MathError::domain_error),
                            "singular metric -> domain_error");
-                  t.expect(scalar_curvature(singular).error() == MathError::domain_error,
+                  t.expect(scalar_curvature(singular) == std::unexpected(MathError::domain_error),
                            "curvature of singular metric fails on the railway");
 
                   // Dimension beyond the cofactor cap (n > 5) is not implemented.
                   const auto big = make_metric({"a", "b", "c", "d", "e", "f"},
                                          identity_components(6))
                                  .value();
-                  t.expect(inverse_metric(big).error() == MathError::not_implemented,
+                  t.expect(inverse_metric(big) == std::unexpected(MathError::not_implemented),
                            "n > 5 -> not_implemented");
-                  t.expect(metric_determinant(big).error() == MathError::not_implemented,
+                  t.expect(metric_determinant(big) == std::unexpected(MathError::not_implemented),
                            "det for n > 5 -> not_implemented");
 
                   // Vector-length mismatch in the covariant derivative is a domain error.
                   const auto flat2 = make_metric({"x", "y"}, identity_components(2)).value();
-                  t.expect(covariant_derivative_vector(flat2, {I(1)}).error() ==
-                               MathError::domain_error,
+                  t.expect(covariant_derivative_vector(flat2, {I(1)}) ==
+                               std::unexpected(MathError::domain_error),
                            "covariant derivative rejects wrong-length field");
               })
         .test("expr_determinant_general_square",
@@ -255,10 +255,10 @@ auto main() -> int {
                       {Expr::product({a, d}),
                        Expr::product({Expr::integer(-1), b, c})})).value();
                   t.expect(det.has_value() && det->is_equivalent_to(want), "det [[a,b],[c,d]] = ad - bc");
-                  t.expect(expr_determinant(ExprMatrix{{a, b}}).error() == MathError::domain_error,
+                  t.expect(expr_determinant(ExprMatrix{{a, b}}) == std::unexpected(MathError::domain_error),
                            "non-square is a domain error");
                   ExprMatrix big(6, std::vector<Expr>(6, a));
-                  t.expect(expr_determinant(big).error() == MathError::not_implemented,
+                  t.expect(expr_determinant(big) == std::unexpected(MathError::not_implemented),
                            "beyond the cofactor cap is not_implemented");
               })
         .run();

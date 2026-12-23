@@ -114,10 +114,10 @@ auto main() -> int {
               [](TestContext& t) {
                   const BigMatrix a = mat({{bi(1), bi(2), bi(3)}, {bi(4), bi(5), bi(6)}});
                   auto factors = nimblecas::invariant_factors(a);
-                  t.expect(!factors.has_value() && factors.error() == MathError::domain_error,
+                  t.expect(!factors.has_value() && factors == std::unexpected(MathError::domain_error),
                            "invariant_factors of a 2x3 matrix -> domain_error");
                   auto mp = nimblecas::minimal_polynomial(a);
-                  t.expect(!mp.has_value() && mp.error() == MathError::domain_error,
+                  t.expect(!mp.has_value() && mp == std::unexpected(MathError::domain_error),
                            "minimal_polynomial of a 2x3 matrix -> domain_error");
               })
         .run();

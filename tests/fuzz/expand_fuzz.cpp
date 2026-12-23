@@ -31,7 +31,7 @@ auto same_value(const Expr& u, const Result<Expr>& v, const BigRational& x, cons
     -> fuzz::Verdict {
     const auto before = fuzz::exact_value(u, x, y);
     if (!v) {
-        return holds(!before || v.error() == MathError::overflow,
+        return holds(!before || v == std::unexpected(MathError::overflow),
                      std::format("refused a defined expression: {}", to_string_view(v.error())));
     }
     if (!before) {
@@ -171,7 +171,7 @@ auto modulo(const Expr& u, std::int64_t k) -> fuzz::Verdict {
     const auto v = expand_modulo(u, given);
     const auto before = at_the_triple(u, k);
     if (!v) {
-        return holds(!before || v.error() == MathError::overflow, "refused a defined expression");
+        return holds(!before || v == std::unexpected(MathError::overflow), "refused a defined expression");
     }
     if (!degree_in_r_is_reduced(*v)) {
         return std::format("r^2 is left in {}", v->to_string());
@@ -234,7 +234,7 @@ auto bad_relations(const Expr& square) -> fuzz::Verdict {
     const std::vector<SquareRelation> twice{{.symbol = "r", .square = Expr::integer(2)},
                                             {.symbol = "r", .square = Expr::integer(3)}};
     const auto v = expand_modulo(Expr::symbol("x"), given);
-    const bool refused = !v && v.error() == MathError::domain_error;
+    const bool refused = !v && v == std::unexpected(MathError::domain_error);
     return holds(refused == !free_of(square, Expr::symbol("x")) &&
                      !expand_modulo(square, twice),
                  "a relation was wrongly accepted or refused");

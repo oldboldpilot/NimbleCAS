@@ -61,13 +61,13 @@ auto main() -> int {
                                std::format("derivative {}", order));
                       ++order;
                   }
-                  t.expect(implicit_derivative(circle, "x", "y", 0).error() ==
-                               MathError::domain_error,
+                  t.expect(implicit_derivative(circle, "x", "y", 0) ==
+                               std::unexpected(MathError::domain_error),
                            "order 0");
-                  t.expect(implicit_derivative(x, "x", "y", 1).error() == MathError::domain_error,
+                  t.expect(implicit_derivative(x, "x", "y", 1) == std::unexpected(MathError::domain_error),
                            "F_y = 0");
-                  t.expect(implicit_derivative(circle, "x", "y", 9).error() ==
-                               MathError::not_implemented,
+                  t.expect(implicit_derivative(circle, "x", "y", 9) ==
+                               std::unexpected(MathError::not_implemented),
                            "order 9");
               })
         .test("transcendental_derivative",
@@ -83,8 +83,8 @@ auto main() -> int {
                       t.expect(v && std::abs(*v - want) < 1e-12,
                                std::format("tree derivative {}", order));
                   }
-                  t.expect(implicit_series(f, "x", "y", q(0), q(0), 4).error() ==
-                               MathError::not_implemented,
+                  t.expect(implicit_series(f, "x", "y", q(0), q(0), 4) ==
+                               std::unexpected(MathError::not_implemented),
                            "series needs a polynomial");
               })
         .test("series",
@@ -99,27 +99,27 @@ auto main() -> int {
                   // Through (3/5, 4/5): slope -3/4, second coefficient -125/128.
                   expect_series(t, implicit_series(circle, "x", "y", q(3, 5), q(4, 5), 3),
                                 {q(4, 5), q(-3, 4), q(-125, 128)}, "shifted");
-                  t.expect(implicit_series(circle, "x", "y", q(1), q(0), 1).error() ==
-                               MathError::domain_error,
+                  t.expect(implicit_series(circle, "x", "y", q(1), q(0), 1) ==
+                               std::unexpected(MathError::domain_error),
                            "singular point");
-                  t.expect(implicit_series(circle, "x", "y", q(0), q(2), 3).error() ==
-                               MathError::domain_error,
+                  t.expect(implicit_series(circle, "x", "y", q(0), q(2), 3) ==
+                               std::unexpected(MathError::domain_error),
                            "not on the curve");
-                  t.expect(implicit_series(circle, "x", "y", q(0), q(1), 129).error() ==
-                               MathError::not_implemented,
+                  t.expect(implicit_series(circle, "x", "y", q(0), q(1), 129) ==
+                               std::unexpected(MathError::not_implemented),
                            "order 129");
               })
         .test("size_limits",
               [&](TestContext& t) {
                   const auto f = Expr::sum({y, num(-1), neg(x.mul(sq(y)))});
-                  t.expect(implicit_series(f, "x", "y", q(0), q(1), 113).error() ==
-                               MathError::not_implemented,
+                  t.expect(implicit_series(f, "x", "y", q(0), q(1), 113) ==
+                               std::unexpected(MathError::not_implemented),
                            "order^2 budget");
                   const auto g = Expr::sum(
                       {y.add(num(-2)).pow(Expr::rational(-3, 7).value()),
                        Expr::apply("sqrt", {y}).pow(x.add(y))});
-                  t.expect(implicit_derivative(g, "x", "y", 6).error() ==
-                               MathError::not_implemented,
+                  t.expect(implicit_derivative(g, "x", "y", 6) ==
+                               std::unexpected(MathError::not_implemented),
                            "expression budget");
               })
         .test("sparse_high_order",
@@ -143,8 +143,8 @@ auto main() -> int {
                   t.expect(s && s->v.is_equal(series({q(1), q(1, 2), q(-1, 2), q(0)})), "v");
                   // u v = 1 and u = v at (0, 0, 0) is not on the curve.
                   const ImplicitSystem singular{u.mul(v).add(neg(x)), u.add(neg(v))};
-                  t.expect(implicit_series_system(singular, {q(0), q(0), q(0)}, 3).error() ==
-                               MathError::domain_error,
+                  t.expect(implicit_series_system(singular, {q(0), q(0), q(0)}, 3) ==
+                               std::unexpected(MathError::domain_error),
                            "singular Jacobian");
               })
         .test("lagrange",
@@ -155,8 +155,8 @@ auto main() -> int {
                   const auto identity = BigPowerSeries::variable(6).value();
                   expect_series(t, lagrange_inversion(exponential, identity),
                                 {q(0), q(1), q(1), q(3, 2), q(8, 3), q(125, 24)}, "tree function");
-                  t.expect(lagrange_inversion(identity, identity).error() ==
-                               MathError::domain_error,
+                  t.expect(lagrange_inversion(identity, identity) ==
+                               std::unexpected(MathError::domain_error),
                            "phi(0) = 0");
               })
         .run();

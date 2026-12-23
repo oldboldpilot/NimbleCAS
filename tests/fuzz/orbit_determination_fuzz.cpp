@@ -225,7 +225,7 @@ auto gibbs_finds_the_velocity(const State& s, double step) -> fuzz::Verdict {
     }
     const auto v = gibbs(c->at[0].r, c->at[1].r, c->at[2].r, kMu, 1e-7);
     if (!v) {
-        return v.error() == MathError::not_implemented ? fuzz::skip()
+        return v == std::unexpected(MathError::not_implemented) ? fuzz::skip()
                                                         : fuzz::Verdict{std::string{to_string_view(v.error())}};
     }
     return gap(*v, s.v) <= 1e-8 * length(s.v) ? fuzz::pass() : fuzz::Verdict{std::format("{}", gap(*v, s.v))};
@@ -239,7 +239,7 @@ auto herrick_gibbs_on_short_arcs(const State& s, double step) -> fuzz::Verdict {
     }
     const auto v = herrick_gibbs(c->at[0].r, c->at[1].r, c->at[2].r, -step, 0.0, step, kMu, 1e-7);
     if (!v) {
-        return v.error() == MathError::not_implemented ? fuzz::skip()
+        return v == std::unexpected(MathError::not_implemented) ? fuzz::skip()
                                                         : fuzz::Verdict{std::string{to_string_view(v.error())}};
     }
     // The step in units of the faster of the turning of the radius and the time of free fall.

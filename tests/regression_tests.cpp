@@ -194,7 +194,7 @@ auto main() -> int {
                   const Values separated{0, 0, 0, 0, 0, 1, 1, 1, 1, 1};
                   const auto x = line(kX);
                   auto fit = fit_glm(x, separated, {GlmFamily::binomial, GlmLink::logit});
-                  t.expect(!fit && fit.error() == MathError::undefined_value,
+                  t.expect(!fit && fit == std::unexpected(MathError::undefined_value),
                            "complete separation");
                   t.expect(glm_separated(x, separated, GlmFamily::binomial) == true, "separated");
                   t.expect(glm_separated(x, kBinary, GlmFamily::binomial) == false, "overlap");
@@ -209,9 +209,9 @@ auto main() -> int {
                   }
                   const Values counts{0, 0, 3, 5};
                   fit = fit_glm(groups, counts, {GlmFamily::poisson, GlmLink::log});
-                  t.expect(!fit && fit.error() == MathError::undefined_value, "zero group");
+                  t.expect(!fit && fit == std::unexpected(MathError::undefined_value), "zero group");
                   fit = fit_glm(x, Values(10, 3.0), {GlmFamily::gaussian, GlmLink::identity});
-                  t.expect(!fit && fit.error() == MathError::undefined_value, "perfect fit");
+                  t.expect(!fit && fit == std::unexpected(MathError::undefined_value), "perfect fit");
                   t.expect(!fit_glm(x, kCounts, {GlmFamily::poisson, GlmLink::logit}), "link");
                   t.expect(!fit_glm(x, kCounts, {GlmFamily::binomial, GlmLink::logit}), "support");
                   t.expect(!fit_glm(line(Values(10, 1.0)), kCounts,
@@ -373,7 +373,7 @@ auto main() -> int {
                   t.expect(b.weights[5] == 0.0 && b.weights[11] == 0.0, "outliers rejected");
                   const auto exact = robust_regression(line(kX), Values(10, 2.0),
                                                        RobustLoss::huber);
-                  t.expect(!exact && exact.error() == MathError::undefined_value, "zero scale");
+                  t.expect(!exact && exact == std::unexpected(MathError::undefined_value), "zero scale");
               })
         .test("quantile_and_theil_sen",
               [](TestContext& t) {

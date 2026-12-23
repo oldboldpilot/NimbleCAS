@@ -110,12 +110,12 @@ def record(*fields):
 def modules():
     """Module name -> the lines of its record."""
     known = summaries()
+    if missing := [n for n in interfaces() if n not in EXEMPT and n not in known]:
+        raise SystemExit("no row in docs/Index.md: " + ", ".join(f"nimblecas.{n}" for n in missing))
     out = {}
     for name, path in interfaces().items():
         if name in EXEMPT:
             continue
-        if name not in known:
-            raise SystemExit(f"nimblecas.{name} has no row in docs/Index.md")
         page, summary = known[name]
         seen = dict.fromkeys(record(*entry) for entry in declarations(path))
         out[name] = [record(name, page, summary), *seen]

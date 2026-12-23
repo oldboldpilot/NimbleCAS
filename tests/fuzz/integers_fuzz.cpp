@@ -89,7 +89,7 @@ auto primality_products(const BigInt& a, const BigInt& b) -> fuzz::Verdict {
 auto certificates(const BigInt& a) -> fuzz::Verdict {
     const auto c = certify_prime(a.abs(), kQuick);
     if (!c) {
-        return c.error() == MathError::not_converged ? fuzz::skip()
+        return c == std::unexpected(MathError::not_converged) ? fuzz::skip()
                                                      : fuzz::Verdict{"certify_prime failed"};
     }
     const auto bpsw = passes_baillie_psw(a.abs());
@@ -146,13 +146,13 @@ auto factoring(const std::vector<i64>& parts, i64 sign) -> fuzz::Verdict {
     }
     const auto f = factor(n, kQuick);
     if (n.is_zero()) {
-        return holds(!f && f.error() == MathError::domain_error, "factored 0");
+        return holds(!f && f == std::unexpected(MathError::domain_error), "factored 0");
     }
     return holds(f && factorization_is_sound(n, *f) && f->complete(), "wrong factorization");
 }
 auto single_method(const Result<std::optional<BigInt>>& g, i64 n) -> fuzz::Verdict {
     if (n < 4) {
-        return holds(!g && g.error() == MathError::domain_error, "accepted n < 4");
+        return holds(!g && g == std::unexpected(MathError::domain_error), "accepted n < 4");
     }
     if (!g) {
         return "refused";
@@ -166,7 +166,7 @@ auto roots_of_integers(const BigInt& n, i64 degree) -> fuzz::Verdict {
     const auto k = static_cast<std::uint32_t>(degree);
     const auto r = integer_root(n, k);
     if (k == 0 || (n.is_negative() && k % 2 == 0)) {
-        return holds(!r && r.error() == MathError::domain_error, "accepted a bad argument");
+        return holds(!r && r == std::unexpected(MathError::domain_error), "accepted a bad argument");
     }
     if (!r) {
         return "refused";
@@ -337,7 +337,7 @@ auto orders(i64 a, i64 m) -> fuzz::Verdict {
     const auto generates = is_primitive_root(big(a), big(m));
     const auto phi = static_cast<i64>(units(m).size());
     if (std::gcd(mod(a, m), m) != 1) {
-        return holds(!order && order.error() == MathError::domain_error && generates &&
+        return holds(!order && order == std::unexpected(MathError::domain_error) && generates &&
                          !*generates,
                      "a non-unit has no order");
     }
@@ -374,7 +374,7 @@ auto large_logarithms(i64 g, i64 e, i64 m) -> fuzz::Verdict {
     const BigInt h = big(g).modpow(big(e), big(m)).value();
     const auto x = discrete_log(big(g), h, big(m), kQuick);
     if (!x) {
-        return x.error() == MathError::not_converged ? fuzz::skip()
+        return x == std::unexpected(MathError::not_converged) ? fuzz::skip()
                                                      : fuzz::Verdict{"refused"};
     }
     return holds(*x && **x <= big(e) && big(g).modpow(**x, big(m)) == h, "wrong logarithm");
@@ -399,7 +399,7 @@ auto large_roots(i64 x, i64 degree, i64 m) -> fuzz::Verdict {
     const BigInt a = big(x).modpow(big(degree), M).value();
     const auto got = roots_mod(a, k, M, kQuick);
     if (!got) {
-        return got.error() == MathError::overflow || got.error() == MathError::not_converged
+        return got == std::unexpected(MathError::overflow) || got == std::unexpected(MathError::not_converged)
                    ? fuzz::skip()
                    : fuzz::Verdict{"refused"};
     }

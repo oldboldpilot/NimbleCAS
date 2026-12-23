@@ -197,7 +197,7 @@ auto graphs() -> Domain<Graph> {
 auto bfs_distances(const Graph& g, int source) -> Verdict {
     const auto device = gpu::bfs(g.rows, g.cols, source);
     if (!g.valid()) {
-        return !device && device.error() == MathError::gpu_error ? pass()
+        return !device && device == std::unexpected(MathError::gpu_error) ? pass()
                                                                  : "a malformed graph is accepted";
     }
     const std::size_t n = g.rows.size() - 1;
@@ -995,7 +995,7 @@ auto iteration_limit(const std::vector<Samples>& batch, int limit) -> Verdict {
     const auto device =
         gpu::batched_curve_fit_lm(problems(batch), gpu::LmFitOptions{}.with_max_iter(limit));
     if (limit < 0) {
-        return !device && device.error() == MathError::domain_error ? pass()
+        return !device && device == std::unexpected(MathError::domain_error) ? pass()
                                                                     : "a negative limit is accepted";
     }
     if (!device) {
@@ -1009,7 +1009,7 @@ auto loose_tolerance(const std::vector<Samples>& batch, double tolerance) -> Ver
     const auto device =
         gpu::batched_curve_fit_lm(problems(batch), gpu::LmFitOptions{}.with_tol(tolerance));
     if (!(tolerance >= 0.0) || std::isinf(tolerance)) {
-        return !device && device.error() == MathError::domain_error ? pass()
+        return !device && device == std::unexpected(MathError::domain_error) ? pass()
                                                                     : "the tolerance is accepted";
     }
     if (!device) {

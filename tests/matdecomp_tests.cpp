@@ -138,13 +138,13 @@ auto main() -> int {
                   // A = [[1,2],[2,4]]: second row is 2x the first => singular.
                   auto lu = lu_decompose(mat({{1, 2}, {2, 4}}));
                   t.expect(!lu.has_value(), "singular matrix has no standard LU");
-                  t.expect(!lu.has_value() && lu.error() == MathError::domain_error,
+                  t.expect(!lu.has_value() && lu == std::unexpected(MathError::domain_error),
                            "singular => domain_error");
               })
         .test("lu_non_square_is_domain_error",
               [](TestContext& t) {
                   auto lu = lu_decompose(mat({{1, 2, 3}, {4, 5, 6}}));
-                  t.expect(!lu.has_value() && lu.error() == MathError::domain_error,
+                  t.expect(!lu.has_value() && lu == std::unexpected(MathError::domain_error),
                            "non-square A => domain_error");
               })
         .test("predicate_symmetric",

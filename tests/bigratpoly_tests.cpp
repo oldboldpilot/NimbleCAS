@@ -77,7 +77,7 @@ auto main() -> int {
                            "middle coefficient is exactly 2e20");
                   // Proof it truly exceeds the int64 tier: narrowing back must overflow.
                   auto narrow = prod.to_ratpoly();
-                  t.expect(!narrow.has_value() && narrow.error() == MathError::overflow,
+                  t.expect(!narrow.has_value() && narrow == std::unexpected(MathError::overflow),
                            "to_ratpoly on 2e20 coefficient -> overflow");
               })
         .test("add and subtract combine coefficients",
@@ -147,7 +147,7 @@ auto main() -> int {
               [](TestContext& t) {
                   const BigRationalPoly x2m1 = poly({bi(-1), bi(0), bi(1)});
                   auto dz = x2m1.divide(BigRationalPoly::zero());
-                  t.expect(!dz.has_value() && dz.error() == MathError::division_by_zero,
+                  t.expect(!dz.has_value() && dz == std::unexpected(MathError::division_by_zero),
                            "divide by zero -> division_by_zero");
               })
         .test("from_ratpoly / to_ratpoly bridge round-trips the int64 tier",

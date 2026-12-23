@@ -110,7 +110,7 @@ auto integrates(const RationalPoly& a, const RationalPoly& b) -> fuzz::Verdict {
     const auto plain = log_part(a, b);
     const auto full = log_part_extended(a, b);
     if (b.is_zero()) {
-        return holds(!plain && !full && plain.error() == MathError::division_by_zero,
+        return holds(!plain && !full && plain == std::unexpected(MathError::division_by_zero),
                      "zero denominator");
     }
     if (a.is_zero()) {

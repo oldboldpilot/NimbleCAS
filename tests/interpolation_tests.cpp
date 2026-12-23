@@ -132,7 +132,7 @@ auto main() -> int {
                            "Newton evaluate == polynomial value");
 
                   // Adding a duplicate node is a domain_error.
-                  t.expect(inc.with_point(ri(1), ri(99)).error() == MathError::domain_error,
+                  t.expect(inc.with_point(ri(1), ri(99)) == std::unexpected(MathError::domain_error),
                            "duplicate node in with_point is domain_error");
               })
         .test("fractional_stays_exact",
@@ -199,48 +199,48 @@ auto main() -> int {
                   // Duplicate node.
                   auto dupN = rats({0, 1, 1});
                   auto dupV = rats({0, 1, 2});
-                  t.expect(nimblecas::lagrange_polynomial(dupN, dupV).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::lagrange_polynomial(dupN, dupV) ==
+                               std::unexpected(MathError::domain_error),
                            "Lagrange rejects duplicate nodes");
-                  t.expect(nimblecas::newton_polynomial(dupN, dupV).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::newton_polynomial(dupN, dupV) ==
+                               std::unexpected(MathError::domain_error),
                            "Newton rejects duplicate nodes");
-                  t.expect(nimblecas::neville_evaluate(dupN, dupV, ri(0)).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::neville_evaluate(dupN, dupV, ri(0)) ==
+                               std::unexpected(MathError::domain_error),
                            "Neville rejects duplicate nodes");
-                  t.expect(nimblecas::barycentric_weights(dupN).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::barycentric_weights(dupN) ==
+                               std::unexpected(MathError::domain_error),
                            "barycentric weights reject duplicate nodes");
 
                   // Size mismatch.
                   auto n2 = rats({0, 1, 2});
                   auto v2 = rats({0, 1});
-                  t.expect(nimblecas::lagrange_polynomial(n2, v2).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::lagrange_polynomial(n2, v2) ==
+                               std::unexpected(MathError::domain_error),
                            "Lagrange rejects size mismatch");
-                  t.expect(nimblecas::newton_polynomial(n2, v2).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::newton_polynomial(n2, v2) ==
+                               std::unexpected(MathError::domain_error),
                            "Newton rejects size mismatch");
 
                   // Empty input.
                   std::vector<Rational> empty;
-                  t.expect(nimblecas::lagrange_polynomial(empty, empty).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::lagrange_polynomial(empty, empty) ==
+                               std::unexpected(MathError::domain_error),
                            "Lagrange rejects empty input");
 
                   // Hermite: derivatives size mismatch.
                   auto hn = rats({0, 1});
                   auto hv = rats({0, 1});
                   auto hd = rats({1});  // wrong length
-                  t.expect(nimblecas::hermite_polynomial(hn, hv, hd).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::hermite_polynomial(hn, hv, hd) ==
+                               std::unexpected(MathError::domain_error),
                            "Hermite rejects derivative size mismatch");
                   // Hermite: duplicate node.
                   auto hdupN = rats({2, 2});
                   auto hdupV = rats({1, 1});
                   auto hdupD = rats({0, 0});
-                  t.expect(nimblecas::hermite_polynomial(hdupN, hdupV, hdupD).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::hermite_polynomial(hdupN, hdupV, hdupD) ==
+                               std::unexpected(MathError::domain_error),
                            "Hermite rejects duplicate nodes");
               })
         .run();

@@ -108,7 +108,7 @@ auto main() -> int {
                            "Fulton's example");
                   c.expect(i(x * (x - one), (x - one) * y) == 1, "common factor elsewhere");
                   const auto common = intersection_multiplicity(x * y, x, "x", "y", at(0, 0));
-                  c.expect(!common && common.error() == MathError::undefined_value,
+                  c.expect(!common && common == std::unexpected(MathError::undefined_value),
                            "common component");
               })
         .test("bezout",
@@ -150,7 +150,7 @@ auto main() -> int {
                                genus(x.pow(4) + y.pow(4) - one) == 3,
                            "smooth curves");
                   const auto nodal = genus_of_smooth_curve(y.pow(2) - x.pow(2) - x.pow(3), "x", "y");
-                  c.expect(!nodal && nodal.error() == MathError::not_implemented, "node");
+                  c.expect(!nodal && nodal == std::unexpected(MathError::not_implemented), "node");
                   c.expect(genus(y - x.pow(3)) == -1, "singular only at infinity");
                   c.expect(!genus_of_smooth_curve(one, "x", "y"), "constant");
                   const auto p = parametrize_conic(x.pow(2) + y.pow(2) - one, "x", "y",
@@ -174,7 +174,7 @@ auto main() -> int {
                   const auto infinite = bachet->torsion_order(point(3, 5));
                   c.expect(infinite && !infinite->has_value(), "infinite order");
                   const auto big = bachet->multiply(point(3, 5), 129);
-                  c.expect(!big && big.error() == MathError::overflow, "too large a multiple");
+                  c.expect(!big && big == std::unexpected(MathError::overflow), "too large a multiple");
                   const auto six = EllipticCurve::short_weierstrass(q(0), q(1));
                   c.expect(six->torsion_order(point(2, 3)).value_or(0) == 6 &&
                                six->torsion_order(point(0, 1)).value_or(0) == 3 &&
@@ -216,7 +216,7 @@ auto main() -> int {
                   c.expect(!FiniteEllipticCurve::make(9, 0, 0, 0, 1, 1), "composite");
                   c.expect(!FiniteEllipticCurve::make(5, 0, 0, 0, 2, 2), "singular mod 5");
                   const auto huge = FiniteEllipticCurve::make(1000003, 0, 0, 0, 1, 1);
-                  c.expect(!huge && huge.error() == MathError::not_implemented, "too large");
+                  c.expect(!huge && huge == std::unexpected(MathError::not_implemented), "too large");
               })
         .run();
 }

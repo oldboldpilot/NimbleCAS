@@ -217,12 +217,12 @@ auto main() -> int {
                   auto a = mat(t, {{1, 2, 3}, {4, 5, 6}}, "2x3");
                   auto p = characteristic_polynomial(a);
                   t.expect(!p.has_value(), "characteristic_polynomial rejects non-square");
-                  t.expect(!p && p.error() == nimblecas::MathError::domain_error,
+                  t.expect(!p && p == std::unexpected(nimblecas::MathError::domain_error),
                            "non-square yields domain_error");
 
                   auto evs = rational_eigenvalues(a);
                   t.expect(!evs.has_value(), "rational_eigenvalues rejects non-square");
-                  t.expect(!evs && evs.error() == nimblecas::MathError::domain_error,
+                  t.expect(!evs && evs == std::unexpected(nimblecas::MathError::domain_error),
                            "rational_eigenvalues propagates domain_error");
               })
         .run();

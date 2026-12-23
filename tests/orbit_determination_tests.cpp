@@ -84,7 +84,7 @@ auto three_positions(TestContext& t) -> void {
     const auto close = herrick_gibbs(r1, kTruth.r, r3, -20.0, 0.0, 20.0, kMu, 1e-6);
     t.expect(close && gap(*close, kTruth.v) <= 1e-7, "Herrick-Gibbs");
     const auto refused = gibbs({6601.0, 1798.0, 2599.0}, kTruth.r, {6599.0, 1802.0, 2601.0}, kMu, 0.1);
-    t.expect(!refused && refused.error() == MathError::not_implemented, "too close for Gibbs");
+    t.expect(!refused && refused == std::unexpected(MathError::not_implemented), "too close for Gibbs");
     t.expect(!herrick_gibbs(kWide[0], kWide[1], kWide[2], -240, 0, 240, kMu, 1e-6), "too far apart");
     t.expect(!gibbs(kWide[0], kWide[1], {0.0, 0.0, 9000.0}, kMu, 1e-6), "not in a plane");
 }

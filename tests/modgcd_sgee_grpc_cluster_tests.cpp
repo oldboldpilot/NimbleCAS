@@ -657,7 +657,7 @@ auto main() -> int {
                       t.expect(!enqueue_res.has_value(),
                                "RPC (enqueue) rejected by mTLS server when client presents no credentials");
                       if (!enqueue_res.has_value()) {
-                          t.expect(enqueue_res.error() == MathError::distributed_error,
+                          t.expect(enqueue_res == std::unexpected(MathError::distributed_error),
                                    "rejection is transport-class MathError::distributed_error");
                       }
                   }
@@ -686,7 +686,7 @@ auto main() -> int {
                       t.expect(!bad_dist_gcd.has_value(),
                                "modular_gcd_with rejected when client presents no certificate");
                       if (!bad_dist_gcd.has_value()) {
-                          t.expect(bad_dist_gcd.error() == MathError::distributed_error,
+                          t.expect(bad_dist_gcd == std::unexpected(MathError::distributed_error),
                                    "modular_gcd_with error is transport-class MathError::distributed_error");
                       }
                   }

@@ -620,12 +620,12 @@ auto winding(std::uint64_t seed, std::int64_t m) -> fuzz::Verdict {
     }
     const auto found = sphere_map_degree(*k, points, 1, 6);
     if (through_origin) {
-        return holds(!found && found.error() == MathError::domain_error,
+        return holds(!found && found == std::unexpected(MathError::domain_error),
                      "a map through the origin was accepted");
     }
     if (!found) {
-        return found.error() == MathError::not_converged ||
-                       found.error() == MathError::not_implemented
+        return found == std::unexpected(MathError::not_converged) ||
+                       found == std::unexpected(MathError::not_implemented)
                    ? fuzz::skip()
                    : fuzz::Verdict{"refused"};
     }

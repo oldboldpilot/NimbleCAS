@@ -200,7 +200,7 @@ auto main() -> int {
 
                   const std::vector<std::int64_t> wrong_size{0, 0};
                   auto bad = conflict_count(w, std::span<const std::int64_t>(wrong_size));
-                  t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                            "an assignment of the wrong length is a domain_error, not a count");
               })
         .test("emission_succeeds_for_every_supported_target_and_strategy",
@@ -393,7 +393,7 @@ auto main() -> int {
                   EmitOptions opts;
                   opts.strategy = Strategy::exhaustive;
                   auto r = emit(big, opts);
-                  t.expect(!r.has_value() && r.error() == MathError::overflow,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::overflow),
                            "a space past the cap is an honest overflow, not source");
 
                   // The same problem IS compilable with local search, which has no such ceiling.
@@ -411,7 +411,7 @@ auto main() -> int {
                       .kind = ConstraintKind::not_equal, .scope = {0, 9}, .params = {}});
                   EmitOptions opts;
                   auto r = emit(bad, opts);
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "an out-of-range scope is refused");
 
                   const auto w = wire_queens(4);
@@ -460,7 +460,7 @@ auto main() -> int {
                   opts.target = Target::triton;
                   opts.strategy = Strategy::exhaustive;
                   auto r = is_compilable_for(w, opts);
-                  t.expect(!r.has_value() && r.error() == MathError::not_implemented,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::not_implemented),
                            "a strategy on the Triton target is not_implemented");
                   t.expect(entry_point_name(opts) ==
                                std::string("nc_csp_conflict_kernel"),

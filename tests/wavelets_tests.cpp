@@ -72,7 +72,7 @@ auto main() -> int {
               [](TestContext& t) {
                   auto x = rats({1, 2, 3});
                   auto fwd = wl::haar_dwt(x);
-                  t.expect(!fwd.has_value() && fwd.error() == MathError::domain_error,
+                  t.expect(!fwd.has_value() && fwd == std::unexpected(MathError::domain_error),
                            "odd length -> domain_error");
               })
         .test("haar_constant_signal_zero_details",
@@ -289,7 +289,7 @@ auto main() -> int {
                   std::vector<double> scales{1.0, 0.0};
                   auto coeffs = wl::cwt(
                       x, scales, [](double tt) { return std::complex<double>{wl::ricker(tt), 0.0}; });
-                  t.expect(!coeffs.has_value() && coeffs.error() == MathError::domain_error,
+                  t.expect(!coeffs.has_value() && coeffs == std::unexpected(MathError::domain_error),
                            "a non-positive scale -> domain_error");
               })
         .test("curvelet_shearlet_2d_partition_reconstruction",
@@ -317,7 +317,7 @@ auto main() -> int {
                       }
                   }
                   auto bad = wl::curvelet_transform_2d(img, 3, 4);
-                  t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                            "shape mismatch -> domain_error");
               })
         .test("multidimensional_2d_haar_exact_and_nd_3d_dwt",
@@ -491,7 +491,7 @@ auto main() -> int {
                   // A non-positive scale must surface domain_error, exactly like serial.
                   std::vector<double> bad{1.0, -1.0, 2.0};
                   auto pbad = wl::parallel_cwt(x, bad, psi);
-                  t.expect(!pbad.has_value() && pbad.error() == MathError::domain_error,
+                  t.expect(!pbad.has_value() && pbad == std::unexpected(MathError::domain_error),
                            "parallel_cwt surfaces domain_error on a non-positive scale");
               })
         .run();

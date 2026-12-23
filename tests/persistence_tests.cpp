@@ -172,11 +172,11 @@ auto approximation(TestContext& t) -> void {
     t.expect(approx && target && chain_map(approx->domain, *target, approx->images, 2).has_value(),
              "the approximation is simplicial");
     const auto triangle = circle(3).value_or(SimplicialComplex{});
-    t.expect(sphere_map_degree(triangle, Points{a, {q(-1), q(0)}, b}, 1).error() ==
-                 MathError::domain_error,
+    t.expect(sphere_map_degree(triangle, Points{a, {q(-1), q(0)}, b}, 1) ==
+                 std::unexpected(MathError::domain_error),
              "an edge through the origin");
-    t.expect(sphere_approximation(triangle, Points{a, b, c}, 1, 0).error() ==
-                 MathError::not_converged,
+    t.expect(sphere_approximation(triangle, Points{a, b, c}, 1, 0) ==
+                 std::unexpected(MathError::not_converged),
              "needs a subdivision");
 }
 

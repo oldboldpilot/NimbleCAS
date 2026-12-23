@@ -12,7 +12,8 @@ multipliers of periodic orbits of autonomous systems.
 - Dimension at most 32, and at most 8 with the symplectic integrator.
 - `find_periodic_orbit` is single shooting: it needs a good guess, fails for strongly repelling
   orbits (where the flow over a period blows up), and may return a multiple of the minimal period.
-- Mathieu regions: |q| <= 500 and tongues up to 40. The characteristic values are those of
+- Mathieu regions, exponents, tongues and charts: |q| <= 400 and tongues up to 40 (the
+  discriminant alone, found by integration, goes to |q| = 500). The characteristic values are those of
   `nimblecas.special`.
 - `floquet_factorisation` verifies exp(kTR) = M^k to 1e-6 relative and refuses otherwise.
 
