@@ -23,7 +23,7 @@ from fuzz_tests import EXEMPT, ROOT, interfaces, split_parameters  # noqa: E402
 OUT = ROOT / "src" / "standard_library"
 # Modules that act outside the program, start threads or devices, or are this machinery itself.
 EXCLUDED = EXEMPT | {
-    "cache", "catalog", "core", "csp_compile", "execdoc", "gpu", "jit", "library", "logic_compile",
+    "cache", "catalog", "core", "csp_compile", "execdoc", "gpu", "graphics", "jit", "library", "logic_compile",
     "logic_index", "marketdata", "mcp", "memo", "memo_dist", "memo_postgres", "parallel", "plugin", "sat_compile",
     "standard_library", "wasm",
 }

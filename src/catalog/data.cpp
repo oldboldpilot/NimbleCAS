@@ -1242,6 +1242,58 @@ maximum_clique	auto maximum_clique(const Graph& g, std::uint64_t node_budget = k
 spanning_tree_count	auto spanning_tree_count(const Graph& g) -> Result<BigInt>	Kirchhoff's theorem, exact. Undirected only; parallel edges give different trees; weights are ignored. domain_error without vertices; not_implemented above 128 vertices.
 chromatic_polynomial	auto chromatic_polynomial(const Graph& g) -> Result<std::vector<std::int64_t>>	Coefficients of the chromatic polynomial, constant term first, n + 1 of them (all zero for a graph with a self-loop). Undirected only; not_implemented above 10 vertices.
 find_isomorphism	auto find_isomorphism(const Graph& g, const Graph& h, std::uint64_t node_budget = kDefaultNodeBudget) -> Result<std::optional<std::vector<Vertex>>>	A bijection m with as many edges u -> v in g as m[u] -> m[v] in h, or nullopt if there is none. Weights are ignored; graphs of different directedness are a domain_error. not_implemented above 64 vertices; not_converged when the node budget is spent.)text",
+R"text(graphics	docs/reference/graphics.md	Scenes of primitives (paths, text, images, groups, clips) written as SVG, PNG, PDF and TikZ without a library; the same bytes on every platform.
+Color	struct Color	
+Point	struct Point	
+Rect	struct Rect	
+Affine	struct Affine	(x, y) -> (a x + c y + e, b x + d y + f), as in SVG and PDF.
+Affine::translate	static auto translate(double dx, double dy) -> Affine	
+Affine::scale	static auto scale(double sx, double sy) -> Affine	
+Affine::rotate	static auto rotate(double radians) -> Affine	
+Affine::after	auto after(const Affine& inner) const -> Affine	
+Affine::apply	auto apply(Point p) const -> Point	
+Style	struct Style	
+Style::filled	static auto filled(Color c) -> Style	
+Style::stroked	static auto stroked(Color c, double w = 1.0) -> Style	
+Line	struct Line	
+Polygon	struct Polygon	
+Circle	struct Circle	
+PathStep	struct PathStep	
+Path	struct Path	Straight lines and cubic Bezier curves. A step before any move_to starts at its own end.
+Path::move_to	auto move_to(Point p) -> Path&	
+Path::line_to	auto line_to(Point p) -> Path&	
+Path::cubic_to	auto cubic_to(Point first, Point second, Point to) -> Path&	
+Path::quad_to	auto quad_to(Point control, Point to) -> Path&	
+Path::close	auto close() -> Path&	
+Path::arc	auto arc(Point centre, double radius, double from, double to) -> Path&	A circular arc from angle `from` to `to` (radians, clockwise on the page), joined to the current point by a line when there is one.
+Text	struct Text	
+Image	struct Image	
+Group	struct Group	
+Element	struct Element	
+Scene	struct Scene	
+Scene::add	template <class Shape> auto add(Shape shape) -> Scene&	
+Spot	struct Spot	Hundredths of a pixel.
+FlatStep	struct FlatStep	
+PathItem	struct PathItem	
+TextItem	struct TextItem	
+ImageItem	struct ImageItem	
+DisplayList	struct DisplayList	
+flatten	auto flatten(const Scene& scene) -> Result<DisplayList>	
+decode_text	auto decode_text(std::string_view text) -> std::u32string	The code points of a label, with U+FFFD for what is not UTF-8 or cannot stand in XML.
+encode_utf8	auto encode_utf8(std::u32string_view text) -> std::string	
+text_width	auto text_width(std::string_view text, double size) -> double	
+advance_width	auto advance_width(char32_t c) -> double	
+fit_text	auto fit_text(std::string_view text, double size, double room) -> std::string	The text, cut and ended with "..." when it is wider than `room`; empty when not even that fits.
+text_bounds	auto text_bounds(const Text& text) -> Rect	The box around the glyphs of a label, ascent 0.75 and descent 0.25 of the size.
+Bitmap	struct Bitmap	
+to_svg	auto to_svg(const Scene& scene) -> Result<std::string>	
+to_tikz	auto to_tikz(const Scene& scene) -> Result<std::string>	
+to_pdf	auto to_pdf(const Scene& scene) -> Result<std::string>	
+rasterize	auto rasterize(const Scene& scene, double scale = 1.0) -> Result<Bitmap>	`scale` pixels to a page pixel, in [0.1, 8]. Without a background the page is transparent.
+to_png	auto to_png(const Scene& scene, double scale = 1.0) -> Result<std::string>	
+encode_png	auto encode_png(const Bitmap& bitmap) -> Result<std::string>	domain_error when the pixel count does not match the sides, or a side is 0.
+zlib_compress	auto zlib_compress(std::string_view bytes) -> std::string	A zlib stream (RFC 1950) of one deflate block with fixed Huffman codes.
+base64	auto base64(std::string_view bytes) -> std::string	)text",
 R"text(hmm	docs/reference/hmm.md	Discrete hidden Markov models exact over `Q`: Forward/Backward, posteriors (smoothing), Viterbi, Baum–Welch; `forward_scaled` numerical alternative; honest `overflow` at the int64 ceiling.
 HiddenMarkovModel	class HiddenMarkovModel	HiddenMarkovModel — N hidden states, M observation symbols, all exact over Q. Constructed only through make(), which performs the validity check (dimensions + row-stochasticity over Q). The stored pi/A/B are therefore always a valid model.
 HiddenMarkovModel::make	static auto make(std::vector<Rational> initial, Matrix transition, Matrix emission) -> Result<HiddenMarkovModel>	Build and VALIDATE a model. `initial` is pi (length N >= 1), `transition` is A (N x N), `emission` is B (N x M, M >= 1). Fails with domain_error on a dimension mismatch, a non-probability pi (an entry < 0 or a sum != 1), or a non-row-stochastic A or B. Propagates overflow from the exact row sums.

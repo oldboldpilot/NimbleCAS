@@ -972,6 +972,23 @@ target_link_libraries(nimblecas_calcvar
   PUBLIC nimblecas_diff nimblecas_simplify nimblecas_symbolic nimblecas_cache
          nimblecas_parallel nimblecas_core std_module)
 
+# ---- nimblecas.graphics : scenes of primitives as SVG, PNG, PDF and TikZ, without a library ----
+add_library(nimblecas_graphics ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graphics PUBLIC
+  FILE_SET CXX_MODULES FILES src/graphics/graphics.cppm)
+target_sources(nimblecas_graphics PRIVATE
+  src/graphics/font.cpp src/graphics/scene.cpp src/graphics/raster.cpp src/graphics/pdf.cpp)
+target_link_libraries(nimblecas_graphics PUBLIC nimblecas_core std_module)
+# Readers of SVG, PNG, PDF and TikZ, shared by the tests of the renderers.
+add_library(nimblecas_render_checks STATIC)
+target_sources(nimblecas_render_checks PUBLIC FILE_SET CXX_MODULES FILES tests/support/render_checks.cppm)
+target_sources(nimblecas_render_checks PRIVATE tests/support/render_checks.cpp)
+target_link_libraries(nimblecas_render_checks PUBLIC std_module)
+
+add_executable(graphics_tests tests/graphics_tests.cpp)
+target_link_libraries(graphics_tests PRIVATE nimblecas_graphics nimblecas_render_checks nimblecas_core nimblecas_testing std_module)
+add_test(NAME graphics_tests COMMAND graphics_tests)
+
 # ---- nimblecas.svgplot : in-core standalone SVG-string plotter (visualization) ----
 add_library(nimblecas_svgplot ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_svgplot PUBLIC
@@ -2493,6 +2510,7 @@ nimblecas_add_fuzz(catalog)
 nimblecas_add_fuzz(umbral nimblecas_fuzz_exact)
 nimblecas_add_fuzz(fractional nimblecas_fuzz_exact)
 nimblecas_add_fuzz(graph nimblecas_bigint)
+nimblecas_add_fuzz(graphics nimblecas_render_checks)
 
 # ---- nimblecas.standard_library : every function that text can call, bound from the interfaces ----
 include(src/standard_library/sources.cmake)
