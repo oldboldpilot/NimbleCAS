@@ -34,6 +34,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_diff.cpp
   src/standard_library/bind_diffgeom.cpp
   src/standard_library/bind_diophantine.cpp
+  src/standard_library/bind_distributions.cpp
   src/standard_library/bind_doubledouble.cpp
   src/standard_library/bind_draw.cpp
   src/standard_library/bind_dsp.cpp
@@ -125,6 +126,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_rsolve.cpp
   src/standard_library/bind_sde.cpp
   src/standard_library/bind_search.cpp
+  src/standard_library/bind_search_structures.cpp
   src/standard_library/bind_semigroup.cpp
   src/standard_library/bind_series.cpp
   src/standard_library/bind_simd.cpp
@@ -145,6 +147,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_stats.cpp
   src/standard_library/bind_stochastic.cpp
   src/standard_library/bind_stochastic_calculus.cpp
+  src/standard_library/bind_string_search.cpp
   src/standard_library/bind_survival.cpp
   src/standard_library/bind_svd.cpp
   src/standard_library/bind_symbolic.cpp
@@ -152,6 +155,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_symint.cpp
   src/standard_library/bind_tableaux.cpp
   src/standard_library/bind_tensor_algebra.cpp
+  src/standard_library/bind_three_body.cpp
   src/standard_library/bind_timeseries.cpp
   src/standard_library/bind_transforms.cpp
   src/standard_library/bind_umbral.cpp
@@ -202,6 +206,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_diff
   nimblecas_diffgeom
   nimblecas_diophantine
+  nimblecas_distributions
   nimblecas_doubledouble
   nimblecas_draw
   nimblecas_dsp
@@ -295,6 +300,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_rsolve
   nimblecas_sde
   nimblecas_search
+  nimblecas_search_structures
   nimblecas_semigroup
   nimblecas_series
   nimblecas_simd
@@ -315,6 +321,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_stats
   nimblecas_stochastic
   nimblecas_stochastic_calculus
+  nimblecas_string_search
   nimblecas_surfaces
   nimblecas_survival
   nimblecas_svd
@@ -323,6 +330,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_symint
   nimblecas_tableaux
   nimblecas_tensor_algebra
+  nimblecas_three_body
   nimblecas_timeseries
   nimblecas_transforms
   nimblecas_umbral

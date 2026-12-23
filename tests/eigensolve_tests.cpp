@@ -146,6 +146,62 @@ auto dense_methods(TestContext& t) -> void {
     }
 }
 
+// [[1, 1], [0, 1]] has the singular values (sqrt 5 +- 1) / 2, at any scale and beside anything.
+auto graded_singular_values(TestContext& t) -> void {
+    const double golden = 0.5 * (std::sqrt(5.0) + 1.0);
+    const auto values = [&t](const DenseMatrix& m, const std::vector<double>& expected, std::string_view what) {
+        const auto svd = jacobi_svd(m);
+        t.expect(svd && svd->values.size() == expected.size(), what);
+        if (svd) {
+            for (const auto [got, want] : std::views::zip(svd->values, expected)) {
+                t.expect(std::abs(got / want - 1.0) < 1e-14, std::format("{}: {} instead of {}", what, got, want));
+            }
+        }
+    };
+    for (const double s : {1e-20, 1e-30, 1e-40, 1e-160, 1e-280}) {
+        DenseMatrix beside(3, 3);
+        beside(0, 0) = 1.0;
+        beside(1, 1) = beside(1, 2) = beside(2, 2) = s;
+        values(beside, {1.0, golden * s, s / golden}, std::format("beside 1, scale {}", s));
+        DenseMatrix alone(2, 2);
+        alone(0, 0) = alone(0, 1) = alone(1, 1) = s;
+        values(alone, {golden * s, s / golden}, std::format("alone, scale {}", s));
+        DenseMatrix column(2, 2);  // the determinant is s and the norm is 1
+        column(0, 0) = 1.0;
+        column(0, 1) = column(1, 1) = s;
+        values(column, {1.0, s}, std::format("a small column, scale {}", s));
+    }
+}
+// diag(1, 2) has one eigenvalue below 1.5 and none below 1.
+auto sturm_at_an_eigenvalue(TestContext& t) -> void {
+    const std::vector<double> d{1.0, 2.0};
+    const std::vector<double> none{0.0};
+    t.expect(sturm_count(d, none, 1.0) == 0U && sturm_count(d, none, 2.0) == 1U && sturm_count(d, none, 1.5) == 1U,
+             "x itself is not below x");
+    const std::vector<double> zero{0.0, 0.0};
+    const std::vector<double> one{1.0};  // eigenvalues -1 and 1
+    t.expect(sturm_count(zero, one, -1.0) == 0U && sturm_count(zero, one, 0.0) == 1U && sturm_count(zero, one, 1.0) == 1U,
+             "coupled rows");
+}
+// z^p - 2^-p has p roots in the unit circle. The argument turns p times at a constant rate, so p = 128
+// turns once between any two of 128 equal steps.
+auto fast_windings(TestContext& t) -> void {
+    for (const int p : {1, 64, 127, 128, 129, 200, 256, 384, 1024, 2000}) {
+        const MatrixFunction power = [p](ComplexDouble z) {
+            DenseMatrix m(1, 1);
+            m(0, 0) = std::pow(z, p) - std::exp2(-p);
+            return m;
+        };
+        const auto count = winding_count(power, 0.0, 1.0);
+        t.expect(count && *count == static_cast<std::size_t>(p),
+                 std::format("z^{}: {} roots", p, count ? *count : 0));
+        if (p == 128) {
+            const auto inside = contour_eigen(power, 0.0, 1.0);
+            t.expect(!inside || inside->pairs.size() == 128, "the contour method does not report an empty circle");
+        }
+    }
+}
+
 auto krylov_methods(TestContext& t) -> void {
     const std::size_t n = 120;
     const auto p = dense_problem(laplacian(n));
@@ -419,6 +475,9 @@ auto pseudospectra(TestContext& t) -> void {
 auto main() -> int {
     return TestSuite("nimblecas.eigensolve")
         .test("dense methods", dense_methods)
+        .test("graded singular values", graded_singular_values)
+        .test("Sturm count at an eigenvalue", sturm_at_an_eigenvalue)
+        .test("fast windings", fast_windings)
         .test("Krylov methods", krylov_methods)
         .test("hard spectra", hard_spectra)
         .test("one vector at a time", vector_methods)

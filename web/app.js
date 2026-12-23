@@ -137,21 +137,19 @@ function renderMath(host, latex) {
 
 // --- WASM kernel hook -------------------------------------------------------
 const WASM = { ready: false, mod: null, active: false, coeffPtr: 1024 };
-const COEFF_PTR_FALLBACK = 1024;
 async function initWasm() {
   try {
     const resp = await fetch('kernel.wasm');
     if (!resp || !resp.ok) return false;
     const { instance } = await WebAssembly.instantiate(await resp.arrayBuffer(), {});
     const ex = instance.exports;
-    if (typeof ex.poly_eval !== 'function' || !(ex.memory instanceof WebAssembly.Memory)) return false;
-    // Query the kernel's exported scratch-buffer offset; fall back to the fixed offset.
-    WASM.coeffPtr = (typeof ex.coeff_buffer === 'function') ? ex.coeff_buffer() : COEFF_PTR_FALLBACK;
+    if (typeof ex.poly_eval_buffer !== 'function' || typeof ex.coeff_buffer !== 'function' || !(ex.memory instanceof WebAssembly.Memory)) return false;
+    WASM.coeffPtr = ex.coeff_buffer();
     WASM.mod = instance; WASM.ready = true; return true;
   } catch (e) { return false; }
 }
 function polyJS(c, x) { let a = 0; for (let k = c.length - 1; k >= 0; k--) a = a * x + c[k]; return a; }
-function polyWasm(c, x) { const ex = WASM.mod.exports; new Float64Array(ex.memory.buffer, WASM.coeffPtr, c.length).set(c); return ex.poly_eval(WASM.coeffPtr, c.length, x); }
+function polyWasm(c, x) { const ex = WASM.mod.exports; new Float64Array(ex.memory.buffer, WASM.coeffPtr, c.length).set(c); return ex.poly_eval_buffer(c.length, x); }
 function samplePolynomial() {
   const coeffs = [0.5, -0.8, -0.3, 0.12];
   let useWasm = WASM.ready; const N = 240, x0 = -4, x1 = 4, pts = [];
@@ -189,7 +187,7 @@ function buildLiveControls() {
 // The REAL exact-over-Q CAS — the symbolic core PLUS the numeric/linear-algebra chain
 // (simd, polynomial, ratpoly, matrix, roots, numeric, matdecomp, bandsolve, eigen) — compiled
 // to WebAssembly, loaded lazily as an ES module. Unlike the freestanding kernel.wasm above
-// (raw poly_eval), this is the whole engine behind two C ABI entry points:
+// (one polynomial), this is the whole engine behind three functions:
 //   nimblecas_eval_latex(expr)     text -> parse -> simplify -> LaTeX
 //   nimblecas_matrix_det_latex(m)  "a,b;c,d" (semicolon rows, comma cells) -> exact
 //                                  determinant -> LaTeX (exercises the linalg chain)
@@ -199,13 +197,12 @@ async function initCAS() {
   try {
     const { default: NimbleCAS } = await import('./nimblecas.js');
     const mod = await NimbleCAS();
-    CAS.evalLatex = (src) => mod.ccall('nimblecas_eval_latex', 'string', ['string'], [src]);
-    CAS.det = (src) => mod.ccall('nimblecas_matrix_det_latex', 'string', ['string'], [src]);
+    CAS.evalLatex = (src) => mod.nimblecas_eval_latex(src);
+    CAS.det = (src) => mod.nimblecas_matrix_det_latex(src);
     // Sample y = f(x) across [x0, x1] at n points through the exact engine (evalnum).
     // Returns the parsed JSON { points: [[x, y], ...] } or { error: "..." }.
-    CAS.sampleFn = (expr, x0, x1, n) => JSON.parse(mod.ccall(
-      'nimblecas_sample_function_json', 'string',
-      ['string', 'number', 'number', 'number'], [expr, x0, x1, n]));
+    CAS.sampleFn = (expr, x0, x1, n) => JSON.parse(
+      mod.nimblecas_sample_function_json(expr, x0, x1, n));
     CAS.ready = true;
   } catch (e) {
     CAS.ready = false;  // no engine served -> CAS cells/REPL show an inline hint

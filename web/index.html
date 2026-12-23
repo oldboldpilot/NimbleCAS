@@ -852,13 +852,13 @@ fn fs_main(in : VSOut) -> @location(0) vec4<f32> {
      OPTIONAL WASM KERNEL HOOK
      Contract: a same-directory `kernel.wasm` freestanding module exporting
         memory                                (WebAssembly.Memory)
-        poly_eval(ptr:i32, n:i32, x:f64)->f64  (Horner eval of n coeffs c0..c_{n-1})
-     We write the coefficients as little-endian f64 into `memory` at COEFF_PTR,
-     then call poly_eval for each x. If the module is absent or lacks these
+        coeff_buffer()->i32                    (offset of the coefficients in memory)
+        poly_eval_buffer(n:i32, x:f64)->f64    (Horner eval of n coeffs c0..c_{n-1})
+     We write the coefficients as little-endian f64 into `memory` at coeff_buffer(),
+     then call poly_eval_buffer for each x. If the module is absent or lacks these
      exports, we evaluate the identical polynomial in plain JS instead.
      ========================================================================= */
   const WASM = { ready: false, mod: null, active: false, coeffPtr: 1024 };
-  const COEFF_PTR_FALLBACK = 1024;
 
   async function initWasm() {
     try {
@@ -867,11 +867,8 @@ fn fs_main(in : VSOut) -> @location(0) vec4<f32> {
       const bytes = await resp.arrayBuffer();
       const { instance } = await WebAssembly.instantiate(bytes, {});
       const ex = instance.exports;
-      if (typeof ex.poly_eval !== 'function' || !(ex.memory instanceof WebAssembly.Memory)) return false;
-      // Prefer the kernel's own scratch-buffer offset when it exports coeff_buffer();
-      // fall back to the documented fixed offset otherwise. This avoids assuming a
-      // linker-chosen data address.
-      WASM.coeffPtr = (typeof ex.coeff_buffer === 'function') ? ex.coeff_buffer() : COEFF_PTR_FALLBACK;
+      if (typeof ex.poly_eval_buffer !== 'function' || typeof ex.coeff_buffer !== 'function' || !(ex.memory instanceof WebAssembly.Memory)) return false;
+      WASM.coeffPtr = ex.coeff_buffer();
       WASM.mod = instance; WASM.ready = true;
       return true;
     } catch (e) {
@@ -889,7 +886,7 @@ fn fs_main(in : VSOut) -> @location(0) vec4<f32> {
     const ex = WASM.mod.exports;
     const view = new Float64Array(ex.memory.buffer, WASM.coeffPtr, coeffs.length);
     view.set(coeffs);
-    return ex.poly_eval(WASM.coeffPtr, coeffs.length, x);
+    return ex.poly_eval_buffer(coeffs.length, x);
   }
 
   function samplePolynomial() {

@@ -649,6 +649,15 @@ def _test_daenl() -> None:
     # Residual F = x' + x = 0, i.e. x' = -x. vars/ders matched positionally.
     sys = ncas.DaeSystem([xp + x], ["x"], ["xp"], "t")
     assert list(sys.vars) == ["x"] and list(sys.ders) == ["xp"], str((sys.vars, sys.ders))
+    # `time` has a default, every argument has a name, and a wrong type is a TypeError.
+    named = ncas.DaeSystem(residuals=[xp + x], vars=["x"], ders=["xp"])
+    assert named.time == "t" and len(list(named.residuals)) == 1, named.time
+    try:
+        ncas.DaeSystem(1, ["x"], ["xp"])
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("DaeSystem accepted a number for its residuals")
 
     # Structural analysis: the residual already contains the derivative symbol -> index 1.
     info = ncas.analyze_structure(sys)

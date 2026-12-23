@@ -2,8 +2,10 @@
 // @author Olumuyiwa Oluwasanmi
 //
 // Every integrator returns its value with an error estimate, or refuses. The estimate compares
-// two rules on the same points. It is reliable for functions that the points resolve, and it is
-// not a proof: a peak that falls between all points is invisible to any method that only samples.
+// two rules, and in one dimension it adds what an algebraic singularity still hides, from the
+// rate at which the estimates or the terms fall next to it. It is reliable for functions that the
+// points resolve, and it is not a proof: a peak that falls between all points is invisible to any
+// method that only samples.
 
 export module nimblecas.quadrature;
 
@@ -31,7 +33,9 @@ struct QuadratureResult {
 //   domain_error   a limit that is NaN, a negative or NaN tolerance, or tolerances that are both 0;
 //                  an integrand value that is not finite
 //   not_converged  the tolerance was not met within max_evaluations or within double precision,
-//                  which is also what a divergent integral gives
+//                  which is also what a divergent integral gives when it diverges like a power,
+//                  x^p with p <= -1. One that diverges as slowly as 1 / (x log x) can pass at a
+//                  tolerance near 1
 
 // The integral from a to b by adaptive bisection with the Gauss-Kronrod pair of 10 and 21 points.
 // Either limit may be infinite. A peak far from the finite limit, or from 0 when there is none, is
@@ -41,7 +45,9 @@ struct QuadratureResult {
 
 // The integral over finite [a, b] by the double exponential (tanh-sinh) rule, for integrands that
 // are analytic inside and have algebraic or logarithmic singularities at the ends. Breakpoints
-// split the interval. A singularity at an end other than 0 is limited by the spacing of doubles
+// split the interval. The part closer to an end than the smallest double is in the error: x^p on
+// [0, 1] has about 2^(-1022 (1 + p)) / (1 + p) there, too much for the default tolerance below
+// p = -0.96. A singularity at an end other than 0 is limited by the spacing of doubles
 // there, and is refused when that matters: use the next function.
 [[nodiscard]] auto integrate_endpoint_singular(const Integrand& f, double a, double b,
                                                const QuadratureOptions& options = {})

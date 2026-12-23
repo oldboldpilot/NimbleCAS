@@ -39,7 +39,6 @@ inteq
 interpolation
 ipm
 jit
-kalman
 krylov
 laplace
 latex
@@ -92,7 +91,6 @@ qmc
 qrschur
 quantum
 reader
-recurrence
 riskextra
 rng
 sat_compile

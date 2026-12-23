@@ -62,6 +62,29 @@ auto eval_poly_at(const BigNumberField& f, const BigRationalPoly& p, const BigAl
 
 auto main() -> int {
     return TestSuite("nimblecas.bigsplitfield")
+        .test("a_reducible_polynomial_and_a_large_field_are_refused",
+              [](TestContext& t) {
+                  const auto poly = [](std::initializer_list<std::int64_t> c) {
+                      std::vector<BigRational> out;
+                      for (const std::int64_t v : c) {
+                          out.push_back(BigRational::from_int(v));
+                      }
+                      return BigRationalPoly::from_coeffs(std::move(out));
+                  };
+                  const auto k = BigNumberField::create(poly({-3, 0, 1}));
+                  t.expect(k.has_value(), "Q(sqrt 3)");
+                  if (!k) {
+                      return;
+                  }
+                  // 5 x^4 - 3 x^2 - 3 x has the factor x.
+                  const auto root = nimblecas::adjoin_root(
+                      *k, BigAlgebraicPoly::embed(*k, poly({0, -3, -3, 0, 5})));
+                  t.expect(!root && root == std::unexpected(MathError::not_implemented), "reducible");
+                  // The splitting field of x^6 - 2 is beyond the work budget.
+                  const std::vector<BigRationalPoly> in{poly({-2, 0, 0, 0, 0, 0, 1})};
+                  const auto field = nimblecas::splitting_field(in, 100);
+                  t.expect(!field && field == std::unexpected(MathError::not_implemented), "x^6 - 2");
+              })
         .test("splitting field of x^2 + 1 over Q: degree 2, roots +/- i vanish",
               [&](TestContext& t) {
                   const std::vector<BigRationalPoly> in{poly_x2_plus_1()};

@@ -972,15 +972,19 @@ auto l2_star_discrepancy(std::span<const std::vector<double>> points, std::size_
         sum1 += prod;
     }
 
+    // A total for each row keeps the rounding error of order N, where one running sum over the
+    // N^2 terms has order N^2.
     double sum2 = 0.0;
     for (const std::vector<double>& pi : points) {
+        double row = 0.0;
         for (const std::vector<double>& pj : points) {
             double prod = 1.0;
             for (std::size_t k = 0; k < dimension; ++k) {
                 prod *= (1.0 - std::max(pi[k], pj[k]));
             }
-            sum2 += prod;
+            row += prod;
         }
+        sum2 += row;
     }
 
     const double nd = static_cast<double>(N);

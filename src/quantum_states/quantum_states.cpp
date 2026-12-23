@@ -358,15 +358,77 @@ auto hermitian_function(const StateMatrix& a, const std::function<cd(double)>& f
     });
 }
 
+namespace {
+
+// The error that lindblad_steady_state may have.
+constexpr double steady_state_accuracy = 1e-7;
+
+auto largest_row_sum(const StateMatrix& a) -> double {
+    double out = 0.0;
+    for (std::size_t i = 0; i < a.dimension(); ++i) {
+        out = std::max(out, std::transform_reduce(a.row(i).begin(), a.row(i).end(), 0.0, std::plus{}, [](cd z) { return std::abs(z); }));
+    }
+    return out;
+}
+// Gauss-Jordan elimination with row exchanges; nothing when a pivot is 0.
+auto inverse(const StateMatrix& a) -> std::optional<StateMatrix> {
+    const std::size_t n = a.dimension();
+    std::vector<std::vector<cd>> rows;
+    for (std::size_t i = 0; i < n; ++i) {
+        std::vector<cd> row(a.row(i).begin(), a.row(i).end());
+        row.resize(2 * n);
+        row.at(n + i) = 1.0;
+        rows.push_back(std::move(row));
+    }
+    for (std::size_t k = 0; k < n; ++k) {
+        const auto size_at_k = [k](const std::vector<cd>& row) { return std::abs(row.at(k)); };
+        const auto best = std::ranges::max_element(rows | std::views::drop(k), {}, size_at_k);
+        std::ranges::swap(rows.at(k), *best);
+        const std::vector<cd>& head = rows.at(k);
+        const cd pivot = head.at(k);
+        if (!(std::abs(pivot) > 0)) {
+            return std::nullopt;
+        }
+        for (const auto& [i, row] : std::views::zip(std::views::iota(std::size_t{0}), rows)) {
+            const cd factor = row.at(k) / pivot;
+            if (i == k || factor == 0.0) {
+                continue;
+            }
+            for (const auto& [x, y] : std::views::zip(row, head) | std::views::drop(k)) {
+                x -= factor * y;
+            }
+        }
+    }
+    StateMatrix out(n);
+    for (const auto& [i, row] : std::views::zip(std::views::iota(std::size_t{0}), rows)) {
+        for (const auto& [j, x] : std::views::zip(std::views::iota(std::size_t{0}), row | std::views::drop(n))) {
+            out.set(i, j, x / row.at(i));
+        }
+    }
+    return out;
+}
+
+}  // namespace
+
 // --- States ------------------------------------------------------------------
 
 auto is_density_matrix(const StateMatrix& rho) -> bool { return spectrum_of_state(rho).has_value(); }
 auto pure_state(std::span<const cd> psi) -> Out {
-    const double norm = sum_of_squares(psi);
-    if (!(norm > 0) || !std::isfinite(norm)) {
+    // The squares of the entries can overflow or underflow where the state is well defined.
+    double largest_part = 0.0;
+    for (const cd z : psi) {
+        if (!finite(z)) {
+            return domain();
+        }
+        largest_part = std::max({largest_part, std::abs(z.real()), std::abs(z.imag())});
+    }
+    if (largest_part == 0.0) {
         return domain();
     }
-    return StateMatrix::outer(psi, psi).transform([&](const StateMatrix& m) { return m.scaled(1 / norm); });
+    std::vector<cd> unit;
+    std::ranges::transform(psi, std::back_inserter(unit), [&](cd z) { return cd{z.real() / largest_part, z.imag() / largest_part}; });
+    const double norm = sum_of_squares(unit);
+    return StateMatrix::outer(unit, unit).transform([&](const StateMatrix& m) { return m.scaled(1 / norm); });
 }
 auto thermal_state(const StateMatrix& hamiltonian, double temperature) -> Out {
     if (!(temperature > 0) || !std::isfinite(temperature)) {
@@ -620,7 +682,7 @@ auto lindblad_steady_state(const StateMatrix& hamiltonian, std::span<const State
     if (n > 16) {
         return make_error<StateMatrix>(MathError::overflow);
     }
-    // The kernel of the generator as a matrix M on vectors of n^2 numbers, from M+ M.
+    // The generator as a matrix M on vectors of n^2 numbers.
     const std::size_t size = n * n;
     StateMatrix m(size);
     for (std::size_t column = 0; column < size; ++column) {
@@ -631,17 +693,32 @@ auto lindblad_steady_state(const StateMatrix& hamiltonian, std::span<const State
             m.set(i, column, image.at(i / n, i % n));
         }
     }
-    const auto s = hermitian_spectrum(times(m.adjoint(), m));
-    if (!s) {
-        return make_error<StateMatrix>(s.error());
+    // The trace of an image is 0, so the row of the trace is a left null vector of M. Adding
+    // scale |1><1|, where |1> is the unit matrix as a vector, therefore gives a matrix that is
+    // regular exactly when the steady state is unique, and that maps it to scale |1>. This keeps
+    // the condition of M itself, where M+ M would square it.
+    const double norm = largest_row_sum(m);
+    const double scale = norm > 0 ? norm / static_cast<double>(n) : 1.0;
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = 0; j < n; ++j) {
+            const std::size_t row = i * (n + 1);
+            const std::size_t column = j * (n + 1);
+            m.set(row, column, m.at(row, column) + scale);
+        }
     }
-    // M+ M squares the singular values: below 1e-7 of the largest they cannot be told from 0.
-    if (size > 1 && *std::next(s->values.begin()) <= 1e-14 * s->values.back()) {
+    const auto inverted = inverse(m);
+    // The entries of M carry rounding errors, which the condition number magnifies.
+    constexpr double epsilon = std::numeric_limits<double>::epsilon();
+    if (!inverted || !(epsilon * largest_row_sum(m) * largest_row_sum(*inverted) <= steady_state_accuracy)) {
         return domain();
     }
     StateMatrix rho(n);
     for (std::size_t i = 0; i < size; ++i) {
-        rho.set(i / n, i % n, s->vectors.at(i, 0));
+        cd value = 0.0;
+        for (std::size_t j = 0; j < n; ++j) {
+            value += inverted->at(i, j * (n + 1));
+        }
+        rho.set(i / n, i % n, value);
     }
     const cd trace = rho.trace();
     if (std::abs(trace) < 1e-9) {

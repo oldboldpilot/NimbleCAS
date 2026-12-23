@@ -217,6 +217,11 @@ using BigAlgMat = std::vector<std::vector<BigAlgebraicNumber>>;
 auto main() -> int {
     return TestSuite("nimblecas.jordan")
         // ---------------------------------------------------------------- Tier 1 ----
+        .test("order_above_the_budget_is_refused",
+              [](TestContext& t) {
+                  const auto got = nimblecas::rational_jordan_form(Matrix::identity(9));
+                  t.expect(!got && got == std::unexpected(MathError::not_implemented), "order 9");
+              })
         .test("already_jordan_2x2_block",
               [](TestContext& t) {
                   // A = [[2,1],[0,2]] is a single 2x2 Jordan block (eigenvalue 2, defective).
@@ -570,6 +575,39 @@ auto main() -> int {
                            "block_sizes {1} (diagonalizable over the splitting field)");
               })
         // -------------------------------------------------- Tier 3 (bignum) ----
+        .test("jordan_form_bignum_of_a_cubic_with_a_degree_six_field",
+              [](TestContext& t) {
+                  // Found slow by fuzzing. The characteristic polynomial, by hand expansion,
+                  // is x^3 + 3x^2 + 7x - 8: irreducible with one real root, so three simple
+                  // eigenvalues in a field of degree 6.
+                  const auto a = mat({{ri(-2), ri(-3), ri(3)},
+                                      {ri(0), ri(1), ri(-1)},
+                                      {ri(-3), ri(-2), ri(-2)}});
+                  const auto jf = nimblecas::jordan_form_bignum(a);
+                  t.expect(jf.has_value(), "within the budget");
+                  if (!jf) {
+                      return;
+                  }
+                  t.expect(jf->field.degree() == 6, "degree of the splitting field");
+                  const auto am = big_embed(a, jf->field);
+                  for (std::size_t i = 0; i < 3; ++i) {
+                      for (std::size_t j = 0; j < 3; ++j) {
+                          auto left = jf->field.zero();
+                          auto right = jf->field.zero();
+                          for (std::size_t k = 0; k < 3; ++k) {
+                              left = left.add(am.at(i).at(k).multiply(jf->transform.at(k).at(j))
+                                                  .value())
+                                         .value();
+                              right = right.add(jf->transform.at(i)
+                                                    .at(k)
+                                                    .multiply(jf->jordan.at(k).at(j))
+                                                    .value())
+                                          .value();
+                          }
+                          t.expect(left.is_equal(right), "A P == P J");
+                      }
+                  }
+              })
         .test("cubic_splitting_field_bignum_diagonalizes",
               [](TestContext& t) {
                   // Companion of x^3 - 2 -- the SAME matrix the int64 jordan_form refuses

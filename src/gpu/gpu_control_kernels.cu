@@ -26,6 +26,11 @@ __device__ inline auto eval_on_axis(DeviceView<const double> coeffs, double w) -
 // |d|^2 instead overflows once |d| > 1.34e154 and underflows below 1.5e-162, and a denominator
 // of high order reaches both at the ends of a sweep.
 __device__ inline auto divide(Complex n, Complex d) -> Complex {
+    if (d.re == 0.0 && d.im == 0.0) {
+        // A pole on the axis: infinite, as std::complex has it, where Smith's r would be 0/0.
+        const double infinite = copysign(cuda::std::numeric_limits<double>::infinity(), d.re);
+        return {infinite * n.re, infinite * n.im};
+    }
     if (fabs(d.re) >= fabs(d.im)) {
         const double r = d.im / d.re;
         const double t = 1.0 / (d.re + d.im * r);

@@ -77,8 +77,27 @@ auto main() -> int {
                   KalmanState s{.x = {0.0}, .P = {0.0}, .dim = 1};
                   const std::vector<double> z1{1.0}, H1{1.0}, R0{0.0};
                   auto bad = kalman_update(s, z1, H1, R0);
-                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
+                  t.expect(bad == std::unexpected(MathError::domain_error),
                            "singular S -> domain_error");
+              })
+        .test("results_that_do_not_fit_are_errors",
+              [](TestContext& t) {
+                  // Every input is finite; F x and F P F^T are not.
+                  const KalmanState big{.x = {1e200}, .P = {1.0}, .dim = 1};
+                  const std::vector<double> F{1e200}, Q{0.0}, H{1.0}, R{1.0}, z{-1.7e308};
+                  const auto overflow = std::unexpected(MathError::overflow);
+                  t.expect(kalman_predict(big, F, Q) == overflow, "linear predict");
+                  const auto f = [](std::span<const double> x) { return std::vector<double>{x[0]}; };
+                  const auto jacobian = [&](std::span<const double>) { return F; };
+                  t.expect(ekf_predict(big, f, jacobian, Q) == overflow, "extended predict");
+                  const auto far = [](std::span<const double> x) { return std::vector<double>{1e300 * x[0]}; };
+                  t.expect(ukf_predict(KalmanState{.x = {1.0}, .P = {1.0}, .dim = 1}, far, Q,
+                                       {.alpha = 1.0}) == overflow,
+                           "unscented predict");
+                  const KalmanState wide{.x = {1.7e308}, .P = {1.0}, .dim = 1};
+                  t.expect(kalman_update(wide, z, H, R) == overflow, "innovation too large");
+                  const auto unit = [](std::span<const double>) { return std::vector<double>{1.0}; };
+                  t.expect(ekf_update(wide, z, f, unit, R) == overflow, "extended update");
               })
         .run();
 }
