@@ -6,7 +6,6 @@ compsense
 control
 dae
 daenl
-dsp
 dynamics
 evalnum
 exotics

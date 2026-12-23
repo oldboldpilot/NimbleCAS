@@ -55,7 +55,7 @@ auto steps(std::int64_t a, std::int64_t c, std::int64_t delay, std::int64_t inte
     const Rational factor = Rational::from_int(a);
     const Rational start = Rational::from_int(c);
     const Rational tau = Rational::make(delay, 2).value_or(Rational::from_int(1));
-    const auto order = static_cast<std::size_t>(intervals) + 2;
+    const auto order = static_cast<std::size_t>(intervals) + 1;  // no slack: every sweep counts
     const auto history = PowerSeries::constant(start, order);
     if (!history) {
         return "no history";
@@ -82,6 +82,56 @@ auto steps(std::int64_t a, std::int64_t c, std::int64_t delay, std::int64_t inte
     return fuzz::pass();
 }
 
+// With b u(t) in the equation the pieces depend on every sweep: they satisfy it term by term
+// up to their order and join up.
+auto equation(std::int64_t a, std::int64_t b, std::int64_t c, std::int64_t order) -> fuzz::Verdict {
+    const Rational of_delayed = Rational::from_int(a);
+    const Rational of_current = Rational::from_int(b);
+    const auto n = static_cast<std::size_t>(order);
+    const auto history = PowerSeries::constant(Rational::from_int(c), n);
+    if (!history) {
+        return "no history";
+    }
+    const DdeOperator f = [&](const PowerSeries& u, const PowerSeries& ud, const PowerSeries&) {
+        return u.scale(of_current).and_then([&](const PowerSeries& x) {
+            return ud.scale(of_delayed).and_then(
+                [&](const PowerSeries& y) { return x.add(y); });
+        });
+    };
+    const Rational tau = Rational::from_int(1);
+    const auto solved = solve_method_of_steps(f, *history, tau, 3, n);
+    if (!solved) {
+        return fuzz::skip();
+    }
+    PowerSeries previous = *history;
+    for (const PowerSeries& piece : solved->pieces) {
+        const auto carried = evaluate_series(previous, tau);
+        if (!carried) {
+            return fuzz::skip();
+        }
+        if (!(piece.coefficient(0) == *carried)) {
+            return "the pieces do not join";
+        }
+        for (std::size_t i = 0; i + 1 < n; ++i) {
+            const auto left = piece.coefficient(i + 1).multiply(
+                Rational::from_int(static_cast<std::int64_t>(i) + 1));
+            const auto right = piece.coefficient(i).multiply(of_current).and_then(
+                [&](const Rational& x) {
+                    return previous.coefficient(i).multiply(of_delayed).and_then(
+                        [&](const Rational& y) { return x.add(y); });
+                });
+            if (!left || !right) {
+                return fuzz::skip();
+            }
+            if (!(*left == *right)) {
+                return std::format("coefficient {} does not satisfy the equation", i);
+            }
+        }
+        previous = piece;
+    }
+    return fuzz::pass();
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -101,7 +151,7 @@ auto main() -> int {
         });
     // Counts no solver can reach, among small ones: all of them must be answered at once.
     const auto counts = fuzz::one_of(std::vector<std::size_t>{
-        0, 1, 2, 3, 6, 100'001, std::size_t{1} << 40,
+        0, 1, 2, 3, 6, 1000, 100'001, std::size_t{1} << 40,
         std::numeric_limits<std::size_t>::max()});
     const auto solutions = fuzz::mapped(
         fuzz::vectors_of(wild, 0, 4), [](const std::vector<std::int64_t>& v) {
@@ -129,5 +179,7 @@ auto main() -> int {
                   solutions, rationals)
         .law("steps", steps, fuzz::integers(-3, 3), fuzz::integers(-4, 4), fuzz::integers(1, 6),
              fuzz::integers(1, 6), fuzz::integers(0, 5), fuzz::integers(0, 4))
+        .law("equation", equation, fuzz::integers(-3, 3), fuzz::integers(-3, 3),
+             fuzz::integers(-4, 4), fuzz::integers(1, 6))
         .run();
 }

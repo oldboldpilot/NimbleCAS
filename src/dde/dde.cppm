@@ -78,7 +78,7 @@ struct DdeSolution {
 // `history_on_first_interval` is the history already expressed in interval 0's local frame
 // (history_local(s) = history(s - tau) for s in [0, tau]); it is normalised to the working
 // `order`. domain_error if tau <= 0, order == 0, or num_intervals == 0; not_implemented when
-// num_intervals * order^3, the work of the sweeps, passes 2^24; any powerseries or Rational
+// num_intervals passes 100000 or num_intervals * order^3, the work of the sweeps, passes 2^24; any powerseries or Rational
 // error raised while solving is propagated.
 [[nodiscard]] auto solve_method_of_steps(const DdeOperator& f,
                                          const PowerSeries& history_on_first_interval, Rational tau,
@@ -121,6 +121,8 @@ namespace {
 // The most num_intervals * order^3 that is attempted: `order` sweeps on each interval, each a
 // product of series of that order.
 constexpr std::size_t kMaxWork = std::size_t{1} << 24;
+// The most pieces kept, whatever their order.
+constexpr std::size_t kMaxIntervals = 100'000;
 
 // Solve one interval's IVP u'(s) = f(u, u_delayed, s), u(0) = ic, by the graded Picard
 // fixed point u = ic + L^{-1}[f(u, u_delayed, s)]. Each iteration resolves one further
@@ -164,7 +166,7 @@ auto solve_method_of_steps(const DdeOperator& f, const PowerSeries& history_on_f
     }
 
     // Divided, not multiplied, so that no count wraps.
-    if (order > kMaxWork / order / order || num_intervals > kMaxWork / (order * order * order)) {
+    if (num_intervals > kMaxIntervals || order > kMaxWork / order / order || num_intervals > kMaxWork / (order * order * order)) {
         return make_error<DdeSolution>(MathError::not_implemented);
     }
 
