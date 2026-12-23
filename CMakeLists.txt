@@ -2165,6 +2165,11 @@ add_test(NAME riskextra_tests COMMAND riskextra_tests)
 add_executable(rng_bench examples/rng_bench.cpp)
 target_link_libraries(rng_bench PRIVATE nimblecas_rng nimblecas_core std_module)
 
+# Published stiff test problems through nimblecas.simulation (docs/reference/simulation_benchmarks.md).
+add_executable(simulation_bench examples/simulation_bench.cpp)
+target_link_libraries(simulation_bench
+  PRIVATE nimblecas_simulation nimblecas_symbolic nimblecas_core std_module)
+
 # Comprehensive worked-examples showcase across the full financial stack (buildable + runnable).
 add_executable(finance_showcase examples/finance_showcase.cpp)
 target_link_libraries(finance_showcase
