@@ -698,6 +698,9 @@ auto manifold_states(const PeriodicOrbit& orbit, double mu, Manifold which, doub
             s.r.at(i) += offset / length * carried.at(i);
             s.v.at(i) += offset / length * carried.at(rate);
         }
+        if (!finite_state(s)) {
+            return make_error<State>(MathError::overflow);
+        }
         return s;
     };
     Result<Out> out = Out{};
