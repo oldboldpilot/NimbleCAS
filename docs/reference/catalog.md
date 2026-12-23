@@ -65,6 +65,10 @@ declaration is near one of another module and the pair is neither in `config/cat
 
 ## Limits
 
+- Two functions that compute the same under names that have nothing in common are found by what they
+  return: the program `catalog_behaviour_tests` calls every function that text can call on the same drawn
+  arguments and prints the pairs that never differ (`TWINS`) or seldom (`NEARLY`), with the evidence. It
+  takes about a minute, so it is no gate. Agreement on drawn arguments is no proof.
 - The likeness compares names, comments and the kinds of parameters and results. It does not see what a
   function does: one that has another name and no common word in the comment is not found. A `struct` is
   not compared, and members of classes are compared only with free functions.

@@ -4271,6 +4271,14 @@ add_executable(standard_library_tests tests/standard_library_tests.cpp)
 target_link_libraries(standard_library_tests PRIVATE nimblecas_standard_library nimblecas_testing std_module)
 add_test(NAME standard_library_tests COMMAND standard_library_tests)
 nimblecas_add_fuzz(standard_library nimblecas_fuzz_exact)
+# What the functions return, compared: the same thing under different names.
+add_executable(catalog_behaviour_tests tests/catalog_behaviour_tests.cpp)
+target_link_libraries(catalog_behaviour_tests
+  PRIVATE nimblecas_standard_library nimblecas_library nimblecas_homology nimblecas_evalnum nimblecas_symbolic nimblecas_bigmatrix
+          nimblecas_matrix nimblecas_bigratpoly nimblecas_ratpoly nimblecas_bigrational nimblecas_bigint nimblecas_fuzz
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME catalog_behaviour_tests COMMAND catalog_behaviour_tests)
+set_tests_properties(catalog_behaviour_tests PROPERTIES TIMEOUT 1200)
 
 # ---- nimblecas.stochastic_calculus : symbolic calculus of Ito and Stratonovich ----
 add_library(nimblecas_stochastic_calculus ${NIMBLECAS_MODULE_LINK_TYPE})
