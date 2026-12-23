@@ -597,6 +597,13 @@ target_sources(nimblecas_sat PRIVATE src/sat/incremental.cpp)
 target_link_libraries(nimblecas_sat
   PUBLIC nimblecas_rng nimblecas_parallel nimblecas_core std_module)
 
+# ---- nimblecas.homology : exact homology of chain, simplicial and cubical complexes ----
+add_library(nimblecas_homology ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_homology PUBLIC
+  FILE_SET CXX_MODULES FILES src/homology/homology.cppm)
+target_sources(nimblecas_homology PRIVATE src/homology/homology.cpp)
+target_link_libraries(nimblecas_homology PUBLIC nimblecas_bigint nimblecas_core std_module)
+
 # ---- nimblecas.stationary : Jacobi, Gauss-Seidel, SOR and SSOR ----
 add_library(nimblecas_stationary ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_stationary PUBLIC
@@ -2086,6 +2093,10 @@ target_link_libraries(sat_tests
   PRIVATE nimblecas_sat nimblecas_rng nimblecas_parallel nimblecas_core nimblecas_testing
           std_module)
 add_test(NAME sat_tests COMMAND sat_tests)
+add_executable(homology_tests tests/homology_tests.cpp)
+target_link_libraries(homology_tests
+  PRIVATE nimblecas_homology nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME homology_tests COMMAND homology_tests)
 add_executable(stationary_tests tests/stationary_tests.cpp)
 target_link_libraries(stationary_tests
   PRIVATE nimblecas_stationary nimblecas_core nimblecas_testing std_module)
@@ -2391,6 +2402,7 @@ nimblecas_add_fuzz(sat)
 nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(quadrature)
 nimblecas_add_fuzz(stationary)
+nimblecas_add_fuzz(homology nimblecas_bigint)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
