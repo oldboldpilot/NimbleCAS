@@ -495,15 +495,9 @@ auto value_at(const System& s, const std::string& name) -> double {
 }
 
 auto initialise(System out) -> Checked<System> {
-    const auto put = [&](const std::vector<std::pair<std::string, double>>& list) {
-        for (const auto& [k, v] : list) {
-            set(out, k, v);
-        }
-    };
-    put(out.flat.parameters);
-    put(out.flat.discrete);
-    put(out.flat.guesses);
-    put(out.flat.initial);
+    for (const auto& [k, v] : detail::first_values(out.flat)) {
+        set(out, k, v);
+    }
     return detail::solve(out.solver, out.values, out.work)
         .and_then([&] {
             return each(out.flat.initial, [&](const auto& condition) -> Checked<void> {
@@ -977,7 +971,22 @@ auto linear_about(System& s, std::span<const std::string> inputs,
                         .transform([&] { ++row; });
                 })
         .and_then([&] {
-            // dz = -fz^-1 fb d(x, u)
+            // dz = -fz^-1 fb d(x, u). The equations carry their own units, so each row is
+            // brought to size one before the solve judges what is zero.
+            for (std::size_t i = 0; i < n; ++i) {
+                double largest = 0.0;
+                for (std::size_t j = 0; j < n; ++j) {
+                    largest = std::max(largest, std::abs(fz.at(i, j)));
+                }
+                if (largest > 0.0) {
+                    for (std::size_t j = 0; j < n; ++j) {
+                        fz.ref(i, j) /= largest;
+                    }
+                    for (std::size_t j = 0; j < by.size(); ++j) {
+                        fb.ref(i, j) /= largest;
+                    }
+                }
+            }
             return lti::solve(fz, fb).transform_error(
                 about("the equations are singular at this point"));
         })

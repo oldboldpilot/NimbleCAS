@@ -213,23 +213,11 @@ auto place(Reduction& r, std::size_t first) -> Checked<void> {
 
 // Values at which the dummy derivatives are chosen.
 auto trial_values(const FlatModel& flat, const Reduction& r) -> Values {
-    Values at{{"time", 0.0}};
-    for (const auto& [k, v] : flat.parameters) {
-        at.insert_or_assign(k, v);
-    }
-    for (const auto& [k, v] : flat.discrete) {
-        at.insert_or_assign(k, v);
-    }
+    auto at = detail::first_values(flat);
     for (std::size_t v = 0; v < r.names.size(); ++v) {
         for (std::size_t k = 0; k <= r.highest[v]; ++k) {
             at.emplace(primed(r.names[v], k), 0.0);
         }
-    }
-    for (const auto& [k, v] : flat.guesses) {
-        at.insert_or_assign(k, v);
-    }
-    for (const auto& [k, v] : flat.initial) {
-        at.insert_or_assign(k, v);
     }
     return at;
 }
@@ -521,6 +509,56 @@ auto order(Structure out) -> Checked<Structure> {
 }  // namespace
 
 namespace detail {
+
+auto first_values(const FlatModel& flat) -> Values {
+    Values at{{"time", 0.0}};
+    const auto put = [&](const std::vector<std::pair<std::string, double>>& list) {
+        for (const auto& [k, v] : list) {
+            at.insert_or_assign(k, v);
+        }
+    };
+    put(flat.parameters);
+    put(flat.discrete);
+    put(flat.guesses);
+    put(flat.initial);
+    std::vector<std::set<std::string>> open;
+    for (const auto& equation : flat.equations) {
+        std::set<std::string> used;
+        symbols(equation.residual, used);
+        open.push_back(std::move(used));
+    }
+    bool moved = true;
+    while (moved) {
+        moved = false;
+        auto equation = flat.equations.begin();
+        for (auto& used : open) {
+            std::erase_if(used, [&](const std::string& n) { return at.contains(n); });
+            const auto& residual = (equation++)->residual;
+            if (used.size() != 1) {
+                continue;
+            }
+            const auto name = *used.begin();
+            auto trial = at;
+            const auto value_with = [&](double x) {
+                trial.insert_or_assign(name, x);
+                return eval_double(residual, trial);
+            };
+            const auto zero = value_with(0.0);
+            const auto one = value_with(1.0);
+            const auto two = value_with(2.0);
+            if (!zero || !one || !two) {
+                continue;
+            }
+            const double slope = *one - *zero;
+            if (std::abs(slope) < 1e-9 || std::abs(*two - *one - slope) > 1e-9 * std::abs(slope)) {
+                continue;
+            }
+            at.emplace(name, -*zero / slope);
+            moved = true;
+        }
+    }
+    return at;
+}
 
 auto volume(std::vector<std::vector<double>> rows) -> double {
     double product = 1.0;
