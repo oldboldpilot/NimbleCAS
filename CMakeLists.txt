@@ -2867,6 +2867,20 @@ target_link_libraries(combinatorial_generation_tests
 add_test(NAME combinatorial_generation_tests COMMAND combinatorial_generation_tests)
 nimblecas_add_fuzz(combinatorial_generation nimblecas_bigint nimblecas_bigcombinatorics)
 
+# ---- nimblecas.boolean_functions : truth tables, covers, chains, decision diagrams, words ----
+add_library(nimblecas_boolean_functions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_boolean_functions PUBLIC
+  FILE_SET CXX_MODULES FILES src/boolean_functions/boolean_functions.cppm)
+target_sources(nimblecas_boolean_functions PRIVATE src/boolean_functions/boolean_functions.cpp src/boolean_functions/bits.cpp src/boolean_functions/diagrams.cpp)
+target_link_libraries(nimblecas_boolean_functions
+  PUBLIC nimblecas_bigint nimblecas_core std_module
+  PRIVATE nimblecas_ratpoly nimblecas_lp)
+add_executable(boolean_functions_tests tests/boolean_functions_tests.cpp)
+target_link_libraries(boolean_functions_tests
+  PRIVATE nimblecas_boolean_functions nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME boolean_functions_tests COMMAND boolean_functions_tests)
+nimblecas_add_fuzz(boolean_functions nimblecas_bigint)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC
