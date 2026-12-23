@@ -7094,7 +7094,7 @@ ProbeCost	struct ProbeCost
 linear_probing_cost	auto linear_probing_cost(double load) -> Result<ProbeCost>	The expected number of probes in a large table at a load of 0 <= load < 1, by Knuth's analysis of linear probing, and of uniform probing for double hashing. domain_error for another load.
 double_hashing_cost	auto double_hashing_cost(double load) -> Result<ProbeCost>	
 BloomPlan	struct BloomPlan	
-bloom_plan	auto bloom_plan(std::size_t keys, double rate) -> Result<BloomPlan>	The smallest filter for `keys` keys with the given false positive rate, by the usual formulas. domain_error unless 0 < rate < 1; overflow above 2^40 bits.
+bloom_plan	auto bloom_plan(std::size_t keys, double rate) -> Result<BloomPlan>	The smallest filter for `keys` keys whose bloom_error_rate is not above the given one, but for rounding; for one key if there are none. domain_error unless 0 < rate < 1; overflow above 2^40 bits.
 bloom_error_rate	auto bloom_error_rate(const BloomPlan& plan, std::size_t keys) -> Result<double>	The probability that a key never inserted is reported, with independent hash functions: (1 - (1 - 1/bits)^(hashes keys))^hashes. It takes the bits as independent, and so is slightly low. domain_error unless bits and hashes are positive.
 bloom_error_rate_exact	auto bloom_error_rate_exact(const BloomPlan& plan, std::size_t keys) -> Result<double>	The same without that assumption, from the distribution of the number of bits set; bits times hashes times keys steps. overflow above 10^8 of them.
 BloomFilter	template <class Key, class Hash = std::hash<Key>> class BloomFilter	A set that forgets details: a key inserted is always reported, another one sometimes.

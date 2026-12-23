@@ -1956,8 +1956,8 @@ struct BloomPlan {
     std::size_t hashes{};
     auto operator==(const BloomPlan&) const -> bool = default;
 };
-// The smallest filter for `keys` keys with the given false positive rate, by the usual formulas.
-// domain_error unless 0 < rate < 1; overflow above 2^40 bits.
+// The smallest filter for `keys` keys whose bloom_error_rate is not above the given one, but for
+// rounding; for one key if there are none. domain_error unless 0 < rate < 1; overflow above 2^40 bits.
 [[nodiscard]] auto bloom_plan(std::size_t keys, double rate) -> Result<BloomPlan>;
 // The probability that a key never inserted is reported, with independent hash functions:
 // (1 - (1 - 1/bits)^(hashes keys))^hashes. It takes the bits as independent, and so is slightly
