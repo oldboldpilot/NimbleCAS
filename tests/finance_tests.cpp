@@ -170,6 +170,11 @@ auto main() -> int {
                   const Date m90{s0.serial + 90};
                   t.expect(std::abs(tbill_price(s0, m90, 0.05).value_or(std::numeric_limits<double>::quiet_NaN()) - 98.75) < 1e-9,
                            "T-bill price == 98.75");
+                  // Dates whose distance has more than 64 bits.
+                  const Date first{std::numeric_limits<std::int64_t>::min()};
+                  const Date last{std::numeric_limits<std::int64_t>::max()};
+                  t.expect(!tbill_price(last, first, 0.05) && !tbill_yield(last, first, 98.0) && !tbill_eq(first, last, 0.05),
+                           "bills with such dates are refused");
                   // Coupon count: 2y semiannual == 4 coupons.
                   t.expect(coupon_num(Date::of(2020, 1, 1).value(),
                                       Date::of(2022, 1, 1).value(), 2) == 4,
