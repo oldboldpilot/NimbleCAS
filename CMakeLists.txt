@@ -628,6 +628,14 @@ target_sources(nimblecas_surfaces PRIVATE src/surfaces/surfaces.cpp)
 target_link_libraries(nimblecas_surfaces
   PUBLIC nimblecas_homology nimblecas_knots nimblecas_bigint nimblecas_core std_module)
 
+# ---- nimblecas.homotopy : simplicial sets, Steenrod squares, minimal models, spheres ----
+add_library(nimblecas_homotopy ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_homotopy PUBLIC
+  FILE_SET CXX_MODULES FILES src/homotopy/homotopy.cppm)
+target_sources(nimblecas_homotopy PRIVATE src/homotopy/homotopy.cpp)
+target_link_libraries(nimblecas_homotopy
+  PUBLIC nimblecas_homology nimblecas_surfaces nimblecas_bigrational nimblecas_bigint nimblecas_core std_module)
+
 # ---- nimblecas.stationary : Jacobi, Gauss-Seidel, SOR and SSOR ----
 add_library(nimblecas_stationary ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_stationary PUBLIC
@@ -2135,6 +2143,11 @@ target_link_libraries(surfaces_tests
   PRIVATE nimblecas_surfaces nimblecas_homology nimblecas_knots nimblecas_bigint nimblecas_core
           nimblecas_testing std_module)
 add_test(NAME surfaces_tests COMMAND surfaces_tests)
+add_executable(homotopy_tests tests/homotopy_tests.cpp)
+target_link_libraries(homotopy_tests
+  PRIVATE nimblecas_homotopy nimblecas_homology nimblecas_surfaces nimblecas_bigrational nimblecas_bigint
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME homotopy_tests COMMAND homotopy_tests)
 add_executable(stationary_tests tests/stationary_tests.cpp)
 target_link_libraries(stationary_tests
   PRIVATE nimblecas_stationary nimblecas_core nimblecas_testing std_module)
@@ -2441,6 +2454,7 @@ nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(quadrature)
 nimblecas_add_fuzz(stationary)
 nimblecas_add_fuzz(homology nimblecas_bigint)
+nimblecas_add_fuzz(homotopy nimblecas_homology nimblecas_surfaces nimblecas_bigrational nimblecas_bigint)
 nimblecas_add_fuzz(surfaces nimblecas_homology nimblecas_knots nimblecas_bigint)
 nimblecas_add_fuzz(knots nimblecas_homology nimblecas_bigint)
 nimblecas_add_fuzz(persistence nimblecas_homology nimblecas_bigrational nimblecas_bigint)
