@@ -3600,6 +3600,19 @@ target_link_libraries(thermal_cycles_tests
 add_test(NAME thermal_cycles_tests COMMAND thermal_cycles_tests)
 nimblecas_add_fuzz(thermal_cycles nimblecas_thermodynamics)
 
+# ---- nimblecas.heat_conduction : resistances, fins, transients (BL-025c) ----
+add_library(nimblecas_heat_conduction ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_heat_conduction PUBLIC
+  FILE_SET CXX_MODULES FILES src/heat_conduction/heat_conduction.cppm)
+target_sources(nimblecas_heat_conduction PRIVATE src/heat_conduction/heat_conduction.cpp)
+target_link_libraries(nimblecas_heat_conduction
+  PUBLIC nimblecas_core std_module
+  PRIVATE nimblecas_scalar_root nimblecas_special nimblecas_pde_separation)
+add_executable(heat_conduction_tests tests/heat_conduction_tests.cpp)
+target_link_libraries(heat_conduction_tests PRIVATE nimblecas_heat_conduction nimblecas_testing nimblecas_core std_module)
+add_test(NAME heat_conduction_tests COMMAND heat_conduction_tests)
+nimblecas_add_fuzz(heat_conduction)
+
 # ---- nimblecas.statistical_mechanics : ensembles, quantum gases, spin models ----
 add_library(nimblecas_statistical_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_statistical_mechanics PUBLIC
