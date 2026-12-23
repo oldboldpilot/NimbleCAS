@@ -5545,6 +5545,19 @@ target_link_libraries(graph_measures_tests
   PRIVATE nimblecas_graph_measures nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint nimblecas_core nimblecas_testing std_module)
 add_test(NAME graph_measures_tests COMMAND graph_measures_tests)
 nimblecas_add_fuzz(graph_measures nimblecas_fuzz_graphs nimblecas_graph_operations nimblecas_graph_algorithms nimblecas_graph nimblecas_bigint)
+# ---- nimblecas.graph_classes : comparability, permutation, interval, split, threshold and perfect graphs ----
+add_library(nimblecas_graph_classes ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph_classes PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph_classes/graph_classes.cppm)
+target_sources(nimblecas_graph_classes PRIVATE src/graph_classes/graph_classes.cpp)
+target_link_libraries(nimblecas_graph_classes
+  PUBLIC nimblecas_graph nimblecas_core std_module
+  PRIVATE nimblecas_bitset nimblecas_graph_algorithms)
+add_executable(graph_classes_tests tests/graph_classes_tests.cpp)
+target_link_libraries(graph_classes_tests
+  PRIVATE nimblecas_graph_classes nimblecas_named_graphs nimblecas_graph_algorithms nimblecas_graph nimblecas_core nimblecas_testing std_module)
+add_test(NAME graph_classes_tests COMMAND graph_classes_tests)
+nimblecas_add_fuzz(graph_classes nimblecas_fuzz_graphs nimblecas_named_graphs nimblecas_graph_operations nimblecas_graph_algorithms nimblecas_graph)
 # ---- nimblecas.connecting_orbits : homoclinic and heteroclinic orbits ----
 add_library(nimblecas_connecting_orbits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_connecting_orbits PUBLIC
