@@ -966,6 +966,18 @@ target_link_libraries(multiphysics_tests
           nimblecas_testing std_module)
 add_test(NAME multiphysics_tests COMMAND multiphysics_tests)
 
+add_library(nimblecas_fields ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_fields PUBLIC FILE_SET CXX_MODULES FILES src/fields/fields.cppm)
+target_sources(nimblecas_fields PRIVATE src/fields/fields.cpp)
+target_link_libraries(nimblecas_fields
+  PUBLIC nimblecas_simulation nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_collocation nimblecas_eigensolve)
+add_executable(fields_tests tests/fields_tests.cpp)
+target_link_libraries(fields_tests
+  PRIVATE nimblecas_fields nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME fields_tests COMMAND fields_tests)
+
 # ---- nimblecas.maxsat : weighted partial MaxSAT (core-guided, linear search, branch and bound) ----
 add_library(nimblecas_maxsat ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_maxsat PUBLIC
@@ -3497,6 +3509,7 @@ target_link_libraries(simulation_tests
 add_test(NAME simulation_tests COMMAND simulation_tests)
 nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(tape nimblecas_symbolic nimblecas_evalnum nimblecas_diff)
+nimblecas_add_fuzz(fields nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(multiphysics nimblecas_simulation nimblecas_symbolic)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)

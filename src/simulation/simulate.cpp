@@ -971,7 +971,22 @@ auto linear_about(System& s, std::span<const std::string> inputs,
                         .transform([&] { ++row; });
                 })
         .and_then([&] {
-            // dz = -fz^-1 fb d(x, u)
+            // dz = -fz^-1 fb d(x, u). The equations carry their own units, so each row is
+            // brought to size one before the solve judges what is zero.
+            for (std::size_t i = 0; i < n; ++i) {
+                double largest = 0.0;
+                for (std::size_t j = 0; j < n; ++j) {
+                    largest = std::max(largest, std::abs(fz.at(i, j)));
+                }
+                if (largest > 0.0) {
+                    for (std::size_t j = 0; j < n; ++j) {
+                        fz.ref(i, j) /= largest;
+                    }
+                    for (std::size_t j = 0; j < by.size(); ++j) {
+                        fb.ref(i, j) /= largest;
+                    }
+                }
+            }
             return lti::solve(fz, fb).transform_error(
                 about("the equations are singular at this point"));
         })
