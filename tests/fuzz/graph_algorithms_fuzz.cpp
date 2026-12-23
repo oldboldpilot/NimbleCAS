@@ -579,6 +579,329 @@ auto steiner(const Graph& g, const Longs& picks) -> fuzz::Verdict {
                  "not the lightest, or above the bound");
 }
 
+// --- Laws: networks ---------------------------------------------------------------------------
+
+using Scores = std::vector<double>;
+auto near(double a, double b) -> bool { return std::abs(a - b) <= 1e-9 * (1.0 + std::abs(a) + std::abs(b)); }
+auto near(const Scores& a, const Scores& b) -> bool {
+    return std::ranges::equal(a, b, [](double x, double y) { return near(x, y); });
+}
+auto total(const Scores& x) -> double { return std::ranges::fold_left(x, 0.0, std::plus<>{}); }
+
+// entry[u][v]: the weight of the arcs from u to v.
+auto adjacency(const Graph& g) -> std::vector<Scores> {
+    std::vector<Scores> a(g.vertex_count(), Scores(g.vertex_count(), 0.0));
+    for (const Edge& e : g.edges()) {
+        a[e.from][e.to] += static_cast<double>(e.weight);
+        if (!g.is_directed() && e.from != e.to) {
+            a[e.to][e.from] += static_cast<double>(e.weight);
+        }
+    }
+    return a;
+}
+auto onto(const std::vector<Scores>& a, const Scores& x) -> Scores {  // A^T x
+    Scores y(x.size(), 0.0);
+    for (std::size_t u = 0; u < x.size(); ++u) {
+        for (std::size_t v = 0; v < x.size(); ++v) {
+            y[v] += a[u][v] * x[u];
+        }
+    }
+    return y;
+}
+auto back(const std::vector<Scores>& a, const Scores& x) -> Scores {  // A x
+    Scores y(x.size(), 0.0);
+    for (std::size_t u = 0; u < x.size(); ++u) {
+        for (std::size_t v = 0; v < x.size(); ++v) {
+            y[u] += a[u][v] * x[v];
+        }
+    }
+    return y;
+}
+
+auto degrees(const Graph& g) -> fuzz::Verdict {
+    const VertexDegrees d = vertex_degrees(g);
+    for (Vertex v = 0; v < g.vertex_count(); ++v) {
+        std::size_t out = 0;
+        std::size_t in = 0;
+        for (const Edge& e : g.edges()) {
+            out += static_cast<std::size_t>(e.from == v) + static_cast<std::size_t>(!g.is_directed() && e.to == v);
+            in += static_cast<std::size_t>(e.to == v) + static_cast<std::size_t>(!g.is_directed() && e.from == v);
+        }
+        if (d.out[v] != out || d.in[v] != in) {
+            return "a wrong degree";
+        }
+    }
+    return fuzz::pass();
+}
+auto between(const Graph& g, bool weighted) -> fuzz::Verdict {
+    std::vector<Edge> edges(g.edges().begin(), g.edges().end());
+    for (Edge& e : edges) {
+        e.weight = weighted ? e.weight : 1;
+    }
+    const Graph h = Graph::make(g.vertex_count(), edges, direction(g)).value();
+    const RouteLength by = weighted ? RouteLength::weights : RouteLength::hops;
+    const std::size_t n = g.vertex_count();
+    Scores expected(n, 0.0);
+    Scores sum(n, 0.0);
+    Scores reaching(n, 0.0);
+    for (Vertex s = 0; s < n; ++s) {
+        const auto routes = simple_routes(h, s);
+        for (Vertex t = 0; t < n; ++t) {
+            std::int64_t least = kMax;
+            for (const GraphRoute& r : routes) {
+                least = r.vertices.back() == t ? std::min(least, r.length) : least;
+            }
+            if (s == t || least == kMax) {
+                continue;
+            }
+            sum[t] += static_cast<double>(least);
+            reaching[t] += 1.0;
+            Scores through(n, 0.0);
+            double count = 0.0;
+            for (const GraphRoute& r : routes) {
+                if (r.vertices.back() == t && r.length == least) {
+                    count += 1.0;
+                    for (const Vertex v : r.vertices) {
+                        through[v] += v == s || v == t ? 0.0 : 1.0;
+                    }
+                }
+            }
+            for (Vertex v = 0; v < n; ++v) {
+                expected[v] += through[v] / count / (g.is_directed() ? 1.0 : 2.0);
+            }
+        }
+    }
+    const auto found = betweenness_centrality(g, by);
+    if (!found || !near(*found, expected)) {
+        return "betweenness differs from the count of routes";
+    }
+    for (Vertex v = 0; v < n; ++v) {
+        const double k = reaching[v];
+        sum[v] = k == 0.0 ? 0.0 : k / sum[v] * k / (static_cast<double>(n) - 1.0);
+    }
+    const auto close = closeness_centrality(g, by);
+    return holds(close && near(*close, sum), "closeness differs from its definition");
+}
+auto dominant(const Graph& g) -> fuzz::Verdict {
+    const auto a = adjacency(g);
+    const auto x = eigenvector_centrality(g, {.iterations = 5000});
+    const std::size_t n = g.vertex_count();
+    if (!x) {
+        const bool empty = std::ranges::all_of(g.edges(), [](const Edge& e) { return e.weight == 0; });
+        return empty && x.error() == MathError::domain_error ? fuzz::pass()
+               : !empty && x.error() == MathError::not_converged  // two eigenvalues are too close
+                   ? fuzz::skip()
+                   : fuzz::Verdict{"failed"};
+    }
+    const Scores y = onto(a, *x);
+    const double value = total(y);
+    for (Vertex v = 0; v < n; ++v) {
+        if ((*x)[v] < 0.0 || std::abs(y[v] - value * (*x)[v]) > 1e-8 * (1.0 + value)) {
+            return "not an eigenvector";
+        }
+    }
+    // The trace of A^12 is the sum of the 12th powers of all eigenvalues.
+    double trace = 0.0;
+    for (Vertex v = 0; v < n && !g.is_directed(); ++v) {
+        Scores unit(n, 0.0);
+        unit[v] = 1.0;
+        for (int i = 0; i < 12; ++i) {
+            unit = onto(a, unit);
+        }
+        trace += unit[v];
+    }
+    return holds(near(total(*x), 1.0) && trace <= static_cast<double>(n) * std::pow(value, 12) * (1.0 + 1e-6),
+                 "a larger eigenvalue exists");
+}
+auto katz(const Graph& g, double fraction, double beta) -> fuzz::Verdict {
+    const auto a = adjacency(g);
+    const Scores into = onto(a, Scores(g.vertex_count(), 1.0));
+    const double most = std::ranges::max(into);
+    const double alpha = most == 0.0 ? fraction : fraction / most;
+    const auto x = katz_centrality(g, alpha, beta);
+    if (!x) {
+        return "it must converge for so small an alpha";
+    }
+    Scores y = onto(a, *x);
+    for (double& v : y) {
+        v = alpha * v + beta;
+    }
+    return holds(near(*x, y), "not a solution");
+}
+auto ranks(const Graph& g, double damping) -> fuzz::Verdict {
+    const auto x = page_rank(g, damping);
+    if (!x) {
+        return "failed";
+    }
+    const auto a = adjacency(g);
+    const double n = static_cast<double>(g.vertex_count());
+    Scores y(g.vertex_count(), (1.0 - damping) / n);
+    for (Vertex u = 0; u < g.vertex_count(); ++u) {
+        const double leaving = total(a[u]);
+        for (Vertex v = 0; v < g.vertex_count(); ++v) {
+            y[v] += damping * (*x)[u] * (leaving == 0.0 ? 1.0 / n : a[u][v] / leaving);
+        }
+    }
+    return holds(near(*x, y) && near(total(*x), 1.0), "not stationary");
+}
+auto hits(const Graph& g) -> fuzz::Verdict {
+    const auto x = hubs_and_authorities(g, {.iterations = 5000});
+    if (!x && x.error() == MathError::not_converged) {
+        return fuzz::skip();  // two singular values are too close
+    }
+    const auto a = adjacency(g);
+    if (!x) {
+        return holds(std::ranges::all_of(g.edges(), [](const Edge& e) { return e.weight == 0; }), "failed");
+    }
+    Scores authority = onto(a, x->hub);
+    Scores hub = back(a, x->authority);
+    const double s = total(authority);
+    const double t = total(hub);
+    for (Vertex v = 0; v < g.vertex_count(); ++v) {
+        authority[v] /= s;
+        hub[v] /= t;
+    }
+    return holds(near(x->authority, authority) && near(x->hub, hub), "hubs and authorities do not agree");
+}
+auto cores(const Graph& g) -> fuzz::Verdict {
+    const auto core = core_numbers(g);
+    if (!core) {
+        return "failed";
+    }
+    const auto a = adjacency(g);
+    std::vector<std::size_t> expected(g.vertex_count(), 0);
+    for (std::size_t k = 1; k < g.vertex_count(); ++k) {
+        std::vector<bool> in(g.vertex_count(), true);
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (Vertex v = 0; v < g.vertex_count(); ++v) {
+                std::size_t degree = 0;
+                for (Vertex w = 0; w < g.vertex_count(); ++w) {
+                    degree += in[w] && w != v && a[v][w] > 0.0 ? 1 : 0;
+                }
+                if (in[v] && degree < k) {
+                    in[v] = false;
+                    changed = true;
+                }
+            }
+        }
+        for (Vertex v = 0; v < g.vertex_count(); ++v) {
+            expected[v] = in[v] ? k : expected[v];
+        }
+    }
+    return holds(*core == expected, "not what is left after deleting vertices of small degree");
+}
+auto closed_triples(const Graph& g) -> fuzz::Verdict {
+    const std::size_t n = g.vertex_count();
+    const auto a = adjacency(g);
+    const auto count = triangle_counts(g);
+    const auto c = clustering(g);
+    if (!count || !c) {
+        return "failed";
+    }
+    double closed = 0.0;
+    double open = 0.0;
+    double sum = 0.0;
+    for (Vertex v = 0; v < n; ++v) {
+        double triangles = 0.0;
+        double pairs = 0.0;
+        for (Vertex x = 0; x < n; ++x) {
+            for (Vertex y = x + 1; y < n; ++y) {
+                if (x != v && y != v && a[v][x] > 0.0 && a[v][y] > 0.0) {
+                    pairs += 1.0;
+                    triangles += a[x][y] > 0.0 ? 1.0 : 0.0;
+                }
+            }
+        }
+        const double local = pairs == 0.0 ? 0.0 : triangles / pairs;
+        if (static_cast<double>((*count)[v]) != triangles || !near(c->local[v], local)) {
+            return "a wrong count at a vertex";
+        }
+        closed += triangles;
+        open += pairs;
+        sum += local;
+    }
+    return holds(near(c->average, sum / static_cast<double>(n)) && near(c->global, open == 0.0 ? 0.0 : closed / open),
+                 "a wrong summary");
+}
+auto quality(const Graph& g, const std::vector<std::size_t>& label) -> double {
+    // (1 / 2m) times the sum over all pairs of A - k k' / 2m; a loop counts twice.
+    auto a = adjacency(g);
+    double twice = 0.0;
+    Scores degree;
+    for (Vertex v = 0; v < g.vertex_count(); ++v) {
+        a[v][v] *= 2.0;
+        degree.push_back(total(a[v]));
+        twice += degree.back();
+    }
+    double q = 0.0;
+    for (Vertex u = 0; u < g.vertex_count(); ++u) {
+        for (Vertex v = 0; v < g.vertex_count(); ++v) {
+            q += label[u] == label[v] ? (a[u][v] - degree[u] * degree[v] / twice) / twice : 0.0;
+        }
+    }
+    return q;
+}
+auto partitioned(const Graph& g, const Longs& labels, std::int64_t seed) -> fuzz::Verdict {
+    std::vector<std::size_t> label;
+    for (Vertex v = 0; v < g.vertex_count(); ++v) {
+        label.push_back(index(labels[v]));
+    }
+    const bool empty = std::ranges::all_of(g.edges(), [](const Edge& e) { return e.weight == 0; });
+    const auto q = modularity(g, label);
+    if (q.has_value() == empty || (q && !near(*q, quality(g, label)))) {
+        return "modularity differs from its definition";
+    }
+    const auto found = louvain_communities(g, static_cast<std::uint64_t>(seed));
+    if (!found || found->label.size() != g.vertex_count()) {
+        return "failed";
+    }
+    if (empty) {
+        return holds(found->count == g.vertex_count(), "joined without an edge");
+    }
+    const double best = quality(g, found->label);
+    std::vector<std::size_t> alone(g.vertex_count());
+    std::iota(alone.begin(), alone.end(), std::size_t{0});
+    if (best < quality(g, alone) - 1e-9) {
+        return "worse than where it began";
+    }
+    for (std::size_t c = 0; c < found->count; ++c) {
+        for (std::size_t d = c + 1; d < found->count; ++d) {
+            auto joined = found->label;
+            std::ranges::replace(joined, d, c);
+            if (quality(g, joined) > best + 1e-9) {
+                return "joining two communities gains";
+            }
+        }
+    }
+    return fuzz::pass();
+}
+auto settled(const Graph& g, std::int64_t seed) -> fuzz::Verdict {
+    const auto found = label_propagation(g, static_cast<std::uint64_t>(seed));
+    if (!found) {
+        return "failed";
+    }
+    const auto a = adjacency(g);
+    for (Vertex v = 0; v < g.vertex_count(); ++v) {
+        Scores votes(found->count, 0.0);
+        for (Vertex w = 0; w < g.vertex_count(); ++w) {
+            votes[found->label[w]] += w == v ? 0.0 : a[v][w];
+        }
+        if (votes[found->label[v]] < std::ranges::max(votes)) {
+            return "another label is more frequent";
+        }
+    }
+    const auto parts = connected_components(g).value().label;
+    for (Vertex v = 0; v < g.vertex_count(); ++v) {
+        for (Vertex w = 0; w < g.vertex_count(); ++w) {
+            if (found->label[v] == found->label[w] && parts[v] != parts[w]) {
+                return "a label crossed between components";
+            }
+        }
+    }
+    return fuzz::pass();
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -594,6 +917,8 @@ auto main() -> int {
     const auto vertex = integers(0, 7);
     const auto picks = vectors_of(integers(0, 6), 0, 4);
     const auto to_vertices = [](const Longs& v) { return Vertices(std::from_range, v | std::views::transform(index)); };
+    const PowerOptions brief{.tolerance = 1e-9, .iterations = 200};
+    const auto parameter = fuzz::mixed(fuzz::reals(0.0, 1.0), fuzz::any_real(), 0.2);
     return fuzz::Suite("graph_algorithms_fuzz", 400)
         .function("shortest_route",
                   [](const Graph& g, std::int64_t a, std::int64_t b) { return shortest_route(g, index(a), index(b)); },
@@ -623,6 +948,24 @@ auto main() -> int {
         .function("approximate_steiner_tree",
                   [=](const Graph& g, const Longs& t) { return approximate_steiner_tree(g, to_vertices(t)); }, any,
                   picks)
+        .function("vertex_degrees", [](const Graph& g) { return vertex_degrees(g).out; }, any)
+        .function("closeness_centrality", [](const Graph& g) { return closeness_centrality(g, RouteLength::weights); }, any)
+        .function("betweenness_centrality", [](const Graph& g) { return betweenness_centrality(g, RouteLength::weights); }, any)
+        .function("eigenvector_centrality", [=](const Graph& g) { return eigenvector_centrality(g, brief); }, any)
+        .function("katz_centrality",
+                  [=](const Graph& g, double alpha, double beta) { return katz_centrality(g, alpha, beta, brief); }, any,
+                  parameter, parameter)
+        .function("page_rank", [=](const Graph& g, double damping) { return page_rank(g, damping, brief); }, any, parameter)
+        .function("hubs_and_authorities",
+                  [=](const Graph& g) { return hubs_and_authorities(g, brief).transform([](const HubScores& h) { return h.hub; }); }, any)
+        .function("core_numbers", core_numbers, any)
+        .function("triangle_counts", triangle_counts, any)
+        .function("clustering", [](const Graph& g) { return clustering(g).transform([](const Clustering& c) { return c.local; }); }, any)
+        .function("modularity",
+                  [=](const Graph& g, const Longs& c) { return modularity(g, to_vertices(c)); }, any,
+                  vectors_of(integers(0, 3), 0, 7))
+        .function("louvain_communities", [](const Graph& g) { return louvain_communities(g); }, any)
+        .function("label_propagation", [](const Graph& g) { return label_propagation(g); }, any)
         .law("shortest", shortest, plain, vertex, vertex)
         .law("all_pairs", all_pairs, signs)
         .law("ranked", ranked, plain, vertex, vertex, integers(0, 12))
@@ -638,5 +981,15 @@ auto main() -> int {
         .law("reduced", reduced, acyclic)
         .law("arborescence", arborescence, graphs(5, 10, Shape::directed, integers(-9, 9)), vertex)
         .law("steiner", steiner, graphs(8, 10, Shape::undirected, integers(0, 4)), vectors_of(integers(0, 7), 1, 6))
+        .law("degrees", degrees, plain)
+        .law("between", between, graphs(6, 10, Shape::either, integers(1, 3)), fuzz::one_of(std::vector<bool>{false, true}))
+        .law("dominant", dominant, graphs(7, 12, Shape::either, integers(0, 4)))
+        .law("katz", katz, plain, fuzz::reals(0.0, 0.9), fuzz::reals(-2.0, 2.0))
+        .law("ranks", ranks, plain, fuzz::reals(0.0, 0.95))
+        .law("hits", hits, plain)
+        .law("cores", cores, graphs(8, 20, Shape::undirected, integers(1, 1)))
+        .law("closed_triples", closed_triples, graphs(8, 18, Shape::undirected, integers(1, 1)))
+        .law("partitioned", partitioned, graphs(8, 14, Shape::undirected), vectors_of(integers(0, 3), 8, 8), integers(0, 999))
+        .law("settled", settled, graphs(9, 16, Shape::undirected), integers(0, 999))
         .run();
 }

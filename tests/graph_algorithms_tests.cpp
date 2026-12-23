@@ -176,6 +176,62 @@ auto trees(TestContext& t) -> void {
     t.expect(refused(steiner_tree(karate(), many), MathError::not_implemented), "thirteen terminals");
 }
 
+auto close(double a, double b) -> bool { return std::abs(a - b) < 1e-9; }
+
+// All values in this test are from networkx.
+auto networks(TestContext& t) -> void {
+    const Graph g = karate();
+    const auto near = closeness_centrality(g).value();
+    t.expect(close(near[0], 0.568965517241) && close(near[16], 0.284482758621), "closeness");
+    const auto between = betweenness_centrality(g).value();
+    t.expect(close(between[0], 231.071428571429) && between[16] == 0.0 && close(between[32], 76.690476190476),
+             "betweenness");
+    const auto eigen = eigenvector_centrality(g).value();
+    t.expect(close(eigen[0], 0.071412728808) && close(eigen[16], 0.004748031847), "eigenvector");
+    const auto katz = katz_centrality(g, 0.1).value();
+    t.expect(close(katz[0], 4.982993566539) && close(katz[33], 5.139338796430), "Katz");
+    t.expect(refused(katz_centrality(g, 0.2), MathError::not_converged), "beyond the largest eigenvalue");
+    const Graph directed = graph(34, std::vector<Edge>(g.edges().begin(), g.edges().end()), kDirected);
+    const auto rank = page_rank(directed).value();
+    t.expect(close(rank[0], 0.015060494763) && close(rank[33], 0.259047101151), "PageRank with dead ends");
+    t.expect(close(page_rank(g).value()[33], 0.100919182333), "PageRank, undirected");
+    const auto hits = hubs_and_authorities(directed).value();
+    t.expect(close(hits.hub[0], 0.069002496453) && close(hits.authority[33], 0.208831412136), "HITS");
+
+    const auto core = core_numbers(g).value();
+    t.expect(std::ranges::count(core, std::size_t{4}) == 10 && core[11] == 1, "cores");
+    const auto triangles = triangle_counts(g).value();
+    t.expect_eq(std::ranges::fold_left(triangles, std::uint64_t{0}, std::plus<>{}), std::uint64_t{3 * 45},
+                "45 triangles");
+    const Clustering c = clustering(g).value();
+    t.expect(close(c.average, 0.570638478208) && close(c.global, 0.255681818182), "clustering");
+    t.expect(vertex_degrees(graph(2, {{0, 0}, {0, 1}})) == VertexDegrees{{3, 1}, {3, 1}}, "a loop counts twice");
+}
+
+auto communities(TestContext& t) -> void {
+    const Graph g = karate();
+    // How the club split: 1 for those who left with the officers.
+    const std::vector<std::size_t> split{0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0,
+                                         0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+    t.expect(close(modularity(g, split).value(), 0.358234714004), "modularity of the split (networkx)");
+    const auto found = louvain_communities(g).value();
+    // The best partition known has modularity 0.4198.
+    const double q = modularity(g, found.label).value();
+    t.expect(q > 0.41 && q < 0.41979, "Louvain comes close");
+    // Two complete graphs of 5 and a bridge.
+    std::vector<Edge> edges{{0, 5}};
+    for (Vertex a = 0; a < 5; ++a) {
+        for (Vertex b = a + 1; b < 5; ++b) {
+            edges.push_back({a, b});
+            edges.push_back({a + 5, b + 5});
+        }
+    }
+    const Components halves{{0, 0, 0, 0, 0, 1, 1, 1, 1, 1}, 2};
+    t.expect(louvain_communities(graph(10, edges)).value() == halves, "Louvain, two cliques");
+    t.expect(label_propagation(graph(10, edges)).value() == halves, "labels, two cliques");
+    t.expect(refused(modularity(graph(2, {}), std::vector<std::size_t>{0, 1}), MathError::domain_error), "no edges");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -186,5 +242,7 @@ auto main() -> int {
         .test("cuts", cuts)
         .test("orders", orders)
         .test("trees", trees)
+        .test("networks", networks)
+        .test("communities", communities)
         .run();
 }

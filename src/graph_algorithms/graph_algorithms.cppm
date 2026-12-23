@@ -140,6 +140,89 @@ struct GlobalCut {
 [[nodiscard]] auto approximate_steiner_tree(const Graph& g, std::span<const Vertex> terminals)
     -> Result<std::optional<SpanningForest>>;
 
+// --- Networks -----------------------------------------------------------------------------
+// Results here are double, except the counts. Weights must not be negative and count as that
+// many edges. An iteration stops when a step changes little; it can still be farther than that from
+// the limit if it converges slowly, as when the two largest eigenvalues are close.
+struct VertexDegrees {
+    std::vector<std::size_t> out;  // of an undirected graph, both are the degree
+    std::vector<std::size_t> in;   // and a loop counts twice
+
+    [[nodiscard]] auto operator==(const VertexDegrees&) const -> bool = default;
+};
+[[nodiscard]] auto vertex_degrees(const Graph& g) -> VertexDegrees;
+
+// Whether a route is as long as its number of edges or as its weight. domain_error for a weight
+// that is not positive in the second case.
+enum class RouteLength : std::uint8_t { hops, weights };
+
+// Of each vertex: k / (sum of the distances from the k others that reach it) * k / (n - 1)
+// (Wasserman and Faust), 0 if none does.
+[[nodiscard]] auto closeness_centrality(const Graph& g, RouteLength by = RouteLength::hops)
+    -> Result<std::vector<double>>;
+
+// The sum over all pairs of other vertices, ordered if the graph is directed, of the share of
+// their shortest routes that pass through the vertex (Brandes). Parallel edges give different
+// routes. The numbers of routes are held in double, exact up to 2^53.
+[[nodiscard]] auto betweenness_centrality(const Graph& g, RouteLength by = RouteLength::hops)
+    -> Result<std::vector<double>>;
+
+struct PowerOptions {
+    double tolerance{1e-12};  // stop when the changes of a step add up to no more
+    std::uint64_t iterations{100'000};
+};
+
+// The non-negative eigenvector of the largest eigenvalue, from edges into each vertex, with sum 1.
+// domain_error without an edge of positive weight; not_converged when the iterations run out,
+// as for an acyclic directed graph. If the largest eigenvalue is not simple, one of its vectors.
+[[nodiscard]] auto eigenvector_centrality(const Graph& g, const PowerOptions& options = {})
+    -> Result<std::vector<double>>;
+
+// The solution of x = alpha A^T x + beta, not scaled. not_converged unless alpha is below 1 / the
+// largest eigenvalue.
+[[nodiscard]] auto katz_centrality(const Graph& g, double alpha, double beta = 1.0,
+                                   const PowerOptions& options = {}) -> Result<std::vector<double>>;
+
+// The share of time that a random walk spends at each vertex if it goes on along an edge with
+// probability `damping`, and otherwise, or at a dead end, to any vertex.
+[[nodiscard]] auto page_rank(const Graph& g, double damping = 0.85, const PowerOptions& options = {})
+    -> Result<std::vector<double>>;
+
+struct HubScores {
+    std::vector<double> hub;        // each with sum 1
+    std::vector<double> authority;  // the sum of the hub scores that point here, scaled
+};
+// Kleinberg's HITS. domain_error without an edge of positive weight.
+[[nodiscard]] auto hubs_and_authorities(const Graph& g, const PowerOptions& options = {})
+    -> Result<HubScores>;
+
+// The following are for undirected graphs. Loops and parallel edges do not count.
+
+// The largest k such that the vertex is in a subgraph of least degree k.
+[[nodiscard]] auto core_numbers(const Graph& g) -> Result<std::vector<std::size_t>>;
+// The number of triangles at each vertex; each triangle is counted at all three.
+[[nodiscard]] auto triangle_counts(const Graph& g) -> Result<std::vector<std::uint64_t>>;
+
+struct Clustering {
+    std::vector<double> local;  // the share of the pairs of neighbours that are joined, or 0
+    double average{};
+    double global{};  // three times the triangles over the paths of length 2 (transitivity)
+};
+[[nodiscard]] auto clustering(const Graph& g) -> Result<Clustering>;
+
+// Newman's modularity of a partition, with weights; `community` names the part of each vertex.
+// domain_error if all weights are 0.
+[[nodiscard]] auto modularity(const Graph& g, std::span<const std::size_t> community) -> Result<double>;
+
+// Communities of high modularity (Blondel et al.). A heuristic: the best partition is not
+// promised, only that joining two of the communities found gains nothing.
+[[nodiscard]] auto louvain_communities(const Graph& g, std::uint64_t seed = 1) -> Result<Components>;
+
+// Raghavan's label propagation, a heuristic: in the result, no label is more frequent around a
+// vertex than its own. not_converged when the rounds run out.
+[[nodiscard]] auto label_propagation(const Graph& g, std::uint64_t seed = 1, std::uint64_t rounds = 1000)
+    -> Result<Components>;
+
 }  // namespace nimblecas
 
 // Shared by the implementation units; not exported.
