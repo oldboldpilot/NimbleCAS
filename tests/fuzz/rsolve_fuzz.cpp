@@ -391,6 +391,34 @@ auto gosper_is_complete(const BigRationalPoly& a, const BigRationalPoly& b) -> f
     return holds(r->summable && telescopes(*r, num, den), "antidifference not found");
 }
 
+// Completeness again, from the answer's side: for any rational y the ratio
+// (1 + y(n)) / y(n+1) is that of a term t with antidifference y t.
+auto gosper_finds_any_y(const BigRationalPoly& y_num, const BigRationalPoly& y_den)
+    -> fuzz::Verdict {
+    if (y_num.is_zero() || y_den.is_zero() || y_num.add(y_den).is_zero()) {
+        return fuzz::skip();
+    }
+    const auto next = [](const BigRationalPoly& p) {
+        const auto step = BigRationalPoly::from_coeffs({q(1), q(1)});
+        BigRationalPoly out;
+        for (const auto& c : p.coefficients() | std::views::reverse) {
+            out = out.multiply(step).add(BigRationalPoly::constant(c));
+        }
+        return out;
+    };
+    const auto num = y_num.add(y_den).multiply(next(y_den));
+    const auto den = next(y_num).multiply(y_den);
+    const auto r = gosper(num, den);
+    if (!r) {
+        return r.error() == MathError::not_implemented
+                   ? fuzz::skip()
+                   : fuzz::Verdict{std::string{to_string_view(r.error())}};
+    }
+    return holds(r->summable && telescopes(*r, num, den),
+                 std::format("y = ({}) / ({}) not found", y_num.to_string("n"),
+                             y_den.to_string("n")));
+}
+
 // Products of linear factors with small integer and half-integer roots.
 auto linear_products() -> fuzz::Domain<BigRationalPoly> {
     return fuzz::mapped(
@@ -447,5 +475,6 @@ auto main() -> int {
         .law("gosper_sound", gosper_is_sound, small_polys(4), small_polys(4))
         .law("gosper_sound_factored", gosper_is_sound, linear_products(), linear_products())
         .law("gosper_complete", gosper_is_complete, linear_products(), linear_products())
+        .law("gosper_complete_from_y", gosper_finds_any_y, small_polys(4), small_polys(3))
         .run();
 }

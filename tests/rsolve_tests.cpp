@@ -270,6 +270,11 @@ auto main() -> int {
                   ratio_is(t, poly({1, 2}), poly({2, 2}), poly({0, 2}), poly({1}), "central");
                   // t = (-1)^n: T = -t/2.
                   ratio_is(t, poly({-1}), poly({1}), poly({-1}), poly({2}), "alternating");
+                  // y = n (n^2 + n + 3) / (1 - 2n), by construction: the polynomial part of the
+                  // solution has a larger degree than the right-hand side suggests.
+                  ratio_is(t, poly({1, 0, 1}).multiply(poly({-1, -2})),
+                           poly({5, 3, 1}).multiply(poly({1, -2})), poly({0, 3, 1, 1}),
+                           poly({1, -2}), "cancelling leading terms");
                   // n!, 1/n and 1/n! have no hypergeometric antidifference.
                   const auto factorial = gosper(poly({1, 1}), poly({1}));
                   t.expect(factorial && !factorial->summable, "n!");
