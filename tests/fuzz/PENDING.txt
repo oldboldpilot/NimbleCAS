@@ -31,7 +31,6 @@ riskextra
 rng
 sde
 search
-semigroup
 simd
 smc
 spectral

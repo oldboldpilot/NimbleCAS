@@ -75,6 +75,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_expand.cpp
   src/standard_library/bind_experiment.cpp
   src/standard_library/bind_expr_operators.cpp
+  src/standard_library/bind_expression_ratio.cpp
   src/standard_library/bind_extrapolation.cpp
   src/standard_library/bind_extremal_combinatorics.cpp
   src/standard_library/bind_factor.cpp
@@ -347,6 +348,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_expand
   nimblecas_experiment
   nimblecas_expr_operators
+  nimblecas_expression_ratio
   nimblecas_extrapolation
   nimblecas_extremal_combinatorics
   nimblecas_factor
