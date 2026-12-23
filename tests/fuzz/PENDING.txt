@@ -31,7 +31,6 @@ ipm
 jit
 krylov
 laplace
-logic_compile
 marketdata
 matstruct
 mcmc
