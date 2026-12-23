@@ -1056,8 +1056,10 @@ target_link_libraries(nimblecas_planning
 add_library(nimblecas_bandsolve ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_bandsolve PUBLIC
   FILE_SET CXX_MODULES FILES src/bandsolve/bandsolve.cppm)
+target_sources(nimblecas_bandsolve PRIVATE src/bandsolve/bandsolve.cpp)
 target_link_libraries(nimblecas_bandsolve
-  PUBLIC nimblecas_matrix nimblecas_ratpoly nimblecas_parallel nimblecas_core std_module)
+  PUBLIC nimblecas_matrix nimblecas_ratpoly nimblecas_parallel nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly)
 
 # ---- nimblecas.perturbation : ADM/HPM/HAM ODE solvers via exact power series (§7) ----
 add_library(nimblecas_perturbation ${NIMBLECAS_MODULE_LINK_TYPE})

@@ -3604,6 +3604,8 @@ MvPoly::pow	auto pow(std::size_t n) const -> MvPoly
 MvPoly::monic	auto monic() const -> MvPoly	
 MvPoly::evaluate	auto evaluate(const std::unordered_map<std::string, BigRational>& env) const -> Result<BigRational>	
 MvPoly::partial_derivative	auto partial_derivative(std::string_view var) const -> MvPoly	
+checked_multiply	auto checked_multiply(const MvPoly& a, const MvPoly& b) -> Result<MvPoly>	a * b, or not_implemented past kMaxMvProductWork or kMaxMvCoefficientBits.
+checked_pow	auto checked_pow(const MvPoly& base, std::size_t n) -> Result<MvPoly>	base^n by repeated squaring, under the same budget for the whole power.
 exact_divide	auto exact_divide(const MvPoly& a, const MvPoly& b) -> Result<MvPoly>	Exact division in Q[x_1, ..., x_n]: returns q such that a == b * q, or division_by_zero if b == 0, domain_error if b does not divide a evenly, or not_implemented when the division would exceed kMaxMvDivisionWork.
 divides	auto divides(const MvPoly& a, const MvPoly& b) -> bool	Whether exact_divide(a, b) succeeds: false also when it is beyond the work limit.
 mvgcd	auto mvgcd(const MvPoly& a, const MvPoly& b) -> Result<MvPoly>	Exact monic GCD of two multivariate polynomials in Q[x_1, ..., x_n], verified by exact division of both inputs. A zero input gives the other one made monic. Inputs of total degree above kMaxMvGcdDegree, or a computation beyond kMaxMvGcdWork, are not_implemented.)text",
