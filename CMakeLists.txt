@@ -3774,6 +3774,20 @@ target_link_libraries(plane_geometry_tests
 add_test(NAME plane_geometry_tests COMMAND plane_geometry_tests)
 nimblecas_add_fuzz(plane_geometry nimblecas_bigint nimblecas_bigrational nimblecas_root_sums)
 
+# ---- nimblecas.triangle_geometry : exact triangles, their centres and circles ----
+add_library(nimblecas_triangle_geometry ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_triangle_geometry PUBLIC
+  FILE_SET CXX_MODULES FILES src/triangle_geometry/triangle_geometry.cppm)
+target_sources(nimblecas_triangle_geometry PRIVATE src/triangle_geometry/triangle_geometry.cpp)
+target_link_libraries(nimblecas_triangle_geometry
+  PUBLIC nimblecas_plane_geometry nimblecas_root_sums nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_bigrational)
+add_executable(triangle_geometry_tests tests/triangle_geometry_tests.cpp)
+target_link_libraries(triangle_geometry_tests
+  PRIVATE nimblecas_triangle_geometry nimblecas_bigint nimblecas_bigrational nimblecas_plane_geometry nimblecas_root_sums nimblecas_core nimblecas_testing std_module)
+add_test(NAME triangle_geometry_tests COMMAND triangle_geometry_tests)
+nimblecas_add_fuzz(triangle_geometry nimblecas_bigint nimblecas_bigrational nimblecas_plane_geometry nimblecas_root_sums)
+
 # ---- nimblecas.cryptographic_protocols : exchange of keys, commitments, proofs of knowledge, shared secrets ----
 add_library(nimblecas_cryptographic_protocols ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_cryptographic_protocols PUBLIC

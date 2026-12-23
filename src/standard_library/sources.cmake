@@ -148,6 +148,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_pfd.cpp
   src/standard_library/bind_physical_units.cpp
   src/standard_library/bind_planar_systems.cpp
+  src/standard_library/bind_plane_geometry.cpp
   src/standard_library/bind_polyexpr.cpp
   src/standard_library/bind_portable_math.cpp
   src/standard_library/bind_portfolio.cpp
@@ -379,6 +380,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_pfd
   nimblecas_physical_units
   nimblecas_planar_systems
+  nimblecas_plane_geometry
   nimblecas_polyexpr
   nimblecas_polynomial
   nimblecas_portable_math
@@ -405,6 +407,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_riemann_theta
   nimblecas_riskextra
   nimblecas_rng
+  nimblecas_root_sums
   nimblecas_roots
   nimblecas_rothstein
   nimblecas_rsolve
