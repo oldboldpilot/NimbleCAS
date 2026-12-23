@@ -985,6 +985,15 @@ target_sources(nimblecas_parametric_bvp PRIVATE src/parametric_bvp/parametric_bv
 target_link_libraries(nimblecas_parametric_bvp
   PUBLIC nimblecas_odesolve nimblecas_core std_module)
 
+# ---- nimblecas.sparse_newton : sparse Jacobians by differences and Newton's method with them ----
+add_library(nimblecas_sparse_newton ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_sparse_newton PUBLIC
+  FILE_SET CXX_MODULES FILES src/sparse_newton/sparse_newton.cppm)
+target_sources(nimblecas_sparse_newton PRIVATE src/sparse_newton/sparse_newton.cpp)
+target_link_libraries(nimblecas_sparse_newton
+  PUBLIC nimblecas_stationary nimblecas_core std_module
+  PRIVATE nimblecas_sparse_solvers)
+
 # ---- nimblecas.odesolve : numerical initial and boundary value problems ----
 add_library(nimblecas_odesolve ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_odesolve PUBLIC
@@ -3148,6 +3157,11 @@ target_link_libraries(quadrature_tests
   PRIVATE nimblecas_quadrature nimblecas_core nimblecas_testing std_module)
 add_test(NAME quadrature_tests COMMAND quadrature_tests)
 
+add_executable(sparse_newton_tests tests/sparse_newton_tests.cpp)
+target_link_libraries(sparse_newton_tests
+  PRIVATE nimblecas_sparse_newton nimblecas_stationary nimblecas_core nimblecas_testing std_module)
+add_test(NAME sparse_newton_tests COMMAND sparse_newton_tests)
+
 add_executable(parametric_bvp_tests tests/parametric_bvp_tests.cpp)
 target_link_libraries(parametric_bvp_tests
   PRIVATE nimblecas_parametric_bvp nimblecas_odesolve nimblecas_core nimblecas_testing std_module)
@@ -3548,6 +3562,7 @@ nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(eigensolve)
 nimblecas_add_fuzz(collocation nimblecas_eigensolve nimblecas_quadrature)
 nimblecas_add_fuzz(quadrature)
+nimblecas_add_fuzz(sparse_newton nimblecas_stationary)
 nimblecas_add_fuzz(parametric_bvp nimblecas_odesolve)
 nimblecas_add_fuzz(region_quadrature nimblecas_quadrature)
 nimblecas_add_fuzz(scattered_interpolation)
