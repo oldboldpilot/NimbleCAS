@@ -34,7 +34,7 @@ auto preserves_value(const Expr& u, std::int64_t i, std::int64_t j) -> fuzz::Ver
     const auto s = simplify(u);
     if (!s) {
         // A refusal is honest only for an expression that has no value, or for numbers past int64.
-        return holds(!before || s.error() == MathError::overflow,
+        return holds(!before || s == std::unexpected(MathError::overflow),
                      std::format("refused a defined expression: {}", to_string_view(s.error())));
     }
     if (!before) {

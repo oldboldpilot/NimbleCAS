@@ -156,7 +156,7 @@ auto main() -> int {
                   auto s = series(t, {ri(1), ri(1)}, 2, "order 2");
                   auto r = pade(s, 1, 1);
                   t.expect(!r.has_value(), "insufficient order is rejected");
-                  t.expect(r.error() == nimblecas::MathError::domain_error,
+                  t.expect(r == std::unexpected(nimblecas::MathError::domain_error),
                            "insufficient order yields domain_error");
               })
         .test("singular_system_is_domain_error",
@@ -166,7 +166,7 @@ auto main() -> int {
                   auto s = series(t, {ri(1), ri(0), ri(1), ri(1)}, 4, "singular order 4");
                   auto r = pade(s, 1, 1);
                   t.expect(!r.has_value(), "singular Toeplitz system is rejected");
-                  t.expect(r.error() == nimblecas::MathError::domain_error,
+                  t.expect(r == std::unexpected(nimblecas::MathError::domain_error),
                            "singular system yields domain_error (from solve)");
               })
         // The Toeplitz system was solved in int64 and overflowed on the way to a small answer.

@@ -52,8 +52,8 @@ export namespace nimblecas {
 // to the scalar core otherwise. The dispatch is purely a performance detail: the produced
 // values never depend on the ISA, the thread count, or how a range was partitioned. This is
 // the hot path for the Monte Carlo engines, whose profile is dominated by RNG self-time.
-void counter_u64_batch(std::uint64_t key, std::uint64_t base_counter,
-                       std::span<std::uint64_t> out) noexcept;
+auto counter_u64_batch(std::uint64_t key, std::uint64_t base_counter,
+                       std::span<std::uint64_t> out) noexcept -> void;
 
 // ---------------------------------------------------------------------------
 // Distributions as free functions over a raw 64-bit draw (`bits`). These are pure
@@ -98,7 +98,7 @@ public:
     // equivalent to calling next_u64() out.size() times, but routed through counter_u64_batch
     // (AVX-512 when available). The stream is unchanged bit-for-bit, so a batched fill and a
     // scalar loop are freely interchangeable.
-    void fill_u64(std::span<std::uint64_t> out) noexcept;
+    auto fill_u64(std::span<std::uint64_t> out) noexcept -> void;
 
     // Returns an independent child stream whose key is derived from (this key, index)
     // through the counter core. Distinct indices yield independent streams, and children
@@ -166,8 +166,8 @@ struct ThreefryKeys {
 // is reached only after __builtin_cpu_supports("avx512f") confirms the ISA at run time. Every
 // operation is a per-lane mod-2^64 add / xor / rotate — identical semantics to the scalar
 // core — so each lane's output equals counter_u64(key, block_base + lane) bit-for-bit.
-__attribute__((target("avx512f"))) void counter_u64_batch_avx512(
-    const ThreefryKeys& kk, std::uint64_t base, std::span<std::uint64_t> out) noexcept {
+__attribute__((target("avx512f"))) auto counter_u64_batch_avx512(
+    const ThreefryKeys& kk, std::uint64_t base, std::span<std::uint64_t> out) noexcept -> void {
     const std::size_t blocks = out.size() / 8U;
     const __m512i lane_id = _mm512_setr_epi64(0, 1, 2, 3, 4, 5, 6, 7);
     const __m512i k0 = _mm512_set1_epi64(static_cast<long long>(kk.k[0]));
@@ -236,8 +236,8 @@ auto counter_u64(std::uint64_t key, std::uint64_t counter) noexcept -> std::uint
     return x0 ^ x1;
 }
 
-void counter_u64_batch(std::uint64_t key, std::uint64_t base_counter,
-                       std::span<std::uint64_t> out) noexcept {
+auto counter_u64_batch(std::uint64_t key, std::uint64_t base_counter,
+                       std::span<std::uint64_t> out) noexcept -> void {
     const ThreefryKeys kk = threefry_keys(key);
     std::size_t done = 0;
 #if defined(__x86_64__)
@@ -302,7 +302,7 @@ auto Rng::next_u64() noexcept -> std::uint64_t {
     return counter_u64(key_, counter_++);
 }
 
-void Rng::fill_u64(std::span<std::uint64_t> out) noexcept {
+auto Rng::fill_u64(std::span<std::uint64_t> out) noexcept -> void {
     // Draws out.size() values from the current counter position and advances by that many, so
     // the post-fill stream is identical to out.size() successive next_u64() calls.
     counter_u64_batch(key_, counter_, out);

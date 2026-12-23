@@ -93,7 +93,7 @@ auto main() -> int {
                                   "3041409320171337804361260816606476884437764156896"
                                   "0512000000000000"),
                            "50! full digit string");
-                  t.expect(bg_factorial(-1).error() == MathError::domain_error,
+                  t.expect(bg_factorial(-1) == std::unexpected(MathError::domain_error),
                            "negative factorial is a domain error");
               })
         .test("binomial",
@@ -115,7 +115,7 @@ auto main() -> int {
                                bg_binomial(199, 99).value().add(
                                    bg_binomial(199, 100).value()),
                            "C(200, 100) == C(199, 99) + C(199, 100) (Pascal)");
-                  t.expect(bg_binomial(-1, 0).error() == MathError::domain_error,
+                  t.expect(bg_binomial(-1, 0) == std::unexpected(MathError::domain_error),
                            "negative n is a domain error");
               })
         .test("multinomial",
@@ -134,7 +134,7 @@ auto main() -> int {
                   t.expect(multinomial(two).value() == bg_binomial(100, 30).value(),
                            "multinomial(30,70) == C(100, 30)");
                   const std::array<std::int64_t, 2> bad{-1, 2};
-                  t.expect(multinomial(bad).error() == MathError::domain_error,
+                  t.expect(multinomial(bad) == std::unexpected(MathError::domain_error),
                            "a negative multiplicity is a domain error");
               })
         .test("catalan",
@@ -152,7 +152,7 @@ auto main() -> int {
                                bg_binomial(50, 25).value().subtract(
                                    bg_binomial(50, 26).value()),
                            "Catalan(25) == C(50,25) - C(50,26)");
-                  t.expect(bg_catalan(-1).error() == MathError::domain_error,
+                  t.expect(bg_catalan(-1) == std::unexpected(MathError::domain_error),
                            "negative index is a domain error");
               })
         .test("falling_and_rising_factorial",
@@ -176,9 +176,9 @@ auto main() -> int {
                   t.expect(rising_factorial(7, 5).value() ==
                                falling_factorial(11, 5).value(),
                            "rising(7,5) == falling(7+5-1, 5)");
-                  t.expect(falling_factorial(5, -1).error() == MathError::domain_error,
+                  t.expect(falling_factorial(5, -1) == std::unexpected(MathError::domain_error),
                            "falling with k < 0 is a domain error");
-                  t.expect(rising_factorial(5, -1).error() == MathError::domain_error,
+                  t.expect(rising_factorial(5, -1) == std::unexpected(MathError::domain_error),
                            "rising with k < 0 is a domain error");
               })
         .test("double_factorial",
@@ -192,7 +192,7 @@ auto main() -> int {
                            "8!! = 8*6*4*2 = 384");
                   t.expect(big_is(double_factorial(7), "105"),
                            "7!! = 7*5*3*1 = 105");
-                  t.expect(double_factorial(-2).error() == MathError::domain_error,
+                  t.expect(double_factorial(-2) == std::unexpected(MathError::domain_error),
                            "n < -1 is a domain error");
               })
         .test("fibonacci",
@@ -223,7 +223,7 @@ auto main() -> int {
                   }
                   t.expect(all_match,
                            "fast-doubling F(n) matches naive iterative F(n) for n in 0..50");
-                  t.expect(bg_fibonacci(-1).error() == MathError::domain_error,
+                  t.expect(bg_fibonacci(-1) == std::unexpected(MathError::domain_error),
                            "negative index is a domain error");
               })
         .test("lucas",
@@ -238,7 +238,7 @@ auto main() -> int {
                                bg_fibonacci(41).value().add(bg_fibonacci(41).value())
                                    .subtract(bg_fibonacci(40).value()),
                            "L(40) == 2 F(41) - F(40)");
-                  t.expect(lucas(-1).error() == MathError::domain_error,
+                  t.expect(lucas(-1) == std::unexpected(MathError::domain_error),
                            "negative index is a domain error");
               })
         .test("stirling_second",
@@ -256,9 +256,9 @@ auto main() -> int {
                   }
                   t.expect(row_sum == bell(10).value(),
                            "sum_k S(10, k) == Bell(10)");
-                  t.expect(bg_stirling2(-1, 0).error() == MathError::domain_error,
+                  t.expect(bg_stirling2(-1, 0) == std::unexpected(MathError::domain_error),
                            "negative n is a domain error");
-                  t.expect(bg_stirling2(2, -1).error() == MathError::domain_error,
+                  t.expect(bg_stirling2(2, -1) == std::unexpected(MathError::domain_error),
                            "negative k is a domain error");
               })
         .test("stirling_first_unsigned",
@@ -275,9 +275,9 @@ auto main() -> int {
                   }
                   t.expect(row_sum == bg_factorial(6).value(),
                            "sum_k c(6, k) == 6! = 720");
-                  t.expect(stirling_first_unsigned(-1, 0).error() == MathError::domain_error,
+                  t.expect(stirling_first_unsigned(-1, 0) == std::unexpected(MathError::domain_error),
                            "negative n is a domain error");
-                  t.expect(stirling_first_unsigned(2, -1).error() == MathError::domain_error,
+                  t.expect(stirling_first_unsigned(2, -1) == std::unexpected(MathError::domain_error),
                            "negative k is a domain error");
               })
         .test("bell",
@@ -287,7 +287,7 @@ auto main() -> int {
                   t.expect(big_is(bell(2), "2"), "Bell(2) = 2");
                   t.expect(big_is(bell(5), "52"), "Bell(5) = 52");
                   t.expect(big_is(bell(10), "115975"), "Bell(10) = 115975");
-                  t.expect(bell(-1).error() == MathError::domain_error,
+                  t.expect(bell(-1) == std::unexpected(MathError::domain_error),
                            "negative index is a domain error");
               })
         .test("partition_count",
@@ -302,7 +302,7 @@ auto main() -> int {
                   t.expect(big_is(partition_count(50), "204226"), "p(50) = 204226");
                   t.expect(big_is(partition_count(100), "190569292"),
                            "p(100) = 190569292");
-                  t.expect(partition_count(-1).error() == MathError::domain_error,
+                  t.expect(partition_count(-1) == std::unexpected(MathError::domain_error),
                            "negative n is a domain error");
               })
         .test("euler_number",
@@ -315,7 +315,7 @@ auto main() -> int {
                   t.expect(big_is(euler_number(6), "-61"), "E_6 = -61");
                   t.expect(big_is(euler_number(8), "1385"), "E_8 = 1385");
                   t.expect(big_is(euler_number(10), "-50521"), "E_10 = -50521");
-                  t.expect(euler_number(-1).error() == MathError::domain_error,
+                  t.expect(euler_number(-1) == std::unexpected(MathError::domain_error),
                            "negative index is a domain error");
               })
         .test("subfactorial",
@@ -335,7 +335,7 @@ auto main() -> int {
                   }
                   t.expect(s == bg_factorial(25).value(),
                            "sum_k C(25,k) !k == 25! (exact beyond int64)");
-                  t.expect(subfactorial(-1).error() == MathError::domain_error,
+                  t.expect(subfactorial(-1) == std::unexpected(MathError::domain_error),
                            "negative index is a domain error");
               })
         .test("eulerian_number",
@@ -365,9 +365,9 @@ auto main() -> int {
                   t.expect(row_sum == bg_factorial(6).value(),
                            "sum_k <6,k> == 6! = 720");
                   t.expect(big_is(eulerian_number(3, 5), "0"), "<3,5> = 0 (k >= n)");
-                  t.expect(eulerian_number(-1, 0).error() == MathError::domain_error,
+                  t.expect(eulerian_number(-1, 0) == std::unexpected(MathError::domain_error),
                            "negative n is a domain error");
-                  t.expect(eulerian_number(2, -1).error() == MathError::domain_error,
+                  t.expect(eulerian_number(2, -1) == std::unexpected(MathError::domain_error),
                            "negative k is a domain error");
               })
         .test("cross_check_against_int64_combinatorics",
@@ -418,7 +418,7 @@ auto main() -> int {
         .test("arguments_that_cannot_be_computed",
               [](TestContext& t) {
                   const auto huge = std::int64_t{1} << 40;
-                  t.expect(nimblecas::double_factorial(huge).error() == nimblecas::MathError::overflow,
+                  t.expect(nimblecas::double_factorial(huge) == std::unexpected(nimblecas::MathError::overflow),
                            "refused, not run");
                   const auto f = nimblecas::falling_factorial(
                       std::numeric_limits<std::int64_t>::min(), 2);

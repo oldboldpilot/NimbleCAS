@@ -88,7 +88,7 @@ auto main() -> int {
                   // L = q̇^3 is cubic in the velocity: the momentum map is not linearly
                   // invertible here.
                   const Expr L = Expr::power(qd, I(3));
-                  t.expect(legendre_transform(L, one).error() == MathError::not_implemented,
+                  t.expect(legendre_transform(L, one) == std::unexpected(MathError::not_implemented),
                            "cubic-in-q̇ Lagrangian is not_implemented");
               })
         .test("hamilton_equations_sho",
@@ -161,20 +161,20 @@ auto main() -> int {
                   t.expect(!act.closed_form.has_value(),
                            "closed-form action is non-elementary here (honest not_implemented)");
                   // The angle variable follows from a closed-form action; not available here.
-                  t.expect(angle_variable(H, one, E).error() == MathError::not_implemented,
+                  t.expect(angle_variable(H, one, E) == std::unexpected(MathError::not_implemented),
                            "angle variable is not_implemented without a closed-form action");
               })
         .test("dimension_mismatch_is_domain_error",
               [&](TestContext& t) {
                   // Inconsistent coordinate lists are a domain error.
                   const Coordinates bad{.q = {"q"}, .qdot = {"qd", "qd2"}, .p = {"p"}};
-                  t.expect(hamilton_equations(sym("q"), bad).error() == MathError::domain_error,
+                  t.expect(hamilton_equations(sym("q"), bad) == std::unexpected(MathError::domain_error),
                            "mismatched coordinate sizes fail");
                   // Action-angle requires exactly one degree of freedom.
                   const Coordinates two{.q = {"x", "y"},
                                         .qdot = {"xd", "yd"},
                                         .p = {"px", "py"}};
-                  t.expect(action_integral(sym("px"), two, E).error() == MathError::domain_error,
+                  t.expect(action_integral(sym("px"), two, E) == std::unexpected(MathError::domain_error),
                            "action integral requires 1-DOF");
               })
         .test("kepler_lrl_conservation_and_so4",
@@ -223,7 +223,7 @@ auto main() -> int {
                   t.expect(kepler_symmetry(-1) == KeplerSymmetry::so4, "E < 0: so(4)");
                   t.expect(kepler_symmetry(1) == KeplerSymmetry::so3_1, "E > 0: so(3,1)");
                   t.expect(kepler_symmetry(0) == KeplerSymmetry::e3, "E = 0: e(3)");
-                  t.expect(kepler_system(one, mu).error() == MathError::domain_error,
+                  t.expect(kepler_system(one, mu) == std::unexpected(MathError::domain_error),
                            "Kepler needs 3 degrees of freedom");
               })
         .run();

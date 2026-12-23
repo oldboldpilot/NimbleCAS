@@ -37,10 +37,10 @@ auto main() -> int {
 
                   // Domain errors
                   t.expect(!lambert_w0(-0.5).has_value() &&
-                               lambert_w0(-0.5).error() == MathError::domain_error,
+                               lambert_w0(-0.5) == std::unexpected(MathError::domain_error),
                            "W_0(-0.5) -> domain_error");
                   t.expect(!lambert_wm1(0.0).has_value() &&
-                               lambert_wm1(0.0).error() == MathError::domain_error,
+                               lambert_wm1(0.0) == std::unexpected(MathError::domain_error),
                            "W_{-1}(0) -> domain_error");
                   t.expect(!lambert_w(1, {0.0, 0.0}).has_value(),
                            "W_1(0) -> domain_error");
@@ -99,7 +99,7 @@ auto main() -> int {
                       }
                   }
                   expect_close(t, li(2.0), 1.0451637801174928, 1e-13, "li(2)");
-                  t.expect(!li(1.0).has_value() && li(1.0).error() == MathError::domain_error,
+                  t.expect(!li(1.0).has_value() && li(1.0) == std::unexpected(MathError::domain_error),
                            "li(1) -> domain_error");
 
                   expect_close(t, si(0.0), 0.0, 1e-15, "Si(0) == 0");
@@ -188,7 +188,7 @@ auto main() -> int {
                   expect_close(t, riemann_zeta(4.0), std::pow(std::numbers::pi, 4) / 90.0,
                                1e-13, "zeta(4) == pi^4/90");
                   t.expect(!riemann_zeta(1.0).has_value() &&
-                               riemann_zeta(1.0).error() == MathError::domain_error,
+                               riemann_zeta(1.0) == std::unexpected(MathError::domain_error),
                            "zeta(1) -> domain_error");
 
                   expect_close(t, dirichlet_eta(1.0), std::numbers::ln2, 1e-13, "eta(1) == ln 2");

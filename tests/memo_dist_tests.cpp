@@ -965,7 +965,7 @@ auto main() -> int {
                   const auto memo = FileMemo::create(bad);
                   t.expect(!memo.has_value(), "creating under a missing directory fails");
                   if (!memo.has_value()) {
-                      t.expect(memo.error() == MathError::domain_error,
+                      t.expect(memo == std::unexpected(MathError::domain_error),
                                "and fails with an honest domain_error, not a crash");
                   }
               })

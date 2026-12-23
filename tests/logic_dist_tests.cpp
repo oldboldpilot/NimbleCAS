@@ -335,37 +335,37 @@ auto main() -> int {
 
                   // 1. Empty payload
                   const auto r_empty = decode_shard(std::span<const std::byte>{});
-                  t.expect(!r_empty.has_value() && r_empty.error() == MathError::syntax_error,
+                  t.expect(!r_empty.has_value() && r_empty == std::unexpected(MathError::syntax_error),
                            "decode_shard on empty bytes returns syntax_error");
 
                   // 2. Unparseable garbage
                   const auto r_garbage = decode_shard(to_payload("### not valid prolog @@@"));
-                  t.expect(!r_garbage.has_value() && r_garbage.error() == MathError::syntax_error,
+                  t.expect(!r_garbage.has_value() && r_garbage == std::unexpected(MathError::syntax_error),
                            "decode_shard on garbage string returns syntax_error");
 
                   // 3. Well-formed term of wrong shape
                   const auto r_wrong_shape = decode_shard(to_payload("foo(1)."));
-                  t.expect(!r_wrong_shape.has_value() && r_wrong_shape.error() == MathError::syntax_error,
+                  t.expect(!r_wrong_shape.has_value() && r_wrong_shape == std::unexpected(MathError::syntax_error),
                            "decode_shard on wrong term shape foo(1) returns syntax_error");
 
                   // 4. Shard with wrong arity
                   const auto r_wrong_arity = decode_shard(to_payload("shard(0, 0)."));
-                  t.expect(!r_wrong_arity.has_value() && r_wrong_arity.error() == MathError::syntax_error,
+                  t.expect(!r_wrong_arity.has_value() && r_wrong_arity == std::unexpected(MathError::syntax_error),
                            "decode_shard with wrong arity returns syntax_error");
 
                   // 5. Shard with negative clause index
                   const auto r_neg_idx = decode_shard(to_payload("shard(-1, 0, [], [])."));
-                  t.expect(!r_neg_idx.has_value() && r_neg_idx.error() == MathError::syntax_error,
+                  t.expect(!r_neg_idx.has_value() && r_neg_idx == std::unexpected(MathError::syntax_error),
                            "decode_shard with negative clause index returns syntax_error");
 
                   // 6. Shard with negative max_solutions
                   const auto r_neg_max = decode_shard(to_payload("shard(0, -1, [], [])."));
-                  t.expect(!r_neg_max.has_value() && r_neg_max.error() == MathError::syntax_error,
+                  t.expect(!r_neg_max.has_value() && r_neg_max == std::unexpected(MathError::syntax_error),
                            "decode_shard with negative max_solutions returns syntax_error");
 
                   // 7. Shard with non-integer metadata
                   const auto r_non_int = decode_shard(to_payload("shard(bad, 0, [], [])."));
-                  t.expect(!r_non_int.has_value() && r_non_int.error() == MathError::syntax_error,
+                  t.expect(!r_non_int.has_value() && r_non_int == std::unexpected(MathError::syntax_error),
                            "decode_shard with non-integer clause index returns syntax_error");
               })
         .test("decode_answers_rejects_malformed_payloads",
@@ -383,19 +383,19 @@ auto main() -> int {
                   };
 
                   const auto r1 = decode_answers(std::span<const std::byte>{});
-                  t.expect(!r1.has_value() && r1.error() == MathError::syntax_error,
+                  t.expect(!r1.has_value() && r1 == std::unexpected(MathError::syntax_error),
                            "decode_answers on empty bytes returns syntax_error");
 
                   const auto r2 = decode_answers(to_payload("corrupted payload"));
-                  t.expect(!r2.has_value() && r2.error() == MathError::syntax_error,
+                  t.expect(!r2.has_value() && r2 == std::unexpected(MathError::syntax_error),
                            "decode_answers on garbage text returns syntax_error");
 
                   const auto r3 = decode_answers(to_payload("foo(1)."));
-                  t.expect(!r3.has_value() && r3.error() == MathError::syntax_error,
+                  t.expect(!r3.has_value() && r3 == std::unexpected(MathError::syntax_error),
                            "decode_answers on wrong term shape returns syntax_error");
 
                   const auto r4 = decode_answers(to_payload("answers(42)."));
-                  t.expect(!r4.has_value() && r4.error() == MathError::syntax_error,
+                  t.expect(!r4.has_value() && r4 == std::unexpected(MathError::syntax_error),
                            "decode_answers with non-list argument returns syntax_error");
               })
         .test("encode_shard_with_empty_goals_returns_domain_error",
@@ -412,7 +412,7 @@ auto main() -> int {
                   const auto res = encode_shard(sh);
                   t.expect(!res.has_value(), "encode_shard rejects empty goal list");
                   if (!res.has_value()) {
-                      t.expect(res.error() == MathError::domain_error,
+                      t.expect(res == std::unexpected(MathError::domain_error),
                                "empty goals list in encode_shard yields domain_error");
                   }
               })
@@ -914,7 +914,7 @@ auto main() -> int {
                   const auto r = build_shard_graph(reg, p, {}, 0);
                   t.expect(!r.has_value(), "build_shard_graph rejects empty goal list");
                   if (!r.has_value()) {
-                      t.expect(r.error() == MathError::domain_error,
+                      t.expect(r == std::unexpected(MathError::domain_error),
                                "empty goal list in build_shard_graph returns domain_error");
                   }
               })
@@ -948,7 +948,7 @@ auto main() -> int {
                   const auto r2 = register_ops(reg);
                   t.expect(!r2.has_value(), "second register_ops call on registry fails");
                   if (!r2.has_value()) {
-                      t.expect(r2.error() == MathError::domain_error,
+                      t.expect(r2 == std::unexpected(MathError::domain_error),
                                "duplicate op registration returns domain_error");
                   }
               })

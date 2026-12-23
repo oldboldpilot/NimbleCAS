@@ -102,7 +102,7 @@ auto large_weights(TestContext& t) -> void {
     const MaxSatInstance over{1, {}, {{{1}, kMax}, {{-1}, 1}}};
     for (const auto& result : {maxsat_core_guided(over, 1), maxsat_linear_search(over, 1),
                                maxsat_branch_and_bound(over, 1), maxsat_local_search(over, 1, 1)}) {
-        t.expect(!result && result.error() == MathError::overflow, "one more is refused");
+        t.expect(!result && result == std::unexpected(MathError::overflow), "one more is refused");
     }
 }
 auto refusals(TestContext& t) -> void {
@@ -111,7 +111,7 @@ auto refusals(TestContext& t) -> void {
           MaxSatInstance{1, {}, {{{-2}, 1}}}, MaxSatInstance{1, {}, {{{1}, 0}}},
           MaxSatInstance{1, {{std::numeric_limits<std::int64_t>::min()}}, {}}}) {
         const auto result = maxsat_core_guided(bad, 1);
-        t.expect(!result && result.error() == MathError::domain_error, "malformed instance");
+        t.expect(!result && result == std::unexpected(MathError::domain_error), "malformed instance");
     }
     const MaxSatInstance good{2, {{1}}, {{{2}, 4}}};
     t.expect(maxsat_cost(good, {true, false}) == 4, "cost of a model");
@@ -153,7 +153,7 @@ auto wcnf(TestContext& t) -> void {
           "p wcnf 1 1 5\n1 2 0", "p cnf 1 1\n1 0", "1 1 0\np wcnf 1 1 5", "p wcnf 1 1 5\nh 1 0",
           "99999999999999999999 1 0"}) {
         const auto parsed = parse_wcnf(bad);
-        t.expect(!parsed && parsed.error() == MathError::syntax_error, bad);
+        t.expect(!parsed && parsed == std::unexpected(MathError::syntax_error), bad);
     }
 }
 

@@ -171,7 +171,7 @@ auto main() -> int {
                   const std::vector<double> a = {1, 2, 3};  // length 3 != 2*2
                   auto e = eigenvalues_qr(a, 2);
                   t.expect(!e.has_value(), "size mismatch rejected");
-                  t.expect(!e && e.error() == MathError::domain_error, "domain_error reported");
+                  t.expect(!e && e == std::unexpected(MathError::domain_error), "domain_error reported");
               })
         .test("empty_matrix_has_no_eigenvalues",
               [&](TestContext& t) {
@@ -251,7 +251,7 @@ auto main() -> int {
               [&](TestContext& t) {
                   auto e = companion_eigenvalues(RationalPoly{});
                   t.expect(!e.has_value(), "zero polynomial rejected");
-                  t.expect(!e && e.error() == MathError::domain_error, "domain_error reported");
+                  t.expect(!e && e == std::unexpected(MathError::domain_error), "domain_error reported");
               })
         .test("companion_constant_polynomial_has_no_roots",
               [&](TestContext& t) {
@@ -317,7 +317,7 @@ auto main() -> int {
                   const auto p = poly({-1, -1, 0, 0, 0, 1});  // x^5 - x - 1
                   auto e = companion_eigenvalues(p, 1e-12, 1);
                   t.expect(!e.has_value(), "does not fabricate a converged spectrum");
-                  t.expect(!e && e.error() == MathError::not_implemented,
+                  t.expect(!e && e == std::unexpected(MathError::not_implemented),
                            "non-convergence surfaces as not_implemented");
               })
         .run();

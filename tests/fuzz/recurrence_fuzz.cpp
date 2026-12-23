@@ -65,7 +65,7 @@ auto from_roots(const Values& roots) -> std::optional<Values> {
 auto generates(const Values& c, const Values& initial) -> fuzz::Verdict {
     const auto got = generating_function(c, initial);
     if (c.empty() || c.size() != initial.size()) {
-        return !got && got.error() == MathError::domain_error
+        return !got && got == std::unexpected(MathError::domain_error)
                    ? fuzz::pass()
                    : fuzz::Verdict{"a bad shape was accepted"};
     }
@@ -151,7 +151,7 @@ auto planted(const Values& roots, const Values& values) -> fuzz::Verdict {
 auto polynomial(const Values& c, const Rational& x) -> fuzz::Verdict {
     const auto got = characteristic_polynomial(c);
     if (!got) {
-        return c.empty() || got.error() == MathError::overflow ? fuzz::pass()
+        return c.empty() || got == std::unexpected(MathError::overflow) ? fuzz::pass()
                                                                : fuzz::Verdict{"refused"};
     }
     BigRational want = BigRational::from_int(1);

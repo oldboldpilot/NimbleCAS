@@ -228,10 +228,10 @@ auto any_matrix(const Matrix& m) -> fuzz::Verdict {
     const auto got = invariant_factors(m);
     const auto form = rational_canonical_form(m);
     if (!m.is_square()) {
-        return holds(!got && !form && got.error() == MathError::domain_error, "not square");
+        return holds(!got && !form && got == std::unexpected(MathError::domain_error), "not square");
     }
     if (!got) {
-        return holds(got.error() == MathError::overflow || got.error() == MathError::not_implemented,
+        return holds(got == std::unexpected(MathError::overflow) || got == std::unexpected(MathError::not_implemented),
                      "unexpected error");
     }
     std::vector<BigRationalPoly> factors;
@@ -284,10 +284,10 @@ auto minimal_text(const Matrix& m) -> Result<std::string> {
 auto companion_is_right(const RationalPoly& p) -> fuzz::Verdict {
     const auto c = companion_matrix(p);
     if (p.degree() < 1) {
-        return holds(!c && c.error() == MathError::domain_error, "a companion of a constant");
+        return holds(!c && c == std::unexpected(MathError::domain_error), "a companion of a constant");
     }
     if (!c) {
-        return holds(c.error() == MathError::overflow, "unexpected error");
+        return holds(c == std::unexpected(MathError::overflow), "unexpected error");
     }
     const auto monic = BigRationalPoly::from_ratpoly(p).divide(
         BigRationalPoly::constant(BigRationalPoly::from_ratpoly(p).leading_coefficient()));

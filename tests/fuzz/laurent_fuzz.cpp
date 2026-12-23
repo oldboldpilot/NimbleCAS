@@ -137,7 +137,7 @@ auto quotients(std::int64_t i, const std::vector<Rational>& a, std::int64_t j,
     const auto quotient = f.divide(g);
     const auto v = g.valuation();
     if (!v) {
-        return holds(!inverse && !quotient && inverse.error() == MathError::domain_error,
+        return holds(!inverse && !quotient && inverse == std::unexpected(MathError::domain_error),
                      "inverted zero");
     }
     const bool small = is_small(a) && is_small(b);
@@ -207,7 +207,7 @@ auto structure(std::int64_t i, const std::vector<Rational>& a, std::int64_t k)
     if (f.order_min() > -1 || m.end > -1) {
         return holds(residue && widen(*residue) == m.at(-1), "residue");
     }
-    return holds(!residue && residue.error() == MathError::domain_error,
+    return holds(!residue && residue == std::unexpected(MathError::domain_error),
                  "gave a residue it does not know");
 }
 
@@ -317,7 +317,7 @@ auto expansion(const RationalPoly& num, const RationalPoly& den, const Rational&
                      "divided by zero");
     }
     if (n == 0) {
-        return holds(!r && r.error() == MathError::domain_error, "no terms");
+        return holds(!r && r == std::unexpected(MathError::domain_error), "no terms");
     }
     if (!r) {
         return refusal(r.error(), false);

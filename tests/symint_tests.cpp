@@ -186,7 +186,7 @@ auto main() -> int {
                   // e^(x^2) has no elementary antiderivative in the supported class.
                   const Expr f = fn("exp", x.pow(i(2)));
                   auto F = integrate(f, "x");
-                  t.expect(!F.has_value() && F.error() == MathError::not_implemented,
+                  t.expect(!F.has_value() && F == std::unexpected(MathError::not_implemented),
                            "int e^(x^2) dx -> not_implemented (never a guessed answer)");
               })
         .run();

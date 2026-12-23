@@ -53,6 +53,9 @@ RULES = {
         r"\bviews::(?:as_const|cartesian_product|chunk|slide)\b|\bstd::(?:generator|move_only_function|stacktrace)\b"
         r"|\bstd::(?:cyl_\w+|sph_\w+|assoc_\w+|legendre|laguerre|expint|riemann_zeta|ellint_\w+|comp_ellint_\w+)\b",
     ),
+    # Reading the error of a result that holds a value opens a blocking dialog in the MSVC debug
+    # library; `r == std::unexpected(e)` asks the same and is false then.
+    "error-comparison": ("32", r"\.error\(\)\s*==\s*(?:nimblecas::)?MathError::"),
     "computed-subscript": ("73", r"(?<=[\w)\]])\[[^\[\]\n]*[\w)]\s*[-+*/%]\s*[\w(][^\[\]\n]*\]"),
 }
 
@@ -76,6 +79,8 @@ def count_all():
     counts = Counter()
     for name, path in sources():
         for rule, (_, pattern) in RULES.items():
+            if rule == "error-comparison" and not name.startswith("tests/"):
+                continue
             if found := len(occurrences(path, pattern)):
                 counts[rule, name] = found
     return counts

@@ -62,8 +62,8 @@ auto main() -> int {
                   t.expect(!ts.df2.has_value(), "one-sample t^2 has a single df");
                   // Zero-variance (constant) data has no t-statistic.
                   const auto c = ints({7, 7, 7});
-                  t.expect(nimblecas::one_sample_t_squared(sp(c), ri(0)).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::one_sample_t_squared(sp(c), ri(0)) ==
+                               std::unexpected(MathError::domain_error),
                            "constant data => domain_error");
               })
         .test("two_sample_pooled_t_squared",
@@ -95,8 +95,8 @@ auto main() -> int {
                   const auto ts = nimblecas::z_squared(sp(x), ri(2), ri(1)).value();
                   t.expect(ts.value == ri(1), "z^2 = 1 exactly");
                   t.expect(ts.df1 == 1, "z^2 has 1 degree of freedom");
-                  t.expect(nimblecas::z_squared(sp(x), ri(2), ri(0)).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::z_squared(sp(x), ri(2), ri(0)) ==
+                               std::unexpected(MathError::domain_error),
                            "non-positive variance => domain_error");
               })
         .test("chi_squared_goodness_of_fit_exact",
@@ -110,8 +110,8 @@ auto main() -> int {
                   t.expect(ts.df1 == 2, "df = k - 1 = 2");
                   // A non-positive expected count is a domain error.
                   const auto bad = ints({15, 0, 30});
-                  t.expect(nimblecas::chi_squared_goodness_of_fit(sp(obs), sp(bad)).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::chi_squared_goodness_of_fit(sp(obs), sp(bad)) ==
+                               std::unexpected(MathError::domain_error),
                            "zero expected count => domain_error");
               })
         .test("chi_squared_independence_exact",
@@ -175,7 +175,7 @@ auto main() -> int {
                            "Geometric p-hat = 1/xbar = 3/4");
                   // A zero sample mean makes 1/xbar undefined.
                   const auto z = ints({-1, 1});  // xbar = 0
-                  t.expect(nimblecas::exponential_mle(sp(z)).error() == MathError::domain_error,
+                  t.expect(nimblecas::exponential_mle(sp(z)) == std::unexpected(MathError::domain_error),
                            "zero mean => domain_error");
               })
         .test("normal_variance_mle_is_population_variance",
@@ -255,8 +255,8 @@ auto main() -> int {
                                rat(1, 5),
                            "Bernoulli score = 1/5");
                   // A degenerate null p0 in {0,1} is a domain error for the score statistic.
-                  t.expect(nimblecas::bernoulli_score_statistic(sp(d), ri(1)).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::bernoulli_score_statistic(sp(d), ri(1)) ==
+                               std::unexpected(MathError::domain_error),
                            "score at p0 = 1 => domain_error");
               })
         .test("poisson_wald_and_score_statistics",

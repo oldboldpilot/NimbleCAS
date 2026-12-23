@@ -57,7 +57,7 @@ auto matrix_convergents(std::span<const std::int64_t> a) -> std::vector<Fraction
 auto recurrence(const std::vector<std::int64_t>& a) -> fuzz::Verdict {
     const auto got = convergents(a);
     if (a.empty()) {
-        return holds(!got && got.error() == MathError::domain_error, "convergents of nothing");
+        return holds(!got && got == std::unexpected(MathError::domain_error), "convergents of nothing");
     }
     const auto expected = matrix_convergents(a);
     const bool all_fit = std::ranges::all_of(
@@ -86,7 +86,7 @@ auto recurrence(const std::vector<std::int64_t>& a) -> fuzz::Verdict {
 auto folding(const std::vector<std::int64_t>& a) -> fuzz::Verdict {
     const auto got = reconstruct(a);
     if (a.empty()) {
-        return holds(!got && got.error() == MathError::domain_error, "value of nothing");
+        return holds(!got && got == std::unexpected(MathError::domain_error), "value of nothing");
     }
     BigRational value = BigRational::from_int(a.back());
     bool all_fit = true;
@@ -98,7 +98,7 @@ auto folding(const std::vector<std::int64_t>& a) -> fuzz::Verdict {
         all_fit = all_fit && fits(value.numerator()) && fits(value.denominator());
     }
     if (!got) {
-        return holds(got.error() == MathError::overflow && !all_fit, "refused a value that fits");
+        return holds(got == std::unexpected(MathError::overflow) && !all_fit, "refused a value that fits");
     }
     return holds(widen(*got) == value, "wrong value");
 }
@@ -126,10 +126,10 @@ auto period(std::int64_t d) -> fuzz::Verdict {
         ++root;
     }
     if (d <= 0 || integer(root) * integer(root) == integer(d)) {
-        return holds(!got && got.error() == MathError::domain_error, "expanded a non-surd");
+        return holds(!got && got == std::unexpected(MathError::domain_error), "expanded a non-surd");
     }
     if (!got) {
-        return holds(got.error() == MathError::not_implemented && d > 1'000'000'000,
+        return holds(got == std::unexpected(MathError::not_implemented) && d > 1'000'000'000,
                      "refused a short period");
     }
     const auto& block = got->period;
@@ -182,7 +182,7 @@ auto evaluate(const SeriesCF& cf, std::size_t n) -> std::vector<BigRational> {
 auto expansion(const std::vector<Rational>& series) -> fuzz::Verdict {
     const auto cf = viskovatov(series);
     if (!cf) {
-        return series.empty() ? holds(cf.error() == MathError::domain_error, "empty series")
+        return series.empty() ? holds(cf == std::unexpected(MathError::domain_error), "empty series")
                               : fuzz::skip();
     }
     const auto value = evaluate(*cf, series.size());

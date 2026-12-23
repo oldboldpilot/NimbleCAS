@@ -42,6 +42,9 @@ The exact contracts are the comments in `collocation.cppm`.
   accepts when the last eighth of the coefficients (at least three) is below the tolerance relative
   to the largest. A feature that falls between all the samples is not seen. `solve_adaptive`
   applies the same test up to degree 512.
+- A continuous problem without a solution is recognized only when the discrete one is singular to
+  rounding, which takes enough points to resolve it. With fewer points the solution is large and wrong.
+  `solve_adaptive` compares two degrees in such a case.
 - A boundary value problem is solved by dense LU. No error estimate is returned by the fixed-degree
   methods, and an unresolved solution (a thin boundary layer, too few points) is returned as is.
 - `ultraspherical_system` produces the banded operator with its boundary rows, but the solve is
@@ -60,8 +63,9 @@ The exact contracts are the comments in `collocation.cppm`.
 | Error | When |
 |---|---|
 | `domain_error` | NaN or infinity, repeated nodes, sizes or parameters out of range, a wrong number of conditions |
-| `division_by_zero` | a singular discrete system (for example Neumann conditions at both ends without a reaction term), dependent boundary conditions |
-| `overflow` | a result outside the range of `double` |
+| `division_by_zero` | a discrete system that is singular to rounding, so that rounding errors could change the solution by a hundredth or more (for example a growth by `e^32` away from its initial value, Neumann conditions at both ends without a reaction term, or `u'' + (pi/2)^2 u = 1` with `u(±1) = 0`), dependent boundary conditions |
+| `overflow` | a result outside the range of `double`; a barycentric weight below it |
+| `inexact` | `interpolate` where the rounding of the values decides the answer, as for clustered nodes seen from afar |
 | `not_converged` | `fit_chebyshev`, `solve_adaptive`, `gegenbauer_reconstruct` |
 
 ## Example

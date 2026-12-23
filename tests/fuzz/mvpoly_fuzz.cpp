@@ -49,11 +49,20 @@ auto tidy(Monomial m) -> Monomial {
 // Terms from a list of codes: a coefficient, then up to two factors of the monomial.
 auto terms_of(const Codes& codes) -> std::vector<MvTerm> {
     std::vector<MvTerm> out;
+<<<<<<< HEAD
     for (std::span<const std::int64_t> rest{codes}; !rest.empty();) {
         const auto part = rest.first(std::min<std::size_t>(3, rest.size()));
         rest = rest.subspan(part.size());
         out.push_back({.mon = monomial(Codes(std::next(part.begin()), part.end())),
                        .coeff = q(part.front() % 5)});
+=======
+    // libc++ has no views::chunk.
+    for (std::span<const Codes::value_type> rest{codes}; !rest.empty();) {
+        const auto part = rest.first(std::min<std::size_t>(3, rest.size()));
+        const auto factors = part.subspan(1);
+        out.push_back({.mon = monomial(Codes(factors.begin(), factors.end())), .coeff = q(part.front() % 5)});
+        rest = rest.subspan(part.size());
+>>>>>>> origin/main
     }
     return out;
 }
@@ -150,7 +159,7 @@ auto division(const Codes& first, const Codes& second) -> fuzz::Verdict {
     const MvPoly b = polynomial(second);
     if (b.is_zero()) {
         const auto none = exact_divide(a, b);
-        return !none && none.error() == MathError::division_by_zero ? fuzz::pass()
+        return !none && none == std::unexpected(MathError::division_by_zero) ? fuzz::pass()
                                                                     : fuzz::Verdict{"by zero"};
     }
     const auto back = exact_divide(a * b, b);
@@ -171,7 +180,7 @@ auto common(const Codes& shared, const Codes& left, const Codes& right) -> fuzz:
     const MvPoly b = g * polynomial(right);
     const auto got = mvgcd(a, b);
     if (!got) {
-        return got.error() == MathError::not_implemented
+        return got == std::unexpected(MathError::not_implemented)
                    ? fuzz::skip()
                    : fuzz::Verdict{std::format("refused: {}", to_string_view(got.error()))};
     }

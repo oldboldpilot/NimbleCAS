@@ -68,15 +68,27 @@ auto System::jacobian(double t, std::span<const double> y, std::span<const doubl
     return j;
 }
 
-auto System::time_derivative(double t, std::span<const double> y, std::span<const double> f0,
-                             double direction) -> Result<Vector> {
-    const double moved = t + direction * std::sqrt(kRound) * std::max(std::abs(t), 1.0);
-    const double exact = moved - t;
-    Vector out(n);
-    if (auto ok = rhs_at(moved, y, out); !ok) {
+auto System::time_derivative(double t, std::span<const double> y, std::span<const double> f0, double step)
+    -> Result<Vector> {
+    const double near = t + step;
+    const double far = near + step;
+    const double h = near - t;
+    const double k = far - t;
+    Vector first(n);
+    Vector second(n);
+    if (auto ok = rhs_at(near, y, first); !ok) {
         return std::unexpected(ok.error());
     }
-    std::ranges::transform(out, f0, out.begin(), [exact](double a, double b) { return (a - b) / exact; });
+    if (auto ok = rhs_at(far, y, second); !ok) {
+        return std::unexpected(ok.error());
+    }
+    // The slope at t of the parabola through the three points; h and k are the rounded distances.
+    Vector out(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        const double a = (first[i] - f0[i]) / h;
+        const double b = (second[i] - f0[i]) / k;
+        out[i] = a + (a - b) * (h / (k - h));
+    }
     return out;
 }
 
@@ -352,7 +364,19 @@ public:
                 }
                 watch.last = t;
                 watch.zero = std::max(1e3 * kRound, 4.0 * std::abs(*v));
-                watch.side = -watch.side;
+                if (*v != 0.0) {
+                    watch.side = -sides[i];  // sides[i] is the sign before the crossing
+                } else if (first < 1.0) {
+                    // g may only touch zero here: the sign it leaves with is that of a step of
+                    // 1e-7 further on.
+                    const auto ahead = sample(i, segment, std::min(first + 1e-7, 1.0));
+                    if (!ahead) {
+                        return std::unexpected(ahead.error());
+                    }
+                    watch.side = sign_of(*ahead);
+                } else {
+                    watch.fresh = true;  // the next step shows it
+                }
                 fired.push_back(i);
                 terminal = terminal || events_[i].terminal;
             }
@@ -438,13 +462,85 @@ private:
         return {};
     }
 
-    // The first crossing of event i after the fraction `from`, if any; `side` is left as the sign
-    // at the end of the step.
+    // Where side g is least on [a, b], by golden section, stopping as soon as it is not positive.
+    [[nodiscard]] auto dip(std::size_t i, const Segment& segment, double a, double b, int side) const
+        -> Result<std::optional<double>> {
+        constexpr double shrink = 0.6180339887498949;
+        const auto at_point = [&](double s) {
+            return sample(i, segment, s).transform([&](double v) { return side * v; });
+        };
+        double c = b - shrink * (b - a);
+        double d = a + shrink * (b - a);
+        auto fc = at_point(c);
+        auto fd = at_point(d);
+        for (int it = 0; it < 60 && fc && fd && b - a > 1e-10; ++it) {
+            if (*fc <= 0.0 || *fd <= 0.0) {
+                return std::optional<double>{*fc <= 0.0 ? c : d};
+            }
+            if (*fc < *fd) {
+                b = d;
+                d = c;
+                fd = std::move(fc);
+                c = b - shrink * (b - a);
+                fc = at_point(c);
+            } else {
+                a = c;
+                c = d;
+                fc = std::move(fd);
+                d = a + shrink * (b - a);
+                fd = at_point(d);
+            }
+        }
+        if (!fc) {
+            return std::unexpected(fc.error());
+        }
+        if (!fd) {
+            return std::unexpected(fd.error());
+        }
+        return std::optional<double>{};
+    }
+
+    // Whether side g has a minimum inside [a, b]: it falls from a and rises into b.
+    [[nodiscard]] auto turns(std::size_t i, const Segment& segment, double a, double b, int side,
+                             double at_a, double at_b) const -> Result<bool> {
+        const double step = 1e-6 * (b - a);
+        return sample(i, segment, a + step).and_then([&](double after) {
+            return sample(i, segment, b - step).transform([&, after](double before) {
+                return side * after < side * at_a && side * before < side * at_b;
+            });
+        });
+    }
+
+    // The crossing between a, where g has the sign side, and b, where it does not.
+    [[nodiscard]] auto bisect(std::size_t i, const Segment& segment, double a, double b,
+                              int side) const -> Result<std::optional<double>> {
+        while (true) {
+            const double mid = 0.5 * (a + b);
+            if (mid <= a || mid >= b || b - a <= 4.0 * kRound) {
+                return std::optional<double>{b};
+            }
+            const auto m = sample(i, segment, mid);
+            if (!m) {
+                return std::unexpected(m.error());
+            }
+            (sign_of(*m) == side ? a : b) = mid;
+        }
+    }
+
+    // The first crossing of event i after the fraction `from`, if any. `side` is left as the sign
+    // before that crossing, or at the end of the step when there is none. Between samples of one sign, where they show g turning back from
+    // zero, its extremum is searched for a pair of crossings.
     [[nodiscard]] auto locate(std::size_t i, const Segment& segment, double from, int& side) const
         -> Result<std::optional<double>> {
         side = watches_[i].side;
         const int direction = events_[i].direction;
-        double low = from;
+        std::vector<double> at_s{from};
+        std::vector<double> g;
+        const auto begin = sample(i, segment, from);
+        if (!begin) {
+            return std::unexpected(begin.error());
+        }
+        g.push_back(*begin);
         for (std::size_t k = 1; k <= kSamples; ++k) {
             const double s = static_cast<double>(k) / static_cast<double>(kSamples);
             if (s <= from) {
@@ -454,29 +550,60 @@ private:
             if (!v) {
                 return std::unexpected(v.error());
             }
-            const int now = sign_of(*v);
-            if (side != 0 && now != side && (direction == 0 || direction == -side)) {
-                double a = low;
-                double b = s;
-                while (true) {
-                    const double mid = 0.5 * (a + b);
-                    if (mid <= a || mid >= b || b - a <= 4.0 * kRound) {
-                        break;
+            at_s.push_back(s);
+            g.push_back(*v);
+        }
+        const auto wanted = [&](int before) {
+            return direction == 0 || direction == -before;
+        };
+        // The two samples before the present one.
+        std::optional<std::pair<double, double>> older;  // where, g
+        std::pair<double, double> last{from, g.front()};
+        for (std::size_t k = 1; k < g.size(); ++k) {
+            const std::pair<double, double> here{at_s.at(k), g.at(k)};
+            const int now = sign_of(here.second);
+            // A dip between samples of one sign: it is inside (older, here) when `last` is nearer
+            // zero than both, and may be in an end interval of the step.
+            if (side != 0 && now == side && sign_of(last.second) == side) {
+                const bool turn = older && sign_of(older->second) == side &&
+                                  side * last.second < side * older->second &&
+                                  side * last.second <= side * here.second;
+                const double low = turn ? older->first : last.first;
+                bool search = turn;
+                if (!search && (k == 1 || k + 1 == g.size())) {
+                    const auto inside =
+                        turns(i, segment, last.first, here.first, side, last.second, here.second);
+                    if (!inside) {
+                        return std::unexpected(inside.error());
                     }
-                    const auto m = sample(i, segment, mid);
-                    if (!m) {
-                        return std::unexpected(m.error());
-                    }
-                    (sign_of(*m) == side ? a : b) = mid;
+                    search = *inside;
                 }
-                return std::optional<double>{b};
+                if (search) {
+                    const auto inside = dip(i, segment, low, here.first, side);
+                    if (!inside) {
+                        return std::unexpected(inside.error());
+                    }
+                    if (*inside) {
+                        // Out and back: the first crossing leaves side, the second returns.
+                        const auto first = bisect(i, segment, low, **inside, side);
+                        if (!first || wanted(side)) {
+                            return first;
+                        }
+                        side = -side;
+                        return bisect(i, segment, **inside, here.first, side);
+                    }
+                }
+            }
+            if (side != 0 && now != side && wanted(side)) {
+                return bisect(i, segment, last.first, here.first, side);
             }
             if (now != 0) {
                 side = now;
             } else if (side != 0 && direction != 0) {
                 side = 0;
             }
-            low = s;
+            older = last;
+            last = here;
         }
         return std::optional<double>{};
     }

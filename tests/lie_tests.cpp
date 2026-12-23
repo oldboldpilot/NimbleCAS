@@ -78,9 +78,9 @@ auto main() -> int {
                            "[A,I] = 0");
 
                   // Non-square or mismatched-order operands -> domain_error.
-                  t.expect(lie_bracket(mat({{1, 2, 3}}), a).error() == MathError::domain_error,
+                  t.expect(lie_bracket(mat({{1, 2, 3}}), a) == std::unexpected(MathError::domain_error),
                            "non-square bracket -> domain_error");
-                  t.expect(lie_bracket(a, Matrix::identity(3)).error() == MathError::domain_error,
+                  t.expect(lie_bracket(a, Matrix::identity(3)) == std::unexpected(MathError::domain_error),
                            "mismatched-order bracket -> domain_error");
               })
         .test("so3_commutation_relations",
@@ -178,7 +178,7 @@ auto main() -> int {
               [](TestContext& t) {
                   // {L_x, L_y} alone is NOT closed: [L_x,L_y] = L_z leaves the span.
                   const std::vector<Matrix> partial{so3_x(), so3_y()};
-                  t.expect(structure_constants(partial).error() == MathError::domain_error,
+                  t.expect(structure_constants(partial) == std::unexpected(MathError::domain_error),
                            "non-closed basis -> domain_error");
               })
         .test("adjoint_operator",
@@ -256,10 +256,10 @@ auto main() -> int {
               [](TestContext& t) {
                   auto a = mat({{1, 2}, {3, 4}});
                   // Lie series with mismatched orders / negative order -> domain_error.
-                  t.expect(lie_series(a, Matrix::identity(3), ri(1), 2).error() ==
-                               MathError::domain_error,
+                  t.expect(lie_series(a, Matrix::identity(3), ri(1), 2) ==
+                               std::unexpected(MathError::domain_error),
                            "lie_series mismatched order -> domain_error");
-                  t.expect(lie_series(a, a, ri(1), -1).error() == MathError::domain_error,
+                  t.expect(lie_series(a, a, ri(1), -1) == std::unexpected(MathError::domain_error),
                            "lie_series negative order -> domain_error");
               })
         .run();

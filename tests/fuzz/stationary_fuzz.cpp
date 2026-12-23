@@ -82,7 +82,7 @@ auto symmetric(std::uint64_t seed, std::int64_t n, double excess, double omega) 
 auto best_weight(double rho) -> fuzz::Verdict {
     const auto w = optimal_sor_weight(rho);
     if (!(rho >= 0.0 && rho < 1.0)) {
-        return holds(!w && w.error() == MathError::domain_error, "accepted a bad radius");
+        return holds(!w && w == std::unexpected(MathError::domain_error), "accepted a bad radius");
     }
     return holds(w && *w >= 1.0 && *w < 2.0 && std::abs(rho * rho * *w * *w - 4.0 * (*w - 1.0)) < 1e-14,
                  "not the root of its equation");

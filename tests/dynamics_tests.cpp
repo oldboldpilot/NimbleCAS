@@ -89,21 +89,21 @@ auto main() -> int {
                   // A = I => (I - A) = 0, a non-isolated equilibrium => domain_error.
                   auto x = fixed_point_affine(mat({{1, 0}, {0, 1}}), col({1, 1}));
                   t.expect(!x.has_value(), "singular (I - A) is rejected");
-                  t.expect(x.error() == MathError::domain_error, "singular => domain_error");
+                  t.expect(x == std::unexpected(MathError::domain_error), "singular => domain_error");
               })
         .test("fixed_point_affine_shape_errors",
               [](TestContext& t) {
                   // Non-square A.
                   auto ns = fixed_point_affine(mat({{1, 2, 3}, {4, 5, 6}}), col({1, 1}));
-                  t.expect(!ns.has_value() && ns.error() == MathError::domain_error,
+                  t.expect(!ns.has_value() && ns == std::unexpected(MathError::domain_error),
                            "non-square A => domain_error");
                   // b with the wrong number of rows.
                   auto badrows = fixed_point_affine(mat({{0, 0}, {0, 0}}), col({1, 2, 3}));
-                  t.expect(!badrows.has_value() && badrows.error() == MathError::domain_error,
+                  t.expect(!badrows.has_value() && badrows == std::unexpected(MathError::domain_error),
                            "b with wrong row count => domain_error");
                   // b that is not a single column.
                   auto badcols = fixed_point_affine(mat({{0, 0}, {0, 0}}), mat({{1, 2}, {3, 4}}));
-                  t.expect(!badcols.has_value() && badcols.error() == MathError::domain_error,
+                  t.expect(!badcols.has_value() && badcols == std::unexpected(MathError::domain_error),
                            "b that is not a column => domain_error");
               })
         .test("asymptotically_stable_diagonal_negative",
@@ -139,7 +139,7 @@ auto main() -> int {
         .test("asymptotically_stable_shape_error",
               [](TestContext& t) {
                   auto ns = is_asymptotically_stable(mat({{1, 2, 3}, {4, 5, 6}}));
-                  t.expect(!ns.has_value() && ns.error() == MathError::domain_error,
+                  t.expect(!ns.has_value() && ns == std::unexpected(MathError::domain_error),
                            "non-square A => domain_error");
               })
         .test("classify_stable_node",
@@ -190,7 +190,7 @@ auto main() -> int {
         .test("classify_shape_error",
               [](TestContext& t) {
                   auto c = classify_equilibrium(mat({{1, 2, 3}, {4, 5, 6}}));
-                  t.expect(!c.has_value() && c.error() == MathError::domain_error,
+                  t.expect(!c.has_value() && c == std::unexpected(MathError::domain_error),
                            "non-square A => domain_error");
               })
         // ---- is_perfect_square: exact rational perfect-square test --------------
@@ -397,10 +397,10 @@ auto main() -> int {
         .test("phase_shape_error",
               [](TestContext& t) {
                   auto e = classify_phase_portrait(mat({{1, 2, 3}, {4, 5, 6}}));
-                  t.expect(!e.has_value() && e.error() == MathError::domain_error,
+                  t.expect(!e.has_value() && e == std::unexpected(MathError::domain_error),
                            "non-2x2 => domain_error");
                   auto e3 = classify_phase_portrait(mat({{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}));
-                  t.expect(!e3.has_value() && e3.error() == MathError::domain_error,
+                  t.expect(!e3.has_value() && e3 == std::unexpected(MathError::domain_error),
                            "3x3 => domain_error (phase portrait is 2x2 only)");
               })
         // ---- classify_linear_stability: coarse nD Routh-Hurwitz verdict ---------
@@ -465,7 +465,7 @@ auto main() -> int {
         .test("nd_shape_error",
               [](TestContext& t) {
                   auto e = classify_linear_stability(mat({{1, 2, 3}, {4, 5, 6}}));
-                  t.expect(!e.has_value() && e.error() == MathError::domain_error,
+                  t.expect(!e.has_value() && e == std::unexpected(MathError::domain_error),
                            "non-square => domain_error");
               })
         .test("even_spectrum_routh_lagrange_points",
@@ -514,7 +514,7 @@ auto main() -> int {
                                                       {Rational::from_int(1),
                                                        Rational::from_int(1),
                                                        Rational::from_int(1)}))
-                                   .error() == MathError::domain_error,
+                                    == std::unexpected(MathError::domain_error),
                            "non-even characteristic polynomial is a domain error");
               })
         .test("hamiltonian_linearisation_harmonic_and_saddle",

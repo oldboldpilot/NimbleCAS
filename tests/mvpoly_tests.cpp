@@ -32,9 +32,9 @@ auto main() -> int {
                   const auto p = MvPoly::variable("x", top) * MvPoly::variable("x", 2);
                   t.expect(p.total_degree() == top, "saturates");
                   const auto g = nimblecas::mvgcd(p, MvPoly::variable("x"));
-                  t.expect(!g && g.error() == nimblecas::MathError::not_implemented, "mvgcd");
+                  t.expect(!g && g == std::unexpected(nimblecas::MathError::not_implemented), "mvgcd");
                   const auto v = p.evaluate({{"x", nimblecas::BigRational::from_int(2)}});
-                  t.expect(!v && v.error() == nimblecas::MathError::not_implemented, "evaluate");
+                  t.expect(!v && v == std::unexpected(nimblecas::MathError::not_implemented), "evaluate");
               })
         .test("ring_arithmetic_evaluation_and_partials",
               [](TestContext& t) {
@@ -76,11 +76,11 @@ auto main() -> int {
                            "exact_divide recovers cofactor");
 
                   auto bad = exact_divide(f + MvPoly::one(), x + y + z);
-                  t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                            "non-divisible returns domain_error");
 
                   auto div0 = exact_divide(f, MvPoly::zero());
-                  t.expect(!div0.has_value() && div0.error() == MathError::division_by_zero,
+                  t.expect(!div0.has_value() && div0 == std::unexpected(MathError::division_by_zero),
                            "divide by zero returns division_by_zero");
               })
         .test("multivariate_gcd_2_and_3_variables",

@@ -342,7 +342,7 @@ private:
         m.powers = std::move(out);
     }
 
-    void normalise() {
+    auto normalise() -> void {
         if (terms_.empty()) return;
         for (MvTerm& t : terms_) canonicalise(t.mon);
         std::ranges::sort(terms_, [](const MvTerm& a, const MvTerm& b) {

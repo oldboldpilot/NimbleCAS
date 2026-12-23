@@ -154,12 +154,12 @@ auto main() -> int {
               [&](TestContext& t) {
                   auto coeffs = taylor_coefficients(Expr::power(x, two), "x", zero, -1);
                   t.expect(!coeffs.has_value(), "negative order is rejected");
-                  t.expect(coeffs.error() == nimblecas::MathError::domain_error,
+                  t.expect(coeffs == std::unexpected(nimblecas::MathError::domain_error),
                            "negative order yields domain_error");
 
                   auto poly = taylor_polynomial(Expr::power(x, two), "x", zero, -1);
                   t.expect(!poly.has_value(), "taylor_polynomial rejects negative order");
-                  t.expect(poly.error() == nimblecas::MathError::domain_error,
+                  t.expect(poly == std::unexpected(nimblecas::MathError::domain_error),
                            "taylor_polynomial propagates domain_error");
               })
         // Shrunk from the fuzz tests: the order was passed to reserve(), which threw.
@@ -168,7 +168,7 @@ auto main() -> int {
                   const auto r = nimblecas::taylor_coefficients(
                       nimblecas::Expr::symbol("x"), "x", nimblecas::Expr::integer(0),
                       std::numeric_limits<std::int64_t>::max());
-                  t.expect(!r && r.error() == nimblecas::MathError::not_implemented,
+                  t.expect(!r && r == std::unexpected(nimblecas::MathError::not_implemented),
                            "refused, not thrown");
               })
         .run();

@@ -51,19 +51,19 @@ auto main() -> int {
         .test("field_construction_rejects_reducible_and_degenerate",
               [](TestContext& t) {
                   // x^2 - 1 = (x-1)(x+1) is reducible -> domain_error.
-                  t.expect(NumberField::create(ipoly({-1, 0, 1})).error() ==
-                               MathError::domain_error,
+                  t.expect(NumberField::create(ipoly({-1, 0, 1})) ==
+                               std::unexpected(MathError::domain_error),
                            "reducible m (x^2-1) is domain_error");
                   // A perfect square (x-1)^2 = x^2 - 2x + 1 is reducible -> domain_error.
-                  t.expect(NumberField::create(ipoly({1, -2, 1})).error() ==
-                               MathError::domain_error,
+                  t.expect(NumberField::create(ipoly({1, -2, 1})) ==
+                               std::unexpected(MathError::domain_error),
                            "square factor m is domain_error");
                   // A nonzero constant defines no extension -> domain_error.
-                  t.expect(NumberField::create(ipoly({3})).error() == MathError::domain_error,
+                  t.expect(NumberField::create(ipoly({3})) == std::unexpected(MathError::domain_error),
                            "constant m is domain_error");
                   // The zero polynomial -> domain_error.
-                  t.expect(NumberField::create(RationalPoly{}).error() ==
-                               MathError::domain_error,
+                  t.expect(NumberField::create(RationalPoly{}) ==
+                               std::unexpected(MathError::domain_error),
                            "zero m is domain_error");
                   // x^2 - 2 is irreducible -> a field of degree 2.
                   auto f = NumberField::create(ipoly({-2, 0, 1}));
@@ -104,7 +104,7 @@ auto main() -> int {
                   t.expect(a.pow(3).value().is_equal(elem(f, {ri(0), ri(2)})),
                            "sqrt2^3 = 2 alpha");
                   t.expect(a.pow(0).value().is_one(), "sqrt2^0 = 1");
-                  t.expect(a.pow(-1).error() == MathError::domain_error,
+                  t.expect(a.pow(-1) == std::unexpected(MathError::domain_error),
                            "negative power is domain_error");
               })
         .test("sqrt2_norm_and_trace",
@@ -159,16 +159,16 @@ auto main() -> int {
               [](TestContext& t) {
                   const auto f = NumberField::create(ipoly({-2, 0, 1})).value();  // Q(sqrt2)
                   // Inverse / divide by zero.
-                  t.expect(f.zero().inverse().error() == MathError::division_by_zero,
+                  t.expect(f.zero().inverse() == std::unexpected(MathError::division_by_zero),
                            "inverse of 0 is division_by_zero");
-                  t.expect(f.one().divide(f.zero()).error() == MathError::division_by_zero,
+                  t.expect(f.one().divide(f.zero()) == std::unexpected(MathError::division_by_zero),
                            "divide by 0 is division_by_zero");
                   // Mixing elements of different fields is a domain_error.
                   const auto g = NumberField::create(ipoly({1, 0, 1})).value();  // Q(i)
-                  t.expect(f.one().add(g.one()).error() == MathError::domain_error,
+                  t.expect(f.one().add(g.one()) == std::unexpected(MathError::domain_error),
                            "cross-field add is domain_error");
-                  t.expect(f.generator().value().multiply(g.generator().value()).error() ==
-                               MathError::domain_error,
+                  t.expect(f.generator().value().multiply(g.generator().value()) ==
+                               std::unexpected(MathError::domain_error),
                            "cross-field multiply is domain_error");
               })
         .run();

@@ -172,9 +172,9 @@ auto main() -> int {
                            std::format("C++ emission, got {}", got ? *got : "error"));
                   auto lg = to_cpp(Expr::apply("ln", {Expr::power(x, Expr::integer(-1))}));
                   t.expect(lg.has_value() && *lg == "std::log((1.0 / x))", "ln -> std::log, x^-1");
-                  t.expect(to_cpp(Expr::symbol("f(x)")).error() == MathError::domain_error,
+                  t.expect(to_cpp(Expr::symbol("f(x)")) == std::unexpected(MathError::domain_error),
                            "a non-identifier symbol is a domain error");
-                  t.expect(to_cpp(Expr::apply("BesselJ", {x})).error() == MathError::not_implemented,
+                  t.expect(to_cpp(Expr::apply("BesselJ", {x})) == std::unexpected(MathError::not_implemented),
                            "a function without a <cmath> counterpart is not_implemented");
               })
         .run();

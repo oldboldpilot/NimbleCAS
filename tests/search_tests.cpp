@@ -139,7 +139,7 @@ auto main() -> int {
               [](TestContext& t) {
                   // Node 7 is isolated: no path from 0.
                   auto p = bfs(0, is(7), successors);
-                  t.expect(!p.has_value() && p.error() == MathError::undefined_value,
+                  t.expect(!p.has_value() && p == std::unexpected(MathError::undefined_value),
                            "unreachable goal => undefined_value");
               })
         .test("dfs_recursive_deep_path",
@@ -165,16 +165,16 @@ auto main() -> int {
                   // Node 6 is at least 2 edges from 0, so a depth limit of 1 reaches
                   // neither branch's goal.
                   auto p = dfs_recursive(0, is(6), successors, 1);
-                  t.expect(!p.has_value() && p.error() == MathError::undefined_value,
+                  t.expect(!p.has_value() && p == std::unexpected(MathError::undefined_value),
                            "goal beyond max_depth => undefined_value");
                   auto q = dfs_iterative(0, is(6), successors, 1);
-                  t.expect(!q.has_value() && q.error() == MathError::undefined_value,
+                  t.expect(!q.has_value() && q == std::unexpected(MathError::undefined_value),
                            "iterative dfs respects the same bound");
               })
         .test("dfs_negative_depth_error",
               [](TestContext& t) {
                   auto p = dfs_iterative(0, is(6), successors, -1);
-                  t.expect(!p.has_value() && p.error() == MathError::domain_error,
+                  t.expect(!p.has_value() && p == std::unexpected(MathError::domain_error),
                            "max_depth < 0 => domain_error");
               })
         .test("iddfs_finds_shallowest",
@@ -187,7 +187,7 @@ auto main() -> int {
         .test("iddfs_unreachable",
               [](TestContext& t) {
                   auto p = iterative_deepening_dfs(0, is(5), successors, 10);
-                  t.expect(!p.has_value() && p.error() == MathError::undefined_value,
+                  t.expect(!p.has_value() && p == std::unexpected(MathError::undefined_value),
                            "unreachable goal => undefined_value");
               })
         .test("dijkstra_min_cost_path",
@@ -204,7 +204,7 @@ auto main() -> int {
         .test("dijkstra_unreachable",
               [](TestContext& t) {
                   auto r = dijkstra(0, is(7), successors, edge_cost);
-                  t.expect(!r.has_value() && r.error() == MathError::undefined_value,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::undefined_value),
                            "unreachable goal => undefined_value");
               })
         .test("a_star_equals_dijkstra",
@@ -237,7 +237,7 @@ auto main() -> int {
                   t.expect(zero.has_value() && zero.value_or(Levels{{9}}).empty(),
                            "max_levels=0 => empty");
                   auto neg = parallel_bfs_levels(0, successors, -1);
-                  t.expect(!neg.has_value() && neg.error() == MathError::domain_error,
+                  t.expect(!neg.has_value() && neg == std::unexpected(MathError::domain_error),
                            "max_levels<0 => domain_error");
               })
         .test("tabu_search_minimises_quadratic",
@@ -274,7 +274,7 @@ auto main() -> int {
                   const auto objective = [](const TabuState& s) -> std::int64_t { return s[0]; };
                   const auto neighbors = [](const TabuState&) -> std::vector<TabuState> { return {}; };
                   auto r = tabu_search(TabuState{0}, neighbors, objective, -1, 10);
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "negative tenure => domain_error");
               })
         .test("edit_distance_textbook",
@@ -333,14 +333,14 @@ auto main() -> int {
               [](TestContext& t) {
                   const std::vector<std::int64_t> w{1, 2};
                   const std::vector<std::int64_t> v{1};
-                  t.expect(knapsack_01(w, v, 5).error() == MathError::domain_error,
+                  t.expect(knapsack_01(w, v, 5) == std::unexpected(MathError::domain_error),
                            "mismatched sizes => domain_error");
                   const std::vector<std::int64_t> w2{1, 2};
                   const std::vector<std::int64_t> v2{1, 2};
-                  t.expect(knapsack_01(w2, v2, -1).error() == MathError::domain_error,
+                  t.expect(knapsack_01(w2, v2, -1) == std::unexpected(MathError::domain_error),
                            "negative capacity => domain_error");
                   const std::vector<std::int64_t> wn{-1, 2};
-                  t.expect(knapsack_01(wn, v2, 5).error() == MathError::domain_error,
+                  t.expect(knapsack_01(wn, v2, 5) == std::unexpected(MathError::domain_error),
                            "negative weight => domain_error");
               })
         .test("ida_star_cost_equals_a_star_cost_on_weighted_grid",
@@ -854,7 +854,7 @@ auto main() -> int {
                   const auto unreachable_goal = [](std::int64_t u) -> bool { return u == 99; };
 
                   auto r = ida_star(0, unreachable_goal, successors, cost, heuristic, 50);
-                  t.expect(!r.has_value() && r.error() == MathError::undefined_value,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::undefined_value),
                            "unreachable goal returns undefined_value in ida_star");
               })
         .test("bidirectional_dijkstra_returns_undefined_value_when_goal_is_unreachable",
@@ -871,7 +871,7 @@ auto main() -> int {
                   const auto cost = [](std::int64_t, std::int64_t) -> std::int64_t { return 1; };
 
                   auto r = bidirectional_dijkstra(0, 99, successors, predecessors, cost);
-                  t.expect(!r.has_value() && r.error() == MathError::undefined_value,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::undefined_value),
                            "unreachable goal returns undefined_value in bidirectional_dijkstra");
               })
         .test("negative_edge_cost_returns_domain_error_for_all_cost_algorithms",
@@ -890,23 +890,23 @@ auto main() -> int {
                   const auto goal = [](std::int64_t u) -> bool { return u == 1; };
 
                   auto r_ida = ida_star(0, goal, successors, negative_cost, heuristic, 10);
-                  t.expect(!r_ida.has_value() && r_ida.error() == MathError::domain_error,
+                  t.expect(!r_ida.has_value() && r_ida == std::unexpected(MathError::domain_error),
                            "negative edge cost => domain_error in ida_star");
 
                   auto r_wastar = weighted_a_star(0, goal, successors, negative_cost, heuristic, 1, 1);
-                  t.expect(!r_wastar.has_value() && r_wastar.error() == MathError::domain_error,
+                  t.expect(!r_wastar.has_value() && r_wastar == std::unexpected(MathError::domain_error),
                            "negative edge cost => domain_error in weighted_a_star");
 
                   auto r_bidi = bidirectional_dijkstra(0, 1, successors, predecessors, negative_cost);
-                  t.expect(!r_bidi.has_value() && r_bidi.error() == MathError::domain_error,
+                  t.expect(!r_bidi.has_value() && r_bidi == std::unexpected(MathError::domain_error),
                            "negative edge cost => domain_error in bidirectional_dijkstra");
 
                   auto r_par_a = parallel_a_star(0, goal, successors, negative_cost, heuristic);
-                  t.expect(!r_par_a.has_value() && r_par_a.error() == MathError::domain_error,
+                  t.expect(!r_par_a.has_value() && r_par_a == std::unexpected(MathError::domain_error),
                            "negative edge cost => domain_error in parallel_a_star");
 
                   auto r_par_d = parallel_dijkstra(0, goal, successors, negative_cost);
-                  t.expect(!r_par_d.has_value() && r_par_d.error() == MathError::domain_error,
+                  t.expect(!r_par_d.has_value() && r_par_d == std::unexpected(MathError::domain_error),
                            "negative edge cost => domain_error in parallel_dijkstra");
               })
         .test("negative_heuristic_returns_domain_error_for_all_heuristic_algorithms",
@@ -921,19 +921,19 @@ auto main() -> int {
                   const auto goal = [](std::int64_t u) -> bool { return u == 1; };
 
                   auto r_ida = ida_star(0, goal, successors, cost, neg_heuristic, 10);
-                  t.expect(!r_ida.has_value() && r_ida.error() == MathError::domain_error,
+                  t.expect(!r_ida.has_value() && r_ida == std::unexpected(MathError::domain_error),
                            "negative heuristic => domain_error in ida_star");
 
                   auto r_wastar = weighted_a_star(0, goal, successors, cost, neg_heuristic, 1, 1);
-                  t.expect(!r_wastar.has_value() && r_wastar.error() == MathError::domain_error,
+                  t.expect(!r_wastar.has_value() && r_wastar == std::unexpected(MathError::domain_error),
                            "negative heuristic => domain_error in weighted_a_star");
 
                   auto r_gbf = greedy_best_first(0, goal, successors, neg_heuristic, 10);
-                  t.expect(!r_gbf.has_value() && r_gbf.error() == MathError::domain_error,
+                  t.expect(!r_gbf.has_value() && r_gbf == std::unexpected(MathError::domain_error),
                            "negative heuristic => domain_error in greedy_best_first");
 
                   auto r_beam = beam_search(0, goal, successors, neg_heuristic, 5, 10);
-                  t.expect(!r_beam.has_value() && r_beam.error() == MathError::domain_error,
+                  t.expect(!r_beam.has_value() && r_beam == std::unexpected(MathError::domain_error),
                            "negative heuristic => domain_error in beam_search");
               })
         .test("ida_star_exhausting_max_iterations_returns_not_converged",
@@ -948,11 +948,11 @@ auto main() -> int {
                   const auto goal = [](std::int64_t u) -> bool { return u == 3; };
 
                   auto r0 = ida_star(0, goal, successors, cost, heuristic, 0);
-                  t.expect(!r0.has_value() && r0.error() == MathError::not_converged,
+                  t.expect(!r0.has_value() && r0 == std::unexpected(MathError::not_converged),
                            "max_iterations=0 => not_converged in ida_star");
 
                   auto r1 = ida_star(0, goal, successors, cost, heuristic, 1);
-                  t.expect(!r1.has_value() && r1.error() == MathError::not_converged,
+                  t.expect(!r1.has_value() && r1 == std::unexpected(MathError::not_converged),
                            "max_iterations=1 with remaining threshold passes => not_converged in ida_star");
               })
         .test("greedy_best_first_exhausting_max_expansions_returns_not_converged",
@@ -966,11 +966,11 @@ auto main() -> int {
                   const auto goal = [](std::int64_t u) -> bool { return u == 4; };
 
                   auto r0 = greedy_best_first(0, goal, successors, heuristic, 0);
-                  t.expect(!r0.has_value() && r0.error() == MathError::not_converged,
+                  t.expect(!r0.has_value() && r0 == std::unexpected(MathError::not_converged),
                            "max_expansions=0 => not_converged in greedy_best_first");
 
                   auto r1 = greedy_best_first(0, goal, successors, heuristic, 1);
-                  t.expect(!r1.has_value() && r1.error() == MathError::not_converged,
+                  t.expect(!r1.has_value() && r1 == std::unexpected(MathError::not_converged),
                            "max_expansions=1 on multi-step path => not_converged in greedy_best_first");
               })
         .test("greedy_best_first_finds_path_guided_by_heuristic",
@@ -1009,7 +1009,7 @@ auto main() -> int {
                   const auto unreachable_goal = [](std::int64_t u) -> bool { return u == 99; };
 
                   auto r = greedy_best_first(0, unreachable_goal, successors, heuristic, 10);
-                  t.expect(!r.has_value() && r.error() == MathError::undefined_value,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::undefined_value),
                            "unreachable goal returns undefined_value in greedy_best_first");
               })
         .test("beam_search_invalid_arguments_return_domain_error",
@@ -1020,15 +1020,15 @@ auto main() -> int {
                   const auto goal = [](std::int64_t u) -> bool { return u == 5; };
 
                   auto r_w0 = beam_search(0, goal, successors, heuristic, 0, 10);
-                  t.expect(!r_w0.has_value() && r_w0.error() == MathError::domain_error,
+                  t.expect(!r_w0.has_value() && r_w0 == std::unexpected(MathError::domain_error),
                            "beam_width=0 => domain_error in beam_search");
 
                   auto r_wneg = beam_search(0, goal, successors, heuristic, -1, 10);
-                  t.expect(!r_wneg.has_value() && r_wneg.error() == MathError::domain_error,
+                  t.expect(!r_wneg.has_value() && r_wneg == std::unexpected(MathError::domain_error),
                            "beam_width<0 => domain_error in beam_search");
 
                   auto r_lneg = beam_search(0, goal, successors, heuristic, 2, -1);
-                  t.expect(!r_lneg.has_value() && r_lneg.error() == MathError::domain_error,
+                  t.expect(!r_lneg.has_value() && r_lneg == std::unexpected(MathError::domain_error),
                            "max_levels<0 => domain_error in beam_search");
               })
         .test("beam_search_with_width_one_acts_as_greedy_chain",
@@ -1079,7 +1079,7 @@ auto main() -> int {
                   const auto goal = [](std::int64_t u) -> bool { return u == 3; };
 
                   auto r = beam_search(0, goal, successors, heuristic, 1, 5);
-                  t.expect(!r.has_value() && r.error() == MathError::undefined_value,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::undefined_value),
                            "narrow beam prunes only reaching branch => returns undefined_value honestly");
               })
         .test("beam_search_exhausting_max_levels_returns_not_converged",
@@ -1093,11 +1093,11 @@ auto main() -> int {
                   const auto goal = [](std::int64_t u) -> bool { return u == 4; };
 
                   auto r0 = beam_search(0, goal, successors, heuristic, 5, 0);
-                  t.expect(!r0.has_value() && r0.error() == MathError::not_converged,
+                  t.expect(!r0.has_value() && r0 == std::unexpected(MathError::not_converged),
                            "max_levels=0 => not_converged in beam_search");
 
                   auto r2 = beam_search(0, goal, successors, heuristic, 5, 2);
-                  t.expect(!r2.has_value() && r2.error() == MathError::not_converged,
+                  t.expect(!r2.has_value() && r2 == std::unexpected(MathError::not_converged),
                            "max_levels=2 exhausted before depth 4 => not_converged in beam_search");
               })
         .test("parallel_neighbourhood_scan_returns_ordered_evaluations",
@@ -1148,15 +1148,15 @@ auto main() -> int {
                   const auto objective = [](const TabuState&) -> std::int64_t { return 0; };
 
                   auto r_empty = parallel_multistart_tabu({}, neighbors, objective, 3, 10);
-                  t.expect(!r_empty.has_value() && r_empty.error() == MathError::domain_error,
+                  t.expect(!r_empty.has_value() && r_empty == std::unexpected(MathError::domain_error),
                            "empty starts vector => domain_error in parallel_multistart_tabu");
 
                   auto r_neg_tenure = parallel_multistart_tabu({{0}}, neighbors, objective, -1, 10);
-                  t.expect(!r_neg_tenure.has_value() && r_neg_tenure.error() == MathError::domain_error,
+                  t.expect(!r_neg_tenure.has_value() && r_neg_tenure == std::unexpected(MathError::domain_error),
                            "negative tabu_tenure => domain_error in parallel_multistart_tabu");
 
                   auto r_neg_iters = parallel_multistart_tabu({{0}}, neighbors, objective, 3, -1);
-                  t.expect(!r_neg_iters.has_value() && r_neg_iters.error() == MathError::domain_error,
+                  t.expect(!r_neg_iters.has_value() && r_neg_iters == std::unexpected(MathError::domain_error),
                            "negative max_iters => domain_error in parallel_multistart_tabu");
               })
         .test("weighted_a_star_invalid_weights_return_domain_error",
@@ -1171,15 +1171,15 @@ auto main() -> int {
                   const auto goal = [](std::int64_t u) -> bool { return u == 1; };
 
                   auto r_zero_den = weighted_a_star(0, goal, successors, cost, heuristic, 1, 0);
-                  t.expect(!r_zero_den.has_value() && r_zero_den.error() == MathError::domain_error,
+                  t.expect(!r_zero_den.has_value() && r_zero_den == std::unexpected(MathError::domain_error),
                            "weight_den=0 => domain_error in weighted_a_star");
 
                   auto r_sub_one = weighted_a_star(0, goal, successors, cost, heuristic, 1, 2);
-                  t.expect(!r_sub_one.has_value() && r_sub_one.error() == MathError::domain_error,
+                  t.expect(!r_sub_one.has_value() && r_sub_one == std::unexpected(MathError::domain_error),
                            "weight < 1 (1/2) => domain_error in weighted_a_star");
 
                   auto r_neg = weighted_a_star(0, goal, successors, cost, heuristic, -3, 2);
-                  t.expect(!r_neg.has_value() && r_neg.error() == MathError::domain_error,
+                  t.expect(!r_neg.has_value() && r_neg == std::unexpected(MathError::domain_error),
                            "negative weight ratio => domain_error in weighted_a_star");
               })
         .test("ida_star_matches_a_star_on_grid_with_obstacles",
@@ -1229,11 +1229,11 @@ auto main() -> int {
                   const auto unreachable_goal = [](std::int64_t u) -> bool { return u == 99; };
 
                   auto r_a = parallel_a_star(0, unreachable_goal, successors, cost, heuristic);
-                  t.expect(!r_a.has_value() && r_a.error() == MathError::undefined_value,
+                  t.expect(!r_a.has_value() && r_a == std::unexpected(MathError::undefined_value),
                            "unreachable goal returns undefined_value in parallel_a_star");
 
                   auto r_d = parallel_dijkstra(0, unreachable_goal, successors, cost);
-                  t.expect(!r_d.has_value() && r_d.error() == MathError::undefined_value,
+                  t.expect(!r_d.has_value() && r_d == std::unexpected(MathError::undefined_value),
                            "unreachable goal returns undefined_value in parallel_dijkstra");
               })
         .test("a_zero_cost_self_loop_does_not_make_a_node_its_own_predecessor",

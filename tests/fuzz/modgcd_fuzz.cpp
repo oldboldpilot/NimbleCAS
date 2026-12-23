@@ -47,7 +47,7 @@ auto common(const Coefficients& shared, const Coefficients& left, const Coeffici
     }
     const auto got = modular_gcd(*a, *b);
     if (!got) {
-        return got.error() == MathError::overflow
+        return got == std::unexpected(MathError::overflow)
                    ? fuzz::skip()
                    : fuzz::Verdict{std::format("refused: {}", to_string_view(got.error()))};
     }
@@ -119,7 +119,7 @@ auto merged(const Coefficients& shared, const Coefficients& left, const Coeffici
         images.push_back(*std::move(image));
         const auto outcome = merge_images(images, gamma, *bound);
         if (!outcome) {
-            return outcome.error() == MathError::overflow ? fuzz::skip()
+            return outcome == std::unexpected(MathError::overflow) ? fuzz::skip()
                                                           : fuzz::Verdict{"merge failed"};
         }
         if (std::holds_alternative<CoprimeProven>(*outcome)) {

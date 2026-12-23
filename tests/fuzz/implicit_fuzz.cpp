@@ -119,7 +119,7 @@ auto series_solves(const std::vector<Term>& p, std::int64_t x0, std::int64_t y0,
                                       .multiply(q(y0).pow(t.e.at(1) - 1).value()));
             }
         }
-        return holds(y.error() == MathError::domain_error && slope.is_zero(),
+        return holds(y == std::unexpected(MathError::domain_error) && slope.is_zero(),
                      std::format("refused: {}", to_expr(terms, xy).to_string()));
     }
     const auto x = BigPowerSeries::from_coeffs({q(x0), q(1)},
@@ -142,7 +142,7 @@ auto derivative_matches_series(const std::vector<Term>& p, std::int64_t x0, std:
     const auto d = implicit_derivative(f, "x", "y", n);
     if (!d) {
         // overflow, and the size budget of the expression, are documented refusals.
-        return d.error() == MathError::overflow || d.error() == MathError::not_implemented
+        return d == std::unexpected(MathError::overflow) || d == std::unexpected(MathError::not_implemented)
                    ? fuzz::skip()
                    : fuzz::Verdict{"derivative refused"};
     }
@@ -165,7 +165,7 @@ auto system_solves(const std::vector<Term>& p, const std::vector<Term>& r, std::
     const auto s = implicit_series_system({to_expr(f, xuv), to_expr(g, xuv)},
                                           {q(x0), q(u0), q(v0)}, static_cast<std::size_t>(order));
     if (!s) {
-        return s.error() == MathError::domain_error ? fuzz::skip() : fuzz::Verdict{"refused"};
+        return s == std::unexpected(MathError::domain_error) ? fuzz::skip() : fuzz::Verdict{"refused"};
     }
     const auto x = BigPowerSeries::from_coeffs({q(x0), q(1)},
                                                static_cast<std::size_t>(order)).value();

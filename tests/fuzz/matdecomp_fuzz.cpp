@@ -129,10 +129,10 @@ auto predicates(const Matrix& a, std::size_t low, std::size_t high) -> fuzz::Ver
 auto factorises(const Matrix& a) -> fuzz::Verdict {
     const auto got = lu_decompose(a);
     if (!a.is_square()) {
-        return holds(!got && got.error() == MathError::domain_error, "not square");
+        return holds(!got && got == std::unexpected(MathError::domain_error), "not square");
     }
     if (!got) {
-        if (got.error() == MathError::domain_error) {
+        if (got == std::unexpected(MathError::domain_error)) {
             // Singular: some combination of rows vanishes.
             const auto det = a.determinant();
             return holds(!det || det->is_zero(), "a regular matrix called singular");

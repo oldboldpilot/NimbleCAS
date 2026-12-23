@@ -159,12 +159,12 @@ auto main() -> int {
               [](TestContext& t) {
                   auto bad_d = uniform_double(0, 5.0, 1.0);
                   t.expect(!bad_d.has_value(), "uniform_double(hi<lo) fails");
-                  t.expect(bad_d.error() == nimblecas::MathError::domain_error,
+                  t.expect(bad_d == std::unexpected(nimblecas::MathError::domain_error),
                            "uniform_double(hi<lo) yields domain_error");
 
                   auto bad_i = uniform_int(0, 10, 2);
                   t.expect(!bad_i.has_value(), "uniform_int(hi<lo) fails");
-                  t.expect(bad_i.error() == nimblecas::MathError::domain_error,
+                  t.expect(bad_i == std::unexpected(nimblecas::MathError::domain_error),
                            "uniform_int(hi<lo) yields domain_error");
 
                   // Valid uniform_double stays in [lo, hi).
@@ -179,7 +179,7 @@ auto main() -> int {
                   // silent NaN (bits==0 would otherwise give 0 * inf = NaN with has_value()).
                   auto wide = uniform_double(0, -1e308, 1e308);
                   t.expect(!wide.has_value(), "uniform_double(over-wide range) fails");
-                  t.expect(!wide.has_value() && wide.error() == nimblecas::MathError::overflow,
+                  t.expect(!wide.has_value() && wide == std::unexpected(nimblecas::MathError::overflow),
                            "over-wide uniform_double yields overflow, not a NaN success");
               })
         .test("uniform_unit_mean_is_smoke_ok",

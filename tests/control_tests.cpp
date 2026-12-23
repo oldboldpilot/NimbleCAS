@@ -176,7 +176,7 @@ auto main() -> int {
                   // deg(num) > deg(den): not realisable without differentiators.
                   const auto h = TF(rp({0, 0, 1}), rp({1, 1}));
                   auto ss = tf_to_ss(h);
-                  t.expect(!ss.has_value() && ss.error() == MathError::domain_error,
+                  t.expect(!ss.has_value() && ss == std::unexpected(MathError::domain_error),
                            "improper plant => domain_error");
               })
         .test("controllability_kalman_rank",
@@ -392,7 +392,7 @@ auto main() -> int {
                   // Rotation A = [[0,-1],[1,0]] (eigenvalues +/- i): singular Kronecker sum.
                   const auto rot = mat({{0, -1}, {1, 0}});
                   auto sing = lyapunov_solve(rot);
-                  t.expect(!sing.has_value() && sing.error() == MathError::domain_error,
+                  t.expect(!sing.has_value() && sing == std::unexpected(MathError::domain_error),
                            "purely imaginary spectrum => singular Lyapunov operator");
                   const auto rot_stable = is_lyapunov_stable(rot);
                   t.expect(rot_stable.has_value() && !rot_stable.value_or(true),

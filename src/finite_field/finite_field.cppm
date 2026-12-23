@@ -9,8 +9,8 @@
 // The index of an element is the integer sum c_i p^i. "Least" always means of least index.
 //
 // The default modulus of extension() is NOT the Conway polynomial. It is the first irreducible
-// x^n + t(x), with the lower terms t taken by increasing index up to 4096; when none of those is
-// irreducible (large p), the first irreducible of a fixed pseudorandom sequence. It is the same on
+// x^n + t(x), with the lower terms t taken by increasing index up to 8n + 64; when none of those
+// is irreducible (large p), the first irreducible of a fixed pseudorandom sequence. It is the same on
 // every platform and in every run.
 
 export module nimblecas.finite_field;
@@ -141,7 +141,7 @@ public:
     [[nodiscard]] auto power_mod(const FieldPoly& f, const BigInt& e, const FieldPoly& g) const
         -> Result<FieldPoly>;
 
-    // Rabin's test. A constant is not irreducible.
+    // Ben-Or's test. A constant is not irreducible.
     [[nodiscard]] auto is_irreducible(const FieldPoly& f) const -> Result<bool>;
     // Monic pairwise coprime squarefree g_i with multiplicity i, whose product of g_i^i is
     // monic(f). domain_error for 0.

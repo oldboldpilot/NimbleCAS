@@ -247,7 +247,7 @@ auto main() -> int {
               })
         .test("data_that_cannot_be_plotted_is_refused",
               [](TestContext& t) {
-                  const auto domain = [](const Result<Scene>& s) { return !s && s.error() == MathError::domain_error; };
+                  const auto domain = [](const Result<Scene>& s) { return !s && s == std::unexpected(MathError::domain_error); };
                   t.expect(domain(Plot().line({1, 2}, {1}).render()), "lengths");
                   t.expect(domain(Plot().line({}, {}).render()), "empty");
                   t.expect(domain(Plot({.width = 10}).render()), "tiny page");

@@ -179,39 +179,39 @@ auto main() -> int {
                   const auto bp = [](double) { return 1.0; };
 
                   auto s0 = euler_maruyama(a, b, 1.0, 1.0, 0, 1);
-                  t.expect(!s0.has_value() && s0.error() == nimblecas::MathError::domain_error,
+                  t.expect(!s0.has_value() && s0 == std::unexpected(nimblecas::MathError::domain_error),
                            "euler_maruyama(steps==0) yields domain_error");
 
                   auto t0 = euler_maruyama(a, b, 1.0, 0.0, 10, 1);
-                  t.expect(!t0.has_value() && t0.error() == nimblecas::MathError::domain_error,
+                  t.expect(!t0.has_value() && t0 == std::unexpected(nimblecas::MathError::domain_error),
                            "euler_maruyama(T==0) yields domain_error");
 
                   auto tneg = milstein(a, b, bp, 1.0, -1.0, 10, 1);
-                  t.expect(!tneg.has_value() && tneg.error() == nimblecas::MathError::domain_error,
+                  t.expect(!tneg.has_value() && tneg == std::unexpected(nimblecas::MathError::domain_error),
                            "milstein(T<0) yields domain_error");
 
                   auto ms0 = milstein(a, b, bp, 1.0, 1.0, 0, 1);
-                  t.expect(!ms0.has_value() && ms0.error() == nimblecas::MathError::domain_error,
+                  t.expect(!ms0.has_value() && ms0 == std::unexpected(nimblecas::MathError::domain_error),
                            "milstein(steps==0) yields domain_error");
 
                   auto p0 = simulate_terminal(a, b, {}, 1.0, 1.0, 10, 0, 1, false);
-                  t.expect(!p0.has_value() && p0.error() == nimblecas::MathError::domain_error,
+                  t.expect(!p0.has_value() && p0 == std::unexpected(nimblecas::MathError::domain_error),
                            "simulate_terminal(paths==0) yields domain_error");
 
                   auto tm0 = terminal_moments(a, b, {}, 1.0, 1.0, 10, 0, 1, false);
-                  t.expect(!tm0.has_value() && tm0.error() == nimblecas::MathError::domain_error,
+                  t.expect(!tm0.has_value() && tm0 == std::unexpected(nimblecas::MathError::domain_error),
                            "terminal_moments(paths==0) yields domain_error");
 
                   // Milstein requires a non-empty b'(x); requesting the Milstein scheme without
                   // one is a domain error rather than a std::bad_function_call thrown off-railway.
                   auto no_bp = simulate_terminal(a, b, {}, 1.0, 1.0, 10, 5, 1, /*use_milstein=*/true);
-                  t.expect(!no_bp.has_value() && no_bp.error() == nimblecas::MathError::domain_error,
+                  t.expect(!no_bp.has_value() && no_bp == std::unexpected(nimblecas::MathError::domain_error),
                            "Milstein without b_prime yields domain_error");
 
                   // An empty drift/diffusion functor is likewise rejected on the railway.
                   auto empty_fn = euler_maruyama({}, b, 1.0, 1.0, 10, 1);
                   t.expect(!empty_fn.has_value() &&
-                               empty_fn.error() == nimblecas::MathError::domain_error,
+                               empty_fn == std::unexpected(nimblecas::MathError::domain_error),
                            "euler_maruyama(empty drift) yields domain_error");
 
                   // A non-finite T or x0 must be rejected, not silently produce an all-NaN
@@ -219,11 +219,11 @@ auto main() -> int {
                   const double nan = std::numeric_limits<double>::quiet_NaN();
                   auto nan_t = euler_maruyama(a, b, 1.0, nan, 10, 1);
                   t.expect(!nan_t.has_value() &&
-                               nan_t.error() == nimblecas::MathError::domain_error,
+                               nan_t == std::unexpected(nimblecas::MathError::domain_error),
                            "euler_maruyama(T==NaN) yields domain_error");
                   auto nan_x0 = milstein(a, b, bp, nan, 1.0, 10, 1);
                   t.expect(!nan_x0.has_value() &&
-                               nan_x0.error() == nimblecas::MathError::domain_error,
+                               nan_x0 == std::unexpected(nimblecas::MathError::domain_error),
                            "milstein(x0==NaN) yields domain_error");
               })
         // ---------------------------------------------------------------------------
@@ -406,7 +406,7 @@ auto main() -> int {
                   // Milstein via the generic driver still requires a non-empty b'(x).
                   auto no_bp = simulate_terminal_scheme(a, b, {}, 1.0, 1.0, 10, 5, 1, Scheme::milstein);
                   t.expect(!no_bp.has_value() &&
-                               no_bp.error() == nimblecas::MathError::domain_error,
+                               no_bp == std::unexpected(nimblecas::MathError::domain_error),
                            "Milstein driver without b_prime yields domain_error");
 
                   // Derivative-free schemes never need b'; an empty b_prime is fine for them.
@@ -414,20 +414,20 @@ auto main() -> int {
                   t.expect(ok.has_value(), "SRK driver succeeds with empty b_prime");
 
                   auto p0 = simulate_terminal_scheme(a, b, {}, 1.0, 1.0, 10, 0, 1, Scheme::tamed_euler);
-                  t.expect(!p0.has_value() && p0.error() == nimblecas::MathError::domain_error,
+                  t.expect(!p0.has_value() && p0 == std::unexpected(nimblecas::MathError::domain_error),
                            "scheme driver (paths==0) yields domain_error");
 
                   const double nan = std::numeric_limits<double>::quiet_NaN();
                   auto nan_t = stochastic_heun(a, b, 1.0, nan, 10, 1);
                   t.expect(!nan_t.has_value() &&
-                               nan_t.error() == nimblecas::MathError::domain_error,
+                               nan_t == std::unexpected(nimblecas::MathError::domain_error),
                            "stochastic_heun(T==NaN) yields domain_error");
                   auto s0 = srk(a, b, 1.0, 1.0, 0, 1);
-                  t.expect(!s0.has_value() && s0.error() == nimblecas::MathError::domain_error,
+                  t.expect(!s0.has_value() && s0 == std::unexpected(nimblecas::MathError::domain_error),
                            "srk(steps==0) yields domain_error");
                   auto empty_fn = tamed_euler({}, b, 1.0, 1.0, 10, 1);
                   t.expect(!empty_fn.has_value() &&
-                               empty_fn.error() == nimblecas::MathError::domain_error,
+                               empty_fn == std::unexpected(nimblecas::MathError::domain_error),
                            "tamed_euler(empty drift) yields domain_error");
               })
         .test("scheme_driver_matches_legacy_bit_for_bit",
@@ -691,15 +691,15 @@ auto main() -> int {
 
                   auto neg_lambda = merton_jumps(-1.0, 0.0, 0.1);
                   t.expect(!neg_lambda.has_value() &&
-                               neg_lambda.error() == nimblecas::MathError::domain_error,
+                               neg_lambda == std::unexpected(nimblecas::MathError::domain_error),
                            "merton_jumps(lambda<0) yields domain_error");
                   auto nan_lambda = merton_jumps(nan, 0.0, 0.1);
                   t.expect(!nan_lambda.has_value() &&
-                               nan_lambda.error() == nimblecas::MathError::domain_error,
+                               nan_lambda == std::unexpected(nimblecas::MathError::domain_error),
                            "merton_jumps(lambda=NaN) yields domain_error");
                   auto neg_sigma = merton_jumps(1.0, 0.0, -0.1);
                   t.expect(!neg_sigma.has_value() &&
-                               neg_sigma.error() == nimblecas::MathError::domain_error,
+                               neg_sigma == std::unexpected(nimblecas::MathError::domain_error),
                            "merton_jumps(sigma_j<0) yields domain_error");
 
                   auto jumps = merton_jumps(1.0, -0.1, 0.15);
@@ -707,43 +707,43 @@ auto main() -> int {
                   if (!jumps) { return; }
 
                   auto s0 = jump_euler_maruyama(a, b, *jumps, 1.0, 1.0, 0, 1);
-                  t.expect(!s0.has_value() && s0.error() == nimblecas::MathError::domain_error,
+                  t.expect(!s0.has_value() && s0 == std::unexpected(nimblecas::MathError::domain_error),
                            "jump_euler_maruyama(steps==0) yields domain_error");
                   auto t0 = jump_euler_maruyama(a, b, *jumps, 1.0, 0.0, 10, 1);
-                  t.expect(!t0.has_value() && t0.error() == nimblecas::MathError::domain_error,
+                  t.expect(!t0.has_value() && t0 == std::unexpected(nimblecas::MathError::domain_error),
                            "jump_euler_maruyama(T==0) yields domain_error");
                   auto empty_a = jump_euler_maruyama({}, b, *jumps, 1.0, 1.0, 10, 1);
                   t.expect(!empty_a.has_value() &&
-                               empty_a.error() == nimblecas::MathError::domain_error,
+                               empty_a == std::unexpected(nimblecas::MathError::domain_error),
                            "jump_euler_maruyama(empty drift) yields domain_error");
 
                   JumpSpec huge_lambda{1.0e6, jumps->size_quantile, jumps->impulse};  // lambda*dt >> 700
                   auto overflow = jump_euler_maruyama(a, b, huge_lambda, 1.0, 1.0, 10, 1);
                   t.expect(!overflow.has_value() &&
-                               overflow.error() == nimblecas::MathError::domain_error,
+                               overflow == std::unexpected(nimblecas::MathError::domain_error),
                            "jump_euler_maruyama(lambda*dt>700) yields domain_error");
 
                   JumpSpec no_quantile{1.0, {}, jumps->impulse};
                   auto missing_q = jump_euler_maruyama(a, b, no_quantile, 1.0, 1.0, 10, 1);
                   t.expect(!missing_q.has_value() &&
-                               missing_q.error() == nimblecas::MathError::domain_error,
+                               missing_q == std::unexpected(nimblecas::MathError::domain_error),
                            "jump_euler_maruyama(lambda>0, empty size_quantile) yields domain_error");
 
                   auto bad_theta = theta_euler(a, a_prime, b, 1.0, 1.0, 10, 1, -0.1);
                   t.expect(!bad_theta.has_value() &&
-                               bad_theta.error() == nimblecas::MathError::domain_error,
+                               bad_theta == std::unexpected(nimblecas::MathError::domain_error),
                            "theta_euler(theta<0) yields domain_error");
                   auto bad_theta2 = theta_euler(a, a_prime, b, 1.0, 1.0, 10, 1, 1.1);
                   t.expect(!bad_theta2.has_value() &&
-                               bad_theta2.error() == nimblecas::MathError::domain_error,
+                               bad_theta2 == std::unexpected(nimblecas::MathError::domain_error),
                            "theta_euler(theta>1) yields domain_error");
                   auto bad_theta3 = jump_theta_euler(a, a_prime, b, *jumps, 1.0, 1.0, 10, 1, nan);
                   t.expect(!bad_theta3.has_value() &&
-                               bad_theta3.error() == nimblecas::MathError::domain_error,
+                               bad_theta3 == std::unexpected(nimblecas::MathError::domain_error),
                            "jump_theta_euler(theta=NaN) yields domain_error");
 
                   auto p0 = simulate_terminal_jump(a, a_prime, b, *jumps, 1.0, 1.0, 10, 0, 1, 0.5);
-                  t.expect(!p0.has_value() && p0.error() == nimblecas::MathError::domain_error,
+                  t.expect(!p0.has_value() && p0 == std::unexpected(nimblecas::MathError::domain_error),
                            "simulate_terminal_jump(paths==0) yields domain_error");
               })
         .test("weak_platen_rk2_reduces_to_heun_and_is_reproducible",
@@ -765,7 +765,7 @@ auto main() -> int {
                                p1->values.back() == p2->values.back(),
                            "weak_platen_rk2 is bit-reproducible");
                   auto bad = nimblecas::weak_platen_rk2(a, b, 1.0, 0.0, 10, 1);
-                  t.expect(!bad.has_value() && bad.error() == nimblecas::MathError::domain_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(nimblecas::MathError::domain_error),
                            "weak_platen_rk2(T<=0) yields domain_error");
               })
         .run();

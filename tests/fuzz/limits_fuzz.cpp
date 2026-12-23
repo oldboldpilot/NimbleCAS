@@ -86,7 +86,7 @@ auto at_infinity(const std::vector<std::int64_t>& top, const std::vector<std::in
     }
     if (!got) {
         // Coefficients can outgrow 64 bits.
-        return got.error() == MathError::overflow
+        return got == std::unexpected(MathError::overflow)
                    ? fuzz::skip()
                    : fuzz::Verdict{std::format("refused {}: {}", f.to_string(),
                                                to_string_view(got.error()))};
@@ -128,14 +128,14 @@ auto at_point(std::int64_t a, std::int64_t m, std::int64_t n, const std::vector<
         Expr::product({Expr::power(shifted, Expr::integer(n)), bottom.expr}));
     const auto got = limit(f, "x", Expr::integer(a));
     if (m < n) {
-        return !got && (got.error() == MathError::domain_error ||
-                        got.error() == MathError::overflow ||
-                        got.error() == MathError::not_implemented)
+        return !got && (got == std::unexpected(MathError::domain_error) ||
+                        got == std::unexpected(MathError::overflow) ||
+                        got == std::unexpected(MathError::not_implemented))
                    ? fuzz::pass()
                    : fuzz::Verdict{"a value at a pole: " + f.to_string()};
     }
     if (!got) {
-        return got.error() == MathError::overflow || got.error() == MathError::not_implemented
+        return got == std::unexpected(MathError::overflow) || got == std::unexpected(MathError::not_implemented)
                    ? fuzz::skip()
                    : fuzz::Verdict{std::format("refused {}: {}", f.to_string(),
                                                to_string_view(got.error()))};

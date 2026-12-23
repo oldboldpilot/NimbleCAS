@@ -77,16 +77,16 @@ auto main() -> int {
               })
         .test("unknown_symbols_and_functions_are_refused",
               [](TestContext& t) {
-                  const auto domain = [](const Result<Scene>& s) { return !s && s.error() == MathError::domain_error; };
+                  const auto domain = [](const Result<Scene>& s) { return !s && s == std::unexpected(MathError::domain_error); };
                   t.expect(domain(draw::plot(read("a*x"), "x", 0, 1)), "a has no value");
                   t.expect(domain(draw::contour_plot(read("x+y"), "x", 0, 1, "x", 0, 1)), "one name twice");
                   t.expect(domain(draw::plot(read("x"), "x", 1, 1)), "empty interval");
                   t.expect(sound(draw::plot(read("pi*x + e"), "x", 0, 1)), "the constants");
                   const auto noise = draw::plot(read("sin((x^pi)^(2*x))"), "x", 6, 14);
-                  t.expect(!noise && noise.error() == MathError::not_implemented, "too fast to draw");
+                  t.expect(!noise && noise == std::unexpected(MathError::not_implemented), "too fast to draw");
                   t.expect(sound(draw::plot(read("tan(x)"), "x", -300, 300)), "many poles are drawn");
                   const auto unknown = draw::domain_plot(read("gamma(z)"), "z", -1, 1, -1, 1);
-                  t.expect(!unknown && unknown.error() == MathError::not_implemented, "no complex gamma");
+                  t.expect(!unknown && unknown == std::unexpected(MathError::not_implemented), "no complex gamma");
               })
         .run();
 }

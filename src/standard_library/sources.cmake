@@ -7,8 +7,10 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_angular_momentum.cpp
   src/standard_library/bind_astro_time.cpp
   src/standard_library/bind_astrodynamics.cpp
+  src/standard_library/bind_backtracking.cpp
   src/standard_library/bind_bandsolve.cpp
   src/standard_library/bind_bayes.cpp
+  src/standard_library/bind_bifurcation.cpp
   src/standard_library/bind_bigcombinatorics.cpp
   src/standard_library/bind_bigeigen.cpp
   src/standard_library/bind_bigfactor.cpp
@@ -20,6 +22,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_calcvar.cpp
   src/standard_library/bind_celestial.cpp
   src/standard_library/bind_collocation.cpp
+  src/standard_library/bind_combinatorial_generation.cpp
   src/standard_library/bind_combinatorics.cpp
   src/standard_library/bind_compsense.cpp
   src/standard_library/bind_contfrac.cpp
@@ -32,6 +35,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_diff.cpp
   src/standard_library/bind_diffgeom.cpp
   src/standard_library/bind_diophantine.cpp
+  src/standard_library/bind_distributions.cpp
   src/standard_library/bind_doubledouble.cpp
   src/standard_library/bind_draw.cpp
   src/standard_library/bind_dsp.cpp
@@ -54,6 +58,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_futures.cpp
   src/standard_library/bind_fxstrat.cpp
   src/standard_library/bind_galois.cpp
+  src/standard_library/bind_game_search.cpp
   src/standard_library/bind_graph.cpp
   src/standard_library/bind_homotopy.cpp
   src/standard_library/bind_hyptest.cpp
@@ -81,6 +86,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_maxsat.cpp
   src/standard_library/bind_mcmc.cpp
   src/standard_library/bind_mechanics.cpp
+  src/standard_library/bind_metaheuristics.cpp
   src/standard_library/bind_mmstrat.cpp
   src/standard_library/bind_montecarlo.cpp
   src/standard_library/bind_nonparametric.cpp
@@ -100,6 +106,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_pfd.cpp
   src/standard_library/bind_planar_systems.cpp
   src/standard_library/bind_polyexpr.cpp
+  src/standard_library/bind_portable_math.cpp
   src/standard_library/bind_portfolio.cpp
   src/standard_library/bind_pricing.cpp
   src/standard_library/bind_probdist.cpp
@@ -121,6 +128,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_rsolve.cpp
   src/standard_library/bind_sde.cpp
   src/standard_library/bind_search.cpp
+  src/standard_library/bind_search_structures.cpp
   src/standard_library/bind_semigroup.cpp
   src/standard_library/bind_series.cpp
   src/standard_library/bind_simd.cpp
@@ -129,6 +137,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_singpert.cpp
   src/standard_library/bind_smc.cpp
   src/standard_library/bind_solve.cpp
+  src/standard_library/bind_sorting.cpp
   src/standard_library/bind_special.cpp
   src/standard_library/bind_spectra.cpp
   src/standard_library/bind_spectral.cpp
@@ -140,12 +149,15 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_stats.cpp
   src/standard_library/bind_stochastic.cpp
   src/standard_library/bind_stochastic_calculus.cpp
+  src/standard_library/bind_string_search.cpp
   src/standard_library/bind_survival.cpp
   src/standard_library/bind_svd.cpp
   src/standard_library/bind_symbolic.cpp
   src/standard_library/bind_symconst.cpp
   src/standard_library/bind_symint.cpp
+  src/standard_library/bind_tableaux.cpp
   src/standard_library/bind_tensor_algebra.cpp
+  src/standard_library/bind_three_body.cpp
   src/standard_library/bind_timeseries.cpp
   src/standard_library/bind_transforms.cpp
   src/standard_library/bind_umbral.cpp
@@ -167,8 +179,10 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_angular_momentum
   nimblecas_astro_time
   nimblecas_astrodynamics
+  nimblecas_backtracking
   nimblecas_bandsolve
   nimblecas_bayes
+  nimblecas_bifurcation
   nimblecas_bigalgnum
   nimblecas_bigcombinatorics
   nimblecas_bigeigen
@@ -182,6 +196,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_calcvar
   nimblecas_celestial
   nimblecas_collocation
+  nimblecas_combinatorial_generation
   nimblecas_combinatorics
   nimblecas_compsense
   nimblecas_contfrac
@@ -194,6 +209,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_diff
   nimblecas_diffgeom
   nimblecas_diophantine
+  nimblecas_distributions
   nimblecas_doubledouble
   nimblecas_draw
   nimblecas_dsp
@@ -216,6 +232,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_futures
   nimblecas_fxstrat
   nimblecas_galois
+  nimblecas_game_search
   nimblecas_graph
   nimblecas_homotopy
   nimblecas_hyptest
@@ -243,6 +260,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_maxsat
   nimblecas_mcmc
   nimblecas_mechanics
+  nimblecas_metaheuristics
   nimblecas_mmstrat
   nimblecas_montecarlo
   nimblecas_nonparametric
@@ -263,6 +281,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_planar_systems
   nimblecas_polyexpr
   nimblecas_polynomial
+  nimblecas_portable_math
   nimblecas_portfolio
   nimblecas_powerseries
   nimblecas_pricing
@@ -285,6 +304,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_rsolve
   nimblecas_sde
   nimblecas_search
+  nimblecas_search_structures
   nimblecas_semigroup
   nimblecas_series
   nimblecas_simd
@@ -293,6 +313,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_singpert
   nimblecas_smc
   nimblecas_solve
+  nimblecas_sorting
   nimblecas_special
   nimblecas_spectra
   nimblecas_spectral
@@ -304,13 +325,16 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_stats
   nimblecas_stochastic
   nimblecas_stochastic_calculus
+  nimblecas_string_search
   nimblecas_surfaces
   nimblecas_survival
   nimblecas_svd
   nimblecas_symbolic
   nimblecas_symconst
   nimblecas_symint
+  nimblecas_tableaux
   nimblecas_tensor_algebra
+  nimblecas_three_body
   nimblecas_timeseries
   nimblecas_transforms
   nimblecas_umbral

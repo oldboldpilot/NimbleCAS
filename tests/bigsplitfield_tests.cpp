@@ -79,11 +79,11 @@ auto main() -> int {
                   // 5 x^4 - 3 x^2 - 3 x has the factor x.
                   const auto root = nimblecas::adjoin_root(
                       *k, BigAlgebraicPoly::embed(*k, poly({0, -3, -3, 0, 5})));
-                  t.expect(!root && root.error() == MathError::not_implemented, "reducible");
+                  t.expect(!root && root == std::unexpected(MathError::not_implemented), "reducible");
                   // The splitting field of x^6 - 2 is beyond the work budget.
                   const std::vector<BigRationalPoly> in{poly({-2, 0, 0, 0, 0, 0, 1})};
                   const auto field = nimblecas::splitting_field(in, 100);
-                  t.expect(!field && field.error() == MathError::not_implemented, "x^6 - 2");
+                  t.expect(!field && field == std::unexpected(MathError::not_implemented), "x^6 - 2");
               })
         .test("splitting field of x^2 + 1 over Q: degree 2, roots +/- i vanish",
               [&](TestContext& t) {
@@ -204,14 +204,14 @@ auto main() -> int {
               [&](TestContext& t) {
                   const std::vector<BigRationalPoly> in{poly_x3_minus_2()};
                   auto sf = nimblecas::splitting_field(in, 2);  // needs degree 6
-                  t.expect(!sf.has_value() && sf.error() == MathError::not_implemented,
+                  t.expect(!sf.has_value() && sf == std::unexpected(MathError::not_implemented),
                            "max_degree = 2 for x^3 - 2 -> not_implemented");
               })
         .test("splitting field with a non-positive-degree input is domain_error",
               [&](TestContext& t) {
                   const std::vector<BigRationalPoly> in{poly({5})};  // constant: degree 0
                   auto sf = nimblecas::splitting_field(in, 6);
-                  t.expect(!sf.has_value() && sf.error() == MathError::domain_error,
+                  t.expect(!sf.has_value() && sf == std::unexpected(MathError::domain_error),
                            "constant input polynomial -> domain_error");
               })
         .run();

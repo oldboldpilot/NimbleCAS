@@ -165,8 +165,8 @@ auto main() -> int {
                   t.expect(is_square_free(hr.integrand_den), "integrand denominator square-free");
                   t.expect(integrates_to(a, d, hr), "d/dx(g) + h == A/D");
                   // A zero denominator is a division-by-zero error.
-                  t.expect(hermite_reduce(ipoly({1}), RationalPoly{}).error() ==
-                               MathError::division_by_zero,
+                  t.expect(hermite_reduce(ipoly({1}), RationalPoly{}) ==
+                               std::unexpected(MathError::division_by_zero),
                            "zero denominator fails");
               })
         .run();

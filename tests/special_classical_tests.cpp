@@ -249,7 +249,7 @@ auto fuzz_regressions(TestContext& t) -> void {
     near(jacobi_poly(1, -2.0, -2.0, 1e-20), -1e-20, "Jacobi, next to a zero");
     constexpr int kHuge = std::numeric_limits<int>::max();
     const auto refused = [&](const auto& r, std::string_view what) {
-        t.expect(!r && r.error() == MathError::not_implemented, what);
+        t.expect(!r && r == std::unexpected(MathError::not_implemented), what);
     };
     refused(assoc_legendre_p(kHuge, 28, 0.1), "Legendre of a huge degree");
     refused(spherical_harmonic(kHuge, 21, 1.0, 1.0), "spherical harmonic of a huge degree");

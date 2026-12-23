@@ -93,15 +93,15 @@ auto main() -> int {
         .test("nonsensical_arguments_are_refused_before_any_connection_is_attempted",
               [](TestContext& t) {
                   auto empty = PostgresMemo::create("", "nimblecas_memo", 1);
-                  t.expect(!empty.has_value() && empty.error() == MathError::domain_error,
+                  t.expect(!empty.has_value() && empty == std::unexpected(MathError::domain_error),
                            "an empty connection string is a domain_error");
                   auto zero_pool =
                       PostgresMemo::create("host=127.0.0.1 connect_timeout=1", "t", 0);
-                  t.expect(!zero_pool.has_value() && zero_pool.error() == MathError::domain_error,
+                  t.expect(!zero_pool.has_value() && zero_pool == std::unexpected(MathError::domain_error),
                            "a zero-sized connection pool is a domain_error");
                   auto bad_table =
                       PostgresMemo::create("host=127.0.0.1 connect_timeout=1", "bad name", 1);
-                  t.expect(!bad_table.has_value() && bad_table.error() == MathError::domain_error,
+                  t.expect(!bad_table.has_value() && bad_table == std::unexpected(MathError::domain_error),
                            "a bad table name is refused without dialling anything");
               })
         .test("an_unreachable_database_is_a_transport_error_and_never_a_miss",
@@ -117,7 +117,7 @@ auto main() -> int {
                       "host=127.0.0.1 port=1 connect_timeout=2 dbname=nimblecas", "t", 1);
                   t.expect(!memo.has_value(),
                            "connecting to a dead port fails rather than yielding a memo");
-                  t.expect(!memo.has_value() && memo.error() == MathError::distributed_error,
+                  t.expect(!memo.has_value() && memo == std::unexpected(MathError::distributed_error),
                            "and the failure is distributed_error -- the TRANSPORT class -- not a "
                            "math error and emphatically not a silent miss");
               })
@@ -205,6 +205,34 @@ auto main() -> int {
                            "and the second reads its own, under the same fingerprint");
                   t.expect((*memo)->clear().has_value(), "the table clears");
               })
+        .test("live_every_byte_value_and_an_empty_value_survive",
+              [](TestContext& t) {
+                  const auto d = dsn();
+                  if (!d.has_value()) {
+                      t.expect(true, "SKIPPED: set NIMBLECAS_POSTGRES_DSN to run the live tests");
+                      return;
+                  }
+                  auto memo = PostgresMemo::create(*d, scratch_table(), 1);
+                  t.expect(memo.has_value(), "the memo connects");
+                  if (!memo) {
+                      return;
+                  }
+                  std::vector<std::byte> all;
+                  for (int b = 0; b < 256; ++b) {
+                      all.push_back(static_cast<std::byte>(b));
+                  }
+                  t.expect((*memo)->publish(content_key(all), all, all).has_value(),
+                           "bytes 0 to 255 publish as key and as value");
+                  const auto back = (*memo)->lookup(content_key(all), all);
+                  t.expect(back && *back && **back == all, "and come back unchanged");
+
+                  const auto key = bytes_of("empty");
+                  t.expect((*memo)->publish(content_key(key), key, {}).has_value(),
+                           "an empty value publishes");
+                  const auto empty = (*memo)->lookup(content_key(key), key);
+                  t.expect(empty && *empty && (*empty)->empty(), "and is a hit with no bytes");
+                  t.expect((*memo)->clear().has_value(), "the table clears");
+              })
         .test("live_publishing_twice_is_idempotent_and_keeps_the_first_value",
               [](TestContext& t) {
                   // Two workers racing on the same task both publish. That must not be an error,
@@ -251,7 +279,7 @@ auto main() -> int {
                   const auto key = content_key(full);
                   const std::vector<std::byte> big(65, std::byte{0x41});
                   auto r = (*memo)->publish(key, full, big);
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "a value over the cap is a domain_error");
                   t.expect((*memo)->stats().rejected == 1, "and is counted as rejected");
                   auto rows = (*memo)->row_count();

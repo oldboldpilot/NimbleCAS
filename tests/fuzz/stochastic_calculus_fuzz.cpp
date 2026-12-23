@@ -234,7 +234,7 @@ auto contract(F f, bool jumps = true) {
         const Expr u = polynomial(source, true);
         const auto good = f(sde, u);
         const auto bad = f(damaged(sde, source), u);
-        return holds(good && !bad && bad.error() == MathError::domain_error,
+        return holds(good && !bad && bad == std::unexpected(MathError::domain_error),
                      good ? "a damaged equation is accepted" : "a valid equation is refused");
     };
 }
@@ -249,8 +249,8 @@ auto scalar_contract(F f) {
         sde.drift.front() = add(sde.drift.front(), s("t"));
         const auto timed = f(sde);
         const auto plane = f(equation(source, true));
-        return holds(good && !timed && timed.error() == MathError::domain_error && !plane &&
-                         plane.error() == MathError::domain_error,
+        return holds(good && !timed && timed == std::unexpected(MathError::domain_error) && !plane &&
+                         plane == std::unexpected(MathError::domain_error),
                      "constant noise, an equation with time, or one in two variables");
     };
 }

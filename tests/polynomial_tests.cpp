@@ -59,7 +59,7 @@ auto main() -> int {
               [](TestContext& t) {
                   const auto big = Polynomial::constant(std::numeric_limits<std::int64_t>::max());
                   auto r = big.multiply(poly({0, 2}));  // max * 2x -> overflow
-                  t.expect(!r.has_value() && r.error() == MathError::overflow,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::overflow),
                            "int64 overflow in multiply is reported");
               })
         .test("content_and_primitive_part",
@@ -80,7 +80,7 @@ auto main() -> int {
                   auto r = poly({-1, 0, 1}).pseudo_remainder(poly({-1, 1}));
                   t.expect(r.has_value() && r->is_zero(), "prem(x^2-1, x-1) = 0");
                   auto bad = poly({1, 1}).pseudo_remainder(poly({}));
-                  t.expect(!bad.has_value() && bad.error() == MathError::division_by_zero,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::division_by_zero),
                            "zero divisor rejected");
               })
         .test("gcd_over_Z",
@@ -104,12 +104,12 @@ auto main() -> int {
                   auto q = poly({-1, 0, 1}).divide_exact(poly({-1, 1}));
                   t.expect(q.has_value() && q->is_equal(poly({1, 1})), "(x^2-1)/(x-1) = x+1");
                   // not exact over Z
-                  t.expect(poly({0, 0, 1}).divide_exact(poly({0, 2})).error() ==
-                               MathError::domain_error,
+                  t.expect(poly({0, 0, 1}).divide_exact(poly({0, 2})) ==
+                               std::unexpected(MathError::domain_error),
                            "x^2 / 2x is not exact over Z");
                   // nonzero remainder
-                  t.expect(poly({1, 0, 1}).divide_exact(poly({-1, 1})).error() ==
-                               MathError::domain_error,
+                  t.expect(poly({1, 0, 1}).divide_exact(poly({-1, 1})) ==
+                               std::unexpected(MathError::domain_error),
                            "(x^2+1)/(x-1) has a remainder");
               })
         .test("square_free_factorization",
@@ -218,7 +218,7 @@ auto main() -> int {
               [](TestContext& t) {
                   const auto low = std::numeric_limits<std::int64_t>::min();
                   t.expect(Polynomial::constant(low).divide_exact(Polynomial::constant(-1))
-                                   .error() == MathError::overflow,
+                                    == std::unexpected(MathError::overflow),
                            "INT64_MIN / -1 is 2^63, which does not fit");
               })
         .run();
