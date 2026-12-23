@@ -558,6 +558,24 @@ target_link_libraries(nimblecas_padic
   PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_core std_module
   PRIVATE nimblecas_integers nimblecas_numbertheory nimblecas_bigratpoly)
 
+# ---- nimblecas.finite_field : GF(p^n) and polynomial factoring over it ----
+add_library(nimblecas_finite_field ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_finite_field PUBLIC
+  FILE_SET CXX_MODULES FILES src/finite_field/finite_field.cppm)
+target_sources(nimblecas_finite_field PRIVATE src/finite_field/finite_field.cpp)
+target_link_libraries(nimblecas_finite_field
+  PUBLIC nimblecas_bigint nimblecas_core std_module
+  PRIVATE nimblecas_integers nimblecas_numbertheory)
+
+# ---- nimblecas.permutation_group : Schreier-Sims, group structure, characters, Polya counting ----
+add_library(nimblecas_permutation_group ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_permutation_group PUBLIC
+  FILE_SET CXX_MODULES FILES src/permutation_group/permutation_group.cppm)
+target_sources(nimblecas_permutation_group PRIVATE src/permutation_group/permutation_group.cpp)
+target_link_libraries(nimblecas_permutation_group
+  PUBLIC nimblecas_bigint nimblecas_core std_module
+  PRIVATE nimblecas_finite_field nimblecas_integers)
+
 # ---- nimblecas.constants : arbitrary-precision math constants (pi, e, gamma, ...) on BigFloat ----
 add_library(nimblecas_constants ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_constants PUBLIC
@@ -2329,6 +2347,16 @@ target_link_libraries(integers_tests
   PRIVATE nimblecas_integers nimblecas_bigint nimblecas_core nimblecas_testing std_module)
 add_test(NAME integers_tests COMMAND integers_tests)
 
+add_executable(finite_field_tests tests/finite_field_tests.cpp)
+target_link_libraries(finite_field_tests
+  PRIVATE nimblecas_finite_field nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME finite_field_tests COMMAND finite_field_tests)
+
+add_executable(permutation_group_tests tests/permutation_group_tests.cpp)
+target_link_libraries(permutation_group_tests
+  PRIVATE nimblecas_permutation_group nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME permutation_group_tests COMMAND permutation_group_tests)
+
 add_executable(diophantine_tests tests/diophantine_tests.cpp)
 target_link_libraries(diophantine_tests
   PRIVATE nimblecas_diophantine nimblecas_bigrational nimblecas_bigint nimblecas_core
@@ -2767,6 +2795,8 @@ nimblecas_add_fuzz(umbral nimblecas_fuzz_exact)
 nimblecas_add_fuzz(fractional nimblecas_fuzz_exact)
 nimblecas_add_fuzz(graph nimblecas_bigint)
 nimblecas_add_fuzz(integers nimblecas_fuzz_exact)
+nimblecas_add_fuzz(finite_field nimblecas_bigint)
+nimblecas_add_fuzz(permutation_group nimblecas_bigint)
 nimblecas_add_fuzz(diophantine nimblecas_fuzz_exact)
 nimblecas_add_fuzz(padic nimblecas_fuzz_exact nimblecas_integers)
 
