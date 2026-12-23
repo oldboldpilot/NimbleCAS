@@ -113,6 +113,7 @@ auto bind_spectral(Library& library) -> void;
 auto bind_splitfield(Library& library) -> void;
 auto bind_statinfer(Library& library) -> void;
 auto bind_stationary(Library& library) -> void;
+auto bind_statistical_mechanics(Library& library) -> void;
 auto bind_stats(Library& library) -> void;
 auto bind_stochastic(Library& library) -> void;
 auto bind_stochastic_calculus(Library& library) -> void;
@@ -233,6 +234,7 @@ auto bind_all(Library& library) -> void {
     bind_splitfield(library);
     bind_statinfer(library);
     bind_stationary(library);
+    bind_statistical_mechanics(library);
     bind_stats(library);
     bind_stochastic(library);
     bind_stochastic_calculus(library);

@@ -3442,6 +3442,31 @@ gauss_seidel	auto gauss_seidel(const SparseRows& a, std::span<const double> b, c
 sor	auto sor(const SparseRows& a, std::span<const double> b, double omega, const StationaryOptions& options =	Successive over-relaxation: each Gauss-Seidel step is multiplied by omega. domain_error unless 0 < omega < 2, outside of which it cannot converge (Kahan).
 ssor	auto ssor(const SparseRows& a, std::span<const double> b, double omega, const StationaryOptions& options =	Symmetric SOR: a forward sweep and then a backward one.
 optimal_sor_weight	auto optimal_sor_weight(double rho) -> Result<double>	The best omega for a consistently ordered matrix whose Jacobi iteration has the spectral radius rho: 2 / (1 + sqrt(1 - rho^2)) (Young). domain_error unless 0 <= rho < 1.)text",
+R"text(statistical_mechanics	docs/reference/statistical_mechanics.md	Ensembles, thermodynamics from a partition function, quantum gases, heat capacities, virial coefficients, Ising models.
+Thermodynamics	struct Thermodynamics	
+EnergyLevel	struct EnergyLevel	
+canonical_ensemble	auto canonical_ensemble(std::span<const EnergyLevel> levels, double temperature) -> Result<Thermodynamics>	The canonical ensemble of a finite list of levels. Nothing overflows for any temperature. domain_error for an empty list.
+oscillator_ensemble	auto oscillator_ensemble(double quantum, double temperature) -> Result<Thermodynamics>	The oscillator with the levels (n + 1/2) quantum, quantum > 0.
+rotor_ensemble	auto rotor_ensemble(double rotational_constant, double temperature) -> Result<Thermodynamics>	The linear rotor with the levels B l (l + 1) of degeneracy 2l + 1, B > 0. not_implemented for temperature / B above 1e8, where the sum has too many terms.
+SymbolicThermodynamics	struct SymbolicThermodynamics	From ln Z as an expression in beta = 1/T: the energy -d lnZ/d beta, its variance, the heat capacity and the entropy, exactly.
+symbolic_thermodynamics	auto symbolic_thermodynamics(const Expr& log_partition, std::string_view beta = "beta") -> Result<SymbolicThermodynamics>	
+thermal_wavelength	auto thermal_wavelength(double mass, double kelvin) -> Result<double>	h / sqrt(2 pi m k T) in metres, for a mass in kg and a temperature in K.
+sackur_tetrode	auto sackur_tetrode(double reduced_volume) -> Result<double>	Sackur and Tetrode: the entropy per particle for the volume per particle in cubed thermal wavelengths. It is negative, and the formula wrong, where that is below exp(-5/2).
+QuantumGas	struct QuantumGas	The free gas in 3 dimensions, not relativistic. Fermions: energies in units of the Fermi energy and t = T / T_F in [1e-3, 1e6]. Bosons: in units of the temperature of condensation, t = T / T_c in [1e-6, 1e6]; the condensed part is 1 - t^(3/2) for t < 1, where the chemical potential is 0.
+fermi_gas	auto fermi_gas(double t) -> Result<QuantumGas>	
+bose_gas	auto bose_gas(double t) -> Result<QuantumGas>	
+einstein_heat_capacity	auto einstein_heat_capacity(double x) -> Result<double>	The heat capacity of a solid divided by 3N, for x = characteristic temperature / T >= 0.
+debye_heat_capacity	auto debye_heat_capacity(double x) -> Result<double>	
+second_virial	auto second_virial(const PairPotential& potential, double temperature, double scale, std::span<const double> jumps =	
+lennard_jones_virial	auto lennard_jones_virial(double temperature) -> Result<double>	The same for 4 (r^-12 - r^-6), by its series, for T in [0.1, 1e6], with a relative error below 1e-10 except next to the zero at T = 3.4179.
+IsingChain	struct IsingChain	The infinite chain, per site.
+ising_chain	auto ising_chain(double coupling, double field, double temperature) -> Result<IsingChain>	
+ising_ring_log_partition	auto ising_ring_log_partition(double coupling, double field, double temperature, std::int64_t n) -> Result<double>	ln Z of a ring of n >= 1 spins, exactly the trace of the n-th power of the transfer matrix. overflow where an odd ring with J < 0 is so cold that its Boltzmann factors leave the range of double.
+IsingSquare	struct IsingSquare	The infinite square lattice without a field, by Onsager, per site. The heat capacity is infinite at the critical temperature, and `overflow` is returned within 1e-12 of it.
+ising_square	auto ising_square(double coupling, double temperature) -> Result<IsingSquare>	
+ising_critical_temperature	auto ising_critical_temperature(double coupling) -> Result<double>	2 |J| / ln(1 + sqrt 2).
+ising_state_counts	auto ising_state_counts(std::int64_t rows, std::int64_t columns, bool periodic) -> Result<std::vector<std::int64_t>>	The number of states of a finite lattice with k unsatisfied bonds, for k = 0, 1, .. : exact. Open or periodic boundaries in both directions. domain_error for a size below 1, or below 3 when periodic; overflow for more than 6 columns or 60 sites.
+mean_field_magnetization	auto mean_field_magnetization(double coupling, double neighbours, double field, double temperature) -> Result<double>	The magnetization m >= 0 (for h >= 0; of the sign of h otherwise) with m = tanh((z J m + h) / T): the stable solution of mean field theory for z neighbours. J >= 0, z >= 0.)text",
 R"text(stats	docs/reference/stats.md	Exact descriptive statistics over the rationals: mean, sample/population variance and covariance, and the symmetric covariance matrix `Σ` (returned as a `nimblecas.matrix` `Matrix`, its diagonal each variable's variance).
 mean	auto mean(std::span<const Rational> data) -> Result<Rational>	The arithmetic mean (1/n) * sum_i data_i. Empty data has no mean and fails with domain_error.
 variance	auto variance(std::span<const Rational> data, bool sample) -> Result<Rational>	The variance: (1/(n-1)) * sum_i (data_i - mean)^2 for the sample variance, or (1/n) * sum_i (data_i - mean)^2 for the population variance. The sample variance needs at least two points (n >= 2) since it divides by n - 1; the population variance needs at least one (n >= 1). A shortfall fails with domain_error.

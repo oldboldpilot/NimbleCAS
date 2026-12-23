@@ -90,6 +90,15 @@ auto main() -> int {
                   is(plus({pow(fn("cosh", x), 2), neg(pow(fn("sinh", x), 2)), num(-1)}), Proof::yes,
                      "cosh^2 - sinh^2 = 1");
                   is(plus({fn("sin", neg(x)), fn("sin", x)}), Proof::yes, "sin is odd");
+                  // Arguments with coefficients beyond 64 bits (found by the fuzz test on macOS).
+                  const Expr big = pow(ratio(-18, 5), 16);
+                  for (const std::string name : {"atan", "exp", "abs", "sqrt", "ln", "cosh"}) {
+                      const Expr f = fn(name, mul({big, pow(x, 2)}));
+                      is(plus({pow(plus({f, num(1)}), 2), neg(pow(f, 2)), mul({num(-2), f}), num(-1)}), Proof::yes, name);
+                      const Expr other = fn(name, mul({plus({big, num(1)}), pow(x, 2)}));
+                      t.expect(prove_zero(plus({f, neg(other)})) != Proof::yes, "two different large numbers");
+                  }
+                  is(plus({pow(fn("sin", big), 2), pow(fn("cos", big), 2), num(-1)}), Proof::yes, "at a large number");
                   is(plus({Expr::power(plus({pow(x, 2), num(1)}), ratio(3, 2)),
                            neg(mul({plus({pow(x, 2), num(1)}),
                                     fn("sqrt", plus({pow(x, 2), num(1)}))}))}),

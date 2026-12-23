@@ -106,6 +106,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_splitfield.cpp
   src/standard_library/bind_statinfer.cpp
   src/standard_library/bind_stationary.cpp
+  src/standard_library/bind_statistical_mechanics.cpp
   src/standard_library/bind_stats.cpp
   src/standard_library/bind_stochastic.cpp
   src/standard_library/bind_stochastic_calculus.cpp
@@ -234,6 +235,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_splitfield
   nimblecas_statinfer
   nimblecas_stationary
+  nimblecas_statistical_mechanics
   nimblecas_stats
   nimblecas_stochastic
   nimblecas_stochastic_calculus

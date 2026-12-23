@@ -2663,6 +2663,20 @@ target_link_libraries(nuclear_tests PRIVATE nimblecas_nuclear nimblecas_testing 
 add_test(NAME nuclear_tests COMMAND nuclear_tests)
 nimblecas_add_fuzz(nuclear)
 
+# ---- nimblecas.statistical_mechanics : ensembles, quantum gases, spin models ----
+add_library(nimblecas_statistical_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_statistical_mechanics PUBLIC
+  FILE_SET CXX_MODULES FILES src/statistical_mechanics/statistical_mechanics.cppm)
+target_sources(nimblecas_statistical_mechanics PRIVATE src/statistical_mechanics/statistical_mechanics.cpp)
+target_link_libraries(nimblecas_statistical_mechanics
+  PUBLIC nimblecas_core nimblecas_symbolic std_module
+  PRIVATE nimblecas_diff nimblecas_simplify nimblecas_special nimblecas_quadrature)
+add_executable(statistical_mechanics_tests tests/statistical_mechanics_tests.cpp)
+target_link_libraries(statistical_mechanics_tests
+  PRIVATE nimblecas_statistical_mechanics nimblecas_reader nimblecas_evalnum nimblecas_testing std_module)
+add_test(NAME statistical_mechanics_tests COMMAND statistical_mechanics_tests)
+nimblecas_add_fuzz(statistical_mechanics nimblecas_symbolic nimblecas_reader nimblecas_evalnum)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC

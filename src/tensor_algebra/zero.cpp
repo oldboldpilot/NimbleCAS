@@ -365,14 +365,27 @@ public:
             e.node().value);
     }
 
+    // overflow for a value with a coefficient that an Expr cannot hold.
     [[nodiscard]] auto to_expr(const Fraction& f) const -> Result<Expr> {
-        auto top = to_expr(f.num);
+        return named_ ? make_error<Expr>(MathError::overflow) : write(f, false);
+    }
+
+private:
+    // The argument of a function atom. A coefficient too large for an Expr becomes a symbol named by
+    // its exact value: equal arguments stay equal, and nothing is assumed about the others.
+    template <typename T>
+    [[nodiscard]] auto argument(const T& value) -> Result<Expr> {
+        return write(value, true);
+    }
+
+    [[nodiscard]] auto write(const Fraction& f, bool names) const -> Result<Expr> {
+        auto top = write(f.num, names);
         if (!top) {
             return top;
         }
         std::vector<Expr> factors{std::move(*top)};
         for (const auto& [poly, k] : f.den) {
-            auto base = to_expr(poly);
+            auto base = write(poly, names);
             if (!base) {
                 return base;
             }
@@ -381,20 +394,21 @@ public:
         return simplify(Expr::product(std::move(factors)));
     }
 
-private:
-    [[nodiscard]] auto to_expr(const MvPoly& p) const -> Result<Expr> {
+    [[nodiscard]] auto write(const MvPoly& p, bool names) const -> Result<Expr> {
         std::vector<Expr> terms;
         for (const auto& term : p.terms()) {
             const auto num = to_i64(term.coeff.numerator());
             const auto den = to_i64(term.coeff.denominator());
-            if (!num || !den) {
-                return make_error<Expr>(MathError::overflow);
-            }
-            auto coeff = Expr::rational(*num, *den);
-            if (!coeff) {
+            const auto coeff = num && den ? Expr::rational(*num, *den) : make_error<Expr>(MathError::overflow);
+            if (!coeff && !names) {
                 return coeff;
             }
-            std::vector<Expr> factors{*den == 1 ? Expr::integer(*num) : *coeff};
+            named_ = named_ || !coeff;
+            std::vector<Expr> factors{
+                !coeff      ? Expr::symbol(std::format("#{}/{}", term.coeff.numerator().to_string(),
+                                                       term.coeff.denominator().to_string()))
+                : *den == 1 ? Expr::integer(*num)
+                            : *coeff};
             for (const auto& [name, k] : term.mon.powers) {
                 const auto it = std::ranges::find(atoms_, name, &Atom::name);
                 factors.push_back(Expr::power(it->expr, Expr::integer(static_cast<std::int64_t>(k))));
@@ -661,7 +675,7 @@ private:
         if (exact) {
             root.num = MvPoly::constant(*exact);
         } else {
-            auto inside = to_expr(radicand);
+            auto inside = argument(radicand);
             if (!inside) {
                 return std::unexpected{inside.error()};
             }
@@ -711,7 +725,7 @@ private:
     }
 
     [[nodiscard]] auto absolute(const Fraction& u) -> Result<Fraction> {
-        auto inside = to_expr(u);
+        auto inside = argument(u);
         if (!inside) {
             return std::unexpected{inside.error()};
         }
@@ -758,7 +772,7 @@ private:
     // exp(sum c_i m_i) = product exp(m_i / q_i)^(p_i), so that exponentials multiply.
     [[nodiscard]] auto exponential(const Fraction& u) -> Result<Fraction> {
         const auto opaque = [&]() -> Result<Fraction> {
-            auto inside = to_expr(u);
+            auto inside = argument(u);
             if (!inside) {
                 return std::unexpected{inside.error()};
             }
@@ -778,7 +792,7 @@ private:
             if (!unit) {
                 return std::unexpected{unit.error()};
             }
-            auto inside = to_expr(MvPoly::from_terms({MvTerm{term.mon, *unit}}));
+            auto inside = argument(MvPoly::from_terms({MvTerm{term.mon, *unit}}));
             if (!inside) {
                 return std::unexpected{inside.error()};
             }
@@ -810,7 +824,7 @@ private:
         if (u.num.is_zero()) {
             return std::pair{Fraction{}, Fraction{MvPoly::one(), {}}};
         }
-        auto inside = to_expr(u);
+        auto inside = argument(u);
         if (!inside) {
             return std::unexpected{inside.error()};
         }
@@ -899,7 +913,7 @@ private:
         if (name == "abs") {
             return absolute(*u);
         }
-        auto inside = to_expr(*u);
+        auto inside = argument(*u);
         if (!inside) {
             return std::unexpected{inside.error()};
         }
@@ -909,6 +923,7 @@ private:
     std::vector<Atom> atoms_;
     std::size_t visits_{};
     mutable std::size_t spent_{};
+    mutable bool named_ = false;  // an atom holds a symbol that stands for a number
 };
 
 auto free_symbols(const Expr& e, std::set<std::string>& out) -> void {
