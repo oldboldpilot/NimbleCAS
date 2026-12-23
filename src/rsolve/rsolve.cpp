@@ -20,7 +20,7 @@ constexpr std::int64_t max_degree = 100;
 // Budgets on the size of the exact numbers, so that no accepted call runs for minutes.
 constexpr double max_integer_bits = 100000.0;  // one integer result
 constexpr double max_bits = 20000.0;  // one fraction: reducing it costs a gcd of that size
-constexpr double max_fraction_work = 5.0e9;  // steps * order * bits^2
+constexpr double max_fraction_work = 5.0e8;  // steps * order * bits^2
 constexpr std::int64_t max_factor_coefficient = 1'000'000'000'000;
 constexpr std::int64_t max_factor_degree = 24;
 constexpr std::int64_t max_candidates = 2'000'000;
