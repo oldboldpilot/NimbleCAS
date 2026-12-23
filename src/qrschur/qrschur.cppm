@@ -50,6 +50,11 @@ import nimblecas.numeigen;
 
 export namespace nimblecas {
 
+// Sizes beyond these are refused: the work grows with the cube of the dimension.
+inline constexpr std::size_t kMaxSchurSize = 1000;
+inline constexpr std::size_t kMaxQrRows = 2000;
+inline constexpr std::size_t kMaxSchurIterations = 10'000;
+
 // ---------------------------------------------------------------------------
 // (1) Exact orthogonal decomposition over Q — A = Q * R (Gram-Schmidt).
 // ---------------------------------------------------------------------------
@@ -89,6 +94,8 @@ struct NumericQr {
 // rank-deficient and wide (m<n) inputs without error (a zero pivot column just yields a
 // zero on R's diagonal). Fails with domain_error when a.size() != m·n, overflow when the
 // m·m / m·n index arithmetic would wrap. A 0×0 input yields empty factors.
+// domain_error also for a non-finite entry, not_implemented for more than kMaxQrRows rows,
+// overflow when an entry of R is beyond a double.
 [[nodiscard]] auto numeric_qr(std::span<const double> a, std::size_t rows, std::size_t cols)
     -> Result<NumericQr>;
 
@@ -111,6 +118,9 @@ struct NumericSchur {
 // block. Fails with domain_error when a.size() != n·n, overflow when n·n would wrap, and
 // not_implemented when a block does not converge within max_iter (an honest "not solved"
 // signal — never a partial/garbage T). A 0×0 input yields an empty decomposition.
+// domain_error also for a non-finite entry or a negative or NaN tol; a tol below epsilon
+// counts as epsilon, max_iter beyond kMaxSchurIterations as that, and more than
+// kMaxSchurSize rows are not_implemented. overflow when an entry of T is beyond a double.
 [[nodiscard]] auto real_schur(std::span<const double> a, std::size_t n, double tol = 1e-12,
                               std::size_t max_iter = 1000) -> Result<NumericSchur>;
 
@@ -119,6 +129,8 @@ struct NumericSchur {
 // magnitude; it yields a real pair or a complex-conjugate pair by the quadratic formula.
 // These agree (to numerical accuracy) with nimblecas.numeigen::eigenvalues_qr on the same
 // matrix. Fails with domain_error when s.t.size() != s.n·s.n.
+// domain_error also for a non-finite entry of T or a negative or NaN tol; overflow when an
+// eigenvalue is beyond a double.
 [[nodiscard]] auto schur_eigenvalues(const NumericSchur& s, double tol = 1e-9)
     -> Result<std::vector<std::complex<double>>>;
 
@@ -128,6 +140,7 @@ struct NumericSchur {
 
 // Frobenius residual ‖Q·R − A‖_F of a NumericQr against the original row-major A (length
 // rows·cols). domain_error on any size mismatch.
+// The residuals and the defect are overflow when they are not finite doubles.
 [[nodiscard]] auto qr_residual(const NumericQr& d, std::span<const double> a) -> Result<double>;
 
 // Frobenius residual ‖Q·T·Qᵀ − A‖_F of a NumericSchur against the original row-major A
@@ -168,6 +181,28 @@ namespace {
 // Guard a rows*cols allocation size against std::size_t wrap.
 [[nodiscard]] auto area_fits(std::size_t rows, std::size_t cols) -> bool {
     return rows == 0 || cols <= std::numeric_limits<std::size_t>::max() / rows;
+}
+
+[[nodiscard]] auto all_finite(std::span<const double> v) -> bool {
+    return std::ranges::all_of(v, [](double x) { return std::isfinite(x); });
+}
+
+// The power of 2 just above the largest entry; 0 when all are zero.
+[[nodiscard]] auto binary_exponent(std::span<const double> v) -> int {
+    double largest = 0.0;
+    for (const double x : v) {
+        largest = std::max(largest, std::fabs(x));
+    }
+    int exponent = 0;
+    static_cast<void>(std::frexp(largest, &exponent));
+    return exponent;
+}
+
+[[nodiscard]] auto finite_norm(double v) -> Result<double> {
+    if (!std::isfinite(v)) {
+        return make_error<double>(MathError::overflow);
+    }
+    return v;
 }
 
 // --- (3) Schur internals: orthogonal Hessenberg + Francis double-shift QR ---
@@ -264,6 +299,13 @@ auto hessenberg_orthes(std::vector<double>& H, std::vector<double>& V, std::ptrd
             }
         }
     }
+
+    // What is left below the subdiagonal are the reflectors, not part of the matrix.
+    for (std::ptrdiff_t i = 2; i < N; ++i) {
+        for (std::ptrdiff_t j = 0; j + 1 < i; ++j) {
+            Hx(i, j) = 0.0;
+        }
+    }
 }
 
 // Francis double-shift QR on the upper-Hessenberg H, accumulating the orthogonal
@@ -304,7 +346,7 @@ auto hessenberg_orthes(std::vector<double>& H, std::vector<double>& V, std::ptrd
             if (s == 0.0) {
                 s = norm;
             }
-            if (std::fabs(Hx(l, l - 1)) < tol * s) {
+            if (std::fabs(Hx(l, l - 1)) <= tol * s) {
                 break;
             }
             --l;
@@ -313,6 +355,9 @@ auto hessenberg_orthes(std::vector<double>& H, std::vector<double>& V, std::ptrd
         if (l == en) {
             // One real eigenvalue (1×1 block) split off.
             Hx(en, en) += exshift;
+            if (en > low) {
+                Hx(en, en - 1) = 0.0;
+            }
             --en;
             iter = 0;
         } else if (l == en - 1) {
@@ -351,6 +396,12 @@ auto hessenberg_orthes(std::vector<double>& H, std::vector<double>& V, std::ptrd
                 }
             }
             // Complex pair (q < 0): the 2×2 block stays; its subdiagonal is preserved.
+            if (q >= 0.0) {
+                Hx(en, en - 1) = 0.0;  // the rotation above has split the pair
+            }
+            if (en - 1 > low) {
+                Hx(en - 1, en - 2) = 0.0;
+            }
             en -= 2;
             iter = 0;
         } else {
@@ -566,12 +617,23 @@ auto numeric_qr(std::span<const double> a, std::size_t m, std::size_t n) -> Resu
         return make_error<NumericQr>(MathError::overflow);
     }
 
+    if (!all_finite(a)) {
+        return make_error<NumericQr>(MathError::domain_error);
+    }
+    if (m > kMaxQrRows) {
+        return make_error<NumericQr>(MathError::not_implemented);  // Q is m x m
+    }
     std::vector<double> R(a.begin(), a.end());  // m×n, becomes upper-triangular
     std::vector<double> Q(m * m, 0.0);          // m×m, becomes orthonormal
     for (std::size_t i = 0; i < m; ++i) {
         Q[i * m + i] = 1.0;
     }
     std::vector<double> v(m, 0.0);  // Householder vector, active in rows k..m-1
+
+    const int exponent = binary_exponent(R);
+    for (double& x : R) {
+        x = std::ldexp(x, -exponent);
+    }
 
     const std::size_t steps = std::min(m, n);
     for (std::size_t k = 0; k < steps; ++k) {
@@ -580,17 +642,17 @@ auto numeric_qr(std::span<const double> a, std::size_t m, std::size_t n) -> Resu
         }
         double normx = 0.0;
         for (std::size_t i = k; i < m; ++i) {
-            normx += R[i * n + k] * R[i * n + k];
+            normx = std::hypot(normx, R[i * n + k]);
         }
-        normx = std::sqrt(normx);
         if (normx == 0.0) {
             continue;  // column already zero at/below the pivot; R diagonal stays 0
         }
         const double x0 = R[k * n + k];
         const double alpha = (x0 > 0.0) ? -normx : normx;  // -sign(x0)·‖x‖ for stability
-        v[k] = x0 - alpha;
+        // The reflector of the column divided by its norm, so that v'v is between 2 and 4.
+        v[k] = x0 / normx - alpha / normx;
         for (std::size_t i = k + 1; i < m; ++i) {
-            v[i] = R[i * n + k];
+            v[i] = R[i * n + k] / normx;
         }
         double vn2 = 0.0;
         for (std::size_t i = k; i < m; ++i) {
@@ -631,6 +693,12 @@ auto numeric_qr(std::span<const double> a, std::size_t m, std::size_t n) -> Resu
             R[i * n + j] = 0.0;
         }
     }
+    for (double& x : R) {
+        x = std::ldexp(x, exponent);
+        if (!std::isfinite(x)) {
+            return make_error<NumericQr>(MathError::overflow);
+        }
+    }
     return NumericQr{m, n, std::move(Q), std::move(R)};
 }
 
@@ -644,16 +712,40 @@ auto real_schur(std::span<const double> a, std::size_t n, double tol, std::size_
     if (a.size() != n * n) {
         return make_error<NumericSchur>(MathError::domain_error);
     }
+    if (!all_finite(a) || !(tol >= 0.0)) {
+        return make_error<NumericSchur>(MathError::domain_error);
+    }
     if (n == 0) {
         return NumericSchur{0, {}, {}};
     }
+    if (n > kMaxSchurSize) {
+        return make_error<NumericSchur>(MathError::not_implemented);
+    }
     std::vector<double> H(a.begin(), a.end());
+    // Work near 1 and scale T back: sums and products of entries near the ends of the range of
+    // a double would overflow or vanish.
+    const int exponent = binary_exponent(H);
+    for (double& x : H) {
+        x = std::ldexp(x, -exponent);
+    }
     std::vector<double> V(n * n, 0.0);
     const auto N = static_cast<std::ptrdiff_t>(n);
 
     hessenberg_orthes(H, V, N);
-    if (auto err = schur_qr(H, V, N, tol, max_iter); err) {
+    // Below epsilon nothing can be told from zero; beyond kMaxSchurIterations nothing improves.
+    const double threshold = std::max(tol, std::numeric_limits<double>::epsilon());
+    if (auto err = schur_qr(H, V, N, threshold, std::min(max_iter, kMaxSchurIterations)); err) {
         return make_error<NumericSchur>(*err);
+    }
+    // Mathematically zero after a full sweep; the rounding left there is not part of T.
+    for (std::size_t i = 2; i < n; ++i) {
+        std::ranges::fill(std::span{H}.subspan(i * n, i - 1), 0.0);
+    }
+    for (double& x : H) {
+        x = std::ldexp(x, exponent);
+        if (!std::isfinite(x)) {
+            return make_error<NumericSchur>(MathError::overflow);
+        }
     }
     return NumericSchur{n, std::move(V), std::move(H)};
 }
@@ -662,7 +754,7 @@ auto schur_eigenvalues(const NumericSchur& s, double tol)
     -> Result<std::vector<std::complex<double>>> {
     using cd = std::complex<double>;
     const std::size_t n = s.n;
-    if (s.t.size() != n * n) {
+    if (!area_fits(n, n) || s.t.size() != n * n || !all_finite(s.t) || !(tol >= 0.0)) {
         return make_error<std::vector<cd>>(MathError::domain_error);
     }
     const auto& T = s.t;
@@ -674,22 +766,31 @@ auto schur_eigenvalues(const NumericSchur& s, double tol)
         if (i + 1 < n) {
             const double sub = std::fabs(T[(i + 1) * n + i]);
             const double diag = std::fabs(T[i * n + i]) + std::fabs(T[(i + 1) * n + (i + 1)]);
-            const double ref = (diag == 0.0) ? 1.0 : diag;
-            two = sub > tol * ref;  // a live subdiagonal => genuine 2×2 block
+            // Relative to the block alone: a block of any size is a block.
+            const double ref = diag;
+            // A small entry below a large one above can still make a complex pair.
+            two = sub > tol * ref ||
+                  std::sqrt(sub) * std::sqrt(std::fabs(T[i * n + (i + 1)])) > tol * ref;
         }
         if (two) {
             const double aii = T[i * n + i];
             const double ajj = T[(i + 1) * n + (i + 1)];
-            const double mean = 0.5 * (aii + ajj);
-            const double half = 0.5 * (aii - ajj);
-            const double bc = T[i * n + (i + 1)] * T[(i + 1) * n + i];
-            const double disc = half * half + bc;
+            const double mean = 0.5 * aii + 0.5 * ajj;
+            const double half = 0.5 * aii - 0.5 * ajj;
+            const double up = T[i * n + (i + 1)];
+            const double down = T[(i + 1) * n + i];
+            // sqrt(half^2 + up * down), in units of the largest of the terms.
+            const double cross = std::sqrt(std::fabs(up)) * std::sqrt(std::fabs(down));
+            const double unit = std::max(
+                {std::fabs(half), cross, std::numeric_limits<double>::min()});
+            const bool minus = std::signbit(up) != std::signbit(down);
+            const double disc = (half / unit) * (half / unit) +
+                                (minus ? -1.0 : 1.0) * (cross / unit) * (cross / unit);
+            const double d = unit * std::sqrt(std::fabs(disc));
             if (disc >= 0.0) {
-                const double d = std::sqrt(disc);
                 out.emplace_back(mean + d, 0.0);
                 out.emplace_back(mean - d, 0.0);
             } else {
-                const double d = std::sqrt(-disc);
                 out.emplace_back(mean, d);
                 out.emplace_back(mean, -d);
             }
@@ -698,6 +799,11 @@ auto schur_eigenvalues(const NumericSchur& s, double tol)
             out.emplace_back(T[i * n + i], 0.0);
             i += 1;
         }
+    }
+    if (!std::ranges::all_of(out, [](const cd& z) {
+            return std::isfinite(z.real()) && std::isfinite(z.imag());
+        })) {
+        return make_error<std::vector<cd>>(MathError::overflow);
     }
     return out;
 }
@@ -719,10 +825,10 @@ auto qr_residual(const NumericQr& d, std::span<const double> a) -> Result<double
                 sum += d.q[i * m + k] * d.r[k * n + j];
             }
             const double e = sum - a[i * n + j];
-            acc += e * e;
+            acc = std::hypot(acc, e);
         }
     }
-    return std::sqrt(acc);
+    return finite_norm(acc);
 }
 
 auto schur_residual(const NumericSchur& s, std::span<const double> a) -> Result<double> {
@@ -749,10 +855,10 @@ auto schur_residual(const NumericSchur& s, std::span<const double> a) -> Result<
                 sum += M[i * n + k] * s.q[j * n + k];  // (Qᵀ)_{k,j} = Q_{j,k}
             }
             const double e = sum - a[i * n + j];
-            acc += e * e;
+            acc = std::hypot(acc, e);
         }
     }
-    return std::sqrt(acc);
+    return finite_norm(acc);
 }
 
 auto orthonormality_defect(std::span<const double> q, std::size_t rows, std::size_t cols)
@@ -769,10 +875,10 @@ auto orthonormality_defect(std::span<const double> q, std::size_t rows, std::siz
             }
             const double target = (p == r) ? 1.0 : 0.0;
             const double e = sum - target;
-            acc += e * e;
+            acc = std::hypot(acc, e);
         }
     }
-    return std::sqrt(acc);
+    return finite_norm(acc);
 }
 
 }  // namespace nimblecas

@@ -63,7 +63,6 @@ pricing
 probdist
 probmethod
 qmc
-qrschur
 quantum
 riskextra
 rng

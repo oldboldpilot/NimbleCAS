@@ -235,6 +235,28 @@ auto main() -> int {
                                                     cd{2.0, -1.0}};
                   t.expect(approx_set(got, expected, 1e-6), "spectrum = {1±2i, 2±i}");
               })
+        .test("schur_form_holds_nothing_below_the_subdiagonal",
+              [](TestContext& t) {
+                  // Rank one: the sweeps deflate at once, so the reduction must clean up itself.
+                  const std::vector<double> ones(9, 1.0);
+                  const auto d = nimblecas::real_schur(ones, 3);
+                  const auto r = d ? nimblecas::schur_residual(*d, ones)
+                                   : nimblecas::Result<double>{1.0};
+                  t.expect(d && d->t.at(6) == 0.0, "T(2,0) is zero");
+                  t.expect(r && *r < 1e-12, "Q T Q' is the matrix of ones");
+                  const std::vector<double> zero(4, 0.0);
+                  t.expect(nimblecas::real_schur(zero, 2).has_value(), "the zero matrix");
+              })
+        .test("columns_of_extreme_size",
+              [](TestContext& t) {
+                  for (const double unit : {1e200, 1e-200}) {
+                      const std::vector<double> a{3.0 * unit, 1.0 * unit, 4.0 * unit,
+                                                  2.0 * unit};
+                      const auto d = nimblecas::numeric_qr(a, 2, 2);
+                      t.expect(d && std::abs(std::abs(d->r.at(0)) / unit - 5.0) < 1e-12,
+                               "the first column has length 5 units");
+                  }
+              })
         .test("real_schur_dimension_mismatch_is_domain_error",
               [](TestContext& t) {
                   const std::vector<double> three = {1.0, 2.0, 3.0};
