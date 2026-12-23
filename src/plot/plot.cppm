@@ -63,7 +63,8 @@ enum class ScaleKind : std::uint8_t { linear, logarithmic, date };
 // of the larger magnitude and by 1e-300, and 2 <= target <= 100.
 [[nodiscard]] auto linear_ticks(double lo, double hi, std::size_t target = 6) -> Result<std::vector<Tick>>;
 // Powers of ten covering [lo, hi], thinned to about `target`; within less than one decade, the
-// positive linear ticks. domain_error unless 0 < lo < hi.
+// positive linear ticks. domain_error unless 0 < lo < hi, 1e-300 <= lo, hi <= 1e300 and
+// 2 <= target <= 100.
 [[nodiscard]] auto log_ticks(double lo, double hi, std::size_t target = 6) -> Result<std::vector<Tick>>;
 // Calendar ticks inside [lo, hi], values in days since 1970-01-01: years, months, days, hours or
 // minutes. domain_error for a span under one minute or dates beyond the years -9999 to 9999.
@@ -135,13 +136,15 @@ struct Grid {
     [[nodiscard]] auto operator==(const Grid&) const -> bool = default;
 };
 
-// f at columns x rows points. domain_error for an empty range or fewer than 2 points a side.
+// f at columns x rows points. domain_error for an empty range or fewer than 2 points a side;
+// not_implemented when a side has more than kMaxGrid (401) points.
 [[nodiscard]] auto sample_grid(const Field& f, double x0, double x1, double y0, double y1, std::size_t columns = 101,
                                std::size_t rows = 101) -> Result<Grid>;
 using Segment = std::array<graphics::Point, 2>;
 // Marching squares, the two crossings of a saddle cell chosen by the value of the bilinear
 // interpolant at its saddle point. A point counts as above when its value is at least the level.
-// Cells with a corner that is not finite are skipped.
+// Cells with a corner that is not finite are skipped. domain_error for a grid with a side outside
+// 2 to kMaxGrid (401) or with values of the wrong count.
 [[nodiscard]] auto contour_lines(const Grid& grid, double level) -> Result<std::vector<Segment>>;
 
 // --- Plots -------------------------------------------------------------------
