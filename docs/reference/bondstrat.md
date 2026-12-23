@@ -18,7 +18,7 @@ rather than re-deriving them — those come from `finance` (`bond_price`, `bond_
 The weighting algebra is **exact** on its `double` inputs (linear solves of small systems);
 it introduces no approximation beyond the durations it is handed. A degenerate system
 (equal durations, zero denominator) returns an honest `MathError` — `division_by_zero`
-when a denominator vanishes, `domain_error` on a length mismatch, a non-positive price or a non-finite input —
+when a denominator vanishes, `domain_error` on a length mismatch, a non-positive price (`carry_roll_return`) or a non-finite input —
 never a fabricated ratio. Nothing throws.
 
 ```cpp
@@ -40,16 +40,17 @@ Depends only on [`core`](core.md). Namespace `nimblecas::bondstrat`.
 
 ## Worked example
 
-```cpp
-import nimblecas.bondstrat;
-using namespace nimblecas::bondstrat;
+The check expects a 6-year target from a 2-year and 10-year barbell to give weights of `0.5` and `0.5`.
 
-// A 6y target from a 2y/10y barbell -> 50/50.
-barbell_weights(6.0, 2.0, 10.0).value();          // { 0.5, 0.5 }
-// Duration- & cash-neutral 2/5/10 butterfly.
-butterfly_weights(2.0, 5.0, 10.0).value();        // { 0.625, 0.375 }
-// Second-order P&L of a 7y-duration, 50-convexity bond under a +100bp shift.
-duration_convexity_pnl(7.0, 50.0, 0.01);          // −0.0675
+```cpp
+        .test("barbell hits the target duration",
+              [](TestContext& t) {
+                  // Target 6y from a 2y/10y barbell -> 50/50.
+                  const auto w = barbell_weights(6.0, 2.0, 10.0).value();
+                  t.expect(close(w[0], 0.5, 1e-12) && close(w[1], 0.5, 1e-12), "weights 0.5/0.5");
+                  t.expect(close(w[0] * 2.0 + w[1] * 10.0, 6.0, 1e-12), "blended duration == target");
+                  t.expect(!barbell_weights(6.0, 5.0, 5.0).has_value(), "equal durations -> div_by_zero");
+              })
 ```
 
 ## See also

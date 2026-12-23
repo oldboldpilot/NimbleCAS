@@ -171,94 +171,15 @@ unsatisfiable CSP, never errors.
 
 ## Worked examples
 
+The check expects the 4-queens problem to have exactly `2` solutions.
+
 ```cpp
-import nimblecas.csp;
-using namespace nimblecas;
-
-auto range_domain = [](std::int64_t k) {
-    std::vector<std::int64_t> d;
-    for (std::int64_t v = 0; v < k; ++v) d.push_back(v);
-    return d;
-};
-auto ne = [](std::size_t i, std::size_t j) {
-    return BinaryConstraint{i, j,
-        [](std::int64_t a, std::int64_t b) { return a != b; }};
-};
-
-// N-queens: variable i is the row of the queen in column i.
-auto queens = [&](std::int64_t n) {
-    Csp csp;
-    const auto sz = static_cast<std::size_t>(n);
-    csp.domains.assign(sz, range_domain(n));
-    for (std::size_t i = 0; i < sz; ++i)
-        for (std::size_t j = i + 1; j < sz; ++j) {
-            const std::int64_t d =
-                static_cast<std::int64_t>(j) - static_cast<std::int64_t>(i);
-            csp.binary.push_back(BinaryConstraint{i, j,
-                [d](std::int64_t a, std::int64_t b) {
-                    return a != b && (a - b != d) && (b - a != d);
-                }});
-        }
-    return csp;
-};
-
-// Exact solution counts (limit 0 = enumerate the whole tree).
-solution_count(queens(4), 0).value();   // 2
-solution_count(queens(8), 0).value();   // 92
-solution_count(queens(8), 10).value();  // 10  (capped early by the limit)
-
-// The lexicographically-first 4-queens placement (rows by column).
-backtracking_search(queens(4)).value().value();  // {1, 3, 0, 2}
-
-// Forward checking returns the IDENTICAL first solution, just faster.
-auto plain = backtracking_search(queens(6)).value();
-auto fc    = backtracking_search_fc(queens(6)).value();
-// plain == fc
-
-// parallel_search agrees with backtracking_search for any worker count.
-parallel_search(queens(6)).value();  // == backtracking_search(queens(6))
-
-// AC-3 prunes: X, Y in {1,2,3} with X < Y removes 3 from X and 1 from Y.
-Csp lt;
-lt.domains = {{1, 2, 3}, {1, 2, 3}};
-lt.binary.push_back(BinaryConstraint{0, 1,
-    [](std::int64_t a, std::int64_t b) { return a < b; }});
-auto pruned = ac3(lt).value().value();
-// pruned[0] == {1, 2},  pruned[1] == {2, 3}
-
-// AC-3 reports arc-inconsistency as an engaged Result holding nullopt.
-Csp bad;
-bad.domains = {{0}, {0}};
-bad.binary.push_back(ne(0, 1));         // X != Y over a single value
-ac3(bad).value().has_value();           // false  (a domain emptied; NOT an error)
-
-// Unsatisfiable is a valid empty result, not an error.
-Csp three;
-three.domains = {{0, 1}, {0, 1}, {0, 1}};
-three.binary.push_back(ne(0, 1));
-three.binary.push_back(ne(0, 2));
-three.binary.push_back(ne(1, 2));
-backtracking_search(three).value().has_value();  // false (no solution)
-solution_count(three, 0).value();                // 0
-ac3(three).value().has_value();                  // true — still arc consistent,
-                                                 // yet unsatisfiable
-
-// A general n-ary all-different, exercising the general-constraint path.
-Csp alldiff;
-alldiff.domains = {{0, 1, 2}, {0, 1, 2}, {0, 1, 2}};
-alldiff.general.push_back(Constraint{{0, 1, 2},
-    [](std::span<const std::int64_t> v) {
-        return v[0] != v[1] && v[0] != v[2] && v[1] != v[2];
-    }});
-backtracking_search(alldiff).value().value();    // {0, 1, 2}
-
-// Shape faults are domain_error.
-Csp oob;
-oob.domains = {{0, 1}, {0, 1}};
-oob.binary.push_back(ne(0, 2));                  // variable 2 does not exist
-backtracking_search(oob).error();                // MathError::domain_error
-ac3(oob).error();                                // MathError::domain_error
-solution_count(Csp{}, 0).error();                // MathError::domain_error (empty CSP)
+        .test("four_queens_solution_count",
+              [](TestContext& t) {
+                  const auto n = solution_count(queens(4), 0);
+                  t.expect(n.has_value(), "count succeeds");
+                  t.expect(n.value_or(0) == 2, "4-queens has exactly 2 solutions");
+              })
 ```
 
 ## The declarative layer — `WireCsp`

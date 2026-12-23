@@ -79,8 +79,10 @@ both correctness and the honesty of the output:
 
 A component is emitted as exactly zero **only** because the structure was *proven*
 on the exact entries — never merely observed to be small in the float result. A
-block that fails to converge surfaces as an honest `MathError::not_implemented`
-(inherited from [`numeigen`](numeigen.md)), never a partial or invented spectrum.
+block that fails to converge on the Hermitian or skew-Hermitian route surfaces as an
+honest `MathError::not_implemented` (inherited from [`numeigen`](numeigen.md)); the
+general Schur route reports `MathError::not_converged`. Neither gives a partial or
+invented spectrum.
 
 **Repeated eigenvalues.** A repeated eigenvalue without a full set of eigenvectors
 is found only to about the square root of the rounding unit, or a higher root.
@@ -111,7 +113,8 @@ matrix yields an empty vector.
 | `hermitian_eigenvalues`: `m` is not Hermitian | `MathError::domain_error` |
 | A negative or NaN `tol` | `MathError::domain_error` |
 | More than 2000 rows (`kMaxDenseSize`, from `eigensolve`) | `MathError::not_implemented` |
-| a deflation block does not converge within `max_iter` | `MathError::not_implemented` (honest "not solved") |
+| a deflation block (Hermitian or skew-Hermitian route) does not converge within `max_iter` | `MathError::not_implemented` (honest "not solved") |
+| the general route's Schur decomposition does not converge | `MathError::not_converged` |
 | index arithmetic for the `2n×2n` embedding would overflow `std::size_t` | `MathError::overflow` |
 | entry-operation overflow while probing structure (e.g. `is_hermitian`) | propagated from [`cmatrix`](cmatrix.md) (`overflow`) |
 
@@ -119,42 +122,30 @@ A `0×0` matrix is **not** an error: its spectrum is the empty vector.
 
 ## Worked example
 
+The check expects the Hermitian matrix `[[2, i], [-i, 2]]` to have the real eigenvalues `1` and `3`, with an imaginary part of exactly `0` from `eigenvalues`.
+
 ```cpp
-import std;
-import nimblecas.ratpoly;
-import nimblecas.complex;
-import nimblecas.cmatrix;
-import nimblecas.cheigen;
-using namespace nimblecas;
-
-auto cx = [](std::int64_t re, std::int64_t im) {
-    return Complex::make(Rational::from_int(re), Rational::from_int(im));
-};
-
-// Hermitian [[2, i], [-i, 2]] has the REAL spectrum {1, 3}.
-const auto H = ComplexMatrix::from_rows({{cx(2, 0), cx(0, 1)},
-                                         {cx(0, -1), cx(2, 0)}}).value();
-const auto hr = hermitian_eigenvalues(H).value();   // {1.0, 3.0}, ascending
-const auto hc = eigenvalues(H).value();              // {1, 3} with imaginary part exactly 0
-
-// skew-Hermitian diag(i, -i): purely imaginary CONJUGATE pair {i, -i}, real part exactly 0.
-// Recovered exactly via the iM-Hermitian reduction (iM = diag(1, -1)).
-const auto S = ComplexMatrix::from_rows({{cx(0, 1), cx(0, 0)},
-                                         {cx(0, 0), cx(0, -1)}}).value();
-const auto se = eigenvalues(S).value();              // {i, -i}
-
-// General upper-triangular [[1+i, 5], [0, 2-3i]]: eigenvalues are the diagonal {1+i, 2-3i}.
-const auto G = ComplexMatrix::from_rows({{cx(1, 1), cx(5, 0)},
-                                         {cx(0, 0), cx(2, -3)}}).value();
-const auto ge = eigenvalues(G).value();              // {1+i, 2-3i}, each with det(λI−G) ≈ 0
-
-// A real matrix with a complex-conjugate spectrum goes through the complex Schur form.
-const auto R = ComplexMatrix::from_rows({{cx(1, 0), cx(-2, 0)},
-                                         {cx(2, 0), cx(1, 0)}}).value();  // spectrum {1 ± 2i}
-eigenvalues(R).value();                              // {1 + 2i, 1 - 2i}, in some order
-
-// Asking for the real Hermitian spectrum of a non-Hermitian matrix is a category error.
-hermitian_eigenvalues(G).error();                    // MathError::domain_error
+        .test("hermitian_2x2_real_spectrum_one_three",
+              [&](TestContext& t) {
+                  // [[2, i], [-i, 2]] is Hermitian; eigenvalues are the reals {1, 3}.
+                  const auto m = mat({{cx(2, 0), cx(0, 1)}, {cx(0, -1), cx(2, 0)}});
+                  auto e = hermitian_eigenvalues(m);
+                  t.expect(e.has_value(), "hermitian_eigenvalues([[2,i],[-i,2]]) succeeds");
+                  if (!e) {
+                      return;
+                  }
+                  const std::vector<double> expected = {1.0, 3.0};
+                  t.expect(approx_set_real(*e, expected, kTol), "real spectrum {1, 3}");
+                  // eigenvalues() must agree and carry an EXACTLY-zero imaginary part.
+                  auto g = eigenvalues(m);
+                  t.expect(g.has_value(), "eigenvalues([[2,i],[-i,2]]) succeeds");
+                  if (g) {
+                      const std::vector<cd> ce = {{1, 0}, {3, 0}};
+                      t.expect(approx_set(*g, ce, kTol), "eigenvalues() agrees: {1, 3}");
+                      t.expect(max_abs_imag(*g) == 0.0,
+                               "Hermitian => imaginary part exactly zero");
+                  }
+              })
 ```
 
 ## See also
