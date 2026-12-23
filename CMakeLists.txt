@@ -732,6 +732,22 @@ target_link_libraries(nimblecas_linear_systems
          nimblecas_core std_module
   PRIVATE nimblecas_numeigen nimblecas_simplify nimblecas_expand)
 
+# ---- nimblecas.control_design : Riccati equations, synthesis, PID, MPC, identification ----
+add_library(nimblecas_control_design ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_control_design PUBLIC
+  FILE_SET CXX_MODULES FILES src/control_design/control_design.cppm)
+target_sources(nimblecas_control_design PRIVATE
+  src/control_design/common.cpp
+  src/control_design/synthesis.cpp
+  src/control_design/classical.cpp
+  src/control_design/mpc.cpp
+  src/control_design/nonlinear.cpp
+  src/control_design/ident.cpp)
+target_link_libraries(nimblecas_control_design
+  PUBLIC nimblecas_linear_systems nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_bigrational nimblecas_bigratpoly nimblecas_simplify nimblecas_expand
+          nimblecas_diff nimblecas_evalnum nimblecas_odesolve)
+
 # ---- nimblecas.maxsat : weighted partial MaxSAT (core-guided, linear search, branch and bound) ----
 add_library(nimblecas_maxsat ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_maxsat PUBLIC
@@ -2745,6 +2761,14 @@ target_link_libraries(linear_systems_tests
 add_test(NAME linear_systems_tests COMMAND linear_systems_tests)
 nimblecas_add_fuzz(linear_systems nimblecas_evalnum nimblecas_bigrational nimblecas_bigratpoly
                    nimblecas_bigmatrix nimblecas_symbolic)
+
+add_executable(control_design_tests tests/control_design_tests.cpp)
+target_link_libraries(control_design_tests
+  PRIVATE nimblecas_control_design nimblecas_linear_systems nimblecas_evalnum nimblecas_symbolic
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME control_design_tests COMMAND control_design_tests)
+nimblecas_add_fuzz(control_design nimblecas_linear_systems nimblecas_evalnum nimblecas_symbolic
+                   nimblecas_diff)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)

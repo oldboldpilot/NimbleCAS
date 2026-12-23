@@ -676,6 +676,77 @@ NyquistResult	struct NyquistResult	The outcome of the Nyquist test applied to an
 nyquist_criterion	auto nyquist_criterion(const TransferFunction& open_loop, std::span<const double> omegas) -> Result<NyquistResult>	Apply the Nyquist criterion to the open-loop L over the supplied POSITIVE frequency grid (ascending; strictly positive). The encirclement count N is a NUMERICAL winding number of the full mirror-completed contour about -1; P is counted from L.poles() (exact for rational poles). Fails with domain_error on an empty grid or when L's poles cannot be obtained. NOTE: an open-loop integrator (pole at the origin) is not represented by a finite grid and is outside this numerical routine's scope.
 StabilityMargins	struct StabilityMargins	Classical stability margins read off the open-loop frequency response.
 stability_margins	auto stability_margins(const TransferFunction& open_loop, std::span<const double> omegas) -> StabilityMargins	Gain and phase margins of the open-loop L, found NUMERICALLY by locating the crossover frequencies on the (double-precision) Bode data over the supplied positive grid and linearly interpolating. The phase is unwrapped before locating the -180° crossing.)text",
+R"text(control_design	docs/reference/control_design.md	Controller design: Riccati equations, pole placement, LQG, H2 and H-infinity synthesis, PID, predictive, nonlinear and adaptive control, identification.
+RiccatiSolution	struct RiccatiSolution	
+care	auto care(const RealMatrix& a, const RealMatrix& b, const RealMatrix& q, const RealMatrix& r, const RealMatrix& s =	a' x + x a - (x b + s) r^-1 (b' x + s') + q = 0, gain r^-1 (b' x + s'). r symmetric positive definite, q symmetric. domain_error when there is no stabilizing solution. s may be empty.
+dare	auto dare(const RealMatrix& a, const RealMatrix& b, const RealMatrix& q, const RealMatrix& r, const RealMatrix& s =	a' x a - x - (a' x b + s)(r + b' x b)^-1 (b' x a + s') + q = 0, by structure-preserving doubling. The doubling needs q - s r^-1 s' positive semidefinite (domain_error).
+riccati	auto riccati(const RealMatrix& a, const RealMatrix& g, const RealMatrix& q) -> Result<RealMatrix>	a' x + x a - x g x + q = 0 with g symmetric but of any sign, the form of H-infinity synthesis: the stabilizing x, by the matrix sign function of the Hamiltonian matrix.
+ackermann	auto ackermann(const RealMatrix& a, const RealMatrix& b, std::span<const Complex> poles) -> Result<RealMatrix>	The gain with eig(a - b k) = poles, one input. Poles closed under conjugation. Ackermann's formula: ill-conditioned beyond a few states. domain_error if (a, b) is not controllable.
+Placement	struct Placement	The same for any number of inputs, choosing among the gains by the iteration of Kautsky, Nichols and Van Dooren (method 0) for well-conditioned eigenvectors. No pole may occur more often than the rank of b.
+place	auto place(const RealMatrix& a, const RealMatrix& b, std::span<const Complex> poles) -> Result<Placement>	
+observer_gain	auto observer_gain(const RealMatrix& a, const RealMatrix& c, std::span<const Complex> poles) -> Result<RealMatrix>	The observer gain l with eig(a - l c) = poles.
+observer_controller	auto observer_controller(const StateSpace& plant, const RealMatrix& k, const RealMatrix& l) -> Result<StateSpace>	The controller from y to u of an observer with gain l and feedback -k: connect it to the plant with feedback(plant, controller, +1).
+lqr	auto lqr(const StateSpace& plant, const RealMatrix& q, const RealMatrix& r) -> Result<RiccatiSolution>	Minimizes the integral (sum in discrete time) of x'qx + u'ru.
+KalmanGain	struct KalmanGain	The steady-state Kalman filter for process noise covariance w entering through g and measurement noise covariance v: the gain l of the predictor x' = (a - l c) x + ... (the next state in discrete time).
+kalman_gain	auto kalman_gain(const RealMatrix& a, const RealMatrix& c, const RealMatrix& g, const RealMatrix& w, const RealMatrix& v, bool discrete = false) -> Result<KalmanGain>	
+lqi	auto lqi(const StateSpace& plant, const RealMatrix& q, const RealMatrix& r) -> Result<RiccatiSolution>	Integral action: states of the plant followed by the integrals of r - y; u = -gain [x; z]. q weighs that augmented state.
+lqg	auto lqg(const StateSpace& plant, const RealMatrix& q, const RealMatrix& r, const RealMatrix& w, const RealMatrix& v) -> Result<StateSpace>	The LQG controller from y to u, to be connected with feedback(plant, controller, +1).
+GeneralizedPlant	struct GeneralizedPlant	x' = A x + B1 w + B2 u, z = C1 x + D12 u, y = C2 x + D21 w. Continuous time. D11 = 0 and D22 = 0 (not_implemented otherwise). D12 of full column rank, D21 of full row rank.
+Synthesis	struct Synthesis	
+h2_synthesis	auto h2_synthesis(const GeneralizedPlant& p) -> Result<Synthesis>	
+hinf_central	auto hinf_central(const GeneralizedPlant& p, double gamma) -> Result<Synthesis>	The central controller at a given level gamma; domain_error if none achieves it.
+hinf_synthesis	auto hinf_synthesis(const GeneralizedPlant& p, double tolerance = 1e-4) -> Result<Synthesis>	The smallest level, by bisection to the relative tolerance, and its central controller.
+Pid	struct Pid	u = kp e + ki int e + kd de/dt, the derivative filtered by 1 / (1 + tf s).
+pid_transfer	auto pid_transfer(const Pid& pid) -> Result<TransferFunction>	domain_error for kd != 0 with tf = 0 (improper).
+Fopdt	struct Fopdt	First order plus dead time: gain exp(-delay s) / (1 + time s).
+fit_fopdt	auto fit_fopdt(std::span<const double> times, std::span<const double> output, double input_step) -> Result<Fopdt>	From a step response of the given input step, by the times of 28.3% and 63.2% of the change. The samples must have settled.
+tune_step	auto tune_step(const Fopdt& model, TuningRule rule, PidKind kind) -> Result<Pid>	domain_error where a rule has no such controller (amigo p, simc p and pid) or delay <= 0.
+tune_ultimate	auto tune_ultimate(double ku, double tu, UltimateRule rule, PidKind kind) -> Result<Pid>	From the ultimate gain and period of sustained oscillation. tyreus_luyben has no p.
+design_pid	auto design_pid(const TransferFunction& plant, double crossover, double phase_margin_deg, PidKind kind) -> Result<Pid>	A PI or PID (with ti = 4 td) giving the loop the phase margin at the crossover frequency. domain_error when that shape cannot supply the phase. tf is 0: choose a filter before pid_transfer, which moves the phase a little.
+lead_lag	auto lead_lag(double phase_deg, double frequency, double magnitude = 1.0) -> Result<TransferFunction>	A lead (phase > 0) or lag (phase < 0) section gain (1 + s/zero) / (1 + s/pole) whose phase at `frequency` is the given one, with magnitude `magnitude` there. |phase| < 90 degrees.
+SmithPredictor	struct SmithPredictor	Smith predictor for a plant model g exp(-delay s) with g = plant without its delay.
+smith_predictor	auto smith_predictor(const TransferFunction& plant, const TransferFunction& c, std::size_t pade_order = 6) -> Result<SmithPredictor>	
+QuadraticProgram	struct QuadraticProgram	minimize x'hx/2 + f'x subject to g x <= bound and e x = value. h symmetric positive semidefinite. Empty matrices mean no constraints.
+QpSolution	struct QpSolution	
+solve_qp	auto solve_qp(const QuadraticProgram& program) -> Result<QpSolution>	Primal-dual interior point. A solution is returned only if the optimality conditions hold to 1e-7; infeasible and unbounded programs are not_converged.
+Limits	struct Limits	
+MpcProblem	struct MpcProblem	
+MpcStep	struct MpcStep	
+mpc	auto mpc(const MpcProblem& problem, std::span<const double> x, std::span<const double> previous_input =	Regulation to the origin from the state x, with the previous input for the rate limits.
+AffineSystem	struct AffineSystem	x' = f(x) + g(x) u, y = h(x), single input and output.
+lie_derivative	auto lie_derivative(const Expr& h, std::span<const Expr> f, std::span<const std::string> states) -> Result<Expr>	The derivative of h along f.
+RelativeDegree	struct RelativeDegree	
+relative_degree	auto relative_degree(const AffineSystem& system) -> Result<RelativeDegree>	domain_error if the input never appears. A coefficient that does not simplify to zero but vanishes at every sample point is not_implemented.
+feedback_linearization	auto feedback_linearization(const AffineSystem& system, const Expr& v) -> Result<Expr>	u with y^(degree) = v: (v - Lf^r h) / (Lg Lf^(r-1) h). The zero dynamics, of dimension states - degree, are not examined.
+SlidingMode	struct SlidingMode	
+sliding_mode	auto sliding_mode(const AffineSystem& system, std::span<const double> coefficients, double gain, double width) -> Result<SlidingMode>	coefficients are c_0 .. c_(r-2) of the surface; they set the motion on it.
+StrictFeedback	struct StrictFeedback	x_i' = f_i(x_1..x_i) + g_i(x_1..x_i) x_(i+1), the last driven by g_n u.
+Backstepping	struct Backstepping	
+backstepping	auto backstepping(const StrictFeedback& system, std::span<const double> gains) -> Result<Backstepping>	
+Mrac	struct Mrac	Plant x' = a x + b u with b known up to a positive scale and matched uncertainty in a; reference model xm' = am xm + bm r. u = kx' x + kr r, the gains adapted by the Lyapunov rule with p from am' p + p am + q = 0.
+MracResult	struct MracResult	
+simulate_mrac	auto simulate_mrac(const Mrac& design, const std::function<double(double)>& reference, double end, std::size_t samples) -> Result<MracResult>	
+describing_function	auto describing_function(const std::function<double(double)>& f, double amplitude) -> Result<Complex>	The first harmonic of y(t) = f(a sin t), over a: real part in phase, imaginary in quadrature. For static f (no memory); by quadrature, accurate to about 1e-8 for piecewise smooth f.
+df_saturation	auto df_saturation(double slope, double limit, double amplitude) -> Result<double>	
+df_dead_zone	auto df_dead_zone(double slope, double width, double amplitude) -> Result<double>	
+df_relay	auto df_relay(double height, double amplitude) -> Result<double>	
+df_hysteresis_relay	auto df_hysteresis_relay(double height, double width, double amplitude) -> Result<Complex>	Relay switching at +-width: needs amplitude >= width.
+LimitCycle	struct LimitCycle	
+limit_cycles	auto limit_cycles(const TransferFunction& g, const std::function<Result<double>(double)>& n, double low, double high) -> Result<std::vector<LimitCycle>>	Solutions of 1 + n(a) g(i w) = 0 for a real describing function n, searched over amplitudes in [low, high]. A prediction of the method, not a proof that a cycle exists.
+circle_criterion	auto circle_criterion(const TransferFunction& g, double low, double high) -> Result<bool>	Sufficient tests for absolute stability of g in negative feedback with a nonlinearity in the sector [low, high] (circle, 0 <= low < high) or [0, high] (Popov, stable g). true: proven by the criterion, exactly for the given doubles. false: the criterion does not apply; it says nothing.
+Popov	struct Popov	
+popov_criterion	auto popov_criterion(const TransferFunction& g, double high) -> Result<Popov>	q is searched over 0 and 10^-4 .. 10^4.
+MuBounds	struct MuBounds	Bounds on mu for full complex uncertainty blocks of the given sizes on the diagonal; m square of size sum of the blocks. Lower: a perturbation found. Upper: the smallest scaled norm found.
+mu_bounds	auto mu_bounds(const std::vector<std::vector<Complex>>& m, std::span<const std::size_t> blocks) -> Result<MuBounds>	
+GainSchedule	struct GainSchedule	
+schedule_lqr	auto schedule_lqr(const std::function<Result<StateSpace>(double)>& plant, std::span<const double> points, const RealMatrix& q, const RealMatrix& r) -> Result<GainSchedule>	LQR at each value of the scheduling variable.
+scheduled_gain	auto scheduled_gain(const GainSchedule& schedule, double at) -> Result<RealMatrix>	Linear between the points, constant outside.
+PolynomialModel	struct PolynomialModel	y(k) + a1 y(k-1) + ... = b1 u(k-d) + ... + e(k) + c1 e(k-1) + ...
+arx	auto arx(std::span<const double> u, std::span<const double> y, std::size_t na, std::size_t nb, std::size_t delay = 1) -> Result<PolynomialModel>	
+armax	auto armax(std::span<const double> u, std::span<const double> y, std::size_t na, std::size_t nb, std::size_t nc, std::size_t delay = 1) -> Result<PolynomialModel>	Extended least squares, then Gauss-Newton on the prediction error. A local minimum.
+SubspaceModel	struct SubspaceModel	
+subspace_identify	auto subspace_identify(const RealMatrix& u, const RealMatrix& y, std::size_t order, std::size_t block_rows, double dt = 1.0) -> Result<SubspaceModel>	MOESP with past inputs and outputs as instruments. u and y: one row for each sample.
+fit_frequency_response	auto fit_frequency_response(std::span<const double> omegas, std::span<const Complex> values, std::size_t num_degree, std::size_t den_degree) -> Result<TransferFunction>	A rational function of the given degrees from frequency response samples (Levy's method with the reweighting of Sanathanan and Koerner).)text",
 R"text(core	docs/reference/core.md	`MathError`/`Result`, `make_error`, `CowPtr<T>`, `cache_line_size`.
 to_string_view	constexpr auto to_string_view(MathError err) noexcept -> std::string_view	
 make_error	template <typename T> constexpr auto make_error(MathError err) -> Result<T>	Convenience factory for the error branch, keeping call sites terse and fluent.
