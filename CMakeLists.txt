@@ -54,6 +54,13 @@ add_library(nimblecas_plugin ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_plugin PUBLIC
   FILE_SET CXX_MODULES FILES src/plugin/plugin.cppm)
 target_link_libraries(nimblecas_plugin PUBLIC nimblecas_core std_module)
+if(NOT WIN32 AND NOT NIMBLECAS_SHARED_PLUGINS)
+  # A program and the plugins that it loads each carry the port interfaces then, and libc++ tells
+  # two types apart by the address of their type_info: a plugin is cast to its port only when it
+  # uses the program's copy, so the program has to export its symbols.
+  target_link_options(nimblecas_plugin INTERFACE
+    "$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:-rdynamic>")
+endif()
 if(UNIX AND NOT APPLE)
   target_link_libraries(nimblecas_plugin PUBLIC ${CMAKE_DL_LIBS})
 endif()
