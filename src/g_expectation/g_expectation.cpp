@@ -124,9 +124,10 @@ auto g_normal_tail(double c, const VarianceRange& variance) -> Result<Probabilit
         }
         const double lower = std::sqrt(variance.lower);
         const double upper = std::sqrt(variance.upper);
-        // X and -X have the same law, and the smallest probability of X > c is 1 - the largest of -X > -c.
+        // The smallest one is 1 - the largest of -X > -c. Written out, that is the same formula with the bounds exchanged,
+        // which keeps the digits of a small probability.
         return largest_tail(c, lower, upper).and_then([&](double largest) {
-            return largest_tail(-c, lower, upper).transform([&](double other) { return ProbabilityRange{.smallest = 1.0 - other, .largest = largest}; });
+            return largest_tail(c, upper, lower).transform([&](double smallest) { return ProbabilityRange{.smallest = smallest, .largest = largest}; });
         });
     });
 }
