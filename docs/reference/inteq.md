@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/inteq/inteq.cppm`
+Source: `src/inteq/inteq.cppm`, `src/inteq/inteq.cpp`
 
 Exact solvers for linear and nonlinear **integral equations** — Fredholm and
 Volterra of the first and second kind — over the rationals `Q`. The exact-over-`Q`
@@ -97,7 +97,7 @@ nonlinear equations exactly over `Q`.
 | :--- | :--- | :--- |
 | `polynomial` | `static auto polynomial(std::vector<Rational> coeffs) -> Nonlinearity` | `N(phi) = Σ_j coeffs[j] phi^j` (`coeffs` ascending in the power of `phi`). |
 | `identity` | `static auto identity() -> Nonlinearity` | `N(phi) = phi` (coeffs `{0, 1}`) — the linear case. |
-| `power` | `static auto power(std::size_t p) -> Nonlinearity` | `N(phi) = phi^p` (`p >= 1`; `p == 0` gives the constant `1`). |
+| `power` | `static auto power(std::size_t p) -> Nonlinearity` | `N(phi) = phi^p` (`p >= 1`; `p == 0` gives the constant `1`). Not valid above `kMaxPower` (1,000,000); `is_valid()` tells, and every function that is given an invalid nonlinearity reports `domain_error`. |
 
 ### Accessors and application
 
@@ -105,6 +105,7 @@ nonlinear equations exactly over `Q`.
 | :--- | :--- | :--- |
 | `coefficients` | `auto coefficients() const noexcept -> std::span<const Rational>` | The coefficients, ascending in the power of `phi`. |
 | `is_linear` | `auto is_linear() const noexcept -> bool` | `true` iff `N` is exactly the identity `{0, 1}` — the case where the decomposition series reduce to Neumann/Picard (`A_n == phi_n`). |
+| `is_valid` | `auto is_valid() const noexcept -> bool` | `true` iff `N` is valid; not valid when constructed with a power above `kMaxPower` (1,000,000). |
 | `apply` | `auto apply(const RationalPoly& phi) const -> Result<RationalPoly>` | Pointwise `N(phi)` as a polynomial (Horner over `Q[x]`). Exact for any polynomial `phi`; propagates `overflow`. |
 
 ## `SeparableKernel` — the degenerate kernel `K(x,t) = Σ_i g_i(x) h_i(t)`
