@@ -3532,6 +3532,21 @@ target_link_libraries(finite_volumes_tests
 add_test(NAME finite_volumes_tests COMMAND finite_volumes_tests)
 nimblecas_add_fuzz(finite_volumes)
 
+# ---- nimblecas.finite_differences : stencils, analysis of schemes, rectangles (BL-025f) ----
+add_library(nimblecas_finite_differences ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_finite_differences PUBLIC
+  FILE_SET CXX_MODULES FILES src/finite_differences/finite_differences.cppm)
+target_sources(nimblecas_finite_differences PRIVATE
+  src/finite_differences/schemes.cpp src/finite_differences/grids.cpp)
+target_link_libraries(nimblecas_finite_differences
+  PUBLIC nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_bigratpoly nimblecas_roots nimblecas_stationary nimblecas_krylov nimblecas_sparse_solvers)
+add_executable(finite_differences_tests tests/finite_differences_tests.cpp)
+target_link_libraries(finite_differences_tests
+  PRIVATE nimblecas_finite_differences nimblecas_bigrational nimblecas_testing nimblecas_core std_module)
+add_test(NAME finite_differences_tests COMMAND finite_differences_tests)
+nimblecas_add_fuzz(finite_differences nimblecas_bigrational)
+
 # ---- nimblecas.statistical_mechanics : ensembles, quantum gases, spin models ----
 add_library(nimblecas_statistical_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_statistical_mechanics PUBLIC
