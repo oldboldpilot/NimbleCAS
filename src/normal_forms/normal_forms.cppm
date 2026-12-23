@@ -154,6 +154,8 @@ struct KroneckerForm {
     std::vector<std::size_t> infinite_degrees;        // ascending
     std::vector<BigRationalPoly> finite_divisors;     // as primary_rational_form orders them
 };
+// domain_error for matrices of different sizes; undefined_value when the blocks found do not add up
+// to the full size (an internal consistency check).
 [[nodiscard]] auto kronecker_form(const BigMatrix& a, const BigMatrix& b) -> Result<KroneckerForm>;
 // The same for a regular pencil (square, det(A - x B) not identically zero); domain_error
 // otherwise. There are then no minimal indices.

@@ -109,6 +109,63 @@ auto karatsuba(View a, View b) -> Limbs {
     return out;
 }
 
+// ---- Toom and Cook ----
+
+constexpr std::size_t kToom = 180;
+
+// The words of a from place `at` on, `count` of them or as many as there are.
+auto part(View a, std::size_t at, std::size_t count) -> BigInt {
+    a = a.subspan(std::min(at, a.size()));
+    a = a.first(std::min(count, a.size()));
+    return BigInt::from_limbs(Limbs(a.begin(), a.end()));
+}
+// n / d, where the quotient is exact and d has one word.
+auto exact(const BigInt& n, std::int64_t d) -> BigInt { return n.divide(BigInt::from_i64(d)).value_or(BigInt{}); }
+
+auto toom(const BigInt& x, const BigInt& y) -> BigInt {
+    View a = x.limbs();
+    View b = y.limbs();
+    if (a.size() < b.size()) {
+        std::swap(a, b);
+    }
+    const bool negative = x.is_negative() != y.is_negative();
+    if (b.size() < kToom) {
+        return BigInt::from_limbs(karatsuba(a, b), negative);
+    }
+    Limbs out(a.size() + b.size());
+    if (3 * b.size() <= 2 * a.size()) {  // piece by piece
+        for (std::size_t at = 0; at < a.size(); at += b.size()) {
+            add_at(out, toom(part(a, at, b.size()), part(b, 0, b.size())).limbs(), at);
+        }
+        return BigInt::from_limbs(std::move(out), negative);
+    }
+    // Both are polynomials of degree 2 in B^third.
+    const std::size_t third = (a.size() + 2) / 3;
+    const auto values = [&](View p) {
+        const BigInt p0 = part(p, 0, third);
+        const BigInt p1 = part(p, third, third);
+        const BigInt p2 = part(p, 2 * third, third);
+        const BigInt even = p0.add(p2);
+        const BigInt twice = p2.add(p2).add(p1);
+        return std::array{p0, even.add(p1), even.subtract(p1), twice.add(twice).add(p0), p2};
+    };
+    const std::array u = values(a);
+    const std::array v = values(b);
+    std::array<BigInt, 5> w;  // the values of the product, then its coefficients
+    std::ranges::transform(u, v, w.begin(), toom);
+    auto& [w0, w1, w2, w3, w4] = w;
+    const BigInt odd = exact(w1.subtract(w2), 2);                        // c1 + c3
+    w2 = exact(w1.add(w2), 2).subtract(w0).subtract(w4);                 // c2
+    const BigInt four = w2.add(w4.add(w4).add(w4).add(w4));              // c2 + 4 c4
+    const BigInt rest = exact(w3.subtract(w0), 2).subtract(four).subtract(four);  // c1 + 4 c3
+    w3 = exact(rest.subtract(odd), 3);
+    w1 = odd.subtract(w3);
+    for (std::size_t i = 0; i < w.size(); ++i) {
+        add_at(out, w[i].limbs(), i * third);
+    }
+    return BigInt::from_limbs(std::move(out), negative);
+}
+
 // ---- Transforms --------------------------------------------------------------------------------
 
 auto power_mod(std::uint64_t base, std::uint64_t exponent, std::uint64_t p) -> std::uint64_t {
@@ -257,6 +314,7 @@ auto divide_by_reciprocal(const BigInt& a, const BigInt& b, const BigInt& invers
 auto karatsuba_multiply(const BigInt& a, const BigInt& b) -> BigInt {
     return BigInt::from_limbs(karatsuba(a.limbs(), b.limbs()), a.is_negative() != b.is_negative());
 }
+auto toom_multiply(const BigInt& a, const BigInt& b) -> BigInt { return toom(a, b); }
 auto transform_multiply(const BigInt& a, const BigInt& b) -> BigInt {
     if (a.is_zero() || b.is_zero()) {
         return {};

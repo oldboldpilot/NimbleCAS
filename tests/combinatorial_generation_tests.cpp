@@ -120,6 +120,27 @@ auto main() -> int {
                   t.expect(listed(langford_pairings(3)) == Tuples{{2, 3, 1, 2, 1, 3}, {3, 1, 2, 1, 3, 2}}, "three pairs");
                   t.expect(counts(langford_pairings, 0, 9) == Tuple{1, 0, 0, 2, 2, 0, 0, 52, 300}, "twice A014552");
               })
+        .test("topological orders",
+              [](TestContext& t) {
+                  using Relations = std::vector<std::pair<std::size_t, std::size_t>>;
+                  const auto count = [](std::size_t n, const Relations& r) { return std::ranges::distance(topological_orders(n, r).value()); };
+                  t.expect(count(5, {}) == 120 && count(4, {{0, 1}, {1, 2}, {2, 3}}) == 1 && count(3, {{0, 1}, {1, 2}, {2, 0}}) == 0 && count(0, {}) == 1, "no relation, a chain, a cycle");
+                  // Rows and columns of a 3 by 3 square ascend: the 42 standard tableaux.
+                  Relations square;
+                  for (std::size_t i = 0; i < 9; ++i) {
+                      if (i % 3 < 2) {
+                          square.emplace_back(i, i + 1);
+                      }
+                      if (i < 6) {
+                          square.emplace_back(i, i + 3);
+                      }
+                  }
+                  t.expect(count(9, square) == 42, "a square");
+                  // Zigzag orders of 7 are counted by the tangent numbers.
+                  t.expect(count(7, {{0, 1}, {2, 1}, {2, 3}, {4, 3}, {4, 5}, {6, 5}}) == 272, "up and down");
+                  t.expect(!topological_orders(2, Relations{{0, 2}}), "an item outside");
+                  t.expect(!topological_orders(kMostEntries + 1, {}), "too many");
+              })
         .test("limits",
               [](TestContext& t) {
                   constexpr std::size_t kHuge = std::numeric_limits<std::size_t>::max();

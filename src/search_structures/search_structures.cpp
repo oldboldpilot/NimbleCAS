@@ -645,6 +645,83 @@ auto TernarySearchTree::valid() const -> bool {
     return seen == nodes_.in_use() && elements().size() == count_;
 }
 
+auto DigitalSearchTree::insert(std::uint64_t key) -> bool {
+    std::size_t above = detail::kNil;
+    std::size_t at = root_;
+    std::size_t depth = 0;
+    for (; at != detail::kNil; ++depth) {
+        if (nodes_[at].key == key) {
+            return false;
+        }
+        above = std::exchange(at, nodes_[at].below.at(side(key, depth)));
+    }
+    const std::size_t made = nodes_.make({.key = key});
+    (above == detail::kNil ? root_ : nodes_[above].below.at(side(key, depth - 1))) = made;
+    return true;
+}
+auto DigitalSearchTree::erase(std::uint64_t key) -> bool {
+    std::size_t above = detail::kNil;
+    std::size_t at = root_;
+    std::size_t turn = 0;
+    for (std::size_t depth = 0; at != detail::kNil && nodes_[at].key != key; ++depth) {
+        turn = side(key, depth);
+        above = std::exchange(at, nodes_[at].below.at(turn));
+    }
+    if (at == detail::kNil) {
+        return false;
+    }
+    // Any leaf below may take its place: it agrees with the path as far as here.
+    std::size_t leaf = at;
+    while (true) {
+        const auto [zero, one] = nodes_[leaf].below;
+        if (zero == detail::kNil && one == detail::kNil) {
+            break;
+        }
+        turn = zero == detail::kNil ? 1 : 0;
+        above = std::exchange(leaf, turn == 0 ? zero : one);
+    }
+    nodes_[at].key = nodes_[leaf].key;
+    (above == detail::kNil ? root_ : nodes_[above].below.at(turn)) = detail::kNil;
+    nodes_.release(leaf);
+    return true;
+}
+auto DigitalSearchTree::contains(std::uint64_t key) const -> bool {
+    std::size_t at = root_;
+    for (std::size_t depth = 0; at != detail::kNil && nodes_[at].key != key; ++depth) {
+        at = nodes_[at].below.at(side(key, depth));
+    }
+    return at != detail::kNil;
+}
+auto DigitalSearchTree::probes(std::uint64_t key) const -> std::size_t {
+    std::size_t looked = 0;
+    for (std::size_t at = root_; at != detail::kNil; at = nodes_[at].below.at(side(key, looked - 1))) {
+        ++looked;
+        if (nodes_[at].key == key) {
+            break;
+        }
+    }
+    return looked;
+}
+auto DigitalSearchTree::elements() const -> std::vector<std::uint64_t> {
+    std::vector<std::uint64_t> out;
+    std::vector<std::size_t> todo{root_};
+    while (!todo.empty()) {
+        const std::size_t at = todo.back();
+        todo.pop_back();
+        if (at != detail::kNil) {
+            out.push_back(nodes_[at].key);
+            todo.append_range(nodes_[at].below);
+        }
+    }
+    std::ranges::sort(out);
+    return out;
+}
+auto DigitalSearchTree::valid() const -> bool {
+    // Every key is found, and there are as many different ones as nodes.
+    const auto all = elements();
+    return all.size() == size() && std::ranges::adjacent_find(all) == all.end() && std::ranges::all_of(all, [&](std::uint64_t k) { return contains(k); });
+}
+
 // ---- Costs of hashing ------------------------------------------------------------------------
 
 auto linear_probing_cost(double load) -> Result<ProbeCost> {

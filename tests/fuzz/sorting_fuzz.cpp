@@ -383,6 +383,49 @@ auto polyphase_layout(i64 runs, i64 tapes) -> fuzz::Verdict {
     }
     return holds(sum(totals) == 0, "dummies for nothing");
 }
+auto cascade(i64 count, i64 tapes, const Keys& keys) -> fuzz::Verdict {
+    const auto n = static_cast<std::size_t>(count);
+    const auto k = static_cast<std::size_t>(tapes);
+    const auto layout = sorting::cascade_layout(n, k);
+    if (tapes < 3) {
+        return holds(!layout && !sorting::cascade_merge(std::vector<Items>{}, k), "accepted too few tapes");
+    }
+    std::vector<std::uint64_t> totals;
+    Indices all;
+    for (const auto& [real, dummies] : std::views::zip(layout->runs, layout->dummies)) {
+        totals.push_back(real.size() + dummies);
+        all.insert(all.end(), real.begin(), real.end());
+    }
+    std::ranges::sort(all);
+    const auto sum = [](const auto& v) { return std::ranges::fold_left(v, std::uint64_t{0}, std::plus{}); };
+    if (!std::ranges::equal(all, std::views::iota(std::size_t{0}, n)) || (n == 0 && sum(totals) != 0)) {
+        return "runs";
+    }
+    std::size_t level = 0;
+    while (n > 0 && sum(*sorting::cascade_distribution(level, k)) < n) {
+        ++level;
+    }
+    if (n > 0 && sorting::cascade_distribution(level, k) != totals) {
+        return "not the least perfect distribution";
+    }
+    // The elements in runs of the lengths 0, 1, 2, 0, 1, ...
+    std::vector<Items> runs;
+    const Items v = items(keys);
+    std::size_t at = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+        Items run;
+        while (at < v.size() && (run.size() < i % 3 || i + 1 == n)) {
+            run.push_back(v[at++]);
+        }
+        std::ranges::stable_sort(run, {}, &Item::key);
+        runs.push_back(std::move(run));
+    }
+    const auto done = sorting::cascade_merge(runs, k, {}, &Item::key);
+    if (!done || done->phases != level || done->elements_moved > level * v.size() || done->dummy_runs + n != sum(totals)) {
+        return "passes";
+    }
+    return n == 0 ? holds(done->values.empty(), "something from nothing") : judge(v, done->values, Order::any);
+}
 auto external(const Keys& keys, i64 memory, i64 tapes) -> fuzz::Verdict {
     const Items v = items(keys);
     const auto done = sorting::external_sort(
@@ -603,6 +646,9 @@ auto main() -> int {
         .function("minimum_comparisons", [](i64 n) { return sorting::minimum_comparisons(static_cast<std::uint64_t>(n)); },
                   fuzz::integers(0, 40))
         .excluded("Tracked::value", "read by every count that measure() makes")
+        .law("cascade_merge", cascade, fuzz::integers(0, 60), fuzz::integers(0, 9), fuzz::vectors_of(fuzz::integers(0, 30), 0, 50))
+        .function("cascade_distribution", cascade, fuzz::integers(0, 900), fuzz::integers(2, 6), fuzz::vectors_of(fuzz::integers(0, 3), 0, 4))
+        .function("cascade_layout", cascade, fuzz::integers(0, 300), fuzz::integers(2, 40), fuzz::vectors_of(fuzz::integers(0, 3), 0, 4))
         .law("any_size", any_size, size, size)
         .run();
 }

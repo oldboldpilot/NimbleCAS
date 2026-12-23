@@ -47,7 +47,8 @@ struct Basis {
     double beta = 0.0;
 };
 
-// The derivative of the given order of p_0 .. p_{n-1} at x.
+// The derivative of the given order of p_0 .. p_{n-1} at x. Order above 16, or n above
+// kMaxCollocationPoints (1000), is domain_error.
 [[nodiscard]] auto basis_values(const Basis& basis, std::size_t n, double x, std::size_t order = 0)
     -> Result<std::vector<double>>;
 // sum c_k p_k(x), or its derivative.
@@ -73,7 +74,7 @@ struct Basis {
 enum class Weight : std::uint8_t { none, hermite, laguerre };
 // The matrix that takes values of w p at the nodes to values of its derivative of the given order,
 // exact for polynomials p of degree below the number of nodes (Welfert's recursion). Its rounding
-// error grows like n^(2 order) at Chebyshev nodes.
+// error grows like n^(2 order) at Chebyshev nodes. Order above 16 is domain_error.
 [[nodiscard]] auto differentiation_matrix(std::span<const double> nodes, std::size_t order = 1,
                                           Weight weight = Weight::none) -> Result<DenseMatrix>;
 // The matrix that takes values at the nodes to the integral of the interpolant from `lower` to

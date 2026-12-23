@@ -52,6 +52,20 @@ auto main() -> int {
                   t.expect(from_decimal(text).value() == n && from_decimal("-12").value() == big(-12) && !from_decimal("1x") && !from_decimal("-"), "parse");
                   t.expect(!to_base(big(-1), 2) && !to_base(big(1), 1) && !from_base(Digits{2}, 2), "refused");
               })
+        .test("greatest common divisors",
+              [](TestContext& t) {
+                  t.expect(binary_gcd(big(40902), big(24140)) == big(34) && lehmer_gcd(big(24140), big(40902)) == big(34), "34");
+                  t.expect(binary_gcd(big(0), big(-6)) == big(6) && lehmer_gcd(big(0), big(-6)) == big(6) && binary_gcd({}, {}).is_zero() && lehmer_gcd({}, {}).is_zero(), "zero");
+                  // Neighbours in Fibonacci's sequence need the most divisions.
+                  BigInt a = big(1);
+                  BigInt b = big(1);
+                  for (int i = 0; i < 5000; ++i) {
+                      a = std::exchange(b, a.add(b));
+                  }
+                  const BigInt common = big(3).pow(300).multiply(big(2).pow(77));
+                  t.expect(lehmer_gcd(a, b) == big(1) && binary_gcd(a, b) == big(1), "Fibonacci numbers");
+                  t.expect(lehmer_gcd(a.multiply(common), b.multiply(common)) == common && binary_gcd(b.multiply(common), a.multiply(common).negate()) == common, "a common factor");
+              })
         .test("number systems",
               [](TestContext& t) {
                   t.expect(to_balanced(big(208)).value() == SignedDigits{1, 0, -1, -1, 0, 1}, "208 = 243 - 27 - 9 + 1");
@@ -84,6 +98,16 @@ auto main() -> int {
                       t.expect(optimal_chain(n)->size() == ++steps, std::format("A003064: {}", n));
                   }
                   t.expect(binary_chain(15).value() == AdditionChain{1, 2, 3, 6, 7, 14, 15} && optimal_chain(15)->size() == 6, "15 by 3 and 5");
+                  // The power tree misses the shortest chain at 77, 154 and 233 and at no other number up to 260.
+                  std::vector<std::uint64_t> longer;
+                  for (std::uint64_t n = 1; n <= 260; ++n) {
+                      if (power_tree_chain(n)->size() != optimal_chain(n)->size()) {
+                          longer.push_back(n);
+                      }
+                  }
+                  t.expect(longer == std::vector<std::uint64_t>{77, 154, 233}, "A113945");
+                  t.expect(power_tree_chain(23).value() == AdditionChain{1, 2, 3, 5, 10, 13, 23} && !power_tree_chain(0) &&
+                               power_tree_chain(1ULL << 40) == std::unexpected(MathError::overflow), "power tree");
                   t.expect(!binary_chain(0) && !is_addition_chain(AdditionChain{1, 3}) && optimal_chain(1000003, 10) == std::unexpected(MathError::not_converged), "refused");
                   const auto times = [](std::int64_t a, std::int64_t b) { return a * b; };
                   t.expect(power_by_chain(std::int64_t{3}, optimal_chain(15).value(), times).value() == 14348907, "3^15");

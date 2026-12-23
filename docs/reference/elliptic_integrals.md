@@ -1,0 +1,82 @@
+# `nimblecas.elliptic_integrals` — Reference
+
+**Author:** Olumuyiwa Oluwasanmi
+
+Source: `src/elliptic_integrals/elliptic_integrals.cppm`
+
+The elliptic integrals of DLMF chapter 19 that `nimblecas.special` does not have: complex arguments,
+Carlson's R_G and R_{-a}, the Legendre integral D, and the three integrals of Bulirsch. The real
+integrals K, E, Pi, F, R_C, R_F, R_D and R_J are in [nimblecas.special](special.md). The parameter m
+is k^2, as in `nimblecas.special`. Every function returns a `Result` and reports a `MathError` for an
+argument outside its stated domain.
+
+| Function | Definition | Domain |
+|---|---|---|
+| `complex_carlson_rf(x, y, z)` | R_F, DLMF 19.16 | complex; cut along (-inf, 0); at most one of x, y, z is 0 |
+| `complex_carlson_rc(x, y)` | R_C, DLMF 19.16 | y != 0; for real y < 0 and x >= 0, the Cauchy principal value (19.2.20) |
+| `complex_carlson_rd(x, y, z)` | R_D, DLMF 19.16 | z != 0 |
+| `complex_carlson_rj(x, y, z, p)` | R_J, DLMF 19.16 | p != 0; not_implemented unless Re x, Re y, Re z >= 0 and Re p > 0, or x, y, z >= 0 are real and p < 0 (Cauchy principal value, 19.20.14) |
+| `complex_carlson_rg(x, y, z)` | R_G, DLMF 19.16 | any number of zeros; cut as for R_F |
+| `carlson_rg(x, y, z)` | R_G, real | x, y, z >= 0 |
+| `carlson_r(a, b, z)` | R_{-a}(b; z) of 19.16.9 | b and z are lists of equal, nonzero length; z_j > 0; 0 < a < sum of b; a b_j may be negative |
+| `elliptic_d(m)` | D(m) = (K(m) - E(m)) / m | m < 1 |
+| `elliptic_d_inc(phi, m)` | D(phi \| m) = (F - E) / m | any phi when m < 1; otherwise \|phi\| < pi/2 and m sin^2 phi < 1 |
+| `complex_elliptic_k(m)` | K(m), DLMF 19.2 | m != 1; cut m in [1, inf), value taken from below the cut |
+| `complex_elliptic_e(m)` | E(m), DLMF 19.2 | cut m in [1, inf), value taken from below the cut |
+| `complex_elliptic_pi(n, m)` | Pi(n \| m), DLMF 19.2 | n != 1 and m != 1; not_implemented for Re n >= 1 or Re m > 1, except real n > 1 with real m < 1 (Cauchy principal value) |
+| `complex_elliptic_f(phi, m)` | F(phi \| m) | integral along the segment from 0 to phi when \|Re phi\| <= pi/2; elsewhere F(phi + k pi) = F(phi) + 2kK; not_implemented when 1 - m sin^2 phi <= 0, \|phi\| > 1e6 or \|Im phi\| > 300 |
+| `complex_elliptic_e_inc(phi, m)` | E(phi \| m) | as for `complex_elliptic_f`, with E in place of F |
+| `bulirsch_cel(kc, p, a, b)` | integral over 0 .. pi/2 of (a cos^2 + b sin^2) / ((cos^2 + p sin^2) sqrt(cos^2 + kc^2 sin^2)) | kc != 0, p != 0; Cauchy principal value for p < 0 |
+| `bulirsch_el1(x, kc)` | integral from 0 to arctan x of 1 / sqrt(cos^2 + kc^2 sin^2) | kc != 0 |
+| `bulirsch_el2(x, kc, a, b)` | integral from 0 to arctan x of (a + b tan^2) / sqrt((1 + tan^2)(1 + kc^2 tan^2)) | kc != 0 |
+| `bulirsch_el3(x, kc, p)` | integral from 0 to arctan x of 1 / ((cos^2 + p sin^2) sqrt(cos^2 + kc^2 sin^2)) | kc != 0; domain_error at 1 + p x^2 = 0; Cauchy principal value when 1 + p x^2 < 0 |
+
+Complex arguments lie in the plane cut along (-inf, 0) for the symmetric integrals. The cuts of K, E and
+Pi are m in [1, inf), and their values there are those from below (Im m approaching 0 from below).
+
+## Limits and accuracy
+
+The integrals are computed with 512-bit arithmetic by Carlson's duplication and then rounded, so each
+part of a result has a relative error of a few units of 2^-53. Measured against mpmath at 70 random
+points per function, the worst relative error is 1.3e-16 over all functions except `carlson_r`, whose
+worst is 1.8e-15. Its documented bound is 1e-13.
+
+`carlson_r` is not_implemented when a, or a' = sum(b) - a, is below 0.01, when the |b_j| add up to more
+than 200, or when a z_j is outside 1e-100 .. 1e100.
+
+## Errors
+
+| Error | When |
+|---|---|
+| `domain_error` | an argument is not finite, is outside the stated domain, or is a singular point (z = 0 for R_D, m = 1 for K and Pi, n = 1 for Pi) |
+| `overflow` | the value is above the range of double |
+| `not_implemented` | an argument where the algorithm is not proved to give the principal value, or a range of `carlson_r` listed above |
+
+## Example
+
+From `tests/elliptic_integrals_tests.cpp`: `complex_elliptic_k(4.0)` is 0.8428751774062980214 -
+1.078257823749821618 i. The argument 4.0 lies on the cut, so this is the value from below it. The test
+checks it to a relative error of 4e-16.
+
+```cpp
+import nimblecas.core;
+import nimblecas.elliptic_integrals;
+
+auto k = nimblecas::complex_elliptic_k(4.0);  // Result<std::complex<double>>
+```
+
+## Tests
+
+`tests/elliptic_integrals_tests.cpp` has six suites: symmetric integrals, R_G and R_{-a}, D, complex
+Legendre integrals, Bulirsch, and refusals. The reference values are the tables of Carlson (1995) for
+the symmetric integrals, and mpmath 1.3 at 40 digits for the elliptic functions, for R_{-a}, for D, and
+for the integrals of Bulirsch (quadrature of the definitions, around the pole for a principal value).
+A value is accepted when its relative difference from the reference is at most 4e-16, or 1e-13 for
+`carlson_r`. The refusals suite checks each domain_error and not_implemented case in the table above.
+
+`tests/fuzz/elliptic_integrals_fuzz.cpp` runs six laws, 150 cases each, and passes random arguments to
+each public function. The laws are: the symmetry, reflection and homogeneity of the symmetric integrals,
+with 19.21.9, 19.21.10 and R_C(x, y) = R_F(x, y, y); the real integrals against adaptive quadrature of
+their definitions, and against `nimblecas.special`; the principal values by 19.21.12; Legendre's
+relation and 19.7.9; the incomplete integrals against quadrature along a segment; and the integrals of
+Bulirsch against quadrature.
