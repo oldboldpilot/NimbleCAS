@@ -2,26 +2,18 @@
 // browser.
 // @author Olumuyiwa Oluwasanmi
 //
-// This is a plain (non-module) translation unit that IMPORTS the CAS modules and exposes a
-// tiny C ABI the `web/` front-end calls. It is the "full-CAS to WASM" slice described in
-// docs/architecture/wasm-build.md — the symbolic core (core, symbolic, cache, simplify, diff,
-// latex, reader) PLUS the numeric / linear-algebra chain (simd, polynomial, ratpoly, matrix,
-// roots, numeric, matdecomp, bandsolve, eigen) compiled with em++, NOT the freestanding
-// numeric kernel. GPU/CUDA and the nanobind Python bindings are excluded from this
-// configuration. nimblecas.parallel auto-selects its serial backend on wasm (no TBB headers)
-// and nimblecas.simd auto-selects its scalar-only backend on wasm (no x86 intrinsics — see
-// the portability note at the top of src/simd/simd.cppm); no code change was needed in either
-// for this port beyond simd's own header guard.
+// The symbolic and linear-algebra modules, compiled with em++ (scripts/build-wasm-slice.sh,
+// docs/architecture/wasm-build.md), behind three functions that embind gives to the `web/`
+// front-end under the same names:
+//   nimblecas_eval_latex(text)                     parse, simplify, LaTeX
+//   nimblecas_matrix_det_latex(text)               the exact determinant of "a,b;c,d", LaTeX
+//   nimblecas_sample_function_json(text, x0, x1, n)   points of y = f(x) for a plot, JSON
+// embind converts a JavaScript string to a std::string and back, so no memory changes hands.
 //
-// Honesty: both endpoints run the SAME exact engine as the native build.
-//   nimblecas_eval_latex        — text -> parse -> simplify -> LaTeX (symbolic core).
-//   nimblecas_matrix_det_latex  — text -> exact rational matrix -> determinant -> LaTeX
-//                                  (linear-algebra chain), proving the widened slice is
-//                                  actually reachable, not just link-time dead weight.
-// A parse/evaluation failure returns a LaTeX \text{...} marker string rather than crashing
-// or guessing. Each returned pointer is owned by its own static std::string (valid until the
-// next call to that same function) — the single-threaded call-then-read pattern the
-// front-end uses.
+// They run the same exact engine as the native build. A failure comes back as a LaTeX \text{...}
+// marker, or as {"error": "..."} from the sampler: never as a guess.
+
+#include <emscripten/bind.h>
 
 import std;
 import nimblecas.core;
@@ -45,32 +37,22 @@ using nimblecas::Result;
 using nimblecas::simplify;
 using nimblecas::to_latex;
 
-// Exported to JS as `_nimblecas_eval_latex` (call via Module.ccall(..., 'string', ['string'])).
-extern "C" [[gnu::used]] auto nimblecas_eval_latex(const char* input) -> const char* {
-    static std::string out;  // kept alive for the returned pointer (single-threaded use)
-    const std::string_view text = input != nullptr ? std::string_view{input} : std::string_view{};
-
-    auto parsed = parse(text);
-    if (!parsed) {
-        out = "\\text{parse error}";
-        return out.c_str();
-    }
-    auto reduced = simplify(*parsed);
-    if (!reduced) {
-        out = "\\text{cannot evaluate}";
-        return out.c_str();
-    }
-    out = to_latex(*reduced);
-    return out.c_str();
-}
-
 namespace {
 
-// A parsed-and-simplified Expr constant as an exact Rational (an int64 leaf, or an int64/int64
-// pair). A symbol, an unreduced expression, or a double literal is not a valid matrix cell.
-[[nodiscard]] auto expr_to_rational(const Expr& e) -> Result<Rational> {
-    const auto* c = std::get_if<ConstantNode>(&e.node().value);
-    if (c == nullptr) {
+auto eval_latex(const std::string& text) -> std::string {
+    const auto parsed = parse(text);
+    if (!parsed) {
+        return R"(\text{parse error})";
+    }
+    return simplify(*parsed)
+        .transform([](const Expr& e) { return to_latex(e); })
+        .value_or(R"(\text{cannot evaluate})");
+}
+
+// The value of a constant leaf. A symbol, an unreduced expression or a double is no exact cell.
+auto expr_to_rational(const Expr& e) -> Result<Rational> {
+    const auto& node = e.node().value;
+    if (!std::holds_alternative<ConstantNode>(node)) {
         return make_error<Rational>(MathError::domain_error);
     }
     return std::visit(
@@ -81,160 +63,93 @@ namespace {
             } else if constexpr (std::is_same_v<V, std::pair<std::int64_t, std::int64_t>>) {
                 return Rational::from_int(v.first).divide(Rational::from_int(v.second));
             } else {
-                return make_error<Rational>(MathError::not_implemented);  // a double literal
+                return make_error<Rational>(MathError::not_implemented);
             }
         },
-        c->value);
+        std::get<ConstantNode>(node).value);
 }
 
-// Parse "a,b;c,d" — semicolon-separated rows, comma-separated cells, each cell any expression
-// `parse` + `simplify` reduces to an exact rational constant (e.g. "3/4", "-2", "1/2 + 1/3") —
-// into a Matrix. Cells are trimmed of surrounding spaces before parsing. Malformed input
-// (a non-numeric cell, ragged rows, empty input) surfaces the documented MathError from
-// `parse` / `simplify` / `Matrix::from_rows` rather than silently producing a wrong matrix.
-[[nodiscard]] auto parse_matrix(std::string_view text) -> Result<Matrix> {
+auto trimmed(std::string_view text) -> std::string_view {
+    const auto first = text.find_first_not_of(' ');
+    return first == std::string_view::npos
+               ? std::string_view{}
+               : text.substr(first, text.find_last_not_of(' ') + 1 - first);
+}
+
+auto parse_cell(std::string_view text) -> Result<Rational> {
+    return parse(trimmed(text)).and_then(simplify).and_then(expr_to_rational);
+}
+
+// "a,b;c,d": rows between semicolons, cells between commas, each cell an expression that reduces
+// to an exact rational, such as "1/2 + 1/3".
+auto parse_matrix(std::string_view text) -> Result<Matrix> {
+    if (text.empty()) {
+        return make_error<Matrix>(MathError::domain_error);
+    }
     std::vector<std::vector<Rational>> rows;
-    std::size_t row_start = 0;
-    while (row_start <= text.size()) {
-        const auto row_end = text.find(';', row_start);
-        const std::string_view row_text = text.substr(
-            row_start, row_end == std::string_view::npos ? std::string_view::npos
-                                                          : row_end - row_start);
-        std::vector<Rational> row;
-        std::size_t cell_start = 0;
-        while (cell_start <= row_text.size()) {
-            const auto cell_end = row_text.find(',', cell_start);
-            std::string_view cell = row_text.substr(
-                cell_start, cell_end == std::string_view::npos ? std::string_view::npos
-                                                                : cell_end - cell_start);
-            while (!cell.empty() && cell.front() == ' ') {
-                cell.remove_prefix(1);
-            }
-            while (!cell.empty() && cell.back() == ' ') {
-                cell.remove_suffix(1);
-            }
-            auto parsed = parse(cell);
-            if (!parsed) {
-                return make_error<Matrix>(parsed.error());
-            }
-            auto reduced = simplify(*parsed);
-            if (!reduced) {
-                return make_error<Matrix>(reduced.error());
-            }
-            auto r = expr_to_rational(*reduced);
-            if (!r) {
-                return make_error<Matrix>(r.error());
-            }
-            row.push_back(*r);
-            if (cell_end == std::string_view::npos) {
-                break;
-            }
-            cell_start = cell_end + 1;
+    for (const auto row : std::views::split(text, ';')) {
+        if (row.empty()) {
+            return make_error<Matrix>(MathError::domain_error);
         }
-        rows.push_back(std::move(row));
-        if (row_end == std::string_view::npos) {
-            break;
+        auto& cells = rows.emplace_back();
+        for (const auto cell : std::views::split(row, ',')) {
+            const auto value = parse_cell(std::string_view{cell});
+            if (!value) {
+                return make_error<Matrix>(value.error());
+            }
+            cells.push_back(*value);
         }
-        row_start = row_end + 1;
     }
     return Matrix::from_rows(std::move(rows));
 }
 
-}  // namespace
-
-// Exported to JS as `_nimblecas_matrix_det_latex`. Input format: "a,b;c,d;..." (semicolon
-// rows, comma cells). Returns the EXACT rational determinant as LaTeX, or a \text{...} error
-// marker on malformed input / a non-square matrix — never an approximate or wrong value.
-extern "C" [[gnu::used]] auto nimblecas_matrix_det_latex(const char* input) -> const char* {
-    static std::string out;
-    const std::string_view text = input != nullptr ? std::string_view{input} : std::string_view{};
-
-    auto m = parse_matrix(text);
-    if (!m) {
-        out = "\\text{matrix error}";
-        return out.c_str();
+auto matrix_det_latex(const std::string& text) -> std::string {
+    const auto matrix = parse_matrix(text);
+    if (!matrix) {
+        return R"(\text{matrix error})";
     }
-    auto det = m->determinant();
+    const auto det = matrix->determinant();
     if (!det) {
-        out = "\\text{determinant error}";
-        return out.c_str();
+        return R"(\text{determinant error})";
     }
-    auto e = Expr::rational(det->numerator(), det->denominator());
-    if (!e) {
-        out = "\\text{overflow}";
-        return out.c_str();
-    }
-    out = to_latex(*e);
-    return out.c_str();
+    return Expr::rational(det->numerator(), det->denominator())
+        .transform([](const Expr& e) { return to_latex(e); })
+        .value_or(R"(\text{overflow})");
 }
 
-namespace {
-
-// Shortest round-trip decimal for a finite double (locale-independent, no allocation churn
-// beyond the result string). Used to build the plot-points JSON.
-[[nodiscard]] auto dtoa(double v) -> std::string {
-    std::array<char, 32> buf{};
-    auto [ptr, ec] = std::to_chars(buf.data(), buf.data() + buf.size(), v);
-    return std::string(buf.data(), ptr);
-}
-
-}  // namespace
-
-// Exported to JS as `_nimblecas_sample_function_json`. Samples the symbolic function
-// y = f(x) at `n` points evenly spanning [x0, x1] and returns a JSON object
-// {"points":[[x,y],...]} — exactly the `points` array a PlotSpec series consumes — with each
-// sample evaluated through the exact engine's numeric evaluator (evalnum: exact Q arithmetic
-// collapsed to an IEEE double only at the leaves). The independent variable is "x".
-//
-// Honesty: a sample that fails to evaluate (an unbound symbol, a domain error such as ln of a
-// negative, or a non-finite result) is OMITTED, never fabricated. A parse failure, n < 1, a
-// non-finite range, or a function with no finite sample anywhere returns {"error":"..."}
-// instead of a misleading empty/zero curve.
-extern "C" [[gnu::used]] auto nimblecas_sample_function_json(const char* input, double x0,
-                                                             double x1, int n) -> const char* {
-    static std::string out;
-    const std::string_view text = input != nullptr ? std::string_view{input} : std::string_view{};
-
+// {"points":[[x,y],...]} at n points evenly spaced on [x0, x1], the `points` of a PlotSpec series.
+// The variable is "x". A point where f has no finite value is left out.
+auto sample_function_json(const std::string& text, double x0, double x1, int n) -> std::string {
     if (n < 1) {
-        out = R"({"error":"n must be >= 1"})";
-        return out.c_str();
+        return R"({"error":"n must be >= 1"})";
     }
     if (!std::isfinite(x0) || !std::isfinite(x1)) {
-        out = R"({"error":"non-finite range"})";
-        return out.c_str();
+        return R"({"error":"non-finite range"})";
     }
-    auto parsed = parse(text);
+    const auto parsed = parse(text);
     if (!parsed) {
-        out = R"({"error":"parse error"})";
-        return out.c_str();
+        return R"({"error":"parse error"})";
     }
-
-    std::string points = "{\"points\":[";
-    bool any = false;
-    for (int i = 0; i < n; ++i) {
+    std::string points;
+    for (const int i : std::views::iota(0, n)) {
         const double x =
             n == 1 ? x0
                    : x0 + (x1 - x0) * (static_cast<double>(i) / static_cast<double>(n - 1));
-        auto y = eval_double(*parsed, "x", x);
-        if (!y || !std::isfinite(*y)) {
-            continue;  // omit the point rather than invent one (Rule 32)
+        const auto y = eval_double(*parsed, "x", x);
+        if (y && std::isfinite(*y)) {
+            points += std::format("{}[{},{}]", points.empty() ? "" : ",", x, *y);
         }
-        if (any) {
-            points += ',';
-        }
-        any = true;
-        points += '[';
-        points += dtoa(x);
-        points += ',';
-        points += dtoa(*y);
-        points += ']';
     }
-    points += "]}";
+    if (points.empty()) {
+        return R"({"error":"no finite samples: unbound variable, domain error, or non-finite result"})";
+    }
+    return std::format(R"({{"points":[{}]}})", points);
+}
 
-    if (!any) {
-        out = R"({"error":"no finite samples: unbound variable, domain error, or non-finite result"})";
-        return out.c_str();
-    }
-    out = std::move(points);
-    return out.c_str();
+}  // namespace
+
+EMSCRIPTEN_BINDINGS(nimblecas) {
+    emscripten::function("nimblecas_eval_latex", eval_latex);
+    emscripten::function("nimblecas_matrix_det_latex", matrix_det_latex);
+    emscripten::function("nimblecas_sample_function_json", sample_function_json);
 }

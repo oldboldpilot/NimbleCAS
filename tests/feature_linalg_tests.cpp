@@ -188,9 +188,9 @@ auto main() -> int {
               [](TestContext& t) {
                   auto s = mat({{1, 2}, {2, 4}});  // rank 1, det 0
                   t.expect(s.determinant().value() == ri(0), "singular det == 0");
-                  t.expect(s.inverse().error() == MathError::domain_error,
+                  t.expect(s.inverse() == std::unexpected(MathError::domain_error),
                            "inverse of singular -> domain_error");
-                  t.expect(s.solve(col({ri(1), ri(2)})).error() == MathError::domain_error,
+                  t.expect(s.solve(col({ri(1), ri(2)})) == std::unexpected(MathError::domain_error),
                            "solve of singular -> domain_error");
               })
         .test("transpose_reverses_a_product",
@@ -409,7 +409,7 @@ auto main() -> int {
 
                   // A negative right-hand side breaks the slack-basis feasibility precondition.
                   auto bad = maximize({{ri(1), ri(1)}}, {ri(-1)}, {ri(1), ri(1)});
-                  t.expect(bad.error() == MathError::domain_error, "b < 0 -> domain_error");
+                  t.expect(bad == std::unexpected(MathError::domain_error), "b < 0 -> domain_error");
               })
         // === STATS: exact moments and the covariance/linearity identities ===========
         .test("mean_and_variance_are_exact_fractions",

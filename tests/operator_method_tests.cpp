@@ -97,10 +97,10 @@ auto main() -> int {
                   };
                   t.expect(value("exp((3 * x))"), "e^(3x)");
                   t.expect(value("(x * exp((3 * x)))"), "x e^(3x)");
-                  t.expect(complementary_basis(poly({-1, -1, 0, 1})).error() ==
-                               MathError::not_implemented,
+                  t.expect(complementary_basis(poly({-1, -1, 0, 1})) ==
+                               std::unexpected(MathError::not_implemented),
                            "cubic");
-                  t.expect(complementary_basis(poly({})).error() == MathError::domain_error,
+                  t.expect(complementary_basis(poly({})) == std::unexpected(MathError::domain_error),
                            "P = 0");
               })
         .test("size_limits",
@@ -117,7 +117,7 @@ auto main() -> int {
                   const auto basis = complementary_basis(BigRationalPoly::from_coeffs(
                       {q(74209550107, 8835700), q(-13, 7), q(-11870)}));
                   // The radicand of these roots does not fit int64, so there is no Expr for them.
-                  t.expect(basis.error() == MathError::overflow, "radicand beyond int64");
+                  t.expect(basis == std::unexpected(MathError::overflow), "radicand beyond int64");
               })
         .test("annihilator",
               [](TestContext& t) {
@@ -141,7 +141,7 @@ auto main() -> int {
                                         call("sin", x().add(num(1))),
                                         call("exp", x().pow(num(2))), Expr::symbol("a"),
                                         Expr::real(0.5)}) {
-                      t.expect(particular(poly({1, 1}), f).error() == MathError::not_implemented,
+                      t.expect(particular(poly({1, 1}), f) == std::unexpected(MathError::not_implemented),
                                f.to_string());
                   }
               })
@@ -163,10 +163,10 @@ auto main() -> int {
                   t.expect(triple && triple->basis.size() == 3, "triple exponent");
                   // x^3 y''' - y gives an irreducible cubic in theta.
                   t.expect(solve_cauchy_euler(std::vector{q(-1), q(0), q(0), q(1)}, num(0))
-                                   .error() == MathError::not_implemented,
+                                    == std::unexpected(MathError::not_implemented),
                            "cubic exponent");
-                  t.expect(solve_cauchy_euler(std::vector{q(1), q(0)}, num(1)).error() ==
-                               MathError::domain_error,
+                  t.expect(solve_cauchy_euler(std::vector{q(1), q(0)}, num(1)) ==
+                               std::unexpected(MathError::domain_error),
                            "zero leading coefficient");
               })
         .run();

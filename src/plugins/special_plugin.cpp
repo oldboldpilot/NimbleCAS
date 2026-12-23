@@ -80,7 +80,7 @@ __declspec(dllexport)
 #else
 __attribute__((visibility("default")))
 #endif
-int nimblecas_register_plugin(nimblecas::PluginRegistry& registry) {
+auto nimblecas_register_plugin(nimblecas::PluginRegistry& registry) -> int {
     auto rc = registry.register_instance(
         std::string(nimblecas::ports::kSpecialPluginKey),
         std::make_shared<SpecialEvalPlugin>());

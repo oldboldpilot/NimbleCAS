@@ -107,11 +107,11 @@ auto main() -> int {
                       // not_implemented / overflow at that edge is Rule-32-correct (jordan_structure
                       // remains the exact fallback); a domain_error would signal a real guard bug.
                       std::println("  x^3-2 splitting_field failed: not_impl={} overflow={} domain={}",
-                                   sf.error() == MathError::not_implemented,
-                                   sf.error() == MathError::overflow,
-                                   sf.error() == MathError::domain_error);
-                      t.expect(sf.error() == MathError::not_implemented ||
-                                   sf.error() == MathError::overflow,
+                                   sf == std::unexpected(MathError::not_implemented),
+                                   sf == std::unexpected(MathError::overflow),
+                                   sf == std::unexpected(MathError::domain_error));
+                      t.expect(sf == std::unexpected(MathError::not_implemented) ||
+                                   sf == std::unexpected(MathError::overflow),
                                "x^3-2: success OR honest not_implemented/overflow (int64 norm envelope)");
                       return;
                   }
@@ -135,11 +135,11 @@ auto main() -> int {
                   auto sf = splitting_field(irr, 12);
                   if (!sf) {
                       std::println("  x^3-3x-1 splitting_field failed: not_impl={} overflow={} domain={}",
-                                   sf.error() == MathError::not_implemented,
-                                   sf.error() == MathError::overflow,
-                                   sf.error() == MathError::domain_error);
-                      t.expect(sf.error() == MathError::not_implemented ||
-                                   sf.error() == MathError::overflow,
+                                   sf == std::unexpected(MathError::not_implemented),
+                                   sf == std::unexpected(MathError::overflow),
+                                   sf == std::unexpected(MathError::domain_error));
+                      t.expect(sf == std::unexpected(MathError::not_implemented) ||
+                                   sf == std::unexpected(MathError::overflow),
                                "x^3-3x-1: success OR honest not_implemented/overflow (int64 norm envelope)");
                       return;
                   }
@@ -167,7 +167,7 @@ auto main() -> int {
               [](TestContext& t) {
                   std::vector<RationalPoly> irr{rpoly({-2, 0, 0, 1})};  // x^3 - 2 needs degree 6
                   auto sf = splitting_field(irr, 2);                    // cap too small
-                  t.expect(!sf.has_value() && sf.error() == MathError::not_implemented,
+                  t.expect(!sf.has_value() && sf == std::unexpected(MathError::not_implemented),
                            "a degree cap the input exceeds yields not_implemented");
               })
         .run();

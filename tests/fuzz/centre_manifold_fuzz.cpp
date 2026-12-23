@@ -142,7 +142,7 @@ auto invariance(const Ints& c, std::int64_t w, std::int64_t states, std::int64_t
     const Field f = field(c, w, n, kind);
     const auto r = numeric_reduction(f.numeric, n, {.kind = kind});
     if (!r) {
-        return r.error() == MathError::not_implemented ? fuzz::skip()
+        return r == std::unexpected(MathError::not_implemented) ? fuzz::skip()
                                                        : Verdict{std::string{to_string_view(r.error())}};
     }
     const double large = defect(f, *r, kind, 2e-3);

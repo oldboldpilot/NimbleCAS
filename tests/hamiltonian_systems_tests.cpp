@@ -87,7 +87,7 @@ auto errors(TestContext& t) -> void {
         d.front() = -100 * y.front();
         return {};
     };
-    t.expect(gauss_legendre_integrate(stiff, Vec{1}, 1.0, 1).error() == MathError::not_converged, "stages diverge");
+    t.expect(gauss_legendre_integrate(stiff, Vec{1}, 1.0, 1) == std::unexpected(MathError::not_converged), "stages diverge");
     const auto flat = melnikov_function([](double) { return std::array{1.0, 0.0}; },
                                         [](double x, double) { return std::array{x, 0.0}; },
                                         [](double, double, double) { return std::array{0.0, 1.0}; }, 0.0);

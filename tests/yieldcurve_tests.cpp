@@ -50,7 +50,7 @@ auto main() -> int {
                   t.expect(close(c.forward_rate(0.5, 4.0).value(), 0.05), "fwd(0.5,4) == 5%");
                   // Out of range and degenerate inputs are honest errors, not extrapolations.
                   t.expect(!c.discount_factor(0.1).has_value() &&
-                               c.discount_factor(0.1).error() == MathError::domain_error,
+                               c.discount_factor(0.1) == std::unexpected(MathError::domain_error),
                            "DF below first pillar -> domain_error");
                   t.expect(!c.discount_factor(6.0).has_value(), "DF beyond last pillar -> error");
                   t.expect(!c.forward_rate(2.0, 1.0).has_value(), "fwd with t2<=t1 -> error");

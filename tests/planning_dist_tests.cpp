@@ -410,11 +410,11 @@ auto main() -> int {
                   auto exec = local_parallel_executor();
                   const Task task = unsolvable();
                   auto r = distributed_astar_plan(task, 200000, 4, *exec);
-                  t.expect(!r.has_value() && r.error() == MathError::undefined_value,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::undefined_value),
                            "exhausting the state space is undefined_value, a proof of no plan");
 
                   auto starved = distributed_astar_plan(corridor(40), 2, 4, *exec);
-                  t.expect(!starved.has_value() && starved.error() == MathError::not_converged,
+                  t.expect(!starved.has_value() && starved == std::unexpected(MathError::not_converged),
                            "running out of expansions is not_converged, which proves nothing");
               })
         .test("satisficing_search_returns_a_valid_plan_and_claims_nothing_about_its_length",
@@ -447,7 +447,7 @@ auto main() -> int {
                       }
                   }
                   auto zero = distributed_gbfs_plan(task, 200000, 0, 4, *exec);
-                  t.expect(!zero.has_value() && zero.error() == MathError::domain_error,
+                  t.expect(!zero.has_value() && zero == std::unexpected(MathError::domain_error),
                            "a zero beam is a domain_error, not a silently-serial search");
               })
         .test("batch_evaluation_agrees_with_the_in_process_heuristic",
@@ -502,13 +502,13 @@ auto main() -> int {
                   auto truncated = *bytes;
                   truncated.resize(truncated.size() / 2);
                   auto bad = decode_task(truncated);
-                  t.expect(!bad.has_value() && bad.error() == MathError::syntax_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::syntax_error),
                            "a truncated payload is refused");
 
                   auto wrong = *bytes;
                   wrong[0] = static_cast<std::byte>(0xFF);
                   auto bm = decode_task(wrong);
-                  t.expect(!bm.has_value() && bm.error() == MathError::syntax_error,
+                  t.expect(!bm.has_value() && bm == std::unexpected(MathError::syntax_error),
                            "so is a payload that is not one of ours");
 
                   const auto empty_batch = encode_states(std::span<const State>{}, Heuristic::h_max);
@@ -519,13 +519,13 @@ auto main() -> int {
                   auto exec = serial_executor();
                   const Task task = corridor(5);
                   auto zero = distributed_astar_plan(task, 1000, 0, *exec);
-                  t.expect(!zero.has_value() && zero.error() == MathError::domain_error,
+                  t.expect(!zero.has_value() && zero == std::unexpected(MathError::domain_error),
                            "a zero shard count is a domain_error");
 
                   Task malformed = task;
                   malformed.goal = {FactPair{.var = 9, .value = 0}};  // no such variable
                   auto bad = distributed_astar_plan(malformed, 1000, 2, *exec);
-                  t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                            "a malformed task is refused rather than distributed");
                   t.expect(max_layer_states > 0, "the layer cap is a real published constant");
               })
@@ -564,7 +564,7 @@ auto main() -> int {
 
                   auto no_plan = distributed_astar_plan(unsolvable(), 200000, 2, sgee);
                   t.expect(!no_plan.has_value() &&
-                               no_plan.error() == MathError::undefined_value,
+                               no_plan == std::unexpected(MathError::undefined_value),
                            "and an unsolvability proof survives the round trip through the broker");
               })
         .run();

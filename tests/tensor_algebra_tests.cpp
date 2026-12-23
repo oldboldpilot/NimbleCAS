@@ -125,7 +125,7 @@ auto main() -> int {
                   is(Expr::real(0.5), Proof::no, "a nonzero double");
                   is(plus({Expr::real(0.5), Expr::real(-0.5)}), Proof::undecided, "doubles prove nothing");
                   const auto pole = prove_zero(pow(plus({s2, c2, num(-1)}), -1));
-                  t.expect(!pole && pole.error() == MathError::division_by_zero, "1/0");
+                  t.expect(!pole && pole == std::unexpected(MathError::division_by_zero), "1/0");
                   t.expect(to_string_view(Proof::undecided) == "undecided", "names");
               })
         .test("tidy and enclose",
@@ -138,7 +138,7 @@ auto main() -> int {
                   const auto v = enclose(mul({x, x}), {{"x", 1.5}});
                   t.expect(v && std::abs(v->value - 2.25) <= v->radius && v->radius < 1e-13, "square");
                   const auto p = enclose(pow(fn("sin", sym("pi")), -1), {});
-                  t.expect(!p && p.error() == MathError::domain_error, "1/sin(pi) is not certified");
+                  t.expect(!p && p == std::unexpected(MathError::domain_error), "1/sin(pi) is not certified");
                   t.expect(!enclose(fn("mystery", x), {{"x", 1.0}}), "unknown function");
                   const std::vector<std::pair<std::string, Expr>> swap{{"x", sym("y")}, {"y", x}};
                   t.expect(substitute_symbols(plus({x, mul({num(2), sym("y")})}), swap) ==
@@ -350,7 +350,7 @@ auto main() -> int {
                   t.expect(equals(at(moved, {0}), r) && equals(at(moved, {1}), num(0)), "vector");
                   const CoordinateMap flattening{{"a", "b"}, {sym("a"), sym("a")}};
                   const auto none = change_coordinates(v, flattening);
-                  t.expect(!none && none.error() == MathError::domain_error, "singular Jacobian");
+                  t.expect(!none && none == std::unexpected(MathError::domain_error), "singular Jacobian");
                   t.expect(!change_coordinates(v, CoordinateMap{{"a"}, {sym("a")}}), "sizes");
                   const Metric scaled = diagonal({"x", "y"}, {sym("r"), num(1)});
                   t.expect(!change_coordinates(scaled, polar), "r is already a constant");

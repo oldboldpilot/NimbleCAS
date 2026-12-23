@@ -87,7 +87,7 @@ auto main() -> int {
                   auto ridge0 = nimblecas::ridge(X, sp(y), ri(0)).value();
                   t.expect(ridge0[0] == ri(1), "ridge(lambda=0) == OLS");
                   // Negative lambda is a domain error.
-                  t.expect(nimblecas::ridge(X, sp(y), ri(-1)).error() == MathError::domain_error,
+                  t.expect(nimblecas::ridge(X, sp(y), ri(-1)) == std::unexpected(MathError::domain_error),
                            "negative lambda is domain_error");
               })
         .test("weighted_ols_matches_hand_solution",
@@ -108,8 +108,8 @@ auto main() -> int {
                   t.expect(beta0[0] == ri(2), "zero weight drops the third point, slope = 2");
                   // Negative weight is a domain error.
                   const auto wneg = ints({1, 1, -1});
-                  t.expect(nimblecas::weighted_ols(X, sp(y), sp(wneg)).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::weighted_ols(X, sp(y), sp(wneg)) ==
+                               std::unexpected(MathError::domain_error),
                            "negative weight is domain_error");
               })
         .test("r_squared_mean_only_model_is_zero",
@@ -140,8 +140,8 @@ auto main() -> int {
                   const auto X = mat({{ri(1), ri(0)}, {ri(1), ri(1)}, {ri(1), ri(2)}});
                   const auto y = ints({4, 4, 4});  // SS_tot = 0
                   const auto beta = nimblecas::ols(X, sp(y)).value();
-                  t.expect(nimblecas::r_squared(X, sp(y), sp(beta)).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::r_squared(X, sp(y), sp(beta)) ==
+                               std::unexpected(MathError::domain_error),
                            "constant response => R^2 undefined => domain_error");
               })
         .test("singular_design_is_domain_error",
@@ -149,12 +149,12 @@ auto main() -> int {
                   // Two identical (collinear) feature columns => X^T X singular.
                   const auto X = mat({{ri(1), ri(1)}, {ri(1), ri(1)}, {ri(1), ri(1)}});
                   const auto y = ints({1, 2, 3});
-                  t.expect(nimblecas::ols(X, sp(y)).error() == MathError::domain_error,
+                  t.expect(nimblecas::ols(X, sp(y)) == std::unexpected(MathError::domain_error),
                            "rank-deficient design => domain_error (never a bogus beta)");
                   // More features than observations is likewise singular.
                   const auto wide = mat({{ri(1), ri(2), ri(3)}});
                   const auto y1 = ints({1});
-                  t.expect(nimblecas::ols(wide, sp(y1)).error() == MathError::domain_error,
+                  t.expect(nimblecas::ols(wide, sp(y1)) == std::unexpected(MathError::domain_error),
                            "m < n design => domain_error");
               })
         .test("coefficient_covariance_is_exact_rational",
@@ -174,8 +174,8 @@ auto main() -> int {
                   // m <= n has no residual dof => domain_error.
                   const auto Xsq = mat({{ri(1), ri(0)}, {ri(1), ri(1)}});
                   const auto ysq = ints({1, 2});
-                  t.expect(nimblecas::coefficient_covariance(Xsq, sp(ysq)).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::coefficient_covariance(Xsq, sp(ysq)) ==
+                               std::unexpected(MathError::domain_error),
                            "m == n (no residual dof) => domain_error");
               })
         .test("method_of_moments_supported_forms",
@@ -199,7 +199,7 @@ auto main() -> int {
                   // Degenerate: mbar*c - a = 0 (e.g. a=1,c=0 gives -1 != 0, so pick a=0,c=0
                   // => denom 0) => domain_error.
                   t.expect(nimblecas::method_of_moments(ri(2), ri(0), ri(1), ri(0), ri(1))
-                                   .error() == MathError::domain_error,
+                                    == std::unexpected(MathError::domain_error),
                            "no unique theta => domain_error");
               })
         .run();

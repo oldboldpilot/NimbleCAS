@@ -95,16 +95,16 @@ auto shifts(TestContext& t) -> void {
 }
 
 auto errors(TestContext& t) -> void {
-    t.expect(map_orbit(logistic_map(4), Vec{0.1, 0.2}, 1).error() == MathError::domain_error, "size");
-    t.expect(map_orbit(logistic_map(1e300), Vec{1e10}, 1).error() == MathError::undefined_value, "not finite");
+    t.expect(map_orbit(logistic_map(4), Vec{0.1, 0.2}, 1) == std::unexpected(MathError::domain_error), "size");
+    t.expect(map_orbit(logistic_map(1e300), Vec{1e10}, 1) == std::unexpected(MathError::undefined_value), "not finite");
     t.expect(!find_periodic_point(logistic_map(4), Vec{0.1}, 0), "period 0");
     t.expect(!find_periodic_point([](std::span<const double> x, std::span<double> out) -> Result<void> {
                  out.front() = x.front() + 1.0;
                  return {};
              }, Vec{0}, 1),
              "no fixed point");
-    t.expect(subshift_entropy(std::vector<std::uint32_t>{0}, 1).error() == MathError::undefined_value, "empty shift");
-    t.expect(subshift_entropy(std::vector<std::uint32_t>{1, 1, 1}, 2).error() == MathError::domain_error, "shape");
+    t.expect(subshift_entropy(std::vector<std::uint32_t>{0}, 1) == std::unexpected(MathError::undefined_value), "empty shift");
+    t.expect(subshift_entropy(std::vector<std::uint32_t>{1, 1, 1}, 2) == std::unexpected(MathError::domain_error), "shape");
     t.expect(!sharkovskii_precedes(0, 1) && !kneading_determinant("LX"), "bad input");
 }
 

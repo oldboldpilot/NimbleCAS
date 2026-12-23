@@ -4,12 +4,13 @@ module nimblecas.conley_morse;
 
 import std;
 import nimblecas.core;
+import nimblecas.graph;
 
 namespace nimblecas {
 namespace {
 
 using Vec = std::vector<double>;
-using Graph = std::vector<std::vector<std::size_t>>;
+using Graph2 = std::vector<std::vector<std::size_t>>;
 
 struct Interval {
     double low;
@@ -29,62 +30,20 @@ auto times(Interval a, Interval b) -> Interval {
 
 auto plus(Interval a, Interval b) -> Interval { return outward(a.low + b.low, a.high + b.high); }
 
-// Tarjan's strongly connected components without recursion, in reverse topological order.
-auto components(const Graph& g) -> std::vector<std::vector<std::size_t>> {
-    constexpr std::size_t unseen = std::numeric_limits<std::size_t>::max();
-    const std::size_t n = g.size();
-    std::vector<std::size_t> index(n, unseen);
-    std::vector<std::size_t> low(n, 0);
-    std::vector<bool> held(n, false);
-    std::vector<std::size_t> stack;
-    std::vector<std::pair<std::size_t, std::size_t>> work;  // vertex, next edge
-    std::vector<std::vector<std::size_t>> out;
-    std::size_t next = 0;
-    const auto enter = [&](std::size_t v) {
-        index[v] = low[v] = next++;
-        stack.push_back(v);
-        held[v] = true;
-        work.emplace_back(v, 0);
-    };
-    for (std::size_t root = 0; root < n; ++root) {
-        if (index[root] != unseen) {
-            continue;
-        }
-        enter(root);
-        while (!work.empty()) {
-            const std::size_t v = work.back().first;
-            const std::size_t edge = work.back().second;
-            if (edge < g[v].size()) {
-                ++work.back().second;
-                const std::size_t w = g[v][edge];
-                if (index[w] == unseen) {
-                    enter(w);
-                } else if (held[w]) {
-                    low[v] = std::min(low[v], index[w]);
-                }
-                continue;
+// The components with their vertices, sinks first.
+auto components(const Graph2& g, std::vector<Edge> edges) -> Result<std::vector<std::vector<std::size_t>>> {
+    using Out = std::vector<std::vector<std::size_t>>;
+    return Graph::make(g.size(), std::move(edges), Directedness::directed)
+        .and_then(strongly_connected_components)
+        .transform([](const Components& found) {
+            // nimblecas.graph numbers them sources first.
+            Out out(found.count);
+            for (std::size_t v = 0; v < found.label.size(); ++v) {
+                const std::size_t place = found.count - 1 - found.label[v];
+                out[place].push_back(v);
             }
-            work.pop_back();
-            if (!work.empty()) {
-                const std::size_t parent = work.back().first;
-                low[parent] = std::min(low[parent], low[v]);
-            }
-            if (low[v] != index[v]) {
-                continue;
-            }
-            std::vector<std::size_t> component;
-            std::size_t w = unseen;
-            while (w != v) {
-                w = stack.back();
-                stack.pop_back();
-                held[w] = false;
-                component.push_back(w);
-            }
-            std::ranges::sort(component);
-            out.push_back(std::move(component));
-        }
-    }
-    return out;
+            return out;
+        });
 }
 
 }  // namespace
@@ -159,12 +118,12 @@ auto morse_decomposition(const BoxEnclosure& map, std::span<const double> low, s
             lines[i].push_back(k == divisions[i] ? high[i] : line);
         }
     }
-    Graph graph(total);
+    Graph2 graph(total);
     Vec a(d);
     Vec b(d);
     Vec image_low(d);
     Vec image_high(d);
-    std::size_t edges = 0;
+    std::vector<Edge> edges;
     for (std::size_t box = 0; box < total; ++box) {
         std::size_t rest = box;
         for (std::size_t i = 0; i < d; ++i) {
@@ -201,14 +160,20 @@ auto morse_decomposition(const BoxEnclosure& map, std::span<const double> low, s
             targets = std::move(wider);
             stride *= divisions[i];
         }
-        edges += targets.size();
-        if (edges > (std::size_t{1} << 24U)) {
+        if (targets.size() > Graph::kMaxEdges - edges.size()) {
             return make_error<Out>(MathError::not_implemented);
+        }
+        for (const std::size_t t : targets) {
+            edges.push_back({box, t});
         }
         std::ranges::sort(targets);
         graph[box] = std::move(targets);
     }
-    const auto found = components(graph);
+    const auto made = components(graph, std::move(edges));
+    if (!made) {
+        return make_error<Out>(made.error());
+    }
+    const auto& found = *made;
     std::vector<std::size_t> of(total, 0);
     for (std::size_t c = 0; c < found.size(); ++c) {
         for (const std::size_t v : found[c]) {

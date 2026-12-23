@@ -109,16 +109,16 @@ auto main() -> int {
                   // p^T A p < 0 and must reject as domain_error.
                   auto indef = mat({{1, 2}, {2, 1}});
                   auto b = col({1, 0});
-                  t.expect(nimblecas::conjugate_gradient(indef, b).error() == MathError::domain_error,
+                  t.expect(nimblecas::conjugate_gradient(indef, b) == std::unexpected(MathError::domain_error),
                            "symmetric-indefinite input -> domain_error");
                   // Non-symmetric input is rejected up front.
                   auto nonsym = mat({{1, 2}, {3, 4}});
-                  t.expect(nimblecas::conjugate_gradient(nonsym, col({1, 1})).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::conjugate_gradient(nonsym, col({1, 1})) ==
+                               std::unexpected(MathError::domain_error),
                            "non-symmetric input -> domain_error");
                   // Shape mismatch is rejected.
                   t.expect(nimblecas::conjugate_gradient(mat({{4, 1}, {1, 3}}), col({1, 2, 3}))
-                                   .error() == MathError::domain_error,
+                                    == std::unexpected(MathError::domain_error),
                            "wrong-shape b -> domain_error");
               })
         .test("exact_krylov_basis_matches_power_sequence",
@@ -154,8 +154,8 @@ auto main() -> int {
                   }
                   // A non-symmetric matrix is rejected by Lanczos but accepted by Arnoldi.
                   auto nonsym = mat({{1, 2}, {3, 4}});
-                  t.expect(nimblecas::lanczos_rational(nonsym, rvec({1, 0}), 2).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::lanczos_rational(nonsym, rvec({1, 0}), 2) ==
+                               std::unexpected(MathError::domain_error),
                            "Lanczos rejects a non-symmetric matrix");
                   const auto arn = nimblecas::arnoldi_rational(nonsym, rvec({1, 0}), 2);
                   t.expect(arn.has_value(), "Arnoldi accepts a non-symmetric matrix");
@@ -211,8 +211,8 @@ auto main() -> int {
 
                   // An empty system is the only genuinely invalid input.
                   std::array<double, 0> empty{};
-                  t.expect(nimblecas::bicgstab(A, empty, 1e-10, 10).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::bicgstab(A, empty, 1e-10, 10) ==
+                               std::unexpected(MathError::domain_error),
                            "empty system -> domain_error");
               })
         .test("csr_matvec_matches_dense_reference",
@@ -344,7 +344,7 @@ auto main() -> int {
                   const std::array<double, 4> dense{4, 1, 1, 4};
                   const auto A = nimblecas::dense_matvec(dense, 2);
                   const std::array<double, 0> empty{};
-                  t.expect(nimblecas::cg(A, empty, 1e-10, 10).error() == MathError::domain_error,
+                  t.expect(nimblecas::cg(A, empty, 1e-10, 10) == std::unexpected(MathError::domain_error),
                            "empty system -> domain_error");
               })
         .run();

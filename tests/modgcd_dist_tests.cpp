@@ -296,7 +296,7 @@ auto main() -> int {
             t.expect(ser_run.has_value(), "serial run succeeds at transport level");
             if (ser_run) {
                 t.expect(!ser_run->outputs[t_corrupt.value].has_value(), "task output is an error");
-                t.expect(ser_run->outputs[t_corrupt.value].error() == MathError::syntax_error,
+                t.expect(ser_run->outputs[t_corrupt.value] == std::unexpected(MathError::syntax_error),
                          "task output error is MathError::syntax_error");
             }
 
@@ -306,7 +306,7 @@ auto main() -> int {
             t.expect(par_run.has_value(), "local_parallel run succeeds at transport level");
             if (par_run) {
                 t.expect(!par_run->outputs[t_corrupt.value].has_value(), "task output is an error");
-                t.expect(par_run->outputs[t_corrupt.value].error() == MathError::syntax_error,
+                t.expect(par_run->outputs[t_corrupt.value] == std::unexpected(MathError::syntax_error),
                          "task output error is MathError::syntax_error");
             }
 
@@ -320,7 +320,7 @@ auto main() -> int {
             t.expect(dist_run.has_value(), "distributed run succeeds at transport level");
             if (dist_run) {
                 t.expect(!dist_run->outputs[t_corrupt.value].has_value(), "task output is an error");
-                t.expect(dist_run->outputs[t_corrupt.value].error() == MathError::syntax_error,
+                t.expect(dist_run->outputs[t_corrupt.value] == std::unexpected(MathError::syntax_error),
                          "task output error is MathError::syntax_error");
             }
 
@@ -351,7 +351,7 @@ auto main() -> int {
                 cfg.with_registry(reg).with_num_workers(2).with_poll_interval_ms(1);
                 SgeeDistributedExecutor dist_exec(cfg, port, results);
                 auto res = modular_gcd_with(a, b, dist_exec, reg);
-                t.expect(!res.has_value() && res.error() == MathError::distributed_error,
+                t.expect(!res.has_value() && res == std::unexpected(MathError::distributed_error),
                          "enqueue fault aborts with distributed_error");
             }
 
@@ -370,7 +370,7 @@ auto main() -> int {
                 auto res = modular_gcd_with(a, b, dist_exec, reg);
                 if (stopper.joinable()) { stopper.join(); }
 
-                t.expect(!res.has_value() && res.error() == MathError::distributed_error,
+                t.expect(!res.has_value() && res == std::unexpected(MathError::distributed_error),
                          "dead queue state aborts with distributed_error");
             }
 
@@ -436,7 +436,7 @@ auto main() -> int {
                    .with_max_result_recoveries(0);
                 SgeeDistributedExecutor dist_exec(cfg, port, results);
                 auto res = modular_gcd_with(a, b, dist_exec, reg);
-                t.expect(!res.has_value() && res.error() == MathError::distributed_error,
+                t.expect(!res.has_value() && res == std::unexpected(MathError::distributed_error),
                          "lost result with max_result_recoveries(0) aborts with distributed_error");
             }
 

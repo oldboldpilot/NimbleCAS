@@ -42,6 +42,18 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.roots")
+        .test("a_sturm_chain_of_degree_45_is_quick",
+              [](TestContext& t) {
+                  // x^45 - x = x (x^44 - 1): the real roots are -1, 0 and 1.
+                  std::vector<nimblecas::Rational> c(46);
+                  c.at(1) = nimblecas::Rational::from_int(-1);
+                  c.at(45) = nimblecas::Rational::from_int(1);
+                  const auto p = nimblecas::BigRationalPoly::from_ratpoly(RationalPoly::from_coeffs(c));
+                  const auto intervals = nimblecas::isolate_real_roots(p);
+                  t.expect(intervals.has_value() && intervals->size() == 3, "three real roots");
+                  const auto exact = nimblecas::rational_roots(RationalPoly::from_coeffs(c));
+                  t.expect(exact.has_value() && exact->size() == 3, "three rational roots");
+              })
         .test("three_simple_roots",
               [](TestContext& t) {
                   // (x-1)(x-2)(x+3) = x^3 - 7x + 6
@@ -91,7 +103,7 @@ auto main() -> int {
         .test("degenerate_inputs",
               [](TestContext& t) {
                   // zero polynomial: every value is a root -> domain_error
-                  t.expect(rational_roots(RationalPoly{}).error() == MathError::domain_error,
+                  t.expect(rational_roots(RationalPoly{}) == std::unexpected(MathError::domain_error),
                            "zero polynomial is a domain error");
                   // nonzero constant: no roots
                   const auto roots = rational_roots(ipoly({5})).value();
@@ -136,11 +148,32 @@ auto main() -> int {
                   t.expect(none.has_value() && none->empty(), "x^2 + 1 has no real roots");
                   // Degenerate inputs are domain errors.
                   t.expect(nimblecas::sturm_sequence(BigRationalPoly::from_ratpoly(ipoly({5})))
-                                   .error() == MathError::domain_error,
+                                    == std::unexpected(MathError::domain_error),
                            "a constant has no Sturm sequence");
-                  t.expect(nimblecas::count_real_roots(p, bq(1), bq(1)).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::count_real_roots(p, bq(1), bq(1)) ==
+                               std::unexpected(MathError::domain_error),
                            "an empty interval is a domain error");
+              })
+        // Shrunk from the fuzz test: the divisor search never ended on a coefficient of 2^63,
+        // and Horner overflowed although the value fits.
+        .test("large_coefficients_neither_hang_nor_overflow",
+              [](TestContext& t) {
+                  constexpr auto low = std::numeric_limits<std::int64_t>::min();
+                  const auto p = RationalPoly::from_coeffs(
+                      {Rational::from_int(-12), Rational::from_int(-12), Rational::from_int(-8),
+                       Rational::from_int(low), rat(-5, 2), Rational::from_int(-3037000500),
+                       rat(2, 3)});
+                  t.expect(rational_roots(p).has_value(), "63-bit coefficients are searched");
+                  // (x - M)(x - 1) with M = 2^62: roots 1 and M.
+                  constexpr std::int64_t m = std::int64_t{1} << 62;
+                  const auto roots = rational_roots(ipoly({m, -m - 1, 1})).value();
+                  t.expect(roots.size() == 2 && has_root(roots, Rational::from_int(m), 1) &&
+                               has_root(roots, Rational::from_int(1), 1),
+                           "a root of 2^62");
+                  // At x = M the intermediate x^2 overflows and the value is 0.
+                  t.expect(nimblecas::evaluate(ipoly({m, -m - 1, 1}), Rational::from_int(m))
+                                   .value() == Rational{},
+                           "value 0 through a large intermediate");
               })
         .run();
 }

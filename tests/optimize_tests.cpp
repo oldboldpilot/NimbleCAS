@@ -323,12 +323,12 @@ auto main() -> int {
                   const std::span<const double> nobound{};
                   const std::span<const double> empty{};
                   auto re = opt::implicit_filtering(quad_f, empty, nobound, nobound, opt::Options{});
-                  t.expect(!re.has_value() && re.error() == MathError::domain_error,
+                  t.expect(!re.has_value() && re == std::unexpected(MathError::domain_error),
                            "empty x0 -> domain_error");
 
                   const std::array<double, 2> nan_x{std::numeric_limits<double>::quiet_NaN(), 1.0};
                   auto rn = opt::implicit_filtering(quad_f, nan_x, nobound, nobound, opt::Options{});
-                  t.expect(!rn.has_value() && rn.error() == MathError::domain_error,
+                  t.expect(!rn.has_value() && rn == std::unexpected(MathError::domain_error),
                            "NaN in x0 -> domain_error");
 
                   // lo > hi is an invalid box.
@@ -336,14 +336,14 @@ auto main() -> int {
                   const std::array<double, 2> bad_lo{2.0, 0.0};
                   const std::array<double, 2> bad_hi{1.0, 1.0};  // bad_lo[0] > bad_hi[0].
                   auto rb = opt::implicit_filtering(quad_f, start, bad_lo, bad_hi, opt::Options{});
-                  t.expect(!rb.has_value() && rb.error() == MathError::domain_error,
+                  t.expect(!rb.has_value() && rb == std::unexpected(MathError::domain_error),
                            "lo > hi -> domain_error");
 
                   // Ragged bounds (length mismatch with x0).
                   const std::array<double, 1> short_lo{0.0};
                   const std::array<double, 2> ok_hi{2.0, 2.0};
                   auto rr = opt::implicit_filtering(quad_f, start, short_lo, ok_hi, opt::Options{});
-                  t.expect(!rr.has_value() && rr.error() == MathError::domain_error,
+                  t.expect(!rr.has_value() && rr == std::unexpected(MathError::domain_error),
                            "bounds length mismatch -> domain_error");
               })
         // --- domain errors -----------------------------------------------------
@@ -351,21 +351,21 @@ auto main() -> int {
               [&](TestContext& t) {
                   const std::span<const double> empty{};
                   auto r = opt::bfgs(quad_f, empty, quad_grad, opt::Options{});
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "empty x0 -> domain_error");
                   auto rn = opt::nelder_mead(quad_f, empty, opt::Options{});
-                  t.expect(!rn.has_value() && rn.error() == MathError::domain_error,
+                  t.expect(!rn.has_value() && rn == std::unexpected(MathError::domain_error),
                            "empty x0 (nelder_mead) -> domain_error");
               })
         .test("non_finite_x0_domain_error",
               [&](TestContext& t) {
                   const std::array<double, 2> bad{std::numeric_limits<double>::quiet_NaN(), 1.0};
                   auto r = opt::gradient_descent(quad_f, bad, quad_grad, opt::Options{});
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "NaN in x0 -> domain_error");
                   const std::array<double, 2> inf{std::numeric_limits<double>::infinity(), 0.0};
                   auto ri = opt::newton_method(quad_f, inf, quad_grad, {}, opt::Options{});
-                  t.expect(!ri.has_value() && ri.error() == MathError::domain_error,
+                  t.expect(!ri.has_value() && ri == std::unexpected(MathError::domain_error),
                            "Inf in x0 -> domain_error");
               })
         // --- PARALLEL multistart: deterministic best == serial argmin ----------
@@ -497,23 +497,23 @@ auto main() -> int {
                                                          multiwell_grad);
                   const std::span<const std::vector<double>> no_starts{};
                   auto e = opt::parallel_multistart(local, no_starts);
-                  t.expect(!e.has_value() && e.error() == MathError::domain_error,
+                  t.expect(!e.has_value() && e == std::unexpected(MathError::domain_error),
                            "empty starts -> domain_error");
 
                   // Every start invalid (empty x0) -> the per-start domain_error propagates.
                   const std::vector<std::vector<double>> bad_starts{{}, {}};
                   auto eb = opt::parallel_multistart(local, bad_starts);
-                  t.expect(!eb.has_value() && eb.error() == MathError::domain_error,
+                  t.expect(!eb.has_value() && eb == std::unexpected(MathError::domain_error),
                            "all starts invalid -> domain_error propagated");
 
                   // Shard indexing guards.
                   auto s = opt::multistart_shard(local, bad_starts, /*shard_index=*/2,
                                                  /*num_shards=*/2);
-                  t.expect(!s.has_value() && s.error() == MathError::domain_error,
+                  t.expect(!s.has_value() && s == std::unexpected(MathError::domain_error),
                            "shard_index >= num_shards -> domain_error");
                   const std::span<const opt::MultistartResult> none{};
                   auto rr = opt::reduce_shards(none);
-                  t.expect(!rr.has_value() && rr.error() == MathError::domain_error,
+                  t.expect(!rr.has_value() && rr == std::unexpected(MathError::domain_error),
                            "reduce over zero shards -> domain_error");
               })
         // --- univariate (1-D) minimizers: golden-section & Brent ---------------
@@ -557,17 +557,17 @@ auto main() -> int {
                   // Non-finite bound / non-positive tol -> domain_error.
                   const double nan = std::numeric_limits<double>::quiet_NaN();
                   auto dn = opt::golden_section(f, nan, 5.0, 1e-8, 1000);
-                  t.expect(!dn.has_value() && dn.error() == MathError::domain_error,
+                  t.expect(!dn.has_value() && dn == std::unexpected(MathError::domain_error),
                            "golden_section NaN bound -> domain_error");
                   auto db = opt::brent_minimize(f, 0.0, 5.0, 0.0, 100);
-                  t.expect(!db.has_value() && db.error() == MathError::domain_error,
+                  t.expect(!db.has_value() && db == std::unexpected(MathError::domain_error),
                            "brent tol <= 0 -> domain_error");
                   // Too few iterations to shrink a wide bracket to a tiny tol.
                   auto ng = opt::golden_section(f, 0.0, 5.0, 1e-12, 3);
-                  t.expect(!ng.has_value() && ng.error() == MathError::not_implemented,
+                  t.expect(!ng.has_value() && ng == std::unexpected(MathError::not_implemented),
                            "golden_section starved iters -> not_implemented");
                   auto nb = opt::brent_minimize(f, 0.0, 5.0, 1e-14, 2);
-                  t.expect(!nb.has_value() && nb.error() == MathError::not_implemented,
+                  t.expect(!nb.has_value() && nb == std::unexpected(MathError::not_implemented),
                            "brent starved iters -> not_implemented");
               })
         .run();

@@ -270,7 +270,7 @@ auto main() -> int {
                   std::vector<int> big_b(300, 2);
                   std::vector<int> off = {0, 300};
                   auto ov = gpu::edit_distance_batch(big_a, off, big_b, off);
-                  t.expect(!ov.has_value() && ov.error() == MathError::overflow,
+                  t.expect(!ov.has_value() && ov == std::unexpected(MathError::overflow),
                            "both sides > 256 short-side limit => overflow");
               })
         .test("bfs_csr_distances",
@@ -322,13 +322,13 @@ auto main() -> int {
                       // Empty point set has no defined average -> documented gpu_error.
                       const std::vector<double> none;
                       auto empty = gpu::qmc_poly_integrate(coeffs, none);
-                      t.expect(!empty.has_value() && empty.error() == MathError::gpu_error,
+                      t.expect(!empty.has_value() && empty == std::unexpected(MathError::gpu_error),
                                "empty point set yields gpu_error");
                   } else {
                       // CUDA-disabled path: the wrapper returns the documented error so the
                       // default CI build passes without a device.
                       auto got = gpu::qmc_poly_integrate(coeffs, points);
-                      t.expect(!got.has_value() && got.error() == MathError::gpu_error,
+                      t.expect(!got.has_value() && got == std::unexpected(MathError::gpu_error),
                                "CUDA-disabled path returns the documented gpu_error");
                   }
               })
@@ -357,17 +357,17 @@ auto main() -> int {
                       // Odd len is rejected up front, independent of the device.
                       const std::vector<double> odd(6, 1.0);
                       auto bad = gpu::haar_dwt_batch(odd, 2, 3);
-                      t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                      t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                                "odd block length yields domain_error");
                       // Mismatched size (data.size() != batch*len) also fails on the railway.
                       auto mism = gpu::haar_dwt_batch(data, batch, 4);
-                      t.expect(!mism.has_value() && mism.error() == MathError::domain_error,
+                      t.expect(!mism.has_value() && mism == std::unexpected(MathError::domain_error),
                                "size mismatch yields domain_error");
                   } else {
                       // CUDA-disabled path returns the documented error (checked first, before the
                       // device-independent argument validation), so the default build passes.
                       auto got = gpu::haar_dwt_batch(data, batch, len);
-                      t.expect(!got.has_value() && got.error() == MathError::gpu_error,
+                      t.expect(!got.has_value() && got == std::unexpected(MathError::gpu_error),
                                "CUDA-disabled path returns the documented gpu_error");
                   }
               })
@@ -404,16 +404,16 @@ auto main() -> int {
                                "hand-checked C0 first row is [58, 64]");
                       // Non-positive dimension is rejected up front.
                       auto baddim = gpu::batched_matmul(a, b, batch, m, 0, n);
-                      t.expect(!baddim.has_value() && baddim.error() == MathError::domain_error,
+                      t.expect(!baddim.has_value() && baddim == std::unexpected(MathError::domain_error),
                                "k = 0 yields domain_error");
                       // Span size disagreeing with the dimensions fails on the railway.
                       auto badsize = gpu::batched_matmul(a, b, batch, m, k, n + 1);
-                      t.expect(!badsize.has_value() && badsize.error() == MathError::domain_error,
+                      t.expect(!badsize.has_value() && badsize == std::unexpected(MathError::domain_error),
                                "size mismatch yields domain_error");
                   } else {
                       // CUDA-disabled path returns the documented error so the default build passes.
                       auto got = gpu::batched_matmul(a, b, batch, m, k, n);
-                      t.expect(!got.has_value() && got.error() == MathError::gpu_error,
+                      t.expect(!got.has_value() && got == std::unexpected(MathError::gpu_error),
                                "CUDA-disabled path returns the documented gpu_error");
                   }
               })
@@ -494,17 +494,17 @@ auto main() -> int {
                       // Non-power-of-two length is rejected with domain_error (n=3, size 2*3).
                       const std::vector<double> in3(6, 0.0);
                       auto bad = gpu::fft_batch(in3, 1, 3);
-                      t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                      t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                                "non-power-of-two n yields domain_error");
                       // Size mismatch (in.size() != batch*2*n) also fails on the railway.
                       auto mism = gpu::fft_batch(in, batch, 8);
-                      t.expect(!mism.has_value() && mism.error() == MathError::domain_error,
+                      t.expect(!mism.has_value() && mism == std::unexpected(MathError::domain_error),
                                "size mismatch yields domain_error");
                   } else {
                       // CUDA-disabled path returns the documented error so the default build passes
                       // without a device.
                       auto got = gpu::fft_batch(in, batch, n);
-                      t.expect(!got.has_value() && got.error() == MathError::gpu_error,
+                      t.expect(!got.has_value() && got == std::unexpected(MathError::gpu_error),
                                "CUDA-disabled path returns the documented gpu_error");
                   }
               })
@@ -537,11 +537,11 @@ auto main() -> int {
                       // A non-physical option rides the railway.
                       std::vector<gpu::BsOption> bad{gpu::BsOption{-1.0, 100.0, 0.05, 0.0, 0.2, 1.0, true}};
                       auto br = gpu::black_scholes_batch(bad);
-                      t.expect(!br.has_value() && br.error() == MathError::domain_error,
+                      t.expect(!br.has_value() && br == std::unexpected(MathError::domain_error),
                                "non-physical spot -> domain_error");
                   } else {
                       auto got = gpu::black_scholes_batch(opts);
-                      t.expect(!got.has_value() && got.error() == MathError::gpu_error,
+                      t.expect(!got.has_value() && got == std::unexpected(MathError::gpu_error),
                                "CUDA-disabled path returns gpu_error");
                   }
               })
@@ -567,12 +567,12 @@ auto main() -> int {
                       // Malformed CSR (row_offsets length != n+1) rides the railway.
                       const std::vector<int> bad_row = {0, 2};
                       auto bad = gpu::cg_csr(bad_row, col_indices, values, b, 100, 1e-12);
-                      t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                      t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                                "row_offsets length mismatch yields domain_error");
                   } else {
                       // CUDA-disabled path returns the documented error so the default build passes.
                       auto got = gpu::cg_csr(row_offsets, col_indices, values, b, 100, 1e-12);
-                      t.expect(!got.has_value() && got.error() == MathError::gpu_error,
+                      t.expect(!got.has_value() && got == std::unexpected(MathError::gpu_error),
                                "CUDA-disabled path returns the documented gpu_error");
                   }
               })
@@ -622,7 +622,7 @@ auto main() -> int {
                            "zero paths -> error");
                   std::vector<gpu::BsOption> bad{gpu::BsOption{-1.0, 100.0, 0.05, 0.0, 0.2, 1.0, true}};
                   auto br = gpu::monte_carlo_european_batch(bad, paths, seed);
-                  t.expect(!br.has_value() && br.error() == MathError::domain_error,
+                  t.expect(!br.has_value() && br == std::unexpected(MathError::domain_error),
                            "non-physical spot -> domain_error");
               })
         .test("black_scholes_greeks_batch matches the CPU closed form field by field",
@@ -698,7 +698,7 @@ auto main() -> int {
                   // T == 0 violates the strict extended-set domain -> domain_error, never a number.
                   std::vector<gpu::BsOption> bad{gpu::BsOption{100.0, 100.0, 0.05, 0.0, 0.2, 0.0, true}};
                   auto br = gpu::black_scholes_extended_greeks_batch(bad);
-                  t.expect(!br.has_value() && br.error() == MathError::domain_error,
+                  t.expect(!br.has_value() && br == std::unexpected(MathError::domain_error),
                            "T == 0 -> domain_error for the extended set");
               })
         .test("strategy_pnl_grid equals the exact piecewise-linear CPU oracle",
@@ -867,7 +867,7 @@ auto main() -> int {
                            "steps < 1 -> domain_error");
                   std::vector<gpu::BsOption> bad{gpu::BsOption{-1.0, 100.0, 0.05, 0.0, 0.2, 1.0, true}};
                   auto br = gpu::monte_carlo_asian_batch(bad, paths, steps, seed);
-                  t.expect(!br.has_value() && br.error() == MathError::domain_error,
+                  t.expect(!br.has_value() && br == std::unexpected(MathError::domain_error),
                            "non-physical spot -> domain_error");
               })
         .test("barrier_option_mc_batch mirrors CPU barrier_option_mc",
@@ -952,19 +952,19 @@ auto main() -> int {
                       gpu::BsOption{100.0, 100.0, 0.05, 0.0, 0.2, 1.0, true}};
 
                   auto r_paths = gpu::barrier_option_mc_batch(opts, 90.0, false, 0, 10, 42);
-                  t.expect(!r_paths.has_value() && r_paths.error() == MathError::domain_error, "paths == 0 yields domain_error");
+                  t.expect(!r_paths.has_value() && r_paths == std::unexpected(MathError::domain_error), "paths == 0 yields domain_error");
 
                   auto r_steps = gpu::barrier_option_mc_batch(opts, 90.0, false, 1000, 0, 42);
-                  t.expect(!r_steps.has_value() && r_steps.error() == MathError::domain_error, "steps < 1 yields domain_error");
+                  t.expect(!r_steps.has_value() && r_steps == std::unexpected(MathError::domain_error), "steps < 1 yields domain_error");
 
                   auto r_barrier = gpu::barrier_option_mc_batch(opts, 0.0, false, 1000, 10, 42);
-                  t.expect(!r_barrier.has_value() && r_barrier.error() == MathError::domain_error, "barrier <= 0 yields domain_error");
+                  t.expect(!r_barrier.has_value() && r_barrier == std::unexpected(MathError::domain_error), "barrier <= 0 yields domain_error");
 
                   // Physical domain matches the CPU oracle on both device and fallback paths.
                   const std::vector<gpu::BsOption> bad_time = {
                       gpu::BsOption{100.0, 100.0, 0.05, 0.0, 0.2, 0.0, true}};
                   auto r_time = gpu::barrier_option_mc_batch(bad_time, 90.0, false, 1000, 10, 42);
-                  t.expect(!r_time.has_value() && r_time.error() == MathError::domain_error, "time <= 0 yields domain_error");
+                  t.expect(!r_time.has_value() && r_time == std::unexpected(MathError::domain_error), "time <= 0 yields domain_error");
               })
         .test("longstaff_schwartz_american_batch pricing and invariants",
               [](TestContext& t) {
@@ -1082,34 +1082,34 @@ auto main() -> int {
                   // 7. Domain guards — exact parity with pricing::longstaff_schwartz_american, each
                   //     asserting the error TYPE (domain_error), applied before the device/fallback split.
                   auto r_paths = gpu::longstaff_schwartz_american_batch(opts, 3, steps, seed);
-                  t.expect(!r_paths.has_value() && r_paths.error() == MathError::domain_error,
+                  t.expect(!r_paths.has_value() && r_paths == std::unexpected(MathError::domain_error),
                            "paths < 4 -> domain_error");
                   auto r_steps0 = gpu::longstaff_schwartz_american_batch(opts, paths, 0, seed);
-                  t.expect(!r_steps0.has_value() && r_steps0.error() == MathError::domain_error,
+                  t.expect(!r_steps0.has_value() && r_steps0 == std::unexpected(MathError::domain_error),
                            "steps < 1 -> domain_error");
                   auto r_bigsteps = gpu::longstaff_schwartz_american_batch(opts, paths, 100001, seed);
-                  t.expect(!r_bigsteps.has_value() && r_bigsteps.error() == MathError::domain_error,
+                  t.expect(!r_bigsteps.has_value() && r_bigsteps == std::unexpected(MathError::domain_error),
                            "steps > 100000 -> domain_error");
                   // paths*(steps+1) > kMaxCells (5e8): steps=100, paths=6e6 -> ~6.06e8 cells.
                   auto r_cells = gpu::longstaff_schwartz_american_batch(opts, 6'000'000, 100, seed);
-                  t.expect(!r_cells.has_value() && r_cells.error() == MathError::domain_error,
+                  t.expect(!r_cells.has_value() && r_cells == std::unexpected(MathError::domain_error),
                            "paths*(steps+1) over kMaxCells -> domain_error");
 
                   std::vector<gpu::BsOption> bad_vol = {gpu::BsOption{100.0, 100.0, 0.05, 0.0, 0.0, 1.0, false}};
                   auto r_vol = gpu::longstaff_schwartz_american_batch(bad_vol, paths, steps, seed);
-                  t.expect(!r_vol.has_value() && r_vol.error() == MathError::domain_error,
+                  t.expect(!r_vol.has_value() && r_vol == std::unexpected(MathError::domain_error),
                            "volatility <= 0 -> domain_error");
                   std::vector<gpu::BsOption> bad_time = {gpu::BsOption{100.0, 100.0, 0.05, 0.0, 0.2, 0.0, false}};
                   auto r_time = gpu::longstaff_schwartz_american_batch(bad_time, paths, steps, seed);
-                  t.expect(!r_time.has_value() && r_time.error() == MathError::domain_error,
+                  t.expect(!r_time.has_value() && r_time == std::unexpected(MathError::domain_error),
                            "time <= 0 -> domain_error");
                   std::vector<gpu::BsOption> bad_spot = {gpu::BsOption{0.0, 100.0, 0.05, 0.0, 0.2, 1.0, false}};
                   auto r_spot = gpu::longstaff_schwartz_american_batch(bad_spot, paths, steps, seed);
-                  t.expect(!r_spot.has_value() && r_spot.error() == MathError::domain_error,
+                  t.expect(!r_spot.has_value() && r_spot == std::unexpected(MathError::domain_error),
                            "spot <= 0 -> domain_error");
                   std::vector<gpu::BsOption> bad_strike = {gpu::BsOption{100.0, 0.0, 0.05, 0.0, 0.2, 1.0, false}};
                   auto r_strike = gpu::longstaff_schwartz_american_batch(bad_strike, paths, steps, seed);
-                  t.expect(!r_strike.has_value() && r_strike.error() == MathError::domain_error,
+                  t.expect(!r_strike.has_value() && r_strike == std::unexpected(MathError::domain_error),
                            "strike <= 0 -> domain_error (shared batch-POD precondition, both device and fallback)");
 
                   // 8. Intrinsic-clamp-binding case: deep-ITM low-vol short-T American put, where immediate
@@ -1348,16 +1348,16 @@ auto main() -> int {
                   // 5. Domain guards
                   const std::vector<double> odd_data(6, 1.0);
                   auto bad_len = gpu::dwt_batch(odd_data, 2, 3, fb);
-                  t.expect(!bad_len.has_value() && bad_len.error() == MathError::domain_error,
+                  t.expect(!bad_len.has_value() && bad_len == std::unexpected(MathError::domain_error),
                            "odd block length yields domain_error for DWT");
 
                   auto mism_size = gpu::dwt_batch(data, batch, 4, fb);
-                  t.expect(!mism_size.has_value() && mism_size.error() == MathError::domain_error,
+                  t.expect(!mism_size.has_value() && mism_size == std::unexpected(MathError::domain_error),
                            "size mismatch yields domain_error for DWT");
 
                   const wv::FilterBank empty_fb;
                   auto bad_fb = gpu::dwt_batch(data, batch, len, empty_fb);
-                  t.expect(!bad_fb.has_value() && bad_fb.error() == MathError::domain_error,
+                  t.expect(!bad_fb.has_value() && bad_fb == std::unexpected(MathError::domain_error),
                            "empty FilterBank yields domain_error");
               })
         .test("qmc GPU: discrepancy + sobol/halton batch",
@@ -1430,16 +1430,16 @@ auto main() -> int {
 
                   // 5. Domain guards
                   auto bad_dim_s = gpu::sobol_batch(n0, count, 0);
-                  t.expect(!bad_dim_s.has_value() && bad_dim_s.error() == MathError::domain_error,
+                  t.expect(!bad_dim_s.has_value() && bad_dim_s == std::unexpected(MathError::domain_error),
                            "sobol_batch dim == 0 -> domain_error");
                   auto bad_dim_s9 = gpu::sobol_batch(n0, count, 9);
-                  t.expect(!bad_dim_s9.has_value() && bad_dim_s9.error() == MathError::domain_error,
+                  t.expect(!bad_dim_s9.has_value() && bad_dim_s9 == std::unexpected(MathError::domain_error),
                            "sobol_batch dim > 8 -> domain_error");
                   auto bad_dim_h = gpu::halton_batch(n0, count, 0);
-                  t.expect(!bad_dim_h.has_value() && bad_dim_h.error() == MathError::domain_error,
+                  t.expect(!bad_dim_h.has_value() && bad_dim_h == std::unexpected(MathError::domain_error),
                            "halton_batch dim == 0 -> domain_error");
                   auto empty_pts = gpu::l2_star_discrepancy(std::vector<std::vector<double>>{}, dim);
-                  t.expect(!empty_pts.has_value() && empty_pts.error() == MathError::domain_error,
+                  t.expect(!empty_pts.has_value() && empty_pts == std::unexpected(MathError::domain_error),
                            "empty point set -> domain_error");
               })
         .test("bicgstab_csr solves a non-symmetric CSR system",
@@ -1534,18 +1534,18 @@ auto main() -> int {
                   // 4. Domain guards
                   std::vector<double> empty_b;
                   auto bad_b = gpu::bicgstab_csr(row_offsets, col_indices, values, empty_b, max_iters, tol);
-                  t.expect(!bad_b.has_value() && bad_b.error() == MathError::domain_error,
+                  t.expect(!bad_b.has_value() && bad_b == std::unexpected(MathError::domain_error),
                            "empty b yields domain_error");
 
                   std::vector<int> bad_row_offsets = {0, 2};
                   auto bad_row = gpu::bicgstab_csr(bad_row_offsets, col_indices, values, b, max_iters, tol);
-                  t.expect(!bad_row.has_value() && bad_row.error() == MathError::domain_error,
+                  t.expect(!bad_row.has_value() && bad_row == std::unexpected(MathError::domain_error),
                            "bad row_offsets length yields domain_error");
 
                   std::vector<int> bad_cols = col_indices;
                   if (!bad_cols.empty()) bad_cols.pop_back();
                   auto bad_col = gpu::bicgstab_csr(row_offsets, bad_cols, values, b, max_iters, tol);
-                  t.expect(!bad_col.has_value() && bad_col.error() == MathError::domain_error,
+                  t.expect(!bad_col.has_value() && bad_col == std::unexpected(MathError::domain_error),
                            "mismatched col_indices/values length yields domain_error");
 
                   // 5. Breakdown honesty on a singular (zero) matrix with b != 0: v = A*p = 0 forces an
@@ -1579,13 +1579,13 @@ auto main() -> int {
                   // 7. Device/fallback parity guards: negative max_iters (hangs the CPU path, no-ops the
                   //    device path if unguarded) and an out-of-range column index must both reject.
                   auto neg_it = gpu::bicgstab_csr(row_offsets, col_indices, values, b, -1, tol);
-                  t.expect(!neg_it.has_value() && neg_it.error() == MathError::domain_error,
+                  t.expect(!neg_it.has_value() && neg_it == std::unexpected(MathError::domain_error),
                            "negative max_iters yields domain_error");
                   {
                       std::vector<int> oob_cols = col_indices;
                       if (!oob_cols.empty()) { oob_cols[0] = static_cast<int>(b.size()); }  // == n, out of range
                       auto oob = gpu::bicgstab_csr(row_offsets, oob_cols, values, b, max_iters, tol);
-                      t.expect(!oob.has_value() && oob.error() == MathError::domain_error,
+                      t.expect(!oob.has_value() && oob == std::unexpected(MathError::domain_error),
                                "out-of-range column index yields domain_error");
                   }
               })
@@ -1691,7 +1691,7 @@ auto main() -> int {
                   t.expect(empty_res.has_value() && empty_res->empty(), "empty systems span returns empty success");
 
                   auto neg_iters_res = gpu::batched_cg_csr(sys_list, -1, 1e-10);
-                  t.expect(!neg_iters_res.has_value() && neg_iters_res.error() == MathError::domain_error,
+                  t.expect(!neg_iters_res.has_value() && neg_iters_res == std::unexpected(MathError::domain_error),
                            "negative max_iters yields domain_error");
 
                   std::vector<double> empty_b;
@@ -1699,11 +1699,11 @@ auto main() -> int {
                       {row0, col0, val0, empty_b}
                   };
                   auto bad_b_res = gpu::batched_cg_csr(bad_b_list, 100, 1e-10);
-                  t.expect(!bad_b_res.has_value() && bad_b_res.error() == MathError::domain_error,
+                  t.expect(!bad_b_res.has_value() && bad_b_res == std::unexpected(MathError::domain_error),
                            "system with empty b yields domain_error");
 
                   auto neg_tol_res = gpu::batched_cg_csr(sys_list, 100, -1.0);
-                  t.expect(!neg_tol_res.has_value() && neg_tol_res.error() == MathError::domain_error,
+                  t.expect(!neg_tol_res.has_value() && neg_tol_res == std::unexpected(MathError::domain_error),
                            "negative tol yields domain_error");
 
                   // 6. Larger batch: exercises the one-block-per-system launch across many blocks
@@ -1900,36 +1900,36 @@ auto main() -> int {
                   // 6. Domain guards
                   std::vector<double> empty_b;
                   auto bad_b = gpu::gmres_csr(row_offsets, col_indices, values, empty_b, max_iters, tol, restart);
-                  t.expect(!bad_b.has_value() && bad_b.error() == MathError::domain_error,
+                  t.expect(!bad_b.has_value() && bad_b == std::unexpected(MathError::domain_error),
                            "empty b yields domain_error");
 
                   std::vector<int> bad_row_offsets = {0, 2};
                   auto bad_row = gpu::gmres_csr(bad_row_offsets, col_indices, values, b, max_iters, tol, restart);
-                  t.expect(!bad_row.has_value() && bad_row.error() == MathError::domain_error,
+                  t.expect(!bad_row.has_value() && bad_row == std::unexpected(MathError::domain_error),
                            "bad row_offsets length yields domain_error");
 
                   std::vector<int> bad_cols = col_indices;
                   if (!bad_cols.empty()) bad_cols.pop_back();
                   auto bad_col = gpu::gmres_csr(row_offsets, bad_cols, values, b, max_iters, tol, restart);
-                  t.expect(!bad_col.has_value() && bad_col.error() == MathError::domain_error,
+                  t.expect(!bad_col.has_value() && bad_col == std::unexpected(MathError::domain_error),
                            "mismatched col_indices/values length yields domain_error");
 
                   auto bad_restart = gpu::gmres_csr(row_offsets, col_indices, values, b, max_iters, tol, 0);
-                  t.expect(!bad_restart.has_value() && bad_restart.error() == MathError::domain_error,
+                  t.expect(!bad_restart.has_value() && bad_restart == std::unexpected(MathError::domain_error),
                            "restart < 1 yields domain_error");
 
                   auto neg_it = gpu::gmres_csr(row_offsets, col_indices, values, b, -1, tol, restart);
-                  t.expect(!neg_it.has_value() && neg_it.error() == MathError::domain_error,
+                  t.expect(!neg_it.has_value() && neg_it == std::unexpected(MathError::domain_error),
                            "negative max_iters yields domain_error");
 
                   auto neg_tol = gpu::gmres_csr(row_offsets, col_indices, values, b, max_iters, -1.0, restart);
-                  t.expect(!neg_tol.has_value() && neg_tol.error() == MathError::domain_error,
+                  t.expect(!neg_tol.has_value() && neg_tol == std::unexpected(MathError::domain_error),
                            "negative tol yields domain_error");
 
                   std::vector<int> oob_cols = col_indices;
                   if (!oob_cols.empty()) oob_cols[0] = n;
                   auto oob = gpu::gmres_csr(row_offsets, oob_cols, values, b, max_iters, tol, restart);
-                  t.expect(!oob.has_value() && oob.error() == MathError::domain_error,
+                  t.expect(!oob.has_value() && oob == std::unexpected(MathError::domain_error),
                            "out-of-range col index yields domain_error");
               })
         .test("batched_lm_curvefit (Family I)", [](TestContext& t) {
@@ -2280,26 +2280,26 @@ auto main() -> int {
                 std::vector<double> t_short = {1.0, 2.0};
                 gpu::CurveFitProblem p_mismatch{.model = gpu::FitModel::exponential, .t = t_short, .y = y_good, .theta0 = th3};
                 auto res_mismatch = gpu::batched_curve_fit_lm(std::span<const gpu::CurveFitProblem>{&p_mismatch, 1});
-                t.expect(!res_mismatch.has_value() && res_mismatch.error() == MathError::domain_error,
+                t.expect(!res_mismatch.has_value() && res_mismatch == std::unexpected(MathError::domain_error),
                          "mismatched t/y lengths yield domain_error");
 
                 std::vector<double> empty_vec;
                 gpu::CurveFitProblem p_empty{.model = gpu::FitModel::exponential, .t = empty_vec, .y = empty_vec, .theta0 = th3};
                 auto res_empty = gpu::batched_curve_fit_lm(std::span<const gpu::CurveFitProblem>{&p_empty, 1});
-                t.expect(!res_empty.has_value() && res_empty.error() == MathError::domain_error,
+                t.expect(!res_empty.has_value() && res_empty == std::unexpected(MathError::domain_error),
                          "empty t yields domain_error");
 
                 std::vector<double> t_2 = {1.0, 2.0};
                 std::vector<double> y_2 = {1.0, 2.0};
                 gpu::CurveFitProblem p_under{.model = gpu::FitModel::exponential, .t = t_2, .y = y_2, .theta0 = th3};
                 auto res_under = gpu::batched_curve_fit_lm(std::span<const gpu::CurveFitProblem>{&p_under, 1});
-                t.expect(!res_under.has_value() && res_under.error() == MathError::domain_error,
+                t.expect(!res_under.has_value() && res_under == std::unexpected(MathError::domain_error),
                          "under-determined n < m yields domain_error");
 
                 std::vector<double> th4 = {1.0, 1.0, 1.0, 1.0};
                 gpu::CurveFitProblem p_arity{.model = gpu::FitModel::gaussian, .t = t_good, .y = y_good, .theta0 = th4};
                 auto res_arity = gpu::batched_curve_fit_lm(std::span<const gpu::CurveFitProblem>{&p_arity, 1});
-                t.expect(!res_arity.has_value() && res_arity.error() == MathError::domain_error,
+                t.expect(!res_arity.has_value() && res_arity == std::unexpected(MathError::domain_error),
                          "wrong model arity yields domain_error");
 
                 std::vector<double> th9(9, 1.0);
@@ -2307,32 +2307,32 @@ auto main() -> int {
                 std::vector<double> y9(10, 1.0);
                 gpu::CurveFitProblem p_m9{.model = gpu::FitModel::polynomial, .t = t9, .y = y9, .theta0 = th9};
                 auto res_m9 = gpu::batched_curve_fit_lm(std::span<const gpu::CurveFitProblem>{&p_m9, 1});
-                t.expect(!res_m9.has_value() && res_m9.error() == MathError::domain_error,
+                t.expect(!res_m9.has_value() && res_m9 == std::unexpected(MathError::domain_error),
                          "polynomial m=9 yields domain_error");
 
                 std::vector<double> y_nan = {1.0, std::numeric_limits<double>::quiet_NaN(), 3.0, 4.0};
                 gpu::CurveFitProblem p_nan{.model = gpu::FitModel::exponential, .t = t_good, .y = y_nan, .theta0 = th3};
                 auto res_nan = gpu::batched_curve_fit_lm(std::span<const gpu::CurveFitProblem>{&p_nan, 1});
-                t.expect(!res_nan.has_value() && res_nan.error() == MathError::domain_error,
+                t.expect(!res_nan.has_value() && res_nan == std::unexpected(MathError::domain_error),
                          "NaN in y yields domain_error");
 
                 std::vector<double> t_zero = {0.0, 1.0, 2.0, 3.0};
                 std::vector<double> th2 = {1.0, 1.0};
                 gpu::CurveFitProblem p_pow0{.model = gpu::FitModel::power_law, .t = t_zero, .y = y_good, .theta0 = th2};
                 auto res_pow0 = gpu::batched_curve_fit_lm(std::span<const gpu::CurveFitProblem>{&p_pow0, 1});
-                t.expect(!res_pow0.has_value() && res_pow0.error() == MathError::domain_error,
+                t.expect(!res_pow0.has_value() && res_pow0 == std::unexpected(MathError::domain_error),
                          "power_law with t containing 0 yields domain_error");
 
                 gpu::CurveFitProblem p_ok{.model = gpu::FitModel::exponential, .t = t_good, .y = y_good, .theta0 = th3};
                 auto res_neg_iter = gpu::batched_curve_fit_lm(std::span<const gpu::CurveFitProblem>{&p_ok, 1}, gpu::LmFitOptions{}.with_max_iter(-1));
-                t.expect(!res_neg_iter.has_value() && res_neg_iter.error() == MathError::domain_error,
+                t.expect(!res_neg_iter.has_value() && res_neg_iter == std::unexpected(MathError::domain_error),
                          "negative max_iter yields domain_error");
 
                 std::vector<double> t_huge = {1e3, 1e3 + 1, 1e3 + 2, 1e3 + 3};
                 std::vector<double> th_overflow = {1.0, 1e6, 0.0};
                 gpu::CurveFitProblem p_oflow{.model = gpu::FitModel::exponential, .t = t_huge, .y = y_good, .theta0 = th_overflow};
                 auto res_oflow = gpu::batched_curve_fit_lm(std::span<const gpu::CurveFitProblem>{&p_oflow, 1});
-                t.expect(!res_oflow.has_value() && res_oflow.error() == MathError::domain_error,
+                t.expect(!res_oflow.has_value() && res_oflow == std::unexpected(MathError::domain_error),
                          "non-finite start residual yields domain_error");
             }
 
@@ -2346,7 +2346,7 @@ auto main() -> int {
                 const std::span<const double> huge_span(t_buf.data(), int_max + 5);
                 gpu::CurveFitProblem p_huge{.model = gpu::FitModel::exponential, .t = huge_span, .y = huge_span, .theta0 = th0};
                 auto res_huge = gpu::batched_curve_fit_lm(std::span<const gpu::CurveFitProblem>{&p_huge, 1});
-                t.expect(!res_huge.has_value() && res_huge.error() == MathError::overflow,
+                t.expect(!res_huge.has_value() && res_huge == std::unexpected(MathError::overflow),
                          "span size exceeding INT_MAX yields overflow error");
             }
 
@@ -2433,6 +2433,62 @@ auto main() -> int {
                 }
             }
         })
+        .test("gpu_csr_that_reaches_outside_its_arrays_is_refused",
+              [](TestContext& t) {
+                  const std::vector<double> b{1.0, 1.0};
+                  const std::vector<double> values{2.0, 2.0};
+                  const std::vector<int> diagonal{0, 1};
+                  const auto cg = [&](const std::vector<int>& rows, const std::vector<int>& cols) {
+                      const auto r = gpu::cg_csr(rows, cols, values, b);
+                      return !r && r == std::unexpected(MathError::domain_error);
+                  };
+                  const auto bfs = [](const std::vector<int>& rows, const std::vector<int>& cols) {
+                      const auto r = gpu::bfs(rows, cols, 0);
+                      return !r && r == std::unexpected(MathError::gpu_error);
+                  };
+                  const std::vector<int> rows{0, 1, 2};
+                  t.expect(!cg(rows, diagonal), "a diagonal matrix is accepted");
+                  t.expect(!bfs(rows, diagonal), "a graph with loops is accepted");
+                  for (const auto& cols : {std::vector{0, 2}, std::vector{0, -1}}) {
+                      t.expect(cg(rows, cols), "cg: a column outside the matrix");
+                      t.expect(bfs(rows, cols), "bfs: a neighbour outside the graph");
+                  }
+                  for (const auto& bad : {std::vector{0, 1, 3}, std::vector{0, 2, 1},
+                                          std::vector{-1, 1, 2}}) {
+                      t.expect(cg(bad, diagonal), "cg: row offsets outside the arrays");
+                      t.expect(bfs(bad, diagonal), "bfs: row offsets outside the arrays");
+                  }
+              })
+        .test("gpu_dawson_of_a_large_argument_is_one_over_twice_it",
+              [](TestContext& t) {
+                  const std::vector<double> x{1e3, -1.304927266077045e288, 1e300};
+                  const auto r = gpu::dawson_batch(x);
+                  t.expect(r.has_value(), "large arguments are in the domain");
+                  for (const auto& [xi, value] : std::views::zip(x, r.value_or(x))) {
+                      t.expect(std::abs(2.0 * xi * value - 1.0) < 1e-6, "F(x) ~ 1/(2x)");
+                  }
+              })
+        .test("gpu_sweep_at_a_pole_on_the_axis_is_infinite_as_on_the_cpu",
+              [](TestContext& t) {
+                  using nimblecas::Rational;
+                  using nimblecas::RationalPoly;
+                  const auto poly = [](std::vector<Rational> c) {
+                      return RationalPoly::from_coeffs(std::move(c));
+                  };
+                  // 1 / (1 + s^2) has the pole i.
+                  const Rational one = Rational::from_int(1);
+                  const auto tf = nimblecas::TransferFunction::make(
+                      poly({one}), poly({one, Rational::from_int(0), one}));
+                  t.expect(tf.has_value(), "the transfer function is valid");
+                  if (!tf) {
+                      return;
+                  }
+                  const std::vector<double> omega{1.0};
+                  const auto bode = gpu::bode_sweep(*tf, omega);
+                  const auto trace = gpu::nyquist_sweep(*tf, omega);
+                  t.expect(bode && std::isinf(bode->front().magnitude_db), "infinite magnitude");
+                  t.expect(trace && std::isinf(trace->front().re), "infinite real part");
+              })
         .test("gpu_index_probe_matches_the_cpu_kernel_bit_for_bit",
               [](nimblecas::testing::TestContext& t) {
                   // The whole justification for the GPU path is that it computes exactly what

@@ -73,7 +73,7 @@ auto main() -> int {
                   const Expr Fx =
                       Expr::product({x, Expr::power(Expr::sum({I(1), Expr::power(yp, I(2))}),
                                                     R(1, 2))});
-                  t.expect(beltrami_identity(Fx, "y", "yp", "x").error() == MathError::domain_error,
+                  t.expect(beltrami_identity(Fx, "y", "yp", "x") == std::unexpected(MathError::domain_error),
                            "Beltrami rejects an integrand with explicit x");
               })
         .test("harmonic_oscillator",
@@ -199,8 +199,8 @@ auto main() -> int {
                                ConstraintClass::holonomic,
                            "d(x y z) is exact (holonomic)");
                   // Dimension mismatch is a domain error.
-                  t.expect(classify_pfaffian({y, x}, {"x", "y", "z"}).error() ==
-                               MathError::domain_error,
+                  t.expect(classify_pfaffian({y, x}, {"x", "y", "z"}) ==
+                               std::unexpected(MathError::domain_error),
                            "coeff/var count mismatch fails");
               })
         .run();

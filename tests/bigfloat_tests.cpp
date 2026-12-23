@@ -162,15 +162,15 @@ auto main() -> int {
               })
         .test("error_paths",
               [](TestContext& t) {
-                  t.expect(bf(1, 64).divide(bf(0, 64), 64).error() == MathError::division_by_zero,
+                  t.expect(bf(1, 64).divide(bf(0, 64), 64) == std::unexpected(MathError::division_by_zero),
                            "divide by zero -> division_by_zero");
-                  t.expect(bf(-1, 64).sqrt(64).error() == MathError::domain_error,
+                  t.expect(bf(-1, 64).sqrt(64) == std::unexpected(MathError::domain_error),
                            "sqrt(-1) -> domain_error");
-                  t.expect(BigFloat::from_string("1.2.3", 64).error() == MathError::syntax_error,
+                  t.expect(BigFloat::from_string("1.2.3", 64) == std::unexpected(MathError::syntax_error),
                            "malformed literal -> syntax_error");
-                  t.expect(BigFloat::from_string("1e", 64).error() == MathError::syntax_error,
+                  t.expect(BigFloat::from_string("1e", 64) == std::unexpected(MathError::syntax_error),
                            "dangling exponent -> syntax_error");
-                  t.expect(BigFloat::from_i64(5, 0).error() == MathError::domain_error,
+                  t.expect(BigFloat::from_i64(5, 0) == std::unexpected(MathError::domain_error),
                            "non-positive precision -> domain_error");
               })
         .test("batched_reductions",

@@ -56,7 +56,7 @@ auto entropy_from_traces(const Word& w) -> Verdict {
     const auto [a, n] = square(w);
     const auto h = subshift_entropy(a, n);
     if (!h) {
-        return h.error() == MathError::undefined_value ? fuzz::skip() : Verdict{std::string{to_string_view(h.error())}};
+        return h == std::unexpected(MathError::undefined_value) ? fuzz::skip() : Verdict{std::string{to_string_view(h.error())}};
     }
     // trace(A^m) <= n rho^m for every m.
     const auto p = subshift_periodic_points(a, n, 24);

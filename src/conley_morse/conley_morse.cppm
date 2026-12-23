@@ -8,7 +8,7 @@
 //
 // Errors:
 //   domain_error     bad input, or an enclosure that returned bounds out of order
-//   not_implemented  more than 3 dimensions or 2^18 boxes
+//   not_implemented  more than 3 dimensions, 2^18 boxes or 2^20 edges between boxes
 
 export module nimblecas.conley_morse;
 

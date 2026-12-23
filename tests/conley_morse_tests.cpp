@@ -74,7 +74,7 @@ auto errors(TestContext& t) -> void {
     const auto map = logistic_enclosure(2);
     t.expect(!morse_decomposition(map, Vec{1}, Vec{0}, Sizes{4}), "empty domain");
     t.expect(!morse_decomposition(map, Vec{0}, Vec{1}, Sizes{0}), "no boxes");
-    t.expect(morse_decomposition(map, Vec{0}, Vec{1}, Sizes{1'000'000}).error() == MathError::not_implemented, "big");
+    t.expect(morse_decomposition(map, Vec{0}, Vec{1}, Sizes{1'000'000}) == std::unexpected(MathError::not_implemented), "big");
     t.expect(!morse_decomposition(map, Vec{0, 0}, Vec{1, 1}, Sizes{2, 2}), "wrong dimension");
     // A map that leaves the domain has nothing recurrent in it.
     const BoxEnclosure away = [](std::span<const double>, std::span<const double>, std::span<double> l,

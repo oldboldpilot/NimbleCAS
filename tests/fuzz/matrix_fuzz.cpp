@@ -155,7 +155,7 @@ auto entrywise(const Matrix& a, const Matrix& b, const Rational& s) -> fuzz::Ver
     const auto sum = a.add(b);
     const auto difference = a.subtract(b);
     if (a.rows() != b.rows() || a.cols() != b.cols()) {
-        return holds(!sum && !difference && sum.error() == MathError::domain_error,
+        return holds(!sum && !difference && sum == std::unexpected(MathError::domain_error),
                      "added different shapes");
     }
     for (const auto& v : {is(sum, zip(widen(a), widen(b), false), small),
@@ -170,7 +170,7 @@ auto entrywise(const Matrix& a, const Matrix& b, const Rational& s) -> fuzz::Ver
 auto multiplication(const Matrix& a, const Matrix& b) -> fuzz::Verdict {
     const auto r = a.multiply(b);
     if (a.cols() != b.rows()) {
-        return holds(!r && r.error() == MathError::domain_error, "multiplied mismatched shapes");
+        return holds(!r && r == std::unexpected(MathError::domain_error), "multiplied mismatched shapes");
     }
     if (r && (r->rows() != a.rows() || r->cols() != b.cols())) {
         return "wrong shape";
@@ -245,7 +245,7 @@ auto ragged(const std::vector<std::int64_t>& widths) -> fuzz::Verdict {
                       widths.end();
     const auto m = Matrix::from_rows(std::move(rows));
     return holds(even ? m && m->rows() == widths.size()
-                      : !m && m.error() == MathError::domain_error,
+                      : !m && m == std::unexpected(MathError::domain_error),
                  "accepted a ragged list, or refused an even one");
 }
 
@@ -253,7 +253,7 @@ auto determinant_and_trace(const Matrix& a) -> fuzz::Verdict {
     const auto det = a.determinant();
     const auto trace = a.trace();
     if (!a.is_square()) {
-        return holds(!det && !trace && det.error() == MathError::domain_error, "not square");
+        return holds(!det && !trace && det == std::unexpected(MathError::domain_error), "not square");
     }
     const auto g = widen(a);
     BigRational diagonal;
@@ -282,11 +282,11 @@ auto rank(const Matrix& a) -> fuzz::Verdict {
 auto solution(const Matrix& a, const Matrix& b) -> fuzz::Verdict {
     const auto x = a.solve(b);
     if (!a.is_square() || a.rows() != b.rows()) {
-        return holds(!x && x.error() == MathError::domain_error, "solved mismatched shapes");
+        return holds(!x && x == std::unexpected(MathError::domain_error), "solved mismatched shapes");
     }
     const bool singular = minor_rank(widen(a), a.cols()) < static_cast<std::int64_t>(a.rows());
     if (!x) {
-        if (x.error() == MathError::domain_error) {
+        if (x == std::unexpected(MathError::domain_error)) {
             return holds(singular, "called a regular system singular");
         }
         return refusal(x.error(), is_small(a) && is_small(b));
@@ -299,11 +299,11 @@ auto solution(const Matrix& a, const Matrix& b) -> fuzz::Verdict {
 auto inversion(const Matrix& a) -> fuzz::Verdict {
     const auto inv = a.inverse();
     if (!a.is_square()) {
-        return holds(!inv && inv.error() == MathError::domain_error, "not square");
+        return holds(!inv && inv == std::unexpected(MathError::domain_error), "not square");
     }
     const bool singular = minor_rank(widen(a), a.cols()) < static_cast<std::int64_t>(a.rows());
     if (!inv) {
-        if (inv.error() == MathError::domain_error) {
+        if (inv == std::unexpected(MathError::domain_error)) {
             return holds(singular, "called a regular matrix singular");
         }
         return refusal(inv.error(), is_small(a));

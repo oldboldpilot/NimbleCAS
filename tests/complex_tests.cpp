@@ -59,7 +59,7 @@ auto main() -> int {
                   // (1 + i)/(1 - i) = i
                   t.expect(cx(1, 1).divide(cx(1, -1)).value() == Complex::i(), "(1+i)/(1-i) = i");
                   // dividing by the zero complex number is reported, not undefined
-                  t.expect(cx(1, 1).divide(Complex{}).error() == MathError::division_by_zero,
+                  t.expect(cx(1, 1).divide(Complex{}) == std::unexpected(MathError::division_by_zero),
                            "divide by zero is division_by_zero");
               })
         .test("reciprocal",
@@ -69,7 +69,7 @@ auto main() -> int {
                   t.expect(r == cx(0, -1), "reciprocal(i) = -i");
                   t.expect(r == Complex::i().negate().value(), "reciprocal(i) = -i (via negate)");
                   // reciprocal of zero fails
-                  t.expect(Complex{}.reciprocal().error() == MathError::division_by_zero,
+                  t.expect(Complex{}.reciprocal() == std::unexpected(MathError::division_by_zero),
                            "reciprocal(0) is division_by_zero");
               })
         .test("predicates",

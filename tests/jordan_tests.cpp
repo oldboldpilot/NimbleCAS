@@ -217,6 +217,11 @@ using BigAlgMat = std::vector<std::vector<BigAlgebraicNumber>>;
 auto main() -> int {
     return TestSuite("nimblecas.jordan")
         // ---------------------------------------------------------------- Tier 1 ----
+        .test("order_above_the_budget_is_refused",
+              [](TestContext& t) {
+                  const auto got = nimblecas::rational_jordan_form(Matrix::identity(9));
+                  t.expect(!got && got == std::unexpected(MathError::not_implemented), "order 9");
+              })
         .test("already_jordan_2x2_block",
               [](TestContext& t) {
                   // A = [[2,1],[0,2]] is a single 2x2 Jordan block (eigenvalue 2, defective).
@@ -370,11 +375,11 @@ auto main() -> int {
                   // [[0,-1],[1,0]] has char poly x^2+1: no rational eigenvalues, so no
                   // Jordan form over Q. rational_jordan_form must refuse (domain_error).
                   const auto rot = mat({{ri(0), ri(-1)}, {ri(1), ri(0)}});
-                  t.expect(nimblecas::rational_jordan_form(rot).error() == MathError::domain_error,
+                  t.expect(nimblecas::rational_jordan_form(rot) == std::unexpected(MathError::domain_error),
                            "non-splitting char poly => domain_error");
                   // Non-square input is a domain_error too.
                   const auto rect = mat({{ri(1), ri(2), ri(3)}, {ri(4), ri(5), ri(6)}});
-                  t.expect(nimblecas::rational_jordan_form(rect).error() == MathError::domain_error,
+                  t.expect(nimblecas::rational_jordan_form(rect) == std::unexpected(MathError::domain_error),
                            "non-square => domain_error");
               })
         // ---------------------------------------------------------------- Tier 2 ----
@@ -548,12 +553,12 @@ auto main() -> int {
                                       {ri(0), ri(1), ri(0)}});
                   auto jf_cubic = nimblecas::jordan_form(A);
                   t.expect(!jf_cubic.has_value() &&
-                               (jf_cubic.error() == MathError::not_implemented ||
-                                jf_cubic.error() == MathError::overflow),
+                               (jf_cubic == std::unexpected(MathError::not_implemented) ||
+                                jf_cubic == std::unexpected(MathError::overflow)),
                            "cubic splitting field beyond the exact envelope => honest refusal");
                   // And rational_jordan_form refuses it (no rational eigenvalue) as domain_error.
                   auto rjf_cubic = nimblecas::rational_jordan_form(A);
-                  t.expect(!rjf_cubic.has_value() && rjf_cubic.error() == MathError::domain_error,
+                  t.expect(!rjf_cubic.has_value() && rjf_cubic == std::unexpected(MathError::domain_error),
                            "x^3 - 2 does not split over Q => domain_error");
                   // jordan_structure needs no splitting field at all, so it still answers
                   // exactly over Q: the honest fallback when jordan_form must refuse.
@@ -570,6 +575,39 @@ auto main() -> int {
                            "block_sizes {1} (diagonalizable over the splitting field)");
               })
         // -------------------------------------------------- Tier 3 (bignum) ----
+        .test("jordan_form_bignum_of_a_cubic_with_a_degree_six_field",
+              [](TestContext& t) {
+                  // Found slow by fuzzing. The characteristic polynomial, by hand expansion,
+                  // is x^3 + 3x^2 + 7x - 8: irreducible with one real root, so three simple
+                  // eigenvalues in a field of degree 6.
+                  const auto a = mat({{ri(-2), ri(-3), ri(3)},
+                                      {ri(0), ri(1), ri(-1)},
+                                      {ri(-3), ri(-2), ri(-2)}});
+                  const auto jf = nimblecas::jordan_form_bignum(a);
+                  t.expect(jf.has_value(), "within the budget");
+                  if (!jf) {
+                      return;
+                  }
+                  t.expect(jf->field.degree() == 6, "degree of the splitting field");
+                  const auto am = big_embed(a, jf->field);
+                  for (std::size_t i = 0; i < 3; ++i) {
+                      for (std::size_t j = 0; j < 3; ++j) {
+                          auto left = jf->field.zero();
+                          auto right = jf->field.zero();
+                          for (std::size_t k = 0; k < 3; ++k) {
+                              left = left.add(am.at(i).at(k).multiply(jf->transform.at(k).at(j))
+                                                  .value())
+                                         .value();
+                              right = right.add(jf->transform.at(i)
+                                                    .at(k)
+                                                    .multiply(jf->jordan.at(k).at(j))
+                                                    .value())
+                                          .value();
+                          }
+                          t.expect(left.is_equal(right), "A P == P J");
+                      }
+                  }
+              })
         .test("cubic_splitting_field_bignum_diagonalizes",
               [](TestContext& t) {
                   // Companion of x^3 - 2 -- the SAME matrix the int64 jordan_form refuses
@@ -632,7 +670,7 @@ auto main() -> int {
                   // int64 tier. A = diag(2, 3): char poly (x-2)(x-3).
                   const auto A = mat({{ri(2), ri(0)}, {ri(0), ri(3)}});
                   auto jf = nimblecas::jordan_form_bignum(A);
-                  t.expect(!jf.has_value() && jf.error() == MathError::domain_error,
+                  t.expect(!jf.has_value() && jf == std::unexpected(MathError::domain_error),
                            "char poly splits over Q => domain_error");
               })
         .test("two_distinct_quadratics_splitting_field",
@@ -654,8 +692,8 @@ auto main() -> int {
                       // field, whose Trager norm (degree deg(L)*deg(f) = 8 here) overflows int64
                       // Rational. An honest overflow / not_implemented is the current envelope
                       // boundary; jordan_structure stays exact. A re-embedding driver lifts this.
-                      t.expect(jf.error() == MathError::overflow ||
-                                   jf.error() == MathError::not_implemented,
+                      t.expect(jf == std::unexpected(MathError::overflow) ||
+                                   jf == std::unexpected(MathError::not_implemented),
                                "two quadratics: success OR honest overflow/not_implemented");
                       return;
                   }
@@ -704,11 +742,11 @@ auto main() -> int {
                   // A matrix that splits over Q has no extension: jordan_form defers to
                   // rational_jordan_form with a domain_error.
                   const auto split = mat({{ri(2), ri(1)}, {ri(0), ri(2)}});
-                  t.expect(nimblecas::jordan_form(split).error() == MathError::domain_error,
+                  t.expect(nimblecas::jordan_form(split) == std::unexpected(MathError::domain_error),
                            "splits over Q => domain_error (use rational_jordan_form)");
                   // Non-square input is a domain_error.
                   const auto rect = mat({{ri(1), ri(2), ri(3)}, {ri(4), ri(5), ri(6)}});
-                  t.expect(nimblecas::jordan_form(rect).error() == MathError::domain_error,
+                  t.expect(nimblecas::jordan_form(rect) == std::unexpected(MathError::domain_error),
                            "non-square => domain_error");
               })
         // ------------------------------------------------------- jordan_structure ----
@@ -860,7 +898,7 @@ auto main() -> int {
         .test("structure_non_square_is_domain_error",
               [](TestContext& t) {
                   const auto rect = mat({{ri(1), ri(2), ri(3)}, {ri(4), ri(5), ri(6)}});
-                  t.expect(nimblecas::jordan_structure(rect).error() == MathError::domain_error,
+                  t.expect(nimblecas::jordan_structure(rect) == std::unexpected(MathError::domain_error),
                            "non-square => domain_error");
               })
         .run();

@@ -300,42 +300,72 @@ auto winding_count(const MatrixFunction& t, ComplexDouble centre, double radius)
     if (failed) {
         return make_error<std::size_t>(*failed);
     }
-    const std::size_t segments = std::max<std::size_t>(128, 16 * n);
-    double total = 0.0;
+    // One pass over `segments` parts of the circle. A part counts as resolved when the argument
+    // turns by at most 1 radian over it; the others are halved until they are.
+    struct Pass {
+        double turns = 0.0;
+        bool resolved = false;  // most parts needed no halving
+    };
     struct Point {
         double angle;
         ComplexDouble phase;
+        bool halved = false;
     };
-    Point here{0.0, at_zero};
-    std::vector<Point> ahead;
-    for (std::size_t j = segments; j > 0; --j) {
-        const double angle = 2.0 * std::numbers::pi * static_cast<double>(j) / static_cast<double>(segments);
-        ahead.push_back({angle, j == segments ? at_zero : phase(angle)});
-    }
-    while (!ahead.empty() && !failed) {
-        const Point next = ahead.back();
-        const double turn = std::arg(next.phase / here.phase);
-        if (std::abs(turn) <= 1.0) {
-            total += turn;
-            here = next;
-            ahead.pop_back();
-            continue;
+    std::mt19937_64 random(20260731);
+    constexpr double whole = 2.0 * std::numbers::pi;
+    const auto pass = [&](std::size_t segments) {
+        // The parts have unequal lengths. With equal ones a turn of 2 pi for each, as for
+        // z^segments on the unit circle, looks like no turn at all.
+        std::vector<Point> ahead{{whole, at_zero}};
+        for (std::size_t j = segments - 1; j > 0 && !failed; --j) {
+            const double jitter = static_cast<double>(random() >> 11) * 0x1p-54 - 0.25;
+            const double angle = whole * (static_cast<double>(j) + jitter) / static_cast<double>(segments);
+            ahead.push_back({angle, phase(angle)});
         }
-        if (next.angle - here.angle < 1e-10 || evaluations > 100000) {
-            failed = MathError::not_converged;
-            break;
+        Pass out;
+        double total = 0.0;
+        std::size_t halved = 0;
+        Point here{0.0, at_zero};
+        while (!ahead.empty() && !failed) {
+            const Point next = ahead.back();
+            const double turn = std::arg(next.phase / here.phase);
+            if (std::abs(turn) <= 1.0) {
+                total += turn;
+                here = next;
+                ahead.pop_back();
+                continue;
+            }
+            if (next.angle - here.angle < 1e-10 || evaluations > 200000) {
+                failed = MathError::not_converged;
+                break;
+            }
+            if (!next.halved) {
+                ++halved;
+                ahead.back().halved = true;
+            }
+            const double middle = 0.5 * (here.angle + next.angle);
+            ahead.push_back({middle, phase(middle), true});
         }
-        const double middle = 0.5 * (here.angle + next.angle);
-        ahead.push_back({middle, phase(middle)});
+        out.turns = std::round(total / whole);
+        out.resolved = 4 * halved <= segments;
+        return out;
+    };
+    // Two passes in a row, on different points and the second twice as fine, must be resolved and
+    // agree.
+    std::optional<double> before;
+    for (std::size_t segments = std::max<std::size_t>(128, 16 * n); evaluations + segments <= 200000; segments *= 2) {
+        const Pass now = pass(segments);
+        if (failed) {
+            return make_error<std::size_t>(*failed);
+        }
+        if (now.resolved && before == now.turns) {
+            // A negative number of turns means poles inside.
+            return now.turns < 0.0 ? make_error<std::size_t>(MathError::domain_error)
+                                   : Result<std::size_t>{static_cast<std::size_t>(now.turns)};
+        }
+        before = now.resolved ? std::optional{now.turns} : std::nullopt;
     }
-    if (failed) {
-        return make_error<std::size_t>(*failed);
-    }
-    const double turns = std::round(total / (2.0 * std::numbers::pi));
-    if (turns < 0.0) {
-        return make_error<std::size_t>(MathError::domain_error);  // poles inside
-    }
-    return static_cast<std::size_t>(turns);
+    return make_error<std::size_t>(MathError::not_converged);
 }
 
 auto contour_eigen(const MatrixFunction& t, ComplexDouble centre, double radius, const EigenOptions& options)

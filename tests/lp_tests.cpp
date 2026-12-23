@@ -98,20 +98,20 @@ auto main() -> int {
                   const std::vector<Rational> b_neg{ri(4), ri(-1)};
                   const std::vector<Rational> c1{ri(1), ri(1)};
                   auto r1 = maximize(A1, b_neg, c1);
-                  t.expect(!r1.has_value() && r1.error() == MathError::domain_error,
+                  t.expect(!r1.has_value() && r1 == std::unexpected(MathError::domain_error),
                            "negative b entry is a domain error");
 
                   // A ragged A: the second row has a different width than c.
                   const std::vector<std::vector<Rational>> A_ragged{{ri(1), ri(0)}, {ri(1)}};
                   const std::vector<Rational> b2{ri(4), ri(3)};
                   auto r2 = maximize(A_ragged, b2, c1);
-                  t.expect(!r2.has_value() && r2.error() == MathError::domain_error,
+                  t.expect(!r2.has_value() && r2 == std::unexpected(MathError::domain_error),
                            "ragged A is a domain error");
 
                   // b length disagreeing with the number of constraints.
                   const std::vector<Rational> b_short{ri(4)};
                   auto r3 = maximize(A1, b_short, c1);
-                  t.expect(!r3.has_value() && r3.error() == MathError::domain_error,
+                  t.expect(!r3.has_value() && r3 == std::unexpected(MathError::domain_error),
                            "b length mismatch is a domain error");
               })
         .run();

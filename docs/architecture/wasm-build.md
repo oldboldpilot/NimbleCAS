@@ -83,26 +83,26 @@ The wasm libc++ `std` module **source** ships in the emscripten sysroot:
    native-behavior change.
 4. **Exclude `nimblecas.gpu`** (CUDA) and the nanobind Python bindings from the wasm
    configuration.
-5. **Entry surface.** Decide the exported C ABI / Embind surface the browser calls
+5. **Entry surface.** Decide the functions that the browser calls
    (e.g. parse → simplify → to_latex, or evaluate an expression), then wire it into the
    `web/` front-end alongside the existing freestanding kernel.
 
 Once (1)–(4) are in place, the front-end can call the real engine in-browser rather
-than only the freestanding `poly_eval` kernel. The hard unknown (named modules +
+than only the freestanding polynomial kernel. The hard unknown (named modules +
 `import std` on wasm) is already resolved above.
 
 ## Status of the slice (DONE — symbolic core + numeric/linear-algebra chain)
 
-The slice now covers the symbolic core **and** the numeric / linear-algebra chain, built
+The slice now covers the symbolic core **and** the exact linear-algebra chain, built
 and verified end to end:
 
-- **Modules** — `core, parallel, simd, polynomial, ratpoly, matrix, roots, numeric,
-  matdecomp, bandsolve, eigen, symbolic, cache, simplify, diff, latex, reader` (17
-  modules), in dependency order.
+- **Modules** — those that the entry unit imports, directly or not: `core, parallel, simd,
+  polynomial, ratpoly, matrix, symbolic, cache, simplify, latex, reader, evalnum` (12
+  modules). The script finds them, their order and their implementation units.
 - **Toolchain** — rather than CMake's still-unreliable module scanning under emscripten,
   [`scripts/build-wasm-slice.sh`](../../scripts/build-wasm-slice.sh) drives the proven
-  two-phase recipe over all 17 modules, links the entry TU, and emits `nimblecas.js` +
-  `nimblecas.wasm` (~397 KB).
+  two-phase recipe over these modules, links the entry TU, and emits `nimblecas.js` +
+  `nimblecas.wasm` (~434 KB).
 - **(2) TBB** — handled with no code change: `nimblecas.parallel` selects its serial
   backend on wasm because `__has_include(<tbb/parallel_for.h>)` is false there.
 - **(3) SIMD** — handled with a source-level portability guard, not a code-change-free
@@ -122,13 +122,14 @@ and verified end to end:
 - **(4) Excluded** — `nimblecas.gpu` (CUDA) and the nanobind Python bindings are simply
   not part of the slice configuration.
 - **(5) Entry surface** — [`src/wasm/wasm_entry.cpp`](../../src/wasm/wasm_entry.cpp)
-  exposes two endpoints, both the same exact-over-ℚ engine as native, never a crash or a
+  registers three functions with embind, all the same exact-over-ℚ engine as native, never a crash or a
   wrong value:
-  - `nimblecas_eval_latex(const char*)` — text → `parse` → `simplify` → `to_latex`.
-  - `nimblecas_matrix_det_latex(const char*)` — `"a,b;c,d"` (semicolon rows, comma cells,
+  - `nimblecas_eval_latex(text)` — text → `parse` → `simplify` → `to_latex`.
+  - `nimblecas_matrix_det_latex(text)` — `"a,b;c,d"` (semicolon rows, comma cells,
     each cell any expression reducing to an exact rational) → the linear-algebra chain
     (`matrix` → `ratpoly` → `polynomial` → `simd`) → the exact determinant → `to_latex`.
     Malformed/non-square/non-numeric input returns a `\text{…}` marker, never a guess.
+  - `nimblecas_sample_function_json(text, x0, x1, n)` — points of `y = f(x)` for a plot, as JSON.
 
 **Verified under node**:
 
@@ -147,7 +148,7 @@ and verified end to end:
 | `matrix_det_latex` | `1,x;2,3` (symbolic cell) | `\text{matrix error}` |
 | `matrix_det_latex` | `5,5;5,5` (singular) | `0` |
 
-Two front-ends use this ABI:
+Two front-ends use these functions:
 
 - [`web/cas-repl.html`](../../web/cas-repl.html) — a minimal standalone REPL (MathJax
   renders the LaTeX).
@@ -163,7 +164,7 @@ Two build notes learned wiring it in: emit a **true ES module** (`EXPORT_ES6`, s
 `nimblecas.js` carries `export default` and imports in the browser — `python
 http.server` serves `.mjs` as `text/plain`, which browsers reject), and use a **fixed
 heap** (`INITIAL_MEMORY=256MB`, no `ALLOW_MEMORY_GROWTH`) so a mid-call heap growth can't
-detach the buffer `ccall`'s string marshaling reads.
+detach the buffer from which embind reads the strings.
 
 **Still open:** widening the slice further as the front-end needs (e.g. `bigint`/`bigrational`
 for arbitrary precision, `cmatrix`/`quantum` for complex/operator algebra); none of these are

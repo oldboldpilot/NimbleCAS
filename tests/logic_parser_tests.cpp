@@ -174,20 +174,20 @@ auto main() -> int {
     auto r = parse_term("3.14");
     t.expect(!r.has_value(), "float literal 3.14 must not parse successfully");
     if (!r) {
-        t.expect(r.error() == MathError::not_implemented, "float literal returns MathError::not_implemented");
+        t.expect(r == std::unexpected(MathError::not_implemented), "float literal returns MathError::not_implemented");
     }
 
     auto r_clause = parse_clause("p(3.14).");
     t.expect(!r_clause.has_value(), "clause containing float literal 3.14 must not parse");
     if (!r_clause) {
-        t.expect(r_clause.error() == MathError::not_implemented, "clause containing float returns MathError::not_implemented");
+        t.expect(r_clause == std::unexpected(MathError::not_implemented), "clause containing float returns MathError::not_implemented");
     }
 })
 .test("parser_reports_overflow_for_integers_exceeding_64_bits", [](TestContext& t) {
     auto r = parse_term("99999999999999999999999999999999999999999999999999");
     t.expect(!r.has_value(), "integer exceeding 64 bits must fail to parse");
     if (!r) {
-        t.expect(r.error() == MathError::overflow, "overlarge integer yields MathError::overflow");
+        t.expect(r == std::unexpected(MathError::overflow), "overlarge integer yields MathError::overflow");
     }
 })
 .test("parser_accepts_int64_min_literal_but_rejects_positive_counterpart", [](TestContext& t) {
@@ -201,7 +201,7 @@ auto main() -> int {
     auto r_pos = parse_term("9223372036854775808");
     t.expect(!r_pos.has_value(), "same digits without minus sign cannot fit in int64 and must fail");
     if (!r_pos) {
-        t.expect(r_pos.error() == MathError::overflow, "positive 9223372036854775808 returns MathError::overflow");
+        t.expect(r_pos == std::unexpected(MathError::overflow), "positive 9223372036854775808 returns MathError::overflow");
     }
 })
 .test("parser_skips_line_and_block_comments_and_fails_on_unterminated_block", [](TestContext& t) {
@@ -220,20 +220,20 @@ auto main() -> int {
     auto r_unterminated = parse_term("/* unterminated block comment");
     t.expect(!r_unterminated.has_value(), "unterminated block comment must fail parsing");
     if (!r_unterminated) {
-        t.expect(r_unterminated.error() == MathError::syntax_error, "unterminated block comment returns syntax_error");
+        t.expect(r_unterminated == std::unexpected(MathError::syntax_error), "unterminated block comment returns syntax_error");
     }
 })
 .test("parser_rejects_unterminated_quoted_atoms_with_syntax_error", [](TestContext& t) {
     auto r1 = parse_term("'unterminated quoted atom");
     t.expect(!r1.has_value(), "unterminated quoted atom fails to parse");
     if (!r1) {
-        t.expect(r1.error() == MathError::syntax_error, "unterminated quoted atom returns syntax_error");
+        t.expect(r1 == std::unexpected(MathError::syntax_error), "unterminated quoted atom returns syntax_error");
     }
 
     auto r2 = parse_term("'raw newline\ninside quoted atom'");
     t.expect(!r2.has_value(), "quoted atom with raw newline fails to parse");
     if (!r2) {
-        t.expect(r2.error() == MathError::syntax_error, "quoted atom with raw newline returns syntax_error");
+        t.expect(r2 == std::unexpected(MathError::syntax_error), "quoted atom with raw newline returns syntax_error");
     }
 })
 .test("operator_precedence_binds_multiplication_tighter_than_addition", [](TestContext& t) {
@@ -298,7 +298,7 @@ auto main() -> int {
     auto r = parse_term("a = b = c");
     t.expect(!r.has_value(), "a = b = c must fail parsing due to non-associative operator");
     if (!r) {
-        t.expect(r.error() == MathError::syntax_error, "xfx operator at same priority returns syntax_error");
+        t.expect(r == std::unexpected(MathError::syntax_error), "xfx operator at same priority returns syntax_error");
     }
 })
 .test("parser_disambiguates_prefix_minus_from_negative_int_and_atom", [](TestContext& t) {
@@ -481,7 +481,7 @@ auto main() -> int {
     auto r = parse_term("foo bar");
     t.expect(!r.has_value(), "parse_term on foo bar must fail due to trailing tokens");
     if (!r) {
-        t.expect(r.error() == MathError::syntax_error, "trailing text returns MathError::syntax_error");
+        t.expect(r == std::unexpected(MathError::syntax_error), "trailing text returns MathError::syntax_error");
     }
 })
 .test("op3_directive_in_program_defines_custom_infix_operator", [](TestContext& t) {
@@ -513,7 +513,7 @@ auto main() -> int {
     auto r = parse_program(":- dynamic(p/1).\np(1).\n");
     t.expect(!r.has_value(), "non-op directive in program must be refused");
     if (!r) {
-        t.expect(r.error() == MathError::not_implemented, "unsupported directive returns MathError::not_implemented");
+        t.expect(r == std::unexpected(MathError::not_implemented), "unsupported directive returns MathError::not_implemented");
     }
 })
 .test("empty_operator_table_forces_canonical_compound_form", [](TestContext& t) {

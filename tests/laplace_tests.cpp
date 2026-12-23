@@ -107,13 +107,13 @@ auto main() -> int {
                   const auto flog = Expr::apply("log", {t});
                   auto rlog = laplace_transform(flog, "t", "s");
                   t_ctx.expect(!rlog.has_value(), "L{log(t)} is rejected");
-                  t_ctx.expect(rlog.error() == MathError::not_implemented,
+                  t_ctx.expect(rlog == std::unexpected(MathError::not_implemented),
                                "L{log(t)} yields not_implemented");
                   // A product of two t-dependent factors (t * sin(t)) is unhandled.
                   const auto prod = Expr::product({t, Expr::apply("sin", {t})});
                   auto rprod = laplace_transform(prod, "t", "s");
                   t_ctx.expect(!rprod.has_value() &&
-                                   rprod.error() == MathError::not_implemented,
+                                   rprod == std::unexpected(MathError::not_implemented),
                                "L{t*sin(t)} yields not_implemented");
               })
         // --- Dirac / Heaviside forward-table entries -------------------------
@@ -251,23 +251,23 @@ auto main() -> int {
                       Expr::sum({Expr::power(s, Expr::integer(3)), s, Expr::integer(1)}),
                       Expr::integer(-1));
                   auto rc = inverse_laplace(Fcubic, "s", "t");
-                  t_ctx.expect(!rc.has_value() && rc.error() == MathError::not_implemented,
+                  t_ctx.expect(!rc.has_value() && rc == std::unexpected(MathError::not_implemented),
                                "L^-1{1/(s^3+s+1)} yields not_implemented");
                   // Irrational real poles (s^2 - 2): cannot stay over Q.
                   const auto Firr = Expr::power(
                       Expr::sum({Expr::power(s, Expr::integer(2)), Expr::integer(-2)}),
                       Expr::integer(-1));
                   auto ri = inverse_laplace(Firr, "s", "t");
-                  t_ctx.expect(!ri.has_value() && ri.error() == MathError::not_implemented,
+                  t_ctx.expect(!ri.has_value() && ri == std::unexpected(MathError::not_implemented),
                                "L^-1{1/(s^2-2)} yields not_implemented");
                   // Improper F with a non-constant polynomial part (delta derivative).
                   auto rs = inverse_laplace(s, "s", "t");
-                  t_ctx.expect(!rs.has_value() && rs.error() == MathError::not_implemented,
+                  t_ctx.expect(!rs.has_value() && rs == std::unexpected(MathError::not_implemented),
                                "L^-1{s} (delta') yields not_implemented");
                   // A non-rational F (a foreign transcendental) is not invertible here.
                   auto rlog = inverse_laplace(Expr::apply("log", {s}), "s", "t");
                   t_ctx.expect(!rlog.has_value() &&
-                                   rlog.error() == MathError::not_implemented,
+                                   rlog == std::unexpected(MathError::not_implemented),
                                "L^-1{log(s)} yields not_implemented");
               })
         .run();

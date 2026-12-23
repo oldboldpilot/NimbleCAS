@@ -114,7 +114,7 @@ auto score_vanishes(const Points& p, std::int64_t which) -> fuzz::Verdict {
     const auto fit = fit_glm(x, y, {.family = m.family, .link = m.link, .shape = 1.5});
     if (!fit) {
         // Honest refusals only: no estimate, or an ill-posed problem.
-        return fit.error() == MathError::not_converged && m.family != negative_binomial &&
+        return fit == std::unexpected(MathError::not_converged) && m.family != negative_binomial &&
                        m.family != gaussian && m.family != gamma
                    ? fuzz::Verdict{"did not converge"}
                    : fuzz::skip();
@@ -195,7 +195,7 @@ auto check_loss(const Points& p, double b0, double b1, double tau) -> double {
 auto quantile_is_optimal(const Points& p, double tau) -> fuzz::Verdict {
     const auto fit = quantile_regression(p.design(), p.y, tau);
     if (!fit) {
-        return fit.error() == MathError::domain_error ? fuzz::skip()
+        return fit == std::unexpected(MathError::domain_error) ? fuzz::skip()
                                                       : fuzz::Verdict{"refused"};
     }
     double best = std::numeric_limits<double>::infinity();
@@ -227,7 +227,7 @@ auto elastic_net_optimal(const Points& p, Values z, double lambda, double alpha)
     }
     const auto fit = elastic_net(x, p.y, lambda, alpha, true, 1e-13);
     if (!fit) {
-        return fit.error() == MathError::not_converged ? fuzz::Verdict{"did not converge"}
+        return fit == std::unexpected(MathError::not_converged) ? fuzz::Verdict{"did not converge"}
                                                        : fuzz::skip();
     }
     Values r(n);

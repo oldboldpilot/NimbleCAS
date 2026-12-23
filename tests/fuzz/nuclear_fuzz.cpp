@@ -112,10 +112,10 @@ auto chain(std::uint64_t seed) -> fuzz::Verdict {
 auto shells(std::int64_t z, std::int64_t n) -> fuzz::Verdict {
     const auto state = shell_model_ground_state(z, n);
     if (z < 0 || n < 0 || z > 184 || n > 184 || z + n == 0) {
-        return holds(!state && state.error() == MathError::domain_error, "the range");
+        return holds(!state && state == std::unexpected(MathError::domain_error), "the range");
     }
     if (z % 2 != 0 && n % 2 != 0) {
-        return holds(!state && state.error() == MathError::not_implemented, "odd-odd");
+        return holds(!state && state == std::unexpected(MathError::not_implemented), "odd-odd");
     }
     // One nucleon more or less than a closure has the level that was last closed or is next.
     return holds(state && state == shell_model_ground_state(n, z) && state->twice_spin % 2 == (z + n) % 2 &&

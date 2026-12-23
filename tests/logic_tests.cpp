@@ -290,17 +290,17 @@ auto main() -> int {
                   const Program p = family_program();
                   // A bare integer is not a callable goal.
                   auto bad_goal = solve(p, {make_int(5)}, 0);
-                  t.expect(!bad_goal.has_value() && bad_goal.error() == MathError::domain_error,
+                  t.expect(!bad_goal.has_value() && bad_goal == std::unexpected(MathError::domain_error),
                            "integer goal => domain_error");
                   // A bare variable is not a callable goal.
                   auto var_goal = solve(p, {make_var("G")}, 0);
-                  t.expect(!var_goal.has_value() && var_goal.error() == MathError::domain_error,
+                  t.expect(!var_goal.has_value() && var_goal == std::unexpected(MathError::domain_error),
                            "variable goal => domain_error");
                   // A clause whose head is a variable is malformed.
                   Program bad;
                   bad.push_back(Clause{make_var("X"), {}});
                   auto bad_prog = solve(bad, {make_atom("q")}, 0);
-                  t.expect(!bad_prog.has_value() && bad_prog.error() == MathError::domain_error,
+                  t.expect(!bad_prog.has_value() && bad_prog == std::unexpected(MathError::domain_error),
                            "variable clause head => domain_error");
               })
 
@@ -383,12 +383,12 @@ auto main() -> int {
                                           make_compound("num", {x})},
                                       0);
                   t.expect(!unsafe.has_value(), "the floundering order is NOT answered");
-                  t.expect(!unsafe.has_value() && unsafe.error() == MathError::domain_error,
+                  t.expect(!unsafe.has_value() && unsafe == std::unexpected(MathError::domain_error),
                            "a non-ground negated goal => domain_error");
 
                   // And the bare case, with nothing to ground X at all.
                   auto bare = solve(p, {make_not(make_compound("p", {x}))}, 0);
-                  t.expect(!bare.has_value() && bare.error() == MathError::domain_error,
+                  t.expect(!bare.has_value() && bare == std::unexpected(MathError::domain_error),
                            "\\+ p(X) alone => domain_error");
 
                   // Non-groundness is not always visible at the call site. Both of these are
@@ -402,7 +402,7 @@ auto main() -> int {
                   // to a variable that is not the one written.
                   auto aliased = solve(
                       ap, {make_compound("eq", {x, y}), make_not(make_compound("q", {x}))}, 0);
-                  t.expect(!aliased.has_value() && aliased.error() == MathError::domain_error,
+                  t.expect(!aliased.has_value() && aliased == std::unexpected(MathError::domain_error),
                            "a merely ALIASED variable still flounders");
 
                   // PARTIALLY ground: a ground first argument does not make the goal ground.
@@ -410,7 +410,7 @@ auto main() -> int {
                       ap,
                       {make_not(make_compound("q", {make_compound("f", {make_atom("a"), y})}))},
                       0);
-                  t.expect(!partial.has_value() && partial.error() == MathError::domain_error,
+                  t.expect(!partial.has_value() && partial == std::unexpected(MathError::domain_error),
                            "a PARTIALLY ground negated goal flounders too");
               })
 
@@ -435,7 +435,7 @@ auto main() -> int {
                   t.expect(!negative.has_value(),
                            "\\+ loop does NOT silently succeed on budget exhaustion");
                   t.expect(!negative.has_value() &&
-                               negative.error() == MathError::not_converged,
+                               negative == std::unexpected(MathError::not_converged),
                            "truncated negation => not_converged");
               })
 
@@ -461,18 +461,18 @@ auto main() -> int {
                   const Program p = bachelor_program();
                   // `\+ 3` — an integer can never be a goal.
                   auto ni = solve(p, {make_not(make_int(3))}, 0);
-                  t.expect(!ni.has_value() && ni.error() == MathError::domain_error,
+                  t.expect(!ni.has_value() && ni == std::unexpected(MathError::domain_error),
                            "\\+ 3 => domain_error");
                   // `\+`/2 is not negation.
                   auto n2 = solve(
                       p, {make_compound("\\+", {make_atom("a"), make_atom("b")})}, 0);
-                  t.expect(!n2.has_value() && n2.error() == MathError::domain_error,
+                  t.expect(!n2.has_value() && n2 == std::unexpected(MathError::domain_error),
                            "\\+/2 => domain_error");
                   // A program may not define clauses for `\+`: two meanings for one goal.
                   Program redefined = bachelor_program();
                   redefined.push_back(Clause{make_compound("\\+", {make_atom("anything")}), {}});
                   auto rd = solve(redefined, {make_atom("man")}, 0);
-                  t.expect(!rd.has_value() && rd.error() == MathError::domain_error,
+                  t.expect(!rd.has_value() && rd == std::unexpected(MathError::domain_error),
                            "a user clause for \\+/1 => domain_error");
 
                   // `\+ X` cannot be judged statically — X may yet be bound to a callable
@@ -482,7 +482,7 @@ auto main() -> int {
                   vp.push_back(Clause{make_compound("v", {make_int(3)}), {}});
                   const Term xv = make_var("X");
                   auto rv = solve(vp, {make_compound("v", {xv}), make_not(xv)}, 0);
-                  t.expect(!rv.has_value() && rv.error() == MathError::domain_error,
+                  t.expect(!rv.has_value() && rv == std::unexpected(MathError::domain_error),
                            "\\+ X where X resolves to an integer => domain_error");
               })
 
@@ -591,7 +591,7 @@ auto main() -> int {
                   const Term x = make_var("X");
                   auto r = solve(p, {make_compound("v", {x}), make_not(x)}, 0);
                   t.expect(!r.has_value(), "\\+ X where X resolves to \\+/2 does not succeed");
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "it is a domain_error, exactly as the literal form is");
               })
 
@@ -604,7 +604,7 @@ auto main() -> int {
                   p.push_back(Clause{make_atom("p"), {make_not(make_atom("p"))}});
                   auto r = solve(p, {make_atom("p")}, 0);
                   t.expect(!r.has_value(), "p :- \\+ p does not fabricate an answer");
-                  t.expect(!r.has_value() && r.error() == MathError::not_converged,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::not_converged),
                            "it terminates with not_converged");
               })
 .test("cut_in_clause_discards_remaining_clauses_of_its_own_call", [](TestContext& t) {
@@ -1000,7 +1000,7 @@ auto main() -> int {
     auto r = solve(p, q, 0);
     t.expect(!r.has_value(), "call on unbound variable must fail");
     if (!r.has_value()) {
-        t.expect(r.error() == MathError::domain_error, "error is MathError::domain_error");
+        t.expect(r == std::unexpected(MathError::domain_error), "error is MathError::domain_error");
     }
 })
 .test("call_with_integer_returns_domain_error", [](TestContext& t) {
@@ -1009,7 +1009,7 @@ auto main() -> int {
     auto r = solve(p, q, 0);
     t.expect(!r.has_value(), "call on integer must fail");
     if (!r.has_value()) {
-        t.expect(r.error() == MathError::domain_error, "error is MathError::domain_error");
+        t.expect(r == std::unexpected(MathError::domain_error), "error is MathError::domain_error");
     }
 })
 .test("solve_or_parallel_agrees_with_solve_on_program_containing_cut", [](TestContext& t) {
@@ -1260,7 +1260,7 @@ auto main() -> int {
           auto r2 = solve(prog(""), query("X is 7/2."), 0);
           t.expect(!r2.has_value(), "inexact division 7/2 fails because float results do not exist");
           if (!r2.has_value()) {
-              t.expect(r2.error() == MathError::inexact, "7/2 reports MathError::inexact");
+              t.expect(r2 == std::unexpected(MathError::inexact), "7/2 reports MathError::inexact");
           }
       })
 .test("is_division_by_zero_fails_with_division_by_zero_error",
@@ -1268,13 +1268,13 @@ auto main() -> int {
           auto r1 = solve(prog(""), query("X is 1/0."), 0);
           t.expect(!r1.has_value(), "division by zero returns an error");
           if (!r1.has_value()) {
-              t.expect(r1.error() == MathError::division_by_zero, "1/0 reports MathError::division_by_zero");
+              t.expect(r1 == std::unexpected(MathError::division_by_zero), "1/0 reports MathError::division_by_zero");
           }
 
           auto r2 = solve(prog(""), query("X is 1 mod 0."), 0);
           t.expect(!r2.has_value(), "modulo by zero returns an error");
           if (!r2.has_value()) {
-              t.expect(r2.error() == MathError::division_by_zero, "1 mod 0 reports MathError::division_by_zero");
+              t.expect(r2 == std::unexpected(MathError::division_by_zero), "1 mod 0 reports MathError::division_by_zero");
           }
       })
 .test("is_overflow_checked_on_limits_negation_and_exponentiation",
@@ -1282,19 +1282,19 @@ auto main() -> int {
           auto r1 = solve(prog(""), query("X is max_integer + 1."), 0);
           t.expect(!r1.has_value(), "max_integer + 1 returns an error");
           if (!r1.has_value()) {
-              t.expect(r1.error() == MathError::overflow, "max_integer + 1 reports MathError::overflow");
+              t.expect(r1 == std::unexpected(MathError::overflow), "max_integer + 1 reports MathError::overflow");
           }
 
           auto r2 = solve(prog(""), query("X is -min_integer."), 0);
           t.expect(!r2.has_value(), "-min_integer returns an error");
           if (!r2.has_value()) {
-              t.expect(r2.error() == MathError::overflow, "-min_integer reports MathError::overflow");
+              t.expect(r2 == std::unexpected(MathError::overflow), "-min_integer reports MathError::overflow");
           }
 
           auto r3 = solve(prog(""), query("X is 2^63."), 0);
           t.expect(!r3.has_value(), "2^63 returns an error");
           if (!r3.has_value()) {
-              t.expect(r3.error() == MathError::overflow, "2^63 reports MathError::overflow");
+              t.expect(r3 == std::unexpected(MathError::overflow), "2^63 reports MathError::overflow");
           }
       })
 .test("is_exponentiation_computes_powers_and_enforces_domain",
@@ -1309,7 +1309,7 @@ auto main() -> int {
           auto r2 = solve(prog(""), query("X is 2^(-1)."), 0);
           t.expect(!r2.has_value(), "2^(-1) returns an error");
           if (!r2.has_value()) {
-              t.expect(r2.error() == MathError::domain_error, "2^(-1) reports MathError::domain_error");
+              t.expect(r2 == std::unexpected(MathError::domain_error), "2^(-1) reports MathError::domain_error");
           }
 
           auto r3 = solve(prog(""), query("X is (-1)^(-3)."), 0);
@@ -1324,7 +1324,7 @@ auto main() -> int {
           auto r = solve(prog(""), query("X is Y."), 0);
           t.expect(!r.has_value(), "X is Y returns an error when Y is uninstantiated");
           if (!r.has_value()) {
-              t.expect(r.error() == MathError::domain_error, "uninstantiated arithmetic variable reports domain_error");
+              t.expect(r == std::unexpected(MathError::domain_error), "uninstantiated arithmetic variable reports domain_error");
           }
       })
 .test("is_float_functions_report_not_implemented",
@@ -1332,19 +1332,19 @@ auto main() -> int {
           auto r1 = solve(prog(""), query("X is sqrt(4)."), 0);
           t.expect(!r1.has_value(), "sqrt(4) returns an error");
           if (!r1.has_value()) {
-              t.expect(r1.error() == MathError::not_implemented, "sqrt reports MathError::not_implemented");
+              t.expect(r1 == std::unexpected(MathError::not_implemented), "sqrt reports MathError::not_implemented");
           }
 
           auto r2 = solve(prog(""), query("X is pi."), 0);
           t.expect(!r2.has_value(), "pi returns an error");
           if (!r2.has_value()) {
-              t.expect(r2.error() == MathError::not_implemented, "pi reports MathError::not_implemented");
+              t.expect(r2 == std::unexpected(MathError::not_implemented), "pi reports MathError::not_implemented");
           }
 
           auto r3 = solve(prog(""), query("X is sin(0)."), 0);
           t.expect(!r3.has_value(), "sin(0) returns an error");
           if (!r3.has_value()) {
-              t.expect(r3.error() == MathError::not_implemented, "sin reports MathError::not_implemented");
+              t.expect(r3 == std::unexpected(MathError::not_implemented), "sin reports MathError::not_implemented");
           }
       })
 .test("is_unknown_functors_and_atoms_yield_domain_error",
@@ -1352,13 +1352,13 @@ auto main() -> int {
           auto r1 = solve(prog(""), query("X is foo."), 0);
           t.expect(!r1.has_value(), "unknown atom in is/2 returns an error");
           if (!r1.has_value()) {
-              t.expect(r1.error() == MathError::domain_error, "unknown atom reports MathError::domain_error");
+              t.expect(r1 == std::unexpected(MathError::domain_error), "unknown atom reports MathError::domain_error");
           }
 
           auto r2 = solve(prog(""), query("X is foo(1)."), 0);
           t.expect(!r2.has_value(), "unknown compound in is/2 returns an error");
           if (!r2.has_value()) {
-              t.expect(r2.error() == MathError::domain_error, "unknown compound reports MathError::domain_error");
+              t.expect(r2 == std::unexpected(MathError::domain_error), "unknown compound reports MathError::domain_error");
           }
       })
 .test("arithmetic_equality_evaluates_expressions_and_distinguishes_failure_from_error",
@@ -1982,7 +1982,7 @@ auto main() -> int {
           auto r4 = solve(prog(""), query("succ(-1, X)."), 0);
           t.expect(!r4.has_value(), "succ(-1, X) returns error on negative input");
           if (!r4.has_value()) {
-              t.expect(r4.error() == MathError::domain_error, "negative argument to succ/2 reports domain_error");
+              t.expect(r4 == std::unexpected(MathError::domain_error), "negative argument to succ/2 reports domain_error");
           }
       })
 .test("plus_solves_for_any_single_missing_addend_or_sum",
@@ -2533,13 +2533,13 @@ auto main() -> int {
     const auto r = solve(p, query("assertz(length(a, b))."), 0);
     t.expect(!r.has_value(), "asserting a clause for builtin length/2 must fail");
     if (!r.has_value()) {
-        t.expect(r.error() == MathError::domain_error, "error is domain_error");
+        t.expect(r == std::unexpected(MathError::domain_error), "error is domain_error");
     }
     Database db = Database::from(Program{});
     const auto res = db.assertz(Clause{make_compound("is", {make_var("X"), make_int(1)}), {}});
     t.expect(!res.has_value(), "Database::assertz on builtin is/2 fails");
     if (!res.has_value()) {
-        t.expect(res.error() == MathError::domain_error, "Database::assertz returns domain_error");
+        t.expect(res == std::unexpected(MathError::domain_error), "Database::assertz returns domain_error");
     }
 })
 .test("clause_enumerates_matching_clauses_and_represents_fact_body_as_true", [](TestContext& t) {
@@ -2690,7 +2690,7 @@ auto main() -> int {
     const auto r = solve(p, query("findall(X, loop, L)."), 0);
     t.expect(!r.has_value(), "divergent goal inside findall fails rather than returning partial list");
     if (!r.has_value()) {
-        t.expect(r.error() == MathError::not_converged, "failure error is MathError::not_converged");
+        t.expect(r == std::unexpected(MathError::not_converged), "failure error is MathError::not_converged");
     }
 })
 .test("solve_or_parallel_equals_serial_solve_on_program_that_asserts", [](TestContext& t) {

@@ -238,13 +238,13 @@ auto main() -> int {
                   // Non-finite initial guess.
                   const std::array<double, 1> bad{std::numeric_limits<double>::infinity()};
                   auto r1 = nl::newton(scalar_sq_minus_two, bad);
-                  t.expect(!r1.has_value() && r1.error() == MathError::domain_error,
+                  t.expect(!r1.has_value() && r1 == std::unexpected(MathError::domain_error),
                            "non-finite x0 -> domain_error");
 
                   // Empty system.
                   const std::span<const double> empty{};
                   auto r2 = nl::newton(scalar_sq_minus_two, empty);
-                  t.expect(!r2.has_value() && r2.error() == MathError::domain_error,
+                  t.expect(!r2.has_value() && r2 == std::unexpected(MathError::domain_error),
                            "empty x0 -> domain_error");
 
                   // Residual whose output dimension disagrees with n.
@@ -253,12 +253,12 @@ auto main() -> int {
                   };
                   const std::array<double, 1> x0{1.0};
                   auto r3 = nl::newton(wrong_dim, x0);
-                  t.expect(!r3.has_value() && r3.error() == MathError::domain_error,
+                  t.expect(!r3.has_value() && r3 == std::unexpected(MathError::domain_error),
                            "dimension mismatch -> domain_error");
 
                   // Non-finite point given to the public FD Jacobian.
                   auto r4 = nl::finite_difference_jacobian(scalar_sq_minus_two, bad);
-                  t.expect(!r4.has_value() && r4.error() == MathError::domain_error,
+                  t.expect(!r4.has_value() && r4 == std::unexpected(MathError::domain_error),
                            "FD Jacobian at non-finite x -> domain_error");
               })
         .test("parallel_multistart_deterministic_best",

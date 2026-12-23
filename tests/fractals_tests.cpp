@@ -63,7 +63,7 @@ auto errors(TestContext& t) -> void {
     t.expect(!similarity_dimension(std::vector<double>{1.0}) && !similarity_dimension(std::vector<double>{}), "ratios");
     t.expect(!ifs_attractor({}, 1, 0), "no maps");
     const std::vector<AffineMap2d> growing{{3, 0, 0, 3, 1, 1}};
-    t.expect(ifs_attractor(growing, 10'000, 0).error() == MathError::overflow, "not contracting");
+    t.expect(ifs_attractor(growing, 10'000, 0) == std::unexpected(MathError::overflow), "not contracting");
     t.expect(!mandelbrot_membership(std::nan(""), 0, 1), "nan");
 }
 

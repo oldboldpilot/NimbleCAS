@@ -52,6 +52,21 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.matexp")
+        .test("an_unlimited_series_of_a_nilpotent_matrix_ends",
+              [](TestContext& t) {
+                  const auto I = [](std::int64_t v) { return Rational::from_int(v); };
+                  const auto n = Matrix::from_rows({{I(0), I(1)}, {I(0), I(0)}});
+                  const auto want = Matrix::from_rows({{I(1), I(1)}, {I(0), I(1)}});
+                  t.expect(n.has_value() && want.has_value(), "the matrices");
+                  if (!n || !want) {
+                      return;
+                  }
+                  const auto got = matrix_exp_taylor(*n, std::numeric_limits<std::int64_t>::max());
+                  t.expect(got.has_value() && *got == *want, "I + N");
+                  const auto huge = matrix_exp_pade(*n, std::numeric_limits<std::size_t>::max());
+                  t.expect(!huge && huge == std::unexpected(MathError::not_implemented),
+                           "a huge degree is refused");
+              })
         .test("exp_zero_is_identity_taylor",
               [](TestContext& t) {
                   // e^0 = I exactly (only the k=0 term survives; the rest are powers of 0).
@@ -135,7 +150,7 @@ auto main() -> int {
         .test("is_nilpotent_shape_error",
               [](TestContext& t) {
                   auto ns = is_nilpotent(mat({{1, 2, 3}, {4, 5, 6}}));
-                  t.expect(!ns.has_value() && ns.error() == MathError::domain_error,
+                  t.expect(!ns.has_value() && ns == std::unexpected(MathError::domain_error),
                            "non-square => domain_error");
               })
         .test("taylor_value_check_diag_1_0",
@@ -197,28 +212,28 @@ auto main() -> int {
                   // terms < 1 => domain_error.
                   auto bad_terms = matrix_exp_taylor(Matrix::identity(2), 0);
                   t.expect(!bad_terms.has_value() &&
-                               bad_terms.error() == MathError::domain_error,
+                               bad_terms == std::unexpected(MathError::domain_error),
                            "terms < 1 => domain_error");
                   // q < 1 => domain_error (pade and matrix_exp).
                   auto bad_q_pade = matrix_exp_pade(Matrix::identity(2), 0);
                   t.expect(!bad_q_pade.has_value() &&
-                               bad_q_pade.error() == MathError::domain_error,
+                               bad_q_pade == std::unexpected(MathError::domain_error),
                            "pade q < 1 => domain_error");
                   auto bad_q_exp = matrix_exp(Matrix::identity(2), 0, 2);
                   t.expect(!bad_q_exp.has_value() &&
-                               bad_q_exp.error() == MathError::domain_error,
+                               bad_q_exp == std::unexpected(MathError::domain_error),
                            "matrix_exp q < 1 => domain_error");
                   // Non-square => domain_error on each entry point.
                   const Matrix ns = mat({{1, 2, 3}, {4, 5, 6}});
                   auto e_taylor = matrix_exp_taylor(ns, 3);
                   t.expect(!e_taylor.has_value() &&
-                               e_taylor.error() == MathError::domain_error,
+                               e_taylor == std::unexpected(MathError::domain_error),
                            "non-square taylor => domain_error");
                   auto e_pade = matrix_exp_pade(ns, 2);
-                  t.expect(!e_pade.has_value() && e_pade.error() == MathError::domain_error,
+                  t.expect(!e_pade.has_value() && e_pade == std::unexpected(MathError::domain_error),
                            "non-square pade => domain_error");
                   auto e_exp = matrix_exp(ns, 2, 1);
-                  t.expect(!e_exp.has_value() && e_exp.error() == MathError::domain_error,
+                  t.expect(!e_exp.has_value() && e_exp == std::unexpected(MathError::domain_error),
                            "non-square matrix_exp => domain_error");
               })
         .run();

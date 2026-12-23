@@ -105,14 +105,14 @@ auto main() -> int {
         .test("ldlt_rejects_non_symmetric_and_zero_pivot",
               [](TestContext& t) {
                   auto ns = ldlt_decompose(mat({{1, 2}, {3, 4}}));
-                  t.expect(!ns.has_value() && ns.error() == MathError::domain_error,
+                  t.expect(!ns.has_value() && ns == std::unexpected(MathError::domain_error),
                            "non-symmetric A => domain_error");
                   // Symmetric but a zero leading pivot forces pivoting: [[0,1],[1,0]].
                   auto zp = ldlt_decompose(mat({{0, 1}, {1, 0}}));
-                  t.expect(!zp.has_value() && zp.error() == MathError::domain_error,
+                  t.expect(!zp.has_value() && zp == std::unexpected(MathError::domain_error),
                            "zero pivot => domain_error");
                   auto rect = ldlt_decompose(mat({{1, 2, 3}, {2, 4, 5}}));
-                  t.expect(!rect.has_value() && rect.error() == MathError::domain_error,
+                  t.expect(!rect.has_value() && rect == std::unexpected(MathError::domain_error),
                            "non-square A => domain_error");
               })
         .test("spd_detection",
@@ -205,15 +205,15 @@ auto main() -> int {
                   // A = [[2,1],[1,2]] is SPD but D0 = 2 is not a perfect square: sqrt(2) is
                   // irrational, so no EXACT rational Cholesky exists.
                   auto g = cholesky_exact(mat({{2, 1}, {1, 2}}));
-                  t.expect(!g.has_value() && g.error() == MathError::domain_error,
+                  t.expect(!g.has_value() && g == std::unexpected(MathError::domain_error),
                            "non-perfect-square pivot => domain_error (exact path refuses)");
                   // Symmetric but not positive definite: pivot <= 0.
                   auto g2 = cholesky_exact(mat({{1, 2}, {2, 1}}));
-                  t.expect(!g2.has_value() && g2.error() == MathError::domain_error,
+                  t.expect(!g2.has_value() && g2 == std::unexpected(MathError::domain_error),
                            "indefinite matrix has no Cholesky => domain_error");
                   // Non-symmetric propagates ldlt's domain_error.
                   auto g3 = cholesky_exact(mat({{1, 2}, {3, 4}}));
-                  t.expect(!g3.has_value() && g3.error() == MathError::domain_error,
+                  t.expect(!g3.has_value() && g3 == std::unexpected(MathError::domain_error),
                            "non-symmetric => domain_error");
               })
         .test("diagonal_builder",
@@ -257,7 +257,7 @@ auto main() -> int {
                            "det == product of diagonal block determinants (-14)");
                   // A shape violation (wrong off-diagonal column count) is rejected.
                   auto bad = block_upper_triangular({{d0, mat({{5, 9}, {6, 9}})}, {d1}});
-                  t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                            "mismatched off-diagonal block => domain_error");
               })
         .test("block_predicates",

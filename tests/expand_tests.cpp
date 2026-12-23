@@ -251,15 +251,15 @@ auto main() -> int {
                   const Expr s = Expr::symbol("s");
                   // A function application left in the residual: undecided, not a guess.
                   const std::vector<SquareRelation> rel{{"s", one.add(x)}};
-                  t.expect(is_zero_modulo(Expr::apply("sin", {x}), rel).error() ==
-                               MathError::not_implemented,
+                  t.expect(is_zero_modulo(Expr::apply("sin", {x}), rel) ==
+                               std::unexpected(MathError::not_implemented),
                            "opaque function atom is not_implemented");
                   // A square that mentions a relation symbol has no unique normal form.
                   const std::vector<SquareRelation> bad{{"s", s.add(one)}};
-                  t.expect(is_zero_modulo(s, bad).error() == MathError::domain_error,
+                  t.expect(is_zero_modulo(s, bad) == std::unexpected(MathError::domain_error),
                            "self-referential relation is domain_error");
                   const std::vector<SquareRelation> dup{{"s", x}, {"s", one}};
-                  t.expect(expand_modulo(s, dup).error() == MathError::domain_error,
+                  t.expect(expand_modulo(s, dup) == std::unexpected(MathError::domain_error),
                            "a symbol named twice is domain_error");
               })
         .test("is_zero_modulo_clears_polynomial_denominators",

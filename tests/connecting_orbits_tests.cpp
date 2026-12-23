@@ -94,11 +94,11 @@ auto from_a_long_orbit(TestContext& t) -> void {
 auto errors(TestContext& t) -> void {
     auto g = loop_guess(8, 8, 0);
     g.points.resize(3);
-    t.expect(find_connecting_orbit(loop_system(), g, Vec{0}, 0).error() == MathError::domain_error, "few points");
+    t.expect(find_connecting_orbit(loop_system(), g, Vec{0}, 0) == std::unexpected(MathError::domain_error), "few points");
     const SymbolicSystem centre{{s("y"), add({neg(s("x")), mul({s("p"), s("y")})})}, {"x", "y"}, {"p"}};
     t.expect(!find_connecting_orbit(centre, loop_guess(8, 8, 0), Vec{0}, 0), "not hyperbolic");
     const SymbolicSystem sinks{{neg(s("x")), neg(mul({s("p"), s("y")}))}, {"x", "y"}, {"p"}};
-    t.expect(find_connecting_orbit(sinks, loop_guess(8, 8, 0), Vec{1}, 0).error() == MathError::domain_error,
+    t.expect(find_connecting_orbit(sinks, loop_guess(8, 8, 0), Vec{1}, 0) == std::unexpected(MathError::domain_error),
              "not of codimension one");
 }
 

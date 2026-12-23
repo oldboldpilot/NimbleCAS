@@ -103,7 +103,7 @@ auto zero_one(TestContext& t) -> void {
 }
 
 auto errors(TestContext& t) -> void {
-    t.expect(map_lyapunov_spectrum(logistic_map(4), Vec{0.3}, 1).error() == MathError::domain_error, "iterations");
+    t.expect(map_lyapunov_spectrum(logistic_map(4), Vec{0.3}, 1) == std::unexpected(MathError::domain_error), "iterations");
     // At r = 2 the orbit settles on 1/2 where the derivative vanishes.
     t.expect(!map_lyapunov_spectrum(tent_map(0), Vec{0.3}, 10), "a tangent vector vanishes");
     t.expect(!kaplan_yorke_dimension(Vec{}), "empty");

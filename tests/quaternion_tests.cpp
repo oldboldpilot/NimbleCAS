@@ -83,35 +83,35 @@ auto main() -> int {
                   t.expect(*d.multiply(*q.divide_left(d)) == q, "left division");
                   t.expect(*q.divide_right(d)->multiply(d) == q, "right division");
                   t.expect(*q.divide_left(d) != *q.divide_right(d), "the two differ");
-                  t.expect(q.divide_left(E{}).error() == MathError::division_by_zero, "by zero");
-                  t.expect(E{}.inverse().error() == MathError::division_by_zero, "inverse of 0");
+                  t.expect(q.divide_left(E{}) == std::unexpected(MathError::division_by_zero), "by zero");
+                  t.expect(E{}.inverse() == std::unexpected(MathError::division_by_zero), "inverse of 0");
                   // (1+i+j+k)^2 = -2 + 2i + 2j + 2k, and ^3 = -8.
                   t.expect(*ex(1, 1, 1, 1).pow(3) == ex(-8, 0, 0, 0), "cube");
                   t.expect(*q.pow(-1) == *q.inverse() && *q.pow(0) == ex(1, 0, 0, 0), "powers");
-                  t.expect(q.pow(5000).error() == MathError::not_implemented, "power limit");
+                  t.expect(q.pow(5000) == std::unexpected(MathError::not_implemented), "power limit");
                   t.expect_eq(E::make(r(1), r(-1), r(0), r(3, 4))->to_string(),
                               std::string{"1 - i + 3/4k"}, "text");
                   t.expect_eq(E{}.to_string(), std::string{"0"}, "zero text");
               })
         .test("double_range",
               [=](TestContext& t) {
-                  t.expect(Q::make(nan, 0, 0, 0).error() == MathError::domain_error, "nan");
-                  t.expect(Q::make(0, 0, inf, 0).error() == MathError::domain_error, "inf");
+                  t.expect(Q::make(nan, 0, 0, 0) == std::unexpected(MathError::domain_error), "nan");
+                  t.expect(Q::make(0, 0, inf, 0) == std::unexpected(MathError::domain_error), "inf");
                   t.expect(close(*qd(1e200, 1e200, 1e200, 1e200).norm(), 2e200), "norm, large");
                   t.expect(*qd(3 * tiny, 4 * tiny, 0, 0).norm() == 5 * tiny, "norm, subnormal");
-                  t.expect(qd(huge, huge, 0, 0).norm().error() == MathError::overflow, "norm");
-                  t.expect(qd(1e200, 0, 0, 0).norm_squared().error() == MathError::overflow, "sq");
+                  t.expect(qd(huge, huge, 0, 0).norm() == std::unexpected(MathError::overflow), "norm");
+                  t.expect(qd(1e200, 0, 0, 0).norm_squared() == std::unexpected(MathError::overflow), "sq");
                   t.expect(close(qd(1e200, 1e200, 0, 0).inverse(), {5e-201, -5e-201, 0, 0}),
                            "inverse, large");
-                  t.expect(qd(tiny, 0, 0, 0).inverse().error() == MathError::overflow, "inverse");
+                  t.expect(qd(tiny, 0, 0, 0).inverse() == std::unexpected(MathError::overflow), "inverse");
                   // The inverse of the divisor overflows but the quotient does not.
                   t.expect(close(qd(tiny, 0, 0, 0).divide_left(qd(tiny, 0, 0, 0)), {1, 0, 0, 0}),
                            "tiny / tiny");
                   t.expect(close(qd(1e300, 0, 0, 0).divide_right(qd(0, 1e300, 0, 0)),
                                  {0, -1, 0, 0}),
                            "large / large");
-                  t.expect(qd(1e200, 0, 0, 0).multiply(qd(1e200, 0, 0, 0)).error() ==
-                               MathError::overflow,
+                  t.expect(qd(1e200, 0, 0, 0).multiply(qd(1e200, 0, 0, 0)) ==
+                               std::unexpected(MathError::overflow),
                            "product out of range");
                   t.expect(*qd(1e300, 1e-300, 0, 0).multiply(qd(1, 0, 0, 0)) ==
                                qd(1e300, 1e-300, 0, 0),
@@ -136,23 +136,23 @@ auto main() -> int {
                            "square root");
                   t.expect(close(qd(-1, 0, 0, 0).log(), {0, pi, 0, 0}), "log -1 is pi i");
                   t.expect(close(qd(-1, -1e-30, 0, 0).log(), {0, -pi, 0, 0}), "below the cut");
-                  t.expect(Q{}.log().error() == MathError::domain_error, "log 0");
+                  t.expect(Q{}.log() == std::unexpected(MathError::domain_error), "log 0");
                   t.expect(close(qd(huge, huge, huge, huge).log(),
                                  {710.47586007394394, 0.60459978807807262, 0.60459978807807262,
                                   0.60459978807807262}),
                            "log past the range of the norm");
-                  t.expect(qd(800, 0, 0, 0).exp().error() == MathError::overflow, "exp");
+                  t.expect(qd(800, 0, 0, 0).exp() == std::unexpected(MathError::overflow), "exp");
                   // e^710 overflows, e^710 cos(0.9) and e^710 sin(0.9) do not.
                   t.expect(close(qd(710, 0.9, 0, 0).exp(),
                                  {1.3886734157106116e308, 1.7499482163014255e308, 0, 0}, 1e-12),
                            "exp near the top");
-                  t.expect(qd(0, 1e10, 1e10, 0).exp().error() == MathError::not_implemented,
+                  t.expect(qd(0, 1e10, 1e10, 0).exp() == std::unexpected(MathError::not_implemented),
                            "a phase that cannot be resolved");
                   t.expect(Q{}.power(2.0)->is_zero() && *Q{}.power(0.0) == qd(1, 0, 0, 0), "0^t");
-                  t.expect(Q{}.power(-1.0).error() == MathError::division_by_zero, "0^-1");
-                  t.expect(qd(1, 0, 0, 0).power(nan).error() == MathError::domain_error, "nan");
+                  t.expect(Q{}.power(-1.0) == std::unexpected(MathError::division_by_zero), "0^-1");
+                  t.expect(qd(1, 0, 0, 0).power(nan) == std::unexpected(MathError::domain_error), "nan");
                   t.expect(*qd(0, 1, 0, 0).pow(1000000) == qd(1, 0, 0, 0), "i^1000000");
-                  t.expect(qd(0, 1, 0, 0).power(1e15).error() == MathError::not_implemented,
+                  t.expect(qd(0, 1, 0, 0).power(1e15) == std::unexpected(MathError::not_implemented),
                            "a power whose angle is lost");
               })
         .test("rotations",
@@ -161,9 +161,9 @@ auto main() -> int {
                   t.expect(close(quarter.rotate({1, 0, 0}), {0, 1, 0}), "x goes to y");
                   t.expect(close(quarter.rotate({0, 1, 0}), {-1, 0, 0}), "y goes to -x");
                   t.expect(close(qd(5, 0, 0, 5).rotate({1, 0, 0}), {0, 1, 0}), "any multiple");
-                  t.expect(Q{}.rotate({1, 0, 0}).error() == MathError::division_by_zero, "zero");
-                  t.expect(quarter.rotate({nan, 0, 0}).error() == MathError::domain_error, "nan");
-                  t.expect(Q::from_axis_angle({0, 0, 0}, 1).error() == MathError::domain_error,
+                  t.expect(Q{}.rotate({1, 0, 0}) == std::unexpected(MathError::division_by_zero), "zero");
+                  t.expect(quarter.rotate({nan, 0, 0}) == std::unexpected(MathError::domain_error), "nan");
+                  t.expect(Q::from_axis_angle({0, 0, 0}, 1) == std::unexpected(MathError::domain_error),
                            "no axis");
                   const auto a = quarter.to_axis_angle();
                   t.expect(a && close(a->angle, pi / 2) && close(a->axis[2], 1), "axis angle");
@@ -184,7 +184,7 @@ auto main() -> int {
                   const RotationMatrix sheared{{{1, 0.1, 0}, {0, 1, 0}, {0, 0, 1}}};
                   const RotationMatrix broken{{{1, 0, 0}, {0, nan, 0}, {0, 0, 1}}};
                   for (const auto& bad : {mirror, sheared, broken}) {
-                      t.expect(Q::from_rotation_matrix(bad).error() == MathError::domain_error,
+                      t.expect(Q::from_rotation_matrix(bad) == std::unexpected(MathError::domain_error),
                                "not a rotation");
                   }
               })
@@ -208,8 +208,8 @@ auto main() -> int {
                                    close(a->yaw, pitch > 0 ? 0.5 : 0.9) && close(a->pitch, pitch),
                                "gimbal lock keeps yaw -+ roll");
                   }
-                  t.expect(Q{}.to_euler().error() == MathError::division_by_zero, "zero");
-                  t.expect(Q::from_euler({.yaw = inf}).error() == MathError::domain_error, "inf");
+                  t.expect(Q{}.to_euler() == std::unexpected(MathError::division_by_zero), "zero");
+                  t.expect(Q::from_euler({.yaw = inf}) == std::unexpected(MathError::domain_error), "inf");
               })
         .test("slerp",
               [=](TestContext& t) {
@@ -244,9 +244,9 @@ auto main() -> int {
                            "orthogonal, normalized");
                   t.expect(close(slerp(right, left, 1.0), {3 / m, -3 / m, 0, 2 / m}),
                            "orthogonal, swapped");
-                  t.expect(slerp(one, half, 1.5).error() == MathError::domain_error, "t");
-                  t.expect(slerp(one, half, nan).error() == MathError::domain_error, "nan");
-                  t.expect(slerp(Q{}, half, 0.5).error() == MathError::division_by_zero, "zero");
+                  t.expect(slerp(one, half, 1.5) == std::unexpected(MathError::domain_error), "t");
+                  t.expect(slerp(one, half, nan) == std::unexpected(MathError::domain_error), "nan");
+                  t.expect(slerp(Q{}, half, 0.5) == std::unexpected(MathError::division_by_zero), "zero");
               })
         .test("octonion_table",
               [](TestContext& t) {
@@ -281,7 +281,7 @@ auto main() -> int {
         .test("octonion_algebra",
               [](TestContext& t) {
                   const auto e = [](std::size_t i) { return *Octonion::basis(i); };
-                  t.expect(Octonion::basis(8).error() == MathError::domain_error, "no e8");
+                  t.expect(Octonion::basis(8) == std::unexpected(MathError::domain_error), "no e8");
                   t.expect(e(1).multiply(e(2)).multiply(e(4)) !=
                                e(1).multiply(e(2).multiply(e(4))),
                            "not associative");
@@ -292,7 +292,7 @@ auto main() -> int {
                   t.expect(a.conjugate().coefficients()[7] == r(-8) &&
                                a.conjugate().coefficients()[0] == r(1),
                            "conjugate");
-                  t.expect(Octonion{}.inverse().error() == MathError::division_by_zero, "zero");
+                  t.expect(Octonion{}.inverse() == std::unexpected(MathError::division_by_zero), "zero");
                   const Octonion d = e(1).add(e(6));
                   t.expect(d.multiply(*a.divide_left(d)) == a, "left division");
                   t.expect(a.divide_right(d)->multiply(d) == a, "right division");

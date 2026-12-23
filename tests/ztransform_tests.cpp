@@ -66,7 +66,7 @@ auto main() -> int {
 
                   // Improper rational z -> not_implemented
                   auto imp = inverse_ztransform(z, "z", "n");
-                  t.expect(!imp.has_value() && imp.error() == MathError::not_implemented,
+                  t.expect(!imp.has_value() && imp == std::unexpected(MathError::not_implemented),
                            "improper z -> not_implemented");
               })
         .run();

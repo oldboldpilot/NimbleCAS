@@ -181,7 +181,7 @@ auto check_tangent(const Numbers& u, std::int64_t a, std::int64_t b) -> Verdict 
         return "refused";
     }
     const auto m = intersection_multiplicity(f, *line, "x", "y", p);
-    const bool contained = !m && m.error() == MathError::undefined_value;
+    const bool contained = !m && m == std::unexpected(MathError::undefined_value);
     return holds(line->total_degree() == 1 && value(*line, p.x, p.y).is_zero() &&
                      (contained || (m && *m >= 2)),
                  "not tangent");
@@ -223,7 +223,7 @@ auto check_intersection(const Numbers& u, const Numbers& v, std::int64_t a, std:
     const bool infinite = (f.is_zero() && g.is_zero()) ||
                           (common && value(*common, integer(0), integer(0)).is_zero());
     if (infinite) {
-        return holds(!m && m.error() == MathError::undefined_value, "finite on a common part");
+        return holds(!m && m == std::unexpected(MathError::undefined_value), "finite on a common part");
     }
     if (!m) {
         return refused(m.error());

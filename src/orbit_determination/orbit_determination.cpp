@@ -736,10 +736,6 @@ namespace {
 
 auto state_of(std::span<const double> x) -> State { return {{x[0], x[1], x[2]}, {x[3], x[4], x[5]}}; }
 
-auto all_finite(const std::vector<double>& v) -> bool {
-    return std::ranges::all_of(v, [](double x) { return std::isfinite(x); });
-}
-
 auto six(const kalman::KalmanState& s) -> bool { return s.dim == 6 && s.x.size() == 6 && s.P.size() == 36; }
 
 }  // namespace
@@ -785,9 +781,6 @@ auto orbit_predict(const kalman::KalmanState& estimate, double dt, double mu, co
     }
     if (failed) {
         return make_error<Out>(*failed);
-    }
-    if (out && (!all_finite(out->x) || !all_finite(out->P))) {
-        return make_error<Out>(MathError::overflow);
     }
     return out;
 }
@@ -840,10 +833,6 @@ auto orbit_update(const kalman::KalmanState& estimate, const Observation& observ
     }
     if (failed) {
         return make_error<Out>(MathError::domain_error);
-    }
-    if (out && (!all_finite(out->state.x) || !all_finite(out->state.P) || !all_finite(out->innovation) ||
-                !all_finite(out->S) || !std::isfinite(out->log_likelihood))) {
-        return make_error<Out>(MathError::overflow);
     }
     return out;
 }

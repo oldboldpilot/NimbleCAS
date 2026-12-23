@@ -12,7 +12,7 @@ Morse sets, and orbits between Morse sets can only go along `order`.
 
 ## Limits
 
-- At most 3 dimensions and 2^18 boxes.
+- At most 3 dimensions, 2^18 boxes and 2^20 edges between boxes.
 - What is proved, given a correct enclosure: every orbit that stays in the domain forwards and
   backwards and recurs lies in the union of the Morse sets; between Morse sets, orbits can only go
   along `order`. `order` is stated to be acyclic with i != j.
@@ -40,7 +40,7 @@ Morse sets, and orbits between Morse sets can only go along `order`.
 | Error | When |
 | --- | --- |
 | `domain_error` | bad input: an empty domain (low above high), zero divisions, a domain whose dimension does not match the map, or an enclosure that returns bounds out of order |
-| `not_implemented` | more than 3 dimensions, or more than 2^18 boxes (the test uses 10^6 divisions) |
+| `not_implemented` | more than 3 dimensions, more than 2^18 boxes, or more than 2^20 edges (the test uses 10^6 divisions) |
 
 ## Example
 
