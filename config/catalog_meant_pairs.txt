@@ -16,3 +16,6 @@ askey_scheme.exact_laguerre orthopoly.laguerre the parameter alpha, and no 64-bi
 askey_scheme.shifted_chebyshev_u orthopoly.chebyshev_u on [0, 1], another polynomial
 zeta_functions.complex_hurwitz_zeta special.hurwitz_zeta complex arguments
 zeta_functions.polylog_of_order special.*polylog complex order; the others take an integer order and are faster
+zeta_functions.complex_lerch_phi special.lerch_phi complex arguments
+elliptic_integrals.complex_* special.elliptic_* complex arguments
+clifford_structure.QuaternionMatrix::* * entries that do not commute, so no other matrix type can hold them
