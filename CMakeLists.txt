@@ -597,6 +597,13 @@ target_sources(nimblecas_sat PRIVATE src/sat/incremental.cpp)
 target_link_libraries(nimblecas_sat
   PUBLIC nimblecas_rng nimblecas_parallel nimblecas_core std_module)
 
+# ---- nimblecas.catalog : every exported function, searchable at run time ----
+add_library(nimblecas_catalog ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_catalog PUBLIC
+  FILE_SET CXX_MODULES FILES src/catalog/catalog.cppm)
+target_sources(nimblecas_catalog PRIVATE src/catalog/catalog.cpp src/catalog/data.cpp)
+target_link_libraries(nimblecas_catalog PUBLIC std_module)
+
 # ---- nimblecas.umbral : Sheffer sequences, delta operators, Riordan arrays ----
 add_library(nimblecas_umbral ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_umbral PUBLIC
@@ -2109,6 +2116,9 @@ target_link_libraries(sat_tests
   PRIVATE nimblecas_sat nimblecas_rng nimblecas_parallel nimblecas_core nimblecas_testing
           std_module)
 add_test(NAME sat_tests COMMAND sat_tests)
+add_executable(catalog_tests tests/catalog_tests.cpp)
+target_link_libraries(catalog_tests PRIVATE nimblecas_catalog nimblecas_testing std_module)
+add_test(NAME catalog_tests COMMAND catalog_tests)
 add_executable(umbral_tests tests/umbral_tests.cpp)
 target_link_libraries(umbral_tests
   PRIVATE nimblecas_umbral nimblecas_core nimblecas_testing std_module)
@@ -2423,6 +2433,7 @@ nimblecas_add_fuzz(sat)
 nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(quadrature)
 nimblecas_add_fuzz(stationary)
+nimblecas_add_fuzz(catalog)
 nimblecas_add_fuzz(umbral nimblecas_fuzz_exact)
 nimblecas_add_fuzz(fractional nimblecas_fuzz_exact)
 
@@ -2432,6 +2443,8 @@ if(Python3_Interpreter_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/fuzz_tests.py check)
   add_test(NAME policy_check
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/policy_check.py)
+  add_test(NAME catalog_check
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/catalog.py check)
 endif()
 
 add_library(plugin_sample_shared SHARED tests/plugin_sample_shared.cpp)

@@ -42,7 +42,7 @@ def interfaces():
 
 def strip(text):
     """Remove comments and blank out the contents of literals, keeping everything else."""
-    pattern = r'//[^\n]*|/\*.*?\*/|R"\((?:.|\n)*?\)"|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])\''
+    pattern = r'//[^\n]*|/\*.*?\*/|R"(?P<mark>\w*)\((?:.|\n)*?\)(?P=mark)"|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])\''
     return re.sub(pattern, lambda m: " " if m[0][0] == "/" else '""', text, flags=re.S)
 
 
