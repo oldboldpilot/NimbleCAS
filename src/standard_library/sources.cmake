@@ -119,6 +119,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_pricing.cpp
   src/standard_library/bind_probdist.cpp
   src/standard_library/bind_probmethod.cpp
+  src/standard_library/bind_processes.cpp
   src/standard_library/bind_qmc.cpp
   src/standard_library/bind_qrschur.cpp
   src/standard_library/bind_quadrature.cpp
@@ -305,6 +306,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_pricing
   nimblecas_probdist
   nimblecas_probmethod
+  nimblecas_processes
   nimblecas_qmc
   nimblecas_qrschur
   nimblecas_quadrature

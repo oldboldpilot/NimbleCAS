@@ -700,6 +700,15 @@ auto derived(TestContext& t) -> void {
     close(t, narrow.cdf(1.0 + 0x1p-41), 0.5, 1e-12, "a very narrow interval");
     const Distribution late = unwrap(truncated_distribution(unwrap(exponential_distribution(1.0)), 5.0, kInf));
     close(t, late.survival(6.5), std::exp(-1.5), 1e-14, "the exponential has no memory");
+    // The search for this quantile starts at 1e308, where log S(x) is so large that 11 is lost in rounding.
+    const Distribution heavy = unwrap(inverse_gaussian_distribution(1.0000132247281028, 1.000026449631099));
+    const Distribution beyond = unwrap(truncated_distribution(heavy, 7.939653229164743, kInf));
+    close(t, beyond.survival(1e300), 0.0, 1e-300, "the far tail of a truncated inverse Gaussian");
+    close(t, beyond.quantile(0.25).and_then([&](double x) { return beyond.cdf(x); }), 0.25, 1e-12, "its lower quartile");
+    // From a probability of 1/2 - 6e-9: a sliver on one side of the median.
+    const Distribution above = unwrap(truncated_distribution(unwrap(gamma_distribution(3.0000358658466166, 0.01041143794155438)),
+                                                            0.02784118515240579, 0.14501422238687686));
+    close(t, above.expectation([](double) { return 1.0; }), 1.0, 1e-12, "the mass of an interval that starts just below the median");
     const Distribution counts = unwrap(truncated_distribution(unwrap(poisson_distribution(2.0)), 0.5, kInf));
     close(t, counts.density(1.0), 2.0 / std::expm1(2.0), 1e-14, "Poisson without 0: P(1)");
     close(t, counts.mean(), 2.0 / -std::expm1(-2.0), 1e-13, "Poisson without 0: mean");

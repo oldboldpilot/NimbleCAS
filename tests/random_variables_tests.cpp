@@ -385,6 +385,9 @@ auto closed_families(TestContext& t) -> void {
     };
     agrees(product, lognormal_distribution(0.0, 0.7), lognormal_distribution(-0.5, 0.02), 0.01);
     agrees(sum, inverse_gaussian_distribution(2.7, 2.7 * 2.7), inverse_gaussian_distribution(8.0, 64.0), 0.5);
+    // Here the two images of the median differ in the last digit.
+    agrees(sum, inverse_gaussian_distribution(1.0000132247281028, 1.000026449631099),
+           inverse_gaussian_distribution(7.407692364518971, 54.87390616735267), 0.5);
 }
 
 auto characteristic_functions(TestContext& t) -> void {

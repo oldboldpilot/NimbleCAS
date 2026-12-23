@@ -126,6 +126,7 @@ auto bind_portfolio(Library& library) -> void;
 auto bind_pricing(Library& library) -> void;
 auto bind_probdist(Library& library) -> void;
 auto bind_probmethod(Library& library) -> void;
+auto bind_processes(Library& library) -> void;
 auto bind_qmc(Library& library) -> void;
 auto bind_qrschur(Library& library) -> void;
 auto bind_quadrature(Library& library) -> void;
@@ -304,6 +305,7 @@ auto bind_all(Library& library) -> void {
     bind_pricing(library);
     bind_probdist(library);
     bind_probmethod(library);
+    bind_processes(library);
     bind_qmc(library);
     bind_qrschur(library);
     bind_quadrature(library);
