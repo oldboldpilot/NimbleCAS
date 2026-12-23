@@ -16,6 +16,7 @@ constexpr std::uint64_t kMaxList = 100000;
 // The largest prime whose discrete logarithm is searched: its square root bounds the table.
 constexpr std::uint64_t kMaxSubgroup = 1000000000000ULL;
 constexpr int kProofDepth = 24;
+constexpr int kProofWork = 8;
 
 auto big(std::uint64_t v) -> BigInt { return BigInt::from_u64(v); }
 auto one() -> BigInt { return big(1); }
@@ -494,7 +495,9 @@ auto split(const BigInt& n, const Budget& budget) -> Splitting {
 }
 
 // Appends the Pocklington steps for the probable prime n; false when no proof was found.
-auto prove(const BigInt& n, const Budget& budget, int depth,
+// `work` counts the factorizations of n - 1 still allowed over the whole proof, and each of them
+// runs on a lighter budget: a proof that needs more is reported as not found.
+auto prove(const BigInt& n, const Budget& budget, int depth, int& work,
            std::vector<PocklingtonStep>& steps) -> bool {
     if (n < proven_bound()) {
         return miller_rabin(n);
@@ -502,11 +505,17 @@ auto prove(const BigInt& n, const Budget& budget, int depth,
     if (std::ranges::any_of(steps, [&](const PocklingtonStep& s) { return s.n == n; })) {
         return true;
     }
-    if (depth <= 0) {
+    if (depth <= 0 || work <= 0) {
         return false;
     }
+    --work;
     const BigInt minus_one = n.subtract(one());
-    const Splitting parts = split(minus_one, budget);
+    const Budget light{.trial_limit = budget.trial_limit,
+                       .rho_iterations = std::min<std::uint64_t>(budget.rho_iterations, 20000),
+                       .p1_bound = std::min<std::uint64_t>(budget.p1_bound, 20000),
+                       .ecm_bound = std::min<std::uint64_t>(budget.ecm_bound, 500),
+                       .ecm_curves = std::min<std::uint64_t>(budget.ecm_curves, 6)};
+    const Splitting parts = split(minus_one, light);
     PocklingtonStep step{n, {}};
     std::vector<PocklingtonStep> below;
     BigInt covered = one();
@@ -516,7 +525,7 @@ auto prove(const BigInt& n, const Budget& budget, int depth,
             break;
         }
         const BigInt& q = it->first;
-        if (!prove(q, budget, depth - 1, below)) {
+        if (!prove(q, budget, depth - 1, work, below)) {
             continue;
         }
         bool witnessed = false;
@@ -894,7 +903,8 @@ auto primality(const BigInt& n, const Budget& budget) -> Result<Primality> {
         return Primality::not_prime;
     }
     std::vector<PocklingtonStep> steps;
-    return prove(n, budget, kProofDepth, steps) ? Primality::prime : Primality::probable_prime;
+    int work = kProofWork;
+    return prove(n, budget, kProofDepth, work, steps) ? Primality::prime : Primality::probable_prime;
 }
 
 auto passes_baillie_psw(const BigInt& n) -> Result<bool> {
@@ -922,7 +932,8 @@ auto certify_prime(const BigInt& n, const Budget& budget)
         return Answer{std::nullopt};
     }
     PrimalityCertificate certificate;
-    if (!prove(n, budget, kProofDepth, certificate.steps)) {
+    int work = kProofWork;
+    if (!prove(n, budget, kProofDepth, work, certificate.steps)) {
         return make_error<std::optional<PrimalityCertificate>>(MathError::not_converged);
     }
     return Answer{std::move(certificate)};
@@ -976,7 +987,8 @@ auto factor(const BigInt& n, const Budget& budget) -> Result<Factorization> {
     out.unfactored = std::move(s.unfactored);
     for (const auto& [p, e] : s.primes) {
         std::vector<PocklingtonStep> steps;
-        out.primes.push_back({p, e, prove(p, budget, kProofDepth, steps)});
+        int work = kProofWork;
+        out.primes.push_back({p, e, prove(p, budget, kProofDepth, work, steps)});
     }
     return out;
 }

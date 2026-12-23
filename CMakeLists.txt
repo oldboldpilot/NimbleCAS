@@ -476,6 +476,15 @@ target_link_libraries(nimblecas_integers
   PUBLIC nimblecas_bigint nimblecas_core std_module
   PRIVATE nimblecas_numbertheory)
 
+# ---- nimblecas.diophantine : linear, Pell and quadratic equations, sums of squares, characters, LLL ----
+add_library(nimblecas_diophantine ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_diophantine PUBLIC
+  FILE_SET CXX_MODULES FILES src/diophantine/diophantine.cppm)
+target_sources(nimblecas_diophantine PRIVATE src/diophantine/diophantine.cpp)
+target_link_libraries(nimblecas_diophantine
+  PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_core std_module
+  PRIVATE nimblecas_integers nimblecas_numbertheory)
+
 # ---- nimblecas.constants : arbitrary-precision math constants (pi, e, gamma, ...) on BigFloat ----
 add_library(nimblecas_constants ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_constants PUBLIC
@@ -2119,6 +2128,12 @@ target_link_libraries(integers_tests
   PRIVATE nimblecas_integers nimblecas_bigint nimblecas_core nimblecas_testing std_module)
 add_test(NAME integers_tests COMMAND integers_tests)
 
+add_executable(diophantine_tests tests/diophantine_tests.cpp)
+target_link_libraries(diophantine_tests
+  PRIVATE nimblecas_diophantine nimblecas_bigrational nimblecas_bigint nimblecas_core
+          nimblecas_testing std_module)
+add_test(NAME diophantine_tests COMMAND diophantine_tests)
+
 add_executable(bigfloat_tests tests/bigfloat_tests.cpp)
 target_link_libraries(bigfloat_tests
   PRIVATE nimblecas_bigfloat nimblecas_bigint nimblecas_core nimblecas_testing std_module)
@@ -2483,6 +2498,7 @@ nimblecas_add_fuzz(umbral nimblecas_fuzz_exact)
 nimblecas_add_fuzz(fractional nimblecas_fuzz_exact)
 nimblecas_add_fuzz(graph nimblecas_bigint)
 nimblecas_add_fuzz(integers nimblecas_fuzz_exact)
+nimblecas_add_fuzz(diophantine nimblecas_fuzz_exact)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
