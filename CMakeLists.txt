@@ -630,6 +630,35 @@ target_link_libraries(nimblecas_permutation_group
   PUBLIC nimblecas_bigint nimblecas_core std_module
   PRIVATE nimblecas_finite_field nimblecas_integers)
 
+# ---- nimblecas.abelian_group : finitely generated abelian groups and Q[x]-modules ----
+add_library(nimblecas_abelian_group ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_abelian_group PUBLIC
+  FILE_SET CXX_MODULES FILES src/abelian_group/abelian_group.cppm)
+target_sources(nimblecas_abelian_group PRIVATE src/abelian_group/abelian_group.cpp)
+target_link_libraries(nimblecas_abelian_group
+  PUBLIC nimblecas_bigmatrix nimblecas_bigratpoly nimblecas_bigrational nimblecas_bigint
+         nimblecas_core std_module
+  PRIVATE nimblecas_bigfactor nimblecas_homology nimblecas_integers)
+
+# ---- nimblecas.galois : Galois groups over Q up to degree 5 ----
+add_library(nimblecas_galois ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_galois PUBLIC
+  FILE_SET CXX_MODULES FILES src/galois/galois.cppm)
+target_sources(nimblecas_galois PRIVATE src/galois/galois.cpp)
+target_link_libraries(nimblecas_galois
+  PUBLIC nimblecas_permutation_group nimblecas_bigratpoly nimblecas_bigint nimblecas_core std_module
+  PRIVATE nimblecas_finite_field nimblecas_homology nimblecas_numbertheory nimblecas_bigrational)
+
+# ---- nimblecas.numberfield : rings of integers, ideals, quadratic class groups and units ----
+add_library(nimblecas_numberfield ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_numberfield PUBLIC
+  FILE_SET CXX_MODULES FILES src/numberfield/numberfield.cppm)
+target_sources(nimblecas_numberfield PRIVATE src/numberfield/numberfield.cpp)
+target_link_libraries(nimblecas_numberfield
+  PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_core std_module
+  PRIVATE nimblecas_bigratpoly nimblecas_bigmatrix nimblecas_bigfactor nimblecas_integers
+          nimblecas_diophantine nimblecas_finite_field nimblecas_roots)
+
 # ---- nimblecas.constants : arbitrary-precision math constants (pi, e, gamma, ...) on BigFloat ----
 add_library(nimblecas_constants ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_constants PUBLIC
@@ -2657,6 +2686,24 @@ target_link_libraries(permutation_group_tests
   PRIVATE nimblecas_permutation_group nimblecas_bigint nimblecas_core nimblecas_testing std_module)
 add_test(NAME permutation_group_tests COMMAND permutation_group_tests)
 
+add_executable(abelian_group_tests tests/abelian_group_tests.cpp)
+target_link_libraries(abelian_group_tests
+  PRIVATE nimblecas_abelian_group nimblecas_bigmatrix nimblecas_bigratpoly nimblecas_bigrational
+          nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME abelian_group_tests COMMAND abelian_group_tests)
+
+add_executable(galois_tests tests/galois_tests.cpp)
+target_link_libraries(galois_tests
+  PRIVATE nimblecas_galois nimblecas_bigratpoly nimblecas_bigrational nimblecas_bigint
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME galois_tests COMMAND galois_tests)
+
+add_executable(numberfield_tests tests/numberfield_tests.cpp)
+target_link_libraries(numberfield_tests
+  PRIVATE nimblecas_numberfield nimblecas_bigrational nimblecas_bigint nimblecas_core
+          nimblecas_testing std_module)
+add_test(NAME numberfield_tests COMMAND numberfield_tests)
+
 add_executable(diophantine_tests tests/diophantine_tests.cpp)
 target_link_libraries(diophantine_tests
   PRIVATE nimblecas_diophantine nimblecas_bigrational nimblecas_bigint nimblecas_core
@@ -3108,6 +3155,9 @@ nimblecas_add_fuzz(graph nimblecas_bigint)
 nimblecas_add_fuzz(integers nimblecas_fuzz_exact)
 nimblecas_add_fuzz(finite_field nimblecas_bigint)
 nimblecas_add_fuzz(permutation_group nimblecas_bigint)
+nimblecas_add_fuzz(abelian_group nimblecas_fuzz_exact nimblecas_bigfrobenius)
+nimblecas_add_fuzz(galois nimblecas_finite_field nimblecas_bigratpoly nimblecas_bigrational nimblecas_bigint)
+nimblecas_add_fuzz(numberfield nimblecas_finite_field nimblecas_bigrational nimblecas_bigint)
 nimblecas_add_fuzz(diophantine nimblecas_fuzz_exact)
 nimblecas_add_fuzz(padic nimblecas_fuzz_exact nimblecas_integers)
 
