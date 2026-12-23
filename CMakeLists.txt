@@ -3962,6 +3962,20 @@ target_link_libraries(plane_maps_tests
 add_test(NAME plane_maps_tests COMMAND plane_maps_tests)
 nimblecas_add_fuzz(plane_maps nimblecas_bigint nimblecas_bigrational nimblecas_conics nimblecas_plane_geometry nimblecas_root_sums)
 
+# ---- nimblecas.space_maps : exact affine maps and motions of space ----
+add_library(nimblecas_space_maps ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_space_maps PUBLIC
+  FILE_SET CXX_MODULES FILES src/space_maps/space_maps.cppm)
+target_sources(nimblecas_space_maps PRIVATE src/space_maps/space_maps.cpp)
+target_link_libraries(nimblecas_space_maps
+  PUBLIC nimblecas_plane_geometry nimblecas_polyhedra nimblecas_root_sums nimblecas_space_geometry nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_bigrational)
+add_executable(space_maps_tests tests/space_maps_tests.cpp)
+target_link_libraries(space_maps_tests
+  PRIVATE nimblecas_space_maps nimblecas_bigint nimblecas_bigrational nimblecas_plane_geometry nimblecas_polyhedra nimblecas_root_sums nimblecas_space_geometry nimblecas_core nimblecas_testing std_module)
+add_test(NAME space_maps_tests COMMAND space_maps_tests)
+nimblecas_add_fuzz(space_maps nimblecas_bigint nimblecas_bigrational nimblecas_plane_geometry nimblecas_polyhedra nimblecas_root_sums nimblecas_space_geometry)
+
 # ---- nimblecas.cryptographic_protocols : exchange of keys, commitments, proofs of knowledge, shared secrets ----
 add_library(nimblecas_cryptographic_protocols ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_cryptographic_protocols PUBLIC

@@ -27,7 +27,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | Special functions | 149 | 24 | 52 | 18 | 243 |
 | Discrete mathematics | 54 | 0 | 29 | 34 | 117 |
 | Graphs | 80 | 3 | 51 | 56 | 190 |
-| Geometry | 63 | 48 | 85 | 37 | 233 |
+| Geometry | 74 | 37 | 85 | 37 | 233 |
 | Probability and statistics | 126 | 16 | 145 | 42 | 329 |
 | Signal processing | 24 | 5 | 5 | 19 | 53 |
 | Control | 42 | 7 | 11 | 11 | 71 |
@@ -35,7 +35,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | Finance | 10 | 0 | 4 | 8 | 22 |
 | Units | 6 | 2 | 10 | 8 | 26 |
 | Visualization | 36 | 1 | 54 | 50 | 141 |
-| **All** | **1022** | **251** | **682** | **501** | **2456** |
+| **All** | **1033** | **240** | **682** | **501** | **2456** |
 
 ## Numerical analysis
 
@@ -621,13 +621,14 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | Cube, Dodecahedron, Hexahedron, Icosahedron, Octahedron, Tetrahedron, Parallelepiped, Prism, Pyramid, Polyhedron | [polyhedra](polyhedra.md): `uniform_solid`, `convex_polyhedron`, `parallelepiped`, `prism_over`, `pyramid_over`, `polyhedron_volume`, `polyhedron_surface`, `polyhedron_centroid`, `polyhedron_moment` | Exact |
 | ConvexPolyhedronQ, DualPolyhedron, PolyhedronAngle, TruncatedPolyhedron | [polyhedra](polyhedra.md): `is_convex_polyhedron`, `dual_polyhedron`, `corner_angle`, `edge_angle`, `truncated_polyhedron` | The dual and the truncation of convex polyhedra; solid angles as doubles |
 | ConvexHullMesh, ConvexHullRegion | [computational_geometry](computational_geometry.md): `convex_hull`; [polyhedra](polyhedra.md): `convex_polyhedron` | Exact, in the plane and in space |
+| AffineTransform, ReflectionTransform, ScalingTransform, ShearingTransform, TranslationTransform, TransformationFunction, TransformationMatrix, GeometricTransformation, Rotate, Scale, Translate | [plane_maps](plane_maps.md): `affine_plane_map`, `plane_stretch`, `plane_scaling`, `plane_shear`, `plane_translation`, `plane_rotation`; [space_maps](space_maps.md): `affine_space_map`, `space_stretch`, `space_scaling`, `space_translation`, `space_rotation`, `map_polyhedron` | Exact, in the plane and in space |
 
 | Partly | By | Missing |
 | :-- | :-- | :-- |
 | DelaunayMesh, VoronoiMesh | [computational_geometry](computational_geometry.md): `convex_hull`, `delaunay_triangulation`, `voronoi_edges` | In the plane and for integer coordinates only |
 | Polygon, Circle, Line, Rectangle, Point, Graphics | [graphics](graphics.md): `Polygon`, `Circle`, `Line`, `Rect`, `Scene` | As drawings, not as geometric objects |
 | DiscretizeRegion, MeshCells, MeshCoordinates, MeshCellCount, MeshCellMeasure, MeshCellQuality, MeshPrimitives, MaxCellMeasure, MeshRefinementFunction | [finite_elements](finite_elements.md): `box_mesh`, `disk_mesh`, `SimplexMesh`, `check_mesh`, `refine_mesh`, `bisect_cells`, `select_cells` | Simple shapes only |
-| AffineTransform, ReflectionTransform, ScalingTransform, ShearingTransform, TranslationTransform, TransformationFunction, TransformationMatrix, GeometricTransformation, Rotate, Scale, Translate, RescalingTransform | [graphics](graphics.md): `Affine` | Plane maps for figures |
+| RescalingTransform | [graphics](graphics.md): `Affine` | Plane maps for figures |
 | ShortestCurveDistance | [diffgeom](diffgeom.md): `geodesic_equations` | The equations only |
 | SurfaceArea | [diffgeom](diffgeom.md): `area_element` | The integrand |
 | Triangle, TriangleCenter, TriangleConstruct, TriangleMeasurement | [triangle_geometry](triangle_geometry.md): `triangle_centre`, `triangle_circle`, `triangle_measures`, `pedal_triangle`, `euler_line` | In the plane; 17 centres; no function for a single altitude, median or cevian |
