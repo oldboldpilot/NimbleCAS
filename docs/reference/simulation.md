@@ -23,6 +23,16 @@ that an equation gives by assignment alone, such as a coefficient fixed by param
 rather than solved for. An assignment also removes an alias. Newton's method, with step halving,
 runs over the tearing variables only.
 
+`repeated_simulation(model, parameters, end, options)` flattens, analyzes and compiles the model
+once and returns a `Repeated` (a callable from a span of values to a `Checked<Trajectory>`) that
+simulates again with other values of the named parameters ("component.name", in the order the
+call gives the values). A call gives what `simulate` would give for the model with those values,
+except that the choice of which unknowns to solve for is the one made at the model's own
+parameter values: where a quantity that choice depends on vanishes for other values, a call can
+fail (for example with `not_converged`) where `simulate` on the full model would not. `domain_error`
+for a parameter the model does not have, and in a call for a number of values that does not match
+or one that is not finite.
+
 ## Events and samplers
 
 An `Event` has a `when` expression, a `direction` (+1 upward, -1 downward, 0 both) and
@@ -178,7 +188,7 @@ occur in one call, or when a value is not finite. The source needs what `step_so
 | Fluid | `tank`, `pipe`, `pump`, `reservoir` |
 | Blocks | `source`, `gain`, `sum_block`, `product_block`, `integrator`, `function_block`, `sampled_block`, `unit_delay`, `transport_delay`, `linear_block`, `matrix_gain` |
 | Vector signals | `bus` |
-| Use | `flatten`, `analyze`, `simulate`, `series` |
+| Use | `flatten`, `analyze`, `simulate`, `series`, `repeated_simulation` |
 | Linearisation and code | `linearize`, `linearize_at`, `operating_point`, `step_source`, `model_source` |
 
 ## Errors
@@ -200,6 +210,7 @@ the component or pin.
 | `not_implemented` (`model_source`) | equations solved by iteration |
 | `domain_error` (`linear_block`) | a model with a delay or `dt` not zero, or without 1 to 64 inputs and outputs |
 | `domain_error` (`matrix_gain`) | an empty matrix, an entry that is not finite, or more than 64 rows or columns |
+| `domain_error` (`repeated_simulation`) | a named parameter the model does not have; in a call, a number of values that does not match the parameters given or a value that is not finite |
 
 ## See also
 
