@@ -20,7 +20,7 @@ constexpr std::size_t max_nodes = 1500;
 constexpr std::uint32_t max_total_degree = 64;
 constexpr std::size_t max_terms = 4000;
 constexpr std::size_t max_work = 12000;         // digits of the data * order^2
-constexpr std::size_t max_system_factor = 3;    // two equations cost this much more
+constexpr std::size_t max_system_factor = 6;    // two equations cost this much more
 
 // ---- polynomials in several variables -------------------------------------------------------
 
