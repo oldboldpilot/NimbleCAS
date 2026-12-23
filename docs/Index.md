@@ -371,6 +371,10 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.analytic_continuation` | [analytic_continuation.md](reference/analytic_continuation.md) | Continuation along paths, branch cuts, monodromy of algebraic functions. |
 | `nimblecas.infinite_products` | [infinite_products.md](reference/infinite_products.md) | Infinite products: closed forms, values, the products of Euler, Weierstrass and Blaschke. |
 | `nimblecas.gauge_scales` | [gauge_scales.md](reference/gauge_scales.md) | Gauge functions of a small parameter: exact order, expansions in them, order comparison, dominant balance. |
+| `nimblecas.reduction_formulae` | [reduction_formulae.md](reference/reduction_formulae.md) | Reduction formulae for powers of circular and hyperbolic functions and their products with powers, exponentials and logarithms, also with symbolic n; Wallis integrals. |
+| `nimblecas.parameter_integrals` | [parameter_integrals.md](reference/parameter_integrals.md) | Integrals with a parameter: Leibniz's rule with moving limits, closed forms, Feynman's technique. |
+| `nimblecas.delay_systems` | [delay_systems.md](reference/delay_systems.md) | Systems of delay equations with several, variable and state-dependent delays, neutral ones too, with an error estimate. |
+| `nimblecas.delay_stability` | [delay_stability.md](reference/delay_stability.md) | Characteristic roots with multiplicity and stability of linear delay equations. |
 | `nimblecas.convex_gauge` | [convex_gauge.md](reference/convex_gauge.md) | The Minkowski gauge, support function and polar set of convex sets, exact; corners and facets. |
 | `nimblecas.pade` | [pade.md](reference/pade.md) | Padé `[m/n]` rational approximant of a power series (exact-rational Toeplitz solve). |
 | `nimblecas.contfrac` | [contfrac.md](reference/contfrac.md) | Continued fractions (§7): simple CF of a rational (Euclidean) with convergents, the eventually-periodic CF of √D, and the Viskovatov C-fraction of a power series — exact over `Q`/`ℤ`, honest `not_implemented` on a zero pivot. |
