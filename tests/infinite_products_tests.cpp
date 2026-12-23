@@ -38,6 +38,7 @@ auto closed_forms(TestContext& t) -> void {
     t.expect(quarter && std::abs(eval_complex(*quarter, {}).value() - std::sin(pi / std::sqrt(2.0)) / (pi / std::sqrt(2.0))) < 1e-14, "irrational zeros");
     const auto gammas = product("n*(n + 1)/((n + 1/3)*(n + 2/3))", 1);  // gamma(4/3) gamma(5/3) = 4 pi/(9 sqrt 3)
     t.expect(gammas && std::abs(eval_complex(*gammas, {}).value() - 4 * pi / (9 * std::sqrt(3.0))) < 1e-14, "gamma functions that combine");
+    t.expect(product("(n^2 + 4*n + 1)*(n + 6)/((n^2 - 4*n)*(n + 14))", 6).has_value(), "factorials that cancel in part");
     t.expect(is("1 - 1/n^2", 1, "0"), "a factor 0");
     t.expect(product("1 - 1/n", 2) == std::unexpected(MathError::domain_error) && product("2 + 1/n^2", 1) == std::unexpected(MathError::domain_error) &&
                  product("n", 1) == std::unexpected(MathError::domain_error) && product("1 + 1/(n^2 - 9)", 1) == std::unexpected(MathError::domain_error) &&

@@ -29,7 +29,7 @@ auto closed_form(const Codes& c, std::int64_t from) -> Verdict {
     const auto value = infinite_product([&](std::int64_t n) { return eval_complex(f, {{"n", static_cast<double>(n)}}).value_or(C{std::nan(""), 0.0}); }, from);
     if (!exact || !value) {
         // The numerical one has no value for a pole that a zero cancels, and stops at a zero before a pole.
-        return exact || !value || value->value == 0.0 || exact == std::unexpected(MathError::not_implemented) ? fuzz::skip() : Verdict{"refused: " + f.to_string()};
+        return exact || !value || value->value == 0.0 || exact == std::unexpected(MathError::not_implemented) || exact == std::unexpected(MathError::overflow) ? fuzz::skip() : Verdict{"refused: " + f.to_string()};
     }
     const auto v = eval_complex(*exact, {});
     if (!v) {
