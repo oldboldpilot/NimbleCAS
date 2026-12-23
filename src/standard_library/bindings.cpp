@@ -41,6 +41,7 @@ auto bind_daenl(Library& library) -> void;
 auto bind_diff(Library& library) -> void;
 auto bind_diffgeom(Library& library) -> void;
 auto bind_diophantine(Library& library) -> void;
+auto bind_distributions(Library& library) -> void;
 auto bind_doubledouble(Library& library) -> void;
 auto bind_draw(Library& library) -> void;
 auto bind_dsp(Library& library) -> void;
@@ -204,6 +205,7 @@ auto bind_all(Library& library) -> void {
     bind_diff(library);
     bind_diffgeom(library);
     bind_diophantine(library);
+    bind_distributions(library);
     bind_doubledouble(library);
     bind_draw(library);
     bind_dsp(library);
