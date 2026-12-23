@@ -77,6 +77,8 @@ const auto swap = assemble_rows(2, 2, std::array{MatrixEntry{0, 1, 2}, MatrixEnt
 t.expect(solve_sparse(swap, std::array{2.0, 4.0}).value() == std::vector{1.0, 1.0}, "pivoting");
 ```
 
+The 2 by 2 matrix with no nonzero on the diagonal is solved with pivoting, and the solution comes out as (1, 1).
+
 ## Verification
 
 `tests/sparse_solvers_tests.cpp` checks against known answers: discrete Laplacians, whose eigenvectors are products of
