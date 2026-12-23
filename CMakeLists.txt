@@ -480,6 +480,32 @@ target_sources(nimblecas_weyl_algebra PRIVATE src/weyl_algebra/weyl_algebra.cpp)
 target_link_libraries(nimblecas_weyl_algebra
   PUBLIC nimblecas_bigrational nimblecas_core std_module)
 
+# ---- nimblecas.eta_quotients : eta quotients as modular forms: level, character, cusps, relations ----
+add_library(nimblecas_eta_quotients ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_eta_quotients PUBLIC
+  FILE_SET CXX_MODULES FILES src/eta_quotients/eta_quotients.cppm)
+target_sources(nimblecas_eta_quotients PRIVATE src/eta_quotients/eta_quotients.cpp)
+target_link_libraries(nimblecas_eta_quotients
+  PUBLIC nimblecas_bigint nimblecas_bigrational nimblecas_q_products nimblecas_core std_module
+  PRIVATE nimblecas_bigmatrix nimblecas_modular_functions)
+
+# ---- nimblecas.q_products : infinite products as power series in q ----
+add_library(nimblecas_q_products ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_q_products PUBLIC
+  FILE_SET CXX_MODULES FILES src/q_products/q_products.cppm)
+target_sources(nimblecas_q_products PRIVATE src/q_products/q_products.cpp)
+target_link_libraries(nimblecas_q_products
+  PUBLIC nimblecas_bigint nimblecas_core std_module)
+
+# ---- nimblecas.multiple_gamma : the Barnes G function, hyperfactorial, double sine, Barnes double zeta and the constant of Glaisher and Kinkelin ----
+add_library(nimblecas_multiple_gamma ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_multiple_gamma PUBLIC
+  FILE_SET CXX_MODULES FILES src/multiple_gamma/multiple_gamma.cppm)
+target_sources(nimblecas_multiple_gamma PRIVATE src/multiple_gamma/multiple_gamma.cpp)
+target_link_libraries(nimblecas_multiple_gamma
+  PUBLIC  nimblecas_core std_module
+  PRIVATE nimblecas_special)
+
 # ---- nimblecas.quantum : exact non-commutative operator algebra (§7.15) ----
 add_library(nimblecas_quantum ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum PUBLIC
@@ -3768,6 +3794,24 @@ target_link_libraries(cayley_dickson_tests
           nimblecas_core nimblecas_testing std_module)
 add_test(NAME cayley_dickson_tests COMMAND cayley_dickson_tests)
 
+add_executable(multiple_gamma_tests tests/multiple_gamma_tests.cpp)
+target_link_libraries(multiple_gamma_tests
+  PRIVATE nimblecas_multiple_gamma nimblecas_special
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME multiple_gamma_tests COMMAND multiple_gamma_tests)
+
+add_executable(q_products_tests tests/q_products_tests.cpp)
+target_link_libraries(q_products_tests
+  PRIVATE nimblecas_q_products nimblecas_bigint
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME q_products_tests COMMAND q_products_tests)
+
+add_executable(eta_quotients_tests tests/eta_quotients_tests.cpp)
+target_link_libraries(eta_quotients_tests
+  PRIVATE nimblecas_eta_quotients nimblecas_bigint nimblecas_bigrational nimblecas_q_products
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME eta_quotients_tests COMMAND eta_quotients_tests)
+
 add_executable(weyl_algebra_tests tests/weyl_algebra_tests.cpp)
 target_link_libraries(weyl_algebra_tests
   PRIVATE nimblecas_weyl_algebra nimblecas_bigrational nimblecas_bigint
@@ -6148,6 +6192,9 @@ nimblecas_add_fuzz(projective_algebra nimblecas_clifford_algebra nimblecas_cliff
 nimblecas_add_fuzz(conformal_algebra nimblecas_clifford_algebra nimblecas_clifford_versors nimblecas_projective_algebra nimblecas_root_sums nimblecas_space_geometry nimblecas_bigrational nimblecas_bigint)
 nimblecas_add_fuzz(clifford_calculus nimblecas_clifford_algebra nimblecas_bigrational nimblecas_bigint nimblecas_bigmatrix nimblecas_forms nimblecas_normal_forms nimblecas_symbolic nimblecas_tensor_algebra)
 nimblecas_add_fuzz(weyl_algebra nimblecas_bigrational nimblecas_bigint)
+nimblecas_add_fuzz(eta_quotients nimblecas_bigint nimblecas_bigrational nimblecas_integers nimblecas_q_products)
+nimblecas_add_fuzz(q_products nimblecas_bigint)
+nimblecas_add_fuzz(multiple_gamma nimblecas_special)
 nimblecas_add_fuzz(cayley_dickson nimblecas_fuzz_exact nimblecas_quaternion nimblecas_ratpoly nimblecas_bigrational nimblecas_bigint nimblecas_symbolic)
 nimblecas_add_fuzz(diffgeom nimblecas_tensor_algebra nimblecas_tensor nimblecas_diff
                    nimblecas_evalnum nimblecas_quadrature nimblecas_symbolic)
