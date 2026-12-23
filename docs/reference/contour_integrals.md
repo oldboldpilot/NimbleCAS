@@ -68,10 +68,14 @@ The `fourier_integral` frequency is a nonzero real, or a symbol for a positive n
 
 - `domain_error`: an open contour, or a singular point on the contour; coordinates that are not
   finite, or a radius below 1e-300; `zeros_minus_poles` with a value that is 0 or not finite on the
-  contour; a real integral whose `f` is not rational, that diverges, or has a pole on the way
-  without `principal_value`.
+  contour; `numerical_laurent` with `from` or `to` outside -512 to 512, `from > to`, or a centre or
+  radius that is not finite or a radius that is not positive; `rouche_test` with a missing function
+  or a margin that is not finite; `dominated_zero_count` with `p` 0 or a radius that is not positive;
+  a real integral whose `f` is not rational, that diverges, or has a pole on the way without
+  `principal_value`.
 - `not_converged`: `numerical_laurent` when the change does not fall below 1e-11 of the largest
-  `|f|` within 8192 points; `zeros_minus_poles` beyond 400000 evaluations.
+  `|f|` within 8192 points; `zeros_minus_poles` when its two samplings disagree, or beyond 200000
+  evaluations in one of them; `rouche_test` when the margin is positive but the counts differ.
 - `not_implemented`: the errors of `singularities`, which `residue_theorem` passes on.
 
 `integrate_along` passes on the errors of `integrate_adaptive`; an arc of over 100 turns is refused.

@@ -6,15 +6,11 @@ compsense
 control
 dae
 exotics
-extrapolation
 filter
-hmm
 hyptest
 inteq
-interpolation
 jit
 mechanics
-modgcd_dist
 montecarlo
 optimize
 parallel
@@ -47,7 +43,6 @@ smc
 spectral
 splines
 statinfer
-stats
 stochastic
 symconst
 taskdag

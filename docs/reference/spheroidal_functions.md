@@ -27,14 +27,14 @@ The radial function has the factor (1 - 1 / z^2)^(m/2), with its cut on [-1, 1].
 
 The results are within 4 units of the last place of the modulus of the result, and this holds near the zeros too.
 
-The computation refuses for n > 300, for |gamma^2| > 1e5 and for |gamma z| > 1e5. It also refuses where 512 bits do not reach. The functions span e^(2 |gamma|), so this happens from |gamma| near 100 on for some arguments.
+The computation refuses for n > 300, for |gamma^2| > 1e5, and for |gamma| max(|z|, 3) > 1e5, which is |gamma z| > 1e5 when |z| >= 3. It also refuses where 512 bits do not reach. The functions span e^(2 |gamma|), so this happens from |gamma| near 100 on for some arguments.
 
 ## Errors
 
 | Error | When |
 |---|---|
 | `domain_error` | an argument is not finite; m or n is not in 0 <= m <= n; x is outside of [-1, 1] for Ps, or outside of (-1, 1) for Qs; for the radial functions, kind is not 1 to 4, gamma is 0 or is neither real nor imaginary, or z is in [-1, 1] |
-| `not_implemented` | n > 300; abs(gamma^2) > 1e5; abs(gamma z) > 1e5; the bits do not reach, as in the note on limits above |
+| `not_implemented` | n > 300; abs(gamma^2) > 1e5; abs(gamma) max(abs(z), 3) > 1e5; the bits do not reach, as in the note on limits above |
 | `overflow` | the modulus is above the range of double |
 
 ## Example

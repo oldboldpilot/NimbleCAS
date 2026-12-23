@@ -9,9 +9,10 @@ occurs-check**, and **SLD resolution** (depth-first, backtracking) over definite
 Horn clauses, plus an **OR-parallel** solver. It sits in the engine's
 algorithmic/reasoning layer alongside [`csp`](csp.md) and [`lp`](lp.md) — not its
 exact-arithmetic core — so the honesty boundary here is **decidability, not
-exactness**: there is no floating point and no rational arithmetic to overflow.
-The `Integer` term kind carries a plain `std::int64_t` constant that the solver
-only ever compares for equality, never computes on, so no `overflow` can arise.
+exactness**: there is no floating point and no rational arithmetic.
+The `Integer` term kind carries a plain `std::int64_t` constant. The arithmetic
+builtins (`is/2` and the comparisons) compute on it with checked operations, so an
+integer result that does not fit is `MathError::overflow`.
 What must be stated plainly instead is that **SLD resolution is only
 semi-decidable**: a left-recursive rule or an infinite derivation can diverge,
 so two budgets bound the search and guarantee it always terminates —
@@ -21,10 +22,10 @@ the native C++ recursion bounded, so a runaway program can never overflow the
 stack). These budgets are **not** a completeness claim: the solver returns the
 solutions found *within budget*. A query with **no** solutions is an empty answer
 list, never an error; only a **malformed** program or query (a non-callable head
-or goal — a bare variable or integer where a predicate is required) is a
-`MathError::domain_error`. Clause bodies are definite Horn goals plus
-[**negation as failure**](#negation-as-failure) (`\+ G`); cut and arithmetic
-evaluation are intentionally **not** implemented.
+or goal — a bare variable or integer where a predicate is required — or a clause for a
+builtin) is a `MathError::domain_error`. Clause bodies may use definite Horn goals, a cut (`!`),
+[**negation as failure**](#negation-as-failure) (`\+ G`), and the builtins listed by
+`builtin_indicators()`. This is not a full ISO Prolog.
 
 Everything is **deterministic**: clauses are tried in program order, subgoals
 left-to-right, and variables are standardised-apart by a rename counter threaded
@@ -54,7 +55,7 @@ and produce new ones; no handle is ever mutated).
 | `TermNode` | `struct TermNode { std::variant<VarNode, AtomNode, IntNode, CompoundNode> value; }` | The tagged node the handle wraps. |
 | `VarNode` | `struct { std::string name; std::uint64_t generation; }` | A logic variable identified by **name plus rename generation** (see below). |
 | `AtomNode` | `struct { std::string name; }` | A symbolic constant, e.g. `tom` or the list terminator `[]`. |
-| `IntNode` | `struct { std::int64_t value; }` | An integer constant (compared, never arithmetic'd). |
+| `IntNode` | `struct { std::int64_t value; }` | An integer constant. `is/2` and the comparisons compute on it with checked operations. |
 | `CompoundNode` | `struct { std::string functor; std::vector<Term> args; }` | A functor over argument terms, e.g. `parent(tom, bob)`. |
 
 A logic variable's identity is its **name plus a rename `generation`**.
@@ -125,34 +126,41 @@ note above). They are **fixed constants**, not per-call parameters.
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
-| `solve` | `auto solve(const Program& program, const std::vector<Term>& goals, std::uint64_t max_solutions) -> Result<std::vector<Substitution>>` | SLD resolution over `program` for the conjunction `goals`, depth-first with backtracking, standardising each clause apart per activation via a deterministic rename counter. Answers are enumerated in a fixed order (clauses in program order, subgoals left-to-right) up to `max_solutions` (`0` = all reachable **within the budgets**). Each returned substitution binds the query's variables, restricted to them; any residual internal variables are canonicalised (as `_G0`, `_G1`, …) so the output does not depend on the internal rename counter. A query with **no** solutions returns an **empty** vector. A malformed program/query returns `domain_error`. |
+| `solve` | `auto solve(const Program& program, const std::vector<Term>& goals, std::uint64_t max_solutions) -> Result<std::vector<Substitution>>` | SLD resolution over `program` for the conjunction `goals`, depth-first with backtracking, standardising each clause apart per activation via a deterministic rename counter. Answers are enumerated in a fixed order (clauses in program order, subgoals left-to-right) up to `max_solutions` (`0` = all reachable **within the budgets**). The query runs against its own copy of the program, so `assert` and `retract` inside it are discarded when it ends; use `solve_in` or `Machine` to keep them. Each returned substitution binds the query's variables, restricted to them; any residual internal variables are canonicalised (as `_G0`, `_G1`, …) so the output does not depend on the internal rename counter. A query with **no** solutions returns an **empty** vector. A malformed program/query returns `domain_error`. |
 | `solve_first` | `auto solve_first(const Program& program, const std::vector<Term>& goals) -> Result<std::optional<Substitution>>` | The first solution to `goals`, or `std::nullopt` if there is none within budget. Implemented as `solve(program, goals, 1)`; a malformed program/query still returns `domain_error`. |
-| `solve_or_parallel` | `auto solve_or_parallel(const Program& program, const std::vector<Term>& goals, std::uint64_t max_solutions) -> Result<std::vector<Substitution>>` | **OR-parallel** SLD resolution: the first goal's candidate clauses are explored as independent branches via `parallel::transform_index` (one branch per clause, each a stateless continuation with its **own** substitution and rename counter), and the branch results are concatenated in clause order. **Byte-for-byte identical to `solve`** whenever the search completes within budget — the normal terminating case. |
+| `solve_or_parallel` | `auto solve_or_parallel(const Program& program, const std::vector<Term>& goals, std::uint64_t max_solutions) -> Result<std::vector<Substitution>>` | **OR-parallel** SLD resolution: the first goal's candidate clauses are explored as independent branches via `parallel::transform_index` (one branch per clause, each a stateless continuation with its **own** substitution and rename counter), and the branch results are concatenated in clause order. **Byte-for-byte identical to `solve`** whenever the search completes within budget — the normal terminating case. A first goal that is a builtin (including `\+`), or a program or goal that contains a cut or an `assert`/`retract`-family call, runs through the serial solver. |
 
 ### Database, machine, and term helpers
 
-| Name | Meaning |
-| :--- | :--- |
-| `solve_in(db, goals, max_solutions)` | As `solve`, but against a `Database` the caller owns, so updates made by `assert` and `retract` stay in `db`. |
-| `solve_clause_branch(program, goals, clause_index, max_solutions)` | The solutions that begin with one clause of the first goal's predicate, by clause index. Used by the OR-parallel solver. |
-| `Database` | An indexed, mutable clause store. Clauses are bucketed by predicate indicator and, within a predicate, by the principal functor of the first head argument. |
-| `Database::with_clause(c)` | A copy with `c` added last. The receiver is unchanged. |
-| `Database::assertz(c)`, `Database::asserta(c)` | Adds `c` as the last, or the first, clause of its predicate. Domain error when the head of `c` is not a permitted predicate, such as a builtin. |
-| `Database::is_defined(indicator)` | Whether any clause is defined for the indicator, such as `parent/2`. Tells an undefined predicate from one with no matching clause. |
-| `Machine` | Owns a `Database`, so that the updates of one query are seen by the next. |
-| `Machine::create()` | An empty machine. |
-| `Machine::with_clause(c)` | A copy with `c` added last. |
-| `Machine::consult(program)` | Adds every clause of `program` in order. Stops at the first clause that is refused. |
-| `is_var`, `is_atom`, `is_int`, `is_compound`, `is_cons`, `is_nil` | Kind tests on a `Term`. A cons cell is a `'.'/2` compound that encodes a list. |
-| `is_callable(t)` | Whether `t` can be a goal or a clause head: an atom or a compound. A variable or integer is not. |
-| `var_of`, `atom_of`, `int_of`, `compound_of` | The node of a term of that kind. Check the kind first. |
-| `key_of(t)` | The identity (`VarKey`) of a variable term. Precondition: `is_var(t)`. |
-| `indicator(name, arity)` | The predicate indicator, `name/arity`. The clause index is keyed by it. |
-| `indicator_of(t)` | The indicator of a callable term; nothing for a term that is not callable. |
-| `is_builtin(name, arity)` | Whether the engine defines this predicate itself. A program may not supply clauses for it. |
-| `builtin_indicators()` | Every builtin indicator, sorted. |
-| `compare_terms(a, b)` | Three-way comparison in standard order: variables before integers, integers before atoms, atoms before compounds. Variables are ordered by generation, then name. Integers are compared by value, atoms by name, compounds by arity, then functor, then arguments from left to right. It has no depth limit: the pairs still to compare are kept in a list rather than on the call stack, so a term of any depth is compared to its leaves. |
+Only the rows whose signature returns a `Result` can fail. The behavior column gives their errors.
 
+| Name | Signature | Behavior |
+| :--- | :--- | :--- |
+| `solve_in` | `auto solve_in(Database& db, const std::vector<Term>& goals, std::uint64_t max_solutions) -> Result<std::vector<Substitution>>` | As `solve`, but against a `Database` the caller owns, so updates made by `assert` and `retract` stay in `db`. A malformed program or query is `domain_error`. |
+| `solve_clause_branch` | `auto solve_clause_branch(const Program& program, const std::vector<Term>& goals, std::size_t clause_index, std::uint64_t max_solutions) -> Result<std::vector<Substitution>>` | The solutions that begin with one clause of the first goal's predicate, by clause index. Used by the OR-parallel solver. A `clause_index` out of range, or for another predicate, gives an empty list. A malformed program, query or empty goal list is `domain_error`. |
+| `Database` | class | An indexed, mutable clause store. Clauses are bucketed by predicate indicator and, within a predicate, by the principal functor of the first head argument. |
+| `Database::from` | `static auto from(Program p) -> Database` | A database over `p`, keeping program order. |
+| `Database::with_clause` | `auto with_clause(Clause c) const -> Database` | A copy with `c` added last. The receiver is unchanged. |
+| `Database::assertz`, `Database::asserta` | `auto assertz(Clause c) -> Result<void>`; `auto asserta(Clause c) -> Result<void>` | Adds `c` as the last, or the first, clause of its predicate. `domain_error` when the head of `c` is not a permitted predicate, such as a builtin. |
+| `Database::clauses` | `auto clauses() const -> Program` | The live clauses, in clause order. |
+| `Database::size` | `auto size() const -> std::size_t` | How many clauses are live. |
+| `Database::is_defined` | `auto is_defined(std::string_view ind) const -> bool` | Whether any clause is defined for the indicator, such as `parent/2`. Tells an undefined predicate from one with no matching clause. |
+| `Machine` | class | Owns a `Database`, so that the updates of one query are seen by the next. |
+| `Machine::create` | `static auto create() -> Machine` | An empty machine. |
+| `Machine::from` | `static auto from(Program p) -> Machine` | A machine whose database holds `p`. |
+| `Machine::solve`, `Machine::solve_first` | `auto solve(const std::vector<Term>& goals, std::uint64_t max_solutions) -> Result<std::vector<Substitution>>`; `auto solve_first(const std::vector<Term>& goals) -> Result<std::optional<Substitution>>` | As `solve` and `solve_first`, against the machine's database. Updates persist to the next query. |
+| `Machine::database` | `auto database() const -> const Database&` | The machine's database, read-only. |
+| `Machine::with_clause` | `auto with_clause(Clause c) const -> Machine` | A copy with `c` added last. |
+| `Machine::consult` | `auto consult(Program p) -> Result<void>` | Adds every clause of `p` in order. Stops at the first clause that is refused, with its `domain_error`. |
+| `is_var`, `is_atom`, `is_int`, `is_compound`, `is_cons`, `is_nil`, `is_callable` | `auto is_var(const Term& t) -> bool` (the same shape for each) | Kind tests on a `Term`. A cons cell is a `'.'/2` compound that encodes a list. `is_callable` is true for an atom or a compound only. |
+| `var_of`, `atom_of`, `int_of`, `compound_of` | `auto var_of(const Term& t) -> const VarNode&` (the same shape for each) | The node of a term of that kind. Check the kind first. |
+| `key_of` | `auto key_of(const Term& t) -> VarKey` | The identity of a variable term. Precondition: `is_var(t)`. |
+| `indicator` | `auto indicator(std::string_view name, std::size_t arity) -> std::string` | The predicate indicator, `name/arity`. The clause index is keyed by it. |
+| `indicator_of` | `auto indicator_of(const Term& t) -> std::optional<std::string>` | The indicator of a callable term. `nullopt` for a term that is not callable. |
+| `naf_functor` | `inline constexpr std::string_view naf_functor = "\\+";` | The reserved functor of negation. |
+| `is_builtin` | `auto is_builtin(std::string_view name, std::size_t arity) -> bool` | Whether the engine defines this predicate itself. A program may not supply clauses for it. |
+| `builtin_indicators` | `auto builtin_indicators() -> std::vector<std::string>` | Every builtin indicator, sorted. |
+| `compare_terms` | `auto compare_terms(const Term& a, const Term& b) -> int` | Three-way comparison in standard order: variables before integers, integers before atoms, atoms before compounds. Variables are ordered by generation, then name. Integers are compared by value, atoms by name, compounds by arity, then functor, then arguments from left to right. It has no depth limit: the pairs still to compare are kept in a list rather than on the call stack, so a term of any depth is compared to its leaves. |
 ### The OR-parallel budget caveat
 
 `solve_or_parallel` gives each branch its **own** step/depth budget rather than a
@@ -173,11 +181,25 @@ same as "`G` is false" — under the closed-world assumption the two coincide, a
 outside it they do not. The name is the honest one.
 
 ```cpp
-// bachelor(X) :- man(X), \+ married(X).
-p.push_back(Clause{make_compound("bachelor", {x}),
-                   {make_compound("man", {x}),
-                    make_not(make_compound("married", {x}))}});
+                  const Program p = bachelor_program();
+                  const Term x = make_var("X");
+                  auto r = solve(p, {make_compound("bachelor", {x})}, 0);
+                  t.expect(r.has_value(), "bachelor/1 solves");
+                  if (!r.has_value()) {
+                      return;
+                  }
+                  t.expect(r->size() == 2, "exactly two bachelors (paul is married)");
+                  if (r->size() == 2) {
+                      t.expect(bound((*r)[0], x) == "john", "first bachelor is john");
+                      t.expect(bound((*r)[1], x) == "tom", "second bachelor is tom");
+                  }
+                  // The negative half, stated directly: paul is excluded ONLY by the negation.
+                  auto paul = solve(p, {make_compound("bachelor", {make_atom("paul")})}, 0);
+                  t.expect(paul.has_value() && paul->empty(),
+                           "bachelor(paul) has no solutions — married(paul) is provable");
 ```
+
+Exact lines from the test `negation_as_failure_proves_the_bachelors` in `tests/logic_tests.cpp`. The test passes when the two bachelors are `john` and then `tom`, and `bachelor(paul)` has no solutions because `married(paul)` is provable.
 
 The reserved functor is `\+` — deliberately the ISO operator, because it is not
 a name a user could define a predicate with by accident. **`not` is not a
@@ -213,12 +235,30 @@ a truncated **negative** one would *invent* them, and would answer differently
 on a machine with a different budget:
 
 ```cpp
-Program p;                                    // loop :- loop.
-p.push_back(Clause{make_atom("loop"), {make_atom("loop")}});
+                  // loop :- loop.  The inner search can never terminate, so it is cut off by
+                  // the depth budget without ever proving or refuting `loop`.
+                  Program p;
+                  p.push_back(Clause{make_atom("loop"), {make_atom("loop")}});
 
-solve(p, {make_atom("loop")}, 0);             // value branch, empty — no error
-solve(p, {make_not(make_atom("loop"))}, 0);   // MathError::not_converged
+                  // A POSITIVE query under the same truncation honestly under-reports: it
+                  // returns no answers, and that is not an error.
+                  auto positive = solve(p, {make_atom("loop")}, 0);
+                  t.expect(positive.has_value(), "a truncated positive search is not an error");
+                  t.expect(positive.has_value() && positive->empty(),
+                           "and yields no answers");
+
+                  // The NEGATIVE query over the very same truncation must NOT convert "I ran
+                  // out of budget" into "not provable". That would be an answer about the
+                  // budget, not about the program.
+                  auto negative = solve(p, {make_not(make_atom("loop"))}, 0);
+                  t.expect(!negative.has_value(),
+                           "\\+ loop does NOT silently succeed on budget exhaustion");
+                  t.expect(!negative.has_value() &&
+                               negative == std::unexpected(MathError::not_converged),
+                           "truncated negation => not_converged");
 ```
+
+Exact lines from the test `negation_under_budget_exhaustion_is_not_converged_not_success` in `tests/logic_tests.cpp`. The test passes when a positive query on `loop` returns no answers, and `\+ loop` returns `not_converged` instead of succeeding.
 
 Since `\+` never contributes an answer the solver cannot stand behind, an
 undecidable negation fails the **whole query** rather than just its branch. The
@@ -273,14 +313,17 @@ disagree on exactly the bounded queries meant to be the easy case.
 | Budget exhausted mid-search (`default_step_budget` or `max_derivation_depth`) | Value branch: the solutions found so far (**no** error; not a completeness guarantee) |
 | A **negated goal is provable** (`\+ G` where `G` succeeds) | Ordinary **failure**: that branch contributes no answer — **not** an error |
 | A **non-ground** negated goal (floundering), e.g. `\+ p(X)` with `X` unbound | `MathError::domain_error` — see [negation as failure](#negation-as-failure) |
-| `\+ G` where `G` resolves to a **non-goal** (an integer), or `\+` used at an arity other than 1, or a program supplying **clauses for `\+`** | `MathError::domain_error` |
+| `\+ G` where `G` resolves to a **non-goal** (an integer), or `\+` used at an arity other than 1, or a program supplying **clauses for `\+` or any other builtin** | `MathError::domain_error` |
 | The sub-search for a negated goal is **truncated by a budget** without finding a witness | `MathError::not_converged` — "not finished" is never reported as "not provable" |
 
-There is no `overflow` path: integer terms are compared, never computed on.
+Arithmetic (`is/2` and the comparisons) reports `MathError::overflow` for an integer result that does not fit, `MathError::division_by_zero` for a zero divisor, `MathError::inexact` for a non-exact `/`, and `MathError::domain_error` for an unbound or unknown operand. Float functions are `MathError::not_implemented`.
+
 `unify`'s `Result` is presently always the value branch; the wrapper is reserved
 for future genuinely-fallible variants.
 
 ## Worked examples
+
+Usage, a family database and a list program:
 
 ```cpp
 import nimblecas.logic;
@@ -364,6 +407,26 @@ Program bad;
 bad.push_back(Clause{make_var("X"), {}});                          // variable clause head
 solve(bad, {make_atom("q")}, 0).error() == MathError::domain_error;
 ```
+
+Exact lines from the test `grandparent_enumerates_ann_then_pat` in `tests/logic_tests.cpp`:
+
+```cpp
+                  const Program p = family_program();
+                  const Term w = make_var("W");
+                  const std::vector<Term> goals = {
+                      make_compound("grandparent", {make_atom("tom"), w})};
+                  auto r = solve(p, goals, 0);
+                  t.expect(r.has_value(), "solve succeeds");
+                  if (r) {
+                      t.expect(r->size() == 2, "grandparent(tom, W) has two solutions");
+                      if (r->size() == 2) {
+                          t.expect(apply_substitution((*r)[0], w) == make_atom("ann"),
+                                   "first W = ann");
+                          t.expect(apply_substitution((*r)[1], w) == make_atom("pat"),
+                                   "second W = pat");
+```
+
+The test passes when `grandparent(tom, W)` has two solutions, with `W = ann` first and `W = pat` second.
 
 ## See also
 

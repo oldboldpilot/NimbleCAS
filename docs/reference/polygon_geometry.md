@@ -26,9 +26,9 @@ Every function returns a `Result`. The errors are listed in Errors.
 | :--- | :--- |
 | `is_simple_outline` | Whether the sides meet only at their shared corners, and no angle is 0 or a half turn. `Result`. |
 | `is_convex_outline` | Whether the polygon is simple and all its angles are below a half turn. `Result`. |
-| `tidy_outline` | The same closed line without repeated corners, in the positive sense, from the least corner (by x, then y). `Result`. |
+| `tidy_outline` | The same closed line without repeated corners or corners between their neighbours, in the positive sense, from the least corner (by x, then y). `Result`. |
 | `inner_angles` | The angle inside at each corner of a simple polygon. `Result`. |
-| `winding_counts` | How often the sides go round a point, and how many sides the ray to its right crosses. `Result`. |
+| `winding_counts` | How often the sides go round a point, and how many sides the ray to its right crosses. A corner at the height of the ray counts as below it. `Result`. |
 | `regular_outline` | The corners of a regular polygon from a given corner on. `Result`. |
 
 ### Measures
@@ -38,8 +38,8 @@ Every function returns a `Result`. The errors are listed in Errors.
 | `polygon_area` | The area, positive for corners in the positive sense. `Result`. |
 | `polygon_perimeter` | The length of the sides. `Result`. |
 | `polygon_centroid` | The centroid of the area. `Result`. |
-| `polygon_moment` | The integral of x^i y^j over the polygon. `Result`. |
-| `second_moments` | The second moments about a point, for density 1. `Result`. |
+| `polygon_moment` | The integral of x^i y^j over the polygon, with the sign turned positive. `Result`. |
+| `second_moments` | The second moments about a point, for density 1: `about_x` is the integral of (y - p.y)^2, `about_y` that of (x - p.x)^2, and `product` that of (x - p.x)(y - p.y). `Result`. |
 
 ### What encloses points
 

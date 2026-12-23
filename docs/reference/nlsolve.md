@@ -223,11 +223,19 @@ Runs a solver from many starting points. The result is the same for any number o
 
 | Name | Meaning |
 | :--- | :--- |
+| `Solver` | The adaptor type `std::function<Result<SolveResult>(const ResidualFn&, std::span<const double>, const Options&)>`. Bind any square-system solver above to it. |
 | `default_solver()` | The solver used when none is given: `newton`. |
 | `MultistartResult` | `result` (a `SolveResult`), `start_index` (the global index of the winning start) and `valid` (false when the subset gave no candidate). |
 | `parallel_multistart(F, starts, opts, solver, grain)` | Runs `solver` from every start, in parallel. Returns the converged root of smallest residual, ties to the lowest start index; if nothing converged, the smallest-residual iterate seen. Domain error only when no start gave a value, for example when `starts` is empty. |
 | `multistart_shard(F, starts, shard_index, num_shards, opts, solver)` | Runs the starts whose index i satisfies i modulo `num_shards` equal to `shard_index`. Returns this shard's best as a `MultistartResult`. An invalid result when `num_shards` is 0, `shard_index` is not below `num_shards`, or the shard gave no candidate. Stateless, for distribution across workers. |
 | `reduce_multistart(shard_results)` | The driver's reduction over the `MultistartResult`s of the shards. It uses the same order as `parallel_multistart`, so the answer is the same as one sweep over all the starts. Domain error when no shard gave a candidate. |
+
+```cpp
+[[nodiscard]] inline auto default_solver() -> const Solver&;
+[[nodiscard]] auto parallel_multistart(const ResidualFn& F, std::span<const std::vector<double>> starts, const Options& opts = {}, const Solver& solver = default_solver(), std::size_t grain = 1) -> Result<SolveResult>;
+[[nodiscard]] auto multistart_shard(const ResidualFn& F, std::span<const std::vector<double>> starts, std::size_t shard_index, std::size_t num_shards, const Options& opts = {}, const Solver& solver = default_solver()) -> MultistartResult;
+[[nodiscard]] auto reduce_multistart(std::span<const MultistartResult> shard_results) -> Result<SolveResult>;
+```
 
 ## Error model
 
@@ -255,8 +263,24 @@ mid-iteration breakdown (a `converged == false` result), not an error — only t
 
 ## Worked examples
 
-Mirroring `tests/nlsolve_tests.cpp` (numeric, local convergence; value
-comparisons checked to `< 1e-6`):
+Copied from the `newton_scalar_sqrt2` test in `tests/nlsolve_tests.cpp`; value
+comparisons are checked to `< 1e-6`:
+
+```cpp
+import nimblecas.nlsolve;
+namespace nl = nimblecas::nlsolve;
+
+const std::array<double, 1> x0{1.5};
+auto r = nl::newton(scalar_sq_minus_two, scalar_sq_minus_two_jac, x0);
+t.expect(r.has_value(), "newton returns a result");
+t.expect(r.has_value() && r->converged, "converged on x^2 - 2");
+t.expect(r.has_value() && close(r->x[0], root2), "root == sqrt(2)");
+t.expect(r.has_value() && r->residual_norm < 1e-6, "||F|| ~ 0");
+```
+
+These lines solve x² − 2 = 0 from 1.5 and check that the root is √2 with a residual near zero.
+
+The block below runs the other solvers on small test problems. Each comment gives the expected root or value.
 
 ```cpp
 import nimblecas.nlsolve;
@@ -308,7 +332,7 @@ nl::newton(atan_res, atan_jac, far, damped).value().x[0];      // ~ 0 (Armijo sa
 auto cos_map = [](std::span<const double> x) -> std::vector<double> { return {std::cos(x[0])}; };
 const std::array<double, 1> z0{0.0};
 auto a = nl::anderson(cos_map, z0, 3).value();
-a.x[0];          // ~ 0.7390851 (cos(x) = x); a.iterations well under Picard's ~58
+a.x[0];          // ~ 0.7390851 (cos(x) = x); a.iterations well under Picard's ~58 (measurement conditions not stated)
 
 // Levenberg-Marquardt over-determined fit: y = a exp(b t), recover (a, b) = (2, 0.5).
 const std::array<double, 5> ts{0.0, 0.5, 1.0, 1.5, 2.0};
@@ -323,7 +347,7 @@ const std::array<double, 2> p0{1.0, 1.0};
 nl::Options lm; lm.tol = 1e-12; lm.max_iter = 200;
 nl::levenberg_marquardt(resid, p0, lm).value().x;  // ~ (2, 0.5)
 
-// Finite-difference Jacobian agrees with the analytic one to ~1e-4.
+// Finite-difference Jacobian agrees with the analytic one within 1e-4 (the test's tolerance).
 const std::array<double, 2> xj{1.3, 0.7};
 nl::finite_difference_jacobian(system2, xj).value();  // ~ {2.6, 1.4, 1, -1}
 

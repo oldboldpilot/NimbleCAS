@@ -103,10 +103,19 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | `nimblecas.wide_tridiagonal` | [wide_tridiagonal.md](reference/wide_tridiagonal.md) | Eigenvalues and eigenvectors of real tridiagonal matrices, in 512 bits. |
 | `nimblecas.modular_functions` | [modular_functions.md](reference/modular_functions.md) | The elliptic modular function, Klein's invariant and Dedekind's eta function (DLMF 23.15). |
 | `nimblecas.hypergeometric_functions` | [hypergeometric_functions.md](reference/hypergeometric_functions.md) | Kummer, Tricomi and Gauss hypergeometric functions and convergent pFq with complex parameters, in 512 bits with error bounds (DLMF 13, 15, 16). |
+| `nimblecas.appell_functions` | [appell_functions.md](reference/appell_functions.md) | Appell's hypergeometric functions F1 to F4 of two variables, with complex parameters. |
+| `nimblecas.meijer_g` | [meijer_g.md](reference/meijer_g.md) | Meijer's G-function for complex parameters and argument. |
+| `nimblecas.matrix_argument_functions` | [matrix_argument_functions.md](reference/matrix_argument_functions.md) | Functions of a real symmetric matrix: multivariate gamma and beta, zonal polynomials, hypergeometric functions. |
+| `nimblecas.diffraction_integrals` | [diffraction_integrals.md](reference/diffraction_integrals.md) | Integrals with coalescing saddles: the canonical integrals of the cuspoid catastrophes and their relatives. |
 | `nimblecas.incomplete_gamma` | [incomplete_gamma.md](reference/incomplete_gamma.md) | Incomplete gamma and beta functions, generalized exponential, sine and cosine integrals with complex parameters (DLMF 6, 8). |
 | `nimblecas.error_integrals` | [error_integrals.md](reference/error_integrals.md) | Repeated integrals of erfc, Fresnel and Voigt functions, the Goodwin-Staton integral (DLMF 7). |
 | `nimblecas.q_functions` | [q_functions.md](reference/q_functions.md) | q-functions of complex arguments: q-gamma, q-exponential, basic hypergeometric series (DLMF 5.18, 17). |
 | `nimblecas.q_polynomials` | [q_polynomials.md](reference/q_polynomials.md) | Exact q-analysis over Q and the orthogonal polynomials of the q-Hahn and Askey-Wilson classes (DLMF 17, 18.27, 18.28). |
+| `nimblecas.askey_scheme` | [askey_scheme.md](reference/askey_scheme.md) | Exact orthogonal polynomials over the rationals: the Askey scheme and the classical and shifted families. |
+| `nimblecas.bernoulli_polynomials` | [bernoulli_polynomials.md](reference/bernoulli_polynomials.md) | Exact polynomials and numbers of Bernoulli and Euler, the generalized ones included. |
+| `nimblecas.partition_functions` | [partition_functions.md](reference/partition_functions.md) | Exact counts of combinatorial analysis: restricted partitions, plane partitions and more. |
+| `nimblecas.arithmetic_functions` | [arithmetic_functions.md](reference/arithmetic_functions.md) | Functions of number theory of DLMF 27 beyond those of `nimblecas.integers`. |
+| `nimblecas.zeta_functions` | [zeta_functions.md](reference/zeta_functions.md) | The Hurwitz zeta function and its relatives for complex arguments. |
 | — | [dlmf-coverage.md](reference/dlmf-coverage.md) | Function-by-function coverage of the NIST DLMF (Version 1.2.9, 2026-12-15), the authority for the special-function catalogue: covered, in progress, missing. |
 | — | [mathematica-coverage.md](reference/mathematica-coverage.md) | The 2456 functions of the Wolfram Language by area, and the GAMS classes: covered, partly, missing, outside the scope. |
 | — | [discrete-coverage.md](reference/discrete-coverage.md) | Coverage of discrete mathematics by topic. |
@@ -150,6 +159,10 @@ The runtime and numeric chain (`core → simd → polynomial → {polyexpr, ratp
 | `nimblecas.dense_solvers` | [dense_solvers.md](reference/dense_solvers.md) | LU and Bunch-Kaufman with refinement, least squares of any rank, with constraints and bounds. |
 | `nimblecas.grid_interpolation` | [grid_interpolation.md](reference/grid_interpolation.md) | Interpolation on grids in one to six variables: linear, spline and monotone. |
 | `nimblecas.scattered_interpolation` | [scattered_interpolation.md](reference/scattered_interpolation.md) | Interpolation of scattered data in several variables, with an error from cross-validation. |
+| `nimblecas.region_quadrature` | [region_quadrature.md](reference/region_quadrature.md) | Integrals over simplices, balls, spheres and boxes without a bound. |
+| `nimblecas.parametric_bvp` | [parametric_bvp.md](reference/parametric_bvp.md) | Boundary value problems with unknown parameters, eigenvalues and conditions at inner points. |
+| `nimblecas.sparse_newton` | [sparse_newton.md](reference/sparse_newton.md) | Sparse Jacobians by grouped differences, and Newton's method with them. |
+| `nimblecas.sparse_stiff` | [sparse_stiff.md](reference/sparse_stiff.md) | Large stiff systems with sparse Jacobians, order 4, L-stable. |
 | `nimblecas.certified_roots` | [certified_roots.md](reference/certified_roots.md) | All zeros of functions and systems in a box with proofs, and discs that hold the complex zeros of a polynomial. |
 | `nimblecas.factor` | [factor.md](reference/factor.md) | Exact factorization of a polynomial over `Q` into irreducibles (§7.17): Yun square-free factorization then Kronecker's algorithm; feeds `solve` so reducible high-degree polynomials split into radical-solvable pieces. |
 | `nimblecas.solve` | [solve.md](reference/solve.md) | Analytical equation solving (§7.21): exact closed-form roots by radicals for degree ≤ 4 (linear/quadratic/Cardano/Ferrari) after rational-root peeling and `factor` factorization over `Q`; only genuinely irreducible degree ≥ 5 factors resolve to companion-matrix eigenvalues via `numeigen`, each root tagged exact vs numeric. |
@@ -381,6 +394,9 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.triangle_geometry` | [triangle_geometry.md](reference/triangle_geometry.md) | Exact triangles: from sides and angles, measures, 17 centres, circles, barycentric coordinates, conjugates. |
 | `nimblecas.polygon_geometry` | [polygon_geometry.md](reference/polygon_geometry.md) | Exact areas, moments, winding numbers and enclosing circles of polygons. |
 | `nimblecas.conics` | [conics.md](reference/conics.md) | Exact conics: kinds, axes, foci, tangents, poles and polar lines, intersections. |
+| `nimblecas.plane_maps` | [plane_maps.md](reference/plane_maps.md) | Exact maps of the plane: motions, similarities, affine and projective maps. |
+| `nimblecas.space_maps` | [space_maps.md](reference/space_maps.md) | Exact affine maps of space: motions with axis, mirror and angle, similarities, images of solids. |
+| `nimblecas.quadrics` | [quadrics.md](reference/quadrics.md) | Exact quadrics of space: kinds, centres, axes, sections, polar planes, lines on them. |
 | `nimblecas.space_geometry` | [space_geometry.md](reference/space_geometry.md) | Exact geometry of space: planes, lines, spheres, tetrahedra, angles. |
 | `nimblecas.polyhedra` | [polyhedra.md](reference/polyhedra.md) | Exact polyhedra: hulls, uniform solids, duals, volumes and moments. |
 | `nimblecas.combinatorial_classes` | [combinatorial_classes.md](reference/combinatorial_classes.md) | How many objects of each size there are, from the way they are built. |

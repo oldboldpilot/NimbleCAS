@@ -48,7 +48,7 @@ The functions `enclose_square` to `enclose_atan` take a `RealEnclosure` or an `E
 | `is_finite()` | true when both ends are finite. |
 | `contains(double)` | true when the number lies in the interval. |
 | `contains(RealEnclosure)` | true when the other interval lies in this one. |
-| `contains_inside(RealEnclosure)` | true when the other lies inside, without sharing an end. |
+| `contains_inside(RealEnclosure)` | true when the other lies inside, without sharing an end. An infinite end of this interval may be shared. |
 | `==` | true when both ends are equal. |
 | unary `-`, binary `+`, `-`, `*`, `/` | interval arithmetic. |
 
@@ -68,9 +68,9 @@ largest double.
 An `EnclosedJet` has two members: `value`, a `RealEnclosure`, and `gradient`, a vector of
 `RealEnclosure`. An empty `gradient` stands for a constant.
 
-- `variable(value, index, count)` makes the variable with this `index` of `count`. The count is at
-  most 2^20. A variable beyond the count has no derivative.
-- Unary `-`, binary `+`, `-`, `*`, `/`, and the forms with a `double` on one side.
+- `variable(value, index, count)` makes the variable with this `index` of `count`. A count above 2^20
+  is cut to 2^20. A variable beyond the count has no derivative.
+- Unary `-`, binary `+`, `-`, `*`, `/`, `EnclosedJet + double`, `EnclosedJet - double` and `double * EnclosedJet`.
 - Two operands with gradients of the same size give a gradient of that size.
 - An operand with an empty gradient is a constant. The gradient of the other one is used.
 - Otherwise the result is the whole line, with a gradient of whole lines.
@@ -92,21 +92,19 @@ The whole line says nothing, so a test that relies on it fails safely.
 
 ## Example
 
+From the `jets` test in `tests/interval_arithmetic_tests.cpp`. The helper `same` in that file checks an interval for equality.
+
 ```cpp
 const auto x = EnclosedJet::variable(2.0, 0, 2);
 const auto y = EnclosedJet::variable(3.0, 1, 2);
-const auto f = x * x * y - y / x + 5.0;  // value 15.5; gradient {12.75, 3.5}
-
-const auto third = RealEnclosure{1.0} / 3.0;  // two neighbouring doubles that hold 1/3
-const auto around_top = enclose_sin({1.0, 2.0});  // upper end is 1.0; lower end is above 0.84
+const auto f = x * x * y - y / x + 5.0;  // 12 - 1.5 + 5; 2xy + y/x^2 = 12.75; x^2 - 1/x = 3.5
+same(t, f.value, 15.5, "value");
+t.expect(f.gradient == std::vector<RealEnclosure>{12.75, 3.5}, "gradient");
 ```
+
+The test expects the value of f at (2, 3) to be 15.5, and its gradient to be {12.75, 3.5}.
 
 ## Tests
 
-`tests/interval_arithmetic_tests.cpp` has exact cases, and mpmath values at 25 digits. The nearest
-doubles to those values have to lie inside the results. Its suites are exact cases, rounding, sine
-and cosine, without a value, sets and jets.
-
-`tests/fuzz/interval_arithmetic_fuzz.cpp` draws numbers from the arguments. It requires that the
-result, computed with 300 bits or in double-double arithmetic, lies in the interval. It also checks
-the gradients of jets with the mean value theorem.
+- `tests/interval_arithmetic_tests.cpp`: exact rational cases, and mpmath values at 25 digits, whose nearest doubles have to lie inside the results. Its suites are exact cases, rounding, sine and cosine, without a value, sets and jets.
+- `tests/fuzz/interval_arithmetic_fuzz.cpp`: draws numbers from the arguments, and requires that the result, computed with 300 bits or in double-double arithmetic, lies in the interval. It also checks the gradients of jets with the mean value theorem.

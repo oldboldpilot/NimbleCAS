@@ -60,7 +60,7 @@ rational coefficients, of degree 1 to 8 in `w` and at most 12 in `z`.
 - `not_implemented`: `abs`, `conj`, `re`, `im` and `arg`; `z` in an exponent over a base other
   than `e`.
 - `not_converged`: after 200000 steps; in `algebraic_monodromy`, when points cannot be told apart;
-  on a path that runs along a cut, in `cut_crossings`.
+  on a path that runs along a cut; in `cut_crossings`, also when there are more than 10000 crossings.
 
 ## Limits
 
