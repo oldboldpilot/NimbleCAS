@@ -6,7 +6,6 @@ compsense
 control
 dae
 daenl
-dynamics
 evalnum
 exotics
 extrapolation
