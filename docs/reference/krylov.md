@@ -127,6 +127,113 @@ Ritz routines a zero `v0` is a `domain_error`.
 
 ## Worked examples
 
+Usage, exact routines first, then numerical ones:
+
+```cpp
+import nimblecas.core;
+import nimblecas.matrix;
+import nimblecas.ratpoly;
+import nimblecas.krylov;
+using namespace nimblecas;
+
+auto ri  = [](std::int64_t v) { return Rational::from_int(v); };
+auto rat = [](std::int64_t n, std::int64_t d) { return Rational::make(n, d).value(); };
+auto mat = [](std::vector<std::vector<Rational>> r) {
+    return Matrix::from_rows(std::move(r)).value();
+};
+auto col = [&](std::vector<std::int64_t> e) {
+    std::vector<std::vector<Rational>> r;
+    for (auto v : e) r.push_back({ri(v)});
+    return mat(std::move(r));
+};
+
+// ---- EXACT: Conjugate Gradient on an SPD Rational system ----
+// A = [[4,1],[1,3]] is SPD; b = [1,2]. Exact solution x = [1/11, 7/11].
+auto A = mat({{ri(4), ri(1)}, {ri(1), ri(3)}});
+auto b = col({1, 2});
+auto x = conjugate_gradient(A, b).value();     // [[1/11], [7/11]]  — exact
+A.multiply(x).value() == b;                     // true  (A*x == b exactly)
+x == A.solve(b).value();                         // true  (agrees with the direct exact solver)
+
+// Step count is bounded by n: a 3x3 SPD system terminates in <= 3 steps.
+auto A3 = mat({{ri(4), ri(1), ri(0)},
+               {ri(1), ri(3), ri(1)},
+               {ri(0), ri(1), ri(2)}});
+auto r3 = conjugate_gradient_steps(A3, col({1, 2, 3})).value();
+r3.steps <= 3;                                   // true
+
+// Non-SPD input is rejected, and CG doubles as an exact SPD test.
+auto indef = mat({{ri(1), ri(2)}, {ri(2), ri(1)}});    // symmetric, indefinite
+conjugate_gradient(indef, col({1, 0})).error();        // MathError::domain_error
+auto nonsym = mat({{ri(1), ri(2)}, {ri(3), ri(4)}});
+conjugate_gradient(nonsym, col({1, 1})).error();       // MathError::domain_error
+
+// ---- EXACT: the power Krylov basis ----
+// A = diag(2,3), b = [1,1]. {b, Ab, A^2 b} = {[1,1], [2,3], [4,9]}.
+auto Ad = mat({{ri(2), ri(0)}, {ri(0), ri(3)}});
+std::vector<Rational> bv{ri(1), ri(1)};
+auto basis = krylov_basis(Ad, bv, 3).value();
+basis[0] == std::vector<Rational>{ri(1), ri(1)};       // v0 == b
+basis[1] == std::vector<Rational>{ri(2), ri(3)};       // v1 == A b
+basis[2] == std::vector<Rational>{ri(4), ri(9)};       // v2 == A^2 b
+
+// ---- EXACT: unnormalised rational Lanczos / Arnoldi ----
+// Symmetric A: alpha_0 = <A q0, q0>/<q0,q0> = A[0][0] = 2; unit subdiagonal.
+auto As = mat({{ri(2), ri(1)}, {ri(1), ri(2)}});
+auto lan = lanczos_rational(As, std::vector<Rational>{ri(1), ri(0)}, 2).value();
+lan.alpha.front() == ri(2);                            // alpha_0 == 2
+lan.tridiagonal.at(1, 0) == ri(1);                     // unit subdiagonal (unnormalised)
+// Lanczos rejects a non-symmetric matrix; Arnoldi accepts it.
+lanczos_rational(nonsym, std::vector<Rational>{ri(1), ri(0)}, 2).error();  // domain_error
+auto arn = arnoldi_rational(nonsym, std::vector<Rational>{ri(1), ri(0)}, 2);
+arn.has_value();                                        // true
+
+// ---- NUMERICAL: GMRES and BiCGSTAB on a non-symmetric double system ----
+const std::array<double, 9> adata{3.0, 1.0, 0.0,
+                                  0.0, 4.0, 1.0,
+                                  1.0, 0.0, 5.0};
+const std::array<double, 3> rhs{1.0, 2.0, 3.0};
+auto Op = dense_matvec(adata, 3);
+
+auto g = gmres(Op, rhs, 1e-12, 100, 3).value();
+g.converged;                                           // true
+g.residual < 1e-8;                                     // true (true residual ||b - A x||)
+
+auto bc = bicgstab(Op, rhs, 1e-12, 100).value();
+bc.converged;                                          // true — agrees with GMRES to ~1e-6 (measurement conditions not stated)
+
+// ---- NUMERICAL: capped iterations report, they do not error ----
+auto capped = bicgstab(Op, rhs, 1e-14, 1).value();     // one step, tight tolerance
+capped.converged;                                       // false  (NOT an error)
+capped.iterations == 1;                                 // true
+// Only an empty system is genuinely invalid.
+std::array<double, 0> empty{};
+bicgstab(Op, empty, 1e-10, 10).error();                // MathError::domain_error
+
+// ---- NUMERICAL: csr_matvec + cg on a sparse SPD system ----
+// Tridiagonal SPD: diag 4, off-diag 1 (diagonally dominant => SPD), 4x4.
+// x_true = [1,2,3,4]; b = A * x_true, hand-computed: [6,12,18,19].
+const std::array<int, 5> row_offsets{0, 2, 5, 8, 10};
+const std::array<int, 10> col_indices{0, 1, 0, 1, 2, 1, 2, 3, 2, 3};
+const std::array<double, 10> values{4, 1, 1, 4, 1, 1, 4, 1, 1, 4};
+auto Asp = csr_matvec(row_offsets, col_indices, values, 4);
+
+const std::array<double, 4> b_spd{6.0, 12.0, 18.0, 19.0};
+auto cgr = cg(Asp, b_spd, 1e-12, 100).value();
+cgr.converged;                                          // true
+cgr.iterations <= 4;                                    // true (well-conditioned SPD 4x4: <= n)
+// cgr.x ~ [1, 2, 3, 4], the true residual ‖b - A x‖ well under tolerance.
+
+// A non-SPD (indefinite) matrix never reports a false positive: [[0,1],[1,0]], b=[0,1].
+auto Aindef = dense_matvec(std::array<double, 4>{0, 1, 1, 0}, 2);
+auto cg_bad = cg(Aindef, std::array<double, 2>{0.0, 1.0}, 1e-10, 100).value();
+cg_bad.converged;                                        // false — breakdown, not a wrong answer
+cg_bad.iterations == 1;                                  // stops after the p^T A p == 0 breakdown
+
+// Only an empty system is genuinely invalid for cg too.
+cg(Asp, std::array<double, 0>{}, 1e-10, 10).error();     // MathError::domain_error
+```
+
 Exact lines from the test `exact_krylov_basis_matches_power_sequence` in `tests/krylov_tests.cpp`:
 
 ```cpp

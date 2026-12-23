@@ -41,14 +41,16 @@ Depends on [`core`](core.md) and [`symbolic`](symbolic.md).
 ## Errors
 
 - `rational_product`: `domain_error` for another kind of `f`, for a pole at a whole `n >= from`,
-  and for a product that does not converge to a number other than 0. `not_implemented` when the
-  zeros or poles of `f` have no exact form. The result is 0 when a factor is 0.
-- `infinite_product`: `domain_error` for a factor that is not finite. `not_converged` when the
-  estimated error stays above `1e-7` of the value, as for a product that diverges. The value is 0
-  when a factor is 0.
+  and for a product that does not converge to a number other than 0. It also refuses an empty `n`,
+  `n = i`, and `|from|` above 1000000. `not_implemented` when the zeros or poles of `f` have no exact
+  form. The result is 0 when a factor is 0.
+- `infinite_product`: `domain_error` for a factor that is not finite, or for `|from|` above 10^12.
+  `not_converged` when the estimated error stays above `1e-7` of the value, as for a product that
+  diverges. The value is 0 when a factor is 0.
 - `weierstrass_factor`: `domain_error` for `p > 64` or a value that is not finite.
-- `canonical_product`: the zeros must grow so that the sum of `|zero(n)|^(-p - 1)` is finite. The
-  errors are those of `infinite_product`.
+- `canonical_product`: the zeros must grow so that the sum of `|zero(n)|^(-p - 1)` is finite.
+  It gives `domain_error` for `p > 64`, for a `z` that is not finite, and for a missing `zero`.
+  Otherwise the errors are those of `infinite_product`.
 - `blaschke_product`: `domain_error` for `|a| >= 1` or `|z| > 1`.
 - `elementary_product`: `not_implemented` for another name. `domain_error` when `z` and `n` are not
   two different names, or are `i`, `pi` or `e`.

@@ -106,5 +106,5 @@ The test expects the value of f at (2, 3) to be 15.5, and its gradient to be {12
 
 ## Tests
 
-- `tests/interval_arithmetic_tests.cpp`: exact cases, mpmath values at 25 digits, and the suites exact cases, rounding, sine and cosine, without a value, sets and jets.
-- `tests/fuzz/interval_arithmetic_fuzz.cpp`: inclusion against a 300-bit or double-double reference, and jet gradients checked by the mean value theorem.
+- `tests/interval_arithmetic_tests.cpp`: exact rational cases, and mpmath values at 25 digits, whose nearest doubles have to lie inside the results. Its suites are exact cases, rounding, sine and cosine, without a value, sets and jets.
+- `tests/fuzz/interval_arithmetic_fuzz.cpp`: draws numbers from the arguments, and requires that the result, computed with 300 bits or in double-double arithmetic, lies in the interval. It also checks the gradients of jets with the mean value theorem.

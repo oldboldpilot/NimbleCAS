@@ -157,6 +157,34 @@ genuine solver failure and is documented as such rather than masked by a wrong
 
 From `tests/ipm_tests.cpp`. Inequality LPs are converted to standard form by
 adding slack variables and negating the objective to turn a `max` into a `min`.
+Usage, one call per case:
+
+```cpp
+import nimblecas.ipm;
+using namespace nimblecas;
+
+// max 2x + 3y  s.t.  x + y <= 4,  x + 2y <= 5,  x,y >= 0.
+// Standard form  min -2x - 3y  s.t.
+//    x +  y + s1      = 4
+//    x + 2y      + s2 = 5,     all vars >= 0.
+// Known optimum: x = 3, y = 1, s1 = s2 = 0,  max = 9  (min objective = -9).
+solve_ipm({{1, 1, 1, 0}, {1, 2, 0, 1}}, {4, 5}, {-2, -3, 0, 0}).value();
+//   status = optimal,  objective ≈ -9,  x ≈ [3, 1, 0, 0]   (to ~1e-9; measurement conditions not stated)
+
+// A native standard-form LP:  min x1 + 2 x2  s.t.  x1 + x2 = 1,  x >= 0.
+// Known optimum: x1 = 1, x2 = 0, objective = 1, shadow price y1 = 1.
+solve_ipm({{1, 1}}, {1}, {1, 2}).value();
+//   status = optimal,  objective ≈ 1,  x ≈ [1, 0],  y ≈ [1]
+
+// Unbounded:  min -x1  s.t.  x1 - x2 = 0,  x >= 0  (x1 = x2 grows freely).
+solve_ipm({{1, -1}}, {0}, {-1, 0}).value();
+//   status = unbounded   (never reported optimal)
+
+// Infeasible:  x1 + x2 = -1 with x >= 0 is impossible; x3 = 1 keeps A full-rank.
+solve_ipm({{1, 1, 0}, {0, 0, 1}}, {-1, 1}, {1, 1, 1}).value();
+//   status = infeasible  (never reported optimal)
+```
+
 Exact lines from the test `classic_max_2x_3y`:
 
 ```cpp

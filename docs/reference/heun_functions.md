@@ -27,7 +27,7 @@ The results are within 4 units of the last place of the modulus of the result, a
 
 The computation refuses where 512 bits do not reach.
 
-For Hf, the functions are for real a > 1 and alpha, beta, gamma, delta > 0. The computation refuses for m > 300 and for a below about 1.4.
+For Hf, the functions are for real a > 1 and alpha, beta, gamma, delta > 0. The computation refuses for m > 300, and where m + 460 / log2(a) + 20 is above 1024 rows, which is for a below about 1.37 at m = 0.
 
 For Hp, the eigenvalues are real and simple for real a and for beta > 0, where the middle one of the points 0, 1 and a on the real line must have a positive parameter (gamma for 0, delta for 1, epsilon for a). The computation refuses for n > 300.
 
@@ -35,8 +35,8 @@ For Hp, the eigenvalues are real and simple for real a and for beta > 0, where t
 
 | Error | When |
 |---|---|
-| `domain_error` | an argument is not finite; a = 0; gamma = 0, -1, ..; for Hl, 1 or a lies on the straight line from 0 to z, where the function is cut; for Hf, m < 0, parameters outside of the domain above, and abs(z) >= a; for Hp, m is not in 0 <= m <= n, or the conditions on the eigenvalues above do not hold |
-| `not_implemented` | m > 300 for Hf; a below about 1.4 for Hf; n > 300 for Hp; the bits do not reach, as in the note on limits above |
+| `domain_error` | an argument is not finite; a = 0; gamma = 0, -1, ..; for Hl, 1 or a lies on the straight line from 0 to z, where the function is cut; for Hf, m < 0, parameters outside of the domain above, and abs(z) >= a; for Hp, m is not in 0 <= m <= n, a is 0 or 1, or the conditions on the eigenvalues above do not hold |
+| `not_implemented` | m > 300 for Hf; m + 460 / log2(a) + 20 above 1024 rows for Hf; n > 300 for Hp; the bits do not reach, as in the note on limits above |
 | `overflow` | the modulus is above the range of double |
 
 ## Example
