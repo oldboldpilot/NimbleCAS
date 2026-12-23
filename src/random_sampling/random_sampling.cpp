@@ -74,7 +74,7 @@ auto random_derangement(Rng& rng, std::size_t n) -> Result<Indices> {
 }
 
 auto selection_sample(Rng& rng, std::size_t n, std::size_t k) -> Result<Indices> {
-    if (n > std::size_t{1} << 32) {
+    if (std::uint64_t{n} > std::uint64_t{1} << 32) {  // std::size_t may have 32 bits
         return make_error<Indices>(MathError::overflow);
     }
     return check_sample(n, k).transform([&] {
