@@ -8,11 +8,17 @@ matrix) to minimize inter-node TCP/IP or PCIe transfers."
 
 **Half of it could not be built inside NimbleCAS**, and that half — a lease that filters on the
 leader — landed in SGEE's C ABI at `6ec13bfc`. NimbleCAS now consumes it and routes by affinity
-category end to end. What is still missing is *data* locality, which needs blocker 2 below.
+category end to end. Both blockers are now cleared (SGEE `4617a14cc` added the worker id that
+completed a task). *Data* locality is still NOT done: what remains is step 3 inside the executor,
+and step 4, the measurement.
 
-This page records exactly why, exactly what the `StochasticGraphExecutionEngine` C ABI had to add
-and still has to add, and what NimbleCAS does with it — so the rest can be picked up without
+This page records why data locality needed the `StochasticGraphExecutionEngine` C ABI, what that
+ABI added, what NimbleCAS does with it, and what remains — so the rest can be picked up without
 re-deriving any of it.
+
+**Note on the C ABI.** NimbleCAS no longer uses SGEE's C ABI. It imports SGEE's C++23 modules
+through the installed CMake package (see `../reference/taskdag_sgee.md`). The descriptions of the
+C ABI under blocker 1 are history and are kept as written.
 
 ## The half that exists
 
@@ -116,27 +122,34 @@ to — fails 7 of its 25 checks, two of them the structural ones this page argue
 unmatched lease left the head `LEASED` rather than `PENDING`, and spent one of its attempts
 having executed nothing. SGEE's suite is 78/78 with the test included.
 
-## Blocker 2 — nothing reports which worker produced a result
+## Blocker 2 — nothing reported which worker produced a result (CLEARED)
 
-This one is not addressed by commit `28537cc5`, and it is the reason a filtered lease alone
-still does not give **data** locality.
+Before SGEE commit `4617a14cc` (2026-12-12), `worker_id` appeared in the C ABI **only as an input
+to lease**, and no function returned it. The coordinator could not tell which node held a
+parent's data, so a filtered lease alone did not give **data** locality. The earlier plan was an
+out-parameter on the C ABI. That was not needed, because NimbleCAS no longer uses the C ABI.
 
-`worker_id` appears in the C ABI **only as an input to lease**. No function returns it. The
-coordinator collects a result by queue id from the result channel and learns nothing about
-where it was computed. So when it comes to enqueue the child, it has no idea which node holds
-the parent's data, and no filter value it could sensibly attach.
+**Cleared.** `4617a14cc` added `Task::completed_by`: the id of the worker that completed the task,
+kept after completion. `BrokerPort::completed_by(qid)` returns that worker id, or 0 when no worker
+is known to have completed the task (not completed, or no such task). It exists in the in-memory
+`FakeBrokerPort`, in the in-process SGEE port (`src/taskdag_sgee/sgee_backend_broker.cpp`) and in
+`GrpcBrokerPort` (`src/taskdag_sgee/sgee_backend_grpc.cpp`), which asks the node with `get_task`.
 
-The minimal addition is an out-parameter on the completion/state side — for example
-`uint64_t* out_completed_by` on `sgee_broker_task_state`, or a producer id alongside the
-out-of-band result (`sgee_grpc_get_result` already returns bytes and would need one more
-scalar). Either way the queue must retain the leasing worker's id past completion, which it
-holds during the lease but does not currently surface.
+- `node_locality_tag(worker_id)` builds the routing tag for one worker.
+- `node_locality_filter(worker_id)` builds the matching filter for the same worker.
+- Test `node_level_data_locality_completed_by_and_filter` in `tests/taskdag_sgee_tests.cpp` uses
+  `FakeBrokerPort`: worker 777 completes a parent, a child tagged for 777 is not leased by 888 and
+  is leased by 777.
+- `tests/taskdag_sgee_grpc_tests.cpp` checks `completed_by` over gRPC against a real single
+  `sgee_queue_node`: 0 before completion, 777 after, 0 for an unknown id.
 
-**Until both exist, "data locality" in this codebase can only mean affinity labelling.** That
-distinction is why `affinity_placement` carries an explicit honesty note saying that turning it
-on changes nothing today.
+**Data locality is still not done.** The executor does not use any of this yet (see step 3 below).
 
-## What NimbleCAS would do once both land
+Until the executor uses the producer, "data locality" in this codebase still means affinity
+labelling. That distinction is why `affinity_placement` carries an explicit honesty note saying
+that turning it on changes nothing today.
+
+## The steps, and where each stands
 
 1. ~~Extend `CapiBrokerPort` / `GrpcBrokerPort` to call the `_filtered` lease, with each worker
    passing a routing tag it is willing to serve.~~ **DONE.** `BrokerPort::lease_filtered` is the
@@ -179,20 +192,24 @@ on changes nothing today.
    `affinity_placement` uses, and a pump serves a category with
    `routing_filter(placement_tag(...))` — one function producing both the bytes written and the
    bytes searched for, so they cannot drift.
-3. Record the producing worker per completed task, and derive each child's tag from the
-   producer of its heaviest parent.
-4. Measure it the way M6 and M7 were measured, with a pre-registered rule and a negative
-   control — locality wins are highly sensitive to payload size and network cost, and it is
-   entirely possible the answer is NEGATIVE on a single machine.
+3. ~~Record the producing worker per completed task.~~ **DONE** on all three ports
+   (`completed_by`, blocker 2 above). **Still open:** derive each child's tag from the producer of
+   its heaviest parent. The executor does not call `completed_by`, and `SgeeExecutorConfig::routing_tag`
+   receives the graph and the task id only, not the producers. A tag for a worker that has gone
+   would leave the child waiting, since only that worker's filter matches, so a fallback has to be
+   designed.
+4. **Not done.** Measure it the way M6 and M7 were measured, with a pre-registered rule and a
+   negative control — locality wins are highly sensitive to payload size and network cost, and it
+   is entirely possible the answer is NEGATIVE on a single machine.
 
 ## Status
 
 - **Blocker 1**: **CLEARED.** The filter reached SGEE's core in `28537cc5` and its C ABI in
   `6ec13bfc`; `sgee_broker_lease_filtered`, `sgee_replicated_broker_lease_filtered` and
   `sgee_grpc_lease_filtered` all export unmangled from the built shims.
-- **Blocker 2**: **still open, and still not designed anywhere.** Nothing in the C ABI reports
-  which worker produced a result, so the coordinator cannot derive a child's routing tag from
-  its parent's location.
+- **Blocker 2**: **CLEARED.** SGEE `4617a14cc` added `Task::completed_by`, exposed as
+  `BrokerPort::completed_by` on all three ports. The producer of a completed task is now
+  reported. The executor does not use it yet.
 - **NimbleCAS**: **consumes the filtered lease as of this commit** — step 1 above is done, with
   `payload_matches_filter`, `BrokerPort::lease_filtered`, both real ports, `FakeBrokerPort`, and
   `WorkerPumpConfig::payload_filter`. Verified by 7 tests (48 checks) in
@@ -225,16 +242,17 @@ on changes nothing today.
   assertion in the suite not derived from the implementation. An adversarial review found both the
   self-referential test and a comment that still described the pre-rewrite field order.
 
-- **Still NOT data locality, and that is the whole of what remains.** Routing is by *category*
-  (`"cpu"`, `"gpu"`, …), not by *node*. Deriving a child's tag from the node that produced its
-  heaviest parent — step 3 — needs blocker 2, which is still open and still undesigned.
+- **Still NOT data locality.** Routing is by *category* (`"cpu"`, `"gpu"`, …), not by *node*.
+  What remains is step 3 inside the executor: deriving a child's tag from the node that produced
+  its heaviest parent. The producer is now reported (blocker 2 is cleared), but the executor does
+  not call `completed_by`. Step 4, the measurement, also remains.
 
 - **Not yet measured.** Step 4 stands: no locality win is claimed anywhere, because none has been
   measured. Locality results are highly sensitive to payload size and network cost, and a NEGATIVE
   result on a single machine remains entirely plausible.
 
 **What this does and does not buy.** *Affinity* routing: a worker can refuse work it cannot serve.
-Not *data* locality — that needs blocker 2. `affinity_placement`'s honesty note has been narrowed
-rather than removed: **that function alone** still changes nothing, because the label still rides a
+Not *data* locality — that still needs step 3 inside the executor, which the executor does not do
+yet. `affinity_placement`'s honesty note has been narrowed rather than removed: **that function alone** still changes nothing, because the label still rides a
 channel the filter cannot see and both real ports still discard `out_placement`. What changed is
 that there is now a second half (`affinity_routing_tag`) that does enforce it.

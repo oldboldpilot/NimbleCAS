@@ -155,6 +155,7 @@ auto bind_pdenum(Library& library) -> void;
 auto bind_pfd(Library& library) -> void;
 auto bind_physical_units(Library& library) -> void;
 auto bind_planar_systems(Library& library) -> void;
+auto bind_plane_geometry(Library& library) -> void;
 auto bind_polyexpr(Library& library) -> void;
 auto bind_portable_math(Library& library) -> void;
 auto bind_portfolio(Library& library) -> void;
@@ -380,6 +381,7 @@ auto bind_all(Library& library) -> void {
     bind_pfd(library);
     bind_physical_units(library);
     bind_planar_systems(library);
+    bind_plane_geometry(library);
     bind_polyexpr(library);
     bind_portable_math(library);
     bind_portfolio(library);

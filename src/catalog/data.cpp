@@ -1099,8 +1099,8 @@ exact_reduction	auto exact_reduction(std::span<const MvPoly> equations, std::spa
 TaylorTerm	struct TaylorTerm	The term coefficient * x^exponents of equation `component`.
 NumericSeriesTerm	struct NumericSeriesTerm	
 NumericReduction	struct NumericReduction	
-numeric_reduction	auto numeric_reduction(std::span<const TaylorTerm> field, std::size_t dimension, const ReductionOptions& options =	The same in double precision. A real or imaginary part, or a resonance denominator, within 1e-6 (relative to the size of the linear part) of zero counts as zero. Terms of degree 0 are not allowed.
-hopf_coefficients	auto hopf_coefficients(const ExactReduction& reduction) -> Result<std::vector<GaussianRational>>	For a reduction with two coordinates and eigenvalues +-i omega: c1, c2, ... of z' = i omega z + c1 z |z|^2 + c2 z |z|^4 + ..., up to the order computed. The signs of the first nonzero real part is the sign of that Lyapunov coefficient; its size depends on the scaling of z.
+numeric_reduction	auto numeric_reduction(std::span<const TaylorTerm> field, std::size_t dimension, const ReductionOptions& options =	The same in double precision. A real or imaginary part, or a resonance denominator, within 1e-6 (relative to the size of the linear part, the variables scaled to balance it) of zero counts as zero. Terms of degree 0 are not allowed.
+hopf_coefficients	auto hopf_coefficients(const ExactReduction& reduction) -> Result<std::vector<GaussianRational>>	For a reduction with two coordinates and eigenvalues +-i omega: c1, c2, ... of z' = i omega z + c1 z |z|^2 + c2 z |z|^4 + ..., up to the order computed. The sign of the first nonzero real part is the sign of that Lyapunov coefficient; its size depends on the scaling of z.
 hopf_coefficients	auto hopf_coefficients(const NumericReduction& reduction) -> Result<std::vector<std::complex<double>>>	)text",
 R"text(chaos	docs/reference/chaos.md	Lyapunov spectra, Kaplan-Yorke, correlation and box counting dimensions, delay embedding, the 0-1 test.
 LyapunovSpectrum	struct LyapunovSpectrum	
@@ -2153,7 +2153,10 @@ Schur	struct Schur	A = Q T Q^*, Q unitary and T upper triangular (Hessenberg red
 schur_decomposition	auto schur_decomposition(const DenseMatrix& a) -> Result<Schur>	
 general_eigen	auto general_eigen(const DenseMatrix& a) -> Result<EigenSpectrum>	All eigenpairs of a square matrix, largest modulus first. For a defective or nearly defective matrix the eigenvectors are nearly parallel and the eigenvalues are sensitive: the residual stays small while the value need not be accurate (see the pseudospectra).
 Svd	struct Svd	
-jacobi_svd	auto jacobi_svd(const DenseMatrix& a) -> Result<Svd>	One-sided Jacobi. The relative error of each singular value, however small, is about 1e-16 times the condition number of A with its columns (its rows if m < n) scaled to length 1. A singular value below 1e-290 of the largest has no such accuracy. overflow if |A| exceeds 1e150.
+JacobiLimits	struct JacobiLimits	When to stop the Jacobi sweeps: when no two columns have a cosine above `tolerance` (never below 4 epsilon, which rounding leaves), or with not_converged after max_sweeps sweeps.
+jacobi_svd	auto jacobi_svd(const DenseMatrix& a, JacobiLimits limits =	One-sided Jacobi: the one SVD kernel of the library, behind nimblecas::svd, lti::thin_svd and complex_svd too. The relative error of each singular value, however small, is about 1e-16 times the condition number of A with its columns (its rows if m < n) scaled to length 1. A singular value below 1e-290 of the largest has no such accuracy. overflow if |A| exceeds 1e150.
+RealSvd	struct RealSvd	The same for a real matrix in real arithmetic, of any size and any finite magnitude.
+real_jacobi_svd	auto real_jacobi_svd(std::size_t rows, std::size_t cols, std::span<const double> a, JacobiLimits limits =	`a` is rows x cols row-major. domain_error for a wrong length, an empty matrix or an entry that is not finite; overflow if a singular value does not fit a double.
 sturm_count	auto sturm_count(std::span<const double> diagonal, std::span<const double> off, double x) -> Result<std::size_t>	The number of eigenvalues below x, x itself not counted, by the signs of the Sturm sequence. Exact for a matrix within rounding of the given one.
 bisection_eigenvalues	auto bisection_eigenvalues(std::span<const double> diagonal, std::span<const double> off, std::size_t first, std::size_t count) -> Result<std::vector<double>>	Eigenvalues number first .. first + count - 1, counted from the smallest from 0, by bisection.
 tridiagonal_eigenpairs	auto tridiagonal_eigenpairs(std::span<const double> diagonal, std::span<const double> off, std::size_t first, std::size_t count) -> Result<EigenSpectrum>	Those eigenvalues with eigenvectors by inverse iteration, reorthogonalized within clusters.
@@ -3737,6 +3740,40 @@ BarycentricInterpolant::weights	auto weights() const noexcept -> std::span<const
 BarycentricInterpolant::evaluate	auto evaluate(const Rational& x) const -> Result<Rational>	
 neville_evaluate	auto neville_evaluate(std::span<const Rational> nodes, std::span<const Rational> values, const Rational& x) -> Result<Rational>	Neville's algorithm. Evaluate the interpolant at x by recombining the tableau of lower-order interpolants — the polynomial is never formed. Exact over Q; agrees with every other method.
 hermite_polynomial	auto hermite_polynomial(std::span<const Rational> nodes, std::span<const Rational> values, std::span<const Rational> derivatives) -> Result<RationalPoly>	Hermite interpolation (value + first derivative). The unique degree <= 2n-1 polynomial with p(x_i) = values[i] and p'(x_i) = derivatives[i] for every node, built from confluent divided differences (each node doubled). Fails with domain_error on a size mismatch, empty input, or duplicate node.)text",
+R"text(interval_arithmetic	docs/reference/interval_arithmetic.md	Intervals of real numbers with outward rounding, and derivatives over them.
+RealEnclosure	class RealEnclosure	The numbers from lower to upper, which may be infinite. An operation that is not defined on the whole of its argument, such as 1/x or sqrt(x - 1) on [-1, 2], returns the whole line: it says nothing, and a test that relies on it fails safely. The same holds for an interval that was made from a NaN.
+RealEnclosure::whole	static auto whole() -> RealEnclosure	
+RealEnclosure::around	static auto around(double value) -> RealEnclosure	The double next to a decimal constant is not the constant: 0.1 lies in around(0.1).
+RealEnclosure::lower	auto lower() const -> double	
+RealEnclosure::upper	auto upper() const -> double	
+RealEnclosure::middle	auto middle() const -> double	
+RealEnclosure::width	auto width() const -> double	
+RealEnclosure::magnitude	auto magnitude() const -> double	
+RealEnclosure::is_finite	auto is_finite() const -> bool	
+RealEnclosure::contains	auto contains(double x) const -> bool	
+RealEnclosure::contains	auto contains(const RealEnclosure& other) const -> bool	
+RealEnclosure::contains_inside	auto contains_inside(const RealEnclosure& other) const -> bool	Without the ends in common, except where both are infinite.
+enclose_square	auto enclose_square(const RealEnclosure& x) -> RealEnclosure	
+enclose_power	auto enclose_power(const RealEnclosure& x, int exponent) -> RealEnclosure	
+enclose_sqrt	auto enclose_sqrt(const RealEnclosure& x) -> RealEnclosure	
+enclose_exp	auto enclose_exp(const RealEnclosure& x) -> RealEnclosure	
+enclose_log	auto enclose_log(const RealEnclosure& x) -> RealEnclosure	
+enclose_sin	auto enclose_sin(const RealEnclosure& x) -> RealEnclosure	
+enclose_cos	auto enclose_cos(const RealEnclosure& x) -> RealEnclosure	
+enclose_atan	auto enclose_atan(const RealEnclosure& x) -> RealEnclosure	
+common_part	auto common_part(const RealEnclosure& a, const RealEnclosure& b) -> std::optional<RealEnclosure>	The numbers in both, or nothing.
+joined	auto joined(const RealEnclosure& a, const RealEnclosure& b) -> RealEnclosure	The smallest interval that holds both.
+disjoint_union	auto disjoint_union(std::vector<RealEnclosure> parts) -> std::vector<RealEnclosure>	The union of any intervals as disjoint ones in ascending order.
+EnclosedJet	struct EnclosedJet	A function value over a box with its partial derivatives there. The gradients of two operands have the same size, or one is empty, which stands for a constant; otherwise the result is the whole line with a gradient of whole lines.
+EnclosedJet::variable	static auto variable(const RealEnclosure& value, std::size_t index, std::size_t count) -> EnclosedJet	The variable with this index of `count`, which is at most 2^20. Beyond the count it has no derivative.
+enclose_square	auto enclose_square(const EnclosedJet& x) -> EnclosedJet	
+enclose_power	auto enclose_power(const EnclosedJet& x, int exponent) -> EnclosedJet	
+enclose_sqrt	auto enclose_sqrt(const EnclosedJet& x) -> EnclosedJet	
+enclose_exp	auto enclose_exp(const EnclosedJet& x) -> EnclosedJet	
+enclose_log	auto enclose_log(const EnclosedJet& x) -> EnclosedJet	
+enclose_sin	auto enclose_sin(const EnclosedJet& x) -> EnclosedJet	
+enclose_cos	auto enclose_cos(const EnclosedJet& x) -> EnclosedJet	
+enclose_atan	auto enclose_atan(const EnclosedJet& x) -> EnclosedJet	)text",
 R"text(ipm	docs/reference/ipm.md	Interior-point LP (§7.22): Mehrotra predictor–corrector primal–dual path-following for `min c·x s.t. A x = b, x >= 0` — the numerical (double-precision) companion to the exact Simplex, gap-certified to tolerance.
 IpmSolution	struct IpmSolution	The result of a solved LP. On `optimal`, `objective` is c . x (accurate to about the solve tolerance), `x` is the primal optimum (length n), and `y` is the dual optimum / shadow prices (length m). On `infeasible` / `unbounded`, `objective` is 0 and `x`, `y` are empty — they are not meaningful.
 solve_ipm	auto solve_ipm(const std::vector<std::vector<double>>& A, const std::vector<double>& b, const std::vector<double>& c) -> Result<IpmSolution>	Solve min c . x s.t. A x = b, x >= 0 with A an m x n matrix (m constraints, n variables), b of length m, c of length n. Dimensions are derived as m = A.size() and n = c.size(). Domain errors (MathError::domain_error): m == 0 or n == 0; a ragged A (some row's width != n); b.size() != m; or any non-finite entry in A, b, or c. On success `IpmStatus::optimal` is returned once the primal residual, dual residual, and duality measure mu are all below the internal tolerance (1e-9). The size of an iterate decides nothing, since a legitimate solution may be large. If the iteration cap is reached with neither convergence nor a certificate, or m * m * n exceeds kMaxIpmWork, `MathError::not_implemented` is returned to signal an honest failure to converge (see the header's honesty boundary). A Cholesky breakdown on the normal equations (numerically rank-deficient A) likewise surfaces as `MathError::not_implemented` rather than a fabricated answer.)text",
@@ -5192,6 +5229,11 @@ legendre	auto legendre(std::int64_t n) -> Result<RationalPoly>	Legendre polynomi
 laguerre	auto laguerre(std::int64_t n) -> Result<RationalPoly>	Laguerre polynomials: L_0 = 1, L_1 = 1 - x, (k+1) L_{k+1} = (2k+1 - x) L_k - k L_{k-1}.
 hermite_phys	auto hermite_phys(std::int64_t n) -> Result<RationalPoly>	Physicists' Hermite polynomials: H_0 = 1, H_1 = 2x, H_{k+1} = 2x H_k - 2k H_{k-1}.
 hermite_prob	auto hermite_prob(std::int64_t n) -> Result<RationalPoly>	Probabilists' Hermite polynomials: He_0 = 1, He_1 = x, He_{k+1} = x He_k - k He_{k-1}.)text",
+R"text(oscillatory	docs/reference/oscillatory.md	Integrals of oscillating functions, whose cost does not grow with the frequency.
+OscillatoryResult	struct OscillatoryResult	
+integrate_oscillatory	auto integrate_oscillatory(const Integrand& amplitude, const Integrand& phase, double a, double b, const QuadratureOptions& options =	The integral of amplitude(x) exp(i phase(x)) over finite [a, b], by adaptive Levin collocation. The real and imaginary parts are the integrals with the cosine and the sine of the phase. Both functions must be smooth between the breakpoints, but the amplitude may have an integrable singularity at a limit or a breakpoint, where it is never evaluated. Points where the phase is stationary need no special care. The rounding of the phase, about 1e-16 |phase|, is in the error, and can make a tolerance unreachable. Errors as for `integrate_adaptive`: domain_error for bad options, infinite limits or values that are not finite; not_converged when the tolerance is not met.
+Oscillation	struct Oscillation	
+integrate_fourier	auto integrate_fourier(const Integrand& f, const Oscillation& oscillation, double a, double b, const QuadratureOptions& options =	The integral of f(x) K(frequency x) from a to b, either of which may be infinite: Fourier and Hankel integrals, also when f falls so slowly that the integral converges only by cancellation. f must tend to 0 there (for a Bessel kernel, grow slower than sqrt(x)) and be smooth beyond the last breakpoint; a function that oscillates itself is refused or needs `integrate_oscillatory`. Beyond the last breakpoint the integral is summed over half periods, and the sum is accelerated. domain_error as above, for a Bessel kernel with a frequency that is not positive or a negative limit, and for an order outside its range. With frequency 0 the sine gives 0 and f is not evaluated.)text",
 R"text(pade	docs/reference/pade.md	Padé `[m/n]` rational approximant of a power series (exact-rational Toeplitz solve).
 pade	auto pade(const PowerSeries& s, std::size_t m, std::size_t n) -> Result<std::pair<RationalPoly, RationalPoly>>	Compute the [m/n] Pade approximant of the truncated power series `s`, returning the pair (P, Q) of numerator and denominator as RationalPoly in ascending-degree coefficient order, with Q normalised to constant term 1 (Q(0) = 1). Requirements and failure modes (all MathError::domain_error): * `s.order() >= m + n + 1` — the coefficients c_0..c_{m+n} must all be present; a shorter series cannot pin down an [m/n] approximant. * The n x n Toeplitz system for q_1..q_n must be nonsingular; a singular system (the approximant of this order is degenerate / does not exist) propagates the domain_error. The solve cannot overflow; MathError::overflow means a coefficient of P or Q does not fit an int64 rational. The n = 0 case is handled directly: Q = 1 and P is simply the degree-m truncation of the series (p_k = c_k for k = 0..m), with no linear system to solve.)text",
 R"text(padic	docs/reference/padic.md	p-adic numbers with precision tracking, Hensel lifting, roots, exp and log, Hilbert symbols, Hasse-Minkowski.
@@ -5542,6 +5584,54 @@ poincare_return	auto poincare_return(const PlanarField& field, PlanarSample from
 find_limit_cycle	auto find_limit_cycle(const PlanarField& field, PlanarSample start, double transient) -> Result<PeriodicOrbit>	A limit cycle reached from `start`: integrate for `transient` (negative follows backward time, which finds repelling cycles), take a return time, and refine by Newton's method. The multiplier of the result is that of the Poincare map in forward time.
 SmoothEquilibrium	struct SmoothEquilibrium	An equilibrium of a smooth field near the guess by Newton's method with difference quotients.
 smooth_equilibrium	auto smooth_equilibrium(const OdeRhs& f, PlanarSample guess) -> Result<SmoothEquilibrium>	)text",
+R"text(plane_geometry	docs/reference/plane_geometry.md	Exact points, lines, segments, circles and angles with coordinates in Q and roots.
+PlanePoint	struct PlanePoint	
+PlaneLine	struct PlaneLine	The points with a x + b y + c = 0, for a and b not both 0.
+PlaneCircle	struct PlaneCircle	
+PlaneAngle	struct PlaneAngle	An angle from 0 to a full turn, by its cosine and sine.
+plane_point	auto plane_point(const BigRational& x, const BigRational& y) -> PlanePoint	
+midpoint	auto midpoint(const PlanePoint& p, const PlanePoint& q) -> PlanePoint	
+point_between	auto point_between(const PlanePoint& p, const PlanePoint& q, const RootSum& t) -> PlanePoint	p + t (q - p)
+squared_distance	auto squared_distance(const PlanePoint& p, const PlanePoint& q) -> RootSum	
+distance_between	auto distance_between(const PlanePoint& p, const PlanePoint& q) -> Result<RootSum>	
+turn_of	auto turn_of(const PlanePoint& a, const PlanePoint& b, const PlanePoint& c) -> int	1 if a, b, c turn to the left, -1 to the right, 0 on a line.
+on_one_line	auto on_one_line(std::span<const PlanePoint> points) -> bool	Whether all are on one line, or all on one circle. True for up to two different points. More than two different points on a line are not on a circle.
+on_one_circle	auto on_one_circle(std::span<const PlanePoint> points) -> bool	
+nearest_on_segment	auto nearest_on_segment(const PlanePoint& p, const PlanePoint& q, const PlanePoint& a) -> Result<PlanePoint>	The point of the segment pq that is nearest to a.
+common_segment	auto common_segment(const PlanePoint& a, const PlanePoint& b, const PlanePoint& c, const PlanePoint& d) -> Result<std::vector<PlanePoint>>	What the segments ab and cd have in common: nothing, a point, or the two ends of a segment.
+line_through	auto line_through(const PlanePoint& p, const PlanePoint& q) -> Result<PlaneLine>	domain_error for equal points. Points on the left of the way from p to q have the side 1.
+parallel_through	auto parallel_through(const PlaneLine& l, const PlanePoint& p) -> Result<PlaneLine>	
+perpendicular_through	auto perpendicular_through(const PlaneLine& l, const PlanePoint& p) -> Result<PlaneLine>	
+perpendicular_bisector	auto perpendicular_bisector(const PlanePoint& p, const PlanePoint& q) -> Result<PlaneLine>	The points as far from p as from q; domain_error for equal points.
+angle_bisectors	auto angle_bisectors(const PlaneLine& l, const PlaneLine& m) -> Result<std::vector<PlaneLine>>	The two lines whose points are as far from l as from m. If l and m are parallel, the line between them alone; domain_error if they are the same.
+bisector_at	auto bisector_at(const PlanePoint& a, const PlanePoint& b, const PlanePoint& c) -> Result<PlaneLine>	The line that halves the angle at b between the rays to a and to c; domain_error if b is a or c.
+same_line	auto same_line(const PlaneLine& l, const PlaneLine& m) -> Result<bool>	
+parallel_lines	auto parallel_lines(const PlaneLine& l, const PlaneLine& m) -> Result<bool>	
+perpendicular_lines	auto perpendicular_lines(const PlaneLine& l, const PlaneLine& m) -> Result<bool>	
+common_point	auto common_point(const PlaneLine& l, const PlaneLine& m) -> Result<std::optional<PlanePoint>>	Nothing for parallel lines; domain_error if they are the same.
+concurrent_lines	auto concurrent_lines(std::span<const PlaneLine> lines) -> Result<bool>	Whether some point is on all lines. True for no line.
+side_of_line	auto side_of_line(const PlaneLine& l, const PlanePoint& p) -> Result<int>	The sign of a x + b y + c at p.
+foot_on_line	auto foot_on_line(const PlaneLine& l, const PlanePoint& p) -> Result<PlanePoint>	
+mirror_in_line	auto mirror_in_line(const PlaneLine& l, const PlanePoint& p) -> Result<PlanePoint>	
+squared_distance_to_line	auto squared_distance_to_line(const PlaneLine& l, const PlanePoint& p) -> Result<RootSum>	
+circle_through	auto circle_through(const PlanePoint& a, const PlanePoint& b, const PlanePoint& c) -> Result<PlaneCircle>	domain_error for points on a line.
+circle_on_diameter	auto circle_on_diameter(const PlanePoint& p, const PlanePoint& q) -> PlaneCircle	
+power_of_point	auto power_of_point(const PlaneCircle& k, const PlanePoint& p) -> Result<RootSum>	|p - centre|^2 - radius^2: below 0 inside, 0 on the circle.
+line_meets_circle	auto line_meets_circle(const PlaneLine& l, const PlaneCircle& k) -> Result<std::vector<PlanePoint>>	Up to two points, the least first (by x, then y).
+circle_meets_circle	auto circle_meets_circle(const PlaneCircle& k, const PlaneCircle& m) -> Result<std::vector<PlanePoint>>	The same; domain_error for equal circles.
+tangents_from	auto tangents_from(const PlaneCircle& k, const PlanePoint& p) -> Result<std::vector<PlaneLine>>	The lines through p that touch the circle: none from inside, one on it, two from outside. domain_error for a circle of radius 0.
+common_tangents	auto common_tangents(const PlaneCircle& k, const PlaneCircle& m) -> Result<std::vector<PlaneLine>>	The lines that touch both, none to four. domain_error for equal circles and for a radius of 0.
+polar_of	auto polar_of(const PlaneCircle& k, const PlanePoint& p) -> Result<PlaneLine>	The polar line of a point: through the points of contact of the tangents from it, if it is outside. domain_error for the centre. The pole is the point with that polar line; domain_error for a line through the centre. Both are a domain_error for a circle of radius 0.
+pole_of	auto pole_of(const PlaneCircle& k, const PlaneLine& l) -> Result<PlanePoint>	
+radical_axis	auto radical_axis(const PlaneCircle& k, const PlaneCircle& m) -> Result<PlaneLine>	The points with the same power for both; domain_error for equal centres.
+invert_in_circle	auto invert_in_circle(const PlaneCircle& k, const PlanePoint& p) -> Result<PlanePoint>	The point on the ray from the centre to p with the product of both distances radius^2. domain_error for the centre and for a circle of radius 0.
+angle_of_steps	auto angle_of_steps(std::int64_t steps) -> PlaneAngle	Steps of 15 degrees, any number of them.
+angle_of_cosine	auto angle_of_cosine(const RootSum& cosine) -> Result<PlaneAngle>	The angle from 0 to a half turn; domain_error for a cosine outside [-1, 1].
+angle_at	auto angle_at(const PlanePoint& a, const PlanePoint& b, const PlanePoint& c) -> Result<PlaneAngle>	From the ray ba to the ray bc in the positive sense; domain_error if b is a or c.
+sum_of_angles	auto sum_of_angles(const PlaneAngle& a, const PlaneAngle& b) -> PlaneAngle	
+angle_over_pi	auto angle_over_pi(const PlaneAngle& angle) -> Result<std::optional<BigRational>>	The angle divided by pi, in [0, 2), if that is rational: then it is a multiple of 1/12. Nothing is a proof that it is not rational. domain_error unless cosine^2 + sine^2 = 1.
+arccos_over_pi	auto arccos_over_pi(const RootSum& cosine) -> Result<std::optional<BigRational>>	arccos(c) / pi in [0, 1] if that is rational: a multiple of 1/12 or of 1/5, for no other angle has a cosine that is a sum of square roots. domain_error outside [-1, 1].
+angle_in_radians	auto angle_in_radians(const PlaneAngle& angle) -> Result<double>	From 0 to 2 pi, with an error of a few units in the last place. domain_error as before.)text",
 R"text(planning	docs/reference/planning.md	Classical SAS+ planning: delete-relaxation heuristics (`h_max` admissible, `h_add` sum, `h_ff` relaxed plan with preferred operators), optimal A* search, and satisficing greedy search with mandatory plan validation.
 FactPair	struct FactPair	One variable's assignment: variable index and the value it takes.
 Operator	struct Operator	One operator (an "action"). `cost` must be non-negative; unit costs are the common case and give plan length as the plan cost.
@@ -6603,6 +6693,28 @@ Rng::next_double	auto next_double(double lo, double hi) -> Result<double>
 Rng::next_int	auto next_int(std::int64_t lo, std::int64_t hi) -> Result<std::int64_t>	
 Rng::key	auto key() const noexcept -> std::uint64_t	Observers (useful for reproducibility checks and checkpointing).
 Rng::counter	auto counter() const noexcept -> std::uint64_t	)text",
+R"text(root_sums	docs/reference/root_sums.md	Exact sums of square roots with rational coefficients: an ordered field.
+RootTerm	struct RootTerm	
+RootSum	class RootSum	
+RootSum::from_rational	static auto from_rational(const BigRational& value) -> RootSum	
+RootSum::from_int	static auto from_int(std::int64_t value) -> RootSum	
+RootSum::make	static auto make(std::span<const RootTerm> terms) -> Result<RootSum>	The sum of the terms, in any order and with any radicands >= 0. domain_error for a negative one.
+RootSum::root_of	static auto root_of(const BigRational& square) -> Result<RootSum>	The square root of a rational number; domain_error for a negative one.
+RootSum::terms	auto terms() const noexcept -> const std::vector<RootTerm>&	The terms by rising radicand, none 0, and no two radicands with a square as their product: then the roots are linearly independent, and the value is 0 only without terms. The rational part has radicand 1. A radicand has no square factor p^2 for a prime p < 1000; for a larger p one can stay, and then equal numbers can have different terms. operator== compares the values.
+RootSum::is_zero	auto is_zero() const noexcept -> bool	
+RootSum::rational	auto rational() const -> std::optional<BigRational>	The value if it is rational.
+RootSum::sign	auto sign() const -> int	
+RootSum::add	auto add(const RootSum& o) const -> RootSum	
+RootSum::subtract	auto subtract(const RootSum& o) const -> RootSum	
+RootSum::multiply	auto multiply(const RootSum& o) const -> RootSum	
+RootSum::negate	auto negate() const -> RootSum	
+RootSum::scale	auto scale(const BigRational& factor) const -> RootSum	
+RootSum::reciprocal	auto reciprocal() const -> Result<RootSum>	1/x without a root in the denominator. division_by_zero; overflow if the radicands need more than 6 of them to make the others by products and squares.
+RootSum::divide	auto divide(const RootSum& o) const -> Result<RootSum>	
+RootSum::root	auto root() const -> Result<RootSum>	The root that is not negative. domain_error for a negative number, not_implemented if the root is not a number of this kind, or this was not decided; overflow as for reciprocal().
+RootSum::enclosure	auto enclosure(std::size_t bits) const -> Result<std::pair<BigRational, BigRational>>	Rational bounds low <= x <= high with high - low <= 2^-bits. overflow for more than 16384 bits.
+RootSum::approximate	auto approximate() const -> Result<double>	The value rounded to a double, with a relative error below 2^-52 where the result is not subnormal. overflow beyond the range of double; 0 for a value below it.
+RootSum::to_string	auto to_string() const -> std::string	Such as "1/2 - 3*sqrt(5)".)text",
 R"text(roots	docs/reference/roots.md	Rational roots of a polynomial over `Q[x]` with multiplicity, via the rational root theorem plus deflation (the exact/closed-form layer beneath `solve`).
 evaluate	auto evaluate(const RationalPoly& p, const Rational& x) -> Result<Rational>	p(x) exactly (the zero polynomial evaluates to 0). MathError::overflow only when the VALUE does not fit an int64 rational. A polynomial of degree above 4096 whose int64 Horner recursion overflows is not_implemented.
 rational_roots	auto rational_roots(const RationalPoly& p) -> Result<std::vector<std::pair<Rational, std::int64_t>>>	All distinct rational roots of p, each paired with its multiplicity (>= 1). The zero polynomial has every value as a root and so is rejected with MathError::domain_error; a nonzero constant has no roots and yields an empty vector. Roots are returned in ascending order. Only rational roots are found (see the module header on scope). A root that does not fit an int64 rational is MathError::overflow.
@@ -8098,7 +8210,7 @@ RunTransport	struct RunTransport	One run()'s transport: the broker and result ch
 SgeeDistributedExecutor	class SgeeDistributedExecutor final : public Executor	
 SgeeDistributedExecutor::name	auto name() const noexcept -> std::string_view override	
 SgeeDistributedExecutor::run	auto run(const TaskGraph& g) -> Result<TaskRunResult> override	
-affinity_placement	auto affinity_placement(const AffinityTable& table, SgeePlacement fallback = SgeePlacement::cpu) -> std::function<SgeePlacement(const TaskGraph&, TaskId)>	Affinity -> placement (ROADMAP §6.1 "Hardware Affinities") Builds the `SgeeExecutorConfig::placement` function from a frozen per-op AffinityTable: `cpu_only` -> cpu, `gpu_only` -> gpu, `hybrid` -> cpu. A task whose op id is absent from the table, and any UNNAMED (closure) task -- which has no op id to look up -- takes `fallback`. PRECONDITION: every TaskId passed to the returned function must have been ISSUED BY the TaskGraph passed alongside it. The function forwards to TaskGraph::op_id, which is guarded by an assert only, and the canonical flags define NDEBUG -- so in a shipping build an out-of-range id, or an id belonging to a different graph, is an out-of-bounds read yielding a string_view over garbage and hence a silently wrong label. The executor's own call sites always pass its own graph; this matters because the returned function is public API and is designed to outlive the expression that built it. The table is COPIED into the returned closure, not referenced. A placement function commonly outlives the expression that built it, and a dangling AffinityTable would be a silent wrong routing rather than a crash. Affinity tables are small; the copy is the cheap side of that trade. ── HONESTY BOUNDARY (Rule 32) ─────────────────────────────────────────────────────────── THIS FUNCTION ALONE STILL CHANGES NOTHING. It produces the `placement` label, and the label travels on `SgeePlacement`'s own `int` parameter from enqueue to lease -- a channel the lease filter cannot see, and one that `CapiBrokerPort` and `GrpcBrokerPort` still DISCARD on the way back (`BrokerPort::Lease` has no field to hold it). Setting ONLY `placement` therefore still gets a GPU-only task leased by whichever worker asks first. What enforces the label is the pair `affinity_routing_tag` + `WorkerPumpConfig::payload_filter`, which put the same category into the payload BYTES, where the leader's filter can act on it before it chooses. Use `affinity_placement` for the label and `affinity_routing_tag` for the routing; built from the same AffinityTable they agree by construction. Even both together buy AFFINITY routing, not DATA locality: nothing in the SGEE C ABI reports which worker produced a result, so a child's tag cannot be derived from its parent's location. See docs/technical/sgee-locality-abi.md, blocker 2.
+affinity_placement	auto affinity_placement(const AffinityTable& table, SgeePlacement fallback = SgeePlacement::cpu) -> std::function<SgeePlacement(const TaskGraph&, TaskId)>	Affinity -> placement (ROADMAP §6.1 "Hardware Affinities") Builds the `SgeeExecutorConfig::placement` function from a frozen per-op AffinityTable: `cpu_only` -> cpu, `gpu_only` -> gpu, `hybrid` -> cpu. A task whose op id is absent from the table, and any UNNAMED (closure) task -- which has no op id to look up -- takes `fallback`. PRECONDITION: every TaskId passed to the returned function must have been ISSUED BY the TaskGraph passed alongside it. The function forwards to TaskGraph::op_id, which is guarded by an assert only, and the canonical flags define NDEBUG -- so in a shipping build an out-of-range id, or an id belonging to a different graph, is an out-of-bounds read yielding a string_view over garbage and hence a silently wrong label. The executor's own call sites always pass its own graph; this matters because the returned function is public API and is designed to outlive the expression that built it. The table is COPIED into the returned closure, not referenced. A placement function commonly outlives the expression that built it, and a dangling AffinityTable would be a silent wrong routing rather than a crash. Affinity tables are small; the copy is the cheap side of that trade. ── HONESTY BOUNDARY (Rule 32) ─────────────────────────────────────────────────────────── THIS FUNCTION ALONE STILL CHANGES NOTHING. It produces the `placement` label, and the label travels on `SgeePlacement`'s own `int` parameter from enqueue to lease -- a channel the lease filter cannot see, and one that `CapiBrokerPort` and `GrpcBrokerPort` still DISCARD on the way back (`BrokerPort::Lease` has no field to hold it). Setting ONLY `placement` therefore still gets a GPU-only task leased by whichever worker asks first. What enforces the label is the pair `affinity_routing_tag` + `WorkerPumpConfig::payload_filter`, which put the same category into the payload BYTES, where the leader's filter can act on it before it chooses. Use `affinity_placement` for the label and `affinity_routing_tag` for the routing; built from the same AffinityTable they agree by construction. Even both together buy AFFINITY routing, not DATA locality: BrokerPort::completed_by names the worker that produced a result, but the executor does not yet derive a child's tag from it. See docs/technical/sgee-locality-abi.md.
 placement_tag	auto placement_tag(SgeePlacement p) -> Payload	The routing tag for a placement category: a short, stable ASCII name ("cpu", "gpu", ...). ASCII rather than the enumerator's integer value, ON PURPOSE. The tag is found by a raw substring search over payload bytes that are mostly numbers, and a single byte 0x02 occurs constantly in such data; "gpu" preceded by a magic and followed by its length does not. The value is part of the WIRE CONTRACT between a dispatcher and a pump -- changing a string here silently stops matching pumps configured elsewhere, so treat these as frozen.
 node_locality_tag	auto node_locality_tag(std::uint64_t worker_id) -> Payload	Node-level data-locality routing tag & filter (ROADMAP §6.2 item 3): encodes/searches for `"node:<worker_id>"` so downstream tasks can be pinned to the exact `completed_by` worker node that produced a parent dataset.
 node_locality_filter	auto node_locality_filter(std::uint64_t worker_id) -> Result<Payload>	
@@ -8251,8 +8363,8 @@ rounded_or_overflow	auto rounded_or_overflow(const WideComplex& v) -> Result<std
 R"text(three_body	docs/reference/three_body.md	The restricted three-body problem: libration points, zero-velocity curves, Lyapunov and halo orbits, stability indices and manifolds; symplectic N bodies, Hill's problem and Edelbaum's estimate.
 libration_points	auto libration_points(double mu) -> Result<std::array<Vec3, 5>>	L1 (between the primaries), L2 (beyond the smaller), L3 (beyond the larger), L4 (y > 0), L5.
 jacobi_constant	auto jacobi_constant(const State& state, double mu) -> Result<double>	2 Omega = x^2 + y^2 + 2 (1 - mu) / r1 + 2 mu / r2 + mu (1 - mu)
-cr3bp_propagate	auto cr3bp_propagate(const State& state, double t, double mu) -> Result<State>	
-cr3bp_transition	auto cr3bp_transition(const State& state, double t, double mu) -> Result<Propagation>	
+cr3bp_propagate	auto cr3bp_propagate(const State& state, double t, double mu, std::size_t max_steps = 20'000) -> Result<State>	not_converged after max_steps steps: a motion that grazes a primary takes very many.
+cr3bp_transition	auto cr3bp_transition(const State& state, double t, double mu, std::size_t max_steps = 20'000) -> Result<Propagation>	
 Segment	struct Segment	
 zero_velocity_curve	auto zero_velocity_curve(double mu, double jacobi, double extent, int cells) -> Result<std::vector<Segment>>	The curve 2 Omega = jacobi in the plane z = 0 over [-extent, extent]^2, by marching squares on a grid of `cells` (2..2000) squares a side. Features smaller than a cell can be missed.
 PeriodicOrbit	struct PeriodicOrbit	

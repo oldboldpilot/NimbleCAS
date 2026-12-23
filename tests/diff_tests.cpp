@@ -253,6 +253,16 @@ auto main() -> int {
                   t.expect(d.has_value() && d->is_equivalent_to(expected),
                            "d/dx f(x) = Derivative(f(x), x)");
               })
+        .test("a_constant_in_disguise_where_the_derivative_has_a_pole",
+              [](TestContext& t) {
+                  const Expr x = Expr::symbol("x");
+                  const Expr one = Expr::product({Expr::power(x, Expr::integer(-1)), x});
+                  t.expect(differentiate(Expr::apply("asin", {one}), "x") == Expr::integer(0), "asin(1) is a constant");
+                  t.expect(differentiate(Expr::apply("acosh", {one}), "x") == Expr::integer(0), "acosh(1) is a constant");
+                  t.expect(differentiate(Expr::apply("ln", {Expr::integer(0)}), "x") ==
+                               std::unexpected(nimblecas::MathError::division_by_zero),
+                           "ln(0) has no value");
+              })
         .test("a_parallel_walk_gives_the_serial_result",
               [](TestContext& t) {
                   namespace np = nimblecas::parallel;

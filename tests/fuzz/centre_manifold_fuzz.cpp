@@ -246,6 +246,49 @@ auto against_guckenheimer(const Ints& c, std::int64_t w) -> Verdict {
                                                              : Verdict{std::format("{} against {}", got, 4 * a)};
 }
 
+// The variables in units of powers of two and time in another one: the eigenvalues follow, and c1 keeps its argument.
+auto units_of_measurement(const Ints& c, std::int64_t w, std::int64_t states, const Ints& units, std::int64_t time)
+    -> Verdict {
+    if (w == 0) {
+        return fuzz::skip();
+    }
+    const std::size_t n = static_cast<std::size_t>(states);
+    Field f = field(c, w, n, ReductionKind::flow);
+    const auto plain = numeric_reduction(f.numeric, n);
+    for (auto& term : f.numeric) {
+        auto shift = time - units.at(term.component);
+        auto unit = units.begin();
+        for (const unsigned e : term.exponents) {
+            shift += static_cast<std::int64_t>(e) * *unit++;
+        }
+        term.coefficient = std::ldexp(term.coefficient, static_cast<int>(shift));
+    }
+    const auto other = numeric_reduction(f.numeric, n);
+    if (!plain || !other) {
+        return "no reduction";
+    }
+    if (plain->kept != other->kept) {
+        return std::format("{} directions kept, not {}", other->kept, plain->kept);
+    }
+    for (const auto& [a, b] : std::views::zip(plain->eigenvalues, other->eigenvalues)) {
+        if (std::abs(a - b * std::ldexp(1.0, static_cast<int>(-time))) > 1e-8 * (1.0 + std::abs(a))) {
+            return "eigenvalues";
+        }
+    }
+    const auto a = hopf_coefficients(*plain);
+    const auto b = hopf_coefficients(*other);
+    if (!a || !b) {
+        return "no coefficients";
+    }
+    // Below this c1 is what is left of terms that cancel.
+    if (std::abs(a->front()) < 1e-3) {
+        return fuzz::pass();
+    }
+    return std::abs(a->front() / std::abs(a->front()) - b->front() / std::abs(b->front())) < 1e-7
+               ? fuzz::pass()
+               : Verdict{std::format("argument of c1 {} against {}", std::arg(b->front()), std::arg(a->front()))};
+}
+
 template <class T>
 auto count(const Result<T>& r) -> Result<std::size_t> {
     if (!r) {
@@ -302,6 +345,8 @@ auto main() -> int {
                   c, w)
         .law("invariance to the order computed", invariance, full, w, states, yes)
         .law("invariance with a critical real direction", invariance_at_a_fold, full, yes, fuzz::integers(2, 4))
+        .law("units of measurement", units_of_measurement, full, w, states,
+             fuzz::vectors_of(fuzz::integers(-30, 30), 3, 3), fuzz::integers(-60, 60))
         .law("exact and numeric agree", exact_against_numeric, full, w, states)
         .law("first coefficient against Guckenheimer and Holmes", against_guckenheimer, full, w)
         .run();
