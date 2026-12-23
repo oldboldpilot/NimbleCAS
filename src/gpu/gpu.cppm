@@ -419,6 +419,8 @@ struct ScaledRight {
 // Fails with MathError::domain_error when batch <= 0, n is not a power of two, n exceeds
 // kGpuFftMaxLen, or in.size() != batch*2*n; MathError::gpu_error when no device is present or a
 // CUDA call fails; and MathError::overflow when the flat element count exceeds the int kernel bound.
+// As on the CPU, a NaN or infinite sample is domain_error and a transform that leaves the range of
+// a double is overflow.
 [[nodiscard]] auto fft_batch(std::span<const double> in, int batch, int n)
     -> Result<std::vector<double>> {
     if (!cuda_available()) {
@@ -435,13 +437,17 @@ struct ScaledRight {
         return make_error<std::vector<double>>(MathError::overflow);
     }
     const std::size_t total = static_cast<std::size_t>(batch) * two_n;  // proven <= int_max
-    if (in.size() != total) {
+    const auto finite = [](double v) { return std::isfinite(v); };
+    if (in.size() != total || !std::ranges::all_of(in, finite)) {
         return make_error<std::vector<double>>(MathError::domain_error);
     }
     std::vector<double> out(total);
     const int rc = gpu_bridge::fft_batch(in, out, batch, n);
     if (rc != 0) {
         return make_error<std::vector<double>>(MathError::gpu_error);
+    }
+    if (!std::ranges::all_of(out, finite)) {
+        return make_error<std::vector<double>>(MathError::overflow);
     }
     return out;
 }

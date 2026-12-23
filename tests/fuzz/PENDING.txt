@@ -8,7 +8,6 @@ dae
 daenl
 exotics
 extrapolation
-fft
 filter
 hmm
 hyptest
