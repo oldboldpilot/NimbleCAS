@@ -87,7 +87,7 @@ public:
 
     // Where the density is largest, or infinite; the least such point of a discrete distribution
     // with two neighbouring ones. undefined_value if there is no single such point otherwise, and
-    // not_implemented for mixtures, order statistics and the noncentral t distribution, and for some
+    // not_implemented for mixtures, most order statistics and the noncentral t distribution, and for some
     // truncated distributions that do not contain the mode of the original.
     [[nodiscard]] auto mode() const -> Result<double>;
     // In nats: differential entropy, or Shannon entropy for a discrete distribution.

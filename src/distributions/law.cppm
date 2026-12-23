@@ -26,7 +26,9 @@ struct Tails {
 [[nodiscard]] auto from_log_upper(double log_q) -> Tails;
 [[nodiscard]] auto from_lower(double p) -> Tails;
 [[nodiscard]] auto from_upper(double q) -> Tails;
-[[nodiscard]] auto from_log_hazard(double log_h) -> Tails;  // P(X > x) = exp(-exp(log_h))
+// P(X > x) = exp(-h). The logarithm serves where h is tiny; for a large h it has too few digits.
+[[nodiscard]] auto from_hazard(double h, double log_h) -> Tails;
+[[nodiscard]] auto from_log_hazard(double log_h) -> Tails;
 [[nodiscard]] auto swapped(const Tails& t) -> Tails;
 
 [[nodiscard]] auto log1m_exp(double u) -> double;               // log(1 - e^u), u <= 0
@@ -147,6 +149,13 @@ public:
     // The moment about `center`, by `expectation`. Asked for again, it is remembered: the variance, the
     // skewness and the kurtosis all need the same ones.
     [[nodiscard]] auto integrated_moment(std::size_t n, double center) const -> Result<double>;
+    // The law whose image a X + b this one is, `mirrored` if a < 0. Its skewness and kurtosis are the same
+    // up to a sign, and its moments are in the range of a double at any scale of this one.
+    struct Standard {
+        std::shared_ptr<const Law> law;
+        bool mirrored;
+    };
+    [[nodiscard]] virtual auto standard() const -> std::optional<Standard> { return std::nullopt; }
     // The law of a X + b where the structure allows more than the general affine law.
     [[nodiscard]] virtual auto affine(double, double) const -> std::optional<Result<std::shared_ptr<const Law>>> {
         return std::nullopt;
@@ -174,6 +183,8 @@ using LawPtr = std::shared_ptr<const Law>;
 [[nodiscard]] auto quantile_at(const Law& law, const Level& level) -> Result<double>;  // 0 < p < 1
 [[nodiscard]] auto raw_moment_of(const Law& law, std::size_t n) -> Result<double>;
 [[nodiscard]] auto central_moment_of(const Law& law, std::size_t n) -> Result<double>;
+[[nodiscard]] auto skewness_of(const Law& law) -> Result<double>;
+[[nodiscard]] auto excess_kurtosis_of(const Law& law) -> Result<double>;
 // The integral of g(quantile(p)) over (from, to), within [0, 1/2], of the lower or the upper probabilities.
 [[nodiscard]] auto partial_expectation(const Law& law, const std::function<double(double)>& g, bool upper,
                                        double from, double to) -> Result<double>;

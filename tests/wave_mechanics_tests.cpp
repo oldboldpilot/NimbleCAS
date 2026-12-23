@@ -71,6 +71,13 @@ auto functions(TestContext& t) -> void {
     near(t, morse_levels(10, 1).value().front(), 10 * (1 - std::pow(1 - 0.5 / std::sqrt(20.0), 2)), 1e-14, "Morse");
     t.expect(poschl_teller_levels(2).value() == std::vector{-2.0, -0.5}, "Poschl-Teller");
 }
+auto accidental_agreement(TestContext& t) -> void {
+    // Two refinements of level 2 agree by chance 25 times better than they are right. The reference is the third
+    // eigenvalue of the Hamiltonian in 250 oscillator functions.
+    const auto quartic = [](double x) { return x * x / 2 + 1.2145 * x * x * x * x + x; };
+    const auto level = bound_states(quartic, -9, 9, 3, {.accuracy = 1e-8}).value().back();
+    near(t, level.energy, 5.4401494087147, 6e-8, "a level of the quartic oscillator");
+}
 auto scattering(TestContext& t) -> void {
     // A barrier of height 2 and width 1, E = 1: T = 1 / (1 + V^2 sinh^2(kappa) / (4 E (V - E))).
     const auto barrier = [](double x) { return x > 0 && x < 1 ? 2.0 : 0.0; };
@@ -91,6 +98,8 @@ auto scattering(TestContext& t) -> void {
     near(t, phase_shift([](double) { return -1.5; }, 0, 1, 1).value(), std::atan(std::tan(inside) / inside) - 1 + pi * std::round(-(std::atan(std::tan(inside) / inside) - 1) / pi),
          1e-9, "square well");
     near(t, total_cross_section(std::array{-1e-4}, 1e-4).value(), 4 * pi, 1e-6, "low energy");
+    // A barrier of height 1 above the energy 1/2: inside the wave is sinh r.
+    near(t, phase_shift([](double r) { return r < 1 ? 1.0 : 0.0; }, 0, 1, 1).value(), std::atan(std::tanh(1.0)) - 1, 1e-9, "under a barrier");
     // Free particle: cos(k L), and a barrier opens a gap.
     near(t, bloch_cosine(no_potential, 0, 2, 3).value(), std::cos(2 * std::sqrt(6.0)), 1e-12, "free");
 }
@@ -128,6 +137,7 @@ auto main() -> int {
         .test("levels", levels)
         .test("radial", radial)
         .test("functions", functions)
+        .test("accidental_agreement", accidental_agreement)
         .test("scattering", scattering)
         .test("approximations", approximations)
         .test("refusals", refusals)

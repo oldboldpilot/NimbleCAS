@@ -128,6 +128,57 @@ auto mass_of(const Distribution& x, const Intervals& event) -> Result<double> {
     return total;
 }
 
+// The logarithm of a tail, -infinity where the probability is 0.
+auto log_or_nothing(const Result<double>& log_tail) -> Result<double> {
+    return log_tail.or_else([](MathError e) { return e == MathError::domain_error ? Result<double>{-kInf} : make_error<double>(e); });
+}
+
+// log P(lower <= X <= upper), also where the probability itself underflows.
+auto log_interval_mass(const Distribution& x, double lower, double upper) -> Result<double> {
+    constexpr double kSmallest = 1e-290;
+    return interval_mass(x, lower, upper).and_then([&](double mass) -> Result<double> {
+        const auto [lowest, highest] = x.support();
+        const double a = std::max(lower, lowest.value_or(-kInf));
+        const double b = std::min(upper, highest.value_or(kInf));
+        if (mass > kSmallest || !(a <= b)) {
+            return std::log(mass);
+        }
+        // An interval so improbable is in one tail, unless it is very narrow; either tail then serves.
+        const double before = x.is_discrete() ? std::nextafter(a, -kInf) : a;
+        return x.cdf(b).and_then([&](double under) {
+            const bool by_lower = under < 0.5;
+            return log_or_nothing(by_lower ? x.log_cdf(b) : x.log_survival(before)).and_then([&](double larger) {
+                return log_or_nothing(by_lower ? x.log_cdf(before) : x.log_survival(b)).and_then([&](double smaller) -> Result<double> {
+                    const double share = larger == -kInf ? 0.0 : -std::expm1(smaller - larger);
+                    if (x.is_discrete() || share > 1e-5 || !(a < b) || larger == -kInf) {
+                        return share > 0.0 ? larger + std::log(share) : -kInf;
+                    }
+                    const auto density = [&](double w) { return std::exp(number(log_or_nothing(x.log_density(w))) - larger); };
+                    return integrate_adaptive(density, a, b, {.absolute = 1e-300, .relative = 1e-12})
+                        .transform([&](const QuadratureResult& r) { return larger + std::log(r.value); });
+                });
+            });
+        });
+    });
+}
+
+// The logarithm of the probability of disjoint intervals.
+auto log_mass_of(const Distribution& x, const Intervals& event) -> Result<double> {
+    Result<double> total = -kInf;
+    for (const ProbabilityInterval& i : event) {
+        total = total.and_then([&](double sum) {
+            return log_interval_mass(x, i.lower, i.upper).transform([sum](double v) {
+                const double high = std::max(sum, v);
+                return std::isinf(high) ? high : high + std::log1p(std::exp(std::min(sum, v) - high));
+            });
+        });
+    }
+    return total;
+}
+
+auto possible(double log_p) -> Result<double> {
+    return log_p > -kInf ? Result<double>{log_p} : make_error<double>(MathError::domain_error);
+}
 auto positive_mass(double p) -> Result<double> {
     return p > 0.0 ? Result<double>{p} : make_error<double>(MathError::domain_error);
 }
@@ -142,8 +193,8 @@ auto conditional_probability(const Distribution& x, std::span<const ProbabilityI
                              std::span<const ProbabilityInterval> condition) -> Result<double> {
     return disjoint(event).and_then([&](const Intervals& a) {
         return disjoint(condition).and_then([&](const Intervals& b) {
-            return mass_of(x, b).and_then(positive_mass).and_then([&](double whole) {
-                return mass_of(x, common_part(a, b)).transform([whole](double part) { return std::min(1.0, part / whole); });
+            return log_mass_of(x, b).and_then(possible).and_then([&](double whole) {
+                return log_mass_of(x, common_part(a, b)).transform([whole](double part) { return std::exp(std::min(0.0, part - whole)); });
             });
         });
     });
@@ -152,17 +203,18 @@ auto conditional_probability(const Distribution& x, std::span<const ProbabilityI
 auto conditional_expectation(const Distribution& x, const RealFunction& g, std::span<const ProbabilityInterval> condition)
     -> Result<double> {
     return disjoint(condition).and_then([&](const Intervals& pieces) {
-        return mass_of(x, pieces).and_then(positive_mass).and_then([&](double whole) {
+        return log_mass_of(x, pieces).and_then(possible).and_then([&](double whole) {
             Result<double> total = 0.0;
             for (const ProbabilityInterval& i : pieces) {
                 total = total.and_then([&](double sum) {
-                    return interval_mass(x, i.lower, i.upper).and_then([&](double mass) -> Result<double> {
-                        if (mass == 0.0) {
+                    return log_interval_mass(x, i.lower, i.upper).and_then([&](double log_mass) -> Result<double> {
+                        const double share = std::exp(log_mass - whole);
+                        if (share == 0.0) {
                             return sum;
                         }
                         return truncated_distribution(x, i.lower, i.upper)
                             .and_then([&](const Distribution& part) { return part.expectation(g); })
-                            .transform([=](double mean) { return sum + mass / whole * mean; });
+                            .transform([=](double mean) { return sum + share * mean; });
                     });
                 });
             }
@@ -186,31 +238,121 @@ auto total_mean_and_variance(const Distribution& y, const RealFunction& conditio
 
 namespace {
 
-auto over_range(const RealFunction& f, const DensityRange& range, double tolerance) -> Result<double> {
+// An error of at most max(absolute, relative * |value|).
+struct Tolerance {
+    double absolute;
+    double relative;
+};
+constexpr double kTiny = 1e-300;  // in place of an absolute tolerance of 0
+constexpr double kCrude = 1e-3;
+
+auto over_range(const RealFunction& f, const DensityRange& range, Tolerance tolerance) -> Result<double> {
     return integrate_adaptive(f, range.lower, range.upper,
-                              {.absolute = tolerance, .relative = 0.0, .max_evaluations = 20'000,
+                              {.absolute = tolerance.absolute, .relative = tolerance.relative, .max_evaluations = 20'000,
                                .breakpoints = range.breakpoints})
         .transform([](const QuadratureResult& r) { return r.value; });
 }
 
-// The double integral of f. The inner tolerance is tighter, or its error would look like noise.
-auto over_rectangle(const std::function<double(double, double)>& f, const DensityRange& x, const DensityRange& y)
-    -> Result<double> {
-    std::optional<MathError> inner;
+struct RectangleIntegral {
+    double value;
+    double peak;  // the largest integral along a line of constant x
+};
+// The double integral of f. The inner tolerance has to be tighter, or its error would look like noise. Its absolute part
+// is in units of the largest line, for which `peak` is a lower bound: a line in a far tail needs no digits of its own.
+auto over_rectangle(const std::function<double(double, double)>& f, const DensityRange& x, const DensityRange& y,
+                    Tolerance outer, Tolerance inner, double peak = 0.0) -> Result<RectangleIntegral> {
+    std::optional<MathError> first;
+    // Below this a line consists of densities that have lost digits to underflow.
+    const double width = y.upper - y.lower;
+    const double least = std::isfinite(width) ? kTiny * std::max(1.0, width) : kTiny;
     return over_range(
                [&](double u) {
-                   const auto line = over_range([&](double v) { return f(u, v); }, y, 1e-13);
-                   if (!line && !inner) {
-                       inner = line.error();
+                   const auto line = over_range([&](double v) { return f(u, v); }, y, {std::max(least, inner.absolute * peak), inner.relative});
+                   if (!line && !first) {
+                       first = line.error();
                    }
+                   peak = std::max(peak, std::abs(line.value_or(0.0)));
                    return number(line);
                },
-               x, 1e-11)
-        .transform_error([&](MathError e) { return inner.value_or(e); });
+               x, outer)
+        .transform([&](double value) { return RectangleIntegral{value, peak}; })
+        .transform_error([&](MathError e) { return first.value_or(e); });
+}
+
+// The integral of f >= 0 to a relative 1e-11. A crude one first gives the size.
+auto positive_integral(const std::function<double(double, double)>& f, const DensityRange& x, const DensityRange& y)
+    -> Result<RectangleIntegral> {
+    return over_rectangle(f, x, y, {kTiny, kCrude}, {1e-6, kCrude}).and_then([&](const RectangleIntegral& crude) {
+        return over_rectangle(f, x, y, {std::max(kTiny, 1e-11 * crude.value), 0.0}, {1e-13, 1e-12}, crude.peak);
+    });
+}
+
+// The square root of a crude second moment, or 1 if there is none.
+auto size_from(const Result<double>& second_moment) -> double {
+    const double size = std::sqrt(second_moment.value_or(1.0));
+    return size > 0.0 && std::isfinite(size) ? size : 1.0;
 }
 
 auto clipped(const DensityRange& range, const ProbabilityInterval& to) -> DensityRange {
     return {.lower = std::max(range.lower, to.lower), .upper = std::min(range.upper, to.upper), .breakpoints = range.breakpoints};
+}
+
+struct Sample {
+    double at;
+    double weight;     // of the piece of the range that it stands for
+    double distance;   // from the finite end of an infinite range, or from 0
+};
+// Points all over a range: even ones, or for an infinite range two in each decade of the distance.
+auto scan(const DensityRange& r) -> std::vector<Sample> {
+    std::vector<Sample> out;
+    if (std::isfinite(r.lower) && std::isfinite(r.upper)) {
+        for (int k = 0; k < 40; ++k) {
+            out.push_back({std::lerp(r.lower, r.upper, (k + 0.5) / 40.0), 1.0, 0.0});
+        }
+        return out;
+    }
+    const double origin = std::isfinite(r.lower) ? r.lower : (std::isfinite(r.upper) ? r.upper : 0.0);
+    for (int k = -30; k <= 30; ++k) {
+        const double distance = std::pow(10.0, 0.5 * k);
+        for (const double p : {origin - distance, origin + distance}) {
+            if (p > r.lower && p < r.upper) {
+                out.push_back({p, distance, distance});
+            }
+        }
+    }
+    return out;
+}
+
+// The rule for an infinite range sees by itself what happens at distances near 1. If the density lives on another scale,
+// this adds breakpoints that show it.
+auto add_scales(const std::function<double(double, double)>& density, DensityRange& x, DensityRange& y) -> void {
+    std::map<double, double> by_x;
+    std::map<double, double> by_y;
+    const auto rows = scan(x);
+    const auto columns = scan(y);
+    for (const Sample& u : rows) {
+        for (const Sample& v : columns) {
+            const double mass = density(u.at, v.at) * u.weight * v.weight;
+            if (mass > 0.0) {
+                by_x[u.distance] += mass;
+                by_y[v.distance] += mass;
+            }
+        }
+    }
+    const auto show = [](const std::map<double, double>& mass, DensityRange& r) {
+        const auto top = std::ranges::max_element(mass, {}, [](const auto& entry) { return entry.second; });
+        if (top == mass.end() || top->first == 0.0 || (top->first > 0.2 && top->first < 5.0)) {
+            return;
+        }
+        const double origin = std::isfinite(r.lower) ? r.lower : (std::isfinite(r.upper) ? r.upper : 0.0);
+        for (const double p : {origin - 8.0 * top->first, origin, origin + 8.0 * top->first}) {
+            if (p > r.lower && p < r.upper) {
+                r.breakpoints.push_back(p);
+            }
+        }
+    };
+    show(by_x, x);
+    show(by_y, y);
 }
 
 auto is_range(const DensityRange& r) -> bool {
@@ -224,23 +366,53 @@ auto JointDensity::make(std::function<double(double, double)> density, DensityRa
     if (!is_range(x) || !is_range(y)) {
         return make_error<JointDensity>(MathError::domain_error);
     }
-    return over_rectangle(density, x, y).and_then([&](double total) -> Result<JointDensity> {
-        if (!(std::abs(total - 1.0) <= 1e-8)) {
+    add_scales(density, x, y);
+    return positive_integral(density, x, y).and_then([&](const RectangleIntegral& total) -> Result<JointDensity> {
+        if (!(std::abs(total.value - 1.0) <= 1e-8)) {
             return make_error<JointDensity>(MathError::domain_error);
         }
         JointDensity joint;
         joint.density_ = std::move(density);
         joint.x_ = std::move(x);
         joint.y_ = std::move(y);
+        joint.peak_ = total.peak;
         return joint;
     });
 }
 
 auto JointDensity::expectation(const std::function<double(double, double)>& g) const -> Result<double> {
-    return over_rectangle([&](double x, double y) {
+    return scaled_expectation(g, size_of(g));
+}
+auto JointDensity::size_of(const std::function<double(double, double)>& g) const -> double {
+    const auto square = [&](double x, double y) {
         const double f = density_(x, y);
-        return f == 0.0 ? 0.0 : f * g(x, y);
-    }, x_, y_);
+        return f == 0.0 ? 0.0 : f * std::pow(g(x, y), 2);
+    };
+    return size_from(over_rectangle(square, x_, y_, {kTiny, kCrude}, {1e-6, kCrude}).transform([](const RectangleIntegral& r) {
+        return r.value;
+    }));
+}
+auto JointDensity::scaled_expectation(const std::function<double(double, double)>& g, double size) const -> Result<double> {
+    const auto weighted = [&](double x, double y) {
+        const double f = density_(x, y);
+        return f == 0.0 ? 0.0 : f * (g(x, y) / size);
+    };
+    return over_rectangle(weighted, x_, y_, {1e-11, 0.0}, {1e-13, 1e-12}, peak_).and_then([size](const RectangleIntegral& r) {
+        return finite_or(r.value * size, MathError::overflow);
+    });
+}
+auto JointDensity::centre(const std::function<double(double, double)>& g) const -> Result<Centre> {
+    const double size = size_of(g);
+    return scaled_expectation(g, size).and_then([&](double m) -> Result<Centre> {
+        const double variance = size * size - m * m;
+        if (variance > 0.01 * size * size) {
+            return Centre{m, std::sqrt(variance)};
+        }
+        // The error is relative to the size of g, which here is far larger than its deviation, so correct the mean once.
+        const auto rest = [&](double x, double y) { return g(x, y) - m; };
+        const double deviation = size_of(rest);
+        return scaled_expectation(rest, deviation).transform([&](double shift) { return Centre{m + shift, deviation}; });
+    });
 }
 
 auto JointDensity::probability(ProbabilityInterval x, ProbabilityInterval y) const -> Result<double> {
@@ -252,7 +424,7 @@ auto JointDensity::probability(ProbabilityInterval x, ProbabilityInterval y) con
     if (!is_range(a) || !is_range(b)) {
         return 0.0;  // outside the rectangle, or without an area
     }
-    return over_rectangle(density_, a, b).transform([](double p) { return std::clamp(p, 0.0, 1.0); });
+    return positive_integral(density_, a, b).transform([](const RectangleIntegral& r) { return std::clamp(r.value, 0.0, 1.0); });
 }
 
 auto JointDensity::marginal_x(double x) const -> Result<double> {
@@ -261,7 +433,7 @@ auto JointDensity::marginal_x(double x) const -> Result<double> {
     }
     return x < x_.lower || x > x_.upper || std::isinf(x)
                ? Result<double>{0.0}
-               : over_range([&](double y) { return density_(x, y); }, y_, 1e-12);
+               : over_range([&](double y) { return density_(x, y); }, y_, {kTiny, 1e-12});
 }
 auto JointDensity::marginal_y(double y) const -> Result<double> {
     if (std::isnan(y)) {
@@ -269,7 +441,7 @@ auto JointDensity::marginal_y(double y) const -> Result<double> {
     }
     return y < y_.lower || y > y_.upper || std::isinf(y)
                ? Result<double>{0.0}
-               : over_range([&](double x) { return density_(x, y); }, x_, 1e-12);
+               : over_range([&](double x) { return density_(x, y); }, x_, {kTiny, 1e-12});
 }
 
 auto JointDensity::conditional_y(double y, double x) const -> Result<double> {
@@ -283,30 +455,37 @@ auto JointDensity::conditional_y(double y, double x) const -> Result<double> {
 }
 auto JointDensity::conditional_expectation_y(const RealFunction& g, double x) const -> Result<double> {
     return marginal_x(x).and_then(positive_mass).and_then([&](double f) {
-        return over_range([&](double y) {
-            const double weight = density_(x, y) / f;
-            return weight == 0.0 ? 0.0 : weight * g(y);
-        }, y_, 1e-11);
+        const auto weighted = [&](const RealFunction& h) {
+            return [this, &g, h, f, x](double y) {
+                const double weight = density_(x, y) / f;
+                return weight == 0.0 ? 0.0 : weight * h(g(y));
+            };
+        };
+        const double size = size_from(over_range(weighted([](double v) { return v * v; }), y_, {kTiny, kCrude}));
+        return over_range(weighted([size](double v) { return v / size; }), y_, {1e-11, 0.0})
+            .and_then([size](double v) { return finite_or(v * size, MathError::overflow); });
     });
 }
 
 auto JointDensity::covariance() const -> Result<double> {
-    return expectation([](double x, double) { return x; }).and_then([&](double a) {
-        return expectation([](double, double y) { return y; }).and_then([&](double b) {
-            return expectation([=](double x, double y) { return (x - a) * (y - b); });
+    return centre([](double x, double) { return x; }).and_then([&](const Centre& a) {
+        return centre([](double, double y) { return y; }).and_then([&](const Centre& b) {
+            return scaled_expectation([&](double x, double y) { return (x - a.mean) * (y - b.mean); }, a.deviation * b.deviation);
         });
     });
 }
 auto JointDensity::correlation() const -> Result<double> {
-    const auto variance = [&](const std::function<double(double, double)>& g) {
-        return expectation(g).and_then([&](double m) {
-            return expectation([&](double x, double y) { return std::pow(g(x, y) - m, 2); });
-        });
-    };
-    return covariance().and_then([&](double c) {
-        return variance([](double x, double) { return x; }).and_then([&](double a) {
-            return variance([](double, double y) { return y; }).transform([&](double b) {
-                return std::clamp(c / std::sqrt(a * b), -1.0, 1.0);
+    // The moments of the variables in units of their crude deviations, which are in the range of a double.
+    return centre([](double x, double) { return x; }).and_then([&](const Centre& a) {
+        return centre([](double, double y) { return y; }).and_then([&](const Centre& b) {
+            const auto u = [&](double x) { return (x - a.mean) / a.deviation; };
+            const auto v = [&](double y) { return (y - b.mean) / b.deviation; };
+            return scaled_expectation([&](double x, double y) { return u(x) * v(y); }, 1.0).and_then([&](double both) {
+                return scaled_expectation([&](double x, double) { return u(x) * u(x); }, 1.0).and_then([&](double p) {
+                    return scaled_expectation([&](double, double y) { return v(y) * v(y); }, 1.0).transform([&](double q) {
+                        return std::clamp(both / std::sqrt(p * q), -1.0, 1.0);
+                    });
+                });
             });
         });
     });
@@ -315,12 +494,13 @@ auto JointDensity::mutual_information() const -> Result<double> {
     // H(X) + H(Y) - H(X, Y), so that only the last is a double integral of single evaluations.
     const auto entropy = [](double f) { return f > 0.0 ? -f * std::log(f) : 0.0; };
     const auto line = [&](const DensityRange& range, auto marginal) {
-        return over_range([&](double v) { return entropy(number(marginal(v))); }, range, 1e-10);
+        return over_range([&](double v) { return entropy(number(marginal(v))); }, range, {1e-10, 0.0});
     };
     return line(x_, [&](double x) { return marginal_x(x); }).and_then([&](double a) {
         return line(y_, [&](double y) { return marginal_y(y); }).and_then([&](double b) {
-            return over_rectangle([&](double x, double y) { return entropy(density_(x, y)); }, x_, y_)
-                .transform([=](double both) { return std::max(0.0, a + b - both); });
+            return over_rectangle([&](double x, double y) { return entropy(density_(x, y)); }, x_, y_, {1e-11, 0.0},
+                                  {1e-13, 1e-12}, peak_)
+                .transform([=](const RectangleIntegral& both) { return std::max(0.0, a + b - both.value); });
         });
     });
 }

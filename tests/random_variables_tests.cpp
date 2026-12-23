@@ -255,6 +255,68 @@ auto joint_densities(TestContext& t) -> void {
             "a condition with density 0");
 }
 
+// Like close, but relative to an expected value of any size.
+auto near(TestContext& t, const Result<double>& r, double expected, double tolerance, std::string_view what) -> void {
+    close(t, r.transform([expected](double v) { return v / expected; }), 1.0, tolerance, what);
+}
+
+// The probabilities of these conditions are far below the smallest double, or nearly so.
+auto improbable_conditions(TestContext& t) -> void {
+    const auto normal = normal_distribution(0.0, 1.0);
+    const auto wait = exponential_distribution(1.0);
+    const auto count = poisson_distribution(4.0);
+    if (!normal || !wait || !count) {
+        t.expect(false, "a parameter was refused");
+        return;
+    }
+    const auto identity = [](double x) { return x; };
+    using Event = std::vector<ProbabilityInterval>;
+    // Ratios of mpmath.ncdf at 40 digits.
+    near(t, conditional_probability(*normal, Event{{45.0, 46.0}}, Event{{44.0, kInf}}), 4.61472209634602917e-20, 1e-12, "a normal tail");
+    near(t, conditional_probability(*normal, Event{{-46.0, -45.0}}, Event{{-kInf, -44.0}}), 4.61472209634602917e-20, 1e-12,
+          "the lower tail");
+    near(t, conditional_probability(*normal, Event{{45.0, 45.0000001}}, Event{{45.0, 46.0}}), 4.50220995546761829e-6, 1e-12,
+          "a narrow part of a tail");
+    near(t, conditional_expectation(*normal, identity, Event{{45.0, kInf}}), 45.0222003283436155, 1e-12, "the mean of a tail");
+    near(t, conditional_probability(*wait, Event{{1000.0, 1001.0}}, Event{{999.0, kInf}}), std::exp(-1.0) - std::exp(-2.0), 1e-11,
+          "no memory after 999");
+    near(t, conditional_expectation(*wait, identity, Event{{1000.0, kInf}}), 1001.0, 1e-11, "the end of a long wait");
+    near(t, conditional_probability(*count, Event{{5000.0, 5000.0}}, Event{{4999.0, kInf}}), 7.99360000102461e-4, 1e-10, "a Poisson tail");
+    // Correlation 0.99: given X = x the mean of Y is 0.99 x and its deviation sqrt(1 - 0.99^2).
+    const double r = 0.99;
+    const auto joint = JointDensity::make([r](double x, double y) {
+        return std::exp(-(x * x - 2.0 * r * x * y + y * y) / (2.0 * (1.0 - r * r))) / (2.0 * pi * std::sqrt(1.0 - r * r));
+    }, {-kInf, kInf}, {-kInf, kInf});
+    near(t, joint.and_then([&](const auto& j) { return j.conditional_y(7.5 * r, 7.5); }), 1.0 / std::sqrt(2.0 * pi * (1.0 - r * r)), 1e-9,
+          "a density given an improbable value");
+    near(t, joint.and_then([&](const auto& j) { return j.conditional_expectation_y(identity, 7.5); }), 7.5 * r, 1e-9,
+          "a mean given an improbable value");
+    near(t, joint.and_then([&](const auto& j) { return j.probability({5.0, kInf}, {5.0, kInf}); }), 2.0442515846701225e-7, 1e-9,
+          "an improbable quadrant");
+}
+
+auto scales_of_a_density(TestContext& t) -> void {
+    for (const double s : {1e-100, 1e-8, 1e8, 1e100}) {
+        const auto normal = [s](double x, double y) {
+            const double u = x / s;
+            const double v = y / s;
+            return std::exp(-(u * u - 1.2 * u * v + v * v) / 1.28) / (2.0 * pi * 0.8) / s / s;
+        };
+        const auto box = JointDensity::make(normal, {-9.0 * s, 9.0 * s}, {-9.0 * s, 9.0 * s});
+        near(t, box.and_then([](const auto& j) { return j.correlation(); }), 0.6, 1e-9, std::format("correlation at the scale {}", s));
+        if (std::abs(std::log10(s)) < 10.0) {
+            const auto plane = JointDensity::make(normal, {-kInf, kInf}, {-kInf, kInf});
+            near(t, plane.and_then([](const auto& j) { return j.covariance(); }), 0.6 * s * s, 1e-9, std::format("covariance at the scale {}", s));
+        }
+    }
+    // Probabilities (1 +- 2^-40) / 4: the information is e^2 / 2 + e^4 / 12 + ... for e = 2^-40.
+    const auto weak = ExactJoint::make(qs({"0", "1"}), qs({"0", "1"}),
+                                       {qs({"1099511627777/4398046511104", "1099511627775/4398046511104"}),
+                                        qs({"1099511627775/4398046511104", "1099511627777/4398046511104"})});
+    t.expect(weak && std::abs(weak->mutual_information() / 0x1p-81 - 1.0) < 1e-14,
+             std::format("weak dependence: {}", weak ? weak->mutual_information() : kNan));
+}
+
 auto images(TestContext& t) -> void {
     const MonotoneMap exponential{.forward = [](double x) { return std::exp(x); },
                                   .inverse = [](double y) { return y > 0.0 ? std::log(y) : -kInf; },
@@ -479,6 +541,8 @@ auto main() -> int {
         .test("symbolic_moments", symbolic_moments)
         .test("events", events)
         .test("joint_densities", joint_densities)
+        .test("improbable_conditions", improbable_conditions)
+        .test("scales_of_a_density", scales_of_a_density)
         .test("images", images)
         .test("combinations", combinations)
         .test("closed_families", closed_families)

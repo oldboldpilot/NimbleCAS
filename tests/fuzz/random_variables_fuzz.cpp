@@ -520,6 +520,46 @@ auto copula(double c, double x, double y) -> Verdict {
                    when(known(joint->mutual_information()) <= 0.12 * c * c + 1e-9, "mutual information")});
 }
 
+// An exponential variable has no memory, however long it has waited.
+auto no_memory(double rate, double waited, double more) -> Verdict {
+    const auto x = exponential_distribution(rate);
+    const std::vector<ProbabilityInterval> event{{(waited + more) / rate, kInf}};
+    const std::vector<ProbabilityInterval> condition{{waited / rate, kInf}};
+    const double tolerance = 1e-12 + 1e-15 * waited;
+    return all_of({compared("probability", agree(x.and_then([&](const Distribution& d) { return conditional_probability(d, event, condition); }),
+                                                 std::exp(-more), tolerance)),
+                   compared("mean", agree(x.and_then([&](const Distribution& d) {
+                                return conditional_expectation(d, [](double v) { return v; }, condition);
+                            }), (waited + 1.0) / rate, 1e-10))});
+}
+
+// For a normal pair of correlation r and deviation s the mean of Y at X = x is r x, and its density there does not depend on x.
+auto normal_regression(double r, double z, double s) -> Verdict {
+    const double rest = 1.0 - r * r;
+    const auto joint = JointDensity::make([=](double x, double y) {
+        const double u = x / s;
+        const double v = y / s;
+        return std::exp(-(u * u - 2.0 * r * u * v + v * v) / (2.0 * rest)) / (2.0 * std::numbers::pi * std::sqrt(rest)) / s / s;
+    }, {-12.0 * s, 12.0 * s}, {-12.0 * s, 12.0 * s});
+    if (!joint) {
+        return "refused";
+    }
+    return all_of({compared("mean", agree(joint->conditional_expectation_y([](double y) { return y; }, z * s), r * z * s, 1e-8, s)),
+                   compared("density", agree(joint->conditional_y(r * z * s, z * s), 1.0 / std::sqrt(2.0 * std::numbers::pi * rest) / s, 1e-8))});
+}
+
+// The information of the table (1 +- e) / 4 is e^2 / 2 + e^4 / 12 + e^6 / 30 + ...
+auto weak_dependence(int k) -> Verdict {
+    const BigRational e = BigRational::from_int(std::int64_t{1} << k).reciprocal().value_or(BigRational{});
+    const BigRational quarter = BigRational::from_int(4).reciprocal().value_or(BigRational{});
+    const BigRational more = quarter.add(quarter.multiply(e));
+    const BigRational less = quarter.subtract(quarter.multiply(e));
+    const std::vector sides{BigRational::from_int(0), BigRational::from_int(1)};
+    const double x = std::ldexp(1.0, -2 * k);
+    return agree(ExactJoint::make(sides, sides, {{more, less}, {less, more}}).transform([](const ExactJoint& j) { return j.mutual_information(); }),
+                 x * (1.0 / 2.0 + x * (1.0 / 12.0 + x * (1.0 / 30.0 + x * (1.0 / 56.0 + x * (1.0 / 90.0))))), 1e-13);
+}
+
 // --- Transforms ---
 
 auto closed_characteristic(const Distribution& x, double t) -> Verdict {
@@ -710,6 +750,9 @@ auto main() -> int {
         .law("conditioning_averages", conditioning_averages, variables(0.3), inner())
         .law("mixed_counts", mixed_counts, reals(0.5, 9.0), magnitudes(-1.0, 1.0))
         .law("reciprocal_image", reciprocal_image, reals(0.3, 9.0), magnitudes(-2.0, 2.0), inner())
+        .law("no_memory", no_memory, magnitudes(-6.0, 6.0), magnitudes(-1.0, 5.0), reals(0.01, 20.0))
+        .law("normal_regression", normal_regression, reals(-0.9, 0.9), reals(-9.0, 9.0), magnitudes(-40.0, 40.0))
+        .law("weak_dependence", weak_dependence, small(5, 60))
         .law("copula", copula, reals(-1.0, 1.0), inner(), inner())
         .law("closed_characteristic", closed_characteristic, variables(0.4), reals(-2.0, 2.0))
         .law("inversion", inversion, closed_pairs(), inner())
