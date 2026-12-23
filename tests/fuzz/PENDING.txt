@@ -2,9 +2,7 @@
 # This list may only shrink. scripts/fuzz_tests.py check enforces both directions.
 analysis
 analytics
-bandsolve
 bitcsp
-bitset
 bondstrat
 cache
 calcvar

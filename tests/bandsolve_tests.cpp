@@ -91,6 +91,17 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.bandsolve")
+        .test("a_bandwidth_past_the_matrix_means_all_of_it",
+              [](nimblecas::testing::TestContext& t) {
+                  const auto r = [](std::int64_t v) { return nimblecas::Rational::from_int(v); };
+                  const auto a = nimblecas::Matrix::from_rows({{r(2), r(1)}, {r(1), r(1)}}).value();
+                  const auto b = nimblecas::Matrix::from_rows({{r(3)}, {r(2)}}).value();
+                  const auto x = nimblecas::solve_banded(
+                      a, std::numeric_limits<std::size_t>::max(),
+                      std::numeric_limits<std::size_t>::max(), b);
+                  t.expect(x && *x == nimblecas::Matrix::from_rows({{r(1)}, {r(1)}}).value(),
+                           "x = (1, 1)");
+              })
         .test("tridiagonal_known_solution",
               [](TestContext& t) {
                   // tridiag(-1, 2, -1) x = [1, 1, 1] has the exact solution [3/2, 2, 3/2]:
