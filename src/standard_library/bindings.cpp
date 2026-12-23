@@ -32,6 +32,7 @@ auto bind_bondstrat(Library& library) -> void;
 auto bind_boolean_functions(Library& library) -> void;
 auto bind_calcvar(Library& library) -> void;
 auto bind_celestial(Library& library) -> void;
+auto bind_certified_roots(Library& library) -> void;
 auto bind_chaos(Library& library) -> void;
 auto bind_classic_algorithms(Library& library) -> void;
 auto bind_coding_theory(Library& library) -> void;
@@ -258,6 +259,7 @@ auto bind_all(Library& library) -> void {
     bind_boolean_functions(library);
     bind_calcvar(library);
     bind_celestial(library);
+    bind_certified_roots(library);
     bind_chaos(library);
     bind_classic_algorithms(library);
     bind_coding_theory(library);

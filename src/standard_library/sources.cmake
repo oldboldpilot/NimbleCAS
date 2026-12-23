@@ -25,6 +25,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_boolean_functions.cpp
   src/standard_library/bind_calcvar.cpp
   src/standard_library/bind_celestial.cpp
+  src/standard_library/bind_certified_roots.cpp
   src/standard_library/bind_chaos.cpp
   src/standard_library/bind_classic_algorithms.cpp
   src/standard_library/bind_coding_theory.cpp
@@ -257,6 +258,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_boolean_functions
   nimblecas_calcvar
   nimblecas_celestial
+  nimblecas_certified_roots
   nimblecas_chaos
   nimblecas_classic_algorithms
   nimblecas_coding_theory
