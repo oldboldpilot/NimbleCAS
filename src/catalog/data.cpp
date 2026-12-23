@@ -5695,7 +5695,7 @@ Block	struct Block
 Choice	struct Choice	One level of the choice of dummy derivatives: of the candidates, as many as there are equations are solved for instead of integrated.
 Structure	struct Structure	
 analyze	auto analyze(const FlatModel& flat) -> Checked<Structure>	Matching, Pantelides index reduction, choice of dummy derivatives at the initial values, block lower triangular form and tearing. Over- and underdetermined and structurally singular models are refused. The dummy derivatives are those of the initial values; simulate chooses again when their pivots become small.
-SimulationOptions	struct SimulationOptions	
+SimulationOptions	struct SimulationOptions	The tolerances of the integration. `absolute` is in the units of each state: states much smaller than 1, such as the flux of a small core, need it smaller in proportion.
 EventRecord	struct EventRecord	
 Trajectory	struct Trajectory	
 simulate	auto simulate(const Model& model, double end, const SimulationOptions& options =	From time 0 to end. Chattering (more than max_events events, or events that pile up at one time) is not_converged and names the component.

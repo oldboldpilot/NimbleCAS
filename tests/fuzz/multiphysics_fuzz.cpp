@@ -37,6 +37,9 @@ auto follows(const Model& m, double end, const std::vector<std::pair<std::string
     }
     SimulationOptions options;
     options.samples = 9;
+    // The flux of a small core is near 1e-8, so the default absolute tolerance of 1e-10 would
+    // allow more error than the check below does.
+    options.absolute = 1e-15;
     const auto run = simulate(m, end, options);
     if (!run) {
         return run.error().message;
@@ -263,7 +266,9 @@ auto conservation_law(std::int64_t seed) -> Verdict {
     Random x(seed);
     const std::array<unsigned, 2> in{1, 2};
     const std::array<unsigned, 1> out{1};
-    const auto r = reaction("x", 1, x.between(0.2, 2), x.between(0, 1), in, out);
+    const double forward = x.between(0.2, 2);
+    const double backward = x.between(0, 1);
+    const auto r = reaction("x", 1, forward, backward, in, out);
     if (!r) {
         return "refused";
     }
@@ -320,8 +325,11 @@ auto swing_law(std::int64_t seed) -> Verdict {
 
 auto body_law(std::int64_t seed) -> Verdict {
     Random x(seed);
-    const Model m{.components = {rigid_body_2d("b", x.between(0.5, 3), x.between(0.1, 2),
-                                               -x.between(0.3, 1.5), 0, 1, 0, 0, 9.81),
+    const double mass_value = x.between(0.5, 3);
+    const double inertia_value = x.between(0.1, 2);
+    const double arm = x.between(0.3, 1.5);
+    const Model m{.components = {rigid_body_2d("b", mass_value, inertia_value, -arm, 0, 1, 0, 0,
+                                               9.81),
                                  point_mass_2d("tip", 1, 0, 0, 0, 0, 0), anchor_2d("o", 0, 0)},
                   .connections = {{"o.x", "b.px"}, {"o.y", "b.py"}},
                   .open = {"tip.x", "tip.y"}};

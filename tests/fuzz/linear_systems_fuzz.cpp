@@ -55,13 +55,16 @@ auto make_stable(StateSpace s, double margin) -> StateSpace {
 }
 
 auto random_system(Random& r, std::size_t n, std::size_t m, std::size_t p) -> StateSpace {
-    return make_state_space(random_matrix(r, n, n), random_matrix(r, n, m), random_matrix(r, p, n),
-                            random_matrix(r, p, m, 2))
-        .value();
+    auto a = random_matrix(r, n, n);
+    auto b = random_matrix(r, n, m);
+    auto c = random_matrix(r, p, n);
+    auto d = random_matrix(r, p, m, 2);
+    return make_state_space(std::move(a), std::move(b), std::move(c), std::move(d)).value();
 }
 
 auto stable_system(Random& r, std::size_t n, std::size_t m, std::size_t p) -> StateSpace {
-    return make_stable(random_system(r, n, m, p), 0.25 + 0.25 * static_cast<double>(r.below(4)));
+    const auto s = random_system(r, n, m, p);
+    return make_stable(s, 0.25 + 0.25 * static_cast<double>(r.below(4)));
 }
 
 // Roots on a half-integer grid, so that repeated and cancelling ones are common.
@@ -181,7 +184,9 @@ auto multiply_law(std::int64_t seed) -> Verdict {
 
 auto add_law(std::int64_t seed, double f) -> Verdict {
     Random r(seed);
-    const auto a = random_matrix(r, r.below(4), r.below(4));
+    const std::size_t rows = r.below(4);
+    const std::size_t cols = r.below(4);
+    const auto a = random_matrix(r, rows, cols);
     const auto b = random_matrix(r, a.rows, a.cols);
     const auto s = lti::add(a, b, f);
     if (!s) {
@@ -339,7 +344,10 @@ auto to_state_space_law(std::int64_t seed) -> Verdict {
 
 auto to_transfer_law(std::int64_t seed) -> Verdict {
     Random r(seed);
-    const auto s = random_system(r, r.below(5), 1 + r.below(2), 1 + r.below(2));
+    const std::size_t order = r.below(5);
+    const std::size_t inputs = 1 + r.below(2);
+    const std::size_t outputs = 1 + r.below(2);
+    const auto s = random_system(r, order, inputs, outputs);
     const auto g = to_transfer(s);
     if (!g) {
         return std::format("refused: {}", to_string_view(g.error()));
@@ -774,9 +782,11 @@ auto smallest_of_pencil(const StateSpace& s, Complex z) -> double {
 auto zeros_of_system_law(std::int64_t seed) -> Verdict {
     Random r(seed);
     const std::size_t m = 1 + r.below(2);
-    const auto s = make_state_space(random_matrix(r, 3, 3, 1),
-                                    random_matrix(r, 3, m, 1), random_matrix(r, m, 3, 1),
-                                    random_matrix(r, m, m, 3));
+    const auto a = random_matrix(r, 3, 3, 1);
+    const auto b = random_matrix(r, 3, m, 1);
+    const auto c = random_matrix(r, m, 3, 1);
+    const auto d = random_matrix(r, m, m, 3);
+    const auto s = make_state_space(a, b, c, d);
     const auto z = lti::zeros(s.value(), 1e-9);
     if (!z) {
         return std::format("refused: {}", to_string_view(z.error()));
@@ -1364,7 +1374,9 @@ auto peak_by_samples(const StateSpace& s) -> double {
 
 auto hinf_law(std::int64_t seed) -> Verdict {
     Random r(seed);
-    auto s = stable_system(r, 1 + r.below(4), 1 + r.below(2), 1);
+    const std::size_t order = 1 + r.below(4);
+    const std::size_t inputs = 1 + r.below(2);
+    auto s = stable_system(r, order, inputs, 1);
     if (r.below(3) == 0) {
         s = c2d(s, 0.25, Discretization::tustin).value();
     }
