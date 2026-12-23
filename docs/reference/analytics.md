@@ -127,34 +127,23 @@ No result is ever claimed exact — all outputs are sample estimates over `doubl
 
 ## Worked examples
 
-The check expects the mean of `1, 2, 3` to be `2` and its sample variance to be `1`.
-
-```cpp
-        .test("returns and summary statistics",
-              [](TestContext& t) {
-                  const std::array<double, 3> px{100.0, 110.0, 121.0};
-                  const auto r = simple_returns(px).value_or(std::vector<double>{});
-                  t.expect(r.size() == 2 && close(r[0], 0.10) && close(r[1], 0.10),
-                           "simple returns of 100,110,121 == [0.1,0.1]");
-                  const std::array<double, 3> x{1.0, 2.0, 3.0};
-                  t.expect(close(ok(mean(x)), 2.0), "mean == 2");
-                  t.expect(close(ok(variance(x)), 1.0), "sample variance == 1");
-                  t.expect(close(ok(stddev(x)), 1.0), "sample std == 1");
-                  const std::array<double, 3> y{3.0, 2.0, 1.0};
-                  t.expect(close(ok(covariance(x, y)), -1.0), "cov(asc,desc) == -1");
-                  t.expect(close(ok(correlation(x, y)), -1.0), "corr(asc,desc) == -1");
-                  t.expect(close(ok(correlation(x, x)), 1.0), "corr(x,x) == 1");
-              })
-```
-
-Plain calls for the ratios, drawdown, value-at-risk and the optimizers. The summary
-statistics in the check above are not repeated.
+Plain calls for the returns, summary statistics, ratios, drawdown, value-at-risk and the optimizers.
 
 ```cpp
 import nimblecas.core;
 import nimblecas.analytics;
 using namespace nimblecas;
 using namespace nimblecas::analytics;
+
+// Returns and summary statistics on tiny exact series.
+const std::array<double, 3> px{100.0, 110.0, 121.0};
+simple_returns(px).value();                 // [0.10, 0.10]
+const std::array<double, 3> x{1.0, 2.0, 3.0};
+mean(x).value();                            // 2
+variance(x).value();                        // 1   (sample, n-1)
+const std::array<double, 3> y{3.0, 2.0, 1.0};
+covariance(x, y).value();                   // -1
+correlation(x, y).value();                  // -1
 
 // Performance ratios. ret has mean 0.02, sample std 0.01 -> Sharpe (rf 0) == 2.
 const std::array<double, 3> ret{0.01, 0.02, 0.03};

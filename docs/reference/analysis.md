@@ -241,24 +241,7 @@ enforced (`domain_error` on violation).
 
 ## Worked examples
 
-The check expects `condition_1` of `[[1,2],[0,1]]` to be exactly `9`.
-
-```cpp
-        .test("condition_1_hand_value",
-              [](TestContext& t) {
-                  // A = [[1,2],[0,1]], A^{-1} = [[1,-2],[0,1]].
-                  // ||A||_1 = 3, ||A^{-1}||_1 = 3 -> kappa_1 = 9 (exact).
-                  const Matrix a = mat({{1, 2}, {0, 1}});
-                  const auto k1 = condition_1(a);
-                  t.expect(k1.has_value(), "condition_1 succeeds");
-                  t.expect(k1.value_or(ri(0)) == ri(9), "kappa_1([[1,2],[0,1]]) = 9 exactly");
-                  const auto kinf = condition_inf(a);
-                  t.expect(kinf.value_or(ri(0)) == ri(9), "kappa_inf = 9 exactly");
-              })
-```
-
-Plain calls for the norms, the other convergence tests and the Lyapunov functions. The
-`[[1,2],[0,1]]` condition numbers are in the check above and are not repeated.
+Plain calls for the norms, the other convergence tests and the Lyapunov functions.
 
 ```cpp
 import nimblecas.core;

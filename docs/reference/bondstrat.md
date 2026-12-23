@@ -40,20 +40,7 @@ Depends only on [`core`](core.md). Namespace `nimblecas::bondstrat`.
 
 ## Worked example
 
-The check expects a 6-year target from a 2-year and 10-year barbell to give weights of `0.5` and `0.5`.
-
-```cpp
-        .test("barbell hits the target duration",
-              [](TestContext& t) {
-                  // Target 6y from a 2y/10y barbell -> 50/50.
-                  const auto w = barbell_weights(6.0, 2.0, 10.0).value();
-                  t.expect(close(w[0], 0.5, 1e-12) && close(w[1], 0.5, 1e-12), "weights 0.5/0.5");
-                  t.expect(close(w[0] * 2.0 + w[1] * 10.0, 6.0, 1e-12), "blended duration == target");
-                  t.expect(!barbell_weights(6.0, 5.0, 5.0).has_value(), "equal durations -> div_by_zero");
-              })
-```
-
-Plain calls for the butterfly and the convexity P&L, which the check above does not cover.
+Plain calls for the butterfly and the convexity P&L.
 
 ```cpp
 import nimblecas.bondstrat;

@@ -172,19 +172,6 @@ unsatisfiable CSP, never errors.
 
 ## Worked examples
 
-The check expects the 4-queens problem to have exactly `2` solutions.
-
-```cpp
-        .test("four_queens_solution_count",
-              [](TestContext& t) {
-                  const auto n = solution_count(queens(4), 0);
-                  t.expect(n.has_value(), "count succeeds");
-                  t.expect(n.value_or(0) == 2, "4-queens has exactly 2 solutions");
-              })
-```
-
-Plain calls for the other searches, AC-3 and the shape faults. The 4-queens count above is not repeated.
-
 ```cpp
 import nimblecas.csp;
 using namespace nimblecas;
@@ -219,6 +206,7 @@ auto queens = [&](std::int64_t n) {
 // Exact solution counts (limit 0 = enumerate the whole tree).
 solution_count(queens(8), 0).value();   // 92
 solution_count(queens(8), 10).value();  // 10  (capped early by the limit)
+solution_count(queens(4), 0).value();   // 2
 
 // The lexicographically-first 4-queens placement (rows by column).
 backtracking_search(queens(4)).value().value();  // {1, 3, 0, 2}

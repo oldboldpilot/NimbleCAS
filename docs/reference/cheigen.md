@@ -123,33 +123,7 @@ A `0×0` matrix is **not** an error: its spectrum is the empty vector.
 
 ## Worked example
 
-The check expects the Hermitian matrix `[[2, i], [-i, 2]]` to have the real eigenvalues `1` and `3`, with an imaginary part of exactly `0` from `eigenvalues`.
-
-```cpp
-        .test("hermitian_2x2_real_spectrum_one_three",
-              [&](TestContext& t) {
-                  // [[2, i], [-i, 2]] is Hermitian; eigenvalues are the reals {1, 3}.
-                  const auto m = mat({{cx(2, 0), cx(0, 1)}, {cx(0, -1), cx(2, 0)}});
-                  auto e = hermitian_eigenvalues(m);
-                  t.expect(e.has_value(), "hermitian_eigenvalues([[2,i],[-i,2]]) succeeds");
-                  if (!e) {
-                      return;
-                  }
-                  const std::vector<double> expected = {1.0, 3.0};
-                  t.expect(approx_set_real(*e, expected, kTol), "real spectrum {1, 3}");
-                  // eigenvalues() must agree and carry an EXACTLY-zero imaginary part.
-                  auto g = eigenvalues(m);
-                  t.expect(g.has_value(), "eigenvalues([[2,i],[-i,2]]) succeeds");
-                  if (g) {
-                      const std::vector<cd> ce = {{1, 0}, {3, 0}};
-                      t.expect(approx_set(*g, ce, kTol), "eigenvalues() agrees: {1, 3}");
-                      t.expect(max_abs_imag(*g) == 0.0,
-                               "Hermitian => imaginary part exactly zero");
-                  }
-              })
-```
-
-The plain calls below cover the skew-Hermitian, general, conjugate-pair and non-Hermitian cases. The check above covers the Hermitian case.
+The plain calls below cover the skew-Hermitian, general, conjugate-pair and non-Hermitian cases.
 
 ```cpp
 import std;
