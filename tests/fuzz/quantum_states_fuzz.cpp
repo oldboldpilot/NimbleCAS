@@ -286,6 +286,32 @@ auto open_system(std::uint64_t seed, std::int64_t size, double time) -> fuzz::Ve
     }
     return holds(is_density_matrix(*steady) && lindblad_generator(h, jumps, *steady).value().size() < 1e-7, "the steady state");
 }
+// Two levels with rates up and down, against the solution of the Bloch equations. The other law
+// draws rates near 1 only, and tests a residual, which is small for a wrong state when the rates are.
+auto weakly_damped(double a, double b, double up, double down) -> fuzz::Verdict {
+    const auto h = StateMatrix::from_rows({{b, a}, {a, -b}}).value();
+    const std::array jumps{StateMatrix::from_rows({{0, std::sqrt(up)}, {0, 0}}).value(), StateMatrix::from_rows({{0, 0}, {std::sqrt(down), 0}}).value()};
+    const double both = up + down;
+    const double turn = 16 * b * b + both * both;
+    const double z = (up - down) / both * turn / (turn + 8 * a * a);
+    const double y = -4 * a * both * z / turn;
+    const double x = -4 * b * y / both;
+    const auto rho = lindblad_steady_state(h, jumps);
+    if (!rho) {
+        return holds(both < 1e-6 * (1 + std::hypot(a, b)), "refused");
+    }
+    return holds(same(rho, StateMatrix::from_rows({{(1 + z) / 2, cd{x, -y} / 2.0}, {cd{x, y} / 2.0, (1 - z) / 2}}), 1e-7), "the Bloch equations");
+}
+auto scaled_pure(std::uint64_t seed, std::int64_t size, double scale) -> fuzz::Verdict {
+    Draw draw(seed);
+    auto v = draw.vector(static_cast<std::size_t>(size));
+    if (std::ranges::all_of(v, [](cd z) { return z == 0.0; })) {
+        return fuzz::skip();
+    }
+    const auto rho = pure_state(v);
+    std::ranges::transform(v, v.begin(), [scale](cd z) { return z * scale; });
+    return holds(rho.has_value() && same(pure_state(v), rho, 1e-12), "the scale of the amplitudes matters");
+}
 auto unitary(std::uint64_t seed, std::int64_t size, double time) -> fuzz::Verdict {
     Draw draw(seed);
     const auto n = static_cast<std::size_t>(size);
@@ -418,6 +444,8 @@ auto main() -> int {
         .function("lindblad_generator", open_system, seed, integers(1, 3), reals(0, 3))
         .function("lindblad_evolve", open_system, seed, integers(1, 3), reals(0, 3))
         .function("lindblad_steady_state", open_system, seed, integers(1, 3), reals(0, 3))
+        .law("steady state of a weakly damped system", weakly_damped, reals(-2, 2), reals(0.05, 2), fuzz::magnitudes(-12, 1), fuzz::magnitudes(-12, 1))
+        .law("pure state at any scale", scaled_pure, seed, integers(1, 6), fuzz::magnitudes(-290, 290))
         .function("evolve_state", unitary, seed, integers(1, 6), reals(-10, 10))
         .function("fermion_annihilation", fermions, seed, integers(1, 4))
         .function("fermion_quadratic", fermions, seed, integers(1, 4))

@@ -15,6 +15,7 @@ constexpr double kEpsilon = std::numeric_limits<double>::epsilon();
 struct Estimate {
     double value = 0.0;
     double error = 0.0;
+    double seen = 0.0;  // the part of the error that the rules see
 };
 
 auto valid(const QuadratureOptions& options) -> bool {
@@ -41,6 +42,23 @@ private:
 };
 
 // Pieces of the domain, worst first. Refines the worst until the total is accurate.
+//
+// Where an integrand has a singularity, halving the piece next to it leaves a piece of the same
+// shape, whose estimate and whose true error both shrink by one ratio. The true errors before and
+// after then differ by the change of the total, which gives the true error left: change * ratio /
+// (1 - ratio). For x^-0.99 that is a hundred times what the two rules see. The factor is bounded,
+// so that the running sums keep their digits; at the bound no result is accurate.
+constexpr double kMaxExtrapolation = 1e6;
+
+auto remaining_error(const Estimate& parent, const Estimate& child, double change) -> double {
+    if (!(child.seen > 0.0)) {
+        return child.error;
+    }
+    const double ratio = child.seen / parent.seen;
+    const double factor = ratio < 1.0 ? std::min(ratio / (1.0 - ratio), kMaxExtrapolation) : kMaxExtrapolation;
+    return std::max(child.error, change * factor);
+}
+
 template <class Region>
 struct Piece {
     Region region;
@@ -48,10 +66,11 @@ struct Piece {
     auto operator<(const Piece& other) const -> bool { return estimate.error < other.estimate.error; }
 };
 // `measure(region)` gives an estimate or an error. It may note in the region how to split it. `split(region)`
-// gives two halves, or nothing when the region is too small to split.
-template <class Region, class Measure, class Split>
+// gives two halves, or nothing when the region is too small to split. `judge(parent, child, change)`
+// is the error of a half, given the change of the value that the split made.
+template <class Region, class Measure, class Split, class Judge>
 auto refine(const std::vector<Region>& start, std::size_t cost, const QuadratureOptions& options,
-            const Measure& measure, const Split& split) -> Result<QuadratureResult> {
+            const Measure& measure, const Split& split, const Judge& judge) -> Result<QuadratureResult> {
     std::priority_queue<Piece<Region>> pieces;
     std::size_t evaluations = 0;
     Sum value;
@@ -86,12 +105,15 @@ auto refine(const std::vector<Region>& start, std::size_t cost, const Quadrature
         value.add(-worst.estimate.value);
         error.add(-worst.estimate.error);
         auto& [left, right] = *halves;
-        const auto e1 = measure(left);
-        const auto e2 = measure(right);
+        auto e1 = measure(left);
+        auto e2 = measure(right);
         evaluations += 2 * cost;
         if (!e1 || !e2) {
             return make_error<QuadratureResult>(e1 ? e2.error() : e1.error());
         }
+        const double change = std::abs(e1->value + e2->value - worst.estimate.value);
+        e1->error = judge(worst.estimate, *e1, change);
+        e2->error = judge(worst.estimate, *e2, change);
         add(std::move(left), *e1);
         add(std::move(right), *e2);
     }
@@ -171,7 +193,7 @@ auto kronrod(const Integrand& integrand, const Panel& panel) -> Result<Estimate>
         error = variation * std::min(1.0, std::pow(200.0 * error / variation, 1.5));
     }
     error = std::max(error, 10.0 * kEpsilon * magnitude);
-    return Estimate{half * fine, half * error};
+    return Estimate{half * fine, half * error, half * error};
 }
 
 auto bisect(const Panel& panel) -> std::optional<std::pair<Panel, Panel>> {
@@ -231,6 +253,65 @@ auto add_panels(std::vector<Panel>& out, const Interval& range, double anchor = 
 constexpr int kLevels = 12;
 constexpr int kFirstTestedLevel = 3;
 
+// The samples of one side of the tanh-sinh rule, from which the part beyond the last one follows.
+class Decay {
+public:
+    // The integrand times the distance from the end, at that distance.
+    auto add(double distance, double size) -> void { samples_.push_back({std::log(distance), size}); }
+
+    // What the integrand has between the end and the last sample. If distance * f falls like
+    // distance^s, that is (distance * f) / s. A slope that is not positive means that the integral
+    // diverges, or that the samples do not show otherwise. The slope is taken over a factor of at
+    // least e^6 in the distance, because near the spacing of doubles single samples are rough.
+    [[nodiscard]] auto beyond() const -> double {
+        constexpr double kUnknown = std::numeric_limits<double>::infinity();
+        if (samples_.empty()) {
+            return kUnknown;
+        }
+        const double end = samples_.back().position;
+        const auto largest_between = [&](double from, double to) {
+            Sample best{.position = end, .size = -1.0};
+            for (const Sample& s : samples_ | std::views::reverse) {
+                if (s.position - end > to) {
+                    break;
+                }
+                if (s.position - end >= from && s.size > best.size) {
+                    best = s;
+                }
+            }
+            return best;
+        };
+        const Sample near = largest_between(0.0, 1.0);
+        if (near.size == 0.0) {
+            return 0.0;
+        }
+        const auto reference = std::ranges::find_if(
+            samples_ | std::views::reverse, [&](const Sample& s) { return s.position - end >= 6.0; });
+        if (reference == std::ranges::end(samples_ | std::views::reverse)) {
+            return kUnknown;
+        }
+        const Sample far = largest_between(reference->position - end, reference->position - end + 1.0);
+        const double slope = std::log(far.size / near.size) / (far.position - near.position);
+        // Logarithmic factors and rounding disturb the slope: twice the estimate.
+        return slope > 0.0 ? 2.0 * near.size / slope : kUnknown;
+    }
+
+private:
+    struct Sample {
+        double position;
+        double size;
+    };
+    std::vector<Sample> samples_;
+};
+
+// One side of the tanh-sinh rule over all levels. The first levels follow the terms to the end of
+// the range even after they stop to count, because a second scale can lie beyond the first, as in
+// 1 + 10^12 exp(-10^24 x). `reach` is the last place where a term counted.
+struct Side {
+    bool left;
+    double reach = 1.0;
+};
+
 // Integrates over [a, b]. With `rounded`, a point that rounds to an end is not used, and what is
 // left out there is added to the error.
 auto double_exponential(const EndpointIntegrand& f, double a, double b,
@@ -242,45 +323,60 @@ auto double_exponential(const EndpointIntegrand& f, double a, double b,
     double cut_off = 0.0;   // what lies beyond the last usable point
     double magnitude = 0.0;
     Sum sum;
-    const auto term = [&](double x, double from_a, double to_b, double weight) {
-        ++evaluations;
-        const double value = weight * f(x, from_a, to_b);
+    const auto term = [&](double value) {
         finite = finite && std::isfinite(value);
         magnitude += std::abs(value);
         sum.add(value);
-        return std::abs(value);
     };
     // One side, from the centre out: t = first, first + step, ...
-    const auto side = [&](bool left, double first, double step, double h) {
+    const auto walk = [&](Side& side, double first, double step, bool explore) {
         double previous = std::numeric_limits<double>::infinity();
+        bool quiet = false;  // two terms in a row did not count
+        Decay decay;
         for (double t = first; finite && evaluations < options.max_evaluations; t += step) {
             const double q = std::exp(-std::numbers::pi * std::sinh(t));
             const double distance = half * (2.0 * q / (1.0 + q));
             const double weight = half * std::numbers::pi * std::cosh(t) * 2.0 * q / ((1.0 + q) * (1.0 + q));
-            const double x = left ? a + distance : b - distance;
-            const bool at_end = left ? x == a : x == b;
+            const double x = side.left ? a + distance : b - distance;
+            const bool at_end = side.left ? x == a : x == b;
             if (weight < std::numeric_limits<double>::min() ||
                 distance < std::numeric_limits<double>::min() || (rounded && at_end)) {
-                // For an algebraic singularity the rest is a small multiple of distance times value.
-                cut_off = std::max(cut_off, 4.0 * h * previous);
+                if (!quiet) {
+                    cut_off += decay.beyond();
+                }
                 return;
             }
-            const double size =
-                left ? term(x, distance, (b - a) - distance, weight) : term(x, (b - a) - distance, distance, weight);
-            // Two terms in a row that no longer count.
-            if (t > 1.0 && std::max(size, previous) <= 1e-3 * kEpsilon * magnitude) {
+            const double other = (b - a) - distance;
+            ++evaluations;
+            const double sample = side.left ? f(x, distance, other) : f(x, other, distance);
+            const double value = weight * sample;
+            if (quiet && !std::isfinite(value)) {
+                return;  // formulas often break down so close to the end, where nothing counts
+            }
+            term(value);
+            const double size = std::abs(value);
+            decay.add(distance, distance * std::abs(sample));
+            // Terms that are all zero so far say nothing: the integrand may live nearer to the end.
+            const double negligible = 1e-3 * kEpsilon * magnitude;
+            quiet = t > 1.0 && magnitude > 0.0 && std::max(size, previous) <= negligible;
+            if (size > negligible) {
+                side.reach = std::max(side.reach, t);
+            }
+            if (quiet && !explore && t > side.reach) {
                 return;
             }
             previous = size;
         }
     };
-    term(centre, half, half, half * std::numbers::pi / 2.0);
+    ++evaluations;
+    term(half * std::numbers::pi / 2.0 * f(centre, half, half));
+    std::array<Side, 2> sides{Side{.left = true}, Side{.left = false}};
     double h = 1.0;
     double last = std::numeric_limits<double>::quiet_NaN();
     for (int level = 0; level < kLevels; ++level) {
         cut_off = 0.0;
-        for (const bool left : {true, false}) {
-            level == 0 ? side(left, h, h, h) : side(left, h, 2.0 * h, h);
+        for (Side& side : sides) {
+            walk(side, h, level == 0 ? h : 2.0 * h, level <= kFirstTestedLevel);
         }
         if (!finite) {
             return make_error<QuadratureResult>(MathError::domain_error);
@@ -375,8 +471,8 @@ auto genz_malik(const FieldIntegrand& f, Box& box) -> Result<Estimate> {
     // sign, which can cancel. The fourth differences are added without signs and cannot. Their
     // square is of degree 8, like the error of the finer rule, and larger.
     const double guard = magnitude > 0.0 ? total_roughness * (total_roughness / magnitude) : 0.0;
-    return Estimate{volume * fine,
-                    volume * std::max({std::abs(fine - coarse), guard, 10.0 * kEpsilon * magnitude})};
+    const double error = volume * std::max({std::abs(fine - coarse), guard, 10.0 * kEpsilon * magnitude});
+    return Estimate{volume * fine, error, error};
 }
 
 // The Gauss rule from the recurrence x p_k = b_{k+1} p_{k+1} + a_k p_k + b_k p_{k-1} of the
@@ -479,7 +575,8 @@ auto integrate_adaptive(const Integrand& f, double a, double b, const Quadrature
             add_panels(panels, {0.0, 1.0}, right, -1.0);
         }
     }
-    return refine(panels, kKronrodCost, options, [&f](const Panel& p) { return kronrod(f, p); }, bisect);
+    return refine(panels, kKronrodCost, options, [&f](const Panel& p) { return kronrod(f, p); }, bisect,
+                  remaining_error);
 }
 
 auto integrate_endpoint_distances(const EndpointIntegrand& f, double a, double b,
@@ -598,7 +695,8 @@ auto integrate_box(const FieldIntegrand& f, std::span<const double> lower, std::
     };
     const std::size_t cost = 1 + 4 * n + 2 * n * (n - 1) + (std::size_t{1} << n);
     auto r = refine(std::vector{whole}, cost, options,
-                    [&f](Box& box) { return genz_malik(f, box); }, split);
+                    [&f](Box& box) { return genz_malik(f, box); }, split,
+                    [](const Estimate&, const Estimate& child, double) { return child.error; });
     return sign < 0.0 ? negated(std::move(r)) : r;
 }
 

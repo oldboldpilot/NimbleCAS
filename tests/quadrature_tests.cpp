@@ -67,6 +67,51 @@ auto end_singularities(TestContext& t) -> void {
                                          {.breakpoints = {0.0}}),
           -2.0, "a singularity at a breakpoint");
 }
+// Near a strong singularity much of the integral lies beyond the last double, or beyond the last
+// bisection. An answer is allowed only with an error that says so.
+auto strong_singularities(TestContext& t) -> void {
+    for (const double p : {-0.9, -0.96, -0.97, -0.985, -0.99, -0.999}) {
+        const double expected = 1.0 / (p + 1.0);
+        for (const double relative : {1e-10, 1e-6, 1e-4, 1e-2}) {
+            const QuadratureOptions options{.relative = relative};
+            const auto power = [p](double x) { return std::pow(x, p); };
+            const auto by_distance = [p](double, double from_a, double) { return std::pow(from_a, p); };
+            for (const auto& r : {integrate_endpoint_singular(power, 0.0, 1.0, options),
+                                  integrate_endpoint_distances(by_distance, 0.0, 1.0, options),
+                                  integrate_adaptive(power, 0.0, 1.0, options)}) {
+                t.expect(r ? std::abs(r->value - expected) <= r->error : r == std::unexpected(MathError::not_converged),
+                         std::format("x^{} to {}: {} with error {}", p, relative, r ? r->value : kNan,
+                                     r ? r->error : kNan));
+            }
+        }
+    }
+    const auto strong = [](double x) { return std::pow(x, -0.96); };
+    close(t, integrate_endpoint_singular(strong, 0.0, 1.0), 25.0, "x^-0.96 is within reach");
+    const auto inverse = [](double x) { return 1.0 / x; };
+    for (const double relative : {1e-6, 1e-3, 1e-2, 0.1}) {
+        const QuadratureOptions options{.relative = relative};
+        refused(t, integrate_endpoint_singular(inverse, 0.0, 1.0, options), MathError::not_converged,
+                std::format("1/x diverges at tolerance {}", relative));
+        refused(t, integrate_adaptive(inverse, 0.0, 1.0, options), MathError::not_converged,
+                std::format("1/x by bisection diverges at tolerance {}", relative));
+    }
+}
+// x^(-1/2) exp(-c x): sqrt(pi / c). All the first samples are 0 when c is large.
+auto boundary_layers(TestContext& t) -> void {
+    for (const double c : {1e4, 1e6, 1e8, 1e12}) {
+        const double expected = std::sqrt(pi / c);
+        const auto layer = [c](double x) { return std::exp(-c * x) / std::sqrt(x); };
+        const auto r = integrate_endpoint_singular(layer, 0.0, 1.0);
+        t.expect(r && std::abs(r->value - expected) <= std::min(r->error, 1e-9 * expected + 1e-12),
+                 std::format("a layer of width 1/{}: {} instead of {}", c, r ? r->value : kNan, expected));
+    }
+    const auto both = [](double x) { return 1.0 + 1e12 * std::exp(-1e24 * x) / std::sqrt(x); };
+    close(t, integrate_endpoint_singular(both, 0.0, 1.0), 1.0 + std::sqrt(pi), "a layer below a constant");
+    // The formula is 0/0 below x = 1e-162, where nothing counts any more.
+    const auto haversine = [](double x) { return 2.0 * std::pow(std::sin(0.5 * x), 2) / (x * x); };
+    close(t, integrate_endpoint_singular(haversine, 0.0, 1.0), 0.48638537623532273,  // Si(1) + cos(1) - 1
+          "0/0 next to the end");
+}
 auto principal_values(TestContext& t) -> void {
     close(t, integrate_principal_value([](double) { return 1.0; }, -1.0, 2.0, 0.0), ln2, "1/x on [-1, 2]");
     close(t, integrate_principal_value([](double x) { return std::exp(x); }, -1.0, 1.0, 0.0),
@@ -153,6 +198,8 @@ auto main() -> int {
         .test("finite_ranges", finite_ranges)
         .test("infinite_ranges", infinite_ranges)
         .test("end_singularities", end_singularities)
+        .test("strong_singularities", strong_singularities)
+        .test("boundary_layers", boundary_layers)
         .test("principal_values", principal_values)
         .test("boxes", boxes)
         .test("rules", rules)

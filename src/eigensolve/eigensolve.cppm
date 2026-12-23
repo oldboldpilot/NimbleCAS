@@ -142,13 +142,15 @@ struct Svd {
     std::vector<double> values;  // descending
     DenseMatrix v;               // n x r
 };
-// One-sided Jacobi, which computes small singular values to high relative accuracy.
+// One-sided Jacobi. The relative error of each singular value, however small, is about 1e-16 times
+// the condition number of A with its columns (its rows if m < n) scaled to length 1. A singular value
+// below 1e-290 of the largest has no such accuracy. overflow if |A| exceeds 1e150.
 [[nodiscard]] auto jacobi_svd(const DenseMatrix& a) -> Result<Svd>;
 
 // --- Real symmetric tridiagonal matrices --------------------------------------
 // `diagonal` has n entries and `off` n - 1.
 
-// The number of eigenvalues below x, by the signs of the Sturm sequence. Exact for a matrix
+// The number of eigenvalues below x, x itself not counted, by the signs of the Sturm sequence. Exact for a matrix
 // within rounding of the given one.
 [[nodiscard]] auto sturm_count(std::span<const double> diagonal, std::span<const double> off, double x)
     -> Result<std::size_t>;
@@ -255,11 +257,14 @@ using MatrixFunction = std::function<DenseMatrix(ComplexDouble)>;
 // with a 1 x 1 T.
 [[nodiscard]] auto nonlinear_newton(const MatrixFunction& t, const MatrixFunction& derivative, ComplexDouble start,
                                     const EigenOptions& options = {}) -> Result<EigenPair>;
-// The number of zeros of det T inside a circle, from the winding of its argument, sampled with
-// refinement until consecutive arguments differ by less than 1 radian. Sampling is not a proof.
+// The number of zeros of det T inside a circle, from the winding of its argument. The circle is cut
+// into parts of unequal length, which are refined until the argument turns by less than 1 radian over
+// each, and two such samplings, one twice as fine, must agree. Sampling is still not a proof: det T
+// can turn faster on an arc shorter than every part. At most about 200000 evaluations, else
+// not_converged.
 [[nodiscard]] auto winding_count(const MatrixFunction& t, ComplexDouble centre, double radius) -> Result<std::size_t>;
-// Every eigenvalue inside a circle by Beyn's contour integral method. The number returned matches
-// winding_count, else not_converged; T must be analytic inside, and eigenvalues on or very near
+// The eigenvalues inside a circle by Beyn's contour integral method. The number returned matches
+// winding_count, whose limits apply, else not_converged; T must be analytic inside, and eigenvalues on or very near
 // the circle make it fail.
 [[nodiscard]] auto contour_eigen(const MatrixFunction& t, ComplexDouble centre, double radius,
                                  const EigenOptions& options = {}) -> Result<EigenSpectrum>;

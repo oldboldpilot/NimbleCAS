@@ -68,15 +68,27 @@ auto System::jacobian(double t, std::span<const double> y, std::span<const doubl
     return j;
 }
 
-auto System::time_derivative(double t, std::span<const double> y, std::span<const double> f0,
-                             double direction) -> Result<Vector> {
-    const double moved = t + direction * std::sqrt(kRound) * std::max(std::abs(t), 1.0);
-    const double exact = moved - t;
-    Vector out(n);
-    if (auto ok = rhs_at(moved, y, out); !ok) {
+auto System::time_derivative(double t, std::span<const double> y, std::span<const double> f0, double step)
+    -> Result<Vector> {
+    const double near = t + step;
+    const double far = near + step;
+    const double h = near - t;
+    const double k = far - t;
+    Vector first(n);
+    Vector second(n);
+    if (auto ok = rhs_at(near, y, first); !ok) {
         return std::unexpected(ok.error());
     }
-    std::ranges::transform(out, f0, out.begin(), [exact](double a, double b) { return (a - b) / exact; });
+    if (auto ok = rhs_at(far, y, second); !ok) {
+        return std::unexpected(ok.error());
+    }
+    // The slope at t of the parabola through the three points; h and k are the rounded distances.
+    Vector out(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        const double a = (first[i] - f0[i]) / h;
+        const double b = (second[i] - f0[i]) / k;
+        out[i] = a + (a - b) * (h / (k - h));
+    }
     return out;
 }
 
@@ -352,7 +364,19 @@ public:
                 }
                 watch.last = t;
                 watch.zero = std::max(1e3 * kRound, 4.0 * std::abs(*v));
-                watch.side = -watch.side;
+                if (*v != 0.0) {
+                    watch.side = -watch.side;
+                } else if (first < 1.0) {
+                    // g may only touch zero here: the sign it leaves with is that of a step of
+                    // 1e-7 further on.
+                    const auto ahead = sample(i, segment, std::min(first + 1e-7, 1.0));
+                    if (!ahead) {
+                        return std::unexpected(ahead.error());
+                    }
+                    watch.side = sign_of(*ahead);
+                } else {
+                    watch.fresh = true;  // the next step shows it
+                }
                 fired.push_back(i);
                 terminal = terminal || events_[i].terminal;
             }

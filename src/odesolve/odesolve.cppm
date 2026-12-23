@@ -185,7 +185,9 @@ private:
 };
 
 // y and dy/dp for y' = f(t, y, p), y(t0) = y0 independent of p. The directional derivatives of f
-// are central differences, good to about 1e-10 relative: do not ask for more than that. The
+// are central differences at two steps, h and h / 2, extrapolated. h starts near 6e-6 max(|p_j|, 1e-3) and
+// shrinks until the two agree, so f may vary on a much smaller scale than p_j. Their error is about
+// 1e-10 of the derivative, plus 1e-16 |f| / h of rounding: do not ask for more than that. The
 // tolerances apply to the sensitivities too. Events and a mass matrix are domain_error, as are
 // options.jacobian and absolute_by_component, whose sizes are those of the state alone.
 [[nodiscard]] auto solve_sensitivities(const ParametricRhs& f, double t0, std::span<const double> y0,
@@ -231,7 +233,10 @@ using BvpGuess = std::function<std::vector<double>(double t)>;
 
 // Collocation with the 3-point Lobatto IIIA formula (order 4) on a mesh refined until the residual
 // is within tolerance, from a guess, whose size at a is the size of the system. a < b. A solution
-// of a nonlinear problem depends on the guess, and there may be others.
+// of a nonlinear problem depends on the guess, and there may be others. not_converged where a change
+// of the equations by the residual that is left would change the solution by more than a tenth: the
+// problem is then singular, or too close to that for the tolerance. Of a problem with many solutions
+// it may still return one.
 [[nodiscard]] auto solve_bvp_collocation(const OdeRhs& f, const BoundaryResidual& boundary, double a,
                                          double b, const BvpGuess& guess,
                                          const BvpOptions& options = {}) -> Result<BvpSolution>;
@@ -404,8 +409,9 @@ struct System {
     [[nodiscard]] auto rhs_at(double t, std::span<const double> y, std::span<double> out) -> Result<void>;
     [[nodiscard]] auto jacobian(double t, std::span<const double> y, std::span<const double> f0)
         -> Result<Dense<double>>;
+    // df/dt from f at t + step and t + 2 step, with an error of order step^2.
     [[nodiscard]] auto time_derivative(double t, std::span<const double> y, std::span<const double> f0,
-                                       double direction) -> Result<Vector>;
+                                       double step) -> Result<Vector>;
     // Counts an attempted step.
     [[nodiscard]] auto attempt() -> Result<void>;
     // not_converged if h is below min_step or cannot move t.
@@ -475,7 +481,7 @@ struct Probed {
 
 // y' at (t, y): f itself, or for M y' = f the slope of the solution, after checking that y satisfies
 // the algebraic equations to within tolerance.
-[[nodiscard]] auto initial_slope(System& system, double t, std::span<const double> y, double direction)
+[[nodiscard]] auto initial_slope(System& system, double t, std::span<const double> y, double t_end)
     -> Result<Vector>;
 
 // Runs a stepper over the interval, with the events.
