@@ -190,14 +190,14 @@ auto rounding(Complex z, std::int64_t certain) -> fuzz::Verdict {
         return "an exact value or a failure";
     }
     if (z == Complex{}) {
-        return "";
+        return fuzz::pass();
     }
     const WideBall known = exact.widened(exact.exponent() - certain);
     if (known.bits() != certain) {
         return "the number of certain bits";
     }
     const auto r = known.rounded();
-    return (certain >= 100 && r != z) || (certain <= 10 && r.has_value()) ? "rounding" : "";
+    return (certain >= 100 && r != z) || (certain <= 10 && r.has_value()) ? fuzz::Verdict{"rounding"} : fuzz::pass();
 }
 
 }  // namespace
