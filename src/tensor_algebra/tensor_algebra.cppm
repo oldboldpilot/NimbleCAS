@@ -166,7 +166,8 @@ struct TransportPath {
     std::vector<Expr> vector;  // V^a(t)
 };
 
-// dV^a/dt + Gamma^a_bc(x(t)) dx^b/dt V^c, which vanish for parallel transport.
+// dV^a/dt + Gamma^a_bc(x(t)) dx^b/dt V^c, which vanish for parallel transport. domain_error
+// also when the parameter is already a constant of the metric.
 [[nodiscard]] auto parallel_transport(const Metric& m, const TransportPath& path)
     -> Result<std::vector<Expr>>;
 
@@ -178,7 +179,8 @@ struct CoordinateMap {
 };
 
 // The components in the new coordinates, by the Jacobian dx/dy and its inverse. domain_error
-// when the sizes differ, a new name is repeated, or the Jacobian determinant is proved zero.
+// when the sizes differ, a new name is repeated or is already a constant of the tensor, or the
+// Jacobian determinant is proved zero.
 [[nodiscard]] auto change_coordinates(const Tensor& t, const CoordinateMap& map) -> Result<Tensor>;
 [[nodiscard]] auto change_coordinates(const Metric& m, const CoordinateMap& map) -> Result<Metric>;
 

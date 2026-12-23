@@ -243,6 +243,13 @@ using Terms = Result<std::vector<Expr>>;
     return a.coords() == b.coords() && a.positions() == b.positions();
 }
 
+// Whether `name`, about to become a variable, is already a constant in one of the expressions.
+[[nodiscard]] auto captures(const std::string& name, const std::vector<std::string>& coords,
+                            std::span<const Expr> es) -> bool {
+    return !std::ranges::contains(coords, name) &&
+           !std::ranges::all_of(es, [&](const Expr& e) { return free_of(e, Expr::symbol(name)); });
+}
+
 [[nodiscard]] auto jacobian_matrices(const std::vector<std::string>& old_coords,
                                      const CoordinateMap& map)
     -> Result<std::pair<ExprMatrix, ExprMatrix>> {
@@ -708,6 +715,11 @@ auto parallel_transport(const Metric& m, const TransportPath& path) -> Result<st
     if (!gamma) {
         return fail(gamma.error());
     }
+    for (const auto& row : m.g) {
+        if (captures(path.parameter, m.coords, row)) {
+            return fail(MathError::domain_error);
+        }
+    }
     std::vector<std::pair<std::string, Expr>> along;
     std::vector<Expr> velocity;
     for (const auto& [name, x] : std::views::zip(m.coords, path.point)) {
@@ -749,6 +761,11 @@ auto change_coordinates(const Tensor& t, const CoordinateMap& map) -> Result<Ten
         return fail(matrices.error());
     }
     const auto& [forward, inverse] = *matrices;
+    for (const std::string& name : map.coords) {
+        if (captures(name, t.coords(), t.components())) {
+            return fail(MathError::domain_error);
+        }
+    }
     std::vector<std::pair<std::string, Expr>> values;
     for (const auto& [name, x] : std::views::zip(t.coords(), map.old_in_new)) {
         values.emplace_back(name, x);

@@ -56,7 +56,7 @@ proves nothing about an expression that contains a floating-point constant, and 
 
 | Error | When |
 | :--- | :--- |
-| `domain_error` | Mismatched coordinates, sizes or index positions; a bad index; a singular or non-symmetric metric; a Jacobian determinant proved 0; the Weyl tensor below dimension 3; `enclose` outside a domain |
+| `domain_error` | Mismatched coordinates, sizes or index positions; a new coordinate or path parameter that is already a constant; a bad index; a singular or non-symmetric metric; a Jacobian determinant proved 0; the Weyl tensor below dimension 3; `enclose` outside a domain |
 | `not_implemented` | Past the rank, dimension or component limits; `enclose` of a function without an error bound |
 | `division_by_zero` | `prove_zero` of an expression with an identically zero denominator |
 

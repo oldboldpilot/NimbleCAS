@@ -316,6 +316,7 @@ auto main() -> int {
                                "dV0/ds - sin cos V1");
                   }
                   t.expect(!parallel_transport(g, TransportPath{"s", {s}, {s}}), "sizes");
+                  t.expect(!parallel_transport(sphere(s), path), "s is already a constant");
               })
         .test("change of coordinates",
               [](TestContext& t) {
@@ -336,6 +337,8 @@ auto main() -> int {
                   const auto none = change_coordinates(v, flattening);
                   t.expect(!none && none.error() == MathError::domain_error, "singular Jacobian");
                   t.expect(!change_coordinates(v, CoordinateMap{{"a"}, {sym("a")}}), "sizes");
+                  const Metric scaled = diagonal({"x", "y"}, {sym("r"), num(1)});
+                  t.expect(!change_coordinates(scaled, polar), "r is already a constant");
                   // Old and new names may coincide: the swap of the axes.
                   const CoordinateMap swap{{"x", "y"}, {sym("y"), sym("x")}};
                   const auto w = change_coordinates(v, swap);
