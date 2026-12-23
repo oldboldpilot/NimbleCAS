@@ -3802,6 +3802,44 @@ jacobian	auto jacobian(const ExprVector& field, const std::vector<std::string>& 
 hessian	auto hessian(const Expr& f, const std::vector<std::string>& vars) -> Result<ExprMatrix>	Hessian matrix H_{ij} = d^2f/(dx_i dx_j), symmetric by Clairaut's theorem.
 directional_derivative	auto directional_derivative(const Expr& f, const std::vector<std::string>& vars, const ExprVector& direction) -> Result<Expr>	Directional derivative nabla_u f = grad f . u. Requires direction.size() == vars.size(); the direction is used as given (not normalised).
 total_derivative	auto total_derivative(const Expr& f, std::string_view indep, const std::vector<std::string>& dep_vars, const ExprVector& dep_derivs) -> Result<Expr>	Total derivative df/dt = df/dt|_explicit + sum_i (df/dx_i)(dx_i/dt) via the multivariable chain rule. dep_vars are the x_i(t) and dep_derivs[i] is dx_i/dt. Requires dep_vars.size() == dep_derivs.size().)text",
+R"text(wavelet_design	docs/reference/wavelet_design.md	Exact spline biorthogonal pairs, moments, dyadic values, Sobolev regularity, lifting factorization, any-length and stationary transforms, thresholding, best basis.
+Filter	struct Filter	
+FilterPair	struct FilterPair	
+NumericFilter	struct NumericFilter	
+NumericPair	struct NumericPair	
+spline_filter	auto spline_filter(std::size_t order) -> Result<Filter>	The B-spline of the given order (1 = Haar): binomial coefficients over 2^order, centred.
+biorthogonal_spline	auto biorthogonal_spline(std::size_t order, std::size_t dual_order) -> Result<FilterPair>	The Cohen-Daubechies-Feauveau pair with a spline primal of order N and a dual with M zeros at z = -1; N + M even, N, M <= 24. (2, 2) is the 5/3 pair.
+cdf97	auto cdf97() -> Result<NumericPair>	The CDF 9/7 pair; irrational, so numeric. primal has 7 taps, dual 9.
+high_pass	auto high_pass(const Filter& other) -> Result<Filter>	g_k = (-1)^k other_{1-k}: the high-pass filter that goes with the low-pass `other` of the opposite side.
+is_perfect_reconstruction	auto is_perfect_reconstruction(const Filter& h, const Filter& dual) -> Result<bool>	sum_k h_k dual_{k+2m} = delta_{m0} / 2 for every m, exactly.
+reconstruction_defect	auto reconstruction_defect(const NumericFilter& h, const NumericFilter& dual) -> Result<double>	The largest |sum_k h_k dual_{k+2m} - delta_{m0} / 2|.
+vanishing_moments	auto vanishing_moments(const Filter& h) -> Result<std::size_t>	The multiplicity of the zero of the low-pass at z = -1: the vanishing moments of the wavelet on the other side.
+scaling_moments	auto scaling_moments(const Filter& h, std::size_t count) -> Result<std::vector<BigRational>>	The integrals of x^n phi, n = 0 .. count-1, count <= 32. sum h = 1 is required.
+wavelet_moments	auto wavelet_moments(const Filter& h, const Filter& g, std::size_t count) -> Result<std::vector<BigRational>>	The integrals of x^n psi for psi(x) = 2 sum g_k phi(2x - k).
+sobolev_exponent	auto sobolev_exponent(const Filter& h) -> Result<double>	The Sobolev exponent of phi from the spectral radius rho of the transition matrix of the filter without its L zeros at -1: L - log2(rho) / 2. Numerical eigenvalues. phi is in L^2 only if it is positive, and continuous if it exceeds 1/2.
+sobolev_exponent_numeric	auto sobolev_exponent_numeric(const NumericFilter& h, std::size_t zeros) -> Result<double>	The same for a numeric filter known to have `zeros` zeros at -1; domain_error if it has not.
+DyadicValues	struct DyadicValues	
+dyadic_values	auto dyadic_values(const Filter& h, std::size_t level) -> Result<DyadicValues>	The exact values of phi at dyadic points over its support. undefined_value unless the Sobolev exponent exceeds 1/2 (point values need continuity). At most 49 taps, level 12 and (taps - 1) 2^level = 1024 steps; the exact arithmetic is slow beyond that.
+LiftingStep	struct LiftingStep	
+Lifting	struct Lifting	
+Bands	struct Bands	
+lifting_factorization	auto lifting_factorization(const Filter& h, const Filter& g) -> Result<Lifting>	The Euclidean factorization of the polyphase matrix of any perfect reconstruction analysis pair; domain_error when the determinant is not a monomial.
+lifting_analysis	auto lifting_analysis(const Lifting& scheme, std::span<const double> x) -> Result<Bands>	Signals of even length up to 2^20. inexact when the accumulated bound on the rounding error exceeds 1e-7 of the input: the factorizations of long spline pairs cancel heavily.
+lifting_synthesis	auto lifting_synthesis(const Lifting& scheme, const Bands& bands) -> Result<std::vector<double>>	
+Pyramid	struct Pyramid	
+decompose	auto decompose(std::span<const double> x, const wavelets::FilterBank& bank, std::size_t levels, Extension mode) -> Result<Pyramid>	Every length from 1 on, odd ones included: each level keeps floor((n + L - 1) / 2) coefficients per band, so that the inverse is exact whatever the extension. symmetric repeats the end sample (half-sample symmetry). levels 1 .. 32.
+reconstruct	auto reconstruct(const Pyramid& pyramid, const wavelets::FilterBank& bank) -> Result<std::vector<double>>	
+Stationary	struct Stationary	
+stationary_decompose	auto stationary_decompose(std::span<const double> x, const wavelets::FilterBank& bank, std::size_t levels) -> Result<Stationary>	wavelets::swt level after level, and its exact inverse.
+stationary_reconstruct	auto stationary_reconstruct(const Stationary& s, const wavelets::FilterBank& bank) -> Result<std::vector<double>>	
+apply_threshold	auto apply_threshold(std::span<const double> values, double threshold, Shrink kind) -> Result<std::vector<double>>	
+noise_deviation	auto noise_deviation(std::span<const double> detail) -> Result<double>	median |d| / 0.6744897501960817.
+threshold_value	auto threshold_value(std::span<const double> detail, double sigma, Rule rule) -> Result<double>	
+denoise	auto denoise(std::span<const double> x, const wavelets::FilterBank& bank, std::size_t levels, Rule rule, Shrink kind) -> Result<std::vector<double>>	decompose with the symmetric extension, threshold every detail band with the noise level of the finest one, and reconstruct.
+PacketNode	struct PacketNode	
+Basis	struct Basis	
+best_basis	auto best_basis(std::span<const double> x, const wavelets::FilterBank& bank, std::size_t depth) -> Result<Basis>	Coifman and Wickerhauser's search of the periodic packet tree for the least entropy. The length must be a multiple of 2^depth; depth <= 16.
+from_basis	auto from_basis(const Basis& basis, const wavelets::FilterBank& bank) -> Result<std::vector<double>>	)text",
 R"text(wavelets	docs/reference/wavelets.md	Wavelet transforms: Haar exact over `Q`; Daubechies/Symlets/Coiflets/biorthogonal/CWT numerical; DWT/SWT/packets/lifting.
 HaarLevel	struct HaarLevel	HAAR — EXACT over the rationals Q (unnormalised sum/difference filters). Single decimated level: approx[i] = x[2i] + x[2i+1] (sum, the low band), detail[i] = x[2i] - x[2i+1] (difference, the high band). Keeping the 1/sqrt(2) factor out of the filters is exactly what makes the transform stay in Q.
 haar_dwt	auto haar_dwt(std::span<const Rational> signal) -> Result<HaarLevel>	

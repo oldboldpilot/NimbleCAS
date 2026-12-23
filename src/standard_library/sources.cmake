@@ -117,6 +117,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_transforms.cpp
   src/standard_library/bind_umbral.cpp
   src/standard_library/bind_vectorcalc.cpp
+  src/standard_library/bind_wavelet_design.cpp
   src/standard_library/bind_wavelets.cpp
   src/standard_library/bind_yieldcurve.cpp
   src/standard_library/bind_ztransform.cpp
@@ -246,6 +247,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_transforms
   nimblecas_umbral
   nimblecas_vectorcalc
+  nimblecas_wavelet_design
   nimblecas_wavelets
   nimblecas_yieldcurve
   nimblecas_ztransform

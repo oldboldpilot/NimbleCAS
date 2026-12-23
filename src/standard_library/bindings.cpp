@@ -124,6 +124,7 @@ auto bind_tensor_algebra(Library& library) -> void;
 auto bind_transforms(Library& library) -> void;
 auto bind_umbral(Library& library) -> void;
 auto bind_vectorcalc(Library& library) -> void;
+auto bind_wavelet_design(Library& library) -> void;
 auto bind_wavelets(Library& library) -> void;
 auto bind_yieldcurve(Library& library) -> void;
 auto bind_ztransform(Library& library) -> void;
@@ -245,6 +246,7 @@ auto bind_all(Library& library) -> void {
     bind_transforms(library);
     bind_umbral(library);
     bind_vectorcalc(library);
+    bind_wavelet_design(library);
     bind_wavelets(library);
     bind_yieldcurve(library);
     bind_ztransform(library);
