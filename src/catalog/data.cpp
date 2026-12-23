@@ -1264,6 +1264,102 @@ BaumWelchResult	struct BaumWelchResult	The re-estimated model and per-iteration 
 baum_welch	auto baum_welch(const HiddenMarkovModel& model, std::span<const std::vector<std::size_t>> sequences, std::size_t max_iterations) -> Result<BaumWelchResult>	Baum-Welch (EM) parameter re-estimation from one or more observation sequences. Runs `max_iterations` EXACT M-steps; each re-estimates pi/A/B by expected-count ratios that sum to 1 by construction, so every intermediate model is exactly row-stochastic. `likelihoods[k]` is the EXACT joint likelihood (product over the independent sequences) of the model at the start of iteration k, with a final entry after the last update, so the sequence has max_iterations + 1 entries and is provably non-decreasing. HONESTY: EM converges only to a LOCAL optimum and the result depends on the initial model; the fixed iteration count is a numerical/threshold decision even though each step is exact. Fails with domain_error on an empty sequence set or an impossible observation (P(O) = 0), and with division_by_zero when a state accrues zero expected visits (its row is unidentifiable from the data). INT64 CEILING: the exact per-iteration re-estimation and its per-iteration likelihood are rational, and their denominators blow up quickly, so at this precision Baum-Welch is practical only for small models / short sequences — a case that exceeds the int64 range surfaces honestly as MathError::overflow (a BigRational-backed re-estimation would lift the ceiling).
 forward_scaled	auto forward_scaled(const HiddenMarkovModel& model, std::span<const std::size_t> obs) -> Result<ScaledForward>	The numerical, underflow-safe log-domain forward (double). Rescales the forward vector to sum to 1 at each step and returns the rescaled table together with log P(O). This is the NUMERICAL alternative to the exact forward() for long sequences. Fails with domain_error on an empty sequence, a symbol index >= M, or an impossible observation (a zero scaling constant, i.e. P(O) = 0).
 log_likelihood	auto log_likelihood(const HiddenMarkovModel& model, std::span<const std::size_t> obs) -> Result<double>	The log-likelihood log P(O | model), computed by the underflow-safe scaled forward (NUMERICAL, double). Same failure contract as forward_scaled().)text",
+R"text(hypercomplex	docs/reference/hypercomplex.md	Dual, split-complex and multicomplex numbers, multicomplex-step derivatives, Clifford algebras Cl(p,q,r).
+Dual	template <HypercomplexScalar S> class Dual	Dual numbers a + b eps with eps^2 = 0: forward-mode first derivatives.
+Dual::make	static auto make(S value, S derivative) -> Result<Dual>	
+Dual::constant	static auto constant(S value) -> Result<Dual>	
+Dual::variable	static auto variable(S value) -> Result<Dual>	
+Dual::value	auto value() const -> const S&	
+Dual::derivative	auto derivative() const -> const S&	
+Dual::add	auto add(const Dual& o) const -> Result<Dual>	
+Dual::subtract	auto subtract(const Dual& o) const -> Result<Dual>	
+Dual::multiply	auto multiply(const Dual& o) const -> Result<Dual>	
+Dual::divide	auto divide(const Dual& o) const -> Result<Dual>	division_by_zero when o has value 0: such a dual number is a zero divisor.
+Dual::reciprocal	auto reciprocal() const -> Result<Dual>	
+Dual::negate	auto negate() const -> Dual	
+Dual::pow	auto pow(std::int64_t n) const -> Result<Dual>	Integer power; 0 to a negative power is division_by_zero. |n| above 4096 (exact) or 2^53 (double) is not_implemented.
+Dual::to_string	auto to_string() const -> std::string	
+Dual::exp	auto exp() const -> Result<Dual> requires std::same_as<S, double>	The elementary functions, f(a) + f'(a) b eps. domain_error where f or its derivative does not exist (log and sqrt at a <= 0, asin and acos at |a| >= 1). not_implemented (here and in pow) when f'(a) underflows and |b| > 1 would magnify what was lost.
+Dual::log	auto log() const -> Result<Dual> requires std::same_as<S, double>	
+Dual::sqrt	auto sqrt() const -> Result<Dual> requires std::same_as<S, double>	
+Dual::sin	auto sin() const -> Result<Dual> requires std::same_as<S, double>	
+Dual::cos	auto cos() const -> Result<Dual> requires std::same_as<S, double>	
+Dual::tan	auto tan() const -> Result<Dual> requires std::same_as<S, double>	
+Dual::asin	auto asin() const -> Result<Dual> requires std::same_as<S, double>	
+Dual::acos	auto acos() const -> Result<Dual> requires std::same_as<S, double>	
+Dual::atan	auto atan() const -> Result<Dual> requires std::same_as<S, double>	
+Dual::sinh	auto sinh() const -> Result<Dual> requires std::same_as<S, double>	
+Dual::cosh	auto cosh() const -> Result<Dual> requires std::same_as<S, double>	
+Dual::tanh	auto tanh() const -> Result<Dual> requires std::same_as<S, double>	
+derivative	auto derivative(const std::function<Result<Dual<double>>(const Dual<double>&)>& f, double x) -> Result<Dual<double>>	f(x) and f'(x) by evaluating f on x + eps.
+SplitComplex	class SplitComplex	Split-complex numbers a + b j with j^2 = +1, exact.
+SplitComplex::make	static auto make(BigRational a, BigRational b) -> SplitComplex	
+SplitComplex::from_null_components	static auto from_null_components(const BigRational& plus, const BigRational& minus) -> SplitComplex	The inverse of null_components.
+SplitComplex::real	auto real() const -> const BigRational&	
+SplitComplex::imag	auto imag() const -> const BigRational&	
+SplitComplex::add	auto add(const SplitComplex& o) const -> SplitComplex	
+SplitComplex::subtract	auto subtract(const SplitComplex& o) const -> SplitComplex	
+SplitComplex::multiply	auto multiply(const SplitComplex& o) const -> SplitComplex	
+SplitComplex::negate	auto negate() const -> SplitComplex	
+SplitComplex::conjugate	auto conjugate() const -> SplitComplex	
+SplitComplex::modulus	auto modulus() const -> BigRational	a^2 - b^2, which can be negative or zero.
+SplitComplex::null_components	auto null_components() const -> std::pair<BigRational, BigRational>	(a + b, a - b): addition and multiplication act on each separately.
+SplitComplex::reciprocal	auto reciprocal() const -> Result<SplitComplex>	division_by_zero for zero and for the zero divisors a = +-b.
+SplitComplex::divide	auto divide(const SplitComplex& o) const -> Result<SplitComplex>	
+SplitComplex::to_string	auto to_string() const -> std::string	
+S	template <class S> struct ComplexPair	Multicomplex numbers C_n: C_0 the reals, C_n = C_{n-1} + C_{n-1} i_n with i_n^2 = -1, all units commuting. C_1 is the complex numbers, C_2 the bicomplex numbers. A value has 2^n coefficients; coefficient `mask` belongs to the product of the i_k for which bit k-1 is set. For n >= 1, C_n is isomorphic to 2^(n-1) copies of the complex numbers (of Q(i) when exact), obtained by substituting i_1 = i and i_k = +-i for k >= 2: these are the idempotent components. Component m takes the minus sign for i_k when bit k-2 of m is set, so for z = z1 + z2 i_2 component 0 is z1 + i z2 and component 1 is z1 - i z2. z is invertible exactly when no component is zero.
+Multicomplex	template <HypercomplexScalar S> class Multicomplex	
+Multicomplex::make	static auto make(std::vector<S> coefficients) -> Result<Multicomplex>	2^n coefficients for n <= kMaxOrder; anything else is domain_error.
+Multicomplex::scalar	static auto scalar(std::size_t order, S value) -> Result<Multicomplex>	
+Multicomplex::unit	static auto unit(std::size_t order, std::size_t k) -> Result<Multicomplex>	i_k in C_order, 1 <= k <= order.
+Multicomplex::join	static auto join(const Multicomplex& a, const Multicomplex& b) -> Result<Multicomplex>	a + b i_n, where a and b have order n-1.
+Multicomplex::from_idempotent_components	static auto from_idempotent_components(const std::vector<ComplexPair<S>>& components) -> Result<Multicomplex>	
+Multicomplex::order	auto order() const -> std::size_t	
+Multicomplex::coefficients	auto coefficients() const -> const std::vector<S>&	
+Multicomplex::coefficient	auto coefficient(std::size_t mask) const -> Result<S>	
+Multicomplex::split	auto split() const -> Result<std::pair<Multicomplex, Multicomplex>>	(a, b) with *this = a + b i_n; domain_error at order 0.
+Multicomplex::idempotent_components	auto idempotent_components() const -> Result<std::vector<ComplexPair<S>>>	2^(n-1) components; domain_error at order 0.
+Multicomplex::add	auto add(const Multicomplex& o) const -> Result<Multicomplex>	Operands of different orders are domain_error.
+Multicomplex::subtract	auto subtract(const Multicomplex& o) const -> Result<Multicomplex>	
+Multicomplex::multiply	auto multiply(const Multicomplex& o) const -> Result<Multicomplex>	
+Multicomplex::scale	auto scale(const S& s) const -> Result<Multicomplex>	
+Multicomplex::negate	auto negate() const -> Multicomplex	
+Multicomplex::conjugate	auto conjugate(std::size_t k) const -> Result<Multicomplex>	i_k -> -i_k.
+Multicomplex::reciprocal	auto reciprocal() const -> Result<Multicomplex>	Exact: division_by_zero exactly when the inverse does not exist. Double: division_by_zero for zero; not_implemented when a component is at most 2^-20 of the largest coefficient (a zero divisor, or too close to one to decide) or when |z z^-1 - 1| exceeds 1e-8.
+Multicomplex::divide	auto divide(const Multicomplex& o) const -> Result<Multicomplex>	
+Multicomplex::to_string	auto to_string() const -> std::string	"1 - 2 i1 + 3 i1i2"; "0" for zero.
+Multicomplex::exp	auto exp() const -> Result<Multicomplex> requires std::same_as<S, double>	The entire functions, computed by the addition theorems on a + b i_n, so that a small coefficient keeps its relative accuracy. From order 2 on they are not_implemented when the absolute values of the non-real coefficients sum to more than 300.
+Multicomplex::sin	auto sin() const -> Result<Multicomplex> requires std::same_as<S, double>	
+Multicomplex::cos	auto cos() const -> Result<Multicomplex> requires std::same_as<S, double>	
+Multicomplex::sinh	auto sinh() const -> Result<Multicomplex> requires std::same_as<S, double>	
+Multicomplex::cosh	auto cosh() const -> Result<Multicomplex> requires std::same_as<S, double>	
+StepOptions	struct StepOptions	Multicomplex-step differentiation.
+multicomplex_derivative	auto multicomplex_derivative(const MulticomplexFunction& f, const std::vector<double>& point, const std::vector<std::size_t>& wrt, StepOptions options =	The partial derivative of f at `point` with respect to the variables listed in `wrt`, once for each entry: {0, 0, 1} is d^3 f / dx0^2 dx1. f receives one element of C_n per variable, n = wrt.size(), and must be real-analytic and built from the operations above. The result is numerical: there is no subtractive cancellation, and the truncation error is O(step^2). domain_error for an empty or too long wrt, a variable out of range, a step outside (0, 1] or with step^n below 2^-900, or an f that returns another order. not_implemented when the carried coefficient step^n * derivative is subnormal, or is 0 while step^n times the value of f is below 2^-1022.
+Signature	struct Signature	Clifford algebras Cl(p, q, r) over the rationals: generators e1..en, n = p+q+r <= 16, that anticommute, with e_k^2 = +1 for the first p, -1 for the next q and 0 for the last r. A basis blade is a bitmask: bit k-1 stands for e_k, and the factors are taken in increasing order.
+Multivector	class Multivector	
+Multivector::make	static auto make(Signature signature, Terms terms) -> Result<Multivector>	domain_error for p+q+r > 16 or a mask with a bit beyond n.
+Multivector::scalar	static auto scalar(Signature signature, BigRational value) -> Result<Multivector>	
+Multivector::generator	static auto generator(Signature signature, std::size_t k) -> Result<Multivector>	e_k, 1 <= k <= n.
+Multivector::pseudoscalar	static auto pseudoscalar(Signature signature) -> Result<Multivector>	e1 e2 ... en.
+Multivector::signature	auto signature() const -> Signature	
+Multivector::terms	auto terms() const -> const Terms&	
+Multivector::coefficient	auto coefficient(std::uint32_t mask) const -> BigRational	
+Multivector::is_zero	auto is_zero() const -> bool	
+Multivector::add	auto add(const Multivector& o) const -> Result<Multivector>	Operands of different signatures are domain_error. A product of more than 2^22 pairs of terms is not_implemented.
+Multivector::subtract	auto subtract(const Multivector& o) const -> Result<Multivector>	
+Multivector::geometric	auto geometric(const Multivector& o) const -> Result<Multivector>	
+Multivector::outer	auto outer(const Multivector& o) const -> Result<Multivector>	
+Multivector::inner	auto inner(const Multivector& o) const -> Result<Multivector>	The inner product as the left contraction: <A_r B_s>_(s-r), zero for r > s.
+Multivector::scale	auto scale(const BigRational& s) const -> Multivector	
+Multivector::negate	auto negate() const -> Multivector	
+Multivector::reverse	auto reverse() const -> Multivector	
+Multivector::grade_involution	auto grade_involution() const -> Multivector	
+Multivector::clifford_conjugate	auto clifford_conjugate() const -> Multivector	
+Multivector::grade	auto grade(std::size_t k) const -> Multivector	
+Multivector::complement	auto complement() const -> Multivector	The right complement: blade ^ complement(blade) = e1...en. Defined in every signature.
+Multivector::dual	auto dual() const -> Result<Multivector>	A inner I^-1. domain_error when r > 0: the pseudoscalar then has no inverse.
+Multivector::inverse	auto inverse() const -> Result<Multivector>	With X the reverse, then the Clifford conjugate: X / (A X) when A X is a nonzero scalar (every invertible versor); division_by_zero for zero and when A X = 0, which means no inverse exists; otherwise not_implemented.
+Multivector::to_string	auto to_string() const -> std::string	"3 - e1 + 2 e12"; beyond nine generators a blade is written e(1,10).)text",
 R"text(hyptest	docs/reference/hyptest.md	Hypothesis tests & MLE (§7.7): exact-rational χ²/F/ANOVA statistics and t²/z² exact squares (no fabricated p-values — critical-value comparison only), plus symbolic maximum-likelihood models (log-likelihood, score, Fisher information) and exact rational point estimates.
 TestStatistic	struct TestStatistic	An exact test statistic with its integer degrees of freedom. `value` is the exact rational statistic (the SQUARE t^2 / z^2 for the t / z families — see the module honesty boundary — and the statistic itself for chi^2 / F / ANOVA). `df1` is the (numerator) degrees of freedom; `df2` is the denominator degrees of freedom for the F family and is std::nullopt for the single-df statistics.
 one_sample_t_squared	auto one_sample_t_squared(std::span<const Rational> data, const Rational& mu0) -> Result<TestStatistic>	One-sample t^2 = n (xbar - mu0)^2 / s^2, with s^2 the sample variance and df1 = n - 1. Returns the exact rational SQUARE of the t-statistic (t itself carries a 1/sqrt(s^2/n) factor and is generally irrational); recover sign(t) = sign(xbar - mu0). Needs n >= 2 and a non-zero sample variance; otherwise domain_error.
@@ -2467,6 +2563,59 @@ expectation	auto expectation(const Op& state_ket, const Op& op) -> Op	Symbolic e
 unitary	auto unitary(std::string name) -> Op	A named symbolic unitary U (opaque) with the exact defining property U†U = UU† = I.
 unitary_from	auto unitary_from(const Op& hamiltonian) -> Op	The time-evolution operator U(θ) = exp(−iθH), represented OPAQUELY as a named unitary tagged by H (no exponential expansion): U†U reduces to I under normal_order, and NOTHING more is claimed. Equal Hamiltonians (equal renderings) yield the same U.
 normal_order	auto normal_order(const Op& a) -> Result<Op>	Normal-ordering rewrite. Distributes/folds exactly like normal_form, then applies the EXACT bosonic CCR a·a† → a†·a + I on the single mode `a` (moving every a† left of every a) and cancels adjacent named-unitary inverse pairs U·U† → I and U†·U → I. Terminating and confluent on that subalgebra; every other atom (other symbols, kets, bras) is opaque and is neither reordered nor contracted. Returns MathError::overflow if a coefficient overflows int64.)text",
+R"text(quaternion	docs/reference/quaternion.md	Quaternions (exact and double), rotations, Euler angles, spherical interpolation; exact octonions.
+AxisAngle	struct AxisAngle	A unit axis and an angle in [0, pi].
+EulerAngles	struct EulerAngles	Intrinsic z-y'-x'' angles in radians: q = q_z(yaw) q_y(pitch) q_x(roll). to_euler returns yaw and roll in (-pi, pi] and pitch in [-pi/2, pi/2]. At pitch = +-pi/2 only yaw -+ roll is determined: then roll is 0 and gimbal_lock is set.
+Quaternion	template <QuaternionScalar S> class Quaternion	w + x i + y j + z k with i^2 = j^2 = k^2 = ijk = -1.
+Quaternion::make	static auto make(S w, S x, S y, S z) -> Result<Quaternion>	domain_error for a NaN or infinite double.
+Quaternion::w	auto w() const -> const S&	
+Quaternion::x	auto x() const -> const S&	
+Quaternion::y	auto y() const -> const S&	
+Quaternion::z	auto z() const -> const S&	
+Quaternion::components	auto components() const -> const std::array<S, 4>&	
+Quaternion::is_zero	auto is_zero() const -> bool	
+Quaternion::add	auto add(const Quaternion& o) const -> Result<Quaternion>	
+Quaternion::subtract	auto subtract(const Quaternion& o) const -> Result<Quaternion>	
+Quaternion::multiply	auto multiply(const Quaternion& o) const -> Result<Quaternion>	The Hamilton product this * o. Not commutative.
+Quaternion::scale	auto scale(const S& s) const -> Result<Quaternion>	
+Quaternion::negate	auto negate() const -> Quaternion	
+Quaternion::conjugate	auto conjugate() const -> Quaternion	
+Quaternion::dot	auto dot(const Quaternion& o) const -> Result<S>	The Euclidean inner product of the four components.
+Quaternion::norm_squared	auto norm_squared() const -> Result<S>	|q|^2. For double it is rounded, so it can be 0 for a nonzero q of tiny norm.
+Quaternion::inverse	auto inverse() const -> Result<Quaternion>	conj(q) / |q|^2; division_by_zero for zero.
+Quaternion::divide_left	auto divide_left(const Quaternion& d) const -> Result<Quaternion>	d^-1 * this: the x that solves d x = this.
+Quaternion::divide_right	auto divide_right(const Quaternion& d) const -> Result<Quaternion>	this * d^-1: the x that solves x d = this.
+Quaternion::pow	auto pow(std::int64_t n) const -> Result<Quaternion>	The integer power by repeated squaring; a negative exponent inverts, and q^0 = 1. |n| above 4096 (exact) or 2^20 (double) is not_implemented: the result would be too large or too inaccurate.
+Quaternion::to_string	auto to_string() const -> std::string	"1 - 2i + 3/4k"; "0" for zero.
+Quaternion::norm	auto norm() const -> Result<double> requires std::same_as<S, double>	|q|; overflow only when the norm itself exceeds the double range.
+Quaternion::normalized	auto normalized() const -> Result<Quaternion> requires std::same_as<S, double>	q / |q|; division_by_zero for zero.
+Quaternion::exp	auto exp() const -> Result<Quaternion> requires std::same_as<S, double>	e^w (cos|v| + v/|v| sin|v|), v the vector part. not_implemented when two or more vector components are nonzero and |v| > 2^20, where rounding |v| loses the phase.
+Quaternion::log	auto log() const -> Result<Quaternion> requires std::same_as<S, double>	The principal logarithm ln|q| + v/|v| atan2(|v|, w), with angle in [0, pi]. A negative real quaternion has no preferred axis: the angle pi is put on i, as in the complex logarithm. domain_error for zero.
+Quaternion::power	auto power(double t) const -> Result<Quaternion> requires std::same_as<S, double>	exp(t log q). power(0) = 1; zero to a positive power is 0, to a negative one division_by_zero. not_implemented when the angle t atan2(|v|, w) exceeds 2^20, where its rounding loses the phase; use pow for large integer exponents.
+Quaternion::rotate	auto rotate(const Vector3& v) const -> Result<Vector3> requires std::same_as<S, double>	Rotations. Every nonzero q stands for the rotation v -> q v q^-1, so q and -q and every real multiple give the same one. Zero is division_by_zero.
+Quaternion::to_rotation_matrix	auto to_rotation_matrix() const -> Result<RotationMatrix> requires std::same_as<S, double>	
+Quaternion::from_rotation_matrix	static auto from_rotation_matrix(const RotationMatrix& r) -> Result<Quaternion> requires std::same_as<S, double>	The unit quaternion with w >= 0 (at w = 0, the first nonzero component positive). domain_error unless every entry of R^T R - I is within 1e-8 and det R > 0.
+Quaternion::from_axis_angle	static auto from_axis_angle(const Vector3& axis, double angle) -> Result<Quaternion> requires std::same_as<S, double>	The rotation by `angle` about `axis`, right-handed; domain_error for a zero axis.
+Quaternion::to_axis_angle	auto to_axis_angle() const -> Result<AxisAngle> requires std::same_as<S, double>	The identity has no axis: it is reported as axis (1,0,0), angle 0.
+Quaternion::from_euler	static auto from_euler(const EulerAngles& a) -> Result<Quaternion> requires std::same_as<S, double>	Uses yaw, pitch and roll of `a`.
+Quaternion::to_euler	auto to_euler() const -> Result<EulerAngles> requires std::same_as<S, double>	
+slerp	auto slerp(const Quaternion<double>& a, const Quaternion<double>& b, double t) -> Result<Quaternion<double>>	Spherical interpolation from a (t = 0) to b (t = 1) as rotations: both are normalized and b is negated when a . b < 0, so the path is the short arc; at a . b = 0 both arcs are equally short and b is taken as given. domain_error for t outside [0, 1]; division_by_zero for a zero end.
+Octonion	class Octonion	An exact octonion: the Cayley-Dickson double of the quaternions, (a, b)(c, d) = (a c - conj(d) b, d a + b conj(c)), with basis e0 = 1, e1..e3 = (i, j, k; 0), e4..e7 = (0; 1, i, j, k). The units satisfy e_i^2 = -1 and e_a e_b = e_c for the cyclic orders of 123, 145, 176, 246, 257, 347, 365, and e_b e_a = -e_c. The algebra is alternative but not associative.
+Octonion::make	static auto make(std::array<BigRational, 8> c) -> Octonion	
+Octonion::basis	static auto basis(std::size_t i) -> Result<Octonion>	e_i; domain_error for i > 7.
+Octonion::coefficients	auto coefficients() const -> const std::array<BigRational, 8>&	
+Octonion::is_zero	auto is_zero() const -> bool	
+Octonion::add	auto add(const Octonion& o) const -> Octonion	
+Octonion::subtract	auto subtract(const Octonion& o) const -> Octonion	
+Octonion::multiply	auto multiply(const Octonion& o) const -> Octonion	
+Octonion::scale	auto scale(const BigRational& s) const -> Octonion	
+Octonion::negate	auto negate() const -> Octonion	
+Octonion::conjugate	auto conjugate() const -> Octonion	
+Octonion::norm_squared	auto norm_squared() const -> BigRational	
+Octonion::inverse	auto inverse() const -> Result<Octonion>	
+Octonion::divide_left	auto divide_left(const Octonion& d) const -> Result<Octonion>	d^-1 * this, which solves d x = this because the algebra is alternative.
+Octonion::divide_right	auto divide_right(const Octonion& d) const -> Result<Octonion>	this * d^-1, which solves x d = this.
+Octonion::to_string	auto to_string() const -> std::string	"1 - 2e3 + 1/2e7"; "0" for zero.)text",
 R"text(ratint	docs/reference/ratint.md	Hermite reduction of `int A/B dx` over `Q`: exact rational part plus a square-free-denominator logarithmic integrand.
 HermiteReduction	struct HermiteReduction	The result of Hermite reduction: int numerator/denominator dx == rational_num/rational_den + int integrand_num/integrand_den dx, where integrand_den is square-free and deg integrand_num < deg integrand_den. When the whole integral is elementary-rational (a square-free-denominator remainder that is the zero function) integrand_num is zero.
 hermite_reduce	auto hermite_reduce(const RationalPoly& numerator, const RationalPoly& denominator) -> Result<HermiteReduction>	Hermite-reduce numerator/denominator over Q(x). Fails with division_by_zero (a zero denominator) or overflow (an int64 coefficient limit), matching nimblecas.ratpoly.)text",
