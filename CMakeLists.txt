@@ -3500,6 +3500,20 @@ target_link_libraries(coding_theory_tests
 add_test(NAME coding_theory_tests COMMAND coding_theory_tests)
 nimblecas_add_fuzz(coding_theory nimblecas_bigint nimblecas_table_field)
 
+# ---- nimblecas.posets : finite partially ordered sets and lattices ----
+add_library(nimblecas_posets ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_posets PUBLIC
+  FILE_SET CXX_MODULES FILES src/posets/posets.cppm)
+target_sources(nimblecas_posets PRIVATE src/posets/posets.cpp)
+target_link_libraries(nimblecas_posets
+  PUBLIC nimblecas_bigint nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_combinatorial_generation nimblecas_integers)
+add_executable(posets_tests tests/posets_tests.cpp)
+target_link_libraries(posets_tests
+  PRIVATE nimblecas_posets nimblecas_bigint nimblecas_bigrational nimblecas_core nimblecas_testing std_module)
+add_test(NAME posets_tests COMMAND posets_tests)
+nimblecas_add_fuzz(posets nimblecas_bigint nimblecas_bigrational)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC

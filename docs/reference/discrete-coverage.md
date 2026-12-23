@@ -19,7 +19,7 @@ Knuth's books see [taocp-coverage.md](taocp-coverage.md).
 | Permutations, combinations, partitions, compositions | `combinatorial_generation`: `permutations_of`, `combinations_of`, `partitions`, `compositions`, `set_partitions`; `bigcombinatorics`: `binomial`, `multinomial`, `partition_count` | |
 | Stirling, Bell, Euler, Catalan and other numbers | `bigcombinatorics`: `stirling_first_unsigned`, `stirling_second`, `bell`, `eulerian_number`, `catalan` | |
 | Counting under a group | `permutation_group`: `cycle_index`, `count_colourings`, `count_colourings_with_content` | |
-| Moebius inversion | `integers`: `moebius`, `dirichlet_inverse` | Moebius functions of partially ordered sets |
+| Moebius inversion | `integers`: `moebius`, `dirichlet_inverse`; `posets`: `moebius`, `moebius_transform` | |
 | Young tableaux | `tableaux`: `count_standard`, `correspondence`, `kostka_number` | |
 | **3 Sequences** | | |
 | Recurrences | `rsolve`: `solve_linear_recurrence`, `master_theorem`; `recurrence`: `closed_form` | |
@@ -33,7 +33,7 @@ Knuth's books see [taocp-coverage.md](taocp-coverage.md).
 | **5 Algebraic structures** | | |
 | Groups | `permutation_group`: `conjugacy_classes`, `composition_series`, `character_table`; `abelian_group`: `AbelianGroup` | |
 | Polynomials and finite fields | `finite_field`: `Field`, `PolynomialRing`; `table_field`: `TableField` | |
-| Lattices and Boolean algebras | `boolean_functions`: `minimal_cover` | Lattices as ordered sets |
+| Lattices and Boolean algebras | `boolean_functions`: `minimal_cover`; `posets`: `examine_lattice`, `ideal_lattice` | |
 | **6 Linear algebra** | `matdecomp`, `bigmatrix`, `normal_forms`, `matstruct` | |
 | **7 Discrete probability** | | |
 | Distributions, chains, walks | `stochastic`: `stationary_distribution`, `gamblers_ruin_probability`; `probmethod`: `lovasz_symmetric` | |
@@ -45,7 +45,7 @@ Knuth's books see [taocp-coverage.md](taocp-coverage.md).
 | Kinds of trees, counting, traversal | `combinatorial_generation`: `free_trees`, `rooted_trees`, `binary_trees`; `classic_algorithms`: `preorder`, `free_tree_isomorphism` | Codes of labelled trees |
 | Spanning trees | `graph`: `minimum_spanning_forest`, `spanning_tree_count` | |
 | **10 Networks and flows** | `graph`: `max_flow`, `min_cost_flow`, `assignment`; `graph_algorithms`: `gomory_hu_tree`, `steiner_tree` | |
-| **11 Partially ordered sets** | `combinatorial_generation`: `topological_orders` | Chains and antichains, Moebius functions, dimension, lattices, ideals |
+| **11 Partially ordered sets** | `posets`: `chain_decomposition`, `realizer`, `zeta_polynomial`, `count_linear_extensions`; `combinatorial_generation`: `topological_orders` | |
 | **12 Combinatorial designs** | | |
 | Block designs, Latin squares | `experiment`: `balanced_incomplete_blocks`; `classic_algorithms`: `orthogonal_latin_squares` | Finite geometries, difference sets, Steiner systems, Hadamard matrices |
 | Matroids | | All of it |
