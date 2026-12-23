@@ -28,25 +28,43 @@ auto limit() -> const BigInt& {
 auto too_large(const BigInt& n) -> bool { return n.abs() > limit(); }
 
 auto proven_bound() -> const BigInt& {
-    static const BigInt bound = BigInt::from_string("3317044064679887385961981").value();
+    static const BigInt bound = big(3317044064679).multiply(big(1000000000000)).add(big(887385961981));
     return bound;
 }
 
+// Division for divisors that are not 0 by the course of the computation. It is total: a = q b + r
+// holds for b = 0 too, with the quotient 0 and the remainder a.
+auto quotient(const BigInt& a, const BigInt& b) -> BigInt { return a.divide(b).value_or(BigInt{}); }
+auto remainder(const BigInt& a, const BigInt& b) -> BigInt { return a.mod(b).value_or(a); }
+auto divides(const BigInt& d, const BigInt& n) -> bool { return remainder(n, d).is_zero(); }
 // The remainder in [0, m), m > 0.
 auto reduce(const BigInt& a, const BigInt& m) -> BigInt {
-    BigInt r = a.mod(m).value();
+    BigInt r = remainder(a, m);
     return r.is_negative() ? r.add(m) : r;
 }
-// b != 0.
-auto quotient(const BigInt& a, const BigInt& b) -> BigInt { return a.divide(b).value(); }
-auto divides(const BigInt& d, const BigInt& n) -> bool { return n.mod(d).value().is_zero(); }
 auto is_even(const BigInt& n) -> bool { return divides(big(2), n); }
 auto times(const BigInt& a, const BigInt& b, const BigInt& m) -> BigInt {
     return reduce(a.multiply(b), m);
 }
-// e >= 0, m > 0.
+// e >= 0, m > 0. Without them the answer is 0, which no caller takes for the power of a unit.
 auto power(const BigInt& a, const BigInt& e, const BigInt& m) -> BigInt {
-    return reduce(a, m).modpow(e, m).value();
+    return reduce(a, m).modpow(e, m).value_or(BigInt{});
+}
+// The y with k y = a (mod m), k a unit modulo m.
+auto divide_mod(const BigInt& a, const BigInt& k, const BigInt& m) -> Result<BigInt> {
+    if (m == one()) {
+        return BigInt{};
+    }
+    return mod_inverse(reduce(k, m), m).transform([&](const BigInt& inverse) { return times(a, inverse, m); });
+}
+// x, x step, x step^2, ... modulo m.
+auto progression(BigInt x, const BigInt& step, std::uint64_t count, const BigInt& m) -> std::vector<BigInt> {
+    std::vector<BigInt> out;
+    for (std::uint64_t i = 0; i < count; ++i) {
+        out.push_back(x);
+        x = times(x, step, m);
+    }
+    return out;
 }
 
 auto small(const BigInt& n) -> std::optional<std::uint64_t> { return n.to_u64(); }
@@ -703,6 +721,13 @@ auto unit_log(const BigInt& g, const BigInt& h, const BigInt& m, const UnitOrder
     return power(g, x, m) == reduce(h, m) ? Answer{x} : Answer{std::nullopt};
 }
 
+// prime_power_log where the logarithm exists by the choice of g.
+auto required_log(const BigInt& g, const BigInt& h, const BigInt& m, const BigInt& q, std::uint32_t e) -> Result<BigInt> {
+    return prime_power_log(g, h, m, q, e).and_then([](const std::optional<BigInt>& x) {
+        return x ? Result<BigInt>{*x} : make_error<BigInt>(MathError::undefined_value);
+    });
+}
+
 // ---- roots -----------------------------------------------------------------------------------
 
 using Roots = Result<std::vector<BigInt>>;
@@ -720,35 +745,18 @@ auto cyclic_roots(const BigInt& u, std::uint64_t k, const BigInt& p, std::uint32
     if (d > kMaxList) {
         return make_error<std::vector<BigInt>>(MathError::overflow);
     }
-    const auto primes = factored(big(d), budget);
-    if (!primes) {
-        return std::unexpected(primes.error());
-    }
     struct Sylow {
         BigInt q;
         std::uint32_t s;
         BigInt size;
     };
-    std::vector<Sylow> parts;
-    BigInt sylow = one();
-    for (const auto& [q, unused] : *primes) {
-        std::uint32_t s = 0;
-        for (BigInt rest = group; divides(q, rest); rest = quotient(rest, q)) {
-            ++s;
-        }
-        parts.push_back({q, s, q.pow(s)});
-        sylow = sylow.multiply(q.pow(s));
-    }
-    const BigInt rest = quotient(group, sylow);
-    // u = u_sylow * u_rest by the idempotents of the two coprime orders.
-    const BigInt to_rest = combine(BigInt{}, sylow, one(), rest);
-    const BigInt to_sylow = combine(one(), sylow, BigInt{}, rest);
-    BigInt root = power(power(u, to_rest, m),
-                        rest == one() ? BigInt{} : mod_inverse(reduce(big(k), rest), rest).value(),
-                        m);
-    BigInt unity = one();  // a generator of the d-th roots of unity
-    const BigInt u_sylow = power(u, to_sylow, m);
-    for (const auto& [q, s, size] : parts) {
+    struct Found {
+        BigInt root;
+        BigInt unity;  // a generator of the roots of unity of the parts so far
+    };
+    // The root in the Sylow subgroup of q, times what was found before.
+    const auto with_part = [&](Found found, const Sylow& part, const BigInt& component) -> Result<Found> {
+        const auto& [q, s, size] = part;
         BigInt generator = one();
         for (std::uint64_t z = 2;; ++z) {
             if (BigInt::gcd(big(z), p) != one() || power(big(z), quotient(group, q), m) == one()) {
@@ -757,36 +765,38 @@ auto cyclic_roots(const BigInt& u, std::uint64_t k, const BigInt& p, std::uint32
             generator = power(big(z), quotient(group, size), m);
             break;
         }
-        const BigInt component = power(u_sylow, combine(one(), size, BigInt{},
-                                                        quotient(sylow, size)), m);
-        const auto log = prime_power_log(generator, component, m, q, s);
-        if (!log) {
-            return std::unexpected(log.error());
-        }
-        if (!*log) {
-            return make_error<std::vector<BigInt>>(MathError::undefined_value);
-        }
-        // Solve k y = log (mod q^s).
         const BigInt common = BigInt::gcd(big(k), size);
         const BigInt period = quotient(size, common);
-        BigInt y;
-        if (period > one()) {
-            const auto inverse = mod_inverse(reduce(quotient(big(k), common), period), period);
-            if (!inverse) {
-                return std::unexpected(inverse.error());
+        // Solve k y = log (mod q^s).
+        return required_log(generator, component, m, q, s)
+            .and_then([&](const BigInt& log) { return divide_mod(quotient(log, common), quotient(big(k), common), period); })
+            .transform([&](const BigInt& y) {
+                return Found{times(found.root, power(generator, y, m), m), times(found.unity, power(generator, period, m), m)};
+            });
+    };
+    return factored(big(d), budget).and_then([&](const Primes& primes) {
+        std::vector<Sylow> parts;
+        BigInt sylow = one();
+        for (const auto& [q, unused] : primes) {
+            std::uint32_t s = 0;
+            for (BigInt rest = group; divides(q, rest); rest = quotient(rest, q)) {
+                ++s;
             }
-            y = times(quotient(**log, common), *inverse, period);
+            parts.push_back({q, s, q.pow(s)});
+            sylow = sylow.multiply(q.pow(s));
         }
-        root = times(root, power(generator, y, m), m);
-        unity = times(unity, power(generator, period, m), m);
-    }
-    std::vector<BigInt> out;
-    BigInt x = root;
-    for (std::uint64_t i = 0; i < d; ++i) {
-        out.push_back(x);
-        x = times(x, unity, m);
-    }
-    return out;
+        const BigInt rest = quotient(group, sylow);
+        // u = u_sylow * u_rest by the idempotents of the two coprime orders.
+        const BigInt to_rest = combine(BigInt{}, sylow, one(), rest);
+        const BigInt to_sylow = combine(one(), sylow, BigInt{}, rest);
+        const BigInt u_sylow = power(u, to_sylow, m);
+        return divide_mod(one(), big(k), rest).and_then([&](const BigInt& inverse) {
+            return try_fold(parts, Found{power(power(u, to_rest, m), inverse, m), one()}, [&](Found found, const Sylow& part) {
+                const BigInt component = power(u_sylow, combine(one(), part.size, BigInt{}, quotient(sylow, part.size)), m);
+                return with_part(std::move(found), part, component);
+            });
+        });
+    }).transform([&](const Found& found) { return progression(found.root, found.unity, d, m); });
 }
 
 // The k-th roots of the odd u modulo 2^f: the units are {1, -1} times the powers of 5.
@@ -806,41 +816,29 @@ auto two_adic_roots(const BigInt& u, std::uint64_t k, std::uint32_t f) -> Roots 
         return std::vector<BigInt>{};
     }
     const BigInt order = big(2).pow(f - 2);
-    const auto log = prime_power_log(big(5), negative ? reduce(u.negate(), m) : reduce(u, m), m,
-                                     big(2), f - 2);
-    if (!log) {
-        return std::unexpected(log.error());
-    }
-    if (!*log) {
-        return make_error<std::vector<BigInt>>(MathError::undefined_value);
-    }
-    const BigInt common = BigInt::gcd(big(k), order);
-    if (!divides(common, **log)) {
-        return std::vector<BigInt>{};
-    }
-    const std::uint64_t count = *small(common);
-    if (count > kMaxList / 2) {
-        return make_error<std::vector<BigInt>>(MathError::overflow);
-    }
-    const BigInt period = quotient(order, common);
-    BigInt y;
-    if (period > one()) {
-        y = times(quotient(**log, common),
-                  mod_inverse(reduce(quotient(big(k), common), period), period).value(), period);
-    }
-    std::vector<BigInt> out;
-    BigInt x = power(big(5), y, m);
-    const BigInt unity = power(big(5), period, m);
-    for (std::uint64_t i = 0; i < count; ++i) {
-        if (k % 2 == 0) {
-            out.push_back(x);
-            out.push_back(reduce(x.negate(), m));
-        } else {
-            out.push_back(negative ? reduce(x.negate(), m) : x);
+    return required_log(big(5), negative ? reduce(u.negate(), m) : reduce(u, m), m, big(2), f - 2).and_then([&](const BigInt& log) -> Roots {
+        const BigInt common = BigInt::gcd(big(k), order);
+        if (!divides(common, log)) {
+            return std::vector<BigInt>{};
         }
-        x = times(x, unity, m);
-    }
-    return out;
+        const std::uint64_t count = *small(common);
+        if (count > kMaxList / 2) {
+            return make_error<std::vector<BigInt>>(MathError::overflow);
+        }
+        const BigInt period = quotient(order, common);
+        return divide_mod(quotient(log, common), quotient(big(k), common), period).transform([&](const BigInt& y) {
+            std::vector<BigInt> out;
+            for (const BigInt& x : progression(power(big(5), y, m), power(big(5), period, m), count, m)) {
+                if (k % 2 == 0) {
+                    out.push_back(x);
+                    out.push_back(reduce(x.negate(), m));
+                } else {
+                    out.push_back(negative ? reduce(x.negate(), m) : x);
+                }
+            }
+            return out;
+        });
+    });
 }
 
 auto prime_power_roots(const BigInt& a, std::uint64_t k, const BigInt& p, std::uint32_t e,

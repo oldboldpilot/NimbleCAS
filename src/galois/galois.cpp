@@ -21,11 +21,13 @@ using Poly = std::vector<BigInt>;  // constant term first
 
 constexpr u64 kPrimeLimit = 20000;
 
-// Every value() of a division or of monic() in this file is of a nonzero divisor or polynomial.
-
 auto big(std::int64_t v) -> BigInt { return BigInt::from_i64(v); }
+// Division for divisors that are not 0 by the course of the computation. It is total: a = q b + r
+// holds for b = 0 too, with the quotient 0 and the remainder a.
+auto quotient(const BigInt& a, const BigInt& b) -> BigInt { return a.divide(b).value_or(BigInt{}); }
+// In [0, m), m > 0.
 auto remainder_of(const BigInt& a, const BigInt& m) -> BigInt {
-    BigInt r = a.mod(m).value();
+    BigInt r = a.mod(m).value_or(a);
     return r.is_negative() ? r.add(m) : r;
 }
 auto residue(const BigInt& a, u64 p) -> u64 {
@@ -51,7 +53,7 @@ auto is_square(const BigInt& n) -> bool {
     BigInt low;
     BigInt high = n.add(big(1));
     while (high.subtract(low) > big(1)) {
-        const BigInt middle = low.add(high).divide(big(2)).value();
+        const BigInt middle = quotient(low.add(high), big(2));
         (middle.multiply(middle) <= n ? low : high) = middle;
     }
     return low.multiply(low) == n;
@@ -126,7 +128,7 @@ auto primitive(Poly f) -> Poly {
     }
     if (!content.is_zero()) {
         for (BigInt& c : f) {
-            c = c.divide(content).value();
+            c = quotient(c, content);
         }
     }
     return f;
@@ -406,8 +408,7 @@ auto monic_from_power_sums(const Poly& q) -> Poly {
             const std::size_t other = m - k;
             total = total.add(e[k].multiply(q[other]));
         }
-        // m >= 1.
-        e.push_back(total.negate().divide(BigInt::from_u64(m)).value());
+        e.push_back(quotient(total.negate(), BigInt::from_u64(m)));
     }
     std::ranges::reverse(e);
     return e;
@@ -489,7 +490,7 @@ auto resolvent_of(const Poly& f, const Theta& theta) -> Poly {
             total = total.add(c.multiply(monomials.of(std::move(exponents))));
         }
         // The power sum is an integer, so n! divides the product.
-        sums.push_back(total.multiply(count).divide(numberings).value());
+        sums.push_back(quotient(total.multiply(count), numberings));
     }
     return monic_from_power_sums(sums);
 }
@@ -943,22 +944,23 @@ auto integral_form(const BigRationalPoly& f) -> Result<std::vector<BigInt>> {
     if (f.degree() > static_cast<std::int64_t>(kMaxDegree)) {
         return make_error<Poly>(MathError::not_implemented);
     }
-    const auto monic = f.monic().value();
-    BigInt c = big(1);
-    for (const BigRational& a : monic.coefficients()) {
-        c = c.divide(BigInt::gcd(c, a.denominator())).value().multiply(a.denominator());
-    }
-    // c^n monic(x / c) is monic with integer coefficients.
-    Poly out;
-    auto k = static_cast<std::uint64_t>(f.degree());
-    for (const BigRational& a : monic.coefficients()) {
-        out.push_back(a.numerator().multiply(c.pow(k)).divide(a.denominator()).value());
-        --k;
-    }
-    if (!bounded(out)) {
-        return make_error<Poly>(MathError::not_implemented);
-    }
-    return out;
+    return f.monic().and_then([](const BigRationalPoly& monic) -> Result<Poly> {
+        BigInt c = big(1);
+        for (const BigRational& a : monic.coefficients()) {
+            c = quotient(c, BigInt::gcd(c, a.denominator())).multiply(a.denominator());
+        }
+        // c^n monic(x / c) is monic with integer coefficients.
+        Poly out;
+        auto k = static_cast<std::uint64_t>(monic.degree());
+        for (const BigRational& a : monic.coefficients()) {
+            out.push_back(quotient(a.numerator().multiply(c.pow(k)), a.denominator()));
+            --k;
+        }
+        if (!bounded(out)) {
+            return make_error<Poly>(MathError::not_implemented);
+        }
+        return out;
+    });
 }
 
 auto discriminant(const std::vector<BigInt>& monic) -> Result<BigInt> {
