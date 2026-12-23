@@ -1242,8 +1242,9 @@ target_link_libraries(nimblecas_pdeham
 add_library(nimblecas_frobenius ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_frobenius PUBLIC
   FILE_SET CXX_MODULES FILES src/frobenius/frobenius.cppm)
+target_sources(nimblecas_frobenius PRIVATE src/frobenius/frobenius.cpp)
 target_link_libraries(nimblecas_frobenius
-  PUBLIC nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module)
+  PUBLIC nimblecas_bigfrobenius nimblecas_bigmatrix nimblecas_bigratpoly nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module)
 
 # ---- nimblecas.algnum : simple algebraic extension field Q(alpha)=Q[x]/(m) (§7.1/§7.2) ----
 add_library(nimblecas_algnum ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -2717,6 +2718,8 @@ nimblecas_add_fuzz(series nimblecas_fuzz_exact)
 nimblecas_add_fuzz(orthopoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(pfd nimblecas_fuzz_exact)
 nimblecas_add_fuzz(solve nimblecas_fuzz_exact)
+nimblecas_add_fuzz(bigfrobenius nimblecas_fuzz_exact nimblecas_bigmatrix nimblecas_bigratpoly)
+nimblecas_add_fuzz(frobenius nimblecas_fuzz_exact nimblecas_bigmatrix nimblecas_bigratpoly)
 nimblecas_add_fuzz(splitfield nimblecas_fuzz_exact nimblecas_algnum nimblecas_algpoly)
 nimblecas_add_fuzz(bigsplitfield nimblecas_fuzz_exact nimblecas_bigalgnum nimblecas_bigalgpoly)
 nimblecas_add_fuzz(ratint nimblecas_fuzz_exact)

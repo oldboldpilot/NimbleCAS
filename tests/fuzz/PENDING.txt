@@ -4,7 +4,6 @@ analysis
 analytics
 bandsolve
 bigeigen
-bigfrobenius
 bitcsp
 bitset
 bondstrat
@@ -35,7 +34,6 @@ filter
 finance
 fixedincome
 forms
-frobenius
 futures
 fxstrat
 gpu
