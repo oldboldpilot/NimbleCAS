@@ -76,6 +76,13 @@ function(nimblecas_add_port target_name)
   )
 endfunction()
 
+# A library that gets the implementation of a port from nimblecas::service<Port>(): it compiles against the port alone, and
+# the plugin is built with it, so that it is there when a program runs.
+function(nimblecas_use_service target_name port plugin)
+  target_link_libraries(${target_name} PRIVATE ${port} nimblecas_plugin)
+  add_dependencies(${target_name} ${plugin})
+endfunction()
+
 function(nimblecas_add_plugin target_name)
   cmake_parse_arguments(ARG "" "OUTPUT_NAME" "SOURCES;MODULE_SOURCES;LIBS" ${ARGN})
 
@@ -103,11 +110,11 @@ function(nimblecas_add_plugin target_name)
     set_target_properties(${target_name} PROPERTIES OUTPUT_NAME "${ARG_OUTPUT_NAME}")
   endif()
 
-  # Ensure plugins live cleanly in the build directory alongside test/CLI binaries
+  # Where service() finds them: in `plugins`, and on Windows beside the programs, because the system searches there.
   set_target_properties(${target_name} PROPERTIES
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins"
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
   )
 endfunction()

@@ -1,6 +1,6 @@
 # Violations of config/cpp_details.txt that predate scripts/policy_check.py.
 # The counts may only shrink: fix a file, then run policy_check.py --shrink.
-c-header 2 src/plugin/plugin.cppm
+c-header 2 src/plugin/plugin.cpp
 computed-subscript 4 src/algpoly/algpoly.cppm
 computed-subscript 3 src/analysis/analysis.cppm
 computed-subscript 4 src/analytics/analytics.cppm
@@ -16,7 +16,7 @@ computed-subscript 1 src/cache/cache.cppm
 computed-subscript 1 src/celestial/celestial.cpp
 computed-subscript 10 src/cmatrix/cmatrix.cppm
 computed-subscript 1 src/combinatorics/combinatorics.cppm
-computed-subscript 22 src/compsense/compsense.cppm
+computed-subscript 13 src/compsense/compsense.cpp
 computed-subscript 14 src/control/control.cpp
 computed-subscript 2 src/csp/csp.cppm
 computed-subscript 4 src/csp_compile/csp_compile.cppm
@@ -50,15 +50,15 @@ computed-subscript 36 src/matrix/matrix.cppm
 computed-subscript 28 src/matstruct/matstruct.cppm
 computed-subscript 3 src/memo_dist/memo_dist.cppm
 computed-subscript 7 src/modgcd/modgcd.cppm
-computed-subscript 42 src/nlsolve/nlsolve.cppm
+computed-subscript 31 src/nlsolve/nlsolve.cpp
 computed-subscript 9 src/numeigen/numeigen.cppm
 computed-subscript 2 src/numeric/numeric.cppm
 computed-subscript 1 src/ode/ode.cppm
-computed-subscript 31 src/optimize/optimize.cppm
+computed-subscript 20 src/optimize/optimize.cpp
 computed-subscript 2 src/optstrat/optstrat.cppm
 computed-subscript 4 src/pde/pde.cpp
 computed-subscript 3 src/pdeham/pdeham.cppm
-computed-subscript 31 src/pdenum/pdenum.cpp
+computed-subscript 21 src/pdenum/pdenum.cpp
 computed-subscript 1 src/pdenum/pdenum.cppm
 computed-subscript 2 src/planning/planning.cppm
 computed-subscript 1 src/planning_dist/planning_dist.cppm
@@ -70,7 +70,7 @@ computed-subscript 33 src/qrschur/qrschur.cppm
 computed-subscript 3 src/quantum/quantum.cpp
 computed-subscript 3 src/ratpoly/ratpoly.cpp
 computed-subscript 2 src/reader/reader.cppm
-computed-subscript 7 src/riskextra/riskextra.cppm
+computed-subscript 5 src/riskextra/riskextra.cpp
 computed-subscript 6 src/rng/rng.cpp
 computed-subscript 9 src/sat/sat.cpp
 computed-subscript 5 src/sat_compile/sat_compile.cppm
@@ -87,7 +87,7 @@ computed-subscript 2 src/stochastic/stochastic.cpp
 computed-subscript 24 src/svd/svd.cppm
 computed-subscript 6 src/taskdag_sgee/taskdag_sgee.cppm
 computed-subscript 60 src/wavelets/wavelets.cppm
-computed-subscript 14 src/yieldcurve/yieldcurve.cppm
+computed-subscript 14 src/yieldcurve/yieldcurve.cpp
 computed-subscript 1 src/ztransform/ztransform.cppm
 computed-subscript 1 tests/analytics_tests.cpp
 computed-subscript 2 tests/bigcombinatorics_tests.cpp
@@ -155,7 +155,7 @@ error-by-hand 10 src/collocation/bases.cpp
 error-by-hand 16 src/collocation/collocation.cpp
 error-by-hand 7 src/combinatorics/combinatorics.cppm
 error-by-hand 24 src/complex/complex.cppm
-error-by-hand 24 src/compsense/compsense.cppm
+error-by-hand 24 src/compsense/compsense.cpp
 error-by-hand 3 src/conformal_maps/conformal_maps.cpp
 error-by-hand 2 src/conley_morse/conley_morse.cpp
 error-by-hand 12 src/connecting_orbits/connecting_orbits.cpp
@@ -282,7 +282,7 @@ error-by-hand 2 src/multivariate/cluster.cpp
 error-by-hand 18 src/multivariate/models.cpp
 error-by-hand 7 src/mvpoly/mvpoly.cpp
 error-by-hand 3 src/mvresultant/mvresultant.cpp
-error-by-hand 21 src/nlsolve/nlsolve.cppm
+error-by-hand 21 src/nlsolve/nlsolve.cpp
 error-by-hand 3 src/nonparametric/fit.cpp
 error-by-hand 9 src/nonparametric/ranks.cpp
 error-by-hand 14 src/normal_forms/normal_forms.cpp
@@ -293,7 +293,7 @@ error-by-hand 3 src/numerical_limits/numerical_limits.cpp
 error-by-hand 8 src/ode/ode.cppm
 error-by-hand 8 src/operator_method/operator_method.cpp
 error-by-hand 16 src/operator_theory/exact.cpp
-error-by-hand 7 src/optimize/optimize.cppm
+error-by-hand 7 src/optimize/optimize.cpp
 error-by-hand 1 src/optstrat/optstrat.cppm
 error-by-hand 4 src/orbit_determination/orbit_determination.cpp
 error-by-hand 10 src/orbit_families/orbit_families.cpp
@@ -319,7 +319,7 @@ error-by-hand 6 src/planning/planning.cppm
 error-by-hand 22 src/planning_dist/planning_dist.cppm
 error-by-hand 6 src/plate_fields/plate_fields.cpp
 error-by-hand 2 src/plot/surface.cpp
-error-by-hand 2 src/plugin/plugin.cppm
+error-by-hand 1 src/plugin/plugin.cpp
 error-by-hand 2 src/plugins/dsp_plugin.cpp
 error-by-hand 2 src/plugins/kalman_plugin.cpp
 error-by-hand 1 src/plugins/mvpoly_plugin.cpp
@@ -327,7 +327,7 @@ error-by-hand 4 src/plugins/sde_plugin.cpp
 error-by-hand 1 src/plugins/special_plugin.cpp
 error-by-hand 5 src/polyexpr/polyexpr.cppm
 error-by-hand 9 src/polynomial/polynomial.cpp
-error-by-hand 2 src/portfolio/portfolio.cppm
+error-by-hand 2 src/portfolio/portfolio.cpp
 error-by-hand 24 src/powerseries/powerseries.cppm
 error-by-hand 5 src/pricing/pricing.cppm
 error-by-hand 2 src/probdist/probdist.cppm
@@ -351,7 +351,7 @@ error-by-hand 13 src/regression/anova.cpp
 error-by-hand 5 src/regression/glm.cpp
 error-by-hand 6 src/regression/robust.cpp
 error-by-hand 2 src/resultant/resultant.cppm
-error-by-hand 8 src/riskextra/riskextra.cppm
+error-by-hand 8 src/riskextra/riskextra.cpp
 error-by-hand 1 src/root_sums/root_sums.cpp
 error-by-hand 23 src/roots/roots.cpp
 error-by-hand 23 src/rothstein/rothstein.cpp
@@ -408,7 +408,7 @@ error-by-hand 1 src/wasm/wasm_entry.cpp
 error-by-hand 7 src/wave_mechanics/wave_mechanics.cpp
 error-by-hand 22 src/wavelets/wavelets.cppm
 error-by-hand 2 src/webexport/webexport.cppm
-error-by-hand 30 src/yieldcurve/yieldcurve.cppm
+error-by-hand 30 src/yieldcurve/yieldcurve.cpp
 error-by-hand 10 src/ztransform/ztransform.cppm
 error-by-hand 1 tests/bigalgpoly_tests.cpp
 error-by-hand 1 tests/extrapolation_tests.cpp

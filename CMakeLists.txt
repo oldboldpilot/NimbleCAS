@@ -66,6 +66,7 @@ add_library(nimblecas_plugin SHARED)
 set_target_properties(nimblecas_plugin PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 target_sources(nimblecas_plugin PUBLIC
   FILE_SET CXX_MODULES FILES src/plugin/plugin.cppm)
+target_sources(nimblecas_plugin PRIVATE src/plugin/plugin.cpp)
 target_link_libraries(nimblecas_plugin PUBLIC nimblecas_core std_module)
 if(NOT WIN32 AND NOT NIMBLECAS_SHARED_PLUGINS)
   # A program and the plugins that it loads each carry the port interfaces then, and libc++ tells
@@ -76,6 +77,14 @@ if(NOT WIN32 AND NOT NIMBLECAS_SHARED_PLUGINS)
 endif()
 if(UNIX AND NOT APPLE)
   target_link_libraries(nimblecas_plugin PUBLIC ${CMAKE_DL_LIBS})
+endif()
+# service() names a plugin library without a folder; the loader finds it through the run path of this one.
+if(APPLE)
+  set_target_properties(nimblecas_plugin PROPERTIES BUILD_RPATH "@loader_path;@loader_path/plugins"
+    INSTALL_RPATH "@loader_path;@loader_path/plugins")
+elseif(UNIX)
+  set_target_properties(nimblecas_plugin PROPERTIES BUILD_RPATH "$ORIGIN;$ORIGIN/plugins"
+    INSTALL_RPATH "$ORIGIN;$ORIGIN/plugins")
 endif()
 
 # ---- Thin DI port interfaces (must only import leaf/core/plugin modules) ----
@@ -93,6 +102,8 @@ nimblecas_add_port(nimblecas_port_mvpoly
   SOURCES src/ports/port_mvpoly.cppm)
 nimblecas_add_port(nimblecas_port_sched
   SOURCES src/ports/port_sched.cppm)
+nimblecas_add_port(nimblecas_port_linear_solver
+  SOURCES src/ports/port_linear_solver.cppm)
 
 # ---- fastjson : vendored fastestjsoninthewest C++23 JSON parser (Code Policy Rule 37) ----
 # Submodule at external/fastestjsoninthewest. Only the core `import fastjson` module is
@@ -259,6 +270,7 @@ target_sources(nimblecas_spectral PRIVATE src/spectral/spectral.cpp)
 target_link_libraries(nimblecas_spectral
   PUBLIC nimblecas_orthopoly nimblecas_matrix nimblecas_ratpoly nimblecas_polynomial
          nimblecas_core std_module)
+nimblecas_use_service(nimblecas_spectral nimblecas_port_linear_solver nimblecas_linear_solver_plugin)
 
 # ---- nimblecas.fft : fast Fourier transform (numeric radix-2 CT + Bluestein) (§7.3) ----
 add_library(nimblecas_fft ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -539,15 +551,19 @@ target_link_libraries(nimblecas_numeric
 add_library(nimblecas_optimize ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_optimize PUBLIC
   FILE_SET CXX_MODULES FILES src/optimize/optimize.cppm)
+target_sources(nimblecas_optimize PRIVATE src/optimize/optimize.cpp)
 target_link_libraries(nimblecas_optimize
   PUBLIC nimblecas_parallel nimblecas_core std_module)
+nimblecas_use_service(nimblecas_optimize nimblecas_port_linear_solver nimblecas_linear_solver_plugin)
 
 # ---- nimblecas.nlsolve : iterative solvers for F(x)=0 in R^n (Kelley) (§7.14) ----
 add_library(nimblecas_nlsolve ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_nlsolve PUBLIC
   FILE_SET CXX_MODULES FILES src/nlsolve/nlsolve.cppm)
+target_sources(nimblecas_nlsolve PRIVATE src/nlsolve/nlsolve.cpp)
 target_link_libraries(nimblecas_nlsolve
   PUBLIC nimblecas_parallel nimblecas_core std_module)
+nimblecas_use_service(nimblecas_nlsolve nimblecas_port_linear_solver nimblecas_linear_solver_plugin)
 
 # ---- nimblecas.extrapolation : sequence acceleration (Richardson/Romberg/Aitken/Wynn) ----
 add_library(nimblecas_extrapolation ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -570,8 +586,10 @@ target_link_libraries(nimblecas_lp
 add_library(nimblecas_compsense ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_compsense PUBLIC
   FILE_SET CXX_MODULES FILES src/compsense/compsense.cppm)
+target_sources(nimblecas_compsense PRIVATE src/compsense/compsense.cpp)
 target_link_libraries(nimblecas_compsense
   PUBLIC nimblecas_lp nimblecas_matrix nimblecas_ratpoly nimblecas_parallel nimblecas_core std_module)
+nimblecas_use_service(nimblecas_compsense nimblecas_port_linear_solver nimblecas_linear_solver_plugin)
 
 # ---- nimblecas.rng : parallelisable counter-based RNG (Threefry-2x64) (§7.8 dependency) ----
 add_library(nimblecas_rng ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -1136,7 +1154,7 @@ target_sources(nimblecas_dense_solvers PUBLIC
   FILE_SET CXX_MODULES FILES src/dense_solvers/dense_solvers.cppm)
 target_sources(nimblecas_dense_solvers PRIVATE src/dense_solvers/dense_solvers.cpp)
 target_link_libraries(nimblecas_dense_solvers
-  PUBLIC nimblecas_statbase nimblecas_core std_module)
+  PUBLIC nimblecas_port_linear_solver nimblecas_statbase nimblecas_core std_module)
 
 # ---- nimblecas.scattered_interpolation : radial functions through scattered data, with smoothing and cross-validation ----
 add_library(nimblecas_scattered_interpolation ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -1558,6 +1576,7 @@ target_sources(nimblecas_pdenum PRIVATE src/pdenum/pdenum.cpp)
 target_link_libraries(nimblecas_pdenum
   PUBLIC nimblecas_bandsolve nimblecas_matrix nimblecas_ratpoly nimblecas_parallel
          nimblecas_core std_module)
+nimblecas_use_service(nimblecas_pdenum nimblecas_port_linear_solver nimblecas_linear_solver_plugin)
 
 # ---- nimblecas.inteq : integral equations (Fredholm/Volterra; ADM/HPM/HAM) ----
 add_library(nimblecas_inteq ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -2483,6 +2502,7 @@ target_sources(nimblecas_portfolio PUBLIC
 target_sources(nimblecas_portfolio PRIVATE src/portfolio/portfolio.cpp)
 target_link_libraries(nimblecas_portfolio
   PUBLIC nimblecas_analytics nimblecas_core std_module)
+nimblecas_use_service(nimblecas_portfolio nimblecas_port_linear_solver nimblecas_linear_solver_plugin)
 
 # ---- nimblecas.exotics : exotic-option pricing (CRR, barrier/lookback closed forms, CN PDE, basket MC) ----
 add_library(nimblecas_exotics ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -2495,8 +2515,10 @@ target_link_libraries(nimblecas_exotics
 add_library(nimblecas_yieldcurve ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_yieldcurve PUBLIC
   FILE_SET CXX_MODULES FILES src/yieldcurve/yieldcurve.cppm)
+target_sources(nimblecas_yieldcurve PRIVATE src/yieldcurve/yieldcurve.cpp)
 target_link_libraries(nimblecas_yieldcurve
   PUBLIC nimblecas_finance nimblecas_bigrational nimblecas_bigint nimblecas_core std_module)
+nimblecas_use_service(nimblecas_yieldcurve nimblecas_port_linear_solver nimblecas_linear_solver_plugin)
 
 # ---- nimblecas.fixedincome : sensitivities, cashflows, odd-period pricing, z-spread, FRN ----
 add_library(nimblecas_fixedincome ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -2509,8 +2531,10 @@ target_link_libraries(nimblecas_fixedincome
 add_library(nimblecas_riskextra ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_riskextra PUBLIC
   FILE_SET CXX_MODULES FILES src/riskextra/riskextra.cppm)
+target_sources(nimblecas_riskextra PRIVATE src/riskextra/riskextra.cpp)
 target_link_libraries(nimblecas_riskextra
   PUBLIC nimblecas_rng nimblecas_core std_module)
+nimblecas_use_service(nimblecas_riskextra nimblecas_port_linear_solver nimblecas_linear_solver_plugin)
 
 # ---- tests ----
 enable_testing()
@@ -6361,6 +6385,10 @@ nimblecas_add_plugin(nimblecas_mvpoly_plugin
   SOURCES src/plugins/mvpoly_plugin.cpp
   LIBS nimblecas_port_mvpoly nimblecas_mvpoly nimblecas_bigrational nimblecas_bigint)
 
+nimblecas_add_plugin(nimblecas_linear_solver_plugin
+  SOURCES src/plugins/linear_solver_plugin.cpp
+  LIBS nimblecas_port_linear_solver nimblecas_dense_solvers)
+
 nimblecas_add_plugin(nimblecas_sched_plugin
   SOURCES src/plugins/sched_plugin.cpp
   LIBS nimblecas_port_sched nimblecas_taskdag_sched nimblecas_taskdag nimblecas_parallel)
@@ -6384,6 +6412,12 @@ target_compile_definitions(plugin_tests PRIVATE
   NIMBLECAS_MVPOLY_PLUGIN_PATH="$<TARGET_FILE:nimblecas_mvpoly_plugin>"
   NIMBLECAS_SCHED_PLUGIN_PATH="$<TARGET_FILE:nimblecas_sched_plugin>")
 add_test(NAME plugin_tests COMMAND plugin_tests)
+add_executable(port_linear_solver_tests tests/port_linear_solver_tests.cpp)
+target_link_libraries(port_linear_solver_tests
+  PRIVATE nimblecas_port_linear_solver nimblecas_plugin nimblecas_nlsolve nimblecas_portfolio nimblecas_testing nimblecas_core std_module)
+add_test(NAME port_linear_solver_tests COMMAND port_linear_solver_tests)
+nimblecas_add_fuzz(port_linear_solver nimblecas_plugin)
+add_dependencies(port_linear_solver_fuzz nimblecas_linear_solver_plugin)
 
 add_executable(astrodynamics_tests tests/astrodynamics_tests.cpp)
 target_link_libraries(astrodynamics_tests
