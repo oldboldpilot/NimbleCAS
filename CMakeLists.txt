@@ -934,6 +934,15 @@ target_link_libraries(nimblecas_control_design
           nimblecas_diff nimblecas_evalnum nimblecas_odesolve)
 
 # ---- nimblecas.simulation : component and block models, index reduction, events ----
+add_library(nimblecas_tape ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_tape PUBLIC FILE_SET CXX_MODULES FILES src/tape/tape.cppm)
+target_sources(nimblecas_tape PRIVATE src/tape/tape.cpp)
+target_link_libraries(nimblecas_tape PUBLIC nimblecas_symbolic nimblecas_core std_module)
+add_executable(tape_tests tests/tape_tests.cpp)
+target_link_libraries(tape_tests
+  PRIVATE nimblecas_tape nimblecas_symbolic nimblecas_evalnum nimblecas_diff nimblecas_core
+          nimblecas_testing std_module)
+add_test(NAME tape_tests COMMAND tape_tests)
 add_library(nimblecas_simulation ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_simulation PUBLIC
   FILE_SET CXX_MODULES FILES src/simulation/simulation.cppm)
@@ -943,7 +952,7 @@ target_sources(nimblecas_simulation PRIVATE
   src/simulation/simulate.cpp
   src/simulation/library.cpp)
 target_link_libraries(nimblecas_simulation
-  PUBLIC nimblecas_linear_systems nimblecas_symbolic nimblecas_core std_module
+  PUBLIC nimblecas_linear_systems nimblecas_tape nimblecas_symbolic nimblecas_core std_module
   PRIVATE nimblecas_simplify nimblecas_diff nimblecas_evalnum nimblecas_graph nimblecas_odesolve)
 
 # ---- nimblecas.maxsat : weighted partial MaxSAT (core-guided, linear search, branch and bound) ----
@@ -3476,6 +3485,7 @@ target_link_libraries(simulation_tests
           nimblecas_testing std_module)
 add_test(NAME simulation_tests COMMAND simulation_tests)
 nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
+nimblecas_add_fuzz(tape nimblecas_symbolic nimblecas_evalnum nimblecas_diff)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)

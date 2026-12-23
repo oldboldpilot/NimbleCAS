@@ -3461,7 +3461,7 @@ solve_first_order_system	auto solve_first_order_system(const SystemOperator& f, 
 solve_higher_order	auto solve_higher_order(const HigherOrderOperator& f, const std::vector<Rational>& initial, std::size_t order) -> Result<PowerSeries>	Solve the scalar k-th order IVP u^{(k)} = f(u, u', ..., u^{(k-1)}) with initial data initial = [u(0), u'(0), ..., u^{(k-1)}(0)] (so k = initial.size()), as an exact truncated power series with `order` coefficients. Reduces to the first-order system y_j' = y_{j+1} (j < k-1), y_{k-1}' = f(y) via solve_first_order_system and returns the component y_0 = u. Failure modes (MathError::domain_error): order == 0, empty `initial` (k must be >= 1), or an empty operator. Errors from f or the engine are propagated.
 evaluate	auto evaluate(const PowerSeries& s, const Rational& x) -> Result<Rational>	Exact Horner evaluation of the TRUNCATED series s at the rational point x, i.e. the value of the polynomial c_0 + c_1 x + ... + c_{N-1} x^{N-1}. This is the value of the truncated series, NOT the exact ODE solution unless the series terminates; it is provided for checking and sampling. Any overflow in the rational arithmetic is propagated.)text",
 R"text(odesolve	docs/reference/odesolve.md	Numerical initial and boundary value problems: explicit, stiff, DAE and symplectic solvers with dense output, events and sensitivities.
-OdeEvent	struct OdeEvent	An event is a zero of g(t, y) along the solution. It is located on the continuous output. A crossing is a change of g from a strictly nonzero sign to zero or to the other sign. `direction` counts in the direction of integration: +1 only from negative to positive, -1 only from positive to negative, 0 both. Where g is zero to rounding at the start, or just after an event, the sign it is leaving with (its derivative along the flow) is taken as its sign, so that the same zero is not reported twice. g is sampled 8 times in each step: two crossings between neighbouring samples are not seen. Events that follow each other within 1000 units of rounding of t, as a bouncing ball does at rest, are not_converged.
+OdeEvent	struct OdeEvent	An event is a zero of g(t, y) along the solution. It is located on the continuous output. A crossing is a change of g from a strictly nonzero sign to zero or to the other sign. `direction` counts in the direction of integration: +1 only from negative to positive, -1 only from positive to negative, 0 both. Where g is zero to rounding at the start, or just after an event, the sign it is leaving with (its derivative along the flow) is taken as its sign, so that the same zero is not reported twice. g is sampled 8 times in each step; where the samples show it turning back from zero between them, or in the first or last interval, its extremum on the continuous output is searched, so that a pair of crossings is found. A pair that leaves no such trace in the samples, narrower than their spacing, is still not seen. Events that follow each other within 1000 units of rounding of t, as a bouncing ball does at rest, are not_converged.
 OdeOptions	struct OdeOptions	
 OdeStatistics	struct OdeStatistics	
 OdeEventRecord	struct OdeEventRecord	
@@ -4777,8 +4777,9 @@ Equation	struct Equation
 FlatModel	struct FlatModel	
 flatten	auto flatten(const Model& model) -> Checked<FlatModel>	
 Block	struct Block	
+Choice	struct Choice	One level of the choice of dummy derivatives: of the candidates, as many as there are equations are solved for instead of integrated.
 Structure	struct Structure	
-analyze	auto analyze(const FlatModel& flat) -> Checked<Structure>	Matching, Pantelides index reduction, choice of dummy derivatives at the initial values, block lower triangular form and tearing. Over- and underdetermined and structurally singular models are refused. The dummy derivatives are chosen once, at the start.
+analyze	auto analyze(const FlatModel& flat) -> Checked<Structure>	Matching, Pantelides index reduction, choice of dummy derivatives at the initial values, block lower triangular form and tearing. Over- and underdetermined and structurally singular models are refused. The dummy derivatives are those of the initial values; simulate chooses again when their pivots become small.
 SimulationOptions	struct SimulationOptions	
 EventRecord	struct EventRecord	
 Trajectory	struct Trajectory	
@@ -5347,6 +5348,29 @@ evaluate_constant_double	auto evaluate_constant_double(const Expr& u) -> Result<
 R"text(symint	docs/reference/symint.md	Expr-level symbolic integration (§7.19): linearity, power rule, an elementary table (exp/sin/cos/atan/asin/…) with linear substitution, and a bridge to the exact rational integrator; every antiderivative differentiates back to the integrand, else `not_implemented`.
 integrate	auto integrate(const Expr& f, std::string_view var) -> Result<Expr>	Indefinite integral int f dx (no constant of integration). Returns MathError::not_implemented when f lies outside the supported integrand class above.
 integrate_definite	auto integrate_definite(const Expr& f, std::string_view var, const Expr& a, const Expr& b) -> Result<Expr>	Definite integral int_a^b f dx, evaluated as F(b) - F(a) for an antiderivative F. Propagates not_implemented from the indefinite step; assumes F is continuous on the interval (it does not detect a pole between a and b).)text",
+R"text(tape	docs/reference/tape.md	Expressions compiled into one program with shared subexpressions, forward-mode derivatives on it, emission of C++.
+Instruction	struct Instruction	
+Tape	class Tape	
+Tape::compile	static auto compile(std::span<const Expr> outputs, std::span<const std::string> inputs) -> Result<Tape>	Each output of the expressions over the named inputs, "pi" and "e" being known. domain_error for an unknown symbol or function.
+Tape::run	auto run(std::span<const double> in, std::vector<double>& work, std::span<double> out) const -> Result<void>	Fills out with the outputs. domain_error when the sizes are wrong, or some value on the way is not finite. work is scratch space, resized as needed.
+Tape::input_count	auto input_count() const -> std::size_t	
+Tape::output_count	auto output_count() const -> std::size_t	
+Tape::instruction_count	auto instruction_count() const -> std::size_t	
+Tape::to_cpp	auto to_cpp(std::string_view name) const -> Result<std::string>	A C++23 function `inline void name(std::span<const double, I> in, std::span<double, O> out)` computing the same; it needs <cmath>, <numbers> and <span>, or import std. It does not check for values that are not finite. domain_error unless name is an identifier.
+Builder	class Builder	Builds a tape. Equal subexpressions get the same node.
+Builder::constant	auto constant(double v) -> Node	
+Builder::named	auto named(std::string_view name) const -> Result<Node>	domain_error when there is no input or binding of that name.
+Builder::bind	auto bind(const std::string& name, Node node) -> void	Later expressions read `name` as this node.
+Builder::compile	auto compile(const Expr& e) -> Result<Node>	
+Builder::sum	auto sum(Node a, Node b) -> Node	
+Builder::product	auto product(Node a, Node b) -> Node	
+Builder::quotient	auto quotient(Node a, Node b) -> Node	
+Builder::negate	auto negate(Node a) -> Node	
+Builder::derivative	auto derivative(Node of, Node by) -> Result<Node>	The derivative of `of` by the node `by`, everything not depending on `by` being constant. not_implemented through gamma and lgamma.
+Builder::replace	auto replace(Node of, Node from, Node to) -> Node	`of` with the node `from` replaced by `to`.
+Builder::support	auto support(Node of) const -> std::vector<std::size_t>	The inputs `of` depends on, by position, sorted.
+Builder::evaluate	auto evaluate(Node of, std::span<const double> in) const -> Result<double>	The value at the given inputs. domain_error when it is not finite.
+Builder::finish	auto finish(std::span<const Node> outputs) const -> Result<Tape>	A program for these nodes only.)text",
 R"text(taskdag	docs/reference/taskdag.md	Deterministic single-node task-DAG scheduler over `parallel`: an acyclic-by-construction `TaskGraph`, wavefront `serial_executor`/`local_parallel_executor` (bit-identical outputs), `TaskRegistry` and `add_named_task` for named ops, and deterministic error poisoning — a documented backend seam.
 TaskRegistry	class TaskRegistry	Registry mapping versioned OpId strings to executable TaskFn bodies. The coordinator and worker processes populate an identical registry at startup.
 TaskRegistry::register_op	auto register_op(OpId id, TaskFn fn) -> Result<void>	Registers `fn` under `id`. Fails with domain_error if `id` violates the OpId grammar (<domain>.<op>/v<N>, ASCII, <= 256 bytes) or is already registered.
