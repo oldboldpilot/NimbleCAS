@@ -3777,8 +3777,8 @@ add_test(NAME parallel_tests COMMAND parallel_tests)
 # ---- nimblecas.gpu : CUDA GPU acceleration (ROADMAP 5) — opt-in via -DNIMBLECAS_CUDA=ON --
 # The .cu is compiled by nvcc INDEPENDENTLY (a custom command -> static archive), never
 # through CMake's CUDA language, so the global clang/libc++ canonical flags (which nvcc
-# cannot parse) never reach it. The kernels are reached over the plain C ABI of
-# src/gpu/gpu_bridge.h; only POD crosses the nvcc <-> clang boundary.
+# cannot parse) never reach it. The kernels are reached through the functions of
+# src/gpu/gpu_bridge.h; only spans and plain structs cross the nvcc <-> clang boundary.
 # ---- nimblecas.memo_postgres : a DistributedMemo backed by a PostgreSQL table ----
 #
 # OPT-IN. This is the only module with a third-party runtime dependency (libpq), and the build is
@@ -3846,6 +3846,7 @@ if(NIMBLECAS_CUDA AND NOT WIN32)
   get_filename_component(_cuda_libdir "${NIMBLECAS_CUDART}" DIRECTORY)
 
   set(_gpu_src "${CMAKE_SOURCE_DIR}/src/gpu/gpu_kernels.cu")
+  set(_gpu_krylov_src "${CMAKE_SOURCE_DIR}/src/gpu/gpu_krylov_kernels.cu")
   set(_gpu_pricing_src "${CMAKE_SOURCE_DIR}/src/gpu/gpu_pricing_kernels.cu")
   set(_gpu_asian_src "${CMAKE_SOURCE_DIR}/src/gpu/gpu_asian_kernels.cu")
   set(_gpu_sweep_src "${CMAKE_SOURCE_DIR}/src/gpu/gpu_sweep_kernels.cu")
@@ -3860,11 +3861,14 @@ if(NIMBLECAS_CUDA AND NOT WIN32)
   set(_gpu_lib "${CMAKE_BINARY_DIR}/libnimblecas_gpu_kernels.a")
   add_custom_command(
     OUTPUT "${_gpu_lib}"
-    COMMAND "${NIMBLECAS_NVCC}" -O3 -std=c++17 -arch=${NIMBLECAS_CUDA_ARCH} -Xcompiler -fPIC
+    COMMAND "${NIMBLECAS_NVCC}" -O3 -std=c++20 -arch=${NIMBLECAS_CUDA_ARCH} -Xcompiler -fPIC
+            -DNIMBLECAS_GPU_CUDA
             -I "${CMAKE_SOURCE_DIR}/src/gpu" -lib
-            "${_gpu_src}" "${_gpu_pricing_src}" "${_gpu_asian_src}" "${_gpu_sweep_src}" "${_gpu_barrier_src}" "${_gpu_lsm_src}" "${_gpu_control_src}" "${_gpu_wavelet_src}" "${_gpu_qmc_src}" "${_gpu_lmfit_src}" "${_gpu_logic_src}" "${_gpu_special_sde_src}" -o "${_gpu_lib}"
-    DEPENDS "${_gpu_src}" "${_gpu_pricing_src}" "${_gpu_asian_src}" "${_gpu_sweep_src}" "${_gpu_barrier_src}" "${_gpu_lsm_src}" "${_gpu_control_src}" "${_gpu_wavelet_src}" "${_gpu_qmc_src}" "${_gpu_lmfit_src}" "${_gpu_logic_src}" "${_gpu_special_sde_src}"
-            "${CMAKE_SOURCE_DIR}/src/gpu/gpu_bridge.h" "${CMAKE_SOURCE_DIR}/src/gpu/gpu_special_sde_device.cuh"
+            "${_gpu_src}" "${_gpu_krylov_src}" "${_gpu_pricing_src}" "${_gpu_asian_src}" "${_gpu_sweep_src}" "${_gpu_barrier_src}" "${_gpu_lsm_src}" "${_gpu_control_src}" "${_gpu_wavelet_src}" "${_gpu_qmc_src}" "${_gpu_lmfit_src}" "${_gpu_logic_src}" "${_gpu_special_sde_src}" -o "${_gpu_lib}"
+    DEPENDS "${_gpu_src}" "${_gpu_krylov_src}" "${_gpu_pricing_src}" "${_gpu_asian_src}" "${_gpu_sweep_src}" "${_gpu_barrier_src}" "${_gpu_lsm_src}" "${_gpu_control_src}" "${_gpu_wavelet_src}" "${_gpu_qmc_src}" "${_gpu_lmfit_src}" "${_gpu_logic_src}" "${_gpu_special_sde_src}"
+            "${CMAKE_SOURCE_DIR}/src/gpu/gpu_bridge.h" "${CMAKE_SOURCE_DIR}/src/gpu/gpu_device_buffer.cuh"
+            "${CMAKE_SOURCE_DIR}/src/gpu/gpu_random.cuh" "${CMAKE_SOURCE_DIR}/src/gpu/gpu_monte_carlo.cuh"
+            "${CMAKE_SOURCE_DIR}/src/gpu/gpu_special_sde_device.cuh"
 
     VERBATIM
     COMMENT "nvcc: building CUDA GPU kernels (-arch=${NIMBLECAS_CUDA_ARCH})")
@@ -3873,6 +3877,13 @@ if(NIMBLECAS_CUDA AND NOT WIN32)
   add_library(nimblecas_gpu ${NIMBLECAS_MODULE_LINK_TYPE})
   target_sources(nimblecas_gpu PUBLIC FILE_SET CXX_MODULES FILES src/gpu/gpu.cppm)
   target_include_directories(nimblecas_gpu PRIVATE "${CMAKE_SOURCE_DIR}/src/gpu")
+  # The bridge passes cuda::std::span, the one span type that nvcc with libstdc++ and clang with
+  # libc++ mangle alike. It must come from the toolkit of nvcc: another version may differ.
+  target_compile_definitions(nimblecas_gpu PRIVATE NIMBLECAS_GPU_CUDA)
+  find_path(NIMBLECAS_CUDA_STD cuda/std/span
+    HINTS "${_cuda_bin}/../include/cccl" "${_cuda_bin}/../include" NO_DEFAULT_PATH REQUIRED)
+  target_include_directories(nimblecas_gpu SYSTEM PRIVATE
+    "${NIMBLECAS_CUDA_STD}" "${_cuda_bin}/../include")
   add_dependencies(nimblecas_gpu nimblecas_gpu_kernels)
   target_link_libraries(nimblecas_gpu
     PUBLIC nimblecas_core nimblecas_krylov nimblecas_pricing nimblecas_optstrat nimblecas_futures
@@ -3889,6 +3900,12 @@ if(NIMBLECAS_CUDA AND NOT WIN32)
   set_target_properties(gpu_tests PROPERTIES BUILD_RPATH "${_cuda_libdir}")
   add_test(NAME gpu_tests COMMAND gpu_tests)
 
+  nimblecas_add_fuzz(gpu nimblecas_krylov nimblecas_logic_index nimblecas_pricing nimblecas_optstrat
+    nimblecas_futures nimblecas_control nimblecas_wavelets nimblecas_qmc nimblecas_special
+    nimblecas_sde nimblecas_fft nimblecas_search nimblecas_ratpoly)
+  add_dependencies(gpu_fuzz nimblecas_gpu_kernels)
+  set_target_properties(gpu_fuzz PROPERTIES BUILD_RPATH "${_cuda_libdir}")
+
   add_executable(gpu_deriv_bench tools/gpu_deriv_bench.cpp)
   add_dependencies(gpu_deriv_bench nimblecas_gpu_kernels)
   target_link_libraries(gpu_deriv_bench
@@ -3898,6 +3915,7 @@ if(NIMBLECAS_CUDA AND NOT WIN32)
   set_target_properties(gpu_deriv_bench PROPERTIES BUILD_RPATH "${_cuda_libdir}")
 endif()
 
+# The bridge passes std::span, so hipcc must use the standard library of the module, libc++.
 option(NIMBLECAS_ROCM "Build the ROCm/HIP GPU kernels for special/sde (requires hipcc)" OFF)
 if(NIMBLECAS_ROCM AND NOT WIN32 AND NOT NIMBLECAS_CUDA)
   find_program(NIMBLECAS_HIPCC hipcc HINTS /opt/rocm/bin ENV ROCM_PATH REQUIRED)
@@ -3905,9 +3923,10 @@ if(NIMBLECAS_ROCM AND NOT WIN32 AND NOT NIMBLECAS_CUDA)
   set(_rocm_obj "${CMAKE_BINARY_DIR}/gpu_rocm_kernels.o")
   add_custom_command(
     OUTPUT "${_rocm_obj}"
-    COMMAND "${NIMBLECAS_HIPCC}" -O3 -std=c++17 -fPIC -I "${CMAKE_SOURCE_DIR}/src/gpu"
-            -c "${_rocm_src}" -o "${_rocm_obj}"
+    COMMAND "${NIMBLECAS_HIPCC}" -O3 -std=c++20 -stdlib=libc++ -fPIC
+            -I "${CMAKE_SOURCE_DIR}/src/gpu" -c "${_rocm_src}" -o "${_rocm_obj}"
     DEPENDS "${_rocm_src}" "${CMAKE_SOURCE_DIR}/src/gpu/gpu_bridge.h"
+            "${CMAKE_SOURCE_DIR}/src/gpu/gpu_random.cuh"
             "${CMAKE_SOURCE_DIR}/src/gpu/gpu_special_sde_device.cuh"
     VERBATIM
     COMMENT "hipcc: building ROCm/HIP GPU kernels")

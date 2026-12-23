@@ -344,11 +344,11 @@ auto main() -> int {
                            "dropped nc_add result is a dropped overflow check");
                   t.expect(src->contains("__device__ inline auto p_eval_poly_2("),
                            "predicate function is decorated with __device__ inline");
-                  t.expect(src->contains("__global__ void p_eval_poly_2_batch(int n, unsigned char* ok, const nc_int* arg0, nc_int* arg1)"),
+                  t.expect(src->contains("__global__ void p_eval_poly_2_batch(nc_span<unsigned char> ok, nc_span<const nc_int> arg0, nc_span<nc_int> arg1)"),
                            "global batch kernel is emitted with exact parameter qualifiers");
-                  t.expect(src->contains("const int i = blockIdx.x * blockDim.x + threadIdx.x;"),
+                  t.expect(src->contains("const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x"),
                            "batch kernel computes flat lane index from block and thread dimensions");
-                  t.expect(src->contains("if (i >= n) { return; }"),
+                  t.expect(src->contains("if (i >= ok.size()) { return; }"),
                            "batch kernel guards against thread indices exceeding batch length");
                   t.expect(src->contains("ok[i] = p_eval_poly_2(arg0[i], arg1[i]) ? 1 : 0;"),
                            "batch kernel invokes device predicate and records success in ok mask");
@@ -374,7 +374,7 @@ auto main() -> int {
                            "CUDA 128-bit defines nc_int as __int128");
                   t.expect(src->contains("__device__ [[nodiscard]] inline auto nc_add"),
                            "CUDA 128-bit helpers are marked __device__ inline");
-                  t.expect(src->contains("__global__ void p_eval_poly_2_batch(int n, unsigned char* ok, const nc_int* arg0, nc_int* arg1)"),
+                  t.expect(src->contains("__global__ void p_eval_poly_2_batch(nc_span<unsigned char> ok, nc_span<const nc_int> arg0, nc_span<nc_int> arg1)"),
                            "CUDA 128-bit batch kernel is emitted");
               })
         .test("triton_emission_emits_jit_decorated_kernel_with_lane_masks_and_elementwise_loads",

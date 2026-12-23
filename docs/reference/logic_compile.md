@@ -353,6 +353,18 @@ std::string cuda_source = compile(program, entry, cuda_opts).value();
 // cuda_source contains a __device__ function and a __global__ batch kernel
 ```
 
+The kernel takes one `nc_span` (`cuda::std::span`) for the success flags and one for each argument.
+The file also defines `nc_device_buffer<T>`, which owns such memory on the device:
+
+```cpp
+const nc_device_buffer<nc_int> in(rows);
+const nc_device_buffer<nc_int> out(rows);
+const nc_device_buffer<unsigned char> ok(rows);
+if (in && out && ok && in.upload(host_in)) {
+    p_fib_2_batch<<<blocks, threads>>>(ok.view(), in.view(), out.view());
+}
+```
+
 ## See also
 
 - [`nimblecas.logic`](logic.md) — the Prolog resolution engine.
