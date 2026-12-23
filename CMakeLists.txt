@@ -3349,6 +3349,19 @@ target_link_libraries(chaos_tests
 add_test(NAME chaos_tests COMMAND chaos_tests)
 nimblecas_add_fuzz(chaos nimblecas_discrete_maps nimblecas_odesolve)
 
+# ---- nimblecas.fractals : IFS dimension, Mandelbrot and Julia membership ----
+add_library(nimblecas_fractals ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_fractals PUBLIC
+  FILE_SET CXX_MODULES FILES src/fractals/fractals.cppm)
+target_sources(nimblecas_fractals PRIVATE src/fractals/fractals.cpp)
+target_link_libraries(nimblecas_fractals
+  PUBLIC nimblecas_core nimblecas_planar_systems std_module)
+add_executable(fractals_tests tests/fractals_tests.cpp)
+target_link_libraries(fractals_tests
+  PRIVATE nimblecas_fractals nimblecas_planar_systems nimblecas_core nimblecas_testing std_module)
+add_test(NAME fractals_tests COMMAND fractals_tests)
+nimblecas_add_fuzz(fractals nimblecas_planar_systems)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
