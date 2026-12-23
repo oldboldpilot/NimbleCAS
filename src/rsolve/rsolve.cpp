@@ -361,20 +361,29 @@ using Rows = std::vector<std::vector<BigRational>>;
     return solution;
 }
 
-// The largest s with s*s dividing n that trial division up to 100000 finds.
-[[nodiscard]] auto square_part(BigInt n) -> BigInt {
+// The largest s with s*s dividing n that trial division finds: every s up to 100000 for an n
+// that fits int64, up to 1000 beyond that, where each BigInt division is much dearer.
+[[nodiscard]] auto square_part(const BigInt& n) -> BigInt {
     auto s = BigInt::from_i64(1);
-    for (std::int64_t p = 2; p <= 100000; ++p) {
-        const auto prime_square = BigInt::from_i64(p * p);
-        if (n.abs() < prime_square) {
-            break;
+    if (auto small = to_i64(n)) {
+        std::int64_t found = 1;
+        for (std::int64_t p = 2; p <= 100000; ++p) {
+            while (*small % (p * p) == 0) {
+                *small /= p * p;
+                found *= p;
+            }
         }
+        return BigInt::from_i64(found);
+    }
+    auto rest = n;
+    for (std::int64_t p = 2; p <= 1000; ++p) {
+        const auto prime_square = BigInt::from_i64(p * p);
         while (true) {
-            const auto qr = n.divmod(prime_square);
+            const auto qr = rest.divmod(prime_square);
             if (!qr || !qr->second.is_zero()) {
                 break;
             }
-            n = qr->first;
+            rest = qr->first;
             s = s.multiply(BigInt::from_i64(p));
         }
     }

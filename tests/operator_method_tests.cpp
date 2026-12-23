@@ -112,6 +112,13 @@ auto main() -> int {
                   t.expect(f && particular_solution(big, *f).has_value() == false,
                            "large numbers are refused");
               })
+        .test("irrational_roots_of_large_coefficients",
+              [](TestContext& t) {
+                  const auto basis = complementary_basis(BigRationalPoly::from_coeffs(
+                      {q(74209550107, 8835700), q(-13, 7), q(-11870)}));
+                  // The radicand of these roots does not fit int64, so there is no Expr for them.
+                  t.expect(basis.error() == MathError::overflow, "radicand beyond int64");
+              })
         .test("annihilator",
               [](TestContext& t) {
                   // x e^(2x) + sin 3x: (D-2)^2 (D^2+9).
