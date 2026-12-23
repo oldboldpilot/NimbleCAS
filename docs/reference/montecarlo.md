@@ -94,8 +94,8 @@ RNG; they are the numerical-`f64` counterparts of the exact-`Q` estimators in
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
-| `sample_mean` | `[[nodiscard]] auto sample_mean(std::span<const double> data) -> Result<double>` | Arithmetic mean of the sample. `domain_error` on an empty span. |
-| `sample_variance` | `[[nodiscard]] auto sample_variance(std::span<const double> data, bool sample = true) -> Result<double>` | Variance via a numerically stable two-pass computation (mean, then summed squared deviations). With `sample == true` the **unbiased** estimator with Bessel's `(n − 1)` correction is used and at least **2** points are required; with `sample == false` the **population** variance (divide by `n`) is returned and a single point is allowed. An empty span is always a `domain_error`. |
+| `sample_mean` | `[[nodiscard]] auto sample_mean(std::span<const double> data) -> Result<double>` | Arithmetic mean of the sample. `domain_error` on an empty span or a NaN/infinite value; `overflow` if the sum leaves the range of a `double`. |
+| `sample_variance` | `[[nodiscard]] auto sample_variance(std::span<const double> data, bool sample = true) -> Result<double>` | Variance via a numerically stable two-pass computation (mean, then summed squared deviations). With `sample == true` the **unbiased** estimator with Bessel's `(n − 1)` correction is used and at least **2** points are required; with `sample == false` the **population** variance (divide by `n`) is returned and a single point is allowed. An empty span, a NaN/infinite value, or a result outside the range of a `double` is a `domain_error` (the first two) or `overflow` (the last). |
 
 ## Error model
 
@@ -104,8 +104,10 @@ RNG; they are the numerical-`f64` counterparts of the exact-`Q` estimators in
 | `integrate` with `b < a`, or `samples == 0` | `MathError::domain_error` |
 | `integrate` / `integrate_parallel` / `rejection_sample` with an empty function, or a NaN or infinite bound (since 2026-10-24; these used to throw or return NaN) | `MathError::domain_error` |
 | `integrate` / `integrate_parallel` / `rejection_sample` with finite bounds whose width `b − a` overflows | `MathError::overflow` |
-| `rejection_sample` with a NaN ceiling `m_bound` | `MathError::domain_error` |
-| `estimate_pi` / `estimate_pi_parallel` with `samples > 2^63` (counters `2i`, `2i+1` would wrap) | `MathError::domain_error` |
+| `rejection_sample` with a NaN or infinite ceiling `m_bound` | `MathError::domain_error` |
+| `rejection_sample` with `max_trials` above `kMaxMontecarloSamples` | `MathError::not_implemented` |
+| `integrate` / `integrate_parallel` with a result outside the range of a `double` (e.g. a huge width times a huge `f`) | `MathError::overflow` |
+| `integrate` / `integrate_parallel` / `estimate_pi` / `estimate_pi_parallel` with `samples` above `kMaxMontecarloSamples` (2^40; the cost is linear in it with no way to refine faster) | `MathError::not_implemented` |
 | `integrate_parallel` with `b < a`, or `samples == 0` | `MathError::domain_error` |
 | `estimate_pi` / `estimate_pi_parallel` with `samples == 0` | `MathError::domain_error` |
 | `rejection_sample` with `b < a`, `m_bound ≤ 0`, `want == 0`, or `max_trials == 0` | `MathError::domain_error` |
