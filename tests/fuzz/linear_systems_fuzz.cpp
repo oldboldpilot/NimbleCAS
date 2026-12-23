@@ -149,6 +149,132 @@ auto zeros_law(std::int64_t rows, std::int64_t cols) -> Verdict {
     return holds(m.values.size() == static_cast<std::size_t>(rows * cols) && size_of(m) == 0.0, "zeros");
 }
 
+// The zeros of D + sum c_i b_i / (s - p_i), for poles and direct terms of any size and the
+// states in any units: as many as the relative degree leaves, and the function vanishes there.
+auto transfer_zeros_law(std::int64_t seed) -> Verdict {
+    Random r(seed);
+    const std::size_t n = 1 + r.below(4);
+    const double rate = std::pow(10.0, static_cast<double>(r.integer(0, 6)));
+    const double gain = std::pow(10.0, static_cast<double>(r.integer(-2, 3)));
+    const bool direct = r.below(4) != 0;
+    const double d =
+        direct ? std::pow(10.0, static_cast<double>(r.integer(-6, 0))) : 0.0;
+    auto a = lti::zeros(n, n);
+    auto b = lti::zeros(n, 1);
+    auto c = lti::zeros(1, n);
+    std::vector<double> poles;
+    std::vector<double> weights;  // c_i b_i
+    for (std::size_t i = 0; i < n; ++i) {
+        const double pole =
+            -rate * (static_cast<double>(2 * i + 1) + 0.5 * static_cast<double>(r.integer(0, 2)));
+        const double weight = gain * gain * static_cast<double>(r.integer(1, 4));
+        const double unit = std::pow(10.0, static_cast<double>(r.integer(-4, 4)));
+        a.ref(i, i) = pole;
+        b.ref(i, 0) = gain * unit;
+        c.ref(0, i) = weight / (gain * unit);
+        poles.push_back(pole);
+        weights.push_back(weight);
+    }
+    const auto system = make_state_space(a, b, c, lti::RealMatrix{.rows = 1, .cols = 1, .values = {d}});
+    if (!system) {
+        return "no system";
+    }
+    const auto found = lti::zeros(*system);
+    if (!found) {
+        return "refused";
+    }
+    const std::size_t want = direct ? n : n - 1;
+    if (found->size() != want) {
+        return std::format("{} zeros, not {}: n {} rate {} gain {} d {}", found->size(), want, n,
+                           rate, gain, d);
+    }
+    for (const auto& z : *found) {
+        std::complex<double> value = d;
+        double size = std::abs(d);
+        for (std::size_t i = 0; i < n; ++i) {
+            const auto term = weights.at(i) / (z - poles.at(i));
+            value += term;
+            size += std::abs(term);
+        }
+        // The distance to the true zero, by Newton's step on G, is small beside the zero.
+        std::complex<double> slope = 0.0;
+        for (std::size_t i = 0; i < n; ++i) {
+            slope -= weights.at(i) / ((z - poles.at(i)) * (z - poles.at(i)));
+        }
+        if (!(std::abs(value) <= 1e-7 * std::abs(slope) * (std::abs(z) + rate) + 1e-12 * size)) {
+            return std::format("G({}) = {} of {}: rate {} gain {} d {}", z.real(),
+                               std::abs(value), size, rate, gain, d);
+        }
+    }
+    return fuzz::pass();
+}
+
+// Two inputs and two outputs: as many zeros as states when D is regular, each a zero of
+// det (D + sum c_i b_i' / (s - p_i)) by Newton's step on it.
+auto square_zeros_law(std::int64_t seed) -> Verdict {
+    Random r(seed);
+    const std::size_t n = 1 + r.below(4);
+    const double rate = std::pow(10.0, static_cast<double>(r.integer(0, 6)));
+    const double small = std::pow(10.0, static_cast<double>(r.integer(-4, 0)));
+    auto a = lti::zeros(n, n);
+    auto b = lti::zeros(n, 2);
+    auto c = lti::zeros(2, n);
+    const double corner = static_cast<double>(r.integer(-1, 1));
+    const lti::RealMatrix d{.rows = 2, .cols = 2,
+                            .values = {small, small * corner, 0.0, small * 2.0}};
+    std::vector<double> poles;
+    for (std::size_t i = 0; i < n; ++i) {
+        poles.push_back(-rate * static_cast<double>(2 * i + 1));
+        a.ref(i, i) = poles.back();
+        const double unit = std::pow(10.0, static_cast<double>(r.integer(-4, 4)));
+        for (std::size_t k = 0; k < 2; ++k) {
+            b.ref(i, k) = unit * static_cast<double>(r.integer(-3, 3));
+        }
+        for (std::size_t k = 0; k < 2; ++k) {
+            c.ref(k, i) = static_cast<double>(r.integer(-3, 3)) / unit;
+        }
+    }
+    const auto system = make_state_space(a, b, c, d);
+    if (!system) {
+        return "no system";
+    }
+    const auto found = lti::zeros(*system);
+    if (!found) {
+        return "refused";
+    }
+    if (found->size() != n) {
+        return std::format("{} zeros, not {}: rate {} d {}", found->size(), n, rate, small);
+    }
+    for (const auto& z : *found) {
+        using Two = std::array<std::complex<double>, 4>;
+        Two g{d.values.at(0), d.values.at(1), d.values.at(2), d.values.at(3)};
+        Two slope{};
+        double size = 2.0 * small * small;
+        bool at_pole = false;
+        for (std::size_t i = 0; i < n; ++i) {
+            const auto gap = z - poles.at(i);
+            // A mode that no input or output sees keeps its pole as a zero.
+            at_pole = at_pole || std::abs(gap) <= 1e-9 * rate;
+            for (std::size_t k = 0; k < 4; ++k) {
+                const double weight = c.at(k / 2, i) * b.at(i, k % 2);
+                g.at(k) += weight / gap;
+                slope.at(k) -= weight / (gap * gap);
+                size += std::norm(weight / gap);
+            }
+        }
+        if (at_pole) {
+            continue;
+        }
+        const auto det = g[0] * g[3] - g[1] * g[2];
+        const auto change = slope[0] * g[3] + g[0] * slope[3] - slope[1] * g[2] - g[1] * slope[2];
+        if (!(std::abs(det) <= 1e-6 * std::abs(change) * (std::abs(z) + rate) + 1e-10 * size)) {
+            return std::format("det G({}, {}) = {}: rate {} d {} n {}", z.real(), z.imag(),
+                               std::abs(det), rate, small, n);
+        }
+    }
+    return fuzz::pass();
+}
+
 auto identity_law(std::int64_t seed) -> Verdict {
     Random r(seed);
     const std::size_t n = r.below(6);
@@ -1769,6 +1895,8 @@ auto main() -> int {
     const auto coefficients = fuzz::vectors_of(fuzz::mixed(small, fuzz::any_real(), 0.05), 0, 5);
     return fuzz::Suite("fuzz: nimblecas.linear_systems", 120)
         .function("zeros", zeros_law, size, size)
+        .function("zeros", transfer_zeros_law, seed)
+        .function("zeros", square_zeros_law, seed)
         .function("identity", identity_law, seed)
         .function("from_rows", from_rows_law, fuzz::vectors_of(fuzz::vectors_of(small, 0, 3), 0, 4))
         .function("multiply", multiply_law, seed)

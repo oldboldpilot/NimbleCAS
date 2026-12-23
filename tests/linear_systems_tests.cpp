@@ -103,6 +103,18 @@ auto conversions(TestContext& t) -> void {
     const auto z = zeros(three_state()).value();
     t.expect(z.size() == 1 && near(z.at(0).real(), -3.5) && near(z.at(0).imag(), 0),
              "transmission zero");
+    // Zeros of a fast system with a small direct term: D is not zero beside |A|.
+    const auto fast = make_state_space(matrix({{-1e6, 0}, {0, -3e6}}), matrix({{1e3}, {1e3}}),
+                                       matrix({{1e3, 1e3}}), matrix({{1e-3}}))
+                          .value();
+    auto q = zeros(fast).value();
+    std::ranges::sort(q, {}, [](const auto& v) { return v.real(); });
+    const double sum = -4e6 - 2e9;
+    const double product = 3e12 + 4e15;
+    const double large = 0.5 * (sum - std::sqrt(sum * sum - 4 * product));
+    t.expect(q.size() == 2 && std::abs(q.at(0).real() / large - 1) < 1e-9 &&
+                 std::abs(q.at(1).real() / (product / large) - 1) < 1e-9,
+             "fast zeros");
     // A MIMO transfer matrix realized and read back.
     const TransferMatrix m{.outputs = 2, .inputs = 2,
                            .entries = {tf({1}, {1, 1}), tf({1}, {2, 1}), tf({1}, {1, 1}),

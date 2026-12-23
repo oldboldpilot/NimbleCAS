@@ -52,8 +52,8 @@ selected on the **exact** matrix (the first two use the embedding):
   entirely. `iM` is Hermitian when `M` is skew-Hermitian
   (`(iM)† = −i M† = −i(−M) = iM`), so the Hermitian path applied to `iM` yields
   its real eigenvalues `μₖ`, and `M`'s eigenvalues are the purely imaginary
-  `λₖ = −i·μₖ` (real part **exactly `0.0`**). E.g. `diag(i, −i)` maps to the
-  Hermitian `diag(1, −1)`, giving `μ = {1, −1}` and `λ = {−i, i}`.
+  `λₖ = −i·μₖ` (real part **exactly `0.0`**). E.g. `diag(i, −i)` gives
+  `iM = diag(−1, 1)`, so `μ = {−1, 1}` and `λ = {i, −i}`.
 - **General `M`** (neither of the above; includes unitary and normal) — the
   complex Schur decomposition `M = U T U*` is computed, and the eigenvalues are
   the diagonal of `T`. The embedding is not used on this path.
@@ -79,8 +79,10 @@ both correctness and the honesty of the output:
 
 A component is emitted as exactly zero **only** because the structure was *proven*
 on the exact entries — never merely observed to be small in the float result. A
-block that fails to converge surfaces as an honest `MathError::not_implemented`
-(inherited from [`numeigen`](numeigen.md)), never a partial or invented spectrum.
+block that fails to converge on the Hermitian or skew-Hermitian route surfaces as an
+honest `MathError::not_implemented` (inherited from [`numeigen`](numeigen.md)); the
+general Schur route reports `MathError::not_converged`. Neither gives a partial or
+invented spectrum.
 
 **Repeated eigenvalues.** A repeated eigenvalue without a full set of eigenvectors
 is found only to about the square root of the rounding unit, or a higher root.
@@ -110,14 +112,18 @@ matrix yields an empty vector.
 | `m` is non-square | `MathError::domain_error` |
 | `hermitian_eigenvalues`: `m` is not Hermitian | `MathError::domain_error` |
 | A negative or NaN `tol` | `MathError::domain_error` |
-| More than 2000 rows (`kMaxDenseSize`, from `eigensolve`) | `MathError::not_implemented` |
-| a deflation block does not converge within `max_iter` | `MathError::not_implemented` (honest "not solved") |
+| General route: more than 2000 rows (`kMaxDenseSize`, from `eigensolve`) | `MathError::not_implemented` |
+| Hermitian or skew-Hermitian route: more than 500 rows (the `2n` embedding exceeds `numeigen`'s 1000-row cap) | `MathError::not_implemented` |
+| a deflation block (Hermitian or skew-Hermitian route) does not converge within `max_iter` | `MathError::not_implemented` (honest "not solved") |
+| the general route's Schur decomposition does not converge | `MathError::not_converged` |
 | index arithmetic for the `2n×2n` embedding would overflow `std::size_t` | `MathError::overflow` |
 | entry-operation overflow while probing structure (e.g. `is_hermitian`) | propagated from [`cmatrix`](cmatrix.md) (`overflow`) |
 
 A `0×0` matrix is **not** an error: its spectrum is the empty vector.
 
 ## Worked example
+
+The plain calls below cover the skew-Hermitian, general, conjugate-pair and non-Hermitian cases.
 
 ```cpp
 import std;
@@ -131,14 +137,8 @@ auto cx = [](std::int64_t re, std::int64_t im) {
     return Complex::make(Rational::from_int(re), Rational::from_int(im));
 };
 
-// Hermitian [[2, i], [-i, 2]] has the REAL spectrum {1, 3}.
-const auto H = ComplexMatrix::from_rows({{cx(2, 0), cx(0, 1)},
-                                         {cx(0, -1), cx(2, 0)}}).value();
-const auto hr = hermitian_eigenvalues(H).value();   // {1.0, 3.0}, ascending
-const auto hc = eigenvalues(H).value();              // {1, 3} with imaginary part exactly 0
-
 // skew-Hermitian diag(i, -i): purely imaginary CONJUGATE pair {i, -i}, real part exactly 0.
-// Recovered exactly via the iM-Hermitian reduction (iM = diag(1, -1)).
+// Recovered exactly via the iM-Hermitian reduction (iM = diag(-1, 1)).
 const auto S = ComplexMatrix::from_rows({{cx(0, 1), cx(0, 0)},
                                          {cx(0, 0), cx(0, -1)}}).value();
 const auto se = eigenvalues(S).value();              // {i, -i}
@@ -146,7 +146,7 @@ const auto se = eigenvalues(S).value();              // {i, -i}
 // General upper-triangular [[1+i, 5], [0, 2-3i]]: eigenvalues are the diagonal {1+i, 2-3i}.
 const auto G = ComplexMatrix::from_rows({{cx(1, 1), cx(5, 0)},
                                          {cx(0, 0), cx(2, -3)}}).value();
-const auto ge = eigenvalues(G).value();              // {1+i, 2-3i}, each with det(λI−G) ≈ 0
+const auto ge = eigenvalues(G).value();              // {1+i, 2-3i}
 
 // A real matrix with a complex-conjugate spectrum goes through the complex Schur form.
 const auto R = ComplexMatrix::from_rows({{cx(1, 0), cx(-2, 0)},

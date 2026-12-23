@@ -93,13 +93,23 @@ auto derivatives(int j, Complex z, Complex tau, Complex step) -> fuzz::Verdict {
     Complex sum;
     Complex power = 1.0;
     double size = 0.0;
+    std::vector<double> sizes;
     for (int k = 0; k <= 12; ++k) {
         const Complex term = theta(j, z, tau, k) * power;
         sum += term;
-        size += std::abs(term);
+        sizes.push_back(std::abs(term));
+        size += sizes.back();
         power *= h / (k + 1.0);
     }
-    if (!close(theta(j, z + h, tau), sum, 1e-13, size)) {
+    // The terms from 13 on: the terms fall faster than the powers of the ratio that the last ones have on average.
+    double ratio = 0.0;
+    for (const auto& [k, term] : std::views::zip(std::views::iota(0, 13), sizes) | std::views::drop(9)) {
+        ratio = std::max(ratio, std::pow(term / size, 1.0 / k));
+    }
+    if (ratio > 0.5) {
+        return fuzz::skip();
+    }
+    if (!close(theta(j, z + h, tau), sum, 1e-13 + 2.0 * std::pow(ratio, 13), size)) {
         return "Taylor's theorem";
     }
     // d/dtau = (-i pi / 4) d^2/dz^2 turned: 4 dtheta/dtau = -i pi ... as theta(tau + e) to second order.

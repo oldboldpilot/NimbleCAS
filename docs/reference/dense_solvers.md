@@ -47,11 +47,13 @@ For exact rational matrices, see [`matrix`](matrix.md). For sparse matrices, see
 `DenseSolution` holds `x`, `error` and `condition`. `error` estimates the largest error of an element of `x`.
 `condition` estimates how much a relative change of `a` and `b` is amplified in the largest element of `x`.
 
+`MatrixInertia` holds `positive`, `negative` and `zero`: the numbers of positive, negative and zero eigenvalues.
+
 ## Least squares
 
 | Function | Use it for |
 |---|---|
-| `minimum_norm_least_squares` | The shortest `x` among those with the least `\|a x - b\|`. |
+| `minimum_norm_least_squares` | The shortest `x` among those with the least `\|a x - b\|`, with the rank cut at `tolerance`. |
 | `equality_least_squares` | The same, among the `x` with `c x = d` exactly. |
 | `bounded_least_squares` | The least `\|a x - b\|` with `lower <= x <= upper`. |
 | `cholesky_update` | The factor of `l l' + x x'`, or of `l l' - x x'` when downdating. |
@@ -73,12 +75,13 @@ finite. Every function returns `overflow` when a result is too large for a doubl
 
 | Function | Refused when |
 |---|---|
-| `RealLu::factorize` | A column has no usable pivot. |
+| `RealLu::factorize` | A column has no pivot other than 0. |
 | `RealLu::solve` | `a` is singular to working precision, or `b` has the wrong length. |
 | `SymmetricFactors::factorize` | `a` is not symmetric. |
 | `cholesky_update` | `l` is not lower triangular with a positive diagonal, or the downdate is not positive definite. |
+| `minimum_norm_least_squares` | `b` has the wrong length, or `tolerance` is negative or 1 or more. |
 | `equality_least_squares` | No `x` satisfies `c x = d`. |
-| `bounded_least_squares` | A lower bound is above an upper bound. |
+| `bounded_least_squares` | A bound list of the wrong length, a lower bound above its upper bound, a lower bound of `+inf`, or an upper bound of `-inf`. |
 
 `bounded_least_squares` returns `not_converged` when its active set changes too often.
 

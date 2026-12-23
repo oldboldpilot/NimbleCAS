@@ -128,19 +128,18 @@ mass, or in the world for `world_body`; axes likewise. `axis_b` must start paral
 | `simulate_mechanism` | `domain_error` | The start does not satisfy the joints (error above 1e-8 or rate above 1e-7), or the velocities do not. |
 | `simulate_mechanism` | `domain_error` | The start is at or beyond a contact's plane, or at or beyond a limit's end. |
 | `simulate_mechanism` | `not_converged` | The integration fails, the friction of an impact does not settle, there are more than `max_impacts` impacts, or more than 20 times `max_impacts` changes of what is held. |
-| `simulate_mechanism` | `not_implemented` | No consistent choice of holding, sliding and leaving is found. |
 | `simulate_mechanism` | `not_implemented` | The impact law would give the bodies energy: friction or several contacts make Newton's restitution inconsistent. |
+| `simulate_mechanism` | `not_implemented` | No consistent choice of holding, sliding and leaving is found. |
 | `angular_momentum` | `domain_error` | The number of states is not the number of bodies. |
 | `angular_momentum` | (the quaternion's error) | A body's orientation cannot be converted to a rotation. |
 | `angular_momentum` | `overflow` | The result is not finite. |
 
 The tests exercise these refusals: a body of mass 0, a spherical joint whose two points are apart at
 the start, a limit on a body with no joint, a contact whose plane is below the start, a contact with
-restitution 0 (`domain_error`); and two impacts allowed with `max_impacts = 2` (`not_converged`). A
-tilted rod with friction is refused in some throws (`not_implemented`), and no throw that is
-accepted gains energy beyond a relative 1e-7.
-The others are stated by
-the interface and the implementation only.
+restitution 0 (`domain_error`); a ball that comes to rest on a plane (`not_implemented`); and two
+impacts allowed with `max_impacts = 2` (`not_converged`). A tilted rod with friction is refused in
+some throws (`not_implemented`), and no throw that is accepted gains energy beyond a relative 1e-7.
+The others are stated by the interface and the implementation only.
 
 ## Example
 
