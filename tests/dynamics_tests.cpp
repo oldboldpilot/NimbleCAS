@@ -545,5 +545,20 @@ auto main() -> int {
                                                 "unstable (defective zero eigenvalue)",
                            "a Jordan block at zero");
               })
+        .test("large_entries",
+              [](TestContext& t) {
+                  // -10^9 (I + J) for the 4 x 4 matrix J of ones: eigenvalues -10^9 (three times) and -5 10^9. The
+                  // characteristic polynomial has the constant term 5 10^36; before, that was an overflow.
+                  const auto large = [](std::int64_t sign) {
+                      std::vector<std::vector<Rational>> rows(4, std::vector<Rational>(4, Rational::from_int(sign * 1'000'000'000)));
+                      for (std::size_t i = 0; i < 4; ++i) {
+                          rows.at(i).at(i) = Rational::from_int(sign * 2'000'000'000);
+                      }
+                      return Matrix::from_rows(std::move(rows));
+                  };
+                  t.expect(large(-1).and_then([](const Matrix& a) { return nimblecas::is_asymptotically_stable(a); }) == true, "stable");
+                  t.expect(large(1).and_then([](const Matrix& a) { return nimblecas::is_asymptotically_stable(a); }) == false, "unstable");
+                  t.expect(large(-1).and_then([](const Matrix& a) { return nimblecas::classify_equilibrium(a); }) == std::string{"stable node"}, "its kind");
+              })
         .run();
 }

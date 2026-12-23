@@ -48,7 +48,7 @@ export namespace nimblecas {
 // Whether the continuous-time system dx/dt = A x is asymptotically stable: true iff every
 // eigenvalue of A has strictly negative real part (Hurwitz). Decided EXACTLY from the
 // characteristic polynomial of A via the Routh-Hurwitz criterion -- the Routh array is
-// built with exact Rational arithmetic and the system is Hurwitz-stable iff every entry
+// built with exact numbers of any size and the system is Hurwitz-stable iff every entry
 // of the array's first column is nonzero and shares the leading term's (positive) sign.
 // No root finding is involved, so this decides irrational/complex spectra too.
 //
@@ -60,7 +60,7 @@ export namespace nimblecas {
 
 // A human-readable classification of the equilibrium at the origin of dx/dt = A x.
 //
-// When ALL eigenvalues are rational (their multiplicities from rational_eigenvalues sum to
+// When ALL eigenvalues are rational (their multiplicities from rational_eigenvalues_int64 sum to
 // n) the sign pattern gives an exact verdict. A positive eigenvalue means instability
 // regardless of the rest, so positive dominates a zero (marginal) eigenvalue:
 //   - both a positive and a negative eigenvalue -> "saddle"
@@ -208,5 +208,19 @@ struct EvenSpectrum {
 [[nodiscard]] auto classify_hamiltonian_linearisation(const Matrix& a) -> Result<EvenSpectrum>;
 
 [[nodiscard]] auto to_string(SpectralStability s) -> std::string_view;
+
+}  // namespace nimblecas
+
+// Internal: shared by the implementation units.
+namespace nimblecas {
+
+// The number of eigenvalues of `a` with a positive real part, from the Routh array of its characteristic
+// polynomial. `regular` is false when the first column has a zero: an eigenvalue is on the imaginary axis or
+// has its mirror image in it, and `rhp` has no meaning. Defined in stability.cpp.
+struct RouthCount {
+    bool regular;
+    std::int64_t rhp;
+};
+[[nodiscard]] auto routh_rhp_count(const Matrix& a) -> Result<RouthCount>;
 
 }  // namespace nimblecas

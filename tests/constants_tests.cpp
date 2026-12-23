@@ -77,7 +77,7 @@ auto main() -> int {
               })
         .test("catalan_matches_reference_digits",
               [](TestContext& t) {
-                  const auto v = nimblecas::catalan(p).value();
+                  const auto v = nimblecas::catalan_constant(p).value();
                   t.expect(lead(v) == "0.91596559417721901505460351493238411",
                            "Catalan's constant matches its first 35 fractional digits");
               })
@@ -140,8 +140,8 @@ auto main() -> int {
                            "e(-5) -> domain_error");
                   t.expect(nimblecas::euler_mascheroni(0) == std::unexpected(MathError::domain_error),
                            "gamma(0) -> domain_error");
-                  t.expect(nimblecas::catalan(-1) == std::unexpected(MathError::domain_error),
-                           "catalan(-1) -> domain_error");
+                  t.expect(nimblecas::catalan_constant(-1) == std::unexpected(MathError::domain_error),
+                           "catalan_constant(-1) -> domain_error");
                   t.expect(nimblecas::ln2(0) == std::unexpected(MathError::domain_error),
                            "ln2(0) -> domain_error");
                   t.expect(nimblecas::sqrt2(0) == std::unexpected(MathError::domain_error),

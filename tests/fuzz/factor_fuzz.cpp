@@ -62,7 +62,7 @@ auto planted(const std::vector<std::int64_t>& picks, const Rational& lead) -> fu
         }
         ++expected[g.to_string()];
     }
-    const auto found = factor_over_Q(*product);
+    const auto found = factor_over_Q_int64(*product);
     if (!found) {
         // Only a factor outside int64 may be refused, and every planted one is inside.
         return found == std::unexpected(MathError::not_implemented) && product->degree() > 64
@@ -76,7 +76,7 @@ auto planted(const std::vector<std::int64_t>& picks, const Rational& lead) -> fu
 
 // The factors multiply back to p, up to the constant.
 auto reassembles(const RationalPoly& p) -> fuzz::Verdict {
-    const auto found = factor_over_Q(p);
+    const auto found = factor_over_Q_int64(p);
     if (!found) {
         return p.is_zero() ? holds(found == std::unexpected(MathError::domain_error), "zero")
                            : fuzz::skip();
@@ -107,7 +107,7 @@ auto reassembles(const RationalPoly& p) -> fuzz::Verdict {
 
 // The result as text, so that two calls can be compared.
 auto factor_text(const RationalPoly& p) -> Result<std::map<std::string, std::int64_t>> {
-    return factor_over_Q(p).transform(counted);
+    return factor_over_Q_int64(p).transform(counted);
 }
 
 }  // namespace
@@ -132,7 +132,7 @@ auto main() -> int {
             return RationalPoly::from_coeffs(std::move(out));
         });
     return fuzz::Suite("fuzz: nimblecas.factor", 150)
-        .function("factor_over_Q", factor_text, any)
+        .function("factor_over_Q_int64", factor_text, any)
         .law("planted", planted, picks, fuzz::small_rationals(5))
         .law("reassembles", reassembles, any)
         .law("huge_coefficients", reassembles, huge)

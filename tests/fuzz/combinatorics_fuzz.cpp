@@ -83,9 +83,9 @@ auto triangle(std::int64_t n, bool first_kind) -> std::vector<BigInt> {
 auto counting(std::int64_t n, std::int64_t k) -> fuzz::Verdict {
     if (n < 0) {
         const auto d = MathError::domain_error;
-        return holds(refused(factorial(n), d) && refused(binomial(n, k), d) &&
-                         refused(permutations(n, k), d) && refused(catalan(n), d) &&
-                         refused(fibonacci(n), d),
+        return holds(refused(factorial_int64(n), d) && refused(binomial_int64(n, k), d) &&
+                         refused(permutations(n, k), d) && refused(catalan_int64(n), d) &&
+                         refused(fibonacci_int64(n), d),
                      "a negative n was accepted");
     }
     const bool inside = k >= 0 && k <= n;
@@ -96,10 +96,10 @@ auto counting(std::int64_t n, std::int64_t k) -> fuzz::Verdict {
     }
     const auto central = pascal(2 * n, n).divmod(big(n + 1))->first;
     for (const auto& verdict :
-         {exact(factorial(n), product(n, n), "factorial"),
-          exact(binomial(n, k), inside ? pascal(n, k) : big(0), "binomial"),
+         {exact(factorial_int64(n), product(n, n), "factorial_int64"),
+          exact(binomial_int64(n, k), inside ? pascal(n, k) : big(0), "binomial_int64"),
           exact(permutations(n, k), inside ? product(n, k) : big(0), "permutations"),
-          exact(catalan(n), central, "catalan"), exact(fibonacci(n), a, "fibonacci")}) {
+          exact(catalan_int64(n), central, "catalan_int64"), exact(fibonacci_int64(n), a, "fibonacci_int64")}) {
         if (verdict) {
             return verdict;
         }
@@ -110,15 +110,15 @@ auto counting(std::int64_t n, std::int64_t k) -> fuzz::Verdict {
 auto stirling(std::int64_t n, std::int64_t k) -> fuzz::Verdict {
     if (n < 0 || k < 0) {
         const auto d = MathError::domain_error;
-        return holds(refused(stirling_second(n, k), d) && refused(stirling_first(n, k), d),
+        return holds(refused(stirling_second_int64(n, k), d) && refused(stirling_first_int64(n, k), d),
                      "a negative argument was accepted");
     }
     const auto at = static_cast<std::size_t>(k);
     const auto second = triangle(n, false);
     const auto first = triangle(n, true);
     for (const auto& verdict :
-         {exact(stirling_second(n, k), k > n ? big(0) : second.at(at), "stirling_second"),
-          exact(stirling_first(n, k), k > n ? big(0) : first.at(at), "stirling_first")}) {
+         {exact(stirling_second_int64(n, k), k > n ? big(0) : second.at(at), "stirling_second_int64"),
+          exact(stirling_first_int64(n, k), k > n ? big(0) : first.at(at), "stirling_first_int64")}) {
         if (verdict) {
             return verdict;
         }
@@ -132,23 +132,23 @@ auto huge(std::int64_t n, std::int64_t j) -> fuzz::Verdict {
     const auto pairs = big(n).multiply(big(n - 1)).divmod(big(2))->first;
     const auto top = j == 0 ? big(1) : pairs;
     for (const auto& verdict :
-         {exact(stirling_second(n, near), top, "stirling_second(n, n-j)"),
-          exact(stirling_first(n, near), top, "stirling_first(n, n-j)"),
-          exact(stirling_second(n, j), big(j), "stirling_second(n, j)"),
-          exact(binomial(n, near), j == 0 ? big(1) : big(n), "binomial"),
+         {exact(stirling_second_int64(n, near), top, "stirling_second_int64(n, n-j)"),
+          exact(stirling_first_int64(n, near), top, "stirling_first_int64(n, n-j)"),
+          exact(stirling_second_int64(n, j), big(j), "stirling_second_int64(n, j)"),
+          exact(binomial_int64(n, near), j == 0 ? big(1) : big(n), "binomial_int64"),
           exact(permutations(n, j), j == 0 ? big(1) : big(n), "permutations")}) {
         if (verdict) {
             return verdict;
         }
     }
     const auto o = MathError::overflow;
-    const auto odd = bernoulli(n | 1);
-    const auto even = bernoulli(n & ~std::int64_t{1});
+    const auto odd = bernoulli_int64(n | 1);
+    const auto even = bernoulli_int64(n & ~std::int64_t{1});
     const auto h = generalized_harmonic(1, n);
-    return holds(refused(factorial(n), o) && refused(catalan(n), o) && refused(fibonacci(n), o) &&
-                     refused(stirling_second(n, n / 2), o) &&
-                     refused(stirling_first(n, n / 2), o) && refused(stirling_first(n, 1), o) &&
-                     refused(stirling_second(n, 2), o) && odd && odd->is_zero() && !even &&
+    return holds(refused(factorial_int64(n), o) && refused(catalan_int64(n), o) && refused(fibonacci_int64(n), o) &&
+                     refused(stirling_second_int64(n, n / 2), o) &&
+                     refused(stirling_first_int64(n, n / 2), o) && refused(stirling_first_int64(n, 1), o) &&
+                     refused(stirling_second_int64(n, 2), o) && odd && odd->is_zero() && !even &&
                      even.error() == o && !harmonic(n) && h && *h == Rational::from_int(1),
                  "a huge argument");
 }
@@ -169,7 +169,7 @@ auto harmonics(std::int64_t n, std::int64_t r) -> fuzz::Verdict {
     if (n < 0 || r < 1) {
         const auto bad = generalized_harmonic(n, r);
         return holds(!bad && bad == std::unexpected(MathError::domain_error) &&
-                         (n >= 0 || (!harmonic(n) && !bernoulli(n))),
+                         (n >= 0 || (!harmonic(n) && !bernoulli_int64(n))),
                      "a bad argument was accepted");
     }
     BigRational sum;
@@ -196,7 +196,7 @@ auto harmonics(std::int64_t n, std::int64_t r) -> fuzz::Verdict {
     for (const auto& verdict :
          {rational(harmonic(n), plain, n <= 40, "harmonic"),
           rational(generalized_harmonic(n, r), sum, r == 1 && n <= 40, "generalized_harmonic"),
-          rational(bernoulli(n), b.back(), n <= 20, "bernoulli")}) {
+          rational(bernoulli_int64(n), b.back(), n <= 20, "bernoulli_int64")}) {
         if (verdict) {
             return verdict;
         }
@@ -213,14 +213,14 @@ auto main() -> int {
         200'000, std::int64_t{1} << 31, std::int64_t{1} << 40,
         std::numeric_limits<std::int64_t>::max()});
     return fuzz::Suite("fuzz: nimblecas.combinatorics", 800)
-        .function("factorial", factorial, any)
-        .function("binomial", binomial, n, any)
+        .function("factorial_int64", factorial_int64, any)
+        .function("binomial_int64", binomial_int64, n, any)
         .function("permutations", permutations, n, any)
-        .function("catalan", catalan, any)
-        .function("fibonacci", fibonacci, any)
-        .function("stirling_second", stirling_second, n, n)
-        .function("stirling_first", stirling_first, n, n)
-        .function("bernoulli", bernoulli, any)
+        .function("catalan_int64", catalan_int64, any)
+        .function("fibonacci_int64", fibonacci_int64, any)
+        .function("stirling_second_int64", stirling_second_int64, n, n)
+        .function("stirling_first_int64", stirling_first_int64, n, n)
+        .function("bernoulli_int64", bernoulli_int64, any)
         .function("harmonic", harmonic, any)
         .function("generalized_harmonic", generalized_harmonic, n, any)
         .law("counting", counting, n, fuzz::integers(-2, 102))

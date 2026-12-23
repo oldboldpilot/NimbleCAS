@@ -48,6 +48,9 @@ Depends on [`core`](core.md), `bigint`, `bigrational`,
 [`bigmatrix`](bigmatrix.md), [`matrix`](matrix.md), and the shared
 [`ratpoly`](ratpoly.md) coefficient convention.
 
+The versions with results in 64 bits are in [`eigen`](eigen.md), with the suffix `_int64`. They had the same names
+as the functions here until 2026-12-23.
+
 ## The honesty boundary
 
 This boundary is true **in behaviour**, not just in the prose:

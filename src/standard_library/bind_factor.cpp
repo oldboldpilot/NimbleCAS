@@ -19,7 +19,7 @@ namespace nimblecas {
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_factor_0(nimblecas::Library& library) -> void {
-    library.add("factor", "factor_over_Q", [](const RationalPoly& a0) { return factor_over_Q(a0); });
+    library.add("factor", "factor_over_Q_int64", [](const RationalPoly& a0) { return factor_over_Q_int64(a0); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

@@ -88,8 +88,8 @@ auto planted(std::int64_t d, const std::vector<std::int64_t>& codes, bool quadra
     if (quadratic) {
         f = *f.multiply(Poly::embed(k, rational_poly({-11, 0, 1})));
     }
-    const auto found = factor_over_field(k, f);
-    const auto in_field = roots_in_field(k, f);
+    const auto found = factor_over_field_int64(k, f);
+    const auto in_field = roots_in_field_int64(k, f);
     if (!found || !in_field) {
         if (f.degree() > 4) {
             return fuzz::skip();  // beyond the work budget
@@ -120,7 +120,7 @@ auto planted(std::int64_t d, const std::vector<std::int64_t>& codes, bool quadra
 auto adjunction(std::int64_t d, std::int64_t n) -> fuzz::Verdict {
     const Field k = quadratic_field(d);
     const Poly g = Poly::embed(k, rational_poly({-n, 0, 1}));
-    const auto got = adjoin_root(k, g);
+    const auto got = adjoin_root_int64(k, g);
     const bool irreducible = square_free_part(n) != 1 && square_free_part(n) != square_free_part(d);
     if (!irreducible) {
         return got ? holds(got->field.degree() != 4, "a field for a reducible polynomial")
@@ -140,7 +140,7 @@ auto adjunction(std::int64_t d, std::int64_t n) -> fuzz::Verdict {
 // Each root satisfies its polynomial, and they are all of them.
 auto splits(const std::vector<QPoly>& inputs, std::int64_t cap, std::int64_t degree)
     -> fuzz::Verdict {
-    const auto got = splitting_field(inputs, cap);
+    const auto got = splitting_field_int64(inputs, cap);
     if (!got) {
         const MathError why = got.error();
         return degree <= std::min<std::int64_t>(cap, 6) && !(why == MathError::overflow)
@@ -193,7 +193,7 @@ auto cubic(std::int64_t p, std::int64_t q, std::int64_t cap) -> fuzz::Verdict {
 
 auto factor_text(std::int64_t d, const std::vector<Q>& c) -> Result<std::vector<std::string>> {
     const Field k = quadratic_field(d);
-    return factor_over_field(k, Poly::embed(k, QPoly::from_coeffs(c)))
+    return factor_over_field_int64(k, Poly::embed(k, QPoly::from_coeffs(c)))
         .transform([](const std::vector<Poly>& list) {
             std::vector<std::string> out;
             for (const Poly& g : list) {
@@ -205,7 +205,7 @@ auto factor_text(std::int64_t d, const std::vector<Q>& c) -> Result<std::vector<
 
 auto root_text(std::int64_t d, const std::vector<Q>& c) -> Result<std::vector<std::string>> {
     const Field k = quadratic_field(d);
-    return roots_in_field(k, Poly::embed(k, QPoly::from_coeffs(c)))
+    return roots_in_field_int64(k, Poly::embed(k, QPoly::from_coeffs(c)))
         .transform([](const std::vector<Number>& list) {
             std::vector<std::string> out;
             for (const Number& r : list) {
@@ -217,7 +217,7 @@ auto root_text(std::int64_t d, const std::vector<Q>& c) -> Result<std::vector<st
 
 auto adjoined_text(std::int64_t d, const std::vector<Q>& c) -> Result<std::string> {
     const Field k = quadratic_field(d);
-    return adjoin_root(k, Poly::embed(k, QPoly::from_coeffs(c)))
+    return adjoin_root_int64(k, Poly::embed(k, QPoly::from_coeffs(c)))
         .transform([](const auto& r) { return r.field.to_string() + r.root.to_string(); });
 }
 
@@ -226,7 +226,7 @@ auto field_text(const std::vector<std::vector<Q>>& c, std::int64_t cap) -> Resul
     for (const auto& p : c) {
         inputs.push_back(QPoly::from_coeffs(p));
     }
-    return splitting_field(inputs, cap).transform([](const auto& r) { return r.field.to_string(); });
+    return splitting_field_int64(inputs, cap).transform([](const auto& r) { return r.field.to_string(); });
 }
 
 }  // namespace
@@ -242,10 +242,10 @@ auto main() -> int {
                                                std::numeric_limits<std::int64_t>::max()}),
         0.05);
     return fuzz::Suite("fuzz: nimblecas.splitfield", 60)
-        .function("factor_over_field", factor_text, radicand, coefficients)
-        .function("roots_in_field", root_text, radicand, coefficients)
-        .function("adjoin_root", adjoined_text, radicand, coefficients)
-        .function("splitting_field", field_text, batch, cap)
+        .function("factor_over_field_int64", factor_text, radicand, coefficients)
+        .function("roots_in_field_int64", root_text, radicand, coefficients)
+        .function("adjoin_root_int64", adjoined_text, radicand, coefficients)
+        .function("splitting_field_int64", field_text, batch, cap)
         .law("planted", planted, radicand, fuzz::vectors_of(fuzz::integers(0, 24), 0, 4),
              fuzz::Arbitrary<bool>::make())
         .law("adjunction", adjunction, radicand, fuzz::integers(-12, 12))

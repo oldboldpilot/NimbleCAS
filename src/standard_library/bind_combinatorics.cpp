@@ -19,14 +19,14 @@ namespace nimblecas {
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_combinatorics_0(nimblecas::Library& library) -> void {
-    library.add("combinatorics", "factorial", [](const std::int64_t& a0) { return factorial(a0); });
-    library.add("combinatorics", "binomial", [](const std::int64_t& a0, const std::int64_t& a1) { return binomial(a0, a1); });
+    library.add("combinatorics", "factorial_int64", [](const std::int64_t& a0) { return factorial_int64(a0); });
+    library.add("combinatorics", "binomial_int64", [](const std::int64_t& a0, const std::int64_t& a1) { return binomial_int64(a0, a1); });
     library.add("combinatorics", "permutations", [](const std::int64_t& a0, const std::int64_t& a1) { return permutations(a0, a1); });
-    library.add("combinatorics", "catalan", [](const std::int64_t& a0) { return catalan(a0); });
-    library.add("combinatorics", "fibonacci", [](const std::int64_t& a0) { return fibonacci(a0); });
-    library.add("combinatorics", "stirling_second", [](const std::int64_t& a0, const std::int64_t& a1) { return stirling_second(a0, a1); });
-    library.add("combinatorics", "stirling_first", [](const std::int64_t& a0, const std::int64_t& a1) { return stirling_first(a0, a1); });
-    library.add("combinatorics", "bernoulli", [](const std::int64_t& a0) { return bernoulli(a0); });
+    library.add("combinatorics", "catalan_int64", [](const std::int64_t& a0) { return catalan_int64(a0); });
+    library.add("combinatorics", "fibonacci_int64", [](const std::int64_t& a0) { return fibonacci_int64(a0); });
+    library.add("combinatorics", "stirling_second_int64", [](const std::int64_t& a0, const std::int64_t& a1) { return stirling_second_int64(a0, a1); });
+    library.add("combinatorics", "stirling_first_int64", [](const std::int64_t& a0, const std::int64_t& a1) { return stirling_first_int64(a0, a1); });
+    library.add("combinatorics", "bernoulli_int64", [](const std::int64_t& a0) { return bernoulli_int64(a0); });
     library.add("combinatorics", "harmonic", [](const std::int64_t& a0) { return harmonic(a0); });
     library.add("combinatorics", "generalized_harmonic", [](const std::int64_t& a0, const std::int64_t& a1) { return generalized_harmonic(a0, a1); });
 }

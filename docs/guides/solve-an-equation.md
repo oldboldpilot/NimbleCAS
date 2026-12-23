@@ -11,7 +11,7 @@ it is labelled as numerical.
 | :--- | :--- | :--- |
 | Roots of a polynomial over Q: exact radicals up to degree 4, numerical roots above that | `solve` | `solve_poly` |
 | Rational roots of a polynomial, with multiplicity | `roots` | `rational_roots` |
-| Factor a polynomial over Q into irreducible factors | `factor` | `factor_over_Q` |
+| Factor a polynomial over Q into irreducible factors | `bigfactor` | `factor_over_Q`; with 64-bit coefficients: `factor` |
 | All roots of a numerical polynomial, from its companion matrix | `numeigen` | `companion_eigenvalues` |
 | One real root in an interval where the sign changes | `numeric` | `bisection` |
 | One real root from a starting point | `numeric` | `newton` |

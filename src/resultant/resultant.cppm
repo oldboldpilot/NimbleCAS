@@ -25,11 +25,11 @@ export namespace nimblecas {
 
 // Resultant res(a, b) in Q. Zero when a and b share a factor (or either is the zero
 // polynomial). res(constant, constant) is 1 (the empty product).
-[[nodiscard]] auto resultant(const RationalPoly& a, const RationalPoly& b) -> Result<Rational>;
+[[nodiscard]] auto resultant_int64(const RationalPoly& a, const RationalPoly& b) -> Result<Rational>;
 
 // Discriminant disc(a) = (-1)^{n(n-1)/2} / lc(a) * res(a, a'), n = deg a. It vanishes
 // exactly when a has a repeated root. A constant or linear polynomial has discriminant 1.
-[[nodiscard]] auto discriminant(const RationalPoly& a) -> Result<Rational>;
+[[nodiscard]] auto discriminant_int64(const RationalPoly& a) -> Result<Rational>;
 
 }  // namespace nimblecas
 
@@ -59,7 +59,7 @@ namespace {
 
 }  // namespace
 
-auto resultant(const RationalPoly& a_in, const RationalPoly& b_in) -> Result<Rational> {
+auto resultant_int64(const RationalPoly& a_in, const RationalPoly& b_in) -> Result<Rational> {
     if (a_in.is_zero() || b_in.is_zero()) {
         return Rational{};  // 0
     }
@@ -117,7 +117,7 @@ auto resultant(const RationalPoly& a_in, const RationalPoly& b_in) -> Result<Rat
     return result.multiply(*tail);
 }
 
-auto discriminant(const RationalPoly& a) -> Result<Rational> {
+auto discriminant_int64(const RationalPoly& a) -> Result<Rational> {
     const std::int64_t n = a.degree();
     if (n <= 1) {
         return Rational::from_int(1);  // constant / linear: no repeated roots by convention
@@ -126,7 +126,7 @@ auto discriminant(const RationalPoly& a) -> Result<Rational> {
     if (!deriv) {
         return make_error<Rational>(deriv.error());
     }
-    auto res = resultant(a, *deriv);
+    auto res = resultant_int64(a, *deriv);
     if (!res) {
         return res;
     }
