@@ -2302,6 +2302,70 @@ build_round_graph	auto build_round_graph(const TaskRegistry& reg, const Task& ta
 distributed_evaluate	auto distributed_evaluate(const Task& task, std::span<const State> states, Heuristic h, std::size_t shards, Executor& exec) -> Result<std::vector<std::optional<std::int64_t>>>	The heuristic value of each state, evaluated across `exec`. Exposed because it is the actual parallel primitive the searches are built on, and because batch evaluation is useful on its own -- for a portfolio, or for measuring a heuristic over a sample of states. A `std::nullopt` entry means the goal is unreachable from that state even under the delete relaxation, which for `h_max` is a proof that it is unreachable in the real task.
 distributed_astar_plan	auto distributed_astar_plan(const Task& task, std::uint64_t max_expansions, std::size_t shards, Executor& exec) -> Result<PlanResult>	OPTIMAL distributed planning: A* with h_max, expanding a whole f-layer per round. Returns a plan of the same COST as `astar_plan` -- see the equivalence contract in the header for why the plan itself may differ when several optimal plans exist. `undefined_value` when the task is provably unsolvable, `not_converged` when `max_expansions` ran out.
 distributed_gbfs_plan	auto distributed_gbfs_plan(const Task& task, std::uint64_t max_expansions, std::size_t beam, std::size_t shards, Executor& exec) -> Result<PlanResult>	SATISFICING distributed planning: greedy best-first search, expanding a batch of the best states per round. NO CLAIM OF OPTIMALITY, exactly as `gbfs_plan` makes none. `beam` is how many of the best-h states are expanded per round; 1 reproduces a strictly serial greedy search, and larger values trade more work per round for fewer rounds.)text",
+R"text(plot	docs/reference/plot.md	Charts and function plots: scales and ticks, statistical charts, contour, field, complex, polar and 3-D surface plots; poles and jumps are breaks.
+Tick	struct Tick	
+linear_ticks	auto linear_ticks(double lo, double hi, std::size_t target = 6) -> Result<std::vector<Tick>>	Heckbert's "nice numbers" with steps of 1, 2, 2.5 or 5 times a power of ten, choosing the step whose number of ticks is closest to `target`. The first tick is at or below lo, the last at or above hi (within 1e-6 of a step), the steps are equal, and each value is the number its label reads. domain_error unless lo < hi, both at most 1e300 in magnitude and apart by at least 1e-9 of the larger magnitude and by 1e-300, and 2 <= target <= 100.
+log_ticks	auto log_ticks(double lo, double hi, std::size_t target = 6) -> Result<std::vector<Tick>>	Powers of ten covering [lo, hi], thinned to about `target`; within less than one decade, the positive linear ticks. domain_error unless 0 < lo < hi.
+date_ticks	auto date_ticks(double lo, double hi, std::size_t target = 6) -> Result<std::vector<Tick>>	Calendar ticks inside [lo, hi], values in days since 1970-01-01: years, months, days, hours or minutes. domain_error for a span under one minute or dates beyond the years -9999 to 9999.
+colormap	auto colormap(std::string_view name, double t) -> Result<graphics::Color>	"viridis", "magma", "inferno", "plasma" (perceptually uniform, from the control points published with matplotlib), "rdbu" (ColorBrewer, diverging), "gray" and "hsv" (cyclic). t is clamped to [0, 1]; domain_error for a NaN or an unknown name.
+series_color	auto series_color(std::size_t index) -> graphics::Color	The colour of the n-th series: the Okabe-Ito palette, repeating.
+Bins	struct Bins	
+histogram_bins	auto histogram_bins(std::span<const double> values, BinRule rule = BinRule::sturges, std::size_t bins = 10) -> Result<Bins>	Bins of equal width from the least to the greatest finite value; each holds its lower edge and the last also its upper. Sturges: ceil(log2 n) + 1 bins. Scott: width 3.49 s n^(-1/3). Freedman-Diaconis: width 2 IQR n^(-1/3). Square root: ceil(sqrt n). count: `bins` of them. A width of zero gives Sturges' number; at most 1000 bins. domain_error without a finite value.
+BoxStats	struct BoxStats	
+box_stats	auto box_stats(std::span<const double> values) -> Result<BoxStats>	Quartiles by linear interpolation between order statistics, of the finite values.
+SampleOptions	struct SampleOptions	
+sample_function	auto sample_function(const Function& f, double a, double b, const SampleOptions& options =	The graph of f over [a, b] as pieces that may be drawn as polylines. domain_error unless a < b, both finite and at most 1e300.
+Grid	struct Grid	
+Grid::at	auto at(std::size_t column, std::size_t row) const -> double	
+Grid::x	auto x(std::size_t column) const -> double	
+Grid::y	auto y(std::size_t row) const -> double	
+sample_grid	auto sample_grid(const Field& f, double x0, double x1, double y0, double y1, std::size_t columns = 101, std::size_t rows = 101) -> Result<Grid>	f at columns x rows points. domain_error for an empty range or fewer than 2 points a side.
+contour_lines	auto contour_lines(const Grid& grid, double level) -> Result<std::vector<Segment>>	Marching squares, the two crossings of a saddle cell chosen by the value of the bilinear interpolant at its saddle point. A point counts as above when its value is at least the level. Cells with a corner that is not finite are skipped.
+Options	struct Options	
+XyLayer	struct XyLayer	
+BarLayer	struct BarLayer	
+HistogramLayer	struct HistogramLayer	
+SpreadLayer	struct SpreadLayer	
+ErrorLayer	struct ErrorLayer	
+FunctionLayer	struct FunctionLayer	
+CurveLayer	struct CurveLayer	
+ImplicitLayer	struct ImplicitLayer	
+RegionLayer	struct RegionLayer	
+HeatLayer	struct HeatLayer	
+ContourLayer	struct ContourLayer	
+FieldLayer	struct FieldLayer	
+DomainLayer	struct DomainLayer	
+Note	struct Note	
+Plot	class Plot	
+Plot::line	auto line(std::vector<double> xs, std::vector<double> ys, std::string label =	
+Plot::scatter	auto scatter(std::vector<double> xs, std::vector<double> ys, std::string label =	
+Plot::area	auto area(std::vector<double> xs, std::vector<double> ys, std::string label =	
+Plot::stem	auto stem(std::vector<double> xs, std::vector<double> ys, std::string label =	
+Plot::step	auto step(std::vector<double> xs, std::vector<double> ys, std::string label =	
+Plot::bars	auto bars(std::vector<double> values, std::vector<std::string> names =	Bars at 1, 2, ... named by `names` (empty: their numbers). One bar layer to a plot.
+Plot::histogram	auto histogram(std::vector<double> values, BinRule rule = BinRule::sturges, std::size_t bins = 10, std::string label =	
+Plot::box	auto box(std::vector<std::vector<double>> groups, std::vector<std::string> names =	
+Plot::violin	auto violin(std::vector<std::vector<double>> groups, std::vector<std::string> names =	
+Plot::error_bars	auto error_bars(std::vector<double> xs, std::vector<double> ys, std::vector<double> errors, std::string label =	
+Plot::function	auto function(Function f, double a, double b, std::string label =	
+Plot::parametric	auto parametric(Function x, Function y, double t0, double t1, std::string label =	
+Plot::implicit	auto implicit(Field f, double x0, double x1, double y0, double y1, std::string label =	The curve f(x, y) = 0 on a grid of `points` a side.
+Plot::region	auto region(std::function<bool(double, double)> inside, double x0, double x1, double y0, double y1) -> Plot&	
+Plot::heat_map	auto heat_map(Grid grid) -> Plot&	
+Plot::contour	auto contour(Grid grid, std::vector<double> levels =	
+Plot::filled_contour	auto filled_contour(Grid grid, std::vector<double> levels =	
+Plot::vector_field	auto vector_field(Field u, Field v, double x0, double x1, double y0, double y1) -> Plot&	
+Plot::streamlines	auto streamlines(Field u, Field v, double x0, double x1, double y0, double y1) -> Plot&	
+Plot::domain_colouring	auto domain_colouring(ComplexFunction f, double x0, double x1, double y0, double y1) -> Plot&	
+Plot::annotate	auto annotate(double x, double y, std::string text) -> Plot&	
+Plot::render	auto render() const -> Result<graphics::Scene>	
+pie_chart	auto pie_chart(std::span<const double> values, std::span<const std::string> names =	Slices in order clockwise from the top, with percentages and a legend. domain_error for a value that is negative or not finite, or a total of zero.
+polar_plot	auto polar_plot(const Function& r, double t0, double t1, const Options& options =	r = f(theta) for theta in [t0, t1] on a circular grid; a negative r points the other way.
+View	struct View	The direction of view in degrees: azimuth about the vertical axis, elevation above the floor.
+surface_plot	auto surface_plot(const Grid& grid, const View& view =	The height field of a grid as a mesh coloured by height, or with `wireframe` the mesh alone with hidden lines removed. Points that are not finite are holes.
+Box3	struct Box3	
+isosurface_plot	auto isosurface_plot(const std::function<double(double, double, double)>& f, const Box3& box, double level = 0.0, std::size_t cells = 24, const View& view =	The surface f(x, y, z) = level by marching tetrahedra on `cells` cubes a side (2 to 64).
+plot_grid	auto plot_grid(std::span<const graphics::Scene> scenes, std::size_t columns) -> Result<graphics::Scene>	The scenes in rows of `columns`, each cell as large as the largest scene.)text",
 R"text(plugin	docs/reference/plugin.md	Thread-safe Dependency Injection (`PluginRegistry`, `IPlugin`) and RAII dynamic shared-library loader (`DynamicPlugin`) for decoupled, dynamically linked module plugins.
 PluginInfo	struct PluginInfo	Metadata describing a registered DI plugin.
 IPlugin	class IPlugin	Base interface for any DI-managed NimbleCAS plugin service.
