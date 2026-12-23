@@ -47,6 +47,11 @@ struct Problem {
     std::size_t rows = 0;
 };
 
+constexpr double kLongestPeriod = 20.0;  // of a guess
+// Of one arc in a correction: a trial that needs more grazes a primary and leads nowhere, and forty of
+// them would take minutes in a debug build.
+constexpr std::size_t kArcSteps = 2000;
+
 auto least_squares(const Problem& p, const Values& start, double accept, std::size_t iterations)
     -> Result<Values> {
     const auto bad = [](std::size_t size) { return Values(size, std::numeric_limits<double>::quiet_NaN()); };
@@ -85,7 +90,7 @@ auto put(Values& jacobian, std::size_t columns, std::size_t row, std::size_t col
 auto correct_orbit(const State& guess, double period, double mu, std::size_t arcs, std::optional<double> jacobi)
     -> Result<PeriodicOrbit> {
     using Out = PeriodicOrbit;
-    if (!valid_mu(mu) || !finite_state(guess) || !(period > 0.0 && period <= 20.0) || arcs < 1 || arcs > 20 ||
+    if (!valid_mu(mu) || !finite_state(guess) || !(period > 0.0 && period <= kLongestPeriod) || arcs < 1 || arcs > 20 ||
         (jacobi && !finite(*jacobi))) {
         return make_error<Out>(MathError::domain_error);
     }
@@ -109,10 +114,14 @@ auto correct_orbit(const State& guess, double period, double mu, std::size_t arc
     Problem p;
     p.rows = rows;
     p.residual = [&](std::span<const double> x) -> Result<Values> {
+        // Newton's step may ask for any time.
+        if (!(std::abs(x[last]) <= 2.0 * kLongestPeriod)) {
+            return make_error<Values>(MathError::not_converged);
+        }
         Values out(rows, 0.0);
         const double span = x[last] / static_cast<double>(arcs);
         for (std::size_t k = 0; k < arcs; ++k) {
-            const auto end = cr3bp_propagate(state_at(x, k), span, mu);
+            const auto end = cr3bp_propagate(state_at(x, k), span, mu, kArcSteps);
             if (!end) {
                 return std::unexpected(end.error());
             }
@@ -139,7 +148,7 @@ auto correct_orbit(const State& guess, double period, double mu, std::size_t arc
         Values out(rows * unknowns, 0.0);
         const double span = x[last] / static_cast<double>(arcs);
         for (std::size_t k = 0; k < arcs; ++k) {
-            const auto whole = cr3bp_transition(state_at(x, k), span, mu);
+            const auto whole = cr3bp_transition(state_at(x, k), span, mu, kArcSteps);
             if (!whole) {
                 return std::unexpected(whole.error());
             }
