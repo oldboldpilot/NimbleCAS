@@ -3521,6 +3521,30 @@ target_link_libraries(riemann_theta_tests PRIVATE nimblecas_riemann_theta nimble
 add_test(NAME riemann_theta_tests COMMAND riemann_theta_tests)
 nimblecas_add_fuzz(riemann_theta nimblecas_theta_functions)
 
+# ---- nimblecas.q_functions : q-gamma, q-exponential and basic hypergeometric functions (DLMF 5.18, 17) ----
+add_library(nimblecas_q_functions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_q_functions PUBLIC
+  FILE_SET CXX_MODULES FILES src/q_functions/q_functions.cppm)
+target_sources(nimblecas_q_functions PRIVATE src/q_functions/q_functions.cpp)
+target_link_libraries(nimblecas_q_functions
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat)
+add_executable(q_functions_tests tests/q_functions_tests.cpp)
+target_link_libraries(q_functions_tests PRIVATE nimblecas_q_functions nimblecas_testing std_module)
+add_test(NAME q_functions_tests COMMAND q_functions_tests)
+nimblecas_add_fuzz(q_functions)
+
+# ---- nimblecas.q_polynomials : exact q-binomials and q-orthogonal polynomials (DLMF 18.27, 18.28) ----
+add_library(nimblecas_q_polynomials ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_q_polynomials PUBLIC
+  FILE_SET CXX_MODULES FILES src/q_polynomials/q_polynomials.cppm)
+target_sources(nimblecas_q_polynomials PRIVATE src/q_polynomials/q_polynomials.cpp)
+target_link_libraries(nimblecas_q_polynomials
+  PUBLIC nimblecas_core nimblecas_bigrational nimblecas_bigratpoly std_module)
+add_executable(q_polynomials_tests tests/q_polynomials_tests.cpp)
+target_link_libraries(q_polynomials_tests PRIVATE nimblecas_q_polynomials nimblecas_orthopoly nimblecas_testing std_module)
+add_test(NAME q_polynomials_tests COMMAND q_polynomials_tests)
+nimblecas_add_fuzz(q_polynomials nimblecas_ratpoly nimblecas_bigcombinatorics nimblecas_fuzz_exact)
+
 # ---- nimblecas.hypergeometric_functions : Kummer, Tricomi, Gauss and pFq with complex parameters (DLMF 13, 15, 16) ----
 add_library(nimblecas_hypergeometric_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_hypergeometric_functions PUBLIC
