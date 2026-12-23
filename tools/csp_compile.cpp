@@ -102,8 +102,11 @@ namespace {
     return w;
 }
 
+// The number that the text begins with, 0 where there is none.
 [[nodiscard]] auto number_after(std::string_view arg, std::size_t skip) -> std::uint64_t {
-    return std::strtoull(std::string(arg.substr(skip)).c_str(), nullptr, 10);
+    std::uint64_t value = 0;
+    static_cast<void>(nimblecas::parse_number(arg.substr(skip), value));
+    return value;
 }
 
 }  // namespace

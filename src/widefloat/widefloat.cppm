@@ -18,6 +18,7 @@ export module nimblecas.widefloat;
 
 import std;
 import nimblecas.core;
+import nimblecas.fixed_integer;
 
 export namespace nimblecas {
 
@@ -66,15 +67,18 @@ public:
     friend auto operator==(const WideReal& a, const WideReal& b) -> bool { return (a <=> b) == 0; }
 
 private:
-    using Limbs = std::array<std::uint64_t, kLimbs>;  // least significant first
+    using Fraction = FixedInteger<kLimbs>;
     static auto undefined() -> WideReal;
-    // The value of the limbs, as a fraction below 1, times 2^exponent; the top limbs may be 0.
-    static auto normalized(bool negative, std::int64_t exponent, std::span<const std::uint64_t> limbs) -> WideReal;
+    // v / 2^(64 Words) * 2^exponent, where the highest bits of v may be 0. Bits that do not fit are dropped.
+    template <std::size_t Words>
+    static auto normalized(bool negative, std::int64_t exponent, const FixedInteger<Words>& v) -> WideReal;
+    // The same for a fraction whose highest bit is set.
+    static auto make(bool negative, std::int64_t exponent, const Fraction& v) -> WideReal;
     static auto add_magnitudes(const WideReal& a, const WideReal& b) -> WideReal;       // |a| >= |b|
     static auto subtract_magnitudes(const WideReal& a, const WideReal& b) -> WideReal;  // |a| >= |b|
     static auto compare_magnitudes(const WideReal& a, const WideReal& b) -> std::strong_ordering;
 
-    Limbs limbs_{};  // the fraction in [1/2, 1) when nonzero
+    Fraction fraction_;  // times 2^-kBits, in [1/2, 1) when nonzero
     std::int64_t exponent_ = 0;
     bool negative_ = false;
     bool nonzero_ = false;

@@ -12,7 +12,8 @@ may not exceed its count, a file without an entry must have none, and an entry t
 an error too, so the debt can only shrink. --shrink never raises a count: new code is fixed.
 
 The checks read text with the comments and the contents of literals removed. They do not see
-through macros, and they do not replace a review.
+through macros, and they do not replace a review. Where a module writes programs, the raw-pointer
+rule reads its literals as well.
 """
 
 import re
@@ -34,7 +35,14 @@ RULES = {
     "raw-pointer": (
         "3, 4",
         r"[\w>]\*+(?=\s*(?:const\b|[)>,;&{]|\w|$))(?!\s*=)|\(\s*\*\s*\w*\s*\)\s*\("
-        r"|\bnullptr\b|\breinterpret_cast\b|\bNULL\b",
+        r"|\bnullptr\b|\breinterpret_cast\b|\bNULL\b"
+        # The same under another name: a trait, a system handle, or `auto` for an address.
+        r"|\b(?:add|remove)_pointer(?:_t)?\b|\bto_address\b|\bu?intptr_t\b|::(?:const_)?pointer\b|\bdecltype\s*\(\s*&"
+        r"|\b(?:HMODULE|HINSTANCE|HANDLE|FARPROC|LPC?VOID|LPC?W?STR|PVOID)\b"
+        r"|\bauto\s*&{0,2}\s*\w+\s*(?:=|\{|\()\s*(?:&(?!\w+::)\s*\w|[^;{}]*\.(?:data|c_str|release)\(\)\s*[;})])"
+        r"|\bauto\s*\[[^\]]*\]\s*=\s*std::(?:from|to)_chars"
+        # A deleter that takes whatever it is given: the function itself serves, by reference.
+        r"|\boperator\(\)\s*\(\s*\w+\s+\w+\s*\)[^;{]*\{\s*(?:::)?\w*(?:[Ff]ree|[Dd]estroy|[Cc]lose|finish|clear)\w*\s*\(",
     ),
     "new-delete": ("3, 6", r"\bnew\s+[\w:<(]|\bdelete\s*(?:\[\s*\])?\s+?\w"),
     "printf": ("2", r"\b(?:std::)?(?:v?[sf]?n?printf|puts|fputs|putchar)\s*\("),
@@ -53,15 +61,26 @@ RULES = {
         r"\bviews::(?:as_const|cartesian_product|chunk|slide)\b|\bstd::(?:generator|move_only_function|stacktrace)\b"
         r"|\bstd::(?:cyl_\w+|sph_\w+|assoc_\w+|legendre|laguerre|expint|riemann_zeta|ellint_\w+|comp_ellint_\w+)\b",
     ),
-    # Reading the error of a result that holds a value opens a blocking dialog in the MSVC debug
-    # library; `r == std::unexpected(e)` asks the same and is false then.
+    # Reading the error of a result that holds a value is undefined; `r == std::unexpected(e)` asks
+    # the same and is false then.
     "error-comparison": ("32", r"\.error\(\)\s*==\s*(?:nimblecas::)?MathError::"),
+    # An error handed on by hand, where and_then, transform or or_else say it.
+    "error-by-hand": (
+        "32",
+        r"\breturn\s+(?:std::unexpected|make_error<[^;{}]*?>)\s*[({]\s*[\w.:>-]*?(?:\.|->)error\(\)\s*[)}]",
+    ),
+    # value() throws when there is none, so it has no place on the railway.
+    "unchecked-value": ("32", r"\.value\(\)"),
     "computed-subscript": ("73", r"(?<=[\w)\]])\[[^\[\]\n]*[\w)]\s*[-+*/%]\s*[\w(][^\[\]\n]*\]"),
 }
 
 
+# Modules that write programs. Their literals are code too, so the raw-pointer rule reads them.
+EMITTERS = re.compile(r"src/(?:\w+_compile|jit|tape|gpu)/|tools/")
+
+
 def sources():
-    for folder in ("src", "tests", "examples"):
+    for folder in ("src", "tests", "examples", "tools"):
         for path in sorted((ROOT / folder).rglob("*")):
             if path.suffix in SUFFIXES and path.is_file():
                 yield path.relative_to(ROOT).as_posix(), path
@@ -69,19 +88,45 @@ def sources():
 
 def occurrences(path, pattern):
     # Blank comments and literals line by line, so that line numbers stay right.
-    text = path.read_text("utf-8", errors="replace").replace("\r\n", "\n")
+    text = path.read_text("utf-8", errors="replace").replace("\r\n", "\n").replace(MAIN, "", 1)
     clean = strip(re.sub(r"/\*.*?\*/", lambda m: "\n" * m[0].count("\n"), text, flags=re.S))
     # An include directive names a header, which strip() leaves alone.
     return [clean.count("\n", 0, m.start()) + 1 for m in re.finditer(pattern, clean, re.M)]
 
 
+# The language itself fixes the parameters of main; a program turns them into a vector at once.
+MAIN = "auto main(int argc, char** argv) -> int {"
+
+
+def emitted(path, pattern):
+    """The lines of the literals in which the pattern occurs."""
+    text = path.read_text("utf-8", errors="replace").replace("\r\n", "\n")
+    text = re.sub(r"^[ \t]*//[^\n]*", "", text, flags=re.M)
+    found = []
+    for m in re.finditer(r'R"(\w*)\(((?:.|\n)*?)\)\1"|"((?:\\.|[^"\\\n])*)"', text):
+        literal = m[2] if m[2] is not None else m[3].replace("\\n", "\n")
+        if re.fullmatch(r"\w+", literal):
+            continue  # a list of words, not code
+        code = re.sub(r"//[^\n]*", "", literal)
+        found += [text.count("\n", 0, m.start()) + 1 for _ in re.finditer(pattern, code, re.M)]
+    return found
+
+
+def found_in(name, path, rule):
+    pattern = RULES[rule][1]
+    found = occurrences(path, pattern)
+    if rule == "raw-pointer" and EMITTERS.match(name):
+        found += emitted(path, pattern)
+    return found
+
+
 def count_all():
     counts = Counter()
     for name, path in sources():
-        for rule, (_, pattern) in RULES.items():
+        for rule in RULES:
             if rule == "error-comparison" and not name.startswith("tests/"):
                 continue
-            if found := len(occurrences(path, pattern)):
+            if found := len(found_in(name, path, rule)):
                 counts[rule, name] = found
     return counts
 
@@ -129,7 +174,7 @@ def main(arguments):
         for name, path in sources():
             if len(arguments) == 2 or name.startswith(arguments[2]):
                 lines = path.read_text("utf-8", errors="replace").splitlines()
-                for number in occurrences(path, RULES[arguments[1]][1]):
+                for number in found_in(name, path, arguments[1]):
                     print(f"{name}:{number}: {lines[number - 1].strip()[:140]}")
         return 0
     counts = count_all()

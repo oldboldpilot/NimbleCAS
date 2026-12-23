@@ -45,7 +45,7 @@ template <typename F>
         samples.push_back(ms);
     }
     std::ranges::sort(samples);
-    return samples[static_cast<std::size_t>(reps / 2)];
+    return samples.at(samples.size() / 2);
 }
 
 [[nodiscard]] auto bench_monte_carlo_european() -> bool {

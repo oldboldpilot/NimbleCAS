@@ -284,6 +284,14 @@ struct SimulationOptions {
     double absolute = 1e-10;
     std::size_t samples = 101;
     std::size_t max_events = 1000;
+    // The longest step of the integration, or 0 for what the inputs ask for: a quarter period
+    // of sin, cos and tan of a t + b, half a unit of floor of it, half the width of a Gaussian
+    // exp of a quadratic in t while within 7 widths of its peak, and a stop wherever the argument
+    // of sign or abs, or the difference in min or max, crosses zero linearly in t; each also one
+    // delay later, to the third delay. An input whose scale is not of these forms (a chirp, a
+    // Lorentzian, a function of the states) can be stepped over, and so can an event that such a
+    // function makes: give max_step then. A value above 0 limits the steps besides.
+    double max_step = 0.0;
 };
 
 struct EventRecord {
@@ -313,6 +321,18 @@ struct Trajectory {
 // The values of one variable.
 [[nodiscard]] auto series(const Trajectory& trajectory, std::string_view name)
     -> Result<std::vector<double>>;
+
+// The same model simulated again and again with other values of some of its parameters
+// ("component.name", in the order in which each call gives the values): flattened, analyzed and
+// compiled once, here. A call gives what simulate would give for the model with those values,
+// except that the choices of which unknowns to solve for are those made for the model's own
+// values: where one of them vanishes for other values, a call fails that simulate would not.
+// domain_error for a parameter that the model does not have, and in a call for another number
+// of values or one that is not finite.
+using Repeated = std::function<Checked<Trajectory>(std::span<const double>)>;
+[[nodiscard]] auto repeated_simulation(const Model& model,
+                                       std::span<const std::string> parameters, double end,
+                                       const SimulationOptions& options = {}) -> Checked<Repeated>;
 
 // x' = A x + B u, y = C x + D u about the initial point: x the states, u the named parameters,
 // y the named variables.
@@ -358,6 +378,19 @@ struct OperatingPoint {
 
 // Internal, shared by the implementation units.
 namespace nimblecas::sim::detail {
+
+// What the functions of time in a model ask of the integration.
+struct Window {
+    double from = 0.0;
+    double to = 0.0;
+    double step = 0.0;
+};
+struct InputScales {
+    double step = 0.0;  // everywhere, or 0
+    std::vector<Window> windows;
+    std::set<double> stops;
+};
+auto input_scales(const FlatModel& flat, double end) -> InputScales;
 
 using Values = std::unordered_map<std::string, double>;
 

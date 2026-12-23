@@ -33,7 +33,7 @@ The interpolant is a tensor product of one-variable interpolants.
 | `evaluate` | The value at a point. |
 | `derivative` | The partial derivative with the given order for each variable. |
 | `gradient` | The first partial derivative for each variable. |
-| `integral` | The integral over the box between two points. |
+| `integral` | The integral over the box between two points. Each variable with `from` above `to` flips the sign. |
 
 ## Types and layout
 

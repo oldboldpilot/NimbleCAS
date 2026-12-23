@@ -181,7 +181,7 @@ constexpr std::array<std::uint64_t, 13> kDeterministicBases = {
 // The proven deterministic bound for kDeterministicBases: n strictly below this value is
 // prime iff it passes every base in the set (3'317'044'064'679'887'385'961'981).
 [[nodiscard]] auto deterministic_bound() -> BigInt {
-    return BigInt::from_string("3317044064679887385961981").value();
+    return BigInt::from_i64(3317044064679) * BigInt::from_i64(1000000000000) + BigInt::from_i64(887385961981);
 }
 
 // Number of extra random-base rounds run above the deterministic bound. Composite escape
@@ -288,6 +288,14 @@ auto is_probable_prime(const BigInt& n, std::uint64_t seed) -> Result<bool> {
     }
     if (is_even(n)) {
         return false;  // any even n > 2 is composite
+    }
+
+    // Most composites have a small factor, which one division shows: 3 * 5 * 7 * ... * 53 fits a word.
+    constexpr std::uint64_t kSmallPrimes = 16'294'579'238'595'022'365U;
+    if (const auto rest = n.divmod(bi_u64(kSmallPrimes)); rest && n > bi_u64(53)) {
+        if (std::gcd(rest->second.to_u64().value_or(1), kSmallPrimes) != 1) {
+            return false;
+        }
     }
 
     // Decompose n - 1 = 2^s * d with d odd.

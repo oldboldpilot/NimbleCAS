@@ -59,8 +59,9 @@ struct Tridiagonal {
 // The generalized Schur form of a regular pencil: a = q s z^H and b = q t z^H with q, z unitary
 // and s, t upper triangular. The eigenvalues of A x = lambda B x are s(i,i) / t(i,i), infinite
 // where t(i,i) is 0. Computed from the Schur form of (A - sigma B)^-1 B for a well conditioned
-// shift sigma, not by the QZ iteration; the triangular shape is checked and a failure is
-// not_converged. A singular pencil is domain_error.
+// shift sigma, not by the QZ iteration: what is left below the diagonals is set to 0 if it is at
+// most 1e-9 of the norm of its matrix, usually about 1e-15, and is not_converged otherwise. A
+// singular pencil is domain_error.
 struct GeneralizedSchur {
     ZMatrix q;
     ZMatrix z;
@@ -124,8 +125,8 @@ struct SkewSchur {
 
 // Williamson's normal form of a real symmetric positive definite matrix of order 2n:
 //   S^T a S = diag(nu, nu),  S^T J S = J,  J = [[0, I], [-I, 0]].
-// nu are the symplectic eigenvalues, ascending. A matrix that is not positive definite beyond
-// rounding is domain_error.
+// nu are the symplectic eigenvalues, ascending, with a relative error of about the condition
+// number of a times 1e-16. A matrix that is not positive definite beyond rounding is domain_error.
 struct Williamson {
     ZMatrix symplectic;
     std::vector<double> nu;

@@ -47,7 +47,7 @@ export module nimblecas.nlsolve;
 
 import std;
 import nimblecas.core;
-import nimblecas.parallel;  // deterministic fork-join runtime (PPL/TBB/serial)
+import nimblecas.parallel;  // deterministic fork-join runtime (TBB/standard library/serial)
 
 // ===========================================================================
 // Public types.
@@ -648,6 +648,75 @@ export namespace nimblecas::nlsolve {
     return detail::dense_family(F, jac, x0, opts, /*refresh=*/1);
 }
 
+// One equation f(x) = 0.
+struct ScalarResult {
+    double x{0.0};
+    double residual{0.0};       // |f(x)|
+    std::size_t iterations{0};
+    bool converged{false};
+};
+
+// newton for one unknown: the same steps with the same rounding, and no memory from the heap, for callers
+// that solve one equation per step of a long loop. An empty `slope` stands for finite differences.
+[[nodiscard]] auto newton_scalar(const std::function<double(double)>& f, const std::function<double(double)>& slope,
+                                 double x0, const Options& opts = {}) -> Result<ScalarResult> {
+    if (!std::isfinite(x0) || !f) {
+        return make_error<ScalarResult>(MathError::domain_error);
+    }
+    if (const auto ok = detail::check_options(opts); !ok) {
+        return make_error<ScalarResult>(ok.error());
+    }
+    // As the norm of a vector of one entry.
+    const auto size = [](double v) { return std::sqrt(v * v); };
+    ScalarResult r{.x = x0};
+    double value = f(x0);
+    if (!std::isfinite(value)) {
+        return make_error<ScalarResult>(MathError::domain_error);
+    }
+    r.residual = size(value);
+    const auto slope_at = [&](double x, double fx) -> double {
+        if (slope) {
+            return slope(x);
+        }
+        const double h = opts.fd_step * (1.0 + std::abs(x));
+        return opts.central_diff ? (f(x + h) - f(x - h)) * (1.0 / (2.0 * h)) : (f(x + h) - fx) * (1.0 / h);
+    };
+    for (; r.iterations < opts.max_iter; ++r.iterations) {
+        if (r.residual <= opts.tol) {
+            r.converged = true;
+            return r;
+        }
+        const double d = slope_at(r.x, value);
+        if (!std::isfinite(d) && r.iterations == 0) {
+            return make_error<ScalarResult>(MathError::domain_error);
+        }
+        const double step = -value / d;
+        if (!std::isfinite(d) || !std::isfinite(step)) {
+            return r;
+        }
+        // The first of the halvings that decreases |f| enough.
+        bool moved = false;
+        double lambda = 1.0;
+        const std::size_t halvings = opts.line_search ? opts.max_backtrack : 0;
+        for (std::size_t k = 0; k <= halvings && !moved; ++k) {
+            const double x = std::fma(lambda, step, r.x);
+            const double fx = std::isfinite(x) ? f(x) : x;
+            if (std::isfinite(fx) && (!opts.line_search || size(fx) <= (1.0 - opts.armijo_alpha * lambda) * r.residual)) {
+                r.x = x;
+                value = fx;
+                r.residual = size(fx);
+                moved = true;
+            }
+            lambda *= opts.armijo_reduction;
+        }
+        if (!moved) {
+            return r;
+        }
+    }
+    r.converged = r.residual <= opts.tol;
+    return r;
+}
+
 // --- chord (frozen Jacobian) ------------------------------------------------
 
 // The chord method: the Jacobian is formed ONCE at x0 and reused for every step. Cheap
@@ -1176,7 +1245,7 @@ using detail::Vec;
 //     domain_error.
 //   * The reduction is DETERMINISTIC. Candidates are ordered by a fixed TOTAL order —
 //     (converged desc, residual_norm asc, then lowest GLOBAL start index) — so the answer
-//     is bit-identical regardless of thread count, backend (ppl/tbb/serial), or how the
+//     is bit-identical regardless of thread count, backend (tbb/std/serial), or how the
 //     starts are partitioned across distributed shards. It equals the serial sweep over
 //     the same starts, and reducing per-shard results equals the single-process sweep
 //     (partition independence), because the winner is the global optimum of that total

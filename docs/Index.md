@@ -58,6 +58,7 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | `nimblecas.core` | [core.md](reference/core.md) | `MathError`/`Result`, `make_error`, the helpers `try_transform`, `try_fold` and `zip_results`, `CowPtr<T>`, `cache_line_size`. |
 | `nimblecas.filter` | [filter.md](reference/filter.md) | Binary Fuse Filters (`BinaryFuse8`, `BinaryFuse16`) for $O(1)$ negative rejection and `predefined_function_filter()`. |
 | `nimblecas.mvpoly` | [mvpoly.md](reference/mvpoly.md) | Sparse multivariate polynomials over $\mathbb{Q}[x_1,\dots,x_n]$ (`MvPoly`), exact division, and recursive Primitive PRS `mvgcd`. |
+| `nimblecas.mvresultant` | [mvresultant.md](reference/mvresultant.md) | Multivariate polynomials in one chosen variable: coefficient lists, pseudo-division, contents, Ducos subresultants, resultants and discriminants over $\mathbb{Q}$. |
 | `nimblecas.plugin` | [plugin.md](reference/plugin.md) | Thread-safe Dependency Injection (`PluginRegistry`, `IPlugin`) and RAII dynamic shared-library loader (`DynamicPlugin`) for decoupled, dynamically linked module plugins. |
 | `nimblecas.port.special` | [plugin.md](reference/plugin.md) | Thin DI port interface (`ISpecialEvalPlugin`) decoupling consumers from `nimblecas.special`. |
 | `nimblecas.port.sde` | [plugin.md](reference/plugin.md) | Thin DI port interface (`ISdePlugin`) decoupling consumers from `nimblecas.sde`. |
@@ -103,10 +104,19 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | `nimblecas.wide_tridiagonal` | [wide_tridiagonal.md](reference/wide_tridiagonal.md) | Eigenvalues and eigenvectors of real tridiagonal matrices, in 512 bits. |
 | `nimblecas.modular_functions` | [modular_functions.md](reference/modular_functions.md) | The elliptic modular function, Klein's invariant and Dedekind's eta function (DLMF 23.15). |
 | `nimblecas.hypergeometric_functions` | [hypergeometric_functions.md](reference/hypergeometric_functions.md) | Kummer, Tricomi and Gauss hypergeometric functions and convergent pFq with complex parameters, in 512 bits with error bounds (DLMF 13, 15, 16). |
+| `nimblecas.appell_functions` | [appell_functions.md](reference/appell_functions.md) | Appell's hypergeometric functions F1 to F4 of two variables, with complex parameters. |
+| `nimblecas.meijer_g` | [meijer_g.md](reference/meijer_g.md) | Meijer's G-function for complex parameters and argument. |
+| `nimblecas.matrix_argument_functions` | [matrix_argument_functions.md](reference/matrix_argument_functions.md) | Functions of a real symmetric matrix: multivariate gamma and beta, zonal polynomials, hypergeometric functions. |
+| `nimblecas.diffraction_integrals` | [diffraction_integrals.md](reference/diffraction_integrals.md) | Integrals with coalescing saddles: the canonical integrals of the cuspoid catastrophes and their relatives. |
 | `nimblecas.incomplete_gamma` | [incomplete_gamma.md](reference/incomplete_gamma.md) | Incomplete gamma and beta functions, generalized exponential, sine and cosine integrals with complex parameters (DLMF 6, 8). |
 | `nimblecas.error_integrals` | [error_integrals.md](reference/error_integrals.md) | Repeated integrals of erfc, Fresnel and Voigt functions, the Goodwin-Staton integral (DLMF 7). |
 | `nimblecas.q_functions` | [q_functions.md](reference/q_functions.md) | q-functions of complex arguments: q-gamma, q-exponential, basic hypergeometric series (DLMF 5.18, 17). |
 | `nimblecas.q_polynomials` | [q_polynomials.md](reference/q_polynomials.md) | Exact q-analysis over Q and the orthogonal polynomials of the q-Hahn and Askey-Wilson classes (DLMF 17, 18.27, 18.28). |
+| `nimblecas.askey_scheme` | [askey_scheme.md](reference/askey_scheme.md) | Exact orthogonal polynomials over the rationals: the Askey scheme and the classical and shifted families. |
+| `nimblecas.bernoulli_polynomials` | [bernoulli_polynomials.md](reference/bernoulli_polynomials.md) | Exact polynomials and numbers of Bernoulli and Euler, the generalized ones included. |
+| `nimblecas.partition_functions` | [partition_functions.md](reference/partition_functions.md) | Exact counts of combinatorial analysis: restricted partitions, plane partitions and more. |
+| `nimblecas.arithmetic_functions` | [arithmetic_functions.md](reference/arithmetic_functions.md) | Functions of number theory of DLMF 27 beyond those of `nimblecas.integers`. |
+| `nimblecas.zeta_functions` | [zeta_functions.md](reference/zeta_functions.md) | The Hurwitz zeta function and its relatives for complex arguments. |
 | — | [dlmf-coverage.md](reference/dlmf-coverage.md) | Function-by-function coverage of the NIST DLMF (Version 1.2.9, 2026-12-15), the authority for the special-function catalogue: covered, in progress, missing. |
 | — | [mathematica-coverage.md](reference/mathematica-coverage.md) | The 2456 functions of the Wolfram Language by area, and the GAMS classes: covered, partly, missing, outside the scope. |
 | — | [discrete-coverage.md](reference/discrete-coverage.md) | Coverage of discrete mathematics by topic. |
@@ -150,6 +160,10 @@ The runtime and numeric chain (`core → simd → polynomial → {polyexpr, ratp
 | `nimblecas.dense_solvers` | [dense_solvers.md](reference/dense_solvers.md) | LU and Bunch-Kaufman with refinement, least squares of any rank, with constraints and bounds. |
 | `nimblecas.grid_interpolation` | [grid_interpolation.md](reference/grid_interpolation.md) | Interpolation on grids in one to six variables: linear, spline and monotone. |
 | `nimblecas.scattered_interpolation` | [scattered_interpolation.md](reference/scattered_interpolation.md) | Interpolation of scattered data in several variables, with an error from cross-validation. |
+| `nimblecas.region_quadrature` | [region_quadrature.md](reference/region_quadrature.md) | Integrals over simplices, balls, spheres and boxes without a bound. |
+| `nimblecas.parametric_bvp` | [parametric_bvp.md](reference/parametric_bvp.md) | Boundary value problems with unknown parameters, eigenvalues and conditions at inner points. |
+| `nimblecas.sparse_newton` | [sparse_newton.md](reference/sparse_newton.md) | Sparse Jacobians by grouped differences, and Newton's method with them. |
+| `nimblecas.sparse_stiff` | [sparse_stiff.md](reference/sparse_stiff.md) | Large stiff systems with sparse Jacobians, order 4, L-stable. |
 | `nimblecas.certified_roots` | [certified_roots.md](reference/certified_roots.md) | All zeros of functions and systems in a box with proofs, and discs that hold the complex zeros of a polynomial. |
 | `nimblecas.factor` | [factor.md](reference/factor.md) | Exact factorization of a polynomial over `Q` into irreducibles (§7.17): Yun square-free factorization then Kronecker's algorithm; feeds `solve` so reducible high-degree polynomials split into radical-solvable pieces. |
 | `nimblecas.solve` | [solve.md](reference/solve.md) | Analytical equation solving (§7.21): exact closed-form roots by radicals for degree ≤ 4 (linear/quadratic/Cardano/Ferrari) after rational-root peeling and `factor` factorization over `Q`; only genuinely irreducible degree ≥ 5 factors resolve to companion-matrix eigenvalues via `numeigen`, each root tagged exact vs numeric. |
@@ -171,6 +185,7 @@ The runtime and numeric chain (`core → simd → polynomial → {polyexpr, ratp
 | `nimblecas.experiment` | [experiment.md](reference/experiment.md) | Factorial and block designs, response surfaces, D-optimal exchange, power. |
 | `nimblecas.lp` | [lp.md](reference/lp.md) | Exact-rational linear programming via single-phase Simplex: `maximize(A, b, c)` for `max c·x s.t. A x <= b, x >= 0` (`b >= 0`), Bland's rule anti-cycling, exact optimum / unbounded detection. |
 | `nimblecas.ipm` | [ipm.md](reference/ipm.md) | Interior-point LP (§7.22): Mehrotra predictor–corrector primal–dual path-following for `min c·x s.t. A x = b, x >= 0` — the numerical (double-precision) companion to the exact Simplex, gap-certified to tolerance. |
+| `nimblecas.conic_programming` | [conic_programming.md](reference/conic_programming.md) | Linear, second-order cone and semidefinite programs, with certificates. |
 | `nimblecas.probdist` | [probdist.md](reference/probdist.md) | Probability distribution catalog (§7.7): exact symbolic MGF/PGF, mean, variance, moments and cumulants (via symbolic differentiation) for the standard families, plus Markov/Chebyshev/Cantelli/Chernoff tail inequalities. |
 | `nimblecas.distributions` | [distributions.md](reference/distributions.md) | Numerical probability distributions: densities, both tails, quantiles, moments, variates and fits of 42 families. |
 | `nimblecas.random_variables` | [random_variables.md](reference/random_variables.md) | Expected values, conditioning, joint laws, functions and combinations of random variables, characteristic functions, large deviations. |
@@ -178,6 +193,7 @@ The runtime and numeric chain (`core → simd → polynomial → {polyexpr, ratp
 | `nimblecas.statinfer` | [statinfer.md](reference/statinfer.md) | Inferential statistics & regression (§7.7.5): exact-rational OLS / ridge / weighted least squares via the normal equations, R², coefficient covariance, and a linear-fractional method of moments. |
 | `nimblecas.hyptest` | [hyptest.md](reference/hyptest.md) | Hypothesis tests & MLE (§7.7): exact-rational χ²/F/ANOVA statistics and t²/z² exact squares (no fabricated p-values — critical-value comparison only), plus symbolic maximum-likelihood models (log-likelihood, score, Fisher information) and exact rational point estimates. |
 | `nimblecas.probmethod` | [probmethod.md](reference/probmethod.md) | The Probabilistic Method (§7.18, Alon–Spencer): non-constructive existence proofs — first-moment / union-bound / second-moment arguments, the Lovász Local Lemma (symmetric via a rigorous rational enclosure `e_lo < e < e_hi` for a sound 3-way verdict; asymmetric exact), and BigInt Ramsey lower bounds. Sound certificates only; honest `not_certified`/`indeterminate`. |
+| `nimblecas.probabilistic_bounds` | [probabilistic_bounds.md](reference/probabilistic_bounds.md) | The probabilistic method: alteration, Janson and Suen inequalities, entropy bounds, Talagrand, Freedman and Doob bounds. |
 | `nimblecas.numeric` | [numeric.md](reference/numeric.md) | Floating-point polynomial root-finders (Newton, bisection, secant) with Horner `eval` / `eval_derivative`; standalone numeric solver depending only on `core`. |
 
 The wide-arithmetic tower — lifting the `int64` overflow ceiling (`int64 Rational → int128 → bigint → bigrational`; `bigfloat`/`doubledouble`; big-backed consumers, including the algebraic bignum cluster `bigratpoly → {bigresultant, bigalgnum → bigalgpoly, bigfactor, bigmatrix → {bigeigen, bigfrobenius}} → bigsplitfield`):
@@ -189,6 +205,7 @@ The wide-arithmetic tower — lifting the `int64` overflow ceiling (`int64 Ratio
 | `nimblecas.bigrational` | [bigrational.md](reference/bigrational.md) | Exact unbounded rational `num`/`den` over `BigInt`, gcd-reduced with `den > 0`; infallible add/sub/mul, guarded divide/reciprocal/pow. |
 | `nimblecas.bigdecimal` | [bigdecimal.md](reference/bigdecimal.md) | Exact base-10 scaled decimal (`BigInt` unscaled + `int32` scale) — the money type & boundary quantizer: semantic scale (`2.50` ≠ `2.5` by representation, `==` by value), seven explicit `Rounding` modes, no ambient context, `divide_exact` → `inexact` on non-terminating quotients. |
 | `nimblecas.bigfloat` | [bigfloat.md](reference/bigfloat.md) | Arbitrary-precision software binary float on a `BigInt` mantissa; correctly-rounded add/mul/div/sqrt with guard/round/sticky ties-to-even. |
+| `nimblecas.fixed_integer` | [fixed_integer.md](reference/fixed_integer.md) | Unsigned integers of a fixed number of 64-bit words, without heap memory. |
 | `nimblecas.widefloat` | [widefloat.md](reference/widefloat.md) | Real and complex numbers of 512 bits with elementary functions and Gamma. |
 | `nimblecas.doubledouble` | [doubledouble.md](reference/doubledouble.md) | ~106-bit extended-precision float via error-free transforms; SIMD-batched `dd_sum`/`dd_dot`/`dd_poly` with bit-identical scalar == SIMD. |
 | `nimblecas.bigcombinatorics` | [bigcombinatorics.md](reference/bigcombinatorics.md) | `BigInt`-backed factorial/binomial/multinomial/Catalan/Fibonacci/Stirling/Bell — the overflow-free counterpart to `combinatorics`. |
@@ -210,6 +227,7 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | :--- | :--- | :--- |
 | `nimblecas.graph` | [graph.md](reference/graph.md) | Exact algorithms on explicit graphs: components, cuts, shortest paths, flows, matchings, colouring and clique with stated bounds, spanning tree counts, chromatic polynomial, isomorphism; answers carry certificates where they have one. |
 | `nimblecas.graph_algorithms` | [graph_algorithms.md](reference/graph_algorithms.md) | Further graph algorithms: ranked and longest routes, schedules, cycles, cuts, dominators, closure, arborescences, Steiner trees. |
+| `nimblecas.planar_graphs` | [planar_graphs.md](reference/planar_graphs.md) | Planar graphs: faces, duals, straight-line and convex drawings, triangulation, surfaces of higher genus. |
 | `nimblecas.search` | [search.md](reference/search.md) | Graph/tree search (BFS, DFS, IDDFS, Dijkstra, A*, IDA*, weighted A*, greedy, beam, bidirectional, tabu) + dynamic programming (edit-distance/LCS/knapsack) in recursive, iterative, and parallel forms. |
 | `nimblecas.backtracking` | [backtracking.md](reference/backtracking.md) | Exhaustive search with pruning and budgets, branch and bound, exact cover, and the classical problems they solve. |
 | `nimblecas.metaheuristics` | [metaheuristics.md](reference/metaheuristics.md) | Randomized and local search: annealing, evolution, swarms, CMA-ES, tours by 2-opt, Or-opt and ants. |
@@ -230,6 +248,7 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.planning_dist` | [planning_dist.md](reference/planning_dist.md) | Distributed SAS+ planning over `taskdag`: the coordinator owns the open and closed lists, workers expand and evaluate and own nothing. A* expands a whole f-layer per round, which is a legal A* order and so keeps OPTIMALITY -- the plan costs exactly what `astar_plan`'s does, though where several optima exist it may be a different one. Satisficing greedy search with a configurable beam; every plan replayed before it is returned. |
 | `nimblecas.quaternion` | [quaternion.md](reference/quaternion.md) | Quaternions (exact and double), rotations, Euler angles, spherical interpolation; exact octonions. |
 | `nimblecas.hypercomplex` | [hypercomplex.md](reference/hypercomplex.md) | Dual, split-complex and multicomplex numbers, multicomplex-step derivatives, Clifford algebras Cl(p,q,r). |
+| `nimblecas.cayley_dickson` | [cayley_dickson.md](reference/cayley_dickson.md) | Algebras of dimension 2^n by doubling, sedenions and beyond, with any gamma, over Q, double and symbols. |
 | `nimblecas.mcp` | [mcp.md](reference/mcp.md) | Model Context Protocol server: agents search the functions, read their conditions and compute. Program `nimblecas_mcp`. |
 | `nimblecas.stochastic_calculus` | [stochastic_calculus.md](reference/stochastic_calculus.md) | Symbolic stochastic calculus: Ito, Stratonovich and other integrals, generator, Fokker-Planck, Feynman-Kac, Girsanov, Lamperti, closed forms. |
 | `nimblecas.moment_equations` | [moment_equations.md](reference/moment_equations.md) | Equations of the moments of a stochastic differential equation, exact or with a stated closure. |
@@ -278,7 +297,7 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.homotopy` | [homotopy.md](reference/homotopy.md) | Simplicial sets, Steenrod squares, Hopf invariant, Hurewicz, Sullivan minimal models, table of homotopy groups of spheres. |
 | `nimblecas.standard_library` | [standard_library.md](reference/standard_library.md) | Every function of NimbleCAS that text can call, bound automatically from the interfaces. |
 | `nimblecas.library` | [library.md](reference/library.md) | Functions called by name with run-time values: text to values, checked arguments, evaluation of calls within expressions. |
-| `nimblecas.catalog` | [catalog.md](reference/catalog.md) | Every exported function and class with its signature and description, generated from the interfaces and searchable at run time. |
+| `nimblecas.catalog` | [catalog.md](reference/catalog.md) | Every exported function, searchable by meaning; the registry of areas and features; declarations that do the same. |
 | `nimblecas.umbral` | [umbral.md](reference/umbral.md) | Umbral calculus over Q: delta operators, Sheffer, Appell and basic sequences, umbral composition, connection constants, Riordan arrays. |
 | `nimblecas.stationary` | [stationary.md](reference/stationary.md) | Jacobi, Gauss-Seidel, SOR and SSOR iterations for sparse linear systems. |
 | `nimblecas.fractional` | [fractional.md](reference/fractional.md) | Mittag-Leffler function, exact fractional power rule, discretised Riemann-Liouville, Caputo and Grunwald-Letnikov operators, fractional initial value problems. |
@@ -319,6 +338,7 @@ Differential equations (exact power-series over `Q`, except `sde` which is numer
 | `nimblecas.finite_volumes` | [finite_volumes.md](reference/finite_volumes.md) | Finite volumes for hyperbolic systems in one and two dimensions: Riemann solvers, limited and WENO reconstructions. |
 | `nimblecas.operator_theory` | [operator_theory.md](reference/operator_theory.md) | Operator theory: generation of semigroups, spectra of standard operators, product formulae, fractional powers, Fredholm index. |
 | `nimblecas.perturbation` | [perturbation.md](reference/perturbation.md) | ADM / HPM / HAM perturbation methods, exact in `Q[[x]]/(xᴺ)` on the `powerseries` substrate. |
+| `nimblecas.decomposition_methods` | [decomposition_methods.md](reference/decomposition_methods.md) | Adomian decomposition, homotopy perturbation and homotopy analysis for systems of any order with initial or boundary conditions, exact. |
 | `nimblecas.pdeham` | [pdeham.md](reference/pdeham.md) | Homotopy Analysis Method with the ℏ convergence-control parameter for semilinear evolution PDEs `u_t = ν u_xx + c·u u_x + Σ a_p u^p` (§7): exact truncated `(Q[x])[[t]]` series; ℏ=−1 reduces to the ADM/HPM forward series, general ℏ selects a distinct exact deformation member. |
 | `nimblecas.singpert` | [singpert.md](reference/singpert.md) | Singular perturbation (§7.4): leading-order matched asymptotic expansion (outer/inner/uniform composite) for the constant-coefficient boundary-layer problem `ε y'' + a y' + b y = 0`, `a > 0`. |
 
@@ -358,6 +378,10 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.analytic_continuation` | [analytic_continuation.md](reference/analytic_continuation.md) | Continuation along paths, branch cuts, monodromy of algebraic functions. |
 | `nimblecas.infinite_products` | [infinite_products.md](reference/infinite_products.md) | Infinite products: closed forms, values, the products of Euler, Weierstrass and Blaschke. |
 | `nimblecas.gauge_scales` | [gauge_scales.md](reference/gauge_scales.md) | Gauge functions of a small parameter: exact order, expansions in them, order comparison, dominant balance. |
+| `nimblecas.reduction_formulae` | [reduction_formulae.md](reference/reduction_formulae.md) | Reduction formulae for powers of circular and hyperbolic functions and their products with powers, exponentials and logarithms, also with symbolic n; Wallis integrals. |
+| `nimblecas.parameter_integrals` | [parameter_integrals.md](reference/parameter_integrals.md) | Integrals with a parameter: Leibniz's rule with moving limits, closed forms, Feynman's technique. |
+| `nimblecas.delay_systems` | [delay_systems.md](reference/delay_systems.md) | Systems of delay equations with several, variable and state-dependent delays, neutral ones too, with an error estimate. |
+| `nimblecas.delay_stability` | [delay_stability.md](reference/delay_stability.md) | Characteristic roots with multiplicity and stability of linear delay equations. |
 | `nimblecas.convex_gauge` | [convex_gauge.md](reference/convex_gauge.md) | The Minkowski gauge, support function and polar set of convex sets, exact; corners and facets. |
 | `nimblecas.pade` | [pade.md](reference/pade.md) | Padé `[m/n]` rational approximant of a power series (exact-rational Toeplitz solve). |
 | `nimblecas.contfrac` | [contfrac.md](reference/contfrac.md) | Continued fractions (§7): simple CF of a rational (Euclidean) with convergents, the eventually-periodic CF of √D, and the Viskovatov C-fraction of a power series — exact over `Q`/`ℤ`, honest `not_implemented` on a zero pivot. |
@@ -380,7 +404,11 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.plane_geometry` | [plane_geometry.md](reference/plane_geometry.md) | Exact points, lines, segments, circles and angles with coordinates in Q and roots. |
 | `nimblecas.triangle_geometry` | [triangle_geometry.md](reference/triangle_geometry.md) | Exact triangles: from sides and angles, measures, 17 centres, circles, barycentric coordinates, conjugates. |
 | `nimblecas.polygon_geometry` | [polygon_geometry.md](reference/polygon_geometry.md) | Exact areas, moments, winding numbers and enclosing circles of polygons. |
+| `nimblecas.plane_regions` | [plane_regions.md](reference/plane_regions.md) | Exact regions of the plane with straight sides: union, intersection, difference, holes, parts and measures. |
 | `nimblecas.conics` | [conics.md](reference/conics.md) | Exact conics: kinds, axes, foci, tangents, poles and polar lines, intersections. |
+| `nimblecas.plane_maps` | [plane_maps.md](reference/plane_maps.md) | Exact maps of the plane: motions, similarities, affine and projective maps. |
+| `nimblecas.space_maps` | [space_maps.md](reference/space_maps.md) | Exact affine maps of space: motions with axis, mirror and angle, similarities, images of solids. |
+| `nimblecas.quadrics` | [quadrics.md](reference/quadrics.md) | Exact quadrics of space: kinds, centres, axes, sections, polar planes, lines on them. |
 | `nimblecas.space_geometry` | [space_geometry.md](reference/space_geometry.md) | Exact geometry of space: planes, lines, spheres, tetrahedra, angles. |
 | `nimblecas.polyhedra` | [polyhedra.md](reference/polyhedra.md) | Exact polyhedra: hulls, uniform solids, duals, volumes and moments. |
 | `nimblecas.combinatorial_classes` | [combinatorial_classes.md](reference/combinatorial_classes.md) | How many objects of each size there are, from the way they are built. |

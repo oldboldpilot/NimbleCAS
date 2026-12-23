@@ -95,7 +95,7 @@ auto through(std::vector<Term> p, std::span<const BigRational> at) -> std::vecto
     const auto shift = value(p, at);
     const auto text = shift.to_string();
     std::int64_t c = 0;
-    std::from_chars(std::to_address(text.begin()), std::to_address(text.end()), c);
+    static_cast<void>(parse_number(text, c));
     p.push_back({-c, {0, 0, 0}});
     return p;
 }

@@ -27,8 +27,9 @@ starts at a later term, with no division by zero.
 
 For `complex_hypergeom_pfq`, the series is summed when there are at most as many upper parameters as lower
 ones, or one more when |z| is at most 0.95, or when some upper parameter is a non-positive integer and so
-ends the series. With one extra upper parameter, no series that ends and |z| above 0.95, the call is
-`not_implemented`. With two or more extra upper parameters and no series that ends, the call is a
+ends the series. With one more upper parameter and a larger |z| the function is continued analytically, with
+the cut on [1, inf) taken from below: by its differential equation, by DLMF 16.8.8 for |z| above 4, and at
+z = 1 as the limit, which exists when Re(sum of the lower - sum of the upper parameters) > 0. With two or more extra upper parameters and no series that ends, the call is a
 `domain_error`. A lower parameter that is a non-positive integer is a `domain_error` unless an upper
 parameter ends the series earlier.
 
@@ -97,9 +98,9 @@ cancelled almost completely by their terms.
 
 | Error | When |
 |---|---|
-| `domain_error` | an argument is not finite; a singularity is hit, such as z = 0 for `tricomi_u` with Re(b) >= 1, or z = 1 for `olver_f` when the limit does not exist; a lower parameter is a non-positive integer for `complex_hypergeom_pfq` and no upper parameter ends the series; or there are two or more extra upper parameters and the series does not end |
+| `domain_error` | an argument is not finite; a singularity is hit, such as z = 0 for `tricomi_u` with Re(b) >= 1, or z = 1 for `olver_f` or `complex_hypergeom_pfq` when the limit does not exist; a lower parameter is a non-positive integer for `complex_hypergeom_pfq` and no upper parameter ends the series; or there are two or more extra upper parameters and the series does not end |
 | `overflow` | the modulus is above the range of double. Below the range the value is 0 |
-| `not_implemented` | too many terms are needed, or too few bits are certain, which happens for very large parameters or arguments; or \|z\| is above 0.95 for a pFq with one more upper parameter than lower ones and no series that ends |
+| `not_implemented` | too many terms are needed, or too few bits are certain, which happens for very large parameters or arguments; or, for a pFq with one more upper parameter than lower ones and \|z\| above 0.95, there are more than 12 upper parameters, or z is not 1 but nearer to 1 than about 1e-35 |
 
 ## Example
 
@@ -114,7 +115,7 @@ The value is 3.059480829552447235.
 
 ## Tests
 
-`tests/hypergeometric_functions_tests.cpp` has seven suites: Kummer, Tricomi, Gauss, pFq, elementary
+`tests/hypergeometric_functions_tests.cpp` has eight suites: Kummer, Tricomi, Gauss, pFq, the continuation of pFq, elementary
 cases, error bounds, and refusals. The reference values come from mpmath with 60 digits. A value is
 accepted when its error is at most 4e-16 relative to the modulus. The elementary-cases suite checks exact
 closed forms, such as the cases where a parameter makes the series end, and the values on the two sides of
@@ -123,5 +124,6 @@ domain_error, overflow and not_implemented cases in the table above.
 
 The fuzz harness `tests/fuzz/hypergeometric_functions_fuzz.cpp` checks identities from DLMF 13 and 15
 instead of fixed values: contiguous relations in each parameter, Kummer's and Euler's transformations,
-the Wronskian, and the reflection formula for Gamma. The two sides of each identity are compared in the
+the Wronskian, and the reflection formula for Gamma. The continuation of 3F2 is checked by relations between
+neighbouring parameters and against 2F1. The two sides of each identity are compared in the
 error-bound arithmetic, and the difference has to lie within its own bound.

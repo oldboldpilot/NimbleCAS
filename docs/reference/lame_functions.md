@@ -29,7 +29,7 @@ The polynomial kinds are these. Each is taken for m = 0, .., n.
 
 The results are within 4 units of the last place of the result, and this holds near the zeros too.
 
-The computation refuses where the Fourier series needs more than 1024 terms. This happens for 1 - k^2 below about 0.002. It also refuses for |nu| > 300 and for m > 300.
+The computation refuses where the Fourier series needs more than 1024 terms. This happens for 1 - k^2 below about 0.002. It also refuses for |nu| > 300, for m > 300, for a polynomial with n > 300, and for |z| > 1e15.
 
 Complex z is not covered.
 
@@ -38,7 +38,7 @@ Complex z is not covered.
 | Error | When |
 |---|---|
 | `domain_error` | an argument is not finite; k^2 is outside of (0, 1); m < 0 (m < 1 for b and Es); for a polynomial, m is not in 0 <= m <= n |
-| `not_implemented` | abs(nu) > 300; m > 300; the Fourier series needs more than 1024 terms, as in the note on limits above |
+| `not_implemented` | abs(nu) > 300; m > 300; n > 300 for a polynomial; abs(z) > 1e15; the Fourier series needs more than 1024 terms, as in the note on limits above |
 
 ## Example
 
@@ -53,7 +53,7 @@ auto a = nimblecas::lame_a(2.5, 0, 0.5);  // Result<double>
 
 ## Tests
 
-`tests/lame_functions_tests.cpp` checks the eigenvalues a_nu^m and b_nu^m, the functions Ec and Es, and the eight polynomial kinds with their eigenvalues. The reference values come from a separate mpmath program with 34 digits. They come from eigenvectors of the trigonometric recurrences, with the normalization by a quadrature. Each value is accepted when its error is at most 4e-16 relative to the modulus.
+`tests/lame_functions_tests.cpp` checks the eigenvalues a_nu^m and b_nu^m, the functions Ec and Es, and the eight polynomial kinds with their eigenvalues. The reference values come from a separate mpmath program with 34 digits. They come from eigenvectors of the trigonometric recurrences, with the normalization by a quadrature. Most values are accepted when their error is at most 4e-16 relative to the modulus. The checks of a_0^2 and b_(-1)^2 use 1e-15, and that of a_3^9 against b_3^9 uses 1e-6.
 
 The special values check the case nu = 0, where a_0^2 and b_(-1)^2 equal (pi / K)^2 for k^2 = 1/2. They also check the polynomials sE_1, cE_1 and dE_1, which have the eigenvalues 1 + k^2, 1 and k^2, and the eigenvalues a_1^1, b_1^1 and a_1^0. They check that Ec and Es vanish at z = 0 where they are odd, that Ec depends on nu only through nu(nu+1), and a_3^9 against b_3^9 at one value of k^2. The file also checks the refusals.
 

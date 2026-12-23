@@ -22,6 +22,7 @@ exact rational arithmetic.
 | `exact_basic_hypergeometric(n, a, b, q, z)` | (r+1) phi s (q^(-n), a; b; q, z), a finite sum, DLMF 17.4.1 | n >= 0; q != 0 where q^(-1) occurs |
 | `q_stirling(m, s, q)` | a_(m, s)(q), the q-Stirling numbers, DLMF 17.3.9 | q != 1; as q tends to 1 these are the Stirling numbers of the second kind |
 | `q_euler_number(m, s, q)` | A_(m, s)(q), the q-Euler numbers, DLMF 17.3.8 | q != 1; q = 0 is refused |
+| `q_bernoulli_polynomial(n, q)` | the polynomial P with beta_n(x, q) = P(q^x), for the q-Bernoulli polynomials of DLMF 17.3.7 | q != 0, and q^k != 1 for k = 1 .. n + 1 |
 | `q_derivative(f, q)` | (f(x) - f(qx)) / ((1 - q) x) | every q; q = 1 gives the derivative |
 | `q_antiderivative(f, q)` | the inverse of `q_derivative` with no constant term, the q-integral from 0 to x | `domain_error` when f has a coefficient of x^(k-1) with [k] = 0, for q = -1 and even k |
 | `q_hahn(n, alpha, beta, N, q)` | Q_n(x; alpha, beta, N; q), DLMF 18.27.3 | 0 <= n <= N |

@@ -46,6 +46,10 @@ auto table(TestContext& t) -> void {
     equal(t, q_binomial(7, 3, rational("1/3")), "925771/531441");
     equal(t, q_stirling(5, 3, rational("1/3")), "775/81");
     equal(t, q_euler_number(5, 2, rational("1/3")), "220/177147");
+    // 17.3.7: beta_1 = 1 / (1 - q) - 2 q^x / (1 - q^2), and beta_2 at q = 1/2 and q^x = 3.
+    equal(t, q_bernoulli_polynomial(1, rational("1/2")).transform([](const auto& p) { return p.coefficient(1); }), "-8/3");
+    equal(t, q_bernoulli_polynomial(1, rational("1/2")).transform([](const auto& p) { return p.coefficient(0); }), "2");
+    equal(t, q_bernoulli_polynomial(2, rational("1/2")).and_then([](const auto& p) { return p.evaluate(rational("3")); }), "236/7");
     equal(t, at(q_hahn(4, rational("2/3"), rational("-1/2"), 6, rational("-5/2")), rational("2/5")), "-1721588506681204145733971/320622843614217109504");
     equal(t, at(big_q_jacobi(4, rational("2/3"), rational("-1/2"), rational("5"), rational("-5/2")), rational("2/5")), "99567532383339768821/59604414352913760000");
     equal(t, at(little_q_jacobi(4, rational("2/3"), rational("-1/2"), rational("-5/2")), rational("2/5")), "-2125835868751849701/125152240000000000");
@@ -102,6 +106,8 @@ auto refusals(TestContext& t) -> void {
     // 1 - a / q = 0.
     t.expect(exact_q_pochhammer(half, half, -1) == domain, "a pole of the factorial");
     t.expect(exact_q_pochhammer(half, zero, -1) == domain && exact_q_pochhammer(half, half, 201) == open, "the factorial");
+    const auto code = [](const auto& r) { return r.error_or(MathError::syntax_error); };
+    t.expect(code(q_bernoulli_polynomial(-1, rational("1/2"))) == MathError::domain_error && code(q_bernoulli_polynomial(3, zero)) == MathError::domain_error && code(q_bernoulli_polynomial(3, one)) == MathError::domain_error && code(q_bernoulli_polynomial(1, rational("-1"))) == MathError::domain_error, "q-Bernoulli");
     t.expect(exact_basic_hypergeometric(2, {}, {}, zero, one) == domain && q_stirling(3, 2, one) == domain && q_euler_number(3, 2, zero) == domain, "sums");
     t.expect(refused(gaussian_polynomial(-1, 0), domain), "the Gaussian polynomial");
     t.expect(refused(q_antiderivative(BigRationalPoly::from_coeffs({zero, one}), rational("-1")), domain), "1 + q = 0");

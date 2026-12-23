@@ -100,7 +100,7 @@ public:
         -> bool;
 
     // Parallel batch evaluation — shards [0, xs.size()) across the fork-join runtime
-    // (nimblecas.parallel; TBB on Linux/macOS, PPL on Windows) and evaluates each shard with
+    // (nimblecas.parallel; TBB on Linux/macOS, the standard library on Windows) and evaluates each shard with
     // the serial SIMD Horner (evaluate_batch_into) on its own disjoint slice. perf on a Xeon
     // Gold 6152 (AVX-512) shows evaluate_batch_into is memory-LATENCY bound at one thread
     // (IPC 0.31, ~56% of cycles stalled on L3 misses), so spreading shards across cores hides

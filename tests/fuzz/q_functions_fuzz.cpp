@@ -41,7 +41,11 @@ auto finite_factorials(Complex a, Complex q, std::int64_t m, std::int64_t n) -> 
     const auto whole = q_pochhammer(a, q, m + n);
     const auto first = q_pochhammer(a, q, m);
     const auto rest = q_pochhammer(moved, q, n);
-    const double least = std::min(margin(moved, q), margin(moved / std::pow(q, 12.0), q));
+    // Near a zero of one of the factors 1 - moved q^k the rounding of `moved` counts.
+    double least = std::min(margin(moved, q), margin(moved / std::pow(q, 12.0), q));
+    for (const int k : std::views::iota(-7, 8)) {
+        least = std::min(least, std::abs(1.0 - moved * std::pow(q, static_cast<double>(k))));
+    }
     if (!whole || !first || !rest || least < 1e-6 || std::abs(*rest) > 1e150 || std::abs(*first) > 1e150) {
         return fuzz::skip();
     }
@@ -75,6 +79,32 @@ auto gamma(Complex z, double q) -> fuzz::Verdict {
     const Complex left = g(z, base) * g(z + 0.5, base) * std::pow(Complex{1.0 + q}, 2.0 * z - 1.0);
     return verdict(close(left, g(2.0 * z, q) * g(0.5, base), 1e-11 / least / (1.0 - q)), "the duplication");
 }
+// (e^w - 1) without a loss for small w.
+auto exponential_less_one(Complex w) -> Complex { return 2.0 * std::exp(0.5 * w) * std::sinh(0.5 * w); }
+// 5.18.5 for q = 1 - 2^-e.
+auto gamma_near_one(Complex z, std::int64_t e) -> fuzz::Verdict {
+    const double small = std::exp2(-static_cast<double>(e));
+    const double q = 1.0 - small;
+    const auto here = q_gamma(z, q);
+    const auto next = q_gamma(z + 1.0, q);
+    const double log = std::log1p(-small);
+    return here && next ? verdict(close(*next, exponential_less_one(z * log) / std::expm1(log) * *here, 1e-14), "Gamma(z + 1) near q = 1") : fuzz::skip();
+}
+// q beta_n(x + 1) - beta_n(x) = n q^x [x]^(n - 1) - (1 - q) [x]^n with [x] = (1 - q^x) / (1 - q), from the sums over r of 17.3.7.
+auto bernoulli(std::int64_t n, Complex x, double q) -> fuzz::Verdict {
+    const auto here = q_bernoulli(n, x, q);
+    const auto next = q_bernoulli(n, x + 1.0, q);
+    if (!here || !next) {
+        return fuzz::skip();
+    }
+    const Complex log = x * std::log(q);
+    const Complex bracket = q == 1.0 ? x : exponential_less_one(log) / (q - 1.0);
+    const auto power = [&](std::int64_t k) { return k < 0 ? Complex{} : k == 0 ? Complex{1.0} : std::pow(bracket, static_cast<double>(k)); };
+    const Complex first = static_cast<double>(n) * std::exp(log) * power(n - 1);
+    const Complex second = (1.0 - q) * power(n);
+    const double size = std::abs(first) + std::abs(second) + std::abs(q * *next) + std::abs(*here);
+    return verdict(close(q * *next - *here, first - second, 1e-13 * (1.0 + static_cast<double>(n)), size), "the difference");
+}
 auto beta(Complex a, Complex b, double q) -> fuzz::Verdict {
     const auto v = q_beta(a, b, q);
     const auto g = [&](Complex w) { return q_gamma(w, q); };
@@ -103,19 +133,19 @@ auto exponentials(Complex x, Complex q) -> fuzz::Verdict {
                    "the q-derivative");
 }
 auto trigonometric(Complex x, Complex q) -> fuzz::Verdict {
-    const auto s = small_q_sine(x, q);
-    const auto c = small_q_cosine(x, q);
-    const auto big_s = big_q_sine(x, q);
-    const auto big_c = big_q_cosine(x, q);
-    if (!s || !c || !big_s || !big_c) {
-        return "no value";
-    }
-    const double size = (std::abs(*s) + std::abs(*c)) * (std::abs(*big_s) + std::abs(*big_c));
     const Complex i{0.0, 1.0};
-    return verdict(close(*s * *big_s + *c * *big_c, 1.0, 1e-14, size) && close(*s * *big_c, *c * *big_s, 1e-14, size) &&
-                       close(*c + i * *s, or_none(small_q_exponential(i * x, q)), 1e-14, std::abs(*c) + std::abs(*s)) &&
-                       close(*big_c + i * *big_s, or_none(big_q_exponential(i * x, q)), 1e-14, std::abs(*big_c) + std::abs(*big_s)),
-                   "17.3.3 - 17.3.6");
+    // e_q(ix) and e_q(-ix) have their poles at the zeros of E_q.
+    const bool pole = big_q_exponential(i * x, q) == Complex{} || big_q_exponential(-i * x, q) == Complex{};
+    return zip_results(small_q_sine(x, q), small_q_cosine(x, q), big_q_sine(x, q), big_q_cosine(x, q))
+        .transform([&](const auto& values) {
+            const auto& [s, c, big_s, big_c] = values;
+            const double size = (std::abs(s) + std::abs(c)) * (std::abs(big_s) + std::abs(big_c));
+            return verdict(!pole && close(s * big_s + c * big_c, 1.0, 1e-14, size) && close(s * big_c, c * big_s, 1e-14, size) &&
+                               close(c + i * s, or_none(small_q_exponential(i * x, q)), 1e-14, std::abs(c) + std::abs(s)) &&
+                               close(big_c + i * big_s, or_none(big_q_exponential(i * x, q)), 1e-14, std::abs(big_c) + std::abs(big_s)),
+                           "17.3.3 - 17.3.6");
+        })
+        .value_or(verdict(pole, "no value"));
 }
 // The q-binomial theorem 17.5.2 at every z, and Heine's transformation 17.9.1, whose right side converges
 // for |b| < 1.
@@ -310,6 +340,23 @@ auto appell_4(Complex a, Complex b, Complex c, Complex c2, std::array<Complex, 3
                        contiguous([&](Complex p, bool t) { return q_appell_4(a, b, c, p, q, x, t ? q * y : y); }, c2, q, false),
                    "a contiguous relation");
 }
+// One contiguous relation or an exchange for |x| or |y| near 1.
+auto appell_near_one(std::int64_t law, Complex a, Complex b, Complex b2, Complex c, Complex c2, std::array<Complex, 3> at) -> fuzz::Verdict {
+    const auto& [q, x, y] = at;
+    if (!away({c, c2}, q)) {
+        return fuzz::skip();
+    }
+    const auto same = [](const Result<Complex>& u, const Result<Complex>& v) { return u.has_value() == v.has_value() && (!u || close(*u, *v, 1e-14)); };
+    switch (law) {
+        case 0: return verdict(contiguous([&](Complex p, bool t) { return q_appell_2(p, b, b2, c, c2, q, t ? q * x : x, t ? q * y : y); }, a, q, true), "a of 2");
+        case 1: return verdict(contiguous([&](Complex p, bool t) { return q_appell_2(a, b, b2, p, c2, q, t ? q * x : x, y); }, c, q, false), "c of 2");
+        case 2: return verdict(same(q_appell_2(a, b, b2, c, c2, q, x, y), q_appell_2(a, b2, b, c2, c, q, y, x)), "the exchange in 2");
+        case 3: return verdict(contiguous([&](Complex p, bool t) { return q_appell_3(p, b, b2, c2, c, q, t ? q * x : x, y); }, a, q, true), "a of 3");
+        case 4: return verdict(contiguous([&](Complex p, bool t) { return q_appell_3(a, b, b2, c2, p, q, t ? q * x : x, t ? q * y : y); }, c, q, false), "c of 3");
+        case 5: return verdict(contiguous([&](Complex p, bool t) { return q_appell_4(p, b, c, c2, q, t ? q * x : x, t ? q * y : y); }, a, q, true), "a of 4");
+        default: return verdict(same(q_appell_4(a, b, c, c2, q, x, y), q_appell_4(b, a, c2, c, q, y, x)), "the exchange in 4");
+    }
+}
 
 }  // namespace
 
@@ -324,6 +371,10 @@ auto main() -> int {
     const auto appell = fuzz::mapped(fuzz::vectors_of(disk(0.5), 3, 3), [](const std::vector<Complex>& v) {
         return std::array<Complex, 3>{v.front() * 1.6, v.at(1), v.back()};
     });
+    const auto outer = fuzz::mapped(fuzz::vectors_of(disk(1.0), 3, 3), [](const std::vector<Complex>& v) {
+        const auto edge = [](Complex z) { return z == Complex{} ? z : z / std::abs(z) * (0.6 + 0.39 * std::abs(z)); };
+        return std::array<Complex, 3>{v.front() * 0.9, edge(v.at(1)), edge(v.back())};
+    });
     const auto any = fuzz::complex_of(fuzz::any_real(), fuzz::any_real());
     const auto order = fuzz::integers(-6, 6);
     return fuzz::Suite("fuzz: nimblecas.q_functions", 80)
@@ -334,6 +385,10 @@ auto main() -> int {
         .function("q_gamma", gamma, wide, real)
         .function("q_gamma", q_gamma, fuzz::mixed(wide, any, 0.3), fuzz::mixed(real, fuzz::any_real(), 0.2))
         .function("q_beta", beta, wide, wide, real)
+        .function("q_gamma", gamma_near_one, fuzz::mapped(wide, [](Complex z) { return Complex{std::round(z.real() * 512.0) / 512.0, z.imag()}; }), fuzz::integers(14, 50))
+        .function("q_bernoulli", bernoulli, fuzz::integers(0, 12), fuzz::mapped(wide, [](Complex z) { return Complex{std::round(z.real() * 512.0) / 512.0, z.imag()}; }), fuzz::mixed(fuzz::mixed(real, fuzz::reals(1.0, 1.0), 0.1), fuzz::reals(0.999, 1.5), 0.4))
+        .function("q_bernoulli", q_bernoulli, fuzz::Arbitrary<std::int64_t>::make(), any, fuzz::any_real())
+        .function("q_appell_2", appell_near_one, fuzz::integers(0, 6), a, a, a, a, a, outer)
         .function("small_q_exponential", exponentials, wide, q)
         .function("big_q_exponential", exponentials, wide, q)
         .function("small_q_sine", trigonometric, wide, q)

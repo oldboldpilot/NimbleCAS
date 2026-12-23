@@ -57,7 +57,7 @@
 // INDEPENDENT of the others (it reads only the shared, immutable A and its own b_k
 // and writes only its own output slot), so the batch is an EMBARRASSINGLY PARALLEL,
 // order-preserving map k -> f(A, b_k). We express it over nimblecas.parallel's
-// deterministic fork-join runtime (TBB on Linux/macOS, PPL on Windows, serial
+// deterministic fork-join runtime (TBB on Linux/macOS, standard library on Windows, serial
 // fallback otherwise).
 //
 // HONESTY (documented and true):

@@ -45,8 +45,7 @@ The module is governed by a strict **honesty boundary** (Code Policy Rule 32):
   via `is_plain_identifier` (1 to 63 ASCII alphanumeric characters or underscores, not beginning with
   a digit). `create` also refuses a table name over `kMaxMemoTableName` (54) bytes, because the
   index names built from the table name would otherwise be cut to one name. Any name failing these
-  checks is rejected with `MathError::domain_error` rather than quoted or escaped. In contrast, all data values in DML operations (`INSERT`, `SELECT`) are bound binary
-  parameters transmitted via `PQexecParams` and are never interpolated.
+  checks is rejected with `MathError::domain_error` rather than quoted or escaped. In contrast, all data values in DML operations (`INSERT`, `SELECT`) enter a statement as decimal integers or as hexadecimal digits (`decode(..., 'hex')`, `encode(..., 'hex')`), which cannot carry SQL.
 - **Thread safety via connection pooling:** `DistributedMemo` implementations must be thread-safe
   under concurrent evaluation. Because a `libpq` connection handle (`PGconn`) encapsulates mutable
   protocol state and cannot be accessed concurrently without corrupting streams, `PostgresMemo`
@@ -128,7 +127,7 @@ class PostgresMemo final : public DistributedMemo {
 | `create` | Factory function connecting to PostgreSQL, initialising the connection pool, and creating the schema. | Returns `MathError::domain_error` on empty `conninfo`, zero `pool_size`, zero `max_value_bytes`, `pool_size` above `kMaxPostgresPool` (1024), a `table` over `kMaxMemoTableName` (54) bytes, or invalid `table`. Returns `MathError::distributed_error` if connection or DDL execution fails. |
 | `name` | Identifies the memo implementation. | Always returns `"postgres_memo"`. |
 | `lookup` | Retrieves a cached value for a task key. | Returns `std::optional<Payload>` containing the value on hit, `std::nullopt` on miss or fingerprint collision. Returns `MathError::distributed_error` on any database failure. |
-| `publish` | Persists a task output payload under its content key and full key bytes. | Idempotent via `ON CONFLICT DO NOTHING`. Returns `MathError::domain_error` and increments `stats.rejected` if `value.size() > max_value_bytes`, or if the value or `full_key` is too large to bind as a parameter (more than `std::numeric_limits<int>::max()` bytes). |
+| `publish` | Persists a task output payload under its content key and full key bytes. | Idempotent via `ON CONFLICT DO NOTHING`. Returns `MathError::domain_error` and increments `stats.rejected` if `value.size() > max_value_bytes`, or if the full key plus value together exceed `kMaxMemoBytes` (500 MiB). |
 | `stats` | Returns a snapshot of operational telemetry counters. | Returns a `MemoStats` struct containing `hits`, `misses`, `publishes`, `key_mismatches`, and `rejected`. |
 | `row_count` | Queries `SELECT count(*) FROM {table}` to determine current table size. | Returns total row count as `std::uint64_t`, or `MathError::distributed_error` on database query failure. |
 | `clear` | Reclaims space by issuing `DELETE FROM {table}`. | Clears all rows in the memo table; returns `MathError::distributed_error` on failure. |
@@ -159,8 +158,7 @@ transformation is bidirectional, lossless, and preserves indexing capabilities.
 
 | Name | Meaning |
 | :--- | :--- |
-| `PgConnectionCloser` | The deleter for a libpq connection: it calls `PQfinish`. |
-| `PgConnection` | `std::unique_ptr<PGconn, PgConnectionCloser>`: the owning handle, closed when it goes out of scope. |
+| `PgConnection` | `std::unique_ptr<PGconn, decltype(PQfinish)&>`: the owning handle, closed when it goes out of scope. |
 
 ## Error model
 
@@ -175,10 +173,11 @@ strictly under the transport error category.
 | `create` | `PQconnectdb` fails or returns `CONNECTION_BAD` | `MathError::distributed_error` |
 | `create` | Schema DDL execution (`PQexec`) fails | `MathError::distributed_error` |
 | `lookup` | Database unreachable, connection dropped, or query failure | `MathError::distributed_error` |
+| `lookup` | `full_key` over `kMaxMemoBytes` (500 MiB) | `MathError::domain_error` |
 | `lookup` | Key not present in table | Success with `std::nullopt` (`misses++`) |
 | `lookup` | Fingerprint found but `full_key` byte comparison fails | Success with `std::nullopt` (`misses++`, `key_mismatches++`) |
 | `lookup` | Fingerprint and `full_key` match | Success with `Payload` (`hits++`) |
-| `publish` | `value.size() > max_value_bytes`, or `value` or `full_key` over `std::numeric_limits<int>::max()` bytes | `MathError::domain_error` (`rejected++`) |
+| `publish` | `value.size() > max_value_bytes`, or full key and value together exceeding `kMaxMemoBytes` (500 MiB) | `MathError::domain_error` (`rejected++`) |
 | `publish` | Database unreachable or `INSERT` query fails | `MathError::distributed_error` |
 | `publish` | Successful insertion or idempotent conflict ignore | Success with `void` (`publishes++`) |
 | `row_count` | Query failure or non-integer count response | `MathError::distributed_error` |

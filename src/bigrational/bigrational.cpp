@@ -204,9 +204,7 @@ auto BigRational::to_double() const -> double {
     const std::string text = std::format("{}{}e-{}", divided->first.to_string(),
                                          divided->second.is_zero() ? 0 : 1, shift + 1);
     double out = 0.0;
-    const auto read =
-        std::from_chars(std::to_address(text.begin()), std::to_address(text.end()), out);
-    if (read.ec == std::errc::result_out_of_range) {
+    if (parse_number(text, out).ec == std::errc::result_out_of_range) {
         return sign * (magnitude > 0 ? infinity : 0.0);
     }
     return sign * out;

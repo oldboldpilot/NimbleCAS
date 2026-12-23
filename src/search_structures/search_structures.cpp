@@ -745,13 +745,28 @@ auto bloom_plan(std::size_t keys, double rate) -> Result<BloomPlan> {
     if (!(rate > 0 && rate < 1)) {
         return make_error<BloomPlan>(MathError::domain_error);
     }
-    const double n = static_cast<double>(std::max<std::size_t>(keys, 1));
-    const double bits = std::ceil(-n * std::log(rate) / (std::numbers::ln2 * std::numbers::ln2));
-    if (bits > std::ldexp(1.0, 40)) {
-        return make_error<BloomPlan>(MathError::overflow);
+    // With k hash functions the rate is met from 1 / (1 - (1 - rate^(1/k))^(1/(k keys))) bits on, which
+    // is least at one of the two whole numbers next to k = lg(1 / rate).
+    const std::size_t inserted = std::max<std::size_t>(keys, 1);
+    const double best = -std::log2(rate);
+    BloomPlan plan;
+    for (const double hashes : {std::max(1.0, std::floor(best)), std::max(1.0, std::ceil(best))}) {
+        const double clear = std::log1p(-std::pow(rate, 1 / hashes)) / (hashes * static_cast<double>(inserted));
+        const double needed = std::max(2.0, std::ceil(-1 / std::expm1(clear)));
+        if (needed > std::ldexp(1.0, 40)) {
+            return make_error<BloomPlan>(MathError::overflow);
+        }
+        BloomPlan next{.bits = static_cast<std::size_t>(needed), .hashes = static_cast<std::size_t>(hashes)};
+        // Rounding can have led one too far.
+        const BloomPlan less{.bits = next.bits - 1, .hashes = next.hashes};
+        if (less.bits > 1 && bloom_error_rate(less, inserted).transform([&](double r) { return r <= rate; }).value_or(false)) {
+            next = less;
+        }
+        if (plan.bits == 0 || next.bits < plan.bits) {
+            plan = next;
+        }
     }
-    const double hashes = std::max(1.0, std::round(bits / n * std::numbers::ln2));
-    return BloomPlan{.bits = static_cast<std::size_t>(bits), .hashes = static_cast<std::size_t>(hashes)};
+    return plan;
 }
 
 auto bloom_error_rate(const BloomPlan& plan, std::size_t keys) -> Result<double> {

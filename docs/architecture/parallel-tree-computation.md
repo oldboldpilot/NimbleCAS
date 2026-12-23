@@ -50,7 +50,7 @@ Children are independent, so they fork; the combine step joins. This recursive
 divide-and-conquer maps directly onto a **work-stealing scheduler**:
 
 - **Linux:** Intel **oneTBB** (`task_group` / `parallel_for` / `parallel_invoke`).
-- **Windows:** Microsoft **PPL** (`concurrency::parallel_for` / `parallel_invoke`).
+- **Windows:** `std::for_each` with `std::execution::par`.
 - **Fallback:** serial execution (identical results).
 
 Work-stealing gives automatic load balancing for the irregular, unbalanced trees that
@@ -156,7 +156,7 @@ return Expr::sum(std::move(terms));   // combine + canonicalize (deterministic)
 
 ## 9. Rollout
 
-1. `nimblecas.parallel` runtime + `run_in_parallel` / `parallel_transform` (TBB / PPL /
+1. `nimblecas.parallel` runtime + `run_in_parallel` / `parallel_transform` (TBB / standard library /
    serial) with grain control. **← starting here**
 2. Route `differentiate` and `substitute` (pure order-preserving maps) through it.
 3. Subtree-weight memoization to drive the grain cutoff cheaply.
