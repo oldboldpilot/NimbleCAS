@@ -1265,6 +1265,15 @@ target_link_libraries(nimblecas_bayes
   PUBLIC nimblecas_statbase nimblecas_core std_module
   PRIVATE nimblecas_special)
 
+# ---- nimblecas.experiment : designs, optimal exchange and power ----
+add_library(nimblecas_experiment ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_experiment PUBLIC
+  FILE_SET CXX_MODULES FILES src/experiment/experiment.cppm)
+target_sources(nimblecas_experiment PRIVATE src/experiment/experiment.cpp)
+target_link_libraries(nimblecas_experiment
+  PUBLIC nimblecas_statbase nimblecas_core std_module
+  PRIVATE nimblecas_rng nimblecas_special)
+
 # ---- nimblecas.symint : Expr-level symbolic integration (§7.19) ----
 add_library(nimblecas_symint ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_symint PUBLIC
@@ -2827,7 +2836,7 @@ target_link_libraries(statistical_mechanics_tests
 add_test(NAME statistical_mechanics_tests COMMAND statistical_mechanics_tests)
 nimblecas_add_fuzz(statistical_mechanics nimblecas_symbolic nimblecas_reader nimblecas_evalnum)
 
-foreach(module statbase regression nonparametric multivariate timeseries survival bayes)
+foreach(module statbase regression nonparametric multivariate timeseries survival bayes experiment)
   add_executable(${module}_tests tests/${module}_tests.cpp)
   target_link_libraries(${module}_tests
     PRIVATE nimblecas_${module} nimblecas_statbase nimblecas_core nimblecas_testing std_module)
