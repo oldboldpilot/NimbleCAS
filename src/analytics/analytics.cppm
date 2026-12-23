@@ -311,7 +311,7 @@ auto log_returns(std::span<const double> prices) -> Result<std::vector<double>> 
         }
         const double ratio = prices[i] / prices[i - 1];
         r.push_back(std::isnormal(ratio) ? std::log(ratio)
-                                         : std::log(prices[i]) - std::log(prices.at(i - 1)));
+                                         : std::log(prices[i]) - std::log(prices.subspan(i - 1).front()));
     }
     return r;
 }
