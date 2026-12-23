@@ -392,20 +392,24 @@ auto fourier_differentiation_matrix(std::size_t n) -> Result<std::vector<std::ve
     if (n < 2 || n % 2 != 0) {
         return make_error<std::vector<std::vector<double>>>(MathError::domain_error);
     }
-    std::vector<std::vector<double>> d(n, std::vector<double>(n, 0.0));
-    for (std::size_t j = 0; j < n; ++j) {
-        for (std::size_t k = 0; k < n; ++k) {
-            if (j == k) {
-                continue;  // D_jj = 0
-            }
-            const long long diff = static_cast<long long>(j) - static_cast<long long>(k);
-            const double sign = (diff % 2 == 0) ? 1.0 : -1.0;
-            const double theta = std::numbers::pi * static_cast<double>(diff) /
-                                 static_cast<double>(n);
-            d[j][k] = 0.5 * sign * (std::cos(theta) / std::sin(theta));  // 0.5 (-1)^(j-k) cot
-        }
+    if (n > 8192) {
+        return make_error<std::vector<std::vector<double>>>(MathError::not_implemented);
     }
-    return d;
+    // An entry depends on j - k modulo n alone, so each row is the first one, turned. The angle stays below
+    // pi/2, where the cotangent is accurate, and the other half has the opposite sign.
+    std::vector<double> first(n, 0.0);
+    for (std::size_t k = 1; 2 * k < n; ++k) {
+        const double value = (k % 2 == 0 ? -0.5 : 0.5) / std::tan(std::numbers::pi * static_cast<double>(k) / static_cast<double>(n));
+        first.at(k) = value;
+        first.at(n - k) = -value;
+    }
+    std::vector<std::vector<double>> rows;
+    rows.reserve(n);
+    for (std::size_t j = 0; j < n; ++j) {
+        rows.push_back(first);
+        std::ranges::rotate(first, std::ranges::prev(first.end()));
+    }
+    return rows;
 }
 
 auto fourier_spectral_derivative(std::span<const double> samples) -> Result<std::vector<double>> {

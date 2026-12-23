@@ -157,6 +157,7 @@ DG *time marching* (see below).
 | `apply_dense_matrix` on a ragged matrix or column/length mismatch | `MathError::domain_error` |
 | `fourier_grid` with `n < 1` | `MathError::domain_error` |
 | `fourier_differentiation_matrix` with `n` odd or `n < 2` | `MathError::domain_error` |
+| `fourier_differentiation_matrix` with `n > 8192` | `MathError::not_implemented` |
 | `fourier_spectral_derivative` / `fourier_periodic_solve` with `n < 2` | `MathError::domain_error` |
 | Mesh with `< 2` nodes, or not strictly increasing (spectral-element / DG) | `MathError::domain_error` |
 | `spectral_element_reconstruct` with `elem_coeffs.size() + 1 != mesh.size()` | `MathError::domain_error` |

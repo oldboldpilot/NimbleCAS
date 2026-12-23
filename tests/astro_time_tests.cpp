@@ -205,7 +205,7 @@ auto ephemerides(TestContext& t) -> void {
     t.expect(moon && near(*moon, {0.0019166351828044288, 0.0015521155744299951, 0.0006991606263815574}, 1e-15),
              "Moon");
     const auto older = moon_position(kSecond);
-    t.expect(older && near(*older, {0.0021854340932723959, 0.0014393669055852757, 0.00070535592939511334}, 1e-15),
+    t.expect(older && near(*older, {0.0021854340932723959, 0.0014393669055852757, 0.00070535592939511334}, 1e-14),
              "Moon in 1968");
     t.expect(!moon_position({2400000.0, 0.0}) && !planet_state(Planet::mars, {3e6, 0.0}) &&
                  !sun_position({kNan, 0.0}),

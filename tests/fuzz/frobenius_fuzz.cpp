@@ -226,7 +226,7 @@ auto planted(const std::vector<std::vector<std::int64_t>>& steps,
 
 auto any_matrix(const Matrix& m) -> fuzz::Verdict {
     const auto got = invariant_factors_int64(m);
-    const auto form = rational_canonical_form(m);
+    const auto form = rational_canonical_form_int64(m);
     if (!m.is_square()) {
         return holds(!got && !form && got == std::unexpected(MathError::domain_error), "not square");
     }
@@ -302,9 +302,9 @@ auto main() -> int {
     return fuzz::Suite("fuzz: nimblecas.frobenius", 80)
         .function("invariant_factors_int64", factors_text, matrices)
         .function("minimal_polynomial_int64", minimal_text, matrices)
-        .function("rational_canonical_form",
+        .function("rational_canonical_form_int64",
                   [](const Matrix& m) {
-                      return rational_canonical_form(m).transform(
+                      return rational_canonical_form_int64(m).transform(
                           [](const Matrix& f) { return f.to_string(); });
                   },
                   matrices)

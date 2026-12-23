@@ -257,8 +257,10 @@ auto infinite_product(const ProductFactor& factor, std::int64_t from) -> Result<
             const double scale = std::exp2(static_cast<double>(k + 1)) - 1.0;
             now.push_back(now.back() + (now.back() - old) / scale);
         }
+        // The factors come rounded, each on its own.
+        const double rounding = 1e-15 * (1.0 + size) + 2e-16 * std::sqrt(static_cast<double>(done));
         for (const auto& [a, b] : std::views::zip(now, row)) {
-            const double change = std::abs(a - b) + 1e-15 * (1.0 + size);
+            const double change = std::abs(a - b) + rounding;
             if (level >= 3 && change < best.error) {
                 best = {a, change};
             }

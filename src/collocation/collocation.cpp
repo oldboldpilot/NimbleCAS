@@ -7,6 +7,7 @@ import std;
 import nimblecas.core;
 import nimblecas.quadrature;
 import nimblecas.eigensolve;
+import nimblecas.spectral;
 
 namespace nimblecas {
 namespace {
@@ -553,6 +554,15 @@ auto integration_matrix(std::span<const double> nodes, double lower) -> Result<D
 auto fourier_derivative_matrix(std::size_t n, std::size_t order) -> Result<DenseMatrix> {
     if (n == 0 || n > kMaxCollocationPoints || order > 16) {
         return make_error<DenseMatrix>(MathError::domain_error);
+    }
+    if (order == 1 && n % 2 == 0) {
+        return fourier_differentiation_matrix(n).transform([n](const std::vector<std::vector<double>>& rows) {
+            DenseMatrix d(n, n);
+            for (std::size_t i = 0; i < n; ++i) {
+                std::ranges::copy(rows[i], d.row(i).begin());
+            }
+            return d;
+        });
     }
     // Sum over the modes; the Nyquist mode of an even n is a cosine, whose odd derivatives vanish
     // at the nodes.

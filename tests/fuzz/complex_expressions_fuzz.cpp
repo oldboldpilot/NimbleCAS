@@ -23,6 +23,12 @@ auto num(std::int64_t n) -> Expr { return Expr::integer(n); }
 const Expr kZ = Expr::symbol("z");
 const Expr kI = Expr::symbol("i");
 
+// The inverse functions of the standard library fail for large arguments; those of the module have the
+// law inverse_functions.
+auto inverse(std::string name) -> std::function<C(C)> {
+    return [f = Expr::apply(std::move(name), {kZ})](C a) { return eval_complex(f, {{"z", a}}).value_or(C{std::nan(""), 0.0}); };
+}
+
 // An expression in z and i from a list of operations on what was built so far, and its value
 // computed beside it with the standard library.
 struct Built {
@@ -35,8 +41,8 @@ auto build(const Codes& codes, C z, bool with_conjugates) -> Built {
         {"cos", [](C a) { return std::cos(a); }},   {"sinh", [](C a) { return std::sinh(a); }},
         {"cosh", [](C a) { return std::cosh(a); }}, {"tan", [](C a) { return std::tan(a); }},
         {"tanh", [](C a) { return std::tanh(a); }}, {"ln", [](C a) { return std::log(a); }},
-        {"sqrt", [](C a) { return std::sqrt(a); }}, {"atan", [](C a) { return std::atan(a); }},
-        {"asin", [](C a) { return std::asin(a); }}, {"acosh", [](C a) { return std::acosh(a); }}};
+        {"sqrt", [](C a) { return std::sqrt(a); }}, {"atan", inverse("atan")},
+        {"asin", inverse("asin")}, {"acosh", inverse("acosh")}};
     Built b{kZ, z};
     for (const std::int64_t code : codes) {
         const std::int64_t k = code % 7 - 3;
@@ -68,6 +74,73 @@ auto points() -> fuzz::Domain<C> {
 }
 auto tame(C v) -> bool { return std::isfinite(std::abs(v)) && std::abs(v) < 1e5 && std::abs(v) > 1e-5; }
 auto close(C a, C b) -> bool { return std::abs(a - b) <= 1e-7 * (1.0 + std::abs(b)); }
+
+// A point whose parts have any size and sign, or are 0, 1 or nearly 1.
+auto wide_points() -> fuzz::Domain<C> {
+    return {.draw = [](fuzz::Source& s) {
+        const auto part = [&] {
+            const double size = std::pow(10.0, 18.0 * s.unit() - 9.0);
+            const double kind = s.unit();
+            const double x = kind < 0.6 ? size : kind < 0.7 ? 0.0 : kind < 0.8 ? 1.0 : 1.0 + 1e-3 * size / 1e9;
+            return s.unit() < 0.5 ? -x : x;
+        };
+        const double re = part();
+        return C{re, part()};
+    }};
+}
+// f(g(z)) = z for the inverse g, whose value lies in the principal strip: that is one value only.
+auto inverse_functions(C z) -> Verdict {
+    constexpr double pi = std::numbers::pi;
+    struct Case {
+        std::string name;
+        std::function<C(C)> forward;
+        std::function<bool(C)> principal;
+        bool steep;  // near its limits the inverse says little about z
+    };
+    static const std::vector<Case> cases{
+        {"asin", [](C w) { return std::sin(w); }, [](C w) { return std::abs(w.real()) <= pi / 2; }, false},
+        {"acos", [](C w) { return std::cos(w); }, [](C w) { return w.real() >= 0.0 && w.real() <= pi; }, false},
+        {"asinh", [](C w) { return std::sinh(w); }, [](C w) { return std::abs(w.imag()) <= pi / 2; }, false},
+        {"acosh", [](C w) { return std::cosh(w); }, [](C w) { return w.real() >= 0.0 && std::abs(w.imag()) <= pi; }, false},
+        {"atan", [](C w) { return std::sin(w) / std::cos(w); }, [](C w) { return std::abs(w.real()) <= pi / 2; }, true},
+        {"atanh", [](C w) { return std::sinh(w) / std::cosh(w); }, [](C w) { return std::abs(w.imag()) <= pi / 2; }, true}};
+    for (const Case& f : cases) {
+        const auto w = eval_complex(Expr::apply(f.name, {kZ}), {{"z", z}});
+        if (!w) {
+            const C pole = f.name == "atan" ? z * z + 1.0 : z * z - 1.0;
+            if (f.steep && pole == 0.0) {
+                continue;
+            }
+            return f.name + " is refused";
+        }
+        // The value of acos near 0 and those of cosh have the error of 1.
+        const double scale = std::abs(z) + (f.name.starts_with("ac") ? 1.0 : 0.0) + (f.steep ? std::norm(z) : 0.0);
+        const bool back = w.transform([&](C v) { return f.principal(v) && std::abs(f.forward(v) - z) <= 1e-13 * scale; }).value_or(false);
+        if (!back) {
+            return f.name + " is wrong";
+        }
+    }
+    return fuzz::pass();
+}
+
+// tan and tanh as quotients, at any distance from their zeros and poles.
+auto tangents(std::int64_t quarter, C far, double lg) -> Verdict {
+    const C d = far * std::pow(10.0, lg);
+    const C x = static_cast<double>(quarter) * std::numbers::pi / 2 + d;
+    const C y{d.real(), static_cast<double>(quarter) * std::numbers::pi / 2 + d.imag()};
+    const std::vector<std::tuple<std::string, C, C>> cases{
+        {"tan", x, std::sin(x) / std::cos(x)},
+        {"cot", x, std::cos(x) / std::sin(x)},
+        {"tanh", y, std::sinh(y) / std::cosh(y)},
+        {"coth", y, std::cosh(y) / std::sinh(y)}};
+    for (const auto& [name, at, want] : cases) {
+        const auto v = eval_complex(Expr::apply(name, {kZ}), {{"z", at}});
+        if (!v.transform([&](C w) { return std::abs(w - want) <= 1e-13 * std::abs(want); }).value_or(false)) {
+            return name + " is wrong";
+        }
+    }
+    return fuzz::pass();
+}
 
 auto values_match(const Codes& c, C z) -> Verdict {
     const Built b = build(c, z, true);
@@ -174,6 +247,8 @@ auto main() -> int {
     const auto small = fuzz::integers(-4, 4);
     return fuzz::Suite("complex_expressions", 60)
         .function("eval_complex", values_match, codes(6), points())
+        .law("eval_complex of inverse functions", inverse_functions, wide_points())
+        .law("eval_complex of tangents", tangents, fuzz::integers(-9, 9), points(), fuzz::reals(-13.0, 0.0))
         .function("complex_parts", parts_match, codes(4), points())
         .law("cartesian_form, prove_complex_zero", constant_form, codes(3), small, small)
         .function("is_holomorphic, cauchy_riemann, is_harmonic, harmonic_conjugate, holomorphic_completion", holomorphic,

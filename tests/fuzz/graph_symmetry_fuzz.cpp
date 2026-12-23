@@ -154,6 +154,54 @@ auto symmetric_graphs() -> fuzz::Domain<Graph> {
             .simpler = fuzz::simpler_graphs};
 }
 
+// Strongly regular graphs, which refinement does not tell apart from each other or their vertices: the rook's graph and
+// Shrikhande's, the triangular graph of eight things and what Seidel's switching makes of it (Chang's graphs among them), Paley's.
+// Alone or two side by side, sometimes with a few pairs changed.
+auto hard_graphs() -> fuzz::Domain<Graph> {
+    const auto one = [](fuzz::Source& s, bool large) -> Graph {
+        if (!large) {
+            const Graph k4 = built(complete_graph(4));
+            const Graph rook = built(graph_product(k4, k4, GraphProduct::cartesian));
+            // Switching a diagonal of the board gives Shrikhande's graph.
+            const std::vector<Vertex> diagonal{0, 5, 10, 15};
+            const Graph other = built(graph_operations::switched_graph(rook, diagonal));
+            return s.chance(0.5) ? rook : other;
+        }
+        const Graph triangular = built(line_graph(built(complete_graph(8))));
+        std::vector<Vertex> some;
+        const std::uint64_t kind = s.below(4);
+        for (EdgeId id = 0; id < 28; ++id) {
+            const Edge e = built(complete_graph(8)).edges()[id];
+            const std::size_t step = e.to - e.from;
+            const bool ring = step == 1 || step == 7;
+            const bool pairs = step == 1 && e.from % 2 == 0;
+            const bool rings = (e.to < 3) || (e.from >= 3 && (step == 1 || step == 4));
+            if ((kind == 1 && ring) || (kind == 2 && pairs) || (kind == 3 && rings)) {
+                some.push_back(id);
+            }
+        }
+        return built(graph_operations::switched_graph(triangular, some));
+    };
+    return {.draw = [one](fuzz::Source& s) {
+        const bool large = s.chance(0.5);
+        const Graph first = one(s, large);
+        const Graph second = one(s, large);
+        Graph g = first;
+        switch (s.below(4)) {
+            case 0: break;
+            case 1: g = built(graph_operations::graph_join(first, second)); break;
+            default: g = built(graph_operations::disjoint_union(std::vector<Graph>{first, second})); break;
+        }
+        if (s.chance(0.3)) {
+            const Vertex u = s.below(g.vertex_count());
+            const Vertex v = (u + 1 + s.below(g.vertex_count() - 1)) % g.vertex_count();
+            const Graph pair = built(Graph::make(g.vertex_count(), {{u, v}}));
+            g = built(graph_operations::graph_symmetric_difference(g, pair));
+        }
+        return g;
+    }, .simpler = fuzz::simpler_graphs};
+}
+
 auto renamed(const Graph& g, bool weights, std::int64_t bits, std::int64_t seed) -> fuzz::Verdict {
     const std::size_t n = g.vertex_count();
     const auto name = fuzz::permutation_of(n, index(seed));
@@ -274,6 +322,7 @@ auto main() -> int {
         .law("counted", counted, tiny, flags, integers(0, 40))
         .law("compared", compared, few, few, flags, integers(0, 15))
         .law("renamed", renamed, symmetric_graphs(), flags, fuzz::mixed(integers(0, 0), integers(1, 255), 0.3), integers(0, 999'999))
+        .law("renamed_hard", renamed, hard_graphs(), fuzz::one_of(std::vector<bool>{false}), integers(0, 0), integers(0, 999'999))
         .law("renamed_directed", renamed, any, flags, integers(0, 7), integers(0, 999'999))
         .law("moved_about", moved_about, tiny)
         .law("regular", regular, integers(0, 3), integers(0, 999))
