@@ -665,7 +665,12 @@ CowPtr::make	template <typename... Args> static auto make(Args&&... args) -> Cow
 CowPtr::read	auto read() const noexcept -> const T&	
 CowPtr::write	auto write() -> T&	Returns a mutable reference to a payload owned solely by this handle, performing a copy-on-write detach first if the payload is currently shared.
 CowPtr::use_count	auto use_count() const noexcept -> long	
-as	template <typename T, typename... Ts> auto as(const std::variant<Ts...>& v) -> std::optional<std::unique_ptr<const T>>	Variant alternative access (Rules 3/4/32). Pointer-free, exception-free counterpart to std::get_if. When the variant currently holds a T, returns the alternative wrapped in a std::unique_ptr<const T>; otherwise returns std::nullopt. The presence guard is std::optional — "maybe absent" is the honest meaning of a variant peek, so MathError stays reserved for real failures (a wrong alternative is not an error). Memory is RAII (Rule 4): unique_ptr is the default smart pointer — exclusive, caller-local ownership, no atomic refcount, no sharing. No raw pointer is ever formed: an aliasing pointer would require the address-of the alternative (a raw-pointer expression), so the alternative is copied into the unique_ptr instead. The engaged optional always holds a non-null pointer (make_unique never returns null), so a caller that took the `has_value()` branch may dereference **result without a null check. std::get cannot throw here — it is guarded by holds_alternative and thus unreachable on the wrong alternative (Rule 32).)text",
+as	template <typename T, typename... Ts> auto as(const std::variant<Ts...>& v) -> std::optional<std::unique_ptr<const T>>	Variant alternative access (Rules 3/4/32). Pointer-free, exception-free counterpart to std::get_if. When the variant currently holds a T, returns the alternative wrapped in a std::unique_ptr<const T>; otherwise returns std::nullopt. The presence guard is std::optional — "maybe absent" is the honest meaning of a variant peek, so MathError stays reserved for real failures (a wrong alternative is not an error). Memory is RAII (Rule 4): unique_ptr is the default smart pointer — exclusive, caller-local ownership, no atomic refcount, no sharing. No raw pointer is ever formed: an aliasing pointer would require the address-of the alternative (a raw-pointer expression), so the alternative is copied into the unique_ptr instead. The engaged optional always holds a non-null pointer (make_unique never returns null), so a caller that took the `has_value()` branch may dereference **result without a null check. std::get cannot throw here — it is guarded by holds_alternative and thus unreachable on the wrong alternative (Rule 32).
+get_ref	template <typename T, typename... Ts> constexpr auto get_ref(const std::variant<Ts...>& v) noexcept -> std::optional<std::reference_wrapper<const T>>	The same peek without a copy, for reading in place: the alternative when the variant holds a T, otherwise std::nullopt. The reference is valid while v is alive and unchanged, so a temporary is rejected.
+get_ref	template <typename T, typename... Ts> auto get_ref(const std::variant<Ts...>&&) = delete	
+environment_variable	#pragma clang diagnostic push #pragma clang diagnostic ignored "-Wdeprecated-declarations" inline auto environment_variable(const std::string& name) -> std::optional<std::string>	The value of an environment variable, nullopt when it is not set. std::getenv answers with an address, which is tested and copied here and nowhere else. Not safe against a concurrent setenv. The MSVC headers deprecate getenv for the race named above.
+ParsedNumber	#pragma clang diagnostic pop struct ParsedNumber	
+parse_number	template <typename T, typename... Format> auto parse_number(std::string_view text, T& out, Format... format) noexcept -> ParsedNumber	std::from_chars over a string_view. It reports how far it read as a count, so callers hold no address into the text. `format` is an integer base or a std::chars_format.)text",
 R"text(csp	docs/reference/csp.md	Finite-domain constraint satisfaction: AC-3 arc consistency, backtracking, forward checking, parallel search, plus the declarative `WireCsp` form (eight constraint kinds) that can be serialised and compiled; `as_csp` converts back so the same problem runs through every solver. Linear constraints whose weighted sum could overflow are refused at validation rather than evaluated.
 BinaryConstraint	struct BinaryConstraint	A binary constraint on variables x and y: allowed(a, b) is true iff assigning x = a and y = b is permitted. The relation need not be symmetric; the value order matches (x, y).
 Constraint	struct Constraint	A general n-ary constraint over `scope`: allowed(values) is true iff the assignment that binds scope[k] = values[k] (values passed in scope order) is permitted.
@@ -1415,6 +1420,81 @@ Laurent::scale	auto scale(const Rational& s) const -> Result<Laurent>	Multiply e
 Laurent::multiply	auto multiply(const Laurent& o) const -> Result<Laurent>	Cauchy product with valuation shift: order_min adds (order_min(a)+order_min(b)) and the relative precision is min(size(a), size(b)) -- the honest number of coefficients the truncated inputs jointly determine.
 Laurent::inverse	auto inverse() const -> Result<Laurent>	Multiplicative inverse. Factors out the valuation v (Laurent = x^v * unit, unit a power series with nonzero constant term) and inverts the unit via the PowerSeries recurrence; the result has valuation -v. domain_error when the tracked part is entirely zero (no invertible leading term).
 Laurent::divide	auto divide(const Laurent& o) const -> Result<Laurent>	Division: this * o.inverse() (o's tracked part must have a nonzero leading term).)text",
+R"text(library	docs/reference/library.md	Functions called by name with run-time values: text to values, checked arguments, evaluation of calls within expressions.
+Value	class Value	
+Value::storage	auto storage() const noexcept -> const Storage&	
+Value::get	template <class T> auto get() const -> std::optional<T>	
+Value::to_string	auto to_string() const -> std::string	Text that parse_value reads back to the same value, with these exceptions: a binary floating-point number reads back as the exact decimal it is printed as; nothing, a complex number, a record and an infinite or undefined number do not read back.
+Value::kind	auto kind() const -> std::string_view	"number", "list", ...
+Field	struct Field	
+CallError	struct CallError	What went wrong, for a reader: the message names the function and the argument.
+parse_value	auto parse_value(std::string_view text) -> CallResult<Value>	Reads a value: a number of any length, true or false, "text", a list [a, b], or an expression. syntax_error for anything else, and for lists nested deeper than 64.
+T	template <class T> struct Owner	A parameter type, as the type that owns the argument: std::span<const T> as std::vector<T>, and std::string_view as std::string.
+T	template <class T> struct Owner<std::span<const T>>	
+Owner	template <> struct Owner<std::string_view>	
+to_value	auto to_value(BigRational value) -> Value	
+exact_number	auto exact_number(const Value& value) -> std::optional<BigRational>	
+as_double	auto as_double(const Value& value) -> std::optional<double>	
+as_expression	auto as_expression(const Value& value) -> std::optional<Expr>	
+Conversion	template <> struct Conversion<bool>	
+Conversion::from	static auto from(const Value& v) -> std::optional<bool>	
+Conversion::to	static auto to(bool x) -> Value	
+Conversion	template <> struct Conversion<double>	
+Conversion::from	static auto from(const Value& v) -> std::optional<double>	
+Conversion::to	static auto to(double x) -> Value	
+Conversion	template <std::integral T> requires(!std::same_as<T, bool>) struct Conversion<T>	
+Conversion::from	static auto from(const Value& v) -> std::optional<T>	
+Conversion::to	static auto to(T x) -> Value	
+Conversion	template <> struct Conversion<BigRational>	
+Conversion::from	static auto from(const Value& v) -> std::optional<BigRational>	
+Conversion::to	static auto to(const BigRational& x) -> Value	
+Conversion	template <> struct Conversion<BigInt>	
+Conversion::from	static auto from(const Value& v) -> std::optional<BigInt>	
+Conversion::to	static auto to(const BigInt& x) -> Value	
+Conversion	template <> struct Conversion<Rational>	
+Conversion::from	static auto from(const Value& v) -> std::optional<Rational>	
+Conversion::to	static auto to(const Rational& x) -> Value	
+Conversion	template <> struct Conversion<std::complex<double>>	
+Conversion::from	static auto from(const Value& v) -> std::optional<std::complex<double>>	
+Conversion::to	static auto to(std::complex<double> x) -> Value	
+Conversion	template <> struct Conversion<std::string>	
+Conversion::from	static auto from(const Value& v) -> std::optional<std::string>	
+Conversion::to	static auto to(std::string x) -> Value	
+Conversion	template <> struct Conversion<std::string_view>	
+Conversion::to	static auto to(std::string_view x) -> Value	
+Conversion	template <> struct Conversion<Expr>	
+Conversion::from	static auto from(const Value& v) -> std::optional<Expr>	
+Conversion::to	static auto to(const Expr& x) -> Value	
+Conversion	template <> struct Conversion<Value>	
+Conversion::from	static auto from(const Value& v) -> std::optional<Value>	
+Conversion::to	static auto to(Value x) -> Value	
+T	template <class T> struct Conversion<std::vector<T>>	
+T	template <class T, std::size_t N> struct Conversion<std::array<T, N>>	
+T	template <class T> struct Conversion<std::optional<T>>	
+Conversion	template <class... T> struct Conversion<std::tuple<T...>>	
+Conversion::to	static auto to(const std::tuple<T...>& x) -> Value	
+A	template <class A, class B> struct Conversion<std::pair<A, B>>	
+Conversion	template <> struct Conversion<RationalPoly>	A polynomial is the list of its coefficients, constant term first; a matrix is the list of its rows.
+Conversion::from	static auto from(const Value& v) -> std::optional<RationalPoly>	
+Conversion::to	static auto to(const RationalPoly& x) -> Value	
+Conversion	template <> struct Conversion<BigRationalPoly>	
+Conversion::from	static auto from(const Value& v) -> std::optional<BigRationalPoly>	
+Conversion::to	static auto to(const BigRationalPoly& x) -> Value	
+Conversion	template <> struct Conversion<Matrix>	
+Conversion::from	static auto from(const Value& v) -> std::optional<Matrix>	
+Conversion::to	static auto to(const Matrix& x) -> Value	
+Conversion	template <> struct Conversion<BigMatrix>	
+Conversion::from	static auto from(const Value& v) -> std::optional<BigMatrix>	
+Conversion::to	static auto to(const BigMatrix& x) -> Value	
+LibraryFunction	struct LibraryFunction	
+Library	class Library	
+Library::add	template <class F> auto add(std::string module_name, std::string name, F function) -> Library&	Registers a callable, whose parameters and result must have a Conversion. A name may be registered more than once: a call takes the first whose arguments all convert.
+Library::functions	auto functions() const noexcept -> std::span<const LibraryFunction>	
+Library::contains	auto contains(std::string_view name) const -> bool	Whether call finds this name.
+Library::call	auto call(std::string_view name, std::span<const Value> arguments) const -> CallResult<Value>	Calls "name" or "module.name". domain_error with a message when there is no such function, when several modules have it, or when the arguments fit none of its forms; otherwise what the function returns.
+Library::evaluate	auto evaluate(std::string_view text) const -> CallResult<Value>	Evaluates text such as "gamma(5) / 2" or "[det([[1, 2], [3, 4]]), 7]": a value, in which each call of a function of this library is replaced by its result. A call whose arguments do not fit, such as gamma(x), stays as it is when it is part of an expression.
+R	template <class R> struct ResultConversion	
+T	template <class T> struct ResultConversion<Result<T>>	)text",
 R"text(lie	docs/reference/lie.md	Matrix Lie algebras: bracket, structure constants, Killing form, exponential map, truncated Lie transforms/series.
 lie_bracket	auto lie_bracket(const Matrix& a, const Matrix& b) -> Result<Matrix>	The Lie bracket [A,B] = A*B - B*A. A and B must be square and of the same order, else domain_error. The result is exact over Q; overflow in an entry is propagated. This is also the adjoint action ad_A(B): ad_A(B) = [A,B].
 StructureConstants	class StructureConstants	StructureConstants — the tensor c^k_ij with [X_i,X_j] = Sum_k c^k_ij X_k. dimension() is the number of basis elements n; the constants are indexed i,j,k in [0,n). Antisymmetry c^k_ij = -c^k_ji holds by construction of the bracket.
@@ -1687,6 +1767,8 @@ FileMemo::log_was_damaged	auto log_was_damaged() const -> bool	Whether the log c
 FileMemo::good_prefix_bytes	auto good_prefix_bytes() const -> std::uintmax_t	Byte length of the log's verified prefix, which is also the offset the next record is appended at. After open this is the whole file, because a damaged tail is truncated.
 is_memoizable_status	auto is_memoizable_status(int status) noexcept -> bool	A result may be memoized only if it is a deterministic FUNCTION OF THE KEY. ok (0) and math_error (1) qualify: a pure op given identical bytes always produces them. bridge_error (2) does NOT: it reports a transport/coordination failure, a property of the cluster at one moment, not of the input. Caching it would make a transient network fault permanent and would be a wrong answer on every later lookup.)text",
 R"text(memo_postgres	docs/reference/memo_postgres.md	A `DistributedMemo` backed by a PostgreSQL table, so a memo is shared by executors with no filesystem in common. OPT-IN behind `NIMBLECAS_POSTGRES` -- the only module with a third-party runtime dependency (libpq). Every transport failure is `distributed_error` and NEVER a miss; a fingerprint collision returns a miss, never the colliding value.
+PgConnectionCloser	struct PgConnectionCloser	Closes a libpq connection. The parameter is libpq's own handle, which unique_ptr passes to its deleter.
+PgConnectionCloser::operator	auto operator()(PGconn* connection) const noexcept -> void	
 PostgresMemo	class PostgresMemo final : public DistributedMemo	A `DistributedMemo` backed by a PostgreSQL table. The table is created if it does not exist, together with the unique index that makes `publish` idempotent. Two coordinators pointed at the same table share their results; that is the point.
 PostgresMemo::create	static auto create(std::string conninfo, std::string table = "nimblecas_memo", std::size_t pool_size = 4, std::size_t max_value_bytes = std::size_t	Connects and ensures the schema. `create()` rather than a throwing constructor, for the same reason as `FileMemo`: an unreachable host, bad credentials, or a database the user cannot create a table in are ordinary runtime conditions, and all of them return an honest error instead of a half-built object. `conninfo` is a libpq connection string ("host=... dbname=... user=..." or a postgresql:// URI). Callers are strongly advised to include `connect_timeout`, because libpq's default is to wait indefinitely and a memo that hangs is worse than one that fails. `table` must be a plain identifier -- letters, digits and underscores, not starting with a digit. It is validated rather than escaped, because it is interpolated into the DDL and the only safe interpolation is one that cannot carry anything but an identifier. Every VALUE is sent as a bound parameter and never interpolated at all. `pool_size` connections are opened; it is the ceiling on concurrent database work.
 PostgresMemo::name	auto name() const -> std::string_view override	
@@ -2020,7 +2102,10 @@ R"text(plugin	docs/reference/plugin.md	Thread-safe Dependency Injection (`Plugin
 PluginInfo	struct PluginInfo	Metadata describing a registered DI plugin.
 IPlugin	class IPlugin	Base interface for any DI-managed NimbleCAS plugin service.
 IPlugin::info	virtual auto info() const -> PluginInfo = 0	
-DynamicPlugin	class DynamicPlugin	RAII handle for a dynamically loaded plugin shared library (.so / .dylib / .dll).
+NativeLibraryCloser	struct NativeLibraryCloser	Closes a library opened by the operating system's loader. The parameter type is the loader's own handle, which unique_ptr passes to its deleter.
+NativeLibraryCloser::operator	#if defined(_WIN32) auto operator()(HMODULE module) const noexcept -> void	
+NativeLibraryCloser::operator	#else auto operator()(void* handle) const noexcept -> void	
+DynamicPlugin	#endif class DynamicPlugin	
 DynamicPlugin::load	static auto load(const std::filesystem::path& library_path, PluginRegistry& registry) -> Result<DynamicPlugin>	
 DynamicPlugin::path	auto path() const noexcept -> const std::filesystem::path&	
 DynamicPlugin::is_loaded	auto is_loaded() const noexcept -> bool	
@@ -2989,7 +3074,7 @@ integrate_definite	auto integrate_definite(const Expr& f, std::string_view var, 
 R"text(taskdag	docs/reference/taskdag.md	Deterministic single-node task-DAG scheduler over `parallel`: an acyclic-by-construction `TaskGraph`, wavefront `serial_executor`/`local_parallel_executor` (bit-identical outputs), `TaskRegistry` and `add_named_task` for named ops, and deterministic error poisoning — a documented backend seam.
 TaskRegistry	class TaskRegistry	Registry mapping versioned OpId strings to executable TaskFn bodies. The coordinator and worker processes populate an identical registry at startup.
 TaskRegistry::register_op	auto register_op(OpId id, TaskFn fn) -> Result<void>	Registers `fn` under `id`. Fails with domain_error if `id` violates the OpId grammar (<domain>.<op>/v<N>, ASCII, <= 256 bytes) or is already registered.
-TaskRegistry::find	auto find(std::string_view id) const noexcept -> const TaskFn*	Lookup. Returns nullptr if absent.
+TaskRegistry::find	auto find(std::string_view id) const noexcept -> std::optional<std::reference_wrapper<const TaskFn>>	Lookup. nullopt if absent; the reference stays valid as long as the registry does.
 TaskRegistry::size	auto size() const noexcept -> std::size_t	Number of registered operations.
 TaskRegistry::fingerprint	auto fingerprint() const noexcept -> std::uint64_t	FNV-1a fingerprint over sorted OpIds, each followed by '\0'.
 TaskId	struct TaskId	Opaque handle to a task within the TaskGraph that issued it. TaskId order == issuance order == a valid topological order (a task can only depend on already-issued ids).
@@ -3016,15 +3101,15 @@ local_parallel_executor	auto local_parallel_executor() -> std::unique_ptr<Execut
 R"text(taskdag_sched	docs/reference/taskdag_sched.md	Cost-aware, deterministic wavefront task scheduling over `taskdag`: three-tier cost resolution (`CostHint` → frozen `CostTable` → unknown), sanitized LPT ordering with variance risk margin (tie-break on ascending `TaskId`), and `cost_ordered_local_executor` (outputs bit-identical to `serial_executor`).
 ScheduleParams	struct ScheduleParams	Scheduling configuration parameters.
 sanitize	auto sanitize(const CostHint& hint) noexcept -> CostHint	Sanitizes a CostHint to prevent non-finite/hostile values from violating strict weak ordering. - Non-finite or non-positive mean_seconds (<= 0.0) -> unknown ({0.0, 0.0}). - Finite positive mean clamped to [1e-9, 1e9] seconds. - Non-finite or negative variance (< 0.0) -> 0.0. - Finite non-negative variance clamped to [0.0, 1e18] seconds^2.
-effective_cost	auto effective_cost(const CostHint& task_hint, std::string_view op, const CostTable* table, const ScheduleParams& params) noexcept -> double	Resolves the effective scheduling cost for a task according to the three-tier precedence: 1. Caller per-task hint (if known after sanitization). 2. Frozen CostTable lookup by `op` (if task hint is unknown and `op` is non-empty). 3. Unknown (0.0). Returns a finite non-negative cost: 0.0 if unknown, else mean + lambda * sqrt(variance).
-level_order	auto level_order(const TaskGraph& g, std::span<const TaskId> level, const CostTable* table, const ScheduleParams& params) -> std::vector<TaskId>	Computes the deterministic execution order for a wavefront level of tasks. Sorts by (effective_cost descending, TaskId ascending). Strict no-op (preserves original level order) if all tasks are hint-free / unknown.
+effective_cost	auto effective_cost(const CostHint& task_hint, std::string_view op, CostTableRef table, const ScheduleParams& params) noexcept -> double	Resolves the effective scheduling cost for a task according to the three-tier precedence: 1. Caller per-task hint (if known after sanitization). 2. Frozen CostTable lookup by `op` (if task hint is unknown and `op` is non-empty). 3. Unknown (0.0). Returns a finite non-negative cost: 0.0 if unknown, else mean + lambda * sqrt(variance).
+level_order	auto level_order(const TaskGraph& g, std::span<const TaskId> level, CostTableRef table, const ScheduleParams& params) -> std::vector<TaskId>	Computes the deterministic execution order for a wavefront level of tasks. Sorts by (effective_cost descending, TaskId ascending). Strict no-op (preserves original level order) if all tasks are hint-free / unknown.
 to_placement	auto to_placement(Affinity a) noexcept -> std::uint8_t	Deterministic mapping from Affinity enum to SGEE wire placement tag: - cpu_only -> 1 (SgeePlacement::cpu) - gpu_only -> 2 (SgeePlacement::gpu) - hybrid -> 1 (SgeePlacement::cpu; hybrid resolves to cpu until a GPU task worker exists) Note: returns std::uint8_t to keep module imports acyclic (nimblecas.taskdag_sgee imports nimblecas.taskdag_sched).
-cost_ordered_local_executor	auto cost_ordered_local_executor(const CostTable* table = nullptr, ScheduleParams params =	Wavefront local executor that orders independent tasks within each level by effective cost before fanning out across nimblecas.parallel::transform_index. Produces outputs bit-identical to serial_executor().
+cost_ordered_local_executor	auto cost_ordered_local_executor(CostTableRef table = std::nullopt, ScheduleParams params =	Wavefront local executor that orders independent tasks within each level by effective cost before fanning out across nimblecas.parallel::transform_index. Produces outputs bit-identical to serial_executor().
 HeteroDeviceCost	struct HeteroDeviceCost	
 HeteroScheduleEntry	struct HeteroScheduleEntry	
 HeteroSchedulePlan	struct HeteroSchedulePlan	
 select_hetero_device	auto select_hetero_device(std::int64_t cpu_finish, std::int64_t gpu_finish, std::int64_t remote_finish) noexcept -> HeteroDevice	
-schedule_heterogeneous	auto schedule_heterogeneous(const TaskGraph& g, const AffinityTable* affinity_table = nullptr, const HeteroCostTable* cost_table = nullptr, std::int64_t remote_rtt_us = 500) -> Result<HeteroSchedulePlan>	)text",
+schedule_heterogeneous	auto schedule_heterogeneous(const TaskGraph& g, std::optional<std::reference_wrapper<const AffinityTable>> affinity_table = std::nullopt, std::optional<std::reference_wrapper<const HeteroCostTable>> cost_table = std::nullopt, std::int64_t remote_rtt_us = 500) -> Result<HeteroSchedulePlan>	)text",
 R"text(taskdag_sgee	docs/reference/taskdag_sgee.md	SGEE-backed distributed `Executor` backend (`SgeeDistributedExecutor`): coordinator-side level scheduling over SGEE's task broker queue, out-of-band result channel, binary codec ("NCDT"/"NCRT"), worker pump, and deterministic `FakeBrokerPort` (bit-identical outputs to `serial_executor`). Cross-process over gRPC, and against a 3-node Raft quorum with opt-in mTLS and leader failover. Payload-filtered leases plus a routing trailer close **affinity** routing end to end, without moving the memo key.
 TaskEnvelope	struct TaskEnvelope	Envelope for task arguments sent from coordinator to worker.
 ResultEnvelope	struct ResultEnvelope	Envelope for task execution results returned from worker to coordinator.
@@ -3126,8 +3211,8 @@ SgeeExecutorConfig::with_placement	auto with_placement(std::function<SgeePlaceme
 SgeeExecutorConfig::with_routing_tag	auto with_routing_tag(std::function<Payload(const TaskGraph&, TaskId)> f) -> SgeeExecutorConfig&	
 SgeeExecutorConfig::with_cost_ordering	auto with_cost_ordering(bool enable) -> SgeeExecutorConfig&	
 SgeeExecutorConfig::with_schedule_params	auto with_schedule_params(ScheduleParams p) -> SgeeExecutorConfig&	
-SgeeExecutorConfig::with_cost_table	auto with_cost_table(const CostTable* t) -> SgeeExecutorConfig&	
-RunTransport	struct RunTransport	One run()'s transport: the broker and result channel the coordinator and its pump threads use for exactly one execution, plus the WAL file to reap on success. `port`/`channel` are the non-owning views run() actually uses; `owned_*` keep per-run instances alive (a borrowed transport -- e.g. a test's FakeBrokerPort that must outlive the run for inspection -- leaves them null). `wal_path` empty means "nothing on disk to reap" (every Fake-backed transport). Raw view pointers stay valid across a move because moving a unique_ptr never relocates the pointee.
+SgeeExecutorConfig::with_cost_table	auto with_cost_table(CostTableRef t) -> SgeeExecutorConfig&	
+RunTransport	struct RunTransport	One run()'s transport: the broker and result channel the coordinator and its pump threads use for exactly one execution, plus the WAL file to reap on success. `port`/`channel` are the non-owning views run() actually uses; `owned_*` keep per-run instances alive (a borrowed transport -- e.g. a test's FakeBrokerPort that must outlive the run for inspection -- leaves them empty). `wal_path` empty means "nothing on disk to reap" (every Fake-backed transport). The views stay valid across a move because moving a unique_ptr never relocates the pointee.
 SgeeDistributedExecutor	class SgeeDistributedExecutor final : public Executor	
 SgeeDistributedExecutor::name	auto name() const noexcept -> std::string_view override	
 SgeeDistributedExecutor::run	auto run(const TaskGraph& g) -> Result<TaskRunResult> override	

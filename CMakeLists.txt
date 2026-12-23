@@ -597,6 +597,15 @@ target_sources(nimblecas_sat PRIVATE src/sat/incremental.cpp)
 target_link_libraries(nimblecas_sat
   PUBLIC nimblecas_rng nimblecas_parallel nimblecas_core std_module)
 
+# ---- nimblecas.library : functions called by name with run-time values ----
+add_library(nimblecas_library ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_library PUBLIC
+  FILE_SET CXX_MODULES FILES src/library/library.cppm)
+target_sources(nimblecas_library PRIVATE src/library/library.cpp)
+target_link_libraries(nimblecas_library
+  PUBLIC nimblecas_bigmatrix nimblecas_matrix nimblecas_bigratpoly nimblecas_ratpoly nimblecas_bigrational
+         nimblecas_bigint nimblecas_reader nimblecas_simplify nimblecas_symbolic nimblecas_core std_module)
+
 # ---- nimblecas.catalog : every exported function, searchable at run time ----
 add_library(nimblecas_catalog ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_catalog PUBLIC
@@ -2116,6 +2125,9 @@ target_link_libraries(sat_tests
   PRIVATE nimblecas_sat nimblecas_rng nimblecas_parallel nimblecas_core nimblecas_testing
           std_module)
 add_test(NAME sat_tests COMMAND sat_tests)
+add_executable(library_tests tests/library_tests.cpp)
+target_link_libraries(library_tests PRIVATE nimblecas_library nimblecas_testing std_module)
+add_test(NAME library_tests COMMAND library_tests)
 add_executable(catalog_tests tests/catalog_tests.cpp)
 target_link_libraries(catalog_tests PRIVATE nimblecas_catalog nimblecas_testing std_module)
 add_test(NAME catalog_tests COMMAND catalog_tests)
@@ -2433,6 +2445,7 @@ nimblecas_add_fuzz(sat)
 nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(quadrature)
 nimblecas_add_fuzz(stationary)
+nimblecas_add_fuzz(library nimblecas_fuzz_exact)
 nimblecas_add_fuzz(catalog)
 nimblecas_add_fuzz(umbral nimblecas_fuzz_exact)
 nimblecas_add_fuzz(fractional nimblecas_fuzz_exact)
