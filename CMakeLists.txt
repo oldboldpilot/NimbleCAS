@@ -4067,6 +4067,20 @@ target_link_libraries(quadrics_tests
 add_test(NAME quadrics_tests COMMAND quadrics_tests)
 nimblecas_add_fuzz(quadrics nimblecas_bigint nimblecas_bigmatrix nimblecas_bigrational nimblecas_conics nimblecas_plane_geometry nimblecas_root_sums nimblecas_space_geometry nimblecas_space_maps)
 
+# ---- nimblecas.plane_regions : exact regions of the plane with straight sides, and their set operations ----
+add_library(nimblecas_plane_regions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_plane_regions PUBLIC
+  FILE_SET CXX_MODULES FILES src/plane_regions/plane_regions.cppm)
+target_sources(nimblecas_plane_regions PRIVATE src/plane_regions/plane_regions.cpp)
+target_link_libraries(nimblecas_plane_regions
+  PUBLIC nimblecas_computational_geometry nimblecas_plane_geometry nimblecas_root_sums nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_bigrational nimblecas_polygon_geometry)
+add_executable(plane_regions_tests tests/plane_regions_tests.cpp)
+target_link_libraries(plane_regions_tests
+  PRIVATE nimblecas_plane_regions nimblecas_bigint nimblecas_bigrational nimblecas_computational_geometry nimblecas_plane_geometry nimblecas_root_sums nimblecas_core nimblecas_testing std_module)
+add_test(NAME plane_regions_tests COMMAND plane_regions_tests)
+nimblecas_add_fuzz(plane_regions nimblecas_bigint nimblecas_bigrational nimblecas_computational_geometry nimblecas_plane_geometry nimblecas_polygon_geometry nimblecas_root_sums)
+
 # ---- nimblecas.cryptographic_protocols : exchange of keys, commitments, proofs of knowledge, shared secrets ----
 add_library(nimblecas_cryptographic_protocols ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_cryptographic_protocols PUBLIC
