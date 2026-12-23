@@ -95,6 +95,10 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | `nimblecas.legendre_general` | [legendre_general.md](reference/legendre_general.md) | Ferrers and associated Legendre functions of general degree and order, conical functions (DLMF 14). |
 | `nimblecas.coulomb_functions` | [coulomb_functions.md](reference/coulomb_functions.md) | Coulomb functions H, f, h, s and c, repulsive and attractive (DLMF 33). |
 | `nimblecas.mathieu_functions` | [mathieu_functions.md](reference/mathieu_functions.md) | Mathieu functions of real order and complex argument, second solutions, modified functions (DLMF 28). |
+| `nimblecas.lame_functions` | [lame_functions.md](reference/lame_functions.md) | Lame functions (DLMF 29). |
+| `nimblecas.spheroidal_functions` | [spheroidal_functions.md](reference/spheroidal_functions.md) | Spheroidal wave functions (DLMF 30). |
+| `nimblecas.heun_functions` | [heun_functions.md](reference/heun_functions.md) | Heun functions (DLMF 31). |
+| `nimblecas.painleve` | [painleve.md](reference/painleve.md) | Painleve transcendents (DLMF 32). |
 | `nimblecas.wide_linear_ode` | [wide_linear_ode.md](reference/wide_linear_ode.md) | Continuation of solutions of second-order linear equations with polynomial coefficients, in 512 bits. |
 | `nimblecas.wide_tridiagonal` | [wide_tridiagonal.md](reference/wide_tridiagonal.md) | Eigenvalues and eigenvectors of real tridiagonal matrices, in 512 bits. |
 | `nimblecas.modular_functions` | [modular_functions.md](reference/modular_functions.md) | The elliptic modular function, Klein's invariant and Dedekind's eta function (DLMF 23.15). |
@@ -362,6 +366,7 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.computational_geometry` | [computational_geometry.md](reference/computational_geometry.md) | Plane geometry with integer points: hulls, closest pairs, triangulations, Voronoi diagrams. |
 | `nimblecas.root_sums` | [root_sums.md](reference/root_sums.md) | Exact sums of square roots with rational coefficients: an ordered field. |
 | `nimblecas.plane_geometry` | [plane_geometry.md](reference/plane_geometry.md) | Exact points, lines, segments, circles and angles with coordinates in Q and roots. |
+| `nimblecas.triangle_geometry` | [triangle_geometry.md](reference/triangle_geometry.md) | Exact triangles: from sides and angles, measures, 17 centres, circles, barycentric coordinates, conjugates. |
 | `nimblecas.combinatorial_classes` | [combinatorial_classes.md](reference/combinatorial_classes.md) | How many objects of each size there are, from the way they are built. |
 | `nimblecas.sequence_alignment` | [sequence_alignment.md](reference/sequence_alignment.md) | Alignments with scores: global, local, affine gaps, several sequences. |
 | `nimblecas.association_rules` | [association_rules.md](reference/association_rules.md) | Frequent, closed and maximal item sets, and rules with confidence and lift. |
