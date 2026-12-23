@@ -714,7 +714,7 @@ private:
     // several solutions, Newton's method started far away, or at whatever was solved last, can
     // land on another one, so it starts at the kept point nearest in time and takes the way from
     // there in steps that move the unknowns little.
-    auto follow(double t, std::span<const double> state) -> Checked<void> {
+    auto follow(double t, std::span<const double> state, bool trial = false) -> Checked<void> {
         const bool iterates = std::ranges::any_of(
             s_.solver.stages, [](const detail::Stage& stage) { return !stage.torn.empty(); });
         if (!iterates) {
@@ -725,11 +725,12 @@ private:
             anchors_, {}, [t](const Anchor& a) { return std::abs(a.time - t); });
         s_.values = from.values;
         constexpr double finest = 1.0 / 4096.0;
-        // A state tried by the solver can be very far from any it will accept, and walking there
-        // can cost any amount of work, so the walk is given up after this many solves and the
-        // solver shortens its step. A short piece that needs many Newton steps is better halved.
+        // A trial state of the solver can be very far from any it will accept, and walking there
+        // can cost any amount of work: that walk is given up after this many solves, and the
+        // solver shortens its step. A short piece of it that needs many Newton steps is better
+        // halved. A state that is kept is walked to however far it is.
         int solves = 256;
-        constexpr int newton_limit = 50;
+        constexpr int trial_limit = 50;
         double done = 0.0;
         double step = 1.0;
         auto& between = between_;
@@ -746,8 +747,8 @@ private:
             }
             before = s_.values;
             auto solved = at(s_, from.time + to * (t - from.time), between,
-                             step <= finest ? 200 : newton_limit);
-            if (--solves == 0 && !(solved && to == 1.0)) {
+                             !trial || step <= finest ? 200 : trial_limit);
+            if (trial && --solves == 0 && !(solved && to == 1.0)) {
                 return fail(MathError::not_converged,
                             "the equations do not lead from the solved point to the state");
             }
@@ -934,11 +935,14 @@ private:
         const auto there = [this, &reported](double t, std::span<const double> state) {
             return follow(t, state).transform_error(reported);
         };
+        const auto tried = [this, &reported](double t, std::span<const double> state) {
+            return follow(t, state, true).transform_error(reported);
+        };
         const OdeRhs rhs = [&](double t, std::span<const double> state,
                                std::span<double> rate) -> Result<void> {
             // Where the model is not defined the rates are not numbers: the solver then tries a
             // smaller step. An error returned to it would end the integration.
-            return there(t, state)
+            return tried(t, state)
                 .and_then([&] { return s_.rates.tape.run(s_.values, s_.work, rate); })
                 .or_else([rate](MathError) -> Result<void> {
                     std::ranges::fill(rate, std::numeric_limits<double>::quiet_NaN());
