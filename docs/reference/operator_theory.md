@@ -96,14 +96,16 @@ each function's comment gives its exact conditions.
 
 ## Example
 
-The tests build matrices with helpers `matrix` and `q`, which make a `Matrix` from rationals. The calls below are
-copied from the tests:
+The tests build matrices with helpers `matrix` and `q`, which make a `Matrix` from rationals. From
+`tests/operator_theory_tests.cpp`, in the `generation` test:
 
 ```cpp
 const Matrix a = matrix({{q(-3), q(1)}, {q(-4), q(-1)}});
 t.expect(logarithmic_norm(a, OperatorNorm::infinity) == q(3), "rows: max(-3 + 1, -1 + 4)");
 t.expect(logarithmic_norm(a, OperatorNorm::two) == std::unexpected(MathError::not_implemented), "irrational");
 ```
+
+The logarithmic norm of this matrix in the infinity-norm comes out as 3, and in the 2-norm it is refused as `not_implemented`.
 
 ## Verification
 

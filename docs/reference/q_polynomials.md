@@ -45,8 +45,9 @@ The constant `kMaxQOrder` is 200. It is the largest order that the q-factorials 
 
 All values are exact. No rounding takes place, so each coefficient is a rational number.
 
-q = 1 and q = -1 are refused where (q; q)_n is a denominator, even where a limit exists. For example,
-`stieltjes_wigert` refuses both values. The refusal is a `domain_error`, not a limit.
+q = 1 and q = -1 are refused by the families where (q; q)_n is a denominator, even where a limit exists. For
+example, `stieltjes_wigert` refuses both values. The refusal is a `domain_error`, not a limit. `q_binomial`
+takes both values.
 
 An order above 200 is refused with `not_implemented`.
 
@@ -59,18 +60,13 @@ An order above 200 is refused with `not_implemented`.
 
 ## Example
 
-From `tests/q_polynomials_tests.cpp`: `exact_q_pochhammer(2/3, 1/3, 5)` is 3331825/14348907. The test
-compares the value with that rational exactly.
+From `tests/q_polynomials_tests.cpp`, in `table`:
 
 ```cpp
-import nimblecas.core;
-import nimblecas.bigrational;
-import nimblecas.q_polynomials;
-
-auto a = nimblecas::BigRational::from_string("2/3").value();
-auto q = nimblecas::BigRational::from_string("1/3").value();
-auto p = nimblecas::exact_q_pochhammer(a, q, 5);  // Result<BigRational>, 3331825/14348907
+    equal(t, exact_q_pochhammer(rational("2/3"), rational("1/3"), 5), "3331825/14348907");
 ```
+
+The value that comes out is exactly 3331825/14348907.
 
 ## Tests
 
