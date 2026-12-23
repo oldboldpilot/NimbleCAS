@@ -206,6 +206,27 @@ auto main() -> int {
                   t.expect(std::abs(n - 4.0 / Complex(5, 1) * std::exp(Complex(0, -0.5))) < 1e-9,
                            "smith nominal");
               })
+        .test("badly scaled quadratic programs",
+              [](TestContext& t) {
+                  // x0 = 1 lies inside its limit 2, whatever the weight of x0.
+                  const auto first = solve_qp({.h = matrix({{1e-10, 0}, {0, 1}}),
+                                               .f = {-1e-10, -1}, .g = matrix({{1, 0}}),
+                                               .bound = {2}, .e = {}, .value = {}});
+                  t.expect(first && near(first->x.at(0), 1.0, 1e-6) &&
+                               near(first->x.at(1), 1.0, 1e-6),
+                           first ? std::format("{}", first->x.at(0)) : "refused");
+                  const auto second = solve_qp({.h = matrix({{1e-16, 0}, {0, 1}}),
+                                                .f = {-1e-8, -1}, .g = matrix({{1e-8, 0}}),
+                                                .bound = {0.5}, .e = {}, .value = {}});
+                  t.expect(second && near(second->x.at(0) / 5e7, 1.0, 1e-6),
+                           second ? std::format("{}", second->x.at(0)) : "refused");
+                  const auto parallel = solve_qp({.h = matrix({{1, 0}, {0, 1}}), .f = {-3, -3},
+                                                  .g = matrix({{1, 1}, {1, 1}, {2, 2}}),
+                                                  .bound = {2, 2, 4}, .e = {}, .value = {}});
+                  t.expect(parallel && near(parallel->x.at(0), 1.0, 1e-6) &&
+                               near(parallel->x.at(1), 1.0, 1e-6),
+                           parallel ? std::format("{}", parallel->x.at(0)) : "refused");
+              })
         .test("quadratic programs and predictive control",
               [](TestContext& t) {
                   // scipy.optimize.minimize, SLSQP

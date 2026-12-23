@@ -258,3 +258,11 @@ nx::richardson_derivative(sinf, 0.0, 0.5, 5).value().best;            // ~ 1
 - [`nimblecas.ratpoly`](ratpoly.md) — the exact `Rational` field every `*_exact`
   path computes in.
 - [Documentation hub](../Index.md)
+
+## Limits
+
+The table methods (`richardson_tableau`, `wynn_epsilon`, `levin_*`, `theta`, `rho`) take at most
+2048 terms and `euler_transform` 1024. `richardson_derivative` takes at most 60 levels and
+`romberg` 24, since level `i` costs `2^i` evaluations. Beyond these the answer is
+`not_implemented`. The double forms refuse a NaN or infinite argument or sample (`domain_error`)
+and report a result that leaves the range of a double as `overflow`.

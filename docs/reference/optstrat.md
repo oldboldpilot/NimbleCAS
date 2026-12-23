@@ -47,9 +47,10 @@ or via a named builder.
 
 | Method | Signature | Behavior |
 | :--- | :--- | :--- |
-| `add_call` / `add_put` | `auto add_call(double strike, double quantity, double premium) -> OptionStrategy&` | Append a signed option leg. |
+| `create` | `static auto create() -> OptionStrategy` | An empty strategy to build on. |
+| `add_call` / `add_put` | `auto add_call(double strike, double quantity, double premium) -> OptionStrategy&` (`add_put` takes the same arguments) | Append a signed option leg. |
 | `add_underlying` | `auto add_underlying(double quantity, double entry_price) -> OptionStrategy&` | Append a linear underlying leg. |
-| `with_leg` / `legs` / `size` | — | Append a `StrategyLeg`; the legs; the count. |
+| `with_leg` / `legs` / `size` | `auto with_leg(const StrategyLeg& leg) -> OptionStrategy&`; `auto legs() const noexcept -> std::span<const StrategyLeg>`; `auto size() const noexcept -> std::size_t` | Append a `StrategyLeg`; the legs; the count. |
 | `payoff_at` | `auto payoff_at(double s) const noexcept -> double` | Gross terminal value `Σ q·terminal_value(s)` (payoff diagram, no premium). |
 | `net_premium` | `auto net_premium() const noexcept -> double` | `Σ cost` (>0 debit, <0 credit). |
 | `pnl_at` | `auto pnl_at(double s) const noexcept -> double` | `payoff_at(s) − net_premium`. |
@@ -65,50 +66,60 @@ Each leg has these members, besides its fields:
 
 ## Named builders
 
-Every option quantity is per `lots` (default 1); premiums are the per-unit prices
-transacted.
+Every builder returns an `OptionStrategy` directly, with no `Result`. `lots` (default 1) scales
+each option quantity. Premiums are the per-unit prices transacted. Underlying legs take the entry
+price as their premium.
 
-| Builder | Structure |
-| :--- | :--- |
-| `long_call` / `long_put` / `short_call` / `short_put` | Single-leg. |
-| `covered_call` | long underlying + short call. |
-| `protective_put` | long underlying + long put. |
-| `collar` | long underlying + long put + short call. |
-| `bull_call_spread` / `bear_call_spread` / `bull_put_spread` / `bear_put_spread` | Vertical spreads. |
-| `long_straddle` / `short_straddle` | Same-strike call + put. |
-| `long_strangle` / `short_strangle` | OTM put + OTM call. |
-| `strip` / `strap` | 1 call + 2 puts / 2 calls + 1 put (long). |
-| `long_call_butterfly` / `short_call_butterfly` | +1/−2/+1 calls (and inverse). |
-| `iron_butterfly` | short ATM straddle + long OTM strangle wings. |
-| `long_call_condor` | +1/−1/−1/+1 calls. |
-| `iron_condor` | short put spread + short call spread. |
-| `box_spread` | bull call spread + bear put spread (synthetic fixed width). |
-| `risk_reversal` | long call + short put (synthetic long). |
-| `ratio_call_spread` | long 1 lo call, short `ratio` hi calls. |
+| Builder | Signature | Structure |
+| :--- | :--- | :--- |
+| `long_call` / `short_call` | `auto long_call(double strike, double premium, double lots = 1.0) -> OptionStrategy` | One long or short call. |
+| `long_put` / `short_put` | `auto long_put(double strike, double premium, double lots = 1.0) -> OptionStrategy` | One long or short put. |
+| `covered_call` | `auto covered_call(double spot_entry, double call_strike, double call_premium, double lots = 1.0) -> OptionStrategy` | Long underlying + short call. |
+| `protective_put` | `auto protective_put(double spot_entry, double put_strike, double put_premium, double lots = 1.0) -> OptionStrategy` | Long underlying + long put. |
+| `collar` | `auto collar(double spot_entry, double put_strike, double put_premium, double call_strike, double call_premium, double lots = 1.0) -> OptionStrategy` | Long underlying + long put + short call. |
+| `bull_call_spread` / `bear_call_spread` / `bull_put_spread` / `bear_put_spread` | `auto bull_call_spread(double lo_strike, double lo_premium, double hi_strike, double hi_premium, double lots = 1.0) -> OptionStrategy` (same arguments for the other three) | Vertical spreads. |
+| `long_straddle` / `short_straddle` | `auto long_straddle(double strike, double call_premium, double put_premium, double lots = 1.0) -> OptionStrategy` | Same-strike call + put. |
+| `long_strangle` / `short_strangle` | `auto long_strangle(double put_strike, double put_premium, double call_strike, double call_premium, double lots = 1.0) -> OptionStrategy` | Put and call at different strikes. |
+| `strip` / `strap` | `auto strip(double strike, double call_premium, double put_premium, double lots = 1.0) -> OptionStrategy` (same arguments for `strap`) | Long 1 call + 2 puts / long 2 calls + 1 put. |
+| `long_call_butterfly` / `short_call_butterfly` | `auto long_call_butterfly(double lo, double lo_prem, double mid, double mid_prem, double hi, double hi_prem, double lots = 1.0) -> OptionStrategy` | Long: +1 lo, −2 mid, +1 hi calls. Short: the inverse. |
+| `iron_butterfly` | `auto iron_butterfly(double put_wing, double put_wing_prem, double body_strike, double body_put_prem, double body_call_prem, double call_wing, double call_wing_prem, double lots = 1.0) -> OptionStrategy` | Short ATM straddle + long OTM strangle wings. |
+| `long_call_condor` | `auto long_call_condor(double k1, double p1, double k2, double p2, double k3, double p3, double k4, double p4, double lots = 1.0) -> OptionStrategy` | +1, −1, −1, +1 calls at ascending strikes. |
+| `iron_condor` | `auto iron_condor(double k1, double p1, double k2, double p2, double k3, double p3, double k4, double p4, double lots = 1.0) -> OptionStrategy` | Short put spread + short call spread (long put k1, short put k2, short call k3, long call k4). |
+| `box_spread` | `auto box_spread(double lo_strike, double lo_call_prem, double lo_put_prem, double hi_strike, double hi_call_prem, double hi_put_prem, double lots = 1.0) -> OptionStrategy` | Bull call spread + bear put spread on the same strikes (synthetic fixed width). |
+| `risk_reversal` | `auto risk_reversal(double put_strike, double put_premium, double call_strike, double call_premium, double lots = 1.0) -> OptionStrategy` | Long call + short put (synthetic long). |
+| `ratio_call_spread` | `auto ratio_call_spread(double lo_strike, double lo_premium, double hi_strike, double hi_premium, double ratio = 2.0, double lots = 1.0) -> OptionStrategy` | Long 1 lo call, short `ratio` hi calls. |
 
 ## Error model
 
 `aggregate_greeks` propagates a leg's `pricing::black_scholes_greeks` error (e.g.
 `domain_error` on a non-physical `market`). `payoff_at`, `net_premium`, `pnl_at`, and
-`analytics` are total on finite inputs. A leg with a non-finite strike, quantity or premium makes `net_premium`, `max_profit` and `max_loss` NaN and leaves no breakevens. In `aggregate_greeks`, a non-finite or non-positive spot, or a non-finite Greek, is `domain_error`. **Unbounded profit/loss is reported as unbounded,
-never as a finite number.**
+`analytics` are total on finite inputs. A leg with a non-finite strike, quantity or premium makes
+the `net_premium`, `max_profit` and `max_loss` fields of `analytics()` NaN, and leaves no breakevens.
+In `aggregate_greeks`, a non-finite or non-positive spot, or a non-finite Greek, is `domain_error`.
+**Unbounded profit/loss is reported as unbounded, never as a finite number.**
 
 ## Worked examples
 
 ```cpp
-import nimblecas.core;
-import nimblecas.pricing;
 import nimblecas.optstrat;
-using namespace nimblecas;
 using namespace nimblecas::optstrat;
 
-// Bull call spread: long 100 call @5, short 110 call @2 -> net debit 3.
-const auto bcs = bull_call_spread(100, 5, 110, 2);
-const auto a = bcs.analytics();
-a.net_premium;   // 3   (debit)
-a.max_profit;    // 7   (width − debit)
-a.max_loss;      // −3  (−debit)
-a.breakevens;    // { 103 }
+// Long 100 call @5, short 110 call @2. Net debit 3.
+const auto s = bull_call_spread(100.0, 5.0, 110.0, 2.0);
+const auto a = s.analytics();
+t.expect(close(a.net_premium, 3.0, 1e-9), "net debit == 3");
+t.expect(close(a.max_profit, 7.0, 1e-9), "max profit == width − debit == 7");
+t.expect(close(a.max_loss, -3.0, 1e-9), "max loss == −debit == −3");
+t.expect(a.breakevens.size() == 1 && has_be(a, 103.0), "breakeven == 103");
+```
+
+The bull call spread test checks a net debit of 3, a maximum profit of 7, a maximum loss of 3 and one breakeven at 103.
+
+The next examples use the same accessors on other structures. Each value matches `tests/optstrat_tests.cpp`.
+
+```cpp
+import nimblecas.pricing;
+using namespace nimblecas::optstrat;
 
 // Long straddle: unbounded upside, two breakevens.
 const auto st = long_straddle(100, 5, 4).analytics();

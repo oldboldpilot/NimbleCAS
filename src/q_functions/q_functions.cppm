@@ -25,10 +25,14 @@ export namespace nimblecas {
 [[nodiscard]] auto q_pochhammer(std::complex<double> a, std::complex<double> q, std::int64_t n) -> Result<std::complex<double>>;
 // (a; q)_infinity, |q| < 1.
 [[nodiscard]] auto q_pochhammer_infinite(std::complex<double> a, std::complex<double> q) -> Result<std::complex<double>>;
-// Gamma_q(z) for 0 < q < 1, which tends to Gamma(z) as q -> 1. not_implemented for 1 - q below 1e-5.
+// Gamma_q(z) for 0 < q < 1, which tends to Gamma(z) as q -> 1. not_implemented for |z| > 1e6, and for
+// 1 - q < 1e-4 when |z| (1 - q) is above about 2.
 [[nodiscard]] auto q_gamma(std::complex<double> z, double q) -> Result<std::complex<double>>;
 // Gamma_q(a) Gamma_q(b) / Gamma_q(a + b).
 [[nodiscard]] auto q_beta(std::complex<double> a, std::complex<double> b, double q) -> Result<std::complex<double>>;
+// The q-Bernoulli polynomial beta_n(x, q) of 17.3.7 for q > 0, and B_n(x) at q = 1; not_implemented for n > 1000. It is
+// a polynomial in q^x: nimblecas.q_polynomials has its coefficients.
+[[nodiscard]] auto q_bernoulli(std::int64_t n, std::complex<double> x, double q) -> Result<std::complex<double>>;
 
 // --- Exponential and trigonometric functions -----------------------------------------
 
@@ -59,8 +63,9 @@ export namespace nimblecas {
 
 // --- Appell's functions ---------------------------------------------------------------------
 
-// Phi^(1) .. Phi^(4) of DLMF 17.4.5 - 17.4.8 for |q| < 1, |x| < 1, |y| < 1. The first is a single sum; the
-// others are double sums, not_implemented when they need more than 300000 terms: |x| and |y| near 0.8 and above.
+// Phi^(1) .. Phi^(4) of DLMF 17.4.5 - 17.4.8 for |q| < 1, |x| < 1, |y| < 1. The first is a single sum. The
+// others are double sums, and for |x| or |y| near 1 sums of products of single series. not_implemented when more
+// than 300000 terms are needed: |q| above about 0.99 with |x| or |y| above about 0.8.
 [[nodiscard]] auto q_appell_1(std::complex<double> a, std::complex<double> b, std::complex<double> b2, std::complex<double> c,
                               std::complex<double> q, std::complex<double> x, std::complex<double> y) -> Result<std::complex<double>>;
 [[nodiscard]] auto q_appell_2(std::complex<double> a, std::complex<double> b, std::complex<double> b2, std::complex<double> c,

@@ -277,7 +277,7 @@ struct JumpSpec {
 //
 //     xi = X_n + (theta a(xi) + (1-theta) a(X_n)) dt + b(X_n) dW_n,   X_{n+1} = xi,
 //
-// solved for xi at each step via nlsolve::newton on the 1-dimensional residual
+// solved for xi at each step via nlsolve::newton_scalar on the residual
 // r(xi) = xi - X_n - (theta a(xi) + (1-theta) a(X_n)) dt - b(X_n) dW_n, using the
 // analytic Jacobian 1 - theta a'(xi) dt when `a_prime` is supplied (empty falls back to
 // nlsolve's finite-difference Jacobian). theta == 1 is fully implicit backward Euler on
@@ -543,7 +543,7 @@ inline constexpr std::uint64_t kMarkDomain = 0x165667B19E3779F9ULL;
 }
 
 // Poisson(lambda*dt) count for grid step `step`, drawn by CDF inversion on a SINGLE
-// uniform from the jump sub-stream: standard sequential-search inversion (Devroye),
+// uniform from the jump sub-stream (`none` is e^{-lambda dt}): standard sequential-search inversion (Devroye),
 // walking the Poisson pmf p_k = e^{-m} m^k / k! (m = lambda*dt) until the cumulative
 // probability F_k passes the drawn uniform. Hard-capped at k_max = 4096 terms: this is
 // a deterministic, DOCUMENTED cap (not a silent truncation) that only a wildly
@@ -552,10 +552,10 @@ inline constexpr std::uint64_t kMarkDomain = 0x165667B19E3779F9ULL;
 // reach 4096 (a Poisson(700) count has essentially zero mass past ~900), so the cap is
 // a safety valve, not an operating regime.
 [[nodiscard]] auto poisson_count(std::uint64_t jump_key, std::uint64_t step,
-                                 double lambda_dt) noexcept -> std::uint64_t {
+                                 double lambda_dt, double none) noexcept -> std::uint64_t {
     constexpr std::uint64_t k_max = 4096;
     const double u = uniform_unit(counter_u64(jump_key, step));
-    double pmf = std::exp(-lambda_dt);
+    double pmf = none;
     double cdf = pmf;
     std::uint64_t k = 0;
     while (u > cdf && k < k_max) {
@@ -589,7 +589,7 @@ inline constexpr std::uint64_t kMarkDomain = 0x165667B19E3779F9ULL;
 
 // One theta-implicit drift step (diffusion explicit), shared by theta_euler and
 // jump_theta_euler: solves xi = X_n + (theta a(xi) + (1-theta) a(X_n)) dt + b(X_n) dW_n
-// for xi via nlsolve::newton on a 1-vector, with the explicit Euler value as the
+// for xi via nlsolve::newton_scalar, with the explicit Euler value as the
 // initial guess. theta == 0.0 is special-cased to step_update's PLAIN Euler-Maruyama
 // expression (not routed through Newton on a trivial linear residual), so theta_euler
 // and jump_theta_euler are BIT-FOR-BIT identical to euler_maruyama when theta == 0.0 —
@@ -607,68 +607,49 @@ inline constexpr std::uint64_t kMarkDomain = 0x165667B19E3779F9ULL;
     const double b_dW = b(x) * dW;
     const double xi0 = x + a_x * dt + b_dW;  // explicit Euler predictor (initial guess)
 
-    const nlsolve::ResidualFn F = [&](std::span<const double> xi) -> std::vector<double> {
-        const double x1 = xi[0];
-        return std::vector<double>{x1 - x - (theta * a(x1) + (1.0 - theta) * a_x) * dt - b_dW};
-    };
-
-    const std::array<double, 1> x0{xi0};
-    const nlsolve::Options opts{};
-    Result<nlsolve::SolveResult> solved;
-    if (a_prime) {
-        const nlsolve::JacobianFn J = [&](std::span<const double> xi) -> std::vector<double> {
-            return std::vector<double>{1.0 - theta * a_prime(xi[0]) * dt};
-        };
-        solved = nlsolve::newton(F, J, std::span<const double>{x0}, opts);
-    } else {
-        solved = nlsolve::newton(F, std::span<const double>{x0}, opts);
-    }
-    if (!solved) {
-        return make_error<double>(solved.error());
-    }
-    if (!solved->converged) {
-        return make_error<double>(MathError::not_converged);
-    }
-    return solved->x[0];
+    const auto residual = [&](double xi) { return xi - x - (theta * a(xi) + (1.0 - theta) * a_x) * dt - b_dW; };
+    const auto slope = [&](double xi) { return 1.0 - theta * a_prime(xi) * dt; };
+    // By reference: a function object of its own size would be allocated for every step.
+    const auto solved = nlsolve::newton_scalar(std::ref(residual),
+                                               a_prime ? std::function<double(double)>{std::ref(slope)} : std::function<double(double)>{}, xi0);
+    return solved.and_then([](const nlsolve::ScalarResult& r) {
+        return r.converged ? Result<double>{r.x} : make_error<double>(MathError::not_converged);
+    });
 }
 
-// Shared path builder for theta_euler / jump_euler_maruyama / jump_theta_euler:
+// Shared walk of theta_euler / jump_euler_maruyama / jump_theta_euler, and of the ensemble, which keeps
+// only the ends. visit(n, x) gets the state after each step n = 1 .. steps; the result is the last state:
 // theta-implicit drift + explicit diffusion (solve_theta_step) plus an OPTIONAL
 // explicit compound-Poisson jump sum (skipped entirely when jumps.lambda == 0.0 — which
 // also means theta_euler's internal call, JumpSpec{}, never touches the jump-domain
 // stream and never requires non-empty size_quantile/impulse). Preconditions
 // (path_inputs_ok, jump_inputs_ok, theta_ok) are checked by the public callers.
-[[nodiscard]] auto build_jump_theta_path(const std::function<double(double)>& a,
-                                         const std::function<double(double)>& a_prime,
-                                         const std::function<double(double)>& b,
-                                         const JumpSpec& jumps, double x0, double T,
-                                         std::uint64_t steps, std::uint64_t seed, double theta)
-    -> Result<SdePath> {
+template <class Visit>
+[[nodiscard]] auto walk_jump_theta(const std::function<double(double)>& a,
+                                   const std::function<double(double)>& a_prime,
+                                   const std::function<double(double)>& b, const JumpSpec& jumps,
+                                   double x0, double T, std::uint64_t steps, std::uint64_t seed,
+                                   double theta, Visit visit) -> Result<double> {
     const std::uint64_t key = splitmix64(seed);
     const double dt = T / static_cast<double>(steps);
     const double sqrt_dt = std::sqrt(dt);
     const double lambda_dt = jumps.lambda * dt;
     const bool has_jumps = jumps.lambda > 0.0;
+    const double none = std::exp(-lambda_dt);
     const std::uint64_t jump_key = has_jumps ? counter_u64(key, kJumpDomain) : std::uint64_t{0};
 
-    SdePath path;
-    path.times.reserve(static_cast<std::size_t>(steps) + 1);
-    path.values.reserve(static_cast<std::size_t>(steps) + 1);
-
     double x = x0;
-    path.times.push_back(0.0);
-    path.values.push_back(x);
 
     for (std::uint64_t n = 0; n < steps; ++n) {
         const double dW = sqrt_dt * standard_normal(key, n);
         auto stepped = solve_theta_step(a, a_prime, b, x, dt, sqrt_dt, dW, theta);
         if (!stepped) {
-            return make_error<SdePath>(stepped.error());
+            return make_error<double>(stepped.error());
         }
         double x_new = *stepped;
 
         if (has_jumps) {
-            const std::uint64_t k = poisson_count(jump_key, n, lambda_dt);
+            const std::uint64_t k = poisson_count(jump_key, n, lambda_dt, none);
             if (k > 0) {
                 const std::uint64_t mark_key_n = counter_u64(jump_key ^ kMarkDomain, n);
                 double jump_sum = 0.0;
@@ -682,12 +663,31 @@ inline constexpr std::uint64_t kMarkDomain = 0x165667B19E3779F9ULL;
         }
 
         x = x_new;
-        const std::uint64_t step_index = n + 1;
-        path.times.push_back(step_index == steps ? T : static_cast<double>(step_index) * dt);
-        path.values.push_back(x);
+        visit(n + 1, x);
     }
 
-    return path;
+    return x;
+}
+
+// The whole path of that walk.
+[[nodiscard]] auto build_jump_theta_path(const std::function<double(double)>& a,
+                                         const std::function<double(double)>& a_prime,
+                                         const std::function<double(double)>& b,
+                                         const JumpSpec& jumps, double x0, double T,
+                                         std::uint64_t steps, std::uint64_t seed, double theta)
+    -> Result<SdePath> {
+    const double dt = T / static_cast<double>(steps);
+    SdePath path;
+    path.times.reserve(static_cast<std::size_t>(steps) + 1);
+    path.values.reserve(static_cast<std::size_t>(steps) + 1);
+    path.times.push_back(0.0);
+    path.values.push_back(x0);
+    return walk_jump_theta(a, a_prime, b, jumps, x0, T, steps, seed, theta,
+                           [&](std::uint64_t n, double x) {
+                               path.times.push_back(n == steps ? T : static_cast<double>(n) * dt);
+                               path.values.push_back(x);
+                           })
+        .transform([&](double) { return std::move(path); });
 }
 
 }  // namespace
@@ -932,12 +932,8 @@ auto simulate_terminal_jump(std::function<double(double)> a, std::function<doubl
     auto per_path = parallel::transform_index(
         static_cast<std::size_t>(paths), [&](std::size_t p) -> Result<double> {
             const std::uint64_t path_seed = splitmix64(seed ^ static_cast<std::uint64_t>(p));
-            auto path =
-                build_jump_theta_path(a, a_prime, b, jumps, x0, T, steps, path_seed, theta);
-            if (!path) {
-                return make_error<double>(path.error());
-            }
-            return path->values.back();
+            return walk_jump_theta(a, a_prime, b, jumps, x0, T, steps, path_seed, theta,
+                                   [](std::uint64_t, double) {});
         });
 
     std::vector<double> terminals;

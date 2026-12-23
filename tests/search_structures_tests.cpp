@@ -136,7 +136,11 @@ auto main() -> int {
               })
         .test("Bloom filter",
               [](TestContext& t) {
-                  t.expect(bloom_plan(1000, 0.01).value() == BloomPlan{.bits = 9586, .hashes = 7}, "1 percent: 9.6 bits a key");
+                  t.expect(bloom_plan(1000, 0.01).value() == BloomPlan{.bits = 9594, .hashes = 7}, "1 percent: 9.6 bits a key");
+                  t.expect(bloom_plan(1000, 0.3).value() == BloomPlan{.bits = 2522, .hashes = 2}, "30 percent");
+                  // -100 ln 0.9 / ln^2 2 = 21.9 bits would give a rate of 0.99.
+                  t.expect(bloom_plan(100, 0.9).value() == BloomPlan{.bits = 44, .hashes = 1}, "a rate above one half");
+                  t.expect(bloom_plan(1, 0.5).value() == BloomPlan{.bits = 2, .hashes = 1}, "one key");
                   t.expect(std::abs(bloom_error_rate({.bits = 9586, .hashes = 7}, 1000).value() - 0.01) < 1e-4, "its rate");
                   // Two bits, two hash values, one key: one bit is set with probability 1/2, and
                   // then the rate is 1/4; otherwise 1. Together 5/8. The estimate says 9/16.

@@ -20,7 +20,7 @@ A real input is a `ZMatrix` whose imaginary parts are zero.
 ## Limits
 
 - Accuracy: every factor is approximate, and its identity holds up to rounding. `unitarity_defect` measures how far a matrix is from having orthonormal columns.
-- `generalized_schur` handles regular pencils only. It computes the Schur form of (A - sB)^-1 B for a well-conditioned shift s, and does not use the QZ iteration. A shift that is badly conditioned shows up as `not_converged`.
+- `generalized_schur` handles regular pencils only. It computes the Schur form of (A - sB)^-1 B for a well-conditioned shift s, and does not use the QZ iteration. Entries below the diagonals are set to 0 if they are at most 1e-9 of the norm of their matrix; larger ones, from a shift that is badly conditioned, are `not_converged`.
 - `cs_decomposition` and `generalized_svd` need each block to have at least as many rows as columns. Otherwise the result is `not_implemented`.
 - `williamson_form` needs a positive definite matrix whose smallest eigenvalue is above 10^-12 times its largest. Otherwise the result is `domain_error`.
 - `real_skew_schur` needs a real skew-symmetric matrix, to rounding.

@@ -90,8 +90,46 @@ auto main() -> int {
                   auto triton = prog.to_triton_source("eval_f_triton");
                   t.expect(triton.has_value() &&
                                triton->find("@triton.jit") != std::string::npos &&
-                               triton->find("tl.cos(") != std::string::npos,
+                               triton->find("libdevice.cos(") != std::string::npos,
                            "emits Triton kernel source");
+              })
+        .test("kernel_names_and_stack",
+              [](TestContext& t) {
+                  const std::array<std::string_view, 1> vars{"x"};
+                  // Each power keeps its base waiting for the exponent.
+                  Expr deep = Expr::symbol("x");
+                  for (int i = 0; i < 100; ++i) {
+                      deep = Expr::power(Expr::real(1.25), Expr::apply("sin", {deep}));
+                  }
+                  const auto prog = FlatPolishProgram::compile(deep, vars);
+                  t.expect(prog.has_value(), "compiles");
+                  if (!prog) return;
+                  const auto source = prog->to_cuda_source();
+                  t.expect(source && source->contains("double sp[101];"), "a stack for 101 operands");
+                  for (const std::string_view bad : {"", "2f", "f g", "f();", "while", "lambda", "main", "tl", "f__g", "_F"}) {
+                      t.expect(prog->to_cuda_source(bad) == std::unexpected(MathError::domain_error) &&
+                                   prog->to_triton_source(bad) == std::unexpected(MathError::domain_error),
+                               "no name for a kernel");
+                  }
+                  t.expect(prog->to_cuda_source("f_2") && prog->to_triton_source("_f"), "good names");
+              })
+        .test("constants_that_are_not_finite",
+              [](TestContext& t) {
+                  const std::array<std::string_view, 0> none{};
+                  const double inf = std::numeric_limits<double>::infinity();
+                  t.expect(!FlatPolishProgram::compile(Expr::apply("exp", {Expr::real(-inf)}), none), "refused");
+              })
+        .test("more_workers_than_threads",
+              [](TestContext& t) {
+                  const std::array<std::string_view, 1> vars{"x"};
+                  const auto prog = FlatPolishProgram::compile(Expr::apply("sqrt", {Expr::symbol("x")}), vars);
+                  t.expect(prog.has_value(), "compiles");
+                  if (!prog) return;
+                  const auto x = std::views::iota(0, 200'000) |
+                                 std::views::transform([](int i) { return static_cast<double>(i); }) |
+                                 std::ranges::to<std::vector>();
+                  const std::array<std::span<const double>, 1> columns{x};
+                  t.expect(prog->eval_batch_partitioned(columns, x.size()) == prog->eval_batch(columns), "the same values");
               })
         .run();
 }

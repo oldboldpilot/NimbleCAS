@@ -207,6 +207,10 @@ auto tours(TestContext& t) -> void {
     const std::vector<Longs> square{{0, 10, 14, 10}, {10, 0, 10, 14}, {14, 10, 0, 10}, {10, 14, 10, 0}};
     t.expect_eq(two_opt(square, std::vector<std::size_t>{0, 2, 1, 3})->cost, 40, "uncrossed");
     t.expect(!two_opt(square, std::vector<std::size_t>{0, 2, 1, 3}, 0)->local_optimum, "no move allowed");
+    // Prices that differ with the direction: here only a stretch that contains city 0 helps.
+    const std::vector<Longs> streets{{0, 5, 1, 3}, {7, 0, 5, 7}, {2, 8, 0, 4}, {4, 2, 9, 0}};
+    const auto turned = two_opt(streets, std::vector<std::size_t>{0, 1, 2, 3}).value();  // costs 18
+    t.expect(turned.local_optimum && turned.cost == 12, "a stretch around the start");
     t.expect(refused(two_opt(square, std::vector<std::size_t>{0, 1, 2}), MathError::domain_error), "a city short");
     t.expect(refused(nearest_neighbour(square, 4), MathError::domain_error), "no such city");
     const std::vector<Longs> huge{{0, std::numeric_limits<std::int64_t>::max()}, {0, 0}};

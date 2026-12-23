@@ -11,6 +11,10 @@
 # Windows). The engine is portable C++23 — verified to build and run under both.
 
 if(WIN32)
+  # The release runtime in every configuration. The debug runtime reports the misuse of an expected, a
+  # vector or a span in a message box, which stops an unattended test until somebody clicks. With
+  # _MSVC_STL_HARDENING the library makes the same checks and ends the program with an error code.
+  set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
   # clang targeting x86_64-pc-windows-msvc uses the Microsoft STL (no libc++, no
   # -fPIC/-pthread). The two -Wno flags silence expected diagnostics from Microsoft's
   # std.ixx module (reserved 'std' name; angled includes in the module purview).
@@ -19,6 +23,7 @@ if(WIN32)
     -march=x86-64-v3 -mtune=generic
     -mavx -mavx2 -mfma
     -DNDEBUG
+    -D_MSVC_STL_HARDENING=1
     -Wno-reserved-module-identifier
     -Wno-include-angled-in-module-purview
     # The MSVC STL wraps its headers in `#pragma pack(push, _CRT_PACKING)` with

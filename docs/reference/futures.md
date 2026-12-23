@@ -73,6 +73,7 @@ builder. P&L is the linear combination of the legs.
 
 | Method | Signature | Behavior |
 | :--- | :--- | :--- |
+| `create` | `static auto create() -> FuturesStrategy` | An empty strategy, to start a fluent chain. |
 | `with_leg` | `auto with_leg(const FuturesLeg&) -> FuturesStrategy&` | Append a signed leg. |
 | `pnl_at` | `auto pnl_at(std::span<const double> settlement_prices) const -> Result<double>` | Total P&L at per-leg settlement prices (parallel to `legs()`). Length mismatch → `domain_error` (never a silent partial sum). |
 | `pnl_at_uniform` | `auto pnl_at_uniform(double p) const noexcept -> double` | Total P&L when every leg settles at the same price (single-instrument / convergence case). |
@@ -81,13 +82,15 @@ builder. P&L is the linear combination of the legs.
 
 ### Named builders
 
-| Builder | Legs | Meaning |
-| :--- | :--- | :--- |
-| `long_futures` / `short_futures` | `[outright]` | Directional; `short` negates the quantity. |
-| `calendar_spread` | `[near, far]` | Long near, short far (bull calendar; negative `quantity` for bear). |
-| `inter_commodity_spread` | `[A, B]` | Long `A`, short `B` (crack / crush / relative-value). |
-| `long_hedge` / `short_hedge` | `[futures]` | The futures leg of a hedge against a physical exposure. |
-| `cash_and_carry` | `[spot, futures]` | Long spot, short futures — locks the basis (reverse negates). |
+| Builder | Signature | Legs | Meaning |
+| :--- | :--- | :--- | :--- |
+| `long_futures` | `auto long_futures(std::string label, double entry, double quantity = 1.0, double contract_size = 1.0, double tick_size = 0.0) -> FuturesStrategy` | `[outright]` | Directional long position. |
+| `short_futures` | `auto short_futures(std::string label, double entry, double quantity = 1.0, double contract_size = 1.0, double tick_size = 0.0) -> FuturesStrategy` | `[outright]` | Directional short position: the quantity is negated. |
+| `calendar_spread` | `auto calendar_spread(std::string near_label, double near_entry, std::string far_label, double far_entry, double quantity = 1.0, double contract_size = 1.0) -> FuturesStrategy` | `[near, far]` | Long near, short far (bull calendar; negative `quantity` for bear). |
+| `inter_commodity_spread` | `auto inter_commodity_spread(std::string long_label, double long_entry, double long_qty, std::string short_label, double short_entry, double short_qty, double contract_size = 1.0) -> FuturesStrategy` | `[A, B]` | Long `long_qty` of `A`, short `short_qty` of `B` (crack / crush / relative-value). |
+| `long_hedge` | `auto long_hedge(std::string futures_label, double futures_entry, double contracts, double contract_size = 1.0) -> FuturesStrategy` | `[futures]` | Long futures leg of a hedge against a physical exposure. |
+| `short_hedge` | `auto short_hedge(std::string futures_label, double futures_entry, double contracts, double contract_size = 1.0) -> FuturesStrategy` | `[futures]` | Short futures leg of a hedge against a physical exposure. |
+| `cash_and_carry` | `auto cash_and_carry(std::string spot_label, double spot_entry, std::string futures_label, double futures_entry, double quantity = 1.0, double contract_size = 1.0) -> FuturesStrategy` | `[spot, futures]` | Long spot, short futures: locks the basis. A negative `quantity` reverses it. |
 
 ## Error model
 
@@ -95,13 +98,36 @@ builder. P&L is the linear combination of the legs.
 | :--- | :--- |
 | `forward_price` with `S <= 0` or `T < 0`; `forward_price_discrete_income` with `S − I <= 0` or `T < 0`; `implied_cost_of_carry` / `implied_convenience_yield` with non-positive `S`/`F`/`T` | `MathError::domain_error` |
 | A non-finite input to a price or carry function | `MathError::domain_error` |
+| `forward_contract_value` with `S <= 0` or `T < 0` (propagated from `forward_price`) | `MathError::domain_error` |
 | `FuturesStrategy::pnl_at` with a price-vector length ≠ leg count | `MathError::domain_error` |
+| `FuturesStrategy::pnl_at` with a non-finite total | `MathError::domain_error` (NaN) or `MathError::overflow` (infinite) |
 
 `basis`, `market_state`, `mark_to_market_pnl`, `notional_value`, `tick_value`,
-`FuturesLeg::pnl_at`, and the strategy aggregators are total on finite inputs. **No price
+`FuturesLeg::pnl_at`, the named builders, and `pnl_at_uniform`, `net_quantity`, `notional` and `profile` are total on finite inputs. **No price
 is claimed exact**, and an unbounded P&L is never reported as a finite number.
 
 ## Worked examples
+
+Exact lines from the test `outright strategy: linear P&L, unbounded, breakeven == entry` in `tests/futures_tests.cpp`:
+
+```cpp
+                  const auto lng = long_futures("ES", 4500.0, 2.0, 50.0, 0.25);
+                  t.expect(lng.size() == 1, "one leg");
+                  t.expect(close(lng.pnl_at_uniform(4510.0), 1000.0, 1e-9), "long +1000 at +10");
+                  t.expect(close(lng.pnl_at_uniform(4490.0), -1000.0, 1e-9), "long −1000 at −10");
+                  const auto pl = lng.profile();
+                  t.expect(pl.unbounded_profit && pl.unbounded_loss, "outright is unbounded both ways");
+                  t.expect(pl.breakeven.has_value() && close(*pl.breakeven, 4500.0, 1e-9),
+                           "breakeven == entry price");
+                  t.expect(close(pl.net_quantity, 100.0, 1e-9), "net exposure = q·mult");
+                  // short is the mirror image.
+                  const auto sht = short_futures("ES", 4500.0, 2.0, 50.0);
+                  t.expect(close(sht.pnl_at_uniform(4490.0), 1000.0, 1e-9), "short +1000 when price falls 10");
+```
+
+The test passes when a long outright of 2 contracts at 4500 with multiplier 50 gives +1000 at 4510 and −1000 at 4490, is unbounded both ways, and has breakeven 4500.
+
+The block below prices a forward, backs out a convenience yield and checks two strategies. Each comment gives the expected value.
 
 ```cpp
 import nimblecas.core;
@@ -115,7 +141,7 @@ forward_price(spec).value();                         // 105.12710964
 // A 2% dividend yield lowers the carry to 3%.
 forward_price(spec.with_dividend(0.02)).value();     // 103.04545340
 // Back out a convenience yield from a market price.
-implied_convenience_yield(spec, 103.04545340).value();   // 0.02
+implied_convenience_yield(spec, 103.04545340).value();   // ≈ 0.02
 
 // A calendar spread captures the convergence spread when net exposure is zero.
 const auto cal = calendar_spread("ESM", 4500, "ESU", 4520, 1.0, 50.0);

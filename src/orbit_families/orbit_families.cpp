@@ -52,6 +52,34 @@ constexpr double kLongestPeriod = 20.0;  // of a guess
 // them would take minutes in a debug build.
 constexpr std::size_t kArcSteps = 2000;
 
+// What the integrations of one correction may cost, in evaluations of the field. A correction that
+// succeeds takes far less; a guess that passes close to a primary, or lies far away, where the
+// frame turns fast, would otherwise be followed for many seconds.
+constexpr std::size_t kWork = 600'000;
+// The transition matrix, 42 components, against the state alone.
+constexpr std::size_t kTransition = 5;
+
+// cr3bp_propagate, with its evaluations added to `work`; not_converged once that is used up.
+auto propagate(const State& state, double t, double mu, std::size_t& work) -> Result<State> {
+    if (work > kWork) {
+        return make_error<State>(MathError::not_converged);
+    }
+    if (t == 0.0) {
+        return state;
+    }
+    const OdeRhs field = [&](double, std::span<const double> y, std::span<double> out) -> Result<void> {
+        ++work;
+        return cr3bp_rate(state_at(y, 0), mu).transform([&](const std::array<double, 6>& rate) {
+            std::ranges::copy(rate, out.begin());
+        });
+    };
+    const OdeOptions options{.method = OdeMethod::dop853, .relative = 1e-13, .absolute = 1e-13, .max_steps = kArcSteps};
+    return solve_ivp(field, 0.0, flat(state), t, options).and_then([](const OdeSolution& run) -> Result<State> {
+        const State out = state_at(run.final_state(), 0);
+        return finite_state(out) ? Result<State>{out} : make_error<State>(MathError::overflow);
+    });
+}
+
 auto least_squares(const Problem& p, const Values& start, double accept, std::size_t iterations)
     -> Result<Values> {
     const auto bad = [](std::size_t size) { return Values(size, std::numeric_limits<double>::quiet_NaN()); };
@@ -111,6 +139,8 @@ auto correct_orbit(const State& guess, double period, double mu, std::size_t arc
     }
     const std::array<double, 6> origin = flat(guess);
     const std::size_t rows = 6 * arcs + (jacobi ? 2 : 1);
+    std::size_t work = 0;
+    std::size_t trial = 0;  // the work of the latest residual
     Problem p;
     p.rows = rows;
     p.residual = [&](std::span<const double> x) -> Result<Values> {
@@ -119,9 +149,10 @@ auto correct_orbit(const State& guess, double period, double mu, std::size_t arc
             return make_error<Values>(MathError::not_converged);
         }
         Values out(rows, 0.0);
+        const std::size_t before = work;
         const double span = x[last] / static_cast<double>(arcs);
         for (std::size_t k = 0; k < arcs; ++k) {
-            const auto end = cr3bp_propagate(state_at(x, k), span, mu, kArcSteps);
+            const auto end = propagate(state_at(x, k), span, mu, work);
             if (!end) {
                 return std::unexpected(end.error());
             }
@@ -133,6 +164,7 @@ auto correct_orbit(const State& guess, double period, double mu, std::size_t arc
                 out.at(row) = reached.at(i) - x[of];
             }
         }
+        trial = work - before;
         for (std::size_t i = 0; i < 6; ++i) {
             out.at(last) += (x[i] - origin.at(i)) * along->at(i);
         }
@@ -145,6 +177,7 @@ auto correct_orbit(const State& guess, double period, double mu, std::size_t arc
         return out;
     };
     p.jacobian = [&](std::span<const double> x) -> Result<Values> {
+        work += kTransition * trial;
         Values out(rows * unknowns, 0.0);
         const double span = x[last] / static_cast<double>(arcs);
         for (std::size_t k = 0; k < arcs; ++k) {
@@ -790,7 +823,7 @@ auto connection_of_branches(const Branch& out_branch, const Branch& in_branch, S
         int stalled = 0;
         std::optional<SectionPoint> last_a;
         std::optional<SectionPoint> last_b;
-        for (int iteration = 0; iteration < 15; ++iteration) {
+        for (int left = 14; left >= 0; --left) {
             const auto a = land(out_branch, phase[0]);
             const auto b = land(in_branch, phase[1]);
             if (!a || !b) {
@@ -834,7 +867,12 @@ auto connection_of_branches(const Branch& out_branch, const Branch& in_branch, S
                 move = {miss[0] * first[0] / length, miss[0] * second[0] / length};
             }
             const double largest = std::max(std::abs(move[0]), std::abs(move[1]));
-            const double damping = largest > 0.05 ? 0.05 / largest : 1.0;
+            constexpr double kStride = 0.05;
+            // Too far for the steps that are left, even if the problem is half as steep on the way.
+            if (largest > 2.0 * kStride * static_cast<double>(left)) {
+                break;
+            }
+            const double damping = largest > kStride ? kStride / largest : 1.0;
             phase[0] -= damping * move[0];
             phase[1] -= damping * move[1];
         }
