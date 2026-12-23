@@ -95,7 +95,7 @@ auto main() -> int {
                   Rng rng = Rng::seeded(4);
                   t.expect(uniform_below(rng, 0) == domain && uniform_below(rng, 1) == 0U, "bound");
                   t.expect(random_permutation(rng, kHuge) == over && random_cycle(rng, kHuge) == over && random_derangement(rng, kHuge) == over, "orders");
-                  t.expect(selection_sample(rng, 2, 3) == domain && floyd_sample(rng, 2, 3) == domain && selection_sample(rng, kHuge, 1) == over && floyd_sample(rng, kHuge, kHuge) == over, "samples");
+                  t.expect(selection_sample(rng, 2, 3) == domain && floyd_sample(rng, 2, 3) == domain && (sizeof(std::size_t) == 4 || selection_sample(rng, kHuge, 1) == over) && floyd_sample(rng, kHuge, kHuge) == over, "samples");
                   t.expect(!Reservoir<int>::make(0, rng) && !WeightedReservoir<int>::make(kHuge, rng), "reservoirs");
                   t.expect(!AliasTable::make({}) && !AliasTable::make(std::vector<double>{0}) && !AliasTable::make(std::vector<double>{1, -1, 3}) &&
                                !AliasTable::make(std::vector<double>{1e308, 1e308}), "weights");

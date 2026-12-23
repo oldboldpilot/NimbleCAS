@@ -12,13 +12,13 @@ import nimblecas.core;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.matdecomp;  // is_symmetric, is_upper_hessenberg (reused, not duplicated)
-import nimblecas.eigen;      // characteristic_polynomial for the similarity check
+import nimblecas.eigen;      // characteristic_polynomial_int64 for the similarity check
 import nimblecas.matstruct;
 import nimblecas.testing;
 
 using nimblecas::block_diagonal;
 using nimblecas::block_upper_triangular;
-using nimblecas::characteristic_polynomial;
+using nimblecas::characteristic_polynomial_int64;
 using nimblecas::cholesky_exact;
 using nimblecas::diagonal;
 using nimblecas::hessenberg_form;
@@ -158,8 +158,8 @@ auto main() -> int {
                       return;
                   }
                   t.expect(is_upper_hessenberg(*h), "result is upper-Hessenberg");
-                  auto pa = characteristic_polynomial(a);
-                  auto ph = characteristic_polynomial(*h);
+                  auto pa = characteristic_polynomial_int64(a);
+                  auto ph = characteristic_polynomial_int64(*h);
                   t.expect(pa.has_value() && ph.has_value() && pa->is_equal(*ph),
                            "H is similar to A: identical characteristic polynomials");
               })
@@ -174,8 +174,8 @@ auto main() -> int {
                       return;
                   }
                   t.expect(is_upper_hessenberg(*h), "result is upper-Hessenberg after the swap");
-                  auto pa = characteristic_polynomial(a);
-                  auto ph = characteristic_polynomial(*h);
+                  auto pa = characteristic_polynomial_int64(a);
+                  auto ph = characteristic_polynomial_int64(*h);
                   t.expect(pa.has_value() && ph.has_value() && pa->is_equal(*ph),
                            "characteristic polynomial is preserved by the interchange");
               })

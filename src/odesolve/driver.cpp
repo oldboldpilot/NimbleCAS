@@ -5,6 +5,7 @@ module nimblecas.odesolve;
 
 import std;
 import nimblecas.core;
+import :steppers;
 
 namespace nimblecas {
 
@@ -36,21 +37,11 @@ auto scale_and_add(std::span<double> y, double s, std::span<const double> c) -> 
 auto System::rhs(double t, std::span<const double> y, std::span<double> out) -> Result<bool> {
     ++statistics.evaluations;
     std::ranges::fill(out, 0.0);
-    if (auto ok = f(t, y, out); !ok) {
-        return std::unexpected(ok.error());
-    }
-    return all_finite(out);
+    return f(t, y, out).transform([&] { return all_finite(out); });
 }
 
 auto System::rhs_at(double t, std::span<const double> y, std::span<double> out) -> Result<void> {
-    const auto finite = rhs(t, y, out);
-    if (!finite) {
-        return std::unexpected(finite.error());
-    }
-    if (!*finite) {
-        return std::unexpected(MathError::undefined_value);
-    }
-    return {};
+    return rhs(t, y, out).and_then([](bool finite) { return finite ? Result<void>{} : make_error<void>(MathError::undefined_value); });
 }
 
 auto System::jacobian(double t, std::span<const double> y, std::span<const double> f0)
@@ -59,32 +50,29 @@ auto System::jacobian(double t, std::span<const double> y, std::span<const doubl
     Dense<double> j(n, n);
     if (options.jacobian) {
         Vector values(n * n, 0.0);
-        if (auto ok = options.jacobian(t, y, values); !ok) {
-            return std::unexpected(ok.error());
-        }
-        if (!all_finite(values)) {
-            return make_error<Dense<double>>(MathError::undefined_value);
-        }
-        for (std::size_t i = 0; i < n; ++i) {
-            std::ranges::copy(std::span<const double>{values}.subspan(i * n, n), j.row(i).begin());
-        }
-        return j;
+        return options.jacobian(t, y, values).and_then([&]() -> Result<Dense<double>> {
+            if (!all_finite(values)) {
+                return make_error<Dense<double>>(MathError::undefined_value);
+            }
+            for (std::size_t i = 0; i < n; ++i) {
+                std::ranges::copy(std::span<const double>{values}.subspan(i * n, n), j.row(i).begin());
+            }
+            return std::move(j);
+        });
     }
     Vector moved(y.begin(), y.end());
     Vector out(n);
-    for (std::size_t c = 0; c < n; ++c) {
+    return try_for_each(std::views::iota(0UZ, n), [&](std::size_t c) {
         const double step = std::sqrt(kRound) * std::max(std::abs(y[c]), 1e-5);
         moved[c] = y[c] + step;
         const double exact = moved[c] - y[c];
-        if (auto ok = rhs_at(t, moved, out); !ok) {
-            return std::unexpected(ok.error());
-        }
-        for (std::size_t r = 0; r < n; ++r) {
-            j[r, c] = (out[r] - f0[r]) / exact;
-        }
-        moved[c] = y[c];
-    }
-    return j;
+        return rhs_at(t, moved, out).transform([&] {
+            for (std::size_t r = 0; r < n; ++r) {
+                j[r, c] = (out[r] - f0[r]) / exact;
+            }
+            moved[c] = y[c];
+        });
+    }).transform([&] { return std::move(j); });
 }
 
 auto System::time_derivative(double t, std::span<const double> y, std::span<const double> f0, double step)
@@ -95,20 +83,16 @@ auto System::time_derivative(double t, std::span<const double> y, std::span<cons
     const double k = far - t;
     Vector first(n);
     Vector second(n);
-    if (auto ok = rhs_at(near, y, first); !ok) {
-        return std::unexpected(ok.error());
-    }
-    if (auto ok = rhs_at(far, y, second); !ok) {
-        return std::unexpected(ok.error());
-    }
-    // The slope at t of the parabola through the three points; h and k are the rounded distances.
-    Vector out(n);
-    for (std::size_t i = 0; i < n; ++i) {
-        const double a = (first[i] - f0[i]) / h;
-        const double b = (second[i] - f0[i]) / k;
-        out[i] = a + (a - b) * (h / (k - h));
-    }
-    return out;
+    return rhs_at(near, y, first).and_then([&] { return rhs_at(far, y, second); }).transform([&] {
+        // The slope at t of the parabola through the three points; h and k are the rounded distances.
+        Vector out(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            const double a = (first[i] - f0[i]) / h;
+            const double b = (second[i] - f0[i]) / k;
+            out[i] = a + (a - b) * (h / (k - h));
+        }
+        return out;
+    });
 }
 
 auto System::attempt() -> Result<void> {
@@ -165,23 +149,35 @@ auto System::first_step(double t, std::span<const double> y, std::span<const dou
     std::ranges::transform(y1, f0, y1.begin(),
                            [&](double v, double k) { return v + direction * h0 * k; });
     Vector f1(n);
-    const auto finite = rhs(t + direction * h0, y1, f1);
-    if (!finite) {
-        return std::unexpected(finite.error());
+    return rhs(t + direction * h0, y1, f1).transform([&](bool finite) {
+        if (!finite) {
+            return h0;  // the first step will shrink as it needs to
+        }
+        std::ranges::transform(f1, f0, f1.begin(), std::minus{});
+        const double d2 = error_norm(f1, y, y) / h0;
+        const double top = std::max(d1, d2);
+        const double h1 = top <= 1e-15 ? std::max(1e-6, h0 * 1e-3)
+                                       : std::pow(0.01 / top, 1.0 / static_cast<double>(order + 1));
+        double h = std::min({100.0 * h0, limit(h1), span});
+        if (!(h > 0.0) || !std::isfinite(h)) {
+            h = h0;
+        }
+        return std::max(h, std::min(span, 100.0 * kRound * std::abs(t)));
+    });
+}
+
+auto target(const System& system, double t, double end, double h, bool broken) -> Result<Target> {
+    const double direction = end >= t ? 1.0 : -1.0;
+    const double size = system.limit(h);
+    if (size * 1.01 >= std::abs(end - t)) {
+        return Target{end, std::abs(end - t)};
     }
-    if (!*finite) {
-        return h0;  // the first step will shrink as it needs to
-    }
-    std::ranges::transform(f1, f0, f1.begin(), std::minus{});
-    const double d2 = error_norm(f1, y, y) / h0;
-    const double top = std::max(d1, d2);
-    const double h1 = top <= 1e-15 ? std::max(1e-6, h0 * 1e-3)
-                                   : std::pow(0.01 / top, 1.0 / static_cast<double>(order + 1));
-    double h = std::min({100.0 * h0, limit(h1), span});
-    if (!(h > 0.0) || !std::isfinite(h)) {
-        h = h0;
-    }
-    return std::max(h, std::min(span, 100.0 * kRound * std::abs(t)));
+    return system.resolve(t, size)
+        .transform([&] {
+            const double t1 = t + direction * size;
+            return Target{t1, std::abs(t1 - t)};
+        })
+        .transform_error([broken](MathError e) { return broken ? MathError::undefined_value : e; });
 }
 
 auto Grid::over(double t0, double t1, double h) -> Result<Grid> {
@@ -328,115 +324,128 @@ public:
 
     [[nodiscard]] auto value(std::size_t index, double t, std::span<const double> y) const
         -> Result<double> {
-        const auto v = events_.at(index).g(t, y);
-        if (v && !std::isfinite(*v)) {
-            return make_error<double>(MathError::undefined_value);
-        }
-        return v;
+        return events_.at(index).g(t, y).and_then([](double v) {
+            return std::isfinite(v) ? Result<double>{v} : make_error<double>(MathError::undefined_value);
+        });
     }
 
     // Records the events of one step, truncating it at a reset or a terminal event.
     [[nodiscard]] auto step(const Segment& segment, Recorder& record) -> Result<Outcome> {
         double done = 0.0;  // the fraction of the step already recorded
-        if (auto ok = wake(segment); !ok) {
-            return std::unexpected(ok.error());
-        }
-        while (true) {
-            std::vector<std::optional<double>> roots(events_.size());
-            std::vector<int> sides(events_.size());
-            double first = 2.0;
-            for (std::size_t i = 0; i < events_.size(); ++i) {
-                const auto root = locate(i, segment, done, sides[i]);
-                if (!root) {
-                    return std::unexpected(root.error());
-                }
-                roots[i] = *root;
-                if (*root) {
-                    first = std::min(first, **root);
-                }
-            }
-            if (first > 1.0) {
-                for (std::size_t i = 0; i < events_.size(); ++i) {
-                    watches_[i].side = sides[i];
-                }
-                return Outcome{.done = done};
-            }
-            const double t = first >= 1.0 ? segment.t1 : segment.t0 + first * (segment.t1 - segment.t0);
-            Vector before(system_.n);
-            at(segment, first, before);
-            Vector after = before;
-            bool terminal = false;
-            std::vector<std::size_t> fired;
-            for (std::size_t i = 0; i < events_.size(); ++i) {
-                const auto v = value(i, t, before);
-                if (!v) {
-                    return std::unexpected(v.error());
-                }
-                if (!roots[i] || *roots[i] - first > 8.0 * kRound) {
-                    if (*v != 0.0) {
-                        watches_[i].side = sign_of(*v);
-                    }
-                    continue;
-                }
-                Watch& watch = watches_[i];
-                if (watch.last && std::abs(t - *watch.last) <= 1e3 * kRound * std::max(1.0, std::abs(t))) {
-                    return make_error<Outcome>(MathError::not_converged);
-                }
-                watch.last = t;
-                watch.zero = std::max(1e3 * kRound, 4.0 * std::abs(*v));
-                if (*v != 0.0) {
-                    watch.side = -sides[i];  // sides[i] is the sign before the crossing
-                } else if (first < 1.0) {
-                    // g may only touch zero here: the sign it leaves with is that of a step of
-                    // 1e-7 further on.
-                    const auto ahead = sample(i, segment, std::min(first + 1e-7, 1.0));
-                    if (!ahead) {
-                        return std::unexpected(ahead.error());
-                    }
-                    watch.side = sign_of(*ahead);
-                } else {
-                    watch.fresh = true;  // the next step shows it
-                }
-                fired.push_back(i);
-                terminal = terminal || events_[i].terminal;
-            }
-            bool reset = false;
-            for (std::size_t i : fired) {
-                if (record.events() >= system_.options.max_events) {
-                    return make_error<Outcome>(MathError::not_converged);
-                }
-                OdeEventRecord entry{.event = i, .t = t, .before = after, .after = {}};
-                if (events_[i].reset) {
-                    if (auto ok = events_[i].reset(t, after); !ok) {
-                        return std::unexpected(ok.error());
-                    }
-                    if (!all_finite(after)) {
-                        return make_error<Outcome>(MathError::undefined_value);
-                    }
-                    reset = true;
-                }
-                entry.after = after;
-                record.event(std::move(entry));
-            }
-            if (reset || terminal) {
-                record.add(segment, done, first, t, after);
-                if (terminal) {
-                    return Outcome{.stop = OdeStop::terminal_event};
-                }
-                for (Watch& watch : watches_) {
-                    watch.fresh = true;
-                }
-                return Outcome{.restart = true};
-            }
-            record.add(segment, done, first, t, before);
-            done = first;
-            if (done >= 1.0) {
-                return Outcome{.done = done};
-            }
-        }
+        return wake(segment).and_then([&] {
+            return until_found<Outcome>([&] {
+                return crossings(segment, done).and_then([&](const Crossings& next) { return pass(segment, record, next, done); });
+            });
+        });
     }
 
 private:
+    // The next crossing of each event in a step.
+    struct Crossings {
+        std::vector<std::optional<double>> roots;  // the fraction of the step
+        std::vector<int> sides;                    // the sign before it, or at the end
+        double first = 2.0;                        // the least root; above 1 when there is none
+    };
+
+    [[nodiscard]] auto crossings(const Segment& segment, double done) const -> Result<Crossings> {
+        Crossings out{.roots = std::vector<std::optional<double>>(events_.size()), .sides = std::vector<int>(events_.size())};
+        return try_for_each(std::views::iota(0UZ, events_.size()), [&](std::size_t i) {
+            return locate(i, segment, done, out.sides[i]).transform([&](const std::optional<double>& root) {
+                out.roots[i] = root;
+                out.first = std::min(out.first, root.value_or(2.0));
+            });
+        }).transform([&] { return std::move(out); });
+    }
+
+    // Goes on to the first of the crossings, or to the end of the step. Empty when there may be more
+    // of them after that; `done` is then where the search goes on.
+    [[nodiscard]] auto pass(const Segment& segment, Recorder& record, const Crossings& next, double& done)
+        -> Result<std::optional<Outcome>> {
+        const double first = next.first;
+        if (first > 1.0) {
+            for (std::size_t i = 0; i < events_.size(); ++i) {
+                watches_[i].side = next.sides[i];
+            }
+            return Outcome{.done = done};
+        }
+        const double t = time(segment, first);
+        Vector before(system_.n);
+        at(segment, first, before);
+        Vector after = before;
+        std::vector<std::size_t> fired;
+        return try_for_each(std::views::iota(0UZ, events_.size()),
+                            [&](std::size_t i) {
+                                return value(i, t, before).and_then([&](double v) { return update(i, segment, next, t, v, fired); });
+                            })
+            .and_then([&] { return record_events(fired, t, after, record); })
+            .transform([&]() -> std::optional<Outcome> {
+                const bool terminal = std::ranges::any_of(fired, [&](std::size_t i) { return events_[i].terminal; });
+                const bool reset = std::ranges::any_of(fired, [&](std::size_t i) { return static_cast<bool>(events_[i].reset); });
+                if (reset || terminal) {
+                    record.add(segment, done, first, t, after);
+                    if (terminal) {
+                        return Outcome{.stop = OdeStop::terminal_event};
+                    }
+                    for (Watch& watch : watches_) {
+                        watch.fresh = true;
+                    }
+                    return Outcome{.restart = true};
+                }
+                record.add(segment, done, first, t, before);
+                done = first;
+                return done >= 1.0 ? std::optional{Outcome{.done = done}} : std::nullopt;
+            });
+    }
+
+    // The watch of event i, whose function has the value v at the time t of the first crossing; an
+    // event that crosses there is added to `fired`.
+    [[nodiscard]] auto update(std::size_t i, const Segment& segment, const Crossings& next, double t, double v,
+                              std::vector<std::size_t>& fired) -> Result<void> {
+        Watch& watch = watches_[i];
+        if (next.roots[i].value_or(2.0) - next.first > 8.0 * kRound) {
+            if (v != 0.0) {
+                watch.side = sign_of(v);
+            }
+            return {};
+        }
+        if (watch.last && std::abs(t - *watch.last) <= 1e3 * kRound * std::max(1.0, std::abs(t))) {
+            return make_error<void>(MathError::not_converged);
+        }
+        watch.last = t;
+        watch.zero = std::max(1e3 * kRound, 4.0 * std::abs(v));
+        fired.push_back(i);
+        if (v != 0.0) {
+            watch.side = -next.sides[i];  // the sign before the crossing is sides[i]
+            return {};
+        }
+        if (next.first < 1.0) {
+            // g may only touch zero here: the sign it leaves with is that of a step of
+            // 1e-7 further on.
+            return sample(i, segment, std::min(next.first + 1e-7, 1.0)).transform([&](double ahead) { watch.side = sign_of(ahead); });
+        }
+        watch.fresh = true;  // the next step shows it
+        return {};
+    }
+
+    // Records the events that fired at t and applies their resets to `after`.
+    [[nodiscard]] auto record_events(const std::vector<std::size_t>& fired, double t, Vector& after, Recorder& record) const
+        -> Result<void> {
+        return try_for_each(fired, [&](std::size_t i) -> Result<void> {
+            if (record.events() >= system_.options.max_events) {
+                return make_error<void>(MathError::not_converged);
+            }
+            OdeEventRecord entry{.event = i, .t = t, .before = after, .after = {}};
+            return (events_[i].reset ? events_[i].reset(t, after) : Result<void>{}).and_then([&]() -> Result<void> {
+                if (events_[i].reset && !all_finite(after)) {
+                    return make_error<void>(MathError::undefined_value);
+                }
+                entry.after = after;
+                record.event(std::move(entry));
+                return {};
+            });
+        });
+    }
+
     static auto at(const Segment& segment, double s, std::span<double> y) -> void {
         if (s >= 1.0) {
             std::ranges::copy(segment.y1, y.begin());
@@ -454,31 +463,24 @@ private:
 
     // The signs at a start: g itself, or where that is zero, the way it is leaving.
     [[nodiscard]] auto wake(const Segment& segment) -> Result<void> {
-        for (std::size_t i = 0; i < events_.size(); ++i) {
+        return try_for_each(std::views::iota(0UZ, events_.size()), [&](std::size_t i) -> Result<void> {
             Watch& watch = watches_[i];
             if (!watch.fresh) {
-                continue;
+                return {};
             }
             watch.fresh = false;
-            const auto v = sample(i, segment, 0.0);
-            if (!v) {
-                return std::unexpected(v.error());
-            }
-            if (std::abs(*v) > watch.zero) {
-                watch.side = sign_of(*v);
-                continue;
-            }
-            // A step of 1e-7 along the slope of the continuous output at its start.
-            Vector y(segment.polynomial.row(0).begin(), segment.polynomial.row(0).end());
-            std::ranges::transform(y, segment.polynomial.row(1), y.begin(),
-                                   [](double a, double b) { return a + 1e-7 * b; });
-            const auto moved = value(i, time(segment, 1e-7), y);
-            if (!moved) {
-                return std::unexpected(moved.error());
-            }
-            watch.side = sign_of(*moved - *v);
-        }
-        return {};
+            return sample(i, segment, 0.0).and_then([&](double v) -> Result<void> {
+                if (std::abs(v) > watch.zero) {
+                    watch.side = sign_of(v);
+                    return {};
+                }
+                // A step of 1e-7 along the slope of the continuous output at its start.
+                Vector y(segment.polynomial.row(0).begin(), segment.polynomial.row(0).end());
+                std::ranges::transform(y, segment.polynomial.row(1), y.begin(),
+                                       [](double a, double b) { return a + 1e-7 * b; });
+                return value(i, time(segment, 1e-7), y).transform([&](double moved) { watch.side = sign_of(moved - v); });
+            });
+        });
     }
 
     // Where side g is least on [a, b], by golden section, stopping as soon as it is not positive.
@@ -488,35 +490,48 @@ private:
         const auto at_point = [&](double s) {
             return sample(i, segment, s).transform([&](double v) { return side * v; });
         };
-        double c = b - shrink * (b - a);
-        double d = a + shrink * (b - a);
-        auto fc = at_point(c);
-        auto fd = at_point(d);
-        for (int it = 0; it < 60 && fc && fd && b - a > 1e-10; ++it) {
-            if (*fc <= 0.0 || *fd <= 0.0) {
-                return std::optional<double>{*fc <= 0.0 ? c : d};
+        struct Bracket {
+            double a;
+            double b;
+            double c;  // inside, with the value fc
+            double d;
+            double fc;
+            double fd;
+            int count = 0;
+            std::optional<double> found = std::nullopt;
+        };
+        const auto open = [](const Bracket& x) { return !x.found && x.count < 60 && x.b - x.a > 1e-10; };
+        const auto narrow = [&](Bracket x) -> Result<Bracket> {
+            ++x.count;
+            if (x.fc <= 0.0 || x.fd <= 0.0) {
+                x.found = x.fc <= 0.0 ? x.c : x.d;
+                return x;
             }
-            if (*fc < *fd) {
-                b = d;
-                d = c;
-                fd = std::move(fc);
-                c = b - shrink * (b - a);
-                fc = at_point(c);
-            } else {
-                a = c;
-                c = d;
-                fc = std::move(fd);
-                d = a + shrink * (b - a);
-                fd = at_point(d);
+            if (x.fc < x.fd) {
+                x.b = x.d;
+                x.d = x.c;
+                x.fd = x.fc;
+                x.c = x.b - shrink * (x.b - x.a);
+                return at_point(x.c).transform([&](double v) {
+                    x.fc = v;
+                    return x;
+                });
             }
-        }
-        if (!fc) {
-            return std::unexpected(fc.error());
-        }
-        if (!fd) {
-            return std::unexpected(fd.error());
-        }
-        return std::optional<double>{};
+            x.a = x.c;
+            x.c = x.d;
+            x.fc = x.fd;
+            x.d = x.a + shrink * (x.b - x.a);
+            return at_point(x.d).transform([&](double v) {
+                x.fd = v;
+                return x;
+            });
+        };
+        const double c = b - shrink * (b - a);
+        const double d = a + shrink * (b - a);
+        return at_point(c)
+            .and_then([&](double fc) { return at_point(d).transform([&](double fd) { return Bracket{a, b, c, d, fc, fd}; }); })
+            .and_then([&](const Bracket& start) { return try_while(start, open, narrow); })
+            .transform([](const Bracket& x) { return x.found; });
     }
 
     // Whether side g has a minimum inside [a, b]: it falls from a and rises into b.
@@ -532,18 +547,31 @@ private:
 
     // The crossing between a, where g has the sign side, and b, where it does not.
     [[nodiscard]] auto bisect(std::size_t i, const Segment& segment, double a, double b,
-                              int side) const -> Result<std::optional<double>> {
-        while (true) {
-            const double mid = 0.5 * (a + b);
-            if (mid <= a || mid >= b || b - a <= 4.0 * kRound) {
-                return std::optional<double>{b};
+                              int side) const -> Result<double> {
+        using Bracket = std::pair<double, double>;
+        const auto middle = [](const Bracket& x) { return 0.5 * (x.first + x.second); };
+        const auto open = [&](const Bracket& x) {
+            const double mid = middle(x);
+            return !(mid <= x.first || mid >= x.second || x.second - x.first <= 4.0 * kRound);
+        };
+        return try_while(Bracket{a, b}, open, [&](const Bracket& x) {
+            const double mid = middle(x);
+            return sample(i, segment, mid).transform([&](double m) { return sign_of(m) == side ? Bracket{mid, x.second} : Bracket{x.first, mid}; });
+        }).transform([](const Bracket& x) { return x.second; });
+    }
+
+    // The values of g at `from` and at the samples after it: where, g.
+    [[nodiscard]] auto samples(std::size_t i, const Segment& segment, double from) const
+        -> Result<std::vector<std::pair<double, double>>> {
+        std::vector<double> at_s{from};
+        const std::size_t looks = std::clamp<std::size_t>(events_[i].samples, 1, kSamples);
+        for (std::size_t k = 1; k <= looks; ++k) {
+            const double s = static_cast<double>(k) / static_cast<double>(looks);
+            if (s > from) {
+                at_s.push_back(s);
             }
-            const auto m = sample(i, segment, mid);
-            if (!m) {
-                return std::unexpected(m.error());
-            }
-            (sign_of(*m) == side ? a : b) = mid;
         }
+        return try_transform(at_s, [&](double s) { return sample(i, segment, s).transform([s](double g) { return std::pair{s, g}; }); });
     }
 
     // The first crossing of event i after the fraction `from`, if any. `side` is left as the sign
@@ -551,81 +579,64 @@ private:
     // zero, its extremum is searched for a pair of crossings.
     [[nodiscard]] auto locate(std::size_t i, const Segment& segment, double from, int& side) const
         -> Result<std::optional<double>> {
+        using Point = std::pair<double, double>;  // where, g
+        using Found = Result<std::optional<double>>;
         side = watches_[i].side;
         const int direction = events_[i].direction;
-        std::vector<double> at_s{from};
-        std::vector<double> g;
-        const auto begin = sample(i, segment, from);
-        if (!begin) {
-            return std::unexpected(begin.error());
-        }
-        g.push_back(*begin);
-        const std::size_t looks = std::clamp<std::size_t>(events_[i].samples, 1, kSamples);
-        for (std::size_t k = 1; k <= looks; ++k) {
-            const double s = static_cast<double>(k) / static_cast<double>(looks);
-            if (s <= from) {
-                continue;
-            }
-            const auto v = sample(i, segment, s);
-            if (!v) {
-                return std::unexpected(v.error());
-            }
-            at_s.push_back(s);
-            g.push_back(*v);
-        }
         const auto wanted = [&](int before) {
             return direction == 0 || direction == -before;
         };
-        // The two samples before the present one.
-        std::optional<std::pair<double, double>> older;  // where, g
-        std::pair<double, double> last{from, g.front()};
-        for (std::size_t k = 1; k < g.size(); ++k) {
-            const std::pair<double, double> here{at_s.at(k), g.at(k)};
-            const int now = sign_of(here.second);
-            // A dip between samples of one sign: it is inside (older, here) when `last` is nearer
-            // zero than both, and may be in an end interval of the step.
-            if (events_[i].dips && side != 0 && now == side && sign_of(last.second) == side) {
+        const auto crossing = [&](double a, double b, int before) -> Found {
+            return bisect(i, segment, a, b, before).transform([](double root) { return std::optional{root}; });
+        };
+        return samples(i, segment, from).and_then([&](const std::vector<Point>& g) {
+            // The two samples before the present one.
+            std::optional<Point> older;
+            Point last = g.front();
+            return try_find_first(std::views::iota(1UZ, g.size()), [&](std::size_t k) -> Found {
+                const Point here = g.at(k);
+                const int now = sign_of(here.second);
+                // A change of sign between the last sample and this one, or on to the next one.
+                const auto change = [&]() -> Found {
+                    if (side != 0 && now != side && wanted(side)) {
+                        return crossing(last.first, here.first, side);
+                    }
+                    if (now != 0) {
+                        side = now;
+                    } else if (side != 0 && direction != 0) {
+                        side = 0;
+                    }
+                    older = last;
+                    last = here;
+                    return std::nullopt;
+                };
+                // A dip between samples of one sign: it is inside (older, here) when `last` is nearer
+                // zero than both, and may be in an end interval of the step.
+                if (!events_[i].dips || side == 0 || now != side || sign_of(last.second) != side) {
+                    return change();
+                }
                 const bool turn = older && sign_of(older->second) == side &&
                                   side * last.second < side * older->second &&
                                   side * last.second <= side * here.second;
                 const double low = turn ? older->first : last.first;
-                bool search = turn;
-                if (!search && (k == 1 || k + 1 == g.size())) {
-                    const auto inside =
-                        turns(i, segment, last.first, here.first, side, last.second, here.second);
-                    if (!inside) {
-                        return std::unexpected(inside.error());
-                    }
-                    search = *inside;
-                }
-                if (search) {
-                    const auto inside = dip(i, segment, low, here.first, side);
-                    if (!inside) {
-                        return std::unexpected(inside.error());
-                    }
-                    if (*inside) {
-                        // Out and back: the first crossing leaves side, the second returns.
-                        const auto first = bisect(i, segment, low, **inside, side);
-                        if (!first || wanted(side)) {
-                            return first;
+                const bool at_end = !turn && (k == 1 || k + 1 == g.size());
+                return (at_end ? turns(i, segment, last.first, here.first, side, last.second, here.second) : Result<bool>{turn})
+                    .and_then([&](bool search) { return search ? dip(i, segment, low, here.first, side) : Found{std::nullopt}; })
+                    .and_then([&](const std::optional<double>& inside) {
+                        if (!inside) {
+                            return change();
                         }
-                        side = -side;
-                        return bisect(i, segment, **inside, here.first, side);
-                    }
-                }
-            }
-            if (side != 0 && now != side && wanted(side)) {
-                return bisect(i, segment, last.first, here.first, side);
-            }
-            if (now != 0) {
-                side = now;
-            } else if (side != 0 && direction != 0) {
-                side = 0;
-            }
-            older = last;
-            last = here;
-        }
-        return std::optional<double>{};
+                        // Out and back: the first crossing leaves side, the second returns.
+                        return crossing(low, *inside, side).and_then([&](const std::optional<double>& first) {
+                            if (wanted(side)) {
+                                return Found{first};
+                            }
+                            side = -side;
+                            return crossing(*inside, here.first, side);
+                        });
+                    });
+            });
+        });
     }
 
     System& system_;
@@ -642,45 +653,35 @@ auto integrate(System& system, Stepper& stepper, double t0, std::span<const doub
     if (t0 == t1) {
         return record.finish(system.statistics, OdeStop::end_reached);
     }
-    if (auto ok = stepper.start(t0, y0, t1); !ok) {
-        return std::unexpected(ok.error());
-    }
     Events events(system, system.options.events);
     const bool watching = !system.options.events.empty();
-    while (true) {
-        const auto segment = stepper.step();
-        if (!segment) {
-            return std::unexpected(segment.error());
-        }
-        Outcome outcome;
-        if (watching) {
-            const auto seen = events.step(*segment, record);
-            if (!seen) {
-                return std::unexpected(seen.error());
-            }
-            outcome = *seen;
-        }
+    const auto finished = [&](OdeStop stop) { return std::optional{record.finish(system.statistics, stop)}; };
+    // Records an accepted step; the solution when it was the last one.
+    const auto take = [&](const Segment& segment, const Outcome& outcome) -> Result<std::optional<OdeSolution>> {
         if (outcome.stop) {
-            return record.finish(system.statistics, *outcome.stop);
+            return finished(*outcome.stop);
         }
         if (outcome.restart) {
             const double t = record.time();
             if (t == t1) {
-                return record.finish(system.statistics, OdeStop::end_reached);
+                return finished(OdeStop::end_reached);
             }
             const Vector y = record.state();
-            if (auto ok = stepper.start(t, y, t1); !ok) {
-                return std::unexpected(ok.error());
-            }
-            continue;
+            return stepper.start(t, y, t1).transform([] { return std::optional<OdeSolution>{}; });
         }
         if (outcome.done < 1.0) {
-            record.add(*segment, outcome.done, 1.0, segment->t1, segment->y1);
+            record.add(segment, outcome.done, 1.0, segment.t1, segment.y1);
         }
-        if (segment->t1 == t1) {
-            return record.finish(system.statistics, OdeStop::end_reached);
-        }
-    }
+        return segment.t1 == t1 ? finished(OdeStop::end_reached) : std::nullopt;
+    };
+    return stepper.start(t0, y0, t1).and_then([&] {
+        return until_found<OdeSolution>([&] {
+            return stepper.step().and_then([&](const Segment& segment) {
+                return (watching ? events.step(segment, record) : Result<Outcome>{Outcome{}})
+                    .and_then([&](const Outcome& outcome) { return take(segment, outcome); });
+            });
+        });
+    });
 }
 
 }  // namespace odesolve_detail
@@ -776,22 +777,26 @@ auto solve_ivp(const OdeRhs& f, double t0, std::span<const double> y0, double t1
     if (m == automatic && !options.mass.empty()) {
         return make_error<OdeSolution>(MathError::domain_error);
     }
-    std::unique_ptr<odesolve_detail::Stepper> stepper;
-    switch (m) {
-        case dormand_prince54:
-        case dop853:
-        case rk4: stepper = odesolve_detail::make_explicit(system, m); break;
-        case radau5: stepper = odesolve_detail::make_radau(system); break;
-        case bdf: stepper = odesolve_detail::make_bdf(system); break;
-        case rodas4: stepper = odesolve_detail::make_rodas(system); break;
-        case adams: stepper = odesolve_detail::make_adams(system); break;
-        case implicit_midpoint:
-        case gauss4:
-        case gauss6: stepper = odesolve_detail::make_collocation(system, m); break;
-        case automatic: stepper = odesolve_detail::make_automatic(system); break;
-        default: return make_error<OdeSolution>(MathError::domain_error);
-    }
-    return odesolve_detail::integrate(system, *stepper, t0, y0, t1);
+    using Made = Result<std::unique_ptr<odesolve_detail::Stepper>>;
+    const auto stepper = [&]() -> Made {
+        switch (m) {
+            case dormand_prince54:
+            case dop853:
+            case rk4: return odesolve_detail::make_explicit(system, m);
+            case radau5: return odesolve_detail::make_radau(system);
+            case bdf: return odesolve_detail::make_bdf(system);
+            case rodas4: return odesolve_detail::make_rodas(system);
+            case adams: return odesolve_detail::make_adams(system);
+            case implicit_midpoint:
+            case gauss4:
+            case gauss6: return odesolve_detail::make_collocation(system, m);
+            case automatic: return odesolve_detail::make_automatic(system);
+            default: return Made{std::unexpect, MathError::domain_error};
+        }
+    };
+    return stepper().and_then([&](const std::unique_ptr<odesolve_detail::Stepper>& made) {
+        return odesolve_detail::integrate(system, *made, t0, y0, t1);
+    });
 }
 
 auto solve_separable(const SeparableSystem& separable, double t0, std::span<const double> q0,
@@ -809,10 +814,9 @@ auto solve_separable(const SeparableSystem& separable, double t0, std::span<cons
     // The whole system, for the event functions' slope and the differencing of nothing else.
     const OdeRhs whole = [&separable, half](double t, std::span<const double> y, std::span<double> d)
         -> Result<void> {
-        if (auto ok = separable.velocity(t, y.subspan(half), d.first(half)); !ok) {
-            return ok;
-        }
-        return separable.force(t, y.first(half), d.subspan(half));
+        return separable.velocity(t, y.subspan(half), d.first(half)).and_then([&] {
+            return separable.force(t, y.first(half), d.subspan(half));
+        });
     };
     odesolve_detail::System system{.f = whole, .options = options, .n = y0.size()};
     const auto stepper = odesolve_detail::make_composition(system, separable, m);

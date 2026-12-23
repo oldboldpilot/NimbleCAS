@@ -99,7 +99,10 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | `nimblecas.lame_functions` | [lame_functions.md](reference/lame_functions.md) | Lame functions (DLMF 29). |
 | `nimblecas.spheroidal_functions` | [spheroidal_functions.md](reference/spheroidal_functions.md) | Spheroidal wave functions (DLMF 30). |
 | `nimblecas.heun_functions` | [heun_functions.md](reference/heun_functions.md) | Heun functions (DLMF 31). |
+| `nimblecas.confluent_heun` | [confluent_heun.md](reference/confluent_heun.md) | The four confluent forms of Heun's equation: solutions with given initial values and the one analytic at 0. |
 | `nimblecas.painleve` | [painleve.md](reference/painleve.md) | Painleve transcendents (DLMF 32). |
+| `nimblecas.painleve_transformations` | [painleve_transformations.md](reference/painleve_transformations.md) | Symmetries and Baecklund transformations of the Painleve equations II to VI. |
+| `nimblecas.painleve_rational` | [painleve_rational.md](reference/painleve_rational.md) | Exact rational solutions of Painleve II and IV and their polynomials. |
 | `nimblecas.wide_linear_ode` | [wide_linear_ode.md](reference/wide_linear_ode.md) | Continuation of solutions of second-order linear equations with polynomial coefficients, in 512 bits. |
 | `nimblecas.wide_tridiagonal` | [wide_tridiagonal.md](reference/wide_tridiagonal.md) | Eigenvalues and eigenvectors of real tridiagonal matrices, in 512 bits. |
 | `nimblecas.modular_functions` | [modular_functions.md](reference/modular_functions.md) | The elliptic modular function, Klein's invariant and Dedekind's eta function (DLMF 23.15). |
@@ -228,6 +231,19 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.graph` | [graph.md](reference/graph.md) | Exact algorithms on explicit graphs: components, cuts, shortest paths, flows, matchings, colouring and clique with stated bounds, spanning tree counts, chromatic polynomial, isomorphism; answers carry certificates where they have one. |
 | `nimblecas.graph_algorithms` | [graph_algorithms.md](reference/graph_algorithms.md) | Further graph algorithms: ranked and longest routes, schedules, cycles, cuts, dominators, closure, arborescences, Steiner trees. |
 | `nimblecas.planar_graphs` | [planar_graphs.md](reference/planar_graphs.md) | Planar graphs: faces, duals, straight-line and convex drawings, triangulation, surfaces of higher genus. |
+| `nimblecas.graph_operations` | [graph_operations.md](reference/graph_operations.md) | Operations on graphs: parts, unions, products, contractions, powers and matrices. |
+| `nimblecas.graph_symmetry` | [graph_symmetry.md](reference/graph_symmetry.md) | Canonical forms, isomorphisms and automorphism groups of graphs, transitivity, Cayley graphs. |
+| `nimblecas.subgraphs` | [subgraphs.md](reference/subgraphs.md) | Subgraphs that match a pattern, all embeddings, homomorphisms, cores and minors. |
+| `nimblecas.named_graphs` | [named_graphs.md](reference/named_graphs.md) | Families of graphs and seventy graphs with a name. |
+| `nimblecas.graph_polynomials` | [graph_polynomials.md](reference/graph_polynomials.md) | Tutte, chromatic, flow, reliability, matching and independence polynomials of graphs. |
+| `nimblecas.graph_spectra` | [graph_spectra.md](reference/graph_spectra.md) | Spectra and characteristic polynomials of graphs, resistances, strong and distance regularity. |
+| `nimblecas.graph_widths` | [graph_widths.md](reference/graph_widths.md) | Treewidth and pathwidth of graphs with proved bounds and decompositions. |
+| `nimblecas.graph_connectivity` | [graph_connectivity.md](reference/graph_connectivity.md) | Disjoint routes, separators, blocks, edge-connected components, ears and strong orientations of graphs. |
+| `nimblecas.graph_covers` | [graph_covers.md](reference/graph_covers.md) | Covers of graphs by edges, routes and cliques, feedback edges, greatest cuts. |
+| `nimblecas.graph_measures` | [graph_measures.md](reference/graph_measures.md) | Measures of networks: distances, centralities, mixing, similarity of vertices, communities and cohesive groups. |
+| `nimblecas.graph_enumeration` | [graph_enumeration.md](reference/graph_enumeration.md) | Lists of the routes, cycles and spanning trees of a graph; numbers of Euler circuits and arborescences. |
+| `nimblecas.hypergraphs` | [hypergraphs.md](reference/hypergraphs.md) | Hypergraphs: duals, traces, transversals, packings, acyclicity, colourings, canonical forms. |
+| `nimblecas.graph_classes` | [graph_classes.md](reference/graph_classes.md) | Recognition of classes of graphs, each with a certificate, and problems that are easy in them. |
 | `nimblecas.search` | [search.md](reference/search.md) | Graph/tree search (BFS, DFS, IDDFS, Dijkstra, A*, IDA*, weighted A*, greedy, beam, bidirectional, tabu) + dynamic programming (edit-distance/LCS/knapsack) in recursive, iterative, and parallel forms. |
 | `nimblecas.backtracking` | [backtracking.md](reference/backtracking.md) | Exhaustive search with pruning and budgets, branch and bound, exact cover, and the classical problems they solve. |
 | `nimblecas.metaheuristics` | [metaheuristics.md](reference/metaheuristics.md) | Randomized and local search: annealing, evolution, swarms, CMA-ES, tours by 2-opt, Or-opt and ants. |
@@ -249,6 +265,13 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.quaternion` | [quaternion.md](reference/quaternion.md) | Quaternions (exact and double), rotations, Euler angles, spherical interpolation; exact octonions. |
 | `nimblecas.hypercomplex` | [hypercomplex.md](reference/hypercomplex.md) | Dual, split-complex and multicomplex numbers, multicomplex-step derivatives, Clifford algebras Cl(p,q,r). |
 | `nimblecas.cayley_dickson` | [cayley_dickson.md](reference/cayley_dickson.md) | Algebras of dimension 2^n by doubling, sedenions and beyond, with any gamma, over Q, double and symbols. |
+| `nimblecas.hypercomplex_products` | [hypercomplex_products.md](reference/hypercomplex_products.md) | The one product of octonions and doubled algebras, and the one of blades, over whole numbers. |
+| `nimblecas.cayley_dickson_laws` | [cayley_dickson_laws.md](reference/cayley_dickson_laws.md) | Which laws a Cayley-Dickson algebra obeys, with counterexamples; zero divisors, annihilators, centre, nucleus, derivations. |
+| `nimblecas.octonion_symmetry` | [octonion_symmetry.md](reference/octonion_symmetry.md) | The 30 Fano planes, the 480 octonion tables and their conversions, automorphisms of the octonions (G2), all zero divisors of the sedenions. |
+| `nimblecas.hypercomplex_integers` | [hypercomplex_integers.md](reference/hypercomplex_integers.md) | Gaussian, Lipschitz, Hurwitz, Gravesian and octavian integers: division, common divisors, factors; formulas for products of sums of squares. |
+| `nimblecas.clifford_algebra` | [clifford_algebra.md](reference/clifford_algebra.md) | Clifford algebras of any quadratic form with exact, double and symbolic coefficients: products, duals, inverses, outermorphisms, exponential. |
+| `nimblecas.clifford_structure` | [clifford_structure.md](reference/clifford_structure.md) | Clifford algebras as matrix algebras over R, C and H, idempotents and spinor modules, the even subalgebra, Bott periodicity. |
+| `nimblecas.gamma_matrices` | [gamma_matrices.md](reference/gamma_matrices.md) | Gamma matrices of any dimension up to 12 and signature, charge conjugation, Weyl and Majorana spinors, traces, Fierz identities. |
 | `nimblecas.mcp` | [mcp.md](reference/mcp.md) | Model Context Protocol server: agents search the functions, read their conditions and compute. Program `nimblecas_mcp`. |
 | `nimblecas.stochastic_calculus` | [stochastic_calculus.md](reference/stochastic_calculus.md) | Symbolic stochastic calculus: Ito, Stratonovich and other integrals, generator, Fokker-Planck, Feynman-Kac, Girsanov, Lamperti, closed forms. |
 | `nimblecas.moment_equations` | [moment_equations.md](reference/moment_equations.md) | Equations of the moments of a stochastic differential equation, exact or with a stated closure. |
@@ -330,6 +353,7 @@ Differential equations (exact power-series over `Q`, except `sde` which is numer
 | `nimblecas.daenl` | [daenl.md](reference/daenl.md) | **Nonlinear / higher-index** DAEs, three honesty tiers: `solve_semiexplicit_nonlinear_series` (exact power series over `Q` when `dg/dy` is a constant matrix and `f`/`g` use `+ * ^ exp ln`), `analyze_structure` (Pantelides-style structural index via `diff` + bipartite matching), and numerical index-1 implicit-Euler/BDF-2 stepping (`solve_nonlinear_dae`/`consistent_initial_values` via `nlsolve`). Out-of-grammar / higher-index / non-convergent cases are honest `not_implemented`/`not_converged`. |
 | `nimblecas.pde` | [pde.md](reference/pde.md) | Linear (Cauchy–Kovalevskaya) + nonlinear (Adomian time-series) evolution PDEs + an exact 1-D Poisson/Dirichlet BVP. |
 | `nimblecas.pde_analysis` | [pde_analysis.md](reference/pde_analysis.md) | Partial differential equations symbolically: classification, characteristics, reductions, fundamental solutions, Green's functions. |
+| `nimblecas.rational_null_space` | [rational_null_space.md](reference/rational_null_space.md) | The null space of a rational matrix, exactly. |
 | `nimblecas.pde_separation` | [pde_separation.md](reference/pde_separation.md) | Separation of variables, Sturm-Liouville problems, eigenfunction series on boxes, disks and balls. |
 | `nimblecas.pde_symmetry` | [pde_symmetry.md](reference/pde_symmetry.md) | Lie point symmetries, conservation laws and Noether's theorem for one partial differential equation. |
 | `nimblecas.sparse_solvers` | [sparse_solvers.md](reference/sparse_solvers.md) | Sparse linear systems of discretized differential equations: direct factorization, preconditioned Krylov methods, multigrid. |

@@ -19,8 +19,8 @@ namespace nimblecas {
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_eigen_0(nimblecas::Library& library) -> void {
-    library.add("eigen", "characteristic_polynomial", [](const Matrix& a0) { return characteristic_polynomial(a0); });
-    library.add("eigen", "rational_eigenvalues", [](const Matrix& a0) { return rational_eigenvalues(a0); });
+    library.add("eigen", "characteristic_polynomial_int64", [](const Matrix& a0) { return characteristic_polynomial_int64(a0); });
+    library.add("eigen", "rational_eigenvalues_int64", [](const Matrix& a0) { return rational_eigenvalues_int64(a0); });
     library.add("eigen", "eigenvectors_for", [](const Matrix& a0, const Rational& a1) { return eigenvectors_for(a0, a1); });
 }
 }  // namespace nimblecas

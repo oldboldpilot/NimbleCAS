@@ -7,6 +7,7 @@ import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.latex;
 import nimblecas.execdoc;
+import nimblecas.render_checks;
 import nimblecas.library;
 import nimblecas.standard_library;
 import nimblecas.testing;
@@ -92,6 +93,40 @@ auto main() -> int {
                   t.expect(contains(with_library("plot(a*x, x, 0, 1)"), "Error: plot: domain error"), "from the function");
                   t.expect(contains(with_library("stats.mean(1, 2, 3)"), "Error: stats.mean: takes 1 arguments, not 3"),
                            "from the library");
+              })
+        .test("a_document_has_the_same_bytes_on_every_platform",
+              [&](TestContext& t) {
+                  constexpr std::string_view document = R"(# A document
+
+Exact: 1/3 + 1/6, a & b < c.
+
+```nimblecas
+a = 1/3 + 1/6
+diff(a*x^3 + sin(x), x)
+```
+```nimblecas
+plot(sin(x)*exp(-x/5), x, 0, 12)
+```
+```nimblecas
+d = [1, 4, 2, 8, 5, 7]
+stats.mean(d)
+```
+```nimblecas
+line_plot(d, d)
+```
+```nimblecas
+stats.mean(1, 2, 3)
+```
+)";
+                  DocumentCache cache;
+                  const auto& library = nimblecas::standard_library();
+                  t.with(run_document(document, cache, library), "runs", [&](const std::string& html) {
+                      const auto golden = std::filesystem::path{std::source_location::current().file_name()}.parent_path() / "golden";
+                      const auto problem = nimblecas::checks::golden_problem(golden.string(), "document.html", html);
+                      t.expect(!problem, problem.value_or("golden"));
+                      t.expect_that(run_document(document, cache, library),
+                                    [&](const std::string& again) { return again != html && unmarked(again) == html; }, "from the cache");
+                  });
               })
         .test("a_cache_with_a_library_stays_true",
               [&](TestContext& t) {

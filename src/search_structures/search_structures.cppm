@@ -14,6 +14,7 @@ export module nimblecas.search_structures;
 
 import std;
 import nimblecas.core;
+import nimblecas.rng;
 
 namespace nimblecas::structures::detail {
 
@@ -163,14 +164,6 @@ template <class R, class T, class Less>
 // An index into a pool that was appended to another one.
 [[nodiscard]] constexpr auto shifted(std::size_t at, std::size_t shift) -> std::size_t {
     return at == kNil ? kNil : at + shift;
-}
-
-// SplitMix64: std::hash may be the identity, which open addressing cannot use as it is.
-[[nodiscard]] constexpr auto scramble(std::uint64_t x) -> std::uint64_t {
-    x += 0x9E3779B97F4A7C15U;
-    x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9U;
-    x = (x ^ (x >> 27)) * 0x94D049BB133111EBU;
-    return x ^ (x >> 31);
 }
 
 }  // namespace nimblecas::structures::detail
@@ -1396,7 +1389,7 @@ private:
         std::size_t next;
     };
     [[nodiscard]] auto address(const Key& key) const -> std::size_t {
-        return detail::scramble(hash_(key)) & (heads_.size() - 1);
+        return splitmix64(hash_(key)) & (heads_.size() - 1);
     }
     auto rebuild(std::size_t size) -> void {
         const auto old = std::exchange(heads_, std::vector<std::size_t>(size, kNil));
@@ -1499,7 +1492,7 @@ private:
         std::size_t next = kNil;
     };
     [[nodiscard]] auto address(const Key& key) const -> std::size_t {
-        return static_cast<std::size_t>(detail::scramble(hash_(key)) % (slots_.size() - slots_.size() / 7));
+        return static_cast<std::size_t>(splitmix64(hash_(key)) % (slots_.size() - slots_.size() / 7));
     }
     [[nodiscard]] auto look(const Key& key) const -> std::pair<std::size_t, bool> {
         std::size_t looked = 0;
@@ -1604,7 +1597,7 @@ private:
         return (to - from) & (slots_.size() - 1);
     }
     [[nodiscard]] auto address(const Key& key) const -> std::size_t {
-        return detail::scramble(hash_(key)) & (slots_.size() - 1);
+        return splitmix64(hash_(key)) & (slots_.size() - 1);
     }
     // Where the key is or would go, and the slots looked at.
     [[nodiscard]] auto place(const Key& key) const -> std::pair<std::size_t, std::size_t> {
@@ -1691,7 +1684,7 @@ private:
     };
     [[nodiscard]] auto locate(const Key& key) const -> Place {
         const std::size_t mask = slots_.size() - 1;
-        const std::uint64_t h = detail::scramble(hash_(key));
+        const std::uint64_t h = splitmix64(hash_(key));
         const std::size_t step = (h >> 32) | 1U;  // odd, so it visits every slot
         std::size_t at = h & mask;
         std::optional<std::size_t> reusable;
@@ -1800,7 +1793,7 @@ private:
         return (at - address(*slots_[at])) & (slots_.size() - 1);
     }
     [[nodiscard]] auto address(const Key& key) const -> std::size_t {
-        return detail::scramble(hash_(key)) & (slots_.size() - 1);
+        return splitmix64(hash_(key)) & (slots_.size() - 1);
     }
     [[nodiscard]] auto locate(const Key& key) const
         -> std::pair<std::optional<std::size_t>, std::size_t> {
@@ -1859,7 +1852,7 @@ public:
             const std::size_t size = (attempt == 0 ? size_of_one() : trial_size_) * (grow ? 2 : 1);
             trial_size_ = size;
             Tables fresh{std::vector<std::optional<Key>>(size), std::vector<std::optional<Key>>(size)};
-            const std::uint64_t seed = detail::scramble(seed_ + static_cast<std::uint64_t>(attempt) + 1);
+            const std::uint64_t seed = splitmix64(seed_ + static_cast<std::uint64_t>(attempt) + 1);
             if (std::ranges::none_of(all, [&](const Key& k) { return put(fresh, seed, k).has_value(); })) {
                 tables_ = std::move(fresh);
                 seed_ = seed;
@@ -1909,7 +1902,7 @@ private:
     [[nodiscard]] auto size_of_one() const -> std::size_t { return tables_.front().size(); }
     [[nodiscard]] auto address(const Key& key, std::size_t table, std::uint64_t seed,
                                std::size_t size) const -> std::size_t {
-        return detail::scramble(hash_(key) ^ detail::scramble(seed + table)) & (size - 1);
+        return splitmix64(hash_(key) ^ splitmix64(seed + table)) & (size - 1);
     }
     [[nodiscard]] auto places(const Key& key) const
         -> std::array<std::pair<std::size_t, std::size_t>, 2> {
@@ -1957,7 +1950,8 @@ struct BloomPlan {
     auto operator==(const BloomPlan&) const -> bool = default;
 };
 // The smallest filter for `keys` keys whose bloom_error_rate is not above the given one, but for
-// rounding; for one key if there are none. domain_error unless 0 < rate < 1; overflow above 2^40 bits.
+// rounding; for one key if there are none. domain_error unless 0 < rate < 1; overflow above 2^40 bits, or
+// what std::size_t holds.
 [[nodiscard]] auto bloom_plan(std::size_t keys, double rate) -> Result<BloomPlan>;
 // The probability that a key never inserted is reported, with independent hash functions:
 // (1 - (1 - 1/bits)^(hashes keys))^hashes. It takes the bits as independent, and so is slightly
@@ -1976,7 +1970,7 @@ public:
         if (plan.bits == 0 || plan.hashes == 0) {
             return make_error<BloomFilter>(MathError::domain_error);
         }
-        return plan.bits > std::uint64_t{1} << 33 || plan.hashes > std::size_t{1} << 16
+        return plan.bits > std::uint64_t{1} << 33 || plan.bits > std::vector<bool>{}.max_size() || plan.hashes > std::size_t{1} << 16
                    ? make_error<BloomFilter>(MathError::overflow)
                    : Result<BloomFilter>{BloomFilter(plan)};
     }
@@ -1999,7 +1993,7 @@ private:
         std::vector<std::size_t> out;
         std::uint64_t h = hash_(key);
         for (std::size_t i = 0; i < hashes_; ++i) {
-            h = detail::scramble(h + i);
+            h = splitmix64(h + i);
             out.push_back(h % bits_.size());
         }
         return out;

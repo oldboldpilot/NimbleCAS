@@ -88,6 +88,7 @@ struct McResult {
 
 // --- Standard-normal helpers (exposed: useful to callers and to plotting) ---
 [[nodiscard]] auto norm_pdf(double x) -> double;
+// normal_cdf and normal_quantile of nimblecas.special; norm_cdf also takes infinities (0 and 1), and gives a NaN for one.
 [[nodiscard]] auto norm_cdf(double x) -> double;
 [[nodiscard]] auto inverse_norm_cdf(double p) -> Result<double>;
 
@@ -297,52 +298,6 @@ constexpr double kInvSqrt2Pi = 0.3989422804014327;
 }  // namespace
 
 auto norm_pdf(double x) -> double { return kInvSqrt2Pi * std::exp(-0.5 * x * x); }
-
-auto norm_cdf(double x) -> double {
-    // Correctly-rounded via the C library erfc (available through import std): more accurate
-    // than a rational approximation, especially in the tails.
-    return 0.5 * std::erfc(-x / kSqrt2);
-}
-
-auto inverse_norm_cdf(double p) -> Result<double> {
-    if (!(p > 0.0 && p < 1.0)) { return make_error<double>(MathError::domain_error); }
-    // Acklam's rational approximation, then one Halley refinement against erfc for ~machine
-    // accuracy across the whole (0,1) range.
-    static constexpr std::array<double, 6> a{
-        -3.969683028665376e+01, 2.209460984245205e+02, -2.759285104469687e+02,
-        1.383577518672690e+02, -3.066479806614716e+01, 2.506628277459239e+00};
-    static constexpr std::array<double, 5> b{
-        -5.447609879822406e+01, 1.615858368580409e+02, -1.556989798598866e+02,
-        6.680131188771972e+01, -1.328068155288572e+01};
-    static constexpr std::array<double, 6> c{
-        -7.784894002430293e-03, -3.223964580411365e-01, -2.400758277161838e+00,
-        -2.549732539343734e+00, 4.374664141464968e+00, 2.938163982698783e+00};
-    static constexpr std::array<double, 4> d{
-        7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e+00,
-        3.754408661907416e+00};
-    constexpr double p_low = 0.02425;
-    constexpr double p_high = 1.0 - p_low;
-    double x = 0.0;
-    if (p < p_low) {
-        const double q = std::sqrt(-2.0 * std::log(p));
-        x = (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) /
-            ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1.0);
-    } else if (p <= p_high) {
-        const double q = p - 0.5;
-        const double r = q * q;
-        x = (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q /
-            (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1.0);
-    } else {
-        const double q = std::sqrt(-2.0 * std::log(1.0 - p));
-        x = -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) /
-             ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1.0);
-    }
-    // Halley step: e = Phi(x) - p, u = e / phi(x); x -= u/(1 + x*u/2).
-    const double e = norm_cdf(x) - p;
-    const double u = e / norm_pdf(x);
-    x -= u / (1.0 + 0.5 * x * u);
-    return x;
-}
 
 namespace {
 // Acklam's rational inverse-normal WITHOUT the Halley refinement — ~1.15e-9 relative error,
@@ -594,16 +549,16 @@ namespace {
     const double pdf_d1 = norm_pdf(d1);
     if (call) {
         g.price = S * disc_q * Nd1 - K * disc_r * Nd2;
-        g.delta = disc_q * norm_cdf(d1);
-        g.rho = K * T * disc_r * norm_cdf(d2);
+        g.delta = disc_q * Nd1;
+        g.rho = K * T * disc_r * Nd2;
         g.theta = -S * disc_q * pdf_d1 * sig / (2.0 * sqrtT)
-                  - r * K * disc_r * norm_cdf(d2) + q * S * disc_q * norm_cdf(d1);
+                  - r * K * disc_r * Nd2 + q * S * disc_q * Nd1;
     } else {
         g.price = K * disc_r * Nd2 - S * disc_q * Nd1;
-        g.delta = -disc_q * norm_cdf(-d1);
-        g.rho = -K * T * disc_r * norm_cdf(-d2);
+        g.delta = -disc_q * Nd1;
+        g.rho = -K * T * disc_r * Nd2;
         g.theta = -S * disc_q * pdf_d1 * sig / (2.0 * sqrtT)
-                  + r * K * disc_r * norm_cdf(-d2) - q * S * disc_q * norm_cdf(-d1);
+                  + r * K * disc_r * Nd2 - q * S * disc_q * Nd1;
     }
     g.gamma = disc_q * pdf_d1 / (S * sig * sqrtT);
     g.vega = S * disc_q * pdf_d1 * sqrtT;

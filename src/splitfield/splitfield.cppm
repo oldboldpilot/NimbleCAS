@@ -15,7 +15,7 @@
 // g(x0, t) as a Q[t] polynomial via the field elements' own residues), take the resultant
 // against h at each sample, and Lagrange-interpolate. If N is not squarefree the shift was
 // unlucky; the search retries the next s up to the bound |s| <= 2*[L:Q]*deg(f). Once N is
-// squarefree, factor_over_Q(N) gives its Q-irreducible pieces N_i, and the corresponding
+// squarefree, factor_over_Q_int64(N) gives its Q-irreducible pieces N_i, and the corresponding
 // L-factor of g is gcd_L(g, embed_L(N_i)); shifting back by x -> x + s*gamma and
 // normalising monic recovers the L-factors of f. The reconstruction f == lc(f) * prod(f_i)
 // is re-verified before returning (Rule 32): a mismatch is an embedding bug, not a
@@ -42,10 +42,10 @@
 // are reported back in the CALLER's original order. The starting field is Q[x]/(first
 // non-linear factor in canonical order), or the trivial degree-1 field Q[t]/(t) (representing
 // Q itself) when every input factor is already linear. Each outer pass re-embeds and
-// re-factors EVERY input factor over the current field via factor_over_field (a fresh
+// re-factors EVERY input factor over the current field via factor_over_field_int64 (a fresh
 // recomputation each pass rather than incremental bookkeeping -- simpler and no less
 // correct at the small scale this module targets) and picks the first non-linear
-// irreducible piece encountered as the next adjunction target; adjoin_root extends the
+// irreducible piece encountered as the next adjunction target; adjoin_root_int64 extends the
 // field and the pass repeats. The loop stops when every factor splits into exactly deg_i
 // distinct linear pieces, which is re-verified (Rule 32) before the roots are reported.
 //
@@ -53,10 +53,10 @@
 // [L:Q] exceeding max_degree at any point -- the initial field, or a subsequent
 // adjunction -- is MathError::not_implemented (a quartic with Galois group S4 needs degree
 // 24; this module refuses rather than guess). Exhausting the shift bound in Trager's
-// algorithm (no squarefree norm found) or the primitive-element search bound in adjoin_root
-// is MathError::not_implemented. factor_over_Q's own internal budget and any int64 Rational
+// algorithm (no squarefree norm found) or the primitive-element search bound in adjoin_root_int64
+// is MathError::not_implemented. factor_over_Q_int64's own internal budget and any int64 Rational
 // overflow propagate as not_implemented / overflow respectively. The practical envelope, in
-// line with factor_over_Q and NumberField, is roughly degree <= 6 with small coefficients;
+// line with factor_over_Q_int64 and NumberField, is roughly degree <= 6 with small coefficients;
 // beyond that, an honest not_implemented is preferred over a wrong answer.
 
 module;
@@ -80,16 +80,16 @@ export namespace nimblecas {
 // algorithm. f must live in `l` (else domain_error); the zero polynomial is domain_error.
 // A nonzero constant f yields an empty list (no non-unit factors); a linear f yields itself
 // (monic). Fails with MathError::not_implemented when no shift in the bounded search
-// |s| <= 2*[L:Q]*deg(f) yields a squarefree norm, or when factor_over_Q(N) exceeds its own
+// |s| <= 2*[L:Q]*deg(f) yields a squarefree norm, or when factor_over_Q_int64(N) exceeds its own
 // budget; with MathError::overflow on an int64 arithmetic boundary. The reconstruction
 // f == lc(f) * prod(factors) is verified before returning (domain_error on mismatch).
-[[nodiscard]] auto factor_over_field(const NumberField& l, const AlgebraicPoly& f)
+[[nodiscard]] auto factor_over_field_int64(const NumberField& l, const AlgebraicPoly& f)
     -> Result<std::vector<AlgebraicPoly>>;
 
-// The roots of f that lie in L, read off the degree-1 factors of factor_over_field(l, f)
-// as lambda = -c0/c1. Order matches factor_over_field's (unspecified but deterministic)
-// factor order. Errors propagate from factor_over_field.
-[[nodiscard]] auto roots_in_field(const NumberField& l, const AlgebraicPoly& f)
+// The roots of f that lie in L, read off the degree-1 factors of factor_over_field_int64(l, f)
+// as lambda = -c0/c1. Order matches factor_over_field_int64's (unspecified but deterministic)
+// factor order. Errors propagate from factor_over_field_int64.
+[[nodiscard]] auto roots_in_field_int64(const NumberField& l, const AlgebraicPoly& f)
     -> Result<std::vector<AlgebraicNumber>>;
 
 // A simple extension M >= L containing a root of g, plus the images in M of L's generator
@@ -109,7 +109,7 @@ struct AdjoinedRoot {
 // -- see the module header); with overflow on an int64 arithmetic boundary; with
 // domain_error if the mandatory post-construction verification (g(root) == 0 and
 // L.modulus()(old_generator) == 0, both checked in M) fails.
-[[nodiscard]] auto adjoin_root(const NumberField& l, const AlgebraicPoly& g)
+[[nodiscard]] auto adjoin_root_int64(const NumberField& l, const AlgebraicPoly& g)
     -> Result<AdjoinedRoot>;
 
 // The splitting field of a batch of Q-irreducible polynomials, together with each
@@ -123,12 +123,12 @@ struct SplittingField {
 // degree entry is domain_error), refusing to build a field of degree exceeding
 // `max_degree` at any point (the initial field or any subsequent adjunction) with
 // MathError::not_implemented -- the honest boundary, since e.g. a quartic with Galois
-// group S4 needs degree 24. Errors from factor_over_field / adjoin_root propagate
+// group S4 needs degree 24. Errors from factor_over_field_int64 / adjoin_root_int64 propagate
 // (not_implemented / overflow / domain_error). A defensive completeness guard (every
 // factor contributes exactly deg_i pairwise-distinct roots) is re-verified before
 // returning; a violation is domain_error (an embedding bug, not a mathematical
 // possibility for a genuinely Q-irreducible, hence separable, input).
-[[nodiscard]] auto splitting_field(std::span<const RationalPoly> irreducibles,
+[[nodiscard]] auto splitting_field_int64(std::span<const RationalPoly> irreducibles,
                                     std::int64_t max_degree) -> Result<SplittingField>;
 
 }  // namespace nimblecas
@@ -341,7 +341,7 @@ namespace {
     return lifted.evaluate(image_of_generator);
 }
 
-// Coordinate map for adjoin_root's Q-algebra M0 = L[y]/(g): an M0 element, represented as
+// Coordinate map for adjoin_root_int64's Q-algebra M0 = L[y]/(g): an M0 element, represented as
 // an AlgebraicPoly p over L of degree < e (coefficient j is p's L-coefficient of y^j), is
 // mapped to its n = d*e coordinates on the basis {alpha^i * beta^j}, index i*e + j.
 [[nodiscard]] auto to_vector(const AlgebraicPoly& p, std::int64_t d, std::int64_t e)
@@ -359,9 +359,9 @@ namespace {
 
 }  // namespace
 
-// --- factor_over_field --------------------------------------------------------
+// --- factor_over_field_int64 --------------------------------------------------------
 
-auto factor_over_field(const NumberField& l, const AlgebraicPoly& f)
+auto factor_over_field_int64(const NumberField& l, const AlgebraicPoly& f)
     -> Result<std::vector<AlgebraicPoly>> {
     using Out = std::vector<AlgebraicPoly>;
     if (!f.field().is_same(l)) {
@@ -429,7 +429,7 @@ auto factor_over_field(const NumberField& l, const AlgebraicPoly& f)
                 err = gx0_t.error();
                 break;
             }
-            auto nx0 = resultant(h, *gx0_t);  // h monic => this IS Norm_{L/Q}(g(x0))
+            auto nx0 = resultant_int64(h, *gx0_t);  // h monic => this IS Norm_{L/Q}(g(x0))
             if (!nx0) {
                 arith_error = true;
                 err = nx0.error();
@@ -467,9 +467,9 @@ auto factor_over_field(const NumberField& l, const AlgebraicPoly& f)
             continue;  // N not squarefree for this shift: try the next s
         }
 
-        auto n_factors = factor_over_Q(N);
+        auto n_factors = factor_over_Q_int64(N);
         if (!n_factors) {
-            return make_error<Out>(n_factors.error());  // propagate factor_over_Q's own budget
+            return make_error<Out>(n_factors.error());  // propagate factor_over_Q_int64's own budget
         }
 
         auto neg_shift = shift_amt->negate();
@@ -522,12 +522,12 @@ auto factor_over_field(const NumberField& l, const AlgebraicPoly& f)
     }
 }
 
-// --- roots_in_field -------------------------------------------------------------
+// --- roots_in_field_int64 -------------------------------------------------------------
 
-auto roots_in_field(const NumberField& l, const AlgebraicPoly& f)
+auto roots_in_field_int64(const NumberField& l, const AlgebraicPoly& f)
     -> Result<std::vector<AlgebraicNumber>> {
     using Out = std::vector<AlgebraicNumber>;
-    auto factors = factor_over_field(l, f);
+    auto factors = factor_over_field_int64(l, f);
     if (!factors) {
         return make_error<Out>(factors.error());
     }
@@ -551,9 +551,9 @@ auto roots_in_field(const NumberField& l, const AlgebraicPoly& f)
     return roots;
 }
 
-// --- adjoin_root ------------------------------------------------------------------
+// --- adjoin_root_int64 ------------------------------------------------------------------
 
-auto adjoin_root(const NumberField& l, const AlgebraicPoly& g) -> Result<AdjoinedRoot> {
+auto adjoin_root_int64(const NumberField& l, const AlgebraicPoly& g) -> Result<AdjoinedRoot> {
     if (!g.field().is_same(l)) {
         return make_error<AdjoinedRoot>(MathError::domain_error);
     }
@@ -653,7 +653,7 @@ auto adjoin_root(const NumberField& l, const AlgebraicPoly& g) -> Result<Adjoine
             return make_error<AdjoinedRoot>(mmat.error());
         }
 
-        auto minpoly = minimal_polynomial(*mmat);
+        auto minpoly = minimal_polynomial_int64(*mmat);
         if (!minpoly) {
             return make_error<AdjoinedRoot>(minpoly.error());
         }
@@ -786,9 +786,9 @@ auto adjoin_root(const NumberField& l, const AlgebraicPoly& g) -> Result<Adjoine
     return make_error<AdjoinedRoot>(MathError::not_implemented);
 }
 
-// --- splitting_field ----------------------------------------------------------------
+// --- splitting_field_int64 ----------------------------------------------------------------
 
-auto splitting_field(std::span<const RationalPoly> irreducibles, std::int64_t max_degree)
+auto splitting_field_int64(std::span<const RationalPoly> irreducibles, std::int64_t max_degree)
     -> Result<SplittingField> {
     const std::size_t m = irreducibles.size();
     for (const RationalPoly& p : irreducibles) {
@@ -844,7 +844,7 @@ auto splitting_field(std::span<const RationalPoly> irreducibles, std::int64_t ma
         std::optional<AlgebraicPoly> pending_nonlinear;
         for (std::size_t idx : order) {
             const AlgebraicPoly embedded = AlgebraicPoly::embed(field, irreducibles[idx]);
-            auto fres = factor_over_field(field, embedded);
+            auto fres = factor_over_field_int64(field, embedded);
             if (!fres) {
                 return make_error<SplittingField>(fres.error());
             }
@@ -865,7 +865,7 @@ auto splitting_field(std::span<const RationalPoly> irreducibles, std::int64_t ma
         if (!deg_check || *deg_check > max_degree) {
             return make_error<SplittingField>(MathError::not_implemented);
         }
-        auto adjoined = adjoin_root(field, *pending_nonlinear);
+        auto adjoined = adjoin_root_int64(field, *pending_nonlinear);
         if (!adjoined) {
             return make_error<SplittingField>(adjoined.error());
         }

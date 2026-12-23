@@ -19,7 +19,6 @@ namespace nimblecas {
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_filter_0(nimblecas::Library& library) -> void {
-    library.add("filter", "filter_mix64", [](const std::uint64_t& a0) { return filter_mix64(a0); });
     library.add("filter", "hash_string_64", [](const std::string_view& a0) { return hash_string_64(a0); });
 }
 }  // namespace nimblecas

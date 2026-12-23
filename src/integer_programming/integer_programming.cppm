@@ -91,7 +91,7 @@ struct Packing {
 [[nodiscard]] auto fewest_coins(std::span<const std::int64_t> coins, std::int64_t amount) -> Result<std::optional<std::vector<std::uint64_t>>>;
 // The largest amount that they cannot give; -1 if they give all. domain_error for a coin below 1 or
 // if they have a common divisor (then there is no largest); overflow if the least is above 2^20, there
-// are more than 1000, or one is above 2^40.
+// are more than 1000, or one is above 2^40. This is frobenius_number of nimblecas.diophantine.
 [[nodiscard]] auto largest_unpayable(std::span<const std::int64_t> coins) -> Result<std::int64_t>;
 
 }  // namespace nimblecas::integer_programming

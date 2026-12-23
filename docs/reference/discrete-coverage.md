@@ -71,7 +71,7 @@ Knuth's books see [taocp-coverage.md](taocp-coverage.md).
 
 | Chapter | Functions | Missing |
 | :--- | :--- | :--- |
-| 24 Bernoulli and Euler numbers | `combinatorics`: `bernoulli`; `bigcombinatorics`: `euler_number`; `umbral`: `bernoulli_sequence`, `euler_sequence` | Generalised Bernoulli numbers |
+| 24 Bernoulli and Euler numbers | `bernoulli_polynomials`: `bernoulli_number`; `bigcombinatorics`: `euler_number`; `umbral`: `bernoulli_sequence`, `euler_sequence` | Generalised Bernoulli numbers |
 | 26 Combinatorial analysis | `bigcombinatorics`: `binomial`, `stirling_second`, `eulerian_number`; `combinatorial_generation`: `partitions`; `tableaux`: `count_standard` | Plane partitions, restricted partitions, lattice paths |
 | 27 Functions of number theory | `integers`: `totient`, `divisor_sigma`, `ramanujan_sum`, `prime_count`; `diophantine`: `gauss_sum`, `dirichlet_character` | |
 

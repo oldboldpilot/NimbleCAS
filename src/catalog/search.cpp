@@ -1,9 +1,9 @@
 // The search of nimblecas.catalog: word forms, synonyms, the index, and ranking.
 // @author Olumuyiwa Oluwasanmi
 //
-// This is the search of scripts/catalog_index.py over the index which that script makes: the same
-// steps, constants and integer arithmetic, so that both give the same answers. A change here is a
-// change there; catalog_tests and `catalog.py questions` ask both the same questions.
+// This is the search of scripts/catalog_index.py: the same index, made from the same records with the same
+// steps, constants and integer arithmetic, so that both give the same answers. A change here is a change
+// there; catalog_tests and `catalog.py questions` ask both the same questions.
 
 module nimblecas.catalog;
 
@@ -13,11 +13,16 @@ namespace nimblecas {
 
 namespace {
 
-// A posting is three characters: two digits for the place of the declaration in its module (0 is
-// the module itself) and one for the weight, each a printable character from '!' on.
-constexpr std::uint32_t kBase = 90;
-constexpr char kFirst = '!';
-constexpr std::uint32_t kLevels = kBase - 1;
+constexpr std::uint32_t kLevels = 89;  // the weight of a word in a declaration goes from 1 to this
+
+// How much a word counts for, by where it stands, in thousandths.
+constexpr std::uint32_t kName = 6000;
+constexpr std::uint32_t kDescription = 2000;
+constexpr std::uint32_t kSignature = 700;
+constexpr std::uint32_t kModuleName = 5000;
+constexpr std::uint32_t kSummary = 2000;
+constexpr std::uint32_t kDocument = 600;  // for each unit of the digit before a word of the documentation
+constexpr std::uint32_t kSaturation = 2500;
 
 // Ranking, in hundredths unless it says otherwise.
 constexpr double kScale = 64.0;  // of the logarithm that measures how rare a word is
@@ -25,7 +30,7 @@ constexpr std::uint32_t kModulePart = 60;
 constexpr std::uint32_t kSynonym = 90;
 constexpr std::uint32_t kNeighbour = 70;
 constexpr std::uint32_t kCommon = 25;
-constexpr std::uint32_t kMember = 75;
+constexpr std::uint32_t kMember = 85;
 constexpr std::uint32_t kClass = 85;
 constexpr std::uint32_t kPlainType = 65;
 constexpr std::uint32_t kNoted = 15;
@@ -139,35 +144,48 @@ public:
         return word;
     }
 
-    // The stems of a text or a name, split at underscores, capitals and everything that is not an
-    // ASCII letter or digit.
-    [[nodiscard]] auto stems(std::string_view text) const -> Phrase {
-        Phrase out;
-        const auto length = [&text](auto is) {
-            return static_cast<std::size_t>(std::ranges::find_if_not(text, is) - text.begin());
-        };
-        while (!text.empty()) {
-            const std::size_t capitals = length(is_upper);
-            const auto rest = text.substr(capitals);
-            // "HTTPServer" is "http" and "server": the last capital belongs to the next word.
-            std::size_t size = capitals > 1 && !rest.empty() && is_lower(rest.front()) ? capitals - 1 : capitals;
-            if (size == capitals) {
-                if (capitals <= 1) {
-                    size += static_cast<std::size_t>(std::ranges::find_if_not(rest, is_lower) - rest.begin());
-                }
-                const auto tail = text.substr(size);
-                size += static_cast<std::size_t>(std::ranges::find_if_not(tail, is_digit) - tail.begin());
+    // Calls use(word) for the words of a text or a name in small letters, split at underscores, capitals and
+    // everything that is not an ASCII letter or digit.
+    static auto each_part(std::string_view text, const auto& use) -> void {
+        std::string word;
+        std::size_t at = 0;
+        while (at < text.size()) {
+            // Capitals, then small letters, then digits: "Bessel2", "bessel_j", "HTTP2".
+            const std::size_t start = at;
+            while (at < text.size() && is_upper(text[at])) {
+                ++at;
             }
-            if (size == 0) {
-                text.remove_prefix(1);
+            const std::size_t capitals = at - start;
+            if (capitals > 1 && at < text.size() && is_lower(text[at])) {
+                --at;  // "HTTPServer" is "http" and "server": the last capital belongs to the next word
+            } else {
+                while (capitals <= 1 && at < text.size() && is_lower(text[at])) {
+                    ++at;
+                }
+                while (at < text.size() && is_digit(text[at])) {
+                    ++at;
+                }
+            }
+            if (at == start) {
+                ++at;
                 continue;
             }
-            out.push_back(stem(text.substr(0, size) | std::views::transform([](char c) {
-                                   return is_upper(c) ? static_cast<char>(c + ('a' - 'A')) : c;
-                               }) |
-                               std::ranges::to<std::string>()));
-            text.remove_prefix(size);
+            word.assign(text.substr(start, at - start));
+            if (capitals > 0) {
+                std::ranges::transform(word, word.begin(), [](char c) { return is_upper(c) ? static_cast<char>(c + ('a' - 'A')) : c; });
+            }
+            use(std::as_const(word));
         }
+    }
+    [[nodiscard]] static auto parts(std::string_view text) -> Phrase {
+        Phrase out;
+        each_part(text, [&out](const std::string& word) { out.push_back(word); });
+        return out;
+    }
+    // Their stems.
+    [[nodiscard]] auto stems(std::string_view text) const -> Phrase {
+        Phrase out = parts(text);
+        std::ranges::transform(out, out.begin(), [this](std::string& word) { return stem(std::move(word)); });
         return out;
     }
 
@@ -203,14 +221,15 @@ auto words() -> const Words& {
 
 struct Posting {
     std::uint32_t place{0};  // the number of a declaration, or of a module
-    std::uint32_t level{0};
+    std::uint32_t level : 31 {0};
+    std::uint32_t of_module : 1 {0};
 };
 struct Range {
     std::uint32_t begin{0};
     std::uint32_t end{0};
 };
 struct Term {
-    std::string_view word;
+    std::string word;
     std::uint32_t letters{0};  // which letters occur, a bit for each
     Range declarations{};      // in Index::postings_
     Range modules{};
@@ -268,61 +287,241 @@ struct Form {
 };
 using Part = std::vector<Form>;
 
+// Numbers for words, in the order of their arrival: a hash table with open addressing, as most words of the
+// library come again and again.
+class WordTable {
+public:
+    struct Entry {
+        std::uint32_t number{0};
+        bool added{false};
+    };
+    explicit WordTable(std::size_t slots) : slots_(slots), mask_(slots - 1) {}  // a power of two
+
+    auto number_of(std::string_view word) -> Entry {
+        const std::uint32_t hash = hash_of(word);
+        for (std::size_t at = hash & mask_;; at = (at + 1) & mask_) {
+            Slot& slot = slots_[at];
+            if (slot.number == 0) {
+                const auto number = static_cast<std::uint32_t>(words_.size());
+                words_.emplace_back(word);
+                slot = {.hash = hash, .number = number + 1};
+                if (2 * words_.size() > slots_.size()) {
+                    grow();
+                }
+                return {.number = number, .added = true};
+            }
+            if (const std::uint32_t number = slot.number - 1; slot.hash == hash && words_[number] == word) {
+                return {.number = number, .added = false};
+            }
+        }
+    }
+    [[nodiscard]] auto word(std::uint32_t number) const -> const std::string& { return words_.at(number); }
+
+private:
+    struct Slot {
+        std::uint32_t hash{0};
+        std::uint32_t number{0};  // plus 1; 0 for an empty slot
+    };
+    static auto hash_of(std::string_view word) -> std::uint32_t {
+        std::uint64_t hash = 0xcbf29ce484222325U;
+        for (const char c : word) {
+            hash = (hash ^ static_cast<unsigned char>(c)) * 0x100000001b3U;
+        }
+        return static_cast<std::uint32_t>(hash ^ (hash >> 32U));
+    }
+    auto grow() -> void {
+        std::vector<Slot> old(2 * slots_.size());
+        std::swap(old, slots_);
+        mask_ = slots_.size() - 1;
+        for (const Slot& slot : old | std::views::filter([](const Slot& s) { return s.number != 0; })) {
+            std::size_t at = slot.hash & mask_;
+            while (slots_[at].number != 0) {
+                at = (at + 1) & mask_;
+            }
+            slots_[at] = slot;
+        }
+    }
+
+    std::vector<Slot> slots_;
+    std::size_t mask_;
+    std::vector<std::string> words_;
+};
+
+// Makes the index of the records of some modules, from `first` to before `last`.
+class IndexMaker {
+public:
+    // The weight of one word in one declaration or module.
+    struct Line {
+        std::uint32_t term{0};
+        Posting posting{};
+    };
+
+    IndexMaker(std::size_t first, std::size_t last) {
+        terms_.reserve(1U << 13U);
+        lines_.reserve(1U << 16U);
+        for (const std::string_view word :
+             {"auto", "const", "noexcept", "static", "constexpr", "inline", "struct", "class", "template", "typename", "requires", "std",
+              "span", "vector", "optional", "string", "view", "size", "t", "int", "double", "bool", "float", "function", "result", "int64",
+              "uint64", "int32", "uint32", "array", "tuple", "pair", "complex", "expected", "void", "unsigned", "long", "char", "map",
+              "set", "variant", "operator"}) {
+            terms_.at(stem_id(std::string{word})).keyword = true;
+        }
+        const CatalogTables& tables = catalog_tables();
+        for (std::size_t i = first; i < last; ++i) {
+            add_module(tables.modules.at(i), tables.page_words.at(i));
+            finish(static_cast<std::uint32_t>(i), true);
+        }
+        for (std::size_t i = tables.starts.at(first); i < tables.starts.at(last); ++i) {
+            add_entry(tables.entries.at(i), tables.line_words.at(i));
+            finish(static_cast<std::uint32_t>(i), false);
+        }
+    }
+
+    [[nodiscard]] auto lines() const -> std::span<const Line> { return lines_; }
+    [[nodiscard]] auto word_of(std::uint32_t term) const -> const std::string& { return words_.word(term); }
+    [[nodiscard]] auto size() const -> std::size_t { return terms_.size(); }
+
+private:
+    struct Stem {
+        bool common{false};
+        bool keyword{false};
+        bool number{false};
+        bool letter{false};       // one character only
+        std::uint32_t weight{0};  // in the present declaration or module
+        std::uint32_t count{0};   // in the present text
+        bool own{false};          // in the present name
+    };
+
+    auto intern(std::string_view word) -> std::uint32_t {
+        const auto [number, added] = words_.number_of(word);
+        if (added) {
+            terms_.push_back({.common = words().is_common(std::string{word}),
+                              .number = !word.empty() && std::ranges::all_of(word, is_digit),
+                              .letter = word.size() < 2});
+        }
+        return number;
+    }
+    auto stem_id(const std::string& word) -> std::uint32_t {
+        const auto [number, added] = written_.number_of(word);
+        if (added) {
+            stem_of_.push_back(intern(words().stem(word)));
+        }
+        return stem_of_[number];
+    }
+    auto give(std::uint32_t term, std::uint32_t weight) -> void {
+        Stem& stem = terms_[term];
+        if (stem.weight == 0) {
+            touched_.push_back(term);
+        }
+        stem.weight += weight;
+    }
+    // Calls use(term, stem, count) for each different word of a text.
+    auto each_counted(std::string_view text, bool keywords, const auto& use) -> void {
+        counted_.clear();
+        std::uint32_t length = 0;
+        Words::each_part(text, [&](const std::string& word) {
+            const std::uint32_t id = stem_id(word);
+            Stem& stem = terms_[id];
+            if (!keywords && stem.keyword) {
+                return;
+            }
+            ++length;
+            if (stem.count++ == 0) {
+                counted_.push_back(id);
+            }
+        });
+        for (const std::uint32_t id : counted_) {
+            const std::uint32_t count = std::exchange(terms_[id].count, 0U);
+            use(id, terms_[id], count, length);
+        }
+    }
+    // The words of the documentation: "7hull 3convex", after a plus or not.
+    auto add_document(std::string_view text) -> void {
+        text.remove_prefix(text.starts_with("+ ") ? 2 : text.starts_with('+') ? 1 : 0);
+        while (!text.empty()) {
+            const auto one = text.substr(0, text.find(' '));
+            give(intern(one.substr(1)), static_cast<std::uint32_t>(one.front() - '0') * kDocument);
+            text.remove_prefix(std::min(one.size() + 1, text.size()));
+        }
+    }
+    auto add_module(const CatalogModule& record, std::string_view page_words) -> void {
+        std::string joined{record.name};
+        std::erase_if(joined, [](char c) { return c == '_' || c == '.'; });
+        const std::uint32_t whole = intern(joined);
+        give(whole, kModuleName);
+        each_counted(record.name, true, [&](std::uint32_t id, const Stem&, std::uint32_t, std::uint32_t) {
+            if (id != whole) {
+                give(id, kModuleName);
+            }
+        });
+        each_counted(record.summary, true, [&](std::uint32_t id, const Stem& stem, std::uint32_t count, std::uint32_t) {
+            if (!stem.common && !stem.number) {
+                give(id, kSummary * 2 * count / (count + 1));
+            }
+        });
+        add_document(page_words);
+    }
+    auto add_entry(const CatalogEntry& entry, std::string_view line_words) -> void {
+        std::vector<std::uint32_t> own;
+        std::uint32_t parts = 0;
+        each_counted(entry.name, true, [&](std::uint32_t id, const Stem&, std::uint32_t, std::uint32_t length) {
+            own.push_back(id);
+            parts = length;
+        });
+        for (const std::uint32_t id : own) {
+            terms_[id].own = true;
+            give(id, kName * 100 / (70 + 15 * parts));
+        }
+        if (parts > 1) {  // a name written together: "numbertheory" for "number theory"
+            std::string joined;
+            Words::each_part(entry.name.substr(entry.name.rfind(':') + 1), [&joined](const std::string& word) { joined += word; });
+            give(intern(joined), kName / 2);
+        }
+        const auto add_text = [this](std::string_view text, bool keywords, std::uint32_t weight, std::uint32_t usual) {
+            each_counted(text, keywords, [&](std::uint32_t id, const Stem& stem, std::uint32_t count, std::uint32_t length) {
+                if (stem.own || (!stem.letter && !stem.common)) {
+                    // Less in a text that is longer than usual.
+                    give(id, weight * 10 * usual * count / (10 * usual * count + 3 * usual + 7 * length));
+                }
+            });
+        };
+        add_text(entry.description, true, kDescription, 20);
+        add_text(entry.signature, false, kSignature, 10);
+        for (const std::uint32_t id : own) {
+            terms_.at(id).own = false;
+        }
+        add_document(line_words);
+    }
+    // Turns the weights that were given into lines.
+    auto finish(std::uint32_t place, bool of_module) -> void {
+        for (const std::uint32_t id : touched_) {
+            const std::uint32_t weight = std::exchange(terms_[id].weight, 0U);
+            const std::uint32_t level = std::max(1U, (2 * kLevels * weight + weight + kSaturation) / (2 * (weight + kSaturation)));
+            lines_.push_back({.term = id, .posting = {.place = place, .level = level, .of_module = of_module}});
+        }
+        touched_.clear();
+    }
+
+    WordTable written_{1U << 14U};        // words as they are written
+    std::vector<std::uint32_t> stem_of_;  // the number of the stem of each
+    WordTable words_{1U << 14U};          // stems
+    std::vector<Stem> terms_;             // for each stem
+    std::vector<std::uint32_t> touched_;
+    std::vector<std::uint32_t> counted_;
+    std::vector<Line> lines_;
+};
+
 class Index {
 public:
     Index() {
-        const auto entries = catalog_entries();
-        std::unordered_map<std::string_view, std::uint32_t> known;
-        known.reserve(1U << 15U);
-        struct Line {
-            std::uint32_t term;
-            std::uint32_t module_number;
-            std::string_view posts;
-        };
-        std::vector<Line> lines;
-        kinds_.reserve(entries.size());
-        for (const auto& entry : entries) {
-            kinds_.push_back(kind_of(entry));
+        const CatalogTables& tables = catalog_tables();
+        for (const auto& [entry, words] : std::views::zip(tables.entries, tables.line_words)) {
+            kinds_.push_back(kind_of(entry) + (words.starts_with('+') ? kNoted : 0U));
         }
-        const auto records = catalog_index_records();
-        for (const std::string_view record : records) {
-            const auto number = static_cast<std::uint32_t>(starts_.size());
-            auto rest = record;
-            const auto next_line = [&rest] {
-                const auto end = std::min(rest.find('\n'), rest.size());
-                const auto line = rest.substr(0, end);
-                rest.remove_prefix(std::min(end + 1, rest.size()));
-                return line;
-            };
-            // The first line has the name of the module, and the declarations that a coverage page
-            // or a guide points to.
-            const auto head = next_line();
-            const auto tab = head.find('\t');
-            const auto own = catalog_of(head.substr(0, tab));
-            // Declarations are ordered by the name of their module.
-            const auto start = static_cast<std::size_t>(
-                std::ranges::lower_bound(entries, head.substr(0, tab), {}, &CatalogEntry::module_name) - entries.begin());
-            starts_.push_back({static_cast<std::uint32_t>(start), static_cast<std::uint32_t>(start + own.size())});
-            for (auto marks = head.substr(tab + 1); marks.size() >= 2; marks.remove_prefix(2)) {
-                const std::size_t at = start + place_of(marks) - 1;
-                if (at < kinds_.size()) {
-                    kinds_.at(at) += kNoted;
-                }
-            }
-            while (!rest.empty()) {
-                const auto line = next_line();
-                const auto cut = line.find('\t');
-                const auto word = line.substr(0, cut);
-                const auto [found, added] = known.try_emplace(word, static_cast<std::uint32_t>(terms_.size()));
-                if (added) {
-                    terms_.push_back({.word = word, .letters = letters_of(word)});
-                }
-                lines.push_back({found->second, number, line.substr(cut + 1)});
-            }
+        for (const auto& [begin, end] : std::views::zip(tables.starts, tables.starts | std::views::drop(1))) {
+            starts_.push_back({static_cast<std::uint32_t>(begin), static_cast<std::uint32_t>(end)});
         }
-        fill(lines);
-        // By the alphabet, for the words that begin with something.
-        std::ranges::sort(terms_, {}, &Term::word);
+        fill(makers());
         rarity_ = terms_ | std::views::transform([this](const Term& t) { return rarity_of(t); }) | std::ranges::to<std::vector>();
     }
 
@@ -362,11 +561,6 @@ public:
     }
 
 private:
-    // The number of a two-digit place; the text has at least two characters.
-    static auto place_of(std::string_view digits) -> std::uint32_t {
-        const auto digit = [](char c) { return static_cast<std::uint32_t>(c - kFirst); };
-        return digit(digits.front()) * kBase + digit(digits.substr(1).front());
-    }
     static auto kind_of(const CatalogEntry& entry) -> std::uint32_t {
         auto signature = entry.signature;
         if (entry.name.contains("::")) {
@@ -383,34 +577,72 @@ private:
         return signature.starts_with("struct ") ? kPlainType : signature.starts_with("class ") ? kClass : 100U;
     }
 
-    // Puts the postings of each term together: declarations first, then modules.
-    auto fill(const auto& lines) -> void {
-        for (const auto& line : lines) {
-            Term& term = terms_.at(line.term);
-            const auto count = static_cast<std::uint32_t>(line.posts.size() / 3);
-            const bool of_module = line.posts.size() >= 3 && place_of(line.posts) == 0;
-            term.declarations.end += count - (of_module ? 1U : 0U);
-            term.modules.end += of_module ? 1U : 0U;
+    // The index in parts of about the same number of declarations, made at the same time.
+    static auto makers() -> std::vector<IndexMaker> {
+        constexpr std::size_t parts = 8;
+        const auto& starts = catalog_tables().starts;
+        std::vector<std::size_t> cuts{0};
+        for (std::size_t i = 1; i < parts; ++i) {
+            const auto cut = std::ranges::lower_bound(starts, starts.back() * i / parts) - starts.begin();
+            cuts.push_back(std::max(cuts.back(), static_cast<std::size_t>(cut)));
+        }
+        cuts.push_back(starts.size() - 1);
+        std::vector<std::future<IndexMaker>> running;
+        for (const auto& [first, last] : std::views::zip(cuts, cuts | std::views::drop(1))) {
+            // Where no thread can be had, the part is made in this one.
+            running.push_back(std::async(std::launch::async | std::launch::deferred, [first, last] { return IndexMaker(first, last); }));
+        }
+        std::vector<IndexMaker> out;
+        for (auto& part : running) {
+            out.push_back(part.get());
+        }
+        return out;
+    }
+
+    // Puts the postings of each term together, the terms in the order of the alphabet.
+    auto fill(const std::vector<IndexMaker>& makers) -> void {
+        constexpr auto unused = std::numeric_limits<std::uint32_t>::max();
+        WordTable all{1U << 15U};
+        std::vector<std::vector<std::uint32_t>> joined;  // for each part, the number in `all` of each of its terms
+        std::uint32_t count = 0;
+        for (const IndexMaker& maker : makers) {
+            auto& numbers = joined.emplace_back(maker.size(), unused);
+            for (const auto& line : maker.lines()) {
+                if (auto& number = numbers[line.term]; number == unused) {
+                    const auto entry = all.number_of(maker.word_of(line.term));
+                    number = entry.number;
+                    count += entry.added ? 1U : 0U;
+                }
+            }
+        }
+        std::vector<std::uint32_t> order(count);
+        std::ranges::iota(order, 0U);
+        std::ranges::sort(order, {}, [&all](std::uint32_t term) { return std::string_view{all.word(term)}; });
+        std::vector<std::uint32_t> place_of(count);
+        terms_.reserve(count);
+        for (const std::uint32_t term : order) {
+            place_of[term] = static_cast<std::uint32_t>(terms_.size());
+            terms_.push_back({.word = all.word(term), .letters = letters_of(all.word(term))});
+        }
+        for (const auto& [maker, numbers] : std::views::zip(makers, joined)) {
+            for (const auto& line : maker.lines()) {
+                Term& term = terms_[place_of[numbers[line.term]]];
+                ++(line.posting.of_module ? term.modules : term.declarations).end;
+            }
         }
         std::uint32_t at = 0;
         for (Term& term : terms_) {
             for (const auto range : {std::ref(term.declarations), std::ref(term.modules)}) {
-                const std::uint32_t count = range.get().end;
+                const std::uint32_t uses = range.get().end;
                 range.get() = {at, at};
-                at += count;
+                at += uses;
             }
         }
         postings_.resize(at);
-        for (const auto& line : lines) {
-            Term& term = terms_.at(line.term);
-            for (auto posts = line.posts; posts.size() >= 3; posts.remove_prefix(3)) {
-                const auto place = place_of(posts);
-                const auto level = static_cast<std::uint32_t>(posts.at(2) - kFirst);
-                if (place == 0) {
-                    postings_.at(term.modules.end++) = {line.module_number, level};
-                } else {
-                    postings_.at(term.declarations.end++) = {starts_.at(line.module_number).begin + place - 1, level};
-                }
+        for (const auto& [maker, numbers] : std::views::zip(makers, joined)) {
+            for (const auto& line : maker.lines()) {
+                Term& term = terms_[place_of[numbers[line.term]]];
+                postings_[(line.posting.of_module ? term.modules : term.declarations).end++] = line.posting;
             }
         }
     }
@@ -449,12 +681,12 @@ private:
         const Term& term = terms_.at(*at);
         const std::uint32_t rare = rarity_.at(*at);
         std::ranges::fill(levels, 0U);
-        for (const auto& [number, level] : posts(term.modules)) {
-            const auto [begin, end] = starts_.at(number);
-            std::ranges::fill(std::span{levels}.subspan(begin, end - begin), level * kModulePart / 100U);
+        for (const Posting& p : posts(term.modules)) {
+            const auto [begin, end] = starts_.at(p.place);
+            std::ranges::fill(std::span{levels}.subspan(begin, end - begin), p.level * kModulePart / 100U);
         }
-        for (const auto& [entry, level] : posts(term.declarations)) {
-            levels.at(entry) = std::max(levels.at(entry), level);
+        for (const Posting& p : posts(term.declarations)) {
+            levels.at(p.place) = std::max(levels.at(p.place), std::uint32_t{p.level});
         }
         for (auto&& [sum, level] : std::views::zip(sums, levels)) {
             sum += rare * level;
@@ -483,8 +715,65 @@ private:
         return out;
     }
 
-    // Words of the index for one that is not in it: it begins them, or they are a typing error away.
-    [[nodiscard]] auto neighbours(const std::string& word) const -> Phrase {
+    // Stems of the index that belong to a whole word one typing error away from `raw`, for an error in the
+    // ending, which the stem has lost or kept in part: "raditaion".
+    [[nodiscard]] auto repaired(const std::string& raw) const -> Phrase {
+        std::map<std::string, std::ptrdiff_t> found;  // with the number of its uses
+        const auto attempt = [&](std::string word) {
+            auto stem = words().stem(std::move(word));
+            if (const auto at = find(stem)) {
+                found.emplace(std::move(stem), std::ranges::ssize(posts(terms_.at(*at).declarations)));
+            }
+        };
+        constexpr std::string_view letters = "abcdefghijklmnopqrstuvwxyz";
+        for (std::size_t at = 0; at <= raw.size(); ++at) {
+            const auto before = raw.substr(0, at);
+            const auto after = raw.substr(at);
+            if (after.size() > 1) {
+                std::string exchanged = after;
+                std::ranges::swap(exchanged.at(0), exchanged.at(1));
+                attempt(before + exchanged);
+            }
+            if (!after.empty()) {
+                attempt(before + after.substr(1));
+            }
+            for (const char c : letters) {
+                attempt(before + c + after);
+                if (!after.empty()) {
+                    attempt(before + c + after.substr(1));
+                }
+            }
+        }
+        std::vector<std::pair<std::ptrdiff_t, std::string>> ordered;
+        for (const auto& [stem, uses] : found) {
+            ordered.emplace_back(-uses, stem);
+        }
+        std::ranges::sort(ordered);
+        return ordered | std::views::take(4) | std::views::values | std::ranges::to<Phrase>();
+    }
+
+    // A known word and what may stand for the rest, for two words written as one with an error in the second:
+    // "stabilitylassification". Nothing when there is none.
+    [[nodiscard]] auto torn(const std::string& raw) const -> std::optional<std::pair<std::string, Phrase>> {
+        if (raw.size() < 7 || raw.size() > 40) {
+            return std::nullopt;
+        }
+        for (std::size_t at = raw.size() - 5; at > 1; --at) {
+            auto first = words().stem(raw.substr(0, at));
+            if (!find(first)) {
+                continue;
+            }
+            auto rest = words().stem(raw.substr(at));
+            if (auto close = find(rest) ? Phrase{rest} : repaired(raw.substr(at)); !close.empty()) {
+                return std::pair{std::move(first), std::move(close)};
+            }
+        }
+        return std::nullopt;
+    }
+
+    // Words of the index for one that is not in it: it begins them, or they are a typing error away. `raw`
+    // is the word before it was reduced to its stem.
+    [[nodiscard]] auto neighbours(const std::string& word, const std::string& raw) const -> Phrase {
         if (word.size() > 40) {
             return {};
         }
@@ -515,8 +804,16 @@ private:
         }
         const auto uses = [this](const Term& t) { return std::ranges::ssize(posts(t.declarations)); };
         std::ranges::sort(found, {}, [&uses](const Term& t) { return std::pair{-uses(t), t.word}; });
-        if (!found.empty() || word.size() < 7) {
+        if (!found.empty()) {
             return texts(found);
+        }
+        if (raw.size() >= 6 && raw.size() <= 40) {
+            if (auto close = repaired(raw); !close.empty()) {
+                return close;
+            }
+        }
+        if (word.size() < 7) {
+            return {};
         }
         // The error may be in the ending, which a correct word has lost: "constellaiton" and "constell".
         for (const Term& term : terms_) {
@@ -542,9 +839,20 @@ private:
         // A typing error is corrected before phrases are looked up.
         Phrase plain;
         std::vector<Phrase> corrections;
-        for (const auto& asked : words().stems(query.substr(0, 1000)) | std::views::take(kMaxWords)) {
-            for (const auto& word : split(asked)) {
-                auto close = find(word) || words().synonyms({word}) ? Phrase{} : neighbours(word);
+        for (const auto& asked : Words::parts(query.substr(0, 1000)) | std::views::take(kMaxWords)) {
+            const auto pieces = split(words().stem(asked));
+            for (const auto& word : pieces) {
+                auto close = find(word) || words().synonyms({word}) ? Phrase{}
+                                                                    : neighbours(word, pieces.size() == 1 ? asked : std::string{});
+                if (close.empty() && pieces.size() == 1 && !find(word) && !words().synonyms({word})) {
+                    if (auto found = torn(asked)) {
+                        plain.push_back(std::move(found->first));
+                        corrections.emplace_back();
+                        plain.push_back(found->second.front());
+                        corrections.push_back(std::move(found->second));
+                        continue;
+                    }
+                }
                 plain.push_back(close.empty() ? word : close.front());
                 corrections.push_back(std::move(close));
             }

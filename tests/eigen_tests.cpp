@@ -16,9 +16,9 @@ import nimblecas.testing;
 
 using nimblecas::Matrix;
 using nimblecas::Rational;
-using nimblecas::characteristic_polynomial;
+using nimblecas::characteristic_polynomial_int64;
 using nimblecas::eigenvectors_for;
-using nimblecas::rational_eigenvalues;
+using nimblecas::rational_eigenvalues_int64;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
 
@@ -91,7 +91,7 @@ auto main() -> int {
                   if (!a) {
                       return;
                   }
-                  const auto got = rational_eigenvalues(*a);
+                  const auto got = rational_eigenvalues_int64(*a);
                   t.expect(got.has_value() && got->size() == 3, "three eigenvalues");
                   if (got && got->size() == 3) {
                       t.expect(got->front().first == I(2'000'000) &&
@@ -103,8 +103,8 @@ auto main() -> int {
               [&](TestContext& t) {
                   // [[2,0],[0,3]] -> (lambda-2)(lambda-3) = lambda^2 - 5*lambda + 6.
                   auto a = mat(t, {{2, 0}, {0, 3}}, "diag(2,3)");
-                  auto p = characteristic_polynomial(a);
-                  t.expect(p.has_value(), "characteristic_polynomial succeeds");
+                  auto p = characteristic_polynomial_int64(a);
+                  t.expect(p.has_value(), "characteristic_polynomial_int64 succeeds");
                   if (!p) {
                       return;
                   }
@@ -117,8 +117,8 @@ auto main() -> int {
               [&](TestContext& t) {
                   // [[1,2],[3,4]]: trace = 5, det = -2, so c_1 = -trace = -5, c_0 = det = -2.
                   auto a = mat(t, {{1, 2}, {3, 4}}, "[[1,2],[3,4]]");
-                  auto p = characteristic_polynomial(a);
-                  t.expect(p.has_value(), "characteristic_polynomial succeeds");
+                  auto p = characteristic_polynomial_int64(a);
+                  t.expect(p.has_value(), "characteristic_polynomial_int64 succeeds");
                   if (!p) {
                       return;
                   }
@@ -130,8 +130,8 @@ auto main() -> int {
               [&](TestContext& t) {
                   // diag(2,3): eigenvalues 2 and 3, each multiplicity 1.
                   auto a = mat(t, {{2, 0}, {0, 3}}, "diag(2,3)");
-                  auto evs = rational_eigenvalues(a);
-                  t.expect(evs.has_value(), "rational_eigenvalues succeeds");
+                  auto evs = rational_eigenvalues_int64(a);
+                  t.expect(evs.has_value(), "rational_eigenvalues_int64 succeeds");
                   if (!evs) {
                       return;
                   }
@@ -154,8 +154,8 @@ auto main() -> int {
               [&](TestContext& t) {
                   // [[2,1],[0,2]] is a Jordan block: eigenvalue 2 with multiplicity 2.
                   auto a = mat(t, {{2, 1}, {0, 2}}, "jordan(2)");
-                  auto evs = rational_eigenvalues(a);
-                  t.expect(evs.has_value(), "rational_eigenvalues succeeds");
+                  auto evs = rational_eigenvalues_int64(a);
+                  t.expect(evs.has_value(), "rational_eigenvalues_int64 succeeds");
                   if (!evs) {
                       return;
                   }
@@ -235,15 +235,15 @@ auto main() -> int {
               [&](TestContext& t) {
                   // A 2x3 matrix has no characteristic polynomial.
                   auto a = mat(t, {{1, 2, 3}, {4, 5, 6}}, "2x3");
-                  auto p = characteristic_polynomial(a);
-                  t.expect(!p.has_value(), "characteristic_polynomial rejects non-square");
+                  auto p = characteristic_polynomial_int64(a);
+                  t.expect(!p.has_value(), "characteristic_polynomial_int64 rejects non-square");
                   t.expect(!p && p == std::unexpected(nimblecas::MathError::domain_error),
                            "non-square yields domain_error");
 
-                  auto evs = rational_eigenvalues(a);
-                  t.expect(!evs.has_value(), "rational_eigenvalues rejects non-square");
+                  auto evs = rational_eigenvalues_int64(a);
+                  t.expect(!evs.has_value(), "rational_eigenvalues_int64 rejects non-square");
                   t.expect(!evs && evs == std::unexpected(nimblecas::MathError::domain_error),
-                           "rational_eigenvalues propagates domain_error");
+                           "rational_eigenvalues_int64 propagates domain_error");
               })
         .run();
 }

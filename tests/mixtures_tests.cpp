@@ -77,6 +77,38 @@ auto cubic(TestContext& t) -> void {
     // The vapour of that flash is on its dew curve. A little above that pressure the first drops appear.
     const auto drops = flash(kGas, two.vapour, 280, 3.03e6).value();
     t.expect(drops.two_phases && drops.vapour_fraction > 0.9, "the first drops");
+    t.expect_that(flash(kGas, two.vapour, 280, 2.999e6), [](const PhaseSplit& s) { return !s.two_phases && s.vapour_fraction == 1; }, "below the dew pressure");
+    // On the dew curve the drop is as stable as the vapour, and the margin says so.
+    t.expect_that(flash(kGas, z, 280, 3e6), [](const PhaseSplit& s) { return s.margin > 1e-3; }, "a clear split");
+    t.expect_that(flash(kGas, two.vapour, 280, 3e6), [](const PhaseSplit& s) { return std::abs(s.margin) < 1e-6; }, "on the dew curve");
+    // Benzene, nitrogen and water, nearly: water, an oil and a gas. No two of the three phases are the state of least energy.
+    const CubicMixture three{.components = {{CubicModel::soave, 562, 4.9e6, 0.21}, {CubicModel::soave, 126.2, 3.4e6, 0.038}, {CubicModel::soave, 647.1, 22.06e6, 0.345}},
+                             .interaction = {{0, 0.107, 0.063}, {0.107, 0, 0.209}, {0.063, 0.209, 0}}};
+    t.expect_error(flash(three, Values{0.08, 0.035, 0.885}, 460.7, 2.92e6), MathError::inexact, "three phases");
+    // Two liquids: the denser one is the one that is called liquid.
+    const CubicMixture apart{.components = {{CubicModel::redlich_kwong, 190.6, 4.6e6, 0.012}, {CubicModel::redlich_kwong, 562, 4.9e6, 0.21}}, .interaction = {{0, 0.12}, {0.12, 0}}};
+    const auto volume = [&](const Values& x) { return mixture_properties(apart, x, 192, 6.7e6).transform([](const MixtureProperties& m) { return m.volume; }); };
+    const auto denser = flash(apart, Values{0.85, 0.15}, 192, 6.7e6).and_then([&](const PhaseSplit& s) {
+        return zip_results(volume(s.liquid), volume(s.vapour)).transform([&](const auto& v) { return s.two_phases && s.liquid.front() > 0.99 && std::get<0>(v) < std::get<1>(v); });
+    });
+    t.expect(denser == true, "two liquids");
+    // Here one of the two trials hardly moves; the other one finds the second phase.
+    t.expect_that(flash(apart, Values{0.345, 0.655}, 143, 5e6), [](const PhaseSplit& s) { return s.two_phases && std::abs(s.liquid.front() - 0.999524398072) < 1e-9 && std::abs(s.vapour.front() - 0.065968595107) < 1e-9; }, "a feed at the limit of stability");
+    // Both trials end in the vapour, which is nearly pure carbon dioxide. The answer is checked by the equal fugacities.
+    const CubicMixture heavy{.components = {{CubicModel::soave, 304.2, 7.38e6, 0.224}, {CubicModel::soave, 658, 1.8e6, 0.57}}, .interaction = {{0, -0.046}, {-0.046, 0}}};
+    const auto level = flash(heavy, Values{0.7447, 0.2553}, 297.154, 1.8e5).and_then([&](const PhaseSplit& s) {
+        return zip_results(mixture_properties(heavy, s.liquid, 297.154, 1.8e5), mixture_properties(heavy, s.vapour, 297.154, 1.8e5)).transform([&](const auto& phases) {
+            const auto& [l, v] = phases;
+            return s.two_phases && v.volume > 10 * l.volume && std::abs(std::log(s.liquid.front() / s.vapour.front()) + l.log_fugacity.front() - v.log_fugacity.front()) < 1e-8;
+        });
+    });
+    t.expect(level == true, "both trials in one phase");
+    // Benzene and water, nearly, as two liquids, the denser one nearly pure water. Light and heavy trials alone do not find it. The
+    // values are from the equations of equilibrium with 30 digits.
+    const CubicMixture wet{.components = {{CubicModel::soave, 562, 4.9e6, 0.21}, {CubicModel::soave, 647.1, 22.06e6, 0.345}}, .interaction = {{0, 0.17}, {0.17, 0}}};
+    t.with(flash(wet, Values{0.4, 0.6}, 430, 1.4e6), "benzene on water", [&](const PhaseSplit& s) {
+        near(t, {s.vapour_fraction, s.liquid.front() * 1e4, s.vapour.front()}, {0.47462176161544, 0.66376672270386, 0.8427028836173}, 1e-9, "benzene on water");
+    });
     t.expect(!flash(kGas, z, 400, 3e6).value().two_phases && flash(kGas, z, 400, 3e6).value().vapour_fraction == 1, "gas");
     t.expect(!flash(kGas, z, 200, 2e7).value().two_phases && flash(kGas, z, 200, 2e7).value().vapour_fraction == 0, "liquid");
 }

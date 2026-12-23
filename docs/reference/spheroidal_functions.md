@@ -15,6 +15,8 @@ with integers 0 <= m <= n and real gamma^2. The case gamma^2 > 0 is the prolate 
 | `spheroidal_lambda` | `auto spheroidal_lambda(int n, int m, double gamma2) -> Result<double>` | the eigenvalue lambda_n^m(gamma^2), with lambda_n^m(0) = n (n + 1) |
 | `spheroidal_ps` | `auto spheroidal_ps(int n, int m, double gamma2, double x) -> Result<double>` | Ps_n^m(x, gamma^2) for -1 <= x <= 1; at gamma = 0 it is the Ferrers function P_n^m(x) |
 | `spheroidal_qs` | `auto spheroidal_qs(int n, int m, double gamma2, double x) -> Result<double>` | Qs_n^m(x, gamma^2) for -1 < x < 1; at gamma = 0 it is the Ferrers function Q_n^m(x) |
+| `complex_spheroidal_ps` | `auto complex_spheroidal_ps(int n, int m, double gamma2, std::complex<double> z) -> Result<std::complex<double>>` | the function Ps_n^m(z, gamma^2) of DLMF 30.6 for z off the cut (-inf, 1]; at gamma = 0 it is P_n^m(z) |
+| `complex_spheroidal_qs` | `auto complex_spheroidal_qs(int n, int m, double gamma2, std::complex<double> z) -> Result<std::complex<double>>` | the function Qs_n^m(z, gamma^2) of DLMF 30.6 for z off the cut (-inf, 1]; at gamma = 0 it is Q_n^m(z) |
 | `spheroidal_radial` | `auto spheroidal_radial(int kind, int n, int m, std::complex<double> gamma, std::complex<double> z) -> Result<std::complex<double>>` | the radial function S_n^(m(kind))(z, gamma) of 30.11, for kind = 1 to 4, where gamma is real or imaginary but not 0, and z is not in [-1, 1] |
 
 The radial function has the factor (1 - 1 / z^2)^(m/2), with its cut on [-1, 1]. For large z, the kinds 1, 2, 3 and 4 behave as the spherical Bessel functions j_n, y_n, h_n^(1) and h_n^(2) of gamma z, in this order. For an oblate function of a real variable x, use z = i x and gamma = -i c.
@@ -27,13 +29,13 @@ The radial function has the factor (1 - 1 / z^2)^(m/2), with its cut on [-1, 1].
 
 The results are within 4 units of the last place of the modulus of the result, and this holds near the zeros too.
 
-The computation refuses for n > 300, for |gamma^2| > 1e5, and for |gamma| max(|z|, 3) > 1e5, which is |gamma z| > 1e5 when |z| >= 3. It also refuses where 512 bits do not reach. The functions span e^(2 |gamma|), so this happens from |gamma| near 100 on for some arguments.
+The computation refuses for n > 300, for |gamma^2| > 1e5, and for |gamma| max(|z|, 3) > 1e5, which is |gamma z| > 1e5 when |z| >= 3. It also refuses where 512 bits do not reach. `complex_spheroidal_qs` falls with |z| while the other solution grows, so it refuses for a large n together with a large |z|, for example n = 40 at |z| = 10. The functions span e^(2 |gamma|), so this happens from |gamma| near 100 on for some arguments.
 
 ## Errors
 
 | Error | When |
 |---|---|
-| `domain_error` | an argument is not finite; m or n is not in 0 <= m <= n; x is outside of [-1, 1] for Ps, or outside of (-1, 1) for Qs; for the radial functions, kind is not 1 to 4, gamma is 0 or is neither real nor imaginary, or z is in [-1, 1] |
+| `domain_error` | an argument is not finite; m or n is not in 0 <= m <= n; x is outside of [-1, 1] for Ps, or outside of (-1, 1) for Qs; z is real and z <= 1 for the complex functions; for the radial functions, kind is not 1 to 4, gamma is 0 or is neither real nor imaginary, or z is in [-1, 1] |
 | `not_implemented` | n > 300; abs(gamma^2) > 1e5; abs(gamma) max(abs(z), 3) > 1e5; the bits do not reach, as in the note on limits above |
 | `overflow` | the modulus is above the range of double |
 

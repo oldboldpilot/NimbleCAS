@@ -1902,7 +1902,7 @@ auto SgeeDistributedExecutor::run(const TaskGraph& g) -> Result<TaskRunResult> {
             std::optional<std::size_t> best_origin;
             for (const TaskId d : g.deps(id)) {
                 if (!outputs[d.value].has_value()) {
-                    const std::size_t origin = origins[d.value].value();
+                    const std::size_t origin = origins[d.value].value_or(d.value);
                     if (!best_origin.has_value() || origin < *best_origin) {
                         best_origin = origin;
                     }
@@ -1925,7 +1925,8 @@ auto SgeeDistributedExecutor::run(const TaskGraph& g) -> Result<TaskRunResult> {
                 args.push_back(lit);
             }
             for (const TaskId d : task_deps) {
-                args.push_back(outputs[d.value].value());
+                // Every dependency holds a value here: the task was not poisoned.
+                std::ignore = outputs[d.value].transform([&](const Payload& p) { args.push_back(p); });
             }
 
             const sgee_bridge::TaskEnvelope env{

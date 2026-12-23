@@ -99,6 +99,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_gauge_scales.cpp
   src/standard_library/bind_graph.cpp
   src/standard_library/bind_graph_algorithms.cpp
+  src/standard_library/bind_graph_operations.cpp
   src/standard_library/bind_graph_realization.cpp
   src/standard_library/bind_heat_conduction.cpp
   src/standard_library/bind_heat_convection.cpp
@@ -107,6 +108,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_hypercomplex_integers.cpp
   src/standard_library/bind_hypercomplex_products.cpp
   src/standard_library/bind_hypergeometric_functions.cpp
+  src/standard_library/bind_hypergraphs.cpp
   src/standard_library/bind_hyptest.cpp
   src/standard_library/bind_implicit.cpp
   src/standard_library/bind_incomplete_gamma.cpp
@@ -147,6 +149,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_mmstrat.cpp
   src/standard_library/bind_modular_functions.cpp
   src/standard_library/bind_montecarlo.cpp
+  src/standard_library/bind_named_graphs.cpp
   src/standard_library/bind_nonparametric.cpp
   src/standard_library/bind_normal_forms.cpp
   src/standard_library/bind_nuclear.cpp
@@ -159,6 +162,8 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_orbit_perturbations.cpp
   src/standard_library/bind_orthopoly.cpp
   src/standard_library/bind_padic.cpp
+  src/standard_library/bind_painleve_rational.cpp
+  src/standard_library/bind_painleve_transformations.cpp
   src/standard_library/bind_parabolic_cylinder_w.cpp
   src/standard_library/bind_partition_functions.cpp
   src/standard_library/bind_pde.cpp
@@ -362,6 +367,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_gauge_scales
   nimblecas_graph
   nimblecas_graph_algorithms
+  nimblecas_graph_operations
   nimblecas_graph_realization
   nimblecas_heat_conduction
   nimblecas_heat_convection
@@ -370,6 +376,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_hypercomplex_integers
   nimblecas_hypercomplex_products
   nimblecas_hypergeometric_functions
+  nimblecas_hypergraphs
   nimblecas_hyptest
   nimblecas_implicit
   nimblecas_incomplete_gamma
@@ -410,6 +417,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_mmstrat
   nimblecas_modular_functions
   nimblecas_montecarlo
+  nimblecas_named_graphs
   nimblecas_nonparametric
   nimblecas_normal_forms
   nimblecas_nuclear
@@ -422,6 +430,8 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_orbit_perturbations
   nimblecas_orthopoly
   nimblecas_padic
+  nimblecas_painleve_rational
+  nimblecas_painleve_transformations
   nimblecas_parabolic_cylinder_w
   nimblecas_partition_functions
   nimblecas_pde

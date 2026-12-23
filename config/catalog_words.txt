@@ -263,7 +263,6 @@ error function, erf
 gamma function, gamma, factorial function
 zeta function, zeta
 beta function, beta
-bessel, cylinder function
 = hypergeometric, hypergeom
 confluent hypergeometric, kummer, hypergeom 1f1
 gauss hypergeometric, hypergeom 2f1
@@ -283,7 +282,8 @@ polynomial system, system of polynomial equations, groebner
 symbolic, exact
 = approximate, approximation
 = oscillating, oscillatory
-stiff, implicit method, rosenbrock
+rbf, radial basis function, radial interpolant
+stiff, rosenbrock, solve ivp
 heat equation, diffusion, parabolic
 wave equation, hyperbolic
 poisson equation, laplace equation, elliptic equation

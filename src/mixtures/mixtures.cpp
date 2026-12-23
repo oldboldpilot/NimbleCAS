@@ -186,33 +186,152 @@ auto mix(const CubicMixture& mixture, View x, double temperature) -> Result<Mixe
     return out;
 }
 
-// Michelsen's test of the feed z with the log fugacity coefficients `feed`: a trial phase that lowers the Gibbs energy, or
-// nothing. `start` holds K_i^+-1.
-auto better_phase(const CubicMixture& mixture, View z, View feed, View start, double temperature, double pressure) -> Result<std::optional<Values>> {
-    using Out = std::optional<Values>;
-    Values w = scaled(z, start);
-    for (int round = 0; round < 3000; ++round) {
-        const double sum = total(w);
-        if (!std::isfinite(sum) || !(sum > 0)) {
-            return make_error<Out>(MathError::not_converged);
-        }
-        const Values x = normalized(w);
-        const auto phase = mixture_properties(mixture, x, temperature, pressure);
-        if (!phase) {
-            return make_error<Out>(phase.error());
-        }
-        Values next;
-        for (const auto& [zi, own, other] : std::views::zip(z, feed, phase->log_fugacity)) {
-            next.push_back(zi * std::exp(own - other));
-        }
-        const double change = gap(next, w);
-        w = std::move(next);
-        if (change < 1e-11) {
-            const Values trial = normalized(w);
-            return total(w) > 1 + 1e-9 && gap(trial, z) > 1e-6 ? Out{trial} : Out{};
+// log x_i + log phi_i for the more plentiful of one or two phases in equilibrium, so that a trace is taken where it has digits. The
+// plane sum w_i h_i touches the Gibbs energy / (R T) at the phases, and lies below it everywhere when they are stable (Gibbs).
+auto tangent_plane(const CubicMixture& mixture, View one, View other, double temperature, double pressure) -> Result<Values> {
+    return zip_results(mixture_properties(mixture, one, temperature, pressure), mixture_properties(mixture, other, temperature, pressure)).transform([&](const auto& phases) {
+        const auto& [a, b] = phases;
+        return std::views::zip_transform([](double x, double y, double fx, double fy) { return x >= y ? std::log(x) + fx : std::log(y) + fy; }, one, other, a.log_fugacity, b.log_fugacity) |
+               std::ranges::to<Values>();
+    });
+}
+// The Gibbs energy / (R T) of one mole of the phase w above that plane.
+auto height_above(View plane, View w, View log_fugacity) -> double {
+    double sum = 0;
+    for (const auto& [h, wi, f] : std::views::zip(plane, w, log_fugacity)) {
+        sum += wi > 0 ? wi * (std::log(wi) + f - h) : 0;
+    }
+    return sum;
+}
+
+struct Trial {
+    Values phase;
+    double height = 0.0;
+};
+// Michelsen's iteration from the phase `start` down to a stationary height. It is slow where the phases are at the limit of
+// stability, and may end before its goal: then the height still counts.
+auto descend(const CubicMixture& mixture, View plane, Values start, double temperature, double pressure) -> Result<Trial> {
+    struct State {
+        Trial trial;
+        double change = std::numeric_limits<double>::infinity();
+    };
+    Result<State> state{State{.trial = {.phase = std::move(start)}}};
+    const auto goes_on = [](const State& s) { return !(s.change < 1e-11); };
+    for (int round = 0; round < 3000 && state.transform(goes_on).value_or(false); ++round) {
+        state = state.and_then([&](const State& before) {
+            const Values& x = before.trial.phase;
+            return mixture_properties(mixture, x, temperature, pressure).and_then([&](const MixtureProperties& phase) -> Result<State> {
+                const double height = height_above(plane, x, phase.log_fugacity);
+                // Shifted by the height, which keeps the numbers near those of a composition.
+                Values next = std::views::zip_transform([&](double h, double f) { return std::exp(h - f + height); }, plane, phase.log_fugacity) | std::ranges::to<Values>();
+                const double sum = total(next);
+                if (!std::isfinite(sum) || !(sum > 0)) {
+                    return make_error<State>(MathError::not_converged);
+                }
+                next = normalized(std::move(next));
+                const double change = gap(next, x);
+                return State{.trial = {.phase = std::move(next), .height = height}, .change = change};
+            });
+        });
+    }
+    return state.transform([](const State& s) { return s.trial; });
+}
+
+// Compositions of the components with z_i > 0, spread over all of them: along the line between each two, close to its ends too
+// when there are few, and inside.
+auto spread_compositions(View z) -> std::vector<Values> {
+    std::vector<std::size_t> there;
+    for (std::size_t i = 0; i < z.size(); ++i) {
+        if (z[i] > 0) {
+            there.push_back(i);
         }
     }
-    return make_error<Out>(MathError::not_converged);
+    std::vector<Values> out;
+    const auto line = [&](std::size_t i, std::size_t j, double share) {
+        out.emplace_back(z.size(), 0.0);
+        out.back().at(i) = share;
+        out.back().at(j) = 1 - share;
+    };
+    const int parts = there.size() <= 3 ? 40 : 8;
+    for (const std::size_t j : there) {
+        for (const std::size_t i : there | std::views::take_while([&](std::size_t k) { return k < j; })) {
+            for (int k = 1; k < parts; ++k) {
+                line(i, j, static_cast<double>(k) / parts);
+            }
+            for (int k = 4; there.size() <= 3 && k <= 28; ++k) {
+                line(i, j, std::exp(-k));
+                line(j, i, std::exp(-k));
+            }
+        }
+    }
+    // Kronecker's sequence, made a composition by exponential variables.
+    for (int k = 1; there.size() > 2 && k <= 500; ++k) {
+        Values w(z.size(), 0.0);
+        for (const auto& [n, i] : std::views::enumerate(there)) {
+            const double turns = k * std::sqrt(static_cast<double>(n * n + n + 2));
+            w.at(i) = -std::log(turns - std::floor(turns) + 1e-9);
+        }
+        out.push_back(normalized(std::ranges::max(w) > 0 ? std::move(w) : Values(z.begin(), z.end())));
+    }
+    std::erase_if(out, [](const Values& w) { return !composition(w); });
+    return out;
+}
+
+struct Equilibrium {
+    PhaseSplit split;
+    double energy = 0.0;  // G / (R T) of one mole of the feed, but for a part that is the same for every split
+};
+auto one_phase(const CubicMixture& mixture, View z, double temperature, double pressure) -> Result<Equilibrium> {
+    return zip_results(mixture_properties(mixture, z, temperature, pressure), mix(mixture, z, temperature)).transform([&](const auto& parts) {
+        const auto& [feed, mixed] = parts;
+        const Values own = z | std::ranges::to<Values>();
+        const Values nothing(z.size(), 0.0);
+        return Equilibrium{.split = {.vapour_fraction = feed.volume > 3.5 * mixed.mixed.b ? 1.0 : 0.0, .liquid = own, .vapour = own}, .energy = height_above(nothing, z, feed.log_fugacity)};
+    });
+}
+// Successive substitution from these two phases.
+auto split_from(const CubicMixture& mixture, View z, Values one, Values other, double temperature, double pressure) -> Result<Equilibrium> {
+    struct Round {
+        Split split;
+        double change = std::numeric_limits<double>::infinity();
+        double energy = 0.0;
+        bool turned = false;
+    };
+    constexpr double kDone = 1e-12;
+    Result<Round> last{Round{.split = {.liquid = std::move(one), .vapour = std::move(other)}}};
+    const auto goes_on = [](const Round& r) { return !(r.change < kDone); };
+    for (int round = 0; round < 5000 && last.transform(goes_on).value_or(false); ++round) {
+        last = last.and_then([&](const Round& before) {
+            const Values& x = before.split.liquid;
+            const Values& y = before.split.vapour;
+            return zip_results(mixture_properties(mixture, x, temperature, pressure), mixture_properties(mixture, y, temperature, pressure)).and_then([&](const auto& phases) {
+                const auto& [liquid, vapour] = phases;
+                const Values k = std::views::zip_transform([](double l, double v) { return std::exp(l - v); }, liquid.log_fugacity, vapour.log_fugacity) | std::ranges::to<Values>();
+                return split_by(z, k).transform([&](Split s) {
+                    const auto energy = [](const Values& w, const Values& log_fugacity) {
+                        double sum = 0;
+                        for (const auto& [wi, f] : std::views::zip(w, log_fugacity)) {
+                            sum += wi > 0 ? wi * (std::log(wi) + f) : 0;
+                        }
+                        return sum;
+                    };
+                    const double change = std::max(gap(s.liquid, x), gap(s.vapour, y));
+                    const double sum = (1 - s.part) * energy(x, liquid.log_fugacity) + s.part * energy(y, vapour.log_fugacity);
+                    return Round{.split = std::move(s), .change = change, .energy = sum, .turned = liquid.volume > vapour.volume};
+                });
+            });
+        });
+    }
+    return last.and_then([](const Round& r) -> Result<Equilibrium> {
+        // The feed is unstable, so one phase or two equal ones are a failure of the iteration.
+        const auto& [part, liquid, vapour] = r.split;
+        if (!(r.change < kDone) || !(part > 0 && part < 1) || gap(liquid, vapour) < 1e-7) {
+            return make_error<Equilibrium>(MathError::not_converged);
+        }
+        // The liquid is the denser phase.
+        PhaseSplit out{.two_phases = true, .vapour_fraction = r.turned ? 1 - part : part, .liquid = r.turned ? vapour : liquid, .vapour = r.turned ? liquid : vapour};
+        return Equilibrium{.split = std::move(out), .energy = r.energy};
+    });
 }
 
 }  // namespace
@@ -405,53 +524,100 @@ auto mixture_properties(const CubicMixture& mixture, std::span<const double> x, 
 }
 
 auto flash(const CubicMixture& mixture, std::span<const double> z, double temperature, double pressure) -> Result<PhaseSplit> {
-    const auto feed = mixture_properties(mixture, z, temperature, pressure);
-    const auto mixed = mix(mixture, z, temperature);
-    if (!feed || !mixed) {
-        return make_error<PhaseSplit>(feed ? mixed.error() : feed.error());
-    }
-    // Wilson's estimate of K, for a light trial and, inverted, a heavy one.
-    Values light;
-    for (const CubicFluid& c : mixture.components) {
-        light.push_back(std::exp(std::clamp(std::log(c.critical_pressure / pressure) + 5.373 * (1 + c.acentric) * (1 - c.critical_temperature / temperature), -200.0, 200.0)));
-    }
-    const Values heavy = light | std::views::transform([](double k) { return 1 / k; }) | std::ranges::to<Values>();
-    const auto lighter = better_phase(mixture, z, feed->log_fugacity, light, temperature, pressure);
-    const auto heavier = better_phase(mixture, z, feed->log_fugacity, heavy, temperature, pressure);
-    if (!lighter || !heavier) {
-        return make_error<PhaseSplit>(lighter ? heavier.error() : lighter.error());
-    }
-    const Values own = z | std::ranges::to<Values>();
-    if (!*lighter && !*heavier) {
-        return PhaseSplit{.pressure = pressure, .vapour_fraction = feed->volume > 3.5 * mixed->mixed.b ? 1.0 : 0.0, .liquid = own, .vapour = own};
-    }
-    Values x = heavier->value_or(own);
-    Values y = lighter->value_or(own);
-    for (int round = 0; round < 5000; ++round) {
-        const auto liquid = mixture_properties(mixture, x, temperature, pressure);
-        const auto vapour = mixture_properties(mixture, y, temperature, pressure);
-        if (!liquid || !vapour) {
-            return make_error<PhaseSplit>(liquid ? vapour.error() : liquid.error());
+    // An answer is tested by the plane that touches its phases. A phase below the plane leads to a better answer, which is tested in
+    // the same way, and so on.
+    struct Search {
+        Equilibrium best;
+        std::vector<Values> known;
+        double margin = std::numeric_limits<double>::infinity();
+        bool settled = false;
+    };
+    constexpr double kBelow = -1e-9;
+    // Wilson's estimate of K, for a light trial and, inverted, a heavy one. Those two are blind for many pairs of liquids, which
+    // trials near the pure components find.
+    std::vector<Values> starts;
+    Result<Search> search = one_phase(mixture, z, temperature, pressure).transform([&](Equilibrium own) {
+        Values light;
+        Values heavy;
+        for (const auto& [zi, c] : std::views::zip(z, mixture.components)) {
+            const double k = std::log(c.critical_pressure / pressure) + 5.373 * (1 + c.acentric) * (1 - c.critical_temperature / temperature);
+            light.push_back(zi * std::exp(std::clamp(k, -200.0, 200.0)));
+            heavy.push_back(zi * std::exp(std::clamp(-k, -200.0, 200.0)));
         }
-        const Values k = std::views::zip_transform([](double l, double v) { return std::exp(l - v); }, liquid->log_fugacity, vapour->log_fugacity) | std::ranges::to<Values>();
-        const auto next = split_by(z, k);
-        if (!next) {
-            return make_error<PhaseSplit>(next.error());
-        }
-        const double change = std::max(gap(next->liquid, x), gap(next->vapour, y));
-        x = next->liquid;
-        y = next->vapour;
-        if (change < 1e-12) {
-            // The feed is unstable, so one phase or two equal ones are a failure of the iteration.
-            if (!(next->part > 0 && next->part < 1) || gap(x, y) < 1e-7) {
-                break;
+        starts = {normalized(std::move(light)), normalized(std::move(heavy))};
+        for (std::size_t i = 0; i < z.size(); ++i) {
+            if (z[i] > 0) {
+                starts.push_back(z | std::views::transform([](double zi) { return 1e-3 * zi; }) | std::ranges::to<Values>());
+                starts.back().at(i) = 1;
+                starts.back() = normalized(std::move(starts.back()));
             }
-            // The liquid is the denser phase.
-            const bool turned = liquid->volume > vapour->volume;
-            return PhaseSplit{.two_phases = true, .pressure = pressure, .vapour_fraction = turned ? 1 - next->part : next->part, .liquid = turned ? y : x, .vapour = turned ? x : y};
         }
+        std::erase_if(starts, [](const Values& w) { return !composition(w); });
+        return Search{.best = std::move(own), .known = {z | std::ranges::to<Values>()}};
+    });
+    const std::vector<Values> spread = spread_compositions(z);
+    const auto test = [&](Search s) {
+        const auto& [liquid, vapour] = std::tie(s.best.split.liquid, s.best.split.vapour);
+        return tangent_plane(mixture, liquid, vapour, temperature, pressure).and_then([&](const Values& plane) {
+            return try_transform(spread, [&](const Values& w) {
+                       return mixture_properties(mixture, w, temperature, pressure).transform([&](const MixtureProperties& phase) { return Trial{.phase = w, .height = height_above(plane, w, phase.log_fugacity)}; });
+                   })
+                .transform([&](std::vector<Trial> low) {
+                    // The lowest ones that are not next to each other.
+                    std::ranges::sort(low, {}, &Trial::height);
+                    std::vector<Values> from = starts;
+                    for (const Trial& t : low) {
+                        const bool near = std::ranges::any_of(from | std::views::drop(starts.size()), [&](const Values& w) { return gap(w, t.phase) < 0.1; });
+                        if (!near && from.size() < starts.size() + 6) {
+                            from.push_back(t.phase);
+                        }
+                    }
+                    const double lowest = low.empty() ? 0.0 : low.front().height;
+                    const bool open = s.known.size() < 12;
+                    const std::size_t before = s.known.size();
+                    s.margin = std::numeric_limits<double>::infinity();
+                    for (Values& start : from) {
+                        const auto trial = descend(mixture, plane, std::move(start), temperature, pressure);
+                        s.margin = std::min(s.margin, trial.transform([&](const Trial& t) {
+                            return gap(t.phase, liquid) > 1e-6 && gap(t.phase, vapour) > 1e-6 ? t.height : std::numeric_limits<double>::infinity();
+                        }).value_or(std::numeric_limits<double>::infinity()));
+                        std::ignore = trial.transform([&](const Trial& t) {
+                            if (open && t.height < kBelow && std::ranges::none_of(s.known, [&](const Values& w) { return gap(w, t.phase) < 1e-6; })) {
+                                s.known.push_back(t.phase);
+                            }
+                            return true;
+                        });
+                    }
+                    s.margin = std::min(s.margin, lowest < kBelow ? lowest : s.margin);
+                    s.settled = !(s.margin < kBelow);
+                    // Each new phase with each known one: the split with the least energy.
+                    for (std::size_t i = before; !s.settled && i < s.known.size(); ++i) {
+                        for (std::size_t k = 0; k < i; ++k) {
+                            std::ignore = split_from(mixture, z, s.known.at(k), s.known.at(i), temperature, pressure).transform([&](Equilibrium next) {
+                                if (next.energy < s.best.energy - 1e-13) {
+                                    s.best = std::move(next);
+                                    s.margin = -std::numeric_limits<double>::infinity();  // to be tested
+                                }
+                                return true;
+                            });
+                        }
+                    }
+                    return s;
+                });
+        });
+    };
+    const auto improved = [](const Search& s) { return !s.settled && (s.margin == -std::numeric_limits<double>::infinity() || s.margin == std::numeric_limits<double>::infinity()); };
+    for (int round = 0; round < 12 && search.transform(improved).value_or(false); ++round) {
+        search = std::move(search).and_then(test);
     }
-    return make_error<PhaseSplit>(MathError::not_converged);
+    return std::move(search).and_then([&](Search s) -> Result<PhaseSplit> {
+        if (!s.settled) {
+            return make_error<PhaseSplit>(s.best.split.two_phases ? MathError::inexact : MathError::not_converged);
+        }
+        s.best.split.pressure = pressure;
+        s.best.split.margin = s.margin;
+        return std::move(s.best.split);
+    });
 }
 
 auto log_equilibrium_constant(double gibbs_energy, double temperature) -> Result<double> {

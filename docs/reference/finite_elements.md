@@ -46,7 +46,7 @@ are in `nimblecas.pdenum`.
 | Systems | `solve_stokes` | The Stokes flow of a mesh, by Taylor-Hood elements and a direct solver |
 | Systems | `ElasticityProblem` | `lame_lambda`, `lame_mu`, `force`, `dirichlet` and `traction` |
 | Systems | `solve_elasticity` | The displacement at the nodes, as a point for each node |
-| Error estimation and adaptivity | `estimate_error` | The residual estimate of each cell: h_K \|f + a Delta u - b . grad u - c u\| over the cell, and h_F^(1/2) \|jump of a du/dn\| over its facets, halved for a facet shared by two cells |
+| Error estimation and adaptivity | `estimate_error` | The residual estimate of each cell: h_K \|f + div(a grad u) - b . grad u - c u\| over the cell, with a taken linear on each cell, and h_F^(1/2) \|jump of a du/dn\| over its facets, halved for a facet shared by two cells |
 | Error estimation and adaptivity | `mark_cells` | The fewest cells that hold the fraction `theta` of the sum of squares of the indicators (Doerfler) |
 | Error estimation and adaptivity | `AdaptiveOptions` | `degree`, 1; `theta`, 0.5; `tolerance`, 1e-3, of the estimate; and `max_nodes`, 20 000, after which the adaptive solution stops |
 | Error estimation and adaptivity | `AdaptiveSolution` | `space`; `u`; `history`, the nodes and estimate of each round; and `converged`, true when the estimate is at most the tolerance |
