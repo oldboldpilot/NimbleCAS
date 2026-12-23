@@ -909,6 +909,15 @@ target_sources(nimblecas_quadrature PUBLIC
 target_sources(nimblecas_quadrature PRIVATE src/quadrature/quadrature.cpp)
 target_link_libraries(nimblecas_quadrature PUBLIC nimblecas_core std_module)
 
+# ---- nimblecas.numerical_limits : infinite sums and products, limits and derivatives with error estimates ----
+add_library(nimblecas_numerical_limits ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_numerical_limits PUBLIC
+  FILE_SET CXX_MODULES FILES src/numerical_limits/numerical_limits.cppm)
+target_sources(nimblecas_numerical_limits PRIVATE src/numerical_limits/numerical_limits.cpp)
+target_link_libraries(nimblecas_numerical_limits
+  PUBLIC nimblecas_core std_module
+  PRIVATE nimblecas_extrapolation)
+
 # ---- nimblecas.odesolve : numerical initial and boundary value problems ----
 add_library(nimblecas_odesolve ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_odesolve PUBLIC
@@ -3065,6 +3074,11 @@ target_link_libraries(quadrature_tests
   PRIVATE nimblecas_quadrature nimblecas_core nimblecas_testing std_module)
 add_test(NAME quadrature_tests COMMAND quadrature_tests)
 
+add_executable(numerical_limits_tests tests/numerical_limits_tests.cpp)
+target_link_libraries(numerical_limits_tests
+  PRIVATE nimblecas_numerical_limits nimblecas_core nimblecas_testing std_module)
+add_test(NAME numerical_limits_tests COMMAND numerical_limits_tests)
+
 add_executable(odesolve_tests tests/odesolve_tests.cpp)
 target_link_libraries(odesolve_tests
   PRIVATE nimblecas_odesolve nimblecas_bigrational nimblecas_bigint nimblecas_core nimblecas_testing std_module)
@@ -3420,6 +3434,7 @@ nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(eigensolve)
 nimblecas_add_fuzz(collocation nimblecas_eigensolve nimblecas_quadrature)
 nimblecas_add_fuzz(quadrature)
+nimblecas_add_fuzz(numerical_limits)
 nimblecas_add_fuzz(distributions nimblecas_quadrature nimblecas_rng nimblecas_special)
 nimblecas_add_fuzz(processes nimblecas_distributions nimblecas_rng)
 nimblecas_add_fuzz(random_variables nimblecas_distributions nimblecas_evalnum nimblecas_bigrational nimblecas_symbolic)
