@@ -21,7 +21,7 @@ import nimblecas.rational_tools;
 | `exact_power(base, unit, e)` | `base^e` by repeated squaring, for a type `T` with a member `multiply` that returns `Result<T>`; `unit` is `base^0` |
 | `rational_power(base, e)` | `base^e` for a `Rational` and exponent `std::size_t` |
 | `matrix_of(rows, cols, f)` | The matrix with entries `f(i, j)`, which is a `Rational` or `Result<Rational>` |
-| `row_of(m, i)` | Row `i` of matrix `m` |
+| `row_of(m, i)` | Row `i` of matrix `m`; empty when there is no such row |
 | `column_of(m, j)` | Column `j` of matrix `m` |
 | `solve_vector(a, b)` | Solution `x` with `a x = b` |
 

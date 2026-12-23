@@ -41,6 +41,7 @@ auto matrices(TestContext& t) -> void {
     const auto made = matrix_of(2, 3, [](std::size_t i, std::size_t j) { return r(static_cast<std::int64_t>(10 * i + j)); });
     t.with(made, "a matrix from its entries", [&](const Matrix& m) {
         t.expect(row_of(m, 1) == Values{r(10), r(11), r(12)} && column_of(m, 2) == Values{r(2), r(12)}, "a row and a column");
+        t.expect(row_of(m, m.rows()).empty() && column_of(m, std::numeric_limits<std::size_t>::max()).empty(), "no such row or column");
     });
     t.expect_error(matrix_of(2, 2, [](std::size_t i, std::size_t) { return r(1).divide(r(static_cast<std::int64_t>(i) - 1)); }), MathError::division_by_zero,
                    "the error of an entry");
