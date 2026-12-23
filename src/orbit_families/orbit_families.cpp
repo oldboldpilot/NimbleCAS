@@ -643,7 +643,8 @@ auto distance(const Vec3& a, const Vec3& b) -> double {
 auto manifold_section(const PeriodicOrbit& orbit, double mu, Manifold which, double offset, std::size_t count,
                       SectionAxis axis, double value) -> Result<std::vector<SectionPoint>> {
     using Out = std::vector<SectionPoint>;
-    if (!finite(value) || count == 0 || count > 200) {
+    constexpr double kLargestOffset = 0.1;
+    if (!finite(value) || count == 0 || count > 200 || !(std::abs(offset) <= kLargestOffset) || offset == 0.0) {
         return make_error<Out>(MathError::domain_error);
     }
     return manifold_states(orbit, mu, which, offset, static_cast<int>(count))

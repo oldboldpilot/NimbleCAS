@@ -112,6 +112,11 @@ auto connections(TestContext& t) -> void {
     if (!second) {
         return;
     }
+    for (const double offset : {-13.0, 0.2, 0.0, std::numeric_limits<double>::quiet_NaN()}) {
+        t.expect(manifold_connection(*first, *second, kMu, offset, SectionAxis::x, 1.0 - kMu, 1) ==
+                     std::unexpected(MathError::domain_error),
+                 "an offset without a linear approximation is refused");
+    }
     const auto join = manifold_connection(*first, *second, kMu, 1e-4, SectionAxis::x, 1.0 - kMu, 20);
     t.expect(join && join->position_gap <= 1e-7 && join->delta_v < 0.05, "joined at the Moon");
     if (join) {

@@ -32,6 +32,8 @@ import nimblecas.orbit_families;   // namespace nimblecas::astro
   nodes must resolve the torus, or the result is `not_converged`.
 - `manifold_section` takes at most 200 phases. A departure that does not arrive at the section
   within 20 time units is left out.
+- The offset of `manifold_section` and `manifold_connection` must not be zero nor exceed 0.1 in
+  size; otherwise they return `domain_error`.
 - `manifold_connection` tries both signs of each eigenvector. It is `not_converged` when no pair
   of points on the two manifolds can be made to meet.
 

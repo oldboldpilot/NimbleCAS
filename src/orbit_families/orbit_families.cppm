@@ -86,7 +86,9 @@ struct SectionPoint {
 };
 
 // The manifold of an unstable orbit where it first meets x = value or y = value, from `count`
-// phases; departures that do not arrive within 20 time units are left out.
+// phases; departures that do not arrive within 20 time units are left out. The offset is a small
+// displacement along the eigenvector: domain_error when it is zero, or larger than 0.1 in size,
+// where the linear approximation has no meaning.
 [[nodiscard]] auto manifold_section(const PeriodicOrbit& orbit, double mu, Manifold which, double offset,
                                     std::size_t count, SectionAxis axis, double value)
     -> Result<std::vector<SectionPoint>>;
@@ -100,7 +102,7 @@ struct ManifoldConnection {
 
 // The cheapest of the joins found on the section: the closest pairs of the two sets of `count`
 // phases, with both phases then adjusted until the positions meet. not_converged when no pair
-// can be made to meet.
+// can be made to meet, domain_error for an offset that manifold_section refuses.
 [[nodiscard]] auto manifold_connection(const PeriodicOrbit& from, const PeriodicOrbit& to, double mu,
                                        double offset, SectionAxis axis, double value, std::size_t count = 40)
     -> Result<ManifoldConnection>;

@@ -1684,7 +1684,7 @@ target_sources(nimblecas_regression PRIVATE
   src/regression/robust.cpp)
 target_link_libraries(nimblecas_regression
   PUBLIC nimblecas_statbase nimblecas_core std_module
-  PRIVATE nimblecas_rng)
+  PRIVATE nimblecas_rng nimblecas_special)
 
 # ---- nimblecas.nonparametric : rank tests, goodness of fit, exact tests, resampling, KDE ----
 add_library(nimblecas_nonparametric ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -4024,6 +4024,8 @@ if(Python3_Interpreter_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/fuzz_tests.py check)
   add_test(NAME policy_check
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/policy_check.py)
+  add_test(NAME module_links_check
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/module_links.py)
   add_test(NAME catalog_check
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/catalog.py check)
   add_test(NAME bindings_check
