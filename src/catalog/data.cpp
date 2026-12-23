@@ -1072,7 +1072,7 @@ constrained_euler_lagrange	auto constrained_euler_lagrange(const Expr& L, std::s
 constrained_euler_lagrange	auto constrained_euler_lagrange(const Expr& L, std::string_view indep, const std::vector<Coordinate>& coords, const std::vector<PfaffianConstraint>& constraints, const std::vector<std::string>& multipliers) -> Result<ConstrainedSystem>	Non-holonomic (Pfaffian) constraints: each coordinate equation becomes d/dt(dL/dq_i') - dL/dq_i - sum_k lambda_k a_{k,i} = 0, and the returned constraint equations are the velocity forms sum_i a_{k,i} q_i' + a_{k,t} = 0.
 lagrange_multipliers	auto lagrange_multipliers(const Expr& f, const std::vector<std::string>& vars, const ExprVector& constraints, const std::vector<std::string>& multipliers) -> Result<MultiplierSystem>	Finite-dimensional Lagrange multipliers: stationary points of f subject to g_k = 0 via grad f = sum_k lambda_k grad g_k. Returns the multiplier system (stationarity per variable + the constraints). `multipliers` names lambda_k (size == constraints.size()).
 classify_pfaffian	auto classify_pfaffian(const ExprVector& coeffs, const std::vector<std::string>& vars) -> Result<ConstraintClass>	Classify a Pfaffian 1-form sum_i coeffs[i] d(vars[i]) = 0 as holonomic (integrable) or non-holonomic. Exact/closed forms and forms in fewer than three variables are holonomic; otherwise the Frobenius condition ω ∧ dω = 0 is tested symbolically. coeffs.size() must equal vars.size().)text",
-R"text(catalog	docs/reference/catalog.md	Every exported function and class with its signature and description, generated from the interfaces and searchable at run time.
+R"text(catalog	docs/reference/catalog.md	Every exported function, searchable by meaning; the registry of areas and features; declarations that do the same.
 CatalogModule	struct CatalogModule	
 CatalogEntry	struct CatalogEntry	
 CatalogMatch	struct CatalogMatch	
@@ -1092,6 +1092,65 @@ catalog_feature_of	auto catalog_feature_of(const CatalogEntry& entry) -> std::op
 catalog_providers	auto catalog_providers(std::string_view question, std::size_t limit = 5) -> std::vector<CatalogProvider>	Who provides what a question asks for: the features of the 40 best answers of catalog_search.
 catalog_similar	auto catalog_similar(std::string_view text, std::size_t limit = 8, double least = 0.45) -> std::vector<CatalogLikeness>	The declarations that may do the same as a given one, most alike first, from `least` on. The text is the name of a declaration of the library ("graph.max_flow"), a C++ declaration that need not exist, with comments, or a name that need not exist. Compared are the words of the names, the comments, and the kinds of the parameters and of the result, where Matrix, BigMatrix and a vector of rows are one kind. A struct is not compared, nor is a member with another member. For a description in words, which has no name and no shape, the result is empty: ask catalog_search.
 catalog_search	auto catalog_search(std::string_view query, std::size_t limit = 20) -> std::vector<CatalogMatch>	The declarations that answer a question in words, best first: "convex hull", "find the zero of a function", "mst". Forms of a word, common synonyms and abbreviations (config/catalog_words.txt) and typing errors are understood. A word counts by where it stands (name, comment, coverage and reference pages, signature, summary of the module) and by how rare it is; a declaration that answers a part of the question comes after those that answer more. Of overloads, one is given: catalog_lookup has the others. The first 1000 characters and 32 words count. Without a word that the library knows, nothing is found. The first call builds the index; calls are safe from several threads.)text",
+R"text(cayley_dickson	docs/reference/cayley_dickson.md	Algebras of dimension 2^n by doubling, sedenions and beyond, with any gamma, over Q, double and symbols.
+BasisProduct	struct BasisProduct	e_i e_j = factor e_index.
+CayleyDicksonAlgebra	class CayleyDicksonAlgebra	
+CayleyDicksonAlgebra::make	static auto make(std::vector<BigRational> gammas) -> Result<CayleyDicksonAlgebra>	gamma_1, ..., gamma_n. domain_error for a 0 and for more than kMaxSteps.
+CayleyDicksonAlgebra::standard	static auto standard(std::size_t steps) -> Result<CayleyDicksonAlgebra>	Every gamma = -1: complex numbers, quaternions, octonions, sedenions, ... for 1, 2, 3, 4, ... steps.
+CayleyDicksonAlgebra::split	static auto split(std::size_t steps) -> Result<CayleyDicksonAlgebra>	The last gamma = +1 and the others -1: split-complex numbers, split-quaternions, split-octonions, ... domain_error for 0 steps.
+CayleyDicksonAlgebra::steps	auto steps() const -> std::size_t	
+CayleyDicksonAlgebra::dimension	auto dimension() const -> std::size_t	
+CayleyDicksonAlgebra::gammas	auto gammas() const -> const std::vector<BigRational>&	
+CayleyDicksonAlgebra::is_standard	auto is_standard() const -> bool	
+CayleyDicksonAlgebra::is_definite	auto is_definite() const -> bool	Whether x conj(x) > 0 for every real x other than 0: exactly when every gamma is below 0.
+CayleyDicksonAlgebra::basis_product	auto basis_product(std::size_t i, std::size_t j) const -> Result<BasisProduct>	domain_error for an index that is not below the dimension.
+CayleyDicksonAlgebra::basis_norm	auto basis_norm(std::size_t i) const -> Result<BigRational>	e_i conj(e_i): the product of -gamma_k over the units k in e_i.
+CayleyDicksonAlgebra::multiplication_table	auto multiplication_table() const -> Result<std::vector<std::vector<BasisProduct>>>	Row i, column j: e_i e_j. not_implemented above kMaxTableDimension.
+CayleyDicksonAlgebra::name	auto name() const -> std::string	"sedenions", "split-octonions" or "Cayley-Dickson algebra (2, -3)".
+CayleyDickson	template <CayleyDicksonScalar S> class CayleyDickson	
+CayleyDickson::make	static auto make(CayleyDicksonAlgebra algebra, std::vector<S> coefficients) -> Result<CayleyDickson>	As many coefficients as the dimension, else domain_error.
+CayleyDickson::basis	static auto basis(CayleyDicksonAlgebra algebra, std::size_t i) -> Result<CayleyDickson>	
+CayleyDickson::scalar	static auto scalar(CayleyDicksonAlgebra algebra, S value) -> Result<CayleyDickson>	
+CayleyDickson::join	static auto join(const CayleyDickson& a, const CayleyDickson& b, const BigRational& gamma) -> Result<CayleyDickson>	(a, b), an element of the double of the algebra of a and b by gamma.
+CayleyDickson::algebra	auto algebra() const -> const CayleyDicksonAlgebra&	
+CayleyDickson::coefficients	auto coefficients() const -> const std::vector<S>&	
+CayleyDickson::halves	auto halves() const -> Result<std::pair<CayleyDickson, CayleyDickson>>	(a, b) with *this = (a, b); domain_error in dimension 1.
+CayleyDickson::is_zero	auto is_zero() const -> bool	
+CayleyDickson::to_string	auto to_string() const -> std::string	"1 - 2 e3 + 1/2 e7"; "0" for zero.
+CayleyDickson::add	auto add(const CayleyDickson& o) const -> Result<CayleyDickson>	Elements of different algebras are domain_error.
+CayleyDickson::subtract	auto subtract(const CayleyDickson& o) const -> Result<CayleyDickson>	
+CayleyDickson::scale	auto scale(const S& s) const -> Result<CayleyDickson>	
+CayleyDickson::negate	auto negate() const -> Result<CayleyDickson>	
+CayleyDickson::conjugate	auto conjugate() const -> Result<CayleyDickson>	
+CayleyDickson::multiply	auto multiply(const CayleyDickson& o) const -> Result<CayleyDickson>	this * o. In large dimensions O(N log N) products of coefficients where every gamma is 1 or -1, and O(N^1.6) else; not_implemented for Expr above kMaxSymbolicProduct.
+CayleyDickson::multiply_by_table	auto multiply_by_table(const CayleyDickson& o) const -> Result<CayleyDickson>	The same by the N^2 products of the full table, for comparison.
+CayleyDickson::trace	auto trace() const -> Result<S>	x + conj(x) and x conj(x), which are numbers: x^2 = trace x - norm_squared. norm_squared is a quadratic form, the sum of basis_norm(i) x_i^2; it can be negative where a gamma is positive.
+CayleyDickson::norm_squared	auto norm_squared() const -> Result<S>	
+CayleyDickson::inner	auto inner(const CayleyDickson& o) const -> Result<S>	Its polar form, half of the trace of x conj(y).
+CayleyDickson::inverse	auto inverse() const -> Result<CayleyDickson>	conj(x) / norm_squared. division_by_zero where norm_squared is 0: x y = 1 has no solution then, up to 3 steps or for a multiple of conj(x). For Expr the norm is taken not to be 0 unless it is 0 for all values.
+CayleyDickson::divide_left	auto divide_left(const CayleyDickson& d) const -> Result<CayleyDickson>	The x that solves d x = this, and the x that solves x d = this. Up to 3 steps d^-1 this and this d^-1; from 4 steps on that is wrong, and a linear system is solved: not_implemented above kMaxExactSolve for BigRational, above kMaxTableDimension for double, and for Expr. division_by_zero where the solution does not exist for each right side, for double also where rounding hides that it does.
+CayleyDickson::divide_right	auto divide_right(const CayleyDickson& d) const -> Result<CayleyDickson>	
+CayleyDickson::pow	auto pow(std::int64_t n) const -> Result<CayleyDickson>	The integer power, which needs no brackets in any of these algebras; x^0 = 1. |n| above 4096 for BigRational, 2^20 for double and 64 for Expr is not_implemented.
+CayleyDickson::commutator	auto commutator(const CayleyDickson& y) const -> Result<CayleyDickson>	x y - y x.
+CayleyDickson::associator	auto associator(const CayleyDickson& y, const CayleyDickson& z) const -> Result<CayleyDickson>	(x y) z - x (y z).
+CayleyDickson::left_alternator	auto left_alternator(const CayleyDickson& y) const -> Result<CayleyDickson>	(x x) y - x (x y) and (y x) x - y (x x): both are 0 for all x and y in an alternative algebra.
+CayleyDickson::right_alternator	auto right_alternator(const CayleyDickson& y) const -> Result<CayleyDickson>	
+CayleyDickson::left_matrix	auto left_matrix() const -> Result<std::vector<std::vector<S>>>	The matrices of y -> x y and y -> y x on columns of coefficients, by rows. not_implemented above kMaxTableDimension.
+CayleyDickson::right_matrix	auto right_matrix() const -> Result<std::vector<std::vector<S>>>	
+CayleyDickson::norm	auto norm() const -> Result<double> requires std::same_as<S, double>	The square root of norm_squared; domain_error where that is negative.
+CayleyDickson::plane	auto plane() const -> Result<ElementPlane> requires std::same_as<S, double>	
+CayleyDickson::exp	auto exp() const -> Result<CayleyDickson> requires std::same_as<S, double>	The sum of x^k / k!. not_implemented in an elliptic plane when two or more coefficients of X are not 0 and the angle is above 2^20, where rounding loses the phase.
+CayleyDickson::log	auto log() const -> Result<CayleyDickson> requires std::same_as<S, double>	The principal logarithm in the plane of x, with the angle in [0, pi]. A negative number has no plane: its angle pi is put on the first e_i with a negative square. domain_error for 0, and in the planes that are not elliptic unless x0 > 0 and norm_squared > 0, where the plane holds no logarithm; not_implemented for x0 < 0 so near to the null cone that rounding decides between these.
+CayleyDickson::power	auto power(double t) const -> Result<CayleyDickson> requires std::same_as<S, double>	exp(t log x); 0 to a positive power is 0, to a negative one division_by_zero, and x^0 = 1. not_implemented for an angle above 2^20.
+CayleyDickson::polar	auto polar() const -> Result<CayleyDicksonPolar> requires std::same_as<S, double>	domain_error for 0, and in the planes that are not elliptic unless norm_squared > 0.
+CayleyDickson::evaluate	auto evaluate(const std::function<std::complex<double>(std::complex<double>)>& f) const -> Result<CayleyDickson> requires std::same_as<S, double>	f(x) for an f with real Taylor coefficients, so that f(conj z) = conj f(z), by its values in the plane of x: f(x0 + i r) in an elliptic plane, f(x0 +- r) in a hyperbolic one, and f and f' at x0 in a parabolic one, f' from f(x0 + 2^-100 i). domain_error where f is not finite, or not real on the real axis.
+CayleyDicksonPolar	struct CayleyDicksonPolar	x = modulus exp(angle axis). Elliptic: axis^2 = -1, angle in [0, pi], modulus > 0. Hyperbolic: axis^2 = 1, angle >= 0, and the modulus has the sign of x0. Parabolic: axis^2 = 0, the angle is the largest absolute value of a coefficient of X / x0, and the modulus is x0. A number has the axis e_i of log, or 0 where the algebra has none.
+as_cayley_dickson	auto as_cayley_dickson(const Quaternion<BigRational>& q) -> Result<CayleyDickson<BigRational>>	
+as_cayley_dickson	auto as_cayley_dickson(const Quaternion<double>& q) -> Result<CayleyDickson<double>>	
+as_cayley_dickson	auto as_cayley_dickson(const Octonion& x) -> Result<CayleyDickson<BigRational>>	
+as_quaternion	auto as_quaternion(const CayleyDickson<BigRational>& x) -> Result<Quaternion<BigRational>>	domain_error unless the algebra is that of the quaternions, or of the octonions, with every gamma = -1.
+as_quaternion	auto as_quaternion(const CayleyDickson<double>& x) -> Result<Quaternion<double>>	
+as_octonion	auto as_octonion(const CayleyDickson<BigRational>& x) -> Result<Octonion>	)text",
 R"text(celestial	docs/reference/celestial.md	Celestial mechanics / astrodynamics, composed from the engine: Kepler e-series (Bessel), equation of the centre, f and g, Stumpff, elements↔state, CR3BP (Jacobi, exact L4/L5, algebraic L1–L3, Routh), J2 averaging + Lagrange/Delaunay, Clohessy–Wiltshire STM, Δv crossovers as algebraic numbers, rigid-body spin stability, C++/LaTeX export.
 FourierTerm	struct FourierTerm	One term c * e^power * trig(harmonic * M), c an exact rational.
 EccentricitySeries	class EccentricitySeries	A finite eccentricity-Fourier series Σ c_{p,k} e^p trig(k M), truncated after e^order: every retained coefficient is EXACT, and the omitted tail is O(e^(order+1)). The full e-power series converges uniformly in M exactly for e below the Laplace limit 0.6627434193... (the root of x exp(sqrt(1+x^2)) = 1 + sqrt(1+x^2)).
