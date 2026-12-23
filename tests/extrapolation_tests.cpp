@@ -313,6 +313,13 @@ auto main() -> int {
                   t.expect(nimblecas::wynn_epsilon(std::span<const double>{bad}) ==
                                std::unexpected(nimblecas::MathError::domain_error),
                            "NaN term");
+                  // The root of a negative number is outside the domain, not too large.
+                  const std::function<double(double)> root = [](double x) { return std::sqrt(x); };
+                  t.expect(nimblecas::richardson_derivative(root, 0.0, 1.0, 4) ==
+                               std::unexpected(nimblecas::MathError::domain_error),
+                           "derivative at the edge of the domain");
+                  t.expect(nimblecas::romberg(root, -1.0, 1.0, 4) == std::unexpected(nimblecas::MathError::domain_error),
+                           "integral across the edge of the domain");
               })
         .run();
 }
