@@ -67,6 +67,7 @@ auto functions(TestContext& t) -> void {
     // psi_1 = sqrt 2 x exp(-x^2/2) / pi^(1/4).
     near(t, oscillator_function(1, 0.7).value(), std::numbers::sqrt2 * 0.7 * std::exp(-0.245) / std::pow(pi, 0.25), 1e-15, "psi 1");
     t.expect(std::isfinite(oscillator_function(5000, 60).value()), "a high state");
+    t.expect(oscillator_function(30, 1.7976931348623157e308) == 0.0, "far outside");
     near(t, morse_levels(10, 1).value().front(), 10 * (1 - std::pow(1 - 0.5 / std::sqrt(20.0), 2)), 1e-14, "Morse");
     t.expect(poschl_teller_levels(2).value() == std::vector{-2.0, -0.5}, "Poschl-Teller");
 }
