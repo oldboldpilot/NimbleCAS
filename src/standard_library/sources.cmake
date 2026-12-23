@@ -79,6 +79,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_extremal_combinatorics.cpp
   src/standard_library/bind_factor.cpp
   src/standard_library/bind_fft.cpp
+  src/standard_library/bind_field_tower.cpp
   src/standard_library/bind_filter.cpp
   src/standard_library/bind_filters.cpp
   src/standard_library/bind_finance.cpp
@@ -193,6 +194,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_random_tests.cpp
   src/standard_library/bind_random_variables.cpp
   src/standard_library/bind_ratint.cpp
+  src/standard_library/bind_rational_tools.cpp
   src/standard_library/bind_reader.cpp
   src/standard_library/bind_recurrence.cpp
   src/standard_library/bind_reduction_formulae.cpp
@@ -346,6 +348,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_extremal_combinatorics
   nimblecas_factor
   nimblecas_fft
+  nimblecas_field_tower
   nimblecas_filter
   nimblecas_filters
   nimblecas_finance
@@ -462,6 +465,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_random_tests
   nimblecas_random_variables
   nimblecas_ratint
+  nimblecas_rational_tools
   nimblecas_reader
   nimblecas_recurrence
   nimblecas_reduction_formulae
