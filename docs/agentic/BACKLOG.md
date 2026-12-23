@@ -83,7 +83,7 @@ Status: `open` · `in progress` · `done (<commit>)` · `deferred (owner, <date>
 | BL-013b | (BL-013) Sums, products, limits and derivatives of functions given as code | done | `numerical_limits`, in batch 15. |
 | BL-013c | (BL-013) Oscillatory integrals | done | `oscillatory`, in batch 15. |
 | BL-013d | (BL-013) Interval arithmetic and certified roots | in progress | `interval_arithmetic`, `certified_roots`. Left: multiple zeros. |
-| BL-013e | (BL-013) Interpolation on grids in several variables and of scattered data | in progress | Running. Grids done: `grid_interpolation`. Left: scattered data. |
+| BL-013e | (BL-013) Interpolation on grids in several variables and of scattered data | in progress | Running. Done: `grid_interpolation`, `scattered_interpolation`. |
 | BL-013f | (BL-013) Cubature on simplices, balls, spheres and infinite ranges in several dimensions | open | - |
 | BL-013g | (BL-013) Boundary value problems with unknown parameters | open | - |
 | BL-013h | (BL-013) Banded and sparse Jacobians for the stiff solvers and `nlsolve` | open | - |
