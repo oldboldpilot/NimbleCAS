@@ -2,16 +2,13 @@
 # This list may only shrink. scripts/fuzz_tests.py check enforces both directions.
 analysis
 analytics
-bitcsp
 bondstrat
-cache
 calcvar
 celestial
 cheigen
 compsense
 constants
 control
-csp
 csp_compile
 csp_dist
 dae
@@ -43,7 +40,6 @@ logic_compile
 logic_dist
 logic_index
 logic_parser
-lp
 marketdata
 matstruct
 mcmc

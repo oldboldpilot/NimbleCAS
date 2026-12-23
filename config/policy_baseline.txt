@@ -53,7 +53,6 @@ computed-subscript 1 src/lie/lie.cppm
 computed-subscript 2 src/logic/logic.cppm
 computed-subscript 3 src/logic_index/logic_index.cppm
 computed-subscript 25 src/logic_parser/logic_parser.cppm
-computed-subscript 1 src/lp/lp.cppm
 computed-subscript 1 src/marketdata/marketdata.cppm
 computed-subscript 36 src/matrix/matrix.cppm
 computed-subscript 28 src/matstruct/matstruct.cppm

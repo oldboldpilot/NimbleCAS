@@ -49,6 +49,11 @@ import nimblecas.parallel;
 
 export namespace nimblecas {
 
+// The elimination runs in 64-bit Rationals and, where an intermediate value does not fit,
+// again over the big rationals: overflow means that an entry of the solution does not fit.
+// Past this many bits in a pivot or right-hand side of the second run, not_implemented.
+inline constexpr std::size_t kMaxBandBits = 20'000;
+
 // Solve a tridiagonal system A*x = rhs by the Thomas algorithm, exactly over Q.
 //
 // For an n x n tridiagonal A: `diag` holds the n diagonal entries b_1..b_n, `sub` holds the
@@ -102,6 +107,20 @@ export namespace nimblecas {
 // ===========================================================================
 // Implementation.
 // ===========================================================================
+namespace nimblecas::detail {
+
+// The second run over the big rationals (bandsolve.cpp). The sizes are already checked.
+[[nodiscard]] auto big_tridiagonal(std::span<const Rational> sub, std::span<const Rational> diag,
+                                   std::span<const Rational> super, std::span<const Rational> rhs)
+    -> Result<std::vector<Rational>>;
+[[nodiscard]] auto big_banded(const Matrix& a, std::size_t lower_bw, std::size_t upper_bw,
+                              const Matrix& b) -> Result<Matrix>;
+[[nodiscard]] auto big_batch(std::span<const Rational> sub, std::span<const Rational> diag,
+                             std::span<const Rational> super, const Matrix& rhs_columns)
+    -> Result<Matrix>;
+
+}  // namespace nimblecas::detail
+
 namespace nimblecas {
 namespace {
 
@@ -233,16 +252,21 @@ auto solve_tridiagonal(std::span<const Rational> sub, std::span<const Rational> 
         return make_error<std::vector<Rational>>(MathError::domain_error);
     }
     auto factor = factor_tridiagonal(sub, diag, super);
-    if (!factor) {
-        return make_error<std::vector<Rational>>(factor.error());
+    auto x = factor ? solve_with_factor(*factor, rhs)
+                    : Result<std::vector<Rational>>{make_error<std::vector<Rational>>(
+                          factor.error())};
+    if (x == std::unexpected(MathError::overflow)) {
+        return detail::big_tridiagonal(sub, diag, super, rhs);
     }
-    return solve_with_factor(*factor, rhs);
+    return x;
 }
 
 // --- banded LU (Doolittle, no pivoting, band-restricted) --------------------
 
-auto solve_banded(const Matrix& a, std::size_t lower_bw, std::size_t upper_bw, const Matrix& b)
-    -> Result<Matrix> {
+namespace {
+
+[[nodiscard]] auto solve_banded_narrow(const Matrix& a, std::size_t lower_bw, std::size_t upper_bw,
+                                       const Matrix& b) -> Result<Matrix> {
     if (!a.is_square() || b.rows() != a.rows() || b.cols() != 1) {
         return make_error<Matrix>(MathError::domain_error);
     }
@@ -323,6 +347,17 @@ auto solve_banded(const Matrix& a, std::size_t lower_bw, std::size_t upper_bw, c
     return Matrix::from_rows(std::move(rows));
 }
 
+}  // namespace
+
+auto solve_banded(const Matrix& a, std::size_t lower_bw, std::size_t upper_bw, const Matrix& b)
+    -> Result<Matrix> {
+    auto x = solve_banded_narrow(a, lower_bw, upper_bw, b);
+    if (x == std::unexpected(MathError::overflow)) {
+        return detail::big_banded(a, lower_bw, upper_bw, b);
+    }
+    return x;
+}
+
 // --- batched multi-RHS tridiagonal (parallel over columns) ------------------
 
 auto solve_tridiagonal_batch(std::span<const Rational> sub, std::span<const Rational> diag,
@@ -336,6 +371,9 @@ auto solve_tridiagonal_batch(std::span<const Rational> sub, std::span<const Rati
 
     // Factor the shared operator once; every column reuses it read-only.
     auto factor = factor_tridiagonal(sub, diag, super);
+    if (factor == std::unexpected(MathError::overflow)) {
+        return detail::big_batch(sub, diag, super, rhs_columns);
+    }
     if (!factor) {
         return make_error<Matrix>(factor.error());
     }
@@ -355,7 +393,13 @@ auto solve_tridiagonal_batch(std::span<const Rational> sub, std::span<const Rati
         },
         std::size_t{1});
 
-    // Surface the first per-column failure (e.g. overflow) on the railway.
+    if (std::ranges::any_of(column_results, [](const auto& col) {
+            return col == std::unexpected(MathError::overflow);
+        })) {
+        return detail::big_batch(sub, diag, super, rhs_columns);
+    }
+
+    // Surface the first per-column failure on the railway.
     for (const auto& col : column_results) {
         if (!col) {
             return make_error<Matrix>(col.error());

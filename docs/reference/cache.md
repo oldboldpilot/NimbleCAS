@@ -29,7 +29,8 @@ distinct keys rarely contend on the same mutex.
 explicit ExprMemo(std::size_t shard_count = 64);
 ```
 
-Creates a memo with `shard_count` independently-locked shards (must be `> 0`).
+Creates a memo with `shard_count` independently-locked shards. A count of `0` is
+raised to `1`. A count above `kMaxExprMemoShards` (`4096`) is cut to `4096`.
 
 ### Methods
 
@@ -54,9 +55,10 @@ any structurally-equal expression.
 3. Re-acquire the lock, **double-check** in case another thread computed the
    same key concurrently, then insert.
 
-`get_or_compute_value` wraps `get_or_compute` and asserts the cached value is
-never an error branch — a value-only memo instance is only ever used with a
-single total transform.
+`get_or_compute_value` wraps `get_or_compute`. When the key holds an error from
+an earlier `get_or_compute` on the same memo, `compute` is called again and its
+value is returned without being cached. A memo used only with `get_or_compute_value`
+is used with a single total transform.
 
 ## Example
 

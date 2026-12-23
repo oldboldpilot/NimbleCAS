@@ -123,7 +123,8 @@ auto tridiagonal(const Vec& pool, const Vec& rhs, std::size_t n) -> fuzz::Verdic
 }  // namespace
 
 auto main() -> int {
-    const auto entry = fuzz::mixed(fuzz::small_rationals(6), fuzz::rationals(), 0.05);
+    // The odd large entry drives the elimination past 64 bits.
+    const auto entry = fuzz::mixed(fuzz::small_rationals(6), fuzz::rationals(), 0.15);
     const auto pool = fuzz::vectors_of(entry, 1, 40);
     const auto diagonal = fuzz::vectors_of(entry, 0, 6);
     const auto size = fuzz::mapped(fuzz::integers(1, 6),
