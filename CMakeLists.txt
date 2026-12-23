@@ -3432,6 +3432,20 @@ target_link_libraries(arithmetic_algorithms_tests
 add_test(NAME arithmetic_algorithms_tests COMMAND arithmetic_algorithms_tests)
 nimblecas_add_fuzz(arithmetic_algorithms nimblecas_bigint)
 
+# ---- nimblecas.classic_algorithms : trees, Huffman codes, storage models, squares, cycles ----
+add_library(nimblecas_classic_algorithms ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_classic_algorithms PUBLIC
+  FILE_SET CXX_MODULES FILES src/classic_algorithms/classic_algorithms.cppm)
+target_sources(nimblecas_classic_algorithms PRIVATE src/classic_algorithms/classic_algorithms.cpp src/classic_algorithms/trees.cpp)
+target_link_libraries(nimblecas_classic_algorithms
+  PUBLIC nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_finite_field)
+add_executable(classic_algorithms_tests tests/classic_algorithms_tests.cpp)
+target_link_libraries(classic_algorithms_tests
+  PRIVATE nimblecas_classic_algorithms nimblecas_core nimblecas_testing std_module)
+add_test(NAME classic_algorithms_tests COMMAND classic_algorithms_tests)
+nimblecas_add_fuzz(classic_algorithms)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC

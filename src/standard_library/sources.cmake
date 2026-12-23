@@ -25,6 +25,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_calcvar.cpp
   src/standard_library/bind_celestial.cpp
   src/standard_library/bind_chaos.cpp
+  src/standard_library/bind_classic_algorithms.cpp
   src/standard_library/bind_collocation.cpp
   src/standard_library/bind_combinatorial_generation.cpp
   src/standard_library/bind_combinatorics.cpp
@@ -206,6 +207,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_calcvar
   nimblecas_celestial
   nimblecas_chaos
+  nimblecas_classic_algorithms
   nimblecas_collocation
   nimblecas_combinatorial_generation
   nimblecas_combinatorics
