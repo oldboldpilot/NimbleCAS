@@ -101,6 +101,8 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | `nimblecas.heun_functions` | [heun_functions.md](reference/heun_functions.md) | Heun functions (DLMF 31). |
 | `nimblecas.confluent_heun` | [confluent_heun.md](reference/confluent_heun.md) | The four confluent forms of Heun's equation: solutions with given initial values and the one analytic at 0. |
 | `nimblecas.painleve` | [painleve.md](reference/painleve.md) | Painleve transcendents (DLMF 32). |
+| `nimblecas.painleve_transformations` | [painleve_transformations.md](reference/painleve_transformations.md) | Symmetries and Baecklund transformations of the Painleve equations II to VI. |
+| `nimblecas.painleve_rational` | [painleve_rational.md](reference/painleve_rational.md) | Exact rational solutions of Painleve II and IV and their polynomials. |
 | `nimblecas.wide_linear_ode` | [wide_linear_ode.md](reference/wide_linear_ode.md) | Continuation of solutions of second-order linear equations with polynomial coefficients, in 512 bits. |
 | `nimblecas.wide_tridiagonal` | [wide_tridiagonal.md](reference/wide_tridiagonal.md) | Eigenvalues and eigenvectors of real tridiagonal matrices, in 512 bits. |
 | `nimblecas.modular_functions` | [modular_functions.md](reference/modular_functions.md) | The elliptic modular function, Klein's invariant and Dedekind's eta function (DLMF 23.15). |
