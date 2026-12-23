@@ -38,7 +38,7 @@ auto matrix(const std::vector<i64>& entries, i64 width) -> IntegerMatrix {
     }
     return out;
 }
-auto apply(const IntegerMatrix& a, const std::vector<BigInt>& x) -> std::vector<BigInt> {
+auto image_of(const IntegerMatrix& a, const std::vector<BigInt>& x) -> std::vector<BigInt> {
     std::vector<BigInt> out;
     for (const auto& r : a) {
         BigInt sum;
@@ -127,7 +127,7 @@ auto linear(const std::vector<i64>& entries, i64 width, const std::vector<i64>& 
     for (auto&& [k, v] : std::views::zip(known, seed)) {
         k = big(v);
     }
-    std::vector<BigInt> b = apply(a, known);
+    std::vector<BigInt> b = image_of(a, known);
     const bool solvable = seed.empty() || seed.front() % 2 == 0;
     if (!solvable) {
         b.front() = b.front() + big(1);
@@ -140,11 +140,11 @@ auto linear(const std::vector<i64>& entries, i64 width, const std::vector<i64>& 
         return holds(!solvable, "missed a solution");
     }
     const LinearSolution& found = **s;
-    if (apply(a, found.particular) != b) {
+    if (image_of(a, found.particular) != b) {
         return "the particular solution is wrong";
     }
     for (const auto& k : found.kernel) {
-        if (std::ranges::any_of(apply(a, k), [](const BigInt& v) { return !v.is_zero(); })) {
+        if (std::ranges::any_of(image_of(a, k), [](const BigInt& v) { return !v.is_zero(); })) {
             return "a kernel vector is wrong";
         }
     }

@@ -127,6 +127,7 @@ auto bind_symint(Library& library) -> void;
 auto bind_tensor_algebra(Library& library) -> void;
 auto bind_umbral(Library& library) -> void;
 auto bind_vectorcalc(Library& library) -> void;
+auto bind_wave_mechanics(Library& library) -> void;
 auto bind_wavelets(Library& library) -> void;
 auto bind_yieldcurve(Library& library) -> void;
 auto bind_ztransform(Library& library) -> void;
@@ -251,6 +252,7 @@ auto bind_all(Library& library) -> void {
     bind_tensor_algebra(library);
     bind_umbral(library);
     bind_vectorcalc(library);
+    bind_wave_mechanics(library);
     bind_wavelets(library);
     bind_yieldcurve(library);
     bind_ztransform(library);

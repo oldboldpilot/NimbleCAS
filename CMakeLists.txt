@@ -2684,7 +2684,7 @@ nimblecas_add_fuzz(fractional nimblecas_fuzz_exact)
 nimblecas_add_fuzz(graph nimblecas_bigint)
 nimblecas_add_fuzz(integers nimblecas_fuzz_exact)
 nimblecas_add_fuzz(diophantine nimblecas_fuzz_exact)
-nimblecas_add_fuzz(padic nimblecas_fuzz_exact)
+nimblecas_add_fuzz(padic nimblecas_fuzz_exact nimblecas_integers)
 
 # ---- nimblecas.standard_library : every function that text can call, bound from the interfaces ----
 include(src/standard_library/sources.cmake)
@@ -2754,6 +2754,18 @@ target_link_libraries(statistical_mechanics_tests
   PRIVATE nimblecas_statistical_mechanics nimblecas_reader nimblecas_evalnum nimblecas_testing std_module)
 add_test(NAME statistical_mechanics_tests COMMAND statistical_mechanics_tests)
 nimblecas_add_fuzz(statistical_mechanics nimblecas_symbolic nimblecas_reader nimblecas_evalnum)
+
+# ---- nimblecas.wave_mechanics : the Schroedinger equation for one particle ----
+add_library(nimblecas_wave_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_wave_mechanics PUBLIC
+  FILE_SET CXX_MODULES FILES src/wave_mechanics/wave_mechanics.cppm)
+target_sources(nimblecas_wave_mechanics PRIVATE src/wave_mechanics/wave_mechanics.cpp)
+target_link_libraries(nimblecas_wave_mechanics
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_special nimblecas_quadrature)
+add_executable(wave_mechanics_tests tests/wave_mechanics_tests.cpp)
+target_link_libraries(wave_mechanics_tests PRIVATE nimblecas_wave_mechanics nimblecas_testing std_module)
+add_test(NAME wave_mechanics_tests COMMAND wave_mechanics_tests)
+nimblecas_add_fuzz(wave_mechanics)
 
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
