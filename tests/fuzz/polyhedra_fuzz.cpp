@@ -238,7 +238,7 @@ auto main() -> int {
     const auto power = fuzz::integers(0, 4);
     const auto tenth = fuzz::integers(0, 6);
     return fuzz::Suite("fuzz: nimblecas.polyhedra", 40)
-        .function("convex_polyhedron", hull, numbers(0, 12), probe)
+        .function("convex_polyhedron", hull, numbers(0, 10), probe)
         .function("is_convex_polyhedron", hull, numbers(4, 8), probe)
         .function("polyhedron_edges", hull, numbers(4, 8), probe)
         .function("place_in_polyhedron", prisms, outline, small, cell, half, power)

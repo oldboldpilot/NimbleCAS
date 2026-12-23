@@ -80,6 +80,12 @@ auto main() -> int {
                   points.insert(points.begin(), {at(0, 0, 0), at(1, 0, 0), cube.corners.back()});
                   const Polyhedron hull = convex_polyhedron(points).value();
                   t.expect(hull.corners.size() == 8 && hull.corners.front() == cube.corners.back() && hull.faces.size() == 6 && polyhedron_volume(hull) == z(8), "a cube");
+                  // The middles of all edges are on the hull, but no corners of it.
+                  for (const PolyhedronEdge& e : polyhedron_edges(cube).value()) {
+                      points.push_back(space_point_between(cube.corners.at(e.corners[0]), cube.corners.at(e.corners[1]), z(1, 2)));
+                  }
+                  const auto same = convex_polyhedron(points);
+                  t.expect(same && same->corners == hull.corners && same->faces.size() == 6 && is_convex_polyhedron(*same) == true, "points on the edges");
                   t.expect(convex_polyhedron({}) == kDomain && convex_polyhedron(std::array{at(0, 0, 0), at(1, 0, 0), at(0, 1, 0), at(1, 1, 0)}) == kDomain && convex_polyhedron(std::vector(1001, at(0, 0, 0))) == kOverflow, "limits");
               })
         .test("other solids",
@@ -99,6 +105,8 @@ auto main() -> int {
                   t.expect(edge_angle(prism, 3, 8) == angle_of_steps(18) && edge_angle(prism, 2, 7) == angle_of_steps(3) && edge_angle(prism, 0, 1) == angle_of_steps(6) && edge_angle(prism, 0, 2) == kDomain, "angles at edges");
                   t.expect(std::abs(corner_angle(prism, 3).value() - 1.5 * std::numbers::pi) < 1e-14 && std::abs(corner_angle(cube, 0).value() - 0.5 * std::numbers::pi) < 1e-14 && corner_angle(cube, 8) == kDomain, "angles at corners");
                   t.expect(place_in_polyhedron(prism, at(1, 1, 1)) == Place::boundary && place_in_polyhedron(prism, space_point(q(1), q(1, 2), q(1))) == Place::inside && place_in_polyhedron(prism, space_point(q(1), q(3, 2), q(1))) == Place::outside && place_in_polyhedron(prism, space_point(q(1), q(3, 2), q(3))) == Place::outside && place_in_polyhedron(prism, at(0, 0, 0)) == Place::boundary && place_in_polyhedron(prism, at(0, 0, 4)) == Place::outside, "places");
+                  // From here the direction (1, 1, 1) goes through two faces of the cube.
+                  t.expect(place_in_polyhedron(cube, space_point(q(-2), q(-3, 2), q(-5, 4))) == Place::outside, "a point before the cube");
               })
         .test("measures",
               [&](TestContext& t) {

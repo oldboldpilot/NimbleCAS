@@ -145,6 +145,7 @@ struct Wrap {
     const Points& points;
     std::vector<Face> faces;
     std::map<Pair, std::size_t> sides;
+    bool whole = true;  // each face has an area, and each side is in one face
 
     // The corners of the hull of the points on the plane through a, across the normal, turning to the
     // left as seen from its tip. All other points are on the other side.
@@ -170,7 +171,7 @@ struct Wrap {
                 }
             }
             at = next;
-        } while (at != on.front());
+        } while (at != on.front() && face.size() < on.size());
         return face;
     }
     // The normal of the face over the edge from a along u, if all points are on one side of a plane
@@ -190,7 +191,8 @@ struct Wrap {
     }
     auto add(Face face) -> void {
         const std::size_t index = faces.size();
-        each_side(face, [&](std::size_t a, std::size_t b) { sides.try_emplace(Pair{a, b}, index); });
+        each_side(face, [&](std::size_t a, std::size_t b) { whole = sides.try_emplace(Pair{a, b}, index).second && whole; });
+        whole = whole && face.size() >= 3;
         faces.push_back(std::move(face));
     }
 };
@@ -345,7 +347,7 @@ auto convex_polyhedron(std::span<const SpacePoint> points) -> Result<Polyhedron>
     std::ranges::sort(sorted, before);
     const auto same = std::ranges::unique(sorted);
     sorted.erase(same.begin(), same.end());
-    Wrap wrap{.points = sorted, .faces = {}, .sides = {}};
+    Wrap wrap{.points = sorted, .faces = {}, .sides = {}, .whole = true};
 
     // All points are at x >= that of the first one, and on this plane at y >= that too. From it turn about
     // the line through the first point along z, and then, if only a line is on the plane found, about that line.
@@ -359,7 +361,7 @@ auto convex_polyhedron(std::span<const SpacePoint> points) -> Result<Polyhedron>
         normal = wrap.turned(first, minus(on.back(), first), normal).value_or(normal);
     }
     wrap.add(wrap.face_on(first, normal));
-    for (std::size_t i = 0; i < wrap.faces.size(); ++i) {
+    for (std::size_t i = 0; i < wrap.faces.size() && wrap.whole; ++i) {
         const Face face = wrap.faces[i];
         const SpacePoint& start = sorted[face[0]];
         const SpacePoint out = space_cross(minus(sorted[face[1]], start), minus(sorted[face[2]], start));
@@ -369,6 +371,10 @@ auto convex_polyhedron(std::span<const SpacePoint> points) -> Result<Polyhedron>
                 wrap.add(wrap.face_on(sorted[b], next.value_or(out)));
             }
         });
+    }
+
+    if (!wrap.whole) {
+        return make_error<Polyhedron>(MathError::not_implemented);  // a check: no points are known for it
     }
 
     // Number the corners as they were given.
