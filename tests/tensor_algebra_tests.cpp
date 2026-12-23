@@ -98,6 +98,12 @@ auto main() -> int {
                       const Expr other = fn(name, mul({plus({big, num(1)}), pow(x, 2)}));
                       t.expect(prove_zero(plus({f, neg(other)})) != Proof::yes, "two different large numbers");
                   }
+                  const Expr nested = fn("atan", Expr::power(mul({ratio(9, 5), num(-2)}), pow(num(2), 4)));
+                  is(plus({pow(plus({nested, num(1)}), 2), neg(pow(nested, 2)), mul({num(-2), nested}), num(-1)}), Proof::yes,
+                     "an exponent to be evaluated");
+                  is(plus({Expr::power(x, pow(num(2), 2)), neg(pow(x, 4))}), Proof::yes, "x^2^2 = x^4");
+                  const Expr high = pow(plus({x, num(1)}), 512);
+                  is(plus({pow(plus({high, num(1)}), 2), neg(pow(high, 2)), mul({num(-2), high}), num(-1)}), Proof::yes, "a power too high to expand");
                   is(plus({pow(fn("sin", big), 2), pow(fn("cos", big), 2), num(-1)}), Proof::yes, "at a large number");
                   is(plus({Expr::power(plus({pow(x, 2), num(1)}), ratio(3, 2)),
                            neg(mul({plus({pow(x, 2), num(1)}),
