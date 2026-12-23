@@ -39,9 +39,11 @@ auto main() -> int {
         .test("cow_write_when_unique_does_not_copy",
               [](TestContext& t) {
                   auto p = CowPtr<std::vector<int>>::make(std::vector<int>{10});
-                  const auto* before = p.operator->();
+                  const std::weak_ptr<const std::vector<int>> before = p.operator->();  // no use_count
                   p.write().push_back(20);  // sole owner: no detach expected
-                  t.expect_eq(p.operator->(), before, "unique payload mutated in place");
+                  const auto after = p.operator->();
+                  t.expect(!before.owner_before(after) && !after.owner_before(before),
+                           "unique payload mutated in place");
                   t.expect_eq(p.read().size(), std::size_t{2}, "value updated");
               })
         .test("result_carries_value",

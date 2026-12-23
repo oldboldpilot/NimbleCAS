@@ -41,6 +41,9 @@ and extend that boundary; don't blur it. See `docs/reference/limits.md` and
   `[[gnu::target(...)]]` per-function attributes rather than global `-mavx512f`, TBB on
   Linux/macOS and PPL on Windows for parallelism, and the **internal `nimblecas.testing`
   framework only** — do not add GTest, Catch2, or any other external test dependency.
+- **The gate:** `python scripts/policy_check.py` (ctest `policy_check`, Rule 77) fails on raw
+  pointers, function pointers included, and on the other rules a script can check. The debt in
+  `config/policy_baseline.txt` may only shrink.
 - **`config/update_policy.txt`** covers commit/PR mechanics and the authorship policy
   below (again, a shared document — the Python-bot-specific sections don't apply to
   this C++ engine).
@@ -86,6 +89,11 @@ All test executables register with **ctest** (`ctest --test-dir build`); every n
 feature or bugfix should ship with a test in `tests/`, following the existing files'
 conventions (`nimblecas.testing::TestSuite`/`TestContext`, hand-verified exact expected
 values — not vague tolerance checks — wherever the math is exact).
+
+Every exported function also has a **fuzz test** in `tests/fuzz/` (Code Policy Rule 76), written
+with the internal `nimblecas.fuzz`. Start with `python scripts/fuzz_tests.py generate <module>`;
+the ctest `fuzz_coverage` fails when a function has none. See
+[docs/testing/fuzzing.md](docs/testing/fuzzing.md).
 
 ## Documentation conventions
 

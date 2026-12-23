@@ -132,17 +132,44 @@ The wide-arithmetic tower — lifting the `int64` overflow ceiling (`int64 Ratio
 | `nimblecas.bigalgpoly` | [bigalgpoly.md](reference/bigalgpoly.md) | `BigAlgebraicPoly` — dense polynomials over a `BigNumberField` (embed/divide/gcd/monic/evaluate); the unbounded mirror of `algpoly`. |
 | `nimblecas.bigfrobenius` | [bigfrobenius.md](reference/bigfrobenius.md) | Minimal polynomial / invariant factors over `BigRational` via the Smith normal form of `x·I − A` — the unbounded mirror of `frobenius`. |
 | `nimblecas.bigfactor` | [bigfactor.md](reference/bigfactor.md) | `factor_over_Q` over `BigRationalPoly` (Yun → Kronecker) — the overflow-free mirror of `factor`, `not_implemented` past its search budget. |
+| `nimblecas.bigratpoly` | [bigratpoly.md](reference/bigratpoly.md) | Univariate polynomials with unbounded rational coefficients: arithmetic, division, gcd, evaluation, exact over Q. |
+| `nimblecas.splitfield` | [splitfield.md](reference/splitfield.md) | Splitting-field construction over Q on `int64` rationals; `bigsplitfield` is its unbounded mirror. |
 | `nimblecas.bigsplitfield` | [bigsplitfield.md](reference/bigsplitfield.md) | Trager splitting-field construction over Q on `BigRational` — builds e.g. the degree-6 splitting field of `x^3−2` that the int64 `splitfield` overflows on. |
 
 Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime; regular workloads GPU-offloadable, irregular ones CPU/distributed):
 
 | Module | Reference | Summary |
 | :--- | :--- | :--- |
+| `nimblecas.graph` | [graph.md](reference/graph.md) | Exact algorithms on explicit graphs: components, cuts, shortest paths, flows, matchings, colouring and clique with stated bounds, spanning tree counts, chromatic polynomial, isomorphism; answers carry certificates where they have one. |
 | `nimblecas.search` | [search.md](reference/search.md) | Graph/tree search (BFS, DFS, IDDFS, Dijkstra, A*, IDA*, weighted A*, greedy, beam, bidirectional, tabu) + dynamic programming (edit-distance/LCS/knapsack) in recursive, iterative, and parallel forms. |
 | `nimblecas.search_dist` | [search_dist.md](reference/search_dist.md) | Distributed graph algorithmics over `taskdag`: round-based frontier relaxation over `WireGraph` data under `min_plus` (shortest paths) and `max_min` (widest bottleneck) semirings; exact costs, SSSP/A*/BFS/Floyd-Warshall/MST/K-core/triangle counting, and quadratic SCC. |
 | `nimblecas.planning` | [planning.md](reference/planning.md) | Classical SAS+ planning: delete-relaxation heuristics (`h_max` admissible, `h_add` sum, `h_ff` relaxed plan with preferred operators), optimal A* search, and satisficing greedy search with mandatory plan validation. |
 | `nimblecas.planning_dist` | [planning_dist.md](reference/planning_dist.md) | Distributed SAS+ planning over `taskdag`: the coordinator owns the open and closed lists, workers expand and evaluate and own nothing. A* expands a whole f-layer per round, which is a legal A* order and so keeps OPTIMALITY -- the plan costs exactly what `astar_plan`'s does, though where several optima exist it may be a different one. Satisficing greedy search with a configurable beam; every plan replayed before it is returned. |
+| `nimblecas.quaternion` | [quaternion.md](reference/quaternion.md) | Quaternions (exact and double), rotations, Euler angles, spherical interpolation; exact octonions. |
+| `nimblecas.hypercomplex` | [hypercomplex.md](reference/hypercomplex.md) | Dual, split-complex and multicomplex numbers, multicomplex-step derivatives, Clifford algebras Cl(p,q,r). |
+| `nimblecas.mcp` | [mcp.md](reference/mcp.md) | Model Context Protocol server: agents search the functions, read their conditions and compute. Program `nimblecas_mcp`. |
+| `nimblecas.stochastic_calculus` | [stochastic_calculus.md](reference/stochastic_calculus.md) | Symbolic stochastic calculus: Ito, Stratonovich and other integrals, generator, Fokker-Planck, Feynman-Kac, Girsanov, Lamperti, closed forms. |
+| `nimblecas.odesolve` | [odesolve.md](reference/odesolve.md) | Numerical initial and boundary value problems: explicit, stiff, DAE and symplectic solvers with dense output, events and sensitivities. |
+| `nimblecas.tensor_algebra` | [tensor_algebra.md](reference/tensor_algebra.md) | Tensor fields of any rank: algebra, curvature, covariant and Lie derivatives, changes of coordinates, three-valued zero test. |
+| `nimblecas.diffgeom` | [diffgeom.md](reference/diffgeom.md) | Differential geometry of parametrized curves and surfaces. |
+| `nimblecas.angular_momentum` | [angular_momentum.md](reference/angular_momentum.md) | Exact Clebsch-Gordan, 3j, 6j and 9j coefficients, Gaunt integrals, rotation matrices, Lande factors. |
+| `nimblecas.wave_mechanics` | [wave_mechanics.md](reference/wave_mechanics.md) | The Schroedinger equation: bound states, hydrogen, scattering and phase shifts, bands, WKB, perturbation series, time evolution. |
+| `nimblecas.nuclear` | [nuclear.md](reference/nuclear.md) | Nuclear masses, decay networks, shell model, reaction kinematics and cross sections. |
+| `nimblecas.statistical_mechanics` | [statistical_mechanics.md](reference/statistical_mechanics.md) | Ensembles, thermodynamics from a partition function, quantum gases, heat capacities, virial coefficients, Ising models. |
+| `nimblecas.homology` | [homology.md](reference/homology.md) | Exact Smith normal form; chain, simplicial and cubical complexes; homology and cohomology over Z, Q and Z/p; cup product. |
+| `nimblecas.persistence` | [persistence.md](reference/persistence.md) | Filtrations, persistent homology and barcodes, diagram distances, discrete Morse theory, simplicial maps and degrees. |
+| `nimblecas.knots` | [knots.md](reference/knots.md) | Planar diagrams and braids; Jones, Alexander and HOMFLY-PT polynomials, signature, Seifert matrix, knot group. |
+| `nimblecas.surfaces` | [surfaces.md](reference/surfaces.md) | Classification of surfaces, group presentations with a budgeted triviality test, surgery homology, 4-manifold forms. |
+| `nimblecas.homotopy` | [homotopy.md](reference/homotopy.md) | Simplicial sets, Steenrod squares, Hopf invariant, Hurewicz, Sullivan minimal models, table of homotopy groups of spheres. |
+| `nimblecas.standard_library` | [standard_library.md](reference/standard_library.md) | Every function of NimbleCAS that text can call, bound automatically from the interfaces. |
+| `nimblecas.library` | [library.md](reference/library.md) | Functions called by name with run-time values: text to values, checked arguments, evaluation of calls within expressions. |
+| `nimblecas.catalog` | [catalog.md](reference/catalog.md) | Every exported function and class with its signature and description, generated from the interfaces and searchable at run time. |
+| `nimblecas.umbral` | [umbral.md](reference/umbral.md) | Umbral calculus over Q: delta operators, Sheffer, Appell and basic sequences, umbral composition, connection constants, Riordan arrays. |
+| `nimblecas.stationary` | [stationary.md](reference/stationary.md) | Jacobi, Gauss-Seidel, SOR and SSOR iterations for sparse linear systems. |
+| `nimblecas.fractional` | [fractional.md](reference/fractional.md) | Mittag-Leffler function, exact fractional power rule, discretised Riemann-Liouville, Caputo and Grunwald-Letnikov operators, fractional initial value problems. |
+| `nimblecas.quadrature` | [quadrature.md](reference/quadrature.md) | Numerical integration with error estimates: adaptive Gauss-Kronrod on finite and infinite ranges, tanh-sinh for end singularities, principal values, boxes in 2 to 15 dimensions, and Gauss rules. |
 | `nimblecas.sat` | [sat.md](reference/sat.md) | Boolean SAT: DPLL, CDCL (1-UIP learning), WalkSAT, GSAT, `solve_portfolio`, and distributed `solve_shard`. Complete solvers are worst-case exponential. |
+| `nimblecas.maxsat` | [maxsat.md](reference/maxsat.md) | Weighted partial MaxSAT: three complete solvers (core-guided OLL, linear search with an adder circuit, branch and bound), local search, and the DIMACS WCNF format. A spent budget gives bounds, never a claimed optimum. |
 | `nimblecas.sat_compile` | [sat_compile.md](reference/sat_compile.md) | CNF-to-source compiler: lowers formulas to C++23, CUDA C++, or Triton Python source text; complete bit-parallel exhaustive enumeration ($2^n$, $\le 63$ vars) vs incomplete WalkSAT stochastic local search (SKC, probSAT, Novelty+, AdaptNovelty+). |
 | `nimblecas.sat_dist` | [sat_dist.md](reference/sat_dist.md) | Distributed SAT solving over `taskdag`: portfolio search and exact cube-and-conquer space partitioning; complete cluster-wide UNSAT proofs, verified over SGEE with models checked against original formulas. |
 | `nimblecas.csp` | [csp.md](reference/csp.md) | Finite-domain constraint satisfaction: AC-3 arc consistency, backtracking, forward checking, parallel search, plus the declarative `WireCsp` form (eight constraint kinds) that can be serialised and compiled; `as_csp` converts back so the same problem runs through every solver. Linear constraints whose weighted sum could overflow are refused at validation rather than evaluated. |
@@ -191,6 +218,11 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.constants` | [constants.md](reference/constants.md) | Arbitrary-precision π/e/γ/ln2/ln10/√2/golden/Catalan as `BigFloat`. |
 | `nimblecas.symconst` | [symconst.md](reference/symconst.md) | Named mathematical-constant `Expr` **leaves** (π, e, γ, φ) + a numeric-evaluation bridge to `constants`. |
 | `nimblecas.numbertheory` | [numbertheory.md](reference/numbertheory.md) | Extended GCD, `mod_inverse`, Miller–Rabin, `next_prime`, CRT, Jacobi — crypto number-theory over `BigInt`. |
+| `nimblecas.integers` | [integers.md](reference/integers.md) | Primality with certificates, factoring, arithmetic functions, roots and logarithms modulo m. |
+| `nimblecas.diophantine` | [diophantine.md](reference/diophantine.md) | Hermite form, linear systems, Pell and binary quadratic equations, sums of squares, coins, Dirichlet characters and Gauss sums, LLL. |
+| `nimblecas.padic` | [padic.md](reference/padic.md) | p-adic numbers with precision tracking, Hensel lifting, roots, exp and log, Hilbert symbols, Hasse-Minkowski. |
+| `nimblecas.groebner` | [groebner.md](reference/groebner.md) | Groebner bases over Q: membership with certificates, elimination, operations on ideals, dimension, zero-dimensional systems, implicitization. |
+| `nimblecas.algebraic_geometry` | [algebraic_geometry.md](reference/algebraic_geometry.md) | Plane curves (singularities, intersection multiplicity, genus, conics) and elliptic curves over Q and F_p. |
 | `nimblecas.rng` | [rng.md](reference/rng.md) | Counter-based parallel RNG (Threefry) + splitmix64 seeding — partition-independent / thread-count-independent draws. |
 | `nimblecas.mcmc` | [mcmc.md](reference/mcmc.md) | Metropolis–Hastings MCMC on the parallel RNG; per-chain seed `splitmix64(seed ^ chain)`. |
 | `nimblecas.montecarlo` | [montecarlo.md](reference/montecarlo.md) | Monte Carlo integration / estimation + sample statistics — numerical. |
@@ -276,6 +308,7 @@ Tooling, front-end & integration:
 
 | Module | Reference | Summary |
 | :--- | :--- | :--- |
+| `nimblecas.fuzz` | [fuzz.md](reference/fuzz.md) | Internal fuzz tester: argument domains, contract checks from a signature, laws, shrinking. |
 | `nimblecas.testing` | [testing.md](reference/testing.md) | Internal, dependency-free test framework (`TestSuite`/`TestContext`) wired to ctest. |
 | `nimblecas.webexport` | [webexport.md](reference/webexport.md) | JSON export bridge — serializes plot data + documents to the contract the `web/` front-end renders (the JSON analogue of `svgplot`). |
 | `nimblecas.execdoc` | [execdoc.md](reference/execdoc.md) | Executable document engine (§7.13): runs ` ```nimblecas ` cells over `reader`+`simplify`+`diff`, incremental cache, HTML/MathJax render — a data bridge, honest exact results with captured cell errors. |
@@ -297,6 +330,7 @@ integration tests — each is run and its rendered LaTeX asserted verbatim by a 
 | Document | What it covers |
 | :--- | :--- |
 | [Sanitizers & memory-safety](testing/sanitizers.md) | ASan/UBSan/LSan/TSan + valgrind status and how to run each (MemorySanitizer is not used). |
+| [Fuzz testing](testing/fuzzing.md) | `nimblecas.fuzz`: writing, generating and running fuzz tests; the coverage gate (Rule 76). |
 | [Internal test framework](reference/testing.md) | The `nimblecas.testing` runner and ctest integration. |
 
 ## Module-dependency diagram

@@ -241,8 +241,8 @@ inline constexpr bool always_false = false;
         }
     }
     // A supplied range must be finite, else it would emit a "nan"/"inf" token.
-    for (const auto* r : {&opt.xRange, &opt.yRange}) {
-        if (*r && (!std::isfinite((*r)->first) || !std::isfinite((*r)->second))) {
+    for (const auto& r : {opt.xRange, opt.yRange}) {
+        if (r && (!std::isfinite(r->first) || !std::isfinite(r->second))) {
             return make_error<std::string>(MathError::domain_error);  // non-finite range
         }
     }

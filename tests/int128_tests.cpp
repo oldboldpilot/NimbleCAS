@@ -177,7 +177,7 @@ auto main() -> int {
               [](TestContext& t) {
                   // For values both tiers can represent, Rational128 must agree with the
                   // int64 Rational field operations coefficient-for-coefficient.
-                  const auto check = [&t](const char* what, Rational128 got, Rational want) {
+                  const auto check = [&t](std::string_view what, Rational128 got, Rational want) {
                       const bool eq = got.numerator() == static_cast<Int128>(want.numerator()) &&
                                       got.denominator() == static_cast<Int128>(want.denominator());
                       t.expect(eq, what);
@@ -194,6 +194,18 @@ auto main() -> int {
                   check("(7/9) - (1/6) agrees",
                         r128(7, 9).subtract(r128(1, 6)).value(),
                         Rational::make(7, 9).value().subtract(Rational::make(1, 6).value()).value());
+              })
+        .test("products_and_sums_that_fit_are_not_refused",
+              [](TestContext& t) {
+                  const auto big = nimblecas::Int128{1} << 100;
+                  const auto a = nimblecas::Rational128::make(1, big);
+                  const auto b = nimblecas::Rational128::make(big, 3);
+                  const auto product = a->multiply(*b);
+                  t.expect(product && product->numerator() == 1 && product->denominator() == 3,
+                           "(1/2^100)(2^100/3) = 1/3");
+                  const auto sum = a->add(*a);
+                  t.expect(sum && sum->numerator() == 1 && sum->denominator() == big / 2,
+                           "1/2^100 + 1/2^100 = 1/2^99");
               })
         .run();
 }

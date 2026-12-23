@@ -257,13 +257,13 @@ auto modular_gcd_with(const Polynomial& a, const Polynomial& b,
             return Polynomial::constant(d);
         }
 
-        if (const auto* cand = std::get_if<Candidate>(&*merge_res)) {
+        if (const auto cand = get_ref<Candidate>(*merge_res)) {
             // Trial division verification (§3.8)
-            const auto div_a = A.divide_exact(cand->polynomial);
-            const auto div_b = B.divide_exact(cand->polynomial);
+            const auto div_a = A.divide_exact(cand->get().polynomial);
+            const auto div_b = B.divide_exact(cand->get().polynomial);
             if (div_a.has_value() && div_b.has_value()) {
                 // Exact candidate verified! Scale by content gcd d
-                auto scaled = cand->polynomial.scale(d);
+                auto scaled = cand->get().polynomial.scale(d);
                 if (!scaled) {
                     return make_error<Polynomial>(MathError::overflow);
                 }

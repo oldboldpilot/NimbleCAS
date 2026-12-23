@@ -24,7 +24,7 @@ public:
     // --- Factories -------------------------------------------------------------
     // Build from an explicit coefficient list, padded with zeros or truncated so the
     // result holds exactly `order` coefficients (c_0..c_{order-1}). order == 0 is a
-    // domain_error.
+    // domain_error. In every factory an order above 2^22 is an overflow.
     [[nodiscard]] static auto from_coeffs(std::vector<Rational> coeffs, std::size_t order)
         -> Result<PowerSeries>;
     // The constant series c + O(x^N). order == 0 is a domain_error.
@@ -103,19 +103,32 @@ private:
 // Implementation.
 // ===========================================================================
 namespace nimblecas {
+namespace {
+
+// A series of more terms than this is refused: the vector alone would take gigabytes.
+constexpr std::size_t kMaxOrder = std::size_t{1} << 22;
+
+[[nodiscard]] auto unusable(std::size_t order) -> std::optional<MathError> {
+    if (order == 0) {
+        return MathError::domain_error;
+    }
+    return order > kMaxOrder ? std::optional{MathError::overflow} : std::nullopt;
+}
+
+}  // namespace
 
 auto PowerSeries::from_coeffs(std::vector<Rational> coeffs, std::size_t order)
     -> Result<PowerSeries> {
-    if (order == 0) {
-        return make_error<PowerSeries>(MathError::domain_error);
+    if (const auto bad = unusable(order)) {
+        return make_error<PowerSeries>(*bad);
     }
     coeffs.resize(order);  // pads with Rational{} (= 0) or truncates to exactly `order`
     return PowerSeries(std::move(coeffs));
 }
 
 auto PowerSeries::constant(const Rational& c, std::size_t order) -> Result<PowerSeries> {
-    if (order == 0) {
-        return make_error<PowerSeries>(MathError::domain_error);
+    if (const auto bad = unusable(order)) {
+        return make_error<PowerSeries>(*bad);
     }
     std::vector<Rational> coeffs(order);  // all zero
     coeffs[0] = c;
@@ -123,8 +136,8 @@ auto PowerSeries::constant(const Rational& c, std::size_t order) -> Result<Power
 }
 
 auto PowerSeries::variable(std::size_t order) -> Result<PowerSeries> {
-    if (order == 0) {
-        return make_error<PowerSeries>(MathError::domain_error);
+    if (const auto bad = unusable(order)) {
+        return make_error<PowerSeries>(*bad);
     }
     std::vector<Rational> coeffs(order);  // all zero
     if (order > 1) {
@@ -134,8 +147,8 @@ auto PowerSeries::variable(std::size_t order) -> Result<PowerSeries> {
 }
 
 auto PowerSeries::zero(std::size_t order) -> Result<PowerSeries> {
-    if (order == 0) {
-        return make_error<PowerSeries>(MathError::domain_error);
+    if (const auto bad = unusable(order)) {
+        return make_error<PowerSeries>(*bad);
     }
     return PowerSeries(std::vector<Rational>(order));
 }

@@ -287,5 +287,11 @@ auto main() -> int {
                   t.expect(!comp.has_value() && comp.error() == MathError::domain_error,
                            "compose mismatched orders -> domain_error");
               })
+        .test("an_order_that_cannot_be_held",
+              [](TestContext& t) {
+                  const auto huge = std::size_t{1} << 40;
+                  t.expect(nimblecas::PowerSeries::zero(huge).error() == nimblecas::MathError::overflow,
+                           "refused, not thrown");
+              })
         .run();
 }

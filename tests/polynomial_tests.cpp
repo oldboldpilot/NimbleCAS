@@ -214,5 +214,12 @@ auto main() -> int {
                   t.expect(std::ranges::all_of(zeros, [](float v) { return v == 0.0f; }),
                            "zero polynomial evaluates to all zeros in parallel");
               })
+        .test("divide_exact_at_the_end_of_int64",
+              [](TestContext& t) {
+                  const auto low = std::numeric_limits<std::int64_t>::min();
+                  t.expect(Polynomial::constant(low).divide_exact(Polynomial::constant(-1))
+                                   .error() == MathError::overflow,
+                           "INT64_MIN / -1 is 2^63, which does not fit");
+              })
         .run();
 }

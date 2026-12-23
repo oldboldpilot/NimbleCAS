@@ -140,7 +140,7 @@ auto run_with_failover(nimblecas::GrpcEndpointRing& ring, CallFn&& call) -> Clie
 [[nodiscard]] auto validate_grpc_executor_options(
     const nimblecas::SgeeExecutorConfig& cfg,
     const nimblecas::SgeeGrpcExecutorOptions& opts) -> nimblecas::Result<std::vector<std::string>> {
-    if (cfg.registry == nullptr || cfg.max_attempts == 0 || cfg.visibility_timeout_ms == 0) {
+    if (!cfg.registry || cfg.max_attempts == 0 || cfg.visibility_timeout_ms == 0) {
         return nimblecas::make_error<std::vector<std::string>>(nimblecas::MathError::domain_error);
     }
     const bool has_ca = !opts.tls.ca_cert_path.empty();
@@ -208,7 +208,7 @@ GrpcBrokerPort::GrpcBrokerPort(std::shared_ptr<GrpcEndpointRing> ring)
 
 auto GrpcBrokerPort::is_open() const noexcept -> bool {
     const std::lock_guard lock(mutex_);
-    return ring_ != nullptr && !ring_->nodes.empty();
+    return ring_ && !ring_->nodes.empty();
 }
 
 auto GrpcBrokerPort::failover_rotations() const noexcept -> std::uint64_t {
@@ -438,7 +438,7 @@ GrpcResultChannel::GrpcResultChannel(std::shared_ptr<GrpcEndpointRing> ring, boo
 
 auto GrpcResultChannel::is_open() const noexcept -> bool {
     const std::lock_guard lock(mutex_);
-    return ring_ != nullptr && !ring_->nodes.empty();
+    return ring_ && !ring_->nodes.empty();
 }
 
 auto GrpcResultChannel::put(std::uint64_t qid, Payload result_envelope) -> Result<void> {
@@ -508,9 +508,9 @@ auto sgee_grpc_distributed_executor(SgeeExecutorConfig cfg, SgeeGrpcExecutorOpti
             auto chan = std::make_unique<GrpcResultChannel>(ring, consume);
             RunTransport tr;
             tr.owned_port = std::move(port);
-            tr.port = tr.owned_port.get();
+            tr.port = *tr.owned_port;
             tr.owned_channel = std::move(chan);
-            tr.channel = tr.owned_channel.get();
+            tr.channel = *tr.owned_channel;
             return tr;
         };
     return std::make_unique<SgeeDistributedExecutor>(std::move(cfg), std::move(make_transport));

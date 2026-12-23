@@ -183,5 +183,28 @@ auto main() -> int {
                   t.expect(nimblecas::bigfloat_dot(a, b, 64).value() == bf(23, 64),
                            "dot([2,3],[4,5]) == 23");
               })
+        .test("sizes_that_cannot_be_formed",
+              [](TestContext& t) {
+                  const auto o = nimblecas::MathError::overflow;
+                  const auto far = nimblecas::BigFloat::from_string("1e-1000000000000", 53);
+                  t.expect(!far && far.error() == o, "a huge decimal exponent");
+                  const auto one = nimblecas::BigFloat::from_i64(1, 8);
+                  const auto q = one->divide(*one, std::int64_t{1} << 40);
+                  t.expect(!q && q.error() == o, "a huge precision");
+              })
+        .test("to_double_rounds_once_for_subnormals",
+              [](TestContext& t) {
+                  // (2^54 + 2^53 + 1) 2^-1128 is just above 1.5 units of 2^-1074, so 2 units;
+                  // rounding to 53 bits first leaves exactly 1.5 and a second tie.
+                  const auto two = [](std::uint64_t k) {
+                      return nimblecas::BigInt::from_i64(2).pow(k);
+                  };
+                  const auto n = two(54).add(two(53)).add(nimblecas::BigInt::from_i64(1));
+                  const auto num = nimblecas::BigFloat::from_bigint(n, 60);
+                  const auto den = nimblecas::BigFloat::from_bigint(two(1128), 60);
+                  const auto x = num->divide(*den, 60);
+                  t.expect(x && x->to_double() == 2 * std::numeric_limits<double>::denorm_min(),
+                           "two units");
+              })
         .run();
 }

@@ -189,6 +189,41 @@ auto main() -> int {
                       }
                   }
               })
+        .test("incremental_core_and_reuse",
+              [](TestContext& t) {
+                  // 1 -> 2 -> 3, and not (3 and 4). Assuming 1 and 4 fails, and 5 is not to blame.
+                  nimblecas::IncrementalSat solver(5);
+                  for (const std::vector<std::int64_t>& clause :
+                       {std::vector<std::int64_t>{-1, 2}, {-2, 3}, {-3, -4}}) {
+                      t.expect(solver.add_clause(clause).has_value(), "clause added");
+                  }
+                  const std::vector<std::int64_t> all{5, 1, 4};
+                  auto failed = solver.solve(all, 1000);
+                  t.expect(failed && failed->verdict == SatVerdict::unsatisfiable, "1 and 4 clash");
+                  if (failed) {
+                      std::ranges::sort(failed->core);
+                      t.expect(failed->core == std::vector<std::int64_t>{1, 4}, "the core is {1, 4}");
+                  }
+                  const auto free = solver.solve({}, 1000);
+                  t.expect(free && free->verdict == SatVerdict::satisfiable,
+                           "assumptions do not outlive the call");
+                  const std::int64_t extra = solver.new_variable();
+                  t.expect(extra == 6 && solver.num_vars() == 6, "a variable added later");
+                  t.expect(solver.add_clause(std::vector<std::int64_t>{}).has_value(), "false added");
+                  const auto never = solver.solve({}, 0);
+                  t.expect(never && never->verdict == SatVerdict::unsatisfiable && never->core.empty(),
+                           "an empty core blames the clauses");
+              })
+        .test("local_search_edge_cases",
+              [](TestContext& t) {
+                  const Cnf empty_clause{1, {{}}};
+                  const auto w = walksat(empty_clause, std::numeric_limits<std::uint64_t>::max(), 0.5, 1);
+                  const auto g = gsat(empty_clause, std::numeric_limits<std::uint64_t>::max(), 1, 1);
+                  t.expect(w && w->verdict == SatVerdict::unknown && g && g->verdict == SatVerdict::unknown,
+                           "an empty clause ends the search at once");
+                  t.expect(!walksat(easy_sat(), 1, std::numeric_limits<double>::quiet_NaN(), 1),
+                           "NaN noise is refused");
+              })
         .test("malformed_cnf_is_domain_error",
               [](TestContext& t) {
                   // num_vars == 0.

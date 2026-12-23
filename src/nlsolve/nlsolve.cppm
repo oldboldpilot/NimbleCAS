@@ -1288,7 +1288,7 @@ export namespace nimblecas::nlsolve {
 [[nodiscard]] auto reduce_multistart(std::span<const MultistartResult> shard_results)
     -> Result<SolveResult> {
     detail::Candidate best_cand{};  // invalid sentinel
-    const MultistartResult* best = nullptr;
+    std::optional<std::reference_wrapper<const MultistartResult>> best;
     for (const MultistartResult& s : shard_results) {
         const detail::Candidate cand{
             s.start_index,
@@ -1297,13 +1297,13 @@ export namespace nimblecas::nlsolve {
             s.valid};
         if (detail::better_candidate(cand, best_cand)) {
             best_cand = cand;
-            best = &s;
+            best = s;
         }
     }
-    if (best == nullptr || !best->valid) {
+    if (!best || !best->get().valid) {
         return make_error<SolveResult>(MathError::domain_error);
     }
-    return best->result;
+    return best->get().result;
 }
 
 }  // namespace nimblecas::nlsolve

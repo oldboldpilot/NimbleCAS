@@ -101,7 +101,7 @@ auto main() -> int {
                   SgeeExecutorConfig cfg;
                   cfg.with_registry(reg).with_num_workers(2).with_poll_interval_ms(1);
 
-                  t.expect(cfg.memo == nullptr, "default config memo is nullptr");
+                  t.expect(!cfg.memo.has_value(), "default config has no memo");
                   t.expect(!cfg.dedup_identical_tasks, "default config dedup_identical_tasks is false");
 
                   SgeeDistributedExecutor dist_exec(cfg, port, results);
@@ -1206,12 +1206,13 @@ auto main() -> int {
                   t.expect(d.has_value(), "join task issues");
                   if (!d.has_value()) { std::filesystem::remove_all(dir, ec); return; }
 
-                  const auto run_with_memo = [&reg, &g](nimblecas::DistributedMemo* memo) {
+                  const auto run_with_memo = [&reg, &g](
+                      std::optional<std::reference_wrapper<nimblecas::DistributedMemo>> memo) {
                       FakeBrokerPort port;
                       InMemoryResultChannel results;
                       SgeeExecutorConfig cfg;
                       cfg.with_registry(reg).with_num_workers(2).with_poll_interval_ms(1);
-                      if (memo != nullptr) {
+                      if (memo) {
                           cfg.with_memo(*memo);
                       }
                       SgeeDistributedExecutor exec(cfg, port, results);
@@ -1219,7 +1220,7 @@ auto main() -> int {
                   };
 
                   // A plain run, for the bit-identity comparison.
-                  const auto reference = run_with_memo(nullptr);
+                  const auto reference = run_with_memo(std::nullopt);
                   t.expect(reference.has_value(), "the reference run succeeds");
                   if (!reference.has_value()) { std::filesystem::remove_all(dir, ec); return; }
 
@@ -1228,7 +1229,7 @@ auto main() -> int {
                       auto memo = nimblecas::FileMemo::create(path);
                       t.expect(memo.has_value(), "FileMemo::create for the first run");
                       if (!memo.has_value()) { std::filesystem::remove_all(dir, ec); return; }
-                      const auto first = run_with_memo(memo->get());
+                      const auto first = run_with_memo(**memo);
                       t.expect(first.has_value(), "the first memoized run succeeds");
                       if (first.has_value()) {
                           first_executed = first->executed;
@@ -1246,7 +1247,7 @@ auto main() -> int {
                       t.expect(!(*memo)->log_was_damaged(),
                                   "the store closed cleanly and reopens undamaged");
 
-                      const auto second = run_with_memo(memo->get());
+                      const auto second = run_with_memo(**memo);
                       t.expect(second.has_value(), "the run after restart succeeds");
                       if (second.has_value()) {
                           t.expect_eq(second->executed, std::size_t{0},

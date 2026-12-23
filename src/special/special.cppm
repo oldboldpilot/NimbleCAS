@@ -425,6 +425,10 @@ inline constexpr double kInvSqrtPi = 0.56418958354775628694807945156077259;
     return std::isfinite(z.real()) && std::isfinite(z.imag());
 }
 
+// The longest recurrence in a degree or an order that is run. Beyond it a call would take
+// seconds to minutes, and the answer is not_implemented.
+inline constexpr int kMaxRecurrence = 10'000'000;
+
 [[nodiscard]] auto finish_real(double v) -> Result<double> {
     if (std::isnan(v)) {
         return make_error<double>(MathError::domain_error);
@@ -534,6 +538,10 @@ auto wright_omega(std::complex<double> z) -> Result<std::complex<double>> {
         const std::complex<double> l1 = std::log(z);
         w = z - l1 + l1 / z;
     } else {
+        // Beyond this the imaginary part does not determine its residue modulo 2 pi.
+        if (std::abs(z.imag()) > 1e15) {
+            return make_error<std::complex<double>>(MathError::not_implemented);
+        }
         const auto k = static_cast<std::int64_t>(std::ceil((z.imag() - kPi) / kTwoPi));
         auto wk = lambert_w(k, std::exp(z));
         if (!wk) {
@@ -678,7 +686,8 @@ auto en(int n, double x) -> Result<double> {
     if (n == 1) {
         return e1(x);
     }
-    if (x > 1.0) {
+    // The series below takes n steps. For large n the fraction converges at every x.
+    if (x > 1.0 || n > 100) {
         // Lentz continued fraction for E_n(x)
         constexpr double kTiny = 1e-300;
         const int nm1 = n - 1;
@@ -687,7 +696,7 @@ auto en(int n, double x) -> Result<double> {
         double d = 1.0 / b;
         double h = d;
         for (int i = 1; i <= 500; ++i) {
-            const double a = -static_cast<double>(i) * static_cast<double>(nm1 + i);
+            const double a = -static_cast<double>(i) * (static_cast<double>(nm1) + static_cast<double>(i));
             b += 2.0;
             d = 1.0 / (a * d + b);
             c = b + a / c;
@@ -1039,6 +1048,10 @@ auto pochhammer(double x, int n) -> Result<double> {
     if (!std::isfinite(x) || n < 0) {
         return make_error<double>(MathError::domain_error);
     }
+    // One factor is 0. The product before it can overflow, and n can be huge.
+    if (x <= 0.0 && x == std::floor(x) && static_cast<double>(n) > -x) {
+        return 0.0;
+    }
     double prod = 1.0;
     for (int k = 0; k < n; ++k) {
         prod *= (x + static_cast<double>(k));
@@ -1069,6 +1082,11 @@ auto dawson(double x) -> Result<double> {
             if (std::abs(term) <= 1e-16) break;
         }
         return finish_real(x * sum);
+    }
+    if (ax > 50.0) {
+        // The asymptotic series, DLMF 7.12.1; the first omitted term is below 1e-15 of the value.
+        const double y = 0.5 / (ax * ax);
+        return finish_real(0.5 / x * (1.0 + y * (1.0 + 3.0 * y * (1.0 + 5.0 * y * (1.0 + 7.0 * y)))));
     }
     // Rybicki (1989) sampling formula, h = 0.2, N = 18 (15-digit accurate everywhere)
     constexpr double h = 0.2;
@@ -1162,6 +1180,10 @@ auto fresnel_both(double x) -> Result<std::pair<double, double>> {
         }
         c_res = ax * c_sum;
         s_res = ax * s_sum;
+    } else if (ax > 1e17) {
+        // C and S differ from 1/2 by at most 1/(pi x).
+        c_res = 0.5;
+        s_res = 0.5;
     } else {
         // Complex Lentz continued fraction (Numerical Recipes 6.9)
         constexpr double kTiny = 1e-300;
@@ -1184,9 +1206,13 @@ auto fresnel_both(double x) -> Result<std::pair<double, double>> {
             }
         }
         h *= std::complex<double>{ax, -ax};
+        // The phase pi x^2/2, with x^2 reduced modulo 4 without rounding.
+        const double square = ax * ax;
+        const double phase =
+            0.5 * kPi * (std::fmod(square, 4.0) + std::fmod(std::fma(ax, ax, -square), 4.0));
         const std::complex<double> cs =
             std::complex<double>{0.5, 0.5} *
-            (1.0 - std::complex<double>{std::cos(0.5 * pix2), std::sin(0.5 * pix2)} * h);
+            (1.0 - std::complex<double>{std::cos(phase), std::sin(phase)} * h);
         c_res = cs.real();
         s_res = cs.imag();
     }
@@ -1223,15 +1249,16 @@ auto agm(double a, double b) -> Result<double> {
         return 0.0;
     }
     for (int iter = 0; iter < 64; ++iter) {
-        const double an = 0.5 * (a + b);
-        const double bn = std::sqrt(a * b);
+        // Neither the sum nor the product may leave the range of a double when the mean is in it.
+        const double an = 0.5 * a + 0.5 * b;
+        const double bn = std::sqrt(a) * std::sqrt(b);
         if (std::abs(an - bn) <= 1e-15 * an) {
             return an;
         }
         a = an;
         b = bn;
     }
-    return 0.5 * (a + b);
+    return 0.5 * a + 0.5 * b;
 }
 
 auto carlson_rc(double x, double y) -> Result<double> {
@@ -1608,58 +1635,6 @@ auto barnes_g(double z) -> Result<double> {
 // A&S 7: Faddeeva w(z) and Voigt profile
 // ---------------------------------------------------------------------------
 
-auto faddeeva_w(std::complex<double> z) -> Result<std::complex<double>> {
-    if (!is_finite_complex(z)) {
-        return make_error<std::complex<double>>(MathError::domain_error);
-    }
-    if (z.imag() < 0.0) {
-        auto wp = faddeeva_w(-z);
-        if (!wp) return wp;
-        const std::complex<double> res = 2.0 * std::exp(-z * z) - *wp;
-        if (!is_finite_complex(res)) {
-            return make_error<std::complex<double>>(MathError::overflow);
-        }
-        return res;
-    }
-    if (z.imag() == 0.0) {
-        auto d = dawson(z.real());
-        if (!d) return make_error<std::complex<double>>(d.error());
-        return std::complex<double>{std::exp(-z.real() * z.real()), 2.0 * kInvSqrtPi * (*d)};
-    }
-    if (std::abs(z) >= 7.0 || z.imag() >= 2.0) {
-        // Lentz continued fraction for w(z) = (i / sqrt(pi)) / (z - 0.5/(z - 1/(z - 1.5/(z - ...))))
-        constexpr double kTiny = 1e-300;
-        std::complex<double> b = z;
-        std::complex<double> c{1.0 / kTiny, 0.0};
-        std::complex<double> d = 1.0 / b;
-        std::complex<double> h = d;
-        for (int n = 1; n <= 100; ++n) {
-            const double a = -0.5 * static_cast<double>(n);
-            d = 1.0 / (a * d + b);
-            c = b + a / c;
-            const std::complex<double> del = c * d;
-            h *= del;
-            if (std::abs(del - 1.0) <= 1e-15) {
-                return std::complex<double>{0.0, kInvSqrtPi} * h;
-            }
-        }
-        return make_error<std::complex<double>>(MathError::not_implemented);
-    }
-    // Trapezoidal rule with pole-residue correction (Matta-Reichel / Weideman) for |z| < 7, 0 < Im(z) < 2
-    constexpr double h = 0.45;
-    std::complex<double> sum{0.0, 0.0};
-    const std::complex<double> z2 = z * z;
-    for (int k = -20; k <= 20; ++k) {
-        const double t = static_cast<double>(k) * h;
-        sum += std::exp(-t * t) / (z2 - t * t);
-    }
-    const std::complex<double> trap = std::complex<double>{0.0, z.real() * h / kPi} * sum +
-                                      std::complex<double>{-z.imag() * h / kPi, 0.0} * sum;
-    const std::complex<double> corr =
-        2.0 * std::exp(-z2) / (1.0 - std::exp(std::complex<double>{0.0, -kTwoPi / h} * z));
-    return trap + corr;
-}
-
 auto voigt_profile(double x, double sigma, double gamma) -> Result<double> {
     if (!std::isfinite(x) || !std::isfinite(sigma) || !std::isfinite(gamma) || sigma <= 0.0 ||
         gamma < 0.0) {
@@ -1675,38 +1650,6 @@ auto voigt_profile(double x, double sigma, double gamma) -> Result<double> {
 // A&S 8 / DLMF 14: Legendre & spherical harmonics
 // ---------------------------------------------------------------------------
 
-auto assoc_legendre_p(int l, int m, double x) -> Result<double> {
-    if (l < 0 || m < 0 || m > l || !std::isfinite(x) || std::abs(x) > 1.0) {
-        return make_error<double>(MathError::domain_error);
-    }
-    // Ferrers associated Legendre P_l^m(x) (without Condon-Shortley phase (-1)^m)
-    double pmm = 1.0;
-    if (m > 0) {
-        const double somx2 = std::sqrt(std::max(0.0, (1.0 - x) * (1.0 + x)));
-        double fact = 1.0;
-        for (int i = 1; i <= m; ++i) {
-            pmm *= fact * somx2;
-            fact += 2.0;
-        }
-    }
-    if (l == m) {
-        return pmm;
-    }
-    double pmmp1 = x * static_cast<double>(2 * m + 1) * pmm;
-    if (l == m + 1) {
-        return pmmp1;
-    }
-    double pll = 0.0;
-    for (int ll = m + 2; ll <= l; ++ll) {
-        pll = (x * static_cast<double>(2 * ll - 1) * pmmp1 -
-               static_cast<double>(ll + m - 1) * pmm) /
-              static_cast<double>(ll - m);
-        pmm = pmmp1;
-        pmmp1 = pll;
-    }
-    return finish_real(pll);
-}
-
 auto legendre_p_gen(double nu, double x) -> Result<double> {
     if (!std::isfinite(nu) || !std::isfinite(x) || x <= -1.0 || x > 1.0) {
         return make_error<double>(MathError::domain_error);
@@ -1717,25 +1660,6 @@ auto legendre_p_gen(double nu, double x) -> Result<double> {
         return assoc_legendre_p(static_cast<int>(degree), 0, x);
     }
     return hypergeom_2f1(-nu, nu + 1.0, 1.0, 0.5 * (1.0 - x));
-}
-
-auto spherical_harmonic(int l, int m, double theta, double phi)
-    -> Result<std::complex<double>> {
-    if (l < 0 || std::abs(m) > l || !std::isfinite(theta) || !std::isfinite(phi)) {
-        return make_error<std::complex<double>>(MathError::domain_error);
-    }
-    const int am = std::abs(m);
-    auto plm = assoc_legendre_p(l, am, std::cos(theta));
-    if (!plm) return make_error<std::complex<double>>(plm.error());
-    const double log_norm =
-        0.5 * (std::log(static_cast<double>(2 * l + 1) / (4.0 * kPi)) +
-               std::lgamma(static_cast<double>(l - am + 1)) -
-               std::lgamma(static_cast<double>(l + am + 1)));
-    const double mag = std::exp(log_norm) * (*plm);
-    // Condon-Shortley phase (-1)^m for m >= 0; for m < 0, Y_l^{-m} = (-1)^m conj(Y_l^m)
-    const double cs = (m >= 0 && (am % 2 == 1)) ? -1.0 : 1.0;
-    return std::complex<double>{cs * mag * std::cos(static_cast<double>(m) * phi),
-                                cs * mag * std::sin(static_cast<double>(m) * phi)};
 }
 
 // ---------------------------------------------------------------------------
@@ -1781,8 +1705,11 @@ auto bessel_jy_pos(double nu, double x) -> Result<BesselJY> {
     constexpr int kMaxIt = 10000;
     constexpr double kXMin = 2.0;
 
+    if ((x < kXMin ? nu : nu - x) > static_cast<double>(kMaxRecurrence)) {
+        return make_error<BesselJY>(MathError::not_implemented);
+    }
     const int nl = (x < kXMin) ? static_cast<int>(nu + 0.5)
-                               : std::max(0, static_cast<int>(nu - x + 1.5));
+                               : static_cast<int>(std::max(0.0, nu - x + 1.5));
     const double xmu = nu - static_cast<double>(nl);
     const double xmu2 = xmu * xmu;
     const double xi = 1.0 / x;
@@ -1944,6 +1871,9 @@ auto bessel_ik_pos(double nu, double x) -> Result<BesselIK> {
     constexpr int kMaxIt = 10000;
     constexpr double kXMin = 2.0;
 
+    if (nu > static_cast<double>(kMaxRecurrence)) {
+        return make_error<BesselIK>(MathError::not_implemented);
+    }
     const int nl = static_cast<int>(nu + 0.5);
     const double xmu = nu - static_cast<double>(nl);
     const double xmu2 = xmu * xmu;
@@ -2101,8 +2031,7 @@ auto bessel_j(double nu, double x) -> Result<double> {
         }
         auto r = bessel_j(nu, -x);
         if (!r) return r;
-        const auto n = static_cast<long long>(nu);
-        return (n % 2 != 0) ? -(*r) : *r;
+        return std::fmod(nu, 2.0) != 0.0 ? -(*r) : *r;
     }
     if (nu < 0.0 && nu == std::floor(nu)) {
         const auto r = bessel_j(-nu, x);
@@ -2154,8 +2083,7 @@ auto bessel_i(double nu, double x) -> Result<double> {
         if (nu != std::floor(nu)) return make_error<double>(MathError::domain_error);
         auto r = bessel_i(nu, -x);
         if (!r) return r;
-        const auto n = static_cast<long long>(nu);
-        return (n % 2 != 0) ? -(*r) : *r;
+        return std::fmod(nu, 2.0) != 0.0 ? -(*r) : *r;
     }
     if (nu < 0.0 && nu == std::floor(nu)) {
         return bessel_i(-nu, x);
@@ -2438,28 +2366,6 @@ auto elliptic_pi(double n, double m) -> Result<double> {
 // A&S 22: Orthogonal polynomials (Jacobi, Gegenbauer, gen. Laguerre, Chebyshev V/W)
 // ---------------------------------------------------------------------------
 
-auto jacobi_poly(int n, double alpha, double beta_p, double x) -> Result<double> {
-    if (n < 0 || !std::isfinite(alpha) || !std::isfinite(beta_p) || !std::isfinite(x)) {
-        return make_error<double>(MathError::domain_error);
-    }
-    if (n == 0) return 1.0;
-    double p0 = 1.0;
-    double p1 = 0.5 * (alpha - beta_p + (alpha + beta_p + 2.0) * x);
-    if (n == 1) return finish_real(p1);
-    for (int k = 1; k < n; ++k) {
-        const double kd = static_cast<double>(k);
-        const double ab = alpha + beta_p;
-        const double c1 = 2.0 * (kd + 1.0) * (kd + ab + 1.0) * (2.0 * kd + ab);
-        const double c2 = (2.0 * kd + ab + 1.0) * (alpha * alpha - beta_p * beta_p);
-        const double c3 = (2.0 * kd + ab) * (2.0 * kd + ab + 1.0) * (2.0 * kd + ab + 2.0);
-        const double c4 = 2.0 * (kd + alpha) * (kd + beta_p) * (2.0 * kd + ab + 2.0);
-        const double p2 = ((c2 + c3 * x) * p1 - c4 * p0) / c1;
-        p0 = p1;
-        p1 = p2;
-    }
-    return finish_real(p1);
-}
-
 auto gegenbauer_poly(int n, double lambda, double x) -> Result<double> {
     if (n < 0 || !std::isfinite(lambda) || !std::isfinite(x)) {
         return make_error<double>(MathError::domain_error);
@@ -2468,6 +2374,7 @@ auto gegenbauer_poly(int n, double lambda, double x) -> Result<double> {
     double c0 = 1.0;
     double c1 = 2.0 * lambda * x;
     if (n == 1) return finish_real(c1);
+    if (n > kMaxRecurrence) return make_error<double>(MathError::not_implemented);
     for (int k = 1; k < n; ++k) {
         const double kd = static_cast<double>(k);
         const double c2 = (2.0 * (kd + lambda) * x * c1 - (kd + 2.0 * lambda - 1.0) * c0) /
@@ -2486,6 +2393,7 @@ auto gen_laguerre_poly(int n, double alpha, double x) -> Result<double> {
     double l0 = 1.0;
     double l1 = 1.0 + alpha - x;
     if (n == 1) return finish_real(l1);
+    if (n > kMaxRecurrence) return make_error<double>(MathError::not_implemented);
     for (int k = 1; k < n; ++k) {
         const double kd = static_cast<double>(k);
         const double l2 = ((2.0 * kd + 1.0 + alpha - x) * l1 - (kd + alpha) * l0) / (kd + 1.0);
@@ -2501,6 +2409,7 @@ auto chebyshev_v(int n, double x) -> Result<double> {
     double v0 = 1.0;
     double v1 = 2.0 * x - 1.0;
     if (n == 1) return finish_real(v1);
+    if (n > kMaxRecurrence) return make_error<double>(MathError::not_implemented);
     for (int k = 1; k < n; ++k) {
         const double v2 = 2.0 * x * v1 - v0;
         v0 = v1;
@@ -2515,6 +2424,7 @@ auto chebyshev_w(int n, double x) -> Result<double> {
     double w0 = 1.0;
     double w1 = 2.0 * x + 1.0;
     if (n == 1) return finish_real(w1);
+    if (n > kMaxRecurrence) return make_error<double>(MathError::not_implemented);
     for (int k = 1; k < n; ++k) {
         const double w2 = 2.0 * x * w1 - w0;
         w0 = w1;

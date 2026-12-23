@@ -344,8 +344,8 @@ auto main() -> int {
                       t.expect(got.has_value(), "batch transform computed on the device");
                       bool all = got.has_value() && got->size() == data.size();
                       for (int b = 0; b < batch && all; ++b) {
-                          const std::span<const double> block{
-                              data.data() + (static_cast<std::ptrdiff_t>(b) * len), ix(len)};
+                          const std::span<const double> block = std::span(data).subspan(
+                              static_cast<std::size_t>(b) * static_cast<std::size_t>(len), ix(len));
                           const auto ref = cpu_haar_level(block);
                           for (int i = 0; i < len; ++i) {
                               if (!approx((*got)[b * len + i], ref[i])) {
@@ -433,9 +433,9 @@ auto main() -> int {
                       // Cross-check every element against the direct CPU DFT, signal by signal.
                       bool all = got.has_value() && got->size() == in.size();
                       for (int b = 0; b < batch && all; ++b) {
-                          const std::span<const double> sig{
-                              in.data() + static_cast<std::size_t>(b * 2 * n),
-                              static_cast<std::size_t>(2 * n)};
+                          const std::span<const double> sig = std::span(in).subspan(
+                              static_cast<std::size_t>(b * 2 * n),
+                              static_cast<std::size_t>(2 * n));
                           const auto ref = cpu_dft(sig, n);
                           for (int i = 0; i < 2 * n; ++i) {
                               if (!approx((*got)[ix(b) * 2 * ix(n) + ix(i)],
@@ -455,7 +455,7 @@ auto main() -> int {
                       // Hand-checkable: FFT of the constant [1,1,1,1] is [4,0,0,0].
                       bool const_ok = got.has_value();
                       if (const_ok) {
-                          const auto* s1 = got->data() + static_cast<std::size_t>(2 * n);
+                          const auto s1 = std::span(*got).subspan(static_cast<std::size_t>(2 * n));
                           const_ok = approx(s1[0], 4.0) && approx(s1[1], 0.0);
                           for (int k = 1; k < n && const_ok; ++k) {
                               const_ok = approx(s1[static_cast<std::size_t>(2 * k)], 0.0) &&
@@ -478,9 +478,9 @@ auto main() -> int {
                       t.expect(got8.has_value(), "n=8 batch FFT computed on the device");
                       bool all8 = got8.has_value() && got8->size() == in8.size();
                       for (int b = 0; b < 2 && all8; ++b) {
-                          const std::span<const double> sig{
-                              in8.data() + static_cast<std::size_t>(b * 2 * n8),
-                              static_cast<std::size_t>(2 * n8)};
+                          const std::span<const double> sig = std::span(in8).subspan(
+                              static_cast<std::size_t>(b * 2 * n8),
+                              static_cast<std::size_t>(2 * n8));
                           const auto ref = cpu_dft(sig, n8);
                           for (int i = 0; i < 2 * n8; ++i) {
                               if (!approx((*got8)[ix(b) * 2 * ix(n8) + ix(i)],
@@ -1272,9 +1272,9 @@ auto main() -> int {
                       bool dwt_ok = true;
                       const std::size_t half = static_cast<std::size_t>(len / 2);
                       for (int b = 0; b < batch && dwt_ok; ++b) {
-                          const std::span<const double> sig{
-                              data.data() + static_cast<std::size_t>(b * len),
-                              static_cast<std::size_t>(len)};
+                          const std::span<const double> sig = std::span(data).subspan(
+                              static_cast<std::size_t>(b * len),
+                              static_cast<std::size_t>(len));
                           const auto cpu = wv::dwt(sig, fb).value();
                           for (std::size_t i = 0; i < half; ++i) {
                               const double g_a = (*got_dwt)[static_cast<std::size_t>(b * len) + i];
@@ -1298,9 +1298,9 @@ auto main() -> int {
                       bool swt_ok = true;
                       const std::size_t slen = static_cast<std::size_t>(len);
                       for (int b = 0; b < batch && swt_ok; ++b) {
-                          const std::span<const double> sig{
-                              data.data() + static_cast<std::size_t>(b * len),
-                              slen};
+                          const std::span<const double> sig = std::span(data).subspan(
+                              static_cast<std::size_t>(b * len),
+                              slen);
                           const auto cpu = wv::swt(sig, fb, 1).value();
                           for (std::size_t i = 0; i < slen; ++i) {
                               const double g_a = (*got_swt)[static_cast<std::size_t>(b * 2 * len) + i];
@@ -2342,12 +2342,8 @@ auto main() -> int {
                 const std::vector<double> y_buf(100, 1.0);
                 std::vector<double> th0 = {1.0, 1.0, 1.0};
                 constexpr std::size_t int_max = static_cast<std::size_t>(std::numeric_limits<int>::max());
-                struct FakeSpan {
-                    const double* data_ptr;
-                    std::size_t sz;
-                };
-                const FakeSpan fake_t{t_buf.data(), int_max + 5};
-                const std::span<const double> huge_span(fake_t.data_ptr, fake_t.sz);
+                // Longer than its storage on purpose: the size check must refuse it unread.
+                const std::span<const double> huge_span(t_buf.data(), int_max + 5);
                 gpu::CurveFitProblem p_huge{.model = gpu::FitModel::exponential, .t = huge_span, .y = huge_span, .theta0 = th0};
                 auto res_huge = gpu::batched_curve_fit_lm(std::span<const gpu::CurveFitProblem>{&p_huge, 1});
                 t.expect(!res_huge.has_value() && res_huge.error() == MathError::overflow,

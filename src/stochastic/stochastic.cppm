@@ -178,7 +178,7 @@ struct AbsorbingChain {
 // with domain_error when Q is not square, or when s I - Q is singular (s is an eigenvalue
 // of Q -- the resolvent has a pole there). This is the numeric resolvent at a point; the
 // fully symbolic (s I - Q)^{-1} as a matrix of rational functions of s is not formed here.
-[[nodiscard]] auto resolvent(const Matrix& q, const Rational& s) -> Result<Matrix>;
+[[nodiscard]] auto markov_resolvent(const Matrix& q, const Rational& s) -> Result<Matrix>;
 
 // The EXACT ruin probability of a simple biased random walk on the states {0, 1, ..., n}
 // with up-probability p (down-probability 1 - p): starting from state k, the probability of
@@ -341,7 +341,7 @@ enum class StabilityCertificate : std::uint8_t {
 
 // A sampled spectrum: value[k] is the spectral density at frequency[k] (cycles/sample,
 // one-sided over [0, 1/2]).
-struct Spectrum {
+struct PowerSpectrum {
     std::vector<double> frequencies;
     std::vector<double> values;
 };
@@ -356,12 +356,12 @@ struct Spectrum {
 // noise (R = [sigma^2, 0, ...]) S is flat at sigma^2. Fails with domain_error if the
 // autocovariance is empty or num_points < 2.
 [[nodiscard]] auto power_spectral_density(std::span<const double> autocov_onesided,
-                                          std::size_t num_points) -> Result<Spectrum>;
+                                          std::size_t num_points) -> Result<PowerSpectrum>;
 
 // Convenience overload taking an exact rational autocovariance and evaluating S(f)
 // numerically (see to_doubles / the double overload).
 [[nodiscard]] auto power_spectral_density(std::span<const Rational> autocov_onesided,
-                                          std::size_t num_points) -> Result<Spectrum>;
+                                          std::size_t num_points) -> Result<PowerSpectrum>;
 
 // The closed-form ARMA spectral density, evaluated NUMERICALLY:
 // S(f) = sigma^2 |Theta(e^{-iw})|^2 / |Phi(e^{-iw})|^2, w = 2 pi f, with
@@ -370,7 +370,7 @@ struct Spectrum {
 // / white noise). Fails with domain_error if num_points < 2, or not_implemented if Phi
 // vanishes on the grid (a root on the unit circle -- a non-stationary AR part).
 [[nodiscard]] auto arma_spectral_density(std::span<const Rational> ar, std::span<const Rational> ma,
-                                         double sigma2, std::size_t num_points) -> Result<Spectrum>;
+                                         double sigma2, std::size_t num_points) -> Result<PowerSpectrum>;
 
 }  // namespace nimblecas
 
@@ -866,7 +866,7 @@ auto absorbing_analysis(const Matrix& p) -> Result<AbsorbingChain> {
     return out;
 }
 
-auto resolvent(const Matrix& q, const Rational& s) -> Result<Matrix> {
+auto markov_resolvent(const Matrix& q, const Rational& s) -> Result<Matrix> {
     if (!q.is_square()) {
         return make_error<Matrix>(MathError::domain_error);
     }
@@ -1566,11 +1566,11 @@ auto to_doubles(std::span<const Rational> xs) -> std::vector<double> {
 }
 
 auto power_spectral_density(std::span<const double> autocov_onesided, std::size_t num_points)
-    -> Result<Spectrum> {
+    -> Result<PowerSpectrum> {
     if (autocov_onesided.empty() || num_points < 2) {
-        return make_error<Spectrum>(MathError::domain_error);
+        return make_error<PowerSpectrum>(MathError::domain_error);
     }
-    Spectrum spec;
+    PowerSpectrum spec;
     spec.frequencies.resize(num_points);
     spec.values.resize(num_points);
     const double two_pi = 2.0 * std::numbers::pi;
@@ -1587,19 +1587,19 @@ auto power_spectral_density(std::span<const double> autocov_onesided, std::size_
 }
 
 auto power_spectral_density(std::span<const Rational> autocov_onesided, std::size_t num_points)
-    -> Result<Spectrum> {
+    -> Result<PowerSpectrum> {
     const std::vector<double> r = to_doubles(autocov_onesided);
     return power_spectral_density(std::span<const double>{r}, num_points);
 }
 
 auto arma_spectral_density(std::span<const Rational> ar, std::span<const Rational> ma,
-                           double sigma2, std::size_t num_points) -> Result<Spectrum> {
+                           double sigma2, std::size_t num_points) -> Result<PowerSpectrum> {
     if (num_points < 2) {
-        return make_error<Spectrum>(MathError::domain_error);
+        return make_error<PowerSpectrum>(MathError::domain_error);
     }
     const std::vector<double> phi = to_doubles(ar);
     const std::vector<double> theta = to_doubles(ma);
-    Spectrum spec;
+    PowerSpectrum spec;
     spec.frequencies.resize(num_points);
     spec.values.resize(num_points);
     const double two_pi = 2.0 * std::numbers::pi;
@@ -1623,7 +1623,7 @@ auto arma_spectral_density(std::span<const Rational> ar, std::span<const Rationa
         }
         const double den = std::norm(phi_val);  // |Phi|^2
         if (den == 0.0) {
-            return make_error<Spectrum>(MathError::not_implemented);  // AR root on unit circle
+            return make_error<PowerSpectrum>(MathError::not_implemented);  // AR root on unit circle
         }
         spec.frequencies[k] = f;
         spec.values[k] = sigma2 * std::norm(theta_val) / den;

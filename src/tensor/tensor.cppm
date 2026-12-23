@@ -123,8 +123,8 @@ inline constexpr std::size_t max_cofactor_dim = 5;
 
 // Extract e as an integer exponent (int64, or exact rational with denominator 1), else nullopt.
 [[nodiscard]] auto as_int_exponent(const Expr& e) -> std::optional<std::int64_t> {
-    const auto* c = std::get_if<ConstantNode>(&e.node().value);
-    if (c == nullptr) {
+    const auto c = get_ref<ConstantNode>(e.node().value);
+    if (!c) {
         return std::nullopt;
     }
     return std::visit(
@@ -137,7 +137,7 @@ inline constexpr std::size_t max_cofactor_dim = 5;
                 return v.second == 1 ? std::optional<std::int64_t>(v.first) : std::nullopt;
             }
         },
-        c->value);
+        c->get().value);
 }
 
 // Distribute an INTEGER power over a product, (f_0 * ... * f_m)^k -> f_0^k * ... * f_m^k, and
@@ -147,52 +147,52 @@ inline constexpr std::size_t max_cofactor_dim = 5;
 // sin(theta)^3. Every other node is rebuilt from expanded children. Pure structural rewrite.
 [[nodiscard]] auto expand_powers(const Expr& e) -> Expr {
     const ExprNode& node = e.node();
-    if (const auto* pw = std::get_if<PowerNode>(&node.value)) {
-        Expr base = expand_powers(pw->base);
-        Expr exponent = expand_powers(pw->exponent);
+    if (const auto pw = get_ref<PowerNode>(node.value)) {
+        Expr base = expand_powers(pw->get().base);
+        Expr exponent = expand_powers(pw->get().exponent);
         if (auto k = as_int_exponent(exponent)) {
-            if (const auto* mul = std::get_if<MulNode>(&base.node().value)) {
+            if (const auto mul = get_ref<MulNode>(base.node().value)) {
                 std::vector<Expr> factors;
-                factors.reserve(mul->factors.size());
-                for (const Expr& f : mul->factors) {
+                factors.reserve(mul->get().factors.size());
+                for (const Expr& f : mul->get().factors) {
                     factors.push_back(Expr::power(f, Expr::integer(*k)));
                 }
                 return Expr::product(std::move(factors));
             }
-            if (const auto* inner = std::get_if<PowerNode>(&base.node().value)) {
-                if (auto m = as_int_exponent(inner->exponent)) {
+            if (const auto inner = get_ref<PowerNode>(base.node().value)) {
+                if (auto m = as_int_exponent(inner->get().exponent)) {
                     std::int64_t prod = 0;
                     if (!__builtin_mul_overflow(*m, *k, &prod)) {
-                        return Expr::power(inner->base, Expr::integer(prod));
+                        return Expr::power(inner->get().base, Expr::integer(prod));
                     }
                 }
             }
         }
         return Expr::power(std::move(base), std::move(exponent));
     }
-    if (const auto* mul = std::get_if<MulNode>(&node.value)) {
+    if (const auto mul = get_ref<MulNode>(node.value)) {
         std::vector<Expr> factors;
-        factors.reserve(mul->factors.size());
-        for (const Expr& f : mul->factors) {
+        factors.reserve(mul->get().factors.size());
+        for (const Expr& f : mul->get().factors) {
             factors.push_back(expand_powers(f));
         }
         return Expr::product(std::move(factors));
     }
-    if (const auto* add = std::get_if<AddNode>(&node.value)) {
+    if (const auto add = get_ref<AddNode>(node.value)) {
         std::vector<Expr> terms;
-        terms.reserve(add->terms.size());
-        for (const Expr& tm : add->terms) {
+        terms.reserve(add->get().terms.size());
+        for (const Expr& tm : add->get().terms) {
             terms.push_back(expand_powers(tm));
         }
         return Expr::sum(std::move(terms));
     }
-    if (const auto* fn = std::get_if<FunctionNode>(&node.value)) {
+    if (const auto fn = get_ref<FunctionNode>(node.value)) {
         std::vector<Expr> args;
-        args.reserve(fn->args.size());
-        for (const Expr& arg : fn->args) {
+        args.reserve(fn->get().args.size());
+        for (const Expr& arg : fn->get().args) {
             args.push_back(expand_powers(arg));
         }
-        return Expr::apply(fn->name, std::move(args));
+        return Expr::apply(fn->get().name, std::move(args));
     }
     return e;  // SymbolNode / ConstantNode
 }
@@ -207,22 +207,22 @@ inline constexpr std::size_t max_cofactor_dim = 5;
 [[nodiscard]] auto distribute_all(const Expr& e) -> Expr {
     Expr pe = expand_powers(e);
     const ExprNode& node = pe.node();
-    if (const auto* add = std::get_if<AddNode>(&node.value)) {
+    if (const auto add = get_ref<AddNode>(node.value)) {
         std::vector<Expr> terms;
-        terms.reserve(add->terms.size());
-        for (const Expr& t : add->terms) {
+        terms.reserve(add->get().terms.size());
+        for (const Expr& t : add->get().terms) {
             terms.push_back(distribute_all(t));
         }
         return Expr::sum(std::move(terms));
     }
-    if (const auto* mul = std::get_if<MulNode>(&node.value)) {
+    if (const auto mul = get_ref<MulNode>(node.value)) {
         constexpr std::size_t cap = 8192;
         std::vector<Expr> result{Expr::integer(1)};
-        for (const Expr& f : mul->factors) {
+        for (const Expr& f : mul->get().factors) {
             const Expr df = distribute_all(f);
             std::vector<Expr> fterms;
-            if (const auto* fadd = std::get_if<AddNode>(&df.node().value)) {
-                fterms.assign(fadd->terms.begin(), fadd->terms.end());
+            if (const auto fadd = get_ref<AddNode>(df.node().value)) {
+                fterms.assign(fadd->get().terms.begin(), fadd->get().terms.end());
             } else {
                 fterms.push_back(df);
             }
@@ -244,13 +244,13 @@ inline constexpr std::size_t max_cofactor_dim = 5;
         }
         return result.size() == 1 ? std::move(result.front()) : Expr::sum(std::move(result));
     }
-    if (const auto* fn = std::get_if<FunctionNode>(&node.value)) {
+    if (const auto fn = get_ref<FunctionNode>(node.value)) {
         std::vector<Expr> args;
-        args.reserve(fn->args.size());
-        for (const Expr& arg : fn->args) {
+        args.reserve(fn->get().args.size());
+        for (const Expr& arg : fn->get().args) {
             args.push_back(distribute_all(arg));
         }
-        return Expr::apply(fn->name, std::move(args));
+        return Expr::apply(fn->get().name, std::move(args));
     }
     return pe;  // SymbolNode / ConstantNode / power of a non-product base
 }
@@ -359,8 +359,8 @@ inline constexpr std::size_t max_cofactor_dim = 5;
         return reduced;
     }
     std::vector<Expr> source_terms;
-    if (const auto* add = std::get_if<AddNode>(&reduced->node().value)) {
-        source_terms = add->terms;
+    if (const auto add = get_ref<AddNode>(reduced->node().value)) {
+        source_terms = add->get().terms;
     } else {
         source_terms.push_back(*reduced);
     }

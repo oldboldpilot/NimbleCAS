@@ -94,6 +94,14 @@ parameters. The regression tests keep a fixed subset.
 | `vector_norm_p` with `p < 1` or `NaN`; matrix norms with `rows == 0`, `cols == 0`, or size mismatch | `MathError::domain_error` |
 | Intermediate or final IEEE-754 `±Inf` (e.g. `ei(800)`) | `MathError::overflow` |
 
+## Limits on the degree
+
+The recurrences in a degree or an order stop at 10,000,000 steps: a larger degree is
+`not_implemented`. With a parameter below -1, or alpha + beta < -1, `jacobi_poly` runs its recurrence in
+double-double arithmetic, and takes the explicit sum where the recurrence divides by 0 or loses all digits. Where the
+sum keeps fewer than 13 digits too, the result is `not_implemented`. `spherical_harmonic` is
+computed in scaled arithmetic and does not overflow when `assoc_legendre_p` does.
+
 ## See also
 
 - [`nimblecas.diff`](diff.md) — symbolic derivatives for the A&S / DLMF special functions.

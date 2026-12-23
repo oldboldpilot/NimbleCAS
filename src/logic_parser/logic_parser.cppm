@@ -546,7 +546,7 @@ struct PToken {
                             return make_error<std::vector<PToken>>(MathError::syntax_error);
                         }
                         std::uint64_t cp = 0;
-                        auto [ptr, ec] = std::from_chars(src.data() + hex_start, src.data() + pos, cp, 16);
+                        const auto [ec, used] = parse_number(std::string_view(src).substr(hex_start, pos - hex_start), cp, 16);
                         if (!chars_ok(ec) || !lex_append_codepoint(decoded, cp)) {
                             return make_error<std::vector<PToken>>(MathError::syntax_error);
                         }
@@ -560,7 +560,7 @@ struct PToken {
                         }
                         if (pos < src.size() && src[pos] == '\\') {
                             std::uint64_t cp = 0;
-                            auto [ptr, ec] = std::from_chars(src.data() + oct_start, src.data() + pos, cp, 8);
+                            const auto [ec, used] = parse_number(std::string_view(src).substr(oct_start, pos - oct_start), cp, 8);
                             if (!chars_ok(ec) || !lex_append_codepoint(decoded, cp)) {
                                 return make_error<std::vector<PToken>>(MathError::syntax_error);
                             }
@@ -635,7 +635,7 @@ struct PToken {
                             return make_error<std::vector<PToken>>(MathError::syntax_error);
                         }
                         std::int64_t cp = 0;
-                        auto [ptr, ec] = std::from_chars(src.data() + hex_start, src.data() + pos, cp, 16);
+                        const auto [ec, used] = parse_number(std::string_view(src).substr(hex_start, pos - hex_start), cp, 16);
                         if (ec == std::errc::result_out_of_range) {
                             return make_error<std::vector<PToken>>(MathError::overflow);
                         }
@@ -651,7 +651,7 @@ struct PToken {
                         }
                         if (pos < src.size() && src[pos] == '\\') {
                             std::int64_t cp = 0;
-                            auto [ptr, ec] = std::from_chars(src.data() + oct_start, src.data() + pos, cp, 8);
+                            const auto [ec, used] = parse_number(std::string_view(src).substr(oct_start, pos - oct_start), cp, 8);
                             if (ec == std::errc::result_out_of_range) {
                                 return make_error<std::vector<PToken>>(MathError::overflow);
                             }
@@ -698,7 +698,7 @@ struct PToken {
                     return make_error<std::vector<PToken>>(MathError::syntax_error);
                 }
                 std::int64_t val = 0;
-                auto [ptr, ec] = std::from_chars(src.data() + hex_start, src.data() + pos, val, 16);
+                const auto [ec, used] = parse_number(std::string_view(src).substr(hex_start, pos - hex_start), val, 16);
                 if (ec == std::errc::result_out_of_range) {
                     return make_error<std::vector<PToken>>(MathError::overflow);
                 }
@@ -729,7 +729,7 @@ struct PToken {
                     return make_error<std::vector<PToken>>(MathError::syntax_error);
                 }
                 std::int64_t val = 0;
-                auto [ptr, ec] = std::from_chars(src.data() + oct_start, src.data() + pos, val, 8);
+                const auto [ec, used] = parse_number(std::string_view(src).substr(oct_start, pos - oct_start), val, 8);
                 if (ec == std::errc::result_out_of_range) {
                     return make_error<std::vector<PToken>>(MathError::overflow);
                 }
@@ -760,7 +760,7 @@ struct PToken {
                     return make_error<std::vector<PToken>>(MathError::syntax_error);
                 }
                 std::int64_t val = 0;
-                auto [ptr, ec] = std::from_chars(src.data() + bin_start, src.data() + pos, val, 2);
+                const auto [ec, used] = parse_number(std::string_view(src).substr(bin_start, pos - bin_start), val, 2);
                 if (ec == std::errc::result_out_of_range) {
                     return make_error<std::vector<PToken>>(MathError::overflow);
                 }
@@ -789,7 +789,7 @@ struct PToken {
                 return make_error<std::vector<PToken>>(MathError::syntax_error);
             }
             std::int64_t val = 0;
-            auto [ptr, ec] = std::from_chars(src.data() + tok_start, src.data() + pos, val, 10);
+            const auto [ec, used] = parse_number(std::string_view(src).substr(tok_start, pos - tok_start), val, 10);
             if (ec == std::errc::result_out_of_range) {
                 // 2^63 has no positive representation but IS the magnitude of the most
                 // negative integer. Emitting it with a flag lets the parser build INT64_MIN
@@ -1479,11 +1479,11 @@ struct ParsedTerm {
         }
     }
     std::uint64_t val = 0;
-    auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), val, base);
+    const auto [ec, used] = parse_number(s, val, base);
     if (ec == std::errc::result_out_of_range) {
         return make_error<std::uint64_t>(MathError::overflow);
     }
-    if (!chars_ok(ec) || ptr != s.data() + s.size()) {
+    if (!chars_ok(ec) || used != s.size()) {
         return make_error<std::uint64_t>(MathError::syntax_error);
     }
     return val;

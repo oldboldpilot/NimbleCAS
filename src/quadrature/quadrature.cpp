@@ -1,0 +1,654 @@
+// The integrators of nimblecas.quadrature.
+// @author Olumuyiwa Oluwasanmi
+
+module nimblecas.quadrature;
+
+import std;
+import nimblecas.core;
+
+namespace nimblecas {
+
+namespace {
+
+constexpr double kEpsilon = std::numeric_limits<double>::epsilon();
+
+struct Estimate {
+    double value = 0.0;
+    double error = 0.0;
+};
+
+auto valid(const QuadratureOptions& options) -> bool {
+    return options.absolute >= 0.0 && options.relative >= 0.0 &&
+           options.absolute + options.relative > 0.0;
+}
+auto accurate(const Estimate& e, const QuadratureOptions& options) -> bool {
+    return e.error <= std::max(options.absolute, options.relative * std::abs(e.value));
+}
+
+// A sum with a running compensation (Neumaier), so that many small panels do not lose digits.
+class Sum {
+public:
+    auto add(double x) -> void {
+        const double next = total_ + x;
+        lost_ += std::abs(total_) >= std::abs(x) ? (total_ - next) + x : (x - next) + total_;
+        total_ = next;
+    }
+    [[nodiscard]] auto value() const -> double { return total_ + lost_; }
+
+private:
+    double total_ = 0.0;
+    double lost_ = 0.0;
+};
+
+// Pieces of the domain, worst first. Refines the worst until the total is accurate.
+template <class Region>
+struct Piece {
+    Region region;
+    Estimate estimate;
+    auto operator<(const Piece& other) const -> bool { return estimate.error < other.estimate.error; }
+};
+// `measure(region)` gives an estimate or an error. It may note in the region how to split it. `split(region)`
+// gives two halves, or nothing when the region is too small to split.
+template <class Region, class Measure, class Split>
+auto refine(const std::vector<Region>& start, std::size_t cost, const QuadratureOptions& options,
+            const Measure& measure, const Split& split) -> Result<QuadratureResult> {
+    std::priority_queue<Piece<Region>> pieces;
+    std::size_t evaluations = 0;
+    Sum value;
+    Sum error;
+    const auto add = [&](Region region, const Estimate& e) {
+        value.add(e.value);
+        error.add(e.error);
+        pieces.push({std::move(region), e});
+    };
+    for (Region region : start) {
+        const auto e = measure(region);
+        evaluations += cost;
+        if (!e) {
+            return make_error<QuadratureResult>(e.error());
+        }
+        add(std::move(region), *e);
+    }
+    while (true) {
+        const Estimate total{value.value(), std::max(error.value(), 0.0)};
+        if (!std::isfinite(total.value) || !std::isfinite(total.error)) {
+            return make_error<QuadratureResult>(MathError::not_converged);
+        }
+        if (accurate(total, options)) {
+            return QuadratureResult{total.value, total.error, evaluations};
+        }
+        const Piece<Region> worst = pieces.top();
+        pieces.pop();
+        auto halves = split(worst.region);
+        if (!halves || evaluations + 2 * cost > options.max_evaluations) {
+            return make_error<QuadratureResult>(MathError::not_converged);
+        }
+        value.add(-worst.estimate.value);
+        error.add(-worst.estimate.error);
+        auto& [left, right] = *halves;
+        const auto e1 = measure(left);
+        const auto e2 = measure(right);
+        evaluations += 2 * cost;
+        if (!e1 || !e2) {
+            return make_error<QuadratureResult>(e1 ? e2.error() : e1.error());
+        }
+        add(std::move(left), *e1);
+        add(std::move(right), *e2);
+    }
+}
+
+// The 21-point Kronrod rule and the 10-point Gauss rule inside it, on [-1, 1]: the nodes that are
+// not negative. Computed to 60 digits from the Stieltjes polynomial; exact to degree 31.
+struct KronrodNode {
+    double node;
+    double kronrod;
+    double gauss;
+};
+constexpr std::array<KronrodNode, 10> kKronrod{{
+    {0.99565716302580808074, 0.011694638867371874278, 0.0},
+    {0.97390652851717172008, 0.032558162307964727479, 0.066671344308688137594},
+    {0.930157491355708226, 0.054755896574351996031, 0.0},
+    {0.86506336668898451073, 0.075039674810919952767, 0.14945134915058059315},
+    {0.78081772658641689706, 0.093125454583697605535, 0.0},
+    {0.67940956829902440623, 0.1093871588022976419, 0.219086362515982044},
+    {0.56275713466860468334, 0.12349197626206585108, 0.0},
+    {0.4333953941292471908, 0.13470921731147332593, 0.26926671930999635509},
+    {0.29439286270146019813, 0.1427759385770600808, 0.0},
+    {0.14887433898163121088, 0.14773910490133849137, 0.29552422471475287017},
+}};
+constexpr double kKronrodCentre = 0.14944555400291690566;
+constexpr std::size_t kKronrodCost = 21;
+
+using Interval = std::pair<double, double>;
+
+// A part of the range: x itself, or 1/|x - anchor| for a part that reaches to infinity. Near
+// infinity the reciprocal is near 0, so that x keeps its full relative precision.
+struct Panel {
+    Interval interval;
+    double anchor = 0.0;
+    double toward = 0.0;  // 1 or -1 for the infinite end, 0 for x itself
+};
+
+auto kronrod(const Integrand& integrand, const Panel& panel) -> Result<Estimate> {
+    const auto& interval = panel.interval;
+    bool finite = true;
+    const auto f = [&](double u) {
+        const double value = integrand(panel.toward == 0.0 ? u : panel.anchor + panel.toward / u);
+        finite = finite && std::isfinite(value);
+        return panel.toward == 0.0 || value == 0.0 ? value : value / u / u;
+    };
+    const double half = 0.5 * interval.second - 0.5 * interval.first;
+    const double centre = 0.5 * interval.first + 0.5 * interval.second;
+    const double middle = f(centre);
+    double fine = kKronrodCentre * middle;
+    double coarse = 0.0;
+    double magnitude = std::abs(fine);
+    struct Sample {
+        double left;
+        double right;
+        double weight;
+    };
+    std::vector<Sample> samples;
+    for (const auto& [node, wk, wg] : kKronrod) {
+        const Sample s{f(centre - half * node), f(centre + half * node), wk};
+        fine += wk * (s.left + s.right);
+        coarse += wg * (s.left + s.right);
+        magnitude += wk * (std::abs(s.left) + std::abs(s.right));
+        samples.push_back(s);
+    }
+    if (!std::isfinite(magnitude)) {
+        return make_error<Estimate>(finite ? MathError::not_converged : MathError::domain_error);
+    }
+    // The estimate of QUADPACK: the difference of the rules is far too pessimistic for a smooth
+    // function, so it is scaled by the variation of the function, with a floor for rounding.
+    const double mean = 0.5 * fine;
+    double variation = kKronrodCentre * std::abs(middle - mean);
+    for (const auto& [left, right, weight] : samples) {
+        variation += weight * (std::abs(left - mean) + std::abs(right - mean));
+    }
+    double error = std::abs(fine - coarse);
+    if (variation > 0.0 && error > 0.0) {
+        error = variation * std::min(1.0, std::pow(200.0 * error / variation, 1.5));
+    }
+    error = std::max(error, 10.0 * kEpsilon * magnitude);
+    return Estimate{half * fine, half * error};
+}
+
+auto bisect(const Panel& panel) -> std::optional<std::pair<Panel, Panel>> {
+    const auto [a, b] = panel.interval;
+    // Too few doubles are left for 21 distinct points, or their reciprocals overflow.
+    if (b - a <= 64.0 * kEpsilon * std::max(std::abs(a), std::abs(b)) || b - a < 1e-300) {
+        return std::nullopt;
+    }
+    std::pair<Panel, Panel> out{panel, panel};
+    const double middle = 0.5 * a + 0.5 * b;
+    out.first.interval.second = middle;
+    out.second.interval.first = middle;
+    return out;
+}
+
+// The pieces of [a, b] between the breakpoints that lie inside, or nothing if one is NaN.
+auto split_at(double a, double b, std::vector<double> points) -> std::optional<std::vector<Interval>> {
+    if (std::ranges::any_of(points, [](double p) { return std::isnan(p); })) {
+        return std::nullopt;
+    }
+    std::erase_if(points, [=](double p) { return p <= a || p >= b; });
+    points.append_range(std::array{a, b});
+    std::ranges::sort(points);
+    points.erase(std::ranges::unique(points).begin(), points.end());
+    return points | std::views::adjacent<2> | std::views::transform([](const auto& p) {
+               return Interval{std::get<0>(p), std::get<1>(p)};
+           }) |
+           std::ranges::to<std::vector>();
+}
+
+auto negated(Result<QuadratureResult> r) -> Result<QuadratureResult> {
+    if (r) {
+        r->value = -r->value;
+    }
+    return r;
+}
+
+// The number of equal panels to start with. One panel would accept a function whose peak its 21
+// points miss.
+constexpr int kPanels = 8;
+
+auto add_panels(std::vector<Panel>& out, const Interval& range, double anchor = 0.0, double toward = 0.0)
+    -> void {
+    double left = range.first;
+    for (int k = 1; k <= kPanels; ++k) {
+        const double right = k == kPanels
+                                 ? range.second
+                                 : std::lerp(range.first, range.second, static_cast<double>(k) / kPanels);
+        if (right > left) {
+            out.push_back({{left, right}, anchor, toward});
+            left = right;
+        }
+    }
+}
+
+// The levels of the tanh-sinh rule: step 1, 1/2, 1/4, ...
+constexpr int kLevels = 12;
+constexpr int kFirstTestedLevel = 3;
+
+// Integrates over [a, b]. With `rounded`, a point that rounds to an end is not used, and what is
+// left out there is added to the error.
+auto double_exponential(const EndpointIntegrand& f, double a, double b,
+                        const QuadratureOptions& options, bool rounded) -> Result<QuadratureResult> {
+    const double half = 0.5 * b - 0.5 * a;
+    const double centre = 0.5 * a + 0.5 * b;
+    std::size_t evaluations = 0;
+    bool finite = true;
+    double cut_off = 0.0;   // what lies beyond the last usable point
+    double magnitude = 0.0;
+    Sum sum;
+    const auto term = [&](double x, double from_a, double to_b, double weight) {
+        ++evaluations;
+        const double value = weight * f(x, from_a, to_b);
+        finite = finite && std::isfinite(value);
+        magnitude += std::abs(value);
+        sum.add(value);
+        return std::abs(value);
+    };
+    // One side, from the centre out: t = first, first + step, ...
+    const auto side = [&](bool left, double first, double step, double h) {
+        double previous = std::numeric_limits<double>::infinity();
+        for (double t = first; finite && evaluations < options.max_evaluations; t += step) {
+            const double q = std::exp(-std::numbers::pi * std::sinh(t));
+            const double distance = half * (2.0 * q / (1.0 + q));
+            const double weight = half * std::numbers::pi * std::cosh(t) * 2.0 * q / ((1.0 + q) * (1.0 + q));
+            const double x = left ? a + distance : b - distance;
+            const bool at_end = left ? x == a : x == b;
+            if (weight < std::numeric_limits<double>::min() ||
+                distance < std::numeric_limits<double>::min() || (rounded && at_end)) {
+                // For an algebraic singularity the rest is a small multiple of distance times value.
+                cut_off = std::max(cut_off, 4.0 * h * previous);
+                return;
+            }
+            const double size =
+                left ? term(x, distance, (b - a) - distance, weight) : term(x, (b - a) - distance, distance, weight);
+            // Two terms in a row that no longer count.
+            if (t > 1.0 && std::max(size, previous) <= 1e-3 * kEpsilon * magnitude) {
+                return;
+            }
+            previous = size;
+        }
+    };
+    term(centre, half, half, half * std::numbers::pi / 2.0);
+    double h = 1.0;
+    double last = std::numeric_limits<double>::quiet_NaN();
+    for (int level = 0; level < kLevels; ++level) {
+        cut_off = 0.0;
+        for (const bool left : {true, false}) {
+            level == 0 ? side(left, h, h, h) : side(left, h, 2.0 * h, h);
+        }
+        if (!finite) {
+            return make_error<QuadratureResult>(MathError::domain_error);
+        }
+        if (evaluations >= options.max_evaluations) {
+            break;
+        }
+        const double value = h * sum.value();
+        const double error = std::abs(value - last) + cut_off + 10.0 * kEpsilon * h * magnitude;
+        if (level >= kFirstTestedLevel && accurate({value, error}, options)) {
+            return QuadratureResult{value, error, evaluations};
+        }
+        last = value;
+        h *= 0.5;
+    }
+    return make_error<QuadratureResult>(MathError::not_converged);
+}
+
+struct Box {
+    std::vector<double> centre;
+    std::vector<double> half;
+    std::size_t axis = 0;  // the direction to split
+};
+
+// The rules of Genz and Malik (1980), degrees 7 and 5, scaled so that the weights sum to 1.
+auto genz_malik(const FieldIntegrand& f, Box& box) -> Result<Estimate> {
+    const auto n = static_cast<double>(box.centre.size());
+    const double near = std::sqrt(9.0 / 70.0);
+    const double far = std::sqrt(9.0 / 10.0);
+    const double corner = std::sqrt(9.0 / 19.0);
+    std::vector<double> point = box.centre;
+    const double middle = f(point);
+    double near_sum = 0.0;
+    double far_sum = 0.0;
+    double pair_sum = 0.0;
+    double corner_sum = 0.0;
+    double magnitude = std::abs(middle);
+    const auto sample = [&] {
+        const double v = f(point);
+        magnitude = std::max(magnitude, std::abs(v));
+        return v;
+    };
+    double roughest = -1.0;
+    double total_roughness = 0.0;
+    for (const auto& [axis, entry] : std::views::zip(point, box.centre, box.half) | std::views::enumerate) {
+        auto& [x, c, w] = entry;
+        const auto both = [&](double offset) {
+            x = c - w * offset;
+            const double left = sample();
+            x = c + w * offset;
+            const double sum = left + sample();
+            x = c;
+            return sum;
+        };
+        const double close = both(near);
+        const double wide = both(far);
+        near_sum += close;
+        far_sum += wide;
+        // The fourth difference; (near / far)^2 is 1/7.
+        const double roughness = std::abs(close - 2.0 * middle - (wide - 2.0 * middle) / 7.0);
+        total_roughness += roughness;
+        if (roughness > roughest) {
+            roughest = roughness;
+            box.axis = static_cast<std::size_t>(axis);
+        }
+        for (auto&& [y, d, v] : std::views::zip(point, box.centre, box.half) | std::views::take(axis)) {
+            for (const double sign : {-1.0, 1.0}) {
+                y = d + sign * v * far;
+                pair_sum += both(far);
+            }
+            y = d;
+        }
+    }
+    for (std::size_t signs = 0; signs < std::size_t{1} << box.centre.size(); ++signs) {
+        std::size_t rest = signs;
+        for (auto&& [x, c, w] : std::views::zip(point, box.centre, box.half)) {
+            x = c + (rest % 2 == 1 ? w : -w) * corner;
+            rest /= 2;
+        }
+        corner_sum += sample();
+    }
+    if (!std::isfinite(magnitude)) {
+        return make_error<Estimate>(MathError::domain_error);
+    }
+    const double volume = std::ranges::fold_left(box.half, 1.0, [](double p, double w) { return p * 2.0 * w; });
+    const double fine = ((12824.0 - 9120.0 * n + 400.0 * n * n) * middle + 2940.0 * near_sum +
+                         (1820.0 - 400.0 * n) * far_sum + 200.0 * pair_sum +
+                         6859.0 * std::exp2(-n) * corner_sum) / 19683.0;
+    const double coarse = ((729.0 - 950.0 * n + 50.0 * n * n) * middle + 367.5 * near_sum +
+                           (132.5 - 50.0 * n) * far_sum + 25.0 * pair_sum) / 729.0;
+    // The rules can agree by accident: their difference is a sum of terms of degree 6 with either
+    // sign, which can cancel. The fourth differences are added without signs and cannot. Their
+    // square is of degree 8, like the error of the finer rule, and larger.
+    const double guard = magnitude > 0.0 ? total_roughness * (total_roughness / magnitude) : 0.0;
+    return Estimate{volume * fine,
+                    volume * std::max({std::abs(fine - coarse), guard, 10.0 * kEpsilon * magnitude})};
+}
+
+// The Gauss rule from the recurrence x p_k = b_{k+1} p_{k+1} + a_k p_k + b_k p_{k-1} of the
+// orthonormal polynomials; `off_squared` starts with b_1^2, and `mass` is the integral of the
+// weight. The nodes are the eigenvalues of the tridiagonal matrix, found by counting signs.
+auto gauss_rule(const std::vector<double>& diagonal, const std::vector<double>& off_squared, double mass)
+    -> GaussRule {
+    // How many eigenvalues are below x.
+    const auto below = [&](double x) {
+        std::size_t count = 0;
+        double pivot = 1.0;
+        for (const auto [a, b2] : std::views::zip(diagonal, off_squared)) {
+            pivot = a - x - b2 / pivot;
+            if (pivot == 0.0) {
+                pivot = -kEpsilon * kEpsilon;
+            }
+            count += pivot < 0.0 ? 1 : 0;
+        }
+        return count;
+    };
+    double radius = 0.0;
+    double before = 0.0;
+    for (const auto [a, b2] : std::views::zip(diagonal, off_squared)) {
+        radius = std::max(radius, std::abs(a) + 2.0 * std::sqrt(std::max(b2, before)));
+        before = b2;
+    }
+    radius *= 2.0;
+    GaussRule rule;
+    for (std::size_t k = 0; k < diagonal.size(); ++k) {
+        double low = rule.nodes.empty() ? -radius : rule.nodes.back();
+        double high = radius;
+        while (true) {
+            const double middle = 0.5 * low + 0.5 * high;
+            if (middle <= low || middle >= high || high - low < 1e-3 * kEpsilon * radius) {
+                break;
+            }
+            (below(middle) > k ? high : low) = middle;
+        }
+        const double x = 0.5 * low + 0.5 * high;
+        // The weight is mass / sum of p_j(x)^2 with p_0 = 1.
+        double previous = 0.0;
+        double current = 1.0;
+        double squares = 1.0;
+        for (const auto [a, b2, next] :
+             std::views::zip(diagonal, off_squared, off_squared | std::views::drop(1))) {
+            previous = std::exchange(current, ((x - a) * current - std::sqrt(b2) * previous) / std::sqrt(next));
+            squares += current * current;
+            if (squares > 1e300) {
+                break;
+            }
+        }
+        rule.nodes.push_back(x);
+        rule.weights.push_back(squares > 1e300 ? 0.0 : mass / squares);
+    }
+    return rule;
+}
+
+// Gamma(x + 1) without the overflow of one factor alone when used in ratios: the arguments here
+// are below 103, where tgamma is finite.
+auto factorial(double x) -> double { return std::tgamma(x + 1.0); }
+
+auto valid_exponent(double x) -> bool { return x > -1.0 && x <= 50.0; }
+auto valid_size(std::size_t n) -> bool { return n >= 1 && n <= kMaxGaussPoints; }
+
+}  // namespace
+
+auto integrate_adaptive(const Integrand& f, double a, double b, const QuadratureOptions& options)
+    -> Result<QuadratureResult> {
+    if (std::isnan(a) || std::isnan(b) || !valid(options)) {
+        return make_error<QuadratureResult>(MathError::domain_error);
+    }
+    if (a > b) {
+        return negated(integrate_adaptive(f, b, a, options));
+    }
+    if (a == b) {
+        return QuadratureResult{0.0, 0.0, 0};
+    }
+    if (std::isfinite(a) && std::isfinite(b) && std::isinf(b - a)) {
+        return make_error<QuadratureResult>(MathError::domain_error);
+    }
+    // The outermost finite points anchor the infinite ends. Next to its anchor each end has a part
+    // of length 1 in x itself, where the spacing of doubles is finest.
+    std::vector<double> points = options.breakpoints;
+    if (std::isinf(a) && std::isinf(b) && std::ranges::none_of(points, [](double p) { return std::isfinite(p); })) {
+        points.push_back(0.0);
+    }
+    const auto pieces = split_at(a, b, std::move(points));
+    if (!pieces) {
+        return make_error<QuadratureResult>(MathError::domain_error);
+    }
+    std::vector<Panel> panels;
+    for (const auto& [left, right] : *pieces) {
+        if (std::isfinite(left) && std::isfinite(right)) {
+            add_panels(panels, {left, right});
+        } else if (std::isinf(right)) {
+            add_panels(panels, {left, left + 1.0});
+            add_panels(panels, {0.0, 1.0}, left, 1.0);
+        } else {
+            add_panels(panels, {right - 1.0, right});
+            add_panels(panels, {0.0, 1.0}, right, -1.0);
+        }
+    }
+    return refine(panels, kKronrodCost, options, [&f](const Panel& p) { return kronrod(f, p); }, bisect);
+}
+
+auto integrate_endpoint_distances(const EndpointIntegrand& f, double a, double b,
+                                  const QuadratureOptions& options) -> Result<QuadratureResult> {
+    if (!std::isfinite(b - a) || !valid(options) || !options.breakpoints.empty()) {
+        return make_error<QuadratureResult>(MathError::domain_error);
+    }
+    if (a > b) {
+        const EndpointIntegrand swapped = [&f](double x, double from_b, double to_a) {
+            return f(x, to_a, from_b);
+        };
+        return negated(double_exponential(swapped, b, a, options, false));
+    }
+    return a == b ? QuadratureResult{0.0, 0.0, 0} : double_exponential(f, a, b, options, false);
+}
+
+auto integrate_endpoint_singular(const Integrand& f, double a, double b, const QuadratureOptions& options)
+    -> Result<QuadratureResult> {
+    if (!std::isfinite(b - a) || !valid(options)) {
+        return make_error<QuadratureResult>(MathError::domain_error);
+    }
+    if (a > b) {
+        return negated(integrate_endpoint_singular(f, b, a, options));
+    }
+    if (a == b) {
+        return QuadratureResult{0.0, 0.0, 0};
+    }
+    const auto pieces = split_at(a, b, options.breakpoints);
+    if (!pieces) {
+        return make_error<QuadratureResult>(MathError::domain_error);
+    }
+    const EndpointIntegrand plain = [&f](double x, double, double) { return f(x); };
+    QuadratureOptions each = options;
+    each.absolute /= static_cast<double>(pieces->size());
+    QuadratureResult total{0.0, 0.0, 0};
+    for (const auto& [left, right] : *pieces) {
+        const auto r = double_exponential(plain, left, right, each, true);
+        if (!r) {
+            return r;
+        }
+        total.value += r->value;
+        total.error += r->error;
+        total.evaluations += r->evaluations;
+        each.max_evaluations -= std::min(each.max_evaluations, r->evaluations);
+    }
+    // The pieces met their own tolerances, but they may cancel.
+    return accurate({total.value, total.error}, options)
+               ? Result<QuadratureResult>{total}
+               : make_error<QuadratureResult>(MathError::not_converged);
+}
+
+auto integrate_principal_value(const Integrand& f, double a, double b, double pole,
+                               const QuadratureOptions& options) -> Result<QuadratureResult> {
+    if (!std::isfinite(b - a) || !(a < pole && pole < b) || !valid(options)) {
+        return make_error<QuadratureResult>(MathError::domain_error);
+    }
+    // Around the pole the odd part cancels, which leaves (f(pole + t) - f(pole - t)) / t. The
+    // longer side has a rest without a pole.
+    const double reach = std::min(pole - a, b - pole);
+    QuadratureOptions half = options;
+    half.absolute *= 0.5;
+    half.breakpoints.clear();
+    for (const double p : options.breakpoints) {
+        half.breakpoints.push_back(std::abs(p - pole));
+    }
+    const auto symmetric = integrate_adaptive(
+        [&](double t) { return (f(pole + t) - f(pole - t)) / t; }, 0.0, reach, half);
+    if (!symmetric) {
+        return symmetric;
+    }
+    half.breakpoints = options.breakpoints;
+    const bool right = b - pole > pole - a;
+    const auto rest = integrate_adaptive([&](double x) { return f(x) / (x - pole); },
+                                         right ? pole + reach : a, right ? b : pole - reach, half);
+    if (!rest) {
+        return rest;
+    }
+    const QuadratureResult total{symmetric->value + rest->value, symmetric->error + rest->error,
+                                 symmetric->evaluations + rest->evaluations};
+    return accurate({total.value, total.error}, options)
+               ? Result<QuadratureResult>{total}
+               : make_error<QuadratureResult>(MathError::not_converged);
+}
+
+auto integrate_box(const FieldIntegrand& f, std::span<const double> lower, std::span<const double> upper,
+                   const QuadratureOptions& options) -> Result<QuadratureResult> {
+    const std::size_t n = lower.size();
+    if (n < 2 || n > 15 || upper.size() != n || !valid(options) || !options.breakpoints.empty()) {
+        return make_error<QuadratureResult>(MathError::domain_error);
+    }
+    Box whole;
+    double sign = 1.0;
+    for (const auto [a, b] : std::views::zip(lower, upper)) {
+        if (!std::isfinite(b - a)) {
+            return make_error<QuadratureResult>(MathError::domain_error);
+        }
+        sign *= b < a ? -1.0 : 1.0;
+        whole.centre.push_back(0.5 * a + 0.5 * b);
+        whole.half.push_back(0.5 * std::abs(b - a));
+    }
+    if (std::ranges::contains(whole.half, 0.0)) {
+        return QuadratureResult{0.0, 0.0, 0};
+    }
+    const auto split = [](const Box& box) -> std::optional<std::pair<Box, Box>> {
+        std::pair<Box, Box> out{box, box};
+        const double quarter = 0.5 * box.half[box.axis];
+        const double c = box.centre[box.axis];
+        if (quarter <= 64.0 * kEpsilon * std::abs(c) || quarter < std::numeric_limits<double>::min()) {
+            return std::nullopt;
+        }
+        out.first.half[box.axis] = quarter;
+        out.second.half[box.axis] = quarter;
+        out.first.centre[box.axis] = c - quarter;
+        out.second.centre[box.axis] = c + quarter;
+        return out;
+    };
+    const std::size_t cost = 1 + 4 * n + 2 * n * (n - 1) + (std::size_t{1} << n);
+    auto r = refine(std::vector{whole}, cost, options,
+                    [&f](Box& box) { return genz_malik(f, box); }, split);
+    return sign < 0.0 ? negated(std::move(r)) : r;
+}
+
+auto gauss_jacobi(std::size_t n, double alpha, double beta) -> Result<GaussRule> {
+    if (!valid_size(n) || !valid_exponent(alpha) || !valid_exponent(beta)) {
+        return make_error<GaussRule>(MathError::domain_error);
+    }
+    const double s = alpha + beta;
+    std::vector<double> diagonal;
+    std::vector<double> off_squared{0.0};
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto k = static_cast<double>(i);
+        const double m = 2.0 * k + s;
+        diagonal.push_back(i == 0 ? (beta - alpha) / (s + 2.0)
+                                  : (beta - alpha) * (beta + alpha) / (m * (m + 2.0)));
+        const double j = k + 1.0;
+        const double p = 2.0 * j + s;
+        // For j = 1 the factor j + s cancels against p - 1, and both vanish when s = -1.
+        off_squared.push_back(i == 0 ? 4.0 * (1.0 + alpha) * (1.0 + beta) / (p * p * (p + 1.0))
+                                     : 4.0 * j * (j + alpha) * (j + beta) * (j + s) /
+                                           (p * p * (p + 1.0) * (p - 1.0)));
+    }
+    const double mass = std::exp2(s + 1.0) * (factorial(alpha) / factorial(s + 1.0)) * factorial(beta);
+    return gauss_rule(diagonal, off_squared, mass);
+}
+auto gauss_legendre(std::size_t n) -> Result<GaussRule> { return gauss_jacobi(n, 0.0, 0.0); }
+
+auto gauss_laguerre(std::size_t n, double alpha) -> Result<GaussRule> {
+    if (!valid_size(n) || !valid_exponent(alpha)) {
+        return make_error<GaussRule>(MathError::domain_error);
+    }
+    std::vector<double> diagonal;
+    std::vector<double> off_squared{0.0};
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto k = static_cast<double>(i);
+        diagonal.push_back(2.0 * k + alpha + 1.0);
+        off_squared.push_back((k + 1.0) * (k + 1.0 + alpha));
+    }
+    return gauss_rule(diagonal, off_squared, factorial(alpha));
+}
+
+auto gauss_hermite(std::size_t n) -> Result<GaussRule> {
+    if (!valid_size(n)) {
+        return make_error<GaussRule>(MathError::domain_error);
+    }
+    std::vector<double> off_squared{0.0};
+    for (std::size_t i = 1; i <= n; ++i) {
+        off_squared.push_back(0.5 * static_cast<double>(i));
+    }
+    return gauss_rule(std::vector<double>(n, 0.0), off_squared, 1.0 / std::numbers::inv_sqrtpi);
+}
+
+}  // namespace nimblecas

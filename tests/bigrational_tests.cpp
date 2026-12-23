@@ -314,5 +314,31 @@ auto main() -> int {
                       BigRational::make(BigInt::from_u64(10).pow(40), p).value();
                   t.expect(close(near_one.to_double(), 1.0), "10^40/(10^40+1) ~ 1.0");
               })
+        .test("to_double_is_nearest",
+              [](TestContext& t) {
+                  // The literals are the doubles nearest to the decimal values they spell.
+                  const auto ten30 = BigInt::from_u64(10).pow(30);
+                  const auto one = BigInt::from_u64(1);
+                  t.expect(BigRational::make(one, ten30)->to_double() == 1e-30, "10^-30");
+                  t.expect(BigRational::from_bigint(BigInt::from_u64(10).pow(400)).to_double() ==
+                               std::numeric_limits<double>::infinity(),
+                           "10^400 is infinite");
+                  t.expect(BigRational::make(one, BigInt::from_u64(2).pow(1074))->to_double() ==
+                               std::numeric_limits<double>::denorm_min(),
+                           "the smallest subnormal");
+                  // 2^53 + 1 is halfway between two doubles; the excess rounds it up.
+                  const auto above = BigRational::make(
+                      BigInt::from_u64((1ULL << 53U) + 1).multiply(ten30).add(one), ten30);
+                  t.expect(above->to_double() == 9007199254740994.0, "just above a tie");
+              })
+        .test("huge_exponents",
+              [](TestContext& t) {
+                  const auto low = std::numeric_limits<std::int64_t>::min();
+                  t.expect(br("-3/11").pow(std::int64_t{1} << 40).error() == MathError::overflow,
+                           "a power too large to hold is refused");
+                  t.expect(br("2").pow(low).error() == MathError::overflow, "2^INT64_MIN");
+                  t.expect(br("-1").pow(low).value() == br("1"), "(-1)^INT64_MIN");
+                  t.expect(br("0").pow(std::int64_t{1} << 62).value().is_zero(), "0^huge");
+              })
         .run();
 }

@@ -49,6 +49,9 @@ if(NOT WIN32 AND CMAKE_CXX_COMPILER)
   # against, which is still far better than letting the loader choose.
   if(NIMBLECAS_LIBCXX_PREFIX AND EXISTS "${NIMBLECAS_LIBCXX_PREFIX}/lib/libc++.so.1")
     set(NIMBLECAS_LIBCXX_RUNTIME_DIR "${NIMBLECAS_LIBCXX_PREFIX}/lib")
+  elseif(NIMBLECAS_LIBCXX_PREFIX AND EXISTS "${NIMBLECAS_LIBCXX_PREFIX}/lib/c++/libc++.1.dylib")
+    # Homebrew's LLVM on macOS.
+    set(NIMBLECAS_LIBCXX_RUNTIME_DIR "${NIMBLECAS_LIBCXX_PREFIX}/lib/c++")
   else()
     execute_process(
       COMMAND "${CMAKE_CXX_COMPILER}" -stdlib=libc++ -print-file-name=libc++.so.1

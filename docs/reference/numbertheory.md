@@ -19,7 +19,7 @@ inputs, an even Jacobi modulus, a too-small RSA key size — surfaces as
 Two honesty boundaries are load-bearing and must not be forgotten:
 
 - **Primality is exact only below a proven bound.** `is_probable_prime` runs
-  Miller–Rabin against the fixed base set `{2,3,5,7,11,13,17,19,23,29,31,37}`.
+  Miller–Rabin against the fixed base set `{2,3,5,7,11,13,17,19,23,29,31,37,41}`.
   That set is a *proven* deterministic primality test for every
   `n < 3.317e24` (exactly `3'317'044'064'679'887'385'961'981`) — below that
   bound the answer is **exact**. At or above it the routine adds 40 random-base
@@ -102,7 +102,7 @@ struct RsaKey {
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
-| `rsa_generate` | `[[nodiscard]] auto rsa_generate(std::uint64_t bits, std::uint64_t seed) -> Result<RsaKey>` | A demonstration key of roughly `bits` modulus size from two random primes (each about `bits/2` bits) drawn deterministically from `seed`. Public exponent starts at the customary `65537` and walks up through primes until coprime to `(p-1)(q-1)`. `domain_error` if `bits < 16` (too small for two distinct multi-bit primes). Not secure: no strong-prime tests, no padding, no side-channel hardening. |
+| `rsa_generate` | `[[nodiscard]] auto rsa_generate(std::uint64_t bits, std::uint64_t seed) -> Result<RsaKey>` | A demonstration key of roughly `bits` modulus size from two random primes (each about `bits/2` bits) drawn deterministically from `seed`. Public exponent starts at the customary `65537` and walks up through primes until coprime to `(p-1)(q-1)`. `domain_error` if `bits < 16` (too small for two distinct multi-bit primes); `overflow` if `bits > 2^16`. Not secure: no strong-prime tests, no padding, no side-channel hardening. |
 | `rsa_encrypt` | `[[nodiscard]] auto rsa_encrypt(const BigInt& message, const BigInt& e, const BigInt& n) -> Result<BigInt>` | Textbook "encrypt": `message^e mod n`, a raw modular exponentiation with **no** padding. `message` must satisfy `0 <= message < n` to be recoverable. Propagates the `modpow` railway (`domain_error` if `n <= 0`). |
 | `rsa_decrypt` | `[[nodiscard]] auto rsa_decrypt(const BigInt& ciphertext, const BigInt& d, const BigInt& n) -> Result<BigInt>` | Textbook "decrypt": `ciphertext^d mod n`, the inverse of `rsa_encrypt` for a well-formed key and `0 <= message < n`. No padding removal (there is none). Propagates `modpow`. |
 

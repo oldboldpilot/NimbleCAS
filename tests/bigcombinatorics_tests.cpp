@@ -40,25 +40,24 @@ using nimblecas::stirling_first;
 namespace {
 
 // factorial/binomial/catalan/fibonacci/stirling_second are exported by BOTH modules and
-// differ only in return type, so a direct call with both imported is ambiguous. Select
-// each overload by its target type via a typed function pointer (overload resolution on
-// the address of an overloaded function is done against the target type, [over.over]).
-using BigFn1 = Result<BigInt> (*)(std::int64_t);
-using BigFn2 = Result<BigInt> (*)(std::int64_t, std::int64_t);
-using I64Fn1 = Result<std::int64_t> (*)(std::int64_t);
-using I64Fn2 = Result<std::int64_t> (*)(std::int64_t, std::int64_t);
+// differ only in return type, so a direct call with both imported is ambiguous. Binding a
+// function reference of the wanted type selects the overload ([over.over]).
+using BigFn1 = Result<BigInt>(std::int64_t);
+using BigFn2 = Result<BigInt>(std::int64_t, std::int64_t);
+using I64Fn1 = Result<std::int64_t>(std::int64_t);
+using I64Fn2 = Result<std::int64_t>(std::int64_t, std::int64_t);
 
-const BigFn1 bg_factorial = static_cast<BigFn1>(&nimblecas::factorial);
-const BigFn2 bg_binomial = static_cast<BigFn2>(&nimblecas::binomial);
-const BigFn1 bg_catalan = static_cast<BigFn1>(&nimblecas::catalan);
-const BigFn1 bg_fibonacci = static_cast<BigFn1>(&nimblecas::fibonacci);
-const BigFn2 bg_stirling2 = static_cast<BigFn2>(&nimblecas::stirling_second);
+BigFn1& bg_factorial = nimblecas::factorial;
+BigFn2& bg_binomial = nimblecas::binomial;
+BigFn1& bg_catalan = nimblecas::catalan;
+BigFn1& bg_fibonacci = nimblecas::fibonacci;
+BigFn2& bg_stirling2 = nimblecas::stirling_second;
 
-const I64Fn1 i64_factorial = static_cast<I64Fn1>(&nimblecas::factorial);
-const I64Fn2 i64_binomial = static_cast<I64Fn2>(&nimblecas::binomial);
-const I64Fn1 i64_catalan = static_cast<I64Fn1>(&nimblecas::catalan);
-const I64Fn1 i64_fibonacci = static_cast<I64Fn1>(&nimblecas::fibonacci);
-const I64Fn2 i64_stirling2 = static_cast<I64Fn2>(&nimblecas::stirling_second);
+I64Fn1& i64_factorial = nimblecas::factorial;
+I64Fn2& i64_binomial = nimblecas::binomial;
+I64Fn1& i64_catalan = nimblecas::catalan;
+I64Fn1& i64_fibonacci = nimblecas::fibonacci;
+I64Fn2& i64_stirling2 = nimblecas::stirling_second;
 
 // True when a successful Result<BigInt> renders to exactly the decimal string s.
 [[nodiscard]] auto big_is(const Result<BigInt>& r, std::string_view s) -> bool {
@@ -140,7 +139,7 @@ auto main() -> int {
               })
         .test("catalan",
               [](TestContext& t) {
-                  const std::array<const char*, 6> expected{"1", "1", "2", "5", "14", "42"};
+                  const std::array<std::string_view, 6> expected{"1", "1", "2", "5", "14", "42"};
                   for (std::int64_t n = 0; n < 6; ++n) {
                       t.expect(big_is(bg_catalan(n), expected[static_cast<std::size_t>(n)]),
                                "Catalan(0..5) = 1, 1, 2, 5, 14, 42");
@@ -293,7 +292,7 @@ auto main() -> int {
               })
         .test("partition_count",
               [](TestContext& t) {
-                  const std::array<const char*, 11> expected{
+                  const std::array<std::string_view, 11> expected{
                       "1", "1", "2", "3", "5", "7", "11", "15", "22", "30", "42"};
                   for (std::int64_t n = 0; n <= 10; ++n) {
                       t.expect(big_is(partition_count(n),
@@ -321,7 +320,7 @@ auto main() -> int {
               })
         .test("subfactorial",
               [](TestContext& t) {
-                  const std::array<const char*, 6> expected{"1", "0", "1", "2", "9", "44"};
+                  const std::array<std::string_view, 6> expected{"1", "0", "1", "2", "9", "44"};
                   for (std::int64_t n = 0; n <= 5; ++n) {
                       t.expect(big_is(subfactorial(n),
                                       expected[static_cast<std::size_t>(n)]),
@@ -343,13 +342,13 @@ auto main() -> int {
               [](TestContext& t) {
                   t.expect(big_is(eulerian_number(0, 0), "1"), "<0,0> = 1");
                   t.expect(big_is(eulerian_number(1, 0), "1"), "<1,0> = 1");
-                  const std::array<const char*, 3> row3{"1", "4", "1"};
+                  const std::array<std::string_view, 3> row3{"1", "4", "1"};
                   for (std::int64_t k = 0; k < 3; ++k) {
                       t.expect(big_is(eulerian_number(3, k),
                                       row3[static_cast<std::size_t>(k)]),
                                "<3,0..2> = 1,4,1");
                   }
-                  const std::array<const char*, 4> row4{"1", "11", "11", "1"};
+                  const std::array<std::string_view, 4> row4{"1", "11", "11", "1"};
                   for (std::int64_t k = 0; k < 4; ++k) {
                       t.expect(big_is(eulerian_number(4, k),
                                       row4[static_cast<std::size_t>(k)]),
@@ -415,6 +414,17 @@ auto main() -> int {
                   // stirling_first_unsigned mirrors the int64 unsigned stirling_first.
                   t.expect(matches_i64(stirling_first_unsigned(7, 3), stirling_first(7, 3)),
                            "stirling_first_unsigned(7, 3) matches int64 stirling_first(7, 3)");
+              })
+        .test("arguments_that_cannot_be_computed",
+              [](TestContext& t) {
+                  const auto huge = std::int64_t{1} << 40;
+                  t.expect(nimblecas::double_factorial(huge).error() == nimblecas::MathError::overflow,
+                           "refused, not run");
+                  const auto f = nimblecas::falling_factorial(
+                      std::numeric_limits<std::int64_t>::min(), 2);
+                  // (-2^63)(-2^63 - 1) = 2^126 + 2^63
+                  t.expect(f && f->to_string() == "85070591730234615875067023894796828672",
+                           "the second factor lies outside int64");
               })
         .run();
 }

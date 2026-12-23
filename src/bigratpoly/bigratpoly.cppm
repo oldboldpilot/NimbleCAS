@@ -142,9 +142,8 @@ namespace {
 [[nodiscard]] auto bigint_to_i64(const BigInt& x) -> std::optional<std::int64_t> {
     const std::string s = x.to_string();
     std::int64_t out = 0;
-    const auto* end = s.data() + s.size();
-    const auto res = std::from_chars(s.data(), end, out);
-    if (res.ec != std::errc{} || res.ptr != end) {
+    const auto res = parse_number(s, out);
+    if (res.ec != std::errc{} || res.length != s.size()) {
         return std::nullopt;
     }
     return out;

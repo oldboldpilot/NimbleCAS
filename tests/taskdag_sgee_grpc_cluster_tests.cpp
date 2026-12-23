@@ -30,8 +30,6 @@ import nimblecas.testing;
 
 #include "taskdag_sgee_diamond_ops.h"
 
-extern char** environ;
-
 using nimblecas::BrokerPort;
 using nimblecas::GrpcBrokerPort;
 using nimblecas::GrpcResultChannel;
@@ -59,6 +57,11 @@ namespace {
     return a.has_value() ? (*a == *b) : (a.error() == b.error());
 }
 
+// The socket calls take the generic address type; this is the one place it is produced.
+[[nodiscard]] auto generic_address(sockaddr_in6& addr) -> sockaddr& {
+    return reinterpret_cast<sockaddr&>(addr);
+}
+
 [[nodiscard]] auto pick_free_ports(std::size_t n) -> std::vector<int> {
     std::vector<int> fds;
     std::vector<int> ports;
@@ -73,12 +76,12 @@ namespace {
         addr.sin6_family = AF_INET6;
         addr.sin6_addr = in6addr_loopback;
         addr.sin6_port = 0;
-        if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+        if (::bind(fd, &generic_address(addr), sizeof(addr)) != 0) {
             ::close(fd);
             break;
         }
         socklen_t len = sizeof(addr);
-        if (::getsockname(fd, reinterpret_cast<sockaddr*>(&addr), &len) != 0) {
+        if (::getsockname(fd, &generic_address(addr), &len) != 0) {
             ::close(fd);
             break;
         }
@@ -100,7 +103,7 @@ namespace {
     addr.sin6_family = AF_INET6;
     addr.sin6_addr = in6addr_loopback;
     addr.sin6_port = htons(static_cast<std::uint16_t>(port));
-    if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+    if (::connect(fd, &generic_address(addr), sizeof(addr)) != 0) {
         ::close(fd);
         return {};
     }
@@ -143,7 +146,7 @@ struct NodeStatus {
             const auto val_end = body.find_first_not_of("0123456789", val_start);
             const auto term_str = body.substr(
                 val_start, val_end == std::string::npos ? std::string::npos : val_end - val_start);
-            st.current_term = std::strtoull(term_str.c_str(), nullptr, 10);
+            (void)nimblecas::parse_number(term_str, st.current_term, 10);
         }
     }
     return st;
@@ -195,21 +198,19 @@ struct SpawnEnv {
 
 [[nodiscard]] auto make_env(const std::vector<std::string>& overrides) -> SpawnEnv {
     SpawnEnv env;
-    for (char** e = environ; e != nullptr && *e != nullptr; ++e) {
-        std::string_view entry{*e};
+    // Linux only: the file holds the environment this process started with, NUL-separated.
+    std::ifstream current("/proc/self/environ", std::ios::binary);
+    for (std::string entry; std::getline(current, entry, '\0');) {
         if (entry.starts_with("SGEE_") || entry.starts_with("PORT=")) {
             continue;
         }
-        env.storage.emplace_back(*e);
+        env.storage.push_back(entry);
     }
     for (const auto& o : overrides) {
         env.storage.push_back(o);
     }
-    env.ptrs.reserve(env.storage.size() + 1);
-    for (auto& s : env.storage) {
-        env.ptrs.push_back(s.data());
-    }
-    env.ptrs.push_back(nullptr);
+    env.ptrs.resize(env.storage.size() + 1);  // the last entry stays null
+    std::ranges::transform(env.storage, env.ptrs.begin(), [](std::string& s) { return s.data(); });
     return env;
 }
 
@@ -217,12 +218,8 @@ struct SpawnEnv {
                                 SpawnEnv& env, const std::string& log_path) -> pid_t {
     std::vector<std::string> args_storage{path};
     args_storage.insert(args_storage.end(), argv.begin(), argv.end());
-    std::vector<char*> args;
-    args.reserve(args_storage.size() + 1);
-    for (auto& s : args_storage) {
-        args.push_back(s.data());
-    }
-    args.push_back(nullptr);
+    std::vector<char*> args(args_storage.size() + 1);  // the last entry stays null
+    std::ranges::transform(args_storage, args.begin(), [](std::string& s) { return s.data(); });
 
     posix_spawn_file_actions_t fa;
     posix_spawn_file_actions_init(&fa);
@@ -436,7 +433,7 @@ inline auto dump_wal_file(const std::filesystem::path& path) -> void {
             std::memcpy(&r_type, &data[p_off+16], 1);
             std::memcpy(&r_cmd_len, &data[p_off+17], 4);
             int tag = (plen >= 22) ? static_cast<int>(data[p_off+21]) : -1;
-            const char* tag_name = (tag == 1) ? "Enqueue" : (tag == 2) ? "Lease" : (tag == 3) ? "Complete" : (tag == 4) ? "Fail" : (tag == 5) ? "Heartbeat" : (tag == 6) ? "Sweep" : "Unknown";
+            const std::string_view tag_name = (tag == 1) ? "Enqueue" : (tag == 2) ? "Lease" : (tag == 3) ? "Complete" : (tag == 4) ? "Fail" : (tag == 5) ? "Heartbeat" : (tag == 6) ? "Sweep" : "Unknown";
             std::println("    [Entry {}] LSN={} Raft(idx={}, term={}, tag={}({}), cmd_len={})", idx, lsn, r_idx, r_term, tag_name, tag, r_cmd_len);
         } else {
             std::println("    [Entry {}] LSN={} eid={} type={} plen={}", idx, lsn, eid, ptype, plen);
@@ -446,27 +443,27 @@ inline auto dump_wal_file(const std::filesystem::path& path) -> void {
     }
 }
 
-auto main(int /*argc*/, char** /*argv*/) -> int {
-    const char* node_env = std::getenv("NIMBLECAS_SGEE_QUEUE_NODE");
-    if (node_env == nullptr || *node_env == '\0') {
+auto main() -> int {
+    const auto node_env = nimblecas::environment_variable("NIMBLECAS_SGEE_QUEUE_NODE");
+    if (!node_env || node_env->empty()) {
         std::println("SKIP: set NIMBLECAS_SGEE_QUEUE_NODE to a built sgee_queue_node to run this test");
         return 77;
     }
-    const std::string node_path = node_env;
-    const char* worker_env = std::getenv("NIMBLECAS_SGEE_GRPC_WORKER");
-    if (worker_env == nullptr || *worker_env == '\0') {
+    const std::string node_path = *node_env;
+    const auto worker_env = nimblecas::environment_variable("NIMBLECAS_SGEE_GRPC_WORKER");
+    if (!worker_env || worker_env->empty()) {
         std::println("SKIP: set NIMBLECAS_SGEE_GRPC_WORKER to the built worker binary");
         return 77;
     }
-    const std::string worker_path = worker_env;
+    const std::string worker_path = *worker_env;
     if (!std::filesystem::exists(node_path) || !std::filesystem::exists(worker_path)) {
         std::println("SKIP: node ({}) or worker ({}) binary does not exist", node_path, worker_path);
         return 77;
     }
 
-    const char* cert_script_env = std::getenv("NIMBLECAS_GEN_TEST_CERTS_SH");
-    std::string cert_script_path = (cert_script_env != nullptr && *cert_script_env != '\0')
-                                       ? std::string(cert_script_env)
+    const auto cert_script_env = nimblecas::environment_variable("NIMBLECAS_GEN_TEST_CERTS_SH");
+    std::string cert_script_path = (cert_script_env && !cert_script_env->empty())
+                                       ? std::string(*cert_script_env)
                                        : "tests/gen_test_certs.sh";
     if (!std::filesystem::exists(cert_script_path)) {
         if (std::filesystem::exists("../tests/gen_test_certs.sh")) {

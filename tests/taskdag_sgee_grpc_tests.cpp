@@ -30,8 +30,6 @@ import nimblecas.testing;
 
 #include "taskdag_sgee_diamond_ops.h"
 
-extern char** environ;
-
 using nimblecas::MathError;
 using nimblecas::Payload;
 using nimblecas::Result;
@@ -53,6 +51,11 @@ namespace {
     return a.has_value() ? (*a == *b) : (a.error() == b.error());
 }
 
+// The socket calls take the generic address type; this is the one place it is produced.
+[[nodiscard]] auto generic_address(sockaddr_in6& addr) -> sockaddr& {
+    return reinterpret_cast<sockaddr&>(addr);
+}
+
 // Bind `n` IPv6 loopback sockets to port 0 simultaneously, read back the kernel-assigned ports,
 // then close them all. Holding all n open while reading avoids handing out the same port twice.
 // A small TOCTOU window remains (another process could grab a freed port before the node binds);
@@ -72,12 +75,12 @@ namespace {
         addr.sin6_family = AF_INET6;
         addr.sin6_addr = in6addr_loopback;
         addr.sin6_port = 0;
-        if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+        if (::bind(fd, &generic_address(addr), sizeof(addr)) != 0) {
             ::close(fd);
             break;
         }
         socklen_t len = sizeof(addr);
-        if (::getsockname(fd, reinterpret_cast<sockaddr*>(&addr), &len) != 0) {
+        if (::getsockname(fd, &generic_address(addr), &len) != 0) {
             ::close(fd);
             break;
         }
@@ -100,7 +103,7 @@ namespace {
     addr.sin6_family = AF_INET6;
     addr.sin6_addr = in6addr_loopback;
     addr.sin6_port = htons(static_cast<std::uint16_t>(port));
-    if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+    if (::connect(fd, &generic_address(addr), sizeof(addr)) != 0) {
         ::close(fd);
         return {};
     }
@@ -131,21 +134,19 @@ struct SpawnEnv {
 };
 [[nodiscard]] auto make_env(const std::vector<std::string>& overrides) -> SpawnEnv {
     SpawnEnv env;
-    for (char** e = environ; e != nullptr && *e != nullptr; ++e) {
-        std::string_view entry{*e};
+    // Linux only: the file holds the environment this process started with, NUL-separated.
+    std::ifstream current("/proc/self/environ", std::ios::binary);
+    for (std::string entry; std::getline(current, entry, '\0');) {
         if (entry.starts_with("SGEE_") || entry.starts_with("PORT=")) {
             continue;
         }
-        env.storage.emplace_back(*e);
+        env.storage.push_back(entry);
     }
     for (const auto& o : overrides) {
         env.storage.push_back(o);
     }
-    env.ptrs.reserve(env.storage.size() + 1);
-    for (auto& s : env.storage) {
-        env.ptrs.push_back(s.data());
-    }
-    env.ptrs.push_back(nullptr);
+    env.ptrs.resize(env.storage.size() + 1);  // the last entry stays null
+    std::ranges::transform(env.storage, env.ptrs.begin(), [](std::string& s) { return s.data(); });
     return env;
 }
 
@@ -154,12 +155,8 @@ struct SpawnEnv {
                                 SpawnEnv& env, const std::string& log_path) -> pid_t {
     std::vector<std::string> args_storage{path};
     args_storage.insert(args_storage.end(), argv.begin(), argv.end());
-    std::vector<char*> args;
-    args.reserve(args_storage.size() + 1);
-    for (auto& s : args_storage) {
-        args.push_back(s.data());
-    }
-    args.push_back(nullptr);
+    std::vector<char*> args(args_storage.size() + 1);  // the last entry stays null
+    std::ranges::transform(args_storage, args.begin(), [](std::string& s) { return s.data(); });
 
     posix_spawn_file_actions_t fa;
     posix_spawn_file_actions_init(&fa);
@@ -244,19 +241,19 @@ struct Cluster {
 
 }  // namespace
 
-auto main(int /*argc*/, char** /*argv*/) -> int {
-    const char* node_env = std::getenv("NIMBLECAS_SGEE_QUEUE_NODE");
-    if (node_env == nullptr || *node_env == '\0') {
+auto main() -> int {
+    const auto node_env = nimblecas::environment_variable("NIMBLECAS_SGEE_QUEUE_NODE");
+    if (!node_env || node_env->empty()) {
         std::println("SKIP: set NIMBLECAS_SGEE_QUEUE_NODE to a built sgee_queue_node to run this test");
         return 77;  // CTest SKIP_RETURN_CODE
     }
-    const std::string node_path = node_env;
-    const char* worker_env = std::getenv("NIMBLECAS_SGEE_GRPC_WORKER");
-    if (worker_env == nullptr || *worker_env == '\0') {
+    const std::string node_path = *node_env;
+    const auto worker_env = nimblecas::environment_variable("NIMBLECAS_SGEE_GRPC_WORKER");
+    if (!worker_env || worker_env->empty()) {
         std::println("SKIP: set NIMBLECAS_SGEE_GRPC_WORKER to the built worker binary");
         return 77;
     }
-    const std::string worker_path = worker_env;
+    const std::string worker_path = *worker_env;
     if (!std::filesystem::exists(node_path) || !std::filesystem::exists(worker_path)) {
         std::println("SKIP: node ({}) or worker ({}) binary does not exist", node_path, worker_path);
         return 77;

@@ -152,19 +152,35 @@ inline constexpr std::int64_t max_expand_terms = 4096;
 
 // base^e as a raw node, collapsing the trivial exponents so the tree stays small
 // (simplify would do the same, but avoiding the extra node keeps intermediates lean).
-[[nodiscard]] auto make_pow(const Expr& base, std::int64_t e) -> Expr {
+// A power of a product is written as the product of the powers, (a b)^e = a^e b^e for a
+// whole e, so that like monomials meet as like bases.
+// What becomes of the number in (3 x)^n: 3^n x^n collects like terms, but 3^n may not fit in 64 bits.
+enum class Numbers : std::uint8_t { split, keep };
+
+[[nodiscard]] auto make_pow(const Expr& base, std::int64_t e, Numbers numbers = Numbers::split) -> Expr {
     if (e == 0) {
         return Expr::integer(1);
     }
     if (e == 1) {
         return base;
     }
+    if (auto m = as<MulNode>(base.node().value);
+        m && (numbers == Numbers::split || std::ranges::none_of((*m)->factors, [](const Expr& f) {
+                  return std::holds_alternative<ConstantNode>(f.node().value);
+              }))) {
+        std::vector<Expr> factors;
+        factors.reserve((*m)->factors.size());
+        for (const Expr& f : (*m)->factors) {
+            factors.push_back(make_pow(f, e, numbers));
+        }
+        return Expr::product(std::move(factors));
+    }
     return Expr::power(base, Expr::integer(e));
 }
 
 // --- forward declarations of the mutually-recursive expanders --------------
-[[nodiscard]] auto expand_raw(const Expr& u) -> Result<Expr>;
-[[nodiscard]] auto expand_power(const Expr& base, std::int64_t n) -> Result<Expr>;
+[[nodiscard]] auto expand_raw(const Expr& u, Numbers numbers) -> Result<Expr>;
+[[nodiscard]] auto expand_power(const Expr& base, std::int64_t n, Numbers numbers) -> Result<Expr>;
 
 // Distribute the product a*b over any sums in either factor, yielding a flat sum of
 // pairwise products. Never fallible: if the cross product would exceed the term cap,
@@ -195,7 +211,7 @@ inline constexpr std::int64_t max_expand_terms = 4096;
 // (f + r)^n = sum_{k=0}^{n} C(n,k) f^k r^(n-k), and r^(n-k) is expanded recursively
 // (so an m-term base unfolds into its full multinomial). base is already expanded and
 // n >= 0; the caller has bounded n and the resulting term count.
-auto expand_power(const Expr& base, std::int64_t n) -> Result<Expr> {
+auto expand_power(const Expr& base, std::int64_t n, Numbers numbers) -> Result<Expr> {
     if (n == 0) {
         return Expr::integer(1);
     }
@@ -204,7 +220,7 @@ auto expand_power(const Expr& base, std::int64_t n) -> Result<Expr> {
     }
     std::vector<Expr> terms = as_terms(base);
     if (terms.size() < 2) {
-        return make_pow(base, n);  // not a sum: nothing to distribute
+        return make_pow(base, n, numbers);  // not a sum: nothing to distribute
     }
     const Expr f = terms.front();
     const Expr r = terms.size() == 2
@@ -218,8 +234,8 @@ auto expand_power(const Expr& base, std::int64_t n) -> Result<Expr> {
         if (!coeff) {
             return make_error<Expr>(coeff.error());
         }
-        const Expr fk = make_pow(f, k);
-        auto rnk = expand_power(r, n - k);
+        const Expr fk = make_pow(f, k, numbers);
+        auto rnk = expand_power(r, n - k, numbers);
         if (!rnk) {
             return rnk;
         }
@@ -234,17 +250,17 @@ auto expand_power(const Expr& base, std::int64_t n) -> Result<Expr> {
 
 // Recursively expand a node: distribute products, expand qualifying powers of sums,
 // and rebuild sums / function applications from expanded operands. Returns the raw
-// (pre-simplify) expanded tree; expand() runs simplify once at the end.
-auto expand_raw(const Expr& u) -> Result<Expr> {
+// (pre-simplify) expanded tree; expand() simplifies it.
+auto expand_raw(const Expr& u, Numbers numbers) -> Result<Expr> {
     return std::visit(
-        [&u]<typename T>(const T& n) -> Result<Expr> {
+        [&u, numbers]<typename T>(const T& n) -> Result<Expr> {
             if constexpr (std::is_same_v<T, SymbolNode> || std::is_same_v<T, ConstantNode>) {
                 return u;
             } else if constexpr (std::is_same_v<T, AddNode>) {
                 std::vector<Expr> terms;
                 terms.reserve(n.terms.size());
                 for (const Expr& t : n.terms) {
-                    auto e = expand_raw(t);
+                    auto e = expand_raw(t, numbers);
                     if (!e) {
                         return e;
                     }
@@ -255,13 +271,13 @@ auto expand_raw(const Expr& u) -> Result<Expr> {
                 if (n.factors.empty()) {
                     return Expr::integer(1);
                 }
-                auto acc = expand_raw(n.factors.front());
+                auto acc = expand_raw(n.factors.front(), numbers);
                 if (!acc) {
                     return acc;
                 }
                 Expr result = std::move(*acc);
                 for (std::size_t i = 1; i < n.factors.size(); ++i) {
-                    auto next = expand_raw(n.factors[i]);
+                    auto next = expand_raw(n.factors[i], numbers);
                     if (!next) {
                         return next;
                     }
@@ -269,11 +285,11 @@ auto expand_raw(const Expr& u) -> Result<Expr> {
                 }
                 return result;
             } else if constexpr (std::is_same_v<T, PowerNode>) {
-                auto base = expand_raw(n.base);
+                auto base = expand_raw(n.base, numbers);
                 if (!base) {
                     return base;
                 }
-                auto exponent = expand_raw(n.exponent);
+                auto exponent = expand_raw(n.exponent, numbers);
                 if (!exponent) {
                     return exponent;
                 }
@@ -284,7 +300,8 @@ auto expand_raw(const Expr& u) -> Result<Expr> {
                     }
                     const std::vector<Expr> parts = as_terms(*base);
                     if (parts.size() < 2) {
-                        return Expr::power(*base, *exponent);  // base not a sum: nothing to do
+                        // 0^0 stays as written: simplify reports it.
+                        return nn == 0 ? Expr::power(*base, *exponent) : make_pow(*base, nn, numbers);
                     }
                     // Estimate the expanded monomial count C(n + m - 1, m - 1); bail if it
                     // overflows int64 or exceeds the term cap.
@@ -293,14 +310,14 @@ auto expand_raw(const Expr& u) -> Result<Expr> {
                     if (!estimate || *estimate > max_expand_terms) {
                         return Expr::power(*base, *exponent);
                     }
-                    return expand_power(*base, nn);
+                    return expand_power(*base, nn, numbers);
                 }
                 return Expr::power(*base, *exponent);  // symbolic / negative / rational exponent
             } else if constexpr (std::is_same_v<T, FunctionNode>) {
                 std::vector<Expr> args;
                 args.reserve(n.args.size());
                 for (const Expr& a : n.args) {
-                    auto e = expand_raw(a);
+                    auto e = expand_raw(a, numbers);
                     if (!e) {
                         return e;
                     }
@@ -316,12 +333,63 @@ auto expand_raw(const Expr& u) -> Result<Expr> {
 
 }  // namespace
 
-auto expand(const Expr& u) -> Result<Expr> {
-    auto expanded = expand_raw(u);
-    if (!expanded) {
-        return expanded;
+namespace {
+
+// Whether nothing is left to multiply out: no sum among the factors of a product, and no sum
+// or product under a whole power within the cap.
+[[nodiscard]] auto settled(const Expr& u) -> bool {
+    return std::visit(
+        []<typename T>(const T& n) -> bool {
+            if constexpr (std::is_same_v<T, SymbolNode> || std::is_same_v<T, ConstantNode>) {
+                return true;
+            } else if constexpr (std::is_same_v<T, AddNode>) {
+                return std::ranges::all_of(n.terms, settled);
+            } else if constexpr (std::is_same_v<T, MulNode>) {
+                return std::ranges::all_of(n.factors, [](const Expr& f) {
+                    return !std::holds_alternative<AddNode>(f.node().value) && settled(f);
+                });
+            } else if constexpr (std::is_same_v<T, PowerNode>) {
+                const auto k = as_nonneg_int(n.exponent);
+                const bool compound = std::holds_alternative<AddNode>(n.base.node().value) ||
+                                      std::holds_alternative<MulNode>(n.base.node().value);
+                return !(compound && k && *k <= max_expand_exponent) && settled(n.base) &&
+                       settled(n.exponent);
+            } else {
+                return std::ranges::all_of(n.args, settled);
+            }
+        },
+        u.node().value);
+}
+
+// Simplification can bring back something to multiply out: an exponent 4 - 1 becomes 3, and
+// (x + 1)^(1/2) (x + 1)^(1/2) becomes x + 1 inside its product. A few rounds reach a fixed
+// point; what a term cap leaves undistributed stays so.
+inline constexpr int max_rounds = 8;
+
+[[nodiscard]] auto expand_in_rounds(const Expr& u, Numbers numbers) -> Result<Expr> {
+    Expr current = u;
+    for (int round = 0; round < max_rounds; ++round) {
+        auto expanded = expand_raw(current, numbers);
+        auto next = expanded ? simplify(*expanded) : expanded;  // collect like terms in the distributed form
+        if (!next && round > 0) {
+            return current;  // equal to u, and expanded as far as the coefficients allow
+        }
+        if (!next || settled(*next) || *next == current) {
+            return next;
+        }
+        current = std::move(*next);
     }
-    return simplify(*expanded);  // collect like terms in the distributed form
+    return current;
+}
+
+}  // namespace
+
+auto expand(const Expr& u) -> Result<Expr> {
+    auto split = expand_in_rounds(u, Numbers::split);
+    if (split || split.error() != MathError::overflow) {
+        return split;
+    }
+    return expand_in_rounds(u, Numbers::keep);
 }
 
 }  // namespace nimblecas

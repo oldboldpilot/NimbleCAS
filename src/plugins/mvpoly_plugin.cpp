@@ -32,8 +32,8 @@ public:
         if (!res) return std::unexpected(res.error());
         const std::string s = res->numerator().to_string();
         std::int64_t val = 0;
-        const auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), val);
-        if (ec != std::errc{} || ptr != s.data() + s.size()) {
+        const auto [ec, used] = nimblecas::parse_number(s, val);
+        if (ec != std::errc{} || used != s.size()) {
             return std::unexpected(nimblecas::MathError::overflow);
         }
         return val;

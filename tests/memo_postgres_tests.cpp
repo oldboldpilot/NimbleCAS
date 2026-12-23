@@ -37,12 +37,8 @@ namespace {
     // Read once, on the main thread, before this file starts any of its own. Nothing in
     // the suite calls setenv, so there is no writer for this to race with.
     // NOLINTNEXTLINE(concurrency-mt-unsafe)
-    const char* raw = std::getenv("NIMBLECAS_POSTGRES_DSN");
-    if (raw == nullptr) {
-        return std::nullopt;
-    }
-    std::string s(raw);
-    if (s.empty()) {
+    auto s = nimblecas::environment_variable("NIMBLECAS_POSTGRES_DSN");
+    if (s && s->empty()) {
         return std::nullopt;
     }
     return s;

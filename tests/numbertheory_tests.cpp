@@ -288,5 +288,16 @@ auto main() -> int {
                   t.expect(!e.has_value() && e.error() == MathError::domain_error,
                            "rsa_generate(8) is a domain error");
               })
+        .test("a_key_size_that_cannot_be_searched",
+              [](TestContext& t) {
+                  const auto key = nimblecas::rsa_generate(std::uint64_t{1} << 40U, 1);
+                  t.expect(!key && key.error() == nimblecas::MathError::overflow, "refused");
+              })
+        .test("strong_pseudoprime_to_twelve_bases",
+              [](TestContext& t) {
+                  // psi_12 of Sorenson and Webster: 399165290221 * 798330580441.
+                  const auto r = is_probable_prime(bi("318665857834031151167461"), kSeed);
+                  t.expect(r.has_value() && !*r, "psi_12 is composite");
+              })
         .run();
 }

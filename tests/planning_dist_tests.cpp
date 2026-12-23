@@ -542,7 +542,7 @@ auto main() -> int {
                   FakeBrokerPort port;
                   InMemoryResultChannel results;
                   SgeeExecutorConfig cfg;
-                  cfg.registry = &reg;
+                  cfg.registry = reg;
                   cfg.num_workers = 4;
                   cfg.poll_interval_ms = 1;
                   SgeeDistributedExecutor sgee(cfg, port, results);

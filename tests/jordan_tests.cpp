@@ -203,13 +203,13 @@ using BigAlgMat = std::vector<std::vector<BigAlgebraicNumber>>;
 // (implementation-detail-adjacent) canonical order among equal-degree factors can still
 // pin exact expectations per factor.
 [[nodiscard]] auto find_factor(const nimblecas::JordanStructure& s, const RationalPoly& target)
-    -> const nimblecas::JordanFactorStructure* {
+    -> std::optional<std::reference_wrapper<const nimblecas::JordanFactorStructure>> {
     for (const auto& f : s.factors) {
         if (f.factor.is_equal(target)) {
-            return &f;
+            return f;
         }
     }
-    return nullptr;
+    return std::nullopt;
 }
 
 }  // namespace
@@ -804,18 +804,18 @@ auto main() -> int {
                   // down -- x^1 coefficients tie (both 1), so the constant term -2 vs
                   // -3 breaks the tie; verify each factor by content rather than
                   // assuming which index it lands at.
-                  const auto* f2 = find_factor(r, poly({-2, 1}));  // x - 2
-                  const auto* f3 = find_factor(r, poly({-3, 1}));  // x - 3
-                  t.expect(f2 != nullptr, "factor x - 2 present");
-                  t.expect(f3 != nullptr, "factor x - 3 present");
-                  if (f2 == nullptr || f3 == nullptr) {
+                  const auto f2 = find_factor(r, poly({-2, 1}));  // x - 2
+                  const auto f3 = find_factor(r, poly({-3, 1}));  // x - 3
+                  t.expect(f2.has_value(), "factor x - 2 present");
+                  t.expect(f3.has_value(), "factor x - 3 present");
+                  if (!f2 || !f3) {
                       return;
                   }
-                  t.expect(f2->degree == 1 && f2->multiplicity == 2 &&
-                               f2->block_sizes == std::vector<std::int64_t>{1, 1},
+                  t.expect(f2->get().degree == 1 && f2->get().multiplicity == 2 &&
+                               f2->get().block_sizes == std::vector<std::int64_t>{1, 1},
                            "x - 2: degree 1, multiplicity 2, block_sizes {1,1}");
-                  t.expect(f3->degree == 1 && f3->multiplicity == 1 &&
-                               f3->block_sizes == std::vector<std::int64_t>{1},
+                  t.expect(f3->get().degree == 1 && f3->get().multiplicity == 1 &&
+                               f3->get().block_sizes == std::vector<std::int64_t>{1},
                            "x - 3: degree 1, multiplicity 1, block_sizes {1}");
                   // Canonical order is deterministic: verify it directly too.
                   t.expect(r.factors[0].factor.is_equal(poly({-3, 1})) &&

@@ -49,6 +49,12 @@ auto main() -> int {
                   // (2/3) / (4/9) = 3/2
                   t.expect(rat(2, 3).divide(rat(4, 9)).value() == rat(3, 2), "(2/3)/(4/9) = 3/2");
                   t.expect(!rat(1, 2).divide(Rational{}).has_value(), "divide by zero fails");
+                  // Results that fit do not overflow on the way.
+                  const Rational tiny = rat(1, 1'307'674'368'000);  // 1 / 15!
+                  t.expect(tiny.subtract(tiny).value().is_zero(), "1/15! - 1/15! = 0");
+                  t.expect(tiny.add(tiny).value() == rat(1, 653'837'184'000), "1/15! + 1/15! = 2/15!");
+                  t.expect(tiny.multiply(Rational::from_int(1'307'674'368'000)).value() == rat(1, 1), "15! / 15! = 1");
+                  t.expect(tiny.divide(tiny).value() == rat(1, 1), "(1/15!) / (1/15!) = 1");
                   // overflow is reported, not wrapped
                   const std::int64_t big = std::numeric_limits<std::int64_t>::max();
                   t.expect(Rational::make(big, 1).value().multiply(Rational::from_int(2)).error() ==

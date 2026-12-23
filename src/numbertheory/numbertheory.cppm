@@ -11,7 +11,7 @@
 // surfaces as MathError::domain_error.
 //
 // HONESTY on primality: is_probable_prime uses Miller-Rabin with the fixed base set
-// {2,3,5,7,11,13,17,19,23,29,31,37}. That base set is a *proven* deterministic primality
+// {2,3,5,7,11,13,17,19,23,29,31,37,41}. That base set is a *proven* deterministic primality
 // test for every n < 3.317e24 (3'317'044'064'679'887'385'961'981) — below that bound the
 // answer is exact. Above it the same bases plus a fixed number of extra random-base rounds
 // make the test probabilistic: a composite survives r independent rounds with probability
@@ -61,7 +61,7 @@ struct ExtGcd {
 // ---------------------------------------------------------------------------
 // Miller-Rabin primality test. Handles the small cases directly (n < 2 -> false,
 // n in {2, 3} -> true, any other even n -> false), then writes n-1 = 2^s * d with d odd
-// and screens n against the deterministic base set {2,3,5,7,11,13,17,19,23,29,31,37}.
+// and screens n against the deterministic base set {2,3,5,7,11,13,17,19,23,29,31,37,41}.
 //
 // EXACTNESS: for every n < 3.317e24 that base set is a proven-correct primality test, so
 // the result is DETERMINISTIC (exact). For n at or above that bound the routine ALSO runs
@@ -105,7 +105,7 @@ struct RsaKey {
 
 // Generate a demonstration RSA key of roughly `bits` modulus size from two random primes
 // (each about bits/2 bits) drawn deterministically from `seed`. Returns domain_error if
-// bits is too small to admit two distinct multi-bit primes (bits < 16). NOT secure key
+// bits is too small to admit two distinct multi-bit primes (bits < 16), overflow above 2^16. NOT secure key
 // generation — no strong-prime tests, no padding, no side-channel hardening.
 [[nodiscard]] auto rsa_generate(std::uint64_t bits, std::uint64_t seed) -> Result<RsaKey>;
 
@@ -175,8 +175,8 @@ namespace {
 }
 
 // The deterministic Miller-Rabin base set: a proven-correct witness list for n < 3.317e24.
-constexpr std::array<std::uint64_t, 12> kDeterministicBases = {
-    2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37};
+constexpr std::array<std::uint64_t, 13> kDeterministicBases = {
+    2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41};
 
 // The proven deterministic bound for kDeterministicBases: n strictly below this value is
 // prime iff it passes every base in the set (3'317'044'064'679'887'385'961'981).
@@ -464,6 +464,9 @@ namespace {
 auto rsa_generate(std::uint64_t bits, std::uint64_t seed) -> Result<RsaKey> {
     if (bits < 16) {
         return make_error<RsaKey>(MathError::domain_error);  // too small for two distinct primes
+    }
+    if (bits > (std::uint64_t{1} << 16U)) {
+        return make_error<RsaKey>(MathError::overflow);  // no search this size would finish
     }
     const Rng rng = Rng::seeded(seed);
     const std::uint64_t pbits = bits / 2;

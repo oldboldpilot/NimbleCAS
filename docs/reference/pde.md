@@ -225,9 +225,8 @@ transported here to the `(Q[x])[[t]]` series ring. It is a thin forward: it retu
 **bit-identical** series to `solve_nonlinear_evolution_pde` for the same arguments and
 shares its error model exactly.
 
-**Honest gap.** Unlike `nimblecas.perturbation` and `nimblecas.inteq`, this module does
-**not** (yet) offer a HAM variant (the `ħ` convergence-control deformation) for genuine
-PDEs — only the ADM/HPM pair. Cross-validated in `tests/pde_crossmethod_tests.cpp`
+This module has only the ADM/HPM pair. The HAM variant, with the `ħ` convergence-control
+parameter, is in [`nimblecas.pdeham`](pdeham.md). Cross-validated in `tests/pde_crossmethod_tests.cpp`
 (ADM == HPM bit-identical on `u_t = u_xx + u²`, cross-checked against FEM/FDM at `t = 0`
 where the Dirichlet boundary condition coincides with the whole-line initial datum, and
 against the exact linear-diffusion closed form) and exercised through the

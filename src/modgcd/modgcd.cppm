@@ -211,9 +211,8 @@ inline auto read_u64_le(std::span<const std::byte> bytes, std::size_t offset) ->
 [[nodiscard]] auto bigint_to_i64(const BigInt& x) -> std::optional<std::int64_t> {
     const std::string s = x.to_string();
     std::int64_t out = 0;
-    const auto* end = s.data() + s.size();
-    const auto res = std::from_chars(s.data(), end, out);
-    if (res.ec != std::errc{} || res.ptr != end) {
+    const auto res = parse_number(s, out);
+    if (res.ec != std::errc{} || res.length != s.size()) {
         return std::nullopt;
     }
     return out;
@@ -226,9 +225,8 @@ inline auto read_u64_le(std::span<const std::byte> bytes, std::size_t offset) ->
     }
     const std::string s = x.to_string();
     std::uint64_t out = 0;
-    const auto* end = s.data() + s.size();
-    const auto res = std::from_chars(s.data(), end, out);
-    if (res.ec != std::errc{} || res.ptr != end) {
+    const auto res = parse_number(s, out);
+    if (res.ec != std::errc{} || res.length != s.size()) {
         return std::nullopt;
     }
     return out;
@@ -682,12 +680,12 @@ auto merge_images(std::span<const ZpImage> images, std::int64_t gamma,
     }
 
     // Accept images with degree == d_min in prime-index order
-    std::vector<const ZpImage*> accepted;
+    std::vector<std::reference_wrapper<const ZpImage>> accepted;
     accepted.reserve(images.size());
     BigInt M = BigInt::from_u64(1);
     for (const auto& img : images) {
         if (img.coeffs.size() - 1 == d_min) {
-            accepted.push_back(&img);
+            accepted.push_back(img);
             M = M.multiply(BigInt::from_u64(img.p));
         }
     }
@@ -698,11 +696,11 @@ auto merge_images(std::span<const ZpImage> images, std::int64_t gamma,
     }
 
     // Use the minimal prefix of accepted images whose modulus product exceeds 2*B_lm
-    std::vector<const ZpImage*> active_accepted;
+    std::vector<std::reference_wrapper<const ZpImage>> active_accepted;
     BigInt active_M = BigInt::from_u64(1);
-    for (const auto* img : accepted) {
+    for (const ZpImage& img : accepted) {
         active_accepted.push_back(img);
-        active_M = active_M.multiply(BigInt::from_u64(img->p));
+        active_M = active_M.multiply(BigInt::from_u64(img.p));
         if (active_M > req_M) {
             break;
         }
@@ -711,8 +709,8 @@ auto merge_images(std::span<const ZpImage> images, std::int64_t gamma,
     const std::size_t num_coeffs = d_min + 1;
     std::vector<BigInt> moduli;
     moduli.reserve(active_accepted.size());
-    for (const auto* img : active_accepted) {
-        moduli.push_back(BigInt::from_u64(img->p));
+    for (const ZpImage& img : active_accepted) {
+        moduli.push_back(BigInt::from_u64(img.p));
     }
 
     const BigInt one = BigInt::from_u64(1);
@@ -727,8 +725,8 @@ auto merge_images(std::span<const ZpImage> images, std::int64_t gamma,
     for (std::size_t j = 0; j < num_coeffs; ++j) {
         std::vector<BigInt> residues;
         residues.reserve(active_accepted.size());
-        for (const auto* img : active_accepted) {
-            residues.push_back(BigInt::from_u64(img->coeffs[j]));
+        for (const ZpImage& img : active_accepted) {
+            residues.push_back(BigInt::from_u64(img.coeffs[j]));
         }
         auto crt_res = crt(residues, moduli);
         if (!crt_res) {
@@ -947,13 +945,13 @@ auto modular_gcd(const Polynomial& a, const Polynomial& b, std::size_t max_prime
             return Polynomial::constant(d);
         }
 
-        if (const auto* cand = std::get_if<Candidate>(&*merge_res)) {
+        if (const auto cand = get_ref<Candidate>(*merge_res)) {
             // Trial division verification (§3.8)
-            const auto div_a = A.divide_exact(cand->polynomial);
-            const auto div_b = B.divide_exact(cand->polynomial);
+            const auto div_a = A.divide_exact(cand->get().polynomial);
+            const auto div_b = B.divide_exact(cand->get().polynomial);
             if (div_a.has_value() && div_b.has_value()) {
                 // Exact candidate verified! Scale by content gcd d
-                auto scaled = cand->polynomial.scale(d);
+                auto scaled = cand->get().polynomial.scale(d);
                 if (!scaled) {
                     return make_error<Polynomial>(MathError::overflow);
                 }

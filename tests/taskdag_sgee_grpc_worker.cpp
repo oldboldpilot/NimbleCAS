@@ -40,21 +40,21 @@ std::atomic<bool> g_stop{false};
 
 extern "C" void on_signal(int) { g_stop.store(true, std::memory_order_relaxed); }
 
-[[nodiscard]] auto arg_value(int argc, char** argv, std::string_view flag) -> std::optional<std::string> {
-    for (int i = 1; i + 1 < argc; ++i) {
-        if (flag == argv[i]) {
-            return std::string(argv[i + 1]);
+[[nodiscard]] auto arg_value(std::span<const std::string> args, std::string_view flag) -> std::optional<std::string> {
+    for (std::size_t i = 1; i + 1 < args.size(); ++i) {
+        if (flag == args[i]) {
+            return std::string(args[i + 1]);
         }
     }
     return std::nullopt;
 }
 
-[[nodiscard]] auto collect_endpoints(int argc, char** argv) -> std::vector<std::string> {
+[[nodiscard]] auto collect_endpoints(std::span<const std::string> args) -> std::vector<std::string> {
     std::vector<std::string> endpoints;
-    for (int i = 1; i + 1 < argc; ++i) {
-        std::string_view flag{argv[i]};
+    for (std::size_t i = 1; i + 1 < args.size(); ++i) {
+        std::string_view flag{args[i]};
         if (flag == "--endpoint" || flag == "--endpoints") {
-            std::string_view val{argv[i + 1]};
+            std::string_view val{args[i + 1]};
             std::size_t start = 0;
             while (start < val.size()) {
                 const auto comma = val.find(',', start);
@@ -75,43 +75,45 @@ extern "C" void on_signal(int) { g_stop.store(true, std::memory_order_relaxed); 
 }  // namespace
 
 auto main(int argc, char** argv) -> int {
-    const auto endpoints = collect_endpoints(argc, argv);
+    const std::span raw(argv, static_cast<std::size_t>(argc));
+    const std::vector<std::string> args(raw.begin(), raw.end());
+    const auto endpoints = collect_endpoints(args);
     if (endpoints.empty()) {
         std::cerr << "worker: --endpoint HOST:PORT is required\n";
         return 2;
     }
     std::uint64_t worker_id = 1;
-    if (const auto w = arg_value(argc, argv, "--worker-id")) {
-        worker_id = std::strtoull(w->c_str(), nullptr, 10);
+    if (const auto w = arg_value(args, "--worker-id")) {
+        (void)nimblecas::parse_number(*w, worker_id, 10);
     }
     std::uint64_t idle_backoff_ms = 2;
-    if (const auto v = arg_value(argc, argv, "--idle-backoff-ms")) {
-        idle_backoff_ms = std::strtoull(v->c_str(), nullptr, 10);
+    if (const auto v = arg_value(args, "--idle-backoff-ms")) {
+        (void)nimblecas::parse_number(*v, idle_backoff_ms, 10);
     }
     std::uint64_t lease_timeout_ms = 0;
-    if (const auto v = arg_value(argc, argv, "--lease-timeout-ms")) {
-        lease_timeout_ms = std::strtoull(v->c_str(), nullptr, 10);
+    if (const auto v = arg_value(args, "--lease-timeout-ms")) {
+        (void)nimblecas::parse_number(*v, lease_timeout_ms, 10);
     }
 
     SgeeGrpcTlsOptions tls{};
-    if (const auto v = arg_value(argc, argv, "--ca-cert")) {
+    if (const auto v = arg_value(args, "--ca-cert")) {
         tls.ca_cert_path = *v;
     }
-    if (const auto v = arg_value(argc, argv, "--cert")) {
+    if (const auto v = arg_value(args, "--cert")) {
         tls.cert_path = *v;
     }
-    if (const auto v = arg_value(argc, argv, "--key")) {
+    if (const auto v = arg_value(args, "--key")) {
         tls.key_path = *v;
     }
-    if (const auto v = arg_value(argc, argv, "--target-name-override")) {
+    if (const auto v = arg_value(args, "--target-name-override")) {
         tls.target_name_override = *v;
     }
 
     TaskRegistry reg;
     nimblecas::diamond_ops::register_diamond_ops(reg);
 
-    const auto gate_entered_file = arg_value(argc, argv, "--gate-entered-file");
-    if (const auto gate_file = arg_value(argc, argv, "--gate-file")) {
+    const auto gate_entered_file = arg_value(args, "--gate-entered-file");
+    if (const auto gate_file = arg_value(args, "--gate-file")) {
         (void)reg.register_op("test.gate/v1", [gate_path = *gate_file, entered_path = gate_entered_file ? *gate_entered_file : ""](std::span<const Payload> ps) -> Result<Payload> {
             if (!entered_path.empty()) {
                 std::ofstream f(entered_path);

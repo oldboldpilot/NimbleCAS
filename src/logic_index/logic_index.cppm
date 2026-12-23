@@ -154,6 +154,14 @@ auto probe_row_scalar(std::span<const std::uint64_t> clause_keys, std::uint64_t 
 
 #if defined(__x86_64__) || defined(__i386__)
 
+// Four keys as one vector. A bit_cast of their values compiles to the unaligned load.
+[[gnu::target("avx2"), gnu::always_inline]] inline auto load_keys4(
+    std::span<const std::uint64_t> keys, std::size_t first) noexcept -> __m256i {
+    std::array<std::uint64_t, 4> lanes;
+    std::ranges::copy(keys.subspan(first).first<4>(), lanes.begin());
+    return std::bit_cast<__m256i>(lanes);
+}
+
 // AVX2 compares four 64-bit keys at a time. `_mm256_cmpeq_epi64` yields an all-ones lane per
 // equal pair, and moving the sign bits out of the corresponding double lanes turns four lanes
 // into four bits — which is exactly the bit layout the scalar path produces.
@@ -169,8 +177,7 @@ auto probe_row_scalar(std::span<const std::uint64_t> clause_keys, std::uint64_t 
         const std::size_t lanes = std::min<std::size_t>(64U, nc - base);
         std::size_t i = 0;
         for (; i + 4U <= lanes; i += 4U) {
-            const __m256i vc = _mm256_loadu_si256(
-                reinterpret_cast<const __m256i*>(clause_keys.data() + base + i));
+            const __m256i vc = load_keys4(clause_keys, base + i);
             const __m256i eq = _mm256_cmpeq_epi64(vc, vgoal);
             const __m256i wild = _mm256_cmpeq_epi64(vc, vzero);
             const __m256i any = _mm256_or_si256(eq, wild);
@@ -206,8 +213,7 @@ auto probe_row_scalar(std::span<const std::uint64_t> clause_keys, std::uint64_t 
         const std::size_t lanes = std::min<std::size_t>(64U, nc - base);
         std::size_t i = 0;
         for (; i + 8U <= lanes; i += 8U) {
-            const __m512i vc = _mm512_loadu_si512(
-                reinterpret_cast<const void*>(clause_keys.data() + base + i));
+            const __m512i vc = _mm512_loadu_si512(clause_keys.subspan(base + i).data());
             const __mmask8 eq = _mm512_cmpeq_epi64_mask(vc, vgoal);
             const __mmask8 wild = _mm512_cmpeq_epi64_mask(vc, vzero);
             bits |= static_cast<std::uint64_t>(static_cast<std::uint8_t>(eq | wild)) << i;

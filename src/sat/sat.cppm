@@ -147,6 +147,70 @@ struct SatResult {
 [[nodiscard]] auto solve_shard(const Cnf& cnf, std::size_t shard_index, std::size_t num_shards,
                                std::uint64_t base_seed) -> Result<SatResult>;
 
+// The answer of IncrementalSat::solve. `model` is filled only for satisfiable. `core` is filled
+// only for unsatisfiable: assumptions that cannot all hold together with the clauses. An empty
+// core means that the clauses alone are unsatisfiable. A core need not be minimal.
+struct AssumptionResult {
+    SatVerdict verdict;
+    std::vector<bool> model;
+    std::vector<std::int64_t> core;
+    std::uint64_t conflicts;  // spent on this call
+};
+
+// COMPLETE solver for a formula that grows between calls: CDCL with watched literals, activity
+// order, saved phases and restarts. What it learns in one call is kept for the next. Not
+// thread-safe: use one object per thread.
+class IncrementalSat {
+public:
+    explicit IncrementalSat(std::size_t num_vars = 0);
+
+    [[nodiscard]] auto num_vars() const noexcept -> std::size_t { return value_.size(); }
+
+    // Adds a variable and returns its positive literal.
+    auto new_variable() -> std::int64_t;
+
+    // Adds a clause for all later calls. domain_error for a literal that is 0 or names a variable
+    // that does not exist; the formula is then unchanged.
+    [[nodiscard]] auto add_clause(std::span<const std::int64_t> clause) -> Result<void>;
+
+    // Decides the clauses together with `assumptions`, which hold for this call only. `unknown`
+    // after `max_conflicts` conflicts. domain_error for an invalid literal.
+    [[nodiscard]] auto solve(std::span<const std::int64_t> assumptions, std::uint64_t max_conflicts)
+        -> Result<AssumptionResult>;
+
+private:
+    // Inside, literal 2 v is variable v (from 0) and 2 v + 1 is its negation.
+    using Lit = std::size_t;
+    using ClauseId = std::size_t;
+
+    [[nodiscard]] auto valid(std::span<const std::int64_t> literals) const -> bool;
+    [[nodiscard]] auto truth(Lit lit) const -> int;  // 1 true, -1 false, 0 open
+    [[nodiscard]] auto level() const -> std::size_t { return level_starts_.size(); }
+    [[nodiscard]] auto propagate() -> std::optional<ClauseId>;
+    [[nodiscard]] auto analyze(ClauseId conflict) -> std::vector<Lit>;
+    [[nodiscard]] auto final_core(Lit failed) const -> std::vector<std::int64_t>;
+    [[nodiscard]] auto next_variable() -> std::optional<std::size_t>;
+    auto assign(Lit lit, std::optional<ClauseId> reason) -> void;
+    auto attach(std::vector<Lit> clause) -> ClauseId;
+    auto learn(std::vector<Lit> clause) -> void;
+    auto backtrack(std::size_t to_level) -> void;
+    auto bump(std::size_t variable) -> void;
+
+    bool consistent_ = true;
+    std::vector<std::vector<Lit>> clauses_;          // the first two literals are watched
+    std::vector<std::vector<ClauseId>> watches_;     // by literal
+    std::vector<int> value_;                         // by variable: 1, -1, or 0 for open
+    std::vector<bool> phase_;                        // the last value, tried first
+    std::vector<std::size_t> assigned_at_;           // decision level
+    std::vector<std::optional<ClauseId>> reasons_;   // nothing for a decision
+    std::vector<double> activity_;
+    double increment_ = 1.0;
+    std::priority_queue<std::pair<double, std::size_t>> order_;  // may hold stale entries
+    std::vector<Lit> trail_;
+    std::vector<std::size_t> level_starts_;
+    std::size_t propagated_ = 0;
+};
+
 }  // namespace nimblecas
 
 // ===========================================================================
@@ -614,6 +678,10 @@ struct CdclEngine {
     return breaks;
 }
 
+[[nodiscard]] auto has_empty_clause(const Cnf& cnf) -> bool {
+    return std::ranges::any_of(cnf.clauses, [](const auto& clause) { return clause.empty(); });
+}
+
 // A fresh uniformly-random full assignment drawn from the generator's stream.
 [[nodiscard]] auto random_model(std::size_t n, Rng& rng) -> std::vector<bool> {
     std::vector<bool> model(n);
@@ -708,8 +776,12 @@ auto walksat(const Cnf& cnf, std::uint64_t max_flips, double noise, std::uint64_
     if (!is_wellformed(cnf)) {
         return make_error<SatResult>(MathError::domain_error);
     }
-    if (noise < 0.0 || noise > 1.0) {
+    if (!(noise >= 0.0 && noise <= 1.0)) {  // also refuses NaN
         return make_error<SatResult>(MathError::domain_error);
+    }
+
+    if (has_empty_clause(cnf)) {
+        return SatResult{SatVerdict::unknown, {}};  // no flip can help, and SLS proves nothing
     }
 
     const auto occ = build_occurrences(cnf);
@@ -722,14 +794,10 @@ auto walksat(const Cnf& cnf, std::uint64_t max_flips, double noise, std::uint64_
             return satisfiable_from(cnf, std::move(model));  // never returns UNSAT — SLS cannot
         }
 
-        // Pick a random unsatisfied clause. An empty clause is unsatisfiable by construction
-        // and offers no variable to flip, so it is skipped (the run will end in `unknown`).
+        // Pick a random unsatisfied clause.
         const std::size_t pick = unsat[static_cast<std::size_t>(
             rng.next_int(0, static_cast<std::int64_t>(unsat.size()) - 1).value())];
         const auto& clause = cnf.clauses[pick];
-        if (clause.empty()) {
-            continue;
-        }
 
         std::size_t flip_var = 0;
         if (rng.next_unit() < noise) {
@@ -762,6 +830,10 @@ auto gsat(const Cnf& cnf, std::uint64_t max_flips, std::uint64_t max_restarts, s
     -> Result<SatResult> {
     if (!is_wellformed(cnf)) {
         return make_error<SatResult>(MathError::domain_error);
+    }
+
+    if (has_empty_clause(cnf)) {
+        return SatResult{SatVerdict::unknown, {}};  // no flip can help, and SLS proves nothing
     }
 
     const auto occ = build_occurrences(cnf);

@@ -243,10 +243,10 @@ namespace {
 // A ConstantNode holding a strictly negative int64, returned as its positive magnitude
 // (denominator exponent), else nullopt. INT64_MIN is rejected (its negation overflows).
 [[nodiscard]] auto negative_integer_magnitude(const Expr& exp) -> std::optional<std::int64_t> {
-    if (const auto* c = std::get_if<ConstantNode>(&exp.node().value)) {
-        const auto* v = std::get_if<std::int64_t>(&c->value);
-        if (v != nullptr && *v < 0 && *v != std::numeric_limits<std::int64_t>::min()) {
-            return -*v;
+    if (const auto c = get_ref<ConstantNode>(exp.node().value)) {
+        const auto v = get_ref<std::int64_t>(c->get().value);
+        if (v && v->get() < 0 && v->get() != std::numeric_limits<std::int64_t>::min()) {
+            return -v->get();
         }
     }
     return std::nullopt;
@@ -266,13 +266,13 @@ namespace {
         return Expr::product(std::move(parts));
     };
 
-    if (const auto* mul = std::get_if<MulNode>(&f.node().value)) {
+    if (const auto mul = get_ref<MulNode>(f.node().value)) {
         std::vector<Expr> num;
         std::vector<Expr> den;
-        for (const Expr& factor : mul->factors) {
-            if (const auto* pw = std::get_if<PowerNode>(&factor.node().value)) {
-                if (auto k = negative_integer_magnitude(pw->exponent)) {
-                    den.push_back(Expr::power(pw->base, Expr::integer(*k)));
+        for (const Expr& factor : mul->get().factors) {
+            if (const auto pw = get_ref<PowerNode>(factor.node().value)) {
+                if (auto k = negative_integer_magnitude(pw->get().exponent)) {
+                    den.push_back(Expr::power(pw->get().base, Expr::integer(*k)));
                     continue;
                 }
             }
@@ -280,9 +280,9 @@ namespace {
         }
         return {build(std::move(num)), build(std::move(den))};
     }
-    if (const auto* pw = std::get_if<PowerNode>(&f.node().value)) {
-        if (auto k = negative_integer_magnitude(pw->exponent)) {
-            return {Expr::integer(1), Expr::power(pw->base, Expr::integer(*k))};
+    if (const auto pw = get_ref<PowerNode>(f.node().value)) {
+        if (auto k = negative_integer_magnitude(pw->get().exponent)) {
+            return {Expr::integer(1), Expr::power(pw->get().base, Expr::integer(*k))};
         }
     }
     return {f, Expr::integer(1)};
@@ -376,10 +376,10 @@ namespace {
     const ExprNode& node = f.node();
 
     // Linearity: int sum(t_i) dx = sum(int t_i dx).
-    if (const auto* add = std::get_if<AddNode>(&node.value)) {
+    if (const auto add = get_ref<AddNode>(node.value)) {
         std::vector<Expr> out;
-        out.reserve(add->terms.size());
-        for (const Expr& term : add->terms) {
+        out.reserve(add->get().terms.size());
+        for (const Expr& term : add->get().terms) {
             auto part = integrate_raw(term, var);
             if (!part) {
                 return part;
@@ -390,10 +390,10 @@ namespace {
     }
 
     // Pull constant factors out of a product; integrate the var-dependent remainder.
-    if (const auto* mul = std::get_if<MulNode>(&node.value)) {
+    if (const auto mul = get_ref<MulNode>(node.value)) {
         std::vector<Expr> constants;
         std::vector<Expr> variables;
-        for (const Expr& factor : mul->factors) {
+        for (const Expr& factor : mul->get().factors) {
             (free_of(factor, x) ? constants : variables).push_back(factor);
         }
         if (variables.empty()) {
@@ -417,18 +417,18 @@ namespace {
     }
 
     // Power: power rule, then the inverse-trig quadratic table, then the rational bridge.
-    if (const auto* pw = std::get_if<PowerNode>(&node.value)) {
-        if (auto r = integrate_affine_power(pw->base, pw->exponent, var)) {
+    if (const auto pw = get_ref<PowerNode>(node.value)) {
+        if (auto r = integrate_affine_power(pw->get().base, pw->get().exponent, var)) {
             return r;
         }
-        if (auto r = integrate_quadratic_form(pw->base, pw->exponent, var)) {
+        if (auto r = integrate_quadratic_form(pw->get().base, pw->get().exponent, var)) {
             return r;
         }
         return integrate_rational_expr(f, var);
     }
 
     // Elementary function with an affine argument.
-    if (const auto* fn = std::get_if<FunctionNode>(&node.value)) {
+    if (const auto fn = get_ref<FunctionNode>(node.value)) {
         return integrate_function(*fn, var);
     }
 

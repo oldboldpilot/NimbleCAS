@@ -271,5 +271,35 @@ auto main() -> int {
                   t.expect(is_zero_modulo(u, none) == nimblecas::Result<bool>{true},
                            "polynomial denominator cleared");
               })
+        .test("powers_of_products_collect",
+              [&](TestContext& t) {
+                  // (x y)^2 and x^2 y^2 are one monomial (by hand).
+                  const auto y = Expr::symbol("y");
+                  const Expr u = Expr::sum(
+                      {ipow(Expr::product({x, y}), 2), scaled(-1, {ipow(x, 2), ipow(y, 2)})});
+                  expands_to(t, u, Expr::integer(0), "(xy)^2 - x^2 y^2");
+              })
+        .test("what_simplification_brings_back_is_expanded",
+              [&](TestContext& t) {
+                  // (x+1)^(4-1) is a cube once the exponent is folded.
+                  const Expr u = x.add(one).pow(Expr::sum({Expr::integer(4), Expr::integer(-1)}));
+                  expands_to(t, u,
+                             Expr::sum({ipow(x, 3), scaled(3, {ipow(x, 2)}), scaled(3, {x}), one}),
+                             "(x+1)^(4-1)");
+              })
+        .test("a_coefficient_whose_power_does_not_fit_stays_under_it",
+              [&](TestContext& t) {
+                  // 3^40 has 64 bits.
+                  const Expr power = ipow(scaled(3, {x}), 40);
+                  expands_to(t, power, power, "(3x)^40");
+                  const Expr third = ipow(Expr::product({Expr::rational(1, 3).value(), x}), 50);
+                  expands_to(t, third, third, "(x/3)^50");
+                  const Expr large = scaled(10'000'000'000, {x});
+                  expands_to(t, ipow(large.add(one), 2),
+                             Expr::sum({ipow(large, 2), scaled(20'000'000'000, {x}), one}), "(10^10 x + 1)^2");
+                  t.expect(expand(ipow(scaled(2, {x}).add(one), 64)).has_value(), "(2x + 1)^64");
+                  t.expect(expand(large.add(Expr::integer(10'000'000'000)).pow(Expr::sum({Expr::integer(4), Expr::integer(-1)}))).has_value(),
+                           "a later round that fails keeps the earlier result");
+              })
         .run();
 }

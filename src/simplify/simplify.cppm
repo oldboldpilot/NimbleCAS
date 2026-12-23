@@ -119,16 +119,20 @@ struct ConstVal {
     if (!a.exact || !b.exact) {
         return Expr::real(a.as_double() + b.as_double());
     }
-    // a/b + c/d = (a*d + c*b) / (b*d)
+    // Common factors are cancelled first, so that sums such as 1/14! - 1/14! do not overflow.
+    const std::int64_t shared = std::gcd(a.den, b.den);
     std::int64_t ad = 0;
     std::int64_t cb = 0;
-    std::int64_t bd = 0;
     std::int64_t numerator = 0;
-    if (mul_ov(a.num, b.den, ad) || mul_ov(b.num, a.den, cb) ||
-        mul_ov(a.den, b.den, bd) || add_ov(ad, cb, numerator)) {
+    std::int64_t denominator = 0;
+    if (mul_ov(a.num, b.den / shared, ad) || mul_ov(b.num, a.den / shared, cb) || add_ov(ad, cb, numerator)) {
         return make_error<Expr>(MathError::overflow);
     }
-    return make_number(numerator, bd);
+    const std::int64_t left = std::gcd(numerator % shared, shared);
+    if (mul_ov(a.den / shared, b.den / left, denominator)) {
+        return make_error<Expr>(MathError::overflow);
+    }
+    return make_number(numerator / left, denominator);
 }
 
 [[nodiscard]] auto mul_constants(const ConstVal& a, const ConstVal& b) -> Result<Expr> {
@@ -137,7 +141,9 @@ struct ConstVal {
     }
     std::int64_t numerator = 0;
     std::int64_t denominator = 0;
-    if (mul_ov(a.num, b.num, numerator) || mul_ov(a.den, b.den, denominator)) {
+    const std::int64_t g1 = std::gcd(a.num % b.den, b.den);
+    const std::int64_t g2 = std::gcd(b.num % a.den, a.den);
+    if (mul_ov(a.num / g1, b.num / g2, numerator) || mul_ov(a.den / g2, b.den / g1, denominator)) {
         return make_error<Expr>(MathError::overflow);
     }
     return make_number(numerator, denominator);

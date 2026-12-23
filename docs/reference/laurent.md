@@ -63,7 +63,7 @@ overflow-checked.
 
 All return `Result<Laurent>`. A series must track at least one coefficient, so an empty
 coefficient list / `size == 0` is a `domain_error`; `order_min + size` overflowing the
-`int64` exponent range is an `overflow`.
+`int64` exponent range is an `overflow`, as is a `size` above `2^22`.
 
 | Factory | Signature | Behavior |
 | :--- | :--- | :--- |

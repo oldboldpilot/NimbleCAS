@@ -221,6 +221,43 @@ auto refusals(TestContext& t) -> void {
     refused(debye(0, 1.0), MathError::domain_error, "debye order 0");
 }
 
+// The shrunk cases of the first fuzz run (Rule 76). References: mpmath, 60 digits.
+auto fuzz_regressions(TestContext& t) -> void {
+    t.expect(pochhammer(-30.0, 2147483647) == 0.0 && pochhammer(-200.0, 201) == 0.0 &&
+                 pochhammer(-3.0, 3) == -6.0,
+             "a Pochhammer symbol with a zero factor, before which the product may overflow");
+    const auto near = [&](Result<double> r, double expected, std::string_view what) {
+        t.expect(r && std::abs(*r - expected) <= 1e-14 * std::abs(expected), what);
+    };
+    const auto w = faddeeva_w({0.0, 2e-13});
+    t.expect(w && std::abs(*w - 1.0) < 1e-12, "w next to a quadrature node");
+    near(fresnel_c(5e233), 0.5, "C at a huge argument");
+    near(fresnel_s(-5e233), -0.5, "S at a huge argument");
+    near(agm(9e307, 9e307), 9e307, "agm near the largest double");
+    near(agm(1e-200, 1e-200), 1e-200, "agm of tiny values");
+    const auto j = jacobi_elliptic(5e-324, 0.5);
+    t.expect(j && j->sn == 5e-324 && j->cn == 1.0 && j->dn == 1.0, "sn of the smallest double");
+    // P_2^{(-1,-1)}(x) = (x^2 - 1)/4, where the recurrence divides zero by zero.
+    near(jacobi_poly(2, -1.0, -1.0, 3.0), 2.0, "Jacobi at negative integer parameters");
+    near(jacobi_poly(2, -2.0, 0.0, 1.0), 0.0, "a zero of a Jacobi polynomial");
+    // By the explicit sum with 400 digits.
+    near(jacobi_poly(60, -1.2, -0.3, 0.123), 0.053828494704423864, "Jacobi, alpha + beta = -1.5");
+    near(jacobi_poly(80, -0.6, -0.6, 0.123), -0.053422974785783707, "Jacobi, ultraspherical");
+    near(jacobi_poly(200, -0.9, -0.3, 0.9), -0.020936846602409045, "Jacobi, degree 200");
+    near(jacobi_poly(40, -2.7, -0.8, 0.4), -0.0054839456014252734, "Jacobi, alpha + beta = -3.5");
+    near(jacobi_poly(1, -2.0, -2.0, 0.0), 0.0, "Jacobi, an exact zero");
+    near(jacobi_poly(1, -2.0, -2.0, 1e-20), -1e-20, "Jacobi, next to a zero");
+    constexpr int kHuge = std::numeric_limits<int>::max();
+    const auto refused = [&](const auto& r, std::string_view what) {
+        t.expect(!r && r.error() == MathError::not_implemented, what);
+    };
+    refused(assoc_legendre_p(kHuge, 28, 0.1), "Legendre of a huge degree");
+    refused(spherical_harmonic(kHuge, 21, 1.0, 1.0), "spherical harmonic of a huge degree");
+    refused(sph_bessel_j(kHuge, 6.0), "spherical Bessel of a huge order");
+    refused(chebyshev_v(kHuge, 0.5), "Chebyshev V of a huge degree");
+    refused(gen_laguerre_poly(kHuge, 1.0, 0.5), "Laguerre of a huge degree");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -231,5 +268,6 @@ auto main() -> int {
         .test("lambert_branches", lambert_branches)
         .test("jacobi_near_one", jacobi_near_one)
         .test("refusals", refusals)
+        .test("fuzz_regressions", fuzz_regressions)
         .run();
 }

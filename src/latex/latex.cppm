@@ -459,17 +459,16 @@ namespace {
                     return base;
                 }
                 if (auto c = as<ConstantNode>(n.exponent.node().value)) {
-                    if (const auto* r = std::get_if<std::pair<std::int64_t, std::int64_t>>(
-                            &(*c)->value)) {
-                        if (r->first == 1 && r->second == 2) {
+                    if (const auto r = get_ref<std::pair<std::int64_t, std::int64_t>>((*c)->value)) {
+                        if (r->get().first == 1 && r->get().second == 2) {
                             return "std::sqrt(" + *base + ")";
                         }
-                        if (r->first == -1 && r->second == 2) {
+                        if (r->get().first == -1 && r->get().second == 2) {
                             return "(1.0 / std::sqrt(" + *base + "))";
                         }
                     }
-                    if (const auto* k = std::get_if<std::int64_t>(&(*c)->value)) {
-                        if (*k == -1) {
+                    if (const auto k = get_ref<std::int64_t>((*c)->value)) {
+                        if (k->get() == -1) {
                             return "(1.0 / " + *base + ")";
                         }
                     }

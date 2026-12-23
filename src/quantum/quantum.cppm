@@ -503,14 +503,14 @@ namespace {
 // Flatten one level of an existing sum/product so builders keep trees shallow (normal_form
 // would flatten regardless, but shallow trees read better and hash faster).
 [[nodiscard]] auto sum_terms_of(const Op& a) -> std::vector<Op> {
-    if (const auto* s = std::get_if<OpSumNode>(&a.node().value)) {
-        return s->terms;
+    if (const auto s = get_ref<OpSumNode>(a.node().value)) {
+        return s->get().terms;
     }
     return {a};
 }
 [[nodiscard]] auto product_factors_of(const Op& a) -> std::vector<Op> {
-    if (const auto* p = std::get_if<OpProductNode>(&a.node().value)) {
-        return p->factors;
+    if (const auto p = get_ref<OpProductNode>(a.node().value)) {
+        return p->get().factors;
     }
     return {a};
 }

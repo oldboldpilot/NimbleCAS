@@ -1,0 +1,67 @@
+# `nimblecas.stochastic_calculus` — Reference
+
+**Author:** Olumuyiwa Oluwasanmi
+
+Source: `src/stochastic_calculus/stochastic_calculus.cppm`, `src/stochastic_calculus/stochastic_calculus.cpp`
+
+Symbolic calculus for diffusions with jumps,
+
+    dX_i = a_i dt + sum_j b_ij dW_j + sum_k c_ik dN_k,
+
+with correlated Brownian motions, d[W_j, W_k] = rho_jk dt, and Poisson processes N_k with intensities
+that may depend on the state. Simulation is in [`sde`](sde.md).
+
+## The integral
+
+`Sde::alpha` states where in each step the noise coefficient is evaluated.
+
+| alpha | Integral |
+|---|---|
+| 0 | Ito (the default) |
+| 1/2 | Stratonovich |
+| 1 | backward, Haenggi-Klimontovich |
+
+Any other rational in [0, 1] is allowed. `convert_integral` rewrites an equation for another alpha; every
+other function gives the same answer for either form.
+
+## Functions
+
+| Function | Result |
+|---|---|
+| `check_sde` | sizes, names, alpha, and the shape of the correlation |
+| `convert_integral` | the same process for another alpha |
+| `ito_formula` | drift, noise and jumps of f(t, X) |
+| `covariation` | d[f(X), g(X)]^c / dt |
+| `generator` | L f |
+| `fokker_planck` | L* p, the forward Kolmogorov operator |
+| `feynman_kac_residual` | du/dt + L u - r u + g |
+| `girsanov` | the equation under Q, log dQ/dP, and the integrand of Novikov's condition |
+| `martingale_test` | `local`, `no` or `undecided` |
+| `lamperti_transform` | the function with unit noise, and its drift |
+| `stationary_density` | the density without current, not normalised |
+| `linear_sde_moments` | mean and variance of dX = (aX + c) dt + (bX + d) dW |
+| `geometric_brownian_motion` | its solution |
+| `iterated_ito_integral` | the iterated integral of 1, a Hermite polynomial in W and t |
+
+## Limits
+
+- The results are formal. Existence of a solution, integrability, and that a local martingale is a
+  martingale, are not checked.
+- `fokker_planck` returns `not_implemented` with jumps.
+- `lamperti_transform` and `stationary_density` need an integral that `symint` can find. Otherwise they
+  return `not_implemented`.
+- `martingale_test` proves `local` symbolically. `no` rests on a floating-point value that is clearly not 0.
+- Fractional noise, Levy processes with infinite activity, backward equations, Malliavin and rough path
+  calculus are not here.
+
+## Errors
+
+| Error | When |
+|---|---|
+| `domain_error` | `check_sde` fails; alpha outside [0, 1]; the wrong number of kernels; a coefficient that depends on time where a constant is needed; an order above 20 |
+| `not_implemented` | see Limits |
+
+## Example
+
+From `tests/stochastic_calculus_tests.cpp`: for dX = m X dt + s X dW, `ito_formula` of ln(x) has the drift
+m - s^2/2 and the noise s. With alpha = 1/2 the drift is m.

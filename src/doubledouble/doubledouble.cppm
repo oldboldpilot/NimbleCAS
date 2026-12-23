@@ -41,7 +41,9 @@
 //                                                    — the dd add/mul/div/sqrt algorithms.
 
 module;
+#if defined(__x86_64__) || defined(_M_X64)
 #include <immintrin.h>
+#endif
 
 export module nimblecas.doubledouble;
 
@@ -174,6 +176,8 @@ namespace {
 // True when the CPU has hardware FMA; selects the two_prod strategy (see two_prod).
 #if !defined(__EMSCRIPTEN__) && (defined(__x86_64__) || defined(_M_X64))
 const bool g_has_fma = (__builtin_cpu_supports("fma") != 0);
+#elif defined(__ARM_FEATURE_FMA)
+const bool g_has_fma = true;  // part of the AArch64 baseline
 #else
 const bool g_has_fma = false;
 #endif
@@ -271,7 +275,7 @@ const bool g_has_fma = false;
 
 // Combine the four reduction lanes in a fixed order (shared by the scalar and SIMD paths
 // so the horizontal step is also bit-identical).
-[[nodiscard]] auto combine4(const DoubleDouble lane[4]) noexcept -> DoubleDouble {
+[[nodiscard]] auto combine4(const std::array<DoubleDouble, 4>& lane) noexcept -> DoubleDouble {
     const DoubleDouble t01 = add_dd_dd(lane[0], lane[1]);
     const DoubleDouble t23 = add_dd_dd(lane[2], lane[3]);
     return add_dd_dd(t01, t23);
@@ -339,12 +343,30 @@ struct V2 {
 // result is independent of which host runs it.
 constexpr std::size_t kLanes = 4;
 
-[[nodiscard]] auto dd_sum_scalar_impl(const double* x, std::size_t n) noexcept -> DoubleDouble {
-    DoubleDouble lane[kLanes] = {};
+#if !defined(__EMSCRIPTEN__) && (defined(__x86_64__) || defined(_M_X64))
+// Unaligned load of the four doubles that start at s[i].
+[[nodiscard]] inline auto load4(std::span<const double> s, std::size_t i) noexcept -> __m256d {
+    return _mm256_loadu_pd(s.subspan(i, kLanes).data());
+}
+
+// The four (hi, lo) lanes of an accumulator as values.
+[[nodiscard]] inline auto lanes_of(const V2& v) noexcept -> std::array<DoubleDouble, kLanes> {
+    std::array<double, kLanes> hi{};
+    std::array<double, kLanes> lo{};
+    _mm256_storeu_pd(hi.data(), v.hi);
+    _mm256_storeu_pd(lo.data(), v.lo);
+    return {{{hi[0], lo[0]}, {hi[1], lo[1]}, {hi[2], lo[2]}, {hi[3], lo[3]}}};
+}
+#endif
+
+[[nodiscard]] auto dd_sum_scalar_impl(std::span<const double> x) noexcept -> DoubleDouble {
+    const std::size_t n = x.size();
+    std::array<DoubleDouble, kLanes> lane{};
     std::size_t i = 0;
     for (; i + kLanes <= n; i += kLanes) {
+        const auto block = x.subspan(i, kLanes);
         for (std::size_t r = 0; r < kLanes; ++r) {
-            lane[r] = add_dd_d(lane[r], x[i + r]);
+            lane[r] = add_dd_d(lane[r], block[r]);
         }
     }
     DoubleDouble acc = combine4(lane);
@@ -355,37 +377,35 @@ constexpr std::size_t kLanes = 4;
 }
 
 #if !defined(__EMSCRIPTEN__) && (defined(__x86_64__) || defined(_M_X64))
-[[nodiscard]] auto dd_sum_simd_impl(const double* x, std::size_t n) noexcept -> DoubleDouble {
+[[nodiscard]] auto dd_sum_simd_impl(std::span<const double> x) noexcept -> DoubleDouble {
+    const std::size_t n = x.size();
     V2 acc{_mm256_setzero_pd(), _mm256_setzero_pd()};
     std::size_t i = 0;
     for (; i + kLanes <= n; i += kLanes) {
-        acc = add_dd_d_v(acc, _mm256_loadu_pd(x + i));
+        acc = add_dd_d_v(acc, load4(x, i));
     }
-    double hi[kLanes];
-    double lo[kLanes];
-    _mm256_storeu_pd(hi, acc.hi);
-    _mm256_storeu_pd(lo, acc.lo);
-    const DoubleDouble lane[kLanes] = {{hi[0], lo[0]}, {hi[1], lo[1]},
-                                       {hi[2], lo[2]}, {hi[3], lo[3]}};
-    DoubleDouble acc_s = combine4(lane);
+    DoubleDouble acc_s = combine4(lanes_of(acc));
     for (; i < n; ++i) {
         acc_s = add_dd_d(acc_s, x[i]);
     }
     return acc_s;
 }
 #else
-[[nodiscard]] auto dd_sum_simd_impl(const double* x, std::size_t n) noexcept -> DoubleDouble {
-    return dd_sum_scalar_impl(x, n);
+[[nodiscard]] auto dd_sum_simd_impl(std::span<const double> x) noexcept -> DoubleDouble {
+    return dd_sum_scalar_impl(x);
 }
 #endif
 
-[[nodiscard]] auto dd_dot_scalar_impl(const double* a, const double* b, std::size_t n) noexcept
+[[nodiscard]] auto dd_dot_scalar_impl(std::span<const double> a, std::span<const double> b) noexcept
     -> DoubleDouble {
-    DoubleDouble lane[kLanes] = {};
+    const std::size_t n = a.size();
+    std::array<DoubleDouble, kLanes> lane{};
     std::size_t i = 0;
     for (; i + kLanes <= n; i += kLanes) {
+        const auto block_a = a.subspan(i, kLanes);
+        const auto block_b = b.subspan(i, kLanes);
         for (std::size_t r = 0; r < kLanes; ++r) {
-            const DoubleDouble p = two_prod(a[i + r], b[i + r]);
+            const DoubleDouble p = two_prod(block_a[r], block_b[r]);
             lane[r] = add_dd_dd(lane[r], p);
         }
     }
@@ -397,35 +417,30 @@ constexpr std::size_t kLanes = 4;
 }
 
 #if !defined(__EMSCRIPTEN__) && (defined(__x86_64__) || defined(_M_X64))
-[[nodiscard]] auto dd_dot_simd_impl(const double* a, const double* b, std::size_t n) noexcept
+[[nodiscard]] auto dd_dot_simd_impl(std::span<const double> a, std::span<const double> b) noexcept
     -> DoubleDouble {
+    const std::size_t n = a.size();
     V2 acc{_mm256_setzero_pd(), _mm256_setzero_pd()};
     std::size_t i = 0;
     for (; i + kLanes <= n; i += kLanes) {
-        const V2 p = two_prod_v(_mm256_loadu_pd(a + i), _mm256_loadu_pd(b + i));
+        const V2 p = two_prod_v(load4(a, i), load4(b, i));
         acc = add_dd_dd_v(acc, p);
     }
-    double hi[kLanes];
-    double lo[kLanes];
-    _mm256_storeu_pd(hi, acc.hi);
-    _mm256_storeu_pd(lo, acc.lo);
-    const DoubleDouble lane[kLanes] = {{hi[0], lo[0]}, {hi[1], lo[1]},
-                                       {hi[2], lo[2]}, {hi[3], lo[3]}};
-    DoubleDouble acc_s = combine4(lane);
+    DoubleDouble acc_s = combine4(lanes_of(acc));
     for (; i < n; ++i) {
         acc_s = add_dd_dd(acc_s, two_prod(a[i], b[i]));
     }
     return acc_s;
 }
 #else
-[[nodiscard]] auto dd_dot_simd_impl(const double* a, const double* b, std::size_t n) noexcept
+[[nodiscard]] auto dd_dot_simd_impl(std::span<const double> a, std::span<const double> b) noexcept
     -> DoubleDouble {
-    return dd_dot_scalar_impl(a, b, n);
+    return dd_dot_scalar_impl(a, b);
 }
 #endif
 
 // Horizontal recombine of the four strided sub-Horners: P = ((L3*x + L2)*x + L1)*x + L0.
-[[nodiscard]] auto poly_combine(const DoubleDouble lane[4], double x) noexcept -> DoubleDouble {
+[[nodiscard]] auto poly_combine(const std::array<DoubleDouble, 4>& lane, double x) noexcept -> DoubleDouble {
     DoubleDouble r = lane[3];
     r = add_dd_dd(mul_dd_d(r, x), lane[2]);
     r = add_dd_dd(mul_dd_d(r, x), lane[1]);
@@ -433,14 +448,14 @@ constexpr std::size_t kLanes = 4;
     return r;
 }
 
-[[nodiscard]] auto dd_poly_scalar_impl(const double* c, std::size_t n, double x) noexcept
-    -> DoubleDouble {
+[[nodiscard]] auto dd_poly_scalar_impl(std::span<const double> c, double x) noexcept -> DoubleDouble {
+    const std::size_t n = c.size();
     if (n == 0) {
         return {0.0, 0.0};
     }
     const DoubleDouble x2 = two_prod(x, x);      // x^2 (exact)
     const DoubleDouble y = mul_dd_dd(x2, x2);    // y = x^4 = x^kLanes
-    DoubleDouble lane[kLanes] = {};
+    std::array<DoubleDouble, kLanes> lane{};
     const std::ptrdiff_t blocks = static_cast<std::ptrdiff_t>((n + kLanes - 1) / kLanes);
     for (std::ptrdiff_t k = blocks - 1; k >= 0; --k) {
         for (std::size_t r = 0; r < kLanes; ++r) {
@@ -453,8 +468,8 @@ constexpr std::size_t kLanes = 4;
 }
 
 #if !defined(__EMSCRIPTEN__) && (defined(__x86_64__) || defined(_M_X64))
-[[nodiscard]] auto dd_poly_simd_impl(const double* c, std::size_t n, double x) noexcept
-    -> DoubleDouble {
+[[nodiscard]] auto dd_poly_simd_impl(std::span<const double> c, double x) noexcept -> DoubleDouble {
+    const std::size_t n = c.size();
     if (n == 0) {
         return {0.0, 0.0};
     }
@@ -469,31 +484,24 @@ constexpr std::size_t kLanes = 4;
     if (rem != 0) {
         // Top block is partial: build it with explicit zero-padding rather than reading
         // past the array, then run the same fused step as a full block.
-        double blk[kLanes];
+        std::array<double, kLanes> blk{};
         for (std::size_t r = 0; r < kLanes; ++r) {
             const std::size_t idx = static_cast<std::size_t>(k) * kLanes + r;
             blk[r] = (idx < n) ? c[idx] : 0.0;
         }
-        acc = add_dd_d_v(mul_dd_dd_v(acc, yv), _mm256_loadu_pd(blk));
+        acc = add_dd_d_v(mul_dd_dd_v(acc, yv), load4(blk, 0));
         --k;
     }
     for (; k >= 0; --k) {
-        const __m256d bvec = _mm256_loadu_pd(c + static_cast<std::size_t>(k) * kLanes);
+        const __m256d bvec = load4(c, static_cast<std::size_t>(k) * kLanes);
         acc = add_dd_d_v(mul_dd_dd_v(acc, yv), bvec);
     }
 
-    double hi[kLanes];
-    double lo[kLanes];
-    _mm256_storeu_pd(hi, acc.hi);
-    _mm256_storeu_pd(lo, acc.lo);
-    const DoubleDouble lane[kLanes] = {{hi[0], lo[0]}, {hi[1], lo[1]},
-                                       {hi[2], lo[2]}, {hi[3], lo[3]}};
-    return poly_combine(lane, x);
+    return poly_combine(lanes_of(acc), x);
 }
 #else
-[[nodiscard]] auto dd_poly_simd_impl(const double* c, std::size_t n, double x) noexcept
-    -> DoubleDouble {
-    return dd_poly_scalar_impl(c, n, x);
+[[nodiscard]] auto dd_poly_simd_impl(std::span<const double> c, double x) noexcept -> DoubleDouble {
+    return dd_poly_scalar_impl(c, x);
 }
 #endif
 
@@ -657,32 +665,31 @@ auto DoubleDouble::to_string(int precision) const -> std::string {
 // --- exported batched kernels ----------------------------------------------
 
 auto dd_sum_scalar(std::span<const double> x) noexcept -> DoubleDouble {
-    return dd_sum_scalar_impl(x.data(), x.size());
+    return dd_sum_scalar_impl(x);
 }
 
 auto dd_sum(std::span<const double> x) noexcept -> DoubleDouble {
-    return use_simd() ? dd_sum_simd_impl(x.data(), x.size())
-                      : dd_sum_scalar_impl(x.data(), x.size());
+    return use_simd() ? dd_sum_simd_impl(x) : dd_sum_scalar_impl(x);
 }
 
 auto dd_dot_scalar(std::span<const double> a, std::span<const double> b) noexcept
     -> DoubleDouble {
-    return dd_dot_scalar_impl(a.data(), b.data(), std::min(a.size(), b.size()));
+    const std::size_t n = std::min(a.size(), b.size());
+    return dd_dot_scalar_impl(a.first(n), b.first(n));
 }
 
 auto dd_dot(std::span<const double> a, std::span<const double> b) noexcept -> DoubleDouble {
     const std::size_t n = std::min(a.size(), b.size());
-    return use_simd() ? dd_dot_simd_impl(a.data(), b.data(), n)
-                      : dd_dot_scalar_impl(a.data(), b.data(), n);
+    return use_simd() ? dd_dot_simd_impl(a.first(n), b.first(n))
+                      : dd_dot_scalar_impl(a.first(n), b.first(n));
 }
 
 auto dd_poly_eval_scalar(std::span<const double> coeffs, double x) noexcept -> DoubleDouble {
-    return dd_poly_scalar_impl(coeffs.data(), coeffs.size(), x);
+    return dd_poly_scalar_impl(coeffs, x);
 }
 
 auto dd_poly_eval(std::span<const double> coeffs, double x) noexcept -> DoubleDouble {
-    return use_simd() ? dd_poly_simd_impl(coeffs.data(), coeffs.size(), x)
-                      : dd_poly_scalar_impl(coeffs.data(), coeffs.size(), x);
+    return use_simd() ? dd_poly_simd_impl(coeffs, x) : dd_poly_scalar_impl(coeffs, x);
 }
 
 auto batched_backend() noexcept -> std::string_view {

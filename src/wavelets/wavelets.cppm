@@ -1291,8 +1291,8 @@ struct HaarLevel2D {
     std::vector<Rational> img(rows * cols);
     for (std::size_t r = 0; r < rows; ++r) {
         auto rec_row = haar_idwt(
-            std::span<const Rational>(row_l.data() + r * hc, hc),
-            std::span<const Rational>(row_h.data() + r * hc, hc));
+            std::span<const Rational>(row_l).subspan(r * hc, hc),
+            std::span<const Rational>(row_h).subspan(r * hc, hc));
         if (!rec_row) return rec_row;
         for (std::size_t c = 0; c < cols; ++c) {
             img[r * cols + c] = std::move((*rec_row)[c]);
@@ -1396,8 +1396,8 @@ struct WaveletLevel2D {
     std::vector<double> img(rows * cols);
     for (std::size_t r = 0; r < rows; ++r) {
         auto rec_row = detail::synthesis_step(
-            std::span<const double>(row_l.data() + r * hc, hc),
-            std::span<const double>(row_h.data() + r * hc, hc),
+            std::span<const double>(row_l).subspan(r * hc, hc),
+            std::span<const double>(row_h).subspan(r * hc, hc),
             fb.synthesis_lo, fb.synthesis_hi);
         for (std::size_t c = 0; c < cols; ++c) {
             img[r * cols + c] = rec_row[c];

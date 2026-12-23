@@ -668,7 +668,7 @@ struct LineSearch {
 }
 
 // Validate x0 and the objective/gradient at x0; return the copied start vector.
-[[nodiscard]] auto validate_start(const Objective& f, const Gradient* grad,
+[[nodiscard]] auto validate_start(const Objective& f, std::optional<std::reference_wrapper<const Gradient>> grad,
                                   std::span<const double> x0)
     -> Result<std::vector<double>> {
     if (x0.empty() || !all_finite(x0)) {
@@ -679,8 +679,8 @@ struct LineSearch {
     if (!std::isfinite(f0)) {
         return make_error<std::vector<double>>(MathError::domain_error);
     }
-    if (grad != nullptr && *grad) {
-        auto g0 = (*grad)(x);
+    if (grad && grad->get()) {
+        auto g0 = grad->get()(x);
         if (g0.size() != x.size() || !all_finite(g0)) {
             return make_error<std::vector<double>>(MathError::domain_error);
         }
@@ -773,7 +773,7 @@ auto finite_difference_hessian(const Objective& f, const Gradient& grad,
 auto gradient_descent(const Objective& f, std::span<const double> x0, const Gradient& grad,
                       Options opts)
     -> Result<OptimizeResult> {
-    auto start = validate_start(f, &grad, x0);
+    auto start = validate_start(f, grad, x0);
     if (!start) {
         return make_error<OptimizeResult>(start.error());
     }
@@ -812,7 +812,7 @@ auto gradient_descent(const Objective& f, std::span<const double> x0, const Grad
 
 auto newton_method(const Objective& f, std::span<const double> x0, const Gradient& grad,
                    const HessianFn& hess, Options opts) -> Result<OptimizeResult> {
-    auto start = validate_start(f, &grad, x0);
+    auto start = validate_start(f, grad, x0);
     if (!start) {
         return make_error<OptimizeResult>(start.error());
     }
@@ -858,7 +858,7 @@ auto newton_method(const Objective& f, std::span<const double> x0, const Gradien
 
 auto bfgs(const Objective& f, std::span<const double> x0, const Gradient& grad, Options opts)
     -> Result<OptimizeResult> {
-    auto start = validate_start(f, &grad, x0);
+    auto start = validate_start(f, grad, x0);
     if (!start) {
         return make_error<OptimizeResult>(start.error());
     }
@@ -922,7 +922,7 @@ auto bfgs(const Objective& f, std::span<const double> x0, const Gradient& grad, 
 
 auto l_bfgs(const Objective& f, std::span<const double> x0, const Gradient& grad, Options opts)
     -> Result<OptimizeResult> {
-    auto start = validate_start(f, &grad, x0);
+    auto start = validate_start(f, grad, x0);
     if (!start) {
         return make_error<OptimizeResult>(start.error());
     }
@@ -1020,7 +1020,7 @@ auto l_bfgs(const Objective& f, std::span<const double> x0, const Gradient& grad
 
 auto conjugate_gradient(const Objective& f, std::span<const double> x0, const Gradient& grad,
                         CGVariant variant, Options opts) -> Result<OptimizeResult> {
-    auto start = validate_start(f, &grad, x0);
+    auto start = validate_start(f, grad, x0);
     if (!start) {
         return make_error<OptimizeResult>(start.error());
     }
@@ -1092,7 +1092,7 @@ auto conjugate_gradient(const Objective& f, std::span<const double> x0, const Gr
 
 auto nelder_mead(Objective f, std::span<const double> x0, Options opts)
     -> Result<OptimizeResult> {
-    auto start = validate_start(f, nullptr, x0);
+    auto start = validate_start(f, std::nullopt, x0);
     if (!start) {
         return make_error<OptimizeResult>(start.error());
     }
@@ -1229,7 +1229,7 @@ auto nelder_mead(Objective f, std::span<const double> x0, Options opts)
 auto implicit_filtering(const Objective& f, std::span<const double> x0, std::span<const double> lo,
                         std::span<const double> hi, Options opts) -> Result<OptimizeResult> {
     // Validate x0 and the objective at x0.
-    auto start = validate_start(f, nullptr, x0);
+    auto start = validate_start(f, std::nullopt, x0);
     if (!start) {
         return make_error<OptimizeResult>(start.error());
     }

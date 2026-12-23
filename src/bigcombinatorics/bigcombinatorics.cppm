@@ -33,7 +33,10 @@ import nimblecas.bigint;
 
 export namespace nimblecas {
 
-// --- Unbounded exact integer sequences (BigInt, never overflow) -------------
+// --- Unbounded exact integer sequences (BigInt, never wrapped) --------------
+// An argument whose value could not be computed in memory is an overflow: a factor loop of more
+// than 2^20 steps (2^26 for fibonacci), or a table of more than 2^13 rows (bell, euler_number,
+// both Stirling kinds and eulerian_number, outside their trivial entries).
 
 // n! for n >= 0, as the iterative product 1 * 2 * ... * n (0! = 1). Fails with
 // domain_error for n < 0. Unlike the int64 factorial there is no overflow ceiling: the
@@ -141,11 +144,21 @@ namespace {
     return std::move(dm->first);
 }
 
+// Past these a result cannot be computed in any reasonable memory, and the vector or the loop
+// that would try is refused as an overflow. kMaxSteps bounds one pass over the factors;
+// kMaxTable bounds the recurrences that keep a whole row of large integers.
+constexpr std::int64_t kMaxSteps = std::int64_t{1} << 20;
+constexpr std::int64_t kMaxTable = std::int64_t{1} << 13;
+constexpr std::int64_t kMaxFibonacci = std::int64_t{1} << 26;
+
 }  // namespace
 
 auto factorial(std::int64_t n) -> Result<BigInt> {
     if (n < 0) {
         return make_error<BigInt>(MathError::domain_error);
+    }
+    if (n > kMaxSteps) {
+        return make_error<BigInt>(MathError::overflow);
     }
     BigInt result = BigInt::from_u64(1);
     for (std::int64_t i = 2; i <= n; ++i) {
@@ -164,6 +177,9 @@ auto binomial(std::int64_t n, std::int64_t k) -> Result<BigInt> {
     // C(n, k) == C(n, n-k); pick the smaller upper index to minimise the loop count.
     if (k > n - k) {
         k = n - k;
+    }
+    if (k > kMaxSteps) {
+        return make_error<BigInt>(MathError::overflow);
     }
     // Running value C(n-k+i, i) is an exact integer at every step, so each divide is exact
     // and the magnitude never exceeds the final answer.
@@ -186,7 +202,7 @@ auto multinomial(std::span<const std::int64_t> ks) -> Result<BigInt> {
             return make_error<BigInt>(MathError::domain_error);
         }
         if (total > std::numeric_limits<std::int64_t>::max() - k) {
-            return make_error<BigInt>(MathError::domain_error);  // sum of k_i overflows int64
+            return make_error<BigInt>(MathError::overflow);  // sum of k_i overflows int64
         }
         total += k;
     }
@@ -212,8 +228,11 @@ auto multinomial(std::span<const std::int64_t> ks) -> Result<BigInt> {
 }
 
 auto catalan(std::int64_t n) -> Result<BigInt> {
-    if (n < 0 || n > std::numeric_limits<std::int64_t>::max() / 2 - 1) {
-        return make_error<BigInt>(MathError::domain_error);  // n<0, or 2*n / n+1 overflows int64
+    if (n < 0) {
+        return make_error<BigInt>(MathError::domain_error);
+    }
+    if (n > kMaxSteps) {
+        return make_error<BigInt>(MathError::overflow);
     }
     // C_n = C(2n, n) / (n + 1), exact.
     auto central = binomial(2 * n, n);
@@ -228,9 +247,16 @@ auto falling_factorial(std::int64_t n, std::int64_t k) -> Result<BigInt> {
         return make_error<BigInt>(MathError::domain_error);
     }
     // n (n-1) ... (n-k+1): exactly k descending factors (empty product 1 when k == 0).
+    if (n >= 0 && n < k) {
+        return BigInt{};  // one of the factors is 0
+    }
+    if (k > kMaxSteps) {
+        return make_error<BigInt>(MathError::overflow);
+    }
     BigInt result = BigInt::from_u64(1);
     for (std::int64_t i = 0; i < k; ++i) {
-        result = result.multiply(BigInt::from_i64(n - i));
+        // The factor itself can lie outside int64.
+        result = result.multiply(BigInt::from_i64(n).subtract(BigInt::from_i64(i)));
     }
     return result;
 }
@@ -240,9 +266,16 @@ auto rising_factorial(std::int64_t n, std::int64_t k) -> Result<BigInt> {
         return make_error<BigInt>(MathError::domain_error);
     }
     // n (n+1) ... (n+k-1): exactly k ascending factors (empty product 1 when k == 0).
+    if (n <= 0 && n > -k) {
+        return BigInt{};  // one of the factors is 0
+    }
+    if (k > kMaxSteps) {
+        return make_error<BigInt>(MathError::overflow);
+    }
     BigInt result = BigInt::from_u64(1);
     for (std::int64_t i = 0; i < k; ++i) {
-        result = result.multiply(BigInt::from_i64(n + i));
+        // The factor itself can lie outside int64.
+        result = result.multiply(BigInt::from_i64(n).add(BigInt::from_i64(i)));
     }
     return result;
 }
@@ -250,6 +283,9 @@ auto rising_factorial(std::int64_t n, std::int64_t k) -> Result<BigInt> {
 auto double_factorial(std::int64_t n) -> Result<BigInt> {
     if (n < -1) {
         return make_error<BigInt>(MathError::domain_error);
+    }
+    if (n > kMaxSteps) {
+        return make_error<BigInt>(MathError::overflow);
     }
     // (-1)!! = 0!! = 1 (empty product); otherwise step down by two to 1 (odd) or 2 (even).
     BigInt result = BigInt::from_u64(1);
@@ -262,6 +298,9 @@ auto double_factorial(std::int64_t n) -> Result<BigInt> {
 auto fibonacci(std::int64_t n) -> Result<BigInt> {
     if (n < 0) {
         return make_error<BigInt>(MathError::domain_error);
+    }
+    if (n > kMaxFibonacci) {
+        return make_error<BigInt>(MathError::overflow);
     }
     // Fast doubling, scanning the bits of n from most significant to least. The pair
     // (a, b) tracks (F(k), F(k+1)); each processed bit doubles k (and adds the bit).
@@ -289,6 +328,9 @@ auto lucas(std::int64_t n) -> Result<BigInt> {
     if (n < 0) {
         return make_error<BigInt>(MathError::domain_error);
     }
+    if (n > kMaxSteps) {
+        return make_error<BigInt>(MathError::overflow);
+    }
     if (n == 0) {
         return BigInt::from_u64(2);  // L_0 = 2
     }
@@ -308,6 +350,15 @@ auto stirling_second(std::int64_t n, std::int64_t k) -> Result<BigInt> {
     }
     if (k > n) {
         return BigInt{};
+    }
+    if (k == n) {
+        return BigInt::from_u64(1);
+    }
+    if (k == 0) {
+        return BigInt{};
+    }
+    if (n > kMaxTable) {
+        return make_error<BigInt>(MathError::overflow);
     }
     // S(i, j) = j S(i-1, j) + S(i-1, j-1), one row updated in descending j so each read
     // sees the previous row's value.
@@ -331,6 +382,15 @@ auto stirling_first_unsigned(std::int64_t n, std::int64_t k) -> Result<BigInt> {
     if (k > n) {
         return BigInt{};
     }
+    if (k == n) {
+        return BigInt::from_u64(1);
+    }
+    if (k == 0) {
+        return BigInt{};
+    }
+    if (n > kMaxTable) {
+        return make_error<BigInt>(MathError::overflow);
+    }
     // c(i, j) = c(i-1, j-1) + (i-1) c(i-1, j), same descending-j single-row update.
     std::vector<BigInt> dp(static_cast<std::size_t>(k) + 1);
     dp[0] = BigInt::from_u64(1);  // c(0, 0) = 1
@@ -348,6 +408,9 @@ auto stirling_first_unsigned(std::int64_t n, std::int64_t k) -> Result<BigInt> {
 auto bell(std::int64_t n) -> Result<BigInt> {
     if (n < 0) {
         return make_error<BigInt>(MathError::domain_error);
+    }
+    if (n > kMaxTable) {
+        return make_error<BigInt>(MathError::overflow);
     }
     // Bell triangle: row 0 is [1]; each new row starts with the previous row's last entry,
     // and every subsequent entry is the sum of the entry to its left and the entry above
@@ -369,6 +432,9 @@ auto bell(std::int64_t n) -> Result<BigInt> {
 auto partition_count(std::int64_t n) -> Result<BigInt> {
     if (n < 0) {
         return make_error<BigInt>(MathError::domain_error);
+    }
+    if (n > kMaxSteps) {
+        return make_error<BigInt>(MathError::overflow);
     }
     // Euler's pentagonal-number recurrence:
     //   p(m) = sum_{j>=1} (-1)^{j-1} [ p(m - g_j) + p(m - g'_j) ],
@@ -407,6 +473,9 @@ auto euler_number(std::int64_t n) -> Result<BigInt> {
     if (n < 0) {
         return make_error<BigInt>(MathError::domain_error);
     }
+    if (n % 2 == 0 && n > kMaxTable) {
+        return make_error<BigInt>(MathError::overflow);
+    }
     if (n % 2 != 0) {
         return BigInt{};  // every odd-index Euler (secant) number is 0
     }
@@ -435,6 +504,9 @@ auto subfactorial(std::int64_t n) -> Result<BigInt> {
     if (n < 0) {
         return make_error<BigInt>(MathError::domain_error);
     }
+    if (n > kMaxSteps) {
+        return make_error<BigInt>(MathError::overflow);
+    }
     // !n = n * !(n-1) + (-1)^n, seeded at !0 = 1; iterate up carrying the exact BigInt.
     BigInt prev = BigInt::from_u64(1);  // !0 = 1
     const BigInt one = BigInt::from_u64(1);
@@ -455,6 +527,12 @@ auto eulerian_number(std::int64_t n, std::int64_t k) -> Result<BigInt> {
     }
     if (k >= n) {
         return BigInt{};  // a permutation of n >= 1 elements has at most n-1 ascents
+    }
+    if (k == 0) {
+        return BigInt::from_u64(1);
+    }
+    if (n > kMaxTable) {
+        return make_error<BigInt>(MathError::overflow);
     }
     // <i,j> = (j+1) <i-1,j> + (i-j) <i-1,j-1>. One row of length k+1 updated in descending
     // j so each read sees the previous row's value; <i,0> = 1 is left untouched throughout.

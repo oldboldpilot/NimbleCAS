@@ -339,11 +339,11 @@ auto main() -> int {
                   // Q = [[-1, 1], [2, -2]], s = 1: (sI - Q) = [[2,-1],[-2,3]], det 4,
                   // inverse [[3/4,1/4],[1/2,1/2]].
                   const auto q = mat({{rat(-1, 1), rat(1, 1)}, {rat(2, 1), rat(-2, 1)}});
-                  const auto rv = nimblecas::resolvent(q, Rational::from_int(1)).value();
+                  const auto rv = nimblecas::markov_resolvent(q, Rational::from_int(1)).value();
                   t.expect(rv.at(0, 0) == rat(3, 4) && rv.at(0, 1) == rat(1, 4), "resolvent row 0");
                   t.expect(rv.at(1, 0) == rat(1, 2) && rv.at(1, 1) == rat(1, 2), "resolvent row 1");
                   // s = 0 is an eigenvalue of a generator (rows sum to 0) -> singular.
-                  t.expect(nimblecas::resolvent(q, Rational{}).error() == MathError::domain_error,
+                  t.expect(nimblecas::markov_resolvent(q, Rational{}).error() == MathError::domain_error,
                            "s at an eigenvalue is domain_error");
               })
         .test("gamblers_ruin_symmetric_exact",

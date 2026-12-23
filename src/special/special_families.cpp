@@ -259,6 +259,11 @@ struct Jacobi {
 
 // Bulirsch's descending Landen scheme, driven by the complementary parameter m1 = 1 - m.
 [[nodiscard]] auto sncndn(double u, double m1) -> Jacobi {
+    // The leading terms of DLMF 22.10.4-22.10.6 are exact to rounding here, and cot(u) below
+    // would overflow for the smallest u.
+    if (u * u * std::max(1.0, std::abs(m1)) < 1e-18) {
+        return Jacobi{u, 1.0, 1.0};
+    }
     double a = 1.0;
     double emc = m1;
     double c = 1.0;
@@ -940,8 +945,10 @@ struct Spheroidal {
     // Oscillatory region: accuracy relative to the normalization at the origin.
     const bool evanescent =
         sol.lambda + sigma * c * c * eta * eta - idx.m * idx.m / ((1.0 - eta) * (1.0 + eta)) < 0.0;
-    const double scale = evanescent ? 0.0
-                                    : std::abs(std::ldexp(den.mant, den.exp - value.exp)) *
+    // An exact zero has no exponent to scale by, and nothing to verify.
+    const double scale = evanescent || value.sum.magnitude == 0.0
+                             ? 0.0
+                             : std::abs(std::ldexp(den.mant, den.exp - value.exp)) *
                                           (parity == 0 ? 1.0 : 1.0 / (idx.n + 1.0));
     if (value.sum.magnitude != 0.0 && !value.sum.well_conditioned(scale)) {
         return fail(MathError::not_implemented);

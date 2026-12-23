@@ -28,7 +28,8 @@
 // HONESTY (Rule 32). Every fallible operation returns Result<T>; nothing throws. Because
 // BigRational / BigRationalPoly arithmetic only combines magnitudes, it CANNOT overflow —
 // MathError::overflow never arises from the field arithmetic, which is the entire point of
-// this tier. Combining elements of different fields is MathError::domain_error; a negative
+// this tier. The one exception is pow, which refuses with overflow once a coefficient passes
+// 2^16 bits. Combining elements of different fields is MathError::domain_error; a negative
 // power is domain_error. The modulus is held behind a CowPtr so copying a field (and every
 // element that embeds it) is an O(1) refcount bump (Rule 22).
 
@@ -63,12 +64,12 @@ public:
     [[nodiscard]] static auto create(const BigRationalPoly& minimal) -> Result<BigNumberField>;
 
     // The degree d = deg m of the extension ([Q(alpha):Q]).
-    [[nodiscard]] auto degree() const -> std::int64_t { return modulus_->degree(); }
+    [[nodiscard]] auto degree() const -> std::int64_t { return modulus_.read().degree(); }
     // The monic minimal polynomial m.
     [[nodiscard]] auto modulus() const -> const BigRationalPoly& { return *modulus_; }
     // Same field iff the minimal polynomials are identical.
     [[nodiscard]] auto is_same(const BigNumberField& o) const -> bool {
-        return modulus_->is_equal(*o.modulus_);
+        return modulus_.read().is_equal(o.modulus_.read());
     }
 
     // --- element factories ---
@@ -82,7 +83,7 @@ public:
     [[nodiscard]] auto generator() const -> Result<BigAlgebraicNumber>;
 
     [[nodiscard]] auto to_string(std::string_view var = "a") const -> std::string {
-        return std::format("Q[{}]/({})", var, modulus_->to_string(var));
+        return std::format("Q[{}]/({})", var, modulus_.read().to_string(var));
     }
 
 private:
@@ -353,6 +354,14 @@ auto BigAlgebraicNumber::pow(std::int64_t exponent) const -> Result<BigAlgebraic
     if (exponent < 0) {
         return make_error<BigAlgebraicNumber>(MathError::domain_error);
     }
+    // Coefficients can double in length at every squaring. Past 2^16 bits the next product
+    // would take seconds, and soon all of memory.
+    const BigInt limit = BigInt::from_i64(2).pow(std::uint64_t{1} << 16U);
+    const auto too_long = [&limit](const BigAlgebraicNumber& v) {
+        return std::ranges::any_of(v.value_.coefficients(), [&limit](const BigRational& c) {
+            return c.numerator().abs() > limit || c.denominator() > limit;
+        });
+    };
     BigAlgebraicNumber result = field_.one();
     BigAlgebraicNumber base = *this;
     // `exponent < 0` is refused above, so the exponent is a non-negative quantity;
@@ -367,6 +376,9 @@ auto BigAlgebraicNumber::pow(std::int64_t exponent) const -> Result<BigAlgebraic
             result = std::move(*r);
         }
         e >>= 1U;
+        if (too_long(result) || (e > 0 && too_long(base))) {
+            return make_error<BigAlgebraicNumber>(MathError::overflow);
+        }
         if (e > 0) {
             auto b = base.multiply(base);
             if (!b) {

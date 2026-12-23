@@ -197,10 +197,8 @@ struct Token {
     const std::size_t dot = tok.find('.');
     if (dot == std::string_view::npos) {
         std::int64_t v = 0;
-        const char* const first = tok.data();
-        const char* const last = tok.data() + tok.size();
-        const auto [ptr, ec] = std::from_chars(first, last, v);
-        if (ec == std::errc{} && ptr == last) {
+        const auto read = nimblecas::parse_number(tok, v);
+        if (read.ec == std::errc{} && read.length == tok.size()) {
             return Expr::integer(v);
         }
         return make_error<Expr>(MathError::overflow);  // out of int64 range
