@@ -969,6 +969,14 @@ target_link_libraries(nimblecas_scattered_interpolation
   PUBLIC nimblecas_dense_solvers nimblecas_spatial_index nimblecas_core std_module
   PRIVATE nimblecas_statbase)
 
+# ---- nimblecas.region_quadrature : integrals over simplices, balls, spheres and unbounded boxes ----
+add_library(nimblecas_region_quadrature ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_region_quadrature PUBLIC
+  FILE_SET CXX_MODULES FILES src/region_quadrature/region_quadrature.cppm)
+target_sources(nimblecas_region_quadrature PRIVATE src/region_quadrature/region_quadrature.cpp)
+target_link_libraries(nimblecas_region_quadrature
+  PUBLIC nimblecas_quadrature nimblecas_core std_module)
+
 # ---- nimblecas.odesolve : numerical initial and boundary value problems ----
 add_library(nimblecas_odesolve ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_odesolve PUBLIC
@@ -3132,6 +3140,11 @@ target_link_libraries(quadrature_tests
   PRIVATE nimblecas_quadrature nimblecas_core nimblecas_testing std_module)
 add_test(NAME quadrature_tests COMMAND quadrature_tests)
 
+add_executable(region_quadrature_tests tests/region_quadrature_tests.cpp)
+target_link_libraries(region_quadrature_tests
+  PRIVATE nimblecas_region_quadrature nimblecas_quadrature nimblecas_core nimblecas_testing std_module)
+add_test(NAME region_quadrature_tests COMMAND region_quadrature_tests)
+
 add_executable(scattered_interpolation_tests tests/scattered_interpolation_tests.cpp)
 target_link_libraries(scattered_interpolation_tests
   PRIVATE nimblecas_scattered_interpolation nimblecas_core nimblecas_testing std_module)
@@ -3522,6 +3535,7 @@ nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(eigensolve)
 nimblecas_add_fuzz(collocation nimblecas_eigensolve nimblecas_quadrature)
 nimblecas_add_fuzz(quadrature)
+nimblecas_add_fuzz(region_quadrature nimblecas_quadrature)
 nimblecas_add_fuzz(scattered_interpolation)
 nimblecas_add_fuzz(dense_solvers nimblecas_statbase)
 nimblecas_add_fuzz(grid_interpolation)
