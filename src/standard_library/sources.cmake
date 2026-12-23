@@ -33,6 +33,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_certified_roots.cpp
   src/standard_library/bind_chaos.cpp
   src/standard_library/bind_classic_algorithms.cpp
+  src/standard_library/bind_clifford_structure.cpp
   src/standard_library/bind_coding_theory.cpp
   src/standard_library/bind_collocation.cpp
   src/standard_library/bind_combinatorial_classes.cpp
@@ -94,6 +95,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_g_expectation.cpp
   src/standard_library/bind_galois.cpp
   src/standard_library/bind_game_search.cpp
+  src/standard_library/bind_gamma_matrices.cpp
   src/standard_library/bind_gauge_scales.cpp
   src/standard_library/bind_graph.cpp
   src/standard_library/bind_graph_algorithms.cpp
@@ -292,6 +294,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_certified_roots
   nimblecas_chaos
   nimblecas_classic_algorithms
+  nimblecas_clifford_structure
   nimblecas_coding_theory
   nimblecas_collocation
   nimblecas_combinatorial_classes
@@ -353,6 +356,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_g_expectation
   nimblecas_galois
   nimblecas_game_search
+  nimblecas_gamma_matrices
   nimblecas_gauge_scales
   nimblecas_graph
   nimblecas_graph_algorithms
