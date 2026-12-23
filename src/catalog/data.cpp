@@ -10,6 +10,31 @@ namespace nimblecas {
 // A module per element: its name, page and summary, then a line for each declaration.
 auto catalog_records() -> std::span<const std::string_view> {
     static constexpr auto records = std::to_array<std::string_view>({
+R"text(adaptive	docs/reference/adaptive.md	LMS, NLMS, affine projection, inverse-QR RLS, Wiener, Kalman smoother, matched filter and detectors, AM/FM/PM, ASK/PSK/QAM/OFDM with exact bit error rates.
+Adaptation	struct Adaptation	
+lms	auto lms(std::span<const double> x, std::span<const double> d, std::size_t taps, double step) -> Result<Adaptation>	w += step e u, step > 0.
+nlms	auto nlms(std::span<const double> x, std::span<const double> d, std::size_t taps, double step, double regularization) -> Result<Adaptation>	w += step e u / (regularization + u^T u), 0 < step < 2, regularization > 0.
+affine_projection	auto affine_projection(std::span<const double> x, std::span<const double> d, std::size_t taps, std::size_t order, double step, double regularization) -> Result<Adaptation>	Affine projection over the last `order` regressors (1 .. 32), as columns of U: w += step U (U^T U + regularization I)^-1 (d - U^T w). Order 1 is nlms.
+rls	auto rls(std::span<const double> x, std::span<const double> d, std::size_t taps, double forgetting, double delta) -> Result<Adaptation>	Exponentially weighted recursive least squares in the inverse square-root (QR) form, so that the inverse correlation matrix stays positive definite. 0 < forgetting <= 1, delta > 0. The weights after n samples minimize sum forgetting^(n-1-i) e_i^2 + forgetting^n delta |w|^2.
+wiener_fir	auto wiener_fir(std::span<const double> x, std::span<const double> d, std::size_t taps) -> Result<std::vector<double>>	The FIR Wiener filter from the biased correlation estimates of the two records. taps <= 512. not_converged when the autocorrelation matrix of x is numerically singular.
+wiener_gain	auto wiener_gain(std::span<const double> signal_power, std::span<const double> noise_power) -> Result<std::vector<double>>	S / (S + N) per frequency for non-negative power spectra; 0 where both vanish.
+kalman_smoother	auto kalman_smoother(const kalman::KalmanState& initial, const std::vector<std::vector<double>>& measurements, std::span<const double> f, std::span<const double> h, std::span<const double> q, std::span<const double> r) -> Result<std::vector<kalman::KalmanState>>	Rauch-Tung-Striebel smoothing of the linear model of nimblecas.kalman: `initial` is the state before the first measurement, and every measurement follows one prediction. The covariances are in the Joseph form. At most 2^16 measurements and state dimension 16.
+matched_filter	auto matched_filter(std::span<const double> x, std::span<const double> pattern) -> Result<std::vector<double>>	y[n] = sum_k template[k] x[n - m + 1 + k], n = 0 .. size(x) + m - 2: a copy of the template starting at sample s peaks at n = s + m - 1. Products at most 2^26.
+Detector	struct Detector	
+neyman_pearson	auto neyman_pearson(double false_alarm, double signal_energy, double sigma) -> Result<Detector>	Known signal of the given energy in white Gaussian noise of deviation sigma: compare sum x[n] s[n] with the threshold. 0 < false_alarm < 1.
+energy_detector	auto energy_detector(double false_alarm, std::size_t samples, double snr) -> Result<Detector>	Energy detector for a white Gaussian signal of power snr sigma^2: compare sum x[n]^2 / sigma^2 with the threshold (chi-square with `samples` degrees of freedom). samples <= 2^16, false_alarm in [1e-300, 1).
+am_modulate	auto am_modulate(std::span<const double> message, double carrier, double depth) -> Result<std::vector<double>>	(1 + depth m[n]) cos(2 pi carrier n). |depth m| <= 1.
+am_demodulate	auto am_demodulate(std::span<const double> signal, double depth) -> Result<std::vector<double>>	From the envelope of the analytic signal: exact when message and carrier are periodic in the record and the message band lies below the carrier, approximate near the ends otherwise.
+fm_modulate	auto fm_modulate(std::span<const double> message, double deviation) -> Result<std::vector<std::complex<double>>>	Complex baseband exp(i phi), phi[n] = 2 pi deviation sum_{k <= n} m[k]. |deviation m| < 1/2.
+fm_demodulate	auto fm_demodulate(std::span<const std::complex<double>> signal, double deviation) -> Result<std::vector<double>>	
+pm_modulate	auto pm_modulate(std::span<const double> message, double index) -> Result<std::vector<std::complex<double>>>	Complex baseband exp(i index m[n]). |index m| < pi.
+pm_demodulate	auto pm_demodulate(std::span<const std::complex<double>> signal, double index) -> Result<std::vector<double>>	
+constellation	auto constellation(Scheme scheme, std::size_t m) -> Result<std::vector<std::complex<double>>>	Point i carries the bits of i, most significant first.
+modulate	auto modulate(std::span<const std::uint8_t> bits, Scheme scheme, std::size_t m) -> Result<std::vector<std::complex<double>>>	Bits are 0 or 1; their number is a multiple of log2 M.
+demodulate	auto demodulate(std::span<const std::complex<double>> symbols, Scheme scheme, std::size_t m) -> Result<std::vector<std::uint8_t>>	The bits of the nearest point.
+bit_error_rate	auto bit_error_rate(Scheme scheme, std::size_t m, double ebn0_db) -> Result<double>	The exact bit error rate of this labelling in additive white Gaussian noise with coherent nearest-point decisions, at Eb/N0 in decibels, -30 .. 40.
+ofdm_modulate	auto ofdm_modulate(std::span<const std::complex<double>> symbols, std::size_t carriers, std::size_t prefix) -> Result<std::vector<std::complex<double>>>	Each block of `carriers` symbols becomes its unitary inverse dft preceded by a cyclic prefix. prefix <= carriers <= 4096; the symbol count is a multiple of carriers.
+ofdm_demodulate	auto ofdm_demodulate(std::span<const std::complex<double>> signal, std::size_t carriers, std::size_t prefix, std::span<const std::complex<double>> channel) -> Result<std::vector<std::complex<double>>>	Drops each prefix, transforms back and divides by the channel response. `channel` is the impulse response, at most prefix + 1 taps; a carrier it nulls is undefined_value.)text",
 R"text(algebraic_geometry	docs/reference/algebraic_geometry.md	Plane curves (singularities, intersection multiplicity, genus, conics) and elliptic curves over Q and F_p.
 PlanePoint	struct PlanePoint	
 ProjectivePoint	struct ProjectivePoint	(x : y : z), scaled so that the last nonzero coordinate is 1.
@@ -1218,6 +1243,80 @@ BinaryFuseFilter::size	auto size() const noexcept -> std::size_t
 BinaryFuseFilter::table_size	auto table_size() const noexcept -> std::size_t	
 BinaryFuseFilter::bit_width	auto bit_width() const noexcept -> std::size_t	
 predefined_function_filter	auto predefined_function_filter() -> const BinaryFuse16&	Prebuilt BinaryFuse16 covering NimbleCAS's predefined mathematical functions for O(1) negative rejection during parsing and symbolic lookup (ROADMAP §9).)text",
+R"text(filters	docs/reference/filters.md	Windows, IIR (Butterworth, Chebyshev I/II, elliptic, Bessel) and FIR (window, least squares, certified Parks-McClellan) design, conversions, Jury stability, stateful and zero-phase filtering, resampling, filter banks.
+Zpk	struct Zpk	gain prod (z - zeros) / prod (z - poles). Complex roots come with their conjugates.
+Section	struct Section	(b0 + b1 z^-1 + b2 z^-2) / (1 + a1 z^-1 + a2 z^-2). A filter is the product of its sections.
+TransferFunction	struct TransferFunction	
+StateSpace	struct StateSpace	x' = A x + B u, y = C x + D u, one input and one output. A is a list of rows.
+hann_window	auto hann_window(std::size_t n) -> Result<std::vector<double>>	
+hamming_window	auto hamming_window(std::size_t n) -> Result<std::vector<double>>	
+blackman_window	auto blackman_window(std::size_t n) -> Result<std::vector<double>>	
+blackman_harris_window	auto blackman_harris_window(std::size_t n) -> Result<std::vector<double>>	
+nuttall_window	auto nuttall_window(std::size_t n) -> Result<std::vector<double>>	
+flat_top_window	auto flat_top_window(std::size_t n) -> Result<std::vector<double>>	
+kaiser_window	auto kaiser_window(std::size_t n, double beta) -> Result<std::vector<double>>	I0(beta sqrt(1 - r^2)) / I0(beta); beta in [0, 700].
+tukey_window	auto tukey_window(std::size_t n, double alpha) -> Result<std::vector<double>>	Cosine tapers over a fraction alpha in [0, 1] of the window.
+gaussian_window	auto gaussian_window(std::size_t n, double deviation) -> Result<std::vector<double>>	
+chebyshev_window	auto chebyshev_window(std::size_t n, double attenuation_db) -> Result<std::vector<double>>	Dolph-Chebyshev: side lobes at -attenuation dB, attenuation in [0, 300]. n <= 2^16.
+Tapers	struct Tapers	
+dpss_windows	auto dpss_windows(std::size_t n, double half_bandwidth, std::size_t count) -> Result<Tapers>	Discrete prolate spheroidal sequences of half bandwidth W = half_bandwidth / n cycles per sample, 0 < half_bandwidth < n/2, count in [1, n], n in [2, 4096]. Even-numbered tapers sum to a positive number; odd ones start positive (scipy.signal.windows.dpss).
+IirSpec	struct IirSpec	
+analog_prototype	auto analog_prototype(Family family, std::size_t order, double passband_ripple_db, double stopband_db) -> Result<Zpk>	The lowpass prototype with edge 1 rad/s. Butterworth and Bessel are -3 dB there, chebyshev1 and elliptic are at the passband ripple, chebyshev2 at the stopband attenuation. The DC gain is 1, or 10^(-ripple/20) for even-order chebyshev1 and elliptic.
+to_lowpass	auto to_lowpass(const Zpk& prototype, double frequency) -> Result<Zpk>	Analog frequency transformations of a lowpass with edge 1.
+to_highpass	auto to_highpass(const Zpk& prototype, double frequency) -> Result<Zpk>	
+to_bandpass	auto to_bandpass(const Zpk& prototype, double centre, double bandwidth) -> Result<Zpk>	
+to_bandstop	auto to_bandstop(const Zpk& prototype, double centre, double bandwidth) -> Result<Zpk>	
+bilinear_transform	auto bilinear_transform(const Zpk& analog, double rate) -> Result<Zpk>	The bilinear map s = 2 rate (z - 1) / (z + 1).
+impulse_invariance	auto impulse_invariance(const TransferFunction& analog, double period) -> Result<TransferFunction>	h[n] = period h_a(n period). Needs more poles than zeros and distinct poles.
+design_iir	auto design_iir(const IirSpec& spec) -> Result<Zpk>	A digital filter: prototype, pre-warped band transformation, bilinear map. domain_error for a cutoff outside (0, 1); inexact when a pole cannot be told from the unit circle.
+OrderEstimate	struct OrderEstimate	
+iir_order	auto iir_order(Family family, Band band, double pass_low, double pass_high, double stop_low, double stop_high, double passband_db, double stopband_db) -> Result<OrderEstimate>	The order (at most 64, else not_implemented) meeting at most passband_db of loss up to the passband edges and at least stopband_db from the stopband edges. The high edges are used by bandpass and bandstop only. Bessel filters have no such estimate (not_implemented). For bandstop the order is sufficient but need not be the smallest.
+notch_filter	auto notch_filter(double frequency, double quality) -> Result<Section>	Second-order notch and peak at `frequency` with the given quality factor (scipy iirnotch and iirpeak).
+peak_filter	auto peak_filter(double frequency, double quality) -> Result<Section>	
+zpk_to_transfer	auto zpk_to_transfer(const Zpk& f) -> Result<TransferFunction>	Coefficients of the expanded products. inexact when the expanded form no longer reproduces the response to 1e-6: use sections for high orders. At most 64 roots.
+transfer_to_zpk	auto transfer_to_zpk(const TransferFunction& f) -> Result<Zpk>	Roots from the companion matrix; not_converged when they do not reproduce the coefficients.
+zpk_to_sections	auto zpk_to_sections(const Zpk& f) -> Result<std::vector<Section>>	Poles paired with the nearest zeros, the sharpest pair last. Needs no more zeros than poles. At most 256 poles.
+sections_to_zpk	auto sections_to_zpk(std::span<const Section> sections) -> Result<Zpk>	
+transfer_to_state_space	auto transfer_to_state_space(const TransferFunction& f) -> Result<StateSpace>	The controllable canonical form; a[0] != 0.
+state_space_to_transfer	auto state_space_to_transfer(const StateSpace& s) -> Result<TransferFunction>	From the characteristic polynomials of A and A - B C. At most 32 states; inexact when the result no longer reproduces the response.
+sections_response	auto sections_response(std::span<const Section> sections, std::span<const double> omega) -> Result<std::vector<std::complex<double>>>	H(exp(i w)) for w in radians per sample. undefined_value at a pole.
+zpk_response	auto zpk_response(const Zpk& f, std::span<const double> omega) -> Result<std::vector<std::complex<double>>>	
+transfer_response	auto transfer_response(const TransferFunction& f, std::span<const double> omega) -> Result<std::vector<std::complex<double>>>	
+state_space_response	auto state_space_response(const StateSpace& s, std::span<const double> omega) -> Result<std::vector<std::complex<double>>>	
+group_delay	auto group_delay(std::span<const Section> sections, std::span<const double> omega) -> Result<std::vector<double>>	Group delay in samples. undefined_value where a section has a zero or pole on the circle.
+impulse_response	auto impulse_response(std::span<const Section> sections, std::size_t count) -> Result<std::vector<double>>	
+jury_stable	auto jury_stable(std::span<const double> denominator) -> Result<bool>	Whether every root of a0 z^n + .. + an lies strictly inside the unit circle, by Jury's recursion in exact arithmetic on the given doubles, so there is no doubtful case. a0 != 0, n <= 32.
+jury_stable_exact	auto jury_stable_exact(std::span<const Rational> denominator) -> Result<bool>	
+sections_stable	auto sections_stable(std::span<const Section> sections) -> Result<bool>	
+minimum_phase	auto minimum_phase(const Zpk& f) -> Result<Zpk>	Zeros outside the unit circle reflected inside, the magnitude response unchanged.
+reflection_coefficients	auto reflection_coefficients(std::span<const double> polynomial) -> Result<std::vector<double>>	The reflection coefficients of a0 + a1 z^-1 + ..; undefined_value when one of them is +-1 and the recursion stops.
+from_reflection_coefficients	auto from_reflection_coefficients(std::span<const double> k) -> Result<std::vector<double>>	The monic polynomial with these reflection coefficients. At most 256.
+lattice_fir	auto lattice_fir(std::span<const double> k, std::span<const double> x) -> Result<std::vector<double>>	The FIR lattice A(z) and the all-pole lattice 1 / A(z), from a state of rest.
+lattice_all_pole	auto lattice_all_pole(std::span<const double> k, std::span<const double> x) -> Result<std::vector<double>>	
+Filtered	struct Filtered	
+filter_sections	auto filter_sections(std::span<const Section> sections, std::span<const double> x, std::span<const std::array<double, 2>> state) -> Result<Filtered>	An empty state means at rest; otherwise one pair per section. Passing the returned state to the next call continues the signal.
+steady_state	auto steady_state(std::span<const Section> sections) -> Result<std::vector<std::array<double, 2>>>	The state after a long run of ones (scipy sosfilt_zi). undefined_value with a pole at z = 1.
+filter_forward_backward	auto filter_forward_backward(std::span<const Section> sections, std::span<const double> x) -> Result<std::vector<double>>	Forward and backward with odd extension at both ends (scipy sosfiltfilt): zero phase, the magnitude squared. x must be longer than the extension, 3 (2 sections + 1) samples.
+filter_transfer	auto filter_transfer(const TransferFunction& f, std::span<const double> x) -> Result<std::vector<double>>	y[n] = (sum b[k] x[n-k] - sum_{k>0} a[k] y[n-k]) / a[0], from rest.
+fir_from_window	auto fir_from_window(std::span<const double> window, std::span<const double> cutoffs, bool pass_zero) -> Result<std::vector<double>>	The window method (scipy firwin): the ideal filter with these cutoffs, times `window`, whose length is the number of taps, scaled to gain 1 in the first passband. pass_zero says whether DC is passed. An even number of taps cannot pass Nyquist (domain_error).
+fir_frequency_sampling	auto fir_frequency_sampling(std::size_t taps, std::span<const double> frequencies, std::span<const double> gains) -> Result<std::vector<double>>	Frequency sampling (scipy firwin2 with a Hamming window): frequencies from 0 to 1, not decreasing, and the gains there. An even number of taps needs gain 0 at 1.
+fir_least_squares	auto fir_least_squares(std::size_t taps, std::span<const double> edges, std::span<const double> desired, std::span<const double> weights) -> Result<std::vector<double>>	Linear phase, odd number of taps (at most 513): minimizes the integral of weight (A - desired)^2 over the bands (scipy firls). `edges` are pairs, `desired` gives the value at each edge, `weights` one per band. not_converged when the system is singular.
+MinimaxFir	struct MinimaxFir	
+fir_minimax	auto fir_minimax(std::size_t taps, std::span<const double> edges, std::span<const double> desired, std::span<const double> weights) -> Result<MinimaxFir>	Parks and McClellan: linear phase, symmetric taps (2 .. 257), a constant `desired` and `weights` per band. An even number of taps cannot have a band reaching 1 with a non-zero value. not_converged unless max_error <= 1.01 lower_bound, checked on the returned taps.
+savitzky_golay_coefficients	auto savitzky_golay_coefficients(std::size_t window, std::size_t degree, std::size_t derivative) -> Result<std::vector<double>>	The weights giving the derivative'th derivative, at the centre, of the least-squares polynomial of degree `degree` < window, window odd and <= 1001, for unit sample spacing, applied as a convolution (scipy savgol_coeffs).
+savitzky_golay	auto savitzky_golay(std::span<const double> x, std::size_t window, std::size_t degree, std::size_t derivative) -> Result<std::vector<double>>	scipy savgol_filter with mode "interp": the ends come from the polynomial fitted to the first and last window. x must be at least as long as the window.
+upsample_filter_downsample	auto upsample_filter_downsample(std::span<const double> h, std::span<const double> x, std::size_t up, std::size_t down) -> Result<std::vector<double>>	Insert up-1 zeros, filter with h, keep every down'th sample, in polyphase form (scipy upfirdn). At most 2^24 output samples.
+polyphase_components	auto polyphase_components(std::span<const double> taps, std::size_t count) -> Result<std::vector<std::vector<double>>>	taps[i], i = phase mod count, for phase 0 .. count-1.
+resample	auto resample(std::span<const double> x, std::size_t up, std::size_t down) -> Result<std::vector<double>>	Rational rate change up/down with a Kaiser (beta 5) lowpass and no delay (scipy resample_poly); ceil(n up / down) samples. up and down at most 4096.
+decimate	auto decimate(std::span<const double> x, std::size_t q) -> Result<std::vector<double>>	Every q'th sample after a zero-phase Hamming lowpass of 20 q + 1 taps.
+interpolate	auto interpolate(std::span<const double> x, std::size_t factor) -> Result<std::vector<double>>	resample(x, factor, 1).
+FilterBank	struct FilterBank	
+BankCheck	struct BankCheck	
+orthogonal_bank	auto orthogonal_bank(std::span<const double> h0) -> Result<FilterBank>	The bank synthesis_low = reversed h0, analysis_high = (-1)^n synthesis_low, synthesis_high = -(-1)^n h0. It reconstructs when h0 is orthogonal to its even shifts.
+check_bank	auto check_bank(const FilterBank& bank) -> Result<BankCheck>	
+Subbands	struct Subbands	
+bank_analysis	auto bank_analysis(const FilterBank& bank, std::span<const double> x) -> Result<Subbands>	Filtering over the whole support of the signal, then every second sample, for every length.
+bank_synthesis	auto bank_synthesis(const FilterBank& bank, const Subbands& bands, std::size_t length) -> Result<std::vector<double>>	`length` samples of the reconstruction with the bank's delay and gain removed. inexact when check_bank shows that the bank does not reconstruct (relative error above 1e-9).)text",
 R"text(finance	docs/reference/finance.md	A comprehensive financial-function suite with a **two-tier honesty contract**: Tier A exact over `Q` (PV/FV/PMT/IPMT/PPMT/CUMIPMT/CUMPRINC/NPV/FVSCHEDULE/depreciation/EFFECT/annuities) returning `Result<BigRational>`; Tier B numerical (NPER/RATE/IRR/XIRR/MIRR, bonds, rate roots) via a bracketed Brent solver returning `not_converged` not a bogus root — exact over `Q`, never claimed bit-identical to a double-precision result; fluent `CashflowSchedule`/`TvmProblem` builders.
 Date	struct Date	A proleptic Gregorian calendar date, stored as a serial day number so differences are exact integers. Construction validates the calendar (bad y/m/d -> domain_error).
 Date::of	static auto of(int year, int month, int day) -> Result<Date>	
@@ -4168,6 +4267,48 @@ complex_acsc	auto complex_acsc(std::complex<double> z) -> Result<std::complex<do
 complex_acoth	auto complex_acoth(std::complex<double> z) -> Result<std::complex<double>>	
 complex_asech	auto complex_asech(std::complex<double> z) -> Result<std::complex<double>>	
 complex_acsch	auto complex_acsch(std::complex<double> z) -> Result<std::complex<double>>	)text",
+R"text(spectra	docs/reference/spectra.md	Periodogram, Welch, multitaper, Lomb-Scargle, coherence, AR models, MUSIC/ESPRIT/Capon, STFT with exact inversion, Wigner-Ville, reassignment, cepstrum, mel, line spectral pairs.
+Spectrum	struct Spectrum	
+periodogram	auto periodogram(std::span<const double> x, std::span<const double> window, double rate) -> Result<Spectrum>	
+welch	auto welch(std::span<const double> x, std::span<const double> window, std::size_t overlap, double rate) -> Result<Spectrum>	The average of the periodograms of segments of window.size() samples overlapping by `overlap`.
+bartlett	auto bartlett(std::span<const double> x, std::size_t segment, double rate) -> Result<Spectrum>	welch with a rectangular window and no overlap.
+Multitaper	struct Multitaper	
+multitaper	auto multitaper(std::span<const double> x, double half_bandwidth, std::size_t tapers, double rate) -> Result<Multitaper>	Thomson's estimate with `tapers` prolate sequences of half bandwidth `half_bandwidth` bins and his adaptive weights. 2 <= n <= 4096.
+lomb_scargle	auto lomb_scargle(std::span<const double> times, std::span<const double> values, std::span<const double> angular_frequencies) -> Result<std::vector<double>>	The Lomb-Scargle periodogram of samples at arbitrary times, at angular frequencies > 0 (scipy.signal.lombscargle, unnormalized; the mean is not removed). At most 2^24 products.
+CrossSpectrum	struct CrossSpectrum	
+cross_spectrum	auto cross_spectrum(std::span<const double> x, std::span<const double> y, std::span<const double> window, std::size_t overlap, double rate) -> Result<CrossSpectrum>	Welch's average of conj(X) Y (scipy.signal.csd with detrend=False).
+coherence	auto coherence(std::span<const double> x, std::span<const double> y, std::span<const double> window, std::size_t overlap, double rate) -> Result<Spectrum>	|Sxy|^2 / (Sxx Syy) in [0, 1]; needs at least two segments. A bin where a signal has no power is undefined_value.
+autocorrelation	auto autocorrelation(std::span<const double> x, std::size_t lags) -> Result<std::vector<double>>	sum_{n} x[n] x[n+k] / N for k = 0 .. lags (the biased estimate).
+ArModel	struct ArModel	
+levinson_durbin	auto levinson_durbin(std::span<const double> r) -> Result<ArModel>	The Toeplitz system of the autocorrelation r[0 .. order]. domain_error when r is not a positive definite sequence. order <= 512.
+yule_walker	auto yule_walker(std::span<const double> x, std::size_t order) -> Result<ArModel>	levinson_durbin of the biased autocorrelation: the autocorrelation method of linear prediction. The model is stable.
+burg	auto burg(std::span<const double> x, std::size_t order) -> Result<ArModel>	Burg's method: stable, and better on short records.
+covariance_method	auto covariance_method(std::span<const double> x, std::size_t order) -> Result<ArModel>	Least squares on the forward prediction errors, order <= 64. May be unstable.
+modified_covariance	auto modified_covariance(std::span<const double> x, std::size_t order) -> Result<ArModel>	Least squares on forward and backward errors together.
+ar_spectrum	auto ar_spectrum(const ArModel& model, std::span<const double> frequencies, double rate) -> Result<std::vector<double>>	One-sided density 2 variance / (rate |A|^2), not doubled at 0 and rate / 2.
+music	auto music(std::span<const double> x, std::size_t order, std::size_t sinusoids, std::span<const double> frequencies, double rate) -> Result<std::vector<double>>	1 / |projection of the steering vector on the noise subspace|^2; a pseudospectrum, not a power.
+root_music	auto root_music(std::span<const double> x, std::size_t order, std::size_t sinusoids, double rate) -> Result<std::vector<double>>	The frequencies from the roots of the noise polynomial, ascending.
+esprit	auto esprit(std::span<const double> x, std::size_t order, std::size_t sinusoids, double rate) -> Result<std::vector<double>>	The frequencies from the rotational invariance of the signal subspace, ascending.
+capon	auto capon(std::span<const double> x, std::size_t order, std::span<const double> frequencies, double rate) -> Result<std::vector<double>>	Capon's minimum variance estimate order / (rate a^H R^-1 a); R must be positive definite.
+Stft	struct Stft	
+stft	auto stft(std::span<const double> x, std::span<const double> window, std::size_t hop) -> Result<Stft>	
+inverse_stft	auto inverse_stft(const Stft& transform, std::span<const double> window) -> Result<std::vector<double>>	The weighted overlap-add inverse: exact whenever sum_m window^2 (n - m hop) is nowhere zero, otherwise undefined_value. Also the least-squares inverse of a modified transform.
+OverlapSum	struct OverlapSum	
+overlap_add_sums	auto overlap_add_sums(std::span<const double> window, std::size_t hop) -> Result<OverlapSum>	
+wigner_ville	auto wigner_ville(std::span<const double> x) -> Result<std::vector<std::vector<double>>>	The Wigner-Ville distribution of the analytic signal z: W[t][k] = sum_tau z[t+tau] conj z[t-tau] exp(-2 pi i tau k / n). The sum over k of W[t] is n |z[t]|^2.
+smoothed_wigner_ville	auto smoothed_wigner_ville(std::span<const double> x, std::span<const double> time_window, std::span<const double> lag_window) -> Result<std::vector<std::vector<double>>>	The same smoothed by a lag window and a time window, both of odd length and centred.
+Reassigned	struct Reassigned	
+reassigned_spectrogram	auto reassigned_spectrogram(std::span<const double> x, std::size_t length, double deviation, std::size_t hop, double floor) -> Result<Reassigned>	The reassigned spectrogram (Auger and Flandrin) with a Gaussian window of `length` samples (odd) and the given standard deviation, one point per bin and frame whose power is above `floor` times the largest.
+real_cepstrum	auto real_cepstrum(std::span<const double> x) -> Result<std::vector<double>>	The inverse dft of log |X|, same length. A zero of the spectrum is undefined_value.
+Cepstrum	struct Cepstrum	
+complex_cepstrum	auto complex_cepstrum(std::span<const double> x) -> Result<Cepstrum>	The inverse dft of log X with the phase unwrapped. not_converged when the phase turns too fast to be unwrapped from these samples; negate the signal if its mean is negative (domain_error).
+inverse_complex_cepstrum	auto inverse_complex_cepstrum(const Cepstrum& c) -> Result<std::vector<double>>	
+hertz_to_mel	auto hertz_to_mel(double hertz) -> Result<double>	mel = 2595 log10(1 + f / 700), and its inverse.
+mel_to_hertz	auto mel_to_hertz(double mel) -> Result<double>	
+mel_filterbank	auto mel_filterbank(std::size_t filters, std::size_t length, double rate, double low, double high) -> Result<std::vector<std::vector<double>>>	Triangles of peak 1 with centres equally spaced in mel from `low` to `high`, over the bins k rate / length, k = 0 .. length/2.
+mel_cepstrum	auto mel_cepstrum(std::span<const double> frame, std::size_t filters, std::size_t coefficients, double rate) -> Result<std::vector<double>>	The type-II cosine transform (unnormalized) of the log mel energies of one frame: its power spectrum |X_k|^2 through the filterbank from 0 to rate / 2.
+line_spectral_frequencies	auto line_spectral_frequencies(std::span<const double> a) -> Result<std::vector<double>>	The angles in (0, pi), ascending, of the roots of A(z) +- z^-(p+1) A(1/z). A must be monic (a0 = 1 after scaling) and minimum phase (domain_error). p <= 64.
+from_line_spectral_frequencies	auto from_line_spectral_frequencies(std::span<const double> omega) -> Result<std::vector<double>>	)text",
 R"text(spectral	docs/reference/spectral.md	Spectral methods: exact Legendre/Chebyshev Galerkin + coefficient differentiation; numerical collocation/Fourier; DG/SEM.
 evaluate_poly	auto evaluate_poly(const RationalPoly& p, const Rational& x) -> Result<Rational>	Evaluate a RationalPoly p at a rational point x by Horner's scheme; exact over Q. The zero polynomial evaluates to 0. Fails only on Rational overflow.
 legendre_coefficients	auto legendre_coefficients(const RationalPoly& f) -> Result<std::vector<Rational>>	Forward Legendre transform of a polynomial f: the exact coefficients c_k with f = sum_{k=0}^{deg f} c_k P_k(x), c_k = <f, P_k> / <P_k, P_k>, and the inner product <g, h> = integral_{-1}^{1} g h dx. Returns c_0..c_{deg f} (higher coefficients are exactly zero for polynomial data). The zero polynomial yields an empty vector. EXACT.
@@ -4673,6 +4814,36 @@ parallel_transport	auto parallel_transport(const Metric& m, const TransportPath&
 CoordinateMap	struct CoordinateMap	
 change_coordinates	auto change_coordinates(const Tensor& t, const CoordinateMap& map) -> Result<Tensor>	The components in the new coordinates, by the Jacobian dx/dy and its inverse. domain_error when the sizes differ, a new name is repeated or is already a constant of the tensor, or the Jacobian determinant is proved zero.
 change_coordinates	auto change_coordinates(const Metric& m, const CoordinateMap& map) -> Result<Metric>	)text",
+R"text(transforms	docs/reference/transforms.md	Any-length and n-dimensional DFT, DCT/DST I-IV, Hartley, chirp-z, Goertzel, sliding and non-uniform DFT, analytic signal, fractional Fourier, NTT and exact convolution, Walsh-Hadamard, correlation (numerical except NTT).
+dft	auto dft(std::span<const std::complex<double>> x) -> Result<std::vector<std::complex<double>>>	X_k = sum_j x_j exp(-2 pi i jk / n). Not normalized. Mixed radix for the prime factors up to 31 and Bluestein (nimblecas.fft) for a larger one, so every length is O(n log n).
+inverse_dft	auto inverse_dft(std::span<const std::complex<double>> spectrum) -> Result<std::vector<std::complex<double>>>	x_j = (1/n) sum_k X_k exp(+2 pi i jk / n).
+dft_nd	auto dft_nd(std::span<const std::complex<double>> x, std::span<const std::size_t> shape) -> Result<std::vector<std::complex<double>>>	The dft along every axis of a row-major array. The product of the extents must be x.size().
+inverse_dft_nd	auto inverse_dft_nd(std::span<const std::complex<double>> spectrum, std::span<const std::size_t> shape) -> Result<std::vector<std::complex<double>>>	Divided by x.size().
+real_dft	auto real_dft(std::span<const double> x) -> Result<std::vector<std::complex<double>>>	Bins 0 .. n/2 of the dft of a real sequence. Not normalized.
+inverse_real_dft	auto inverse_real_dft(std::span<const std::complex<double>> half, std::size_t n) -> Result<std::vector<double>>	The real sequence of length n with these n/2 + 1 bins, divided by n. domain_error when the count is wrong or bin 0 (or bin n/2 for even n) has an imaginary part above 1e-9 of the sum of the magnitudes: no real sequence has such a spectrum.
+dct	auto dct(std::span<const double> x, TrigType type) -> Result<std::vector<double>>	scipy.fft's unnormalized ("backward") definitions, n = x.size(): I y_k = x_0 + (-1)^k x_{n-1} + 2 sum_{j=1}^{n-2} x_j cos(pi jk / (n-1)), n >= 2 II y_k = 2 sum x_j cos(pi k (2j+1) / 2n) III y_k = x_0 + 2 sum_{j>=1} x_j cos(pi j (2k+1) / 2n) IV y_k = 2 sum x_j cos(pi (2k+1)(2j+1) / 4n)
+inverse_dct	auto inverse_dct(std::span<const double> y, TrigType type) -> Result<std::vector<double>>	The inverse of dct of the same type.
+dst	auto dst(std::span<const double> x, TrigType type) -> Result<std::vector<double>>	I y_k = 2 sum x_j sin(pi (j+1)(k+1) / (n+1)) II y_k = 2 sum x_j sin(pi (k+1)(2j+1) / 2n) III y_k = (-1)^k x_{n-1} + 2 sum_{j<n-1} x_j sin(pi (2k+1)(j+1) / 2n) IV y_k = 2 sum x_j sin(pi (2k+1)(2j+1) / 4n)
+inverse_dst	auto inverse_dst(std::span<const double> y, TrigType type) -> Result<std::vector<double>>	
+hartley	auto hartley(std::span<const double> x) -> Result<std::vector<double>>	H_k = sum x_j (cos + sin)(2 pi jk / n). Not normalized; it is its own inverse up to 1/n.
+chirp_z	auto chirp_z(std::span<const std::complex<double>> x, std::size_t m, std::complex<double> w, std::complex<double> a) -> Result<std::vector<std::complex<double>>>	X_k = sum_j x_j a^{-j} w^{jk}, k = 0 .. m-1 (scipy.signal.czt). With |w| = |a| = 1 it runs through an FFT; off the unit circle it is the direct sum, limited to n m <= 2^24 (not_implemented beyond), with absolute error eps sum_j |x_j a^{-j} w^{jk}|.
+goertzel	auto goertzel(std::span<const double> x, double frequency) -> Result<std::complex<double>>	sum_j x_j exp(-2 pi i f j) for one frequency f in cycles per sample, by the Goertzel recurrence in Reinsch's form, which stays accurate near f = 0 and f = 1/2.
+sliding_dft	auto sliding_dft(std::span<const double> x, std::size_t window) -> Result<std::vector<std::vector<std::complex<double>>>>	frames[t][k] = sum_{j<window} x_{t+j} exp(-2 pi i jk / window) for every full window, by the recurrence, restarted every `window` frames to bound the drift. At most 2^24 values.
+analytic_signal	auto analytic_signal(std::span<const double> x) -> Result<std::vector<std::complex<double>>>	x + i H(x), with the negative frequencies of x removed (scipy.signal.hilbert).
+hilbert_transform	auto hilbert_transform(std::span<const double> x) -> Result<std::vector<double>>	The imaginary part of analytic_signal: the circular Hilbert transform.
+ntt	auto ntt(std::span<const std::uint64_t> x, std::uint64_t p) -> Result<std::vector<std::uint64_t>>	X_k = sum_j x_j g^{jk} mod p, g a root of unity of order n. Exact. p must be a prime below 2^32, n a power of two dividing p - 1, every x_j < p; otherwise domain_error. The root is the first h^{(p-1)/n} of order n for h = 2, 3, ...
+inverse_ntt	auto inverse_ntt(std::span<const std::uint64_t> spectrum, std::uint64_t p) -> Result<std::vector<std::uint64_t>>	The inverse of ntt, including the factor 1/n mod p.
+exact_convolution	auto exact_convolution(std::span<const std::int64_t> a, std::span<const std::int64_t> b) -> Result<std::vector<std::int64_t>>	The linear convolution of two integer sequences, exact, by three NTT primes and the Chinese remainder theorem. overflow when an entry does not fit int64, or when min(len) max|a| max|b| reaches 2^84, beyond which the three primes do not determine it. not_implemented beyond 2^24 output terms.
+walsh_hadamard	auto walsh_hadamard(std::span<const double> x) -> Result<std::vector<double>>	Natural (Sylvester) order, not normalized; the length must be a power of two.
+inverse_walsh_hadamard	auto inverse_walsh_hadamard(std::span<const double> y) -> Result<std::vector<double>>	Divided by n.
+fractional_fourier	auto fractional_fourier(std::span<const std::complex<double>> x, double order) -> Result<std::vector<std::complex<double>>>	The discrete fractional Fourier transform of order a of Candan, Kutay and Ozaktas: unitary, additive in a, a = 1 the dft divided by sqrt(n), indices circular about 0. It is built from eigenvectors of the matrix commuting with the dft; each is checked against its eigenvalue (-i)^k, and not_implemented is returned if one fails or if n > 256. O(n^3).
+NonUniformResult	struct NonUniformResult	
+nufft_type1	auto nufft_type1(std::span<const double> points, std::span<const std::complex<double>> strengths, std::size_t modes) -> Result<NonUniformResult>	Type 1: F_m = sum_j strengths_j exp(-i m points_j) for m = -floor(modes/2) .. in order, `modes` of them. |points_j| <= 4 pi (domain_error beyond); modes in [1, 2^20].
+nufft_type2	auto nufft_type2(std::span<const std::complex<double>> coefficients, std::span<const double> points) -> Result<NonUniformResult>	Type 2: f_j = sum_m coefficients_m exp(+i m points_j), m numbered as above.
+circular_convolution	auto circular_convolution(std::span<const double> a, std::span<const double> b) -> Result<std::vector<double>>	Linear convolution is nimblecas::convolve in nimblecas.fft. None of these is normalized. c_k = sum_j a_j b_{(k-j) mod n}; equal lengths.
+circular_correlation	auto circular_correlation(std::span<const double> a, std::span<const double> b) -> Result<std::vector<double>>	c_k = sum_j a_{(j+k) mod n} b_j; equal lengths.
+correlation	auto correlation(std::span<const double> a, std::span<const double> b) -> Result<std::vector<double>>	c_i = sum_j a_{j+l} b_j with lag l = i - (b.size() - 1) (scipy.signal.correlate, mode full).
+overlap_add	auto overlap_add(std::span<const double> x, std::span<const double> h, std::size_t block) -> Result<std::vector<double>>	The linear convolution of x and h, processing x in blocks of `block` samples.)text",
 R"text(umbral	docs/reference/umbral.md	Umbral calculus over Q: delta operators, Sheffer, Appell and basic sequences, umbral composition, connection constants, Riordan arrays.
 series_reversion	auto series_reversion(const BigPowerSeries& f) -> Result<BigPowerSeries>	The h with f(h(t)) = t, by Lagrange inversion. domain_error unless f(0) = 0, f'(0) != 0 and the order is 2 to kMaxUmbralOrder.
 derivative_delta	auto derivative_delta(std::size_t order) -> Result<BigPowerSeries>	The common delta operators as series in D. domain_error unless the order is 2 to kMaxUmbralOrder. Each has the basic sequence named.
@@ -4743,6 +4914,44 @@ wkb_action	auto wkb_action(const Potential& v, double a, double b, double energy
 wkb_level	auto wkb_level(const Potential& v, double a, double b, std::int64_t n, const WaveOptions& options =	The energy with the action (n + 1/2) pi in [a, b]: for a potential with one well and two turning points.
 perturbation_series	auto perturbation_series(std::span<const double> levels, const std::vector<std::vector<double>>& w, std::int64_t n, std::int64_t order) -> Result<std::vector<double>>	The corrections of order 1 .. order to level n of H0 + g W, H0 diagonal, W real symmetric. domain_error where level n is degenerate, or W is not symmetric or not of the right size.
 evolve_wave	auto evolve_wave(const Potential& v, double a, double b, std::vector<std::complex<double>> psi, double time_step, std::int64_t steps, double mass = 1.0) -> Result<std::vector<std::complex<double>>>	The state after `steps` time steps by Crank and Nicolson, on the inner points of a uniform grid of [a, b] with walls: psi has one value for each. The norm is conserved; the error is of the second order in the time step and the grid.)text",
+R"text(wavelet_design	docs/reference/wavelet_design.md	Exact spline biorthogonal pairs, moments, dyadic values, Sobolev regularity, lifting factorization, any-length and stationary transforms, thresholding, best basis.
+Filter	struct Filter	
+FilterPair	struct FilterPair	
+NumericFilter	struct NumericFilter	
+NumericPair	struct NumericPair	
+spline_filter	auto spline_filter(std::size_t order) -> Result<Filter>	The B-spline of the given order (1 = Haar): binomial coefficients over 2^order, centred.
+biorthogonal_spline	auto biorthogonal_spline(std::size_t order, std::size_t dual_order) -> Result<FilterPair>	The Cohen-Daubechies-Feauveau pair with a spline primal of order N and a dual with M zeros at z = -1; N + M even, N, M <= 24. (2, 2) is the 5/3 pair.
+cdf97	auto cdf97() -> Result<NumericPair>	The CDF 9/7 pair; irrational, so numeric. primal has 7 taps, dual 9.
+high_pass	auto high_pass(const Filter& other) -> Result<Filter>	g_k = (-1)^k other_{1-k}: the high-pass filter that goes with the low-pass `other` of the opposite side.
+is_perfect_reconstruction	auto is_perfect_reconstruction(const Filter& h, const Filter& dual) -> Result<bool>	sum_k h_k dual_{k+2m} = delta_{m0} / 2 for every m, exactly.
+reconstruction_defect	auto reconstruction_defect(const NumericFilter& h, const NumericFilter& dual) -> Result<double>	The largest |sum_k h_k dual_{k+2m} - delta_{m0} / 2|.
+vanishing_moments	auto vanishing_moments(const Filter& h) -> Result<std::size_t>	The multiplicity of the zero of the low-pass at z = -1: the vanishing moments of the wavelet on the other side.
+scaling_moments	auto scaling_moments(const Filter& h, std::size_t count) -> Result<std::vector<BigRational>>	The integrals of x^n phi, n = 0 .. count-1, count <= 32. sum h = 1 is required.
+wavelet_moments	auto wavelet_moments(const Filter& h, const Filter& g, std::size_t count) -> Result<std::vector<BigRational>>	The integrals of x^n psi for psi(x) = 2 sum g_k phi(2x - k).
+sobolev_exponent	auto sobolev_exponent(const Filter& h) -> Result<double>	The Sobolev exponent of phi from the spectral radius rho of the transition matrix of the filter without its L zeros at -1: L - log2(rho) / 2. Numerical eigenvalues. phi is in L^2 only if it is positive, and continuous if it exceeds 1/2.
+sobolev_exponent_numeric	auto sobolev_exponent_numeric(const NumericFilter& h, std::size_t zeros) -> Result<double>	The same for a numeric filter known to have `zeros` zeros at -1; domain_error if it has not.
+DyadicValues	struct DyadicValues	
+dyadic_values	auto dyadic_values(const Filter& h, std::size_t level) -> Result<DyadicValues>	The exact values of phi at dyadic points over its support. undefined_value unless the Sobolev exponent exceeds 1/2 (point values need continuity). At most 49 taps, level 12 and (taps - 1) 2^level = 1024 steps; the exact arithmetic is slow beyond that.
+LiftingStep	struct LiftingStep	
+Lifting	struct Lifting	
+Bands	struct Bands	
+lifting_factorization	auto lifting_factorization(const Filter& h, const Filter& g) -> Result<Lifting>	The Euclidean factorization of the polyphase matrix of any perfect reconstruction analysis pair; domain_error when the determinant is not a monomial.
+lifting_analysis	auto lifting_analysis(const Lifting& scheme, std::span<const double> x) -> Result<Bands>	Signals of even length up to 2^20. inexact when the accumulated bound on the rounding error exceeds 1e-7 of the input: the factorizations of long spline pairs cancel heavily.
+lifting_synthesis	auto lifting_synthesis(const Lifting& scheme, const Bands& bands) -> Result<std::vector<double>>	
+Pyramid	struct Pyramid	
+decompose	auto decompose(std::span<const double> x, const wavelets::FilterBank& bank, std::size_t levels, Extension mode) -> Result<Pyramid>	Every length from 1 on, odd ones included: each level keeps floor((n + L - 1) / 2) coefficients per band, so that the inverse is exact whatever the extension. symmetric repeats the end sample (half-sample symmetry). levels 1 .. 32.
+reconstruct	auto reconstruct(const Pyramid& pyramid, const wavelets::FilterBank& bank) -> Result<std::vector<double>>	
+Stationary	struct Stationary	
+stationary_decompose	auto stationary_decompose(std::span<const double> x, const wavelets::FilterBank& bank, std::size_t levels) -> Result<Stationary>	wavelets::swt level after level, and its exact inverse.
+stationary_reconstruct	auto stationary_reconstruct(const Stationary& s, const wavelets::FilterBank& bank) -> Result<std::vector<double>>	
+apply_threshold	auto apply_threshold(std::span<const double> values, double threshold, Shrink kind) -> Result<std::vector<double>>	
+noise_deviation	auto noise_deviation(std::span<const double> detail) -> Result<double>	median |d| / 0.6744897501960817.
+threshold_value	auto threshold_value(std::span<const double> detail, double sigma, Rule rule) -> Result<double>	
+denoise	auto denoise(std::span<const double> x, const wavelets::FilterBank& bank, std::size_t levels, Rule rule, Shrink kind) -> Result<std::vector<double>>	decompose with the symmetric extension, threshold every detail band with the noise level of the finest one, and reconstruct.
+PacketNode	struct PacketNode	
+Basis	struct Basis	
+best_basis	auto best_basis(std::span<const double> x, const wavelets::FilterBank& bank, std::size_t depth) -> Result<Basis>	Coifman and Wickerhauser's search of the periodic packet tree for the least entropy. The length must be a multiple of 2^depth; depth <= 16.
+from_basis	auto from_basis(const Basis& basis, const wavelets::FilterBank& bank) -> Result<std::vector<double>>	)text",
 R"text(wavelets	docs/reference/wavelets.md	Wavelet transforms: Haar exact over `Q`; Daubechies/Symlets/Coiflets/biorthogonal/CWT numerical; DWT/SWT/packets/lifting.
 HaarLevel	struct HaarLevel	HAAR — EXACT over the rationals Q (unnormalised sum/difference filters). Single decimated level: approx[i] = x[2i] + x[2i+1] (sum, the low band), detail[i] = x[2i] - x[2i+1] (difference, the high band). Keeping the 1/sqrt(2) factor out of the filters is exactly what makes the transform stay in Q.
 haar_dwt	auto haar_dwt(std::span<const Rational> signal) -> Result<HaarLevel>	

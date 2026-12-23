@@ -7,6 +7,7 @@ import std;
 import nimblecas.library;
 
 namespace nimblecas {
+auto bind_adaptive(Library& library) -> void;
 auto bind_analysis(Library& library) -> void;
 auto bind_analytics(Library& library) -> void;
 auto bind_angular_momentum(Library& library) -> void;
@@ -46,6 +47,7 @@ auto bind_extrapolation(Library& library) -> void;
 auto bind_factor(Library& library) -> void;
 auto bind_fft(Library& library) -> void;
 auto bind_filter(Library& library) -> void;
+auto bind_filters(Library& library) -> void;
 auto bind_finance(Library& library) -> void;
 auto bind_fixedincome(Library& library) -> void;
 auto bind_floquet(Library& library) -> void;
@@ -122,6 +124,7 @@ auto bind_singpert(Library& library) -> void;
 auto bind_smc(Library& library) -> void;
 auto bind_solve(Library& library) -> void;
 auto bind_special(Library& library) -> void;
+auto bind_spectra(Library& library) -> void;
 auto bind_spectral(Library& library) -> void;
 auto bind_splitfield(Library& library) -> void;
 auto bind_statinfer(Library& library) -> void;
@@ -135,13 +138,16 @@ auto bind_symbolic(Library& library) -> void;
 auto bind_symconst(Library& library) -> void;
 auto bind_symint(Library& library) -> void;
 auto bind_tensor_algebra(Library& library) -> void;
+auto bind_transforms(Library& library) -> void;
 auto bind_umbral(Library& library) -> void;
 auto bind_vectorcalc(Library& library) -> void;
 auto bind_wave_mechanics(Library& library) -> void;
+auto bind_wavelet_design(Library& library) -> void;
 auto bind_wavelets(Library& library) -> void;
 auto bind_yieldcurve(Library& library) -> void;
 auto bind_ztransform(Library& library) -> void;
 auto bind_all(Library& library) -> void {
+    bind_adaptive(library);
     bind_analysis(library);
     bind_analytics(library);
     bind_angular_momentum(library);
@@ -181,6 +187,7 @@ auto bind_all(Library& library) -> void {
     bind_factor(library);
     bind_fft(library);
     bind_filter(library);
+    bind_filters(library);
     bind_finance(library);
     bind_fixedincome(library);
     bind_floquet(library);
@@ -257,6 +264,7 @@ auto bind_all(Library& library) -> void {
     bind_smc(library);
     bind_solve(library);
     bind_special(library);
+    bind_spectra(library);
     bind_spectral(library);
     bind_splitfield(library);
     bind_statinfer(library);
@@ -270,9 +278,11 @@ auto bind_all(Library& library) -> void {
     bind_symconst(library);
     bind_symint(library);
     bind_tensor_algebra(library);
+    bind_transforms(library);
     bind_umbral(library);
     bind_vectorcalc(library);
     bind_wave_mechanics(library);
+    bind_wavelet_design(library);
     bind_wavelets(library);
     bind_yieldcurve(library);
     bind_ztransform(library);
