@@ -27,7 +27,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | Special functions | 149 | 24 | 52 | 18 | 243 |
 | Discrete mathematics | 54 | 0 | 29 | 34 | 117 |
 | Graphs | 80 | 3 | 51 | 56 | 190 |
-| Geometry | 27 | 42 | 127 | 37 | 233 |
+| Geometry | 31 | 46 | 119 | 37 | 233 |
 | Probability and statistics | 126 | 16 | 145 | 42 | 329 |
 | Signal processing | 24 | 5 | 5 | 19 | 53 |
 | Control | 42 | 7 | 11 | 11 | 71 |
@@ -614,6 +614,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | Expectation, Probability | [distributions](distributions.md): `Distribution::expectation`; [random_variables](random_variables.md): `symbolic_expectation`, `event_probability` |  |
 | Graphics3D | [plot](plot.md): `surface_plot`, `isosurface_plot` |  |
 | AngleBisector, PerpendicularBisector, PlanarAngle, CircleThrough | [plane_geometry](plane_geometry.md): `bisector_at`, `angle_bisectors`, `perpendicular_bisector`, `angle_at`, `circle_through`, `on_one_circle` | Exact |
+| AASTriangle, ASATriangle, SASTriangle, SSSTriangle | [triangle_geometry](triangle_geometry.md): `triangle_from_two_angles`, `triangle_from_one_side`, `triangle_from_two_sides`, `triangle_from_sides`, `triangles_from_opposite_angle` | Exact |
 
 | Partly | By | Missing |
 | :-- | :-- | :-- |
@@ -625,10 +626,11 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | ShortestCurveDistance | [diffgeom](diffgeom.md): `geodesic_equations` | The equations only |
 | SurfaceArea | [diffgeom](diffgeom.md): `area_element` | The integrand |
 | Midpoint, InfiniteLine, CollinearPoints, PositivelyOrientedPoints, NegativelyOrientedPoints, VectorAngle, Circumsphere | [plane_geometry](plane_geometry.md): `midpoint`, `line_through`, `on_one_line`, `turn_of`, `angle_at`, `circle_through` | Exact in the plane; not in space |
+| Triangle, TriangleCenter, TriangleConstruct, TriangleMeasurement | [triangle_geometry](triangle_geometry.md): `triangle_centre`, `triangle_circle`, `triangle_measures`, `pedal_triangle`, `euler_line` | In the plane; 17 centres; no function for a single altitude, median or cevian |
 
 **Missing**
 
-- AASTriangle, ASATriangle, SASTriangle, SSSTriangle, Triangle, TriangleCenter, TriangleConstruct, TriangleMeasurement, PolygonAngle, CoplanarPoints, InfinitePlane, HalfLine, HalfPlane, Parallelogram, RegularPolygon, Perimeter, DihedralAngle, SolidAngle, PolyhedronAngle, ConvexPolygonQ, InnerPolygon, OuterPolygon, CrossingPolygon, WindingPolygon, CanonicalizePolygon, RandomPolygon, RegionCentroid, MomentOfInertia, RegionMoment, RegionBounds, BoundingRegion, LinearFractionalTransform (exact plane and space geometry, BL-020d)
+- PolygonAngle, CoplanarPoints, InfinitePlane, HalfLine, HalfPlane, Parallelogram, RegularPolygon, Perimeter, DihedralAngle, SolidAngle, PolyhedronAngle, ConvexPolygonQ, InnerPolygon, OuterPolygon, CrossingPolygon, WindingPolygon, CanonicalizePolygon, RandomPolygon, RegionCentroid, MomentOfInertia, RegionMoment, RegionBounds, BoundingRegion, LinearFractionalTransform (exact plane and space geometry, BL-020d)
 - Sphere, Cylinder, Cone, Cube, Cuboid, Dodecahedron, FilledTorus, Hexahedron, Icosahedron, Octahedron, Parallelepiped, Polyhedron, Prism, Pyramid, Simplex, Tetrahedron, Torus, Tube, UniformPolyhedron, InnerPolyhedron, OuterPolyhedron, AugmentedPolyhedron, BeveledPolyhedron, TruncatedPolyhedron, DualPolyhedron, ConvexPolyhedronQ, SimplePolyhedronQ, CanonicalizePolyhedron, PolyhedronDecomposition, RandomPolyhedron (solids, BL-020d)
 - CSGRegion, BooleanRegion, ParametricRegion, TransformedRegion, InverseTransformedRegion, RegionUnion, RegionIntersection, RegionDifference, RegionSymmetricDifference, RegionProduct, RegionResize, RegionBoundary, RegionConvert, RegionDilation, RegionErosion, RegionDisjoint, RegionWithin, RegionEqual, RegionCongruent, RegionSimilar, RegionDimension, RegionEmbeddingDimension, RegionNearest, RegionNearestFunction, RegionMemberFunction, RegionDistanceFunction, SignedRegionDistance, RegionFarthestDistance, RegionHausdorffDistance, RandomPoint, CanonicalizeRegion, ConstantRegionQ, BoundedRegionQ, ConvexRegionQ, SolidRegionQ, ShellRegion, SubdivisionRegion (regions as objects)
 - ArrayMesh, BoundaryDiscretizeRegion, BoundaryMesh, ConcaveHullMesh, ConnectedMeshComponents, DimensionalMeshComponents, FindMeshDefects, GradientFittedMesh, NearestMeshCells, ReconstructionMesh, Remesh, RepairMesh, SimplifyMesh, SmoothMesh (processing of meshes)
