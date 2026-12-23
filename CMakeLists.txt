@@ -350,7 +350,7 @@ target_link_libraries(nimblecas_recurrence
          nimblecas_bigmatrix nimblecas_bigratpoly nimblecas_bigrational
          nimblecas_core std_module)
 
-# ---- nimblecas.rsolve : closed forms, powering, Gosper and the master theorem (§7.9) ----
+# ---- nimblecas.rsolve : closed forms, powering, Gosper and the master theorem (ï¿½7.9) ----
 add_library(nimblecas_rsolve ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_rsolve PUBLIC
   FILE_SET CXX_MODULES FILES src/rsolve/rsolve.cppm)
@@ -2098,6 +2098,19 @@ target_link_libraries(nimblecas_diffgeom
   PUBLIC nimblecas_tensor_algebra nimblecas_quadrature nimblecas_tensor nimblecas_symbolic
          nimblecas_core std_module
   PRIVATE nimblecas_diff nimblecas_evalnum)
+# ---- nimblecas.mvresultant : coefficients, pseudo-division, subresultants and resultants in one variable ----
+add_library(nimblecas_mvresultant ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_mvresultant PUBLIC
+  FILE_SET CXX_MODULES FILES src/mvresultant/mvresultant.cppm)
+target_sources(nimblecas_mvresultant PRIVATE src/mvresultant/mvresultant.cpp)
+target_link_libraries(nimblecas_mvresultant
+  PUBLIC nimblecas_mvpoly nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_bigint)
+add_executable(mvresultant_tests tests/mvresultant_tests.cpp)
+target_link_libraries(mvresultant_tests
+  PRIVATE nimblecas_mvresultant nimblecas_mvpoly nimblecas_bigrational nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME mvresultant_tests COMMAND mvresultant_tests)
+
 # ---- nimblecas.groebner : Groebner bases and ideal operations over Q[x_1,...,x_n] ----
 add_library(nimblecas_groebner ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_groebner PUBLIC
@@ -3557,6 +3570,7 @@ function(nimblecas_add_fuzz module)
   add_test(NAME ${module}_fuzz COMMAND ${module}_fuzz)
   set_tests_properties(${module}_fuzz PROPERTIES LABELS fuzz TIMEOUT 300)
 endfunction()
+nimblecas_add_fuzz(mvresultant nimblecas_mvpoly nimblecas_bigrational nimblecas_bigint nimblecas_bigratpoly nimblecas_bigresultant)
 nimblecas_add_fuzz(core)
 nimblecas_add_fuzz(taskdag_sched nimblecas_taskdag nimblecas_parallel)
 nimblecas_add_fuzz(sat_compile nimblecas_sat)
