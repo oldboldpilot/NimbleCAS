@@ -130,6 +130,11 @@ auto main() -> int {
                       rational_intersections(circle, x.pow(2) + y.pow(2) - k(4), "x", "y");
                   c.expect(concentric && concentric->rational.empty() && concentric->bezout == 4,
                            "the circular points are not rational");
+                  // Two triples of lines: nine rational points. Once too slow to finish in 5 s.
+                  const auto nine = rational_intersections(
+                      (k(2) * x - y) * (k(2) * x - y - k(2)) * (y + k(2)),
+                      (k(2) - x - k(2) * y) * (k(2) - x) * (x - k(2) * y - one), "x", "y");
+                  c.expect(nine && nine->bezout == 9 && nine->rational.size() == 9, "nine points");
                   c.expect(!bezout_number(x * y, x, "x", "y"), "common component");
                   const auto n = bezout_number(circle, y.pow(3) - x, "x", "y");
                   c.expect(n && *n == 6, "2 * 3");
