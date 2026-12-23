@@ -80,6 +80,37 @@ auto dimensions(TestContext& t) -> void {
     t.expect(box && std::abs(box->value - 1.0) < 0.05, "a segment");
 }
 
+auto dimensions_at_extreme_radii(TestContext& t) -> void {
+    // Three radii 1e-300, 1, 1e300: no pair, no pair closer than 1 (the bins are half open), all 3.
+    // Only one radius has pairs, so that no line can be fitted.
+    t.expect(correlation_dimension({{0.0}, {2.0}, {5.0}}, 1e-300, 1e300, 3) ==
+                 std::unexpected(MathError::domain_error),
+             "the ratio of the radii overflows");
+    // With pairs at both: C(1) = 1 and C(1e300) = 3, so the slope is log 3 / log 1e300.
+    const auto wide = correlation_dimension({{0.0}, {0.5}, {5.0}}, 1e-300, 1e300, 3);
+    t.expect(wide && std::abs(wide->value - std::log(3.0) / std::log(1e300)) < 1e-15, "log 3 / log 1e300");
+    std::vector<Vec> small;
+    std::vector<Vec> plain;
+    std::vector<Vec> large;
+    for (int i = 0; i < 400; ++i) {
+        plain.push_back({i / 400.0});
+        small.push_back({i / 400.0 * 1e-200});
+        large.push_back({i / 400.0 * 1e200});
+    }
+    const auto at = [](const std::vector<Vec>& points, double unit) {
+        return correlation_dimension(points, 0.0213 * unit, 0.217 * unit, 8);
+    };
+    const auto want = at(plain, 1.0);
+    const auto below = at(small, 1e-200);
+    const auto above = at(large, 1e200);
+    t.expect(want && std::abs(want->value - 1.0) < 0.1, "a segment");
+    t.expect(want && below && std::abs(below->value - want->value) < 1e-9, "scaled by 1e-200");
+    t.expect(want && above && std::abs(above->value - want->value) < 1e-9, "scaled by 1e200");
+    t.expect(box_counting_dimension({{1e300}, {-1e300}}, 1e-300, 1e-299, 4) ==
+                 std::unexpected(MathError::overflow),
+             "box numbers beyond a double");
+}
+
 auto embedding(TestContext& t) -> void {
     const auto e = delay_embedding(Vec{1, 2, 3, 4, 5}, 2, 2);
     t.expect(e && *e == std::vector<Vec>({{1, 3}, {2, 4}, {3, 5}}), "vectors");
@@ -167,6 +198,7 @@ auto main() -> int {
     return TestSuite("nimblecas.chaos")
         .test("Lyapunov exponents", exponents)
         .test("dimensions", dimensions)
+        .test("dimensions at extreme radii", dimensions_at_extreme_radii)
         .test("embedding", embedding)
         .test("0-1 test", zero_one)
         .test("units", units)
