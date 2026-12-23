@@ -53,6 +53,14 @@ hbar = 1, and entropies are in bits. The symbolic algebra of operators is in `ni
   without the rest energy. The formula has no recoil term, so the nucleus is taken as fixed (infinite mass), and it
   has no radiative correction such as the Lamb shift.
 
+## Matrix helpers and the spectrum
+
+| Name | Meaning |
+|---|---|
+| `StateMatrix::identity(dimension)` | The identity matrix of that dimension. |
+| `StateMatrix::scaled(factor)` | The matrix multiplied by `factor`. |
+| `HermitianSpectrum` | `values` (the eigenvalues, as doubles) and `vectors` (the eigenvectors, as the columns of a `StateMatrix`). Returned by `hermitian_spectrum`. |
+
 ## Errors
 
 | Error | When |

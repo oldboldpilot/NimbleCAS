@@ -35,6 +35,14 @@ For the radial equation the variable is ln r, in which 1/r and the centrifugal t
 - `perturbation_series` often diverges as a series; the terms are exact up to rounding.
 - One particle, no spin, no magnetic field.
 
+## Types
+
+| Name | Meaning |
+|---|---|
+| `WaveOptions` | `mass` (default 1), `accuracy` (for an energy, absolute or relative to |energy|, whichever is larger; default 1e-9) and `breakpoints` (points inside the interval where V jumps or has a kink). A breakpoint not listed only slows convergence; it shows up in the error. |
+| `BoundState` | `energy` and `error` (an estimate). Returned by the bound-state solver. |
+| `WaveFunction` | `x` and `psi`: the grid points and the wave function on them. Returned by `wave_function`. |
+
 ## Errors
 
 | Error | When |
