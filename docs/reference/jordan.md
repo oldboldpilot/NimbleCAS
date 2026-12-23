@@ -63,7 +63,7 @@ The **rational canonical form is exact over `Q`** — its single invariant facto
 is `x^2 + 1` and `RCF = [[0,-1],[1,0]]` — because it never names the eigenvalues.
 The **Jordan form of the same matrix is `diag(i, -i)`**, which *does* name them,
 so it is only exact once we move into `Q(i)`. That is precisely why `jordan_form`
-constructs an extension field and `rational_canonical_form` never has to: the
+constructs an extension field and `rational_canonical_form_int64` never has to: the
 finer, eigenvalue-resolved Jordan form pays for its resolution with a field
 extension.
 
@@ -93,7 +93,7 @@ route for the single-quadratic-extension case.
 ## Tier 2 — over a quadratic extension `Q(alpha)`
 
 `jordan_form(A)` factors the characteristic polynomial over `Q` with
-[`factor_over_Q`](factor.md). When its only non-linear irreducible factor is a
+[`factor_over_Q_int64`](factor.md). When its only non-linear irreducible factor is a
 single quadratic `q(x) = x^2 + b x + c` (with any multiplicity), that quadratic
 **always splits** in `Q(alpha) = Q[x]/(q)`: `alpha` is one root and `−b − alpha`
 is its conjugate (the two roots sum to `−b`), both elements of the field. Every
@@ -141,7 +141,7 @@ the primitive-element search inflate coefficients quickly, so even fields whose
 exhaust the `int64` numerator/denominator range.
 
 When either bound is hit, `jordan_form` returns an **honest** error —
-`MathError::not_implemented` when `splitting_field`'s degree/budget envelope is
+`MathError::not_implemented` when `splitting_field_int64`'s degree/budget envelope is
 exceeded, or `MathError::overflow` on an `int64` overflow in the exact arithmetic
 — propagated verbatim from `splitfield`, never fabricated. In every such case
 **`jordan_structure` (Tier 0) remains the exact-over-`Q` fallback**: it needs no
@@ -205,10 +205,7 @@ Fails with:
 - `not_implemented` — the bignum splitting field would exceed
   `max_field_degree` at some point, or one of `bigsplitfield`'s own internal
   budgets (Trager's shift search, the primitive-element search,
-  `factor_over_Q`'s budget) is exceeded;
-- `overflow` — **only** from the `int64` `characteristic_polynomial` /
-  `factor_over_Q` pre-pass, **never** from the splitting-field construction
-  itself.
+  `factor_over_Q`'s budget) is exceeded.
 
 ## Tier 0 — `jordan_structure`: the Segre characteristic over `Q` alone, no extension field
 
@@ -280,7 +277,7 @@ factor at multiplicity 2, which is Tier-3 `not_implemented` for `jordan_form`
 | `jordan_form` | `auto jordan_form(const Matrix& a) -> Result<AlgebraicJordan>` | Tier 2/3. Single quadratic extension (Tier 2), else the general splitting field capped at `kDefaultMaxSplittingFieldDegree = 12` (Tier 3). Char poly splitting over `Q` (or 0×0, or non-square) ⇒ `domain_error`; splitting-field envelope exceeded ⇒ `not_implemented`; `int64` overflow propagated. |
 | `jordan_form` (capped) | `auto jordan_form(const Matrix& a, std::int64_t max_field_degree) -> Result<AlgebraicJordan>` | As above, with a caller-chosen Tier-3 splitting-field degree cap in place of the default 12. |
 | `BigAlgebraicJordan` | `struct { BigNumberField field; vector<vector<BigAlgebraicNumber>> jordan; vector<vector<BigAlgebraicNumber>> transform; }` | Tier 3 (bignum) result: `J` and `P` over the **unbounded** `field = BigNumberField`, with `A*P == P*J` over the field, `P` invertible. |
-| `jordan_form_bignum` | `auto jordan_form_bignum(const Matrix& a) -> Result<BigAlgebraicJordan>` | Tier 3, over the unbounded splitting field built by [`bigsplitfield`](bigsplitfield.md) — **never** overflows building the field itself (e.g. the companion matrix of `x^3 − 2`, which the `int64` `jordan_form` must refuse). Char poly splitting over `Q` (or 0×0, or non-square) ⇒ `domain_error`; bignum splitting-field envelope exceeded ⇒ `not_implemented`; `overflow` only from the `int64` characteristic-polynomial/`factor_over_Q` pre-pass. |
+| `jordan_form_bignum` | `auto jordan_form_bignum(const Matrix& a) -> Result<BigAlgebraicJordan>` | Tier 3, over the unbounded splitting field built by [`bigsplitfield`](bigsplitfield.md) — **never** overflows building the field itself (e.g. the companion matrix of `x^3 − 2`, which the `int64` `jordan_form` must refuse). Char poly splitting over `Q` (or 0×0, or non-square) ⇒ `domain_error`; bignum splitting-field envelope exceeded ⇒ `not_implemented`. |
 | `jordan_form_bignum` (capped) | `auto jordan_form_bignum(const Matrix& a, std::int64_t max_field_degree) -> Result<BigAlgebraicJordan>` | As above, with a caller-chosen Tier-3 splitting-field degree cap in place of the default 12. |
 | `JordanFactorStructure` / `JordanStructure` / `jordan_structure` | see above | Tier 0. Exact-over-`Q` Segre characteristic for **any** square rational matrix; no extension field ever built. |
 
@@ -307,9 +304,8 @@ splitting field whose degree times the order `n` of the matrix is above `24` is
 | `jordan_form`: Tier-3 splitting field would exceed `max_field_degree`, or any `splitfield` internal budget (Trager shift search, primitive-element search) is exhausted | `MathError::not_implemented` (propagated from `splitfield`) |
 | `jordan_form_bignum`: 0×0 input, non-square input, or characteristic polynomial splits over `Q` (no extension needed) | `MathError::domain_error` |
 | `jordan_form_bignum`: bignum splitting field would exceed `max_field_degree`, or any `bigsplitfield` internal budget (Trager shift search, primitive-element search, `factor_over_Q` budget) is exhausted | `MathError::not_implemented` (propagated from `bigsplitfield`) |
-| `jordan_form_bignum`: `int64` overflow in the `characteristic_polynomial` / `factor_over_Q` pre-pass (never in the splitting-field construction itself) | `MathError::overflow` |
 | `jordan_structure`: the divisibility or partition-sum Rule-32 guard trips (unreachable for correct exact arithmetic) | `MathError::domain_error` |
-| `jordan_structure`: propagated `characteristic_polynomial` / `factor_over_Q` errors (e.g. `factor_over_Q`'s Kronecker search exceeding its divisor-tuple budget) | `MathError::not_implemented` (or whatever is propagated) |
+| `jordan_structure`: propagated `characteristic_polynomial_int64` / `factor_over_Q_int64` errors (e.g. `factor_over_Q_int64`'s Kronecker search exceeding its divisor-tuple budget) | `MathError::not_implemented` (or whatever is propagated) |
 | `int64` numerator/denominator overflow in the exact arithmetic (any of the three functions) | `MathError::overflow` |
 
 ## Examples

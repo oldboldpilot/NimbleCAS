@@ -12,10 +12,16 @@ The function f is entire in epsilon and r, and h is given by 33.14.7 for r not z
 |---|---|---|
 | `coulomb_h_plus` | `auto coulomb_h_plus(int ell, double eta, double rho) -> Result<std::complex<double>>` | H_l^+(eta, rho), for rho > 0 |
 | `coulomb_h_minus` | `auto coulomb_h_minus(int ell, double eta, double rho) -> Result<std::complex<double>>` | H_l^-(eta, rho), for rho > 0 |
+| `complex_coulomb_f` | `auto complex_coulomb_f(std::complex<double> ell, std::complex<double> eta, std::complex<double> rho) -> Result<std::complex<double>>` | F_l(eta, rho) for complex l, eta and rho, DLMF 33.13: 33.2.4 with C_l(eta) of 33.13.1. The cut is rho < 0. |
+| `complex_coulomb_g` | `auto complex_coulomb_g(std::complex<double> ell, std::complex<double> eta, std::complex<double> rho) -> Result<std::complex<double>>` | G_l = (H_l^+ + H_l^-) / 2 |
+| `complex_coulomb_h_plus` | `auto complex_coulomb_h_plus(std::complex<double> ell, std::complex<double> eta, std::complex<double> rho) -> Result<std::complex<double>>` | H_l^+ by 33.2.7 with the principal Whittaker function. The cut is rho = -i t for t > 0. |
+| `complex_coulomb_h_minus` | `auto complex_coulomb_h_minus(std::complex<double> ell, std::complex<double> eta, std::complex<double> rho) -> Result<std::complex<double>>` | H_l^- in the same way. The cut is rho = i t for t > 0. |
 | `coulomb_f` | `auto coulomb_f(double epsilon, int ell, double r) -> Result<double>` | f of 33.14.4, a solution of w'' + (epsilon + 2/r - l(l+1)/r^2) w = 0 |
 | `coulomb_h` | `auto coulomb_h(double epsilon, int ell, double r) -> Result<double>` | h of 33.14.7, the second solution, for r not zero |
 | `coulomb_s` | `auto coulomb_s(double epsilon, int ell, double r) -> Result<double>` | s = (B/2)^(1/2) f, with B = B(epsilon, l) as in 33.14.9 |
 | `coulomb_c` | `auto coulomb_c(double epsilon, int ell, double r) -> Result<double>` | c = (2B)^(-1/2) h, as in 33.14.9 |
+
+For complex arguments the phase sigma_l is half of the difference of the continuous logarithms of Gamma(l + 1 + i eta) and Gamma(l + 1 - i eta). For Re rho > 0, H_l^+ = G_l + i F_l and H_l^- = G_l - i F_l.
 
 ## Relation to `nimblecas.special`
 
@@ -33,8 +39,8 @@ The computation refuses where 512 bits do not reach. For f, h, s and c this happ
 
 | Error | When |
 |---|---|
-| `domain_error` | an argument is not finite; l < 0; rho <= 0 for H; r = 0 where the function is singular; for s, B(epsilon, l) < 0, which makes s imaginary; for c, also B = 0, which is epsilon = -1/k^2 with k = 1, .., l |
-| `not_implemented` | l > 1000; or the bits do not reach, as in the note on limits above |
+| `domain_error` | an argument is not finite; for the complex functions, l + 1 + i eta or l + 1 - i eta is 0, -1, .., and rho = 0 for G and H; for the others, l < 0; rho <= 0 for H; r = 0 where the function is singular; for s, B(epsilon, l) < 0, which makes s imaginary; for c, also B = 0, which is epsilon = -1/k^2 with k = 1, .., l |
+| `not_implemented` | l > 1000; for the complex functions, abs(l) or abs(eta) above 1000 or abs(rho) above 1e5; or the bits do not reach, as in the note on limits above |
 | `overflow` | the modulus is above the range of double |
 
 ## Example

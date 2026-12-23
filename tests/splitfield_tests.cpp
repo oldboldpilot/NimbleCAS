@@ -21,14 +21,14 @@ import nimblecas.testing;
 
 using nimblecas::AlgebraicNumber;
 using nimblecas::AlgebraicPoly;
-using nimblecas::adjoin_root;
-using nimblecas::factor_over_field;
+using nimblecas::adjoin_root_int64;
+using nimblecas::factor_over_field_int64;
 using nimblecas::MathError;
 using nimblecas::NumberField;
 using nimblecas::Rational;
 using nimblecas::RationalPoly;
-using nimblecas::roots_in_field;
-using nimblecas::splitting_field;
+using nimblecas::roots_in_field_int64;
+using nimblecas::splitting_field_int64;
 using nimblecas::testing::TestContext;
 using nimblecas::testing::TestSuite;
 
@@ -54,7 +54,7 @@ auto equals_int(const AlgebraicNumber& x, std::int64_t k) -> bool {
 
 auto main() -> int {
     return TestSuite("nimblecas.splitfield")
-        .test("factor_over_field and roots_in_field split x^2-2 over Q(sqrt2)",
+        .test("factor_over_field_int64 and roots_in_field_int64 split x^2-2 over Q(sqrt2)",
               [](TestContext& t) {
                   const RationalPoly d = rpoly({-2, 0, 1});  // x^2 - 2
                   auto q2 = NumberField::create(d);
@@ -62,16 +62,16 @@ auto main() -> int {
                   if (!q2) return;
                   const AlgebraicPoly f = AlgebraicPoly::embed(*q2, d);
 
-                  auto facs = factor_over_field(*q2, f);
-                  t.expect(facs.has_value(), "factor_over_field succeeds");
+                  auto facs = factor_over_field_int64(*q2, f);
+                  t.expect(facs.has_value(), "factor_over_field_int64 succeeds");
                   if (!facs) return;
                   t.expect(facs->size() == 2, "x^2-2 splits into two factors over Q(sqrt2)");
                   for (const auto& fac : *facs) {
                       t.expect(fac.degree() == 1, "each factor is linear");
                   }
 
-                  auto rts = roots_in_field(*q2, f);
-                  t.expect(rts.has_value(), "roots_in_field succeeds");
+                  auto rts = roots_in_field_int64(*q2, f);
+                  t.expect(rts.has_value(), "roots_in_field_int64 succeeds");
                   if (!rts) return;
                   t.expect(rts->size() == 2, "two roots lie in Q(sqrt2)");
                   for (const auto& r : *rts) {
@@ -79,15 +79,15 @@ auto main() -> int {
                       t.expect(sq.has_value() && equals_int(*sq, 2), "root^2 == 2");
                   }
               })
-        .test("adjoin_root(x^2-3 / Q(sqrt2)) builds Q(sqrt2,sqrt3) of degree 4",
+        .test("adjoin_root_int64(x^2-3 / Q(sqrt2)) builds Q(sqrt2,sqrt3) of degree 4",
               [](TestContext& t) {
                   auto q2 = NumberField::create(rpoly({-2, 0, 1}));  // Q(sqrt2)
                   t.expect(q2.has_value(), "Q(sqrt2) constructs");
                   if (!q2) return;
                   const AlgebraicPoly g = AlgebraicPoly::embed(*q2, rpoly({-3, 0, 1}));  // x^2 - 3
 
-                  auto adj = adjoin_root(*q2, g);
-                  t.expect(adj.has_value(), "adjoin_root succeeds");
+                  auto adj = adjoin_root_int64(*q2, g);
+                  t.expect(adj.has_value(), "adjoin_root_int64 succeeds");
                   if (!adj) return;
                   t.expect(adj->field.degree() == 4, "M = Q(sqrt2,sqrt3) has degree 4");
 
@@ -97,16 +97,16 @@ auto main() -> int {
                   auto rt2 = adj->root.multiply(adj->root);
                   t.expect(rt2.has_value() && equals_int(*rt2, 3), "adjoined root squares to 3 in M");
               })
-        .test("splitting_field(x^3-2) has degree 6 with three distinct cube-roots of 2",
+        .test("splitting_field_int64(x^3-2) has degree 6 with three distinct cube-roots of 2",
               [](TestContext& t) {
                   std::vector<RationalPoly> irr{rpoly({-2, 0, 0, 1})};  // x^3 - 2
-                  auto sf = splitting_field(irr, 12);
+                  auto sf = splitting_field_int64(irr, 12);
                   if (!sf) {
                       // The full splitting-field driver is bounded by int64 Rational overflow in
                       // the Trager norm: x^3-2 needs a degree-9 then degree-18 norm. An honest
                       // not_implemented / overflow at that edge is Rule-32-correct (jordan_structure
                       // remains the exact fallback); a domain_error would signal a real guard bug.
-                      std::println("  x^3-2 splitting_field failed: not_impl={} overflow={} domain={}",
+                      std::println("  x^3-2 splitting_field_int64 failed: not_impl={} overflow={} domain={}",
                                    sf == std::unexpected(MathError::not_implemented),
                                    sf == std::unexpected(MathError::overflow),
                                    sf == std::unexpected(MathError::domain_error));
@@ -129,12 +129,12 @@ auto main() -> int {
                                !group[1].is_equal(group[2]),
                            "the three roots are distinct");
               })
-        .test("splitting_field(x^3-3x-1) is the cyclic cubic's own degree-3 field",
+        .test("splitting_field_int64(x^3-3x-1) is the cyclic cubic's own degree-3 field",
               [](TestContext& t) {
                   std::vector<RationalPoly> irr{rpoly({-1, -3, 0, 1})};  // x^3 - 3x - 1
-                  auto sf = splitting_field(irr, 12);
+                  auto sf = splitting_field_int64(irr, 12);
                   if (!sf) {
-                      std::println("  x^3-3x-1 splitting_field failed: not_impl={} overflow={} domain={}",
+                      std::println("  x^3-3x-1 splitting_field_int64 failed: not_impl={} overflow={} domain={}",
                                    sf == std::unexpected(MathError::not_implemented),
                                    sf == std::unexpected(MathError::overflow),
                                    sf == std::unexpected(MathError::domain_error));
@@ -163,17 +163,17 @@ auto main() -> int {
                                !group[1].is_equal(group[2]),
                            "the three roots are distinct");
               })
-        .test("splitting_field honours the degree cap (not_implemented)",
+        .test("splitting_field_int64 honours the degree cap (not_implemented)",
               [](TestContext& t) {
                   std::vector<RationalPoly> irr{rpoly({-2, 0, 0, 1})};  // x^3 - 2 needs degree 6
-                  auto sf = splitting_field(irr, 2);                    // cap too small
+                  auto sf = splitting_field_int64(irr, 2);                    // cap too small
                   t.expect(!sf.has_value() && sf == std::unexpected(MathError::not_implemented),
                            "a degree cap the input exceeds yields not_implemented");
               })
-        .test("splitting_field accepts the largest degree cap",
+        .test("splitting_field_int64 accepts the largest degree cap",
               [](TestContext& t) {
                   std::vector<RationalPoly> irr{rpoly({-2, 0, 1})};  // x^2 - 2
-                  auto sf = splitting_field(irr, std::numeric_limits<std::int64_t>::max());
+                  auto sf = splitting_field_int64(irr, std::numeric_limits<std::int64_t>::max());
                   t.expect(sf.has_value() && sf->field.degree() == 2,
                            "x^2 - 2 splits in a field of degree 2");
               })

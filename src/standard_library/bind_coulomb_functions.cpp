@@ -25,6 +25,10 @@ static auto bind_coulomb_functions_0(nimblecas::Library& library) -> void {
     library.add("coulomb_functions", "coulomb_h", [](const double& a0, const int& a1, const double& a2) { return coulomb_h(a0, a1, a2); });
     library.add("coulomb_functions", "coulomb_s", [](const double& a0, const int& a1, const double& a2) { return coulomb_s(a0, a1, a2); });
     library.add("coulomb_functions", "coulomb_c", [](const double& a0, const int& a1, const double& a2) { return coulomb_c(a0, a1, a2); });
+    library.add("coulomb_functions", "complex_coulomb_f", [](const std::complex<double>& a0, const std::complex<double>& a1, const std::complex<double>& a2) { return complex_coulomb_f(a0, a1, a2); });
+    library.add("coulomb_functions", "complex_coulomb_g", [](const std::complex<double>& a0, const std::complex<double>& a1, const std::complex<double>& a2) { return complex_coulomb_g(a0, a1, a2); });
+    library.add("coulomb_functions", "complex_coulomb_h_plus", [](const std::complex<double>& a0, const std::complex<double>& a1, const std::complex<double>& a2) { return complex_coulomb_h_plus(a0, a1, a2); });
+    library.add("coulomb_functions", "complex_coulomb_h_minus", [](const std::complex<double>& a0, const std::complex<double>& a1, const std::complex<double>& a2) { return complex_coulomb_h_minus(a0, a1, a2); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

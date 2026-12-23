@@ -17,8 +17,8 @@ says so with `not_converged`; it never guesses.
 | Number of representations as a sum of four squares | `diophantine` | `four_squares_count` |
 | Hermite normal form over Z | `diophantine` | `hermite_normal_form` |
 | Lattice reduction (LLL) | `diophantine` | `lll_reduce` |
-| Counting: factorial, binomial, Catalan, Fibonacci, Stirling numbers | `combinatorics` | `factorial`, `binomial`, `catalan`, `fibonacci`, `stirling_second` |
-| Bernoulli numbers | `combinatorics` | `bernoulli` |
+| Counting: factorial, binomial, Catalan, Fibonacci, Stirling numbers | `bigcombinatorics` | `factorial`, `binomial`, `catalan`, `fibonacci`, `stirling_second`; with results in 64 bits: `combinatorics` |
+| Bernoulli numbers | `bernoulli_polynomials` | `bernoulli_number` |
 | p-adic numbers, Hensel lifting of roots | `padic` | `hensel_lift`, `padic_roots` |
 
 ## Examples

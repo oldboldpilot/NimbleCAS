@@ -4,7 +4,12 @@
 module nimblecas.quantum_states;
 
 import std;
+import nimblecas.cmatrix;
+import nimblecas.complex;
 import nimblecas.core;
+import nimblecas.eigensolve;
+import nimblecas.gamma_matrices;
+import nimblecas.ratpoly;
 
 namespace nimblecas {
 
@@ -289,63 +294,22 @@ auto hermitian_spectrum(const StateMatrix& a) -> Result<HermitianSpectrum> {
         return domain<HermitianSpectrum>();
     }
     const std::size_t n = a.dimension();
-    // Jacobi rotations. The rows of `v` are the conjugated eigenvectors while it runs.
-    StateMatrix m = plus(a, a.adjoint()).scaled(0.5);
-    StateMatrix v = StateMatrix::identity(n);
-    const double scale = m.size();
-    bool done = n == 1 || scale == 0.0;
-    for (int sweep = 0; sweep < 60 && !done; ++sweep) {
-        done = true;
-        for (std::size_t p = 0; p < n; ++p) {
-            for (std::size_t q = p + 1; q < n; ++q) {
-                const cd off = m.at(p, q);
-                const double size = std::abs(off);
-                if (size <= 2.5e-16 * scale) {  // the rounding of an entry
-                    continue;
-                }
-                done = false;
-                // The rotation for the real matrix that is left when the phase of `off` is taken out.
-                const double theta = (m.at(q, q).real() - m.at(p, p).real()) / (2 * size);
-                const double t = (theta < 0 ? -1.0 : 1.0) / (std::abs(theta) + std::hypot(theta, 1.0));
-                const double c = 1 / std::hypot(t, 1.0);
-                const double s = t * c;
-                const cd phase = off / size;
-                const auto rotate = [&](StateMatrix& x) {
-                    for (auto&& [u, w] : std::views::zip(x.row(p), x.row(q))) {
-                        const cd old = u;
-                        u = c * old - s * phase * w;
-                        w = s * old + c * phase * w;
-                    }
-                };
-                rotate(m);  // U m
-                for (std::size_t i = 0; i < n; ++i) {  // times U+
-                    const cd u = m.at(i, p);
-                    const cd w = m.at(i, q);
-                    m.set(i, p, c * u - s * std::conj(phase) * w);
-                    m.set(i, q, s * u + c * std::conj(phase) * w);
-                }
-                m.set(p, q, 0.0);
-                m.set(q, p, 0.0);
-                rotate(v);
+    const StateMatrix even = plus(a, a.adjoint()).scaled(0.5);
+    DenseMatrix dense(n, n);
+    for (std::size_t i = 0; i < n; ++i) {
+        std::ranges::copy(even.row(i), dense.row(i).begin());
+    }
+    return jacobi_eigen(dense).transform([n](const EigenSpectrum& found) {
+        HermitianSpectrum out{.values = {}, .vectors = StateMatrix(n)};
+        for (std::size_t j = 0; j < n; ++j) {
+            const EigenPair& pair = found.pairs.at(j);
+            out.values.push_back(pair.value.real());
+            for (std::size_t i = 0; i < n; ++i) {
+                out.vectors.set(i, j, pair.vector.at(i));
             }
         }
-    }
-    if (!done) {
-        return make_error<HermitianSpectrum>(MathError::not_converged);
-    }
-    std::vector<std::pair<double, std::size_t>> order;
-    for (std::size_t i = 0; i < n; ++i) {
-        order.emplace_back(m.at(i, i).real(), i);
-    }
-    std::ranges::sort(order);
-    HermitianSpectrum out{.values = {}, .vectors = StateMatrix(n)};
-    for (const auto& [column, entry] : std::views::zip(std::views::iota(std::size_t{0}), order)) {
-        out.values.push_back(entry.first);
-        for (const auto& [i, x] : std::views::zip(std::views::iota(std::size_t{0}), v.row(entry.second))) {
-            out.vectors.set(i, column, std::conj(x));
-        }
-    }
-    return out;
+        return out;
+    });
 }
 auto hermitian_function(const StateMatrix& a, const std::function<cd(double)>& f) -> Out {
     if (!f) {
@@ -791,15 +755,20 @@ auto fermion_quadratic(const StateMatrix& h) -> Out {
 // --- Dirac -------------------------------------------------------------------
 
 auto dirac_gamma(std::int64_t mu) -> Out {
-    const cd i = i_unit;
-    switch (mu) {
-        case 0: return StateMatrix::from_rows({{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, -1, 0}, {0, 0, 0, -1}});
-        case 1: return StateMatrix::from_rows({{0, 0, 0, 1}, {0, 0, 1, 0}, {0, -1, 0, 0}, {-1, 0, 0, 0}});
-        case 2: return StateMatrix::from_rows({{0, 0, 0, -i}, {0, 0, i, 0}, {0, i, 0, 0}, {-i, 0, 0, 0}});
-        case 3: return StateMatrix::from_rows({{0, 0, 1, 0}, {0, 0, 0, -1}, {-1, 0, 0, 0}, {0, 1, 0, 0}});
-        case 5: return StateMatrix::from_rows({{0, 0, 1, 0}, {0, 0, 0, 1}, {1, 0, 0, 0}, {0, 1, 0, 0}});
-        default: return domain();
+    if (mu < 0 || mu == 4 || mu > 5) {
+        return domain();
     }
+    return space_time_gammas(SpinorBasis::dirac).transform([&](const std::array<ComplexMatrix, 5>& all) {
+        const ComplexMatrix& g = all[static_cast<std::size_t>(std::min<std::int64_t>(mu, 4))];
+        StateMatrix out(g.rows());
+        for (std::size_t i = 0; i < g.rows(); ++i) {
+            for (std::size_t j = 0; j < g.cols(); ++j) {
+                // Whole numbers.
+                out.set(i, j, {static_cast<double>(g.at(i, j).real().numerator()), static_cast<double>(g.at(i, j).imag().numerator())});
+            }
+        }
+        return out;
+    });
 }
 auto dirac_spinor(double mass, const std::array<double, 3>& momentum, bool up) -> Result<std::array<cd, 4>> {
     using Spinor = std::array<cd, 4>;

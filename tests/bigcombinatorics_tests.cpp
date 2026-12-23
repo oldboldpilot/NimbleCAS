@@ -35,29 +35,19 @@ using nimblecas::subfactorial;
 // Non-clashing int64 functions used for cross-checking (names unique to
 // nimblecas.combinatorics).
 using nimblecas::permutations;
-using nimblecas::stirling_first;
+using nimblecas::factorial;
+using nimblecas::binomial;
+using nimblecas::catalan;
+using nimblecas::fibonacci;
+using nimblecas::stirling_second;
+using nimblecas::factorial_int64;
+using nimblecas::binomial_int64;
+using nimblecas::catalan_int64;
+using nimblecas::fibonacci_int64;
+using nimblecas::stirling_second_int64;
+using nimblecas::stirling_first_int64;
 
 namespace {
-
-// factorial/binomial/catalan/fibonacci/stirling_second are exported by BOTH modules and
-// differ only in return type, so a direct call with both imported is ambiguous. Binding a
-// function reference of the wanted type selects the overload ([over.over]).
-using BigFn1 = Result<BigInt>(std::int64_t);
-using BigFn2 = Result<BigInt>(std::int64_t, std::int64_t);
-using I64Fn1 = Result<std::int64_t>(std::int64_t);
-using I64Fn2 = Result<std::int64_t>(std::int64_t, std::int64_t);
-
-BigFn1& bg_factorial = nimblecas::factorial;
-BigFn2& bg_binomial = nimblecas::binomial;
-BigFn1& bg_catalan = nimblecas::catalan;
-BigFn1& bg_fibonacci = nimblecas::fibonacci;
-BigFn2& bg_stirling2 = nimblecas::stirling_second;
-
-I64Fn1& i64_factorial = nimblecas::factorial;
-I64Fn2& i64_binomial = nimblecas::binomial;
-I64Fn1& i64_catalan = nimblecas::catalan;
-I64Fn1& i64_fibonacci = nimblecas::fibonacci;
-I64Fn2& i64_stirling2 = nimblecas::stirling_second;
 
 // True when a successful Result<BigInt> renders to exactly the decimal string s.
 [[nodiscard]] auto big_is(const Result<BigInt>& r, std::string_view s) -> bool {
@@ -78,44 +68,44 @@ auto main() -> int {
     return TestSuite("nimblecas.bigcombinatorics")
         .test("factorial",
               [](TestContext& t) {
-                  t.expect(big_is(bg_factorial(0), "1"), "0! = 1");
-                  t.expect(big_is(bg_factorial(1), "1"), "1! = 1");
-                  t.expect(big_is(bg_factorial(5), "120"), "5! = 120");
-                  t.expect(big_is(bg_factorial(10), "3628800"), "10! = 3628800");
+                  t.expect(big_is(factorial(0), "1"), "0! = 1");
+                  t.expect(big_is(factorial(1), "1"), "1! = 1");
+                  t.expect(big_is(factorial(5), "120"), "5! = 120");
+                  t.expect(big_is(factorial(10), "3628800"), "10! = 3628800");
                   // 20! is the largest factorial that fits int64; still exact here.
-                  t.expect(big_is(bg_factorial(20), "2432902008176640000"),
+                  t.expect(big_is(factorial(20), "2432902008176640000"),
                            "20! = 2432902008176640000");
                   // 25! overflows int64 (21! already does) but is exact as a BigInt.
-                  t.expect(big_is(bg_factorial(25), "15511210043330985984000000"),
+                  t.expect(big_is(factorial(25), "15511210043330985984000000"),
                            "25! is exact beyond int64");
                   // 50! to its full 65-digit decimal expansion.
-                  t.expect(big_is(bg_factorial(50),
+                  t.expect(big_is(factorial(50),
                                   "3041409320171337804361260816606476884437764156896"
                                   "0512000000000000"),
                            "50! full digit string");
-                  t.expect(bg_factorial(-1) == std::unexpected(MathError::domain_error),
+                  t.expect(factorial(-1) == std::unexpected(MathError::domain_error),
                            "negative factorial is a domain error");
               })
         .test("binomial",
               [](TestContext& t) {
-                  t.expect(big_is(bg_binomial(52, 5), "2598960"), "C(52, 5) = 2598960");
-                  t.expect(big_is(bg_binomial(10, 0), "1"), "C(10, 0) = 1");
-                  t.expect(big_is(bg_binomial(10, 10), "1"), "C(10, 10) = 1");
-                  t.expect(big_is(bg_binomial(5, 7), "0"), "C(5, 7) = 0 (k > n)");
-                  t.expect(big_is(bg_binomial(5, -1), "0"), "C(5, -1) = 0 (k < 0)");
+                  t.expect(big_is(binomial(52, 5), "2598960"), "C(52, 5) = 2598960");
+                  t.expect(big_is(binomial(10, 0), "1"), "C(10, 0) = 1");
+                  t.expect(big_is(binomial(10, 10), "1"), "C(10, 10) = 1");
+                  t.expect(big_is(binomial(5, 7), "0"), "C(5, 7) = 0 (k > n)");
+                  t.expect(big_is(binomial(5, -1), "0"), "C(5, -1) = 0 (k < 0)");
                   // The exact 30-digit central binomial coefficient C(100, 50).
-                  t.expect(big_is(bg_binomial(100, 50),
+                  t.expect(big_is(binomial(100, 50),
                                   "100891344545564193334812497256"),
                            "C(100, 50) = 100891344545564193334812497256");
                   // Symmetry C(n, k) == C(n, n-k) on a large, beyond-int64 case.
-                  t.expect(bg_binomial(100, 30).value() == bg_binomial(100, 70).value(),
+                  t.expect(binomial(100, 30).value() == binomial(100, 70).value(),
                            "C(100, 30) == C(100, 70) (symmetry)");
                   // Pascal's rule C(n, k) == C(n-1, k-1) + C(n-1, k) on large n.
-                  t.expect(bg_binomial(200, 100).value() ==
-                               bg_binomial(199, 99).value().add(
-                                   bg_binomial(199, 100).value()),
+                  t.expect(binomial(200, 100).value() ==
+                               binomial(199, 99).value().add(
+                                   binomial(199, 100).value()),
                            "C(200, 100) == C(199, 99) + C(199, 100) (Pascal)");
-                  t.expect(bg_binomial(-1, 0) == std::unexpected(MathError::domain_error),
+                  t.expect(binomial(-1, 0) == std::unexpected(MathError::domain_error),
                            "negative n is a domain error");
               })
         .test("multinomial",
@@ -131,7 +121,7 @@ auto main() -> int {
                            "multinomial() = 1 (empty product)");
                   // Two-part multinomial reduces to a binomial: (30+70)!/(30!70!)==C(100,30).
                   const std::array<std::int64_t, 2> two{30, 70};
-                  t.expect(multinomial(two).value() == bg_binomial(100, 30).value(),
+                  t.expect(multinomial(two).value() == binomial(100, 30).value(),
                            "multinomial(30,70) == C(100, 30)");
                   const std::array<std::int64_t, 2> bad{-1, 2};
                   t.expect(multinomial(bad) == std::unexpected(MathError::domain_error),
@@ -141,18 +131,18 @@ auto main() -> int {
               [](TestContext& t) {
                   const std::array<std::string_view, 6> expected{"1", "1", "2", "5", "14", "42"};
                   for (std::int64_t n = 0; n < 6; ++n) {
-                      t.expect(big_is(bg_catalan(n), expected[static_cast<std::size_t>(n)]),
+                      t.expect(big_is(catalan(n), expected[static_cast<std::size_t>(n)]),
                                "Catalan(0..5) = 1, 1, 2, 5, 14, 42");
                   }
                   // Catalan(20) is exact here (the int64 module overflows from n = 36).
-                  t.expect(big_is(bg_catalan(20), "6564120420"),
+                  t.expect(big_is(catalan(20), "6564120420"),
                            "Catalan(20) = 6564120420");
                   // Cross-identity: C_n == C(2n, n) - C(2n, n+1).
-                  t.expect(bg_catalan(25).value() ==
-                               bg_binomial(50, 25).value().subtract(
-                                   bg_binomial(50, 26).value()),
+                  t.expect(catalan(25).value() ==
+                               binomial(50, 25).value().subtract(
+                                   binomial(50, 26).value()),
                            "Catalan(25) == C(50,25) - C(50,26)");
-                  t.expect(bg_catalan(-1) == std::unexpected(MathError::domain_error),
+                  t.expect(catalan(-1) == std::unexpected(MathError::domain_error),
                            "negative index is a domain error");
               })
         .test("falling_and_rising_factorial",
@@ -197,14 +187,14 @@ auto main() -> int {
               })
         .test("fibonacci",
               [](TestContext& t) {
-                  t.expect(big_is(bg_fibonacci(0), "0"), "F(0) = 0");
-                  t.expect(big_is(bg_fibonacci(1), "1"), "F(1) = 1");
-                  t.expect(big_is(bg_fibonacci(2), "1"), "F(2) = 1");
-                  t.expect(big_is(bg_fibonacci(10), "55"), "F(10) = 55");
-                  t.expect(big_is(bg_fibonacci(100), "354224848179261915075"),
+                  t.expect(big_is(fibonacci(0), "0"), "F(0) = 0");
+                  t.expect(big_is(fibonacci(1), "1"), "F(1) = 1");
+                  t.expect(big_is(fibonacci(2), "1"), "F(2) = 1");
+                  t.expect(big_is(fibonacci(10), "55"), "F(10) = 55");
+                  t.expect(big_is(fibonacci(100), "354224848179261915075"),
                            "F(100) = 354224848179261915075");
                   // F(200) is far beyond int64 (F(93) already overflows it).
-                  t.expect(big_is(bg_fibonacci(200),
+                  t.expect(big_is(fibonacci(200),
                                   "280571172992510140037611932413038677189525"),
                            "F(200) is exact beyond int64");
                   // Fast doubling must agree with the naive iterative recurrence.
@@ -216,14 +206,14 @@ auto main() -> int {
                   }
                   bool all_match = true;
                   for (std::int64_t i = 0; i <= 50; ++i) {
-                      if (bg_fibonacci(i).value().to_string() !=
+                      if (fibonacci(i).value().to_string() !=
                           naive[static_cast<std::size_t>(i)].to_string()) {
                           all_match = false;
                       }
                   }
                   t.expect(all_match,
                            "fast-doubling F(n) matches naive iterative F(n) for n in 0..50");
-                  t.expect(bg_fibonacci(-1) == std::unexpected(MathError::domain_error),
+                  t.expect(fibonacci(-1) == std::unexpected(MathError::domain_error),
                            "negative index is a domain error");
               })
         .test("lucas",
@@ -235,30 +225,30 @@ auto main() -> int {
                   t.expect(big_is(lucas(50), "28143753123"), "L(50) = 28143753123");
                   // Identity L(n) == F(n-1) + F(n+1) == 2 F(n+1) - F(n).
                   t.expect(lucas(40).value() ==
-                               bg_fibonacci(41).value().add(bg_fibonacci(41).value())
-                                   .subtract(bg_fibonacci(40).value()),
+                               fibonacci(41).value().add(fibonacci(41).value())
+                                   .subtract(fibonacci(40).value()),
                            "L(40) == 2 F(41) - F(40)");
                   t.expect(lucas(-1) == std::unexpected(MathError::domain_error),
                            "negative index is a domain error");
               })
         .test("stirling_second",
               [](TestContext& t) {
-                  t.expect(big_is(bg_stirling2(0, 0), "1"), "S(0, 0) = 1");
-                  t.expect(big_is(bg_stirling2(4, 2), "7"), "S(4, 2) = 7");
-                  t.expect(big_is(bg_stirling2(5, 3), "25"), "S(5, 3) = 25");
-                  t.expect(big_is(bg_stirling2(10, 3), "9330"), "S(10, 3) = 9330");
-                  t.expect(big_is(bg_stirling2(3, 0), "0"), "S(3, 0) = 0");
-                  t.expect(big_is(bg_stirling2(3, 5), "0"), "S(3, 5) = 0 (k > n)");
+                  t.expect(big_is(stirling_second(0, 0), "1"), "S(0, 0) = 1");
+                  t.expect(big_is(stirling_second(4, 2), "7"), "S(4, 2) = 7");
+                  t.expect(big_is(stirling_second(5, 3), "25"), "S(5, 3) = 25");
+                  t.expect(big_is(stirling_second(10, 3), "9330"), "S(10, 3) = 9330");
+                  t.expect(big_is(stirling_second(3, 0), "0"), "S(3, 0) = 0");
+                  t.expect(big_is(stirling_second(3, 5), "0"), "S(3, 5) = 0 (k > n)");
                   // Row sum: sum_k S(n, k) == Bell(n).
                   BigInt row_sum{};
                   for (std::int64_t k = 0; k <= 10; ++k) {
-                      row_sum = row_sum.add(bg_stirling2(10, k).value());
+                      row_sum = row_sum.add(stirling_second(10, k).value());
                   }
                   t.expect(row_sum == bell(10).value(),
                            "sum_k S(10, k) == Bell(10)");
-                  t.expect(bg_stirling2(-1, 0) == std::unexpected(MathError::domain_error),
+                  t.expect(stirling_second(-1, 0) == std::unexpected(MathError::domain_error),
                            "negative n is a domain error");
-                  t.expect(bg_stirling2(2, -1) == std::unexpected(MathError::domain_error),
+                  t.expect(stirling_second(2, -1) == std::unexpected(MathError::domain_error),
                            "negative k is a domain error");
               })
         .test("stirling_first_unsigned",
@@ -273,7 +263,7 @@ auto main() -> int {
                   for (std::int64_t k = 0; k <= 6; ++k) {
                       row_sum = row_sum.add(stirling_first_unsigned(6, k).value());
                   }
-                  t.expect(row_sum == bg_factorial(6).value(),
+                  t.expect(row_sum == factorial(6).value(),
                            "sum_k c(6, k) == 6! = 720");
                   t.expect(stirling_first_unsigned(-1, 0) == std::unexpected(MathError::domain_error),
                            "negative n is a domain error");
@@ -330,10 +320,10 @@ auto main() -> int {
                   // Identity n! == sum_k C(n,k) !k, exercised at n = 25 (25! is beyond int64).
                   BigInt s{};
                   for (std::int64_t k = 0; k <= 25; ++k) {
-                      s = s.add(bg_binomial(25, k).value().multiply(
+                      s = s.add(binomial(25, k).value().multiply(
                           subfactorial(k).value()));
                   }
-                  t.expect(s == bg_factorial(25).value(),
+                  t.expect(s == factorial(25).value(),
                            "sum_k C(25,k) !k == 25! (exact beyond int64)");
                   t.expect(subfactorial(-1) == std::unexpected(MathError::domain_error),
                            "negative index is a domain error");
@@ -362,7 +352,7 @@ auto main() -> int {
                   for (std::int64_t k = 0; k <= 5; ++k) {
                       row_sum = row_sum.add(eulerian_number(6, k).value());
                   }
-                  t.expect(row_sum == bg_factorial(6).value(),
+                  t.expect(row_sum == factorial(6).value(),
                            "sum_k <6,k> == 6! = 720");
                   t.expect(big_is(eulerian_number(3, 5), "0"), "<3,5> = 0 (k >= n)");
                   t.expect(eulerian_number(-1, 0) == std::unexpected(MathError::domain_error),
@@ -376,7 +366,7 @@ auto main() -> int {
                   // it exactly (compared as decimal text).
                   bool fact_ok = true;
                   for (std::int64_t n = 0; n <= 20; ++n) {
-                      if (!matches_i64(bg_factorial(n), i64_factorial(n))) {
+                      if (!matches_i64(factorial(n), factorial_int64(n))) {
                           fact_ok = false;
                       }
                   }
@@ -384,7 +374,7 @@ auto main() -> int {
 
                   bool fib_ok = true;
                   for (std::int64_t n = 0; n <= 90; ++n) {
-                      if (!matches_i64(bg_fibonacci(n), i64_fibonacci(n))) {
+                      if (!matches_i64(fibonacci(n), fibonacci_int64(n))) {
                           fib_ok = false;
                       }
                   }
@@ -392,28 +382,28 @@ auto main() -> int {
 
                   bool cat_ok = true;
                   for (std::int64_t n = 0; n <= 15; ++n) {
-                      if (!matches_i64(bg_catalan(n), i64_catalan(n))) {
+                      if (!matches_i64(catalan(n), catalan_int64(n))) {
                           cat_ok = false;
                       }
                   }
                   t.expect(cat_ok, "catalan(n) matches int64 module for n in 0..15");
 
-                  t.expect(matches_i64(bg_binomial(52, 5), i64_binomial(52, 5)),
+                  t.expect(matches_i64(binomial(52, 5), binomial_int64(52, 5)),
                            "binomial(52, 5) matches int64 module");
-                  t.expect(matches_i64(bg_binomial(30, 15), i64_binomial(30, 15)),
+                  t.expect(matches_i64(binomial(30, 15), binomial_int64(30, 15)),
                            "binomial(30, 15) matches int64 module");
-                  t.expect(matches_i64(bg_binomial(62, 31), i64_binomial(62, 31)),
+                  t.expect(matches_i64(binomial(62, 31), binomial_int64(62, 31)),
                            "binomial(62, 31) matches int64 module");
 
-                  t.expect(matches_i64(bg_stirling2(9, 4), i64_stirling2(9, 4)),
+                  t.expect(matches_i64(stirling_second(9, 4), stirling_second_int64(9, 4)),
                            "stirling_second(9, 4) matches int64 module");
 
                   // falling_factorial mirrors the int64 permutations (falling factorial).
                   t.expect(matches_i64(falling_factorial(6, 4), permutations(6, 4)),
                            "falling_factorial(6, 4) matches int64 permutations(6, 4)");
                   // stirling_first_unsigned mirrors the int64 unsigned stirling_first.
-                  t.expect(matches_i64(stirling_first_unsigned(7, 3), stirling_first(7, 3)),
-                           "stirling_first_unsigned(7, 3) matches int64 stirling_first(7, 3)");
+                  t.expect(matches_i64(stirling_first_unsigned(7, 3), stirling_first_int64(7, 3)),
+                           "stirling_first_unsigned(7, 3) matches int64 stirling_first_int64(7, 3)");
               })
         .test("arguments_that_cannot_be_computed",
               [](TestContext& t) {

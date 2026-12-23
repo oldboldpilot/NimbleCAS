@@ -75,6 +75,35 @@ RULES = {
 }
 
 
+# Members named value() that are no read of a result: the file, the type, the receivers and their number.
+# A call on another receiver is a violation, and when there are more calls than this, all of them count. An
+# entry with too large a number is an error. A new module names its accessor otherwise, or is entered here.
+ACCESSORS = {
+    "src/bigsplitfield/bigsplitfield.cppm": ("BigAlgebraicNumber", r"ci|cj|c|x", 4),
+    "src/bindings/bindings.cpp": ("AlgebraicNumber", r"a", 1),
+    "src/graph_algorithms/routes.cpp": ("the node of a std::set", r"next", 1),
+    "src/hypergeometric_functions/hypergeometric_functions.cpp": ("WideBall", r"b|z|first", 5),
+    "src/hypergeometric_functions/pfq_continued.cpp": ("WideBall", r"v|factor|log_of_minus\(-?\w+\)", 4),
+    "src/infinite_products/infinite_products.cpp": ("GammaQuotient, which makes a result", r"GammaQuotient\(above, below\)", 1),
+    "src/integer_programming/integer_programming.cpp": ("Dictionary", r"d", 4),
+    "src/mathieu_functions/mathieu_functions.cpp": ("WideBall", r"above|first|start\([01]\.0\)", 4),
+    "src/matrix_argument_functions/matrix_argument_functions.cpp": ("WideBall", r"ball_pi\(\)", 2),
+    "src/meijer_g/meijer_g.cpp": ("WideBall", r"x|factor", 2),
+    "src/odesolve/explicit.cpp": ("TableauEntry", r"t\.\w+\.at\([^()]+\)", 7),
+    "src/odesolve/geometric.cpp": ("TableauEntry", r"tableau\.\w+\.at\([^()]+\)", 4),
+    "src/oscillatory/oscillatory.cpp": ("Panel", r"p", 1),
+    "src/parabolic_cylinder_w/parabolic_cylinder_w.cpp": ("WideBall", r"v|quotient", 2),
+    "src/pricing/pricing.cppm": ("Portfolio, which makes a result", r"book", 1),
+    "src/q_functions/q_functions.cpp": ("Total, which makes a result", r"total", 7),
+    "src/quadrature/quadrature.cpp": ("Sum", r"value|error|sum", 3),
+    "src/riemann_theta/riemann_theta.cpp": ("Sum", r"sum", 1),
+    "src/sorting/sorting.cppm": ("Tracked", r"a|b|e", 3),
+    "src/spheroidal_functions/spheroidal_functions.cpp": ("WideBall", r"e\.at_zero|ball_pi\(\)|above|top", 4),
+    "src/splitfield/splitfield.cppm": ("AlgebraicNumber", r"ci|cj|x", 3),
+    "src/wide_linear_ode/wide_linear_ode.cpp": ("WideBall", r"start\.(?:value|derivative)", 4),
+    "src/zeta_functions/zeta_functions.cpp": ("WideBall", r"term", 2),
+}
+
 # Modules that write programs. Their literals are code too, so the raw-pointer rule reads them.
 EMITTERS = re.compile(r"src/(?:\w+_compile|jit|tape|gpu)/|tools/")
 
@@ -86,10 +115,14 @@ def sources():
                 yield path.relative_to(ROOT).as_posix(), path
 
 
-def occurrences(path, pattern):
+def without_comments(path):
     # Blank comments and literals line by line, so that line numbers stay right.
     text = path.read_text("utf-8", errors="replace").replace("\r\n", "\n").replace(MAIN, "", 1)
-    clean = strip(re.sub(r"/\*.*?\*/", lambda m: "\n" * m[0].count("\n"), text, flags=re.S))
+    return strip(re.sub(r"/\*.*?\*/", lambda m: "\n" * m[0].count("\n"), text, flags=re.S))
+
+
+def occurrences(path, pattern):
+    clean = without_comments(path)
     # An include directive names a header, which strip() leaves alone.
     return [clean.count("\n", 0, m.start()) + 1 for m in re.finditer(pattern, clean, re.M)]
 
@@ -112,8 +145,19 @@ def emitted(path, pattern):
     return found
 
 
+def accessor_calls(name, clean):
+    """The ends of the calls that ACCESSORS names."""
+    return {m.end() for m in re.finditer(rf"(?<![\w.>)\]])(?:{ACCESSORS[name][1]})\.value\(\)", clean)}
+
+
 def found_in(name, path, rule):
     pattern = RULES[rule][1]
+    if rule == "unchecked-value" and name in ACCESSORS:
+        clean = without_comments(path)
+        known = accessor_calls(name, clean)
+        if len(known) > ACCESSORS[name][2]:
+            known = set()
+        return [clean.count("\n", 0, m.start()) + 1 for m in re.finditer(pattern, clean) if m.end() not in known]
     found = occurrences(path, pattern)
     if rule == "raw-pointer" and EMITTERS.match(name):
         found += emitted(path, pattern)
@@ -189,6 +233,11 @@ def main(arguments):
         print(__doc__)
         return 2
     problems = authorship()
+    for name, (_, _, expected) in ACCESSORS.items():
+        path = ROOT / name
+        present = len(accessor_calls(name, without_comments(path))) if path.exists() else 0
+        if present < expected:
+            problems.append(f"{name}: {present} of the {expected} accessors that ACCESSORS lists")
     for key in sorted(set(counts) | set(baseline)):
         rule, name = key
         if counts[key] > baseline[key]:

@@ -19,7 +19,7 @@ import nimblecas.svd;
 
 Depends on [`core`](core.md), [`eigensolve`](eigensolve.md) (`real_jacobi_svd`, the library's one Jacobi SVD kernel), [`ratpoly`](ratpoly.md) (`Rational`),
 [`matrix`](matrix.md) (the exact rational `Matrix`, and `gram_matrix`'s
-`transpose`/`multiply`), [`eigen`](eigen.md) (`rational_eigenvalues`, the
+`transpose`/`multiply`), [`eigen`](eigen.md) (`rational_eigenvalues_int64`, the
 source of `exact_singular_value_squares`), and [`eigensolve`](eigensolve.md)
 (`real_jacobi_svd`, the SVD kernel that `svd` runs).
 
@@ -185,7 +185,7 @@ polar(std::vector<double>{1, 2, 3, 4, 5, 6}, 2).error();  // domain_error (size 
   exact Gram-Schmidt QR over `Q`, numeric Householder QR, and numeric real
   Schur form; supplies `orthonormality_defect` used to verify `U`/`V` here.
 - [`nimblecas.eigen`](eigen.md) — the exact rational eigenvalues of `AᵀA` that
-  `exact_singular_value_squares` reads off via `rational_eigenvalues`.
+  `exact_singular_value_squares` reads off via `rational_eigenvalues_int64`.
 - [`nimblecas.matrix`](matrix.md) — the exact rational `Matrix`
   (`transpose`, `multiply`) `gram_matrix` is built from.
 - [Documentation hub](../Index.md)

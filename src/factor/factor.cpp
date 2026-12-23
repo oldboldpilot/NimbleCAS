@@ -11,22 +11,13 @@ import nimblecas.bigfactor;
 
 namespace nimblecas {
 
-auto factor_over_Q(const RationalPoly& p)
+auto factor_over_Q_int64(const RationalPoly& p)
     -> Result<std::vector<std::pair<RationalPoly, std::int64_t>>> {
-    using Out = std::vector<std::pair<RationalPoly, std::int64_t>>;
-    auto wide = factor_over_Q(BigRationalPoly::from_ratpoly(p));
-    if (!wide) {
-        return make_error<Out>(wide.error());
-    }
-    Out out;
-    for (const auto& [g, m] : *wide) {
-        auto narrow = g.to_ratpoly();
-        if (!narrow) {
-            return make_error<Out>(narrow.error());
-        }
-        out.emplace_back(*std::move(narrow), m);
-    }
-    return out;
+    return factor_over_Q(BigRationalPoly::from_ratpoly(p)).and_then([](const std::vector<std::pair<BigRationalPoly, std::int64_t>>& wide) {
+        return try_transform(wide, [](const std::pair<BigRationalPoly, std::int64_t>& one) {
+            return one.first.to_ratpoly().transform([&](RationalPoly g) { return std::pair{std::move(g), one.second}; });
+        });
+    });
 }
 
 }  // namespace nimblecas

@@ -745,7 +745,7 @@ NB_MODULE(nimblecas_ext, m) {
         "numeric companion-matrix eigenvalues, exact=False, for irreducible degree >= 5).");
     m.def(
         "factor_over_Q",
-        [](const RationalPoly& p) { return unwrap(nimblecas::factor_over_Q(p)); }, nb::arg("p"),
+        [](const RationalPoly& p) { return unwrap(nimblecas::factor_over_Q_int64(p)); }, nb::arg("p"),
         "Factor p into irreducibles over Q: a list of (irreducible RationalPoly, multiplicity).");
     m.def(
         "companion_eigenvalues",
@@ -1164,12 +1164,12 @@ NB_MODULE(nimblecas_ext, m) {
     // eigenvalues, stays entirely inside Q[x] via the Smith normal form of x*I - A.
     // =======================================================================
     m.def("invariant_factors",
-          [](const Matrix& a) { return unwrap(nimblecas::invariant_factors(a)); }, nb::arg("a"),
+          [](const Matrix& a) { return unwrap(nimblecas::invariant_factors_int64(a)); }, nb::arg("a"),
           "The invariant factors f_1 | f_2 | ... | f_k of a square Matrix A: a list of monic "
           "RationalPoly, each dividing the next, whose product is the characteristic polynomial "
           "and whose last is the minimal polynomial. Exact over Q. Raises on a non-square A.");
     m.def("minimal_polynomial",
-          [](const Matrix& a) { return unwrap(nimblecas::minimal_polynomial(a)); }, nb::arg("a"),
+          [](const Matrix& a) { return unwrap(nimblecas::minimal_polynomial_int64(a)); }, nb::arg("a"),
           "The minimal polynomial of A (its largest invariant factor) as a monic RationalPoly; "
           "the 0x0 matrix yields the constant 1. Raises on a non-square A.");
     m.def("companion_matrix",
@@ -1178,7 +1178,7 @@ NB_MODULE(nimblecas_ext, m) {
           "The companion Matrix C(p) of a degree>=1 polynomial (normalised monic first); its "
           "characteristic polynomial is the monic form of p. Raises on a zero/constant p.");
     m.def("rational_canonical_form",
-          [](const Matrix& a) { return unwrap(nimblecas::rational_canonical_form(a)); },
+          [](const Matrix& a) { return unwrap(nimblecas::rational_canonical_form_int64(a)); },
           nb::arg("a"),
           "The rational canonical (Frobenius) form diag(C(f_1), ..., C(f_k)) of A, exact over Q. "
           "The transforming P with RCF(A) = P^{-1} A P is NOT computed. Raises on a non-square A.");
@@ -1837,8 +1837,8 @@ NB_MODULE(nimblecas_ext, m) {
     // unbound PowerSeries).
 
     // =======================================================================
-    // Splitting fields over a number field (splitfield). Only splitting_field is
-    // bound: factor_over_field / roots_in_field / adjoin_root take an unbound
+    // Splitting fields over a number field (splitfield). Only splitting_field_int64 is
+    // bound: factor_over_field_int64 / roots_in_field_int64 / adjoin_root_int64 take an unbound
     // AlgebraicPoly, so they are skipped.
     // =======================================================================
     // SplittingField: the splitting field of a batch of Q-irreducibles, plus each
@@ -1850,14 +1850,14 @@ NB_MODULE(nimblecas_ext, m) {
                 "with its full set of roots in `field`, in the input order.");
     m.def("splitting_field",
           [](const std::vector<RationalPoly>& irreducibles, std::int64_t max_degree) {
-              return unwrap(nimblecas::splitting_field(
+              return unwrap(nimblecas::splitting_field_int64(
                   std::span<const RationalPoly>(irreducibles), max_degree));
           },
           nb::arg("irreducibles"), nb::arg("max_degree"),
           "The splitting field of `irreducibles` (each assumed Q-irreducible) with every "
           "polynomial's roots (SplittingField). Refuses (not_implemented) a field of degree "
           "exceeding max_degree at any point.");
-    // NOTE: factor_over_field / roots_in_field / adjoin_root not bound (take unbound
+    // NOTE: factor_over_field_int64 / roots_in_field_int64 / adjoin_root_int64 not bound (take unbound
     // AlgebraicPoly).
 
     // =======================================================================

@@ -35,10 +35,8 @@ The module answers two exact linear-algebra questions about a square
    coefficients a big characteristic polynomial can produce, which is why the
    root search is rebuilt here on `BigInt`.)
 
-The two byproducts of the same Faddeev–LeVerrier sweep are **`determinant(A)`**
-`= (−1)^n · p(0)` and **`inverse(A)`** `= −M_n / c_n` (the final Faddeev matrix
-scaled by the reciprocal of the constant term), the latter failing with
-`domain_error` when `A` is singular.
+**`determinant(A)`** and **`inverse(A)`** are short forms of `BigMatrix::determinant` and
+`BigMatrix::solve` in [`bigmatrix`](bigmatrix.md).
 
 ```cpp
 import nimblecas.bigeigen;
@@ -47,6 +45,9 @@ import nimblecas.bigeigen;
 Depends on [`core`](core.md), `bigint`, `bigrational`,
 [`bigmatrix`](bigmatrix.md), [`matrix`](matrix.md), and the shared
 [`ratpoly`](ratpoly.md) coefficient convention.
+
+The versions with results in 64 bits are in [`eigen`](eigen.md), with the suffix `_int64`. They had the same names
+as the functions here until 2026-12-23.
 
 ## The honesty boundary
 
@@ -106,20 +107,15 @@ empty-product characteristic polynomial). A non-square matrix yields
 
 ### `determinant`
 
-The exact determinant as the Faddeev–LeVerrier byproduct
-`det(A) = (−1)^n · p(0)`, where `p(0)` is the constant term (low-degree-first
-index `0`) of the characteristic polynomial. It agrees with
-[`BigMatrix::determinant`](bigmatrix.md) (which uses fraction-free Bareiss); both
-are exact. The **`0×0`** determinant is the empty product `1`. A non-square
-matrix yields `domain_error`.
+The exact determinant, by [`BigMatrix::determinant`](bigmatrix.md) (fraction-free Bareiss). It is
+`(−1)^n · p(0)`, with the constant term `p(0)` of the characteristic polynomial. The **`0×0`** determinant is
+the empty product `1`. A non-square matrix yields `domain_error`.
 
 ### `inverse`
 
-The exact inverse as the Faddeev–LeVerrier byproduct `A^{-1} = −M_n / c_n`, where
-`M_n` is the final Faddeev matrix and `c_n = p(0)` is the constant term. A
-**singular** matrix (`c_n == 0`, equivalently `det(A) == 0`) has no inverse and
-yields `MathError::domain_error`; a non-square matrix likewise yields
-`domain_error`. The **`0×0`** matrix inverts to the `0×0` matrix.
+The exact inverse, by `BigMatrix::solve` with the identity. A **singular** matrix has no inverse and yields
+`MathError::domain_error`; a non-square matrix likewise yields `domain_error`. The **`0×0`** matrix inverts to
+the `0×0` matrix.
 
 ### `rational_eigenvalues`
 
@@ -144,8 +140,8 @@ eigenvalues at all is **not** an error — it returns an empty vector.
 ## The work budget
 
 A matrix of order above `kMaxBigEigenSize` (`24`), or whose entries take more than
-`kMaxBigEigenBits` (`4000`) bits in total, is `MathError::not_implemented` in every
-function of this module.
+`kMaxBigEigenBits` (`4000`) bits in total, is `MathError::not_implemented`, except in
+`determinant` and `inverse`, which have no limit.
 
 ## Error model
 
@@ -153,7 +149,7 @@ function of this module.
 | :--- | :--- |
 | `characteristic_polynomial` / `determinant` / `inverse` / `rational_eigenvalues` on a non-square matrix | `MathError::domain_error` |
 | `inverse` of a singular matrix (`det(A) == 0`) | `MathError::domain_error` |
-| Order above `kMaxBigEigenSize` (`24`), or entry bits above `kMaxBigEigenBits` (`4000`) | `MathError::not_implemented` |
+| Order above `kMaxBigEigenSize` (`24`), or entry bits above `kMaxBigEigenBits` (`4000`), except in `determinant` and `inverse` | `MathError::not_implemented` |
 
 There is **no `overflow` row**: `BigRational` arithmetic cannot wrap, so the
 `overflow` that the `int64` [`eigen`](eigen.md) can raise is unreachable here.
@@ -252,8 +248,8 @@ auto big_eig = rational_eigenvalues(big).value();
 big_eig[0].first == bi(3) && big_eig[1].first == bi(5);  // exact {3, 5}
 total_mult(big_eig) == 2;      // fully rational spectrum recovered
 
-// --- Determinant and inverse byproducts ------------------------------------
-// The FL determinant agrees with BigMatrix's fraction-free Bareiss determinant.
+// --- Determinant and inverse -----------------------------------------------
+// The determinant is that of BigMatrix.
 auto a = bmat({{6, 1, 1}, {4, -2, 5}, {2, 8, 7}});
 determinant(a).value() == a.determinant().value();  // true (both −306)
 determinant(BigMatrix::identity(0)).value() == bi(1);  // 0×0 det = 1

@@ -8,6 +8,7 @@ import nimblecas.core;
 import nimblecas.widefloat;
 import nimblecas.hypergeometric_functions;
 import nimblecas.special;
+import nimblecas.elliptic_functions;
 import nimblecas.lame_functions;
 import nimblecas.fuzz;
 
@@ -145,6 +146,45 @@ auto polynomial_value(std::int64_t kind, std::int64_t degree, std::int64_t part,
     return equation([&](double x) { return lame_polynomial(which, n, m, k2, x); }, h, nu, k2, 0.7);
 }
 
+// The equation of the complex functions by differences along the real direction, across the vertical paths of the module; the
+// reflections; and the values on the axis.
+auto complex_functions(double nu, std::int64_t m, double k2, Complex z, bool second) -> fuzz::Verdict {
+    const int n = static_cast<int>(m) + (second ? 1 : 0);
+    const auto f = [&](Complex x) { return second ? complex_lame_es(nu, n, k2, x) : complex_lame_ec(nu, n, k2, x); };
+    const double kappa = nu * (nu + 1.0) * k2;
+    const double h = real(second ? lame_b(nu, n, k2) : lame_a(nu, n, k2));
+    const double sign = (n % 2 == 0) != second ? 1.0 : -1.0;
+    return zip_results(f(z), f(-z), f(std::conj(z)), complex_jacobi_elliptic(z, k2)).transform([&](const auto& v) {
+        const auto& [w, turned, reflected, e] = v;
+        if (turned != sign * w || reflected != std::conj(w)) {
+            return fuzz::Verdict{"the reflections"};
+        }
+        const Complex potential = kappa * e.sn * e.sn - h;
+        const double rate = std::sqrt(1.0 + std::abs(potential)) + std::abs(e.sn * e.dn / e.cn) + std::abs(e.cn * e.dn / e.sn);
+        const auto [here, slope, curve] = differences([&](Complex x) { return f(x).value_or(std::nan("")); }, z, 0.03125 / rate);
+        const double size = std::abs(here) + std::abs(slope) / rate;
+        return !std::isfinite(std::abs(curve)) || !std::isfinite(rate)       ? fuzz::skip()
+               : std::abs(curve - potential * here) <= 1e-8 * rate * rate * size ? fuzz::pass() : fuzz::Verdict{"the equation"};
+    }).value_or(fuzz::skip());
+}
+auto complex_first(double nu, std::int64_t m, double k2, Complex z) -> fuzz::Verdict { return complex_functions(nu, m, k2, z, false); }
+auto complex_second(double nu, std::int64_t m, double k2, Complex z) -> fuzz::Verdict { return complex_functions(nu, m, k2, z, true); }
+// The polynomials of degree 0 are products of sn, cn and dn in the whole plane: the ratio at z and at a real point.
+auto complex_products(std::int64_t kind, double k2, Complex z, double x) -> fuzz::Verdict {
+    using enum LamePolynomial;
+    const auto which = static_cast<LamePolynomial>(kind);
+    const bool has_s = which == s || which == sc || which == sd || which == scd;
+    const bool has_c = which == c || which == sc || which == cd || which == scd;
+    const bool has_d = which == d || which == sd || which == cd || which == scd;
+    const auto product = [&](Complex at) {
+        return complex_jacobi_elliptic(at, k2).transform([&](const auto& e) { return (has_s ? e.sn : 1.0) * (has_c ? e.cn : 1.0) * (has_d ? e.dn : 1.0); });
+    };
+    return zip_results(complex_lame_polynomial(which, 0, 0, k2, z), complex_lame_polynomial(which, 0, 0, k2, x), product(z), product(x)).transform([](const auto& v) {
+        const auto& [w, w0, p, p0] = v;
+        return cancels({w * p0, -w0 * p}, 1e-14, "a product of sn, cn and dn");
+    }).value_or(fuzz::skip());
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -164,6 +204,12 @@ auto main() -> int {
     const auto any_order = fuzz::mixed(fuzz::integers(-2, 12), fuzz::integers(-2, 400), 0.3);
     const auto polynomial_kind = fuzz::mapped(kind, [](std::int64_t k) { return static_cast<LamePolynomial>(k); });
     const auto k2_or_not = fuzz::mixed(k2, fuzz::any_real(), 0.2);
+    const auto small_nu = fuzz::reals(-3.0, 6.0);
+    const auto modulus = fuzz::reals(0.05, 0.95);
+    const auto plane = fuzz::complex_of(fuzz::reals(-5.0, 5.0), fuzz::reals(-6.0, 6.0));
+    const auto loose_nu = fuzz::mixed(small_nu, fuzz::any_real(), 0.2);
+    const auto loose_modulus = fuzz::mixed(modulus, fuzz::any_real(), 0.2);
+    const auto any_plane = fuzz::mixed(plane, any, 0.2);
     return fuzz::Suite("fuzz: nimblecas.lame_functions", 12)
         .function("lame_ec", first_kind, nu, m, k2, z)
         .function("lame_es", second_kind, nu, m, k2, z)
@@ -177,5 +223,12 @@ auto main() -> int {
         .function("lame_es", lame_es, wild, any_order, k2_or_not, wild)
         .function("lame_polynomial", lame_polynomial, polynomial_kind, any_order, any_order, k2_or_not, wild)
         .function("lame_polynomial_eigenvalue", lame_polynomial_eigenvalue, polynomial_kind, any_order, any_order, k2_or_not)
+        .function("complex_lame_ec", complex_first, small_nu, fuzz::integers(0, 5), modulus, plane)
+        .function("complex_lame_es", complex_second, small_nu, fuzz::integers(0, 5), modulus, plane)
+        .function("complex_lame_polynomial", complex_products, fuzz::integers(0, 7), modulus, plane, fuzz::reals(0.2, 1.4))
+        .function("complex_lame_ec", complex_lame_ec, loose_nu, fuzz::integers(-1, 30), loose_modulus, any_plane)
+        .function("complex_lame_es", complex_lame_es, loose_nu, fuzz::integers(-1, 30), loose_modulus, any_plane)
+        .function("complex_lame_polynomial", [](std::int64_t kind, std::int64_t n, std::int64_t m, double k2, Complex z) { return complex_lame_polynomial(static_cast<LamePolynomial>(kind), static_cast<int>(n), static_cast<int>(m), k2, z); },
+                  fuzz::integers(-1, 9), fuzz::integers(-1, 12), fuzz::integers(-1, 12), loose_modulus, any_plane)
         .run();
 }

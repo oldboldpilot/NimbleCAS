@@ -26,6 +26,11 @@ export namespace nimblecas {
 [[nodiscard]] auto spheroidal_ps(int n, int m, double gamma2, double x) -> Result<double>;
 [[nodiscard]] auto spheroidal_qs(int n, int m, double gamma2, double x) -> Result<double>;
 
+// The functions of 30.6 for complex z off the cut (-inf, 1], which are P_n^m(z) and Q_n^m(z) at gamma = 0. domain_error for real
+// z <= 1. Qs falls and Ps grows with |z|, so that Qs is not_implemented for large n and |z|.
+[[nodiscard]] auto complex_spheroidal_ps(int n, int m, double gamma2, std::complex<double> z) -> Result<std::complex<double>>;
+[[nodiscard]] auto complex_spheroidal_qs(int n, int m, double gamma2, std::complex<double> z) -> Result<std::complex<double>>;
+
 // The radial functions S_n^(m(kind))(z, gamma) of 30.11, kind = 1 to 4, for gamma real or imaginary but not 0, and
 // z not in [-1, 1], where the factor (1 - 1 / z^2)^(m/2) has its cut. For large z they behave as the spherical Bessel
 // functions j_n, y_n, h_n^(1), h_n^(2) of gamma z. The oblate functions of a real variable x have z = i x and

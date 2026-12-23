@@ -131,7 +131,7 @@ auto split(const Q& x) -> Split {
 
 }  // namespace
 
-auto exact_bernoulli_number(std::int64_t n) -> Result<BigRational> {
+auto bernoulli_number(std::int64_t n) -> Result<BigRational> {
     if (const auto e = refusal(n, kMostOrder)) {
         return make_error<Q>(*e);
     }
@@ -168,7 +168,7 @@ auto periodic_euler(std::int64_t n, const BigRational& x) -> Result<BigRational>
 }
 
 auto genocchi_number(std::int64_t n) -> Result<BigInt> {
-    return exact_bernoulli_number(n).transform([&](const Q& b) { return b.multiply(Q::from_bigint((BigInt::from_i64(1) - two_power(n)) * BigInt::from_i64(2))).numerator(); });
+    return bernoulli_number(n).transform([&](const Q& b) { return b.multiply(Q::from_bigint((BigInt::from_i64(1) - two_power(n)) * BigInt::from_i64(2))).numerator(); });
 }
 auto tangent_number(std::int64_t n) -> Result<BigInt> {
     if (const auto e = refusal(n, kMostOrder)) {

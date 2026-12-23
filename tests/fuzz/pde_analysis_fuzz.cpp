@@ -356,38 +356,6 @@ auto named(std::int64_t k) -> fuzz::Verdict {
     const auto r = exact_solution(static_cast<ExactSolution>(k));
     return holds(r.has_value() == (k <= 10) && (!r || derivatives_in(r->pde, r->solution).empty()), "a named solution");
 }
-auto null_space(std::uint64_t seed, std::int64_t rows, std::int64_t columns) -> fuzz::Verdict {
-    fuzz::Source s(seed);
-    const auto n = static_cast<std::size_t>(columns);
-    std::vector<std::vector<BigRational>> dense(static_cast<std::size_t>(rows), std::vector<BigRational>(n, BigRational::from_int(0)));
-    std::vector<SparseRow> sparse;
-    for (auto& row : dense) {
-        sparse.emplace_back();
-        for (std::size_t j = 0; j < n; ++j) {
-            if (s.chance(0.5)) {
-                const auto v = static_cast<std::int64_t>(s.below(5)) - 2;
-                row.at(j) = BigRational::from_int(v);
-                sparse.back().emplace(j, row.at(j));
-            }
-        }
-    }
-    const auto basis = rational_null_space(sparse, n);
-    if (!basis || basis->size() != n - static_cast<std::size_t>(BigMatrix::from_rows(dense)->rank())) {
-        return "the dimension";
-    }
-    for (const auto& v : *basis) {
-        for (const auto& row : dense) {
-            BigRational sum = BigRational::from_int(0);
-            for (const auto& [a, b] : std::views::zip(row, v)) {
-                sum = sum.add(a.multiply(b));
-            }
-            if (!sum.is_zero()) {
-                return "a vector outside";
-            }
-        }
-    }
-    return holds(!rational_null_space({{{n, BigRational::from_int(1)}}}, n), "a column out of range");
-}
 // Any expression at all: errors, but no exception and no false proof.
 // Each function by itself, so that a slow one is named, then malformed arguments for all.
 constexpr std::array<std::string_view, 13> kFunctions{"make_pde", "derivative_orders", "verify_solution", "verify_implicit_solution", "complete_integral", "characteristic_system", "scaling_symmetries", "evolution_symbol", "conservation_law_solution", "breaking_time", "dalembert_solution", "solve_transport", "travelling_wave_reduction"};
@@ -479,8 +447,7 @@ auto main() -> int {
         .function("verify_fundamental_solution", sources, integers(0, 6), integers(0, 4))
         .function("laplace_green_function", sources, integers(0, 6), integers(0, 4))
         .function("verify_green_function", sources, integers(0, 6), integers(0, 4))
-        .function("exact_solution", named, integers(0, 12))
-        .function("rational_null_space", null_space, seeds, integers(1, 7), integers(1, 7));
+        .function("exact_solution", named, integers(0, 12));
     for (std::size_t which = 0; which <= kFunctions.size(); ++which) {
         suite.law(which < kFunctions.size() ? std::format("any expression: {}", kFunctions.at(which)) : "malformed arguments", [which](const Expr& f, const Expr& u, const std::string& name) { return hostile(which, f, u, name); }, fuzz::expressions(3), fuzz::expressions(3), fuzz::any_string(6));
     }

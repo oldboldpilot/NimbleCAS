@@ -1,7 +1,7 @@
 // The registry of features of nimblecas.catalog, and the search for declarations like a given one.
 // @author Olumuyiwa Oluwasanmi
 //
-// scripts/catalog_features.py makes the records of the features. The comparison of declarations is that
+// scripts/catalog_features.py finds the features. The comparison of declarations is that
 // of scripts/catalog_similar.py, which the gate `catalog.py duplicates` uses: a change here is a change
 // there.
 
@@ -15,65 +15,21 @@ namespace {
 
 // --- Areas and features ------------------------------------------------------
 
-struct Registry {
-    std::vector<CatalogArea> areas;
-    std::vector<CatalogFeature> features;
-    std::vector<std::size_t> feature_of;  // for each declaration
-};
-
-auto fields_of(std::string_view line) -> std::vector<std::string_view> {
-    return line | std::views::split('\t') | std::views::transform([](auto part) { return std::string_view{part}; }) |
-           std::ranges::to<std::vector>();
-}
-
-auto build() -> Registry {
-    Registry out;
-    const auto entries = catalog_entries();
-    out.feature_of.resize(entries.size());
-    for (const std::string_view record : catalog_feature_records()) {
-        CatalogFeature feature;
-        std::size_t start = 0;
-        bool first = true;
-        for (const auto part : record | std::views::split('\n')) {
-            const auto fields = fields_of(std::string_view{part});
-            if (first && fields.size() == 4) {
-                feature.module_name = fields.front();
-                feature.area = fields.at(1);
-                feature.tests = fields.at(2);
-                feature.limits = fields.at(3);
-                if (const auto owner = catalog_module(feature.module_name)) {
-                    feature.reference = owner->reference;
-                    feature.summary = owner->summary;
-                }
-                start = static_cast<std::size_t>(
-                    std::ranges::lower_bound(entries, feature.module_name, {}, &CatalogEntry::module_name) - entries.begin());
-            } else if (fields.size() == 3) {
-                feature.title = fields.front();
-                feature.anchor = fields.at(1);
-                feature.declarations.clear();
-                for (auto places = fields.at(2); places.size() >= 2; places.remove_prefix(2)) {
-                    const auto digit = [](char c) { return static_cast<std::size_t>(c - '!'); };
-                    const std::size_t at = start + digit(places.front()) * 90 + digit(places.at(1)) - 1;
-                    if (at < entries.size()) {
-                        feature.declarations.push_back(at);
-                        out.feature_of.at(at) = out.features.size();
-                    }
-                }
-                out.features.push_back(feature);
+auto areas() -> const std::vector<CatalogArea>& {
+    static const std::vector<CatalogArea> value = [] {
+        std::map<std::string_view, std::vector<std::string_view>> modules;
+        for (const CatalogFeature& feature : catalog_tables().features) {
+            auto& here = modules[feature.area];
+            if (here.empty() || here.back() != feature.module_name) {
+                here.push_back(feature.module_name);
             }
-            first = false;
         }
-        auto area = std::ranges::find(out.areas, feature.area, &CatalogArea::name);
-        if (area == out.areas.end()) {
-            area = out.areas.insert(area, {.name = feature.area, .modules = {}});
+        std::vector<CatalogArea> out;
+        for (auto& [name, list] : modules) {
+            out.push_back({.name = name, .modules = std::move(list)});
         }
-        area->modules.push_back(feature.module_name);
-    }
-    std::ranges::sort(out.areas, {}, &CatalogArea::name);
-    return out;
-}
-auto registry() -> const Registry& {
-    static const Registry value = build();
+        return out;
+    }();
     return value;
 }
 
@@ -104,7 +60,7 @@ auto stems_of(std::string_view text) -> Words {
 auto manner() -> const Words& {
     static const Words value = sorted(catalog_stems(
         "make create exact real complex numeric numerical big fast to from of with is as in on for "
-        "parallel batch distributed shard number function general simple all one two 1d 2d 3d nd"));
+        "parallel batch distributed shard number function general simple all one two 1d 2d 3d nd int64"));
     return value;
 }
 // Words of the declarations that name no subject.
@@ -442,8 +398,8 @@ auto name_after(std::string_view text, std::string_view key) -> std::string_view
 
 }  // namespace
 
-auto catalog_areas() -> std::span<const CatalogArea> { return registry().areas; }
-auto catalog_features() -> std::span<const CatalogFeature> { return registry().features; }
+auto catalog_areas() -> std::span<const CatalogArea> { return areas(); }
+auto catalog_features() -> std::span<const CatalogFeature> { return catalog_tables().features; }
 
 auto catalog_features_of(std::string_view area_or_module) -> std::vector<CatalogFeature> {
     const auto alike = [](std::string_view a, std::string_view b) {
@@ -451,21 +407,22 @@ auto catalog_features_of(std::string_view area_or_module) -> std::vector<Catalog
         return std::ranges::equal(a, b, {}, small, small);
     };
     const bool module_named = catalog_module(area_or_module).has_value();
-    return registry().features | std::views::filter([&](const CatalogFeature& f) {
+    return catalog_tables().features | std::views::filter([&](const CatalogFeature& f) {
                return module_named ? f.module_name == area_or_module : alike(f.area, area_or_module);
            }) |
            std::ranges::to<std::vector>();
 }
 
 auto catalog_feature_of(const CatalogEntry& entry) -> std::optional<CatalogFeature> {
-    const auto entries = catalog_entries();
+    const auto& tables = catalog_tables();
     const auto own = catalog_of(entry.module_name);
     const auto found = std::ranges::find(own, entry);
     if (found == own.end()) {
         return std::nullopt;
     }
-    const auto start = std::ranges::lower_bound(entries, entry.module_name, {}, &CatalogEntry::module_name) - entries.begin();
-    return registry().features.at(registry().feature_of.at(static_cast<std::size_t>(start + (found - own.begin()))));
+    const auto module_place = std::ranges::lower_bound(tables.modules, entry.module_name, {}, &CatalogModule::name) - tables.modules.begin();
+    const std::size_t at = tables.starts.at(static_cast<std::size_t>(module_place)) + static_cast<std::size_t>(found - own.begin());
+    return tables.features.at(tables.feature_of.at(at));
 }
 
 auto catalog_providers(std::string_view question, std::size_t limit) -> std::vector<CatalogProvider> {

@@ -6,7 +6,7 @@ Source: `src/transforms/` · Tests: `tests/transforms_tests.cpp`, `tests/fuzz/tr
 
 Discrete transforms, convolution and correlation. A transform turns a list of samples into a list of
 coefficients of waves (the spectrum), or into coefficients of another basis. The module builds on
-[`fft`](fft.md), which provides the power-of-two and Bluestein transforms and linear convolution
+[`fft`](fft.md), which provides the fast transform of every length and linear convolution
 (`nimblecas::convolve`).
 
 ```cpp
@@ -40,7 +40,7 @@ Everything is in `nimblecas::transforms` and returns `Result`.
 
 | Function | Definition and normalization |
 | :--- | :--- |
-| `dft(x)` | exp(-2 pi i jk/n), not normalized, for any length. Mixed radix for prime factors up to 31; Bluestein's method (in `fft`) for a larger prime factor, so each length takes O(n log n). |
+| `dft(x)` | exp(-2 pi i jk/n), not normalized, for any length in O(n log n). The same transform as `nimblecas::fft`, with the limit on the length. |
 | `inverse_dft(spectrum)` | The inverse of `dft`: the sum with exp(+), divided by n. |
 | `dft_nd(x, shape)` | The `dft` along every axis of a row-major array. The product of the extents must be `x.size()`. |
 | `inverse_dft_nd(spectrum, shape)` | The inverse of `dft_nd`, divided by the number of entries. |
@@ -93,5 +93,5 @@ const auto c = exact_convolution(std::vector<std::int64_t>{1, -2, 3},
 
 ## See also
 
-- [`fft`](fft.md), the power-of-two and Bluestein transforms and `convolve`
+- [`fft`](fft.md), the fast transform of every length and `convolve`
 - [Documentation hub](../Index.md)

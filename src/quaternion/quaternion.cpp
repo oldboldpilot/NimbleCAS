@@ -7,6 +7,7 @@ import std;
 import nimblecas.core;
 import nimblecas.bigint;
 import nimblecas.bigrational;
+import nimblecas.hypercomplex_products;
 
 namespace nimblecas {
 namespace {
@@ -689,18 +690,6 @@ template class Quaternion<BigRational>;
 
 // --- Octonion --------------------------------------------------------------------
 
-namespace {
-
-auto conjugated(const Exact& a) -> Exact {
-    return {a[0], a[1].negate(), a[2].negate(), a[3].negate()};
-}
-
-auto halves(const std::array<BigRational, 8>& c) -> std::pair<Exact, Exact> {
-    return {{c[0], c[1], c[2], c[3]}, {c[4], c[5], c[6], c[7]}};
-}
-
-}  // namespace
-
 auto Octonion::make(std::array<BigRational, 8> c) -> Octonion {
     Octonion o;
     o.c_ = std::move(c);
@@ -730,15 +719,14 @@ auto Octonion::add(const Octonion& o) const -> Octonion {
 auto Octonion::subtract(const Octonion& o) const -> Octonion { return add(o.negate()); }
 
 auto Octonion::multiply(const Octonion& o) const -> Octonion {
-    const auto [a, b] = halves(c_);
-    const auto [c, d] = halves(o.c_);
-    const Exact ac = hamilton(a, c);
-    const Exact db = hamilton(conjugated(d), b);
-    const Exact da = hamilton(d, a);
-    const Exact bc = hamilton(b, conjugated(c));
-    return make({ac[0].subtract(db[0]), ac[1].subtract(db[1]), ac[2].subtract(db[2]),
-                 ac[3].subtract(db[3]), da[0].add(bc[0]), da[1].add(bc[1]), da[2].add(bc[2]),
-                 da[3].add(bc[3])});
+    const std::vector<BigRational> gammas(3, BigRational::from_int(-1));
+    std::array<BigRational, 8> c;
+    // Three gammas and eight coefficients are always accepted.
+    std::ignore = doubling_product(gammas, std::vector<BigRational>(c_.begin(), c_.end()), std::vector<BigRational>(o.c_.begin(), o.c_.end())).transform([&](const std::vector<BigRational>& z) {
+        std::ranges::copy(z, c.begin());
+        return true;
+    });
+    return make(std::move(c));
 }
 
 auto Octonion::scale(const BigRational& s) const -> Octonion {
@@ -757,16 +745,11 @@ auto Octonion::conjugate() const -> Octonion {
 }
 
 auto Octonion::norm_squared() const -> BigRational {
-    const auto [a, b] = halves(c_);
-    return exact_norm_squared(a).add(exact_norm_squared(b));
+    return std::ranges::fold_left(c_, BigRational{}, [](const BigRational& sum, const BigRational& v) { return sum.add(v.multiply(v)); });
 }
 
 auto Octonion::inverse() const -> Result<Octonion> {
-    const auto r = norm_squared().reciprocal();
-    if (!r) {
-        return make_error<Octonion>(r.error());
-    }
-    return conjugate().scale(*r);
+    return norm_squared().reciprocal().transform([&](const BigRational& r) { return conjugate().scale(r); });
 }
 
 auto Octonion::divide_left(const Octonion& d) const -> Result<Octonion> {

@@ -56,6 +56,7 @@ struct SmithForm {
 [[nodiscard]] auto smith_normal_form(const IntMatrix& a) -> Result<SmithForm>;
 
 // The determinant of a square matrix, by fraction-free elimination. domain_error when not square.
+// For rational entries: BigMatrix::determinant of nimblecas.bigmatrix, slower for integers.
 [[nodiscard]] auto determinant(const IntMatrix& a) -> Result<BigInt>;
 
 // The numbers of positive, negative and zero eigenvalues of a symmetric matrix (Sylvester).
