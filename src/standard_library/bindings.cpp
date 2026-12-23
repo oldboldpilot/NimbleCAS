@@ -29,6 +29,7 @@ auto bind_bondstrat(Library& library) -> void;
 auto bind_calcvar(Library& library) -> void;
 auto bind_celestial(Library& library) -> void;
 auto bind_collocation(Library& library) -> void;
+auto bind_combinatorial_generation(Library& library) -> void;
 auto bind_combinatorics(Library& library) -> void;
 auto bind_compsense(Library& library) -> void;
 auto bind_contfrac(Library& library) -> void;
@@ -196,6 +197,7 @@ auto bind_all(Library& library) -> void {
     bind_calcvar(library);
     bind_celestial(library);
     bind_collocation(library);
+    bind_combinatorial_generation(library);
     bind_combinatorics(library);
     bind_compsense(library);
     bind_contfrac(library);

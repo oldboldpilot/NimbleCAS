@@ -3286,6 +3286,20 @@ target_link_libraries(string_search_tests
 add_test(NAME string_search_tests COMMAND string_search_tests)
 nimblecas_add_fuzz(string_search nimblecas_search)
 
+# ---- nimblecas.combinatorial_generation : lazy sequences of combinatorial objects with ranks ----
+add_library(nimblecas_combinatorial_generation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_combinatorial_generation PUBLIC
+  FILE_SET CXX_MODULES FILES src/combinatorial_generation/combinatorial_generation.cppm)
+target_sources(nimblecas_combinatorial_generation PRIVATE src/combinatorial_generation/combinatorial_generation.cpp)
+target_link_libraries(nimblecas_combinatorial_generation
+  PUBLIC nimblecas_bigint nimblecas_core std_module
+  PRIVATE nimblecas_bigcombinatorics)
+add_executable(combinatorial_generation_tests tests/combinatorial_generation_tests.cpp)
+target_link_libraries(combinatorial_generation_tests
+  PRIVATE nimblecas_combinatorial_generation nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME combinatorial_generation_tests COMMAND combinatorial_generation_tests)
+nimblecas_add_fuzz(combinatorial_generation nimblecas_bigint nimblecas_bigcombinatorics)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC
