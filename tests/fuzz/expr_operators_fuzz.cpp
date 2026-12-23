@@ -10,6 +10,7 @@ import nimblecas.symbolic;
 import nimblecas.evalnum;
 import nimblecas.expr_operators;
 import nimblecas.expr_points;
+import nimblecas.diff;
 import nimblecas.fuzz;
 import nimblecas.fuzz_exact;
 
@@ -68,6 +69,22 @@ auto zero(const Expr& e, const Expr& f) -> fuzz::Verdict {
         return "not 0";
     }
     return holds(!fuzz::exact_value(e * f, q(3, 7), q(5, 4)) || vanishes((e + f) * (e - f) - e * e + f * f), "0 is not seen");
+}
+// The mean solves the heat equation in the variance, and is the value for no variance.
+auto normal_means(const std::vector<std::int64_t>& c, std::int64_t k) -> fuzz::Verdict {
+    const Expr x = Expr::symbol("x");
+    const Expr m = Expr::symbol("m");
+    const Expr v = Expr::symbol("v");
+    Expr f = Expr::integer(0);
+    for (const auto& [i, a] : std::views::enumerate(c)) {
+        f = f + Expr::integer(a) * Expr::power(x, Expr::integer(i));
+    }
+    f = f * exponential(Expr::integer(k) * x / Expr::integer(4));
+    const auto curvature = differentiate(f, "x").and_then([](const Expr& d) { return differentiate(d, "x"); }).value();
+    const auto mean = gaussian_mean(f, "x", m, v).value();
+    return holds(testing::same_values(gaussian_mean(f, "x", m, Expr::integer(0)), substitute(f, x, m)) &&
+                     testing::same_values(gaussian_mean(curvature, "x", m, v), Expr::integer(2) * differentiate(mean, "v").value(), 1.0, 1e-7),
+                 "the heat equation");
 }
 auto constant(std::int64_t a, std::int64_t b, std::int64_t c) -> fuzz::Verdict {
     const Expr x = Expr::symbol("x");
@@ -137,6 +154,7 @@ auto main() -> int {
         .function("exponential", [](const Expr& e) { return holds(exponential(e) == Expr::apply("exp", {e}), "exp"); }, trees)
         .function("elementary_form", elementary_form)
         .law("elementary_form: the value stays", keeps_values, trees)
+        .function("gaussian_mean", normal_means, fuzz::vectors_of(fuzz::integers(-3, 3), 1, 6), fuzz::integers(-3, 3))
         .function("vanishes", zero, fuzz::expressions(1), fuzz::expressions(1))
         .function("constant_in", constant, small, small, small)
         .function("polynomial_terms", polynomials, fuzz::vectors_of(small, 1, 5), small)

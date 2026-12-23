@@ -423,4 +423,32 @@ auto exponential_terms(const Expr& e, std::string_view name) -> Result<std::vect
         });
 }
 
+auto gaussian_mean(const Expr& e, std::string_view name, const Expr& mean, const Expr& variance) -> Result<Expr> {
+    // 0^0 is undefined for an expression, and the mean or the variance may be 0.
+    const auto power_of = [](const Expr& base, std::int64_t n) { return n == 0 ? Expr::integer(1) : Expr::power(base, Expr::integer(n)); };
+    return exponential_terms(e, name).and_then([&](const std::vector<ExponentialTerm>& terms) {
+        Expr sum = Expr::integer(0);
+        for (const auto& [coefficient, power, rate] : terms) {
+            // E x^n exp(k x) is exp(k m + k^2 v / 2) times the n-th moment of the normal law of mean m + k v:
+            // the sum over j of n! / (2^j j! (n - 2 j)!) v^j (m + k v)^(n - 2 j).
+            const Expr shifted = mean + rate * variance;
+            BigRational ways = BigRational::from_int(1);
+            Expr moment = Expr::integer(0);
+            for (std::size_t j = 0; 2 * j <= power; ++j) {
+                const auto left = static_cast<std::int64_t>(power - 2 * j);
+                const auto factor = exact_expr(ways);
+                if (!factor) {
+                    return make_error<Expr>(factor.error());
+                }
+                moment = moment + *factor * power_of(variance, static_cast<std::int64_t>(j)) * power_of(shifted, left);
+                ways = ways.multiply(BigRational::from_int(left * (left - 1)))
+                           .divide(BigRational::from_int(2 * (static_cast<std::int64_t>(j) + 1)))
+                           .value_or(BigRational{});  // the divisor is positive
+            }
+            sum = sum + coefficient * exponential(rate * mean + rate * rate * variance / Expr::integer(2)) * moment;
+        }
+        return elementary_form(sum);
+    });
+}
+
 }  // namespace nimblecas
