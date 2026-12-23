@@ -57,8 +57,8 @@ public:
     }
 
     // Runs every case, prints a per-case and overall summary, and returns an exit
-    // code (0 = all passed) suitable for returning from main().
-    [[nodiscard]] auto run() const -> int {
+    // code (0 = all passed) suitable for returning from main(). The summary goes to `out`.
+    [[nodiscard]] auto run(std::ostream& out = std::cout) const -> int {
         std::size_t passed = 0;
         std::size_t failed = 0;
         for (const auto& [case_name, fn] : cases_) {
@@ -69,23 +69,31 @@ public:
             // did it. Announcing the case first turns "the suite crashed" into "the suite
             // crashed in THIS case", which is the difference between a five-minute fix and an
             // afternoon of bisecting.
-            std::print(std::cout, "  [ .. ] {}\r", case_name);
-            std::cout.flush();
+            std::print(out, "  [ .. ] {}\r", case_name);
+            out.flush();
             TestContext ctx;
-            fn(ctx);
+            // A case that throws (value() of an expected that holds an error does) is a
+            // failed case, not the end of the program and its remaining cases.
+            try {
+                fn(ctx);
+            } catch (const std::exception& e) {
+                ctx.expect(false, std::format("threw {}", e.what()));
+            } catch (...) {
+                ctx.expect(false, "threw a non-standard exception");
+            }
             if (ctx.ok()) {
                 ++passed;
-                std::println(std::cout, "  [PASS] {} ({} checks)", case_name, ctx.checks());
+                std::println(out, "  [PASS] {} ({} checks)", case_name, ctx.checks());
             } else {
                 ++failed;
-                std::println(std::cout, "  [FAIL] {}", case_name);
+                std::println(out, "  [FAIL] {}", case_name);
                 for (std::string_view failure : ctx.failures()) {
-                    std::println(std::cout, "         - {}", failure);
+                    std::println(out, "         - {}", failure);
                 }
             }
         }
-        std::println(std::cout, "{}: {} passed, {} failed", name_, passed, failed);
-        std::cout.flush();
+        std::println(out, "{}: {} passed, {} failed", name_, passed, failed);
+        out.flush();
         return failed == 0 ? 0 : 1;
     }
 

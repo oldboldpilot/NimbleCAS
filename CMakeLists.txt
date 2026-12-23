@@ -943,6 +943,32 @@ target_link_libraries(nimblecas_certified_roots
   PUBLIC nimblecas_interval_arithmetic nimblecas_core std_module
   PRIVATE nimblecas_matrix_functions)
 
+# ---- nimblecas.grid_interpolation : linear, spline and monotone interpolation on a rectangular grid ----
+add_library(nimblecas_grid_interpolation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_grid_interpolation PUBLIC
+  FILE_SET CXX_MODULES FILES src/grid_interpolation/grid_interpolation.cppm)
+target_sources(nimblecas_grid_interpolation PRIVATE src/grid_interpolation/grid_interpolation.cpp)
+target_link_libraries(nimblecas_grid_interpolation
+  PUBLIC nimblecas_core std_module
+  PRIVATE nimblecas_sparse_solvers nimblecas_stationary)
+
+# ---- nimblecas.dense_solvers : dense linear systems and least squares with error estimates ----
+add_library(nimblecas_dense_solvers ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_dense_solvers PUBLIC
+  FILE_SET CXX_MODULES FILES src/dense_solvers/dense_solvers.cppm)
+target_sources(nimblecas_dense_solvers PRIVATE src/dense_solvers/dense_solvers.cpp)
+target_link_libraries(nimblecas_dense_solvers
+  PUBLIC nimblecas_statbase nimblecas_core std_module)
+
+# ---- nimblecas.scattered_interpolation : radial functions through scattered data, with smoothing and cross-validation ----
+add_library(nimblecas_scattered_interpolation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_scattered_interpolation PUBLIC
+  FILE_SET CXX_MODULES FILES src/scattered_interpolation/scattered_interpolation.cppm)
+target_sources(nimblecas_scattered_interpolation PRIVATE src/scattered_interpolation/scattered_interpolation.cpp)
+target_link_libraries(nimblecas_scattered_interpolation
+  PUBLIC nimblecas_dense_solvers nimblecas_spatial_index nimblecas_core std_module
+  PRIVATE nimblecas_statbase)
+
 # ---- nimblecas.odesolve : numerical initial and boundary value problems ----
 add_library(nimblecas_odesolve ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_odesolve PUBLIC
@@ -3106,6 +3132,21 @@ target_link_libraries(quadrature_tests
   PRIVATE nimblecas_quadrature nimblecas_core nimblecas_testing std_module)
 add_test(NAME quadrature_tests COMMAND quadrature_tests)
 
+add_executable(scattered_interpolation_tests tests/scattered_interpolation_tests.cpp)
+target_link_libraries(scattered_interpolation_tests
+  PRIVATE nimblecas_scattered_interpolation nimblecas_core nimblecas_testing std_module)
+add_test(NAME scattered_interpolation_tests COMMAND scattered_interpolation_tests)
+
+add_executable(dense_solvers_tests tests/dense_solvers_tests.cpp)
+target_link_libraries(dense_solvers_tests
+  PRIVATE nimblecas_dense_solvers nimblecas_statbase nimblecas_core nimblecas_testing std_module)
+add_test(NAME dense_solvers_tests COMMAND dense_solvers_tests)
+
+add_executable(grid_interpolation_tests tests/grid_interpolation_tests.cpp)
+target_link_libraries(grid_interpolation_tests
+  PRIVATE nimblecas_grid_interpolation nimblecas_core nimblecas_testing std_module)
+add_test(NAME grid_interpolation_tests COMMAND grid_interpolation_tests)
+
 add_executable(numerical_limits_tests tests/numerical_limits_tests.cpp)
 target_link_libraries(numerical_limits_tests
   PRIVATE nimblecas_numerical_limits nimblecas_core nimblecas_testing std_module)
@@ -3442,6 +3483,11 @@ target_link_libraries(processes_tests
   PRIVATE nimblecas_processes nimblecas_distributions nimblecas_rng nimblecas_core nimblecas_testing std_module)
 add_test(NAME processes_tests COMMAND processes_tests)
 
+# ---- nimblecas.testing itself ----
+add_executable(testing_tests tests/testing_tests.cpp)
+target_link_libraries(testing_tests PRIVATE nimblecas_testing std_module)
+add_test(NAME testing_tests COMMAND testing_tests)
+
 # ---- Fuzz tests (Rule 76) ----
 add_executable(fuzz_tests tests/fuzz_tests.cpp)
 target_link_libraries(fuzz_tests
@@ -3458,6 +3504,11 @@ function(nimblecas_add_fuzz module)
   set_tests_properties(${module}_fuzz PROPERTIES LABELS fuzz TIMEOUT 300)
 endfunction()
 nimblecas_add_fuzz(core)
+nimblecas_add_fuzz(dynamics nimblecas_matrix nimblecas_ratpoly nimblecas_fuzz_exact)
+nimblecas_add_fuzz(dsp)
+nimblecas_add_fuzz(doubledouble nimblecas_bigfloat)
+nimblecas_add_fuzz(constants nimblecas_bigfloat)
+nimblecas_add_fuzz(dde nimblecas_ratpoly nimblecas_powerseries)
 nimblecas_add_fuzz(special)
 
 # Domains for the exact and symbolic types, shared by the fuzz tests of the modules that use them.
@@ -3481,6 +3532,9 @@ nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(eigensolve)
 nimblecas_add_fuzz(collocation nimblecas_eigensolve nimblecas_quadrature)
 nimblecas_add_fuzz(quadrature)
+nimblecas_add_fuzz(scattered_interpolation)
+nimblecas_add_fuzz(dense_solvers nimblecas_statbase)
+nimblecas_add_fuzz(grid_interpolation)
 nimblecas_add_fuzz(numerical_limits)
 nimblecas_add_fuzz(oscillatory nimblecas_quadrature)
 nimblecas_add_fuzz(interval_arithmetic nimblecas_bigfloat nimblecas_doubledouble)
@@ -5034,6 +5088,104 @@ nimblecas_add_fuzz(graph_algorithms nimblecas_graph)
 # ---- nimblecas.discrete_maps : maps and symbolic dynamics ----
 
 # ---- nimblecas.chaos : Lyapunov spectra, dimensions, embedding, 0-1 test ----
+
+# ---- nimblecas.square_roots : one form for numbers with nested square roots ----
+add_library(nimblecas_square_roots ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_square_roots PUBLIC
+  FILE_SET CXX_MODULES FILES src/square_roots/square_roots.cppm)
+target_sources(nimblecas_square_roots PRIVATE src/square_roots/square_roots.cpp)
+target_link_libraries(nimblecas_square_roots
+  PUBLIC nimblecas_core nimblecas_symbolic std_module
+  PRIVATE nimblecas_bigint nimblecas_bigrational nimblecas_root_sums nimblecas_simplify nimblecas_expand nimblecas_expr_operators)
+add_executable(square_roots_tests tests/square_roots_tests.cpp)
+target_link_libraries(square_roots_tests
+  PRIVATE nimblecas_square_roots nimblecas_symbolic nimblecas_reader nimblecas_evalnum nimblecas_core nimblecas_testing std_module)
+add_test(NAME square_roots_tests COMMAND square_roots_tests)
+nimblecas_add_fuzz(square_roots nimblecas_symbolic nimblecas_evalnum nimblecas_fuzz_exact)
+
+# ---- nimblecas.complex_expressions : values, parts and the Cauchy-Riemann test of complex expressions ----
+add_library(nimblecas_complex_expressions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_complex_expressions PUBLIC
+  FILE_SET CXX_MODULES FILES src/complex_expressions/complex_expressions.cppm)
+target_sources(nimblecas_complex_expressions PRIVATE src/complex_expressions/complex_expressions.cpp)
+target_link_libraries(nimblecas_complex_expressions
+  PUBLIC nimblecas_core nimblecas_symbolic nimblecas_tensor_algebra std_module
+  PRIVATE nimblecas_bigrational nimblecas_ratpoly nimblecas_simplify nimblecas_expand nimblecas_diff nimblecas_symint nimblecas_evalnum nimblecas_expr_operators nimblecas_special nimblecas_square_roots)
+add_executable(complex_expressions_tests tests/complex_expressions_tests.cpp)
+target_link_libraries(complex_expressions_tests
+  PRIVATE nimblecas_complex_expressions nimblecas_symbolic nimblecas_tensor_algebra nimblecas_reader nimblecas_evalnum nimblecas_expr_operators nimblecas_core nimblecas_testing std_module)
+add_test(NAME complex_expressions_tests COMMAND complex_expressions_tests)
+nimblecas_add_fuzz(complex_expressions nimblecas_symbolic nimblecas_tensor_algebra nimblecas_evalnum nimblecas_expr_operators nimblecas_fuzz_exact)
+
+# ---- nimblecas.singularities : poles, residues, Laurent coefficients and zeros of expressions ----
+add_library(nimblecas_singularities ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_singularities PUBLIC
+  FILE_SET CXX_MODULES FILES src/singularities/singularities.cppm)
+target_sources(nimblecas_singularities PRIVATE src/singularities/singularities.cpp)
+target_link_libraries(nimblecas_singularities
+  PUBLIC nimblecas_core nimblecas_symbolic std_module
+  PRIVATE nimblecas_ratpoly nimblecas_simplify nimblecas_expand nimblecas_solve nimblecas_expr_operators nimblecas_tensor_algebra nimblecas_complex_expressions)
+add_executable(singularities_tests tests/singularities_tests.cpp)
+target_link_libraries(singularities_tests
+  PRIVATE nimblecas_singularities nimblecas_symbolic nimblecas_reader nimblecas_expr_operators nimblecas_complex_expressions nimblecas_core nimblecas_testing std_module)
+add_test(NAME singularities_tests COMMAND singularities_tests)
+nimblecas_add_fuzz(singularities nimblecas_symbolic nimblecas_complex_expressions nimblecas_fuzz_exact)
+
+# ---- nimblecas.contour_integrals : contours, the residue theorem, argument principle and real integrals ----
+add_library(nimblecas_contour_integrals ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_contour_integrals PUBLIC
+  FILE_SET CXX_MODULES FILES src/contour_integrals/contour_integrals.cppm)
+target_sources(nimblecas_contour_integrals PRIVATE src/contour_integrals/contour_integrals.cpp)
+target_link_libraries(nimblecas_contour_integrals
+  PUBLIC nimblecas_core nimblecas_symbolic nimblecas_bigrational nimblecas_bigratpoly nimblecas_quadrature std_module
+  PRIVATE nimblecas_simplify nimblecas_expr_operators nimblecas_tensor_algebra nimblecas_complex_expressions nimblecas_singularities)
+add_executable(contour_integrals_tests tests/contour_integrals_tests.cpp)
+target_link_libraries(contour_integrals_tests
+  PRIVATE nimblecas_contour_integrals nimblecas_symbolic nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_quadrature nimblecas_reader nimblecas_expr_operators nimblecas_complex_expressions nimblecas_core nimblecas_testing std_module)
+add_test(NAME contour_integrals_tests COMMAND contour_integrals_tests)
+nimblecas_add_fuzz(contour_integrals nimblecas_symbolic nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_quadrature nimblecas_complex_expressions nimblecas_evalnum nimblecas_fuzz_exact)
+
+# ---- nimblecas.conformal_maps : Moebius maps, the sphere, Joukowski, Schwarz-Christoffel ----
+add_library(nimblecas_conformal_maps ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_conformal_maps PUBLIC
+  FILE_SET CXX_MODULES FILES src/conformal_maps/conformal_maps.cppm)
+target_sources(nimblecas_conformal_maps PRIVATE src/conformal_maps/conformal_maps.cpp)
+target_link_libraries(nimblecas_conformal_maps
+  PUBLIC nimblecas_core nimblecas_ratpoly nimblecas_complex nimblecas_symbolic std_module
+  PRIVATE nimblecas_quadrature nimblecas_nlsolve nimblecas_expr_operators nimblecas_complex_expressions)
+add_executable(conformal_maps_tests tests/conformal_maps_tests.cpp)
+target_link_libraries(conformal_maps_tests
+  PRIVATE nimblecas_conformal_maps nimblecas_ratpoly nimblecas_complex nimblecas_symbolic nimblecas_reader nimblecas_complex_expressions nimblecas_core nimblecas_testing std_module)
+add_test(NAME conformal_maps_tests COMMAND conformal_maps_tests)
+nimblecas_add_fuzz(conformal_maps nimblecas_ratpoly nimblecas_complex nimblecas_symbolic nimblecas_complex_expressions)
+
+# ---- nimblecas.analytic_continuation : continuation along paths, cuts, monodromy of algebraic functions ----
+add_library(nimblecas_analytic_continuation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_analytic_continuation PUBLIC
+  FILE_SET CXX_MODULES FILES src/analytic_continuation/analytic_continuation.cppm)
+target_sources(nimblecas_analytic_continuation PRIVATE src/analytic_continuation/analytic_continuation.cpp)
+target_link_libraries(nimblecas_analytic_continuation
+  PUBLIC nimblecas_core nimblecas_symbolic nimblecas_contour_integrals std_module
+  PRIVATE nimblecas_bigint nimblecas_bigrational nimblecas_bigratpoly nimblecas_bigresultant nimblecas_expr_operators nimblecas_complex_expressions)
+add_executable(analytic_continuation_tests tests/analytic_continuation_tests.cpp)
+target_link_libraries(analytic_continuation_tests
+  PRIVATE nimblecas_analytic_continuation nimblecas_symbolic nimblecas_reader nimblecas_contour_integrals nimblecas_core nimblecas_testing std_module)
+add_test(NAME analytic_continuation_tests COMMAND analytic_continuation_tests)
+nimblecas_add_fuzz(analytic_continuation nimblecas_symbolic nimblecas_complex_expressions nimblecas_contour_integrals nimblecas_fuzz_exact)
+
+# ---- nimblecas.infinite_products : infinite products in closed form and by value ----
+add_library(nimblecas_infinite_products ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_infinite_products PUBLIC
+  FILE_SET CXX_MODULES FILES src/infinite_products/infinite_products.cppm)
+target_sources(nimblecas_infinite_products PRIVATE src/infinite_products/infinite_products.cpp)
+target_link_libraries(nimblecas_infinite_products
+  PUBLIC nimblecas_core nimblecas_symbolic std_module
+  PRIVATE nimblecas_simplify nimblecas_expr_operators nimblecas_singularities nimblecas_complex_expressions)
+add_executable(infinite_products_tests tests/infinite_products_tests.cpp)
+target_link_libraries(infinite_products_tests
+  PRIVATE nimblecas_infinite_products nimblecas_symbolic nimblecas_reader nimblecas_complex_expressions nimblecas_core nimblecas_testing std_module)
+add_test(NAME infinite_products_tests COMMAND infinite_products_tests)
+nimblecas_add_fuzz(infinite_products nimblecas_symbolic nimblecas_complex_expressions)
 
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})

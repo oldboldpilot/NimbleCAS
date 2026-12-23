@@ -73,6 +73,8 @@ export namespace nimblecas {
 //   - all non-positive, some negative, no zero  -> "stable node"
 //   - all non-positive, some negative, a zero   -> "marginally stable"
 //   - all eigenvalues zero (or n == 0)          -> "degenerate/marginal"
+// A zero eigenvalue with fewer eigenvectors than its multiplicity makes solutions grow like a
+// power of t: then the last three are "unstable (defective zero eigenvalue)" instead.
 //
 // Otherwise part of the spectrum is irrational/complex and cannot be seen over Q, so the
 // verdict falls back to the Routh-Hurwitz result:
@@ -351,12 +353,16 @@ auto classify_equilibrium(const Matrix& a) -> Result<std::string> {
     bool has_negative = false;
     bool has_positive = false;
     bool has_zero = false;
+    std::int64_t zero_multiplicity = 0;
     for (const auto& [value, multiplicity] : *eigenvalues) {
         total_multiplicity += multiplicity;
         switch (sign_of(value)) {
             case -1: has_negative = true; break;
             case 1:  has_positive = true; break;
-            default: has_zero = true; break;
+            default:
+                has_zero = true;
+                zero_multiplicity += multiplicity;
+                break;
         }
     }
 
@@ -373,6 +379,10 @@ auto classify_equilibrium(const Matrix& a) -> Result<std::string> {
             // marginal (zero-eigenvalue) direction alongside the growing one.
             return has_zero ? std::string("unstable (with marginal direction)")
                             : std::string("unstable node");
+        }
+        // Each eigenvector of the eigenvalue 0 is a direction of the kernel.
+        if (has_zero && static_cast<std::int64_t>(n) - a.rank() < zero_multiplicity) {
+            return std::string("unstable (defective zero eigenvalue)");
         }
         if (has_negative) {
             // All non-positive with at least one negative: a zero eigenvalue makes it only

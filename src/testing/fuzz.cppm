@@ -450,28 +450,37 @@ private:
         Source source(seed);
         Tally tally;
         Watchdog watchdog(settings.time_limit);
-        for (std::size_t i = 0; i < settings.iterations; ++i) {
-            // Braced initialization fixes the order of the draws.
-            const auto args = std::apply([&](const auto&... d) {
-                return std::tuple<typename std::remove_cvref_t<decltype(d)>::Value...>{
-                    d.draw(source)...};
-            }, domains);
-            const std::string call = call_text(name, args);
-            if (settings.trace) {
-                std::println(std::cout, "{}", call);
-                std::cout.flush();
+        std::size_t i = 0;
+        // judge() catches what the property throws; this catches the drawing and the printing of
+        // the arguments, so that the seed and the case are still said.
+        try {
+            for (; i < settings.iterations; ++i) {
+                // Braced initialization fixes the order of the draws.
+                const auto args = std::apply([&](const auto&... d) {
+                    return std::tuple<typename std::remove_cvref_t<decltype(d)>::Value...>{
+                        d.draw(source)...};
+                }, domains);
+                const std::string call = call_text(name, args);
+                if (settings.trace) {
+                    std::println(std::cout, "{}", call);
+                    std::cout.flush();
+                }
+                watchdog.watch(call);
+                if (!judge(property, tally, args)) {
+                    t.expect(true, name);
+                    continue;
+                }
+                const auto small = shrink(property, args, domains);
+                Tally ignored;
+                const Verdict why = judge(property, ignored, small);
+                t.expect(false, std::format("{}: {} [seed {}, case {}, found as {}]",
+                                            call_text(name, small), why.value_or("(unstable)"),
+                                            settings.seed, i, call));
+                return;
             }
-            watchdog.watch(call);
-            if (!judge(property, tally, args)) {
-                t.expect(true, name);
-                continue;
-            }
-            const auto small = shrink(property, args, domains);
-            Tally ignored;
-            const Verdict why = judge(property, ignored, small);
-            t.expect(false, std::format("{}: {} [seed {}, case {}, found as {}]",
-                                        call_text(name, small), why.value_or("(unstable)"),
-                                        settings.seed, i, call));
+        } catch (const std::exception& e) {
+            t.expect(false, std::format("{}: threw {} [seed {}, case {}]", name, e.what(),
+                                        settings.seed, i));
             return;
         }
         t.expect(tally.values > 0,

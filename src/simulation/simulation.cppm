@@ -62,8 +62,11 @@ struct Event {
 };
 
 // At offset + k period the assignments are made to discrete variables, which hold between. At one
-// instant the samplers act in stages 0, 1 and 2 (any other is a domain_error); those of one stage
-// all see the same values. A
+// instant the samplers act in stages 0, 1 and 2 (any other is a domain_error). Within a stage a
+// sampler that reads, through the equations, a value that another one sets acts after it, so
+// that direct feedthrough takes no time; the others see the same values. A loop of such readings
+// is a domain_error that names the parts, unless the samplers have one period and offsets that
+// never meet. A part's direct reading of its own discrete variables is its memory and no loop. A
 // sequential sampler acts after the others of its stage and makes its assignments one after
 // another, each seeing those before.
 struct Sampler {
@@ -330,6 +333,11 @@ namespace nimblecas::sim::detail {
 using Values = std::unordered_map<std::string, double>;
 
 auto fail(MathError code, std::string message) -> std::unexpected<ModelError>;
+// Of each sampler, its place among those of its stage: 0 for one that reads nothing that another
+// of them is about to set, else one more than the greatest it reads. domain_error, naming the
+// parts, for a loop.
+auto sample_order(const FlatModel& flat, const Structure& structure)
+    -> Checked<std::vector<std::size_t>>;
 // For transform_error: a numerical error with what it was about.
 inline auto about(std::string message) {
     return [message = std::move(message)](MathError code) {

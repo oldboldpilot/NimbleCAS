@@ -535,5 +535,15 @@ auto main() -> int {
                   t.expect(zero.has_value() && zero->verdict == SpectralStability::degenerate,
                            "a zero eigenvalue is degenerate");
               })
+        .test("a_defective_zero_eigenvalue_is_unstable",
+              [](TestContext& t) {
+                  // x' = y, y' = 0, z' = -z: x grows with t.
+                  const auto n = [](std::int64_t v) { return nimblecas::Rational::from_int(v); };
+                  const auto a = nimblecas::Matrix::from_rows(
+                      {{n(0), n(1), n(0)}, {n(0), n(0), n(0)}, {n(0), n(0), n(-1)}});
+                  t.expect(a.has_value() && nimblecas::classify_equilibrium(*a) ==
+                                                "unstable (defective zero eigenvalue)",
+                           "a Jordan block at zero");
+              })
         .run();
 }
