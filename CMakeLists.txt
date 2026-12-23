@@ -3547,6 +3547,17 @@ target_link_libraries(finite_differences_tests
 add_test(NAME finite_differences_tests COMMAND finite_differences_tests)
 nimblecas_add_fuzz(finite_differences nimblecas_bigrational)
 
+# ---- nimblecas.scalar_root : zero of a function between two points (BL-025c) ----
+add_library(nimblecas_scalar_root ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_scalar_root PUBLIC
+  FILE_SET CXX_MODULES FILES src/scalar_root/scalar_root.cppm)
+target_sources(nimblecas_scalar_root PRIVATE src/scalar_root/scalar_root.cpp)
+target_link_libraries(nimblecas_scalar_root PUBLIC nimblecas_core std_module)
+add_executable(scalar_root_tests tests/scalar_root_tests.cpp)
+target_link_libraries(scalar_root_tests PRIVATE nimblecas_scalar_root nimblecas_testing nimblecas_core std_module)
+add_test(NAME scalar_root_tests COMMAND scalar_root_tests)
+nimblecas_add_fuzz(scalar_root)
+
 # ---- nimblecas.statistical_mechanics : ensembles, quantum gases, spin models ----
 add_library(nimblecas_statistical_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_statistical_mechanics PUBLIC
