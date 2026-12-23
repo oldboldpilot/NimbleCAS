@@ -57,3 +57,4 @@ Status: `open` · `in progress` · `done (<commit>)` · `deferred (owner, <date>
 | BL-015 | "use the latest version of fastjson" (2026-12-22) | in progress | Submodule moved from f482131 to 19b0774 on branch `feat/fuzz`. |
 | BL-016 | "add maxsat solvers fuzz test them" (2026-12-22) | in progress | New module `nimblecas.maxsat`: weighted partial MaxSAT, exact, fuzzed against exhaustive search. |
 | BL-017 | "implement anything you think was left out" (2026-12-22) | in progress | Applies to the open rows of BL-012, BL-013 and BL-014. |
+| BL-018 | "make sure the code policy is enforced", "no pointers except smart pointers" (2026-12-22) | in progress | Gate `policy_check` and Rule 77. The debt it counted on 2026-12-22 is in `config/policy_baseline.txt`; bring every count to 0, raw pointers first. Includes BL-004b and BL-004c. |

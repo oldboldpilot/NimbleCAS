@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Enforce the mechanically checkable rules of config/cpp_details.txt. Run by ctest (policy_check).
+
+@author Olumuyiwa Oluwasanmi
+
+    python scripts/policy_check.py            # the gate: exit 1 on any violation
+    python scripts/policy_check.py --list raw-pointer [path]   # every occurrence of a rule
+    python scripts/policy_check.py --shrink   # lower the baseline to today's counts
+
+Occurrences that predate the gate are counted for each file in config/policy_baseline.txt. A file
+may not exceed its count, a file without an entry must have none, and an entry that is too high is
+an error too, so the debt can only shrink. --shrink never raises a count: new code is fixed.
+
+The checks read text with the comments and the contents of literals removed. They do not see
+through macros, and they do not replace a review.
+"""
+
+import re
+import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fuzz_tests import strip  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+BASELINE = ROOT / "config" / "policy_baseline.txt"
+SUFFIXES = {".cppm", ".cpp", ".cu", ".cuh", ".h", ".hpp", ".inc", ".mm", ".metal"}
+OWNER = "Olumuyiwa Oluwasanmi"
+
+RULES = {
+    # A `*` attached to a type, a pointer to function, and what only raw pointers need.
+    "raw-pointer": (
+        "3, 4",
+        r"[\w>]\*+(?=\s*(?:const\b|[)>,;&{]|\w|$))(?!\s*=)|\(\s*\*\s*\w*\s*\)\s*\("
+        r"|\bnullptr\b|\breinterpret_cast\b|\bNULL\b",
+    ),
+    "new-delete": ("3, 6", r"\bnew\s+[\w:<(]|\bdelete\s*(?:\[\s*\])?\s+?\w"),
+    "printf": ("2", r"\b(?:std::)?(?:v?[sf]?n?printf|puts|fputs|putchar)\s*\("),
+    "malloc": ("62", r"\b(?:std::)?(?:malloc|calloc|realloc|free|aligned_alloc)\s*\("),
+    "c-header": ("12, 63", r"#\s*include\s*<(?:c(?:stdio|stdlib|string|math)|\w+\.h)>"),
+    "extern-c": ("74", r'\bextern\s+""'),
+    "leading-return-type": (
+        "31",
+        r"^[ \t]*(?:\[\[nodiscard\]\]\s*)?(?:static\s+|inline\s+|constexpr\s+)*"
+        r"(?:void|bool|int|double|float|std::[\w:]+(?:<[^;{}()]*>)?)\s+\w+\s*\([^;{}\[]*\)\s*"
+        r"(?:const\s*)?(?:noexcept\s*)?\{",
+    ),
+    "computed-subscript": ("73", r"(?<=[\w)\]])\[[^\[\]\n]*[\w)]\s*[-+*/%]\s*[\w(][^\[\]\n]*\]"),
+}
+
+
+def sources():
+    for folder in ("src", "tests", "examples"):
+        for path in sorted((ROOT / folder).rglob("*")):
+            if path.suffix in SUFFIXES and path.is_file():
+                yield path.relative_to(ROOT).as_posix(), path
+
+
+def occurrences(path, pattern):
+    # Blank comments and literals line by line, so that line numbers stay right.
+    text = path.read_text("utf-8", errors="replace").replace("\r\n", "\n")
+    clean = strip(re.sub(r"/\*.*?\*/", lambda m: "\n" * m[0].count("\n"), text, flags=re.S))
+    # An include directive names a header, which strip() leaves alone.
+    return [clean.count("\n", 0, m.start()) + 1 for m in re.finditer(pattern, clean, re.M)]
+
+
+def count_all():
+    counts = Counter()
+    for name, path in sources():
+        for rule, (_, pattern) in RULES.items():
+            if found := len(occurrences(path, pattern)):
+                counts[rule, name] = found
+    return counts
+
+
+def read_baseline():
+    counts = Counter()
+    for line in BASELINE.read_text("utf-8").splitlines():
+        if line and not line.startswith("#"):
+            rule, count, name = line.split(maxsplit=2)
+            counts[rule, name] = int(count)
+    return counts
+
+
+def write_baseline(counts):
+    header = (
+        "# Violations of config/cpp_details.txt that predate scripts/policy_check.py.\n"
+        "# The counts may only shrink: fix a file, then run policy_check.py --shrink.\n"
+    )
+    rows = "".join(f"{r} {n} {f}\n" for (r, f), n in sorted(counts.items()) if n)
+    BASELINE.write_text(header + rows, "utf-8", newline="\n")
+
+
+def authorship():
+    """Every file header and every commit names the owner, and no one else (AGENTS.md)."""
+    problems = []
+    for name, path in sources():
+        for author in re.findall(r"^[ \t]*(?://+|/?\*)[ \t]*@author\s+([^\n\r]+)", path.read_text("utf-8", errors="replace"), re.M):
+            if author.strip(" */") != OWNER:
+                problems.append(f"{name}: @author {author.strip()}")
+    log = subprocess.run(
+        ["git", "log", "-200", "--format=%h%x00%an%x00%B%x01"],
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=False,
+    )  # fmt: skip
+    for entry in log.stdout.split("\x01") if log.returncode == 0 else []:
+        fields = entry.strip().split("\x00")
+        if len(fields) == 3:
+            commit, author, body = fields
+            if author != OWNER or re.search(r"^co-authored-by:|generated with", body, re.I | re.M):
+                problems.append(f"commit {commit}: attributed to someone other than {OWNER}")
+    return problems
+
+
+def main(arguments):
+    if arguments[:1] == ["--list"] and len(arguments) >= 2 and arguments[1] in RULES:
+        for name, path in sources():
+            if len(arguments) == 2 or name.startswith(arguments[2]):
+                lines = path.read_text("utf-8", errors="replace").splitlines()
+                for number in occurrences(path, RULES[arguments[1]][1]):
+                    print(f"{name}:{number}: {lines[number - 1].strip()[:140]}")
+        return 0
+    counts = count_all()
+    if arguments == ["--create"] and not BASELINE.exists():
+        write_baseline(counts)
+        return 0
+    baseline = read_baseline()
+    if arguments == ["--shrink"]:
+        write_baseline(Counter({key: min(n, counts[key]) for key, n in baseline.items()}))
+        baseline = read_baseline()
+    elif arguments:
+        print(__doc__)
+        return 2
+    problems = authorship()
+    for key in sorted(set(counts) | set(baseline)):
+        rule, name = key
+        if counts[key] > baseline[key]:
+            problems.append(
+                f"{name}: {counts[key]} x {rule} (Rule {RULES[rule][0]}), {baseline[key]} allowed; "
+                f"see --list {rule} {name}"
+            )
+        elif counts[key] < baseline[key]:
+            problems.append(f"{name}: {rule} improved to {counts[key]}; run --shrink to record it")
+    print("\n".join(problems))
+    totals = Counter()
+    for (rule, _), n in counts.items():
+        totals[rule] += n
+    print("remaining debt: " + ", ".join(f"{r} {totals[r]}" for r in RULES))
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.exit(main(sys.argv[1:]))

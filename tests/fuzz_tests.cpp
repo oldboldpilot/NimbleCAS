@@ -12,18 +12,13 @@ using nimblecas::testing::TestSuite;
 
 namespace {
 
-// The report of a fuzz suite, and its exit code. The suite prints to std::cout.
-struct Outcome {
-    int code;
+// The report of a fuzz suite; empty when it passes.
+auto run(const fuzz::Suite& suite) -> std::string {
     std::string report;
-};
-
-auto run(const fuzz::Suite& suite) -> Outcome {
-    std::ostringstream captured;
-    auto* const original = std::cout.rdbuf(captured.rdbuf());
-    const int code = suite.run();
-    std::cout.rdbuf(original);
-    return {code, captured.str()};
+    for (const auto& failure : suite.failures()) {
+        report += failure + "\n";
+    }
+    return report;
 }
 
 auto honest_sqrt(double x) -> Result<double> {
@@ -47,19 +42,19 @@ struct Pair {
 auto hides_infinity(double x) -> Result<Pair> { return Pair{1.0, 1.0 / x}; }
 
 auto accepts_an_honest_function(TestContext& t) -> void {
-    const auto r = run(fuzz::Suite("s").function("honest_sqrt", &honest_sqrt));
-    t.expect(r.code == 0, r.report);
+    const auto r = run(fuzz::Suite("s").function("honest_sqrt", honest_sqrt));
+    t.expect(r.empty(), r);
 }
 
 auto catches_planted_defects(TestContext& t) -> void {
     const auto caught = [&](const fuzz::Suite& suite, std::string_view reason) {
         const auto r = run(suite);
-        t.expect(r.code == 1 && r.report.contains(reason), std::format("{}: {}", reason, r.report));
+        t.expect(r.contains(reason), std::format("{}: {}", reason, r));
     };
-    caught(fuzz::Suite("s").function("leaks_nan", &leaks_nan), "non-finite value as a success");
-    caught(fuzz::Suite("s").function("hides_infinity", &hides_infinity), "non-finite");
-    caught(fuzz::Suite("s").function("throws", &throws), "threw");
-    caught(fuzz::Suite("s").function("always_refuses", &always_refuses), "reached a value");
+    caught(fuzz::Suite("s").function("leaks_nan", leaks_nan), "non-finite value as a success");
+    caught(fuzz::Suite("s").function("hides_infinity", hides_infinity), "non-finite");
+    caught(fuzz::Suite("s").function("throws", throws), "threw");
+    caught(fuzz::Suite("s").function("always_refuses", always_refuses), "reached a value");
     int calls = 0;
     caught(fuzz::Suite("s").function("drifts", [&calls](double) -> Result<double> {
         return static_cast<double>(++calls);
@@ -72,16 +67,16 @@ auto finds_and_shrinks(TestContext& t) -> void {
     const auto r = run(fuzz::Suite("s").law("identity", [](double x) {
         return fuzz::agree(wrong_at_integers(x), Result<double>{x}, 1e-12);
     }, fuzz::reals(0.0, 100.0)));
-    t.expect(r.code == 1 && r.report.contains("identity(6.0)"), r.report);
+    t.expect(r.contains("identity(6.0)"), r);
     const auto v = run(fuzz::Suite("s").law("short", [](const std::vector<double>& values) {
         return values.size() < 3 ? fuzz::pass() : fuzz::Verdict{"too long"};
     }, fuzz::vectors_of(fuzz::reals(-5.0, 5.0), 0, 10)));
-    t.expect(v.code == 1 && v.report.contains("short({0.0, 0.0, 0.0})"), v.report);
+    t.expect(v.contains("short({0.0, 0.0, 0.0})"), v);
 }
 
 auto is_reproducible(TestContext& t) -> void {
     const auto once = [] {
-        return run(fuzz::Suite("s").function("leaks_nan", &leaks_nan)).report;
+        return run(fuzz::Suite("s").function("leaks_nan", leaks_nan));
     };
     t.expect_eq(once(), once(), "the same seed gives the same report");
 }
@@ -89,7 +84,7 @@ auto is_reproducible(TestContext& t) -> void {
 auto a_skipped_law_is_not_a_pass(TestContext& t) -> void {
     const auto r = run(fuzz::Suite("s").law("vacuous", [](double) { return fuzz::skip(); },
                                             fuzz::reals(0.0, 1.0)));
-    t.expect(r.code == 1, "a law that skips every case fails");
+    t.expect(!r.empty(), "a law that skips every case fails");
 }
 
 auto domains_stay_inside(TestContext& t) -> void {

@@ -32,7 +32,7 @@ A test in which no case reached a value fails, because it checked nothing.
 ```cpp
 auto main() -> int {
     return fuzz::Suite("fuzz: example")
-        .function("lambert_w0", &lambert_w0)
+        .function("lambert_w0", lambert_w0)
         .law("lambert_inverts", [](double x) {
             const auto w = lambert_w0(x);
             return w ? fuzz::agree(*w * std::exp(*w), x, 1e-13) : fuzz::skip();

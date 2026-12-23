@@ -38,7 +38,7 @@ constexpr std::uint64_t kDefaultSeed = 20261222;
         for (const int digits : {1, 2, 3, 5, 8, 12}) {
             const double unit = std::pow(10.0, std::floor(std::log10(std::abs(v))) + 1.0 - digits);
             if (std::isnormal(unit)) {
-                offer(std::strtod(std::format("{:.{}g}", v, digits).c_str(), nullptr));
+                offer(std::stod(std::format("{:.{}g}", v, digits)));
             }
         }
     }
@@ -49,19 +49,18 @@ constexpr std::uint64_t kDefaultSeed = 20261222;
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 [[nodiscard]] auto environment_text(const std::string& name) -> std::string {
-    const auto* value = std::getenv(name.c_str());
-    return value == nullptr ? std::string{} : std::string{value};
+    return std::getenv(name.c_str()) ? std::string{std::getenv(name.c_str())} : std::string{};
 }
 #pragma clang diagnostic pop
 
+// A decimal number, or nothing when the variable is unset, malformed or too large.
 [[nodiscard]] auto environment(const std::string& name) -> std::optional<std::uint64_t> {
     const std::string text = environment_text(name);
-    std::uint64_t number = 0;
-    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), number);
-    if (text.empty() || error != std::errc{} || end != text.data() + text.size()) {
+    if (text.empty() || text.size() > 19 ||
+        !std::ranges::all_of(text, [](char c) { return c >= '0' && c <= '9'; })) {
         return std::nullopt;
     }
-    return number;
+    return std::stoull(text);
 }
 
 [[nodiscard]] auto within(double difference, double magnitude, double tolerance, double scale)
@@ -291,7 +290,25 @@ auto Watchdog::watch(std::string call) -> void {
 }
 
 Suite::Suite(std::string name, std::size_t default_iterations)
-    : suite_(std::move(name)), settings_(Settings::from_environment(default_iterations)) {}
+    : name_(std::move(name)), settings_(Settings::from_environment(default_iterations)) {}
+
+auto Suite::run() const -> int {
+    testing::TestSuite suite(name_);
+    for (const auto& [name, test] : cases_) {
+        suite.test(name, test);
+    }
+    return suite.run();
+}
+
+auto Suite::failures() const -> std::vector<std::string> {
+    std::vector<std::string> out;
+    for (const auto& [name, test] : cases_) {
+        testing::TestContext context;
+        test(context);
+        out.append_range(context.failures());
+    }
+    return out;
+}
 
 auto Suite::excluded(std::string_view /*name*/, std::string_view /*reason*/) -> Suite& {
     return *this;

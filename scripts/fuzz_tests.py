@@ -5,7 +5,8 @@
 
     python scripts/fuzz_tests.py generate special   # write tests/fuzz/special_fuzz.cpp
     python scripts/fuzz_tests.py missing special    # exported names without a fuzz test
-    python scripts/fuzz_tests.py check              # the gate, run by ctest
+    python scripts/fuzz_tests.py check              # the gate, run by ctest: every module has
+                                                    # fuzz tests and tests with known answers
 
 `generate` reads the module's exported declarations and writes one `.function(...)` line for each
 function, with argument domains deduced from the parameter types by nimblecas.fuzz. It is a
@@ -120,7 +121,7 @@ def missing(module, path):
     functions, classes = exports(path)
     target = fuzz_file(module)
     text = target.read_text("utf-8") if target.exists() else ""
-    named = set(re.findall(r'\.(?:function|excluded)\(\s*"(\w+)', text))
+    named = set(re.findall(r'\.(?:function|excluded)(?:<[^"]*>)?\(\s*"(\w+)', text))
     absent = [name for name in functions if name not in named]
     return absent + [
         f"{owner}::{member}"
@@ -138,14 +139,23 @@ def generate(module, path):
     functions, classes = exports(path)
     lines = []
     for name, signatures in functions.items():
-        for index, (parameters, result, is_template) in enumerate(signatures):
+        for index, (parameters, _, is_template) in enumerate(signatures):
             types = [parameter_type(p) for p in split_parameters(parameters)]
             label = name if len(signatures) == 1 else f"{name} #{index + 1}"
             if is_template or not types:
                 lines.append(f'        // TODO: `{name}` needs a hand-written case.')
                 continue
-            call = f"static_cast<auto (*)({', '.join(types)}) -> {result}>(&{name})"
-            lines.append(f'        .function("{label}", {call})')
+            if len(signatures) == 1:
+                lines.append(f'        .function("{name}", {name})')
+                continue
+            # One overload: call it through a lambda with its parameter types.
+            names = [f"a{k + 1}" for k in range(len(types))]
+            declared = ", ".join(f"{t} {n}" for t, n in zip(types, names))
+            values = ", ".join(re.sub(r"\bconst\b|&", "", t).strip() for t in types)
+            lines.append(
+                f'        .function<{values}>("{label}", []({declared}) {{'
+                f' return {name}({", ".join(names)}); }})'
+            )
     lines += [
         f"        // TODO: {owner}: {', '.join(sorted(members))}."
         for owner, members in sorted(classes.items())
@@ -178,9 +188,13 @@ def check(modules):
     lines = PENDING.read_text("utf-8").splitlines()
     pending = {line.strip() for line in lines if line.strip() and not line.startswith("#")}
     problems = [f"PENDING.txt names {name}, which is not a module" for name in pending - set(modules)]
+    # Both kinds of test are required: known answers, and drawn arguments.
+    written = "".join(p.read_text("utf-8") for p in sorted((ROOT / "tests").glob("*.cpp")))
     for module, path in modules.items():
         if module in EXEMPT:
             continue
+        if f"import nimblecas.{module};" not in written:
+            problems.append(f"{module} has no test with known answers in tests/")
         absent = missing(module, path)
         if module in pending and not absent:
             problems.append(f"{module} is fully fuzzed: remove it from PENDING.txt")

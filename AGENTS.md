@@ -41,6 +41,9 @@ and extend that boundary; don't blur it. See `docs/reference/limits.md` and
   `[[gnu::target(...)]]` per-function attributes rather than global `-mavx512f`, TBB on
   Linux/macOS and PPL on Windows for parallelism, and the **internal `nimblecas.testing`
   framework only** — do not add GTest, Catch2, or any other external test dependency.
+- **The gate:** `python scripts/policy_check.py` (ctest `policy_check`, Rule 77) fails on raw
+  pointers, function pointers included, and on the other rules a script can check. The debt in
+  `config/policy_baseline.txt` may only shrink.
 - **`config/update_policy.txt`** covers commit/PR mechanics and the authorship policy
   below (again, a shared document — the Python-bot-specific sections don't apply to
   this C++ engine).

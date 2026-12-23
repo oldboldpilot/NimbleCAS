@@ -286,6 +286,7 @@ public:
 
     // The contract of `f`, with one domain for each parameter.
     template <class F, class... Ds>
+        requires(sizeof...(Ds) > 0 && std::is_class_v<F>)
     auto function(std::string name, F f, Ds... domains) -> Suite& {
         auto property = [f](Tally& tally, const auto&... args) -> Verdict {
             const auto first = f(args...);
@@ -318,11 +319,28 @@ public:
         return add(std::move(name), property, std::move(domains)...);
     }
 
-    // The same with every domain taken from the parameter types.
+    // A named function, with the domains given.
+    template <class R, class... Args, class... Ds>
+        requires(sizeof...(Ds) > 0)
+    auto function(std::string name, R (&f)(Args...), Ds... domains) -> Suite& {
+        const auto call = [&f](const auto&... args) { return f(args...); };
+        return function(std::move(name), call, std::move(domains)...);
+    }
+
+    // A named function, with every domain taken from its parameter types.
     template <class R, class... Args>
         requires(sizeof...(Args) > 0 && (HasArbitrary<Args> && ...))
-    auto function(std::string name, R (*f)(Args...)) -> Suite& {
+    auto function(std::string name, R (&f)(Args...)) -> Suite& {
         return function(std::move(name), f, Arbitrary<std::remove_cvref_t<Args>>::make()...);
+    }
+
+    // The same for one overload, called through a lambda: function<double>("f", [](double x) ...).
+    template <class First, class... Rest, class F>
+        requires(HasArbitrary<First> && (HasArbitrary<Rest> && ...) &&
+                 std::invocable<const F&, First, Rest...>)
+    auto function(std::string name, F f) -> Suite& {
+        return function(std::move(name), std::move(f), Arbitrary<First>::make(),
+                        Arbitrary<Rest>::make()...);
     }
 
     // A property of the arguments. It returns pass(), or the reason it does not hold. It calls
@@ -345,7 +363,10 @@ public:
     // gate (scripts/fuzz_tests.py) reads these.
     auto excluded(std::string_view name, std::string_view reason) -> Suite&;
 
-    [[nodiscard]] auto run() const -> int { return suite_.run(); }
+    [[nodiscard]] auto run() const -> int;
+
+    // Runs without printing, and returns the reports of the failures.
+    [[nodiscard]] auto failures() const -> std::vector<std::string>;
 
     static constexpr std::string_view kSkipped = "<skipped>";
 
@@ -356,7 +377,7 @@ private:
             return *this;
         }
         const std::uint64_t seed = case_seed(name);
-        suite_.test(name, [settings = settings_, seed, name, property,
+        cases_.emplace_back(name, [settings = settings_, seed, name, property,
                            ds = std::tuple{std::move(domains)...}](testing::TestContext& t) {
             explore(t, settings, seed, name, property, ds);
         });
@@ -451,8 +472,9 @@ private:
                              name, settings.iterations));
     }
 
-    testing::TestSuite suite_;
+    std::string name_;
     Settings settings_;
+    std::vector<std::pair<std::string, testing::TestSuite::TestFn>> cases_;
 };
 
 // The verdict of a law that says nothing about these arguments.

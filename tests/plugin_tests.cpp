@@ -7,6 +7,7 @@ import nimblecas.core;
 import nimblecas.plugin;
 import nimblecas.port.special;
 import nimblecas.port.sde;
+import nimblecas.port.distributed;
 import nimblecas.port.dsp;
 import nimblecas.port.kalman;
 import nimblecas.port.mvpoly;
@@ -46,10 +47,62 @@ public:
     }
 };
 
+// The smallest executor that honours the distributed port: it reverses each payload, and a task
+// runs only after every task it depends on.
+class ReversingExecutor final : public nimblecas::ports::IDistributedExecutorPlugin {
+public:
+    [[nodiscard]] auto info() const -> PluginInfo override {
+        return PluginInfo{.name = "reversing", .version = "1.0.0", .capabilities = {}};
+    }
+    [[nodiscard]] auto backend_name() const -> std::string_view override { return "in-process"; }
+    [[nodiscard]] auto is_available() const -> bool override { return true; }
+    [[nodiscard]] auto submit_batch(
+        const std::vector<nimblecas::ports::DistributedTaskSpec>& tasks) const
+        -> nimblecas::Result<std::vector<nimblecas::ports::DistributedTaskOutput>> override {
+        std::set<std::string> done;
+        std::vector<nimblecas::ports::DistributedTaskOutput> out;
+        for (const auto& task : tasks) {
+            if (!std::ranges::all_of(task.dependencies,
+                                     [&](const auto& id) { return done.contains(id); })) {
+                return nimblecas::make_error<std::vector<nimblecas::ports::DistributedTaskOutput>>(
+                    MathError::domain_error);
+            }
+            done.insert(task.id);
+            out.push_back({.id = task.id,
+                           .succeeded = true,
+                           .result_payload = {task.payload.rbegin(), task.payload.rend()},
+                           .error_message = {}});
+        }
+        return out;
+    }
+};
+
+auto distributed_port_resolves_and_runs(TestContext& t) -> void {
+    PluginRegistry reg;
+    const std::string key{nimblecas::ports::kDistributedPluginKey};
+    t.expect(reg.register_instance(key, std::make_shared<ReversingExecutor>()).has_value(),
+             "the executor registers under the port's key");
+    const auto executor = reg.resolve_as<nimblecas::ports::IDistributedExecutorPlugin>(key);
+    t.expect(executor.has_value(), "it resolves through the port");
+    if (!executor) {
+        return;
+    }
+    t.expect((*executor)->is_available() && (*executor)->backend_name() == "in-process",
+             "its properties are visible through the port");
+    const auto out = (*executor)->submit_batch({{.id = "a", .kind = "k", .payload = "abc", .dependencies = {}},
+                                                {.id = "b", .kind = "k", .payload = "xy", .dependencies = {"a"}}});
+    t.expect(out && out->size() == 2 && out->front().result_payload == "cba" &&
+                 out->back().result_payload == "yx" && out->back().succeeded,
+             "a batch comes back in order");
+    const auto bad = (*executor)->submit_batch({{.id = "b", .kind = "k", .payload = "", .dependencies = {"a"}}});
+    t.expect(!bad && bad.error() == MathError::domain_error, "an error crosses the port");
+}
+
 }  // namespace
 
 auto main() -> int {
     return TestSuite("nimblecas.plugin")
+        .test("distributed_port_resolves_and_runs", distributed_port_resolves_and_runs)
         .test("di_register_and_resolve_instance",
               [](TestContext& t) {
                   PluginRegistry reg;

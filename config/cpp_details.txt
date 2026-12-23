@@ -492,3 +492,16 @@ in which case we should use the appropriate STL algorithms and data structures t
         a violation.
     (f) The gate is the ctest `fuzz_coverage` (scripts/fuzz_tests.py check). Modules that predate this rule are listed in
         tests/fuzz/PENDING.txt, which may only shrink; a new module is never added to it.
+    (g) A FUZZ TEST DOES NOT REPLACE A NORMAL TEST, NOR THE REVERSE (owner 2026-12-22: "so we should have normal test cases and
+        fuzztests we need both"). Every module has both: tests/<module>_tests.cpp with known answers from an independent source,
+        and tests/fuzz/<module>_fuzz.cpp. The same gate checks both.
+
+77. THE POLICY IS ENFORCED BY THE BUILD (owner 2026-12-22: "no pointers except smart pointers, that's a violation of our code
+    policy"; "make sure the code policy is enforced"). The ctest `policy_check` (scripts/policy_check.py) fails on a raw pointer,
+    new or delete, the printf family, malloc, a C header, extern "C", a leading return type, a computed subscript, or an
+    attribution to anyone but the owner.
+    (a) What predates the gate is counted for each file in config/policy_baseline.txt. A count may only shrink, and new files
+        start at zero. Raising a count, or adding a file to the list, is a violation.
+    (b) "Pointer" includes a pointer to function: take a function by reference, as a template parameter or as std::function.
+        Where a library returns a pointer, use the value in the same expression and keep no pointer variable.
+    (c) A rule that a script can check gets a check here. A rule that it cannot is checked by the review.

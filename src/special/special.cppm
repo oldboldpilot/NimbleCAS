@@ -686,7 +686,8 @@ auto en(int n, double x) -> Result<double> {
     if (n == 1) {
         return e1(x);
     }
-    if (x > 1.0) {
+    // The series below takes n steps. For large n the fraction converges at every x.
+    if (x > 1.0 || n > 100) {
         // Lentz continued fraction for E_n(x)
         constexpr double kTiny = 1e-300;
         const int nm1 = n - 1;
