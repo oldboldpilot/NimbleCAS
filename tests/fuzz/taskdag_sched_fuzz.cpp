@@ -55,6 +55,62 @@ using Ints = std::vector<std::int64_t>;
     return g;
 }
 
+// A graph drawn from `bits`: a task adds its number to what up to two earlier tasks gave, and one in
+// eight fails.
+[[nodiscard]] auto drawn(std::size_t count, const Doubles& costs, std::int64_t bits) -> TaskGraph {
+    TaskGraph g;
+    std::vector<TaskId> made;
+    std::uint64_t state = static_cast<std::uint64_t>(bits);
+    const auto next = [&](std::size_t below) {
+        state = state * 6364136223846793005U + 1442695040888963407U;
+        return static_cast<std::size_t>((state >> 33U) % below);
+    };
+    for (std::size_t i = 0; i < count; ++i) {
+        std::vector<TaskId> deps;
+        for (std::size_t k = next(3); k > 0 && !made.empty(); --k) {
+            const TaskId from = made.at(next(made.size()));
+            if (!std::ranges::contains(deps, from)) {
+                deps.push_back(from);
+            }
+        }
+        const bool fails = next(8) == 0;
+        const TaskFn work = [i, fails](std::span<const Payload> given) -> Result<Payload> {
+            if (fails) {
+                return make_error<Payload>(MathError::not_converged);
+            }
+            Payload sum(sizeof(std::uint64_t));
+            unsigned carry = static_cast<unsigned>(i);
+            for (const auto& [at, byte] : std::views::enumerate(sum)) {
+                for (const Payload& one : given) {
+                    carry += std::to_integer<unsigned>(one.at(static_cast<std::size_t>(at)));
+                }
+                byte = static_cast<std::byte>(carry & 0xFFU);
+                carry >>= 8U;
+            }
+            return sum;
+        };
+        const double cost = costs.empty() ? 1.0 : costs.at(i % costs.size());
+        if (const auto id = g.add_task(work, deps, CostHint{.mean_seconds = cost, .variance = 0.0})) {
+            made.push_back(*id);
+        }
+    }
+    return g;
+}
+
+// The order of the tasks changes no result and no count: the serial executor is the reference.
+auto cost_ordered_law(std::size_t count, const Doubles& costs, std::int64_t bits, std::int64_t grain) -> fuzz::Verdict {
+    const TaskGraph g = drawn(count, costs, bits);
+    const auto serial = serial_executor()->run(g);
+    const auto ordered = cost_ordered_local_executor(std::nullopt, ScheduleParams{.risk_lambda = 1.0}, static_cast<std::size_t>(grain))->run(g);
+    if (serial.has_value() != ordered.has_value()) {
+        return "only one of the executors ran";
+    }
+    if (serial && (serial->outputs != ordered->outputs || serial->executed != ordered->executed)) {
+        return "not the results of the serial executor";
+    }
+    return fuzz::pass();
+}
+
 auto sanitize_law(double mean, double variance) -> fuzz::Verdict {
     const auto got = sanitize(CostHint{.mean_seconds = mean, .variance = variance});
     if (!std::isfinite(mean) || mean <= 0.0) {
@@ -235,6 +291,8 @@ auto main() -> int {
                             std::numeric_limits<std::int64_t>::max()))
         .law("hetero_pick", hetero_pick_law, fuzz::integers(-5, 5),
              fuzz::integers(-5, 5), fuzz::integers(-5, 5))
+        .law("cost_ordered_local_executor", cost_ordered_law, counts, costs, fuzz::integers(0, std::numeric_limits<std::int64_t>::max()),
+             fuzz::integers(1, 5))
         .law("schedule", schedule_law, counts, costs,
              fuzz::one_of(Ints{-1, 0, 1, 500, 1'000'000}))
         .run();
