@@ -55,6 +55,36 @@ namespace {
 
 auto main() -> int {
     return TestSuite("nimblecas.ratint")
+        .test("a_numerator_near_the_int64_limit",
+              [](TestContext& t) {
+                  // With u = x - 1: 1/(u^2 (u-1)^2) = 2/u + 1/u^2 - 2/(u-1) + 1/(u-1)^2,
+                  // so the integral of c/D is -c (2x - 3)/d - int 2 c/d with d = (x-1)(x-2).
+                  const auto P = [](std::initializer_list<std::int64_t> c) {
+                      std::vector<nimblecas::Rational> out;
+                      for (const std::int64_t v : c) {
+                          out.push_back(nimblecas::Rational::from_int(v));
+                      }
+                      return nimblecas::RationalPoly::from_coeffs(std::move(out));
+                  };
+                  constexpr std::int64_t c = 3'000'000'000'000'000'000;
+                  const auto d = P({2, -3, 1});
+                  const auto square = d.multiply(d);
+                  t.expect(square.has_value(), "the denominator fits");
+                  if (!square) {
+                      return;
+                  }
+                  const auto got = hermite_reduce(P({c}), *square);
+                  t.expect(got.has_value(), "the answer fits");
+                  if (!got) {
+                      return;
+                  }
+                  t.expect(got->rational_num.is_equal(P({3 * c, -2 * c})) &&
+                               got->rational_den.is_equal(d),
+                           "rational part");
+                  t.expect(got->integrand_num.is_equal(P({-2 * c})) &&
+                               got->integrand_den.is_equal(d),
+                           "remaining integrand");
+              })
         .test("pure_rational_double_pole",
               [](TestContext& t) {
                   // int 1/(x-1)^2 dx = -1/(x-1); no logarithmic part.

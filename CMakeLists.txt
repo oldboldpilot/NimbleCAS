@@ -297,7 +297,8 @@ target_sources(nimblecas_roots PUBLIC
 target_sources(nimblecas_roots PRIVATE src/roots/roots.cpp)
 target_link_libraries(nimblecas_roots
   PUBLIC nimblecas_bigratpoly nimblecas_bigrational nimblecas_bigint nimblecas_ratpoly
-         nimblecas_core std_module)
+         nimblecas_core std_module
+  PRIVATE nimblecas_bigfactor)
 
 # ---- nimblecas.complex : exact Gaussian-rational complex numbers (ยง7.1) ----
 add_library(nimblecas_complex ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -333,8 +334,10 @@ target_link_libraries(nimblecas_quantum
 add_library(nimblecas_recurrence ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_recurrence PUBLIC
   FILE_SET CXX_MODULES FILES src/recurrence/recurrence.cppm)
+target_sources(nimblecas_recurrence PRIVATE src/recurrence/recurrence.cpp)
 target_link_libraries(nimblecas_recurrence
   PUBLIC nimblecas_symbolic nimblecas_matrix nimblecas_roots nimblecas_ratpoly
+         nimblecas_bigmatrix nimblecas_bigratpoly nimblecas_bigrational
          nimblecas_core std_module)
 
 # ---- nimblecas.rsolve : closed forms, powering, Gosper and the master theorem (ง7.9) ----
@@ -3563,6 +3566,7 @@ nimblecas_add_fuzz(series nimblecas_fuzz_exact)
 nimblecas_add_fuzz(orthopoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(pfd nimblecas_fuzz_exact)
 nimblecas_add_fuzz(solve nimblecas_fuzz_exact)
+nimblecas_add_fuzz(recurrence nimblecas_fuzz_exact nimblecas_symbolic)
 nimblecas_add_fuzz(eigen nimblecas_fuzz_exact)
 nimblecas_add_fuzz(bigeigen nimblecas_fuzz_exact nimblecas_bigmatrix nimblecas_bigint)
 nimblecas_add_fuzz(matexp nimblecas_fuzz_exact)

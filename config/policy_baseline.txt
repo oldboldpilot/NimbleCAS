@@ -83,7 +83,6 @@ computed-subscript 33 src/qrschur/qrschur.cppm
 computed-subscript 3 src/quantum/quantum.cppm
 computed-subscript 3 src/ratpoly/ratpoly.cppm
 computed-subscript 2 src/reader/reader.cppm
-computed-subscript 4 src/recurrence/recurrence.cppm
 computed-subscript 7 src/riskextra/riskextra.cppm
 computed-subscript 6 src/rng/rng.cppm
 computed-subscript 9 src/sat/sat.cppm

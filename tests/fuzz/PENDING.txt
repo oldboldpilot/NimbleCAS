@@ -92,7 +92,6 @@ qmc
 qrschur
 quantum
 reader
-recurrence
 riskextra
 rng
 sat_compile

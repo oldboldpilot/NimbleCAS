@@ -13,9 +13,9 @@
 // SCOPE: only RATIONAL roots are returned. Irrational and complex roots are not produced
 // here, so x^2 + 1 and x^2 - 2 report no roots.
 //
-// The roots are found by isolating the real roots (Sturm) over the unbounded rationals and
-// testing the one candidate each isolating interval allows, so no intermediate value can
-// overflow and no divisors are enumerated. Polynomials above kMaxRootDegree are refused.
+// The rational roots are the linear factors of the factorization over Q (nimblecas.bigfactor),
+// so no intermediate value can overflow and no divisors are enumerated. Polynomials above
+// kMaxRootDegree, or above the budgets of the factorization, are refused.
 
 export module nimblecas.roots;
 
@@ -42,8 +42,8 @@ inline constexpr std::uint64_t kMaxRefineSteps = 4096;
 
 // All distinct rational roots of p, each paired with its multiplicity (>= 1). The zero
 // polynomial has every value as a root and so is rejected with MathError::domain_error;
-// a nonzero constant has no roots and yields an empty vector. Roots are returned in no
-// particular order. Only rational roots are found (see the module header on scope). A root that
+// a nonzero constant has no roots and yields an empty vector. Roots are returned in
+// ascending order. Only rational roots are found (see the module header on scope). A root that
 // does not fit an int64 rational is MathError::overflow.
 [[nodiscard]] auto rational_roots(const RationalPoly& p)
     -> Result<std::vector<std::pair<Rational, std::int64_t>>>;
@@ -67,8 +67,11 @@ struct RootInterval {
     [[nodiscard]] auto operator==(const RootInterval&) const -> bool = default;
 };
 
-// The Sturm sequence p_0 = sqf(p), p_1 = p_0', p_{k+1} = -rem(p_{k-1}, p_k) of the
-// square-free part of p. The zero polynomial or a constant is domain_error.
+// A Sturm sequence of the square-free part of p: p_0 has its distinct roots, p_1 is a positive
+// multiple of p_0', and p_{k+1} a positive multiple of -rem(p_{k-1}, p_k). Every member has
+// integer coefficients with no common factor (p_0' and the remainders would otherwise grow
+// exponentially), so only the signs and the degrees are those of the textbook sequence. The
+// zero polynomial or a constant is domain_error.
 [[nodiscard]] auto sturm_sequence(const BigRationalPoly& p)
     -> Result<std::vector<BigRationalPoly>>;
 

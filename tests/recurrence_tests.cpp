@@ -81,6 +81,21 @@ auto reproduces(TestContext& t, const Expr& closed,
 
 auto main() -> int {
     return TestSuite("nimblecas.recurrence")
+        .test("large_root_with_a_small_closed_form",
+              [](TestContext& t) {
+                  // Characteristic polynomial (x - 1)(x - 2)(x - r); the initial values
+                  // 1, 1, 1 give the constant sequence, although r^2 does not fit 64 bits.
+                  const auto I = [](std::int64_t v) { return nimblecas::Rational::from_int(v); };
+                  constexpr std::int64_t r = 4'000'000'000;
+                  const std::vector<nimblecas::Rational> c{I(r + 3), I(-(3 * r + 2)), I(2 * r)};
+                  const std::vector<nimblecas::Rational> initial{I(1), I(1), I(1)};
+                  t.expect(nimblecas::closed_form(c, initial).has_value(), "the constants fit");
+                  const std::vector<nimblecas::Rational> long_one(33, I(1));
+                  const auto refused = nimblecas::closed_form(long_one, long_one);
+                  t.expect(!refused &&
+                               refused == std::unexpected(nimblecas::MathError::not_implemented),
+                           "order 33 is over the budget");
+              })
         .test("distinct_rational_roots",
               [](TestContext& t) {
                   // a_n = 5 a_{n-1} - 6 a_{n-2}  =>  x^2 - 5x + 6 = (x-2)(x-3).
