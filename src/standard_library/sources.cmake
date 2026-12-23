@@ -16,6 +16,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_bigresultant.cpp
   src/standard_library/bind_bigsplitfield.cpp
   src/standard_library/bind_bitcsp.cpp
+  src/standard_library/bind_blocks.cpp
   src/standard_library/bind_bondstrat.cpp
   src/standard_library/bind_calcvar.cpp
   src/standard_library/bind_celestial.cpp
@@ -178,6 +179,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_bigresultant
   nimblecas_bigsplitfield
   nimblecas_bitcsp
+  nimblecas_blocks
   nimblecas_bondstrat
   nimblecas_calcvar
   nimblecas_celestial
