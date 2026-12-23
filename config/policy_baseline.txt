@@ -302,12 +302,6 @@ error-by-hand 10 src/numbertheory/numbertheory.cppm
 error-by-hand 14 src/numeric_forms/numeric_forms.cpp
 error-by-hand 3 src/numerical_limits/numerical_limits.cpp
 error-by-hand 8 src/ode/ode.cppm
-error-by-hand 4 src/odesolve/adams.cpp
-error-by-hand 20 src/odesolve/bvp.cpp
-error-by-hand 25 src/odesolve/driver.cpp
-error-by-hand 5 src/odesolve/explicit.cpp
-error-by-hand 12 src/odesolve/geometric.cpp
-error-by-hand 31 src/odesolve/stiff.cpp
 error-by-hand 8 src/operator_method/operator_method.cpp
 error-by-hand 16 src/operator_theory/exact.cpp
 error-by-hand 7 src/optimize/optimize.cppm
