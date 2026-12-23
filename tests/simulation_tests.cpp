@@ -35,13 +35,15 @@ auto worst(const Trajectory& t, std::string_view name, const std::function<doubl
     return out;
 }
 
-// Largest |stored(t) - stored(0) - supplied(t) + lost(t)|.
+// Largest |stored(t) - stored(0) - supplied(t) + lost(t) + jumped(t)|.
 auto imbalance(const Trajectory& t) -> double {
     double out = 0.0;
     auto supplied = t.supplied.begin();
     auto lost = t.lost.begin();
+    auto jumped = t.jumped.begin();
     for (const double e : t.stored) {
-        out = std::max(out, std::abs(e - t.stored.front() - *supplied++ + *lost++));
+        out = std::max(out,
+                       std::abs(e - t.stored.front() - *supplied++ + *lost++ + *jumped++));
     }
     return out;
 }
@@ -52,6 +54,22 @@ auto run(TestContext& t, const Model& m, double end, std::size_t samples = 41) -
     const auto r = simulate(m, end, options);
     t.expect(r.has_value(), r ? "" : r.error().message);
     return r ? *r : Trajectory{};
+}
+
+// A point mass m on a rod of length l in the vertical plane, in Cartesian coordinates.
+auto pendulum(double m, double l, double g) -> Model {
+    const auto v = [](const std::string& n) { return Expr::symbol(n); };
+    const auto minus = [](const Expr& a, const Expr& b) { return a.add(Expr::integer(-1).mul(b)); };
+    Component p;
+    p.name = "p";
+    p.variables = {"x", "y", "u", "w", "force"};
+    p.equations = {minus(der(v("x")), v("u")), minus(der(v("y")), v("w")),
+                   num(m).mul(der(v("u"))).add(v("force").mul(v("x"))),
+                   num(m).mul(der(v("w"))).add(v("force").mul(v("y"))).add(num(m * g)),
+                   minus(v("x").mul(v("x")).add(v("y").mul(v("y"))), num(l * l))};
+    p.initial = {{"x", l}, {"y", 0.0}, {"u", 0.0}, {"w", 0.0}};
+    p.stored = num(0.5 * m).mul(v("u").mul(v("u")).add(v("w").mul(v("w")))).add(num(m * g).mul(v("y")));
+    return {.components = {p}};
 }
 
 auto rc() -> Model {
@@ -297,6 +315,46 @@ auto main() -> int {
                   const auto late = simulate(fall, 6);
                   t.expect(!late && late.error().message.find("m") != std::string::npos,
                            "events that accumulate are reported");
+              })
+        .test("a pendulum past the horizontal: the states are chosen again",
+              [](TestContext& t) {
+                  // Released level, the period is 4 sqrt(l / g) K(1/2), K(1/2) = 1.8540746773013719
+                  // (mpmath ellipk(0.5)).
+                  const double period = 4 * std::sqrt(1 / 9.81) * 1.8540746773013719;
+                  const auto a = run(t, pendulum(2, 1, 9.81), 2 * period, 81);
+                  t.expect(a.reselections >= 4, std::format("chosen again {}", a.reselections));
+                  const auto x = series(a, "p.x");
+                  const auto y = series(a, "p.y");
+                  t.expect(x && y && std::abs(x->at(40) - 1) < 1e-5 && std::abs(y->back()) < 1e-4,
+                           "period");
+                  t.expect(x && std::abs(x->at(20) + 1) < 1e-5, "half period");
+                  double off = 0.0;
+                  if (x && y) {
+                      auto other = y->begin();
+                      for (const double value : *x) {
+                          off = std::max(off, std::abs(std::hypot(value, *other++) - 1));
+                      }
+                  }
+                  t.expect(off < 1e-9, std::format("the rod keeps its length {}", off));
+                  t.expect(imbalance(a) < 1e-4, std::format("energy {}", imbalance(a)));
+              })
+        .test("energy through jumps",
+              [](TestContext& t) {
+                  // Height 1, restitution 0.8: after the first bounce 0.64 of the energy is left.
+                  Component ball;
+                  ball.name = "m";
+                  ball.variables = {"y", "v"};
+                  const auto y = Expr::symbol("y");
+                  const auto v = Expr::symbol("v");
+                  ball.equations = {der(y).add(Expr::integer(-1).mul(v)), der(v).add(num(10))};
+                  ball.initial = {{"y", 1.0}, {"v", 0.0}};
+                  ball.stored = num(0.5).mul(v.mul(v)).add(num(10).mul(y));
+                  ball.events = {{.when = y, .direction = -1,
+                                  .assign = {{"v", num(-0.8).mul(v)}}}};
+                  const auto a = run(t, {.components = {ball}}, 1, 11);
+                  t.expect(!a.jumped.empty() && std::abs(a.jumped.back() - 3.6) < 1e-7,
+                           "jumped energy");
+                  t.expect(imbalance(a) < 1e-7, "balance");
               })
         .test("hostile models name the component",
               [](TestContext& t) {

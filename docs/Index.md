@@ -191,6 +191,7 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.odesolve` | [odesolve.md](reference/odesolve.md) | Numerical initial and boundary value problems: explicit, stiff, DAE and symplectic solvers with dense output, events and sensitivities. |
 | `nimblecas.linear_systems` | [linear_systems.md](reference/linear_systems.md) | Linear time-invariant systems: state-space, transfer and zero-pole-gain models, interconnection, poles and zeros, frequency and time responses, margins, norms, discretization and model reduction. |
 | `nimblecas.control_design` | [control_design.md](reference/control_design.md) | Controller design: Riccati equations, pole placement, LQG, H2 and H-infinity synthesis, PID, predictive, nonlinear and adaptive control, identification. |
+| `nimblecas.tape` | [tape.md](reference/tape.md) | Expressions compiled into one program with shared subexpressions, forward-mode derivatives on it, emission of C++. |
 | `nimblecas.simulation` | [simulation.md](reference/simulation.md) | Component and block models: flattening to differential-algebraic equations, index reduction, block ordering, simulation with events and sampled parts, linearization. |
 | `nimblecas.tensor_algebra` | [tensor_algebra.md](reference/tensor_algebra.md) | Tensor fields of any rank: algebra, curvature, covariant and Lie derivatives, changes of coordinates, three-valued zero test. |
 | `nimblecas.diffgeom` | [diffgeom.md](reference/diffgeom.md) | Differential geometry of parametrized curves and surfaces. |

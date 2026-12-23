@@ -49,10 +49,12 @@ auto tidy(Monomial m) -> Monomial {
 // Terms from a list of codes: a coefficient, then up to two factors of the monomial.
 auto terms_of(const Codes& codes) -> std::vector<MvTerm> {
     std::vector<MvTerm> out;
-    for (const auto part : codes | std::views::chunk(3)) {
-        auto it = part.begin();
-        const std::int64_t c = *it++ % 5;
-        out.push_back({.mon = monomial(Codes(it, part.end())), .coeff = q(c)});
+    // libc++ has no views::chunk.
+    for (std::span<const Codes::value_type> rest{codes}; !rest.empty();) {
+        const auto part = rest.first(std::min<std::size_t>(3, rest.size()));
+        const auto factors = part.subspan(1);
+        out.push_back({.mon = monomial(Codes(factors.begin(), factors.end())), .coeff = q(part.front() % 5)});
+        rest = rest.subspan(part.size());
     }
     return out;
 }

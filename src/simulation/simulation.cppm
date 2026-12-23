@@ -12,6 +12,7 @@ import std;
 import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.linear_systems;
+import nimblecas.tape;
 
 export namespace nimblecas::sim {
 
@@ -202,7 +203,16 @@ struct Block {
     std::vector<std::string> tearing;  // a set that leaves the rest solvable one by one
 };
 
+// One level of the choice of dummy derivatives: of the candidates, as many as there are equations
+// are solved for instead of integrated.
+struct Choice {
+    std::vector<std::size_t> equations;  // positions in Structure::system
+    std::vector<std::string> candidates;
+    std::vector<std::string> chosen;
+};
+
 struct Structure {
+    std::vector<Choice> choices;
     std::vector<std::size_t> differentiations;  // of each equation of the flat model
     std::size_t index = 0;  // 1 + the largest of those, 0 for a pure differential system
     std::vector<std::string> states;    // integrated
@@ -213,7 +223,8 @@ struct Structure {
 
 // Matching, Pantelides index reduction, choice of dummy derivatives at the initial values, block
 // lower triangular form and tearing. Over- and underdetermined and structurally singular models
-// are refused. The dummy derivatives are chosen once, at the start.
+// are refused. The dummy derivatives are those of the initial values; simulate chooses again
+// when their pivots become small.
 [[nodiscard]] auto analyze(const FlatModel& flat) -> Checked<Structure>;
 
 // --- Simulation ----------------------------------------------------------------------------
@@ -237,6 +248,10 @@ struct Trajectory {
     std::vector<double> stored;               // energy held
     std::vector<double> supplied;             // energy put in by sources so far
     std::vector<double> lost;                 // energy lost so far
+    // Energy that left in jumps, at events and samples, so far: stored(t) - stored(0) =
+    // supplied - lost - jumped.
+    std::vector<double> jumped;
+    std::size_t reselections = 0;  // times the states were chosen again
     std::vector<EventRecord> events;
     Structure structure;
 };
@@ -283,19 +298,31 @@ auto each(Range&& range, Step step) {
 auto symbols(const Expr& e, std::set<std::string>& into) -> void;
 auto rename(const Expr& e, const std::unordered_map<std::string, std::string>& names) -> Expr;
 
-// The equations at one instant, solved block by block with Newton's method.
-struct Solver {
-    struct Prepared {
-        std::vector<Expr> residual;
-        std::vector<std::vector<Expr>> jacobian;
-        std::vector<std::string> unknowns;
-        std::string origins;
-    };
-    std::vector<Prepared> blocks;
+// analyze, choosing the dummy derivatives by the largest pivots at the given values if any.
+auto analyze_at(const FlatModel& flat, const std::optional<Values>& current) -> Checked<Structure>;
+// The product of the pivots of elimination with full pivoting: how far from dependent rows are.
+auto volume(std::vector<std::vector<double>> rows) -> double;
+
+// A straight-line program over the slots. It assigns `assigned`; when `torn` is not empty it is
+// first solved for them by Newton's method.
+struct Stage {
+    tape::Tape program;  // the assigned values, then the residuals, then their Jacobian by rows
+    std::vector<std::size_t> assigned;
+    std::vector<std::size_t> torn;
+    std::string origins;
 };
 
-auto prepare(const Structure& s) -> Checked<Solver>;
-// Solves for the unknowns in `values`, which holds time, parameters, states and guesses.
-auto solve(const Solver& solver, Values& values) -> Checked<void>;
+struct Solver {
+    std::vector<std::string> names;  // the slots: time, parameters, discrete, variables
+    std::unordered_map<std::string, std::size_t> slot;
+    std::vector<Stage> stages;
+};
+
+// The blocks as programs: what can be solved by assignment is, so that aliases cost nothing, and
+// Newton's method runs over tearing variables only.
+auto prepare(const FlatModel& flat, const Structure& s) -> Checked<Solver>;
+// Solves for the unknowns in `values`, one per slot.
+auto solve(const Solver& solver, std::vector<double>& values, std::vector<double>& work)
+    -> Checked<void>;
 
 }  // namespace nimblecas::sim::detail
