@@ -129,8 +129,7 @@ the start, a limit on a body with no joint, a contact whose plane is below the s
 restitution 0 (`domain_error`); a ball that comes to rest on a plane (`not_implemented`); and two
 impacts allowed with `max_impacts = 2` (`not_converged`). A tilted rod with friction is refused in
 some throws (`not_implemented`), and no throw that is accepted gains energy beyond a relative 1e-7.
-The others are stated by
-the interface and the implementation only.
+The others are stated by the interface and the implementation only.
 
 ## Example
 

@@ -99,9 +99,9 @@ systems treat 1900 as a leap year, this does not).
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
-| `fv` | `auto fv(const BigRational& rate, std::int64_t nper, const BigRational& pmt, const BigRational& pv, PaymentTiming timing = end) -> Result<BigRational>` | Future value. Never fails (all operations total over Q). |
-| `pv` | `auto pv(const BigRational& rate, std::int64_t nper, const BigRational& pmt, const BigRational& fv, PaymentTiming timing = end) -> Result<BigRational>` | Present value. |
-| `pmt` | `auto pmt(const BigRational& rate, std::int64_t nper, const BigRational& pv, const BigRational& fv, PaymentTiming timing = end) -> Result<BigRational>` | Level payment. `division_by_zero` only in the degenerate `nper == 0` case. |
+| `fv` | `auto fv(const BigRational& rate, std::int64_t nper, const BigRational& pmt, const BigRational& pv, PaymentTiming timing = end) -> Result<BigRational>` | Future value. Fails only at the size limits: `domain_error` for `|nper| > 100 000` (`kMaxPeriods`), `not_implemented` when the exact value is over `kMaxExactBits` bits. |
+| `pv` | `auto pv(const BigRational& rate, std::int64_t nper, const BigRational& pmt, const BigRational& fv, PaymentTiming timing = end) -> Result<BigRational>` | Present value. Same limits as `fv`. |
+| `pmt` | `auto pmt(const BigRational& rate, std::int64_t nper, const BigRational& pv, const BigRational& fv, PaymentTiming timing = end) -> Result<BigRational>` | Level payment. `division_by_zero` when `nper == 0` or the payment denominator is zero. Same size limits as `fv`. |
 | `ipmt` / `ppmt` | `auto ipmt(const BigRational& rate, std::int64_t per, std::int64_t nper, const BigRational& pv, const BigRational& fv, PaymentTiming timing = end) -> Result<BigRational>` (and `ppmt`, same shape) | Interest / principal part of the payment in period `per`. Follows the standard interest/principal decomposition. `per < 1` or `per > nper` → `domain_error`. |
 | `cumipmt` / `cumprinc` | `auto cumipmt(const BigRational& rate, std::int64_t nper, const BigRational& pv, std::int64_t start, std::int64_t end, PaymentTiming timing = end) -> Result<BigRational>` (and `cumprinc`) | Cumulative interest / principal between periods `start..end` inclusive, with `fv == 0`. `start < 1`, `end < start`, or `end > nper` → `domain_error`. |
 | `ispmt` | `auto ispmt(const BigRational& rate, std::int64_t per, std::int64_t nper, const BigRational& pv) -> Result<BigRational>` | Lotus-compatible straight-line interest: `−pv·rate·(nper−per)/nper`. `nper == 0` → `division_by_zero`; `per` out of range → `domain_error`. |
@@ -115,7 +115,7 @@ systems treat 1900 as a leap year, this does not).
 | :--- | :--- | :--- |
 | `npv` | `auto npv(const BigRational& rate, std::span<const BigRational> cashflows) -> Result<BigRational>` | Net present value; the first value is discounted **one** period (the end-of-first-period convention). `rate == −1` → `division_by_zero`. |
 | `fvschedule` | `auto fvschedule(const BigRational& principal, std::span<const BigRational> rates) -> BigRational` | Compound a principal through a series of period rates. Total (returns a bare `BigRational`). |
-| `effect` | `auto effect(const BigRational& nominal_rate, std::int64_t npery) -> Result<BigRational>` | Effective annual rate `(1 + nominal/npery)^npery − 1`, exact. `npery < 1` → `domain_error`. |
+| `effect` | `auto effect(const BigRational& nominal_rate, std::int64_t npery) -> Result<BigRational>` | Effective annual rate `(1 + nominal/npery)^npery − 1`, exact. `npery < 1` or `npery > 100 000` → `domain_error`. |
 
 ## Tier B — numerical solvers (root-finding, roots, logs)
 
@@ -126,12 +126,12 @@ window outward from a guess; failure to bracket a sign change is
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
 | `nper` | `auto nper(double rate, double pmt, double pv, double fv, PaymentTiming timing = end) -> Result<double>` | Number of periods via logarithms (closed form, so `not_converged` is impossible). `domain_error` when no real solution (log of a non-positive ratio); `division_by_zero` in the degenerate `rate == 0, pmt == 0` case. |
-| `rate` | `auto rate(std::int64_t nper, double pmt, double pv, double fv, PaymentTiming timing = end, double guess = 0.1) -> Result<double>` | Per-period rate solving the TVM identity, by bracketed root-finding. `not_converged` if no bracket. |
+| `rate` | `auto rate(std::int64_t nper, double pmt, double pv, double fv, PaymentTiming timing = end, double guess = 0.1) -> Result<double>` | Per-period rate solving the TVM identity, by bracketed root-finding. `not_converged` if no bracket; `nper < 1`, a non-finite input or `guess <= −1` → `domain_error`. |
 | `irr` | `auto irr(std::span<const double> values, double guess = 0.1) -> Result<double>` | IRR of period-0..N cashflows (`values[0]` is the period-0 flow). Descartes sign-change hazards surface as `not_converged`. Fewer than 2 values → `domain_error`. |
 | `xnpv` / `xirr` | `auto xnpv(double rate, std::span<const double> values, std::span<const Date> dates) -> Result<double>`; `auto xirr(std::span<const double> values, std::span<const Date> dates, double guess = 0.1) -> Result<double>` | Date-aware NPV / IRR with actual/365 fractional exponents. Length mismatch / too few points → `domain_error`. |
 | `mirr` | `auto mirr(std::span<const double> values, double finance_rate, double reinvest_rate) -> Result<double>` | Modified IRR with distinct finance and reinvestment rates. No outflow or no inflow → `division_by_zero`; a non-positive ratio → `domain_error`. |
 | `nominal` | `auto nominal(double effect_rate, std::int64_t npery) -> Result<double>` | Inverse of `effect` (an npery-th root). `npery < 1` or `effect_rate <= −1` → `domain_error`. |
-| `rri` | `auto rri(double nper, double pv, double fv) -> Result<double>` | Equivalent per-period growth rate `(fv/pv)^(1/nper) − 1`. |
+| `rri` | `auto rri(double nper, double pv, double fv) -> Result<double>` | Equivalent per-period growth rate `(fv/pv)^(1/nper) − 1`. A non-finite input → `domain_error`; `nper == 0` or `pv == 0` → `division_by_zero`; a non-positive ratio → `domain_error`. |
 | `pduration` | `auto pduration(double rate, double pv, double fv) -> Result<double>` | Periods to reach `fv` from `pv` at fixed `rate`. Non-positive `rate`/`pv`/`fv` → `domain_error`. |
 | `db` | `auto db(double cost, double salvage, std::int64_t life, std::int64_t period, std::int64_t month = 12) -> Result<double>` | **Hybrid** fixed-declining-balance: rate `= 1 − (salvage/cost)^(1/life)` rounded to 3 decimals (half_up), then an exact schedule. `cost <= 0`, `life <= 0`, `period < 1` → `domain_error`. |
 
@@ -157,15 +157,20 @@ Prices are per 100 face. Coupon frequency must be 1, 2, or 4.
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
-| `bond_price` | `auto bond_price(const Date& settlement, const Date& maturity, double coupon_rate, double yield, double redemption, int frequency, DayCount basis) -> Result<double>` | Clean price per 100 face, coupons discounted at their fractional-period offsets, minus accrued interest. |
+| `bond_price` | `auto bond_price(const Date& settlement, const Date& maturity, double coupon_rate, double yield, double redemption, int frequency, DayCount basis) -> Result<double>` | Clean price per 100 face, coupons discounted at their fractional-period offsets, minus accrued interest. A non-finite input or `1 + yield/frequency ≤ 0` → `domain_error`; schedule errors pass through. |
 | `bond_yield` | `auto bond_yield(const Date& settlement, const Date& maturity, double coupon_rate, double clean_price, double redemption, int frequency, DayCount basis) -> Result<double>` | Yield to maturity: bracketed root of `price(yield) = clean_price`. |
-| `bond_duration` / `bond_mduration` | `auto bond_duration(const Date& settlement, const Date& maturity, double coupon_rate, double yield, int frequency, DayCount basis) -> Result<double>` (and `bond_mduration`) | Macaulay and modified duration, in years. |
-| `bond_convexity` | `auto bond_convexity(...) -> Result<double>` (same params as `bond_duration`) | Convexity in years², the second-order price/yield sensitivity. |
+| `bond_duration` / `bond_mduration` | `auto bond_duration(const Date& settlement, const Date& maturity, double coupon_rate, double yield, int frequency, DayCount basis) -> Result<double>` (and `bond_mduration`) | Macaulay and modified duration, in years. `bond_duration`: a non-finite input or `1 + yield/frequency ≤ 0` → `domain_error`; a zero price sum → `division_by_zero`. `bond_mduration` passes these errors through. |
+| `bond_convexity` | `auto bond_convexity(const Date& settlement, const Date& maturity, double coupon_rate, double yield, int frequency, DayCount basis) -> Result<double>` | Convexity in years², the second-order price/yield sensitivity. A frequency other than 1, 2 or 4, or `maturity ≤ settlement` → `domain_error`; a non-finite input or `1 + yield/frequency ≤ 0` → `domain_error`; a zero price → `division_by_zero`. |
 | `coupon_num` | `auto coupon_num(const Date& settlement, const Date& maturity, int frequency) -> Result<std::int64_t>` | Number of coupons between settlement and maturity (COUPNUM). Exact integer. |
 | `accrued_interest` | `auto accrued_interest(const Date& last_coupon, const Date& settlement, double coupon_rate, int frequency, DayCount basis, double par = 100.0) -> Result<double>` | Accrued interest per 100 face from the last coupon to settlement (single period). |
-| `disc` / `intrate` / `received` | see source | Discount-security helpers (simple ratios over the day-count year fraction). |
-| `price_disc` / `yield_disc` | see source | Discounted (zero-coupon) securities, per 100 face. |
-| `tbill_price` / `tbill_yield` / `tbill_eq` | e.g. `auto tbill_price(const Date& settlement, const Date& maturity, double discount_rate) -> Result<double>` | T-bills on the actual/360 discount basis. `tbill_eq` uses the ≤182-day simple bond-equivalent form, which **diverges from the piecewise long-bill convention for maturities > 182 days** — a documented convention divergence. Maturities beyond 366 days → `domain_error`. |
+| `disc` | `auto disc(const Date& settlement, const Date& maturity, double price, double redemption, DayCount basis) -> Result<double>` | Discount rate `(redemption − price)/redemption/t`, with `t` the day-count year fraction. `t == 0` or `redemption == 0` → `division_by_zero`; year-fraction errors pass through. |
+| `intrate` | `auto intrate(const Date& settlement, const Date& maturity, double investment, double redemption, DayCount basis) -> Result<double>` | Interest rate `(redemption − investment)/investment/t`. `t == 0` or `investment == 0` → `division_by_zero`; year-fraction errors pass through. |
+| `received` | `auto received(const Date& settlement, const Date& maturity, double investment, double discount, DayCount basis) -> Result<double>` | Amount received at maturity, `investment/(1 − discount·t)`. `1 − discount·t == 0` → `division_by_zero`; a negative denominator (discount past zero) → `domain_error`. |
+| `price_disc` | `auto price_disc(const Date& settlement, const Date& maturity, double discount_rate, double redemption, DayCount basis) -> Result<double>` | Price per 100 face, `redemption·(1 − discount_rate·t)`. Year-fraction errors pass through. |
+| `yield_disc` | `auto yield_disc(const Date& settlement, const Date& maturity, double price, double redemption, DayCount basis) -> Result<double>` | Yield `(redemption − price)/price/t`. `t == 0` or `price == 0` → `division_by_zero`; year-fraction errors pass through. |
+| `tbill_price` | `auto tbill_price(const Date& settlement, const Date& maturity, double discount_rate) -> Result<double>` | T-bill price per 100 face on the actual/360 discount basis, `100·(1 − discount_rate·days/360)`, where `days` is maturity minus settlement. Dates off the calendar, `days ≤ 0` or `days > 366` → `domain_error`. |
+| `tbill_yield` | `auto tbill_yield(const Date& settlement, const Date& maturity, double price) -> Result<double>` | Yield `(100 − price)/price·360/days`. The date errors of `tbill_price` apply; `price ≤ 0` → `domain_error`. |
+| `tbill_eq` | `auto tbill_eq(const Date& settlement, const Date& maturity, double discount_rate) -> Result<double>` | Bond-equivalent yield `365·discount_rate/(360 − discount_rate·days)`, the ≤182-day simple form. It **diverges from the piecewise long-bill convention for maturities > 182 days**, a documented convention divergence. The date errors of `tbill_price` apply; a zero denominator → `division_by_zero`. |
 
 ## Swaps (numerical, discount-factor based)
 
@@ -186,6 +191,23 @@ date, and (for the floating leg) forward rates. A length mismatch or empty span 
 | `CashflowSchedule` | Built by chaining `.at(date, amount)` (dated) or `.flow(amount)` (period-indexed). `net_present_value(rate)` is Tier A exact (flow `i` discounted `i` periods); `internal_rate_of_return(guess)` and `extended_irr(guess)` are Tier B numerical. `extended_irr` needs dated flows → `domain_error` otherwise. `size()` is the number of flows; `amounts()` gives them as a span of exact rationals. Static factory `create()`. |
 | `TvmProblem` | Set the knowns fluently (`.rate` / `.nper` / `.pmt` / `.present_value` / `.future_value` / `.timing`), then solve one unknown: `.solve_fv()` / `.solve_pv()` / `.solve_pmt()` return the raw exact `Result<BigRational>`; `solve_fv_money(scale, mode)`, `solve_pv_money(scale, mode)` and `solve_pmt_money(scale, mode)` quantize to a `BigDecimal` at the boundary. Static factory `create()`. |
 
+### Builder methods
+
+| Method | Signature | Behavior |
+| :--- | :--- | :--- |
+| `CashflowSchedule::create` | `static auto create() -> CashflowSchedule` | An empty schedule. |
+| `CashflowSchedule::at` | `auto at(const Date& when, const BigRational& amount) -> CashflowSchedule&` | Appends a dated flow and returns `*this`. Total. |
+| `CashflowSchedule::flow` | `auto flow(const BigRational& amount) -> CashflowSchedule&` | Appends an undated (period-indexed) flow and returns `*this`. Total. |
+| `CashflowSchedule::size` | `auto size() const noexcept -> std::size_t` | The number of flows. |
+| `CashflowSchedule::amounts` | `auto amounts() const noexcept -> std::span<const BigRational>` | The flows in append order. |
+| `CashflowSchedule::net_present_value` | `auto net_present_value(const BigRational& rate) const -> Result<BigRational>` | Flow `i` discounted `i` periods. `rate == −1` → `division_by_zero`; a schedule over the exact-size limit → `not_implemented`. |
+| `CashflowSchedule::internal_rate_of_return` | `auto internal_rate_of_return(double guess = 0.1) const -> Result<double>` | IRR of the flows, as `irr`. Its errors apply. |
+| `CashflowSchedule::extended_irr` | `auto extended_irr(double guess = 0.1) const -> Result<double>` | XIRR of the dated flows, as `xirr`. No dated flows → `domain_error`. |
+| `TvmProblem::create` | `static auto create() -> TvmProblem` | A problem with no knowns set. |
+| `TvmProblem` setters | `auto rate(const BigRational& r) -> TvmProblem&`; `nper(std::int64_t n)`; `pmt(const BigRational& p)`; `present_value(const BigRational& v)`; `future_value(const BigRational& v)`; `timing(PaymentTiming t)` | Each sets one known and returns `*this`. Total. |
+| `TvmProblem::solve_fv` / `solve_pv` / `solve_pmt` | `auto solve_fv() const -> Result<BigRational>` (and `solve_pv`, `solve_pmt`) | The matching `fv`, `pv` or `pmt` with the knowns set; its errors apply. |
+| `TvmProblem::solve_fv_money` / `solve_pv_money` / `solve_pmt_money` | `auto solve_fv_money(std::int32_t scale, Rounding mode) const -> Result<BigDecimal>` (and the two others) | The exact solve, then `BigDecimal::from_bigrational` at `scale` with `mode`. Solve errors apply; a scale that overflows `int32` → `overflow` (from `bigdecimal`). |
+
 ## Error model
 
 | Condition | Error |
@@ -196,56 +218,27 @@ date, and (for the floating leg) forward rates. A length mismatch or empty span 
 | A scale that overflows `int32` when quantizing to money | `MathError::overflow` (propagated from `bigdecimal`) |
 | A non-finite input to a `double` function, a `NaN` result, or a dated input outside the years 1 to 9999 | `MathError::domain_error` |
 | An infinite `double` result | `MathError::overflow` |
+| A period count above `kMaxPeriods` (100 000): `|nper|` for `fv`, `pv`, `pmt`; `npery` for `effect`; `life` for `db`, `ddb`, `vdb`; `nper` for `growing_annuity_pv` | `MathError::domain_error` |
 | An exact value of more than `kMaxExactBits` (100 000) bits, such as a power of a rate over many periods | `MathError::not_implemented` |
 
-`fv`, `pv`, and `fvschedule` are total over Q and never error on well-formed
-rational input, apart from the size limit above.
+`fvschedule` is total over Q and never errors. `fv`, `pv` and `pmt` fail only at the
+limits in the error model.
 
 ## Worked examples
 
+The check expects `FV(0, 10, -100, 0)` and `PV(0, 10, -100, 0)` to be `1000`, and `PMT(0, 10, 1000, 0)` to be `-100`.
+
 ```cpp
-import nimblecas.core;
-import nimblecas.bigint;
-import nimblecas.bigrational;
-import nimblecas.bigdecimal;
-import nimblecas.finance;
-using namespace nimblecas;
-using namespace nimblecas::finance;
-
-auto q  = [](std::string_view s) { return BigRational::from_string(s).value(); };
-auto qi = [](std::int64_t v)     { return BigRational::from_int(v); };
-
-// TIER A — exact identities (hold on the nose, not "to tolerance").
-fv(qi(0), 10, qi(-100), qi(0)).value() == qi(1000);   // FV(0,10,-100,0) == 1000
-fv(qi(1), 1, qi(0), qi(100)).value()  == qi(-200);    // 100 doubling at 100% -> -200
-
-// FV then PV recovers the present value exactly (5%/period, 12 periods).
-const auto f    = fv(q("1/20"), 12, qi(-100), qi(1000)).value();
-pv(q("1/20"), 12, qi(-100), f).value() == qi(1000);   // true
-
-// NPV at 100% of [100, 100]: 100/2 + 100/4 == 75.
-const std::array<BigRational, 2> cf{qi(100), qi(100)};
-npv(qi(1), cf).value() == qi(75);                      // true
-
-// FVSCHEDULE: 100 * 1.1 * 1.2 == 132.
-const std::array<BigRational, 2> rates{q("1/10"), q("1/5")};
-fvschedule(qi(100), rates) == qi(132);                 // true
-
-// Depreciation and rate conversion, exact.
-sln(qi(1000), qi(100), 5).value() == qi(180);          // SLN == 180
-effect(q("1/10"), 2).value() == q("41/400");           // (21/20)^2 - 1 == 0.1025
-
-// TIER B — numerical, recovered to tolerance.
-const std::array<double, 2> flows{-100.0, 110.0};
-irr(flows).value();                                    // ≈ 0.10
-rate(2, 0.0, -100.0, 121.0).value();                   // ≈ 0.10 (100 -> 121 over 2 periods)
-nper(0.10, 0.0, -100.0, 121.0).value();                // ≈ 2
-
-// Fluent TvmProblem quantizes to money at the boundary.
-auto prob = TvmProblem::create().rate(q("1/20")).nper(12)
-                .pmt(qi(-100)).present_value(qi(1000));
-prob.solve_fv().value();                               // raw exact BigRational
-prob.solve_fv_money(2, Rounding::half_even).value();   // BigDecimal, rounded to cents
+        .test("TVM zero-rate exact identities",
+              [](TestContext& t) {
+                  // FV(0, 10, -100, 0) == 1000 exactly.
+                  t.expect(fv(qi(0), 10, qi(-100), qi(0)) == qi(1000),
+                           "FV(0,10,-100,0) == 1000");
+                  t.expect(pv(qi(0), 10, qi(-100), qi(0)) == qi(1000),
+                           "PV(0,10,-100,0) == 1000");
+                  t.expect(pmt(qi(0), 10, qi(1000), qi(0)) == qi(-100),
+                           "PMT(0,10,1000,0) == -100");
+              })
 ```
 
 ## See also

@@ -177,142 +177,34 @@ An unsatisfiable problem is **not an error**:
 
 ## Worked examples
 
-### Complete UNSAT proof via prefix partition (Pigeonhole principle)
-
-Three pigeons cannot fit into two pigeonholes without sharing a hole. Expressed as a declarative CSP with three
-variables over a domain of two values subject to an `all_different` constraint, the problem is arc-consistent yet
-provably unsatisfiable. Splitting across two fixed variables partitions the search space into $2^2 = 4$ sub-problems.
-Running across a serial or parallel executor confirms unsatisfiability completely:
+The check expects the 3-pigeon, 2-hole problem to give no solution from `solve_distributed`, and a distributed count of exactly `0`.
 
 ```cpp
-import std;
-import nimblecas.core;
-import nimblecas.csp;
-import nimblecas.csp_dist;
-import nimblecas.taskdag;
-
-using namespace nimblecas;
-using namespace nimblecas::csp_dist;
-
-// Domain {0, 1} representing two pigeonholes
-auto range_domain = [](std::int64_t k) {
-    std::vector<std::int64_t> d;
-    for (std::int64_t v = 0; v < k; ++v) d.push_back(v);
-    return d;
-};
-
-// Three variables, each in {0, 1}, required to be pairwise distinct
-WireCsp pigeonhole_3_2;
-pigeonhole_3_2.domains = {range_domain(2), range_domain(2), range_domain(2)};
-pigeonhole_3_2.constraints.push_back(WireConstraint{
-    .kind = ConstraintKind::all_different, .scope = {0, 1, 2}, .params = {}});
-
-auto exec = serial_executor();
-
-// Partition over the first 2 variables (2^2 = 4 sub-problems)
-auto res = solve_distributed(pigeonhole_3_2, /*fixed_vars=*/2, *exec);
-if (res) {
-    // res->has_value() is false: std::nullopt returned.
-    // Every prefix was exhausted; unsatisfiability is proven across the partition.
-}
-
-auto count = count_distributed(pigeonhole_3_2, /*fixed_vars=*/2, /*per_shard_limit=*/0, *exec);
-if (count) {
-    // count->count == 0 && count->exact == true
-}
-```
-
-### Exact distributed model counting (8-queens)
-
-The 8-queens problem has exactly 92 solutions. Partitioning over one variable yields 8 shards; partitioning over
-two variables yields 64 shards. Both decompositions sum to the exact total:
-
-```cpp
-import std;
-import nimblecas.core;
-import nimblecas.csp;
-import nimblecas.csp_dist;
-import nimblecas.taskdag;
-
-using namespace nimblecas;
-using namespace nimblecas::csp_dist;
-
-auto range_domain = [](std::int64_t k) {
-    std::vector<std::int64_t> d;
-    for (std::int64_t v = 0; v < k; ++v) d.push_back(v);
-    return d;
-};
-
-// Declarative 8-queens
-WireCsp queens_8;
-for (std::size_t i = 0; i < 8; ++i) {
-    queens_8.domains.push_back(range_domain(8));
-}
-std::vector<std::size_t> all_vars{0, 1, 2, 3, 4, 5, 6, 7};
-queens_8.constraints.push_back(WireConstraint{
-    .kind = ConstraintKind::all_different, .scope = std::move(all_vars), .params = {}});
-for (std::size_t i = 0; i < 8; ++i) {
-    for (std::size_t j = i + 1; j < 8; ++j) {
-        queens_8.constraints.push_back(WireConstraint{
-            .kind = ConstraintKind::abs_diff_ne,
-            .scope = {i, j},
-            .params = {static_cast<std::int64_t>(j - i)}});
-    }
-}
-
-auto par_exec = local_parallel_executor();
-
-// Exact count across 64 shards (fixed_vars = 2, per_shard_limit = 0 for uncapped)
-auto uncapped = count_distributed(queens_8, /*fixed_vars=*/2, /*per_shard_limit=*/0, *par_exec);
-if (uncapped) {
-    // uncapped->count == 92
-    // uncapped->exact == true (complete exact count)
-}
-
-// Capped count: limits each shard to at most 1 solution
-auto capped = count_distributed(queens_8, /*fixed_vars=*/1, /*per_shard_limit=*/1, *par_exec);
-if (capped) {
-    // capped->count <= 92
-    // capped->exact == false: honest lower bound, reporting limit hit
-}
-```
-
-### Distributed solving with SGEE
-
-Remote workers evaluate sub-problems by decoding payloads received over the broker. Operation handlers must
-be registered on both the coordinator and every worker:
-
-```cpp
-import nimblecas.core;
-import nimblecas.csp;
-import nimblecas.csp_dist;
-import nimblecas.taskdag;
-import nimblecas.taskdag_sgee;
-
-using namespace nimblecas;
-using namespace nimblecas::csp_dist;
-
-TaskRegistry reg;
-auto ok = register_ops(reg);
-
-SgeeExecutorConfig cfg;
-cfg.registry = &reg;
-cfg.num_workers = 4;
-cfg.poll_interval_ms = 1;
-
-// Borrowed broker transport (driven here with in-process test fixtures)
-FakeBrokerPort port;
-InMemoryResultChannel results;
-SgeeDistributedExecutor sgee{cfg, port, results};
-
-// Queens instance solved across the SGEE executor
-WireCsp queens_6;
-// ... initialise queens_6 ...
-auto sol = solve_distributed(queens_6, /*fixed_vars=*/2, sgee);
-if (sol && sol->has_value()) {
-    // The returned assignment is identical to backtracking_search(as_csp(queens_6))
-    // and was verified against the uncollapsed queens_6 problem.
-}
+        .test("an_unsatisfiable_problem_comes_back_complete_not_unknown",
+              [](TestContext& t) {
+                  // The prefixes partition the space, so "no shard found anything" is a proof
+                  // and not an exhausted budget. There is no unknown verdict to report here,
+                  // which is exactly what distinguishes this from a portfolio.
+                  const auto w = pigeonhole_3_2();
+                  auto exec = serial_executor();
+                  auto r = solve_distributed(w, 2, *exec);
+                  t.expect(r.has_value(), "the solve itself succeeds");
+                  t.expect(r.has_value() && !r->has_value(),
+                           "and reports no solution, which is a complete answer");
+                  auto n = count_distributed(w, 2, 0, *exec);
+                  t.expect(n.has_value() && n->count == 0 && n->exact,
+                           "the distributed count agrees: exactly zero solutions, exactly");
+              })
+        .test("a_payload_with_bytes_to_spare_is_refused",
+              [](TestContext& t) {
+                  const auto bytes = encode_csp(WireCsp{{{0, 1}}, {}});
+                  t.expect(bytes.has_value(), "encodes");
+                  if (bytes) {
+                      Payload longer = *bytes;
+                      longer.push_back(std::byte{0});
+                      t.expect(!decode_csp(longer).has_value(), "one byte too many");
+                  }
+              })
 ```
 
 ## See also
