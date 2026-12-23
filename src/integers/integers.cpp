@@ -49,15 +49,7 @@ auto power(const BigInt& a, const BigInt& e, const BigInt& m) -> BigInt {
     return reduce(a, m).modpow(e, m).value();
 }
 
-auto small(const BigInt& n) -> std::optional<std::uint64_t> {
-    if (n.is_negative() || n >= big(2).pow(64)) {
-        return std::nullopt;
-    }
-    const std::string text = n.to_string();
-    std::uint64_t value = 0;
-    std::from_chars(std::to_address(text.begin()), std::to_address(text.end()), value);
-    return value;
-}
+auto small(const BigInt& n) -> std::optional<std::uint64_t> { return n.to_u64(); }
 
 // floor(n^(1/k)) for n >= 0, k >= 1, by Newton's iteration from above.
 auto floor_root(const BigInt& n, std::uint32_t k) -> BigInt {

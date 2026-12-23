@@ -338,13 +338,7 @@ auto trim_mod(Mod& a) -> void {
     return r.is_negative() ? r.add(m) : r;
 }
 
-[[nodiscard]] auto word_of(const BigInt& small) -> std::uint64_t {
-    const std::string text = small.to_string();
-    std::uint64_t out = 0;
-    static_cast<void>(
-        std::from_chars(std::to_address(text.begin()), std::to_address(text.end()), out));
-    return out;
-}
+[[nodiscard]] auto word_of(const BigInt& small) -> std::uint64_t { return small.to_u64().value_or(0); }
 
 [[nodiscard]] auto reduce(const IntPoly& f, std::uint64_t p) -> Mod {
     const BigInt m = BigInt::from_u64(p);

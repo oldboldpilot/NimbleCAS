@@ -672,8 +672,10 @@ BigInt	class BigInt	BigInt — an exact signed integer of unbounded magnitude (s
 BigInt::from_i64	static auto from_i64(std::int64_t v) -> BigInt	
 BigInt::from_u64	static auto from_u64(std::uint64_t v) -> BigInt	
 BigInt::from_string	static auto from_string(std::string_view s) -> Result<BigInt>	Parse an optionally signed decimal integer. Accepts a leading '+'/'-', then one or more decimal digits ("0" and "-0" both denote zero). Empty input or any non-digit character yields MathError::syntax_error.
-BigInt::limbs	auto limbs() const noexcept -> const std::vector<std::uint32_t>&	The magnitude in base 2^32, least significant limb first and without zeros at the top: for algorithms outside this class that work on the words. from_limbs is the inverse; it accepts zeros at the top, and gives 0 for no limbs whatever the sign.
+BigInt::limbs	auto limbs() const -> std::vector<std::uint32_t>	The magnitude in base 2^32, least significant limb first and without zeros at the top: for algorithms outside this class that work on the words. from_limbs is the inverse; it accepts zeros at the top, and gives 0 for no limbs whatever the sign.
 BigInt::from_limbs	static auto from_limbs(std::vector<std::uint32_t> limbs, bool negative = false) -> BigInt	
+BigInt::to_u64	auto to_u64() const noexcept -> std::optional<std::uint64_t>	The value as a machine integer, or nothing if it does not fit.
+BigInt::to_i64	auto to_i64() const noexcept -> std::optional<std::int64_t>	
 BigInt::to_string	auto to_string() const -> std::string	Canonical decimal rendering: "-" only for negative values, "0" for zero, and no superfluous leading zeros.
 BigInt::is_zero	auto is_zero() const noexcept -> bool	
 BigInt::is_negative	auto is_negative() const noexcept -> bool	
@@ -4379,7 +4381,8 @@ Monomial::multiply	auto multiply(const Monomial& other) const -> Monomial
 Monomial::divisible_by	auto divisible_by(const Monomial& other) const noexcept -> bool	
 Monomial::divide_exact	auto divide_exact(const Monomial& other) const -> std::optional<Monomial>	
 Monomial::without_var	auto without_var(std::string_view var) const -> Monomial	
-Monomial::grevlex_greater	static auto grevlex_greater(const Monomial& a, const Monomial& b) -> bool	Graded reverse lexicographic (grevlex) descending order: larger total degree first, ties broken by smallest exponent in the last differing variable.
+Monomial::grevlex	static auto grevlex(const Monomial& a, const Monomial& b) -> std::strong_ordering	Graded reverse lexicographic order (grevlex) of monomials in canonical form: larger total degree first, ties broken by the smaller exponent in the last variable that differs. greater: a comes before b in a polynomial.
+Monomial::grevlex_greater	static auto grevlex_greater(const Monomial& a, const Monomial& b) -> bool	
 MvTerm	struct MvTerm	
 MvPoly	class MvPoly	
 MvPoly::zero	static auto zero() -> MvPoly	
@@ -4873,12 +4876,12 @@ isotropic_over_q	auto isotropic_over_q(const std::vector<BigRational>& a) -> Res
 equivalent_over_qp	auto equivalent_over_qp(const std::vector<BigRational>& a, const std::vector<BigRational>& b, std::uint64_t p) -> Result<bool>	Equivalence over Q_p: same dimension, discriminant modulo squares and Hasse invariant.
 equivalent_over_q	auto equivalent_over_q(const std::vector<BigRational>& a, const std::vector<BigRational>& b) -> Result<bool>	Equivalence over Q: also the same signature, and the local conditions at the primes of both.)text",
 R"text(parallel	docs/reference/parallel.md	Deterministic fork–join over TBB/PPL/serial; order-preserving tree combinators.
-for_ranges	auto for_ranges(std::size_t n, std::size_t grain, const std::function<void(std::size_t, std::size_t)>& body) -> void	Runs `body` over a partition of disjoint sub-ranges [begin, end) covering [0, n), in parallel (work-stealing) when n >= grain, else serially. Per-index work must be independent; the union of the ranges is exactly [0, n).
+for_ranges	auto for_ranges(std::size_t n, std::size_t grain, const std::function<void(std::size_t, std::size_t)>& body) -> void	Runs `body` over a partition of disjoint sub-ranges [begin, end) covering [0, n), in parallel (work-stealing) when n >= grain, else serially. Per-index work must be independent; the union of the ranges is exactly [0, n). A task must not throw: where the backend is built with another C++ runtime an exception that leaves a task ends the program.
 invoke2	auto invoke2(const std::function<void()>& f, const std::function<void()>& g) -> void	Runs two independent tasks, possibly concurrently (fork-join).
 inside_task	auto inside_task() noexcept -> bool	True on a thread that is running a task of for_ranges, of transform_index or of the maps built on them.
 max_concurrency	auto max_concurrency() noexcept -> unsigned	Worker threads available to the runtime (informational; >= 1).
 backend	auto backend() noexcept -> std::string_view	Name of the active backend: "ppl" (Windows), "tbb" (Linux/macOS), or "serial".
-transform_index	template <typename Fn> auto transform_index(std::size_t n, Fn fn, std::size_t grain = default_grain) -> std::vector<std::invoke_result_t<Fn&, std::size_t>>	Order-preserving parallel map by index: result[i] = fn(i) for i in [0, n). Deterministic (result depends only on fn, not on scheduling). Serial below grain. PRECONDITION: fn must be safe to invoke concurrently for distinct indices — i.e. stateless or synchronising internally. In NimbleCAS this holds because the tree is immutable (CowPtr), so fn only reads shared subexpressions and produces new ones.
+transform_index	template <typename Fn> auto transform_index(std::size_t n, Fn fn, std::size_t grain = default_grain) -> std::vector<std::invoke_result_t<Fn&, std::size_t>>	Order-preserving parallel map by index: result[i] = fn(i) for i in [0, n). Deterministic (result depends only on fn, not on scheduling). Serial below grain. PRECONDITION: fn must be safe to invoke concurrently for distinct indices — i.e. stateless or synchronising internally. In NimbleCAS this holds because the tree is immutable (CowPtr), so fn only reads shared subexpressions and produces new ones. fn must not throw, as said at for_ranges.
 transform	template <typename T, typename Fn> auto transform(std::span<const T> in, Fn fn, std::size_t grain = default_grain) -> std::vector<std::invoke_result_t<Fn&, const T&>>	Order-preserving parallel map over a range: result[i] = fn(in[i]).
 forks_subtree	auto forks_subtree(std::size_t node_count) noexcept -> bool	Whether a recursion should fork the children of a subtree of this many nodes: it is large enough, and no loop above has forked yet. Loops that nest at every level of a tree are never faster than the outermost one alone, and on deep trees many times slower than the serial walk. False in builds with the MSVC debug heap, which serves one thread at a time: there a forked walk, which allocates in every step, takes about five times as long as a serial one.
 transform_index_if	template <typename Fn> auto transform_index_if(bool parallel, std::size_t n, Fn fn) -> std::vector<std::invoke_result_t<Fn&, std::size_t>>	Cost-gated order-preserving map: when `parallel` is true, each index becomes an independent task (grain 1; the backend auto-chunks); when false, it runs serially. Deterministic either way.)text",

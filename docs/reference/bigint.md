@@ -10,9 +10,9 @@ else the engine works in the `int64` ring and reports a wrap as
 arbitrary-precision integer that unblocks cryptography (modular exponentiation,
 primality, RSA) and unbounded CAS arithmetic — `50!`, `100!`, `2^1000` are all
 represented exactly, digit for digit. The representation is **sign-magnitude**:
-a `negative_` sign flag plus a magnitude stored as little-endian base-2³² limbs
-(`mag_[0]` least significant), maintained in a canonical form (no trailing zero
-limbs, and never a "−0") so that equality is a field-wise compare and the
+a sign flag plus a magnitude, which is one machine word below 2⁶⁴ and needs no
+memory of its own, and a vector of little-endian base-2³² limbs from there on. The
+form is canonical (no zero limbs at the top, and never a "−0") so that equality is a field-wise compare and the
 ordering is a total order.
 
 **The honesty boundary is the infallible/fallible split.** Because an
@@ -23,7 +23,8 @@ a `BigInt` operation can fail are a **division/modulo by zero**, a **malformed
 `from_string`**, or a **domain violation in `modpow`** (negative exponent or
 non-positive modulus); those alone return `Result` (Rule 32). Division is
 **truncated toward zero** (the remainder takes the dividend's sign) and is
-implemented by Knuth TAOCP Vol. 2 Algorithm D for multi-limb divisors.
+implemented by Knuth TAOCP Vol. 2 Algorithm D for multi-limb divisors. The greatest
+common divisor of large numbers is Lehmer's (4.5.2, Algorithm L).
 
 ```cpp
 import nimblecas.bigint;
@@ -37,12 +38,13 @@ Depends on [`core`](core.md).
 
 | Method | Signature | Behavior |
 | :--- | :--- | :--- |
-| default | `BigInt()` | The canonical zero (empty magnitude, non-negative). |
+| default | `BigInt()` | The canonical zero. |
 | `from_i64` | `static auto from_i64(std::int64_t v) -> BigInt` | Exact value of a signed 64-bit integer. `INT64_MIN` is handled without ever negating in signed space (that would be UB). |
 | `from_u64` | `static auto from_u64(std::uint64_t v) -> BigInt` | Exact value of an unsigned 64-bit integer. |
 | `from_string` | `static auto from_string(std::string_view s) -> Result<BigInt>` | Parse an optionally signed decimal integer. Accepts a leading `+`/`-` then one or more decimal digits; `"0"` and `"-0"` both denote zero, leading zeros are dropped. Empty input, a bare sign, or any non-digit character yields `MathError::syntax_error`. |
-| `limbs` | `auto limbs() const noexcept -> const std::vector<std::uint32_t>&` | The magnitude in base 2^32, least significant limb first, without zeros at the top. For algorithms that work on the words, such as [`nimblecas.arithmetic_algorithms`](arithmetic_algorithms.md). |
+| `limbs` | `auto limbs() const -> std::vector<std::uint32_t>` | The magnitude in base 2^32, least significant limb first, without zeros at the top. For algorithms that work on the words, such as [`nimblecas.arithmetic_algorithms`](arithmetic_algorithms.md). |
 | `from_limbs` | `static auto from_limbs(std::vector<std::uint32_t> limbs, bool negative = false) -> BigInt` | The inverse. Zeros at the top are dropped, and zero has no sign. |
+| `to_u64`, `to_i64` | `auto to_u64() const noexcept -> std::optional<std::uint64_t>` | The value as a machine integer, or nothing if it does not fit. |
 | `to_string` | `auto to_string() const -> std::string` | Canonical decimal rendering: `"-"` only for negative values, `"0"` for zero, no superfluous leading zeros. |
 
 ### Sign and predicates

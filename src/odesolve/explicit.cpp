@@ -10,6 +10,7 @@ namespace nimblecas {
 
 namespace {
 
+using odesolve_detail::add_scaled;
 using odesolve_detail::Dense;
 using odesolve_detail::Grid;
 using odesolve_detail::Segment;
@@ -472,7 +473,7 @@ public:
                 continue;
             }
             // The stages that only the continuous output uses.
-            const auto extra = more_stages(t_, h);
+            const auto extra = system_.continuous() ? more_stages(t_, h) : Result<bool>{true};
             if (!extra) {
                 return std::unexpected(extra.error());
             }
@@ -497,7 +498,9 @@ public:
                     *next_ = h_;
                 }
             }
-            segment.polynomial = output(h);
+            if (system_.continuous()) {
+                segment.polynomial = output(h);
+            }
             if (stiffness_) {
                 probe(h, segment.y1);
             }
@@ -519,8 +522,7 @@ private:
             if (weight == 0.0) {
                 continue;
             }
-            std::ranges::transform(out, k_.row(j), out.begin(),
-                                   [weight](double y, double k) { return y + weight * k; });
+            add_scaled(out, weight, k_.row(j));
         }
     }
 
@@ -562,10 +564,8 @@ private:
         Vector low(system_.n, 0.0);
         for (std::size_t j = 0; j <= method_.main; ++j) {
             const auto k = k_.row(j);
-            for (std::size_t i = 0; i < system_.n; ++i) {
-                high[i] += h * e_[j] * k[i];
-                low[i] += h * e_low_[j] * k[i];
-            }
+            add_scaled(high, h * e_[j], k);
+            add_scaled(low, h * e_low_[j], k);
         }
         const double five = system_.error_norm(high, y_, y1);
         if (method_.tableau.b_embedded_low.empty()) {
@@ -590,9 +590,7 @@ private:
                 if (weight == 0.0) {
                     continue;
                 }
-                auto row = p.row(m + 1);
-                std::ranges::transform(row, k, row.begin(),
-                                       [weight](double a, double b) { return a + weight * b; });
+                add_scaled(p.row(m + 1), weight, k);
             }
         }
         return p;

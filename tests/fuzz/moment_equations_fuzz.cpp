@@ -4,6 +4,7 @@
 import std;
 import nimblecas.core;
 import nimblecas.ratpoly;
+import nimblecas.bigrational;
 import nimblecas.symbolic;
 import nimblecas.diff;
 import nimblecas.simplify;
@@ -102,26 +103,25 @@ auto relations(const std::vector<std::int64_t>& index) -> fuzz::Verdict {
     const auto number_of = [](const std::string& cumulant) {
         std::int64_t v = 7;
         std::ranges::for_each(cumulant, [&](char c) { v = (31 * v + c) % 11; });
-        return n(v - 5);
-    };
-    const auto in_numbers = [&](Expr e, auto value) {
-        std::set<std::string> names;
-        testing::symbols_of(e, names);
-        for (const std::string& name : names) {
-            e = substitute(e, s(name), value(name));
-        }
-        return simplify(e).value();
+        return std::optional{BigRational::from_int(v - 5)};
     };
     bool names_agree = true;
-    const Expr back = in_numbers(*k, [&](const std::string& name) {
-        MomentIndex q;
-        for (const auto part : name | std::views::drop(2) | std::views::split('_')) {
-            q.push_back(static_cast<std::size_t>(std::stoul(std::string{part.begin(), part.end()})));
+    std::map<std::string, std::optional<BigRational>> moments;  // each is asked for by many terms
+    const auto back = fuzz::exact_value(*k, [&](const std::string& name) {
+        const auto [place, fresh] = moments.try_emplace(name);
+        if (fresh) {
+            MomentIndex q;
+            for (const auto part : name | std::views::drop(2) | std::views::split('_')) {
+                q.push_back(static_cast<std::size_t>(std::stoul(std::string{part.begin(), part.end()})));
+            }
+            names_agree = names_agree && moment_name(q) == name;
+            if (const auto moment = moment_from_cumulants(q)) {
+                place->second = fuzz::exact_value(*moment, number_of);
+            }
         }
-        names_agree = names_agree && moment_name(q) == name;
-        return in_numbers(moment_from_cumulants(q).value(), number_of);
+        return place->second;
     });
-    return holds(names_agree && back == number_of("k" + moment_name(p).substr(1)), "not the inverse");
+    return holds(names_agree && back && back == number_of("k" + moment_name(p).substr(1)), "not the inverse");
 }
 auto closure_of(std::int64_t order, std::int64_t which) -> fuzz::Verdict {
     const Sde sde{.variables = {"x"}, .drift = {s("x") - Expr::power(s("x"), n(3))}, .noise = {{n(1)}}};

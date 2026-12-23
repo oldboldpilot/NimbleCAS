@@ -156,7 +156,7 @@ auto Padic::digits() const -> std::vector<std::uint64_t> {
     BigInt rest = unit_;
     for (std::uint64_t i = 0; i < precision_; ++i) {
         const auto [q, r] = rest.divmod(prime).value();
-        out.push_back(std::stoull(r.to_string()));
+        out.push_back(r.to_u64().value_or(0));
         rest = q;
     }
     return out;
@@ -799,7 +799,7 @@ auto residue_symbol(const BigInt& u, std::uint64_t p) -> int {
 }
 
 auto small_mod(const BigInt& u, std::int64_t m) -> std::int64_t {
-    return std::stoll(reduce(u, big(m)).to_string());
+    return reduce(u, big(m)).to_i64().value_or(0);
 }
 
 auto hilbert(const BigInt& a, const BigInt& b, std::uint64_t p) -> int {
@@ -918,7 +918,7 @@ auto bad_primes(const std::vector<std::vector<BigRational>>& forms)
                 if (q > bigu(std::numeric_limits<std::uint64_t>::max())) {
                     return fail<std::vector<std::uint64_t>>(MathError::overflow);
                 }
-                primes.insert(std::stoull(q.to_string()));
+                primes.insert(q.to_u64().value_or(0));
             }
         }
     }
