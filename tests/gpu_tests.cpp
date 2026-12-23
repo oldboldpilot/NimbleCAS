@@ -2468,6 +2468,27 @@ auto main() -> int {
                       t.expect(std::abs(2.0 * xi * value - 1.0) < 1e-6, "F(x) ~ 1/(2x)");
                   }
               })
+        .test("gpu_sweep_at_a_pole_on_the_axis_is_infinite_as_on_the_cpu",
+              [](TestContext& t) {
+                  using nimblecas::Rational;
+                  using nimblecas::RationalPoly;
+                  const auto poly = [](std::vector<Rational> c) {
+                      return RationalPoly::from_coeffs(std::move(c));
+                  };
+                  // 1 / (1 + s^2) has the pole i.
+                  const Rational one = Rational::from_int(1);
+                  const auto tf = nimblecas::TransferFunction::make(
+                      poly({one}), poly({one, Rational::from_int(0), one}));
+                  t.expect(tf.has_value(), "the transfer function is valid");
+                  if (!tf) {
+                      return;
+                  }
+                  const std::vector<double> omega{1.0};
+                  const auto bode = gpu::bode_sweep(*tf, omega);
+                  const auto trace = gpu::nyquist_sweep(*tf, omega);
+                  t.expect(bode && std::isinf(bode->front().magnitude_db), "infinite magnitude");
+                  t.expect(trace && std::isinf(trace->front().re), "infinite real part");
+              })
         .test("gpu_index_probe_matches_the_cpu_kernel_bit_for_bit",
               [](nimblecas::testing::TestContext& t) {
                   // The whole justification for the GPU path is that it computes exactly what
