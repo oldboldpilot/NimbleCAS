@@ -1542,6 +1542,29 @@ SchwarzChristoffel::accuracy	auto accuracy() const -> double	The largest distanc
 SchwarzChristoffel::map	auto map(std::complex<double> z) const -> Result<std::complex<double>>	|z| <= 1 (domain_error otherwise).
 SchwarzChristoffel::derivative	auto derivative(std::complex<double> z) const -> Result<std::complex<double>>	The derivative, for |z| < 1.
 SchwarzChristoffel::inverse	auto inverse(std::complex<double> w) const -> Result<std::complex<double>>	The z with |z| < 1 and map(z) = w to 1e-10 of the size of the polygon. not_converged when it is not found, as for every w outside.)text",
+R"text(conics	docs/reference/conics.md	Exact conics: kinds, axes, foci, tangents, poles and polar lines, intersections.
+PlaneConic	struct PlaneConic	The points with a x^2 + b x y + c y^2 + d x + e y + f = 0.
+conic_through	auto conic_through(const std::array<PlanePoint, 5>& points) -> Result<PlaneConic>	domain_error unless exactly one conic goes through them: for equal points and for four on a line.
+conic_of_circle	auto conic_of_circle(const PlaneCircle& k) -> PlaneConic	
+conic_of_lines	auto conic_of_lines(const PlaneLine& l, const PlaneLine& m) -> PlaneConic	The product of the two equations.
+conic_of_focus	auto conic_of_focus(const PlanePoint& focus, const PlaneLine& directrix, const RootSum& squared_eccentricity) -> Result<PlaneConic>	The points whose distances from the focus and from the line have the ratio of this root (for the square 1 a parabola). domain_error for a focus on the line and for a square that is not positive.
+conic_value	auto conic_value(const PlaneConic& k, const PlanePoint& p) -> RootSum	The left side of the equation at a point.
+ConicInvariants	struct ConicInvariants	Turning and moving the plane leaves these three numbers as they are.
+conic_invariants	auto conic_invariants(const PlaneConic& k) -> ConicInvariants	
+conic_kind	auto conic_kind(const PlaneConic& k) -> Result<ConicKind>	
+conic_lines	auto conic_lines(const PlaneConic& k) -> Result<std::vector<PlaneLine>>	The lines of which it consists, two or one; none for a point and no_real_line. domain_error for a conic that is not made of lines.
+conic_centre	auto conic_centre(const PlaneConic& k) -> Result<PlanePoint>	domain_error for a parabola and for parallel lines.
+ConicAxes	struct ConicAxes	Of an ellipse, circle or hyperbola; domain_error for another conic.
+conic_axes	auto conic_axes(const PlaneConic& k) -> Result<ConicAxes>	
+squared_eccentricity	auto squared_eccentricity(const PlaneConic& k) -> Result<RootSum>	0 for a circle, 1 for a parabola. domain_error for a conic without foci.
+conic_foci	auto conic_foci(const PlaneConic& k) -> Result<std::vector<PlanePoint>>	Two for an ellipse and a hyperbola, the least first (by x, then y), one for a circle and a parabola; domain_error for another conic. The directrix of a focus is its polar line.
+parabola_vertex	auto parabola_vertex(const PlaneConic& k) -> Result<PlanePoint>	domain_error for another conic than a parabola.
+ellipse_area_over_pi	auto ellipse_area_over_pi(const PlaneConic& k) -> Result<RootSum>	Of an ellipse or a circle, divided by pi; domain_error for another conic.
+line_meets_conic	auto line_meets_conic(const PlaneLine& l, const PlaneConic& k) -> Result<std::vector<PlanePoint>>	Up to two points, the least first. domain_error for a line that is part of the conic.
+conic_polar	auto conic_polar(const PlaneConic& k, const PlanePoint& p) -> Result<PlaneLine>	domain_error where the polar line is not a line: for the centre.
+conic_pole	auto conic_pole(const PlaneConic& k, const PlaneLine& l) -> Result<PlanePoint>	domain_error for a conic made of lines or a point, and for a line through the centre.
+conic_tangents	auto conic_tangents(const PlaneConic& k, const PlanePoint& p) -> Result<std::vector<PlaneLine>>	The lines through p that touch the conic at a point (not the asymptotes): none to two. domain_error for a conic with the determinant 0.
+conic_meets_conic	auto conic_meets_conic(const PlaneConic& k, const PlaneConic& m) -> Result<std::vector<PlanePoint>>	None to four points, by x, then y. domain_error if there are infinitely many. Some k + t m with a rational t must be made of lines, or m itself: then the points are those of these lines. There are up to three such t, the roots of a cubic; not_implemented if none is rational, or a coefficient of the cubic is not.)text",
 R"text(conley_morse	docs/reference/conley_morse.md	Morse decomposition of a map on a box grid with rigorous outer bounds.
 logistic_enclosure	auto logistic_enclosure(double r) -> BoxEnclosure	Enclosures of r x (1 - x), r >= 0, and of the Henon map (1 - a x^2 + y, b x), rounded outwards.
 henon_enclosure	auto henon_enclosure(double a, double b) -> BoxEnclosure	
