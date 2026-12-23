@@ -41,7 +41,8 @@ Three honest consequences enforced in code:
   Rather than leaving a degenerate column at `0` (or `NaN`), it is completed
   by deterministic Gram-Schmidt against the standard basis, so `U` is always
   a real orthonormal set — verifiable via `orthonormality_defect`
-  ([`qrschur`](qrschur.md)).
+  ([`qrschur`](qrschur.md)). A singular value that underflows (below `1e-290` once
+  the data are scaled so their largest entry is near 1) counts as zero.
 - **Determinism.** A fixed ascending pair order each sweep, a stable
   descending sort of `sigma` (with `U`/`V` columns carried under the same
   permutation), and a fixed sign convention (each column's largest-magnitude
@@ -62,7 +63,7 @@ All entry points are free functions in namespace `nimblecas`, `[[nodiscard]]`.
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
-| `svd` (span) | `auto svd(std::span<const double> a, std::size_t rows, std::size_t cols, double tol = 1e-12, std::size_t max_sweeps = 60) -> Result<NumericSvd>` | Thin SVD of the `rows x cols` row-major `a` by one-sided Jacobi. `k = min(rows, cols)`. |
+| `svd` (span) | `auto svd(std::span<const double> a, std::size_t rows, std::size_t cols, double tol = 1e-12, std::size_t max_sweeps = 60) -> Result<NumericSvd>` | Thin SVD of the `rows x cols` row-major `a` by one-sided Jacobi. `k = min(rows, cols)`. `tol` is the largest cosine left between two columns, and never less than `8ε`. |
 | `svd` (Matrix) | `auto svd(const Matrix& a, double tol = 1e-12, std::size_t max_sweeps = 60) -> Result<NumericSvd>` | Converts every exact `Rational` entry to `double` first — **lossy**; leaves the exact regime entirely. Use `gram_matrix`/`exact_singular_value_squares` to stay exact. |
 | `svd_residual` | `auto svd_residual(const NumericSvd& d, std::span<const double> a) -> Result<double>` | Frobenius residual `‖U·diag(sigma)·Vᵀ − A‖_F`. |
 
@@ -106,7 +107,8 @@ struct NumericPolar {
 | :--- | :--- |
 | `svd(span, ...)` / `polar(span, n, ...)`: buffer size does not match `rows*cols` / `n*n` | `MathError::domain_error` |
 | `svd` / `polar` / the norms: a NaN or infinite entry | `MathError::domain_error` |
-| `svd` / `polar` / the norms: a singular value exceeds the double range | `MathError::overflow` |
+| `svd` / `polar` / the norms: a singular value, a polar factor or a residual is not a finite double | `MathError::overflow` |
+| `svd` / `polar`: `tol` negative or NaN | `MathError::domain_error` |
 | `schatten_norm`: `p < 1` or NaN | `MathError::domain_error` |
 | Index-arithmetic (`rows*cols`, `rows*k`, `cols*k`, `n*n`) would wrap `std::size_t` | `MathError::overflow` |
 | `svd` / `polar`: `max_sweeps` sweeps all still find a rotation to apply | `MathError::not_converged` |

@@ -7,7 +7,7 @@ Source: `src/csp/csp.cppm`
 A deterministic **finite-domain constraint satisfaction** toolkit — part of the
 engine's algorithmic/reasoning layer rather than its exact-arithmetic core.
 Variables are indices `0..n-1`, each carrying a finite integer domain
-(`std::int64_t` values, supplied ascending and deduplicated **by the caller**).
+(`std::int64_t` values, supplied strictly increasing **by the caller**).
 Constraints come in two flavours: **binary** relations `R(x, y)` and general
 **n-ary** relations over a variable scope. `ac3` enforces **arc consistency over
 the binary constraints only**; `backtracking_search`, its forward-checking
@@ -25,9 +25,10 @@ not a complete solver** — an arc-consistent CSP can still be unsatisfiable (th
 mutually distinct variables over a two-value domain stay arc consistent yet have
 no solution). An **unsatisfiable problem is not an error**: it is a valid empty
 result (`std::nullopt` for the searches, `0` for the count, a disengaged optional
-for an emptied `ac3` domain). Only **shape faults** — an empty variable set, an
-empty initial domain, or a constraint scope that references an out-of-range
-variable — are errors (`MathError::domain_error`).
+for an emptied `ac3` domain). Only **shape faults** — an empty variable set, an empty or
+non-increasing initial domain, or a constraint scope that references an out-of-range
+variable — are errors (`MathError::domain_error`). A search or count that spends its
+node budget before it has an answer is `MathError::not_converged`, never "no solution".
 
 **Determinism:** every solver returns the **same** answer regardless of thread
 count. Search uses a **static** variable order (`0, 1, …, n-1`) and tries each
@@ -73,14 +74,13 @@ indices `0..domains.size()-1`; variable `i` owns `domains[i]`.
 
 | Field | Type | Meaning |
 | :--- | :--- | :--- |
-| `domains` | `std::vector<std::vector<std::int64_t>>` | Per-variable finite domains; each must be non-empty, and callers supply values ascending and deduplicated. |
+| `domains` | `std::vector<std::vector<std::int64_t>>` | Per-variable finite domains; each must be non-empty and strictly increasing, or the entry point returns `domain_error`. |
 | `binary` | `std::vector<BinaryConstraint>` | The binary constraints. |
 | `general` | `std::vector<Constraint>` | The general n-ary constraints. |
 
 The struct has no invariant-enforcing constructor: shape is validated by each
-entry point, and value ordering / deduplication within a domain is the caller's
-responsibility (the lexicographic-first contract is stated **relative to** the
-order the caller provides).
+entry point, including that every domain is strictly increasing. The
+lexicographic-first contract is stated **relative to** that order.
 
 ## Arc consistency
 
@@ -114,22 +114,32 @@ arc-consistent CSP can still have no solution.
 ## Search and enumeration
 
 ```cpp
-[[nodiscard]] auto backtracking_search(const Csp& csp)
+inline constexpr std::uint64_t kDefaultCspNodes = 10'000'000;
+inline constexpr std::size_t kMaxCspVariables = 2000;
+
+[[nodiscard]] auto backtracking_search(const Csp& csp,
+                                       std::uint64_t node_budget = kDefaultCspNodes)
     -> Result<std::optional<std::vector<std::int64_t>>>;
-[[nodiscard]] auto backtracking_search_fc(const Csp& csp)
+[[nodiscard]] auto backtracking_search_fc(const Csp& csp,
+                                          std::uint64_t node_budget = kDefaultCspNodes)
     -> Result<std::optional<std::vector<std::int64_t>>>;
-[[nodiscard]] auto solution_count(const Csp& csp, std::uint64_t limit)
+[[nodiscard]] auto solution_count(const Csp& csp, std::uint64_t limit,
+                                  std::uint64_t node_budget = kDefaultCspNodes)
     -> Result<std::uint64_t>;
-[[nodiscard]] auto parallel_search(const Csp& csp)
+[[nodiscard]] auto parallel_search(const Csp& csp, std::uint64_t node_budget = kDefaultCspNodes)
     -> Result<std::optional<std::vector<std::int64_t>>>;
 ```
 
+Each search tries at most `node_budget` values, one value for one variable counting as
+one node. The searches refuse a problem of more than `kMaxCspVariables` variables with
+`MathError::not_implemented`.
+
 | Function | Behavior |
 | :--- | :--- |
-| `backtracking_search` | Plain backtracking honouring **both** binary and general constraints. Returns the **lexicographically-first** complete assignment (static variable order, ascending values), or `std::nullopt` if the CSP is unsatisfiable. The returned assignment is **re-verified** against every constraint before being handed back; a violation would be an internal bug and surfaces as `undefined_value`. Worst-case exponential (NP-complete). |
+| `backtracking_search` | Plain backtracking honouring **both** binary and general constraints. Returns the **lexicographically-first** complete assignment (static variable order, ascending values), or `std::nullopt` if the CSP is unsatisfiable, or `not_converged` if the budget runs out first. The returned assignment is **re-verified** against every constraint before being handed back; a violation would be an internal bug and surfaces as `undefined_value`. Worst-case exponential (NP-complete). |
 | `backtracking_search_fc` | Backtracking augmented with **forward checking**: after each assignment the domains of the as-yet-unassigned variables are pruned of now-inconsistent values, and a branch is abandoned the instant a future domain empties. It **keeps the static variable order** (it deliberately does *not* use MRV dynamic ordering, which would change *which* solution is found first) and uses forward checking purely for pruning — so the first complete assignment found is **bit-for-bit identical** to `backtracking_search`'s, just reached with less thrashing. Same `undefined_value` self-check on the result. |
-| `solution_count` | Counts complete, constraint-satisfying assignments up to `limit`. `limit == 0` means **no cap** (enumerate the whole tree); otherwise the search stops and returns `limit` once that many solutions have been seen (a runaway guard). Returns `0` for an unsatisfiable CSP. Shape faults are `domain_error`. |
-| `parallel_search` | Same answer as `backtracking_search` for **any worker count**. The **first variable's** domain is split across workers via `nimblecas::parallel::transform_index`: worker `j` fixes variable `0` to the `j`-th (ascending) domain value, copies the CSP (sharing nothing mutable — the constraint functors are read-only), and solves that subtree independently. Results are combined **in index order**, so the smallest `j` yielding any solution gives the lexicographically-first assignment overall. Same `undefined_value` self-check. |
+| `solution_count` | Counts complete, constraint-satisfying assignments up to `limit`. `limit == 0` means **no cap** (enumerate the whole tree); otherwise the search stops and returns `limit` once that many solutions have been seen (a runaway guard). Returns `0` for an unsatisfiable CSP. If the budget runs out first it returns `not_converged`, never a partial count. Shape faults are `domain_error`. |
+| `parallel_search` | Same answer as `backtracking_search` for **any worker count**. The **first variable's** domain is split across workers via `nimblecas::parallel::transform_index`: worker `j` fixes variable `0` to the `j`-th (ascending) domain value, copies the CSP (sharing nothing mutable — the constraint functors are read-only), and solves that subtree independently. Results are combined **in index order**, so the smallest `j` yielding any solution gives the lexicographically-first assignment overall. The budget applies to each first value separately: if a value's search spends it before any lower value has a solution, the whole call is `not_converged`. Same `undefined_value` self-check. |
 
 `parallel_search`'s stateless per-branch decomposition is exactly what makes the
 problem distributable: each first-variable value is one self-contained task, so
@@ -145,10 +155,12 @@ result, decided by the solver, not an error.
 | Condition | Error |
 | :--- | :--- |
 | Empty variable set (`domains.empty()`) | `MathError::domain_error` |
-| Any variable's initial domain is empty | `MathError::domain_error` |
+| Any variable's initial domain is empty or not strictly increasing | `MathError::domain_error` |
 | A `BinaryConstraint` references `x` or `y` `>= n` | `MathError::domain_error` |
 | A `Constraint` has an empty `scope` | `MathError::domain_error` |
 | A `Constraint` scope references an index `>= n` | `MathError::domain_error` |
+| A search or count spends its node budget before it has an answer | `MathError::not_converged` |
+| A search over more than `kMaxCspVariables` variables | `MathError::not_implemented` |
 | A returned complete assignment fails re-verification (internal bug) | `MathError::undefined_value` |
 
 There is **no `overflow`**: values are caller-supplied `std::int64_t`s the

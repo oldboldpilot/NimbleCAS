@@ -83,7 +83,7 @@ transacted.
 
 `aggregate_greeks` propagates a leg's `pricing::black_scholes_greeks` error (e.g.
 `domain_error` on a non-physical `market`). `payoff_at`, `net_premium`, `pnl_at`, and
-`analytics` are total on finite inputs. **Unbounded profit/loss is reported as unbounded,
+`analytics` are total on finite inputs. A leg with a non-finite strike, quantity or premium makes `net_premium`, `max_profit` and `max_loss` NaN and leaves no breakevens. In `aggregate_greeks`, a non-finite or non-positive spot, or a non-finite Greek, is `domain_error`. **Unbounded profit/loss is reported as unbounded,
 never as a finite number.**
 
 ## Worked examples

@@ -194,9 +194,12 @@ date, and (for the floating leg) forward rates. A length mismatch or empty span 
 | `ipmt`/`ppmt`/`cumipmt`/`cumprinc`/`syd`/`ddb`/`ispmt` with a period out of range; `effect`/`nominal` with `npery < 1`; `growing_perpetuity_pv` with `rate <= growth`; `dollarde`/`dollarfr` with `fraction < 1`; `Date::of` on a bad calendar date; `year_fraction` with `end < start`; bad frequency; span length mismatch; a numerical objective with no real solution | `MathError::domain_error` |
 | `rate`/`irr`/`xirr`/`bond_yield` when no sign change can be bracketed | `MathError::not_converged` |
 | A scale that overflows `int32` when quantizing to money | `MathError::overflow` (propagated from `bigdecimal`) |
+| A non-finite input to a `double` function, a `NaN` result, or a dated input outside the years 1 to 9999 | `MathError::domain_error` |
+| An infinite `double` result | `MathError::overflow` |
+| An exact value of more than `kMaxExactBits` (100 000) bits, such as a power of a rate over many periods | `MathError::not_implemented` |
 
 `fv`, `pv`, and `fvschedule` are total over Q and never error on well-formed
-rational input.
+rational input, apart from the size limit above.
 
 ## Worked examples
 

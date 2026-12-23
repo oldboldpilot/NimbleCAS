@@ -28,7 +28,11 @@ returning a `NaN`:
   "solved".
 - Ratios that would **divide by a zero standard deviation** (or zero downside,
   zero beta, zero market variance) return `MathError::division_by_zero`, never a
-  `±inf` dressed up as a number.
+  `±inf` dressed up as a number. A spread no larger than `1e-14` times the size of
+  the data is rounding, so it counts as zero: a ratio over a constant series is
+  `division_by_zero`, not a very large number.
+- **Non-finite inputs** (`NaN`, `±inf`) are `domain_error`. A result that does not
+  fit a `double` is `MathError::overflow`.
 
 Two capabilities are a deliberate **better-than-parity** feature over a plain
 spreadsheet: **historical** VaR/CVaR (empirical quantiles, not only the Gaussian
@@ -90,17 +94,18 @@ ratio per-period.
 
 ## Portfolio construction & mean-variance optimization
 
-`cov` is a square, symmetric covariance matrix; a non-positive-definite `cov` is
-refused at the Cholesky step (`domain_error`).
+`cov` is a square, symmetric covariance matrix (symmetric to a relative `1e-12`); a
+non-positive-definite `cov` is refused at the Cholesky step (`domain_error`). The
+optimizers accept at most `kMaxAssets` (4096) assets; more is `not_implemented`.
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
 | `portfolio_return` | `auto portfolio_return(std::span<const double> weights, std::span<const double> mean_returns) -> Result<double>` | `Σ wᵢ·μᵢ`. Length mismatch / empty → `domain_error`. |
 | `portfolio_variance` | `auto portfolio_variance(std::span<const double> weights, std::span<const std::vector<double>> cov) -> Result<double>` | `wᵀ Σ w`. Non-square or mismatched → `domain_error`. |
 | `min_variance_weights` | `auto min_variance_weights(std::span<const std::vector<double>> cov) -> Result<std::vector<double>>` | Global minimum-variance weights `Σ⁻¹1 / (1ᵀΣ⁻¹1)`, fully invested, long/short allowed. Non-PD `cov` → `domain_error`; zero denominator → `division_by_zero`. |
-| `tangency_weights` | `auto tangency_weights(std::span<const std::vector<double>> cov, std::span<const double> mean_returns, double risk_free) -> Result<std::vector<double>>` | Max-Sharpe weights `Σ⁻¹(μ − rf)` normalised to sum 1. |
+| `tangency_weights` | `auto tangency_weights(std::span<const std::vector<double>> cov, std::span<const double> mean_returns, double risk_free) -> Result<std::vector<double>>` | Max-Sharpe weights `Σ⁻¹(μ − rf)` normalised to sum 1. When that sum is not positive (`risk_free` at or above the minimum-variance return) no portfolio attains the largest Sharpe ratio, so the result is `domain_error`. |
 | `efficient_portfolio` | `auto efficient_portfolio(std::span<const std::vector<double>> cov, std::span<const double> mean_returns, double target_return) -> Result<FrontierPoint>` | The minimum-variance portfolio achieving `target_return`, via the two-fund closed form. A degenerate frontier (e.g. equal means → determinant `D ≈ 0`) is **honestly reported** as `domain_error`, not guessed. |
-| `efficient_frontier` | `auto efficient_frontier(std::span<const std::vector<double>> cov, std::span<const double> mean_returns, int points) -> Result<std::vector<FrontierPoint>>` | A frontier sampled at `points` targets, evenly spaced from the min-variance return to the max single-asset mean. `points < 2` or empty means → `domain_error`. |
+| `efficient_frontier` | `auto efficient_frontier(std::span<const std::vector<double>> cov, std::span<const double> mean_returns, int points) -> Result<std::vector<FrontierPoint>>` | A frontier sampled at `points` targets, evenly spaced from the min-variance return to the max single-asset mean. `points < 2` or empty means → `domain_error`; more than `kMaxFrontierPoints` (100000) points → `not_implemented`. |
 
 `FrontierPoint` is `struct { std::vector<double> weights; double risk; double ret; }`
 — the weights, the portfolio standard deviation, and its return.
@@ -110,8 +115,12 @@ refused at the Cholesky step (`domain_error`).
 | Condition | Error |
 | :--- | :--- |
 | Empty / too-short / ragged / mismatched-length series; `conf ∉ (0,1)`; `std_return < 0`; `points < 2`; a **degenerate frontier** (`D ≈ 0`, e.g. equal means) | `MathError::domain_error` |
-| A **non-positive-definite** covariance matrix (fails Cholesky) | `MathError::domain_error` |
-| A zero standard deviation (Sharpe / correlation / information ratio), zero downside (Sortino), zero beta (Treynor), zero market variance (beta), a zero prior price (`simple_returns`), or a zero optimization denominator | `MathError::division_by_zero` |
+| A **non-positive-definite** or non-symmetric covariance matrix (fails Cholesky or the symmetry check) | `MathError::domain_error` |
+| A non-finite input value (`NaN`, `±inf`) | `MathError::domain_error` |
+| A result that does not fit a `double` | `MathError::overflow` |
+| More than `kMaxAssets` (4096) assets, or more than `kMaxFrontierPoints` (100000) frontier points | `MathError::not_implemented` |
+| A tangency sum that is not positive (`risk_free` at or above the minimum-variance return) | `MathError::domain_error` |
+| A zero standard deviation (Sharpe / correlation / information ratio), a spread at the level of rounding, zero downside (Sortino), zero beta (Treynor), zero market variance (beta), a zero prior price (`simple_returns`), or a zero `min_variance_weights` denominator | `MathError::division_by_zero` |
 
 No result is ever claimed exact — all outputs are sample estimates over `double`.
 

@@ -96,7 +96,7 @@ Dense forward (default) or central finite-difference Jacobian of `F` at `x`,
 **ROW-MAJOR** with `m = |F(x)|` rows and `n = |x|` columns. Column `j` perturbs
 `xⱼ` by a relative step `h = step*(1 + |xⱼ|)` (which avoids a zero increment at
 `xⱼ == 0`). Carries `O(step)` (forward) or `O(step²)` (central) truncation error.
-Non-finite `x`, or a non-finite / wrong-dimension `F` evaluation, yields
+A non-positive or non-finite `step`, non-finite `x`, or a non-finite / wrong-dimension `F` evaluation, yields
 `domain_error`. Exposed for verification and for callers who want the estimate
 directly.
 
@@ -114,7 +114,7 @@ directly.
 Newton's method: the linear step `J s = −F` is solved by dense Gaussian
 elimination with partial pivoting. Locally quadratically convergent near a simple
 root; globalised by the Armijo line search. The first overload estimates `J` by
-finite differences (those inner evaluations are *not* threaded into
+finite differences (those inner evaluations are counted in
 `SolveResult::function_evals`); the second uses your analytic `J`, which is more
 accurate.
 
@@ -177,7 +177,7 @@ products `Jv ≈ (F(x + εv) − F(x))/ε`. The inner tolerance `η_k` is chosen
 adaptively by the **Eisenstat–Walker "Choice 2"** forcing term (with the standard
 safeguards) to avoid oversolving the linear system far from the root. Globalised
 by the Armijo line search. `krylov_dim` is the GMRES restart length `m`; `0`
-means `min(n, 30)`.
+means 30. The restart length is capped at `n` and at 500.
 
 ### Anderson acceleration (fixed-point `g(x) = x`)
 
@@ -189,7 +189,7 @@ means `min(n, 30)`.
 
 Anderson acceleration (Kelley / Walker–Ni) for a fixed-point iteration
 `x ← g(x)`, mixing over a `window` of the most recent residuals `f = g(x) − x`
-via a small Tikhonov-regularised least-squares problem. `window == 0` degenerates
+via a small Tikhonov-regularised least-squares problem over at most `min(window, n, 64)` of them. `window == 0` degenerates
 to plain Picard iteration; an ill-conditioned mixing step falls back to a safe
 Picard step. Accelerates linearly-convergent fixed points but is a heuristic with
 no global guarantee.
@@ -232,6 +232,9 @@ converge** (a valid `converged == false` result).
 | `finite_difference_jacobian` at a non-finite `x`, or non-finite / mismatched `F` | `MathError::domain_error` |
 | Ran out of `max_iter` iterations | valid `SolveResult`, `converged == false` |
 | Line-search stagnation (no sufficient decrease within `max_backtrack`) | valid `SolveResult`, `converged == false` |
+| `tol` negative or NaN; `fd_step` not positive and finite; `armijo_reduction` outside `(0, 1)`; `armijo_alpha` negative or not finite | `MathError::domain_error` |
+| `max_iter` above 100 000, or `max_backtrack` above 200 | `MathError::not_implemented` |
+| More than 2000 unknowns for `newton`, `chord`, `shamanskii`, `broyden` or `levenberg_marquardt`; more than 4 000 000 Jacobian entries (`finite_difference_jacobian`, `levenberg_marquardt`) | `MathError::not_implemented` |
 | Singular Jacobian / breakdown encountered **mid-iteration** | valid `SolveResult`, `converged == false` |
 
 A wrong-dimension or non-finite Jacobian *after* the first iteration is a
