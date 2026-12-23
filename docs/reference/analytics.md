@@ -147,6 +147,49 @@ The check expects the mean of `1, 2, 3` to be `2` and its sample variance to be 
               })
 ```
 
+Plain calls for the ratios, drawdown, value-at-risk and the optimizers. The summary
+statistics in the check above are not repeated.
+
+```cpp
+import nimblecas.core;
+import nimblecas.analytics;
+using namespace nimblecas;
+using namespace nimblecas::analytics;
+
+// Performance ratios. ret has mean 0.02, sample std 0.01 -> Sharpe (rf 0) == 2.
+const std::array<double, 3> ret{0.01, 0.02, 0.03};
+sharpe_ratio(ret, 0.0).value();                        // 2
+sharpe_ratio(ret, 0.0, Annualisation{4.0}).value();    // 4   (scaled by sqrt(4))
+beta(ret, ret).value();                                // 1
+
+// Drawdown and value-at-risk.
+const std::array<double, 4> eq{100.0, 120.0, 90.0, 110.0};
+max_drawdown(eq).value();                              // 0.25  (peak 120 -> trough 90)
+const std::array<double, 5> r5{-0.05, -0.02, 0.0, 0.01, 0.03};
+value_at_risk_historical(r5, 0.95).value();            // 0.05  (worst return, positive loss)
+value_at_risk_gaussian(0.0, 1.0, 0.95).value();        // ≈ 1.6449  (standard-normal quantile)
+
+// Mean-variance optimization closed forms. Diagonal cov -> min-var weights ∝ 1/variance.
+const std::vector<std::vector<double>> cov{{0.04, 0.0}, {0.0, 0.09}};
+auto w = min_variance_weights(cov).value();
+w[0] + w[1];                                           // 1  (fully invested)
+// 1/0.04 : 1/0.09 -> w0 ≈ 0.6923, w1 ≈ 0.3077.
+
+// A frontier point achieves its target return and sums to 1 (needs distinct means).
+const std::vector<std::vector<double>> cov2{{0.04, 0.0}, {0.0, 0.04}};
+const std::array<double, 2> mu2{0.08, 0.12};
+auto pt = efficient_portfolio(cov2, mu2, 0.10).value();
+pt.ret;                                                // 0.10
+pt.weights[0] + pt.weights[1];                         // 1
+
+// Honest failure: equal means make the frontier degenerate -> error, not a bogus portfolio.
+const std::array<double, 2> mu{0.10, 0.10};
+efficient_portfolio(cov2, mu, 0.10).has_value();       // false (domain_error)
+// A singular covariance is refused, not silently solved.
+const std::vector<std::vector<double>> bad{{0.0, 0.0}, {0.0, 0.0}};
+min_variance_weights(bad).has_value();                 // false (not PD)
+```
+
 ## See also
 
 - [`nimblecas.pricing`](pricing.md) — the derivatives-pricing sibling; a pricing

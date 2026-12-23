@@ -48,8 +48,8 @@ estimate** and named `condition_2_estimate` to say so.
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
-| `matrix_norm_1` | `[[nodiscard]] auto matrix_norm_1(const Matrix& a) -> Result<Rational>` | `‖A‖₁ = maxⱼ Σᵢ \|aᵢⱼ\|` (max absolute column sum), **exact over `Q`**. A `0×0` or zero-column matrix yields `domain_error`. |
-| `matrix_norm_inf` | `[[nodiscard]] auto matrix_norm_inf(const Matrix& a) -> Result<Rational>` | `‖A‖∞ = maxᵢ Σⱼ \|aᵢⱼ\|` (max absolute row sum), **exact over `Q`**. A `0`-row matrix yields `domain_error`. |
+| `matrix_norm_1` | `[[nodiscard]] auto matrix_norm_1(const Matrix& a) -> Result<Rational>` | `‖A‖₁ = maxⱼ Σᵢ \|aᵢⱼ\|` (max absolute column sum), **exact over `Q`**. A matrix with zero rows or zero columns yields `domain_error`. |
+| `matrix_norm_inf` | `[[nodiscard]] auto matrix_norm_inf(const Matrix& a) -> Result<Rational>` | `‖A‖∞ = maxᵢ Σⱼ \|aᵢⱼ\|` (max absolute row sum), **exact over `Q`**. A matrix with zero rows or zero columns yields `domain_error`. |
 | `condition_1` | `[[nodiscard]] auto condition_1(const Matrix& a) -> Result<Rational>` | `κ₁(A) = ‖A‖₁ · ‖A⁻¹‖₁`, **exact over `Q`**. Requires a square, nonsingular `A`; a singular or non-square `A` yields `domain_error` (from the inverse). |
 | `condition_inf` | `[[nodiscard]] auto condition_inf(const Matrix& a) -> Result<Rational>` | `κ∞(A) = ‖A‖∞ · ‖A⁻¹‖∞`, **exact over `Q`**. Same requirements as `condition_1`. |
 | `condition_2_estimate` | `[[nodiscard]] auto condition_2_estimate(const Matrix& a) -> Result<double>` | The spectral condition number `κ₂(A) = σ_max / σ_min`, the singular values being the square roots of the eigenvalues of `AᵀA`. **NUMERICAL:** `A` and `A⁻¹` are bridged to `double`, and the largest singular value of each is found by one-sided Jacobi SVD; `κ₂` is their product — an **estimate**, not an exact rational value. Requires a square, nonsingular `A` (a singular `A` means `κ₂ = ∞` and surfaces as `domain_error`). |
@@ -255,6 +255,155 @@ The check expects `condition_1` of `[[1,2],[0,1]]` to be exactly `9`.
                   const auto kinf = condition_inf(a);
                   t.expect(kinf.value_or(ri(0)) == ri(9), "kappa_inf = 9 exactly");
               })
+```
+
+Plain calls for the norms, the other convergence tests and the Lyapunov functions. The
+`[[1,2],[0,1]]` condition numbers are in the check above and are not repeated.
+
+```cpp
+import nimblecas.core;
+import nimblecas.ratpoly;
+import nimblecas.matrix;
+import nimblecas.dynamics;
+import nimblecas.analysis;
+using namespace nimblecas;
+
+auto ri = [](std::int64_t v) { return Rational::from_int(v); };
+auto rr = [](std::int64_t n, std::int64_t d) { return Rational::make(n, d).value(); };
+auto mat = [&](std::vector<std::vector<std::int64_t>> rows) {   // integer matrix
+    std::vector<std::vector<Rational>> r;
+    for (const auto& row : rows) {
+        std::vector<Rational> q;
+        for (std::int64_t v : row) q.push_back(ri(v));
+        r.push_back(std::move(q));
+    }
+    return Matrix::from_rows(std::move(r)).value();
+};
+auto pow2 = [](std::int64_t n) { return static_cast<std::int64_t>(1) << n; };
+
+// --- condition number -----------------------------------------------------
+// A = [[1,-2],[3,4]]: col abs sums {4,6} => ‖A‖₁ = 6; row abs sums {3,7} => ‖A‖∞ = 7.
+matrix_norm_1(mat({{1, -2}, {3, 4}})).value();     // 6
+matrix_norm_inf(mat({{1, -2}, {3, 4}})).value();   // 7
+
+// diag(2,4): ‖A‖₁ = 4, ‖A⁻¹‖₁ = 1/2 => κ₁ = 2 exactly; κ₂ ≈ 2 (numerical).
+condition_1(mat({{2, 0}, {0, 4}})).value();          // 2
+condition_2_estimate(mat({{2, 0}, {0, 4}})).value(); // ≈ 2.0
+
+// Singular A => domain_error.
+condition_1(mat({{1, 1}, {1, 1}})).error();        // MathError::domain_error
+
+// --- convergence tests ----------------------------------------------------
+// aₙ = (1/2)ⁿ: ratio 1/2 exactly => converges, exact limit L = 1/2.
+auto g = ratio_test([&](std::int64_t n) { return rr(1, pow2(n)); });
+g.exact;                                            // true
+*g.exact_limit;                                     // 1/2
+g.verdict;                                          // Verdict::converges
+
+// aₙ = 2ⁿ: ratio 2 exactly => diverges, exact limit L = 2.
+auto d = ratio_test([&](std::int64_t n) { return ri(pow2(n)); });
+d.exact_limit.value();                              // 2
+d.verdict;                                          // Verdict::diverges
+
+// Root test on (1/3)ⁿ: statistic ≈ 1/3 => converges (NUMERICAL).
+root_test([](std::int64_t n) { return std::pow(1.0 / 3.0, double(n)); }).verdict;
+                                                    // Verdict::converges
+
+// Alternating harmonic bₙ = 1/n: monotone down to 0 => Leibniz convergence.
+alternating_series_test([](std::int64_t n) { return 1.0 / double(n); });
+                                                    // Verdict::converges
+
+// 0 <= 1/(n²+1) <= 1/n², and Σ 1/n² converges => converges.
+comparison_test([](std::int64_t n) { return 1.0 / (double(n) * n + 1.0); },
+                [](std::int64_t n) { return 1.0 / (double(n) * n); },
+                Verdict::converges);                // Verdict::converges
+
+to_string_view(Verdict::diverges);                  // "diverges"
+
+// --- extended battery -----------------------------------------------------
+// Raabe on aₙ = 1/(n(n+1)): aₙ/aₙ₊₁ = (n+2)/n, so n(aₙ/aₙ₊₁−1) = 2 exactly.
+auto rb = raabe_test([&](std::int64_t n) { return rr(1, n * (n + 1)); });
+rb.exact;  *rb.exact_limit;  rb.verdict;             // true, 2, Verdict::converges
+
+// Raabe on the harmonic aₙ = 1/n: l = 1 exactly => inconclusive boundary.
+raabe_test([&](std::int64_t n) { return rr(1, n); }).verdict;   // Verdict::inconclusive
+// Gauss resolves the same boundary: h = 1 => diverges (harmonic diverges).
+gauss_test([&](std::int64_t n) { return rr(1, n); }).verdict;   // Verdict::diverges
+
+// Kummer with bₙ = n (Σ1/bₙ = Σ1/n diverges) on aₙ = 1/(n(n+1)): l = 1 > 0.
+kummer_test([&](std::int64_t n) { return rr(1, n * (n + 1)); },
+            [&](std::int64_t n) { return ri(n); }, /*one_over_b_diverges=*/true)
+    .verdict;                                        // Verdict::converges
+
+// Sharp thresholds, exact over Q.
+p_series_test(ri(2));                                // Verdict::converges (p = 2 > 1)
+p_series_test(ri(1));                                // Verdict::diverges  (harmonic)
+bertrand_test(ri(1));                                // Verdict::diverges  (Σ 1/(n ln n))
+
+// Cauchy condensation: 1/n diverges, 1/n² converges.
+cauchy_condensation_test([](std::int64_t n) { return 1.0 / double(n); }).value();
+                                                     // Verdict::diverges
+cauchy_condensation_test([](std::int64_t n) { return 1.0 / (double(n) * n); }).value();
+                                                     // Verdict::converges
+// Bertrand 1/((n+1)(ln(n+1))²) converges, but sub-geometrically — honestly inconclusive.
+cauchy_condensation_test([](std::int64_t n) {
+    const double x = double(n) + 1.0, l = std::log(x); return 1.0 / (x * l * l);
+}).value();                                          // Verdict::inconclusive
+
+// Limit comparison of 1/(n²+1) against the convergent 1/n²: l → 1 in (0, ∞).
+limit_comparison_test([](std::int64_t n) { return 1.0 / (double(n) * n + 1.0); },
+                      [](std::int64_t n) { return 1.0 / (double(n) * n); },
+                      Verdict::converges).verdict;    // Verdict::converges
+
+// Dirichlet: aₙ = (−1)ⁿ (bounded partials), bₙ = 1/n ↓ 0 => Σ(−1)ⁿ/n converges.
+dirichlet_test([](std::int64_t n) { return (n % 2 == 0) ? 1.0 : -1.0; },
+               [](std::int64_t n) { return 1.0 / double(n); });   // Verdict::converges
+
+// Abel: Σ(−1)ⁿ/n converges, bₙ = 1 + 1/n monotone & bounded => product converges.
+abel_test([](std::int64_t n) { return ((n % 2 == 0) ? 1.0 : -1.0) / double(n); },
+          [](std::int64_t n) { return 1.0 + 1.0 / double(n); });  // Verdict::converges
+
+// --- Lyapunov equation & stability ----------------------------------------
+// A = [[-1,1],[0,-1]] (Hurwitz), Q = I. Solve AᵀP + PA = -Q; the residual is -Q.
+const Matrix a = mat({{-1, 1}, {0, -1}});
+auto p = lyapunov_solve(a, Matrix::identity(2)).value();
+// aᵀp + p·a reconstructs -I exactly, and P is positive definite.
+is_positive_definite(p).value();                    // true
+
+// Rotation (eigenvalues ±i): i + (-i) = 0 => singular Kronecker sum => domain_error.
+lyapunov_solve(mat({{0, -1}, {1, 0}}), Matrix::identity(2)).error();
+                                                    // MathError::domain_error
+
+// Discrete Stein AᵀPA - P = -Q for Schur-stable A = diag(1/2, 1/3).
+const Matrix as = Matrix::from_rows(
+    {{rr(1, 2), ri(0)}, {ri(0), rr(1, 3)}}).value();
+stein_solve(as, Matrix::identity(2)).has_value();   // true (residual == -I)
+
+// Sylvester positive-definiteness (exact rational minors).
+is_positive_definite(mat({{2, 1}, {1, 2}})).value();   // true  (minors 2, 3 > 0)
+is_positive_definite(mat({{1, 2}, {2, 1}})).value();   // false (det = -3 < 0)
+
+// Exact Lyapunov stability, cross-checked against exact Routh–Hurwitz.
+is_stable_lyapunov(a).value();                      // true
+auto x = stability_cross_check(a).value();
+x.lyapunov_stable; x.routh_hurwitz_stable; x.agree; // true, true, true
+
+// diag(1,2): positive eigenvalues => unstable; both exact verdicts agree false.
+is_stable_lyapunov(mat({{1, 0}, {0, 2}})).value();  // false
+
+// Rotation: singular Lyapunov system => not stable, matching Routh–Hurwitz.
+is_stable_lyapunov(mat({{0, -1}, {1, 0}})).value(); // false
+
+// --- Lyapunov exponent (NUMERICAL) ----------------------------------------
+// Constant Jacobian 2·I repeated 12x: leading exponent = log 2 ≈ 0.6931.
+std::vector<Matrix> expanding(12, mat({{2, 0}, {0, 2}}));
+lyapunov_exponent(std::span<const Matrix>(expanding)).value();  // ≈ log 2
+
+// Constant Jacobian (1/2)·I repeated 12x: leading exponent = log(1/2) ≈ -0.6931.
+const Matrix half_i = Matrix::from_rows(
+    {{rr(1, 2), ri(0)}, {ri(0), rr(1, 2)}}).value();
+std::vector<Matrix> contracting(12, half_i);
+lyapunov_exponent(std::span<const Matrix>(contracting)).value(); // ≈ log(1/2)
 ```
 
 ## See also
