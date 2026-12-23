@@ -144,7 +144,7 @@ auto term(std::int64_t kind, std::int64_t a, std::int64_t b, std::int64_t n) -> 
                                 *Expr::rational(-1, 2)),
                     {}};
         case 5: {
-            const std::array<const char*, 5> names{"exp", "sin", "cos", "sinh", "cosh"};
+            const std::array<std::string, 5> names{"exp", "sin", "cos", "sinh", "cosh"};
             return {Expr::apply(names.at(static_cast<std::size_t>(std::abs(n)) % names.size()),
                                 {line}),
                     {}};
