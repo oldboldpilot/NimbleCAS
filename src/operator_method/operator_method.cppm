@@ -48,13 +48,13 @@ using ExpPolynomial = std::vector<ExpPolyTerm>;
 
 // The monic operator of least degree among products of ((D-a)^2 + b^2)^k and (D-a)^k that sends
 // f to zero (1 for f = 0). not_implemented when its degree would pass 128 or the digits of a and
-// b times that degree would pass 400.
+// b times that degree would pass 200.
 [[nodiscard]] auto annihilator(const ExpPolynomial& f) -> Result<BigRationalPoly>;
 
 // A solution of P(D) y = f, by 1/P(D) with the exponential shift; resonance is included.
 // domain_error for P = 0, not_implemented when the degree of P is above 32 or the numbers are
 // too large: (digits of all coefficients of P together, of a and of b) * (order + degree
-// of the polynomial) above 400, or a coefficient of the polynomial above 100 digits.
+// of the polynomial) above 200, or a coefficient of the polynomial above 60 digits.
 [[nodiscard]] auto particular_solution(const BigRationalPoly& p, const ExpPolynomial& f)
     -> Result<ExpPolynomial>;
 

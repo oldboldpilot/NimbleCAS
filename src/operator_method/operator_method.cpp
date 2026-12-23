@@ -17,8 +17,8 @@ constexpr std::size_t max_terms = 64;
 constexpr std::int64_t max_degree = 64;
 constexpr std::int64_t max_order = 32;
 // Limits on the size of the exact numbers, so that no accepted call runs for long.
-constexpr std::size_t max_growth = 400;
-constexpr std::size_t max_digits = 100;
+constexpr std::size_t max_growth = 200;
+constexpr std::size_t max_digits = 60;
 
 // In the Euler reading the variable t is log x: x is e^t and log(x) is t.
 enum class Reading : std::uint8_t { plain, euler };

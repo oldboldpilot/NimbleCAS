@@ -18,7 +18,7 @@ Cauchy-Euler equations (on `x > 0`) the class is sums of products of `x^a`, `log
 - The complementary solution needs factors of degree 1 or 2
   (see [`spectral_factors`](rsolve.md)).
 - `particular_solution` refuses large numbers: `(digits of all coefficients of P, of a and of b) *
-  (order + polynomial degree)` above 400, or a coefficient of `f` above 100 digits.
+  (order + polynomial degree)` above 200, or a coefficient of `f` above 60 digits. `annihilator` refuses a degree above 128 or large `a`, `b`.
 - No initial or boundary value problems.
 
 ## API
