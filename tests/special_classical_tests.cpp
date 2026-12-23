@@ -1,0 +1,156 @@
+// Regression tests for the functions repaired under backlog BL-007 (special_classical.cpp).
+// @author Olumuyiwa Oluwasanmi
+//
+// Every reference value is mpmath 1.3.0 at 40 digits. The arguments are the regions where the
+// first implementations returned wrong values: negative orders, |phi| > pi/2, large arguments,
+// and the neighbourhoods of zeros and poles.
+
+import std;
+import nimblecas.core;
+import nimblecas.special;
+import nimblecas.testing;
+
+using namespace nimblecas;
+using nimblecas::testing::TestContext;
+using nimblecas::testing::TestSuite;
+
+namespace {
+
+struct Reference {
+    Result<double> got;
+    double expected;
+    std::string_view name;
+};
+
+auto reference_values(TestContext& t) -> void {
+    const std::vector<Reference> table{
+        // struve_h
+        {struve_h(-1.633, 6.7), 0.2195366041838637222, "struve_h(-1.633, 6.7)"},
+        {struve_h(-3.3, 0.25), 42.51646364377320168, "struve_h(-3.3, 0.25)"},
+        {struve_h(-2.5, 4.0), 0.4408849745573411655, "struve_h(-2.5, 4.0)"},
+        {struve_h(2.5, 18.0), 7.858902587447342704, "struve_h(2.5, 18.0)"},
+        {struve_h(7.955, 12.0), 13.36487863563909555, "struve_h(7.955, 12.0)"},
+        {struve_h(0.0, 29.0), 0.03140773440237148553, "struve_h(0.0, 29.0)"},
+        {struve_h(1.5, 70.0), 3.264487712059188913, "struve_h(1.5, 70.0)"},
+        {struve_h(0.25, 150.0), -0.04182781164432332338, "struve_h(0.25, 150.0)"},
+        {struve_h(1.0, -3.0), 1.020109569186450361, "struve_h(1.0, -3.0)"},
+        {struve_h(2.0, -3.0), -0.7423866696774831856, "struve_h(2.0, -3.0)"},
+        // struve_l
+        {struve_l(-1.566, 0.185), -0.25095859707817971, "struve_l(-1.566, 0.185)"},
+        {struve_l(-3.5, 2.0), 0.1069054882846333672, "struve_l(-3.5, 2.0)"},
+        {struve_l(-7.2, 20.0), 1.169905349239776897e7, "struve_l(-7.2, 20.0)"},
+        {struve_l(0.5, 30.0), 7.783660688403007311e11, "struve_l(0.5, 30.0)"},
+        {struve_l(2.0, -3.0), -1.747657327736278274, "struve_l(2.0, -3.0)"},
+        // kelvin_ber
+        {kelvin_ber(12.5), -432.5574962623391352, "kelvin_ber(12.5)"},
+        {kelvin_ber(29.45), -6.66298310279492983e5, "kelvin_ber(29.45)"},
+        {kelvin_ber(-60.0), -5.087796085784348224e16, "kelvin_ber(-60.0)"},
+        // kelvin_bei
+        {kelvin_bei(13.6), 337.0392857587802551, "kelvin_bei(13.6)"},
+        {kelvin_bei(0.01), 2.499999999956597326e-5, "kelvin_bei(0.01)"},
+        {kelvin_bei(100.0), 1.906911409362379763e29, "kelvin_bei(100.0)"},
+        // kelvin_ker
+        {kelvin_ker(11.0), -4.779193360644514878e-5, "kelvin_ker(11.0)"},
+        {kelvin_ker(24.0), 8.784980020779837662e-10, "kelvin_ker(24.0)"},
+        {kelvin_ker(100.0), -9.898417996730774015e-33, "kelvin_ker(100.0)"},
+        // kelvin_kei
+        {kelvin_kei(9.0), -3.191529161912743508e-4, "kelvin_kei(9.0)"},
+        {kelvin_kei(33.0), 1.576938653318965283e-11, "kelvin_kei(33.0)"},
+        {kelvin_kei(0.01), -0.7852551357321915288, "kelvin_kei(0.01)"},
+        // elliptic_f
+        {elliptic_f(4.62, -3.86), 3.012165306077151684, "elliptic_f(4.62, -3.86)"},
+        {elliptic_f(-6.0, 0.97), -12.33657191800312277, "elliptic_f(-6.0, 0.97)"},
+        {elliptic_f(1.5, 0.5), 1.754036916866746321, "elliptic_f(1.5, 0.5)"},
+        {elliptic_f(100.0, 0.999999), 530.2614636564874697, "elliptic_f(100.0, 0.999999)"},
+        // elliptic_e_inc
+        {elliptic_e_inc(4.68, -3.2), 7.332932717518358524, "elliptic_e_inc(4.68, -3.2)"},
+        {elliptic_e_inc(-6.0, 0.97), -3.880257501429075182, "elliptic_e_inc(-6.0, 0.97)"},
+        {elliptic_e_inc(7.0, 1.0), 4.65698659871878909, "elliptic_e_inc(7.0, 1.0)"},
+        {elliptic_e_inc(0.5, 1.0), 0.4794255386042030003, "elliptic_e_inc(0.5, 1.0)"},
+        // elliptic_pi_inc
+        {elliptic_pi_inc(0.5, 4.0, 0.3), 5.929422727922128752, "elliptic_pi_inc(0.5, 4.0, 0.3)"},
+        {elliptic_pi_inc(-2.0, -7.0, -1.5), -3.553785817318597512, "elliptic_pi_inc(-2.0, -7.0, -1.5)"},
+        // riemann_zeta
+        {riemann_zeta(-1e-09), -0.4999999990810614678, "riemann_zeta(-1e-09)"},
+        {riemann_zeta(-2.000001), 3.044842418090506004e-8, "riemann_zeta(-2.000001)"},
+        {riemann_zeta(-23.99999999), 2.164506412962430363e-4, "riemann_zeta(-23.99999999)"},
+        {riemann_zeta(1.0000001), 1.000000057137700042e7, "riemann_zeta(1.0000001)"},
+        {riemann_zeta(-200.5), -2.320000663352899125e215, "riemann_zeta(-200.5)"},
+        // dirichlet_eta
+        {dirichlet_eta(-9.9), 3.421894349075639822, "dirichlet_eta(-9.9)"},
+        {dirichlet_eta(-8.000001), 4.249563003406910232e-6, "dirichlet_eta(-8.000001)"},
+        {dirichlet_eta(-3e-12), 0.4999999999993226259, "dirichlet_eta(-3e-12)"},
+        {dirichlet_eta(1.0), 0.6931471805599453094, "dirichlet_eta(1.0)"},
+        {dirichlet_eta(-100.5), 4.585954800835859132e108, "dirichlet_eta(-100.5)"},
+        // dirichlet_beta
+        {dirichlet_beta(-4.97), 0.3619449915037300448, "dirichlet_beta(-4.97)"},
+        {dirichlet_beta(-2.9999999), -1.530958877156413501e-7, "dirichlet_beta(-2.9999999)"},
+        {dirichlet_beta(-100.5), 8.221372656254346305e138, "dirichlet_beta(-100.5)"},
+        {dirichlet_beta(0.5), 0.6676914571896091767, "dirichlet_beta(0.5)"},
+        // debye
+        {debye(4, 33.9), 7.537389172240411153e-5, "debye(4, 33.9)"},
+        {debye(1, 0.001), 0.9997500277777775, "debye(1, 0.001)"},
+        {debye(6, 500.0), 2.787884082105540232e-13, "debye(6, 500.0)"},
+        {debye(40, 25.0), 8.03150624691130837e-10, "debye(40, 25.0)"},
+        // polylog
+        {polylog(3, 0.99999997), 1.202056853811579944, "polylog(3, 0.99999997)"},
+        {polylog(5, -0.99), -0.9626471656573472292, "polylog(5, -0.99)"},
+        {polylog(-4, 0.5), 150.0, "polylog(-4, 0.5)"},
+        {polylog(30, 0.9), 0.9000000007543748489, "polylog(30, 0.9)"},
+        {polylog(-3, 2.0), 26.0, "polylog(-3, 2.0)"},
+    };
+    for (const auto& [got, expected, name] : table) {
+        if (!got) {
+            t.expect(false, std::format("{} succeeds", name));
+            continue;
+        }
+        const double error = std::abs(*got - expected) / std::abs(expected);
+        t.expect(error <= 2e-13,
+                 std::format("{}: got {:.17g}, expected {:.17g}", name, *got, expected));
+    }
+}
+
+auto exact_values(TestContext& t) -> void {
+    const auto exact = [&](const Result<double>& r, double v, std::string_view name) {
+        t.expect(r.has_value() && *r == v, name);
+    };
+    exact(riemann_zeta(-4.0), 0.0, "zeta(-4) == 0");
+    exact(dirichlet_eta(-4.0), 0.0, "eta(-4) == 0");
+    exact(dirichlet_beta(-3.0), 0.0, "beta(-3) == 0");
+    exact(polylog(-2, -1.0), 0.0, "Li_{-2}(-1) == 0");
+    exact(struve_h(-1.0, 0.0), 2.0 / std::numbers::pi, "H_{-1}(0) == 2/pi");
+    exact(kelvin_ber(0.0), 1.0, "ber(0) == 1");
+    exact(kelvin_bei(0.0), 0.0, "bei(0) == 0");
+    exact(elliptic_f(0.0, 0.5), 0.0, "F(0|m) == 0");
+}
+
+auto refusals(TestContext& t) -> void {
+    const auto refused = [&](const Result<double>& r, MathError e, std::string_view name) {
+        t.expect(!r.has_value() && r.error() == e, name);
+    };
+    const double inf = std::numeric_limits<double>::infinity();
+    refused(struve_h(0.5, -1.0), MathError::domain_error, "H_{1/2}(-1) is complex");
+    refused(struve_h(-2.3, 0.0), MathError::domain_error, "H_{-2.3} has a pole at 0");
+    refused(struve_h(inf, 1.0), MathError::domain_error, "infinite order");
+    refused(struve_l(0.0, 2000.0), MathError::overflow, "L_0(2000) overflows");
+    refused(kelvin_ker(0.0), MathError::domain_error, "ker has a pole at 0");
+    refused(kelvin_ber(inf), MathError::domain_error, "ber(inf)");
+    refused(elliptic_f(2.0, 1.0), MathError::domain_error, "F(2|1) diverges");
+    refused(elliptic_pi_inc(1.5, 2.0, 0.3), MathError::domain_error, "Pi across its pole");
+    refused(riemann_zeta(1.0), MathError::domain_error, "zeta(1) is a pole");
+    refused(riemann_zeta(-501.5), MathError::overflow, "zeta(-501.5) overflows");
+    refused(dirichlet_beta(-189.5), MathError::overflow, "beta(-189.5) overflows");
+    refused(polylog(1, 1.0), MathError::domain_error, "Li_1(1) is a pole");
+    refused(polylog(3, 1.5), MathError::domain_error, "Li_3 is complex on its cut");
+    refused(debye(0, 1.0), MathError::domain_error, "debye order 0");
+}
+
+}  // namespace
+
+auto main() -> int {
+    return TestSuite("nimblecas.special (BL-007)")
+        .test("reference_values", reference_values)
+        .test("exact_values", exact_values)
+        .test("refusals", refusals)
+        .run();
+}

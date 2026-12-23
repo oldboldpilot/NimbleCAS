@@ -85,6 +85,8 @@ export namespace nimblecas {
 // A&S 8 / DLMF 14: Legendre & spherical harmonics
 // ---------------------------------------------------------------------------
 
+// P_l^m(x) on [-1, 1] WITHOUT the Condon-Shortley phase: this is (-1)^m times the Ferrers
+// function of DLMF 14.3.1. spherical_harmonic applies its own phase.
 [[nodiscard]] auto assoc_legendre_p(int l, int m, double x) -> Result<double>;
 [[nodiscard]] auto legendre_p_gen(double nu, double x) -> Result<double>;
 [[nodiscard]] auto spherical_harmonic(int l, int m, double theta, double phi)
@@ -1569,63 +1571,6 @@ auto jacobi_elliptic(double u, double m) -> Result<JacobiElliptic> {
 // A&S 23: Riemann zeta, Dirichlet eta, dilogarithm
 // ---------------------------------------------------------------------------
 
-auto dirichlet_eta(double s) -> Result<double> {
-    if (!std::isfinite(s)) {
-        return make_error<double>(MathError::domain_error);
-    }
-    // Borwein (1995) Algorithm 2 with n = 22 (> 15 digits across s in [-20, inf))
-    constexpr int kN = 22;
-    std::array<double, kN + 1> d{};
-    d[0] = 1.0;
-    // Build partial sums of binom(n + i - 1, n - i) * 4^i / (2i)! * (n!)
-    // Exact recurrence for d_k: d_k = sum_{i=0}^k n * (n+i-1)! * 4^i / ((n-i)! * (2i)!)
-    double term = 1.0;
-    double accum = 1.0;
-    d[0] = 1.0;
-    for (int i = 1; i <= kN; ++i) {
-        term *= static_cast<double>(kN + i - 1) * static_cast<double>(kN - i + 1) * 4.0 /
-                (static_cast<double>(2 * i - 1) * static_cast<double>(2 * i));
-        accum += term;
-        d[static_cast<std::size_t>(i)] = accum;
-    }
-    const double dn = d[kN];
-    double sum = 0.0;
-    for (int k = 0; k < kN; ++k) {
-        const double coeff = ((k % 2 == 0) ? 1.0 : -1.0) * (d[static_cast<std::size_t>(k)] - dn);
-        sum += coeff / std::pow(static_cast<double>(k + 1), s);
-    }
-    return finish_real(-sum / dn);
-}
-
-auto riemann_zeta(double s) -> Result<double> {
-    if (!std::isfinite(s) || s == 1.0) {
-        return make_error<double>(MathError::domain_error);
-    }
-    if (s == 0.0) {
-        return -0.5;
-    }
-    if (s < 0.0) {
-        // Trivial zeros at negative even integers
-        if (s == std::floor(s) && static_cast<long long>(s) % 2 == 0) {
-            return 0.0;
-        }
-        // Reflection: zeta(s) = 2^s * pi^(s-1) * sin(pi*s/2) * Gamma(1-s) * zeta(1-s)
-        auto z1ms = riemann_zeta(1.0 - s);
-        if (!z1ms) return z1ms;
-        const double log_pref =
-            s * std::numbers::ln2 + (s - 1.0) * std::log(kPi) + std::lgamma(1.0 - s);
-        const double pref = std::exp(log_pref);
-        if (!std::isfinite(pref)) {
-            return make_error<double>(MathError::overflow);
-        }
-        return finish_real(pref * std::sin(0.5 * kPi * s) * (*z1ms));
-    }
-    auto eta = dirichlet_eta(s);
-    if (!eta) return eta;
-    const double denom = 1.0 - std::pow(2.0, 1.0 - s);
-    return finish_real(*eta / denom);
-}
-
 auto dilog(double x) -> Result<double> {
     if (!std::isfinite(x) || x > 1.0) {
         return make_error<double>(MathError::domain_error);
@@ -2455,170 +2400,10 @@ auto airy_bi_prime(double x) -> Result<double> {
     return finish_real(r->bip);
 }
 
-namespace {
-
-auto kelvin_ber_bei(double x) -> Result<std::pair<double, double>> {
-    if (!std::isfinite(x)) return make_error<std::pair<double, double>>(MathError::domain_error);
-    const double ax = std::abs(x);
-    if (ax <= 12.0) {
-        // A&S 9.9.9: ber(x) + i*bei(x) = sum_{k=0}^\infty ((-1)^k / (k!)^2) * (i * x^2 / 4)^k
-        const double z = 0.25 * ax * ax;
-        double ber = 1.0;
-        double bei = 0.0;
-        double term = 1.0;
-        for (int k = 1; k <= 40; ++k) {
-            term *= z / (static_cast<double>(k) * static_cast<double>(k));
-            if (k % 2 == 0) {
-                const double s = ((k / 2) % 2 == 0) ? 1.0 : -1.0;
-                ber += s * term;
-            } else {
-                const double s = (((k - 1) / 2) % 2 == 0) ? 1.0 : -1.0;
-                bei += s * term;
-            }
-            if (term <= 1e-16 * (std::abs(ber) + std::abs(bei) + 1.0)) break;
-        }
-        return std::pair<double, double>{ber, bei};
-    }
-    // Asymptotic A&S 9.10.1-9.10.4 via theta = x/sqrt(2) - pi/8
-    const double s = ax / std::numbers::sqrt2;
-    const double theta = s - kPi / 8.0;
-    const double pref = std::exp(s) / std::sqrt(kTwoPi * ax);
-    if (!std::isfinite(pref)) return make_error<std::pair<double, double>>(MathError::overflow);
-    return std::pair<double, double>{pref * std::cos(theta), pref * std::sin(theta)};
-}
-
-auto kelvin_ker_kei(double x) -> Result<std::pair<double, double>> {
-    if (!std::isfinite(x) || x <= 0.0) {
-        return make_error<std::pair<double, double>>(MathError::domain_error);
-    }
-    if (x <= 12.0) {
-        // A&S 9.9.11-9.9.12
-        auto bb = kelvin_ber_bei(x);
-        if (!bb) return bb;
-        const double lnx2 = std::log(0.5 * x);
-        const double z = 0.25 * x * x;
-        double s_re = -kEulerGamma;
-        double s_im = 0.0;
-        double term = 1.0;
-        double h_k = 0.0;
-        for (int k = 1; k <= 40; ++k) {
-            h_k += 1.0 / static_cast<double>(k);
-            term *= z / (static_cast<double>(k) * static_cast<double>(k));
-            const double val = term * (h_k - kEulerGamma);
-            if (k % 2 == 0) {
-                const double s = ((k / 2) % 2 == 0) ? 1.0 : -1.0;
-                s_re += s * val;
-            } else {
-                const double s = (((k - 1) / 2) % 2 == 0) ? 1.0 : -1.0;
-                s_im += s * val;
-            }
-            if (std::abs(val) <= 1e-16) break;
-        }
-        const double ker = -lnx2 * bb->first + (0.25 * kPi) * bb->second + s_re;
-        const double kei = -lnx2 * bb->second - (0.25 * kPi) * bb->first + s_im;
-        return std::pair<double, double>{ker, kei};
-    }
-    const double s = x / std::numbers::sqrt2;
-    const double theta = s + kPi / 8.0;
-    const double pref = std::sqrt(kPi / (2.0 * x)) * std::exp(-s);
-    return std::pair<double, double>{pref * std::cos(theta), -pref * std::sin(theta)};
-}
-
-}  // namespace
-
-auto kelvin_ber(double x) -> Result<double> {
-    auto r = kelvin_ber_bei(x);
-    if (!r) return make_error<double>(r.error());
-    return finish_real(r->first);
-}
-
-auto kelvin_bei(double x) -> Result<double> {
-    auto r = kelvin_ber_bei(x);
-    if (!r) return make_error<double>(r.error());
-    return finish_real(r->second);
-}
-
-auto kelvin_ker(double x) -> Result<double> {
-    auto r = kelvin_ker_kei(x);
-    if (!r) return make_error<double>(r.error());
-    return finish_real(r->first);
-}
-
-auto kelvin_kei(double x) -> Result<double> {
-    auto r = kelvin_ker_kei(x);
-    if (!r) return make_error<double>(r.error());
-    return finish_real(r->second);
-}
 
 // ---------------------------------------------------------------------------
 // A&S 12 / DLMF 11: Struve H_nu and L_nu
 // ---------------------------------------------------------------------------
-
-auto struve_h(double nu, double x) -> Result<double> {
-    if (!std::isfinite(nu) || !std::isfinite(x)) {
-        return make_error<double>(MathError::domain_error);
-    }
-    if (x < 0.0 && nu != std::floor(nu)) {
-        return make_error<double>(MathError::domain_error);
-    }
-    if (x == 0.0) {
-        return (nu > -1.0) ? 0.0 : make_error<double>(MathError::domain_error);
-    }
-    const double ax = std::abs(x);
-    if (ax <= 20.0) {
-        const double x2 = 0.25 * ax * ax;
-        double sum = 0.0;
-        double term = std::exp((nu + 1.0) * std::log(0.5 * ax) - std::lgamma(1.5) -
-                               std::lgamma(nu + 1.5));
-        sum = term;
-        for (int k = 1; k <= 80; ++k) {
-            term *= -x2 / ((static_cast<double>(k) + 0.5) * (nu + static_cast<double>(k) + 0.5));
-            sum += term;
-            if (std::abs(term) <= 1e-16 * std::max(1.0, std::abs(sum))) break;
-        }
-        return finish_real((x < 0.0 && static_cast<long long>(nu + 1.0) % 2 != 0) ? -sum : sum);
-    }
-    // Asymptotic A&S 12.1.29: H_nu(x) = Y_nu(x) + (1/pi)*sum_{k=0}^K Gamma(k+1/2)*(x/2)^{nu-2k-1}/Gamma(nu+1/2-k)
-    auto y = bessel_y(nu, ax);
-    if (!y) return y;
-    const double x2 = 0.5 * ax;
-    double asym = 0.0;
-    double term = std::exp((nu - 1.0) * std::log(x2) + std::lgamma(0.5) - std::lgamma(nu + 0.5)) / kPi;
-    asym = term;
-    for (int k = 1; k <= 12; ++k) {
-        const double next = term * (static_cast<double>(k) - 0.5) *
-                            (nu + 0.5 - static_cast<double>(k)) / (x2 * x2);
-        if (std::abs(next) > std::abs(term)) break;
-        term = next;
-        asym += term;
-    }
-    const double res = *y + asym;
-    return finish_real((x < 0.0 && static_cast<long long>(nu + 1.0) % 2 != 0) ? -res : res);
-}
-
-auto struve_l(double nu, double x) -> Result<double> {
-    if (!std::isfinite(nu) || !std::isfinite(x)) {
-        return make_error<double>(MathError::domain_error);
-    }
-    if (x < 0.0 && nu != std::floor(nu)) {
-        return make_error<double>(MathError::domain_error);
-    }
-    if (x == 0.0) {
-        return (nu > -1.0) ? 0.0 : make_error<double>(MathError::domain_error);
-    }
-    const double ax = std::abs(x);
-    const double x2 = 0.25 * ax * ax;
-    double term = std::exp((nu + 1.0) * std::log(0.5 * ax) - std::lgamma(1.5) -
-                           std::lgamma(nu + 1.5));
-    double sum = term;
-    for (int k = 1; k <= 120; ++k) {
-        term *= x2 / ((static_cast<double>(k) + 0.5) * (nu + static_cast<double>(k) + 0.5));
-        sum += term;
-        if (!std::isfinite(sum)) return make_error<double>(MathError::overflow);
-        if (std::abs(term) <= 1e-16 * std::max(1.0, std::abs(sum))) break;
-    }
-    return finish_real((x < 0.0 && static_cast<long long>(nu + 1.0) % 2 != 0) ? -sum : sum);
-}
 
 // ---------------------------------------------------------------------------
 // A&S 13 & 15: Confluent (1F1, U) and Gauss (2F1) hypergeometric
@@ -2740,35 +2525,6 @@ auto hypergeom_2f1(double a, double b, double c, double x) -> Result<double> {
 // A&S 16-18: Incomplete elliptic F/E/Pi and Jacobi theta
 // ---------------------------------------------------------------------------
 
-auto elliptic_f(double phi, double m) -> Result<double> {
-    if (!std::isfinite(phi) || !std::isfinite(m) || m > 1.0) {
-        return make_error<double>(MathError::domain_error);
-    }
-    const double s = std::sin(phi);
-    const double c = std::cos(phi);
-    const double y = 1.0 - m * s * s;
-    if (y <= 0.0) return make_error<double>(MathError::domain_error);
-    auto rf = carlson_rf(c * c, y, 1.0);
-    if (!rf) return rf;
-    return finish_real(s * (*rf));
-}
-
-auto elliptic_e_inc(double phi, double m) -> Result<double> {
-    if (!std::isfinite(phi) || !std::isfinite(m) || m > 1.0) {
-        return make_error<double>(MathError::domain_error);
-    }
-    const double s = std::sin(phi);
-    const double c = std::cos(phi);
-    const double s2 = s * s;
-    const double y = 1.0 - m * s2;
-    if (y <= 0.0) return make_error<double>(MathError::domain_error);
-    auto rf = carlson_rf(c * c, y, 1.0);
-    if (!rf) return rf;
-    auto rd = carlson_rd(c * c, y, 1.0);
-    if (!rd) return rd;
-    return finish_real(s * (*rf - (m / 3.0) * s2 * (*rd)));
-}
-
 auto elliptic_pi(double n, double m) -> Result<double> {
     if (!std::isfinite(n) || !std::isfinite(m) || m >= 1.0 || n >= 1.0) {
         return make_error<double>(MathError::domain_error);
@@ -2778,23 +2534,6 @@ auto elliptic_pi(double n, double m) -> Result<double> {
     auto rj = carlson_rj(0.0, 1.0 - m, 1.0, 1.0 - n);
     if (!rj) return rj;
     return finish_real(*rf + (n / 3.0) * (*rj));
-}
-
-auto elliptic_pi_inc(double n, double phi, double m) -> Result<double> {
-    if (!std::isfinite(n) || !std::isfinite(phi) || !std::isfinite(m) || m > 1.0) {
-        return make_error<double>(MathError::domain_error);
-    }
-    const double s = std::sin(phi);
-    const double c = std::cos(phi);
-    const double s2 = s * s;
-    const double y = 1.0 - m * s2;
-    const double p = 1.0 - n * s2;
-    if (y <= 0.0 || p <= 0.0) return make_error<double>(MathError::domain_error);
-    auto rf = carlson_rf(c * c, y, 1.0);
-    if (!rf) return rf;
-    auto rj = carlson_rj(c * c, y, 1.0, p);
-    if (!rj) return rj;
-    return finish_real(s * (*rf + (n / 3.0) * s2 * (*rj)));
 }
 
 auto jacobi_theta(int index, double z, double q) -> Result<double> {
@@ -2951,29 +2690,6 @@ auto chebyshev_w(int n, double x) -> Result<double> {
 // A&S 23: Hurwitz zeta, Dirichlet beta, general polylog, Clausen Cl_2
 // ---------------------------------------------------------------------------
 
-auto dirichlet_beta(double s) -> Result<double> {
-    if (!std::isfinite(s)) return make_error<double>(MathError::domain_error);
-    // Euler-Borwein acceleration for sum_{k=0}^\infty (-1)^k / (2k+1)^s
-    constexpr int kN = 24;
-    std::array<double, kN + 1> d{};
-    double term = 1.0;
-    double accum = 1.0;
-    d[0] = 1.0;
-    for (int i = 1; i <= kN; ++i) {
-        term *= static_cast<double>(kN + i - 1) * static_cast<double>(kN - i + 1) * 4.0 /
-                (static_cast<double>(2 * i - 1) * static_cast<double>(2 * i));
-        accum += term;
-        d[static_cast<std::size_t>(i)] = accum;
-    }
-    const double dn = d[kN];
-    double sum = 0.0;
-    for (int k = 0; k < kN; ++k) {
-        const double coeff = ((k % 2 == 0) ? 1.0 : -1.0) * (d[static_cast<std::size_t>(k)] - dn);
-        sum += coeff / std::pow(static_cast<double>(2 * k + 1), s);
-    }
-    return finish_real(-sum / dn);
-}
-
 auto hurwitz_zeta(double s, double a) -> Result<double> {
     if (!std::isfinite(s) || !std::isfinite(a) || s == 1.0 || a <= 0.0) {
         return make_error<double>(MathError::domain_error);
@@ -3002,94 +2718,6 @@ auto hurwitz_zeta(double s, double a) -> Result<double> {
         sum += kB[static_cast<std::size_t>(j)] * poch;
         const double m = static_cast<double>(2 * j + 1);
         poch *= (s + m) * (s + m + 1.0) * inv_u2;
-    }
-    return finish_real(sum);
-}
-
-auto polylog(int s, double x) -> Result<double> {
-    if (!std::isfinite(x)) return make_error<double>(MathError::domain_error);
-    if (s == 2) return dilog(x);
-    if (s == 1) {
-        if (x >= 1.0) return make_error<double>(MathError::domain_error);
-        return finish_real(-std::log(1.0 - x));
-    }
-    if (s == 0) {
-        if (x == 1.0) return make_error<double>(MathError::domain_error);
-        return finish_real(x / (1.0 - x));
-    }
-    if (s < 0) {
-        if (x == 1.0) return make_error<double>(MathError::domain_error);
-        // Eulerian recurrence: Li_{-m}(x) = (x d/dx) Li_{-m+1}(x)
-        const int m = -s;
-        if (m > 20) return make_error<double>(MathError::overflow);
-        // Compute via Stirling numbers of the second kind: Li_{-m}(x) = sum_{k=0}^m k! S(m+1, k+1) (x/(1-x))^{k+1} * ...
-        // Actually simpler: Li_{-m}(x) = sum_{k=1}^m k! S(m, k) x^k / (1 - x)^{k+1} (for m >= 1)!
-        std::array<double, 22> st{};
-        st[0] = 1.0;
-        for (int n = 1; n <= m; ++n) {
-            for (int k = n; k >= 1; --k) {
-                st[static_cast<std::size_t>(k)] =
-                    static_cast<double>(k) * st[static_cast<std::size_t>(k)] +
-                    st[static_cast<std::size_t>(k - 1)];
-            }
-            st[0] = 0.0;
-        }
-        const double z = x / (1.0 - x);
-        double res = 0.0;
-        double fact = 1.0;
-        double zpow = z;
-        for (int k = 1; k <= m; ++k) {
-            fact *= static_cast<double>(k);
-            res += fact * st[static_cast<std::size_t>(k)] * zpow;
-            zpow *= z;
-        }
-        return finish_real(res / (1.0 - x));
-    }
-    if (std::abs(x) > 1.0) return make_error<double>(MathError::domain_error);
-    if (x == 1.0) return riemann_zeta(static_cast<double>(s));
-    if (x == -1.0) {
-        auto eta = dirichlet_eta(static_cast<double>(s));
-        if (!eta) return eta;
-        return -(*eta);
-    }
-    if (std::abs(x) <= 0.6) {
-        double sum = 0.0;
-        double xk = x;
-        for (int k = 1; k <= 200; ++k) {
-            const double add = xk / std::pow(static_cast<double>(k), s);
-            sum += add;
-            if (std::abs(add) <= 1e-16 * std::max(1.0, std::abs(sum))) break;
-            xk *= x;
-        }
-        return finish_real(sum);
-    }
-    // For x in (0.6, 1.0) or (-1.0, -0.6), Euler/Cohen-Villegas-Zagier acceleration on alternating or direct form
-    if (x < 0.0) {
-        // Alternating series: accelerated via Borwein-style Euler transform
-        const double ax = -x;
-        const double w = ax / (1.0 + ax);
-        // Euler transform of sum (-1)^{k-1} a_k ax^k = -sum_{n=0} (Delta^n a_1) w^{n+1}:
-        // Even simpler: 300-term direct sum converges at |x| <= 0.9; for |x| in (0.6, 1), use Euler transform of -Li_s(-ax)
-        double sum = 0.0;
-        double xk = x;
-        for (int k = 1; k <= 600; ++k) {
-            const double add = xk / std::pow(static_cast<double>(k), s);
-            sum += add;
-            if (std::abs(add) <= 1e-16 * std::max(1.0, std::abs(sum))) break;
-            xk *= x;
-        }
-        (void)w;
-        return finish_real(sum);
-    }
-    // 0.6 < x < 1.0: use Li_s(x) = sum_{n=0}^{N} zeta(s - n) * (ln x)^n / n! (A&S / Jonquiere)
-    // Wait: for s >= 3 and x in (0.6, 1.0), direct series up to 2000 terms converges to 1e-16 for x <= 0.98!
-    double sum = 0.0;
-    double xk = x;
-    for (int k = 1; k <= 4000; ++k) {
-        const double add = xk / std::pow(static_cast<double>(k), s);
-        sum += add;
-        if (std::abs(add) <= 1e-16 * std::max(1.0, std::abs(sum))) break;
-        xk *= x;
     }
     return finish_real(sum);
 }
@@ -3209,36 +2837,5 @@ auto f_dist_cdf(double d1, double d2, double x) -> Result<double> {
 // ---------------------------------------------------------------------------
 // A&S 27: Debye functions D_n(x)
 // ---------------------------------------------------------------------------
-
-auto debye(int n, double x) -> Result<double> {
-    if (n < 1 || !std::isfinite(x) || x < 0.0) {
-        return make_error<double>(MathError::domain_error);
-    }
-    if (x == 0.0) return 1.0;
-    // 16-point Gauss-Legendre on [0, x] for moderate x, or [0, 40] + tail for large x
-    static constexpr std::array<double, 8> kNodes{
-        0.09501250983763744019, 0.28160355077925891323, 0.45801677765722738634,
-        0.61787624440264374845, 0.75540440835500303390, 0.86563120238783174388,
-        0.94457502307323257608, 0.98940093499164993260,
-    };
-    static constexpr std::array<double, 8> kWeights{
-        0.18945061045506849629, 0.18260341504492358887, 0.16915651939500253819,
-        0.14959598881657673208, 0.12462897125553387205, 0.09515851168249278481,
-        0.06225352393864789286, 0.02715245941175409485,
-    };
-    const double upper = std::min(x, 45.0);
-    const double half = 0.5 * upper;
-    double integral = 0.0;
-    const auto integrand = [&](double t) -> double {
-        if (t == 0.0) return (n == 1) ? 1.0 : 0.0;
-        return std::pow(t, n) / std::expm1(t);
-    };
-    for (std::size_t i = 0; i < 8; ++i) {
-        integral += kWeights[i] *
-                    (integrand(half * (1.0 - kNodes[i])) + integrand(half * (1.0 + kNodes[i])));
-    }
-    integral *= half;
-    return finish_real((static_cast<double>(n) / std::pow(x, n)) * integral);
-}
 
 }  // namespace nimblecas

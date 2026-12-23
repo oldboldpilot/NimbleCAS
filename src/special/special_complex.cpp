@@ -14,10 +14,12 @@ module nimblecas.special;
 
 import std;
 import nimblecas.core;
+import :dd;
 
 namespace nimblecas {
 namespace {
 
+using namespace dd;
 using Cx = std::complex<double>;
 
 constexpr double kPiC = std::numbers::pi;
@@ -26,7 +28,6 @@ constexpr double kHalfLnTwoPi = 0.91893853320467274178;
 constexpr double kEulerC = 0.57721566490153286061;
 constexpr double kCancel = 1e-3;
 constexpr double kTiny = std::numeric_limits<double>::min();
-constexpr double kDdUnit = 1e-30;
 
 // B_2, B_4, ... B_30.
 constexpr std::array<double, 15> kBernoulliEven{
@@ -109,55 +110,6 @@ constexpr std::array<double, 15> kBernoulliEven{
     }
     return {0.5 * std::log1p(2.0 * x.real() + std::norm(x)),
             std::atan2(x.imag(), 1.0 + x.real())};
-}
-
-// ---------------------------------------------------------------------------
-// Double-double arithmetic (error-free transformations on std::fma).
-// ---------------------------------------------------------------------------
-struct Dd {
-    double hi{0.0};
-    double lo{0.0};
-};
-
-[[nodiscard]] auto quick_sum(double a, double b) noexcept -> Dd {
-    const double s = a + b;
-    return {s, b - (s - a)};
-}
-
-[[nodiscard]] auto two_sum(double a, double b) noexcept -> Dd {
-    const double s = a + b;
-    const double v = s - a;
-    return {s, (a - (s - v)) + (b - v)};
-}
-
-[[nodiscard]] auto two_prod(double a, double b) noexcept -> Dd {
-    const double p = a * b;
-    return {p, std::fma(a, b, -p)};
-}
-
-[[nodiscard]] auto operator-(Dd a) noexcept -> Dd { return {-a.hi, -a.lo}; }
-
-[[nodiscard]] auto operator+(Dd a, Dd b) noexcept -> Dd {
-    const Dd s = two_sum(a.hi, b.hi);
-    const Dd t = two_sum(a.lo, b.lo);
-    const Dd u = quick_sum(s.hi, s.lo + t.hi);
-    return quick_sum(u.hi, u.lo + t.lo);
-}
-
-[[nodiscard]] auto operator-(Dd a, Dd b) noexcept -> Dd { return a + (-b); }
-
-[[nodiscard]] auto operator*(Dd a, Dd b) noexcept -> Dd {
-    const Dd p = two_prod(a.hi, b.hi);
-    return quick_sum(p.hi, p.lo + a.hi * b.lo + a.lo * b.hi);
-}
-
-[[nodiscard]] auto operator/(Dd a, Dd b) noexcept -> Dd {
-    const double q1 = a.hi / b.hi;
-    const Dd r1 = a - b * Dd{q1};
-    const double q2 = r1.hi / b.hi;
-    const Dd r2 = r1 - b * Dd{q2};
-    const double q3 = r2.hi / b.hi;
-    return quick_sum(q1, q2) + Dd{q3};
 }
 
 struct Cdd {

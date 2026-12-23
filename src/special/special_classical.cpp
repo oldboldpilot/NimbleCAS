@@ -1,0 +1,489 @@
+// NimbleCAS special functions -- implementation unit for the classical real functions whose
+// first implementations returned inaccurate values as successes (backlog BL-007).
+// @author Olumuyiwa Oluwasanmi
+//
+// Kelvin, Struve, incomplete elliptic, Riemann zeta, Dirichlet eta and beta, polylogarithm,
+// Debye. A result that cannot be
+// certified is MathError::not_implemented, never an approximation dressed up as a value.
+
+module nimblecas.special;
+
+import std;
+import nimblecas.core;
+import :dd;
+
+namespace nimblecas {
+namespace {
+
+using dd::Dd;
+
+constexpr double kPiR = std::numbers::pi;
+constexpr double kPiTail = 1.2246467991473532e-16;  // pi - kPiR
+
+[[nodiscard]] auto fail(MathError e) -> Result<double> { return make_error<double>(e); }
+
+[[nodiscard]] auto finish(double v) -> Result<double> {
+    return std::isfinite(v) ? Result<double>{v} : fail(MathError::overflow);
+}
+
+// 16-point Gauss-Legendre rule on `panels` equal parts of [0, upper].
+template <class F>
+[[nodiscard]] auto integrate(double upper, int panels, F f) -> double {
+    struct Node {
+        double x;
+        double w;
+    };
+    static constexpr std::array<Node, 8> kRule{{
+        {0.09501250983763744019, 0.18945061045506849629},
+        {0.28160355077925891323, 0.18260341504492358887},
+        {0.45801677765722738634, 0.16915651939500253819},
+        {0.61787624440264374845, 0.14959598881657673208},
+        {0.75540440835500303390, 0.12462897125553387205},
+        {0.86563120238783174388, 0.09515851168249278481},
+        {0.94457502307323257608, 0.06225352393864789286},
+        {0.98940093499164993260, 0.02715245941175409485},
+    }};
+    const double half = 0.5 * upper / static_cast<double>(panels);
+    double total = 0.0;
+    for (int p = 0; p < panels; ++p) {
+        const double mid = half * static_cast<double>(2 * p + 1);
+        for (const auto& [x, w] : kRule) {
+            total += w * (f(mid - half * x) + f(mid + half * x));
+        }
+    }
+    return total * half;
+}
+
+// ---------------------------------------------------------------------------
+// Struve functions (DLMF 11)
+// ---------------------------------------------------------------------------
+
+// (x/2)^{nu+1} / (Gamma(3/2) Gamma(nu+3/2)), the leading coefficient of DLMF 11.2.1.
+[[nodiscard]] auto struve_prefactor(double nu, double x) -> double {
+    const double g = nu + 1.5;
+    if (std::abs(nu) <= 40.0) {
+        const double v = std::pow(0.5 * x, nu + 1.0) / (std::tgamma(1.5) * std::tgamma(g));
+        if (std::isnormal(v)) {
+            return v;
+        }
+    }
+    const double sign = (g < 0.0 && std::fmod(std::floor(g), 2.0) != 0.0) ? -1.0 : 1.0;
+    return sign *
+           std::exp((nu + 1.0) * std::log(0.5 * x) - std::lgamma(1.5) - std::lgamma(g));
+}
+
+// The series of H_nu (sign = -1) or L_nu (sign = +1), DLMF 11.2.1-11.2.2, summed in
+// double-double. No value when the terms cancel too far to certify.
+[[nodiscard]] auto struve_series(double nu, double x, double sign) -> std::optional<double> {
+    const Dd half{0.5 * x};
+    const Dd z = half * half * Dd{sign};
+    Dd term{1.0};
+    Dd sum = term;
+    double peak = 1.0;
+    for (int k = 1; k < 3000; ++k) {
+        const double kd = static_cast<double>(k);
+        term = term * z / (Dd{kd + 0.5} * dd::two_sum(nu, kd + 0.5));
+        sum = sum + term;
+        peak = std::max({peak, std::abs(term.hi), std::abs(sum.hi)});
+        if (!std::isfinite(peak)) {
+            return std::nullopt;
+        }
+        if (kd > -nu && std::abs(term.hi) <= 1e-34 * peak) {
+            if (peak * dd::kDdUnit > 1e-14 * std::abs(sum.hi)) {
+                return std::nullopt;
+            }
+            return struve_prefactor(nu, x) * sum.hi;
+        }
+    }
+    return std::nullopt;
+}
+
+// K_nu(x) = H_nu(x) - Y_nu(x) by DLMF 11.5.2; the integrand is positive. Needs |nu| <= x/2,
+// which keeps it below e^{-u/2}, and a large x, which keeps its singularities at +-ix away.
+[[nodiscard]] auto struve_k_integral(double nu, double x) -> double {
+    const double integral = integrate(120.0, 30, [&](double u) -> double {
+        const double r = u / x;
+        return std::exp((nu - 0.5) * std::log1p(r * r) - u);
+    });
+    // 2 (x/2)^nu / (sqrt(pi) Gamma(nu+1/2) x), rewritten through the series prefactor.
+    return struve_prefactor(nu - 1.0, x) * integral / x;
+}
+
+// Arguments and special orders common to H_nu and L_nu. `at_half` evaluates the function at
+// the orders -(n + 1/2), n >= 1, where Gamma(nu + 3/2) has a pole and the series starts late.
+template <class AtHalf, class General>
+[[nodiscard]] auto struve_dispatch(double nu, double x, AtHalf at_half, General general)
+    -> Result<double> {
+    if (!std::isfinite(nu) || !std::isfinite(x) || (x < 0.0 && nu != std::floor(nu))) {
+        return fail(MathError::domain_error);
+    }
+    if (x == 0.0) {
+        if (nu == -1.0) {
+            return 2.0 / kPiR;
+        }
+        return nu > -1.0 ? Result<double>{0.0} : fail(MathError::domain_error);
+    }
+    const double ax = std::abs(x);
+    const double n = -nu - 0.5;
+    const auto r = (n >= 1.0 && n == std::floor(n)) ? at_half(n, ax) : general(ax);
+    if (!r) {
+        return r;
+    }
+    // H_nu(-x) = (-1)^{nu+1} H_nu(x) for integer nu, and the same for L_nu.
+    return finish((x < 0.0 && std::fmod(nu, 2.0) == 0.0) ? -*r : *r);
+}
+
+// ---------------------------------------------------------------------------
+// Incomplete elliptic integrals (DLMF 19.2(ii), 19.2.10)
+// ---------------------------------------------------------------------------
+
+// phi = periods * pi + rest with |rest| <= pi/2.
+struct Amplitude {
+    double periods;
+    double rest;
+};
+
+[[nodiscard]] auto reduce_amplitude(double phi) -> Amplitude {
+    if (std::abs(phi) <= 0.5 * kPiR) {
+        return {0.0, phi};
+    }
+    const double n = std::nearbyint(phi / kPiR);
+    return {n, std::fma(-n, kPiR, phi) - n * kPiTail};
+}
+
+// Value at phi from the value at the reduced amplitude and the complete integral.
+template <class Reduced, class Complete>
+[[nodiscard]] auto quasi_periodic(double phi, Reduced reduced, Complete complete)
+    -> Result<double> {
+    if (std::abs(phi) > 1e15) {
+        return fail(MathError::not_implemented);
+    }
+    const auto [periods, rest] = reduce_amplitude(phi);
+    const auto part = reduced(rest);
+    if (!part || periods == 0.0) {
+        return part;
+    }
+    const auto whole = complete();
+    if (!whole) {
+        return whole;
+    }
+    return finish(2.0 * periods * *whole + *part);
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------------------
+// Kelvin functions (DLMF 10.61): ber x + i bei x = J_0(x e^{3 pi i/4}),
+// ker x + i kei x = K_0(x e^{pi i/4}).
+// ---------------------------------------------------------------------------
+namespace {
+
+[[nodiscard]] auto kelvin_first(double x) -> Result<std::complex<double>> {
+    // Even in x. At 0 the Bessel function is exactly 1.
+    const double c = std::abs(x) / std::numbers::sqrt2;
+    return complex_bessel_j(0.0, {-c, c});
+}
+
+[[nodiscard]] auto kelvin_second(double x) -> Result<std::complex<double>> {
+    if (!(x > 0.0)) {
+        return make_error<std::complex<double>>(MathError::domain_error);
+    }
+    const double c = x / std::numbers::sqrt2;
+    return complex_bessel_k(0.0, {c, c});
+}
+
+[[nodiscard]] auto real_part(const Result<std::complex<double>>& z) -> Result<double> {
+    return z ? finish(z->real()) : fail(z.error());
+}
+[[nodiscard]] auto imag_part(const Result<std::complex<double>>& z) -> Result<double> {
+    return z ? finish(z->imag()) : fail(z.error());
+}
+
+}  // namespace
+
+auto kelvin_ber(double x) -> Result<double> { return real_part(kelvin_first(x)); }
+auto kelvin_bei(double x) -> Result<double> { return imag_part(kelvin_first(x)); }
+auto kelvin_ker(double x) -> Result<double> { return real_part(kelvin_second(x)); }
+auto kelvin_kei(double x) -> Result<double> { return imag_part(kelvin_second(x)); }
+
+auto struve_h(double nu, double x) -> Result<double> {
+    return struve_dispatch(
+        nu, x,
+        // DLMF 11.4.3: H_{-(n+1/2)} = (-1)^n J_{n+1/2}.
+        [](double n, double ax) -> Result<double> {
+            const auto j = bessel_j(n + 0.5, ax);
+            if (!j) {
+                return j;
+            }
+            return std::fmod(n, 2.0) == 0.0 ? *j : -*j;
+        },
+        [nu](double ax) -> Result<double> {
+            if (ax <= 60.0) {
+                if (const auto s = struve_series(nu, ax, -1.0)) {
+                    return *s;
+                }
+            }
+            if (ax < 30.0 || std::abs(nu) > 0.5 * ax) {
+                return fail(MathError::not_implemented);
+            }
+            const auto y = bessel_y(nu, ax);
+            if (!y) {
+                return y;
+            }
+            const double k = struve_k_integral(nu, ax);
+            const double h = *y + k;
+            if (std::abs(h) < 1e-3 * (std::abs(*y) + std::abs(k))) {
+                return fail(MathError::not_implemented);
+            }
+            return h;
+        });
+}
+
+auto struve_l(double nu, double x) -> Result<double> {
+    return struve_dispatch(
+        nu, x,
+        // DLMF 11.4.4: L_{-(n+1/2)} = I_{n+1/2}.
+        [](double n, double ax) -> Result<double> { return bessel_i(n + 0.5, ax); },
+        [nu](double ax) -> Result<double> {
+            if (ax > 800.0 && std::abs(nu) <= 50.0) {
+                return fail(MathError::overflow);
+            }
+            const auto s = struve_series(nu, ax, 1.0);
+            return s ? Result<double>{*s} : fail(MathError::not_implemented);
+        });
+}
+
+auto elliptic_f(double phi, double m) -> Result<double> {
+    if (!std::isfinite(phi) || !std::isfinite(m) || m > 1.0) {
+        return fail(MathError::domain_error);
+    }
+    return quasi_periodic(
+        phi,
+        [m](double r) -> Result<double> {
+            const double s = std::sin(r);
+            const double c = std::cos(r);
+            const double y = 1.0 - m * s * s;
+            if (y <= 0.0) {
+                return fail(MathError::domain_error);
+            }
+            const auto rf = carlson_rf(c * c, y, 1.0);
+            return rf ? finish(s * *rf) : rf;
+        },
+        [m] { return elliptic_k(m); });
+}
+
+auto elliptic_e_inc(double phi, double m) -> Result<double> {
+    if (!std::isfinite(phi) || !std::isfinite(m) || m > 1.0) {
+        return fail(MathError::domain_error);
+    }
+    return quasi_periodic(
+        phi,
+        [m](double r) -> Result<double> {
+            const double s = std::sin(r);
+            if (m == 1.0) {
+                return s;
+            }
+            const double c = std::cos(r);
+            const double y = 1.0 - m * s * s;
+            const auto rf = carlson_rf(c * c, y, 1.0);
+            if (!rf) {
+                return rf;
+            }
+            const auto rd = carlson_rd(c * c, y, 1.0);
+            return rd ? finish(s * (*rf - (m / 3.0) * s * s * *rd)) : rd;
+        },
+        [m] { return elliptic_e(m); });
+}
+
+auto elliptic_pi_inc(double n, double phi, double m) -> Result<double> {
+    if (!std::isfinite(n) || !std::isfinite(phi) || !std::isfinite(m) || m > 1.0) {
+        return fail(MathError::domain_error);
+    }
+    return quasi_periodic(
+        phi,
+        [n, m](double r) -> Result<double> {
+            const double s = std::sin(r);
+            const double c = std::cos(r);
+            const double y = 1.0 - m * s * s;
+            const double p = 1.0 - n * s * s;
+            if (y <= 0.0 || p <= 0.0) {
+                return fail(MathError::domain_error);
+            }
+            const auto rf = carlson_rf(c * c, y, 1.0);
+            if (!rf) {
+                return rf;
+            }
+            const auto rj = carlson_rj(c * c, y, 1.0, p);
+            return rj ? finish(s * (*rf + (n / 3.0) * s * s * *rj)) : rj;
+        },
+        [n, m]() -> Result<double> {
+            // The integrand has a pole inside a full period when n >= 1.
+            return n < 1.0 ? elliptic_pi(n, m) : fail(MathError::domain_error);
+        });
+}
+
+namespace {
+
+// Borwein's alternating-series weights applied to sum_{k>=0} (-1)^k base(k)^{-s}, s >= -1.
+template <class Base>
+[[nodiscard]] auto alternating_dirichlet(double s, Base base) -> double {
+    constexpr int kN = 24;
+    // d_k = sum_{i<=k} N (N+i-1)! 4^i / ((N-i)! (2i)!)
+    std::array<double, kN> d{};
+    double term = 1.0;
+    double total = 1.0;
+    for (int i = 1; double& entry : d) {
+        entry = total;
+        const double id = static_cast<double>(i);
+        term *= (kN + id - 1.0) * (kN - id + 1.0) * 4.0 / ((2.0 * id - 1.0) * (2.0 * id));
+        total += term;
+        ++i;
+    }
+    double sum = 0.0;
+    double sign = 1.0;
+    for (int k = 0; const double entry : d) {
+        sum += sign * (total - entry) * std::pow(base(static_cast<double>(k)), -s);
+        sign = -sign;
+        ++k;
+    }
+    return sum / total;
+}
+
+// Gamma(t) base^t for t >= 1 and base < 1, finite whenever the product is.
+[[nodiscard]] auto gamma_power(double t, double base) -> double {
+    double g = t;
+    double scale = std::pow(base, t);
+    for (; g > 150.0; g -= 1.0) {
+        scale *= g - 1.0;
+    }
+    return std::tgamma(g) * scale;
+}
+
+// The alternating series is accurate from here up. Going below 0 with it keeps the functional
+// equations away from s = 0, where 1 - s would round next to the pole of zeta.
+constexpr double kSeriesFrom = -1.0;
+
+// Beyond this order the functional equations below overflow away from their exact zeros.
+constexpr double kReflectionLimit = 400.0;
+
+}  // namespace
+
+auto riemann_zeta(double s) -> Result<double> {
+    if (!std::isfinite(s) || s == 1.0) {
+        return fail(MathError::domain_error);
+    }
+    if (s >= kSeriesFrom) {
+        // DLMF 25.2.3; expm1 keeps the pole at s = 1 accurate.
+        const auto eta = dirichlet_eta(s);
+        return eta ? finish(*eta / -std::expm1((1.0 - s) * std::numbers::ln2)) : eta;
+    }
+    // DLMF 25.4.2 with t = 1 - s: zeta(s) = 2 (2 pi)^{-t} sin(pi s/2) Gamma(t) zeta(t). The
+    // sine is taken from the distance to the nearest trivial zero.
+    const double even = 2.0 * std::nearbyint(0.5 * s);
+    const double delta = s - even;
+    if (delta == 0.0) {
+        return 0.0;
+    }
+    const double t = 1.0 - s;
+    if (t > kReflectionLimit) {
+        return fail(MathError::overflow);
+    }
+    const auto right = riemann_zeta(t);
+    if (!right) {
+        return right;
+    }
+    const double sine =
+        (std::fmod(even, 4.0) == 0.0 ? 1.0 : -1.0) * std::sin(0.5 * kPiR * delta);
+    return finish(2.0 * sine * gamma_power(t, 0.5 / kPiR) * *right);
+}
+
+auto dirichlet_eta(double s) -> Result<double> {
+    if (!std::isfinite(s)) {
+        return fail(MathError::domain_error);
+    }
+    if (s >= kSeriesFrom) {
+        return finish(alternating_dirichlet(s, [](double k) { return k + 1.0; }));
+    }
+    // DLMF 25.2.3: eta(s) = (1 - 2^{1-s}) zeta(s). The factor has no zero for s < 0.
+    const auto z = riemann_zeta(s);
+    if (!z) {
+        return z;
+    }
+    return finish(*z == 0.0 ? 0.0 : -std::expm1((1.0 - s) * std::numbers::ln2) * *z);
+}
+
+auto dirichlet_beta(double s) -> Result<double> {
+    if (!std::isfinite(s)) {
+        return fail(MathError::domain_error);
+    }
+    const auto series = [](double t) {
+        return alternating_dirichlet(t, [](double k) { return 2.0 * k + 1.0; });
+    };
+    if (s >= 0.0) {
+        return finish(series(s));
+    }
+    // beta(1-t) = (2/pi)^t sin(pi t/2) Gamma(t) beta(t) with t = 1 - s. The sine is taken
+    // from the distance to the nearest zero, the negative odd integers.
+    const double odd = 2.0 * std::nearbyint((s - 1.0) / 2.0) + 1.0;
+    const double delta = s - odd;
+    if (delta == 0.0) {
+        return 0.0;
+    }
+    const double t = 1.0 - s;
+    if (t > kReflectionLimit) {
+        return fail(MathError::overflow);
+    }
+    // cos(pi s/2) = -sin(pi odd/2) sin(pi delta/2)
+    const double sine = (std::fmod(odd - 1.0, 4.0) == 0.0 ? -1.0 : 1.0) *
+                        std::sin(0.5 * kPiR * delta);
+    return finish(sine * gamma_power(t, 2.0 / kPiR) * series(t));
+}
+
+auto polylog(int s, double x) -> Result<double> {
+    // Li_s has a pole at 1 for s <= 1 and is complex on the cut x > 1 for s >= 1.
+    if (!std::isfinite(x) || (x == 1.0 && s <= 1) || (x > 1.0 && s >= 1)) {
+        return fail(MathError::domain_error);
+    }
+    const double order = static_cast<double>(s);
+    if (x == 1.0) {
+        return riemann_zeta(order);
+    }
+    if (x == -1.0) {
+        // Li_s(-1) = -eta(s), which is exactly 0 for even s < 0.
+        const auto eta = dirichlet_eta(order);
+        return eta ? Result<double>{0.0 - *eta} : eta;
+    }
+    if (s > 20 && std::abs(x) <= 1.0) {
+        double sum = x;
+        double power = x;
+        for (double k = 2.0; k < 12.0; k += 1.0) {
+            power *= x;
+            sum += power * std::pow(k, -order);
+        }
+        return sum;
+    }
+    const auto z = complex_polylog(s, {x, 0.0});
+    return z ? finish(z->real()) : fail(z.error());
+}
+
+auto debye(int n, double x) -> Result<double> {
+    if (n < 1 || !std::isfinite(x) || x < 0.0) {
+        return fail(MathError::domain_error);
+    }
+    if (x == 0.0) {
+        return 1.0;
+    }
+    if (n > 10000) {
+        return fail(MathError::not_implemented);
+    }
+    // n int_0^x (t/x)^n / (e^t - 1) dt. Panels of width 4 keep the poles at +-2 pi i away;
+    // n/8 panels resolve the power. Beyond 60 + 3n the integrand is negligible.
+    const double upper = std::min(x, 60.0 + 3.0 * static_cast<double>(n));
+    const int panels = 1 + std::max(static_cast<int>(upper / 4.0), n / 8);
+    const double integral = integrate(
+        upper, panels, [&](double t) { return std::pow(t / x, n) / std::expm1(t); });
+    const double v = static_cast<double>(n) * integral;
+    return std::isnormal(v) ? Result<double>{v} : fail(MathError::not_implemented);
+}
+
+}  // namespace nimblecas

@@ -852,12 +852,13 @@ target_link_libraries(nimblecas_mechanics
 # ---- nimblecas.special : Abramowitz & Stegun / DLMF special functions & norms ----
 add_library(nimblecas_special ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_special PUBLIC
-  FILE_SET CXX_MODULES FILES src/special/special.cppm)
+  FILE_SET CXX_MODULES FILES src/special/special.cppm src/special/special_dd.cppm)
 # Implementation units of the BL-002 catalogue completions (Code Policy Rule 72).
 target_sources(nimblecas_special PRIVATE
   src/special/special_real.cpp
   src/special/special_families.cpp
-  src/special/special_complex.cpp)
+  src/special/special_complex.cpp
+  src/special/special_classical.cpp)
 target_link_libraries(nimblecas_special
   PUBLIC nimblecas_core std_module)
 
@@ -2310,6 +2311,11 @@ add_executable(special_complex_tests tests/special_complex_tests.cpp)
 target_link_libraries(special_complex_tests
   PRIVATE nimblecas_special nimblecas_core nimblecas_testing std_module)
 add_test(NAME special_complex_tests COMMAND special_complex_tests)
+
+add_executable(special_classical_tests tests/special_classical_tests.cpp)
+target_link_libraries(special_classical_tests
+  PRIVATE nimblecas_special nimblecas_core nimblecas_testing std_module)
+add_test(NAME special_classical_tests COMMAND special_classical_tests)
 
 add_library(plugin_sample_shared SHARED tests/plugin_sample_shared.cpp)
 target_link_libraries(plugin_sample_shared
