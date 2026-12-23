@@ -1492,7 +1492,7 @@ ConnectingOrbit	struct ConnectingOrbit
 find_connecting_orbit	auto find_connecting_orbit(const SymbolicSystem& system, const ConnectionGuess& guess, std::span<const double> parameters, std::size_t which) -> Result<ConnectingOrbit>	Solve for the orbit and for parameter `which`, from the guess and the values in `parameters`.
 homoclinic_guess_from_orbit	auto homoclinic_guess_from_orbit(const SymbolicSystem& system, std::span<const double> point, double period, std::span<const double> equilibrium, std::span<const double> parameters, std::size_t segments) -> Result<ConnectionGuess>	A guess for a homoclinic orbit from a periodic orbit of large period through `point`: one period, cut where the orbit is closest to the equilibrium.)text",
 R"text(constants	docs/reference/constants.md	Arbitrary-precision π/e/γ/ln2/ln10/√2/golden/Catalan as `BigFloat`.
-e	auto e(std::int64_t prec) -> Result<BigFloat>	Each computes the named constant to ~`prec` significant bits as a correctly-rounded BigFloat. prec must be > 0 (else domain_error). See the module header for the algorithm and stopping rule behind each one.
+e	auto e(std::int64_t prec) -> Result<BigFloat>	Each computes the named constant to ~`prec` significant bits as a correctly-rounded BigFloat. prec must be > 0 (else domain_error). See the module header for the algorithm and stopping rule behind each one. not_implemented above 65536 bits: the series take time quadratic in prec.
 pi	auto pi(std::int64_t prec) -> Result<BigFloat>	
 ln2	auto ln2(std::int64_t prec) -> Result<BigFloat>	
 ln10	auto ln10(std::int64_t prec) -> Result<BigFloat>	
