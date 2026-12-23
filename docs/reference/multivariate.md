@@ -16,6 +16,8 @@ Depends on [`statbase`](statbase.md) and [`rng`](rng.md).
 ## Limits
 
 - IEEE double arithmetic; results carry rounding, which grows with the condition of the data.
+- `canonical_correlation` keeps 1 - r^2 for correlations close to 1, down to about 1e-26. A perfect
+  correlation, or one below 1e-7, is `undefined_value`.
 - `factor_analysis`, `k_means` and `gaussian_mixture` find local optima.
 - The F distributions of Wilks, Pillai and Hotelling-Lawley are approximations; Roy's F is an
   upper bound.
