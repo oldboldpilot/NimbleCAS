@@ -1,6 +1,8 @@
 // Tests for nimblecas.bifurcation: normal forms derived by hand (Kuznetsov, Elements of Applied
 // Bifurcation Theory), the Lorenz Hopf value sigma (sigma + beta + 3) / (sigma - beta - 1), the
-// logistic map's flip at r = 3, and the first period doubling of Roessler's system near c = 2.83.
+// logistic map's flip at r = 3, and the first period doubling of Roessler's system,
+// c = 2.8324450279 (shooting with DOP853 of scipy at
+// 1e-13 and a root search on the multiplier).
 // @author Olumuyiwa Oluwasanmi
 
 import std;
@@ -235,7 +237,7 @@ auto periodic(TestContext& t) -> void {
                                                        {.step = 0.1, .max_step = 0.15, .max_points = 8,
                                                         .parameter_high = 3.1});
         t.expect(doubling && !doubling->bifurcations.empty() && doubling->bifurcations[0].type == Type::flip &&
-                     std::abs(doubling->bifurcations[0].parameter - 2.83) < 0.02,
+                     std::abs(doubling->bifurcations[0].parameter - 2.8324450279) < 1e-4,
                  "period doubling");
     }
 }
