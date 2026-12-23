@@ -23,6 +23,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_compsense.cpp
   src/standard_library/bind_contfrac.cpp
   src/standard_library/bind_control.cpp
+  src/standard_library/bind_control_design.cpp
   src/standard_library/bind_csp.cpp
   src/standard_library/bind_currency.cpp
   src/standard_library/bind_dae.cpp
@@ -67,6 +68,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_latex.cpp
   src/standard_library/bind_lie.cpp
   src/standard_library/bind_limits.cpp
+  src/standard_library/bind_linear_systems.cpp
   src/standard_library/bind_logic.cpp
   src/standard_library/bind_logic_parser.cpp
   src/standard_library/bind_lp.cpp
@@ -120,6 +122,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_series.cpp
   src/standard_library/bind_simd.cpp
   src/standard_library/bind_simplify.cpp
+  src/standard_library/bind_simulation.cpp
   src/standard_library/bind_singpert.cpp
   src/standard_library/bind_smc.cpp
   src/standard_library/bind_solve.cpp
@@ -176,9 +179,11 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_celestial
   nimblecas_collocation
   nimblecas_combinatorics
+  nimblecas_complex
   nimblecas_compsense
   nimblecas_contfrac
   nimblecas_control
+  nimblecas_control_design
   nimblecas_csp
   nimblecas_currency
   nimblecas_dae
@@ -223,6 +228,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_latex
   nimblecas_lie
   nimblecas_limits
+  nimblecas_linear_systems
   nimblecas_logic
   nimblecas_logic_parser
   nimblecas_lp
@@ -278,6 +284,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_series
   nimblecas_simd
   nimblecas_simplify
+  nimblecas_simulation
   nimblecas_singpert
   nimblecas_smc
   nimblecas_solve

@@ -1,0 +1,395 @@
+// Tests for nimblecas.control_design. Reference values: scipy 1.16.3 (scipy.linalg
+// solve_continuous_are and solve_discrete_are, scipy.optimize.minimize with SLSQP,
+// scipy.integrate.quad), and closed forms derived by hand, named at each case.
+// @author Olumuyiwa Oluwasanmi
+
+import std;
+import nimblecas.core;
+import nimblecas.symbolic;
+import nimblecas.evalnum;
+import nimblecas.linear_systems;
+import nimblecas.control_design;
+import nimblecas.testing;
+
+using namespace nimblecas;
+using namespace nimblecas::design;
+using testing::TestContext;
+using testing::TestSuite;
+using std::numbers::pi;
+
+namespace {
+
+auto near(double a, double b, double tol = 1e-10) -> bool {
+    return std::abs(a - b) <= tol * std::max(1.0, std::abs(b));
+}
+
+auto matrix(const std::vector<std::vector<double>>& rows) -> RealMatrix {
+    return lti::from_rows(rows).value();
+}
+
+auto close(TestContext& t, const RealMatrix& a, const std::vector<std::vector<double>>& b,
+           std::string_view what, double tol = 1e-10) -> void {
+    const auto want = matrix(b);
+    bool ok = a.rows == want.rows && a.cols == want.cols && a.values.size() == want.values.size();
+    if (ok) {
+        ok = std::ranges::equal(a.values, want.values,
+                                [tol](double x, double y) { return near(x, y, tol); });
+    }
+    t.expect(ok, what);
+}
+
+auto plant(const std::vector<std::vector<double>>& a, const std::vector<std::vector<double>>& b,
+           const std::vector<std::vector<double>>& c, double dt = 0.0) -> StateSpace {
+    const auto am = matrix(a);
+    const auto bm = matrix(b);
+    const auto cm = matrix(c);
+    return lti::make_state_space(am, bm, cm, lti::zeros(cm.rows, bm.cols), dt).value();
+}
+
+auto at(const Expr& e, const std::unordered_map<std::string, double>& values) -> double {
+    return eval_double(e, values).value_or(std::numeric_limits<double>::quiet_NaN());
+}
+
+}  // namespace
+
+auto main() -> int {
+    return TestSuite("nimblecas.control_design")
+        .test("Riccati equations (scipy)",
+              [](TestContext& t) {
+                  const auto a = matrix({{0, 1}, {2, -1}});
+                  const auto b = matrix({{0}, {1}});
+                  const auto q = matrix({{1, 0}, {0, 0.5}});
+                  const auto r = matrix({{2}});
+                  const auto c = care(a, b, q, r).value();
+                  close(t, c.x, {{17.071630822821888, 8.242640687119287},
+                                 {8.242640687119287, 4.162025863989631}}, "care x");
+                  close(t, c.gain, {{4.121320343559644, 2.081012931994815}}, "care gain");
+                  const auto s = matrix({{0.1}, {0.2}});
+                  close(t, care(a, b, q, r, s).value().x,
+                        {{17.080976420267962, 8.047288270665511},
+                         {8.047288270665511, 3.963534139003528}}, "care with a cross term");
+                  const auto d = dare(matrix({{1.1, 0.1}, {0, 0.9}}), b, q, r, s).value();
+                  close(t, d.x, {{25.90631482965659, 4.313296212968039},
+                                 {4.313296212968039, 1.64428742547306}}, "dare x");
+                  close(t, d.gain, {{1.329375339717055, 0.579314433177155}}, "dare gain");
+                  // x^2 = 1 has the roots 1 and -1; a = 0 wants the positive one.
+                  close(t, riccati(matrix({{0}}), matrix({{1}}), matrix({{1}})).value(), {{1}},
+                        "riccati");
+                  // An unstable mode the input does not reach.
+                  t.expect(!care(matrix({{1, 0}, {0, -1}}), b, q, r), "no stabilizing solution");
+              })
+        .test("pole placement",
+              [](TestContext& t) {
+                  const auto a = matrix({{0, 1}, {0, 0}});
+                  const auto b = matrix({{0}, {1}});
+                  // (s + 2 - i)(s + 2 + i) = s^2 + 4 s + 5
+                  const std::vector<Complex> poles{{-2, 1}, {-2, -1}};
+                  close(t, ackermann(a, b, poles).value(), {{5, 4}}, "ackermann");
+                  close(t, place(a, b, poles).value().gain, {{5, 4}}, "place");
+                  // Two inputs for two states: m = a - k, the poles repeated once each.
+                  const std::vector<Complex> twice{-3, -3};
+                  close(t, place(a, lti::identity(2), twice).value().gain, {{3, 1}, {0, 3}},
+                        "two inputs");
+                  close(t, observer_gain(a, matrix({{1, 0}}), poles).value(), {{4}, {5}},
+                        "observer");
+                  t.expect(!ackermann(matrix({{1, 0}, {0, 2}}), b, poles), "not controllable");
+                  t.expect(!place(a, b, twice), "a pole more often than the inputs");
+              })
+        .test("linear quadratic design",
+              [](TestContext& t) {
+                  // Double integrator, q = diag(1, 0), r = 1: k = (1, sqrt 2).
+                  const auto p = plant({{0, 1}, {0, 0}}, {{0}, {1}}, {{1, 0}});
+                  const auto k = lqr(p, matrix({{1, 0}, {0, 0}}), matrix({{1}})).value();
+                  close(t, k.gain, {{1, std::numbers::sqrt2}}, "lqr");
+                  const auto f = kalman_gain(matrix({{0, 1}, {2, -1}}), matrix({{1, 0}}),
+                                             matrix({{0}, {1}}), matrix({{0.3}}), matrix({{0.1}}))
+                                     .value();
+                  close(t, f.gain, {{2.208037191512776}, {2.437714119551811}}, "kalman (scipy)");
+                  const auto i = lqi(p, lti::identity(3), matrix({{1}})).value();
+                  t.expect_eq(i.gain.cols, std::size_t{3}, "integrator state");
+                  // The separation principle: the LQG loop has the poles of both designs.
+                  const auto c = lqg(p, lti::identity(2), matrix({{1}}), lti::identity(2),
+                                     matrix({{1}}))
+                                     .value();
+                  const auto loop = lti::feedback(p, c, 1).value();
+                  const auto got = lti::eigenvalues(loop.a).value();
+                  const auto one = lqr(p, lti::identity(2), matrix({{1}})).value();
+                  bool found = got.size() == 4;
+                  for (const Complex& z : one.closed_loop_poles) {
+                      found = found && std::ranges::any_of(got, [&](Complex g) {
+                                  return std::abs(g - z) < 1e-6;
+                              });
+                  }
+                  t.expect(found, "separation");
+              })
+        .test("H2 and H-infinity synthesis",
+              [](TestContext& t) {
+                  // x' = x + w1 + u, z = (x, u), y = x + w2.
+                  const GeneralizedPlant p{.a = matrix({{1}}),
+                                           .b1 = matrix({{1, 0}}),
+                                           .b2 = matrix({{1}}),
+                                           .c1 = matrix({{1}, {0}}),
+                                           .c2 = matrix({{1}}),
+                                           .d12 = matrix({{0}, {1}}),
+                                           .d21 = matrix({{0, 1}})};
+                  const auto two = h2_synthesis(p).value();
+                  // Both Riccati equations are x^2 - 2x - 1 = 0, x = 1 + sqrt 2, and
+                  // ||.||^2 = tr(b1' x b1) + tr(f' y f) with f = y = x.
+                  const double x = 1.0 + std::numbers::sqrt2;
+                  t.expect(near(two.norm, std::sqrt(x + x * x * x), 1e-9), "h2 norm");
+                  const auto best = hinf_synthesis(p, 1e-6).value();
+                  // The levels of this problem: x = y solves x^2 (1 - 1/g^2) - 2x - 1 = 0, and
+                  // the coupling x^2 < g^2 is what binds.
+                  const auto excess = [](double g) {
+                      const double e = 1.0 - 1.0 / (g * g);
+                      return (1.0 + std::sqrt(1.0 + e)) / e - g;
+                  };
+                  double low = 1.5;
+                  double high = 20.0;
+                  for (int i = 0; i < 100; ++i) {
+                      const double middle = 0.5 * (low + high);
+                      (excess(middle) > 0.0 ? low : high) = middle;
+                  }
+                  t.expect(near(best.gamma, high, 1e-5), "optimal level");
+                  t.expect(best.norm <= best.gamma * (1.0 + 1e-6), "achieved");
+                  t.expect(!hinf_central(p, high * 0.99), "below the optimum there is none");
+              })
+        .test("PID rules and compensators (published formulas)",
+              [](TestContext& t) {
+                  const Fopdt m{.gain = 2, .time = 10, .delay = 1};
+                  // a = K L / T = 0.2
+                  const auto zn = tune_step(m, TuningRule::ziegler_nichols, PidKind::pid).value();
+                  t.expect(near(zn.kp, 6.0) && near(zn.ki, 3.0) && near(zn.kd, 3.0), "z-n");
+                  const auto simc = tune_step(m, TuningRule::simc, PidKind::pi).value();
+                  t.expect(near(simc.kp, 2.5) && near(simc.ki, 2.5 / 8.0), "simc");
+                  const auto cc = tune_step(m, TuningRule::cohen_coon, PidKind::p).value();
+                  t.expect(near(cc.kp, 5.0 * (1.0 + 0.1 / 3.0)), "cohen-coon");
+                  const auto amigo = tune_step(m, TuningRule::amigo, PidKind::pid).value();
+                  t.expect(near(amigo.kp, 0.5 * (0.2 + 4.5)) && near(amigo.ki, 2.35 / 4.2),
+                           "amigo");
+                  t.expect(!tune_step(m, TuningRule::simc, PidKind::pid), "simc has no pid");
+                  const auto u = tune_ultimate(10, 4, UltimateRule::tyreus_luyben, PidKind::pi);
+                  t.expect(near(u.value().kp, 3.125) && near(u.value().ki, 3.125 / 8.8),
+                           "tyreus-luyben");
+                  // A step response of 2 (1 - e^-(t-1)/10): gain 2, T 10, L 1.
+                  std::vector<double> times;
+                  std::vector<double> output;
+                  for (int k = 0; k <= 4000; ++k) {
+                      const double s = 0.025 * k;
+                      times.push_back(s);
+                      output.push_back(s < 1 ? 0.0 : 6.0 * (1.0 - std::exp(-(s - 1) / 10.0)));
+                  }
+                  const auto fit = fit_fopdt(times, output, 3.0).value();
+                  t.expect(near(fit.gain, 2.0, 1e-3) && near(fit.time, 10.0, 0.01) &&
+                               near(fit.delay, 1.0, 0.1),
+                           "fit");
+                  const auto lead = lead_lag(45, 3, 2).value();
+                  const auto at3 = lti::evaluate(lead, {0, 3}).value();
+                  t.expect(near(std::abs(at3), 2.0) && near(std::arg(at3), pi / 4), "lead");
+                  const auto g = lti::make_transfer({1}, {0, 1, 1}).value();
+                  for (const auto kind : {PidKind::pi, PidKind::pid}) {
+                      const auto c = design_pid(g, 0.5, 45, kind).value();
+                      const Complex jw{0, 0.5};
+                      const Complex loop = (c.kp + c.ki / jw + c.kd * jw) *
+                                           lti::evaluate(g, jw).value();
+                      t.expect(near(std::abs(loop), 1.0) && near(std::arg(loop), -0.75 * pi),
+                               "phase margin at the crossover");
+                  }
+                  t.expect(near(pid_transfer({.kp = 2, .ki = 3}).value().num.at(0), 3.0), "pi");
+                  t.expect(!pid_transfer({.kp = 1, .kd = 1}), "improper");
+                  auto slow = lti::make_transfer({1}, {1, 1}).value();
+                  slow.delay = 0.5;
+                  const auto smith =
+                      smith_predictor(slow, pid_transfer({.kp = 4}).value()).value();
+                  // 4 / (s + 5), delayed
+                  const auto n = lti::evaluate(smith.nominal, {0, 1}).value();
+                  t.expect(std::abs(n - 4.0 / Complex(5, 1) * std::exp(Complex(0, -0.5))) < 1e-9,
+                           "smith nominal");
+              })
+        .test("quadratic programs and predictive control",
+              [](TestContext& t) {
+                  // scipy.optimize.minimize, SLSQP
+                  const QuadraticProgram qp{.h = matrix({{2, 0.5}, {0.5, 1}}),
+                                            .f = {-4, -3},
+                                            .g = matrix({{1, 1}, {1, 0}, {-1, 0}, {0, -1}}),
+                                            .bound = {1.5, 1, 0, 0},
+                                            .e = {},
+                                            .value = {}};
+                  const auto s = solve_qp(qp).value();
+                  t.expect(near(s.x.at(0), 0.875, 1e-7) && near(s.x.at(1), 0.625, 1e-7), "x");
+                  t.expect(near(s.objective, -4.140625, 1e-7), "value");
+                  const QuadraticProgram none{.h = matrix({{1}}), .f = {0}, .g = matrix({{1}, {-1}}),
+                                              .bound = {-1, -1}, .e = {}, .value = {}};
+                  t.expect(!solve_qp(none), "infeasible");
+                  // The limit is active and its multiplier is zero.
+                  const QuadraticProgram edge{.h = matrix({{1}}), .f = {-1}, .g = matrix({{1}}),
+                                              .bound = {1}, .e = {}, .value = {}};
+                  t.expect(near(solve_qp(edge).value().x.at(0), 1.0, 1e-4), "degenerate");
+                  // Without active limits the first move is the Riccati feedback.
+                  const auto p = plant({{1, 0.1}, {0, 1}}, {{0.005}, {0.1}}, {{1, 0}}, 0.1);
+                  MpcProblem problem{.model = p, .q = lti::identity(2), .r = matrix({{1}}),
+                                     .terminal = {}, .horizon = 5, .input = {}, .state = {}};
+                  const std::vector<double> x{1, 0};
+                  const auto k = lqr(p, problem.q, problem.r).value().gain;
+                  t.expect(near(mpc(problem, x).value().input.at(0), -k.at(0, 0), 1e-7),
+                           "unconstrained is lqr");
+                  problem.input = {.lower = {-0.2}, .upper = {0.2}};
+                  t.expect(near(mpc(problem, x).value().input.at(0), -0.2, 1e-7), "limited");
+                  problem.input = {};
+                  problem.input_rate = {.lower = {-0.05}, .upper = {0.05}};
+                  const std::vector<double> before{0.0};
+                  t.expect(near(mpc(problem, x, before).value().input.at(0), -0.05, 1e-7), "rate");
+              })
+        .test("nonlinear design (closed forms)",
+              [](TestContext& t) {
+                  const auto x = Expr::symbol("x");
+                  const auto y = Expr::symbol("y");
+                  // x' = y, y' = -sin x + u, output x
+                  const AffineSystem pendulum{
+                      .states = {"x", "y"},
+                      .f = {y, Expr::integer(-1).mul(Expr::apply("sin", {x}))},
+                      .g = {Expr::integer(0), Expr::integer(1)},
+                      .h = x};
+                  const auto r = relative_degree(pendulum).value();
+                  t.expect_eq(r.degree, std::size_t{2}, "degree");
+                  const std::unordered_map<std::string, double> p{{"x", 0.7}, {"y", -0.4}};
+                  const auto u = feedback_linearization(pendulum, Expr::integer(5)).value();
+                  t.expect(near(at(u, p), 5.0 + std::sin(0.7)), "linearizing input");
+                  const std::vector<double> c{3};
+                  const auto s = sliding_mode(pendulum, c, 2.0, 0.5).value();
+                  // s = 3x + y, u = sin x - 3y - 2 tanh(2 s)
+                  t.expect(near(at(s.input, p),
+                                std::sin(0.7) + 1.2 - 2.0 * std::tanh((2.1 - 0.4) / 0.5)),
+                           "sliding");
+                  const StrictFeedback chain{.states = {"x", "y"},
+                                             .f = {x.pow(Expr::integer(2)), Expr::integer(0)},
+                                             .g = {Expr::integer(1), Expr::integer(1)}};
+                  const std::vector<double> gains{1, 2};
+                  const auto b = backstepping(chain, gains).value();
+                  // a1 = -x^2 - x, z2 = y - a1, u = -x - 2 z2 + (-2x - 1)(x^2 + y)
+                  const double a1 = -0.49 - 0.7;
+                  const double z2 = -0.4 - a1;
+                  t.expect(near(at(b.input, p), -0.7 - 2 * z2 + (-2.4) * (0.49 - 0.4)),
+                           "backstepping");
+                  const AffineSystem deaf{.states = {"x"}, .f = {x}, .g = {Expr::integer(0)}, .h = x};
+                  t.expect(!relative_degree(deaf), "the input never appears");
+              })
+        .test("adaptive control",
+              [](TestContext& t) {
+                  const Mrac m{.a = matrix({{1}}), .b = matrix({{2}}), .am = matrix({{-2}}),
+                               .bm = matrix({{2}}), .q = matrix({{1}})};
+                  const auto r = simulate_mrac(
+                                     m, [](double s) { return std::sin(s) + std::sin(3 * s); }, 60,
+                                     7)
+                                     .value();
+                  t.expect(r.final_error < 0.02, "follows the model");
+                  // The matching gains are (am - a) / b = -1.5 and bm / b = 1.
+                  t.expect(near(r.gains.at(6, 0), -1.5, 0.05) && near(r.gains.at(6, 1), 1.0, 0.05),
+                           "gains");
+              })
+        .test("describing functions (closed forms, scipy quad)",
+              [](TestContext& t) {
+                  t.expect(near(describing_function([](double v) { return v * v * v; }, 2)
+                                    .value()
+                                    .real(),
+                                3.0, 1e-9),
+                           "cubic");
+                  const auto sat = [](double v) { return std::clamp(3 * v, -3.0, 3.0); };
+                  t.expect(near(describing_function(sat, 2.5).value().real(),
+                                df_saturation(3, 1, 2.5).value(), 1e-8),
+                           "saturation");
+                  const auto relay = [](double v) { return v > 0 ? 2.0 : v < 0 ? -2.0 : 0.0; };
+                  t.expect(near(describing_function(relay, 0.3).value().real(),
+                                df_relay(2, 0.3).value(), 1e-6),
+                           "relay");
+                  t.expect(near(df_dead_zone(3, 1, 0.5).value(), 0.0), "inside the dead zone");
+                  const auto h = df_hysteresis_relay(1, 0.6, 1).value();
+                  t.expect(near(h.real(), 3.2 / pi) && near(h.imag(), -2.4 / pi), "hysteresis");
+                  // A relay around 1 / (s (s+1)^2): crossing at w = 1 with gain 2, so a = 2 / pi.
+                  const auto g = lti::make_transfer({1}, {0, 1, 2, 1}).value();
+                  const auto cycles =
+                      limit_cycles(g, [](double a) { return df_relay(1, a); }, 0.01, 100).value();
+                  t.expect(cycles.size() == 1 && near(cycles.front().amplitude, 2 / pi, 1e-6) &&
+                               near(cycles.front().frequency, 1.0, 1e-6),
+                           "limit cycle");
+              })
+        .test("absolute stability and structured singular value",
+              [](TestContext& t) {
+                  // 1 / (s^2 + s + 1): Re((d + k n) conj(d)) with x = w^2 is x^2 - (1 + k) x + 1 + k,
+                  // positive exactly for k < 3.
+                  const auto g = lti::make_transfer({1}, {1, 1, 1}).value();
+                  t.expect(circle_criterion(g, 0, 2.9).value(), "inside");
+                  t.expect(!circle_criterion(g, 0, 3.1).value(), "outside");
+                  t.expect(popov_criterion(g, 100).value().satisfied, "popov goes further");
+                  t.expect(!popov_criterion(lti::make_transfer({1}, {6, 11, 6, 1}).value(), 1000)
+                                .value()
+                                .satisfied,
+                           "beyond the linear gain 60");
+                  // m = u v^H with two scalar blocks: mu = |u1 v1| + |u2 v2| (by hand).
+                  const std::vector<std::vector<Complex>> m{{{0.5, 0.5}, {-1, 1}}, {1, {0, 2}}};
+                  const std::vector<std::size_t> blocks{1, 1};
+                  const auto mu = mu_bounds(m, blocks).value();
+                  t.expect(near(mu.upper, 2.7071067811865475, 1e-6) &&
+                               near(mu.lower, 2.7071067811865475, 1e-6),
+                           "mu");
+              })
+        .test("gain scheduling",
+              [](TestContext& t) {
+                  // x' = p x + u, q = 1, r = 1: k = p + sqrt(p^2 + 1)
+                  const std::vector<double> points{0, 1};
+                  const auto s = schedule_lqr(
+                                     [](double p) -> Result<StateSpace> {
+                                         return plant({{p}}, {{1}}, {{1}});
+                                     },
+                                     points, matrix({{1}}), matrix({{1}}))
+                                     .value();
+                  const double one = 1.0 + std::numbers::sqrt2;
+                  close(t, scheduled_gain(s, 0.25).value(), {{0.75 + 0.25 * one}}, "between");
+                  close(t, scheduled_gain(s, 9).value(), {{one}}, "outside");
+              })
+        .test("identification of data from a known model",
+              [](TestContext& t) {
+                  std::vector<double> u;
+                  std::vector<double> y;
+                  std::vector<double> noisy;
+                  std::mt19937 engine(11);
+                  std::vector<double> e;
+                  for (int k = 0; k < 400; ++k) {
+                      u.push_back((engine() % 2 == 0) ? 1.0 : -1.0);
+                      e.push_back(0.05 * (static_cast<double>(engine() % 2001) / 1000.0 - 1.0));
+                      const auto lag = [&](const std::vector<double>& v, int i) {
+                          return k >= i ? v.at(static_cast<std::size_t>(k - i)) : 0.0;
+                      };
+                      y.push_back(1.5 * lag(y, 1) - 0.7 * lag(y, 2) + lag(u, 1) + 0.5 * lag(u, 2));
+                      noisy.push_back(1.5 * lag(noisy, 1) - 0.7 * lag(noisy, 2) + lag(u, 1) +
+                                      0.5 * lag(u, 2) + e.back() + 0.6 * lag(e, 1));
+                  }
+                  const auto a = arx(u, y, 2, 2).value();
+                  t.expect(near(a.a.at(0), -1.5, 1e-9) && near(a.a.at(1), 0.7, 1e-9) &&
+                               near(a.b.at(0), 1.0, 1e-9) && near(a.b.at(1), 0.5, 1e-9),
+                           "arx");
+                  const auto m = armax(u, noisy, 2, 2, 1).value();
+                  t.expect(near(m.a.at(0), -1.5, 0.01) && near(m.b.at(1), 0.5, 0.05) &&
+                               near(m.c.at(0), 0.6, 0.15),
+                           "armax");
+                  const auto column = [](const std::vector<double>& v) {
+                      return RealMatrix{.rows = v.size(), .cols = 1, .values = v};
+                  };
+                  const auto s = subspace_identify(column(u), column(y), 2, 6).value();
+                  const auto g = lti::to_transfer(s.system).value().entries.at(0);
+                  t.expect(near(g.den.at(0), 0.7, 1e-8) && near(g.den.at(1), -1.5, 1e-8) &&
+                               near(g.num.at(0), 0.5, 1e-8) && near(g.num.at(1), 1.0, 1e-8),
+                           "subspace");
+                  const std::vector<double> w{0.1, 0.3, 1, 2, 5, 10};
+                  std::vector<Complex> h;
+                  for (const double v : w) {
+                      const Complex s2{0, v};
+                      h.push_back((2.0 * s2 + 3.0) / (s2 * s2 + s2 + 4.0));
+                  }
+                  const auto f = fit_frequency_response(w, h, 1, 2).value();
+                  t.expect(near(f.num.at(0), 3.0, 1e-9) && near(f.den.at(0), 4.0, 1e-9) &&
+                               near(f.den.at(1), 1.0, 1e-9),
+                           "frequency fit");
+              })
+        .run();
+}

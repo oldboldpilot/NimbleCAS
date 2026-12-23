@@ -864,6 +864,50 @@ target_sources(nimblecas_odesolve PRIVATE
   src/odesolve/bvp.cpp)
 target_link_libraries(nimblecas_odesolve PUBLIC nimblecas_core std_module)
 
+# ---- nimblecas.linear_systems : state-space, transfer-function and zero-pole-gain models ----
+add_library(nimblecas_linear_systems ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_linear_systems PUBLIC
+  FILE_SET CXX_MODULES FILES src/linear_systems/linear_systems.cppm)
+target_sources(nimblecas_linear_systems PRIVATE
+  src/linear_systems/kernel.cpp
+  src/linear_systems/models.cpp
+  src/linear_systems/frequency.cpp
+  src/linear_systems/response.cpp
+  src/linear_systems/exact.cpp)
+target_link_libraries(nimblecas_linear_systems
+  PUBLIC nimblecas_bigmatrix nimblecas_bigratpoly nimblecas_bigrational nimblecas_symbolic
+         nimblecas_core std_module
+  PRIVATE nimblecas_numeigen nimblecas_simplify nimblecas_expand)
+
+# ---- nimblecas.control_design : Riccati equations, synthesis, PID, MPC, identification ----
+add_library(nimblecas_control_design ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_control_design PUBLIC
+  FILE_SET CXX_MODULES FILES src/control_design/control_design.cppm)
+target_sources(nimblecas_control_design PRIVATE
+  src/control_design/common.cpp
+  src/control_design/synthesis.cpp
+  src/control_design/classical.cpp
+  src/control_design/mpc.cpp
+  src/control_design/nonlinear.cpp
+  src/control_design/ident.cpp)
+target_link_libraries(nimblecas_control_design
+  PUBLIC nimblecas_linear_systems nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_bigrational nimblecas_bigratpoly nimblecas_simplify nimblecas_expand
+          nimblecas_diff nimblecas_evalnum nimblecas_odesolve)
+
+# ---- nimblecas.simulation : component and block models, index reduction, events ----
+add_library(nimblecas_simulation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_simulation PUBLIC
+  FILE_SET CXX_MODULES FILES src/simulation/simulation.cppm)
+target_sources(nimblecas_simulation PRIVATE
+  src/simulation/model.cpp
+  src/simulation/structure.cpp
+  src/simulation/simulate.cpp
+  src/simulation/library.cpp)
+target_link_libraries(nimblecas_simulation
+  PUBLIC nimblecas_linear_systems nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_simplify nimblecas_diff nimblecas_evalnum nimblecas_graph nimblecas_odesolve)
+
 # ---- nimblecas.maxsat : weighted partial MaxSAT (core-guided, linear search, branch and bound) ----
 add_library(nimblecas_maxsat ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_maxsat PUBLIC
@@ -3290,6 +3334,29 @@ nimblecas_add_fuzz(operator_method nimblecas_fuzz_exact nimblecas_diff nimblecas
                    nimblecas_symbolic)
 nimblecas_add_fuzz(rsolve nimblecas_fuzz_exact nimblecas_evalnum nimblecas_bigmatrix
                    nimblecas_bigratpoly nimblecas_bigrational nimblecas_bigint nimblecas_symbolic)
+
+add_executable(linear_systems_tests tests/linear_systems_tests.cpp)
+target_link_libraries(linear_systems_tests
+  PRIVATE nimblecas_linear_systems nimblecas_evalnum nimblecas_bigrational nimblecas_bigratpoly
+          nimblecas_bigmatrix nimblecas_symbolic nimblecas_testing nimblecas_core std_module)
+add_test(NAME linear_systems_tests COMMAND linear_systems_tests)
+nimblecas_add_fuzz(linear_systems nimblecas_evalnum nimblecas_bigrational nimblecas_bigratpoly
+                   nimblecas_bigmatrix nimblecas_symbolic)
+
+add_executable(control_design_tests tests/control_design_tests.cpp)
+target_link_libraries(control_design_tests
+  PRIVATE nimblecas_control_design nimblecas_linear_systems nimblecas_evalnum nimblecas_symbolic
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME control_design_tests COMMAND control_design_tests)
+nimblecas_add_fuzz(control_design nimblecas_linear_systems nimblecas_evalnum nimblecas_symbolic
+                   nimblecas_diff)
+
+add_executable(simulation_tests tests/simulation_tests.cpp)
+target_link_libraries(simulation_tests
+  PRIVATE nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic nimblecas_core
+          nimblecas_testing std_module)
+add_test(NAME simulation_tests COMMAND simulation_tests)
+nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
