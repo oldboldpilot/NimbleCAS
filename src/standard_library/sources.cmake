@@ -70,6 +70,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_elliptic_functions.cpp
   src/standard_library/bind_elliptic_integrals.cpp
   src/standard_library/bind_error_integrals.cpp
+  src/standard_library/bind_eta_quotients.cpp
   src/standard_library/bind_evalnum.cpp
   src/standard_library/bind_exotics.cpp
   src/standard_library/bind_expand.cpp
@@ -130,6 +131,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_laplace.cpp
   src/standard_library/bind_latex.cpp
   src/standard_library/bind_legendre_general.cpp
+  src/standard_library/bind_level_units.cpp
   src/standard_library/bind_lie.cpp
   src/standard_library/bind_limits.cpp
   src/standard_library/bind_linear_systems.cpp
@@ -152,6 +154,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_mmstrat.cpp
   src/standard_library/bind_modular_functions.cpp
   src/standard_library/bind_montecarlo.cpp
+  src/standard_library/bind_multiple_gamma.cpp
   src/standard_library/bind_named_graphs.cpp
   src/standard_library/bind_nonparametric.cpp
   src/standard_library/bind_normal_forms.cpp
@@ -189,6 +192,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_processes.cpp
   src/standard_library/bind_q_functions.cpp
   src/standard_library/bind_q_polynomials.cpp
+  src/standard_library/bind_q_products.cpp
   src/standard_library/bind_qmc.cpp
   src/standard_library/bind_qrschur.cpp
   src/standard_library/bind_quadrature.cpp
@@ -206,6 +210,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_resultant.cpp
   src/standard_library/bind_rewrite.cpp
   src/standard_library/bind_riemann_theta.cpp
+  src/standard_library/bind_risch.cpp
   src/standard_library/bind_riskextra.cpp
   src/standard_library/bind_rng.cpp
   src/standard_library/bind_roots.cpp
@@ -258,6 +263,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_timeseries.cpp
   src/standard_library/bind_transforms.cpp
   src/standard_library/bind_umbral.cpp
+  src/standard_library/bind_units.cpp
   src/standard_library/bind_vectorcalc.cpp
   src/standard_library/bind_wave_mechanics.cpp
   src/standard_library/bind_wavelet_design.cpp
@@ -343,6 +349,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_elliptic_functions
   nimblecas_elliptic_integrals
   nimblecas_error_integrals
+  nimblecas_eta_quotients
   nimblecas_evalnum
   nimblecas_exotics
   nimblecas_expand
@@ -403,6 +410,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_laplace
   nimblecas_latex
   nimblecas_legendre_general
+  nimblecas_level_units
   nimblecas_lie
   nimblecas_limits
   nimblecas_linear_systems
@@ -425,6 +433,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_mmstrat
   nimblecas_modular_functions
   nimblecas_montecarlo
+  nimblecas_multiple_gamma
   nimblecas_named_graphs
   nimblecas_nonparametric
   nimblecas_normal_forms
@@ -464,6 +473,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_processes
   nimblecas_q_functions
   nimblecas_q_polynomials
+  nimblecas_q_products
   nimblecas_qmc
   nimblecas_qrschur
   nimblecas_quadrature
@@ -481,6 +491,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_resultant
   nimblecas_rewrite
   nimblecas_riemann_theta
+  nimblecas_risch
   nimblecas_riskextra
   nimblecas_rng
   nimblecas_root_sums
@@ -535,6 +546,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_timeseries
   nimblecas_transforms
   nimblecas_umbral
+  nimblecas_units
   nimblecas_vectorcalc
   nimblecas_wave_mechanics
   nimblecas_wavelet_design

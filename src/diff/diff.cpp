@@ -217,6 +217,10 @@ inline constexpr std::size_t memo_threshold = 32;
     if (name == "li") {
         return recip(call("ln", u));
     }
+    if (name == "dilog") {
+        // the dilogarithm Li_2: d/du Li_2(u) = -ln(1 - u)/u
+        return neg(Expr::product({call("ln", one_minus(u)), recip(u)}));
+    }
     if (name == "Si") {
         return Expr::product({call("sin", u), recip(u)});
     }

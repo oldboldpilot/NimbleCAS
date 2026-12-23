@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
-# Build the CAS that runs in the browser: src/wasm/wasm_entry.cpp and the modules that it imports,
-# compiled with Emscripten to nimblecas.js and nimblecas.wasm (copy both to web/).
+# Build the CAS that runs in the browser, compiled with Emscripten.
 #
-#   scripts/build-wasm-slice.sh [repository] [output directory]
+#   scripts/build-wasm-slice.sh [repository] [output directory] [slice|library]
 #
-# The two-phase module recipe is in docs/architecture/wasm-build.md; CMake's module scanning does
-# not work under emscripten yet. On wasm nimblecas.parallel selects its serial backend and
-# nimblecas.simd its scalar one.
+#   slice     src/wasm/wasm_entry.cpp: symbols, matrices and evaluation, half a megabyte, as
+#             nimblecas.js and nimblecas.wasm. The copies in web/ are committed.
+#   library   src/wasm/library_entry.cpp: everything that nimblecas.standard_library offers, as
+#             nimblecas_library.js and nimblecas_library.wasm. Needs Emscripten 7.0.0 or later. Put
+#             them next to web/library.html; they are too large for the repository.
+#
+# The modules are compiled by scripts/wasm_modules.py, JOBS at a time (4 unless set). On wasm
+# nimblecas.parallel selects its serial backend and nimblecas.simd its scalar one.
 #
 # @author Olumuyiwa Oluwasanmi
 set -euo pipefail
 
-REPO="${1:-/scratch/NimbleCAS}"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "${1:-${HERE}/..}" && pwd)"
 OUT="${2:-/scratch/wasm-cas}"
+WHAT="${3:-slice}"
 
 # Locate emsdk rather than assuming one machine's copy. $EMSDK first (set by a sourced
 # emsdk_env.sh), then an em++ already on PATH, then the usual install locations. Sourcing a
@@ -32,85 +38,43 @@ if ! command -v em++ >/dev/null 2>&1; then
   echo "em++ not found. Install emsdk and either source its emsdk_env.sh or set EMSDK." >&2
   exit 1
 fi
-SYSROOT="$(em++ --sysroot-path 2>/dev/null || echo "${EMSDK:-/scratch/emsdk}/upstream/emscripten/cache/sysroot")"
 
-mkdir -p "$OUT"
-cd "$OUT"
-F=(-std=c++23 -fexperimental-library -O2 -Wno-reserved-module-identifier)
+# EXPORT_ES6 makes an ES6 module that a page or a worker imports; it finds the .wasm next to itself.
+LINK=(-lembind -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=NimbleCAS)
+case "${WHAT}" in
+  slice)
+    ENTRY=wasm_entry
+    NAME=nimblecas
+    export WASM_FLAGS="-O2 ${WASM_FLAGS:-}"
+    # A FIXED heap: with growth the WebAssembly.Memory buffer is reallocated mid-call, detaching the
+    # JS-side view from which Emscripten 6 reads the strings ("TextDecoder ... ArrayBuffer
+    # detached"). 256 MB is plenty for REPL-scale symbolic expressions.
+    LINK+=(-sINITIAL_MEMORY=268435456 -sALLOW_MEMORY_GROWTH=0)
+    ;;
+  library)
+    ENTRY=library_entry
+    NAME=nimblecas_library
+    # For size: the page has to load it.
+    export WASM_FLAGS="-Oz ${WASM_FLAGS:-}"
+    LINK+=(-sINITIAL_MEMORY=67108864 -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=2147483648
+           -sSTACK_SIZE=8388608 -sENVIRONMENT=web,worker,node)
+    ;;
+  *)
+    echo "build-wasm-slice.sh: '${WHAT}' is neither slice nor library" >&2
+    exit 2
+    ;;
+esac
 
-# 1. Precompile the std module (cached across runs).
-if [[ ! -f std.pcm ]]; then
-  echo "[wasm] precompiling std.pcm (slow, ~once)"
-  em++ "${F[@]}" --precompile -x c++-module "$SYSROOT/share/libc++/v1/std.cppm" -o std.pcm
-fi
-em++ "${F[@]}" -fmodule-file=std=std.pcm -c std.pcm -o std.o
+# Objects of the two have different flags.
+mkdir -p "${OUT}/${WHAT}"
+# On Windows `python3` is the name of the Store's Python installer, which opens a download.
+PYTHON=python3
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) PYTHON=python ;; esac
+"${PYTHON}" "${HERE}/wasm_modules.py" "${REPO}" "${OUT}/${WHAT}" "${JOBS:-4}" "${REPO}/src/wasm/${ENTRY}.cpp" \
+  > "${OUT}/${WHAT}/objects.txt"
+echo "[wasm] link ${NAME}.js / ${NAME}.wasm"
+cd "${OUT}/${WHAT}"
+# shellcheck disable=SC2086
+em++ -std=c++23 -fexperimental-library ${WASM_FLAGS} @objects.txt -o "${OUT}/${NAME}.js" "${LINK[@]}"
 
-# 2. The modules that the entry unit reaches, in dependency order, one line each:
-#    name:every module it needs:its implementation units.
-PLAN="$(python3 - "$REPO/src" <<'PY'
-import pathlib, re, sys
-src = pathlib.Path(sys.argv[1])
-def imports(path):
-    text = path.read_text(encoding="utf-8")
-    return re.findall(r"^(?:export\s+)?import\s+nimblecas\.(\w+)\s*;", text, re.M)
-needs = {}
-def visit(module):
-    if module in needs:
-        return
-    units = sorted((src / module).glob("*.cpp"))
-    direct = [d for f in [src / module / f"{module}.cppm", *units] for d in imports(f)]
-    needs[module] = None  # a cycle would be a compiler error in any case
-    closure = []
-    for d in direct:
-        visit(d)
-        closure += [*(needs[d] or []), d]
-    needs[module] = list(dict.fromkeys(closure))
-    print(module, ",".join(needs[module]), ",".join(u.name for u in units), sep=":")
-for module in imports(src / "wasm" / "wasm_entry.cpp"):
-    visit(module)
-PY
-)"
-readarray -t MOD_LINES <<< "$PLAN"
-echo "[wasm] compiling ${#MOD_LINES[@]} CAS modules"
-MF_ALL=(-fmodule-file=std=std.pcm)
-OBJS=(std.o)
-for line in "${MOD_LINES[@]}"; do
-  IFS=':' read -r m deps_csv units_csv <<< "$line"
-  IFS=',' read -ra DEPS <<< "$deps_csv"
-  IFS=',' read -ra UNITS <<< "$units_csv"
-  MF=(-fmodule-file=std=std.pcm)
-  for d in "${DEPS[@]}"; do
-    MF+=(-fmodule-file="nimblecas.$d=$d.pcm")
-  done
-  echo "[wasm] module $m"
-  em++ "${F[@]}" "${MF[@]}" --precompile -x c++-module "$REPO/src/$m/$m.cppm" -o "$m.pcm"
-  MF+=(-fmodule-file="nimblecas.$m=$m.pcm")
-  em++ "${F[@]}" "${MF[@]}" -c "$m.pcm" -o "$m.o"
-  OBJS+=("$m.o")
-  for u in "${UNITS[@]}"; do
-    em++ "${F[@]}" "${MF[@]}" -c "$REPO/src/$m/$u" -o "$m.${u%.cpp}.impl.o"
-    OBJS+=("$m.${u%.cpp}.impl.o")
-  done
-  MF_ALL+=(-fmodule-file="nimblecas.$m=$m.pcm")
-done
-
-# 3. The entry TU (imports the modules, registers its functions).
-echo "[wasm] entry wasm_entry.cpp"
-em++ "${F[@]}" "${MF_ALL[@]}" -c "$REPO/src/wasm/wasm_entry.cpp" -o wasm_entry.o
-OBJS+=(wasm_entry.o)
-
-# 4. Link to an ES6 module nimblecas.js + nimblecas.wasm with the functions that embind registers.
-#    EXPORT_ES6 makes it a real browser-importable module (`import NimbleCAS from
-#    './nimblecas.js'`), which the ES-module web front-end (web/app.js) needs; it also
-#    locates the .wasm via import.meta.url when served.
-echo "[wasm] link nimblecas.js / nimblecas.wasm"
-# A FIXED heap (no ALLOW_MEMORY_GROWTH) is deliberate: with growth the WebAssembly.Memory
-# buffer is reallocated mid-call, detaching the JS-side view from which the strings are
-# read ("TextDecoder ... ArrayBuffer detached"). A generous fixed 256 MB never reallocates;
-# it is plenty for REPL-scale symbolic expressions.
-em++ "${F[@]}" "${OBJS[@]}" -o nimblecas.js \
-  -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=NimbleCAS \
-  -sINITIAL_MEMORY=268435456 -sALLOW_MEMORY_GROWTH=0 \
-  -lembind
-
-echo "[wasm] built: $OUT/nimblecas.js  $OUT/nimblecas.wasm"
+echo "[wasm] built: ${OUT}/${NAME}.js  ${OUT}/${NAME}.wasm ($(wc -c < "${OUT}/${NAME}.wasm") bytes)"

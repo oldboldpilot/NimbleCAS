@@ -31,6 +31,8 @@ def main():
     text = re.sub(r"nimblecas_add_fuzz\((\w+)([^)]*)\)",
                   r"add_executable(\1_fuzz tests/fuzz/\1_fuzz.cpp)\n"
                   r"target_link_libraries(\1_fuzz PRIVATE nimblecas_\1 nimblecas_fuzz nimblecas_core \2)", text)
+    # nimblecas_use_service(target port plugin) stands for links to the port and to the registry.
+    text = re.sub(r"nimblecas_use_service\((\w+)\s+(\w+)\s+\w+\)", r"target_link_libraries(\1 PRIVATE \2 nimblecas_plugin)", text)
     sources, public, links = {}, {}, {}
     for name, body in re.findall(r"(?:target_sources|add_library|add_executable)\((\w+)([^)]*)\)", text):
         sources.setdefault(name, []).extend(re.findall(r"[\w/.]+\.cppm?\b", body))

@@ -1,0 +1,112 @@
+# nimblecas.risch
+
+**Author:** Olumuyiwa Oluwasanmi
+
+Source: `src/risch/risch.cppm` · Tests: `tests/risch_tests.cpp`
+
+Transcendental elementary integration and special-function antiderivatives. The module handles the elementary class through delegation to `nimblecas.symint`, the exponential case via the polynomial Risch differential equation, and named special-function antiderivatives. Every returned antiderivative is verified by differentiation.
+
+```cpp
+import nimblecas.risch;
+```
+
+Depends on [`core`](core.md) and [`symbolic`](symbolic.md) in its interface, and on [`symint`](symint.md), [`diff`](diff.md), [`expr_operators`](expr_operators.md), [`rewrite`](rewrite.md) and [`simplify`](simplify.md) in its implementation.
+
+## The honesty boundary
+
+`risch_integrate` **never returns an antiderivative it has not verified**: a candidate F is returned only after `differentiate(F)` is shown equal to the integrand by the zero test of `nimblecas.expr_operators` (`vanishes`). Everything it cannot build and verify is `not_implemented`, so a returned value is always correct, and the absence of a value is never a claim that none exists. This is **not** a complete decision procedure for elementariness.
+
+## Scope
+
+The module integrates within the following classes:
+
+- **Elementary**: The class of `nimblecas.symint` (linearity, the power rule, elementary functions of a linear argument, and rational functions over Q via Hermite reduction and Rothstein–Trager) is tried first.
+- **The exponential case**: Integrands of the form $\int p(x) e^{q(x)} dx$ where $p$ is a rational function and $q$ is a polynomial, solved through the polynomial Risch differential equation `solve_rde`. When $q$ is linear or the differential equation has a polynomial solution the antiderivative is elementary; when $q$ is quadratic and it does not, the answer is an error function (erf for a negative leading coefficient, erfi for a positive one); a higher-degree $q$ with no polynomial solution is nonelementary.
+- **Named special-function antiderivatives**, each recognised by its integrand and verified:
+  - The exponential integral Ei: $\int \frac{e^{ax+b}}{x-r} dx$
+  - The logarithmic integral li: $\int \frac{1}{\ln(ax+b)} dx$
+  - The sine and cosine integrals Si and Ci: $\int \frac{\sin(ax)}{x} dx$, $\int \frac{\cos(ax)}{x} dx$
+  - The hyperbolic counterparts Shi and Chi: $\int \frac{\sinh(ax)}{x} dx$, $\int \frac{\cosh(ax)}{x} dx$
+  - The dilogarithm: $\int \frac{-\ln(1-ax)}{x} dx = \mathrm{dilog}(ax)$
+
+## Public API
+
+| Name | Signature | Meaning |
+| :--- | :--- | :--- |
+| `risch_integrate` | `(const Expr& f, std::string_view var) -> Result<Expr>` | Returns an antiderivative of `f` with respect to `var`, verified by differentiation. No constant of integration. Returns `not_implemented` for integrands outside the supported classes. |
+| `integral_class` | `(const Expr& f, std::string_view var) -> Result<IntegralKind>` | Classifies the integrand as `elementary`, `special_function`, `nonelementary`, or `unknown`. Returns `domain_error` only when `var` is empty. |
+| `solve_rde` | `(const Expr& coefficient, const Expr& rhs, std::string_view var) -> Result<Expr>` | Solves the Risch differential equation $y' + \mathrm{coefficient} \cdot y = \mathrm{rhs}$ for a polynomial solution $y$ in `var`. Both `coefficient` and `rhs` must be polynomials in `var` over Q. Returns `not_implemented` when no polynomial solution exists or arguments are not polynomials with rational coefficients. Returns `domain_error` when `var` is empty. |
+
+### IntegralKind enum
+
+| Value | Meaning |
+| :--- | :--- |
+| `elementary` | An elementary antiderivative was found and verified by differentiation. |
+| `special_function` | No elementary antiderivative exists, but one using erf, erfi, Ei, li, Si, Ci, Shi, Chi, or dilog was found and verified. |
+| `nonelementary` | The integrand is proved to have no antiderivative among the elementary and special-function classes supported by this module (e.g., $\int e^{x^3} dx$ has no such antiderivative). |
+| `unknown` | The integrand is outside the scope of this module; neither built nor refuted. |
+
+## Error model
+
+| Condition | Error |
+| :--- | :--- |
+| Integrand outside the supported classes (including proved non-elementary forms, e.g. $e^{q(x)}$ with $q$ a polynomial of degree ≥ 3 and no polynomial RDE solution) | `MathError::not_implemented` |
+| Empty `var` argument to `risch_integrate` or `integral_class` | `MathError::domain_error` |
+| `solve_rde` with an argument that is not a polynomial in `var` over Q | `MathError::not_implemented` |
+| `solve_rde` with no polynomial solution (e.g. the quadratic case without a polynomial solution, leaving only the error-function form) | `MathError::not_implemented` |
+| `solve_rde` with an empty `var` | `MathError::domain_error` |
+
+## Worked examples
+
+```cpp
+import nimblecas.risch;
+import nimblecas.reader;
+import nimblecas.diff;
+import nimblecas.expr_operators;
+using namespace nimblecas;
+
+auto p(std::string_view s) -> Expr { return parse(s).value_or(Expr::symbol("ERROR")); }
+
+// Elementary exponential: int x e^x dx = (x - 1) e^x.
+auto F1 = risch_integrate(p("x*exp(x)"), "x").value();
+
+// Error function: int e^{-x^2} dx = (sqrt(pi)/2) erf(x).
+auto F2 = risch_integrate(p("exp(-x^2)"), "x").value();
+
+// Special function: int e^x/x dx = Ei(x).
+auto F3 = risch_integrate(p("exp(x)/x"), "x").value();
+
+// Non-elementary: int e^{x^3} dx is not_implemented (proved non-elementary).
+auto F4 = risch_integrate(p("exp(x^3)"), "x");  // has_value() == false
+
+// Classify an integrand.
+auto kind = integral_class(p("exp(-x^2)"), "x").value();  // special_function
+
+// Solve a Risch differential equation: y' + 2x y = 2x has solution y = 1.
+auto y = solve_rde(p("2*x"), p("2*x"), "x").value();  // equals 1
+
+// Verify: int x*exp(x) dx really differentiates back to x*exp(x).
+const Expr F = p("(x - 1)*exp(x)");
+const auto check = differentiate(F, "x")
+    .transform([&](const Expr& dF) { return vanishes(dF - p("x*exp(x)")); })
+    .value_or(false);  // true
+```
+
+The test suite in `tests/risch_tests.cpp` verifies each result both by its expected closed form and by independent re-differentiation with `nimblecas.diff`.
+
+## Relationship to the rest of the engine
+
+`risch` is the high-level integration driver for `Expr`, building on:
+
+- [`symint`](symint.md) — the elementary integrator this module delegates to first; responsible for linearity, power rule, and simple elementary forms.
+- [`diff`](diff.md) — the oracle behind the differentiate-back guarantee; `risch_integrate` verifies all results using this module.
+- [`expr_operators`](expr_operators.md) — specifically the `vanishes` zero test used to verify candidates.
+- [`reader`](reader.md) — provides `parse` for constructing `Expr` values from strings.
+
+## See also
+
+- [`nimblecas.symint`](symint.md) — Elementary integration.
+- [`nimblecas.diff`](diff.md) — Differentiation (the verifying inverse).
+- [`nimblecas.expr_operators`](expr_operators.md) — Expression manipulation and the zero test.
+- [`nimblecas.reader`](reader.md) — Parsing expressions.
+- [Documentation hub](../Index.md)

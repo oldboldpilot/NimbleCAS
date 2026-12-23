@@ -390,6 +390,9 @@ auto clustered_nodes(TestContext& t) -> void {
     t.expect(lost && std::abs(*lost - 0.5) < 1e-12, "x through a pair of close nodes");
     const auto wrong = interpolate(std::vector{0.0, 1e-20, 2e-20, 1.0}, std::vector{0.0, 1e-20, 2e-20, 1.0}, 0.5);
     t.expect(wrong == std::unexpected(MathError::inexact), "the rounding of the data decides");
+    // The basis values are about 1e12 here, with a rounding error of 1e-14 each.
+    const std::vector<double> close_by{0.0, 2.028996176392751e-07, 4.057992352785502e-07, 1.0};
+    t.expect_error(interpolate(close_by, close_by, 0.9), MathError::inexact, "the rounding of the basis decides");
     t.expect(barycentric_weights(four) == std::unexpected(MathError::overflow), "a weight of 1e-400");
     const auto w = barycentric_weights(std::vector{0.0, 1.0, 3.0});
     t.expect(w && std::abs((*w)[1] / (*w)[0] + 1.5) < 1e-14, "ordinary weights");

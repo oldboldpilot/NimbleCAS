@@ -185,7 +185,7 @@ balanced binary search tree = search_structures.AvlTree, search_structures.RedBl
 huffman coding = classic_algorithms.huffman_code
 satisfiability of a boolean formula = sat.cdcl, sat.dpll, boolean_functions.Bdd, sat.solve_portfolio, sat.IncrementalSat
 binary decision diagram = boolean_functions.Bdd
-set membership with false positives = search_structures.BloomFilter, filter.BinaryFuseFilter
+set membership with false positives = search_structures.BloomFilter, filter.ThreeWiseFilter, filter.CuckooFilter
 sudoku = backtracking.exact_cover, csp.backtracking_search, backtracking.sudoku
 
 # Finance and physics
@@ -325,5 +325,13 @@ screw axis of a motion = projective_algebra.pga_screw_of, projective_algebra.Pga
 dirac operator = clifford_calculus.vector_derivative, clifford_calculus.kaehler_dirac_operator
 berezin integral = clifford_calculus.berezin_integral
 weyl algebra = weyl_algebra.WeylOperator, weyl_algebra.WeylOperator::make
+jacobi triple product = q_products.jacobi_triple_series, q_products.theta_product
+andrews gordon partitions = q_products.andrews_gordon_series, q_products.andrews_gordon_product
+euler pentagonal series = q_products.theta_series, q_products.product_series
+eta quotient = eta_quotients.EtaQuotient, eta_quotients.holomorphic_eta_quotients
+order at a cusp = eta_quotients.eta_cusps, eta_quotients.EtaCusps
+barnes g function = multiple_gamma.barnes_g, multiple_gamma.log_barnes_g
+glaisher kinkelin constant = multiple_gamma.glaisher_kinkelin
+double sine = multiple_gamma.double_sine, multiple_gamma.multiple_sine
 zero divisors of the sedenions = cayley_dickson_laws.basis_zero_products, octonion_symmetry.zero_product_from_triple, cayley_dickson_laws.ZeroProduct
 dirac gamma matrices = gamma_matrices.GammaMatrices, gamma_matrices.space_time_gammas, gamma_matrices.GammaMatrices::gamma, quantum_states.dirac_gamma

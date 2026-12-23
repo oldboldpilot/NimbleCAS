@@ -6,7 +6,6 @@ compsense
 control
 dae
 exotics
-filter
 hyptest
 inteq
 mechanics

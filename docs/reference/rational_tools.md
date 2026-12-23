@@ -25,7 +25,7 @@ import nimblecas.rational_tools;
 | `SimplePole` | The term `residue / (x - at)` of a partial fraction |
 | `simple_poles(numerator, quadratic)` | The two terms of `numerator / quadratic`, the one with the larger pole first |
 | `matrix_of(rows, cols, f)` | The matrix with entries `f(i, j)`, which is a `Rational` or `Result<Rational>` |
-| `row_of(m, i)` | Row `i` of matrix `m` |
+| `row_of(m, i)` | Row `i` of matrix `m`; empty when there is no such row |
 | `column_of(m, j)` | Column `j` of matrix `m` |
 | `solve_vector(a, b)` | Solution `x` with `a x = b` |
 

@@ -89,8 +89,9 @@ auto cost_along(const WireGraph& g, const std::vector<i64>& path, i64 u, i64 v) 
         return std::nullopt;
     }
     i64 sum = 0;
-    for (const auto& [a, b] : path | std::views::adjacent<2>) {
-        const auto c = cheapest(g, a, b);
+    // Not views::adjacent, on which clang 23 crashes on Windows here.
+    for (auto to = path.begin() + 1; to != path.end(); ++to) {
+        const auto c = cheapest(g, *std::prev(to), *to);
         if (!c) {
             return std::nullopt;
         }

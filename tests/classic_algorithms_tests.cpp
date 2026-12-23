@@ -133,5 +133,14 @@ auto main() -> int {
                   auto buddies = BuddyPool::make(5).value();
                   t.expect(buddies.allocate(kHuge) == refused && !BuddyPool::make(kHuge) && !FitPool(kHuge, FitPolicy::best_fit).allocate(0), "storage");
               })
+        .test("threads removed",
+              [](TestContext& t) {
+                  ThreadedTree tree;
+                  t.expect(tree.to_tree() == BinaryTree{}, "empty");
+                  // The root 0 with the children 1 and 3; 4 comes between 1 and its right child 2.
+                  t.expect(tree.insert_left(0) == 0U && tree.insert_left(0) == 1U && tree.insert_right(1) == 2U && tree.insert_right(0) == 3U && tree.insert_right(1) == 4U, "insert");
+                  const BinaryTree want{.left = {1, {}, {}, {}, {}}, .right = {3, 4, {}, {}, 2}, .root = 0};
+                  t.expect(tree.to_tree() == want && ThreadedTree::from(want).transform([](const ThreadedTree& u) { return u.to_tree(); }) == want, "the links alone");
+              })
         .run();
 }

@@ -261,9 +261,11 @@ auto channel(std::uint64_t seed, double p, double q) -> fuzz::Verdict {
             return "the matrix of Choi";
         }
     }
-    // Two dampings are one, with the losses combined.
+    // Two dampings are one that keeps the product of the shares kept. The loss 1 - kept is not used for it: near
+    // 1 it loses the digits of `kept`, of which the channel takes the square root.
+    const double kept = (1 - p) * (1 - q);
     const auto two = apply_channel(*found.at(1), rho).and_then([&](const auto& r) { return apply_channel(amplitude_damping_channel(q).value(), r); });
-    return holds(same(two, apply_channel(amplitude_damping_channel(1 - (1 - p) * (1 - q)).value(), rho)), "composition");
+    return holds(same(two, expected(kept, std::sqrt(kept), 1 - kept)), "composition");
 }
 auto open_system(std::uint64_t seed, std::int64_t size, double time) -> fuzz::Verdict {
     Draw draw(seed);

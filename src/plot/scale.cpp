@@ -119,6 +119,7 @@ auto short_number(double v, int digits) -> std::string {
     if (v == 0.0) {
         return "0";
     }
+    digits = std::clamp(digits, 1, 17);
     const int k = exponent_of(std::abs(v)) - digits + 1;
     const double scaled = std::abs(v) / power_of_ten(k);
     auto n = static_cast<std::int64_t>(std::floor(scaled + 0.5000003));

@@ -87,8 +87,8 @@ auto limits(TestContext& t) -> void {
         out.add("test", "long", [](bool) { return std::string(5000, 'a'); });
         return out;
     }();
-    McpServer s(library, {.time_limit = std::chrono::milliseconds{50}, .max_result = 1000, .max_abandoned = 2});
-    has(t, evaluate(s, "test.wait(true)"), {R"("isError":true)", "No result within 50ms"}, "the time limit");
+    McpServer s(library, {.time_limit = std::chrono::milliseconds{250}, .max_result = 1000, .max_abandoned = 2});
+    has(t, evaluate(s, "test.wait(true)"), {R"("isError":true)", "No result within 250ms"}, "the time limit");
     has(t, evaluate(s, "test.fail(true)"), {R"("isError":true)", "boom"}, "an exception");
     has(t, evaluate(s, "test.long(true)"), {R"("isError":true)", "more than the limit"}, "a long result");
     has(t, evaluate(s, "test.wait(true)"), {"No result"}, "a second abandoned call");
