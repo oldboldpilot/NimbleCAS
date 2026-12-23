@@ -270,6 +270,8 @@ struct Built {
     std::vector<Body> bodies;
     std::vector<Held> joints;
     double stabilisation = 0.0;
+    double rest = 0.0;  // speed
+    std::vector<std::array<double, 4>> rests{};  // of each bushing
 };
 
 auto unpack(std::span<const double> y, std::size_t bodies) -> std::vector<BodyState> {
@@ -306,12 +308,186 @@ auto frames_of(const std::vector<BodyState>& states) -> Result<std::vector<Frame
     return out;
 }
 
+auto six(const Six& x, const Six& y) -> double {
+    return std::inner_product(x.begin(), x.end(), y.begin(), 0.0);
+}
+
+struct Response {
+    std::vector<double> multipliers;  // per row
+    std::size_t independent = 0;
+};
+
+// The forces (or impulses) of the rows that change J . by by `right`, added to `by` through the
+// masses: by += M^-1 J^T multipliers with (J M^-1 J^T) multipliers = right.
+auto respond(const Built& built, const std::vector<Row>& rows, const std::vector<double>& right,
+             std::vector<Six>& by) -> Response {
+    // inverse mass times the transposed Jacobian, by row.
+    const auto moved = [&](std::size_t at, const Six& j) -> Six {
+        if (at == world_body) {
+            return {};
+        }
+        const Body& b = built.bodies.at(at);
+        return joined((1.0 / b.mass) * Vector3{j[0], j[1], j[2]},
+                      times(b.inverse, Vector3{j[3], j[4], j[5]}));
+    };
+    std::vector<std::pair<Six, Six>> response;
+    for (const Row& row : rows) {
+        response.emplace_back(moved(row.a, row.ja), moved(row.b, row.jb));
+    }
+    std::vector<std::vector<double>> matrix;
+    for (const Row& row : rows) {
+        std::vector<double> line;
+        auto other = response.begin();
+        for (const Row& second : rows) {
+            double v = 0.0;
+            if (row.a != world_body) {
+                v += row.a == second.a ? six(row.ja, other->first) : 0.0;
+                v += row.a == second.b ? six(row.ja, other->second) : 0.0;
+            }
+            if (row.b != world_body) {
+                v += row.b == second.a ? six(row.jb, other->first) : 0.0;
+                v += row.b == second.b ? six(row.jb, other->second) : 0.0;
+            }
+            line.push_back(v);
+            ++other;
+        }
+        matrix.push_back(std::move(line));
+    }
+    auto [multipliers, independent] = solve_semidefinite(std::move(matrix), right);
+    auto lambda = multipliers.begin();
+    auto answer = response.begin();
+    for (const Row& row : rows) {
+        const double l = *lambda++;
+        const auto add = [&](std::size_t at, const Six& change) {
+            if (at != world_body) {
+                std::ranges::transform(by.at(at), change, by.at(at).begin(),
+                                       [l](double a, double r) { return a + l * r; });
+            }
+        };
+        add(row.a, answer->first);
+        add(row.b, answer->second);
+        ++answer;
+    }
+    return {.multipliers = std::move(multipliers), .independent = independent};
+}
+
+// The coordinate of a revolute or prismatic joint, as a row: value, rate and Jacobian.
+auto coordinate(const Held& h, const std::vector<Frame>& frames) -> Row {
+    const Frame world;
+    const Frame& a = h.joint.a == world_body ? world : frames.at(h.joint.a);
+    const Frame& b = h.joint.b == world_body ? world : frames.at(h.joint.b);
+    if (h.joint.type == JointType::prismatic) {
+        std::vector<Row> rows;
+        on_plane(h, a, b, h.joint.axis_a, rows);
+        return rows.front();
+    }
+    const Vector3 axis = times(a.turn, h.joint.axis_a);
+    const Vector3 from = times(a.turn, h.first_a);
+    const Vector3 to = times(b.turn, h.across_b);
+    return {.a = h.joint.a,
+            .b = h.joint.b,
+            .ja = joined({}, -1.0 * h.joint.axis_a),
+            .jb = joined({}, back(b.turn, axis)),
+            .value = std::atan2(dot(cross(from, to), axis), dot(from, to)),
+            .rate = dot(times(b.turn, b.w) - times(a.turn, a.w), axis)};
+}
+
+// The rotation vector that turns b from where the bushing wants it to where it is, in the world.
+auto twist(const std::array<double, 4>& of_a, const std::array<double, 4>& of_b,
+           const std::array<double, 4>& rest) -> Vector3 {
+    using Q = std::array<double, 4>;
+    const auto product = [](const Q& p, const Q& q) -> Q {
+        return {p[0] * q[0] - p[1] * q[1] - p[2] * q[2] - p[3] * q[3],
+                p[0] * q[1] + p[1] * q[0] + p[2] * q[3] - p[3] * q[2],
+                p[0] * q[2] - p[1] * q[3] + p[2] * q[0] + p[3] * q[1],
+                p[0] * q[3] + p[1] * q[2] - p[2] * q[1] + p[3] * q[0]};
+    };
+    const auto conjugate = [](const Q& q) -> Q { return {q[0], -q[1], -q[2], -q[3]}; };
+    // qb = turn qa rest, so turn = qb rest* qa*.
+    const Q turn = product(product(of_b, conjugate(rest)), conjugate(of_a));
+    const double sign = turn[0] < 0.0 ? -1.0 : 1.0;
+    const Vector3 axis{sign * turn[1], sign * turn[2], sign * turn[3]};
+    const double size = length(axis);
+    if (!(size > 0.0)) {
+        return {};
+    }
+    return (2.0 * std::atan2(size, sign * turn[0]) / size) * axis;
+}
+
+constexpr std::array<double, 4> kNoTurn{1, 0, 0, 0};
+
+auto turned(const std::vector<BodyState>& states, std::size_t i) -> std::array<double, 4> {
+    return i == world_body ? kNoTurn : states.at(i).orientation;
+}
+
 struct Accelerations {
     std::vector<Six> of;  // per body
     double power = 0.0;   // of the loads
     std::size_t independent = 0;
     std::size_t equations = 0;
 };
+
+// Adds a force at a point (body frame) and a torque, both given in the world, to a body and
+// returns the power they put in. Nothing for the world.
+auto push(std::size_t at, const std::vector<Frame>& frames, const Vector3& point,
+          const Vector3& pushed, const Vector3& twisted, std::vector<Vector3>& force,
+          std::vector<Vector3>& torque) -> double {
+    if (at == world_body) {
+        return 0.0;
+    }
+    const Frame& f = frames.at(at);
+    force.at(at) = force.at(at) + pushed;
+    torque.at(at) = torque.at(at) + back(f.turn, twisted) + cross(point, back(f.turn, pushed));
+    return dot(pushed, f.point_speed(point)) + dot(twisted, times(f.turn, f.w));
+}
+
+// The springs' power is left out of `power`: their energy is counted as stored.
+auto apply_bushings(const Built& built, const std::vector<BodyState>& states,
+                    const std::vector<Frame>& frames, std::vector<Vector3>& force,
+                    std::vector<Vector3>& torque, double& power) -> void {
+    const Frame world;
+    auto rest = built.rests.begin();
+    for (const Bushing& u : built.mechanism.bushings) {
+        const Frame& a = u.a == world_body ? world : frames.at(u.a);
+        const Frame& b = u.b == world_body ? world : frames.at(u.b);
+        const Vector3 gap = b.point(u.point_b) - a.point(u.point_a);
+        // The point of b as a sees it, which is where the pair of forces acts on a: the speeds
+        // there and the spring's line agree, so energy and angular momentum come out right.
+        const Vector3 on_a = back(a.turn, b.point(u.point_b) - a.r);
+        const Vector3 speed = b.point_speed(u.point_b) - a.point_speed(on_a);
+        const Vector3 turn = twist(turned(states, u.a), turned(states, u.b), *rest++);
+        const Vector3 spin = times(b.turn, b.w) - times(a.turn, a.w);
+        const Vector3 pulled = -u.stiffness * gap - u.damping * speed;
+        const Vector3 turning = -u.torsional_stiffness * turn - u.torsional_damping * spin;
+        push(u.b, frames, u.point_b, pulled, turning, force, torque);
+        push(u.a, frames, on_a, -1.0 * pulled, -1.0 * turning, force, torque);
+        power -= u.damping * dot(speed, speed) + u.torsional_damping * dot(spin, spin);
+    }
+}
+
+auto apply_frictions(const Built& built, const std::vector<Frame>& frames,
+                     std::vector<Vector3>& force, std::vector<Vector3>& torque, double& power)
+    -> void {
+    const Frame world;
+    for (const JointFriction& rub : built.mechanism.frictions) {
+        const Held& h = built.joints.at(rub.joint);
+        const double rate = coordinate(h, frames).rate;
+        const double drag = -rub.coulomb * std::tanh(rate / rub.slip) - rub.viscous * rate;
+        const Frame& a = h.joint.a == world_body ? world : frames.at(h.joint.a);
+        const Vector3 axis = times(a.turn, h.joint.axis_a);
+        if (h.joint.type == JointType::revolute) {
+            push(h.joint.b, frames, h.joint.point_b, {}, drag * axis, force, torque);
+            push(h.joint.a, frames, h.joint.point_a, {}, -drag * axis, force, torque);
+        } else {
+            // Both at the point of b, where the two bodies slide.
+            const Frame& b = h.joint.b == world_body ? world : frames.at(h.joint.b);
+            const Vector3 where = b.point(h.joint.point_b);
+            push(h.joint.b, frames, h.joint.point_b, drag * axis, {}, force, torque);
+            push(h.joint.a, frames, back(a.turn, where - a.r), -drag * axis, {}, force, torque);
+        }
+        power += drag * rate;
+    }
+}
 
 auto accelerate(const Built& built, double t, const std::vector<BodyState>& states)
     -> Result<Accelerations> {
@@ -343,6 +519,8 @@ auto accelerate(const Built& built, double t, const std::vector<BodyState>& stat
             torque.at(load.body) + twisted + cross(w.point, back(f.turn, pushed));
         out.power += dot(pushed, f.point_speed(w.point)) + dot(twisted, f.w);
     }
+    apply_bushings(built, states, *frames, force, torque, out.power);
+    apply_frictions(built, *frames, force, torque, out.power);
     auto body_force = force.begin();
     auto body_torque = torque.begin();
     auto body = built.bodies.begin();
@@ -355,42 +533,9 @@ auto accelerate(const Built& built, double t, const std::vector<BodyState>& stat
     if (rows.empty()) {
         return out;
     }
-    // inverse mass times the transposed Jacobian, by row.
-    const auto moved = [&](std::size_t at, const Six& j) -> Six {
-        if (at == world_body) {
-            return {};
-        }
-        const Body& b = built.bodies.at(at);
-        return joined((1.0 / b.mass) * Vector3{j[0], j[1], j[2]},
-                      times(b.inverse, Vector3{j[3], j[4], j[5]}));
-    };
-    const auto six = [](const Six& x, const Six& y) {
-        return std::inner_product(x.begin(), x.end(), y.begin(), 0.0);
-    };
-    std::vector<std::pair<Six, Six>> response;
-    for (const Row& row : rows) {
-        response.emplace_back(moved(row.a, row.ja), moved(row.b, row.jb));
-    }
-    std::vector<std::vector<double>> matrix;
     std::vector<double> right;
     const double k = built.stabilisation;
     for (const Row& row : rows) {
-        std::vector<double> line;
-        auto other = response.begin();
-        for (const Row& second : rows) {
-            double v = 0.0;
-            if (row.a != world_body) {
-                v += row.a == second.a ? six(row.ja, other->first) : 0.0;
-                v += row.a == second.b ? six(row.ja, other->second) : 0.0;
-            }
-            if (row.b != world_body) {
-                v += row.b == second.a ? six(row.jb, other->first) : 0.0;
-                v += row.b == second.b ? six(row.jb, other->second) : 0.0;
-            }
-            line.push_back(v);
-            ++other;
-        }
-        matrix.push_back(std::move(line));
         double free = 0.0;
         if (row.a != world_body) {
             free += six(row.ja, out.of.at(row.a));
@@ -400,22 +545,7 @@ auto accelerate(const Built& built, double t, const std::vector<BodyState>& stat
         }
         right.push_back(-row.bias - 2.0 * k * row.rate - k * k * row.value - free);
     }
-    const auto [multipliers, independent] = solve_semidefinite(std::move(matrix), right);
-    out.independent = independent;
-    auto lambda = multipliers.begin();
-    auto answer = response.begin();
-    for (const Row& row : rows) {
-        const double l = *lambda++;
-        const auto add = [&](std::size_t at, const Six& by) {
-            if (at != world_body) {
-                std::ranges::transform(out.of.at(at), by, out.of.at(at).begin(),
-                                       [l](double a, double r) { return a + l * r; });
-            }
-        };
-        add(row.a, answer->first);
-        add(row.b, answer->second);
-        ++answer;
-    }
+    out.independent = respond(built, rows, right, out.of).independent;
     return out;
 }
 
@@ -427,6 +557,21 @@ auto kinetic_and_height(const Built& built, const std::vector<BodyState>& states
                0.5 * dot(s->angular_velocity, times(b.inertia, s->angular_velocity)) -
                b.mass * dot(built.mechanism.gravity, s->position);
         ++s;
+    }
+    auto rest = built.rests.begin();
+    const auto where = [&states](std::size_t i, const Vector3& point) -> Vector3 {
+        if (i == world_body) {
+            return point;
+        }
+        const BodyState& at = states.at(i);
+        const auto turn = rotation_of(at.orientation);
+        return turn ? at.position + times(*turn, point) : at.position;
+    };
+    for (const Bushing& u : built.mechanism.bushings) {
+        const Vector3 gap = where(u.b, u.point_b) - where(u.a, u.point_a);
+        const Vector3 turn = twist(turned(states, u.a), turned(states, u.b), *rest++);
+        out += 0.5 * u.stiffness * dot(gap, gap) +
+               0.5 * u.torsional_stiffness * dot(turn, turn);
     }
     return out;
 }
@@ -467,12 +612,62 @@ auto check_joint(const Mechanism& m, const Joint& j) -> Checked<Held> {
     return out;
 }
 
+auto check_additions(const Mechanism& m, const MotionOptions& options) -> Checked<void> {
+    const auto known = [&m](std::size_t i) { return i == world_body || i < m.bodies.size(); };
+    const auto from_zero = [](std::initializer_list<double> values) {
+        return std::ranges::all_of(values, [](double v) { return v >= 0.0 && std::isfinite(v); });
+    };
+    const auto restitution = [](double e) { return e > 0.0 && e <= 1.0; };
+    for (const Bushing& u : m.bushings) {
+        if (!known(u.a) || !known(u.b) || u.a == u.b || !finite(u.point_a) ||
+            !finite(u.point_b) ||
+            !from_zero({u.stiffness, u.damping, u.torsional_stiffness, u.torsional_damping})) {
+            return failed(MathError::domain_error, "a bushing needs two bodies, points and "
+                                                   "constants that are not negative");
+        }
+    }
+    const auto sliding = [&m](std::size_t joint) {
+        return joint < m.joints.size() && (m.joints.at(joint).type == JointType::revolute ||
+                                           m.joints.at(joint).type == JointType::prismatic);
+    };
+    for (const Limit& l : m.limits) {
+        const bool angle = sliding(l.joint) && m.joints.at(l.joint).type == JointType::revolute;
+        if (!sliding(l.joint) || !restitution(l.restitution) || !(l.lower < l.upper) ||
+            !std::isfinite(l.upper - l.lower) || (angle && !(l.lower >= -3.0 && l.upper <= 3.0))) {
+            return failed(MathError::domain_error,
+                          "a limit needs a revolute or prismatic joint, a range (within [-3, 3] "
+                          "for an angle) and 0 < restitution <= 1");
+        }
+    }
+    for (const JointFriction& f : m.frictions) {
+        if (!sliding(f.joint) || !from_zero({f.coulomb, f.viscous}) || !(f.slip > 0.0) ||
+            !std::isfinite(f.slip)) {
+            return failed(MathError::domain_error,
+                          "friction needs a revolute or prismatic joint, constants that are not "
+                          "negative and a positive slip speed");
+        }
+    }
+    for (const Contact& c : m.contacts) {
+        if (c.body >= m.bodies.size() || !finite(c.point) || !finite(c.normal) ||
+            !(std::abs(length(c.normal) - 1.0) <= 1e-9) || !std::isfinite(c.offset) ||
+            !restitution(c.restitution) || !from_zero({c.friction})) {
+            return failed(MathError::domain_error,
+                          "a contact needs a body, a unit normal, 0 < restitution <= 1 and a "
+                          "friction that is not negative");
+        }
+    }
+    if (!from_zero({options.rest_speed})) {
+        return failed(MathError::domain_error, "bad end time or options");
+    }
+    return {};
+}
+
 auto build(const Mechanism& m, const MotionOptions& options) -> Checked<Built> {
     if (m.bodies.empty() || m.bodies.size() > kMaxBodies || !finite(m.gravity)) {
         return failed(MathError::domain_error, "1 to 200 bodies and a finite gravity are needed");
     }
     Built out{.mechanism = m, .bodies = {}, .joints = {},
-              .stabilisation = options.stabilisation};
+              .stabilisation = options.stabilisation, .rest = options.rest_speed};
     for (const RigidBody& b : m.bodies) {
         const auto inverse = inverted(b.inertia);
         const auto& q = b.orientation;
@@ -499,7 +694,260 @@ auto build(const Mechanism& m, const MotionOptions& options) -> Checked<Built> {
         }
         out.joints.push_back(std::move(*held));
     }
+    return check_additions(m, options).transform([&] {
+        const auto conjugate = [](std::array<double, 4> q) {
+            return std::array<double, 4>{q[0], -q[1], -q[2], -q[3]};
+        };
+        const auto orientation = [&m](std::size_t i) {
+            return i == world_body ? kNoTurn : m.bodies.at(i).orientation;
+        };
+        for (const Bushing& u : m.bushings) {
+            const auto a = conjugate(orientation(u.a));
+            const auto b = orientation(u.b);
+            // rest = qa* qb.
+            out.rests.push_back(
+                {a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3],
+                 a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
+                 a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1],
+                 a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0]});
+        }
+        return std::move(out);
+    });
+}
+
+// Something the motion must not pass: a plane for a point, or an end of a joint's travel. gap is
+// positive inside.
+struct Barrier {
+    bool limit = false;
+    std::size_t index = 0;
+    double side = 1.0;  // +1: the lower end of a limit, -1: the upper
+};
+
+auto barriers(const Mechanism& m) -> std::vector<Barrier> {
+    std::vector<Barrier> out;
+    for (std::size_t i = 0; i < m.contacts.size(); ++i) {
+        out.push_back({.limit = false, .index = i});
+    }
+    for (std::size_t i = 0; i < m.limits.size(); ++i) {
+        out.push_back({.limit = true, .index = i, .side = 1.0});
+        out.push_back({.limit = true, .index = i, .side = -1.0});
+    }
     return out;
+}
+
+struct Approach {
+    double gap = 0.0;
+    Row row;  // whose rate is the speed away from the barrier
+};
+
+auto approach(const Built& built, const Barrier& what, const std::vector<Frame>& frames)
+    -> Approach {
+    if (what.limit) {
+        const Limit& l = built.mechanism.limits.at(what.index);
+        Row row = coordinate(built.joints.at(l.joint), frames);
+        const double gap = what.side > 0 ? row.value - l.lower : l.upper - row.value;
+        const auto turned_round = [&what](double v) { return v * what.side; };
+        std::ranges::transform(row.ja, row.ja.begin(), turned_round);
+        std::ranges::transform(row.jb, row.jb.begin(), turned_round);
+        row.rate *= what.side;
+        return {.gap = gap, .row = row};
+    }
+    const Contact& c = built.mechanism.contacts.at(what.index);
+    const Frame& f = frames.at(c.body);
+    Row row{.a = world_body,
+            .b = c.body,
+            .jb = joined(c.normal, cross(c.point, back(f.turn, c.normal))),
+            .rate = dot(c.normal, f.point_speed(c.point))};
+    return {.gap = dot(c.normal, f.point(c.point)) - c.offset, .row = row};
+}
+
+// The sliding of a contact point along two directions of its plane.
+auto along(const Contact& c, const Frame& f, const Vector3& tangent) -> Row {
+    return {.a = world_body,
+            .b = c.body,
+            .jb = joined(tangent, cross(c.point, back(f.turn, tangent))),
+            .rate = dot(tangent, f.point_speed(c.point))};
+}
+
+// Changes the velocities at an impact: those barriers of `near` that are being approached are
+// left with restitution times their speed, and the joints stay satisfied.
+auto strike(const Built& built, double t, const std::vector<Barrier>& near,
+            std::vector<BodyState>& states, std::vector<Impact>& impacts) -> Checked<void> {
+    const auto frames = frames_of(states);
+    if (!frames) {
+        return failed(frames.error(), "no orientation at an impact");
+    }
+    std::vector<Barrier> active;
+    for (const Barrier& what : near) {
+        if (approach(built, what, *frames).row.rate < 0.0) {
+            active.push_back(what);
+        }
+    }
+    const auto restitution = [&](const Barrier& what) {
+        return what.limit ? built.mechanism.limits.at(what.index).restitution
+                          : built.mechanism.contacts.at(what.index).restitution;
+    };
+    const std::vector<Row> joints = rows_of(built.joints, *frames);
+    std::vector<Six> change;
+    std::vector<double> normal;
+    std::vector<double> drag;
+    while (!active.empty()) {
+        std::vector<Row> rows = joints;
+        std::vector<double> right;
+        for (const Row& row : joints) {
+            right.push_back(-row.rate);
+        }
+        for (const Barrier& what : active) {
+            const Row row = approach(built, what, *frames).row;
+            rows.push_back(row);
+            right.push_back(-(1.0 + restitution(what)) * row.rate);
+        }
+        // Sticking first: every contact with friction stops sliding.
+        std::vector<std::pair<Vector3, Vector3>> tangents;
+        for (const Barrier& what : active) {
+            if (what.limit || !(built.mechanism.contacts.at(what.index).friction > 0.0)) {
+                continue;
+            }
+            const Contact& c = built.mechanism.contacts.at(what.index);
+            tangents.push_back(two_across(c.normal));
+            for (const Vector3& direction : {tangents.back().first, tangents.back().second}) {
+                const Row row = along(c, frames->at(c.body), direction);
+                rows.push_back(row);
+                right.push_back(-row.rate);
+            }
+        }
+        change.assign(built.bodies.size(), Six{});
+        const auto stuck = respond(built, rows, right, change);
+        auto lambda = stuck.multipliers.begin() + static_cast<std::ptrdiff_t>(joints.size());
+        normal.assign(lambda, lambda + static_cast<std::ptrdiff_t>(active.size()));
+        lambda += static_cast<std::ptrdiff_t>(active.size());
+        drag.assign(active.size(), 0.0);
+        // Where that needs more than the friction allows, the friction impulse is that limit,
+        // against the direction of sticking, and the normal impulses are found again.
+        std::vector<std::optional<Row>> slides;
+        bool slipping = false;
+        auto pair = tangents.begin();
+        auto p = normal.begin();
+        auto d = drag.begin();
+        for (const Barrier& what : active) {
+            std::optional<Row> slide;
+            if (!what.limit && built.mechanism.contacts.at(what.index).friction > 0.0) {
+                const Contact& c = built.mechanism.contacts.at(what.index);
+                const double first = *lambda++;
+                const double second = *lambda++;
+                const double size = std::hypot(first, second);
+                *d = size;
+                if (size > c.friction * std::max(*p, 0.0) && size > 0.0) {
+                    slipping = true;
+                    const Vector3 way =
+                        (first / size) * pair->first + (second / size) * pair->second;
+                    slide = along(c, frames->at(c.body), way);
+                }
+                ++pair;
+            }
+            slides.push_back(slide);
+            ++p;
+            ++d;
+        }
+        if (slipping) {
+            const std::vector<Row> held(rows.begin(),
+                                        rows.begin() + static_cast<std::ptrdiff_t>(
+                                                           joints.size() + active.size()));
+            const std::vector<double> wanted(right.begin(),
+                                             right.begin() + static_cast<std::ptrdiff_t>(
+                                                                 held.size()));
+            bool settled = false;
+            for (int it = 0; it < 100 && !settled; ++it) {
+                // What the friction impulses do alone, then what holds the rest.
+                change.assign(built.bodies.size(), Six{});
+                auto slide = slides.begin();
+                auto size = normal.begin();
+                auto kept = drag.begin();
+                for (const Barrier& what : active) {
+                    if (*slide) {
+                        const double amount = built.mechanism.contacts.at(what.index).friction *
+                                              std::max(*size, 0.0);
+                        *kept = amount;
+                        const Row& row = **slide;
+                        const Body& body = built.bodies.at(row.b);
+                        const Six by = joined(
+                            (amount / body.mass) * Vector3{row.jb[0], row.jb[1], row.jb[2]},
+                            amount * times(body.inverse,
+                                           Vector3{row.jb[3], row.jb[4], row.jb[5]}));
+                        std::ranges::transform(change.at(row.b), by, change.at(row.b).begin(),
+                                               std::plus{});
+                    }
+                    ++slide;
+                    ++size;
+                    ++kept;
+                }
+                std::vector<double> still = wanted;
+                auto target = still.begin();
+                for (const Row& row : held) {
+                    *target++ -= (row.a == world_body ? 0.0 : six(row.ja, change.at(row.a))) +
+                                 (row.b == world_body ? 0.0 : six(row.jb, change.at(row.b)));
+                }
+                const auto answer = respond(built, held, still, change);
+                double moved = 0.0;
+                double total = 0.0;
+                auto old = normal.begin();
+                for (auto it2 = answer.multipliers.begin() +
+                                static_cast<std::ptrdiff_t>(joints.size());
+                     it2 != answer.multipliers.end(); ++it2, ++old) {
+                    moved = std::max(moved, std::abs(*it2 - *old));
+                    total = std::max(total, std::abs(*it2));
+                    *old = *it2;
+                }
+                settled = moved <= 1e-12 * total;
+            }
+            if (!settled) {
+                return failed(MathError::not_converged, "the friction of an impact does not settle");
+            }
+        }
+        // A barrier that would have to pull is let go of, and the rest solved again.
+        const auto pulling = std::ranges::min_element(normal);
+        if (*pulling >= 0.0) {
+            break;
+        }
+        active.erase(active.begin() + (pulling - normal.begin()));
+    }
+    if (active.empty()) {
+        return {};
+    }
+    const double before = kinetic_and_height(built, states);
+    auto state = states.begin();
+    for (const Six& by : change) {
+        state->velocity = state->velocity + Vector3{by[0], by[1], by[2]};
+        state->angular_velocity = state->angular_velocity + Vector3{by[3], by[4], by[5]};
+        ++state;
+    }
+    auto p = normal.begin();
+    auto d = drag.begin();
+    for (const Barrier& what : active) {
+        impacts.push_back({.time = t,
+                           .at_limit = what.limit,
+                           .index = what.index,
+                           .impulse = *p++,
+                           .friction = *d++});
+    }
+    const auto after = frames_of(states);
+    if (!after) {
+        return failed(after.error(), "no orientation at an impact");
+    }
+    // Newton's restitution with Coulomb friction, or at several points at once, can give the
+    // bodies more energy than they had. There is then no answer to give.
+    if (kinetic_and_height(built, states) > before + 1e-9 * std::abs(before)) {
+        return failed(MathError::not_implemented,
+                      "the impact law would create energy here: friction or several contacts "
+                      "make Newton's restitution inconsistent");
+    }
+    for (const Barrier& what : active) {
+        if (!(approach(built, what, *after).row.rate > built.rest)) {
+            return failed(MathError::not_implemented,
+                          "the motion comes to rest on a plane or a limit, which is not modelled");
+        }
+    }
+    return {};
 }
 
 }  // namespace
@@ -577,24 +1025,40 @@ auto simulate_mechanism(const Mechanism& mechanism, double end, const MotionOpti
         *into = found->power;
         return {};
     };
+    const std::vector<Barrier> walls = barriers(mechanism);
+    for (const Barrier& what : walls) {
+        const Approach at = approach(*built, what, *frames);
+        if (!(at.gap > 1e-9) && !(at.gap > -1e-9 && at.row.rate > options.rest_speed &&
+                                  !what.limit)) {
+            return failed(MathError::domain_error, "the start is at or beyond a plane or a limit");
+        }
+    }
     OdeOptions solver;
     solver.method = OdeMethod::dop853;
     solver.relative = options.relative;
     solver.absolute = options.absolute;
     solver.max_steps = 1'000'000;
-    const auto solved = solve_ivp(rhs, 0.0, y, end, solver);
-    if (!solved) {
-        return failed(MathError::not_converged, "the integration failed");
+    for (const Barrier& what : walls) {
+        solver.events.push_back(OdeEvent{
+            .g = [&built, what, n](double, std::span<const double> state) -> Result<double> {
+                const auto there = frames_of(unpack(state, n));
+                if (!there) {
+                    return make_error<double>(there.error());
+                }
+                return approach(*built, what, *there).gap;
+            },
+            .direction = -1,
+            .terminal = true});
     }
-    for (std::size_t k = 0; k < options.samples; ++k) {
-        const double t = k + 1 == options.samples ? end
-                                                  : end * static_cast<double>(k) /
-                                                        static_cast<double>(options.samples - 1);
-        const auto at = solved->at(t);
-        if (!at) {
-            return failed(at.error(), "no value at a sample");
-        }
-        auto states = unpack(*at, n);
+
+    std::size_t sample = 0;
+    const auto sample_time = [&] {
+        return sample + 1 == options.samples ? end
+                                             : end * static_cast<double>(sample) /
+                                                   static_cast<double>(options.samples - 1);
+    };
+    const auto record = [&](double t, std::span<const double> state) -> Checked<void> {
+        auto states = unpack(state, n);
         const auto there = frames_of(states);
         if (!there) {
             return failed(there.error(), "no orientation at a sample");
@@ -604,8 +1068,69 @@ auto simulate_mechanism(const Mechanism& mechanism, double end, const MotionOpti
         }
         out.times.push_back(t);
         out.energy.push_back(kinetic_and_height(*built, states));
-        out.work.push_back(at->back());
+        out.work.push_back(state.back());
         out.states.push_back(std::move(states));
+        ++sample;
+        return {};
+    };
+    double now = 0.0;
+    while (sample < options.samples) {
+        const auto solved = solve_ivp(rhs, now, y, end, solver);
+        if (!solved) {
+            return failed(MathError::not_converged,
+                          std::format("the integration failed at or after t = {}", now));
+        }
+        const bool stopped = solved->stop_reason() == OdeStop::terminal_event;
+        const double reached = solved->final_time();
+        while (sample < options.samples && (!stopped || sample_time() < reached)) {
+            const auto at = solved->at(sample_time());
+            if (!at) {
+                return failed(at.error(), "no value at a sample");
+            }
+            if (const auto done = record(sample_time(), *at); !done) {
+                return std::unexpected(done.error());
+            }
+        }
+        if (!stopped) {
+            break;
+        }
+        now = reached;
+        y = solved->final_state();
+        auto states = unpack(y, n);
+        // All that have been reached at this instant strike together.
+        const auto there = frames_of(states);
+        if (!there) {
+            return failed(there.error(), "no orientation at an impact");
+        }
+        std::vector<Barrier> near;
+        std::set<std::size_t> hit;
+        for (const OdeEventRecord& event : solved->events()) {
+            hit.insert(event.event);
+        }
+        std::size_t index = 0;
+        for (const Barrier& what : walls) {
+            if (hit.contains(index++) || approach(*built, what, *there).gap <= 1e-9) {
+                near.push_back(what);
+            }
+        }
+        const double before = kinetic_and_height(*built, states);
+        if (const auto done = strike(*built, now, near, states, out.impacts); !done) {
+            return std::unexpected(done.error());
+        }
+        if (out.impacts.size() > options.max_impacts) {
+            return failed(MathError::not_converged, "too many impacts");
+        }
+        y.back() += kinetic_and_height(*built, states) - before;
+        auto into = y.begin();
+        for (const BodyState& b : states) {
+            into += 7;
+            for (const double v : b.velocity) {
+                *into++ = v;
+            }
+            for (const double v : b.angular_velocity) {
+                *into++ = v;
+            }
+        }
     }
     return out;
 }
