@@ -76,6 +76,7 @@ An error returned by the caller's function is passed on unchanged.
   Slow convergence is refused when it is slower than about k^-1.04 for terms of one sign,
   and about k^-0.04 for others.
 - A series such as `1 / (k log^2 k)` converges, but it is refused because it converges too slowly.
+- `sequence_limit` uses elements with 11 <= n <= 1703936. Changes that fall slower than any power of n, such as 1 / log(n), are refused.
 - The test of `3 +- 1/n`, an alternating sequence that converges only as 1/n, sets `relative = 1e-6`.
 - The test of `0.999^k`, a slow geometric series, checks the sum 1000.
 - A product of thousands of factors keeps about 1e-10 relative accuracy, because each factor is rounded (measurement conditions not stated).
@@ -93,6 +94,14 @@ close(t, function_limit([](double x) { return (1.0 - std::cos(x)) / (x * x); }, 
 ```
 
 The test expects the limit of sin(x)/x at 0 to be 1, and the limit of (1 - cos x)/x^2 at 0 to be 0.5, each to within 1e-9 and within the error estimate.
+
+The same file also checks `zeta(2)` and `e`:
+
+```cpp
+// term() wraps a function of a double into a TermFunction, as in the tests.
+infinite_sum(term([](double k) { return 1.0 / (k * k); }), 1);  // zeta(2) = pi^2 / 6
+numerical_derivative([](double x) { return std::exp(x); }, 1.0);  // e
+```
 
 ## Tests
 

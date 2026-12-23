@@ -73,7 +73,7 @@ the angular momentum of the bodies about the origin of the world for one set of 
 | `Load` | struct | `body` (0); `wrench`, a `std::function<Wrench(double, std::span<const BodyState>)>` of time and the states of all bodies |
 | `Bushing` | struct | `a` (`world_body`); `b` (0); `point_a`, `point_b` (zero, in the body frames); `stiffness` (0; force per distance of the points); `damping` (0; force per speed); `torsional_stiffness` (0; torque per angle, from the orientations at the start); `torsional_damping` (0; torque per angular speed) |
 | `Limit` | struct | `joint` (0; index into `joints`); `lower` (-1.0); `upper` (1.0); `restitution` (1.0; `0 < restitution <= 1`) |
-| `JointFriction` | struct | `joint` (0; index into `joints`); `coulomb` (0.0); `viscous` (0.0); `slip` (1e-3; the speed below which the Coulomb part falls off, `> 0`) |
+| `JointFriction` | struct | `joint` (0; index into `joints`); `coulomb` (0.0); `viscous` (0.0); `slip` (1e-3; the speed below which the Coulomb part falls off, `>= 0`; 0 gives exact sticking) |
 | `Contact` | struct | `body` (0); `point` (zero, in the body frame); `normal` (`{0, 0, 1}`, unit length); `offset` (0.0); `restitution` (1.0; `0 < restitution <= 1`); `friction` (0.0) |
 | `Impact` | struct | `time` (0.0); `at_limit` (`false`: a contact); `index` (0; into `limits` or `contacts`); `impulse` (0.0; along the normal, or about the axis; positive); `friction` (0.0; size of the impulse along the plane) |
 | `Mechanism` | struct | `bodies` (vector of `RigidBody`); `joints` (vector of `Joint`); `loads` (vector of `Load`); `gravity` (`{0, 0, -9.81}`); `bushings` (vector of `Bushing`); `limits` (vector of `Limit`); `frictions` (vector of `JointFriction`); `contacts` (vector of `Contact`) |
@@ -113,13 +113,14 @@ mass, or in the world for `world_body`; axes likewise. `axis_b` must start paral
 | `simulate_mechanism` | `domain_error` | A body has no orientation. |
 | `simulate_mechanism` | `domain_error` | A bushing has a body out of range, is between a body and itself, has a point that is not finite, or has a constant that is negative or not finite. |
 | `simulate_mechanism` | `domain_error` | A limit is not on a revolute or prismatic joint; its range is empty or not finite; its range of an angle is outside [-3, 3]; or its restitution is not in `(0, 1]`. |
-| `simulate_mechanism` | `domain_error` | A joint friction is not on a revolute or prismatic joint, has a constant that is negative, or has a `slip` that is not positive. |
+| `simulate_mechanism` | `domain_error` | A joint friction is not on a revolute or prismatic joint, or has a constant that is negative or not finite. |
 | `simulate_mechanism` | `domain_error` | A contact has a body out of range, a point or offset that is not finite, a normal that is not of unit length (within 1e-9), a restitution not in `(0, 1]`, or a negative friction. |
 | `simulate_mechanism` | `domain_error` | The start does not satisfy the joints (error above 1e-8 or rate above 1e-7), or the velocities do not. |
 | `simulate_mechanism` | `domain_error` | The start is at or beyond a contact's plane, or at or beyond a limit's end. |
-| `simulate_mechanism` | `not_converged` | The integration fails, the friction of an impact does not settle, or there are more than `max_impacts` impacts. |
+| `simulate_mechanism` | `not_converged` | The integration fails, the friction of an impact does not settle, there are more than `max_impacts` impacts, or more than 20 `max_impacts` changes of what is held. |
 | `simulate_mechanism` | `not_implemented` | The motion comes to rest on a plane or a limit, which is not modelled. |
 | `simulate_mechanism` | `not_implemented` | The impact law would give the bodies energy: friction or several contacts make Newton's restitution inconsistent. |
+| `simulate_mechanism` | `not_implemented` | No consistent choice of holding, sliding and leaving is found. |
 | `angular_momentum` | `domain_error` | The number of states is not the number of bodies. |
 | `angular_momentum` | (the quaternion's error) | A body's orientation cannot be converted to a rotation. |
 | `angular_momentum` | `overflow` | The result is not finite. |
