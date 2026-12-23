@@ -143,7 +143,7 @@ auto lsm_american_batch(HostView<const BsOption> options, int steps, std::uint64
     if (options.empty()) {
         return 0;
     }
-    constexpr std::uint64_t max_cells = 50000000;
+    constexpr std::uint64_t max_cells = 500000000;
     if (paths < 4 || steps < 1 || steps > 100000 ||
         paths > max_cells / (static_cast<std::uint64_t>(steps) + 1) ||
         cuda::std::any_of(options.begin(), options.end(), [](const BsOption& o) {

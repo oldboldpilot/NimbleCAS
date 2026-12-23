@@ -1105,7 +1105,7 @@ auto main() -> int {
                   auto r_bigsteps = gpu::longstaff_schwartz_american_batch(opts, paths, 100001, seed);
                   t.expect(!r_bigsteps.has_value() && r_bigsteps == std::unexpected(MathError::domain_error),
                            "steps > 100000 -> domain_error");
-                  // paths*(steps+1) > kMaxCells (5e7): steps=100, paths=6e6 -> ~6.06e8 cells.
+                  // paths*(steps+1) > kMaxCells (5e8): steps=100, paths=6e6 -> ~6.06e8 cells.
                   auto r_cells = gpu::longstaff_schwartz_american_batch(opts, 6'000'000, 100, seed);
                   t.expect(!r_cells.has_value() && r_cells == std::unexpected(MathError::domain_error),
                            "paths*(steps+1) over kMaxCells -> domain_error");
