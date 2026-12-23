@@ -28,7 +28,7 @@ over the rationals, [`krylov`](krylov.md).
 - `winding_count`, `contour_eigen`: about 200000 evaluations of the matrix function at most.
 - `EigenOptions::tolerance`: a number in (0, 1), default 1e-10. `max_iterations` defaults to 1000.
 - `lobpcg`: the block has max(`subspace`, 2 k + 8) vectors.
-- `jacobi_svd`: overflow if |A| exceeds 1e150.
+- `jacobi_svd`, `real_jacobi_svd`: `jacobi_svd` gives overflow if the Frobenius norm of A exceeds 1e150. `real_jacobi_svd` takes a matrix of any size and any finite magnitude.
 
 ## Types
 
@@ -47,6 +47,8 @@ over the rationals, [`krylov`](krylov.md).
 | `EigenSpectrum` | `pairs` (the preferred eigenvalue first), `iterations`, and `complete` (true only when an inertia count shows that none is missing). |
 | `Schur` | `q` (unitary) and `t` (upper triangular), with A = Q T Q^*. |
 | `Svd` | `u` (m by r), `values` (descending) and `v` (n by r), with r = min(m, n). |
+| `JacobiLimits` | `tolerance` (0 by default) and `max_sweeps` (80). The sweeps stop when no two columns have a cosine above `tolerance`, which is never taken below 4 eps, or they fail with `not_converged` after `max_sweeps` sweeps. |
+| `RealSvd` | `u` (rows by r, row-major), `values` (descending) and `v` (cols by r, row-major), with r = min(rows, cols). |
 | `ConditionedSolution` | `x` and `amplification`: about the largest relative change of x for a relative change of size 1 in every entry of A and b. Times 1e-16, it is the relative error of x. Near 1, A is singular to rounding. |
 | `Reorthogonalization` | `full` (against the whole basis, with a thick restart) or `selective` (against converged Ritz vectors only, with no restart). |
 | `Preconditioner` | A function r to K r, an approximate inverse of A - shift B. |
@@ -76,6 +78,9 @@ over the rationals, [`krylov`](krylov.md).
 | `schur_decomposition(a)` | The `Schur` form, by Hessenberg reduction and shifted QR. |
 | `general_eigen(a)` | All eigenpairs of a square matrix, largest modulus first. For a defective or nearly defective matrix, the residual can be small while the value is not accurate. |
 | `jacobi_svd(a)` | The `Svd` by one-sided Jacobi. The relative error of each singular value is about 1e-16 times the condition number of A, with its columns (rows, if m < n) scaled to length 1. A singular value below 1e-290 of the largest has no such accuracy. |
+| `real_jacobi_svd(rows, cols, a, limits)` | The `RealSvd` of a real `rows` by `cols` row-major matrix, by the same one-sided Jacobi kernel, in real arithmetic. Domain error for a wrong length, an empty matrix or an entry that is not finite. |
+
+There is one Jacobi SVD kernel. `jacobi_svd` and `real_jacobi_svd` are its two entry points, and `nimblecas::svd`, `lti::thin_svd` and `numeric_forms::complex_svd` all use it. The `svd` and `numeric_forms` modules add their own completion and sign conventions on top.
 
 ### Symmetric tridiagonal matrices
 
@@ -142,7 +147,7 @@ These take a `diagonal` of n entries and an `off` of n - 1 entries.
 | `not_converged` | The tolerance was not met within the iteration limit (nothing is returned in its place); `power_iteration` with two eigenvalues of equal modulus; a count or contour that does not finish within its limits. |
 | `undefined_value` | `inertia_below` at a shift within rounding of an eigenvalue. |
 | `not_implemented` | Jacobi-Davidson for a non-Hermitian pencil; contour problems too large for the block Hankel matrices. |
-| `overflow` | Entries too large for the dense kernels; `jacobi_svd` with |A| above 1e150. |
+| `overflow` | Entries too large for the dense kernels; `jacobi_svd` with a Frobenius norm above 1e150. |
 | `division_by_zero` | `solve_linear` and `solve_conditioned` with a zero pivot. |
 
 ## Notes on accuracy
