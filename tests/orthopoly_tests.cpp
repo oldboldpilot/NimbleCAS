@@ -31,15 +31,16 @@ auto main() -> int {
     return TestSuite("nimblecas.orthopoly")
         .test("large_orders_whose_coefficients_fit",
               [](TestContext& t) {
-                  // Leading coefficient of P_n is C(2n, n) / 2^n, and P_30(0) = -C(30, 15) / 2^30.
-                  const auto p = nimblecas::legendre(30);
-                  t.expect(p.has_value(), "P_30 fits");
+                  // The leading coefficient of P_n is C(2n, n) / 2^n, and for n = 2m + 1 the
+                  // coefficient of x is (-1)^m (2m+1) C(2m, m) / 4^m.
+                  const auto p = nimblecas::legendre(31);
+                  t.expect(p.has_value(), "P_31 fits");
                   if (p) {
                       t.expect(p->leading_coefficient() ==
-                                   Rational::make(7391536347803839, 67108864).value(),
-                               "leading coefficient of P_30");
-                      t.expect(p->coefficient(0) == Rational::make(-9694845, 67108864).value(),
-                               "P_30(0)");
+                                   Rational::make(14544636039226909, 67108864).value(),
+                               "leading coefficient of P_31");
+                      t.expect(p->coefficient(1) == Rational::make(-300540195, 67108864).value(),
+                               "P_31'(0)");
                   }
                   // L_n(x) = 1 - n x + ... + (-x)^n / n!.
                   const auto l = nimblecas::laguerre(20);
