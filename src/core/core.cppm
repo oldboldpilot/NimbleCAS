@@ -252,9 +252,8 @@ struct ParsedNumber {
 template <typename T, typename... Format>
 [[nodiscard]] auto parse_number(std::string_view text, T& out, Format... format) noexcept
     -> ParsedNumber {
-    const auto first = std::to_address(text.begin());
-    const auto read = std::from_chars(first, std::to_address(text.end()), out, format...);
-    return {read.ec, static_cast<std::size_t>(read.ptr - first)};
+    const auto read = std::from_chars(text.data(), text.data() + text.size(), out, format...);
+    return {read.ec, static_cast<std::size_t>(std::distance(text.data(), read.ptr))};
 }
 
 }  // namespace nimblecas

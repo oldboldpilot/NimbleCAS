@@ -32,7 +32,7 @@ practical floor and the scalar path is the portable correctness fallback.
 All kernels are strictly **elementwise** (`out[i] = f(a[i], b[i], …)`), so every
 ISA path produces **bit-identical** results regardless of vector width. The
 fused kernels use `std::fma` on the scalar/AVX tiers (single rounding) so they
-match the vector `_mm*_fmadd` paths exactly. Reductions whose result depends on
+match the fused vector paths exactly. Reductions whose result depends on
 summation order are deliberately **excluded** from this module.
 
 ## `enum class Isa : std::uint8_t`
@@ -72,7 +72,7 @@ at once (see [`Polynomial::evaluate_batch`](polynomial.md)).
 kernel): Cody-Waite range reduction to `|r| ≤ ln2/2`, a degree-13 Horner polynomial, then a
 `2^k` exponent construction. Like every kernel here it is **bit-identical across ISAs** — the
 AVX-512 path (which additionally needs AVX512DQ; an AVX512F-only part falls back) and the scalar
-reference use the same `std::fma`/`_mm512_fmadd` order, so results reproduce across hosts. It is
+reference use the same order of fused multiply-adds, so results reproduce across hosts. It is
 **accurate to 1 ulp** vs libm and validated in `simd_tests`. **Domain (honesty boundary):** defined
 for `|x| ≲ 700` — the whole representable-`exp` range, which contains every finance exponential;
 inputs that would overflow (`x ≳ 709`) or underflow (`x ≲ -745`) double are out of contract
@@ -82,7 +82,7 @@ serial European MC, and the per-step exponentials of the Asian and Longstaff-Sch
 
 `log_into` / `log_one` are the matching **deterministic vector logarithm**: a bit-manipulation
 mantissa/exponent split, the `atanh` series `1 + z/3 + z²/5 + …` on `s = (m-1)/(m+1)` (mantissa
-centred in `[√2/2, √2)`), then an `e·ln2` recombination — all `std::fma` / `_mm512_fmadd` in the
+centred in `[√2/2, √2)`), then an `e·ln2` recombination — all fused multiply-adds in the
 same order, so the scalar `log_one` and the AVX-512 `log_into` are **bit-identical** (Rule 55) and
 reproduce across hosts. **Accurate to ~1 ulp** on the tail domain (validated in `simd_tests`).
 **Domain (honesty boundary):** finite, **positive, normal** `x`; `x ≤ 0`, subnormal, `inf`/`NaN`
