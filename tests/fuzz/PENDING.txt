@@ -3,7 +3,6 @@
 bondstrat
 calcvar
 celestial
-cheigen
 compsense
 constants
 control
@@ -28,7 +27,6 @@ integrate
 inteq
 interpolation
 jit
-krylov
 laplace
 marketdata
 matstruct
