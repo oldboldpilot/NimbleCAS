@@ -39,12 +39,12 @@ constexpr std::int64_t kMaxAskeyOrder = 200;
 // M_n(x; beta, c) (18.20.7) and C_n(x; a) (18.20.8).
 [[nodiscard]] auto meixner_polynomial(std::int64_t n, const BigRational& beta, const BigRational& c) -> Result<BigRationalPoly>;
 [[nodiscard]] auto charlier_polynomial(std::int64_t n, const BigRational& a) -> Result<BigRationalPoly>;
-struct GaussianRational {
+struct RationalComplex {
     BigRational re;
     BigRational im;
 };
 // p_n(x; a, b, conj(a), conj(b)) (18.20.9), which has real coefficients.
-[[nodiscard]] auto continuous_hahn_polynomial(std::int64_t n, const GaussianRational& a, const GaussianRational& b) -> Result<BigRationalPoly>;
+[[nodiscard]] auto continuous_hahn_polynomial(std::int64_t n, const RationalComplex& a, const RationalComplex& b) -> Result<BigRationalPoly>;
 // P_n^(lambda)(x; phi) with t = tan(phi / 2), so that cos(phi) and sin(phi) are rational (18.20.10).
 [[nodiscard]] auto meixner_pollaczek_polynomial(std::int64_t n, const BigRational& lambda, const BigRational& t) -> Result<BigRationalPoly>;
 

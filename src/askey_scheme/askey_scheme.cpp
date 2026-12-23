@@ -95,19 +95,19 @@ auto shifted(const Result<Poly>& f) -> Result<Poly> {
     return f.transform([](const Poly& p) { return substituted(p, num(-1), num(2)); });
 }
 
-auto operator+(const GaussianRational& a, const GaussianRational& b) -> GaussianRational { return {a.re + b.re, a.im + b.im}; }
-auto operator*(const GaussianRational& a, const GaussianRational& b) -> GaussianRational { return {a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re}; }
+auto operator+(const RationalComplex& a, const RationalComplex& b) -> RationalComplex { return {a.re + b.re, a.im + b.im}; }
+auto operator*(const RationalComplex& a, const RationalComplex& b) -> RationalComplex { return {a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re}; }
 struct ComplexPoly {
     Poly re;
     Poly im;
 };
-auto multiplied(const ComplexPoly& p, const GaussianRational& c) -> ComplexPoly {
+auto multiplied(const ComplexPoly& p, const RationalComplex& c) -> ComplexPoly {
     return {p.re.scale(c.re).subtract(p.im.scale(c.im)), p.re.scale(c.im).add(p.im.scale(c.re))};
 }
-auto rising(const GaussianRational& a, std::int64_t from, std::int64_t to) -> GaussianRational {
-    GaussianRational out{num(1), num(0)};
+auto rising(const RationalComplex& a, std::int64_t from, std::int64_t to) -> RationalComplex {
+    RationalComplex out{num(1), num(0)};
     for (std::int64_t k = from; k < to; ++k) {
-        out = out * (a + GaussianRational{num(k), num(0)});
+        out = out * (a + RationalComplex{num(k), num(0)});
     }
     return out;
 }
@@ -185,18 +185,18 @@ auto charlier_polynomial(std::int64_t n, const BigRational& a) -> Result<BigRati
     return newton_sum(
         n, num(1), [&](std::int64_t k) { return num(n - k); }, [&](std::int64_t k) { return num(k + 1) * a; }, [](std::int64_t k) { return linear(num(k), num(-1)); });
 }
-auto continuous_hahn_polynomial(std::int64_t n, const GaussianRational& a, const GaussianRational& b) -> Result<BigRationalPoly> {
+auto continuous_hahn_polynomial(std::int64_t n, const RationalComplex& a, const RationalComplex& b) -> Result<BigRationalPoly> {
     if (const auto e = refusal(n)) {
         return make_error<Poly>(*e);
     }
-    const GaussianRational first{num(2) * a.re, num(0)};
-    const GaussianRational second{a.re + b.re, a.im - b.im};
+    const RationalComplex first{num(2) * a.re, num(0)};
+    const RationalComplex second{a.re + b.re, a.im - b.im};
     const Q s = num(2) * (a.re + b.re) - num(1);
     ComplexPoly sum;
     ComplexPoly product{Poly::constant(num(1)), {}};
     Q term = num(1);
     for (std::int64_t k = 0; k <= n; ++k) {
-        const GaussianRational weight = GaussianRational{term, num(0)} * rising(first, k, n) * rising(second, k, n);
+        const RationalComplex weight = RationalComplex{term, num(0)} * rising(first, k, n) * rising(second, k, n);
         const ComplexPoly part = multiplied(product, weight);
         sum = {sum.re.add(part.re), sum.im.add(part.im)};
         term = term * num(k - n) * (num(n + k) + s) * num(k + 1).reciprocal().value_or(Q{});

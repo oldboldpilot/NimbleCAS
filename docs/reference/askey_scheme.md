@@ -21,8 +21,8 @@ The results are exact. This module has no floating-point accuracy.
 | `krawtchouk_polynomial` | `auto krawtchouk_polynomial(std::int64_t n, const BigRational& p, std::int64_t N) -> Result<BigRationalPoly>` | K_n(x; p, N), DLMF 18.20.6, for 0 <= n <= N |
 | `meixner_polynomial` | `auto meixner_polynomial(std::int64_t n, const BigRational& beta, const BigRational& c) -> Result<BigRationalPoly>` | M_n(x; beta, c), DLMF 18.20.7 |
 | `charlier_polynomial` | `auto charlier_polynomial(std::int64_t n, const BigRational& a) -> Result<BigRationalPoly>` | C_n(x; a), DLMF 18.20.8 |
-| `GaussianRational` | `struct GaussianRational { BigRational re; BigRational im; }` | a complex number with rational real and imaginary parts |
-| `continuous_hahn_polynomial` | `auto continuous_hahn_polynomial(std::int64_t n, const GaussianRational& a, const GaussianRational& b) -> Result<BigRationalPoly>` | p_n(x; a, b, conj(a), conj(b)), DLMF 18.20.9. The coefficients are real. |
+| `RationalComplex` | `struct RationalComplex { BigRational re; BigRational im; }` | a complex number with rational real and imaginary parts |
+| `continuous_hahn_polynomial` | `auto continuous_hahn_polynomial(std::int64_t n, const RationalComplex& a, const RationalComplex& b) -> Result<BigRationalPoly>` | p_n(x; a, b, conj(a), conj(b)), DLMF 18.20.9. The coefficients are real. |
 | `meixner_pollaczek_polynomial` | `auto meixner_pollaczek_polynomial(std::int64_t n, const BigRational& lambda, const BigRational& t) -> Result<BigRationalPoly>` | P_n^(lambda)(x; phi) with t = tan(phi / 2), so that cos(phi) and sin(phi) are rational. DLMF 18.20.10. |
 | `wilson_polynomial` | `auto wilson_polynomial(std::int64_t n, const BigRational& a, const BigRational& b, const BigRational& c, const BigRational& d) -> Result<BigRationalPoly>` | W_n(y; a, b, c, d) in y = x^2, DLMF 18.26.1. It is symmetric in the parameters. |
 | `continuous_dual_hahn_polynomial` | `auto continuous_dual_hahn_polynomial(std::int64_t n, const BigRational& a, const BigRational& b, const BigRational& c) -> Result<BigRationalPoly>` | S_n(y; a, b, c) in y = x^2, DLMF 18.26.2. It is symmetric in the parameters. |

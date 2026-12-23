@@ -125,8 +125,8 @@ auto wilson(std::int64_t n, std::int64_t p, std::int64_t q, std::int64_t s, std:
     return both(first, both(both(same(h, continuous_dual_hahn_polynomial(n, b, a, c), "S: a, b"), same(h, continuous_dual_hahn_polynomial(n, c, b, a), "S: a, c")), lead));
 }
 auto continuous(std::int64_t n, std::int64_t p, std::int64_t q, std::int64_t s, std::int64_t u, std::int64_t point) -> fuzz::Verdict {
-    const GaussianRational a{twelfth(p), twelfth(q)};
-    const GaussianRational b{twelfth(s), twelfth(u)};
+    const RationalComplex a{twelfth(p), twelfth(q)};
+    const RationalComplex b{twelfth(s), twelfth(u)};
     const Q x = twelfth(point);
     const auto swap = same(continuous_hahn_polynomial(n, a, b), continuous_hahn_polynomial(n, b, a), "a, b");
     const auto mirror = same(at(continuous_hahn_polynomial(n, a, b), num(0) - x), at(continuous_hahn_polynomial(n, {a.re, num(0) - a.im}, {b.re, num(0) - b.im}), x).transform([&](const Q& v) { return v * sign(n); }), "-x");
