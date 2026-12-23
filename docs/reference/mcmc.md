@@ -187,3 +187,10 @@ chain_variance(empty).error();        // domain_error
 - [`nimblecas.core`](core.md) — the `Result<T>` / `MathError` railway every
   return type rides on.
 - [Documentation hub](../Index.md)
+
+## Limits
+
+More than 2^26 steps in all (`burn_in + samples`, times the number of chains) is
+`not_implemented`. A step or starting point that is not finite, or an empty density, is
+`domain_error`; `chain_mean` and `chain_variance` report `overflow` when a sum leaves the range
+of a double.
