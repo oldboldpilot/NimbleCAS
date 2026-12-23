@@ -30,6 +30,8 @@ Depends on [`statbase`](statbase.md) and [`rng`](rng.md).
   - `dbscan` and `silhouette`: at most 20000 observations;
   - `classical_scaling`: at most 1000 objects.
 - Signs of components, loadings and canonical weights are a convention of the eigen solver.
+- `canonical_correlation` gives `undefined_value` when a canonical correlation is 1e-7 or less, since its paired direction is then undetermined.
+
 
 ## API
 
@@ -96,7 +98,7 @@ Depends on [`statbase`](statbase.md) and [`rng`](rng.md).
 | Error | When |
 | :--- | :--- |
 | `domain_error` | Shapes that do not match; too few observations; non-finite data; a bad option; a singular covariance that must be inverted; `k` larger than the number of distinct rows; a factor count with negative degrees of freedom; fewer than `dimensions` positive eigenvalues in `classical_scaling`; a size limit above. |
-| `undefined_value` | A constant variable where its scale is needed; a Heywood case (a uniqueness driven to zero) in `factor_analysis`; a zero canonical correlation; a mixture in which every component collapses. |
+| `undefined_value` | A constant variable where its scale is needed; a Heywood case (a uniqueness driven to zero) in `factor_analysis`; a canonical correlation of 1e-7 or less; a mixture in which every component collapses. |
 | `not_converged` | An iteration ran out. |
 | `overflow` | A finite input without a finite result. |
 

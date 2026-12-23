@@ -46,6 +46,7 @@ Lists of digits begin with the least significant digit, unless they are texts.
 | :--- | :--- |
 | `karatsuba_multiply(a, b)` | The product, by Karatsuba's method: time O(n^1.585). |
 | `transform_multiply(a, b)` | The product, by number-theoretic transforms modulo three primes and the Chinese remainder theorem: time O(n lg n). |
+| `toom_multiply(a, b)` | The product, by the three-way method of Toom and Cook: time O(n^1.465), with values at 0, 1, -1, 2 and infinity. In measurements one of the other two was faster at every size, so `fast_multiply` does not use it. |
 | `fast_multiply(a, b)` | The product, by whichever of these suits the size. |
 | `newton_divmod(a, b)` | The quotient and remainder of `a` by `b`, as a pair, by Newton's iteration for the reciprocal of `b`. Division by zero is an error. |
 | `fast_divmod(a, b)` | The same pair, by whichever method suits the size. |
@@ -91,12 +92,22 @@ Lists of digits begin with the least significant digit, unless they are texts.
 | Function | Takes and returns |
 | :--- | :--- |
 | `is_addition_chain(chain)` | Whether the list is an addition chain: it starts at 1, ascends, and each number is the sum of two earlier ones. |
+| `power_tree_chain(n)` | The path to n in the power tree, which grows level by level. Shortest for most small n; the first exception is 77. Overflow for n above 2^22. |
 | `binary_chain(n)` | The chain of the binary method, from the top bit. Domain error for n = 0. |
 | `windowed_chain(n, bits)` | The chain with groups of up to `bits` bits that begin and end with a one. The odd powers up to the greatest one used come first. |
 | `optimal_chain(n, budget)` | A shortest chain for n, by iterative deepening over all chains. Takes exponential time: quick for n below a few hundred. Not converged after `budget` partial chains. |
 | `power_by_chain(x, chain, multiply)` | x to the power of the last number of the chain, using `multiply` on any type with an associative product. Domain error if the list is not an addition chain. |
 
 A chain of r + 1 numbers computes x^n with r multiplications.
+
+## Greatest common divisors
+
+| Function | Takes and returns |
+| :--- | :--- |
+| `binary_gcd(a, b)` | The greatest common divisor, by shifts and differences only. |
+| `lehmer_gcd(a, b)` | The greatest common divisor. Euclid's algorithm runs on the leading 62 bits while they decide the quotients; the long numbers then make those steps at once. |
+
+Both are never negative, and the gcd of 0 and 0 is 0. They give what `BigInt::gcd` gives.
 
 ## Errors
 
@@ -105,7 +116,7 @@ A chain of r + 1 numbers computes x^n with r multiplications.
 | `division_by_zero` | `newton_divmod` or `fast_divmod` with a zero divisor. |
 | `domain_error` | A negative number where it is not allowed; a base, digit, radix or modulus out of range; moduli with a common factor; a Montgomery modulus that is even or too large; a list that is not an addition chain; n = 0 in the chain functions. |
 | `syntax_error` | `from_decimal` of text that is not an integer. |
-| `overflow` | `optimal_chain` for n above 2^62. |
+| `overflow` | `optimal_chain` for n above 2^62; `power_tree_chain` for n above 2^22. |
 | `not_converged` | `optimal_chain` used up its budget. |
 
 ## Example

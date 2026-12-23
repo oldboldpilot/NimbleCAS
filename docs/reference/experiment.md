@@ -83,7 +83,7 @@ Depends on [`statbase`](statbase.md), [`rng`](rng.md) and [`special`](special.md
 
 | Function | Result |
 | :--- | :--- |
-| `noncentral_t_cdf(t, df, noncentrality)` | The distribution function of the noncentral t at `t`. |
+| `noncentral_t_cdf(t, df, noncentrality)` | The distribution function of the noncentral t at `t`: the mean over the mixing variable u = sqrt(chi-square / df) of Phi(t u - noncentrality). The integral is a trapezoid rule in log u. |
 | `noncentral_f_cdf(f, df1, df2, noncentrality)` | The distribution function of the noncentral F at `f`. |
 
 ### Power and sample size
