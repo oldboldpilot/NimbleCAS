@@ -62,6 +62,7 @@ auto bind_exotics(Library& library) -> void;
 auto bind_expand(Library& library) -> void;
 auto bind_experiment(Library& library) -> void;
 auto bind_extrapolation(Library& library) -> void;
+auto bind_extremal_combinatorics(Library& library) -> void;
 auto bind_factor(Library& library) -> void;
 auto bind_fft(Library& library) -> void;
 auto bind_filter(Library& library) -> void;
@@ -242,6 +243,7 @@ auto bind_all(Library& library) -> void {
     bind_expand(library);
     bind_experiment(library);
     bind_extrapolation(library);
+    bind_extremal_combinatorics(library);
     bind_factor(library);
     bind_fft(library);
     bind_filter(library);

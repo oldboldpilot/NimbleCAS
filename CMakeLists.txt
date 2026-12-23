@@ -3580,6 +3580,19 @@ target_link_libraries(graph_realization_tests
 add_test(NAME graph_realization_tests COMMAND graph_realization_tests)
 nimblecas_add_fuzz(graph_realization nimblecas_bigint nimblecas_graph)
 
+# ---- nimblecas.extremal_combinatorics : Turan, Ramsey, Kruskal and Katona, sunflowers ----
+add_library(nimblecas_extremal_combinatorics ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_extremal_combinatorics PUBLIC
+  FILE_SET CXX_MODULES FILES src/extremal_combinatorics/extremal_combinatorics.cppm)
+target_sources(nimblecas_extremal_combinatorics PRIVATE src/extremal_combinatorics/extremal_combinatorics.cpp)
+target_link_libraries(nimblecas_extremal_combinatorics
+  PUBLIC nimblecas_bigint nimblecas_bigrational nimblecas_graph nimblecas_core std_module)
+add_executable(extremal_combinatorics_tests tests/extremal_combinatorics_tests.cpp)
+target_link_libraries(extremal_combinatorics_tests
+  PRIVATE nimblecas_extremal_combinatorics nimblecas_bigint nimblecas_bigrational nimblecas_graph nimblecas_core nimblecas_testing std_module)
+add_test(NAME extremal_combinatorics_tests COMMAND extremal_combinatorics_tests)
+nimblecas_add_fuzz(extremal_combinatorics nimblecas_bigint nimblecas_bigrational nimblecas_graph)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC
