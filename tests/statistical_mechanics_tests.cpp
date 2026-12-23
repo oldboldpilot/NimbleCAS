@@ -85,6 +85,12 @@ auto ising(TestContext& t) -> void {
     t.expect(ising_state_counts(1, 3, false).value() == std::vector<std::int64_t>{2, 4, 2}, "three spins");
     near(t, ising_chain(1, 0, 2).value().energy, -std::tanh(0.5), 1e-15, "chain");
     near(t, ising_ring_log_partition(1, 0.5, 1, 1).value(), std::log(std::exp(1.5) + std::exp(0.5)), 1e-15, "a ring of one");
+    // Without a coupling every spin is on its own, and the smaller eigenvalue is 0 for any field and temperature.
+    for (const double h : {-1.1954, 0.3, 7.7}) {
+        near(t, ising_ring_log_partition(0, h, 0.1, 1).value_or(0), std::log1p(std::exp(-20 * std::abs(h))) + 10 * std::abs(h), 1e-14,
+             "one free spin");
+    }
+    near(t, ising_chain(1e-20, 0.5, 1).value().correlation_length, 0.021602036923588946, 1e-13, "a coupling that rounding hides");  // mpmath
     // z J = 2, T = 1: m = tanh 2m.
     near(t, mean_field_magnetization(0.5, 4, 0, 1).value(), 0.9575040240772687, 1e-14, "mean field");
 }
