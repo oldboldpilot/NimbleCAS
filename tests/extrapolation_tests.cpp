@@ -297,5 +297,22 @@ auto main() -> int {
                   auto b = nx::van_wijngaarden(empty);
                   t.expect(!b && b == std::unexpected(MathError::domain_error), "empty -> domain_error");
               })
+        .test("limits_and_non_finite_data_are_refused",
+              [](TestContext& t) {
+                  const std::function<double(double)> line = [](double x) { return x; };
+                  const auto most = std::numeric_limits<std::size_t>::max();
+                  const auto deep = nimblecas::romberg(line, 0.0, 1.0, 25);
+                  const auto endless = nimblecas::richardson_derivative(line, 0.0, 1.0, most);
+                  t.expect(!deep && deep.error_or(nimblecas::MathError::domain_error) ==
+                                        nimblecas::MathError::not_implemented,
+                           "25 levels of romberg");
+                  t.expect(!endless && endless.error_or(nimblecas::MathError::domain_error) ==
+                                           nimblecas::MathError::not_implemented,
+                           "SIZE_MAX derivative levels");
+                  const std::vector<double> bad{1.0, std::numeric_limits<double>::quiet_NaN(), 2.0};
+                  t.expect(nimblecas::wynn_epsilon(std::span<const double>{bad}) ==
+                               std::unexpected(nimblecas::MathError::domain_error),
+                           "NaN term");
+              })
         .run();
 }

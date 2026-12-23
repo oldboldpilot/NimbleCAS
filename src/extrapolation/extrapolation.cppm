@@ -33,6 +33,12 @@ import nimblecas.ratpoly;   // Rational — exact reduced int64 fraction
 
 export namespace nimblecas {
 
+// Limits. The table methods (richardson_tableau, wynn_epsilon, levin_*, theta, rho) take at
+// most 2048 terms and euler_transform 1024; richardson_derivative takes at most 60 levels and
+// romberg 24, since level i costs 2^i evaluations. Beyond these the answer is not_implemented.
+// The double forms refuse a NaN or infinite argument or sample (domain_error) and report a
+// result that leaves the range of a double as overflow. An empty function is domain_error.
+
 // ---------------------------------------------------------------------------
 // Function-sampling callbacks.
 // ---------------------------------------------------------------------------
@@ -257,7 +263,10 @@ namespace {
     const Rational one = Rational::from_int(1);
     for (std::size_t j = 1; j < n; ++j) {
         // denom = r^{p*j} - 1  (>= 3 for r>=2, p>=1, j>=1; never zero, but guarded).
-        const std::int64_t exp = p * static_cast<std::int64_t>(j);
+        std::int64_t exp = 0;
+        if (__builtin_mul_overflow(p, static_cast<std::int64_t>(j), &exp)) {
+            return make_error<RationalTableau>(MathError::overflow);
+        }
         auto powr = rat_int_pow(r, exp);
         if (!powr) {
             return make_error<RationalTableau>(powr.error());
@@ -346,7 +355,7 @@ auto richardson_step(const Rational& a_h, const Rational& a_hr, std::int64_t r,
     return num->divide(*denom);
 }
 
-auto richardson_step(double a_h, double a_hr, double r, double p) -> Result<double> {
+auto richardson_step_on_doubles(double a_h, double a_hr, double r, double p) -> Result<double> {
     if (!(r > 1.0) || !(p > 0.0)) {
         return make_error<double>(MathError::domain_error);
     }
@@ -362,13 +371,16 @@ auto richardson_step(double a_h, double a_hr, double r, double p) -> Result<doub
 
 auto richardson_tableau(std::span<const Rational> a, std::int64_t r, std::int64_t p)
     -> Result<RationalTableau> {
+    if (a.size() > 2048) {
+        return make_error<RationalTableau>(MathError::not_implemented);
+    }
     if (a.empty()) {
         return make_error<RationalTableau>(MathError::domain_error);
     }
     return build_columns_exact(std::vector<Rational>(a.begin(), a.end()), r, p);
 }
 
-auto richardson_tableau(std::span<const double> a, double r, double p) -> Result<DoubleTableau> {
+auto richardson_tableau_on_doubles(std::span<const double> a, double r, double p) -> Result<DoubleTableau> {
     if (a.empty()) {
         return make_error<DoubleTableau>(MathError::domain_error);
     }
@@ -377,8 +389,10 @@ auto richardson_tableau(std::span<const double> a, double r, double p) -> Result
 
 // --- Richardson-accelerated derivative --------------------------------------
 
-auto richardson_derivative(const RealFunction& f, double x, double h0, std::size_t levels)
-    -> Result<DoubleTableau> {
+auto richardson_derivative_on_doubles(const RealFunction& f, double x, double h0, std::size_t levels) -> Result<DoubleTableau> {
+    if (levels > 60) {
+        return make_error<DoubleTableau>(MathError::not_implemented);
+    }
     if (h0 == 0.0) {
         return make_error<DoubleTableau>(MathError::domain_error);
     }
@@ -393,6 +407,12 @@ auto richardson_derivative(const RealFunction& f, double x, double h0, std::size
 
 auto richardson_derivative_exact(const ExactFunction& f, const Rational& x, const Rational& h0,
                                  std::size_t levels) -> Result<RationalTableau> {
+    if (!f) {
+        return make_error<RationalTableau>(MathError::domain_error);
+    }
+    if (levels > 60) {
+        return make_error<RationalTableau>(MathError::not_implemented);
+    }
     if (h0.is_zero()) {
         return make_error<RationalTableau>(MathError::domain_error);
     }
@@ -443,8 +463,10 @@ auto richardson_derivative_exact(const ExactFunction& f, const Rational& x, cons
 
 // --- Romberg integration ----------------------------------------------------
 
-auto romberg(const RealFunction& f, double a, double b, std::size_t levels)
-    -> Result<DoubleTableau> {
+auto romberg_on_doubles(const RealFunction& f, double a, double b, std::size_t levels) -> Result<DoubleTableau> {
+    if (levels > 24) {
+        return make_error<DoubleTableau>(MathError::not_implemented);
+    }
     if (b < a) {
         return make_error<DoubleTableau>(MathError::domain_error);
     }
@@ -469,6 +491,12 @@ auto romberg(const RealFunction& f, double a, double b, std::size_t levels)
 
 auto romberg_exact(const ExactFunction& f, const Rational& a, const Rational& b,
                    std::size_t levels) -> Result<RationalTableau> {
+    if (!f) {
+        return make_error<RationalTableau>(MathError::domain_error);
+    }
+    if (levels > 24) {
+        return make_error<RationalTableau>(MathError::not_implemented);
+    }
     // b < a is a domain error; compute (b - a) and check its sign.
     auto span_r = b.subtract(a);
     if (!span_r) {
@@ -602,7 +630,7 @@ auto aitken(std::span<const Rational> x) -> Result<std::vector<Rational>> {
     return out;
 }
 
-auto aitken(std::span<const double> x) -> Result<std::vector<double>> {
+auto aitken_on_doubles(std::span<const double> x) -> Result<std::vector<double>> {
     if (x.size() < 3) {
         return make_error<std::vector<double>>(MathError::domain_error);
     }
@@ -622,6 +650,9 @@ auto aitken(std::span<const double> x) -> Result<std::vector<double>> {
 // --- Wynn's epsilon algorithm -----------------------------------------------
 
 auto wynn_epsilon(std::span<const Rational> s) -> Result<Rational> {
+    if (s.size() > 2048) {
+        return make_error<Rational>(MathError::not_implemented);
+    }
     const std::size_t N = s.size();
     if (N < 3) {
         return make_error<Rational>(MathError::domain_error);
@@ -659,7 +690,7 @@ auto wynn_epsilon(std::span<const Rational> s) -> Result<Rational> {
     return cols[k_best][0];
 }
 
-auto wynn_epsilon(std::span<const double> s) -> Result<double> {
+auto wynn_epsilon_on_doubles(std::span<const double> s) -> Result<double> {
     const std::size_t N = s.size();
     if (N < 3) {
         return make_error<double>(MathError::domain_error);
@@ -830,6 +861,9 @@ namespace {
 // --- Levin transforms -------------------------------------------------------
 
 auto levin_t(std::span<const Rational> s) -> Result<Rational> {
+    if (s.size() > 2048) {
+        return make_error<Rational>(MathError::not_implemented);
+    }
     if (s.size() < 2) {
         return make_error<Rational>(MathError::domain_error);
     }
@@ -841,6 +875,9 @@ auto levin_t(std::span<const Rational> s) -> Result<Rational> {
 }
 
 auto levin_u(std::span<const Rational> s) -> Result<Rational> {
+    if (s.size() > 2048) {
+        return make_error<Rational>(MathError::not_implemented);
+    }
     if (s.size() < 2) {
         return make_error<Rational>(MathError::domain_error);
     }
@@ -860,6 +897,9 @@ auto levin_u(std::span<const Rational> s) -> Result<Rational> {
 }
 
 auto levin_v(std::span<const Rational> s) -> Result<Rational> {
+    if (s.size() > 2048) {
+        return make_error<Rational>(MathError::not_implemented);
+    }
     const std::size_t N = s.size();
     if (N < 3) {
         return make_error<Rational>(MathError::domain_error);
@@ -891,7 +931,7 @@ auto levin_v(std::span<const Rational> s) -> Result<Rational> {
     return levin_core(s.first(N - 1), omega);
 }
 
-auto levin_t(std::span<const double> s) -> Result<double> {
+auto levin_t_on_doubles(std::span<const double> s) -> Result<double> {
     const std::size_t N = s.size();
     if (N < 2) {
         return make_error<double>(MathError::domain_error);
@@ -904,7 +944,7 @@ auto levin_t(std::span<const double> s) -> Result<double> {
     return levin_core_d(s, a);
 }
 
-auto levin_u(std::span<const double> s) -> Result<double> {
+auto levin_u_on_doubles(std::span<const double> s) -> Result<double> {
     const std::size_t N = s.size();
     if (N < 2) {
         return make_error<double>(MathError::domain_error);
@@ -917,7 +957,7 @@ auto levin_u(std::span<const double> s) -> Result<double> {
     return levin_core_d(s, omega);
 }
 
-auto levin_v(std::span<const double> s) -> Result<double> {
+auto levin_v_on_doubles(std::span<const double> s) -> Result<double> {
     const std::size_t N = s.size();
     if (N < 3) {
         return make_error<double>(MathError::domain_error);
@@ -941,6 +981,9 @@ auto levin_v(std::span<const double> s) -> Result<double> {
 // --- Euler transformation ---------------------------------------------------
 
 auto euler_transform(std::span<const Rational> a) -> Result<Rational> {
+    if (a.size() > 1024) {
+        return make_error<Rational>(MathError::not_implemented);
+    }
     const std::size_t N = a.size();
     if (N == 0) {
         return make_error<Rational>(MathError::domain_error);
@@ -990,7 +1033,7 @@ auto euler_transform(std::span<const Rational> a) -> Result<Rational> {
     return total;
 }
 
-auto euler_transform(std::span<const double> a) -> Result<double> {
+auto euler_transform_on_doubles(std::span<const double> a) -> Result<double> {
     const std::size_t N = a.size();
     if (N == 0) {
         return make_error<double>(MathError::domain_error);
@@ -1010,6 +1053,9 @@ auto euler_transform(std::span<const double> a) -> Result<double> {
 // --- Theta algorithm (Brezinski) --------------------------------------------
 
 auto theta(std::span<const Rational> s) -> Result<Rational> {
+    if (s.size() > 2048) {
+        return make_error<Rational>(MathError::not_implemented);
+    }
     const std::size_t N = s.size();
     if (N < 4) {  // need θ_2, which consumes 4 partial sums
         return make_error<Rational>(MathError::domain_error);
@@ -1110,7 +1156,7 @@ auto theta(std::span<const Rational> s) -> Result<Rational> {
     return cols[best][0];
 }
 
-auto theta(std::span<const double> s) -> Result<double> {
+auto theta_on_doubles(std::span<const double> s) -> Result<double> {
     const std::size_t N = s.size();
     if (N < 4) {
         return make_error<double>(MathError::domain_error);
@@ -1170,6 +1216,9 @@ auto theta(std::span<const double> s) -> Result<double> {
 // --- Rho algorithm (Wynn) ---------------------------------------------------
 
 auto rho(std::span<const Rational> s) -> Result<Rational> {
+    if (s.size() > 2048) {
+        return make_error<Rational>(MathError::not_implemented);
+    }
     const std::size_t N = s.size();
     if (N < 3) {  // need ρ_2
         return make_error<Rational>(MathError::domain_error);
@@ -1217,7 +1266,7 @@ auto rho(std::span<const Rational> s) -> Result<Rational> {
     return cols[best][0];
 }
 
-auto rho(std::span<const double> s) -> Result<double> {
+auto rho_on_doubles(std::span<const double> s) -> Result<double> {
     const std::size_t N = s.size();
     if (N < 3) {
         return make_error<double>(MathError::domain_error);
@@ -1293,7 +1342,7 @@ auto van_wijngaarden(std::span<const Rational> a) -> Result<std::vector<Rational
     return b;
 }
 
-auto van_wijngaarden(std::span<const double> a) -> Result<std::vector<double>> {
+auto van_wijngaarden_on_doubles(std::span<const double> a) -> Result<std::vector<double>> {
     const std::size_t N = a.size();
     if (N == 0) {
         return make_error<std::vector<double>>(MathError::domain_error);
@@ -1319,6 +1368,151 @@ auto van_wijngaarden(std::span<const double> a) -> Result<std::vector<double>> {
         b[static_cast<std::size_t>(k) - 1] = bk;
     }
     return b;
+}
+
+namespace {
+
+[[nodiscard]] auto finite(std::span<const double> v) -> bool {
+    return std::ranges::all_of(v, [](double x) { return std::isfinite(x); });
+}
+[[nodiscard]] auto finite(std::initializer_list<double> v) -> bool {
+    return std::ranges::all_of(v, [](double x) { return std::isfinite(x); });
+}
+
+[[nodiscard]] auto in_range(double v) -> Result<double> {
+    return std::isfinite(v) ? Result<double>{v} : make_error<double>(MathError::overflow);
+}
+[[nodiscard]] auto in_range(std::vector<double> v) -> Result<std::vector<double>> {
+    if (!finite(std::span<const double>{v})) {
+        return make_error<std::vector<double>>(MathError::overflow);
+    }
+    return v;
+}
+[[nodiscard]] auto in_range(DoubleTableau t) -> Result<DoubleTableau> {
+    const auto row_ok = [](const std::vector<double>& row) {
+        return finite(std::span<const double>{row});
+    };
+    if (!std::ranges::all_of(t.table, row_ok)) {
+        return make_error<DoubleTableau>(MathError::overflow);
+    }
+    return t;
+}
+
+}  // namespace
+
+auto richardson_step(double a_h, double a_hr, double r, double p) -> Result<double> {
+    if (!(finite({a_h, a_hr, r, p}))) {
+        return make_error<double>(MathError::domain_error);
+    }
+    return richardson_step_on_doubles(a_h, a_hr, r, p).and_then([](auto v) { return in_range(std::move(v)); });
+}
+
+auto richardson_tableau(std::span<const double> a, double r, double p) -> Result<DoubleTableau> {
+    if (!(finite(a) && finite({r, p}))) {
+        return make_error<DoubleTableau>(MathError::domain_error);
+    }
+    if (a.size() > 2048) {
+        return make_error<DoubleTableau>(MathError::not_implemented);
+    }
+    return richardson_tableau_on_doubles(a, r, p).and_then([](auto v) { return in_range(std::move(v)); });
+}
+
+auto richardson_derivative(const RealFunction& f, double x, double h0, std::size_t levels) -> Result<DoubleTableau> {
+    if (!(f && finite({x, h0}))) {
+        return make_error<DoubleTableau>(MathError::domain_error);
+    }
+    return richardson_derivative_on_doubles(f, x, h0, levels).and_then([](auto v) { return in_range(std::move(v)); });
+}
+
+auto romberg(const RealFunction& f, double a, double b, std::size_t levels) -> Result<DoubleTableau> {
+    if (!(f && finite({a, b}))) {
+        return make_error<DoubleTableau>(MathError::domain_error);
+    }
+    return romberg_on_doubles(f, a, b, levels).and_then([](auto v) { return in_range(std::move(v)); });
+}
+
+auto aitken(std::span<const double> x) -> Result<std::vector<double>> {
+    if (!(finite(x))) {
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
+    return aitken_on_doubles(x).and_then([](auto v) { return in_range(std::move(v)); });
+}
+
+auto wynn_epsilon(std::span<const double> s) -> Result<double> {
+    if (!(finite(s))) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (s.size() > 2048) {
+        return make_error<double>(MathError::not_implemented);
+    }
+    return wynn_epsilon_on_doubles(s).and_then([](auto v) { return in_range(std::move(v)); });
+}
+
+auto levin_t(std::span<const double> s) -> Result<double> {
+    if (!(finite(s))) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (s.size() > 2048) {
+        return make_error<double>(MathError::not_implemented);
+    }
+    return levin_t_on_doubles(s).and_then([](auto v) { return in_range(std::move(v)); });
+}
+
+auto levin_u(std::span<const double> s) -> Result<double> {
+    if (!(finite(s))) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (s.size() > 2048) {
+        return make_error<double>(MathError::not_implemented);
+    }
+    return levin_u_on_doubles(s).and_then([](auto v) { return in_range(std::move(v)); });
+}
+
+auto levin_v(std::span<const double> s) -> Result<double> {
+    if (!(finite(s))) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (s.size() > 2048) {
+        return make_error<double>(MathError::not_implemented);
+    }
+    return levin_v_on_doubles(s).and_then([](auto v) { return in_range(std::move(v)); });
+}
+
+auto euler_transform(std::span<const double> a) -> Result<double> {
+    if (!(finite(a))) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (a.size() > 1024) {
+        return make_error<double>(MathError::not_implemented);
+    }
+    return euler_transform_on_doubles(a).and_then([](auto v) { return in_range(std::move(v)); });
+}
+
+auto theta(std::span<const double> s) -> Result<double> {
+    if (!(finite(s))) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (s.size() > 2048) {
+        return make_error<double>(MathError::not_implemented);
+    }
+    return theta_on_doubles(s).and_then([](auto v) { return in_range(std::move(v)); });
+}
+
+auto rho(std::span<const double> s) -> Result<double> {
+    if (!(finite(s))) {
+        return make_error<double>(MathError::domain_error);
+    }
+    if (s.size() > 2048) {
+        return make_error<double>(MathError::not_implemented);
+    }
+    return rho_on_doubles(s).and_then([](auto v) { return in_range(std::move(v)); });
+}
+
+auto van_wijngaarden(std::span<const double> a) -> Result<std::vector<double>> {
+    if (!(finite(a))) {
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
+    return van_wijngaarden_on_doubles(a).and_then([](auto v) { return in_range(std::move(v)); });
 }
 
 }  // namespace nimblecas
