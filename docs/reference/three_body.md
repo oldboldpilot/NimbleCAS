@@ -55,8 +55,9 @@ linearly stable when both are real and at most 1 in magnitude.
 From `tests/three_body_tests.cpp`:
 
 ```cpp
-const auto halo = halo_orbit(0.012150585, 1, 0.02);          // Earth and Moon, L1
-const auto leaving = manifold_states(*halo, 0.012150585, Manifold::unstable, 1e-6, 20);
-const auto eight = figure_eight();
+const auto l1 = lyapunov_orbit(0.012150585, 1, 0.01);        // Earth and Moon
+const auto states = manifold_states(*l1, 0.012150585, Manifold::unstable, 1e-6, 4);
+const auto north = halo_orbit(0.012150585, 1, 0.02);
+const Choreography eight = figure_eight();
 const auto after = nbody_integrate(eight.bodies, 1.0, eight.period, 4000);
 ```
