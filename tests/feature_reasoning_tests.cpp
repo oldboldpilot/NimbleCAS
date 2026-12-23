@@ -241,7 +241,7 @@ auto main() -> int {
 
                   // A negative depth bound is a domain_error for the depth-limited searches.
                   auto bad = dfs_recursive(0, is4, succ, -1);
-                  t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                            "dfs_recursive with max_depth < 0 is a domain_error");
               })
         .test("search_error_paths_and_parallel_bfs_levels",
@@ -250,13 +250,13 @@ auto main() -> int {
 
                   // An unreachable goal is undefined_value, not a crash.
                   auto none = bfs(0, [](std::int64_t x) { return x == 99; }, succ);
-                  t.expect(!none.has_value() && none.error() == MathError::undefined_value,
+                  t.expect(!none.has_value() && none == std::unexpected(MathError::undefined_value),
                            "bfs to an unreachable goal is undefined_value");
 
                   // A negative edge weight makes Dijkstra a domain_error.
                   auto neg = dijkstra(0, [](std::int64_t x) { return x == 4; }, succ,
                                       [](std::int64_t, std::int64_t) { return -1; });
-                  t.expect(!neg.has_value() && neg.error() == MathError::domain_error,
+                  t.expect(!neg.has_value() && neg == std::unexpected(MathError::domain_error),
                            "dijkstra with a negative edge weight is a domain_error");
 
                   // Parallel level-BFS reproduces a serial level-BFS bit-for-bit (each level is an
@@ -324,11 +324,11 @@ auto main() -> int {
                   const std::array<std::int64_t, 2> w2{1, 2};
                   auto mism = knapsack_01(std::span<const std::int64_t>{w2},
                                           std::span<const std::int64_t>{v}, 7);
-                  t.expect(!mism.has_value() && mism.error() == MathError::domain_error,
+                  t.expect(!mism.has_value() && mism == std::unexpected(MathError::domain_error),
                            "knapsack_01 with mismatched sizes is a domain_error");
                   auto negcap = knapsack_01(std::span<const std::int64_t>{w},
                                             std::span<const std::int64_t>{v}, -1);
-                  t.expect(!negcap.has_value() && negcap.error() == MathError::domain_error,
+                  t.expect(!negcap.has_value() && negcap == std::unexpected(MathError::domain_error),
                            "knapsack_01 with negative capacity is a domain_error");
               })
         .test("search_tabu_minimises_simple_objective",
@@ -353,7 +353,7 @@ auto main() -> int {
 
                   // Negative tenure / iteration bounds are domain_errors.
                   auto bad = tabu_search(TabuState{0}, neighbors, objective, -1, 10);
-                  t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                            "tabu_search with negative tenure is a domain_error");
               })
         // ===================================================================
@@ -438,7 +438,7 @@ auto main() -> int {
                   // A malformed CNF (num_vars == 0) is a domain_error.
                   const Cnf bad{.num_vars = 0, .clauses = {{1}}};
                   auto db = dpll(bad);
-                  t.expect(!db.has_value() && db.error() == MathError::domain_error,
+                  t.expect(!db.has_value() && db == std::unexpected(MathError::domain_error),
                            "dpll on a malformed CNF is a domain_error");
               })
         .test("sat_portfolio_and_shards_agree_with_dpll",
@@ -519,7 +519,7 @@ auto main() -> int {
                   Csp bad;
                   bad.domains = {{0, 1}, {}};
                   auto br = ac3(bad);
-                  t.expect(!br.has_value() && br.error() == MathError::domain_error,
+                  t.expect(!br.has_value() && br == std::unexpected(MathError::domain_error),
                            "ac3 on an empty domain is a domain_error");
               })
         .test("csp_ac3_is_not_a_complete_solver",
@@ -701,7 +701,7 @@ auto main() -> int {
 
                   // A non-callable goal (a bare integer) is a domain_error.
                   auto bad = solve(prog, {make_int(5)}, 0);
-                  t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                            "a non-callable goal is a domain_error");
               })
         // ===================================================================
@@ -761,7 +761,7 @@ auto main() -> int {
                   // A capacity mismatch is a domain_error on the Result-returning combinators.
                   const Bitset small(64);
                   auto mism = a.and_with(small);
-                  t.expect(!mism.has_value() && mism.error() == MathError::domain_error,
+                  t.expect(!mism.has_value() && mism == std::unexpected(MathError::domain_error),
                            "combining unequal capacities is a domain_error");
               })
         .test("bitcsp_ac3_cross_checks_csp_ac3",
@@ -808,9 +808,9 @@ auto main() -> int {
                   // Out-of-range board sizes are domain_errors.
                   auto zero = count_nqueens(0, false);
                   auto big = count_nqueens(33, false);
-                  t.expect(!zero.has_value() && zero.error() == MathError::domain_error,
+                  t.expect(!zero.has_value() && zero == std::unexpected(MathError::domain_error),
                            "count_nqueens(0) is a domain_error");
-                  t.expect(!big.has_value() && big.error() == MathError::domain_error,
+                  t.expect(!big.has_value() && big == std::unexpected(MathError::domain_error),
                            "count_nqueens(33) is a domain_error");
               })
         .run();

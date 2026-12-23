@@ -108,7 +108,7 @@ auto dual_powers(const Rats& a, std::int64_t n) -> fuzz::Verdict {
     }
     const auto p = x.pow(n);
     if (n < 0 && x.value().is_zero()) {
-        return holds(!p && p.error() == MathError::division_by_zero, "0^-n");
+        return holds(!p && p == std::unexpected(MathError::division_by_zero), "0^-n");
     }
     return holds(p && *p == (n < 0 ? *product.reciprocal() : product), "pow != repeated product");
 }
@@ -196,7 +196,7 @@ auto split_laws(const Rats& a, const Rats& b, const Rats& c) -> fuzz::Verdict {
     }
     const bool singular = yp.is_zero() || ym.is_zero();
     const auto q = x.divide(y);
-    return holds(singular ? (!q && q.error() == MathError::division_by_zero)
+    return holds(singular ? (!q && q == std::unexpected(MathError::division_by_zero))
                           : (q && q->multiply(y) == x),
                  "refused exactly at the zero divisors");
 }
@@ -277,7 +277,7 @@ auto idempotents(const Rats& a, const Rats& b, std::int64_t n, std::uint64_t mas
     const EM z = *EM::from_idempotent_components(cut);
     const auto inverse = z.reciprocal();
     if (singular) {
-        return holds(!inverse && inverse.error() == MathError::division_by_zero &&
+        return holds(!inverse && inverse == std::unexpected(MathError::division_by_zero) &&
                          !x.divide(z),
                      "inverted a zero divisor");
     }
@@ -552,7 +552,7 @@ auto clifford_inverse(const Rats& a, std::int64_t p, std::int64_t q, std::int64_
     if (i) {
         return holds(*x.geometric(*i) == one && *i->geometric(x) == one, "not an inverse");
     }
-    if (i.error() == MathError::not_implemented) {
+    if (i == std::unexpected(MathError::not_implemented)) {
         return fuzz::skip();
     }
     // Refused as non-existent: a zero divisor, so one of these vanishes.
@@ -574,7 +574,7 @@ auto complement_and_dual(const Rats& a, std::int64_t p, std::int64_t q, std::int
     }
     const auto d = x.dual();
     if (s.r != 0) {
-        return holds(!d && d.error() == MathError::domain_error, "dual of a degenerate algebra");
+        return holds(!d && d == std::unexpected(MathError::domain_error), "dual of a degenerate algebra");
     }
     return holds(d && *d->geometric(top) == x, "dual(x) I != x");
 }

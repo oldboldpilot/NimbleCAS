@@ -607,6 +607,8 @@ auto region_of(const Edges& edges, double a, double q) -> Result<MathieuRegion> 
 }
 
 auto valid_q(double q) -> bool { return std::isfinite(q) && std::abs(q) <= 500.0; }
+// The characteristic values come from nimblecas.special, which stops at |q| = 400.
+auto valid_region_q(double q) -> bool { return std::isfinite(q) && std::abs(q) <= 400.0; }
 
 auto grid_point(double low, double high, std::size_t k, std::size_t count) -> double {
     return std::lerp(low, high, static_cast<double>(k) / static_cast<double>(count - 1));
@@ -1115,8 +1117,13 @@ auto hill_determinant(double a, std::span<const double> theta, std::size_t size)
             return make_error<Out>(MathError::domain_error);
         }
     }
-    const double s = a >= 0.0 ? 0.5 * (1.0 - std::cos(kPi * std::sqrt(a)))
-                              : 0.5 * (1.0 - std::cosh(kPi * std::sqrt(-a)));
+    // s = (1 - cos pi sqrt a) / 2 as a squared sine of the distance to the nearest even square
+    // root: the difference of 1 and the cosine loses every digit next to the poles a = k^2.
+    const double root = std::sqrt(std::abs(a));
+    const double even = 2.0 * std::round(0.5 * root);
+    const double offset = a > 0.0 ? (a - even * even) / (root + even) : root;
+    const double half = a >= 0.0 ? std::sin(0.5 * kPi * offset) : std::sinh(0.5 * kPi * offset);
+    const double s = a >= 0.0 ? half * half : -half * half;
     const auto truncated = [&](std::size_t reach) -> std::optional<double> {
         const auto top = static_cast<long>(reach);
         Real d = Real::identity(2 * reach + 1);
@@ -1154,7 +1161,8 @@ auto hill_determinant(double a, std::span<const double> theta, std::size_t size)
     const double r2 = extrapolate(*d2, *d3, x3 / x2);
     const double trace = 2.0 - 4.0 * s * r2;
     const double error = 4.0 * std::abs(s) * (std::abs(r2 - r1) + 64.0 * kEps * std::abs(r2)) +
-                         8.0 * kEps * std::abs(trace);
+                         8.0 * kEps * std::abs(trace) +
+                         16.0 * kEps * std::abs(4.0 * s * r2);  // rounding in s and in the pivots
     if (!std::isfinite(trace) || !std::isfinite(error)) {
         return make_error<Out>(MathError::overflow);
     }
@@ -1199,7 +1207,7 @@ auto mathieu_discriminant(double a, double q) -> Result<HillResult> {
 }
 
 auto mathieu_region(double a, double q) -> Result<MathieuRegion> {
-    if (!std::isfinite(a) || !valid_q(q)) {
+    if (!std::isfinite(a) || !valid_region_q(q)) {
         return make_error<MathieuRegion>(MathError::domain_error);
     }
     // Every characteristic value is within 2 |q| of a square.
@@ -1237,7 +1245,7 @@ auto mathieu_exponent(double a, double q) -> Result<Complex> {
 auto mathieu_stability_chart(double a_low, double a_high, std::size_t a_points, double q_low,
                              double q_high, std::size_t q_points) -> Result<StabilityChart> {
     using Out = StabilityChart;
-    if (!std::isfinite(a_low) || !std::isfinite(a_high) || !valid_q(q_low) || !valid_q(q_high) ||
+    if (!std::isfinite(a_low) || !std::isfinite(a_high) || !valid_region_q(q_low) || !valid_region_q(q_high) ||
         !(a_low < a_high) || !(q_low < q_high) || a_points < 2 || q_points < 2 ||
         a_points > 1'000'000 || q_points > 1'000'000 / a_points) {
         return make_error<Out>(MathError::domain_error);
@@ -1268,7 +1276,7 @@ auto mathieu_stability_chart(double a_low, double a_high, std::size_t a_points, 
 }
 
 auto mathieu_tongue(int n, double q) -> Result<ResonanceTongue> {
-    if (n < 1 || !valid_q(q)) {
+    if (n < 1 || !valid_region_q(q)) {
         return make_error<ResonanceTongue>(MathError::domain_error);
     }
     if (n > kTopTongue) {

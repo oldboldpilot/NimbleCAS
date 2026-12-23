@@ -411,15 +411,15 @@ auto main() -> int {
 
                   // Verify specific outputs:
                   t.expect(ser_res.outputs[a.value].has_value() && decode_i64(ser_res.outputs[a.value].value()) == 10, "a == 10");
-                  t.expect(!ser_res.outputs[b.value].has_value() && ser_res.outputs[b.value].error() == MathError::domain_error, "b failed with domain_error");
+                  t.expect(!ser_res.outputs[b.value].has_value() && ser_res.outputs[b.value] == std::unexpected(MathError::domain_error), "b failed with domain_error");
                   t.expect(ser_res.outputs[c.value].has_value() && decode_i64(ser_res.outputs[c.value].value()) == 30, "c == 30");
                   t.expect(ser_res.outputs[d.value].has_value() && decode_i64(ser_res.outputs[d.value].value()) == 40, "d == 40");
                   t.expect(ser_res.outputs[e.value].has_value() && decode_i64(ser_res.outputs[e.value].value()) == 20, "e == 20");
-                  t.expect(!ser_res.outputs[f.value].has_value() && ser_res.outputs[f.value].error() == MathError::domain_error, "f poisoned");
-                  t.expect(!ser_res.outputs[g_task.value].has_value() && ser_res.outputs[g_task.value].error() == MathError::domain_error, "g poisoned");
+                  t.expect(!ser_res.outputs[f.value].has_value() && ser_res.outputs[f.value] == std::unexpected(MathError::domain_error), "f poisoned");
+                  t.expect(!ser_res.outputs[g_task.value].has_value() && ser_res.outputs[g_task.value] == std::unexpected(MathError::domain_error), "g poisoned");
                   t.expect(ser_res.outputs[h.value].has_value() && decode_i64(ser_res.outputs[h.value].value()) == 70, "h == 70");
                   t.expect(ser_res.outputs[i_task.value].has_value() && decode_i64(ser_res.outputs[i_task.value].value()) == 90, "i == 90");
-                  t.expect(!ser_res.outputs[j.value].has_value() && ser_res.outputs[j.value].error() == MathError::domain_error, "j poisoned");
+                  t.expect(!ser_res.outputs[j.value].has_value() && ser_res.outputs[j.value] == std::unexpected(MathError::domain_error), "j poisoned");
               })
         .test("affinity_mapping_and_table",
               [](TestContext& t) {

@@ -123,10 +123,10 @@ auto main() -> int {
                   const auto back = nimblecas::unvec(v, 2).value();
                   t.expect(back.is_equal(M), "unvec(vec(M), rows) round-trips");
                   // unvec on a non-column argument is a domain error.
-                  t.expect(nimblecas::unvec(M, 2).error() == MathError::domain_error,
+                  t.expect(nimblecas::unvec(M, 2) == std::unexpected(MathError::domain_error),
                            "unvec of a non-column is domain_error");
                   // A length not divisible by the requested rows is a domain error.
-                  t.expect(nimblecas::unvec(v, 4).error() == MathError::domain_error,
+                  t.expect(nimblecas::unvec(v, 4) == std::unexpected(MathError::domain_error),
                            "length not divisible by rows is domain_error");
               })
         .test("kronecker_sum_definition",
@@ -142,7 +142,7 @@ auto main() -> int {
                   t.expect(S.is_equal(expected), "A(+)B == A(x)I + I(x)B");
                   // Non-square operands are a domain error.
                   const auto wide = mat({{ri(1), ri(2), ri(3)}});
-                  t.expect(nimblecas::kronecker_sum(wide, B).error() == MathError::domain_error,
+                  t.expect(nimblecas::kronecker_sum(wide, B) == std::unexpected(MathError::domain_error),
                            "non-square operand => domain_error");
               })
         .test("direct_sum_block_diagonal",
@@ -174,7 +174,7 @@ auto main() -> int {
                   t.expect(H.is_equal(expected), "elementwise product [[1/2,0],[-3,20]]");
                   // Mismatched shapes are a domain error.
                   const auto C = mat({{ri(1), ri(2), ri(3)}});
-                  t.expect(nimblecas::hadamard_product(A, C).error() == MathError::domain_error,
+                  t.expect(nimblecas::hadamard_product(A, C) == std::unexpected(MathError::domain_error),
                            "shape mismatch => domain_error");
               })
         .test("kronecker_is_not_commutative_but_permutation_similar",

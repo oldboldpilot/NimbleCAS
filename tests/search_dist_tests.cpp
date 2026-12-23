@@ -139,7 +139,7 @@ auto main() -> int {
                   WireGraph g = diamond_graph();
                   g.adjacency[0][0].cost = -1;
                   auto r = nimblecas::search_dist::validate(g);
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "a negative edge cost is a domain_error");
               })
         .test("validate_rejects_an_out_of_range_edge_target",
@@ -147,7 +147,7 @@ auto main() -> int {
                   WireGraph g = diamond_graph();
                   g.adjacency[0][0].target = 99;
                   auto r = nimblecas::search_dist::validate(g);
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "an edge pointing outside the graph is a domain_error");
               })
         .test("validate_rejects_a_heuristic_of_the_wrong_length",
@@ -155,7 +155,7 @@ auto main() -> int {
                   WireGraph g = diamond_graph();
                   g.heuristic = {0, 0};
                   auto r = nimblecas::search_dist::validate(g);
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "a heuristic with one entry per node is required when present");
               })
         .test("validate_rejects_a_negative_heuristic_value",
@@ -163,7 +163,7 @@ auto main() -> int {
                   WireGraph g = diamond_graph();
                   g.heuristic = {0, 0, 0, 0, 0, -1};
                   auto r = nimblecas::search_dist::validate(g);
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "a negative heuristic value is a domain_error");
               })
         .test("successors_and_cost_adapters_reproduce_the_graph",
@@ -231,7 +231,7 @@ auto main() -> int {
                            "operations register");
                   const std::vector<FrontierEntry> front{FrontierEntry{.node = 0, .distance = 0}};
                   auto r = nimblecas::search_dist::build_round_graph(reg, g, front, 0, 0);
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "zero shards is a domain_error");
               })
         .test("register_ops_twice_on_one_registry_is_a_domain_error",
@@ -240,21 +240,21 @@ auto main() -> int {
                   t.expect(nimblecas::search_dist::register_ops(reg).has_value(),
                            "the first registration succeeds");
                   auto second = nimblecas::search_dist::register_ops(reg);
-                  t.expect(!second.has_value() && second.error() == MathError::domain_error,
+                  t.expect(!second.has_value() && second == std::unexpected(MathError::domain_error),
                            "registering the same operation again is a domain_error");
               })
         .test("decode_proposals_rejects_bytes_it_did_not_write",
               [](TestContext& t) {
                   const Payload empty;
                   auto r0 = decode_proposals(empty);
-                  t.expect(!r0.has_value() && r0.error() == MathError::syntax_error,
+                  t.expect(!r0.has_value() && r0 == std::unexpected(MathError::syntax_error),
                            "empty bytes are a syntax_error, not an empty proposal list");
                   Payload garbage;
                   for (const char c : std::string_view{"not a proposal payload at all"}) {
                       garbage.push_back(static_cast<std::byte>(c));
                   }
                   auto r1 = decode_proposals(garbage);
-                  t.expect(!r1.has_value() && r1.error() == MathError::syntax_error,
+                  t.expect(!r1.has_value() && r1 == std::unexpected(MathError::syntax_error),
                            "arbitrary bytes are a syntax_error");
               })
         .test("decode_proposals_rejects_a_truncated_payload",
@@ -279,14 +279,14 @@ auto main() -> int {
                   t.expect(decode_proposals(good).has_value(), "the intact payload decodes");
                   good.pop_back();
                   auto r = decode_proposals(good);
-                  t.expect(!r.has_value() && r.error() == MathError::syntax_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::syntax_error),
                            "a payload one byte short is a syntax_error, never a short list");
               })
         .test("encode_slice_rejects_a_range_outside_the_graph",
               [](TestContext& t) {
                   const WireGraph g = diamond_graph();
                   auto r = encode_slice(g, 4, 9);
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "a slice running past the last node is a domain_error");
                   const auto ok = encode_slice(g, 4, 2);
                   t.expect(ok.has_value(), "a slice ending exactly at the last node is accepted");
@@ -411,10 +411,10 @@ auto main() -> int {
                   g.adjacency.push_back({});  // node 6, unreachable from 0
                   auto exec = serial_executor();
                   auto d = distributed_shortest_path(g, 0, 6, 2, *exec);
-                  t.expect(!d.has_value() && d.error() == MathError::undefined_value,
+                  t.expect(!d.has_value() && d == std::unexpected(MathError::undefined_value),
                            "an unreachable goal is undefined_value, never a partial path");
                   const auto oracle = serial_path(g, 0, 6);
-                  t.expect(!oracle.has_value() && oracle.error() == MathError::undefined_value,
+                  t.expect(!oracle.has_value() && oracle == std::unexpected(MathError::undefined_value),
                            "dijkstra reports the same error on the same graph");
               })
         .test("distributed_shortest_path_rejects_out_of_range_endpoints_and_zero_shards",
@@ -422,13 +422,13 @@ auto main() -> int {
                   const WireGraph g = diamond_graph();
                   auto exec = serial_executor();
                   auto a = distributed_shortest_path(g, -1, 5, 2, *exec);
-                  t.expect(!a.has_value() && a.error() == MathError::domain_error,
+                  t.expect(!a.has_value() && a == std::unexpected(MathError::domain_error),
                            "a negative start is a domain_error");
                   auto b = distributed_shortest_path(g, 0, 99, 2, *exec);
-                  t.expect(!b.has_value() && b.error() == MathError::domain_error,
+                  t.expect(!b.has_value() && b == std::unexpected(MathError::domain_error),
                            "a goal outside the graph is a domain_error");
                   auto c = distributed_shortest_path(g, 0, 5, 0, *exec);
-                  t.expect(!c.has_value() && c.error() == MathError::domain_error,
+                  t.expect(!c.has_value() && c == std::unexpected(MathError::domain_error),
                            "zero shards is a domain_error");
               })
         .test("distributed_a_star_matches_a_star_cost_on_a_grid",
@@ -481,7 +481,7 @@ auto main() -> int {
                   g.heuristic.push_back(0);
                   auto exec = serial_executor();
                   auto d = distributed_a_star(g, 0, 9, 2, *exec);
-                  t.expect(!d.has_value() && d.error() == MathError::undefined_value,
+                  t.expect(!d.has_value() && d == std::unexpected(MathError::undefined_value),
                            "an unreachable goal is undefined_value under pruning too");
               })
         .test("a_zero_cost_edge_does_not_break_the_distances",
@@ -538,7 +538,7 @@ auto main() -> int {
                   };
                   auto exec = serial_executor();
                   auto d = distributed_sssp(g, 0, 2, *exec);
-                  t.expect(!d.has_value() && d.error() == MathError::overflow,
+                  t.expect(!d.has_value() && d == std::unexpected(MathError::overflow),
                            "a path cost past int64 is overflow, never a wrapped-around distance");
               })
         .test("distributed_multistart_tabu_with_one_start_matches_the_serial_tabu_search",
@@ -625,22 +625,22 @@ auto main() -> int {
                   auto exec = serial_executor();
                   const std::vector<std::int64_t> none;
                   auto a = distributed_multistart_tabu(g, none, 1, 5, *exec);
-                  t.expect(!a.has_value() && a.error() == MathError::domain_error,
+                  t.expect(!a.has_value() && a == std::unexpected(MathError::domain_error),
                            "an empty starts list is a domain_error");
                   const std::vector<std::int64_t> outside{99};
                   auto b = distributed_multistart_tabu(g, outside, 1, 5, *exec);
-                  t.expect(!b.has_value() && b.error() == MathError::domain_error,
+                  t.expect(!b.has_value() && b == std::unexpected(MathError::domain_error),
                            "a start outside the graph is a domain_error");
                   const std::vector<std::int64_t> ok{0};
                   auto c = distributed_multistart_tabu(g, ok, -1, 5, *exec);
-                  t.expect(!c.has_value() && c.error() == MathError::domain_error,
+                  t.expect(!c.has_value() && c == std::unexpected(MathError::domain_error),
                            "a negative tenure is a domain_error");
                   auto d = distributed_multistart_tabu(g, ok, 1, -5, *exec);
-                  t.expect(!d.has_value() && d.error() == MathError::domain_error,
+                  t.expect(!d.has_value() && d == std::unexpected(MathError::domain_error),
                            "a negative iteration count is a domain_error");
                   WireGraph no_land = line_graph(4, 1);
                   auto e = distributed_multistart_tabu(no_land, ok, 1, 5, *exec);
-                  t.expect(!e.has_value() && e.error() == MathError::domain_error,
+                  t.expect(!e.has_value() && e == std::unexpected(MathError::domain_error),
                            "a graph with no landscape is a domain_error, not a zero objective");
               })
         .test("distributed_multistart_tabu_is_identical_on_both_executors",
@@ -818,15 +818,15 @@ auto main() -> int {
                   auto exec = serial_executor();
                   const std::vector<std::int64_t> unreachable{6};
                   auto a = distributed_bfs(g, 0, unreachable, 2, *exec);
-                  t.expect(!a.has_value() && a.error() == MathError::undefined_value,
+                  t.expect(!a.has_value() && a == std::unexpected(MathError::undefined_value),
                            "an unreachable goal is undefined_value");
                   const std::vector<std::int64_t> none;
                   auto b = distributed_bfs(g, 0, none, 2, *exec);
-                  t.expect(!b.has_value() && b.error() == MathError::domain_error,
+                  t.expect(!b.has_value() && b == std::unexpected(MathError::domain_error),
                            "an empty goal list is a domain_error");
                   const std::vector<std::int64_t> outside{99};
                   auto c = distributed_bfs(g, 0, outside, 2, *exec);
-                  t.expect(!c.has_value() && c.error() == MathError::domain_error,
+                  t.expect(!c.has_value() && c == std::unexpected(MathError::domain_error),
                            "a goal outside the graph is a domain_error");
               })
         .test("distributed_reachable_set_equals_the_nodes_a_serial_traversal_visits",
@@ -899,7 +899,7 @@ auto main() -> int {
                   auto exec = serial_executor();
                   const std::vector<std::int64_t> goals{7};
                   auto shallow = distributed_iterative_deepening(g, 0, goals, 3, 2, *exec);
-                  t.expect(!shallow.has_value() && shallow.error() == MathError::not_converged,
+                  t.expect(!shallow.has_value() && shallow == std::unexpected(MathError::not_converged),
                            "too small a depth budget is not_converged, never a wrong path");
                   auto deep = distributed_iterative_deepening(g, 0, goals, 7, 2, *exec);
                   t.expect(deep.has_value(), "a sufficient depth budget finds the goal");
@@ -919,7 +919,7 @@ auto main() -> int {
                   auto exec = serial_executor();
                   const std::vector<std::int64_t> goals{2};
                   auto d = distributed_iterative_deepening(g, 0, goals, 10, 2, *exec);
-                  t.expect(!d.has_value() && d.error() == MathError::undefined_value,
+                  t.expect(!d.has_value() && d == std::unexpected(MathError::undefined_value),
                            "a goal that no depth could reach is undefined_value, not "
                            "not_converged -- the two mean different things");
               })
@@ -983,13 +983,13 @@ auto main() -> int {
                   const WireGraph g = grid_graph(3, 3, 1);
                   auto exec = serial_executor();
                   auto a = distributed_weighted_a_star(g, 0, 8, 1, 2, 2, *exec);
-                  t.expect(!a.has_value() && a.error() == MathError::domain_error,
+                  t.expect(!a.has_value() && a == std::unexpected(MathError::domain_error),
                            "a weight below 1 is a domain_error -- it would prune better paths");
                   auto b = distributed_weighted_a_star(g, 0, 8, 3, 0, 2, *exec);
-                  t.expect(!b.has_value() && b.error() == MathError::domain_error,
+                  t.expect(!b.has_value() && b == std::unexpected(MathError::domain_error),
                            "a zero denominator is a domain_error");
                   auto c = distributed_weighted_a_star(g, 0, 8, -1, 1, 2, *exec);
-                  t.expect(!c.has_value() && c.error() == MathError::domain_error,
+                  t.expect(!c.has_value() && c == std::unexpected(MathError::domain_error),
                            "a negative weight is a domain_error");
               })
         .test("distributed_floyd_warshall_matches_dijkstra_from_every_source",
@@ -1073,7 +1073,7 @@ auto main() -> int {
                   t.expect(m.has_value() && m->empty(),
                            "a graph with no nodes gives an empty matrix, not an error");
                   auto bad = distributed_floyd_warshall(g, 0, *exec);
-                  t.expect(!bad.has_value() && bad.error() == MathError::domain_error,
+                  t.expect(!bad.has_value() && bad == std::unexpected(MathError::domain_error),
                            "zero shards is still a domain_error");
               })
         .test("randomised_all_pairs_agree_with_dijkstra_from_every_source",
@@ -1669,7 +1669,7 @@ auto main() -> int {
                   cycle_g.adjacency[2].push_back(Edge{.target = 0, .cost = 1});
 
                   auto r_cycle = distributed_topological_order(cycle_g, 2, *exec);
-                  t.expect(!r_cycle.has_value() && r_cycle.error() == MathError::undefined_value,
+                  t.expect(!r_cycle.has_value() && r_cycle == std::unexpected(MathError::undefined_value),
                            "cycle causes undefined_value error");
 
                   WireGraph loop_g;
@@ -1677,7 +1677,7 @@ auto main() -> int {
                   loop_g.adjacency[0].push_back(Edge{.target = 0, .cost = 1});
 
                   auto r_loop = distributed_topological_order(loop_g, 2, *exec);
-                  t.expect(!r_loop.has_value() && r_loop.error() == MathError::undefined_value,
+                  t.expect(!r_loop.has_value() && r_loop == std::unexpected(MathError::undefined_value),
                            "self-loop causes undefined_value error");
 
                   WireGraph emb_g;
@@ -1688,7 +1688,7 @@ auto main() -> int {
                   emb_g.adjacency[2].push_back(Edge{.target = 1, .cost = 1});
 
                   auto r_emb = distributed_topological_order(emb_g, 2, *exec);
-                  t.expect(!r_emb.has_value() && r_emb.error() == MathError::undefined_value,
+                  t.expect(!r_emb.has_value() && r_emb == std::unexpected(MathError::undefined_value),
                            "embedded cycle in larger graph causes undefined_value error");
               })
         .test("triangle_counts_on_single_triangle_and_four_clique_are_exact",
@@ -1951,7 +1951,7 @@ auto main() -> int {
                                "width from node to itself is INT64_MAX");
                   }
                   auto r_unreachable = distributed_widest_path(g, 5, 0, 2, *exec);
-                  t.expect(!r_unreachable.has_value() && r_unreachable.error() == MathError::undefined_value,
+                  t.expect(!r_unreachable.has_value() && r_unreachable == std::unexpected(MathError::undefined_value),
                            "unreachable goal returns undefined_value");
               })
         .test("minimum_spanning_forest_exact_edges_and_total_weight",
@@ -2121,7 +2121,7 @@ auto main() -> int {
 
                   auto exec = serial_executor();
                   auto r = distributed_minimum_spanning_forest(g, 2, *exec);
-                  t.expect(!r.has_value() && r.error() == MathError::overflow,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::overflow),
                            "total weight overflow returns MathError::overflow");
               })
         .test("domain_error_on_negative_k_zero_shards_and_malformed_graph",
@@ -2138,51 +2138,51 @@ auto main() -> int {
                   auto exec = serial_executor();
 
                   auto r_cc_0 = distributed_connected_components(g, 0, *exec);
-                  t.expect(!r_cc_0.has_value() && r_cc_0.error() == MathError::domain_error,
+                  t.expect(!r_cc_0.has_value() && r_cc_0 == std::unexpected(MathError::domain_error),
                            "zero shards in connected components is domain_error");
                   auto r_scc_0 = distributed_strongly_connected_components(g, 0, *exec);
-                  t.expect(!r_scc_0.has_value() && r_scc_0.error() == MathError::domain_error,
+                  t.expect(!r_scc_0.has_value() && r_scc_0 == std::unexpected(MathError::domain_error),
                            "zero shards in strongly connected components is domain_error");
                   auto r_topo_0 = distributed_topological_order(g, 0, *exec);
-                  t.expect(!r_topo_0.has_value() && r_topo_0.error() == MathError::domain_error,
+                  t.expect(!r_topo_0.has_value() && r_topo_0 == std::unexpected(MathError::domain_error),
                            "zero shards in topological order is domain_error");
                   auto r_k_0 = distributed_k_core(g, 2, 0, *exec);
-                  t.expect(!r_k_0.has_value() && r_k_0.error() == MathError::domain_error,
+                  t.expect(!r_k_0.has_value() && r_k_0 == std::unexpected(MathError::domain_error),
                            "zero shards in k-core is domain_error");
                   auto r_tri_0 = distributed_triangle_counts(g, 0, *exec);
-                  t.expect(!r_tri_0.has_value() && r_tri_0.error() == MathError::domain_error,
+                  t.expect(!r_tri_0.has_value() && r_tri_0 == std::unexpected(MathError::domain_error),
                            "zero shards in triangle counts is domain_error");
                   auto r_wp_0 = distributed_widest_path(g, 0, 5, 0, *exec);
-                  t.expect(!r_wp_0.has_value() && r_wp_0.error() == MathError::domain_error,
+                  t.expect(!r_wp_0.has_value() && r_wp_0 == std::unexpected(MathError::domain_error),
                            "zero shards in widest path is domain_error");
                   auto r_mst_0 = distributed_minimum_spanning_forest(g, 0, *exec);
-                  t.expect(!r_mst_0.has_value() && r_mst_0.error() == MathError::domain_error,
+                  t.expect(!r_mst_0.has_value() && r_mst_0 == std::unexpected(MathError::domain_error),
                            "zero shards in MST is domain_error");
 
                   auto r_neg_k = distributed_k_core(g, -1, 2, *exec);
-                  t.expect(!r_neg_k.has_value() && r_neg_k.error() == MathError::domain_error,
+                  t.expect(!r_neg_k.has_value() && r_neg_k == std::unexpected(MathError::domain_error),
                            "negative k is domain_error");
 
                   auto r_neg_start = distributed_widest_path(g, -1, 5, 2, *exec);
-                  t.expect(!r_neg_start.has_value() && r_neg_start.error() == MathError::domain_error,
+                  t.expect(!r_neg_start.has_value() && r_neg_start == std::unexpected(MathError::domain_error),
                            "negative start in widest path is domain_error");
                   auto r_oor_goal = distributed_widest_path(g, 0, 99, 2, *exec);
-                  t.expect(!r_oor_goal.has_value() && r_oor_goal.error() == MathError::domain_error,
+                  t.expect(!r_oor_goal.has_value() && r_oor_goal == std::unexpected(MathError::domain_error),
                            "out of range goal in widest path is domain_error");
 
                   WireGraph bad_g = diamond_graph();
                   bad_g.adjacency[0][0].cost = -5;
                   auto r_bad_cc = distributed_connected_components(bad_g, 2, *exec);
-                  t.expect(!r_bad_cc.has_value() && r_bad_cc.error() == MathError::domain_error,
+                  t.expect(!r_bad_cc.has_value() && r_bad_cc == std::unexpected(MathError::domain_error),
                            "malformed graph in connected components is domain_error");
                   auto r_bad_topo = distributed_topological_order(bad_g, 2, *exec);
-                  t.expect(!r_bad_topo.has_value() && r_bad_topo.error() == MathError::domain_error,
+                  t.expect(!r_bad_topo.has_value() && r_bad_topo == std::unexpected(MathError::domain_error),
                            "malformed graph in topological order is domain_error");
                   auto r_bad_tri = distributed_triangle_counts(bad_g, 2, *exec);
-                  t.expect(!r_bad_tri.has_value() && r_bad_tri.error() == MathError::domain_error,
+                  t.expect(!r_bad_tri.has_value() && r_bad_tri == std::unexpected(MathError::domain_error),
                            "malformed graph in triangle counts is domain_error");
                   auto r_bad_mst = distributed_minimum_spanning_forest(bad_g, 2, *exec);
-                  t.expect(!r_bad_mst.has_value() && r_bad_mst.error() == MathError::domain_error,
+                  t.expect(!r_bad_mst.has_value() && r_bad_mst == std::unexpected(MathError::domain_error),
                            "malformed graph in MST is domain_error");
               })
         .test("empty_graph_produces_successful_empty_result_for_all_algorithms",

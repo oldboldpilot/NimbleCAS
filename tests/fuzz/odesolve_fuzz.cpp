@@ -457,7 +457,7 @@ auto algebraic(OdeMethod m, double a, double b, double c, double d, double t) ->
         return says("off by", miss);
     }
     const auto wrong = solve_ivp(f, 0.0, Vector{1.0, z0 + 0.1}, t, o);
-    return !wrong && wrong.error() == MathError::domain_error ? fuzz::pass()
+    return !wrong && wrong == std::unexpected(MathError::domain_error) ? fuzz::pass()
                                                               : fuzz::Verdict{"accepted inconsistent values"};
 }
 
@@ -612,7 +612,7 @@ auto forced_decay(OdeMethod m, double length, double start, double turns, double
 auto tableau_rows(OdeMethod m) -> fuzz::Verdict {
     const auto t = butcher_tableau(m);
     if (!t) {
-        return t.error() == MathError::domain_error ? fuzz::skip() : fuzz::Verdict{"another error"};
+        return t == std::unexpected(MathError::domain_error) ? fuzz::skip() : fuzz::Verdict{"another error"};
     }
     double total = 0.0;
     for (std::size_t i = 0; i < t->stages; ++i) {

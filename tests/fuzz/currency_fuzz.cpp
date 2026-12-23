@@ -109,8 +109,8 @@ auto routes(const std::vector<std::int64_t>& v, std::int64_t i, std::int64_t j, 
     const auto converted = table.convert(Money::of(money.amount(), a), b,
                                          static_cast<std::int32_t>(places), Rounding::half_even);
     if (!level.contains(b)) {
-        return holds(!rate && !converted && rate.error() == MathError::not_implemented &&
-                         converted.error() == MathError::not_implemented,
+        return holds(!rate && !converted && rate == std::unexpected(MathError::not_implemented) &&
+                         converted == std::unexpected(MathError::not_implemented),
                      "found a route that does not exist");
     }
     const auto& allowed = level.at(b);
@@ -138,8 +138,8 @@ auto triangles(const std::vector<std::int64_t>& v, std::int64_t i, std::int64_t 
     const auto product = table.triangular_product(code(i), code(j), code(k));
     const auto arbitrage = table.has_triangular_arbitrage(code(i), code(j), code(k), tolerance);
     if (!ab || !bc || !ca) {
-        return holds(!product && !arbitrage && product.error() == MathError::not_implemented &&
-                         arbitrage.error() == MathError::not_implemented,
+        return holds(!product && !arbitrage && product == std::unexpected(MathError::not_implemented) &&
+                         arbitrage == std::unexpected(MathError::not_implemented),
                      "a triangle with an unquoted leg");
     }
     const auto loop = ab->multiply(*bc).multiply(*ca);
@@ -156,8 +156,8 @@ auto money(const Money& a, const Money& b, std::int64_t places, std::int64_t mod
     const auto sum = a.add(b);
     const auto difference = a.subtract(b);
     if (a.code() != b.code()) {
-        return holds(!sum && !difference && sum.error() == MathError::domain_error &&
-                         difference.error() == MathError::domain_error,
+        return holds(!sum && !difference && sum == std::unexpected(MathError::domain_error) &&
+                         difference == std::unexpected(MathError::domain_error),
                      "added two currencies");
     }
     const auto x = a.amount().to_bigrational();
@@ -183,7 +183,7 @@ auto forward(const BigRational& spot, const BigRational& base, const BigRational
     const auto f = currency::forward_rate(spot, base, quote, t);
     const auto bottom = integer(1).add(base.multiply(t));
     if (bottom.is_zero()) {
-        return holds(!f && f.error() == MathError::division_by_zero, "divided by zero");
+        return holds(!f && f == std::unexpected(MathError::division_by_zero), "divided by zero");
     }
     return holds(f && f->multiply(bottom) == spot.multiply(integer(1).add(quote.multiply(t))),
                  "forward_rate");
@@ -192,7 +192,7 @@ auto forward(const BigRational& spot, const BigRational& base, const BigRational
 auto far(const Money& money, std::int32_t scale) -> fuzz::Verdict {
     auto table = RateTable::create();
     const auto r = table.convert(money, money.code(), scale, Rounding::down);
-    return holds(!r && r.error() == MathError::overflow, "a scale that cannot be held");
+    return holds(!r && r == std::unexpected(MathError::overflow), "a scale that cannot be held");
 }
 
 }  // namespace

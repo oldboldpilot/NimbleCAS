@@ -82,8 +82,8 @@ auto main() -> int {
                            "Z/4 and Z/2 + Z/2");
                   t.expect(!AbelianGroup::from_orders(vec({0})), "order 0");
                   t.expect(!AbelianGroup::from_relations(2, {vec({1})}), "short relation");
-                  t.expect(AbelianGroup::from_relations(501, {}).error() ==
-                               MathError::not_implemented,
+                  t.expect(AbelianGroup::from_relations(501, {}) ==
+                               std::unexpected(MathError::not_implemented),
                            "limit");
                   t.expect(g.generators() == 3 && g.relations().size() == 3, "as given");
               })

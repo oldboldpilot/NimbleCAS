@@ -65,7 +65,7 @@ auto planted(const std::vector<std::int64_t>& picks, const Rational& lead) -> fu
     const auto found = factor_over_Q(*product);
     if (!found) {
         // Only a factor outside int64 may be refused, and every planted one is inside.
-        return found.error() == MathError::not_implemented && product->degree() > 64
+        return found == std::unexpected(MathError::not_implemented) && product->degree() > 64
                    ? fuzz::skip()
                    : fuzz::Verdict{std::format("refused {}: {}", product->to_string(),
                                                to_string_view(found.error()))};
@@ -78,7 +78,7 @@ auto planted(const std::vector<std::int64_t>& picks, const Rational& lead) -> fu
 auto reassembles(const RationalPoly& p) -> fuzz::Verdict {
     const auto found = factor_over_Q(p);
     if (!found) {
-        return p.is_zero() ? holds(found.error() == MathError::domain_error, "zero")
+        return p.is_zero() ? holds(found == std::unexpected(MathError::domain_error), "zero")
                            : fuzz::skip();
     }
     Result<RationalPoly> product = RationalPoly::from_coeffs({Rational::from_int(1)});

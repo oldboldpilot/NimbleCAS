@@ -41,8 +41,8 @@ auto main() -> int {
                   t.expect(factorial(10).value() == 3628800, "10! = 3628800");
                   t.expect(factorial(20).value() == 2432902008176640000LL,
                            "20! is the largest factorial in int64");
-                  t.expect(factorial(21).error() == MathError::overflow, "21! overflows");
-                  t.expect(factorial(-1).error() == MathError::domain_error,
+                  t.expect(factorial(21) == std::unexpected(MathError::overflow), "21! overflows");
+                  t.expect(factorial(-1) == std::unexpected(MathError::domain_error),
                            "negative factorial is a domain error");
               })
         .test("binomial",
@@ -60,7 +60,7 @@ auto main() -> int {
                   t.expect(binomial(62, 31).value() ==
                                binomial(61, 30).value() + binomial(61, 31).value(),
                            "C(62, 31) is exact (Pascal) and does not spuriously overflow");
-                  t.expect(binomial(-1, 0).error() == MathError::domain_error,
+                  t.expect(binomial(-1, 0) == std::unexpected(MathError::domain_error),
                            "negative n is a domain error");
               })
         .test("permutations",
@@ -69,7 +69,7 @@ auto main() -> int {
                   t.expect(permutations(5, 0).value() == 1, "P(5, 0) = 1");
                   t.expect(permutations(5, 5).value() == 120, "P(5, 5) = 5!");
                   t.expect(permutations(5, 7).value() == 0, "P(5, 7) = 0 (k > n)");
-                  t.expect(permutations(-1, 2).error() == MathError::domain_error,
+                  t.expect(permutations(-1, 2) == std::unexpected(MathError::domain_error),
                            "negative n is a domain error");
               })
         .test("catalan",
@@ -80,7 +80,7 @@ auto main() -> int {
                                "Catalan(0..5) = 1, 1, 2, 5, 14, 42");
                   }
                   t.expect(catalan(15).value() == 9694845, "Catalan(15) = 9694845");
-                  t.expect(catalan(-1).error() == MathError::domain_error,
+                  t.expect(catalan(-1) == std::unexpected(MathError::domain_error),
                            "negative index is a domain error");
               })
         .test("fibonacci",
@@ -92,8 +92,8 @@ auto main() -> int {
                            "F(90) is large but fits int64");
                   t.expect(fibonacci(92).value() == 7540113804746346429LL,
                            "F(92) is the largest Fibonacci number in int64");
-                  t.expect(fibonacci(93).error() == MathError::overflow, "F(93) overflows");
-                  t.expect(fibonacci(-1).error() == MathError::domain_error,
+                  t.expect(fibonacci(93) == std::unexpected(MathError::overflow), "F(93) overflows");
+                  t.expect(fibonacci(-1) == std::unexpected(MathError::domain_error),
                            "negative index is a domain error");
               })
         .test("stirling_second",
@@ -104,7 +104,7 @@ auto main() -> int {
                   t.expect(stirling_second(5, 3).value() == 25, "S(5, 3) = 25");
                   t.expect(stirling_second(5, 5).value() == 1, "S(5, 5) = 1");
                   t.expect(stirling_second(3, 5).value() == 0, "S(3, 5) = 0 (k > n)");
-                  t.expect(stirling_second(-1, 0).error() == MathError::domain_error,
+                  t.expect(stirling_second(-1, 0) == std::unexpected(MathError::domain_error),
                            "negative n is a domain error");
               })
         .test("stirling_first",
@@ -126,7 +126,7 @@ auto main() -> int {
                   t.expect(bernoulli(6).value() == rat(1, 42), "B_6 = 1/42");
                   t.expect(bernoulli(8).value() == rat(-1, 30), "B_8 = -1/30");
                   t.expect(bernoulli(10).value() == rat(5, 66), "B_10 = 5/66");
-                  t.expect(bernoulli(-1).error() == MathError::domain_error,
+                  t.expect(bernoulli(-1) == std::unexpected(MathError::domain_error),
                            "negative index is a domain error");
               })
         .test("harmonic",
@@ -136,7 +136,7 @@ auto main() -> int {
                   t.expect(harmonic(2).value() == rat(3, 2), "H_2 = 3/2");
                   t.expect(harmonic(3).value() == rat(11, 6), "H_3 = 11/6");
                   t.expect(harmonic(4).value() == rat(25, 12), "H_4 = 25/12");
-                  t.expect(harmonic(-1).error() == MathError::domain_error,
+                  t.expect(harmonic(-1) == std::unexpected(MathError::domain_error),
                            "negative n is a domain error");
               })
         .test("generalized_harmonic",
@@ -152,9 +152,9 @@ auto main() -> int {
                            "H_{2,3} = 1 + 1/8 = 9/8");
                   t.expect(generalized_harmonic(0, 2).value() == Rational{},
                            "H_{0,2} = 0 (empty sum)");
-                  t.expect(generalized_harmonic(-1, 2).error() == MathError::domain_error,
+                  t.expect(generalized_harmonic(-1, 2) == std::unexpected(MathError::domain_error),
                            "negative n is a domain error");
-                  t.expect(generalized_harmonic(2, 0).error() == MathError::domain_error,
+                  t.expect(generalized_harmonic(2, 0) == std::unexpected(MathError::domain_error),
                            "r < 1 is a domain error");
               })
         .test("values_that_fit_near_a_large_n",

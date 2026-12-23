@@ -242,26 +242,26 @@ auto main() -> int {
         // --- domain errors ------------------------------------------------
         .test("domain_errors",
               [](TestContext& t) {
-                  t.expect(nimblecas::chebyshev_gauss_lobatto_nodes(0).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::chebyshev_gauss_lobatto_nodes(0) ==
+                               std::unexpected(MathError::domain_error),
                            "cheb nodes n=0 is domain_error");
                   t.expect(nimblecas::chebyshev_collocation_poisson([](double) { return 0.0; }, 1)
-                                   .error() == MathError::domain_error,
+                                    == std::unexpected(MathError::domain_error),
                            "cheb collocation n<2 is domain_error");
-                  t.expect(nimblecas::fourier_differentiation_matrix(3).error() ==
-                               MathError::domain_error,
+                  t.expect(nimblecas::fourier_differentiation_matrix(3) ==
+                               std::unexpected(MathError::domain_error),
                            "fourier diff matrix odd n is domain_error");
                   {
                       std::array<double, 1> one{{1.0}};
-                      t.expect(nimblecas::fourier_spectral_derivative(one).error() ==
-                                   MathError::domain_error,
+                      t.expect(nimblecas::fourier_spectral_derivative(one) ==
+                                   std::unexpected(MathError::domain_error),
                                "fourier derivative n<2 is domain_error");
                   }
                   {
                       const std::vector<Rational> single = {rat(0, 1)};
                       t.expect(nimblecas::spectral_element_legendre(
                                    RationalPoly::constant(Rational::from_int(1)), single)
-                                       .error() == MathError::domain_error,
+                                        == std::unexpected(MathError::domain_error),
                                "spectral element needs >= 2 mesh nodes");
                   }
                   {
@@ -270,7 +270,7 @@ auto main() -> int {
                       t.expect(nimblecas::dg_advection_rhs(empty_state, mesh,
                                                            Rational::from_int(1),
                                                            Rational::from_int(0))
-                                       .error() == MathError::domain_error,
+                                        == std::unexpected(MathError::domain_error),
                                "dg with no elements is domain_error");
                   }
               })

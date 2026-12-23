@@ -14,7 +14,7 @@ Pade exponentials over Q are in [`matexp`](matexp.md), Jordan forms in [`jordan`
 | Numerical (`ZMatrix`) | `std::complex<double>`, order at most 512. Approximate: accuracy depends on conditioning. |
 | Branch cuts | Square root, logarithm, root and sign decide in floating point whether an eigenvalue is on the cut. A defective cluster near the cut is refused with `domain_error`, so a nearly defective matrix that does have a principal value may be refused too. |
 | `expm_pade13` | The approximant is exp(A + dA) with `||dA|| <= 2^-53 ||A||`; rounding, including in the squarings, is not bounded. |
-| `schur_parlett` | The caller supplies every derivative of `f`. Eigenvalues closer than 0.1 share a block; its Taylor series must converge in 80 terms. |
+| `schur_parlett` | The caller supplies every derivative of `f`. Eigenvalues closer than 0.1 share a block; its Taylor series must converge in 150 terms. It stops on the Davies-Higham remainder bound, with derivative maxima taken at the block's eigenvalues and their mean only. |
 
 `ExponentialForm` lists terms `t^k e^(alpha t) c(t) M` with rational `alpha`, `beta`, `M`, where
 `c` is 1, `cos(w t)` / `cosh(w t)`, or `sin(w t)/w` / `sinh(w t)/w`, and `w = sqrt(|beta|)`.
@@ -41,6 +41,7 @@ Pade exponentials over Q are in [`matexp`](matexp.md), Jordan forms in [`jordan`
 | `domain_error` | wrong shape, non-finite input, an eigenvalue on a branch cut |
 | `not_implemented` | eigenvalues outside the exact class; a complex pair in `primary_matrix_function`; `exp_condition` above order 12 |
 | `overflow` | int64 arithmetic, or a result that is not finite |
+| `domain_error` (excluded set) | square root and logarithm: a point x <= 0, sign: a point iy, with `sigma_min(A - z I) <= 16 n 2^-52 ||A||_F`. Decided in floating point: an ill-conditioned matrix can be refused although its exact eigenvalues are off the set. |
 | `not_converged` | QR, Jacobi or Taylor iterations; `expm_action` with `||tA||` above 10^5 |
 
 ## Example

@@ -23,7 +23,7 @@ export namespace nimblecas {
 // The highest order expanded, and the largest derivative (in expression nodes) differentiated
 // again: beyond either, MathError::not_implemented.
 inline constexpr std::int64_t kMaxTaylorOrder = 10'000;
-inline constexpr std::size_t kMaxDerivativeSize = 4'000;
+inline constexpr std::size_t kMaxDerivativeSize = 1500;
 
 // Taylor coefficients c_0..c_order about `point` (c_k = f^{(k)}(point)/k!), each
 // automatically simplified. A negative order is a domain_error; an order large enough

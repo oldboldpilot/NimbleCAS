@@ -136,7 +136,7 @@ auto main() -> int {
                            std::format("lim x->0 sqrt(x): must not return a value, got {}",
                                        res.has_value() ? res->to_string() : std::string("<err>")));
                   if (!res.has_value()) {
-                      t.expect(res.error() == MathError::not_implemented,
+                      t.expect(res == std::unexpected(MathError::not_implemented),
                                "lim x->0 sqrt(x) -> not_implemented");
                   }
                   // Interior point is unaffected: an ordinary polynomial still substitutes.

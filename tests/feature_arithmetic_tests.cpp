@@ -178,7 +178,7 @@ auto main() -> int {
                   // 10^10 * 10^10 == 10^20 overflows the ~9.2e18 int64 Rational ceiling.
                   auto r64 = Rational::from_int(ten10).multiply(Rational::from_int(ten10));
                   t.expect(!r64.has_value(), "int64 Rational 10^20 overflows");
-                  t.expect(r64.error() == MathError::overflow, "and reports MathError::overflow");
+                  t.expect(r64 == std::unexpected(MathError::overflow), "and reports MathError::overflow");
 
                   // Rational128 represents 10^20 exactly (native __int128, ~1.7e38 ceiling).
                   auto r128 = Rational128::from_int(ten10).multiply(Rational128::from_int(ten10));
@@ -202,7 +202,7 @@ auto main() -> int {
                   auto a3 = a2->multiply(a);        // 10^30 (still < 2^127)
                   t.expect(a3.has_value(), "Rational128 10^30 ok");
                   auto a4 = a3->multiply(a);        // 10^40 exceeds the 128-bit ceiling
-                  t.expect(!a4.has_value() && a4.error() == MathError::overflow,
+                  t.expect(!a4.has_value() && a4 == std::unexpected(MathError::overflow),
                            "Rational128 10^40 overflows -> MathError::overflow");
 
                   // BigRational carries 10^40 exactly.

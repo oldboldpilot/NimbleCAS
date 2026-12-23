@@ -78,7 +78,7 @@ auto arithmetic(const Rational& a, const Rational& b) -> fuzz::Verdict {
     }
     if (b.is_zero()) {
         const auto q = a.divide(b);
-        return holds(!q && q.error() == MathError::division_by_zero, "divided by zero");
+        return holds(!q && q == std::unexpected(MathError::division_by_zero), "divided by zero");
     }
     return exact(a.divide(b), *x.divide(y), small);
 }
@@ -95,7 +95,7 @@ auto widen(const RationalPoly& p) -> BigRationalPoly { return BigRationalPoly::f
 
 auto exact(const Result<RationalPoly>& r, const BigRationalPoly& expected) -> fuzz::Verdict {
     if (!r) {
-        return r.error() == MathError::overflow
+        return r == std::unexpected(MathError::overflow)
                    ? fuzz::skip()
                    : fuzz::Verdict{std::format("refused: {}", to_string_view(r.error()))};
     }
@@ -121,7 +121,7 @@ auto poly_derivative(const RationalPoly& p) -> fuzz::Verdict {
 auto poly_monic(const RationalPoly& p) -> fuzz::Verdict {
     const auto m = p.monic();
     if (!m) {
-        return p.is_zero() || m.error() == MathError::overflow ? fuzz::skip()
+        return p.is_zero() || m == std::unexpected(MathError::overflow) ? fuzz::skip()
                                                                : fuzz::Verdict{"refused"};
     }
     return holds(p.is_zero() || (m->leading_coefficient() == Rational::from_int(1) &&
@@ -134,7 +134,7 @@ auto poly_division(const RationalPoly& p, const RationalPoly& d) -> fuzz::Verdic
         return holds(!r, "divided by zero");
     }
     if (!r) {
-        return r.error() == MathError::overflow ? fuzz::skip() : fuzz::Verdict{"refused"};
+        return r == std::unexpected(MathError::overflow) ? fuzz::skip() : fuzz::Verdict{"refused"};
     }
     return holds(widen(r->quotient).multiply(widen(d)).add(widen(r->remainder)).is_equal(widen(p)) &&
                      r->remainder.degree() < d.degree(),

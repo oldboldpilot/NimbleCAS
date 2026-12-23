@@ -147,18 +147,18 @@ auto main() -> int {
                   auto r = plot_spec_function([nan](double) { return nan; }, 0.0, 1.0, 4,
                                               PlotSpecOptions{});
                   t.expect(!r.has_value(), "all-non-finite samples fail");
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "reported as domain_error");
               })
         .test("function_bad_samples_and_domain",
               [](TestContext& t) {
                   auto few = plot_spec_function([](double x) { return x; }, 0.0, 1.0, 1,
                                                 PlotSpecOptions{});
-                  t.expect(!few.has_value() && few.error() == MathError::domain_error,
+                  t.expect(!few.has_value() && few == std::unexpected(MathError::domain_error),
                            "samples < 2 -> domain_error");
                   auto inv = plot_spec_function([](double x) { return x; }, 1.0, 1.0, 5,
                                                 PlotSpecOptions{});
-                  t.expect(!inv.has_value() && inv.error() == MathError::domain_error,
+                  t.expect(!inv.has_value() && inv == std::unexpected(MathError::domain_error),
                            "xmin >= xmax -> domain_error");
               })
         .test("string_escaping",
@@ -204,12 +204,12 @@ auto main() -> int {
                   PlotSpecOptions ox;
                   ox.xRange = std::pair{nan, 1.0};
                   auto rx = plot_spec_line(xs, ys, ox);
-                  t.expect(!rx.has_value() && rx.error() == MathError::domain_error,
+                  t.expect(!rx.has_value() && rx == std::unexpected(MathError::domain_error),
                            "non-finite xRange -> domain_error");
                   PlotSpecOptions oy;
                   oy.yRange = std::pair{0.0, inf};
                   auto ry = plot_spec_line(xs, ys, oy);
-                  t.expect(!ry.has_value() && ry.error() == MathError::domain_error,
+                  t.expect(!ry.has_value() && ry == std::unexpected(MathError::domain_error),
                            "non-finite yRange -> domain_error");
               })
         .test("domain_error_length_mismatch",
@@ -217,7 +217,7 @@ auto main() -> int {
                   std::vector<double> xs{0.0, 1.0, 2.0};
                   std::vector<double> ys{0.0, 1.0};
                   auto r = plot_spec_line(xs, ys, PlotSpecOptions{});
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "length mismatch -> domain_error");
               })
         .test("domain_error_empty_data",
@@ -225,7 +225,7 @@ auto main() -> int {
                   std::vector<double> xs{};
                   std::vector<double> ys{};
                   auto r = plot_spec_line(xs, ys, PlotSpecOptions{});
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "empty data -> domain_error");
               })
         .test("domain_error_non_finite_direct_input",
@@ -235,12 +235,12 @@ auto main() -> int {
                   std::vector<double> xs{0.0, nan};
                   std::vector<double> ys{0.0, 1.0};
                   auto r = plot_spec_line(xs, ys, PlotSpecOptions{});
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "non-finite x -> domain_error");
                   std::vector<double> xs2{0.0, 1.0};
                   std::vector<double> ys2{0.0, inf};
                   auto r2 = plot_spec_scatter(xs2, ys2, PlotSpecOptions{});
-                  t.expect(!r2.has_value() && r2.error() == MathError::domain_error,
+                  t.expect(!r2.has_value() && r2 == std::unexpected(MathError::domain_error),
                            "non-finite y -> domain_error");
               })
         .test("multi_series_builder",
@@ -273,7 +273,7 @@ auto main() -> int {
               [](TestContext& t) {
                   std::array<Series, 0> none{};
                   auto r = plot_spec_multi(none, PlotSpecOptions{});
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "no series -> domain_error");
               })
         .test("document_assembles_all_three_block_kinds",
@@ -322,7 +322,7 @@ auto main() -> int {
                   std::vector<Block> blocks;
                   blocks.push_back(plot_block("not-json"));
                   auto doc = document_to_json("D", blocks);
-                  t.expect(!doc.has_value() && doc.error() == MathError::domain_error,
+                  t.expect(!doc.has_value() && doc == std::unexpected(MathError::domain_error),
                            "non-object plot payload -> domain_error");
               })
         .run();

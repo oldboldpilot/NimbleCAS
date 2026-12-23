@@ -134,21 +134,21 @@ auto main() -> int {
               })
         .test("non_positive_precision_is_domain_error",
               [](TestContext& t) {
-                  t.expect(nimblecas::pi(0).error() == MathError::domain_error,
+                  t.expect(nimblecas::pi(0) == std::unexpected(MathError::domain_error),
                            "pi(0) -> domain_error");
-                  t.expect(nimblecas::e(-5).error() == MathError::domain_error,
+                  t.expect(nimblecas::e(-5) == std::unexpected(MathError::domain_error),
                            "e(-5) -> domain_error");
-                  t.expect(nimblecas::euler_mascheroni(0).error() == MathError::domain_error,
+                  t.expect(nimblecas::euler_mascheroni(0) == std::unexpected(MathError::domain_error),
                            "gamma(0) -> domain_error");
-                  t.expect(nimblecas::catalan(-1).error() == MathError::domain_error,
+                  t.expect(nimblecas::catalan(-1) == std::unexpected(MathError::domain_error),
                            "catalan(-1) -> domain_error");
-                  t.expect(nimblecas::ln2(0).error() == MathError::domain_error,
+                  t.expect(nimblecas::ln2(0) == std::unexpected(MathError::domain_error),
                            "ln2(0) -> domain_error");
-                  t.expect(nimblecas::sqrt2(0).error() == MathError::domain_error,
+                  t.expect(nimblecas::sqrt2(0) == std::unexpected(MathError::domain_error),
                            "sqrt2(0) -> domain_error");
-                  t.expect(nimblecas::golden_ratio(0).error() == MathError::domain_error,
+                  t.expect(nimblecas::golden_ratio(0) == std::unexpected(MathError::domain_error),
                            "golden_ratio(0) -> domain_error");
-                  t.expect(nimblecas::ln10(0).error() == MathError::domain_error,
+                  t.expect(nimblecas::ln10(0) == std::unexpected(MathError::domain_error),
                            "ln10(0) -> domain_error");
               })
         .run();

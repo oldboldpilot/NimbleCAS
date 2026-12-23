@@ -32,7 +32,7 @@ auto fits(const BigInt& v) -> bool {
 auto exact(const Result<std::int64_t>& r, const BigInt& truth, std::string_view name)
     -> fuzz::Verdict {
     if (!fits(truth)) {
-        return holds(!r && r.error() == MathError::overflow,
+        return holds(!r && r == std::unexpected(MathError::overflow),
                      std::format("{}: an unrepresentable value was returned", name));
     }
     return holds(r && big(*r) == truth, std::format("{}: wrong, or refused a value that fits", name));
@@ -157,7 +157,7 @@ auto rational(const Result<Rational>& r, const BigRational& truth, bool must, st
     -> fuzz::Verdict {
     if (!r) {
         const bool representable = fits(truth.numerator()) && fits(truth.denominator());
-        return holds(r.error() == MathError::overflow && !(must && representable),
+        return holds(r == std::unexpected(MathError::overflow) && !(must && representable),
                      std::format("{}: refused", name));
     }
     return holds(big(r->numerator()) == truth.numerator() &&
@@ -168,7 +168,7 @@ auto rational(const Result<Rational>& r, const BigRational& truth, bool must, st
 auto harmonics(std::int64_t n, std::int64_t r) -> fuzz::Verdict {
     if (n < 0 || r < 1) {
         const auto bad = generalized_harmonic(n, r);
-        return holds(!bad && bad.error() == MathError::domain_error &&
+        return holds(!bad && bad == std::unexpected(MathError::domain_error) &&
                          (n >= 0 || (!harmonic(n) && !bernoulli(n))),
                      "a bad argument was accepted");
     }

@@ -31,7 +31,7 @@ auto is_fraction(const BigRational& r, const BigInt& num, const BigInt& den) -> 
 auto construction(const BigInt& n, const BigInt& d) -> fuzz::Verdict {
     const auto r = BigRational::make(n, d);
     if (d.is_zero()) {
-        return holds(!r && r.error() == MathError::division_by_zero, "accepted a zero denominator");
+        return holds(!r && r == std::unexpected(MathError::division_by_zero), "accepted a zero denominator");
     }
     return holds(r && is_fraction(*r, n, d) && r->is_zero() == n.is_zero() &&
                      r->sign() == n.sign() * d.sign() &&
@@ -66,7 +66,7 @@ auto arithmetic(const BigRational& a, const BigRational& b) -> fuzz::Verdict {
     const auto quotient = a.divide(b);
     const auto inverse = b.reciprocal();
     if (b.is_zero()) {
-        return holds(!quotient && !inverse && quotient.error() == MathError::division_by_zero,
+        return holds(!quotient && !inverse && quotient == std::unexpected(MathError::division_by_zero),
                      "divided by zero");
     }
     if (!quotient || !inverse || !is_fraction(*quotient, p.multiply(s), q.multiply(r)) ||
@@ -103,7 +103,7 @@ auto parsing(const std::string& s) -> fuzz::Verdict {
 auto powers(const BigRational& a, std::int64_t e) -> fuzz::Verdict {
     const auto r = a.pow(e);
     if (e < 0 && a.is_zero()) {
-        return holds(!r && r.error() == MathError::division_by_zero, "inverted zero");
+        return holds(!r && r == std::unexpected(MathError::division_by_zero), "inverted zero");
     }
     BigRational product = BigRational::from_int(1);
     for (std::int64_t i = 0; i < std::abs(e); ++i) {
@@ -124,7 +124,7 @@ auto huge_powers(const BigRational& a, std::int64_t e) -> fuzz::Verdict {
         const bool odd = (e % 2) != 0;
         return holds(r && *r == (odd ? a : BigRational::from_int(1)), "power of a unit");
     }
-    return holds(!r && r.error() == MathError::overflow, "a power that cannot be held");
+    return holds(!r && r == std::unexpected(MathError::overflow), "a power that cannot be held");
 }
 
 // The exact value of a finite double.

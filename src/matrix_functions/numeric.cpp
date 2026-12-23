@@ -77,9 +77,51 @@ auto to_hessenberg(ZMatrix& h, ZMatrix& q) -> void {
     }
 }
 
-// Whether an eigenvalue, or a defective cluster's mean, lies on the set at distance(z) = 0.
-[[nodiscard]] auto touches(const ZMatrix& t, const std::function<double(Complex64)>& distance)
-    -> bool {
+// The smallest singular value of the upper triangular t - z I, from above, by inverse iteration.
+[[nodiscard]] auto smallest_singular(const ZMatrix& t, Complex64 z, double floor) -> double {
+    const std::size_t n = t.rows;
+    const auto pivot = [&](std::size_t i) {
+        const Complex64 d = t(i, i) - z;
+        return std::abs(d) > floor * 1e-3 ? d : Complex64{std::max(floor * 1e-3, 1e-300)};
+    };
+    std::vector<Complex64> x(n, 1.0 / std::sqrt(static_cast<double>(n)));
+    double estimate = std::numeric_limits<double>::infinity();
+    for (int round = 0; round < 8; ++round) {
+        // (t - z)^H y = x, then (t - z) w = y.
+        for (std::size_t i = 0; i < n; ++i) {
+            for (std::size_t k = 0; k < i; ++k) {
+                x.at(i) -= std::conj(t(k, i)) * x.at(k);
+            }
+            x.at(i) /= std::conj(pivot(i));
+        }
+        for (std::size_t i = n; i-- > 0;) {
+            for (std::size_t k = i + 1; k < n; ++k) {
+                x.at(i) -= t(i, k) * x.at(k);
+            }
+            x.at(i) /= pivot(i);
+        }
+        double size = 0.0;
+        for (const Complex64 v : x) {
+            size = std::hypot(size, std::abs(v));
+        }
+        if (!std::isfinite(size)) {
+            return 0.0;
+        }
+        estimate = std::min(estimate, std::sqrt(1.0 / size));
+        for (Complex64& v : x) {
+            v /= size;
+        }
+    }
+    return estimate;
+}
+
+// Whether t is within rounding of a matrix with an eigenvalue on the set whose nearest point to z
+// is nearest(z). An ill-conditioned eigenvalue can be computed far from the set it lies on, so
+// besides the computed values and the means of defective clusters, the smallest singular value of
+// t - p I is examined at the nearest point p to each of them.
+[[nodiscard]] auto touches(const ZMatrix& t,
+                           const std::function<Complex64(Complex64)>& nearest) -> bool {
+    const auto distance = [&](Complex64 z) { return std::abs(z - nearest(z)); };
     const std::size_t n = t.rows;
     std::vector<Complex64> eig;
     for (std::size_t i = 0; i < n; ++i) {
@@ -87,8 +129,10 @@ auto to_hessenberg(ZMatrix& h, ZMatrix& q) -> void {
     }
     const double norm = t.norm1();
     const double floor = 4.0 * static_cast<double>(n) * kEps * norm;
+    const double backward = 16.0 * static_cast<double>(n) * kEps * t.frobenius();
     for (const Complex64 lambda : eig) {
-        if (distance(lambda) <= std::max(floor, 16.0 * kEps * std::abs(lambda))) {
+        if (distance(lambda) <= std::max(floor, 16.0 * kEps * std::abs(lambda)) ||
+            smallest_singular(t, nearest(lambda), backward) <= backward) {
             return true;
         }
         std::vector<Complex64> near = eig;
@@ -110,8 +154,9 @@ auto to_hessenberg(ZMatrix& h, ZMatrix& q) -> void {
     return false;
 }
 
-[[nodiscard]] auto cut_distance(Complex64 z) -> double {
-    return z.real() <= 0.0 ? std::abs(z.imag()) : std::abs(z);
+// The point of the closed negative real axis nearest to z.
+[[nodiscard]] auto nearest_on_cut(Complex64 z) -> Complex64 {
+    return {std::min(z.real(), 0.0), 0.0};
 }
 
 // The principal square root of an upper triangular matrix with no eigenvalue on the cut.
@@ -171,7 +216,7 @@ struct Node {
     if (!s) {
         return s;
     }
-    if (touches(s->t, cut_distance)) {
+    if (touches(s->t, nearest_on_cut)) {
         return make_error<ComplexSchur>(MathError::domain_error);
     }
     return s;
@@ -583,6 +628,20 @@ auto expm_pade13(const ZMatrix& a) -> Result<Expm> {
     return Expm{.value = std::move(*r), .squarings = s};
 }
 
+namespace {
+
+[[nodiscard]] auto column_norms(const ZMatrix& a) -> std::vector<double> {
+    std::vector<double> out(a.cols, 0.0);
+    for (std::size_t i = 0; i < a.rows; ++i) {
+        for (std::size_t j = 0; j < a.cols; ++j) {
+            out.at(j) += std::abs(a(i, j));
+        }
+    }
+    return out;
+}
+
+}  // namespace
+
 auto expm_action(const ZMatrix& a, const ZMatrix& v, double t) -> Result<ZMatrix> {
     if (!square_input(a) || v.rows != a.rows || v.cols == 0 || !v.is_finite() ||
         !std::isfinite(t)) {
@@ -605,12 +664,18 @@ auto expm_action(const ZMatrix& a, const ZMatrix& v, double t) -> Result<ZMatrix
     for (std::size_t s = 0; s < static_cast<std::size_t>(steps); ++s) {
         ZMatrix term = f;
         ZMatrix sum = f;
-        double previous = term.norm1();
+        std::vector<double> previous = column_norms(term);
         for (int k = 1; k <= 60; ++k) {
             term = step.times(term).scaled(1.0 / k);
             sum = sum.plus(term);
-            const double current = term.norm1();
-            if (previous + current <= kEps * sum.norm1()) {
+            // Column by column: one large column must not end the series of a small one.
+            const std::vector<double> current = column_norms(term);
+            const std::vector<double> reached = column_norms(sum);
+            bool done = true;
+            for (std::size_t j = 0; j < v.cols; ++j) {
+                done = done && previous.at(j) + current.at(j) <= kEps * reached.at(j);
+            }
+            if (done) {
                 break;
             }
             previous = current;
@@ -771,7 +836,7 @@ auto matrix_sign(const ZMatrix& a) -> Result<ZMatrix> {
     if (!s) {
         return make_error<ZMatrix>(s.error());
     }
-    if (touches(s->t, [](Complex64 z) { return std::abs(z.real()); })) {
+    if (touches(s->t, [](Complex64 z) { return Complex64{0.0, z.imag()}; })) {
         return make_error<ZMatrix>(MathError::domain_error);
     }
     const ZMatrix id = ZMatrix::identity(a.rows);
@@ -822,6 +887,89 @@ auto matrix_sin(const ZMatrix& a) -> Result<ZMatrix> {
     }
     return finite_or_overflow(plus->value.minus(minus->value).scaled({0.0, -0.5}));
 }
+
+namespace {
+
+// f of one triangular block by the Taylor series about the mean of its eigenvalues, stopped by
+// the remainder bound of Davies and Higham (SIAM J. Matrix Anal. Appl. 25, 2003, Algorithm 2.6):
+// a small or vanishing term says nothing about those after it.
+[[nodiscard]] auto block_function(const ZMatrix& block, Complex64 mean, const ComplexDerivatives& f)
+    -> Result<ZMatrix> {
+    const std::size_t m = block.rows;
+    const ZMatrix id = ZMatrix::identity(m);
+    if (m == 1) {
+        return f(block(0, 0), 0).transform([&](Complex64 v) { return id.scaled(v); });
+    }
+    constexpr std::size_t kTerms = 150;
+    // mu = ||(I - |N|)^-1 e||, N the strictly upper part.
+    std::vector<double> y(m, 1.0);
+    for (std::size_t i = m; i-- > 0;) {
+        for (std::size_t j = i + 1; j < m; ++j) {
+            y.at(i) += std::abs(block(i, j)) * y.at(j);
+        }
+    }
+    const double mu = std::ranges::max(y);
+    std::vector<Complex64> points{mean};
+    for (std::size_t i = 0; i < m; ++i) {
+        points.push_back(block(i, i));
+    }
+    // omega(k): the largest |f^(k)| at the eigenvalues and their mean.
+    std::vector<double> known;
+    const auto omega = [&](std::size_t order) -> Result<double> {
+        while (known.size() <= order) {
+            double largest = 0.0;
+            for (const Complex64 z : points) {
+                const auto d = f(z, known.size());
+                if (!d) {
+                    return make_error<double>(d.error());
+                }
+                largest = std::max(largest, std::abs(*d));
+            }
+            known.push_back(largest);
+        }
+        return known.at(order);
+    };
+    const ZMatrix shifted = block.minus(id.scaled(mean));
+    ZMatrix power = id;  // shifted^s / s!
+    ZMatrix sum = ZMatrix::zero(m, m);
+    for (std::size_t s = 0; s < kTerms; ++s) {
+        const auto derivative = f(mean, s);
+        if (!derivative) {
+            return make_error<ZMatrix>(derivative.error());
+        }
+        const ZMatrix term = power.scaled(*derivative);
+        sum = sum.plus(term);
+        power = power.times(shifted).scaled(1.0 / static_cast<double>(s + 1));
+        if (!sum.is_finite() || !power.is_finite()) {
+            return make_error<ZMatrix>(MathError::overflow);
+        }
+        const double tolerance = kEps * sum.frobenius();
+        if (s == 0 || term.frobenius() > tolerance) {
+            continue;
+        }
+        // power is now of degree s + 1: bound what the terms from there on can add.
+        double delta = 0.0;
+        double factorial = 1.0;
+        const double size = power.norm1();
+        for (std::size_t r = 0; r < m && size > 0.0; ++r) {
+            factorial *= r == 0 ? 1.0 : static_cast<double>(r);
+            const auto w = omega(s + 1 + r);
+            if (!w) {
+                return make_error<ZMatrix>(w.error());
+            }
+            delta = std::max(delta, *w / factorial);
+            if (mu * delta * size > tolerance) {
+                break;
+            }
+        }
+        if (mu * delta * size <= tolerance) {
+            return sum;
+        }
+    }
+    return make_error<ZMatrix>(MathError::not_converged);
+}
+
+}  // namespace
 
 auto schur_parlett(const ZMatrix& a, const ComplexDerivatives& f) -> Result<ZMatrix> {
     if (!f) {
@@ -884,29 +1032,11 @@ auto schur_parlett(const ZMatrix& a, const ComplexDerivatives& f) -> Result<ZMat
         for (std::size_t i = 0; i < m; ++i) {
             mean += diagonal(i, i) / static_cast<double>(m);
         }
-        const ZMatrix shifted = diagonal.minus(ZMatrix::identity(m).scaled(mean));
-        ZMatrix power = ZMatrix::identity(m);
-        ZMatrix sum = ZMatrix::zero(m, m);
-        double factorial = 1.0;
-        int quiet = 0;
-        // A single eigenvalue needs no series.
-        for (std::size_t k = 0; k < (m == 1 ? 1 : 80) && quiet < 3; ++k) {
-            auto derivative = f(mean, k);
-            if (!derivative) {
-                return make_error<ZMatrix>(derivative.error());
-            }
-            if (k > 0) {
-                power = power.times(shifted);
-                factorial *= static_cast<double>(k);
-            }
-            const ZMatrix term = power.scaled(*derivative / factorial);
-            sum = sum.plus(term);
-            // Three negligible terms in a row once the nilpotent part has had its turn.
-            quiet = k >= m && term.frobenius() <= kEps * sum.frobenius() ? quiet + 1 : 0;
+        auto series = block_function(diagonal, mean, f);
+        if (!series) {
+            return series;
         }
-        if (m > 1 && quiet < 3) {
-            return make_error<ZMatrix>(MathError::not_converged);
-        }
+        const ZMatrix sum = std::move(*series);
         put_block(out, lo, lo, sum);
     }
     // F T = T F, one superdiagonal of blocks at a time: T_ii X - X T_jj = F_ii T_ij - T_ij F_jj

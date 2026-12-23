@@ -64,17 +64,17 @@ auto solution(Family family, std::int64_t n) -> BigRationalPoly {
 
 auto checked(Family family, const Result<RationalPoly>& got, std::int64_t n) -> fuzz::Verdict {
     if (n < 0) {
-        return !got && got.error() == MathError::domain_error
+        return !got && got == std::unexpected(MathError::domain_error)
                    ? fuzz::pass()
                    : fuzz::Verdict{"a negative order was accepted"};
     }
     if (n > 200) {
-        return !got && got.error() == MathError::overflow ? fuzz::pass()
+        return !got && got == std::unexpected(MathError::overflow) ? fuzz::pass()
                                                           : fuzz::Verdict{"a huge order"};
     }
     const BigRationalPoly expected = solution(family, n);
     if (!got) {
-        return got.error() == MathError::overflow && !expected.to_ratpoly()
+        return got == std::unexpected(MathError::overflow) && !expected.to_ratpoly()
                    ? fuzz::pass()
                    : fuzz::Verdict{"refused a polynomial that fits"};
     }

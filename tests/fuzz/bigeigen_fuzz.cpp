@@ -194,7 +194,7 @@ auto any_matrix(const BigMatrix& a) -> fuzz::Verdict {
     const auto inv = inverse(a);
     const auto values = rational_eigenvalues(a);
     if (!a.is_square()) {
-        return holds(!p && !det && !inv && !values && p.error() == MathError::domain_error,
+        return holds(!p && !det && !inv && !values && p == std::unexpected(MathError::domain_error),
                      "not square");
     }
     if (!p) {

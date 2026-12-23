@@ -222,8 +222,8 @@ auto arithmetic(std::int64_t degree, std::int64_t pick, std::int64_t k, const Po
     const auto inverse = b->inverse();
     const auto quotient = a->divide(*b);
     if (b->is_zero()) {
-        return holds(!inverse && !quotient && inverse.error() == MathError::division_by_zero &&
-                         quotient.error() == MathError::division_by_zero,
+        return holds(!inverse && !quotient && inverse == std::unexpected(MathError::division_by_zero) &&
+                         quotient == std::unexpected(MathError::division_by_zero),
                      "divided by zero");
     }
     // The modulus is irreducible, so every other element has an inverse.
@@ -240,7 +240,7 @@ auto arithmetic(std::int64_t degree, std::int64_t pick, std::int64_t k, const Po
         return "an inverse was refused";
     }
     const auto negative = a->pow(-1 - e);
-    return holds(!negative && negative.error() == MathError::domain_error, "a negative power");
+    return holds(!negative && negative == std::unexpected(MathError::domain_error), "a negative power");
 }
 
 auto parts(std::int64_t degree, std::int64_t pick, std::int64_t k, const Poly& p,
@@ -313,7 +313,7 @@ auto factorable(std::int64_t r, std::int64_t s, std::int64_t c) -> fuzz::Verdict
     const auto unit = b->inverse();
     const auto none = a->inverse();
     const bool invertible = -c != r && -c != s;
-    return holds(!none && none.error() == MathError::division_by_zero &&
+    return holds(!none && none == std::unexpected(MathError::division_by_zero) &&
                      unit.has_value() == invertible &&
                      (!unit || b->multiply(*unit)->is_one()),
                  "inversion modulo a product");
@@ -327,7 +327,7 @@ auto huge_powers(std::int64_t pick, std::int64_t c) -> fuzz::Verdict {
     const auto a = field->from_poly(poly({c, 1}));
     const auto grows = a->pow(exponent);
     const auto turns = i->generator()->pow(exponent + 1);
-    return holds(!grows && grows.error() == MathError::overflow && turns &&
+    return holds(!grows && grows == std::unexpected(MathError::overflow) && turns &&
                      turns->is_equal(*i->generator()),
                  "a huge power");
 }

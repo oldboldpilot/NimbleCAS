@@ -261,7 +261,7 @@ auto first_order_law(const BigRationalPoly& p, const BigRationalPoly& d, const B
     const auto one = BigRationalPoly::constant(q(1));
     const auto s = solve_first_order({p, d, r, one, start, q(3)});
     if (!s) {
-        return s.error() == MathError::domain_error ? fuzz::skip() : fuzz::Verdict{"refused"};
+        return s == std::unexpected(MathError::domain_error) ? fuzz::skip() : fuzz::Verdict{"refused"};
     }
     const auto at = start + steps;
     const auto a = s->term(at);
@@ -319,7 +319,7 @@ auto master_law(std::int64_t a, std::int64_t b, std::int64_t c, std::int64_t k) 
     const double critical = std::log(static_cast<double>(a)) / std::log(static_cast<double>(b));
     const bool equal = std::abs(critical - static_cast<double>(c)) < 1e-9;
     if (!r) {
-        return holds(equal && k < 0 && r.error() == MathError::not_implemented, "refused");
+        return holds(equal && k < 0 && r == std::unexpected(MathError::not_implemented), "refused");
     }
     const double n = 1e6;
     const double log_n = std::log(n);
@@ -410,7 +410,7 @@ auto gosper_finds_any_y(const BigRationalPoly& y_num, const BigRationalPoly& y_d
     const auto den = next(y_num).multiply(y_den);
     const auto r = gosper(num, den);
     if (!r) {
-        return r.error() == MathError::not_implemented
+        return r == std::unexpected(MathError::not_implemented)
                    ? fuzz::skip()
                    : fuzz::Verdict{std::string{to_string_view(r.error())}};
     }

@@ -53,7 +53,7 @@ auto bezout(const BigInt& a, const BigInt& b) -> fuzz::Verdict {
 auto inverse(const BigInt& a, const BigInt& m) -> fuzz::Verdict {
     const auto r = mod_inverse(a, m);
     if (m.sign() <= 0 || BigInt::gcd(a, m) != big(1)) {
-        return holds(!r && r.error() == MathError::domain_error, "inverted a non-unit");
+        return holds(!r && r == std::unexpected(MathError::domain_error), "inverted a non-unit");
     }
     return holds(r && !r->is_negative() && *r < m && residue(a.multiply(*r), m) == residue(big(1), m),
                  "not the inverse in [0, m)");
@@ -103,7 +103,7 @@ auto remainders(const std::vector<std::int64_t>& residues, const std::vector<std
         product = product.multiply(big(*it));
     }
     if (!good) {
-        return holds(!x && x.error() == MathError::domain_error, "accepted bad congruences");
+        return holds(!x && x == std::unexpected(MathError::domain_error), "accepted bad congruences");
     }
     if (!x || x->is_negative() || !(*x < product)) {
         return "no solution in [0, M)";
@@ -122,7 +122,7 @@ auto remainders(const std::vector<std::int64_t>& residues, const std::vector<std
 auto jacobi(std::int64_t a, std::int64_t n) -> fuzz::Verdict {
     const auto r = jacobi_symbol(big(a), big(n));
     if (n <= 0 || n % 2 == 0) {
-        return holds(!r && r.error() == MathError::domain_error, "accepted an even or negative n");
+        return holds(!r && r == std::unexpected(MathError::domain_error), "accepted an even or negative n");
     }
     int expected = 1;
     std::int64_t rest = n;
@@ -154,7 +154,7 @@ auto jacobi_large(const BigInt& a, const BigInt& b, const BigInt& n) -> fuzz::Ve
 auto rsa(std::int64_t bits, std::uint64_t seed, const BigInt& message) -> fuzz::Verdict {
     const auto key = rsa_generate(static_cast<std::uint64_t>(bits), seed);
     if (bits < 16) {
-        return holds(!key && key.error() == MathError::domain_error, "accepted a tiny key");
+        return holds(!key && key == std::unexpected(MathError::domain_error), "accepted a tiny key");
     }
     if (!key) {
         return "no key";
@@ -172,7 +172,7 @@ auto rsa(std::int64_t bits, std::uint64_t seed, const BigInt& message) -> fuzz::
 
 auto too_large(std::uint64_t bits, std::uint64_t seed) -> fuzz::Verdict {
     const auto key = rsa_generate(bits, seed);
-    return holds(!key && key.error() == MathError::overflow, "accepted a key that cannot be made");
+    return holds(!key && key == std::unexpected(MathError::overflow), "accepted a key that cannot be made");
 }
 
 }  // namespace

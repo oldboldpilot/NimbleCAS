@@ -233,6 +233,9 @@ inline constexpr std::size_t max_cofactor_dim = 5;
     std::vector<Expr> terms;
     terms.reserve(n);
     for (std::size_t j = 0; j < n; ++j) {
+        if (is_exact_zero(mat[0][j])) {
+            continue;
+        }
         auto minor_det = symbolic_determinant(minor_matrix(mat, 0, j));
         if (!minor_det) {
             return minor_det;
@@ -821,7 +824,17 @@ auto einstein_tensor(const Metric& m) -> Result<ExprMatrix> {
     if (!ricci) {
         return make_error<ExprMatrix>(ricci.error());
     }
-    auto scalar = scalar_curvature(m);
+    auto ginv = inverse_metric(m);
+    if (!ginv) {
+        return make_error<ExprMatrix>(ginv.error());
+    }
+    std::vector<Expr> trace;
+    for (const auto& [inverse_row, ricci_row] : std::views::zip(*ginv, *ricci)) {
+        for (const auto& [g, r] : std::views::zip(inverse_row, ricci_row)) {
+            trace.push_back(Expr::product({g, r}));
+        }
+    }
+    auto scalar = simp_to_fixed_point(Expr::sum(std::move(trace)));
     if (!scalar) {
         return make_error<ExprMatrix>(scalar.error());
     }

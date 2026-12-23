@@ -228,26 +228,26 @@ auto main() -> int {
               [](TestContext& t) {
                   // num_vars == 0.
                   auto a = nimblecas::dpll(Cnf{0, {}});
-                  t.expect(!a.has_value() && a.error() == MathError::domain_error,
+                  t.expect(!a.has_value() && a == std::unexpected(MathError::domain_error),
                            "num_vars == 0 => domain_error");
                   // A literal referencing a variable beyond num_vars.
                   auto b = nimblecas::cdcl(Cnf{2, {{1, 3}}}, 1000);
-                  t.expect(!b.has_value() && b.error() == MathError::domain_error,
+                  t.expect(!b.has_value() && b == std::unexpected(MathError::domain_error),
                            "out-of-range literal => domain_error");
                   // The illegal literal 0.
                   auto c = nimblecas::dpll(Cnf{2, {{1, 0}}});
-                  t.expect(!c.has_value() && c.error() == MathError::domain_error,
+                  t.expect(!c.has_value() && c == std::unexpected(MathError::domain_error),
                            "literal 0 => domain_error");
                   // Noise outside [0, 1] for walksat.
                   auto d = nimblecas::walksat(small_sat(), 100, 1.5, 1);
-                  t.expect(!d.has_value() && d.error() == MathError::domain_error,
+                  t.expect(!d.has_value() && d == std::unexpected(MathError::domain_error),
                            "noise > 1 => domain_error");
                   // Zero workers / bad shard index.
                   auto e = nimblecas::solve_portfolio(small_sat(), 1, 0);
-                  t.expect(!e.has_value() && e.error() == MathError::domain_error,
+                  t.expect(!e.has_value() && e == std::unexpected(MathError::domain_error),
                            "workers == 0 => domain_error");
                   auto f = nimblecas::solve_shard(small_sat(), 3, 3, 1);
-                  t.expect(!f.has_value() && f.error() == MathError::domain_error,
+                  t.expect(!f.has_value() && f == std::unexpected(MathError::domain_error),
                            "shard_index >= num_shards => domain_error");
               })
         .run();

@@ -184,7 +184,7 @@ auto rotation(std::uint64_t seed) -> fuzz::Verdict {
 auto anything(const Rational& a, const Rational& b, const Rational& c, const Rational& x, const Rational& y,
               const Rational& z) -> fuzz::Verdict {
     const auto allowed = [](const auto& r) {
-        return r.has_value() || r.error() == MathError::domain_error || r.error() == MathError::overflow;
+        return r.has_value() || r == std::unexpected(MathError::domain_error) || r == std::unexpected(MathError::overflow);
     };
     return holds(allowed(wigner_3j(a, b, c, x, y, z)) && allowed(clebsch_gordan(a, x, b, y, c, z)) &&
                      allowed(wigner_6j(a, b, c, x, y, z)) && allowed(racah_w(a, b, c, x, y, z)) &&

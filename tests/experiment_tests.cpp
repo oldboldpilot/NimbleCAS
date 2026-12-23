@@ -75,7 +75,7 @@ auto main() -> int {
                            "central composite");
                   const auto b = box_behnken(3, 3).value();
                   t.expect(b.rows() == 15 && b.at(0, 2) == 0 && b.at(4, 1) == 0, "Box-Behnken");
-                  t.expect(box_behnken(6, 1).error() == MathError::not_implemented, "six");
+                  t.expect(box_behnken(6, 1) == std::unexpected(MathError::not_implemented), "six");
               })
         .test("d_optimal",
               [](TestContext& t) {

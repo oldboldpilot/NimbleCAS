@@ -41,7 +41,7 @@ auto widen(const Rational128& r) -> BigRational {
 }
 
 auto same(const Result<Int128>& r, const BigInt& truth) -> bool {
-    return fits(truth) ? r && widen(*r) == truth : !r && r.error() == MathError::overflow;
+    return fits(truth) ? r && widen(*r) == truth : !r && r == std::unexpected(MathError::overflow);
 }
 
 auto integers(Int128 a, Int128 b) -> fuzz::Verdict {
@@ -67,7 +67,7 @@ auto parsing(const std::string& text) -> fuzz::Verdict {
     });
     const auto r = int128_from_string(text);
     if (!good) {
-        return holds(!r && r.error() == MathError::syntax_error, "accepted a malformed number");
+        return holds(!r && r == std::unexpected(MathError::syntax_error), "accepted a malformed number");
     }
     const auto value = *BigInt::from_string(digits);
     return holds(same(r, negative ? value.negate() : value), "parsed to the wrong value");
@@ -84,10 +84,10 @@ auto narrow(std::int64_t v) -> fuzz::Verdict {
 auto construction(Int128 n, Int128 d) -> fuzz::Verdict {
     const auto r = Rational128::make(n, d);
     if (d == 0) {
-        return holds(!r && r.error() == MathError::division_by_zero, "a zero denominator");
+        return holds(!r && r == std::unexpected(MathError::division_by_zero), "a zero denominator");
     }
     if (!part_fits(widen(n)) || !part_fits(widen(d))) {
-        return holds(!r && r.error() == MathError::overflow, "accepted -2^127");
+        return holds(!r && r == std::unexpected(MathError::overflow), "accepted -2^127");
     }
     const auto truth = *BigRational::make(widen(n), widen(d));
     return holds(r && widen(r->numerator()) == truth.numerator() &&
@@ -101,7 +101,7 @@ auto is(const Result<Rational128>& r, const BigRational& truth, bool loose,
     const bool representable =
         part_fits(truth.numerator()) && part_fits(truth.denominator());
     if (!r) {
-        return holds(r.error() == MathError::overflow && (!representable || loose),
+        return holds(r == std::unexpected(MathError::overflow) && (!representable || loose),
                      std::format("{}: refused a value that fits", name));
     }
     return holds(representable && widen(r->numerator()) == truth.numerator() &&
@@ -139,8 +139,8 @@ auto field(const Rational128& a, const Rational128& b) -> fuzz::Verdict {
     const auto quotient = a.divide(b);
     if (b.is_zero()) {
         const auto inverse = b.reciprocal();
-        return holds(!quotient && !inverse && quotient.error() == MathError::division_by_zero &&
-                         inverse.error() == MathError::division_by_zero,
+        return holds(!quotient && !inverse && quotient == std::unexpected(MathError::division_by_zero) &&
+                         inverse == std::unexpected(MathError::division_by_zero),
                      "divided by zero");
     }
     for (const auto& verdict : {is(quotient, *x.divide(y), false, "divide"),

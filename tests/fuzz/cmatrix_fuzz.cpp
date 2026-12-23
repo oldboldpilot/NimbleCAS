@@ -135,7 +135,7 @@ auto entrywise(const ComplexMatrix& a, const ComplexMatrix& b, const Complex& s)
     const auto add = a.add(b);
     const auto subtract = a.subtract(b);
     if (a.rows() != b.rows() || a.cols() != b.cols()) {
-        return holds(!add && !subtract && add.error() == MathError::domain_error,
+        return holds(!add && !subtract && add == std::unexpected(MathError::domain_error),
                      "added different shapes");
     }
     auto plus = widen(a);
@@ -157,7 +157,7 @@ auto entrywise(const ComplexMatrix& a, const ComplexMatrix& b, const Complex& s)
 auto multiplication(const ComplexMatrix& a, const ComplexMatrix& b) -> fuzz::Verdict {
     const auto r = a.multiply(b);
     if (a.cols() != b.rows()) {
-        return holds(!r && r.error() == MathError::domain_error, "multiplied mismatched shapes");
+        return holds(!r && r == std::unexpected(MathError::domain_error), "multiplied mismatched shapes");
     }
     return is(r, product(widen(a), widen(b), b.cols()), is_small(a) && is_small(b));
 }
@@ -169,7 +169,7 @@ auto predicates(const ComplexMatrix& a) -> fuzz::Verdict {
     const auto normal = a.is_normal();
     if (!a.is_square()) {
         return holds(!hermitian && !skew && !unitary && !normal &&
-                         hermitian.error() == MathError::domain_error,
+                         hermitian == std::unexpected(MathError::domain_error),
                      "a predicate on a non-square matrix");
     }
     const bool small = is_small(a);
@@ -274,7 +274,7 @@ auto ragged(const std::vector<std::int64_t>& widths) -> fuzz::Verdict {
                           widths.end();
     const auto m = ComplexMatrix::from_rows(std::move(rows));
     return holds(good ? m && m->rows() == widths.size()
-                      : !m && m.error() == MathError::domain_error,
+                      : !m && m == std::unexpected(MathError::domain_error),
                  "accepted a bad list, or refused a good one");
 }
 

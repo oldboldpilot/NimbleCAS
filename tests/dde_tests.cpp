@@ -207,10 +207,10 @@ auto main() -> int {
                   // Before the range (t < 0) and beyond it (t > 2) are domain errors.
                   auto v_before = evaluate(*sol, ri(-1));
                   t.expect(!v_before.has_value() &&
-                               v_before.error() == MathError::domain_error,
+                               v_before == std::unexpected(MathError::domain_error),
                            "evaluate(-1) is domain_error");
                   auto v_after = evaluate(*sol, ri(3));
-                  t.expect(!v_after.has_value() && v_after.error() == MathError::domain_error,
+                  t.expect(!v_after.has_value() && v_after == std::unexpected(MathError::domain_error),
                            "evaluate(3) is domain_error");
               })
         .test("non_unit_delay_recentering",
@@ -245,29 +245,29 @@ auto main() -> int {
 
                   auto bad_tau = solve_method_of_steps(f_delayed(), hist, ri(0), 2, order);
                   t.expect(!bad_tau.has_value() &&
-                               bad_tau.error() == MathError::domain_error,
+                               bad_tau == std::unexpected(MathError::domain_error),
                            "tau = 0 yields domain_error");
 
                   auto neg_tau = solve_method_of_steps(f_delayed(), hist, ri(-1), 2, order);
                   t.expect(!neg_tau.has_value() &&
-                               neg_tau.error() == MathError::domain_error,
+                               neg_tau == std::unexpected(MathError::domain_error),
                            "tau < 0 yields domain_error");
 
                   auto bad_order = solve_method_of_steps(f_delayed(), hist, ri(1), 2, 0);
                   t.expect(!bad_order.has_value() &&
-                               bad_order.error() == MathError::domain_error,
+                               bad_order == std::unexpected(MathError::domain_error),
                            "order 0 yields domain_error");
 
                   auto bad_intervals =
                       solve_method_of_steps(f_delayed(), hist, ri(1), 0, order);
                   t.expect(!bad_intervals.has_value() &&
-                               bad_intervals.error() == MathError::domain_error,
+                               bad_intervals == std::unexpected(MathError::domain_error),
                            "num_intervals 0 yields domain_error");
 
                   // evaluate on an empty solution is also a domain_error.
                   DdeSolution empty{.pieces = {}, .tau = ri(1)};
                   auto v = evaluate(empty, ri(0));
-                  t.expect(!v.has_value() && v.error() == MathError::domain_error,
+                  t.expect(!v.has_value() && v == std::unexpected(MathError::domain_error),
                            "evaluate on empty solution is domain_error");
               })
         .run();

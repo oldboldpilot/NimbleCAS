@@ -207,7 +207,8 @@ struct Expm {
 };
 [[nodiscard]] auto expm_pade13(const ZMatrix& a) -> Result<Expm>;
 // exp(tA) v without forming the exponential: scaled Taylor steps of norm at most 1 after removing
-// the trace shift. v has any number of columns. not_converged if ||tA|| needs more than 10^5 steps.
+// the trace shift. v has any number of columns, and each series stops by its own column's size.
+// not_converged if ||tA|| needs more than 10^5 steps.
 [[nodiscard]] auto expm_action(const ZMatrix& a, const ZMatrix& v, double t) -> Result<ZMatrix>;
 // The Frechet derivative L(A, E) = d/ds exp(A + sE) at s = 0, from the exponential of the block
 // matrix [[A, E], [0, A]].
@@ -221,7 +222,11 @@ struct Expm {
 // --- Other matrix functions ------------------------------------------------------
 
 // The square root whose eigenvalues have positive real part (Bjorck-Hammarling on the Schur
-// form). domain_error if A has an eigenvalue on the closed negative real axis.
+// form). domain_error if A has an eigenvalue on the closed negative real axis, which is decided
+// in floating point: A is refused when some point x <= 0 has sigma_min(A - x I) <=
+// 16 n 2^-52 ||A||_F, looked for at the points nearest the computed eigenvalues. A is then within
+// rounding of a matrix with no principal value; an ill-conditioned A can be refused although its
+// exact eigenvalues are off the axis.
 [[nodiscard]] auto principal_sqrt(const ZMatrix& a) -> Result<ZMatrix>;
 // The logarithm with eigenvalues in the strip |Im| < pi (inverse scaling and squaring). Same
 // domain as the square root.
@@ -229,7 +234,8 @@ struct Expm {
 // The p-th root exp(log(A) / p), p >= 1; the domain of the logarithm for p >= 2.
 [[nodiscard]] auto principal_root(const ZMatrix& a, std::size_t p) -> Result<ZMatrix>;
 // sign(A), with sign(z) = +-1 by the half plane (Newton iteration with scaling). domain_error if
-// A has an eigenvalue on the imaginary axis.
+// A has an eigenvalue on the imaginary axis, decided as for the square root: refused when some
+// point iy has sigma_min(A - iy I) <= 16 n 2^-52 ||A||_F.
 [[nodiscard]] auto matrix_sign(const ZMatrix& a) -> Result<ZMatrix>;
 [[nodiscard]] auto matrix_cos(const ZMatrix& a) -> Result<ZMatrix>;
 [[nodiscard]] auto matrix_sin(const ZMatrix& a) -> Result<ZMatrix>;
@@ -240,7 +246,10 @@ using ComplexDerivatives = std::function<Result<std::complex<double>>(
 // f(A) by the Schur-Parlett method (Davies and Higham 2003): eigenvalues closer than 0.1 share a
 // diagonal block, evaluated by the Taylor series of f about their mean; the other blocks come from
 // Sylvester equations. f must be analytic on a disc about each cluster large enough for that
-// series; not_converged if it does not converge in 80 terms.
+// series; not_converged if it does not converge in 150 terms. The series stops on the Davies-Higham
+// remainder bound, with derivative maxima taken at the block's eigenvalues and their mean, not over
+// their convex hull: a function whose next derivatives vanish at all those points and not between
+// them can still be cut short. f is asked for orders up to 150 plus the block size.
 [[nodiscard]] auto schur_parlett(const ZMatrix& a, const ComplexDerivatives& f) -> Result<ZMatrix>;
 
 // --- Magnus integrators ---------------------------------------------------------

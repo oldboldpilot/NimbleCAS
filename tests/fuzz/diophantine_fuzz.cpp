@@ -75,7 +75,7 @@ auto hermite(const std::vector<i64>& entries, i64 width) -> fuzz::Verdict {
     const IntegerMatrix a = matrix(entries, width);
     const auto h = hermite_normal_form(a);
     if (a.empty()) {
-        return holds(!h && h.error() == MathError::domain_error, "accepted an empty matrix");
+        return holds(!h && h == std::unexpected(MathError::domain_error), "accepted an empty matrix");
     }
     if (!h) {
         return "refused";
@@ -182,7 +182,7 @@ auto pell(i64 d) -> fuzz::Verdict {
     const auto u = pell_fundamental(big(d));
     const auto m = pell_negative(big(d));
     if (d <= 0 || is_square(d)) {
-        return holds(!u && !m && u.error() == MathError::domain_error, "accepted a bad D");
+        return holds(!u && !m && u == std::unexpected(MathError::domain_error), "accepted a bad D");
     }
     if (!u || !m) {
         return "refused";
@@ -287,7 +287,7 @@ auto quadratic(i64 a, i64 b, i64 c, i64 d, i64 e, i64 f) -> fuzz::Verdict {
     const std::array<i64, 6> k{a, b, c, d, e, f};
     const auto s = solve_binary_quadratic(big(a), big(b), big(c), big(d), big(e), big(f));
     if (!s) {
-        return s.error() == MathError::not_converged || s.error() == MathError::overflow
+        return s == std::unexpected(MathError::not_converged) || s == std::unexpected(MathError::overflow)
                    ? fuzz::skip()
                    : fuzz::Verdict{"refused"};
     }
@@ -363,7 +363,7 @@ auto squares_small(i64 n) -> fuzz::Verdict {
     const auto three = sum_of_three_squares(big(n));
     const auto four = sum_of_four_squares(big(n));
     if (n < 0) {
-        return holds(!two && !three && !four && two.error() == MathError::domain_error,
+        return holds(!two && !three && !four && two == std::unexpected(MathError::domain_error),
                      "accepted a negative number");
     }
     if (!two || !three || !four || two->has_value() != representable(n, 2) ||
@@ -402,7 +402,7 @@ auto squares_large(const BigInt& a) -> fuzz::Verdict {
     const auto three = sum_of_three_squares(n);
     const auto two = sum_of_two_squares(n);
     if (!four) {
-        return four.error() == MathError::not_converged ? fuzz::skip()
+        return four == std::unexpected(MathError::not_converged) ? fuzz::skip()
                                                         : fuzz::Verdict{"four squares refused"};
     }
     if (sum_of_squares(*four) != n) {
@@ -489,7 +489,7 @@ auto coins(const std::vector<i64>& values, i64 n) -> fuzz::Verdict {
         }
     }
     if (std::ranges::fold_left(c, u64{0}, [](u64 a, u64 b) { return std::gcd(a, b); }) != 1) {
-        return holds(!top && !gaps && top.error() == MathError::domain_error, "gcd above 1");
+        return holds(!top && !gaps && top == std::unexpected(MathError::domain_error), "gcd above 1");
     }
     i64 largest = -1;
     i64 count = 0;
@@ -654,7 +654,7 @@ auto gauss(i64 q, i64 i, i64 shift) -> fuzz::Verdict {
     }
     const auto g = gauss_sum(*chi, big(shift));
     if (!g) {
-        return g.error() == MathError::overflow ? fuzz::skip() : fuzz::Verdict{"refused"};
+        return g == std::unexpected(MathError::overflow) ? fuzz::skip() : fuzz::Verdict{"refused"};
     }
     const auto size = cyclotomic_multiply(*g, *cyclotomic_conjugate(*g));
     const bool primitive = character_conductor(*chi) == modulus;
@@ -691,7 +691,7 @@ auto lattices(const std::vector<i64>& entries, i64 width, i64 quarters) -> fuzz:
         return holds(!r, "reduced a dependent basis");
     }
     if (quarters <= 5 || quarters > 20) {
-        return holds(!r && r.error() == MathError::domain_error, "accepted a bad delta");
+        return holds(!r && r == std::unexpected(MathError::domain_error), "accepted a bad delta");
     }
     if (!r) {
         return "refused";

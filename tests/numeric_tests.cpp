@@ -108,20 +108,20 @@ auto main() -> int {
         .test("bisection_requires_sign_change",
               [&](TestContext& t) {
                   auto r = num::bisection(sq_plus_one, 0.0, 1.0, 1e-9);
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "no sign change over [0,1] -> domain_error");
               })
         .test("empty_coeffs_domain_error",
               [&](TestContext& t) {
                   const std::span<const double> empty{};
                   auto r = num::newton(empty, 1.0, 1e-9, 100);
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "newton on empty coeffs -> domain_error");
                   auto rb = num::bisection(empty, 0.0, 1.0, 1e-9);
-                  t.expect(!rb.has_value() && rb.error() == MathError::domain_error,
+                  t.expect(!rb.has_value() && rb == std::unexpected(MathError::domain_error),
                            "bisection on empty coeffs -> domain_error");
                   auto rs = num::secant(empty, 0.0, 1.0, 1e-9, 100);
-                  t.expect(!rs.has_value() && rs.error() == MathError::domain_error,
+                  t.expect(!rs.has_value() && rs == std::unexpected(MathError::domain_error),
                            "secant on empty coeffs -> domain_error");
               })
         // --- Durand-Kerner: all roots (real + complex) simultaneously ----------
@@ -173,14 +173,14 @@ auto main() -> int {
                   // A hard quintic with a tiny iteration budget cannot reach tol.
                   const std::array<double, 6> p{-1.0, -1.0, 0.0, 0.0, 0.0, 1.0};
                   auto r = num::durand_kerner(p, 1e-14, 2);
-                  t.expect(!r.has_value() && r.error() == MathError::not_implemented,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::not_implemented),
                            "starved iterations -> not_implemented (never a wrong value)");
               })
         .test("durand_kerner_empty_coeffs_domain_error",
               [&](TestContext& t) {
                   const std::span<const double> empty{};
                   auto r = num::durand_kerner(empty, 1e-12, 100);
-                  t.expect(!r.has_value() && r.error() == MathError::domain_error,
+                  t.expect(!r.has_value() && r == std::unexpected(MathError::domain_error),
                            "durand_kerner on empty coeffs -> domain_error");
               })
         .run();

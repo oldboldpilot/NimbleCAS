@@ -136,7 +136,7 @@ auto divides(const BigRationalPoly& d, const BigRationalPoly& n) -> bool {
 auto pseudo(const Polynomial& p, const Polynomial& d) -> fuzz::Verdict {
     const auto r = p.pseudo_remainder(d);
     if (d.is_zero()) {
-        return holds(!r && r.error() == MathError::division_by_zero, "divided by zero");
+        return holds(!r && r == std::unexpected(MathError::division_by_zero), "divided by zero");
     }
     if (!r) {
         return refusal(r.error(), is_small(p) && is_small(d) && p.degree() <= 4);
@@ -159,7 +159,7 @@ auto exact_division(const Polynomial& q, const Polynomial& d, const Polynomial& 
     }
     const auto quotient = n->divide_exact(d);
     if (d.is_zero()) {
-        return holds(!quotient && quotient.error() == MathError::division_by_zero,
+        return holds(!quotient && quotient == std::unexpected(MathError::division_by_zero),
                      "divided by zero");
     }
     // Over Z the division is exact when the quotient over Q is integral and leaves nothing.
@@ -170,7 +170,7 @@ auto exact_division(const Polynomial& q, const Polynomial& d, const Polynomial& 
                             [](const BigRational& c) { return c.is_integer(); });
     if (!quotient) {
         const bool small = is_small(q) && is_small(d) && is_small(r);
-        if (quotient.error() == MathError::domain_error) {
+        if (quotient == std::unexpected(MathError::domain_error)) {
             return holds(!integral, "refused an exact division");
         }
         return refusal(quotient.error(), small);
@@ -182,7 +182,7 @@ auto exact_division(const Polynomial& q, const Polynomial& d, const Polynomial& 
 auto any_division(const Polynomial& n, const Polynomial& d) -> fuzz::Verdict {
     const auto q = n.divide_exact(d);
     if (!q) {
-        return holds(d.is_zero() == (q.error() == MathError::division_by_zero), "wrong refusal");
+        return holds(d.is_zero() == (q == std::unexpected(MathError::division_by_zero)), "wrong refusal");
     }
     return holds(widen(*q).multiply(widen(d)).is_equal(widen(n)), "q d != n");
 }

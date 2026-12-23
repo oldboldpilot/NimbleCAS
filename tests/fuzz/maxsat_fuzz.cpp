@@ -150,7 +150,7 @@ auto cost_is_the_definition(const MaxSatInstance& instance, std::int64_t bits) -
     }
     const auto expected = cost(instance, as_bits(model));
     const auto actual = maxsat_cost(instance, model);
-    return holds(expected ? actual == *expected : !actual && actual.error() == MathError::domain_error,
+    return holds(expected ? actual == *expected : !actual && actual == std::unexpected(MathError::domain_error),
                  "differs from the definition");
 }
 auto wcnf_round_trip(const MaxSatInstance& instance) -> fuzz::Verdict {
@@ -165,7 +165,7 @@ auto wcnf_round_trip(const MaxSatInstance& instance) -> fuzz::Verdict {
 }
 auto any_text(const std::string& text) -> fuzz::Verdict {
     const auto parsed = parse_wcnf(text);
-    return holds(parsed || parsed.error() == MathError::syntax_error, "an unexpected error");
+    return holds(parsed || parsed == std::unexpected(MathError::syntax_error), "an unexpected error");
 }
 
 }  // namespace

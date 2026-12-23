@@ -224,7 +224,7 @@ auto any_matrix(const Matrix& a, const Rational& guess) -> fuzz::Verdict {
     const auto values = rational_eigenvalues(a);
     const auto space = eigenvectors_for(a, guess);
     if (!a.is_square()) {
-        return holds(!p && !values && !space && p.error() == MathError::domain_error, "not square");
+        return holds(!p && !values && !space && p == std::unexpected(MathError::domain_error), "not square");
     }
     const Grid g = entries(a);
     if (p) {

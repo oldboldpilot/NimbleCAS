@@ -107,8 +107,8 @@ auto main() -> int {
                   // (0.6627...), where the e-power series stops converging at M = pi/2.
                   auto b7 = cel::eccentric_anomaly_remainder_bound(5, 0.7);
                   t.expect(b7.has_value() && *b7 > *bound, "bound at e = 0.7 is much weaker");
-                  t.expect(cel::eccentric_anomaly_remainder_bound(5, 1.0).error() ==
-                               MathError::domain_error,
+                  t.expect(cel::eccentric_anomaly_remainder_bound(5, 1.0) ==
+                               std::unexpected(MathError::domain_error),
                            "no bound at e = 1 (parabolic)");
               })
         .test("equation_of_centre_and_radius_series",
@@ -345,8 +345,8 @@ auto main() -> int {
                   auto q1 = cel::cr3bp_collinear_polynomial(R(1, 10), cel::CollinearPoint::L1);
                   t.expect(q1.has_value() && q1->degree() == 5 && q1->leading_coefficient() == R(1),
                            "monic quintic");
-                  t.expect(cel::cr3bp_collinear_polynomial(R(3, 4), cel::CollinearPoint::L1).error() ==
-                               MathError::domain_error,
+                  t.expect(cel::cr3bp_collinear_polynomial(R(3, 4), cel::CollinearPoint::L1) ==
+                               std::unexpected(MathError::domain_error),
                            "mu > 1/2 is a domain error");
               })
         .test("j2_secular_rates_lagrange_and_delaunay",
@@ -436,7 +436,7 @@ auto main() -> int {
                                "dl/dt = mu^2 / L^3 = n");
                   }
                   // Averaging is honest about what it cannot do.
-                  t.expect(cel::mean_over_angle(sym("nu"), sym("nu")).error() == MathError::not_implemented,
+                  t.expect(cel::mean_over_angle(sym("nu"), sym("nu")) == std::unexpected(MathError::not_implemented),
                            "a bare angle is not a trigonometric polynomial");
               })
         .test("clohessy_wiltshire_stm",
@@ -521,7 +521,7 @@ auto main() -> int {
                   t.expect(verdict(0) == SpectralStability::stable, "spin about the minor axis is stable");
                   t.expect(verdict(1) == SpectralStability::unstable, "intermediate axis is unstable");
                   t.expect(verdict(2) == SpectralStability::stable, "spin about the major axis is stable");
-                  t.expect(cel::spin_linearisation(3).error() == MathError::domain_error, "axis out of range");
+                  t.expect(cel::spin_linearisation(3) == std::unexpected(MathError::domain_error), "axis out of range");
               })
         .test("export_reference_formulas",
               [&](TestContext& t) {
