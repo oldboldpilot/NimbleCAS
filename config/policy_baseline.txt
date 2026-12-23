@@ -456,7 +456,6 @@ unchecked-value 1 src/oscillatory/oscillatory.cpp
 unchecked-value 2 src/parabolic_cylinder_w/parabolic_cylinder_w.cpp
 unchecked-value 1 src/pricing/pricing.cppm
 unchecked-value 7 src/q_functions/q_functions.cpp
-unchecked-value 3 src/quadrature/quadrature.cpp
 unchecked-value 1 src/riemann_theta/riemann_theta.cpp
 unchecked-value 3 src/sorting/sorting.cppm
 unchecked-value 4 src/spheroidal_functions/spheroidal_functions.cpp
