@@ -102,6 +102,11 @@ auto main() -> int {
                            mul({num(-2), fn("sin", x), fn("cos", x)})}),
                      Proof::undecided, "sin 2x is not proved");
                   is(fn("mystery", x), Proof::undecided, "unknown function");
+                  // Found by fuzzing: a constant root that is not real still obeys the algebra.
+                  const Expr w = fn("sqrt", ratio(-512, 27));
+                  is(plus({pow(plus({x, w}), 2), neg(pow(x, 2)), mul({num(-2), x, w}),
+                           neg(pow(w, 2))}),
+                     Proof::yes, "(x + sqrt(-c))^2");
                   is(Expr::real(0.5), Proof::no, "a nonzero double");
                   is(plus({Expr::real(0.5), Expr::real(-0.5)}), Proof::undecided, "doubles prove nothing");
                   const auto pole = prove_zero(pow(plus({s2, c2, num(-1)}), -1));

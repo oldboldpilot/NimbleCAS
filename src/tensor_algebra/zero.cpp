@@ -660,8 +660,6 @@ private:
         const auto exact = constant_root(radicand);
         if (exact) {
             root.num = MvPoly::constant(*exact);
-        } else if (radicand.is_constant() && radicand.constant_value().sign() < 0) {
-            return too_big();
         } else {
             auto inside = to_expr(radicand);
             if (!inside) {
