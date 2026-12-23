@@ -46,6 +46,22 @@ public:
 // downstream implementations.
 class PluginRegistry;
 
+// Closes a library opened by the operating system's loader. The parameter type is the loader's
+// own handle, which unique_ptr passes to its deleter.
+struct NativeLibraryCloser {
+#if defined(_WIN32)
+    auto operator()(HMODULE module) const noexcept -> void { ::FreeLibrary(module); }
+#else
+    auto operator()(void* handle) const noexcept -> void { ::dlclose(handle); }
+#endif
+};
+
+#if defined(_WIN32)
+using NativeLibrary = std::unique_ptr<std::remove_pointer_t<HMODULE>, NativeLibraryCloser>;
+#else
+using NativeLibrary = std::unique_ptr<void, NativeLibraryCloser>;
+#endif
+
 // RAII handle for a dynamically loaded plugin shared library (.so / .dylib / .dll).
 class DynamicPlugin {
 public:
@@ -59,19 +75,20 @@ public:
     ~DynamicPlugin();
 
     [[nodiscard]] auto path() const noexcept -> const std::filesystem::path& { return path_; }
-    [[nodiscard]] auto is_loaded() const noexcept -> bool { return handle_ != nullptr; }
+    [[nodiscard]] auto is_loaded() const noexcept -> bool { return static_cast<bool>(handle_); }
 
 private:
     friend class PluginRegistry;
 
-    explicit DynamicPlugin(std::filesystem::path path, void* handle) noexcept
-        : path_(std::move(path)), handle_(handle) {}
+    explicit DynamicPlugin(std::filesystem::path path, NativeLibrary handle) noexcept
+        : path_(std::move(path)), handle_(std::move(handle)) {}
 
     void release() noexcept;
 
     std::filesystem::path path_;
-    void* handle_{nullptr};
-    PluginRegistry* owner_{nullptr};
+    NativeLibrary handle_;
+    // Valid only while owner_alive_ has not expired.
+    std::optional<std::reference_wrapper<PluginRegistry>> owner_;
     std::weak_ptr<bool> owner_alive_;
     std::vector<std::string> registered_keys_;
 };
@@ -184,15 +201,10 @@ auto PluginRegistry::register_factory(std::string key, Factory factory) -> Resul
 
 namespace {
 
-struct PluginKeepaliveDeleter {
+// Members are destroyed in reverse order: the plugin instance BEFORE the OS library handles.
+struct PluginKeepalive {
     std::vector<std::shared_ptr<DynamicPlugin>> libraries;
     std::shared_ptr<IPlugin> target;
-
-    void operator()(IPlugin*) noexcept {
-        // Destroy the plugin instance BEFORE releasing OS library handles.
-        target.reset();
-        libraries.clear();
-    }
 };
 
 auto wrap_with_keepalive(std::shared_ptr<IPlugin> inst,
@@ -201,9 +213,8 @@ auto wrap_with_keepalive(std::shared_ptr<IPlugin> inst,
     if (libs.empty()) {
         return inst;
     }
-    auto* raw = inst.get();
-    return std::shared_ptr<IPlugin>(
-        raw, PluginKeepaliveDeleter{std::move(libs), std::move(inst)});
+    const auto keep = std::make_shared<PluginKeepalive>(std::move(libs), std::move(inst));
+    return std::shared_ptr<IPlugin>(keep, keep->target.get());
 }
 
 }  // namespace
@@ -271,36 +282,22 @@ auto global_plugin_registry() -> PluginRegistry& {
     return instance;
 }
 
-namespace {
-
-void close_native_lib(void* handle) noexcept {
-    if (!handle) return;
-#if defined(_WIN32)
-    ::FreeLibrary(static_cast<HMODULE>(handle));
-#else
-    ::dlclose(handle);
-#endif
-}
-
-}  // namespace
-
 void DynamicPlugin::release() noexcept {
     if (owner_ && !owner_alive_.expired()) {
         for (const auto& key : registered_keys_) {
-            owner_->unregister(key);
+            owner_->get().unregister(key);
         }
     }
     registered_keys_.clear();
-    owner_ = nullptr;
+    owner_.reset();
     owner_alive_.reset();
-    close_native_lib(handle_);
-    handle_ = nullptr;
+    handle_.reset();
 }
 
 DynamicPlugin::DynamicPlugin(DynamicPlugin&& other) noexcept
     : path_(std::move(other.path_)),
-      handle_(std::exchange(other.handle_, nullptr)),
-      owner_(std::exchange(other.owner_, nullptr)),
+      handle_(std::move(other.handle_)),
+      owner_(std::exchange(other.owner_, std::nullopt)),
       owner_alive_(std::move(other.owner_alive_)),
       registered_keys_(std::move(other.registered_keys_)) {}
 
@@ -308,8 +305,8 @@ auto DynamicPlugin::operator=(DynamicPlugin&& other) noexcept -> DynamicPlugin& 
     if (this != &other) {
         release();
         path_ = std::move(other.path_);
-        handle_ = std::exchange(other.handle_, nullptr);
-        owner_ = std::exchange(other.owner_, nullptr);
+        handle_ = std::move(other.handle_);
+        owner_ = std::exchange(other.owner_, std::nullopt);
         owner_alive_ = std::move(other.owner_alive_);
         registered_keys_ = std::move(other.registered_keys_);
     }
@@ -325,34 +322,34 @@ auto DynamicPlugin::load(const std::filesystem::path& library_path, PluginRegist
     if (library_path.empty()) {
         return make_error<DynamicPlugin>(MathError::domain_error);
     }
+    // Every early return below closes the library through NativeLibraryCloser.
 #if defined(_WIN32)
-    HMODULE mod = ::LoadLibraryW(library_path.c_str());
-    if (!mod) {
-        return make_error<DynamicPlugin>(MathError::not_implemented);
-    }
-    auto sym = reinterpret_cast<PluginRegisterFn>(
-        ::GetProcAddress(mod, std::string(kPluginEntrySymbol).c_str()));
-    void* raw_handle = static_cast<void*>(mod);
+    NativeLibrary library{::LoadLibraryW(library_path.c_str())};
 #else
-    void* raw_handle = ::dlopen(library_path.c_str(), RTLD_NOW | RTLD_LOCAL);
-    if (!raw_handle) {
+    NativeLibrary library{::dlopen(library_path.c_str(), RTLD_NOW | RTLD_LOCAL)};
+#endif
+    if (!library) {
         return make_error<DynamicPlugin>(MathError::not_implemented);
     }
-    auto sym = reinterpret_cast<PluginRegisterFn>(
-        ::dlsym(raw_handle, std::string(kPluginEntrySymbol).c_str()));
+    const std::string symbol{kPluginEntrySymbol};
+    // The loader returns an untyped address: the cast gives it the entry point's signature, and
+    // std::function holds it (empty when the symbol is absent).
+    const std::function<std::remove_pointer_t<PluginRegisterFn>> entry{
+#if defined(_WIN32)
+        reinterpret_cast<PluginRegisterFn>(::GetProcAddress(library.get(), symbol.c_str()))};
+#else
+        reinterpret_cast<PluginRegisterFn>(::dlsym(library.get(), symbol.c_str()))};
 #endif
-    if (!sym) {
-        close_native_lib(raw_handle);
+    if (!entry) {
         return make_error<DynamicPlugin>(MathError::not_implemented);
     }
     auto before_keys = registry.list_keys();
-    if (sym(&registry) != 0) {
-        close_native_lib(raw_handle);
+    if (entry(&registry) != 0) {
         return make_error<DynamicPlugin>(MathError::domain_error);
     }
     auto after_keys = registry.list_keys();
-    DynamicPlugin plugin{library_path, raw_handle};
-    plugin.owner_ = &registry;
+    DynamicPlugin plugin{library_path, std::move(library)};
+    plugin.owner_ = registry;
     plugin.owner_alive_ = registry.alive_token_;
     for (auto& k : after_keys) {
         if (!std::ranges::binary_search(before_keys, k)) {

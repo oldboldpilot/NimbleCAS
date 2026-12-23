@@ -203,14 +203,13 @@ leading-return-type 2 src/gpu/gpu_wavelet_kernels.cu
 leading-return-type 1 src/kalman/kalman.cppm
 leading-return-type 1 src/mvpoly/mvpoly.cppm
 leading-return-type 1 src/numeigen/numeigen.cppm
-leading-return-type 2 src/plugin/plugin.cppm
 leading-return-type 1 src/plugins/dsp_plugin.cpp
 leading-return-type 1 src/plugins/kalman_plugin.cpp
 leading-return-type 1 src/plugins/mvpoly_plugin.cpp
 leading-return-type 1 src/plugins/sched_plugin.cpp
 leading-return-type 1 src/plugins/sde_plugin.cpp
 leading-return-type 1 src/plugins/special_plugin.cpp
-leading-return-type 2 src/pricing/pricing.cppm
+leading-return-type 1 src/pricing/pricing.cppm
 leading-return-type 1 src/qrschur/qrschur.cppm
 leading-return-type 1 src/rng/rng.cppm
 leading-return-type 4 src/taskdag_sgee/taskdag_sgee.cppm
@@ -246,7 +245,7 @@ raw-pointer 243 src/logic_compile/runtime/simd_batch.inc
 raw-pointer 4 src/logic_index/logic_index.cppm
 raw-pointer 4 src/memo_dist/memo_dist.cppm
 raw-pointer 43 src/memo_postgres/memo_postgres.cppm
-raw-pointer 22 src/plugin/plugin.cppm
+raw-pointer 5 src/plugin/plugin.cppm
 raw-pointer 1 src/plugins/dsp_plugin.cpp
 raw-pointer 1 src/plugins/kalman_plugin.cpp
 raw-pointer 1 src/plugins/mvpoly_plugin.cpp

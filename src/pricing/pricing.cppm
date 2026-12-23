@@ -408,14 +408,16 @@ auto normal_at(std::uint64_t key, std::uint64_t index) -> double {
 // is flushed through the vectorised simd::log_into — so even the tail log is 8-wide, not scalar
 // libm. Every ISA path is BIT-IDENTICAL to the per-index scalar bits_to_normal (verified in
 // pricing_tests), so MC stays reproducible across hosts.
-void normal_transform_scalar(std::span<const std::uint64_t> bits, std::span<double> out) noexcept {
+auto normal_transform_scalar(std::span<const std::uint64_t> bits, std::span<double> out) noexcept
+    -> void {
     for (std::size_t i = 0; i < out.size(); ++i) {
         out[i] = bits_to_normal(bits[i]);
     }
 }
 #if defined(__x86_64__) || defined(__i386__)
-[[gnu::target("avx512f,avx512dq")]] void normal_transform_avx512(std::span<const std::uint64_t> bits,
-                                                                 std::span<double> out) noexcept {
+[[gnu::target("avx512f,avx512dq")]] auto normal_transform_avx512(std::span<const std::uint64_t> bits,
+                                                                 std::span<double> out) noexcept
+    -> void {
     const std::size_t n = out.size();
     const __m512d scale = _mm512_set1_pd(1.0 / 9007199254740992.0);  // 1 / 2^53
     const __m512d lo = _mm512_set1_pd(1e-15);
@@ -495,7 +497,7 @@ const bool g_wide_normals =  // resolved once; the branch below is per batch, no
     __builtin_cpu_supports("avx512f") != 0 && __builtin_cpu_supports("avx512dq") != 0;
 #endif
 // bits and out have the same length.
-void normal_transform(std::span<const std::uint64_t> bits, std::span<double> out) noexcept {
+auto normal_transform(std::span<const std::uint64_t> bits, std::span<double> out) noexcept -> void {
 #if defined(__x86_64__) || defined(__i386__)
     if (g_wide_normals) {
         return normal_transform_avx512(bits, out);
