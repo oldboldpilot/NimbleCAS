@@ -104,6 +104,9 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | `nimblecas.q_functions` | [q_functions.md](reference/q_functions.md) | q-functions of complex arguments: q-gamma, q-exponential, basic hypergeometric series (DLMF 5.18, 17). |
 | `nimblecas.q_polynomials` | [q_polynomials.md](reference/q_polynomials.md) | Exact q-analysis over Q and the orthogonal polynomials of the q-Hahn and Askey-Wilson classes (DLMF 17, 18.27, 18.28). |
 | — | [dlmf-coverage.md](reference/dlmf-coverage.md) | Function-by-function coverage of the NIST DLMF (Version 1.2.9, 2026-12-15), the authority for the special-function catalogue: covered, in progress, missing. |
+| — | [mathematica-coverage.md](reference/mathematica-coverage.md) | The 2456 functions of the Wolfram Language by area, and the GAMS classes: covered, partly, missing, outside the scope. |
+| — | [discrete-coverage.md](reference/discrete-coverage.md) | Coverage of discrete mathematics by topic. |
+| — | [taocp-coverage.md](reference/taocp-coverage.md) | Coverage of the algorithms of The Art of Computer Programming, volumes 1 to 4B. |
 
 The runtime and numeric chain (`core → simd → polynomial → {polyexpr, ratpoly → {pfd → ratint, resultant → rothstein} → integrate}}`; `parallel`):
 
