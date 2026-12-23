@@ -807,7 +807,7 @@ unchecked-value 13 tests/polyhedra_tests.cpp
 unchecked-value 9 tests/polynomial_tests.cpp
 unchecked-value 42 tests/posets_tests.cpp
 unchecked-value 20 tests/pricing_tests.cpp
-unchecked-value 6 tests/probabilistic_bounds_tests.cpp
+unchecked-value 4 tests/probabilistic_bounds_tests.cpp
 unchecked-value 2 tests/probdist_tests.cpp
 unchecked-value 22 tests/probmethod_tests.cpp
 unchecked-value 9 tests/q_polynomials_tests.cpp
