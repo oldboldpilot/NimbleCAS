@@ -259,6 +259,23 @@ low-amplitude noise on a smooth trend and gives **no** global-optimality
 guarantee; convergence depends on the noise level relative to the scale schedule.
 Non-convergence returns `converged == false` (not an error).
 
+## Multistart
+
+Runs a local method from many starting points and keeps the best result.
+
+| Name | Meaning |
+| :--- | :--- |
+| `Method` | The local method: `gradient_descent`, `newton`, `bfgs`, `l_bfgs`, `conjugate_gradient` or `nelder_mead`. |
+| `LocalOptimizer` | A function from a start point to a `Result<OptimizeResult>`. It must be safe to call from several threads at once. |
+| `MultistartResult` | `best` (the best local result: lowest `fx`, ties to the lower start index), `best_start` (the index of the winning start in the full list of starts) and `succeeded` (the number of starts that gave a value). |
+| `make_local_optimizer(method, f, grad, hess, cg_variant, opts)` | Binds a method to its objective, optional derivatives and options. An empty `grad` or `hess` selects finite differences. |
+| `parallel_multistart(local, starts, parallel)` | Runs `local` from every start, in parallel unless `parallel` is false. Starts that fail are skipped. Domain error when `starts` is empty or every start fails. |
+| `multistart(method, f, starts, grad, hess, cg_variant, opts, parallel)` | The same, choosing the method by enum. |
+| `multistart_shard(local, starts, shard_index, num_shards, parallel)` | Runs only the starts whose index is `shard_index` modulo `num_shards`. Returns this shard's best, with `best_start` as a global index. Domain error for `num_shards` of 0, a `shard_index` not below `num_shards`, or a shard with no starts or with every start failing. |
+| `reduce_shards(shard_results)` | The global best over the shard results, with `succeeded` summed. The order of the shards does not matter. Domain error for an empty span. |
+
+Splitting the starts over shards and reducing gives the same result as one `parallel_multistart` over all the starts, for any number of shards.
+
 ## Univariate (1-D) minimizers
 
 For minimizing a **unimodal** scalar function `f : [a, b] -> R` over a bracket —

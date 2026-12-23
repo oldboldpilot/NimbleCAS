@@ -19,6 +19,19 @@ Phases follow Condon and Shortley; the symbols are those of DLMF chapter 34.
 | `coupled_momenta(j1, j2)` | the values \|j1 - j2\| .. j1 + j2 | |
 | `lande_factor(l, s, j, g_l, g_s)` | exact g factor | |
 
+## `SignedRoot`
+
+Every coefficient is a `SignedRoot`: an exact number `sign * sqrt(square)`, with `square` a rational.
+
+| Member | Meaning |
+| :--- | :--- |
+| `SignedRoot::make(coefficient, radicand)` | `coefficient * sqrt(radicand)`. Domain error for a negative radicand. |
+| `sign()` | The sign, -1, 0 or 1. |
+| `square()` | The rational under the root. |
+| `multiply(other)` | The exact product of two signed roots. |
+| `to_double()` | The value as a double, within a few units in the last place. 0 when the square is below the range of double. |
+| `to_string()` | The exact form, such as `-sqrt(2/35)`. |
+
 ## Errors
 
 | Error | When |

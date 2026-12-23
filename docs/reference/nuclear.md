@@ -30,6 +30,16 @@ matrix exponential is a sum of positive terms, so equal rates, cycles and very d
 special treatment, and small amounts are accurate relative to themselves. At most 500 nuclides; the work
 grows with the cube of their number.
 
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `DecayBranch` | One decay: `from` (the index of the nuclide), `to` (the index of its daughter, or empty when it leaves the network) and `rate`. Used by `decay_network`. |
+| `ShellLevel` | `n`, `l` and `twice_j` (twice the total angular momentum). `name()` gives a label such as `1d5/2`. `shell_levels()` lists them in order of filling. |
+| `SpinParity` | `twice_spin` (twice the spin) and `parity` (+1 or -1). Returned by `shell_model_ground_state`. |
+| `TwoBodyFinal` | `energy_b`, `angle_b`, `energy_recoil` and `angle_recoil` after a two-body reaction. Angles are lab-frame. Returned by `two_body_kinematics`. |
+| `Resonance` | `energy`, `width` (the total width G, above 0), `width_in` and `width_out` (each in [0, G]), and `spin_factor` ((2J+1) / ((2s1+1)(2s2+1))). Used by `breit_wigner`. |
+
 ## Errors
 
 | Error | When |
