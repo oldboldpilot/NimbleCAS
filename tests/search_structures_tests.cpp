@@ -171,6 +171,37 @@ auto main() -> int {
                   t.expect(text.product(1, 4) == "bcd" && text.product(2, 2) == "" && !text.product(3, 6), "an order that matters");
                   t.expect(text.set(2, "X").has_value() && text.product(0, 5) == "abXde" && !text.set(5, ""), "set");
               })
+        .test("digital trees and coalesced lists",
+              [](TestContext& t) {
+                  DigitalSearchTree tree;
+                  constexpr std::uint64_t kTop = std::uint64_t{1} << 63;
+                  // The first key is the root; the others go by their bits.
+                  t.expect(tree.insert(5) && tree.insert(kTop) && tree.insert(1) && tree.insert(3) && !tree.insert(5) && tree.valid(), "insert");
+                  t.expect(tree.probes(5) == 1 && tree.probes(kTop) == 2 && tree.probes(1) == 2 && tree.probes(3) == 3 && tree.probes(0) == 3, "probes");
+                  t.expect(tree.erase(5) && !tree.erase(5) && tree.probes(3) == 1 && tree.elements() == std::vector<std::uint64_t>{1, 3, kTop}, "a leaf takes the place of the root");
+                  for (std::uint64_t i = 0; i < 70; ++i) {
+                      tree.insert(i == 64 ? 0 : i > 64 ? i : std::uint64_t{1} << i);
+                  }
+                  t.expect(tree.valid() && tree.probes(0) <= 65, "a long path");
+                  CoalescedHashSet<int, SameHash> list;
+                  for (int i = 0; i < 20; ++i) {
+                      list.insert(i);
+                  }
+                  const auto all_probes = [&] { return list.elements() | std::views::transform([&](int i) { return list.probes(i); }) | std::ranges::to<std::set<std::size_t>>(); };
+                  t.expect(list.valid() && all_probes().size() == 20 && *all_probes().rbegin() == 20 && list.erase(10) && all_probes().size() == 19 && *all_probes().rbegin() == 19 && list.valid(), "one list");
+                  // Even a full table needs few probes: the analysis gives 1.69 for a hit and 1.79 for a miss.
+                  CoalescedHashSet<int> full;
+                  for (int i = 0; i < 4096; ++i) {
+                      full.insert(i);
+                  }
+                  double hit = 0;
+                  double miss = 0;
+                  for (int i = 0; i < 4096; ++i) {
+                      hit += full.probes(i) / 4096.0;
+                      miss += full.probes(-1 - i) / 4096.0;
+                  }
+                  t.expect(full.capacity() == 4096 && std::abs(hit - 1.69) < 0.05 && std::abs(miss - 1.79) < 0.07, std::format("a full table: {} {}", hit, miss));
+              })
         .test("limits",
               [](TestContext& t) {
                   constexpr std::size_t kHuge = std::numeric_limits<std::size_t>::max();

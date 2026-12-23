@@ -11,7 +11,6 @@ namespace {
 
 using Values = std::vector<double>;
 
-// Larger parameters lose all digits in the differences of log gamma functions.
 constexpr double kLargest = 1e8;
 
 [[nodiscard]] auto positive(double v) -> bool { return v > 0.0 && v <= kLargest; }
@@ -38,8 +37,71 @@ constexpr double kLargest = 1e8;
     return data.size() <= 10'000'000 && std::ranges::all_of(data, moderate);
 }
 
-[[nodiscard]] auto log_beta(double a, double b) -> double {
-    return std::lgamma(a) + std::lgamma(b) - std::lgamma(a + b);
+// log(n / m) for n = m + d
+[[nodiscard]] auto log_quotient(double m, double d) -> double { return std::log1p(d / m); }
+
+// What Stirling's formula gives for log[gamma(a + c) / (gamma(a) c!)] besides the entropy
+// a log((a + c) / a) + c log((a + c) / c).
+[[nodiscard]] auto choice(double a, double c) -> double {
+    if (c == 0.0) {
+        return 0.0;
+    }
+    return log_gamma_correction(a + c) - log_gamma_correction(a) - log_gamma_correction(c) -
+           0.5 * std::log(2.0 * std::numbers::pi) + 0.5 * (std::log(a) - std::log(c) - std::log(a + c));
+}
+
+// The deviance of y > 0 from sum part / whole, with d the difference.
+[[nodiscard]] auto deviance_from(double y, double sum, double part, double whole, double d)
+    -> double {
+    const double mean = sum * (part / whole);
+    if (y > 0.0 && mean < 1e-290) {
+        return y * (std::log(y) - std::log(sum) - std::log(part) + std::log(whole)) - d;
+    }
+    return deviance_term(y, mean, d);
+}
+
+// log[prod gamma(a + c) / (gamma(a) c!)] - log[gamma(A + n) / (gamma(A) n!)] with A and n the sums.
+// The entropies combine to the deviance of the table with the rows a and c from independence.
+[[nodiscard]] auto log_polya(std::span<const double> prior, std::span<const std::int64_t> counts)
+    -> double {
+    const double total = std::accumulate(prior.begin(), prior.end(), 0.0);
+    double n = 0.0;
+    for (const std::int64_t c : counts) {
+        n += static_cast<double>(c);
+    }
+    double out = -choice(total, n);
+    if (n == 0.0) {
+        return out;
+    }
+    const double prior_share = total / (total + n);
+    const double count_share = n / (total + n);
+    for (const auto& [a, k] : std::views::zip(prior, counts)) {
+        const double c = static_cast<double>(k);
+        const double d = a * count_share - c * prior_share;
+        out += choice(a, c) - deviance_from(a, a + c, total, total + n, d) -
+               deviance_from(c, a + c, n, total + n, -d);
+    }
+    return out;
+}
+
+// log[gamma(a + n) / gamma(a) r^a / (r + s)^(a + n)]
+[[nodiscard]] auto log_gamma_evidence(const GammaDistribution& prior, double n, double s) -> double {
+    const double a = prior.shape;
+    const double r = prior.rate;
+    if (n == 0.0 && s == 0.0) {
+        return 0.0;
+    }
+    const double prior_share = r / (r + s);
+    const double data_share = s / (r + s);
+    const double d = a * data_share - n * prior_share;
+    return -deviance_from(a, a + n, r, r + s, d) - (a + n) * data_share +
+           n * (std::log(a + n) - std::log(r + s)) -
+           0.5 * log_quotient(a, n) + log_gamma_correction(a + n) - log_gamma_correction(a);
+}
+
+// (w m + n s) / (w + n) for two means with weights
+[[nodiscard]] auto pooled_mean(double m, double w, double s, double n) -> double {
+    return w > n ? m + n / (w + n) * (s - m) : s + w / (w + n) * (m - s);
 }
 
 [[nodiscard]] auto checked(double v) -> Result<double> {
@@ -149,14 +211,17 @@ auto normal_mean_posterior(const NormalDistribution& prior, double variance,
     }
     const double n = static_cast<double>(data.size());
     const double sample = summarize(data).mean;
-    // Weight of the data: n v0 / (n v0 + variance).
-    const double weight = 1.0 / (1.0 + variance / (n * prior.variance));
-    const NormalDistribution out{prior.mean + weight * (sample - prior.mean),
-                                 weight * variance / n};
-    if (!valid(out)) {
-        return make_error<NormalDistribution>(MathError::overflow);
+    // The mean with the smaller variance is the starting point: the other one may be so far away
+    // that the difference loses it.
+    const double noise = variance / n;
+    if (noise > prior.variance) {
+        const double ratio = prior.variance / noise;
+        return NormalDistribution{prior.mean + ratio / (1.0 + ratio) * (sample - prior.mean),
+                                  prior.variance / (1.0 + ratio)};
     }
-    return out;
+    const double ratio = noise / prior.variance;
+    return NormalDistribution{sample + ratio / (1.0 + ratio) * (prior.mean - sample),
+                              noise / (1.0 + ratio)};
 }
 
 auto normal_inverse_gamma_posterior(const NormalInverseGamma& prior, std::span<const double> data)
@@ -172,7 +237,7 @@ auto normal_inverse_gamma_posterior(const NormalInverseGamma& prior, std::span<c
     const double kappa = prior.kappa + n;
     const double shift = s.mean - prior.mean;
     const NormalInverseGamma out{
-        prior.mean + n / kappa * shift, kappa, prior.shape + 0.5 * n,
+        pooled_mean(prior.mean, prior.kappa, s.mean, n), kappa, prior.shape + 0.5 * n,
         prior.scale + 0.5 * s.squares + 0.5 * prior.kappa * n / kappa * shift * shift};
     if (!valid(out)) {
         return make_error<NormalInverseGamma>(MathError::overflow);
@@ -196,33 +261,48 @@ auto dirichlet_multinomial_posterior(std::span<const double> prior,
 auto beta_binomial_log_marginal(const BetaDistribution& prior, std::int64_t successes,
                                 std::int64_t trials) -> Result<double> {
     return beta_binomial_posterior(prior, successes, trials)
-        .and_then([&](const BetaDistribution& post) {
-            const double n = static_cast<double>(trials);
-            const double k = static_cast<double>(successes);
-            return checked(std::lgamma(n + 1.0) - std::lgamma(k + 1.0) -
-                           std::lgamma(n - k + 1.0) + log_beta(post.a, post.b) -
-                           log_beta(prior.a, prior.b));
+        .and_then([&](const BetaDistribution&) {
+            return checked(log_polya(std::array{prior.a, prior.b},
+                                     std::array{successes, trials - successes}));
         });
 }
 
 auto gamma_poisson_log_marginal(const GammaDistribution& prior,
                                 std::span<const std::int64_t> counts) -> Result<double> {
-    return gamma_poisson_posterior(prior, counts).and_then([&](const GammaDistribution& post) {
-        double factorials = 0.0;
+    return gamma_poisson_posterior(prior, counts).and_then([&](const GammaDistribution&) {
+        const double m = static_cast<double>(counts.size());
+        double total = 0.0;
         for (const std::int64_t c : counts) {
-            factorials += std::lgamma(static_cast<double>(c) + 1.0);
+            total += static_cast<double>(c);
         }
-        return checked(std::lgamma(post.shape) - std::lgamma(prior.shape) +
-                       prior.shape * std::log(prior.rate) - post.shape * std::log(post.rate) -
-                       factorials);
+        if (total == 0.0) {
+            return checked(-prior.shape * log_quotient(prior.rate, m));
+        }
+        // The total is negative binomial, and the counts are multinomial given the total.
+        const double a = prior.shape;
+        const double both = prior.rate + m;
+        const double d = a * (m / both) - total * (prior.rate / both);
+        const double log_two_pi = std::log(2.0 * std::numbers::pi);
+        double out = choice(a, total) - deviance_from(a, a + total, prior.rate, both, d) -
+                     deviance_from(total, a + total, m, both, -d) +
+                     log_gamma_correction(total) + 0.5 * (log_two_pi + std::log(total));
+        const double mean = total / m;
+        for (const std::int64_t k : counts) {
+            const double c = static_cast<double>(k);
+            out -= deviance_term(c, mean, c - mean);
+            if (k > 0) {
+                out -= log_gamma_correction(c) + 0.5 * (log_two_pi + std::log(c));
+            }
+        }
+        return checked(out);
     });
 }
 
 auto gamma_exponential_log_marginal(const GammaDistribution& prior, std::span<const double> data)
     -> Result<double> {
-    return gamma_exponential_posterior(prior, data).and_then([&](const GammaDistribution& post) {
-        return checked(std::lgamma(post.shape) - std::lgamma(prior.shape) +
-                       prior.shape * std::log(prior.rate) - post.shape * std::log(post.rate));
+    return gamma_exponential_posterior(prior, data).and_then([&](const GammaDistribution&) {
+        return checked(log_gamma_evidence(prior, static_cast<double>(data.size()),
+                                          std::accumulate(data.begin(), data.end(), 0.0)));
     });
 }
 
@@ -248,9 +328,11 @@ auto normal_inverse_gamma_log_marginal(const NormalInverseGamma& prior,
     return normal_inverse_gamma_posterior(prior, data)
         .and_then([&](const NormalInverseGamma& post) {
             const double n = static_cast<double>(data.size());
-            return checked(std::lgamma(post.shape) - std::lgamma(prior.shape) +
-                           prior.shape * std::log(prior.scale) -
-                           post.shape * std::log(post.scale) +
+            const Summary s = summarize(data);
+            const double shift = s.mean - prior.mean;
+            const double gain =
+                n == 0.0 ? 0.0 : 0.5 * (s.squares + prior.kappa * n / post.kappa * shift * shift);
+            return checked(log_gamma_evidence({prior.shape, prior.scale}, 0.5 * n, gain) +
                            0.5 * (std::log(prior.kappa) - std::log(post.kappa)) -
                            0.5 * n * std::log(2.0 * std::numbers::pi));
         });
@@ -258,18 +340,8 @@ auto normal_inverse_gamma_log_marginal(const NormalInverseGamma& prior,
 
 auto dirichlet_multinomial_log_marginal(std::span<const double> prior,
                                         std::span<const std::int64_t> counts) -> Result<double> {
-    return dirichlet_multinomial_posterior(prior, counts).and_then([&](const Values& post) {
-        double n = 0.0;
-        double total = 0.0;
-        double out = 0.0;
-        for (const auto& [a, c, b] : std::views::zip(prior, counts, post)) {
-            const double count = static_cast<double>(c);
-            n += count;
-            total += a;
-            out += std::lgamma(b) - std::lgamma(a) - std::lgamma(count + 1.0);
-        }
-        return checked(out + std::lgamma(n + 1.0) + std::lgamma(total) - std::lgamma(total + n));
-    });
+    return dirichlet_multinomial_posterior(prior, counts).and_then(
+        [&](const Values&) { return checked(log_polya(prior, counts)); });
 }
 
 auto beta_binomial_predictive(const BetaDistribution& posterior, std::int64_t trials)
@@ -342,12 +414,18 @@ auto beta_credible_interval(const BetaDistribution& d, double level)
     if (!valid(d) || !level_ok(level)) {
         return make_error<CredibleInterval>(MathError::domain_error);
     }
-    const auto cdf = [&](double x) -> std::optional<double> {
-        return optional_of(betainc(d.a, d.b, x));
+    // Each end from its own tail, which keeps its digits.
+    const auto below = [&](double x) {
+        return optional_of(
+            betainc_tails(d.a, d.b, x, 1.0 - x).transform([](const TailPair& t) { return t.lower; }));
+    };
+    const auto above = [&](double x) {
+        return optional_of(
+            betainc_tails(d.a, d.b, x, 1.0 - x).transform([](const TailPair& t) { return -t.upper; }));
     };
     const double tail = 0.5 * (1.0 - level);
-    const auto lo = invert(cdf, tail, 0.0, 1.0);
-    const auto hi = invert(cdf, 1.0 - tail, 0.0, 1.0);
+    const auto lo = invert(below, tail, 0.0, 1.0);
+    const auto hi = invert(above, -tail, 0.0, 1.0);
     if (!lo || !hi) {
         return make_error<CredibleInterval>(MathError::not_converged);
     }
@@ -359,13 +437,14 @@ auto gamma_credible_interval(const GammaDistribution& d, double level)
     if (!valid(d) || !level_ok(level)) {
         return make_error<CredibleInterval>(MathError::domain_error);
     }
-    const auto cdf = [&](double x) -> std::optional<double> {
-        return optional_of(gammainc_p(d.shape, x));
+    const auto below = [&](double x) { return optional_of(gammainc_p(d.shape, x)); };
+    const auto above = [&](double x) {
+        return optional_of(gammainc_q(d.shape, x).transform([](double q) { return -q; }));
     };
     const double tail = 0.5 * (1.0 - level);
     const double top = 2.0 * d.shape + 100.0 * std::sqrt(d.shape) + 1000.0;
-    const auto lo = invert(cdf, tail, 0.0, top);
-    const auto hi = invert(cdf, 1.0 - tail, 0.0, top);
+    const auto lo = invert(below, tail, 0.0, top);
+    const auto hi = invert(above, -tail, 0.0, top);
     if (!lo || !hi) {
         return make_error<CredibleInterval>(MathError::not_converged);
     }
@@ -381,12 +460,14 @@ auto normal_credible_interval(const NormalDistribution& d, double level)
     if (!valid(d) || !level_ok(level)) {
         return make_error<CredibleInterval>(MathError::domain_error);
     }
-    const auto cdf = [](double z) -> std::optional<double> {
-        return 0.5 * std::erfc(-z / std::numbers::sqrt2);
+    // From P(|Z| > z) or P(|Z| < z), whichever is smaller.
+    const bool wide = level > 0.5;
+    const auto inside = [wide](double z) -> std::optional<double> {
+        const double u = z / std::numbers::sqrt2;
+        return wide ? -std::erfc(u) : std::erf(u);
     };
-    // The lower tail keeps its digits; the other end is its mirror image.
-    const auto z = invert(cdf, 0.5 * (1.0 - level), -40.0, 0.0);
-    const double half = -z.value_or(0.0) * std::sqrt(d.variance);
+    const auto z = invert(inside, wide ? level - 1.0 : level, 0.0, 40.0);
+    const double half = z.value_or(0.0) * std::sqrt(d.variance);
     return CredibleInterval{d.mean - half, d.mean + half};
 }
 
@@ -396,16 +477,15 @@ auto student_credible_interval(const StudentDistribution& d, double level)
         !(d.scale > 0.0 && d.scale <= 1e100) || !level_ok(level)) {
         return make_error<CredibleInterval>(MathError::domain_error);
     }
-    // P(|T| > t) = I_{df / (df + t^2)}(df / 2, 1/2), decreasing in t.
-    const auto inside = [&](double t) -> std::optional<double> {
-        const double square = t * t;
-        if (square < d.df) {
-            return optional_of(betainc(0.5, 0.5 * d.df, square / (d.df + square)));
-        }
-        return optional_of(betainc(0.5 * d.df, 0.5, d.df / (d.df + square))
-                               .transform([](double v) { return 1.0 - v; }));
+    // P(|T| > t) = I_x(df / 2, 1/2) with x = 1 / (1 + t^2 / df), or its complement if that is smaller.
+    const bool wide = level > 0.5;
+    const double log_df = std::log(d.df);
+    const auto inside = [&](double t) {
+        return optional_of(
+            betainc_ratio_tails(0.5 * d.df, 0.5, t * t / d.df, 2.0 * std::log(t) - log_df)
+                .transform([wide](const TailPair& p) { return wide ? -p.lower : p.upper; }));
     };
-    const auto t = invert(inside, level, 0.0, 1e150);
+    const auto t = invert(inside, wide ? level - 1.0 : level, 0.0, 1e150);
     if (!t) {
         return make_error<CredibleInterval>(MathError::not_converged);
     }

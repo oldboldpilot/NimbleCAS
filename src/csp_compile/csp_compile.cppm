@@ -122,7 +122,8 @@ struct EmitOptions {
     std::uint32_t noise_per_1024{200};
     std::uint64_t seed{0x9E3779B97F4A7C15ULL};
     // The prefix every emitted symbol carries, so two compiled problems can coexist in one
-    // translation unit.
+    // translation unit. It must be an identifier (a letter or _, then letters, digits or _);
+    // anything else is domain_error, since it is pasted into the source.
     std::string name_prefix{"nc_csp"};
 };
 
@@ -151,10 +152,17 @@ struct EmitOptions {
 // Reference implementations.
 // ---------------------------------------------------------------------------
 //
+// reference_exhaustive is not_implemented above kMaxReferenceSpace assignments (overflow above
+// max_search_space, as for the emitter), and reference_min_conflicts above kMaxReferenceSteps
+// walker steps (walkers * max_steps).
+//
 // These run IN THIS PROCESS the same algorithms the emitted source implements. They exist so
 // the emitted program's semantics can be checked against something executable: the compiler
 // cannot run its own output, so without these the only claim available would be "the text
 // looks right", which is not a claim at all.
+
+inline constexpr std::uint64_t kMaxReferenceSpace = 1ULL << 24U;
+inline constexpr std::uint64_t kMaxReferenceSteps = 1ULL << 24U;
 
 // The complete scan, returning the lexicographically-first satisfying assignment or
 // std::nullopt when there is none. This is what `Strategy::exhaustive` emits.
@@ -513,6 +521,15 @@ constexpr std::string_view device_buffer_text =
     return out;
 }
 
+[[nodiscard]] auto is_identifier(std::string_view s) -> bool {
+    constexpr std::string_view letters =
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_";
+    constexpr std::string_view rest =
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789";
+    return !s.empty() && letters.contains(s.front()) &&
+           s.find_first_not_of(rest) == std::string_view::npos;
+}
+
 }  // namespace
 
 auto search_space(const WireCsp& w) -> Result<std::uint64_t> {
@@ -534,7 +551,7 @@ auto is_compilable_for(const WireCsp& w, const EmitOptions& opts) -> Result<void
     if (auto ok = nimblecas::validate(w); !ok.has_value()) {
         return make_error<void>(ok.error());
     }
-    if (opts.name_prefix.empty()) {
+    if (!is_identifier(opts.name_prefix)) {
         return make_error<void>(MathError::domain_error);
     }
     if (opts.target == Target::triton) {
@@ -948,7 +965,7 @@ auto emit(const WireCsp& w, const EmitOptions& opts) -> Result<std::string> {
         if (auto ok = nimblecas::validate(w); !ok.has_value()) {
             return make_error<std::string>(ok.error());
         }
-        if (opts.name_prefix.empty()) {
+        if (!is_identifier(opts.name_prefix)) {
             return make_error<std::string>(MathError::domain_error);
         }
         return emit_triton(w, opts);
@@ -994,6 +1011,9 @@ auto reference_exhaustive(const WireCsp& w) -> Result<std::optional<std::vector<
     if (*space > max_search_space) {
         return make_error<Ret>(MathError::overflow);
     }
+    if (*space > kMaxReferenceSpace) {
+        return make_error<Ret>(MathError::not_implemented);
+    }
     std::vector<std::int64_t> a;
     for (const std::uint64_t i : std::views::iota(std::uint64_t{0}, *space)) {
         decode_index(w, i, a);
@@ -1021,6 +1041,9 @@ auto reference_min_conflicts(const WireCsp& w, std::size_t walkers, std::uint64_
     }
     if (walkers == 0 || max_steps == 0 || noise_per_1024 > 1024) {
         return make_error<Ret>(MathError::domain_error);
+    }
+    if (max_steps > kMaxReferenceSteps / walkers) {
+        return make_error<Ret>(MathError::not_implemented);
     }
     const std::size_t n = w.domains.size();
     // Walkers are visited in ascending order and the first success wins, which is the same rule

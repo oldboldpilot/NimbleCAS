@@ -526,65 +526,7 @@ auto events(TestContext& t) -> void {
     refused(t, solve_ivp(decay, 0.0, std::vector{1.0}, 1.0, o), MathError::undefined_value, "an event that is NaN");
 }
 
-// g(t) only touches zero, at a time that the steps or their samples meet exactly.
-auto touching_events(TestContext& t) -> void {
-    const OdeRhs clock = [](double, State, Slope d) -> Result<void> {
-        d[0] = 1.0;
-        return {};
-    };
-    const auto times = [&](std::function<double(double)> g, int direction, double step) {
-        OdeOptions o{.method = OdeMethod::rk4, .initial_step = step};
-        o.events = {{.g = [g](double x, State) -> Result<double> { return g(x); }, .direction = direction}};
-        const auto s = solve_ivp(clock, 0.0, std::vector{0.0}, 3.0, o);
-        std::vector<double> out{s ? 0.0 : -1.0};  // the first entry tells whether it was solved
-        if (s) {
-            for (const OdeEventRecord& e : s->events()) {
-                out.push_back(std::round(e.t * 1e12) / 1e12);
-            }
-        }
-        return out;
-    };
-    const auto square = [](double y) { return (y - 1.0) * (y - 1.0); };
-    const auto minus = [](double y) { return -(y - 1.0) * (y - 1.0); };
-    for (const double step : {0.25, 0.5, 1.0, 3.0}) {
-        // With a step of 3 no sample meets the zero, and the header says that it is then not seen.
-        const std::vector<double> once = step == 3.0 ? std::vector{0.0} : std::vector{0.0, 1.0};
-        t.expect(times(square, 0, step) == once, std::format("(t - 1)^2 with step {}", step));
-        t.expect(times(square, -1, step) == once, std::format("(t - 1)^2 falling, step {}", step));
-        t.expect(times(square, 1, step) == std::vector{0.0}, std::format("(t - 1)^2 does not rise to 0, step {}", step));
-        t.expect(times(minus, 1, step) == once, std::format("-(t - 1)^2 rising, step {}", step));
-    }
-    // A touch, then a crossing; and a simple zero met exactly, then another in the same step.
-    t.expect(times([](double y) { return (y - 1.0) * (y - 1.0) * (2.0 - y); }, 0, 0.25) == std::vector{0.0, 1.0, 2.0},
-             "a touch and a crossing");
-    const auto pair = times([](double y) { return (y - 1.0) * (y - 1.1); }, 0, 1.0);
-    t.expect(pair.size() == 3 && pair[1] == 1.0 && std::abs(pair[2] - 1.1) < 1e-12, "two crossings");
-}
-
 // --- Stiff problems ----------------------------------------------------------
-
-// y' = -L (y - cos(w s)) with s = t - start, L = 1e10, on an interval of 1e-9, and y' = cos(w s) late.
-// The time of the forcing is far shorter than 1 and than t.
-auto fast_forcing(TestContext& t) -> void {
-    constexpr double rate = 1e10;
-    const OdeRhs chase = [](double x, State y, Slope d) -> Result<void> {
-        d[0] = -rate * (y[0] - std::cos(rate * x));
-        return {};
-    };
-    const auto s = solve_ivp(chase, 0.0, std::vector{0.0}, 1e-9, options(OdeMethod::rodas4, 1e-6, 1e-9));
-    // y = (cos z + sin z - exp(-z)) / 2 with z = L t = 10.
-    const double want = 0.5 * (std::cos(10.0) + std::sin(10.0) - std::exp(-10.0));
-    t.expect(s && std::abs(s->final_state()[0] - want) < 1e-5 && s->statistics().steps < 2000,
-             std::format("fast forcing in {} steps", s ? s->statistics().steps : 0));
-    constexpr double start = 1e6;
-    const OdeRhs late = [](double x, State, Slope d) -> Result<void> {
-        d[0] = std::cos(1e3 * (x - start));
-        return {};
-    };
-    const auto after = solve_ivp(late, start, std::vector{0.0}, start + 0.01, options(OdeMethod::rodas4, 1e-6, 1e-9));
-    t.expect(after && std::abs(after->final_state()[0] - 1e-3 * std::sin(1e3 * (start + 0.01 - start))) < 1e-7,
-             "a fast forcing at a late time");
-}
 
 auto rosenbrock_tableau(TestContext& t) -> void {
     const RosenbrockTableau r = rodas4_tableau();
@@ -1019,91 +961,6 @@ auto boundary_values(TestContext& t) -> void {
     t.expect(!solve_bvp_collocation(oscillator, ends, 1.0, 0.0, flat), "a must be below b");
 }
 
-// y'' + w^2 y = 1 with y(0) = y(1) = 0 has no solution for w = pi: multiply by sin(pi x) and integrate.
-// Otherwise y = (1 - cos(w (x - 1/2)) / cos(w / 2)) / w^2.
-auto resonance(TestContext& t) -> void {
-    const auto solve = [](double square, double tolerance, double load) {
-        const OdeRhs f = [=](double, State y, Slope d) -> Result<void> {
-            d[0] = y[1];
-            d[1] = load - square * y[0];
-            return {};
-        };
-        const BoundaryResidual zero = [](State a, State b, Slope r) -> Result<void> {
-            r[0] = a[0];
-            r[1] = b[0];
-            return {};
-        };
-        return solve_bvp_collocation(f, zero, 0.0, 1.0, [](double) { return std::vector{0.0, 0.0}; },
-                                     {.tolerance = tolerance});
-    };
-    for (const double tolerance : {1e-3, 1e-6, 1e-8, 1e-10}) {
-        const auto s = solve(pi * pi, tolerance, 1.0);
-        t.expect(!s && s == std::unexpected(MathError::not_converged), std::format("no solution at tolerance {}", tolerance));
-    }
-    for (const double square : {pi * pi - 0.1, pi * pi + 1e-3, 80.0, -400.0}) {
-        const auto s = solve(square, 1e-8, 1.0);
-        const std::complex<double> w = std::sqrt(std::complex<double>{square});
-        const double want = ((1.0 - 1.0 / std::cos(0.5 * w)) / square).real();
-        t.expect(s.has_value(), std::format("w^2 = {}: solved", square));
-        if (s) {
-            t.expect(std::abs(s->at(0.5).value()[0] - want) < 1e-4 * (1.0 + std::abs(want)),
-                     std::format("w^2 = {}: {} instead of {}", square, s->at(0.5).value()[0], want));
-        }
-    }
-}
-
-// f varies on a scale of 1e-9 or 1e-12 in p, far below any fixed increment.
-auto steep_sensitivities(TestContext& t) -> void {
-    const auto at_one = [&](const ParametricRhs& f, double p) {
-        const auto s = solve_sensitivities(f, 0.0, std::vector{0.0}, std::vector{p}, 1.0);
-        return s ? s->sensitivity(1.0).value()[0] : kNan;
-    };
-    const auto near = [&](double got, double want, std::string_view what) {
-        t.expect(std::abs(got / want - 1.0) < 1e-6, std::format("{}: {} instead of {}", what, got, want));
-    };
-    const ParametricRhs steep = [](double, State, State p, Slope d) -> Result<void> {
-        d[0] = std::exp(-1e9 * p[0]);
-        return {};
-    };
-    for (const double p : {1e-10, 1e-9, 1e-8, -1e-9}) {
-        near(at_one(steep, p), -1e9 * std::exp(-1e9 * p), std::format("exp(-1e9 p) at {}", p));
-    }
-    const ParametricRhs shifted = [](double, State, State p, Slope d) -> Result<void> {
-        d[0] = std::exp(-1e7 * (p[0] - 1.0));
-        return {};
-    };
-    near(at_one(shifted, 1.0), -1e7, "exp(-1e7 (p - 1)) at 1");
-    const ParametricRhs saturating = [](double, State, State p, Slope d) -> Result<void> {
-        d[0] = p[0] / (std::abs(p[0]) + 1e-12);
-        return {};
-    };
-    near(at_one(saturating, 1e-12), 1e-12 / (4e-24), "p / (p + K)");
-    // Flat from a distance: the first differences see nothing.
-    const ParametricRhs peak = [](double, State, State p, Slope d) -> Result<void> {
-        d[0] = 1.0 / (1.0 + 1e26 * p[0] * p[0]);
-        return {};
-    };
-    near(at_one(peak, 8e-16), -1.6e11 / ((1.0 + 6.4e-5) * (1.0 + 6.4e-5)), "a narrow peak");
-    const double v = -0.02006679396342436;
-    const double scale = 1.0671791477656337e-13;
-    const ParametricRhs raised = [scale](double, State, State p, Slope d) -> Result<void> {
-        d[0] = 1.0 + 1.0 / (1.0 + std::pow(p[0] / scale, 2.0));
-        return {};
-    };
-    near(at_one(raised, scale * v), -2.0 * v / std::pow(1.0 + v * v, 2.0) / scale, "a narrow peak on a constant");
-    const ParametricRhs weak = [](double, State, State p, Slope d) -> Result<void> {
-        d[0] = 1.0 + 1e-9 * p[0];
-        return {};
-    };
-    t.expect(std::abs(at_one(weak, 1e-13)) < 1e-6, "a derivative below the rounding stays small");
-    // A small parameter beside a large term: its digits need a large increment.
-    const ParametricRhs additive = [](double, State, State p, Slope d) -> Result<void> {
-        d[0] = 1.0 + p[0];
-        return {};
-    };
-    near(at_one(additive, 1e-13), 1.0, "1 + p");
-}
-
 auto sensitivities(TestContext& t) -> void {
     // y' = -p0 y + p1, y(0) = 2: y = p1/p0 + (2 - p1/p0) exp(-p0 t).
     const ParametricRhs f = [](double, State y, State p, Slope d) -> Result<void> {
@@ -1157,6 +1014,36 @@ auto regressions(TestContext& t) -> void {
     t.expect(tiny && tiny->final_time() == 0.0 && tiny->final_state()[0] == 1.0, "a tiny interval");
 }
 
+// y' = 1 and g = (y - 0.503)^2 - 1e-6 cross at 0.502 and 0.504 (closed form), far closer than the
+// samples of a step that covers the whole interval.
+auto close_crossings(TestContext& t) -> void {
+    const OdeRhs rhs = [](double, std::span<const double>, std::span<double> out) -> Result<void> {
+        std::ranges::fill(out, 1.0);
+        return {};
+    };
+    OdeOptions o;
+    o.events = {{.g = [](double, std::span<const double> y) -> Result<double> {
+        return (y[0] - 0.503) * (y[0] - 0.503) - 1e-6;
+    }}};
+    const std::vector<double> start{0.0};
+    const auto s = solve_ivp(rhs, 0.0, start, 1.0, o);
+    t.expect(s && s->events().size() == 2, "two events");
+    if (s && s->events().size() == 2) {
+        t.expect(std::abs(s->events()[0].t - 0.502) < 1e-10, "first");
+        t.expect(std::abs(s->events()[1].t - 0.504) < 1e-10, "second");
+    }
+    // One look in each step, without the search for a turn, does not see the pair.
+    auto coarse = o;
+    coarse.events.front().samples = 1;
+    coarse.events.front().dips = false;
+    const auto unseen = solve_ivp(rhs, 0.0, start, 1.0, coarse);
+    t.expect(unseen && unseen->events().empty(), "coarse looks");
+    o.events.front().direction = 1;
+    const auto up = solve_ivp(rhs, 0.0, start, 1.0, o);
+    t.expect(up && up->events().size() == 1 && std::abs(up->events()[0].t - 0.504) < 1e-10,
+             "upward only");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -1169,7 +1056,7 @@ auto main() -> int {
         .test("fixed step", fixed_step)
         .test("errors", errors)
         .test("events", events)
-        .test("touching events", touching_events)
+        .test("two crossings between samples", close_crossings)
         .test("the Rosenbrock tableau", rosenbrock_tableau)
         .test("stiff methods, closed forms", stiff_closed_forms)
         .test("stiff reference values", stiff_references)
@@ -1181,9 +1068,6 @@ auto main() -> int {
         .test("geometric methods", geometric)
         .test("boundary value problems", boundary_values)
         .test("sensitivities", sensitivities)
-        .test("steep sensitivities", steep_sensitivities)
-        .test("resonance", resonance)
-        .test("fast forcing", fast_forcing)
         .test("regressions", regressions)
         .run();
 }

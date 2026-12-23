@@ -189,6 +189,28 @@ auto main() -> int {
                          0.318060606060606},
                         "gaussian");
               })
+        .test("glm_large_shapes_and_tiny_responses",
+              [](TestContext& t) {
+                  // mpmath at 40 digits. As the shape grows, the negative binomial becomes the
+                  // Poisson distribution.
+                  const RealMatrix one = with_intercept(RealMatrix(6, 0));
+                  const Values y{3, 5, 2, 7, 1, 4};
+                  for (const auto& [shape, expected] :
+                       {std::pair{1.0, -14.5482354956544}, std::pair{1e8, -12.3913879264510},
+                        std::pair{1e12, -12.3913879331170}, std::pair{1e15, -12.3913879331177}}) {
+                      const auto fit = fit_glm(one, y, {.family = GlmFamily::negative_binomial,
+                                                        .link = GlmLink::log, .shape = shape});
+                      t.expect(fit && close(fit->log_likelihood, expected, 1e-12),
+                               std::format("negative binomial, shape {}", shape));
+                  }
+                  // The mean of the responses is the estimate, however small one of them is.
+                  const auto tiny = fit_glm(one, Values{1e-20, 1, 2, 3, 4, 5},
+                                            {.family = GlmFamily::gamma, .link = GlmLink::log});
+                  // 2 sum (r - 1 - log r) with r = y / 2.5
+                  t.expect(tiny && close(tiny->coefficients[0], std::log(2.5), 1e-10) &&
+                               close(tiny->deviance, 93.5239090166876, 1e-12),
+                           "gamma with a response of 1e-20");
+              })
         .test("glm_refusals",
               [](TestContext& t) {
                   const Values separated{0, 0, 0, 0, 0, 1, 1, 1, 1, 1};
@@ -331,6 +353,19 @@ auto main() -> int {
                   t.expect(r && close(*r, 6.959422654899752, 1e-8), "quantile 0.99");
                   t.expect(!studentized_range_sf(1.0, 1, 5), "one group");
                   t.expect(!studentized_range_quantile(1.0, 3, 5), "p = 1");
+              })
+        .test("studentized_range_many_degrees",
+              [](TestContext& t) {
+                  // The range of two is |T| sqrt 2.
+                  for (const double df : {9e6, 2e7, 1e9, 1e13, 1e17}) {
+                      const auto p = studentized_range_sf(20.0, 2, df);
+                      const auto s = student_t_two_sided(20.0 / std::numbers::sqrt2, df);
+                      t.expect(p && s && std::abs(*p / *s - 1.0) < 1e-10, std::format("df = {}", df));
+                  }
+                  // SciPy's log_ndtr and Gauss-Legendre quadrature over both variables.
+                  const auto p = studentized_range_sf(30.0, 5, 2e7);
+                  t.expect(p && std::abs(*p / 7.23135618e-99 - 1.0) < 5e-9, "five groups");
+                  t.expect(studentized_range_sf(1e308, 11, 1e12) == Result<double>{0.0}, "far out");
               })
         .test("tukey_and_dunnett",
               [](TestContext& t) {

@@ -438,6 +438,11 @@ auto main() -> int {
                   t.expect(!is_compilable_for(w, zero_walkers).has_value(),
                            "zero walkers is refused");
 
+                  EmitOptions injected;
+                  injected.name_prefix = "x; int y";
+                  t.expect(!is_compilable_for(w, injected).has_value(),
+                           "a prefix that is not an identifier is refused");
+
                   EmitOptions bad_noise;
                   bad_noise.strategy = Strategy::min_conflicts;
                   bad_noise.noise_per_1024 = 2000;

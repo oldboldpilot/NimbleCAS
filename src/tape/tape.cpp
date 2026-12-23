@@ -117,10 +117,14 @@ auto Tape::run(std::span<const double> in, std::vector<double>& work, std::span<
     auto slot = work.begin();
     for (const Instruction& i : code_) {
         double v = i.value;
-        if (i.op == Op::input) {
-            v = in[i.a];
-        } else if (i.op != Op::constant) {
-            v = apply(i.op, work[i.a], binary(i.op) ? work[i.b] : 0.0);
+        // The commonest instructions first and without a call: this loop is where a simulation
+        // spends its time.
+        switch (i.op) {
+            case Op::constant: break;
+            case Op::input: v = in[i.a]; break;
+            case Op::add: v = work[i.a] + work[i.b]; break;
+            case Op::mul: v = work[i.a] * work[i.b]; break;
+            default: v = apply(i.op, work[i.a], binary(i.op) ? work[i.b] : 0.0); break;
         }
         if (!std::isfinite(v)) {
             return make_error<void>(MathError::domain_error);

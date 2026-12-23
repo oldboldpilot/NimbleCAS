@@ -343,6 +343,7 @@ struct Stage {
     std::vector<std::size_t> assigned;
     std::vector<std::size_t> torn;
     std::string origins;
+    bool linear = false;  // in the torn unknowns: one Newton step solves it
 };
 
 struct Solver {

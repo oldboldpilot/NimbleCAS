@@ -33,6 +33,11 @@ export namespace nimblecas {
 // The largest exponent MvPoly::evaluate accepts.
 inline constexpr std::size_t kMaxMvExponent = 100'000;
 
+// The budget of checked_multiply and checked_pow: the pairs of terms multiplied, over the whole
+// power, and the bits of a coefficient of a factor's numerator and denominator.
+inline constexpr std::size_t kMaxMvProductWork = 100'000;
+inline constexpr std::size_t kMaxMvCoefficientBits = 20'000;
+
 // Canonical sparse monomial: sorted (var, exp) pairs with exp > 0.
 struct Monomial {
     std::vector<std::pair<std::string, std::size_t>> powers;
@@ -236,6 +241,9 @@ public:
         return *this + (-rhs);
     }
 
+    // + and - cost the sizes of their operands. * and pow have no budget and no way to report
+    // a refusal: where the sizes or the exponent come from outside, use checked_multiply and
+    // checked_pow.
     [[nodiscard]] auto operator*(const MvPoly& rhs) const -> MvPoly {
         if (is_zero() || rhs.is_zero()) return zero();
         std::vector<MvTerm> prod;
@@ -369,6 +377,12 @@ private:
 inline constexpr std::size_t kMaxMvGcdDegree = 128;        // total degree of each mvgcd input
 inline constexpr std::size_t kMaxMvDivisionWork = 4'000'000;  // terms touched by a division
 inline constexpr std::size_t kMaxMvGcdWork = 4'000'000;    // term products of one mvgcd
+
+// a * b, or not_implemented past kMaxMvProductWork or kMaxMvCoefficientBits.
+[[nodiscard]] auto checked_multiply(const MvPoly& a, const MvPoly& b) -> Result<MvPoly>;
+
+// base^n by repeated squaring, under the same budget for the whole power.
+[[nodiscard]] auto checked_pow(const MvPoly& base, std::size_t n) -> Result<MvPoly>;
 
 // Exact division in Q[x_1, ..., x_n]: returns q such that a == b * q, or division_by_zero if
 // b == 0, domain_error if b does not divide a evenly, or not_implemented when the division

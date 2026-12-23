@@ -225,6 +225,16 @@ auto main() -> int {
                   is(t, kendall(c, d), -0.46169025843831923, 0.173015873015873, "tau-b exact");
                   is(t, spearman(c, d), -0.5137830903923016, 0.2396825396825397, "spearman exact");
                   t.expect(!spearman(Values{1, 1, 1}, d), "lengths");
+                  // SciPy: the t distribution with 28 degrees of freedom.
+                  Values up;
+                  Values down;
+                  for (int i = 0; i < 30; ++i) {
+                      up.push_back(i);
+                      down.push_back(i % 2 == 0 ? -i : -i - 2);
+                  }
+                  const auto tail = spearman(up, down, Alternative::less, asymptotic);
+                  t.expect(tail && std::abs(tail->p_value / 1.5611197394469214e-28 - 1.0) < 1e-9,
+                           "the small tail of a negative correlation");
                   t.expect(!kendall(Values{1, 1, 1}, Values{1, 2, 3}), "constant");
               })
         .test("fisher",
@@ -262,6 +272,10 @@ auto main() -> int {
                   t.expect(p && p->exact && p->permutations == 10 && close(p->p_value, 0.2) &&
                                close(p->statistic, -2.5),
                            "exact permutation");
+                  // The p-value has no units.
+                  const auto small = permutation_test(Values{1e-13, 2e-13, 3e-13}, Values{4e-13, 5e-13},
+                                                      mean_difference);
+                  t.expect(small && close(small->p_value, 0.2), "data of size 1e-13");
                   const auto one = permutation_test(kX, kY, mean_difference,
                                                     Alternative::two_sided, 2000, 7);
                   const auto two = permutation_test(kX, kY, mean_difference,

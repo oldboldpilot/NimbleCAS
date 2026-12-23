@@ -51,7 +51,7 @@ auto products(u64 seed, i64 m, i64 n, bool negative) -> fuzz::Verdict {
     const BigInt a = number(seed, m, negative);
     const BigInt b = number(seed + 1, n, seed % 2 == 0);
     const BigInt want = a.multiply(b);
-    return holds(karatsuba_multiply(a, b) == want && transform_multiply(a, b) == want && fast_multiply(b, a) == want, "product");
+    return holds(karatsuba_multiply(a, b) == want && transform_multiply(a, b) == want && toom_multiply(a, b) == want && fast_multiply(b, a) == want, "product");
 }
 auto quotients(u64 seed, i64 m, i64 n, bool negative) -> fuzz::Verdict {
     const BigInt b = number(seed + 1, n, seed % 2 == 0);
@@ -63,6 +63,19 @@ auto quotients(u64 seed, i64 m, i64 n, bool negative) -> fuzz::Verdict {
         return holds(got.error_or(MathError::overflow) == MathError::division_by_zero && !fast_divmod(a, b), "division by zero");
     }
     return holds(got == a.divmod(b) && fast_divmod(a, b) == got, "quotient");
+}
+// A common factor and cofactors, or neighbours in a sequence with small quotients.
+auto divisors(u64 seed, i64 m, i64 n, i64 common, i64 twos) -> fuzz::Verdict {
+    const BigInt factor = number(seed + 2, common, false).multiply(big(2).pow(static_cast<u64>(twos)));
+    BigInt a = number(seed, m, seed % 2 == 0);
+    BigInt b = number(seed + 1, n, seed % 4 < 2);
+    for (u64 i = 0; i < seed % 97; ++i) {
+        a = std::exchange(b, a.add(b.multiply(big(static_cast<i64>(1 + (seed >> i % 60) % 3)))));
+    }
+    a = a.multiply(factor);
+    b = b.multiply(factor);
+    const BigInt want = BigInt::gcd(a, b);
+    return holds(binary_gcd(a, b) == want && lehmer_gcd(a, b) == want && lehmer_gcd(b, a) == want, "greatest common divisor");
 }
 auto bases(u64 seed, i64 words, std::uint32_t base) -> fuzz::Verdict {
     const BigInt n = number(seed, words, false);
@@ -216,6 +229,19 @@ auto chains(u64 n, i64 bits) -> fuzz::Verdict {
                      windowed->size() <= 1 + lg + lg / static_cast<std::size_t>(bits) + (std::size_t{1} << (bits - 1)) + 1 &&
                      by_binary == power_by_chain(Pair{0, 1}, *windowed, times), "chain");
 }
+auto tree_chains(u64 n) -> fuzz::Verdict {
+    const auto chain = power_tree_chain(n);
+    if (n == 0 || n > 1ULL << 22) {
+        return holds(!chain, "accepted 0 or a large number");
+    }
+    if (!is_addition_chain(*chain) || chain->back() != n || chain->size() > binary_chain(n)->size()) {
+        return "power tree";
+    }
+    // The way to a node leads through its parent.
+    AdditionChain upper = *chain;
+    upper.pop_back();
+    return holds(upper.empty() || power_tree_chain(upper.back()) == upper, "not one tree");
+}
 // The set of all numbers that chains with r steps can end in, for small r.
 auto shortest(i64 n) -> fuzz::Verdict {
     const auto got = optimal_chain(static_cast<u64>(n)).value();
@@ -272,6 +298,9 @@ auto main() -> int {
     return fuzz::Suite("fuzz: nimblecas.arithmetic_algorithms", 600)
         .law("limbs", limbs, word, fuzz::integers(0, 20), sign)
         .function("karatsuba_multiply", products, word, size, size, sign)
+        .function("toom_multiply", products, word, fuzz::integers(100, 900), fuzz::integers(100, 900), sign)
+        .function("binary_gcd", divisors, word, fuzz::integers(0, 30), fuzz::integers(0, 30), fuzz::integers(0, 9), fuzz::integers(0, 70))
+        .function("lehmer_gcd", divisors, word, fuzz::integers(0, 30), fuzz::integers(0, 60), fuzz::integers(0, 3), fuzz::integers(0, 3))
         .function("transform_multiply", products, word, size, size, sign)
         .function("fast_multiply", products, word, size, size, sign)
         .function("newton_divmod", quotients, word, fuzz::integers(0, 700), fuzz::mixed(fuzz::integers(0, 3), fuzz::integers(90, 400), 0.2), sign)
@@ -295,6 +324,7 @@ auto main() -> int {
         .law("Montgomery", montgomery, fuzz::mapped(fuzz::mixed(word, fuzz::mapped(fuzz::integers(0, 99), [](i64 x) { return static_cast<u64>(x); }), 0.3), [](u64 m) { return m % 4 == 0 ? m : m >> 1 | 1; }), word, word)
         .function("is_addition_chain", any_chain, fuzz::vectors_of(fuzz::integers(0, 4), 0, 7))
         .function("power_by_chain", any_chain, fuzz::vectors_of(fuzz::integers(1, 3), 0, 9))
+        .function("power_tree_chain", tree_chains, fuzz::mixed(fuzz::mapped(fuzz::integers(0, 3000), [](i64 x) { return static_cast<u64>(x); }), word, 0.1))
         .function("binary_chain", chains, word, fuzz::integers(0, 8))
         .function("windowed_chain", chains, fuzz::mapped(fuzz::integers(0, 5000), [](i64 x) { return static_cast<u64>(x); }), fuzz::integers(0, 6))
         .function("optimal_chain", shortest, fuzz::integers(1, 70))

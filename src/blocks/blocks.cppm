@@ -121,7 +121,8 @@ struct Optimum {
 };
 
 // Nelder-Mead over the parameters from `start`: a local minimum of the cost of the trajectory,
-// not a global one. Parameter values at which the simulation fails count as infinitely costly.
+// not a global one, after at most 60 (parameters + 1) steps: converged says whether the costs
+// had settled. Parameter values at which the simulation fails count as infinitely costly.
 [[nodiscard]] auto optimize_parameters(const Model& model,
                                        const std::vector<std::string>& parameters,
                                        const std::vector<double>& start, double end,
