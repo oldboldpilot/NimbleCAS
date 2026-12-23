@@ -3477,6 +3477,22 @@ add_test(NAME pde_symmetry_tests COMMAND pde_symmetry_tests)
 nimblecas_add_fuzz(pde_symmetry nimblecas_fuzz_exact nimblecas_pde_analysis nimblecas_tensor_algebra nimblecas_ratpoly
                    nimblecas_symbolic nimblecas_reader)
 
+# ---- nimblecas.pde_separation : separation of variables, Sturm-Liouville, eigenfunction series (BL-025f) ----
+add_library(nimblecas_pde_separation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_pde_separation PUBLIC
+  FILE_SET CXX_MODULES FILES src/pde_separation/pde_separation.cppm)
+target_sources(nimblecas_pde_separation PRIVATE src/pde_separation/pde_separation.cpp)
+target_link_libraries(nimblecas_pde_separation
+  PUBLIC nimblecas_pde_analysis nimblecas_collocation nimblecas_tensor_algebra nimblecas_symbolic nimblecas_core std_module
+  PRIVATE nimblecas_quadrature nimblecas_eigensolve nimblecas_special nimblecas_evalnum nimblecas_expand nimblecas_diff)
+add_executable(pde_separation_tests tests/pde_separation_tests.cpp)
+target_link_libraries(pde_separation_tests
+  PRIVATE nimblecas_pde_separation nimblecas_pde_analysis nimblecas_collocation nimblecas_tensor_algebra nimblecas_symbolic
+          nimblecas_reader nimblecas_testing nimblecas_core std_module)
+add_test(NAME pde_separation_tests COMMAND pde_separation_tests)
+nimblecas_add_fuzz(pde_separation nimblecas_fuzz_exact nimblecas_pde_analysis nimblecas_collocation nimblecas_tensor_algebra
+                   nimblecas_special nimblecas_evalnum nimblecas_symbolic nimblecas_reader)
+
 # ---- nimblecas.statistical_mechanics : ensembles, quantum gases, spin models ----
 add_library(nimblecas_statistical_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_statistical_mechanics PUBLIC
