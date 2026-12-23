@@ -282,6 +282,17 @@ auto main() -> int {
                       BigRationalPoly::from_coeffs({q(-8, 3), q(4, 3)})
                           .multiply(BigRationalPoly::from_coeffs({q(-4), q(-3, 2)})));
                   t.expect(ratio && ratio->summable, "high degree");
+                  // t = (n + 1/p) 2^n: T = (n - 2 + 1/p) 2^n. A modular test for common factors
+                  // that uses a p which divides the denominators must not lose the shift.
+                  for (const std::int64_t p : {7LL, 998244353LL, 1000000007LL, 1000000009LL,
+                                               2147483647LL}) {
+                      ratio_is(t,
+                               BigRationalPoly::from_coeffs({q(2).add(q(2, p)), q(2)}),
+                               BigRationalPoly::from_coeffs({q(1, p), q(1)}),
+                               BigRationalPoly::from_coeffs({q(1, p).subtract(q(2)), q(1)}),
+                               BigRationalPoly::from_coeffs({q(1, p), q(1)}),
+                               std::format("(n + 1/{}) 2^n", p));
+                  }
                   // n!, 1/n and 1/n! have no hypergeometric antidifference.
                   const auto factorial = gosper(poly({1, 1}), poly({1}));
                   t.expect(factorial && !factorial->summable, "n!");
