@@ -11,7 +11,6 @@ computed-subscript 38 src/bigmatrix/bigmatrix.cpp
 computed-subscript 1 src/bigmatrix/bigmatrix.cppm
 computed-subscript 6 src/bigpowerseries/bigpowerseries.cppm
 computed-subscript 3 src/bigratpoly/bigratpoly.cpp
-computed-subscript 1 src/bigsplitfield/bigsplitfield.cppm
 computed-subscript 1 src/cache/cache.cppm
 computed-subscript 1 src/celestial/celestial.cpp
 computed-subscript 10 src/cmatrix/cmatrix.cppm
@@ -20,7 +19,6 @@ computed-subscript 22 src/compsense/compsense.cppm
 computed-subscript 14 src/control/control.cpp
 computed-subscript 2 src/csp/csp.cppm
 computed-subscript 4 src/csp_compile/csp_compile.cppm
-computed-subscript 1 src/csp_dist/csp_dist.cppm
 computed-subscript 13 src/dae/dae.cpp
 computed-subscript 7 src/daenl/daenl.cppm
 computed-subscript 1 src/doubledouble/doubledouble.cppm
@@ -34,7 +32,6 @@ computed-subscript 19 src/gpu/gpu.cppm
 computed-subscript 2 src/gpu/gpu_kernels.cu
 computed-subscript 3 src/gpu/gpu_metal_kernels.metal
 computed-subscript 11 src/hmm/hmm.cppm
-computed-subscript 2 src/inteq/inteq.cppm
 computed-subscript 16 src/interpolation/interpolation.cppm
 computed-subscript 2 src/jordan/jordan.cpp
 computed-subscript 35 src/kalman/kalman.cppm
@@ -61,7 +58,6 @@ computed-subscript 3 src/pdeham/pdeham.cppm
 computed-subscript 31 src/pdenum/pdenum.cpp
 computed-subscript 1 src/pdenum/pdenum.cppm
 computed-subscript 2 src/planning/planning.cppm
-computed-subscript 1 src/planning_dist/planning_dist.cppm
 computed-subscript 3 src/polynomial/polynomial.cpp
 computed-subscript 6 src/powerseries/powerseries.cppm
 computed-subscript 7 src/pricing/pricing.cppm
@@ -74,14 +70,12 @@ computed-subscript 7 src/riskextra/riskextra.cppm
 computed-subscript 6 src/rng/rng.cpp
 computed-subscript 9 src/sat/sat.cpp
 computed-subscript 5 src/sat_compile/sat_compile.cppm
-computed-subscript 1 src/sat_dist/sat_dist.cppm
 computed-subscript 17 src/search/search.cppm
 computed-subscript 2 src/semigroup/semigroup.cppm
 computed-subscript 2 src/special/special.cppm
 computed-subscript 6 src/spectral/spectral.cpp
 computed-subscript 20 src/splines/splines.cpp
 computed-subscript 1 src/splines/splines.cppm
-computed-subscript 1 src/splitfield/splitfield.cppm
 computed-subscript 7 src/stats/stats.cpp
 computed-subscript 2 src/stochastic/stochastic.cpp
 computed-subscript 24 src/svd/svd.cppm
@@ -143,7 +137,6 @@ error-by-hand 11 src/bigpowerseries/bigpowerseries.cppm
 error-by-hand 1 src/bigrational/bigrational.cpp
 error-by-hand 4 src/bigratpoly/bigratpoly.cpp
 error-by-hand 1 src/bigresultant/bigresultant.cppm
-error-by-hand 56 src/bigsplitfield/bigsplitfield.cppm
 error-by-hand 1 src/blocks/blocks.cpp
 error-by-hand 19 src/calcvar/calcvar.cppm
 error-by-hand 4 src/centre_manifold/centre_manifold.cpp
@@ -165,7 +158,6 @@ error-by-hand 3 src/contour_integrals/contour_integrals.cpp
 error-by-hand 1 src/convex_gauge/convex_gauge.cpp
 error-by-hand 4 src/csp/csp.cppm
 error-by-hand 10 src/csp_compile/csp_compile.cppm
-error-by-hand 27 src/csp_dist/csp_dist.cppm
 error-by-hand 3 src/currency/currency.cppm
 error-by-hand 30 src/daenl/daenl.cppm
 error-by-hand 13 src/dde/dde.cppm
@@ -225,20 +217,17 @@ error-by-hand 1 src/graphics/pdf.cpp
 error-by-hand 1 src/graphics/raster.cpp
 error-by-hand 3 src/graphics/scene.cpp
 error-by-hand 3 src/grid_interpolation/grid_interpolation.cpp
-error-by-hand 62 src/groebner/groebner.cpp
 error-by-hand 3 src/hamiltonian_systems/hamiltonian_systems.cpp
 error-by-hand 3 src/heat_conduction/heat_conduction.cpp
 error-by-hand 45 src/hmm/hmm.cppm
 error-by-hand 5 src/homology/homology.cpp
 error-by-hand 14 src/homotopy/homotopy.cpp
 error-by-hand 2 src/hypercomplex/hypercomplex.cpp
-error-by-hand 54 src/hyptest/hyptest.cppm
 error-by-hand 15 src/implicit/implicit.cpp
 error-by-hand 2 src/infinite_products/infinite_products.cpp
 error-by-hand 6 src/int128/int128.cppm
 error-by-hand 15 src/integers/integers.cpp
 error-by-hand 4 src/integrate/integrate.cppm
-error-by-hand 62 src/inteq/inteq.cppm
 error-by-hand 40 src/interpolation/interpolation.cppm
 error-by-hand 3 src/jit/jit.cppm
 error-by-hand 1 src/jump_calculus/jump_calculus.cpp
@@ -253,7 +242,6 @@ error-by-hand 8 src/limits/limits.cpp
 error-by-hand 1 src/linear_systems/kernel.cpp
 error-by-hand 5 src/logic/logic.cppm
 error-by-hand 16 src/logic_compile/logic_compile.cppm
-error-by-hand 18 src/logic_dist/logic_dist.cppm
 error-by-hand 10 src/logic_parser/logic_parser.cppm
 error-by-hand 7 src/low_thrust/low_thrust.cpp
 error-by-hand 4 src/lp/lp.cpp
@@ -316,7 +304,6 @@ error-by-hand 1 src/physical_units/physical_units.cpp
 error-by-hand 45 src/planar_systems/planar_systems.cpp
 error-by-hand 4 src/plane_regions/plane_regions.cpp
 error-by-hand 6 src/planning/planning.cppm
-error-by-hand 22 src/planning_dist/planning_dist.cppm
 error-by-hand 6 src/plate_fields/plate_fields.cpp
 error-by-hand 2 src/plugin/plugin.cppm
 error-by-hand 2 src/plugins/dsp_plugin.cpp
@@ -358,7 +345,6 @@ error-by-hand 8 src/rough_paths/rough_paths.cpp
 error-by-hand 16 src/rsolve/rsolve.cpp
 error-by-hand 1 src/sat/sat.cpp
 error-by-hand 3 src/sat_compile/sat_compile.cppm
-error-by-hand 19 src/sat_dist/sat_dist.cppm
 error-by-hand 3 src/sde/sde.cpp
 error-by-hand 2 src/search/search.cppm
 error-by-hand 47 src/semigroup/semigroup.cppm
@@ -377,9 +363,7 @@ error-by-hand 4 src/special/special_families.cpp
 error-by-hand 9 src/special/special_real.cpp
 error-by-hand 7 src/spectra/estimate.cpp
 error-by-hand 10 src/spectra/time_frequency.cpp
-error-by-hand 57 src/splitfield/splitfield.cppm
 error-by-hand 2 src/statbase/statbase.cpp
-error-by-hand 43 src/statinfer/statinfer.cppm
 error-by-hand 1 src/stationary/stationary.cpp
 error-by-hand 5 src/statistical_mechanics/statistical_mechanics.cpp
 error-by-hand 29 src/stats/stats.cpp

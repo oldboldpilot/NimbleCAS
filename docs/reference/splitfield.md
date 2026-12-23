@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/splitfield/splitfield.cppm`
+Source: `src/splitfield/splitfield.cppm`, `src/splitfield/splitfield.cpp`
 
 Splitting-field construction over an algebraic number field: Trager's norm-based factorisation of dense polynomials
 (`AlgebraicPoly`) over an algebraic number field (`NumberField`), adjunction of a single root of an irreducible
@@ -75,7 +75,7 @@ The module adheres strictly to the **honesty boundary** (Code Policy Rule 32):
 import nimblecas.splitfield;
 ```
 
-Depends on [`core`](core.md), [`ratpoly`](ratpoly.md), [`matrix`](matrix.md), [`algnum`](algnum.md), [`algpoly`](algpoly.md), [`factor`](factor.md), [`resultant`](resultant.md), and [`frobenius`](frobenius.md).
+Depends on [`core`](core.md), [`field_tower`](field_tower.md), [`ratpoly`](ratpoly.md), [`matrix`](matrix.md), [`algnum`](algnum.md), [`algpoly`](algpoly.md), [`factor`](factor.md), [`resultant`](resultant.md), and [`frobenius`](frobenius.md).
 
 The suffix `_int64` marks a result that has to fit into 64 bits. Earlier the names had no suffix: `factor_over_field`, `roots_in_field`, `adjoin_root`, `splitting_field`. These names are now the functions without a limit in [`bigsplitfield`](bigsplitfield.md).
 

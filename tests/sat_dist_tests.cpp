@@ -614,5 +614,18 @@ auto main() -> int {
                                "the verdict is identical however many workers ran it");
                   }
               })
+        .test("a_size_that_no_solver_could_hold_is_refused",
+              [](TestContext& t) {
+                  const nimblecas::Cnf huge{.num_vars = nimblecas::sat_dist::max_wire_vars + 1, .clauses = {{1}}};
+                  t.expect_error(nimblecas::sat_dist::encode_cnf(huge), nimblecas::MathError::domain_error, "too many variables");
+                  const nimblecas::Cnf small{.num_vars = 1, .clauses = {{1}}};
+                  t.with(nimblecas::sat_dist::encode_cnf(small), "one variable", [&](nimblecas::Payload bytes) {
+                      std::ranges::fill(std::span{bytes}.subspan(8, 8), std::byte{0x7f});  // the number of variables
+                      t.expect_error(nimblecas::sat_dist::decode_cnf(bytes), nimblecas::MathError::syntax_error, "corrupt bytes that ask for all memory");
+                  });
+                  const auto exec = nimblecas::serial_executor();
+                  t.expect_error(nimblecas::sat_dist::solve_portfolio_distributed(small, 1, nimblecas::sat_dist::max_portfolio_shards + 1, *exec), nimblecas::MathError::domain_error,
+                                 "too many shards");
+              })
         .run();
 }

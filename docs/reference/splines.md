@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/splines/splines.cppm`
+Source: `src/splines/splines.cppm`, `src/splines/splines.cpp`
 
 Exact piecewise-polynomial **geometry** over the rationals `Q` (ROADMAP §7). For
 rational knots, values, control points, weights, and a rational parameter, every
@@ -93,7 +93,7 @@ Accessors: `slopes()`, `piece(i)`; evaluation `evaluate(x)`.
 - `evaluate(t)` — **de Casteljau** (repeated exact convex combinations), `t ∈ [0,1]`.
 - `evaluate_bernstein(t)` — Bernstein-sum evaluation (agrees exactly with de Casteljau).
 - `elevate()` — exact degree elevation.
-- `to_power_basis() -> RationalPoly` / `static from_power_basis(p, degree)` — exact conversions.
+- `to_power_basis() -> RationalPoly` / `static from_power_basis(p, degree)` — exact conversions. `from_power_basis` reports `domain_error` for a degree above `kMaxBezierDegree` (1,000,000).
 - free `bezier_subdivide(curve, t) -> BezierSplit{left, right}` — exact de Casteljau split.
 
 ## `BezierCurve2` — Bernstein-basis, 2-D
