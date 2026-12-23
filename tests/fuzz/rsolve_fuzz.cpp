@@ -431,6 +431,26 @@ auto linear_products() -> fuzz::Domain<BigRationalPoly> {
         });
 }
 
+// Products of n + k + r/p for a large prime p. The other domains have small denominators only, so
+// no coefficient there vanishes modulo a prime that a modular step would pick.
+auto prime_denominator_products() -> fuzz::Domain<BigRationalPoly> {
+    return {[](fuzz::Source& s) {
+        constexpr std::array<std::int64_t, 6> primes{998244353,  999999937,  1000000007,
+                                                     1000000009, 1000000021, 2147483647};
+        const auto p = primes.at(static_cast<std::size_t>(s.below(primes.size())));
+        auto out = BigRationalPoly::constant(q(1));
+        const auto factors = 1 + s.below(2);
+        for (std::uint64_t i = 0; i < factors; ++i) {
+            const auto k = static_cast<std::int64_t>(s.below(7)) - 3;
+            const auto r = static_cast<std::int64_t>(s.below(3));
+            const auto fraction =
+                BigRational::make(BigInt::from_i64(r), BigInt::from_i64(p)).value_or(q(0));
+            out = out.multiply(BigRationalPoly::from_coeffs({q(k).add(fraction), q(1)}));
+        }
+        return out;
+    }};
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -476,5 +496,7 @@ auto main() -> int {
         .law("gosper_sound_factored", gosper_is_sound, linear_products(), linear_products())
         .law("gosper_complete", gosper_is_complete, linear_products(), linear_products())
         .law("gosper_complete_from_y", gosper_finds_any_y, small_polys(4), small_polys(3))
+        .law("gosper_complete_prime_denominators", gosper_finds_any_y,
+             prime_denominator_products(), prime_denominator_products())
         .run();
 }
