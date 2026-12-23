@@ -133,6 +133,43 @@ auto radial(std::int64_t order, std::int64_t above, double c, bool oblate, Compl
     return both(sums, both(reflected, std::abs(z.imag()) < 0.3 && std::abs(z.real()) < 1.3 ? fuzz::skip() : w));
 }
 
+// The values on the cut (30.6.4, 30.6.5) from the real functions, Qs real on (1, inf), and the parity.
+auto off_the_cut(std::int64_t order, std::int64_t above, double gamma2, double x, Complex z) -> fuzz::Verdict {
+    const int m = static_cast<int>(order);
+    const int n = m + static_cast<int>(above);
+    const Complex i{0.0, 1.0};
+    const Complex turn = std::array<Complex, 4>{1.0, -i, -1.0, i}.at(static_cast<std::size_t>(order % 4));
+    const Complex edge{x, 1e-300};
+    const auto cut = zip_results(spheroidal_ps(n, m, gamma2, x), spheroidal_qs(n, m, gamma2, x), complex_spheroidal_ps(n, m, gamma2, edge), complex_spheroidal_qs(n, m, gamma2, edge)).transform([&](const auto& v) {
+        const auto& [p, q, cp, cq] = v;
+        return both(cancels({cp, -turn * p}, 1e-14, "Ps on the cut"), cancels({cq, -turn * q, turn * i * (std::numbers::pi / 2.0) * p}, 1e-14, "Qs on the cut"));
+    }).value_or(fuzz::skip());
+    const auto beyond = complex_spheroidal_qs(n, m, gamma2, {1.0 + std::abs(z.real()) + 1.0 / 64.0, 1e-300}).transform([](Complex v) {
+        return std::abs(v.imag()) <= 1e-15 * std::abs(v) ? fuzz::pass() : fuzz::Verdict{"Qs is real beyond 1"};
+    }).value_or(fuzz::skip());
+    const double sign = n % 2 == 0 ? 1.0 : -1.0;
+    const auto parity = zip_results(complex_spheroidal_ps(n, m, gamma2, z), complex_spheroidal_ps(n, m, gamma2, -z), complex_spheroidal_qs(n, m, gamma2, z), complex_spheroidal_qs(n, m, gamma2, -z)).transform([&](const auto& v) {
+        const auto& [p, p2, q, q2] = v;
+        return both(cancels({p, -sign * p2}, 1e-14, "Ps(-z)"), cancels({q, sign * q2}, 1e-14, "Qs(-z)"));
+    }).value_or(fuzz::skip());
+    return both(cut, both(beyond, parity));
+}
+// S^(1) is a multiple of Ps (30.11.8), and S^(2) is one of Qs (30.11.9): the ratio is the same at two points.
+auto radial_ratio(std::int64_t order, std::int64_t above, double c, bool oblate, Complex z) -> fuzz::Verdict {
+    const int m = static_cast<int>(order);
+    const int n = m + static_cast<int>(above);
+    const Complex gamma = oblate ? Complex{0.0, c} : Complex{c};
+    const double gamma2 = oblate ? -c * c : c * c;
+    const Complex other = z * 1.25;
+    const auto ratio = [&](int kind, const auto& f) {
+        return zip_results(f(n, m, gamma2, z), f(n, m, gamma2, other), spheroidal_radial(kind, n, m, gamma, z), spheroidal_radial(kind, n, m, gamma, other)).transform([&](const auto& v) {
+            const auto& [a, b, s, t] = v;
+            return cancels({a * t, -b * s}, 1e-14, kind == 1 ? "Ps and S1" : "Qs and S2");
+        }).value_or(fuzz::skip());
+    };
+    return both(ratio(1, complex_spheroidal_ps), ratio(2, complex_spheroidal_qs));
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -158,6 +195,10 @@ auto main() -> int {
         .function("spheroidal_ps", angular, m, above, gamma2, x)
         .function("spheroidal_qs", angular, m, above, gamma2, x)
         .function("spheroidal_radial", radial, m, above, c, oblate, z)
+        .function("complex_spheroidal_qs", off_the_cut, m, above, gamma2, x, z)
+        .function("complex_spheroidal_ps", radial_ratio, m, above, c, oblate, z)
+        .function("complex_spheroidal_ps", complex_spheroidal_ps, degree, degree, wild, fuzz::mixed(z, any, 0.2))
+        .function("complex_spheroidal_qs", complex_spheroidal_qs, degree, degree, wild, fuzz::mixed(z, any, 0.2))
         .function("spheroidal_lambda", spheroidal_lambda, degree, degree, wild)
         .function("spheroidal_ps", spheroidal_ps, degree, degree, wild, near_unit)
         .function("spheroidal_qs", spheroidal_qs, degree, degree, wild, near_unit)

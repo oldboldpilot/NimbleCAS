@@ -5,6 +5,7 @@ module nimblecas.coulomb_functions;
 
 import std;
 import nimblecas.core;
+import nimblecas.special;
 import nimblecas.widefloat;
 import nimblecas.hypergeometric_functions;
 
@@ -212,5 +213,92 @@ auto coulomb_h(double epsilon, int ell, double r) -> Result<double> {
 }
 auto coulomb_s(double epsilon, int ell, double r) -> Result<double> { return normalized(epsilon, ell, r, false); }
 auto coulomb_c(double epsilon, int ell, double r) -> Result<double> { return normalized(epsilon, ell, r, true); }
+
+// --- Complex degree, parameter and variable (33.13) --------------------------------
+
+namespace {
+
+using Value = std::complex<double>;
+
+auto exponential(const WideComplex& x) -> WideBall {
+    const WideBall v = ball_exp(x);
+    return v.widened(v.exponent() + std::max<std::int64_t>(x.exponent(), 0) - 480);
+}
+
+struct ComplexWave {
+    WideComplex ell;
+    WideComplex eta;
+    WideComplex rho;
+    WideBall phase;  // e^(i sigma)
+    WideBall lower;  // Gamma(l + 1 - i eta)
+};
+
+// e^(i sigma) is the root of Gamma(l + 1 + i eta) / Gamma(l + 1 - i eta) that belongs to the continuous logarithms of Gamma.
+auto complex_wave(Value ell, Value eta, Value rho) -> Result<ComplexWave> {
+    const auto finite = [](Value v) { return std::isfinite(v.real()) && std::isfinite(v.imag()); };
+    if (!finite(ell) || !finite(eta) || !finite(rho)) {
+        return make_error<ComplexWave>(MathError::domain_error);
+    }
+    if (std::abs(ell) > kMostEll || std::abs(eta) > kMostEll || std::abs(rho) > 1e5) {
+        return make_error<ComplexWave>(MathError::not_implemented);
+    }
+    const Value turned{-eta.imag(), eta.real()};
+    return zip_results(complex_log_gamma(ell + 1.0 + turned), complex_log_gamma(ell + 1.0 - turned)).and_then([&](const auto& logs) -> Result<ComplexWave> {
+        const WideComplex one{1.0};
+        const WideComplex a = WideComplex{ell} + one + WideComplex{turned};
+        const WideComplex b = WideComplex{ell} + one - WideComplex{turned};
+        const WideComplex root = wide_sqrt(wide_gamma(a) * wide_reciprocal_gamma(b));
+        const WideBall lower = ball_gamma(b);
+        if (!root.defined() || root.is_zero() || lower.failure()) {
+            return make_error<ComplexWave>(MathError::domain_error);
+        }
+        const double angle = 0.5 * (std::get<0>(logs).imag() - std::get<1>(logs).imag());
+        const Value near = root.scaled(-root.exponent()).rounded().value_or(Value{});
+        const bool same = near.real() * std::cos(angle) + near.imag() * std::sin(angle) > 0.0;
+        const WideBall phase{same ? root : -root, root.exponent() - 440};
+        return ComplexWave{WideComplex{ell}, WideComplex{eta}, WideComplex{rho}, phase, lower};
+    });
+}
+
+// 33.2.7 for the upper sign, and for the lower one with -i for i.
+auto outgoing(const ComplexWave& w, bool upper) -> WideBall {
+    const WideReal sign{upper ? 1.0 : -1.0};
+    const auto times_i = [&sign](const WideComplex& v) { return WideComplex{-v.im * sign, v.re * sign}; };
+    const WideComplex one{1.0};
+    const WideComplex z = -times_i(w.rho).scaled(1);
+    const WideComplex exponent = (w.eta - times_i(w.ell)) * WideComplex{wide_pi().scaled(-1)} + times_i(w.rho);
+    const WideComplex a = w.ell + one + times_i(w.eta);
+    const WideBall phase = upper ? w.phase : WideBall{1.0} / w.phase;
+    return phase * exponential(exponent) * ball_pow(z, w.ell + one) * ball_tricomi_u(a, (w.ell + one).scaled(1), z);
+}
+
+// 33.2.4 with 33.13.1.
+auto regular(const ComplexWave& w) -> WideBall {
+    const WideComplex one{1.0};
+    const WideComplex turned{-w.eta.im, w.eta.re};
+    const WideComplex z = WideComplex{w.rho.im, -w.rho.re}.scaled(1);  // -2 i rho
+    const WideComplex exponent = w.ell * WideComplex{wide_log(WideReal{2.0})} - w.eta * WideComplex{wide_pi().scaled(-1)} + WideComplex{-w.rho.im, w.rho.re};
+    return w.phase * w.lower * exponential(exponent) * ball_pow(w.rho, w.ell + one) * ball_olver_m(w.ell + one + turned, (w.ell + one).scaled(1), z);
+}
+
+auto with_wave(Value ell, Value eta, Value rho, bool singular, const auto& f) -> Result<Value> {
+    if (singular && rho == Value{}) {
+        return make_error<Value>(MathError::domain_error);
+    }
+    return complex_wave(ell, eta, rho).and_then([&](const ComplexWave& w) { return f(w).rounded(); });
+}
+
+}  // namespace
+
+auto complex_coulomb_f(Value ell, Value eta, Value rho) -> Result<Value> { return with_wave(ell, eta, rho, false, regular); }
+auto complex_coulomb_g(Value ell, Value eta, Value rho) -> Result<Value> {
+    return with_wave(ell, eta, rho, true, [](const ComplexWave& w) { return (outgoing(w, true) + outgoing(w, false)).scaled(-1); });
+}
+auto complex_coulomb_h_plus(Value ell, Value eta, Value rho) -> Result<Value> {
+    return with_wave(ell, eta, rho, true, [](const ComplexWave& w) { return outgoing(w, true); });
+}
+auto complex_coulomb_h_minus(Value ell, Value eta, Value rho) -> Result<Value> {
+    return with_wave(ell, eta, rho, true, [](const ComplexWave& w) { return outgoing(w, false); });
+}
 
 }  // namespace nimblecas

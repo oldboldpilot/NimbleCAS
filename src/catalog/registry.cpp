@@ -104,7 +104,7 @@ auto stems_of(std::string_view text) -> Words {
 auto manner() -> const Words& {
     static const Words value = sorted(catalog_stems(
         "make create exact real complex numeric numerical big fast to from of with is as in on for "
-        "parallel batch distributed shard number function general simple all one two 1d 2d 3d nd"));
+        "parallel batch distributed shard number function general simple all one two 1d 2d 3d nd int64"));
     return value;
 }
 // Words of the declarations that name no subject.

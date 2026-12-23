@@ -125,7 +125,7 @@ private:
             MomentIndex left;
             for (const auto& [n, k] : std::views::zip(r, q)) {
                 // At most C(12, 6) for one variable, and the product is at most C(order, .).
-                ways *= binomial(static_cast<std::int64_t>(n), static_cast<std::int64_t>(k)).value_or(0);
+                ways *= binomial_int64(static_cast<std::int64_t>(n), static_cast<std::int64_t>(k)).value_or(0);
                 left.push_back(n - k);
             }
             ++*std::next(q.begin(), i);

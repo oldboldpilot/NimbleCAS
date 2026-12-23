@@ -28,7 +28,7 @@ NAME, TEXT, SHAPE = 0.50, 0.20, 0.30
 UNSAID = 0.4  # the text of two declarations without comments counts as this part of the likeness of their names
 # Words of names that say how something is done or given, and not what.
 MANNER = frozenset(stems("make create exact real complex numeric numerical big fast to from of with is as in on for "
-                         "parallel batch distributed shard number function general simple all one two 1d 2d 3d nd"))
+                         "parallel batch distributed shard number function general simple all one two 1d 2d 3d nd int64"))
 LISTED = 0.60  # the known pairs were listed from here on, so that no small change of a score brings one over NEAR
 NEAR = 0.66  # from here on two declarations are taken for the same until someone says otherwise
 STRUCT = re.compile(r"(?:template <.*> )?struct ")

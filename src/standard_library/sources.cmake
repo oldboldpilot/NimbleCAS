@@ -106,7 +106,9 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_heat_radiation.cpp
   src/standard_library/bind_homotopy.cpp
   src/standard_library/bind_hypercomplex_integers.cpp
+  src/standard_library/bind_hypercomplex_products.cpp
   src/standard_library/bind_hypergeometric_functions.cpp
+  src/standard_library/bind_hypergraphs.cpp
   src/standard_library/bind_hyptest.cpp
   src/standard_library/bind_implicit.cpp
   src/standard_library/bind_incomplete_gamma.cpp
@@ -147,6 +149,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_mmstrat.cpp
   src/standard_library/bind_modular_functions.cpp
   src/standard_library/bind_montecarlo.cpp
+  src/standard_library/bind_named_graphs.cpp
   src/standard_library/bind_nonparametric.cpp
   src/standard_library/bind_normal_forms.cpp
   src/standard_library/bind_nuclear.cpp
@@ -296,6 +299,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_chaos
   nimblecas_classic_algorithms
   nimblecas_clifford_structure
+  nimblecas_cmatrix
   nimblecas_coding_theory
   nimblecas_collocation
   nimblecas_combinatorial_classes
@@ -368,7 +372,9 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_heat_radiation
   nimblecas_homotopy
   nimblecas_hypercomplex_integers
+  nimblecas_hypercomplex_products
   nimblecas_hypergeometric_functions
+  nimblecas_hypergraphs
   nimblecas_hyptest
   nimblecas_implicit
   nimblecas_incomplete_gamma
@@ -409,6 +415,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_mmstrat
   nimblecas_modular_functions
   nimblecas_montecarlo
+  nimblecas_named_graphs
   nimblecas_nonparametric
   nimblecas_normal_forms
   nimblecas_nuclear

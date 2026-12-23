@@ -78,6 +78,13 @@ auto cubic(TestContext& t) -> void {
     const auto drops = flash(kGas, two.vapour, 280, 3.03e6).value();
     t.expect(drops.two_phases && drops.vapour_fraction > 0.9, "the first drops");
     t.expect_that(flash(kGas, two.vapour, 280, 2.999e6), [](const PhaseSplit& s) { return !s.two_phases && s.vapour_fraction == 1; }, "below the dew pressure");
+    // On the dew curve the drop is as stable as the vapour, and the margin says so.
+    t.expect_that(flash(kGas, z, 280, 3e6), [](const PhaseSplit& s) { return s.margin > 1e-3; }, "a clear split");
+    t.expect_that(flash(kGas, two.vapour, 280, 3e6), [](const PhaseSplit& s) { return std::abs(s.margin) < 1e-6; }, "on the dew curve");
+    // Benzene, nitrogen and water, nearly: water, an oil and a gas. No two of the three phases are the state of least energy.
+    const CubicMixture three{.components = {{CubicModel::soave, 562, 4.9e6, 0.21}, {CubicModel::soave, 126.2, 3.4e6, 0.038}, {CubicModel::soave, 647.1, 22.06e6, 0.345}},
+                             .interaction = {{0, 0.107, 0.063}, {0.107, 0, 0.209}, {0.063, 0.209, 0}}};
+    t.expect_error(flash(three, Values{0.08, 0.035, 0.885}, 460.7, 2.92e6), MathError::inexact, "three phases");
     // Two liquids: the denser one is the one that is called liquid.
     const CubicMixture apart{.components = {{CubicModel::redlich_kwong, 190.6, 4.6e6, 0.012}, {CubicModel::redlich_kwong, 562, 4.9e6, 0.21}}, .interaction = {{0, 0.12}, {0.12, 0}}};
     const auto volume = [&](const Values& x) { return mixture_properties(apart, x, 192, 6.7e6).transform([](const MixtureProperties& m) { return m.volume; }); };

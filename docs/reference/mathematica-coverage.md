@@ -126,7 +126,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | ArcCurvature, FrenetSerretSystem | [diffgeom](diffgeom.md): `curvature`, `torsion`, `unit_tangent`, `principal_normal`, `binormal` |  |
 | CoordinateTransform, TransformedField | [tensor_algebra](tensor_algebra.md): `change_coordinates`, `CoordinateMap` |  |
 | ToSphericalCoordinates, FromSphericalCoordinates | [astro_time](astro_time.md): `spherical_from_vector`, `vector_from_spherical` |  |
-| BernoulliB, EulerE | [combinatorics](combinatorics.md): `bernoulli`; [bigcombinatorics](bigcombinatorics.md): `euler_number` | Numbers; polynomials are in `umbral` |
+| BernoulliB, EulerE | [bernoulli_polynomials](bernoulli_polynomials.md): `bernoulli_number`; [bigcombinatorics](bigcombinatorics.md): `euler_number` | Numbers; polynomials are in `umbral` |
 | HarmonicNumber | [combinatorics](combinatorics.md): `harmonic`, `generalized_harmonic` |  |
 | StirlingS1, StirlingS2, Binomial, Factorial, Factorial2, FactorialPower, Fibonacci, LucasL, CatalanNumber, BellB | [bigcombinatorics](bigcombinatorics.md): `stirling_first_unsigned`, `stirling_second`, `binomial`, `factorial`, `double_factorial`, `falling_factorial`, `fibonacci`, `lucas`, `catalan`, `bell` |  |
 | MatrixPower | [matrix_functions](matrix_functions.md): `primary_matrix_function` |  |
@@ -287,7 +287,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | FrobeniusSolve | [diophantine](diophantine.md): `coin_representation` | One solution, not all |
 | Solve, SolveValues, Roots | [solve](solve.md): `solve_poly`; [groebner](groebner.md): `solve_system`; [matrix](matrix.md): `Matrix::solve` | Polynomials to degree 4 and rational roots, systems with finitely many rational solutions, linear systems; no transcendental equations by inversion |
 | FindRoot | [scalar_root](scalar_root.md): `bracketed_zero`; [nlsolve](nlsolve.md): `newton`, `broyden`, `newton_krylov` | Real unknowns, no complex start |
-| Root, ToRadicals, Cubics, Quartics | [solve](solve.md): `solve_poly`; [bigalgnum](bigalgnum.md): `BigAlgebraicNumber`; [splitfield](splitfield.md): `splitting_field` | Degree 4 at most in radicals; roots of higher degree are elements of a field, not ordered real or complex numbers |
+| Root, ToRadicals, Cubics, Quartics | [solve](solve.md): `solve_poly`; [bigalgnum](bigalgnum.md): `BigAlgebraicNumber`; [bigsplitfield](bigsplitfield.md): `splitting_field` | Degree 4 at most in radicals; roots of higher degree are elements of a field, not ordered real or complex numbers |
 | Simplify | [simplify](simplify.md): `simplify`; [expand](expand.md): `expand`; [expr_operators](expr_operators.md): `elementary_form` | Listed limits: no assumptions, few identities of trigonometric and special functions |
 
 **Missing**
@@ -341,9 +341,9 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 | PolynomialHermiteDecomposition, PolynomialHermiteReduce, PolynomialSmithDecomposition, PolynomialSmithReduce, PopovDecomposition | [normal_forms](normal_forms.md): `polynomial_hermite_form`, `polynomial_smith_form`, `popov_form` |  |
 | FrobeniusDecomposition, FrobeniusReduce, JordanDecomposition, JordanReduce, CompanionMatrix | [frobenius](frobenius.md): `rational_canonical_form`, `companion_matrix`; [normal_forms](normal_forms.md): `similarity_transform`; [jordan](jordan.md): `jordan_form`, `rational_jordan_form` |  |
 | HessenbergDecomposition, SchurDecomposition, OrderedSchurDecomposition, PolarDecomposition | [matstruct](matstruct.md): `hessenberg_form`; [qrschur](qrschur.md): `real_schur`; [numeric_forms](numeric_forms.md): `generalized_schur`, `complex_polar`; [matrix_functions](matrix_functions.md): `reorder_schur`; [svd](svd.md): `polar` |  |
-| Eigenvalues, Eigenvectors, Eigensystem, EigenvalueDecomposition | [eigensolve](eigensolve.md): `general_eigen`, `krylov_schur`, `lobpcg`; [statbase](statbase.md): `symmetric_eigen`; [eigen](eigen.md): `rational_eigenvalues`, `eigenvectors_for`; [matrix_functions](matrix_functions.md): `hermitian_eigen` |  |
+| Eigenvalues, Eigenvectors, Eigensystem, EigenvalueDecomposition | [eigensolve](eigensolve.md): `general_eigen`, `krylov_schur`, `lobpcg`; [statbase](statbase.md): `symmetric_eigen`; [bigeigen](bigeigen.md): `rational_eigenvalues`; [eigen](eigen.md): `eigenvectors_for`; [matrix_functions](matrix_functions.md): `hermitian_eigen` |  |
 | SingularValueList | [svd](svd.md): `svd`, `exact_singular_value_squares`; [eigensolve](eigensolve.md): `golub_kahan_svd` |  |
-| CharacteristicPolynomial, MatrixMinimalPolynomial | [eigen](eigen.md): `characteristic_polynomial`; [frobenius](frobenius.md): `minimal_polynomial` |  |
+| CharacteristicPolynomial, MatrixMinimalPolynomial | [bigeigen](bigeigen.md): `characteristic_polynomial`; [bigfrobenius](bigfrobenius.md): `minimal_polynomial` |  |
 | MatrixExp, MatrixLog, MatrixFunction | [matrix_functions](matrix_functions.md): `expm_pade13`, `principal_log`, `schur_parlett`, `primary_matrix_function`; [matexp](matexp.md): `matrix_exp` |  |
 | KroneckerProduct | [kronprod](kronprod.md): `kronecker_product` |  |
 | PfaffianDet | [normal_forms](normal_forms.md): `pfaffian` |  |
@@ -364,7 +364,7 @@ Entries called BL-... are rows of docs/agentic/BACKLOG.md that will add them.
 
 | Partly | By | Missing |
 | :-- | :-- | :-- |
-| RowReduce, NullSpace, RangeSpace | [diophantine](diophantine.md): `hermite_normal_form`; [eigen](eigen.md): `eigenvectors_for`; [pde_analysis](pde_analysis.md): `rational_null_space` | Null spaces are exported only for particular matrices; no reduced row echelon form |
+| RowReduce, NullSpace, RangeSpace | [diophantine](diophantine.md): `hermite_normal_form`; [eigen](eigen.md): `eigenvectors_for`; [rational_null_space](rational_null_space.md): `rational_null_space` | No reduced row echelon form |
 | CoreNilpotentDecomposition, DrazinInverse | [jordan](jordan.md): `rational_jordan_form` | No function of their own |
 | RankDecomposition | [linear_systems](linear_systems.md): `rank_of` | The rank only |
 | Projection, Normalized, ScalingMatrix, ShearingMatrix, ReflectionMatrix | [graphics](graphics.md): `Affine` | Plane maps for figures only |

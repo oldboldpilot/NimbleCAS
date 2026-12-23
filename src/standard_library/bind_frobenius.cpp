@@ -19,8 +19,8 @@ namespace nimblecas {
 }  // namespace nimblecas
 namespace nimblecas {
 static auto bind_frobenius_0(nimblecas::Library& library) -> void {
-    library.add("frobenius", "invariant_factors", [](const Matrix& a0) { return invariant_factors(a0); });
-    library.add("frobenius", "minimal_polynomial", [](const Matrix& a0) { return minimal_polynomial(a0); });
+    library.add("frobenius", "invariant_factors_int64", [](const Matrix& a0) { return invariant_factors_int64(a0); });
+    library.add("frobenius", "minimal_polynomial_int64", [](const Matrix& a0) { return minimal_polynomial_int64(a0); });
     library.add("frobenius", "companion_matrix", [](const RationalPoly& a0) { return companion_matrix(a0); });
     library.add("frobenius", "rational_canonical_form", [](const Matrix& a0) { return rational_canonical_form(a0); });
 }

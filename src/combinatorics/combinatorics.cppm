@@ -18,7 +18,7 @@
 // Rational. That recurrence natively yields the "second" Bernoulli numbers with
 // B_1 = +1/2; every other B_n is convention-independent. We adopt the more common
 // "first" convention B_1 = -1/2 by flipping the sign of that single value (see
-// bernoulli()).
+// bernoulli_int64()).
 
 export module nimblecas.combinatorics;
 
@@ -32,13 +32,13 @@ export namespace nimblecas {
 
 // n! for n >= 0. Fails with domain_error for n < 0 and overflow for n > 20
 // (21! exceeds INT64_MAX).
-[[nodiscard]] auto factorial(std::int64_t n) -> Result<std::int64_t>;
+[[nodiscard]] auto factorial_int64(std::int64_t n) -> Result<std::int64_t>;
 
 // The binomial coefficient C(n, k) = n! / (k! (n-k)!). Returns 0 when k < 0 or k > n
 // (the conventional empty count); fails with domain_error for n < 0 and overflow if the
 // exact value exceeds INT64_MAX. Uses the multiplicative formula with a division after
 // every multiplication, so the running value never exceeds the final answer.
-[[nodiscard]] auto binomial(std::int64_t n, std::int64_t k) -> Result<std::int64_t>;
+[[nodiscard]] auto binomial_int64(std::int64_t n, std::int64_t k) -> Result<std::int64_t>;
 
 // The number of ordered k-arrangements of n items, P(n, k) = n! / (n-k)! (the falling
 // factorial n (n-1) ... (n-k+1)). Returns 0 when k < 0 or k > n; domain_error for
@@ -47,26 +47,26 @@ export namespace nimblecas {
 
 // The n-th Catalan number C_n = C(2n, n) / (n + 1). domain_error for n < 0; overflow
 // once the value exceeds INT64_MAX (n >= 36).
-[[nodiscard]] auto catalan(std::int64_t n) -> Result<std::int64_t>;
+[[nodiscard]] auto catalan_int64(std::int64_t n) -> Result<std::int64_t>;
 
 // The n-th Fibonacci number (F_0 = 0, F_1 = 1), computed iteratively. domain_error for
 // n < 0; overflow once the value exceeds INT64_MAX (n >= 93).
-[[nodiscard]] auto fibonacci(std::int64_t n) -> Result<std::int64_t>;
+[[nodiscard]] auto fibonacci_int64(std::int64_t n) -> Result<std::int64_t>;
 
 // Stirling number of the second kind S(n, k): the number of ways to partition a set of
 // n labelled elements into k non-empty unlabelled subsets. Returns 0 when k > n;
 // domain_error for n < 0 or k < 0; overflow if the value exceeds INT64_MAX.
-[[nodiscard]] auto stirling_second(std::int64_t n, std::int64_t k) -> Result<std::int64_t>;
+[[nodiscard]] auto stirling_second_int64(std::int64_t n, std::int64_t k) -> Result<std::int64_t>;
 
 // Unsigned Stirling number of the first kind c(n, k): the number of permutations of n
 // elements having exactly k disjoint cycles. Returns 0 when k > n; domain_error for
 // n < 0 or k < 0; overflow if the value exceeds INT64_MAX.
-[[nodiscard]] auto stirling_first(std::int64_t n, std::int64_t k) -> Result<std::int64_t>;
+[[nodiscard]] auto stirling_first_int64(std::int64_t n, std::int64_t k) -> Result<std::int64_t>;
 
 // The n-th Bernoulli number as an exact reduced fraction, using the convention
 // B_1 = -1/2 (so B_0 = 1, B_1 = -1/2, B_2 = 1/6, and B_{2k+1} = 0 for k >= 1).
 // domain_error for n < 0; overflow if any intermediate Rational exceeds int64.
-[[nodiscard]] auto bernoulli(std::int64_t n) -> Result<Rational>;
+[[nodiscard]] auto bernoulli_int64(std::int64_t n) -> Result<Rational>;
 
 // The n-th harmonic number H_n = sum_{k=1}^n 1/k as an exact reduced Rational (H_0 = 0).
 // domain_error for n < 0; overflow if the exact reduced fraction leaves int64 — the
@@ -136,14 +136,14 @@ template <class Weight>
         return Result<std::int64_t>{0};
     }
     if (k == n - 1) {
-        return binomial(n, 2);
+        return binomial_int64(n, 2);
     }
     return std::nullopt;
 }
 
 }  // namespace
 
-auto factorial(std::int64_t n) -> Result<std::int64_t> {
+auto factorial_int64(std::int64_t n) -> Result<std::int64_t> {
     if (n < 0) {
         return make_error<std::int64_t>(MathError::domain_error);
     }
@@ -156,7 +156,7 @@ auto factorial(std::int64_t n) -> Result<std::int64_t> {
     return result;
 }
 
-auto binomial(std::int64_t n, std::int64_t k) -> Result<std::int64_t> {
+auto binomial_int64(std::int64_t n, std::int64_t k) -> Result<std::int64_t> {
     if (n < 0) {
         return make_error<std::int64_t>(MathError::domain_error);
     }
@@ -200,7 +200,7 @@ auto permutations(std::int64_t n, std::int64_t k) -> Result<std::int64_t> {
     return result;
 }
 
-auto catalan(std::int64_t n) -> Result<std::int64_t> {
+auto catalan_int64(std::int64_t n) -> Result<std::int64_t> {
     if (n < 0) {
         return make_error<std::int64_t>(MathError::domain_error);
     }
@@ -220,7 +220,7 @@ auto catalan(std::int64_t n) -> Result<std::int64_t> {
     return result;
 }
 
-auto fibonacci(std::int64_t n) -> Result<std::int64_t> {
+auto fibonacci_int64(std::int64_t n) -> Result<std::int64_t> {
     if (n < 0) {
         return make_error<std::int64_t>(MathError::domain_error);
     }
@@ -240,7 +240,7 @@ auto fibonacci(std::int64_t n) -> Result<std::int64_t> {
     return curr;
 }
 
-auto stirling_second(std::int64_t n, std::int64_t k) -> Result<std::int64_t> {
+auto stirling_second_int64(std::int64_t n, std::int64_t k) -> Result<std::int64_t> {
     if (const auto known = stirling_shortcut(n, k)) {
         return *known;
     }
@@ -253,7 +253,7 @@ auto stirling_second(std::int64_t n, std::int64_t k) -> Result<std::int64_t> {
     return banded(n, k, [](std::int64_t, std::int64_t j) { return j; });
 }
 
-auto stirling_first(std::int64_t n, std::int64_t k) -> Result<std::int64_t> {
+auto stirling_first_int64(std::int64_t n, std::int64_t k) -> Result<std::int64_t> {
     if (const auto known = stirling_shortcut(n, k)) {
         return *known;
     }
@@ -263,7 +263,7 @@ auto stirling_first(std::int64_t n, std::int64_t k) -> Result<std::int64_t> {
     return banded(n, k, [](std::int64_t i, std::int64_t) { return i - 1; });
 }
 
-auto bernoulli(std::int64_t n) -> Result<Rational> {
+auto bernoulli_int64(std::int64_t n) -> Result<Rational> {
     if (n < 0) {
         return make_error<Rational>(MathError::domain_error);
     }

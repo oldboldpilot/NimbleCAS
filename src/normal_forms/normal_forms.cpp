@@ -1085,7 +1085,7 @@ auto weyr_form(const Matrix& a) -> Result<WeyrForm> {
     if (!a.is_square() || a.rows() == 0 || a.rows() > kMaxFormDimension) {
         return make_error<WeyrForm>(MathError::domain_error);
     }
-    auto jordan = characteristic_polynomial(a).and_then([&](const RationalPoly& chi) {
+    auto jordan = characteristic_polynomial_int64(a).and_then([&](const RationalPoly& chi) {
         return searchable(chi) ? rational_jordan_form(a)
                                : make_error<RationalJordan>(MathError::not_implemented);
     });

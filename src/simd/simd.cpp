@@ -135,24 +135,29 @@ using Doubles8 = double __attribute__((vector_size(64)));
 using Longs8 = std::int64_t __attribute__((vector_size(64)));
 
 // Unaligned loads and stores of one vector that starts at element i of a span. The copy through an
-// array compiles to the one instruction.
+// array compiles to the one instruction. They go by iterator, which is not checked: add and mul
+// would take 1.7 times as long with a check in every step. The public functions cut all spans to
+// one length, and each loop stops while a whole vector is left.
+[[nodiscard, gnu::always_inline]] inline auto at(auto s, std::size_t i) noexcept {
+    return s.begin() + static_cast<std::ptrdiff_t>(i);
+}
 [[nodiscard]] inline auto load8(In s, std::size_t i) noexcept -> Floats8 {
     std::array<float, 8> lanes;
-    std::ranges::copy(s.subspan(i).first<8>(), lanes.begin());
+    std::copy_n(at(s, i), 8, lanes.begin());
     return __builtin_bit_cast(Floats8, lanes);
 }
 inline auto store8(Out s, std::size_t i, Floats8 v) noexcept -> void {
-    std::ranges::copy(__builtin_bit_cast(std::array<float, 8>, v), s.subspan(i).first<8>().begin());
+    std::ranges::copy(__builtin_bit_cast(std::array<float, 8>, v), at(s, i));
 }
 [[gnu::target("avx512f"), gnu::always_inline]] inline auto load16(In s, std::size_t i) noexcept
     -> Floats16 {
     std::array<float, 16> lanes;
-    std::ranges::copy(s.subspan(i).first<16>(), lanes.begin());
+    std::copy_n(at(s, i), 16, lanes.begin());
     return __builtin_bit_cast(Floats16, lanes);
 }
 [[gnu::target("avx512f"), gnu::always_inline]] inline auto store16(Out s, std::size_t i,
                                                                   Floats16 v) noexcept -> void {
-    std::ranges::copy(__builtin_bit_cast(std::array<float, 16>, v), s.subspan(i).first<16>().begin());
+    std::ranges::copy(__builtin_bit_cast(std::array<float, 16>, v), at(s, i));
 }
 [[gnu::target("avx512f"), gnu::always_inline]] inline auto load8d(std::span<const double> s,
                                                                  std::size_t i) noexcept

@@ -154,7 +154,7 @@ auto traces_by_pairings(const Case& c) -> fuzz::Verdict {
     if (c.indices.size() % 2 == 1 || (c.s.p + c.s.q) % 2 == 1) {
         return fuzz::skip();
     }
-    return trace_pairings(c.indices.size() / 2).transform([&](const std::vector<SignedPairing>& all) {
+    return signed_pairings(c.indices.size() / 2).transform([&](const std::vector<SignedPairing>& all) {
         std::int64_t sum = 0;
         for (const SignedPairing& p : all) {
             sum += std::ranges::fold_left(p.pairs, std::int64_t{p.sign}, [&](std::int64_t m, const auto& pair) { return m * metric(c.s, c.indices[pair.first], c.indices[pair.second]); });
@@ -270,6 +270,29 @@ auto contractions(const Case& c, std::int64_t r, std::int64_t mask_seed) -> fuzz
     }).value_or("no algebra");
 }
 
+auto space_time(std::int64_t which) -> fuzz::Verdict {
+    const auto g = space_time_gammas(static_cast<SpinorBasis>(which));
+    if (which > 2) {
+        return holds(!g.has_value(), "no basis");
+    }
+    return g.transform([&](const std::array<C, 5>& m) -> fuzz::Verdict {
+        const auto one = C::identity(4);
+        for (std::size_t a = 0; a < 4; ++a) {
+            for (std::size_t b = 0; b < 4; ++b) {
+                const auto sum = zip_results(m[a].multiply(m[b]), m[b].multiply(m[a])).and_then([](const auto& p) { return std::get<0>(p).add(std::get<1>(p)); });
+                if (sum != one.scale(number(2 * metric({1, 3, 0}, a + 1, b + 1)))) {
+                    return "g_a g_b + g_b g_a";
+                }
+            }
+            if (which == 2 && m[a].conjugate() != m[a].scale(number(-1))) {
+                return "a Majorana matrix is not imaginary";
+            }
+        }
+        const auto product = times(times(m[0], m[1]), times(m[2], m[3]));
+        return holds(scaled(product, number(0, 1)) == m[4] && m[4].multiply(m[4]) == one, "gamma^5");
+    }).value_or("no matrices");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -280,13 +303,14 @@ auto main() -> int {
         .law("chiral_gamma_trace", relations, cases(6, 8))
         .law("conjugations", conjugations, cases(8, 0))
         .law("spinor_kinds", conjugations, cases(9, 0))
-        .law("trace_pairings", traces_by_pairings, cases(4, 8))
+        .law("signed_pairings", traces_by_pairings, cases(4, 8))
         .law("matrices_of_elements", isomorphism, cases(6, 0), entries)
         .law("slashed_trace", isomorphism, cases(5, 0), entries)
         .law("fierz_matrix", fierz, fuzz::integers(1, 5), fuzz::integers(0, 5))
         .law("contraction_number", contractions, cases(7, 0), fuzz::integers(0, 8), fuzz::integers(0, 200))
+        .law("space_time_gammas", space_time, fuzz::integers(0, 4))
         .function("contraction_number", contraction_number)
         .function("fierz_matrix", fierz_matrix)
-        .function("trace_pairings", trace_pairings)
+        .function("signed_pairings", signed_pairings)
         .run();
 }

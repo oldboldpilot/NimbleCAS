@@ -240,11 +240,4 @@ struct NamedSolution {
 // Substituted and proved before it is returned, with sin(4 atan w) = 4 w (1 - w^2) / (1 + w^2)^2 for the kink.
 [[nodiscard]] auto exact_solution(ExactSolution which) -> Result<NamedSolution>;
 
-// --- Linear algebra shared with nimblecas.pde_symmetry ---------------------------------------------------
-
-// A basis of the x with sum over (column, value) of value x_column = 0 for every row. domain_error for a column
-// index not below `columns`, or more than 5000 columns.
-using SparseRow = std::map<std::size_t, BigRational>;
-[[nodiscard]] auto rational_null_space(std::vector<SparseRow> rows, std::size_t columns) -> Result<std::vector<std::vector<BigRational>>>;
-
 }  // namespace nimblecas

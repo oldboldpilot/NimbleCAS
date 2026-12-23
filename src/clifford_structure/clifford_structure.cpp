@@ -8,6 +8,7 @@ import nimblecas.core;
 import nimblecas.bigrational;
 import nimblecas.clifford_algebra;
 import nimblecas.hypercomplex;
+import nimblecas.hypercomplex_products;
 import nimblecas.quaternion;
 
 namespace nimblecas {
@@ -29,11 +30,8 @@ auto generators_of(Signature s, std::size_t most) -> Result<std::size_t> {
 
 // Whether e_a e_b is minus e_(a xor b).
 auto negative_product(Signature s, Mask a, Mask b) -> bool {
-    int changes = std::popcount((a & b) >> s.p);  // the generators in both with the square -1
-    for (Mask rest = a >> 1; rest != 0; rest >>= 1) {
-        changes += std::popcount(rest & b);
-    }
-    return changes % 2 == 1;
+    // The generators in both with the square -1 are above the first p.
+    return odd_blade_order(a, b) != (std::popcount((a & b) >> s.p) % 2 == 1);
 }
 auto commute(Mask a, Mask b) -> bool { return (std::popcount(a) * std::popcount(b) - std::popcount(a & b)) % 2 == 0; }
 

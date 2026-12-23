@@ -304,6 +304,46 @@ auto least_energy(std::uint64_t seed) -> fuzz::Verdict {
     }
     return answer.transform([&](double g) { return g < least + 5e-3 ? fuzz::pass() : fuzz::Verdict{std::format("{} and {}", g, least)}; }).value_or(fuzz::Verdict{"an error"});
 }
+// Gibbs's condition for three components: no composition lies below the plane that touches the Gibbs energy at the phases.
+auto below_no_phase(std::uint64_t seed) -> fuzz::Verdict {
+    fuzz::Source s(seed);
+    const auto model = static_cast<CubicModel>(1 + s.below(3));
+    const std::array<CubicFluid, 5> fluids{{{model, 562, 4.9e6, 0.21}, {model, 647.1, 22.06e6, 0.345}, {model, 304.2, 7.38e6, 0.224}, {model, 369.8, 4.25e6, 0.152}, {model, 190.6, 4.6e6, 0.012}}};
+    const std::size_t first = s.below(5);
+    const double k01 = real(s, 0, 0.2);
+    const double k02 = real(s, 0, 0.2);
+    const double k12 = real(s, 0, 0.2);
+    const CubicMixture mixture{.components = {fluids.at(first), fluids.at((first + 1) % 5), fluids.at((first + 2) % 5)}, .interaction = {{0, k01, k02}, {k01, 0, k12}, {k02, k12, 0}}};
+    const Values z = random_composition(s, 3);
+    const double t = real(s, 200, 480);
+    const double p = std::pow(10, real(s, 5, 7));
+    const auto logs = [&](const Values& w) {
+        return mixture_properties(mixture, w, t, p).transform([&](const MixtureProperties& m) {
+            return std::views::zip_transform([](double x, double f) { return std::log(x) + f; }, w, m.log_fugacity) | std::ranges::to<Values>();
+        });
+    };
+    const auto split = flash(mixture, z, t, p);
+    if (split == std::unexpected(MathError::inexact)) {
+        return fuzz::skip();  // three phases
+    }
+    return split.and_then([&](const PhaseSplit& a) { return zip_results(logs(a.liquid), logs(a.vapour)).transform([&](const auto& h) {
+                    const auto& [liquid, vapour] = h;
+                    return a.liquid.front() > a.vapour.front() ? liquid : vapour;
+                }); })
+        .transform([&](const Values& plane) {
+            for (int k = 0; k < 200; ++k) {
+                const Values w = random_composition(s, 3);
+                const double height = logs(w).transform([&](const Values& own) {
+                    return std::ranges::fold_left(std::views::zip_transform([](double x, double a, double b) { return x * (a - b); }, w, own, plane), 0.0, std::plus{});
+                }).value_or(-1.0);
+                if (!(height > -1e-7)) {
+                    return fuzz::Verdict{std::format("a phase at {}", height)};
+                }
+            }
+            return fuzz::pass();
+        })
+        .value_or(fuzz::Verdict{"an error"});
+}
 // Methane and benzene, nearly, where it is so cold that they are two liquids: the denser one comes first.
 auto two_liquids(double share, double temperature, double pressure) -> fuzz::Verdict {
     const CubicMixture mixture{.components = {{CubicModel::redlich_kwong, 190.6, 4.6e6, 0.012}, {CubicModel::redlich_kwong, 562, 4.9e6, 0.21}}, .interaction = {{0, 0.12}, {0.12, 0}}};
@@ -408,6 +448,7 @@ auto main() -> int {
         .function("mixture_properties", fugacities, seeds)
         .law("flash of a cubic mixture", cubic_flash, seeds)
         .law("flash of two components has the least energy", least_energy, seeds)
+        .law("flash of three components: nothing is below the plane", below_no_phase, seeds)
         .law("flash into two liquids", two_liquids, fuzz::reals(0.2, 0.95), fuzz::reals(140, 185), fuzz::reals(5e6, 2e7))
         .function("reaction_equilibrium", one_reaction, seeds)
         .function("gibbs_equilibrium", one_reaction, seeds)
