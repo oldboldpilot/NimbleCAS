@@ -8254,8 +8254,8 @@ rounded_or_overflow	auto rounded_or_overflow(const WideComplex& v) -> Result<std
 R"text(three_body	docs/reference/three_body.md	The restricted three-body problem: libration points, zero-velocity curves, Lyapunov and halo orbits, stability indices and manifolds; symplectic N bodies, Hill's problem and Edelbaum's estimate.
 libration_points	auto libration_points(double mu) -> Result<std::array<Vec3, 5>>	L1 (between the primaries), L2 (beyond the smaller), L3 (beyond the larger), L4 (y > 0), L5.
 jacobi_constant	auto jacobi_constant(const State& state, double mu) -> Result<double>	2 Omega = x^2 + y^2 + 2 (1 - mu) / r1 + 2 mu / r2 + mu (1 - mu)
-cr3bp_propagate	auto cr3bp_propagate(const State& state, double t, double mu) -> Result<State>	
-cr3bp_transition	auto cr3bp_transition(const State& state, double t, double mu) -> Result<Propagation>	
+cr3bp_propagate	auto cr3bp_propagate(const State& state, double t, double mu, std::size_t max_steps = 20'000) -> Result<State>	not_converged after max_steps steps: a motion that grazes a primary takes very many.
+cr3bp_transition	auto cr3bp_transition(const State& state, double t, double mu, std::size_t max_steps = 20'000) -> Result<Propagation>	
 Segment	struct Segment	
 zero_velocity_curve	auto zero_velocity_curve(double mu, double jacobi, double extent, int cells) -> Result<std::vector<Segment>>	The curve 2 Omega = jacobi in the plane z = 0 over [-extent, extent]^2, by marching squares on a grid of `cells` (2..2000) squares a side. Features smaller than a cell can be missed.
 PeriodicOrbit	struct PeriodicOrbit	
