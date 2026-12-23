@@ -3493,6 +3493,18 @@ add_test(NAME pde_separation_tests COMMAND pde_separation_tests)
 nimblecas_add_fuzz(pde_separation nimblecas_fuzz_exact nimblecas_pde_analysis nimblecas_collocation nimblecas_tensor_algebra
                    nimblecas_special nimblecas_evalnum nimblecas_symbolic nimblecas_reader)
 
+# ---- nimblecas.sparse_solvers : sparse assembly, direct solution, preconditioned Krylov, multigrid (BL-025f) ----
+add_library(nimblecas_sparse_solvers ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_sparse_solvers PUBLIC
+  FILE_SET CXX_MODULES FILES src/sparse_solvers/sparse_solvers.cppm)
+target_sources(nimblecas_sparse_solvers PRIVATE src/sparse_solvers/sparse_solvers.cpp)
+target_link_libraries(nimblecas_sparse_solvers PUBLIC nimblecas_stationary nimblecas_krylov nimblecas_core std_module)
+add_executable(sparse_solvers_tests tests/sparse_solvers_tests.cpp)
+target_link_libraries(sparse_solvers_tests
+  PRIVATE nimblecas_sparse_solvers nimblecas_stationary nimblecas_krylov nimblecas_testing nimblecas_core std_module)
+add_test(NAME sparse_solvers_tests COMMAND sparse_solvers_tests)
+nimblecas_add_fuzz(sparse_solvers nimblecas_stationary nimblecas_krylov)
+
 # ---- nimblecas.statistical_mechanics : ensembles, quantum gases, spin models ----
 add_library(nimblecas_statistical_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_statistical_mechanics PUBLIC
