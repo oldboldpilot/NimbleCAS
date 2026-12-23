@@ -273,6 +273,12 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.clifford_algebra` | [clifford_algebra.md](reference/clifford_algebra.md) | Clifford algebras of any quadratic form with exact, double and symbolic coefficients: products, duals, inverses, outermorphisms, exponential. |
 | `nimblecas.clifford_structure` | [clifford_structure.md](reference/clifford_structure.md) | Clifford algebras as matrix algebras over R, C and H, idempotents and spinor modules, the even subalgebra, Bott periodicity. |
 | `nimblecas.gamma_matrices` | [gamma_matrices.md](reference/gamma_matrices.md) | Gamma matrices of any dimension up to 12 and signature, charge conjugation, Weyl and Majorana spinors, traces, Fierz identities. |
+| `nimblecas.clifford_blades` | [clifford_blades.md](reference/clifford_blades.md) | Blades as subspaces, exact: factors, join, meet, projection, rejection, reflection. |
+| `nimblecas.clifford_versors` | [clifford_versors.md](reference/clifford_versors.md) | The groups Pin and Spin, reflections, rotors, quaternions, logarithms of rotors and interpolation of motions. |
+| `nimblecas.projective_algebra` | [projective_algebra.md](reference/projective_algebra.md) | Projective geometric algebra of space: planes, lines, points, distances, screws, motors, dual quaternions. |
+| `nimblecas.conformal_algebra` | [conformal_algebra.md](reference/conformal_algebra.md) | Conformal geometric algebra of space: spheres, circles, point pairs, intersections, dilations, inversions. |
+| `nimblecas.clifford_calculus` | [clifford_calculus.md](reference/clifford_calculus.md) | The vector derivative, monogenic functions, forms with a constant metric, Berezin integrals. |
+| `nimblecas.weyl_algebra` | [weyl_algebra.md](reference/weyl_algebra.md) | Differential operators with polynomial coefficients in normal form: products, powers, adjoint, Fourier automorphism. |
 | `nimblecas.mcp` | [mcp.md](reference/mcp.md) | Model Context Protocol server: agents search the functions, read their conditions and compute. Program `nimblecas_mcp`. |
 | `nimblecas.stochastic_calculus` | [stochastic_calculus.md](reference/stochastic_calculus.md) | Symbolic stochastic calculus: Ito, Stratonovich and other integrals, generator, Fokker-Planck, Feynman-Kac, Girsanov, Lamperti, closed forms. |
 | `nimblecas.moment_equations` | [moment_equations.md](reference/moment_equations.md) | Equations of the moments of a stochastic differential equation, exact or with a stated closure. |
