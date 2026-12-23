@@ -6,12 +6,16 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_analytic_continuation.cpp
   src/standard_library/bind_analytics.cpp
   src/standard_library/bind_angular_momentum.cpp
+  src/standard_library/bind_appell_functions.cpp
   src/standard_library/bind_arithmetic_algorithms.cpp
+  src/standard_library/bind_arithmetic_functions.cpp
+  src/standard_library/bind_askey_scheme.cpp
   src/standard_library/bind_astro_time.cpp
   src/standard_library/bind_astrodynamics.cpp
   src/standard_library/bind_backtracking.cpp
   src/standard_library/bind_bandsolve.cpp
   src/standard_library/bind_bayes.cpp
+  src/standard_library/bind_bernoulli_polynomials.cpp
   src/standard_library/bind_bessel_complex_order.cpp
   src/standard_library/bind_bifurcation.cpp
   src/standard_library/bind_bigcombinatorics.cpp
@@ -51,6 +55,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_designs.cpp
   src/standard_library/bind_diff.cpp
   src/standard_library/bind_diffgeom.cpp
+  src/standard_library/bind_diffraction_integrals.cpp
   src/standard_library/bind_diophantine.cpp
   src/standard_library/bind_discrete_maps.cpp
   src/standard_library/bind_distributions.cpp
@@ -126,11 +131,13 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_matdecomp.cpp
   src/standard_library/bind_matexp.cpp
   src/standard_library/bind_mathieu_functions.cpp
+  src/standard_library/bind_matrix_argument_functions.cpp
   src/standard_library/bind_matrix_functions.cpp
   src/standard_library/bind_matstruct.cpp
   src/standard_library/bind_maxsat.cpp
   src/standard_library/bind_mcmc.cpp
   src/standard_library/bind_mechanics.cpp
+  src/standard_library/bind_meijer_g.cpp
   src/standard_library/bind_metaheuristics.cpp
   src/standard_library/bind_mixtures.cpp
   src/standard_library/bind_mmstrat.cpp
@@ -149,6 +156,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_orthopoly.cpp
   src/standard_library/bind_padic.cpp
   src/standard_library/bind_parabolic_cylinder_w.cpp
+  src/standard_library/bind_partition_functions.cpp
   src/standard_library/bind_pde.cpp
   src/standard_library/bind_pde_analysis.cpp
   src/standard_library/bind_pde_separation.cpp
@@ -180,6 +188,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_reader.cpp
   src/standard_library/bind_recurrence.cpp
   src/standard_library/bind_reduction_formulae.cpp
+  src/standard_library/bind_region_quadrature.cpp
   src/standard_library/bind_regression.cpp
   src/standard_library/bind_resultant.cpp
   src/standard_library/bind_riemann_theta.cpp
@@ -240,6 +249,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_wavelet_design.cpp
   src/standard_library/bind_wavelets.cpp
   src/standard_library/bind_yieldcurve.cpp
+  src/standard_library/bind_zeta_functions.cpp
   src/standard_library/bind_ztransform.cpp
   src/standard_library/bindings.cpp
 )
@@ -252,12 +262,16 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_analytic_continuation
   nimblecas_analytics
   nimblecas_angular_momentum
+  nimblecas_appell_functions
   nimblecas_arithmetic_algorithms
+  nimblecas_arithmetic_functions
+  nimblecas_askey_scheme
   nimblecas_astro_time
   nimblecas_astrodynamics
   nimblecas_backtracking
   nimblecas_bandsolve
   nimblecas_bayes
+  nimblecas_bernoulli_polynomials
   nimblecas_bessel_complex_order
   nimblecas_bifurcation
   nimblecas_bigalgnum
@@ -299,6 +313,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_designs
   nimblecas_diff
   nimblecas_diffgeom
+  nimblecas_diffraction_integrals
   nimblecas_diophantine
   nimblecas_discrete_maps
   nimblecas_distributions
@@ -374,11 +389,13 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_matdecomp
   nimblecas_matexp
   nimblecas_mathieu_functions
+  nimblecas_matrix_argument_functions
   nimblecas_matrix_functions
   nimblecas_matstruct
   nimblecas_maxsat
   nimblecas_mcmc
   nimblecas_mechanics
+  nimblecas_meijer_g
   nimblecas_metaheuristics
   nimblecas_mixtures
   nimblecas_mmstrat
@@ -397,6 +414,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_orthopoly
   nimblecas_padic
   nimblecas_parabolic_cylinder_w
+  nimblecas_partition_functions
   nimblecas_pde
   nimblecas_pde_analysis
   nimblecas_pde_separation
@@ -430,6 +448,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_reader
   nimblecas_recurrence
   nimblecas_reduction_formulae
+  nimblecas_region_quadrature
   nimblecas_regression
   nimblecas_resultant
   nimblecas_riemann_theta
@@ -492,5 +511,6 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_wavelet_design
   nimblecas_wavelets
   nimblecas_yieldcurve
+  nimblecas_zeta_functions
   nimblecas_ztransform
 )

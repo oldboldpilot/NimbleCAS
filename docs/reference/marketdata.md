@@ -66,8 +66,8 @@ is intentionally excluded (the canonical flags are TBB-only, Rule 50).
 
 ## Provider adapters
 
-Each takes the **raw JSON body of a documented endpoint** and returns the normalised
-model. Selecting the endpoint (URL) is the caller's concern; this layer only decodes a
+Each takes `std::string_view json`, the **raw JSON body of a documented endpoint**, and
+returns `Result<T>`, where `T` is the normalised model the row names. Selecting the endpoint (URL) is the caller's concern; this layer only decodes a
 body once you have it — keeping the module free of any network dependency and fully
 deterministic under test.
 
@@ -110,7 +110,7 @@ share across threads.
 | Method | Signature | Behavior |
 | :--- | :--- | :--- |
 | `from` | `static auto from(DataProvider p) -> Feed` | Construct a feed for provider `p`. |
-| `as_asset_class` | `auto as_asset_class(AssetClass a) -> Feed&` | Stamp decoded quotes/series with `a` (fluent). |
+| `as_asset_class` | `auto as_asset_class(AssetClass a) const -> Feed` | Return a copy of the feed that stamps decoded quotes/series with `a` (fluent). |
 | `provider` / `asset_class` | accessors | The bound provider / default asset class. |
 | `quote` | `auto quote(std::string_view json) const -> Result<Quote>` | Provider-dispatched quote, tagged with the asset class. |
 | `bars` | `auto bars(std::string_view json) const -> Result<BarSeries>` | Provider-dispatched bar series, tagged. |
@@ -121,7 +121,7 @@ share across threads.
 | Condition | Error |
 | :--- | :--- |
 | JSON body `fastjson` cannot parse | `MathError::syntax_error` |
-| A required field absent, present but wrong-typed, or a numeric string that does not parse; a non-parallel OHLCV array; `epoch_seconds_from_iso` on an unrecognised shape or a date that does not exist; a non-finite price; a timestamp outside the 64-bit integer range | `MathError::domain_error` |
+| A required field absent, present but wrong-typed, or a numeric string that does not parse; a non-parallel OHLCV array; `epoch_seconds_from_iso` on an unrecognised shape or a date that does not exist; a non-finite price; a timestamp outside ±9.2·10¹⁸ | `MathError::domain_error` |
 | A provider path not wired (e.g. `Feed::option_chain` on a non-Yahoo provider, or `parse_quote`/`parse_bars` for a provider with no adapter) | `MathError::not_implemented` |
 
 `Quote::mid`/`spread`, `BarSeries::size`/`close_returns`, and `days_from_civil` are
@@ -129,6 +129,20 @@ total; every adapter returns `Result<T>`. **No field is ever fabricated** — ab
 an error or a documented default, never a plausible-looking wrong number.
 
 ## Worked examples
+
+```cpp
+import nimblecas.marketdata;
+using namespace nimblecas::marketdata;
+
+t.expect(days_from_civil(2024, 7, 18) == 19922, "2024-07-18 == 19922 days");
+// 2024-07-18T00:00:00Z == 19922 * 86400.
+t.expect(epoch_seconds_from_iso("2024-07-18") == 1721260800, "date-only ISO -> midnight epoch");
+t.expect(epoch_seconds_from_iso("2024-07-18T20:00:00Z") == 1721332800, "RFC-3339 with time -> epoch + seconds");
+```
+
+These lines check that 2024-07-18 is day 19922 and that its midnight UTC epoch is 1721260800.
+
+The block below decodes a Yahoo chart body and shows the normalised quote. Each comment gives the expected value.
 
 ```cpp
 import nimblecas.core;
@@ -148,10 +162,6 @@ const auto q2 = feed.quote(body).value();                    // q2.asset_class =
 
 // The normalised quote flows straight into pricing as the spot:
 //   auto spec = pricing::OptionSpec{}.with_spot(q2.last).with_strike(230)...
-
-// Exact calendar: 2024-07-18 midnight UTC.
-days_from_civil(2024, 7, 18);                                // 19922
-epoch_seconds_from_iso("2024-07-18T20:00:00Z").value();      // 1721332800
 
 // Honesty: a missing price is an error, not a zero quote.
 yahoo::parse_quote(R"({"chart":{"result":[{"meta":{"symbol":"X"}}]}})")

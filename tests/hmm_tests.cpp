@@ -210,6 +210,12 @@ auto main() -> int {
                   t.expect(nimblecas::posteriors(imposs, std::span<const std::size_t>{o1}) ==
                                std::unexpected(MathError::domain_error),
                            "P(O) = 0 posteriors is domain_error");
+                  t.expect(nimblecas::forward_scaled(imposs, std::span<const std::size_t>{o1}) ==
+                               std::unexpected(MathError::domain_error),
+                           "P(O) = 0 forward_scaled is domain_error");
+                  t.expect(nimblecas::log_likelihood(imposs, std::span<const std::size_t>{o1}) ==
+                               std::unexpected(MathError::domain_error),
+                           "P(O) = 0 log_likelihood is domain_error");
                   // Symbol index out of range (M = 2, symbol 2).
                   const auto model = build_model();
                   const std::vector<std::size_t> oob{2};

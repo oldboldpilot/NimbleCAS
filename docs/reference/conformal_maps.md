@@ -73,10 +73,12 @@ the points with `a |z|^2 + 2 Re(conj(b) z) + c = 0`, a circle, or a line when `a
 - `domain_error`: `MoebiusMap::make` with `a d - b c = 0`; `through` with two equal points in a
   triple; `from_sphere` off the sphere; `cross_ratio` with three equal points; `image` when the
   circle has no point; `joukowski` at 0 or at a value that is not finite; `joukowski_profile` for
-  `n < 3`, `c <= 0`, or a circle that does not hold `-c`; `SchwarzChristoffel::make` for a polygon
-  not of the kind described; `map` outside the disc; `derivative` on the circle.
+  `n < 3` or above 1000000, `c <= 0`, a value that is not finite, or a circle that does not hold
+  `-c`; `SchwarzChristoffel::make` for a polygon not of the kind described, or a vertex that is not
+  finite or has `|w|` of 1e100 or more; `map` outside the disc; `derivative` on the circle.
 - `not_converged`: `SchwarzChristoffel::make` when the points are not found, as for long thin
-  polygons; `inverse` when no point is found, as for every `w` outside the polygon.
+  polygons, or when the map is not within 1e-8 of the size of the polygon; `inverse` when no point
+  is found, as for every `w` outside the polygon.
 
 ## Limits
 
@@ -88,6 +90,8 @@ the points with `a |z|^2 + 2 Re(conj(b) z) + c = 0`, a circle, or a line when `a
 ## Example
 
 ```cpp
+import nimblecas.ratpoly;
+import nimblecas.complex;
 import nimblecas.conformal_maps;
 
 auto q = [](std::int64_t n) { return Rational::make(n, 1).value(); };

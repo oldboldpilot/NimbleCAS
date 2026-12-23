@@ -287,8 +287,17 @@ auto plans(i64 keys, double rate) -> fuzz::Verdict {
     if (!plan) {
         return holds(plan == std::unexpected(MathError::overflow), "error");
     }
-    // Rounding the number of hash functions costs a little when it is 1 or 2.
-    return holds(plan->hashes >= 1 && *bloom_error_rate(*plan, n) <= 1.3 * rate + 1e-12, "the plan misses its rate");
+    const std::size_t inserted = std::max<std::size_t>(n, 1);
+    if (*bloom_error_rate(*plan, inserted) > rate * (1 + 1e-9)) {
+        return "the plan misses its rate";
+    }
+    // One bit less is not enough, however many hash functions there are.
+    for (std::size_t hashes = 1; plan->bits > 1 && hashes <= 2 * plan->hashes + 2; ++hashes) {
+        if (*bloom_error_rate({.bits = plan->bits - 1, .hashes = hashes}, inserted) < rate * (1 - 1e-9)) {
+            return "a smaller filter would do";
+        }
+    }
+    return fuzz::pass();
 }
 auto costs(double load) -> fuzz::Verdict {
     const auto linear = linear_probing_cost(load);

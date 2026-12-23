@@ -103,7 +103,7 @@ Each function takes a sorted range, a value, and an optional `less`. It returns 
 
 | Function or type | Parameters and result |
 | :--- | :--- |
-| `bloom_plan(keys, rate)` | The smallest `BloomPlan` for `keys` keys with the false positive rate `rate` (strictly between 0 and 1), by the usual formulas. |
+| `bloom_plan(keys, rate)` | The smallest `BloomPlan` for which `bloom_error_rate` with `keys` keys is not above `rate` (strictly between 0 and 1). |
 | `bloom_error_rate(plan, keys)` | The false positive rate after `keys` keys. It treats the bits as independent, so it is slightly low. |
 | `bloom_error_rate_exact(plan, keys)` | The same rate without that assumption, from the distribution of the number of bits set. |
 | `BloomFilter<Key>::make(plan)` | An empty filter for the plan. |

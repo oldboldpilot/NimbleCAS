@@ -180,6 +180,7 @@ struct BaumWelchResult {
 // this precision Baum-Welch is practical only for small models / short sequences — a case
 // that exceeds the int64 range surfaces honestly as MathError::overflow (a BigRational-backed
 // re-estimation would lift the ceiling).
+// More than 10000 iterations is not_implemented.
 [[nodiscard]] auto baum_welch(const HiddenMarkovModel& model,
                               std::span<const std::vector<std::size_t>> sequences,
                               std::size_t max_iterations) -> Result<BaumWelchResult>;
@@ -761,6 +762,11 @@ auto baum_welch(const HiddenMarkovModel& model,
     }
     HiddenMarkovModel current = model;
     std::vector<Rational> likelihoods;
+    // A model that has stopped moving never overflows, so the count alone has to end the loop.
+    constexpr std::size_t most_iterations = 10000;
+    if (max_iterations > most_iterations) {
+        return make_error<BaumWelchResult>(MathError::not_implemented);
+    }
     likelihoods.reserve(max_iterations + 1);
     for (std::size_t it = 0; it <= max_iterations; ++it) {
         auto lik = joint_likelihood(current, sequences);  // likelihood of the current model
