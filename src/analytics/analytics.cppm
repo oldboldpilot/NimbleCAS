@@ -35,6 +35,10 @@ struct Annualisation {
     double periods_per_year{1.0};
 };
 
+// Every input must be finite (domain_error); a result that does not fit a double is overflow.
+// A spread of at most 1e-14 times the size of the data is rounding and counts as no spread, so
+// a ratio over a constant series is division_by_zero, not a huge number.
+
 // --- Return series ----------------------------------------------------------
 // Simple period returns r_t = P_t/P_{t-1} - 1 (needs >= 2 prices). Log returns
 // ln(P_t/P_{t-1}). Non-positive prices in the log form -> domain_error.
@@ -92,15 +96,20 @@ struct Annualisation {
     -> Result<double>;
 
 // --- Portfolio construction & mean-variance optimization --------------------
+inline constexpr std::size_t kMaxAssets = 4096;
+inline constexpr int kMaxFrontierPoints = 100'000;
 [[nodiscard]] auto portfolio_return(std::span<const double> weights, std::span<const double> mean_returns)
     -> Result<double>;
 [[nodiscard]] auto portfolio_variance(std::span<const double> weights,
                                       std::span<const std::vector<double>> cov) -> Result<double>;
 // Global minimum-variance weights: Sigma^{-1} 1 / (1' Sigma^{-1} 1). Fully invested
-// (weights sum to 1), long/short allowed. Non-PD covariance -> domain_error.
+// (weights sum to 1), long/short allowed. A covariance that is not symmetric positive definite -> domain_error; more than
+// kMaxAssets assets -> not_implemented.
 [[nodiscard]] auto min_variance_weights(std::span<const std::vector<double>> cov)
     -> Result<std::vector<double>>;
-// Tangency (max-Sharpe) weights: Sigma^{-1}(mu - rf) normalised to sum 1.
+// Tangency (max-Sharpe) weights: Sigma^{-1}(mu - rf) normalised to sum 1. domain_error when the
+// sum is not positive (risk_free at or above the minimum-variance return): no portfolio then
+// attains the largest Sharpe ratio.
 [[nodiscard]] auto tangency_weights(std::span<const std::vector<double>> cov,
                                     std::span<const double> mean_returns, double risk_free)
     -> Result<std::vector<double>>;
@@ -115,7 +124,7 @@ struct FrontierPoint {
                                        std::span<const double> mean_returns, double target_return)
     -> Result<FrontierPoint>;
 // A frontier sampled at `points` returns evenly spaced between the min-variance return and
-// the max single-asset mean.
+// the max single-asset mean. More than kMaxFrontierPoints -> not_implemented.
 [[nodiscard]] auto efficient_frontier(std::span<const std::vector<double>> cov,
                                       std::span<const double> mean_returns, int points)
     -> Result<std::vector<FrontierPoint>>;
@@ -227,30 +236,82 @@ constexpr double kSqrt2 = 1.4142135623730951;
     return true;
 }
 
+// ceil((1 - conf) n) in [1, n]. The allowance keeps (1 - 0.95) * 20 = 1.0000000000000009 at 1.
+[[nodiscard]] auto tail_count(double conf, std::size_t n) -> std::size_t {
+    const double count = std::ceil((1.0 - conf) * static_cast<double>(n) - 1e-9);
+    return std::clamp<std::size_t>(static_cast<std::size_t>(std::max(count, 1.0)), 1, n);
+}
+
+[[nodiscard]] auto finite(std::span<const double> x) -> bool {
+    return std::ranges::all_of(x, [](double v) { return std::isfinite(v); });
+}
+
+[[nodiscard]] auto in_range(double v) -> Result<double> {
+    return std::isfinite(v) ? Result<double>{v} : make_error<double>(MathError::overflow);
+}
+
+[[nodiscard]] auto size_of(std::span<const double> x) -> double {
+    double largest = 0.0;
+    for (const double v : x) {
+        largest = std::max(largest, std::fabs(v));
+    }
+    return largest;
+}
+
+// A standard deviation that is only the rounding of data of this size.
+[[nodiscard]] auto no_spread(double deviation, double size) -> bool {
+    return deviation <= 1e-14 * size;
+}
+
+[[nodiscard]] auto is_covariance(std::span<const std::vector<double>> m) -> bool {
+    if (!is_square_nonempty(m) || !std::ranges::all_of(m, [](const auto& row) {
+            return finite(row);
+        })) {
+        return false;
+    }
+    for (std::size_t i = 0; i < m.size(); ++i) {
+        for (std::size_t j = 0; j < i; ++j) {
+            const double a = m[i].at(j);
+            const double b = m[j].at(i);
+            if (!(std::fabs(a - b) <= 1e-12 * std::max(std::fabs(a), std::fabs(b)))) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 // --- Return series ----------------------------------------------------------
 
 auto simple_returns(std::span<const double> prices) -> Result<std::vector<double>> {
-    if (prices.size() < 2) { return make_error<std::vector<double>>(MathError::domain_error); }
+    if (prices.size() < 2 || !finite(prices)) {
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
     std::vector<double> r;
     r.reserve(prices.size() - 1);
     for (std::size_t i = 1; i < prices.size(); ++i) {
         if (prices[i - 1] == 0.0) { return make_error<std::vector<double>>(MathError::division_by_zero); }
         r.push_back(prices[i] / prices[i - 1] - 1.0);
     }
+    if (!finite(r)) { return make_error<std::vector<double>>(MathError::overflow); }
     return r;
 }
 
 auto log_returns(std::span<const double> prices) -> Result<std::vector<double>> {
-    if (prices.size() < 2) { return make_error<std::vector<double>>(MathError::domain_error); }
+    if (prices.size() < 2 || !finite(prices)) {
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
     std::vector<double> r;
     r.reserve(prices.size() - 1);
     for (std::size_t i = 1; i < prices.size(); ++i) {
         if (prices[i] <= 0.0 || prices[i - 1] <= 0.0) {
             return make_error<std::vector<double>>(MathError::domain_error);
         }
-        r.push_back(std::log(prices[i] / prices[i - 1]));
+        const double ratio = prices[i] / prices[i - 1];
+        r.push_back(std::isnormal(ratio) ? std::log(ratio)
+                                         : std::log(prices[i]) - std::log(prices[i - 1]));
     }
     return r;
 }
@@ -258,10 +319,15 @@ auto log_returns(std::span<const double> prices) -> Result<std::vector<double>> 
 // --- Summary statistics -----------------------------------------------------
 
 auto mean(std::span<const double> x) -> Result<double> {
-    if (x.empty()) { return make_error<double>(MathError::domain_error); }
+    if (x.empty() || !finite(x)) { return make_error<double>(MathError::domain_error); }
+    const auto n = static_cast<double>(x.size());
     double s = 0.0;
     for (const double v : x) { s += v; }
-    return s / static_cast<double>(x.size());
+    if (std::isfinite(s)) { return s / n; }
+    // The sum is out of range though the mean is not.
+    s = 0.0;
+    for (const double v : x) { s += v / n; }
+    return in_range(s);
 }
 
 auto variance(std::span<const double> x, bool sample) -> Result<double> {
@@ -270,8 +336,9 @@ auto variance(std::span<const double> x, bool sample) -> Result<double> {
     auto m = mean(x);
     if (!m) { return m; }
     double s = 0.0;
+    if (std::ranges::adjacent_find(x, std::ranges::not_equal_to{}) == x.end()) { return 0.0; }
     for (const double v : x) { const double d = v - *m; s += d * d; }
-    return s / static_cast<double>(sample ? n - 1 : n);
+    return in_range(s / static_cast<double>(sample ? n - 1 : n));
 }
 
 auto stddev(std::span<const double> x, bool sample) -> Result<double> {
@@ -285,19 +352,29 @@ auto covariance(std::span<const double> x, std::span<const double> y, bool sampl
     }
     auto mx = mean(x);
     auto my = mean(y);
-    if (!mx || !my) { return make_error<double>(MathError::domain_error); }
+    if (!mx) { return mx; }
+    if (!my) { return my; }
+    const auto constant = [](std::span<const double> v) {
+        return std::ranges::adjacent_find(v, std::ranges::not_equal_to{}) == v.end();
+    };
+    if (constant(x) || constant(y)) { return 0.0; }
     double s = 0.0;
     for (std::size_t i = 0; i < n; ++i) { s += (x[i] - *mx) * (y[i] - *my); }
-    return s / static_cast<double>(sample ? n - 1 : n);
+    return in_range(s / static_cast<double>(sample ? n - 1 : n));
 }
 
 auto correlation(std::span<const double> x, std::span<const double> y) -> Result<double> {
     auto c = covariance(x, y);
     auto sx = stddev(x);
     auto sy = stddev(y);
-    if (!c || !sx || !sy) { return make_error<double>(MathError::domain_error); }
-    if (*sx == 0.0 || *sy == 0.0) { return make_error<double>(MathError::division_by_zero); }
-    return *c / (*sx * *sy);
+    if (!sx) { return sx; }
+    if (!sy) { return sy; }
+    if (!c) { return c; }
+    if (no_spread(*sx, size_of(x)) || no_spread(*sy, size_of(y))) {
+        return make_error<double>(MathError::division_by_zero);
+    }
+    // One factor at a time: the product of the deviations can leave the range of a double.
+    return in_range(*c / *sx / *sy).transform([](double r) { return std::clamp(r, -1.0, 1.0); });
 }
 
 auto covariance_matrix(std::span<const std::vector<double>> series, bool sample)
@@ -328,31 +405,43 @@ auto covariance_matrix(std::span<const std::vector<double>> series, bool sample)
 
 auto sharpe_ratio(std::span<const double> returns, double risk_free_per_period, Annualisation ann)
     -> Result<double> {
+    if (!std::isfinite(risk_free_per_period) || !(ann.periods_per_year > 0.0) ||
+        !std::isfinite(ann.periods_per_year)) {
+        return make_error<double>(MathError::domain_error);
+    }
     auto m = mean(returns);
     auto sd = stddev(returns);
-    if (!m || !sd) { return make_error<double>(MathError::domain_error); }
-    if (*sd == 0.0) { return make_error<double>(MathError::division_by_zero); }
+    if (!m) { return m; }
+    if (!sd) { return sd; }
+    if (no_spread(*sd, size_of(returns))) { return make_error<double>(MathError::division_by_zero); }
     const double per_period = (*m - risk_free_per_period) / *sd;
-    return per_period * std::sqrt(ann.periods_per_year);
+    return in_range(per_period * std::sqrt(ann.periods_per_year));
 }
 
 auto sortino_ratio(std::span<const double> returns, double mar, Annualisation ann) -> Result<double> {
+    if (!std::isfinite(mar) || !(ann.periods_per_year > 0.0) ||
+        !std::isfinite(ann.periods_per_year)) {
+        return make_error<double>(MathError::domain_error);
+    }
     auto m = mean(returns);
-    if (!m || returns.empty()) { return make_error<double>(MathError::domain_error); }
+    if (!m) { return m; }
     double downside = 0.0;
     for (const double r : returns) { const double d = std::min(r - mar, 0.0); downside += d * d; }
     downside = std::sqrt(downside / static_cast<double>(returns.size()));
     if (downside == 0.0) { return make_error<double>(MathError::division_by_zero); }
-    return (*m - mar) / downside * std::sqrt(ann.periods_per_year);
+    if (!std::isfinite(downside)) { return make_error<double>(MathError::overflow); }
+    return in_range((*m - mar) / downside * std::sqrt(ann.periods_per_year));
 }
 
 auto treynor_ratio(std::span<const double> returns, std::span<const double> market,
                    double risk_free_per_period) -> Result<double> {
+    if (!std::isfinite(risk_free_per_period)) { return make_error<double>(MathError::domain_error); }
     auto m = mean(returns);
     auto b = beta(returns, market);
-    if (!m || !b) { return make_error<double>(MathError::domain_error); }
+    if (!m) { return m; }
+    if (!b) { return b; }
     if (*b == 0.0) { return make_error<double>(MathError::division_by_zero); }
-    return (*m - risk_free_per_period) / *b;
+    return in_range((*m - risk_free_per_period) / *b);
 }
 
 auto information_ratio(std::span<const double> returns, std::span<const double> benchmark)
@@ -364,17 +453,23 @@ auto information_ratio(std::span<const double> returns, std::span<const double> 
     for (std::size_t i = 0; i < returns.size(); ++i) { active[i] = returns[i] - benchmark[i]; }
     auto m = mean(active);
     auto sd = stddev(active);
-    if (!m || !sd) { return make_error<double>(MathError::domain_error); }
-    if (*sd == 0.0) { return make_error<double>(MathError::division_by_zero); }
-    return *m / *sd;
+    if (!m) { return m; }
+    if (!sd) { return sd; }
+    if (no_spread(*sd, std::max(size_of(returns), size_of(benchmark)))) {
+        return make_error<double>(MathError::division_by_zero);
+    }
+    return in_range(*m / *sd);
 }
 
 auto beta(std::span<const double> asset, std::span<const double> market) -> Result<double> {
     auto cov = covariance(asset, market);
     auto vm = variance(market);
-    if (!cov || !vm) { return make_error<double>(MathError::domain_error); }
-    if (*vm == 0.0) { return make_error<double>(MathError::division_by_zero); }
-    return *cov / *vm;
+    if (!cov) { return cov; }
+    if (!vm) { return vm; }
+    if (no_spread(std::sqrt(*vm), size_of(market))) {
+        return make_error<double>(MathError::division_by_zero);
+    }
+    return in_range(*cov / *vm);
 }
 
 auto alpha(std::span<const double> asset, std::span<const double> market, double risk_free_per_period)
@@ -382,26 +477,31 @@ auto alpha(std::span<const double> asset, std::span<const double> market, double
     auto b = beta(asset, market);
     auto ma = mean(asset);
     auto mm = mean(market);
-    if (!b || !ma || !mm) { return make_error<double>(MathError::domain_error); }
+    if (!std::isfinite(risk_free_per_period)) { return make_error<double>(MathError::domain_error); }
+    if (!b) { return b; }
+    if (!ma) { return ma; }
+    if (!mm) { return mm; }
     // Jensen's alpha: mean_asset - [rf + beta*(mean_market - rf)].
-    return *ma - (risk_free_per_period + *b * (*mm - risk_free_per_period));
+    return in_range(*ma - (risk_free_per_period + *b * (*mm - risk_free_per_period)));
 }
 
 // --- Drawdown & tail risk ---------------------------------------------------
 
 auto max_drawdown(std::span<const double> equity_curve) -> Result<double> {
-    if (equity_curve.empty()) { return make_error<double>(MathError::domain_error); }
+    if (equity_curve.empty() || !finite(equity_curve)) {
+        return make_error<double>(MathError::domain_error);
+    }
     double peak = equity_curve[0];
     double worst = 0.0;
     for (const double v : equity_curve) {
         peak = std::max(peak, v);
         if (peak > 0.0) { worst = std::max(worst, (peak - v) / peak); }
     }
-    return worst;
+    return in_range(worst);
 }
 
 auto value_at_risk_historical(std::span<const double> returns, double conf) -> Result<double> {
-    if (returns.empty() || !(conf > 0.0 && conf < 1.0)) {
+    if (returns.empty() || !finite(returns) || !(conf > 0.0 && conf < 1.0)) {
         return make_error<double>(MathError::domain_error);
     }
     std::vector<double> sorted(returns.begin(), returns.end());
@@ -409,13 +509,12 @@ auto value_at_risk_historical(std::span<const double> returns, double conf) -> R
     // The ceil((1-conf)*n)-th smallest return is the VaR order statistic (consistent with the
     // CVaR tail below); report the loss as a positive number.
     const std::size_t n = sorted.size();
-    const std::size_t cutoff =
-        std::min(std::max<std::size_t>(1, static_cast<std::size_t>(std::ceil((1.0 - conf) * static_cast<double>(n)))), n);
+    const std::size_t cutoff = tail_count(conf, n);
     return -sorted[cutoff - 1];
 }
 
 auto conditional_var_historical(std::span<const double> returns, double conf) -> Result<double> {
-    if (returns.empty() || !(conf > 0.0 && conf < 1.0)) {
+    if (returns.empty() || !finite(returns) || !(conf > 0.0 && conf < 1.0)) {
         return make_error<double>(MathError::domain_error);
     }
     std::vector<double> sorted(returns.begin(), returns.end());
@@ -423,59 +522,64 @@ auto conditional_var_historical(std::span<const double> returns, double conf) ->
     // Mean loss over the tail AT OR BEYOND VaR — the same ceil((1-conf)*n) cutoff as the VaR
     // order statistic, so CVaR >= VaR by construction (they share the boundary observation).
     const std::size_t n = sorted.size();
-    const std::size_t cutoff =
-        std::min(std::max<std::size_t>(1, static_cast<std::size_t>(std::ceil((1.0 - conf) * static_cast<double>(n)))), n);
+    const std::size_t cutoff = tail_count(conf, n);
     double s = 0.0;
     for (std::size_t i = 0; i < cutoff; ++i) { s += sorted[i]; }
-    return -s / static_cast<double>(cutoff);  // mean loss in the tail, positive
+    return in_range(-s / static_cast<double>(cutoff));  // mean loss in the tail, positive
 }
 
 auto value_at_risk_gaussian(double mean_return, double std_return, double conf) -> Result<double> {
-    if (std_return < 0.0 || !(conf > 0.0 && conf < 1.0)) {
+    if (!std::isfinite(mean_return) || !std::isfinite(std_return) || std_return < 0.0 ||
+        !(conf > 0.0 && conf < 1.0)) {
         return make_error<double>(MathError::domain_error);
     }
     auto z = inv_norm(1.0 - conf);
     if (!z) { return make_error<double>(MathError::domain_error); }
-    return -(mean_return + std_return * *z);  // positive loss at the (1-conf) quantile
+    return in_range(-(mean_return + std_return * *z));  // positive loss at the quantile
 }
 
 auto conditional_var_gaussian(double mean_return, double std_return, double conf) -> Result<double> {
-    if (std_return < 0.0 || !(conf > 0.0 && conf < 1.0)) {
+    if (!std::isfinite(mean_return) || !std::isfinite(std_return) || std_return < 0.0 ||
+        !(conf > 0.0 && conf < 1.0)) {
         return make_error<double>(MathError::domain_error);
     }
     const double alpha_tail = 1.0 - conf;
     auto z = inv_norm(alpha_tail);
     if (!z) { return make_error<double>(MathError::domain_error); }
     // ES = -mean + std * phi(z)/alpha (closed form for the Gaussian expected shortfall).
-    return -mean_return + std_return * norm_pdf(*z) / alpha_tail;
+    return in_range(-mean_return + std_return * norm_pdf(*z) / alpha_tail);
 }
 
 // --- Portfolio optimization -------------------------------------------------
 
 auto portfolio_return(std::span<const double> weights, std::span<const double> mean_returns)
     -> Result<double> {
-    if (weights.size() != mean_returns.size() || weights.empty()) {
+    if (weights.size() != mean_returns.size() || weights.empty() || !finite(weights) ||
+        !finite(mean_returns)) {
         return make_error<double>(MathError::domain_error);
     }
     double s = 0.0;
     for (std::size_t i = 0; i < weights.size(); ++i) { s += weights[i] * mean_returns[i]; }
-    return s;
+    return in_range(s);
 }
 
 auto portfolio_variance(std::span<const double> weights, std::span<const std::vector<double>> cov)
     -> Result<double> {
-    if (!is_square_nonempty(cov) || weights.size() != cov.size()) {
+    if (!is_covariance(cov) || weights.size() != cov.size() || !finite(weights)) {
         return make_error<double>(MathError::domain_error);
     }
     double s = 0.0;
     for (std::size_t i = 0; i < weights.size(); ++i) {
         for (std::size_t j = 0; j < weights.size(); ++j) { s += weights[i] * cov[i][j] * weights[j]; }
     }
-    return s;
+    return in_range(s);
 }
 
 auto min_variance_weights(std::span<const std::vector<double>> cov) -> Result<std::vector<double>> {
-    if (!is_square_nonempty(cov)) { return make_error<std::vector<double>>(MathError::domain_error); }
+    if (cov.size() > kMaxAssets) {
+        return make_error<std::vector<double>>(MathError::not_implemented);
+    }
+    if (!is_covariance(cov)) { return make_error<std::vector<double>>(MathError::domain_error); }
     const std::vector<std::vector<double>> m(cov.begin(), cov.end());
     auto L = cholesky(m);
     if (!L) { return make_error<std::vector<double>>(MathError::domain_error); }  // not PD
@@ -487,12 +591,17 @@ auto min_variance_weights(std::span<const std::vector<double>> cov) -> Result<st
     if (denom == 0.0) { return make_error<std::vector<double>>(MathError::division_by_zero); }
     std::vector<double> w(n);
     for (std::size_t i = 0; i < n; ++i) { w[i] = z[i] / denom; }
+    if (!finite(w)) { return make_error<std::vector<double>>(MathError::overflow); }
     return w;
 }
 
 auto tangency_weights(std::span<const std::vector<double>> cov, std::span<const double> mean_returns,
                       double risk_free) -> Result<std::vector<double>> {
-    if (!is_square_nonempty(cov) || mean_returns.size() != cov.size()) {
+    if (cov.size() > kMaxAssets) {
+        return make_error<std::vector<double>>(MathError::not_implemented);
+    }
+    if (!is_covariance(cov) || mean_returns.size() != cov.size() || !finite(mean_returns) ||
+        !std::isfinite(risk_free)) {
         return make_error<std::vector<double>>(MathError::domain_error);
     }
     const std::vector<std::vector<double>> m(cov.begin(), cov.end());
@@ -503,16 +612,25 @@ auto tangency_weights(std::span<const std::vector<double>> cov, std::span<const 
     for (std::size_t i = 0; i < n; ++i) { excess[i] = mean_returns[i] - risk_free; }
     const std::vector<double> z = chol_solve(*L, excess);  // Sigma^{-1}(mu - rf)
     double denom = 0.0;
-    for (const double v : z) { denom += v; }
-    if (denom == 0.0) { return make_error<std::vector<double>>(MathError::division_by_zero); }
+    double gross = 0.0;
+    for (const double v : z) {
+        denom += v;
+        gross += std::fabs(v);
+    }
+    if (!(denom > 1e-12 * gross)) {
+        return make_error<std::vector<double>>(MathError::domain_error);
+    }
     std::vector<double> w(n);
     for (std::size_t i = 0; i < n; ++i) { w[i] = z[i] / denom; }
+    if (!finite(w)) { return make_error<std::vector<double>>(MathError::overflow); }
     return w;
 }
 
 auto efficient_portfolio(std::span<const std::vector<double>> cov, std::span<const double> mean_returns,
                          double target_return) -> Result<FrontierPoint> {
-    if (!is_square_nonempty(cov) || mean_returns.size() != cov.size()) {
+    if (cov.size() > kMaxAssets) { return make_error<FrontierPoint>(MathError::not_implemented); }
+    if (!is_covariance(cov) || mean_returns.size() != cov.size() || !finite(mean_returns) ||
+        !std::isfinite(target_return)) {
         return make_error<FrontierPoint>(MathError::domain_error);
     }
     const std::vector<std::vector<double>> m(cov.begin(), cov.end());
@@ -533,12 +651,14 @@ auto efficient_portfolio(std::span<const std::vector<double>> cov, std::span<con
         C += ones[i] * si_one[i];
     }
     const double D = B * C - A * A;
-    if (std::abs(D) < 1e-18) { return make_error<FrontierPoint>(MathError::domain_error); }
+    // D is zero, up to rounding, when every mean is the same: one return only is attainable.
+    if (!(D > 1e-12 * B * C)) { return make_error<FrontierPoint>(MathError::domain_error); }
     // w = Sigma^{-1}(lambda*mu + gamma*1) with the multipliers solving the return/budget pair.
     const double lambda = (C * target_return - A) / D;
     const double gamma = (B - A * target_return) / D;
     std::vector<double> w(n);
     for (std::size_t i = 0; i < n; ++i) { w[i] = lambda * si_mu[i] + gamma * si_one[i]; }
+    if (!finite(w)) { return make_error<FrontierPoint>(MathError::overflow); }
     auto var = portfolio_variance(w, cov);
     if (!var) { return make_error<FrontierPoint>(var.error()); }
     return FrontierPoint{std::move(w), std::sqrt(std::max(*var, 0.0)), target_return};
@@ -547,6 +667,12 @@ auto efficient_portfolio(std::span<const std::vector<double>> cov, std::span<con
 auto efficient_frontier(std::span<const std::vector<double>> cov, std::span<const double> mean_returns,
                         int points) -> Result<std::vector<FrontierPoint>> {
     if (points < 2 || mean_returns.empty()) {
+        return make_error<std::vector<FrontierPoint>>(MathError::domain_error);
+    }
+    if (points > kMaxFrontierPoints) {
+        return make_error<std::vector<FrontierPoint>>(MathError::not_implemented);
+    }
+    if (mean_returns.size() != cov.size()) {
         return make_error<std::vector<FrontierPoint>>(MathError::domain_error);
     }
     auto mv = min_variance_weights(cov);
