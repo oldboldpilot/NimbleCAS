@@ -77,6 +77,12 @@ auto time_scales(TestContext& t) -> void {
                      "TAI to UTC");
         }
     }
+    for (int year = 1973; year < 2027; ++year) {
+        const auto utc = utc_to_tai({year, 12, 31, 0, 0, 0.0}).and_then(tai_to_utc);
+        t.expect(utc && utc->year == year && utc->month == 12 && utc->day == 31 && utc->hour == 0 &&
+                     utc->minute == 0 && close(utc->second, 0.0, 1e-10),
+                 std::format("midnight of {}-12-31", year));
+    }
     t.expect(!utc_to_tai({2016, 12, 30, 23, 59, 60.5}) && !utc_to_tai({2016, 12, 31, 22, 59, 60.5}),
              "no leap second there");
     const auto tt = tai_to_tt({2451545.0, 0.0});
