@@ -40,12 +40,14 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_filter.cpp
   src/standard_library/bind_finance.cpp
   src/standard_library/bind_fixedincome.cpp
+  src/standard_library/bind_floquet.cpp
   src/standard_library/bind_frobenius.cpp
   src/standard_library/bind_futures.cpp
   src/standard_library/bind_fxstrat.cpp
   src/standard_library/bind_graph.cpp
   src/standard_library/bind_homotopy.cpp
   src/standard_library/bind_hyptest.cpp
+  src/standard_library/bind_implicit.cpp
   src/standard_library/bind_integers.cpp
   src/standard_library/bind_integrate.cpp
   src/standard_library/bind_inteq.cpp
@@ -63,17 +65,20 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_lp.cpp
   src/standard_library/bind_matdecomp.cpp
   src/standard_library/bind_matexp.cpp
+  src/standard_library/bind_matrix_functions.cpp
   src/standard_library/bind_matstruct.cpp
   src/standard_library/bind_maxsat.cpp
   src/standard_library/bind_mcmc.cpp
   src/standard_library/bind_mechanics.cpp
   src/standard_library/bind_mmstrat.cpp
   src/standard_library/bind_montecarlo.cpp
+  src/standard_library/bind_normal_forms.cpp
   src/standard_library/bind_nuclear.cpp
   src/standard_library/bind_numbertheory.cpp
   src/standard_library/bind_numeigen.cpp
   src/standard_library/bind_numeric.cpp
   src/standard_library/bind_odesolve.cpp
+  src/standard_library/bind_operator_method.cpp
   src/standard_library/bind_orthopoly.cpp
   src/standard_library/bind_padic.cpp
   src/standard_library/bind_pde.cpp
@@ -89,6 +94,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_qrschur.cpp
   src/standard_library/bind_quadrature.cpp
   src/standard_library/bind_quantum.cpp
+  src/standard_library/bind_quantum_states.cpp
   src/standard_library/bind_ratint.cpp
   src/standard_library/bind_reader.cpp
   src/standard_library/bind_recurrence.cpp
@@ -97,6 +103,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_rng.cpp
   src/standard_library/bind_roots.cpp
   src/standard_library/bind_rothstein.cpp
+  src/standard_library/bind_rsolve.cpp
   src/standard_library/bind_sde.cpp
   src/standard_library/bind_search.cpp
   src/standard_library/bind_semigroup.cpp
@@ -173,12 +180,14 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_filter
   nimblecas_finance
   nimblecas_fixedincome
+  nimblecas_floquet
   nimblecas_frobenius
   nimblecas_futures
   nimblecas_fxstrat
   nimblecas_graph
   nimblecas_homotopy
   nimblecas_hyptest
+  nimblecas_implicit
   nimblecas_integers
   nimblecas_integrate
   nimblecas_inteq
@@ -196,17 +205,20 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_lp
   nimblecas_matdecomp
   nimblecas_matexp
+  nimblecas_matrix_functions
   nimblecas_matstruct
   nimblecas_maxsat
   nimblecas_mcmc
   nimblecas_mechanics
   nimblecas_mmstrat
   nimblecas_montecarlo
+  nimblecas_normal_forms
   nimblecas_nuclear
   nimblecas_numbertheory
   nimblecas_numeigen
   nimblecas_numeric
   nimblecas_odesolve
+  nimblecas_operator_method
   nimblecas_orthopoly
   nimblecas_padic
   nimblecas_pde
@@ -224,6 +236,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_qrschur
   nimblecas_quadrature
   nimblecas_quantum
+  nimblecas_quantum_states
   nimblecas_ratint
   nimblecas_reader
   nimblecas_recurrence
@@ -232,6 +245,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_rng
   nimblecas_roots
   nimblecas_rothstein
+  nimblecas_rsolve
   nimblecas_sde
   nimblecas_search
   nimblecas_semigroup

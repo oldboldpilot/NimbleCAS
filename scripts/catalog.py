@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fuzz_tests import EXEMPT, ROOT, interfaces  # noqa: E402
+from fuzz_tests import EXEMPT, ROOT, exported_regions, interfaces, strip  # noqa: E402
 
 DATA = ROOT / "src" / "catalog" / "data.cpp"
 TOKEN = r'//[^\n]*|/\*.*?\*/|R"(?P<mark>\w*)\((?:.|\n)*?\)(?P=mark)"|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])\''
@@ -142,6 +142,32 @@ def render():
     return "\n".join([*parts, "    });", "    return records;", "}", "", "}  // namespace nimblecas", ""])
 
 
+# Declared by two modules before the check below existed (BL-032).
+DUPLICATES = {"factorial", "binomial", "catalan", "fibonacci", "stirling_second"}
+
+
+def duplicates():
+    """Functions of namespace nimblecas that two modules declare with the same parameters. A program
+    that imports or links both does not build."""
+    owners = {}
+    for module, path in interfaces().items():
+        text = strip(path.read_text("utf-8", errors="replace"))
+        for region in re.finditer(r"\bexport\s+namespace\s+nimblecas\s*\{", text):
+            body = exported_regions(text[region.start() :])[0]
+            found = re.finditer(
+                r"^(?:\[\[nodiscard\]\]\s*)?(?:inline\s+|constexpr\s+)*auto\s+(\w+)\s*"
+                r"\(((?:[^()]|\([^()]*\))*)\)", body, re.M)  # fmt: skip
+            for name, parameters in (match.groups() for match in found):
+                types = (re.sub(r"\s*=.*", "", " ".join(p.split())) for p in parameters.split(","))
+                key = name, ",".join(re.sub(r"(?<=[\w>&\]])\s+\w+$", "", t) for t in types)
+                owners.setdefault(key, set()).add(module)
+    return [
+        f"{name}({types}) is declared by {' and '.join(sorted(found))}"
+        for (name, types), found in sorted(owners.items())
+        if len(found) > 1 and name not in DUPLICATES
+    ]
+
+
 def main(arguments):
     if arguments == ["write"]:
         DATA.write_text(render(), "utf-8", newline="\n")
@@ -151,7 +177,8 @@ def main(arguments):
         if current != render():
             print("src/catalog/data.cpp is out of date: run python scripts/catalog.py write")
             return 1
-        return 0
+        print("\n".join(repeated := duplicates()), end="")
+        return 1 if repeated else 0
     if len(arguments) > 1 and arguments[0] == "find":
         words = [word.lower() for word in arguments[1:]]
         for name, lines in modules().items():

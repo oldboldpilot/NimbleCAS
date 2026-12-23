@@ -25,6 +25,23 @@ in the repository.
 | :--- | :--- |
 | [Quickstart](QUICKSTART.md) | Prerequisites, build & test on Linux/macOS and Windows, the uv Python environment. |
 
+## Task guides
+
+Each guide names the module for a kind of problem, gives a table of problem, module and function,
+and lists the limits of each module. The examples are copied from the tests.
+
+| Guide | Problems |
+| :--- | :--- |
+| [Solve an equation](guides/solve-an-equation.md) | Polynomial roots, exact and numerical; systems of equations. |
+| [Integrate and differentiate](guides/integrate-and-differentiate.md) | Symbolic and numerical integrals, derivatives, Taylor polynomials, limits. |
+| [Linear algebra](guides/linear-algebra.md) | Determinants, solves, eigenvalues, decompositions, iterative solvers. |
+| [Differential equations](guides/differential-equations.md) | ODEs, DAEs, PDEs, delay and stochastic equations. |
+| [Number theory](guides/number-theory.md) | Primes, factoring, modular arithmetic, Diophantine equations, p-adic numbers. |
+| [Statistics and simulation](guides/statistics-and-simulation.md) | Descriptive statistics, regression, tests, random numbers, Monte Carlo methods. |
+| [Graphs and optimization](guides/graphs-and-optimization.md) | Graph algorithms, search, SAT and MaxSAT, constraints, linear programs. |
+| [Geometry and topology](guides/geometry-and-topology.md) | Gröbner bases, algebraic curves, tensors, homology, persistence, knots, surfaces, homotopy. |
+| [Physics](guides/physics.md) | Angular momentum, mechanics, quantum operators, orbits, nuclear, wave and statistical mechanics. |
+
 ## Architecture
 
 | Document | What it covers |
@@ -101,6 +118,9 @@ The runtime and numeric chain (`core → simd → polynomial → {polyexpr, ratp
 | `nimblecas.factor` | [factor.md](reference/factor.md) | Exact factorization of a polynomial over `Q` into irreducibles (§7.17): Yun square-free factorization then Kronecker's algorithm; feeds `solve` so reducible high-degree polynomials split into radical-solvable pieces. |
 | `nimblecas.solve` | [solve.md](reference/solve.md) | Analytical equation solving (§7.21): exact closed-form roots by radicals for degree ≤ 4 (linear/quadratic/Cardano/Ferrari) after rational-root peeling and `factor` factorization over `Q`; only genuinely irreducible degree ≥ 5 factors resolve to companion-matrix eigenvalues via `numeigen`, each root tagged exact vs numeric. |
 | `nimblecas.recurrence` | [recurrence.md](reference/recurrence.md) | Linear homogeneous constant-coefficient recurrences: characteristic polynomial over `Q[x]` and its rational roots via `roots` (rational-root case; irrational e.g. Fibonacci deferred). |
+| `nimblecas.rsolve` | [rsolve.md](reference/rsolve.md) | Recurrences beyond rational roots: algebraic characteristic roots, inhomogeneous, systems, variable coefficients, matrix powering, Gosper summation, the master theorem. |
+| `nimblecas.implicit` | [implicit.md](reference/implicit.md) | Implicit functions: derivatives and exact power series of y(x) with F(x, y) = 0, systems of two equations, Lagrange inversion. |
+| `nimblecas.operator_method` | [operator_method.md](reference/operator_method.md) | Linear equations P(D) y = f with constant coefficients by the inverse operator, annihilators, exponential shift, Cauchy-Euler equations. |
 | `nimblecas.complex` | [complex.md](reference/complex.md) | Exact complex numbers over `Q` — the Gaussian rationals `Q + Qi`: overflow-checked add/subtract/multiply/divide/conjugate/reciprocal and the exact squared modulus (modulus and argument omitted as irrational). |
 | `nimblecas.algnum` | [algnum.md](reference/algnum.md) | Exact arithmetic in a simple algebraic extension field `Q(α) = Q[x]/(m)` for monic irreducible `m` (§7.1): represents irrational/complex algebraic numbers (√2, i, ∛2) exactly; extended-Euclid inverse, `norm`/`trace` via the multiplication map, irreducibility enforced at construction. The substrate for Jordan form over an extension field. |
 | `nimblecas.algpoly` | [algpoly.md](reference/algpoly.md) | Dense univariate polynomials over a single algebraic extension field `L = Q(α)` (`AlgebraicPoly`, built on `algnum` + `ratpoly`): exact ring ops, Euclidean division, monic gcd, evaluation — the `L[x]` substrate for Rothstein–Trager over `Q(α)` (`rothstein`) and Jordan form over a splitting field (`jordan`). Field-mismatch is `domain_error`, never a silent coercion. |
@@ -153,6 +173,7 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.tensor_algebra` | [tensor_algebra.md](reference/tensor_algebra.md) | Tensor fields of any rank: algebra, curvature, covariant and Lie derivatives, changes of coordinates, three-valued zero test. |
 | `nimblecas.diffgeom` | [diffgeom.md](reference/diffgeom.md) | Differential geometry of parametrized curves and surfaces. |
 | `nimblecas.angular_momentum` | [angular_momentum.md](reference/angular_momentum.md) | Exact Clebsch-Gordan, 3j, 6j and 9j coefficients, Gaunt integrals, rotation matrices, Lande factors. |
+| `nimblecas.quantum_states` | [quantum_states.md](reference/quantum_states.md) | Quantum states of finite dimension: density matrices, entropies, channels, entanglement measures, Lindblad evolution, fermions and bosons on modes, Dirac matrices and relativistic hydrogen. |
 | `nimblecas.wave_mechanics` | [wave_mechanics.md](reference/wave_mechanics.md) | The Schroedinger equation: bound states, hydrogen, scattering and phase shifts, bands, WKB, perturbation series, time evolution. |
 | `nimblecas.nuclear` | [nuclear.md](reference/nuclear.md) | Nuclear masses, decay networks, shell model, reaction kinematics and cross sections. |
 | `nimblecas.statistical_mechanics` | [statistical_mechanics.md](reference/statistical_mechanics.md) | Ensembles, thermodynamics from a partition function, quantum gases, heat capacities, virial coefficients, Ising models. |
@@ -207,12 +228,15 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.matdecomp` | [matdecomp.md](reference/matdecomp.md) | LU decomposition + matrix structure predicates. |
 | `nimblecas.bandsolve` | [bandsolve.md](reference/bandsolve.md) | Thomas + banded-LU direct solvers for tridiagonal/banded systems + parallel multi-RHS batch. |
 | `nimblecas.matexp` | [matexp.md](reference/matexp.md) | Matrix exponential via Taylor / Padé / scaling-and-squaring. |
+| `nimblecas.matrix_functions` | [matrix_functions.md](reference/matrix_functions.md) | Exact exp(tA) and f(A) over Q in closed form; numerical exponential, logarithm, roots, sign, trigonometric and phi functions, Frechet derivative, Magnus and Baker-Campbell-Hausdorff series. |
+| `nimblecas.normal_forms` | [normal_forms.md](reference/normal_forms.md) | Canonical forms with transforming matrices: Smith and Hermite forms over Q[x], Smith-McMillan, Kronecker and Weyr forms, congruence. |
 | `nimblecas.eigen` | [eigen.md](reference/eigen.md) | Characteristic polynomial + rational eigenvalues/eigenvectors over `Q` (the `int64` tier `bigeigen` big-backs). |
 | `nimblecas.svd` | [svd.md](reference/svd.md) | Singular value decomposition + polar decomposition over `matrix`/`eigen`/`qrschur`: **numeric** thin SVD via one-sided Jacobi and polar decomposition, plus an **exact-over-`Q`** slice — `gram_matrix` (`AᵀA`) and `exact_singular_value_squares` (rational `σ²` with multiplicity; irrational `σ²` honestly absent; no exact irrational `σ` is ever returned). |
 | `nimblecas.frobenius` | [frobenius.md](reference/frobenius.md) | Rational (Frobenius) canonical form over `Q` (§7.2): invariant factors and minimal polynomial via the Smith normal form of `xI − A` over `Q[x]`, and the block-companion RCF — EXACT (needs no eigenvalues, unlike Jordan form); the transforming `P` is deliberately not returned. |
 | `nimblecas.jordan` | [jordan.md](reference/jordan.md) | Jordan canonical form `A = P J P⁻¹` WITH the transforming `P` (§7.2): exact over `Q` when the characteristic polynomial splits (generalized-eigenvector chains), and over a quadratic extension `Q(α)` (via `algnum`) for a conjugate pair — e.g. `[[0,-1],[1,0]] → diag(i,-i)` over `Q(i)`; every `(J,P)` is verified `A·P == P·J` before return, degree-≥3/multi-quadratic factors build the general splitting field (`int64`, `not_implemented`/`overflow` past its envelope) or — via `jordan_form_bignum` on `bigsplitfield` — the same field **unbounded**, e.g. the degree-6 splitting field of `x³−2`. `jordan_structure` additionally recovers the exact-over-`Q` Jordan block-size structure (Segre characteristic) for **any** square rational matrix — irrational/complex eigenvalues included — with no extension field ever built, via a Rule-32 divisibility/partition-sum guard. |
 | `nimblecas.numeigen` | [numeigen.md](reference/numeigen.md) | Numeric all-eigenvalue solver for real matrices: structure-aware dispatch (diagonal/triangular direct, Jacobi for symmetric, Francis double-shift real-Schur QR for general); `companion_eigenvalues` is the numeric polynomial root path under `solve`. |
 | `nimblecas.dynamics` | [dynamics.md](reference/dynamics.md) | Equilibria, exact Routh–Hurwitz asymptotic stability, and rational equilibrium classification. |
+| `nimblecas.floquet` | [floquet.md](reference/floquet.md) | Floquet theory: monodromy matrix, multipliers and exponents, the Floquet-Lyapunov factor, Hill and Mathieu equations, multipliers of periodic orbits. |
 | `nimblecas.powerseries` | [powerseries.md](reference/powerseries.md) | `Q[[x]]/(xᴺ)` truncated power series over `int64` `Rational`. |
 | `nimblecas.laurent` | [laurent.md](reference/laurent.md) | Truncated Laurent series over `Q` (§7): a finite principal part plus a truncated Taylor tail with order-tracked arithmetic; exact `valuation`/`residue`, series inversion, and rational-function expansion about a pole. |
 | `nimblecas.pade` | [pade.md](reference/pade.md) | Padé `[m/n]` rational approximant of a power series (exact-rational Toeplitz solve). |
@@ -220,6 +244,8 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.constants` | [constants.md](reference/constants.md) | Arbitrary-precision π/e/γ/ln2/ln10/√2/golden/Catalan as `BigFloat`. |
 | `nimblecas.symconst` | [symconst.md](reference/symconst.md) | Named mathematical-constant `Expr` **leaves** (π, e, γ, φ) + a numeric-evaluation bridge to `constants`. |
 | `nimblecas.numbertheory` | [numbertheory.md](reference/numbertheory.md) | Extended GCD, `mod_inverse`, Miller–Rabin, `next_prime`, CRT, Jacobi — crypto number-theory over `BigInt`. |
+| `nimblecas.finite_field` | [finite_field.md](reference/finite_field.md) | Finite fields GF(p^n): arithmetic, orders, logarithms, irreducible polynomials, factoring of polynomials over them. |
+| `nimblecas.permutation_group` | [permutation_group.md](reference/permutation_group.md) | Permutation groups: Schreier-Sims, order and membership, classes, Sylow subgroups, series, character tables, cycle index and Polya counting. |
 | `nimblecas.integers` | [integers.md](reference/integers.md) | Primality with certificates, factoring, arithmetic functions, roots and logarithms modulo m. |
 | `nimblecas.diophantine` | [diophantine.md](reference/diophantine.md) | Hermite form, linear systems, Pell and binary quadratic equations, sums of squares, coins, Dirichlet characters and Gauss sums, LLL. |
 | `nimblecas.padic` | [padic.md](reference/padic.md) | p-adic numbers with precision tracking, Hensel lifting, roots, exp and log, Hilbert symbols, Hasse-Minkowski. |
@@ -314,7 +340,7 @@ Tooling, front-end & integration:
 | `nimblecas.testing` | [testing.md](reference/testing.md) | Internal, dependency-free test framework (`TestSuite`/`TestContext`) wired to ctest. |
 | `nimblecas.webexport` | [webexport.md](reference/webexport.md) | JSON export bridge — serializes plot data + documents to the contract the `web/` front-end renders (the JSON analogue of `svgplot`). |
 | `nimblecas.execdoc` | [execdoc.md](reference/execdoc.md) | Executable document engine (§7.13): runs ` ```nimblecas ` cells over `reader`+`simplify`+`diff`, incremental cache, HTML/MathJax render — a data bridge, honest exact results with captured cell errors. |
-| `nimblecas.webkernel` | [webkernel.md](reference/webkernel.md) | Freestanding `wasm32` compute kernel (clang, no Emscripten) the browser front-end loads for live in-page sampling. See also [WASM build](architecture/wasm-build.md). |
+| `src/webkernel/kernel.cpp` (not a module) | [webkernel.md](reference/webkernel.md) | Freestanding `wasm32` compute kernel (clang, no Emscripten) the browser front-end loads for live in-page sampling. See also [WASM build](architecture/wasm-build.md). |
 | `nimblecas_ext` (Python) | [python-bindings.md](reference/python-bindings.md) | nanobind bindings: the `Expr` API, module functions, and `MathError`→exception translation — including the research-grade surface `svd`/`polar`, `daenl` (numerical DAE), `splitfield`, and `evalnum`. |
 
 ## Worked examples
