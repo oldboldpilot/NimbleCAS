@@ -130,6 +130,14 @@ auto order(const Codes& first, const Codes& second, const Codes& third) -> fuzz:
     const Monomial a = tidy(monomial(first));
     const Monomial b = tidy(monomial(second));
     const Monomial c = tidy(monomial(third));
+    // The definition: the larger degree, then the smaller exponent in the last variable that differs.
+    const auto key = [](const Monomial& m) {
+        const auto e = [&m](std::string_view name) { return -static_cast<std::int64_t>(m.degree_in(name)); };
+        return std::tuple{m.total_degree(), e("z"), e("y"), e("x")};
+    };
+    if (Monomial::grevlex(a, b) != (key(a) <=> key(b))) {
+        return "not the graded reverse lexicographic order";
+    }
     const bool above = Monomial::grevlex_greater(a, b);
     const bool below = Monomial::grevlex_greater(b, a);
     if ((above && below) || (!above && !below) != (a == b)) {
