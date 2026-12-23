@@ -42,6 +42,18 @@ using namespace nimblecas::topology;
 | `sphere_approximation(k, points, n, max_subdivisions)` | A subdivision of k and a simplicial map to `sphere(n)`, by the star condition. |
 | `sphere_map_degree(k, points, n, max_subdivisions)` | Its degree; the winding number for n = 1. |
 
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `FilteredSimplex` | A `simplex` and its filtration `value` (a `BigRational`). |
+| `PlanePoint` | A point of the plane, `x` and `y` as `BigRational`. Input to `cech_plane`. |
+| `Term` | One term of a chain: a `simplex` (its index in the filtration) and a `coefficient` (mod p). |
+| `PersistencePair` | `dimension`, `birth` (the simplex that creates the class), `death` (the simplex that makes it a boundary; empty if the class never dies), and `representative` (a cycle of the class; its last simplex is `birth`). Returned by `persistent_homology`. |
+| `DiagramPoint` | `birth`, and `death` (empty if the class never dies), both `BigRational`. A `Diagram` is a list of these. |
+| `MorseReduction` | `matched` (the acyclic matching, as face and coface pairs), `critical` (the critical simplices in each dimension) and `complex` (the Morse complex on the critical simplices, over Z). Returned by `morse_reduction`. |
+| `SphereApproximation` | `domain` (the complex k subdivided `subdivisions` times), `images` (a vertex map to `sphere(n)`) and `subdivisions`. Returned by `sphere_approximation`. |
+
 ## Errors
 
 | Error | When |

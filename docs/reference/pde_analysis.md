@@ -89,19 +89,21 @@ function's comment gives its exact conditions.
 
 | Error | Where it is returned |
 |---|---|
-| `domain_error` | `make_pde` (no variables, more than 6, names not distinct letters, `e` or `pi`, order above 8); `derivative_symbol`; `derivatives_in` and `derivative_orders` give nothing for a malformed equation; `pde_residual`; `verify_implicit_solution` (an equation that is not valid); `principal_part` (order not 2); `characteristic_slopes` (not two variables); `characteristic_system` (not first order); `trace_characteristic` (see the table); `complete_integral` (not first order); `solve_transport`; `conservation_law_solution`; `breaking_time`; `evolution_symbol` (not two variables); `dalembert_solution`; `travelling_wave_reduction`; `scaling_symmetries` (no derivative); `similarity_reduction`; `fundamental_solution` (dimension outside 1 to 3); `laplace_green_function` (dimension outside 2 to 3); `rational_null_space` |
+| `domain_error` | `make_pde` (no variables, more than 6, names not distinct letters, `e` or `pi`, order above 8); `derivative_symbol`; `pde_residual`; `verify_implicit_solution` (an equation that is not valid); `principal_part` (order not 2); `characteristic_slopes` (not two variables); `characteristic_system` (not first order); `trace_characteristic` (see the table); `complete_integral` (not first order); `solve_transport`; `conservation_law_solution`; `breaking_time`; `evolution_symbol` (not two variables); `dalembert_solution`; `travelling_wave_reduction`; `scaling_symmetries` (no derivative); `similarity_reduction`; `fundamental_solution` (dimension outside 1 to 3); `laplace_green_function` (dimension outside 2 to 3); `rational_null_space` |
 | `not_implemented` | `classify_pde` (a value that is not rational); `jet_derivative` (total order above 16); `evolution_symbol` (variable coefficients); `dalembert_solution`; `scaling_symmetries`; `complete_integral`; `solve_transport`; `conservation_law_solution`; `exact_solution` (proof fails) |
 
 ## Example
 
-The tests build equations with the helpers `pde` and `e`, which parse the text and call `make_pde`. The calls below
-are copied from the tests:
+The tests build equations with the helpers `pde` and `e`, which parse the text and call `make_pde`. From
+`tests/pde_analysis_tests.cpp`, in the `equations` test:
 
 ```cpp
 const Pde p = pde("u_tx + u*u_x", {"x", "t"});
 t.expect(p.equation == e("u_xt + u*u_x"), "the standard order of the letters");
 t.expect(derivative_orders(p, "u_xxt") == DerivativeOrders{2, 1}, "u_xxt");
 ```
+
+The equation written as u_tx + u*u_x is stored as u_xt + u*u_x, and u_xxt has the orders 2 in x and 1 in t.
 
 ## Verification
 

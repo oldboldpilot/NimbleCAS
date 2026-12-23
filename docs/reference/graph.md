@@ -44,6 +44,27 @@ final answer that does not fit `int64` is an overflow.
 A negative undirected edge can be walked there and back, so for `bellman_ford` and
 `floyd_warshall` it is a negative cycle.
 
+## Result types and graph accessors
+
+| Name | Fields and members |
+| :--- | :--- |
+| `Graph::edge_count()`, `Graph::is_directed()` | The number of edges; whether the graph is directed. |
+| `Components` | `label` (the component of each vertex, numbered 0 to count - 1) and `count`. |
+| `TopologicalOrder` | `order` (the lexicographically smallest topological order) and `cycle` (the edges of a directed cycle). Exactly one is non-empty, unless the graph has no vertices. |
+| `CutStructure` | `bridges` and `articulation_points`, both ascending. |
+| `Bipartition` | `side` (0 or 1 for each vertex; empty if the graph is not bipartite) and `odd_cycle` (empty if it is bipartite). |
+| `EulerWalk` | `edges` (each edge once) and `vertices` (one more than the edges; empty if there are no edges). |
+| `SpanningForest` | `edges` (ascending) and `weight`. |
+| `ShortestPaths` | `distance` (`nullopt` for an unreachable vertex), `predecessor` (the last edge of a shortest path) and `negative_cycle` (non-empty when there is no shortest path). |
+| `AllPairsPaths` | `distance[from][to]`, and `negative_cycle`; `distance` is empty when there is a negative cycle. |
+| `MaxFlow` | `value`, `flow` (per edge; negative against the edge direction), `source_side` (1 for the vertices on the source side of a minimum cut) and `cut` (the edges leaving that side). |
+| `CostFlow` | `value`, `cost` and `flow` (per edge). |
+| `BipartiteMatching` | `edges` (a maximum matching) and `cover` (a vertex cover of the same size, ascending). |
+| `Matching` | `edges` (a maximum matching) and `barrier` (the Tutte-Berge witness: the size is (n + |barrier| - odd components of G - barrier) / 2). |
+| `Assignment` | `column` (the column given to each row, all different) and `total`. |
+| `Colouring` | `colour` (a proper colouring with `colours` colours), `colours`, and `lower_bound` (no proper colouring uses fewer). `chromatic_number()` returns the number when the two meet, else `nullopt`. |
+| `Clique` | `vertices` (pairwise adjacent, ascending) and `upper_bound`. `clique_number()` returns the size when it meets the bound, else `nullopt`. |
+
 ## Limits
 
 | Function | Limit |

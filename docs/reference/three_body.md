@@ -35,6 +35,15 @@ linearly stable when both are real and at most 1 in magnitude. `periodic_orbit` 
 and a period only if the state returns to itself within `1e-7` times the larger of 1 and the
 stability indices.
 
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `Body` | `mass` and `state` (a `State`). Input to `nbody_integrate` and `nbody_invariants`. |
+| `Invariants` | `energy`, `momentum`, `angular_momentum` and `centre_of_mass`. Returned by `nbody_invariants`. |
+| `PeriodicOrbit` | `state` (on the x-z plane, crossing it at right angles), `period`, `jacobi` (the Jacobi constant), `monodromy` (a 6 by 6 matrix), `stability` (the pairs of multipliers other than the pair at 1, as (lambda + 1/lambda) / 2, the larger in magnitude first) and `stability_imaginary` (their common imaginary part, when the two are complex conjugates). |
+| `Segment` | `from` and `to`, two points (x, y) of a line segment of the zero-velocity curve. Returned by `zero_velocity_curve`. |
+
 ## Limits
 
 - Lissajous orbits are the linear motion only. Invariant tori about periodic orbits, the

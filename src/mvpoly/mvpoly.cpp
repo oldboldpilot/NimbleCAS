@@ -1,9 +1,345 @@
-// Implementation of nimblecas.mvpoly: exact division and the gcd.
+// Implementation of nimblecas.mvpoly: polynomials, exact division and the gcd.
 // @author Olumuyiwa Oluwasanmi
 
 module nimblecas.mvpoly;
 
 namespace nimblecas {
+namespace {
+
+// Variables in order, each once, with a positive exponent.
+auto canonicalise(Monomial& m) -> void {
+    const bool done = std::ranges::is_sorted(m.powers, std::ranges::less_equal{}, [](const auto& power) -> const std::string& { return power.first; }) &&
+                      std::ranges::none_of(m.powers, [](const auto& power) { return power.second == 0; });
+    if (done) {
+        return;
+    }
+    std::ranges::sort(m.powers, {}, [](const auto& power) -> const std::string& { return power.first; });
+    std::vector<std::pair<std::string, std::size_t>> out;
+    for (auto& [name, e] : m.powers) {
+        if (e == 0) continue;
+        if (!out.empty() && out.back().first == name) {
+            out.back().second = add_saturating(out.back().second, e);
+        } else {
+            out.emplace_back(std::move(name), e);
+        }
+    }
+    m.powers = std::move(out);
+}
+
+// Terms made from others by a product or a derivative are in order already: there only a
+// degree that saturates can disturb it.
+auto sort_terms(std::vector<MvTerm>& terms) -> void {
+    const auto before = [](const MvTerm& a, const MvTerm& b) { return Monomial::grevlex(a.mon, b.mon) > 0; };
+    if (!std::ranges::is_sorted(terms, before)) {
+        std::ranges::sort(terms, before);
+    }
+}
+
+// Terms in order, with those of one monomial added.
+auto collected(std::vector<MvTerm> terms) -> std::vector<MvTerm> {
+    std::vector<MvTerm> merged;
+    merged.reserve(terms.size());
+    for (MvTerm& t : terms) {
+        if (t.coeff.is_zero()) {
+            continue;
+        }
+        if (!merged.empty() && merged.back().mon == t.mon) {
+            merged.back().coeff = merged.back().coeff.add(t.coeff);
+            if (merged.back().coeff.is_zero()) {
+                merged.pop_back();
+            }
+        } else {
+            merged.push_back(std::move(t));
+        }
+    }
+    return merged;
+}
+
+// The sum of two lists of terms in canonical form.
+auto combined(std::vector<MvTerm> a, std::vector<MvTerm> b) -> std::vector<MvTerm> {
+    if (a.empty() || b.empty()) {
+        return a.empty() ? std::move(b) : std::move(a);
+    }
+    std::vector<MvTerm> out;
+    out.reserve(a.size() + b.size());
+    auto i = a.begin();
+    auto j = b.begin();
+    while (i != a.end() && j != b.end()) {
+        const auto order = Monomial::grevlex(i->mon, j->mon);
+        if (order == 0) {
+            i->coeff = i->coeff.add(j->coeff);
+            ++j;
+            if (i->coeff.is_zero()) {
+                ++i;
+                continue;
+            }
+        }
+        out.push_back(std::move(order >= 0 ? *i++ : *j++));
+    }
+    std::ranges::move(i, a.end(), std::back_inserter(out));
+    std::ranges::move(j, b.end(), std::back_inserter(out));
+    return out;
+}
+
+// The product of two lists of terms in canonical form, the first not empty: half and half.
+auto product(std::span<const MvTerm> a, std::span<const MvTerm> b) -> std::vector<MvTerm> {
+    if (a.size() > 1) {
+        const std::size_t half = a.size() / 2;
+        return combined(product(a.first(half), b), product(a.subspan(half), b));
+    }
+    std::vector<MvTerm> row;
+    row.reserve(b.size());
+    for (const MvTerm& t : b) {
+        row.push_back({a.front().mon.multiply(t.mon), a.front().coeff.multiply(t.coeff)});
+    }
+    sort_terms(row);
+    return collected(std::move(row));
+}
+
+}  // namespace
+
+auto Monomial::grevlex(const Monomial& a, const Monomial& b) -> std::strong_ordering {
+    if (const auto degrees = a.total_degree() <=> b.total_degree(); degrees != 0) {
+        return degrees;
+    }
+    // From the last variable back. One that only one of them has decides against that one.
+    auto i = a.powers.rbegin();
+    auto j = b.powers.rbegin();
+    for (; i != a.powers.rend() && j != b.powers.rend(); ++i, ++j) {
+        if (const auto names = i->first <=> j->first; names != 0) {
+            return names > 0 ? std::strong_ordering::less : std::strong_ordering::greater;
+        }
+        if (i->second != j->second) {
+            return j->second <=> i->second;
+        }
+    }
+    if (i != a.powers.rend()) {
+        return std::strong_ordering::less;
+    }
+    return j != b.powers.rend() ? std::strong_ordering::greater : std::strong_ordering::equal;
+}
+
+auto MvPoly::in_order(std::vector<MvTerm> terms) -> MvPoly {
+    MvPoly p;
+    p.terms_ = std::move(terms);
+    return p;
+}
+
+// --- Monomial and MvPoly ------------------------------------------------------
+
+auto Monomial::total_degree() const noexcept -> std::size_t {
+    std::size_t d = 0;
+    for (const auto& [_, e] : powers) d = add_saturating(d, e);
+    return d;
+}
+
+auto Monomial::degree_in(std::string_view var) const noexcept -> std::size_t {
+    for (const auto& [v, e] : powers) {
+        if (v == var) return e;
+    }
+    return 0;
+}
+
+auto Monomial::multiply(const Monomial& other) const -> Monomial {
+    Monomial res;
+    res.powers.reserve(powers.size() + other.powers.size());
+    auto a = powers.begin();
+    auto b = other.powers.begin();
+    while (a != powers.end() && b != other.powers.end()) {
+        if (const auto order = a->first <=> b->first; order != 0) {
+            res.powers.push_back(order < 0 ? *a++ : *b++);
+        } else {
+            res.powers.emplace_back(a->first, add_saturating(a->second, b->second));
+            ++a;
+            ++b;
+        }
+    }
+    res.powers.insert(res.powers.end(), a, powers.end());
+    res.powers.insert(res.powers.end(), b, other.powers.end());
+    return res;
+}
+
+auto Monomial::divisible_by(const Monomial& other) const noexcept -> bool {
+    for (const auto& [v, e] : other.powers) {
+        if (degree_in(v) < e) return false;
+    }
+    return true;
+}
+
+auto Monomial::divide_exact(const Monomial& other) const -> std::optional<Monomial> {
+    if (!divisible_by(other)) return std::nullopt;
+    Monomial res;
+    for (const auto& [v, e] : powers) {
+        const std::size_t oe = other.degree_in(v);
+        if (e > oe) {
+            res.powers.emplace_back(v, e - oe);
+        }
+    }
+    return res;
+}
+
+auto Monomial::without_var(std::string_view var) const -> Monomial {
+    Monomial res;
+    for (const auto& [v, e] : powers) {
+        if (v != var) res.powers.emplace_back(v, e);
+    }
+    return res;
+}
+
+auto Monomial::grevlex_greater(const Monomial& a, const Monomial& b) -> bool {
+    return grevlex(a, b) > 0;
+}
+
+auto MvPoly::constant(BigRational c) -> MvPoly {
+    MvPoly p;
+    if (!c.is_zero()) {
+        p.terms_.push_back(MvTerm{Monomial{}, std::move(c)});
+    }
+    return p;
+}
+
+auto MvPoly::variable(std::string name, std::size_t exp) -> MvPoly {
+    if (exp == 0) return one();
+    MvPoly p;
+    Monomial m;
+    m.powers.emplace_back(std::move(name), exp);
+    p.terms_.push_back(MvTerm{std::move(m), BigRational::from_int(1)});
+    return p;
+}
+
+auto MvPoly::from_terms(std::vector<MvTerm> terms) -> MvPoly {
+    for (MvTerm& t : terms) {
+        canonicalise(t.mon);
+    }
+    sort_terms(terms);
+    return in_order(collected(std::move(terms)));
+}
+
+auto MvPoly::constant_value() const -> BigRational {
+    if (terms_.empty()) return BigRational{};
+    for (const auto& t : terms_) {
+        if (t.mon.is_one()) return t.coeff;
+    }
+    return BigRational{};
+}
+
+auto MvPoly::variables() const -> std::vector<std::string> {
+    std::vector<std::string> vars;
+    for (const auto& t : terms_) {
+        for (const auto& [v, _] : t.mon.powers) {
+            vars.push_back(v);
+        }
+    }
+    std::ranges::sort(vars);
+    const auto [f, l] = std::ranges::unique(vars);
+    vars.erase(f, l);
+    return vars;
+}
+
+auto MvPoly::total_degree() const noexcept -> std::size_t {
+    std::size_t d = 0;
+    for (const auto& t : terms_) {
+        d = std::max(d, t.mon.total_degree());
+    }
+    return d;
+}
+
+auto MvPoly::degree_in(std::string_view var) const noexcept -> std::size_t {
+    std::size_t d = 0;
+    for (const auto& t : terms_) {
+        d = std::max(d, t.mon.degree_in(var));
+    }
+    return d;
+}
+
+auto MvPoly::operator-() const -> MvPoly {
+    MvPoly out = *this;
+    for (auto& t : out.terms_) t.coeff = t.coeff.negate();
+    return out;
+}
+
+auto MvPoly::operator+(const MvPoly& rhs) const -> MvPoly {
+    return in_order(combined(terms_, rhs.terms_));
+}
+
+auto MvPoly::operator-(const MvPoly& rhs) const -> MvPoly {
+    return *this + (-rhs);
+}
+
+auto MvPoly::operator*(const MvPoly& rhs) const -> MvPoly {
+    return is_zero() || rhs.is_zero() ? zero() : in_order(product(terms_, rhs.terms_));
+}
+
+auto MvPoly::scalar_mul(const BigRational& s) const -> MvPoly {
+    if (s.is_zero() || is_zero()) return zero();
+    MvPoly out = *this;
+    for (auto& t : out.terms_) t.coeff = t.coeff.multiply(s);
+    return out;
+}
+
+auto MvPoly::pow(std::size_t n) const -> MvPoly {
+    MvPoly res = one();
+    MvPoly base = *this;
+    while (n > 0) {
+        if (n & 1U) res = res * base;
+        n >>= 1U;
+        if (n > 0) base = base * base;
+    }
+    return res;
+}
+
+auto MvPoly::monic() const -> MvPoly {
+    if (is_zero()) return zero();
+    auto lc = terms_.front().coeff;
+    auto inv = lc.reciprocal();
+    if (!inv) return *this;
+    return scalar_mul(*inv);
+}
+
+auto MvPoly::evaluate(const std::unordered_map<std::string, BigRational>& env) const -> Result<BigRational> {
+    BigRational sum;
+    for (const auto& t : terms_) {
+        BigRational term_val = t.coeff;
+        for (const auto& [v, e] : t.mon.powers) {
+            auto it = env.find(v);
+            if (it == env.end()) {
+                return make_error<BigRational>(MathError::domain_error);
+            }
+            if (e > kMaxMvExponent) {
+                return make_error<BigRational>(MathError::not_implemented);
+            }
+            auto p = it->second.pow(static_cast<std::int64_t>(e));
+            if (!p) return make_error<BigRational>(p.error());
+            term_val = term_val.multiply(*p);
+        }
+        sum = sum.add(term_val);
+    }
+    return sum;
+}
+
+auto MvPoly::partial_derivative(std::string_view var) const -> MvPoly {
+    std::vector<MvTerm> out;
+    for (const auto& t : terms_) {
+        const std::size_t e = t.mon.degree_in(var);
+        if (e == 0) continue;
+        MvTerm d{t.mon, t.coeff.multiply(BigRational::from_bigint(BigInt::from_u64(e)))};
+        const auto place = std::ranges::find(d.mon.powers, var, [](const auto& power) { return std::string_view{power.first}; });
+        if (--place->second == 0) {
+            d.mon.powers.erase(place);
+        }
+        out.push_back(std::move(d));
+    }
+    sort_terms(out);
+    return in_order(std::move(out));
+}
+
+auto MvPoly::operator==(const MvPoly& other) const -> bool {
+    return std::ranges::equal(terms_, other.terms_, [](const MvTerm& a, const MvTerm& b) {
+        return a.coeff == b.coeff && a.mon == b.mon;
+    });
+}
+
+// --- With limits --------------------------------------------------------------
 
 auto exact_divide(const MvPoly& a, const MvPoly& b) -> Result<MvPoly> {
     if (b.is_zero()) {

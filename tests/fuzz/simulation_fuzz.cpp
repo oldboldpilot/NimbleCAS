@@ -198,6 +198,36 @@ auto transformer_law(std::int64_t seed) -> Verdict {
     return follows(m, 1, {{"r.v", constant(v / n)}, {"t.i1", constant(v / (n * n * r))}}, 1e-9);
 }
 
+// The four controlled sources, controlled by a source across the control pins (voltage) or by
+// the current of a resistor in series with them, each into a resistor.
+auto controlled_law(std::int64_t seed) -> Verdict {
+    Random x(seed);
+    const double v = x.between(-10, 10);
+    const double gain = x.between(-5, 5);
+    const double control = x.between(1, 100);
+    const double load = x.between(1, 100);
+    const auto kind = x.below(4);
+    const bool by_current = kind >= 2;
+    const auto part = kind == 0   ? voltage_controlled_voltage_source("k", gain)
+                      : kind == 1 ? voltage_controlled_current_source("k", gain)
+                      : kind == 2 ? current_controlled_voltage_source("k", gain)
+                                  : current_controlled_current_source("k", gain);
+    Model m{.components = {voltage_source("s", num(v)), part, resistor("r", load), ground("g")},
+            .connections = {{"g.p", "s.n"}, {"k.n1", "g.p"}, {"k.p2", "r.p"}, {"r.n", "g.p"},
+                            {"k.n2", "g.p"}}};
+    if (by_current) {
+        m.components.push_back(resistor("in", control));
+        m.connections.emplace_back("s.p", "in.p");
+        m.connections.emplace_back("in.n", "k.p1");
+    } else {
+        m.connections.emplace_back("s.p", "k.p1");
+    }
+    const double input = by_current ? v / control : v;
+    // A current into p2 comes out of the load.
+    const double want = kind == 0 || kind == 2 ? gain * input : -gain * input * load;
+    return follows(m, 1, {{"r.v", constant(want)}}, 1e-9);
+}
+
 auto op_amp_law(std::int64_t seed) -> Verdict {
     Random x(seed);
     const double v = x.between(-1, 1);
@@ -703,6 +733,10 @@ auto main() -> int {
         .function("ideal_diode", ideal_diode_law, seed)
         .function("ideal_switch", switch_law, seed)
         .function("transformer", transformer_law, seed)
+        .function("voltage_controlled_voltage_source", controlled_law, seed)
+        .function("voltage_controlled_current_source", controlled_law, seed)
+        .function("current_controlled_voltage_source", controlled_law, seed)
+        .function("current_controlled_current_source", controlled_law, seed)
         .function("op_amp", op_amp_law, seed)
         .function("dc_motor", motor_law, seed)
         .function("mass", mass_law, seed)

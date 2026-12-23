@@ -100,6 +100,10 @@ Wire representation for dispatching a per-prime GCD image calculation to a worke
 | `encode_image_result` | `auto encode_image_result(const ZpImage& res) -> Result<std::vector<std::byte>>` | Encodes an `ImageResult` payload (magic `NCGI`, version 1, little-endian). |
 | `decode_image_result` | `auto decode_image_result(std::span<const std::byte> bytes) -> Result<ZpImage>` | Decodes and validates an `ImageResult` payload. |
 
+## Prime schedule
+
+`PrimeSchedule::next()` returns the next prime in the window (2^30, 2^31). When the window is used up it returns `MathError::overflow`. The window is a fixed size, so more primes cannot be found there; this is a capacity limit, not bad input.
+
 ## Error model
 
 | Condition | Error |

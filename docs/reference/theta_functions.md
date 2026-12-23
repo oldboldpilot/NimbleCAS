@@ -6,8 +6,8 @@ Source: `src/theta_functions/theta_functions.cppm` (interface) and `src/theta_fu
 
 The theta functions of Jacobi for a complex argument and a complex lattice parameter, with their
 derivatives in z, and the theta functions of Neville (DLMF chapter 20). The nome is q = exp(i pi tau),
-and the period in z is 2 pi. Every function returns a `Result` and reports a `MathError` for an
-argument outside its stated domain.
+and the period in z is 2 pi. Every function except `wide_theta` returns a `Result` and reports a
+`MathError` for an argument outside its stated domain.
 
 | Function | Definition | Domain |
 |---|---|---|
@@ -38,14 +38,11 @@ the derivative order is above 12.
 
 ## Example
 
-From `tests/theta_functions_tests.cpp`: `complex_theta(1, {0.5, 0.25}, {0.3, 0.8}, 0)` is
-0.4628799737607966566 + 0.345670704855373794 i. The test checks it to a relative error of 4e-16.
+From `tests/theta_functions_tests.cpp` (function `jacobi`): the test checks `complex_theta(1, {0.5, 0.25}, {0.3, 0.8}, 0)`
+against 0.4628799737607966566 + 0.345670704855373794 i to a relative error of 4e-16 of the modulus.
 
 ```cpp
-import std;
-import nimblecas.core;
-import nimblecas.theta_functions;
-
-// 0.4628799737607966566 + 0.345670704855373794 i
-auto t1 = nimblecas::complex_theta(1, {0.5, 0.25}, {0.3, 0.8}, 0);  // Result<std::complex<double>>
+near(t, complex_theta(1, {0.5, 0.25}, {0.3, 0.8}, 0), {0.4628799737607966566, 0.345670704855373794}, "complex_theta");
 ```
+
+The value is 0.4628799737607966566 + 0.345670704855373794 i.

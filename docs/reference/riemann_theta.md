@@ -10,7 +10,8 @@ imaginary part is positive definite, and a vector z of g values, the sum is over
     theta[alpha, beta](z | Omega) = sum over n in Z^g of
         exp(2 pi i ((n + alpha) . Omega . (n + alpha) / 2 + (n + alpha) . (z + beta)))
 
-The characteristic (alpha, beta) is optional. It defaults to zero. The matrix Omega is given by rows,
+The overload with a `ThetaCharacteristic` gives alpha and beta; the overload without one uses the zero
+characteristic. The matrix Omega is given by rows,
 with g^2 entries. Every function returns a `Result` and reports a `MathError` for an argument outside
 its stated domain.
 
@@ -42,20 +43,14 @@ ellipsoid has more than 200000 points. An imaginary part near singular gives the
 
 ## Example
 
-From `tests/riemann_theta_tests.cpp`: with z = {0.25 + 0.5 i, -0.75 + 0.125 i} and Omega by rows
-{0.5 + 1.0 i, 0.25 - 0.25 i, 0.25 - 0.25 i, -1.0 + 0.75 i}, the value of `riemann_theta` is
-0.9957784847473150424 + 0.17364529815622626216 i. The test checks it to a relative error of 4e-16.
+From `tests/riemann_theta_tests.cpp` (function `direct_sums`, with the constants `kZ` and `kOmega` above it):
+the test checks `riemann_theta(kZ, kOmega)` against 0.9957784847473150424 + 0.17364529815622626216 i to a
+relative error of 4e-16 of the modulus.
 
 ```cpp
-import std;
-import nimblecas.core;
-import nimblecas.riemann_theta;
-
-using Complex = std::complex<double>;
-
-const std::vector<Complex> z{{0.25, 0.5}, {-0.75, 0.125}};
-const std::vector<Complex> omega{{0.5, 1.0}, {0.25, -0.25}, {0.25, -0.25}, {-1.0, 0.75}};
-
-// 0.9957784847473150424 + 0.17364529815622626216 i
-auto theta = nimblecas::riemann_theta(z, omega);  // Result<std::complex<double>>
+const std::vector<Complex> kZ{{0.25, 0.5}, {-0.75, 0.125}};
+const std::vector<Complex> kOmega{{0.5, 1.0}, {0.25, -0.25}, {0.25, -0.25}, {-1.0, 0.75}};
+near(t, riemann_theta(kZ, kOmega), {0.9957784847473150424, 0.17364529815622626216}, "two variables");
 ```
+
+The value is 0.9957784847473150424 + 0.17364529815622626216 i.

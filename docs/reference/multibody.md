@@ -134,19 +134,20 @@ the interface and the implementation only.
 
 ## Example
 
-From the torque-free symmetric top test. The test's `run` helper calls
-`simulate_mechanism(m, end, {.samples = samples})` and returns the `Motion`, or an empty one on
-failure. `diagonal(2, 2, 3)` is the test helper that returns `{{{2, 0, 0}, {0, 2, 0}, {0, 0, 3}}}`.
+From the torque-free symmetric top test in `tests/multibody_tests.cpp` (the test named `torque-free symmetric top`). The test's `run` helper calls `simulate_mechanism(m, end, {.samples = samples})` and
+returns the `Motion`, or an empty one on failure. `diagonal(2, 2, 3)` is the test helper that returns
+`{{{2, 0, 0}, {0, 2, 0}, {0, 0, 3}}}`. The test checks the body-frame angular velocity at t = 4 against
+`(0.4 cos 10, 0.4 sin 10, 5)`.
 
 ```cpp
-using namespace nimblecas;
-using namespace nimblecas::sim;
-const Mechanism m{.bodies = {{.name = "top", .inertia = diagonal(2, 2, 3),
-                              .angular_velocity = {0.4, 0, 5}}},
-                  .joints = {}, .loads = {}, .gravity = {0, 0, 0}};
-const auto r = run(t, m, 4, 9);
-const auto& last = r.states.back().front();  // at t = 4
+                  const Mechanism m{.bodies = {{.name = "top", .inertia = diagonal(2, 2, 3),
+                                                .angular_velocity = {0.4, 0, 5}}},
+                                    .joints = {}, .loads = {}, .gravity = {0, 0, 0}};
+                  const auto r = run(t, m, 4, 9);
+                  const auto& last = r.states.back().front();
 ```
+
+The last state is the body state at t = 4.
 
 ## Known answers
 

@@ -22,9 +22,6 @@
 //   * gcd(|num_|, den_) == 1 — always fully reduced (lowest terms);
 //   * the canonical zero is 0/1.
 
-module;
-#include <cassert>
-
 export module nimblecas.bigrational;
 
 import std;
@@ -87,7 +84,7 @@ public:
     // b, d > 0 the sign of a*d - c*b is the sign of the true difference, so no direction
     // flip is ever needed and the ordering is total.
     [[nodiscard]] auto operator<=>(const BigRational& o) const -> std::strong_ordering {
-        return num_.multiply(o.den_) <=> o.num_.multiply(den_);
+        return den_ == o.den_ ? num_ <=> o.num_ : num_.multiply(o.den_) <=> o.num_.multiply(den_);
     }
     // Canonical form (reduced, den_ > 0) makes equality a plain field-wise compare.
     [[nodiscard]] auto operator==(const BigRational& o) const -> bool {
@@ -98,6 +95,9 @@ private:
     // Raw constructor: assumes num/den already satisfy the class invariants.
     BigRational(BigInt num, BigInt den) : num_(std::move(num)), den_(std::move(den)) {}
 
+    // *this + o, or - o if negative.
+    [[nodiscard]] auto sum(const BigRational& o, bool negative) const -> BigRational;
+
     // Reduce num/den to canonical form (den != 0 required): move any sign onto the
     // numerator, then divide both through by their gcd.
     [[nodiscard]] static auto normalise(BigInt num, BigInt den) -> BigRational;
@@ -105,129 +105,5 @@ private:
     BigInt num_;                      // 0 by default; carries the value's sign
     BigInt den_ = BigInt::from_u64(1);  // 1 by default; invariant: den_ > 0
 };
-
-}  // namespace nimblecas
-
-// ===========================================================================
-// Implementation.
-// ===========================================================================
-namespace nimblecas {
-namespace {
-
-// Integer quotient a / b for a divisor known to be non-zero (asserts otherwise). Used
-// for the gcd reduction in normalise() (where the division is exact) and for the scaled
-// long division inside to_double() (where it truncates). BigInt::divide only fails on a
-// zero divisor, which the callers rule out.
-[[nodiscard]] auto divide_checked(const BigInt& a, const BigInt& b) -> BigInt {
-    auto q = a.divide(b);
-    assert(q.has_value() && "divide_checked requires a non-zero divisor");
-    return *q;
-}
-
-}  // namespace
-
-// --- Factories --------------------------------------------------------------
-
-auto BigRational::from_bigint(const BigInt& n) -> BigRational {
-    // n/1 is already canonical: gcd(|n|, 1) == 1 and the denominator is positive.
-    return BigRational{n, BigInt::from_u64(1)};
-}
-
-auto BigRational::from_int(std::int64_t v) -> BigRational {
-    return from_bigint(BigInt::from_i64(v));
-}
-
-auto BigRational::make(BigInt num, BigInt den) -> Result<BigRational> {
-    if (den.is_zero()) {
-        return make_error<BigRational>(MathError::division_by_zero);
-    }
-    return normalise(std::move(num), std::move(den));
-}
-
-auto BigRational::from_string(std::string_view s) -> Result<BigRational> {
-    const auto slash = s.find('/');
-    if (slash == std::string_view::npos) {
-        auto n = BigInt::from_string(s);  // bare integer
-        if (!n) {
-            return make_error<BigRational>(n.error());  // syntax_error
-        }
-        return from_bigint(*n);
-    }
-    // "num/den": both sides must parse; a trailing/leading empty side or a second '/'
-    // (which would land in the denominator substring) fails BigInt::from_string.
-    auto n = BigInt::from_string(s.substr(0, slash));
-    auto d = BigInt::from_string(s.substr(slash + 1));
-    if (!n || !d) {
-        return make_error<BigRational>(MathError::syntax_error);
-    }
-    return make(std::move(*n), std::move(*d));  // a "0" denominator -> division_by_zero
-}
-
-auto BigRational::normalise(BigInt num, BigInt den) -> BigRational {
-    // Caller guarantees den != 0. Move the sign onto the numerator so den_ > 0.
-    if (den.is_negative()) {
-        num = num.negate();
-        den = den.negate();
-    }
-    // BigInt::gcd is sign-independent and non-negative; den != 0 makes it >= 1, so both
-    // divisions below are exact and cannot divide by zero.
-    const BigInt g = BigInt::gcd(num, den);
-    return BigRational{divide_checked(num, g), divide_checked(den, g)};
-}
-
-// --- Accessors --------------------------------------------------------------
-
-auto BigRational::to_string() const -> std::string {
-    if (is_integer()) {
-        return num_.to_string();
-    }
-    return std::format("{}/{}", num_.to_string(), den_.to_string());
-}
-
-// --- Arithmetic -------------------------------------------------------------
-
-auto BigRational::add(const BigRational& o) const -> BigRational {
-    // a/b + c/d = (a*d + c*b) / (b*d); b, d > 0 so the new denominator is positive.
-    BigInt n = num_.multiply(o.den_).add(o.num_.multiply(den_));
-    BigInt d = den_.multiply(o.den_);
-    return normalise(std::move(n), std::move(d));
-}
-
-auto BigRational::subtract(const BigRational& o) const -> BigRational {
-    BigInt n = num_.multiply(o.den_).subtract(o.num_.multiply(den_));
-    BigInt d = den_.multiply(o.den_);
-    return normalise(std::move(n), std::move(d));
-}
-
-auto BigRational::multiply(const BigRational& o) const -> BigRational {
-    return normalise(num_.multiply(o.num_), den_.multiply(o.den_));
-}
-
-auto BigRational::negate() const -> BigRational {
-    // Negating the numerator leaves den_ > 0 and the gcd unchanged: already canonical.
-    return BigRational{num_.negate(), den_};
-}
-
-// --- Division / powers ------------------------------------------------------
-
-auto BigRational::divide(const BigRational& o) const -> Result<BigRational> {
-    if (o.is_zero()) {
-        return make_error<BigRational>(MathError::division_by_zero);
-    }
-    // (a/b) / (c/d) = (a*d) / (b*c); b*c != 0 here, and normalise() fixes the sign when
-    // c is negative.
-    BigInt n = num_.multiply(o.den_);
-    BigInt d = den_.multiply(o.num_);
-    return normalise(std::move(n), std::move(d));
-}
-
-auto BigRational::reciprocal() const -> Result<BigRational> {
-    if (is_zero()) {
-        return make_error<BigRational>(MathError::division_by_zero);
-    }
-    // Swap numerator and denominator; normalise() moves the sign back onto the numerator
-    // when num_ was negative.
-    return normalise(den_, num_);
-}
 
 }  // namespace nimblecas

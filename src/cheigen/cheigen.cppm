@@ -4,55 +4,27 @@
 //
 // nimblecas.numeigen answers the same question for a REAL matrix. This module extends the
 // numeric spectrum to an exact ComplexMatrix (entries in the Gaussian rationals Q + Qi)
-// without writing a second QR: it uses the classical real-embedding trick. An n x n complex
-// matrix M = A + iB (A, B real n x n) maps to the 2n x 2n REAL matrix
+// for the Hermitian routes by the classical real embedding: an n x n complex matrix
+// M = A + iB maps to the 2n x 2n REAL matrix
 //
 //         R = [ A  -B ]
 //             [ B   A ]
 //
-// whose spectrum is exactly the spectrum of M together with its complex conjugate — i.e.
-// every eigenvalue of M appears in R alongside its conjugate. Feeding R to
-// nimblecas.numeigen::eigenvalues_qr therefore yields all 2n numbers, and M's own n
-// eigenvalues are recovered from them (see below). No new eigensolver is introduced; the
-// battle-tested real Jacobi / Francis QR of nimblecas.numeigen does all the arithmetic.
+// whose spectrum is that of M together with its complex conjugate. The other matrices go to
+// the complex Schur decomposition of nimblecas.eigensolve.
 //
-// HONESTY BOUNDARY (Rule 32). The eigenvalues of a general complex matrix are irrational /
-// complex in general and have NO exact Gaussian-rational representation, so — exactly like
-// nimblecas.numeigen — the results here are NUMERIC (std::complex<double>) approximations,
-// never dressed up as exact. The one place exactness is lost is the entrywise conversion of
-// each Gaussian-rational Complex to a double when building the embedding R; everything
-// downstream is floating point.
+// HONESTY BOUNDARY (Rule 32). Eigenvalues of a complex matrix have in general no exact
+// Gaussian-rational representation, so the results are NUMERIC (std::complex<double>)
+// approximations. A repeated eigenvalue without a full set of eigenvectors is found to about
+// the square root (or a higher root) of the rounding unit only.
 //
-// STRUCTURE is exploited for BOTH correctness and honesty, decided on the EXACT matrix
-// before any float ever appears, via three disjoint dispatch paths:
-//   * Hermitian (verified by ComplexMatrix::is_hermitian on the exact entries) => the
-//     spectrum is REAL. R is then symmetric, so numeigen's Jacobi path returns real
-//     eigenvalues with imaginary part EXACTLY 0.0 (not "≈ 0"), each doubled; we de-duplicate
-//     the doubled spectrum and return honest reals.
-//   * skew-Hermitian (is_skew_hermitian) => the spectrum is purely IMAGINARY, recovered
-//     EXACTLY: iM is Hermitian when M is skew-Hermitian ((iM)† = -i M† = -i(-M) = iM), so we
-//     run the Hermitian path on iM for its real eigenvalues μₖ and return λₖ = -iμₖ (real part
-//     EXACTLY 0.0). This is unambiguous — it never touches the general embedding recovery.
-//   * general (neither of the above; includes unitary and normal) => the eigenvalues are
-//     recovered from R's spectrum by selecting the candidates that satisfy M's characteristic
-//     equation, det(λI − M) ≈ 0. For a unitary M these additionally lie on the unit circle
-//     |λ| = 1 (documented; not faked — the magnitudes are the numeric ones produced).
-// A block that fails to converge surfaces as an honest MathError::not_implemented (inherited
-// from numeigen), never a partial or invented spectrum.
-//
-// RECOVERY (general path) and its HONEST LIMIT. R is real, so spec(R) is closed under
-// conjugation: spec(R) = spec(M) ⊎ conj(spec(M)). M's own half is the subset annihilating
-// M's characteristic polynomial, so we select the R-eigenvalues with |det(λI − M)| ≈ 0. In
-// GENERAL POSITION exactly n of the 2n candidates qualify and none is the conjugate of
-// another — those n ARE spec(M), each satisfying det(λI − M) ≈ 0. But when M's EXACT spectrum
-// is itself CLOSED UNDER CONJUGATION, the embedding is genuinely lossy: diag(i,i) and
-// diag(i,−i) both produce R-spectrum {i,i,−i,−i}, so M is not recoverable from R alone. This
-// case — which includes EVERY real matrix that has complex-conjugate eigenvalues (e.g.
-// [[1,−2],[2,1]] with spectrum {1±2i}) — is detected (the selection has size ≠ n, or a
-// selected non-real λ has its conjugate also selected) and returns an honest
-// MathError::not_implemented. It NEVER returns a wrong multiset. For a REAL matrix with
-// complex eigenvalues, call nimblecas.numeigen::eigenvalues_qr directly, which solves the
-// real problem without the embedding's conjugate ambiguity.
+// STRUCTURE is decided on the EXACT matrix before any float appears:
+//   * Hermitian => the spectrum is REAL. R is then symmetric, numeigen's Jacobi path returns
+//     real eigenvalues, each twice, and the doubling is taken out.
+//   * skew-Hermitian => the spectrum is purely IMAGINARY: iM is Hermitian, so its real
+//     eigenvalues mu give lambda = -i mu with real part exactly 0.
+//   * anything else => the diagonal of the Schur form. R is of no use here: the spectrum of R
+//     does not say which of lambda and its conjugate belongs to M.
 
 export module nimblecas.cheigen;
 
@@ -62,6 +34,7 @@ import nimblecas.ratpoly;    // Rational (real/imag parts of a Complex)
 import nimblecas.complex;    // Complex — the entry type
 import nimblecas.cmatrix;    // ComplexMatrix — the input matrix and its exact predicates
 import nimblecas.numeigen;   // eigenvalues_qr — the real eigensolver reused on the embedding
+import nimblecas.eigensolve; // the complex Schur decomposition
 
 export namespace nimblecas {
 
@@ -77,18 +50,11 @@ export namespace nimblecas {
                                          std::size_t max_iter = 1000)
     -> Result<std::vector<double>>;
 
-// All (numeric) eigenvalues of a general complex matrix, as std::complex<double>. Dispatches
-// on the exact structure for correctness and honesty: a Hermitian matrix returns a purely
-// real spectrum (imaginary part exactly 0.0); a skew-Hermitian matrix returns a purely
-// imaginary spectrum (real part exactly 0.0, via the exact iM-Hermitian reduction); every
-// other matrix (unitary, normal, or wholly unstructured) is recovered from the real embedding
-// by selecting the R-eigenvalues satisfying det(λI − M) ≈ 0. When that spectrum is closed
-// under conjugation the embedding cannot distinguish M from M̄ — this INCLUDES every real
-// matrix with complex-conjugate eigenvalues — and the function returns an honest
-// MathError::not_implemented rather than a wrong multiset (use nimblecas.numeigen for real
-// matrices). A non-square matrix is domain_error; a 0x0 matrix yields an empty vector. `tol`
-// / `max_iter` are forwarded to nimblecas.numeigen; a non-converging block also surfaces as
-// not_implemented, never a partial spectrum.
+// All (numeric) eigenvalues of a complex matrix. Hermitian and skew-Hermitian matrices have
+// real parts or imaginary parts that are exactly 0; `tol` and `max_iter` govern those two
+// routes (as numeigen::eigenvalues_qr does). Any other matrix goes to the complex Schur
+// decomposition. domain_error for a matrix that is not square or a negative or NaN tol;
+// not_implemented beyond the size limits; not_converged or overflow from the decomposition.
 [[nodiscard]] auto eigenvalues(const ComplexMatrix& m, double tol = 1e-12,
                                std::size_t max_iter = 1000)
     -> Result<std::vector<std::complex<double>>>;
@@ -112,42 +78,6 @@ using cd = std::complex<double>;
 // Project a Complex entry to a std::complex<double>.
 [[nodiscard]] auto to_cd(const Complex& z) -> cd {
     return cd{to_double(z.real()), to_double(z.imag())};
-}
-
-// Determinant of an n x n complex (double) matrix `a` (row-major, taken by value) by
-// Gaussian elimination with partial pivoting. Used only to score how well a candidate λ
-// satisfies M's characteristic equation, det(λI − M) ≈ 0; the magnitude, not the value, is
-// what matters. A structurally singular column yields exactly 0.
-[[nodiscard]] auto complex_det(std::vector<cd> a, std::size_t n) -> cd {
-    cd det{1.0, 0.0};
-    for (std::size_t k = 0; k < n; ++k) {
-        std::size_t piv = k;
-        double best = std::abs(a[k * n + k]);
-        for (std::size_t i = k + 1; i < n; ++i) {
-            const double v = std::abs(a[i * n + k]);
-            if (v > best) {
-                best = v;
-                piv = i;
-            }
-        }
-        if (best == 0.0) {
-            return cd{0.0, 0.0};  // singular: λ is (numerically) an exact eigenvalue
-        }
-        if (piv != k) {
-            for (std::size_t j = 0; j < n; ++j) {
-                std::swap(a[piv * n + j], a[k * n + j]);
-            }
-            det = -det;
-        }
-        det *= a[k * n + k];
-        for (std::size_t i = k + 1; i < n; ++i) {
-            const cd f = a[i * n + k] / a[k * n + k];
-            for (std::size_t j = k; j < n; ++j) {
-                a[i * n + j] -= f * a[k * n + j];
-            }
-        }
-    }
-    return det;
 }
 
 // Build the 2n x 2n real embedding R = [[A, -B], [B, A]] (row-major) from M = A + iB, with
@@ -176,72 +106,6 @@ using cd = std::complex<double>;
         }
     }
     return r;
-}
-
-// Scale-free characteristic residual of a candidate λ against M: |det(λI − M)| divided by
-// the Hadamard bound ∏ᵢ ‖rowᵢ(λI − M)‖₂ (which upper-bounds |det|). The quotient lies in
-// [0, 1] and is ~machine-eps precisely when λI − M is (numerically) singular — i.e. when λ
-// is a genuine eigenvalue of M — independent of the matrix's overall scale. `mc` is M as
-// complex doubles (row-major, n x n).
-[[nodiscard]] auto char_residual(cd lam, std::size_t n, const std::vector<cd>& mc) -> double {
-    std::vector<cd> b(n * n);
-    double hadamard = 1.0;
-    for (std::size_t i = 0; i < n; ++i) {
-        double row_norm2 = 0.0;
-        for (std::size_t j = 0; j < n; ++j) {
-            const cd v = (i == j ? lam : cd{0.0, 0.0}) - mc[i * n + j];
-            b[i * n + j] = v;
-            row_norm2 += std::norm(v);  // |v|^2
-        }
-        hadamard *= std::sqrt(row_norm2);
-    }
-    const double det = std::abs(complex_det(std::move(b), n));
-    if (hadamard == 0.0) {
-        return 0.0;  // a zero row of λI − M => exactly singular => λ is an eigenvalue
-    }
-    return det / hadamard;
-}
-
-// Recover M's n eigenvalues from R's 2n. R = [[A,−B],[B,A]] is real, so spec(R) is
-// spec(M) ⊎ conj(spec(M)); M's own half is the subset annihilating M's characteristic
-// polynomial. Select the candidates with normalized residual ≤ tol (counting multiplicity).
-//
-// Rule 32 honesty: the selection is trustworthy ONLY when it is unambiguous. Return the
-// selected set exactly when it has size n AND is not conjugate-closed (no selected non-real
-// λ has its conjugate also selected). Otherwise — the conjugate-closed case, in which R
-// genuinely cannot distinguish M from M̄ (e.g. diag(i,i) and diag(i,−i) share the R-spectrum
-// {i,i,−i,−i}), and which includes every real matrix with complex-conjugate eigenvalues —
-// return an honest MathError::not_implemented rather than a wrong multiset.
-[[nodiscard]] auto recover_general(const std::vector<cd>& evs, std::size_t n,
-                                   const std::vector<cd>& mc, double tol)
-    -> Result<std::vector<cd>> {
-    std::vector<cd> selected;
-    for (const cd& z : evs) {
-        if (char_residual(z, n, mc) <= tol) {
-            selected.push_back(z);
-        }
-    }
-    // In general position exactly n of the 2n candidates satisfy det(λI − M) ≈ 0; any other
-    // count is the ambiguous conjugate-closed situation (a real eigenvalue doubles, a
-    // conjugate pair in spec(M) is selected on both sides, etc.).
-    if (selected.size() != n) {
-        return make_error<std::vector<cd>>(MathError::not_implemented);
-    }
-    // Reject a spectrum that is closed under conjugation: a genuine non-real λ whose conjugate
-    // is also among the selected eigenvalues cannot be pinned to M rather than M̄.
-    for (std::size_t i = 0; i < selected.size(); ++i) {
-        const double mag = 1.0 + std::abs(selected[i]);
-        if (std::abs(selected[i].imag()) <= 1e-9 * mag) {
-            continue;  // real λ is its own conjugate; multiplicity is caught by the size test
-        }
-        const cd conj_i = std::conj(selected[i]);
-        for (std::size_t j = 0; j < selected.size(); ++j) {
-            if (j != i && std::abs(selected[j] - conj_i) <= 1e-9 * mag) {
-                return make_error<std::vector<cd>>(MathError::not_implemented);
-            }
-        }
-    }
-    return selected;
 }
 
 }  // namespace
@@ -345,21 +209,28 @@ auto eigenvalues(const ComplexMatrix& m, double tol, std::size_t max_iter)
     // General path: embed, solve the 2n x 2n real problem, recover M's own n eigenvalues.
     // Recovery returns an honest not_implemented when the spectrum is conjugate-closed and
     // therefore genuinely unrecoverable from the real embedding (see recover_general).
-    auto r = real_embedding(m);
-    if (!r) {
-        return make_error<std::vector<cd>>(r.error());
+    if (!(tol >= 0.0)) {
+        return make_error<std::vector<cd>>(MathError::domain_error);
     }
-    auto evs = eigenvalues_qr(*r, 2 * n, tol, max_iter);
-    if (!evs) {
-        return make_error<std::vector<cd>>(evs.error());
+    if (n > kMaxDenseSize) {
+        return make_error<std::vector<cd>>(MathError::not_implemented);
     }
-    std::vector<cd> mc(n * n);
+    DenseMatrix dense(n, n);
     for (std::size_t i = 0; i < n; ++i) {
         for (std::size_t j = 0; j < n; ++j) {
-            mc[i * n + j] = to_cd(m.at(i, j));
+            dense(i, j) = to_cd(m.at(i, j));
         }
     }
-    return recover_general(*evs, n, mc, tol);
+    const auto schur = schur_decomposition(dense);
+    if (!schur) {
+        return make_error<std::vector<cd>>(schur.error());
+    }
+    std::vector<cd> out;
+    out.reserve(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        out.push_back(schur->t(i, i));
+    }
+    return out;
 }
 
 }  // namespace nimblecas

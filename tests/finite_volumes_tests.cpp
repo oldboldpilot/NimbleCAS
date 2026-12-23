@@ -195,6 +195,9 @@ auto upwinding(TestContext& t) -> void {
     // A transonic rarefaction of Burgers' equation: without an entropy fix Roe's flux keeps the jump, with the flux 1/2.
     const auto burgers = convex_system([](double q) { return q * q / 2; }, [](double q) { return q; }, 0.0).value();
     t.expect(riemann_flux(burgers, RiemannFlux::roe, {-1}, {1}).value().front() < 0.49, "an expansion shock");
+    // The same for shallow water: a standing jump from 2 to 1 with the flux q, q^2 = g h1 h2 (h1 + h2) / 2, turns into a rarefaction.
+    const double q = std::sqrt(9.81 * 3);
+    t.expect(riemann_flux(shallow_water_system(9.81).value(), RiemannFlux::roe, {2, q, 0}, {1, q, 0}).value().front() > q + 0.05, "an expansion shock of water");
     // The momentum along the face goes with the side that the contact comes from.
     const auto gas = euler_system(1.4).value();
     const auto water = shallow_water_system(9.81).value();

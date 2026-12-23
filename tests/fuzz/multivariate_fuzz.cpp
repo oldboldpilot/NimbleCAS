@@ -117,20 +117,34 @@ auto pca_rebuilds_covariance(const Values& v, std::int64_t p) -> fuzz::Verdict {
 
 auto factors_reproduce_the_diagonal(const Values& v) -> fuzz::Verdict {
     const auto x = table(v, 3);
+    const auto s = covariance_summary(x);
+    if (!s) {
+        return holds(!factor_analysis(x, 1), "a model without a covariance");
+    }
+    // One factor fits three variables exactly if each squared loading r_ab r_ac / r_bc lies between
+    // 0 and 1. Where none does the search takes all of its 20000 steps to refuse: a sixteenth of
+    // those tables is enough.
+    const auto r = [&](std::size_t a, std::size_t b) {
+        return s->covariance.at(a, b) / std::sqrt(s->covariance.at(a, a) * s->covariance.at(b, b));
+    };
+    const auto inside = [](double square) { return square > 0.0 && square < 1.0; };
+    const bool fits = inside(r(0, 1) * r(0, 2) / r(1, 2)) && inside(r(0, 1) * r(1, 2) / r(0, 2)) &&
+                      inside(r(0, 2) * r(1, 2) / r(0, 1));
+    if (!fits && std::bit_cast<std::uint64_t>(r(0, 1)) % 16 != 0) {
+        return fuzz::skip();
+    }
     const auto f = factor_analysis(x, 1);
     if (!f) {
         return fuzz::skip();
     }
     // With three variables and one factor the model is saturated: R is reproduced exactly.
-    const auto s = covariance_summary(x);
     for (std::size_t a = 0; a < 3; ++a) {
         for (std::size_t b = 0; b < 3; ++b) {
-            const double r = s->covariance.at(a, b) /
-                             std::sqrt(s->covariance.at(a, a) * s->covariance.at(b, b));
+            const double wanted = r(a, b);
             const double model = f->loadings.at(a, 0) * f->loadings.at(b, 0) +
                                  (a == b ? f->uniquenesses[a] : 0.0);
-            if (std::abs(model - r) > 1e-5) {
-                return std::format("model {} against correlation {}", model, r);
+            if (std::abs(model - wanted) > 1e-5) {
+                return std::format("model {} against correlation {}", model, wanted);
             }
         }
     }

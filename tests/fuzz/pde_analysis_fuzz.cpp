@@ -389,22 +389,57 @@ auto null_space(std::uint64_t seed, std::int64_t rows, std::int64_t columns) -> 
     return holds(!rational_null_space({{{n, BigRational::from_int(1)}}}, n), "a column out of range");
 }
 // Any expression at all: errors, but no exception and no false proof.
-auto hostile(const Expr& f, const Expr& u, const std::string& name) -> fuzz::Verdict {
+// Each function by itself, so that a slow one is named, then malformed arguments for all.
+constexpr std::array<std::string_view, 13> kFunctions{"make_pde", "derivative_orders", "verify_solution", "verify_implicit_solution", "complete_integral", "characteristic_system", "scaling_symmetries", "evolution_symbol", "conservation_law_solution", "breaking_time", "dalembert_solution", "solve_transport", "travelling_wave_reduction"};
+auto hostile(std::size_t which, const Expr& f, const Expr& u, const std::string& name) -> fuzz::Verdict {
     const Pde odd{.equation = f, .variables = {"x", "y"}, .unknown = "y"};
     const Pde plain{.equation = f.add(e("u_x")), .variables = {"x", "y"}};
-    (void)make_pde(f, {name}, name);
-    (void)derivative_orders(plain, name);
-    (void)verify_solution(plain, u);
-    (void)verify_implicit_solution(plain, u);
-    (void)complete_integral(plain);
-    (void)characteristic_system(plain);
-    (void)scaling_symmetries(plain);
-    (void)evolution_symbol(plain);
-    (void)conservation_law_solution(f, u);
-    (void)breaking_time(f, u, 0, 1);
-    (void)dalembert_solution(f, u, e("2"));
-    (void)solve_transport({.variables = {"x", "y"}, .speeds = {f}, .initial = u});
-    (void)travelling_wave_reduction(plain, std::array{f, u});
+    switch (which) {
+        case 0:
+            (void)make_pde(f, {name}, name);
+            break;
+        case 1:
+            (void)derivative_orders(plain, name);
+            break;
+        case 2:
+            (void)verify_solution(plain, u);
+            break;
+        case 3:
+            (void)verify_implicit_solution(plain, u);
+            break;
+        case 4:
+            (void)complete_integral(plain);
+            break;
+        case 5:
+            (void)characteristic_system(plain);
+            break;
+        case 6:
+            (void)scaling_symmetries(plain);
+            break;
+        case 7:
+            (void)evolution_symbol(plain);
+            break;
+        case 8:
+            (void)conservation_law_solution(f, u);
+            break;
+        case 9:
+            (void)breaking_time(f, u, 0, 1);
+            break;
+        case 10:
+            (void)dalembert_solution(f, u, e("2"));
+            break;
+        case 11:
+            (void)solve_transport({.variables = {"x", "y"}, .speeds = {f}, .initial = u});
+            break;
+        case 12:
+            (void)travelling_wave_reduction(plain, std::array{f, u});
+            break;
+        default:
+            break;
+    }
+    if (which < kFunctions.size()) {
+        return fuzz::pass();
+    }
     return holds(!pde_residual(odd, u) && !principal_part(odd) && !classify_pde(odd) && derivatives_in(odd, f).empty() && !jet_derivative(odd, f, 0) &&
                      !characteristic_system(odd) && !trace_characteristic(odd, {}, 1, 5) && !characteristic_slopes(odd) &&
                      !similarity_reduction(odd, {}) && !jet_derivative(plain, f, 2),
@@ -416,8 +451,8 @@ auto hostile(const Expr& f, const Expr& u, const std::string& name) -> fuzz::Ver
 auto main() -> int {
     using fuzz::integers;
     const auto seeds = fuzz::Arbitrary<std::uint64_t>::make();
-    return fuzz::Suite("fuzz: nimblecas.pde_analysis", 60)
-        .function("make_pde", jets, seeds, integers(0, 9), integers(0, 9))
+    fuzz::Suite suite("fuzz: nimblecas.pde_analysis", 60);
+    suite.function("make_pde", jets, seeds, integers(0, 9), integers(0, 9))
         .function("derivative_symbol", jets, seeds, integers(0, 9), integers(0, 9))
         .function("derivative_orders", jets, seeds, integers(0, 9), integers(0, 9))
         .function("derivatives_in", jets, seeds, integers(0, 9), integers(0, 9))
@@ -445,7 +480,9 @@ auto main() -> int {
         .function("laplace_green_function", sources, integers(0, 6), integers(0, 4))
         .function("verify_green_function", sources, integers(0, 6), integers(0, 4))
         .function("exact_solution", named, integers(0, 12))
-        .function("rational_null_space", null_space, seeds, integers(1, 7), integers(1, 7))
-        .law("any expression", hostile, fuzz::expressions(3), fuzz::expressions(3), fuzz::any_string(6))
-        .run();
+        .function("rational_null_space", null_space, seeds, integers(1, 7), integers(1, 7));
+    for (std::size_t which = 0; which <= kFunctions.size(); ++which) {
+        suite.law(which < kFunctions.size() ? std::format("any expression: {}", kFunctions.at(which)) : "malformed arguments", [which](const Expr& f, const Expr& u, const std::string& name) { return hostile(which, f, u, name); }, fuzz::expressions(3), fuzz::expressions(3), fuzz::any_string(6));
+    }
+    return suite.run();
 }

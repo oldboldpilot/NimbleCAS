@@ -50,6 +50,13 @@ import nimblecas.quaternion;
 `Octonion`: `make basis coefficients is_zero add subtract multiply scale negate conjugate
 norm_squared inverse divide_left divide_right == to_string`.
 
+## Angle types
+
+| Name | Meaning |
+| :--- | :--- |
+| `AxisAngle` | `axis` (a `Vector3`, `std::array<double, 3>`) and `angle` in radians. Returned by `to_axis_angle`. |
+| `EulerAngles` | `yaw`, `pitch` and `roll` in radians, for the intrinsic z-y'-x'' sequence q = q_z(yaw) q_y(pitch) q_x(roll). `to_euler` returns yaw and roll in (-pi, pi] and pitch in [-pi/2, pi/2]. At pitch = +-pi/2 only yaw -+ roll is determined: roll is then 0 and `gimbal_lock` is set. `from_euler` and `to_euler` convert. |
+
 ## Octonion multiplication table
 
 The product is Cayley-Dickson, `(a, b)(c, d) = (ac - conj(d) b, da + b conj(c))`, with

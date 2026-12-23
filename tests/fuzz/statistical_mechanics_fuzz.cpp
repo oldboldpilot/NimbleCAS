@@ -181,8 +181,11 @@ auto chain(double j, double h, double exponent, std::int64_t n) -> fuzz::Verdict
     const auto field = [&](double x) { return ising_chain(j, x, t)->free_energy; };
     const auto beta = [&](double b) { return ising_chain(j, h, 1 / b)->free_energy * b; };
     const double scale = 1 + (std::abs(j) + std::abs(h)) / t;
-    const double step = 1e-3 * std::min(1.0, t * std::exp(-2 * std::abs(j) / t));
-    return holds(t < 0.3 || (c && close(c->magnetization, -slope(field, h, step), 1e-5, 1e-6 * scale) &&
+    // The magnetization changes over the width t e^(-2 j / t) around the field 0, and away from it over |h|. A
+    // smaller step only adds rounding.
+    const double step = 1e-3 * std::min({1.0, t, std::max(std::abs(h), t * std::exp(-2 * std::abs(j) / t))});
+    const double rounding = 1e-14 * t * scale / step;  // of the difference quotient, if the step has to be tiny
+    return holds(t < 0.3 || (c && close(c->magnetization, -slope(field, h, step), 1e-5, 1e-6 * scale + rounding) &&
                              close(c->energy, slope(beta, 1 / t, 1e-3 / t), 1e-5, 1e-6 * scale)),
                  "the derivatives of the free energy");
 }

@@ -48,6 +48,13 @@ import nimblecas.groebner;
 | `solve_system` | `ZeroDimensionalSolutions`. |
 | `implicitize` | Equations of a rationally parametrized variety. |
 
+## Solutions of a zero-dimensional system
+
+| Name | Meaning |
+| :--- | :--- |
+| `ZeroDimensionalSolutions` | `distinct` (the number of distinct solutions over the algebraic closure), `rational_points` (every solution with all coordinates rational, in the order of the ring, sorted), and `eliminants` (for each coordinate, a monic polynomial whose roots include that coordinate of every solution). |
+| `ZeroDimensionalSolutions::all_rational()` | True when every solution is rational, that is, when `rational_points` has `distinct` entries. |
+
 ## Errors
 
 | `MathError` | When |

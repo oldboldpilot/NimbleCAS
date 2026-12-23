@@ -54,6 +54,29 @@ general metric needs `√det g`, which is not soundly representable in the curre
 exact simplifier domain. This is stated in the module header and enforced, not
 faked.
 
+## Example
+
+Copied from `tests/forms_tests.cpp`, test `exterior_derivative_of_scalar_is_gradient`. The helpers `S`, `I`, `sym` and `coords` are defined in the test file as follows:
+
+```cpp
+const Coords coords{"x", "y", "z"};
+const Expr x = sym("x");
+const Expr y = sym("y");
+const Expr z = sym("z");
+[[nodiscard]] auto S(const Expr& e) -> Expr { return simplify(e).value(); }
+
+// f = x^2 y + z  ->  df = 2xy dx + x^2 dy + 1 dz.
+const Expr f = Expr::sum({Expr::product({Expr::power(x, I(2)), y}), z});
+const auto f0 = DifferentialForm::scalar(coords, f).value();
+const auto df = exterior_derivative(f0).value();
+// df.degree() == 1
+// df.component({0}).value() == S(Expr::product({I(2), x, y}))
+// df.component({1}).value() == S(Expr::power(x, I(2)))
+// df.component({2}).value() == I(1)
+```
+
+The test checks that the exterior derivative of f = x^2 y + z is the 1-form 2xy dx + x^2 dy + dz.
+
 ## Honesty boundary
 
 - Everything exact symbolic via `diff`+`simplify`; the only failure channel is the

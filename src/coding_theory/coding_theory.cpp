@@ -36,7 +36,9 @@ auto small_power(std::uint64_t b, std::size_t e, std::uint64_t bound) -> std::op
 auto add_multiple(const gf::TableField& f, Word& word, std::uint32_t c, std::span<const std::uint32_t> other) -> void {
     if (c != 0) {
         for (auto&& [x, y] : std::views::zip(word, other)) {
-            x = f.add(x, f.multiply(c, y));
+            if (y != 0) {
+                x = f.add(x, f.multiply(c, y));
+            }
         }
     }
 }
@@ -125,18 +127,29 @@ auto LinearCode::make(gf::TableField field, std::size_t length, std::vector<Word
     return LinearCode(std::move(empty.field_), length, std::move(rows));
 }
 auto LinearCode::dual() const -> LinearCode {
+    // The basis is reduced from the right: each row has its 1 at a last place, where the others are 0.
+    // Each other place then begins a word of the dual, and these words are in reduced form.
+    auto turned = rows_;
+    std::ranges::for_each(turned, [](Word& row) { std::ranges::reverse(row); });
+    turned = reduced(field_, length_, std::move(turned));
+    std::map<std::size_t, Word> ending;
+    for (Word& row : turned) {
+        const auto first = static_cast<std::size_t>(std::ranges::find(row, 1U) - row.begin());
+        std::ranges::reverse(row);
+        ending.emplace(length_ - 1 - first, std::move(row));
+    }
     std::vector<Word> rows;
     for (std::size_t column = 0; column < length_; ++column) {
-        if (!std::ranges::contains(leading_, column)) {
+        if (!ending.contains(column)) {
             Word row(length_);
             row[column] = 1;
-            for (const auto& [place, r] : std::views::zip(leading_, rows_)) {
+            for (const auto& [place, r] : ending) {
                 row.at(place) = field_.negate(r.at(column));
             }
             rows.push_back(std::move(row));
         }
     }
-    return {field_, length_, reduced(field_, length_, std::move(rows))};
+    return {field_, length_, std::move(rows)};
 }
 auto LinearCode::encode(std::span<const std::uint32_t> message) const -> Result<Word> {
     if (!fits(message, dimension())) {

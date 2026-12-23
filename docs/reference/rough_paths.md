@@ -42,7 +42,7 @@ the end value and the `difference`. `LogOdeOptions` holds `depth` (default 3) an
 | Function | Result |
 |---|---|
 | `path_signature` | the signature of the path that joins the points by straight lines |
-| `expected_brownian_signature` | E of the signature of Brownian motion on [0, t], Stratonovich integrals |
+| `expected_brownian_signature` | E of the signature of Brownian motion on [0, t], Stratonovich integrals, for t >= 0 |
 | `shuffle_product` | the sum over the shuffles of two words, with multiplicity |
 | `is_group_like` | whether the identities of a signature hold up to the depth |
 
@@ -96,14 +96,14 @@ A value outside the domain of a field is passed on as the error of the field.
 
 ## Example
 
-From `tests/rough_paths_tests.cpp`: the path through the points (0, 0), (1, 0), (1, 1) is a corner. Its
-log-signature to depth 4 is the Baker, Campbell and Hausdorff series.
+From the `signatures` test in `tests/rough_paths_tests.cpp`: the path through the points (0, 0), (1, 0), (1, 1) is a corner.
+Its log-signature to depth 4 is the Baker, Campbell and Hausdorff series.
 
 ```cpp
 const auto corner = path({{"0", "0"}, {"1", "0"}, {"1", "1"}});
-t.expect(is(log_signature(corner, 4).value(), {{{0}, "1"}, {{0, 0, 1}, "1/12"}, {{0, 0, 1, 1}, "1/24"},
-                                                {{0, 1}, "1/2"}, {{0, 1, 1}, "1/12"}, {{1}, "1"}}),
+t.expect(is(log_signature(corner, 4).value(),
+            {{{0}, "1"}, {{0, 0, 1}, "1/12"}, {{0, 0, 1, 1}, "1/24"}, {{0, 1}, "1/2"}, {{0, 1, 1}, "1/12"}, {{1}, "1"}}),
          "Baker, Campbell and Hausdorff to order 4");
-// The coordinates are  1 on [0], 1 on [1], 1/2 on [0, 1], 1/12 on [0, 1, 1], 1/12 on [0, 0, 1],
-// and 1/24 on [0, 0, 1, 1].
 ```
+
+The coordinates come out as 1 on [0], 1 on [1], 1/2 on [0, 1], 1/12 on [0, 1, 1], 1/12 on [0, 0, 1] and 1/24 on [0, 0, 1, 1].

@@ -30,6 +30,8 @@ or the exponential form of the hyperbolic functions. It treats common denominato
 proves nothing about an expression that contains a floating-point constant, and it gives up
 (`undecided`) on expressions past its size limits.
 
+`to_string_view(Proof)` gives the name of a `Proof` value as text.
+
 ## API
 
 | Function | Result |

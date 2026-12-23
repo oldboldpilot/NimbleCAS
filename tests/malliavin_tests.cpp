@@ -33,6 +33,8 @@ auto expansion(TestContext& t) -> void {
     const auto fourth = polynomial({"2"}, {{{4}, "1"}});
     t.expect(is(fourth.chaos(), {{{0}, "12"}, {{2}, "12"}, {{4}, "1"}}), "W^4 = H_4 + 6 T H_2 + 3 T^2 for T = 2");
     t.expect(is(fourth.monomials().value(), {{{4}, "1"}}), "and back");
+    const auto second = polynomial({"2"}, {{{2}, "1"}});
+    t.expect(second.multiply(second) == fourth, "the product of W^2 with itself");
     t.expect(fourth.mean() == q("12") && fourth.variance() == q("1536"), "E W^4 = 3 T^2, E W^8 = 105 T^4");
     // The square of W(T) in two pieces is one integral over the square, with the kernel 1.
     const auto w = WienerFunctional::wiener_integral(lengths({"1/3", "2"}), lengths({"1", "1"})).value();

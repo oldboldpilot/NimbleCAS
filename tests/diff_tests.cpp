@@ -6,6 +6,7 @@ import nimblecas.core;
 import nimblecas.symbolic;
 import nimblecas.simplify;
 import nimblecas.diff;
+import nimblecas.parallel;
 import nimblecas.testing;
 
 using nimblecas::differentiate;
@@ -26,6 +27,27 @@ auto diffs_to(TestContext& t, const Expr& u, std::string_view var, const Expr& e
         return;
     }
     t.expect(d->is_equivalent_to(*e), std::format("{}: got {}", what, d->to_string()));
+}
+
+// A sum of `count` different terms, 12 nodes each.
+auto wide_tree(std::int64_t count) -> Expr {
+    std::vector<Expr> terms;
+    for (std::int64_t i = 0; i < count; ++i) {
+        const Expr angle = Expr::product({Expr::integer(i % 7 + 1), Expr::symbol("x")});
+        const Expr power = Expr::power(Expr::symbol("y").add(Expr::integer(i)), Expr::integer(i % 5 + 2));
+        terms.push_back(Expr::product({Expr::integer(i + 1), Expr::apply("sin", {angle}), power}));
+    }
+    return Expr::sum(std::move(terms));
+}
+
+// Every level is a sum that holds the level below: a loop at each of them would nest.
+auto deep_tree(std::int64_t levels) -> Expr {
+    Expr e = Expr::symbol("x");
+    for (std::int64_t i = 0; i < levels; ++i) {
+        e = Expr::sum({Expr::apply(i % 2 == 0 ? "cos" : "sin", {e}).mul(Expr::symbol("y")), Expr::integer(i + 1),
+                       Expr::power(Expr::symbol("x"), Expr::integer(i % 6 + 2))});
+    }
+    return e;
 }
 
 auto fn(std::string name, const Expr& arg) -> Expr {
@@ -230,6 +252,36 @@ auto main() -> int {
                   const auto expected = Expr::apply("Derivative", {u, Expr::symbol("x")});
                   t.expect(d.has_value() && d->is_equivalent_to(expected),
                            "d/dx f(x) = Derivative(f(x), x)");
+              })
+        .test("a_parallel_walk_gives_the_serial_result",
+              [](TestContext& t) {
+                  namespace np = nimblecas::parallel;
+                  const Expr target = Expr::symbol("x");
+                  const Expr replacement = Expr::symbol("z").add(Expr::integer(1));
+                  // Inside a task the walk is serial, outside it forks.
+                  const auto serial = [](const std::function<nimblecas::Result<Expr>()>& walk) {
+                      return np::transform_index(2, [&walk](std::size_t) { return walk(); }, 1).front();
+                  };
+                  for (const Expr& u : {wide_tree(300), deep_tree(120)}) {
+                      t.expect(u.size() >= np::parallel_cost_threshold, "large enough to fork");
+                      const std::vector<std::function<nimblecas::Result<Expr>()>> walks{
+                          [&] { return simplify(u); }, [&] { return differentiate(u, "x"); },
+                          [&] -> nimblecas::Result<Expr> { return nimblecas::substitute(u, target, replacement); }};
+                      for (const auto& walk : walks) {
+                          const auto expected = serial(walk);
+                          const auto found = walk();
+                          t.expect(expected && found && *expected == *found &&
+                                       expected->to_string() == found->to_string(),
+                                   "identical trees");
+                      }
+                  }
+              })
+        .test("the_first_error_of_a_parallel_walk_is_reported",
+              [](TestContext& t) {
+                  const Expr zero = Expr::integer(0);
+                  const Expr u = Expr::sum({wide_tree(100), Expr::power(zero, zero), wide_tree(80),
+                                            Expr::power(zero, Expr::integer(-1))});
+                  t.expect(simplify(u) == std::unexpected(nimblecas::MathError::undefined_value), "0^0 comes first");
               })
         .run();
 }

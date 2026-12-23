@@ -111,17 +111,20 @@ endif()
 add_library(nimblecas_symbolic ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_symbolic PUBLIC
   FILE_SET CXX_MODULES FILES src/symbolic/symbolic.cppm)
+target_sources(nimblecas_symbolic PRIVATE src/symbolic/symbolic.cpp)
 target_link_libraries(nimblecas_symbolic PUBLIC nimblecas_parallel nimblecas_core std_module)
 # ---- nimblecas.cache : concurrent hash-consing / memoization ----
 add_library(nimblecas_cache ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_cache PUBLIC
   FILE_SET CXX_MODULES FILES src/cache/cache.cppm)
+target_sources(nimblecas_cache PRIVATE src/cache/cache.cpp)
 target_link_libraries(nimblecas_cache PUBLIC nimblecas_symbolic nimblecas_core std_module)
 
 # ---- nimblecas.simplify : Cohen automatic simplification ----
 add_library(nimblecas_simplify ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_simplify PUBLIC
   FILE_SET CXX_MODULES FILES src/simplify/simplify.cppm)
+target_sources(nimblecas_simplify PRIVATE src/simplify/simplify.cpp)
 target_link_libraries(nimblecas_simplify
   PUBLIC nimblecas_symbolic nimblecas_parallel nimblecas_cache nimblecas_core std_module)
 
@@ -542,7 +545,8 @@ add_library(nimblecas_matstruct ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matstruct PUBLIC
   FILE_SET CXX_MODULES FILES src/matstruct/matstruct.cppm)
 target_link_libraries(nimblecas_matstruct
-  PUBLIC nimblecas_matdecomp nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module)
+  PUBLIC nimblecas_matdecomp nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_bigrational)
 
 # ---- nimblecas.interpolation : exact polynomial interpolation over Q ----
 add_library(nimblecas_interpolation ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -591,6 +595,7 @@ target_link_libraries(nimblecas_doubledouble
 add_library(nimblecas_bigint ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_bigint PUBLIC
   FILE_SET CXX_MODULES FILES src/bigint/bigint.cppm)
+target_sources(nimblecas_bigint PRIVATE src/bigint/bigint.cpp)
 target_link_libraries(nimblecas_bigint PUBLIC nimblecas_core std_module)
 
 # ---- nimblecas.bigfloat : arbitrary-precision software binary float on the BigInt mantissa ----
@@ -1272,6 +1277,7 @@ target_link_libraries(nimblecas_inteq
 add_library(nimblecas_diff ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_diff PUBLIC
   FILE_SET CXX_MODULES FILES src/diff/diff.cppm)
+target_sources(nimblecas_diff PRIVATE src/diff/diff.cpp)
 target_link_libraries(nimblecas_diff
   PUBLIC nimblecas_simplify nimblecas_symbolic nimblecas_parallel nimblecas_cache
          nimblecas_core std_module)
@@ -1827,7 +1833,8 @@ target_sources(nimblecas_cheigen PUBLIC
   FILE_SET CXX_MODULES FILES src/cheigen/cheigen.cppm)
 target_link_libraries(nimblecas_cheigen
   PUBLIC nimblecas_cmatrix nimblecas_complex nimblecas_numeigen nimblecas_ratpoly
-         nimblecas_core std_module)
+         nimblecas_core std_module
+  PRIVATE nimblecas_eigensolve)
 
 # ---- nimblecas.laurent : truncated Laurent series over Q (§7) ----
 add_library(nimblecas_laurent ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -1917,6 +1924,8 @@ target_link_libraries(nimblecas_memo_dist
 option(NIMBLECAS_SGEE "Enable the SGEE distributed taskdag backend" OFF)
 option(NIMBLECAS_SGEE_GRPC "Enable the cross-process gRPC SGEE distributed backend" OFF)
 set(NIMBLECAS_SGEE_ROOT "" CACHE PATH "Root of a built StochasticGraphExecutionEngine")
+set(NIMBLECAS_SGEE_PREFIX "${NIMBLECAS_SGEE_ROOT}/install" CACHE PATH
+  "Where that StochasticGraphExecutionEngine is installed")
 
 add_library(nimblecas_taskdag_sgee ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_taskdag_sgee PUBLIC
@@ -1925,10 +1934,15 @@ target_link_libraries(nimblecas_taskdag_sgee
   PUBLIC nimblecas_taskdag_sched nimblecas_memo_dist nimblecas_taskdag nimblecas_core std_module)
 
 if(NIMBLECAS_SGEE OR NIMBLECAS_SGEE_GRPC)
-  find_package(Sgee CONFIG
-    HINTS "${NIMBLECAS_SGEE_ROOT}/build" "${NIMBLECAS_SGEE_ROOT}/build-grpc"
-          "${NIMBLECAS_SGEE_ROOT}/lib/cmake/Sgee" REQUIRED)
-  target_link_libraries(nimblecas_taskdag_sgee PUBLIC Sgee::sgee)
+  # The package that `cmake --install` of SGEE writes; its build tree has none.
+  find_package(SGEE CONFIG HINTS "${NIMBLECAS_SGEE_PREFIX}" REQUIRED)
+  # Its interfaces are compiled again here, so they need this build's std module and
+  # library flags: a precompiled module with other flags cannot be imported.
+  set_property(TARGET SGEE::sgee APPEND PROPERTY
+    IMPORTED_CXX_MODULES_COMPILE_OPTIONS -fexperimental-library)
+  set_property(TARGET SGEE::sgee APPEND PROPERTY
+    IMPORTED_CXX_MODULES_LINK_LIBRARIES std_module)
+  target_link_libraries(nimblecas_taskdag_sgee PUBLIC SGEE::sgee)
 endif()
 
 if(NIMBLECAS_SGEE)
@@ -3242,7 +3256,7 @@ add_test(NAME cache_tests COMMAND cache_tests)
 
 add_executable(diff_tests tests/diff_tests.cpp)
 target_link_libraries(diff_tests
-  PRIVATE nimblecas_diff nimblecas_simplify nimblecas_symbolic nimblecas_core
+  PRIVATE nimblecas_diff nimblecas_parallel nimblecas_simplify nimblecas_symbolic nimblecas_core
           nimblecas_testing std_module)
 add_test(NAME diff_tests COMMAND diff_tests)
 
@@ -3407,7 +3421,7 @@ nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(eigensolve)
 nimblecas_add_fuzz(collocation nimblecas_eigensolve nimblecas_quadrature)
 nimblecas_add_fuzz(quadrature)
-nimblecas_add_fuzz(distributions nimblecas_quadrature nimblecas_rng)
+nimblecas_add_fuzz(distributions nimblecas_quadrature nimblecas_rng nimblecas_special)
 nimblecas_add_fuzz(processes nimblecas_distributions nimblecas_rng)
 nimblecas_add_fuzz(random_variables nimblecas_distributions nimblecas_evalnum nimblecas_bigrational nimblecas_symbolic)
 nimblecas_add_fuzz(odesolve)
@@ -3612,6 +3626,140 @@ target_link_libraries(coding_theory_tests
 add_test(NAME coding_theory_tests COMMAND coding_theory_tests)
 nimblecas_add_fuzz(coding_theory nimblecas_bigint nimblecas_table_field)
 
+# ---- nimblecas.posets : finite partially ordered sets and lattices ----
+add_library(nimblecas_posets ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_posets PUBLIC
+  FILE_SET CXX_MODULES FILES src/posets/posets.cppm)
+target_sources(nimblecas_posets PRIVATE src/posets/posets.cpp)
+target_link_libraries(nimblecas_posets
+  PUBLIC nimblecas_bigint nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_combinatorial_generation nimblecas_integers)
+add_executable(posets_tests tests/posets_tests.cpp)
+target_link_libraries(posets_tests
+  PRIVATE nimblecas_posets nimblecas_bigint nimblecas_bigrational nimblecas_core nimblecas_testing std_module)
+add_test(NAME posets_tests COMMAND posets_tests)
+nimblecas_add_fuzz(posets nimblecas_bigint nimblecas_bigrational)
+
+# ---- nimblecas.designs : block designs, finite geometries, difference sets, Hadamard matrices ----
+add_library(nimblecas_designs ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_designs PUBLIC
+  FILE_SET CXX_MODULES FILES src/designs/designs.cppm)
+target_sources(nimblecas_designs PRIVATE src/designs/designs.cpp)
+target_link_libraries(nimblecas_designs
+  PUBLIC nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_integers nimblecas_table_field)
+add_executable(designs_tests tests/designs_tests.cpp)
+target_link_libraries(designs_tests
+  PRIVATE nimblecas_designs nimblecas_coding_theory nimblecas_core nimblecas_testing std_module)
+add_test(NAME designs_tests COMMAND designs_tests)
+nimblecas_add_fuzz(designs nimblecas_table_field)
+
+# ---- nimblecas.automata : finite automata, regular expressions, grammars, Turing machines ----
+add_library(nimblecas_automata ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_automata PUBLIC
+  FILE_SET CXX_MODULES FILES src/automata/automata.cppm)
+target_sources(nimblecas_automata PRIVATE src/automata/automata.cpp)
+target_link_libraries(nimblecas_automata
+  PUBLIC nimblecas_bigint nimblecas_core std_module)
+add_executable(automata_tests tests/automata_tests.cpp)
+target_link_libraries(automata_tests
+  PRIVATE nimblecas_automata nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME automata_tests COMMAND automata_tests)
+nimblecas_add_fuzz(automata nimblecas_bigint)
+
+# ---- nimblecas.matroids : independence in vectors and graphs, the greedy algorithm, intersection ----
+add_library(nimblecas_matroids ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_matroids PUBLIC
+  FILE_SET CXX_MODULES FILES src/matroids/matroids.cppm)
+target_sources(nimblecas_matroids PRIVATE src/matroids/matroids.cpp)
+target_link_libraries(nimblecas_matroids
+  PUBLIC nimblecas_bigint nimblecas_table_field nimblecas_core std_module)
+add_executable(matroids_tests tests/matroids_tests.cpp)
+target_link_libraries(matroids_tests
+  PRIVATE nimblecas_matroids nimblecas_bigint nimblecas_table_field nimblecas_core nimblecas_testing std_module)
+add_test(NAME matroids_tests COMMAND matroids_tests)
+nimblecas_add_fuzz(matroids nimblecas_bigint nimblecas_table_field)
+
+# ---- nimblecas.integer_programming : branch and cut, knapsacks, bins, coins ----
+add_library(nimblecas_integer_programming ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_integer_programming PUBLIC
+  FILE_SET CXX_MODULES FILES src/integer_programming/integer_programming.cppm)
+target_sources(nimblecas_integer_programming PRIVATE src/integer_programming/integer_programming.cpp)
+target_link_libraries(nimblecas_integer_programming
+  PUBLIC nimblecas_bigint nimblecas_bigrational nimblecas_core std_module)
+add_executable(integer_programming_tests tests/integer_programming_tests.cpp)
+target_link_libraries(integer_programming_tests
+  PRIVATE nimblecas_integer_programming nimblecas_bigint nimblecas_bigrational nimblecas_core nimblecas_testing std_module)
+add_test(NAME integer_programming_tests COMMAND integer_programming_tests)
+nimblecas_add_fuzz(integer_programming nimblecas_bigint nimblecas_bigrational)
+
+# ---- nimblecas.graph_realization : graphs with given degrees, codes of trees, colours for edges ----
+add_library(nimblecas_graph_realization ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph_realization PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph_realization/graph_realization.cppm)
+target_sources(nimblecas_graph_realization PRIVATE src/graph_realization/graph_realization.cpp)
+target_link_libraries(nimblecas_graph_realization
+  PUBLIC nimblecas_bigint nimblecas_graph nimblecas_core std_module)
+add_executable(graph_realization_tests tests/graph_realization_tests.cpp)
+target_link_libraries(graph_realization_tests
+  PRIVATE nimblecas_graph_realization nimblecas_bigint nimblecas_graph nimblecas_core nimblecas_testing std_module)
+add_test(NAME graph_realization_tests COMMAND graph_realization_tests)
+nimblecas_add_fuzz(graph_realization nimblecas_bigint nimblecas_graph)
+
+# ---- nimblecas.extremal_combinatorics : Turan, Ramsey, Kruskal and Katona, sunflowers ----
+add_library(nimblecas_extremal_combinatorics ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_extremal_combinatorics PUBLIC
+  FILE_SET CXX_MODULES FILES src/extremal_combinatorics/extremal_combinatorics.cppm)
+target_sources(nimblecas_extremal_combinatorics PRIVATE src/extremal_combinatorics/extremal_combinatorics.cpp)
+target_link_libraries(nimblecas_extremal_combinatorics
+  PUBLIC nimblecas_bigint nimblecas_bigrational nimblecas_graph nimblecas_core std_module)
+add_executable(extremal_combinatorics_tests tests/extremal_combinatorics_tests.cpp)
+target_link_libraries(extremal_combinatorics_tests
+  PRIVATE nimblecas_extremal_combinatorics nimblecas_bigint nimblecas_bigrational nimblecas_graph nimblecas_core nimblecas_testing std_module)
+add_test(NAME extremal_combinatorics_tests COMMAND extremal_combinatorics_tests)
+nimblecas_add_fuzz(extremal_combinatorics nimblecas_bigint nimblecas_bigrational nimblecas_graph)
+
+# ---- nimblecas.computational_geometry : hulls, closest pairs, triangulations, Voronoi diagrams, polygons ----
+add_library(nimblecas_computational_geometry ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_computational_geometry PUBLIC
+  FILE_SET CXX_MODULES FILES src/computational_geometry/computational_geometry.cppm)
+target_sources(nimblecas_computational_geometry PRIVATE src/computational_geometry/computational_geometry.cpp)
+target_link_libraries(nimblecas_computational_geometry
+  PUBLIC nimblecas_bigint nimblecas_bigrational nimblecas_core std_module
+  PRIVATE nimblecas_int128)
+add_executable(computational_geometry_tests tests/computational_geometry_tests.cpp)
+target_link_libraries(computational_geometry_tests
+  PRIVATE nimblecas_computational_geometry nimblecas_bigint nimblecas_bigrational nimblecas_core nimblecas_testing std_module)
+add_test(NAME computational_geometry_tests COMMAND computational_geometry_tests)
+nimblecas_add_fuzz(computational_geometry nimblecas_bigint nimblecas_bigrational)
+
+# ---- nimblecas.cryptographic_protocols : exchange of keys, commitments, proofs of knowledge, shared secrets ----
+add_library(nimblecas_cryptographic_protocols ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_cryptographic_protocols PUBLIC
+  FILE_SET CXX_MODULES FILES src/cryptographic_protocols/cryptographic_protocols.cppm)
+target_sources(nimblecas_cryptographic_protocols PRIVATE src/cryptographic_protocols/cryptographic_protocols.cpp)
+target_link_libraries(nimblecas_cryptographic_protocols
+  PUBLIC nimblecas_bigint nimblecas_core std_module
+  PRIVATE nimblecas_integers nimblecas_numbertheory)
+add_executable(cryptographic_protocols_tests tests/cryptographic_protocols_tests.cpp)
+target_link_libraries(cryptographic_protocols_tests
+  PRIVATE nimblecas_cryptographic_protocols nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME cryptographic_protocols_tests COMMAND cryptographic_protocols_tests)
+nimblecas_add_fuzz(cryptographic_protocols nimblecas_bigint)
+
+# ---- nimblecas.sequence_alignment : alignments with scores, of two texts and of many ----
+add_library(nimblecas_sequence_alignment ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_sequence_alignment PUBLIC
+  FILE_SET CXX_MODULES FILES src/sequence_alignment/sequence_alignment.cppm)
+target_sources(nimblecas_sequence_alignment PRIVATE src/sequence_alignment/sequence_alignment.cpp)
+target_link_libraries(nimblecas_sequence_alignment
+  PUBLIC nimblecas_core std_module)
+add_executable(sequence_alignment_tests tests/sequence_alignment_tests.cpp)
+target_link_libraries(sequence_alignment_tests
+  PRIVATE nimblecas_sequence_alignment nimblecas_core nimblecas_testing std_module)
+add_test(NAME sequence_alignment_tests COMMAND sequence_alignment_tests)
+nimblecas_add_fuzz(sequence_alignment)
+
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matrix_functions PUBLIC
@@ -3718,9 +3866,10 @@ target_link_libraries(nimblecas_expr_operators
   PRIVATE nimblecas_bigratpoly nimblecas_simplify nimblecas_expand nimblecas_diff nimblecas_tensor_algebra)
 add_executable(expr_operators_tests tests/expr_operators_tests.cpp)
 target_link_libraries(expr_operators_tests
-  PRIVATE nimblecas_expr_operators nimblecas_expr_points nimblecas_bigint nimblecas_bigrational nimblecas_ratpoly nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
+  PRIVATE nimblecas_expr_operators nimblecas_expr_points nimblecas_evalnum nimblecas_bigint nimblecas_bigrational nimblecas_ratpoly nimblecas_symbolic
+          nimblecas_core nimblecas_testing std_module)
 add_test(NAME expr_operators_tests COMMAND expr_operators_tests)
-nimblecas_add_fuzz(expr_operators nimblecas_expr_points nimblecas_fuzz_exact nimblecas_symbolic
+nimblecas_add_fuzz(expr_operators nimblecas_diff nimblecas_expr_points nimblecas_fuzz_exact nimblecas_symbolic
                    nimblecas_bigint nimblecas_evalnum nimblecas_bigrational nimblecas_ratpoly)
 
 # ---- nimblecas.moment_equations : moments of stochastic differential equations ----
@@ -3800,6 +3949,86 @@ target_link_libraries(rough_paths_tests
           nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
 add_test(NAME rough_paths_tests COMMAND rough_paths_tests)
 nimblecas_add_fuzz(rough_paths nimblecas_bigmatrix nimblecas_bigrational nimblecas_symbolic)
+
+# ---- nimblecas.quantum_stochastic : the Ito table of Hudson and Parthasarathy ----
+add_library(nimblecas_quantum_stochastic ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_quantum_stochastic PUBLIC
+  FILE_SET CXX_MODULES FILES src/quantum_stochastic/quantum_stochastic.cppm)
+target_sources(nimblecas_quantum_stochastic PRIVATE src/quantum_stochastic/quantum_stochastic.cpp)
+target_link_libraries(nimblecas_quantum_stochastic PUBLIC nimblecas_core nimblecas_cmatrix std_module PRIVATE nimblecas_complex nimblecas_ratpoly)
+add_executable(quantum_stochastic_tests tests/quantum_stochastic_tests.cpp)
+target_link_libraries(quantum_stochastic_tests
+  PRIVATE nimblecas_quantum_stochastic nimblecas_cmatrix nimblecas_complex nimblecas_ratpoly nimblecas_core nimblecas_testing std_module)
+add_test(NAME quantum_stochastic_tests COMMAND quantum_stochastic_tests)
+nimblecas_add_fuzz(quantum_stochastic nimblecas_cmatrix nimblecas_complex nimblecas_ratpoly)
+
+# ---- nimblecas.free_probability : free cumulants, convolutions and the free Ito formula ----
+add_library(nimblecas_free_probability ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_free_probability PUBLIC
+  FILE_SET CXX_MODULES FILES src/free_probability/free_probability.cppm)
+target_sources(nimblecas_free_probability PRIVATE src/free_probability/free_probability.cpp)
+target_link_libraries(nimblecas_free_probability PUBLIC nimblecas_core nimblecas_bigpowerseries nimblecas_bigrational nimblecas_bigratpoly std_module PRIVATE nimblecas_umbral)
+add_executable(free_probability_tests tests/free_probability_tests.cpp)
+target_link_libraries(free_probability_tests
+  PRIVATE nimblecas_free_probability nimblecas_bigpowerseries nimblecas_bigrational nimblecas_bigratpoly nimblecas_core nimblecas_testing std_module)
+add_test(NAME free_probability_tests COMMAND free_probability_tests)
+nimblecas_add_fuzz(free_probability nimblecas_bigpowerseries nimblecas_bigrational nimblecas_bigratpoly)
+
+# ---- nimblecas.fractional_brownian : fractional Brownian motion, Young and Wick-Ito integrals ----
+add_library(nimblecas_fractional_brownian ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_fractional_brownian PUBLIC
+  FILE_SET CXX_MODULES FILES src/fractional_brownian/fractional_brownian.cppm)
+target_sources(nimblecas_fractional_brownian PRIVATE src/fractional_brownian/fractional_brownian.cpp)
+target_link_libraries(nimblecas_fractional_brownian
+  PUBLIC nimblecas_core nimblecas_rng nimblecas_symbolic std_module
+  PRIVATE nimblecas_diff nimblecas_evalnum nimblecas_expr_operators nimblecas_fft nimblecas_special)
+add_executable(fractional_brownian_tests tests/fractional_brownian_tests.cpp)
+target_link_libraries(fractional_brownian_tests
+  PRIVATE nimblecas_fractional_brownian nimblecas_rng nimblecas_symbolic nimblecas_reader nimblecas_expr_points nimblecas_core nimblecas_testing std_module)
+add_test(NAME fractional_brownian_tests COMMAND fractional_brownian_tests)
+nimblecas_add_fuzz(fractional_brownian nimblecas_diff nimblecas_expr_operators nimblecas_expr_points nimblecas_rng nimblecas_symbolic)
+
+# ---- nimblecas.backward_sde : backward equations: closed forms, a grid scheme, regression ----
+add_library(nimblecas_backward_sde ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_backward_sde PUBLIC
+  FILE_SET CXX_MODULES FILES src/backward_sde/backward_sde.cppm)
+target_sources(nimblecas_backward_sde PRIVATE src/backward_sde/closed_forms.cpp src/backward_sde/schemes.cpp)
+target_link_libraries(nimblecas_backward_sde
+  PUBLIC nimblecas_core nimblecas_rng nimblecas_symbolic std_module
+  PRIVATE nimblecas_diff nimblecas_expr_operators nimblecas_quadrature nimblecas_special nimblecas_statbase)
+add_executable(backward_sde_tests tests/backward_sde_tests.cpp)
+target_link_libraries(backward_sde_tests
+  PRIVATE nimblecas_backward_sde nimblecas_rng nimblecas_symbolic nimblecas_reader nimblecas_expr_points nimblecas_core nimblecas_testing std_module)
+add_test(NAME backward_sde_tests COMMAND backward_sde_tests)
+nimblecas_add_fuzz(backward_sde nimblecas_evalnum nimblecas_expr_operators nimblecas_expr_points nimblecas_rng nimblecas_symbolic)
+
+# ---- nimblecas.manifold_sde : equations on level sets, spheres and matrix groups ----
+add_library(nimblecas_manifold_sde ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_manifold_sde PUBLIC
+  FILE_SET CXX_MODULES FILES src/manifold_sde/manifold_sde.cppm)
+target_sources(nimblecas_manifold_sde PRIVATE src/manifold_sde/manifold_sde.cpp)
+target_link_libraries(nimblecas_manifold_sde
+  PUBLIC nimblecas_core nimblecas_rng nimblecas_linear_systems nimblecas_stochastic_calculus nimblecas_symbolic std_module
+  PRIVATE nimblecas_diff nimblecas_expr_operators nimblecas_ratpoly nimblecas_special)
+add_executable(manifold_sde_tests tests/manifold_sde_tests.cpp)
+target_link_libraries(manifold_sde_tests
+  PRIVATE nimblecas_manifold_sde nimblecas_linear_systems nimblecas_ratpoly nimblecas_rng nimblecas_stochastic_calculus nimblecas_symbolic nimblecas_reader nimblecas_expr_points nimblecas_core nimblecas_testing std_module)
+add_test(NAME manifold_sde_tests COMMAND manifold_sde_tests)
+nimblecas_add_fuzz(manifold_sde nimblecas_expr_operators nimblecas_expr_points nimblecas_linear_systems nimblecas_ratpoly nimblecas_rng nimblecas_stochastic_calculus nimblecas_symbolic)
+
+# ---- nimblecas.g_expectation : the sublinear expectation of Peng ----
+add_library(nimblecas_g_expectation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_g_expectation PUBLIC
+  FILE_SET CXX_MODULES FILES src/g_expectation/g_expectation.cppm)
+target_sources(nimblecas_g_expectation PRIVATE src/g_expectation/g_expectation.cpp)
+target_link_libraries(nimblecas_g_expectation
+  PUBLIC nimblecas_core nimblecas_bigrational nimblecas_bigratpoly nimblecas_symbolic std_module
+  PRIVATE nimblecas_diff nimblecas_expr_operators nimblecas_roots nimblecas_special)
+add_executable(g_expectation_tests tests/g_expectation_tests.cpp)
+target_link_libraries(g_expectation_tests
+  PRIVATE nimblecas_g_expectation nimblecas_bigrational nimblecas_bigratpoly nimblecas_symbolic nimblecas_reader nimblecas_expr_points nimblecas_core nimblecas_testing std_module)
+add_test(NAME g_expectation_tests COMMAND g_expectation_tests)
+nimblecas_add_fuzz(g_expectation nimblecas_fuzz_exact nimblecas_bigrational nimblecas_bigratpoly nimblecas_diff nimblecas_expr_operators nimblecas_expr_points nimblecas_symbolic)
 
 # ---- nimblecas.angular_momentum : 3j, 6j and 9j symbols, rotation matrices ----
 add_library(nimblecas_angular_momentum ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -3974,6 +4203,69 @@ target_link_libraries(thermodynamics_tests
 add_test(NAME thermodynamics_tests COMMAND thermodynamics_tests)
 nimblecas_add_fuzz(thermodynamics nimblecas_symbolic nimblecas_reader nimblecas_evalnum)
 
+# ---- nimblecas.mixtures : activity models, vapour-liquid and chemical equilibrium (BL-025c) ----
+add_library(nimblecas_mixtures ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_mixtures PUBLIC
+  FILE_SET CXX_MODULES FILES src/mixtures/mixtures.cppm)
+target_sources(nimblecas_mixtures PRIVATE src/mixtures/mixtures.cpp)
+target_link_libraries(nimblecas_mixtures
+  PUBLIC nimblecas_thermodynamics nimblecas_core std_module
+  PRIVATE nimblecas_scalar_root nimblecas_eigensolve)
+add_executable(mixtures_tests tests/mixtures_tests.cpp)
+target_link_libraries(mixtures_tests
+  PRIVATE nimblecas_mixtures nimblecas_thermodynamics nimblecas_testing nimblecas_core std_module)
+add_test(NAME mixtures_tests COMMAND mixtures_tests)
+nimblecas_add_fuzz(mixtures nimblecas_thermodynamics)
+
+# ---- nimblecas.thermal_cycles : engines and refrigerators (BL-025c) ----
+add_library(nimblecas_thermal_cycles ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_thermal_cycles PUBLIC
+  FILE_SET CXX_MODULES FILES src/thermal_cycles/thermal_cycles.cppm)
+target_sources(nimblecas_thermal_cycles PRIVATE src/thermal_cycles/thermal_cycles.cpp)
+target_link_libraries(nimblecas_thermal_cycles
+  PUBLIC nimblecas_thermodynamics nimblecas_core std_module
+  PRIVATE nimblecas_scalar_root)
+add_executable(thermal_cycles_tests tests/thermal_cycles_tests.cpp)
+target_link_libraries(thermal_cycles_tests
+  PRIVATE nimblecas_thermal_cycles nimblecas_thermodynamics nimblecas_testing nimblecas_core std_module)
+add_test(NAME thermal_cycles_tests COMMAND thermal_cycles_tests)
+nimblecas_add_fuzz(thermal_cycles nimblecas_thermodynamics)
+
+# ---- nimblecas.heat_conduction : resistances, fins, transients (BL-025c) ----
+add_library(nimblecas_heat_conduction ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_heat_conduction PUBLIC
+  FILE_SET CXX_MODULES FILES src/heat_conduction/heat_conduction.cppm)
+target_sources(nimblecas_heat_conduction PRIVATE src/heat_conduction/heat_conduction.cpp)
+target_link_libraries(nimblecas_heat_conduction
+  PUBLIC nimblecas_core std_module
+  PRIVATE nimblecas_scalar_root nimblecas_special nimblecas_pde_separation)
+add_executable(heat_conduction_tests tests/heat_conduction_tests.cpp)
+target_link_libraries(heat_conduction_tests PRIVATE nimblecas_heat_conduction nimblecas_testing nimblecas_core std_module)
+add_test(NAME heat_conduction_tests COMMAND heat_conduction_tests)
+nimblecas_add_fuzz(heat_conduction)
+
+# ---- nimblecas.heat_convection : correlations and heat exchangers (BL-025c) ----
+add_library(nimblecas_heat_convection ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_heat_convection PUBLIC
+  FILE_SET CXX_MODULES FILES src/heat_convection/heat_convection.cppm)
+target_sources(nimblecas_heat_convection PRIVATE src/heat_convection/heat_convection.cpp)
+target_link_libraries(nimblecas_heat_convection PUBLIC nimblecas_core std_module PRIVATE nimblecas_scalar_root)
+add_executable(heat_convection_tests tests/heat_convection_tests.cpp)
+target_link_libraries(heat_convection_tests PRIVATE nimblecas_heat_convection nimblecas_testing nimblecas_core std_module)
+add_test(NAME heat_convection_tests COMMAND heat_convection_tests)
+nimblecas_add_fuzz(heat_convection)
+
+# ---- nimblecas.heat_radiation : blackbodies, view factors and enclosures (BL-025c) ----
+add_library(nimblecas_heat_radiation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_heat_radiation PUBLIC
+  FILE_SET CXX_MODULES FILES src/heat_radiation/heat_radiation.cppm)
+target_sources(nimblecas_heat_radiation PRIVATE src/heat_radiation/heat_radiation.cpp)
+target_link_libraries(nimblecas_heat_radiation PUBLIC nimblecas_core std_module PRIVATE nimblecas_special nimblecas_eigensolve)
+add_executable(heat_radiation_tests tests/heat_radiation_tests.cpp)
+target_link_libraries(heat_radiation_tests PRIVATE nimblecas_heat_radiation nimblecas_testing nimblecas_core std_module)
+add_test(NAME heat_radiation_tests COMMAND heat_radiation_tests)
+nimblecas_add_fuzz(heat_radiation)
+
 # ---- nimblecas.statistical_mechanics : ensembles, quantum gases, spin models ----
 add_library(nimblecas_statistical_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_statistical_mechanics PUBLIC
@@ -4072,6 +4364,126 @@ target_link_libraries(riemann_theta_tests PRIVATE nimblecas_riemann_theta nimble
 add_test(NAME riemann_theta_tests COMMAND riemann_theta_tests)
 nimblecas_add_fuzz(riemann_theta nimblecas_theta_functions)
 
+# ---- nimblecas.q_functions : q-gamma, q-exponential and basic hypergeometric functions (DLMF 5.18, 17) ----
+add_library(nimblecas_q_functions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_q_functions PUBLIC
+  FILE_SET CXX_MODULES FILES src/q_functions/q_functions.cppm)
+target_sources(nimblecas_q_functions PRIVATE src/q_functions/q_functions.cpp)
+target_link_libraries(nimblecas_q_functions
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat)
+add_executable(q_functions_tests tests/q_functions_tests.cpp)
+target_link_libraries(q_functions_tests PRIVATE nimblecas_q_functions nimblecas_testing std_module)
+add_test(NAME q_functions_tests COMMAND q_functions_tests)
+nimblecas_add_fuzz(q_functions)
+
+# ---- nimblecas.q_polynomials : exact q-binomials and q-orthogonal polynomials (DLMF 18.27, 18.28) ----
+add_library(nimblecas_q_polynomials ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_q_polynomials PUBLIC
+  FILE_SET CXX_MODULES FILES src/q_polynomials/q_polynomials.cppm)
+target_sources(nimblecas_q_polynomials PRIVATE src/q_polynomials/q_polynomials.cpp)
+target_link_libraries(nimblecas_q_polynomials
+  PUBLIC nimblecas_core nimblecas_bigrational nimblecas_bigratpoly std_module)
+add_executable(q_polynomials_tests tests/q_polynomials_tests.cpp)
+target_link_libraries(q_polynomials_tests PRIVATE nimblecas_q_polynomials nimblecas_orthopoly nimblecas_testing std_module)
+add_test(NAME q_polynomials_tests COMMAND q_polynomials_tests)
+nimblecas_add_fuzz(q_polynomials nimblecas_ratpoly nimblecas_bigcombinatorics nimblecas_fuzz_exact)
+
+# ---- nimblecas.hypergeometric_functions : Kummer, Tricomi, Gauss and pFq with complex parameters (DLMF 13, 15, 16) ----
+add_library(nimblecas_hypergeometric_functions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_hypergeometric_functions PUBLIC
+  FILE_SET CXX_MODULES FILES src/hypergeometric_functions/hypergeometric_functions.cppm)
+target_sources(nimblecas_hypergeometric_functions PRIVATE src/hypergeometric_functions/hypergeometric_functions.cpp)
+target_link_libraries(nimblecas_hypergeometric_functions
+  PUBLIC nimblecas_core nimblecas_widefloat std_module)
+add_executable(hypergeometric_functions_tests tests/hypergeometric_functions_tests.cpp)
+target_link_libraries(hypergeometric_functions_tests PRIVATE nimblecas_hypergeometric_functions nimblecas_testing std_module)
+add_test(NAME hypergeometric_functions_tests COMMAND hypergeometric_functions_tests)
+nimblecas_add_fuzz(hypergeometric_functions nimblecas_widefloat)
+
+# ---- nimblecas.incomplete_gamma : incomplete gamma and beta functions, exponential, sine and cosine integrals (DLMF 6, 8) ----
+add_library(nimblecas_incomplete_gamma ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_incomplete_gamma PUBLIC
+  FILE_SET CXX_MODULES FILES src/incomplete_gamma/incomplete_gamma.cppm)
+target_sources(nimblecas_incomplete_gamma PRIVATE src/incomplete_gamma/incomplete_gamma.cpp)
+target_link_libraries(nimblecas_incomplete_gamma
+  PUBLIC nimblecas_core nimblecas_widefloat nimblecas_hypergeometric_functions std_module)
+add_executable(incomplete_gamma_tests tests/incomplete_gamma_tests.cpp)
+target_link_libraries(incomplete_gamma_tests PRIVATE nimblecas_incomplete_gamma nimblecas_testing std_module)
+add_test(NAME incomplete_gamma_tests COMMAND incomplete_gamma_tests)
+nimblecas_add_fuzz(incomplete_gamma)
+
+# ---- nimblecas.error_integrals : integrals related to erfc (DLMF 7) ----
+add_library(nimblecas_error_integrals ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_error_integrals PUBLIC
+  FILE_SET CXX_MODULES FILES src/error_integrals/error_integrals.cppm)
+target_sources(nimblecas_error_integrals PRIVATE src/error_integrals/error_integrals.cpp)
+target_link_libraries(nimblecas_error_integrals
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions)
+add_executable(error_integrals_tests tests/error_integrals_tests.cpp)
+target_link_libraries(error_integrals_tests PRIVATE nimblecas_error_integrals nimblecas_testing std_module)
+add_test(NAME error_integrals_tests COMMAND error_integrals_tests)
+nimblecas_add_fuzz(error_integrals)
+
+# ---- nimblecas.bessel_complex_order : Bessel functions of complex order, Kelvin functions of order nu (DLMF 10) ----
+add_library(nimblecas_bessel_complex_order ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_bessel_complex_order PUBLIC
+  FILE_SET CXX_MODULES FILES src/bessel_complex_order/bessel_complex_order.cppm)
+target_sources(nimblecas_bessel_complex_order PRIVATE src/bessel_complex_order/bessel_complex_order.cpp)
+target_link_libraries(nimblecas_bessel_complex_order
+  PUBLIC nimblecas_core nimblecas_widefloat nimblecas_hypergeometric_functions std_module)
+add_executable(bessel_complex_order_tests tests/bessel_complex_order_tests.cpp)
+target_link_libraries(bessel_complex_order_tests PRIVATE nimblecas_bessel_complex_order nimblecas_testing std_module)
+add_test(NAME bessel_complex_order_tests COMMAND bessel_complex_order_tests)
+nimblecas_add_fuzz(bessel_complex_order)
+
+# ---- nimblecas.struve_lommel : Struve K and M, Lommel, associated Anger-Weber functions (DLMF 11) ----
+add_library(nimblecas_struve_lommel ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_struve_lommel PUBLIC
+  FILE_SET CXX_MODULES FILES src/struve_lommel/struve_lommel.cppm)
+target_sources(nimblecas_struve_lommel PRIVATE src/struve_lommel/struve_lommel.cpp)
+target_link_libraries(nimblecas_struve_lommel
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_bessel_complex_order)
+add_executable(struve_lommel_tests tests/struve_lommel_tests.cpp)
+target_link_libraries(struve_lommel_tests PRIVATE nimblecas_struve_lommel nimblecas_testing std_module)
+add_test(NAME struve_lommel_tests COMMAND struve_lommel_tests)
+nimblecas_add_fuzz(struve_lommel nimblecas_hypergeometric_functions nimblecas_widefloat)
+
+# ---- nimblecas.scorer : Scorer's functions (DLMF 9.12) ----
+add_library(nimblecas_scorer ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_scorer PUBLIC
+  FILE_SET CXX_MODULES FILES src/scorer/scorer.cppm)
+target_sources(nimblecas_scorer PRIVATE src/scorer/scorer.cpp)
+target_link_libraries(nimblecas_scorer
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions)
+add_executable(scorer_tests tests/scorer_tests.cpp)
+target_link_libraries(scorer_tests PRIVATE nimblecas_scorer nimblecas_testing std_module)
+add_test(NAME scorer_tests COMMAND scorer_tests)
+nimblecas_add_fuzz(scorer nimblecas_hypergeometric_functions nimblecas_widefloat)
+
+# ---- nimblecas.parabolic_cylinder_w : parabolic cylinder functions W and U-bar (DLMF 12) ----
+add_library(nimblecas_parabolic_cylinder_w ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_parabolic_cylinder_w PUBLIC
+  FILE_SET CXX_MODULES FILES src/parabolic_cylinder_w/parabolic_cylinder_w.cppm)
+target_sources(nimblecas_parabolic_cylinder_w PRIVATE src/parabolic_cylinder_w/parabolic_cylinder_w.cpp)
+target_link_libraries(nimblecas_parabolic_cylinder_w
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions)
+add_executable(parabolic_cylinder_w_tests tests/parabolic_cylinder_w_tests.cpp)
+target_link_libraries(parabolic_cylinder_w_tests PRIVATE nimblecas_parabolic_cylinder_w nimblecas_testing std_module)
+add_test(NAME parabolic_cylinder_w_tests COMMAND parabolic_cylinder_w_tests)
+nimblecas_add_fuzz(parabolic_cylinder_w nimblecas_hypergeometric_functions nimblecas_widefloat)
+
+# ---- nimblecas.legendre_general : Legendre functions of general degree and order (DLMF 14) ----
+add_library(nimblecas_legendre_general ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_legendre_general PUBLIC
+  FILE_SET CXX_MODULES FILES src/legendre_general/legendre_general.cppm)
+target_sources(nimblecas_legendre_general PRIVATE src/legendre_general/legendre_general.cpp)
+target_link_libraries(nimblecas_legendre_general
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions)
+add_executable(legendre_general_tests tests/legendre_general_tests.cpp)
+target_link_libraries(legendre_general_tests PRIVATE nimblecas_legendre_general nimblecas_testing std_module)
+add_test(NAME legendre_general_tests COMMAND legendre_general_tests)
+nimblecas_add_fuzz(legendre_general nimblecas_hypergeometric_functions nimblecas_widefloat)
+
 # ---- nimblecas.quantum_states : density matrices, channels, entanglement, open systems ----
 add_library(nimblecas_quantum_states ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum_states PUBLIC
@@ -4139,7 +4551,7 @@ target_sources(nimblecas_bifurcation PUBLIC
 target_sources(nimblecas_bifurcation PRIVATE src/bifurcation/bifurcation.cpp)
 target_link_libraries(nimblecas_bifurcation
   PUBLIC nimblecas_core nimblecas_symbolic nimblecas_floquet std_module
-  PRIVATE nimblecas_diff nimblecas_evalnum nimblecas_odesolve nimblecas_centre_manifold)
+  PRIVATE nimblecas_diff nimblecas_evalnum nimblecas_odesolve nimblecas_centre_manifold nimblecas_tape)
 add_executable(bifurcation_tests tests/bifurcation_tests.cpp)
 target_link_libraries(bifurcation_tests
   PRIVATE nimblecas_bifurcation nimblecas_floquet nimblecas_symbolic nimblecas_core nimblecas_testing std_module)
@@ -4366,6 +4778,18 @@ nimblecas_add_fuzz(analytics)
 nimblecas_add_fuzz(csp_compile nimblecas_csp nimblecas_bigint)
 nimblecas_add_fuzz(csp_dist nimblecas_csp nimblecas_bigint nimblecas_taskdag)
 nimblecas_add_fuzz(logic nimblecas_bigint)
+nimblecas_add_fuzz(logic_parser nimblecas_logic)
+nimblecas_add_fuzz(logic_index nimblecas_logic)
+nimblecas_add_fuzz(logic_dist nimblecas_logic nimblecas_taskdag)
+nimblecas_add_fuzz(logic_compile nimblecas_logic nimblecas_logic_parser)
+nimblecas_add_fuzz(ipm nimblecas_lp nimblecas_ratpoly)
+nimblecas_add_fuzz(nlsolve)
+nimblecas_add_fuzz(svd nimblecas_eigensolve nimblecas_matrix nimblecas_ratpoly nimblecas_fuzz_exact)
+nimblecas_add_fuzz(qrschur nimblecas_matrix nimblecas_ratpoly nimblecas_fuzz_exact)
+nimblecas_add_fuzz(numeigen nimblecas_ratpoly)
+nimblecas_add_fuzz(krylov nimblecas_matrix nimblecas_ratpoly nimblecas_fuzz_exact)
+nimblecas_add_fuzz(cheigen nimblecas_cmatrix nimblecas_complex nimblecas_ratpoly)
+nimblecas_add_fuzz(matstruct nimblecas_matrix nimblecas_ratpoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(lp nimblecas_fuzz_exact nimblecas_bigrational nimblecas_bigratpoly)
 nimblecas_add_fuzz(memo_dist nimblecas_taskdag nimblecas_parallel)
 nimblecas_add_fuzz(vectorcalc nimblecas_fuzz_exact nimblecas_symbolic nimblecas_bigrational)
@@ -4466,6 +4890,8 @@ if(Python3_Interpreter_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/policy_check.py)
   add_test(NAME module_links_check
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/module_links.py)
+  add_test(NAME reference_pages_check
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/reference_pages.py)
   add_test(NAME catalog_check
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/catalog.py check)
   add_test(NAME bindings_check
@@ -5002,3 +5428,4 @@ target_link_libraries(sat_compile
 add_executable(csp_compile tools/csp_compile.cpp)
 target_link_libraries(csp_compile
   PRIVATE nimblecas_csp_compile nimblecas_csp nimblecas_parallel nimblecas_core std_module)
+

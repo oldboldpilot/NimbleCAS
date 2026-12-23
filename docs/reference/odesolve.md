@@ -5,6 +5,18 @@ Hamiltonian systems, of two-point boundary value problems, and forward sensitivi
 
 `nimblecas.ode` gives series solutions symbolically; this module computes in double precision.
 
+## Types
+
+| Name | Meaning |
+|---|---|
+| `OdeStatistics` | `steps` (accepted), `rejected`, `evaluations` (of the right-hand side, differencing included), `jacobians`, `factorizations`, and `method_switches` (automatic only). |
+| `OdeEventRecord` | `event` (the index into `OdeOptions::events`), `t`, `before` (the state at the event) and `after` (after its reset; equal to `before` when there is no reset). |
+| `SeparableSystem` | `velocity` and `force`, for q' = velocity(t, p) and p' = force(t, q). A separable Hamiltonian H = T(p) + V(q) has velocity dT/dp and force -dV/dq. Both spans have the size of q. |
+| `BvpOptions` | `tolerance` (1e-6 by default; applies to the scaled residual of the equation and to the boundary residual), `initial_intervals` (10), `max_intervals` (5000), `max_newton` (40 for each mesh), and `ode` (the options of the shooting method, with relative 1e-10 and absolute 1e-12). |
+| `TableauEntry` | A coefficient as a quotient `numerator` / `denominator`, so that a rational coefficient can be checked exactly. `value()` gives the double. A coefficient known only in decimals has denominator 1. |
+| `ButcherTableau` | `stages`, and the coefficient lists `c`, `a` (row by row), `b`, `b_embedded` (or empty), `b_embedded_low` (the third-order one of dop853, or empty), and `dense` (the continuous output coefficients, or empty). |
+| `RosenbrockTableau` | `stages`, `gamma`, `alpha`, `gammas`, `b`, `b_embedded`, `c` (the times of the stages) and `d` (the coefficients of h f_t). The method is k_i = h f(y + sum alpha_ij k_j) + h J sum gamma_ij k_j, with y1 = y + sum b_i k_i. |
+
 ## Honesty boundary
 
 - Every result is **numerical**. `relative` and `absolute` bound an estimate of the local error of
@@ -18,6 +30,9 @@ Hamiltonian systems, of two-point boundary value problems, and forward sensitivi
   pair that leaves no such trace in the samples is not seen.
 - `OdeEvent::samples` (1 to 8) and `OdeEvent::dips` lower that for an event that moves slowly:
   fewer looks at `g` cost less and can miss more crossings.
+- `OdeOptions::continuous = false` skips the continuous output where only the nodes are read: the
+  nodes, states and events are the same, and `at()` between the nodes gives `domain_error`. `dop853`
+  then needs three evaluations fewer in each step.
 - The continuous output has a lower order than some of the steps: 4 for `dormand_prince54`, 7 for
   `dop853`, 3 for `rk4`, `radau5`, `rodas4` and the splitting methods, the number of stages for
   `implicit_midpoint`, `gauss4` and `gauss6`, the current order for `bdf` and one more for `adams`.

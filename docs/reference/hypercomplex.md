@@ -52,6 +52,12 @@ takes `X` as the reverse, then the Clifford conjugate, and returns `X / (A X)` w
 nonzero scalar. `Cl(0,1)` is `C`, `Cl(1,0)` the split-complex numbers, `Cl(0,2)` the quaternions
 with `e1, e2, e12` as `i, j, k`.
 
+## Step options
+
+| Name | Meaning |
+| :--- | :--- |
+| `StepOptions` | `step` (default 2^-30): the size of the nilpotent step. It must be small against the scale on which f varies. |
+
 ## Errors
 
 | Error | When |

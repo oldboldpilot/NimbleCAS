@@ -971,6 +971,114 @@ auto found_by_fuzzing(TestContext& t) -> void {
     }
 }
 
+auto extreme_scales(TestContext& t) -> void {
+    struct Row {
+        std::string_view family;
+        std::vector<double> at_one;
+        double skewness;
+        double excess;
+    };
+    // The parameters after the first are scales. E |X|^n = gamma(1 + n / 2.5) and the like, by mpmath.
+    const std::vector<Row> rows{
+        {"weibull", {2.5, 1.0}, 0.358631842350127, -0.143216908058225},
+        {"gamma", {2.0, 1.0}, std::sqrt(2.0), 3.0},
+        {"inverse_gaussian", {1.0, 1.0}, 3.0, 15.0},
+        {"maxwell", {1.0}, 0.485692828049590, 0.108163842816289},
+        {"rayleigh", {1.0}, 0.631110657818937, 0.245089300687638},
+        {"laplace", {0.0, 1.0}, 0.0, 3.0},
+        {"logistic", {0.0, 1.0}, 0.0, 1.2},
+    };
+    for (const auto& [family, at_one, skewness, excess] : rows) {
+        for (const double scale : {1e-300, 1e-100, 1.0, 1e100, 1e300}) {
+            std::vector<double> p = at_one;
+            for (double& v : p | std::views::drop(at_one.size() == 1 || family == "inverse_gaussian" ? 0 : 1)) {
+                v *= scale;
+            }
+            const auto d = build(family, p);
+            const auto what = std::format("{} at the scale {}", family, scale);
+            close(t, d.and_then(&Distribution::skewness), skewness, 1e-12, what + ", skewness");
+            close(t, d.and_then(&Distribution::excess_kurtosis), excess, 1e-11, what + ", kurtosis");
+        }
+    }
+    const auto far = lognormal_distribution(-230.0, 1.0);
+    close(t, far.and_then(&Distribution::excess_kurtosis), 110.936392176311530, 1e-12, "lognormal far down");
+    // A mixture has no standard position. Around the mean the second moment is 10 and the fourth 3 + 54 + 81.
+    const auto low = normal_distribution(-3e-100, 1e-100);
+    const auto high = normal_distribution(3e-100, 1e-100);
+    if (low && high) {
+        const auto both = mixture_distribution(std::vector{0.5, 0.5}, std::vector{*low, *high});
+        close(t, both.and_then(&Distribution::excess_kurtosis), 138.0 / 100.0 - 3.0, 1e-10, "a tiny mixture");
+    }
+}
+
+auto far_truncation(TestContext& t) -> void {
+    // What is left of an exponential variable after 822 mean lives is one more life, at any scale.
+    for (const double rate : {1e-100, 1e-5, 1.0, 78965.0, 1e100}) {
+        const double start = 822.0 / rate;
+        const auto rest = exponential_distribution(rate).and_then([&](const Distribution& d) { return truncated_distribution(d, start, kInf); });
+        close(t, rest.and_then(&Distribution::mean), 823.0 / rate, 1e-12, std::format("the mean after a long wait, rate {}", rate));
+        close(t, rest.and_then([&](const Distribution& d) { return d.expectation([&](double x) { return std::pow((x - start) * rate, 3); }); }),
+              6.0, 1e-10, "and the third moment");
+    }
+}
+
+auto large_parameters(TestContext& t) -> void {
+    struct Row {
+        std::string_view family;
+        std::vector<double> p;
+        double entropy;
+    };
+    // The closed forms with digamma functions, by mpmath at 40 digits.
+    const std::vector<Row> rows{
+        {"beta", {1e4, 0.5}, -9.11975544352054855},
+        {"beta", {1e6, 0.5}, -13.7249008780504316},
+        {"beta", {1e9, 0.5}, -20.6326559072824228},
+        {"beta", {0.5, 1e6}, -13.7249008780504316},
+        {"beta", {0.001, 1000.0}, -999.574074170976344},
+        {"beta", {1e9, 1e9}, -9.9824151563584508},
+        {"f", {0.002, 2000.0}, -985.758561612012737},
+        {"f", {1e9, 1e9}, -8.24954720420858753},
+        {"f", {3.0, 1e9}, 0.955507669767302134},
+        {"student_t", {1e8}, 1.41893854320467277},
+        {"student_t", {1e9}, 1.41893853420467274},
+        {"gamma", {1e9, 1.0}, 11.780571451344545},
+        {"inverse_gamma", {1e9, 1.0}, -29.6659602215482773},
+        {"chi", {1e9}, 1.07236494275803342},
+    };
+    for (const auto& [family, p, entropy] : rows) {
+        close(t, build(family, p).and_then(&Distribution::entropy), entropy, 1e-14,
+              std::format("entropy of {}({}, {})", family, p.front(), p.back()));
+    }
+    // The logarithm of a far tail is the hazard, to its last digit.
+    close(t, build("exponential", {1.0}).and_then([](const Distribution& d) { return d.log_survival(66017.0); }), -66017.0, 1e-16, "a long wait");
+    close(t, build("weibull", {2.0, 1.0}).and_then([](const Distribution& d) { return d.log_survival(1e4 + 1.0); }), -100020001.0, 3e-16,
+          "a Weibull tail");
+    // P(K > k) = P(fewer than 3 successes in k + 3 trials), a sum of 3 terms.
+    const auto rare = negative_binomial_distribution(3.0, 1e-8);
+    close(t, rare.and_then([](const Distribution& d) { return d.survival(1166025396.0); }), 6.95940330808273914e-4, 1e-13,
+          "negative binomial with a rare success");
+    close(t, rare.and_then([](const Distribution& d) { return d.survival(3764101594.0); }), 3.35793465016689e-14, 1e-12,
+          "and far out");
+    // Order statistic k of n uniform variables is beta(k, n - k + 1).
+    const auto unit = uniform_distribution(0.0, 1.0);
+    const double n = 1e9;
+    for (const double k : {1.0, 1e9}) {
+        const auto one = unit.and_then([&](const Distribution& u) {
+            return order_statistic_distribution(u, static_cast<std::int64_t>(k), 1'000'000'000);
+        });
+        close(t, one.and_then(&Distribution::mean), k / (n + 1.0), 1e-15, "mean of an extreme of 1e9");
+        close(t, one.and_then(&Distribution::variance), 9.99999996000000011e-19, 1e-14, "variance of an extreme of 1e9");
+    }
+    const auto turned = uniform_distribution(2.0, 6.0)
+                            .and_then([](const Distribution& u) { return affine_distribution(u, -1.0, 0.0); })
+                            .and_then([](const Distribution& u) { return order_statistic_distribution(u, 1, 3); });
+    close(t, turned.and_then(&Distribution::mean), -5.0, 1e-15, "least of three, mirrored");
+    // The kink of this density is at the median up to one rounding.
+    const auto tent = triangular_distribution(-10.552584907229111, -9.686981024916703, -8.821377142604293);
+    close(t, tent.and_then([](const Distribution& d) { return d.expectation([](double x) { return x; }); }),
+          -9.6869810249167030, 1e-12, "a kink beside the median");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -989,6 +1097,9 @@ auto main() -> int {
         .test("variates", variates)
         .test("refusals", refusals)
         .test("found_by_fuzzing", found_by_fuzzing)
+        .test("extreme_scales", extreme_scales)
+        .test("far_truncation", far_truncation)
+        .test("large_parameters", large_parameters)
         .run();
 }
 
