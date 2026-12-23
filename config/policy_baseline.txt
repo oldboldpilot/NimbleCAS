@@ -597,7 +597,7 @@ unchecked-value 16 tests/fuzz/polyhedra_fuzz.cpp
 unchecked-value 2 tests/fuzz/pricing_fuzz.cpp
 unchecked-value 2 tests/fuzz/probabilistic_bounds_fuzz.cpp
 unchecked-value 8 tests/fuzz/quadrics_fuzz.cpp
-unchecked-value 85 tests/fuzz/quantum_states_fuzz.cpp
+unchecked-value 84 tests/fuzz/quantum_states_fuzz.cpp
 unchecked-value 29 tests/fuzz/quantum_stochastic_fuzz.cpp
 unchecked-value 1 tests/fuzz/quaternion_fuzz.cpp
 unchecked-value 16 tests/fuzz/random_tests_fuzz.cpp
