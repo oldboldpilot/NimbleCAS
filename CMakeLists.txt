@@ -2576,6 +2576,19 @@ add_test(NAME stochastic_calculus_tests COMMAND stochastic_calculus_tests)
 nimblecas_add_fuzz(stochastic_calculus nimblecas_symbolic nimblecas_ratpoly nimblecas_diff nimblecas_evalnum
                    nimblecas_fuzz_exact)
 
+# ---- nimblecas.angular_momentum : 3j, 6j and 9j symbols, rotation matrices ----
+add_library(nimblecas_angular_momentum ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_angular_momentum PUBLIC
+  FILE_SET CXX_MODULES FILES src/angular_momentum/angular_momentum.cppm)
+target_sources(nimblecas_angular_momentum PRIVATE src/angular_momentum/angular_momentum.cpp)
+target_link_libraries(nimblecas_angular_momentum
+  PUBLIC nimblecas_core nimblecas_ratpoly nimblecas_bigrational std_module
+  PRIVATE nimblecas_bigint nimblecas_bigcombinatorics)
+add_executable(angular_momentum_tests tests/angular_momentum_tests.cpp)
+target_link_libraries(angular_momentum_tests PRIVATE nimblecas_angular_momentum nimblecas_testing std_module)
+add_test(NAME angular_momentum_tests COMMAND angular_momentum_tests)
+nimblecas_add_fuzz(angular_momentum nimblecas_ratpoly nimblecas_bigrational nimblecas_fuzz_exact)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
