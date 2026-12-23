@@ -205,10 +205,11 @@ auto samplers_of(Hybrid& h, std::string& periods) -> Checked<std::string> {
     for (const std::size_t level : h.order) {
         levels = std::max(levels, level + 1);
     }
-    for (auto* each_stage : {&together, &in_turn}) {
-        for (auto& list : *each_stage) {
-            list.resize(levels);
-        }
+    for (auto& list : together) {
+        list.resize(levels);
+    }
+    for (auto& list : in_turn) {
+        list.resize(levels);
     }
     std::size_t k = 0;
     for (const Sampler& sampler : h.flat.samplers) {
