@@ -35,6 +35,19 @@ auto products(TestContext& t) -> void {
     near(t, q_gamma({-2.5, 1.0}, 0.75), {0.004963928020411790692, -0.03257283861185570287}, "q_gamma");
     near(t, q_gamma({7.0, 0.0}, 0.0625), {1.375088735230910312, 0.0}, "q_gamma");
     near(t, q_gamma({-0.999999, 0.0}, 0.875), -819096.2622371165607, "q_gamma");
+    // q near 1, by the formula of Euler and Maclaurin with the dilogarithm.
+    near(t, q_gamma(0.5, 0.99993896484375), 1.772433566415533674, "q_gamma");
+    near(t, q_gamma({-2.5, 1.0}, 0.9999923706054688), {-0.04173413376444616057, -0.08636731436381499692}, "q_gamma");
+    near(t, q_gamma(7.0, 0.999999999), 719.9999946000001728, "q_gamma");
+    near(t, q_gamma({100.0, 40.0}, 0.99997), {-3.224976157555851649e+152, 1.279685368770594019e+152}, "q_gamma");
+    near(t, q_gamma(-0.999999, 0.99995), -999925.4238294538346, "q_gamma");
+    near(t, q_beta(2.0, 1.0, 0.9999990234375), 1.0 / 1.9999990234375, "B(2, 1) = 1 / (1 + q)");
+    // 17.3.7 with 80 digits.
+    near(t, q_bernoulli(3, {0.5, 1.0}, 0.5), {-2.693403801428284456, -0.4941347693084388982}, "q_bernoulli");
+    near(t, q_bernoulli(10, 0.25, 1.5), -0.002959263699052772326, "q_bernoulli");
+    near(t, q_bernoulli(6, {2.0, -1.0}, 0.9999999), {-21.97619686547436042, 20.99999078095097128}, "q_bernoulli");
+    near(t, q_bernoulli(5, 0.75, 0.9), 0.0303490221381457418, "q_bernoulli");
+    near(t, q_bernoulli(6, {2.0, -1.0}, 1.0), Complex{-22.0 + 1.0 / 42.0, 21.0}, "B_6(2 - i)");
     near(t, q_beta({0.5, 0.0}, {1.25, 0.0}, 0.5), 1.551326451301129739, "q_beta");
     near(t, q_beta({-0.5, 1.0}, {2.5, -3.0}, 0.9), {-0.1102051460920847507, 0.304170607462579044}, "q_beta");
     near(t, small_q_exponential({1.5, 0.5}, {0.625, 0.0}), {4.101007599059764512, 4.315733426211005995}, "small_q_exponential");
@@ -59,6 +72,16 @@ auto appell(TestContext& t) -> void {
     near(t, q_appell_2({0.5, 0.0}, {0.75, -0.5}, {-0.25, 0.0}, {0.3, 0.1}, {-0.5, 0.0}, {0.625, 0.0}, {0.5, 0.0}, {0.25, -0.5}), {1.823670102272617288, -0.00469702733431285602}, "q_appell_2");
     near(t, q_appell_3({0.5, 0.0}, {1.5, 0.0}, {0.75, -0.5}, {-0.25, 0.0}, {0.3, 0.1}, {0.625, 0.0}, {0.5, 0.0}, {0.25, -0.5}), {-0.5493051555230078877, 1.608380054406324504}, "q_appell_3");
     near(t, q_appell_4({0.5, 0.0}, {0.75, -0.5}, {0.3, 0.1}, {-0.5, 0.0}, {0.625, 0.0}, {0.5, 0.0}, {0.25, -0.5}), {1.854894174580210641, 1.039264832102588541}, "q_appell_4");
+    // |x| and |y| near 1, by the double sums with 26 digits.
+    near(t, q_appell_2(0.5, {0.75, -0.5}, -0.25, {0.3, 0.1}, -0.5, 0.625, 0.95, 0.9), {-360.0830942300670427, 281.8105758035322582}, "q_appell_2");
+    near(t, q_appell_2(3.5, {0.75, -0.5}, -0.25, {0.3, 0.1}, -0.5, 0.625, 0.5, 0.97), {-2.365824713838445593, -10.09622806658292625}, "q_appell_2, a > 1");
+    near(t, q_appell_2(30.0, 0.7, 0.2, 0.3, 0.4, 0.9, 0.95, 0.9), 4.526453855515182898e+21, "q_appell_2, a = 30");
+    near(t, q_appell_3(0.5, 1.5, {0.75, -0.5}, -0.25, {0.3, 0.1}, 0.625, 0.95, -0.9), {-19.44493687922456291, 19.92519853137956959}, "q_appell_3");
+    near(t, q_appell_3(0.5, 1.5, {0.75, -0.5}, -0.25, {4.5, 0.1}, 0.8, 0.95, 0.95), {3846.477673982116388, 3434.019666198542163}, "q_appell_3, c > 1");
+    near(t, q_appell_4(0.5, {0.75, -0.5}, {0.3, 0.1}, -0.5, 0.625, {0.0, 0.93}, 0.9), {0.5371124222502482167, -0.11256074968691144}, "q_appell_4");
+    near(t, q_appell_4(2.5, {0.75, -0.5}, {0.3, 0.1}, -0.5, 0.9, 0.93, 0.9), {-0.09009688976713632746, -0.7935791274766914706}, "q_appell_4, a > 1");
+    // q = 0: 1 + (1 - a) (r X + s Y + r s X Y) with X = 9, Y = 3, r = 5 / 7 and s = 5 / 6.
+    near(t, q_appell_2(0.5, 0.5, 0.5, 0.3, 0.4, 0.0, 0.9, 0.75), 1.0 + 0.5 * (45.0 / 7.0 + 2.5 + 45.0 / 7.0 * 2.5), "q = 0", 1e-15);
 }
 
 auto special_values(TestContext& t) -> void {
@@ -90,7 +113,8 @@ auto refusals(TestContext& t) -> void {
     t.expect(q_pochhammer(nan, 0.5, 2) == domain && q_pochhammer(0.5, 0.5, -1) == domain && q_pochhammer(0.5, 0.0, -1) == domain, "q_pochhammer");
     t.expect(q_pochhammer(2.0, 3.0, 1000) == std::unexpected(MathError::overflow) && q_pochhammer(2.0, 1.0 / 3.0, -1000) == Complex{}, "the range of double");
     t.expect(q_pochhammer_infinite(0.5, 1.0) == domain && q_pochhammer_infinite(5.0, 1.0 - 1e-9) == open, "q_pochhammer_infinite");
-    t.expect(q_gamma(-2.0, 0.5) == domain && q_gamma(1.0, 1.0) == domain && q_gamma(1.0, 1.0 - 1e-9) == open && q_beta(0.0, 1.0, 0.5) == domain, "gamma");
+    t.expect(q_gamma(-2.0, 1.0 - 1e-9) == domain && q_beta(-1.0, 0.5, 1.0 - 1e-9) == domain && q_bernoulli(-1, 0.5, 0.5) == domain && q_bernoulli(2, 0.5, 0.0) == domain && q_bernoulli(1001, 0.5, 0.5) == open, "q near 1, and q_bernoulli");
+    t.expect(q_gamma(-2.0, 0.5) == domain && q_gamma(1.0, 1.0) == domain && q_gamma(1e5, 1.0 - 5e-5) == open && q_beta(0.0, 1.0, 0.5) == domain, "gamma");
     t.expect(q_beta(0.5, -1.5, 0.5) == Complex{}, "a zero of beta");
     // A pole of e_q at x = 1 / (1 - q).
     t.expect(small_q_exponential(2.0, 0.5) == domain && big_q_exponential(-2.0, 0.5) == Complex{} && big_q_sine(1.0, 1.0) == domain, "the exponentials");
@@ -102,7 +126,7 @@ auto refusals(TestContext& t) -> void {
     t.expect(bilateral_basic_hypergeometric(half, std::vector<Complex>{0.25}, 0.5, 0.4) == open && bilateral_basic_hypergeometric(half, std::vector<Complex>{0.25}, 0.5, 0.0) == domain &&
                  bilateral_basic_hypergeometric(half, none, 0.5, 0.5) == open,
              "the bilateral series");
-    t.expect(q_appell_1(0.5, 0.5, 0.5, 0.25, 0.5, 1.0, 0.5) == domain && q_appell_2(0.5, 0.5, 0.5, 0.3, 0.3, 0.5, 0.999, 0.999) == open &&
+    t.expect(q_appell_1(0.5, 0.5, 0.5, 0.25, 0.5, 1.0, 0.5) == domain && q_appell_2(0.5, 0.5, 0.5, 0.3, 0.3, 0.999, 0.9, 0.9) == open &&
                  q_appell_4(0.3, 0.3, 4.0, 0.3, 0.5, 0.1, 0.1) == domain && q_appell_3(nan, 0.5, 0.5, 0.5, 0.25, 0.5, 0.5, 0.5) == domain,
              "Appell");
 }

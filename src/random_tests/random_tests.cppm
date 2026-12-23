@@ -236,8 +236,8 @@ struct CorrelationResult {
 // Entry i: that the set of d digits is complete after exactly d + i, for all lengths below `most`,
 // and at last that it takes `most` or more. domain_error unless 0 < d < most.
 [[nodiscard]] auto coupon_probabilities(std::uint64_t d, std::size_t most) -> Result<std::vector<double>>;
-// Entry c: that n values below m have c collisions. domain_error for m = 0, overflow above 2^22
-// values.
+// Entry c: that n values below m have c collisions; at both ends, what is below 1e-20 is given
+// as 0. domain_error for m = 0, overflow above 2^22 values.
 [[nodiscard]] auto collision_probabilities(std::uint64_t m, std::size_t n) -> Result<std::vector<double>>;
 
 }  // namespace nimblecas::random_tests

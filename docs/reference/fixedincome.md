@@ -22,8 +22,7 @@ Everything lives in namespace `nimblecas::fixedincome`, all entry points are fre
 
 Imports [`nimblecas.core`](core.md) (`Result` / `MathError` / `make_error`) and
 [`nimblecas.finance`](finance.md). It reuses `finance::Date`, `finance::DayCount`, and
-`finance::year_fraction` for the calendar and day-count arithmetic, and `finance::bond_price` /
-`finance::bond_mduration` (via the sensitivity functions in group A). Numeric interfaces use
+`finance::year_fraction` for the calendar and day-count arithmetic, and `finance::bond_price` (via the sensitivity functions in group A). Numeric interfaces use
 `std::span<const double>`, `std::vector<double>`, `std::function<double(double)>`, and
 `std::optional<finance::Date>` from `import std;`.
 
@@ -148,18 +147,20 @@ struct AmortizationSchedule {
 | Condition | Error |
 | :--- | :--- |
 | Invalid coupon `frequency` (not 1, 2, or 4); `maturity <= settlement`; a negative `face`; a cashflow dated before settlement; an odd-period bond with `first_coupon <= issue`, `maturity < first_coupon`, `settlement < issue`, or `maturity <= last_interest`; `cfamounts` with `issue` after the first coupon | `MathError::domain_error` |
-| An out-of-domain fractional power: `(1 + y/f) <= 0` in discounting; `1 + simple·t <= 0`; `1 + rate/from_m <= 0`; `compound_rate <= −1`; `nominal_convert` with `from_m < 1` or `to_m < 1` | `MathError::domain_error` |
+| An out-of-domain fractional power: `(1 + y/f) <= 0` in discounting; `1 + yield·(settle→maturity) <= 0` in `price_mat`; `1 + simple·t <= 0`; `1 + rate/from_m <= 0`; `compound_rate <= −1`; `nominal_convert` with `from_m < 1` or `to_m < 1` | `MathError::domain_error` |
 | Empty / length-mismatched spans, or a span longer than `100000` entries, in `effective_duration`, `key_rate_durations`, `z_spread`, `frn_value`; `key_tenors` empty or not strictly increasing; a non-positive `bump` or `dy` | `MathError::domain_error` |
 | A non-finite discount factor `df(t)`, or a non-finite intermediate price | `MathError::domain_error` |
 | A non-finite coupon rate, face, redemption, yield, price or amortization `principal` / `rate_per_period`; a date outside the years 1 to 9999 | `MathError::domain_error` |
 | A non-finite amortization payment, balance or cashflow amount, or an infinite price or yield | `MathError::overflow` |
 | A schedule walk exceeding `4000` coupons (absurd tenor) | `MathError::domain_error` |
 | `amortizing_schedule` with `nper < 1`, `nper > 100000`, or `rate_per_period <= −1` | `MathError::domain_error` |
-| A zero base price in `duration_from_price` / `effective_duration` / `key_rate_durations`; a zero denominator `1 + yield·(settle→maturity)` or zero dirty price in `price_mat` / `yield_mat`; `t == 0` in the simple↔compound adapters; a zero amortization denominator | `MathError::division_by_zero` |
+| A zero base price in `duration_from_price` / `effective_duration` / `key_rate_durations`; a zero dirty price in `yield_mat`; a zero `settle→maturity` year fraction in `yield_mat`; `t == 0` in the simple↔compound adapters | `MathError::division_by_zero` |
 | A yield / spread inversion (`odd_first_yield`, `odd_last_yield`, `z_spread`) whose objective cannot be bracketed within the bounded search | `MathError::not_converged` |
 | Any error propagated from `finance::year_fraction` or `finance::bond_price` | as returned by `finance` |
 
 ## Worked examples
+
+The example calls one or more functions from each group. The test `par bond, DV01/PV01 and effective duration match modified duration` in `tests/fixedincome_tests.cpp` checks the DV01 and PV01 claim at the end of this section.
 
 ```cpp
 import std;
@@ -199,9 +200,11 @@ auto nc = coup_days_nc(settle, maturity, 2, b).value();
 auto dd = coup_days(settle,   maturity, 2, b).value();
 // bs + nc == dd.
 
-// (E) Maturity-paying security: yield_mat inverts price_mat.
-auto pm = price_mat(settle, maturity, issue, 0.05, 0.06, b).value();
-yield_mat(settle, maturity, issue, 0.05, pm, b).value();  // ≈ 0.06
+// (E) Maturity-paying security: yield_mat inverts price_mat. The issue date must not be after
+// settlement, so this uses its own issue date.
+const auto issue_mat = finance::Date::of(2024, 7, 15).value();
+auto pm = price_mat(settle, maturity, issue_mat, 0.05, 0.06, b).value();
+yield_mat(settle, maturity, issue_mat, 0.05, pm, b).value();  // ≈ 0.06
 
 // (F) Z-spread of a bond already repriced by its own curve is ~0.
 auto tgt = 0.0;
@@ -216,6 +219,8 @@ semiannual_to_annual_nominal(semi).value();               // ≈ 0.10
 auto sched = amortizing_schedule(1000.0, 0.01, 12).value();
 sched.balance.back();                                     // == 0.0
 ```
+
+The test passes when DV01 and PV01 are each within `5e-4` of modified duration times price times `1e-4`, and DV01 is positive.
 
 ## See also
 

@@ -178,7 +178,7 @@ struct TourEstimate {
 // From the given city always on to the nearest one left.
 [[nodiscard]] auto nearest_neighbour(std::span<const std::vector<std::int64_t>> cost,
                                      std::size_t from = 0) -> Result<TourEstimate>;
-// Reverses stretches of the tour while that helps.
+// Reverses stretches of the tour, those that contain its first city too, while that helps.
 [[nodiscard]] auto two_opt(std::span<const std::vector<std::int64_t>> cost,
                            std::span<const std::size_t> start, std::uint64_t max_moves = 100'000)
     -> Result<TourEstimate>;

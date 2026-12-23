@@ -271,14 +271,13 @@ auto is_tour(const Table& cost, const TourEstimate& e) -> bool {
 // Every tour that one move of the kind can reach, as whole new tours.
 auto reversals(const Sizes& tour) -> std::vector<Sizes> {
     std::vector<Sizes> out;
-    for (std::size_t i = 0; i < tour.size(); ++i) {
-        for (std::size_t j = i + 1; j < tour.size(); ++j) {
-            if (i == 0) {
-                continue;  // the same cyclic tours as the reversals that leave the first city
-            }
-            out.push_back(tour);
-            std::ranges::reverse(std::span{out.back()}.subspan(i, j - i + 1));
+    Sizes turned = tour;
+    for (std::size_t start = 0; start < tour.size(); ++start) {  // prices may differ with the direction
+        for (std::size_t length = 2; length < tour.size(); ++length) {
+            out.push_back(turned);
+            std::ranges::reverse(std::span{out.back()}.first(length));
         }
+        std::ranges::rotate(turned, std::next(turned.begin()));
     }
     return out;
 }

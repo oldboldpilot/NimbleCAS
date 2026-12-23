@@ -256,6 +256,53 @@ auto gsvd(const Entries& v) -> fuzz::Verdict {
                  "certificate");
 }
 
+// A and B at sizes far apart: each certificate is relative to its own matrix.
+auto sizes(const Entries& v) -> fuzz::Verdict {
+    Reader r(v);
+    const std::size_t n = 1 + r.below(4);
+    const bool complex = r.below(2) == 0;
+    const ZMatrix a = r.matrix(n, n, complex);
+    const ZMatrix b = r.matrix(n, n, complex);
+    const double up = std::exp2(static_cast<double>(r.below(1900)) - 950.0);
+    const double down = std::exp2(static_cast<double>(r.below(1900)) - 950.0);
+    const auto rebuilds = [](const ZMatrix& left, const ZMatrix& middle, const ZMatrix& right,
+                             double unit, const ZMatrix& want) {
+        return close(left.times(middle.scaled(1.0 / unit)).times(right), want, 1e-8);
+    };
+    const auto d = bidiagonal_form(a.scaled(up));
+    if (!d || !rebuilds(d->u, d->b, d->v.adjoint(), up, a)) {
+        return "bidiagonal";
+    }
+    const auto plain = generalized_svd(a, b);
+    const auto g = generalized_svd(a.scaled(up), b.scaled(down));
+    if (plain.has_value() != g.has_value()) {
+        return "the generalized SVD exists at one size only";
+    }
+    if (g) {
+        const double unit = std::max(up, down);
+        const ZMatrix x = g->x.scaled(1.0 / unit);
+        ZMatrix cx = x;
+        ZMatrix sx = x;
+        for (std::size_t i = 0; i < n; ++i) {
+            for (std::size_t j = 0; j < n; ++j) {
+                cx(i, j) *= g->c.at(i) * (unit / up);
+                sx(i, j) *= g->s.at(i) * (unit / down);
+            }
+        }
+        if (std::abs(std::log2(up / down)) < 900.0 &&
+            (!close(g->u.times(cx), a, 1e-8) || !close(g->v.times(sx), b, 1e-8))) {
+            return "generalized SVD";
+        }
+    }
+    const auto s = generalized_schur(a.scaled(up), b.scaled(down));
+    if (s && (!rebuilds(s->q, s->s, s->z.adjoint(), up, a) ||
+              !rebuilds(s->q, s->t, s->z.adjoint(), down, b))) {
+        return "generalized Schur";
+    }
+    return holds(s.has_value() == generalized_schur(a, b).has_value(),
+                 "the Schur form exists at one size only");
+}
+
 auto takagi(const Entries& v) -> fuzz::Verdict {
     Reader r(v);
     const std::size_t n = 1 + r.below(4);
@@ -426,6 +473,7 @@ auto main() -> int {
     suite.law("generalized_schur_certificate", pencil, lists);
     suite.law("cs_recovers_its_factors", cs, lists);
     suite.law("generalized_svd_certificate", gsvd, lists);
+    suite.law("certificates_at_sizes_far_apart", sizes, lists);
     suite.law("takagi_certificate", takagi, lists);
     suite.law("skew_and_williamson", skew_and_williamson, lists);
     return suite.run();

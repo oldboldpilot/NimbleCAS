@@ -680,6 +680,62 @@ auto smith_predictor_law(std::int64_t seed) -> Verdict {
     return holds(std::abs(loop / (1.0 + loop) - *want) <= 1e-6, "nominal response");
 }
 
+// The same program with its variables and constraints in other units has the same minimum.
+auto scaled_qp_law(std::int64_t seed) -> Verdict {
+    Random r(seed);
+    const std::size_t n = r.size(1, 4);
+    QuadraticProgram p{.h = positive_matrix(r, n, 0.25), .f = random_matrix(r, n, 1).values,
+                       .g = {}, .bound = {}, .e = {}, .value = {}};
+    const auto inside = random_matrix(r, n, 1);
+    const std::size_t mi = r.size(1, 6);
+    p.g = random_matrix(r, mi, n);
+    p.bound = mul(p.g, inside).values;
+    for (double& v : p.bound) {
+        v += static_cast<double>(r.integer(0, 3)) / 2.0 + 0.01;
+    }
+    if (r.below(3) == 0) {
+        // The same limit a second time, in other units.
+        for (std::size_t j = 0; j < n; ++j) {
+            p.g.values.push_back(3.0 * p.g.at(0, j));
+        }
+        ++p.g.rows;
+        p.bound.push_back(3.0 * p.bound.front());
+    }
+    const auto unit = [&r] {
+        return std::pow(10.0, static_cast<double>(r.integer(-4, 4)));
+    };
+    std::vector<double> d;
+    for (std::size_t i = 0; i < n; ++i) {
+        d.push_back(unit());
+    }
+    auto q = p;
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = 0; j < n; ++j) {
+            q.h.ref(i, j) *= d.at(i) * d.at(j);
+        }
+        q.f.at(i) *= d.at(i);
+    }
+    for (std::size_t i = 0; i < q.g.rows; ++i) {
+        const double row = unit();
+        for (std::size_t j = 0; j < n; ++j) {
+            q.g.ref(i, j) *= row * d.at(j);
+        }
+        q.bound.at(i) *= row;
+    }
+    const auto plain = solve_qp(p);
+    const auto other = solve_qp(q);
+    if (!plain || !other) {
+        return std::format("refused the {}", plain ? "scaled program" : "program");
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+        const double back = other->x.at(i) * d.at(i);
+        if (!(std::abs(back - plain->x.at(i)) <= 1e-5 * (1.0 + std::abs(plain->x.at(i))))) {
+            return std::format("x{} {} not {} (unit {})", i, back, plain->x.at(i), d.at(i));
+        }
+    }
+    return fuzz::pass();
+}
+
 auto solve_qp_law(std::int64_t seed) -> Verdict {
     Random r(seed);
     const std::size_t n = r.size(1, 4);
@@ -1277,6 +1333,7 @@ auto main() -> int {
                   fuzz::reals(0.01, 100.0))
         .function("smith_predictor", smith_predictor_law, seed)
         .function("solve_qp", solve_qp_law, seed)
+        .function("solve_qp", scaled_qp_law, seed)
         .function("mpc", mpc_law, seed)
         .function("lie_derivative", lie_derivative_law, seed)
         .function("relative_degree", relative_degree_law, seed)

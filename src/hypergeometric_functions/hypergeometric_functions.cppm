@@ -30,9 +30,11 @@ export namespace nimblecas {
 // Re(c - a - b) > 0 or the series ends.
 [[nodiscard]] auto olver_f(std::complex<double> a, std::complex<double> b, std::complex<double> c, std::complex<double> z)
     -> Result<std::complex<double>>;
-// pFq(a; b; z) for p <= q, or p = q + 1 and |z| <= 0.95, or when an a_j is 0, -1, ..: the series 16.2.1.
-// For p = q + 1 otherwise, not_implemented. For p > q + 1 with no a_j that is 0, -1, .., domain_error. A b_j that
-// is 0, -1, .. is domain_error unless an a_j ends no later.
+// pFq(a; b; z): the series 16.2.1 for p <= q, for p = q + 1 and |z| <= 0.95, and when an a_j is 0, -1, .. . For
+// p = q + 1 and larger |z| its continuation, with the cut [1, inf) and the values from below on it; at z = 1 the limit,
+// and domain_error unless Re(sum b_j - sum a_j) > 0. not_implemented there for p > 12 and for 0 < |z - 1| below about
+// 1e-35. For p > q + 1 a series that does not end is a domain_error, and
+// so is a b_j that is 0, -1, .. unless an a_j ends no later.
 [[nodiscard]] auto complex_hypergeom_pfq(std::span<const std::complex<double>> a, std::span<const std::complex<double>> b,
                                          std::complex<double> z) -> Result<std::complex<double>>;
 
@@ -107,4 +109,9 @@ template <class F>
     return (up + down).scaled(-1).widened(std::max((up - down).exponent(), up.exponent() - 140) - 120);
 }
 
+}  // namespace nimblecas
+
+namespace nimblecas {
+// pFq with p = q + 1 for |z| > 0.95, no a_j and no b_j being 0, -1, .. .
+auto pfq_continued(std::span<const WideComplex> a, std::span<const WideComplex> b, const WideComplex& z) -> WideBall;
 }  // namespace nimblecas

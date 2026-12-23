@@ -112,18 +112,22 @@ NaN in every entry of `y`, so the solvers report `domain_error` and the Ritz rou
 | `lanczos_rational` on a non-symmetric `A` | `MathError::domain_error` |
 | `gmres` / `minres` / `cg` / `bicgstab` / `lanczos_ritz` / `arnoldi_hessenberg` on an empty system (`b`/`v0` size `0`, or `m == 0` for the estimators) | `MathError::domain_error` |
 | `gmres` / `minres` / `cg` / `bicgstab` on a non-finite `b`, or with a negative or non-finite `tol`; an operator that answers NaN | `MathError::domain_error` |
+| `gmres` / `minres` / `cg` / `bicgstab` with an `x` or residual too large for a double | `MathError::overflow` |
 | `krylov_basis` with `m` above 1000 (`kMaxKrylovDim`); `arnoldi_hessenberg` / `lanczos_ritz` with `m` above 1000 | `MathError::not_implemented` |
 | A non-finite entry of the Hessenberg matrix from `arnoldi_hessenberg` / `lanczos_ritz` | `MathError::overflow` |
-| `lanczos_ritz` / `arnoldi_hessenberg` on a zero starting vector (`‖v0‖ == 0`) | `MathError::domain_error` |
+| `lanczos_ritz` / `arnoldi_hessenberg` on a zero starting vector (`‖v0‖ == 0`), or one with a NaN or infinite entry | `MathError::domain_error` |
 | `lanczos_ritz` when the tridiagonal QL iteration stalls (does not converge in 50 sweeps) | `MathError::not_implemented` |
 | An `int64` numerator or denominator computation wraps in an exact routine | `MathError::overflow` |
 
 Running out of iterations is **not** an error: `gmres` / `minres` / `bicgstab`
-return `converged == false` and the true residual. A zero right-hand side `b`
-(or a zero starting vector for the rational factorisations) is a degenerate input
-reported via the `breakdown` flag, not an error.
+return `converged == false` and the true residual. For the rational factorisations
+`arnoldi_rational` and `lanczos_rational`, a zero `b` (or zero starting vector) is a
+degenerate input reported via the `breakdown` flag, not an error. For the numerical
+Ritz routines a zero `v0` is a `domain_error`.
 
 ## Worked examples
+
+Usage, exact routines first, then numerical ones:
 
 ```cpp
 import nimblecas.core;
@@ -196,7 +200,7 @@ g.converged;                                           // true
 g.residual < 1e-8;                                     // true (true residual ||b - A x||)
 
 auto bc = bicgstab(Op, rhs, 1e-12, 100).value();
-bc.converged;                                          // true — agrees with GMRES to ~1e-6
+bc.converged;                                          // true — agrees with GMRES to ~1e-6 (measurement conditions not stated)
 
 // ---- NUMERICAL: capped iterations report, they do not error ----
 auto capped = bicgstab(Op, rhs, 1e-14, 1).value();     // one step, tight tolerance
@@ -229,6 +233,25 @@ cg_bad.iterations == 1;                                  // stops after the p^T 
 // Only an empty system is genuinely invalid for cg too.
 cg(Asp, std::array<double, 0>{}, 1e-10, 10).error();     // MathError::domain_error
 ```
+
+Exact lines from the test `exact_krylov_basis_matches_power_sequence` in `tests/krylov_tests.cpp`:
+
+```cpp
+              [](TestContext& t) {
+                  // A = diag(2,3), b = [1,1]. {b, Ab, A^2 b} = {[1,1],[2,3],[4,9]}.
+                  auto a = mat({{2, 0}, {0, 3}});
+                  auto b = rvec({1, 1});
+                  auto basis = nimblecas::krylov_basis(a, b, 3);
+                  t.expect(basis.has_value(), "krylov_basis succeeds");
+                  t.expect(basis.has_value() && basis->size() == 3, "three basis vectors");
+                  if (basis.has_value() && basis->size() == 3) {
+                      t.expect((*basis)[0] == rvec({1, 1}), "v0 == b");
+                      t.expect((*basis)[1] == rvec({2, 3}), "v1 == A b");
+                      t.expect((*basis)[2] == rvec({4, 9}), "v2 == A^2 b");
+                  }
+```
+
+The test passes when the power basis of `diag(2,3)` from `b = [1,1]` has three vectors equal to `[1,1]`, `[2,3]` and `[4,9]`.
 
 ## See also
 

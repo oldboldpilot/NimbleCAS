@@ -91,27 +91,27 @@ auto symmetries(std::uint64_t seed) -> fuzz::Verdict {
     }
     // The determining equations with the coefficients put in.
     const auto satisfied = [&](const PointSymmetry& x) -> Result<bool> {
-        for (const Expr& f : *equations) {
-            std::vector<std::pair<std::string, Expr>> values;
-            for (const auto& [name, value] : std::array{std::pair{"xi1", x.variables.front()}, std::pair{"xi2", x.variables.back()}, std::pair{"phi", x.unknown}}) {
-                // Derivatives of up to second order in (x, t, u), by a Pde in these three letters.
-                const std::vector<std::string> letters{"x", "t", "u"};
-                for (std::size_t i = 0; i < 27; ++i) {
-                    const DerivativeOrders o{i % 3, i / 3 % 3, i / 9};
-                    std::string tail;
-                    for (const auto& [l, k] : std::views::zip(letters, o)) {
-                        tail.append(k, l.front());
-                    }
-                    if (tail.size() > 2) {
-                        continue;
-                    }
-                    const auto w = make_pde(Expr::symbol(tail.empty() ? "w" : "w_" + tail), letters, "w").and_then([&](const Pde& q) { return pde_residual(q, value); });
-                    if (!w) {
-                        return make_error<bool>(w.error());
-                    }
-                    values.emplace_back(tail.empty() ? name : std::string{name} + "_" + tail, *w);
+        std::vector<std::pair<std::string, Expr>> values;
+        for (const auto& [name, value] : std::array{std::pair{"xi1", x.variables.front()}, std::pair{"xi2", x.variables.back()}, std::pair{"phi", x.unknown}}) {
+            // Derivatives of up to second order in (x, t, u), by a Pde in these three letters.
+            const std::vector<std::string> letters{"x", "t", "u"};
+            for (std::size_t i = 0; i < 27; ++i) {
+                const DerivativeOrders o{i % 3, i / 3 % 3, i / 9};
+                std::string tail;
+                for (const auto& [l, k] : std::views::zip(letters, o)) {
+                    tail.append(k, l.front());
                 }
+                if (tail.size() > 2) {
+                    continue;
+                }
+                const auto w = make_pde(Expr::symbol(tail.empty() ? "w" : "w_" + tail), letters, "w").and_then([&](const Pde& q) { return pde_residual(q, value); });
+                if (!w) {
+                    return make_error<bool>(w.error());
+                }
+                values.emplace_back(tail.empty() ? name : std::string{name} + "_" + tail, *w);
             }
+        }
+        for (const Expr& f : *equations) {
             if (!zero(substitute_symbols(f, values))) {
                 return false;
             }

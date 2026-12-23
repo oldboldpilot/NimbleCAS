@@ -96,7 +96,7 @@ values at the end of a list are not used.
 | :--- | :--- |
 | `poker_probabilities(d, k)` | Entry r is the probability that k random digits below d have r different values, for r = 0 to min(k, d). Domain error for d = 0. |
 | `coupon_probabilities(d, most)` | Entry i is the probability that all d digits are complete after exactly d + i draws, for lengths below `most`; the last entry is the probability of `most` or more. Domain error unless 0 < d < `most`. |
-| `collision_probabilities(m, n)` | Entry c is the probability that n values below m have c collisions. Domain error for m = 0. |
+| `collision_probabilities(m, n)` | Entry c is the probability that n values below m have c collisions; what is below 1e-20 at both ends is given as 0. Domain error for m = 0. |
 
 ## Errors
 
