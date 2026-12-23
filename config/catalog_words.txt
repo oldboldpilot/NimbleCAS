@@ -399,6 +399,12 @@ cayley_dickson: Algebra
 cayley_dickson_laws: Algebra
 octonion_symmetry: Algebra
 clifford_algebra: Algebra
+clifford_blades: Algebra
+clifford_calculus: Algebra
+clifford_versors: Algebra
+weyl_algebra: Algebra
+projective_algebra: Geometry
+conformal_algebra: Geometry
 clifford_structure: Algebra
 gamma_matrices: Quantum and nuclear physics
 rational_null_space: Linear algebra
