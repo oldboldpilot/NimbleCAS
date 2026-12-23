@@ -57,17 +57,14 @@ auto axpy(float scale, std::span<const float> a, std::span<const float> b,
 auto horner_step(std::span<float> acc, std::span<const float> x, float c) noexcept -> void;
 
 // out[i] = exp(x[i]) in DOUBLE precision. A deterministic (≈1 ulp) exponential: Cody-Waite
-// range reduction to |r| <= ln2/2 then a degree-13 Horner polynomial, scaled by 2^k via
-// exponent construction. Every ISA path (AVX-512, scalar) is bit-identical (the scalar fallback
-// uses std::fma to match the vector FMA — Rule 55), so results are reproducible across hosts.
+// range reduction to |r| <= ln2/2, a degree-13 Horner polynomial, and scaling by 2^k. Every ISA path
+// (AVX-512, scalar) is bit-identical (the scalar fallback uses std::fma to match the vector FMA —
+// Rule 55), so results are reproducible across hosts.
 // Accurate to 1 ulp vs libm (validated in simd_tests). The hot path for batch Black-Scholes /
 // Monte-Carlo GBM exponentials.
 //
-// DOMAIN (honesty boundary): defined for finite x with |x| <~ 700 — the whole representable
-// exp range, which comfortably contains every finance exponential (bounded drift + vol*sqrt(T)*z).
-// The 2^k step is a raw exponent construction, so inputs that would overflow (x >~ 709) or
-// underflow (x <~ -745) double are OUT OF CONTRACT: they return an unspecified value, not a
-// saturated inf/0. Callers outside that range must guard or clamp first.
+// Every x has a result: infinity where exp(x) is above the largest double, a subnormal number or
+// zero where it is small, and NaN for NaN.
 auto exp_into(std::span<const double> x, std::span<double> out) noexcept -> void;
 
 // log(x) for a single DOUBLE — the scalar reference AND public scalar entry, bit-identical to the
@@ -97,6 +94,9 @@ namespace {
 inline constexpr double kLog2e = 1.4426950408889634;
 inline constexpr double kLn2Hi = 6.93145751953125e-1;          // ln2 = kLn2Hi + kLn2Lo, split so
 inline constexpr double kLn2Lo = 1.42860682030941723212e-6;    // k*kLn2Hi is exact in double.
+// Beyond these the exponential is zero or infinite; within them k fits the exponents below.
+inline constexpr double kExpLowest = -746.0;
+inline constexpr double kExpHighest = 710.0;
 inline constexpr double kExpC13 = 1.0 / 6227020800.0;
 inline constexpr double kExpC12 = 1.0 / 479001600.0;
 inline constexpr double kExpC11 = 1.0 / 39916800.0;
@@ -111,8 +111,12 @@ inline constexpr double kExpC3 = 1.0 / 6.0;
 inline constexpr double kExpC2 = 0.5;
 
 // Scalar exp(double): the correctness reference AND the portable fallback. Bit-identical to the
-// AVX-512 path — same constants, same std::fma order, same 2^k exponent construction (Rule 55).
-[[nodiscard]] auto exp_one(double x) noexcept -> double {
+// AVX-512 path — same constants, same std::fma order, one rounding in the scaling (Rule 55).
+[[nodiscard]] auto exp_one(double argument) noexcept -> double {
+    if (std::isnan(argument)) {
+        return argument;
+    }
+    const double x = std::clamp(argument, kExpLowest, kExpHighest);
     const double k = std::nearbyint(x * kLog2e);
     double r = std::fma(-k, kLn2Hi, x);
     r = std::fma(-k, kLn2Lo, r);
@@ -131,9 +135,9 @@ inline constexpr double kExpC2 = 0.5;
     p = std::fma(p, r, 1.0);
     p = std::fma(p, r, 1.0);
     const auto ki = static_cast<std::int64_t>(k);
-    const double pow2 =
-        std::bit_cast<double>(static_cast<std::uint64_t>(ki + 1023) << 52U);
-    return p * pow2;
+    const auto power_of_two = [](std::int64_t e) { return std::bit_cast<double>(static_cast<std::uint64_t>(e + 1023) << 52U); };
+    const std::int64_t half = ki >> 1;
+    return p * power_of_two(half) * power_of_two(ki - half);
 }
 auto exp_d_scalar(std::span<const double> in, std::span<double> out) noexcept -> void {
     for (std::size_t i = 0; i < out.size(); ++i) {
@@ -342,14 +346,16 @@ auto horner_avx2(Out acc, In x, float c) noexcept -> void {
     return x - Doubles8{};
 }
 // AVX-512 exp(double), 8 lanes. Bit-identical to exp_one: the reduction (round to nearest even),
-// the FMA order, and the 2^k exponent construction all match the scalar path.
-// Needs AVX512DQ for the conversion to int64; the tail falls through to the scalar reference.
+// the FMA order and the scaling by 2^k all match the scalar path.
+// The tail falls through to the scalar reference.
 [[gnu::target("avx512f,avx512dq")]] auto exp_d_avx512(std::span<const double> in,
                                                       std::span<double> out) noexcept -> void {
     const std::size_t n = out.size();
     std::size_t i = 0;
     for (; i + 8 <= n; i += 8) {
-        const Doubles8 x = load8d(in, i);
+        Doubles8 x = load8d(in, i);  // a NaN passes through everything below
+        x = x < kExpLowest ? all8(kExpLowest) : x;
+        x = x > kExpHighest ? all8(kExpHighest) : x;
         const Doubles8 k = __builtin_elementwise_roundeven(x * kLog2e);
         Doubles8 r = __builtin_elementwise_fma(-k, all8(kLn2Hi), x);
         r = __builtin_elementwise_fma(-k, all8(kLn2Lo), r);
@@ -367,8 +373,8 @@ auto horner_avx2(Out acc, In x, float c) noexcept -> void {
         p = __builtin_elementwise_fma(p, r, all8(kExpC2));
         p = __builtin_elementwise_fma(p, r, all8(1.0));
         p = __builtin_elementwise_fma(p, r, all8(1.0));
-        const Longs8 ki = __builtin_convertvector(k, Longs8);
-        store8d(out, i, p * __builtin_bit_cast(Doubles8, (ki + 1023) << 52));
+        // p 2^k, rounded once, also where the result is subnormal or infinite.
+        store8d(out, i, __builtin_ia32_scalefpd512_mask(p, k, p, 0xFF, 4));  // in every lane, rounding as usual
     }
     exp_d_scalar(in.subspan(i), out.subspan(i));
 }
