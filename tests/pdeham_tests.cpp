@@ -220,5 +220,17 @@ auto main() -> int {
                   t.expect(!enone && enone == std::unexpected(MathError::not_implemented),
                            "empty operator -> not_implemented");
               })
+        .test("orders_and_degrees_beyond_the_limits_are_refused",
+              [](TestContext& t) {
+                  const auto refused = std::unexpected(MathError::not_implemented);
+                  const auto x = nimblecas::Expr::symbol("x");
+                  const auto one = nimblecas::Rational::from_int(1);
+                  t.expect(nimblecas::ham_burgers(one, x, one, 17, "t", "x") == refused,
+                           "order 17");
+                  const std::vector<nimblecas::Rational> ten(10, one);
+                  t.expect(nimblecas::ham_reaction_diffusion(one, ten, x, one, 2, "t", "x") ==
+                               refused,
+                           "degree 9");
+              })
         .run();
 }

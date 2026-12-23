@@ -274,5 +274,15 @@ auto main() -> int {
                   t.expect(empty_initial == std::unexpected(nimblecas::MathError::domain_error),
                            "empty initial yields domain_error");
               })
+        .test("work_beyond_the_limits_is_refused",
+              [](TestContext& t) {
+                  const nimblecas::HigherOrderOperator f =
+                      [](const std::vector<nimblecas::PowerSeries>& y)
+                      -> nimblecas::Result<nimblecas::PowerSeries> { return y.front(); };
+                  const std::vector<nimblecas::Rational> start{nimblecas::Rational::from_int(1)};
+                  t.expect(nimblecas::solve_higher_order(f, start, 513) ==
+                               std::unexpected(nimblecas::MathError::not_implemented),
+                           "order 513");
+              })
         .run();
 }
