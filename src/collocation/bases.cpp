@@ -630,15 +630,20 @@ auto spectral_elements(const std::function<double(double)>& p, const std::functi
     if (!reaction && !left.dirichlet && !right.dirichlet && left.robin == 0.0 && right.robin == 0.0) {
         return make_error<Out>(MathError::division_by_zero);
     }
-    const auto u = solve_linear(stiffness, load);
-    if (!u) {
-        return make_error<Out>(u.error());
+    const auto solved = solve_conditioned(stiffness, load);
+    if (!solved) {
+        return make_error<Out>(solved.error());
     }
+    // Singular to rounding, as at a resonance of a negative q.
+    if (!(std::numeric_limits<double>::epsilon() * solved->amplification <= 1e-2)) {
+        return make_error<Out>(MathError::division_by_zero);
+    }
+    const ComplexVector& u = solved->x;
     first = 0;
     for (const std::size_t degree : degrees) {
         out.values.emplace_back();
         for (std::size_t i = 0; i <= degree; ++i) {
-            out.values.back().push_back(u->at(first + i).real());
+            out.values.back().push_back(u.at(first + i).real());
         }
         first += degree;
     }

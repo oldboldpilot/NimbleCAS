@@ -376,6 +376,62 @@ auto elements_and_filters(TestContext& t) -> void {
     }
 }
 
+auto clustered_nodes(TestContext& t) -> void {
+    // The product of (x - x_k) / (1 - x_k) over the nodes near 0, which is x^3 and x^4.
+    const std::vector<double> four{0.0, 1e-200, 2e-200, 1.0};
+    const std::vector<double> five{0.0, 1e-100, 2e-100, 3e-100, 1.0};
+    const auto a = interpolate(four, std::vector{0.0, 0.0, 0.0, 1.0}, 0.5);
+    const auto b = interpolate(five, std::vector{0.0, 0.0, 0.0, 0.0, 1.0}, 0.5);
+    near(t, a.value_or(0.0), 0.125, 1e-13, "a cluster of three nodes");
+    near(t, b.value_or(0.0), 0.0625, 1e-13, "a cluster of four nodes");
+    near(t, interpolate(five, std::vector(5, 3.0), 0.5).value_or(0.0), 3.0, 0.0, "a constant");
+    // Values that differ inside the cluster have a polynomial of size 1e200.
+    const auto lost = interpolate(std::vector{0.0, 1e-20, 1.0}, std::vector{0.0, 1e-20, 1.0}, 0.5);
+    t.expect(lost && std::abs(*lost - 0.5) < 1e-12, "x through a pair of close nodes");
+    const auto wrong = interpolate(std::vector{0.0, 1e-20, 2e-20, 1.0}, std::vector{0.0, 1e-20, 2e-20, 1.0}, 0.5);
+    t.expect(wrong == std::unexpected(MathError::inexact), "the rounding of the data decides");
+    t.expect(barycentric_weights(four) == std::unexpected(MathError::overflow), "a weight of 1e-400");
+    const auto w = barycentric_weights(std::vector{0.0, 1.0, 3.0});
+    t.expect(w && std::abs((*w)[1] / (*w)[0] + 1.5) < 1e-14, "ordinary weights");
+}
+
+// u'' + (pi/2)^2 u = 1 with u = 0 at both ends has no solution: cos(pi x / 2) solves the homogeneous
+// problem and its integral is not 0. With another constant, u = (1 - cos(w x) / cos(w)) / w^2.
+auto resonance(TestContext& t) -> void {
+    const auto solutions = [](double square) {
+        const BoundaryValueProblem p{.op = {constant(square), {}, constant(1.0)},
+                                     .rhs = constant(1.0),
+                                     .conditions = {dirichlet(0), dirichlet(1)}};
+        return std::array{solve_collocation(p, 24), solve_adaptive(p), solve_weighted_residual(p, 24, Method::tau),
+                          solve_weighted_residual(p, 24, Method::galerkin),
+                          solve_weighted_residual(p, 24, Method::petrov_galerkin), solve_ultraspherical(p, 24)};
+    };
+    const double critical = 0.25 * pi * pi;
+    for (const auto& u : solutions(critical)) {
+        t.expect(!u && u.error() == MathError::division_by_zero, "no solution at the resonance");
+    }
+    const double w = std::sqrt(critical + 1e-4);
+    const double middle = (1.0 - 1.0 / std::cos(w)) / (w * w);
+    for (const auto& u : solutions(critical + 1e-4)) {
+        const auto v = u.and_then([](const SpectralSolution& s) { return evaluate_solution(s, 0.0); });
+        near(t, v ? v->real() : 0.0, middle, 1e-7 * std::abs(middle), "near the resonance");
+    }
+    // u' = 15 u grows by e^30 over the interval, which costs 13 digits, not all of them.
+    const BoundaryValueProblem growth{.op = {constant(-15.0), constant(1.0)}, .rhs = {}, .conditions = {dirichlet(0, 1.0)}};
+    const auto grown = solve_adaptive(growth).and_then([](const SpectralSolution& s) { return evaluate_solution(s, 0.0); });
+    near(t, grown ? grown->real() / std::exp(15.0) : 0.0, 1.0, 1e-2, "steep growth");
+    const auto element = [](double q) {
+        const auto one = [](double) { return 1.0; };
+        return spectral_elements(one, [q](double) { return q; }, one, std::vector{-1.0, 0.2, 1.0},
+                                 std::vector<std::size_t>{14, 14}, {}, {});
+    };
+    const auto refused = element(-critical);
+    t.expect(!refused && refused.error() == MathError::division_by_zero, "elements at the resonance");
+    const auto near_it = element(-critical - 1e-4);
+    const auto v = near_it.and_then([](const ElementSolution& s) { return evaluate_elements(s, 0.0); });
+    near(t, v.value_or(0.0), -middle, 1e-7 * std::abs(middle), "elements near the resonance");
+}
+
 auto refusals(TestContext& t) -> void {
     const std::vector<double> repeated{0.0, 0.0};
     t.expect(!differentiation_matrix(repeated) && !barycentric_weights(repeated), "repeated nodes");
@@ -405,6 +461,8 @@ auto main() -> int {
         .test("periodic", periodic)
         .test("multidimensional", multidimensional)
         .test("elements and filters", elements_and_filters)
+        .test("clustered nodes", clustered_nodes)
+        .test("resonance", resonance)
         .test("refusals", refusals)
         .run();
 }
