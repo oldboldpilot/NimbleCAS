@@ -6359,6 +6359,31 @@ parallel_transport	auto parallel_transport(const Metric& m, const TransportPath&
 CoordinateMap	struct CoordinateMap	
 change_coordinates	auto change_coordinates(const Tensor& t, const CoordinateMap& map) -> Result<Tensor>	The components in the new coordinates, by the Jacobian dx/dy and its inverse. domain_error when the sizes differ, a new name is repeated or is already a constant of the tensor, or the Jacobian determinant is proved zero.
 change_coordinates	auto change_coordinates(const Metric& m, const CoordinateMap& map) -> Result<Metric>	)text",
+R"text(thermofluid	docs/reference/thermofluid.md	Thermofluid properties (ideal gases and mixtures, saturated water and steam, moist air, heat exchanger effectiveness) and lumped gas, water, tank and exchanger components on `nimblecas.simulation`; saturation only for water, no choking or condensation.
+GasSpecies	struct GasSpecies	
+gas_constant_of	auto gas_constant_of(const GasSpecies& gas) -> Result<double>	The gas constant per kilogram, and the ratio of the heat capacities.
+heat_capacity_ratio	auto heat_capacity_ratio(const GasSpecies& gas) -> Result<double>	
+gas_species	auto gas_species(std::string_view name) -> Result<GasSpecies>	"air", "nitrogen", "oxygen", "carbon_dioxide", "water_vapour", "helium", "argon", "hydrogen", "methane": rounded ideal-gas values near 300 K from the tables of Cengel and Boles. For other temperatures give your own. domain_error for another name.
+gas_mixture	auto gas_mixture(std::span<const GasSpecies> species, std::span<const double> mass_fractions) -> Result<GasSpecies>	The mixture with these mass fractions (not negative, summing to 1).
+water_saturation_pressure	auto water_saturation_pressure(double temperature) -> Result<double>	IAPWS-IF97 region 4, the saturation line, from 273.15 K to the critical 647.096 K and the pressures that belong to them. domain_error outside.
+water_saturation_temperature	auto water_saturation_temperature(double pressure) -> Result<double>	
+Saturation	struct Saturation	
+water_saturation	auto water_saturation(double temperature) -> Result<Saturation>	The IAPWS supplementary release on saturation properties of ordinary water (Wagner and Pruss), from 273.16 K to 647.096 K. domain_error outside.
+TwoPhase	struct TwoPhase	
+two_phase_state	auto two_phase_state(double mass, double energy, double volume) -> Result<TwoPhase>	Water and steam of this mass and internal energy in this volume, when they are in two phases between 273.16 K and 640 K; domain_error otherwise.
+humidity_ratio	auto humidity_ratio(double temperature, double pressure, double relative_humidity) -> Result<double>	
+relative_humidity	auto relative_humidity(double temperature, double pressure, double ratio) -> Result<double>	
+moist_air_enthalpy	auto moist_air_enthalpy(double temperature, double ratio) -> Result<double>	J per kg of dry air, 0 for dry air at 273.15 K: 1006 t + ratio (2 501 000 + 1860 t), t in degrees Celsius (ASHRAE Fundamentals, constant heat capacities).
+dew_point	auto dew_point(double pressure, double ratio) -> Result<double>	
+wet_bulb	auto wet_bulb(double temperature, double pressure, double ratio) -> Result<double>	The thermodynamic wet-bulb temperature: saturating adiabatically with liquid water at that temperature.
+heat_exchanger_effectiveness	auto heat_exchanger_effectiveness(double ntu, double ratio, Arrangement arrangement) -> Result<double>	The effectiveness from the number of transfer units UA / Cmin and the ratio Cmin / Cmax.
+thermal_gas_volume	auto thermal_gas_volume(std::string name, std::span<const GasSpecies> species, double volume, double pressure, double temperature, std::span<const double> mass_fractions) -> Result<Component>	A rigid volume, pins port, port_h (and fractions) and wall (thermal; leave it open for an adiabatic volume). Its variables mass and energy are its states.
+thermal_gas_restriction	auto thermal_gas_restriction(std::string name, std::span<const GasSpecies> species, double conductance) -> Result<Component>	Mass flow conductance (p(a) - p(b)), pins a.. and b...
+thermal_gas_reservoir	auto thermal_gas_reservoir(std::string name, std::span<const GasSpecies> species, double pressure, double temperature, std::span<const double> mass_fractions) -> Result<Component>	An unlimited source and sink at a fixed state, pins port...
+two_phase_tank	auto two_phase_tank(std::string name, double volume, double temperature, double liquid_fraction) -> Result<Component>	A vessel of boiling water and steam: pins steam, steam_h and water, water_h (saturated vapour and liquid leave when the flow is outward; what enters brings the enthalpy of where it comes from) and wall (thermal). liquid_fraction is of the volume at the start. Its variables are mass, energy, temperature, pressure and quality.
+water_restriction	auto water_restriction(std::string name, double conductance) -> Result<Component>	Mass flow conductance (p(a) - p(b)) of water or steam, pins a, a_h, b, b_h.
+water_reservoir	auto water_reservoir(std::string name, double pressure, double enthalpy) -> Result<Component>	Fixed pressure and specific enthalpy, pins port, port_h.
+heat_exchanger	auto heat_exchanger(std::string name, double cp1, double cp2, double ua, Arrangement arrangement, double conductance) -> Result<Component>	A quasi-static exchanger between two streams of constant heat capacity flowing from a to b: pins a1, a1_h, b1, b1_h and a2, a2_h, b2, b2_h, temperatures on the _h pins. The pressures drop by flow / conductance. The heat is effectiveness Cmin (T in 1 - T in 2). The mass flows must be positive.)text",
 R"text(three_body	docs/reference/three_body.md	The restricted three-body problem: libration points, zero-velocity curves, Lyapunov and halo orbits, stability indices and manifolds; symplectic N bodies, Hill's problem and Edelbaum's estimate.
 libration_points	auto libration_points(double mu) -> Result<std::array<Vec3, 5>>	L1 (between the primaries), L2 (beyond the smaller), L3 (beyond the larger), L4 (y > 0), L5.
 jacobi_constant	auto jacobi_constant(const State& state, double mu) -> Result<double>	2 Omega = x^2 + y^2 + 2 (1 - mu) / r1 + 2 mu / r2 + mu (1 - mu)
