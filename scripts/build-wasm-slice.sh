@@ -47,7 +47,10 @@ em++ "${F[@]}" -fmodule-file=std=std.pcm -c std.pcm -o std.o
 
 # 2. The modules that the entry unit reaches, in dependency order, one line each:
 #    name:every module it needs:its implementation units.
-PLAN="$(python3 - "$REPO/src" <<'PY'
+# On Windows `python3` is the name of the Store's Python installer, which opens a download.
+PYTHON=python3
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) PYTHON=python ;; esac
+PLAN="$("$PYTHON" - "$REPO/src" <<'PY'
 import pathlib, re, sys
 src = pathlib.Path(sys.argv[1])
 def imports(path):
