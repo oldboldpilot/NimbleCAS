@@ -34,7 +34,6 @@ laplace
 logic_compile
 logic_dist
 logic_index
-logic_parser
 marketdata
 matstruct
 mcmc
