@@ -11,6 +11,16 @@ R"cuda(#ifndef NC_DEVICE_BUFFER
 template <class T>
 using nc_span = cuda::std::span<T>;
 
+// What a host launcher reports. `failed` is a CUDA call that failed, so the search did not run to
+// its end and nothing is known; it is never `exhausted`.
+enum class nc_outcome { found, exhausted, failed };
+
+// Waits for the kernels launched before it. A launch that was refused shows only in
+// cudaGetLastError, a kernel that crashed only after the wait, so both are asked.
+[[nodiscard]] inline auto nc_kernels_ran() -> bool {
+    return cudaGetLastError() == cudaSuccess && cudaDeviceSynchronize() == cudaSuccess;
+}
+
 struct nc_free_device {
     template <class Owned>
     auto operator()(Owned owned) const -> void { cudaFree(owned); }

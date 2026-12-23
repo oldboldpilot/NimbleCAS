@@ -381,6 +381,53 @@ auto total_counts(i64 n) -> fuzz::Verdict {
     return holds(count_involutions(static_cast<std::size_t>(n)) == sum && squares == factorial, "sums over the shapes");
 }
 
+// ---- Arguments of any size -----------------------------------------------------------------------
+
+auto any_size(const std::vector<std::uint64_t>& raw, std::uint64_t n, const Word& w) -> fuzz::Verdict {
+    Shape shape = raw | std::views::transform([](std::uint64_t x) { return static_cast<std::size_t>(x); }) | std::ranges::to<Shape>();
+    std::ranges::sort(shape, std::greater{});
+    // The same numbers as inner lengths; short rows below them.
+    SkewTableau skew{.inner = shape, .rows = Tableau(shape.size())};
+    for (std::size_t i = 0; i < std::min(w.size(), skew.rows.size()); ++i) {
+        skew.rows.at(i).push_back(w[i]);
+    }
+    const auto small = [&] {
+        std::size_t sum = 0;
+        for (const std::size_t row : shape) {
+            sum = row > kMaxCells - sum ? kMaxCells + 1 : sum + row;
+            if (sum > kMaxCells) {
+                return false;
+            }
+        }
+        return true;
+    }();
+    // Two rows share a column only if they begin at the same one, or next to it.
+    bool good = true;
+    for (std::size_t i = 1; i < shape.size(); ++i) {
+        if (shape[i] == shape.at(i - 1) && !skew.rows[i].empty()) {
+            good = good && !skew.rows.at(i - 1).empty() && skew.rows.at(i - 1).front() < skew.rows[i].front();
+        }
+    }
+    if (is_semistandard_skew(skew) != good || rectify(skew).has_value() != (good && small)) {
+        return "skew";
+    }
+    static_cast<void>(slide(skew, static_cast<std::size_t>(n)));
+    if (good && !shape.empty() && shape.back() > 0 && !slide(skew, shape.size() - 1)) {
+        return "slide";
+    }
+    std::erase(shape, 0U);
+    if (conjugate(shape).has_value() != small || hook_lengths(shape).has_value() != small || random_standard(shape, n).has_value() != small) {
+        return "shape";
+    }
+    if (!small || shape.size() < 6) {
+        static_cast<void>(count_semistandard(shape, static_cast<std::size_t>(n)));
+        static_cast<void>(kostka_number(shape, {static_cast<std::size_t>(n), static_cast<std::size_t>(n)}));
+        static_cast<void>(standard_tableaux(shape));
+    }
+    const auto extracted = extract(Tableau{{1, 2}, {3}}, static_cast<std::size_t>(n));
+    return holds(extracted.has_value() == (n < 2) && (n <= 5000 || !count_involutions(static_cast<std::size_t>(n))), "extract or involutions");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -389,6 +436,7 @@ auto main() -> int {
     const auto shape = fuzz::vectors_of(fuzz::integers(0, 9), 0, 8);
     const auto small = fuzz::vectors_of(fuzz::integers(0, 4), 0, 3);
     const auto cuts = fuzz::vectors_of(fuzz::integers(0, 4), 0, 5);
+    const auto size = fuzz::mixed(fuzz::Arbitrary<std::uint64_t>::make(), fuzz::mapped(fuzz::integers(0, 60), [](i64 v) { return static_cast<std::uint64_t>(v); }), 0.6);
     return fuzz::Suite("fuzz: nimblecas.tableaux", 400)
         .function("from_sequence", sequences, wide)
         .function("to_sequence", sequences, words)
@@ -421,5 +469,6 @@ auto main() -> int {
         .function("reading_word", predicates, words, fuzz::vectors_of(fuzz::integers(0, 5), 0, 4))
         .function("shape_of", predicates, words, fuzz::vectors_of(fuzz::integers(0, 5), 0, 4))
         .function("count_involutions", total_counts, fuzz::integers(0, 14))
+        .law("any_size", any_size, fuzz::vectors_of(size, 0, 4), size, wide)
         .run();
 }

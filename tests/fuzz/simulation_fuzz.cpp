@@ -188,7 +188,8 @@ auto switch_law(std::int64_t seed) -> Verdict {
 auto transformer_law(std::int64_t seed) -> Verdict {
     Random x(seed);
     const double v = x.between(-10, 10);
-    const double n = x.between(0.2, 5) * (x.below(2) == 0 ? 1 : -1);
+    const double size = x.between(0.2, 5);
+    const double n = x.below(2) == 0 ? size : -size;
     const double r = x.between(1, 100);
     const Model m{.components = {voltage_source("s", num(v)), transformer("t", n), resistor("r", r),
                                  ground("g"), ground("h")},
@@ -287,7 +288,8 @@ auto friction_law(std::int64_t seed) -> Verdict {
 
 auto gear_law(std::int64_t seed) -> Verdict {
     Random x(seed);
-    const double n = x.between(0.2, 5) * (x.below(2) == 0 ? 1 : -1);
+    const double size = x.between(0.2, 5);
+    const double n = x.below(2) == 0 ? size : -size;
     const double j1 = x.between(0.5, 3);
     const double j2 = x.between(0.5, 3);
     const double tau = x.between(-3, 3);
@@ -389,7 +391,9 @@ auto counts(double period, double step) -> Verdict {
 
 auto sampled_law(std::int64_t seed) -> Verdict {
     Random x(seed);
-    if (auto v = counts(x.between(0.1, 2), x.between(-3, 3))) {
+    const double step = x.between(0.1, 2);
+    const double start = x.between(-3, 3);
+    if (auto v = counts(step, start)) {
         return v;
     }
     const double period = x.between(0.1, 0.7);
@@ -599,6 +603,61 @@ auto der_law(std::int64_t seed) -> Verdict {
                : Verdict{"primes"};
 }
 
+// x' = a - k x^3 rests at the cube root of a / k, with slope -3 k x^2.
+auto rest_law(std::int64_t seed) -> Verdict {
+    Random r(seed);
+    const double a = r.between(0.2, 5);
+    const double k = r.between(0.2, 5);
+    const Model m{.components = {function_block("f", num(a).add(num(-k).mul(u().mul(u()).mul(u())))),
+                                 integrator("i", r.between(0.3, 3))},
+                  .connections = {{"i.y", "f.u"}, {"f.y", "i.u"}},
+                  .open = {}};
+    const std::vector<std::string> none;
+    const auto rest = operating_point(m, none, none);
+    if (!rest) {
+        return rest.error().message;
+    }
+    const double x = std::cbrt(a / k);
+    if (std::abs(rest->states.at(0).second - x) > 1e-8 * (1 + x) ||
+        std::abs(rest->linear.a.at(0, 0) + 3 * k * x * x) > 1e-6 * (1 + 3 * k * x * x)) {
+        return std::format("rest at {} instead of {}", rest->states.at(0).second, x);
+    }
+    const double elsewhere = r.between(-3, 3);
+    const std::vector<std::pair<std::string, double>> point{{rest->states.at(0).first, elsewhere}};
+    const auto there = linearize_at(m, point, none, none);
+    return there && std::abs(there->a.at(0, 0) + 3 * k * elsewhere * elsewhere) < 1e-8
+               ? fuzz::pass()
+               : Verdict{std::format("slope at {}", elsewhere)};
+}
+
+// The source text holds what it should, and refusals are errors: the compiled comparison is in
+// blocks_tests.
+auto source_law(std::int64_t seed) -> Verdict {
+    Random r(seed);
+    const Model m{.components = {voltage_source("s", num(r.between(-5, 5))),
+                                 resistor("r", r.between(1, 100)),
+                                 capacitor("c", r.between(0.001, 1)), ground("g")},
+                  .connections = {{"s.p", "r.p"}, {"r.n", "c.p"}, {"c.n", "s.n"}, {"g.p", "s.n"}},
+                  .open = {}};
+    std::string name;
+    for (std::uint64_t k = r.below(8); k > 0; --k) {
+        name += static_cast<char>(33 + r.below(90));
+    }
+    const bool usable =
+        !name.empty() && std::isdigit(static_cast<unsigned char>(name.front())) == 0 &&
+        std::ranges::all_of(name, [](char c) {
+            return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+        });
+    const auto source = step_source(m, name);
+    if (source.has_value() != usable) {
+        return "name " + name;
+    }
+    return !source || (source->find(name + "_step(") != std::string::npos &&
+                       source->find(name + "_start{") != std::string::npos)
+               ? fuzz::pass()
+               : Verdict{"no step in the source"};
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -656,6 +715,9 @@ auto main() -> int {
         .function("analyze", analyze_law, seed)
         .function("simulate", simulate_law, seed)
         .function("series", rc_law, seed)
+        .function("operating_point", rest_law, seed)
+        .function("linearize_at", rest_law, seed)
+        .function("step_source", source_law, seed)
         .function("linearize", linearize_law, seed)
         .run();
 }

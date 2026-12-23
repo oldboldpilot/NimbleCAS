@@ -255,6 +255,57 @@ auto two_groups_agree(const Values& a, const Values& b, std::int64_t p) -> fuzz:
     return holds(moved && near(moved->t_square, t->t_square, 1e-6), "not affine invariant");
 }
 
+// Data on a grid can be moved and scaled by powers of 2 without rounding.
+auto tests_ignore_the_level(const std::vector<std::int64_t>& a, const std::vector<std::int64_t>& b,
+                            std::int64_t exponent) -> fuzz::Verdict {
+    const auto on_grid = [](const std::vector<std::int64_t>& v, double level) {
+        Values out;
+        for (const std::int64_t k : v) {
+            out.push_back(static_cast<double>(k) / 8.0 + level);
+        }
+        return table(out, 2);
+    };
+    const double level = std::ldexp(1.0, static_cast<int>(exponent));
+    const auto t = hotelling_two_sample(on_grid(a, 0.0), on_grid(b, 0.0));
+    const auto u = hotelling_two_sample(on_grid(a, level), on_grid(b, level));
+    const auto s = covariance_summary(on_grid(a, 0.0));
+    const auto r = covariance_summary(on_grid(a, level));
+    if (!t || !s || t->t_square > 1e6) {
+        return fuzz::skip();
+    }
+    if (!u || !near(u->t_square, t->t_square)) {
+        return "T^2 depends on the level";
+    }
+    return holds(r && near(r->covariance.at(0, 1), s->covariance.at(0, 1)),
+                 "the covariance depends on the level");
+}
+
+// y = x + d e with e apart from x: 1 - r^2 is the residual share, which has d^2 as its order.
+auto near_perfect_correlation(const Values& v, std::int64_t exponent) -> fuzz::Verdict {
+    const auto e = table(v, 2);
+    if (e.rows() < 5 || !(conditioning(e) > 1e-2)) {
+        return fuzz::skip();
+    }
+    const double d = std::ldexp(1.0, -static_cast<int>(exponent));
+    RealMatrix x(e.rows(), 1);
+    RealMatrix y(e.rows(), 1);
+    RealMatrix offset(e.rows(), 1);
+    for (std::size_t i = 0; i < e.rows(); ++i) {
+        x.set(i, 0, e.at(i, 0));
+        y.set(i, 0, e.at(i, 0) + d * e.at(i, 1));
+        offset.set(i, 0, y.at(i, 0) - x.at(i, 0));  // exact, near the rounded y
+    }
+    const auto c = canonical_correlation(x, y);
+    const auto fit = householder_least_squares(with_intercept(x), offset.column(0));
+    const auto total = real_variance(y.column(0));
+    if (!c || !fit || !total) {
+        return "no value";
+    }
+    const double share =
+        fit->residual_sum_squares / (*total * static_cast<double>(e.rows() - 1));
+    return fuzz::agree(c->wilks_lambda.front() / share, 1.0, 1e-3);
+}
+
 auto one_sample_at_the_mean(const Values& a, std::int64_t p) -> fuzz::Verdict {
     const auto x = table(a, p);
     const auto s = covariance_summary(x);
@@ -673,6 +724,10 @@ auto main() -> int {
         .law("discriminant_is_affine_invariant", discriminant_is_affine_invariant, plain,
              flags())
         .law("two_groups_agree", two_groups_agree, plain, plain, columns())
+        .law("tests_ignore_the_level", tests_ignore_the_level,
+             fuzz::vectors_of(fuzz::integers(-40, 40), 8, 30),
+             fuzz::vectors_of(fuzz::integers(-40, 40), 8, 30), fuzz::integers(20, 46))
+        .law("near_perfect_correlation", near_perfect_correlation, plain, fuzz::integers(4, 34))
         .law("one_sample_at_the_mean", one_sample_at_the_mean, plain, columns())
         .law("kmeans_is_a_fixed_point", kmeans_is_a_fixed_point, points, columns(),
              fuzz::integers(1, 4), seeds)

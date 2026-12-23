@@ -624,7 +624,7 @@ auto solve_sensitivities(const ParametricRhs& f, double t0, std::span<const doub
             const double weight = std::max(std::abs(p[j]), 1e-3);
             double step = std::cbrt(kRound) * weight / std::max(1.0, largest(column) * weight / height);
             auto out = d.subspan(block * n, n);
-            std::optional<double> best;  // the least relative change
+            std::optional<double> best;  // the least relative change; above 1/2 it is only rounding
             while (p[j] + 0.5 * step != p[j]) {
                 const auto coarse = difference(step);
                 const auto fine = difference(0.5 * step);
@@ -638,11 +638,13 @@ auto solve_sensitivities(const ParametricRhs& f, double t0, std::span<const doub
                 const double rounding = 8.0 * kRound * size / step;
                 const double most = largest(*fine);
                 const double relative = most > 0.0 ? (change + rounding) / most : std::numeric_limits<double>::infinity();
-                if (!best || relative < *best) {
+                if (!best || (relative < *best && relative < 0.5)) {
                     best = relative;
                     std::ranges::transform(*coarse, *fine, out.begin(), [](double a, double b) { return b + (b - a) / 3.0; });
                 }
-                if (change <= std::max(1e-7 * most, rounding)) {
+                // Nothing seen that stands clear of rounding: a small p_j itself says how much finer to look.
+                const bool blind = most <= 100.0 * rounding && step > 1e-3 * std::abs(p[j]) && p[j] != 0.0;
+                if (!blind && change <= std::max(1e-7 * most, rounding)) {
                     break;
                 }
                 step *= 0.125;

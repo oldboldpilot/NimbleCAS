@@ -84,5 +84,36 @@ auto main() -> int {
                   t.expect(text && text->contains("inline void step(") && text->contains("std::log"),
                            "C++");
               })
+        .test("floor, least and greatest",
+              [](TestContext& t) {
+                  const auto x = Expr::symbol("x");
+                  const std::vector<std::string> in{"x"};
+                  tape::Builder b(in);
+                  const auto by = b.named("x");
+                  const auto two = Expr::integer(2);
+                  // floor(x) + 10 min(x^2, 2) + 100 max(x, 2)
+                  const auto f = b.compile(
+                      Expr::apply("floor", {x})
+                          .add(Expr::integer(10).mul(Expr::apply("min", {x.mul(x), two})))
+                          .add(Expr::integer(100).mul(Expr::apply("max", {x, two}))));
+                  t.expect(by && f, "compiles");
+                  if (!by || !f) {
+                      return;
+                  }
+                  const std::array<double, 1> low{-1.2};
+                  t.expect(b.evaluate(*f, low) == Result<double>{-2.0 + 14.4 + 200.0}, "values");
+                  const auto d = b.derivative(*f, *by);
+                  t.expect(d.has_value(), "derivative");
+                  if (!d) {
+                      return;
+                  }
+                  // 20 x below the minimum's switch, 100 above the maximum's.
+                  const std::array<double, 1> small{0.5};
+                  const std::array<double, 1> large{3.0};
+                  const auto a = b.evaluate(*d, small);
+                  const auto c = b.evaluate(*d, large);
+                  t.expect(a && c && std::abs(*a - 10.0) < 1e-12 && std::abs(*c - 100.0) < 1e-12,
+                           "slopes");
+              })
         .run();
 }

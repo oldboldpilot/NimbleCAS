@@ -18,7 +18,9 @@ import nimblecas.three_body;   // namespace nimblecas::astro
 | :--- | :--- |
 | `libration_points`, `jacobi_constant` | the five equilibria and the integral |
 | `cr3bp_propagate`, `cr3bp_transition` | motion and its 6 by 6 transition matrix |
+| `cr3bp_rate` | the time derivative of position and velocity at a state |
 | `zero_velocity_curve` | line segments of `2 Omega = C` in the plane |
+| `periodic_orbit` | the orbit through a state with a given period: its Jacobi constant, monodromy and stability indices, refused unless it closes |
 | `correct_periodic_orbit`, `continue_family` | differential correction and natural continuation of symmetric orbits |
 | `lyapunov_orbit`, `halo_orbit` | planar orbits about L1 to L3, halo orbits about L1 and L2 |
 | `linear_libration_state` | the linearised (Lissajous) motion |
@@ -29,17 +31,24 @@ import nimblecas.three_body;   // namespace nimblecas::astro
 
 A periodic orbit carries its monodromy matrix and the two stability indices
 `(lambda + 1/lambda) / 2`, found from the traces of the matrix and of its square; an orbit is
-linearly stable when both are real and at most 1 in magnitude.
+linearly stable when both are real and at most 1 in magnitude. `periodic_orbit` accepts a state
+and a period only if the state returns to itself within `1e-7` times the larger of 1 and the
+stability indices.
 
 ## Limits
 
-- Lissajous orbits are the linear motion only; quasi-periodic orbits are not corrected.
+- Lissajous orbits are the linear motion only. Invariant tori about periodic orbits, the
+  quasi-periodic counterparts, are in [`orbit_families`](orbit_families.md).
 - Only orbits symmetric about the x-z plane are corrected; there are no vertical, axial,
   butterfly or resonant families, no period doubling and no pseudo-arclength continuation, so a
-  family cannot be followed round a fold.
+  family cannot be followed round a fold here. Orbits without symmetry, multiple shooting and
+  continuation through bifurcations are in [`orbit_families`](orbit_families.md).
 - `halo_orbit` returns `not_converged` where the family turns in z or the correction is lost.
-- No regularisation: a close approach to a primary or between bodies fails or loses accuracy.
-- Low thrust is Edelbaum's formula only: no Q-law and no direct method.
+- No regularisation here: a close approach to a primary or between bodies fails or loses accuracy.
+  Kustaanheimo-Stiefel and Sundman propagation of the two-body problem are in
+  [`regularisation`](regularisation.md).
+- Low thrust here is Edelbaum's formula only. The Q-law and the collocation method are in
+  [`low_thrust`](low_thrust.md).
 
 ## Errors
 

@@ -140,6 +140,26 @@ struct CompileOptions {
 | `base_seed` | WalkSAT | `0x9E3779...` | Base seed for the deterministic splitmix64 PRNG sequence per walker. |
 | `variant` | WalkSAT | `SlsVariant::skc` | Variable selection rule (`skc`, `probsat`, `novelty_plus`, `adaptive_novelty_plus`). |
 
+### CUDA host wrappers and their outcomes
+
+The CUDA target emits `<entry>_solve_cuda`, a host wrapper that returns `nc_outcome`
+(`found`, `exhausted` or `failed`):
+
+- **`exhaustive`:** `<entry>_solve_cuda(unsigned long long& answer, int grid = 1024, int block = 256)`.
+  `found` stores the smallest satisfying assignment in `answer`. `exhausted` is a proof of
+  unsatisfiability: every assignment was tried.
+- **`walksat`:** `<entry>_solve_cuda(walkers, max_flips, noise_percent, base_seed, host_model,
+  unsigned& winner, int block = 128)`. `found` stores the index of the lowest-indexed successful
+  walker in `winner`. The model in `host_model` is not guaranteed to be the winning walker's: the
+  emitted comment notes that a lower walker can finish after a higher one has written its model.
+  `exhausted` means every walker used up its flip budget. That is unknown, not unsatisfiable.
+- **`failed`:** a CUDA call failed (no device, a refused launch, a failed copy). It says nothing
+  about the formula.
+
+`scripts/verify-generated.sh` runs each CUDA launcher when a CUDA device is visible: on a formula
+with no model (expects `exhausted`), with `CUDA_VISIBLE_DEVICES=-1` (expects `failed`), and with a
+launch that CUDA refuses (expects `failed`).
+
 ## API and in-process oracles
 
 ```cpp

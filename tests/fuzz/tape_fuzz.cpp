@@ -161,6 +161,29 @@ auto replace_law(std::int64_t seed) -> Verdict {
     return near(*a, *want) ? fuzz::pass() : Verdict{"replacement changed the value"};
 }
 
+// floor, min and max, which the expression evaluator does not know, against the library.
+auto steps_law(std::int64_t seed) -> Verdict {
+    const auto c = draw(seed);
+    const auto d = draw(seed + 1);
+    const std::vector<Expr> out{Expr::apply("floor", {c.e}), Expr::apply("min", {c.e, d.e}),
+                                Expr::apply("max", {c.e, d.e})};
+    const auto parts = tape::Tape::compile(std::array{c.e, d.e}, names());
+    const auto whole = tape::Tape::compile(out, names());
+    if (!parts || !whole) {
+        return "compile";
+    }
+    std::vector<double> work;
+    std::array<double, 2> v{};
+    std::array<double, 3> got{};
+    if (!parts->run(c.in, work, v)) {
+        return fuzz::pass();
+    }
+    return whole->run(c.in, work, got) && got[0] == std::floor(v[0]) &&
+                   got[1] == std::min(v[0], v[1]) && got[2] == std::max(v[0], v[1])
+               ? fuzz::pass()
+               : Verdict{"floor, min or max"};
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -168,6 +191,7 @@ auto main() -> int {
     return fuzz::Suite("fuzz: nimblecas.tape", 300)
         .function("Tape::compile", run_law, seed)
         .function("derivative", derivative_law, seed)
+        .function("Builder::compile", steps_law, seed)
         .function("replace", replace_law, seed)
         .function("Builder::bind", builder_law, seed)
         .function("Builder::constant", builder_law, seed)

@@ -53,13 +53,24 @@ auto flush(Assembly& a, std::vector<std::size_t> torn, const std::vector<tape::N
     }
     auto outputs = a.values;
     outputs.append_range(extra);
+    // Linear when no entry of the Jacobian, which follows the residuals, depends on a torn unknown.
+    const bool linear =
+        !torn.empty() &&
+        std::ranges::all_of(std::views::drop(extra, static_cast<std::ptrdiff_t>(torn.size())),
+                            [&](tape::Node entry) {
+                                const auto support = a.builder.support(entry);
+                                return std::ranges::none_of(torn, [&](std::size_t slot) {
+                                    return std::ranges::binary_search(support, slot);
+                                });
+                            });
     return a.builder.finish(outputs)
         .transform_error(about("the equations of " + origin_list(a.origins) + " cannot be compiled"))
-        .transform([&](tape::Tape program) {
+        .transform([&, linear](tape::Tape program) {
             a.out.stages.push_back({.program = std::move(program),
                                     .assigned = std::move(a.assigned),
                                     .torn = std::move(torn),
-                                    .origins = origin_list(a.origins)});
+                                    .origins = origin_list(a.origins),
+                                    .linear = linear});
             a.builder = tape::Builder(a.out.names);
             a.assigned.clear();
             a.values.clear();
@@ -334,6 +345,9 @@ auto solve(const Solver& solver, std::vector<double>& values, std::vector<double
         Checked<bool> done = stage.torn.empty();
         for (int it = 0; it < 200 && done && !*done; ++it) {
             done = newton(stage, values, work, out);
+            if (stage.linear && done) {
+                done = true;
+            }
         }
         return std::move(done).and_then([&](bool ok) -> Checked<void> {
             if (!ok) {
@@ -371,6 +385,7 @@ struct System {
     std::vector<Program> actions;   // their assignments
     std::vector<Program> samplers;  // theirs
     Program choices;                // the Jacobians behind the choice of states
+    std::vector<std::size_t> state_slots;
     std::vector<double> values;     // one per slot
     std::vector<double> work;
 };
@@ -440,7 +455,7 @@ auto choice_program(const detail::Solver& solver, const Structure& s) -> Checked
 auto build(FlatModel flat, Structure structure) -> Checked<System> {
     System out{.flat = std::move(flat), .structure = std::move(structure), .solver = {},
                .rates = {}, .stored = {}, .events = {}, .actions = {}, .samplers = {},
-               .choices = {}, .values = {}, .work = {}};
+               .choices = {}, .state_slots = {}, .values = {}, .work = {}};
     return detail::prepare(out.flat, out.structure)
         .and_then([&](detail::Solver solver) {
             out.solver = std::move(solver);
@@ -479,6 +494,9 @@ auto build(FlatModel flat, Structure structure) -> Checked<System> {
         .transform([&](Program p) {
             out.choices = std::move(p);
             out.values.assign(out.solver.names.size(), 0.0);
+            for (const auto& name : out.structure.states) {
+                out.state_slots.push_back(out.solver.slot.at(name));
+            }
             return std::move(out);
         });
 }
@@ -495,15 +513,9 @@ auto value_at(const System& s, const std::string& name) -> double {
 }
 
 auto initialise(System out) -> Checked<System> {
-    const auto put = [&](const std::vector<std::pair<std::string, double>>& list) {
-        for (const auto& [k, v] : list) {
-            set(out, k, v);
-        }
-    };
-    put(out.flat.parameters);
-    put(out.flat.discrete);
-    put(out.flat.guesses);
-    put(out.flat.initial);
+    for (const auto& [k, v] : detail::first_values(out.flat)) {
+        set(out, k, v);
+    }
     return detail::solve(out.solver, out.values, out.work)
         .and_then([&] {
             return each(out.flat.initial, [&](const auto& condition) -> Checked<void> {
@@ -534,8 +546,8 @@ auto start(const Model& model) -> Checked<System> {
 auto at(System& s, double t, std::span<const double> y) -> Checked<void> {
     s.values.front() = t;
     auto value = y.begin();
-    for (const auto& name : s.structure.states) {
-        set(s, name, *value++);
+    for (const std::size_t slot : s.state_slots) {
+        s.values[slot] = *value++;
     }
     return detail::solve(s.solver, s.values, s.work);
 }
@@ -552,6 +564,22 @@ auto quality(System& s) -> Result<double> {
         auto entry = jacobian.begin();
         for (const auto& c : s.structure.choices) {
             if (c.candidates.size() <= c.chosen.size()) {
+                continue;
+            }
+            if (c.equations.size() == 1) {
+                // One pivot: its size against the largest there is.
+                double best = 0.0;
+                double mine = 0.0;
+                for (const auto& name : c.candidates) {
+                    const double v = std::abs(*entry++);
+                    best = std::max(best, v);
+                    if (std::ranges::find(c.chosen, name) != c.chosen.end()) {
+                        mine = v;
+                    }
+                }
+                if (best > 0.0) {
+                    worst = std::min(worst, mine / best);
+                }
                 continue;
             }
             std::vector<std::vector<double>> all(c.equations.size());
@@ -616,6 +644,30 @@ private:
         }
         y_.push_back(supplied);
         y_.push_back(lost);
+        set_anchor();
+    }
+
+    // Forgets the solved points but the present one, where s_.values are solved: the branch of a
+    // solution is followed from the points kept here.
+    auto set_anchor() -> void {
+        anchors_.clear();
+        anchors_.push_back({.time = now_,
+                            .state = std::vector<double>(y_.begin(), y_.end() - 2),
+                            .values = s_.values});
+        oldest_ = 0;
+    }
+
+    // Keeps a point reached from another, so that the next one need not be followed from afar.
+    auto keep(double t, std::span<const double> state) -> void {
+        Anchor point{.time = t,
+                     .state = std::vector<double>(state.begin(), state.begin() + states()),
+                     .values = s_.values};
+        if (anchors_.size() < 8) {
+            anchors_.push_back(std::move(point));
+        } else {
+            anchors_.at(oldest_) = std::move(point);
+            oldest_ = (oldest_ + 1) % anchors_.size();
+        }
     }
 
     auto targets_exist() const -> Checked<void> {
@@ -637,6 +689,61 @@ private:
 
     auto close() const -> double { return 1e-12 * end_; }
 
+    // Whether no torn unknown moved far from where it was.
+    auto near_to(const std::vector<double>& before) const -> bool {
+        return std::ranges::all_of(s_.solver.stages, [&](const detail::Stage& stage) {
+            return std::ranges::all_of(stage.torn, [&](std::size_t slot) {
+                const double was = before.at(slot);
+                return std::abs(s_.values.at(slot) - was) <= 0.1 * (1.0 + std::abs(was));
+            });
+        });
+    }
+
+    // The solution at (t, state) on the branch the segment is on. Where the equations have
+    // several solutions, Newton's method started far away, or at whatever was solved last, can
+    // land on another one, so it starts at the kept point nearest in time and takes the way from
+    // there in steps that move the unknowns little.
+    auto follow(double t, std::span<const double> state) -> Checked<void> {
+        const bool iterates = std::ranges::any_of(
+            s_.solver.stages, [](const detail::Stage& stage) { return !stage.torn.empty(); });
+        if (!iterates) {
+            return at(s_, t, state.first(states()));
+        }
+        // A reference: nothing below changes the kept points until the way is done.
+        const Anchor& from = *std::ranges::min_element(
+            anchors_, {}, [t](const Anchor& a) { return std::abs(a.time - t); });
+        s_.values = from.values;
+        constexpr double finest = 1.0 / 4096.0;
+        double done = 0.0;
+        double step = 1.0;
+        auto& between = between_;
+        auto& before = before_;
+        between.resize(states());
+        while (done < 1.0) {
+            const double to = std::min(1.0, done + step);
+            auto held = from.state.begin();
+            auto wanted = state.begin();
+            for (double& v : between) {
+                v = *held + to * (*wanted - *held);
+                ++held;
+                ++wanted;
+            }
+            before = s_.values;
+            auto solved = at(s_, from.time + to * (t - from.time), between);
+            if (solved && (step <= finest || near_to(before))) {
+                done = to;
+                step *= 2.0;
+            } else if (step <= finest) {
+                return solved;
+            } else {
+                s_.values = before;
+                step *= 0.5;
+            }
+        }
+        keep(t, state);
+        return {};
+    }
+
     auto tick_time(std::size_t i) const -> double {
         const auto& sampler = s_.flat.samplers.at(i);
         return sampler.offset + static_cast<double>(ticks_.at(i)) * sampler.period;
@@ -655,7 +762,7 @@ private:
     }
 
     auto record(double t) -> Checked<void> {
-        return at(s_, t, std::span(y_).first(states())).transform([&] {
+        return follow(t, y_).transform([&] {
             std::vector<double> row;
             for (const auto& name : out_.names) {
                 row.push_back(value_at(s_, name));
@@ -694,6 +801,7 @@ private:
             }
         }
         return here().transform([&] {
+            set_anchor();
             const double change = before - energy();
             if (std::isfinite(change)) {
                 jumped_ += change;
@@ -770,6 +878,13 @@ private:
 
     // Integrates to the next sampling instant, event or the end.
     auto integrate() -> Checked<OdeSolution> {
+        return here().and_then([&] {
+            set_anchor();
+            return solve_segment();
+        });
+    }
+
+    auto solve_segment() -> Checked<OdeSolution> {
         double stop = end_;
         for (std::size_t i = 0; i < ticks_.size(); ++i) {
             stop = std::min(stop, tick_time(i));
@@ -781,7 +896,7 @@ private:
             return e.code;
         };
         const auto there = [this, &reported](double t, std::span<const double> state) {
-            return at(s_, t, state.first(states())).transform_error(reported);
+            return follow(t, state).transform_error(reported);
         };
         const OdeRhs rhs = [&](double t, std::span<const double> state,
                                std::span<double> rate) -> Result<void> {
@@ -814,7 +929,10 @@ private:
                         .transform([](double q) { return q - poor_choice; });
                 },
                 .direction = -1,
-                .terminal = true});
+                .terminal = true,
+                // The quality moves slowly, and is judged again where the segment starts.
+                .samples = 2,
+                .dips = false});
         }
         return solve_ivp(rhs, now_, y_, stop, solver).transform_error([&](MathError code) {
             return problem.value_or(ModelError{
@@ -847,7 +965,7 @@ private:
         }
         Assigned next;
         std::vector<std::string> origins;
-        return here()
+        return follow(now_, y_)
             .and_then([&] {
                 return each(solved.events(), [&](const OdeEventRecord& hit) -> Checked<void> {
                     if (hit.event >= s_.actions.size()) {
@@ -887,7 +1005,18 @@ private:
         });
     }
 
+    // A point of the current segment of integration with its solution.
+    struct Anchor {
+        double time = 0.0;
+        std::vector<double> state;
+        std::vector<double> values;
+    };
+
     System s_;
+    std::vector<Anchor> anchors_;
+    std::vector<double> between_;  // scratch of follow
+    std::vector<double> before_;
+    std::size_t oldest_ = 0;
     double end_;
     SimulationOptions options_;
     std::vector<std::size_t> ticks_;
@@ -927,15 +1056,6 @@ auto series(const Trajectory& trajectory, std::string_view name) -> Result<std::
 
 namespace {
 
-auto value_of(const Expr& e, const Values& values) -> Result<double> {
-    return eval_double(e, values).and_then([](double v) -> Result<double> {
-        if (!std::isfinite(v)) {
-            return make_error<double>(MathError::undefined_value);
-        }
-        return v;
-    });
-}
-
 auto linear_about(System& s, std::span<const std::string> inputs,
                   std::span<const std::string> outputs) -> Checked<lti::StateSpace> {
     for (const auto& u : inputs) {
@@ -956,19 +1076,22 @@ auto linear_about(System& s, std::span<const std::string> inputs,
     auto fz = lti::zeros(n, n);
     auto fb = lti::zeros(n, by.size());
     std::size_t row = 0;
-    Values values;
-    for (std::size_t i = 0; i < s.values.size(); ++i) {
-        values.emplace(s.solver.names[i], s.values[i]);
-    }
+    // Derivatives on the compiled form, which knows every function the simulation does.
+    tape::Builder builder(s.solver.names);
     const auto fill = [&](const Equation& equation, lti::RealMatrix& into,
                           const std::vector<std::string>& names) {
         std::size_t col = 0;
-        return each(names, [&](const std::string& name) {
-            return differentiate(equation.residual, name)
-                .and_then([&](const Expr& d) { return value_of(d, values); })
-                .transform_error(about("no derivative of an equation of " + equation.origin))
-                .transform([&](double v) { into.ref(row, col++) = v; });
-        });
+        const auto what = about("no derivative of an equation of " + equation.origin);
+        return builder.compile(equation.residual).transform_error(what).and_then(
+            [&](tape::Node residual) {
+                return each(names, [&](const std::string& name) {
+                    return builder.named(name)
+                        .and_then([&](tape::Node by) { return builder.derivative(residual, by); })
+                        .and_then([&](tape::Node d) { return builder.evaluate(d, s.values); })
+                        .transform_error(what)
+                        .transform([&](double v) { into.ref(row, col++) = v; });
+                });
+            });
     };
     return each(s.structure.system,
                 [&](const Equation& equation) {
@@ -977,7 +1100,22 @@ auto linear_about(System& s, std::span<const std::string> inputs,
                         .transform([&] { ++row; });
                 })
         .and_then([&] {
-            // dz = -fz^-1 fb d(x, u)
+            // dz = -fz^-1 fb d(x, u). The equations carry their own units, so each row is
+            // brought to size one before the solve judges what is zero.
+            for (std::size_t i = 0; i < n; ++i) {
+                double largest = 0.0;
+                for (std::size_t j = 0; j < n; ++j) {
+                    largest = std::max(largest, std::abs(fz.at(i, j)));
+                }
+                if (largest > 0.0) {
+                    for (std::size_t j = 0; j < n; ++j) {
+                        fz.ref(i, j) /= largest;
+                    }
+                    for (std::size_t j = 0; j < by.size(); ++j) {
+                        fb.ref(i, j) /= largest;
+                    }
+                }
+            }
             return lti::solve(fz, fb).transform_error(
                 about("the equations are singular at this point"));
         })
@@ -1033,6 +1171,93 @@ auto linearize(const Model& model, std::span<const std::string> inputs,
                std::span<const std::string> outputs) -> Checked<lti::StateSpace> {
     return start(model).and_then(
         [&](System s) { return linear_about(s, inputs, outputs); });
+}
+
+auto linearize_at(const Model& model, std::span<const std::pair<std::string, double>> point,
+                  std::span<const std::string> inputs, std::span<const std::string> outputs)
+    -> Checked<lti::StateSpace> {
+    return start(model).and_then([&](System s) -> Checked<lti::StateSpace> {
+        std::vector<double> y;
+        for (const auto& name : s.structure.states) {
+            y.push_back(value_at(s, name));
+        }
+        for (const auto& [name, value] : point) {
+            const auto found = std::ranges::find(s.structure.states, name);
+            if (found == s.structure.states.end() || !std::isfinite(value)) {
+                return fail(MathError::domain_error, "not a state: " + name);
+            }
+            y.at(static_cast<std::size_t>(found - s.structure.states.begin())) = value;
+        }
+        return at(s, 0.0, y).and_then([&] { return linear_about(s, inputs, outputs); });
+    });
+}
+
+namespace {
+
+// One Newton step towards x' = 0; true when x is already there.
+auto rest_step(System& s, std::vector<double>& y) -> Checked<bool> {
+    return at(s, 0.0, y).and_then([&] {
+        return run_program(s, s.rates)
+            .transform_error(about("the rates cannot be evaluated"))
+            .and_then([&](const std::vector<double>& rates) -> Checked<bool> {
+                const auto f = std::span(rates).first(y.size());
+                const bool there = std::ranges::all_of(
+                    f, [](double v) { return std::abs(v) <= 1e-9; });
+                if (there) {
+                    return true;
+                }
+                return linear_about(s, {}, {}).and_then([&](const lti::StateSpace& local) {
+                    auto right = lti::zeros(y.size(), 1);
+                    std::size_t row = 0;
+                    for (const double v : f) {
+                        right.ref(row++, 0) = -v;
+                    }
+                    return lti::solve(local.a, right)
+                        .transform_error(about("no isolated rest point: the Jacobian is singular"))
+                        .transform([&](const lti::RealMatrix& dx) {
+                            double moved = 0.0;
+                            std::size_t i = 0;
+                            for (double& v : y) {
+                                moved = std::max(moved, std::abs(dx.at(i, 0)) / (1 + std::abs(v)));
+                                v += dx.at(i++, 0);
+                            }
+                            // Rates that stay above the bound only by rounding.
+                            return moved <= 1e-12;
+                        });
+                });
+            });
+    });
+}
+
+}  // namespace
+
+auto operating_point(const Model& model, std::span<const std::string> inputs,
+                     std::span<const std::string> outputs) -> Checked<OperatingPoint> {
+    return start(model).and_then([&](System s) -> Checked<OperatingPoint> {
+        std::vector<double> y;
+        for (const auto& name : s.structure.states) {
+            y.push_back(value_at(s, name));
+        }
+        Checked<bool> done = false;
+        for (int it = 0; it < 50 && done && !*done; ++it) {
+            done = rest_step(s, y);
+        }
+        return std::move(done).and_then([&](bool there) -> Checked<OperatingPoint> {
+            if (!there) {
+                return fail(MathError::not_converged, "no rest point found");
+            }
+            return at(s, 0.0, y)
+                .and_then([&] { return linear_about(s, inputs, outputs); })
+                .transform([&](lti::StateSpace linear) {
+                    OperatingPoint out{.states = {}, .linear = std::move(linear)};
+                    auto value = y.begin();
+                    for (const auto& name : s.structure.states) {
+                        out.states.emplace_back(name, *value++);
+                    }
+                    return out;
+                });
+        });
+    });
 }
 
 }  // namespace nimblecas::sim

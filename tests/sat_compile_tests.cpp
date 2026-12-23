@@ -331,6 +331,10 @@ auto main() -> int {
                            "independent of launch geometry");
                   t.expect(src->contains("board_solve_cuda"),
                            "a host wrapper is emitted");
+                  t.expect(src->contains("nc_outcome::exhausted") &&
+                               src->contains("nc_outcome::failed") &&
+                               src->contains("nc_kernels_ran()"),
+                           "which keeps a CUDA failure apart from a finished search");
                   t.expect(src->contains("__device__"),
                            "the block evaluator is a device function");
               })

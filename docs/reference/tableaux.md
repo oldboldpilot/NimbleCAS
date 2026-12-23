@@ -44,7 +44,7 @@ different entries answers `not_implemented`.
 | Error | When |
 | :--- | :--- |
 | `domain_error` | Not a shape or not a tableau of the kind required; a row that does not end in a corner; columns out of order; two different shapes; a content that does not add up to the cells; an entry outside 1 to `largest`. |
-| `overflow` | A size above the limits. |
+| `overflow` | A size above the limits, also of the inner shape in `rectify`. |
 | `not_implemented` | A Kostka number that would take too many steps. |
 
 ## Example

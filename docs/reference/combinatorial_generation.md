@@ -6,9 +6,13 @@ volume 4A, section 7.2.1.
 
 ## Sequences
 
-A generator returns a `Sequence`, a lazy input range that holds only the object it stands at. It is a
+A generator gives a `Sequence`, a lazy input range that holds only the object it stands at. It is a
 value: it can be copied, and read again with another `begin()`. It works with range-for and
 `std::views`. The reference an iterator gives is good until the iterator moves.
+
+The generators return `Result<Sequence>`, with an error for sizes above the limits below; only
+`tuples`, `gray_tuples` and `multiset_permutations`, whose size is that of their argument, return the
+sequence itself.
 
 A kind without objects is an empty sequence, never an error; the empty object counts as one. Elements
 are numbered from 0. The lists are as long as the counting functions of `nimblecas.bigcombinatorics`
@@ -44,20 +48,20 @@ say, so read them with a limit: `langford_pairings` can even take exponential ti
 | Error | When |
 | :--- | :--- |
 | `domain_error` | A rank out of range; a list that does not ascend; a string that is not balanced; links, levels or a growth string of no tree or partition; `balanced_gray_code` outside 1 to 24 bits; no digits in `de_bruijn_sequence`. |
-| `overflow` | A de Bruijn sequence of more than 2^26 digits; sizes above the range of `int64`. |
+| `overflow` | Objects of more than 2^20 entries (`kMostEntries`); more than 16 Langford pairs; a de Bruijn sequence of more than 2^26 digits; `combination_unrank` with n above 2^20 or both k and n - k above 2^15; `parentheses_unrank` above 2^15 pairs; sizes above the range of `int64`. |
 
 ## Example
 
 ```cpp
 using namespace nimblecas::generation;
 
-for (const Tuple& p : partitions_into(9, 3)) { /* 7 1 1, 6 2 1, 5 3 1, ... */ }
+for (const Tuple& p : partitions_into(9, 3).value()) { /* 7 1 1, 6 2 1, 5 3 1, ... */ }
 
-permutations_of(4) | std::views::filter(is_wanted) | std::views::take(2);
+permutations_of(4).transform([](auto all) { return std::ranges::distance(all); });  // 24
 
 permutation_unrank({0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, BigInt::from_i64(999999));
                                   // 2 7 8 3 9 1 5 4 6 0
-std::ranges::distance(free_trees(10));  // 106
+std::ranges::distance(free_trees(10).value());  // 106
 ```
 
 ## See also

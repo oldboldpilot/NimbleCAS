@@ -16,6 +16,8 @@ Hamiltonian systems, of two-point boundary value problems, and forward sensitivi
 - Events are sampled 8 times in each step. Where the samples show `g` turning back from zero, its
   extremum on the continuous output is searched, so a pair of crossings between samples is found. A
   pair that leaves no such trace in the samples is not seen.
+- `OdeEvent::samples` (1 to 8) and `OdeEvent::dips` lower that for an event that moves slowly:
+  fewer looks at `g` cost less and can miss more crossings.
 - The continuous output has a lower order than some of the steps: 4 for `dormand_prince54`, 7 for
   `dop853`, 3 for `rk4`, `radau5`, `rodas4` and the splitting methods, the number of stages for
   `implicit_midpoint`, `gauss4` and `gauss6`, the current order for `bdf` and one more for `adams`.
@@ -30,6 +32,7 @@ Hamiltonian systems, of two-point boundary value problems, and forward sensitivi
   such as `y'' + pi^2 y = 1`, `y(0) = y(1) = 0`, which has no solution.
 - `solve_sensitivities` differentiates `f` by differences whose step shrinks until halving it changes
   nothing. Their error is about 1e-10 of the derivative, plus the rounding error of `f` over the step.
+  At a parameter that is exactly 0, a feature much narrower than 6e-9 that is flat beyond is not seen.
 
 ## API
 

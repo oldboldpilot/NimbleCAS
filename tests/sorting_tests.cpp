@@ -243,6 +243,17 @@ auto main() -> int {
                                std::unexpected(MathError::not_implemented), "2^25 inputs");
                   t.expect(!sorting::merge_exchange_network(4097), "limit");
               })
+        .test("limits",
+              [](TestContext& t) {
+                  constexpr std::size_t kHuge = std::numeric_limits<std::size_t>::max();
+                  const auto refused = std::unexpected(MathError::overflow);
+                  std::vector<int> v{2, 1};
+                  t.expect(sorting::counting_sort(v, kHuge) == refused && v == std::vector<int>{2, 1}, "keys");
+                  t.expect(sorting::polyphase_distribution(1, kHuge) == refused && !sorting::polyphase_layout(1, kHuge) &&
+                               !sorting::polyphase_layout(kHuge, 3) && !sorting::external_sort(v, {.memory = 1, .tapes = kHuge}), "tapes");
+                  const sorting::Network wide{.lines = kHuge, .comparators = {{0, 1}}};
+                  t.expect(sorting::network_depth(wide) == refused && sorting::sorts_everything(wide) == refused, "lines");
+              })
         .test("inversions",
               [](TestContext& t) {
                   // 5 9 1 8 2 6 4 7 3 with table 2 3 6 4 0 2 2 1 0, counted here from 0.

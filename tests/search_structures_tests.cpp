@@ -155,7 +155,7 @@ auto main() -> int {
               })
         .test("disjoint sets and sums",
               [](TestContext& t) {
-                  DisjointSets sets(6);
+                  auto sets = DisjointSets::make(6).value();
                   t.expect(sets.unite(0, 3) == true && sets.unite(3, 5) == true && sets.unite(5, 0) == false, "unite");
                   t.expect(sets.sets() == std::vector<std::vector<std::size_t>>{{0, 3, 5}, {1}, {2}, {4}}, "sets");
                   t.expect(sets.together(0, 5) == true && sets.set_size(5) == 3U && !sets.unite(0, 6), "sizes");
@@ -170,6 +170,24 @@ auto main() -> int {
                   SegmentTree<std::string, decltype(join)> text({"a", "b", "c", "d", "e"}, "", join);
                   t.expect(text.product(1, 4) == "bcd" && text.product(2, 2) == "" && !text.product(3, 6), "an order that matters");
                   t.expect(text.set(2, "X").has_value() && text.product(0, 5) == "abXde" && !text.set(5, ""), "set");
+              })
+        .test("limits",
+              [](TestContext& t) {
+                  constexpr std::size_t kHuge = std::numeric_limits<std::size_t>::max();
+                  t.expect(!DisjointSets::make(kHuge) && !FenwickTree::make(kHuge) && FenwickTree::make(3)->prefix_sum(3) == 0, "elements");
+                  t.expect(!BloomFilter<int>::make({.bits = kHuge, .hashes = 1}) && !BloomFilter<int>::make({.bits = 1, .hashes = kHuge}), "filter");
+                  auto wide = BTree<int>::make(kHuge).value();
+                  t.expect(wide.insert(1) && wide.insert(2) && wide.erase(1) && wide.valid(), "an order that no node reaches");
+                  // The two numbers are the same as doubles.
+                  constexpr std::int64_t kFar = std::int64_t{1} << 60;
+                  t.expect(interpolation_search(std::vector<std::int64_t>{kFar, kFar + 1}, kFar + 1).position == 1U, "close neighbours");
+                  // A key much longer than any stack is deep.
+                  const std::string key(1'000'000, 'x');
+                  TernarySearchTree tree;
+                  t.expect(tree.insert(key) && tree.contains(key) && tree.valid() && tree.matching(key).size() == 1 && tree.elements().front() == key &&
+                               tree.erase(key) && tree.size() == 0 && tree.valid(), "a long key");
+                  auto falling = FenwickTree::from(std::vector<std::int64_t>{-5, -5, 1}).value();
+                  t.expect(falling.count_reaching(std::numeric_limits<std::int64_t>::max()) == 4, "negative values");
               })
         .test("priority queues",
               [](TestContext& t) {

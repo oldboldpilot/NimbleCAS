@@ -2420,7 +2420,8 @@ auto compile(const Program& program, const PredicateSignature& entry,
         out += "// Batch entry point: one thread per row of `ok`, which every argument matches in\n";
         out += "// size; nc_device_buffer owns such memory. `ok[i]` records whether row i\n";
         out += "// succeeded, so a failed or unrepresentable row is reported rather than left\n";
-        out += "// as a silent zero in the output.\n";
+        out += "// as a silent zero in the output. Read `ok` only after nc_kernels_ran() returned\n";
+        out += "// true: when the launch or the kernel failed, `ok` was never written.\n";
         out += "//\n";
         out += "// DEVICE STACK: a recursive predicate needs more than the 1 KB per thread that\n";
         out += "// CUDA gives by default, and running past it surfaces as `an illegal memory\n";

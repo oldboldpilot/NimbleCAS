@@ -428,6 +428,91 @@ auto porkchop(const Ephemeris& from, const Ephemeris& to, std::span<const double
     return out;
 }
 
+auto powered_flyby(const Vec3& v_in, const Vec3& v_out, double mu) -> Result<PoweredFlyby> {
+    using Out = PoweredFlyby;
+    const double a = norm(v_in);
+    const double b = norm(v_out);
+    if (!finite(v_in) || !finite(v_out) || !positive(mu) || !(a > 0.0) || !(b > 0.0) || !finite(a) || !finite(b)) {
+        return make_error<Out>(MathError::domain_error);
+    }
+    const double turn = std::atan2(norm(cross(v_in, v_out)), dot(v_in, v_out));
+    if (!(turn > 1e-9)) {
+        return make_error<Out>(MathError::domain_error);
+    }
+    // Each hyperbola turns by asin(1 / (1 + rp v^2 / mu)) on its side of periapsis; the sum falls
+    // from pi at rp = 0.
+    const auto half = [mu](double speed, double rp) { return std::asin(1.0 / (1.0 + rp * speed * speed / mu)); };
+    const auto short_of = [&](double rp) { return half(a, rp) + half(b, rp) < turn; };
+    double low = 0.0;
+    double high = mu / (a * a);
+    // Speeds whose squares leave the range of a double would double zero for ever.
+    if (!positive(high) || !positive(mu / (b * b))) {
+        return make_error<Out>(MathError::overflow);
+    }
+    while (!short_of(high) && finite(high)) {
+        high *= 2.0;
+    }
+    for (int i = 0; i < 200; ++i) {
+        const double middle = 0.5 * low + 0.5 * high;
+        (short_of(middle) ? high : low) = middle;
+    }
+    const double rp = 0.5 * low + 0.5 * high;
+    const double escape = 2.0 * mu / rp;
+    // The difference of the periapsis speeds without cancellation.
+    const double dv = std::abs(b - a) * (a + b) / (std::sqrt(b * b + escape) + std::sqrt(a * a + escape));
+    if (!(rp > 0.0) || !finite(rp) || !finite(dv)) {
+        return make_error<Out>(MathError::overflow);
+    }
+    return Out{rp, dv, turn};
+}
+
+auto gravity_assist_tour(std::span<const Encounter> encounters, double central_mu) -> Result<Tour> {
+    const std::size_t n = encounters.size();
+    if (n < 2 || n > 100 || !positive(central_mu)) {
+        return make_error<Tour>(MathError::domain_error);
+    }
+    std::vector<State> bodies;
+    for (std::size_t k = 0; k < n; ++k) {
+        const Encounter& e = encounters[k];
+        const std::size_t before = k == 0 ? 0 : k - 1;
+        const bool ordered = k == 0 || e.time > encounters[before].time;
+        if (!e.ephemeris || !finite(e.time) || !ordered) {
+            return make_error<Tour>(MathError::domain_error);
+        }
+        const auto body = e.ephemeris(e.time);
+        if (!body) {
+            return std::unexpected(body.error());
+        }
+        bodies.push_back(*body);
+    }
+    Tour out;
+    Vec3 incoming{};
+    for (std::size_t k = 0; k + 1 < n; ++k) {
+        const std::size_t next = k + 1;
+        const auto leg = lambert(bodies[k].r, bodies[next].r, encounters[next].time - encounters[k].time,
+                                 central_mu, 0, false);
+        if (!leg) {
+            return std::unexpected(leg.error());
+        }
+        const Vec3 leaving = combine(1.0, leg->front().v1, -1.0, bodies[k].v);
+        if (k == 0) {
+            out.departure_v_infinity = norm(leaving);
+        } else {
+            const auto flight = powered_flyby(incoming, leaving, encounters[k].mu);
+            if (!flight) {
+                return std::unexpected(flight.error());
+            }
+            out.flybys.push_back(*flight);
+        }
+        incoming = combine(1.0, leg->front().v2, -1.0, bodies[next].v);
+    }
+    out.arrival_v_infinity = norm(incoming);
+    if (!finite(out.departure_v_infinity) || !finite(out.arrival_v_infinity)) {
+        return make_error<Tour>(MathError::overflow);
+    }
+    return out;
+}
+
 auto clohessy_wiltshire(double n, double t) -> Result<Matrix6> {
     if (!positive(n) || !finite(t)) {
         return make_error<Matrix6>(MathError::domain_error);
