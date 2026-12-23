@@ -11,6 +11,7 @@ import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.graphics;
 import nimblecas.plot;
+import nimblecas.space_plot;
 import nimblecas.diagram;
 
 namespace nimblecas::draw {
@@ -105,6 +106,13 @@ auto labelled(std::string_view x, std::string_view y) -> plot::Options {
     return o;
 }
 
+auto space_labels(std::string_view x, std::string_view y) -> space_plot::Options3 {
+    space_plot::Options3 o;
+    o.x_label = std::string{x};
+    o.y_label = std::string{y};
+    return o;
+}
+
 auto functions_plot(const std::vector<Expr>& fs, std::string_view x, double a, double b, plot::Options o)
     -> Result<Scene> {
     if (fs.empty() || fs.size() > 16) {
@@ -140,7 +148,7 @@ auto field_plot(Field2 kind, const Expr& f, std::string_view x, double x0, doubl
         return make_error<Scene>(grid.error());
     }
     switch (kind) {
-        case Field2::surface: return plot::surface_plot(*grid, {}, labelled(x, y));
+        case Field2::surface: return space_plot::Plot3(space_labels(x, y)).surface(*grid).render();
         case Field2::contour: return plot::Plot(labelled(x, y)).contour(*grid).render();
         case Field2::filled: return plot::Plot(labelled(x, y)).filled_contour(*grid).render();
         default: return plot::Plot(labelled(x, y)).heat_map(*grid).render();

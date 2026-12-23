@@ -55,6 +55,15 @@ auto main() -> int {
                   t.expect(close(inverse_norm_cdf(0.5).value_or(std::numeric_limits<double>::quiet_NaN()), 0.0, 1e-9), "Phi^-1(0.5) == 0");
                   t.expect(close(norm_cdf(1.959963985), 0.975, 1e-6), "Phi(1.96) == 0.975");
               })
+        .test("a drift beyond the range of the exponential",
+              [](TestContext& t) {
+                  // The log of the price falls by about 800: every path ends at nothing, and a put
+                  // is worth its strike.
+                  const auto put = OptionSpec{}.with_spot(100).with_strike(100).with_rate(0.0).with_volatility(4.0)
+                                       .with_expiry(100.0).with_type(OptionType::put);
+                  t.expect_that(monte_carlo_european(put, 1000, 1), [](const auto& r) { return std::abs(r.price - 100.0) < 1e-9; },
+                                "the strike");
+              })
         .test("trinomial tree converges to Black-Scholes; American >= European",
               [](TestContext& t) {
                   const auto call = atm();

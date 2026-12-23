@@ -63,7 +63,7 @@ import nimblecas.search_dist;
 
 Depends on [`core`](core.md) (`Result`, `MathError`, `Payload`), [`byte_stream`](byte_stream.md)
 (wire encoding), [`search`](search.md) (`CostFn`, `GoalFn`, `HeuristicFn`, `SuccessorFn`, `TabuState`),
-and [`taskdag`](taskdag.md) (`TaskGraph`, `TaskRegistry`, `Executor`).
+[`task_batches`](task_batches.md), and [`taskdag`](taskdag.md) (`TaskGraph`, `TaskRegistry`, `Executor`).
 
 ## Graph representation and the semiring abstraction
 

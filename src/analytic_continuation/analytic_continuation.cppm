@@ -32,7 +32,8 @@ struct Continuation {
 [[nodiscard]] auto continue_along(const Expr& f, std::string_view z, const Contour& path) -> Result<Continuation>;
 
 // A point of the path where the principal value of f jumps, and the jump: the value behind less the value
-// before. Jumps below 1e-9 of the value, as of sqrt(z)^2, are left out. A path that runs along a cut is
+// before. Jumps below 1e-9 of the value, as of sqrt(z)^2, are left out, and two crossings nearer to each other
+// than 1/32768 of a piece of the path can be missed. A path that runs along a cut is
 // not_converged or gives meaningless points.
 struct CutCrossing {
     std::complex<double> point;

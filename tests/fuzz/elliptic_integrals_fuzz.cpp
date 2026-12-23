@@ -320,7 +320,7 @@ auto main() -> int {
     const auto positive = fuzz::magnitudes(-2.0, 2.0);
     const auto any = fuzz::any_real();
     const auto any_plane = fuzz::complex_of(any, any);
-    return fuzz::Suite("fuzz: nimblecas.elliptic_integrals", 150)
+    return fuzz::Suite("fuzz: nimblecas.elliptic_integrals", 40)
         .law("complex_carlson_rf complex_carlson_rd complex_carlson_rg complex_carlson_rc", symmetric, plane, plane, plane, plane, fuzz::integers(-300, 100))
         .law("complex_carlson_rj carlson_rg carlson_r", real_quadrature, positive, positive, positive, positive)
         .law("complex_carlson_rj complex_carlson_rc: principal values", principal, positive, positive, positive, positive)

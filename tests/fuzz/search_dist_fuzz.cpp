@@ -9,6 +9,7 @@
 import std;
 import nimblecas.core;
 import nimblecas.fuzz;
+import nimblecas.fuzz_damage;
 import nimblecas.search;
 import nimblecas.search_dist;
 import nimblecas.taskdag;
@@ -282,44 +283,9 @@ auto views(const std::vector<i64>& edges, i64 nodes, i64 ends) -> fuzz::Verdict 
 
 // --- Corruption ---
 
-// Writes other bits into a word of the payload, or cuts it off there.
-auto damaged(Payload bytes, i64 place, i64 bits) -> Payload {
-    const std::size_t words = bytes.size() / 8;
-    if (words == 0) {
-        return bytes;
-    }
-    const auto start = static_cast<std::ptrdiff_t>(8 * (at(place) % words));
-    if (bits == 0) {
-        bytes.resize(static_cast<std::size_t>(start));
-        return bytes;
-    }
-    for (const auto& [b, raw] : std::views::zip(bytes | std::views::drop(start), std::bit_cast<std::array<std::byte, 8>>(bits))) {
-        b ^= raw;
-    }
-    return bytes;
-}
-// Runs a graph and damages one of the results.
-class Damaging final : public Executor {
-public:
-    Damaging(i64 place, i64 bits) : place_(place), bits_(bits) {}
-    [[nodiscard]] auto name() const noexcept -> std::string_view override { return "damaging"; }
-    [[nodiscard]] auto run(const TaskGraph& g) -> Result<TaskRunResult> override {
-        return serial_executor()->run(g).transform([&](TaskRunResult out) {
-            if (!out.outputs.empty()) {
-                Result<Payload>& one = out.outputs.at(at(place_ / 100) % out.outputs.size());
-                one = std::move(one).transform([&](Payload p) { return damaged(std::move(p), place_ % 100, bits_); });
-            }
-            return out;
-        });
-    }
-
-private:
-    i64 place_;
-    i64 bits_;
-};
 auto lying_workers(const std::vector<i64>& edges, i64 nodes, i64 place, i64 bits) -> fuzz::Verdict {
     const WireGraph g = graph_of(edges, nodes);
-    Damaging exec{place, bits};
+    fuzz::DamagingExecutor exec{place, bits};
     const i64 s = place % nodes;
     const std::array goals{nodes - 1};
     const auto sssp = distributed_sssp(g, s, 2, exec);
@@ -370,10 +336,10 @@ auto damaged_arguments(const std::vector<i64>& edges, i64 nodes, const std::vect
         .and_then([&](const Payload& whole) { return encode_frontier(frontier, 5).transform([&](const Payload& front) { return std::pair{whole, front}; }); })
         .transform([&](const auto& arguments) -> fuzz::Verdict {
             const auto& [whole, front] = arguments;
-            const Payload slice = damaged(whole, place, bits);
+            const Payload slice = fuzz::damaged(whole, place, bits);
             const auto relaxed = run(relax_op_id, slice, front);
             const auto proposals = relaxed.and_then([](const Payload& p) { return decode_proposals(p); });
-            const auto other = run(relax_op_id, whole, damaged(front, place, bits));
+            const auto other = run(relax_op_id, whole, fuzz::damaged(front, place, bits));
             for (const Payload& graph : {slice, whole}) {
                 for (const auto& [op, mark] : {std::pair{tabu_op_id, kTabu}, std::pair{dls_op_id, kProbe}, std::pair{tri_op_id, kTriangles}, std::pair{mst_op_id, kForest}}) {
                     if (const auto r = run(op, graph, text(mark)); !r && r.error() != MathError::syntax_error) {

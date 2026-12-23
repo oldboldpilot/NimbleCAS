@@ -19,6 +19,7 @@ Depends on [`core`](core.md) and [`statbase`](statbase.md) in the interface. `Re
 | Problem | Use |
 |---|---|
 | Square matrix, no special form | `RealLu::factorize`, then `solve`. |
+| The same for small systems that are solved very often | `solve_by_elimination(a, b)`, for `a` as numbers row by row. One elimination without refinement and estimates. It returns a `ports::LinearSolution` and is the implementation of `nimblecas.port.linear_solver` (see [`plugin`](plugin.md)). |
 | Symmetric matrix that may be indefinite | `SymmetricFactors::factorize`, then `solve` and `inertia`. |
 | Positive definite matrix | `spd_cholesky` and `spd_solve` in [`statbase`](statbase.md). |
 | Any shape and rank, least squares | `minimum_norm_least_squares`. |

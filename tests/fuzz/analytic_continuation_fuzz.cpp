@@ -87,6 +87,53 @@ auto logarithm_law(const std::vector<C>& corners, const std::vector<C>& zeros) -
     const C sum = std::ranges::fold_left(*crossings, C{}, [](C s, const CutCrossing& c) { return s + c.jump; });
     return std::abs(sum + C{0.0, 2 * pi * turns}) < 1e-6 ? fuzz::pass() : Verdict{"the jumps"};
 }
+// ln(z^n - 1) jumps where z^n is real and below 1: on the odd ones of the 2n rays, and on the even ones inside
+// the unit circle.
+auto rays(C from, C to, std::int64_t n, double lg) -> Verdict {
+    const double size = std::pow(10.0, lg);
+    const C a{from.real(), -std::abs(from.imag()) - 0.1};
+    const C b{from.real() + size * to.real(), std::abs(to.imag()) + 0.1};
+    const C shift = size * to.imag() + a.imag() / (b.imag() - a.imag()) * (b.real() - a.real()) - a.real();  // passes the real axis near 0
+    const auto line = Contour::line(a + shift, b + shift);
+    std::vector<C> want;
+    bool doubtful = false;
+    for (std::int64_t k = 0; k < 2 * n; ++k) {
+        // The point a + shift + s (b - a) on the ray in the direction u.
+        const C u = std::polar(1.0, pi * static_cast<double>(k) / static_cast<double>(n));
+        const C p = (a + shift) * std::conj(u);
+        const C d = (b - a) * std::conj(u);
+        const double s = -p.imag() / d.imag();
+        const double r = p.real() + s * d.real();
+        doubtful = doubtful || std::abs(d.imag()) < 1e-3 || std::abs(r) < 1e-3 || std::abs(r - 1.0) < 1e-2 || std::abs(s) < 1e-3 || std::abs(s - 1.0) < 1e-3;
+        if (s > 0.0 && s < 1.0 && r > 0.0 && (k % 2 == 1 || r < 1.0)) {
+            want.push_back(r * u);
+        }
+    }
+    if (!line || doubtful) {
+        return fuzz::skip();
+    }
+    const auto found = cut_crossings(fn("ln", Expr::sum({Expr::power(kZ, num(n)), num(-1)})), "z", *line);
+    if (!found || found->size() != want.size()) {
+        return std::format("{} crossings, not {}, from {} {} to {} {}", found.transform([](const auto& all) { return all.size(); }).value_or(0), want.size(), (a + shift).real(), (a + shift).imag(), (b + shift).real(), (b + shift).imag());
+    }
+    return std::ranges::all_of(want, [&](C p) { return std::ranges::any_of(*found, [&](const CutCrossing& c) { return std::abs(c.point - p) < 1e-7; }); }) ? fuzz::pass() : Verdict{"a crossing"};
+}
+// ln(ln z) round a circle about 0: ln z jumps on the negative axis, and is negative on the positive one inside the
+// unit circle.
+auto nested(double radius, double start, double turns) -> Verdict {
+    if (std::abs(radius - 1.0) < 1e-2 || turns == 0.0) {
+        return fuzz::skip();
+    }
+    const auto arc = Contour::arc(0.0, radius, start, turns);
+    const auto passes = [&](double angle) {
+        const double low = (std::min(start, start + turns) - angle) / (2 * pi);
+        const double high = (std::max(start, start + turns) - angle) / (2 * pi);
+        return static_cast<std::size_t>(std::floor(high) - std::floor(low));
+    };
+    const auto found = arc.and_then([](const Contour& c) { return cut_crossings(fn("ln", fn("ln", kZ)), "z", c); });
+    const std::size_t want = passes(pi) + (radius < 1.0 ? passes(0.0) : 0);
+    return found.transform([](const auto& all) { return all.size(); }) == want ? fuzz::pass() : Verdict{"the number of crossings"};
+}
 // w^n = (z - a)^k (z - b): a small loop round a shifts the roots by k places, and a large one by k + 1.
 auto shifts(std::int64_t n, std::int64_t k, std::int64_t a, std::int64_t b) -> Verdict {
     if (a == b) {
@@ -168,6 +215,8 @@ auto main() -> int {
     return fuzz::Suite("analytic_continuation", 40)
         .law("continue_along and inverse functions", inverses, fuzz::vectors_of(points(), 3, 5), fuzz::integers(-2, 2), fuzz::integers(0, 5))
         .law("continue_along, cut_crossings", logarithm_law, fuzz::vectors_of(points(), 3, 6), fuzz::vectors_of(points(), 1, 3))
+        .law("cut_crossings close together", rays, points(), points(), fuzz::integers(1, 6), fuzz::reals(-2.5, 0.0))
+        .law("cut_crossings of a nested logarithm", nested, fuzz::reals(0.1, 2.0), fuzz::reals(0.1, 3.0), fuzz::reals(-15.0, 15.0))
         .law("continue_roots, root_permutation", shifts, fuzz::integers(1, 6), fuzz::integers(1, 5), fuzz::integers(-4, 4), fuzz::integers(-4, 4))
         .law("algebraic_monodromy of w^n = p(z)", cyclic_cover, fuzz::integers(2, 5), fuzz::vectors_of(fuzz::integers(0, 20), 1, 4))
         .function("algebraic_monodromy", product_law, fuzz::vectors_of(fuzz::integers(-3, 3), 4, 12))

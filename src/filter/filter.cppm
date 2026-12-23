@@ -1,14 +1,20 @@
-// NimbleCAS Binary Fuse & XOR Filters (ROADMAP §9).
+// Membership filters: small tables that say "certainly not in the set" or "probably in it".
 // @author Olumuyiwa Oluwasanmi
 //
-// Fast O(1) negative-rejection membership filters with zero false negatives and
-// ~1.125x-1.25x space overhead (Graf & Lemire, 2022), backing predefined function
-// lookup and structural-fingerprint identity recall.
+// A key that is in the set is always found. A key that is not is found with a small probability, so a
+// caller asks the exact table when the filter says yes. A filter saves time only where most of the
+// answers are no and the exact table is slow or far away: docs/reference/filter.md has measurements.
 //
-// HONESTY: A Binary Fuse filter is a probabilistic membership structure with
-// ZERO false negatives (every inserted key always returns true) and a bounded
-// false-positive rate (~2^-8 for BinaryFuse8, ~2^-16 for BinaryFuse16). Callers
-// must confirm positive hits against the exact backing table.
+//   XorFilter<F>         a fixed set, 1.23 fingerprints a key: T. M. Graf and D. Lemire, Xor Filters:
+//                        Faster and Smaller Than Bloom and Cuckoo Filters, ACM JEA 25 (2020)
+//   BinaryFuseFilter<F>  a fixed set, 1.13 fingerprints a key for a large one: T. M. Graf and D. Lemire,
+//                        Binary Fuse Filters: Fast and Smaller Than Xor Filters, ACM JEA 27 (2022)
+//   CuckooFilter         keys come and go: B. Fan, D. G. Andersen, M. Kaminsky and M. Mitzenmacher,
+//                        Cuckoo Filter: Practically Better Than Bloom, CoNEXT 2014
+//
+// Keys are 64-bit numbers; hash_string_64 makes one from a text. Two texts with the same number are one
+// key, which happens with probability 2^-64 for a pair. The hash functions are fixed, so somebody who
+// chooses the keys can make a filter useless, but never wrong.
 
 export module nimblecas.filter;
 
@@ -18,234 +24,155 @@ import nimblecas.rng;
 
 export namespace nimblecas {
 
-// Stable 64-bit FNV-1a + SplitMix64 hash for function/symbol names.
+// FNV-1a, then splitmix64: the same number on every platform.
 [[nodiscard]] constexpr auto hash_string_64(std::string_view sv) noexcept -> std::uint64_t {
     std::uint64_t h = 14695981039346656037ULL;
-    for (unsigned char c : sv) {
-        h ^= static_cast<std::uint64_t>(c);
-        h *= 1099511628211ULL;
+    for (const char c : sv) {
+        h = (h ^ static_cast<unsigned char>(c)) * 1099511628211ULL;
     }
     return splitmix64(h);
 }
 
-template <typename FingerprintT>
-class BinaryFuseFilter {
+// The largest number of keys of a filter.
+inline constexpr std::size_t kMaxFilterKeys = std::size_t{1} << 28U;
+
+// Where the three fingerprints of a hash value stand: one in each third of the table.
+class XorSlots {
 public:
-    BinaryFuseFilter() = default;
+    XorSlots() = default;
+    // Room for 1.23 n + 32 fingerprints.
+    explicit XorSlots(std::size_t keys) : third_(static_cast<std::uint32_t>((123 * keys / 100 + 32) / 3 + 1)) {}
 
-    [[nodiscard]] static auto build(std::span<const std::uint64_t> keys)
-        -> Result<BinaryFuseFilter<FingerprintT>>;
-
-    [[nodiscard]] static auto build_strings(std::span<const std::string_view> names)
-        -> Result<BinaryFuseFilter<FingerprintT>>;
-
-    [[nodiscard]] auto contains(std::uint64_t key) const noexcept -> bool;
-
-    [[nodiscard]] auto contains_string(std::string_view name) const noexcept -> bool {
-        return contains(hash_string_64(name));
-    }
-
-    [[nodiscard]] auto size() const noexcept -> std::size_t { return key_count_; }
-    [[nodiscard]] auto table_size() const noexcept -> std::size_t { return fingerprints_.size(); }
-    [[nodiscard]] auto bit_width() const noexcept -> std::size_t {
-        return sizeof(FingerprintT) * 8;
+    [[nodiscard]] auto table_size() const noexcept -> std::size_t { return 3 * std::size_t{third_}; }
+    [[nodiscard]] auto places(std::uint64_t hash) const noexcept -> std::array<std::uint32_t, 3> {
+        const auto in_third = [this](std::uint64_t bits) {
+            return static_cast<std::uint32_t>(((bits & 0xFFFFFFFFU) * third_) >> 32U);
+        };
+        return {in_third(hash), third_ + in_third(std::rotl(hash, 21)), 2 * third_ + in_third(std::rotl(hash, 42))};
     }
 
 private:
-    struct SlotTriple {
-        std::uint32_t h0;
-        std::uint32_t h1;
-        std::uint32_t h2;
-    };
-
-    [[nodiscard]] auto slots_for(std::uint64_t hash) const noexcept -> SlotTriple {
-        const std::uint64_t hi =
-            static_cast<std::uint64_t>((static_cast<unsigned __int128>(hash) *
-                                        segment_count_length_) >> 64);
-        const std::uint32_t seg = static_cast<std::uint32_t>(hi >> segment_length_bits_);
-        const std::uint32_t mask = segment_length_ - 1U;
-        const std::uint32_t h0 = static_cast<std::uint32_t>(hi);
-        const std::uint32_t h1 = (seg + 1U) * segment_length_ +
-                                 (static_cast<std::uint32_t>(hash >> 20) & mask);
-        const std::uint32_t h2 = (seg + 2U) * segment_length_ +
-                                 (static_cast<std::uint32_t>(hash >> 40) & mask);
-        return SlotTriple{h0, h1, h2};
-    }
-
-    [[nodiscard]] static auto fingerprint(std::uint64_t hash) noexcept -> FingerprintT {
-        const std::uint64_t mixed = splitmix64(hash ^ 0xa0761d6478bd642fULL);
-        return static_cast<FingerprintT>(mixed);
-    }
-
-    std::size_t key_count_{0};
-    std::uint64_t seed_{0};
-    std::uint32_t segment_length_{0};
-    std::uint32_t segment_length_bits_{0};
-    std::uint32_t segment_count_{0};
-    std::uint32_t segment_count_length_{0};
-    std::vector<FingerprintT> fingerprints_;
+    std::uint32_t third_{1};
 };
 
+// One in each of three consecutive segments of the table; the length of a segment is a power of two.
+class FuseSlots {
+public:
+    FuseSlots() = default;
+    // The sizes of table 1 of the article.
+    explicit FuseSlots(std::size_t keys);
+
+    [[nodiscard]] auto table_size() const noexcept -> std::size_t { return std::size_t{starts_} + 2 * std::size_t{length_}; }
+    [[nodiscard]] auto places(std::uint64_t hash) const noexcept -> std::array<std::uint32_t, 3> {
+        const auto first = static_cast<std::uint32_t>((static_cast<unsigned __int128>(hash) * starts_) >> 64U);
+        const std::uint32_t inside = length_ - 1;
+        // The high bits choose the first place, two groups of 18 low ones move the others within their segments.
+        return {first, (first + length_) ^ (static_cast<std::uint32_t>(hash >> 18U) & inside),
+                (first + 2 * length_) ^ (static_cast<std::uint32_t>(hash) & inside)};
+    }
+
+private:
+    std::uint32_t length_{4};  // of a segment, at most 2^18
+    std::uint32_t starts_{4};  // the length of all segments that can be the first of three
+};
+
+// The filter for a fixed set of keys: the exclusive or of three fingerprints of the table is the
+// fingerprint of a key. A foreign key is taken for one with probability 2^-bit_width().
+template <class Fingerprint, class Slots>
+class ThreeWiseFilter {
+public:
+    ThreeWiseFilter() = default;
+
+    // Repeated keys count once. not_implemented above kMaxFilterKeys. For an empty set every answer is no.
+    [[nodiscard]] static auto build(std::span<const std::uint64_t> keys) -> Result<ThreeWiseFilter>;
+    // The same for the hash_string_64 of texts.
+    [[nodiscard]] static auto build_strings(std::span<const std::string_view> names) -> Result<ThreeWiseFilter>;
+
+    [[nodiscard]] auto contains(std::uint64_t key) const noexcept -> bool {
+        if (fingerprints_.empty()) {
+            return false;
+        }
+        const std::uint64_t hash = splitmix64(key ^ seed_);
+        const auto [a, b, c] = slots_.places(hash);
+        return static_cast<Fingerprint>(fingerprints_[a] ^ fingerprints_[b] ^ fingerprints_[c]) == fingerprint(hash);
+    }
+    [[nodiscard]] auto contains_string(std::string_view name) const noexcept -> bool { return contains(hash_string_64(name)); }
+
+    // The number of different keys, of fingerprints in the table, and of bits of a fingerprint.
+    [[nodiscard]] auto size() const noexcept -> std::size_t { return key_count_; }
+    [[nodiscard]] auto table_size() const noexcept -> std::size_t { return fingerprints_.size(); }
+    [[nodiscard]] auto bit_width() const noexcept -> std::size_t { return std::numeric_limits<Fingerprint>::digits; }
+
+private:
+    [[nodiscard]] static auto fingerprint(std::uint64_t hash) noexcept -> Fingerprint {
+        return static_cast<Fingerprint>(hash ^ (hash >> 32U));
+    }
+
+    Slots slots_;
+    std::uint64_t seed_{0};
+    std::size_t key_count_{0};
+    std::vector<Fingerprint> fingerprints_;
+};
+
+template <class Fingerprint>
+using XorFilter = ThreeWiseFilter<Fingerprint, XorSlots>;
+using XorFilter8 = XorFilter<std::uint8_t>;
+using XorFilter16 = XorFilter<std::uint16_t>;
+
+template <class Fingerprint>
+using BinaryFuseFilter = ThreeWiseFilter<Fingerprint, FuseSlots>;
 using BinaryFuse8 = BinaryFuseFilter<std::uint8_t>;
 using BinaryFuse16 = BinaryFuseFilter<std::uint16_t>;
 
-template <typename FingerprintT>
-auto BinaryFuseFilter<FingerprintT>::contains(std::uint64_t key) const noexcept -> bool {
-    if (key_count_ == 0 || fingerprints_.empty()) {
-        return false;
-    }
-    const std::uint64_t h = splitmix64(key ^ seed_);
-    const auto [h0, h1, h2] = slots_for(h);
-    const FingerprintT f = fingerprint(h);
-    const FingerprintT xored = static_cast<FingerprintT>(
-        fingerprints_[h0] ^ fingerprints_[h1] ^ fingerprints_[h2]);
-    return xored == f;
-}
+// A filter to which keys are added and from which they are taken away: 16-bit fingerprints in buckets of
+// four, each key in one of two buckets. A foreign key is taken for one with probability 2^-13 at most.
+class CuckooFilter {
+public:
+    // Room for `capacity` different keys. not_implemented above kMaxFilterKeys.
+    [[nodiscard]] static auto make(std::size_t capacity) -> Result<CuckooFilter>;
 
-template <typename FingerprintT>
-auto BinaryFuseFilter<FingerprintT>::build(std::span<const std::uint64_t> keys)
-    -> Result<BinaryFuseFilter<FingerprintT>> {
-    std::vector<std::uint64_t> uniq(keys.begin(), keys.end());
-    std::ranges::sort(uniq);
-    const auto [first, last] = std::ranges::unique(uniq);
-    uniq.erase(first, last);
+    // Adds a key. A key that is added twice is there twice, and has to be erased twice. False when there is
+    // no room: the filter is as it was. That happens near slot_count() keys, and at the latest when a key is
+    // added for the ninth time.
+    [[nodiscard]] auto insert(std::uint64_t key) -> bool;
+    // Takes a key away, once; false when it is not there. Only for a key that was added: for another one,
+    // which looks the same with the probability above, a key of the set would be taken.
+    auto erase(std::uint64_t key) -> bool;
 
-    BinaryFuseFilter<FingerprintT> out;
-    out.key_count_ = uniq.size();
-    if (uniq.empty()) {
-        return out;
+    [[nodiscard]] auto contains(std::uint64_t key) const noexcept -> bool {
+        const auto [mark, first, second] = home(key);
+        return std::ranges::contains(buckets_[first], mark) || std::ranges::contains(buckets_[second], mark);
     }
 
-    const std::size_t n = uniq.size();
-    std::uint32_t seg_bits = 4;
-    if (n >= 16) {
-        const double ln_n = std::log(static_cast<double>(n));
-        const double arity_log = ln_n / std::log(3.33);
-        const auto est = static_cast<std::uint32_t>(std::max(4.0, std::floor(arity_log + 2.25)));
-        seg_bits = std::min<std::uint32_t>(est, 18U);
+    [[nodiscard]] auto size() const noexcept -> std::size_t { return key_count_; }
+    // The number of places for fingerprints; keys fill 95 of 100 of them.
+    [[nodiscard]] auto slot_count() const noexcept -> std::size_t { return 4 * buckets_.size(); }
+
+private:
+    using Bucket = std::array<std::uint16_t, 4>;  // 0 for a free place
+    struct Home {
+        std::uint16_t mark;  // the fingerprint, not 0
+        std::size_t first;
+        std::size_t second;
+    };
+    explicit CuckooFilter(std::size_t buckets) : buckets_(buckets) {}
+
+    [[nodiscard]] auto other(std::size_t bucket, std::uint16_t mark) const noexcept -> std::size_t {
+        return (bucket ^ (splitmix64(mark) | 1U)) & (buckets_.size() - 1);  // never the same bucket
     }
-    out.segment_length_bits_ = seg_bits;
-    out.segment_length_ = 1U << seg_bits;
-
-    const double size_factor =
-        (n < 64) ? 2.0 : std::max(1.125, 0.875 + 0.25 * std::log(1000000.0) / std::log(static_cast<double>(n)));
-    const auto capacity = static_cast<std::uint32_t>(std::ceil(static_cast<double>(n) * size_factor));
-    std::uint32_t seg_count =
-        (capacity + out.segment_length_ - 1U) / out.segment_length_;
-    if (seg_count < 3U) seg_count = 3U;
-    out.segment_count_ = seg_count - 2U;
-    out.segment_count_length_ = out.segment_count_ * out.segment_length_;
-    const std::uint32_t array_len = (out.segment_count_ + 2U) * out.segment_length_;
-
-    std::vector<std::uint64_t> xor2(array_len, 0ULL);
-    std::vector<std::uint32_t> count(array_len, 0U);
-    std::vector<std::uint32_t> alone(array_len, 0U);
-    std::vector<std::uint64_t> reverse_order(n, 0ULL);
-    std::vector<std::uint8_t> reverse_h(n, 0U);
-
-    for (std::uint64_t attempt = 0; attempt < 64; ++attempt) {
-        out.seed_ = splitmix64(0x517cc1b727220a95ULL + attempt);
-        std::ranges::fill(xor2, 0ULL);
-        std::ranges::fill(count, 0U);
-
-        for (const std::uint64_t k : uniq) {
-            const std::uint64_t h = splitmix64(k ^ out.seed_);
-            const auto [h0, h1, h2] = out.slots_for(h);
-            xor2[h0] ^= h;
-            xor2[h1] ^= h;
-            xor2[h2] ^= h;
-            ++count[h0];
-            ++count[h1];
-            ++count[h2];
-        }
-
-        std::uint32_t q_size = 0;
-        for (std::uint32_t i = 0; i < array_len; ++i) {
-            if (count[i] == 1U) {
-                alone[q_size++] = i;
-            }
-        }
-
-        std::size_t stack_size = 0;
-        while (q_size > 0) {
-            const std::uint32_t idx = alone[--q_size];
-            if (count[idx] != 1U) continue;
-            const std::uint64_t h = xor2[idx];
-            const auto [h0, h1, h2] = out.slots_for(h);
-
-            std::uint8_t found = 0;
-            if (h1 == idx) found = 1;
-            else if (h2 == idx) found = 2;
-
-            reverse_order[stack_size] = h;
-            reverse_h[stack_size] = found;
-            ++stack_size;
-
-            xor2[h0] ^= h;
-            xor2[h1] ^= h;
-            xor2[h2] ^= h;
-            if (--count[h0] == 1U) alone[q_size++] = h0;
-            if (--count[h1] == 1U) alone[q_size++] = h1;
-            if (--count[h2] == 1U) alone[q_size++] = h2;
-        }
-
-        if (stack_size == n) {
-            out.fingerprints_.assign(array_len, FingerprintT{0});
-            for (std::size_t i = stack_size; i-- > 0;) {
-                const std::uint64_t h = reverse_order[i];
-                const auto [h0, h1, h2] = out.slots_for(h);
-                const FingerprintT f = fingerprint(h);
-                switch (reverse_h[i]) {
-                case 0:
-                    out.fingerprints_[h0] = static_cast<FingerprintT>(
-                        f ^ out.fingerprints_[h1] ^ out.fingerprints_[h2]);
-                    break;
-                case 1:
-                    out.fingerprints_[h1] = static_cast<FingerprintT>(
-                        f ^ out.fingerprints_[h0] ^ out.fingerprints_[h2]);
-                    break;
-                default:
-                    out.fingerprints_[h2] = static_cast<FingerprintT>(
-                        f ^ out.fingerprints_[h0] ^ out.fingerprints_[h1]);
-                    break;
-                }
-            }
-            return out;
-        }
+    [[nodiscard]] auto home(std::uint64_t key) const noexcept -> Home {
+        const std::uint64_t hash = splitmix64(key);
+        const auto high = static_cast<std::uint16_t>(hash >> 48U);
+        const auto mark = static_cast<std::uint16_t>(high == 0 ? 1U : high);
+        const std::size_t first = hash & (buckets_.size() - 1);
+        return {.mark = mark, .first = first, .second = other(first, mark)};
     }
 
-    return make_error<BinaryFuseFilter<FingerprintT>>(MathError::domain_error);
-}
+    std::vector<Bucket> buckets_;  // a power of two of them
+    std::size_t key_count_{0};
+};
 
-template <typename FingerprintT>
-auto BinaryFuseFilter<FingerprintT>::build_strings(std::span<const std::string_view> names)
-    -> Result<BinaryFuseFilter<FingerprintT>> {
-    std::vector<std::uint64_t> hashes;
-    hashes.reserve(names.size());
-    for (const auto sv : names) {
-        hashes.push_back(hash_string_64(sv));
-    }
-    return build(hashes);
-}
-
-// Prebuilt BinaryFuse16 covering NimbleCAS's predefined mathematical functions
-// for O(1) negative rejection during parsing and symbolic lookup (ROADMAP §9).
-[[nodiscard]] auto predefined_function_filter() -> const BinaryFuse16& {
-    static const BinaryFuse16 filter = [] {
-        static constexpr std::array<std::string_view, 52> kFuncs = {
-            "sin", "cos", "tan", "cot", "sec", "csc",
-            "asin", "acos", "atan", "acot", "asec", "acsc", "atan2",
-            "sinh", "cosh", "tanh", "coth", "sech", "csch",
-            "asinh", "acosh", "atanh", "acoth", "asech", "acsch",
-            "exp", "ln", "log", "log10", "log2", "sqrt", "abs", "sign",
-            "erf", "erfc", "erfi", "dawson", "fresnelC", "fresnelS",
-            "gamma", "lgamma", "digamma", "polygamma", "lambertW", "wrightOmega",
-            "Ei", "E1", "li", "Si", "Ci", "airyAi", "airyBi"
-        };
-        auto built = BinaryFuse16::build_strings(kFuncs);
-        return built.value_or(BinaryFuse16{});
-    }();
-    return filter;
-}
+// The names of 52 elementary and special functions.
+[[nodiscard]] auto predefined_function_filter() -> const BinaryFuse16&;
 
 }  // namespace nimblecas
