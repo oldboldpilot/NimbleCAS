@@ -224,27 +224,12 @@ namespace {
 
 // integral_{-1}^{1} p(x) dx, exact. integral x^i = 2/(i+1) for even i, 0 for odd i.
 [[nodiscard]] auto integrate_unit(const RationalPoly& p) -> Result<Rational> {
-    Rational acc;  // 0/1
     const auto coeffs = p.coefficients();
-    for (std::size_t i = 0; i < coeffs.size(); ++i) {
-        if (i % 2 != 0) {
-            continue;  // odd powers integrate to 0 over the symmetric interval
-        }
-        auto w = Rational::make(2, static_cast<std::int64_t>(i) + 1);
-        if (!w) {
-            return make_error<Rational>(w.error());
-        }
-        auto term = coeffs[i].multiply(*w);
-        if (!term) {
-            return make_error<Rational>(term.error());
-        }
-        auto sum = acc.add(*term);
-        if (!sum) {
-            return make_error<Rational>(sum.error());
-        }
-        acc = *sum;
-    }
-    return acc;
+    // Odd powers integrate to 0 over the symmetric interval.
+    return try_fold(std::views::iota(0UZ, (coeffs.size() + 1) / 2), Rational{}, [&](const Rational& acc, std::size_t half) {
+        const std::size_t i = 2 * half;
+        return acc + coeffs[i] * Rational::make(2, static_cast<std::int64_t>(i) + 1);
+    });
 }
 
 // The reduced Chebyshev-weight moment W(x^n) = integral_{-1}^{1} x^n / sqrt(1-x^2) dx / pi.
@@ -253,70 +238,30 @@ namespace {
     if (n % 2 != 0) {
         return Rational{};  // 0
     }
-    Rational acc = Rational::from_int(1);
-    const std::size_t m = n / 2;
-    for (std::size_t i = 1; i <= m; ++i) {
-        auto t = Rational::make(static_cast<std::int64_t>(2 * i - 1),
-                                static_cast<std::int64_t>(2 * i));
-        if (!t) {
-            return make_error<Rational>(t.error());
-        }
-        auto prod = acc.multiply(*t);
-        if (!prod) {
-            return make_error<Rational>(prod.error());
-        }
-        acc = *prod;
-    }
-    return acc;
+    return try_fold(std::views::iota(1UZ, n / 2 + 1), Rational::from_int(1), [](const Rational& acc, std::size_t i) {
+        return acc * Rational::make(static_cast<std::int64_t>(2 * i - 1), static_cast<std::int64_t>(2 * i));
+    });
 }
 
 // integral_{-1}^{1} p(x) / sqrt(1-x^2) dx, with the shared pi factor divided out. Exact.
 [[nodiscard]] auto weighted_integrate(const RationalPoly& p) -> Result<Rational> {
-    Rational acc;  // 0/1
     const auto coeffs = p.coefficients();
-    for (std::size_t i = 0; i < coeffs.size(); ++i) {
-        auto w = weighted_moment(i);
-        if (!w) {
-            return make_error<Rational>(w.error());
-        }
-        if (w->is_zero()) {
-            continue;
-        }
-        auto term = coeffs[i].multiply(*w);
-        if (!term) {
-            return make_error<Rational>(term.error());
-        }
-        auto sum = acc.add(*term);
-        if (!sum) {
-            return make_error<Rational>(sum.error());
-        }
-        acc = *sum;
-    }
-    return acc;
+    return try_fold(std::views::iota(0UZ, coeffs.size()), Rational{}, [&](const Rational& acc, std::size_t i) {
+        return weighted_moment(i).and_then([&](const Rational& w) { return w.is_zero() ? Result<Rational>{acc} : acc + coeffs[i].multiply(w); });
+    });
 }
 
 // f(alpha + beta*x) as an exact RationalPoly, via Horner over polynomial arithmetic.
 [[nodiscard]] auto compose_affine(const RationalPoly& f, const Rational& alpha,
                                   const Rational& beta) -> Result<RationalPoly> {
-    const std::int64_t d = f.degree();
-    if (d < 0) {
+    const auto coeffs = f.coefficients();
+    if (coeffs.empty()) {
         return RationalPoly{};  // f == 0
     }
     // y = alpha + beta*x (trimmed automatically by from_coeffs).
     const RationalPoly y = RationalPoly::from_coeffs(std::vector<Rational>{alpha, beta});
-    RationalPoly acc = RationalPoly::constant(f.coefficient(static_cast<std::size_t>(d)));
-    for (std::int64_t i = d - 1; i >= 0; --i) {
-        auto times = acc.multiply(y);
-        if (!times) {
-            return make_error<RationalPoly>(times.error());
-        }
-        auto added = times->add(RationalPoly::constant(f.coefficient(static_cast<std::size_t>(i))));
-        if (!added) {
-            return make_error<RationalPoly>(added.error());
-        }
-        acc = std::move(*added);
-    }
-    return acc;
+    return try_fold(coeffs.first(coeffs.size() - 1) | std::views::reverse, RationalPoly::constant(coeffs.back()),
+                    [&](const RationalPoly& acc, const Rational& c) { return acc.multiply(y) + RationalPoly::constant(c); });
 }
 
 // Trim trailing zero Rationals so a coefficient vector is canonical.
@@ -472,178 +417,71 @@ auto evaluate_poly(const RationalPoly& p, const Rational& x) -> Result<Rational>
 
 // --- exact spectral-Galerkin ------------------------------------------------
 
+namespace {
+
+// The coefficients c_k = <f, q_k> / <q_k, q_k> of f in the orthogonal polynomials q_k = family(k),
+// for the inner product integrate(u v). <q_k, q_k> is never zero.
+template <typename Family, typename Integrate>
+[[nodiscard]] auto orthogonal_coefficients(const RationalPoly& f, const Family& family, const Integrate& integrate)
+    -> Result<std::vector<Rational>> {
+    return try_transform(std::views::iota(std::int64_t{0}, f.degree() < 0 ? 0 : f.degree() + 1), [&](std::int64_t k) {
+        return family(k).and_then([&](const RationalPoly& q) {
+            return f.multiply(q).and_then(integrate) / q.multiply(q).and_then(integrate);
+        });
+    });
+}
+
+// The sum of c_k family(k).
+template <typename Family>
+[[nodiscard]] auto orthogonal_sum(std::span<const Rational> coeffs, const Family& family) -> Result<RationalPoly> {
+    return try_fold(std::views::iota(0UZ, coeffs.size()), RationalPoly{}, [&](RationalPoly acc, std::size_t k) -> Result<RationalPoly> {
+        if (coeffs[k].is_zero()) {
+            return acc;
+        }
+        return acc + family(static_cast<std::int64_t>(k)).and_then([&](const RationalPoly& q) { return q.scale(coeffs[k]); });
+    });
+}
+
+}  // namespace
+
 auto legendre_coefficients(const RationalPoly& f) -> Result<std::vector<Rational>> {
-    const std::int64_t d = f.degree();
-    if (d < 0) {
-        return std::vector<Rational>{};  // f == 0
-    }
-    std::vector<Rational> out(static_cast<std::size_t>(d) + 1);
-    for (std::int64_t k = 0; k <= d; ++k) {
-        auto pk = legendre(k);
-        if (!pk) {
-            return make_error<std::vector<Rational>>(pk.error());
-        }
-        auto fpk = f.multiply(*pk);
-        if (!fpk) {
-            return make_error<std::vector<Rational>>(fpk.error());
-        }
-        auto num = integrate_unit(*fpk);
-        if (!num) {
-            return make_error<std::vector<Rational>>(num.error());
-        }
-        auto pkpk = pk->multiply(*pk);
-        if (!pkpk) {
-            return make_error<std::vector<Rational>>(pkpk.error());
-        }
-        auto den = integrate_unit(*pkpk);  // = 2/(2k+1), never zero
-        if (!den) {
-            return make_error<std::vector<Rational>>(den.error());
-        }
-        auto ck = num->divide(*den);
-        if (!ck) {
-            return make_error<std::vector<Rational>>(ck.error());
-        }
-        out[static_cast<std::size_t>(k)] = *ck;
-    }
-    return out;
+    return orthogonal_coefficients(f, legendre, integrate_unit);
 }
 
 auto legendre_from_coefficients(std::span<const Rational> coeffs) -> Result<RationalPoly> {
-    RationalPoly acc;  // zero
-    for (std::size_t k = 0; k < coeffs.size(); ++k) {
-        if (coeffs[k].is_zero()) {
-            continue;
-        }
-        auto pk = legendre(static_cast<std::int64_t>(k));
-        if (!pk) {
-            return make_error<RationalPoly>(pk.error());
-        }
-        auto scaled = pk->scale(coeffs[k]);
-        if (!scaled) {
-            return make_error<RationalPoly>(scaled.error());
-        }
-        auto sum = acc.add(*scaled);
-        if (!sum) {
-            return make_error<RationalPoly>(sum.error());
-        }
-        acc = std::move(*sum);
-    }
-    return acc;
+    return orthogonal_sum(coeffs, legendre);
 }
 
 auto chebyshev_coefficients(const RationalPoly& f) -> Result<std::vector<Rational>> {
-    const std::int64_t d = f.degree();
-    if (d < 0) {
-        return std::vector<Rational>{};  // f == 0
-    }
-    std::vector<Rational> out(static_cast<std::size_t>(d) + 1);
-    for (std::int64_t k = 0; k <= d; ++k) {
-        auto tk = chebyshev_t(k);
-        if (!tk) {
-            return make_error<std::vector<Rational>>(tk.error());
-        }
-        auto ftk = f.multiply(*tk);
-        if (!ftk) {
-            return make_error<std::vector<Rational>>(ftk.error());
-        }
-        auto num = weighted_integrate(*ftk);
-        if (!num) {
-            return make_error<std::vector<Rational>>(num.error());
-        }
-        auto tktk = tk->multiply(*tk);
-        if (!tktk) {
-            return make_error<std::vector<Rational>>(tktk.error());
-        }
-        auto den = weighted_integrate(*tktk);  // = 1 (k=0) or 1/2 (k>=1), never zero
-        if (!den) {
-            return make_error<std::vector<Rational>>(den.error());
-        }
-        auto ck = num->divide(*den);
-        if (!ck) {
-            return make_error<std::vector<Rational>>(ck.error());
-        }
-        out[static_cast<std::size_t>(k)] = *ck;
-    }
-    return out;
+    return orthogonal_coefficients(f, chebyshev_t, weighted_integrate);
 }
 
 auto chebyshev_from_coefficients(std::span<const Rational> coeffs) -> Result<RationalPoly> {
-    RationalPoly acc;  // zero
-    for (std::size_t k = 0; k < coeffs.size(); ++k) {
-        if (coeffs[k].is_zero()) {
-            continue;
-        }
-        auto tk = chebyshev_t(static_cast<std::int64_t>(k));
-        if (!tk) {
-            return make_error<RationalPoly>(tk.error());
-        }
-        auto scaled = tk->scale(coeffs[k]);
-        if (!scaled) {
-            return make_error<RationalPoly>(scaled.error());
-        }
-        auto sum = acc.add(*scaled);
-        if (!sum) {
-            return make_error<RationalPoly>(sum.error());
-        }
-        acc = std::move(*sum);
-    }
-    return acc;
+    return orthogonal_sum(coeffs, chebyshev_t);
 }
 
 auto legendre_differentiate_coefficients(std::span<const Rational> coeffs)
     -> Result<std::vector<Rational>> {
     const std::size_t n = coeffs.size();
-    if (n <= 1) {
-        return std::vector<Rational>{};  // derivative of a constant / zero is 0
-    }
-    std::vector<Rational> out(n - 1);
-    for (std::size_t k = 0; k + 1 < n; ++k) {
-        Rational sum;  // 0
-        for (std::size_t p = k + 1; p < n; p += 2) {  // p + k odd
-            auto s = sum.add(coeffs[p]);
-            if (!s) {
-                return make_error<std::vector<Rational>>(s.error());
-            }
-            sum = *s;
-        }
-        auto bk = sum.multiply(Rational::from_int(2 * static_cast<std::int64_t>(k) + 1));
-        if (!bk) {
-            return make_error<std::vector<Rational>>(bk.error());
-        }
-        out[k] = *bk;
-    }
-    return trim_rationals(std::move(out));
+    // b_k = (2k + 1) times the sum of the c_p with p > k and p + k odd.
+    return try_transform(std::views::iota(0UZ, n < 2 ? 0 : n - 1), [&](std::size_t k) {
+        return try_fold(std::views::iota(0UZ, (n - k) / 2), Rational{}, [&](const Rational& sum, std::size_t pair) {
+            const std::size_t p = k + 1 + 2 * pair;
+            return sum.add(coeffs[p]);
+        }) * Rational::from_int(2 * static_cast<std::int64_t>(k) + 1);
+    }).transform(trim_rationals);
 }
 
 auto chebyshev_differentiate_coefficients(std::span<const Rational> coeffs)
     -> Result<std::vector<Rational>> {
     const std::size_t n = coeffs.size();
-    if (n <= 1) {
-        return std::vector<Rational>{};
-    }
-    std::vector<Rational> out(n - 1);
-    for (std::size_t k = 0; k + 1 < n; ++k) {
-        Rational sum;  // 0
-        for (std::size_t p = k + 1; p < n; p += 2) {  // p + k odd
-            auto term = coeffs[p].multiply(Rational::from_int(static_cast<std::int64_t>(p)));
-            if (!term) {
-                return make_error<std::vector<Rational>>(term.error());
-            }
-            auto s = sum.add(*term);
-            if (!s) {
-                return make_error<std::vector<Rational>>(s.error());
-            }
-            sum = *s;
-        }
-        // b_k = (2 / c_k) * sum, with c_0 = 2 (factor 1) and c_k = 1 for k >= 1 (factor 2).
-        const Rational factor = (k == 0) ? Rational::from_int(1) : Rational::from_int(2);
-        auto bk = sum.multiply(factor);
-        if (!bk) {
-            return make_error<std::vector<Rational>>(bk.error());
-        }
-        out[k] = *bk;
-    }
-    return trim_rationals(std::move(out));
+    // b_k = (2 / c_k) times the sum of the p c_p with p > k and p + k odd, with c_0 = 2 and c_k = 1.
+    return try_transform(std::views::iota(0UZ, n < 2 ? 0 : n - 1), [&](std::size_t k) {
+        return try_fold(std::views::iota(0UZ, (n - k) / 2), Rational{}, [&](const Rational& sum, std::size_t pair) {
+            const std::size_t p = k + 1 + 2 * pair;
+            return sum + coeffs[p].multiply(Rational::from_int(static_cast<std::int64_t>(p)));
+        }) * Rational::from_int(k == 0 ? 1 : 2);
+    }).transform(trim_rationals);
 }
 
 auto galerkin_poisson(const RationalPoly& f) -> Result<RationalPoly> {
@@ -651,81 +489,28 @@ auto galerkin_poisson(const RationalPoly& f) -> Result<RationalPoly> {
     if (d < 0) {
         return RationalPoly{};  // f == 0 => u == 0
     }
-    const std::size_t nbasis = static_cast<std::size_t>(d) + 1;  // phi_0..phi_d
-    // Build the homogeneous-Dirichlet basis phi_k = P_k - P_{k+2} and its derivative.
-    std::vector<RationalPoly> phi(nbasis);
-    std::vector<RationalPoly> dphi(nbasis);
-    for (std::size_t k = 0; k < nbasis; ++k) {
-        auto pk = legendre(static_cast<std::int64_t>(k));
-        if (!pk) {
-            return make_error<RationalPoly>(pk.error());
-        }
-        auto pk2 = legendre(static_cast<std::int64_t>(k) + 2);
-        if (!pk2) {
-            return make_error<RationalPoly>(pk2.error());
-        }
-        auto pk_diff = pk->subtract(*pk2);
-        if (!pk_diff) {
-            return make_error<RationalPoly>(pk_diff.error());
-        }
-        auto der = pk_diff->derivative();
-        if (!der) {
-            return make_error<RationalPoly>(der.error());
-        }
-        phi[k] = std::move(*pk_diff);
-        dphi[k] = std::move(*der);
-    }
-    // Assemble the exact stiffness matrix S and load vector F.
-    std::vector<std::vector<Rational>> srows(nbasis, std::vector<Rational>(nbasis));
-    std::vector<std::vector<Rational>> frows(nbasis, std::vector<Rational>(1));
-    for (std::size_t j = 0; j < nbasis; ++j) {
-        for (std::size_t k = 0; k < nbasis; ++k) {
-            auto prod = dphi[j].multiply(dphi[k]);
-            if (!prod) {
-                return make_error<RationalPoly>(prod.error());
-            }
-            auto s = integrate_unit(*prod);
-            if (!s) {
-                return make_error<RationalPoly>(s.error());
-            }
-            srows[j][k] = *s;
-        }
-        auto fprod = f.multiply(phi[j]);
-        if (!fprod) {
-            return make_error<RationalPoly>(fprod.error());
-        }
-        auto fj = integrate_unit(*fprod);
-        if (!fj) {
-            return make_error<RationalPoly>(fj.error());
-        }
-        frows[j][0] = *fj;
-    }
-    auto smat = Matrix::from_rows(std::move(srows));
-    if (!smat) {
-        return make_error<RationalPoly>(smat.error());
-    }
-    auto fmat = Matrix::from_rows(std::move(frows));
-    if (!fmat) {
-        return make_error<RationalPoly>(fmat.error());
-    }
-    auto sol = smat->solve(*fmat);  // exact rational solve; SPD, never singular
-    if (!sol) {
-        return make_error<RationalPoly>(sol.error());
-    }
-    // Reconstruct u = sum_k u_k phi_k.
-    RationalPoly u;  // zero
-    for (std::size_t k = 0; k < nbasis; ++k) {
-        auto scaled = phi[k].scale(sol->at(k, 0));
-        if (!scaled) {
-            return make_error<RationalPoly>(scaled.error());
-        }
-        auto sum = u.add(*scaled);
-        if (!sum) {
-            return make_error<RationalPoly>(sum.error());
-        }
-        u = std::move(*sum);
-    }
-    return u;
+    // The homogeneous-Dirichlet basis phi_k = P_k - P_{k+2}, k = 0..d.
+    const auto basis = try_transform(std::views::iota(std::int64_t{0}, d + 1), [](std::int64_t k) { return legendre(k) - legendre(k + 2); });
+    const auto derivatives = [](const std::vector<RationalPoly>& phi) {
+        return try_transform(phi, [](const RationalPoly& p) { return p.derivative(); });
+    };
+    const auto inner = [](const RationalPoly& u, const RationalPoly& v) { return u.multiply(v).and_then(integrate_unit); };
+    return basis.and_then([&](const std::vector<RationalPoly>& phi) {
+        // The exact stiffness matrix S and load vector F.
+        const auto stiffness = derivatives(phi).and_then([&](const std::vector<RationalPoly>& dphi) {
+            return try_transform(dphi, [&](const RationalPoly& u) { return try_transform(dphi, [&](const RationalPoly& v) { return inner(u, v); }); });
+        }).and_then([](std::vector<std::vector<Rational>> rows) { return Matrix::from_rows(std::move(rows)); });
+        const auto load = try_transform(phi, [&](const RationalPoly& v) {
+            return inner(f, v).transform([](const Rational& entry) { return std::vector<Rational>{entry}; });
+        }).and_then([](std::vector<std::vector<Rational>> rows) { return Matrix::from_rows(std::move(rows)); });
+        return stiffness.and_then([&](const Matrix& smat) {
+            return load.and_then([&](const Matrix& fmat) { return smat.solve(fmat); });  // exact rational solve; SPD, never singular
+        }).and_then([&](const Matrix& sol) {
+            // u = sum_k u_k phi_k.
+            return try_fold(std::views::iota(0UZ, phi.size()), RationalPoly{},
+                            [&](const RationalPoly& u, std::size_t k) { return u + phi[k].scale(sol.at(k, 0)); });
+        });
+    });
 }
 
 // --- numerical Chebyshev collocation ---------------------------------------
@@ -742,41 +527,35 @@ auto chebyshev_gauss_lobatto_nodes(std::size_t n) -> Result<std::vector<double>>
 }
 
 auto chebyshev_differentiation_matrix(std::size_t n) -> Result<std::vector<std::vector<double>>> {
-    if (n < 1) {
-        return make_error<std::vector<std::vector<double>>>(MathError::domain_error);
-    }
-    auto nodes = chebyshev_gauss_lobatto_nodes(n);
-    if (!nodes) {
-        return make_error<std::vector<std::vector<double>>>(nodes.error());
-    }
-    const std::size_t m = n + 1;
-    const auto& x = *nodes;
-    // c_i = (2 if i is 0 or n, else 1) * (-1)^i.
-    std::vector<double> c(m);
-    for (std::size_t i = 0; i < m; ++i) {
-        const double edge = (i == 0 || i == n) ? 2.0 : 1.0;
-        const double sign = (i % 2 == 0) ? 1.0 : -1.0;
-        c[i] = edge * sign;
-    }
-    std::vector<std::vector<double>> d(m, std::vector<double>(m, 0.0));
-    for (std::size_t i = 0; i < m; ++i) {
-        for (std::size_t j = 0; j < m; ++j) {
-            if (i != j) {
-                d[i][j] = (c[i] / c[j]) / (x[i] - x[j]);
+    return chebyshev_gauss_lobatto_nodes(n).transform([n](const std::vector<double>& x) {
+        const std::size_t m = n + 1;
+        // c_i = (2 if i is 0 or n, else 1) * (-1)^i.
+        std::vector<double> c(m);
+        for (std::size_t i = 0; i < m; ++i) {
+            const double edge = (i == 0 || i == n) ? 2.0 : 1.0;
+            const double sign = (i % 2 == 0) ? 1.0 : -1.0;
+            c[i] = edge * sign;
+        }
+        std::vector<std::vector<double>> d(m, std::vector<double>(m, 0.0));
+        for (std::size_t i = 0; i < m; ++i) {
+            for (std::size_t j = 0; j < m; ++j) {
+                if (i != j) {
+                    d[i][j] = (c[i] / c[j]) / (x[i] - x[j]);
+                }
             }
         }
-    }
-    // Diagonal by the negative-sum trick (row sums of a derivative operator vanish).
-    for (std::size_t i = 0; i < m; ++i) {
-        double s = 0.0;
-        for (std::size_t j = 0; j < m; ++j) {
-            if (j != i) {
-                s += d[i][j];
+        // Diagonal by the negative-sum trick (row sums of a derivative operator vanish).
+        for (std::size_t i = 0; i < m; ++i) {
+            double s = 0.0;
+            for (std::size_t j = 0; j < m; ++j) {
+                if (j != i) {
+                    s += d[i][j];
+                }
             }
+            d[i][i] = -s;
         }
-        d[i][i] = -s;
-    }
-    return d;
+        return d;
+    });
 }
 
 auto apply_dense_matrix(const std::vector<std::vector<double>>& a, std::span<const double> v)
@@ -800,34 +579,27 @@ auto chebyshev_collocation_poisson(const std::function<double(double)>& f, std::
     if (n < 2) {
         return make_error<std::vector<double>>(MathError::domain_error);  // need interior nodes
     }
-    auto nodes = chebyshev_gauss_lobatto_nodes(n);
-    if (!nodes) {
-        return make_error<std::vector<double>>(nodes.error());
-    }
-    auto dmat = chebyshev_differentiation_matrix(n);
-    if (!dmat) {
-        return make_error<std::vector<double>>(dmat.error());
-    }
-    const auto d2 = matmul(*dmat, *dmat);  // second-derivative operator
-    // Reduce to the interior nodes 1..n-1 and impose -u'' = f there (u = 0 at boundaries).
     const std::size_t inner = n - 1;
-    std::vector<std::vector<double>> a(inner, std::vector<double>(inner, 0.0));
-    std::vector<double> rhs(inner, 0.0);
-    for (std::size_t i = 0; i < inner; ++i) {
-        for (std::size_t j = 0; j < inner; ++j) {
-            a[i][j] = -d2[i + 1][j + 1];
+    const auto interior_solution = [&](const std::vector<double>& nodes, const std::vector<std::vector<double>>& dmat) {
+        const auto d2 = matmul(dmat, dmat);  // second-derivative operator
+        // Reduce to the interior nodes 1..n-1 and impose -u'' = f there (u = 0 at boundaries).
+        std::vector<std::vector<double>> a(inner, std::vector<double>(inner, 0.0));
+        std::vector<double> rhs(inner, 0.0);
+        for (std::size_t i = 0; i < inner; ++i) {
+            for (std::size_t j = 0; j < inner; ++j) {
+                a[i][j] = -d2[i + 1][j + 1];
+            }
+            rhs[i] = f(nodes[i + 1]);
         }
-        rhs[i] = f((*nodes)[i + 1]);
-    }
-    auto xin = solve_dense(std::move(a), std::move(rhs));
-    if (!xin) {
-        return make_error<std::vector<double>>(xin.error());
-    }
-    std::vector<double> u(n + 1, 0.0);  // boundary entries stay 0
-    for (std::size_t i = 0; i < inner; ++i) {
-        u[i + 1] = (*xin)[i];
-    }
-    return u;
+        return solve_dense(std::move(a), std::move(rhs));
+    };
+    return zip_results(chebyshev_gauss_lobatto_nodes(n), chebyshev_differentiation_matrix(n))
+        .and_then(unpacked(interior_solution))
+        .transform([n](const std::vector<double>& xin) {
+            std::vector<double> u(n + 1, 0.0);  // boundary entries stay 0
+            std::ranges::copy(xin, u.begin() + 1);
+            return u;
+        });
 }
 
 // --- numerical Fourier ------------------------------------------------------
@@ -922,16 +694,13 @@ namespace {
     if (mesh.size() < 2) {
         return make_error<std::size_t>(MathError::domain_error);
     }
-    for (std::size_t e = 0; e + 1 < mesh.size(); ++e) {
-        auto h = mesh[e + 1].subtract(mesh[e]);
-        if (!h) {
-            return make_error<std::size_t>(h.error());
-        }
-        if (h->numerator() <= 0) {  // denominator is always positive in canonical form
-            return make_error<std::size_t>(MathError::domain_error);  // not strictly increasing
-        }
-    }
-    return mesh.size() - 1;
+    return try_for_each(mesh | std::views::adjacent<2>, [](const auto& pair) {
+        const auto& [lo, hi] = pair;
+        return hi.subtract(lo).and_then([](const Rational& h) {
+            // The denominator is always positive in canonical form; not strictly increasing is an error.
+            return h.numerator() > 0 ? Result<void>{} : make_error<void>(MathError::domain_error);
+        });
+    }).transform([&] { return mesh.size() - 1; });
 }
 
 // Affine map data for element [z_e, z_{e+1}]: x = alpha + beta*xi, xi in [-1, 1].
@@ -941,261 +710,122 @@ struct AffineMap {
 };
 
 [[nodiscard]] auto element_map(const Rational& lo, const Rational& hi) -> Result<AffineMap> {
-    auto sum = lo.add(hi);
-    if (!sum) {
-        return make_error<AffineMap>(sum.error());
-    }
-    auto alpha = sum->divide(Rational::from_int(2));
-    if (!alpha) {
-        return make_error<AffineMap>(alpha.error());
-    }
-    auto diff = hi.subtract(lo);
-    if (!diff) {
-        return make_error<AffineMap>(diff.error());
-    }
-    auto beta = diff->divide(Rational::from_int(2));
-    if (!beta) {
-        return make_error<AffineMap>(beta.error());
-    }
-    return AffineMap{.alpha = *alpha, .beta = *beta};
+    const Rational two = Rational::from_int(2);
+    return zip_results(lo.add(hi) / two, hi.subtract(lo) / two).transform(unpacked([](const Rational& alpha, const Rational& beta) {
+        return AffineMap{.alpha = alpha, .beta = beta};
+    }));
 }
 
 }  // namespace
 
 auto spectral_element_legendre(const RationalPoly& f, std::span<const Rational> mesh)
     -> Result<std::vector<std::vector<Rational>>> {
-    auto elements = validate_mesh(mesh);
-    if (!elements) {
-        return make_error<std::vector<std::vector<Rational>>>(elements.error());
-    }
-    std::vector<std::vector<Rational>> out(*elements);
-    for (std::size_t e = 0; e < *elements; ++e) {
-        auto map = element_map(mesh[e], mesh[e + 1]);
-        if (!map) {
-            return make_error<std::vector<std::vector<Rational>>>(map.error());
-        }
-        // Restrict f to this element in the reference coordinate: g(xi) = f(alpha + beta*xi).
-        auto g = compose_affine(f, map->alpha, map->beta);
-        if (!g) {
-            return make_error<std::vector<std::vector<Rational>>>(g.error());
-        }
-        auto coeffs = legendre_coefficients(*g);
-        if (!coeffs) {
-            return make_error<std::vector<std::vector<Rational>>>(coeffs.error());
-        }
-        out[e] = std::move(*coeffs);
-    }
-    return out;
+    return validate_mesh(mesh).and_then([&](std::size_t elements) {
+        return try_transform(std::views::iota(0UZ, elements), [&](std::size_t e) {
+            // Restrict f to this element in the reference coordinate: g(xi) = f(alpha + beta*xi).
+            return element_map(mesh[e], mesh[e + 1])
+                .and_then([&](const AffineMap& map) { return compose_affine(f, map.alpha, map.beta); })
+                .and_then(legendre_coefficients);
+        });
+    });
 }
 
 auto spectral_element_reconstruct(const std::vector<std::vector<Rational>>& elem_coeffs,
                                   std::span<const Rational> mesh)
     -> Result<std::vector<RationalPoly>> {
-    auto elements = validate_mesh(mesh);
-    if (!elements) {
-        return make_error<std::vector<RationalPoly>>(elements.error());
-    }
-    if (elem_coeffs.size() != *elements) {
-        return make_error<std::vector<RationalPoly>>(MathError::domain_error);
-    }
-    std::vector<RationalPoly> out(*elements);
-    for (std::size_t e = 0; e < *elements; ++e) {
-        auto map = element_map(mesh[e], mesh[e + 1]);
-        if (!map) {
-            return make_error<std::vector<RationalPoly>>(map.error());
-        }
-        // Reference polynomial g(xi) = sum_k coeffs[k] P_k(xi).
-        auto gref = legendre_from_coefficients(elem_coeffs[e]);
-        if (!gref) {
-            return make_error<std::vector<RationalPoly>>(gref.error());
-        }
-        // Invert xi = (x - alpha) / beta = (-alpha/beta) + (1/beta) x, then g(xi(x)).
-        auto inv_beta = Rational::from_int(1).divide(map->beta);
-        if (!inv_beta) {
-            return make_error<std::vector<RationalPoly>>(inv_beta.error());
-        }
-        auto neg_alpha = map->alpha.negate();
-        if (!neg_alpha) {
-            return make_error<std::vector<RationalPoly>>(neg_alpha.error());
-        }
-        auto a2 = neg_alpha->divide(map->beta);
-        if (!a2) {
-            return make_error<std::vector<RationalPoly>>(a2.error());
-        }
-        auto phys = compose_affine(*gref, *a2, *inv_beta);
-        if (!phys) {
-            return make_error<std::vector<RationalPoly>>(phys.error());
-        }
-        out[e] = std::move(*phys);
-    }
-    return out;
+    const auto on_element = [&](std::size_t e) {
+        return element_map(mesh[e], mesh[e + 1]).and_then([&](const AffineMap& map) {
+            // Reference polynomial g(xi) = sum_k coeffs[k] P_k(xi).
+            return legendre_from_coefficients(elem_coeffs[e]).and_then([&](const RationalPoly& gref) {
+                // Invert xi = (x - alpha) / beta = (-alpha/beta) + (1/beta) x, then g(xi(x)).
+                return zip_results(Rational::from_int(1).divide(map.beta), map.alpha.negate() / map.beta)
+                    .and_then(unpacked([&](const Rational& inv_beta, const Rational& a2) { return compose_affine(gref, a2, inv_beta); }));
+            });
+        });
+    };
+    return validate_mesh(mesh).and_then([&](std::size_t elements) {
+        return elem_coeffs.size() == elements ? try_transform(std::views::iota(0UZ, elements), on_element)
+                                              : make_error<std::vector<RationalPoly>>(MathError::domain_error);
+    });
 }
 
 // --- analogues: discontinuous Galerkin -------------------------------------
 
+namespace {
+
+// S_{nm} = integral_{-1}^{1} P_m(xi) P_n'(xi) dxi for n, m < p (exact rationals).
+[[nodiscard]] auto derivative_products(std::size_t p) -> Result<std::vector<std::vector<Rational>>> {
+    return try_transform(std::views::iota(std::int64_t{0}, static_cast<std::int64_t>(p)), legendre)
+        .and_then([](const std::vector<RationalPoly>& leg) {
+            return try_transform(leg, [](const RationalPoly& q) { return q.derivative(); }).and_then([&](const std::vector<RationalPoly>& legd) {
+                return try_transform(legd, [&](const RationalPoly& dq) {
+                    return try_transform(leg, [&](const RationalPoly& q) { return dq.multiply(q).and_then(integrate_unit); });
+                });
+            });
+        });
+}
+
+}  // namespace
+
 auto dg_advection_rhs(const std::vector<std::vector<Rational>>& state,
                       std::span<const Rational> mesh, const Rational& a, const Rational& inflow)
     -> Result<std::vector<std::vector<Rational>>> {
+    using Rows = std::vector<std::vector<Rational>>;
     const std::size_t elements = state.size();
     if (elements == 0 || mesh.size() != elements + 1) {
-        return make_error<std::vector<std::vector<Rational>>>(MathError::domain_error);
+        return make_error<Rows>(MathError::domain_error);
     }
     const std::size_t p = state[0].size();
     if (p == 0) {
-        return make_error<std::vector<std::vector<Rational>>>(MathError::domain_error);
+        return make_error<Rows>(MathError::domain_error);
     }
     for (const auto& coeffs : state) {
         if (coeffs.size() != p) {
-            return make_error<std::vector<std::vector<Rational>>>(MathError::domain_error);
+            return make_error<Rows>(MathError::domain_error);
         }
     }
-    // Precompute S_{nm} = integral_{-1}^{1} P_m(xi) P_n'(xi) dxi (exact rationals).
-    std::vector<RationalPoly> leg(p);
-    std::vector<RationalPoly> legd(p);
-    for (std::size_t k = 0; k < p; ++k) {
-        auto pk = legendre(static_cast<std::int64_t>(k));
-        if (!pk) {
-            return make_error<std::vector<std::vector<Rational>>>(pk.error());
-        }
-        auto der = pk->derivative();
-        if (!der) {
-            return make_error<std::vector<std::vector<Rational>>>(der.error());
-        }
-        leg[k] = std::move(*pk);
-        legd[k] = std::move(*der);
-    }
-    std::vector<std::vector<Rational>> smat(p, std::vector<Rational>(p));
-    for (std::size_t nn = 0; nn < p; ++nn) {
-        for (std::size_t mm = 0; mm < p; ++mm) {
-            auto prod = legd[nn].multiply(leg[mm]);
-            if (!prod) {
-                return make_error<std::vector<std::vector<Rational>>>(prod.error());
-            }
-            auto s = integrate_unit(*prod);
-            if (!s) {
-                return make_error<std::vector<std::vector<Rational>>>(s.error());
-            }
-            smat[nn][mm] = *s;
-        }
-    }
-    // Helper: sum of an element's coefficients = u_e(xi = +1) since P_m(1) = 1.
-    const auto sum_coeffs = [](const std::vector<Rational>& c) -> Result<Rational> {
-        Rational acc;  // 0
-        for (const auto& v : c) {
-            auto s = acc.add(v);
-            if (!s) {
-                return make_error<Rational>(s.error());
-            }
-            acc = *s;
-        }
-        return acc;
+    // The flux a u_e(xi = +1), which is a times the sum of the coefficients since P_m(1) = 1.
+    const auto flux_out = [&](std::size_t e) {
+        return a * try_fold(state[e], Rational{}, [](const Rational& acc, const Rational& v) { return acc.add(v); });
     };
-    std::vector<std::vector<Rational>> out(elements, std::vector<Rational>(p));
-    for (std::size_t e = 0; e < elements; ++e) {
-        auto h = mesh[e + 1].subtract(mesh[e]);
-        if (!h) {
-            return make_error<std::vector<std::vector<Rational>>>(h.error());
-        }
-        if (h->numerator() <= 0) {
-            return make_error<std::vector<std::vector<Rational>>>(MathError::domain_error);
-        }
-        // Upwind fluxes (a > 0): F_R = a * u_e(+1); F_L = a * u_{e-1}(+1), inflow at e == 0.
-        auto ur = sum_coeffs(state[e]);
-        if (!ur) {
-            return make_error<std::vector<std::vector<Rational>>>(ur.error());
-        }
-        auto fr = a.multiply(*ur);
-        if (!fr) {
-            return make_error<std::vector<std::vector<Rational>>>(fr.error());
-        }
-        Rational fl;
-        if (e == 0) {
-            auto v = a.multiply(inflow);
-            if (!v) {
-                return make_error<std::vector<std::vector<Rational>>>(v.error());
-            }
-            fl = *v;
-        } else {
-            auto ul = sum_coeffs(state[e - 1]);
-            if (!ul) {
-                return make_error<std::vector<std::vector<Rational>>>(ul.error());
-            }
-            auto v = a.multiply(*ul);
-            if (!v) {
-                return make_error<std::vector<std::vector<Rational>>>(v.error());
-            }
-            fl = *v;
-        }
-        for (std::size_t nn = 0; nn < p; ++nn) {
+    // dU_n/dt = R_n * (2n+1) / h for each n, with the upwind fluxes fr and fl (a > 0).
+    const auto rates = [&](const std::vector<Rational>& u, const Rows& smat, const Rational& h, const Rational& fr, const Rational& fl) {
+        return try_transform(std::views::iota(0UZ, p), [&](std::size_t nn) {
             // Volume term: a * sum_m U_m S_{nm}.
-            Rational vsum;  // 0
-            for (std::size_t mm = 0; mm < p; ++mm) {
-                auto term = state[e][mm].multiply(smat[nn][mm]);
-                if (!term) {
-                    return make_error<std::vector<std::vector<Rational>>>(term.error());
-                }
-                auto s = vsum.add(*term);
-                if (!s) {
-                    return make_error<std::vector<std::vector<Rational>>>(s.error());
-                }
-                vsum = *s;
-            }
-            auto vol = a.multiply(vsum);
-            if (!vol) {
-                return make_error<std::vector<std::vector<Rational>>>(vol.error());
-            }
+            const auto volume = a * try_fold(std::views::iota(0UZ, p), Rational{}, [&](const Rational& sum, std::size_t mm) {
+                return sum + u[mm].multiply(smat[nn][mm]);
+            });
             // Flux term: F_R P_n(1) - F_L P_n(-1) = F_R - F_L * (-1)^n.
-            const Rational sign = (nn % 2 == 0) ? Rational::from_int(1) : Rational::from_int(-1);
-            auto fl_signed = fl.multiply(sign);
-            if (!fl_signed) {
-                return make_error<std::vector<std::vector<Rational>>>(fl_signed.error());
-            }
-            auto flux = fr->subtract(*fl_signed);
-            if (!flux) {
-                return make_error<std::vector<std::vector<Rational>>>(flux.error());
-            }
-            auto rn = vol->subtract(*flux);
-            if (!rn) {
-                return make_error<std::vector<std::vector<Rational>>>(rn.error());
-            }
-            // dU_n/dt = R_n * (2n+1) / h.
-            auto scaled = rn->multiply(Rational::from_int(2 * static_cast<std::int64_t>(nn) + 1));
-            if (!scaled) {
-                return make_error<std::vector<std::vector<Rational>>>(scaled.error());
-            }
-            auto dudt = scaled->divide(*h);
-            if (!dudt) {
-                return make_error<std::vector<std::vector<Rational>>>(dudt.error());
-            }
-            out[e][nn] = *dudt;
-        }
-    }
-    return out;
+            const auto flux = fr - fl.multiply(Rational::from_int(nn % 2 == 0 ? 1 : -1));
+            return (volume - flux) * Rational::from_int(2 * static_cast<std::int64_t>(nn) + 1) / h;
+        });
+    };
+    return derivative_products(p).and_then([&](const Rows& smat) {
+        return try_transform(std::views::iota(0UZ, elements), [&](std::size_t e) {
+            return mesh[e + 1].subtract(mesh[e]).and_then([&](const Rational& h) -> Result<std::vector<Rational>> {
+                if (h.numerator() <= 0) {
+                    return make_error<std::vector<Rational>>(MathError::domain_error);
+                }
+                // F_R = a * u_e(+1); F_L = a * u_{e-1}(+1), inflow at e == 0.
+                return zip_results(flux_out(e), e == 0 ? a.multiply(inflow) : flux_out(e - 1))
+                    .and_then(unpacked([&](const Rational& fr, const Rational& fl) { return rates(state[e], smat, h, fr, fl); }));
+            });
+        });
+    });
 }
 
 auto dg_advection_step(const std::vector<std::vector<Rational>>& state,
                        std::span<const Rational> mesh, const Rational& a, const Rational& inflow,
                        const Rational& dt) -> Result<std::vector<std::vector<Rational>>> {
-    auto rhs = dg_advection_rhs(state, mesh, a, inflow);
-    if (!rhs) {
-        return make_error<std::vector<std::vector<Rational>>>(rhs.error());
-    }
-    std::vector<std::vector<Rational>> out(state.size());
-    for (std::size_t e = 0; e < state.size(); ++e) {
-        out[e].resize(state[e].size());
-        for (std::size_t n = 0; n < state[e].size(); ++n) {
-            auto incr = dt.multiply((*rhs)[e][n]);
-            if (!incr) {
-                return make_error<std::vector<std::vector<Rational>>>(incr.error());
-            }
-            auto updated = state[e][n].add(*incr);
-            if (!updated) {
-                return make_error<std::vector<std::vector<Rational>>>(updated.error());
-            }
-            out[e][n] = *updated;
-        }
-    }
-    return out;
+    return dg_advection_rhs(state, mesh, a, inflow).and_then([&](const std::vector<std::vector<Rational>>& rhs) {
+        return try_transform(std::views::zip(state, rhs), [&](const auto& element) {
+            const auto& [values, rates] = element;
+            return try_transform(std::views::zip(values, rates), [&](const auto& entry) {
+                const auto& [u, rate] = entry;
+                return u + dt.multiply(rate);
+            });
+        });
+    });
 }
 
 }  // namespace nimblecas

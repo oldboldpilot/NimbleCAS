@@ -85,7 +85,7 @@ computed-subscript 17 src/search/search.cppm
 computed-subscript 17 src/search_dist/search_dist.cppm
 computed-subscript 2 src/semigroup/semigroup.cppm
 computed-subscript 2 src/special/special.cppm
-computed-subscript 9 src/spectral/spectral.cppm
+computed-subscript 6 src/spectral/spectral.cppm
 computed-subscript 60 src/splines/splines.cppm
 computed-subscript 1 src/splitfield/splitfield.cppm
 computed-subscript 7 src/stats/stats.cppm
@@ -391,7 +391,7 @@ error-by-hand 4 src/special/special_families.cpp
 error-by-hand 9 src/special/special_real.cpp
 error-by-hand 7 src/spectra/estimate.cpp
 error-by-hand 10 src/spectra/time_frequency.cpp
-error-by-hand 90 src/spectral/spectral.cppm
+error-by-hand 2 src/spectral/spectral.cppm
 error-by-hand 86 src/splines/splines.cppm
 error-by-hand 57 src/splitfield/splitfield.cppm
 error-by-hand 3 src/statbase/statbase.cpp
