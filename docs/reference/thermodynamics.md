@@ -32,7 +32,7 @@ Gases and Liquids (5th edition).
 | Equations of state | `cubic_virial` | B and C in P v / (R T) = 1 + B / v + C / v^2 + .., as an array of two |
 | Equations of state | `cubic_volumes` | The volumes greater than b at a pressure, in increasing order. There is one, or three below the critical temperature, where the middle one is not stable |
 | Equations of state | `FluidPhase` | `liquid` is the phase with the smallest volume, `vapour` the largest, and `stable` the one with the smaller Gibbs energy |
-| Equations of state | `ResidualProperties` | The differences to the ideal gas at the same temperature and pressure: `volume`, `compressibility` (Z = P v / (R T)), `log_fugacity` (of the fugacity coefficient), `enthalpy` and `entropy` |
+| Equations of state | `ResidualProperties` | The differences to the ideal gas at the same temperature and pressure: `volume` (v itself), `compressibility` (Z = P v / (R T)), `log_fugacity` (of the fugacity coefficient), `enthalpy` and `entropy` |
 | Equations of state | `residual_properties` | The `ResidualProperties` of a `CubicFluid` in a phase. The phase is `stable` by default |
 | Equations of state | `residual_properties` | The same for a `CubicParameters`, for any equation of the form above, such as that of a mixture |
 | Equations of state | `virial_factor` | Z = 1 + sum of coefficients_k / v^(k+1), at a volume |
@@ -53,7 +53,8 @@ Gases and Liquids (5th edition).
   units.
 - The models are not checked against real fluids.
 - `thermodynamic_derivative` needs `by` and `fixed` to be different.
-- `legendre_potential` needs the names of the pairs to be distinct, and none of them to be U.
+- `legendre_potential` and `maxwell_relations` return `domain_error` when the names of the pairs are not distinct or
+  one of them is U, and when an index of `exchanged` is not there or comes twice.
 - `helmholtz_properties` returns `domain_error` when the pressure -dF/dV does not depend on V, or C_P is 0.
 - `CubicFluid::critical_temperature` is from 1e-3 to 1e6. `critical_pressure` is from 1 to 1e12. `acentric` is from
   -0.2 to 2, and it is used by Soave and by Peng and Robinson.
@@ -78,24 +79,18 @@ Errors are returned as a `MathError` in a `Result`.
 
 ## Example
 
-The tests use the helpers `e`, `same` and `near`, defined at the top of `tests/thermodynamics_tests.cpp`. `near`
-checks that two values agree to a relative tolerance. The calls below are copied from the tests:
+The tests use the helpers `e` and `same`, defined at the top of `tests/thermodynamics_tests.cpp`. `same` proves,
+symbolically, that two expressions are equal. The calls below are copied from the `potentials` test:
 
 ```cpp
-auto e(std::string_view s) -> Expr { return parse(s).value(); }
-auto same(const Expr& a, std::string_view b) -> bool {
-    return prove_zero(Expr::sum({a, Expr::product({Expr::integer(-1), e(b)})})).value_or(Proof::undecided) == Proof::yes;
-}
-auto near(TestContext& t, double got, double want, double relative, std::string_view what) -> void {
-    t.expect(std::abs(got - want) <= relative * std::abs(want), std::format("{}: {}, not {}", what, got, want));
-}
 const auto w = helmholtz_properties(e("-R*T*log(V - b) - a/V - 3*R*T*log(T)/2")).value();
 t.expect(same(w.pressure, "R*T/(V - b) - a/V^2"), "P");
+t.expect(same(w.internal_energy, "3*R*T/2 - a/V"), "U");
 t.expect(same(w.heat_capacity_volume, "3*R/2"), "C_V");
-const CubicFluid kPropane{CubicModel::peng_robinson, 369.83, 4.248e6, 0.152};
-const double p = cubic_pressure(kPropane, 350, 0.0012).value();
-near(t, p, 1875655.940356397, 1e-13, "pressure");
 ```
+
+The checks pass: the van der Waals gas has the pressure, internal energy and constant-volume heat capacity of its
+closed forms.
 
 ## Verification
 
