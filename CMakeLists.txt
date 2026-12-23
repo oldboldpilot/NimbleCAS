@@ -613,6 +613,13 @@ target_sources(nimblecas_persistence PRIVATE src/persistence/persistence.cpp)
 target_link_libraries(nimblecas_persistence
   PUBLIC nimblecas_homology nimblecas_bigrational nimblecas_bigint nimblecas_core std_module)
 
+# ---- nimblecas.knots : knot and link invariants from planar diagrams and braid words ----
+add_library(nimblecas_knots ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_knots PUBLIC
+  FILE_SET CXX_MODULES FILES src/knots/knots.cppm)
+target_sources(nimblecas_knots PRIVATE src/knots/knots.cpp)
+target_link_libraries(nimblecas_knots PUBLIC nimblecas_homology nimblecas_bigint nimblecas_core std_module)
+
 # ---- nimblecas.stationary : Jacobi, Gauss-Seidel, SOR and SSOR ----
 add_library(nimblecas_stationary ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_stationary PUBLIC
@@ -2111,6 +2118,10 @@ target_link_libraries(persistence_tests
   PRIVATE nimblecas_persistence nimblecas_homology nimblecas_bigrational nimblecas_bigint nimblecas_core
           nimblecas_testing std_module)
 add_test(NAME persistence_tests COMMAND persistence_tests)
+add_executable(knots_tests tests/knots_tests.cpp)
+target_link_libraries(knots_tests
+  PRIVATE nimblecas_knots nimblecas_homology nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME knots_tests COMMAND knots_tests)
 add_executable(stationary_tests tests/stationary_tests.cpp)
 target_link_libraries(stationary_tests
   PRIVATE nimblecas_stationary nimblecas_core nimblecas_testing std_module)
@@ -2417,6 +2428,7 @@ nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(quadrature)
 nimblecas_add_fuzz(stationary)
 nimblecas_add_fuzz(homology nimblecas_bigint)
+nimblecas_add_fuzz(knots nimblecas_homology nimblecas_bigint)
 nimblecas_add_fuzz(persistence nimblecas_homology nimblecas_bigrational nimblecas_bigint)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
