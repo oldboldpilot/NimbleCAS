@@ -246,7 +246,8 @@ struct MathieuRegion {
 };
 
 // Which region of the stability chart (a, q) lies in, from the characteristic values. domain_error
-// outside |q| <= 500 and not_implemented above tongue 40.
+// outside |q| <= 400 (mathieu_discriminant, by integration, goes to 500) and not_implemented above
+// tongue 40.
 [[nodiscard]] auto mathieu_region(double a, double q) -> Result<MathieuRegion>;
 
 // The characteristic exponent nu, y = exp(i nu x) p(x) with p of period pi: in a stable band n it

@@ -16,6 +16,7 @@ auto bind_astro_time(Library& library) -> void;
 auto bind_astrodynamics(Library& library) -> void;
 auto bind_bandsolve(Library& library) -> void;
 auto bind_bayes(Library& library) -> void;
+auto bind_bifurcation(Library& library) -> void;
 auto bind_bigcombinatorics(Library& library) -> void;
 auto bind_bigeigen(Library& library) -> void;
 auto bind_bigfactor(Library& library) -> void;
@@ -172,6 +173,7 @@ auto bind_all(Library& library) -> void {
     bind_astrodynamics(library);
     bind_bandsolve(library);
     bind_bayes(library);
+    bind_bifurcation(library);
     bind_bigcombinatorics(library);
     bind_bigeigen(library);
     bind_bigfactor(library);

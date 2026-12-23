@@ -9,6 +9,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_astrodynamics.cpp
   src/standard_library/bind_bandsolve.cpp
   src/standard_library/bind_bayes.cpp
+  src/standard_library/bind_bifurcation.cpp
   src/standard_library/bind_bigcombinatorics.cpp
   src/standard_library/bind_bigeigen.cpp
   src/standard_library/bind_bigfactor.cpp
@@ -169,6 +170,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_astrodynamics
   nimblecas_bandsolve
   nimblecas_bayes
+  nimblecas_bifurcation
   nimblecas_bigalgnum
   nimblecas_bigcombinatorics
   nimblecas_bigeigen
