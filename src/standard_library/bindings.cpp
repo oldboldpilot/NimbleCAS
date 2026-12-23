@@ -96,6 +96,7 @@ auto bind_mechanics(Library& library) -> void;
 auto bind_metaheuristics(Library& library) -> void;
 auto bind_mmstrat(Library& library) -> void;
 auto bind_montecarlo(Library& library) -> void;
+auto bind_mvpoly(Library& library) -> void;
 auto bind_nonparametric(Library& library) -> void;
 auto bind_normal_forms(Library& library) -> void;
 auto bind_nuclear(Library& library) -> void;
@@ -264,6 +265,7 @@ auto bind_all(Library& library) -> void {
     bind_metaheuristics(library);
     bind_mmstrat(library);
     bind_montecarlo(library);
+    bind_mvpoly(library);
     bind_nonparametric(library);
     bind_normal_forms(library);
     bind_nuclear(library);

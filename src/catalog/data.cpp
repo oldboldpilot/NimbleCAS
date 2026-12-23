@@ -913,6 +913,103 @@ spectral_elements	auto spectral_elements(const std::function<double(double)>& p,
 evaluate_elements	auto evaluate_elements(const ElementSolution& u, double x) -> Result<double>	
 exponential_filter	auto exponential_filter(std::span<const double> coefficients, double order, double strength = 36.0) -> Result<std::vector<double>>	c_k times exp(-strength (k/(n-1))^order), k the index: for Legendre or Chebyshev coefficients.
 gegenbauer_reconstruct	auto gegenbauer_reconstruct(const std::function<double(double)>& approximation, double a, double b, double lambda, std::size_t m, double x) -> Result<double>	Gottlieb and Shu: on a smooth piece [a, b], re-expand a slowly converging approximation in Gegenbauer polynomials C^lambda up to degree m and evaluate at x. lambda and m should grow with the resolution of the data (both about N (b - a) / 8); 0 < lambda <= 50. The integrals are taken by 250, 500 and 1000 points until two agree, else not_converged.)text",
+R"text(combinatorial_generation	docs/reference/combinatorial_generation.md	Lazy generation of tuples, permutations, combinations, partitions, trees and words, with ranks.
+Sequence	template <Cursor C> class Sequence : public std::ranges::view_interface<Sequence<C>>	
+Sequence::begin	auto begin() const -> Iterator	
+Sequence::end	auto end() const -> std::default_sentinel_t	
+TupleCursor	class TupleCursor	
+TupleCursor::current	auto current() const -> const Object&	
+TupleCursor::advance	auto advance() -> bool	
+GrayTupleCursor	class GrayTupleCursor	
+GrayTupleCursor::current	auto current() const -> const Object&	
+GrayTupleCursor::advance	auto advance() -> bool	
+tuples	auto tuples(Tuple radices) -> Sequence<TupleCursor>	Every tuple with 0 <= t[i] < radices[i], in lexicographic order. A radix of 0 gives none.
+gray_tuples	auto gray_tuples(Tuple radices) -> Sequence<GrayTupleCursor>	The same tuples from 0...0 on in reflected Gray order: from one to the next a single entry changes, by one. Loopless: constant time for each step (7.2.1.1, Algorithm H).
+gray_code	constexpr auto gray_code(std::uint64_t k) -> std::uint64_t	The k-th number in the binary reflected Gray order, and the inverse.
+gray_rank	auto gray_rank(std::uint64_t code) -> std::uint64_t	
+balanced_gray_code	auto balanced_gray_code(std::size_t bits) -> Result<Tuple>	The coordinates to flip, 2^n of them, for a cyclic Gray code of n bits in which the numbers of flips of any two coordinates differ by at most two. domain_error unless 1 <= n <= 24.
+de_bruijn_sequence	auto de_bruijn_sequence(std::size_t m, std::size_t n) -> Result<Tuple>	The lexicographically first cycle of m^n digits below m that has every word of length n once. domain_error for m = 0 or n = 0; overflow above 2^26 digits.
+ArrangementCursor	class ArrangementCursor	
+ArrangementCursor::current	auto current() const -> const Object&	
+ArrangementCursor::advance	auto advance() -> bool	
+PlainChangesCursor	class PlainChangesCursor	
+PlainChangesCursor::current	auto current() const -> const Object&	
+PlainChangesCursor::advance	auto advance() -> bool	
+HeapCursor	class HeapCursor	
+HeapCursor::current	auto current() const -> const Object&	
+HeapCursor::advance	auto advance() -> bool	
+permutations_of	auto permutations_of(std::size_t n) -> Sequence<ArrangementCursor>	The permutations of 0, ..., n-1 in lexicographic order.
+multiset_permutations	auto multiset_permutations(Tuple items) -> Sequence<ArrangementCursor>	The different arrangements of the items, which may repeat, in lexicographic order.
+plain_changes	auto plain_changes(std::size_t n) -> Sequence<PlainChangesCursor>	By plain changes: each step exchanges two neighbours, and so does the step from the last permutation to the first (7.2.1.2, Algorithm P).
+heap_permutations	auto heap_permutations(std::size_t n) -> Sequence<HeapCursor>	Heap's method: each step exchanges two items.
+permutation_rank	auto permutation_rank(const Tuple& arrangement) -> Result<BigInt>	The number of arrangements before this one in lexicographic order.
+permutation_unrank	auto permutation_unrank(Tuple items, const BigInt& rank) -> Result<Tuple>	The arrangement of the items with that rank. domain_error if there is none.
+CombinationCursor	class CombinationCursor	
+CombinationCursor::current	auto current() const -> const Object&	
+CombinationCursor::advance	auto advance() -> bool	
+GrayCombinationCursor	class GrayCombinationCursor	
+GrayCombinationCursor::current	auto current() const -> const Object&	
+GrayCombinationCursor::advance	auto advance() -> bool	
+combinations_of	auto combinations_of(std::size_t n, std::size_t k) -> Sequence<CombinationCursor>	The k-element subsets of 0, ..., n-1 as ascending lists, in lexicographic order of the lists.
+revolving_door	auto revolving_door(std::size_t n, std::size_t k) -> Sequence<GrayCombinationCursor>	Each step puts one element in and takes one out; so does the step from the last to the first (7.2.1.3).
+homogeneous_combinations	auto homogeneous_combinations(std::size_t n, std::size_t k) -> Sequence<GrayCombinationCursor>	Homogeneous: in each step one element moves by one or two places, over no other element (Chase's order).
+combination_rank	auto combination_rank(std::size_t n, const Tuple& chosen) -> Result<BigInt>	The rank of an ascending list among those of its size in the order of combinations_of. domain_error unless it ascends and is below n.
+combination_unrank	auto combination_unrank(std::size_t n, std::size_t k, const BigInt& rank) -> Result<Tuple>	
+CompositionCursor	class CompositionCursor	
+CompositionCursor::current	auto current() const -> const Object&	
+CompositionCursor::advance	auto advance() -> bool	
+FixedCompositionCursor	class FixedCompositionCursor	
+FixedCompositionCursor::current	auto current() const -> const Object&	
+FixedCompositionCursor::advance	auto advance() -> bool	
+PartitionCursor	class PartitionCursor	
+PartitionCursor::current	auto current() const -> const Object&	
+PartitionCursor::advance	auto advance() -> bool	
+FixedPartitionCursor	class FixedPartitionCursor	
+FixedPartitionCursor::current	auto current() const -> const Object&	
+FixedPartitionCursor::advance	auto advance() -> bool	
+compositions	auto compositions(std::size_t n) -> Sequence<CompositionCursor>	The ordered sums of positive parts, 2^(n-1) for n > 0, in lexicographic order.
+compositions_into	auto compositions_into(std::size_t n, std::size_t k) -> Sequence<FixedCompositionCursor>	Those with k parts, in lexicographic order.
+partitions	auto partitions(std::size_t n) -> Sequence<PartitionCursor>	The partitions of n with descending parts, from {n} down to {1, ..., 1} in lexicographic order.
+partitions_into	auto partitions_into(std::size_t n, std::size_t k) -> Sequence<FixedPartitionCursor>	Those with k parts, in colexicographic order (7.2.1.4, Algorithm H).
+SetPartitionCursor	class SetPartitionCursor	
+SetPartitionCursor::current	auto current() const -> const Object&	
+SetPartitionCursor::advance	auto advance() -> bool	
+set_partitions	auto set_partitions(std::size_t n) -> Sequence<SetPartitionCursor>	The partitions of the set 0, ..., n-1 as restricted growth strings, in lexicographic order: entry i is the block of i, and the blocks are numbered by their least elements (7.2.1.5).
+blocks_of	auto blocks_of(const Tuple& growth) -> Result<std::vector<Tuple>>	The blocks of such a string. domain_error if an entry is above the number of blocks before it.
+ParenthesesCursor	class ParenthesesCursor	
+ParenthesesCursor::current	auto current() const -> const Object&	
+ParenthesesCursor::advance	auto advance() -> bool	
+nested_parentheses	auto nested_parentheses(std::size_t n) -> Sequence<ParenthesesCursor>	The balanced strings of n pairs, in lexicographic order with '(' before ')' (7.2.1.6).
+parentheses_rank	auto parentheses_rank(std::string_view text) -> Result<BigInt>	The place of a balanced string in that order, and the inverse. domain_error if not balanced, or if the rank is too large.
+parentheses_unrank	auto parentheses_unrank(std::size_t n, const BigInt& rank) -> Result<std::string>	
+LinkedTree	struct LinkedTree	A binary tree on the nodes 0, ..., n-1 in preorder, so that the root is 0.
+tree_of_parentheses	auto tree_of_parentheses(std::string_view text) -> Result<LinkedTree>	"(" left ")" right for every tree. domain_error for a string that is not balanced.
+parentheses_of_tree	auto parentheses_of_tree(const LinkedTree& tree) -> Result<std::string>	domain_error unless the nodes are numbered in preorder.
+BinaryTreeCursor	class BinaryTreeCursor	
+BinaryTreeCursor::current	auto current() const -> const Object&	
+BinaryTreeCursor::advance	auto advance() -> bool	
+binary_trees	auto binary_trees(std::size_t n) -> Sequence<BinaryTreeCursor>	All binary trees with n nodes, in the order of their strings.
+RootedTreeCursor	class RootedTreeCursor	
+RootedTreeCursor::current	auto current() const -> const Object&	
+RootedTreeCursor::advance	auto advance() -> bool	
+FreeTreeCursor	class FreeTreeCursor	
+FreeTreeCursor::current	auto current() const -> const Object&	
+FreeTreeCursor::advance	auto advance() -> bool	
+rooted_trees	auto rooted_trees(std::size_t n) -> Sequence<RootedTreeCursor>	The rooted trees with n nodes up to isomorphism, for n > 0, as the levels of the nodes in preorder: the root has level 0. Of the orders of the subtrees the lexicographically greatest one is given (Beyer and Hedetniemi).
+free_trees	auto free_trees(std::size_t n) -> Sequence<FreeTreeCursor>	The trees without a root up to isomorphism, each with a root at its centre (Wright, Richmond, Odlyzko and McKay).
+parents_of	auto parents_of(const Tuple& levels) -> Result<std::vector<std::optional<std::size_t>>>	The parent of each node but the root. domain_error unless the first level is 0, every other is positive, and none exceeds the one before it by more than 1.
+LyndonCursor	class LyndonCursor	
+LyndonCursor::current	auto current() const -> const Object&	
+LyndonCursor::advance	auto advance() -> bool	
+NecklaceCursor	class NecklaceCursor	
+NecklaceCursor::current	auto current() const -> const Object&	
+NecklaceCursor::advance	auto advance() -> bool	
+lyndon_words	auto lyndon_words(std::size_t m, std::size_t n) -> Sequence<LyndonCursor>	The words of length 1 to n over 0, ..., m-1 that are less than all their proper suffixes, in lexicographic order (Duval).
+necklaces	auto necklaces(std::size_t m, std::size_t n) -> Sequence<NecklaceCursor>	The words of length n that are least among their rotations, in lexicographic order.
+LangfordCursor	class LangfordCursor	
+LangfordCursor::current	auto current() const -> const Object&	
+LangfordCursor::advance	auto advance() -> bool	
+langford_pairings	auto langford_pairings(std::size_t n) -> Sequence<LangfordCursor>	The rows of 1, 1, ..., n, n with k numbers between the two k's, in lexicographic order; a row and its reversal both count. There are some for n = 0, 3 modulo 4 only; for the others the answer is empty at once. A step is a search that can take exponential time in n.)text",
 R"text(combinatorics	docs/reference/combinatorics.md	Overflow-checked `int64` counting — factorial, binomial, permutations, Catalan, Fibonacci, Stirling numbers — plus exact-`Rational` Bernoulli numbers (Akiyama–Tanigawa, `B_1 = -1/2`).
 factorial	auto factorial(std::int64_t n) -> Result<std::int64_t>	n! for n >= 0. Fails with domain_error for n < 0 and overflow for n > 20 (21! exceeds INT64_MAX).
 binomial	auto binomial(std::int64_t n, std::int64_t k) -> Result<std::int64_t>	The binomial coefficient C(n, k) = n! / (k! (n-k)!). Returns 0 when k < 0 or k > n (the conventional empty count); fails with domain_error for n < 0 and overflow if the exact value exceeds INT64_MAX. Uses the multiplicative formula with a division after every multiplication, so the running value never exceeds the final answer.
@@ -2238,6 +2335,28 @@ maximum_clique	auto maximum_clique(const Graph& g, std::uint64_t node_budget = k
 spanning_tree_count	auto spanning_tree_count(const Graph& g) -> Result<BigInt>	Kirchhoff's theorem, exact. Undirected only; parallel edges give different trees; weights are ignored. domain_error without vertices; not_implemented above 128 vertices.
 chromatic_polynomial	auto chromatic_polynomial(const Graph& g) -> Result<std::vector<std::int64_t>>	Coefficients of the chromatic polynomial, constant term first, n + 1 of them (all zero for a graph with a self-loop). Undirected only; not_implemented above 10 vertices.
 find_isomorphism	auto find_isomorphism(const Graph& g, const Graph& h, std::uint64_t node_budget = kDefaultNodeBudget) -> Result<std::optional<std::vector<Vertex>>>	A bijection m with as many edges u -> v in g as m[u] -> m[v] in h, or nullopt if there is none. Weights are ignored; graphs of different directedness are a domain_error. not_implemented above 64 vertices; not_converged when the node budget is spent.)text",
+R"text(graph_algorithms	docs/reference/graph_algorithms.md	Further graph algorithms: ranked and longest routes, schedules, cycles, cuts, dominators, closure, arborescences, Steiner trees.
+GraphRoute	struct GraphRoute	
+shortest_route	auto shortest_route(const Graph& g, Vertex from, Vertex to, const std::function<std::int64_t(Vertex)>& heuristic =	A shortest route by nimblecas.search: Dijkstra's algorithm or, with a heuristic, A*. nullopt if there is none. domain_error for a negative weight met on the way. The heuristic must not exceed the distance left to `to`.
+johnson_all_pairs	auto johnson_all_pairs(const Graph& g) -> Result<AllPairsPaths>	Johnson's algorithm: the distances of floyd_warshall, faster on sparse graphs. Weights of either sign; an undirected negative edge is a negative cycle. not_implemented above 4096 vertices.
+k_shortest_routes	auto k_shortest_routes(const Graph& g, Vertex from, Vertex to, std::size_t count) -> Result<std::vector<GraphRoute>>	Up to `count` shortest routes that visit no vertex twice (Yen), shortest first. Routes over different parallel edges are different. domain_error for a negative weight.
+longest_route_in_dag	auto longest_route_in_dag(const Graph& g) -> Result<GraphRoute>	A longest route in a directed acyclic graph, at least a single vertex. Weights of either sign. domain_error for a cycle or a graph without vertices.
+CriticalPath	struct CriticalPath	
+critical_path	auto critical_path(const Graph& precedence, std::span<const std::int64_t> duration) -> Result<CriticalPath>	Activities are the vertices, each with a duration; an edge says that its start must be finished first (its weight is not read). domain_error for a cycle, a negative duration, or a wrong number of them; overflow if the durations do not add up to at most kMaxTotalWeight.
+MeanCycle	struct MeanCycle	
+minimum_mean_cycle	auto minimum_mean_cycle(const Graph& g) -> Result<std::optional<MeanCycle>>	A cycle of least mean weight in a directed graph, nullopt if it is acyclic. overflow if 2 n times the largest magnitude exceeds kMaxTotalWeight.
+Diameter	struct Diameter	
+diameter	auto diameter(const Graph& g) -> Result<std::optional<Diameter>>	The greatest distance in edges between two vertices, nullopt if some vertex does not reach some other. domain_error without vertices.
+shortest_cycle	auto shortest_cycle(const Graph& g) -> Result<std::vector<EdgeId>>	The edges of a shortest cycle, in order; their number is the girth. Empty if there is no cycle. A loop is a cycle of one edge, two undirected parallel edges one of two.
+GlobalCut	struct GlobalCut	
+global_minimum_cut	auto global_minimum_cut(const Graph& g) -> Result<GlobalCut>	The lightest edges whose removal disconnects an undirected graph (Stoer and Wagner). domain_error for a negative weight or fewer than two vertices; not_implemented above 2048.
+gomory_hu_tree	auto gomory_hu_tree(const Graph& g) -> Result<Graph>	A tree on the same vertices for an undirected graph with capacities (Gusfield): the least weight on the way from u to v in the tree is the maximum flow between them in g, and removing that tree edge leaves the two sides of a minimum cut. Weight 0 joins separate components. domain_error for a negative weight. One maximum flow for each vertex but the first.
+immediate_dominators	auto immediate_dominators(const Graph& g, Vertex root) -> Result<std::vector<std::optional<Vertex>>>	For each vertex that the root reaches, the last vertex other than itself on every route from the root to it; the root for the root itself; nullopt for a vertex out of reach. Directed only.
+transitive_closure	auto transitive_closure(const Graph& g) -> Result<std::vector<std::vector<std::uint8_t>>>	closure[u][v] is 1 if there is a route from u to v, the empty route included. not_implemented above 8192 vertices.
+transitive_reduction	auto transitive_reduction(const Graph& g) -> Result<std::vector<EdgeId>>	The fewest edges of a directed acyclic graph with the same closure, ascending. They are unique but for parallel edges, of which the first is taken. domain_error for a cycle.
+minimum_arborescence	auto minimum_arborescence(const Graph& g, Vertex root) -> Result<std::optional<SpanningForest>>	The lightest set of edges with exactly one route from the root to every vertex (Chu, Liu and Edmonds); nullopt if the root does not reach them all. Directed only; weights of either sign.
+steiner_tree	auto steiner_tree(const Graph& g, std::span<const Vertex> terminals) -> Result<std::optional<SpanningForest>>	The lightest tree that contains the terminals (Dreyfus and Wagner), all leaves among them; nullopt if they are not connected. Undirected only. domain_error for a negative weight or no terminals; not_implemented above 12 different terminals or 4096 vertices.
+approximate_steiner_tree	auto approximate_steiner_tree(const Graph& g, std::span<const Vertex> terminals) -> Result<std::optional<SpanningForest>>	A tree of at most twice the least weight, or 2 - 2/k times for k terminals (Kou, Markowsky and Berman). The same arguments, without the limits.)text",
 R"text(graphics	docs/reference/graphics.md	Scenes of primitives (paths, text, images, groups, clips) written as SVG, PNG, PDF and TikZ without a library; the same bytes on every platform.
 Color	struct Color	
 Point	struct Point	
@@ -3357,6 +3476,32 @@ PostgresMemo::stats	auto stats() const -> MemoStats override
 PostgresMemo::row_count	auto row_count() -> Result<std::uint64_t>	The number of rows currently in the table. Exposed for operational use -- there is no eviction, so this is how a deployment finds out how large the memo has become.
 PostgresMemo::clear	auto clear() -> Result<void>	Deletes every row. Provided because a test needs a clean table and an operator needs a way to reclaim the space; it is deliberately explicit rather than any kind of automatic policy.
 PostgresMemo::is_plain_identifier	static auto is_plain_identifier(std::string_view table) noexcept -> bool	Whether `table` is a plain SQL identifier. Exposed because the check is the whole reason interpolating the table name is safe, and a caller may want to apply it before calling.)text",
+R"text(metaheuristics	docs/reference/metaheuristics.md	Randomized and local search: annealing, evolution, swarms, CMA-ES, tours by 2-opt, Or-opt and ants.
+CandidateResult	struct CandidateResult	
+AnnealingOptions	struct AnnealingOptions	
+simulated_annealing	auto simulated_annealing(const CandidateCost& cost, const CandidateMove& neighbour, const CandidateState& start, const AnnealingOptions& options =	Simulated annealing: a random neighbour is taken if it is no worse, otherwise with probability exp(-increase / temperature). domain_error unless 0 < cold <= hot.
+local_descent	auto local_descent(const CandidateCost& cost, const CandidateNeighbours& neighbours, const CandidateState& start, std::uint64_t max_steps = 10'000) -> Result<CandidateResult>	Steepest descent: to the best neighbour while that is an improvement. The result is a local optimum if fewer than max_steps steps were taken.
+iterated_local_search	auto iterated_local_search(const CandidateCost& cost, const CandidateNeighbours& neighbours, const CandidateMove& disturb, const CandidateState& start, std::uint64_t rounds = 100, std::uint64_t seed = 1) -> Result<CandidateResult>	Iterated local search: descend, disturb the best local optimum, and descend again.
+variable_neighbourhood_search	auto variable_neighbourhood_search(const CandidateCost& cost, std::span<const CandidateMove> shakes, const CandidateNeighbours& neighbours, const CandidateState& start, std::uint64_t rounds = 100, std::uint64_t seed = 1) -> Result<CandidateResult>	Variable neighbourhood search: a random point of the k-th shaking neighbourhood of the best solution, then descent; k starts again at the first after an improvement.
+grasp	auto grasp(const CandidateCost& cost, const std::function<CandidateState(Rng&)>& construct, const CandidateNeighbours& neighbours, std::uint64_t rounds = 100, std::uint64_t seed = 1) -> Result<CandidateResult>	Greedy randomized adaptive search: build a solution at random, descend, keep the best. `construct` is where greed goes; it must always return an allowed state (domain_error).
+GeneticOptions	struct GeneticOptions	
+genetic_algorithm	auto genetic_algorithm(const CandidateCost& cost, const CandidateCrossover& crossover, const CandidateMove& mutate, const CandidateState& start, const GeneticOptions& options =	A genetic algorithm on any representation: the population is the start and mutations of it. domain_error unless elite < population and the other counts are positive.
+uniform_crossover	auto uniform_crossover(const CandidateState& a, const CandidateState& b, Rng& rng) -> Result<CandidateState>	Each position from one parent or the other. domain_error for parents of different length.
+order_crossover	auto order_crossover(const CandidateState& a, const CandidateState& b, Rng& rng) -> Result<CandidateState>	For permutations: a random stretch of `a`, the rest in the order of `b`. domain_error unless both hold the same values, all different.
+RealInterval	struct RealInterval	
+RealResult	struct RealResult	
+EvolutionOptions	struct EvolutionOptions	
+differential_evolution	auto differential_evolution(const RealCost& cost, std::span<const RealInterval> box, std::span<const double> start, const EvolutionOptions& options =	Storn and Price's differential evolution, variant rand/1/bin.
+SwarmOptions	struct SwarmOptions	
+particle_swarm	auto particle_swarm(const RealCost& cost, std::span<const RealInterval> box, std::span<const double> start, const SwarmOptions& options =	
+CovarianceOptions	struct CovarianceOptions	
+cma_es	auto cma_es(const RealCost& cost, std::span<const RealInterval> box, std::span<const double> start, const CovarianceOptions& options =	Covariance matrix adaptation evolution strategy (Hansen), sampling through the Cholesky factor. Points outside the box are moved to its boundary and ranked behind by their distance from it. It stops early when the steps become too small to matter. not_implemented above 200 dimensions.
+TourEstimate	struct TourEstimate	cost[i][j] is the price of going from i to j; it need not be symmetric. A tour lists every city once. domain_error for a table that is not square, no cities, or a start that is not a tour; overflow if the number of cities times twice the largest magnitude does not fit int64.
+nearest_neighbour	auto nearest_neighbour(std::span<const std::vector<std::int64_t>> cost, std::size_t from = 0) -> Result<TourEstimate>	From the given city always on to the nearest one left.
+two_opt	auto two_opt(std::span<const std::vector<std::int64_t>> cost, std::span<const std::size_t> start, std::uint64_t max_moves = 100'000) -> Result<TourEstimate>	Reverses stretches of the tour while that helps.
+or_opt	auto or_opt(std::span<const std::vector<std::int64_t>> cost, std::span<const std::size_t> start, std::uint64_t max_moves = 100'000) -> Result<TourEstimate>	Moves stretches of up to three cities, either way round, while that helps.
+AntOptions	struct AntOptions	
+ant_colony_tour	auto ant_colony_tour(std::span<const std::vector<std::int64_t>> cost, const AntOptions& options =	Ant colony optimization with the trail limits of Stuetzle and Hoos. The start is the nearest neighbour tour from city 0. local_optimum is false: nothing is claimed.)text",
 R"text(mmstrat	docs/reference/mmstrat.md	Money-market strategies (exact day-count identities): repo interest/repayment (actual/360), discount price ↔ bank-discount-rate, bank-discount → bond-equivalent yield, holding-period return, and the compounded effective rate of a forward-deposit strip.
 repo_interest	auto repo_interest(double principal, double repo_rate, double days, double basis = 360.0) -> Result<double>	Repo interest on `principal` at `repo_rate` for `days` on an actual/`basis` (default 360) count: principal·repo_rate·days/basis. A reverse repo is the same cash flow from the other side. basis <= 0 or days < 0 -> domain_error.
 repo_repayment	auto repo_repayment(double principal, double repo_rate, double days, double basis = 360.0) -> Result<double>	Repo repayment = principal + repo_interest. Same guards.
@@ -3380,7 +3525,7 @@ decode_image_request	auto decode_image_request(std::span<const std::byte> bytes)
 encode_image_result	auto encode_image_result(const ZpImage& res) -> Result<std::vector<std::byte>>	ImageResult codec.
 decode_image_result	auto decode_image_result(std::span<const std::byte> bytes) -> Result<ZpImage>	
 landau_mignotte_bound	auto landau_mignotte_bound(const Polynomial& A, const Polynomial& B) -> Result<BigInt>	Landau-Mignotte coefficient bound in BigInt (sqrt-free formulation).
-gcd_image_mod_p	auto gcd_image_mod_p(const Polynomial& A, const Polynomial& B, std::uint64_t p, std::int64_t gamma) -> Result<ZpImage>	Per-prime image kernel over Z_p[x].
+gcd_image_mod_p	auto gcd_image_mod_p(const Polynomial& A, const Polynomial& B, std::uint64_t p, std::int64_t gamma) -> Result<ZpImage>	Per-prime image kernel over Z_p[x]. p must be a prime that divides neither leading coefficient and gamma positive; anything else is domain_error.
 merge_images	auto merge_images(std::span<const ZpImage> images, std::int64_t gamma, const BigInt& b_lm) -> Result<MergeOutcome>	Symmetric CRT lift and merge over accumulated modular images.
 modular_gcd	auto modular_gcd(const Polynomial& a, const Polynomial& b, std::size_t max_primes = k_default_prime_budget) -> Result<Polynomial>	In-process reference driver for modular GCD over Z[x].
 PrimeSchedule	class PrimeSchedule	The pinned prime schedule: q_0 = 2^30, q_{k+1} = next_prime(q_k), skipping any prime dividing lc(A) or lc(B). EXPORTED deliberately, so the in-process and distributed drivers share ONE schedule. They were separate copies, which is a silent-divergence hazard of the same shape as two op bodies behind one op id: the drivers are only interchangeable while they consume the same primes in the same order, and nothing would have flagged a drift between two anonymous-namespace copies. The upper bound is load-bearing, not decorative. The image-request codec rejects any p outside (2^30, 2^31), so without this guard a schedule that walked past 2^31 would keep working in-process while the distributed path failed with domain_error -- the two drivers disagreeing at the boundary, and reporting a capacity limit as if it were bad input. Exhausting the single-word window is a representational ceiling that more primes cannot fix, so it is overflow.
@@ -3429,6 +3574,7 @@ silhouette	auto silhouette(const RealMatrix& data, std::span<const int> labels) 
 Scaling	struct Scaling	
 classical_scaling	auto classical_scaling(const RealMatrix& distances, std::size_t dimensions) -> Result<Scaling>	Classical (Torgerson) scaling of a symmetric distance matrix with zero diagonal. domain_error when fewer than `dimensions` eigenvalues are positive.)text",
 R"text(mvpoly	docs/reference/mvpoly.md	Sparse multivariate polynomials over $\mathbb{Q}[x_1,\dots,x_n]$ (`MvPoly`), exact division, and recursive Primitive PRS `mvgcd`.
+add_saturating	constexpr auto add_saturating(std::size_t a, std::size_t b) noexcept -> std::size_t	a + b, or the largest std::size_t when that does not fit. A degree that large is refused by every function with a limit; wrapping round would give a small and wrong one.
 Monomial	struct Monomial	Canonical sparse monomial: sorted (var, exp) pairs with exp > 0.
 Monomial::is_one	auto is_one() const noexcept -> bool	
 Monomial::total_degree	auto total_degree() const noexcept -> std::size_t	
@@ -3459,9 +3605,9 @@ MvPoly::pow	auto pow(std::size_t n) const -> MvPoly
 MvPoly::monic	auto monic() const -> MvPoly	
 MvPoly::evaluate	auto evaluate(const std::unordered_map<std::string, BigRational>& env) const -> Result<BigRational>	
 MvPoly::partial_derivative	auto partial_derivative(std::string_view var) const -> MvPoly	
-exact_divide	auto exact_divide(const MvPoly& a, const MvPoly& b) -> Result<MvPoly>	Exact division in Q[x_1, ..., x_n]: returns q such that a == b * q, or division_by_zero if b == 0, or domain_error if b does not divide a evenly.
-divides	auto divides(const MvPoly& a, const MvPoly& b) -> bool	
-mvgcd	auto mvgcd(const MvPoly& a, const MvPoly& b) -> Result<MvPoly>	Exact monic GCD of two multivariate polynomials in Q[x_1, ..., x_n]. Verified by exact division of both inputs.)text",
+exact_divide	auto exact_divide(const MvPoly& a, const MvPoly& b) -> Result<MvPoly>	Exact division in Q[x_1, ..., x_n]: returns q such that a == b * q, or division_by_zero if b == 0, domain_error if b does not divide a evenly, or not_implemented when the division would exceed kMaxMvDivisionWork.
+divides	auto divides(const MvPoly& a, const MvPoly& b) -> bool	Whether exact_divide(a, b) succeeds: false also when it is beyond the work limit.
+mvgcd	auto mvgcd(const MvPoly& a, const MvPoly& b) -> Result<MvPoly>	Exact monic GCD of two multivariate polynomials in Q[x_1, ..., x_n], verified by exact division of both inputs. A zero input gives the other one made monic. Inputs of total degree above kMaxMvGcdDegree, or a computation beyond kMaxMvGcdWork, are not_implemented.)text",
 R"text(nlsolve	docs/reference/nlsolve.md	Kelley iterative solvers for `F(x)=0`: Newton/Broyden/Newton–Krylov(JFNK)/Anderson/Levenberg–Marquardt (numerical).
 SolveResult	struct SolveResult	Outcome of a solve. `x` is the best iterate found (always populated on a non-error return, even when converged == false). `residual_norm` is ||F(x)||_2 at that iterate.
 Options	struct Options	Shared tuning knobs. Sensible defaults are provided; the globalisation (Armijo line search) is ON by default because plain Newton is not globally convergent.
