@@ -27,7 +27,7 @@ computed-subscript 25 src/control/control.cppm
 computed-subscript 2 src/csp/csp.cppm
 computed-subscript 4 src/csp_compile/csp_compile.cppm
 computed-subscript 1 src/csp_dist/csp_dist.cppm
-computed-subscript 17 src/dae/dae.cppm
+computed-subscript 13 src/dae/dae.cppm
 computed-subscript 7 src/daenl/daenl.cppm
 computed-subscript 1 src/doubledouble/doubledouble.cppm
 computed-subscript 2 src/dsp/dsp.cppm
@@ -174,7 +174,6 @@ error-by-hand 4 src/csp/csp.cppm
 error-by-hand 10 src/csp_compile/csp_compile.cppm
 error-by-hand 27 src/csp_dist/csp_dist.cppm
 error-by-hand 3 src/currency/currency.cppm
-error-by-hand 103 src/dae/dae.cppm
 error-by-hand 30 src/daenl/daenl.cppm
 error-by-hand 13 src/dde/dde.cppm
 error-by-hand 3 src/decomposition_methods/decomposition_methods.cpp
