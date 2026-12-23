@@ -224,6 +224,7 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | :--- | :--- | :--- |
 | `nimblecas.graph` | [graph.md](reference/graph.md) | Exact algorithms on explicit graphs: components, cuts, shortest paths, flows, matchings, colouring and clique with stated bounds, spanning tree counts, chromatic polynomial, isomorphism; answers carry certificates where they have one. |
 | `nimblecas.graph_algorithms` | [graph_algorithms.md](reference/graph_algorithms.md) | Further graph algorithms: ranked and longest routes, schedules, cycles, cuts, dominators, closure, arborescences, Steiner trees. |
+| `nimblecas.planar_graphs` | [planar_graphs.md](reference/planar_graphs.md) | Planar graphs: faces, duals, straight-line and convex drawings, triangulation, surfaces of higher genus. |
 | `nimblecas.search` | [search.md](reference/search.md) | Graph/tree search (BFS, DFS, IDDFS, Dijkstra, A*, IDA*, weighted A*, greedy, beam, bidirectional, tabu) + dynamic programming (edit-distance/LCS/knapsack) in recursive, iterative, and parallel forms. |
 | `nimblecas.backtracking` | [backtracking.md](reference/backtracking.md) | Exhaustive search with pruning and budgets, branch and bound, exact cover, and the classical problems they solve. |
 | `nimblecas.metaheuristics` | [metaheuristics.md](reference/metaheuristics.md) | Randomized and local search: annealing, evolution, swarms, CMA-ES, tours by 2-opt, Or-opt and ants. |
@@ -398,6 +399,7 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.plane_geometry` | [plane_geometry.md](reference/plane_geometry.md) | Exact points, lines, segments, circles and angles with coordinates in Q and roots. |
 | `nimblecas.triangle_geometry` | [triangle_geometry.md](reference/triangle_geometry.md) | Exact triangles: from sides and angles, measures, 17 centres, circles, barycentric coordinates, conjugates. |
 | `nimblecas.polygon_geometry` | [polygon_geometry.md](reference/polygon_geometry.md) | Exact areas, moments, winding numbers and enclosing circles of polygons. |
+| `nimblecas.plane_regions` | [plane_regions.md](reference/plane_regions.md) | Exact regions of the plane with straight sides: union, intersection, difference, holes, parts and measures. |
 | `nimblecas.conics` | [conics.md](reference/conics.md) | Exact conics: kinds, axes, foci, tangents, poles and polar lines, intersections. |
 | `nimblecas.plane_maps` | [plane_maps.md](reference/plane_maps.md) | Exact maps of the plane: motions, similarities, affine and projective maps. |
 | `nimblecas.space_maps` | [space_maps.md](reference/space_maps.md) | Exact affine maps of space: motions with axis, mirror and angle, similarities, images of solids. |
