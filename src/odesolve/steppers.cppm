@@ -10,6 +10,13 @@ namespace nimblecas::odesolve_detail {
 
 inline constexpr double kRound = std::numeric_limits<double>::epsilon();
 
+// to = f(to, from) by components, with one check of the lengths and none in the loop.
+template <class T, class F>
+auto update(std::span<T> to, std::span<const T> from, F f) -> void {
+    const auto same = from.first(to.size());
+    std::transform(to.begin(), to.end(), same.begin(), to.begin(), f);
+}
+
 template <class T>
 class Dense {
 public:
@@ -22,6 +29,9 @@ public:
     }
     [[nodiscard]] auto row(std::size_t i) const -> std::span<const T> {
         return std::span<const T>{data_}.subspan(i * cols_, cols_);
+    }
+    [[nodiscard]] auto by_rows() const {
+        return std::views::iota(std::size_t{0}, rows_) | std::views::transform([this](std::size_t i) { return row(i); });
     }
     [[nodiscard]] auto operator[](std::size_t i, std::size_t j) -> T& { return data_.at(i * cols_ + j); }
     [[nodiscard]] auto operator[](std::size_t i, std::size_t j) const -> const T& {
@@ -63,9 +73,7 @@ public:
                 if (factor_i == T{}) {
                     continue;
                 }
-                auto rest = a.row(i).subspan(k + 1);
-                std::ranges::transform(rest, top, rest.begin(),
-                                       [factor_i](const T& x, const T& u) { return x - factor_i * u; });
+                update<T>(a.row(i).subspan(k + 1), top, [factor_i](const T& x, const T& u) { return x - factor_i * u; });
             }
         }
         return Lu{std::move(a), std::move(pivots)};
@@ -81,21 +89,21 @@ public:
         for (std::size_t k = 0; k < n; ++k) {
             std::swap(b[k], b[pivots_[k]]);
         }
-        for (std::size_t i = 1; i < n; ++i) {
-            const auto row = lu_.row(i).first(i);
-            T value = b[i];
-            for (std::size_t j = 0; j < i; ++j) {
-                value -= row[j] * b[j];
+        // value less the products of the entries of a row with the known part of b, from left to right.
+        const auto less = [](T value, std::span<const T> row, std::span<const T> known) {
+            for (auto x = known.first(row.size()).begin(); const T& entry : row) {
+                value -= entry * *x;
+                ++x;
             }
-            b[i] = value;
+            return value;
+        };
+        for (std::size_t i = 1; i < n; ++i) {
+            b[i] = less(b[i], lu_.row(i).first(i), b);
         }
         for (std::size_t i = n; i-- > 0;) {
-            const auto row = lu_.row(i);
-            T value = b[i];
-            for (std::size_t j = i + 1; j < n; ++j) {
-                value -= row[j] * b[j];
-            }
-            b[i] = value / row[i];
+            const auto row = lu_.row(i).subspan(i);  // from the diagonal on
+            const auto part = b.subspan(i);
+            part.front() = less(part.front(), row.subspan(1), part.subspan(1)) / row.front();
         }
     }
 
@@ -107,13 +115,18 @@ private:
 
 using Vector = std::vector<double>;
 
-[[nodiscard]] auto all_finite(std::span<const double> values) -> bool;
-
-// y = y + weight k. A plain loop: this is where an integration spends its time, and in a build
-// without optimization the algorithms of <algorithm> take several times as long.
-auto add_scaled(std::span<double> y, double weight, std::span<const double> k) -> void;
+// These three are inline: an integration spends its time here, mostly on states of a few components.
+[[nodiscard]] inline auto all_finite(std::span<const double> values) -> bool {
+    return std::ranges::all_of(values, [](double v) { return std::isfinite(v); });
+}
+// y = y + weight k.
+inline auto add_scaled(std::span<double> y, double weight, std::span<const double> k) -> void {
+    update<double>(y, k, [weight](double a, double b) { return a + weight * b; });
+}
 // y = y s + c.
-auto scale_and_add(std::span<double> y, double s, std::span<const double> c) -> void;
+inline auto scale_and_add(std::span<double> y, double s, std::span<const double> c) -> void {
+    update<double>(y, c, [s](double a, double b) { return a * s + b; });
+}
 
 // One accepted step: its ends and the polynomial in s = (t - t0) / (t1 - t0) between them.
 struct Segment {

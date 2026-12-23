@@ -28,6 +28,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_blocks.cpp
   src/standard_library/bind_bondstrat.cpp
   src/standard_library/bind_boolean_functions.cpp
+  src/standard_library/bind_byte_stream.cpp
   src/standard_library/bind_calcvar.cpp
   src/standard_library/bind_celestial.cpp
   src/standard_library/bind_certified_roots.cpp
@@ -127,6 +128,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_laplace.cpp
   src/standard_library/bind_latex.cpp
   src/standard_library/bind_legendre_general.cpp
+  src/standard_library/bind_level_units.cpp
   src/standard_library/bind_lie.cpp
   src/standard_library/bind_limits.cpp
   src/standard_library/bind_linear_systems.cpp
@@ -200,6 +202,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_region_quadrature.cpp
   src/standard_library/bind_regression.cpp
   src/standard_library/bind_resultant.cpp
+  src/standard_library/bind_rewrite.cpp
   src/standard_library/bind_riemann_theta.cpp
   src/standard_library/bind_riskextra.cpp
   src/standard_library/bind_rng.cpp
@@ -253,6 +256,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_timeseries.cpp
   src/standard_library/bind_transforms.cpp
   src/standard_library/bind_umbral.cpp
+  src/standard_library/bind_units.cpp
   src/standard_library/bind_vectorcalc.cpp
   src/standard_library/bind_wave_mechanics.cpp
   src/standard_library/bind_wavelet_design.cpp
@@ -295,6 +299,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_blocks
   nimblecas_bondstrat
   nimblecas_boolean_functions
+  nimblecas_byte_stream
   nimblecas_calcvar
   nimblecas_celestial
   nimblecas_certified_roots
@@ -395,6 +400,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_laplace
   nimblecas_latex
   nimblecas_legendre_general
+  nimblecas_level_units
   nimblecas_lie
   nimblecas_limits
   nimblecas_linear_systems
@@ -470,6 +476,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_region_quadrature
   nimblecas_regression
   nimblecas_resultant
+  nimblecas_rewrite
   nimblecas_riemann_theta
   nimblecas_riskextra
   nimblecas_rng
@@ -525,6 +532,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_timeseries
   nimblecas_transforms
   nimblecas_umbral
+  nimblecas_units
   nimblecas_vectorcalc
   nimblecas_wave_mechanics
   nimblecas_wavelet_design

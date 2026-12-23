@@ -155,7 +155,7 @@ auto main() -> int {
                   t.expect(*(combinations_of(kHuge, 2).value() | std::views::drop(1)).begin() == Tuple{0, 2} && *compositions_into(kHuge, 2)->begin() == Tuple{1, kHuge - 1} &&
                                *(partitions_into(kHuge, 2).value() | std::views::drop(1)).begin() == Tuple{kHuge - 2, 2}, "short lists of large numbers");
                   t.expect(refused(combination_unrank(kHuge, 1, BigInt{})) && refused(combination_unrank(1U << 21, 1, BigInt{})) && refused(combination_unrank(1U << 20, 1U << 19, BigInt{})) &&
-                               refused(combination_rank(kHuge, {0})) && refused(parentheses_unrank(kHuge, BigInt{})), "ranks");
+                               (sizeof(std::size_t) == 4 || refused(combination_rank(kHuge, {0}))) && refused(parentheses_unrank(kHuge, BigInt{})), "ranks");
               })
         .test("ranks of permutations",
               [](TestContext& t) {

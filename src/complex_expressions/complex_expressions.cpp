@@ -51,27 +51,70 @@ auto whole_power(Value base, double k) -> Value {
     return k < 0 ? 1.0 / out : out;
 }
 
+// A cut on the real axis is approached from above: the sign of a zero is not information here.
+auto on_principal_side(Value a) -> Value { return a.imag() == 0.0 ? Value{a.real(), 0.0} : a; }
+
+// The inverse functions by the formulas of Kahan (Branch cuts for complex elementary functions, 1987).
+// Those of libc++ take ln(a + sqrt(a^2 + 1)) as it stands: asinh(-1e8) is then -inf.
+auto asin_of(Value a) -> Value {
+    const Value less = std::sqrt(Value{1.0 - a.real(), -a.imag()});
+    const Value more = std::sqrt(Value{1.0 + a.real(), a.imag()});
+    return {std::atan2(a.real(), (less * more).real()), std::asinh((std::conj(less) * more).imag())};
+}
+auto acos_of(Value a) -> Value {
+    const Value less = std::sqrt(Value{1.0 - a.real(), -a.imag()});
+    const Value more = std::sqrt(Value{1.0 + a.real(), a.imag()});
+    return {2.0 * std::atan2(less.real(), more.real()), std::asinh((std::conj(more) * less).imag())};
+}
+auto acosh_of(Value a) -> Value {
+    const Value less = std::sqrt(Value{a.real() - 1.0, a.imag()});
+    const Value more = std::sqrt(Value{a.real() + 1.0, a.imag()});
+    return {std::asinh((std::conj(less) * more).real()), 2.0 * std::atan2(less.imag(), more.real())};
+}
+auto atanh_of(Value a) -> Value {
+    const double x = std::abs(a.real());
+    const double y = a.imag();
+    const double h = std::hypot(1.0 - x, y);
+    const double re = h < 1e-100 ? 0.5 * std::log(2.0 / h) : 0.25 * std::log1p(4.0 * x / h / h);
+    return {std::copysign(re, a.real()), 0.5 * std::atan2(y, 0.5 * ((1.0 - x) * (1.0 + x) - y * y))};
+}
+// The hyperbolic tangent, also near its poles, where cosh(2x) + cos(2y) has lost its digits.
+auto tanh_of(Value a) -> Value {
+    if (std::abs(a.real()) > 300.0) {
+        return {std::copysign(1.0, a.real()), 0.0};
+    }
+    const double t = std::tan(a.imag());
+    const double s = std::sinh(a.real());
+    const double d = 1.0 + (1.0 + t * t) * s * s;
+    return {(1.0 + t * t) * std::cosh(a.real()) * s / d, t / d};
+}
+// f(i a) / i. The cuts on the imaginary axis are those of f, and approached from the right.
+auto turned(const std::invocable<Value> auto& f, Value a) -> Value {
+    const Value w = f(on_principal_side({-a.imag(), a.real()}));
+    return {w.imag(), -w.real()};
+}
+
 using Function = std::function<Value(Value)>;
 auto functions() -> const std::map<std::string, Function, std::less<>>& {
     static const std::map<std::string, Function, std::less<>> table{
         {"sin", [](Value a) { return std::sin(a); }},
         {"cos", [](Value a) { return std::cos(a); }},
-        {"tan", [](Value a) { return std::tan(a); }},
-        {"cot", [](Value a) { return 1.0 / std::tan(a); }},
+        {"tan", [](Value a) { return turned(tanh_of, a); }},
+        {"cot", [](Value a) { return 1.0 / turned(tanh_of, a); }},
         {"sec", [](Value a) { return 1.0 / std::cos(a); }},
         {"csc", [](Value a) { return 1.0 / std::sin(a); }},
         {"sinh", [](Value a) { return std::sinh(a); }},
         {"cosh", [](Value a) { return std::cosh(a); }},
-        {"tanh", [](Value a) { return std::tanh(a); }},
-        {"coth", [](Value a) { return 1.0 / std::tanh(a); }},
+        {"tanh", tanh_of},
+        {"coth", [](Value a) { return 1.0 / tanh_of(a); }},
         {"sech", [](Value a) { return 1.0 / std::cosh(a); }},
         {"csch", [](Value a) { return 1.0 / std::sinh(a); }},
-        {"asin", [](Value a) { return std::asin(a); }},
-        {"acos", [](Value a) { return std::acos(a); }},
-        {"atan", [](Value a) { return std::atan(a); }},
-        {"asinh", [](Value a) { return std::asinh(a); }},
-        {"acosh", [](Value a) { return std::acosh(a); }},
-        {"atanh", [](Value a) { return std::atanh(a); }},
+        {"asin", asin_of},
+        {"acos", acos_of},
+        {"atan", [](Value a) { return turned(atanh_of, a); }},
+        {"asinh", [](Value a) { return turned(asin_of, a); }},
+        {"acosh", acosh_of},
+        {"atanh", atanh_of},
         {"exp", [](Value a) { return std::exp(a); }},
         {"ln", [](Value a) { return std::log(a); }},
         {"log", [](Value a) { return std::log(a); }},
@@ -84,9 +127,6 @@ auto functions() -> const std::map<std::string, Function, std::less<>>& {
     };
     return table;
 }
-
-// A cut on the real axis is approached from above: the sign of a zero is not information here.
-auto on_principal_side(Value a) -> Value { return a.imag() == 0.0 ? Value{a.real(), 0.0} : a; }
 
 auto value_of(const Expr& e, const ComplexBindings& bindings) -> Result<Value> {
     const auto folded = [&](const std::vector<Expr>& parts, Value start, auto step) -> Result<Value> {
@@ -591,13 +631,24 @@ auto arcsine(const Parts& a) -> Result<Parts> {
         .and_then(times_minus_i);
 }
 
+// Whether a real function has a pole at a, as far as the exact values show it.
+auto pole_at(const std::string& name, const Expr& a) -> bool {
+    static const std::map<std::string, std::string, std::less<>> divided_by{
+        {"tan", "cos"}, {"sec", "cos"}, {"cot", "sin"}, {"csc", "sin"}, {"coth", "sinh"}, {"csch", "sinh"}};
+    if (name == "gamma" || name == "digamma") {
+        return whole_number(a).value_or(1) <= 0;
+    }
+    const auto below = divided_by.find(name);
+    return below != divided_by.end() && real_function(below->second, a) == num(0);
+}
+
 auto function_parts(const std::string& name, const Parts& a) -> Result<Parts> {
     static const std::set<std::string, std::less<>> real_on_reals{
         "sin", "cos", "tan", "cot", "sec", "csc", "sinh", "cosh", "tanh", "coth", "sech", "csch",
         "atan", "asinh", "gamma", "erf", "erfc", "digamma"};
     const bool real = a.im == num(0);
     if (real && real_on_reals.contains(name)) {
-        return parts(real_function(name, a.re), num(0));
+        return pole_at(name, a.re) ? make_error<Parts>(MathError::division_by_zero) : parts(real_function(name, a.re), num(0));
     }
     if (name == "conj") {
         return parts(a.re, -a.im);

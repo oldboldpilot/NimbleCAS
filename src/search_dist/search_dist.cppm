@@ -155,6 +155,9 @@ struct WireGraph {
 // Little-endian fixed-width integers throughout, matching the convention `nimblecas.taskdag_sgee`
 // already uses for envelope framing. Signed values are carried as their two's-complement bit
 // pattern, which C++20 onward defines exactly, so INT64_MIN survives a round trip unchanged.
+//
+// A payload is not trusted: bytes that do not describe a graph, a frontier or a result that fits the
+// graph are a `syntax_error`, in the workers and in the coordinator.
 
 // Encodes the slice of `g` covering nodes [first, first + count), together with the graph's node
 // count and the heuristic values for that slice. `domain_error` if the slice is out of range.
@@ -197,6 +200,9 @@ struct Proposal {
 
 // Builds one round's task graph: one task per shard, each carrying its slice and its share of the
 // frontier as bound literals, with no dependencies between them.
+//
+// There are at most as many shards as nodes (one for an empty graph), here and in every function
+// below: a larger `shard_count` counts as the number of nodes.
 //
 // Exposed because a round is the unit a scheduler or a profiler wants to see. `domain_error` if
 // `shard_count` is zero or the graph is malformed.

@@ -70,6 +70,7 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | `nimblecas.jit` | [jit.md](reference/jit.md) | Flat Polish Notation bytecode compiler & evaluator (`FlatPolishProgram`, ROADMAP §5). |
 | `nimblecas.symbolic` | [symbolic.md](reference/symbolic.md) | Immutable `Expr` trees, node kinds, structural equality/hashing, `free_of`, `substitute`. |
 | `nimblecas.expr_operators` | [expr_operators.md](reference/expr_operators.md) | Arithmetic operators for expressions and common questions about them. |
+| `nimblecas.rewrite` | [rewrite.md](reference/rewrite.md) | Rewriting of expressions: rational normal form (`together`, `cancel`, `apart`), collection and coefficient lists, selected expansion (powers, logs, trig, complex parts), factoring, completing the square, simplification under assumptions, and comparison of simplified size. |
 | `nimblecas.simplify` | [simplify.md](reference/simplify.md) | Cohen automatic simplification (ASAE): folding, identities, canonical order, like-term combination. |
 | `nimblecas.expand` | [expand.md](reference/expand.md) | Algebraic expansion (§7.20): distribute products over sums and expand integer powers of sums via the multinomial theorem (capped), then simplify — the distributing companion `simplify` deliberately omits. |
 | `nimblecas.cache` | [cache.md](reference/cache.md) | `ExprMemo` sharded concurrent hash-consing / memoization. |
@@ -130,6 +131,7 @@ The runtime and numeric chain (`core → simd → polynomial → {polyexpr, ratp
 | Module | Reference | Summary |
 | :--- | :--- | :--- |
 | `nimblecas.parallel` | [parallel.md](reference/parallel.md) | Deterministic fork–join over TBB/PPL/serial; order-preserving tree combinators. |
+| `nimblecas.byte_stream` | [byte_stream.md](reference/byte_stream.md) | Numbers and lists as bytes and back, with every length and index of the input checked. |
 | `nimblecas.taskdag` | [taskdag.md](reference/taskdag.md) | Deterministic single-node task-DAG scheduler over `parallel`: an acyclic-by-construction `TaskGraph`, wavefront `serial_executor`/`local_parallel_executor` (bit-identical outputs), `TaskRegistry` and `add_named_task` for named ops, and deterministic error poisoning — a documented backend seam. |
 | `nimblecas.taskdag_sched` | [taskdag_sched.md](reference/taskdag_sched.md) | Cost-aware, deterministic wavefront task scheduling over `taskdag`: three-tier cost resolution (`CostHint` → frozen `CostTable` → unknown), sanitized LPT ordering with variance risk margin (tie-break on ascending `TaskId`), and `cost_ordered_local_executor` (outputs bit-identical to `serial_executor`). |
 | `nimblecas.taskdag_sgee` | [taskdag_sgee.md](reference/taskdag_sgee.md) | SGEE-backed distributed `Executor` backend (`SgeeDistributedExecutor`): coordinator-side level scheduling over SGEE's task broker queue, out-of-band result channel, binary codec ("NCDT"/"NCRT"), worker pump, and deterministic `FakeBrokerPort` (bit-identical outputs to `serial_executor`). Cross-process over gRPC, and against a 3-node Raft quorum with opt-in mTLS and leader failover. Payload-filtered leases plus a routing trailer close **affinity** routing end to end, without moving the memo key. |
@@ -272,6 +274,12 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.clifford_algebra` | [clifford_algebra.md](reference/clifford_algebra.md) | Clifford algebras of any quadratic form with exact, double and symbolic coefficients: products, duals, inverses, outermorphisms, exponential. |
 | `nimblecas.clifford_structure` | [clifford_structure.md](reference/clifford_structure.md) | Clifford algebras as matrix algebras over R, C and H, idempotents and spinor modules, the even subalgebra, Bott periodicity. |
 | `nimblecas.gamma_matrices` | [gamma_matrices.md](reference/gamma_matrices.md) | Gamma matrices of any dimension up to 12 and signature, charge conjugation, Weyl and Majorana spinors, traces, Fierz identities. |
+| `nimblecas.clifford_blades` | [clifford_blades.md](reference/clifford_blades.md) | Blades as subspaces, exact: factors, join, meet, projection, rejection, reflection. |
+| `nimblecas.clifford_versors` | [clifford_versors.md](reference/clifford_versors.md) | The groups Pin and Spin, reflections, rotors, quaternions, logarithms of rotors and interpolation of motions. |
+| `nimblecas.projective_algebra` | [projective_algebra.md](reference/projective_algebra.md) | Projective geometric algebra of space: planes, lines, points, distances, screws, motors, dual quaternions. |
+| `nimblecas.conformal_algebra` | [conformal_algebra.md](reference/conformal_algebra.md) | Conformal geometric algebra of space: spheres, circles, point pairs, intersections, dilations, inversions. |
+| `nimblecas.clifford_calculus` | [clifford_calculus.md](reference/clifford_calculus.md) | The vector derivative, monogenic functions, forms with a constant metric, Berezin integrals. |
+| `nimblecas.weyl_algebra` | [weyl_algebra.md](reference/weyl_algebra.md) | Differential operators with polynomial coefficients in normal form: products, powers, adjoint, Fourier automorphism. |
 | `nimblecas.mcp` | [mcp.md](reference/mcp.md) | Model Context Protocol server: agents search the functions, read their conditions and compute. Program `nimblecas_mcp`. |
 | `nimblecas.stochastic_calculus` | [stochastic_calculus.md](reference/stochastic_calculus.md) | Symbolic stochastic calculus: Ito, Stratonovich and other integrals, generator, Fokker-Planck, Feynman-Kac, Girsanov, Lamperti, closed forms. |
 | `nimblecas.moment_equations` | [moment_equations.md](reference/moment_equations.md) | Equations of the moments of a stochastic differential equation, exact or with a stated closure. |
@@ -313,6 +321,9 @@ Reasoning & algorithmics (search / logic / constraints on the `parallel` runtime
 | `nimblecas.heat_convection` | [heat_convection.md](reference/heat_convection.md) | Nusselt correlations with their ranges, tube friction, heat exchangers. |
 | `nimblecas.heat_radiation` | [heat_radiation.md](reference/heat_radiation.md) | Blackbodies, view factors, exchange between diffuse gray surfaces. |
 | `nimblecas.physical_units` | [physical_units.md](reference/physical_units.md) | Exact conversion of units, dimensions of expressions, the theorem of Buckingham. |
+| `nimblecas.units` | [units.md](reference/units.md) | 401 units with exact sizes, prefixes, units of the user, reading and printing, mixed units, Buckingham's theorem. |
+| `nimblecas.quantities` | [quantities.md](reference/quantities.md) | Exact numbers with units: arithmetic, functions of quantities, systems of units, simplification, dimensionless groups. |
+| `nimblecas.level_units` | [level_units.md](reference/level_units.md) | Decibels with their references, neper, pH, magnitudes, musical intervals, sums of sources. |
 | `nimblecas.homology` | [homology.md](reference/homology.md) | Exact Smith normal form; chain, simplicial and cubical complexes; homology and cohomology over Z, Q and Z/p; cup product. |
 | `nimblecas.persistence` | [persistence.md](reference/persistence.md) | Filtrations, persistent homology and barcodes, diagram distances, discrete Morse theory, simplicial maps and degrees. |
 | `nimblecas.knots` | [knots.md](reference/knots.md) | Planar diagrams and braids; Jones, Alexander and HOMFLY-PT polynomials, signature, Seifert matrix, knot group. |

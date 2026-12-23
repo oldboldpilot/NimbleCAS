@@ -12,6 +12,7 @@ namespace nimblecas {
 
 namespace {
 
+using odesolve_detail::add_scaled;
 using odesolve_detail::Dense;
 using odesolve_detail::kRound;
 using odesolve_detail::Lu;
@@ -22,6 +23,7 @@ using odesolve_detail::Stiffness;
 using odesolve_detail::System;
 using odesolve_detail::Target;
 using odesolve_detail::Trial;
+using odesolve_detail::update;
 using odesolve_detail::Vector;
 using Complex = std::complex<double>;
 
@@ -36,17 +38,17 @@ public:
     // out += scale * M v
     template <class T>
     auto apply(std::span<const T> v, T scale, std::span<T> out) const -> void {
-        for (std::size_t i = 0; i < n_; ++i) {
-            if (identity()) {
-                out[i] += scale * v[i];
-                continue;
-            }
-            const auto row = values_.subspan(i * n_, n_);
+        if (identity()) {
+            update<T>(out, v, [scale](const T& a, const T& b) { return a + scale * b; });
+            return;
+        }
+        for (std::size_t first = 0; T& slot : out) {
             T sum{};
-            for (std::size_t j = 0; j < n_; ++j) {
-                sum += row[j] * v[j];
+            for (const auto& [m, x] : std::views::zip(values_.subspan(first, n_), v)) {
+                sum += m * x;
             }
-            out[i] += scale * sum;
+            slot += scale * sum;
+            first += n_;
         }
     }
     // shift * M - scale * J
@@ -243,8 +245,7 @@ auto combine(const std::array<std::array<double, 3>, 3>& matrix, const Three& in
     for (std::size_t i = 0; i < 3; ++i) {
         for (std::size_t j = 0; j < 3; ++j) {
             const double m = matrix.at(i).at(j);
-            std::ranges::transform(out.at(i), in.at(j), out.at(i).begin(),
-                                   [m](double a, double b) { return a + m * b; });
+            add_scaled(out.at(i), m, in.at(j));
         }
     }
     return out;
@@ -341,8 +342,7 @@ private:
         std::ranges::transform(y_, z[2], y1.begin(), std::plus{});
         Vector ze(n, 0.0);
         for (std::size_t i = 0; i < 3; ++i) {
-            const double w = kE.at(i) / h;
-            std::ranges::transform(ze, z.at(i), ze.begin(), [w](double a, double b) { return a + w * b; });
+            add_scaled(ze, kE.at(i) / h, z.at(i));
         }
         Vector carried(n, 0.0);
         mass_.apply<double>(ze, 1.0, carried);
@@ -408,8 +408,7 @@ private:
             const std::size_t power = k + 1;
             auto row = segment.polynomial.row(power);
             for (std::size_t i = 0; i < 3; ++i) {
-                const double p = kP.at(i).at(k);
-                std::ranges::transform(row, z.at(i), row.begin(), [p](double a, double b) { return a + p * b; });
+                add_scaled(row, kP.at(i).at(k), z.at(i));
             }
         }
         if (next_) {
@@ -479,18 +478,14 @@ private:
             mass_.apply<double>(w[0], -real_shift, real);
             std::vector<Complex> pair(n);
             std::vector<Complex> other(n);
-            for (std::size_t i = 0; i < n; ++i) {
-                pair[i] = {g[1][i], g[2][i]};
-                other[i] = {w[1][i], w[2][i]};
-            }
+            std::ranges::transform(g[1], g[2], pair.begin(), [](double re, double im) { return Complex{re, im}; });
+            std::ranges::transform(w[1], w[2], other.begin(), [](double re, double im) { return Complex{re, im}; });
             mass_.apply<Complex>(other, -complex_shift, pair);
             real_->solve(real);
             complex_->solve(pair);
             Three dw{std::move(real), Vector(n), Vector(n)};
-            for (std::size_t i = 0; i < n; ++i) {
-                dw[1][i] = pair[i].real();
-                dw[2][i] = pair[i].imag();
-            }
+            std::ranges::transform(pair, dw[1].begin(), [](const Complex& c) { return c.real(); });
+            std::ranges::transform(pair, dw[2].begin(), [](const Complex& c) { return c.imag(); });
             return dw;
         };
         struct Newton {
@@ -649,11 +644,8 @@ private:
         Vector predicted(n, 0.0);
         Vector psi(n, 0.0);
         for (std::size_t k = 0; k <= order_; ++k) {
-            const double w = kGamma.at(k) / alpha(order_);
-            for (std::size_t i = 0; i < n; ++i) {
-                predicted[i] += d_[k, i];
-                psi[i] += w * d_[k, i];
-            }
+            update<double>(predicted, d_.row(k), std::plus{});
+            add_scaled(psi, kGamma.at(k) / alpha(order_), d_.row(k));
         }
         const double c = h / alpha(order_);
         if (!lu_ || factored_ != c) {
@@ -745,10 +737,10 @@ private:
             std::optional<double> before = std::nullopt;
             bool done = false;
         };
+        Vector dy(n);
+        Vector sum(n);
         const auto improve = [&](const Newton& x) {
-            Vector dy(n);
             std::ranges::transform(f, dy.begin(), [c](double v) { return c * v; });
-            Vector sum(n);
             std::ranges::transform(psi, out.correction, sum.begin(), std::plus{});
             mass_.apply<double>(sum, -1.0, dy);
             lu_->solve(dy);
@@ -780,19 +772,16 @@ private:
         const Dense<double> u = step_matrix(order_, 1.0);
         Dense<double> ru(order_ + 1, order_ + 1);
         for (std::size_t i = 0; i <= order_; ++i) {
-            for (std::size_t j = 0; j <= order_; ++j) {
-                for (std::size_t k = 0; k <= order_; ++k) {
-                    ru[i, j] += r[i, k] * u[k, j];
-                }
+            for (const auto& [factor_k, row] : std::views::zip(r.row(i), u.by_rows())) {
+                add_scaled(ru.row(i), factor_k, row);
             }
         }
         const Dense<double> old = d_;
         for (std::size_t j = 0; j <= order_; ++j) {
-            std::ranges::fill(d_.row(j), 0.0);
+            const auto row = d_.row(j);
+            std::ranges::fill(row, 0.0);
             for (std::size_t i = 0; i <= order_; ++i) {
-                const double w = ru[i, j];
-                std::ranges::transform(d_.row(j), old.row(i), d_.row(j).begin(),
-                                       [w](double a, double b) { return a + w * b; });
+                add_scaled(row, ru[i, j], old.row(i));
             }
         }
         equal_ = 0;
@@ -805,10 +794,8 @@ private:
         Dense<double> p(order_ + 1, n);
         Vector basis{1.0};
         for (std::size_t k = 0; k <= order_; ++k) {
-            for (std::size_t power = 0; power < basis.size(); ++power) {
-                const double w = basis[power];
-                std::ranges::transform(p.row(power), d_.row(k), p.row(power).begin(),
-                                       [w](double a, double b) { return a + w * b; });
+            for (std::size_t power = 0; const double w : basis) {
+                add_scaled(p.row(power++), w, d_.row(k));
             }
             const double j = static_cast<double>(k);
             Vector next(basis.size() + 1, 0.0);
@@ -915,8 +902,6 @@ public:
     }
 
 private:
-    using Stages = std::array<Vector, 6>;
-
     // f and its derivatives at the start of the step.
     struct Start {
         Vector f;
@@ -943,54 +928,46 @@ private:
         const double h = next.t1 - t_;
         const auto lu = Lu<double>::factor(mass_.pencil(1.0 / (h * kRodasGamma), start.j));
         ++system_.statistics.factorizations;
-        Stages k;
-        return (lu ? stages(*lu, next, start, k) : Result<bool>{false}).transform([&](bool finite) { return judge(next, finite, k, trial); });
+        return (lu ? stages(*lu, next, start) : Result<bool>{false}).transform([&](bool finite) { return judge(next, finite, trial); });
     }
 
     // The six stages; false when a value of f is not finite.
-    [[nodiscard]] auto stages(const Lu<double>& lu, const Target& next, const Start& start, Stages& k) -> Result<bool> {
-        const std::size_t n = system_.n;
+    [[nodiscard]] auto stages(const Lu<double>& lu, const Target& next, const Start& start) -> Result<bool> {
         const double h = next.t1 - t_;
         return try_find_first(std::views::iota(0UZ, 6UZ), [&](std::size_t i) {
-            Vector argument = y_;
-            Vector coupled(n, 0.0);
-            for (std::size_t m = 0; m < std::min<std::size_t>(i, 5); ++m) {
-                const double a = kRodasA.at(i).at(m);
-                const double c = kRodasCoupling.at(i).at(m) / h;
-                for (std::size_t r = 0; r < n; ++r) {
-                    argument[r] += a * k.at(m)[r];
-                    coupled[r] += c * k.at(m)[r];
-                }
+            argument_ = y_;
+            coupled_.assign(system_.n, 0.0);
+            for (const auto& [a, c, stage] : std::views::zip(kRodasA.at(i), kRodasCoupling.at(i), k_) | std::views::take(i)) {
+                add_scaled(argument_, a, stage);
+                add_scaled(coupled_, c / h, stage);
             }
-            Vector value = start.f;
+            Vector& value = k_.at(i);
+            value = start.f;
             const double at = kRodasC.at(i) == 1.0 ? next.t1 : t_ + kRodasC.at(i) * h;
-            return (i > 0 ? system_.rhs(at, argument, value) : Result<bool>{true}).transform([&](bool finite) {
+            return (i > 0 ? system_.rhs(at, argument_, value) : Result<bool>{true}).transform([&](bool finite) {
                 if (!finite) {
                     return std::optional{false};
                 }
                 const double d = h * kRodasD.at(i);
-                std::ranges::transform(value, start.ft, value.begin(),
-                                       [d](double v, double slope) { return v + d * slope; });
-                mass_.apply<double>(coupled, 1.0, value);
+                add_scaled(value, d, start.ft);
+                mass_.apply<double>(coupled_, 1.0, value);
                 lu.solve(value);
-                k.at(i) = std::move(value);
                 return std::optional<bool>{};
             });
         }).transform([](const std::optional<bool>& failed) { return !failed; });
     }
 
     // Accepts the stages for the size of the error, or not.
-    [[nodiscard]] auto judge(const Target& next, bool finite, const Stages& k, Trial& trial) -> std::optional<Segment> {
+    [[nodiscard]] auto judge(const Target& next, bool finite, Trial& trial) -> std::optional<Segment> {
         const std::size_t n = system_.n;
         Vector y1 = y_;
         double size = std::numeric_limits<double>::infinity();
         if (finite) {
-            for (std::size_t i = 0; i < 6; ++i) {
-                const double m = kRodasM.at(i);
-                std::ranges::transform(y1, k.at(i), y1.begin(), [m](double v, double x) { return v + m * x; });
+            for (const auto& [m, stage] : std::views::zip(kRodasM, k_)) {
+                add_scaled(y1, m, stage);
             }
             finite = odesolve_detail::all_finite(y1);
-            size = system_.error_norm(k[5], y_, y1);
+            size = system_.error_norm(k_.back(), y_, y1);
         }
         if (!finite || !std::isfinite(size)) {
             ++system_.statistics.rejected;
@@ -1007,17 +984,18 @@ private:
             return std::nullopt;
         }
         Segment segment{.t0 = t_, .t1 = next.t1, .y1 = y1, .polynomial = Dense<double>(4, n)};
-        for (std::size_t r = 0; r < n; ++r) {
-            double third = 0.0;
-            double fourth = 0.0;
-            for (std::size_t i = 0; i < 5; ++i) {
-                third += kRodasDense[0].at(i) * k.at(i)[r];
-                fourth += kRodasDense[1].at(i) * k.at(i)[r];
-            }
-            segment.polynomial[0, r] = y_[r];
-            segment.polynomial[1, r] = y1[r] - y_[r] + third;
-            segment.polynomial[2, r] = fourth - third;
-            segment.polynomial[3, r] = -fourth;
+        Vector third(n, 0.0);
+        Vector fourth(n, 0.0);
+        for (const auto& [a, b, stage] : std::views::zip(kRodasDense[0], kRodasDense[1], k_)) {
+            add_scaled(third, a, stage);
+            add_scaled(fourth, b, stage);
+        }
+        Dense<double>& p = segment.polynomial;
+        std::ranges::copy(y_, p.row(0).begin());
+        std::ranges::transform(fourth, third, p.row(2).begin(), std::minus{});
+        std::ranges::transform(fourth, p.row(3).begin(), std::negate{});
+        for (const auto& [slot, after, before, x] : std::views::zip(p.row(1), y1, y_, third)) {
+            slot = after - before + x;
         }
         h_ = next.size * (trial.rejected ? std::min(factor, 1.0) : factor);
         t_ = next.t1;
@@ -1029,6 +1007,9 @@ private:
     System& system_;
     Mass mass_;
     Vector y_;
+    std::array<Vector, 6> k_;  // the stages of the step that is tried
+    Vector argument_;
+    Vector coupled_;
     double t_ = 0.0;
     double end_ = 0.0;
     double h_ = 0.0;

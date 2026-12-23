@@ -12,6 +12,7 @@ namespace nimblecas {
 
 namespace {
 
+using odesolve_detail::add_scaled;
 using odesolve_detail::Dense;
 using odesolve_detail::Grid;
 using odesolve_detail::kRound;
@@ -20,6 +21,7 @@ using odesolve_detail::Probed;
 using odesolve_detail::Segment;
 using odesolve_detail::Stepper;
 using odesolve_detail::System;
+using odesolve_detail::update;
 using odesolve_detail::Vector;
 
 // --- Gauss-Legendre collocation ----------------------------------------------
@@ -28,7 +30,19 @@ constexpr int kMaxNewton = 50;
 
 class Collocation final : public Stepper {
 public:
-    Collocation(System& system, ButcherTableau tableau) : system_(system), tableau_(std::move(tableau)) {}
+    Collocation(System& system, const ButcherTableau& tableau)
+        : system_(system), a_(tableau.stages, tableau.stages), dense_(tableau.stages, tableau.degree) {
+        for (std::size_t i = 0; i < tableau.stages; ++i) {
+            for (std::size_t j = 0; j < tableau.stages; ++j) {
+                a_[i, j] = tableau.a.at(i * tableau.stages + j).value();
+            }
+            for (std::size_t j = 0; j < tableau.degree; ++j) {
+                dense_[i, j] = tableau.dense.at(i * tableau.degree + j).value();
+            }
+            b_.push_back(tableau.b.at(i).value());
+            c_.push_back(tableau.c.at(i).value());
+        }
+    }
 
     [[nodiscard]] auto start(double t, std::span<const double> y, double t_end) -> Result<void> override {
         y_.assign(y.begin(), y.end());
@@ -37,7 +51,7 @@ public:
 
     [[nodiscard]] auto step() -> Result<Segment> override {
         const std::size_t n = system_.n;
-        const std::size_t s = tableau_.stages;
+        const std::size_t s = c_.size();
         const double t = grid_.node(grid_.taken);
         const double t1 = grid_.node(grid_.taken + 1);
         const double h = t1 - t;
@@ -52,9 +66,9 @@ public:
                 return Lu<double>::factor_or(newton_matrix(j, h), MathError::not_converged);
             })
             .and_then([&](const Lu<double>& lu) {
-                for (std::size_t i = 0; i < s; ++i) {
-                    const double c = h * tableau_.c.at(i).value();
-                    std::ranges::transform(f0, z.row(i).begin(), [c](double v) { return c * v; });
+                for (std::size_t i = 0; const double node : c_) {
+                    const double c = h * node;
+                    std::ranges::transform(f0, z.row(i++).begin(), [c](double v) { return c * v; });
                 }
                 return solve_stages(lu, t, h, z, f);
             })
@@ -66,11 +80,11 @@ private:
     // I - h (a x J)
     [[nodiscard]] auto newton_matrix(const Dense<double>& j, double h) const -> Dense<double> {
         const std::size_t n = system_.n;
-        const std::size_t s = tableau_.stages;
+        const std::size_t s = c_.size();
         Dense<double> m(s * n, s * n);
         for (std::size_t i = 0; i < s; ++i) {
             for (std::size_t k = 0; k < s; ++k) {
-                const double a = h * tableau_.a.at(i * s + k).value();
+                const double a = h * a_[i, k];
                 const std::size_t first = k * n;
                 for (std::size_t r = 0; r < n; ++r) {
                     const std::size_t at = i * n + r;
@@ -88,26 +102,24 @@ private:
     // One simplified Newton correction of the stages z, whose slopes are f: its relative size.
     [[nodiscard]] auto correct(const Lu<double>& lu, double h, Dense<double>& z, const Dense<double>& f) const -> double {
         const std::size_t n = system_.n;
-        const std::size_t s = tableau_.stages;
+        const std::size_t s = c_.size();
         Vector residual(s * n, 0.0);
         for (std::size_t i = 0; i < s; ++i) {
             const auto part = std::span<double>{residual}.subspan(i * n, n);
             std::ranges::transform(z.row(i), part.begin(), std::negate{});
-            for (std::size_t k = 0; k < s; ++k) {
-                const double a = h * tableau_.a.at(i * s + k).value();
-                std::ranges::transform(part, f.row(k), part.begin(),
-                                       [a](double r, double v) { return r + a * v; });
+            for (const auto& [a, slope] : std::views::zip(a_.row(i), f.by_rows())) {
+                add_scaled(part, h * a, slope);
             }
         }
         lu.solve(residual);
         double change = 0.0;
         for (std::size_t i = 0; i < s; ++i) {
             const auto part = std::span<const double>{residual}.subspan(i * n, n);
-            auto row = z.row(i);
-            std::ranges::transform(row, part, row.begin(), std::plus{});
-            for (std::size_t r = 0; r < n; ++r) {
-                const double scale = std::max(std::abs(y_[r]) + std::abs(row[r]), system_.absolute(r));
-                change = std::max(change, std::abs(part[r]) / scale);
+            const auto row = z.row(i);
+            update<double>(row, part, std::plus{});
+            for (std::size_t r = 0; const auto& [y, stage, moved] : std::views::zip(y_, row, part)) {
+                const double scale = std::max(std::abs(y) + std::abs(stage), system_.absolute(r++));
+                change = std::max(change, std::abs(moved) / scale);
             }
         }
         return change;
@@ -137,17 +149,12 @@ private:
     // The step from t to t1 with the slopes f of the stages.
     [[nodiscard]] auto finish(double t, double t1, const Dense<double>& f) -> Result<Segment> {
         const double h = t1 - t;
-        Segment segment{.t0 = t, .t1 = t1, .y1 = y_, .polynomial = Dense<double>(tableau_.degree + 1, system_.n)};
+        Segment segment{.t0 = t, .t1 = t1, .y1 = y_, .polynomial = Dense<double>(dense_.cols() + 1, system_.n)};
         std::ranges::copy(y_, segment.polynomial.row(0).begin());
-        for (std::size_t i = 0; i < tableau_.stages; ++i) {
-            const double b = h * tableau_.b.at(i).value();
-            std::ranges::transform(segment.y1, f.row(i), segment.y1.begin(),
-                                   [b](double y, double v) { return y + b * v; });
-            for (std::size_t k = 0; k < tableau_.degree; ++k) {
-                const double w = h * tableau_.dense.at(i * tableau_.degree + k).value();
-                const std::size_t power = k + 1;
-                auto row = segment.polynomial.row(power);
-                std::ranges::transform(row, f.row(i), row.begin(), [w](double a, double v) { return a + w * v; });
+        for (const auto& [b, weights, slope] : std::views::zip(b_, dense_.by_rows(), f.by_rows())) {
+            add_scaled(segment.y1, h * b, slope);
+            for (std::size_t power = 1; const double w : weights) {
+                add_scaled(segment.polynomial.row(power++), h * w, slope);
             }
         }
         if (!odesolve_detail::all_finite(segment.y1)) {
@@ -161,14 +168,18 @@ private:
 
     [[nodiscard]] auto slopes(double t, double h, const Dense<double>& z, Dense<double>& f) -> Result<void> {
         Vector moved(system_.n);
-        return try_for_each(std::views::iota(0UZ, tableau_.stages), [&](std::size_t i) {
+        return try_for_each(std::views::iota(0UZ, c_.size()), [&](std::size_t i) {
             std::ranges::transform(y_, z.row(i), moved.begin(), std::plus{});
-            return system_.rhs_at(t + tableau_.c.at(i).value() * h, moved, f.row(i));
+            return system_.rhs_at(t + c_[i] * h, moved, f.row(i));
         });
     }
 
     System& system_;
-    ButcherTableau tableau_;
+    // The tableau.
+    Dense<double> a_;
+    Dense<double> dense_;
+    Vector b_;
+    Vector c_;
     Vector y_;
     Grid grid_;
 };
@@ -348,7 +359,7 @@ private:
 
 auto odesolve_detail::make_collocation(System& system, OdeMethod method) -> Result<std::unique_ptr<Stepper>> {
     return butcher_tableau(method).transform([&](ButcherTableau tableau) -> std::unique_ptr<Stepper> {
-        return std::make_unique<Collocation>(system, std::move(tableau));
+        return std::make_unique<Collocation>(system, tableau);
     });
 }
 auto odesolve_detail::make_composition(System& system, const SeparableSystem& separable, OdeMethod method)

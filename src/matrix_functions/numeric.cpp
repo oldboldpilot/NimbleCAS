@@ -5,6 +5,7 @@ module nimblecas.matrix_functions;
 
 import std;
 import nimblecas.core;
+import nimblecas.eigensolve;
 
 namespace nimblecas {
 namespace {
@@ -531,55 +532,25 @@ auto reorder_schur(const ComplexSchur& s, const std::vector<bool>& select) -> Re
 }
 
 auto hermitian_eigen(const ZMatrix& a) -> Result<HermitianEigen> {
-    if (!square_input(a) ||
-        a.minus(a.adjoint()).frobenius() > 64.0 * kEps * static_cast<double>(a.rows) *
-                                               a.frobenius()) {
+    if (!square_input(a)) {
         return make_error<HermitianEigen>(MathError::domain_error);
     }
     const std::size_t n = a.rows;
-    ZMatrix m = a.plus(a.adjoint()).scaled(0.5);
-    ZMatrix v = ZMatrix::identity(n);
-    const double total = m.frobenius();
-    bool done = false;
-    for (int sweep = 0; sweep < 80 && !done; ++sweep) {
-        done = true;
-        for (std::size_t p = 0; p < n; ++p) {
-            for (std::size_t q = p + 1; q < n; ++q) {
-                const double r = std::abs(m(p, q));
-                if (r <= kEps * 0.5 * (std::abs(m(p, p)) + std::abs(m(q, q))) ||
-                    r <= kEps * kEps * total) {
-                    continue;
-                }
-                done = false;
-                // A phase makes the entry real, then the real symmetric rotation zeroes it.
-                const Complex64 phase = m(p, q) / r;
-                const double theta = (m(q, q).real() - m(p, p).real()) / (2.0 * r);
-                const double t =
-                    std::copysign(1.0, theta) / (std::abs(theta) + std::hypot(theta, 1.0));
-                const double c = 1.0 / std::hypot(t, 1.0);
-                const Givens g{.c = c, .s = -t * c * phase};
-                g.from_left(m, p, q);
-                g.from_right(m, p, q);
-                g.from_right(v, p, q);
-                m(p, q) = 0.0;
-                m(q, p) = 0.0;
+    DenseMatrix dense(n, n);
+    for (std::size_t i = 0; i < n; ++i) {
+        std::ranges::copy(std::span{a.data}.subspan(i * n, n), dense.row(i).begin());
+    }
+    return jacobi_eigen(dense).transform([n](const EigenSpectrum& found) {
+        HermitianEigen out{.values = {}, .vectors = ZMatrix::zero(n, n)};
+        for (std::size_t j = 0; j < n; ++j) {
+            const EigenPair& pair = found.pairs.at(j);
+            out.values.push_back(pair.value.real());
+            for (std::size_t i = 0; i < n; ++i) {
+                out.vectors(i, j) = pair.vector.at(i);
             }
         }
-    }
-    if (!done) {
-        return make_error<HermitianEigen>(MathError::not_converged);
-    }
-    std::vector<std::size_t> order(n);
-    std::ranges::iota(order, std::size_t{0});
-    std::ranges::sort(order, {}, [&](std::size_t i) { return m(i, i).real(); });
-    HermitianEigen out{.values = {}, .vectors = ZMatrix::zero(n, n)};
-    for (std::size_t j = 0; j < n; ++j) {
-        out.values.push_back(m(order.at(j), order.at(j)).real());
-        for (std::size_t i = 0; i < n; ++i) {
-            out.vectors(i, j) = v(i, order.at(j));
-        }
-    }
-    return out;
+        return out;
+    });
 }
 
 // --- Exponential ----------------------------------------------------------------

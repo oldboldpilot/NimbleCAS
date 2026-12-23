@@ -102,7 +102,7 @@ auto levinson_durbin(std::span<const double> r) -> Result<LevinsonDurbin> {
         error *= (1.0 - kappa) * (1.0 + kappa);
         out.error_variances.push_back(error);
     }
-    return out;
+    return finite_all(out.coefficients) ? Result<Out>{std::move(out)} : make_error<Out>(MathError::overflow);
 }
 
 auto sample_pacf(std::span<const double> x, std::size_t max_lag) -> Result<Values> {
