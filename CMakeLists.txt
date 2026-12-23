@@ -594,6 +594,7 @@ target_link_libraries(nimblecas_doubledouble
 add_library(nimblecas_bigint ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_bigint PUBLIC
   FILE_SET CXX_MODULES FILES src/bigint/bigint.cppm)
+target_sources(nimblecas_bigint PRIVATE src/bigint/bigint.cpp)
 target_link_libraries(nimblecas_bigint PUBLIC nimblecas_core std_module)
 
 # ---- nimblecas.bigfloat : arbitrary-precision software binary float on the BigInt mantissa ----
@@ -3990,7 +3991,7 @@ target_sources(nimblecas_bifurcation PUBLIC
 target_sources(nimblecas_bifurcation PRIVATE src/bifurcation/bifurcation.cpp)
 target_link_libraries(nimblecas_bifurcation
   PUBLIC nimblecas_core nimblecas_symbolic nimblecas_floquet std_module
-  PRIVATE nimblecas_diff nimblecas_evalnum nimblecas_odesolve nimblecas_centre_manifold)
+  PRIVATE nimblecas_diff nimblecas_evalnum nimblecas_odesolve nimblecas_centre_manifold nimblecas_tape)
 add_executable(bifurcation_tests tests/bifurcation_tests.cpp)
 target_link_libraries(bifurcation_tests
   PRIVATE nimblecas_bifurcation nimblecas_floquet nimblecas_symbolic nimblecas_core nimblecas_testing std_module)

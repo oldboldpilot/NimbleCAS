@@ -95,6 +95,14 @@ auto machine_integers(std::int64_t s) -> fuzz::Verdict {
                      BigInt::from_u64(u).to_string() == std::to_string(u),
                  "a machine integer changed");
 }
+auto as_machine_integer(const BigInt& a) -> fuzz::Verdict {
+    const bool in_u64 = !a.is_negative() && a.to_string().size() <= 20 && a < big(2).pow(64);
+    const bool in_i64 = a >= big(std::numeric_limits<std::int64_t>::min()) && a <= big(std::numeric_limits<std::int64_t>::max());
+    const auto u = a.to_u64();
+    const auto i = a.to_i64();
+    return holds(u.has_value() == in_u64 && (!u || BigInt::from_u64(*u) == a) && i.has_value() == in_i64 && (!i || big(*i) == a),
+                 "to_u64 or to_i64");
+}
 auto order(const BigInt& a, const BigInt& b) -> fuzz::Verdict {
     const int s = a.subtract(b).sign();
     return holds((a < b) == (s < 0) && (a == b) == (s == 0) && a.is_zero() == (a.sign() == 0) &&
@@ -117,6 +125,36 @@ auto greatest_common_divisor(const BigInt& a, const BigInt& b, const BigInt& c) 
     // gcd(a c, b c) = |c| gcd(a, b): it is the greatest, not only a common divisor.
     return holds(BigInt::gcd(a.multiply(c), b.multiply(c)) == g.multiply(c.abs()), "not greatest");
 }
+// Against Euclid's algorithm one division at a time; the greatest quotients come from near multiples.
+auto gcd_step_by_step(const BigInt& a, const BigInt& b, const BigInt& c, const BigInt& near) -> fuzz::Verdict {
+    const std::array pairs{std::pair{a.multiply(c), b.multiply(c)}, std::pair{a.multiply(b).add(near), b}, std::pair{a, a.add(near)}};
+    for (const auto& [u, v] : pairs) {
+        BigInt x = u.abs();
+        BigInt y = v.abs();
+        while (!y.is_zero()) {
+            x = std::exchange(y, x.mod(y).value_or(BigInt{}));
+        }
+        if (BigInt::gcd(u, v) != x || BigInt::gcd(v, u) != x) {
+            return "not the result of Euclid's algorithm";
+        }
+    }
+    return fuzz::pass();
+}
+// Numbers of at most two limbs are computed as machine words. Times 2^96 the same numbers are not,
+// and the results have to correspond.
+auto words_agree_with_limbs(const BigInt& a, const BigInt& b) -> fuzz::Verdict {
+    const BigInt k = big(2).pow(96);
+    const BigInt ak = a.multiply(k);
+    const BigInt bk = b.multiply(k);
+    const auto small = a.divmod(b);
+    const auto large = ak.divmod(bk);
+    const bool divided = small ? large && small->first == large->first && small->second.multiply(k) == large->second
+                               : !large && b.is_zero();
+    return holds(divided && a.add(b).multiply(k) == ak.add(bk) && a.subtract(b).multiply(k) == ak.subtract(bk) &&
+                     a.multiply(b).multiply(k) == ak.multiply(b) && BigInt::gcd(a, b).multiply(k) == BigInt::gcd(ak, bk) &&
+                     (a <=> b) == (ak <=> bk),
+                 "a word and a wide number disagree");
+}
 auto modular_power(const BigInt& a, std::int64_t e, const BigInt& m) -> fuzz::Verdict {
     const auto r = a.modpow(big(e), m);
     if (e < 0 || m.sign() <= 0) {
@@ -135,6 +173,7 @@ auto main() -> int {
     using fuzz::Arbitrary;
     const auto any = Arbitrary<BigInt>::make();
     const auto wide = fuzz::big_integers(400);
+    const auto words = fuzz::big_integers(20);
     return fuzz::Suite("fuzz: nimblecas.bigint", 1500)
         .function("from_string", [](const std::string& s) { return BigInt::from_string(s); },
                   fuzz::any_string(12))
@@ -145,9 +184,12 @@ auto main() -> int {
         .law("text_round_trip", text_round_trip, wide)
         .law("limbs_round_trip", limbs_round_trip, wide)
         .law("machine_integers", machine_integers, Arbitrary<std::int64_t>::make())
+        .law("as_machine_integer", as_machine_integer, words)
         .law("order", order, any, any)
         .law("powers", powers, any, fuzz::integers(0, 20), fuzz::integers(0, 20))
         .law("greatest_common_divisor", greatest_common_divisor, any, any, any)
+        .law("gcd_step_by_step", gcd_step_by_step, fuzz::big_integers(150), fuzz::big_integers(150), any, words)
+        .law("words_agree_with_limbs", words_agree_with_limbs, words, words)
         .law("modular_power", modular_power, any, fuzz::integers(-2, 30), any)
         .run();
 }

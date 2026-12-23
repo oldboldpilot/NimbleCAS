@@ -13,7 +13,6 @@ computed-subscript 4 src/analytics/analytics.cppm
 computed-subscript 16 src/bandsolve/bandsolve.cppm
 computed-subscript 4 src/bigalgpoly/bigalgpoly.cppm
 computed-subscript 11 src/bigcombinatorics/bigcombinatorics.cppm
-computed-subscript 20 src/bigint/bigint.cppm
 computed-subscript 39 src/bigmatrix/bigmatrix.cppm
 computed-subscript 6 src/bigpowerseries/bigpowerseries.cppm
 computed-subscript 3 src/bigratpoly/bigratpoly.cppm
