@@ -235,16 +235,13 @@ namespace {
 
 // base^exp as an EXACT Rational (exp >= 0), overflow-checked through Rational::multiply.
 [[nodiscard]] auto rat_int_pow(std::int64_t base, std::int64_t exp) -> Result<Rational> {
-    Rational acc = Rational::from_int(1);
-    const Rational b = Rational::from_int(base);
-    for (std::int64_t i = 0; i < exp; ++i) {
-        auto m = acc.multiply(b);
-        if (!m) {
-            return make_error<Rational>(m.error());
-        }
-        acc = *m;
-    }
-    return acc;
+    return try_fold(std::views::iota(std::int64_t{0}, exp), Rational::from_int(1),
+                    [b = Rational::from_int(base)](const Rational& acc, std::int64_t) { return acc.multiply(b); });
+}
+
+// a / b, where a zero b is a domain_error: a recurrence that stalls.
+[[nodiscard]] auto ratio(const Rational& a, const Rational& b) -> Result<Rational> {
+    return b.is_zero() ? make_error<Rational>(MathError::domain_error) : a.divide(b);
 }
 
 // Build the Richardson/Neville columns from a column-0 vector, refinement r, order p.
@@ -260,42 +257,28 @@ namespace {
         t[i].resize(i + 1);
         t[i][0] = col0[i];
     }
-    const Rational one = Rational::from_int(1);
-    for (std::size_t j = 1; j < n; ++j) {
-        // denom = r^{p*j} - 1  (>= 3 for r>=2, p>=1, j>=1; never zero, but guarded).
+    // denom = r^{p*j} - 1  (>= 3 for r>=2, p>=1, j>=1; never zero, but guarded).
+    const auto divisor = [&](std::size_t j) -> Result<Rational> {
         std::int64_t exp = 0;
         if (__builtin_mul_overflow(p, static_cast<std::int64_t>(j), &exp)) {
-            return make_error<RationalTableau>(MathError::overflow);
+            return make_error<Rational>(MathError::overflow);
         }
-        auto powr = rat_int_pow(r, exp);
-        if (!powr) {
-            return make_error<RationalTableau>(powr.error());
-        }
-        auto denom = powr->subtract(one);
-        if (!denom) {
-            return make_error<RationalTableau>(denom.error());
-        }
-        if (denom->is_zero()) {
-            return make_error<RationalTableau>(MathError::domain_error);
-        }
-        for (std::size_t i = j; i < n; ++i) {
-            auto diff = t[i][j - 1].subtract(t[i - 1][j - 1]);
-            if (!diff) {
-                return make_error<RationalTableau>(diff.error());
-            }
-            auto corr = diff->divide(*denom);
-            if (!corr) {
-                return make_error<RationalTableau>(corr.error());
-            }
-            auto val = t[i][j - 1].add(*corr);
-            if (!val) {
-                return make_error<RationalTableau>(val.error());
-            }
-            t[i][j] = *val;
-        }
-    }
-    const Rational best = t[n - 1][n - 1];
-    return RationalTableau{.table = std::move(t), .best = best};
+        return rat_int_pow(r, exp) - Rational::from_int(1);
+    };
+    return try_for_each(std::views::iota(1UZ, n), [&](std::size_t j) {
+        const std::size_t before = j - 1;
+        return divisor(j).and_then([&](const Rational& denom) {
+            return try_for_each(std::views::iota(j, n), [&](std::size_t i) {
+                const Rational& finer = t[i][before];
+                return finer.subtract(t[i - 1][before])
+                    .and_then([&](const Rational& diff) { return finer + ratio(diff, denom); })
+                    .transform(assign_to(t[i][j]));
+            });
+        });
+    }).transform([&] {
+        const Rational best = t.back().back();
+        return RationalTableau{.table = std::move(t), .best = best};
+    });
 }
 
 // Numerical (double) counterpart of build_columns_exact.
@@ -332,27 +315,12 @@ auto richardson_step(const Rational& a_h, const Rational& a_hr, std::int64_t r,
     if (r < 2 || p < 1) {
         return make_error<Rational>(MathError::domain_error);
     }
-    auto factor = rat_int_pow(r, p);  // r^p
-    if (!factor) {
-        return make_error<Rational>(factor.error());
-    }
-    // num = r^p * A(h/r) - A(h);  denom = r^p - 1.
-    auto scaled = factor->multiply(a_hr);
-    if (!scaled) {
-        return make_error<Rational>(scaled.error());
-    }
-    auto num = scaled->subtract(a_h);
-    if (!num) {
-        return make_error<Rational>(num.error());
-    }
-    auto denom = factor->subtract(Rational::from_int(1));
-    if (!denom) {
-        return make_error<Rational>(denom.error());
-    }
-    if (denom->is_zero()) {
-        return make_error<Rational>(MathError::domain_error);
-    }
-    return num->divide(*denom);
+    return rat_int_pow(r, p).and_then([&](const Rational& factor) {
+        // num = r^p * A(h/r) - A(h);  denom = r^p - 1.
+        return (factor.multiply(a_hr) - a_h).and_then([&](const Rational& num) {
+            return factor.subtract(Rational::from_int(1)).and_then([&](const Rational& denom) { return ratio(num, denom); });
+        });
+    });
 }
 
 auto richardson_step_on_doubles(double a_h, double a_hr, double r, double p) -> Result<double> {
@@ -416,49 +384,15 @@ auto richardson_derivative_exact(const ExactFunction& f, const Rational& x, cons
     if (h0.is_zero()) {
         return make_error<RationalTableau>(MathError::domain_error);
     }
-    if (levels > static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max())) {
-        return make_error<RationalTableau>(MathError::overflow);
-    }
-    std::vector<Rational> col0(levels + 1);
-    const Rational two = Rational::from_int(2);
-    for (std::size_t i = 0; i <= levels; ++i) {
-        // h_i = h0 / 2^i.
-        auto pow2 = rat_int_pow(2, static_cast<std::int64_t>(i));
-        if (!pow2) {
-            return make_error<RationalTableau>(pow2.error());
-        }
-        auto h = h0.divide(*pow2);
-        if (!h) {
-            return make_error<RationalTableau>(h.error());
-        }
-        auto xp = x.add(*h);
-        auto xm = x.subtract(*h);
-        if (!xp || !xm) {
-            return make_error<RationalTableau>(!xp ? xp.error() : xm.error());
-        }
-        auto fp = f(*xp);
-        auto fm = f(*xm);
-        if (!fp) {
-            return make_error<RationalTableau>(fp.error());
-        }
-        if (!fm) {
-            return make_error<RationalTableau>(fm.error());
-        }
-        auto num = fp->subtract(*fm);            // f(x+h) - f(x-h)
-        if (!num) {
-            return make_error<RationalTableau>(num.error());
-        }
-        auto den = two.multiply(*h);             // 2h
-        if (!den) {
-            return make_error<RationalTableau>(den.error());
-        }
-        auto d = num->divide(*den);              // D(h_i)
-        if (!d) {
-            return make_error<RationalTableau>(d.error());
-        }
-        col0[i] = *d;
-    }
-    return build_columns_exact(std::move(col0), 2, 2);
+    // D(h) = (f(x+h) - f(x-h)) / 2h
+    const auto central = [&](const Rational& h) {
+        return zip_results(x.add(h), x.subtract(h)).and_then(unpacked([&](const Rational& xp, const Rational& xm) {
+            return f(xp).and_then([&](const Rational& fp) { return fp - f(xm); });
+        })) / Rational::from_int(2).multiply(h);
+    };
+    return try_transform(std::views::iota(std::int64_t{0}, static_cast<std::int64_t>(levels) + 1), [&](std::int64_t i) {
+        return (h0 / rat_int_pow(2, i)).and_then(central);  // h_i = h0 / 2^i
+    }).and_then([](std::vector<Rational> col0) { return build_columns_exact(std::move(col0), 2, 2); });
 }
 
 // --- Romberg integration ----------------------------------------------------
@@ -497,96 +431,38 @@ auto romberg_exact(const ExactFunction& f, const Rational& a, const Rational& b,
     if (levels > 24) {
         return make_error<RationalTableau>(MathError::not_implemented);
     }
-    // b < a is a domain error; compute (b - a) and check its sign.
-    auto span_r = b.subtract(a);
-    if (!span_r) {
-        return make_error<RationalTableau>(span_r.error());
-    }
-    if (span_r->numerator() < 0) {
-        return make_error<RationalTableau>(MathError::domain_error);
-    }
-    const Rational span = *span_r;
     const Rational two = Rational::from_int(2);
-
-    auto fa = f(a);
-    auto fb = f(b);
-    if (!fa) {
-        return make_error<RationalTableau>(fa.error());
-    }
-    if (!fb) {
-        return make_error<RationalTableau>(fb.error());
-    }
-
-    std::vector<Rational> col0(levels + 1);
-    {
-        // T(h_0) = (span / 2) * (f(a) + f(b)).
-        auto fsum = fa->add(*fb);
-        if (!fsum) {
-            return make_error<RationalTableau>(fsum.error());
-        }
-        auto half_span = span.divide(two);
-        if (!half_span) {
-            return make_error<RationalTableau>(half_span.error());
-        }
-        auto t0 = half_span->multiply(*fsum);
-        if (!t0) {
-            return make_error<RationalTableau>(t0.error());
-        }
-        col0[0] = *t0;
-    }
-
-    for (std::size_t i = 1; i <= levels; ++i) {
-        if (i - 1 >= 62) {  // 2*new_pts-1 must stay within int64
-            return make_error<RationalTableau>(MathError::overflow);
-        }
-        const auto new_pts = static_cast<std::int64_t>(std::uint64_t{1} << (i - 1));
-        // h_i = span / 2^i.
-        auto pow2 = rat_int_pow(2, static_cast<std::int64_t>(i));
-        if (!pow2) {
-            return make_error<RationalTableau>(pow2.error());
-        }
-        auto h = span.divide(*pow2);
-        if (!h) {
-            return make_error<RationalTableau>(h.error());
-        }
-        // Sum f over the new midpoints x_k = a + (2k-1) h_i, k = 1..2^{i-1}.
-        Rational s{};  // 0/1
-        for (std::int64_t k = 1; k <= new_pts; ++k) {
-            const auto coef = Rational::from_int(2 * k - 1);
-            auto off = coef.multiply(*h);
-            if (!off) {
-                return make_error<RationalTableau>(off.error());
-            }
-            auto xk = a.add(*off);
-            if (!xk) {
-                return make_error<RationalTableau>(xk.error());
-            }
-            auto fx = f(*xk);
-            if (!fx) {
-                return make_error<RationalTableau>(fx.error());
-            }
-            auto acc = s.add(*fx);
-            if (!acc) {
-                return make_error<RationalTableau>(acc.error());
-            }
-            s = *acc;
-        }
-        // T(h_i) = T(h_{i-1})/2 + h_i * S.
-        auto half_prev = col0[i - 1].divide(two);
-        if (!half_prev) {
-            return make_error<RationalTableau>(half_prev.error());
-        }
-        auto hs = h->multiply(s);
-        if (!hs) {
-            return make_error<RationalTableau>(hs.error());
-        }
-        auto ti = half_prev->add(*hs);
-        if (!ti) {
-            return make_error<RationalTableau>(ti.error());
-        }
-        col0[i] = *ti;
-    }
-    return build_columns_exact(std::move(col0), 2, 2);
+    // The sum of f over the new midpoints x_k = a + (2k-1) h, k = 1..count.
+    const auto midpoint_sum = [&](const Rational& h, std::int64_t count) {
+        return try_fold(std::views::iota(std::int64_t{1}, count + 1), Rational{}, [&](const Rational& sum, std::int64_t k) {
+            return (a + Rational::from_int(2 * k - 1).multiply(h)).and_then(f).and_then([&](const Rational& fx) { return sum.add(fx); });
+        });
+    };
+    const auto trapezoids = [&](const Rational& span) {
+        std::vector<Rational> col0(levels + 1);
+        return f(a)
+            .and_then([&](const Rational& fa) { return fa + f(b); })
+            .and_then([&](const Rational& fsum) { return span.divide(two) * fsum; })  // T(h_0) = (span / 2) * (f(a) + f(b))
+            .transform(assign_to(col0[0]))
+            .and_then([&] {
+                return try_for_each(std::views::iota(1UZ, levels + 1), [&](std::size_t i) {
+                    const auto new_pts = static_cast<std::int64_t>(std::uint64_t{1} << (i - 1));  // levels <= 24
+                    // T(h_i) = T(h_{i-1})/2 + h_i * S with h_i = span / 2^i.
+                    return (span / rat_int_pow(2, static_cast<std::int64_t>(i))).and_then([&](const Rational& h) {
+                        return midpoint_sum(h, new_pts).and_then([&](const Rational& s) {
+                            return (col0[i - 1].divide(two) + h.multiply(s)).transform(assign_to(col0[i]));
+                        });
+                    });
+                });
+            })
+            .transform([&] { return std::move(col0); });
+    };
+    return b.subtract(a)
+        .and_then([](const Rational& span) {
+            return span.numerator() < 0 ? make_error<Rational>(MathError::domain_error) : Result<Rational>{span};  // b < a
+        })
+        .and_then(trapezoids)
+        .and_then([](std::vector<Rational> col0) { return build_columns_exact(std::move(col0), 2, 2); });
 }
 
 // --- Aitken's Δ² ------------------------------------------------------------
@@ -595,39 +471,15 @@ auto aitken(std::span<const Rational> x) -> Result<std::vector<Rational>> {
     if (x.size() < 3) {
         return make_error<std::vector<Rational>>(MathError::domain_error);
     }
-    std::vector<Rational> out;
-    out.reserve(x.size() - 2);
-    for (std::size_t n = 0; n + 2 < x.size(); ++n) {
-        auto dx = x[n + 1].subtract(x[n]);          // Δx_n
-        if (!dx) {
-            return make_error<std::vector<Rational>>(dx.error());
-        }
-        auto dx1 = x[n + 2].subtract(x[n + 1]);      // Δx_{n+1}
-        if (!dx1) {
-            return make_error<std::vector<Rational>>(dx1.error());
-        }
-        auto d2 = dx1->subtract(*dx);                // Δ² x_n = Δx_{n+1} - Δx_n
-        if (!d2) {
-            return make_error<std::vector<Rational>>(d2.error());
-        }
-        if (d2->is_zero()) {  // stalled window: denominator vanishes
-            return make_error<std::vector<Rational>>(MathError::domain_error);
-        }
-        auto dx2 = dx->multiply(*dx);                // (Δx_n)^2
-        if (!dx2) {
-            return make_error<std::vector<Rational>>(dx2.error());
-        }
-        auto term = dx2->divide(*d2);                // (Δx_n)^2 / Δ² x_n
-        if (!term) {
-            return make_error<std::vector<Rational>>(term.error());
-        }
-        auto val = x[n].subtract(*term);             // x_n - term
-        if (!val) {
-            return make_error<std::vector<Rational>>(val.error());
-        }
-        out.push_back(*val);
-    }
-    return out;
+    return try_transform(x | std::views::adjacent<3>, [](const auto& window) {
+        const auto& [x0, x1, x2] = window;
+        return x1.subtract(x0).and_then([&](const Rational& dx) {  // Δx_n
+            // Δ² x_n = Δx_{n+1} - Δx_n; a stalled window makes it vanish.
+            return (x2.subtract(x1) - dx).and_then([&](const Rational& d2) {
+                return d2.is_zero() ? make_error<Rational>(MathError::domain_error) : x0 - dx.multiply(dx) / d2;
+            });
+        });
+    });
 }
 
 auto aitken_on_doubles(std::span<const double> x) -> Result<std::vector<double>> {
@@ -661,33 +513,20 @@ auto wynn_epsilon(std::span<const Rational> s) -> Result<Rational> {
     std::vector<std::vector<Rational>> cols;
     cols.reserve(N);
     cols.emplace_back(s.begin(), s.end());  // ε_0 = S
-    for (std::size_t k = 1; k < N; ++k) {
-        std::vector<Rational> col(N - k);
-        for (std::size_t n = 0; n < N - k; ++n) {
-            auto denom = cols[k - 1][n + 1].subtract(cols[k - 1][n]);
-            if (!denom) {
-                return make_error<Rational>(denom.error());
-            }
-            if (denom->is_zero()) {  // stalled sequence: 1/0 in the recurrence
-                return make_error<Rational>(MathError::domain_error);
-            }
-            auto inv = Rational::from_int(1).divide(*denom);
-            if (!inv) {
-                return make_error<Rational>(inv.error());
-            }
-            // ε_{-1} term is 0 for k == 1; otherwise ε_{k-2}^{(n+1)}.
-            const Rational prev2 = (k >= 2) ? cols[k - 2][n + 1] : Rational{};
-            auto val = prev2.add(*inv);
-            if (!val) {
-                return make_error<Rational>(val.error());
-            }
-            col[n] = *val;
-        }
-        cols.push_back(std::move(col));
-    }
-    // Deepest EVEN column holds the most-accelerated estimate; entry [0].
-    const std::size_t k_best = ((N - 1) % 2 == 0) ? (N - 1) : (N - 2);
-    return cols[k_best][0];
+    const Rational one = Rational::from_int(1);
+    return try_for_each(std::views::iota(1UZ, N), [&](std::size_t k) {
+        const auto& last = cols.back();
+        return try_transform(std::views::iota(0UZ, N - k), [&](std::size_t n) {
+            const std::size_t next = n + 1;
+            // ε_{-1} term is 0 for k == 1; otherwise ε_{k-2}^{(n+1)}. A stalled sequence means 1/0.
+            const Rational prev2 = (k >= 2) ? cols[k - 2][next] : Rational{};
+            return last[next].subtract(last[n]).and_then([&](const Rational& denom) { return prev2 + ratio(one, denom); });
+        }).transform([&](std::vector<Rational> col) { cols.push_back(std::move(col)); });
+    }).transform([&] {
+        // Deepest EVEN column holds the most-accelerated estimate; entry [0].
+        const std::size_t k_best = ((N - 1) % 2 == 0) ? (N - 1) : (N - 2);
+        return cols[k_best][0];
+    });
 }
 
 auto wynn_epsilon_on_doubles(std::span<const double> s) -> Result<double> {
@@ -759,56 +598,26 @@ namespace {
         return make_error<Rational>(MathError::domain_error);
     }
     const std::size_t k = L - 1;
-    Rational num{};
-    Rational den{};
-    for (std::size_t j = 0; j <= k; ++j) {
-        if (omega[j].is_zero()) {  // remainder estimate must be non-zero
+    struct Sums {
+        Rational num;
+        Rational den;
+    };
+    // w_j / ω_j; the remainder estimate must be non-zero.
+    const auto coefficient = [&](std::size_t j) -> Result<Rational> {
+        if (omega[j].is_zero()) {
             return make_error<Rational>(MathError::domain_error);
         }
-        auto bin = binom_i64(k, j);
-        if (!bin) {
-            return make_error<Rational>(bin.error());
-        }
-        auto powp = rat_int_pow(static_cast<std::int64_t>(j + 1),
-                                static_cast<std::int64_t>(k) - 1);  // (j+1)^{k-1}
-        if (!powp) {
-            return make_error<Rational>(powp.error());
-        }
-        auto w = Rational::from_int(*bin).multiply(*powp);
-        if (!w) {
-            return make_error<Rational>(w.error());
-        }
-        Rational weight = *w;
-        if (j % 2 == 1) {
-            auto neg = weight.negate();
-            if (!neg) {
-                return make_error<Rational>(neg.error());
-            }
-            weight = *neg;
-        }
-        auto coeff = weight.divide(omega[j]);  // w_j / ω_j
-        if (!coeff) {
-            return make_error<Rational>(coeff.error());
-        }
-        auto ns = coeff->multiply(s[j]);
-        if (!ns) {
-            return make_error<Rational>(ns.error());
-        }
-        auto nn = num.add(*ns);
-        if (!nn) {
-            return make_error<Rational>(nn.error());
-        }
-        num = *nn;
-        auto dd = den.add(*coeff);
-        if (!dd) {
-            return make_error<Rational>(dd.error());
-        }
-        den = *dd;
-    }
-    if (den.is_zero()) {  // degenerate weighting
-        return make_error<Rational>(MathError::domain_error);
-    }
-    return num.divide(den);
+        const auto weight = binom_i64(k, j).transform(Rational::from_int) *
+                            rat_int_pow(static_cast<std::int64_t>(j + 1), static_cast<std::int64_t>(k) - 1);  // (j+1)^{k-1}
+        return (j % 2 == 1 ? -weight : weight) / omega[j];
+    };
+    return try_fold(std::views::iota(0UZ, L), Sums{}, [&](const Sums& sums, std::size_t j) {
+        return coefficient(j).and_then([&](const Rational& coeff) {
+            return (sums.num + coeff.multiply(s[j])).and_then([&](const Rational& num) {
+                return sums.den.add(coeff).transform([&](const Rational& den) { return Sums{num, den}; });
+            });
+        });
+    }).and_then([](const Sums& sums) { return ratio(sums.num, sums.den); });  // a zero is a degenerate weighting
 }
 
 // Numerical Levin core.
@@ -842,18 +651,10 @@ namespace {
 
 // Forward differences a = [a_0 = s_0, a_i = s_i - s_{i-1}] over the partial sums (exact).
 [[nodiscard]] auto exact_terms(std::span<const Rational> s) -> Result<std::vector<Rational>> {
-    std::vector<Rational> a(s.size());
-    if (!s.empty()) {
-        a[0] = s[0];
-    }
-    for (std::size_t i = 1; i < s.size(); ++i) {
-        auto d = s[i].subtract(s[i - 1]);
-        if (!d) {
-            return make_error<std::vector<Rational>>(d.error());
-        }
-        a[i] = *d;
-    }
-    return a;
+    std::vector<Rational> a(s.begin(), s.end());
+    return try_for_each(std::views::iota(1UZ, std::max(s.size(), 1UZ)), [&](std::size_t i) {
+        return s[i].subtract(s[i - 1]).transform(assign_to(a[i]));
+    }).transform([&] { return std::move(a); });
 }
 
 }  // namespace
@@ -867,11 +668,7 @@ auto levin_t(std::span<const Rational> s) -> Result<Rational> {
     if (s.size() < 2) {
         return make_error<Rational>(MathError::domain_error);
     }
-    auto a = exact_terms(s);  // ω_n = Δs_n
-    if (!a) {
-        return make_error<Rational>(a.error());
-    }
-    return levin_core(s, *a);
+    return exact_terms(s).and_then([&](const std::vector<Rational>& a) { return levin_core(s, a); });  // ω_n = Δs_n
 }
 
 auto levin_u(std::span<const Rational> s) -> Result<Rational> {
@@ -881,19 +678,14 @@ auto levin_u(std::span<const Rational> s) -> Result<Rational> {
     if (s.size() < 2) {
         return make_error<Rational>(MathError::domain_error);
     }
-    auto a = exact_terms(s);
-    if (!a) {
-        return make_error<Rational>(a.error());
-    }
-    std::vector<Rational> omega(s.size());  // ω_n = n · Δs_n (1-indexed) = (i+1) · a_i
-    for (std::size_t i = 0; i < s.size(); ++i) {
-        auto w = Rational::from_int(static_cast<std::int64_t>(i + 1)).multiply((*a)[i]);
-        if (!w) {
-            return make_error<Rational>(w.error());
-        }
-        omega[i] = *w;
-    }
-    return levin_core(s, omega);
+    return exact_terms(s)
+        .and_then([](const std::vector<Rational>& a) {
+            // ω_n = n · Δs_n (1-indexed) = (i+1) · a_i
+            return try_transform(std::views::iota(0UZ, a.size()), [&](std::size_t i) {
+                return Rational::from_int(static_cast<std::int64_t>(i + 1)).multiply(a[i]);
+            });
+        })
+        .and_then([&](const std::vector<Rational>& omega) { return levin_core(s, omega); });
 }
 
 auto levin_v(std::span<const Rational> s) -> Result<Rational> {
@@ -904,31 +696,17 @@ auto levin_v(std::span<const Rational> s) -> Result<Rational> {
     if (N < 3) {
         return make_error<Rational>(MathError::domain_error);
     }
-    auto a = exact_terms(s);
-    if (!a) {
-        return make_error<Rational>(a.error());
-    }
-    // ω_i = a_i · a_{i+1} / (a_i - a_{i+1}), i = 0..N-2; paired with s_0..s_{N-2}.
-    std::vector<Rational> omega(N - 1);
-    for (std::size_t i = 0; i + 1 < N; ++i) {
-        auto diff = (*a)[i].subtract((*a)[i + 1]);
-        if (!diff) {
-            return make_error<Rational>(diff.error());
-        }
-        if (diff->is_zero()) {
-            return make_error<Rational>(MathError::domain_error);
-        }
-        auto prod = (*a)[i].multiply((*a)[i + 1]);
-        if (!prod) {
-            return make_error<Rational>(prod.error());
-        }
-        auto w = prod->divide(*diff);
-        if (!w) {
-            return make_error<Rational>(w.error());
-        }
-        omega[i] = *w;
-    }
-    return levin_core(s.first(N - 1), omega);
+    return exact_terms(s)
+        .and_then([](const std::vector<Rational>& a) {
+            // ω_i = a_i · a_{i+1} / (a_i - a_{i+1}), i = 0..N-2; paired with s_0..s_{N-2}.
+            return try_transform(a | std::views::adjacent<2>, [](const auto& pair) {
+                const auto& [now, next] = pair;
+                return now.subtract(next).and_then([&](const Rational& diff) {
+                    return diff.is_zero() ? make_error<Rational>(MathError::domain_error) : now.multiply(next) / diff;
+                });
+            });
+        })
+        .and_then([&](const std::vector<Rational>& omega) { return levin_core(s.first(N - 1), omega); });
 }
 
 auto levin_t_on_doubles(std::span<const double> s) -> Result<double> {
@@ -984,53 +762,19 @@ auto euler_transform(std::span<const Rational> a) -> Result<Rational> {
     if (a.size() > 1024) {
         return make_error<Rational>(MathError::not_implemented);
     }
-    const std::size_t N = a.size();
-    if (N == 0) {
+    if (a.empty()) {
         return make_error<Rational>(MathError::domain_error);
     }
-    Rational total{};
-    for (std::size_t k = 0; k < N; ++k) {
-        // D_k = Σ_{i=0}^{k} (-1)^i C(k,i) a_i.
-        Rational dk{};
-        for (std::size_t i = 0; i <= k; ++i) {
-            auto bin = binom_i64(k, i);
-            if (!bin) {
-                return make_error<Rational>(bin.error());
-            }
-            auto term = Rational::from_int(*bin).multiply(a[i]);
-            if (!term) {
-                return make_error<Rational>(term.error());
-            }
-            Rational t = *term;
-            if (i % 2 == 1) {
-                auto neg = t.negate();
-                if (!neg) {
-                    return make_error<Rational>(neg.error());
-                }
-                t = *neg;
-            }
-            auto acc = dk.add(t);
-            if (!acc) {
-                return make_error<Rational>(acc.error());
-            }
-            dk = *acc;
-        }
-        // contribution D_k / 2^{k+1}.
-        auto pow2 = rat_int_pow(2, static_cast<std::int64_t>(k) + 1);
-        if (!pow2) {
-            return make_error<Rational>(pow2.error());
-        }
-        auto contrib = dk.divide(*pow2);
-        if (!contrib) {
-            return make_error<Rational>(contrib.error());
-        }
-        auto nt = total.add(*contrib);
-        if (!nt) {
-            return make_error<Rational>(nt.error());
-        }
-        total = *nt;
-    }
-    return total;
+    // D_k = Σ_{i=0}^{k} (-1)^i C(k,i) a_i.
+    const auto difference = [&](std::size_t k) {
+        return try_fold(std::views::iota(0UZ, k + 1), Rational{}, [&](const Rational& sum, std::size_t i) {
+            const auto term = binom_i64(k, i).transform(Rational::from_int) * a[i];
+            return sum + (i % 2 == 1 ? -term : term);
+        });
+    };
+    return try_fold(std::views::iota(0UZ, a.size()), Rational{}, [&](const Rational& total, std::size_t k) {
+        return total + difference(k) / rat_int_pow(2, static_cast<std::int64_t>(k) + 1);  // contribution D_k / 2^{k+1}
+    });
 }
 
 auto euler_transform_on_doubles(std::span<const double> a) -> Result<double> {
@@ -1052,108 +796,90 @@ auto euler_transform_on_doubles(std::span<const double> a) -> Result<double> {
 
 // --- Theta algorithm (Brezinski) --------------------------------------------
 
+namespace {
+
+using Columns = std::vector<std::vector<Rational>>;
+
+// A column with the entries entry(0), entry(1), ..., each a Result<std::optional<Rational>>: empty
+// when an entry is, because a divisor vanished and the recurrence stalls.
+template <typename Entry>
+[[nodiscard]] auto column_of(std::size_t length, const Entry& entry) -> Result<std::optional<std::vector<Rational>>> {
+    std::vector<Rational> col(length);
+    return try_find_first(std::views::iota(0UZ, length), [&](std::size_t n) {
+        return entry(n).transform([&](const std::optional<Rational>& value) {
+            col[n] = value.value_or(Rational{});
+            return value ? std::nullopt : std::optional{n};
+        });
+    }).transform([&](const std::optional<std::size_t>& stalled) { return stalled ? std::nullopt : std::optional{std::move(col)}; });
+}
+
+// x_{j-2}^{(n+1)} + step / (x_{j-1}^{(n+1)} - x_{j-1}^{(n)}) for the next column j, with 0 for column -1.
+[[nodiscard]] auto reciprocal_difference(const Columns& cols, std::size_t n, const Rational& step) -> Result<std::optional<Rational>> {
+    const std::size_t next = n + 1;
+    const Rational prev2 = cols.size() >= 2 ? cols[cols.size() - 2][next] : Rational{};
+    return cols.back()[next].subtract(cols.back()[n]).and_then([&](const Rational& denom) -> Result<std::optional<Rational>> {
+        if (denom.is_zero()) {
+            return std::nullopt;
+        }
+        return (prev2 + step.divide(denom)).transform([](const Rational& value) { return std::optional{value}; });
+    });
+}
+
+// Adds columns to cols while next_column(cols) gives one, then returns the first entry of the
+// deepest even column; domain_error if only column 0 exists.
+template <typename NextColumn>
+[[nodiscard]] auto deepest_even_entry(Columns cols, const NextColumn& next_column) -> Result<Rational> {
+    bool stalled = false;
+    return try_while(std::move(cols), [&](const Columns&) { return !stalled; }, [&](Columns now) {
+        return next_column(now).transform([&](std::optional<std::vector<Rational>> column) {
+            stalled = !column;
+            if (column) {
+                now.push_back(*std::move(column));
+            }
+            return std::move(now);
+        });
+    }).and_then([](const Columns& all) {
+        const std::size_t best = (all.size() - 1) / 2 * 2;
+        return best == 0 ? make_error<Rational>(MathError::domain_error) : Result<Rational>{all[best].front()};
+    });
+}
+
+}  // namespace
+
 auto theta(std::span<const Rational> s) -> Result<Rational> {
     if (s.size() > 2048) {
         return make_error<Rational>(MathError::not_implemented);
     }
-    const std::size_t N = s.size();
-    if (N < 4) {  // need θ_2, which consumes 4 partial sums
+    if (s.size() < 4) {  // need θ_2, which consumes 4 partial sums
         return make_error<Rational>(MathError::domain_error);
     }
-    std::vector<std::vector<Rational>> cols;
-    cols.emplace_back(s.begin(), s.end());  // θ_0, length N
+    const Rational one = Rational::from_int(1);
     const Rational two = Rational::from_int(2);
-    bool stalled = false;
-    for (std::size_t j = 1; !stalled; ++j) {
-        const std::size_t l_prev = cols[j - 1].size();
-        const std::size_t l_prev2 =
-            (j >= 2) ? cols[j - 2].size() : std::numeric_limits<std::size_t>::max();
-        const std::size_t base = std::min(l_prev, l_prev2);
-        const std::size_t shrink = (j % 2 == 1) ? 1U : 2U;
-        if (base <= shrink) {
-            break;  // no room for another column
-        }
-        const std::size_t l_new = base - shrink;
-        std::vector<Rational> col(l_new);
-        for (std::size_t n = 0; n < l_new; ++n) {
-            if (j % 2 == 1) {
-                // θ_j^{(n)} = θ_{j-2}^{(n+1)} + 1 / (θ_{j-1}^{(n+1)} - θ_{j-1}^{(n)}).
-                auto denom = cols[j - 1][n + 1].subtract(cols[j - 1][n]);
-                if (!denom) {
-                    return make_error<Rational>(denom.error());
-                }
-                if (denom->is_zero()) {
-                    stalled = true;
-                    break;
-                }
-                auto inv = Rational::from_int(1).divide(*denom);
-                if (!inv) {
-                    return make_error<Rational>(inv.error());
-                }
-                const Rational prev2 = (j >= 2) ? cols[j - 2][n + 1] : Rational{};
-                auto val = prev2.add(*inv);
-                if (!val) {
-                    return make_error<Rational>(val.error());
-                }
-                col[n] = *val;
-            } else {
-                // θ_j^{(n)} = θ_{j-2}^{(n+1)}
-                //   + (Δθ_{j-2}^{(n+1)} · Δθ_{j-1}^{(n+1)}) / Δ²θ_{j-1}^{(n)}.
-                auto dprev2 = cols[j - 2][n + 2].subtract(cols[j - 2][n + 1]);
-                if (!dprev2) {
-                    return make_error<Rational>(dprev2.error());
-                }
-                auto dprev1 = cols[j - 1][n + 2].subtract(cols[j - 1][n + 1]);
-                if (!dprev1) {
-                    return make_error<Rational>(dprev1.error());
-                }
-                auto two_mid = two.multiply(cols[j - 1][n + 1]);
-                if (!two_mid) {
-                    return make_error<Rational>(two_mid.error());
-                }
-                auto tmp = cols[j - 1][n + 2].subtract(*two_mid);
-                if (!tmp) {
-                    return make_error<Rational>(tmp.error());
-                }
-                auto d2 = tmp->add(cols[j - 1][n]);
-                if (!d2) {
-                    return make_error<Rational>(d2.error());
-                }
-                if (d2->is_zero()) {
-                    stalled = true;
-                    break;
-                }
-                auto prod = dprev2->multiply(*dprev1);
-                if (!prod) {
-                    return make_error<Rational>(prod.error());
-                }
-                auto frac = prod->divide(*d2);
-                if (!frac) {
-                    return make_error<Rational>(frac.error());
-                }
-                auto val = cols[j - 2][n + 1].add(*frac);
-                if (!val) {
-                    return make_error<Rational>(val.error());
-                }
-                col[n] = *val;
+    // θ_j^{(n)} = θ_{j-2}^{(n+1)}
+    //   + (Δθ_{j-2}^{(n+1)} · Δθ_{j-1}^{(n+1)}) / Δ²θ_{j-1}^{(n)} for an even j.
+    const auto even_entry = [&](const Columns& cols, std::size_t n) {
+        const auto older = std::span{cols[cols.size() - 2]}.subspan(n, 3);
+        const auto last = std::span{cols.back()}.subspan(n, 3);
+        const auto dprev2 = older[2].subtract(older[1]);
+        const auto dprev1 = last[2].subtract(last[1]);
+        return (last[2] - two.multiply(last[1]) + last[0]).and_then([&](const Rational& d2) -> Result<std::optional<Rational>> {
+            if (d2.is_zero()) {
+                return std::nullopt;
             }
+            return (older[1] + dprev2 * dprev1 / d2).transform([](const Rational& value) { return std::optional{value}; });
+        });
+    };
+    return deepest_even_entry({{s.begin(), s.end()}}, [&](const Columns& cols) {
+        const std::size_t j = cols.size();
+        const bool odd = j % 2 == 1;
+        const std::size_t base = j >= 2 ? std::min(cols.back().size(), cols[j - 2].size()) : cols.back().size();
+        const std::size_t shrink = odd ? 1U : 2U;
+        if (base <= shrink) {
+            return Result<std::optional<std::vector<Rational>>>{std::nullopt};  // no room for another column
         }
-        if (stalled) {
-            break;  // discard the partial column; keep those already formed
-        }
-        cols.push_back(std::move(col));
-    }
-    // Deepest even column that was fully formed; domain_error if only θ_0 exists.
-    std::size_t best = 0;
-    for (std::size_t c = 0; c < cols.size(); ++c) {
-        if (c % 2 == 0 && !cols[c].empty()) {
-            best = c;
-        }
-    }
-    if (best == 0) {
-        return make_error<Rational>(MathError::domain_error);
-    }
-    return cols[best][0];
+        // θ_j^{(n)} = θ_{j-2}^{(n+1)} + 1 / (θ_{j-1}^{(n+1)} - θ_{j-1}^{(n)}) for an odd j.
+        return column_of(base - shrink, [&](std::size_t n) { return odd ? reciprocal_difference(cols, n, one) : even_entry(cols, n); });
+    });
 }
 
 auto theta_on_doubles(std::span<const double> s) -> Result<double> {
@@ -1223,47 +949,12 @@ auto rho(std::span<const Rational> s) -> Result<Rational> {
     if (N < 3) {  // need ρ_2
         return make_error<Rational>(MathError::domain_error);
     }
-    std::vector<std::vector<Rational>> cols;
-    cols.emplace_back(s.begin(), s.end());  // ρ_0, length N
-    bool stalled = false;
-    for (std::size_t j = 1; j < N && !stalled; ++j) {
-        std::vector<Rational> col(N - j);
+    return deepest_even_entry({{s.begin(), s.end()}}, [&](const Columns& cols) {
+        const std::size_t j = cols.size();
         const Rational step = Rational::from_int(static_cast<std::int64_t>(j));  // x_{n+j}-x_n
-        for (std::size_t n = 0; n + j < N; ++n) {
-            auto denom = cols[j - 1][n + 1].subtract(cols[j - 1][n]);
-            if (!denom) {
-                return make_error<Rational>(denom.error());
-            }
-            if (denom->is_zero()) {
-                stalled = true;
-                break;
-            }
-            auto frac = step.divide(*denom);
-            if (!frac) {
-                return make_error<Rational>(frac.error());
-            }
-            const Rational prev2 = (j >= 2) ? cols[j - 2][n + 1] : Rational{};
-            auto val = prev2.add(*frac);
-            if (!val) {
-                return make_error<Rational>(val.error());
-            }
-            col[n] = *val;
-        }
-        if (stalled) {
-            break;
-        }
-        cols.push_back(std::move(col));
-    }
-    std::size_t best = 0;
-    for (std::size_t c = 0; c < cols.size(); ++c) {
-        if (c % 2 == 0 && !cols[c].empty()) {
-            best = c;
-        }
-    }
-    if (best == 0) {
-        return make_error<Rational>(MathError::domain_error);
-    }
-    return cols[best][0];
+        return j == N ? Result<std::optional<std::vector<Rational>>>{std::nullopt}
+                      : column_of(N - j, [&](std::size_t n) { return reciprocal_difference(cols, n, step); });
+    });
 }
 
 auto rho_on_doubles(std::span<const double> s) -> Result<double> {
@@ -1306,40 +997,22 @@ auto rho_on_doubles(std::span<const double> s) -> Result<double> {
 // --- Van Wijngaarden transformation -----------------------------------------
 
 auto van_wijngaarden(std::span<const Rational> a) -> Result<std::vector<Rational>> {
-    const std::size_t N = a.size();
-    if (N == 0) {
+    if (a.empty()) {
         return make_error<std::vector<Rational>>(MathError::domain_error);
     }
-    constexpr std::int64_t i64_max = std::numeric_limits<std::int64_t>::max();
-    const std::int64_t n = static_cast<std::int64_t>(N);
-    std::vector<Rational> b(N);
-    for (std::int64_t k = 1; k <= n; ++k) {
+    struct Partial {
+        Rational sum;
+        std::size_t power;  // 2^j
+    };
+    return try_transform(std::views::iota(1UZ, a.size() + 1), [&](std::size_t k) {
         // b_k = Σ_{j>=0, 2^j k <= N} 2^j a_{2^j k}.
-        Rational bk{};
-        std::int64_t p2 = 1;      // 2^j
-        std::int64_t idx = k;     // 2^j k
-        while (idx <= n) {
-            auto term = Rational::from_int(p2).multiply(a[static_cast<std::size_t>(idx) - 1]);
-            if (!term) {
-                return make_error<std::vector<Rational>>(term.error());
-            }
-            auto acc = bk.add(*term);
-            if (!acc) {
-                return make_error<std::vector<Rational>>(acc.error());
-            }
-            bk = *acc;
-            if (p2 > i64_max / 2) {
-                break;  // next power of two would overflow
-            }
-            p2 *= 2;
-            if (p2 > i64_max / k) {
-                break;  // next index 2^j k would overflow
-            }
-            idx = p2 * k;
-        }
-        b[static_cast<std::size_t>(k) - 1] = bk;
-    }
-    return b;
+        return try_while(Partial{Rational{}, 1}, [&](const Partial& x) { return x.power <= a.size() / k; }, [&](const Partial& x) {
+            const std::size_t index = x.power * k - 1;
+            return (x.sum + Rational::from_int(static_cast<std::int64_t>(x.power)).multiply(a[index])).transform([&](const Rational& sum) {
+                return Partial{sum, 2 * x.power};
+            });
+        }).transform([](const Partial& x) { return x.sum; });
+    });
 }
 
 auto van_wijngaarden_on_doubles(std::span<const double> a) -> Result<std::vector<double>> {

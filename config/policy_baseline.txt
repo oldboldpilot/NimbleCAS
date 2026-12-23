@@ -33,7 +33,7 @@ computed-subscript 1 src/doubledouble/doubledouble.cppm
 computed-subscript 2 src/dsp/dsp.cppm
 computed-subscript 12 src/dynamics/dynamics.cppm
 computed-subscript 16 src/exotics/exotics.cppm
-computed-subscript 96 src/extrapolation/extrapolation.cppm
+computed-subscript 56 src/extrapolation/extrapolation.cppm
 computed-subscript 5 src/fft/fft.cppm
 computed-subscript 1 src/finance/finance.cppm
 computed-subscript 6 src/fixedincome/fixedincome.cppm
@@ -196,7 +196,6 @@ error-by-hand 4 src/execdoc/execdoc.cpp
 error-by-hand 4 src/expand/expand.cppm
 error-by-hand 3 src/experiment/experiment.cpp
 error-by-hand 5 src/expr_operators/expr_operators.cpp
-error-by-hand 80 src/extrapolation/extrapolation.cppm
 error-by-hand 2 src/factor/factor.cpp
 error-by-hand 3 src/fft/fft.cppm
 error-by-hand 2 src/filters/design.cpp
