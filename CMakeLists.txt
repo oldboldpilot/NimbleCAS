@@ -1019,6 +1019,17 @@ target_link_libraries(thermofluid_tests
           nimblecas_core nimblecas_testing std_module)
 add_test(NAME thermofluid_tests COMMAND thermofluid_tests)
 
+add_library(nimblecas_modelica ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_modelica PUBLIC FILE_SET CXX_MODULES FILES src/modelica/modelica.cppm)
+target_sources(nimblecas_modelica PRIVATE src/modelica/modelica.cpp)
+target_link_libraries(nimblecas_modelica
+  PUBLIC nimblecas_simulation nimblecas_core std_module
+  PRIVATE nimblecas_symbolic nimblecas_evalnum)
+add_executable(modelica_tests tests/modelica_tests.cpp)
+target_link_libraries(modelica_tests
+  PRIVATE nimblecas_modelica nimblecas_simulation nimblecas_core nimblecas_testing std_module)
+add_test(NAME modelica_tests COMMAND modelica_tests)
+
 add_library(nimblecas_fields ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_fields PUBLIC FILE_SET CXX_MODULES FILES src/fields/fields.cppm)
 target_sources(nimblecas_fields PRIVATE src/fields/fields.cpp)
@@ -3792,6 +3803,7 @@ target_link_libraries(simulation_tests
 add_test(NAME simulation_tests COMMAND simulation_tests)
 nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
 nimblecas_add_fuzz(tape nimblecas_symbolic nimblecas_evalnum nimblecas_diff)
+nimblecas_add_fuzz(modelica nimblecas_modelica nimblecas_simulation)
 nimblecas_add_fuzz(thermofluid nimblecas_thermofluid nimblecas_simulation)
 nimblecas_add_fuzz(multibody nimblecas_multibody nimblecas_simulation nimblecas_quaternion)
 nimblecas_add_fuzz(blocks nimblecas_simulation nimblecas_linear_systems nimblecas_symbolic nimblecas_evalnum nimblecas_tape)
