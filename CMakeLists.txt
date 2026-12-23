@@ -1369,6 +1369,87 @@ target_sources(nimblecas_statinfer PUBLIC
 target_link_libraries(nimblecas_statinfer
   PUBLIC nimblecas_stats nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module)
 
+# ---- nimblecas.statbase : real matrices, sample summaries and tail probabilities ----
+add_library(nimblecas_statbase ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_statbase PUBLIC
+  FILE_SET CXX_MODULES FILES src/statbase/statbase.cppm)
+target_sources(nimblecas_statbase PRIVATE src/statbase/statbase.cpp)
+target_link_libraries(nimblecas_statbase
+  PUBLIC nimblecas_core std_module
+  PRIVATE nimblecas_special)
+
+# ---- nimblecas.regression : GLMs, ANOVA, multiple comparisons, robust and penalized regression ----
+add_library(nimblecas_regression ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_regression PUBLIC
+  FILE_SET CXX_MODULES FILES src/regression/regression.cppm)
+target_sources(nimblecas_regression PRIVATE
+  src/regression/glm.cpp
+  src/regression/anova.cpp
+  src/regression/robust.cpp)
+target_link_libraries(nimblecas_regression
+  PUBLIC nimblecas_statbase nimblecas_core std_module
+  PRIVATE nimblecas_rng)
+
+# ---- nimblecas.nonparametric : rank tests, goodness of fit, exact tests, resampling, KDE ----
+add_library(nimblecas_nonparametric ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_nonparametric PUBLIC
+  FILE_SET CXX_MODULES FILES src/nonparametric/nonparametric.cppm)
+target_sources(nimblecas_nonparametric PRIVATE
+  src/nonparametric/ranks.cpp
+  src/nonparametric/fit.cpp)
+target_link_libraries(nimblecas_nonparametric
+  PUBLIC nimblecas_statbase nimblecas_core std_module
+  PRIVATE nimblecas_special nimblecas_rng)
+
+# ---- nimblecas.multivariate : PCA, factor/canonical/discriminant analysis, MANOVA, clustering ----
+add_library(nimblecas_multivariate ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_multivariate PUBLIC
+  FILE_SET CXX_MODULES FILES src/multivariate/multivariate.cppm)
+target_sources(nimblecas_multivariate PRIVATE
+  src/multivariate/models.cpp
+  src/multivariate/cluster.cpp)
+target_link_libraries(nimblecas_multivariate
+  PUBLIC nimblecas_statbase nimblecas_core std_module
+  PRIVATE nimblecas_rng)
+
+# ---- nimblecas.timeseries : ARIMA, GARCH, smoothing, unit roots, VAR, decomposition ----
+add_library(nimblecas_timeseries ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_timeseries PUBLIC
+  FILE_SET CXX_MODULES FILES src/timeseries/timeseries.cppm)
+target_sources(nimblecas_timeseries PRIVATE
+  src/timeseries/series.cpp
+  src/timeseries/state.cpp)
+target_link_libraries(nimblecas_timeseries
+  PUBLIC nimblecas_statbase nimblecas_core std_module
+  PRIVATE nimblecas_optimize)
+
+# ---- nimblecas.survival : Kaplan-Meier, log-rank, Cox and parametric fits ----
+add_library(nimblecas_survival ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_survival PUBLIC
+  FILE_SET CXX_MODULES FILES src/survival/survival.cppm)
+target_sources(nimblecas_survival PRIVATE src/survival/survival.cpp)
+target_link_libraries(nimblecas_survival
+  PUBLIC nimblecas_statbase nimblecas_core std_module
+  PRIVATE nimblecas_special)
+
+# ---- nimblecas.bayes : conjugate families ----
+add_library(nimblecas_bayes ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_bayes PUBLIC
+  FILE_SET CXX_MODULES FILES src/bayes/bayes.cppm)
+target_sources(nimblecas_bayes PRIVATE src/bayes/bayes.cpp)
+target_link_libraries(nimblecas_bayes
+  PUBLIC nimblecas_statbase nimblecas_core std_module
+  PRIVATE nimblecas_special)
+
+# ---- nimblecas.experiment : designs, optimal exchange and power ----
+add_library(nimblecas_experiment ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_experiment PUBLIC
+  FILE_SET CXX_MODULES FILES src/experiment/experiment.cppm)
+target_sources(nimblecas_experiment PRIVATE src/experiment/experiment.cpp)
+target_link_libraries(nimblecas_experiment
+  PUBLIC nimblecas_statbase nimblecas_core std_module
+  PRIVATE nimblecas_rng nimblecas_special)
+
 # ---- nimblecas.symint : Expr-level symbolic integration (§7.19) ----
 add_library(nimblecas_symint ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_symint PUBLIC
@@ -3088,6 +3169,13 @@ target_link_libraries(floquet_tests
   PRIVATE nimblecas_floquet nimblecas_odesolve nimblecas_special nimblecas_core nimblecas_testing std_module)
 add_test(NAME floquet_tests COMMAND floquet_tests)
 nimblecas_add_fuzz(floquet nimblecas_odesolve nimblecas_special)
+foreach(module statbase regression nonparametric multivariate timeseries survival bayes experiment)
+  add_executable(${module}_tests tests/${module}_tests.cpp)
+  target_link_libraries(${module}_tests
+    PRIVATE nimblecas_${module} nimblecas_statbase nimblecas_core nimblecas_testing std_module)
+  add_test(NAME ${module}_tests COMMAND ${module}_tests)
+  nimblecas_add_fuzz(${module} nimblecas_statbase)
+endforeach()
 
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})

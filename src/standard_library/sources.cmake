@@ -5,6 +5,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_analytics.cpp
   src/standard_library/bind_angular_momentum.cpp
   src/standard_library/bind_bandsolve.cpp
+  src/standard_library/bind_bayes.cpp
   src/standard_library/bind_bigcombinatorics.cpp
   src/standard_library/bind_bigeigen.cpp
   src/standard_library/bind_bigfactor.cpp
@@ -36,6 +37,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_evalnum.cpp
   src/standard_library/bind_exotics.cpp
   src/standard_library/bind_expand.cpp
+  src/standard_library/bind_experiment.cpp
   src/standard_library/bind_extrapolation.cpp
   src/standard_library/bind_factor.cpp
   src/standard_library/bind_fft.cpp
@@ -75,6 +77,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_mechanics.cpp
   src/standard_library/bind_mmstrat.cpp
   src/standard_library/bind_montecarlo.cpp
+  src/standard_library/bind_nonparametric.cpp
   src/standard_library/bind_normal_forms.cpp
   src/standard_library/bind_nuclear.cpp
   src/standard_library/bind_numbertheory.cpp
@@ -101,6 +104,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_ratint.cpp
   src/standard_library/bind_reader.cpp
   src/standard_library/bind_recurrence.cpp
+  src/standard_library/bind_regression.cpp
   src/standard_library/bind_resultant.cpp
   src/standard_library/bind_riskextra.cpp
   src/standard_library/bind_rng.cpp
@@ -120,17 +124,20 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_spectra.cpp
   src/standard_library/bind_spectral.cpp
   src/standard_library/bind_splitfield.cpp
+  src/standard_library/bind_statbase.cpp
   src/standard_library/bind_statinfer.cpp
   src/standard_library/bind_stationary.cpp
   src/standard_library/bind_statistical_mechanics.cpp
   src/standard_library/bind_stats.cpp
   src/standard_library/bind_stochastic.cpp
   src/standard_library/bind_stochastic_calculus.cpp
+  src/standard_library/bind_survival.cpp
   src/standard_library/bind_svd.cpp
   src/standard_library/bind_symbolic.cpp
   src/standard_library/bind_symconst.cpp
   src/standard_library/bind_symint.cpp
   src/standard_library/bind_tensor_algebra.cpp
+  src/standard_library/bind_timeseries.cpp
   src/standard_library/bind_transforms.cpp
   src/standard_library/bind_umbral.cpp
   src/standard_library/bind_vectorcalc.cpp
@@ -149,6 +156,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_analytics
   nimblecas_angular_momentum
   nimblecas_bandsolve
+  nimblecas_bayes
   nimblecas_bigalgnum
   nimblecas_bigcombinatorics
   nimblecas_bigeigen
@@ -182,6 +190,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_evalnum
   nimblecas_exotics
   nimblecas_expand
+  nimblecas_experiment
   nimblecas_extrapolation
   nimblecas_factor
   nimblecas_fft
@@ -221,6 +230,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_mechanics
   nimblecas_mmstrat
   nimblecas_montecarlo
+  nimblecas_nonparametric
   nimblecas_normal_forms
   nimblecas_nuclear
   nimblecas_numbertheory
@@ -249,6 +259,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_ratint
   nimblecas_reader
   nimblecas_recurrence
+  nimblecas_regression
   nimblecas_resultant
   nimblecas_riskextra
   nimblecas_rng
@@ -268,6 +279,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_spectra
   nimblecas_spectral
   nimblecas_splitfield
+  nimblecas_statbase
   nimblecas_statinfer
   nimblecas_stationary
   nimblecas_statistical_mechanics
@@ -275,11 +287,13 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_stochastic
   nimblecas_stochastic_calculus
   nimblecas_surfaces
+  nimblecas_survival
   nimblecas_svd
   nimblecas_symbolic
   nimblecas_symconst
   nimblecas_symint
   nimblecas_tensor_algebra
+  nimblecas_timeseries
   nimblecas_transforms
   nimblecas_umbral
   nimblecas_vectorcalc
