@@ -199,8 +199,9 @@ target_link_libraries(nimblecas_combinatorics
 add_library(nimblecas_orthopoly ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_orthopoly PUBLIC
   FILE_SET CXX_MODULES FILES src/orthopoly/orthopoly.cppm)
+target_sources(nimblecas_orthopoly PRIVATE src/orthopoly/orthopoly.cpp)
 target_link_libraries(nimblecas_orthopoly
-  PUBLIC nimblecas_ratpoly nimblecas_core std_module)
+  PUBLIC nimblecas_bigratpoly nimblecas_bigrational nimblecas_ratpoly nimblecas_core std_module)
 
 # ---- nimblecas.spectral : spectral methods (Galerkin/collocation/Fourier/SEM/DG) ----
 add_library(nimblecas_spectral ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -869,8 +870,9 @@ target_link_libraries(nimblecas_pde
 add_library(nimblecas_pfd ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_pfd PUBLIC
   FILE_SET CXX_MODULES FILES src/pfd/pfd.cppm)
+target_sources(nimblecas_pfd PRIVATE src/pfd/pfd.cpp)
 target_link_libraries(nimblecas_pfd
-  PUBLIC nimblecas_ratpoly nimblecas_core std_module)
+  PUBLIC nimblecas_bigratpoly nimblecas_bigrational nimblecas_ratpoly nimblecas_core std_module)
 
 # ---- nimblecas.resultant : resultant & discriminant over Q[x] ----
 add_library(nimblecas_resultant ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -2710,6 +2712,8 @@ nimblecas_add_fuzz(bigfactor nimblecas_fuzz_exact)
 nimblecas_add_fuzz(contfrac nimblecas_fuzz_exact)
 nimblecas_add_fuzz(pade nimblecas_fuzz_exact nimblecas_powerseries)
 nimblecas_add_fuzz(series nimblecas_fuzz_exact)
+nimblecas_add_fuzz(orthopoly nimblecas_fuzz_exact)
+nimblecas_add_fuzz(pfd nimblecas_fuzz_exact)
 nimblecas_add_fuzz(diff nimblecas_fuzz_exact nimblecas_evalnum)
 nimblecas_add_fuzz(powerseries nimblecas_fuzz_exact)
 nimblecas_add_fuzz(bigpowerseries nimblecas_fuzz_exact)

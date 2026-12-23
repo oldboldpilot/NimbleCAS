@@ -80,13 +80,11 @@ numeric
 ode
 optimize
 optstrat
-orthopoly
 parallel
 pde
 pdeham
 pdenum
 perturbation
-pfd
 planning
 planning_dist
 plugin
