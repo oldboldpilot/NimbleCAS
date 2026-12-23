@@ -25,6 +25,45 @@ named after their inventors: Bentley (k-d tree); Nievergelt, Hinterberger and Se
 - `GridFile`: `make`, `insert`, `erase`, `at`, `within`, `size`, `cells`, `buckets`, `valid`.
 - `InvertedFile`: `insert`, `erase`, `size`, `with`, `keys_of`, `matching`.
 
+## Signatures
+
+Declarations as in `src/spatial_index/spatial_index.cppm`, without their comments.
+
+```cpp
+using Point = std::vector<double>;
+using Indices = std::vector<std::size_t>;
+struct Box { Point low; Point high; };
+struct Neighbour { std::size_t index; double distance; };
+Result<KdTree> KdTree::make(std::vector<Point> points);
+std::size_t KdTree::size() const;
+Result<Indices> KdTree::within(const Box& box) const;
+Result<Indices> KdTree::within_distance(const Point& centre, double radius) const;
+Result<std::vector<Neighbour>> KdTree::nearest(const Point& centre, std::size_t k = 1) const;
+Result<RangeTree> RangeTree::make(std::span<const Point> points);
+std::size_t RangeTree::size() const;
+Result<std::size_t> RangeTree::count(const Box& box) const;
+Result<Indices> RangeTree::within(const Box& box) const;
+Result<IntervalTree> IntervalTree::make(std::vector<std::pair<double, double>> intervals);
+std::size_t IntervalTree::size() const;
+Result<Indices> IntervalTree::containing(double x) const;
+Result<Indices> IntervalTree::meeting(double low, double high) const;
+Result<GridFile> GridFile::make(std::size_t dimensions, std::size_t capacity = 32);
+Result<bool> GridFile::insert(const Point& point, std::uint64_t name);
+Result<bool> GridFile::erase(const Point& point, std::uint64_t name);
+Result<std::vector<std::uint64_t>> GridFile::at(const Point& point) const;
+Result<std::vector<std::uint64_t>> GridFile::within(const Box& box) const;
+std::size_t GridFile::size() const;
+std::size_t GridFile::cells() const;
+std::size_t GridFile::buckets() const;
+bool GridFile::valid() const;
+bool InvertedFile::insert(std::uint64_t record, std::set<std::string> keys);
+bool InvertedFile::erase(std::uint64_t record);
+std::size_t InvertedFile::size() const;
+std::vector<std::uint64_t> InvertedFile::with(std::string_view key) const;
+std::set<std::string> InvertedFile::keys_of(std::uint64_t record) const;
+std::vector<std::uint64_t> InvertedFile::matching(const std::set<std::string>& all, const std::set<std::string>& any = {}, const std::set<std::string>& none = {}) const;
+```
+
 ## Limits
 
 - A coordinate is bad if it is NaN, infinite, or above 1e150 in absolute value.
@@ -54,12 +93,15 @@ named after their inventors: Bentley (k-d tree); Nievergelt, Hinterberger and Se
 
 ## Example
 
+From `tests/spatial_index_tests.cpp`, in the `intervals` test:
+
 ```cpp
-auto tree = IntervalTree::make(
-    {{15, 20}, {10, 30}, {17, 19}, {5, 20}, {12, 15}, {30, 40}}).value();
-auto at15 = tree.containing(15).value();   // {0, 1, 3, 4}
-auto at21 = tree.meeting(21, 23).value();  // {1}
+const auto tree = IntervalTree::make({{15, 20}, {10, 30}, {17, 19}, {5, 20}, {12, 15}, {30, 40}}).value();
+t.expect(tree.containing(15).value() == Indices{0, 1, 3, 4} && tree.containing(30).value() == Indices{1, 5} && tree.containing(4)->empty(), "points");
+t.expect(tree.meeting(14, 16).value() == Indices{0, 1, 3, 4} && tree.meeting(21, 23).value() == Indices{1} && tree.meeting(9, 8)->empty(), "intervals");
 ```
+
+`containing(15)` finds the intervals 0, 1, 3 and 4, and `meeting(21, 23)` finds only interval 1. (Indentation is removed.)
 
 ## See also
 
