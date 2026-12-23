@@ -81,7 +81,7 @@ auto sturm(std::int64_t q, std::int64_t w, double end, std::int64_t kind) -> fuz
             double energy = 0;
             constexpr int points = 2000;  // Simpson
             for (int k = 0; k <= points; ++k) {
-                const double x = end * k / points;
+                const double x = std::min(end, end * k / points);  // rounding could pass the end
                 const double weight = (k == 0 || k == points ? 1 : k % 2 == 1 ? 4 : 2) * end / (3 * points);
                 const double u = value(modes->at(i).function, x, 0);
                 const double v = value(modes->at(j).function, x, 0);
