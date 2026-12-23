@@ -3362,6 +3362,19 @@ target_link_libraries(fractals_tests
 add_test(NAME fractals_tests COMMAND fractals_tests)
 nimblecas_add_fuzz(fractals nimblecas_planar_systems)
 
+# ---- nimblecas.hamiltonian_systems : symplectic integrators and Melnikov function ----
+add_library(nimblecas_hamiltonian_systems ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_hamiltonian_systems PUBLIC
+  FILE_SET CXX_MODULES FILES src/hamiltonian_systems/hamiltonian_systems.cppm)
+target_sources(nimblecas_hamiltonian_systems PRIVATE src/hamiltonian_systems/hamiltonian_systems.cpp)
+target_link_libraries(nimblecas_hamiltonian_systems
+  PUBLIC nimblecas_core nimblecas_odesolve std_module)
+add_executable(hamiltonian_systems_tests tests/hamiltonian_systems_tests.cpp)
+target_link_libraries(hamiltonian_systems_tests
+  PRIVATE nimblecas_hamiltonian_systems nimblecas_odesolve nimblecas_core nimblecas_testing std_module)
+add_test(NAME hamiltonian_systems_tests COMMAND hamiltonian_systems_tests)
+nimblecas_add_fuzz(hamiltonian_systems nimblecas_odesolve)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
