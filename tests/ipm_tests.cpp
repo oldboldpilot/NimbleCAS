@@ -142,6 +142,34 @@ auto main() -> int {
                   t.expect(r.has_value() && r->status == IpmStatus::infeasible,
                            "status is detected as infeasible");
               })
+        .test("a_large_solution_is_optimal_not_unbounded",
+              [](TestContext& t) {
+                  // x = b is the only feasible point.
+                  auto r = solve_ipm({{1.0}}, {1e14}, {1.0});
+                  t.expect(!r || r->status == IpmStatus::optimal, "not unbounded");
+                  auto s = solve_ipm({{1.0}}, {5.0}, {1e14});
+                  t.expect(!s || s->status == IpmStatus::optimal, "not infeasible");
+              })
+        .test("a_row_that_cannot_reach_a_negative_side",
+              [](TestContext& t) {
+                  auto r = solve_ipm({{0.0}}, {-1.0}, {0.0});
+                  t.expect(r && r->status == IpmStatus::infeasible, "0 x = -1");
+              })
+        .test("a_ray_does_not_make_an_infeasible_problem_unbounded",
+              [](TestContext& t) {
+                  auto r = solve_ipm({{1.0, -1.0, 0.0}, {0.0, 0.0, 1.0}}, {0.0, -1.0},
+                                     {-1.0, 0.0, 0.0});
+                  t.expect(r && r->status == IpmStatus::infeasible, "x3 = -1 has no solution");
+              })
+        .test("a_constraint_given_twice",
+              [](TestContext& t) {
+                  // max x subject to x <= 2, twice: the two rows merge at the vertex.
+                  auto r = solve_ipm({{1.0, 1.0, 0.0}, {1.0, 0.0, 1.0}}, {2.0, 2.0},
+                                     {-1.0, 0.0, 0.0});
+                  t.expect(r && r->status == IpmStatus::optimal &&
+                               std::abs(r->objective + 2.0) < 1e-6,
+                           "optimum -2");
+              })
         .test("domain_errors",
               [](TestContext& t) {
                   const std::vector<std::vector<double>> A{{1, 1, 1, 0}, {1, 2, 0, 1}};
