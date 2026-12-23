@@ -32,7 +32,6 @@ fixedincome
 forms
 futures
 fxstrat
-gpu
 hmm
 hyptest
 integrate

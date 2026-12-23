@@ -2433,6 +2433,41 @@ auto main() -> int {
                 }
             }
         })
+        .test("gpu_csr_that_reaches_outside_its_arrays_is_refused",
+              [](TestContext& t) {
+                  const std::vector<double> b{1.0, 1.0};
+                  const std::vector<double> values{2.0, 2.0};
+                  const std::vector<int> diagonal{0, 1};
+                  const auto cg = [&](const std::vector<int>& rows, const std::vector<int>& cols) {
+                      const auto r = gpu::cg_csr(rows, cols, values, b);
+                      return !r && r.error() == MathError::domain_error;
+                  };
+                  const auto bfs = [](const std::vector<int>& rows, const std::vector<int>& cols) {
+                      const auto r = gpu::bfs(rows, cols, 0);
+                      return !r && r.error() == MathError::gpu_error;
+                  };
+                  const std::vector<int> rows{0, 1, 2};
+                  t.expect(!cg(rows, diagonal), "a diagonal matrix is accepted");
+                  t.expect(!bfs(rows, diagonal), "a graph with loops is accepted");
+                  for (const auto& cols : {std::vector{0, 2}, std::vector{0, -1}}) {
+                      t.expect(cg(rows, cols), "cg: a column outside the matrix");
+                      t.expect(bfs(rows, cols), "bfs: a neighbour outside the graph");
+                  }
+                  for (const auto& bad : {std::vector{0, 1, 3}, std::vector{0, 2, 1},
+                                          std::vector{-1, 1, 2}}) {
+                      t.expect(cg(bad, diagonal), "cg: row offsets outside the arrays");
+                      t.expect(bfs(bad, diagonal), "bfs: row offsets outside the arrays");
+                  }
+              })
+        .test("gpu_dawson_of_a_large_argument_is_one_over_twice_it",
+              [](TestContext& t) {
+                  const std::vector<double> x{1e3, -1.304927266077045e288, 1e300};
+                  const auto r = gpu::dawson_batch(x);
+                  t.expect(r.has_value(), "large arguments are in the domain");
+                  for (const auto& [xi, value] : std::views::zip(x, r.value_or(x))) {
+                      t.expect(std::abs(2.0 * xi * value - 1.0) < 1e-6, "F(x) ~ 1/(2x)");
+                  }
+              })
         .test("gpu_index_probe_matches_the_cpu_kernel_bit_for_bit",
               [](nimblecas::testing::TestContext& t) {
                   // The whole justification for the GPU path is that it computes exactly what

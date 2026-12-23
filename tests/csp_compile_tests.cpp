@@ -333,7 +333,7 @@ auto main() -> int {
                   auto cs = emit(w, cu);
                   t.expect(cs.has_value(), "the CUDA local search emits");
                   t.expect(cs.has_value() &&
-                               cs->contains("bool " + entry_point_name(cu) + "(long long* out)"),
+                               cs->contains("bool " + entry_point_name(cu) + "(nc_span<long long> out)"),
                            "and defines a host launcher with exactly the promised name");
                   t.expect(cs.has_value() && cs->contains("cudaMemcpy"),
                            "which actually copies the results back");
