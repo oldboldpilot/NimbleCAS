@@ -531,6 +531,19 @@ target_link_libraries(nimblecas_bigmatrix
   PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_matrix nimblecas_ratpoly
          nimblecas_core std_module)
 
+# ---- nimblecas.graph : exact algorithms on explicit finite graphs ----
+add_library(nimblecas_graph ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph/graph.cppm)
+target_sources(nimblecas_graph PRIVATE
+  src/graph/graph.cpp
+  src/graph/graph_paths.cpp
+  src/graph/graph_matching.cpp
+  src/graph/graph_exact.cpp)
+target_link_libraries(nimblecas_graph
+  PUBLIC nimblecas_bigint nimblecas_core std_module
+  PRIVATE nimblecas_bigmatrix nimblecas_bigrational)
+
 # ---- nimblecas.bigfrobenius : minimal polynomial / invariant factors over BigRational (unbounded) --
 add_library(nimblecas_bigfrobenius ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_bigfrobenius PUBLIC
@@ -2148,6 +2161,11 @@ target_link_libraries(maxsat_tests
   PRIVATE nimblecas_maxsat nimblecas_core nimblecas_testing std_module)
 add_test(NAME maxsat_tests COMMAND maxsat_tests)
 
+add_executable(graph_tests tests/graph_tests.cpp)
+target_link_libraries(graph_tests
+  PRIVATE nimblecas_graph nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME graph_tests COMMAND graph_tests)
+
 add_executable(search_tests tests/search_tests.cpp)
 target_link_libraries(search_tests
   PRIVATE nimblecas_search nimblecas_parallel nimblecas_core nimblecas_testing std_module)
@@ -2449,6 +2467,7 @@ nimblecas_add_fuzz(library nimblecas_fuzz_exact)
 nimblecas_add_fuzz(catalog)
 nimblecas_add_fuzz(umbral nimblecas_fuzz_exact)
 nimblecas_add_fuzz(fractional nimblecas_fuzz_exact)
+nimblecas_add_fuzz(graph nimblecas_bigint)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)

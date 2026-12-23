@@ -1192,6 +1192,56 @@ erfi_batch	inline auto erfi_batch(std::span<const double> x) -> Result<std::vect
 dilog_batch	inline auto dilog_batch(std::span<const double> x) -> Result<std::vector<double>>	
 sde_gbm_terminal_batch	inline auto sde_gbm_terminal_batch(double x0, double mu, double sigma, double T, std::uint64_t steps, std::uint64_t paths, std::uint64_t seed, SdeGpuScheme scheme = SdeGpuScheme::euler_maruyama) -> Result<std::vector<double>>	
 sde_ou_terminal_batch	inline auto sde_ou_terminal_batch(double x0, double kappa, double theta, double sigma, double T, std::uint64_t steps, std::uint64_t paths, std::uint64_t seed, SdeGpuScheme scheme = SdeGpuScheme::euler_maruyama) -> Result<std::vector<double>>	)text",
+R"text(graph	docs/reference/graph.md	Exact algorithms on explicit graphs: components, cuts, shortest paths, flows, matchings, colouring and clique with stated bounds, spanning tree counts, chromatic polynomial, isomorphism; answers carry certificates where they have one.
+Edge	struct Edge	
+Graph	class Graph	A finite multigraph: self-loops and parallel edges are allowed and keep their own ids.
+Graph::make	static auto make(std::size_t vertex_count, std::vector<Edge> edges, Directedness directedness = Directedness::undirected) -> Result<Graph>	domain_error if an endpoint is not below vertex_count; not_implemented beyond the limits.
+Graph::vertex_count	auto vertex_count() const noexcept -> std::size_t	
+Graph::edge_count	auto edge_count() const noexcept -> std::size_t	
+Graph::edges	auto edges() const noexcept -> std::span<const Edge>	
+Graph::is_directed	auto is_directed() const noexcept -> bool	
+Graph::to_string	auto to_string() const -> std::string	"directed n=3 {0-1:5, 1-2:1}", for reports.
+complete_graph	auto complete_graph(std::size_t n) -> Result<Graph>	
+cycle_graph	auto cycle_graph(std::size_t n) -> Result<Graph>	
+path_graph	auto path_graph(std::size_t n) -> Result<Graph>	
+petersen_graph	auto petersen_graph() -> Result<Graph>	Outer 5-cycle 0..4, spokes i -- i+5, inner pentagram on 5..9.
+grid_graph	auto grid_graph(std::size_t rows, std::size_t cols) -> Result<Graph>	Vertex (r, c) has id r * cols + c.
+Components	struct Components	
+connected_components	auto connected_components(const Graph& g) -> Result<Components>	Connectivity ignoring edge directions. Components are numbered by their smallest vertex.
+strongly_connected_components	auto strongly_connected_components(const Graph& g) -> Result<Components>	Directed only. Numbered in a topological order of the condensation: an edge u -> v implies label[u] <= label[v].
+TopologicalOrder	struct TopologicalOrder	Exactly one of the two is non-empty, unless the graph has no vertices.
+topological_order	auto topological_order(const Graph& g) -> Result<TopologicalOrder>	Directed only.
+CutStructure	struct CutStructure	
+cut_structure	auto cut_structure(const Graph& g) -> Result<CutStructure>	Undirected only. Edges and vertices whose removal increases the number of components.
+Bipartition	struct Bipartition	
+bipartition	auto bipartition(const Graph& g) -> Result<Bipartition>	Undirected only. The smallest vertex of each component is on side 0.
+EulerWalk	struct EulerWalk	
+euler_walk	auto euler_walk(const Graph& g) -> Result<std::optional<EulerWalk>>	An Euler circuit if one exists, otherwise an Euler path, otherwise nullopt. Isolated vertices are ignored.
+SpanningForest	struct SpanningForest	
+minimum_spanning_forest	auto minimum_spanning_forest(const Graph& g) -> Result<SpanningForest>	Undirected only. A spanning forest of least total weight; overflow if that total does not fit.
+ShortestPaths	struct ShortestPaths	
+bellman_ford	auto bellman_ford(const Graph& g, Vertex source) -> Result<ShortestPaths>	Single-source shortest paths with weights of either sign. An undirected edge can be walked both ways, so a reachable negative one is itself a negative cycle {e, e}. domain_error if source is not a vertex.
+AllPairsPaths	struct AllPairsPaths	
+floyd_warshall	auto floyd_warshall(const Graph& g) -> Result<AllPairsPaths>	Floyd-Warshall. not_implemented above 1024 vertices; overflow if any distance does not fit.
+MaxFlow	struct MaxFlow	
+max_flow	auto max_flow(const Graph& g, Vertex source, Vertex sink) -> Result<MaxFlow>	Weights are capacities (domain_error if negative). An undirected edge carries flow either way. domain_error unless source and sink are two different vertices.
+CostFlow	struct CostFlow	
+min_cost_flow	auto min_cost_flow(const Graph& g, std::span<const std::int64_t> cost, Vertex source, Vertex sink, std::optional<std::int64_t> limit = std::nullopt) -> Result<CostFlow>	Directed only. Weights are capacities and cost[e] is the price of one unit on edge e. Sends min(limit, maximum flow) units, or the maximum flow without a limit, at the least total cost. domain_error for a negative capacity or limit, or cost.size() != edge_count(); not_implemented if edges of positive capacity form a cycle of negative cost; not_converged if the augmenting paths exceed the work budget.
+BipartiteMatching	struct BipartiteMatching	
+bipartite_matching	auto bipartite_matching(const Graph& g) -> Result<BipartiteMatching>	Undirected only; domain_error if the graph is not bipartite.
+Matching	struct Matching	
+maximum_matching	auto maximum_matching(const Graph& g) -> Result<Matching>	Undirected only (Edmonds' blossom algorithm). Self-loops never match. not_implemented above 4096 vertices.
+Assignment	struct Assignment	
+assignment	auto assignment(std::span<const std::vector<std::int64_t>> cost) -> Result<Assignment>	Least total cost[r][column[r]] (Hungarian algorithm). domain_error if the rows differ in length or outnumber the columns; not_implemented above 1024 columns; overflow if the total does not fit.
+Colouring	struct Colouring	
+Colouring::chromatic_number	auto chromatic_number() const -> std::optional<std::size_t>	nullopt: unknown, the node budget was spent with lower_bound < colours.
+optimal_colouring	auto optimal_colouring(const Graph& g, std::uint64_t node_budget = kDefaultNodeBudget) -> Result<Colouring>	Undirected only; domain_error for a self-loop; not_implemented above 1024 vertices. The budget counts the colour choices of the branch and bound.
+Clique	struct Clique	
+Clique::clique_number	auto clique_number() const -> std::optional<std::size_t>	nullopt: unknown, the node budget was spent with vertices.size() < upper_bound.
+maximum_clique	auto maximum_clique(const Graph& g, std::uint64_t node_budget = kDefaultNodeBudget) -> Result<Clique>	Undirected only; self-loops are ignored; not_implemented above 1024 vertices.
+spanning_tree_count	auto spanning_tree_count(const Graph& g) -> Result<BigInt>	Kirchhoff's theorem, exact. Undirected only; parallel edges give different trees; weights are ignored. domain_error without vertices; not_implemented above 128 vertices.
+chromatic_polynomial	auto chromatic_polynomial(const Graph& g) -> Result<std::vector<std::int64_t>>	Coefficients of the chromatic polynomial, constant term first, n + 1 of them (all zero for a graph with a self-loop). Undirected only; not_implemented above 10 vertices.
+find_isomorphism	auto find_isomorphism(const Graph& g, const Graph& h, std::uint64_t node_budget = kDefaultNodeBudget) -> Result<std::optional<std::vector<Vertex>>>	A bijection m with as many edges u -> v in g as m[u] -> m[v] in h, or nullopt if there is none. Weights are ignored; graphs of different directedness are a domain_error. not_implemented above 64 vertices; not_converged when the node budget is spent.)text",
 R"text(hmm	docs/reference/hmm.md	Discrete hidden Markov models exact over `Q`: Forward/Backward, posteriors (smoothing), Viterbi, Baum–Welch; `forward_scaled` numerical alternative; honest `overflow` at the int64 ceiling.
 HiddenMarkovModel	class HiddenMarkovModel	HiddenMarkovModel — N hidden states, M observation symbols, all exact over Q. Constructed only through make(), which performs the validity check (dimensions + row-stochasticity over Q). The stored pi/A/B are therefore always a valid model.
 HiddenMarkovModel::make	static auto make(std::vector<Rational> initial, Matrix transition, Matrix emission) -> Result<HiddenMarkovModel>	Build and VALIDATE a model. `initial` is pi (length N >= 1), `transition` is A (N x N), `emission` is B (N x M, M >= 1). Fails with domain_error on a dimension mismatch, a non-probability pi (an entry < 0 or a sum != 1), or a non-row-stochastic A or B. Propagates overflow from the exact row sums.

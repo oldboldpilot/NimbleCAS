@@ -89,6 +89,9 @@ auto numbers(const BigRational& q, std::int64_t n, std::uint64_t u, double x) ->
     if (as_double(Value{q}) != q.to_double() || exact_number(Value{x}) || exact_number(to_value(q)) != q) {
         return "as_double or exact_number";
     }
+    if (Value{q}.get<BigRational>() != q || Value{q}.get<double>() || std::get<BigRational>(Value{q}.storage()) != q) {
+        return "get or storage";
+    }
     // An integer converts exactly when it is in the range of the type.
     const auto small = Conversion<std::int8_t>::from(Conversion<std::int64_t>::to(n));
     const bool fits = n >= -128 && n <= 127;
