@@ -3395,7 +3395,7 @@ transpose	auto transpose(const RealMatrix& a) -> Result<RealMatrix>	domain_error
 solve	auto solve(const RealMatrix& a, const RealMatrix& b) -> Result<RealMatrix>	x with a x = b, by LU with partial pivoting; domain_error if a is singular to working precision.
 expm	auto expm(const RealMatrix& a) -> Result<RealMatrix>	exp(a), by the Pade approximant of degree 13 with scaling and squaring.
 eigenvalues	auto eigenvalues(const RealMatrix& a) -> Result<std::vector<Complex>>	
-SingularValues	struct SingularValues	a = u diag(s) v' with k = min(rows, cols) singular values, decreasing. Columns of u (of v when a has fewer rows than columns) that belong to a value of exactly 0 are zero. By one-sided Jacobi: nimblecas::svd does not converge on some rank-deficient matrices that arise here.
+SingularValues	struct SingularValues	a = u diag(s) v' with k = min(rows, cols) singular values, decreasing. Columns of u (of v when a has fewer rows than columns) that belong to a value of exactly 0 are zero, where nimblecas::svd completes them to a basis. By one-sided Jacobi.
 thin_svd	auto thin_svd(const RealMatrix& a) -> Result<SingularValues>	
 RankDecision	struct RankDecision	How a rank was decided: a direction counts if its pivot exceeds `threshold`.
 rank_of	auto rank_of(const RealMatrix& a, double tolerance = 1e-10) -> Result<RankDecision>	Rank by Householder QR with column pivoting; a pivot counts if above tolerance * max(1, |a|_F).
