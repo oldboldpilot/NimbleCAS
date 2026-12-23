@@ -73,6 +73,59 @@ template <typename T>
     return std::unexpected(err);
 }
 
+// A step over the elements of a range that stops at the first error. With and_then, transform and
+// or_else they cover the cases where an error would otherwise be forwarded by hand.
+
+// What f returns for an element of R, after the arguments A: a Result.
+template <typename F, typename R, typename... A>
+using StepResult = std::remove_cvref_t<std::invoke_result_t<F&, A..., std::ranges::range_reference_t<R>>>;
+
+// { f(x) for each x }, or the first error. f returns a Result.
+template <std::ranges::input_range R, typename F>
+[[nodiscard]] constexpr auto try_transform(R&& range, F f)
+    -> std::expected<std::vector<typename StepResult<F, R>::value_type>, typename StepResult<F, R>::error_type> {
+    std::vector<typename StepResult<F, R>::value_type> values;
+    if constexpr (std::ranges::sized_range<R>) {
+        values.reserve(static_cast<std::size_t>(std::ranges::size(range)));
+    }
+    for (auto&& x : range) {
+        auto step = std::invoke(f, std::forward<decltype(x)>(x));
+        if (!step) {
+            return std::unexpected(std::move(step).error());
+        }
+        values.push_back(*std::move(step));
+    }
+    return values;
+}
+
+// f(...f(f(start, x0), x1)..., xn), or the first error. f takes the accumulator by value and
+// returns a Result of its type; for an empty range the result is start.
+template <std::ranges::input_range R, typename T, typename F>
+[[nodiscard]] constexpr auto try_fold(R&& range, T start, F f) -> StepResult<F, R, T> {
+    static_assert(std::same_as<typename StepResult<F, R, T>::value_type, T>, "f returns a Result of the accumulator");
+    StepResult<F, R, T> sum{std::move(start)};
+    for (auto&& x : range) {
+        sum = std::invoke(f, *std::move(sum), std::forward<decltype(x)>(x));
+        if (!sum) {
+            break;
+        }
+    }
+    return sum;
+}
+
+// The values of several results as a tuple, or the error of the first that failed. The arguments
+// have all been computed: where a later one must not run after an error, use and_then.
+template <typename E, typename... Ts>
+[[nodiscard]] constexpr auto zip_results(std::expected<Ts, E>... results)
+    -> std::expected<std::tuple<Ts...>, E> {
+    std::optional<E> error;
+    static_cast<void>(((results.has_value() || (error.emplace(results.error()), false)) && ...));
+    if (error) {
+        return std::unexpected(*std::move(error));
+    }
+    return std::tuple<Ts...>{*std::move(results)...};
+}
+
 // ---------------------------------------------------------------------------
 // Copy-on-write pointer (Rule 22).
 //

@@ -34,6 +34,7 @@ auto bind_diff(Library& library) -> void;
 auto bind_diffgeom(Library& library) -> void;
 auto bind_diophantine(Library& library) -> void;
 auto bind_doubledouble(Library& library) -> void;
+auto bind_draw(Library& library) -> void;
 auto bind_dsp(Library& library) -> void;
 auto bind_dynamics(Library& library) -> void;
 auto bind_eigen(Library& library) -> void;
@@ -168,6 +169,7 @@ auto bind_all(Library& library) -> void {
     bind_diffgeom(library);
     bind_diophantine(library);
     bind_doubledouble(library);
+    bind_draw(library);
     bind_dsp(library);
     bind_dynamics(library);
     bind_eigen(library);

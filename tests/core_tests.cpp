@@ -61,5 +61,43 @@ auto main() -> int {
                   t.expect_eq(nimblecas::to_string_view(r.error()),
                               std::string_view{"division by zero"}, "error renders to text");
               })
+        .test("try_transform_stops_at_the_first_error",
+              [](TestContext& t) {
+                  int calls = 0;
+                  const auto inverse = [&](double x) {
+                      ++calls;
+                      return divide(1.0, x);
+                  };
+                  const auto all = nimblecas::try_transform(std::array{1.0, 2.0, 4.0}, inverse);
+                  t.expect(all && *all == std::vector{1.0, 0.5, 0.25}, "every value in order");
+                  calls = 0;
+                  const auto stopped = nimblecas::try_transform(std::array{1.0, 0.0, 4.0}, inverse);
+                  t.expect(!stopped && stopped.error() == MathError::division_by_zero, "the error");
+                  t.expect_eq(calls, 2, "nothing runs after the error");
+                  const auto none = nimblecas::try_transform(std::vector<double>{}, inverse);
+                  t.expect(none && none->empty(), "an empty range");
+              })
+        .test("try_fold_stops_at_the_first_error",
+              [](TestContext& t) {
+                  const auto quotient = [](double sum, double x) { return divide(sum, x); };
+                  const auto left = nimblecas::try_fold(std::array{2.0, 5.0}, 100.0, quotient);
+                  t.expect(left && *left == 10.0, "(100 / 2) / 5");
+                  const auto stopped = nimblecas::try_fold(std::array{2.0, 0.0, 5.0}, 100.0, quotient);
+                  t.expect(!stopped && stopped.error() == MathError::division_by_zero, "the error");
+                  const auto none = nimblecas::try_fold(std::vector<double>{}, 7.0, quotient);
+                  t.expect(none && *none == 7.0, "an empty range gives the start");
+              })
+        .test("zip_results_keeps_the_first_error",
+              [](TestContext& t) {
+                  const auto both = nimblecas::zip_results(divide(6.0, 2.0), Result<std::string>{"a"});
+                  t.expect(both && *both == std::tuple{3.0, std::string{"a"}}, "both values");
+                  const auto failed = nimblecas::zip_results(
+                      divide(6.0, 2.0), nimblecas::make_error<int>(MathError::overflow), divide(1.0, 0.0));
+                  t.expect(!failed && failed.error() == MathError::overflow, "the first error");
+                  const auto sum = nimblecas::zip_results(divide(6.0, 2.0), divide(8.0, 2.0)).transform([](const auto& pair) {
+                      return std::apply(std::plus{}, pair);
+                  });
+                  t.expect(sum && *sum == 7.0, "3 + 4");
+              })
         .run();
 }

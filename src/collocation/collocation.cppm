@@ -114,7 +114,7 @@ using Coefficient = std::function<ComplexDouble(double)>;
 // sum_k coefficient[k](x) u^(k)(x). An empty function is zero.
 using DifferentialOperator = std::vector<Coefficient>;
 // sum_k (left[k] u^(k)(a) + right[k] u^(k)(b)) = value.
-struct BoundaryCondition {
+struct LinearCondition {
     std::vector<ComplexDouble> left;
     std::vector<ComplexDouble> right;
     ComplexDouble value = {};
@@ -122,25 +122,25 @@ struct BoundaryCondition {
 struct BoundaryValueProblem {
     DifferentialOperator op;  // its length - 1 is the order m
     Coefficient rhs;
-    std::vector<BoundaryCondition> conditions;  // exactly m of them
+    std::vector<LinearCondition> conditions;  // exactly m of them
     double a = -1.0;
     double b = 1.0;
 };
 // A solution as a Chebyshev series on [a, b].
-struct BvpSolution {
+struct SpectralSolution {
     double a = -1.0;
     double b = 1.0;
     ComplexVector coefficients;
 };
-[[nodiscard]] auto evaluate_solution(const BvpSolution& u, double x, std::size_t order = 0)
+[[nodiscard]] auto evaluate_solution(const SpectralSolution& u, double x, std::size_t order = 0)
     -> Result<ComplexDouble>;
 
 // Rectangular collocation (Driscoll and Hale) with n coefficients: the equation at n - m
 // Chebyshev points and the m conditions.
-[[nodiscard]] auto solve_collocation(const BoundaryValueProblem& problem, std::size_t n) -> Result<BvpSolution>;
+[[nodiscard]] auto solve_collocation(const BoundaryValueProblem& problem, std::size_t n) -> Result<SpectralSolution>;
 // n = 17, 33, ... 513 until the coefficients of the solution have decayed as in fit_chebyshev.
 [[nodiscard]] auto solve_adaptive(const BoundaryValueProblem& problem, double tolerance = 1e-11)
-    -> Result<BvpSolution>;
+    -> Result<SpectralSolution>;
 
 // The spectral methods that work with expansion coefficients.
 enum class Method : std::uint8_t {
@@ -150,7 +150,7 @@ enum class Method : std::uint8_t {
 };
 // Inner products by 2n + 16 Gauss points.
 [[nodiscard]] auto solve_weighted_residual(const BoundaryValueProblem& problem, std::size_t n, Method method)
-    -> Result<BvpSolution>;
+    -> Result<SpectralSolution>;
 
 // Olver and Townsend: coefficients in C^(m) bases, where differentiation and conversion are
 // banded. The variable coefficients are fitted by fit_chebyshev (real and imaginary parts).
@@ -164,11 +164,11 @@ struct UltrasphericalSystem {
     -> Result<UltrasphericalSystem>;
 // Solves it, with dense LU.
 [[nodiscard]] auto solve_ultraspherical(const BoundaryValueProblem& problem, std::size_t n)
-    -> Result<BvpSolution>;
+    -> Result<SpectralSolution>;
 
 struct CollocationMode {
     ComplexDouble value;
-    BvpSolution function;
+    SpectralSolution function;
     double residual;  // of the discrete pencil, relative to its norms
 };
 // L u = lambda M u with the conditions homogeneous (their values are ignored), by rectangular
@@ -176,7 +176,7 @@ struct CollocationMode {
 // those of smallest modulus resolve the continuous problem: compare two n. M's order must not
 // exceed L's. division_by_zero if the discrete M is singular.
 [[nodiscard]] auto collocation_eigenvalues(const DifferentialOperator& l, const DifferentialOperator& m,
-                                           std::span<const BoundaryCondition> conditions, double a, double b,
+                                           std::span<const LinearCondition> conditions, double a, double b,
                                            std::size_t n) -> Result<std::vector<CollocationMode>>;
 
 // --- Periodic problems -------------------------------------------------------------

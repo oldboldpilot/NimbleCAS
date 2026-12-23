@@ -17,8 +17,8 @@ import nimblecas.operator_method;
 
 namespace nimblecas {
 template <>
-struct Conversion<nimblecas::OdeSolution> {
-    static inline auto to(const nimblecas::OdeSolution& x) -> Value { return Value{Record{Field{"particular", Conversion<std::remove_cvref_t<decltype(x.particular)>>::to(x.particular)}, Field{"basis", Conversion<std::remove_cvref_t<decltype(x.basis)>>::to(x.basis)}}}; }
+struct Conversion<nimblecas::LinearOdeSolution> {
+    static inline auto to(const nimblecas::LinearOdeSolution& x) -> Value { return Value{Record{Field{"particular", Conversion<std::remove_cvref_t<decltype(x.particular)>>::to(x.particular)}, Field{"basis", Conversion<std::remove_cvref_t<decltype(x.basis)>>::to(x.basis)}}}; }
 };
 }  // namespace nimblecas
 namespace nimblecas {

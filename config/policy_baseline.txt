@@ -55,7 +55,6 @@ computed-subscript 1 src/doubledouble/doubledouble.cppm
 computed-subscript 2 src/dsp/dsp.cppm
 computed-subscript 12 src/dynamics/dynamics.cppm
 computed-subscript 2 src/eigen/eigen.cppm
-computed-subscript 2 src/execdoc/execdoc.cppm
 computed-subscript 16 src/exotics/exotics.cppm
 computed-subscript 96 src/extrapolation/extrapolation.cppm
 computed-subscript 5 src/fft/fft.cppm
