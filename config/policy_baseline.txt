@@ -476,7 +476,6 @@ raw-pointer 13 src/gpu/gpu_metal_kernels.metal
 raw-pointer 1 src/memo_postgres/memo_postgres.cppm
 raw-pointer 5 src/plugin/plugin.cppm
 unchecked-value 124 examples/finance_showcase.cpp
-unchecked-value 1 src/bigmatrix/bigmatrix.cppm
 unchecked-value 4 src/bigsplitfield/bigsplitfield.cppm
 unchecked-value 1 src/bindings/bindings.cpp
 unchecked-value 15 src/celestial/celestial.cppm
@@ -485,7 +484,6 @@ unchecked-value 5 src/hypergeometric_functions/hypergeometric_functions.cpp
 unchecked-value 4 src/hypergeometric_functions/pfq_continued.cpp
 unchecked-value 1 src/infinite_products/infinite_products.cpp
 unchecked-value 4 src/integer_programming/integer_programming.cpp
-unchecked-value 9 src/linear_systems/exact.cpp
 unchecked-value 4 src/mathieu_functions/mathieu_functions.cpp
 unchecked-value 2 src/matrix_argument_functions/matrix_argument_functions.cpp
 unchecked-value 2 src/meijer_g/meijer_g.cpp
@@ -496,7 +494,6 @@ unchecked-value 2 src/parabolic_cylinder_w/parabolic_cylinder_w.cpp
 unchecked-value 1 src/pricing/pricing.cppm
 unchecked-value 7 src/q_functions/q_functions.cpp
 unchecked-value 3 src/quadrature/quadrature.cpp
-unchecked-value 10 src/quantum_states/quantum_states.cpp
 unchecked-value 1 src/riemann_theta/riemann_theta.cpp
 unchecked-value 3 src/sorting/sorting.cppm
 unchecked-value 4 src/spheroidal_functions/spheroidal_functions.cpp
