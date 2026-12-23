@@ -180,6 +180,19 @@ auto limit(Complex a) -> fuzz::Verdict {
     return cancels({ball_limit([&](const WideComplex& d) { return (ball_exp(wide(a) * d) - WideBall{1.0}) / WideBall{d}; }), WideBall{-wide(a)}}, "the limit");
 }
 
+// A value with an error of 2^e has as many certain bits as e is below its exponent, and is rounded from 56 on.
+auto certainty(Complex v, std::int64_t lost) -> fuzz::Verdict {
+    if (v.real() == 0.0) {
+        return fuzz::skip();
+    }
+    const WideComplex exact{v};
+    const WideBall ball{exact, exact.exponent() - lost};
+    const Result<Complex> want = lost >= 56 ? Result<Complex>{v} : std::unexpected(MathError::not_implemented);
+    const WideBall real{WideComplex{v.real()}, WideComplex{v.real()}.exponent() - lost};
+    const Result<double> want_real = lost >= 56 ? Result<double>{v.real()} : std::unexpected(MathError::not_implemented);
+    return ball.bits() == lost && ball.rounded() == want && real.rounded_real() == want_real ? fuzz::pass() : fuzz::Verdict{"the certain bits"};
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -216,5 +229,8 @@ auto main() -> int {
         .function("ball_real", parts, near, near)
         .function("ball_imag", parts, near, near)
         .function("ball_limit", limit, z)
+        .function("WideBall::bits", certainty, near, fuzz::integers(1, 300))
+        .function("WideBall::rounded", certainty, near, fuzz::integers(1, 300))
+        .function("WideBall::rounded_real", certainty, near, fuzz::integers(1, 300))
         .run();
 }

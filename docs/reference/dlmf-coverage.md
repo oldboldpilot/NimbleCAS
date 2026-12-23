@@ -35,12 +35,12 @@ reference and on `main`. **Missing** names the backlog row that will add it. "Re
 | 25 Zeta | ζ(s), ζ(s,a), Li₂, Li_s (integer s), η, β, Clausen, real; complex ζ, Li_s; Lerch Φ; Fermi–Dirac, Bose–Einstein | Dirichlet L(s,χ) (BL-005d) |
 | 26 Combinatorial | binomial, multinomial, Eulerian, Bell, Catalan, p(n), s(n,k), S(n,k), exact | p_k(n), pp(n), Gaussian polynomial (BL-005d) |
 | 27 Number theory | gcd, Jacobi symbol, primality | φ, J_k, σ_α, d_k, μ, λ, Λ, ω/ν, r_k, π(x), Ramanujan c_k(n) and τ(n), Dirichlet characters, Gauss sums (BL-005d) |
-| 28 Mathieu | a_n, b_n, ce_n, se_n, Mc⁽¹⁾, Ms⁽¹⁾ | ce_ν, se_ν, me_ν, λ_ν, fe_n, ge_n, Ce…Me, M_ν⁽ʲ⁾, Mc/Ms⁽²⁻⁴⁾, Ie, Io, Ke, Ko, joining factors (BL-005f) |
+| 28 Mathieu | a_n, b_n, ce_n, se_n, Mc⁽¹⁾, Ms⁽¹⁾, real; λ_ν, ce_ν, se_ν, me_ν, fe_n, ge_n, the modified Ce, Se, Me, Fe, Ge, M_ν⁽¹⁻⁴⁾, Mc and Ms⁽¹⁻⁴⁾, Ie, Io, Ke, Ko and the joining factors, for complex z and real q ([mathieu_functions](mathieu_functions.md)) | complex q |
 | 29 Lamé | — | eigenvalues, Ec, Es, Lamé polynomials (BL-005f) |
 | 30 Spheroidal | λ (Flammer), S⁽¹⁾_mn, R⁽¹⁾, R⁽²⁾ | Ps, Qs in DLMF normalization, S⁽³⁾, S⁽⁴⁾ (BL-005f) |
 | 31 Heun | — | Hℓ, Hf, Hp (BL-005f) |
 | 32 Painlevé | — | P_I–P_VI as initial-value solutions with pole detection (BL-005f) |
-| 33 Coulomb | F_ℓ, G_ℓ | H_ℓ^±, f, h, s, c (attractive case) (BL-005f) |
+| 33 Coulomb | F_ℓ, G_ℓ; H_ℓ^±, and f, h, s, c of attractive and repulsive fields ([coulomb_functions](coulomb_functions.md)) | complex ℓ, η, ρ |
 | 34 3j, 6j, 9j | all three, Clebsch–Gordan and Racah W, exact as ±√(rational) ([angular_momentum](angular_momentum.md)) | — |
 | 35 Matrix argument | — | Γ_m, B_m, zonal Z_κ, A_ν, B_ν, ₁F₁, Ψ, ₂F₁, pFq (BL-005c) |
 | 36 Coalescing saddles | — | Ψ_K, Ψ⁽ᴱ⁾, Ψ⁽ᴴ⁾ (BL-005c) |

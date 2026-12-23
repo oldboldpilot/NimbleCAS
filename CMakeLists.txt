@@ -3641,6 +3641,54 @@ target_link_libraries(legendre_general_tests PRIVATE nimblecas_legendre_general 
 add_test(NAME legendre_general_tests COMMAND legendre_general_tests)
 nimblecas_add_fuzz(legendre_general)
 
+# ---- nimblecas.wide_tridiagonal : eigenpairs of tridiagonal matrices in 512 bits ----
+add_library(nimblecas_wide_tridiagonal ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_wide_tridiagonal PUBLIC
+  FILE_SET CXX_MODULES FILES src/wide_tridiagonal/wide_tridiagonal.cppm)
+target_sources(nimblecas_wide_tridiagonal PRIVATE src/wide_tridiagonal/wide_tridiagonal.cpp)
+target_link_libraries(nimblecas_wide_tridiagonal
+  PUBLIC nimblecas_core nimblecas_widefloat std_module)
+add_executable(wide_tridiagonal_tests tests/wide_tridiagonal_tests.cpp)
+target_link_libraries(wide_tridiagonal_tests PRIVATE nimblecas_wide_tridiagonal nimblecas_widefloat nimblecas_testing std_module)
+add_test(NAME wide_tridiagonal_tests COMMAND wide_tridiagonal_tests)
+nimblecas_add_fuzz(wide_tridiagonal nimblecas_widefloat)
+
+# ---- nimblecas.wide_linear_ode : continuation of solutions of linear differential equations in 512 bits ----
+add_library(nimblecas_wide_linear_ode ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_wide_linear_ode PUBLIC
+  FILE_SET CXX_MODULES FILES src/wide_linear_ode/wide_linear_ode.cppm)
+target_sources(nimblecas_wide_linear_ode PRIVATE src/wide_linear_ode/wide_linear_ode.cpp)
+target_link_libraries(nimblecas_wide_linear_ode
+  PUBLIC nimblecas_core nimblecas_widefloat nimblecas_hypergeometric_functions std_module)
+add_executable(wide_linear_ode_tests tests/wide_linear_ode_tests.cpp)
+target_link_libraries(wide_linear_ode_tests PRIVATE nimblecas_wide_linear_ode nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_testing std_module)
+add_test(NAME wide_linear_ode_tests COMMAND wide_linear_ode_tests)
+nimblecas_add_fuzz(wide_linear_ode nimblecas_widefloat nimblecas_hypergeometric_functions)
+
+# ---- nimblecas.coulomb_functions : Coulomb functions H, f, h, s, c (DLMF 33) ----
+add_library(nimblecas_coulomb_functions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_coulomb_functions PUBLIC
+  FILE_SET CXX_MODULES FILES src/coulomb_functions/coulomb_functions.cppm)
+target_sources(nimblecas_coulomb_functions PRIVATE src/coulomb_functions/coulomb_functions.cpp)
+target_link_libraries(nimblecas_coulomb_functions
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions)
+add_executable(coulomb_functions_tests tests/coulomb_functions_tests.cpp)
+target_link_libraries(coulomb_functions_tests PRIVATE nimblecas_coulomb_functions nimblecas_testing std_module)
+add_test(NAME coulomb_functions_tests COMMAND coulomb_functions_tests)
+nimblecas_add_fuzz(coulomb_functions nimblecas_widefloat nimblecas_hypergeometric_functions)
+
+# ---- nimblecas.mathieu_functions : Mathieu functions of real order, second solutions and radial functions (DLMF 28) ----
+add_library(nimblecas_mathieu_functions ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_mathieu_functions PUBLIC
+  FILE_SET CXX_MODULES FILES src/mathieu_functions/mathieu_functions.cppm)
+target_sources(nimblecas_mathieu_functions PRIVATE src/mathieu_functions/mathieu_functions.cpp)
+target_link_libraries(nimblecas_mathieu_functions
+  PUBLIC nimblecas_core std_module PRIVATE nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_wide_tridiagonal nimblecas_bessel_complex_order)
+add_executable(mathieu_functions_tests tests/mathieu_functions_tests.cpp)
+target_link_libraries(mathieu_functions_tests PRIVATE nimblecas_mathieu_functions nimblecas_testing std_module)
+add_test(NAME mathieu_functions_tests COMMAND mathieu_functions_tests)
+nimblecas_add_fuzz(mathieu_functions nimblecas_widefloat nimblecas_hypergeometric_functions nimblecas_special)
+
 # ---- nimblecas.quantum_states : density matrices, channels, entanglement, open systems ----
 add_library(nimblecas_quantum_states ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum_states PUBLIC
