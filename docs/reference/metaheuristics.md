@@ -46,8 +46,8 @@ says whether every move of the kind was tried without gain.
 
 - `cma_es` takes at most 200 dimensions.
 - The 3-opt move that exchanges two long stretches is not provided.
-- The bits were compared on one platform only; identity elsewhere rests on using nothing but
-  exactly defined operations.
+- The bits were compared on Windows and Linux, both x86-64; identity elsewhere rests on using
+  nothing but exactly defined operations.
 
 ## Errors
 
