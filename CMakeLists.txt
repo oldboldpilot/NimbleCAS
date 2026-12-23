@@ -3866,6 +3866,20 @@ target_link_libraries(space_geometry_tests
 add_test(NAME space_geometry_tests COMMAND space_geometry_tests)
 nimblecas_add_fuzz(space_geometry nimblecas_bigint nimblecas_bigrational nimblecas_root_sums)
 
+# ---- nimblecas.polyhedra : exact polyhedra: hulls, uniform solids, duals, volumes, moments ----
+add_library(nimblecas_polyhedra ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_polyhedra PUBLIC
+  FILE_SET CXX_MODULES FILES src/polyhedra/polyhedra.cppm)
+target_sources(nimblecas_polyhedra PRIVATE src/polyhedra/polyhedra.cpp)
+target_link_libraries(nimblecas_polyhedra
+  PUBLIC nimblecas_computational_geometry nimblecas_plane_geometry nimblecas_root_sums nimblecas_space_geometry nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_bigrational nimblecas_polygon_geometry)
+add_executable(polyhedra_tests tests/polyhedra_tests.cpp)
+target_link_libraries(polyhedra_tests
+  PRIVATE nimblecas_polyhedra nimblecas_bigint nimblecas_bigrational nimblecas_computational_geometry nimblecas_plane_geometry nimblecas_root_sums nimblecas_space_geometry nimblecas_core nimblecas_testing std_module)
+add_test(NAME polyhedra_tests COMMAND polyhedra_tests)
+nimblecas_add_fuzz(polyhedra nimblecas_bigint nimblecas_bigrational nimblecas_computational_geometry nimblecas_plane_geometry nimblecas_polygon_geometry nimblecas_root_sums nimblecas_space_geometry)
+
 # ---- nimblecas.cryptographic_protocols : exchange of keys, commitments, proofs of knowledge, shared secrets ----
 add_library(nimblecas_cryptographic_protocols ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_cryptographic_protocols PUBLIC

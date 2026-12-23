@@ -152,6 +152,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_planar_systems.cpp
   src/standard_library/bind_plane_geometry.cpp
   src/standard_library/bind_polyexpr.cpp
+  src/standard_library/bind_polyhedra.cpp
   src/standard_library/bind_portable_math.cpp
   src/standard_library/bind_portfolio.cpp
   src/standard_library/bind_pricing.cpp
@@ -388,6 +389,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_planar_systems
   nimblecas_plane_geometry
   nimblecas_polyexpr
+  nimblecas_polyhedra
   nimblecas_polynomial
   nimblecas_portable_math
   nimblecas_portfolio
