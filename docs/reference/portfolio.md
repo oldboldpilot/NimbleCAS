@@ -23,14 +23,15 @@ NUMERICAL / STATISTICAL. Every figure is a sample estimate; failure rides the
 `Result<T>`/`MathError` railway. The regularizer is **explicit** — `ridge_lambda` is an
 argument, never a hidden fudge — and `analyze()` propagates the first primitive failure
 rather than filling a partial report. `lu_solve_ridge` returns `nullopt` only when the
-regularized matrix is still numerically singular (`λ == 0` on a singular `Σ`). It also returns `nullopt` for more than 1000 assets, a non-finite `ridge_lambda`, a non-finite matrix or `rhs` entry, or a non-finite solution.
+regularized matrix is still numerically singular (`λ == 0` on a singular `Σ`). It also returns `nullopt` for more than 1000 assets, a non-finite `ridge_lambda`,
+a non-finite matrix or `rhs` entry, or a non-finite solution.
 
 ## Integrated risk report
 
 | Symbol | Signature | Notes |
 |---|---|---|
 | `RiskReport` | struct: `sharpe, sortino, treynor, jensen_alpha, beta, max_drawdown, var_historical, cvar_historical, var_parametric, cvar_parametric, confidence` | The full one-shot scorecard. |
-| `analyze` | `auto analyze(std::span<const double> returns, std::span<const double> market, double risk_free_per_period = 0.0, double confidence = 0.95, analytics::Annualisation ann = {}) -> Result<RiskReport>` | Computes all ten measures. The drawdown equity curve is reconstructed by compounding the returns from 1.0. Mismatched/short series → `domain_error`. |
+| `analyze` | `auto analyze(std::span<const double> returns, std::span<const double> market, double risk_free_per_period = 0.0, double confidence = 0.95, analytics::Annualisation annualisation = {}) -> Result<RiskReport>` | Computes all ten measures. The drawdown equity curve is reconstructed by compounding the returns from 1.0. Mismatched/short series → `domain_error`. |
 
 ## Robust mean-variance optimization
 
@@ -48,10 +49,12 @@ regularized matrix is still numerically singular (`λ == 0` on a singular `Σ`).
 
 | Error | When |
 |---|---|
-| `domain_error` | non-square, empty or non-symmetric covariance, more than 1000 assets, or one that is not positive definite once `ridge_lambda` is added; dimension mismatch; `confidence ∉ (0,1)`; fewer than 2 frontier points or empty means in `efficient_frontier`; a non-positive normaliser (`tangency_weights` with `risk_free` at or above the minimum-variance return); a degenerate (D≈0) frontier; a non-finite `ridge_lambda`, `risk_free` or `target_return`; or a propagated primitive failure. |
+| `domain_error` | non-square, empty or non-symmetric covariance, more than 1000 assets, or one that is not positive definite once `ridge_lambda` is added; dimension mismatch; `confidence ∉ (0,1)`; fewer than 2 frontier points, or an empty mean-return vector, in `efficient_frontier`; a non-positive normaliser (`tangency_weights` with `risk_free` at or above the minimum-variance return); a degenerate (D≈0) frontier; a non-finite `ridge_lambda`, `risk_free` or `target_return`; or a propagated primitive failure. |
 | `not_implemented` | more than 10 000 frontier points in `efficient_frontier`. |
 | `overflow` | a frontier point whose variance or weights are not finite. |
 | `division_by_zero` | a weight normaliser that is zero to rounding, or a zero-volatility/zero-beta ratio denominator inside `analyze`. |
+
+The limits are the exported constants `kMaxAssets` (1000) and `kMaxFrontierPoints` (10000).
 
 ## Worked example
 
@@ -67,3 +70,21 @@ t.expect(close(rep->max_drawdown, 0.02, 1e-9), "max drawdown == 2%");
 ```
 
 These lines check a report on a series against itself: beta is 1 and the maximum drawdown is 2%.
+
+A singular sample covariance (all zeros here) is unsolvable without regularization, but ridge
+regularization rescues it:
+
+```cpp
+import std;
+import nimblecas.portfolio;
+using namespace nimblecas::portfolio;
+
+const std::vector<std::vector<double>> singular{{0.0, 0.0}, {0.0, 0.0}};
+auto bad  = min_variance_weights(singular, 0.0);   // error (singular)
+auto good = min_variance_weights(singular, 0.1);   // [0.5, 0.5] (Σ+0.1I = 0.1·I)
+
+// One-call risk report over a return series and its benchmark:
+const std::array<double, 3> r{-0.02, 0.01, 0.03}, mkt{-0.02, 0.01, 0.03};
+auto rep = analyze(r, mkt, 0.0, 0.95).value();
+// rep.beta == 1, rep.jensen_alpha == 0, rep.max_drawdown == 0.02, rep.var_historical == 0.02.
+```

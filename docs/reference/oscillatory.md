@@ -63,10 +63,10 @@ A negative frequency gives the cosine integral unchanged and the sine integral w
 - The errors are estimates, not bounds.
 - A narrow peak between the sample points is not seen. Put a breakpoint at the peak.
 - `f` must tend to 0 beyond the last breakpoint, or for a Bessel kernel grow slower than sqrt(x). It must
-  be smooth there, and it must not oscillate itself. `f(x) = cos(x) / sqrt(1 + x)` with the cosine kernel of
-  frequency 1 is refused.
+  be smooth there, and it must not oscillate itself. `f(x) = cos(x)^2 / sqrt(1 + x)` with the cosine kernel of
+  frequency 1 is refused, as in the test.
 - An `f` that does not tend to 0 is refused. For example, `f = 1` with the cosine kernel of frequency 1 is refused.
-- The rounding of the phase, about 1e-16 times |phase|, is part of the error. It can make a tolerance unreachable.
+- The rounding of the phase, about 1e-16 times |phase| (measurement conditions not stated), is part of the error. It can make a tolerance unreachable.
 - Between finite limits, a Bessel kernel uses `integrate_adaptive` from [`quadrature.md`](quadrature.md).
   There the cost does grow with the frequency.
 - The amplitude may have an integrable singularity at a limit or a breakpoint. It is never evaluated there.
@@ -82,7 +82,18 @@ close(t, integrate_fourier(lorentz, {1.0}, 0.0, kInf), pi / (2.0 * e), "cos(x)/(
 
 The test expects the integral of cos(x)/(1 + x^2) from 0 to infinity to be pi / (2e), within the error estimate.
 
+The test also checks the sine case of 1/x and the Bessel case with `f = 1`. The same calls, without the test, are:
+
+```cpp
+using enum OscillatingKernel;
+constexpr double kInf = std::numeric_limits<double>::infinity();
+
+integrate_oscillatory([](double x) { return 1.0 / (1.0 + x); }, [](double x) { return 1e6 * x; }, 0.0, 1.0);
+integrate_fourier([](double x) { return 1.0 / x; }, {5.0, sine}, 0.0, kInf);                 // pi / 2
+integrate_fourier([](double) { return 1.0; }, {2.0, bessel_j}, 0.0, kInf);                   // 1 / 2
+```
+
 ## Tests
 
-- `tests/oscillatory_tests.cpp`: closed forms, with reference values from mpmath at 40 digits; no Fresnel or Struve function appears in the file.
-- `tests/fuzz/oscillatory_fuzz.cpp`: integrals with closed forms over many frequencies; the true error lies within the estimate, and a divergent integral gives no answer.
+- `tests/oscillatory_tests.cpp`: closed forms, with reference values from mpmath at 40 digits where they hold. The file header names exponential, Fresnel, Struve and Bessel functions; the checks use the exponential and Bessel forms.
+- `tests/fuzz/oscillatory_fuzz.cpp`: integrals with closed forms: exponentials, powers, Bessel kernels and cubic phases, over many sizes of the frequency. The true error lies within the estimate, and a divergent integral gives no answer.

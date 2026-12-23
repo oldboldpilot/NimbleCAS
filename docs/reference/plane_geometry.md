@@ -161,7 +161,7 @@ struct PlaneAngle {
 
 ## Limits
 
-- Every value is exact except the output of `angle_in_radians`. That output is in [0, 2 pi] with an error of a few units in the last place.
+- Every value is exact except the output of `angle_in_radians`. That output is in [0, 2 pi] with an error of a few units in the last place (measurement conditions not stated).
 - A line with `a` and `b` both 0 is a `domain_error` for every function that takes one.
 - A circle with a negative `squared_radius` is a `domain_error` for every function that takes one.
 - A circle with `squared_radius` 0 is a point.
@@ -183,9 +183,10 @@ struct PlaneAngle {
 | `domain_error` | `circle_meets_circle`, `common_tangents`: equal circles. `radical_axis`: equal centres. |
 | `domain_error` | `tangents_from`, `common_tangents`, `polar_of`, `pole_of`, `invert_in_circle`: a circle of radius 0. |
 | `domain_error` | `polar_of`, `invert_in_circle`: the centre of the circle. `pole_of`: a line through the centre. |
-| `domain_error` | `angle_of_cosine`, `arccos_over_pi`: a cosine outside [-1, 1]. |
+| `domain_error` | `angle_of_cosine` (a root of a negative number), `arccos_over_pi`: a cosine outside [-1, 1]. |
 | `domain_error` | `angle_over_pi`, `angle_in_radians`: the cosine squared plus the sine squared is not 1. |
-| `not_implemented` | A result needs the root of a number that is not rational and has no root of that kind. |
+| `not_implemented` | A result needs the root of a number that is not rational and has no root of that kind. Any of `distance_between`, `nearest_on_segment`, `common_segment`, `angle_of_cosine` can return this. |
+| none | `plane_point`, `midpoint`, `point_between`, `squared_distance`, `turn_of`, `on_one_line`, `on_one_circle`, `circle_on_diameter`, `angle_of_steps`, `sum_of_angles` have no error. `distance_between`, `nearest_on_segment`, `common_segment` and `angle_of_cosine` return only the errors of a root or a division. |
 | `overflow` | More than 6 independent roots at once. |
 
 ## Example
@@ -199,7 +200,7 @@ From the `lines` test in `tests/plane_geometry_tests.cpp`. The helpers `at`, `li
                   t.expect(same_line(*parallel_through(l, at(0, 1)), line(2, -3, 3)) == true && same_line(*perpendicular_through(l, at(1, 1)), line(3, 2, -5)) == true && same_line(*perpendicular_bisector(at(0, 0), at(2, 4)), line(1, 2, -5)) == true, "parallel and perpendicular");
 ```
 
-The test expects the line through (1, 1) and (4, 3) to be 2x - 3y + 1 = 0, and the other checks in the block to hold.
+The test expects the line through (1, 1) and (4, 3) to be 2x - 3y + 1 = 0. The point (0, 5) has side 1, which is to the left of the way from (1, 1) to (4, 3), and (7, 5) lies on the line (side 0). Equal points give no line. The foot of (0, 5) is (28/13, 23/13), its mirror image is (56/13, -19/13), and its squared distance to the line is 196/13. The parallel line through (0, 1) is 2x - 3y + 3 = 0, the perpendicular through (1, 1) is 3x + 2y - 5 = 0, and the perpendicular bisector of (0, 0) and (2, 4) is x + 2y - 5 = 0.
 
 ## See also
 

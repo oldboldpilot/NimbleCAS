@@ -109,7 +109,7 @@ Depends on [`core`](core.md), [`rng`](rng.md) (`splitmix64`, `counter_u64`,
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
 | `monte_carlo_european` | `auto monte_carlo_european(const OptionSpec& spec, std::uint64_t paths, std::uint64_t seed) -> Result<McResult>` | European MC with antithetic variates (each index `i` produces the pair `±z`). Bit-reproducible under a fixed seed. `paths == 0` or a bad spec → `domain_error`. |
-| `monte_carlo_european_parallel` | `auto monte_carlo_european_parallel(const OptionSpec& spec, std::uint64_t paths, std::uint64_t seed) -> Result<McResult>` | The parallel counterpart: identical model and draw stream, but paths are priced in a **fixed block decomposition** across the fork-join runtime ([`parallel`](parallel.md)) and the block partials combined in index order. **Deterministic** — the result depends only on `(spec, paths, seed)`, never on thread count or scheduling (asserted bit-identical across calls). It equals `monte_carlo_european` to **FP tolerance** (`\|Δprice\| ≈ 1.7e-12` (measurement conditions not stated), i.e. non-associativity of the sum, far below the MC standard error), *not* bit-for-bit. A `perf` pass (Xeon Gold 6152) showed European MC is **compute/transcendental-bound** (IPC 2.09, ~25 % in scalar libm `log`+`exp`, RNG core already AVX-512), so it scales near-linearly with cores. Both pricers share `price_euro_block`, whose two GBM exponentials per path are batched through the deterministic [`simd::exp_into`](simd.md) (~1.38× on the serial pricer alone; measurement conditions not stated); `mc_bench` then measures the parallel pricer at **~1.02 B paths/s (≈26× the serial)** on that 88-thread box. Same guards as the serial pricer. |
+| `monte_carlo_european_parallel` | `auto monte_carlo_european_parallel(const OptionSpec& spec, std::uint64_t paths, std::uint64_t seed) -> Result<McResult>` | The parallel counterpart: identical model and draw stream, but paths are priced in a **fixed block decomposition** across the fork-join runtime ([`parallel`](parallel.md)) and the block partials combined in index order. **Deterministic** — the result depends only on `(spec, paths, seed)`, never on thread count or scheduling (asserted bit-identical across calls). It equals `monte_carlo_european` to **FP tolerance** (`\|Δprice\| ≈ 1.7e-12` (measurement conditions not stated), i.e. non-associativity of the sum, far below the MC standard error), *not* bit-for-bit. A `perf` pass (Xeon Gold 6152) showed European MC is **compute/transcendental-bound** (IPC 2.09, ~25 % in scalar libm `log`+`exp`, RNG core already AVX-512), so it scales near-linearly with cores. Both pricers share `price_euro_block`, whose two GBM exponentials per path are batched through the deterministic [`simd::exp_into`](simd.md) (~1.38× on the serial pricer alone; measurement conditions not stated); `mc_bench` then measures the parallel pricer at **~1.02 B paths/s (≈26× the serial)** on that 88-thread box (measurement conditions not stated). Same guards as the serial pricer. |
 | `geometric_asian_price` | `auto geometric_asian_price(const OptionSpec& spec, int steps) -> Result<double>` | **Closed form** for the discrete geometric-average Asian — the control-variate expectation and a validation oracle. At `steps == 1` it reduces **exactly** to Black-Scholes. `steps < 1` or a bad spec → `domain_error`. |
 | `monte_carlo_asian` | `auto monte_carlo_asian(const OptionSpec& spec, std::uint64_t paths, int steps, std::uint64_t seed, bool control_variate = true) -> Result<McResult>` | Arithmetic-average Asian by MC, using the geometric closed form as a control variate (a large variance reduction) when `control_variate`. `paths == 0` / `steps < 1` / bad spec → `domain_error`. |
 | `longstaff_schwartz_american` | `auto longstaff_schwartz_american(const OptionSpec& spec, std::uint64_t paths, int steps, std::uint64_t seed) -> Result<McResult>` | American exercise by least-squares MC (polynomial basis `{1, S, S²}`); floored at the immediate-exercise value. `paths < 4`, `steps < 1`, or a bad spec → `domain_error`. |
@@ -168,6 +168,61 @@ t.expect(v == std::unexpected(nimblecas::MathError::not_converged), "every small
 ```
 
 The lines ask for the implied volatility of a deep in-the-money call priced at 99, and the result is `not_converged` because the price does not depend on the volatility.
+
+The block below prices a one-year at-the-money option by several methods. Each comment gives the expected value.
+
+```cpp
+import nimblecas.core;
+import nimblecas.pricing;
+import nimblecas.svgplot;
+using namespace nimblecas;
+using namespace nimblecas::pricing;
+
+// The canonical ATM one-year option: S=K=100, r=5%, sigma=20%, T=1.
+const auto call = OptionSpec{}.with_spot(100).with_strike(100).with_rate(0.05)
+                      .with_volatility(0.2).with_expiry(1.0);
+const auto put  = call.with_type(OptionType::put);
+
+// Black-Scholes value and delta match the textbook oracle.
+black_scholes_price(call).value();                 // ≈ 10.4506
+black_scholes_greeks(call).value().delta;          // ≈ 0.6368  (== N(d1))
+norm_cdf(0.0);                                      // 0.5
+
+// Put-call parity: C - P == S - K*e^{-r}.
+const double c = black_scholes_price(call).value();
+const double p = black_scholes_price(put).value();
+// c - p ≈ 100 - 100*exp(-0.05)
+
+// The trinomial tree converges to BS; American call (no dividend) == European.
+trinomial_price(call, 400, Exercise::european).value();   // ≈ BS
+trinomial_price(call, 400, Exercise::american).value();   // ≈ BS
+
+// Geometric Asian reduces EXACTLY to Black-Scholes at one averaging date.
+geometric_asian_price(call, 1).value();                    // ≈ c (the test checks the difference is below 1e-9)
+geometric_asian_price(call, 50).value() < c;              // averaging lowers value
+
+// Monte Carlo: estimate + standard error, bit-reproducible under a fixed seed.
+const auto mc  = monte_carlo_european(call, 200000, 12345).value();  // mc.price ≈ BS
+const auto mc2 = monte_carlo_european(call, 200000, 12345).value();
+mc.price == mc2.price;                                    // true (reproducible)
+// The geometric control variate shrinks the Asian MC standard error:
+monte_carlo_asian(call, 50000, 20, 999, true).value().std_error
+    < monte_carlo_asian(call, 50000, 20, 999, false).value().std_error;   // true
+
+// Composable Portfolio: a long straddle.
+auto straddle = Portfolio::create().add(call, 1.0).add(put, 1.0);
+straddle.value().value();                                 // ≈ c + p
+straddle.payoff_at(120.0);                                // 20  (|S - K|)
+
+// Black-76 on the forward equals Black-Scholes; vanilla call == AON - K*CON.
+const double fwd = call.spot * std::exp(call.rate * call.time_to_expiry);
+black76_price(true, fwd, call.strike, call.rate, call.volatility,
+              call.time_to_expiry).value();               // ≈ c
+
+// Plotting yields an SVG string.
+PlotOptions opt{}; opt.title = "payoff";
+auto svg = payoff_diagram_svg(call, 50.0, 150.0, 64, opt);   // svg->find("<svg") != npos
+```
 
 ## See also
 
