@@ -1584,10 +1584,12 @@ target_link_libraries(nimblecas_experiment
 add_library(nimblecas_symint ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_symint PUBLIC
   FILE_SET CXX_MODULES FILES src/symint/symint.cppm)
+target_sources(nimblecas_symint PRIVATE src/symint/definite.cpp)
 target_link_libraries(nimblecas_symint
   PUBLIC nimblecas_integrate nimblecas_rothstein nimblecas_polyexpr nimblecas_polynomial
          nimblecas_diff nimblecas_simplify nimblecas_symbolic nimblecas_ratpoly
-         nimblecas_core std_module)
+         nimblecas_core std_module
+  PRIVATE nimblecas_roots nimblecas_bigratpoly nimblecas_bigrational nimblecas_bigint)
 
 # ---- nimblecas.kronprod : Kronecker/direct/Hadamard products, vec/unvec (§7.2) ----
 add_library(nimblecas_kronprod ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -3410,6 +3412,7 @@ nimblecas_add_fuzz(series nimblecas_fuzz_exact)
 nimblecas_add_fuzz(orthopoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(pfd nimblecas_fuzz_exact)
 nimblecas_add_fuzz(solve nimblecas_fuzz_exact)
+nimblecas_add_fuzz(symint nimblecas_fuzz_exact nimblecas_symbolic nimblecas_ratpoly)
 nimblecas_add_fuzz(mvpoly nimblecas_fuzz_exact nimblecas_bigrational)
 nimblecas_add_fuzz(limits nimblecas_fuzz_exact nimblecas_symbolic)
 nimblecas_add_fuzz(modgcd nimblecas_fuzz_exact nimblecas_polynomial nimblecas_bigratpoly)

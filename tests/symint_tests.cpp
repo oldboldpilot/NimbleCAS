@@ -168,6 +168,19 @@ auto main() -> int {
                   t.expect(value.has_value() && same(*value, rat(1, 3)),
                            "int_0^1 x^2 dx = 1/3");
               })
+        .test("definite_integral_across_a_singularity_is_refused",
+              [&](TestContext& t) {
+                  // int_-1^1 x^-2 dx diverges; F(1) - F(-1) = -2 was returned.
+                  const auto across = integrate_definite(x.pow(i(-2)), "x", i(-1), i(1));
+                  t.expect(!across && across.error() == MathError::not_implemented, "a pole");
+                  const auto root = integrate_definite(x.pow(rat(1, 2)), "x", i(0), i(4));
+                  t.expect(root.has_value(), "a root that is zero at an end is integrable");
+                  const auto symbolic = integrate_definite(x.pow(i(-1)), "x", i(1),
+                                                           Expr::symbol("y"));
+                  t.expect(!symbolic, "an unknown limit could pass the pole");
+                  const auto away = integrate_definite(x.pow(i(-2)), "x", i(1), i(2));
+                  t.expect(away.has_value() && same(*away, rat(1, 2)), "int_1^2 x^-2");
+              })
         .test("unsupported_is_honest",
               [&](TestContext& t) {
                   // e^(x^2) has no elementary antiderivative in the supported class.
