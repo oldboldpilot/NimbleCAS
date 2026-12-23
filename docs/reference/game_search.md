@@ -110,11 +110,11 @@ const GamePosition empty(9, 0);
 minimax(game, empty)->value;   // 0 (a draw); the tree has 549946 positions
 ```
 
-The position with two marks in a row and one of the other player's marks in the threat square is blocked by Monte Carlo search:
+In the position below the maximizer has marks on squares 0 and 1, and the minimizer has one on square 4. Square 2 completes the maximizer's row, and Monte Carlo search chooses it:
 
 ```cpp
 const GamePosition threat{1, 1, 0, 0, -1, 0, 0, 0, 0};
-monte_carlo_tree_search(game, threat)->move;   // 2
+monte_carlo_tree_search(game, threat)->move;   // 2 (the test block also checks alpha_beta, which gives 2 first)
 ```
 
 ## See also
