@@ -3505,6 +3505,21 @@ target_link_libraries(sparse_solvers_tests
 add_test(NAME sparse_solvers_tests COMMAND sparse_solvers_tests)
 nimblecas_add_fuzz(sparse_solvers nimblecas_stationary nimblecas_krylov)
 
+# ---- nimblecas.finite_elements : P1 and P2 elements in 2-D and 3-D (BL-025f) ----
+add_library(nimblecas_finite_elements ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_finite_elements PUBLIC
+  FILE_SET CXX_MODULES FILES src/finite_elements/finite_elements.cppm)
+target_sources(nimblecas_finite_elements PRIVATE
+  src/finite_elements/mesh.cpp src/finite_elements/problems.cpp)
+target_link_libraries(nimblecas_finite_elements
+  PUBLIC nimblecas_sparse_solvers nimblecas_stationary nimblecas_core std_module
+  PRIVATE nimblecas_quadrature nimblecas_krylov)
+add_executable(finite_elements_tests tests/finite_elements_tests.cpp)
+target_link_libraries(finite_elements_tests
+  PRIVATE nimblecas_finite_elements nimblecas_sparse_solvers nimblecas_stationary nimblecas_testing nimblecas_core std_module)
+add_test(NAME finite_elements_tests COMMAND finite_elements_tests)
+nimblecas_add_fuzz(finite_elements nimblecas_sparse_solvers nimblecas_stationary)
+
 # ---- nimblecas.statistical_mechanics : ensembles, quantum gases, spin models ----
 add_library(nimblecas_statistical_mechanics ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_statistical_mechanics PUBLIC
