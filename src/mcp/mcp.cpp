@@ -11,6 +11,7 @@ import nimblecas.symbolic;
 import nimblecas.library;
 import nimblecas.catalog;
 import nimblecas.execdoc;
+import nimblecas.graphics;
 
 namespace nimblecas {
 
@@ -30,8 +31,8 @@ constexpr std::string_view kInstructions =
 constexpr std::string_view kTools = R"json([
 {"name":"search_functions","description":"Search every exported function of NimbleCAS. Returns the functions whose name, module, signature or description contains all the words, best first. 'callable' says whether evaluate can call it.","inputSchema":{"type":"object","properties":{"query":{"type":"string","description":"One or more words, such as: matrix determinant"},"limit":{"type":"integer","minimum":1,"maximum":100,"description":"Default 15"}},"required":["query"]}},
 {"name":"describe_function","description":"The full signature, description, argument kinds and reference page of a function, and of all functions with that name. For a module name, everything the module exports.","inputSchema":{"type":"object","properties":{"name":{"type":"string","description":"function, module.function, Class::member or module"}},"required":["name"]}},
-{"name":"evaluate","description":"Evaluate an expression or call functions. Examples: 'bigcombinatorics.binomial(100, 50)', 'diff.differentiate(x^3, x)', 'stats.mean([1, 2, 4])', '(x + 1)^2 + x'. Lists are [a, b], a matrix is a list of rows, a polynomial is the list of its coefficients with the constant term first, text is in double quotes.","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}},
-{"name":"run_document","description":"Execute a Markdown document whose code cells are fenced as ```nimblecas and return it as HTML with the results.","inputSchema":{"type":"object","properties":{"markdown":{"type":"string"}},"required":["markdown"]}}
+{"name":"evaluate","description":"Evaluate an expression or call functions. Examples: 'bigcombinatorics.binomial(100, 50)', 'diff.differentiate(x^3, x)', 'stats.mean([1, 2, 4])', '(x + 1)^2 + x'. Lists are [a, b], a matrix is a list of rows, a polynomial is the list of its coefficients with the constant term first, text is in double quotes. A plot or diagram, such as 'draw.plot(sin(x), x, 0, 10)', comes back as a PNG image.","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}},
+{"name":"run_document","description":"Execute a Markdown document whose code cells are fenced as ```nimblecas and return it as HTML with the results. A cell can call every function evaluate can, bind the results to names, and draw plots and diagrams (module draw), which are embedded as SVG.","inputSchema":{"type":"object","properties":{"markdown":{"type":"string"}},"required":["markdown"]}}
 ])json";
 
 auto one_line(std::string_view text) -> std::string {
@@ -107,6 +108,8 @@ auto is_exact(const Value& v) -> bool {
     return std::visit(
         []<class T>(const T& x) -> bool {
             if constexpr (std::same_as<T, double> || std::same_as<T, std::complex<double>>) {
+                return false;
+            } else if constexpr (std::same_as<T, Graphic>) {
                 return false;
             } else if constexpr (std::same_as<T, Expr>) {
                 return is_exact(x);
@@ -194,8 +197,12 @@ auto McpServer::limited(std::function<Outcome()> work) -> Outcome {
     }).detach();
     std::unique_lock hold(shared->lock);
     if (shared->ready.wait_for(hold, options_.time_limit, [&] { return shared->outcome.has_value(); })) {
-        if (shared->outcome->text.size() + shared->outcome->structured.size() > options_.max_result) {
-            return {.text = std::format("The result has {} bytes, more than the limit.", shared->outcome->text.size()),
+        const std::size_t room = shared->outcome->document ? std::max(options_.max_result, options_.max_picture)
+                                                           : options_.max_result;
+        if (shared->outcome->text.size() + shared->outcome->structured.size() > room ||
+            shared->outcome->picture.size() > options_.max_picture) {
+            return {.text = std::format("The result has {} bytes, more than the limit.",
+                                        shared->outcome->text.size() + shared->outcome->picture.size()),
                     .structured = {},
                     .failed = true};
         }
@@ -216,10 +223,18 @@ auto McpServer::evaluate(const std::string& text) -> Outcome {
             return {.text = value.error().message, .structured = {}, .failed = true};
         }
         const auto shown = value->to_string();
-        return {.text = shown,
-                .structured = std::format(R"({{"value":{},"kind":{},"exact":{}}})", json_string(shown),
-                                          json_string(value->kind()), is_exact(*value)),
-                .failed = false};
+        Outcome out{.text = shown,
+                    .structured = std::format(R"({{"value":{},"kind":{},"exact":{}}})", json_string(shown),
+                                              json_string(value->kind()), is_exact(*value)),
+                    .failed = false};
+        if (const auto graphic = value->get<Graphic>(); graphic && graphic->scene) {
+            const auto png = graphics::to_png(*graphic->scene);
+            if (!png) {
+                return {.text = "the graphic cannot be drawn", .structured = {}, .failed = true};
+            }
+            out.picture = graphics::base64(*png);
+        }
+        return out;
     });
 }
 
@@ -388,16 +403,20 @@ auto McpServer::handle(std::string_view message) -> std::optional<std::string> {
         if (!markdown) {
             return missing("markdown");
         }
-        outcome = limited([text = *markdown]() -> Outcome {
-            const auto html = execdoc::run_document(text);
-            return html ? Outcome{.text = *html, .structured = {}, .failed = false}
+        outcome = limited([text = *markdown, library = library_]() -> Outcome {
+            const auto html = execdoc::run_document(text, library.get());
+            return html ? Outcome{.text = *html, .structured = {}, .failed = false, .document = true}
                         : Outcome{.text = std::string{to_string_view(html.error())}, .structured = {}, .failed = true};
         });
     } else {
         return error_reply(id, -32602, std::format("there is no tool {}", tool.substr(0, 80)));
     }
-    return result_reply(id, std::format(R"({{"content":[{{"type":"text","text":{}}}]{}{},"isError":{}}})",
-                                        json_string(outcome.text),
+    const std::string picture =
+        outcome.picture.empty()
+            ? std::string{}
+            : std::format(R"(,{{"type":"image","data":{},"mimeType":"image/png"}})", json_string(outcome.picture));
+    return result_reply(id, std::format(R"({{"content":[{{"type":"text","text":{}}}{}]{}{},"isError":{}}})",
+                                        json_string(outcome.text), picture,
                                         outcome.structured.empty() ? "" : R"(,"structuredContent":)", outcome.structured,
                                         outcome.failed));
 }

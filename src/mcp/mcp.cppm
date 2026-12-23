@@ -17,6 +17,7 @@ struct McpOptions {
     std::chrono::milliseconds time_limit{20'000};  // for one tool call
     std::size_t max_message{4'000'000};            // bytes of one request
     std::size_t max_result{400'000};               // bytes of one result; a longer one is an error
+    std::size_t max_picture{4'000'000};            // the same for a picture or a rendered document
     // A call past its time limit cannot be stopped: it is abandoned and keeps running. With this
     // many abandoned calls still running, tools that compute refuse further work.
     int max_abandoned{3};
@@ -39,6 +40,8 @@ private:
         std::string text;
         std::string structured;  // JSON; empty when there is none
         bool failed{false};
+        std::string picture{};  // a PNG in base64; empty when there is none
+        bool document{false};   // the text is a rendered document, limited as a picture is
     };
     [[nodiscard]] auto evaluate(const std::string& text) -> Outcome;
     [[nodiscard]] auto limited(std::function<Outcome()> work) -> Outcome;

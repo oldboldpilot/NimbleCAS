@@ -150,7 +150,8 @@ auto Matrix::rank() const -> std::int64_t {
         return 0;
     }
     Rows<Rational> m;
-    for (const auto row : std::views::chunk(data_, static_cast<std::ptrdiff_t>(cols_))) {
+    for (std::span<const Rational> rest = data_; !rest.empty(); rest = rest.subspan(cols_)) {
+        const auto row = rest.first(cols_);
         m.emplace_back(row.begin(), row.end());
     }
     const auto exact = rank_over_q(m, cols_);

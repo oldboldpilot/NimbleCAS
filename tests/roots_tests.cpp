@@ -142,5 +142,26 @@ auto main() -> int {
                                MathError::domain_error,
                            "an empty interval is a domain error");
               })
+        // Shrunk from the fuzz test: the divisor search never ended on a coefficient of 2^63,
+        // and Horner overflowed although the value fits.
+        .test("large_coefficients_neither_hang_nor_overflow",
+              [](TestContext& t) {
+                  constexpr auto low = std::numeric_limits<std::int64_t>::min();
+                  const auto p = RationalPoly::from_coeffs(
+                      {Rational::from_int(-12), Rational::from_int(-12), Rational::from_int(-8),
+                       Rational::from_int(low), rat(-5, 2), Rational::from_int(-3037000500),
+                       rat(2, 3)});
+                  t.expect(rational_roots(p).has_value(), "63-bit coefficients are searched");
+                  // (x - M)(x - 1) with M = 2^62: roots 1 and M.
+                  constexpr std::int64_t m = std::int64_t{1} << 62;
+                  const auto roots = rational_roots(ipoly({m, -m - 1, 1})).value();
+                  t.expect(roots.size() == 2 && has_root(roots, Rational::from_int(m), 1) &&
+                               has_root(roots, Rational::from_int(1), 1),
+                           "a root of 2^62");
+                  // At x = M the intermediate x^2 overflows and the value is 0.
+                  t.expect(nimblecas::evaluate(ipoly({m, -m - 1, 1}), Rational::from_int(m))
+                                   .value() == Rational{},
+                           "value 0 through a large intermediate");
+              })
         .run();
 }

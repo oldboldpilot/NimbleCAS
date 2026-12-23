@@ -287,5 +287,19 @@ auto main() -> int {
                              Expr::sum({ipow(x, 3), scaled(3, {ipow(x, 2)}), scaled(3, {x}), one}),
                              "(x+1)^(4-1)");
               })
+        .test("a_coefficient_whose_power_does_not_fit_stays_under_it",
+              [&](TestContext& t) {
+                  // 3^40 has 64 bits.
+                  const Expr power = ipow(scaled(3, {x}), 40);
+                  expands_to(t, power, power, "(3x)^40");
+                  const Expr third = ipow(Expr::product({Expr::rational(1, 3).value(), x}), 50);
+                  expands_to(t, third, third, "(x/3)^50");
+                  const Expr large = scaled(10'000'000'000, {x});
+                  expands_to(t, ipow(large.add(one), 2),
+                             Expr::sum({ipow(large, 2), scaled(20'000'000'000, {x}), one}), "(10^10 x + 1)^2");
+                  t.expect(expand(ipow(scaled(2, {x}).add(one), 64)).has_value(), "(2x + 1)^64");
+                  t.expect(expand(large.add(Expr::integer(10'000'000'000)).pow(Expr::sum({Expr::integer(4), Expr::integer(-1)}))).has_value(),
+                           "a later round that fails keeps the earlier result");
+              })
         .run();
 }

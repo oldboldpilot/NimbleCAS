@@ -343,16 +343,38 @@ auto FlatPolishProgram::eval_batch_partitioned(
     return out;
 }
 
+namespace {
+
+// The most operands that a program holds at once.
+auto stack_depth(std::span<const PolishInstr> code) -> std::size_t {
+    std::size_t depth = 0;
+    std::size_t deepest = 1;
+    for (const auto& instr : code) {
+        using enum PolishOp;
+        if (instr.op == push_const || instr.op == load_var) {
+            deepest = std::max(deepest, ++depth);
+        } else if (instr.op == add || instr.op == mul || instr.op == pow) {
+            --depth;
+        }
+    }
+    return deepest;
+}
+
+}  // namespace
+
 auto FlatPolishProgram::to_cuda_source(std::string_view kernel_name) const -> Result<std::string> {
     if (kernel_name.empty()) return make_error<std::string>(MathError::domain_error);
     std::string s;
-    s += "#include <math.h>\n#include <stddef.h>\n\n";
-    s += "extern \"C\" __global__ void ";
+    s += "#include <cstddef>\n#include <cuda/std/span>\n\n";
+    s += "// out[i] = f(vars[0][i], vars[1][i], ...), one thread for each i.\n";
+    s += "__global__ void ";
     s += kernel_name;
-    s += "(const double* const* vars, double* out, size_t n) {\n";
-    s += "    size_t idx = blockIdx.x * blockDim.x + threadIdx.x;\n";
-    s += "    if (idx >= n) return;\n";
-    s += "    double sp[64];\n    int top = 0;\n";
+    s += "(cuda::std::span<const cuda::std::span<const double>> vars,\n"
+         "    cuda::std::span<double> out) {\n";
+    s += "    const std::size_t idx = static_cast<std::size_t>(blockIdx.x) * blockDim.x + "
+         "threadIdx.x;\n";
+    s += "    if (idx >= out.size()) return;\n";
+    s += std::format("    double sp[{}];\n    int top = 0;\n", stack_depth(code_));
     for (const auto& instr : code_) {
         switch (instr.op) {
             case PolishOp::push_const:

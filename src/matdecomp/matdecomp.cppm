@@ -24,6 +24,9 @@ import nimblecas.matrix;
 
 export namespace nimblecas {
 
+// The largest order lu_decompose factorises.
+inline constexpr std::size_t kMaxLuSize = 32;
+
 // ---------------------------------------------------------------------------
 // LuDecomposition — the result of lu_decompose: P*A = L*U.
 // ---------------------------------------------------------------------------
@@ -45,7 +48,9 @@ struct LuDecomposition {
 // selecting at each column the first nonzero pivot at or below the diagonal and recording
 // the row swap in `permutation` (flipping `sign` each time). If an entire column at/below
 // the pivot is zero, A is singular and no standard unit-lower/upper factorisation exists,
-// so the call fails with domain_error. Entry-arithmetic overflow propagates as overflow.
+// so the call fails with domain_error. Elimination runs over the unbounded rationals, so overflow
+// means that an entry of L or U does not fit an int64 rational. An order above kMaxLuSize is
+// not_implemented.
 [[nodiscard]] auto lu_decompose(const Matrix& a) -> Result<LuDecomposition>;
 
 // --- structure predicates (exact, over Rational) ---------------------------
@@ -108,98 +113,6 @@ namespace {
 
 // --- LU decomposition -------------------------------------------------------
 
-auto lu_decompose(const Matrix& a) -> Result<LuDecomposition> {
-    if (!a.is_square()) {
-        return make_error<LuDecomposition>(MathError::domain_error);
-    }
-    const std::size_t n = a.rows();
-
-    // Working copy `m` (row-major, n x n). After elimination it holds U in its upper
-    // triangle (diagonal included) and the L multipliers strictly below the diagonal.
-    std::vector<Rational> m(n * n);
-    for (std::size_t i = 0; i < n; ++i) {
-        for (std::size_t j = 0; j < n; ++j) {
-            m[i * n + j] = a.at(i, j);
-        }
-    }
-
-    std::vector<std::size_t> perm(n);
-    for (std::size_t i = 0; i < n; ++i) {
-        perm[i] = i;
-    }
-    int sign = 1;
-
-    for (std::size_t k = 0; k < n; ++k) {
-        // First nonzero pivot at or below the diagonal in column k. Any nonzero pivot is
-        // valid for exact arithmetic, so the first one keeps the multipliers simple.
-        std::size_t pivot_row = k;
-        bool found = false;
-        for (std::size_t r = k; r < n; ++r) {
-            if (!m[r * n + k].is_zero()) {
-                pivot_row = r;
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            return make_error<LuDecomposition>(MathError::domain_error);  // singular
-        }
-        if (pivot_row != k) {
-            for (std::size_t j = 0; j < n; ++j) {
-                std::swap(m[k * n + j], m[pivot_row * n + j]);
-            }
-            std::swap(perm[k], perm[pivot_row]);
-            sign = -sign;  // each row swap flips det(P)
-        }
-
-        const Rational pivot = m[k * n + k];
-        for (std::size_t i = k + 1; i < n; ++i) {
-            auto factor = m[i * n + k].divide(pivot);
-            if (!factor) {
-                return make_error<LuDecomposition>(factor.error());
-            }
-            m[i * n + k] = *factor;  // store the L multiplier in place
-            for (std::size_t j = k + 1; j < n; ++j) {
-                auto prod = factor->multiply(m[k * n + j]);
-                if (!prod) {
-                    return make_error<LuDecomposition>(prod.error());
-                }
-                auto diff = m[i * n + j].subtract(*prod);
-                if (!diff) {
-                    return make_error<LuDecomposition>(diff.error());
-                }
-                m[i * n + j] = *diff;
-            }
-        }
-    }
-
-    // Split `m` into unit-lower L and upper U.
-    const Rational one = Rational::from_int(1);
-    std::vector<std::vector<Rational>> lrows(n, std::vector<Rational>(n));
-    std::vector<std::vector<Rational>> urows(n, std::vector<Rational>(n));
-    for (std::size_t i = 0; i < n; ++i) {
-        for (std::size_t j = 0; j < n; ++j) {
-            if (i > j) {
-                lrows[i][j] = m[i * n + j];  // multiplier
-            } else if (i == j) {
-                lrows[i][j] = one;
-                urows[i][j] = m[i * n + j];
-            } else {
-                urows[i][j] = m[i * n + j];
-            }
-        }
-    }
-
-    auto l = Matrix::from_rows(std::move(lrows));
-    if (!l) {
-        return make_error<LuDecomposition>(l.error());
-    }
-    auto u = Matrix::from_rows(std::move(urows));
-    if (!u) {
-        return make_error<LuDecomposition>(u.error());
-    }
-    return LuDecomposition{std::move(*l), std::move(*u), std::move(perm), sign};
-}
 
 // --- structure predicates ---------------------------------------------------
 
@@ -309,7 +222,7 @@ auto is_banded(const Matrix& a, std::size_t lower_bandwidth, std::size_t upper_b
             // Below the lower band: j < i - lower_bandwidth (guard the unsigned subtraction).
             const bool below = (i > lower_bandwidth) && (j < i - lower_bandwidth);
             // Above the upper band: j > i + upper_bandwidth.
-            const bool above = j > i + upper_bandwidth;
+            const bool above = (j > i) && (j - i > upper_bandwidth);
             if ((below || above) && !a.at(i, j).is_zero()) {
                 return false;
             }

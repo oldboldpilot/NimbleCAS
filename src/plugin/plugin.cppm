@@ -160,7 +160,7 @@ private:
 // Entrypoint signature exported by dynamically loaded NimbleCAS plugin libraries.
 // Returns 0 on success, non-zero on failure.
 inline constexpr std::string_view kPluginEntrySymbol = "nimblecas_register_plugin";
-using PluginRegisterFn = int (*)(PluginRegistry*);
+using PluginRegisterFn = int(PluginRegistry&);
 
 }  // namespace nimblecas
 
@@ -334,17 +334,17 @@ auto DynamicPlugin::load(const std::filesystem::path& library_path, PluginRegist
     const std::string symbol{kPluginEntrySymbol};
     // The loader returns an untyped address: the cast gives it the entry point's signature, and
     // std::function holds it (empty when the symbol is absent).
-    const std::function<std::remove_pointer_t<PluginRegisterFn>> entry{
+    const std::function<PluginRegisterFn> entry{
 #if defined(_WIN32)
-        reinterpret_cast<PluginRegisterFn>(::GetProcAddress(library.get(), symbol.c_str()))};
+        reinterpret_cast<PluginRegisterFn*>(::GetProcAddress(library.get(), symbol.c_str()))};
 #else
-        reinterpret_cast<PluginRegisterFn>(::dlsym(library.get(), symbol.c_str()))};
+        reinterpret_cast<PluginRegisterFn*>(::dlsym(library.get(), symbol.c_str()))};
 #endif
     if (!entry) {
         return make_error<DynamicPlugin>(MathError::not_implemented);
     }
     auto before_keys = registry.list_keys();
-    if (entry(&registry) != 0) {
+    if (entry(registry) != 0) {
         return make_error<DynamicPlugin>(MathError::domain_error);
     }
     auto after_keys = registry.list_keys();

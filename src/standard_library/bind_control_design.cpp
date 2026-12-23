@@ -14,18 +14,8 @@ import nimblecas.matrix;
 import nimblecas.bigmatrix;
 import nimblecas.library;
 import nimblecas.control_design;
-import nimblecas.complex;
-import nimblecas.control;
 
 namespace nimblecas {
-template <>
-struct Conversion<nimblecas::Complex> {
-    static inline auto to(const nimblecas::Complex& x) -> Value { return Value{x.to_string()}; }
-};
-template <>
-struct Conversion<nimblecas::TransferFunction> {
-    static inline auto to(const nimblecas::TransferFunction& x) -> Value { return Value{x.to_string()}; }
-};
 template <>
 struct Conversion<nimblecas::design::Fopdt> {
     static inline auto to(const nimblecas::design::Fopdt& x) -> Value { return Value{Record{Field{"gain", Conversion<std::remove_cvref_t<decltype(x.gain)>>::to(x.gain)}, Field{"time", Conversion<std::remove_cvref_t<decltype(x.time)>>::to(x.time)}, Field{"delay", Conversion<std::remove_cvref_t<decltype(x.delay)>>::to(x.delay)}}}; }
@@ -57,14 +47,10 @@ namespace nimblecas::design {
 static auto bind_control_design_0(nimblecas::Library& library) -> void {
     library.add("control_design", "fit_fopdt", [](const std::span<const double>& a0, const std::span<const double>& a1, const double& a2) { return fit_fopdt(a0, a1, a2); });
     library.add("control_design", "tune_ultimate", [](const double& a0, const double& a1, const UltimateRule& a2, const PidKind& a3) { return tune_ultimate(a0, a1, a2, a3); });
-    library.add("control_design", "lead_lag", [](const double& a0, const double& a1, const double& a2) { return lead_lag(a0, a1, a2); });
-    library.add("control_design", "lead_lag", [](const double& a0, const double& a1) { return lead_lag(a0, a1); });
     library.add("control_design", "lie_derivative", [](const Expr& a0, const std::span<const Expr>& a1, const std::span<const std::string>& a2) { return lie_derivative(a0, a1, a2); });
-    library.add("control_design", "describing_function", [](const std::function<double(double)>& a0, const double& a1) { return describing_function(a0, a1); });
     library.add("control_design", "df_saturation", [](const double& a0, const double& a1, const double& a2) { return df_saturation(a0, a1, a2); });
     library.add("control_design", "df_dead_zone", [](const double& a0, const double& a1, const double& a2) { return df_dead_zone(a0, a1, a2); });
     library.add("control_design", "df_relay", [](const double& a0, const double& a1) { return df_relay(a0, a1); });
-    library.add("control_design", "df_hysteresis_relay", [](const double& a0, const double& a1, const double& a2) { return df_hysteresis_relay(a0, a1, a2); });
     library.add("control_design", "arx", [](const std::span<const double>& a0, const std::span<const double>& a1, const std::size_t& a2, const std::size_t& a3, const std::size_t& a4) { return arx(a0, a1, a2, a3, a4); });
     library.add("control_design", "arx", [](const std::span<const double>& a0, const std::span<const double>& a1, const std::size_t& a2, const std::size_t& a3) { return arx(a0, a1, a2, a3); });
     library.add("control_design", "armax", [](const std::span<const double>& a0, const std::span<const double>& a1, const std::size_t& a2, const std::size_t& a3, const std::size_t& a4, const std::size_t& a5) { return armax(a0, a1, a2, a3, a4, a5); });

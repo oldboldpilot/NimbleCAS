@@ -47,6 +47,12 @@ RULES = {
         r"(?:void|bool|int|double|float|std::[\w:]+(?:<[^;{}()]*>)?)\s+\w+\s*\([^;{}\[]*\)\s*"
         r"(?:const\s*)?(?:noexcept\s*)?\{",
     ),
+    # What the MSVC library has and libc++ 23 has not, on Linux and macOS (probed on 2026-12-22).
+    "not-in-libcxx": (
+        "50",
+        r"\bviews::(?:as_const|cartesian_product|chunk|slide)\b|\bstd::(?:generator|move_only_function|stacktrace)\b"
+        r"|\bstd::(?:cyl_\w+|sph_\w+|assoc_\w+|legendre|laguerre|expint|riemann_zeta|ellint_\w+|comp_ellint_\w+)\b",
+    ),
     "computed-subscript": ("73", r"(?<=[\w)\]])\[[^\[\]\n]*[\w)]\s*[-+*/%]\s*[\w(][^\[\]\n]*\]"),
 }
 
