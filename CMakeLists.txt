@@ -620,6 +620,14 @@ target_sources(nimblecas_knots PUBLIC
 target_sources(nimblecas_knots PRIVATE src/knots/knots.cpp)
 target_link_libraries(nimblecas_knots PUBLIC nimblecas_homology nimblecas_bigint nimblecas_core std_module)
 
+# ---- nimblecas.surfaces : surfaces, group presentations, 3- and 4-manifold invariants ----
+add_library(nimblecas_surfaces ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_surfaces PUBLIC
+  FILE_SET CXX_MODULES FILES src/surfaces/surfaces.cppm)
+target_sources(nimblecas_surfaces PRIVATE src/surfaces/surfaces.cpp)
+target_link_libraries(nimblecas_surfaces
+  PUBLIC nimblecas_homology nimblecas_knots nimblecas_bigint nimblecas_core std_module)
+
 # ---- nimblecas.stationary : Jacobi, Gauss-Seidel, SOR and SSOR ----
 add_library(nimblecas_stationary ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_stationary PUBLIC
@@ -2122,6 +2130,11 @@ add_executable(knots_tests tests/knots_tests.cpp)
 target_link_libraries(knots_tests
   PRIVATE nimblecas_knots nimblecas_homology nimblecas_bigint nimblecas_core nimblecas_testing std_module)
 add_test(NAME knots_tests COMMAND knots_tests)
+add_executable(surfaces_tests tests/surfaces_tests.cpp)
+target_link_libraries(surfaces_tests
+  PRIVATE nimblecas_surfaces nimblecas_homology nimblecas_knots nimblecas_bigint nimblecas_core
+          nimblecas_testing std_module)
+add_test(NAME surfaces_tests COMMAND surfaces_tests)
 add_executable(stationary_tests tests/stationary_tests.cpp)
 target_link_libraries(stationary_tests
   PRIVATE nimblecas_stationary nimblecas_core nimblecas_testing std_module)
@@ -2428,6 +2441,7 @@ nimblecas_add_fuzz(maxsat)
 nimblecas_add_fuzz(quadrature)
 nimblecas_add_fuzz(stationary)
 nimblecas_add_fuzz(homology nimblecas_bigint)
+nimblecas_add_fuzz(surfaces nimblecas_homology nimblecas_knots nimblecas_bigint)
 nimblecas_add_fuzz(knots nimblecas_homology nimblecas_bigint)
 nimblecas_add_fuzz(persistence nimblecas_homology nimblecas_bigrational nimblecas_bigint)
 
