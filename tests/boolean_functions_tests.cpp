@@ -170,5 +170,46 @@ auto main() -> int {
                   t.expect(zero_bytes(0xFFFFFFFFFF0001FF) == 0x0000000000800000, "zero bytes");
                   t.expect(!PermutationNetwork::make(Counts(64, 0)), "no permutation");
               })
+        .test("bytes and bit permutations",
+              [](TestContext& t) {
+                  t.expect(transposed_8x8(0xFF) == 0x0101010101010101 && transposed_8x8(0x8040201008040201) == 0x8040201008040201 && transposed_8x8(1ULL << 8) == 2, "transposition");
+                  t.expect(less_bytes(0x00FF0102807F0505, 0x0100020180800506) == 0x8000800000800080, "bytes without a sign");
+                  // The initial permutation of DES, whose tables count bits from 1 on the left, with the worked example of J. O. Grabbe.
+                  Counts source(64);
+                  for (std::size_t out = 0; std::size_t& from : std::views::reverse(source)) {
+                      constexpr std::array<std::size_t, 8> kRows{58, 60, 62, 64, 57, 59, 61, 63};
+                      const std::size_t row = out / 8;
+                      from = 64 - (kRows[row] - 8 * (out % 8));
+                      ++out;
+                  }
+                  t.with(PermutationNetwork::make(source), "DES", [&](const PermutationNetwork& p) {
+                      t.expect(p.permuted(0x0123456789ABCDEF) == 0xCC00CCFFF0AAF0AA && p.inverse(0xCC00CCFFF0AAF0AA) == 0x0123456789ABCDEF, "there and back");
+                  });
+              })
+        .test("operations on diagrams",
+              [](TestContext& t) {
+                  // Point m has the variable i true if bit i of m is set. The multiplexer: x1 if x0, else x2.
+                  const auto x = [](std::size_t i) { return Bdd::variable(3, i); };
+                  const auto mux = zip_results(x(0), x(1), x(2)).and_then(unpacked([](const Bdd& a, const Bdd& b, const Bdd& c) { return Bdd::if_then_else(a, b, c); }));
+                  const auto text = [](const Result<Bdd>& f) { return f.and_then([](const Bdd& g) { return g.to_table(); }).transform([](const TruthTable& g) { return g.to_string(); }); };
+                  t.expect(text(mux) == "00011011", "multiplexer");
+                  const auto each = [&](std::vector<std::size_t> v) { return text(mux.and_then([&](const Bdd& f) { return f.for_all(v); })); };
+                  t.expect(each({1}) == "00001010" && each({1, 2}) == "00000000" && each({}) == "00011011" && each({3}) == std::unexpected(MathError::domain_error), "for all");
+                  const auto put = [&](std::size_t v, std::size_t by) { return text(zip_results(mux, x(by)).and_then(unpacked([&](const Bdd& f, const Bdd& g) { return f.composed(v, g); }))); };
+                  t.expect(put(2, 1) == "00110011" && put(0, 1) == "00111111" && put(3, 1) == std::unexpected(MathError::domain_error), "one variable for another");
+                  t.expect(Bdd::constant(21, true).and_then([](const Bdd& f) { return f.to_table(); }) == std::unexpected(MathError::overflow), "too large for a table");
+                  t.expect(TruthTable::parse("00110011").transform([](const TruthTable& f) { return depends_on(f, 1) && !depends_on(f, 0) && !depends_on(f, 2) && !depends_on(f, 3); }) == true, "depends on x1 only");
+              })
+        .test("families without parts of others",
+              [](TestContext& t) {
+                  const auto family = [](std::vector<ElementSet> sets) { return Family::from_sets(3, sets); };
+                  const auto all = family({{0, 1}, {1, 2}, {2}, {0}, {}});
+                  const auto left = [&](std::vector<ElementSet> others, bool above) {
+                      return zip_results(all, family(others)).and_then(unpacked([&](const Family& f, const Family& g) { return above ? f.not_containing(g) : f.not_within(g); })).and_then([](const Family& f) { return f.sets(); });
+                  };
+                  using Sets = std::vector<ElementSet>;
+                  t.expect(left({{1}}, true) == Sets{{}, {0}, {2}} && left({{0}, {1, 2}}, true) == Sets{{}, {2}} && left({{}}, true) == Sets{} && left({}, true) == all.and_then([](const Family& f) { return f.sets(); }), "containing none");
+                  t.expect(left({{0, 1}}, false) == Sets{{1, 2}, {2}} && left({{0, 1, 2}}, false) == Sets{} && left({{}}, false) == Sets{{0}, {0, 1}, {1, 2}, {2}}, "contained in none");
+              })
         .run();
 }
