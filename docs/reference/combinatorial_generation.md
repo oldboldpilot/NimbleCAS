@@ -52,6 +52,31 @@ cursor at the first object if there is one.
 | `LinkedTree` | `left` and `right`: for each node, the optional index of its left and right child. Nodes are in preorder, and the root is 0. |
 | `BigInt` | An exact integer, from `nimblecas.bigint`. Ranks use it. |
 
+Each cursor type is the element type of the `Sequence` returned by the generator or generators named in its row. Its `current()` gives the object, and `advance()` moves on and returns false past the last one.
+
+| Cursor type | Generator or generators |
+| :--- | :--- |
+| `TupleCursor` | `tuples` |
+| `GrayTupleCursor` | `gray_tuples` |
+| `ArrangementCursor` | `permutations_of`, `multiset_permutations` |
+| `PlainChangesCursor` | `plain_changes` |
+| `HeapCursor` | `heap_permutations` |
+| `CombinationCursor` | `combinations_of` |
+| `GrayCombinationCursor` | `revolving_door`, `homogeneous_combinations` |
+| `CompositionCursor` | `compositions` |
+| `FixedCompositionCursor` | `compositions_into` |
+| `PartitionCursor` | `partitions` |
+| `FixedPartitionCursor` | `partitions_into` |
+| `SetPartitionCursor` | `set_partitions` |
+| `ParenthesesCursor` | `nested_parentheses` |
+| `BinaryTreeCursor` | `binary_trees` |
+| `RootedTreeCursor` | `rooted_trees` |
+| `FreeTreeCursor` | `free_trees` |
+| `LyndonCursor` | `lyndon_words` |
+| `NecklaceCursor` | `necklaces` |
+| `LangfordCursor` | `langford_pairings` |
+| `TopologicalOrderCursor` | `topological_orders` |
+
 ## API
 
 ### Tuples and Gray codes

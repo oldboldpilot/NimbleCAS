@@ -28,5 +28,12 @@ is at most `tolerance` times the norm of b, both in the maximum norm.
 | `division_by_zero` | A zero on the diagonal. |
 | `not_converged` | The iteration limit is reached, or the iteration diverges. |
 
+## Options and result
+
+| Name | Meaning |
+| :--- | :--- |
+| `StationaryOptions` | `tolerance` (default 1e-10: stop when the residual is at most tolerance times ||b||, in the maximum norm), `max_iterations` (default 10000) and `start` (the starting x; empty means zero). |
+| `StationaryResult` | `x` (the solution), `iterations` (the number of sweeps) and `residual` (||b - A x|| in the maximum norm, computed from x). |
+
 `tests/stationary_tests.cpp` checks a hand-solved system and the known ratios of the convergence
 rates; `tests/fuzz/stationary_fuzz.cpp` draws matrices with a planted solution.

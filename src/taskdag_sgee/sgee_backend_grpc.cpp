@@ -257,13 +257,13 @@ auto GrpcBrokerPort::lease_filtered(std::uint64_t worker_id, std::uint64_t timeo
         available = res->available;
         if (available) {
             triple = TokenTriple{
-                .local = res->fencing_token.local_token,
-                .term = res->fencing_token.raft_term,
-                .index = res->fencing_token.raft_index,
+                .local = res->token.local_token,
+                .term = res->token.raft_term,
+                .index = res->token.raft_index,
             };
             leased_out = Lease{
                 .qid = static_cast<std::uint64_t>(res->task.id),
-                .token = res->fencing_token.local_token,
+                .token = res->token.local_token,
                 .attempt = res->task.attempt,
                 .payload = std::move(res->task.payload),
             };
@@ -384,11 +384,12 @@ auto GrpcBrokerPort::completed_by(std::uint64_t qid) -> Result<std::uint64_t> {
     }
     std::uint64_t worker = 0;
     const ClientStatus st = run_with_failover(*ring_, [&](TaskQueueClient& client) -> ClientStatus {
-        auto res = client.state(static_cast<sgee::task_queue::TaskId>(qid));
+        const auto res = client.get_task(static_cast<sgee::task_queue::TaskId>(qid));
         if (!res) {
             return res.error();
         }
-        worker = res->completed_by;
+        // No such task on this node: nobody is known to have completed it.
+        worker = *res ? static_cast<std::uint64_t>((*res)->completed_by) : 0;
         return ClientStatus{.outcome = ClientOutcome::Ok};
     });
     if (!st.ok()) {

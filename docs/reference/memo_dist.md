@@ -306,6 +306,13 @@ to a plain run — asserted in `tests/taskdag_sgee_memo_tests.cpp`. The harness 
 in-process `FakeBrokerPort`, and the "restart" is destroying and recreating the memo over the
 same file; no test drives a `FileMemo` through the gRPC/Raft path.
 
+## `FileMemo` members
+
+| Name | Meaning |
+| :--- | :--- |
+| `FileMemo::size()` | The number of records indexed from the log. |
+| `FileMemo::good_prefix_bytes()` | The length in bytes of the log's verified prefix, which is also where the next record is appended. After opening, this is the whole file, because a damaged tail is truncated. |
+
 ## Measured
 
 The benefit was measured, not assumed — see

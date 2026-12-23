@@ -30,6 +30,7 @@ static auto bind_expr_operators_0(nimblecas::Library& library) -> void {
     library.add("expr_operators", "vanishes", [](const Expr& a0) { return vanishes(a0); });
     library.add("expr_operators", "constant_in", [](const Expr& a0, const std::string_view& a1) { return constant_in(a0, a1); });
     library.add("expr_operators", "exponential_terms", [](const Expr& a0, const std::string_view& a1) { return exponential_terms(a0, a1); });
+    library.add("expr_operators", "gaussian_mean", [](const Expr& a0, const std::string_view& a1, const Expr& a2, const Expr& a3) { return gaussian_mean(a0, a1, a2, a3); });
 }
 }  // namespace nimblecas
 namespace nimblecas {

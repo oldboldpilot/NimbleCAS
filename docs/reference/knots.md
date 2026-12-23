@@ -49,6 +49,14 @@ using namespace nimblecas::topology;
 | `homfly_polynomial(word, strands)` | Ocneanu's trace on the Hecke algebra. |
 | `LaurentPolynomial` | `monomial`, `add`, `multiply`, `is_zero`, `at_unit`, `to_string`. |
 
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `HomflyPolynomial` | `terms`, a map from (a, b) to the coefficient of v^a z^b, in the convention v^-1 P(L+) - v P(L-) = z P(L0) with P(unknot) = 1. Returned by `homfly_polynomial`. |
+| `GenusBounds` | `lower` (half the breadth of the Alexander polynomial) and `upper` (the genus of the surface given by Seifert's algorithm on the diagram). Returned by `genus_bounds`; knots only. |
+| `KnotGroup` | `generators` and `relators`: a presentation, from `wirtinger_presentation`. |
+
 ## Errors
 
 | Error | When |

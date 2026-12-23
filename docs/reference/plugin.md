@@ -24,6 +24,19 @@ Depends on [`core`](core.md).
 | `DynamicPlugin` | RAII handle for `.so`/`.dylib`/`.dll` plugins exporting `nimblecas_register_plugin(PluginRegistry&)`. |
 | `global_plugin_registry()` | Process-wide `PluginRegistry` singleton. |
 
+## Dynamic plugin handle
+
+| Name | Meaning |
+| :--- | :--- |
+| `DynamicPlugin::load(library_path, registry)` | Opens the library and calls its `nimblecas_register_plugin` entry point with `registry`. Domain error for an empty path. Not implemented when the library cannot be opened or has no entry point. |
+| `DynamicPlugin::path()` | The path the library was loaded from. |
+| `DynamicPlugin::is_loaded()` | True while the handle holds an open library. |
+| `NativeLibraryCloser` | The deleter that closes an OS library handle (`FreeLibrary` on Windows, `dlclose` elsewhere). |
+| `NativeLibrary` | The `unique_ptr` type that holds the OS handle. |
+| `PluginRegistry::unregister(key)` | Removes the service registered under `key`. |
+
+The handle is move-only. The registry keeps the library open for its own lifetime, so the plugin's code stays valid while its services are registered.
+
 ## Thin DI Ports & Decoupled Plugins
 
 Following the `sensen` port-interface / shared-plugin decoupling pattern (`cmake/NimblecasPlugin.cmake`):
@@ -40,6 +53,30 @@ Following the `sensen` port-interface / shared-plugin decoupling pattern (`cmake
 | `nimblecas.port.kalman` | `src/ports/port_kalman.cppm` | `IKalmanPlugin` | `src/plugins/kalman_plugin.cpp` (`nimblecas_kalman_plugin`) |
 | `nimblecas.port.mvpoly` | `src/ports/port_mvpoly.cppm` | `IMvPolyPlugin` | `src/plugins/mvpoly_plugin.cpp` (`nimblecas_mvpoly_plugin`) |
 | `nimblecas.port.sched` | `src/ports/port_sched.cppm` | `ISchedulerPlugin` | `src/plugins/sched_plugin.cpp` (`nimblecas_sched_plugin`) |
+
+Each port's virtual functions, as declared in its `src/ports/port_*.cppm`:
+
+| Port interface | Virtual functions |
+| :--- | :--- |
+| `ISpecialEvalPlugin` | `supports`, `eval_unary`, `eval_binary`, `eval_lambert_w`, `eval_dawson`, `eval_erfi`, `eval_dilog` |
+| `ISdePlugin` | `supported_schemes`, `simulate_gbm_terminal`, `simulate_ou_terminal` |
+| `IDistributedExecutorPlugin` | `backend_name`, `is_available`, `submit_batch` |
+| `IDspPlugin` | `design_fir_lowpass`, `filter_fir`, `butterworth_dc_nyquist_mag` |
+| `IKalmanPlugin` | `scalar_predict_update` |
+| `IMvPolyPlugin` | `eval_binomial_square` |
+| `ISchedulerPlugin` | `select_device` |
+
+## Port data types
+
+The ports pass these plain structs. Each is declared in its port module.
+
+| Struct | Module | Fields |
+| :--- | :--- | :--- |
+| `DistributedTaskSpec` | `src/ports/port_distributed.cppm` | `id`, `kind`, `payload` (all `string`), `dependencies` (`vector<string>`). |
+| `DistributedTaskOutput` | `src/ports/port_distributed.cppm` | `id` (`string`), `succeeded` (`bool`, default false), `result_payload` and `error_message` (`string`). |
+| `SdeSimSummary` | `src/ports/port_sde.cppm` | `mean_terminal` and `variance_terminal` (`double`, default 0.0), `paths_completed` (`size_t`), `terminal_samples` (`vector<double>`). |
+
+`IDistributedExecutorPlugin::submit_batch(tasks)` takes a `vector<DistributedTaskSpec>` and returns `Result<vector<DistributedTaskOutput>>`. `ISdePlugin::simulate_gbm_terminal` returns `Result<SdeSimSummary>`.
 
 ## Error model
 

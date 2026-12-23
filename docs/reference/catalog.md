@@ -24,6 +24,14 @@ for (const auto& [entry, score] : catalog_search("smith normal form", 5)) {
 }
 ```
 
+## Types
+
+| Name | Meaning |
+| :--- | :--- |
+| `CatalogModule` | `name` (as in `import nimblecas.<name>;`), `reference` (the path of its page; empty when it has none) and `summary`. |
+| `CatalogEntry` | `module_name`, `name` (for a member, `Class::member`), `signature` (the declaration on one line) and `description` (the comment above it; empty when there is none). |
+| `CatalogMatch` | An `entry` and its `score`. Larger is better; scores compare only within one search. Returned by `catalog_search`. |
+
 ## How it stays correct
 
 `python scripts/catalog.py write` generates the data from the interfaces. The test `catalog_check`

@@ -144,6 +144,18 @@ accelerated value.
 | `wynn_epsilon` (`Rational`) | **Exact over Q.** `domain_error` if `N < 3`, or if any ε difference in the recurrence is `0` (a stalled sequence — division by zero, reported not performed). |
 | `wynn_epsilon` (`double`) | Numerical form; guards an **exact-zero** ε difference (`domain_error`). |
 
+## Levin, Euler, theta, rho and van Wijngaarden
+
+| Function | Behavior |
+| :--- | :--- |
+| `levin_t`, `levin_u`, `levin_v` | The Levin transforms, exact over Q for rational input and numerical for `double`. Each is a rational combination of the terms, with weights (j+1)^(k-1) and binomial signs. They can accelerate linearly and logarithmically convergent series, but there is no general guarantee: on data that breaks the remainder model they may not accelerate, or in `double` they may amplify rounding. Domain error for too few terms (`levin_t` and `levin_u` need 2, `levin_v` needs 3), a zero remainder estimate, or a vanishing final denominator. |
+| `euler_transform` | For an alternating series, sum of a_k with the sign (-1)^k applied to the magnitudes a. Exact over Q (no division by a data value, so it never stalls). Domain error only for empty input. Not meant for series of one sign; apply `van_wijngaarden` first. |
+| `theta` | Brezinski's theta algorithm. Returns the deepest even-column entry. Needs at least 4 terms for theta_2, else domain error. A vanishing denominator stops the table early and the best even column formed so far is returned; domain error only if no acceleration column could be formed. Exact over Q for rational input. |
+| `rho` | Wynn's rho algorithm, for logarithmically convergent sequences. Needs at least 3 terms, else domain error. The same stall policy as `theta`. Exact over Q for rational input. |
+| `van_wijngaarden` | Turns a series of positive terms into an alternating series with the same sum. Returns the magnitudes b_1 to b_N, to be passed to `euler_transform`. Exact over Q (powers of two and rational sums only). Domain error for empty input; overflow if an index 2^j k does not fit in 64 bits. |
+
+None of these transforms has a universal convergence guarantee. The worked examples show where each one helps.
+
 ## Error model
 
 | Condition | Error |

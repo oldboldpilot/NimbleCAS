@@ -212,6 +212,13 @@ suite checks that `{A_x, A_y} = +2H L_z` is refuted). An expression the normal f
 cannot decide is `not_implemented`. The bracket sign convention is
 `{f,g} = Σ ∂f/∂q ∂g/∂p − ∂f/∂p ∂g/∂q`.
 
+## Symmetry of the Kepler problem
+
+| Name | Meaning |
+| :--- | :--- |
+| `KeplerSymmetry` | `so4`, `so3_1` or `e3`: the symmetry algebra of the shell, from the sign of the energy E: `so4` for -1, `e3` for 0, `so3_1` for +1. Returned by `kepler_symmetry(energy_sign)`. |
+| `to_string(KeplerSymmetry)` | The name of the symmetry, as a `std::string_view`. |
+
 ## Error model
 
 | Condition | Error |

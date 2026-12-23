@@ -383,7 +383,7 @@ struct System {
     Program stored;
     std::vector<Program> events;    // the conditions
     std::vector<Program> actions;   // their assignments
-    std::vector<Program> samplers;  // theirs
+    std::vector<std::vector<Program>> samplers;  // theirs: one, or one per step of a sequence
     Program choices;                // the Jacobians behind the choice of states
     std::vector<std::size_t> state_slots;
     std::vector<double> values;     // one per slot
@@ -485,8 +485,19 @@ auto build(FlatModel flat, Structure structure) -> Checked<System> {
         })
         .and_then([&] {
             return each(out.flat.samplers, [&](const Sampler& sampler) {
-                return assignments(out.solver, sampler.assign).transform([&](Program a) {
-                    out.samplers.push_back(std::move(a));
+                std::vector<std::vector<std::pair<std::string, Expr>>> parts;
+                if (sampler.sequential) {
+                    for (const auto& one : sampler.assign) {
+                        parts.push_back({one});
+                    }
+                } else {
+                    parts.push_back(sampler.assign);
+                }
+                out.samplers.emplace_back();
+                return each(parts, [&](const std::vector<std::pair<std::string, Expr>>& part) {
+                    return assignments(out.solver, part).transform([&](Program a) {
+                        out.samplers.back().push_back(std::move(a));
+                    });
                 });
             });
         })
@@ -821,14 +832,29 @@ private:
             .and_then([&] {
                 return each(std::views::iota(0, 3), [&](int stage) {
                     Assigned next;
+                    const auto of_stage = [&](std::size_t i, bool sequential) {
+                        const Sampler& sampler = s_.flat.samplers.at(i);
+                        return sampler.stage == stage && sampler.sequential == sequential;
+                    };
                     return each(due_now,
                                 [&](std::size_t i) -> Checked<void> {
-                                    if (s_.flat.samplers.at(i).stage != stage) {
+                                    if (!of_stage(i, false)) {
                                         return {};
                                     }
-                                    return pending(s_.samplers.at(i), next);
+                                    return pending(s_.samplers.at(i).front(), next);
                                 })
-                        .and_then([&] { return next.empty() ? Checked<void>{} : apply(next); });
+                        .and_then([&] { return next.empty() ? Checked<void>{} : apply(next); })
+                        .and_then([&] {
+                            return each(due_now, [&](std::size_t i) -> Checked<void> {
+                                if (!of_stage(i, true)) {
+                                    return {};
+                                }
+                                return each(s_.samplers.at(i), [&](const Program& p) {
+                                    Assigned one;
+                                    return pending(p, one).and_then([&] { return apply(one); });
+                                });
+                            });
+                        });
                 });
             })
             .transform([&] {
@@ -900,10 +926,14 @@ private:
         };
         const OdeRhs rhs = [&](double t, std::span<const double> state,
                                std::span<double> rate) -> Result<void> {
-            // Not defined there: the solver then tries a smaller step.
+            // Where the model is not defined the rates are not numbers: the solver then tries a
+            // smaller step. An error returned to it would end the integration.
             return there(t, state)
                 .and_then([&] { return s_.rates.tape.run(s_.values, s_.work, rate); })
-                .transform_error([](MathError) { return MathError::undefined_value; });
+                .or_else([rate](MathError) -> Result<void> {
+                    std::ranges::fill(rate, std::numeric_limits<double>::quiet_NaN());
+                    return {};
+                });
         };
         OdeOptions solver;
         solver.method = OdeMethod::automatic;

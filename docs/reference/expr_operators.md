@@ -24,6 +24,7 @@ expression as a polynomial in named variables, with the coefficients as expressi
 | `constant_in` | the value of e written without `name`, when that is proved |
 | `polynomial_terms` | e as a map from exponent vectors to coefficients, zero terms left out |
 | `exponential_terms` | e as a sum of terms c x^n exp(k x), alike terms collected |
+| `gaussian_mean` | the mean of such an e over a normal law of the variable, with symbols for its mean and variance |
 
 `elementary_form` expands integer powers into products and powers, cancels a function with its inverse,
 and rewrites exp(a + c ln u) as u^c exp(a) and ln(u exp(a)) as a + ln u.
@@ -37,6 +38,12 @@ and rewrites exp(a + c ln u) as u^c exp(a) and ln(u exp(a)) as a + ln u.
 - `exact_expr` holds numbers that fit an expression, which means 64-bit numbers.
 - `polynomial_terms` takes coefficients that may be any expressions free of the variables. It does not
   handle degree above 64 or more than 20000 terms.
+
+## Result type
+
+| Name | Meaning |
+| :--- | :--- |
+| `PolynomialExponential` | One term `coefficient * x^power * exp(rate * x)`, for the variable `x` named in the call, with `power` an unsigned integer. `exponential_terms(e, name)` returns a list of these. |
 
 ## Errors
 
@@ -53,3 +60,17 @@ From `tests/expr_operators_tests.cpp`: `(x - y) * (x + y) / -y` has the same val
 For the variables `x` and `y`, `polynomial_terms` of `(x + a*y)^2 - x^2 + sin(a)` has three terms. The
 term in `x^2` cancels. The coefficient of `x*y` is `2*a`, that of `y^2` is `a^2`, and the constant term
 is `sin(a)`.
+
+Copied from `tests/expr_operators_tests.cpp`. The helper `e` parses text into an `Expr`:
+
+```cpp
+auto e(std::string_view text) -> Expr { return parse(text).value(); }
+
+const auto terms = exponential_terms(e("(x + exp(a*x + b))^2 - x^2 + exp(-2*x)*sin(a)"), "x").value();
+// terms.size() == 3: the x^2 terms cancel
+auto r = exponential_terms(e("exp(x^2)"), "x");
+// r == std::unexpected(MathError::domain_error)
+```
+
+The first call gives three terms, because the x^2 terms cancel. The square in the exponent of `exp(x^2)` is a domain error.
+

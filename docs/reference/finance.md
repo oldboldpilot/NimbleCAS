@@ -183,8 +183,8 @@ date, and (for the floating leg) forward rates. A length mismatch or empty span 
 
 | Type | Purpose |
 | :--- | :--- |
-| `CashflowSchedule` | Built by chaining `.at(date, amount)` (dated) or `.flow(amount)` (period-indexed). `net_present_value(rate)` is Tier A exact (flow `i` discounted `i` periods); `internal_rate_of_return(guess)` and `extended_irr(guess)` are Tier B numerical. `extended_irr` needs dated flows → `domain_error` otherwise. Static factory `create()`. |
-| `TvmProblem` | Set the knowns fluently (`.rate` / `.nper` / `.pmt` / `.present_value` / `.future_value` / `.timing`), then solve one unknown: `.solve_fv()` / `.solve_pv()` / `.solve_pmt()` return the raw exact `Result<BigRational>`; `.solve_*_money(scale, mode)` quantize to a `BigDecimal` at the boundary. Static factory `create()`. |
+| `CashflowSchedule` | Built by chaining `.at(date, amount)` (dated) or `.flow(amount)` (period-indexed). `net_present_value(rate)` is Tier A exact (flow `i` discounted `i` periods); `internal_rate_of_return(guess)` and `extended_irr(guess)` are Tier B numerical. `extended_irr` needs dated flows → `domain_error` otherwise. `size()` is the number of flows; `amounts()` gives them as a span of exact rationals. Static factory `create()`. |
+| `TvmProblem` | Set the knowns fluently (`.rate` / `.nper` / `.pmt` / `.present_value` / `.future_value` / `.timing`), then solve one unknown: `.solve_fv()` / `.solve_pv()` / `.solve_pmt()` return the raw exact `Result<BigRational>`; `solve_fv_money(scale, mode)`, `solve_pv_money(scale, mode)` and `solve_pmt_money(scale, mode)` quantize to a `BigDecimal` at the boundary. Static factory `create()`. |
 
 ## Error model
 
