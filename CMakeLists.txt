@@ -111,17 +111,20 @@ endif()
 add_library(nimblecas_symbolic ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_symbolic PUBLIC
   FILE_SET CXX_MODULES FILES src/symbolic/symbolic.cppm)
+target_sources(nimblecas_symbolic PRIVATE src/symbolic/symbolic.cpp)
 target_link_libraries(nimblecas_symbolic PUBLIC nimblecas_parallel nimblecas_core std_module)
 # ---- nimblecas.cache : concurrent hash-consing / memoization ----
 add_library(nimblecas_cache ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_cache PUBLIC
   FILE_SET CXX_MODULES FILES src/cache/cache.cppm)
+target_sources(nimblecas_cache PRIVATE src/cache/cache.cpp)
 target_link_libraries(nimblecas_cache PUBLIC nimblecas_symbolic nimblecas_core std_module)
 
 # ---- nimblecas.simplify : Cohen automatic simplification ----
 add_library(nimblecas_simplify ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_simplify PUBLIC
   FILE_SET CXX_MODULES FILES src/simplify/simplify.cppm)
+target_sources(nimblecas_simplify PRIVATE src/simplify/simplify.cpp)
 target_link_libraries(nimblecas_simplify
   PUBLIC nimblecas_symbolic nimblecas_parallel nimblecas_cache nimblecas_core std_module)
 
@@ -1259,6 +1262,7 @@ target_link_libraries(nimblecas_inteq
 add_library(nimblecas_diff ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_diff PUBLIC
   FILE_SET CXX_MODULES FILES src/diff/diff.cppm)
+target_sources(nimblecas_diff PRIVATE src/diff/diff.cpp)
 target_link_libraries(nimblecas_diff
   PUBLIC nimblecas_simplify nimblecas_symbolic nimblecas_parallel nimblecas_cache
          nimblecas_core std_module)
@@ -3236,7 +3240,7 @@ add_test(NAME cache_tests COMMAND cache_tests)
 
 add_executable(diff_tests tests/diff_tests.cpp)
 target_link_libraries(diff_tests
-  PRIVATE nimblecas_diff nimblecas_simplify nimblecas_symbolic nimblecas_core
+  PRIVATE nimblecas_diff nimblecas_parallel nimblecas_simplify nimblecas_symbolic nimblecas_core
           nimblecas_testing std_module)
 add_test(NAME diff_tests COMMAND diff_tests)
 
@@ -5081,3 +5085,4 @@ target_link_libraries(sat_compile
 add_executable(csp_compile tools/csp_compile.cpp)
 target_link_libraries(csp_compile
   PRIVATE nimblecas_csp_compile nimblecas_csp nimblecas_parallel nimblecas_core std_module)
+
