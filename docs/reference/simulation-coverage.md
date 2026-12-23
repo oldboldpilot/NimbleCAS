@@ -68,7 +68,8 @@ one half at equality; that is recorded as approx.
 | Block | Provided by |
 | :-- | :--- |
 | Integrator | `integrator` |
-| Integrator with limits or reset | by hand: `der(y)` as a clamp, reset as an `Event` that assigns `y` |
+| Integrator with limits | `limited_integrator`: y' = u between the limits, held at a limit until u turns back |
+| Integrator with reset | by hand: an `Event` that assigns `y` |
 | Derivative (ideal) | missing: improper, refused by the transfer-function forms |
 | Derivative (filtered) | written: `pid_transfer` with `kp = 0`, `ki = 0`, `kd`, `tf` gives `kd s / (1 + tf s)`, then `linear_block` |
 | Transfer function | written: `make_transfer`, `to_state_space`, `linear_block` |
@@ -89,9 +90,9 @@ one half at equality; that is recorded as approx.
 | First-order hold | missing |
 | Discrete-time integrator | by hand: a `Sampler` that assigns `y := y + T u` to a discrete variable |
 | Discrete derivative | written: `unit_delay`, `sum_block` (`u` and minus the delayed `u`), `gain` `1/T` |
-| Discrete transfer function | missing as a block: `linear_block` takes continuous systems only. By hand for FIR (a chain of `unit_delay`) and for IIR (`Sampler`) |
-| Discrete PID | missing |
-| Discrete state-space | missing as a block; by hand with `Sampler` |
+| Discrete transfer function | `discrete_block` with `lti::to_state_space` of a `make_transfer` with `dt > 0`: single input, single output, no delay. By hand for FIR (a chain of `unit_delay`) and for IIR (`Sampler`) |
+| Discrete PID | `discrete_block` with `lti::to_state_space` of a PID transfer function in z, from `make_transfer` with `dt > 0` (`pid_transfer` is continuous only) |
+| Discrete state-space | `discrete_block` (single input, single output, no delay); by hand with `Sampler` for more signals |
 | Rate transition | written: each `sampled_block`, `unit_delay` and `Sampler` has its own period and offset (`blocks.cppm`, header note) |
 
 ### Discontinuities
@@ -103,8 +104,8 @@ one half at equality; that is recorded as approx.
 | Dead zone | written: `function_block(name, sign(u) * max(abs(u) - w, 0))` |
 | Relay (two level, no hysteresis) | written: `function_block(name, h * sign(u))` |
 | Relay with hysteresis | written: `state_machine` with two states and guards on `u - on` and `off - u` |
-| Rate limiter | by hand: one state `y`, `der(y) = max(-R, min(R, u - y))` |
-| Backlash | by hand: a state and a discrete mode, switched by `Event`s |
+| Rate limiter | `rate_limiter`: a first-order lag with separate rising and falling rate limits |
+| Backlash | `backlash`, approx: a play looked at every period, not located as events. Exact at the looks for an input monotone between them |
 | Quantizer | `quantizer`; the value is `quantize`, the expression is `quantized` |
 | Coulomb and viscous friction (translational) | `friction`. Coulomb is smoothed by `tanh(v / smoothing)`, so approx |
 | Coulomb and viscous friction (rotational) | missing as a part. `JointFriction` in `multibody` acts only inside a mechanism |
@@ -254,7 +255,7 @@ one half at equality; that is recorded as approx.
 | DC motor (electromechanical) | `dc_motor` |
 | Battery | written: `voltage_source` with `resistor` |
 | Nonlinear resistor | by hand: a component with `i = f(v)` |
-| Controlled sources (VCVS, VCCS, CCVS, CCCS) | missing |
+| Controlled sources (VCVS, VCCS, CCVS, CCCS) | `voltage_controlled_voltage_source`, `voltage_controlled_current_source`, `current_controlled_voltage_source`, `current_controlled_current_source` |
 | Zener diode, BJT, MOSFET, thyristor | missing |
 | Mutual inductance, coupled inductors | missing |
 | Potentiometer | missing |
@@ -486,14 +487,14 @@ one half at equality; that is recorded as approx.
 ## Most useful missing
 
 1. Exact transport delay and variable delay. `linear_block` refuses a delay; `pade` only approximates it.
-2. Discrete-time blocks as blocks: transfer function, PID, state-space. `linear_block` is continuous only.
+2. Discrete-time blocks with several inputs or outputs, and first-order hold. `discrete_block` takes one input and one output.
 3. Vector signals: mux, demux, bus, selector. Every signal is one scalar.
 4. Random and noise sources (random number, white noise). `nimblecas.rng` exists but no source uses it.
-5. Reusable discontinuity parts: rotational Coulomb friction, backlash, rate limiter, hit crossing, stop. Each is currently by hand.
-6. Controlled sources and the common semiconductors (VCVS, VCCS, CCVS, CCCS, BJT, MOSFET, Zener).
+5. Reusable discontinuity parts: rotational Coulomb friction, hit crossing, stop. Each is currently by hand.
+6. The common semiconductors (BJT, MOSFET, Zener).
 7. End stops and stiction for translational and rotational parts, and planetary and belt drives.
 8. Valves (check, relief, directional), a pneumatic cylinder, turbulent pipe friction.
-9. Integrator with limits or reset, and PID anti-windup.
+9. Integrator reset, and PID anti-windup.
 10. Lookup tables: n-D, linear extrapolation, cubic interpolation.
 11. Scope and display, and a stop condition for `simulate`.
 12. Condensation in gas and moist-air networks, and phase change in heat exchangers.

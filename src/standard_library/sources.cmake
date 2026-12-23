@@ -36,6 +36,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_contfrac.cpp
   src/standard_library/bind_control.cpp
   src/standard_library/bind_control_design.cpp
+  src/standard_library/bind_coulomb_functions.cpp
   src/standard_library/bind_cryptographic_protocols.cpp
   src/standard_library/bind_csp.cpp
   src/standard_library/bind_currency.cpp
@@ -115,6 +116,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_manifold_sde.cpp
   src/standard_library/bind_matdecomp.cpp
   src/standard_library/bind_matexp.cpp
+  src/standard_library/bind_mathieu_functions.cpp
   src/standard_library/bind_matrix_functions.cpp
   src/standard_library/bind_matstruct.cpp
   src/standard_library/bind_maxsat.cpp
@@ -265,6 +267,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_contfrac
   nimblecas_control
   nimblecas_control_design
+  nimblecas_coulomb_functions
   nimblecas_cryptographic_protocols
   nimblecas_csp
   nimblecas_currency
@@ -344,6 +347,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_manifold_sde
   nimblecas_matdecomp
   nimblecas_matexp
+  nimblecas_mathieu_functions
   nimblecas_matrix_functions
   nimblecas_matstruct
   nimblecas_maxsat

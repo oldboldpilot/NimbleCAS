@@ -460,6 +460,7 @@ struct BsOption {
     bool is_call{true};
 };
 
+namespace detail {
 // As the CPU pricers: an estimate that does not fit a double is an overflow, not a price.
 [[nodiscard]] inline auto to_results(std::span<const gpu_bridge::McEstimate> estimates,
                                      std::uint64_t paths)
@@ -475,7 +476,6 @@ struct BsOption {
     return out;
 }
 
-namespace detail {
 // Validate the physical domain (matching pricing's black_scholes_greeks guards) and repack
 // the ergonomic BsOption span into the POD bridge array. A non-physical option ->
 // domain_error; too many options -> overflow.
