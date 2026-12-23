@@ -70,6 +70,7 @@ The symbolic chain (`core → symbolic → {simplify, cache} → diff → vector
 | `nimblecas.jit` | [jit.md](reference/jit.md) | Flat Polish Notation bytecode compiler & evaluator (`FlatPolishProgram`, ROADMAP §5). |
 | `nimblecas.symbolic` | [symbolic.md](reference/symbolic.md) | Immutable `Expr` trees, node kinds, structural equality/hashing, `free_of`, `substitute`. |
 | `nimblecas.expr_operators` | [expr_operators.md](reference/expr_operators.md) | Arithmetic operators for expressions and common questions about them. |
+| `nimblecas.rewrite` | [rewrite.md](reference/rewrite.md) | Rewriting of expressions: rational normal form (`together`, `cancel`, `apart`), collection and coefficient lists, selected expansion (powers, logs, trig, complex parts), factoring, completing the square, simplification under assumptions, and comparison of simplified size. |
 | `nimblecas.simplify` | [simplify.md](reference/simplify.md) | Cohen automatic simplification (ASAE): folding, identities, canonical order, like-term combination. |
 | `nimblecas.expand` | [expand.md](reference/expand.md) | Algebraic expansion (§7.20): distribute products over sums and expand integer powers of sums via the multinomial theorem (capped), then simplify — the distributing companion `simplify` deliberately omits. |
 | `nimblecas.cache` | [cache.md](reference/cache.md) | `ExprMemo` sharded concurrent hash-consing / memoization. |

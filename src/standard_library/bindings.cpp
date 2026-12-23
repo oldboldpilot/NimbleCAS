@@ -208,6 +208,7 @@ auto bind_reduction_formulae(Library& library) -> void;
 auto bind_region_quadrature(Library& library) -> void;
 auto bind_regression(Library& library) -> void;
 auto bind_resultant(Library& library) -> void;
+auto bind_rewrite(Library& library) -> void;
 auto bind_riemann_theta(Library& library) -> void;
 auto bind_riskextra(Library& library) -> void;
 auto bind_rng(Library& library) -> void;
@@ -470,6 +471,7 @@ auto bind_all(Library& library) -> void {
     bind_region_quadrature(library);
     bind_regression(library);
     bind_resultant(library);
+    bind_rewrite(library);
     bind_riemann_theta(library);
     bind_riskextra(library);
     bind_rng(library);
