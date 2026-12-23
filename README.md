@@ -1,144 +1,170 @@
 # NimbleCAS
 
-A high-performance, modern **Computer Algebra System** in **C++23** — symbolic algebra
-(Joel S. Cohen's algorithms), numeric solvers, multi-register SIMD, TBB/PPL parallelism,
-and multi-GPU acceleration.
+A computer algebra system in **C++23**. It does exact symbolic and rational arithmetic, and
+numerical methods that are labelled as numerical. It runs on a parallel runtime (oneTBB or PPL),
+uses runtime-dispatched SIMD, and has an optional CUDA path.
 
-**Start here: [docs/Index.md](docs/Index.md) — the documentation hub** (architecture,
-per-module reference, and testing guides). See [docs/PRD.md](docs/PRD.md) for the
-product scope and [docs/ROADMAP.md](docs/ROADMAP.md) for the technical architecture
-and implementation plan.
+**Start here: [docs/Index.md](docs/Index.md)** — the documentation hub. It lists every module with
+its reference page and a one-line summary. [docs/guides/](docs/guides/) has a page for each task
+area: which module solves which problem. See [docs/PRD.md](docs/PRD.md) for the product scope and
+[docs/ROADMAP.md](docs/ROADMAP.md) for the implementation plan.
 
 ## Status
 
-Early implementation. Working today (each module built, tested, and adversarially
-reviewed):
+Every module has a reference page with its limits. A result is either exact, or it is labelled
+numerical or statistical. A function that cannot give a correct answer returns a `MathError`; it
+does not return a plausible value. The error cases are listed in [core](docs/reference/core.md).
 
-- `nimblecas.core` — fundamental types, `CowPtr<T>` copy-on-write pointer, and
-  `Result<T>` / `MathError` railway-oriented error handling (`std::expected`).
-- `nimblecas.symbolic` — immutable `Expr` expression trees (a `std::variant` of
-  symbol / constant / add / mul / power / function nodes), structural equality,
-  structural hashing, and the Cohen primitives `free_of` and `substitute`.
-- `nimblecas.parallel` — deterministic fork–join runtime and order-preserving tree
-  combinators over Intel oneTBB (Linux/macOS), Microsoft PPL (Windows), or a serial
-  fallback, with grain-size cost gating.
-- `nimblecas.simplify` — Cohen automatic simplification: exact overflow-checked
-  rational constant folding, algebraic identities, flattening, canonical ordering,
-  and combination of like terms / like bases.
-- `nimblecas.cache` — `ExprMemo`, a sharded concurrent hash-consing / memoization
-  table keyed by structural identity (each unique subtree transformed once).
-- `nimblecas.diff` — symbolic differentiation (sum, product/Leibniz, general power,
-  and chain rules) with an elementary + special-function derivative table
-  (trig, inverse-trig, hyperbolic, `erf`, `gamma`, `lambertW`, …).
-- `nimblecas.vectorcalc` — vector calculus over `diff`: gradient, divergence, curl,
-  Laplacian, Jacobian, Hessian, and directional / total derivatives as exact,
-  automatically-simplified compositions of partial derivatives (so `curl(grad f)`
-  and `div(curl F)` collapse to zero by Clairaut cancellation).
-- `nimblecas.series` — Taylor series expansion over `diff` + `simplify`:
-  `taylor_coefficients` (`c_k = f^(k)(point)/k!`) and the truncated
-  `taylor_polynomial` `Σ c_k (var − point)^k`, each automatically simplified with an
-  overflow-checked `k!` (a negative order is a `domain_error`).
-- `nimblecas.laplace` — table-driven symbolic Laplace transform `L{f(t)} = F(s)`:
-  the elementary forms (`c → c/s`, `t^n → n!/s^(n+1)`, `e^(at) → 1/(s−a)`,
-  `sin(at) → a/(s²+a²)`, `cos(at) → s/(s²+a²)`) combined by linearity and simplified
-  (`not_implemented` off the table, so the operation is total).
-- `nimblecas.latex` — LaTeX math export: a precedence-aware `to_latex(Expr)` that
-  renders rationals and reciprocals as `\frac`, the `1/2` power as `\sqrt`, Greek-named
-  symbols as their commands, and functions as control words (`\sin`, `\operatorname{…}`).
-- `nimblecas.simd` — multi-register SIMD engine with runtime dynamic dispatch
-  (AVX-512 → AVX2 → scalar) for bit-identical elementwise `float32` kernels.
-- `nimblecas.gpu` — optional CUDA GPU acceleration (opt-in via `-DNIMBLECAS_CUDA=ON`):
-  batch polynomial evaluation on the device over a plain C ABI, plus a portable
-  Triton kernel that JIT-compiles across GPU architectures without a rebuild.
-- `nimblecas.polynomial` — dense univariate `int64` polynomials: overflow-checked
-  ring operations, primitive-Euclidean gcd, Yun square-free factorization, exact
-  and SIMD-batch evaluation.
-- `nimblecas.ratpoly` — exact `Rational` fractions and dense polynomials over
-  `Q[x]`: overflow-checked field arithmetic, division-with-remainder, and a monic
-  Euclidean gcd (the field the integer `Polynomial` is not).
-- `nimblecas.polyexpr` — bridge between symbolic `Expr` and dense `Polynomial`
-  (`to_polynomial` / `from_polynomial`, polynomial gcd and square-free factoring).
-- `nimblecas.pfd` — square-free partial-fraction decomposition over `Q[x]` (Yun
-  factorization, Bézout distinct-factor split, base-`b` power expansion) — the
-  substrate for Hermite reduction / rational-function integration.
-- `nimblecas.ratint` — Hermite reduction of `int A/B dx` over `Q`: an exact rational
-  part plus a square-free-denominator logarithmic integrand, without fully factoring
-  `B` — the rational-part half of rational-function integration (Rothstein–Trager next).
-- `nimblecas.resultant` — resultant and discriminant over `Q[x]` via the Euclidean
-  remainder sequence: common-factor / repeated-root detection — the substrate for the
-  subresultant PRS, multivariate GCD, and the Rothstein–Trager resultant.
-- `nimblecas.rothstein` — Rothstein–Trager logarithmic integration over `Q(x)`: the
-  residue resultant `R(t) = res_x(D, A − t·D')` sampled and interpolated, emitting the
-  rational-residue logarithms of a square-free-denominator integrand — the logarithmic-part
-  half of rational-function integration (completing it with Hermite reduction).
-- `nimblecas.integrate` — rational-function integration capstone over `Q(x)`: runs Hermite
-  reduction then Rothstein–Trager to assemble the complete `int A/B dx` as a rational part
-  plus a sum of residue-weighted logarithms (`not_implemented` for the algebraic-residue case).
-- `nimblecas.matrix` — dense matrices over exact `Rational`: overflow-checked add / subtract /
-  scale / multiply / transpose / trace, plus exact determinant, `A x = b` solve, inverse, and
-  rank via Gaussian / Gauss-Jordan elimination over the field `Q`.
-- `nimblecas.combinatorics` — overflow-checked `int64` counting functions (factorial, binomial,
-  permutations, Catalan, Fibonacci, both Stirling kinds) plus exact-`Rational` Bernoulli numbers
-  via Akiyama–Tanigawa (the `B_1 = -1/2` convention).
-- `nimblecas.orthopoly` — the classical orthogonal polynomials over `Q[x]` (Chebyshev first/second
-  kind, Legendre, Laguerre, physicists'/probabilists' Hermite), each generated exactly from its
-  three-term recurrence.
-- `nimblecas.roots` — analytical equation solving over `Q[x]`: every rational root of a polynomial
-  with its multiplicity, via the rational root theorem plus exact deflation (radical / Cardano /
-  symbolic `RootOf` for irrational and complex roots are a planned extension).
-- `nimblecas.recurrence` — linear homogeneous constant-coefficient recurrences: the monic
-  characteristic polynomial over `Q[x]` and its rational roots (with multiplicity) via
-  `nimblecas.roots`, plus whether it splits completely over `Q` (the rational-root case is
-  resolved; the irrational case — Fibonacci's golden-ratio roots — is a planned extension).
-- `nimblecas.complex` — exact complex numbers over the rationals, the Gaussian rationals `Q + Qi`:
-  overflow-checked add / subtract / multiply / divide / negate / conjugate / reciprocal and the exact
-  squared modulus (modulus and argument omitted as irrational — deferred to a later numeric layer).
-- `nimblecas.stats` — exact descriptive statistics over the rationals: mean, sample/population variance
-  and covariance, and the symmetric covariance matrix `Σ` returned as a `nimblecas.matrix` `Matrix` (its
-  diagonal each variable's variance), via a two-pass exact scheme — every result the fraction it is,
-  overflow-checked.
-- `nimblecas.lp` — exact-rational linear programming via the single-phase Simplex method:
-  `maximize(A, b, c)` solves `max c·x s.t. A x <= b, x >= 0` (with `b >= 0`) over exact
-  `Rational`s, using Bland's rule for anti-cycling, an overflow-checked min-ratio test, and
-  returning either the exact optimum with its vertex or an unbounded certificate.
-- `nimblecas.numeric` — floating-point polynomial root-finders (Newton–Raphson, bisection,
-  secant) over ascending double coefficients, with Horner `eval` / `eval_derivative`; a
-  standalone numeric solver depending only on `core` (`domain_error` on a bad bracket,
-  `not_implemented` on non-convergence).
-- `nimblecas.testing` — internal test framework (no external test dependency).
-- **Python bindings** via nanobind (`nimblecas_ext`), dependencies managed with uv.
+The list below is grouped by subject and is not complete. [docs/Index.md](docs/Index.md) is the
+complete list.
 
-The list above is the **foundational layer**. The engine has since grown to ~115
-modules; the complete, current catalog with a one-line summary and a reference doc
-per module is **[docs/Index.md](docs/Index.md)** (authoritative). The major
-capability areas built on top of the foundation:
+### Algebra and calculus
 
-- **Symbolic calculus & geometry** — `limits` (L'Hôpital), `tensor` (differential
-  geometry: Christoffel / Riemann / Ricci / Einstein / geodesics / Laplace–Beltrami,
-  the 2-sphere reducing to `R = 2/a²`), `forms` (exterior calculus: wedge / `d` /
-  Hodge), `symconst`.
-- **Differential equations** — `ode`, `dde`, `dae`, `pde`, `sde`, `perturbation`
-  (ADM / HPM / HAM) over the exact power-series substrate.
-- **Reasoning & algorithmics** — `search`, `sat`, `csp`, `logic`, and branchless
-  `bitset` / `bitcsp` on the parallel runtime.
-- **Applied numerics** — `interpolation`, `splines` (Bézier / B-spline / NURBS),
-  `optimize`, `nlsolve`, `extrapolation`, `pdenum` (FDM / FEM / FVM), `spectral`,
-  `krylov`, `matstruct`.
-- **Exact matrix canonical forms & decompositions** — `frobenius` (rational canonical
-  form over ℚ), `jordan` (`A = PJP⁻¹` with `P`, exact over ℚ and over a quadratic
-  extension `Q(α)` via `algnum`), `qrschur` (QR + real Schur), `cheigen` (complex/Hermitian
-  eigenvalues), `kronprod` (Kronecker / direct / Hadamard products).
-- **Probability & the Probabilistic Method** — `probdist`, `stats`, `statinfer`,
-  `hyptest` (χ²/F/ANOVA + MLE), and `probmethod` (Alon–Spencer existence proofs:
-  first/second-moment, Lovász Local Lemma, Ramsey bounds — sound over ℚ).
-- **Signals, control, stochastics** — `wavelets`, `qmc`, `compsense`, `control`,
-  `analysis`, `stochastic`, `hmm`, and `smc` (numerical particle filters).
-- **Quantum & operators** — `quantum` (non-commutative operator algebra), `lie`,
-  `semigroup`.
-- **Front-end & tooling** — `reader` (text → `Expr` eval surface), `execdoc`
-  (executable-document engine / live notebooks), `svgplot` / `webexport` (data
-  bridges), and a **[WebAssembly build of the symbolic core](docs/architecture/wasm-build.md)**
-  — the real exact-over-ℚ engine running in the browser (`web/cas-repl.html`).
+- Symbolic expressions and simplification: [symbolic](docs/reference/symbolic.md),
+  [simplify](docs/reference/simplify.md), [expand](docs/reference/expand.md),
+  [reader](docs/reference/reader.md) (text to expression), [latex](docs/reference/latex.md).
+- Differentiation, series and limits: [diff](docs/reference/diff.md),
+  [series](docs/reference/series.md), [limits](docs/reference/limits.md),
+  [symint](docs/reference/symint.md) (symbolic integration),
+  [laplace](docs/reference/laplace.md), [ztransform](docs/reference/ztransform.md),
+  [umbral](docs/reference/umbral.md) (umbral calculus over Q).
+- Polynomials and rational functions over Q: [ratpoly](docs/reference/ratpoly.md),
+  [pfd](docs/reference/pfd.md), [integrate](docs/reference/integrate.md),
+  [factor](docs/reference/factor.md), [roots](docs/reference/roots.md),
+  [solve](docs/reference/solve.md) (equations by radicals up to degree 4),
+  [groebner](docs/reference/groebner.md) (Groebner bases, elimination, implicitization).
+- Constants and special functions: [constants](docs/reference/constants.md),
+  [special](docs/reference/special.md), [symconst](docs/reference/symconst.md).
+
+### Exact numbers and number theory
+
+- Big integers, rationals and decimals: [bigint](docs/reference/bigint.md),
+  [bigrational](docs/reference/bigrational.md), [bigdecimal](docs/reference/bigdecimal.md),
+  [bigfloat](docs/reference/bigfloat.md).
+- Number theory: [numbertheory](docs/reference/numbertheory.md),
+  [integers](docs/reference/integers.md) (primality with certificates, factoring),
+  [diophantine](docs/reference/diophantine.md) (Pell, sums of squares, LLL),
+  [padic](docs/reference/padic.md) (p-adic numbers, Hensel lifting),
+  [contfrac](docs/reference/contfrac.md), [recurrence](docs/reference/recurrence.md).
+- Algebraic numbers and number fields: [algnum](docs/reference/algnum.md),
+  [algpoly](docs/reference/algpoly.md), and their unbounded versions
+  [bigalgnum](docs/reference/bigalgnum.md) and [bigalgpoly](docs/reference/bigalgpoly.md).
+- Complex and hypercomplex numbers: [complex](docs/reference/complex.md),
+  [quaternion](docs/reference/quaternion.md), [hypercomplex](docs/reference/hypercomplex.md)
+  (dual, split-complex, multicomplex, Clifford algebras).
+
+### Linear algebra
+
+- Dense matrices over Q: [matrix](docs/reference/matrix.md),
+  [bigmatrix](docs/reference/bigmatrix.md), [matdecomp](docs/reference/matdecomp.md),
+  [matstruct](docs/reference/matstruct.md), [kronprod](docs/reference/kronprod.md).
+- Eigenvalues and canonical forms: [eigen](docs/reference/eigen.md),
+  [jordan](docs/reference/jordan.md), [frobenius](docs/reference/frobenius.md),
+  [qrschur](docs/reference/qrschur.md), [svd](docs/reference/svd.md),
+  [numeigen](docs/reference/numeigen.md), [cheigen](docs/reference/cheigen.md).
+- Iterative and structured solvers: [krylov](docs/reference/krylov.md),
+  [stationary](docs/reference/stationary.md), [bandsolve](docs/reference/bandsolve.md),
+  [matexp](docs/reference/matexp.md).
+- Linear programming: [lp](docs/reference/lp.md) (exact simplex),
+  [ipm](docs/reference/ipm.md) (interior point, numerical).
+
+### Numerical analysis
+
+- Roots, optimization and interpolation: [numeric](docs/reference/numeric.md),
+  [nlsolve](docs/reference/nlsolve.md), [optimize](docs/reference/optimize.md),
+  [interpolation](docs/reference/interpolation.md), [splines](docs/reference/splines.md),
+  [extrapolation](docs/reference/extrapolation.md).
+- Integration: [quadrature](docs/reference/quadrature.md) (adaptive Gauss-Kronrod and tanh-sinh,
+  with error estimates), [qmc](docs/reference/qmc.md), [montecarlo](docs/reference/montecarlo.md).
+- Transforms and signals: [fft](docs/reference/fft.md), [dsp](docs/reference/dsp.md),
+  [wavelets](docs/reference/wavelets.md), [spectral](docs/reference/spectral.md).
+- Sparse recovery and rational approximation: [compsense](docs/reference/compsense.md),
+  [pade](docs/reference/pade.md).
+
+### Differential and integral equations
+
+- Ordinary: [ode](docs/reference/ode.md) (exact power series),
+  [odesolve](docs/reference/odesolve.md) (numerical IVPs and BVPs with events),
+  [dde](docs/reference/dde.md), [dae](docs/reference/dae.md), [daenl](docs/reference/daenl.md).
+- Partial: [pde](docs/reference/pde.md), [pdenum](docs/reference/pdenum.md),
+  [pdeham](docs/reference/pdeham.md), [singpert](docs/reference/singpert.md).
+- Perturbation, integral and fractional: [perturbation](docs/reference/perturbation.md),
+  [inteq](docs/reference/inteq.md), [fractional](docs/reference/fractional.md) (Mittag-Leffler,
+  Riemann-Liouville, Caputo).
+
+### Geometry and topology
+
+- Differential geometry: [tensor](docs/reference/tensor.md),
+  [tensor_algebra](docs/reference/tensor_algebra.md), [forms](docs/reference/forms.md),
+  [diffgeom](docs/reference/diffgeom.md) (curves and surfaces).
+- Algebraic geometry: [algebraic_geometry](docs/reference/algebraic_geometry.md) (plane and
+  elliptic curves).
+- Topology: [homology](docs/reference/homology.md), [persistence](docs/reference/persistence.md),
+  [knots](docs/reference/knots.md), [surfaces](docs/reference/surfaces.md),
+  [homotopy](docs/reference/homotopy.md).
+
+### Physics
+
+- Mechanics: [mechanics](docs/reference/mechanics.md), [calcvar](docs/reference/calcvar.md),
+  [celestial](docs/reference/celestial.md), [dynamics](docs/reference/dynamics.md).
+- Quantum and atomic: [quantum](docs/reference/quantum.md),
+  [wave_mechanics](docs/reference/wave_mechanics.md),
+  [angular_momentum](docs/reference/angular_momentum.md).
+- Nuclear and statistical: [nuclear](docs/reference/nuclear.md),
+  [statistical_mechanics](docs/reference/statistical_mechanics.md).
+
+### Probability, statistics and simulation
+
+- Distributions and inference: [probdist](docs/reference/probdist.md),
+  [stats](docs/reference/stats.md), [statinfer](docs/reference/statinfer.md),
+  [hyptest](docs/reference/hyptest.md), [probmethod](docs/reference/probmethod.md).
+- Random numbers and sampling: [rng](docs/reference/rng.md), [mcmc](docs/reference/mcmc.md),
+  [smc](docs/reference/smc.md), [stochastic](docs/reference/stochastic.md),
+  [sde](docs/reference/sde.md), [stochastic_calculus](docs/reference/stochastic_calculus.md)
+  (symbolic: Ito, Stratonovich, Fokker-Planck).
+- Filtering: [kalman](docs/reference/kalman.md), [hmm](docs/reference/hmm.md).
+
+### Finance
+
+- Pricing and risk: [pricing](docs/reference/pricing.md), [exotics](docs/reference/exotics.md),
+  [analytics](docs/reference/analytics.md), [portfolio](docs/reference/portfolio.md).
+- Rates and bonds: [finance](docs/reference/finance.md), [fixedincome](docs/reference/fixedincome.md),
+  [yieldcurve](docs/reference/yieldcurve.md), [mmstrat](docs/reference/mmstrat.md).
+- Strategies and markets: [optstrat](docs/reference/optstrat.md),
+  [futures](docs/reference/futures.md), [currency](docs/reference/currency.md),
+  [marketdata](docs/reference/marketdata.md) (Yahoo Finance, Alpha Vantage, Alpaca).
+
+### Search, logic and constraints
+
+- Graphs and search: [graph](docs/reference/graph.md) (exact algorithms on explicit graphs),
+  [search](docs/reference/search.md), [planning](docs/reference/planning.md).
+- SAT and MaxSAT: [sat](docs/reference/sat.md), [maxsat](docs/reference/maxsat.md),
+  [sat_compile](docs/reference/sat_compile.md).
+- Constraints and logic programming: [csp](docs/reference/csp.md),
+  [logic](docs/reference/logic.md), [logic_compile](docs/reference/logic_compile.md).
+
+### Distributed execution
+
+- [parallel](docs/reference/parallel.md) (deterministic fork-join),
+  [taskdag](docs/reference/taskdag.md) (task graphs),
+  [taskdag_sgee](docs/reference/taskdag_sgee.md) (distributed backend over SGEE),
+  [search_dist](docs/reference/search_dist.md), [sat_dist](docs/reference/sat_dist.md),
+  [csp_dist](docs/reference/csp_dist.md), [logic_dist](docs/reference/logic_dist.md),
+  [planning_dist](docs/reference/planning_dist.md).
+
+### Tools and interfaces
+
+- Testing: [fuzz](docs/reference/fuzz.md) (the fuzz tester), [testing](docs/reference/testing.md)
+  (the internal test framework).
+- Discovery and agents: [catalog](docs/reference/catalog.md) (every function, searchable),
+  [standard_library](docs/reference/standard_library.md) and [library](docs/reference/library.md)
+  (functions called by name), [mcp](docs/reference/mcp.md) (a Model Context Protocol server,
+  program `nimblecas_mcp`).
+- Documents and output: [execdoc](docs/reference/execdoc.md) (executable documents),
+  [svgplot](docs/reference/svgplot.md), [webexport](docs/reference/webexport.md),
+  [webkernel](docs/reference/webkernel.md) (freestanding wasm32 kernel for the browser front end).
+- Python: `nimblecas_ext`, built with nanobind; see
+  [python-bindings](docs/reference/python-bindings.md).
 
 ## Architecture
 
@@ -147,9 +173,10 @@ Expressions are **immutable trees** shared through a copy-on-write pointer
 to read concurrently — the foundation for later parallel evaluation. Nodes are a
 type-safe `std::variant` (no inheritance) to stay small and cache-friendly.
 
-The engine is layered as one C++23 **module per concern**, with explicit dependency
-edges. Two chains sit on the common `core` foundation — a symbolic chain and a
-numeric chain — joined by `polyexpr`:
+The engine is one C++23 **module per concern**, with explicit dependency edges. The
+symbolic and numeric chains both start from `core`. The `import` edges of the whole engine
+are in [docs/architecture/overview.md](docs/architecture/overview.md). The diagram below
+shows the first layers only:
 
 ```
                 core
@@ -177,9 +204,6 @@ polyexpr ratpoly               │
 matrix  combinatorics  orthopoly   (ratpoly consumers)
 testing  (stands alone)
 ```
-
-See [docs/architecture/overview.md](docs/architecture/overview.md) for the exact
-`import` edges and rationale.
 
 Errors use **railway-oriented programming** — fallible operations return
 `Result<T> = std::expected<T, MathError>` rather than throwing (e.g. a zero
