@@ -3336,6 +3336,19 @@ target_link_libraries(discrete_maps_tests
 add_test(NAME discrete_maps_tests COMMAND discrete_maps_tests)
 nimblecas_add_fuzz(discrete_maps nimblecas_bigint)
 
+# ---- nimblecas.chaos : Lyapunov spectra, dimensions, embedding, 0-1 test ----
+add_library(nimblecas_chaos ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_chaos PUBLIC
+  FILE_SET CXX_MODULES FILES src/chaos/chaos.cppm)
+target_sources(nimblecas_chaos PRIVATE src/chaos/chaos.cpp)
+target_link_libraries(nimblecas_chaos
+  PUBLIC nimblecas_core nimblecas_odesolve nimblecas_discrete_maps std_module)
+add_executable(chaos_tests tests/chaos_tests.cpp)
+target_link_libraries(chaos_tests
+  PRIVATE nimblecas_chaos nimblecas_discrete_maps nimblecas_odesolve nimblecas_core nimblecas_testing std_module)
+add_test(NAME chaos_tests COMMAND chaos_tests)
+nimblecas_add_fuzz(chaos nimblecas_discrete_maps nimblecas_odesolve)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
