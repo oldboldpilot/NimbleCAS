@@ -62,7 +62,8 @@ struct Event {
 };
 
 // At offset + k period the assignments are made to discrete variables, which hold between. At one
-// instant the samplers act in stages 0, 1 and 2; those of one stage all see the same values. A
+// instant the samplers act in stages 0, 1 and 2 (any other is a domain_error); those of one stage
+// all see the same values. A
 // sequential sampler acts after the others of its stage and makes its assignments one after
 // another, each seeing those before.
 struct Sampler {
