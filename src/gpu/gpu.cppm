@@ -695,6 +695,7 @@ struct CsrSystem {
 // MathError::overflow when total_n, total_nnz, or total_n + K exceeds INT_MAX;
 // and MathError::gpu_error when a CUDA call fails on an available device.
 // When no GPU is present (!available()), loops CPU krylov::cg per system.
+// That one reports converged for a non-SPD system too, if its true residual meets the tolerance.
 [[nodiscard]] auto batched_cg_csr(std::span<const CsrSystem> systems, int max_iters = 1000,
                                   double tol = 1e-10) -> Result<std::vector<CgCsrResult>> {
     // Reject invalid parameters unconditionally (matching the scalar solvers), before the
