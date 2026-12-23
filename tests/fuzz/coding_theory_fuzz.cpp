@@ -204,6 +204,19 @@ auto bch(i64 which, i64 distance, i64 first, const Numbers& raw, const std::vect
     const auto far = static_cast<std::size_t>(std::ranges::count_if(back->errors, [&](std::size_t i) { return !std::ranges::contains(erased, i); }));
     return holds(code->decode(back->codeword) == Decoded{.codeword = back->codeword, .errors = {}} && 2 * far + erased.size() < size(distance) && back->errors.size() == *hamming_distance(got, back->codeword), "a wrong correction");
 }
+// As many errors and erased places as the distance allows, so that every case must be corrected.
+auto bch_within(i64 which, i64 distance, i64 first, const Numbers& raw, const std::vector<i64>& hits, i64 erasures) -> fuzz::Verdict {
+    const i64 d = std::min(distance, kCyclic.at(size(which)).n);
+    const i64 s = std::min(erasures, d - 1);
+    std::set<i64> places;
+    std::vector<i64> kept;
+    for (const i64 h : hits) {
+        if (static_cast<i64>(kept.size()) < s + (d - 1 - s) / 2 && places.insert(h % kCyclic.at(size(which)).n).second) {
+            kept.push_back(h);
+        }
+    }
+    return bch(which, d, first, raw, kept, s);
+}
 auto bch_distance(i64 which, i64 distance, i64 first) -> fuzz::Verdict {
     const auto [q, n] = kCyclic.at(size(which));
     const auto code = BchCode::make(static_cast<std::uint64_t>(q), size(n), size(distance), size(first));
@@ -418,6 +431,7 @@ auto main() -> int {
         .law("LinearCode_changed", changed, field, fuzz::integers(1, 6), fuzz::integers(0, 4), raw, fuzz::integers(0, 6))
         .law("SyndromeDecoder", syndromes, field, fuzz::integers(1, 7), fuzz::integers(0, 4), raw, raw)
         .law("BchCode", bch, which, distances, fuzz::integers(0, 300), raw, fuzz::vectors_of(fuzz::integers(0, 999999), 0, 12), fuzz::integers(0, 6))
+        .law("BchCode_within", bch_within, fuzz::integers(4, static_cast<i64>(kCyclic.size()) - 1), fuzz::integers(6, 24), fuzz::integers(0, 300), raw, fuzz::vectors_of(fuzz::integers(1000, 999999), 14, 24), fuzz::integers(0, 9))
         .law("BchCode_distance", bch_distance, fuzz::integers(0, 12), distances, fuzz::integers(0, 40))
         .function("hamming_distance", distance, fuzz::vectors_of(fuzz::integers(0, 3), 0, 5), fuzz::vectors_of(fuzz::integers(0, 3), 0, 5))
         .function("cyclotomic_cosets", cosets, fuzz::integers(0, 40), fuzz::mixed(fuzz::integers(0, 100), fuzz::integers(-3, 5000), 0.1))
