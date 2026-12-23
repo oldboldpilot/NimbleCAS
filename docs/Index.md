@@ -217,6 +217,11 @@ Additional linear algebra, numerics & simulation:
 | `nimblecas.constants` | [constants.md](reference/constants.md) | Arbitrary-precision π/e/γ/ln2/ln10/√2/golden/Catalan as `BigFloat`. |
 | `nimblecas.symconst` | [symconst.md](reference/symconst.md) | Named mathematical-constant `Expr` **leaves** (π, e, γ, φ) + a numeric-evaluation bridge to `constants`. |
 | `nimblecas.numbertheory` | [numbertheory.md](reference/numbertheory.md) | Extended GCD, `mod_inverse`, Miller–Rabin, `next_prime`, CRT, Jacobi — crypto number-theory over `BigInt`. |
+| `nimblecas.integers` | [integers.md](reference/integers.md) | Primality with certificates, factoring, arithmetic functions, roots and logarithms modulo m. |
+| `nimblecas.diophantine` | [diophantine.md](reference/diophantine.md) | Hermite form, linear systems, Pell and binary quadratic equations, sums of squares, coins, Dirichlet characters and Gauss sums, LLL. |
+| `nimblecas.padic` | [padic.md](reference/padic.md) | p-adic numbers with precision tracking, Hensel lifting, roots, exp and log, Hilbert symbols, Hasse-Minkowski. |
+| `nimblecas.groebner` | [groebner.md](reference/groebner.md) | Groebner bases over Q: membership with certificates, elimination, operations on ideals, dimension, zero-dimensional systems, implicitization. |
+| `nimblecas.algebraic_geometry` | [algebraic_geometry.md](reference/algebraic_geometry.md) | Plane curves (singularities, intersection multiplicity, genus, conics) and elliptic curves over Q and F_p. |
 | `nimblecas.rng` | [rng.md](reference/rng.md) | Counter-based parallel RNG (Threefry) + splitmix64 seeding — partition-independent / thread-count-independent draws. |
 | `nimblecas.mcmc` | [mcmc.md](reference/mcmc.md) | Metropolis–Hastings MCMC on the parallel RNG; per-chain seed `splitmix64(seed ^ chain)`. |
 | `nimblecas.montecarlo` | [montecarlo.md](reference/montecarlo.md) | Monte Carlo integration / estimation + sample statistics — numerical. |

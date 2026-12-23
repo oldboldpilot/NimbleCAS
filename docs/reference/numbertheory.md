@@ -19,7 +19,7 @@ inputs, an even Jacobi modulus, a too-small RSA key size — surfaces as
 Two honesty boundaries are load-bearing and must not be forgotten:
 
 - **Primality is exact only below a proven bound.** `is_probable_prime` runs
-  Miller–Rabin against the fixed base set `{2,3,5,7,11,13,17,19,23,29,31,37}`.
+  Miller–Rabin against the fixed base set `{2,3,5,7,11,13,17,19,23,29,31,37,41}`.
   That set is a *proven* deterministic primality test for every
   `n < 3.317e24` (exactly `3'317'044'064'679'887'385'961'981`) — below that
   bound the answer is **exact**. At or above it the routine adds 40 random-base

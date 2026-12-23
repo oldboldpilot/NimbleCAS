@@ -484,6 +484,33 @@ target_sources(nimblecas_numbertheory PUBLIC
 target_link_libraries(nimblecas_numbertheory
   PUBLIC nimblecas_bigint nimblecas_rng nimblecas_core std_module)
 
+# ---- nimblecas.integers : primality proofs, factoring, arithmetic functions, roots and logarithms mod m ----
+add_library(nimblecas_integers ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_integers PUBLIC
+  FILE_SET CXX_MODULES FILES src/integers/integers.cppm)
+target_sources(nimblecas_integers PRIVATE src/integers/integers.cpp)
+target_link_libraries(nimblecas_integers
+  PUBLIC nimblecas_bigint nimblecas_core std_module
+  PRIVATE nimblecas_numbertheory)
+
+# ---- nimblecas.diophantine : linear, Pell and quadratic equations, sums of squares, characters, LLL ----
+add_library(nimblecas_diophantine ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_diophantine PUBLIC
+  FILE_SET CXX_MODULES FILES src/diophantine/diophantine.cppm)
+target_sources(nimblecas_diophantine PRIVATE src/diophantine/diophantine.cpp)
+target_link_libraries(nimblecas_diophantine
+  PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_core std_module
+  PRIVATE nimblecas_integers nimblecas_numbertheory)
+
+# ---- nimblecas.padic : p-adic numbers with precision, Hensel lifting, Hilbert symbols, quadratic forms ----
+add_library(nimblecas_padic ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_padic PUBLIC
+  FILE_SET CXX_MODULES FILES src/padic/padic.cppm)
+target_sources(nimblecas_padic PRIVATE src/padic/padic.cpp)
+target_link_libraries(nimblecas_padic
+  PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_core std_module
+  PRIVATE nimblecas_integers nimblecas_numbertheory nimblecas_bigratpoly)
+
 # ---- nimblecas.constants : arbitrary-precision math constants (pi, e, gamma, ...) on BigFloat ----
 add_library(nimblecas_constants ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_constants PUBLIC
@@ -2225,6 +2252,23 @@ target_link_libraries(numbertheory_tests
           nimblecas_testing std_module)
 add_test(NAME numbertheory_tests COMMAND numbertheory_tests)
 
+add_executable(integers_tests tests/integers_tests.cpp)
+target_link_libraries(integers_tests
+  PRIVATE nimblecas_integers nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME integers_tests COMMAND integers_tests)
+
+add_executable(diophantine_tests tests/diophantine_tests.cpp)
+target_link_libraries(diophantine_tests
+  PRIVATE nimblecas_diophantine nimblecas_bigrational nimblecas_bigint nimblecas_core
+          nimblecas_testing std_module)
+add_test(NAME diophantine_tests COMMAND diophantine_tests)
+
+add_executable(padic_tests tests/padic_tests.cpp)
+target_link_libraries(padic_tests
+  PRIVATE nimblecas_padic nimblecas_bigrational nimblecas_bigint nimblecas_core
+          nimblecas_testing std_module)
+add_test(NAME padic_tests COMMAND padic_tests)
+
 add_executable(bigfloat_tests tests/bigfloat_tests.cpp)
 target_link_libraries(bigfloat_tests
   PRIVATE nimblecas_bigfloat nimblecas_bigint nimblecas_core nimblecas_testing std_module)
@@ -2638,6 +2682,9 @@ nimblecas_add_fuzz(catalog)
 nimblecas_add_fuzz(umbral nimblecas_fuzz_exact)
 nimblecas_add_fuzz(fractional nimblecas_fuzz_exact)
 nimblecas_add_fuzz(graph nimblecas_bigint)
+nimblecas_add_fuzz(integers nimblecas_fuzz_exact)
+nimblecas_add_fuzz(diophantine nimblecas_fuzz_exact)
+nimblecas_add_fuzz(padic nimblecas_fuzz_exact)
 
 # ---- nimblecas.standard_library : every function that text can call, bound from the interfaces ----
 include(src/standard_library/sources.cmake)

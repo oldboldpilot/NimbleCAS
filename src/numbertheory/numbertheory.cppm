@@ -11,7 +11,7 @@
 // surfaces as MathError::domain_error.
 //
 // HONESTY on primality: is_probable_prime uses Miller-Rabin with the fixed base set
-// {2,3,5,7,11,13,17,19,23,29,31,37}. That base set is a *proven* deterministic primality
+// {2,3,5,7,11,13,17,19,23,29,31,37,41}. That base set is a *proven* deterministic primality
 // test for every n < 3.317e24 (3'317'044'064'679'887'385'961'981) — below that bound the
 // answer is exact. Above it the same bases plus a fixed number of extra random-base rounds
 // make the test probabilistic: a composite survives r independent rounds with probability
@@ -61,7 +61,7 @@ struct ExtGcd {
 // ---------------------------------------------------------------------------
 // Miller-Rabin primality test. Handles the small cases directly (n < 2 -> false,
 // n in {2, 3} -> true, any other even n -> false), then writes n-1 = 2^s * d with d odd
-// and screens n against the deterministic base set {2,3,5,7,11,13,17,19,23,29,31,37}.
+// and screens n against the deterministic base set {2,3,5,7,11,13,17,19,23,29,31,37,41}.
 //
 // EXACTNESS: for every n < 3.317e24 that base set is a proven-correct primality test, so
 // the result is DETERMINISTIC (exact). For n at or above that bound the routine ALSO runs
@@ -175,8 +175,8 @@ namespace {
 }
 
 // The deterministic Miller-Rabin base set: a proven-correct witness list for n < 3.317e24.
-constexpr std::array<std::uint64_t, 12> kDeterministicBases = {
-    2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37};
+constexpr std::array<std::uint64_t, 13> kDeterministicBases = {
+    2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41};
 
 // The proven deterministic bound for kDeterministicBases: n strictly below this value is
 // prime iff it passes every base in the set (3'317'044'064'679'887'385'961'981).
