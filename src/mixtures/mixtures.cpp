@@ -231,48 +231,49 @@ struct Equilibrium {
     PhaseSplit split;
     double energy = 0.0;  // G / (R T) of one mole of the feed, but for a part that is the same for every split
 };
-// Successive substitution from the phases x and y.
-auto split_from(const CubicMixture& mixture, View z, Values x, Values y, double temperature, double pressure) -> Result<Equilibrium> {
+// Successive substitution from these two phases.
+auto split_from(const CubicMixture& mixture, View z, Values one, Values other, double temperature, double pressure) -> Result<Equilibrium> {
     struct Round {
         Split split;
-        double change = 0.0;
+        double change = std::numeric_limits<double>::infinity();
         double energy = 0.0;
         bool turned = false;
     };
-    for (int round = 0; round < 5000; ++round) {
-        const auto next = zip_results(mixture_properties(mixture, x, temperature, pressure), mixture_properties(mixture, y, temperature, pressure)).and_then([&](const auto& phases) {
-            const auto& [liquid, vapour] = phases;
-            const Values k = std::views::zip_transform([](double l, double v) { return std::exp(l - v); }, liquid.log_fugacity, vapour.log_fugacity) | std::ranges::to<Values>();
-            return split_by(z, k).transform([&](Split s) {
-                const auto energy = [](const Values& w, const Values& log_fugacity) {
-                    double sum = 0;
-                    for (const auto& [wi, f] : std::views::zip(w, log_fugacity)) {
-                        sum += wi > 0 ? wi * (std::log(wi) + f) : 0;
-                    }
-                    return sum;
-                };
-                const double change = std::max(gap(s.liquid, x), gap(s.vapour, y));
-                const double sum = (1 - s.part) * energy(x, liquid.log_fugacity) + s.part * energy(y, vapour.log_fugacity);
-                return Round{.split = std::move(s), .change = change, .energy = sum, .turned = liquid.volume > vapour.volume};
+    constexpr double kDone = 1e-12;
+    Result<Round> last{Round{.split = {.liquid = std::move(one), .vapour = std::move(other)}}};
+    const auto goes_on = [](const Round& r) { return !(r.change < kDone); };
+    for (int round = 0; round < 5000 && last.transform(goes_on).value_or(false); ++round) {
+        last = last.and_then([&](const Round& before) {
+            const Values& x = before.split.liquid;
+            const Values& y = before.split.vapour;
+            return zip_results(mixture_properties(mixture, x, temperature, pressure), mixture_properties(mixture, y, temperature, pressure)).and_then([&](const auto& phases) {
+                const auto& [liquid, vapour] = phases;
+                const Values k = std::views::zip_transform([](double l, double v) { return std::exp(l - v); }, liquid.log_fugacity, vapour.log_fugacity) | std::ranges::to<Values>();
+                return split_by(z, k).transform([&](Split s) {
+                    const auto energy = [](const Values& w, const Values& log_fugacity) {
+                        double sum = 0;
+                        for (const auto& [wi, f] : std::views::zip(w, log_fugacity)) {
+                            sum += wi > 0 ? wi * (std::log(wi) + f) : 0;
+                        }
+                        return sum;
+                    };
+                    const double change = std::max(gap(s.liquid, x), gap(s.vapour, y));
+                    const double sum = (1 - s.part) * energy(x, liquid.log_fugacity) + s.part * energy(y, vapour.log_fugacity);
+                    return Round{.split = std::move(s), .change = change, .energy = sum, .turned = liquid.volume > vapour.volume};
+                });
             });
         });
-        const bool ends = !next || next->change < 1e-12;
-        if (ends) {
-            return next.and_then([](const Round& r) -> Result<Equilibrium> {
-                // The feed is unstable, so one phase or two equal ones are a failure of the iteration.
-                const auto& [part, liquid, vapour] = r.split;
-                if (!(part > 0 && part < 1) || gap(liquid, vapour) < 1e-7) {
-                    return make_error<Equilibrium>(MathError::not_converged);
-                }
-                // The liquid is the denser phase.
-                PhaseSplit out{.two_phases = true, .vapour_fraction = r.turned ? 1 - part : part, .liquid = r.turned ? vapour : liquid, .vapour = r.turned ? liquid : vapour};
-                return Equilibrium{.split = std::move(out), .energy = r.energy};
-            });
-        }
-        x = next->split.liquid;
-        y = next->split.vapour;
     }
-    return make_error<Equilibrium>(MathError::not_converged);
+    return last.and_then([](const Round& r) -> Result<Equilibrium> {
+        // The feed is unstable, so one phase or two equal ones are a failure of the iteration.
+        const auto& [part, liquid, vapour] = r.split;
+        if (!(r.change < kDone) || !(part > 0 && part < 1) || gap(liquid, vapour) < 1e-7) {
+            return make_error<Equilibrium>(MathError::not_converged);
+        }
+        // The liquid is the denser phase.
+        PhaseSplit out{.two_phases = true, .vapour_fraction = r.turned ? 1 - part : part, .liquid = r.turned ? vapour : liquid, .vapour = r.turned ? liquid : vapour};
+        return Equilibrium{.split = std::move(out), .energy = r.energy};
+    });
 }
 
 }  // namespace
