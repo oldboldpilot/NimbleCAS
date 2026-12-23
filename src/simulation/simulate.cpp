@@ -926,10 +926,14 @@ private:
         };
         const OdeRhs rhs = [&](double t, std::span<const double> state,
                                std::span<double> rate) -> Result<void> {
-            // Not defined there: the solver then tries a smaller step.
+            // Where the model is not defined the rates are not numbers: the solver then tries a
+            // smaller step. An error returned to it would end the integration.
             return there(t, state)
                 .and_then([&] { return s_.rates.tape.run(s_.values, s_.work, rate); })
-                .transform_error([](MathError) { return MathError::undefined_value; });
+                .or_else([rate](MathError) -> Result<void> {
+                    std::ranges::fill(rate, std::numeric_limits<double>::quiet_NaN());
+                    return {};
+                });
         };
         OdeOptions solver;
         solver.method = OdeMethod::automatic;
