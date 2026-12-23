@@ -19,7 +19,7 @@ auto near(TestContext& t, double got, double want, double absolute, std::string_
 }
 constexpr double pi = std::numbers::pi;
 auto harmonic(double x) -> double { return x * x / 2; }
-auto free(double) -> double { return 0.0; }
+auto no_potential(double) -> double { return 0.0; }
 
 auto levels(TestContext& t) -> void {
     const auto well = bound_states(harmonic, -10, 10, 6).value();
@@ -29,7 +29,7 @@ auto levels(TestContext& t) -> void {
     const auto quartic = bound_states([](double x) { return x * x * x * x; }, -6, 6, 2, {.mass = 0.5}).value();
     near(t, quartic.at(0).energy, 1.0603620904841829, 2e-9, "quartic");
     near(t, quartic.at(1).energy, 3.7996730298013942, 4e-9, "quartic, first excited");
-    const auto box = bound_states(free, 0, 2, 3).value();
+    const auto box = bound_states(no_potential, 0, 2, 3).value();
     near(t, box.at(2).energy, 9 * pi * pi / 8, 1e-9, "a box");
     // A step inside the box, at a breakpoint: against the finite well far from the walls.
     const auto exact = finite_well_levels(10, 2).value();
@@ -83,15 +83,15 @@ auto scattering(TestContext& t) -> void {
     // The well with lambda = 2 has no reflection at any energy.
     near(t, scatter([](double x) { return -3 / std::pow(std::cosh(x), 2); }, -20, 20, 0.3).value().reflection, 0, 1e-8, "reflectionless");
     // Hard sphere: the s wave shifts by -k R. Then a square well for l = 0.
-    near(t, phase_shift(free, 0, 0.5, 2, 2).value(), -1, 1e-14, "hard sphere");
-    near(t, phase_shift(free, 0, 0.5, 4, 2).value(), -1, 1e-9, "hard sphere inside");
-    near(t, phase_shift(free, 3, 1.5, 4).value(), 0, 1e-9, "no potential");
+    near(t, phase_shift(no_potential, 0, 0.5, 2, 2).value(), -1, 1e-14, "hard sphere");
+    near(t, phase_shift(no_potential, 0, 0.5, 4, 2).value(), -1, 1e-9, "hard sphere inside");
+    near(t, phase_shift(no_potential, 3, 1.5, 4).value(), 0, 1e-9, "no potential");
     const double inside = std::sqrt(1 + 2 * 1.5);
     near(t, phase_shift([](double) { return -1.5; }, 0, 1, 1).value(), std::atan(std::tan(inside) / inside) - 1 + pi * std::round(-(std::atan(std::tan(inside) / inside) - 1) / pi),
          1e-9, "square well");
     near(t, total_cross_section(std::array{-1e-4}, 1e-4).value(), 4 * pi, 1e-6, "low energy");
     // Free particle: cos(k L), and a barrier opens a gap.
-    near(t, bloch_cosine(free, 0, 2, 3).value(), std::cos(2 * std::sqrt(6.0)), 1e-12, "free");
+    near(t, bloch_cosine(no_potential, 0, 2, 3).value(), std::cos(2 * std::sqrt(6.0)), 1e-12, "free");
 }
 auto approximations(TestContext& t) -> void {
     near(t, wkb_level(harmonic, -12, 12, 3).value(), 3.5, 1e-7, "exact for the oscillator");
@@ -107,17 +107,17 @@ auto approximations(TestContext& t) -> void {
         psi.emplace_back(std::sin(pi * i * h));
     }
     const double energy = (1 - std::cos(pi * h)) / h / h;
-    const auto later = evolve_wave(free, 0, 1, psi, 0.01, 50).value();
+    const auto later = evolve_wave(no_potential, 0, 1, psi, 0.01, 50).value();
     const auto turn = std::polar(1.0, -100 * std::atan(energy * 0.005));
     near(t, std::abs(later.at(4) - psi.at(4) * turn), 0, 1e-13, "a stationary state");
 }
 auto refusals(TestContext& t) -> void {
-    t.expect(!bound_states(free, 1, 0, 1) && !bound_states({}, 0, 1, 1) && !bound_states(free, 0, 1, 1, {.mass = -1}), "arguments");
+    t.expect(!bound_states(no_potential, 1, 0, 1) && !bound_states({}, 0, 1, 1) && !bound_states(no_potential, 0, 1, 1, {.mass = -1}), "arguments");
     t.expect(!bound_states([](double x) { return std::log(x); }, -1, 1, 1), "a potential that is not a number");
-    t.expect(!radial_bound_states(free, -1, 1, 1) && !scatter(free, 0, 1, -1), "energies");
+    t.expect(!radial_bound_states(no_potential, -1, 1, 1) && !scatter(no_potential, 0, 1, -1), "energies");
     t.expect(!perturbation_series(std::array{1.0, 1.0}, {{0, 1}, {1, 0}}, 0, 2), "degenerate");
     t.expect(!perturbation_series(std::array{1.0, 2.0}, {{0, 1}, {2, 0}}, 0, 2), "not symmetric");
-    t.expect(!hydrogen_radial(1, 2, 2, 1) && !oscillator_function(-1, 0) && !evolve_wave(free, 0, 1, {}, 1, 1), "states");
+    t.expect(!hydrogen_radial(1, 2, 2, 1) && !oscillator_function(-1, 0) && !evolve_wave(no_potential, 0, 1, {}, 1, 1), "states");
 }
 
 }  // namespace
