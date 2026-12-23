@@ -84,6 +84,7 @@ struct Reduction {
     std::size_t budget = 0;
     std::vector<std::vector<std::size_t>> chains;  // each original equation and its derivatives
     std::vector<std::size_t> dummies;
+    std::vector<Choice> choices;  // the equations still numbered as here
 };
 
 auto note(Reduction& r, std::size_t e) -> void {
@@ -233,6 +234,45 @@ auto trial_values(const FlatModel& flat, const Reduction& r) -> Values {
     return at;
 }
 
+// The columns of the largest pivots.
+auto largest(std::vector<std::vector<double>> jacobian) -> std::vector<std::size_t> {
+    const std::size_t rows = jacobian.size();
+    std::vector<std::size_t> chosen;
+    std::vector<char> used(rows, 0);
+    while (chosen.size() < rows) {
+        std::size_t pivot = rows;
+        std::size_t column = 0;
+        double best = 1e-12;
+        for (std::size_t r = 0; r < rows; ++r) {
+            if (used[r] != 0) {
+                continue;
+            }
+            std::size_t c = 0;
+            for (const double v : jacobian[r]) {
+                if (std::abs(v) > best) {
+                    best = std::abs(v);
+                    pivot = r;
+                    column = c;
+                }
+                ++c;
+            }
+        }
+        if (pivot == rows) {
+            break;
+        }
+        used[pivot] = 1;
+        chosen.push_back(column);
+        for (std::size_t r = 0; r < rows; ++r) {
+            if (used[r] == 0) {
+                const double f = jacobian[r].at(column) / jacobian[pivot].at(column);
+                std::ranges::transform(jacobian[r], jacobian[pivot], jacobian[r].begin(),
+                                       [f](double a, double b) { return a - f * b; });
+            }
+        }
+    }
+    return chosen;
+}
+
 // Columns of the Jacobian that are independent, in the order of preference.
 auto independent(std::vector<std::vector<double>> jacobian, std::size_t columns)
     -> std::vector<std::size_t> {
@@ -265,7 +305,8 @@ auto independent(std::vector<std::vector<double>> jacobian, std::size_t columns)
 }
 
 // Dummy derivatives, level by level from the most differentiated equations.
-auto choose_dummies(const FlatModel& flat, Reduction& r) -> Checked<void> {
+auto choose_dummies(const FlatModel& flat, Reduction& r, const std::optional<Values>& current)
+    -> Checked<void> {
     for (std::size_t e = 0; e < r.originals; ++e) {
         std::vector<std::size_t> chain{e};
         while (r.next_of.at(chain.back())) {
@@ -273,7 +314,12 @@ auto choose_dummies(const FlatModel& flat, Reduction& r) -> Checked<void> {
         }
         r.chains.push_back(std::move(chain));
     }
-    const auto at = trial_values(flat, r);
+    auto at = trial_values(flat, r);
+    if (current) {
+        for (const auto& [k, v] : *current) {
+            at.insert_or_assign(k, v);
+        }
+    }
     std::set<std::string> wanted;  // variables with initial conditions: kept as states if possible
     for (const auto& [k, v] : flat.initial) {
         wanted.insert(k);
@@ -315,12 +361,22 @@ auto choose_dummies(const FlatModel& flat, Reduction& r) -> Checked<void> {
                 .transform([&] { jacobian.push_back(std::move(line)); });
         });
         out = std::move(out).and_then([&]() -> Checked<void> {
-            const auto picked = independent(std::move(jacobian), columns.size());
+            const auto picked = current
+                                    ? largest(std::move(jacobian))
+                                    : independent(std::move(jacobian), columns.size());
             if (picked.size() != rows.size()) {
                 return fail(MathError::domain_error, "singular at the start: the constraints of " +
                                                          r.equations[rows.front()].origin +
                                                          " do not determine enough derivatives");
             }
+            Choice choice{.equations = rows, .candidates = {}, .chosen = {}};
+            for (const std::size_t v : columns) {
+                choice.candidates.push_back(primed(r.names[v], r.highest[v] - level));
+            }
+            for (const std::size_t c : picked) {
+                choice.chosen.push_back(choice.candidates.at(c));
+            }
+            r.choices.push_back(std::move(choice));
             candidates.clear();
             for (const std::size_t c : picked) {
                 candidates.push_back(columns[c]);
@@ -335,11 +391,19 @@ auto choose_dummies(const FlatModel& flat, Reduction& r) -> Checked<void> {
 // States, unknowns and the system of equations.
 auto assemble(const Reduction& r) -> Checked<Structure> {
     Structure out;
+    std::unordered_map<std::size_t, std::size_t> position;
     for (const auto& chain : r.chains) {
         out.differentiations.push_back(chain.size() - 1);
         out.index = std::max(out.index, chain.size());
         for (const std::size_t e : chain) {
+            position.emplace(e, out.system.size());
             out.system.push_back(r.equations[e]);
+        }
+    }
+    out.choices = r.choices;
+    for (auto& choice : out.choices) {
+        for (auto& e : choice.equations) {
+            e = position.at(e);
         }
     }
     if (std::ranges::all_of(out.differentiations, [](std::size_t c) { return c == 0; })) {
@@ -456,16 +520,53 @@ auto order(Structure out) -> Checked<Structure> {
 
 }  // namespace
 
-auto analyze(const FlatModel& flat) -> Checked<Structure> {
+namespace detail {
+
+auto volume(std::vector<std::vector<double>> rows) -> double {
+    double product = 1.0;
+    std::vector<char> used(rows.size(), 0);
+    const auto picked = largest(rows);
+    if (picked.size() != rows.size()) {
+        return 0.0;
+    }
+    for (const std::size_t column : picked) {
+        std::size_t pivot = rows.size();
+        for (std::size_t r = 0; r < rows.size(); ++r) {
+            if (used[r] == 0 && (pivot == rows.size() ||
+                                 std::abs(rows[r].at(column)) > std::abs(rows[pivot].at(column)))) {
+                pivot = r;
+            }
+        }
+        used.at(pivot) = 1;
+        product *= std::abs(rows[pivot].at(column));
+        for (std::size_t r = 0; r < rows.size(); ++r) {
+            if (used[r] == 0) {
+                const double f = rows[r].at(column) / rows[pivot].at(column);
+                std::ranges::transform(rows[r], rows[pivot], rows[r].begin(),
+                                       [f](double a, double b) { return a - f * b; });
+            }
+        }
+    }
+    return product;
+}
+
+auto analyze_at(const FlatModel& flat, const std::optional<Values>& current)
+    -> Checked<Structure> {
     auto r = start(flat);
     return square(r)
         .and_then([&] {
             return each(std::views::iota(std::size_t{0}, r.originals),
                         [&](std::size_t e) { return place(r, e); });
         })
-        .and_then([&] { return choose_dummies(flat, r); })
+        .and_then([&] { return choose_dummies(flat, r, current); })
         .and_then([&] { return assemble(r); })
         .and_then([](Structure s) { return order(std::move(s)); });
+}
+
+}  // namespace detail
+
+auto analyze(const FlatModel& flat) -> Checked<Structure> {
+    return detail::analyze_at(flat, std::nullopt);
 }
 
 }  // namespace nimblecas::sim

@@ -22,6 +22,7 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_calcvar.cpp
   src/standard_library/bind_celestial.cpp
   src/standard_library/bind_collocation.cpp
+  src/standard_library/bind_combinatorial_generation.cpp
   src/standard_library/bind_combinatorics.cpp
   src/standard_library/bind_compsense.cpp
   src/standard_library/bind_contfrac.cpp
@@ -85,8 +86,10 @@ set(NIMBLECAS_BINDING_SOURCES
   src/standard_library/bind_maxsat.cpp
   src/standard_library/bind_mcmc.cpp
   src/standard_library/bind_mechanics.cpp
+  src/standard_library/bind_metaheuristics.cpp
   src/standard_library/bind_mmstrat.cpp
   src/standard_library/bind_montecarlo.cpp
+  src/standard_library/bind_mvpoly.cpp
   src/standard_library/bind_nonparametric.cpp
   src/standard_library/bind_normal_forms.cpp
   src/standard_library/bind_nuclear.cpp
@@ -194,6 +197,7 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_calcvar
   nimblecas_celestial
   nimblecas_collocation
+  nimblecas_combinatorial_generation
   nimblecas_combinatorics
   nimblecas_compsense
   nimblecas_contfrac
@@ -257,8 +261,10 @@ set(NIMBLECAS_BINDING_LIBRARIES
   nimblecas_maxsat
   nimblecas_mcmc
   nimblecas_mechanics
+  nimblecas_metaheuristics
   nimblecas_mmstrat
   nimblecas_montecarlo
+  nimblecas_mvpoly
   nimblecas_nonparametric
   nimblecas_normal_forms
   nimblecas_nuclear

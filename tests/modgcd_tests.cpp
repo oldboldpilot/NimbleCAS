@@ -62,6 +62,20 @@ auto main() -> int {
         // -------------------------------------------------------------------
         // T1: known gcd
         // -------------------------------------------------------------------
+        .test("composite_modulus_and_wild_offset_are_refused",
+              [](TestContext& t) {
+                  // Found by fuzzing: modulo 15 the leading coefficient 9 has no inverse.
+                  const nimblecas::Polynomial a{std::vector<std::int64_t>{9, 8}};
+                  const nimblecas::Polynomial b{std::vector<std::int64_t>{-6}};
+                  const auto image = nimblecas::gcd_image_mod_p(a, b, 15, 8);
+                  t.expect(!image && image == std::unexpected(nimblecas::MathError::domain_error),
+                           "composite modulus");
+                  std::size_t offset = std::numeric_limits<std::size_t>::max();
+                  const std::vector<std::byte> bytes(8);
+                  const auto decoded = nimblecas::decode_polynomial(bytes, offset);
+                  t.expect(!decoded && decoded == std::unexpected(nimblecas::MathError::syntax_error),
+                           "offset past the end");
+              })
         .test("T1_known_gcd", [](TestContext& t) {
             // a = x^2 - x - 2 = (x + 1)(x - 2), coeffs = [-2, -1, 1]
             // b = x^2 + 4x + 3 = (x + 1)(x + 3), coeffs = [3, 4, 1]

@@ -8,7 +8,8 @@
 // judgement is a heuristic (see fit_chebyshev).
 //
 // Errors: domain_error for sizes out of range, mismatched lengths, repeated nodes, non-finite
-// input or a non-finite value of a supplied function; division_by_zero for a singular system;
+// input or a non-finite value of a supplied function; division_by_zero for a singular system, that
+// is one whose solution rounding errors could change by about a hundredth or more;
 // overflow when a result is not finite; not_converged when an adaptive limit is reached.
 
 export module nimblecas.collocation;
@@ -59,9 +60,12 @@ struct Basis {
 
 // --- Interpolation and differentiation ------------------------------------------
 
-// The barycentric weights of distinct nodes, scaled to largest modulus 1.
+// The barycentric weights of distinct nodes, scaled to largest modulus 1. overflow if one is then
+// below the smallest normal double, as for nodes at very different distances.
 [[nodiscard]] auto barycentric_weights(std::span<const double> nodes) -> Result<std::vector<double>>;
 // The derivative of the given order (0 for the value) at x of the polynomial through the data.
+// inexact where rounding of the data could change the answer by more than a thousandth of it and of
+// the data, as between clustered nodes and one far away; overflow where its terms are too large.
 [[nodiscard]] auto interpolate(std::span<const double> nodes, std::span<const double> values, double x,
                                std::size_t order = 0) -> Result<double>;
 
@@ -138,7 +142,8 @@ struct SpectralSolution {
 // Rectangular collocation (Driscoll and Hale) with n coefficients: the equation at n - m
 // Chebyshev points and the m conditions.
 [[nodiscard]] auto solve_collocation(const BoundaryValueProblem& problem, std::size_t n) -> Result<SpectralSolution>;
-// n = 17, 33, ... 513 until the coefficients of the solution have decayed as in fit_chebyshev.
+// n = 17, 33, ... 513 until the coefficients of the solution have decayed as in fit_chebyshev. Close to
+// a problem without a unique solution the next n must also give the same to 1e-3.
 [[nodiscard]] auto solve_adaptive(const BoundaryValueProblem& problem, double tolerance = 1e-11)
     -> Result<SpectralSolution>;
 
@@ -174,7 +179,8 @@ struct CollocationMode {
 // L u = lambda M u with the conditions homogeneous (their values are ignored), by rectangular
 // collocation on the functions that satisfy them; by increasing |lambda|, all n - m of them. Only
 // those of smallest modulus resolve the continuous problem: compare two n. M's order must not
-// exceed L's. division_by_zero if the discrete M is singular.
+// exceed L's. division_by_zero if the elimination of the discrete M meets a zero pivot; an M that is
+// singular only up to rounding gives some very large eigenvalues instead.
 [[nodiscard]] auto collocation_eigenvalues(const DifferentialOperator& l, const DifferentialOperator& m,
                                            std::span<const LinearCondition> conditions, double a, double b,
                                            std::size_t n) -> Result<std::vector<CollocationMode>>;

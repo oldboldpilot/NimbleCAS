@@ -37,8 +37,10 @@ using OdeJacobian =
 // `direction` counts in the direction of integration: +1 only from negative to positive, -1 only
 // from positive to negative, 0 both. Where g is zero to rounding at the start, or just after an
 // event, the sign it is leaving with (its derivative along the flow) is taken as its sign, so that
-// the same zero is not reported twice. g is sampled 8 times in each step: two crossings between
-// neighbouring samples are not seen. Events that follow each other within 1000 units of rounding of
+// the same zero is not reported twice. g is sampled 8 times in each step; where the samples show it turning back
+// from zero between them, or in the first or last interval, its extremum on the continuous output
+// is searched, so that a pair of crossings is found. A pair that leaves no such trace in the
+// samples, narrower than their spacing, is still not seen. Events that follow each other within 1000 units of rounding of
 // t, as a bouncing ball does at rest, are not_converged.
 struct OdeEvent {
     std::function<Result<double>(double t, std::span<const double> y)> g;

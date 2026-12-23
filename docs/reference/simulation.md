@@ -15,23 +15,35 @@ connection copies one output to its inputs.
 dummy derivatives at the initial values, sorts the system into blocks (block lower triangular
 form) and lists tearing variables for the loops.
 
+## Simulation
+
+`simulate` builds the equations into programs of [`nimblecas.tape`](tape.md) when the system is
+built. The system is built again each time the states are chosen again. In each block, an unknown
+that an equation gives by assignment alone, such as a coefficient fixed by parameters, is assigned
+rather than solved for. An assignment also removes an alias. Newton's method, with step halving,
+runs over the tearing variables only.
+
 ## Honesty boundary
 
 - Simulation is double precision; the tolerances bound an estimate of the error of each step.
-- Dummy derivatives are chosen **once**, at the start. A model whose good choice changes during the
-  run, such as a pendulum in Cartesian coordinates swinging past the horizontal, fails with a
-  singular-equations error.
-- Each block is solved by Newton's method from the last solution. Tearing variables are reported,
-  not used to shrink the iteration. A block with several solutions gives the one near the guess.
-- Events are found by `nimblecas.odesolve`: two crossings between neighbouring samples are not seen.
+- Dummy derivatives are chosen at the start. During a run they are chosen again when the chosen
+  pivots span less than half of the best that could be chosen. `Trajectory::reselections` counts
+  these. A pendulum in Cartesian coordinates swinging past the horizontal is simulated this way.
+- A block with several solutions gives the one near the guess.
+- Events are found by `nimblecas.odesolve`, which samples the event function 8 times in each step.
+  Where the samples show it turning back from zero, its extremum is searched for, so a pair of
+  crossings between samples is found. A pair that leaves no trace in the samples is still missed.
   Ideal diodes and switches change mode at events; a combination of modes with no consistent
   solution is an error. There is no search over mode combinations.
-- The energy account covers continuous motion. Energy lost in a jump made by an event, such as a
-  bounce, is not in `lost`.
+- The energy account has `Trajectory::stored`, `supplied`, `lost` and `jumped`. `jumped` is the
+  energy that left in jumps made by events and samples, such as a bounce, so far. Then
+  `stored(t) - stored(0) = supplied - lost - jumped`.
 - Events that pile up, as those of a ball coming to rest, are an error that names the component.
-- It is slow: equations are evaluated by walking expression trees. A half-wave rectifier of four
-  components took about 1.2 s to simulate 8 time units on the development machine.
-- There is no generation of C++ code.
+- Speed: on the development machine, in an unoptimised (-O0) build, a half-wave rectifier with an
+  ideal diode simulated over 8 time units with 6 events took about 780 ms when the equations were
+  walked as expression trees and about 47 ms with the compiled program.
+- This module does not write C++ code. `nimblecas.tape` can write C++ for its programs, but
+  simulation does not call that.
 
 ## API
 

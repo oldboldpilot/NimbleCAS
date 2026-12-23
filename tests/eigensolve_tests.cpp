@@ -470,6 +470,31 @@ auto pseudospectra(TestContext& t) -> void {
              "grid");
 }
 
+// The amplification of (1, 1; 1, 1 + d) is about 4 / d for b = (1, 2), whose solution is
+// (1 - 1/d, 1/d).
+auto conditioned_solutions(TestContext& t) -> void {
+    DenseMatrix a(2, 2);
+    std::ranges::fill(a.row(0), ComplexDouble{1.0});
+    a(1, 0) = 1.0;
+    a(1, 1) = 1.0 + 0x1p-20;
+    const auto s = solve_conditioned(a, ComplexVector{1.0, 2.0});
+    t.expect(s && std::abs(s->x[1] - 0x1p20) < 1e-3 && std::abs(s->x[0] - (1.0 - 0x1p20)) < 1e-3, "solution");
+    t.expect(s && s->amplification > 0x1p20 && s->amplification < 0x1p24, "amplification");
+    // The rows are in arithmetic progression, so the matrix is singular; its elimination leaves a
+    // pivot of size 1e-16 in place of 0.
+    DenseMatrix singular(3, 3);
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t j = 0; j < 3; ++j) {
+            singular(i, j) = 0.1 * static_cast<double>(3 * i + j + 1);
+        }
+    }
+    const auto r = solve_conditioned(singular, ComplexVector{1.0, 1.0, 0.0});
+    t.expect(r ? r->amplification > 1e14 : r == std::unexpected(MathError::division_by_zero), "a singular matrix");
+    const auto one = solve_conditioned(DenseMatrix::identity(4), ComplexVector(4, 2.0));
+    t.expect(one && one->amplification >= 1.0 && one->amplification <= 4.0, "the identity");
+    t.expect(!solve_conditioned(singular, ComplexVector{1.0}), "sizes");
+}
+
 }  // namespace
 
 auto main() -> int {
@@ -484,5 +509,6 @@ auto main() -> int {
         .test("refusals", refusals)
         .test("polynomial and nonlinear", polynomial_and_nonlinear)
         .test("pseudospectra", pseudospectra)
+        .test("conditioned solutions", conditioned_solutions)
         .run();
 }

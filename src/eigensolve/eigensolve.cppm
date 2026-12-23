@@ -122,6 +122,17 @@ struct EigenSpectrum {
 // The solution of A x = b by LU with partial pivoting. division_by_zero if a pivot is zero.
 [[nodiscard]] auto solve_linear(const DenseMatrix& a, std::span<const ComplexDouble> b) -> Result<ComplexVector>;
 
+struct ConditionedSolution {
+    ComplexVector x;
+    // About the largest relative change of x for a relative change of size 1 in every entry of A and
+    // b. Times 1e-16 it is the relative error of x; where that is near 1, A is singular to rounding.
+    double amplification = 0.0;
+};
+// The same solution with an estimate of its condition, from four further solves with random signs. An
+// elimination seldom meets a pivot that is exactly zero, so this is how to recognize a singular matrix.
+[[nodiscard]] auto solve_conditioned(const DenseMatrix& a, std::span<const ComplexDouble> b)
+    -> Result<ConditionedSolution>;
+
 // All eigenpairs of a Hermitian matrix by cyclic Jacobi rotations, ascending, the eigenvectors
 // orthonormal. domain_error if A is not Hermitian to rounding.
 [[nodiscard]] auto jacobi_eigen(const DenseMatrix& a) -> Result<EigenSpectrum>;

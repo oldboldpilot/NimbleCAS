@@ -937,6 +937,15 @@ target_link_libraries(nimblecas_control_design
           nimblecas_diff nimblecas_evalnum nimblecas_odesolve)
 
 # ---- nimblecas.simulation : component and block models, index reduction, events ----
+add_library(nimblecas_tape ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_tape PUBLIC FILE_SET CXX_MODULES FILES src/tape/tape.cppm)
+target_sources(nimblecas_tape PRIVATE src/tape/tape.cpp)
+target_link_libraries(nimblecas_tape PUBLIC nimblecas_symbolic nimblecas_core std_module)
+add_executable(tape_tests tests/tape_tests.cpp)
+target_link_libraries(tape_tests
+  PRIVATE nimblecas_tape nimblecas_symbolic nimblecas_evalnum nimblecas_diff nimblecas_core
+          nimblecas_testing std_module)
+add_test(NAME tape_tests COMMAND tape_tests)
 add_library(nimblecas_simulation ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_simulation PUBLIC
   FILE_SET CXX_MODULES FILES src/simulation/simulation.cppm)
@@ -946,7 +955,7 @@ target_sources(nimblecas_simulation PRIVATE
   src/simulation/simulate.cpp
   src/simulation/library.cpp)
 target_link_libraries(nimblecas_simulation
-  PUBLIC nimblecas_linear_systems nimblecas_symbolic nimblecas_core std_module
+  PUBLIC nimblecas_linear_systems nimblecas_tape nimblecas_symbolic nimblecas_core std_module
   PRIVATE nimblecas_simplify nimblecas_diff nimblecas_evalnum nimblecas_graph nimblecas_odesolve)
 
 # ---- nimblecas.maxsat : weighted partial MaxSAT (core-guided, linear search, branch and bound) ----
@@ -1167,6 +1176,7 @@ target_link_libraries(nimblecas_vectorcalc
 add_library(nimblecas_limits ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_limits PUBLIC
   FILE_SET CXX_MODULES FILES src/limits/limits.cppm)
+target_sources(nimblecas_limits PRIVATE src/limits/limits.cpp)
 target_link_libraries(nimblecas_limits
   PUBLIC nimblecas_diff nimblecas_simplify nimblecas_symbolic nimblecas_core std_module)
 
@@ -1305,6 +1315,19 @@ target_sources(nimblecas_three_body PUBLIC
 target_sources(nimblecas_three_body PRIVATE src/three_body/three_body.cpp)
 target_link_libraries(nimblecas_three_body
   PUBLIC nimblecas_astrodynamics nimblecas_odesolve nimblecas_core std_module)
+
+# ---- nimblecas.regularisation : KS, Levi-Civita and Sundman variables ----
+add_library(nimblecas_regularisation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_regularisation PUBLIC
+  FILE_SET CXX_MODULES FILES src/regularisation/regularisation.cppm)
+target_sources(nimblecas_regularisation PRIVATE src/regularisation/regularisation.cpp)
+target_link_libraries(nimblecas_regularisation
+  PUBLIC nimblecas_orbit_perturbations nimblecas_odesolve nimblecas_core std_module)
+
+add_executable(regularisation_tests tests/regularisation_tests.cpp)
+target_link_libraries(regularisation_tests
+  PRIVATE nimblecas_regularisation nimblecas_testing std_module)
+add_test(NAME regularisation_tests COMMAND regularisation_tests)
 
 # ---- nimblecas.celestial : symbolic celestial mechanics / astrodynamics (composes the engine) ----
 add_library(nimblecas_celestial ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -1766,6 +1789,7 @@ target_link_libraries(nimblecas_filter
 add_library(nimblecas_mvpoly ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mvpoly PUBLIC
   FILE_SET CXX_MODULES FILES src/mvpoly/mvpoly.cppm)
+target_sources(nimblecas_mvpoly PRIVATE src/mvpoly/mvpoly.cpp)
 target_link_libraries(nimblecas_mvpoly
   PUBLIC nimblecas_bigrational nimblecas_bigint nimblecas_core std_module)
 
@@ -3203,6 +3227,7 @@ nimblecas_add_fuzz(astro_time)
 nimblecas_add_fuzz(orbit_perturbations)
 nimblecas_add_fuzz(orbit_determination)
 nimblecas_add_fuzz(three_body)
+nimblecas_add_fuzz(regularisation)
 nimblecas_add_fuzz(stationary)
 nimblecas_add_fuzz(library nimblecas_fuzz_exact)
 nimblecas_add_fuzz(execdoc nimblecas_bigint nimblecas_library nimblecas_standard_library nimblecas_symbolic)
@@ -3271,6 +3296,20 @@ target_link_libraries(string_search_tests
   PRIVATE nimblecas_string_search nimblecas_core nimblecas_testing std_module)
 add_test(NAME string_search_tests COMMAND string_search_tests)
 nimblecas_add_fuzz(string_search nimblecas_search)
+
+# ---- nimblecas.combinatorial_generation : lazy sequences of combinatorial objects with ranks ----
+add_library(nimblecas_combinatorial_generation ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_combinatorial_generation PUBLIC
+  FILE_SET CXX_MODULES FILES src/combinatorial_generation/combinatorial_generation.cppm)
+target_sources(nimblecas_combinatorial_generation PRIVATE src/combinatorial_generation/combinatorial_generation.cpp)
+target_link_libraries(nimblecas_combinatorial_generation
+  PUBLIC nimblecas_bigint nimblecas_core std_module
+  PRIVATE nimblecas_bigcombinatorics)
+add_executable(combinatorial_generation_tests tests/combinatorial_generation_tests.cpp)
+target_link_libraries(combinatorial_generation_tests
+  PRIVATE nimblecas_combinatorial_generation nimblecas_bigint nimblecas_core nimblecas_testing std_module)
+add_test(NAME combinatorial_generation_tests COMMAND combinatorial_generation_tests)
+nimblecas_add_fuzz(combinatorial_generation nimblecas_bigint nimblecas_bigcombinatorics)
 
 # ---- nimblecas.matrix_functions : exp(tA) and f(A), exact over Q and numeric over C (BL-035a) ----
 add_library(nimblecas_matrix_functions ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -3529,6 +3568,37 @@ target_link_libraries(backtracking_tests
 add_test(NAME backtracking_tests COMMAND backtracking_tests)
 nimblecas_add_fuzz(backtracking nimblecas_graph)
 
+# ---- nimblecas.metaheuristics : annealing, evolution, swarms, local search, tours ----
+add_library(nimblecas_metaheuristics ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_metaheuristics PUBLIC
+  FILE_SET CXX_MODULES FILES src/metaheuristics/metaheuristics.cppm)
+target_sources(nimblecas_metaheuristics PRIVATE
+  src/metaheuristics/candidate_search.cpp
+  src/metaheuristics/real_search.cpp
+  src/metaheuristics/tour_search.cpp)
+target_link_libraries(nimblecas_metaheuristics
+  PUBLIC nimblecas_rng nimblecas_core std_module PRIVATE nimblecas_portable_math)
+add_executable(metaheuristics_tests tests/metaheuristics_tests.cpp)
+target_link_libraries(metaheuristics_tests
+  PRIVATE nimblecas_metaheuristics nimblecas_rng nimblecas_core nimblecas_testing std_module)
+add_test(NAME metaheuristics_tests COMMAND metaheuristics_tests)
+nimblecas_add_fuzz(metaheuristics nimblecas_rng)
+
+# ---- nimblecas.graph_algorithms : routes, cuts, trees and structure on nimblecas.graph ----
+add_library(nimblecas_graph_algorithms ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_graph_algorithms PUBLIC
+  FILE_SET CXX_MODULES FILES src/graph_algorithms/graph_algorithms.cppm)
+target_sources(nimblecas_graph_algorithms PRIVATE
+  src/graph_algorithms/routes.cpp
+  src/graph_algorithms/cuts_and_trees.cpp)
+target_link_libraries(nimblecas_graph_algorithms
+  PUBLIC nimblecas_graph nimblecas_core std_module PRIVATE nimblecas_search)
+add_executable(graph_algorithms_tests tests/graph_algorithms_tests.cpp)
+target_link_libraries(graph_algorithms_tests
+  PRIVATE nimblecas_graph_algorithms nimblecas_graph nimblecas_core nimblecas_testing std_module)
+add_test(NAME graph_algorithms_tests COMMAND graph_algorithms_tests)
+nimblecas_add_fuzz(graph_algorithms nimblecas_graph)
+
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_mcp_server PUBLIC
@@ -3573,6 +3643,9 @@ nimblecas_add_fuzz(series nimblecas_fuzz_exact)
 nimblecas_add_fuzz(orthopoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(pfd nimblecas_fuzz_exact)
 nimblecas_add_fuzz(solve nimblecas_fuzz_exact)
+nimblecas_add_fuzz(mvpoly nimblecas_fuzz_exact nimblecas_bigrational)
+nimblecas_add_fuzz(limits nimblecas_fuzz_exact nimblecas_symbolic)
+nimblecas_add_fuzz(modgcd nimblecas_fuzz_exact nimblecas_polynomial nimblecas_bigratpoly)
 nimblecas_add_fuzz(recurrence nimblecas_fuzz_exact nimblecas_symbolic)
 nimblecas_add_fuzz(eigen nimblecas_fuzz_exact)
 nimblecas_add_fuzz(bigeigen nimblecas_fuzz_exact nimblecas_bigmatrix nimblecas_bigint)
@@ -3645,6 +3718,7 @@ target_link_libraries(simulation_tests
           nimblecas_testing std_module)
 add_test(NAME simulation_tests COMMAND simulation_tests)
 nimblecas_add_fuzz(simulation nimblecas_linear_systems nimblecas_symbolic)
+nimblecas_add_fuzz(tape nimblecas_symbolic nimblecas_evalnum nimblecas_diff)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)

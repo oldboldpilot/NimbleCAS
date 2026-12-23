@@ -13,7 +13,9 @@ Hamiltonian systems, of two-point boundary value problems, and forward sensitivi
   `yoshida6`, `yoshida8`) have **no error estimate**. The tolerances do not apply to them.
 - A solver reaches the end of the interval, or a terminal event, or returns an error. It never
   returns part of a solution.
-- Events are sampled 8 times in each step. Two crossings between neighbouring samples are not seen.
+- Events are sampled 8 times in each step. Where the samples show `g` turning back from zero, its
+  extremum on the continuous output is searched, so a pair of crossings between samples is found. A
+  pair that leaves no such trace in the samples is not seen.
 - The continuous output has a lower order than some of the steps: 4 for `dormand_prince54`, 7 for
   `dop853`, 3 for `rk4`, `radau5`, `rodas4` and the splitting methods, the number of stages for
   `implicit_midpoint`, `gauss4` and `gauss6`, the current order for `bdf` and one more for `adams`.
