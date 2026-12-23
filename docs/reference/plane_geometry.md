@@ -39,7 +39,7 @@ For integer points in bulk, such as hulls and triangulations, use `nimblecas.com
 
 | Name | Purpose |
 | :--- | :--- |
-| `line_through` | The line through two points. `Result`. |
+| `line_through` | The line through two points. Points to the left of the way from p to q have `side_of_line` 1. `Result`. |
 | `parallel_through` | The line through a point, parallel to a line. `Result`. |
 | `perpendicular_through` | The line through a point, perpendicular to a line. `Result`. |
 | `perpendicular_bisector` | The line of the points as far from p as from q. `Result`. |
@@ -166,8 +166,8 @@ struct PlaneAngle {
 - A circle with a negative `squared_radius` is a `domain_error` for every function that takes one.
 - A circle with `squared_radius` 0 is a point.
 - `angle_of_steps` takes any number of steps of 15 degrees.
-- `angle_over_pi` gives a rational value only if the angle is a multiple of 1/12 of pi. `std::nullopt` is a proof that the angle divided by pi is not rational.
-- `arccos_over_pi` gives a rational value only for a multiple of 1/12 or of 1/5. `std::nullopt` is a proof here too.
+- `angle_over_pi` gives a rational value only if the angle is a multiple of 1/12 of pi. `std::nullopt` does not prove that the angle is irrational. It only means the angle is not such a multiple.
+- `arccos_over_pi` gives a rational value only for a multiple of 1/12 or of 1/5. For a cosine that is a sum of square roots, `std::nullopt` means the angle divided by pi is not rational.
 - A result that needs the root of a number that is not rational, and has no root of that kind, is `not_implemented`. This happens only where irrational data were given, or where two constructions with roots follow each other.
 - More than 6 independent roots at once is an `overflow`.
 
@@ -190,7 +190,7 @@ struct PlaneAngle {
 
 ## Example
 
-These lines from `lines` in `tests/plane_geometry_tests.cpp` build the line through (1, 1) and (4, 3). They check that it is the line 2x - 3y + 1 = 0, that (0, 5) and (7, 5) have the sides they should, and that a line through equal points has no value. They also check the foot and the mirror image of (0, 5), and the squared distance from (0, 5) to the line.
+From the `lines` test in `tests/plane_geometry_tests.cpp`. The helpers `at`, `line`, `q` and `z` in that file build the points, lines and numbers.
 
 ```cpp
                   const PlaneLine l = line_through(at(1, 1), at(4, 3)).value();
@@ -198,6 +198,8 @@ These lines from `lines` in `tests/plane_geometry_tests.cpp` build the line thro
                   t.expect(foot_on_line(l, at(0, 5)) == plane_point(q(28, 13), q(23, 13)) && mirror_in_line(l, at(0, 5)) == plane_point(q(56, 13), q(-19, 13)) && squared_distance_to_line(l, at(0, 5)) == z(196, 13), "foot");
                   t.expect(same_line(*parallel_through(l, at(0, 1)), line(2, -3, 3)) == true && same_line(*perpendicular_through(l, at(1, 1)), line(3, 2, -5)) == true && same_line(*perpendicular_bisector(at(0, 0), at(2, 4)), line(1, 2, -5)) == true, "parallel and perpendicular");
 ```
+
+The test expects the line through (1, 1) and (4, 3) to be 2x - 3y + 1 = 0, and the other checks in the block to hold.
 
 ## See also
 

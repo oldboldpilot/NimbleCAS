@@ -29,35 +29,30 @@ The products `above_i below_(i+1)` must not be negative for `tridiagonal_count_b
 | Error | When |
 |---|---|
 | `domain_error` | the vectors of a matrix have different or zero length; a number is undefined; the index is not below the size; for `tridiagonal_count_below` and `tridiagonal_eigenpair`, a product `above_i below_(i+1)` is negative |
-| `not_implemented` | an eigenvalue cannot be separated from its neighbours in 512 bits; a series needs more than `kMostRows` rows |
+| `not_implemented` | an eigenvalue cannot be separated from its neighbours in 512 bits; a series needs more than `kMostRows` rows; `tridiagonal_refined` does not converge within 40 Newton steps |
 
 ## Example
 
-From `tests/wide_tridiagonal_tests.cpp`: the eigenvalue a_0(1) of Mathieu's equation is -0.45513860410741354823263318752888586691651984219667. The test takes the limit of an infinite matrix with the rows of the test, and compares the result with that value to 150 bits.
+From the `infinite` test in `tests/wide_tridiagonal_tests.cpp`. The helper `constant(n, below, diagonal, above)` at the top of that file fills the three vectors with one value.
 
 ```cpp
-import nimblecas.core;
-import nimblecas.widefloat;
-import nimblecas.wide_tridiagonal;
-
-// The rows of the test: below 1 except below_1 = 2, diagonal 4 i^2, above 1.
-auto make = [](std::size_t n) {
-    nimblecas::WideTridiagonal m{std::vector<nimblecas::WideReal>(n, nimblecas::WideReal{1.0}),
-                                 std::vector<nimblecas::WideReal>(n, nimblecas::WideReal{0.0}),
-                                 std::vector<nimblecas::WideReal>(n, nimblecas::WideReal{1.0})};
-    for (std::size_t i = 0; i < n; ++i) {
-        m.diagonal[i] = nimblecas::WideReal{4.0 * static_cast<double>(i * i)};
+const auto make = [](std::size_t n) {
+    auto m = constant(n, 1.0, 0.0, 1.0);
+    for (auto [i, d] : m.diagonal | std::views::enumerate) {
+        d = WideReal{4.0 * static_cast<double>(i * i)};
     }
-    m.below[1] = nimblecas::WideReal{2.0};
+    *std::ranges::next(m.below.begin()) = WideReal{2.0};
     return m;
 };
-auto find = [](const nimblecas::WideTridiagonal& m) { return nimblecas::tridiagonal_eigenpair(m, 0); };
-
-auto a0 = nimblecas::tridiagonal_limit(make, find, 8);  // Result<WideEigenpair>; a0->value is a_0(1)
+const auto value = [&](std::size_t index) {
+    return tridiagonal_limit(make, [index](const WideTridiagonal& m) { return tridiagonal_eigenpair(m, index); }, 8).transform([](const WideEigenpair& p) { return p.value; });
+};
+t.expect(value(0) && agree(*value(0), WideReal::parse("-0.45513860410741354823263318752888586691651984219667"), 150), "a_0(1)");
 ```
+
+The `value(0)` result is a_0(1) = -0.45513860410741354823, and the test expects it to agree with the reference value to 150 bits.
 
 ## Tests
 
-`tests/wide_tridiagonal_tests.cpp` checks matrices whose eigenvalues and eigenvectors are known in closed form, including a matrix that is not symmetrizable. It checks the limits of infinite matrices against a characteristic value of Mathieu's equation, computed by mpmath with 50 digits, and it checks that a matrix whose vector does not decay has no limit. It checks eigenvalue counts, including a triangular matrix, and it checks the refusals.
-
-The fuzz harness `tests/fuzz/wide_tridiagonal_fuzz.cpp` checks, on random matrices, the residual of each eigenpair, the count of eigenvalues on either side of each eigenvalue, the trace, the monotonicity of the count with a variational bound, the residual of refined eigenpairs, and the independence of the limit from the starting size. Each residual is compared with the size of the largest entry of the matrix.
+- `tests/wide_tridiagonal_tests.cpp`: matrices with known eigenvalues, Mathieu limits against mpmath at 50 digits, a vector that does not decay, eigenvalue counts, a matrix with uncoupled rows, and the refusals.
+- `tests/fuzz/wide_tridiagonal_fuzz.cpp`: on random matrices, the eigenpair residuals, the counts, the trace, the variational bounds, the refined residuals, and the independence from the starting size.

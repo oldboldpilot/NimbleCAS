@@ -43,47 +43,46 @@ sine of the phase.
 `integrate_fourier` returns a `QuadratureResult`, as the integrators of
 [`quadrature.md`](quadrature.md#results-and-gauss-rules) do.
 
-The order of a Bessel kernel is in [0, 100]. The order is 0 for the other kernels.
+The order of a Bessel kernel is in [0, 100]. The cosine and the sine need order 0.
 
-With frequency 0, the sine gives 0, and `f` is not evaluated.
+With frequency 0, the sine gives 0, and `f` is not evaluated. The cosine with frequency 0 integrates `f` itself.
+A negative frequency gives the cosine integral unchanged and the sine integral with the opposite sign.
 
 ## Errors
 
-- `domain_error`: a bad option, an infinite limit in `integrate_oscillatory`, or a value that is
+- `domain_error`: a bad option, an infinite limit in `integrate_oscillatory`, a missing function, or a value that is
   not finite.
-- `domain_error` from `integrate_fourier`: a NaN frequency, a Bessel kernel with a frequency that
-  is not positive, a negative limit for a Bessel kernel, or an order outside its range.
+- `domain_error` from `integrate_fourier`: a NaN or infinite frequency, a NaN limit, a missing function,
+  a Bessel kernel with a frequency that is not positive, a negative limit for a Bessel kernel, or an order
+  outside its range (for the cosine and the sine, any order but 0).
+- `overflow` from `integrate_oscillatory`: the value is not finite.
 - `not_converged`: the tolerance is not met.
 
 ## Limits
 
 - The errors are estimates, not bounds.
 - A narrow peak between the sample points is not seen. Put a breakpoint at the peak.
-- `f` must be smooth beyond the last breakpoint. It must not oscillate itself.
-  `cos(x)^2 / sqrt(1 + x)` is refused.
-- A tail of `f` that falls like a very low power is refused.
-- The rounding of the phase limits the accuracy for a phase above about 1e10.
+- `f` must tend to 0 beyond the last breakpoint, or for a Bessel kernel grow slower than sqrt(x). It must
+  be smooth there, and it must not oscillate itself. `f(x) = cos(x) / sqrt(1 + x)` with the cosine kernel of
+  frequency 1 is refused.
+- An `f` that does not tend to 0 is refused. For example, `f = 1` with the cosine kernel of frequency 1 is refused.
+- The rounding of the phase, about 1e-16 times |phase|, is part of the error. It can make a tolerance unreachable.
 - Between finite limits, a Bessel kernel uses `integrate_adaptive` from [`quadrature.md`](quadrature.md).
   There the cost does grow with the frequency.
 - The amplitude may have an integrable singularity at a limit or a breakpoint. It is never evaluated there.
 
 ## Example
 
-```cpp
-using enum OscillatingKernel;
-constexpr double kInf = std::numeric_limits<double>::infinity();
+From the `fourier` test in `tests/oscillatory_tests.cpp`. The helper `close` in that file checks a result against an expected value and the test's tolerance.
 
-integrate_oscillatory([](double x) { return 1.0 / (1.0 + x); }, [](double x) { return 1e6 * x; }, 0.0, 1.0);
-integrate_fourier([](double x) { return 1.0 / x; }, {5.0, sine}, 0.0, kInf);                 // pi / 2
-integrate_fourier([](double) { return 1.0; }, {2.0, bessel_j}, 0.0, kInf);                   // 1 / 2
+```cpp
+const auto lorentz = [](double x) { return 1.0 / (1.0 + x * x); };
+close(t, integrate_fourier(lorentz, {1.0}, 0.0, kInf), pi / (2.0 * e), "cos(x)/(1 + x^2)");
 ```
+
+The test expects the integral of cos(x)/(1 + x^2) from 0 to infinity to be pi / (2e), within the error estimate.
 
 ## Tests
 
-`tests/oscillatory_tests.cpp` compares with closed forms. Where they hold, the closed forms come
-from exponential, Fresnel, Struve and Bessel functions, evaluated at 40 digits.
-
-`tests/fuzz/oscillatory_fuzz.cpp` draws the parameters of integrals with closed forms. These are
-exponentials, powers, Bessel kernels and cubic phases. It covers many sizes of the frequency. It
-requires the true error to be within the estimate. It also requires that divergent integrals give
-no answer.
+- `tests/oscillatory_tests.cpp`: closed forms, with reference values from mpmath at 40 digits; no Fresnel or Struve function appears in the file.
+- `tests/fuzz/oscillatory_fuzz.cpp`: integrals with closed forms over many frequencies; the true error lies within the estimate, and a divergent integral gives no answer.
