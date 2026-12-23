@@ -542,7 +542,8 @@ add_library(nimblecas_matstruct ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_matstruct PUBLIC
   FILE_SET CXX_MODULES FILES src/matstruct/matstruct.cppm)
 target_link_libraries(nimblecas_matstruct
-  PUBLIC nimblecas_matdecomp nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module)
+  PUBLIC nimblecas_matdecomp nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module
+  PRIVATE nimblecas_bigint nimblecas_bigrational)
 
 # ---- nimblecas.interpolation : exact polynomial interpolation over Q ----
 add_library(nimblecas_interpolation ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -4225,6 +4226,7 @@ nimblecas_add_fuzz(qrschur nimblecas_matrix nimblecas_ratpoly nimblecas_fuzz_exa
 nimblecas_add_fuzz(numeigen nimblecas_ratpoly)
 nimblecas_add_fuzz(krylov nimblecas_matrix nimblecas_ratpoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(cheigen nimblecas_cmatrix nimblecas_complex nimblecas_ratpoly)
+nimblecas_add_fuzz(matstruct nimblecas_matrix nimblecas_ratpoly nimblecas_fuzz_exact)
 nimblecas_add_fuzz(lp nimblecas_fuzz_exact nimblecas_bigrational nimblecas_bigratpoly)
 nimblecas_add_fuzz(memo_dist nimblecas_taskdag nimblecas_parallel)
 nimblecas_add_fuzz(vectorcalc nimblecas_fuzz_exact nimblecas_symbolic nimblecas_bigrational)

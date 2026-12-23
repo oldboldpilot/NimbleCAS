@@ -29,7 +29,6 @@ interpolation
 jit
 laplace
 marketdata
-matstruct
 mcmc
 mechanics
 mmstrat
