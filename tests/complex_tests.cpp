@@ -105,5 +105,12 @@ auto main() -> int {
                   t.expect(cx(0, -1).to_string() == "-i", "negative unit imaginary prints as -i");
                   t.expect(Complex{}.to_string() == "0", "zero prints as 0");
               })
+        .test("text_at_the_end_of_int64",
+              [](TestContext& t) {
+                  const auto low = std::numeric_limits<std::int64_t>::min();
+                  const auto z = nimblecas::Complex::make(nimblecas::Rational::from_int(1),
+                                                          nimblecas::Rational::from_int(low));
+                  t.expect(z.to_string() == "1 - 9223372036854775808i", "2^63 by hand");
+              })
         .run();
 }

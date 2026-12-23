@@ -13,7 +13,6 @@ bigeigen
 bigfactor
 bigfloat
 bigfrobenius
-bigpowerseries
 bigresultant
 bigsplitfield
 bitcsp
@@ -23,9 +22,7 @@ cache
 calcvar
 celestial
 cheigen
-cmatrix
 combinatorics
-complex
 compsense
 constants
 contfrac
@@ -70,7 +67,6 @@ kronprod
 krylov
 laplace
 latex
-laurent
 lie
 limits
 logic
@@ -119,7 +115,6 @@ port.sched
 port.sde
 port.special
 portfolio
-powerseries
 pricing
 probdist
 probmethod

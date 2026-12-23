@@ -155,6 +155,7 @@ caller once the documented precondition holds.
 | Condition | Error |
 | :--- | :--- |
 | `from_coeffs` / `constant` / `variable` / `zero` / `one` with `order == 0` | `MathError::domain_error` |
+| The same factories with `order > 2^22` | `MathError::overflow` |
 | `add` / `subtract` / `multiply` / `divide` / `compose` with mismatched `order()` | `MathError::domain_error` |
 | `inverse` when `coefficient(0) == 0` | `MathError::domain_error` |
 | `divide` when `o.coefficient(0) == 0` (propagated from `inverse`) | `MathError::domain_error` |

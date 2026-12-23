@@ -180,5 +180,12 @@ auto main() -> int {
                                MathError::domain_error,
                            "order 0 => domain_error");
               })
+        .test("a_length_that_cannot_be_held",
+              [](TestContext& t) {
+                  const auto huge = std::size_t{1} << 40;
+                  t.expect(nimblecas::Laurent::zero(0, huge).error() ==
+                               nimblecas::MathError::overflow,
+                           "refused, not thrown");
+              })
         .run();
 }
