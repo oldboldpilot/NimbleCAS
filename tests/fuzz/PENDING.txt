@@ -27,7 +27,6 @@ hyptest
 integrate
 inteq
 interpolation
-ipm
 jit
 krylov
 laplace
