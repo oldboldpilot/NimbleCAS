@@ -110,7 +110,7 @@ cmake --build build
 
 ### Installing SGEE for NimbleCAS
 
-NimbleCAS imports SGEE's C++23 modules. It finds them through the package that `cmake --install` of SGEE writes; an SGEE build tree has no such package. NimbleCAS looks for it in the cache variable `NIMBLECAS_SGEE_PREFIX`, which defaults to `${NIMBLECAS_SGEE_ROOT}/install`. Configure SGEE with `-DCMAKE_INSTALL_PREFIX="$PWD/install"` (see [Building SGEE with gRPC](#building-sgee-with-grpc)), then run `cmake --build` and `cmake --install` on its build tree.
+NimbleCAS imports SGEE's C++23 modules. It finds them through the package that `cmake --install` of SGEE writes; an SGEE build tree has no such package. NimbleCAS looks for it in the cache variable `NIMBLECAS_SGEE_PREFIX`, which defaults to `${NIMBLECAS_SGEE_ROOT}/install`. Configure SGEE with `-DCMAKE_INSTALL_PREFIX` set to the install directory, then run `cmake --build` and `cmake --install` on its build tree. The in-process backend without gRPC installs to `install-off` (see [Building SGEE without gRPC](#building-sgee-without-grpc-in-process-backend)). The gRPC build installs to `install` (see [Building SGEE with gRPC](#building-sgee-with-grpc)). Set `NIMBLECAS_SGEE_PREFIX` to the directory that was used.
 
 A matching SGEE checkout needs:
 
@@ -121,17 +121,34 @@ A matching SGEE checkout needs:
 
 On 2026-12-23, a fresh clone at `4617a14cc` failed at configure: its pinned commit `3a4294a0c99eb26630c26d4682b412c37ab92078` of cpp23-logger could not be checked out from the remote repository. To use a local copy of cpp23-logger, add `-DFETCHCONTENT_SOURCE_DIR_CPP23_LOGGER=/path/to/cpp23-logger` to the SGEE configure command.
 
-NimbleCAS compiles SGEE's module interfaces again with its own `std` module and with `-fexperimental-library`; its `CMakeLists.txt` sets that on the imported target. The SGEE module interfaces read headers from the SGEE source tree and its build tree, so keep the checkout and `build-grpc` after the install.
+NimbleCAS compiles SGEE's module interfaces again with its own `std` module and with `-fexperimental-library`; its `CMakeLists.txt` sets that on the imported target. The SGEE module interfaces read headers from the SGEE source tree and its build tree, so keep the checkout and its build tree (`build-off` or `build-grpc`) after the install.
 
-The commands below use `P` for the gRPC install directory described in [Building SGEE with gRPC](#building-sgee-with-grpc). When SGEE was built with gRPC, pass `-DCMAKE_PREFIX_PATH="$P"` to NimbleCAS as well, because SGEE's package looks for gRPC and protobuf. Do not pass `-DCMAKE_DISABLE_FIND_PACKAGE_gRPC=ON` to NimbleCAS.
+The gRPC commands below use `P` for the gRPC install directory described in [Building SGEE with gRPC](#building-sgee-with-grpc). Pass `-DCMAKE_PREFIX_PATH="$P"` to NimbleCAS only when the SGEE in use was built with gRPC, because SGEE's package looks for gRPC and protobuf. Do not pass `-DCMAKE_DISABLE_FIND_PACKAGE_gRPC=ON` to NimbleCAS.
+
+### Building SGEE without gRPC (in-process backend)
+
+The in-process backend alone (`-DNIMBLECAS_SGEE=ON`) does not need gRPC. Build SGEE without it. Skip `scripts/build_deps_libcxx.sh` and `$P`. In the SGEE checkout:
+
+```bash
+cmake -B build-off -GNinja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CXX_COMPILER=clang++-23 -DCMAKE_C_COMPILER=clang-23 \
+  -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+  -DSGEE_USE_GRPC=OFF \
+  -DLIBCXX_MODULES_PATH=/usr/lib/llvm-23/share/libc++/v1 \
+  -DSGEE_BUILD_TESTS=OFF -DSGEE_BUILD_EXAMPLES=OFF -DSGEE_BUILD_BENCHMARKS=OFF \
+  -DCMAKE_INSTALL_PREFIX="$PWD/install-off"
+cmake --build build-off
+cmake --install build-off
+```
 
 ### In-process backend (`-DNIMBLECAS_SGEE=ON`)
 
 ```bash
-cmake -B build -GNinja -DNIMBLECAS_SGEE=ON -DNIMBLECAS_SGEE_ROOT=/path/to/StochasticGraphExecutionEngine -DCMAKE_PREFIX_PATH="$P"
+cmake -B build -GNinja -DNIMBLECAS_SGEE=ON -DNIMBLECAS_SGEE_ROOT=/path/to/StochasticGraphExecutionEngine -DNIMBLECAS_SGEE_PREFIX=/path/to/StochasticGraphExecutionEngine/install-off
 cmake --build build
 ```
-This finds the installed SGEE package through `NIMBLECAS_SGEE_PREFIX` and links `SGEE::sgee`.
+This finds the installed SGEE package through `NIMBLECAS_SGEE_PREFIX` and links `SGEE::sgee`. The command above is for an SGEE built without gRPC. Add `-DCMAKE_PREFIX_PATH="$P"` only when the SGEE in use was built with gRPC, because its package then looks for gRPC and protobuf.
 
 ### gRPC backend (`-DNIMBLECAS_SGEE_GRPC=ON`)
 
@@ -141,7 +158,16 @@ This option is independent of `NIMBLECAS_SGEE`:
 cmake -B build -GNinja -DNIMBLECAS_SGEE_GRPC=ON -DNIMBLECAS_SGEE_ROOT=/path/to/StochasticGraphExecutionEngine -DCMAKE_PREFIX_PATH="$P"
 cmake --build build
 ```
-Requires the SGEE package installed from a gRPC build, as described in [Building SGEE with gRPC](#building-sgee-with-grpc). `NIMBLECAS_SGEE_ROOT` is still needed: the gRPC tests start `${NIMBLECAS_SGEE_ROOT}/build-grpc/sgee_queue_node`. The cross-process integration test `taskdag_sgee_grpc_tests` runs only when `NIMBLECAS_SGEE_QUEUE_NODE` points at a built `sgee_queue_node` (else it CTest-skips, exit 77); CMake sets that variable from `NIMBLECAS_SGEE_ROOT`. It spawns the node + two worker processes and asserts bit-identity to `serial_executor`.
+Requires the SGEE package installed from a gRPC build, as described in [Building SGEE with gRPC](#building-sgee-with-grpc). Configuring NimbleCAS with this option against an SGEE built without gRPC is refused with `NIMBLECAS_SGEE_GRPC needs an SGEE that was built with gRPC`. `NIMBLECAS_SGEE_ROOT` is still needed: the gRPC tests start `${NIMBLECAS_SGEE_ROOT}/build-grpc/sgee_queue_node`. The cross-process integration test `taskdag_sgee_grpc_tests` runs only when `NIMBLECAS_SGEE_QUEUE_NODE` points at a built `sgee_queue_node` (else it CTest-skips, exit 77); CMake sets that variable from `NIMBLECAS_SGEE_ROOT`. It spawns the node + two worker processes and asserts bit-identity to `serial_executor`.
+
+### Verified combinations
+
+On 2026-12-23, with SGEE commit `4617a14cc`, clang 23 and libc++ under WSL, these builds configured and their tests passed:
+
+- `-DNIMBLECAS_SGEE=ON` alone, against an SGEE built without gRPC.
+- `-DNIMBLECAS_SGEE=ON` alone, `-DNIMBLECAS_SGEE_GRPC=ON` alone, and both together, against an SGEE built with gRPC.
+
+`-DNIMBLECAS_SGEE_GRPC=ON` with an SGEE built without gRPC is refused when NimbleCAS is configured, with the message "NIMBLECAS_SGEE_GRPC needs an SGEE that was built with gRPC".
 
 ### Building SGEE with gRPC
 

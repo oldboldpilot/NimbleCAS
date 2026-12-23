@@ -1899,6 +1899,11 @@ if(NIMBLECAS_SGEE OR NIMBLECAS_SGEE_GRPC)
   set_property(TARGET SGEE::sgee APPEND PROPERTY
     IMPORTED_CXX_MODULES_LINK_LIBRARIES std_module)
   target_link_libraries(nimblecas_taskdag_sgee PUBLIC SGEE::sgee)
+  get_target_property(_sgee_definitions SGEE::sgee INTERFACE_COMPILE_DEFINITIONS)
+  if(NIMBLECAS_SGEE_GRPC AND NOT "SGEE_USE_GRPC" IN_LIST _sgee_definitions)
+    message(FATAL_ERROR "NIMBLECAS_SGEE_GRPC needs an SGEE that was built with gRPC, and the one in "
+      "${SGEE_DIR} was not: see docs/reference/taskdag_sgee.md.")
+  endif()
 endif()
 
 if(NIMBLECAS_SGEE)
