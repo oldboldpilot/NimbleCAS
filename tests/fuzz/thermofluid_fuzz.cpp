@@ -249,7 +249,7 @@ auto stream_law(std::int64_t kind, double first, double second, double ua) -> Ve
 auto main() -> int {
     using fuzz::integers;
     using fuzz::reals;
-    return fuzz::Suite("nimblecas.thermofluid", 40)
+    return fuzz::Suite("nimblecas.thermofluid", 100)
         .function("water_saturation_pressure", saturation_pressure_law, reals(200, 700))
         .function("water_saturation_temperature", saturation_temperature_law, reals(273.16, 647))
         .function("water_saturation", clapeyron_law, reals(274, 640))
