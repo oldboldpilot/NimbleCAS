@@ -377,6 +377,14 @@ target_link_libraries(nimblecas_clifford_algebra
   PUBLIC nimblecas_hypercomplex nimblecas_bigrational nimblecas_symbolic nimblecas_core std_module
   PRIVATE nimblecas_bigint nimblecas_dense_solvers nimblecas_expand nimblecas_statbase)
 
+# ---- nimblecas.clifford_structure : Clifford algebras as matrix algebras over R, C and H, spinor modules ----
+add_library(nimblecas_clifford_structure ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_clifford_structure PUBLIC
+  FILE_SET CXX_MODULES FILES src/clifford_structure/clifford_structure.cppm)
+target_sources(nimblecas_clifford_structure PRIVATE src/clifford_structure/clifford_structure.cpp)
+target_link_libraries(nimblecas_clifford_structure
+  PUBLIC nimblecas_clifford_algebra nimblecas_hypercomplex nimblecas_quaternion nimblecas_bigrational nimblecas_core std_module)
+
 # ---- nimblecas.quantum : exact non-commutative operator algebra (§7.15) ----
 add_library(nimblecas_quantum ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_quantum PUBLIC
@@ -3607,6 +3615,12 @@ target_link_libraries(cayley_dickson_tests
           nimblecas_core nimblecas_testing std_module)
 add_test(NAME cayley_dickson_tests COMMAND cayley_dickson_tests)
 
+add_executable(clifford_structure_tests tests/clifford_structure_tests.cpp)
+target_link_libraries(clifford_structure_tests
+  PRIVATE nimblecas_clifford_structure nimblecas_clifford_algebra nimblecas_hypercomplex nimblecas_quaternion nimblecas_bigrational nimblecas_bigint
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME clifford_structure_tests COMMAND clifford_structure_tests)
+
 add_executable(clifford_algebra_tests tests/clifford_algebra_tests.cpp)
 target_link_libraries(clifford_algebra_tests
   PRIVATE nimblecas_clifford_algebra nimblecas_hypercomplex nimblecas_bigrational nimblecas_bigint nimblecas_symbolic
@@ -5704,6 +5718,7 @@ nimblecas_add_fuzz(cayley_dickson_laws nimblecas_cayley_dickson nimblecas_bigmat
 nimblecas_add_fuzz(octonion_symmetry nimblecas_cayley_dickson_laws nimblecas_cayley_dickson nimblecas_bigmatrix nimblecas_bigrational nimblecas_bigint)
 nimblecas_add_fuzz(hypercomplex_integers nimblecas_cayley_dickson nimblecas_bigmatrix nimblecas_bigrational nimblecas_bigint)
 nimblecas_add_fuzz(clifford_algebra nimblecas_fuzz_exact nimblecas_hypercomplex nimblecas_ratpoly nimblecas_bigrational nimblecas_bigint nimblecas_symbolic)
+nimblecas_add_fuzz(clifford_structure nimblecas_clifford_algebra nimblecas_hypercomplex nimblecas_quaternion nimblecas_bigrational nimblecas_bigint)
 nimblecas_add_fuzz(cayley_dickson nimblecas_fuzz_exact nimblecas_quaternion nimblecas_ratpoly nimblecas_bigrational nimblecas_bigint nimblecas_symbolic)
 nimblecas_add_fuzz(diffgeom nimblecas_tensor_algebra nimblecas_tensor nimblecas_diff
                    nimblecas_evalnum nimblecas_quadrature nimblecas_symbolic)
