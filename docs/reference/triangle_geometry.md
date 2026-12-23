@@ -62,7 +62,7 @@ Each construction puts A at (0, 0), B at (c, 0) and C above.
 | `triangle_from_two_sides` | The triangle with two sides and the angle between them. `Result`. |
 | `triangle_from_one_side` | The triangle with a side and the angles at both of its ends. `Result`. |
 | `triangle_from_two_angles` | The triangle with two angles and the side opposite to the first. `Result`. |
-| `triangles_from_opposite_angle` | The triangles with two sides and the angle opposite to the first: an empty list, one or two. `Result`. |
+| `triangles_from_opposite_angle` | The triangles with two sides and the angle opposite to the first: an empty list, one or two. The one with the shorter side b comes first. `Result`. |
 
 ### Measures
 

@@ -31,7 +31,7 @@ import nimblecas.analysis;
 ```
 
 Depends on [`core`](core.md), [`ratpoly`](ratpoly.md), [`matrix`](matrix.md),
-and [`dynamics`](dynamics.md).
+[`dynamics`](dynamics.md), and [`eigensolve`](eigensolve.md).
 
 Every fallible step is threaded on the [`Result`](core.md) railway. Dimension
 violations surface as `MathError::domain_error`; an `int64`
@@ -48,8 +48,8 @@ estimate** and named `condition_2_estimate` to say so.
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
-| `matrix_norm_1` | `[[nodiscard]] auto matrix_norm_1(const Matrix& a) -> Result<Rational>` | `‖A‖₁ = maxⱼ Σᵢ \|aᵢⱼ\|` (max absolute column sum), **exact over `Q`**. A `0×0` or zero-column matrix yields `domain_error`. |
-| `matrix_norm_inf` | `[[nodiscard]] auto matrix_norm_inf(const Matrix& a) -> Result<Rational>` | `‖A‖∞ = maxᵢ Σⱼ \|aᵢⱼ\|` (max absolute row sum), **exact over `Q`**. A `0`-row matrix yields `domain_error`. |
+| `matrix_norm_1` | `[[nodiscard]] auto matrix_norm_1(const Matrix& a) -> Result<Rational>` | `‖A‖₁ = maxⱼ Σᵢ \|aᵢⱼ\|` (max absolute column sum), **exact over `Q`**. A matrix with zero rows or zero columns yields `domain_error`. |
+| `matrix_norm_inf` | `[[nodiscard]] auto matrix_norm_inf(const Matrix& a) -> Result<Rational>` | `‖A‖∞ = maxᵢ Σⱼ \|aᵢⱼ\|` (max absolute row sum), **exact over `Q`**. A matrix with zero rows or zero columns yields `domain_error`. |
 | `condition_1` | `[[nodiscard]] auto condition_1(const Matrix& a) -> Result<Rational>` | `κ₁(A) = ‖A‖₁ · ‖A⁻¹‖₁`, **exact over `Q`**. Requires a square, nonsingular `A`; a singular or non-square `A` yields `domain_error` (from the inverse). |
 | `condition_inf` | `[[nodiscard]] auto condition_inf(const Matrix& a) -> Result<Rational>` | `κ∞(A) = ‖A‖∞ · ‖A⁻¹‖∞`, **exact over `Q`**. Same requirements as `condition_1`. |
 | `condition_2_estimate` | `[[nodiscard]] auto condition_2_estimate(const Matrix& a) -> Result<double>` | The spectral condition number `κ₂(A) = σ_max / σ_min`, the singular values being the square roots of the eigenvalues of `AᵀA`. **NUMERICAL:** `A` and `A⁻¹` are bridged to `double`, and the largest singular value of each is found by one-sided Jacobi SVD; `κ₂` is their product — an **estimate**, not an exact rational value. Requires a square, nonsingular `A` (a singular `A` means `κ₂ = ∞` and surfaces as `domain_error`). |
@@ -70,6 +70,7 @@ enum class Verdict : std::uint8_t { converges, diverges, inconclusive };
 ```
 
 Both sequence aliases are **total by signature** (`n ≥ 0`) and never fail.
+`kMaxSeriesSamples` (`2^20`) is the largest sample count the sampled tests accept; a larger request is inconclusive (or `not_implemented` for `cauchy_condensation_test`).
 `to_string_view` renders a `Verdict` as `"converges"`, `"diverges"`, or
 `"inconclusive"`.
 
@@ -157,16 +158,16 @@ compares its limit to `0`.
 | `kummer_test` | `[[nodiscard]] auto kummer_test(const RationalSequence& a, const RationalSequence& b, bool one_over_b_diverges = false) -> RatioTest` | Kummer's general test with a positive auxiliary `bₙ`: `l = lim(bₙ·aₙ/aₙ₊₁ − bₙ₊₁)`. `l > 0` **converges**. `l < 0` **diverges only when `Σ 1/bₙ` diverges** — a side condition the caller certifies via `one_over_b_diverges`; without it a negative `l` is **inconclusive** (divergence not established). `l == 0` inconclusive. Exact when `l` is constant on the samples (`aₙ = 1/(n(n+1))`, `bₙ = n ⇒ l = 1`), else numeric with an inconclusive band about `0`. (`bₙ ≡ 1` recovers the d'Alembert ratio test as `l = lim(aₙ/aₙ₊₁ − 1)`.) |
 | `limit_comparison_test` | `[[nodiscard]] auto limit_comparison_test(const RealSequence& a, const RealSequence& b, Verdict b_behaviour, std::int64_t samples = 200) -> NumericTest` | Limit-comparison test (**numerical**): `l = lim aₙ/bₙ`. When `0 < l < ∞` the series `Σ aₙ` shares the reference's `b_behaviour`, so the verdict echoes it; `numeric_limit` carries the finite-`n` estimate of `l`. **`0 < l < ∞` must be evidenced, not assumed:** the ratio is probed at geometrically spaced indices and only a settled positive **plateau** (successive probe ratios near `1`) echoes `b_behaviour`. A ratio drifting to `0` or `∞` — which stays finite and positive over any window (e.g. `qₙ = 1/(ln n)²`) — is **not** accepted and yields **inconclusive**, as does any non-finite/non-positive sampled ratio, or `samples < 8`. |
 | `cauchy_condensation_test` | `[[nodiscard]] auto cauchy_condensation_test(const RealSequence& a, std::int64_t samples = 1000) -> Result<Verdict>` | Cauchy condensation (**numerical**): for `aₙ ≥ 0` monotonically non-increasing, `Σ aₙ` converges iff `Σ 2ᵏ a₍₂ᵏ₎` converges. The successive condensed-term ratios are examined over an asymptotic window: clear **geometric** decay ⇒ **converges**; terms **not tending to `0`** (flat/growing) ⇒ **diverges** (nth-term test); a **sub-geometric** decay that is neither — e.g. a logarithmic / Bertrand-rate condensed series `1/(n(ln n)ᵖ)`, whose condensed terms decay like `1/kᵖ` — is genuinely undecidable on the sampled window and is reported **inconclusive** (never a wrong definite verdict). The monotonicity / non-negativity precondition is **checked on `[1, samples]`** and yields `domain_error` if violated there (assumed, not checked, beyond that range). |
-| `dirichlet_test` | `[[nodiscard]] auto dirichlet_test(const RealSequence& a, const RealSequence& b, std::int64_t samples = 1000) -> Verdict` | Dirichlet's test for `Σ aₙbₙ` (**numerical**). Certifies **convergence** from two hypotheses seen on the sampled range: the partial sums `A_N = Σ_{n≤N} aₙ` stay **bounded** (their largest size in the second half is at most `1.01` times that in the first), and `bₙ` is **monotone with `|b_samples| ≤ 0.85 |b_{samples/2}|`**. Both hold ⇒ converges; otherwise **inconclusive** — it never certifies divergence. `samples < 4` ⇒ inconclusive. |
-| `abel_test` | `[[nodiscard]] auto abel_test(const RealSequence& a, const RealSequence& b, std::int64_t samples = 1000) -> Verdict` | Abel's test for `Σ aₙbₙ` (**numerical**). Certifies **convergence** when `Σ aₙ` looks convergent over the sampled range (from `samples/2` to `samples` to `2·samples`, the increment of the partial sum, the largest `|aₙ|` and the increment of `bₙ` each shrink to `0.85` of their earlier value or are zero) and `bₙ` is **monotone**. Both hold ⇒ converges, otherwise **inconclusive**. Sampled over `n = 1..2·samples`; `samples < 4` ⇒ inconclusive. |
+| `dirichlet_test` | `[[nodiscard]] auto dirichlet_test(const RealSequence& a, const RealSequence& b, std::int64_t samples = 1000) -> Verdict` | Dirichlet's test for `Σ aₙbₙ` (**numerical**). Certifies **convergence** from two hypotheses seen on the sampled range: the partial sums `A_N = Σ_{n≤N} aₙ` stay **bounded** (their largest size in the second half is at most `1.01` times that in the first), and `bₙ` is **monotone with `|b_samples| ≤ 0.85 |b_{samples/2}|`** (or `b_samples` is zero). Both hold ⇒ converges; otherwise **inconclusive** — it never certifies divergence. `samples < 4` or `samples > 2^20` ⇒ inconclusive. |
+| `abel_test` | `[[nodiscard]] auto abel_test(const RealSequence& a, const RealSequence& b, std::int64_t samples = 1000) -> Verdict` | Abel's test for `Σ aₙbₙ` (**numerical**). Certifies **convergence** when `Σ aₙ` looks convergent over the sampled range (from `samples/2` to `samples` to `2·samples`, the increment of the partial sum, the largest `|aₙ|` and the increment of `bₙ` each shrink to `0.85` of their earlier value or are zero) and `bₙ` is **monotone**. Both hold ⇒ converges, otherwise **inconclusive**. Sampled over `n = 1..2·samples`; `samples < 4` or `samples > 2^20` ⇒ inconclusive. |
 | `p_series_test` | `[[nodiscard]] auto p_series_test(const Rational& p) -> Verdict` | `p`-series threshold, **exact over `Q`**: `Σ 1/nᵖ` **converges iff `p > 1`**, else diverges. A sharp, decidable threshold — **never inconclusive**. |
 | `bertrand_test` | `[[nodiscard]] auto bertrand_test(const Rational& p) -> Verdict` | Bertrand-series threshold, **exact over `Q`**: `Σ_{n≥2} 1/(n(ln n)ᵖ)` **converges iff `p > 1`**, else diverges (including `p == 1`, where `Σ 1/(n ln n)` diverges). The known logarithmic-scale threshold — sharp and decidable. |
 
 **Honesty boundaries.** `p_series_test` / `bertrand_test` are pure exact-`Q`
 threshold decisions (a rational `p` compared to `1`) and carry no sampling.
 `raabe_test` / `gauss_test` / `kummer_test` are exact **only** when their limit
-is a constant rational across the small sample set `n = 2..6` (three or more
-equal samples pin a bounded-degree rational statistic); otherwise they fall to a
+is a constant rational across the sample set `n = 2, 3, 4, 5, 6, 8, 12, 16, 24` (at least four
+computable samples, all equal, pin a bounded-degree rational statistic); otherwise they fall to a
 numeric estimate at the largest index whose exact statistic stays inside `int64`
 and go **inconclusive within a band of the threshold**. `raabe`/`gauss` differ
 *only* at the exact `l == 1` boundary — Raabe reports inconclusive, Gauss (whose
@@ -194,8 +195,8 @@ outlier at the end.
 | `stein_solve` | `[[nodiscard]] auto stein_solve(const Matrix& a, const Matrix& q) -> Result<Matrix>` | Solve the discrete Stein equation `AᵀPA − P = −Q` for `P`, **EXACTLY over `Q`**, via `(Aᵀ ⊗ Aᵀ − I) vec(P) = −vec(Q)`. Same shape requirements and the same limit of 24; the system is singular exactly when a product of two eigenvalues of `A` equals `1`. |
 | `is_positive_definite` | `[[nodiscard]] auto is_positive_definite(const Matrix& p) -> Result<bool>` | Test `P ≻ 0` via **Sylvester's criterion**: all `n` leading principal minors strictly positive, each an **exact rational determinant**. The criterion needs a **symmetric** `P` (as produced by `lyapunov_solve` for a symmetric `Q`), so a non-symmetric `P` is `domain_error`. Requires a square matrix, else `domain_error`. |
 | `is_stable_lyapunov` | `[[nodiscard]] auto is_stable_lyapunov(const Matrix& a) -> Result<bool>` | Continuous-LTI asymptotic stability of `dx/dt = A x`, decided **EXACTLY over `Q`**: pick `Q = I`, solve `AᵀP + PA = −I`, and return whether `P ≻ 0` by Sylvester's criterion. `A` is asymptotically stable iff such a `P` is positive definite. A singular Kronecker-sum system (an eigenvalue pair summing to zero — necessarily non-Hurwitz) is reported as **not stable** (`false`), not an error. Requires a square matrix with `n ≥ 1`, else `domain_error`; `n > 24` is `not_implemented`, as in `lyapunov_solve`. |
-| `stability_cross_check` | `[[nodiscard]] auto stability_cross_check(const Matrix& a) -> Result<StabilityCrossCheck>` | Cross-check the exact Lyapunov/Sylvester verdict against the exact Routh–Hurwitz verdict (`is_asymptotically_stable` from [`dynamics`](dynamics.md)) on the characteristic polynomial. Both are exact over `Q` and must agree. Requires a square matrix `n ≥ 1`, else `domain_error`. |
-| `lyapunov_exponent` | `[[nodiscard]] auto lyapunov_exponent(std::span<const Matrix> jacobians) -> Result<double>` | The leading Lyapunov exponent of a Jacobian product `J_count … J_1`: `(1/count)·log‖J_count … J_1‖`, estimated in `double` by multiplying the Jacobians into a matrix renormalised to Frobenius norm 1 at each step, the scales accumulated as logarithms — **NUMERICAL, an estimate**. `jacobians` holds `J_1, J_2, …` in application order (`J_1` first). Requires a non-empty span of square matrices of one common size `n ≥ 1`, else `domain_error`. A product that collapses a direction to zero yields `−∞` (total contraction). |
+| `stability_cross_check` | `[[nodiscard]] auto stability_cross_check(const Matrix& a) -> Result<StabilityCrossCheck>` | Cross-check the exact Lyapunov/Sylvester verdict against the exact Routh–Hurwitz verdict (`is_asymptotically_stable` from [`dynamics`](dynamics.md)) on the characteristic polynomial. Both are exact over `Q`. The `agree` field says whether they match; a mismatch is not an error. Requires a square matrix `n ≥ 1`, else `domain_error`; `n > 24` is `not_implemented`, as in `lyapunov_solve`. |
+| `lyapunov_exponent` | `[[nodiscard]] auto lyapunov_exponent(std::span<const Matrix> jacobians) -> Result<double>` | The leading Lyapunov exponent of a Jacobian product `J_count … J_1`: `(1/count)·log(‖J_count … J_1‖_F / √n)` (Frobenius norm), estimated in `double` by multiplying the Jacobians into a matrix renormalised to Frobenius norm 1 at each step, the scales accumulated as logarithms — **NUMERICAL, an estimate**. `jacobians` holds `J_1, J_2, …` in application order (`J_1` first). Requires a non-empty span of square matrices of one common size `n ≥ 1`, else `domain_error`. A product that becomes exactly zero yields `−∞` (total contraction). |
 
 ```cpp
 struct StabilityCrossCheck {
@@ -227,8 +228,8 @@ struct StabilityCrossCheck {
 
 Two outcomes are **results, not errors**: a singular Kronecker-sum system inside
 `is_stable_lyapunov` (its `Q = I` Lyapunov solve failing with `domain_error`)
-returns `false` — a non-Hurwitz `A` — and a Jacobian product that annihilates the
-probe direction returns `−∞` from `lyapunov_exponent`. The sequence callables
+returns `false` — a non-Hurwitz `A` — and a Jacobian product that is exactly zero
+returns `−∞` from `lyapunov_exponent`. The sequence callables
 and `to_string_view` are total and never error. Note that `ratio_test`,
 `root_test`, `comparison_test`, `integral_test`, `alternating_series_test`,
 `raabe_test`, `gauss_test`, `kummer_test`, `limit_comparison_test`,
@@ -239,6 +240,8 @@ extended-battery exception is `cauchy_condensation_test`, which returns
 enforced (`domain_error` on violation).
 
 ## Worked examples
+
+Plain calls for the norms, the other convergence tests and the Lyapunov functions.
 
 ```cpp
 import nimblecas.core;
@@ -265,10 +268,6 @@ auto pow2 = [](std::int64_t n) { return static_cast<std::int64_t>(1) << n; };
 // A = [[1,-2],[3,4]]: col abs sums {4,6} => ‖A‖₁ = 6; row abs sums {3,7} => ‖A‖∞ = 7.
 matrix_norm_1(mat({{1, -2}, {3, 4}})).value();     // 6
 matrix_norm_inf(mat({{1, -2}, {3, 4}})).value();   // 7
-
-// A = [[1,2],[0,1]], A⁻¹ = [[1,-2],[0,1]]: ‖A‖₁ = ‖A⁻¹‖₁ = 3 => κ₁ = 9 (exact).
-condition_1(mat({{1, 2}, {0, 1}})).value();        // 9
-condition_inf(mat({{1, 2}, {0, 1}})).value();      // 9
 
 // diag(2,4): ‖A‖₁ = 4, ‖A⁻¹‖₁ = 1/2 => κ₁ = 2 exactly; κ₂ ≈ 2 (numerical).
 condition_1(mat({{2, 0}, {0, 4}})).value();          // 2
