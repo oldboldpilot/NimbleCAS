@@ -628,7 +628,7 @@ auto identities_are_proved(const Expr& a, const Expr& b) -> fuzz::Verdict {
 // c1 p^2 + c2 q^2 + c3 for a pair tied by one relation is 0 exactly for one ratio of the
 // coefficients, so both a missed proof and a false one show.
 auto relations_are_exact(std::uint64_t pair, std::int64_t c1, std::int64_t c2, std::int64_t c3,
-                         const Expr& a) -> fuzz::Verdict {
+                         std::int64_t k) -> fuzz::Verdict {
     const Expr x = sym("x");
     const Expr arg = plus({x, mul({num(2), sym("y")})});
     Expr e = num(0);
@@ -653,14 +653,10 @@ auto relations_are_exact(std::uint64_t pair, std::int64_t c1, std::int64_t c2, s
             e = plus({mul({num(c1), pow(fn("abs", arg), 2)}), mul({num(c2), pow(arg, 2)}), num(c3)});
             zero = c2 == -c1 && c3 == 0;
     }
-    const auto p = prove_zero(mul({e, plus({a, num(7)})}));
+    // A factor that is never identically 0 changes no answer.
+    const auto p = prove_zero(mul({e, plus({x, sym("y"), num(k)})}));
     if (!p) {
-        return fuzz::skip();
-    }
-    // The factor a + 7 may itself be 0.
-    const auto factor = prove_zero(plus({a, num(7)}));
-    if (factor && *factor == Proof::yes) {
-        return fuzz::skip();
+        return std::format("refused {}", e.to_string());
     }
     return *p == (zero ? Proof::yes : Proof::no)
                ? fuzz::pass()
@@ -860,7 +856,8 @@ auto main() -> int {
                          .law("relations are exact", relations_are_exact,
                               fuzz::mapped(fuzz::integers(0, 3),
                                            [](std::int64_t v) { return static_cast<std::uint64_t>(v); }),
-                              fuzz::integers(-1, 1), fuzz::integers(-1, 1), fuzz::integers(-1, 1), expr)
+                              fuzz::integers(-1, 1), fuzz::integers(-1, 1), fuzz::integers(-1, 1),
+                              fuzz::integers(-3, 3))
                          .run();
     return contracts + curvature + zero == 0 ? 0 : 1;
 }
