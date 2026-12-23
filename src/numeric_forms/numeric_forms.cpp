@@ -50,6 +50,15 @@ constexpr double kEps = std::numeric_limits<double>::epsilon();
     return sum;
 }
 
+// A power of two that takes the largest entry near 1; 1 for the zero matrix.
+[[nodiscard]] auto unit_scale(const ZMatrix& a) -> double {
+    double largest = 0.0;
+    for (const C z : a.data) {
+        largest = std::max({largest, std::abs(z.real()), std::abs(z.imag())});
+    }
+    return largest > 0.0 ? std::exp2(std::clamp(-std::round(std::log2(largest)), -1000.0, 1000.0)) : 1.0;
+}
+
 [[nodiscard]] auto diagonal(const std::vector<double>& d) -> ZMatrix {
     ZMatrix out = ZMatrix::zero(d.size(), d.size());
     for (std::size_t i = 0; i < d.size(); ++i) {
@@ -302,7 +311,8 @@ auto bidiagonal_form(const ZMatrix& a) -> Result<Bidiagonal> {
     }
     const std::size_t m = a.rows;
     const std::size_t n = a.cols;
-    Bidiagonal out{.u = ZMatrix::identity(m), .b = a, .v = ZMatrix::identity(n)};
+    const double unit = unit_scale(a);
+    Bidiagonal out{.u = ZMatrix::identity(m), .b = a.scaled(unit), .v = ZMatrix::identity(n)};
     for (std::size_t k = 0; k < std::min(m, n); ++k) {
         std::vector<C> x;
         for (std::size_t i = k; i < m; ++i) {
@@ -353,6 +363,7 @@ auto bidiagonal_form(const ZMatrix& a) -> Result<Bidiagonal> {
             out.b(k, k + 1) = std::abs(e);
         }
     }
+    out.b = out.b.scaled(1.0 / unit);
     if (!out.u.is_finite() || !out.b.is_finite() || !out.v.is_finite()) {
         return make_error<Bidiagonal>(MathError::overflow);
     }
@@ -404,11 +415,15 @@ auto tridiagonal_form(const ZMatrix& a) -> Result<Tridiagonal> {
     return out;
 }
 
-auto generalized_schur(const ZMatrix& a, const ZMatrix& b) -> Result<GeneralizedSchur> {
+auto generalized_schur(const ZMatrix& given_a, const ZMatrix& given_b) -> Result<GeneralizedSchur> {
     using Out = GeneralizedSchur;
-    if (!square(a) || !square(b) || a.rows != b.rows) {
+    if (!square(given_a) || !square(given_b) || given_a.rows != given_b.rows) {
         return make_error<Out>(MathError::domain_error);
     }
+    const double unit_a = unit_scale(given_a);
+    const double unit_b = unit_scale(given_b);
+    const ZMatrix a = given_a.scaled(unit_a);
+    const ZMatrix b = given_b.scaled(unit_b);
     const std::size_t n = a.rows;
     const double na = a.frobenius();
     const double nb = b.frobenius();
@@ -458,6 +473,11 @@ auto generalized_schur(const ZMatrix& a, const ZMatrix& b) -> Result<Generalized
     }
     if (!(below <= 1e-9)) {
         return make_error<Out>(MathError::not_converged);
+    }
+    out.s = out.s.scaled(1.0 / unit_a);
+    out.t = out.t.scaled(1.0 / unit_b);
+    if (!out.s.is_finite() || !out.t.is_finite()) {
+        return make_error<Out>(MathError::overflow);
     }
     return out;
 }
@@ -575,13 +595,16 @@ auto generalized_svd(const ZMatrix& a, const ZMatrix& b) -> Result<GeneralizedSv
     if (a.rows < n || b.rows < n) {
         return make_error<Out>(MathError::not_implemented);
     }
+    // Each at its own size: in the stacked matrix the smaller one would lose its digits.
+    const double unit_a = unit_scale(a);
+    const double unit_b = unit_scale(b);
     ZMatrix stacked = ZMatrix::zero(a.rows + b.rows, n);
     for (std::size_t j = 0; j < n; ++j) {
         for (std::size_t i = 0; i < a.rows; ++i) {
-            stacked(i, j) = a(i, j);
+            stacked(i, j) = unit_a * a(i, j);
         }
         for (std::size_t i = 0; i < b.rows; ++i) {
-            stacked(a.rows + i, j) = b(i, j);
+            stacked(a.rows + i, j) = unit_b * b(i, j);
         }
     }
     auto svd = complex_svd(stacked);
@@ -597,6 +620,17 @@ auto generalized_svd(const ZMatrix& a, const ZMatrix& b) -> Result<GeneralizedSv
         return make_error<Out>(cs.error());
     }
     ZMatrix x = cs->v.adjoint().times(diagonal(svd->values)).times(svd->v.adjoint());
+    for (std::size_t i = 0; i < n; ++i) {
+        const double c = cs->c.at(i) / unit_a;
+        const double s = cs->s.at(i) / unit_b;
+        const double size = std::hypot(c, s);
+        const double before = i == 0 ? 1.0 : cs->c.at(i - 1);
+        cs->c.at(i) = std::min(c / size, before);  // rounding must not break the order
+        cs->s.at(i) = s / size;
+        for (std::size_t j = 0; j < n; ++j) {
+            x(i, j) *= size;
+        }
+    }
     if (!x.is_finite()) {
         return make_error<Out>(MathError::overflow);
     }
