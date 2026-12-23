@@ -13,6 +13,7 @@ import nimblecas.port.linear_solver;
 import nimblecas.ratpoly;
 import nimblecas.matrix;
 import nimblecas.bandsolve;
+import nimblecas.rational_tools;
 
 namespace nimblecas {
 namespace {
@@ -63,12 +64,6 @@ auto solve_rows(std::vector<std::vector<Rational>> g, std::span<const Rational> 
         .and_then(unpacked([](const Matrix& a, const Matrix& b) { return a.solve(b); }));
 }
 
-// p(x) by Horner over Q, exactly.
-[[nodiscard]] auto poly_eval(const RationalPoly& p, const Rational& x) -> Result<Rational> {
-    return try_fold(p.coefficients() | std::views::reverse, Rational{},
-                    [&](const Rational& acc, const Rational& c) { return acc.multiply(x) + c; });
-}
-
 // The antiderivative of p with zero constant term (a[i+1] = c[i]/(i+1)).
 [[nodiscard]] auto poly_integral(const RationalPoly& p) -> Result<RationalPoly> {
     const auto co = p.coefficients();
@@ -85,7 +80,7 @@ auto solve_rows(std::vector<std::vector<Rational>> g, std::span<const Rational> 
 // The exact definite integral ∫_lo^hi p(x) dx.
 [[nodiscard]] auto poly_definite(const RationalPoly& p, const Rational& lo, const Rational& hi)
     -> Result<Rational> {
-    return poly_integral(p).and_then([&](const RationalPoly& anti) { return poly_eval(anti, hi) - poly_eval(anti, lo); });
+    return poly_integral(p).and_then([&](const RationalPoly& anti) { return evaluate_at(anti, hi) - evaluate_at(anti, lo); });
 }
 
 // Rational -> double (numerator/denominator). Used only in the NUMERICAL Crank-Nicolson path.

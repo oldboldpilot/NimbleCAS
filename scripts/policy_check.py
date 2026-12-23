@@ -79,8 +79,9 @@ RULES = {
 # A call on another receiver is a violation, and when there are more calls than this, all of them count. An
 # entry with too large a number is an error. A new module names its accessor otherwise, or is entered here.
 ACCESSORS = {
-    "src/bigsplitfield/bigsplitfield.cppm": ("BigAlgebraicNumber", r"ci|cj|c|x", 4),
+    "src/bigsplitfield/bigsplitfield.cpp": ("BigAlgebraicNumber", r"c", 1),
     "src/bindings/bindings.cpp": ("AlgebraicNumber", r"a", 1),
+    "src/field_tower/field_tower.cppm": ("AlgebraicNumber and BigAlgebraicNumber", r"c|x", 3),
     "src/graph_algorithms/routes.cpp": ("the node of a std::set", r"next", 1),
     "src/hypergeometric_functions/hypergeometric_functions.cpp": ("WideBall", r"b|z|first", 5),
     "src/hypergeometric_functions/pfq_continued.cpp": ("WideBall", r"v|factor|log_of_minus\(-?\w+\)", 4),
@@ -98,7 +99,6 @@ ACCESSORS = {
     "src/riemann_theta/riemann_theta.cpp": ("Sum", r"sum", 1),
     "src/sorting/sorting.cppm": ("Tracked", r"a|b|e", 3),
     "src/spheroidal_functions/spheroidal_functions.cpp": ("WideBall", r"e\.at_zero|ball_pi\(\)|above|top", 4),
-    "src/splitfield/splitfield.cppm": ("AlgebraicNumber", r"ci|cj|x", 3),
     "src/wide_linear_ode/wide_linear_ode.cpp": ("WideBall", r"start\.(?:value|derivative)", 4),
     "src/zeta_functions/zeta_functions.cpp": ("WideBall", r"term", 2),
 }

@@ -7,6 +7,7 @@ import std;
 import nimblecas.core;
 import nimblecas.ratpoly;
 import nimblecas.bandsolve;
+import nimblecas.rational_tools;
 
 namespace nimblecas {
 namespace {
@@ -43,12 +44,6 @@ namespace {
         // result *= (n - k + 1 + i) / (i + 1)
         return result * ri(static_cast<std::int64_t>(n - k + 1 + i)).divide(ri(static_cast<std::int64_t>(i + 1)));
     });
-}
-
-// Horner evaluation of a RationalPoly at a rational point (exact).
-[[nodiscard]] auto poly_eval(const RationalPoly& p, const Rational& x) -> Result<Rational> {
-    return try_fold(p.coefficients() | std::views::reverse, rat_zero(),
-                    [&](const Rational& acc, const Rational& c) { return acc.multiply(x) + c; });
 }
 
 // Exact linear interpolation a + t*(b - a) over Q (the de Casteljau / de Boor blend
@@ -129,7 +124,7 @@ struct Intervals {
 [[nodiscard]] auto eval_piecewise(std::span<const Rational> xs,
                                   std::span<const RationalPoly> pieces, const Rational& x)
     -> Result<Rational> {
-    return find_interval(xs, x).and_then([&](std::size_t i) { return poly_eval(pieces[i], x); });
+    return find_interval(xs, x).and_then([&](std::size_t i) { return evaluate_at(pieces[i], x); });
 }
 
 // --- piecewise-cubic assembly ----------------------------------------------

@@ -73,10 +73,8 @@ kernel): Cody-Waite range reduction to `|r| ≤ ln2/2`, a degree-13 Horner polyn
 `2^k` exponent construction. Like every kernel here it is **bit-identical across ISAs** — the
 AVX-512 path (which additionally needs AVX512DQ; an AVX512F-only part falls back) and the scalar
 reference use the same order of fused multiply-adds, so results reproduce across hosts. It is
-**accurate to 1 ulp** vs libm and validated in `simd_tests`. **Domain (honesty boundary):** defined
-for `|x| ≲ 700` — the whole representable-`exp` range, which contains every finance exponential;
-inputs that would overflow (`x ≳ 709`) or underflow (`x ≲ -745`) double are out of contract
-(unspecified value, not a saturated `inf`/`0`). It backs the vectorised GBM exponentials in the
+**accurate to 1 ulp** vs libm and validated in `simd_tests`. Every argument has a result: infinity
+above the range of a double, a subnormal number or zero far below it, NaN for NaN. It backs the vectorised GBM exponentials in the
 Monte-Carlo pricers ([`monte_carlo_european`](pricing.md)) — a `perf`-measured ~1.38× on the
 serial European MC, and the per-step exponentials of the Asian and Longstaff-Schwartz pricers.
 

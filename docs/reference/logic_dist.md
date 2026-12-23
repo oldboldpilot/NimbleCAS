@@ -2,7 +2,7 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/logic_dist/logic_dist.cppm`
+Source: `src/logic_dist/logic_dist.cppm`, `src/logic_dist/logic_dist.cpp`
 
 Distributed SLD resolution for Horn clause logic programs. While [`nimblecas.logic`](logic.md)
 fans OR-branches across CPU threads on a single node via `solve_or_parallel`, this module
@@ -41,10 +41,10 @@ The module is governed by a strict **honesty boundary** (Code Policy Rule 32):
 import nimblecas.logic_dist;
 ```
 
-Depends on [`core`](core.md) (`Result`, `MathError`, `Payload`), [`logic`](logic.md)
-(`Program`, `Clause`, `Term`, `Substitution`), [`logic_parser`](logic_parser.md)
-(`parse_term`, `to_source`), and [`taskdag`](taskdag.md) (`TaskGraph`, `TaskRegistry`,
-`Executor`).
+Depends on [`core`](core.md) (`Result`, `MathError`, `Payload`), [`byte_stream`](byte_stream.md),
+[`logic`](logic.md) (`Program`, `Clause`, `Term`, `Substitution`), [`logic_parser`](logic_parser.md)
+(`parse_term`, `to_source`), [`task_batches`](task_batches.md), and [`taskdag`](taskdag.md)
+(`TaskGraph`, `TaskRegistry`, `Executor`).
 
 ## Shards and the wire format
 

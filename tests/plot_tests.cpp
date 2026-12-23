@@ -134,15 +134,6 @@ auto gallery(bool dark) -> std::vector<std::pair<std::string, Result<Scene>>> {
     out.emplace_back("pie", pie_chart(shares, names, options("pie")));
     out.emplace_back("polar", polar_plot([](double a) { return 1.0 + std::cos(a); }, 0, 6.283185307179586,
                                          options("polar: cardioid")));
-    out.emplace_back("surface", surface_plot(grid_of(hills, 31), {}, options("surface")));
-    out.emplace_back("wireframe", surface_plot(grid_of(bowl, 25), {30, 40}, options("wireframe"), true));
-    out.emplace_back("isosurface",
-                     isosurface_plot(
-                         [](double x, double y, double z) {
-                             const double ring = std::sqrt(x * x + y * y) - 0.65;
-                             return ring * ring + z * z - 0.09;
-                         },
-                         {}, 0.0, 20, {-60, 45}, options("isosurface: a torus")));
     return out;
 }
 

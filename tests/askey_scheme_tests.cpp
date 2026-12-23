@@ -70,6 +70,8 @@ auto refusals(TestContext& t) -> void {
     const auto large = is(MathError::not_implemented);
     t.expect(domain(shifted_chebyshev_t(-1)) && domain(exact_jacobi(-1, r(0), r(0))) && domain(wilson_polynomial(-1, r(1), r(1), r(1), r(1))) && domain(disk_polynomial(-1, 2, r(0))), "a negative order");
     t.expect(domain(hahn_polynomial(4, r(1), r(1), 3)) && domain(krawtchouk_polynomial(4, r(1, 2), 3)) && domain(dual_hahn_polynomial(4, r(1), r(1), 3)) && domain(triangle_polynomial(1, 2, r(0), r(0), r(0))), "n above N");
+    constexpr std::int64_t huge = std::numeric_limits<std::int64_t>::max();
+    t.expect(triangle_polynomial(huge, huge, r(0), r(0), r(0)) == std::unexpected(MathError::not_implemented), "an order whose double has no 64 bits");
     t.expect(domain(krawtchouk_polynomial(1, r(0), 3)) && domain(charlier_polynomial(1, r(0))) && domain(meixner_polynomial(2, r(-1), r(1, 2))) && domain(hahn_polynomial(2, r(-1), r(1), 3)), "a denominator 0");
     t.expect(large(associated_hermite(201, r(0))) && large(continuous_hahn_polynomial(201, {r(1), r(0)}, {r(1), r(0)})) && large(disk_polynomial(1, 201, r(0))), "a large order");
 }
