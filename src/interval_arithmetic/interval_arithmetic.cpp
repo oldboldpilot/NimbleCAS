@@ -153,7 +153,7 @@ auto operator/(const RealEnclosure& a, const RealEnclosure& b) -> RealEnclosure 
 auto enclose_square(const RealEnclosure& x) -> RealEnclosure {
     const double largest = x.magnitude();
     const double smallest = x.contains(0.0) ? 0.0 : std::min(std::abs(x.lower()), std::abs(x.upper()));
-    return {low(product(smallest, smallest)), high(product(largest, largest))};
+    return {std::max(0.0, low(product(smallest, smallest))), high(product(largest, largest))};
 }
 auto enclose_power(const RealEnclosure& x, int exponent) -> RealEnclosure {
     // The powers of the ends: x^n has its extremes there, and at 0 for an even n.

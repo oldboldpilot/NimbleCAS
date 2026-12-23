@@ -934,6 +934,15 @@ target_sources(nimblecas_interval_arithmetic PUBLIC
 target_sources(nimblecas_interval_arithmetic PRIVATE src/interval_arithmetic/interval_arithmetic.cpp)
 target_link_libraries(nimblecas_interval_arithmetic PUBLIC nimblecas_core std_module)
 
+# ---- nimblecas.certified_roots : all zeros of functions, systems and polynomials, with proofs ----
+add_library(nimblecas_certified_roots ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_certified_roots PUBLIC
+  FILE_SET CXX_MODULES FILES src/certified_roots/certified_roots.cppm)
+target_sources(nimblecas_certified_roots PRIVATE src/certified_roots/certified_roots.cpp)
+target_link_libraries(nimblecas_certified_roots
+  PUBLIC nimblecas_interval_arithmetic nimblecas_core std_module
+  PRIVATE nimblecas_matrix_functions)
+
 # ---- nimblecas.odesolve : numerical initial and boundary value problems ----
 add_library(nimblecas_odesolve ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_odesolve PUBLIC
@@ -3112,6 +3121,11 @@ target_link_libraries(interval_arithmetic_tests
   PRIVATE nimblecas_interval_arithmetic nimblecas_core nimblecas_testing std_module)
 add_test(NAME interval_arithmetic_tests COMMAND interval_arithmetic_tests)
 
+add_executable(certified_roots_tests tests/certified_roots_tests.cpp)
+target_link_libraries(certified_roots_tests
+  PRIVATE nimblecas_certified_roots nimblecas_interval_arithmetic nimblecas_core nimblecas_testing std_module)
+add_test(NAME certified_roots_tests COMMAND certified_roots_tests)
+
 add_executable(odesolve_tests tests/odesolve_tests.cpp)
 target_link_libraries(odesolve_tests
   PRIVATE nimblecas_odesolve nimblecas_bigrational nimblecas_bigint nimblecas_core nimblecas_testing std_module)
@@ -3470,6 +3484,7 @@ nimblecas_add_fuzz(quadrature)
 nimblecas_add_fuzz(numerical_limits)
 nimblecas_add_fuzz(oscillatory nimblecas_quadrature)
 nimblecas_add_fuzz(interval_arithmetic nimblecas_bigfloat nimblecas_doubledouble)
+nimblecas_add_fuzz(certified_roots nimblecas_interval_arithmetic)
 nimblecas_add_fuzz(distributions nimblecas_quadrature nimblecas_rng nimblecas_special)
 nimblecas_add_fuzz(processes nimblecas_distributions nimblecas_rng)
 nimblecas_add_fuzz(random_variables nimblecas_distributions nimblecas_evalnum nimblecas_bigrational nimblecas_symbolic)
