@@ -28,7 +28,9 @@ Depends on [`simulation`](simulation.md), [`symbolic`](symbolic.md), [`reader`](
   connectors, and their states are signals integrated in time.
 - Several rates use the periods of the sampled parts. No separate rate is set here.
 - Optimisation is a local Nelder-Mead search. It finds a local minimum of the cost of the
-  trajectory from the start values, not a global one.
+  trajectory from the start values, not a global one. It takes at most 60 (parameters + 1) steps;
+  `Optimum::converged` is false when the costs had not settled by then, as happens when the least
+  cost is zero.
 - The text import reads only the kinds listed below. It does not read Simulink or Modelica files.
 
 ## API

@@ -488,7 +488,10 @@ auto optimize_parameters(const Model& model, const std::vector<std::string>& par
             const double c = t ? cost(*t) : std::numeric_limits<double>::infinity();
             return std::isnan(c) ? std::numeric_limits<double>::infinity() : c;
         };
-        const auto found = optimize::nelder_mead(objective, start, {.max_iterations = 500});
+        // Each step costs a simulation, and a search whose least cost is zero never settles by
+        // the relative spread of the costs.
+        const auto found = optimize::nelder_mead(
+            objective, start, {.max_iterations = 60 * (start.size() + 1)});
         if (!found) {
             return std::unexpected(ModelError{.code = found.error(),
                                               .message = "the search failed"});
