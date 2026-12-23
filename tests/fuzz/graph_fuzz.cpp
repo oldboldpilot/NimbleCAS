@@ -1201,5 +1201,7 @@ auto main() -> int {
              regular_graphs(6, 3, false))
         .law("switched", switched, regular_graphs(7, 2, true), integers(0, 13), integers(0, 13))
         .law("renumbered", renumbered, graphs(9, 16, Shape::either), integers(0, 1000000))
+        // All vertices have one colour here, so that the search must go back on its choices.
+        .law("renumbered_regular", renumbered, regular_graphs(9, 2, true), integers(0, 1000000))
         .run();
 }
