@@ -1193,6 +1193,27 @@ target_sources(nimblecas_statinfer PUBLIC
 target_link_libraries(nimblecas_statinfer
   PUBLIC nimblecas_stats nimblecas_matrix nimblecas_ratpoly nimblecas_core std_module)
 
+# ---- nimblecas.statbase : real matrices, sample summaries and tail probabilities ----
+add_library(nimblecas_statbase ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_statbase PUBLIC
+  FILE_SET CXX_MODULES FILES src/statbase/statbase.cppm)
+target_sources(nimblecas_statbase PRIVATE src/statbase/statbase.cpp)
+target_link_libraries(nimblecas_statbase
+  PUBLIC nimblecas_core std_module
+  PRIVATE nimblecas_special)
+
+# ---- nimblecas.regression : GLMs, ANOVA, multiple comparisons, robust and penalized regression ----
+add_library(nimblecas_regression ${NIMBLECAS_MODULE_LINK_TYPE})
+target_sources(nimblecas_regression PUBLIC
+  FILE_SET CXX_MODULES FILES src/regression/regression.cppm)
+target_sources(nimblecas_regression PRIVATE
+  src/regression/glm.cpp
+  src/regression/anova.cpp
+  src/regression/robust.cpp)
+target_link_libraries(nimblecas_regression
+  PUBLIC nimblecas_statbase nimblecas_core std_module
+  PRIVATE nimblecas_rng)
+
 # ---- nimblecas.symint : Expr-level symbolic integration (§7.19) ----
 add_library(nimblecas_symint ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_symint PUBLIC
@@ -2754,6 +2775,14 @@ target_link_libraries(statistical_mechanics_tests
   PRIVATE nimblecas_statistical_mechanics nimblecas_reader nimblecas_evalnum nimblecas_testing std_module)
 add_test(NAME statistical_mechanics_tests COMMAND statistical_mechanics_tests)
 nimblecas_add_fuzz(statistical_mechanics nimblecas_symbolic nimblecas_reader nimblecas_evalnum)
+
+foreach(module statbase regression)
+  add_executable(${module}_tests tests/${module}_tests.cpp)
+  target_link_libraries(${module}_tests
+    PRIVATE nimblecas_${module} nimblecas_statbase nimblecas_core nimblecas_testing std_module)
+  add_test(NAME ${module}_tests COMMAND ${module}_tests)
+  nimblecas_add_fuzz(${module} nimblecas_statbase)
+endforeach()
 
 # ---- nimblecas.mcp : Model Context Protocol server, and its program ----
 add_library(nimblecas_mcp_server ${NIMBLECAS_MODULE_LINK_TYPE})
