@@ -113,6 +113,8 @@ auto refusals(TestContext& t) -> void {
     t.expect(q_pochhammer(nan, 0.5, 2) == domain && q_pochhammer(0.5, 0.5, -1) == domain && q_pochhammer(0.5, 0.0, -1) == domain, "q_pochhammer");
     t.expect(q_pochhammer(2.0, 3.0, 1000) == std::unexpected(MathError::overflow) && q_pochhammer(2.0, 1.0 / 3.0, -1000) == Complex{}, "the range of double");
     t.expect(q_pochhammer_infinite(0.5, 1.0) == domain && q_pochhammer_infinite(5.0, 1.0 - 1e-9) == open, "q_pochhammer_infinite");
+    // At q = 0 e_q(x) = 1 / (1 - x), so that sin_q has a pole at x = +-i.
+    t.expect(small_q_sine({0.0, 1.0}, 0.0) == domain && small_q_cosine({0.0, -1.0}, 0.0) == domain && big_q_cosine({0.0, 1.0}, 0.0) == Complex{1.0}, "the poles at q = 0");
     t.expect(q_gamma(-2.0, 1.0 - 1e-9) == domain && q_beta(-1.0, 0.5, 1.0 - 1e-9) == domain && q_bernoulli(-1, 0.5, 0.5) == domain && q_bernoulli(2, 0.5, 0.0) == domain && q_bernoulli(1001, 0.5, 0.5) == open, "q near 1, and q_bernoulli");
     t.expect(q_gamma(-2.0, 0.5) == domain && q_gamma(1.0, 1.0) == domain && q_gamma(1e5, 1.0 - 5e-5) == open && q_beta(0.0, 1.0, 0.5) == domain, "gamma");
     t.expect(q_beta(0.5, -1.5, 0.5) == Complex{}, "a zero of beta");

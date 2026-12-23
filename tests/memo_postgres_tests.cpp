@@ -233,6 +233,33 @@ auto main() -> int {
                   t.expect(empty && *empty && (*empty)->empty(), "and is a hit with no bytes");
                   t.expect((*memo)->clear().has_value(), "the table clears");
               })
+        .test("live_extreme_fingerprints_and_a_large_value",
+              [](TestContext& t) {
+                  const auto d = dsn();
+                  if (!d) {
+                      t.expect(true, "SKIPPED: set NIMBLECAS_POSTGRES_DSN to run the live tests");
+                      return;
+                  }
+                  std::vector<std::byte> large(3'000'001);
+                  std::ranges::generate(large, [state = 1U]() mutable {
+                      state = state * 1103515245U + 12345U;
+                      return static_cast<std::byte>(state >> 16U);
+                  });
+                  // 2^63 is the smallest BIGINT and has no positive counterpart.
+                  constexpr std::uint64_t kSign = std::uint64_t{1} << 63U;
+                  t.with(PostgresMemo::create(*d, scratch_table(), 1), "the memo connects", [&](const auto& memo) {
+                      for (const std::uint64_t half : {std::uint64_t{0}, kSign, ~std::uint64_t{0}, kSign - 1}) {
+                          const nimblecas::ContentKey key{.hi = half, .lo = ~half};
+                          const auto full = bytes_of(std::to_string(half));
+                          t.expect(memo->publish(key, full, large).has_value(), "publishes");
+                          t.expect_that(memo->lookup(key, full),
+                                        [&](const auto& found) { return found && std::ranges::equal(*found, large); },
+                                        "comes back");
+                      }
+                      t.expect(memo->row_count() == std::uint64_t{4}, "four rows");
+                      t.expect(memo->clear().has_value(), "the table clears");
+                  });
+              })
         .test("live_publishing_twice_is_idempotent_and_keeps_the_first_value",
               [](TestContext& t) {
                   // Two workers racing on the same task both publish. That must not be an error,

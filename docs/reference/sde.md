@@ -15,7 +15,7 @@ specification via `merton_jumps`), a **drift-implicit theta scheme**
 (`theta_euler`/`jump_theta_euler`, for stiff drift) driven through
 [`nlsolve`](nlsolve.md)'s Newton solver, and an `EnsembleEstimate` reduction
 whose multi-path ensemble now fans out over [`nimblecas.parallel`](parallel.md)
-(TBB/PPL) — bit-identically to a serial reduction.
+(`nimblecas.parallel`) — bit-identically to a serial reduction.
 
 The honest boundary is this: **these are NUMERICAL IEEE-754 double-precision
 approximations, NOT exact symbolic results.** Unlike the exact power-series
@@ -54,7 +54,7 @@ Depends on [`core`](core.md) (the `Result<T>` / `MathError` railway),
 `nimblecas.rng` (the stateless counter-based RNG substrate — `counter_u64`,
 `uniform_unit`, `splitmix64`), [`nlsolve`](nlsolve.md) (`newton`, the implicit
 solver `theta_euler`/`jump_theta_euler` drive per step), and
-[`parallel`](parallel.md) (the TBB/PPL fork-join layer the jump-ensemble
+[`parallel`](parallel.md) (the TBB fork-join layer the jump-ensemble
 drivers fan paths out over).
 
 ## `SdePath` — a single simulated sample path
@@ -406,7 +406,7 @@ path's implicit solve fails to converge the whole call returns
 ### Ensemble parallelism over `nimblecas.parallel`
 
 `simulate_terminal_jump` fans its `paths` iterations out over
-`nimblecas.parallel::transform_index` (TBB on Linux/macOS, PPL on Windows)
+`nimblecas.parallel::transform_index` (TBB on Linux/macOS, the standard library on Windows)
 instead of a serial loop. Because `transform_index` is **order-preserving**
 and each path index `p` writes only its own output slot, and because every
 path is already a pure function of `(seed, p)` (the partition-independence
@@ -572,7 +572,7 @@ auto ens_again = simulate_terminal_jump(a3, a3p, b3, jumps, 1.0, 1.0, 100, 200, 
   (`counter_u64`, `uniform_unit`, `splitmix64`) that drives every path.
 - [`nimblecas.nlsolve`](nlsolve.md) — the Newton solver (`newton`)
   `theta_euler`/`jump_theta_euler` drive per step for the implicit drift.
-- [`nimblecas.parallel`](parallel.md) — the deterministic TBB/PPL fork-join
+- [`nimblecas.parallel`](parallel.md) — the deterministic TBB fork-join
   layer `simulate_terminal_jump`/`terminal_estimate_jump` fan paths out over,
   bit-identically to a serial reduction.
 - [`nimblecas.taskdag`](taskdag.md) — a sibling single-node deterministic

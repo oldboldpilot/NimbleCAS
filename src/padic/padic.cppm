@@ -139,6 +139,7 @@ private:
                                       const std::vector<BigRational>& b, std::uint64_t p)
     -> Result<bool>;
 // Equivalence over Q: also the same signature, and the local conditions at the primes of both.
+// overflow when the quotient of the discriminants has more than 2048 bits.
 [[nodiscard]] auto equivalent_over_q(const std::vector<BigRational>& a,
                                      const std::vector<BigRational>& b) -> Result<bool>;
 

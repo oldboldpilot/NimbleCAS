@@ -1,6 +1,6 @@
 // The device memory of the CUDA files that logic_compile, sat_compile and csp_compile emit: one
 // string literal, included as the initializer of a constant. Each emitted file carries a copy, so
-// that it stands alone; the guard lets one program include several of them.
+// that it stands alone; the guard lets one program include several of them. It needs C++23.
 // @author Olumuyiwa Oluwasanmi
 R"cuda(#ifndef NC_DEVICE_BUFFER
 #define NC_DEVICE_BUFFER
@@ -21,20 +21,13 @@ enum class nc_outcome { found, exhausted, failed };
     return cudaGetLastError() == cudaSuccess && cudaDeviceSynchronize() == cudaSuccess;
 }
 
-struct nc_free_device {
-    template <class Owned>
-    auto operator()(Owned owned) const -> void { cudaFree(owned); }
-};
-
 // `count` elements of device memory, not initialized, freed on every path. Kernels take view().
 // The buffer converts to false when the allocation failed.
 template <class T>
 class nc_device_buffer {
 public:
     explicit nc_device_buffer(std::size_t count) {
-        auto address = owned_.release();
-        if (cudaMalloc(&address, count * sizeof(T)) == cudaSuccess) {
-            owned_.reset(address);
+        if (cudaMalloc(std::out_ptr(owned_), count * sizeof(T)) == cudaSuccess) {
             size_ = count;
         }
     }
@@ -51,7 +44,7 @@ public:
     }
 
 private:
-    std::unique_ptr<T[], nc_free_device> owned_;
+    std::unique_ptr<T[], decltype(cudaFree)&> owned_{std::shared_ptr<T[]>{}.get(), cudaFree};  // empty
     std::size_t size_ = 0;
 };
 #endif  // NC_DEVICE_BUFFER

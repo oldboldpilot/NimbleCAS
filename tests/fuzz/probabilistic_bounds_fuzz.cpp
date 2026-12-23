@@ -322,6 +322,21 @@ auto variances(const Codes& weights) -> Verdict {
     return bound && square - mean * mean <= bound->to_double() + 1e-9 ? fuzz::pass() : Verdict{"the variance"};
 }
 // With one normal variable and f = L x the tail is known.
+// n independent events of probability j / 64 are all avoided with probability (1 - j / 64)^n exactly, also where that has few
+// digits as a double or none. Such a bound is a whole multiple of the least double, 2^-1074, and is compared in these units.
+auto many_events(std::int64_t n, std::int64_t j) -> Verdict {
+    ProductEvents e;
+    for (std::size_t i = 0; i < static_cast<std::size_t>(n); ++i) {
+        e.probabilities.push_back(BigRational::make(BigInt::from_i64(j), BigInt::from_i64(64)).value_or(BigRational{}));
+        e.events.push_back({{i}, {}});
+    }
+    const auto holds = zip_results(janson_bounds(e), BigRational::from_int(2).pow(1074)).transform([](const auto& parts) {
+        const auto& [bounds, unit] = parts;
+        const double steps = std::ldexp(bounds.upper, 1074);
+        return steps >= 0x1p62 || bounds.lower.multiply(unit) <= BigRational::from_int(static_cast<std::int64_t>(steps));
+    });
+    return holds.value_or(false) ? fuzz::pass() : Verdict{"below the exact probability"};
+}
 auto normal(double l, double t) -> Verdict {
     const auto bound = gaussian_lipschitz_tail({l, t});
     return bound && 0.5 * std::erfc(t / l / std::numbers::sqrt2) <= *bound ? fuzz::pass() : Verdict{"the normal tail"};
@@ -353,6 +368,7 @@ auto main() -> int {
     const auto chances = fuzz::vectors_of(fuzz::integers(0, 8), 6, 6);
     return fuzz::Suite("probabilistic_bounds", 60)
         .function("janson_bounds", janson, codes, chances, fuzz::reals(0.0, 1.0))
+        .law("janson_bounds of many independent events", many_events, fuzz::integers(300, 1000), fuzz::integers(20, 40))
         .function("suen_avoidance", suen, codes, chances)
         .function("event_sums", sums, codes, chances)
         .function("exact_avoidance", suen, fuzz::vectors_of(fuzz::integers(0, 685), 0, 3), chances)

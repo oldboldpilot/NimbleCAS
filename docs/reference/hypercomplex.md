@@ -42,6 +42,7 @@ when bit `k-2` of `m` is set, so for bicomplex `z1 + z2 i2` the components are `
 | `derivative(f, x)` | `f(x + eps)`: value and first derivative |
 | `SplitComplex` | `make from_null_components real imag add subtract multiply negate conjugate modulus null_components reciprocal divide == to_string` |
 | `Multicomplex<S>` | `make scalar unit join from_idempotent_components order coefficients coefficient split idempotent_components add subtract multiply scale negate conjugate reciprocal divide == to_string`; for `double` also `exp sin cos sinh cosh` |
+| `ComplexPair<S>` | `re`, `im`: one of the `2^(n-1)` idempotent components of a `Multicomplex<S>` |
 | `multicomplex_derivative(f, point, wrt, options)` | mixed partial of order `wrt.size() <= 10` |
 | `Multivector` | `make scalar generator pseudoscalar signature terms coefficient is_zero add subtract geometric outer inner scale negate reverse grade_involution clifford_conjugate grade complement dual inverse == to_string` |
 

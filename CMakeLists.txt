@@ -50,7 +50,9 @@ target_sources(nimblecas_core PUBLIC
 target_link_libraries(nimblecas_core PUBLIC std_module)
 
 # ---- nimblecas.plugin : DI container & dynamic shared-library plugin loader ----
-add_library(nimblecas_plugin ${NIMBLECAS_MODULE_LINK_TYPE})
+# Shared in every build: a program and the plugins that it loads must see the same announcements.
+add_library(nimblecas_plugin SHARED)
+set_target_properties(nimblecas_plugin PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 target_sources(nimblecas_plugin PUBLIC
   FILE_SET CXX_MODULES FILES src/plugin/plugin.cppm)
 target_link_libraries(nimblecas_plugin PUBLIC nimblecas_core std_module)
@@ -91,13 +93,13 @@ target_sources(nimblecas_fastjson PUBLIC
   FILE_SET CXX_MODULES FILES external/fastestjsoninthewest/modules/fastjson.cppm)
 target_link_libraries(nimblecas_fastjson PUBLIC std_module)
 
-# ---- nimblecas.parallel : fork-join runtime & tree combinators (TBB / PPL) ----
+# ---- nimblecas.parallel : fork-join runtime & tree combinators (TBB / standard library) ----
 add_library(nimblecas_parallel ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_parallel PUBLIC
   FILE_SET CXX_MODULES FILES src/parallel/parallel.cppm)
 target_link_libraries(nimblecas_parallel PUBLIC std_module)
 if(NOT WIN32)
-  # Intel oneTBB backend on Linux/macOS (PPL is header/CRT-provided on Windows).
+  # Intel oneTBB backend on Linux/macOS (Windows uses the standard library).
   # Linked when present; if absent the module compiles to its serial fallback.
   find_library(NIMBLECAS_TBB_LIB NAMES tbb)
   if(NIMBLECAS_TBB_LIB)
@@ -916,7 +918,9 @@ target_link_libraries(nimblecas_library
 add_library(nimblecas_catalog ${NIMBLECAS_MODULE_LINK_TYPE})
 target_sources(nimblecas_catalog PUBLIC
   FILE_SET CXX_MODULES FILES src/catalog/catalog.cppm)
-target_sources(nimblecas_catalog PRIVATE src/catalog/catalog.cpp src/catalog/data.cpp)
+target_sources(nimblecas_catalog PRIVATE
+  src/catalog/catalog.cpp src/catalog/search.cpp src/catalog/registry.cpp
+  src/catalog/data.cpp src/catalog/index.cpp)
 target_link_libraries(nimblecas_catalog PUBLIC std_module)
 
 # ---- nimblecas.umbral : Sheffer sequences, delta operators, Riordan arrays ----
@@ -3212,6 +3216,8 @@ add_test(NAME library_tests COMMAND library_tests)
 add_executable(catalog_tests tests/catalog_tests.cpp)
 target_link_libraries(catalog_tests PRIVATE nimblecas_catalog nimblecas_testing std_module)
 add_test(NAME catalog_tests COMMAND catalog_tests)
+add_executable(catalog_search tools/catalog_search.cpp)
+target_link_libraries(catalog_search PRIVATE nimblecas_catalog std_module)
 add_executable(umbral_tests tests/umbral_tests.cpp)
 target_link_libraries(umbral_tests
   PRIVATE nimblecas_umbral nimblecas_core nimblecas_testing std_module)
@@ -3698,6 +3704,7 @@ function(nimblecas_add_fuzz module)
 endfunction()
 nimblecas_add_fuzz(mvresultant nimblecas_mvpoly nimblecas_bigrational nimblecas_bigint nimblecas_bigratpoly nimblecas_bigresultant)
 nimblecas_add_fuzz(core)
+nimblecas_add_fuzz(montecarlo)
 nimblecas_add_fuzz(taskdag_sched nimblecas_taskdag nimblecas_parallel)
 nimblecas_add_fuzz(sat_compile nimblecas_sat)
 nimblecas_add_fuzz(modgcd_dist nimblecas_polynomial nimblecas_bigint nimblecas_numbertheory nimblecas_taskdag nimblecas_modgcd)
@@ -4370,6 +4377,14 @@ add_executable(standard_library_tests tests/standard_library_tests.cpp)
 target_link_libraries(standard_library_tests PRIVATE nimblecas_standard_library nimblecas_testing std_module)
 add_test(NAME standard_library_tests COMMAND standard_library_tests)
 nimblecas_add_fuzz(standard_library nimblecas_fuzz_exact)
+# What the functions return, compared: the same thing under different names.
+add_executable(catalog_behaviour_tests tests/catalog_behaviour_tests.cpp)
+target_link_libraries(catalog_behaviour_tests
+  PRIVATE nimblecas_standard_library nimblecas_library nimblecas_homology nimblecas_evalnum nimblecas_symbolic nimblecas_bigmatrix
+          nimblecas_matrix nimblecas_bigratpoly nimblecas_ratpoly nimblecas_bigrational nimblecas_bigint nimblecas_fuzz
+          nimblecas_core nimblecas_testing std_module)
+add_test(NAME catalog_behaviour_tests COMMAND catalog_behaviour_tests)
+set_tests_properties(catalog_behaviour_tests PROPERTIES TIMEOUT 1200)
 
 # ---- nimblecas.stochastic_calculus : symbolic calculus of Ito and Stratonovich ----
 add_library(nimblecas_stochastic_calculus ${NIMBLECAS_MODULE_LINK_TYPE})
@@ -5895,6 +5910,12 @@ if(Python3_Interpreter_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/reference_pages.py)
   add_test(NAME catalog_check
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/catalog.py check)
+  # The search answers the questions of tests/catalog_questions.txt, and is the same in both languages.
+  add_test(NAME catalog_questions
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/catalog.py questions $<TARGET_FILE:catalog_search>)
+  # No new declaration is near one that another module has.
+  add_test(NAME catalog_duplicates
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/catalog.py duplicates)
   add_test(NAME bindings_check
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/bindings.py check)
 endif()
@@ -5938,6 +5959,7 @@ target_link_libraries(plugin_tests
           nimblecas_core nimblecas_testing std_module)
 target_compile_definitions(plugin_tests PRIVATE
   NIMBLECAS_SAMPLE_PLUGIN_PATH="$<TARGET_FILE:plugin_sample_shared>"
+  NIMBLECAS_LIBRARY_WITHOUT_SERVICES="$<TARGET_FILE:nimblecas_plugin>"
   NIMBLECAS_SPECIAL_PLUGIN_PATH="$<TARGET_FILE:nimblecas_special_plugin>"
   NIMBLECAS_SDE_PLUGIN_PATH="$<TARGET_FILE:nimblecas_sde_plugin>"
   NIMBLECAS_DSP_PLUGIN_PATH="$<TARGET_FILE:nimblecas_dsp_plugin>"
@@ -6276,7 +6298,7 @@ if(NIMBLECAS_CUDA AND NOT WIN32)
   set(_gpu_lib "${CMAKE_BINARY_DIR}/libnimblecas_gpu_kernels.a")
   add_custom_command(
     OUTPUT "${_gpu_lib}"
-    COMMAND "${NIMBLECAS_NVCC}" -O3 -std=c++20 -arch=${NIMBLECAS_CUDA_ARCH} -Xcompiler -fPIC
+    COMMAND "${NIMBLECAS_NVCC}" -O3 -std=c++23 -arch=${NIMBLECAS_CUDA_ARCH} -Xcompiler -fPIC
             -DNIMBLECAS_GPU_CUDA
             -I "${CMAKE_SOURCE_DIR}/src/gpu" -lib
             "${_gpu_src}" "${_gpu_krylov_src}" "${_gpu_pricing_src}" "${_gpu_asian_src}" "${_gpu_sweep_src}" "${_gpu_barrier_src}" "${_gpu_lsm_src}" "${_gpu_control_src}" "${_gpu_wavelet_src}" "${_gpu_qmc_src}" "${_gpu_lmfit_src}" "${_gpu_logic_src}" "${_gpu_special_sde_src}" -o "${_gpu_lib}"
@@ -6340,7 +6362,7 @@ if(NIMBLECAS_ROCM AND NOT WIN32 AND NOT NIMBLECAS_CUDA)
   set(_rocm_obj "${CMAKE_BINARY_DIR}/gpu_rocm_kernels.o")
   add_custom_command(
     OUTPUT "${_rocm_obj}"
-    COMMAND "${NIMBLECAS_HIPCC}" -O3 -std=c++20 -stdlib=libc++ -fPIC
+    COMMAND "${NIMBLECAS_HIPCC}" -O3 -std=c++23 -stdlib=libc++ -fPIC
             -I "${CMAKE_SOURCE_DIR}/src/gpu" -c "${_rocm_src}" -o "${_rocm_obj}"
     DEPENDS "${_rocm_src}" "${CMAKE_SOURCE_DIR}/src/gpu/gpu_bridge.h"
             "${CMAKE_SOURCE_DIR}/src/gpu/gpu_random.cuh"
@@ -6366,6 +6388,7 @@ if(NIMBLECAS_METAL AND APPLE AND NOT NIMBLECAS_CUDA)
   target_sources(nimblecas_gpu
     PUBLIC FILE_SET CXX_MODULES FILES src/gpu/gpu.cppm
     PRIVATE src/gpu/gpu_metal.mm src/gpu/gpu_cuda_only.cpp)
+  set_source_files_properties(src/gpu/gpu_metal.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
   target_include_directories(nimblecas_gpu PRIVATE "${CMAKE_SOURCE_DIR}/src/gpu")
   target_compile_definitions(nimblecas_gpu PRIVATE
     NIMBLECAS_METAL_KERNEL_PATH="${CMAKE_SOURCE_DIR}/src/gpu/gpu_metal_kernels.metal")

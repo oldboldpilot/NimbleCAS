@@ -128,8 +128,7 @@ namespace {
     -> std::optional<BigRational> {
     std::int64_t n = 0;
     const std::string text = exponent.numerator().to_string();
-    const auto read =
-        std::from_chars(std::to_address(text.begin()), std::to_address(text.end()), n);
+    const auto read = parse_number(text, n);
     if (!exponent.is_integer() || read.ec != std::errc{}) {
         return std::nullopt;
     }

@@ -63,12 +63,9 @@ inline constexpr std::uint64_t k_spin_init = 1ULL;
     if (args.empty()) {
         return make_error<Payload>(MathError::syntax_error);
     }
-    auto rounds_res = decode_u64_payload(args[0]);
-    if (!rounds_res.has_value()) {
-        return make_error<Payload>(rounds_res.error());
-    }
-    const std::uint64_t residue = spin_kernel(*rounds_res);
-    return make_u64_payload(residue);
+    return decode_u64_payload(args.front()).transform([](std::uint64_t rounds) {
+        return make_u64_payload(spin_kernel(rounds));
+    });
 }
 
 [[nodiscard]] auto register_benchmark_ops(TaskRegistry& reg) -> Result<void> {
@@ -119,13 +116,10 @@ inline constexpr std::uint64_t k_spin_init = 1ULL;
 // ===========================================================================
 
 [[nodiscard]] auto get_host_identifier() -> std::string {
-    const char* h = std::getenv("HOSTNAME");
-    if (h != nullptr && std::strlen(h) > 0) {
-        return std::string(h);
-    }
-    const char* c = std::getenv("COMPUTERNAME");
-    if (c != nullptr && std::strlen(c) > 0) {
-        return std::string(c);
+    for (const std::string name : {"HOSTNAME", "COMPUTERNAME"}) {
+        if (const auto host = nimblecas::environment_variable(name); host && !host->empty()) {
+            return *host;
+        }
     }
     return "unknown_host";
 }
@@ -134,11 +128,7 @@ inline constexpr std::uint64_t k_spin_init = 1ULL;
 #ifdef NIMBLECAS_GIT_COMMIT
     return std::string(NIMBLECAS_GIT_COMMIT);
 #else
-    const char* g = std::getenv("GIT_COMMIT");
-    if (g != nullptr && std::strlen(g) > 0) {
-        return std::string(g);
-    }
-    return "HEAD";
+    return nimblecas::environment_variable("GIT_COMMIT").value_or("HEAD");
 #endif
 }
 
@@ -151,11 +141,9 @@ inline constexpr std::uint64_t k_spin_init = 1ULL;
         return 0.0;
     }
     std::ranges::sort(vals);
-    const std::size_t n = vals.size();
-    if (n % 2 == 1) {
-        return vals[n / 2];
-    }
-    return 0.5 * (vals[n / 2 - 1] + vals[n / 2]);
+    const std::size_t above = vals.size() / 2;
+    const std::size_t below = (vals.size() - 1) / 2;
+    return 0.5 * (vals.at(below) + vals.at(above));
 }
 
 [[nodiscard]] auto compute_min(std::span<const double> vals) -> double {
@@ -240,19 +228,18 @@ inline constexpr std::uint64_t k_spin_init = 1ULL;
     std::ranges::shuffle(group_ids, rng);
 
     TaskGraph g;
+    Result<void> added;
     for (std::size_t i = 0; i < num_tasks; ++i) {
         auto rounds_payload = make_u64_payload(rounds);
         auto group_payload = make_u64_payload(group_ids[i]);
-        auto id_res = g.add_named_task(
-            reg,
-            "nimblecas.bench.spin/v1",
-            std::vector<Payload>{std::move(rounds_payload), std::move(group_payload)});
-        if (!id_res.has_value()) {
-            return make_error<TaskGraph>(id_res.error());
-        }
+        added = added.and_then([&] {
+            return g.add_named_task(reg, "nimblecas.bench.spin/v1",
+                                    std::vector<Payload>{std::move(rounds_payload), std::move(group_payload)})
+                .transform([](const auto&) {});
+        });
     }
 
-    return g;
+    return added.transform([&] { return std::move(g); });
 }
 
 // ===========================================================================
@@ -292,30 +279,30 @@ struct CliOptions {
     return result;
 }
 
-[[nodiscard]] auto parse_cli(int argc, char* const* argv) -> Result<CliOptions> {
+[[nodiscard]] auto parse_cli(std::span<const std::string> args) -> Result<CliOptions> {
     CliOptions opts;
-    for (int i = 1; i < argc; ++i) {
-        const std::string_view arg = argv[i];
+    for (std::size_t i = 1; i < args.size(); ++i) {
+        const std::string_view arg = args[i];
         if (arg == "--help" || arg == "-h") {
             opts.show_help = true;
             return opts;
         }
-        if (arg == "--tasks" && i + 1 < argc) {
-            opts.tasks = static_cast<std::size_t>(std::stoul(argv[++i]));
-        } else if ((arg == "--duplicate-ratio" || arg == "--duplicate-ratios") && i + 1 < argc) {
-            opts.duplicate_ratios = parse_double_list(argv[++i]);
-        } else if ((arg == "--task-ms" || arg == "--tasks-ms") && i + 1 < argc) {
-            opts.task_ms_list = parse_double_list(argv[++i]);
-        } else if (arg == "--reps" && i + 1 < argc) {
-            opts.reps = static_cast<std::size_t>(std::stoul(argv[++i]));
-        } else if (arg == "--seed" && i + 1 < argc) {
-            opts.seed = static_cast<std::uint64_t>(std::stoull(argv[++i]));
-        } else if ((arg == "--workers" || arg == "--num-workers") && i + 1 < argc) {
-            opts.num_workers = static_cast<std::size_t>(std::stoul(argv[++i]));
-        } else if (arg == "--csv" && i + 1 < argc) {
-            opts.csv_output_path = argv[++i];
-        } else if (arg == "--file-memo" && i + 1 < argc) {
-            opts.file_memo_path = argv[++i];
+        if (arg == "--tasks" && i + 1 < args.size()) {
+            opts.tasks = static_cast<std::size_t>(std::stoul(args[++i]));
+        } else if ((arg == "--duplicate-ratio" || arg == "--duplicate-ratios") && i + 1 < args.size()) {
+            opts.duplicate_ratios = parse_double_list(args[++i]);
+        } else if ((arg == "--task-ms" || arg == "--tasks-ms") && i + 1 < args.size()) {
+            opts.task_ms_list = parse_double_list(args[++i]);
+        } else if (arg == "--reps" && i + 1 < args.size()) {
+            opts.reps = static_cast<std::size_t>(std::stoul(args[++i]));
+        } else if (arg == "--seed" && i + 1 < args.size()) {
+            opts.seed = static_cast<std::uint64_t>(std::stoull(args[++i]));
+        } else if ((arg == "--workers" || arg == "--num-workers") && i + 1 < args.size()) {
+            opts.num_workers = static_cast<std::size_t>(std::stoul(args[++i]));
+        } else if (arg == "--csv" && i + 1 < args.size()) {
+            opts.csv_output_path = args[++i];
+        } else if (arg == "--file-memo" && i + 1 < args.size()) {
+            opts.file_memo_path = args[++i];
         } else {
             std::cerr << "Unknown argument: " << arg << "\n";
             return make_error<CliOptions>(MathError::syntax_error);
@@ -324,7 +311,7 @@ struct CliOptions {
     return opts;
 }
 
-auto print_help(const char* prog) -> void {
+auto print_help(std::string_view prog) -> void {
     std::cout << "Usage: " << prog << " [OPTIONS]\n\n"
               << "Options:\n"
               << "  --tasks <N>               Number of tasks per graph (default: 64)\n"
@@ -380,15 +367,16 @@ struct CellSummary {
 
 }  // namespace
 
-auto main(int argc, char* const* argv) -> int {
-    auto cli_res = parse_cli(argc, argv);
+auto main(int argc, char** argv) -> int {
+    const std::vector<std::string> args(argv, argv + argc);
+    auto cli_res = parse_cli(args);
     if (!cli_res.has_value()) {
-        print_help(argv[0]);
+        print_help(args.front());
         return 1;
     }
     const CliOptions& opts = *cli_res;
     if (opts.show_help) {
-        print_help(argv[0]);
+        print_help(args.front());
         return 0;
     }
 

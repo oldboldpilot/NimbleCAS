@@ -216,26 +216,22 @@ auto solve_backward_grid(const BackwardProblem& problem, const BackwardGrid& gri
     return normal_rule().and_then([&](const NormalRule& rule) -> Result<BackwardValue> {
         const std::size_t steps = grid.steps;
         const std::size_t points = grid.points;
-        const auto coarse = run_grid(problem, rule, steps, points, reach);
-        const auto half = run_grid(problem, rule, 2 * steps, points, reach);
-        const auto quarter = run_grid(problem, rule, 4 * steps, points, reach);
-        const auto fine = run_grid(problem, rule, 4 * steps, 2 * points, reach);
-        const auto wide = run_grid(problem, rule, steps, points + points / 2, 1.5 * reach);
-        for (const auto& run : {coarse, half, quarter, fine, wide}) {
-            if (!run) {
-                return make_error<BackwardValue>(run.error());
-            }
-        }
-        // The error in the time is of order 1. Two extrapolations are compared, because the difference of two runs alone may
-        // be small by chance; the changes with the grid are added as they are.
-        const auto value = [&](auto part) { return (*fine).*part + (*quarter).*part - (*half).*part; };
-        const auto error = [&](auto part) {
-            const double first = 2.0 * (*half).*part - (*coarse).*part;
-            const double second = 2.0 * (*quarter).*part - (*half).*part;
-            return std::abs(second - first) + std::abs((*quarter).*part - (*half).*part) + 2.0 * std::abs((*fine).*part - (*quarter).*part) +
-                   std::abs((*wide).*part - (*coarse).*part);
-        };
-        return BackwardValue{.value = value(&Pair::y), .control = value(&Pair::z), .value_error = error(&Pair::y), .control_error = error(&Pair::z)};
+        return zip_results(run_grid(problem, rule, steps, points, reach), run_grid(problem, rule, 2 * steps, points, reach),
+                           run_grid(problem, rule, 4 * steps, points, reach), run_grid(problem, rule, 4 * steps, 2 * points, reach),
+                           run_grid(problem, rule, steps, points + points / 2, 1.5 * reach))
+            .transform([](const auto& runs) {
+                const auto& [coarse, half, quarter, fine, wide] = runs;
+                // The error in the time is of order 1. Two extrapolations are compared, because the difference of two runs
+                // alone may be small by chance; the changes with the grid are added as they are.
+                const auto value = [&](auto part) { return fine.*part + quarter.*part - half.*part; };
+                const auto error = [&](auto part) {
+                    const double first = 2.0 * half.*part - coarse.*part;
+                    const double second = 2.0 * quarter.*part - half.*part;
+                    return std::abs(second - first) + std::abs(quarter.*part - half.*part) + 2.0 * std::abs(fine.*part - quarter.*part) +
+                           std::abs(wide.*part - coarse.*part);
+                };
+                return BackwardValue{.value = value(&Pair::y), .control = value(&Pair::z), .value_error = error(&Pair::y), .control_error = error(&Pair::z)};
+            });
     });
 }
 

@@ -181,6 +181,19 @@ auto jacobi_zeta(Complex u, Complex m) -> Result<Complex> {
 
 namespace {
 
+// The sum, and 0 when it is less than the rounding of its terms: a double is never so close to a zero without being one.
+// `size` is the binary exponent of what the terms are made of, for terms that are all 0 up to rounding.
+auto settled(std::initializer_list<WideComplex> terms, std::int64_t size = WideReal{}.exponent()) -> WideComplex {
+    constexpr std::int64_t kReliable = 430;
+    WideComplex sum;
+    std::int64_t largest = size;
+    for (const WideComplex& t : terms) {
+        sum += t;
+        largest = t.is_zero() ? largest : std::max(largest, t.exponent());
+    }
+    return sum.defined() && sum.exponent() < largest - kReliable ? WideComplex{} : sum;
+}
+
 struct Lattice {
     WideComplex tau;
     WideComplex rate;  // pi / (2 omega1)
@@ -246,7 +259,7 @@ auto roots_of(const Lattice& l) -> std::array<WideComplex, 3> {
     const WideComplex a = fourth(2);
     const WideComplex b = fourth(4);
     const WideComplex scale = l.rate * l.rate * ratio(1, 3);
-    return {scale * (a + b.scaled(1)), scale * (a - b), -(scale * (a.scaled(1) + b))};
+    return {scale * settled({a, b.scaled(1)}), scale * settled({a, -b}), -(scale * settled({a.scaled(1), b}))};
 }
 
 // The roots of 4 t^3 - g2 t - g3, by Cardano with the larger cube.
@@ -281,7 +294,7 @@ auto lattice_roots(const WeierstrassLattice& lattice) -> Result<LatticeRoots> {
 auto lattice_invariants(const WeierstrassLattice& lattice) -> Result<ComplexInvariants> {
     return lattice_of(lattice).and_then([](const Lattice& l) {
         const auto [a, b, c] = roots_of(l);
-        const WideComplex g2 = (a * a + b * b + c * c).scaled(1);
+        const WideComplex g2 = settled({a * a, b * b, c * c}).scaled(1);
         const WideComplex g3 = (a * b * c).scaled(2);
         return zip_results(rounded_or_overflow(g2), rounded_or_overflow(g3)).transform([](const auto& v) {
             return std::apply([](Complex x, Complex y) { return ComplexInvariants{x, y}; }, v);
@@ -325,7 +338,7 @@ auto complex_weierstrass_p(Complex z, const WeierstrassLattice& lattice) -> Resu
     return at_point(z, lattice, 2, [](const Lattice& l, const FirstTheta& t) {
         const WideComplex first = t.at.at(1) / t.at.front();
         const WideComplex second = t.at.back().scaled(1) / t.at.front();
-        return l.rate * l.rate * (t.third * ratio(1, 3) - second + first * first);
+        return l.rate * l.rate * settled({t.third * ratio(1, 3), -second, first * first});
     });
 }
 
@@ -334,14 +347,14 @@ auto complex_weierstrass_p_prime(Complex z, const WeierstrassLattice& lattice) -
         const WideComplex a = t.at.at(1) / t.at.front();
         const WideComplex b = t.at.at(2).scaled(1) / t.at.front();
         const WideComplex c = t.at.back() * number(6.0) / t.at.front();
-        return -(l.rate * l.rate * l.rate * (c - number(3.0) * a * b + number(2.0) * a * a * a));
+        return -(l.rate * l.rate * l.rate * settled({c, number(-3.0) * a * b, number(2.0) * a * a * a}, 3 * std::max(b.exponent(), t.third.exponent()) / 2));
     });
 }
 
 auto complex_weierstrass_zeta(Complex z, const WeierstrassLattice& lattice) -> Result<Complex> {
     // 23.6.13 with eta1 / omega1 = -rate^2 theta_1''' / (3 theta_1').
     return at_point(z, lattice, 1, [&](const Lattice& l, const FirstTheta& t) {
-        return l.rate * (t.at.back() / t.at.front() - WideComplex{z} * l.rate * t.third * ratio(1, 3));
+        return l.rate * settled({t.at.back() / t.at.front(), -(WideComplex{z} * l.rate * t.third * ratio(1, 3))});
     });
 }
 
