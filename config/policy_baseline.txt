@@ -314,7 +314,6 @@ error-by-hand 1 src/orthopoly/orthopoly.cpp
 error-by-hand 2 src/oscillatory/oscillatory.cpp
 error-by-hand 2 src/pade/pade.cpp
 error-by-hand 32 src/padic/padic.cpp
-error-by-hand 86 src/pde/pde.cppm
 error-by-hand 12 src/pde_analysis/equations.cpp
 error-by-hand 8 src/pde_analysis/solutions.cpp
 error-by-hand 7 src/pde_separation/pde_separation.cpp
