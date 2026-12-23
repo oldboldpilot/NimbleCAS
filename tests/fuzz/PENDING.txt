@@ -1,16 +1,11 @@
 # Modules whose exported functions are not all fuzzed yet (Code Policy Rule 76, backlog BL-010).
 # This list may only shrink. scripts/fuzz_tests.py check enforces both directions.
-algnum
-algpoly
 analysis
 analytics
 bandsolve
-bigalgnum
-bigalgpoly
 bigeigen
 bigfactor
 bigfrobenius
-bigresultant
 bigsplitfield
 bitcsp
 bitset
@@ -117,7 +112,6 @@ quantum
 ratint
 reader
 recurrence
-resultant
 riskextra
 rng
 roots

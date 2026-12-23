@@ -35,7 +35,8 @@ wrong "inverse". Inverting the zero element is `division_by_zero` as well.
 Every fallible operation returns `Result<T>`; nothing throws. Because
 `BigRational` / `BigRationalPoly` arithmetic only combines magnitudes, it
 **cannot overflow** — `MathError::overflow` never arises from the field
-arithmetic, which is the entire point of this tier. Combining elements of
+arithmetic, which is the entire point of this tier. The one exception is `pow`, which returns
+`overflow` once a coefficient passes `2^16` bits. Combining elements of
 different fields is `MathError::domain_error`; a negative power is
 `domain_error`. The modulus is held behind a `CowPtr`, so copying a field (and
 every element that embeds it) is an O(1) refcount bump.
@@ -49,8 +50,8 @@ Depends on [`core`](core.md), `bigint`, `bigrational`, and
 
 ## The honesty boundary
 
-- **Exact over an unbounded rational tier — `MathError::overflow` can never
-  be produced.** Add, subtract, negate, scale, multiply, `pow`, `norm`, and
+- **Exact over an unbounded rational tier — only `pow` bounds its size.**
+  Add, subtract, negate, scale, multiply, `norm`, and
   `trace` only combine `BigRational` magnitudes.
 - **`create()` does not prove irreducibility.** No bignum factoring layer
   exists at this tier, so a reducible modulus is silently accepted.
@@ -109,9 +110,10 @@ Depends on [`core`](core.md), `bigint`, `bigrational`, and
 | `inverse()` of a nonzero element that is a zero divisor of a reducible modulus | `MathError::division_by_zero` |
 | `divide(o)` where `o` has no inverse | `MathError::division_by_zero` |
 
-There is **no `overflow` row**: `BigRational` / `BigRationalPoly` arithmetic
-cannot wrap, so the `overflow` the `int64` [`algnum`](algnum.md) can raise on
-saturated residue coefficients is unreachable here.
+| `pow` whose coefficients pass `2^16` bits (a root of unity never does) | `MathError::overflow` |
+
+No other operation returns `overflow`: the int64 [`algnum`](algnum.md) can, on saturated residue
+coefficients.
 
 ## Worked example
 

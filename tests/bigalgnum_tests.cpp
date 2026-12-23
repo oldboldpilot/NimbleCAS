@@ -245,5 +245,16 @@ auto main() -> int {
                   t.expect(!inv.has_value() && inv.error() == MathError::division_by_zero,
                            "zero divisor has no inverse -> division_by_zero");
               })
+        .test("a_power_too_large_to_hold",
+              [](TestContext& t) {
+                  const auto one = nimblecas::BigRational::from_int(1);
+                  const auto field = nimblecas::BigNumberField::create(
+                      nimblecas::BigRationalPoly::from_coeffs({one, nimblecas::BigRational{}, one}));
+                  const auto i = field->generator();
+                  const auto grows = i->add(field->one())->pow(std::int64_t{1} << 40);
+                  t.expect(!grows && grows.error() == nimblecas::MathError::overflow, "(1+i)^huge");
+                  const auto turns = i->pow((std::int64_t{1} << 40) + 1);
+                  t.expect(turns && turns->is_equal(*i), "i^(4k+1) = i");
+              })
         .run();
 }
