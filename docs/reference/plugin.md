@@ -2,12 +2,13 @@
 
 **Author:** Olumuyiwa Oluwasanmi
 
-Source: `src/plugin/plugin.cppm`
+Source: `src/plugin/plugin.cppm` · Tests: `tests/plugin_tests.cpp`
 
 Thread-safe Dependency Injection (DI) container and dynamic shared-library plugin loader
 for NimbleCAS. Decouples modules behind typed C++23 interfaces (`IPlugin`) and dynamically
-linked shared libraries (`-DNIMBLECAS_SHARED_PLUGINS=ON`, default `ON` on Linux/macOS) so
-downstream consumers and tests do not suffer cascading static-library rebuilds.
+linked shared libraries (`-DNIMBLECAS_SHARED_PLUGINS=ON`, default `ON` on Linux/macOS).
+`nimblecas.plugin` itself is a shared library in every build, also where the other modules are
+static, because a program and its plugins must see the same list of announcements.
 
 ```cpp
 import nimblecas.plugin;
@@ -21,29 +22,50 @@ Depends on [`core`](core.md).
 | :--- | :--- |
 | `IPlugin` | Base interface for DI-managed plugin services (`info() -> PluginInfo`). |
 | `PluginRegistry` | Thread-safe DI container (`register_instance`, `register_factory`, `resolve`, `resolve_as<T>`, `load_plugin`, `contains`, `list_keys`, `clear`). |
-| `DynamicPlugin` | RAII handle for `.so`/`.dylib`/`.dll` plugins exporting `nimblecas_register_plugin(PluginRegistry&)`. |
-| `PluginRegistration` | A constant at namespace scope of a plugin library, one for each service: its key, and how to make it. It announces the service while the system loads the library. |
+| `PluginRegistration` | Announces a service. A plugin library has one at namespace scope for each service. Its constructor runs while the system loads the library; outside such a load it has no effect. |
+| `PluginRegistration::Announcement` | The key and factory of one registration. |
+| `PluginFactory` | `std::function<Result<std::shared_ptr<IPlugin>>()>`: makes a service on the first request for it. Must not use the registry. |
+| `DynamicPlugin` | RAII handle for a loaded `.so`/`.dylib`/`.dll` plugin. Withdraws its services and unloads the library when destroyed. |
 | `global_plugin_registry()` | Process-wide `PluginRegistry` singleton. |
 
-## Dynamic plugin handle
+## Plugin registration and lifetime
+
+A plugin announces its services by holding a `PluginRegistration` for each at namespace scope:
+
+```cpp
+class MyPlugin final : public nimblecas::IPlugin {
+public:
+    [[nodiscard]] auto info() const -> nimblecas::PluginInfo override {
+        return nimblecas::PluginInfo{.name = "my.service", .version = "1.0.0"};
+    }
+};
+
+const nimblecas::PluginRegistration registration{
+    "my.service", std::in_place_type<MyPlugin>};
+```
+
+`PluginRegistration` has two constructors: one takes a key and a `PluginFactory`, and one (shown above) takes a key and `std::in_place_type<T>` to register a default-constructed T.
+
+`DynamicPlugin::load(path, registry)` loads the library and registers every service it announced. It returns `domain_error` for an empty path, an announcement with an empty key, or an announcement with no factory. It returns `not_implemented` when the library cannot be loaded or announces no services. A library that is already in memory can be loaded again, into the same or another registry.
+
+When a `DynamicPlugin` is destroyed it withdraws its own services from the registry and unloads the library. A service registered later under the same key stays. Loading and unloading from several threads is allowed. A key registered again replaces the earlier entry.
+
+`PluginRegistry::clear` destroys the services first, then unloads the libraries. A library stays in memory while a service resolved from the registry is still held.
 
 | Name | Meaning |
 | :--- | :--- |
-| `DynamicPlugin::load(library_path, registry)` | Opens the library and calls its `nimblecas_register_plugin` entry point with `registry`. Domain error for an empty path. Not implemented when the library cannot be opened or has no entry point. |
 | `DynamicPlugin::path()` | The path the library was loaded from. |
 | `DynamicPlugin::is_loaded()` | True while the handle holds an open library. |
-| `NativeLibraryCloser` | The deleter that closes an OS library handle (`FreeLibrary` on Windows, `dlclose` elsewhere). |
-| `NativeLibrary` | The `unique_ptr` type that holds the OS handle. |
 | `PluginRegistry::unregister(key)` | Removes the service registered under `key`. |
 
-The handle is move-only. The registry keeps the library open for its own lifetime, so the plugin's code stays valid while its services are registered.
+`DynamicPlugin` is move-only.
 
 ## Thin DI Ports & Decoupled Plugins
 
 Following the `sensen` port-interface / shared-plugin decoupling pattern (`cmake/NimblecasPlugin.cmake`):
 
 - **`nimblecas_add_port(<target> SOURCES ... [ALLOWED_IMPORTS ...])`**: defines a thin C++23 port interface module (`src/ports/*.cppm`) and enforces configure-time import hygiene (`nimblecas_check_port_imports`) so ports may only import `std`, `nimblecas.core`, `nimblecas.plugin`, and explicitly allowlisted leaf value-type modules. Heavy/unstable hubs are rejected at configure time, preventing cascading rebuilds.
-- **`nimblecas_add_plugin(<target> SOURCES ... LIBS ...)`**: builds a `SHARED` plugin library (`.so`/`.dylib`/`.dll` under `build/plugins/`) that links the heavy implementation, implements the thin port interface, and exports `nimblecas_register_plugin(PluginRegistry&)`.
+- **`nimblecas_add_plugin(<target> SOURCES ... LIBS ...)`**: builds a `SHARED` plugin library (`.so`/`.dylib`/`.dll` under `build/plugins/`) that links the heavy implementation, implements the thin port interface, and announces its services with static `PluginRegistration` objects.
 
 | Port Module | Source | Key Interface | Plugin Implementation |
 | :--- | :--- | :--- | :--- |
@@ -83,9 +105,8 @@ The ports pass these plain structs. Each is declared in its port module.
 
 | Condition | Error |
 | :--- | :--- |
-| Empty key, null instance/factory, or type mismatch on `resolve_as<T>` | `MathError::domain_error` |
-| Unregistered key, missing library, or missing `nimblecas_register_plugin` symbol | `MathError::not_implemented` |
-| Plugin entrypoint returns non-zero | `MathError::domain_error` |
+| Empty key, empty path on load, null instance/factory, or type mismatch on `resolve_as<T>` | `MathError::domain_error` |
+| Unregistered key, library cannot be loaded, or library announces no services | `MathError::not_implemented` |
 
 ## See also
 

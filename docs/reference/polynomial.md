@@ -100,7 +100,7 @@ Each returns `MathError::overflow` if any coefficient computation wraps `int64`.
 
 - **`evaluate_batch_parallel_into(xs, out, grain)`** / **`evaluate_batch_parallel(xs, grain)`**
   — shard `[0, xs.size())` across the fork-join runtime
-  ([`nimblecas.parallel`](parallel.md); TBB on Linux/macOS, PPL on Windows) and
+  ([`nimblecas.parallel`](parallel.md); TBB on Linux/macOS, the standard library on Windows) and
   run the identical serial SIMD Horner on each disjoint slice. The result is
   **bit-identical** to `evaluate_batch_into` (the shards partition the same
   indices; each runs the same per-element Horner — no reduction or reordering),

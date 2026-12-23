@@ -98,8 +98,7 @@ auto to_poly(const Expr& e) -> Result<MvPoly> {
 auto to_i64(const BigInt& b) -> std::optional<std::int64_t> {
     const std::string s = b.to_string();
     std::int64_t v = 0;
-    const auto [end, code] = std::from_chars(std::to_address(s.begin()), std::to_address(s.end()), v);
-    return code == std::errc{} ? std::optional{v} : std::nullopt;
+    return parse_number(s, v).ec == std::errc{} ? std::optional{v} : std::nullopt;
 }
 auto to_rational(const BigRational& r) -> Result<Rational> {
     const auto a = to_i64(r.numerator());
