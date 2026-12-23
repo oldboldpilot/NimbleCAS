@@ -152,18 +152,26 @@ auto chain(const std::vector<Rational>& roots, std::int64_t surd, std::int64_t i
                           (imaginary > 0 ? 2 : 0);
     const auto& first = seq->front();
     const auto rest = p.poly.divide(first);
-    if (first.degree() != distinct || !rest || !rest->remainder.is_zero() ||
-        !seq->at(1).is_equal(first.derivative())) {
-        return "the chain does not start with the square-free part and its derivative";
+    if (first.degree() != distinct || !rest || !rest->remainder.is_zero()) {
+        return "the chain does not start with the square-free part";
     }
     for (const auto& [r, m] : p.rational) {
         if (!first.evaluate(r)->is_zero()) {
             return "the square-free part lost a root";
         }
     }
+    const auto positive_multiple = [](const BigRationalPoly& a, const BigRationalPoly& b) {
+        const auto factor = a.leading_coefficient().divide(b.leading_coefficient());
+        return factor && factor->sign() > 0 && a.is_equal(b.multiply(
+                                                    BigRationalPoly::constant(*factor)));
+    };
+    if (!positive_multiple(seq->at(1), first.derivative())) {
+        return "the second member is not the derivative";
+    }
     for (std::size_t k = 1; k + 1 < seq->size(); ++k) {
-        const auto sum = seq->at(k - 1).add(seq->at(k + 1)).divide(seq->at(k));
-        if (!sum || !sum->remainder.is_zero() || seq->at(k + 1).degree() >= seq->at(k).degree()) {
+        const auto qr = seq->at(k - 1).divide(seq->at(k));
+        if (!qr || qr->remainder.is_zero() ||
+            !positive_multiple(seq->at(k + 1), qr->remainder.negate())) {
             return "not a remainder chain";
         }
     }
